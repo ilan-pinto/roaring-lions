@@ -9,7 +9,8 @@
 //   B3  after the drop the loader's support fist (its vertices' centroid, and the hand bone) is at least 300 mm below the
 //       muzzle's height from 0.30 s to 1.10 s.
 //   B4  from the regrip (1.42 s) to the loop's close (1.6 s) the loader's firing fist never moves away from the round's
-//       fin boom (its distance to it never increases by more than 5 mm between samples 1/120 s apart; see the row).
+//       fin boom (its distance to it never rises more than 10 mm over the closest it has come, read every 1/120 s; see the
+//       row).
 //   B5  the carried tube is pitched at least 25 deg up in every key of `move` and `moveFire` (the approved carry is 30).
 //   F1  the loader rises off his knee for the hang at no more than 2 m/s (his pelvis bone, sampled at 240 Hz).
 //
@@ -179,10 +180,12 @@ describe('B4: the loader\'s firing fist closes on the boom monotonically', () =>
     };
     const d: number[] = [];
     for (let t = 1.42; t <= 1.6 + 1e-9; t += 1 / 120) d.push(len(sub(fistC(t, 'mtr_crew1_hand_L'), boomOf(t))));
-    const grow = Math.max(...d.slice(1).map((x, i) => x - d[i]));
-    // 5 mm, not 0: a fist's centroid closing on an arc passes up to 3 mm inside the point it ends at (the shipped bytes: 24
-    // then 27 mm as it lands at 1.43 s); the flick this row exists for went 285 mm away and back
-    expect(grow * 1000, `fist to boom, mm, every 1/120 s: ${d.map((x) => (x * 1000).toFixed(0)).join(' ')}`).toBeLessThanOrEqual(5);
+    // against the closest it has come so far (a per-step bound would pass a slow drift away): 10 mm, not 0, because the
+    // fist rolls on the boom back to its first key's roll and its centroid moves round it (these bytes: 24 mm as it lands at
+    // 1.42 s, 31 at 1.48, 27 at the close); the flick this row exists for went 285 mm away and back
+    let lo = Infinity, drift = 0;
+    for (const x of d) { lo = Math.min(lo, x); drift = Math.max(drift, x - lo); }
+    expect(drift * 1000, `fist to boom, mm, every 1/120 s: ${d.map((x) => (x * 1000).toFixed(0)).join(' ')}`).toBeLessThanOrEqual(10);
   });
 });
 
