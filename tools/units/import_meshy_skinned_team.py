@@ -268,7 +268,6 @@ SOURCES["yahalom_squad"] = dict(
 #   bodies      the three scalings (z scale, xy scale);
 #   shoulders   a figure's lateral warp of the trunk between the belt and the neck (`_shoulder_warp`): "shoulders +4 %";
 #   head_keeps_width  the lead's ruling for demo_squad (13 Nov): a head does not widen with a man's girth;
-#   gun_skirt_vest_only  the same team's ruling: no sleeve or glove face rides the carbine;
 #   mortar      the team's props and its one atlas (`mortar_team_gear.py`): the raised Meshy mortar and its carried halves
 #               (`mortar_team_part.py`), two rounds, the round bag; atlas 2048 x 2048, the body 2048 x 1536 in it.
 SOURCES["mortar_team"] = dict(
@@ -276,10 +275,8 @@ SOURCES["mortar_team"] = dict(
     bodies={"mtr_crew0": (1.75 / 1.78, 1.08), "mtr_crew1": (1.83 / 1.78, 0.98), "mtr_no3": (1.0, 1.0)},
     shoulders={"mtr_no3": 1.04},
     head_keeps_width=True,
-    # the Combat Engineers' ruling (the Opus review of 13 Nov, B3): only the VEST's skirt faces go to the weapon mesh with
-    # the gun. With the pilot's skirt (sleeve and glove faces too) the carbine carried 318-348 cloth faces a man and the
-    # glove read 13.1-13.7 dE76 from it against the floor of 15 (`check_glove_contrast`): the gun's tone is its own now
-    gun_skirt_vest_only=False,
+    # (not `gun_skirt_vest_only`, the Combat Engineers' row: on this body the firing fist then keeps 22 exposed open edges
+    # within 6 cm, against the 4 the importer allows -- the pilot's skirt closes its rim)
     mortar=dict(atlas_px=2048),
 )
 
@@ -835,7 +832,7 @@ def _shoulder_warp(J, k):
     (`_scale_joints`), on the figure's own SCALED frame (before its slot), so the bones stay where the skin is."""
     cy = float((J["leg"]["R"][1] + J["leg"]["L"][1]) / 2)
     # full from the chest up through the shoulder caps (the joints stand at 1.42 of 1.78, over the measured neck, 1.39), out
-    # over the chin: a fade from the neck down cut into the shoulders and widened the chest by under a third of `k`
+    # over the chin: the first cut faded from the neck (1.35) and left the shoulder caps partly unwidened
     z_belt, z_chest = float(J["belt"]), float(J["belt"] + 0.6 * (J["neck"] - J["belt"]))
     z_n0, z_n1 = float(J["chin"] - 0.02), float(J["chin"] + 0.04)
 
@@ -2628,7 +2625,7 @@ def build_team(team_id, out_path=None):
         p = spec["prefix"]; sz, sxy = cfg["bodies"][p]
         if p in cfg.get("shoulders", {}):
             warps[p] = _shoulder_warp(_scale_joints(J0, sz, sxy), cfg["shoulders"][p])
-            log(f"{p}: shoulders x{cfg['shoulders'][p]} (the trunk between the belt and the neck, laterally)")
+            log(f"{p}: shoulders x{cfg['shoulders'][p]} (the trunk between the belt and the chin, laterally)")
         Js[p] = _scale_joints(J0, sz, sxy, warps.get(p))
         Jship[p] = _scale_joints(J0ship, sz, sxy, warps.get(p)) if "stock" in cfg else Js[p]
         bones += _bone_table(p, Js[p], spec["x"], spec["y"])

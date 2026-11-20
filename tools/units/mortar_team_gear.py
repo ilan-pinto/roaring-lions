@@ -15,9 +15,8 @@ Real size (the plan's parts table, approved as working numbers, Q12): the round'
 overall with a 28 mm fin boom; the bag 0.40 high x 0.30 wide x 0.20 deep. No part is enlarged.
 
 Colour: one 2048 x 2048 atlas (the plan's size). The body's finished 2048 bake keeps its full width over the top three
-quarters (2048 x 1536: the plan's 1024 quadrant took the carbine's thin islands into their neighbours' colours, and the
-glove gate read 13.1-13.7 dE76 to the gun against its floor of 15); the mortar's three meshes keep the Meshy part's own
-bake (`art/parts/mortar_team/mortar.jpg`) at 512 in the strip under it; the rounds and the bag are texel blocks painted
+quarters (2048 x 1536, more of the bake than the plan's 1024 quadrant: a detail choice, for the lead to rule on); the
+mortar's three meshes keep the Meshy part's own bake (`art/parts/mortar_team/mortar.jpg`) at 512 in the strip under it; the rounds and the bag are texel blocks painted
 in that strip from `data/palette.json` (TEXELS), each face's uvs pinned to its block's centre. Faces are told apart
 through the join by an integer face attribute, `rl_atlas` (0 body, 1 mortar, 2 texel), removed before export.
 No mathutils.noise.
@@ -325,9 +324,8 @@ def extras(figures, Js, co0, body_mat, atlas_px):
 def compose_atlas(image, merged, atlas_px):
     """The team's one atlas (module docstring): the finished body bake over the full width and the top BODY_V of the
     height, the mortar's bake in a square at the left of the strip under it, the texel blocks right of that; every mesh's
-    uvs remapped by `rl_atlas`. The body keeps its full width: scaled into a 1024 quadrant (the plan's first layout) the
-    carbine's thin islands took their neighbours' colour, and the glove read 13.1-13.7 dE76 from the gun (the gate's
-    floor is 15; the Rifle Squad's own 2048 bake reads 15.5)."""
+    uvs remapped by `rl_atlas`. The body keeps its full width (the plan's layout put it in a 1024 quadrant; measured on the
+    Rifle Squad's bake, the downscale itself costs the glove gate 0.2 dE76 either way, so this is a detail choice)."""
     strip = round(atlas_px * (1.0 - BODY_V))
     body_h = atlas_px - strip
     W, H = image.size

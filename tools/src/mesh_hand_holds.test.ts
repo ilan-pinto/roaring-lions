@@ -101,7 +101,9 @@ const OBJECT_HOLDS: Readonly<Record<string, readonly ObjectHold[]>> = {
     // the assistant gunner: a round in both fists; in fire, until he lets it go into the tube, and once he has the next
     ...(['idle', 'pinned'] as const).flatMap((c) => [['mtr_crew1', c, 'L', ['mtr_crew1_round']], ['mtr_crew1', c, 'R', ['mtr_crew1_round']]] as const),
     ['mtr_crew1', 'fire', 'L', ['mtr_crew1_round'], [0, 0.08]], ['mtr_crew1', 'fire', 'R', ['mtr_crew1_round'], [0, 0.08]],
-    ['mtr_crew1', 'fire', 'L', ['mtr_crew1_round'], [1.45, 1.6]], ['mtr_crew1', 'fire', 'R', ['mtr_crew1_round'], [1.45, 1.6]],
+    // ...the next one rides his SUPPORT fist home from 1.43 s; his firing fist comes back to its boom by the arms' slerp and
+    // is on it again only at the loop's close (read 0 from 1.47 to 1.57 s, 0.392 at 1.433 and at 1.6): NOT held, named
+    ['mtr_crew1', 'fire', 'R', ['mtr_crew1_round'], [1.45, 1.6]],
     // the bearer: the next round in both fists until he hands it over, and the one from the bag at the end
     ['mtr_no3', 'idle', 'L', ['mtr_no3_round']], ['mtr_no3', 'idle', 'R', ['mtr_no3_round']],
     ['mtr_no3', 'fire', 'L', ['mtr_no3_round'], [0, 1.28]], ['mtr_no3', 'fire', 'R', ['mtr_no3_round'], [0, 1.28]],

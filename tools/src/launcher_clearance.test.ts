@@ -127,7 +127,8 @@ describe('a mounted kit part stays out of the body it rides', () => {
         expect(r.instants, `${file} ${clip}: instants with the part drawn`).toBeGreaterThan(0);
         expect(r.samples, `${file} ${clip}: part samples`).toBeGreaterThan(100);
         expect(r.worstInside, `${file} ${clip}: samples inside`).toBe(0);
-      }, 30_000); // the mortar's 2,432 samples against three whole crewmen read ~10 s
+      }, 120_000); // the B7 mortar's 2,432 samples against three crewmen read ~10 s; the raised 60 mm mortar (6,347) against
+      // three skinned men reads 26-28 s alone, and timed out at 30 s under the full suite (20 Nov 2026)
     }
   }
 });

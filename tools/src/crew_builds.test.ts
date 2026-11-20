@@ -39,8 +39,8 @@ const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 // NOT mortar_team (the Mortar + Spike uplift, 20 Nov 2026), named for the lead: its three men are the plan's scalings of
 // one skinned body -- 1.75 m and 8 % heavier, 1.83 m and 2 % leaner, 1.78 m with the shoulders 4 % broader -- and this
 // instrument reads the last two 2.8 % apart (height; chest 0.483 / 0.494 m, waist 0.513 / 0.528), under SAME_TOL. The
-// shoulder warp is 4 % on the shell (0.703 -> 0.731 m across the chest band, read in the importer) but the spine-dominant
-// set this reads changes membership under smooth skinning, so its extent moves 2 %. Held out rather than the bar moved.
+// shoulder warp is 4 % on the shell (0.703 -> 0.731 m across the chest band, read in the importer); why the spine-dominant
+// set this reads moves only 2 % is NOT measured. Held out rather than the bar moved.
 const VARIED_CREWS: readonly string[] = ['at_nlos_team.glb'];
 const SAME_TOL = 0.03;
 const MIN_WEAPON_VERTS = 20;

@@ -47,7 +47,7 @@
 import type { Animation, Document, Node } from '@gltf-transform/core';
 import { writeTrack } from './edit';
 import { describeHands, type HandStation } from './hands';
-import { placeHand, rotateWorld, setHoldDt } from './hold';
+import { handMemoryOf, placeHand, rotateWorld, setHandMemoryOf, setHoldDt } from './hold';
 import { kneelBody, kneelerOf, lowestY, plantLeg, shiftRoot, type Kneeler, type Pt, KNEEL_GROUND_CLEAR } from './kneel';
 import {
   add,
@@ -102,6 +102,9 @@ export const PINNED_FOLD: Readonly<Record<Who, { spine: number; neck: number }>>
   mtr_crew1: { spine: 28, neck: 10 },
   mtr_no3: { spine: 40, neck: 10 },
 };
+/** The most a hand's roll about its object changes between two keys of a running hold, degrees: 60 at 30 Hz is 1,800
+ *  deg/s, under mesh_arm_pops' 2,400. An unbounded search mid-clip swung a forearm 5,083 deg/s. */
+export const MAX_ROLL_STEP_DEG = 60;
 /** The skinned wrist may stretch this far (metres) between the arm's reach and the hand on its station. */
 export const MAX_WRIST_STRETCH_M = 0.03;
 /** The tube's collar station: the support fist on the bore line this fraction of the way from the socket to the muzzle,
@@ -111,12 +114,12 @@ export const COLLAR_T = 0.7;
 export const CRANK_GRIP = 0.55;
 /** The round's stations, fractions of its length from the tail: the assistant gunner's support fist high on the body,
  *  the bearer's lower on it, both firing fists round the fin boom. */
-export const ROUND_STATION = { bodyHigh: 0.64, bodyLow: 0.5, boom: 0.16 } as const;
+export const ROUND_STATION = { bodyHigh: 0.57, bodyLow: 0.5, boom: 0.16 } as const;
 /** A round held at the chest: its centre in the holder's own frame (forward, up, right), and its lean back toward him. */
 export const CHEST_ROUND: V3 = [0.3, 0.86, 0.02];
 export const CHEST_ROUND_TILT_DEG = 12;
 /** The hang: the round's tail this far up the tube's axis from the muzzle, at the moment it is let go. */
-export const HANG_TAIL_M = 0.05;
+export const HANG_TAIL_M = 0.02;
 /** The carried tube's stations in its own frame (breech on the origin, bore +X, metres): the support fist on the tube
  *  ahead of the shoulder, the firing fist on a folded bipod leg under it. */
 export const CARRY_TUBE_X = 0.74;
@@ -127,7 +130,7 @@ export const CARRY_LEG_X = 0.5;
 export const BAG_GROUND: V3 = [0.3, 0, 0.1];
 /** The loader rises off his knee to hang the round (both feet planted, the knee lifting): metres his hips go up. The
  *  muzzle of a 1.02 m tube at 70 deg stands 1.12 m high, over the reach of a man sitting back on his heel. */
-export const HANG_RISE_M = 0.2;
+export const HANG_RISE_M = 0.22;
 /** How far (metres) a shoulder may slide toward a station out of reach: `crew-fire.ts`'s SHOULDER_REACH_M. */
 export const SHOULDER_REACH_M = 0.06;
 /** Where the hand-off happens: between the two men's seats, at this height. */
@@ -152,7 +155,7 @@ export const FIRE_KEYS: Readonly<Record<Who, readonly MortarKey[]>> = {
   // mate), up again by 1.1 to take the next round.
   mtr_crew1: [
     { t: 0, spine: [0, 0], head: [0, 0] },
-    { t: 0.08, spine: [8, 0], head: [-14, 0] },
+    { t: 0.1, spine: [10, 0], head: [-14, 0] },
     { t: 0.12, spine: [8, 0], head: [-14, 0] },
     { t: 0.25, spine: [25, -12], head: [10, -40] },
     { t: 0.7, spine: [25, -12], head: [10, -40] },
@@ -171,7 +174,7 @@ export const FIRE_KEYS: Readonly<Record<Who, readonly MortarKey[]>> = {
   ],
 };
 /** The fire choreography's beats, seconds. */
-const T = { hang: 0.08, drop: 0.12, gone: 0.125, freeA: 0.3, reach: 1.1, meet: 1.25, swap: 1.3, regrip: 1.42, bag: 1.45 } as const;
+const T = { hang: 0.1, drop: 0.12, gone: 0.125, freeA: 0.3, reach: 1.1, meet: 1.25, swap: 1.3, regrip: 1.42, bag: 1.45 } as const;
 
 interface MortarExtras {
   readonly set: Record<string, V3>;
@@ -409,9 +412,18 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   };
   /** One fist onto a station, the shoulder sliding toward it where the arm falls short; the roll searched (afresh on a
    *  hold's first frame, or where the last roll no longer serves, else near the last one). */
-  const grip = (pose: Pose, h: Hand, s: Station, fresh: boolean): { cost: number; stretch: number } => {
+  const grip = (pose: Pose, h: Hand, s: Station, fresh: boolean, toward?: { theta: number; sign: 1 | -1 }): { cost: number; stretch: number } => {
     const restUpper = rig.rest.get(h.upper)!;
     pose.set(h.upper, { ...pose.get(h.upper)!, t: restUpper.t });
+    if (toward && h.searched) {
+      // the clip's end: the roll walks back to the one its first key holds, 15 deg a key, so the loop closes
+      const d = Math.atan2(Math.sin(toward.theta - h.theta), Math.cos(toward.theta - h.theta));
+      h.sign = toward.sign;
+      h.theta += Math.max(-deg(15), Math.min(deg(15), d));
+      const fo = frame(s.point, scale(s.axis, h.sign), rollAbout(s.axis, s.ref, h.theta));
+      placeHand(rig, pose, h.st, compose(fo, invert(h.fc)), h.st.restPole ?? [-0.2, -1, 0]);
+      return { cost: 0, stretch: wristStretch(pose, h) };
+    }
     let r = gripOnce(pose, h, s, fresh);
     for (const k of [0.5, 1]) {
       if (r.stretch < 0.004) break;
@@ -454,8 +466,13 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     };
     if (fresh || !h.searched) full();
     else {
-      for (const d of [0, -10, 10, -20, 20]) consider(h.sign, h.theta + deg(d));
-      if ((best as unknown as { stretch: number }).stretch > 0.006) full();
+      // a running hold turns its roll by little, and at most MAX_ROLL_STEP_DEG a key: a fresh search mid-clip swung a forearm
+      // 5,083 deg/s between two keys where the loader lets go of the round (mesh_arm_pops' bar is 2,400)
+      for (const d of [0, -7.5, 7.5, -15, 15]) consider(h.sign, h.theta + deg(d));
+      // ...and only where the near rolls leave the wrist stretched, wider, up to MAX_ROLL_STEP_DEG a key, never the far side
+      if ((best as unknown as { stretch: number }).stretch > 0.006) {
+        for (let d = 22.5; d <= MAX_ROLL_STEP_DEG + 1e-9; d += 7.5) { consider(h.sign, h.theta - deg(d)); consider(h.sign, h.theta + deg(d)); }
+      }
     }
     const b = best!;
     h.theta = b.theta;
@@ -468,11 +485,13 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   };
   /** A free fist: on the front knee (support) or his own thigh (firing), kneeling. */
   const freeStation = (pose: Pose, m: Man, which: 'fire' | 'support'): Station => {
-    const leg = which === 'support' ? m.kneeler.front : m.kneeler.back;
+    // both on the up knee's thigh: the support fist on the knee, the firing fist halfway up it (on the back thigh, which
+    // the seat's twist turns away from him, it was 96 mm out of reach)
+    const leg = m.kneeler.front;
     const w = rig.worlds(pose);
     const knee = w(leg.shin).t;
     const hip = w(leg.thigh).t;
-    const at = which === 'support' ? add(knee, [0, 0.07, 0]) : add(lerp3(hip, knee, 0.6), [0, 0.07, 0]);
+    const at = which === 'support' ? add(knee, [0, 0.07, 0]) : add(lerp3(hip, knee, 0.5), [0, 0.07, 0]);
     return { point: at, axis: norm(sub(knee, hip)), ref: UP };
   };
   /** The kneeling base: knelt, turned to the work, leaning to it (on top of the clip's own breath). */
@@ -572,6 +591,8 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     return pose;
   });
   setHoldDt(null);
+  // a looping clip plays its last key then its first: they are the same pose (mesh_arm_pops' seam bar is 20 deg)
+  idlePoses[idlePoses.length - 1] = new Map(idlePoses[0]);
   const idleStretch = stats.stretch;
   lines.push(`mortar idle: ${idleTimes.length} keys over ${(i1 - i0).toFixed(2)} s; worst wrist stretch ${(idleStretch * 1000).toFixed(1)} mm (${stats.where})`);
 
@@ -579,7 +600,75 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   stats.stretch = 0;
   const nFire = Math.round(FIRE_S * MORTAR_FPS);
   const fireTimes = Array.from({ length: nFire + 1 }, (_, i) => (i * FIRE_S) / nFire);
-  const firePoses = fireTimes.map((t, fi) => {
+  const fireStart = new Map<Hand, { theta: number; sign: 1 | -1 }>();
+  // A hand that holds nothing (the loader's between the drop and the next round, the bearer's between the hand-off and the
+  // bag) is not put on a station: its arm turns from the pose it let go in to the pose it takes hold in, bone by bone
+  // (slerped), over the window. Solved onto stations in between (knees, thighs), the roll search swung a forearm 5,083
+  // deg/s and stretched a wrist 96 mm. Pass 1 solves the clip to read the two ends; pass 2 writes it.
+  type ArmSnap = { readonly u: Xf; readonly f: Xf; readonly h: Xf; readonly theta: number; readonly sign: 1 | -1; readonly mem: readonly number[] | undefined };
+  const idxAtOrBefore = (x: number): number => fireTimes.reduce((b, t, i) => (t <= x + 1e-9 ? i : b), 0);
+  const idxAtOrAfter = (x: number): number => fireTimes.findIndex((t) => t >= x - 1e-9);
+  // `toStart`: the window ends on the clip's FIRST key (the loop's close): the assistant gunner's arms come back to the round
+  // at his chest by the slerp, from where he takes hold again, so the clip's last key is its first with no fist turned over
+  // `via`: the window's end is a stop on the way, not a new hold. The loader's firing arm comes down to his thigh and goes
+  // back up to the boom; slerped straight from the hang to the boom it swung his forearm through the tube (20 samples
+  // inside at 0.57-0.63 s), so it is slerped hang -> thigh -> (held) -> boom, through two solved stops (the second at `reach`: by `swap`
+  // his thigh is 96 mm out of the fist's reach).
+  const freeWindows: { hand: () => Hand; from: number; to: number; toStart?: boolean; via?: boolean }[] = [
+    { hand: () => men.get(A)!.support, from: idxAtOrBefore(T.drop), to: idxAtOrAfter(T.meet) },
+    { hand: () => men.get(A)!.fire, from: idxAtOrBefore(T.drop), to: idxAtOrAfter(T.freeA), via: true },
+    { hand: () => men.get(A)!.fire, from: idxAtOrAfter(T.freeA), to: idxAtOrBefore(T.reach), via: true },
+    { hand: () => men.get(A)!.fire, from: idxAtOrBefore(T.reach), to: idxAtOrAfter(T.regrip) },
+    { hand: () => men.get(A)!.support, from: idxAtOrAfter(T.regrip), to: nFire, toStart: true },
+    { hand: () => men.get(A)!.fire, from: idxAtOrAfter(T.regrip), to: nFire, toStart: true },
+
+    { hand: () => men.get(B)!.support, from: idxAtOrBefore(T.swap), to: idxAtOrAfter(T.bag) },
+    { hand: () => men.get(B)!.fire, from: idxAtOrBefore(T.swap), to: idxAtOrAfter(T.bag) },
+  ];
+  const snaps = new Map<string, ArmSnap>();
+  const roundInFist = new Map<number, Xf>();
+  const snapKey = (h: Hand, fi: number): string => `${h.st.hand.getName()}@${fi}`;
+  let pass = 1;
+  const firmGrip = (pose: Pose, h: Hand, st: Station, fi: number, fresh: boolean, toward?: { theta: number; sign: 1 | -1 }): { cost: number; stretch: number } => {
+    const w = freeWindows.find((x) => x.hand() === h && fi >= x.from && fi <= x.to && !(x.toStart && fi === x.from));
+    if (pass === 2 && w && fi > w.from && fi <= w.to && w.toStart) {
+      const a = snaps.get(snapKey(h, w.from))!, b = snaps.get(snapKey(h, 0))!;
+      const u = smoothstep((fireTimes[fi] - fireTimes[w.from]) / (fireTimes[w.to] - fireTimes[w.from]));
+      pose.set(h.upper, lerpXf(a.u, b.u, u));
+      pose.set(h.fore, lerpXf(a.f, b.f, u));
+      pose.set(h.st.hand, lerpXf(a.h, b.h, u));
+      return { cost: 0, stretch: wristStretch(pose, h) };
+    }
+    if (pass === 2 && w && fi > w.from && fi < w.to) {
+      const a = snaps.get(snapKey(h, w.from))!, b = snaps.get(snapKey(h, w.to))!;
+      const u = smoothstep((fireTimes[fi] - fireTimes[w.from]) / (fireTimes[w.to] - fireTimes[w.from]));
+      pose.set(h.upper, lerpXf(a.u, b.u, u));
+      pose.set(h.fore, lerpXf(a.f, b.f, u));
+      pose.set(h.st.hand, lerpXf(a.h, b.h, u));
+      return { cost: 0, stretch: wristStretch(pose, h) };
+    }
+    if (pass === 2 && w && !w.toStart && fi === w.to) {
+      // the end of the window IS its snapshot: re-solved here, the arm landed on another answer and popped
+      const b = snaps.get(snapKey(h, w.to))!;
+      h.theta = b.theta; h.sign = b.sign;
+      setHandMemoryOf(h.st, b.mem);
+      pose.set(h.upper, b.u); pose.set(h.fore, b.f); pose.set(h.st.hand, b.h);
+      return { cost: 0, stretch: wristStretch(pose, h) };
+    }
+    // where it takes hold again, it takes the roll its first key held (the clip's end walks back to that key): solved from
+    // there, not searched whole, so the loop closes without the fist turning over
+    if (pass === 1 && w && !w.toStart && !w.via && fi === w.to && fireStart.has(h)) {
+      const s0 = fireStart.get(h)!;
+      h.theta = s0.theta; h.sign = s0.sign; h.searched = true;
+    }
+    const r = grip(pose, h, st, fresh, toward);
+    const atEnd = freeWindows.some((x) => x.hand() === h && (fi === x.from || (fi === x.to && !x.toStart)));
+    if (pass === 1 && (fi === 0 || atEnd)) {
+      snaps.set(snapKey(h, fi), { u: pose.get(h.upper)!, f: pose.get(h.fore)!, h: pose.get(h.st.hand)!, theta: h.theta, sign: h.sign, mem: handMemoryOf(h.st) });
+    }
+    return r;
+  };
+  const fireFrame = (t: number, fi: number): Pose => {
     clock = t;
     setHoldDt(fi === 0 ? null : FIRE_S / nFire);
     const pose = rig.sample(idleTracks, i0);
@@ -652,8 +741,20 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       sA = onA(ROUND_STATION.bodyHigh + 0.12 * (1 - smoothstep((t - T.swap) / (T.regrip - T.swap))))!;
       fA = t < T.regrip ? blend(freeA.fire, onA(ROUND_STATION.boom)!, smoothstep((t - T.swap) / (T.regrip - T.swap))) : onA(ROUND_STATION.boom)!;
     }
-    note(`fire ${A} support`, grip(pose, mA.support, sA, fi === 0));
-    note(`fire ${A} fire`, grip(pose, mA.fire, fA, fi === 0));
+    note(`fire ${A} support`, firmGrip(pose, mA.support, sA, fi, fi === 0));
+    // ...and the round rides his support fist back to his chest (the arms come home by the slerp, the round with them): its
+    // place in the fist turns from where he took it to where his first key holds it
+    const endFrom = idxAtOrAfter(T.regrip);
+    if (roundA && (fi === 0 || fi === endFrom)) {
+      const hw = rig.worldOf(mA.support.st.hand, pose);
+      roundInFist.set(fi === 0 ? 0 : 1, compose(invert(hw), roundA));
+    }
+    if (pass === 2 && roundA && fi > endFrom) {
+      const u = smoothstep((t - fireTimes[endFrom]) / (fireTimes[nFire] - fireTimes[endFrom]));
+      const rel = lerpXf(roundInFist.get(1)!, roundInFist.get(0)!, u);
+      place(pose, `${A}_round`, compose(rig.worldOf(mA.support.st.hand, pose), rel));
+    }
+    note(`fire ${A} fire`, firmGrip(pose, mA.fire, fA, fi, fi === 0));
     // the bearer's hands
     let sB: Station;
     let fB: Station;
@@ -668,16 +769,27 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       sB = roundStation(roundB, ROUND_STATION.bodyLow);
       fB = roundStation(roundB, ROUND_STATION.boom);
     }
-    note(`fire ${B} support`, grip(pose, mB.support, sB, fi === 0));
-    note(`fire ${B} fire`, grip(pose, mB.fire, fB, fi === 0));
+    const endB = t >= T.bag + 0.05 ? fireStart : null;
+    note(`fire ${B} support`, firmGrip(pose, mB.support, sB, fi, fi === 0, endB?.get(mB.support)));
+    note(`fire ${B} fire`, firmGrip(pose, mB.fire, fB, fi, fi === 0, endB?.get(mB.fire)));
+    if (fi === 0) for (const h of [mA.support, mA.fire, mB.support, mB.fire]) fireStart.set(h, { theta: h.theta, sign: h.sign });
     atRest(pose, 'set');
     hide(pose, 'carry');
     hide(pose, 'plate');
     place(pose, 'bag', bag);
     for (const m of men.values()) ground(pose, m);
     return pose;
-  });
+  };
+  fireTimes.forEach((t, fi) => fireFrame(t, fi));
   setHoldDt(null);
+  pass = 2;
+  stats.stretch = 0; stats.where = '';
+  for (const k of [...byTag.keys()]) if (k.startsWith('fire ')) { byTag.delete(k); byAt.delete(k); }
+  for (const m of men.values()) for (const h of [m.fire, m.support]) h.searched = false;
+  const firePoses = fireTimes.map((t, fi) => fireFrame(t, fi));
+  setHoldDt(null);
+  // `fire` loops onto itself and onto `idle`: its last key IS its first (the round at each loader's chest again)
+  firePoses[firePoses.length - 1] = new Map(firePoses[0]);
   lines.push(`mortar fire: ${FIRE_S} s, ${fireTimes.length} keys; worst wrist stretch ${(stats.stretch * 1000).toFixed(1)} mm (${stats.where})`);
   const fireStretch = stats.stretch;
 
@@ -707,6 +819,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     return pose;
   });
   setHoldDt(null);
+  movePoses[movePoses.length - 1] = new Map(movePoses[0]);
   lines.push(`mortar move: ${moveTimes.length} keys; the gunner's worst wrist stretch ${(stats.stretch * 1000).toFixed(1)} mm (${stats.where})`);
   const moveStretch = stats.stretch;
 
@@ -742,6 +855,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     return pose;
   });
   setHoldDt(null);
+  pinnedPoses[pinnedPoses.length - 1] = new Map(pinnedPoses[0]);
   lines.push(`mortar pinned: ${idleTimes.length} keys; worst wrist stretch ${(stats.stretch * 1000).toFixed(1)} mm (${stats.where})`);
   const pinnedStretch = stats.stretch;
 
