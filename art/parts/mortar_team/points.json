@@ -1,0 +1,83 @@
+{
+  "frame": "glTF metres, +X forward, +Y up, +Z anatomical right; set: socket on the origin; carry: breech on the origin, bore +X; plate: centre on the origin, top +Y",
+  "elevation_deg": 70.0,
+  "tube_m": 1.02,
+  "points": {
+    "set": {
+      "muzzle": [
+        0.3484,
+        1.1194,
+        -0.0418
+      ],
+      "socket": [
+        0.0,
+        0.118,
+        -0.0
+      ],
+      "handwheel": [
+        0.1881,
+        0.6789,
+        -0.0226
+      ],
+      "plate": [
+        0.0688,
+        0.0,
+        0.0004
+      ],
+      "crank_base": [
+        0.2064,
+        0.6532,
+        -0.1679
+      ],
+      "crank_tip": [
+        0.2064,
+        0.6532,
+        -0.2429
+      ]
+    },
+    "carry": {
+      "breech": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "muzzle": [
+        1.02,
+        0.0,
+        -0.0
+      ],
+      "collar": [
+        0.6147,
+        -0.2259,
+        0.0407
+      ],
+      "leg": [
+        0.3525,
+        -0.0612,
+        -0.0003
+      ]
+    },
+    "plate": {
+      "centre": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "top": [
+        0.0,
+        0.1959,
+        -0.0
+      ],
+      "socket": [
+        -0.0166,
+        0.118,
+        0.0049
+      ]
+    },
+    "measured": {
+      "tube_m": 1.0611,
+      "elevation_deg": 70.0,
+      "tube_outside_d_mm": 174.2
+    }
+  }
+}
