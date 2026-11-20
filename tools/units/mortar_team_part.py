@@ -68,6 +68,35 @@ LEG_FOOT_OUT_M = 0.24
 #: pistol grip, and a 32 mm sleeve is the bar it closes on.
 CRANK_D_M = 0.032
 CRANK_LEN_M = 0.075
+#: The tube, REBUILT in code over the Meshy tube's own axis (`_rebuild_tube`; the round-1 review's F3 and B7, 20 Nov 2026):
+#: the source's tube is an 8-sided prism, faceted in every close-up, and its 81 mm-pattern breech fins stand 133-194 mm
+#: across; and the line the raise wrote (`tube_axis`'s SVD of every vertex above the plate: the sight and the handwheels
+#: pull it) ran 43-53 mm off the tube's own sections, along its wall. Here the axis is the line through the tube's own
+#: section centroids, the outside diameter is the tube's own (measured, printed), the sides are TUBE_SIDES, and the breech
+#: is a slim finned body: FIN_N cooling fins FIN_D_M across over the lower BREECH_FRAC of the tube (a 60 mm tube's
+#: finned breech, about 100 mm across: the review's bar). The bore is open at the mouth, BORE_D_M across, BORE_DEPTH_M deep.
+#: Every new face takes the bake's colour at the nearest point of the faces it replaces (barycentric UV): no new texels.
+TUBE_SIDES = 16
+FIN_N = 4
+SOCKET_BALL_D_M = 0.072
+SOCKET_MOUNT_D_M = 0.11
+PLATE_RIM_M = 0.022
+PLATE_TOP_M = 0.045
+PLATE_RIBS = 4
+PLATE_SIDES = 16
+#: The mortar's triangle budget (the plan's 3,000 for the three parts): the run refuses past it.
+MORTAR_TRIS_MAX = 3000
+PLATE_RIB_W_M = 0.018
+PLATE_RIB_H_M = 0.016
+FIN_D_M = 0.100
+FIN_T_M = 0.014
+BREECH_FRAC = 0.30
+BREECH_BODY_D_M = 0.078
+BORE_D_M = 0.062
+BORE_DEPTH_M = 0.12
+LIP_M = 0.004
+LIP_LEN_M = 0.022
+CLASS_CODE = {"socket": 4, "plate": 3, "tube": 1, "leg": 2, "strut": 5}
 
 
 def log(msg):
@@ -127,6 +156,9 @@ def _split(ob):
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
     bm.faces.ensure_lookup_table()
     cls = _classify(bm, c, ax, tmin, tmax)
+    lay = bm.faces.layers.int.new("rl_cls")
+    for f in bm.faces:
+        f[lay] = CLASS_CODE[cls[f.index]]
     seams = [e for e in bm.edges if len({cls[f.index] for f in e.link_faces}) > 1]
     bmesh.ops.split_edges(bm, edges=seams)
     bm.faces.ensure_lookup_table()
@@ -173,6 +205,300 @@ def _shrink_plate(bm, cls, scale):
     log(f"baseplate {d_src:.3f} m across at the tube's scale (95th pct of its radius x 2) -> {d_src * k:.3f} m "
         f"(x{k:.3f} in plan, about the socket)")
     return k
+
+
+def _tube_axis_measured(tris, p0, a0, L, fracs=(0.75, 0.8, 0.85, 0.9, 0.95, 0.98)):
+    """The tube's own axis: the centroids of its cross-sections (its triangles cut by a plane square to the first guess,
+    the cuts' midpoints within 0.07 m of the re-centred centre, weighted by length -- the remesh has too few vertices for
+    a slab of them), at `fracs` of the first guess's length above the tube's lowest point, fitted by a line. Returns
+    (point, unit axis, the section centroids' worst distance off the first guess, the sections' median perimeter over
+    pi -- the tube's outside diameter, its outer skin's mean radius doubled -- metres). The upper tube only: below the
+    collar the handwheel, the sight's bracket and the 81 mm-pattern fins pull a section's centre."""
+    cents, perims = [], []
+    for f in fracs:
+        o = p0 + a0 * f * L
+        segs = []
+        for tri in tris:
+            d = [(q - o) @ a0 for q in tri]
+            pts = []
+            for k in range(3):
+                qa, qb, da, db = tri[k], tri[(k + 1) % 3], d[k], d[(k + 1) % 3]
+                if (da < 0) != (db < 0):
+                    pts.append(qa + (qb - qa) * (da / (da - db)))
+            if len(pts) == 2:
+                segs.append(pts)
+        c = o
+        for _ in range(10):
+            w, acc = 0.0, np.zeros(3)
+            for qa, qb in segs:
+                m = (qa + qb) / 2
+                if np.linalg.norm(m - c) > 0.07:
+                    continue
+                l_ = float(np.linalg.norm(qb - qa)); w += l_; acc += m * l_
+            if w == 0:
+                raise SystemExit(f"no section of the tube at {f:.2f} of its length")
+            c = acc / w
+        cents.append(c)
+        # the outside: the cuts' midpoints' distance from the centre, length-weighted, over the outer skin (a cut nearer the
+        # centre than 0.75 of the farthest is an inner face: the mouth's bore)
+        rs = [(float(np.linalg.norm((qa + qb) / 2 - c)), float(np.linalg.norm(qb - qa))) for qa, qb in segs if np.linalg.norm((qa + qb) / 2 - c) <= 0.07]
+        rmax = max(r_ for r_, _ in rs)
+        outer = [(r_, w_) for r_, w_ in rs if r_ >= 0.75 * rmax]
+        perims.append(2 * math.pi * sum(r_ * w_ for r_, w_ in outer) / sum(w_ for _, w_ in outer))
+    C = np.array(cents)
+    cm = C.mean(0)
+    _u, _s, vt = np.linalg.svd(C - cm)
+    a = vt[0] if vt[0] @ a0 > 0 else -vt[0]
+    off0 = max(float(np.linalg.norm((q - p0) - ((q - p0) @ a0) * a0)) for q in C)
+    return cm, a / np.linalg.norm(a), off0, float(np.median(perims)) / math.pi
+
+
+def _uv_sampler(ob, face_ids):
+    """A function point -> (uv, material index) reading the faces `face_ids` of `ob` (before they are deleted): the nearest
+    point on them, its UV interpolated barycentrically inside that triangle."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils.geometry import barycentric_transform
+    me = ob.data
+    uvd = me.uv_layers.active.data
+    tris, uvs, mats = [], [], []
+    keep = set(face_ids)
+    for poly in me.polygons:
+        if poly.index not in keep:
+            continue
+        li = list(poly.loop_indices)
+        for k in range(1, len(li) - 1):
+            ids = (li[0], li[k], li[k + 1])
+            tris.append([me.vertices[me.loops[x].vertex_index].co.copy() for x in ids])
+            uvs.append([uvd[x].uv.copy() for x in ids])
+            mats.append(poly.material_index)
+    verts = [v for t in tris for v in t]
+    bvh = BVHTree.FromPolygons(verts, [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(tris))])
+
+    def at(p):
+        loc, _n, i, _d = bvh.find_nearest(Vector(p))
+        a, b, c = tris[i]
+        ua, ub, uc = (Vector((u.x, u.y, 0.0)) for u in uvs[i])
+        w = barycentric_transform(loc, a, b, c, ua, ub, uc)
+        return (w.x, w.y), mats[i]
+
+    # the darkest texel the replaced faces carry (the inside of the bore, which the bake never saw lit)
+    img = None
+    for m in me.materials:
+        if m and m.node_tree:
+            for n in m.node_tree.nodes:
+                if n.type == "TEX_IMAGE" and n.image is not None:
+                    img = n.image
+    dark = (uvs[0][0].x, uvs[0][0].y)
+    if img is not None:
+        W, H = img.size
+        px = np.array(img.pixels[:], dtype=np.float32).reshape(H, W, img.channels)
+        best = 9.0
+        for tri_uv in uvs:
+            u = sum(q.x for q in tri_uv) / 3; v = sum(q.y for q in tri_uv) / 3
+            c = px[min(H - 1, max(0, int(v * H))), min(W - 1, max(0, int(u * W))), :3]
+            lum = float(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
+            if lum < best:
+                best, dark = lum, (u, v)
+    at.dark = dark
+    return at
+
+
+def _rebuild_tube(ob, p0, a0, label, ball=None):
+    """Replace the Meshy tube (the `tube` class's faces on the tube itself, and every face of its breech) by a TUBE_SIDES
+    tube on the tube's own axis (see TUBE_SIDES). `p0`/`a0`: a first guess at the breech and the bore (the raise's line).
+    The collar, the sight and the handwheels stay (they stand off the tube). Returns the breech (the axis at the tube's
+    lowest point), the mouth (the axis at its rim), the unit axis and the measured outside diameter, Blender frame."""
+    me = ob.data
+    co = _co(ob)
+    cls_attr = me.attributes["rl_cls"]
+    fcls = np.empty(len(me.polygons), dtype=np.int64); cls_attr.data.foreach_get("value", fcls)
+    vt = np.zeros(len(me.vertices), dtype=bool)
+    for poly in me.polygons:
+        if fcls[poly.index] == CLASS_CODE["tube"]:
+            for v in poly.vertices:
+                vt[v] = True
+    p0 = np.array(p0[:]); a0 = np.array(a0[:]); a0 = a0 / np.linalg.norm(a0)
+    tt = (co[vt] - p0) @ a0
+    lo0, L0 = float(tt.min()), float(tt.max() - tt.min())
+    tris = []
+    for poly in me.polygons:
+        if fcls[poly.index] != CLASS_CODE["tube"]:
+            continue
+        vs = list(poly.vertices)
+        for k in range(1, len(vs) - 1):
+            tris.append((co[vs[0]], co[vs[k]], co[vs[k + 1]]))
+    cm, a, off0, d_meas = _tube_axis_measured(tris, p0 + a0 * lo0, a0, L0)
+    t = (co - cm) @ a
+    r = np.linalg.norm(co - cm - np.outer(t, a), axis=1)
+    t_lo, t_hi = float(t[vt].min()), float(t[vt].max())
+    if ball is not None:
+        # the tube's foot sits in the baseplate's socket: the breech's rounded foot on the ball, where the axis passes it
+        b = np.array(ball[:])
+        tb = float((b - cm) @ a)
+        log(f"{label}: the axis passes {np.linalg.norm(b - cm - tb * a) * 1000:.0f} mm from the socket's ball centre; the "
+            f"source tube's lowest point {(t_lo - tb) * 1000:+.0f} mm along it from the ball")
+        t_lo = tb
+    L = t_hi - t_lo
+    r_out = d_meas / 2
+    breech_top = t_lo + BREECH_FRAC * L
+    doomed = []
+    for poly in me.polygons:
+        if fcls[poly.index] != CLASS_CODE["tube"]:
+            continue
+        vs = list(poly.vertices)
+        tc = float(np.mean([t[v] for v in vs]))
+        rc = float(np.mean([r[v] for v in vs]))
+        if tc <= t_lo + 0.42 * L:
+            doomed.append(poly.index)          # the 81 mm-pattern breech and its fins, whole, to the collar (nothing else is there)
+        elif tc >= t_lo + 0.74 * (t_hi - t_lo) and rc < 0.12:
+            doomed.append(poly.index)          # the tube above the collar, its old mouth and bore with it
+        elif all(r[v] < 1.3 * r_out for v in vs):
+            doomed.append(poly.index)          # the tube's own skin under the collar (the collar and the sight stand off it)
+    log(f"{label}: classes {dict(zip(*np.unique(fcls, return_counts=True)))}; tube vertices {int(vt.sum())}; "
+        f"r_out {r_out * 1000:.1f} mm; t {t_lo:.3f}..{t_hi:.3f}; doomed {len(doomed)}")
+    if not doomed:
+        raise SystemExit(f"{label}: no tube face to replace")
+    uv_at = _uv_sampler(ob, doomed)
+    n_src = len(doomed)
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in doomed], context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    uvl = bm.loops.layers.uv.active
+    lay = bm.faces.layers.int.get("rl_cls")
+    # a frame about the axis
+    up = np.array([0.0, 0.0, 1.0])
+    e1 = np.cross(a, up if abs(a @ up) < 0.9 else np.array([1.0, 0.0, 0.0])); e1 /= np.linalg.norm(e1)
+    e2 = np.cross(a, e1)
+    base = cm + a * t_lo
+    ang = [2 * math.pi * k / TUBE_SIDES for k in range(TUBE_SIDES)]
+
+    def ring(tz, rad):
+        return [bm.verts.new(Vector((base + a * tz + rad * (math.cos(q) * e1 + math.sin(q) * e2)).tolist())) for q in ang]
+
+    def paint(f, tag="tube", uv_fixed=None):
+        f.smooth = False
+        if lay is not None:
+            f[lay] = CLASS_CODE[tag]
+        _uvc, mi = uv_at(f.calc_center_median())
+        f.material_index = mi
+        for l in f.loops:
+            l[uvl].uv = uv_fixed if uv_fixed is not None else uv_at(l.vert.co)[0]
+        return f
+
+    def face(vs, tag="tube", uv_fixed=None):
+        return paint(bm.faces.new(vs), tag, uv_fixed)
+
+    def bridge(r0, r1, flip=False, uv_fixed=None):
+        n = len(r0)
+        for k in range(n):
+            q = [r0[k], r0[(k + 1) % n], r1[(k + 1) % n], r1[k]]
+            face(q[::-1] if flip else q, uv_fixed=uv_fixed)
+
+    n_before = len(bm.faces)
+    # the profile, from the breech's foot to the mouth: (t along the tube from its foot, radius)
+    rb, rf, rt = BREECH_BODY_D_M / 2, FIN_D_M / 2, r_out
+    prof = [(0.0, 0.55 * rb), (0.012, rb)]
+    span0, span1 = 0.06 * L, breech_top - t_lo - 0.02
+    step = (span1 - span0) / (FIN_N - 1)
+    for k in range(FIN_N):
+        z = span0 + k * step
+        prof += [(z - FIN_T_M / 2, rb), (z - FIN_T_M / 4, rf), (z + FIN_T_M / 4, rf), (z + FIN_T_M / 2, rb)]
+    prof += [(breech_top - t_lo, rb), (breech_top - t_lo + 0.03, rt), (L - LIP_LEN_M, rt), (L - LIP_LEN_M + 0.004, rt + LIP_M), (L, rt + LIP_M)]
+    rings = [ring(z, rad) for z, rad in prof]
+    cap = bm.verts.new(Vector(base.tolist()))
+    for k in range(TUBE_SIDES):
+        face([cap, rings[0][(k + 1) % TUBE_SIDES], rings[0][k]])
+    for i in range(len(rings) - 1):
+        bridge(rings[i], rings[i + 1])
+    # the mouth: the rim, the bore's wall, its floor
+    rim_in = ring(L, BORE_D_M / 2)
+    bridge(rings[-1], rim_in)
+    floor = ring(L - BORE_DEPTH_M, BORE_D_M / 2)
+    bridge(rim_in, floor, uv_fixed=uv_at.dark)
+    fc = bm.verts.new(Vector((base + a * (L - BORE_DEPTH_M)).tolist()))
+    for k in range(TUBE_SIDES):
+        face([fc, floor[k], floor[(k + 1) % TUBE_SIDES]], uv_fixed=uv_at.dark)
+    # every ring runs counter-clockwise about the axis (e1 x e2 = a), so each face above is wound outward by construction:
+    # walls away from the axis, the fins' faces and the rim up or down the bore, the bore's wall toward the axis
+    bm.normal_update()
+    n_new = len(bm.faces) - n_before
+    bm.to_mesh(me); bm.free(); me.update()
+    breech = cm + a * t_lo
+    mouth = cm + a * t_hi
+    log(f"{label}: tube rebuilt on its own axis -- the raise's line ran up to {off0 * 1000:.0f} mm off the tube's sections; "
+        f"axis {math.degrees(math.acos(min(1.0, float(a @ a0)))):.1f} deg from it; {L:.3f} m foot to mouth; outside "
+        f"{2000 * r_out:.0f} mm (its sections' outer skin, 0.75-0.98 up), {TUBE_SIDES} sides; breech {FIN_N} fins {FIN_D_M * 1000:.0f} mm "
+        f"over its lower {BREECH_FRAC:.2f}; {n_src} source faces out, {n_new} in; {len(me.polygons)} faces, "
+        f"{sum(len(p.vertices) - 2 for p in me.polygons)} triangles now")
+    return Vector(breech.tolist()), Vector(mouth.tolist()), a, 2 * r_out
+
+
+def _add_plate(ob, centre, z0, ball_z, label):
+    """The baseplate and its socket, rebuilt in code (the round-1 review's F3, 20 Nov 2026: the source's plate is 81 mm-
+    pattern and its socket a ring of ragged shards): a round plate PLATE_D_M across, PLATE_RIM_M thick at its rim and
+    domed to PLATE_TOP_M at its boss, PLATE_RIBS radial ribs on top, a socket mount up from the boss and, where `ball_z` is
+    given, the ball the tube's foot sits on (the deployed set). In `ob`'s own frame, z up, its bottom at `z0`, centred on
+    `centre` (x, y). The source's plate and socket faces are deleted; every new face takes their bake (barycentric UV)."""
+    me = ob.data
+    fcls = np.empty(len(me.polygons), dtype=np.int64); me.attributes["rl_cls"].data.foreach_get("value", fcls)
+    doomed = [p.index for p in me.polygons if fcls[p.index] in (CLASS_CODE["plate"], CLASS_CODE["socket"])]
+    uv_at = _uv_sampler(ob, doomed)
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in doomed], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    uvl = bm.loops.layers.uv.active
+    lay = bm.faces.layers.int.get("rl_cls")
+    n0 = len(bm.faces)
+    cx, cy = float(centre[0]), float(centre[1])
+    R = PLATE_D_M / 2
+    n = PLATE_SIDES
+    ang = [2 * math.pi * k / n for k in range(n)]
+
+    def ring(rad, z):
+        return [bm.verts.new((cx + rad * math.cos(q), cy + rad * math.sin(q), z0 + z)) for q in ang]
+    top_mount = (ball_z - z0 - 0.02) if ball_z is not None else PLATE_TOP_M + 0.05
+    prof = [(0.06, 0.0), (R, 0.0), (R, PLATE_RIM_M), (0.75 * R, PLATE_RIM_M + 0.006), (0.30 * R, PLATE_TOP_M),
+            (SOCKET_MOUNT_D_M / 2, PLATE_TOP_M), (0.42 * SOCKET_MOUNT_D_M, top_mount), (0.25 * SOCKET_MOUNT_D_M, top_mount + 0.008)]
+    rings = [ring(r_, z_) for r_, z_ in prof]
+    # every ring counter-clockwise about +z; the profile runs out along the bottom, up the rim and in over the top, so each
+    # bridge faces out of the plate (down, out, up)
+    for i in range(len(rings) - 1):
+        for k in range(n):
+            bm.faces.new([rings[i][k], rings[i][(k + 1) % n], rings[i + 1][(k + 1) % n], rings[i + 1][k]])
+    cb = bm.verts.new((cx, cy, z0))
+    ct = bm.verts.new((cx, cy, z0 + top_mount + 0.008))
+    for k in range(n):
+        bm.faces.new([cb, rings[0][(k + 1) % n], rings[0][k]])
+        bm.faces.new([ct, rings[-1][k], rings[-1][(k + 1) % n]])
+    for k in range(PLATE_RIBS):
+        q = 2 * math.pi * (k + 0.5) / PLATE_RIBS
+        r0, r1 = SOCKET_MOUNT_D_M / 2, 0.9 * R
+        geo = bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.scale(bm, verts=geo["verts"], vec=(r1 - r0, PLATE_RIB_W_M, PLATE_RIB_H_M))
+        bmesh.ops.rotate(bm, verts=geo["verts"], cent=(0, 0, 0), matrix=Matrix.Rotation(q, 3, "Z"))
+        mid = (r0 + r1) / 2
+        z_mid = PLATE_RIM_M + 0.5 * PLATE_RIB_H_M + 0.004
+        bmesh.ops.translate(bm, verts=geo["verts"], vec=(cx + mid * math.cos(q), cy + mid * math.sin(q), z0 + z_mid))
+    if ball_z is not None:
+        geo = bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=6, radius=SOCKET_BALL_D_M / 2)
+        bmesh.ops.translate(bm, verts=geo["verts"], vec=(cx, cy, ball_z))
+    bm.faces.ensure_lookup_table()
+    for f in bm.faces[n0:]:
+        f.smooth = False
+        if lay is not None:
+            f[lay] = CLASS_CODE["plate"]
+        f.material_index = uv_at(f.calc_center_median())[1]
+        for l in f.loops:
+            l[uvl].uv = uv_at(l.vert.co)[0]
+    bm.normal_update()
+    nf = len(bm.faces) - n0
+    bm.to_mesh(me); bm.free(); me.update()
+    log(f"{label}: baseplate rebuilt: {PLATE_D_M:.2f} m across, {PLATE_RIBS} ribs, a {SOCKET_MOUNT_D_M * 1000:.0f} mm mount"
+        + (f" and a {SOCKET_BALL_D_M * 1000:.0f} mm ball at z {ball_z:.3f}" if ball_z is not None else "")
+        + f"; {len(doomed)} source faces out, {nf} in")
 
 
 def build_set():
@@ -238,15 +564,21 @@ def build_set():
     pts = {"muzzle": muzzle, "socket": mcp.SOCKET.copy(), "handwheel": tube_xf @ Vector((c + (tmin + 0.54 * (tmax - tmin)) * ax).tolist()),
            "scale": scale}
     team = mcp.to_team_frame(ob, pts)
+    ball = team["socket"].copy()
+    foot, mouth, axt, d_out = _rebuild_tube(ob, team["socket"], team["muzzle"] - team["socket"], "set", ball=team["socket"])
+    # the bore line is the tube's own from here on (B7): `socket` is the axis at the tube's foot, seated on the baseplate's
+    # socket, and `muzzle` the axis at its rim; every station on the tube and `rl_fire` are read off this line
+    log(f"set: the foot on the axis is {(foot - ball).length * 1000:.0f} mm from the socket's ball centre the raise seated "
+        f"it on; the mouth {(mouth - team['muzzle']).length * 1000:.0f} mm from the raise's muzzle")
+    team["socket"], team["muzzle"] = foot, mouth
+    _add_plate(ob, (foot.x, foot.y), 0.0, foot.z, "set")
+    team["plate"] = Vector((foot.x, foot.y, 0.0))
     co = _co(ob)
-    breech = np.array(team["socket"][:])
-    mz = np.array(team["muzzle"][:])
-    axt = (mz - breech) / np.linalg.norm(mz - breech)
-    Lt = float(np.linalg.norm(mz - breech))
-    r_tube, n_tube = _radius(co, breech, axt, 0.72 * Lt, 0.95 * Lt)
+    breech = np.array(foot[:])
+    Lt = float((mouth - foot).length)
+    r_tube = d_out / 2
     elev = math.degrees(math.asin(axt[2]))
-    log(f"set: socket-to-muzzle {Lt:.3f} m at {elev:.1f} deg, the tube's outside {2000 * r_tube:.0f} mm across its corners "
-        f"(90th pct, 0.72-0.95 up, n {n_tube}), {len(ob.data.polygons)} faces")
+    log(f"set: foot-to-mouth {Lt:.3f} m at {elev:.1f} deg, the tube's outside {2000 * r_tube:.0f} mm, {len(ob.data.polygons)} faces")
     team.update(_add_crank(ob, co, breech, axt, Lt))
     return ob, team, dict(axis=axt, breech=breech, length=Lt, r_tube=r_tube)
 
@@ -335,12 +667,21 @@ def build_carry():
     lev = a1.rotation_difference(Vector((1.0, 0.0, 0.0))).to_matrix().to_4x4() @ turn
     xf = Matrix.Scale(s_, 4) @ lev @ Matrix.Translation(-Vector(rear.tolist()))
     ob.data.transform(xf)
+    # the tube rebuilt on its own axis (`_rebuild_tube`), and the frame re-seated on that axis: its foot on the origin, its
+    # bore along +X exactly (the legs and the collar turn with it), so every station the gear and the motion pass read off
+    # the tube frame is on the tube
+    foot, mouth, axis, _d = _rebuild_tube(ob, Vector((0.0, 0.0, 0.0)), Vector((1.0, 0.0, 0.0)), "carry")
+    seat = Vector(axis.tolist()).rotation_difference(Vector((1.0, 0.0, 0.0))).to_matrix().to_4x4() @ Matrix.Translation(-foot)
+    ob.data.transform(seat)
+    xf = seat @ xf
+    log(f"carry: re-seated on the tube's own axis ({math.degrees(Vector(axis.tolist()).angle(Vector((1.0, 0.0, 0.0)))):.1f} deg, "
+        f"its foot {foot.length * 1000:.0f} mm from the old breech); foot to mouth {(mouth - foot).length:.3f} m")
     co = _co(ob)
     log(f"carry: {len(ob.data.polygons)} faces, x {co[:, 0].min():+.3f}..{co[:, 0].max():+.3f} "
         f"y {co[:, 1].min():+.3f}..{co[:, 1].max():+.3f} z {co[:, 2].min():+.3f}..{co[:, 2].max():+.3f} (tube frame)")
     pts = {
         "breech": Vector((0.0, 0.0, 0.0)),
-        "muzzle": Vector((TUBE_M, 0.0, 0.0)),
+        "muzzle": Vector(((mouth - foot).length, 0.0, 0.0)),
         "collar": xf @ Vector(collar.tolist()),
         "leg": xf @ Vector((c + ((collar - c) @ ax) * ax + down * LEG_FOLD_BELOW_M - ax * 0.30).tolist()),
     }
@@ -359,11 +700,12 @@ def build_plate():
     pc = co[:, :2].mean(0)
     xf = Matrix.Scale(s_, 4) @ Matrix.Translation(Vector((-pc[0], -pc[1], -float(co[:, 2].min()))))
     ob.data.transform(xf)
+    _add_plate(ob, (0.0, 0.0), 0.0, None, "plate")
     co = _co(ob)
     d = 2 * float(np.percentile(np.linalg.norm(co[:, :2], axis=1), 98))
     log(f"plate: {len(ob.data.polygons)} faces, {d:.3f} m across, {co[:, 2].max():.3f} m high with its socket")
     return ob, {"centre": Vector((0.0, 0.0, 0.0)), "top": Vector((0.0, 0.0, float(co[:, 2].max()))),
-                "socket": xf @ Vector(mcp.SOCKET)}
+                "socket": Vector((0.0, 0.0, float(co[:, 2].max())))}
 
 
 def _texture(out):
@@ -398,6 +740,13 @@ def main():
                 for n in m.node_tree.nodes:
                     if n.type == "TEX_IMAGE":
                         n.image = tex
+    for o in [ob for ob in sc.objects if ob.type == "MESH"]:
+        if "rl_cls" in o.data.attributes:
+            o.data.attributes.remove(o.data.attributes["rl_cls"])
+    tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in sc.objects if o.type == "MESH")
+    log(f"the mortar's three parts: {tris} triangles (the budget {MORTAR_TRIS_MAX})")
+    if tris > MORTAR_TRIS_MAX:
+        raise SystemExit(f"the mortar is {tris} triangles, over its budget of {MORTAR_TRIS_MAX}")
     pts = {"set": {k: _gl(v) for k, v in team.items()}, "carry": {k: _gl(v) for k, v in carry_pts.items()},
            "plate": {k: _gl(v) for k, v in plate_pts.items()}}
     pts["measured"] = {"tube_m": round(meas["length"], 4), "elevation_deg": ELEVATION_DEG,
@@ -412,7 +761,7 @@ def main():
         export_extras=True, export_yup=True, export_apply=True, export_image_format="JPEG",
     )
     with open(os.path.join(out, "points.json"), "w") as fh:
-        json.dump({"frame": "glTF metres, +X forward, +Y up, +Z anatomical right; set: socket on the origin; "
+        json.dump({"frame": "glTF metres, +X forward, +Y up, +Z anatomical right; set: the raise's socket on the origin, `socket` and `muzzle` the tube's own axis at its foot and its rim (measured, `_rebuild_tube`); "
                             "carry: breech on the origin, bore +X; plate: centre on the origin, top +Y",
                    "elevation_deg": ELEVATION_DEG, "tube_m": TUBE_M, "points": pts}, fh, indent=2)
         fh.write("\n")

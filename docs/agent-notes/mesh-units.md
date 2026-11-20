@@ -933,3 +933,21 @@ Plan `_coord/uplift-mortar-spike-plan.md` section 5, approved by the lead on 20 
 - **Gates:** G3 reads the object holds (`OBJECT_HOLDS`, `lowestObjectContact` in `mesh_hand_gates.ts`), `mesh_hold.test.ts` reads
   the carbines only on the walk (`CARBINE_IN_HAND`), `launcher_clearance.test.ts` the raised mortar against the crew. Not in
   `crew_builds.test.ts`'s varied crews: its 3 % instrument reads the assistant gunner and the bearer 2.8 % apart (named there).
+- **Round 2 of the Opus review (20 Nov 2026).** What it found and what now holds it:
+  - *The bore line is the tube's own.* `tube_axis`'s SVD line (every vertex above the plate, the sight and handwheels with them)
+    ran 43-53 mm off the tube, along its wall, so the round dropped through the wall and the flash sat off the mouth.
+    `mortar_team_part.py` now measures the axis off the tube's own cross-sections and REBUILDS the tube on it in code (16 sides at
+    the measured 83 mm, a slim finned breech, an open bore), and the baseplate and socket too (the source's socket was a ring of
+    shards). Every new face takes the bake by barycentric UV off the faces it replaces. `mortar_team_motion.test.ts` (B7).
+  - *A hidden prop is still lerped.* The glTF sampler interpolates between a drawn key and a hidden one, so a round hidden at its
+    rest place slid off the axis and through the tube wall between keys. Hide it IN PLACE at size 0 (the bone's head is the tail).
+  - *Slung carbines swing clear of the legs* (`swingCarbine`): each key the least turn about the sling point that leaves every
+    sample 12 mm outside the leg capsules, preferring the last key's. The bearer's huddle carbine is the same carbine, held: his
+    fists go with it (`placeHand` with the carbine's own delta).
+  - *Free hands route through solved `via` stops*, never one slerp across the work: the loader's support fist draws back off the
+    muzzle (0.20 s), then to his side 400 mm under the muzzle (0.30 s); his firing fist to his up thigh. The next round swings
+    round him about his spine (polar, the short way) while he turns his shoulders to the bearer and back, both fists SOLVED on it.
+  - *A thick tube in a carbine fist*: the support fist sits `TUBE_THICKER_M` off the tube's axis (its palm on the surface).
+  - Gates: `launcher_clearance.test.ts`'s `MORTAR_TEAM_ROWS` (carbines vs legs, rounds vs trunks, the carried tube vs the head,
+    the wreck), `mortar_team_motion.test.ts` (B3, B4, B5 pitch, B7, F1), `mortar-tube-read.shipped.test.ts` (the tube seen by
+    the battle camera: a ratchet at 4 of 8, the review's proposed 6 awaiting the lead).

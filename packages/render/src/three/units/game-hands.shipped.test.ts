@@ -239,12 +239,13 @@ const HAND_VISIBILITY_EXEMPT: Readonly<Record<string, string>> = {
   manpad_team: 'mpd_fire L shows in 4 of 8 facings',
   militia_cell: 'every hand 5 of 8 in idle',
   mortar_crew: 'emtr_crew0 R 5 and 4, emtr_crew1 L 5',
-  // The Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's skinned body, held to the real-size bar of 4. NEW NAMED ITEM for
-  // the lead (its B7 row, 'mtr_crew0 R 5, mtr_crew1 L 5, mtr_no3 L 5 in idle', is gone: every hand reads 4 of 8 or more in
-  // idle). `fire` is read at half its 1.6 s, 0.8 s, inside the plan's duck from the blast (0.15-0.7 s, rising to 1.1): the
-  // assistant gunner's fists rest on his knees under his bent chest (1 and 3 of 8), the bearer's firing fist is under the
-  // round he holds into his chest as he ducks (2 of 8).
-  mortar_team: 'fire at 0.8 s, the duck: mtr_crew1 L 1 and R 3 (fists on his knees), mtr_no3 L 2 (under the round)',
+  // The Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's skinned body, held to the real-size bar of 4. Re-read in
+  // round 2 of the Opus review (its B6), from the bytes: `fire` is read at half its 1.6 s, 0.8 s, in the duck from the blast
+  // (0.15-0.7 s, rising to 1.1). The loader's fists are down at his side and on his thigh (B3: 300 mm and more under the
+  // muzzle), under his bent chest: firing 1 of 8. The bearer folds over the round he holds into his chest: firing 1, support
+  // 2. The gunner's crank fist 3 (his carbine swung clear of his legs, B1, hangs over it). In idle the bearer's firing fist,
+  // under the round and his swung carbine, 3 (round 1 read 4 or more on every idle hand).
+  mortar_team: 'fire at 0.8 s, the duck: mtr_crew1 L 1, mtr_no3 L 1 and R 2, mtr_crew0 L 3; idle: mtr_no3 L 3',
   officer_engineer: 'sap L 0 of 8 (the Combat Engineer body: the firing claw is behind the rifle); dalia R 5',
   officer_fires: 'sagi both hands 0 of 8: the arm is fused into the torso',
   recoilless_team: 'rcl_fire both hands 4; rcl_load L 4-5',

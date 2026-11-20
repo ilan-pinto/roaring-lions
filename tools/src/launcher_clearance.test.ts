@@ -134,6 +134,42 @@ describe('a mounted kit part stays out of the body it rides', () => {
 });
 
 /**
+ * The 60 mm Mortar Team, round 2 of the Opus infantry review (20 Nov 2026): what the round-1 review found inside a body in a
+ * LIVING clip, and no row read. Literals, per man and clip, all 0.
+ *
+ *   B1  each man's carbine (`mtr_X_weapon`: front-hung on its sling in the kneeling clips, held at low ready on the walk,
+ *       the bearer's in his hands in the huddle) against his own legs (thigh, shin, pelvis, hip);
+ *   B2  each loader's round (`mtr_crew1_round`, `mtr_no3_round`) against his own head, neck, spine and upper arms in
+ *       `fire`, and the carried tube (`mtr_crew0_tube`) against the gunner's head and neck on the walk;
+ *   F4  the deployed mortar against all three men in `wreck` (the corpse that stays on the map).
+ *
+ * Falsified on the round-1 bytes (fd12619be), 9 instants as here: carbine in legs crew0 idle 798 / fire 1,557 / pinned
+ * 1,412, crew1 fire 164 / pinned 104, no3 idle 523 / fire 1,038 / pinned 2,594 (move, moveFire and crew1 idle 0); rounds
+ * 1,008 (crew1) and 553 (no3); tube in head/neck 8 / 8; the mortar in the wreck 98 (and fall 161, down 213, not held).
+ */
+const MORTAR_TEAM_ROWS: readonly (readonly [string, readonly string[], string, RegExp])[] = [
+  ...(['mtr_crew0', 'mtr_crew1', 'mtr_no3'] as const).map((f) =>
+    [`${f}'s carbine vs his legs`, ['idle', 'fire', 'pinned', 'move', 'moveFire'], `${f}_weapon`, new RegExp(`^${f}_(thigh|shin|pelvis|hip)`)] as const),
+  ['the loader\'s round vs his trunk', ['fire'], 'mtr_crew1_round', /^mtr_crew1_(head|neck|spine|upperarm)/],
+  ['the bearer\'s round vs his trunk', ['fire'], 'mtr_no3_round', /^mtr_no3_(head|neck|spine|upperarm)/],
+  ['the carried tube vs the gunner\'s head and neck', ['move', 'moveFire'], 'mtr_crew0_tube', /^mtr_crew0_(head|neck)$/],
+  ['the mortar vs the dead crew', ['wreck'], 'prop', /^mtr_(crew0|crew1|no3)_(?!.*_(weapon|round|tube|plate|bag)$)/],
+];
+
+describe('the Mortar Team\'s carbines, rounds, carried tube and wrecked mortar stay out of the men', () => {
+  for (const [label, clips, joint, body] of MORTAR_TEAM_ROWS) {
+    for (const clip of clips) {
+      it(`mortar_team.glb ${clip}: ${label} -- no sample inside`, () => {
+        const r = measureMountedPartInBody(`${MESHES}mortar_team.glb`, clip, { roles: ['weapon', 'metal'], joint, bodyJoint: (n) => body.test(n) });
+        expect(r.instants, `${clip}: instants with the part drawn`).toBeGreaterThan(0);
+        expect(r.samples, `${clip}: part samples`).toBeGreaterThan(100);
+        expect(r.worstInside, `${clip}: ${label}: samples inside`).toBe(0);
+      }, 120_000);
+    }
+  }
+});
+
+/**
  * The Yahalom Engineers' base gear (GH-826 unit "Yahalom", 17 Nov 2026): an assault pack on each man's spine, with its
  * back pad and shoulder straps, and the stowed detector on the leader's (`tools/units/yahalom_gear.py`; role `webbing`).
  * Read against the BARE figure (the upgrade kit's own nodes are left out: the pack is worn over the carrier, and the kit

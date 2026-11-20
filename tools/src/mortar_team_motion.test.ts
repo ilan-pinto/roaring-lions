@@ -1,0 +1,213 @@
+// The 60 mm Mortar Team's fire drill and carry, measured on the exported bytes (the Opus infantry review of the Mortar +
+// Spike uplift, round 1, 20 Nov 2026: its B3, B4, B5, B7 and F1). Every bar is a literal from the review; every reading
+// is the GLB's own skinning (`computeSkinMats`/`skinPoint`), never the motion pass's tables.
+//
+//   B7  the bore line: the deployed tube's own cross-sections (triangle cuts, idle t 0) sit within 10 mm of the line
+//       `rl_mortar.set` stores (socket -> muzzle); `rl_fire.muzzle` within 10 mm of the mouth's centroid; at the hang
+//       (0.10 s) the round's centroid within 10 mm of the tube's own axis, and through the drop (to 0.125 s, when it is
+//       gone) every point of it below the mouth's plane inside the bore.
+//   B3  after the drop the loader's support fist (its vertices' centroid, and the hand bone) is at least 300 mm below the
+//       muzzle's height from 0.30 s to 1.10 s.
+//   B4  from the regrip (1.42 s) to the loop's close (1.6 s) the loader's firing fist never moves away from the round's
+//       fin boom (its distance to it never increases by more than 5 mm between samples 1/120 s apart; see the row).
+//   B5  the carried tube is pitched at least 25 deg up in every key of `move` and `moveFire` (the approved carry is 30).
+//   F1  the loader rises off his knee for the hang at no more than 2 m/s (his pelvis bone, sampled at 240 Hz).
+//
+// Falsified on the round-1 bytes (fd12619be): B7 the sections 46 / 49 / 52 / 53 mm off the stored line at 0.75 / 0.85 /
+// 0.95 / 0.98 of it, rl_fire.muzzle 52 mm from the mouth, the round 61 mm off the axis at the hang; B3 the fist 158 mm
+// below the muzzle at 0.30 s and 8 mm ABOVE it at 0.80; B4 the fist 34 mm from the boom at 1.43 s and 365 at 1.51; B5
+// 9.8-17.8 deg; F1 3.85 m/s.
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { computeSkinMats, nodeWorlds, readAccessor, readClip, readGlb, skinPoint } from './mesh_gait';
+
+const FILE = process.env.RL_MORTAR_GLB ?? fileURLToPath(new URL('../../art/meshes/mortar_team.glb', import.meta.url));
+
+type V = [number, number, number];
+const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sc = (a: V, k: number): V => [a[0] * k, a[1] * k, a[2] * k];
+const dot = (a: V, b: V): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const len = (a: V): number => Math.hypot(a[0], a[1], a[2]);
+const norm = (a: V): V => sc(a, 1 / len(a));
+const mean = (ps: readonly V[]): V => sc(ps.reduce((s, p) => add(s, p), [0, 0, 0] as V), 1 / ps.length);
+const offLine = (p: V, a: V, d: V): number => { const q = sub(p, a); return len(sub(q, sc(d, dot(q, d)))); };
+
+function pca(ps: readonly V[]): { c: V; axis: V } {
+  const c = mean(ps);
+  const m = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (const p of ps) { const d = sub(p, c); for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) m[i * 3 + k] += d[i] * d[k]; }
+  let v: V = [0.3, 1, 0.2];
+  for (let it = 0; it < 100; it++) v = norm([m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]]);
+  return { c, axis: v };
+}
+
+/** The file, read once: its skinned primitives (dominant joint per vertex), its clips, its extras. */
+function load(path: string) {
+  const glb = readGlb(path);
+  const nodes = glb.json.nodes ?? [];
+  const nodeIdx = new Map(nodes.map((n, i) => [n.name ?? '', i]));
+  const parts = [] as { pos: ReturnType<typeof readAccessor>; joints: ReturnType<typeof readAccessor>; weights: ReturnType<typeof readAccessor>; skin: { joints: number[] }; ibm: ReturnType<typeof readAccessor> | null; dom: string[]; role: string; idx: Float64Array }[];
+  for (const node of nodes) {
+    if (node.mesh === undefined || node.skin === undefined) continue;
+    const skin = glb.json.skins![node.skin];
+    for (const prim of glb.json.meshes![node.mesh].primitives) {
+      const pos = readAccessor(glb, prim.attributes.POSITION);
+      const joints = readAccessor(glb, prim.attributes.JOINTS_0);
+      const weights = readAccessor(glb, prim.attributes.WEIGHTS_0);
+      const ibm = skin.inverseBindMatrices === undefined ? null : readAccessor(glb, skin.inverseBindMatrices);
+      const dom: string[] = [];
+      for (let v = 0; v < pos.count; v++) {
+        let best = -1, bw = 0;
+        for (let k = 0; k < 4; k++) { const w = weights.data[v * 4 + k]; if (w > bw) { bw = w; best = joints.data[v * 4 + k]; } }
+        dom.push(best < 0 ? '' : (nodes[skin.joints[best]]?.name ?? ''));
+      }
+      parts.push({ pos, joints, weights, skin, ibm, dom, role: node.name ?? '', idx: readAccessor(glb, prim.indices!).data });
+    }
+  }
+  const clips = new Map<string, ReturnType<typeof readClip>>();
+  const clip = (c: string) => { if (!clips.has(c)) clips.set(c, readClip(glb, c)); return clips.get(c)!; };
+  const worlds = (c: string, t: number) => { const k = clip(c); return nodeWorlds(glb, k.tracks, k.start + t); };
+  const skinned = (c: string, t: number, joint: (n: string) => boolean): V[] => {
+    const w = worlds(c, t);
+    const out: V[] = [];
+    for (const p of parts) {
+      const mats = computeSkinMats(p.skin, w, p.ibm);
+      for (let v = 0; v < p.pos.count; v++) if (joint(p.dom[v])) out.push(skinPoint(p.pos, p.joints, p.weights, v, mats) as V);
+    }
+    return out;
+  };
+  const triangles = (c: string, t: number, joint: (n: string) => boolean): [V, V, V][] => {
+    const w = worlds(c, t);
+    const out: [V, V, V][] = [];
+    for (const p of parts) {
+      const mats = computeSkinMats(p.skin, w, p.ibm);
+      const at = (v: number) => skinPoint(p.pos, p.joints, p.weights, v, mats) as V;
+      for (let i = 0; i + 2 < p.idx.length; i += 3) {
+        const a = p.idx[i], b = p.idx[i + 1], d = p.idx[i + 2];
+        if (joint(p.dom[a]) && joint(p.dom[b]) && joint(p.dom[d])) out.push([at(a), at(b), at(d)]);
+      }
+    }
+    return out;
+  };
+  const bone = (c: string, t: number, name: string): V => { const m = worlds(c, t)[nodeIdx.get(name)!]; return [m[12], m[13], m[14]]; };
+  const extras = (glb.json.scenes?.[0]?.extras ?? {}) as { rl_mortar: { set: Record<string, V> }; rl_fire: { muzzle: V } };
+  return { clip, skinned, triangles, bone, extras };
+}
+
+/** The tube's cross-section centroid at fraction `f` of the line `o + d * f * L`: the deployed mortar's triangles cut by
+ *  the plane, the cuts' midpoints within 0.07 m of the (re-centred) centre, weighted by length. */
+function section(tris: readonly [V, V, V][], o: V, d: V, at: number): V | null {
+  const p0 = add(o, sc(d, at));
+  const segs: [V, V][] = [];
+  for (const tri of tris) {
+    const s = tri.map((q) => dot(sub(q, p0), d));
+    const pts: V[] = [];
+    for (let k = 0; k < 3; k++) {
+      const a = tri[k], b = tri[(k + 1) % 3], da = s[k], db = s[(k + 1) % 3];
+      if ((da < 0) !== (db < 0)) pts.push(add(a, sc(sub(b, a), da / (da - db))));
+    }
+    if (pts.length === 2) segs.push([pts[0], pts[1]]);
+  }
+  let c = p0;
+  for (let it = 0; it < 10; it++) {
+    let w = 0; let acc: V = [0, 0, 0];
+    for (const [a, b] of segs) { const m = sc(add(a, b), 0.5); if (len(sub(m, c)) > 0.07) continue; const l = len(sub(b, a)); w += l; acc = add(acc, sc(m, l)); }
+    if (w === 0) return null;
+    c = sc(acc, 1 / w);
+  }
+  return c;
+}
+
+const M = load(FILE);
+const set = M.extras.rl_mortar.set;
+const sock = set.socket, mz = set.muzzle;
+const L = len(sub(mz, sock));
+const ax0 = norm(sub(mz, sock));
+const propTris = M.triangles('idle', 0, (n) => n === 'prop');
+const FR = [0.75, 0.8, 0.85, 0.9, 0.95, 0.98];
+const secs = FR.map((f) => section(propTris, sock, ax0, f * L));
+const real = (() => { const s = secs.filter((x): x is V => !!x); return { c: mean(s), axis: pca(s).axis[1] > 0 ? pca(s).axis : sc(pca(s).axis, -1) }; })();
+const propPts = M.skinned('idle', 0, (n) => n === 'prop');
+const topT = Math.max(...propPts.map((p) => dot(sub(p, real.c), real.axis)));
+const mouth = mean(propPts.filter((p) => dot(sub(p, real.c), real.axis) > topT - 0.012));
+const fistC = (t: number, hand: string): V => mean(M.skinned('fire', t, (n) => n === hand));
+const BORE_R = 0.031;
+
+describe('B7: the bore line is the tube\'s own', () => {
+  it('every section of the upper tube sits within 10 mm of the stored line', () => {
+    const off = secs.map((s) => (s ? offLine(s, sock, ax0) : Infinity));
+    expect(Math.max(...off) * 1000, `mm off at ${FR.join('/')}: ${off.map((x) => (x * 1000).toFixed(0)).join(' / ')}`).toBeLessThanOrEqual(10);
+  });
+  it('rl_fire.muzzle is within 10 mm of the mouth', () => {
+    expect(len(sub(M.extras.rl_fire.muzzle, mouth)) * 1000).toBeLessThanOrEqual(10);
+  });
+  it('at the hang the round is on the tube\'s axis, and through the drop it goes down the bore', () => {
+    const r = M.skinned('fire', 0.1, (n) => n === 'mtr_crew1_round');
+    expect(r.length).toBeGreaterThan(50);
+    expect(offLine(mean(r), mouth, real.axis) * 1000, 'the round\'s centroid off the axis at 0.10 s, mm').toBeLessThanOrEqual(10);
+    for (const t of [0.1, 0.105, 0.11, 0.115, 0.12, 0.1249]) {
+      const below = M.skinned('fire', t, (n) => n === 'mtr_crew1_round').filter((p) => dot(sub(p, mouth), real.axis) < 0);
+      const worst = below.length ? Math.max(...below.map((p) => offLine(p, mouth, real.axis))) : 0;
+      expect(worst * 1000, `at ${t} s the round below the mouth reaches this far off the axis, mm (the bore is ${BORE_R * 2000})`).toBeLessThanOrEqual(BORE_R * 1000);
+    }
+  });
+});
+
+describe('B3: the loader\'s support fist comes down after the drop', () => {
+  it('at least 300 mm below the muzzle from 0.30 s to 1.10 s', () => {
+    const rows: string[] = [];
+    let worst = -Infinity;
+    for (let t = 0.3; t <= 1.1 + 1e-9; t += 1 / 60) {
+      const h = Math.max(fistC(t, 'mtr_crew1_hand_R')[1], M.bone('fire', t, 'mtr_crew1_hand_R')[1]) - mouth[1];
+      worst = Math.max(worst, h);
+      rows.push(`${t.toFixed(2)} ${(h * 1000).toFixed(0)}`);
+    }
+    expect(worst * 1000, `height over the muzzle, mm: ${rows.join(', ')}`).toBeLessThanOrEqual(-300);
+  });
+});
+
+describe('B4: the loader\'s firing fist closes on the boom monotonically', () => {
+  it('its distance to the fin boom never grows from 1.42 s to 1.6 s', () => {
+    const boomOf = (t: number): V => {
+      const r = M.skinned('fire', t, (n) => n === 'mtr_crew1_round');
+      const k = pca(r);
+      const s = r.map((p) => dot(sub(p, k.c), k.axis));
+      const lo = Math.min(...s), hi = Math.max(...s);
+      const nLo = s.filter((x) => x < lo + 0.1 * (hi - lo)).length, nHi = s.filter((x) => x > hi - 0.1 * (hi - lo)).length;
+      return mean(r.filter((_, i) => { const u = nLo >= nHi ? (s[i] - lo) / (hi - lo) : (hi - s[i]) / (hi - lo); return u > 0.1 && u < 0.22; }));
+    };
+    const d: number[] = [];
+    for (let t = 1.42; t <= 1.6 + 1e-9; t += 1 / 120) d.push(len(sub(fistC(t, 'mtr_crew1_hand_L'), boomOf(t))));
+    const grow = Math.max(...d.slice(1).map((x, i) => x - d[i]));
+    // 5 mm, not 0: a fist's centroid closing on an arc passes up to 3 mm inside the point it ends at (the shipped bytes: 24
+    // then 27 mm as it lands at 1.43 s); the flick this row exists for went 285 mm away and back
+    expect(grow * 1000, `fist to boom, mm, every 1/120 s: ${d.map((x) => (x * 1000).toFixed(0)).join(' ')}`).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('B5: the carried tube is pitched up', () => {
+  for (const clip of ['move', 'moveFire']) {
+    it(`${clip}: at least 25 deg in every key`, () => {
+      const k = M.clip(clip);
+      const times = [...new Set([...k.tracks.values()].flatMap((tr) => Array.from(tr.times)))].sort((a, b) => a - b);
+      const els = times.map((t) => {
+        const a = pca(M.skinned(clip, t - k.start, (n) => n === 'mtr_crew0_tube')).axis;
+        return (Math.asin(Math.abs(a[1])) * 180) / Math.PI;
+      });
+      expect(Math.min(...els), `${times.length} keys, ${Math.min(...els).toFixed(1)}-${Math.max(...els).toFixed(1)} deg`).toBeGreaterThanOrEqual(25);
+    });
+  }
+});
+
+describe('F1: the loader rises for the hang at a man\'s speed', () => {
+  it('his pelvis moves up or down at no more than 2 m/s in fire', () => {
+    let worst = 0, at = 0;
+    const dt = 1 / 240;
+    for (let t = 0; t < 1.6 - dt; t += dt) {
+      const v = Math.abs(M.bone('fire', t + dt, 'mtr_crew1_pelvis')[1] - M.bone('fire', t, 'mtr_crew1_pelvis')[1]) / dt;
+      if (v > worst) { worst = v; at = t; }
+    }
+    expect(worst, `m/s, at ${at.toFixed(3)} s`).toBeLessThanOrEqual(2);
+  });
+});

@@ -6,16 +6,17 @@
  * huddle), and replacing `idle`, `fire`, `move`, `moveFire` and `pinned`; `down` and `wreck` keep their bodies and
  * gain the props' keys.
  *
- *   idle      all three kneel (`kneel.ts`'s kneel solve, from each man's own segments) and turn to the work; carbines
- *             hanging on their slings in front, where the sculpt holds them (the weapon bone at its rest pose in the
- *             spine's frame). The gunner's
+ *   idle      all three kneel (`kneel.ts`'s kneel solve, from each man's own segments; the loader up on the ball of his
+ *             back foot, `SEAT_HIGH_M`) and turn to the work; carbines hanging on their slings in front, where the sculpt
+ *             holds them, each swung about its sling point just clear of his legs (`swingCarbine`). The gunner's
  *             support fist on the tube at the bipod collar, his firing fist on the elevating crank; the assistant
  *             gunner and the bearer each hold a round at the chest, fins down, both fists on it.
  *   fire      1.6 s (`FIRE_S`; the crew-fire mortar table's 1.5 s plus the hand-off): 0-0.12 s the assistant gunner
  *             lifts the round into the muzzle and lets it go (the hang-and-drop compressed into the clip's head, the
  *             plan's Q7 (a): `fire` latches on the shot, so the drop cannot come before it); everyone ducks from the
- *             blast to 0.7; the bearer holds the next round out at 1.1-1.3 and the assistant gunner takes it; the
- *             bearer takes another from the bag. The last key is the first: the clip loops onto `idle`.
+ *             blast to 0.7, the loader's hands down at his side and thigh; the bearer holds the next round out at 1.1-1.3
+ *             and the assistant gunner turns to him and takes it, then swings it round him to his chest; the bearer takes
+ *             another from the bag. The last key is the first: the clip loops onto `idle`.
  *   move      the walk the generic pass made, with the load: the gunner carries the tube and its folded bipod on his
  *             right shoulder (support fist on the tube, firing fist on a folded leg), the carbine slung, leaning
  *             `LOAD_LEAN_DEG`; the assistant gunner has the baseplate on his back and the bearer the round bag, both
@@ -23,7 +24,8 @@
  *   moveFire  `move`, key for key (the plan: "move's legs and carry, no aim"; `mesh_gait` wants every armed walker to
  *             have one).
  *   pinned    the huddle at the tube: the gunner folded over his hands on the collar and the crank, the assistant
- *             gunner folded over the round at his chest, the bearer folded over his carbine, its muzzle at the ground.
+ *             gunner folded over the round at his chest, the bearer folded over his carbine, held in both fists and swung
+ *             clear of his folded legs.
  *
  * Every held object is a station table: a hand's ideal world transform is `object frame . F^-1 . handRest`, where F is
  * the frame of the CARBINE's own channel through that fist at rest (the support fist's: the bore line through it; the
@@ -48,7 +50,7 @@ import type { Animation, Document, Node } from '@gltf-transform/core';
 import { writeTrack } from './edit';
 import { describeHands, type HandStation } from './hands';
 import { handMemoryOf, placeHand, rotateWorld, setHandMemoryOf, setHoldDt } from './hold';
-import { kneelBody, kneelerOf, lowestY, plantLeg, shiftRoot, type Kneeler, type Pt, KNEEL_GROUND_CLEAR } from './kneel';
+import { kneelBody, kneelerOf, lowestY, plantLeg, shiftRoot, type Kneeler, type Pt, KNEEL_GROUND_CLEAR, KNEEL_HIP_FRAC } from './kneel';
 import {
   add,
   compose,
@@ -130,11 +132,48 @@ export const CARRY_LEG_X = 0.5;
 export const BAG_GROUND: V3 = [0.3, 0, 0.1];
 /** The loader rises off his knee to hang the round (both feet planted, the knee lifting): metres his hips go up. The
  *  muzzle of a 1.02 m tube at 70 deg stands 1.12 m high, over the reach of a man sitting back on his heel. */
-export const HANG_RISE_M = 0.22;
+export const HANG_RISE_M = 0.12;
+/** ...over this long, seconds (a smoothstep's peak speed is 1.5 x rise / time: 0.12 m in 0.09 s is 2 m/s, the review's F1
+ *  bar; 0.22 m in 0.06 s was 5.5). */
+export const HANG_RISE_S = 0.09;
+/** The kneeling seat's hips this far (metres) above `kneel.ts`'s, in idle and fire: the loader kneels up on the ball of his
+ *  back foot, so the hang is HANG_RISE_M more, not 0.22 (the review's F1). The huddle keeps the low seat. */
+export const SEAT_HIGH_M: Readonly<Record<Who, number>> = { mtr_crew0: 0, mtr_crew1: 0.1, mtr_no3: 0 };
+/** The rebuilt tube's radius (83 mm across, measured off the Meshy tube's own sections: `mortar_team_part.py`) over the
+ *  support fist's channel (the carbine's handguard, about 47 mm across), metres: the support fist sits this much further off
+ *  the tube's axis than off the carbine's bore. On the axis it sank into the tube and G3 read 13-16 % of the palm on it. */
+export const TUBE_THICKER_M = 0.016;
+/** After the drop the loader's support fist draws back toward him this far (metres, level) before it goes down. */
+export const PULL_BACK_M = 0.2;
+/** The round he takes at the hand-off swings round him to his chest: its tail never nearer his spine than this (metres,
+ *  level). */
+export const HOME_CLEAR_M = 0.3;
+/** The carried tube sits this far further out from the gunner's head than the gear seats it (metres, square to the tube):
+ *  pitched up to 30 deg, its rear came past his helmet (39 samples in his head and neck; 2 at 0.04 m). */
+export const CARRY_OUT_M = 0.06;
+/** The loader's support fist between the drop and the hand-off: in his own frame, forward, height above the ground, out
+ *  to its own side (metres). 0.72 m high is 400 mm under the muzzle. */
+export const SUPPORT_REST: V3 = [0.22, 0.72, 0.2];
+/** The carried tube's pitch in the world on the walk, degrees (the plan's Q10: 30; the review's B5 bar: 25 in every key).
+ *  The tube rides the spine, so the walk's lean took 12-17 deg off the 30 it was seated at: each key turns it back up,
+ *  about the point where it rests on the shoulder. */
+export const CARRY_WORLD_PITCH_DEG = 30;
+/** Where the carried tube rests on the shoulder, along it from its foot (metres): the gear's CARRY_BEHIND_M. */
+export const CARRY_REST_X = 0.4;
+/** The slung carbine's swing (the review's B1: kneeling, the front thigh rose into the carbine hanging at its sculpted
+ *  chest pose -- 798-2,594 samples inside the legs): each key, the carbine turns about its sling point (its highest point
+ *  at rest) by the least swing -- about the man's forward axis (its low end out to the side) and his lateral axis (fore
+ *  and aft), SWING_STEP_DEG apart up to SWING_MAX_DEG -- that leaves every sample of it SWING_CLEAR_M outside his legs
+ *  (each thigh and shin a capsule of its own vertices' 90th-percentile radius), preferring the last key's swing. */
+export const SWING_STEP_DEG = 5;
+export const SWING_MAX_DEG = 60;
+export const SWING_CLEAR_M = 0.012;
 /** How far (metres) a shoulder may slide toward a station out of reach: `crew-fire.ts`'s SHOULDER_REACH_M. */
 export const SHOULDER_REACH_M = 0.06;
 /** Where the hand-off happens: between the two men's seats, at this height. */
 export const HANDOFF_Y = 0.86;
+/** How far the loader turns his shoulders (degrees, left positive) to take the next round from the bearer. */
+export const HANDOFF_TURN_DEG = -60;
 /** The fire table: degrees of world-space turn on top of the kneeling idle. spine/head [pitch forward, yaw left]. */
 export interface MortarKey {
   readonly t: number;
@@ -160,6 +199,10 @@ export const FIRE_KEYS: Readonly<Record<Who, readonly MortarKey[]>> = {
     { t: 0.25, spine: [25, -12], head: [10, -40] },
     { t: 0.7, spine: [25, -12], head: [10, -40] },
     { t: 1.1, spine: [0, 0], head: [0, 0] },
+    // ...and turns his shoulders to the bearer behind him on his right to take it, then back to the tube with it (the round
+    // came home through his chest when he took it facing the tube)
+    { t: 1.22, spine: [6, HANDOFF_TURN_DEG], head: [0, -10] },
+    { t: 1.34, spine: [6, HANDOFF_TURN_DEG], head: [0, -10] },
     { t: FIRE_S, spine: [0, 0], head: [0, 0] },
   ],
   // The bearer ducks too (less: he is furthest from the tube), then reaches out with the next round.
@@ -174,7 +217,7 @@ export const FIRE_KEYS: Readonly<Record<Who, readonly MortarKey[]>> = {
   ],
 };
 /** The fire choreography's beats, seconds. */
-const T = { hang: 0.1, drop: 0.12, gone: 0.125, freeA: 0.3, reach: 1.1, meet: 1.25, swap: 1.3, regrip: 1.42, bag: 1.45 } as const;
+const T = { hang: 0.1, drop: 0.12, gone: 0.125, pull: 0.2, freeA: 0.3, reach: 1.1, meet: 1.25, swap: 1.3, regrip: 1.37, bag: 1.45 } as const;
 
 interface MortarExtras {
   readonly set: Record<string, V3>;
@@ -221,6 +264,15 @@ interface Station {
   readonly axis: V3;
   /** A reference direction off the axis that `theta` is measured from (any; the roll is searched). */
   readonly ref: V3;
+  /** How much thicker (metres, in radius) the object is here than the carbine's channel through the fist: the fist sits that
+   *  much further off the axis, its palm on the surface (a tube's support fist; 0 for a round, a crank, a carbine). */
+  readonly thicker?: number;
+}
+
+/** The fist's channel frame for a station: the carbine's, moved off the object's axis by `thicker`, toward the back of the
+ *  hand (the frame's +y, `channelFrames`' ref). */
+function fcOf(h: { readonly fc: Xf }, s: Station): Xf {
+  return s.thicker ? compose(h.fc, { t: [0, -s.thicker, 0], r: [0, 0, 0, 1], s: 1 }) : h.fc;
 }
 
 /** One hand of one man, with the carbine's channel through that fist at rest. */
@@ -368,14 +420,14 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   if (!cb || !ct) throw new Error(`${id}: rl_mortar.set has no crank_base / crank_tip (mortar_team_part.py writes them)`);
   const crankAxis = norm(sub(ct, cb));
   const crank: Station = { point: lerp3(cb, ct, CRANK_GRIP), axis: crankAxis, ref: UP };
-  const collar: Station = { point: add(socket, scale(tubeAxis, COLLAR_T * tubeLen)), axis: tubeAxis, ref: [-1, 0, 0] };
+  const collar: Station = { point: add(socket, scale(tubeAxis, COLLAR_T * tubeLen)), axis: tubeAxis, ref: [-1, 0, 0], thicker: TUBE_THICKER_M };
   lines.push(
     `mortar set: tube ${tubeLen.toFixed(3)} m socket-to-muzzle at ${((Math.asin(tubeAxis[1]) * 180) / Math.PI).toFixed(1)} deg; ` +
       `collar station (${collar.point.map((x) => x.toFixed(3)).join(', ')}), crank (${crank.point.map((x) => x.toFixed(3)).join(', ')}) on its handle`
   );
   const roundLen = mx.round.length;
   const roundStation = (m: Xf, frac: number): Station => ({ point: add(m.t, qrot(m.r, [0, frac * roundLen, 0])), axis: qrot(m.r, UP), ref: qrot(m.r, [1, 0, 0]) });
-  const carryStation = (m: Xf, x: number, below: number): Station => ({ point: add(m.t, qrot(m.r, [x, below, 0])), axis: qrot(m.r, [1, 0, 0]), ref: qrot(m.r, [0, 1, 0]) });
+  const carryStation = (m: Xf, x: number, below: number, thicker = 0): Station => ({ point: add(m.t, qrot(m.r, [x, below, 0])), axis: qrot(m.r, [1, 0, 0]), ref: qrot(m.r, [0, 1, 0]), thicker });
 
   // ---- per frame helpers ---------------------------------------------------
   /** The man's own frame at his seat: his root's world position, turned by his root's yaw (forward, up, right). */
@@ -421,7 +473,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       h.sign = toward.sign;
       h.theta += Math.max(-deg(15), Math.min(deg(15), d));
       const fo = frame(s.point, scale(s.axis, h.sign), rollAbout(s.axis, s.ref, h.theta));
-      placeHand(rig, pose, h.st, compose(fo, invert(h.fc)), h.st.restPole ?? [-0.2, -1, 0]);
+      placeHand(rig, pose, h.st, compose(fo, invert(fcOf(h, s))), h.st.restPole ?? [-0.2, -1, 0]);
       return { cost: 0, stretch: wristStretch(pose, h) };
     }
     let r = gripOnce(pose, h, s, fresh);
@@ -445,7 +497,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       const nodes = [h.upper, h.fore, h.st.hand];
       const saved = nodes.map((n) => pose.get(n)!);
       const fo = frame(s.point, scale(s.axis, sign), rollAbout(s.axis, s.ref, theta));
-      const delta = compose(fo, invert(h.fc));
+      const delta = compose(fo, invert(fcOf(h, s)));
       const st = keep ? h.st : { ...h.st };
       const r = placeHand(rig, pose, st, delta, h.st.restPole ?? [-0.2, -1, 0]);
       const stretch = wristStretch(pose, h);
@@ -480,23 +532,32 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     h.searched = true;
     // re-run the winner on the man's own station, so the hold's memory paces the next frame from it
     const fo = frame(s.point, scale(s.axis, b.sign), rollAbout(s.axis, s.ref, b.theta));
-    placeHand(rig, pose, h.st, compose(fo, invert(h.fc)), h.st.restPole ?? [-0.2, -1, 0]);
+    placeHand(rig, pose, h.st, compose(fo, invert(fcOf(h, s))), h.st.restPole ?? [-0.2, -1, 0]);
     return { cost: b.cost, stretch: wristStretch(pose, h) };
   };
   /** A free fist: on the front knee (support) or his own thigh (firing), kneeling. */
   const freeStation = (pose: Pose, m: Man, which: 'fire' | 'support'): Station => {
-    // both on the up knee's thigh: the support fist on the knee, the firing fist halfway up it (on the back thigh, which
-    // the seat's twist turns away from him, it was 96 mm out of reach)
-    const leg = m.kneeler.front;
     const w = rig.worlds(pose);
+    if (which === 'support') {
+      // the support fist down at his chest on its own side, wide of the tube (the review's B3: at least 300 mm under the
+      // muzzle from 0.30 s; resting on his knee, the slerp to it ran his forearm through the tube): SUPPORT_REST in his own
+      // frame (forward, height above the ground, out to the support side)
+      const o = own(pose, m);
+      const lat = qrot(o.r, [0, 0, 1]);
+      const side = Math.sign(dot(sub(w(m.support.upper).t, o.t), lat)) || 1;
+      const at = add(add(o.t, scale(qrot(o.r, [1, 0, 0]), SUPPORT_REST[0])), scale(lat, side * SUPPORT_REST[2]));
+      return { point: [at[0], SUPPORT_REST[1], at[2]], axis: qrot(o.r, [1, 0, 0]), ref: UP };
+    }
+    // the firing fist halfway up the up knee's thigh (on the back thigh, which the seat's twist turns away from him, it was
+    // 96 mm out of reach)
+    const leg = m.kneeler.front;
     const knee = w(leg.shin).t;
     const hip = w(leg.thigh).t;
-    const at = which === 'support' ? add(knee, [0, 0.07, 0]) : add(lerp3(hip, knee, 0.5), [0, 0.07, 0]);
-    return { point: at, axis: norm(sub(knee, hip)), ref: UP };
+    return { point: add(lerp3(hip, knee, 0.5), [0, 0.07, 0]), axis: norm(sub(knee, hip)), ref: UP };
   };
   /** The kneeling base: knelt, turned to the work, leaning to it (on top of the clip's own breath). */
-  const kneelSeat = (pose: Pose, m: Man, lean: number): void => {
-    kneelBody(rig, pose, m.kneeler);
+  const kneelSeat = (pose: Pose, m: Man, lean: number, high = 0): void => {
+    kneelBody(rig, pose, m.kneeler, KNEEL_HIP_FRAC + high / m.kneeler.hipRestY);
     rotateWorld(rig, pose, m.root, qaxis(UP, deg(SEAT_YAW_DEG[m.p])));
     if (SEAT_TWIST_DEG[m.p]) turn(pose, m, m.spine, 0, SEAT_TWIST_DEG[m.p]);
     if (lean) turn(pose, m, m.spine, lean, 0);
@@ -520,6 +581,80 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
    *  hands are busy. */
   const slingIt = (pose: Pose, m: Man): void => {
     pose.set(m.weapon, { ...rig.rest.get(m.weapon)! });
+  };
+  // ---- the carbine's swing clear of the legs (B1) ----------------------------
+  const segDist = (q: V3, a: V3, b: V3): number => {
+    const ab = sub(b, a);
+    const u = Math.max(0, Math.min(1, dot(sub(q, a), ab) / Math.max(1e-12, dot(ab, ab))));
+    return len(sub(q, add(a, scale(ab, u))));
+  };
+  interface Gun { pts: V3[]; pivot: V3; bind: Xf; legs: { a: Node; b: Node; r: number }[] }
+  const guns = new Map<Who, Gun>();
+  for (const m of men.values()) {
+    const all = verts.filter((v) => v.joint === m.weapon).map((v) => v.p);
+    const pts = all.filter((_, i) => i % Math.max(1, Math.floor(all.length / 500)) === 0);
+    const pivot = all.reduce((a, q) => (q[1] > a[1] ? q : a));
+    const legs: { a: Node; b: Node; r: number }[] = [];
+    for (const leg of [m.kneeler.front, m.kneeler.back]) {
+      for (const [a, b] of [[leg.thigh, leg.shin], [leg.shin, leg.foot]] as const) {
+        const A0 = rig.restWorld.get(a)!.t, B0 = rig.restWorld.get(b)!.t;
+        const ds = verts.filter((v) => v.joint === a).map((v) => segDist(v.p, A0, B0)).sort((x, y) => x - y);
+        legs.push({ a, b, r: ds[Math.floor(0.9 * (ds.length - 1))] });
+      }
+    }
+    guns.set(m.p, { pts, pivot, bind: rig.restWorld.get(m.weapon)!, legs });
+  }
+  const swingPrev = new Map<Who, [number, number]>();
+  const swingStats = new Map<string, { worst: number; maxDeg: number }>();
+  /** The carbine slung (`slingIt`), then turned about its sling point clear of the legs; `held`: his two fists go with it,
+   *  closed on it as the sculpt holds them (the bearer's huddle). Returns the clearance it found, metres. */
+  const swingCarbine = (pose: Pose, m: Man, tag: string, held = false): number => {
+    slingIt(pose, m);
+    const g = guns.get(m.p)!;
+    const W0 = rig.worldOf(m.weapon, pose);
+    const toNow = compose(W0, invert(g.bind));
+    const pts = g.pts.map((q) => add(toNow.t, scale(qrot(toNow.r, q), toNow.s)));
+    const pivot = add(toNow.t, scale(qrot(toNow.r, g.pivot), toNow.s));
+    const w = rig.worlds(pose);
+    const segs = g.legs.map((l) => ({ a: w(l.a).t, b: w(l.b).t, r: l.r }));
+    const o = own(pose, m);
+    const fwd = qrot(o.r, [1, 0, 0]);
+    const lat = qrot(o.r, [0, 0, 1]);
+    const rotAt = (a: number, b: number): Q => qmul(qaxis(fwd, deg(a)), qaxis(lat, deg(b)));
+    const clear = (q: Q): number => {
+      let worst = Infinity;
+      for (const p of pts) {
+        const r = add(pivot, qrot(q, sub(p, pivot)));
+        for (const sg of segs) worst = Math.min(worst, segDist(r, sg.a, sg.b) - sg.r);
+      }
+      return worst;
+    };
+    const prev = swingPrev.get(m.p) ?? [0, 0];
+    const cands: [number, number, number][] = [];
+    for (let a = -SWING_MAX_DEG; a <= SWING_MAX_DEG; a += SWING_STEP_DEG) {
+      for (let b = -SWING_MAX_DEG; b <= SWING_MAX_DEG; b += SWING_STEP_DEG) {
+        cands.push([a, b, Math.abs(a) + Math.abs(b) + 0.5 * (Math.abs(a - prev[0]) + Math.abs(b - prev[1]))]);
+      }
+    }
+    cands.sort((x, y) => x[2] - y[2]);
+    let pick: [number, number] = [0, 0];
+    let got = -Infinity;
+    for (const [a, b] of cands) {
+      const c = clear(rotAt(a, b));
+      if (c > got) { got = c; pick = [a, b]; }
+      if (c >= SWING_CLEAR_M) break;
+    }
+    swingPrev.set(m.p, pick);
+    const q = rotAt(pick[0], pick[1]);
+    const Wn: Xf = { t: add(pivot, qrot(q, sub(W0.t, pivot))), r: qnorm(qmul(q, W0.r)), s: W0.s };
+    pose.set(m.weapon, rig.localFor(m.weapon, Wn, pose));
+    if (held) {
+      const delta = compose(Wn, invert(g.bind));
+      for (const h of [m.support, m.fire]) placeHand(rig, pose, h.st, delta, h.st.restPole ?? [-0.2, -1, 0]);
+    }
+    const st = swingStats.get(`${tag} ${m.p}`) ?? { worst: Infinity, maxDeg: 0 };
+    swingStats.set(`${tag} ${m.p}`, { worst: Math.min(st.worst, got), maxDeg: Math.max(st.maxDeg, Math.hypot(pick[0], pick[1])) });
+    return got;
   };
   const chestRound = (pose: Pose, m: Man): Xf => {
     const o = own(pose, m);
@@ -553,7 +688,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   // ---- the gunner at the gun (idle, fire, pinned) ---------------------------
   const gunnerAtGun = (pose: Pose, fresh: boolean, tag: string): void => {
     const m = men.get(G)!;
-    slingIt(pose, m);
+    swingCarbine(pose, m, tag);
     note(`${tag} ${G} support`, grip(pose, m.support, collar, fresh));
     note(`${tag} ${G} fire`, grip(pose, m.fire, crank, fresh));
   };
@@ -566,10 +701,11 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   const idleTimes = Array.from({ length: nIdle + 1 }, (_, i) => (i / nIdle) * (i1 - i0));
   const idleBase = (t: number): Pose => {
     const pose = rig.sample(idleTracks, i0 + t);
-    for (const m of men.values()) kneelSeat(pose, m, SEAT_LEAN_DEG[m.p]);
+    for (const m of men.values()) kneelSeat(pose, m, SEAT_LEAN_DEG[m.p], SEAT_HIGH_M[m.p]);
     return pose;
   };
   setHoldDt(null);
+  swingPrev.clear();
   const idlePoses = idleTimes.map((t, fi) => {
     clock = t;
     setHoldDt(fi === 0 ? null : 1 / MORTAR_FPS);
@@ -577,7 +713,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     gunnerAtGun(pose, fi === 0, 'idle');
     for (const p of [A, B] as const) {
       const m = men.get(p)!;
-      slingIt(pose, m);
+      swingCarbine(pose, m, 'idle');
       const rm = chestRound(pose, m);
       place(pose, `${p}_round`, rm);
       note(`idle ${p} support`, grip(pose, m.support, roundStation(rm, p === A ? ROUND_STATION.bodyHigh : ROUND_STATION.bodyLow), fi === 0));
@@ -617,18 +753,18 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   // inside at 0.57-0.63 s), so it is slerped hang -> thigh -> (held) -> boom, through two solved stops (the second at `reach`: by `swap`
   // his thigh is 96 mm out of the fist's reach).
   const freeWindows: { hand: () => Hand; from: number; to: number; toStart?: boolean; via?: boolean }[] = [
-    { hand: () => men.get(A)!.support, from: idxAtOrBefore(T.drop), to: idxAtOrAfter(T.meet) },
+    { hand: () => men.get(A)!.support, from: idxAtOrBefore(T.drop), to: idxAtOrAfter(T.pull), via: true },
+    { hand: () => men.get(A)!.support, from: idxAtOrAfter(T.pull), to: idxAtOrAfter(T.freeA), via: true },
+    { hand: () => men.get(A)!.support, from: idxAtOrAfter(T.freeA), to: idxAtOrBefore(T.reach), via: true },
+    { hand: () => men.get(A)!.support, from: idxAtOrBefore(T.reach), to: idxAtOrAfter(T.meet) },
     { hand: () => men.get(A)!.fire, from: idxAtOrBefore(T.drop), to: idxAtOrAfter(T.freeA), via: true },
     { hand: () => men.get(A)!.fire, from: idxAtOrAfter(T.freeA), to: idxAtOrBefore(T.reach), via: true },
     { hand: () => men.get(A)!.fire, from: idxAtOrBefore(T.reach), to: idxAtOrAfter(T.regrip) },
-    { hand: () => men.get(A)!.support, from: idxAtOrAfter(T.regrip), to: nFire, toStart: true },
-    { hand: () => men.get(A)!.fire, from: idxAtOrAfter(T.regrip), to: nFire, toStart: true },
 
     { hand: () => men.get(B)!.support, from: idxAtOrBefore(T.swap), to: idxAtOrAfter(T.bag) },
     { hand: () => men.get(B)!.fire, from: idxAtOrBefore(T.swap), to: idxAtOrAfter(T.bag) },
   ];
   const snaps = new Map<string, ArmSnap>();
-  const roundInFist = new Map<number, Xf>();
   const snapKey = (h: Hand, fi: number): string => `${h.st.hand.getName()}@${fi}`;
   let pass = 1;
   const firmGrip = (pose: Pose, h: Hand, st: Station, fi: number, fresh: boolean, toward?: { theta: number; sign: 1 | -1 }): { cost: number; stretch: number } => {
@@ -674,26 +810,31 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     clock = t;
     setHoldDt(fi === 0 ? null : FIRE_S / nFire);
     const pose = rig.sample(idleTracks, i0);
-    for (const m of men.values()) kneelSeat(pose, m, SEAT_LEAN_DEG[m.p]);
+    for (const m of men.values()) kneelSeat(pose, m, SEAT_LEAN_DEG[m.p], SEAT_HIGH_M[m.p]);
     // the loader up off his knee for the hang, and back down into the duck
-    rise(pose, men.get(A)!, HANG_RISE_M * (t <= T.hang ? smoothstep(t / 0.06) : 1 - smoothstep((t - T.drop - 0.04) / (T.freeA - T.drop - 0.04))));
+    rise(pose, men.get(A)!, HANG_RISE_M * (t <= T.hang ? smoothstep(t / HANG_RISE_S) : 1 - smoothstep((t - T.drop - 0.04) / (T.freeA - T.drop - 0.04))));
+    const mA = men.get(A)!;
+    const mB = men.get(B)!;
+    // a round held at the chest goes with the chest: read before the duck, carried by the spine's turn (the review's B2:
+    // placed off the root at a fixed height, the bearer's 12 deg duck put his chest through it, 553 samples)
+    const chest0 = { A: chestRound(pose, mA), B: chestRound(pose, mB) };
+    const spine0 = { A: rig.worldOf(mA.spine, pose), B: rig.worldOf(mB.spine, pose) };
     for (const m of men.values()) {
       const k = lerpKeys(FIRE_KEYS[m.p], t);
       turn(pose, m, m.spine, k.spine[0], k.spine[1]);
       turn(pose, m, m.head, k.head[0], k.head[1]);
     }
+    const withSpine = (m: Man, x0: Xf, s0: Xf): Xf => compose(compose(rig.worldOf(m.spine, pose), invert(s0)), x0);
     gunnerAtGun(pose, fi === 0, 'fire');
-    const mA = men.get(A)!;
-    const mB = men.get(B)!;
-    slingIt(pose, mA);
-    slingIt(pose, mB);
+    swingCarbine(pose, mA, 'fire');
+    swingCarbine(pose, mB, 'fire');
     // the assistant gunner's round: chest -> hang -> into the tube; hidden; the next one from the bearer; to the chest
-    const chestA = chestRound(pose, mA);
+    const chestA = withSpine(mA, chest0.A, spine0.A);
     // the hang: the round's +Y (its nose) up the tube's axis, its tail HANG_TAIL_M over the muzzle
     const hangR = qfromToSafe(UP, tubeAxis);
     const hangXf: Xf = { t: add(muzzle, scale(tubeAxis, HANG_TAIL_M)), r: hangR, s: 1 };
     const inside: Xf = { t: sub(muzzle, scale(tubeAxis, roundLen + 0.02)), r: hangR, s: 1 };
-    const chestB = chestRound(pose, mB);
+    const chestB = withSpine(mB, chest0.B, spine0.B);
     const oA = own(pose, mA);
     const oB = own(pose, mB);
     const meet: Xf = { t: [(oA.t[0] + oB.t[0]) / 2, HANDOFF_Y - 0.5 * roundLen, (oA.t[2] + oB.t[2]) / 2], r: chestB.r, s: 1 };
@@ -704,7 +845,21 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     if (t <= T.hang) roundA = lerpXf(chestA, hangXf, smoothstep(t / T.hang));
     else if (t <= T.drop) roundA = lerpXf(hangXf, inside, (t - T.hang) / (T.drop - T.hang));
     else if (t < T.swap) roundA = null;
-    else roundA = lerpXf(meet, chestA, smoothstep((t - T.swap) / (FIRE_S - T.swap)));
+    else {
+      // round his body, not through it: swung about his spine (the angle and the distance from it each eased from the
+      // hand-off's to his chest round's, the height lerped), the short way round, which is past his front as he turns back
+      // from the bearer to the tube (the chord between the two ran through his spine, 1,766 samples)
+      const u = smoothstep((t - T.swap) / (FIRE_S - T.swap));
+      const r0 = lerpXf(meet, chestA, u);
+      const sp = rig.worldOf(mA.spine, pose).t;
+      const polar = (q: V3): [number, number] => [Math.atan2(q[2] - sp[2], q[0] - sp[0]), Math.hypot(q[0] - sp[0], q[2] - sp[2])];
+      const [a0, d0] = polar(meet.t);
+      const [a1, d1] = polar(chestA.t);
+      const da = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+      const ang = a0 + da * u;
+      const dist = Math.max(HOME_CLEAR_M, d0 + (d1 - d0) * u);
+      roundA = { ...r0, t: [sp[0] + dist * Math.cos(ang), r0.t[1], sp[2] + dist * Math.sin(ang)] };
+    }
     if (t <= T.reach) roundB = chestB;
     else if (t <= T.meet) roundB = lerpXf(chestB, meet, smoothstep((t - T.reach) / (T.meet - T.reach)));
     else if (t < T.swap) roundB = meet;
@@ -714,9 +869,19 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       place(pose, `${A}_round`, roundA);
     } else if (roundA) {
       place(pose, `${A}_round`, roundA, t >= T.gone ? 0 : 1);
+    } else if (fi === idxAtOrAfter(T.drop + 1e-6)) {
+      // the first key after the drop: the round deep in the bore and shrunk to nothing about its tail (the bone's head), so
+      // the sampler's lerp from the hang carries it straight DOWN the bore while it shrinks. Hidden at its rest place, the
+      // lerp slid it off the axis and through the tube's wall (B7: 59 mm off the axis, 84 mm under the mouth at 0.11 s)
+      place(pose, `${A}_round`, inside, 0);
+    } else if (t < T.swap) {
+      // ...then hidden where it reappears, so the next lerp is of a round of size 0
+      place(pose, `${A}_round`, meet, 0);
     } else hide(pose, `${A}_round`);
     if (roundB) place(pose, `${B}_round`, roundB);
-    else hide(pose, `${B}_round`);
+    // hidden in place (size 0 where it was handed over, then where it comes out of the bag), so the sampler's lerp between
+    // a drawn key and a hidden one shrinks or grows it where it is instead of flying it to its rest place
+    else place(pose, `${B}_round`, t < (T.swap + T.bag) / 2 ? meet : fromBag, 0);
     // the assistant gunner's hands
     const freeA = { support: freeStation(pose, mA, 'support'), fire: freeStation(pose, mA, 'fire') };
     const onA = (frac: number): Station | null => (roundA ? roundStation(roundA, frac) : null);
@@ -730,7 +895,12 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       const u = smoothstep((t - T.drop) / (T.freeA - T.drop));
       const lastS = roundStation(hangXf, ROUND_STATION.bodyHigh);
       const lastF = roundStation(hangXf, ROUND_STATION.boom);
-      sA = blend(lastS, freeA.support, u);
+      // the support fist first draws back toward him off the muzzle (PULL_BACK_M, level), then goes down to his side: slerped
+      // straight from the hang to his side, its forearm swept through the tube (127 samples at 0.20 s)
+      const oNow = own(pose, mA);
+      const back = norm([oNow.t[0] - lastS.point[0], 0, oNow.t[2] - lastS.point[2]]);
+      const pull: Station = { ...lastS, point: add(lastS.point, scale(back, PULL_BACK_M)) };
+      sA = t <= T.pull ? blend(lastS, pull, smoothstep((t - T.drop) / (T.pull - T.drop))) : blend(pull, freeA.support, smoothstep((t - T.pull) / (T.freeA - T.pull)));
       fA = blend(lastF, freeA.fire, u);
     } else if (t < T.reach) {
       sA = freeA.support;
@@ -743,20 +913,13 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       sA = onA(ROUND_STATION.bodyHigh + 0.12 * (1 - smoothstep((t - T.swap) / (T.regrip - T.swap))))!;
       fA = t < T.regrip ? blend(freeA.fire, onA(ROUND_STATION.boom)!, smoothstep((t - T.swap) / (T.regrip - T.swap))) : onA(ROUND_STATION.boom)!;
     }
-    note(`fire ${A} support`, firmGrip(pose, mA.support, sA, fi, fi === 0));
-    // ...and the round rides his support fist back to his chest (the arms come home by the slerp, the round with them): its
-    // place in the fist turns from where he took it to where his first key holds it
-    const endFrom = idxAtOrAfter(T.regrip);
-    if (roundA && (fi === 0 || fi === endFrom)) {
-      const hw = rig.worldOf(mA.support.st.hand, pose);
-      roundInFist.set(fi === 0 ? 0 : 1, compose(invert(hw), roundA));
-    }
-    if (pass === 2 && roundA && fi > endFrom) {
-      const u = smoothstep((t - fireTimes[endFrom]) / (fireTimes[nFire] - fireTimes[endFrom]));
-      const rel = lerpXf(roundInFist.get(1)!, roundInFist.get(0)!, u);
-      place(pose, `${A}_round`, compose(rig.worldOf(mA.support.st.hand, pose), rel));
-    }
-    note(`fire ${A} fire`, firmGrip(pose, mA.fire, fA, fi, fi === 0));
+    // from the regrip both fists are SOLVED on the round as it goes from the hand-off to his chest, each walking its roll
+    // back to the one its first key holds (15 deg a key), so the loop closes with the fists on it (the review's B4: slerped
+    // home with the round riding his support fist, the firing fist flicked 285 mm off the boom and back, and the round went
+    // through his chest, 1,008 samples)
+    const endA = t >= T.regrip + 0.03 ? fireStart : null;
+    note(`fire ${A} support`, firmGrip(pose, mA.support, sA, fi, fi === 0, endA?.get(mA.support)));
+    note(`fire ${A} fire`, firmGrip(pose, mA.fire, fA, fi, fi === 0, endA?.get(mA.fire)));
     // the bearer's hands
     let sB: Station;
     let fB: Station;
@@ -782,12 +945,14 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     for (const m of men.values()) ground(pose, m);
     return pose;
   };
+  swingPrev.clear();
   fireTimes.forEach((t, fi) => fireFrame(t, fi));
   setHoldDt(null);
   pass = 2;
   stats.stretch = 0; stats.where = '';
   for (const k of [...byTag.keys()]) if (k.startsWith('fire ')) { byTag.delete(k); byAt.delete(k); }
   for (const m of men.values()) for (const h of [m.fire, m.support]) h.searched = false;
+  swingPrev.clear();
   const firePoses = fireTimes.map((t, fi) => fireFrame(t, fi));
   setHoldDt(null);
   // `fire` loops onto itself and onto `idle`: its last key IS its first (the round at each loader's chest again)
@@ -809,9 +974,26 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     const g = men.get(G)!;
     slingIt(pose, g);
     atRest(pose, 'carry');
+    {
+      // turned back up to CARRY_WORLD_PITCH_DEG about where it rests on the shoulder (B5)
+      const b = bone('carry');
+      const cw0 = rig.worldOf(b, pose);
+      const m0 = compose(compose(cw0, invert(rig.restWorld.get(b)!)), restXf(mx.rest.carry));
+      const ax = qrot(m0.r, [1, 0, 0]);
+      const h = norm([ax[0], 0, ax[2]]);
+      const want = add(scale(h, Math.cos(deg(CARRY_WORLD_PITCH_DEG))), scale(UP, Math.sin(deg(CARRY_WORLD_PITCH_DEG))));
+      const q = qfromToSafe(ax, want);
+      const pivot = add(m0.t, qrot(m0.r, [CARRY_REST_X, 0, 0]));
+      // ...and out from his head, square to the tube, level
+      const head = rig.worldOf(g.head, pose).t;
+      const off = sub(pivot, head);
+      const outv = norm(sub([off[0], 0, off[2]], scale(norm([want[0], 0, want[2]]), dot([off[0], 0, off[2]], norm([want[0], 0, want[2]])))));
+      const shift = scale(outv, CARRY_OUT_M);
+      pose.set(b, { ...rig.localFor(b, { t: add(add(pivot, qrot(q, sub(cw0.t, pivot))), shift), r: qnorm(qmul(q, cw0.r)), s: cw0.s }, pose), s: 1 });
+    }
     const cw = rig.worldOf(bone('carry'), pose);
     const model = compose(compose(cw, invert(rig.restWorld.get(bone('carry'))!)), restXf(mx.rest.carry));
-    note(`move ${G} support`, grip(pose, g.support, carryStation(model, CARRY_TUBE_X, 0), fi === 0));
+    note(`move ${G} support`, grip(pose, g.support, carryStation(model, CARRY_TUBE_X, 0, TUBE_THICKER_M), fi === 0));
     note(`move ${G} fire`, grip(pose, g.fire, carryStation(model, CARRY_LEG_X, -0.07), fi === 0));
     hide(pose, 'set');
     atRest(pose, 'plate');
@@ -827,6 +1009,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
 
   // ---- pinned -----------------------------------------------------------------
   stats.stretch = 0;
+  swingPrev.clear();
   const pinnedPoses = idleTimes.map((t, fi) => {
     clock = t;
     setHoldDt(fi === 0 ? null : 1 / MORTAR_FPS);
@@ -838,7 +1021,9 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     }
     gunnerAtGun(pose, fi === 0, 'pinned');
     const mA = men.get(A)!;
-    slingIt(pose, mA);
+    swingCarbine(pose, mA, 'pinned');
+    // the bearer folded over his carbine, held in both fists as the sculpt holds it, swung clear of his folded legs
+    swingCarbine(pose, men.get(B)!, 'pinned', true);
     // the round to his chest, under the fold: turned down with his spine, about its base
     const rm0 = chestRound(pose, mA);
     const pivot = rig.worldOf(mA.spine, pose).t;
@@ -861,6 +1046,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   lines.push(`mortar pinned: ${idleTimes.length} keys; worst wrist stretch ${(stats.stretch * 1000).toFixed(1)} mm (${stats.where})`);
   const pinnedStretch = stats.stretch;
 
+  lines.push(`mortar carbines swung clear of the legs (least clearance, largest swing): ${[...swingStats].map(([k, v]) => `${k} ${(v.worst * 1000).toFixed(0)} mm ${v.maxDeg.toFixed(0)} deg`).join(', ')}`);
   const worst = Math.max(idleStretch, fireStretch, moveStretch, pinnedStretch);
   lines.push(`mortar wrist stretch by hand: ${[...byTag].filter(([, v]) => v > 0.002).map(([k, v]) => `${k} ${(v * 1000).toFixed(0)} mm at ${byAt.get(k)!.toFixed(2)} s`).join(', ')}`);
   if (worst > MAX_WRIST_STRETCH_M && !process.env.RL_MORTAR_DRAFT) {
