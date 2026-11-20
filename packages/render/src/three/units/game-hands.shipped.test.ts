@@ -239,7 +239,12 @@ const HAND_VISIBILITY_EXEMPT: Readonly<Record<string, string>> = {
   manpad_team: 'mpd_fire L shows in 4 of 8 facings',
   militia_cell: 'every hand 5 of 8 in idle',
   mortar_crew: 'emtr_crew0 R 5 and 4, emtr_crew1 L 5',
-  mortar_team: 'mtr_crew0 R 5, mtr_crew1 L 5, mtr_no3 L 5 in idle',
+  // The Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's skinned body, held to the real-size bar of 4. NEW NAMED ITEM for
+  // the lead (its B7 row, 'mtr_crew0 R 5, mtr_crew1 L 5, mtr_no3 L 5 in idle', is gone: every hand reads 4 of 8 or more in
+  // idle). `fire` is read at half its 1.6 s, 0.8 s, inside the plan's duck from the blast (0.15-0.7 s, rising to 1.1): the
+  // assistant gunner's fists rest on his knees under his bent chest (1 and 3 of 8), the bearer's firing fist is under the
+  // round he holds into his chest as he ducks (2 of 8).
+  mortar_team: 'fire at 0.8 s, the duck: mtr_crew1 L 1 and R 3 (fists on his knees), mtr_no3 L 2 (under the round)',
   officer_engineer: 'sap L 0 of 8 (the Combat Engineer body: the firing claw is behind the rifle); dalia R 5',
   officer_fires: 'sagi both hands 0 of 8: the arm is fused into the torso',
   recoilless_team: 'rcl_fire both hands 4; rcl_load L 4-5',
