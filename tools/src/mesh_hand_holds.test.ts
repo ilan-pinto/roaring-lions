@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { readGlb, type GlbFile } from './mesh_gait';
 import { figureBuilds, infantryTeams, isTwin } from './mesh_figures';
-import { hasClosedHands, lowestContact } from './mesh_hand_gates';
+import { hasClosedHands, lowestContact, lowestObjectContact } from './mesh_hand_gates';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 
@@ -85,6 +85,33 @@ const CONTACT_NAMED: Readonly<Record<string, Readonly<Record<string, Floors>>>> 
   },
 };
 
+/**
+ * The manifest for a team whose hands hold OBJECTS (the Mortar + Spike uplift, 20 Nov 2026): per figure, clip and hand, the
+ * object's bones and, where the hand lets go inside the clip, the window it holds in (seconds from the clip's start).
+ * Literals, never the motion pass's table. Read by `lowestObjectContact` (the same palm-side area within 8 mm, against the
+ * object's own triangles; an instant at which the object is not drawn reads 0). `L` is the anatomical right, the firing
+ * fist; `R` the support fist. Outside its windows a loader's hand holds nothing and is not read (the drop, the duck).
+ */
+type ObjectHold = readonly [fig: string, clip: string, hand: 'L' | 'R', object: readonly string[], window?: readonly [number, number]];
+const OBJECT_HOLDS: Readonly<Record<string, readonly ObjectHold[]>> = {
+  mortar_team: [
+    // the gunner: firing fist on the elevating crank, support fist on the tube at the bipod collar; the carried tube on the walk
+    ...(['idle', 'fire', 'pinned'] as const).flatMap((c) => [['mtr_crew0', c, 'L', ['prop']], ['mtr_crew0', c, 'R', ['prop']]] as const),
+    ...(['move', 'moveFire'] as const).flatMap((c) => [['mtr_crew0', c, 'L', ['mtr_crew0_tube']], ['mtr_crew0', c, 'R', ['mtr_crew0_tube']]] as const),
+    // the assistant gunner: a round in both fists; in fire, until he lets it go into the tube, and once he has the next
+    ...(['idle', 'pinned'] as const).flatMap((c) => [['mtr_crew1', c, 'L', ['mtr_crew1_round']], ['mtr_crew1', c, 'R', ['mtr_crew1_round']]] as const),
+    ['mtr_crew1', 'fire', 'L', ['mtr_crew1_round'], [0, 0.08]], ['mtr_crew1', 'fire', 'R', ['mtr_crew1_round'], [0, 0.08]],
+    ['mtr_crew1', 'fire', 'L', ['mtr_crew1_round'], [1.45, 1.6]], ['mtr_crew1', 'fire', 'R', ['mtr_crew1_round'], [1.45, 1.6]],
+    // the bearer: the next round in both fists until he hands it over, and the one from the bag at the end
+    ['mtr_no3', 'idle', 'L', ['mtr_no3_round']], ['mtr_no3', 'idle', 'R', ['mtr_no3_round']],
+    ['mtr_no3', 'fire', 'L', ['mtr_no3_round'], [0, 1.28]], ['mtr_no3', 'fire', 'R', ['mtr_no3_round'], [0, 1.28]],
+    ['mtr_no3', 'fire', 'L', ['mtr_no3_round'], [1.5, 1.6]], ['mtr_no3', 'fire', 'R', ['mtr_no3_round'], [1.5, 1.6]],
+    // the carbines: the two with no tube on the walk at low ready, and the bearer's in the huddle
+    ...(['move', 'moveFire'] as const).flatMap((c) => (['mtr_crew1', 'mtr_no3'] as const).flatMap((f) => [[f, c, 'L', [`${f}_weapon`]], [f, c, 'R', [`${f}_weapon`]]] as const)),
+    ['mtr_no3', 'pinned', 'L', ['mtr_no3_weapon']], ['mtr_no3', 'pinned', 'R', ['mtr_no3_weapon']],
+  ],
+};
+
 const HOLD_EXEMPT: Readonly<Record<string, string>> = Object.fromEntries(
   [
     ['at_nlos_team', 'open claws: nl_load holds nothing, nl_gun\'s launcher stands apart from him in the store'],
@@ -98,7 +125,6 @@ const HOLD_EXEMPT: Readonly<Record<string, string>> = Object.fromEntries(
     ['manpad_team', 'open claws; mpd_spot holds nothing'],
     ['militia_cell', 'open claws on the AK'],
     ['mortar_crew', 'open claws; emtr_crew1 holds no round'],
-    ['mortar_team', 'open pink claws: the two crewmen hold nothing in any clip'],
     ['officer_engineer', 'the Combat Engineer body: open claws'],
     ['officer_fires', 'open claws; the observer\'s arm is fused'],
     ['officer_infantry', 'open claws on both officers'],
@@ -116,9 +142,11 @@ describe('G3: each hand closed on its object', () => {
   it('reads the population: every team is a held team xor a named exemption', () => {
     expect(teams.length).toBe(23);
     const names = teams.map(([t]) => t);
-    for (const k of [...Object.keys(HOLDS), ...Object.keys(HOLD_EXEMPT)]) expect(names, k).toContain(k);
-    expect(names.filter((t) => t in HOLDS && t in HOLD_EXEMPT)).toEqual([]);
-    expect(names.filter((t) => !(t in HOLDS) && !(t in HOLD_EXEMPT))).toEqual([]);
+    const held = (t: string): boolean => t in HOLDS || t in OBJECT_HOLDS;
+    for (const k of [...Object.keys(HOLDS), ...Object.keys(OBJECT_HOLDS), ...Object.keys(HOLD_EXEMPT)]) expect(names, k).toContain(k);
+    expect(names.filter((t) => held(t) && t in HOLD_EXEMPT)).toEqual([]);
+    expect(names.filter((t) => t in HOLDS && t in OBJECT_HOLDS)).toEqual([]);
+    expect(names.filter((t) => !held(t) && !(t in HOLD_EXEMPT))).toEqual([]);
   });
 
   it.each(Object.keys(HOLDS))('%s: the manifest names every figure, and the team has closed hands', (team) => {
@@ -147,6 +175,25 @@ describe('G3: each hand closed on its object', () => {
           }
         }, 120_000);
       }
+    }
+  }
+
+  for (const [team, rows] of Object.entries(OBJECT_HOLDS)) {
+    it(`${team}: the object manifest names every figure, both hands, in every living clip the file has, and the team has closed hands`, () => {
+      const glb = teams.find(([t]) => t === team)![1];
+      const builds = figureBuilds(glb).filter((b, _i, all) => !isTwin(b, all)).sort();
+      expect([...new Set(rows.map((r) => r[0]))].sort()).toEqual(builds);
+      const clips = new Set((glb.json.animations ?? []).map((a) => a.name));
+      for (const fig of builds) for (const c of CLIPS.filter((c) => clips.has(c))) for (const h of ['L', 'R'] as const) {
+        expect(rows.some((r) => r[0] === fig && r[1] === c && r[2] === h), `${fig} ${c} ${h}: no declared object`).toBe(true);
+      }
+      expect(hasClosedHands(glb)).toBe(true);
+    });
+    const glb = readGlb(`${MESHES}${team}.glb`);
+    for (const [fig, clip, hand, object, window] of rows) {
+      it(`${team} ${fig} ${clip} ${hand === 'L' ? 'firing' : 'support'} fist closed on ${object.join('/')}${window ? ` in ${window[0]}-${window[1]} s` : ''}, at least ${CONTACT_MIN * 100}% of the palm within 8 mm`, () => {
+        expect(lowestObjectContact(glb, clip, fig, hand, object, window ?? [0, Infinity])).toBeGreaterThanOrEqual(CONTACT_MIN);
+      }, 120_000);
     }
   }
 
@@ -194,8 +241,17 @@ describe('G3 can fail (constructed inputs)', () => {
     const c = lowestContact(off, 'fire', 'f1');
     expect(Math.min(c.fire, c.support)).toBeLessThan(CONTACT_MIN);
   }, 60_000);
+  it('an object hold reads its own object: the mortar gunner\'s fists against the shipped mortar, and against nothing once the mortar is moved off them', () => {
+    const mt = readGlb(`${MESHES}mortar_team.glb`);
+    expect(lowestObjectContact(mt, 'idle', 'mtr_crew0', 'L', ['prop'])).toBeGreaterThanOrEqual(CONTACT_MIN);
+    const off = patched(mt, 'idle', 'prop', 'translation', (v) => [v[0] + 0.1, v[1], v[2]]);
+    expect(lowestObjectContact(off, 'idle', 'mtr_crew0', 'L', ['prop'])).toBeLessThan(CONTACT_MIN);
+    // the wrong object reads nothing either: the gunner's fists are not on the bearer's round
+    expect(lowestObjectContact(mt, 'idle', 'mtr_crew0', 'L', ['mtr_no3_round'])).toBeLessThan(CONTACT_MIN);
+  }, 120_000);
   it('a Meshy claw team has no closed hands at all (the pose is not declared, there is no hand bone)', () => {
-    expect(hasClosedHands(teams.find(([t]) => t === 'mortar_team')![1])).toBe(false);
+    // the B7 mortar crew, frozen (fixtures/README.txt): the shipped team has closed hands since the uplift
+    expect(hasClosedHands(readGlb(fileURLToPath(new URL('./fixtures/mortar_team_crew_7dae29e2f.glb', import.meta.url))))).toBe(false);
     expect(hasClosedHands(squad)).toBe(true);
   });
 });

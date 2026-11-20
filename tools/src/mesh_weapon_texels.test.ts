@@ -25,7 +25,7 @@ import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { GlbFile } from './mesh_gait';
-import { figureBuilds, infantryTeams, owns, readRoleMeshes, readTexture, triAreaM2, triLab, trianglesOf } from './mesh_figures';
+import { figureBuilds, infantryTeams, readRoleMeshes, readTexture, triAreaM2, triLab, trianglesOf } from './mesh_figures';
 import { handsSource } from './mesh_hand_gates';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
@@ -42,6 +42,9 @@ const CEILING: Readonly<Record<string, Readonly<Record<string, { faces: number; 
   yahalom_squad: { yah_a: { faces: 2, cm2: 1.5 }, yah_b: { faces: 2, cm2: 1.5 } },
   // the pilot's own, read 13 Nov 2026 on its shipped bytes: a ratchet, not a pass
   inf_squad: { f0: { faces: 253, cm2: 375 }, f1: { faces: 318, cm2: 475 }, f2: { faces: 311, cm2: 497 } },
+  // the Mortar + Spike uplift (20 Nov 2026): the pilot's body through the pilot's row (no `gun_skirt_vest_only`), so the
+  // pilot's class of skirt; read 20 Nov on the shipped bytes (310 / 252 / 298 faces, 479.4 / 359.8 / 439.5 cm2): a ratchet
+  mortar_team: { mtr_crew0: { faces: 310, cm2: 480 }, mtr_crew1: { faces: 252, cm2: 360 }, mtr_no3: { faces: 298, cm2: 440 } },
 };
 
 function warmFaces(glb: GlbFile, fig: string): { all: number; faces: number; cm2: number } {
@@ -51,7 +54,9 @@ function warmFaces(glb: GlbFile, fig: string): { all: number; faces: number; cm2
   for (const m of readRoleMeshes(glb)) {
     if (m.role !== 'weapon') continue;
     for (const t of trianglesOf(m)) {
-      if (!owns(fig, t.bone)) continue;
+      // the carbine's mesh on its own weapon bone: a team's other `weapon` parts (the mortar crew's tube and rounds, which
+      // carry the mortar's own olive bake) are not the carbine's skirt
+      if (t.bone !== `${fig}_weapon`) continue;
       all += 1;
       const l = triLab(tex, t);
       if (l && l[2] > WARM_MIN_B && l[0] > WARM_MIN_L) { faces += 1; m2 += triAreaM2(t); }
@@ -66,7 +71,8 @@ const rows = skinned.flatMap(([team, glb]) => figureBuilds(glb).map((fig) => [te
 describe('the weapon mesh of a skinned Meshy team carries no cloth', () => {
   it('reads the population it says it reads, and every man has a ceiling', () => {
     expect(rows.map(([t, f]) => `${t}/${f}`).sort()).toEqual([
-      'demo_squad/demo_a', 'demo_squad/demo_b', 'inf_squad/f0', 'inf_squad/f1', 'inf_squad/f2', 'yahalom_squad/yah_a', 'yahalom_squad/yah_b',
+      'demo_squad/demo_a', 'demo_squad/demo_b', 'inf_squad/f0', 'inf_squad/f1', 'inf_squad/f2',
+      'mortar_team/mtr_crew0', 'mortar_team/mtr_crew1', 'mortar_team/mtr_no3', 'yahalom_squad/yah_a', 'yahalom_squad/yah_b',
     ]);
     for (const [team, fig, glb] of rows) {
       expect(CEILING[team]?.[fig], `${team}/${fig}: no ceiling`).toBeDefined();

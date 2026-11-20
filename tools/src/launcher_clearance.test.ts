@@ -86,7 +86,13 @@ const MOUNTED: readonly (readonly [string, string, readonly string[], readonly s
   // file, label, clips, roles, mount joint, body joints
   // (yahalom_squad's three rows left on 17 Nov 2026, GH-826 unit "Yahalom": the box packs and the kneeling twin are gone.
   // The assault packs that replaced them are held below, `YAHALOM_GEAR`, where the frozen rigid file's boxes are still read.)
-  ['mortar_team.glb', 'the mortar vs its crew', ['idle', 'fire'], ['weapon', 'metal'], 'prop', /^mtr_(crew0|crew1|no3)_/],
+  // The Mortar + Spike uplift (20 Nov 2026): the raised 60 mm mortar (`motion/mortar-crew.ts`). The gunner's fists close on
+  // the crank and the tube at the collar by design, so his forearms and hands are out of the body set (mortar_crew's
+  // rule); in `fire` the assistant gunner's fists hang the round over the muzzle, so his hands are out of it there too.
+  // Read before excluding them: the gunner's hands 30-36 samples, his forearms 6-14 (fire, pinned); the loader's hands 40
+  // (fire). His legs read 0 since he kneels with his feet to the front (`SEAT_TWIST_DEG`): 228-234 when they faced the tube.
+  ['mortar_team.glb', 'the mortar vs its crew', ['idle', 'pinned'], ['weapon', 'metal'], 'prop', /^mtr_(crew1_|no3_|crew0_(?!forearm|hand))/],
+  ['mortar_team.glb', 'the mortar vs its crew, the round going in', ['fire'], ['weapon', 'metal'], 'prop', /^mtr_(crew1_(?!hand)|no3_|crew0_(?!forearm|hand))/],
   // A3.1 stage 2 (2026-10-05): the Meshy ATGM post's four splayed legs reach
   // further than kit's three; at kit's own anchor 8 samples sat inside a
   // kneeling crewman, so the importer slides the mount forward until clear.

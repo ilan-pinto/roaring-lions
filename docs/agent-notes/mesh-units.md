@@ -909,3 +909,27 @@ wheel, a door, a step or a plate seam, so every centre was re-placed against wha
   the bar at 1.32).
 - **A host with no TEXCOORD_0** (the Remetz's radar turret body) still occludes in `insignia.py`'s front-face ranking but carries no bake.
 - **Close-ups:** `pnpm kit:capture -- --garage --only=<id>` also takes the five framed vehicles with no kit (`GARAGE_ONLY`).
+
+## The 60 mm Mortar Team on the Rifle Squad's body (the Mortar + Spike uplift, stage 0, 20 Nov 2026)
+
+Plan `_coord/uplift-mortar-spike-plan.md` section 5, approved by the lead on 20 Nov 2026. 0 Meshy credits.
+
+- **Pipeline:** `mortar_team_part.py` (the Meshy mortar `01a0fae4` raised to 70 deg by `mortar_crew_part.py`'s raise, which it imports
+  and does not edit; the bipod's feet re-planted, the baseplate cut to 0.45 m, a 32 mm crank handle added, the carried tube with its
+  legs folded, the carried baseplate) -> `import_meshy_skinned_team.py -- mortar_team` (three scalings of f1; `mortar_team_gear.py`
+  builds the rounds and the bag and composes the one 2048 atlas) -> `pnpm motion:meshes` (the generic steps, then
+  `motion/mortar-crew.ts`, last) -> `pnpm gait:meshes` -> `pnpm encode:meshes`. No hands pass (the importer writes `rl_hands`).
+- **Held objects are station tables** (`mortar-crew.ts`): a hand on the round, the collar, the crank or the carried tube is placed as
+  `object frame . F^-1 . handRest`, F the carbine's own channel through that fist at rest, so `hold.placeHand` (locked fused hands)
+  does the rest. The roll about the object is searched; the skinned wrist's stretch is refused over 30 mm.
+- **The carbine hangs in FRONT, never across the back.** The welded shell has no chest under its fused carbine: cut free, the uniform
+  is open there (115-119 boundary edges, about 0.35 x 0.43 m a man), covered by the gun's own skirt faces. The weapon bone keeps its
+  rest pose in the spine's frame in every clip that is not the walk.
+- **The first figure decides the glove's texels.** The importer reads the glove and cuff masks off its FIRST figure's hand weights;
+  with the 8 %-heavier gunner first, the glove read 13.1-14.0 dE76 to the gun. The assistant gunner (0.98 across, as the pilot's f0)
+  is first in `TEAM_FIGURES`.
+- **The kneeling feet.** `kneelBody` puts the front foot along world +X before the turn, so a man turned to the tube puts his boot in
+  the baseplate: the assistant gunner's legs turn 25 deg and his shoulders a further 35 (`SEAT_TWIST_DEG`).
+- **Gates:** G3 reads the object holds (`OBJECT_HOLDS`, `lowestObjectContact` in `mesh_hand_gates.ts`), `mesh_hold.test.ts` reads
+  the carbines only on the walk (`CARBINE_IN_HAND`), `launcher_clearance.test.ts` the raised mortar against the crew. Not in
+  `crew_builds.test.ts`'s varied crews: its 3 % instrument reads the assistant gunner and the bearer 2.8 % apart (named there).

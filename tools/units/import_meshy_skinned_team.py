@@ -20,7 +20,8 @@ then `pnpm motion:meshes` (the hold, the kneel, the wedge, the stride) as for ev
 
 usage: Blender -b --factory-startup -P tools/units/import_meshy_skinned_team.py -- <team> [--out path.glb]
        teams: inf_squad (the pilot, GH-746), demo_squad (infantry upgrade unit 1, GH-826),
-              yahalom_squad (infantry upgrade unit "Yahalom", GH-826: demo_squad's body, its own two scalings)
+              yahalom_squad (infantry upgrade unit "Yahalom", GH-826: demo_squad's body, its own two scalings),
+              mortar_team (the Mortar + Spike uplift, 20 Nov 2026: the pilot's body, three scalings, the raised mortar)
 
 The three figures of the pilot are ONE Meshy body (f1, task 01a197a3): f0 and f2 are its measured scalings
 (stature 1.84 / 1.72, girth -2 % / +8 %), the design's 0-credit fallback, until their own bodies are bought.
@@ -257,6 +258,29 @@ SOURCES["yahalom_squad"] = dict(
     SOURCES["demo_squad"],
     #: the lead's two men (15 Nov, decision 3): yah_a 1.76 m and 6 % rounder, the leader; yah_b 1.86 m and 2 % leaner
     bodies={"yah_a": (1.76 / 1.79, 1.06), "yah_b": (1.86 / 1.79, 0.98)},
+)
+
+# The Mortar + Spike uplift, stage 0 (the lead's approval of 20 Nov 2026, plan section 5 and its Q6 (a)): the 60 mm Mortar
+# Team are the Rifle Squad's ONE bought body (f1, remesh 01a197a3) in three measured scalings of their own, at 0 credits:
+# the gunner mtr_crew0 1.75 m and 8 % heavier, the assistant gunner mtr_crew1 1.83 m and 2 % leaner, the ammunition bearer
+# (the leader) mtr_no3 1.78 m with his shoulders 4 % broader -- the plan's numbers. So the row IS inf_squad's (the same
+# remesh, seeds and constants: the fists, the glove, the retint), with:
+#   bodies      the three scalings (z scale, xy scale);
+#   shoulders   a figure's lateral warp of the trunk between the belt and the neck (`_shoulder_warp`): "shoulders +4 %";
+#   head_keeps_width  the lead's ruling for demo_squad (13 Nov): a head does not widen with a man's girth;
+#   gun_skirt_vest_only  the same team's ruling: no sleeve or glove face rides the carbine;
+#   mortar      the team's props and its one atlas (`mortar_team_gear.py`): the raised Meshy mortar and its carried halves
+#               (`mortar_team_part.py`), two rounds, the round bag; atlas 2048 x 2048, the body 2048 x 1536 in it.
+SOURCES["mortar_team"] = dict(
+    SOURCES["inf_squad"],
+    bodies={"mtr_crew0": (1.75 / 1.78, 1.08), "mtr_crew1": (1.83 / 1.78, 0.98), "mtr_no3": (1.0, 1.0)},
+    shoulders={"mtr_no3": 1.04},
+    head_keeps_width=True,
+    # the Combat Engineers' ruling (the Opus review of 13 Nov, B3): only the VEST's skirt faces go to the weapon mesh with
+    # the gun. With the pilot's skirt (sleeve and glove faces too) the carbine carried 318-348 cloth faces a man and the
+    # glove read 13.1-13.7 dE76 from it against the floor of 15 (`check_glove_contrast`): the gun's tone is its own now
+    gun_skirt_vest_only=False,
+    mortar=dict(atlas_px=2048),
 )
 
 #: A constant a team's row moved, as it was (the pilot's), while that team builds: `_team_constants` puts it back.
@@ -804,11 +828,38 @@ def _shrink_fists(ob, prefix, J, W, names, roles, co):
     return out
 
 
-def _scale_joints(J, sz, sxy):
-    """The joints of a figure scaled (xy about the origin, z about the ground)."""
+def _shoulder_warp(J, k):
+    """A figure's broader shoulders (a row's `shoulders`): every point between the belt and the chin moves out from the
+    body's centre line in y by up to `k`, blended in from the belt to the chest and out just over the chin, so the head,
+    the hips and the legs do not move. One function for the vertices (`_figure_shell`) and the joints
+    (`_scale_joints`), on the figure's own SCALED frame (before its slot), so the bones stay where the skin is."""
+    cy = float((J["leg"]["R"][1] + J["leg"]["L"][1]) / 2)
+    # full from the chest up through the shoulder caps (the joints stand at 1.42 of 1.78, over the measured neck, 1.39), out
+    # over the chin: a fade from the neck down cut into the shoulders and widened the chest by under a third of `k`
+    z_belt, z_chest = float(J["belt"]), float(J["belt"] + 0.6 * (J["neck"] - J["belt"]))
+    z_n0, z_n1 = float(J["chin"] - 0.02), float(J["chin"] + 0.04)
+
+    def ss(x):
+        x = np.clip(x, 0.0, 1.0)
+        return x * x * (3 - 2 * x)
+
+    def warp(P):
+        P = np.array(P, float)
+        z = P[..., 2]
+        w = ss((z - z_belt) / (z_chest - z_belt)) * (1.0 - ss((z - z_n0) / (z_n1 - z_n0)))
+        P[..., 1] = cy + (P[..., 1] - cy) * (1.0 + (k - 1.0) * w)
+        return P
+    return warp
+
+
+def _scale_joints(J, sz, sxy, warp=None):
+    """The joints of a figure scaled (xy about the origin, z about the ground), then a row's warp (`_shoulder_warp`)."""
     def s(p):
         p = np.asarray(p, float)
-        return p * np.array([sxy, sxy, sz]) if p.shape[-1] == 3 else p * sxy
+        if p.shape[-1] == 3:
+            q = p * np.array([sxy, sxy, sz])
+            return warp(q) if warp is not None else q
+        return p * sxy
     out = dict(J, sxy=sxy, sz=sz)
     for k in ("S", "crotch", "belt", "knee", "ankle", "chin", "neck", "rim"):
         out[k] = J[k] * sz
@@ -909,7 +960,7 @@ def _load(team_id):
 HEAD_R_M, HEAD_R_BLEND_M = 0.135, 0.03   # the neck's reach about the head's centre line under the chin, and the blend past it
 
 
-def _figure_shell(src, prefix, sz, sxy, dx, dy, head=None):
+def _figure_shell(src, prefix, sz, sxy, dx, dy, head=None, warp=None):
     ob = src.copy(); ob.data = src.data.copy(); ob.name = f"{prefix}_shell"
     bpy.context.collection.objects.link(ob)
     me = ob.data
@@ -928,10 +979,12 @@ def _figure_shell(src, prefix, sz, sxy, dx, dy, head=None):
         kxy = sxy + (1.0 - sxy) * t
         co[:, :2] = c * sxy + (co[:, :2] - c) * kxy[:, None]
         co[:, 2] *= sz
-        co += np.array([dx, dy, 0.0])
-        me.vertices.foreach_set("co", co.reshape(-1)); me.update()
-        return ob, co
-    co = co * np.array([sxy, sxy, sz]) + np.array([dx, dy, 0.0])
+    else:
+        co = co * np.array([sxy, sxy, sz])
+    if warp is not None:
+        # a row's shoulders (`_shoulder_warp`): after the scaling, before the slot -- the order `_scale_joints` takes
+        co = warp(co)
+    co = co + np.array([dx, dy, 0.0])
     me.vertices.foreach_set("co", co.reshape(-1)); me.update()
     return ob, co
 
@@ -1925,6 +1978,10 @@ def _stamp_extras(path, team_id, figures, gun_tris, hand_tris):
         ex["rl_hands"]["support_inset"] = float(SOURCES[team_id]["support_inset"])
     if team_id in GEAR_FRAMES:
         ex["rl_gear"] = dict(version=1, figures=GEAR_FRAMES[team_id])
+    if team_id in MORTAR_POINTS:
+        # what the motion pass (motion/mortar-crew.ts) reads of the props: glTF metres, team frame for `set`, each
+        # carried part's own frame otherwise (mortar_team_part.py's points.json), and the round's dimensions
+        ex["rl_mortar"] = dict(version=1, **MORTAR_POINTS[team_id])
     ex["rl_skinned"] = dict(version=1, figures=sorted(figures), task=SOURCES[team_id]["task"], binding="smooth")
     review = next(iter(figures.values())).get("gun_len_review")
     if review:
@@ -2434,6 +2491,8 @@ YAH_CHARGE_FROM_SLOT = (0.56, -0.12)
 YAH_CHARGE_BONE = "yah_b_charge"
 #: team -> figure -> where its base gear stands (`extras.rl_gear`), for the kit parts that stand on it
 GEAR_FRAMES = {}
+#: team -> the mortar's and the rounds' points for the motion pass (`extras.rl_mortar`; mortar_team_gear.extras)
+MORTAR_POINTS = {}
 
 
 def _yahalom_extras(figures, Js, co0, src):
@@ -2564,13 +2623,22 @@ def build_team(team_id, out_path=None):
         stock_uv, stock_lab, tube_lab = _stock_texel(co0, cls0, lab, uv, J0["gun"], cfg)
         log(f"{team_id}: the stock's texel uv {np.round(stock_uv, 4)}, Lab {np.round(stock_lab, 1)} (the receiver's median {np.round(tube_lab, 1)}); "
             f"the carbine {J0['gun']['length']:.3f} -> {J0['gun']['length'] + _stock_extension(cfg):.3f} m on the base body")
+    warps = {}
     for spec in figures:
         p = spec["prefix"]; sz, sxy = cfg["bodies"][p]
-        Js[p] = _scale_joints(J0, sz, sxy)
-        Jship[p] = _scale_joints(J0ship, sz, sxy) if "stock" in cfg else Js[p]
+        if p in cfg.get("shoulders", {}):
+            warps[p] = _shoulder_warp(_scale_joints(J0, sz, sxy), cfg["shoulders"][p])
+            log(f"{p}: shoulders x{cfg['shoulders'][p]} (the trunk between the belt and the neck, laterally)")
+        Js[p] = _scale_joints(J0, sz, sxy, warps.get(p))
+        Jship[p] = _scale_joints(J0ship, sz, sxy, warps.get(p)) if "stock" in cfg else Js[p]
         bones += _bone_table(p, Js[p], spec["x"], spec["y"])
     # the team's own props (demo_squad's charge and spool): rigid kit parts on bones of their own or a figure's
-    extra_parts, extra_bones, extra_forced = _team_extras(team_id, figures, Js, co0, src)
+    if "mortar" in cfg:
+        import mortar_team_gear as mtg
+        extra_parts, extra_bones, extra_forced, MORTAR_POINTS[team_id] = mtg.extras(
+            figures, Js, co0, src.data.materials[0], cfg["mortar"]["atlas_px"])
+    else:
+        extra_parts, extra_bones, extra_forced = _team_extras(team_id, figures, Js, co0, src)
     bones += extra_bones
     arm_obj = rig.build_armature(bones)
     # a figure's bone, less its figure's prefix (`demo_a_root` -> `root`): the longest prefix a name starts with, never
@@ -2607,7 +2675,7 @@ def build_team(team_id, out_path=None):
     for spec in figures:
         p = spec["prefix"]; sz, sxy = cfg["bodies"][p]
         head = (tuple(J0["head_xy"]), J0["neck"] - 0.03, J0["chin"]) if cfg.get("head_keeps_width") else None
-        shell, co = _figure_shell(src, p, sz, sxy, spec["x"], spec["y"], head)
+        shell, co = _figure_shell(src, p, sz, sxy, spec["x"], spec["y"], head, warps.get(p))
         J = Js[p]
         Jt = dict(J)   # joints at the figure's slot
         shift = np.array([spec["x"], spec["y"], 0.0])
@@ -2875,6 +2943,16 @@ def build_team(team_id, out_path=None):
         if n_re == 0:
             raise SystemExit(f"{team_id}: no corner of the weapon mesh carries the stock's texel: nothing to re-pin")
     bpy.data.objects.remove(src_for_uv, do_unlink=True)
+    if "mortar" in cfg:
+        # the team's one atlas (mortar_team_gear.compose_atlas): the finished body bake to its top-left quadrant, the
+        # mortar's to the top-right, the texel blocks below; the glove texel the validator reads moves with the body
+        import mortar_team_gear as mtg
+        W0 = image.size[0]
+        mtg.compose_atlas(image, merged, cfg["mortar"]["atlas_px"])
+        gx, gy = GLOVE_TEXEL[team_id]
+        A_ = cfg["mortar"]["atlas_px"]
+        GLOVE_TEXEL[team_id] = (int(round(gx * A_ / W0)), int(round(gy * A_ * mtg.BODY_V / W0)))
+        log(f"{team_id}: glove texel ({gx}, {gy}) on the {W0} bake -> {GLOVE_TEXEL[team_id]} on the atlas")
     rig.export_glb(arm_obj, path, materials=True, jpeg_quality=JPEG_QUALITY)
     _stamp_extras(path, team_id, {s["prefix"]: dict(Js[s["prefix"]], gun=dict(Jship[s["prefix"]]["gun"],
                   centre=Jship[s["prefix"]]["gun"]["centre"] + np.array([s["x"], s["y"], 0.0])), slot=(s["x"], s["y"], 0.0)) for s in figures}, gun_tris, hand_tris)

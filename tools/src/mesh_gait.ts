@@ -2429,7 +2429,7 @@ export interface GripReading {
   readonly frame: { readonly gripS: number; readonly lengthM: number; readonly handguardFrom: number };
 }
 
-function pointTriDist(p: V3t, a: V3t, b: V3t, c: V3t): number {
+export function pointTriDist(p: V3t, a: V3t, b: V3t, c: V3t): number {
   // Ericson, Real-Time Collision Detection, closest point on a triangle
   const ab = vsub(b, a), ac = vsub(c, a), ap = vsub(p, a);
   const d1 = vdot(ab, ap), d2 = vdot(ac, ap);
