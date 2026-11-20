@@ -211,7 +211,9 @@ export const FIRE_KEYS: Readonly<Record<Who, readonly MortarKey[]>> = {
     { t: 0.2, spine: [12, 0], head: [15, -20] },
     { t: 0.7, spine: [12, 0], head: [15, -20] },
     { t: 1.05, spine: [0, 0], head: [0, 0] },
-    { t: 1.25, spine: [10, -8], head: [5, 0] },
+    // holding the round out to the loader he keeps his head up and aside, off its nose (at [10, -8] / [5, 0] his head came
+    // down onto it: 106 samples in his head and neck at 1.27 s, between the gate's instants)
+    { t: 1.25, spine: [5, -8], head: [-12, 25] },
     { t: 1.45, spine: [16, 10], head: [20, 15] },
     { t: FIRE_S, spine: [0, 0], head: [0, 0] },
   ],
