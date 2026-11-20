@@ -602,9 +602,11 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   const fireTimes = Array.from({ length: nFire + 1 }, (_, i) => (i * FIRE_S) / nFire);
   const fireStart = new Map<Hand, { theta: number; sign: 1 | -1 }>();
   // A hand that holds nothing (the loader's between the drop and the next round, the bearer's between the hand-off and the
-  // bag) is not put on a station: its arm turns from the pose it let go in to the pose it takes hold in, bone by bone
-  // (slerped), over the window. Solved onto stations in between (knees, thighs), the roll search swung a forearm 5,083
-  // deg/s and stretched a wrist 96 mm. Pass 1 solves the clip to read the two ends; pass 2 writes it.
+  // bag) is not solved key by key: its arm turns from the pose it let go in to the pose it takes hold in, bone by bone
+  // (slerped), over the window, stopping only at a `via` key solved once (the loader's firing fist on his thigh, below).
+  // Solved onto stations at every key between (knees, thighs), the roll search swung a forearm 5,083 deg/s and stretched
+  // a wrist 96 mm. Pass 1 solves the clip to read the window ends; pass 2 writes it. The loader's SUPPORT arm has no stop:
+  // it stays up from the hang to the hand-off (routed down to his knee it put 52 samples of the tube in his forearm).
   type ArmSnap = { readonly u: Xf; readonly f: Xf; readonly h: Xf; readonly theta: number; readonly sign: 1 | -1; readonly mem: readonly number[] | undefined };
   const idxAtOrBefore = (x: number): number => fireTimes.reduce((b, t, i) => (t <= x + 1e-9 ? i : b), 0);
   const idxAtOrAfter = (x: number): number => fireTimes.findIndex((t) => t >= x - 1e-9);
