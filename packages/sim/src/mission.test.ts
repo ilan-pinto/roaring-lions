@@ -11,6 +11,7 @@ import {
   MissionRuntime,
   type SupportKind,
   type LedgerData,
+  type LedgerMissingEntry,
   type LedgerRosterEntry,
   type MissionContext,
   type MissionEvent,
@@ -19,7 +20,9 @@ import {
   type PlacementJson,
 } from './mission';
 import { corridorCut, corridorRoute, makeRouteSource } from './corridor';
+import { CREDIT_WEIGHTS, creditInputFrom, creditsFor } from './credits';
 import type { TunnelRouteJson } from './tunnels';
+import { CF_CELL, CF_CIV, CF_KDF, CF_WOUNDED } from './civ-fire-world.test-helper';
 
 // Mission runtime tests: the declarative vocabulary (GDD §6) interpreted
 // deterministically. Small worlds, headless, seconds of sim time.
@@ -6148,7 +6151,9 @@ describe('the narrative layer: remove, say, starting_force groups', () => {
     });
   });
 
-  it('a removed player unit is absent from roster.surviving_units', () => {
+  // Before the lead's roster ruling of 20 Nov 2026 (GH-1380) this pinned the opposite: the removed man was absent. A man a
+  // `remove` trigger takes now comes back onto the brigade roster, alive, and is a survivor.
+  it('a removed player unit comes back onto roster.surviving_units (GH-1380, the lead, 20 Nov 2026)', () => {
     const w = makeWorld(
       baseMission({
         starting_force: [
@@ -6165,10 +6170,11 @@ describe('the narrative layer: remove, say, starting_force groups', () => {
     expect(end?.kind).toBe('missionEnd');
     if (end?.kind !== 'missionEnd') return;
     expect(end.result).toBe('victory');
-    expect(end.survivors).toEqual(['m_squad']); // the captured one is gone
+    expect([w.sim.state.alive[0], w.sim.state.removed[0]]).toEqual([0, 1]); // he WAS taken off the field
+    expect(end.survivors).toEqual(['m_squad', 'm_squad']);
     const roster = end.ledger['roster.surviving_units'];
     expect(Array.isArray(roster)).toBe(true);
-    if (Array.isArray(roster)) expect(roster).toHaveLength(1);
+    if (Array.isArray(roster)) expect(roster).toHaveLength(2);
   });
 
   it('casualties_pct ignores removed units — only an actual kill counts', () => {
@@ -6503,6 +6509,247 @@ describe('unitLost', () => {
   it('is in MISSION_EVENT_KINDS', async () => {
     const { MISSION_EVENT_KINDS } = await import('./mission');
     expect(MISSION_EVENT_KINDS).toContain('unitLost');
+  });
+});
+
+// GH-1380 (the PR 1648 review): a removal is not a loss. `removeFromPlay` clears `alive` exactly as `destroy()` does, but it
+// emits `removed`, never `destroyed`, and the runtime raises `unitLost` for `destroyed` alone. The debrief's tally, the memorial
+// and the loss alert read `unitLost`, so a man the enemy took out of play (a `remove` trigger) must not reach them. The
+// control is the same world's DESTROYED man: he must produce `unitLost`, so neither half passes vacuously.
+// Ids: 0 is taken by the `remove` trigger at 0 s, 1 is killed with `debugKill` before the first tick, 2 holds to the end.
+// Falsified: raising `unitLost` for `removed` as well, and not raising it for `destroyed`.
+describe('a removal is not a loss (GH-1380)', () => {
+  function removalWorld(): World {
+    return makeWorld(
+      baseMission({
+        starting_force: [
+          { unit: 'm_squad', count: 1, at: [3, 3], group: 'taken' },
+          { unit: 'm_squad', count: 1, at: [3, 6] },
+          { unit: 'm_squad', count: 1, at: [3, 9] },
+        ],
+        objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 10 }],
+        triggers: [{ id: 'take_one', on: { kind: 'timer_s', value: 0 }, do: { kind: 'remove', group: 'taken' } }],
+      })
+    );
+  }
+
+  it('a side-0 unit a remove trigger takes is removed with no unitLost; the destroyed one is a unitLost', () => {
+    const w = removalWorld();
+    expect([0, 1, 2].map((id) => w.sim.state.side[id])).toEqual([0, 0, 0]);
+    w.sim.debugKill(1);
+    const { sim, mission } = w.step(4 * TICKS_PER_SECOND);
+    // The removal: a `removed` from the sim and from the runtime, for entity 0 on side 0, and no `destroyed`.
+    expect(sim.flatMap((e) => (e.kind === 'removed' ? [[e.entity, e.side]] : []))).toEqual([[0, 0]]);
+    expect(mission.flatMap((e) => (e.kind === 'removed' ? [[e.entity, e.side]] : []))).toEqual([[0, 0]]);
+    expect(sim.flatMap((e) => (e.kind === 'destroyed' ? [e.entity] : []))).toEqual([1]);
+    expect([w.sim.state.alive[0], w.sim.state.removed[0]]).toEqual([0, 1]);
+    // The one unitLost is the destroyed man's (the control), never the removed one's.
+    expect(mission.flatMap((e) => (e.kind === 'unitLost' ? [[e.entity, e.side, e.unit]] : []))).toEqual([[1, 0, 'm_squad']]);
+  });
+
+  it('the removal is reported once and the loss once, however long the mission runs on', () => {
+    const w = removalWorld();
+    w.sim.debugKill(1);
+    const first = w.step(1 * TICKS_PER_SECOND).mission;
+    const later = w.step(2 * TICKS_PER_SECOND).mission;
+    const count = (evs: MissionEvent[], kind: 'removed' | 'unitLost'): number => evs.filter((e) => e.kind === kind).length;
+    expect([count(first, 'removed'), count(first, 'unitLost')]).toEqual([1, 1]);
+    expect([count(later, 'removed'), count(later, 'unitLost')]).toEqual([0, 0]);
+  });
+
+  // The lead's ruling of 20 Nov 2026: a side-0 unit removed from play by a script is NOT lost anywhere, so the score agrees
+  // with the debrief above. The same world, run to its win (survive_until 10 s): 0 removed, 1 destroyed (the control, so
+  // a count that reads zero for every input cannot pass), 2 holds. Each scoring read counts the destroyed man and only him.
+  // Falsified: restoring the pre-ruling `isLost` clause (a `removed` body is lost unless ADMITTED/GONE) turns every one red.
+  function removalWin(): { w: World; end: Extract<MissionEvent, { kind: 'missionEnd' }> } {
+    const w = makeWorld(
+      baseMission({
+        starting_force: [
+          { unit: 'm_squad', count: 1, at: [3, 3], group: 'taken' },
+          { unit: 'm_squad', count: 1, at: [3, 6] },
+          { unit: 'm_squad', count: 1, at: [3, 9] },
+        ],
+        ledger: { requires: [], produces: ['campaign.mission_results'] },
+        objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 10 }],
+        triggers: [{ id: 'take_one', on: { kind: 'timer_s', value: 0 }, do: { kind: 'remove', group: 'taken' } }],
+      })
+    );
+    w.sim.debugKill(1);
+    const end = w.step(12 * TICKS_PER_SECOND).mission.find((e) => e.kind === 'missionEnd');
+    if (end?.kind !== 'missionEnd') throw new Error('no end');
+    expect([w.sim.state.alive[0], w.sim.state.removed[0], w.sim.state.alive[1], w.sim.state.removed[1]]).toEqual([0, 1, 0, 0]);
+    expect([end.result, w.runtime.result]).toEqual(['victory', 'victory']);
+    return { w, end };
+  }
+
+  it('lostByType (so the challenge `lost`) counts the destroyed man and not the removed one', () => {
+    const { w } = removalWin();
+    expect(w.runtime.lostByType()).toEqual({ m_squad: 1 });
+  });
+
+  it('startingHome (credits` "brought home") keeps the removed man home; the destroyed one is not', () => {
+    const { w } = removalWin();
+    expect([w.runtime.startingCount, w.runtime.startingHome]).toEqual([3, 2]);
+    const input = creditInputFrom(w.runtime, w.runtime.roeScore, undefined);
+    expect([input.fielded, input.lost]).toEqual([3, 1]);
+    // Two home at 10 each, with the win; the Conduct term is the same in both readings, so it is read off the input.
+    const conduct = creditsFor({ ...input, fielded: 0, lost: 0 }) - CREDIT_WEIGHTS.win;
+    expect(creditsFor(input)).toBe(CREDIT_WEIGHTS.win + 2 * CREDIT_WEIGHTS.unitHome + conduct);
+  });
+
+  it('the ledger`s campaign.mission_results.lost is 1, the destroyed man alone', () => {
+    const { end } = removalWin();
+    const results = end.ledger['campaign.mission_results'] as Record<string, { lost: number }>;
+    expect(results.test_mission.lost).toBe(1);
+  });
+
+  // The wipe is NOT the scoring predicate (`outOfTheFight`, kept apart from `isLost`): a force wholly out of play, one man
+  // removed and the other dead, is still wiped, exactly as before the ruling -- and the removed man is still not lost.
+  // Falsified: reading the wipe off `isLost` leaves this force unwiped (the removed man holds it off), and the test goes red.
+  it('a force partly removed and partly dead is still wiped (force_destroyed), and only the dead man is lost', () => {
+    const w = makeWorld(
+      baseMission({
+        starting_force: [
+          { unit: 'm_squad', count: 1, at: [3, 3], group: 'taken' },
+          { unit: 'm_squad', count: 1, at: [3, 6] },
+        ],
+        ledger: { requires: [], produces: ['campaign.mission_results'] },
+        objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 600 }],
+        triggers: [{ id: 'take_one', on: { kind: 'timer_s', value: 0 }, do: { kind: 'remove', group: 'taken' } }],
+      })
+    );
+    w.sim.debugKill(1);
+    const end = w.step(2 * TICKS_PER_SECOND).mission.find((e) => e.kind === 'missionEnd');
+    if (end?.kind !== 'missionEnd') throw new Error('no end');
+    expect([end.result, w.runtime.defeatCause]).toEqual(['defeat', 'force_destroyed']);
+    expect([w.runtime.startingHome, w.runtime.lostByType()]).toEqual([1, { m_squad: 1 }]);
+    expect((end.ledger['campaign.mission_results'] as Record<string, { lost: number }>).test_mission.lost).toBe(1);
+  });
+
+  // The lead's roster ruling of 20 Nov 2026: a side-0 man a `remove` trigger takes off the field comes BACK onto the brigade
+  // roster, alive; an abducted one is MISSING (no memorial, off the roster). The control in each world is a DESTROYED man,
+  // who is neither on the roster nor missing. Ids: 0 is taken by the trigger (or, in the abduction world, abducted), 1 is
+  // destroyed, 2 holds.
+  // Falsified: dropping the kept-removal line in `checkEnd` (a body off the board is skipped, as before), and marking an
+  // abducted man lost (`isTaken` read as `isLost`), each turn these red.
+  /** `unfired`: the abduct trigger names man 0 among its captives but fires only at 600 s (never, here), and a `remove`
+   *  trigger takes him at 0 s instead. `rescued`: man 0, in a FIRED abduction's captives, leaves as a rescued wounded man
+   *  does (ADMITTED 3 or GONE 4), not as one taken. */
+  function rosterWin(o: { loaned?: number[]; abducted?: boolean; prior?: LedgerMissingEntry[]; unfired?: boolean; rescued?: 3 | 4 } = {}): {
+    w: World;
+    end: Extract<MissionEvent, { kind: 'missionEnd' }>;
+    events: MissionEvent[];
+  } {
+    const abducted = o.abducted === true || o.unfired === true || o.rescued !== undefined;
+    const unfired = o.unfired === true;
+    const w = makeWorld(
+      baseMission({
+        starting_force: [
+          { unit: 'm_squad', count: 1, at: [3, 3], group: 'taken' },
+          { unit: 'm_squad', count: 1, at: [3, 6] },
+          { unit: 'm_squad', count: 1, at: [3, 9] },
+        ],
+        ...(abducted
+          ? {
+              enemy: { garrison: [{ unit: 'm_squad', count: 1, at: [24, 2], group: 'takers' }] },
+              civilians: { groups: [{ unit: 'm_civ', count: 1, at: [24, 4], group: 'villagers' }] },
+            }
+          : {}),
+        ledger: { requires: [], produces: ['roster.surviving_units'] },
+        objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 10 }],
+        triggers: [
+          ...(abducted
+            ? [{ id: 'led_away', on: { kind: 'timer_s' as const, value: unfired ? 600 : 0 }, do: { kind: 'abduct', group: 'takers', captives: 'villagers', to: 'exit', zone: 'exit_zone' } }]
+            : []),
+          ...(!abducted || unfired ? [{ id: 'take_one', on: { kind: 'timer_s' as const, value: 0 }, do: { kind: 'remove', group: 'taken' } }] : []),
+        ],
+      }),
+      {
+        ...(o.loaned !== undefined ? { loaned: o.loaned } : {}),
+        ...(o.prior !== undefined ? { ledger: { 'roster.missing': o.prior } } : {}),
+        markers: { exit: [26, 9] },
+        zones: { exit_zone: [25, 8, 3, 3] },
+      },
+    );
+    if (abducted) {
+      // SYNTHETIC: `start()` refuses a side-0 captive and `stepAbductions` takes side 2 alone, so no shipped path can
+      // abduct a KDF soldier. Man 0 is written into the captives group after `start()` and taken the way `stepAbductions`
+      // takes (`removeFromPlay`) once the trigger has fired.
+      (w.runtime as unknown as { groups: Map<string, number[]> }).groups.get('villagers')?.push(0);
+    }
+    w.sim.debugKill(1);
+    const events = w.step(1).mission;
+    if (abducted && !unfired) w.sim.removeFromPlay(0);
+    if (o.rescued !== undefined) (w.sim.state.woundState as Uint8Array)[0] = o.rescued;
+    events.push(...w.step(11 * TICKS_PER_SECOND).mission);
+    const end = events.find((e) => e.kind === 'missionEnd');
+    if (end?.kind !== 'missionEnd') throw new Error('no end');
+    expect(end.result).toBe('victory');
+    expect([w.sim.state.alive[0], w.sim.state.removed[0], w.sim.state.alive[1], w.sim.state.removed[1]]).toEqual([0, 1, 0, 0]);
+    return { w, end, events };
+  }
+  const rosterOf = (end: Extract<MissionEvent, { kind: 'missionEnd' }>) => end.ledger['roster.surviving_units'] as LedgerRosterEntry[];
+
+  it('a man a remove trigger took comes back onto the roster, alive; the destroyed one does not', () => {
+    const { end } = rosterWin();
+    // Two of three: the removed man and the one who held (a stripe: he stood when the hold completed). Both came back.
+    expect(rosterOf(end)).toEqual([
+      { type: 'm_squad', veterancy: 0, missions: 1, kills: 0 },
+      { type: 'm_squad', veterancy: 1, missions: 1, kills: 0 },
+    ]);
+    expect(end.survivors).toEqual(['m_squad', 'm_squad']);
+    expect('roster.missing' in end.ledger).toBe(false);
+  });
+
+  it('a LOANED man a remove trigger took goes back to the lender, not onto the roster (L-1)', () => {
+    const { end, w } = rosterWin({ loaned: [0] });
+    expect(rosterOf(end)).toHaveLength(1);
+    expect(w.runtime.isOnLoan(0)).toBe(true);
+    // ...and he is still not lost.
+    expect([w.runtime.startingHome, w.runtime.lostByType()]).toEqual([2, { m_squad: 1 }]);
+  });
+
+  it('an abducted man is MISSING: on roster.missing, off the roster, no unitLost; the destroyed one is a loss, not missing', () => {
+    const { end, w, events } = rosterWin({ abducted: true });
+    expect(rosterOf(end)).toEqual([{ type: 'm_squad', veterancy: 1, missions: 1, kills: 0 }]);
+    expect(end.ledger['roster.missing']).toEqual([{ type: 'm_squad', veterancy: 0, missions: 0, kills: 0, missionId: 'test_mission' }]);
+    expect(end.survivors).toEqual(['m_squad']);
+    // No memorial: `roster.lost` is fed by `unitLost`, raised for the destroyed man alone.
+    expect(events.flatMap((e) => (e.kind === 'unitLost' ? [e.entity] : []))).toEqual([1]);
+    expect(w.runtime.lostByType()).toEqual({ m_squad: 1 });
+  });
+
+  it('roster.missing is appended to what came in, and a loaned abducted man is not on it', () => {
+    const prior: LedgerMissingEntry[] = [{ type: 'm_tank', veterancy: 2, missions: 3, kills: 4, name: 'Ari', missionId: 'earlier' }];
+    expect(rosterWin({ abducted: true, prior }).end.ledger['roster.missing']).toEqual([
+      ...prior,
+      { type: 'm_squad', veterancy: 0, missions: 0, kills: 0, missionId: 'test_mission' },
+    ]);
+    // Loaned: nothing to add, so the key is not written at all (the prior rides `ctx.ledger`, untouched).
+    expect('roster.missing' in rosterWin({ abducted: true, loaned: [0], prior }).end.ledger).toBe(false);
+  });
+
+  // The two guards in `isTaken` (the PR 1683 delta review): an abduction takes a man only once its trigger has FIRED,
+  // and a rescued wounded man is never taken. The control for both is the abducted test above (fired, not rescued:
+  // missing). Falsified: `isTaken` ignoring `firedTriggers` turns (a) red; `isTaken` without its ADMITTED/GONE guard
+  // turns (b) red.
+  it('(a) a man named in an UNFIRED abduction`s captives, taken by a remove trigger, is kept, not missing', () => {
+    const { end, w } = rosterWin({ unfired: true });
+    // The abduction never fired; the `remove` trigger did, and it is what took him.
+    expect((w.runtime as unknown as { firedTriggers: boolean[] }).firedTriggers).toEqual([false, true]);
+    expect((w.runtime as unknown as { groups: Map<string, number[]> }).groups.get('villagers')).toContain(0);
+    expect(rosterOf(end)).toHaveLength(2);
+    expect('roster.missing' in end.ledger).toBe(false);
+  });
+
+  it('(b) a rescued man (ADMITTED or GONE) in a FIRED abduction`s captives is kept, not missing', () => {
+    for (const rescued of [3, 4] as const) {
+      const { end, w } = rosterWin({ rescued });
+      expect((w.runtime as unknown as { firedTriggers: boolean[] }).firedTriggers).toEqual([true]);
+      expect(w.sim.state.woundState[0]).toBe(rescued);
+      expect(rosterOf(end)).toHaveLength(2);
+      expect('roster.missing' in end.ledger).toBe(false);
+    }
   });
 });
 
@@ -8065,23 +8312,110 @@ describe('Conduct and the wounded (GH-707 Task 7)', () => {
     expect(late.mission.flatMap((e) => (e.kind === 'roe' ? [[e.penalty, e.score]] : []))).toEqual([[8, 92]]);
   });
 
-  it('a player unit evacuated or admitted is not lost; a remove trigger`s body still is', () => {
+  it('a player unit evacuated, admitted or taken by a remove trigger is not lost (the lead, 20 Nov 2026)', () => {
     const w = cgWorld({ enabled: true });
     const s = w.runtime;
     const scout = w.sim.spawn(3, 0, fx.from(5.5), fx.from(5.5)); // not in playerIds: lost counts ignore it
     expect(scout).toBeGreaterThan(8);
     expect([s.startingHome, s.lostByType()]).toEqual([1, {}]);
-    // The starting squad (id 0) taken off the board by a remove trigger: lost, as before.
+    // The starting squad (id 0) taken off the board by a remove trigger: not lost (GH-1380, the lead's ruling of 20 Nov 2026).
     w.sim.removeFromPlay(0);
-    expect([s.startingHome, s.lostByType()]).toEqual([0, { cg_squad: 1 }]);
+    expect([s.startingHome, s.lostByType()]).toEqual([1, {}]);
     // The same body, had it left as a rescued wounded man (GONE): not lost.
     (w.sim.state.woundState as Uint8Array)[0] = 4;
     expect([s.startingHome, s.lostByType()]).toEqual([1, {}]);
     (w.sim.state.woundState as Uint8Array)[0] = 3; // ADMITTED
     expect([s.startingHome, s.lostByType()]).toEqual([1, {}]);
-    // A patient whose post fell is lost again (`removed` back to 0).
+    // A patient whose post fell is lost again, in the state `stepAidPosts`' `woundLost` leaves: GONE, `removed` back to 0.
+    (w.sim.state.woundState as Uint8Array)[0] = 4; // GONE
     (w.sim.state.removed as Uint8Array)[0] = 0;
     expect([s.startingHome, s.lostByType()]).toEqual([0, { cg_squad: 1 }]);
+  });
+
+  // The `woundLost` path end to end (the PR 1683 review, N1): a player unit admitted at an aid post that is then levelled
+  // is LOST -- in `lostByType`, `startingHome` and the ledger's `campaign.mission_results.lost` -- and, as the only man,
+  // wipes the force. The first half (admitted: home, not lost) is the control. Falsified: `isLost` also requiring
+  // `woundState !== WOUND_GONE` (GONE, `removed` 0 is exactly the state `woundLost` leaves) turns this red.
+  it('a player unit admitted at a post that then falls is lost, end to end: lostByType, startingHome and the ledger', () => {
+    const sim = new Sim({ seed: 0x707, width: 28, height: 12, capacity: 32 });
+    const ids = new Map<string, number>();
+    for (const t of [CG_SQUAD, CG_WOUNDED, CG_SCOUT, CG_AMBULANCE]) ids.set(t.id, sim.addUnitType(t));
+    const post = sim.addStructure(sim.addStructureType(CG_POST), [5 * 28 + 16, 5 * 28 + 17, 6 * 28 + 16, 6 * 28 + 17], { owner: 0 });
+    const rt = new MissionRuntime(
+      sim,
+      baseMission({
+        starting_force: [{ unit: 'cg_scout', count: 1, at: [15, 5] }],
+        enemy: { garrison: [{ unit: 'cg_squad', count: 1, at: [26, 10] }] },
+        ledger: { requires: [], produces: ['campaign.mission_results', 'roster.surviving_units'] },
+        objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 600 }],
+      }),
+      { typeIdOf: (u) => ids.get(u) ?? -1, markers: {}, zones: {} }
+    );
+    rt.start();
+    (sim as unknown as { applyDamage(t: number, d: number, by: number): void }).applyDamage(0, fx.fromInt(30), 1);
+    const amb = sim.spawn(ids.get('cg_ambulance') ?? -1, 0, fx.from(15.5), fx.from(6.5));
+    expect(sim.embarkAtSpawn(amb, 0)).toBe(true);
+    const events: MissionEvent[] = [];
+    const simEvents: SimEvent[] = [];
+    const run = (ticks: number): void => {
+      for (let k = 0; k < ticks; k++) {
+        const se = sim.tick();
+        simEvents.push(...se);
+        events.push(...rt.step(se));
+      }
+    };
+    run(5);
+    expect([sim.state.alive[0], sim.state.removed[0], sim.state.woundState[0]]).toEqual([0, 1, 3]);
+    expect([rt.startingHome, rt.lostByType()]).toEqual([1, {}]);
+    sim.debugDestroyStructure(post);
+    run(2);
+    expect(simEvents.filter((e) => e.kind === 'woundLost').map((e) => e.entity)).toEqual([0]);
+    expect([sim.state.alive[0], sim.state.removed[0], sim.state.woundState[0]]).toEqual([0, 0, 4]);
+    expect([rt.startingHome, rt.lostByType()]).toEqual([0, { cg_scout: 1 }]);
+    const end = events.find((e) => e.kind === 'missionEnd');
+    if (end?.kind !== 'missionEnd') throw new Error('no end');
+    expect([end.result, rt.defeatCause]).toEqual(['defeat', 'force_destroyed']);
+    expect((end.ledger['campaign.mission_results'] as Record<string, { lost: number }>).test_mission.lost).toBe(1);
+    // Lost, so not on the roster (the lead's roster ruling keeps a rescued man, never a lost one).
+    expect(end.ledger['roster.surviving_units']).toEqual([]);
+  });
+
+  // The lead's roster ruling of 20 Nov 2026 (GH-1380): a man taken out ALIVE by a rescue comes back onto the roster. Before
+  // it, `checkEnd` skipped every body off the board, so a unit downed in place and still under treatment (ADMITTED) at the
+  // end, or evacuated (GONE), left the brigade. A squad's shed wounded man is not a roster unit (his squad is); only a
+  // unit downed IN PLACE (`hull.wounds.in_place`, civilians alone in shipped data) is. The control is the post-falls test
+  // above: GONE with `removed` 0 is lost and off the roster.
+  it('a player unit still ADMITTED at the end, or evacuated (GONE), comes back onto the roster', () => {
+    const run = (gone: boolean): unknown => {
+      const sim = new Sim({ seed: 0x707, width: 28, height: 12, capacity: 32 });
+      const ids = new Map<string, number>();
+      for (const t of [CG_SQUAD, CG_WOUNDED, CG_SCOUT, CG_AMBULANCE]) ids.set(t.id, sim.addUnitType(t));
+      sim.addStructure(sim.addStructureType(CG_POST), [5 * 28 + 16, 5 * 28 + 17, 6 * 28 + 16, 6 * 28 + 17], { owner: 0 });
+      const rt = new MissionRuntime(
+        sim,
+        baseMission({
+          starting_force: [{ unit: 'cg_scout', count: 1, at: [15, 5] }, { unit: 'cg_squad', count: 1, at: [2, 10] }],
+          enemy: { garrison: [{ unit: 'cg_squad', count: 1, at: [26, 10] }] },
+          ledger: { requires: [], produces: ['roster.surviving_units'] },
+          objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 3 }],
+        }),
+        { typeIdOf: (u) => ids.get(u) ?? -1, markers: {}, zones: {} }
+      );
+      rt.start();
+      (sim as unknown as { applyDamage(t: number, d: number, by: number): void }).applyDamage(0, fx.fromInt(30), 1);
+      const amb = sim.spawn(ids.get('cg_ambulance') ?? -1, 0, fx.from(15.5), fx.from(6.5));
+      expect(sim.embarkAtSpawn(amb, 0)).toBe(true);
+      let end: MissionEvent | undefined;
+      for (let k = 0; k < 5; k++) rt.step(sim.tick());
+      expect([sim.state.alive[0], sim.state.removed[0], sim.state.woundState[0]]).toEqual([0, 1, 3]);
+      if (gone) (sim.state.woundState as Uint8Array)[0] = 4; // as an evacuation leaves him
+      for (let k = 0; k < 4 * TICKS_PER_SECOND && end === undefined; k++) end = rt.step(sim.tick()).find((e) => e.kind === 'missionEnd');
+      if (end?.kind !== 'missionEnd') throw new Error('no end');
+      expect(end.result).toBe('victory');
+      return (end.ledger['roster.surviving_units'] as LedgerRosterEntry[]).map((r) => r.type).sort();
+    };
+    expect(run(false)).toEqual(['cg_scout', 'cg_squad']);
+    expect(run(true)).toEqual(['cg_scout', 'cg_squad']);
   });
 
   it('a player unit downed in place and admitted, end to end: home, not lost, and no wipe', () => {
@@ -8246,6 +8580,20 @@ describe('E8: abduct', () => {
     expect(w.sim.state.alive[ESCORT]).toBe(1);
     // ...and nobody counted them as saved.
     expect(out.mission.some((e) => e.kind === 'evacuated')).toBe(false);
+  });
+
+  // GH-1380 (the PR 1648 review): a man taken is not a man lost. The abduction leaves play through `removeFromPlay`, so the
+  // sim says `removed` and never `destroyed`, and the runtime raises no `unitLost` for them. The captives are civilians, whom
+  // `isPlayerLoss` never counts, so the step loop's `destroyed`-only branch is not what this pins: it pins the abduction site
+  // itself, which must take with `removeFromPlay` and push `removed` alone.
+  // Falsified: `debugKill` in place of the abduction's `removeFromPlay`, and a `unitLost` pushed beside its `removed`.
+  it('the taken are removed, not lost: a removed each, no destroyed, no unitLost', () => {
+    const w = abWorld();
+    const out = w.step(60 * TICKS_PER_SECOND);
+    expect(taken(out.mission).sort()).toEqual(VILLAGERS); // they WERE taken, so the assertions below are not vacuous
+    expect(out.sim.flatMap((e) => (e.kind === 'removed' ? [e.entity] : [])).sort()).toEqual(VILLAGERS);
+    expect(out.sim.some((e) => e.kind === 'destroyed')).toBe(false);
+    expect(out.mission.filter((e) => e.kind === 'unitLost')).toEqual([]);
   });
 
   it('before the trigger nobody is led anywhere: the villagers stand where they were placed', () => {
@@ -8413,9 +8761,11 @@ describe('E8: abduct at the shipped speeds', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// GH-1438 E12: `counts_rescued` on an evacuate_before. A civilian the player's side rescues (admitted to an aid post or
-// evacuated by a carrier as a wounded man) counts out like one who walked in, for an ACTIVE evacuation that opts in and
-// covers him. One real rescue end to end (a downed villager, an ambulance standing on its own evac point), then the rules
+// GH-1438 E12: `counts_rescued` on an evacuate_before. A civilian the player's side rescues counts out like one who
+// walked in, for an ACTIVE evacuation that opts in and covers him, at the moment he leaves the fight ALIVE: his
+// `woundEvacuated` (a carrier on its evac point, or a discharge from an aid post). Admission to a post counts nothing on
+// its own, so a patient whose post falls is never counted (the lead, 20 Nov 2026, PR 1651 follow-up). Real rescues end
+// to end (an ambulance on its own evac point; an aid post that discharges him; an aid post that falls), then the rules
 // one at a time on handed-in events (the shape of the Conduct tests above).
 describe('E12: counts_rescued, a rescued civilian counts as saved', () => {
   const RC_WOUNDED: UnitTypeJson = {
@@ -8441,13 +8791,19 @@ describe('E12: counts_rescued, a rescued civilian counts as saved', () => {
     sensors: { optics: 1, sight_tiles: 1 },
   };
   const RC_ENEMY: UnitTypeJson = { ...RC_AMB, id: 'rc_enemy', role: 'infantry', hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } } };
+  /** Admit 2 tiles, treat 2 s = 40 ticks. */
+  const RC_POST = { id: 'rc_aid', hp_per_tile: 200, aid: { admit_radius: 2, treat_s: 2, dispatch_radius: 12 } };
+  /** The aid post's structure index in a `post` world (the only structure). */
+  const POST = 0;
 
   /** Ids by placement order: 0 the ambulance, 1 an enemy far off, 2 the villager (group `village`), 3 a road civilian
-   *  (group `road`), both more than four tiles from the ambulance so nobody is shepherded. */
-  function rcWorld(objective: Partial<ObjectiveJson>): World {
+   *  (group `road`), both more than four tiles from the ambulance so nobody is shepherded. With `post`, the player's aid
+   *  post stands at tiles (4,2) (5,2) (4,3) (5,3), beside the ambulance, so a wounded aboard is admitted at once. */
+  function rcWorld(objective: Partial<ObjectiveJson>, post = false): World {
     const sim = new Sim({ seed: 0x1438, width: 28, height: 12, capacity: 16 });
     const ids = new Map<string, number>();
     for (const t of [RC_WOUNDED, RC_CIV, RC_AMB, RC_ENEMY]) ids.set(t.id, sim.addUnitType(t));
+    if (post) sim.addStructure(sim.addStructureType(RC_POST), [2 * 28 + 4, 2 * 28 + 5, 3 * 28 + 4, 3 * 28 + 5], { owner: 0 });
     const runtime = new MissionRuntime(
       sim,
       baseMission({
@@ -8497,16 +8853,24 @@ describe('E12: counts_rescued, a rescued civilian counts as saved', () => {
   const evacs = (out: MissionEvent[]): number[] => out.flatMap((e) => (e.kind === 'evacuated' ? [e.entity] : []));
   const admitted = (entity: number, side = 0): SimEvent => ({ kind: 'woundAdmitted', tick: 1, entity, structure: 0, side });
   const evacuated = (entity: number, side = 0): SimEvent => ({ kind: 'woundEvacuated', tick: 1, entity, carrier: -1, side });
+  const lost = (entity: number): SimEvent => ({ kind: 'woundLost', tick: 1, entity, structure: 0 });
   const run = (w: World, evs: SimEvent[]): MissionEvent[] => evs.flatMap((e) => w.runtime.step([e]));
+  const kinds = (out: SimEvent[], kind: 'woundAdmitted' | 'woundEvacuated' | 'woundLost'): number[] =>
+    out.flatMap((e) => ((e.kind === 'woundAdmitted' || e.kind === 'woundEvacuated' || e.kind === 'woundLost') && e.kind === kind ? [e.entity] : []));
 
-  /** The real rescue: the villager is shot down in place, put aboard the ambulance, and the ambulance stands on side 0's
-   *  evac point, so the sim evacuates him (`woundEvacuated`, side 0) on the next tick. */
-  function realRescue(w: World): { sim: SimEvent[]; mission: MissionEvent[] } {
+  /** The villager is shot down in place and put aboard the ambulance. */
+  function downAboard(w: World): void {
     (w.sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(VILLAGER, fx.fromInt(30), 1);
     expect(w.sim.state.woundState[VILLAGER]).toBe(1); // DOWN, in place
     expect(w.sim.embarkAtSpawn(0, VILLAGER)).toBe(true);
+  }
+
+  /** The real rescue: the villager is down and aboard, and the ambulance stands on side 0's evac point, so the sim
+   *  evacuates him (`woundEvacuated`, side 0) on the next tick. */
+  function realRescue(w: World, ticks = 2): { sim: SimEvent[]; mission: MissionEvent[] } {
+    downAboard(w);
     w.sim.addEvacPoint(0, w.sim.state.posX[0], w.sim.state.posY[0]);
-    return w.step(2);
+    return w.step(ticks);
   }
 
   it('the placement order the tests assume', () => {
@@ -8514,12 +8878,38 @@ describe('E12: counts_rescued, a rescued civilian counts as saved', () => {
     expect([0, 1, VILLAGER, ROAD].map((id) => w.sim.state.side[id])).toEqual([0, 1, 2, 2]);
   });
 
-  it('end to end: a villager the ambulance evacuates completes a counts_rescued evacuation, with one evacuated event', () => {
+  it('end to end: a villager the ambulance evacuates completes a counts_rescued evacuation, counted exactly once', () => {
     const w = rcWorld({ group: 'village', counts_rescued: true });
-    const out = realRescue(w);
-    expect(out.sim.filter((e) => e.kind === 'woundEvacuated').map((e) => (e.kind === 'woundEvacuated' ? [e.entity, e.side] : []))).toEqual([[VILLAGER, 0]]);
+    // 60 ticks, well past the evacuation: one woundEvacuated, one evacuated event, and nothing after.
+    const out = realRescue(w, 60);
+    expect(out.sim.filter((e) => e.kind === 'woundEvacuated').map((e) => (e.kind === 'woundEvacuated' ? [e.entity, e.carrier, e.side] : []))).toEqual([[VILLAGER, 0, 0]]);
     expect(evacs(out.mission)).toEqual([VILLAGER]);
     expect(status(w)).toBe('complete');
+  });
+
+  it('end to end: a villager admitted to an aid post counts nothing at admission, and exactly once at his discharge', () => {
+    const w = rcWorld({ group: 'village', counts_rescued: true }, true);
+    downAboard(w);
+    const admission = w.step(5);
+    expect(kinds(admission.sim, 'woundAdmitted')).toEqual([VILLAGER]);
+    expect(kinds(admission.sim, 'woundEvacuated')).toEqual([]);
+    expect([evacs(admission.mission), status(w)]).toEqual([[], 'active']);
+    // Treatment is 40 ticks: he is discharged (a civilian has no squad to rejoin) as evacuated, carrier -1, side 0.
+    const discharge = w.step(60);
+    expect(discharge.sim.filter((e) => e.kind === 'woundEvacuated').map((e) => (e.kind === 'woundEvacuated' ? [e.entity, e.carrier, e.side] : []))).toEqual([[VILLAGER, -1, 0]]);
+    expect([evacs(discharge.mission), status(w)]).toEqual([[VILLAGER], 'complete']);
+  });
+
+  it('end to end: a villager admitted to an aid post that is then overrun is lost and never counted', () => {
+    const w = rcWorld({ group: 'village', counts_rescued: true }, true);
+    downAboard(w);
+    const admission = w.step(5);
+    expect(kinds(admission.sim, 'woundAdmitted')).toEqual([VILLAGER]);
+    w.sim.debugDestroyStructure(POST);
+    const after = w.step(80);
+    expect(kinds(after.sim, 'woundLost')).toEqual([VILLAGER]);
+    expect(kinds(after.sim, 'woundEvacuated')).toEqual([]);
+    expect([evacs([...admission.mission, ...after.mission]), status(w)]).toEqual([[], 'active']);
   });
 
   it('the same rescue without counts_rescued counts nothing (as before E12)', () => {
@@ -8532,9 +8922,9 @@ describe('E12: counts_rescued, a rescued civilian counts as saved', () => {
 
   it('a civilian of another group does not count toward a scoped evacuation; the unscoped one counts him', () => {
     const scoped = rcWorld({ group: 'village', counts_rescued: true });
-    expect([evacs(run(scoped, [admitted(ROAD)])), status(scoped)]).toEqual([[], 'active']);
+    expect([evacs(run(scoped, [evacuated(ROAD)])), status(scoped)]).toEqual([[], 'active']);
     const all = rcWorld({ counts_rescued: true });
-    expect([evacs(run(all, [admitted(ROAD)])), status(all)]).toEqual([[ROAD], 'complete']);
+    expect([evacs(run(all, [evacuated(ROAD)])), status(all)]).toEqual([[ROAD], 'complete']);
   });
 
   it("only the player's rescue counts: the same villager rescued by side 1 counts nothing", () => {
@@ -8544,13 +8934,22 @@ describe('E12: counts_rescued, a rescued civilian counts as saved', () => {
 
   it('only a civilian counts: an enemy wounded the player rescues does not', () => {
     const w = rcWorld({ counts_rescued: true });
-    expect([evacs(run(w, [admitted(1)])), status(w)]).toEqual([[], 'active']);
+    expect([evacs(run(w, [evacuated(1)])), status(w)]).toEqual([[], 'active']);
   });
 
-  it('one man counts once: admitted, then discharged as evacuated, is one evacuated event and a count of 1', () => {
+  it('admission alone counts nothing: admitted, then lost when his post falls, is never counted', () => {
+    const w = rcWorld({ counts_rescued: true });
+    expect([evacs(run(w, [admitted(VILLAGER)])), status(w)]).toEqual([[], 'active']);
+    expect([evacs(run(w, [lost(VILLAGER)])), status(w)]).toEqual([[], 'active']);
+  });
+
+  it('one man counts once: admitted (nothing), then discharged as evacuated (one), then a repeat (nothing)', () => {
     const w = rcWorld({ counts_rescued: true, count: 2 });
-    expect([evacs(run(w, [admitted(VILLAGER), evacuated(VILLAGER)])), status(w)]).toEqual([[VILLAGER], 'active']);
-    expect([evacs(run(w, [admitted(ROAD)])), status(w)]).toEqual([[ROAD], 'complete']);
+    // Step by step, so a count at admission shows as an event on the admission itself.
+    expect([evacs(run(w, [admitted(VILLAGER)])), status(w)]).toEqual([[], 'active']);
+    expect([evacs(run(w, [evacuated(VILLAGER)])), status(w)]).toEqual([[VILLAGER], 'active']);
+    expect([evacs(run(w, [evacuated(VILLAGER)])), status(w)]).toEqual([[], 'active']);
+    expect([evacs(run(w, [admitted(ROAD), evacuated(ROAD)])), status(w)]).toEqual([[ROAD], 'complete']);
   });
 
   it('a rescue after the evacuation has failed is not a late save', () => {
@@ -8560,11 +8959,125 @@ describe('E12: counts_rescued, a rescued civilian counts as saved', () => {
     // Still running: `hold` keeps the mission open past `save` failing, so the rule decides and not the end (an ended
     // mission's step returns [] and would pass the evacs check below whatever the rule said).
     expect(w.runtime.result).toBe('ongoing');
-    const out = run(w, [admitted(VILLAGER)]);
+    const out = run(w, [evacuated(VILLAGER)]);
     expect(evacs(out)).toEqual([]);
+  });
+
+  it('admitted while the evacuation is active but discharged after it failed: not counted (the save is the discharge)', () => {
+    const w = rcWorld({ counts_rescued: true, seconds: 1 });
+    expect([evacs(run(w, [admitted(VILLAGER)])), status(w)]).toEqual([[], 'active']);
+    w.step(25);
+    expect([status(w), w.runtime.result]).toEqual(['failed', 'ongoing']);
+    expect(evacs(run(w, [evacuated(VILLAGER)]))).toEqual([]);
   });
 
   it('counts_rescued on any other objective type throws at load', () => {
     expect(() => rcWorld({ type: 'capture', counts_rescued: true })).toThrow(/takes no counts_rescued/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// GH-1438 E6: `fires_on_civilians` on an enemy placement (the sim half is civ-fire.test.ts). The runtime flags the
+// placement's bodies, a wave passes the flag through, the player's side and the crowd may not carry it, and the shots
+// at the crowd neither cost the player Conduct (the civilians fall to side 1's fire, and bleed out to it) nor count as
+// the fighting sides meeting (`first_contact`).
+describe('E6: fires_on_civilians on a placement', () => {
+  function cfWorld(partial: Partial<MissionJson> = {}): World {
+    const sim = new Sim({ seed: 0x14386, width: 32, height: 12, capacity: 24 });
+    const ids = new Map<string, number>();
+    for (const t of [CF_WOUNDED, CF_CELL, CF_KDF, CF_CIV]) ids.set(t.id, sim.addUnitType(t));
+    const runtime = new MissionRuntime(
+      sim,
+      baseMission({
+        objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 120 }],
+        starting_force: [{ unit: 'cf_kdf', count: 1, at: [1, 10] }],
+        enemy: {
+          garrison: [
+            { unit: 'cf_cell', count: 1, at: [16, 4], group: 'grove', fires_on_civilians: true },
+            { unit: 'cf_cell', count: 1, at: [16, 8], group: 'quiet' },
+          ],
+          waves: [{ at_seconds: 1, units: [{ unit: 'cf_cell', count: 1, from: 'east', group: 'late', fires_on_civilians: true }] }],
+        },
+        civilians: { groups: [{ unit: 'cf_civ', count: 3, at: [19, 3], group: 'crowd' }] },
+        roe: { enabled: true },
+        triggers: [{ id: 'contact', label: 'Contact', on: { kind: 'first_contact' }, do: { kind: 'dismount', group: 'grove' } }],
+        ...partial,
+      }),
+      {
+        typeIdOf: (u) => {
+          const t = ids.get(u);
+          if (t === undefined) throw new Error(`unknown unit ${u}`);
+          return t;
+        },
+        markers: { east: [27, 10] },
+        zones: {},
+      }
+    );
+    runtime.start();
+    return {
+      sim,
+      runtime,
+      step: (ticks: number) => {
+        const out: { sim: SimEvent[]; mission: MissionEvent[] } = { sim: [], mission: [] };
+        for (let i = 0; i < ticks; i++) {
+          const se = sim.tick();
+          out.sim.push(...se);
+          out.mission.push(...runtime.step(se));
+        }
+        return out;
+      },
+    };
+  }
+  /** Ids by placement order: 0 the KDF squad, 1 the grove cell, 2 the quiet cell, 3..5 the crowd; 6 the wave's cell. */
+  const GROVE = 1;
+  const QUIET = 2;
+  const CROWD = [3, 4, 5];
+  const WAVE = 6;
+
+  it('flags the marked placement and the marked wave, and nobody else', () => {
+    const w = cfWorld();
+    expect([0, GROVE, QUIET, ...CROWD].map((id) => w.sim.firesOnCivilians(id))).toEqual([false, true, false, false, false, false]);
+    w.step(25); // the wave at 1 s
+    expect(w.sim.state.side[WAVE]).toBe(1);
+    expect(w.sim.firesOnCivilians(WAVE)).toBe(true);
+  });
+
+  it('the crowd falls to the grove cell; it costs no Conduct and is not first contact, then or when they bleed out', () => {
+    const w = cfWorld();
+    const early = w.step(10 * TICKS_PER_SECOND);
+    expect(early.sim.some((e) => e.kind === 'fire' && e.shooter === GROVE && CROWD.includes(e.target))).toBe(true);
+    expect(CROWD.map((id) => w.sim.state.woundState[id] !== 0)).toEqual([true, true, true]);
+    // 60 s of bleed, then the deaths: each `destroyed` names side 1's shooter, and stepRoe charges side 0's alone.
+    const late = w.step(62 * TICKS_PER_SECOND);
+    expect(CROWD.map((id) => w.sim.state.alive[id])).toEqual([0, 0, 0]);
+    expect(late.sim.filter((e) => e.kind === 'destroyed' && CROWD.includes(e.entity)).length).toBe(3);
+    const all = [...early.mission, ...late.mission];
+    expect(all.filter((e) => e.kind === 'roe')).toEqual([]);
+    expect(w.runtime.roeScore).toBe(100);
+    expect(all.some((e) => e.kind === 'trigger' && e.id === 'contact')).toBe(false);
+  });
+
+  it('refuses the flag on the starting force, the crowd and a reinforce trigger, at load', () => {
+    expect(() => cfWorld({ starting_force: [{ unit: 'cf_kdf', count: 1, at: [1, 10], fires_on_civilians: true }] })).toThrow(
+      /starting_force cf_kdf carries fires_on_civilians/
+    );
+    expect(() => cfWorld({ civilians: { groups: [{ unit: 'cf_civ', count: 1, at: [19, 3], fires_on_civilians: true }] } })).toThrow(
+      /civilians.groups cf_civ carries fires_on_civilians/
+    );
+    expect(() =>
+      cfWorld({
+        triggers: [{ id: 'relief', label: 'Relief', on: { kind: 'timer_s', value: 60 }, do: { kind: 'reinforce', units: [{ unit: 'cf_kdf', count: 1, at: [1, 8], fires_on_civilians: true }] } }],
+      })
+    ).toThrow(/trigger "relief" reinforce cf_kdf carries fires_on_civilians/);
+  });
+
+  // A passenger spawns on its carrier's side (`embarkPassengers`). Unchecked, a flagged rider of a `reinforce` carrier
+  // loaded clean and threw from `spawnPlacement` when the trigger fired, 60 s in. Mutation: drop the passengers walk.
+  it('refuses the flag on a passenger of a reinforce carrier or a starting-force carrier, at load', () => {
+    const rider = { unit: 'cf_kdf', count: 1, at: [1, 8] as [number, number], passengers: [{ unit: 'cf_kdf', count: 1, fires_on_civilians: true }] };
+    expect(() =>
+      cfWorld({ triggers: [{ id: 'relief', label: 'Relief', on: { kind: 'timer_s', value: 60 }, do: { kind: 'reinforce', units: [rider] } }] })
+    ).toThrow(/trigger "relief" reinforce cf_kdf passenger cf_kdf carries fires_on_civilians/);
+    expect(() => cfWorld({ starting_force: [rider] })).toThrow(/starting_force cf_kdf passenger cf_kdf carries fires_on_civilians/);
   });
 });

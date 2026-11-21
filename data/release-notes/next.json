@@ -2,9 +2,17 @@
   "version": "next",
   "units": [],
   "rules": [
-    "The system's increase contrast setting now brightens dim text and the borders of panels."
+    "The system's increase contrast setting now brightens dim text and the borders of panels.",
+    "The debrief and the unit card now say when a loss was caught in a blast, a called strike or a collapse, bled out, or went down with its carrier.",
+    "When the debrief lists several nameless crews of one type, it now tallies what killed them.",
+    "A mission you saved or paused in an earlier version now starts over instead of resuming.",
+    "Bir Tarsha V: the block commander now falls back to a post on the east lane instead of leaving the map, so the optional objective to take him is within reach.",
+    "Bir Tarsha II: the mission clock is now fifteen minutes."
   ],
   "fixes": [
-    "Free play on Bir Tarsha and Umm Zeitoun no longer fails to start with field works switched on."
+    "Free play on Bir Tarsha and Umm Zeitoun no longer fails to start with field works switched on.",
+    "On a short window, the end-of-mission report can now be scrolled with the keyboard.",
+    "A unit a mission takes off the field by script no longer counts as lost and stays in your brigade.",
+    "At dusk, the faint team ring under each unit is now brighter, so friend and foe are easier to tell apart."
   ]
 }
