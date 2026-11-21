@@ -1,7 +1,8 @@
 // GH-1406: the translators' worklist (tools/locales_pending.mjs) and the weekly job that posts it. Everything here is constructed: a language's
 // files are copied from the real ones and then damaged in a known way, and the worklist must name exactly that damage and nothing else.
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -109,9 +110,11 @@ describe('pendingMissions and pendingUnits', () => {
 describe('pendingFor, renderMarkdown and the command line, on a copy of the real tree', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'locales-pending-'));
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
-  // A tree with the English files and, if the repository has staged languages, the first one, copied; else a synthetic language built from English.
-  const staged = stagedLocales(ROOT) as string[];
-  const lang = staged[0] ?? 'xx';
+  // A tree with the English files and ONE language that is CURRENT BY CONSTRUCTION: its catalogue is the English with every key present and every
+  // source hash current, its mission and unit overlays are the English catalogues themselves. It is built, never copied from a real staged
+  // language, because a real staged language is allowed to lag (that is what it is for), and this block must say what ITS damage is.
+  const lang = 'de';
+  const hash8 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 8);
   const tree = (name: string): string => {
     const dir = join(tmp, name);
     for (const rel of ['packages/app/src/i18n/en.json', 'data/locales/en/missions.json', 'data/locales/en/units.json']) {
@@ -119,11 +122,10 @@ describe('pendingFor, renderMarkdown and the command line, on a copy of the real
       cpSync(join(ROOT, rel), join(dir, rel));
     }
     mkdirSync(join(dir, `data/locales/${lang}`), { recursive: true });
-    if (staged.length > 0) {
-      for (const rel of [`packages/app/src/i18n/${lang}.json`, `data/locales/${lang}/missions.json`, `data/locales/${lang}/units.json`, `data/locales/${lang}/chrome.src.json`]) {
-        if (existsSync(join(ROOT, rel))) cpSync(join(ROOT, rel), join(dir, rel));
-      }
-    }
+    const en = read<Record<string, string>>('packages/app/src/i18n/en.json');
+    writeFileSync(join(dir, `packages/app/src/i18n/${lang}.json`), JSON.stringify(en, null, 2));
+    writeFileSync(join(dir, `data/locales/${lang}/chrome.src.json`), JSON.stringify(Object.fromEntries(Object.entries(en).map(([k, v]) => [k, hash8(v)])), null, 2));
+    for (const f of ['missions.json', 'units.json']) cpSync(join(ROOT, `data/locales/en/${f}`), join(dir, `data/locales/${lang}/${f}`));
     return dir;
   };
   const edit = (dir: string, rel: string, fn: (o: Rec) => void): void => {
@@ -137,7 +139,6 @@ describe('pendingFor, renderMarkdown and the command line, on a copy of the real
   };
 
   it('the language is current in the tree as copied (so the damage below is the only thing reported)', () => {
-    if (staged.length === 0) return;
     const dir = tree('clean');
     expect(pendingFor(dir, lang).total).toBe(0);
     const r = cli(lang, `--root=${dir}`);
@@ -145,7 +146,6 @@ describe('pendingFor, renderMarkdown and the command line, on a copy of the real
     expect(r.out).toContain('<!-- locales-pending: no -->');
   });
   it('a key main added, an English line edited and a mission string edited show up, with the English beside each, and the exit code stays 0', () => {
-    if (staged.length === 0) return;
     const dir = tree('behind');
     edit(dir, 'packages/app/src/i18n/en.json', (en) => {
       en['zz.brand.new'] = 'A key main added';
@@ -170,8 +170,9 @@ describe('pendingFor, renderMarkdown and the command line, on a copy of the real
     expect(json[0]?.missions.stale).toHaveLength(1);
   });
   it('an overlay line the English no longer has is listed under "extra" without English text, and the English directory is never a language', () => {
-    if (staged.length === 0) return;
-    expect(staged).not.toContain('en');
+    const listed = stagedLocales(tree('lang-list')) as string[];
+    expect(listed).toContain(lang);
+    expect(listed).not.toContain('en');
     const dir = tree('extra');
     edit(dir, `data/locales/${lang}/missions.json`, (m) => {
       const e = Object.values(m)[0] as Record<string, Record<string, string>>;
@@ -182,7 +183,6 @@ describe('pendingFor, renderMarkdown and the command line, on a copy of the real
     expect(cli('--all', `--root=${dir}`).out).not.toMatch(/^### en$/m);
   });
   it('changes nothing on disk: the tree is byte-identical before and after a run', () => {
-    if (staged.length === 0) return;
     const dir = tree('readonly');
     const before = ['packages/app/src/i18n/en.json', `packages/app/src/i18n/${lang}.json`, `data/locales/${lang}/missions.json`].map((rel) => readFileSync(join(dir, rel), 'utf8'));
     cli('--all', `--root=${dir}`);
@@ -190,7 +190,6 @@ describe('pendingFor, renderMarkdown and the command line, on a copy of the real
     expect(after).toEqual(before);
   });
   it('cuts a long list at --max-chars and says how much is left', () => {
-    if (staged.length === 0) return;
     const dir = tree('long');
     edit(dir, 'packages/app/src/i18n/en.json', (en) => {
       for (let i = 0; i < 400; i++) en[`zz.many.${i}`] = `English line number ${i}`;
@@ -201,7 +200,6 @@ describe('pendingFor, renderMarkdown and the command line, on a copy of the real
     expect(cli(lang, `--root=${dir}`).out).not.toMatch(/cut to fit/);
   });
   it('a list far bigger than a pipe buffer arrives whole (--json through a pipe is not cut where the buffer fills)', () => {
-    if (staged.length === 0) return;
     const dir = tree('big');
     edit(dir, 'packages/app/src/i18n/en.json', (en) => {
       for (let i = 0; i < 30000; i++) en[`zz.big.${i}`] = `English line number ${i} with some padding to make it longer than it needs to be`;

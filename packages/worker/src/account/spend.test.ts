@@ -1,19 +1,18 @@
-import { emptyAccount, parseWorld, sha256Hex, worldMissionIds } from '@lions/economy';
-import { coupons, world } from '@lions/data';
+import { emptyAccount, parseWorld, worldMissionIds } from '@lions/economy';
+import { world } from '@lions/data';
 import { describe, expect, it } from 'vitest';
 import type { D1Like, D1Stmt } from '../d1';
 import { handleAccount } from './routes';
-import { accountHarness, racingD1, seedClaimCoupons, seedWalletMember } from './test-kit';
+import { accountHarness, racingD1, seedClaimCoupons, seedWalletMember, testCouponTable, TEST_COUPON_COIN_ID, TEST_COUPON_CREDIT_ID } from './test-kit';
 
 const DAY = 86_400_000;
 const T0 = 20_000 * DAY + 3_600_000;
 const [M1 = ''] = worldMissionIds(parseWorld(world));
 const op = (n: number): string => `${String(n).padStart(8, '0')}-5555-4555-8555-555555555555`;
 const CODE = 'TEST-CODE';
-// The real table's ids and grants under a hash we know the code for: the real code is not in the repository.
-const TABLE = coupons.map((c) => ({ ...c, sha256: sha256Hex(CODE) }));
-const COIN_ID = 'lead_roar_coins_100k';
-const CREDIT_ID = 'lead_special_units_10k';
+const TABLE = testCouponTable(CODE);
+const COIN_ID = TEST_COUPON_COIN_ID;
+const CREDIT_ID = TEST_COUPON_CREDIT_ID;
 
 function setup(opts: { race?: number; beforeFirstBatch?: (db: D1Like) => Promise<void> } = {}) {
   let racing: ReturnType<typeof racingD1> | undefined;
@@ -98,6 +97,25 @@ describe('POST spend', () => {
     expect(await journal(s)).toEqual(before);
     expect(await freeOf(s)).toBe(10);
     expect((await one<{ n: number }>(s, 'SELECT COUNT(*) AS n FROM account_op')).n).toBe(0);
+  });
+
+  // GH-1385 F3: the refusal reason of a TIER ask was never read. `coins` (the item is on sale, the wallet is short)
+  // against `closed` (anything else) is decided by the lookup of the asked tier among the store's tier items.
+  it('a short tier ask is refused `coins`; a tier that is not the next, or not an item at all, is `closed`', async () => {
+    const s = setup();
+    // 70 coins: the unit (60) is bought first, since a tier of a unit the member does not hold is not for sale at all.
+    const { cookie } = await seedWalletMember(s.h.db, 'm1', T0, { free: 70 });
+    expect((await buy(s, cookie, 9, 'dozer_d9')).status).toBe(200);
+    const tier = (n: number, ask: object) => post(s, cookie, 'spend', { op_id: op(n), item: 'tier', ...ask });
+    const reason = async (r: Response) => [r.status, ((await r.json()) as { reason: string }).reason];
+    // dozer_d9 armour tier 1 costs 25 coins (A2-7 above); the member holds 10 now.
+    expect(await reason(await tier(1, { unitId: 'dozer_d9', track: 'armour', tier: 1 }))).toEqual([409, 'coins']);
+    // Tier 2 is not the next rung, the track is not one the unit has, the unit does not exist: each is `closed`, not `coins`.
+    expect(await reason(await tier(2, { unitId: 'dozer_d9', track: 'armour', tier: 2 }))).toEqual([409, 'closed']);
+    expect(await reason(await tier(3, { unitId: 'dozer_d9', track: 'no_such_track', tier: 1 }))).toEqual([409, 'closed']);
+    expect(await reason(await tier(4, { unitId: 'no_such_unit', track: 'armour', tier: 1 }))).toEqual([409, 'closed']);
+    expect(await freeOf(s)).toBe(10);
+    expect(await sumOf(s)).toBe(10);
   });
 
   it('a spend for a unit already bought is closed, and a malformed ask is a 400', async () => {

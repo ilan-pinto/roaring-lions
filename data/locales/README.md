@@ -84,8 +84,7 @@ Machine translation by Claude, in-house, no paid service, **not proofread by a h
 neutral, formal "vous" for the player and the infinitive for UI and orders, French typography. **Terminology calls for a proofreader:**
 Conduct = "Conduite" (the restraint score), rules of engagement = "règles d'engagement", mission = "mission", objective = "objectif",
 tile = "case", squad = "groupe" (a rifle "section" in prose), team = "équipe", Store = "Intendance", garrisoned = "occupé", medic =
-"infirmier", fire support = "appui-feu", suppression = "neutralisation par le feu", Loitering Munition = "munition rôdeuse", Suicide Squad =
-"groupe kamikaze" (mission prose says "charge squad" for the same unit, rendered the same way), "technical" kept as a loanword in prose
+"infirmier", fire support = "appui-feu", suppression = "neutralisation par le feu", Loitering Munition = "munition rôdeuse", Charge Squad = "groupe de charge" (formerly "groupe kamikaze"; mission prose says "charge squad" for the same unit, rendered the same way), "technical" kept as a loanword in prose
 and "pick-up armé" as the unit name, civic hall = "salle communale", Roar coin = "pièce Roar", brigade pack names Patrouille / Compagnie /
 Brigade / Division, Bug = "bogue", Balance = "équilibrage", Praise = "éloge", Advise / Assist = "Conseiller" / "Assister", dock = "barre du
 bas" in prose and "dock" on chips, field works = "ouvrages de campagne", checkpoint = "point de contrôle" ("pc" on chips), tiles per second
@@ -101,8 +100,7 @@ Spanish as written in Spain, stacked on `fr`: `data/locales/es-ES/missions.json`
 inverted marks. **Terminology calls for a proofreader:** Conduct = "Conducta", rules of engagement = "reglas de enfrentamiento", mission =
 "misión", objective = "objetivo", tile = "casilla", squad = "escuadra" (a rifle "section" in prose = "sección"), team = "equipo", Store =
 "Intendencia", garrison (verb) = "guarnecer", medic = "sanitario", fire support = "apoyo de fuego", suppression = "supresión", Loitering
-Munition = "munición merodeadora", Suicide Squad = "escuadra suicida" (mission prose says "charge squad" for the same unit, rendered the same
-way), "technical" kept as a loanword in prose and "pick-up armada" as the unit name, civic hall = "sala comunal", dock = "muelle" (the
+Munition = "munición merodeadora", Charge Squad = "escuadra de cargas" (formerly "escuadra suicida"; mission prose says "charge squad" for the same unit, rendered the same way), "technical" kept as a loanword in prose and "pick-up armada" as the unit name, civic hall = "sala comunal", dock = "muelle" (the
 reinforcements panel), checkpoint = "punto de control" ("pc" on chips), tiles per second = "c/s", Roar coin = "moneda Roar", brigade packs
 Patrulla / Compañía / Brigada / División, Bug = "Error", Balance = "Equilibrio", Praise = "Elogio", Advise / Assist = "Aconsejar" /
 "Asistir", Desync's Report button = "Notificar" (not "Denunciar", which is the chat report). "Old Town" and "Main Street" are rendered "casco
@@ -123,25 +121,16 @@ em dashes. Latin-script names (KDF, Sarim, the units, the towns) stay in Latin a
 **Terminology calls for a proofreader:** Conduct = "Поведение", rules of engagement = "правила применения силы", mission = "задание" (the
 briefing section "Mission" = "Задача"), objective = "цель", tile = "клетка" (a UI build tile = "плитка"), squad = "отделение", team =
 "расчёт" or "группа", Store = "Интендантство", garrison (verb) = "занимать" (a garrisoned building = "занят гарнизоном"), medic = "санитар",
-fire support = "огневая поддержка", suppression = "подавление", Loitering Munition = "барражирующий боеприпас", Suicide Squad = "отряд смертников"
-(mission prose says "charge squad" for the same unit, rendered the same way), the unit name "technical" = "Вооружённый пикап" but the loanword is
+fire support = "огневая поддержка", suppression = "подавление", Loitering Munition = "барражирующий боеприпас", Charge Squad = "отряд подрыва"
+(mission prose says "charge squad" for the same unit, rendered the same way), satchel charges = "ранцевые заряды",
+the dock bucket "one-way" = "в один конец", civilians lost = "потеряно" / "потеряны" (never "убито"), campaign posture = "режим", the border
+fence = "ограда" (Fence Road and Badlands stay Latin), a D9 "blade" in Bir Tarsha IV = "бульдозер", the unit name "technical" = "Вооружённый пикап" but the loanword is
 kept in Latin in prose, civic hall = "общинный зал", souk = "рынок", Old Town = "Старый город" (Main Street stays Latin), Roar coin = "монета Roar",
 brigade packs Патруль / Рота / Бригада / Дивизия, a counted game unit = "единица" in numbers and "подразделение" elsewhere, intel =
 "разведданные", checkpoint = "КТ" on chips, tiles per second = "кл/с", HP stays "HP", advisor roles = "Советовать" / "Помогать", Desync =
 "рассинхронизация", the dock = "док" in prose and "панель" in places. Check in play: the hostage count words (`world.hostages.n0` to `n20`:
 "Один", "Два"...) have no agreement with the sentence, because the same word starts a sentence and sits mid-sentence; four countdown strings keep
 "s" for seconds where Russian writes "с"; the advisor command strings that took "with N units" were rephrased to avoid inflecting the count.
-
-## Staged versus shipped: lag is reported, wrong is red (GH-1406)
-
-A language is **shipped** when it is in `LOCALES` (`packages/app/src/i18n/locales.ts`): a player can choose it. Anything with files here and not in `LOCALES` is **staged**.
-
-- A **shipped** language is held strictly: every chrome key present and current, every translated mission and unit string carrying the hash of the English it was read from.
-- A **staged** language may **lag** the English. A chrome key main added, an English line main edited (a hash that no longer matches), a translated string with no hash yet, or a section the English gained are **reported** by `pnpm validate:data` (a `locale <id> (staged ...) lags the English by N item(s)` block, never a failure). The worklist for a translator is `pnpm locales:pending -- <id>`.
-- A staged language still **fails** on what is wrong rather than stale: a key `en` does not have, a changed `{placeholder}` or ICU shape, a value that is not a string, a malformed source hash (not 8 hex characters), a hash for a string it does not translate, a mission or unit that does not exist, a trigger label over 48 characters.
-- `en` is the source and is always strict. The strict gate applies the day a language ships; that is the text freeze in practice.
-
-`tools/locale_staging.mjs` decides which is which (`shippedLocaleIds`, `isStaged`); `tools/src/locale_staging.test.ts` builds one input that is green staged and red shipped, and the staged failures that stay red.
 
 ## Keeping a staged language current: the worklist (GH-1406)
 
