@@ -163,15 +163,15 @@ const MORTAR_CARBINE_KEYS = 49;
 export const MORTAR_CARBINE_RESIDUE = 50;
 /**
  * NAMED CEILINGS over the residue, read on these bytes at 49 instants (for the lead and the review):
- *  - the loader in `fire`, 356: one key (0.067 s) as both his fists lift the round from his chest to the muzzle, his firing
- *    upper arm passes through the stock of his slung carbine. The swing turns about the sling point at the stock, so no
- *    swing within 60 deg (three axes) moves the stock out of that arm (the search misses by 74 mm there);
+ *  - the loader in `fire`, 219 (round 3: 356, one key at 0.067 s as both his fists lift the round from his chest to the
+ *    muzzle, his firing upper arm through the stock of his slung carbine; round 4's closed least-miss track over the whole
+ *    clip, `bestTrack`, turns the carbine early and reads 219);
  *  - `move` and `moveFire`, 75 / 111 / 179: the carbine at the low ready on the walk is the generic hold pass's (the
  *    gunner's is slung, the other two held), the Rifle Squad's own. The same instrument reads the Rifle Squad's shipped
  *    carbines at 438-634 on the walk and 352-555 in idle (inf_squad f0-f2), so the walk is that pass's, not this team's.
  */
 const MORTAR_CARBINE_CEILING: Readonly<Record<string, number>> = {
-  'mtr_crew1 fire': 356,
+  'mtr_crew1 fire': 219,
   'mtr_crew0 move': 75, 'mtr_crew0 moveFire': 75,
   'mtr_crew1 move': 111, 'mtr_crew1 moveFire': 111,
   'mtr_no3 move': 179, 'mtr_no3 moveFire': 179,
@@ -196,6 +196,10 @@ describe('the Mortar Team\'s carbines, rounds, carried tube and wrecked mortar s
         expect(r.worstInside, `${clip}: ${label}: samples inside`).toBeLessThanOrEqual(ceiling ?? 0);
         // the ceiling's demotion: when the loader's round reads 0, delete MORTAR_LOADER_ROUND_CEILING
         if (ceiling === MORTAR_LOADER_ROUND_CEILING) expect(r.worstInside, `${label}: reads 0 now -- delete its ceiling`).toBeGreaterThan(0);
+        // a carbine's named ceiling is demoted when it reads within the residue (round 3 of the review): delete it then
+        if (ceiling !== undefined && ceiling > MORTAR_CARBINE_RESIDUE && joint.endsWith('_weapon')) {
+          expect(r.worstInside, `${clip}: ${label}: reads within the residue now -- delete its MORTAR_CARBINE_CEILING`).toBeGreaterThan(MORTAR_CARBINE_RESIDUE);
+        }
       }, 120_000);
     }
   }

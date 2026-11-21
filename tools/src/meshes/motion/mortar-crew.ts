@@ -177,8 +177,32 @@ export const SWING_CLEAR_M = 0.012;
  *  as the legs are -- than it sits at the sculpt (the round-2 review's R2-B1: clearing the legs alone drove the stocks into
  *  the chests, 1,476-4,982 samples in pinned). */
 export const SWING_TRUNK_SLACK_M = 0.005;
-/** The most the swing turns between two keys, degrees an axis (30 Hz: 600 deg/s). */
-export const SWING_KEY_MAX_DEG = 20;
+/** The `fire` track's grid of swings, degrees (forward, right, up axes of the spine): SWING_KEY_MAX_DEG apart, pendulum
+ *  axes to SWING_MAX_DEG, the turn about the vertical to 30. */
+const TRACK_GRID: readonly (readonly [number, number, number])[] = (() => {
+  const out: [number, number, number][] = [];
+  for (let a = -60; a <= 60; a += 5) for (let b = -60; b <= 60; b += 5) for (let c = -30; c <= 30; c += 5) out.push([a, b, c]);
+  return out;
+})();
+const TRACK_NEAR: readonly number[][] = (() => {
+  const at = new Map(TRACK_GRID.map((g, i) => [g.join(','), i]));
+  return TRACK_GRID.map(([a, b, c]) => {
+    const out: number[] = [];
+    for (const da of [-5, 0, 5]) for (const db of [-5, 0, 5]) for (const dc of [-5, 0, 5]) {
+      // two axes at most a key: all three at 5 deg read 10.8 deg in the spine's frame (the bar is 10)
+      if (da !== 0 && db !== 0 && dc !== 0) continue;
+      const j = at.get([a + da, b + db, c + dc].join(','));
+      if (j !== undefined) out.push(j);
+    }
+    return out;
+  });
+})();
+/** A slung carbine hangs muzzle-down: its muzzle at least this far (metres) below its butt (R3-B1's bar is 0.15; the
+ *  gunner's huddle carbine lay level across his face, 59 mm). */
+export const CARBINE_HANG_M = 0.16;
+/** The most the swing turns between two keys, degrees an axis (round 3 of the review, R3-B1: at 20 the carbines snapped up
+ *  to 31 deg a key in the spine's frame; the bar is 10). */
+export const SWING_KEY_MAX_DEG = 5;
 /** How far (metres) a shoulder may slide toward a station out of reach: `crew-fire.ts`'s SHOULDER_REACH_M. */
 export const SHOULDER_REACH_M = 0.06;
 /** Where the hand-off happens: between the two men's seats, at this height. */
@@ -602,7 +626,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     return len(sub(q, add(a, scale(ab, u))));
   };
   interface Seg { a: Node; b: Node; r: number }
-  interface Gun { pts: V3[]; pivot: V3; bind: Xf; legs: Seg[]; trunk: Seg[]; d0: number[][] }
+  interface Gun { pts: V3[]; pivot: V3; bind: Xf; legs: Seg[]; trunk: Seg[]; d0: number[][]; muzzle: V3 }
   const guns = new Map<Who, Gun>();
   for (const m of men.values()) {
     const all = verts.filter((v) => v.joint === m.weapon).map((v) => v.p);
@@ -626,13 +650,17 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       trunk.push({ a, b, r: ds[Math.floor(0.9 * (ds.length - 1))] });
     }
     const d0 = trunk.map((sg) => pts.map((q) => sg.r - segDist(q, rig.restWorld.get(sg.a)!.t, rig.restWorld.get(sg.b)!.t)));
-    guns.set(m.p, { pts, pivot, bind: rig.restWorld.get(m.weapon)!, legs, trunk, d0 });
+    const b0 = rig.restWorld.get(m.weapon)!.t;
+    const muzzle = all.reduce((a, q) => (len(sub(q, b0)) > len(sub(a, b0)) ? q : a));
+    guns.set(m.p, { pts, pivot, bind: rig.restWorld.get(m.weapon)!, legs, trunk, d0, muzzle });
   }
   const swingPrev = new Map<Who, [number, number, number]>();
   const swingStats = new Map<string, { worst: number; maxDeg: number; miss: number; step: number }>();
   /** The carbine slung (`slingIt`), then turned about its sling point clear of the legs; `held`: his two fists go with it,
    *  closed on it as the sculpt holds them (the bearer's huddle). Returns the clearance it found, metres. */
-  const swingCarbine = (pose: Pose, m: Man, tag: string, held = false): number => {
+  /** `fixed`: this swing, no search (a held swing, idle's and pinned's); `toward`: the swing the clip's first key holds and
+   *  the keys left to reach it (the loop closes on it, as the hand rolls do). */
+  const swingCarbine = (pose: Pose, m: Man, tag: string, held = false, opts: { fixed?: readonly [number, number, number]; toward?: { at: readonly [number, number, number]; left: number }; costs?: (miss: Float32Array) => void } = {}): number => {
     slingIt(pose, m);
     const g = guns.get(m.p)!;
     const W0 = rig.worldOf(m.weapon, pose);
@@ -641,12 +669,25 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     const pivot = add(toNow.t, scale(qrot(toNow.r, g.pivot), toNow.s));
     const w = rig.worlds(pose);
     const segs = g.legs.map((l) => ({ a: w(l.a).t, b: w(l.b).t, r: l.r }));
-    const o = own(pose, m);
-    const fwd = qrot(o.r, [1, 0, 0]);
-    const lat = qrot(o.r, [0, 0, 1]);
-    const rotAt = (a: number, b: number, c = 0): Q => qmul(qaxis(UP, deg(c)), qmul(qaxis(fwd, deg(a)), qaxis(lat, deg(b))));
+    // the swing's axes ride the SPINE (his forward, his right and his up at the sculpt, carried by the spine's turn since): a
+    // swing held through a clip is then the same swing in his spine's frame at every key, however he ducks or folds (with the
+    // axes off his root, a fixed swing still turned 6-12 deg a key in the spine's frame as he ducked)
+    const sR = qmul(rig.worldOf(m.spine, pose).r, qconj(rig.restWorld.get(m.spine)!.r));
+    const fwd = qrot(sR, [1, 0, 0]);
+    const lat = qrot(sR, [0, 0, 1]);
+    const upS = qrot(sR, UP);
+    const rotAt = (a: number, b: number, c = 0): Q => qmul(qaxis(upS, deg(c)), qmul(qaxis(fwd, deg(a)), qaxis(lat, deg(b))));
     const tsegs = g.trunk.map((l) => ({ a: w(l.a).t, b: w(l.b).t, r: l.r }));
     // [leg clearance, the most any sample sits deeper in the trunk than it does at the sculpt]
+    const butt = W0.t;
+    const muz = add(toNow.t, scale(qrot(toNow.r, g.muzzle), toNow.s));
+    // how far short of hanging muzzle-down by CARBINE_HANG_M a swing leaves it (a slung carbine; the held one is in his fists)
+    const hangMiss = (q: Q): number => {
+      if (held) return 0;
+      const b = add(pivot, qrot(q, sub(butt, pivot)));
+      const mz = add(pivot, qrot(q, sub(muz, pivot)));
+      return Math.max(0, CARBINE_HANG_M - (b[1] - mz[1]));
+    };
     const clear = (q: Q): [number, number] => {
       let worst = Infinity, deeper = -Infinity;
       for (let i = 0; i < pts.length; i++) {
@@ -659,11 +700,30 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       }
       return [worst, deeper];
     };
+    if (opts.costs) {
+      // the miss of every swing on the track's grid at this key (a fifth of the samples: the track's cost, not the gate)
+      const few = pts.filter((_, i) => i % 5 === 0);
+      const fewD0 = g.d0.map((row) => row.filter((_, i) => i % 5 === 0));
+      const out = new Float32Array(TRACK_GRID.length);
+      TRACK_GRID.forEach(([a, b, c], gi) => {
+        const q = rotAt(a, b, c);
+        let worst = Infinity, deeper = -Infinity;
+        for (let i = 0; i < few.length; i++) {
+          const r = add(pivot, qrot(q, sub(few[i], pivot)));
+          for (const sg of segs) worst = Math.min(worst, segDist(r, sg.a, sg.b) - sg.r);
+          for (let k = 0; k < tsegs.length; k++) deeper = Math.max(deeper, tsegs[k].r - segDist(r, tsegs[k].a, tsegs[k].b) - Math.max(0, fewD0[k][i]));
+        }
+        out[gi] = Math.max(0, SWING_CLEAR_M - worst) + Math.max(0, deeper - SWING_TRUNK_SLACK_M) + hangMiss(q);
+      });
+      opts.costs(out);
+    }
     const had = swingPrev.get(m.p);
     const prev = had ?? [0, 0, 0];
     // a running swing turns at most SWING_KEY_MAX_DEG a key in each axis (the carbine does not flip between keys)
+    const tw = opts.toward;
     const near = (a: number, b: number, c: number): boolean =>
-      !had || (Math.abs(a - prev[0]) <= SWING_KEY_MAX_DEG && Math.abs(b - prev[1]) <= SWING_KEY_MAX_DEG && Math.abs(c - prev[2]) <= SWING_KEY_MAX_DEG);
+      (!had || (Math.abs(a - prev[0]) <= SWING_KEY_MAX_DEG && Math.abs(b - prev[1]) <= SWING_KEY_MAX_DEG && Math.abs(c - prev[2]) <= SWING_KEY_MAX_DEG)) &&
+      (!tw || (Math.abs(a - tw.at[0]) <= tw.left * SWING_KEY_MAX_DEG && Math.abs(b - tw.at[1]) <= tw.left * SWING_KEY_MAX_DEG && Math.abs(c - tw.at[2]) <= tw.left * SWING_KEY_MAX_DEG));
     const cands: [number, number, number][] = [];
     for (let a = -SWING_MAX_DEG; a <= SWING_MAX_DEG; a += SWING_STEP_DEG) {
       for (let b = -SWING_MAX_DEG; b <= SWING_MAX_DEG; b += SWING_STEP_DEG) {
@@ -676,22 +736,30 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     let yaw = prev[2];
     let got = -Infinity;
     let bestMiss = Infinity;
-    for (const [a, b] of cands) {
-      const [c, deeper] = clear(rotAt(a, b, prev[2]));
-      const miss = Math.max(0, SWING_CLEAR_M - c) + Math.max(0, deeper - SWING_TRUNK_SLACK_M);
+    if (opts.fixed) {
+      pick = [opts.fixed[0], opts.fixed[1]]; yaw = opts.fixed[2];
+      const q0 = rotAt(pick[0], pick[1], yaw);
+      const [c, deeper] = clear(q0);
+      got = c; bestMiss = Math.max(0, SWING_CLEAR_M - c) + Math.max(0, deeper - SWING_TRUNK_SLACK_M) + hangMiss(q0);
+    } else for (const [a, b] of cands) {
+      if (!near(a, b, prev[2])) continue;
+      const q0 = rotAt(a, b, prev[2]);
+      const [c, deeper] = clear(q0);
+      const miss = Math.max(0, SWING_CLEAR_M - c) + Math.max(0, deeper - SWING_TRUNK_SLACK_M) + hangMiss(q0);
       if (miss < bestMiss) { bestMiss = miss; got = c; pick = [a, b]; yaw = prev[2]; }
       if (miss === 0) break;
     }
-    if (bestMiss > 0) {
+    if (bestMiss > 0 && !opts.fixed) {
       // where no swing in the two pendulum axes clears, the carbine also turns about the vertical through its sling point
       // (round it, to his side), coarser
-      for (let cz = -SWING_MAX_DEG; cz <= SWING_MAX_DEG && bestMiss > 0; cz += 2 * SWING_STEP_DEG) {
-        if (cz === 0) continue;
+      for (let cz = -SWING_MAX_DEG; cz <= SWING_MAX_DEG && bestMiss > 0; cz += SWING_STEP_DEG) {
+        if (cz === prev[2]) continue;
         for (let a = -SWING_MAX_DEG; a <= SWING_MAX_DEG; a += 2 * SWING_STEP_DEG) {
           for (let b = -SWING_MAX_DEG; b <= SWING_MAX_DEG; b += 2 * SWING_STEP_DEG) {
             if (!near(a, b, cz)) continue;
-            const [c, deeper] = clear(rotAt(a, b, cz));
-            const miss = Math.max(0, SWING_CLEAR_M - c) + Math.max(0, deeper - SWING_TRUNK_SLACK_M);
+            const q0 = rotAt(a, b, cz);
+            const [c, deeper] = clear(q0);
+            const miss = Math.max(0, SWING_CLEAR_M - c) + Math.max(0, deeper - SWING_TRUNK_SLACK_M) + hangMiss(q0);
             if (miss < bestMiss - 1e-9) { bestMiss = miss; got = c; pick = [a, b]; yaw = cz; }
           }
         }
@@ -741,13 +809,82 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     if (r.stretch > (byTag.get(who) ?? -1)) { byTag.set(who, r.stretch); byAt.set(who, clock); }
   };
 
+  // ---- a clip's carbine swing, key by key (round 3's R3-B1: searched afresh at each key, the carbines snapped up to 31 deg) ----
+  // `hold` (idle, pinned: the bodies barely move): the first key's swing, solved, then held through the clip. `loop` (fire):
+  // the first key's solved, every key after seeded from the one before (`SWING_KEY_MAX_DEG`), and the last keys walk back to
+  // the first's, so the step into the last key (a copy of the first) is a step like any other.
+  const swingFirst = new Map<string, readonly [number, number, number]>();
+  // `loop`: pass 1 of `fire` reads, at each key, the miss of every swing on a grid (`TRACK_GRID`, SWING_KEY_MAX_DEG apart);
+  // between the passes the least-miss path through it that moves one grid step an axis a key at most and closes on itself
+  // (`bestTrack`) is the clip's track, so the carbine turns early toward a swing a later key needs instead of snapping to it;
+  // pass 2 plays it
+  const swingTrack = new Map<string, Float32Array[]>();
+  const swingSmooth = new Map<string, [number, number, number][]>();
+  /** The least-miss path through the grid, one swing a key, each a neighbour of the last (one grid step an axis at most),
+   *  closing on itself (the last key's swing a neighbour of the first's): dynamic programming from each of the best first
+   *  keys. Its cost is the summed miss, plus a little for the size of the swing (the sculpt where nothing is gained). */
+  const bestTrack = (costs: readonly Float32Array[]): [number, number, number][] => {
+    const n = costs.length;
+    const S = TRACK_GRID.length;
+    const size = TRACK_GRID.map(([a, b, c]) => 0.00002 * (Math.abs(a) + Math.abs(b) + Math.abs(c)));
+    const cost = (k: number, i: number): number => costs[k][i] * costs[k][i] * 1e4 + costs[k][i] + size[i];
+    const starts = [...Array(S).keys()].sort((x, y) => cost(0, x) - cost(0, y)).slice(0, 12);
+    let best: { total: number; path: number[] } = { total: Infinity, path: [] };
+    for (const s0 of starts) {
+      let acc = new Float64Array(S).fill(Infinity);
+      acc[s0] = cost(0, s0);
+      const back: Int32Array[] = [];
+      for (let k = 1; k < n; k++) {
+        const next = new Float64Array(S).fill(Infinity);
+        const from = new Int32Array(S).fill(-1);
+        for (let i = 0; i < S; i++) {
+          if (acc[i] === Infinity) continue;
+          for (const j of TRACK_NEAR[i]) {
+            const v = acc[i] + cost(k, j);
+            if (v < next[j]) { next[j] = v; from[j] = i; }
+          }
+        }
+        back.push(from);
+        acc = next;
+      }
+      for (const j of TRACK_NEAR[s0]) {
+        if (acc[j] >= best.total) continue;
+        const path = [j];
+        for (let k = n - 2; k >= 0; k--) path.push(back[k][path[path.length - 1]]);
+        best = { total: acc[j], path: path.reverse() };
+      }
+    }
+    return best.path.map((i) => [...TRACK_GRID[i]] as [number, number, number]);
+  };
+  const swingKey = (pose: Pose, m: Man, tag: string, fi: number, n: number, mode: 'hold' | 'loop', held = false): void => {
+    const k = `${tag} ${m.p}`;
+    if (mode === 'loop') {
+      if (pass === 1) {
+        swingPrev.delete(m.p);
+        const tr = swingTrack.get(k) ?? [];
+        swingCarbine(pose, m, tag, held, { costs: (c) => { tr[fi] = c; } });
+        swingTrack.set(k, tr);
+        return;
+      }
+      if (!swingSmooth.has(k)) swingSmooth.set(k, bestTrack(swingTrack.get(k)!.slice(0, n)));
+      swingCarbine(pose, m, tag, held, { fixed: swingSmooth.get(k)![fi % n] });
+      return;
+    }
+    if (fi === 0) {
+      swingCarbine(pose, m, tag, held);
+      swingFirst.set(k, swingPrev.get(m.p)!);
+      return;
+    }
+    swingCarbine(pose, m, tag, held, { fixed: swingFirst.get(k)! });
+  };
+
   // ---- the gunner at the gun (idle, fire, pinned) ---------------------------
-  const gunnerAtGun = (pose: Pose, fresh: boolean, tag: string): void => {
+  const gunnerAtGun = (pose: Pose, fresh: boolean, tag: string, fi: number, n: number): void => {
     const m = men.get(G)!;
     note(`${tag} ${G} support`, grip(pose, m.support, collar, fresh));
     note(`${tag} ${G} fire`, grip(pose, m.fire, crank, fresh));
     // the swing reads his arms where the hands put them (swung first, it read the arms of the clip it was built on)
-    swingCarbine(pose, m, tag);
+    swingKey(pose, m, tag, fi, n, tag === 'fire' ? 'loop' : 'hold');
   };
 
   // ---- idle ----------------------------------------------------------------
@@ -767,14 +904,14 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     clock = t;
     setHoldDt(fi === 0 ? null : 1 / MORTAR_FPS);
     const pose = idleBase(t);
-    gunnerAtGun(pose, fi === 0, 'idle');
+    gunnerAtGun(pose, fi === 0, 'idle', fi, nIdle);
     for (const p of [A, B] as const) {
       const m = men.get(p)!;
       const rm = chestRound(pose, m);
       place(pose, `${p}_round`, rm);
       note(`idle ${p} support`, grip(pose, m.support, roundStation(rm, p === A ? ROUND_STATION.bodyHigh : ROUND_STATION.bodyLow), fi === 0));
       note(`idle ${p} fire`, grip(pose, m.fire, roundStation(rm, ROUND_STATION.boom), fi === 0));
-      swingCarbine(pose, m, 'idle');
+      swingKey(pose, m, 'idle', fi, nIdle, 'hold');
     }
     atRest(pose, 'set');
     hide(pose, 'carry');
@@ -883,7 +1020,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       turn(pose, m, m.head, k.head[0], k.head[1]);
     }
     const withSpine = (m: Man, x0: Xf, s0: Xf): Xf => compose(compose(rig.worldOf(m.spine, pose), invert(s0)), x0);
-    gunnerAtGun(pose, fi === 0, 'fire');
+    gunnerAtGun(pose, fi === 0, 'fire', fi, nFire);
 
     // the assistant gunner's round: chest -> hang -> into the tube; hidden; the next one from the bearer; to the chest
     const chestA = withSpine(mA, chest0.A, spine0.A);
@@ -995,8 +1132,8 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     const endB = t >= T.bag + 0.05 ? fireStart : null;
     note(`fire ${B} support`, firmGrip(pose, mB.support, sB, fi, fi === 0, endB?.get(mB.support)));
     note(`fire ${B} fire`, firmGrip(pose, mB.fire, fB, fi, fi === 0, endB?.get(mB.fire)));
-    swingCarbine(pose, mA, 'fire');
-    swingCarbine(pose, mB, 'fire');
+    swingKey(pose, mA, 'fire', fi, nFire, 'loop');
+    swingKey(pose, mB, 'fire', fi, nFire, 'loop');
     if (fi === 0) for (const h of [mA.support, mA.fire, mB.support, mB.fire]) fireStart.set(h, { theta: h.theta, sign: h.sign });
     atRest(pose, 'set');
     hide(pose, 'carry');
@@ -1107,10 +1244,10 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       turn(pose, m, m.spine, PINNED_FOLD[m.p].spine, 0);
       turn(pose, m, m.neck, PINNED_FOLD[m.p].neck, 0);
     }
-    gunnerAtGun(pose, fi === 0, 'pinned');
+    gunnerAtGun(pose, fi === 0, 'pinned', fi, nIdle);
     const mA = men.get(A)!;
     // the bearer folded over his carbine, held in both fists as the sculpt holds it, swung clear of his folded legs
-    swingCarbine(pose, men.get(B)!, 'pinned', true);
+    swingKey(pose, men.get(B)!, 'pinned', fi, nIdle, 'hold', true);
     // the round to his chest, under the fold: turned down with his spine, about its base
     const rm0 = chestRound(pose, mA);
     const pivot = rig.worldOf(mA.spine, pose).t;
@@ -1119,7 +1256,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     place(pose, `${A}_round`, rm);
     note(`pinned ${A} support`, grip(pose, mA.support, roundStation(rm, ROUND_STATION.bodyHigh), fi === 0));
     note(`pinned ${A} fire`, grip(pose, mA.fire, roundStation(rm, ROUND_STATION.boom), fi === 0));
-    swingCarbine(pose, mA, 'pinned');
+    swingKey(pose, mA, 'pinned', fi, nIdle, 'hold');
     // the bearer keeps his carbine (the huddle's), its muzzle at the ground with the fold; his round in the bag
     hide(pose, `${B}_round`);
     atRest(pose, 'set');

@@ -92,8 +92,10 @@ function load(path: string) {
     return out;
   };
   const bone = (c: string, t: number, name: string): V => { const m = worlds(c, t)[nodeIdx.get(name)!]; return [m[12], m[13], m[14]]; };
+  const mat = (c: string, t: number, name: string): Float64Array => worlds(c, t)[nodeIdx.get(name)!];
+  const keys = (c: string): number[] => { const k = clip(c); return [...new Set([...k.tracks.values()].flatMap((tr) => Array.from(tr.times)))].sort((a, b) => a - b).map((x) => x - k.start); };
   const extras = (glb.json.scenes?.[0]?.extras ?? {}) as { rl_mortar: { set: Record<string, V> }; rl_fire: { muzzle: V } };
-  return { clip, skinned, triangles, bone, extras };
+  return { clip, skinned, triangles, bone, mat, keys, extras };
 }
 
 /** The tube's cross-section centroid at fraction `f` of the line `o + d * f * L`: the deployed mortar's triangles cut by
@@ -216,4 +218,88 @@ describe('F1: the loader rises for the hang at a man\'s speed', () => {
     }
     expect(worst, `m/s, at ${at.toFixed(3)} s`).toBeLessThanOrEqual(2);
   });
+});
+
+// ---- round 3 of the review (R3-B1) and its exit bar ------------------------------------------------------------------
+/** A world matrix's rotation, as a 3x3 with its scale divided out (column-major, glTF). */
+function rot(m: Float64Array): number[] {
+  const cols = [0, 1, 2].map((c) => [m[c * 4], m[c * 4 + 1], m[c * 4 + 2]]);
+  const n = cols.map((v) => Math.hypot(v[0], v[1], v[2]) || 1);
+  return cols.flatMap((v, i) => v.map((x) => x / n[i]));
+}
+/** The angle (degrees) between two rotations given as column-major 3x3s. */
+function angleDeg(a: number[], b: number[]): number {
+  // trace(A^T B)
+  let tr = 0;
+  for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) tr += a[c * 3 + r] * b[c * 3 + r];
+  return (Math.acos(Math.max(-1, Math.min(1, (tr - 1) / 2))) * 180) / Math.PI;
+}
+/** R_spine^T R_weapon, column-major. */
+function relative(spine: number[], weapon: number[]): number[] {
+  const out: number[] = [];
+  for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) {
+    let x = 0;
+    for (let k = 0; k < 3; k++) x += spine[r * 3 + k] * weapon[c * 3 + k];
+    out.push(x);
+  }
+  return out;
+}
+const MEN = ['mtr_crew0', 'mtr_crew1', 'mtr_no3'] as const;
+/** The bar (the review's R3-B1): a carbine turns at most this much a key in its owner's spine frame, the step INTO the last
+ *  key included (the last key is a copy of the first, so the loop's own seam reads 0 and proves nothing). Round 2 read
+ *  7.6 deg at worst; the shipped Rifle Squad 1.5. */
+export const CARBINE_STEP_MAX_DEG = 10;
+/** Every slung carbine hangs muzzle-down: its muzzle at least this far (metres) below its butt at every key. */
+export const CARBINE_HANG_MIN_M = 0.15;
+
+describe('R3-B1: the carbines do not snap, and hang muzzle-down', () => {
+  for (const p of MEN) {
+    for (const clip of ['idle', 'fire', 'pinned']) {
+      it(`${p} ${clip}: at most ${CARBINE_STEP_MAX_DEG} deg a key in his spine frame, into the last key too`, () => {
+        const ks = M.keys(clip);
+        const rel = ks.map((t) => relative(rot(M.mat(clip, t, `${p}_spine`)), rot(M.mat(clip, t, `${p}_weapon`))));
+        const steps = rel.slice(1).map((r, i) => angleDeg(rel[i], r));
+        const worst = Math.max(...steps);
+        const at = ks[steps.indexOf(worst) + 1];
+        expect(worst, `${ks.length} keys; worst step ${worst.toFixed(1)} deg into ${at.toFixed(3)} s; over 10: ${steps.filter((x) => x > 10).length}`).toBeLessThanOrEqual(CARBINE_STEP_MAX_DEG);
+      });
+    }
+  }
+  // the muzzle: the carbine's vertex farthest from its bone (the butt), read at the clip's first key
+  for (const p of MEN) {
+    for (const clip of ['idle', 'fire', 'pinned']) {
+      if (p === 'mtr_no3' && clip === 'pinned') continue;   // held in his fists in the huddle, not slung
+      it(`${p} ${clip}: the slung carbine's muzzle at least ${CARBINE_HANG_MIN_M * 1000} mm below its butt at every key`, () => {
+        const ks = M.keys(clip);
+        let worst = Infinity, at = 0;
+        for (const t of ks) {
+          const gun = M.skinned(clip, t, (n) => n === `${p}_weapon`);
+          const butt = M.bone(clip, t, `${p}_weapon`);
+          const far = gun.reduce((a, q) => (len(sub(q, butt)) > len(sub(a, butt)) ? q : a));
+          const drop = butt[1] - far[1];
+          if (drop < worst) { worst = drop; at = t; }
+        }
+        expect(worst * 1000, `the muzzle below the butt, mm, at worst (${at.toFixed(3)} s)`).toBeGreaterThanOrEqual(CARBINE_HANG_MIN_M * 1000);
+      }, 60_000);
+    }
+  }
+});
+
+/** The carried tube ON the shoulder, never floated off it: its nearest point to the gunner's head, neck, spine and upper
+ *  arms at most this far (metres) at every key (the clearance rows hold it at 0 inside). Round 3 read 13-27 mm. */
+export const TUBE_GAP_MAX_M = 0.03;
+describe('R3: the carried tube rests on the shoulder', () => {
+  for (const clip of ['move', 'moveFire']) {
+    it(`${clip}: the tube within ${TUBE_GAP_MAX_M * 1000} mm of the gunner at every key`, () => {
+      let worst = 0, at = 0;
+      for (const t of M.keys(clip)) {
+        const tube = M.skinned(clip, t, (n) => n === 'mtr_crew0_tube');
+        const body = M.skinned(clip, t, (n) => /^mtr_crew0_(head|neck|spine|upperarm_[LR])$/.test(n));
+        let gap = Infinity;
+        for (let i = 0; i < tube.length; i += 3) for (let j = 0; j < body.length; j += 2) gap = Math.min(gap, len(sub(tube[i], body[j])));
+        if (gap > worst) { worst = gap; at = t; }
+      }
+      expect(worst * 1000, `the nearest gap, mm, at worst (${at.toFixed(3)} s)`).toBeLessThanOrEqual(TUBE_GAP_MAX_M * 1000);
+    }, 120_000);
+  }
 });
