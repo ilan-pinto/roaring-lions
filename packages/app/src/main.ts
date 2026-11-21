@@ -205,7 +205,7 @@ import type { ResumeLoaded } from './mission-resume';
 import type * as SaveKit from './mission-save-kit';
 import { initTelemetry, telemetry, telemetryPlayerForDeletion, rotateTelemetryPlayer, pauseTelemetrySends, reportsSwitch, NOOP_TELEMETRY, type Loadout, type MissionTelemetry, type RuntimeView } from './telemetry';
 import { startLoadout } from './telemetry/loadout';
-import { screenFor } from './telemetry/events';
+import { screenFor, tierLabel } from './telemetry/events';
 import { objectivesPanel, type ObjectiveRow } from './ui/objectives';
 import { focusTrap } from './ui/focus-trap';
 import { showKeysOverlay } from './ui/keys-overlay';
@@ -1493,7 +1493,7 @@ async function main(): Promise<void> {
             // returning silently. `landed` as above (M1).
             if (!ok) return { ...now(), landed: false };
             ledgerStore.writeAccount(account);
-            telemetry().account('purchase', account, { item: `${unitId}.${track}.${tier}`, price });
+            telemetry().account('purchase', account, { item: tierLabel(unitId, track, tier, account.picks?.[unitId]?.[track]), price });
             return { ...now(), landed: true };
           }
         : undefined,
