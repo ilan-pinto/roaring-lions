@@ -24,8 +24,8 @@ import {
   sunGlintUniforms,
   surfaceGlints,
 } from './sun-glint';
-import { surfaceCloneCount, surfaceMaterialFor, sunGlintCloneCount, type SurfaceClass } from './unit-surface';
-import { applyRainRim } from './rain-rim';
+import { duskReadCloneCount, surfaceCloneCount, surfaceMaterialFor, sunGlintCloneCount, surfaceTableFor, type SurfaceClass } from './unit-surface';
+import { applyRainRim, rimFlavourOf } from './rain-rim';
 
 afterEach(() => setSunGlintPass(true));
 
@@ -80,6 +80,29 @@ describe('which classes glint', () => {
     m.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
     expect(shader.fragmentShader).toContain('uRimGain');
     expect(shader.fragmentShader).toContain('RE_Direct_Glint');
+  });
+
+  it('GH-1403 x GH-1361: a dusk-read weapon clone carries BOTH the dusk rim and the glint, and no memo slot is shared', () => {
+    const base = new THREE.MeshStandardMaterial();
+    const dusk = surfaceTableFor('clear', false, true);
+    const duskClone = surfaceMaterialFor(base, 'weapon', undefined, dusk, 'dusk') as THREE.MeshStandardMaterial;
+    const plain = surfaceMaterialFor(base, 'weapon') as THREE.MeshStandardMaterial;
+    const rain = surfaceMaterialFor(base, 'weapon', undefined, surfaceTableFor('rain'), true) as THREE.MeshStandardMaterial;
+    expect(new Set([duskClone, plain, rain]).size).toBe(3);
+    expect(isSunGlintMaterial(duskClone)).toBe(true);
+    expect(rimFlavourOf(duskClone)).toBe('dusk');
+    expect(duskClone.customProgramCacheKey()).toContain('rl-unit-rain-rim');
+    expect(duskClone.customProgramCacheKey()).toContain(SUN_GLINT_PROGRAM_KEY);
+    const shader = { fragmentShader: '#include <common>\n#include <emissivemap_fragment>\n#include <lights_physical_pars_fragment>', uniforms: {} as Record<string, unknown> };
+    duskClone.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+    expect(shader.fragmentShader).toContain('uRimGain');
+    expect(shader.fragmentShader).toContain('RE_Direct_Glint');
+    expect(duskReadCloneCount()).toBeGreaterThanOrEqual(1);
+    // A scar / running-gear style clone of it: the glint carry restores the lobe and the dusk flavour rides userData.
+    const scar = duskClone.clone();
+    carrySunGlint(scar, duskClone);
+    expect(scar.customProgramCacheKey()).toContain(SUN_GLINT_PROGRAM_KEY);
+    expect(rimFlavourOf(scar)).toBe('dusk');
   });
 
   it('counts the clones it reached (what the glint layer reports)', () => {
