@@ -574,7 +574,7 @@ import {
 import { conformHull, type HullConform, type HullConformInput } from './units/vehicle-conform';
 import { vehicleWeightParamsFor } from './units/vehicle-weight-params';
 import { footprintCentre } from './units/footprint';
-import { keptWallHeight, lowestSlabBottom } from './units/cut-rim';
+import { keptWallAbove, keptWallHeight, lowestSlabBottom, topFloorLevel } from './units/cut-rim';
 import {
   CUT_BAND_TILES,
   CUT_HEIGHT_TILES,
@@ -2887,6 +2887,10 @@ export class ThreeRenderer implements Renderer {
   private readonly buildingRoofY = new Map<number, { root: THREE.Object3D; y: number }>();
   /** GH-1225 rim: the wall a cut keeps, per STRUCTURE (its plot's fit scales the clone and its slab), measured once (`keptWallOf`). */
   private readonly keptWallByStructure = new Map<number, { root: THREE.Object3D; kept: number }>();
+  /** The top occupied floor of a multi-floor garrisoned building: its floor height and the wall a cut keeps above it (`topFloorOf`). */
+  private readonly topFloorByStructure = new Map<number, { root: THREE.Object3D; floor: number; kept: number }>();
+  /** World Y lift of each garrisoned unit drawn in a CUT building: its top floor (`placeGarrisonStations`). Empty when nothing is cut. */
+  private readonly garrisonStationLift = new Map<number, number>();
   private readonly cutTriggers: CutTrigger[] = [];
   private readonly cutVolumes: CutVolume[] = [];
   /** GH-1225 slice 2: the shared shadow and AO mask materials, minted with the first cut, never before. */
@@ -4594,6 +4598,8 @@ export class ThreeRenderer implements Renderer {
     this.buildingCuts.clear();
     this.buildingRoofY.clear();
     this.keptWallByStructure.clear();
+    this.topFloorByStructure.clear();
+    this.garrisonStationLift.clear();
     this.cutaway.clear();
     this.garrisonStationAt.clear();
     this.garrisonCutTriggers = [];
@@ -10685,7 +10691,9 @@ export class ThreeRenderer implements Renderer {
       const wx = station !== undefined ? station[0] : simX;
       const wy = station !== undefined ? station[1] : simY;
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, wx, wy);
-      entity.root.position.set(wx, worldY, wy);
+      // Garrison roof cut: in a cut multi-floor building the figure stands on its top floor, where the sim fires from.
+      const lift = station !== undefined ? this.garrisonStationLift.get(i) ?? 0 : 0;
+      entity.root.position.set(wx, worldY + lift, wy);
       // Interpolated between the last two ticks, the short way round, like
       // the position above: the sim turns a foot unit 18 deg a tick, which
       // drawn raw is a 20 Hz stutter (motion pass, finding #4).
@@ -12386,6 +12394,7 @@ export class ThreeRenderer implements Renderer {
     }
     if (triggers.length === 0 && this.cutaway.size === 0 && this.buildingCuts.size === 0) {
       this.garrisonStationAt.clear();
+      this.garrisonStationLift.clear();
       return;
     }
     this.cutaway.step(triggers, this.frameDtMs(dtMs));
@@ -12449,7 +12458,8 @@ export class ThreeRenderer implements Renderer {
       if (root === undefined) continue;
       const cx = (ss.minX[b.s] + ss.maxX[b.s] + 1) / 2;
       const cz = (ss.minY[b.s] + ss.maxY[b.s] + 1) / 2;
-      const yCut = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz) + this.keptWallOf(b.s, root);
+      const top = this.topFloorOf(b.s, root);
+      const yCut = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz) + top.floor + top.kept;
       const yTop = this.roofYOf(b.s, root);
       if (yTop <= yCut) continue;
       const r = garrisonCutRadius(ss.minX[b.s], ss.minY[b.s], ss.maxX[b.s], ss.maxY[b.s]);
@@ -12467,6 +12477,7 @@ export class ThreeRenderer implements Renderer {
    */
   private placeGarrisonStations(): void {
     this.garrisonStationAt.clear();
+    this.garrisonStationLift.clear();
     if (this.buildingCuts.size === 0) return;
     const st = this.sim.state;
     const ss = this.sim.structures;
@@ -12487,6 +12498,9 @@ export class ThreeRenderer implements Renderer {
       rank.set(s, k + 1);
       const at = k % (pts.length / 2);
       this.garrisonStationAt.set(i, [pts[2 * at], pts[2 * at + 1]]);
+      const root = this.buildingMeshIdleEntities.get(s);
+      const lift = root === undefined ? 0 : this.topFloorOf(s, root).floor;
+      if (lift > 0) this.garrisonStationLift.set(i, lift);
     }
   }
 
@@ -12534,6 +12548,14 @@ export class ThreeRenderer implements Renderer {
   private keptWallOf(s: number, root: THREE.Object3D): number {
     const known = this.keptWallByStructure.get(s);
     if (known !== undefined && known.root === root) return known.kept;
+    const { chunks, tri } = this.worldGeometryOf(root);
+    const kept = keptWallHeight(lowestSlabBottom(chunks, tri, root.position.y));
+    this.keptWallByStructure.set(s, { root, kept });
+    return kept;
+  }
+
+  /** A clone's meshes as world-space positions and a triangle list (for the slab measures). */
+  private worldGeometryOf(root: THREE.Object3D): { chunks: number[]; tri: number[] } {
     root.updateWorldMatrix(true, true);
     const chunks: number[] = [];
     const tri: number[] = [];
@@ -12551,9 +12573,24 @@ export class ThreeRenderer implements Renderer {
       if (idx !== null) for (let i = 0; i < idx.count; i++) tri.push(base + idx.getX(i));
       else for (let i = 0; i < pos.count; i++) tri.push(base + i);
     });
-    const kept = keptWallHeight(lowestSlabBottom(chunks, tri, root.position.y));
-    this.keptWallByStructure.set(s, { root, kept });
-    return kept;
+    return { chunks, tri };
+  }
+
+  /**
+   * Garrison roof cut: the TOP occupied floor of building `s` (`floors` from its structure type; the sim fires from there,
+   * `eyeLift`): `floor` is its height over the clone's ground and `kept` the wall a cut keeps above it. One floor: floor 0 and
+   * the unchanged `keptWallOf`. Memoised per clone, like the rim.
+   */
+  private topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number } {
+    const floors = this.sim.structureTypes[this.sim.structures.typeIdx[s]].floors;
+    if (floors <= 1) return { floor: 0, kept: this.keptWallOf(s, root) };
+    const known = this.topFloorByStructure.get(s);
+    if (known !== undefined && known.root === root) return known;
+    const { chunks, tri } = this.worldGeometryOf(root);
+    const lv = topFloorLevel(chunks, tri, root.position.y, floors);
+    const e = { root, floor: lv.floor, kept: keptWallAbove(lv.floor, lv.ceiling) };
+    this.topFloorByStructure.set(s, e);
+    return e;
   }
 
   /** Building `s`'s drawn roof, world Y: its clone's bounds, read once (a standing building never moves). */

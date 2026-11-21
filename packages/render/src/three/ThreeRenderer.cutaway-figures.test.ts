@@ -61,6 +61,7 @@ interface Private {
   meshUnitEntities: Map<number, MeshUnitEntity>;
   buildingMeshIdleTemplates: Map<string, BuildingMeshTemplate>;
   garrisonStationAt: Map<number, [number, number]>;
+  cutVolumes: { yCut: number; yTop: number }[];
   fog: Uint8Array;
   updateBuildingMeshes(): void;
   updateCutaway(alpha: number, dtMs: number): void;
@@ -70,7 +71,7 @@ interface Private {
 const W = 16;
 const TEAM = 'demo_squad';
 
-async function setUp(side: number) {
+async function setUp(side: number, floors = 1) {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const type: UnitTypeJson = {
     id: TEAM,
@@ -79,7 +80,7 @@ async function setUp(side: number) {
     mobility: { speed_tiles_s: 0.9 },
     sensors: { optics: 1, sight_tiles: 9, signature: 0.6 },
   };
-  const house = sim.addStructureType({ id: 'house', hp_per_tile: 200, height_px: 22, color: 'limestone.3', garrison_slots: 4 });
+  const house = sim.addStructureType({ id: 'house', hp_per_tile: 200, height_px: 22, color: 'limestone.3', garrison_slots: 4, floors });
   const s = sim.addStructure(house, [5 * W + 5, 5 * W + 6, 6 * W + 5, 6 * W + 6]);
   const id = sim.spawn(sim.addUnitType(type), side, fx.from(6), fx.from(6));
   sim.state.garrisonedIn[id] = s;
@@ -105,7 +106,7 @@ async function setUp(side: number) {
     priv.updateMeshUnits(1, 10);
     return priv.meshUnitEntities.get(id)!.root.position;
   };
-  return { renderer, priv, id, frames };
+  return { renderer, priv, id, frames, sim };
 }
 
 describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
@@ -134,4 +135,36 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
     expect([p.x, p.z]).toEqual(station);
     expect([p.x, p.z]).not.toEqual([6, 6]);
   }, 60_000);
+
+  // The garrison roof cut: the cut and the figures stand on the TOP floor, where the sim fires from (`eyeLift` = floors - 1).
+  // The fixture's house is a plain 6-tile box (no interior slab), so the top floor is (floors - 1) / floors of its roof deck.
+  // Falsify: make `topFloorOf` return floor 0 for every building and the 2- and 3-floor rows go red.
+  const rows = async (floors: number) => {
+    const { renderer, priv, frames, sim } = await setUp(0, floors);
+    const p = frames(30);
+    expect(renderer.cutawayCount()).toBe(1);
+    const volumes = priv.cutVolumes;
+    expect(volumes.length).toBe(1);
+    const ground = 0;
+    return { figureY: p.y - ground, yCut: volumes[0].yCut, yTop: volumes[0].yTop, sim };
+  };
+  it('floors 1: the figure on the ground, the cut at the rim as before', async () => {
+    const r = await rows(1);
+    expect(r.figureY).toBeCloseTo(0, 5);
+    expect(r.yCut).toBeLessThan(1.2);
+  }, 60_000);
+  it('floors 2 and 3: the figure stands (floors - 1) / floors up the building, and the cut sits above that floor and under the roof', async () => {
+    const one = await rows(1);
+    const two = await rows(2);
+    const three = await rows(3);
+    expect(two.figureY).toBeGreaterThan(0.5);
+    expect(three.figureY).toBeGreaterThan(two.figureY);
+    expect(three.figureY / two.figureY).toBeCloseTo((2 / 3) / (1 / 2), 1);
+    for (const r of [two, three]) {
+      expect(r.yCut).toBeGreaterThan(r.figureY);
+      expect(r.yCut).toBeLessThan(r.yTop);
+    }
+    expect(three.yCut).toBeGreaterThanOrEqual(two.yCut); // the fixture's roof is only 2 t up, so both press against it
+    expect(two.yCut).toBeGreaterThan(one.yCut);
+  }, 120_000);
 });

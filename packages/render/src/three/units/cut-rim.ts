@@ -30,19 +30,27 @@ export const SLAB_BUCKET_TILES = 0.04;
  * `index` the triangle list (null: sequential triples), `baseY` the ground the building stands on (heights returned above it).
  */
 export function lowestSlabBottom(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number): number {
+  const { heights } = slabHeights(positions, index, baseY);
+  return heights.length > 0 ? heights[0] : Infinity;
+}
+
+/** Every slab height (bucketed, ascending, tiles above `baseY`) in a mesh set, and the highest vertex. */
+function slabHeights(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number): { heights: number[]; top: number } {
   const n = index === null ? Math.floor(positions.length / 9) : Math.floor(index.length / 3);
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
+  let top = -Infinity;
   for (let i = 0; i < positions.length; i += 3) {
     minX = Math.min(minX, positions[i]);
     maxX = Math.max(maxX, positions[i]);
     minZ = Math.min(minZ, positions[i + 2]);
     maxZ = Math.max(maxZ, positions[i + 2]);
+    top = Math.max(top, positions[i + 1] - baseY);
   }
   const footprint = (maxX - minX) * (maxZ - minZ);
-  if (!(footprint > 0)) return Infinity;
+  if (!(footprint > 0)) return { heights: [], top };
   const area = new Map<number, number>();
   for (let t = 0; t < n; t++) {
     const a = (index === null ? 3 * t : index[3 * t]) * 3;
@@ -64,13 +72,51 @@ export function lowestSlabBottom(positions: ArrayLike<number>, index: ArrayLike<
     const key = Math.round(y / SLAB_BUCKET_TILES);
     area.set(key, (area.get(key) ?? 0) + len / 2);
   }
-  let best = Infinity;
-  for (const [key, a] of area) if (a >= SLAB_MIN_AREA_SHARE * footprint) best = Math.min(best, key * SLAB_BUCKET_TILES);
-  return best;
+  const heights: number[] = [];
+  for (const [key, a] of area) if (a >= SLAB_MIN_AREA_SHARE * footprint) heights.push(key * SLAB_BUCKET_TILES);
+  heights.sort((x, y) => x - y);
+  return { heights, top };
+}
+
+/** Slab heights this close are one slab (its underside and its upper face), tiles. */
+export const SLAB_CLUSTER_GAP_TILES = 0.2;
+
+/**
+ * GH-1225 (garrison roof cut): where the TOP occupied floor of a `floors`-storey building stands, from its drawn mesh. The sim
+ * puts a garrison's eye `floors - 1` levels up (`eyeLift`); the cut must show that floor, not the ground storey. `floor` is the
+ * height (tiles over `baseY`) of the upper face of the (floors-1)th interior slab when the mesh models that many; a mesh that
+ * models fewer (the apartment ships only its roof deck) falls back to `(floors-1)/floors` of the lowest roof-ish surface.
+ * `ceiling` is the next slab's underside above that floor (`Infinity`: none), so the rim can stay under it. One floor: `{0, lowest slab}`.
+ */
+export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number, floors: number): { floor: number; ceiling: number } {
+  const { heights, top } = slabHeights(positions, index, baseY);
+  const slabs: { bottom: number; top: number }[] = [];
+  for (const h of heights) {
+    const last = slabs[slabs.length - 1];
+    if (last !== undefined && h - last.top <= SLAB_CLUSTER_GAP_TILES) last.top = h;
+    else slabs.push({ bottom: h, top: h });
+  }
+  if (floors <= 1) return { floor: 0, ceiling: slabs.length > 0 ? slabs[0].bottom : Infinity };
+  // The highest slab is the roof deck, never an interior floor (an apartment's lone deck is its roof).
+  const interior = slabs.slice(0, -1);
+  let floor: number;
+  if (interior.length >= floors - 1) {
+    floor = interior[floors - 2].top;
+  } else {
+    const roof = slabs.length > 0 ? slabs[slabs.length - 1].bottom : top;
+    floor = ((floors - 1) / floors) * (Number.isFinite(roof) && roof > 0 ? roof : top);
+  }
+  const above = slabs.find((s) => s.bottom > floor + SLAB_CLUSTER_GAP_TILES);
+  return { floor, ceiling: above !== undefined ? above.bottom : Infinity };
 }
 
 /** The wall a cut keeps for a type whose lowest slab is `slabBottom` (`Infinity`: none): never over
  *  `CUT_RIM_WALL_TILES`, never under `CUT_HEIGHT_TILES / 2`. */
 export function keptWallHeight(slabBottom: number): number {
   return Math.max(CUT_HEIGHT_TILES / 2, Math.min(CUT_RIM_WALL_TILES, slabBottom - CUT_RIM_MARGIN_TILES));
+}
+
+/** The wall a cut keeps ABOVE a garrison's top floor `floor`, under the slab at `ceiling` (`Infinity`: none), tiles. */
+export function keptWallAbove(floor: number, ceiling: number): number {
+  return Math.max(CUT_HEIGHT_TILES / 2, Math.min(CUT_RIM_WALL_TILES, ceiling - floor - CUT_RIM_MARGIN_TILES));
 }
