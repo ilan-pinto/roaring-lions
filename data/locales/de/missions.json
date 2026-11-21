@@ -517,7 +517,7 @@
   },
   "bir_tarsha_5_subterranean": {
     "name": "Bir Tarsha V — Unter dem Zaun",
-    "briefing": "Fünf Routen verlaufen unter der Zaunstraße zur Grenze hin. Eine wurde breit genug für einen Lkw gegraben, und sie ist die, auf die es ankommt, und sie liegt so weit östlich, wie sie sie führen konnten. Bring alle fünf innerhalb von sechseinhalb Minuten zum Einsturz. Die Pioniere nehmen die Ladungen, und der Rest von euch hält sie am Leben, bis sie gesetzt sind. Die Erkundung der Pioniere hat am Kopf der Ostroute eine Betonkammer gefunden, mit einer Person darin, allein. Sie liegt an der Oberfläche und läuft nicht auf der Uhr. Bring diese Person hinaus, bevor die letzte Ladung zündet, denn der Einsatz endet in dem Moment, in dem die Routen unten sind. Die Ladungen sind der Befehl; die Person ist deine Entscheidung. Ein Blockkommandeur hält den Posten östlich des Kamms. Sobald ein Drittel der Zellen auf diesem Streifen ausgeschaltet ist, zieht er nach Norden, und was vom Marj an Zellen übrig ist, zieht mit ihm. Das Licht geht in zehn Minuten, und die Häuser an der Oberfläche sind bewohnt. Gehen mehr als zehn Verhalten verloren, ist der Einsatz vorbei.",
+    "briefing": "Fünf Routen verlaufen unter der Zaunstraße zur Grenze hin. Eine wurde breit genug für einen Lkw gegraben, und sie ist die, auf die es ankommt, und sie liegt so weit östlich, wie sie sie führen konnten. Bring alle fünf innerhalb von sechseinhalb Minuten zum Einsturz. Die Pioniere nehmen die Ladungen, und der Rest von euch hält sie am Leben, bis sie gesetzt sind. Die Erkundung der Pioniere hat am Kopf der Ostroute eine Betonkammer gefunden, mit einer Person darin, allein. Sie liegt an der Oberfläche und läuft auf einer kürzeren Uhr: fünfeinhalb Minuten. Bring diese Person hinaus, bevor die letzte Ladung zündet, denn der Einsatz endet in dem Moment, in dem die Routen unten sind. Die Ladungen sind der Befehl; die Person ist deine Entscheidung. Ein Blockkommandeur hält den Posten östlich des Kamms. Sobald ein Drittel der Zellen auf diesem Streifen ausgeschaltet ist, zieht er nach Norden, und was vom Marj an Zellen übrig ist, zieht mit ihm. Das Licht geht in zehn Minuten, und die Häuser an der Oberfläche sind bewohnt. Gehen mehr als zehn Verhalten verloren, ist der Einsatz vorbei.",
     "aftermath": "Die Zaunstraße ist still, und die Grenze, an der sie entlanglief, ist nur noch ein Zaun. Mit dem Marj ist es nicht vorbei, aber er liegt hinter der Brigade, und die Brigade hat anderswo zu tun.",
     "hostages_place": "die Zaunstraße",
     "debrief": {
@@ -532,7 +532,7 @@
     },
     "objective_say": {
       "all_five": "Alle fünf unten. Die Zaunstraße führt über nichts hinweg.",
-      "walk_the_person_out": "Einer draußen und unterwegs. Das ist der, der zählt, und er läuft auf keiner Uhr.",
+      "walk_the_person_out": "Eine Person draußen und unterwegs, mit noch Zeit auf der Uhr. Das ist die, auf die es ankommt.",
       "take_the_commander": "Der Posten gehört uns. Die Routen darunter lassen sich jetzt in beliebiger Reihenfolge nehmen."
     },
     "objective_say_on_fail": {
@@ -549,7 +549,7 @@
     },
     "src": {
       "name": "28e9fa4c",
-      "briefing": "ceaf14ff",
+      "briefing": "d62111af",
       "objectives.all_five": "4b291f6a",
       "objectives.keep_the_surface": "a2e99ae1",
       "objectives.walk_the_person_out": "206e8e8f",
@@ -561,7 +561,7 @@
       "debrief.victory": "4f00f68d",
       "debrief.defeat": "d6031d9e",
       "objective_say.all_five": "e8d4a327",
-      "objective_say.walk_the_person_out": "72f26f2b",
+      "objective_say.walk_the_person_out": "6985c68d",
       "objective_say.take_the_commander": "6c1de051",
       "objective_say_on_fail.all_five": "131d4246",
       "objective_say_on_fail.keep_the_surface": "6f65eace",
