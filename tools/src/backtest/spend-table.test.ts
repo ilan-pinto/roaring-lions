@@ -50,6 +50,17 @@ describe('the refusal refuses (C11)', () => {
     expect([proto.requestBuild(), proto.requestSupport(), proto.requestConstruct(), proto.requestBuild(), proto.other()]).toEqual([false, false, false, false, 'kept']);
     expect([count(), seen]).toEqual([4, ['requestBuild', 'requestSupport', 'requestConstruct', 'requestBuild']]);
   });
+  it('a call the passThrough claims is made for real and is not counted; every other call is still refused', () => {
+    const real: string[] = [];
+    const proto = { requestBuild: (...a: unknown[]) => (real.push(`build:${a.join(',')}`), true), requestSupport: () => true, requestConstruct: () => true };
+    let control = false;
+    const count = installRefusal(proto, () => undefined, () => control);
+    control = true;
+    expect(proto.requestBuild('inf_squad', 0)).toBe(true);
+    control = false;
+    expect(proto.requestBuild('inf_squad', 0)).toBe(false);
+    expect([real, count()]).toEqual([['build:inf_squad,0'], 1]);
+  });
   it('the refused set is every purse-taking method, field works included (literal list)', () => {
     expect([...SPEND_METHODS]).toEqual(['requestBuild', 'requestSupport', 'requestConstruct']);
   });
