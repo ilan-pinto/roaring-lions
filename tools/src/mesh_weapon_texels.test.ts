@@ -43,8 +43,10 @@ const CEILING: Readonly<Record<string, Readonly<Record<string, { faces: number; 
   // the pilot's own, read 13 Nov 2026 on its shipped bytes: a ratchet, not a pass
   inf_squad: { f0: { faces: 253, cm2: 375 }, f1: { faces: 318, cm2: 475 }, f2: { faces: 311, cm2: 497 } },
   // the Mortar + Spike uplift (20 Nov 2026): the pilot's body through the pilot's row (no `gun_skirt_vest_only`), so the
-  // pilot's class of skirt; read 20 Nov on the shipped bytes (310 / 252 / 298 faces, 479.4 / 359.8 / 439.5 cm2): a ratchet
-  mortar_team: { mtr_crew0: { faces: 310, cm2: 480 }, mtr_crew1: { faces: 252, cm2: 360 }, mtr_no3: { faces: 298, cm2: 440 } },
+  // pilot's class of skirt; read 20 Nov on the shipped bytes (310 / 252 / 298 faces, 479.4 / 359.8 / 439.5 cm2): a ratchet.
+  // The bearer's re-read on L1 (the lead, 21 Nov 2026: his trunk 7 % broader): the same 298 faces, 445.0 cm2, the skirt
+  // widened with the trunk under it
+  mortar_team: { mtr_crew0: { faces: 310, cm2: 480 }, mtr_crew1: { faces: 252, cm2: 360 }, mtr_no3: { faces: 298, cm2: 446 } },
 };
 
 function warmFaces(glb: GlbFile, fig: string): { all: number; faces: number; cm2: number } {

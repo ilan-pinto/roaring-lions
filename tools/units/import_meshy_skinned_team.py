@@ -266,14 +266,16 @@ SOURCES["yahalom_squad"] = dict(
 # (the leader) mtr_no3 1.78 m with his shoulders 4 % broader -- the plan's numbers. So the row IS inf_squad's (the same
 # remesh, seeds and constants: the fists, the glove, the retint), with:
 #   bodies      the three scalings (z scale, xy scale);
-#   shoulders   a figure's lateral warp of the trunk between the belt and the neck (`_shoulder_warp`): "shoulders +4 %";
+#   shoulders   a figure's lateral warp of the trunk between the belt and the neck (`_shoulder_warp`): the bearer's
+#               shoulders and chest 7 % broader (the lead's L1 ruling, 21 Nov 2026: "a 6-8 % shoulder/chest warp", so the
+#               crew meets crew_builds' 3 % bar; the plan's 4 % read the loader and the bearer 2.8 % apart);
 #   head_keeps_width  the lead's ruling for demo_squad (13 Nov): a head does not widen with a man's girth;
 #   mortar      the team's props and its one atlas (`mortar_team_gear.py`): the raised Meshy mortar and its carried halves
 #               (`mortar_team_part.py`), two rounds, the round bag; atlas 2048 x 2048, the body 2048 x 1536 in it.
 SOURCES["mortar_team"] = dict(
     SOURCES["inf_squad"],
     bodies={"mtr_crew0": (1.75 / 1.78, 1.08), "mtr_crew1": (1.83 / 1.78, 0.98), "mtr_no3": (1.0, 1.0)},
-    shoulders={"mtr_no3": 1.04},
+    shoulders={"mtr_no3": 1.07},
     head_keeps_width=True,
     # (not `gun_skirt_vest_only`, the Combat Engineers' row: on this body the firing fist then keeps 22 exposed open edges
     # within 6 cm, against the 4 the importer allows -- the pilot's skirt closes its rim)

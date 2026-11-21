@@ -184,7 +184,9 @@ const FUSED_HAND_OPEN: Readonly<Record<string, readonly string[]>> = {
   'mortar_team mtr_crew0_L': ['hand length', 'palm breadth', 'visible forearm', 'hung elbow height over stature'],
   'mortar_team mtr_crew1_L': ['palm breadth', 'hung elbow height over stature'],
   'mortar_team mtr_crew1_R': ['hung elbow height over stature'],
-  'mortar_team mtr_no3_L': ['palm breadth', 'hung elbow height over stature'],
+  // L1 (the lead, 21 Nov 2026): the bearer's trunk 7 % broader, the joints warped with the skin (`_shoulder_warp`), so his
+  // firing forearm reads 0.288 m elbow to wrist (the band 0.255-0.285; 4 % read inside it)
+  'mortar_team mtr_no3_L': ['palm breadth', 'visible forearm', 'hung elbow height over stature'],
   'mortar_team mtr_no3_R': ['hung elbow height over stature'],
 };
 

@@ -36,12 +36,14 @@ import { readAccessor, readGlb } from './mesh_gait';
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 
 /** Crews held to the rule (it post-dates every other team). */
-// NOT mortar_team (the Mortar + Spike uplift, 20 Nov 2026), named for the lead: its three men are the plan's scalings of
-// one skinned body -- 1.75 m and 8 % heavier, 1.83 m and 2 % leaner, 1.78 m with the shoulders 4 % broader -- and this
-// instrument reads the last two 2.8 % apart (height; chest 0.483 / 0.494 m, waist 0.513 / 0.528), under SAME_TOL. The
-// shoulder warp is 4 % on the shell (0.703 -> 0.731 m across the chest band, read in the importer); why the spine-dominant
-// set this reads moves only 2 % is NOT measured. Held out rather than the bar moved.
-const VARIED_CREWS: readonly string[] = ['at_nlos_team.glb'];
+// mortar_team joined on the lead's L1 ruling (21 Nov 2026): the bearer's shoulders and chest 7 % broader (`shoulders` 1.07 in
+// `import_meshy_skinned_team.py`; on the shell, 0.703 -> 0.753 m across at 1.25-1.42 m, +7.0 %, and +4.8 % at 1.07-1.25).
+// Read here: mtr_crew0 1.750 / 0.532 / 0.518 / 0.527, mtr_crew1 1.830 / 0.483 / 0.513 / 0.479, mtr_no3 1.780 / 0.496 /
+// 0.483 / 0.488 (height / chest / waist width / waist depth); the closest pair, the loader and the bearer, 6.2 % apart.
+// NAMED: that 6.2 % is the WAIST width (0.528 -> 0.483 m), not the chest (0.494 -> 0.496): this instrument reads the extent
+// of the spine- and pelvis-dominant vertices, and the warp moves which vertices those are as much as where they are.
+// Falsified: the bytes before L1 (ff7fcc3d9, the plan's 4 %) read the pair 2.8 % apart, red.
+const VARIED_CREWS: readonly string[] = ['at_nlos_team.glb', 'mortar_team.glb'];
 const SAME_TOL = 0.03;
 const MIN_WEAPON_VERTS = 20;
 
