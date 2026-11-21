@@ -932,7 +932,9 @@ Plan `_coord/uplift-mortar-spike-plan.md` section 5, approved by the lead on 20 
   the baseplate: the assistant gunner's legs turn 25 deg and his shoulders a further 35 (`SEAT_TWIST_DEG`).
 - **Gates:** G3 reads the object holds (`OBJECT_HOLDS`, `lowestObjectContact` in `mesh_hand_gates.ts`), `mesh_hold.test.ts` reads
   the carbines only on the walk (`CARBINE_IN_HAND`), `launcher_clearance.test.ts` the raised mortar against the crew. Not in
-  `crew_builds.test.ts`'s varied crews: its 3 % instrument reads the assistant gunner and the bearer 2.8 % apart (named there).
+  `crew_builds.test.ts`'s varied crews until the lead's L1 ruling (21 Nov 2026): at the plan's 4 % shoulder warp its 3 %
+  instrument read the assistant gunner and the bearer 2.8 % apart; at 7 % they read 6.2 % apart, in the WAIST width, not the
+  chest (the instrument reads spine- and pelvis-dominant vertices, and the warp moves which vertices those are).
 - **Round 2 of the Opus review (20 Nov 2026).** What it found and what now holds it:
   - *The bore line is the tube's own.* `tube_axis`'s SVD line (every vertex above the plate, the sight and handwheels with them)
     ran 43-53 mm off the tube, along its wall, so the round dropped through the wall and the flash sat off the mouth.
