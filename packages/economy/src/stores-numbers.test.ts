@@ -48,8 +48,8 @@ describe('the honest line of a closed unit', () => {
     expect(unitItem(unit(gate), input({ ledger: { 'campaign.completed_missions': ['m1'] } })).state).toBe('earned');
     expect(unitItem(unit(gate), input({ ledger: { 'campaign.completed_missions': [] } })).honest).toEqual({ kind: 'mission', missionId: 'm1' });
     // A string is not a list, even one that contains the id.
-    expect(unitItem(unit(gate), input({ ledger: { 'campaign.completed_missions': 'm1' } })).honest).toEqual({ kind: 'mission', missionId: 'm1' });
-    expect(unitItem(unit(gate), input({ ledger: { 'campaign.completed_missions': 'm1' } })).state).toBe('locked');
+    expect(unitItem(unit(gate), input({ ledger: { 'campaign.completed_missions': 'm1' as unknown as string[] } })).honest).toEqual({ kind: 'mission', missionId: 'm1' });
+    expect(unitItem(unit(gate), input({ ledger: { 'campaign.completed_missions': 'm1' as unknown as string[] } })).state).toBe('locked');
   });
 
   it('the credit path: a price the credits cover to the credit is payNow, one credit short is one mission', () => {
