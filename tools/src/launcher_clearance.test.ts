@@ -153,12 +153,36 @@ describe('a mounted kit part stays out of the body it rides', () => {
 // boom (16 samples at 1.433 s), for the lead; the demotion row below goes red when it reads 0.
 const MORTAR_ROUND_KEYS = 49;
 export const MORTAR_LOADER_ROUND_CEILING = 16;
+// The carbines (round 2's R2-B1): against the owner's WHOLE body but his hands and forearms (which hold it), at every key,
+// at most MORTAR_CARBINE_RESIDUE samples: the open-chest band (the welded shell has no chest under its fused gun, so a
+// carbine at its sculpted place reads 30-69 against the trunk; round 2's clear carbines 0-46). Round 2's rows read the legs
+// alone, and the swing that cleared them drove the stocks into the chests unseen. Falsified on the L1 bytes (29f376bd9),
+// 49 instants: crew0 pinned 5,002, crew1 fire 1,045 / pinned 2,036 / idle 73, no3 idle 763 / fire 2,603 / pinned 5,005 --
+// red; the carried tube against the gunner's head, neck, spine and upper arms 219 -- red.
+const MORTAR_CARBINE_KEYS = 49;
+export const MORTAR_CARBINE_RESIDUE = 50;
+/**
+ * NAMED CEILINGS over the residue, read on these bytes at 49 instants (for the lead and the review):
+ *  - the loader in `fire`, 356: one key (0.067 s) as both his fists lift the round from his chest to the muzzle, his firing
+ *    upper arm passes through the stock of his slung carbine. The swing turns about the sling point at the stock, so no
+ *    swing within 60 deg (three axes) moves the stock out of that arm (the search misses by 74 mm there);
+ *  - `move` and `moveFire`, 75 / 111 / 179: the carbine at the low ready on the walk is the generic hold pass's (the
+ *    gunner's is slung, the other two held), the Rifle Squad's own. The same instrument reads the Rifle Squad's shipped
+ *    carbines at 438-634 on the walk and 352-555 in idle (inf_squad f0-f2), so the walk is that pass's, not this team's.
+ */
+const MORTAR_CARBINE_CEILING: Readonly<Record<string, number>> = {
+  'mtr_crew1 fire': 356,
+  'mtr_crew0 move': 75, 'mtr_crew0 moveFire': 75,
+  'mtr_crew1 move': 111, 'mtr_crew1 moveFire': 111,
+  'mtr_no3 move': 179, 'mtr_no3 moveFire': 179,
+};
 const MORTAR_TEAM_ROWS: readonly (readonly [string, readonly string[], string, RegExp, number?, number?])[] = [
-  ...(['mtr_crew0', 'mtr_crew1', 'mtr_no3'] as const).map((f) =>
-    [`${f}'s carbine vs his legs`, ['idle', 'fire', 'pinned', 'move', 'moveFire'], `${f}_weapon`, new RegExp(`^${f}_(thigh|shin|pelvis|hip)`)] as const),
+  ...(['mtr_crew0', 'mtr_crew1', 'mtr_no3'] as const).flatMap((f) => (['idle', 'fire', 'pinned', 'move', 'moveFire'] as const).map((c) =>
+    [`${f}'s carbine vs his body`, [c], `${f}_weapon`, new RegExp(`^${f}_(?!hand|forearm|weapon|round|tube|plate|bag)`),
+      MORTAR_CARBINE_KEYS, MORTAR_CARBINE_CEILING[`${f} ${c}`] ?? MORTAR_CARBINE_RESIDUE] as const)),
   ['the loader\'s round vs his trunk', ['fire'], 'mtr_crew1_round', /^mtr_crew1_(head|neck|spine|upperarm)/, MORTAR_ROUND_KEYS, MORTAR_LOADER_ROUND_CEILING],
   ['the bearer\'s round vs his trunk', ['fire'], 'mtr_no3_round', /^mtr_no3_(head|neck|spine|upperarm)/, MORTAR_ROUND_KEYS],
-  ['the carried tube vs the gunner\'s head and neck', ['move', 'moveFire'], 'mtr_crew0_tube', /^mtr_crew0_(head|neck)$/],
+  ['the carried tube vs the gunner\'s head, neck, trunk and arms', ['move', 'moveFire'], 'mtr_crew0_tube', /^mtr_crew0_(head|neck|spine|upperarm_[LR])$/],
   ['the mortar vs the dead crew', ['wreck'], 'prop', /^mtr_(crew0|crew1|no3)_(?!.*_(weapon|round|tube|plate|bag)$)/],
 ];
 
@@ -171,7 +195,7 @@ describe('the Mortar Team\'s carbines, rounds, carried tube and wrecked mortar s
         expect(r.samples, `${clip}: part samples`).toBeGreaterThan(100);
         expect(r.worstInside, `${clip}: ${label}: samples inside`).toBeLessThanOrEqual(ceiling ?? 0);
         // the ceiling's demotion: when the loader's round reads 0, delete MORTAR_LOADER_ROUND_CEILING
-        if (ceiling) expect(r.worstInside, `${label}: reads 0 now -- delete its ceiling`).toBeGreaterThan(0);
+        if (ceiling === MORTAR_LOADER_ROUND_CEILING) expect(r.worstInside, `${label}: reads 0 now -- delete its ceiling`).toBeGreaterThan(0);
       }, 120_000);
     }
   }

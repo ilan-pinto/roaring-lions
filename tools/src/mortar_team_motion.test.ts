@@ -186,6 +186,9 @@ describe('B4: the loader\'s firing fist closes on the boom monotonically', () =>
     let lo = Infinity, drift = 0;
     for (const x of d) { lo = Math.min(lo, x); drift = Math.max(drift, x - lo); }
     expect(drift * 1000, `fist to boom, mm, every 1/120 s: ${d.map((x) => (x * 1000).toFixed(0)).join(' ')}`).toBeLessThanOrEqual(10);
+    // ...and it is ON the boom: its centroid within 35 mm of the boom's (the round-2 review: the fist is about 80 mm across,
+    // so a closed fist reads 21-32 mm off the boom's centre)
+    expect(Math.max(...d) * 1000, 'fist to boom from the regrip, mm').toBeLessThanOrEqual(35);
   });
 });
 

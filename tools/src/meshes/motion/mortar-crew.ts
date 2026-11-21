@@ -125,7 +125,7 @@ export const HANG_TAIL_M = 0.02;
 /** The carried tube's stations in its own frame (breech on the origin, bore +X, metres): the support fist on the tube
  *  ahead of the shoulder, the firing fist on a folded bipod leg under it. */
 export const CARRY_TUBE_X = 0.74;
-export const CARRY_LEG_X = 0.5;
+export const CARRY_LEG_X = 0.62;
 /** The bag on the ground at the bearer's knee, in his own frame (forward, -, right), standing on its bottom: ahead of
  *  him and a little to his right, where both his hands reach into it (at his side, the support hand crossing his body
  *  to it stood 0.21 m short). */
@@ -150,24 +150,33 @@ export const PULL_BACK_M = 0.2;
 export const HOME_CLEAR_M = 0.3;
 /** The carried tube sits this far further out from the gunner's head than the gear seats it (metres, square to the tube):
  *  pitched up to 30 deg, its rear came past his helmet (39 samples in his head and neck; 2 at 0.04 m). */
-export const CARRY_OUT_M = 0.06;
+export const CARRY_OUT_M = 0.04;
 /** The loader's support fist between the drop and the hand-off: in his own frame, forward, height above the ground, out
  *  to its own side (metres). 0.72 m high is 400 mm under the muzzle. */
 export const SUPPORT_REST: V3 = [0.22, 0.72, 0.2];
 /** The carried tube's pitch in the world on the walk, degrees (the plan's Q10: 30; the review's B5 bar: 25 in every key).
  *  The tube rides the spine, so the walk's lean took 12-17 deg off the 30 it was seated at: each key turns it back up,
  *  about the point where it rests on the shoulder. */
-export const CARRY_WORLD_PITCH_DEG = 30;
+export const CARRY_WORLD_PITCH_DEG = 26;
 /** Where the carried tube rests on the shoulder, along it from its foot (metres): the gear's CARRY_BEHIND_M. */
 export const CARRY_REST_X = 0.4;
+/** The carried tube's clearance over the shoulder it rests on, metres, once lifted out of it. */
+export const CARRY_ON_M = 0.035;
 /** The slung carbine's swing (the review's B1: kneeling, the front thigh rose into the carbine hanging at its sculpted
  *  chest pose -- 798-2,594 samples inside the legs): each key, the carbine turns about its sling point (its highest point
  *  at rest) by the least swing -- about the man's forward axis (its low end out to the side) and his lateral axis (fore
  *  and aft), SWING_STEP_DEG apart up to SWING_MAX_DEG -- that leaves every sample of it SWING_CLEAR_M outside his legs
- *  (each thigh and shin a capsule of its own vertices' 90th-percentile radius), preferring the last key's swing. */
+ *  (each thigh and shin a capsule of its own vertices' 90th-percentile radius) and no deeper in his trunk than the sculpt
+ *  holds it, preferring the last key's swing; where none does, the one that misses least. */
 export const SWING_STEP_DEG = 5;
 export const SWING_MAX_DEG = 60;
 export const SWING_CLEAR_M = 0.012;
+/** ...and that leaves no sample of it more than this (metres) deeper in his trunk -- the spine and both upper arms, capsules
+ *  as the legs are -- than it sits at the sculpt (the round-2 review's R2-B1: clearing the legs alone drove the stocks into
+ *  the chests, 1,476-4,982 samples in pinned). */
+export const SWING_TRUNK_SLACK_M = 0.005;
+/** The most the swing turns between two keys, degrees an axis (30 Hz: 600 deg/s). */
+export const SWING_KEY_MAX_DEG = 20;
 /** How far (metres) a shoulder may slide toward a station out of reach: `crew-fire.ts`'s SHOULDER_REACH_M. */
 export const SHOULDER_REACH_M = 0.06;
 /** Where the hand-off happens: between the two men's seats, at this height. */
@@ -590,7 +599,8 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     const u = Math.max(0, Math.min(1, dot(sub(q, a), ab) / Math.max(1e-12, dot(ab, ab))));
     return len(sub(q, add(a, scale(ab, u))));
   };
-  interface Gun { pts: V3[]; pivot: V3; bind: Xf; legs: { a: Node; b: Node; r: number }[] }
+  interface Seg { a: Node; b: Node; r: number }
+  interface Gun { pts: V3[]; pivot: V3; bind: Xf; legs: Seg[]; trunk: Seg[]; d0: number[][] }
   const guns = new Map<Who, Gun>();
   for (const m of men.values()) {
     const all = verts.filter((v) => v.joint === m.weapon).map((v) => v.p);
@@ -604,10 +614,20 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
         legs.push({ a, b, r: ds[Math.floor(0.9 * (ds.length - 1))] });
       }
     }
-    guns.set(m.p, { pts, pivot, bind: rig.restWorld.get(m.weapon)!, legs });
+    // the trunk: the spine (spine to neck) and both upper arms (shoulder to elbow), each a capsule of its own vertices' 90th
+    // percentile radius; and how deep each carbine sample already sits in each at the sculpt (the open chest under the
+    // welded gun: the sculpt holds it against the vest)
+    const trunk: Seg[] = [];
+    for (const [a, b] of [[m.spine, m.neck], [m.support.upper, m.support.fore], [m.fire.upper, m.fire.fore]] as const) {
+      const A0 = rig.restWorld.get(a)!.t, B0 = rig.restWorld.get(b)!.t;
+      const ds = verts.filter((v) => v.joint === a).map((v) => segDist(v.p, A0, B0)).sort((x, y) => x - y);
+      trunk.push({ a, b, r: ds[Math.floor(0.9 * (ds.length - 1))] });
+    }
+    const d0 = trunk.map((sg) => pts.map((q) => sg.r - segDist(q, rig.restWorld.get(sg.a)!.t, rig.restWorld.get(sg.b)!.t)));
+    guns.set(m.p, { pts, pivot, bind: rig.restWorld.get(m.weapon)!, legs, trunk, d0 });
   }
-  const swingPrev = new Map<Who, [number, number]>();
-  const swingStats = new Map<string, { worst: number; maxDeg: number }>();
+  const swingPrev = new Map<Who, [number, number, number]>();
+  const swingStats = new Map<string, { worst: number; maxDeg: number; miss: number; step: number }>();
   /** The carbine slung (`slingIt`), then turned about its sling point clear of the legs; `held`: his two fists go with it,
    *  closed on it as the sculpt holds them (the bearer's huddle). Returns the clearance it found, metres. */
   const swingCarbine = (pose: Pose, m: Man, tag: string, held = false): number => {
@@ -622,40 +642,72 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     const o = own(pose, m);
     const fwd = qrot(o.r, [1, 0, 0]);
     const lat = qrot(o.r, [0, 0, 1]);
-    const rotAt = (a: number, b: number): Q => qmul(qaxis(fwd, deg(a)), qaxis(lat, deg(b)));
-    const clear = (q: Q): number => {
-      let worst = Infinity;
-      for (const p of pts) {
-        const r = add(pivot, qrot(q, sub(p, pivot)));
+    const rotAt = (a: number, b: number, c = 0): Q => qmul(qaxis(UP, deg(c)), qmul(qaxis(fwd, deg(a)), qaxis(lat, deg(b))));
+    const tsegs = g.trunk.map((l) => ({ a: w(l.a).t, b: w(l.b).t, r: l.r }));
+    // [leg clearance, the most any sample sits deeper in the trunk than it does at the sculpt]
+    const clear = (q: Q): [number, number] => {
+      let worst = Infinity, deeper = -Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const r = add(pivot, qrot(q, sub(pts[i], pivot)));
         for (const sg of segs) worst = Math.min(worst, segDist(r, sg.a, sg.b) - sg.r);
+        for (let k = 0; k < tsegs.length; k++) {
+          const d = tsegs[k].r - segDist(r, tsegs[k].a, tsegs[k].b);
+          deeper = Math.max(deeper, d - Math.max(0, g.d0[k][i]));
+        }
       }
-      return worst;
+      return [worst, deeper];
     };
-    const prev = swingPrev.get(m.p) ?? [0, 0];
+    const had = swingPrev.get(m.p);
+    const prev = had ?? [0, 0, 0];
+    // a running swing turns at most SWING_KEY_MAX_DEG a key in each axis (the carbine does not flip between keys)
+    const near = (a: number, b: number, c: number): boolean =>
+      !had || (Math.abs(a - prev[0]) <= SWING_KEY_MAX_DEG && Math.abs(b - prev[1]) <= SWING_KEY_MAX_DEG && Math.abs(c - prev[2]) <= SWING_KEY_MAX_DEG);
     const cands: [number, number, number][] = [];
     for (let a = -SWING_MAX_DEG; a <= SWING_MAX_DEG; a += SWING_STEP_DEG) {
       for (let b = -SWING_MAX_DEG; b <= SWING_MAX_DEG; b += SWING_STEP_DEG) {
+        if (!near(a, b, prev[2])) continue;
         cands.push([a, b, Math.abs(a) + Math.abs(b) + 0.5 * (Math.abs(a - prev[0]) + Math.abs(b - prev[1]))]);
       }
     }
     cands.sort((x, y) => x[2] - y[2]);
-    let pick: [number, number] = [0, 0];
+    let pick: [number, number] = [prev[0], prev[1]];
+    let yaw = prev[2];
     let got = -Infinity;
+    let bestMiss = Infinity;
     for (const [a, b] of cands) {
-      const c = clear(rotAt(a, b));
-      if (c > got) { got = c; pick = [a, b]; }
-      if (c >= SWING_CLEAR_M) break;
+      const [c, deeper] = clear(rotAt(a, b, prev[2]));
+      const miss = Math.max(0, SWING_CLEAR_M - c) + Math.max(0, deeper - SWING_TRUNK_SLACK_M);
+      if (miss < bestMiss) { bestMiss = miss; got = c; pick = [a, b]; yaw = prev[2]; }
+      if (miss === 0) break;
     }
-    swingPrev.set(m.p, pick);
-    const q = rotAt(pick[0], pick[1]);
+    if (bestMiss > 0) {
+      // where no swing in the two pendulum axes clears, the carbine also turns about the vertical through its sling point
+      // (round it, to his side), coarser
+      for (let cz = -SWING_MAX_DEG; cz <= SWING_MAX_DEG && bestMiss > 0; cz += 2 * SWING_STEP_DEG) {
+        if (cz === 0) continue;
+        for (let a = -SWING_MAX_DEG; a <= SWING_MAX_DEG; a += 2 * SWING_STEP_DEG) {
+          for (let b = -SWING_MAX_DEG; b <= SWING_MAX_DEG; b += 2 * SWING_STEP_DEG) {
+            if (!near(a, b, cz)) continue;
+            const [c, deeper] = clear(rotAt(a, b, cz));
+            const miss = Math.max(0, SWING_CLEAR_M - c) + Math.max(0, deeper - SWING_TRUNK_SLACK_M);
+            if (miss < bestMiss - 1e-9) { bestMiss = miss; got = c; pick = [a, b]; yaw = cz; }
+          }
+        }
+      }
+    }
+    swingPrev.set(m.p, [pick[0], pick[1], yaw]);
+    const q = rotAt(pick[0], pick[1], yaw);
     const Wn: Xf = { t: add(pivot, qrot(q, sub(W0.t, pivot))), r: qnorm(qmul(q, W0.r)), s: W0.s };
     pose.set(m.weapon, rig.localFor(m.weapon, Wn, pose));
     if (held) {
       const delta = compose(Wn, invert(g.bind));
       for (const h of [m.support, m.fire]) placeHand(rig, pose, h.st, delta, h.st.restPole ?? [-0.2, -1, 0]);
     }
-    const st = swingStats.get(`${tag} ${m.p}`) ?? { worst: Infinity, maxDeg: 0 };
-    swingStats.set(`${tag} ${m.p}`, { worst: Math.min(st.worst, got), maxDeg: Math.max(st.maxDeg, Math.hypot(pick[0], pick[1])) });
+    const st = swingStats.get(`${tag} ${m.p}`) ?? { worst: Infinity, maxDeg: 0, miss: 0, step: 0 };
+    swingStats.set(`${tag} ${m.p}`, {
+      worst: Math.min(st.worst, got), maxDeg: Math.max(st.maxDeg, Math.hypot(pick[0], pick[1])), miss: Math.max(st.miss, bestMiss),
+      step: had ? Math.max(st.step, Math.max(Math.abs(pick[0] - prev[0]), Math.abs(pick[1] - prev[1]), Math.abs(yaw - prev[2]))) : st.step,
+    });
     return got;
   };
   const chestRound = (pose: Pose, m: Man): Xf => {
@@ -690,9 +742,10 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   // ---- the gunner at the gun (idle, fire, pinned) ---------------------------
   const gunnerAtGun = (pose: Pose, fresh: boolean, tag: string): void => {
     const m = men.get(G)!;
-    swingCarbine(pose, m, tag);
     note(`${tag} ${G} support`, grip(pose, m.support, collar, fresh));
     note(`${tag} ${G} fire`, grip(pose, m.fire, crank, fresh));
+    // the swing reads his arms where the hands put them (swung first, it read the arms of the clip it was built on)
+    swingCarbine(pose, m, tag);
   };
 
   // ---- idle ----------------------------------------------------------------
@@ -715,11 +768,11 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     gunnerAtGun(pose, fi === 0, 'idle');
     for (const p of [A, B] as const) {
       const m = men.get(p)!;
-      swingCarbine(pose, m, 'idle');
       const rm = chestRound(pose, m);
       place(pose, `${p}_round`, rm);
       note(`idle ${p} support`, grip(pose, m.support, roundStation(rm, p === A ? ROUND_STATION.bodyHigh : ROUND_STATION.bodyLow), fi === 0));
       note(`idle ${p} fire`, grip(pose, m.fire, roundStation(rm, ROUND_STATION.boom), fi === 0));
+      swingCarbine(pose, m, 'idle');
     }
     atRest(pose, 'set');
     hide(pose, 'carry');
@@ -759,7 +812,8 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     { hand: () => men.get(A)!.support, from: idxAtOrAfter(T.pull), to: idxAtOrAfter(T.freeA), via: true },
     { hand: () => men.get(A)!.support, from: idxAtOrAfter(T.freeA), to: idxAtOrBefore(T.reach), via: true },
     { hand: () => men.get(A)!.support, from: idxAtOrBefore(T.reach), to: idxAtOrAfter(T.meet) },
-    { hand: () => men.get(A)!.fire, from: idxAtOrBefore(T.drop), to: idxAtOrAfter(T.freeA), via: true },
+    { hand: () => men.get(A)!.fire, from: idxAtOrBefore(T.drop), to: idxAtOrAfter(T.pull), via: true },
+    { hand: () => men.get(A)!.fire, from: idxAtOrAfter(T.pull), to: idxAtOrAfter(T.freeA), via: true },
     { hand: () => men.get(A)!.fire, from: idxAtOrAfter(T.freeA), to: idxAtOrBefore(T.reach), via: true },
     { hand: () => men.get(A)!.fire, from: idxAtOrBefore(T.reach), to: idxAtOrAfter(T.regrip) },
 
@@ -828,8 +882,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     }
     const withSpine = (m: Man, x0: Xf, s0: Xf): Xf => compose(compose(rig.worldOf(m.spine, pose), invert(s0)), x0);
     gunnerAtGun(pose, fi === 0, 'fire');
-    swingCarbine(pose, mA, 'fire');
-    swingCarbine(pose, mB, 'fire');
+
     // the assistant gunner's round: chest -> hang -> into the tube; hidden; the next one from the bearer; to the chest
     const chestA = withSpine(mA, chest0.A, spine0.A);
     // the hang: the round's +Y (its nose) up the tube's axis, its tail HANG_TAIL_M over the muzzle
@@ -894,7 +947,6 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       sA = onA(ROUND_STATION.bodyHigh)!;
       fA = onA(ROUND_STATION.boom)!;
     } else if (t <= T.freeA) {
-      const u = smoothstep((t - T.drop) / (T.freeA - T.drop));
       const lastS = roundStation(hangXf, ROUND_STATION.bodyHigh);
       const lastF = roundStation(hangXf, ROUND_STATION.boom);
       // the support fist first draws back toward him off the muzzle (PULL_BACK_M, level), then goes down to his side: slerped
@@ -903,7 +955,9 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       const back = norm([oNow.t[0] - lastS.point[0], 0, oNow.t[2] - lastS.point[2]]);
       const pull: Station = { ...lastS, point: add(lastS.point, scale(back, PULL_BACK_M)) };
       sA = t <= T.pull ? blend(lastS, pull, smoothstep((t - T.drop) / (T.pull - T.drop))) : blend(pull, freeA.support, smoothstep((t - T.pull) / (T.freeA - T.pull)));
-      fA = blend(lastF, freeA.fire, u);
+      // ...and so does his firing fist (straight from the boom to his thigh it went through the tube: 179 samples at 0.167 s)
+      const pullF: Station = { ...lastF, point: add(lastF.point, scale(back, PULL_BACK_M)) };
+      fA = t <= T.pull ? blend(lastF, pullF, smoothstep((t - T.drop) / (T.pull - T.drop))) : blend(pullF, freeA.fire, smoothstep((t - T.pull) / (T.freeA - T.pull)));
     } else if (t < T.reach) {
       sA = freeA.support;
       fA = freeA.fire;
@@ -939,6 +993,8 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     const endB = t >= T.bag + 0.05 ? fireStart : null;
     note(`fire ${B} support`, firmGrip(pose, mB.support, sB, fi, fi === 0, endB?.get(mB.support)));
     note(`fire ${B} fire`, firmGrip(pose, mB.fire, fB, fi, fi === 0, endB?.get(mB.fire)));
+    swingCarbine(pose, mA, 'fire');
+    swingCarbine(pose, mB, 'fire');
     if (fi === 0) for (const h of [mA.support, mA.fire, mB.support, mB.fire]) fireStart.set(h, { theta: h.theta, sign: h.sign });
     atRest(pose, 'set');
     hide(pose, 'carry');
@@ -968,6 +1024,21 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   const moveTracks = tracksOf(move);
   const [m0, m1] = clipRange(moveTracks);
   const moveTimes = Array.from(new Set([...moveTracks.values()].flatMap((tr) => Array.from(tr.times)))).sort((a, b) => a - b);
+  const carryPts = (() => {
+    const all = verts.filter((v) => v.joint === bone('carry')).map((v) => v.p);
+    return all.filter((_, i) => i % Math.max(1, Math.floor(all.length / 400)) === 0);
+  })();
+  let carryLift = 0;
+  // the gunner's upper arms, and his neck and helmet, as capsules of their vertices' FULL radius (99th percentile: the
+  // deltoid the tube rests on; at the 90th the tube still sat 181 samples into his carrying arm)
+  const shoulderCaps = (() => {
+    const g = men.get(G)!;
+    return [[g.support.upper, g.support.fore], [g.fire.upper, g.fire.fore], [g.neck, g.head]].map(([a, b]) => {
+      const A0 = rig.restWorld.get(a)!.t, B0 = rig.restWorld.get(b)!.t;
+      const ds = verts.filter((v) => v.joint === a).map((v) => segDist(v.p, A0, B0)).sort((x, y) => x - y);
+      return { a, b, r: ds[Math.floor(0.99 * (ds.length - 1))] };
+    });
+  })();
   const movePoses = moveTimes.map((t, fi) => {
     clock = t;
     setHoldDt(fi === 0 ? null : (m1 - m0) / Math.max(1, moveTimes.length - 1));
@@ -991,7 +1062,19 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
       const off = sub(pivot, head);
       const outv = norm(sub([off[0], 0, off[2]], scale(norm([want[0], 0, want[2]]), dot([off[0], 0, off[2]], norm([want[0], 0, want[2]])))));
       const shift = scale(outv, CARRY_OUT_M);
-      pose.set(b, { ...rig.localFor(b, { t: add(add(pivot, qrot(q, sub(cw0.t, pivot))), shift), r: qnorm(qmul(q, cw0.r)), s: cw0.s }, pose), s: 1 });
+      const placed: Xf = { t: add(add(pivot, qrot(q, sub(cw0.t, pivot))), shift), r: qnorm(qmul(q, cw0.r)), s: cw0.s };
+      // ...and ON the shoulder, not in it: lifted until no sample of it is inside either upper arm (each a capsule of its
+      // own vertices, as the carbine's trunk), plus CARRY_ON_M (the round-2 review's R2-B2: 177 samples in the carrying arm)
+      const toNow = compose(placed, invert(rig.restWorld.get(b)!));
+      const w = rig.worlds(pose);
+      let sink = 0;
+      for (const q0 of carryPts) {
+        const pt = add(toNow.t, scale(qrot(toNow.r, q0), toNow.s));
+        for (const sg of shoulderCaps) sink = Math.max(sink, sg.r - segDist(pt, w(sg.a).t, w(sg.b).t));
+      }
+      if (sink > 0) placed.t[1] += sink + CARRY_ON_M;
+      carryLift = Math.max(carryLift, sink > 0 ? sink + CARRY_ON_M : 0);
+      pose.set(b, { ...rig.localFor(b, placed, pose), s: 1 });
     }
     const cw = rig.worldOf(bone('carry'), pose);
     const model = compose(compose(cw, invert(rig.restWorld.get(bone('carry'))!)), restXf(mx.rest.carry));
@@ -1006,6 +1089,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   });
   setHoldDt(null);
   movePoses[movePoses.length - 1] = new Map(movePoses[0]);
+  lines.push(`mortar move: the carried tube lifted at most ${(carryLift * 1000).toFixed(0)} mm onto the shoulder`);
   lines.push(`mortar move: ${moveTimes.length} keys; the gunner's worst wrist stretch ${(stats.stretch * 1000).toFixed(1)} mm (${stats.where})`);
   const moveStretch = stats.stretch;
 
@@ -1023,7 +1107,6 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     }
     gunnerAtGun(pose, fi === 0, 'pinned');
     const mA = men.get(A)!;
-    swingCarbine(pose, mA, 'pinned');
     // the bearer folded over his carbine, held in both fists as the sculpt holds it, swung clear of his folded legs
     swingCarbine(pose, men.get(B)!, 'pinned', true);
     // the round to his chest, under the fold: turned down with his spine, about its base
@@ -1034,6 +1117,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
     place(pose, `${A}_round`, rm);
     note(`pinned ${A} support`, grip(pose, mA.support, roundStation(rm, ROUND_STATION.bodyHigh), fi === 0));
     note(`pinned ${A} fire`, grip(pose, mA.fire, roundStation(rm, ROUND_STATION.boom), fi === 0));
+    swingCarbine(pose, mA, 'pinned');
     // the bearer keeps his carbine (the huddle's), its muzzle at the ground with the fold; his round in the bag
     hide(pose, `${B}_round`);
     atRest(pose, 'set');
@@ -1048,7 +1132,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   lines.push(`mortar pinned: ${idleTimes.length} keys; worst wrist stretch ${(stats.stretch * 1000).toFixed(1)} mm (${stats.where})`);
   const pinnedStretch = stats.stretch;
 
-  lines.push(`mortar carbines swung clear of the legs (least clearance, largest swing): ${[...swingStats].map(([k, v]) => `${k} ${(v.worst * 1000).toFixed(0)} mm ${v.maxDeg.toFixed(0)} deg`).join(', ')}`);
+  lines.push(`mortar carbines swung clear of the legs (least clearance, largest swing): ${[...swingStats].map(([k, v]) => `${k} ${(v.worst * 1000).toFixed(0)} mm ${v.maxDeg.toFixed(0)} deg (step ${v.step.toFixed(0)}, miss ${(v.miss * 1000).toFixed(0)} mm)`).join(', ')}`);
   const worst = Math.max(idleStretch, fireStretch, moveStretch, pinnedStretch);
   lines.push(`mortar wrist stretch by hand: ${[...byTag].filter(([, v]) => v > 0.002).map(([k, v]) => `${k} ${(v * 1000).toFixed(0)} mm at ${byAt.get(k)!.toFixed(2)} s`).join(', ')}`);
   if (worst > MAX_WRIST_STRETCH_M && !process.env.RL_MORTAR_DRAFT) {
