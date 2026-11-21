@@ -1,5 +1,13 @@
 # The Long Ground, remaining nine missions: design chain hand-off and lead decisions (GH-1396)
 
+## LEAD RULING, 22 Nov 2026 (recorded)
+
+Act IV is **APPROVED in full**: the designs for Khan Rafid IV, Jurf Nadi I to IV and Mina Sahil I to IV, each against its recommended options below.
+- **(a)** The campaign-length bar is restated as **5.5 designed hours, with tester hours beside it** (decision 0, option 1).
+- **(b)** `validate_world` rule (c) is relaxed for town gates (X-1, G-14): the narrowest change, tested and falsified (a town may name a mission of a later region unless that ground waits on the town, through any chain of town gates and region unlocks).
+- **(c)** `NAMED_EXCEPTIONS` for Jurf Nadi I to III (X-5).
+Next: the missions are built one town per PR into `dev`, by the mission-author and playtest agents, under the contract of `docs/campaign/README.md`. Any new unit or art need goes in a staged manifest for the lead first (no Meshy, no renders).
+
 Docs only. No mission JSON, map JSON or code exists for any of these nine missions, and none is authored until the lead signs a town's design. Each town has a Mission Design Document, a Narrative Trigger Sheet and a Level Script, written in the lead's authoring order (L-15: Khan Rafid IV, Jurf Nadi, Mina Sahil). Every line in every sheet is written against the RECOMMENDED option of each open decision below and carries a "rests on" marker, so a decision other than the recommended one names the lines it rewrites.
 
 | Town | Missions | Design | Narrative | Level script |
