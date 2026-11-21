@@ -27,6 +27,8 @@ describe('HDR_GAINS', () => {
       grenadeGlint: 0.4,
       hostileStreakMax: 12,
       duskTeamRing: 1.8,
+      // GH-1361 (lead ruling D5): the sun-glint lobe's gain.
+      sunGlint: 2,
     });
   });
   it('is frozen', () => {

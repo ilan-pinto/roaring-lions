@@ -144,7 +144,8 @@ describe('a figure template built with the dusk table', () => {
     expect(t.materials).toHaveLength(3);
     for (const m of t.materials) expect(rimFlavourOf(m) === 'dusk' && hasHook(m)).toBe(true);
     const plain = buildMeshUnitTemplate(figure(), faction, 'x.glb', false, undefined, undefined, SURFACE_PARAMS);
-    for (const m of plain.materials) expect(hasHook(m)).toBe(false);
+    // No RIM hook on the shipped table. (Not "no hook at all": GH-1361's glint clones on glass and gunmetal carry their own.)
+    for (const m of plain.materials) expect(m.customProgramCacheKey().includes('rl-unit-rain-rim')).toBe(false);
     for (const m of [...t.materials, ...plain.materials]) m.dispose();
   });
 });

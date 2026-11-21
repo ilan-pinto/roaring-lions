@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "754d917c3e0e21d09c1540038eedf2860bce7b572e7f6d0e0d289156285e8801"
+      "sha256": "233215279671dee15ff400abcb3e7eb244533628dc3eb9d99de23161a712335c"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "ce18560bc953aec9d5bb6df6e6a58ae8b7ae67d88550e57a0e943db7cac508e2"
+      "sha256": "87e4c141b3859717260b7c8e899a9e1deda1b0c97cf7b68377bc2a1022a74403"
     },
     "fogged": {
       "tick": 140,
