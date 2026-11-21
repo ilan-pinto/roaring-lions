@@ -82,4 +82,9 @@ describe('topFloorLevel: where the top occupied floor stands (the garrison roof 
   it('the kept wall above a floor stays under the next slab', () => {
     expect(keptWallAbove(1.68, 2.3)).toBeCloseTo(2.3 - 1.68 - CUT_RIM_MARGIN_TILES, 5);
   });
+  it('modelled: true where the mesh has a slab at the top floor (the house), false on the fallback (the apartment deck, a lone roof)', () => {
+    expect(topFloorLevel(house, null, 0, 2).modelled).toBe(true);
+    expect(topFloorLevel([...slab(6.48, 5, 5, true), ...slab(6.52, 5, 5, false)], null, 0, 3).modelled).toBe(false);
+    expect(topFloorLevel(house, null, 0, 1).modelled).toBe(true);
+  });
 });

@@ -585,6 +585,8 @@ import {
   footprintDistance,
   garrisonCutKey,
   garrisonCutRadius,
+  GARRISON_FLOOR_INSET_TILES,
+  GARRISON_FLOOR_THICKNESS_TILES,
   garrisonStations,
   writeCutVolumes,
   type CutTrigger,
@@ -2888,7 +2890,10 @@ export class ThreeRenderer implements Renderer {
   /** GH-1225 rim: the wall a cut keeps, per STRUCTURE (its plot's fit scales the clone and its slab), measured once (`keptWallOf`). */
   private readonly keptWallByStructure = new Map<number, { root: THREE.Object3D; kept: number }>();
   /** The top occupied floor of a multi-floor garrisoned building: its floor height and the wall a cut keeps above it (`topFloorOf`). */
-  private readonly topFloorByStructure = new Map<number, { root: THREE.Object3D; floor: number; kept: number }>();
+  private readonly topFloorByStructure = new Map<number, { root: THREE.Object3D; floor: number; kept: number; modelled: boolean }>();
+  /** Garrison floor caps: a slab under the troops of a cut building whose mesh models no floor at the top-floor height. Scene children, never clone children (the cut skin would re-skin them). */
+  private readonly garrisonFloors = new Map<number, THREE.Mesh>();
+  private readonly garrisonFloorGroup = new THREE.Group();
   /** World Y lift of each garrisoned unit drawn in a CUT building: its top floor (`placeGarrisonStations`). Empty when nothing is cut. */
   private readonly garrisonStationLift = new Map<number, number>();
   private readonly cutTriggers: CutTrigger[] = [];
@@ -4600,6 +4605,7 @@ export class ThreeRenderer implements Renderer {
     this.keptWallByStructure.clear();
     this.topFloorByStructure.clear();
     this.garrisonStationLift.clear();
+    this.syncGarrisonFloors(new Set());
     this.cutaway.clear();
     this.garrisonStationAt.clear();
     this.garrisonCutTriggers = [];
@@ -6082,6 +6088,7 @@ export class ThreeRenderer implements Renderer {
     // GH-1197 P2: the debris pool is a one-off effect, not ground: the minimap never photographs a flying chunk.
     // Its GROUP is hidden, so the pool's own per-mesh `visible` (its live window) is left alone.
     const debrisWasVisible = this.debris?.group.visible ?? false;
+    const garrisonFloorsWereVisible = this.garrisonFloorGroup.visible;
     const restore = (): void => {
       this.setDebugLayerVisible('overlays', overlaysWereVisible);
       overlayObjects.forEach((o, k) => (o.visible = overlayObjectsWere[k] ?? o.visible));
@@ -6089,6 +6096,7 @@ export class ThreeRenderer implements Renderer {
       if (this.rain !== null) this.rain.mesh.visible = rainWasVisible;
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = cutsWere;
       if (this.debris !== null) this.debris.group.visible = debrisWasVisible;
+      this.garrisonFloorGroup.visible = garrisonFloorsWereVisible;
     };
     try {
       this.setDebugLayerVisible('units', false);
@@ -6096,6 +6104,7 @@ export class ThreeRenderer implements Renderer {
       if (this.rain !== null) this.rain.mesh.visible = false;
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = 0;
       if (this.debris !== null) this.debris.group.visible = false;
+      this.garrisonFloorGroup.visible = false;
       this.fitShadowToMap();
     } catch (err) {
       restore();
@@ -12395,6 +12404,7 @@ export class ThreeRenderer implements Renderer {
     if (triggers.length === 0 && this.cutaway.size === 0 && this.buildingCuts.size === 0) {
       this.garrisonStationAt.clear();
       this.garrisonStationLift.clear();
+      this.syncGarrisonFloors(new Set());
       return;
     }
     this.cutaway.step(triggers, this.frameDtMs(dtMs));
@@ -12478,7 +12488,11 @@ export class ThreeRenderer implements Renderer {
   private placeGarrisonStations(): void {
     this.garrisonStationAt.clear();
     this.garrisonStationLift.clear();
-    if (this.buildingCuts.size === 0) return;
+    const capped = new Set<number>();
+    if (this.buildingCuts.size === 0) {
+      this.syncGarrisonFloors(capped);
+      return;
+    }
     const st = this.sim.state;
     const ss = this.sim.structures;
     const n = this.snapshottedCount;
@@ -12500,7 +12514,53 @@ export class ThreeRenderer implements Renderer {
       this.garrisonStationAt.set(i, [pts[2 * at], pts[2 * at + 1]]);
       const root = this.buildingMeshIdleEntities.get(s);
       const lift = root === undefined ? 0 : this.topFloorOf(s, root).floor;
-      if (lift > 0) this.garrisonStationLift.set(i, lift);
+      if (lift > 0) {
+        this.garrisonStationLift.set(i, lift);
+        if (root !== undefined && !this.topFloorOf(s, root).modelled) capped.add(s);
+      }
+    }
+    this.syncGarrisonFloors(capped);
+  }
+
+  /**
+   * Garrison floor caps: one slab under the troops of each building in `want` (cut, garrisoned above the ground, and its mesh has no
+   * slab at the top-floor height), covering the footprint inside the walls; gone the frame the building is uncut or empties. The
+   * colour is the type's section-cap tone (palette keys through `cutColorsFor`). Out of shadow casting and AO; the minimap hides the group.
+   */
+  private syncGarrisonFloors(want: ReadonlySet<number>): void {
+    for (const [s, mesh] of this.garrisonFloors) {
+      if (want.has(s) && mesh.userData.rlRoot === this.buildingMeshIdleEntities.get(s)) continue;
+      this.garrisonFloorGroup.remove(mesh);
+      (mesh.material as THREE.Material).dispose();
+      this.garrisonFloors.delete(s);
+    }
+    if (want.size === 0) return;
+    if (this.garrisonFloorGroup.parent === null) this.scene.add(this.garrisonFloorGroup);
+    const ss = this.sim.structures;
+    for (const s of want) {
+      if (this.garrisonFloors.has(s)) continue;
+      const root = this.buildingMeshIdleEntities.get(s);
+      if (root === undefined) continue;
+      const inset = GARRISON_FLOOR_INSET_TILES;
+      const w = ss.maxX[s] + 1 - ss.minX[s] - 2 * inset;
+      const d = ss.maxY[s] + 1 - ss.minY[s] - 2 * inset;
+      if (!(w > 0 && d > 0)) continue;
+      const cx = (ss.minX[s] + ss.maxX[s] + 1) / 2;
+      const cz = (ss.minY[s] + ss.maxY[s] + 1) / 2;
+      const type = this.sim.structureTypes[ss.typeIdx[s]];
+      const material = new THREE.MeshStandardMaterial({ color: cutColorsFor(type.color).cap, roughness: 1, metalness: 0 });
+      const thick = GARRISON_FLOOR_THICKNESS_TILES;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+      mesh.scale.set(w, thick, d);
+      const ground = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz);
+      // The slab's TOP face is the station height, so the figures' feet stand on it.
+      mesh.position.set(cx, ground + this.topFloorOf(s, root).floor - thick / 2, cz);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.userData.rlAoExempt = true;
+      mesh.userData.rlRoot = root;
+      this.garrisonFloorGroup.add(mesh);
+      this.garrisonFloors.set(s, mesh);
     }
   }
 
@@ -12581,14 +12641,14 @@ export class ThreeRenderer implements Renderer {
    * `eyeLift`): `floor` is its height over the clone's ground and `kept` the wall a cut keeps above it. One floor: floor 0 and
    * the unchanged `keptWallOf`. Memoised per clone, like the rim.
    */
-  private topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number } {
+  private topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number; modelled: boolean } {
     const floors = this.sim.structureTypes[this.sim.structures.typeIdx[s]].floors;
-    if (floors <= 1) return { floor: 0, kept: this.keptWallOf(s, root) };
+    if (floors <= 1) return { floor: 0, kept: this.keptWallOf(s, root), modelled: true };
     const known = this.topFloorByStructure.get(s);
     if (known !== undefined && known.root === root) return known;
     const { chunks, tri } = this.worldGeometryOf(root);
     const lv = topFloorLevel(chunks, tri, root.position.y, floors);
-    const e = { root, floor: lv.floor, kept: keptWallAbove(lv.floor, lv.ceiling) };
+    const e = { root, floor: lv.floor, kept: keptWallAbove(lv.floor, lv.ceiling), modelled: lv.modelled };
     this.topFloorByStructure.set(s, e);
     return e;
   }

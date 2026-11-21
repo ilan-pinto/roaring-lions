@@ -62,6 +62,7 @@ interface Private {
   buildingMeshIdleTemplates: Map<string, BuildingMeshTemplate>;
   garrisonStationAt: Map<number, [number, number]>;
   cutVolumes: { yCut: number; yTop: number }[];
+  garrisonFloors: Map<number, THREE.Mesh>;
   fog: Uint8Array;
   updateBuildingMeshes(): void;
   updateCutaway(alpha: number, dtMs: number): void;
@@ -166,5 +167,37 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
     }
     expect(three.yCut).toBeGreaterThanOrEqual(two.yCut); // the fixture's roof is only 2 t up, so both press against it
     expect(two.yCut).toBeGreaterThan(one.yCut);
+  }, 120_000);
+
+  // The garrison floor cap: a slab at the station height under the troops where the mesh models no floor there.
+  // Falsify: never add to `capped` in `placeGarrisonStations` (or force `modelled` true) and the 2- and 3-floor rows go red.
+  const floorTop = (m: THREE.Mesh): number => m.position.y + m.scale.y / 2;
+  it('floors 2 and 3: a floor cap stands at the figure\'s feet; floors 1 has none', async () => {
+    for (const floors of [2, 3]) {
+      const { priv, id, frames } = await setUp(0, floors);
+      const p = frames(30);
+      expect(priv.garrisonFloors.size, `floors ${floors}`).toBe(1);
+      const cap = [...priv.garrisonFloors.values()][0];
+      expect(floorTop(cap)).toBeCloseTo(p.y, 5);
+      expect(priv.meshUnitEntities.get(id)!.root.position.y).toBeGreaterThan(0.5);
+      // the cap covers the whole station grid: footprint [5, 7] x [5, 7], so it spans more than the stations' inset box
+      expect(cap.scale.x).toBeGreaterThan(1);
+      expect(cap.scale.z).toBeGreaterThan(1);
+    }
+    const one = await setUp(0, 1);
+    one.frames(30);
+    expect(one.priv.garrisonFloors.size).toBe(0);
+  }, 120_000);
+  it('an uncut building has no floor cap: a fogged enemy garrison, and the cap goes when the cut closes', async () => {
+    const fogged = await setUp(1, 3);
+    fogged.frames(30);
+    expect(fogged.renderer.cutawayCount()).toBe(0);
+    expect(fogged.priv.garrisonFloors.size).toBe(0);
+    const own = await setUp(0, 3);
+    own.frames(30);
+    expect(own.priv.garrisonFloors.size).toBe(1);
+    own.sim.state.garrisonedIn[own.id] = -1;
+    own.frames(120);
+    expect(own.priv.garrisonFloors.size).toBe(0);
   }, 120_000);
 });

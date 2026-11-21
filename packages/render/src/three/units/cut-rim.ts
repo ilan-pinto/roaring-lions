@@ -86,9 +86,10 @@ export const SLAB_CLUSTER_GAP_TILES = 0.2;
  * puts a garrison's eye `floors - 1` levels up (`eyeLift`); the cut must show that floor, not the ground storey. `floor` is the
  * height (tiles over `baseY`) of the upper face of the (floors-1)th interior slab when the mesh models that many; a mesh that
  * models fewer (the apartment ships only its roof deck) falls back to `(floors-1)/floors` of the lowest roof-ish surface.
+ * `modelled` is false on that fallback: the mesh has no slab at `floor`, so the renderer draws a floor cap there.
  * `ceiling` is the next slab's underside above that floor (`Infinity`: none), so the rim can stay under it. One floor: `{0, lowest slab}`.
  */
-export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number, floors: number): { floor: number; ceiling: number } {
+export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number, floors: number): { floor: number; ceiling: number; modelled: boolean } {
   const { heights, top } = slabHeights(positions, index, baseY);
   const slabs: { bottom: number; top: number }[] = [];
   for (const h of heights) {
@@ -96,18 +97,19 @@ export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<num
     if (last !== undefined && h - last.top <= SLAB_CLUSTER_GAP_TILES) last.top = h;
     else slabs.push({ bottom: h, top: h });
   }
-  if (floors <= 1) return { floor: 0, ceiling: slabs.length > 0 ? slabs[0].bottom : Infinity };
+  if (floors <= 1) return { floor: 0, ceiling: slabs.length > 0 ? slabs[0].bottom : Infinity, modelled: true };
   // The highest slab is the roof deck, never an interior floor (an apartment's lone deck is its roof).
   const interior = slabs.slice(0, -1);
   let floor: number;
-  if (interior.length >= floors - 1) {
+  const modelled = interior.length >= floors - 1;
+  if (modelled) {
     floor = interior[floors - 2].top;
   } else {
     const roof = slabs.length > 0 ? slabs[slabs.length - 1].bottom : top;
     floor = ((floors - 1) / floors) * (Number.isFinite(roof) && roof > 0 ? roof : top);
   }
   const above = slabs.find((s) => s.bottom > floor + SLAB_CLUSTER_GAP_TILES);
-  return { floor, ceiling: above !== undefined ? above.bottom : Infinity };
+  return { floor, ceiling: above !== undefined ? above.bottom : Infinity, modelled };
 }
 
 /** The wall a cut keeps for a type whose lowest slab is `slabBottom` (`Infinity`: none): never over
