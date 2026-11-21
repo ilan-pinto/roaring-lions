@@ -54,9 +54,6 @@ export const CUT_ROOF_FALLBACK_TILES = 2;
 export const CUT_GARRISON_MARGIN_TILES = 0.25;
 /** A garrison's figures stand at stations inside the footprint inset by this, tiles (slice 2). */
 export const CUT_STATION_INSET_TILES = 0.3;
-/** The garrison floor cap (`ThreeRenderer.syncGarrisonFloors`): inset from the drawn footprint per side, and its thickness, tiles. */
-export const GARRISON_FLOOR_INSET_TILES = 0.2;
-export const GARRISON_FLOOR_THICKNESS_TILES = 0.06;
 
 /** The radius R of a garrison's volume over the footprint [minX, maxX + 1] x [minY, maxY + 1]: its half-diagonal plus
  *  `CUT_GARRISON_MARGIN_TILES`, so the whole drawn footprint is cut. */

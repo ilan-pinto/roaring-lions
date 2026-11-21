@@ -78,6 +78,11 @@ function slabHeights(positions: ArrayLike<number>, index: ArrayLike<number> | nu
   return { heights, top };
 }
 
+/** The garrison floor cap (`ThreeRenderer.syncGarrisonFloors`): inset from the drawn footprint per side, and its thickness, tiles.
+ *  Here, not in building-cutaway.ts: that file is the roof cut's GLSL twin row (`TWINS`), and these are no shader values. */
+export const GARRISON_FLOOR_INSET_TILES = 0.2;
+export const GARRISON_FLOOR_THICKNESS_TILES = 0.06;
+
 /** Slab heights this close are one slab (its underside and its upper face), tiles. */
 export const SLAB_CLUSTER_GAP_TILES = 0.2;
 

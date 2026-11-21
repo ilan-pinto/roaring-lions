@@ -575,7 +575,7 @@ import {
 import { conformHull, type HullConform, type HullConformInput } from './units/vehicle-conform';
 import { vehicleWeightParamsFor } from './units/vehicle-weight-params';
 import { footprintCentre } from './units/footprint';
-import { keptWallAbove, keptWallHeight, lowestSlabBottom, topFloorLevel } from './units/cut-rim';
+import { GARRISON_FLOOR_INSET_TILES, GARRISON_FLOOR_THICKNESS_TILES, keptWallAbove, keptWallHeight, lowestSlabBottom, topFloorLevel } from './units/cut-rim';
 import {
   CUT_BAND_TILES,
   CUT_HEIGHT_TILES,
@@ -586,8 +586,6 @@ import {
   footprintDistance,
   garrisonCutKey,
   garrisonCutRadius,
-  GARRISON_FLOOR_INSET_TILES,
-  GARRISON_FLOOR_THICKNESS_TILES,
   garrisonStations,
   writeCutVolumes,
   type CutTrigger,
