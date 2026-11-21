@@ -11,7 +11,7 @@
 //   B4  from the regrip (1.42 s) to the loop's close (1.6 s) the loader's firing fist never moves away from the round's
 //       fin boom (its distance to it never rises more than 10 mm over the closest it has come, read every 1/120 s; see the
 //       row).
-//   B5  the carried tube is pitched at least 25 deg up in every key of `move` and `moveFire` (the approved carry is 30).
+//   B5  the carried tube is pitched at least 25 deg up in every key of `move` and `moveFire` (the plan's carry is 30; seated at 26, see CARRY_WORLD_PITCH_DEG).
 //   F1  the loader rises off his knee for the hang at no more than 2 m/s (his pelvis bone, sampled at 240 Hz).
 //
 // Falsified on the round-1 bytes (fd12619be): B7 the sections 46 / 49 / 52 / 53 mm off the stored line at 0.75 / 0.85 /

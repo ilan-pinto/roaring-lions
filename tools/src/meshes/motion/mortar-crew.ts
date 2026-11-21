@@ -148,19 +148,21 @@ export const PULL_BACK_M = 0.2;
 /** The round he takes at the hand-off swings round him to his chest: its tail never nearer his spine than this (metres,
  *  level). */
 export const HOME_CLEAR_M = 0.3;
-/** The carried tube sits this far further out from the gunner's head than the gear seats it (metres, square to the tube):
- *  pitched up to 30 deg, its rear came past his helmet (39 samples in his head and neck; 2 at 0.04 m). */
+/** The carried tube sits this far further out from the gunner's head than the gear seats it (metres, square to the tube),
+ *  read with the lift (`CARRY_ON_M`): further out it sinks into the carrying arm (0.06 m: 177 samples; 0.09: 781). */
 export const CARRY_OUT_M = 0.04;
 /** The loader's support fist between the drop and the hand-off: in his own frame, forward, height above the ground, out
  *  to its own side (metres). 0.72 m high is 400 mm under the muzzle. */
 export const SUPPORT_REST: V3 = [0.22, 0.72, 0.2];
 /** The carried tube's pitch in the world on the walk, degrees (the plan's Q10: 30; the review's B5 bar: 25 in every key).
  *  The tube rides the spine, so the walk's lean took 12-17 deg off the 30 it was seated at: each key turns it back up,
- *  about the point where it rests on the shoulder. */
+ *  about the point where it rests on the shoulder. 26, not 30: at 30 the folded legs under its rear stayed in the carrying
+ *  arm whatever the lift (round 2's R2-B2). */
 export const CARRY_WORLD_PITCH_DEG = 26;
 /** Where the carried tube rests on the shoulder, along it from its foot (metres): the gear's CARRY_BEHIND_M. */
 export const CARRY_REST_X = 0.4;
-/** The carried tube's clearance over the shoulder it rests on, metres, once lifted out of it. */
+/** The carried tube's clearance over the shoulder, the neck and the helmet, metres, once lifted out of them (the lift reads
+ *  capsules; at 12 mm the mesh still read 2-6 samples in the arm and the neck). */
 export const CARRY_ON_M = 0.035;
 /** The slung carbine's swing (the review's B1: kneeling, the front thigh rose into the carbine hanging at its sculpted
  *  chest pose -- 798-2,594 samples inside the legs): each key, the carbine turns about its sling point (its highest point
