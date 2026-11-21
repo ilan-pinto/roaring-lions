@@ -15,7 +15,7 @@ const BASE: UnitJson = {
   sensors: { optics: 1, sight_tiles: 10 },
   weapons: [{ id: 'gun', type: 'small_arms', range_tiles: 8, accuracy: 0.5, penetration: 10, damage: 10, rof_per_min: 60 }],
 } as UnitJson;
-const PLAIN = BASE.weapons![0] as Record<string, unknown>;
+const PLAIN = BASE.weapons![0] as unknown as Record<string, unknown>;
 const twoWeapons = (special: Record<string, unknown>, patch: Record<string, unknown> = {}): UnitJson =>
   ({ ...BASE, ...patch, weapons: [{ ...PLAIN, id: 'plain' }, { ...PLAIN, id: 'special', ...special }] }) as UnitJson;
 
