@@ -12531,6 +12531,7 @@ export class ThreeRenderer implements Renderer {
     for (const [s, mesh] of this.garrisonFloors) {
       if (want.has(s) && mesh.userData.rlRoot === this.buildingMeshIdleEntities.get(s)) continue;
       this.garrisonFloorGroup.remove(mesh);
+      mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
       this.garrisonFloors.delete(s);
     }

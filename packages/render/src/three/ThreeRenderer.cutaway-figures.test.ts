@@ -63,6 +63,7 @@ interface Private {
   garrisonStationAt: Map<number, [number, number]>;
   cutVolumes: { yCut: number; yTop: number }[];
   garrisonFloors: Map<number, THREE.Mesh>;
+  garrisonFloorGroup: THREE.Group;
   fog: Uint8Array;
   updateBuildingMeshes(): void;
   updateCutaway(alpha: number, dtMs: number): void;
@@ -179,6 +180,10 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
       expect(priv.garrisonFloors.size, `floors ${floors}`).toBe(1);
       const cap = [...priv.garrisonFloors.values()][0];
       expect(floorTop(cap)).toBeCloseTo(p.y, 5);
+      // Out of the shadow pass and the AO pre-pass, and drawn in the group the minimap photograph hides.
+      expect(cap.castShadow).toBe(false);
+      expect(cap.userData.rlAoExempt).toBe(true);
+      expect(cap.parent).toBe(priv.garrisonFloorGroup);
       expect(priv.meshUnitEntities.get(id)!.root.position.y).toBeGreaterThan(0.5);
       // the cap covers the whole station grid: footprint [5, 7] x [5, 7], so it spans more than the stations' inset box
       expect(cap.scale.x).toBeGreaterThan(1);
@@ -196,8 +201,15 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
     const own = await setUp(0, 3);
     own.frames(30);
     expect(own.priv.garrisonFloors.size).toBe(1);
+    // The closed cap leaves the scene and frees its GPU geometry and material (one would leak per cut toggle otherwise).
+    const cap = [...own.priv.garrisonFloors.values()][0];
+    const freed: string[] = [];
+    cap.geometry.addEventListener('dispose', () => freed.push('geometry'));
+    (cap.material as THREE.Material).addEventListener('dispose', () => freed.push('material'));
     own.sim.state.garrisonedIn[own.id] = -1;
     own.frames(120);
     expect(own.priv.garrisonFloors.size).toBe(0);
+    expect(own.priv.garrisonFloorGroup.children.length).toBe(0);
+    expect(freed.sort()).toEqual(['geometry', 'material']);
   }, 120_000);
 });
