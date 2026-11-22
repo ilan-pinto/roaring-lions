@@ -27,7 +27,7 @@ import { shippedBranched, type BranchedTable } from './branches';
 import { buyBranch, buyUnlock, buyUpgradeRun, type BrigadeAccount } from './brigade';
 import type { LedgerData } from '@lions/sim';
 import { storeInputFor } from './store-input';
-import { unitItem } from './stores';
+import { unitItem, type StoreUnit } from './stores';
 import type { RoarWallet } from './wallet';
 
 export interface CreditAsk {
@@ -98,20 +98,26 @@ export type CreditSpendDecision =
  * `credits/spend`). Prices come from the unit JSON (`storeUnits`, the Stores' own catalogue): a unit's `unlock.price`, a
  * track's tier prices. What the Garage offers is what is sold: a unit Buy only for a unit that is not yet open (by play,
  * credits or coins: the Stores' `unitItem`), through `buyUnlock`; a tier Buy only on an open unit, through
- * `creditRunBuy`, whose `to` must be the run this read implies. The result must be one `@lions/data`'s `applyUpgrades`
- * accepts for the unit, or the Buy is refused. Pure.
+ * `creditRunBuy`, whose `to` must be the run this read implies. An `offSale` unit (G1: play cannot reach it) is refused
+ * whatever the ask. The result must be one `@lions/data`'s `applyUpgrades` accepts for the unit, or the Buy is refused. Pure.
  */
 export function decideCreditSpend(
   account: BrigadeAccount,
   roar: RoarWallet,
   ledger: LedgerData,
   ask: CreditSpendAsk,
-  branched: BranchedTable = shippedBranched()
+  branched: BranchedTable = shippedBranched(),
+  /** The Stores' catalogue (default: the shipped units). A test passes a fixture, as no shipped unit is off sale. */
+  catalog?: readonly StoreUnit[]
 ): CreditSpendDecision {
-  const input = storeInputFor({ ledger, brigade: account, roar });
+  const shipped = storeInputFor({ ledger, brigade: account, roar });
+  const input = catalog === undefined ? shipped : { ...shipped, units: catalog };
   const unit = input.units.find((u) => u.id === ask.unitId);
   if (unit === undefined) return { ok: false, reason: 'closed' };
   const state = unitItem(unit, input).state;
+  // G1 (GH-1385, the C4 review): what play cannot reach is not for sale, for credits as for coins. The Garage draws no
+  // Buy for it; the server refuses one sent anyway.
+  if (state === 'offSale') return { ok: false, reason: 'closed' };
   const open = state === 'earned' || state === 'coins';
   if (ask.kind === 'unit') {
     const price = unit.unlock?.price;
