@@ -427,6 +427,12 @@ export interface RendererOptions {
    */
   dracoDecoderPath?: string;
   /**
+   * SPIKE (KTX2/Basis): serve a sample of textured assets from `${base}<mode>/` and decode them with `KTX2Loader`
+   * (transcoder fetched lazily from `transcoderPath`, ending in a slash). Three-only, sandbox-only, off by default;
+   * the app sets it from `&ktx2` (`ktx2-flag.ts`).
+   */
+  ktx2?: { base: string; transcoderPath: string };
+  /**
    * The player's video-quality preset (`./quality.ts`), translated from
    * `packages/app/src/settings.ts`'s `Quality` by `QUALITY_PRESETS`.
    *

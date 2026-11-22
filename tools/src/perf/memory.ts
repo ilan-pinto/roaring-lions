@@ -94,6 +94,8 @@ interface Args {
    *  `mission sandbox:<map>` so the mission ceiling judges them). Given on its own it REPLACES the
    *  default missions: a walk of one big map has no use for three others. */
   sandboxes: string[];
+  /** `--query=ktx2=uastc`: appended to every sandbox href (SPIKE: flag A/B). */
+  query: string;
   playS: number;
   /** Sim seconds per `__lions.step` call; see `playMission`. */
   sliceS: number;
@@ -133,6 +135,7 @@ function parseArgs(argv: string[]): Args {
   return {
     missions,
     sandboxes,
+    query: get('query') ? `?${get('query')}` : '',
     playS,
     sliceS,
     gate: argv.includes('--gate'),
@@ -395,7 +398,7 @@ async function main(): Promise<number> {
 
     const walks = [
       ...args.missions.map((id) => ({ id, href: `/mission/${id}`, label: `mission ${id}` })),
-      ...args.sandboxes.map((id) => ({ id: `sandbox:${id}`, href: `/free-play/${id}`, label: `mission sandbox:${id}` })),
+      ...args.sandboxes.map((id) => ({ id: `sandbox:${id}`, href: `/free-play/${id}${args.query}`, label: `mission sandbox:${id}` })),
     ];
     for (const { id, href, label } of walks) {
       await softNav(page, href);

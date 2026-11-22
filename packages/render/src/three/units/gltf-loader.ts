@@ -65,6 +65,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF, type GLTFLoaderPlugin, type GLTFParser } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { ktx2Loader, ktx2Manager, ktx2On } from './ktx2';
 
 /**
  * GH-469 saving 1: free a GLB texture's CPU copy once the GPU has it.
@@ -133,6 +134,21 @@ export function imageReleaseIsEnabled(): boolean {
 /** Arm one texture: close its bitmap after its first upload. Idempotent. */
 export function releaseImageAfterUpload(texture: THREE.Texture): void {
   if (!imageReleaseEnabled) return;
+  // SPIKE (&ktx2): a KTX2 texture keeps its transcoded mip chain (`mipmaps[].data`, the whole compressed texture) on
+  // the CPU after upload, the same double-hold GH-469 saving 1 removes for bitmaps. Drop it once the GPU has it.
+  if ((texture as THREE.CompressedTexture).isCompressedTexture) {
+    if (texture.userData[RELEASED_IMAGE_KEY] !== undefined) return;
+    const previous = texture.onUpdate;
+    const t = texture as THREE.CompressedTexture;
+    t.onUpdate = (): void => {
+      previous?.call(t, t);
+      if (t.mipmaps.length === 0) return;
+      t.userData[RELEASED_IMAGE_KEY] = { width: t.mipmaps[0].width, height: t.mipmaps[0].height };
+      t.mipmaps = [];
+    };
+    t.userData[RELEASED_IMAGE_KEY] = null;
+    return;
+  }
   if (!isClosable(texture.image) || texture.userData[RELEASED_IMAGE_KEY] !== undefined) return;
   const previous = texture.onUpdate;
   const t = texture;
@@ -297,6 +313,8 @@ export function coldTexturesPlugin(parser: GLTFParser): GLTFLoaderPlugin {
       const image = json.images[def.source];
       // Only embedded images; a URI image (none ship) takes the hot path.
       if (image.bufferView === undefined || typeof createImageBitmap === 'undefined') return null;
+      // SPIKE (&ktx2): a KTX2 image is GPU-compressed and cannot be decoded by createImageBitmap; the basisu extension loads it.
+      if ((image as { mimeType?: string }).mimeType === 'image/ktx2') return null;
       const keepEncoded = {
         isImageBitmapLoader: false,
         load(url: string, onLoad: (t: THREE.Texture) => void, _p: unknown, onError: (e: unknown) => void): void {
@@ -359,7 +377,8 @@ export function setDracoDecoderPath(path: string): void {
  *  per GLB would spin up a decoder per file. */
 export function gltfLoader(): GLTFLoader {
   if (shared) return shared;
-  shared = new GLTFLoader();
+  shared = new GLTFLoader(ktx2Manager() ?? undefined);
+  if (ktx2On()) shared.setKTX2Loader(ktx2Loader());
   shared.register(releaseImagesPlugin);
   const draco = sharedDraco();
   if (draco) shared.setDRACOLoader(draco);
@@ -370,7 +389,8 @@ export function gltfLoader(): GLTFLoader {
  *  `warmColdTextures` (above). Shares the one Draco worker pool. */
 export function coldGltfLoader(): GLTFLoader {
   if (sharedCold) return sharedCold;
-  sharedCold = new GLTFLoader();
+  sharedCold = new GLTFLoader(ktx2Manager() ?? undefined);
+  if (ktx2On()) sharedCold.setKTX2Loader(ktx2Loader());
   sharedCold.register(coldTexturesPlugin);
   // A cold texture holds a placeholder, so this arms nothing at parse; a
   // warmed one is armed by `warmColdTextures` once its bitmap lands.

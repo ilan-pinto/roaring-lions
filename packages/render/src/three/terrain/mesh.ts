@@ -538,7 +538,8 @@ export function prepareGroundTexture(map: THREE.Texture): THREE.Texture {
   map.colorSpace = THREE.NoColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.generateMipmaps = true;
+  // A KTX2 (CompressedTexture) carries its own mip chain (SPIKE &ktx2); three cannot generate one for it.
+  map.generateMipmaps = !(map as THREE.CompressedTexture).isCompressedTexture;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.magFilter = THREE.LinearFilter;
   map.needsUpdate = true;

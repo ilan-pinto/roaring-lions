@@ -198,6 +198,11 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: 'auto | webgpu | webgl2 | legacy — which renderer draws (GH-943; default legacy; node backends draw a bare scene pass until P1; a fallback is logged)',
   },
   {
+    name: 'ktx2',
+    // SPIKE. A value flag like `gpu`, sandbox-only and not a SANDBOX_FLAGS boolean. `ktx2-flag.ts` reads it.
+    blurb: 'uastc | etc1s — SPIKE: draw the Lavi, house, inf_squad and the desert ground tile from KTX2/Basis files (assets/ktx2-spike; off by default)',
+  },
+  {
     name: 'tod',
     // A value flag like `lang`, not a SANDBOX_FLAGS boolean --
     // `dawn | day | dusk | night` are values, not an on/off switch, so

@@ -192,6 +192,7 @@ import { isTwin } from './twin-identity';
 import { MATERIAL_MATHS } from './material-maths';
 import type { UnportedHook } from './backend/unported';
 import { setImageReleaseEnabled } from './units/gltf-loader';
+import { setKtx2, detectKtx2Support, ktx2GroundUrl, ktx2Loader } from './units/ktx2';
 import { freezeSceneRoot, freezeStatic } from './static-matrix';
 import { AO_RESOLUTION_SCALE, createAoPass, createPostChain, PIXEL_RATIO_CAP, type PostChain, type PostChainLike } from './post-chain';
 import type { OutputVignetteLike, OutputGradeLike, GradeApplyOptionsLike } from './post-chain-shared';
@@ -1868,8 +1869,11 @@ export class ThreeRenderer implements Renderer {
           settle = resolve;
         })
       );
-      new THREE.TextureLoader().load(
-        url,
+      // SPIKE (&ktx2): the sample tile's KTX2 twin, through three's KTX2Loader; every other tile is untouched.
+      const groundUrl = ktx2GroundUrl(url);
+      const groundLoader: THREE.Loader<THREE.Texture> = groundUrl !== url ? ktx2Loader() : new THREE.TextureLoader();
+      groundLoader.load(
+        groundUrl,
         (tex) => {
           this.groundMat.uniforms[u.map].value = prepareGroundTexture(tex);
           this.groundMat.uniforms[u.mean].value = albedoMean(id as GroundAlbedoId);
@@ -3334,6 +3338,8 @@ export class ThreeRenderer implements Renderer {
     // `units/gltf-loader.ts` holds it for the whole module graph, because the
     // decoder is a property of the runtime rather than of any one asset.
     if (opts.dracoDecoderPath) setDracoDecoderPath(opts.dracoDecoderPath);
+    // SPIKE (&ktx2): before any loader is built, like the decoder path. Undefined (every default) clears it.
+    if (setKtx2(opts.ktx2)) disposeGltfLoader();
     // GH-871 P4 T4 (R-1): the wet ground program is built under rain and
     // nowhere else; every other map builds today's `new GroundMaterial()`.
     this.groundMat = new GroundMaterial(
@@ -4091,6 +4097,7 @@ export class ThreeRenderer implements Renderer {
   /** The legacy renderer, built exactly as the constructor always built it (comment above `nodeWanted` in the constructor). */
   private makeGlRenderer(): THREE.WebGLRenderer {
     const r = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+    detectKtx2Support(r);
     r.outputColorSpace = THREE.SRGBColorSpace;
     // A field work under construction is cut by a per-material clip plane
     // (`units/construction-clip.ts`); local planes are ignored without this.

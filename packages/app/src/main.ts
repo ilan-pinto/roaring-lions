@@ -344,6 +344,7 @@ import { enginesOf } from './engines-flag';
 import { buildingFitOf } from './building-fit-flag';
 import { environmentLightOf } from './environment-flag';
 import { duskReadOf } from './dusk-read-flag';
+import { ktx2Of } from './ktx2-flag';
 import { duskTeamRingOf } from './dusk-ring-flag';
 import { registerServiceWorker } from './service-worker';
 import {
@@ -2750,6 +2751,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // GH-943 P0: which renderer draws. Sandbox only; absent is the legacy renderer, to the bit.
   const gpuChoice = gpuOf(params, mission === undefined);
   if (gpuChoice.warning) console.warn(`[lions] ${gpuChoice.warning}`);
+  const ktx2Choice = ktx2Of(params, mission === undefined);
+  if (ktx2Choice.warning) console.warn(`[lions] ${ktx2Choice.warning}`);
   // Look uplift L2 (GH-943): the colour grade, ON by default (`&grade=0` is the A/B switch).
   // A mission's own `map.grade` wins over the flag's id, like `time_of_day`. Day is the identity and builds no pass.
   const gradeChoice = gradeOf((mission as { map: object } | undefined) ?? null, params, tod.value, grades);
@@ -2778,6 +2781,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // GH-1403 (the lead's option B): the dusk team ring, ON by default (the renderer acts on it only at dusk); `&duskring=0` is the A/B switch.
     ...(duskTeamRingOf(params) ? {} : { duskTeamRing: false }),
     ...(gpuChoice.value !== undefined ? { gpu: gpuChoice.value } : {}),
+    ...(ktx2Choice.value !== undefined
+      ? { ktx2: { base: `${BASE}ktx2-spike/${ktx2Choice.value}/`, transcoderPath: `${BASE}basis/` } }
+      : {}),
     ...(gradeChoice.grade !== null ? { grade: { json: gradeChoice.grade, strength: gradeChoice.strength } } : {}),
     // Pass C2/C4 (P5): asked live, so the settings panel's motion switch
     // reaches the near-miss flinch mid-mission.

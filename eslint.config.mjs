@@ -123,6 +123,8 @@ export default defineConfig(
       // one of them `no-undef` on `module`/`define`/`exports` in an UMD
       // wrapper.
       'assets/draco/**',
+      // The Basis transcoder, vendored unmodified from three (SPIKE &ktx2), same class as the Draco decoder.
+      'assets/basis/**',
       // Wrangler's local dev state (WP-T1) -- generated, gitignored, not ours.
       '.wrangler/**',
     ],
