@@ -170,7 +170,7 @@ import {
   CAMERA_FAR,
 } from './camera';
 import { structureAtScreenThree, structureBoxes } from './structure-pick';
-import { GateProxyLayer } from './gate-mesh';
+import { GateArtLayer, GateProxyLayer, missingGateLeaves, reportGateLeavesMissing } from './gate-mesh';
 import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, withLightOverride, withEnvironmentFill, type ResolvedLights, type SceneLights } from './lighting';
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
@@ -636,6 +636,8 @@ import {
   instantiateMeshUnit,
   disposeMeshUnitEntity,
   disposeMeshUnitTemplate,
+  meshTemplateEnvMaterials,
+  liftWoundedMeshTemplate,
   type MeshUnitTemplate,
   type MeshUnitEntity,
 } from './units/mesh-unit';
@@ -887,7 +889,7 @@ import {
   ringClassOf,
   ringRadiusFor,
 } from './units/readability';
-import { bleedFractionOf, liftWoundedTemplate, setWoundedLift, type BleedRead } from './units/wounded-read';
+import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded-read';
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
@@ -1644,6 +1646,11 @@ export class ThreeRenderer implements Renderer {
    * exists and never on a map without one. Presentation only: it reads `sim.structures.gate` and writes nothing back.
    */
   private gateProxies: GateProxyLayer | null = null;
+  /**
+   * GH-1438 E2: the swing of a standing gate clone's own `leaf_l` / `leaf_r` nodes (`gate-mesh.ts`). It shares its
+   * `reported` set with the proxy layer, so a type that cannot swing says so once, not twice. Presentation only.
+   */
+  private readonly gateArt: GateArtLayer;
   /** The structure count `updateGateProxies` last looked for a gate type at, so a map with none pays one compare a frame. */
   private gateProbedCount = -1;
   /** Ground plan 2, Task 5: every prop GLB's role-tagged geometry, keyed by
@@ -3325,6 +3332,8 @@ export class ThreeRenderer implements Renderer {
     // colour-vision variant's `teamColors`/`resolveColor` mid-mission.
     private opts: RendererOptions
   ) {
+    // A field initialiser would run BEFORE the `sim` parameter property is assigned (it read `undefined`).
+    this.gateArt = new GateArtLayer(sim);
     // GH-1400 (G2): the preset's switched-on features (`preset-live.ts`: ragdolls, soft particles), resolved ONCE, before
     // anything reads `opts.quality`. Ragdolls are off; soft particles are on (17 Nov), so `high` gets a copy with `softParticles`.
     opts = this.opts = liveRendererOptions(opts, PRESET_SWITCHES);
@@ -4311,7 +4320,7 @@ export class ThreeRenderer implements Renderer {
       }
       this.pendingSettle.delete(id);
       budget--;
-      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id);
+      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id, id);
       const x = fx.toNumber(st.posX[id]);
       const y = fx.toNumber(st.posY[id]);
       entity.root.position.set(x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y), y);
@@ -4600,6 +4609,7 @@ export class ThreeRenderer implements Renderer {
     // each template's shared geometry/material released exactly once.
     for (const root of this.buildingMeshIdleEntities.values()) this.scene.remove(root);
     this.buildingMeshIdleEntities.clear();
+    this.gateArt.clear();
     for (const root of this.buildingMeshLod1Entities.values()) this.scene.remove(root);
     this.buildingMeshLod1Entities.clear();
     for (const t of this.buildingMeshLod1Templates.values()) disposeBuildingMeshTemplate(t);
@@ -4935,6 +4945,7 @@ export class ThreeRenderer implements Renderer {
     this.stepCollapseShrouds(dtMs);
     this.updateBuildingMeshes();
     this.updateGateProxies(alpha);
+    this.gateArt.update(presentationSimMs(this.sim.tickCount, alpha), alpha, this.buildingMeshIdleEntities);
     // GH-1225: after the clones it cuts are stood up (or taken down) this frame.
     this.updateCutaway(alpha, dtMs);
     this.stepBuildingMeshSettle(this.frameDtSeconds(dtMs));
@@ -8764,7 +8775,7 @@ export class ThreeRenderer implements Renderer {
         )
       );
     const templates = await buildSet(templateKitTiers(unitTypeId, 0, this.opts.unitKitTiers, bySide));
-    for (const t of templates) this.adoptEnvironment(t.materials, 'unitDielectric');
+    for (const t of templates) this.adoptTemplateEnvironment(t);
     // Per-seat kit: a second set only for a kitted team whose side-1 tiers
     // differ from side 0's (`templateKey`). Built before either is filed, so a
     // failure leaves the type with neither.
@@ -8774,7 +8785,7 @@ export class ThreeRenderer implements Renderer {
     if (INFANTRY_KIT_ENABLED && side1Key !== unitTypeId && templates.some((t) => t.kitted === true)) {
       try {
         side1Templates = await buildSet(templateKitTiers(unitTypeId, 1, this.opts.unitKitTiers, bySide));
-        for (const t of side1Templates) this.adoptEnvironment(t.materials, 'unitDielectric');
+        for (const t of side1Templates) this.adoptTemplateEnvironment(t);
       } catch (err) {
         for (const template of templates) disposeMeshUnitTemplate(template);
         throw err;
@@ -8803,8 +8814,8 @@ export class ThreeRenderer implements Renderer {
     // an emissive map points at the resampled texture's source.
     if (this.sim.unitTypes.some((t) => t.id === unitTypeId && t.isWounded)) {
       for (let k = 0; k < templates.length; k++) {
-        const t = templates[k];
-        templates[k] = { ...t, materials: [...t.materials, ...liftWoundedTemplate(t.root)] };
+        // Every drawn look takes the floor, a civilian's other tones and hues included (`liftWoundedMeshTemplate`).
+        templates[k] = liftWoundedMeshTemplate(templates[k]);
       }
     }
     this.meshUnitTemplates.set(unitTypeId, templates);
@@ -9649,6 +9660,16 @@ export class ThreeRenderer implements Renderer {
       false,
       wallTreatmentOf(structureType)
     );
+    // GH-1438 E2: a gate GLB that lacks `leaf_l` or `leaf_r` cannot swing. It is NOT registered, so `hasArt` stays false and
+    // the proxy keeps drawing (drawing a frozen frame under the proxy's leaves would double the gate). One console.error.
+    if (structureType.gate !== null) {
+      const missing = missingGateLeaves(idleTemplate.root);
+      if (missing.length > 0) {
+        reportGateLeavesMissing(structureId, missing, this.gateArt.reported);
+        disposeBuildingMeshTemplate(idleTemplate);
+        return;
+      }
+    }
     this.adoptEnvironment(idleTemplate.materials, 'building');
     if (this.opts.maxTextureSize !== undefined) await capTextureSize(idleTemplate.root, this.opts.maxTextureSize);
     // The twin is fetched BEFORE the standing template goes live, so a tile stood up by the next
@@ -10714,7 +10735,7 @@ export class ThreeRenderer implements Renderer {
 
       let entity = this.meshUnitEntities.get(i);
       if (!entity) {
-        entity = instantiateMeshUnit(template, type.id);
+        entity = instantiateMeshUnit(template, type.id, i);
         // The occlusion silhouette, attached ONCE at instantiation and
         // never touched again: it lives inside this entity's own subtree,
         // shares each mesh's geometry and skeleton, and therefore inherits
@@ -11995,7 +12016,8 @@ export class ThreeRenderer implements Renderer {
         this.scene,
         (key) => (this.opts.resolveColor ? this.opts.resolveColor(key) : paletteHex(key)),
         (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
-        (id) => this.buildingMeshIdleTemplates.has(id)
+        (id) => this.buildingMeshIdleTemplates.has(id),
+        this.gateArt.reported
       );
       this.gateProxies.setVisible(!this.buildingLayerHidden);
     }
@@ -12047,6 +12069,8 @@ export class ThreeRenderer implements Renderer {
       if (!alive && constructionTemplate !== undefined && st.progress[s] < ONE) continue;
       const instanced = this.perTileInstanced(type);
       if (alive) {
+        // GH-1438 E2: an instanced (perTile) building is never bound to `GateArtLayer`, so a perTile gate would not swing.
+        // No gate type is perTile (`compound_gate` is `per_tile: false`); a perTile gate needs the binding here first.
         if (instanced) {
           if (!this.structureInstances.hasIdle(s)) {
             const spec = this.instanceRootSpec(s, idleTemplate, elevation);
@@ -12068,7 +12092,10 @@ export class ThreeRenderer implements Renderer {
           const fitIdle = this.buildingFitFor(s);
           root.scale.multiply(new THREE.Vector3(fitIdle.sx, fitIdle.sy, fitIdle.sz));
           this.buildingMeshIdleEntities.set(s, root);
-          // A standing building never moves: placed once, frozen once.
+          // GH-1438 E2: a gate's two leaf nodes, looked up once, here. (The wreck clone is never bound: it stays static.)
+          if (type.gate !== null) this.gateArt.bind(s, type.id, root);
+          // A standing building never moves: placed once, frozen once, except a gate's two leaf nodes, which
+          // `GateArtLayer` turns and re-composes by hand (`updateMatrix`) on their own clone.
           this.scene.add(freezeStatic(root));
           // GH-974: the twin, the same placement, hidden until `stepLod1` shows it below the zoom band.
           const lodTemplate = this.buildingMeshLod1Templates.get(type.id);
@@ -14981,6 +15008,15 @@ export class ThreeRenderer implements Renderer {
    */
   private adoptEnvironment(materials: readonly THREE.Material[], fallback: EnvClass): void {
     this.environment?.adopt(materials, fallback);
+  }
+
+  /**
+   * A mesh template's materials, and a civilian's looks as they are forged (`CivilianTintTable.onForge`: a look is made on its
+   * first use, long after this call, so it is adopted the moment it exists, not in a batch now).
+   */
+  private adoptTemplateEnvironment(t: MeshUnitTemplate): void {
+    this.adoptEnvironment(meshTemplateEnvMaterials(t), 'unitDielectric');
+    if (t.civilianTint !== undefined) t.civilianTint.onForge = (made) => this.adoptEnvironment(made, 'unitDielectric');
   }
 
   /**

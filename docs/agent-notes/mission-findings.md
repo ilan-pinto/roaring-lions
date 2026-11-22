@@ -395,3 +395,44 @@ it had before (pinned by literals recorded on `main` before the change, `mission
 - **Older gap, not touched here:** the validator's "needs a tag on a starting_force placement" does not accept a tag carried only by a `passengers`
   entry, which the runtime does.
 
+
+## Khan Rafid IV, Second Floor: what the level script did not measure (22 Nov 2026)
+
+The design, the narrative sheet and the level script were written without a sim to run (`level-script-iv.md` §8: nothing was walked). Building the mission
+found six things the script could not see. The first changed the mission's data; the rest are in the plan (`plans/khan_rafid_4.ts`) and in
+`tools/src/kr4_second_floor.test.ts`.
+
+- **A man in a building cannot be shot at, and the block must stand.** `selectTarget` refuses a garrisoned target ("the building is in the way"), ordnance
+  bounces off a garrison (`applyDamage` returns for `garrisonedIn >= 0`), and the block falling costs 14 against a ceiling of 12. So `take_out_the_guards`
+  (`eliminate_hvt kr4_guard`, two cells in the apartment) was unreachable as designed: M15 ("the plan kills both cells in cover 3 at 9 tiles") had no
+  answer, and a sniper identified both at 92 s and never fired. The fix is one trigger, `kr4_second_floor_comes_down`: `group_fired block` -> `commit block`
+  to `yard_gate`, on the same event as `kr4_street_wakes`. The guards fire from the window until the first shot, then walk out into the yard and the lane.
+  It is label-only: two `say`s on one step replace each other, and the street trigger keeps Idit's line. The test takes the trigger out and watches the
+  guards stay put 60 s after the first shot. **A text delta for the lead:** beat 3 of the briefing says the windows reach nine tiles and that the first shot
+  brings the street, and is silent on the guards coming down.
+- **Rifles pin the shepherd short of the yard.** Two squads sent to the one tile within four of both people stopped at (24,17) and (25,17), pinned by the
+  windows, and died there in every seed tried; a breach team did the same. A jeep is immune (armour 10 against the militia's penetration 8) and is not
+  pinned. The plan buys it at 50 s, the first moment the purse allows it (317 against 250 and 80 a minute); the mortar bought first (209) leaves 41 and
+  the jeep waits until 207 s.
+- **The stranded-person latch is reachable here and the plan avoids it.** A person who boards a jeep that is then destroyed is set down with no order and
+  stands for the rest of the mission (seeds 1 and 7 of the first plan). The jeep therefore carries the breach team and the medics, so both seats are full
+  and nobody else can board it. This is the authoring-level avoidance `mission-author.md` asks for; the latch itself is untouched.
+- **Smoke from the carrier is free.** The breach team and the medics both carry `smoke` (45 s cooldown, range 9, radius 3) and a rider can lay it. Two discs
+  on the lane in front of the rocket team's house kept the jeep alive in every seed; bought smoke (100 Intel) did the same but left too little Intel for the
+  strike.
+- **The jeep is the best gun on the field against the guards once they are down.** A pintle gun (pen 22, 340 a minute) that rifles cannot answer: the plan
+  sends it back up the lane under fresh smoke after the people are out, to draw the first shot, and leaves it there until they are dead or it is half gone.
+  Every on-foot way of finishing them was worse: an attack-move into range of a house it cannot shoot stops for the rest of the mission, the enemy mortar
+  (range 16 from the north lot) covers the lane's top, and a sniper moved onto a nest was killed by the 150 s motorcyclists (a rocket does 340 against 300 hp).
+- **One strike kills both guards, if it is aimed at the middle of them and they stand within a tile.** A strike does 600 times (1 - d/2): a man at one tile
+  takes 300 of his 360, at half a tile 450. Aimed at one of two guards two tiles apart it killed one and left the other on 16 hp. The aim tile must be
+  outside the three flagged zones by more than the 0.3-tile scatter (a strike is billed by the tile it lands on) and 2.4 tiles clear of every house, shed and
+  the block (a house under the splash falls at 1040 against 1200).
+
+Measured and reported against the level script: the technical of wave 2 does NOT run past the mortar's lot. From (47.5,2.5) it is at (42,8) after 3 s, (37.4,12.1)
+after 5.4 s and (28.1,12.1) after 9 s, so T-KR4f's "one strike at (35,6.5) catches both" misses by 5.6 tiles; a strike on that road after x 35 is in `houses_e`
+(5). A player who attack-moves every unit to the yard gate at t=0 and does nothing else wins 4 seeds in 30. Both people board a jeep and are counted out
+together when it enters `kr4_extract` (13.3 s from the gate), so a carried arrival counts. The briefing's line "a mortar shells that block by itself while they
+stand beside it" is true in its effect and not in its object: a mortar parked at (23,36) shelled the rocket team's house (5 a shot into `houses_w`, three
+shots end the mission), because only a building holding an IDENTIFIED enemy is engaged, and the guards are identified only when they fire. The test pins the
+effect (the ceiling is crossed by 2.7 min), not the building.

@@ -99,7 +99,8 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
   it('did not move: every other memory and GPU limit', () => {
     expect(ci.menu).toEqual({ jsTotalMiB: 65, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 });
     expect(ci.board).toEqual({ jsTotalMiB: 27, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 });
-    expect(ci.mission).toEqual({ jsTotalMiB: 154, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 });
+    // mission JS 154 -> 160 is the lead's separate ruling of 22 Nov 2026 (GH-1739, PR 1740), merged from dev; no other mission limit moved.
+    expect(ci.mission).toEqual({ jsTotalMiB: 160, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 });
     expect(ci.leak.gpuOverMenuPct).toBe(2);
     expect(ci.leak.maxRetainedLostContexts).toBe(0);
     expect(ci.leak.maxExtraNodes).toBe(50);

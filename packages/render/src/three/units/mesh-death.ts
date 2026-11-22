@@ -152,6 +152,7 @@ import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
 import { reassertHiddenFigures, stopSquadPlayers } from './squad-rig';
 import { carryTeamMark } from './team-mask';
 import { carrySunGlint, stripSunGlint } from './sun-glint';
+import { carryCivilianHue } from './civilian-hue';
 import { pickDeathClips } from './mesh-anim';
 import { legacyOf, recordLegacyBase } from '../twin-identity';
 
@@ -237,6 +238,8 @@ export function beginMeshDeathFade(root: THREE.Object3D, adopt?: AdoptQueue): Me
       carryTeamMark(fade, original);
       // GH-1361: and the sun glint, so a weapon does not lose its glint for the 0.4 s of the fade.
       carrySunGlint(fade, original);
+      // GH-1438 E14: and a civilian's clothing hue, so a figure does not change colour for the 0.4 s of its fade.
+      carryCivilianHue(fade, original);
       fade.transparent = true;
       // GH-943 P3 (T1): every entity's fade shares its base's node twin (opacity is per object, T3).
       recordLegacyBase(fade, original);

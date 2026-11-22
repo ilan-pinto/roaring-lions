@@ -56,7 +56,8 @@ export const ACCOUNT_REASONS = ['mission_start', 'payout', 'purchase', 'reset'] 
 export type AccountReason = (typeof ACCOUNT_REASONS)[number];
 
 export const UNIT_ID_PATTERN = /^[a-z0-9_]{1,32}$/;
-export const TIER_PATTERN = /^[a-z0-9_]{1,32}\.[a-z0-9_]{1,32}\.[1-9]$/;
+/** `unit.track.N`, with `a` or `b` after N on a BRANCHED tier (GH-1384): the branch the account holds there. Absent while branching is closed. */
+export const TIER_PATTERN = /^[a-z0-9_]{1,32}\.[a-z0-9_]{1,32}\.[1-9][ab]?$/;
 
 export type CountMap = Record<string, number>;
 
@@ -89,7 +90,7 @@ const CAUSE_PATTERN = /^(force_destroyed|roe_collapse|withdrawn|objective:[A-Za-
 /** A tutorial beat id (`data/tutorial/*.json` step ids). Sent since GH-345's
  *  nine-beat cut; events from before it carry only the index. */
 export const TUTORIAL_STEP_ID_PATTERN = /^[a-z0-9_]{1,40}$/;
-export const ITEM_PATTERN = /^[a-z0-9_]{1,32}(\.[a-z0-9_]{1,32}\.[1-9])?$/;
+export const ITEM_PATTERN = /^[a-z0-9_]{1,32}(\.[a-z0-9_]{1,32}\.[1-9][ab]?)?$/;
 
 export interface TelemetryEnvelope {
   v: 1;
