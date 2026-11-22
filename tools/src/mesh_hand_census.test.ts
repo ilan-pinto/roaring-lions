@@ -11,7 +11,9 @@
  * triangles in 7 connected pieces (welded at 0.5 mm; the audit said 8 -- palm, cuff, thumb, four fingers, pad -- and two of
  * them touch). Nothing is imported from the generator.
  *
- * The Combat Engineers (GH-826 unit 1, 13 Nov 2026) are gated too, less one named item: `COARSE_FIRING_FIST`.
+ * The Combat Engineers (GH-826 unit 1, 13 Nov 2026) are gated too, less one named item: `COARSE_FIRING_FIST`. So is the
+ * 60 mm Mortar Team since the Mortar + Spike uplift (20 Nov 2026): three scalings of the Rifle Squad's body, two sculpted
+ * fists on every man.
  *
  * Every other team is a NAMED exemption. Each exemption is asserted to still fail (the demotion assertion): the day a team's
  * hands land, its entry goes red and must be deleted, which is what keeps the list honest as the art backlog.
@@ -27,6 +29,8 @@ import { figureBuilds, infantryTeams, rebindVertices } from './mesh_figures';
 import { censusViolations, handsSource } from './mesh_hand_gates';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
+/** The B7 mortar crew, frozen (fixtures/README.txt): the open-claw failing input since the uplift replaced the team. */
+const CLAW_MORTAR = fileURLToPath(new URL('./fixtures/mortar_team_crew_7dae29e2f.glb', import.meta.url));
 
 /**
  * Teams with no modelled hands yet, and what each has instead. READ, not asserted of the audit: every one of these has no
@@ -45,7 +49,6 @@ const HAND_CENSUS_EXEMPT: Readonly<Record<string, string>> = {
   manpad_team: 'open claws; mpd_spot holds only a spotting scope',
   militia_cell: 'open claws, the firing hand flat and short',
   mortar_crew: 'open claws; the loader holds no round',
-  mortar_team: 'open pink claws; the two crewmen hold nothing anywhere',
   officer_engineer: 'the Combat Engineer body: open orange claws and the thigh fragments',
   officer_fires: 'sagi: arm fused into the torso; rto: open claws',
   officer_infantry: 'open claws on both officers; maya carries no weapon',
@@ -88,7 +91,7 @@ describe('G1: every figure has exactly two modelled hands', () => {
   it('the exemptions name real teams, and every team is either gated or exempt', () => {
     const names = teams.map(([t]) => t);
     for (const k of Object.keys(HAND_CENSUS_EXEMPT)) expect(names, `${k}: an exemption for a team that is not an infantry GLB`).toContain(k);
-    expect(names.filter((t) => !(t in HAND_CENSUS_EXEMPT))).toEqual(['demo_squad', 'inf_squad', 'yahalom_squad']);
+    expect(names.filter((t) => !(t in HAND_CENSUS_EXEMPT))).toEqual(['demo_squad', 'inf_squad', 'mortar_team', 'yahalom_squad']);
   });
 
   it.each(teams.filter(([t]) => !(t in HAND_CENSUS_EXEMPT)))('%s: every figure has two hands', (team, glb) => {
@@ -133,7 +136,7 @@ describe('G1 can fail (constructed inputs)', () => {
     if (fused) expect(v.join(' | ')).toMatch(/f2_hand_L: \d+ triangles outside 200-450|f2_hand_L: \d+ pieces/);
   });
   it('a Meshy claw (no hand bone at all) reads zero hands', () => {
-    const mortar = teams.find(([t]) => t === 'mortar_team')![1];
+    const mortar = readGlb(CLAW_MORTAR);
     expect(censusViolations(mortar).join(' | ')).toMatch(/mtr_crew0: 0 hands, not 2/);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { emptyAccount, emptyRoar, worldMissionIds } from '@lions/economy';
+import { creditInputFrom, creditsFor, type MissionRuntime } from '@lions/sim';
 import { accountLedgerStore, ServerCoinsError } from './account-store';
 import { readOutbox } from './outbox';
 import { deleteSlot, listSlots, loadSlot, saveSlot } from '../profile';
@@ -118,6 +119,35 @@ describe('accountLedgerStore', () => {
     const plain = make();
     settleVictory(plain.store, { ledger, account: null, win: { missionId: id, stars: 2, ledger }, world, at: 1, start: 'nonce' });
     expect(Object.hasOwn(readOutbox(plain.storage, 'T')[0] ?? {}, 'challenge')).toBe(false);
+  });
+
+  it('GH-1680 C0: the victory op carries `credit`, the very facts creditsFor saw; a caller with none queues none', () => {
+    const { store, storage } = make();
+    const id = worldMissionIds(world)[0] ?? '';
+    const ledger = { 'campaign.completed_missions': [id] };
+    // Two carrying secondaries complete (one open, one non-carrying, one primary: not counted), 9 fielded, 6 home.
+    const objectiveList = [
+      { primary: true, carries: true, status: 'complete' },
+      { primary: false, carries: true, status: 'complete' },
+      { primary: false, carries: true, status: 'complete' },
+      { primary: false, carries: true, status: 'active' },
+      { primary: false, carries: false, status: 'complete' },
+    ] as unknown as MissionRuntime['objectiveList'];
+    const input = creditInputFrom({ result: 'victory', objectiveList, startingCount: 9, startingHome: 6 }, 87, 40);
+    // `input` is what main.ts hands `creditsFor` AND `settleVictory` (one variable: posture-wiring.test.ts pins it).
+    expect(creditsFor(input)).toBeGreaterThan(0);
+    settleVictory(store, { ledger, account: null, win: { missionId: id, stars: 2, ledger }, world, at: 1, start: 'nonce', credit: input });
+    expect(readOutbox(storage, 'T')[0]).toMatchObject({ kind: 'victory', missionId: id, credit: { carrying: 2, fielded: 9, lost: 3, roe: 87 } });
+    // An older caller (no credit, or null) queues an op with no `credit` key, the shape an outbox written before C0 has.
+    for (const credit of [undefined, null]) {
+      const plain = make();
+      settleVictory(plain.store, { ledger, account: null, win: { missionId: id, stars: 2, ledger }, world, at: 1, start: 'nonce', credit });
+      expect(Object.hasOwn(readOutbox(plain.storage, 'T')[0] ?? {}, 'credit')).toBe(false);
+    }
+    // A tutorial win (no `win`) is a campaign op, and carries no credit even when one is given.
+    const tut = make();
+    tut.store.recordVictory({ ledger, account: null, roar: null, win: null, start: null, credit: { carrying: 0, fielded: 1, lost: 0, roe: 100 } });
+    expect(readOutbox(tut.storage, 'T')).toEqual([expect.not.objectContaining({ credit: expect.anything() })]);
   });
 
   it('a tutorial victory (no win) is only a campaign write', () => {
