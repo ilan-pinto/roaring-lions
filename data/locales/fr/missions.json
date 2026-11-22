@@ -2318,7 +2318,7 @@
       "execution": "Le D9 ne peut pas se défendre et c'est l'engin le plus lent de la carte — escortez-le, ne le faites pas courir. Une équipe RPG tient la porte en haut de la rampe et trois camions antiaériens sont à l'intérieur des barbelés ; une seconde équipe RPG est enterrée en plein centre du dépôt. Les camions antiaériens ne peuvent pas égratigner le blindage du D9, mais l'une ou l'autre équipe RPG percera sa lame d'une roquette s'il travaille sans escorte. Des motos sont en attente à l'est et fondront sur la colonne dès que vous pousserez dans cette direction, et d'autres continueront d'arriver de l'est et du sud tant que les charges seront posées.",
       "notes": "Raser le dépôt n'est pas la fin — les Rif veulent reprendre le terrain, et la colonne doit tenir les décombres quatre minutes contre tout ce qui arrive encore. Rasez le dépôt, tuez ou capturez celui qui tient la porte, tenez ce qui reste et gardez la colonne intacte."
     },
-    "aftermath": "Le corridor est coupé. La brigade a signé le dossier à l'aube, à la même heure du même jour qu'au départ. On vous confie les Ari'im — en entier, pas une compagnie dans une cour. Idit apporte elle-même l'indicatif : Ari Actual. Cinq étoiles.",
+    "aftermath": "Le corridor est coupé. La brigade a signé le dossier à l'aube, à la même heure du même jour qu'au départ. On vous confie les Ari'im — en entier, pas une compagnie dans une cour.",
     "debrief": {
       "victory": "Le dépôt était l'ordre, et rien de cela n'est dans cette note. Le chiffre dit ce que la colonne a fait en chemin.",
       "defeat": "Le dépôt est debout et la route est ouverte. Ce qui y est monté le mois dernier y remontera le mois prochain."
@@ -2356,7 +2356,7 @@
       "objectives.no_bleed": "746c56a0",
       "triggers.the_motorcycles_come_down_on_the_column": "4cf803cc",
       "triggers.the_second_engineer_team_comes_up": "db3f0211",
-      "aftermath": "8bf50b8c",
+      "aftermath": "1e3b06e6",
       "debrief.victory": "69d0b6df",
       "debrief.defeat": "49ce531c",
       "sections.situation": "e496ca8e",

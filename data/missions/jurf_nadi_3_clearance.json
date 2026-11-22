@@ -1,0 +1,548 @@
+{
+  "id": "jurf_nadi_3_clearance",
+  "name": "Jurf Nadi III — Rigged Streets",
+  "town": "jurf_nadi",
+  "phase": "clearance",
+  "target_minutes": 7,
+  "time_limit_s": 840,
+  "start_layout": "assembly",
+  "start_front": "W",
+  "map": {
+    "file": "jurf_nadi",
+    "time_of_day": "day",
+    "player_start": [
+      42,
+      40
+    ]
+  },
+  "ledger": {
+    "requires": [
+      "roster.surviving_units",
+      "intel.marked_positions"
+    ],
+    "produces": [
+      "roster.surviving_units",
+      "roe.mission_ratings",
+      "campaign.completed_missions",
+      "campaign.mission_results"
+    ]
+  },
+  "briefing": "Four houses on the main lane hold the cells I named in the quarter, and I can show you every one. Their doors are belted, and how many of those belts I can show you depends on what was seen on that lane the first day back. Level the workshop in the north of the square inside five and a half minutes, and hold the square for twenty seconds. The sandbags round the workshop are low, so each one is its own order. The short road is the main lane, and every tile of it is within two tiles of a house. A demolition squad that halts there sets a charge in the nearest one, and the Lavi fires on any house it can see men inside. So the demolishers go the long way, up the order road and west along the north lane, and the Lavi stays out of reach of the lane. One house is six Conduct, and a second is past ten and ends it. The workshop has a crew and a man who runs it, the charge chief. Once four in ten of theirs are down he makes for the west end of the north lane, and later two charge squads come in along that lane from the west. The camp buys a rifle squad for two hundred and ninety-two, and that is the price of a house cleared without the gun. Pay it in Logistics, not in the lane.",
+  "briefing_sections": [
+    {
+      "id": "situation",
+      "text": "Four houses on the main lane hold the cells I named in the quarter, and I can show you every one. Their doors are belted, and how many of those belts I can show you depends on what was seen on that lane the first day back.",
+      "image": "ui/portraits/idit_zohar.png"
+    },
+    {
+      "id": "mission",
+      "text": "Level the workshop in the north of the square inside five and a half minutes, and hold the square for twenty seconds. The sandbags round the workshop are low, so each one is its own order.",
+      "image": "ui/portraits/shai_hammai.png"
+    },
+    {
+      "id": "execution",
+      "text": "The short road is the main lane, and every tile of it is within two tiles of a house. A demolition squad that halts there sets a charge in the nearest one, and the Lavi fires on any house it can see men inside. So the demolishers go the long way, up the order road and west along the north lane, and the Lavi stays out of reach of the lane. One house is six Conduct, and a second is past ten and ends it. The workshop has a crew and a man who runs it, the charge chief. Once four in ten of theirs are down he makes for the west end of the north lane, and later two charge squads come in along that lane from the west."
+    },
+    {
+      "id": "notes",
+      "text": "The camp buys a rifle squad for two hundred and ninety-two, and that is the price of a house cleared without the gun. Pay it in Logistics, not in the lane."
+    }
+  ],
+  "debrief": {
+    "victory": {
+      "speaker": "shai",
+      "text": "The workshop is down and the square is ours. The main lane is still a street, and the people who left it can come back to one."
+    },
+    "defeat": {
+      "speaker": "idit",
+      "text": "Not today. The workshop is still making what it makes, and the lane has learned where we walk."
+    }
+  },
+  "starting_force": [
+    {
+      "unit": "inf_squad",
+      "count": 4,
+      "at": [
+        44.5,
+        36.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "breach_team",
+      "count": 1,
+      "at": [
+        46.5,
+        38.5
+      ]
+    },
+    {
+      "unit": "demo_squad",
+      "count": 2,
+      "at": [
+        43.5,
+        40.5
+      ]
+    },
+    {
+      "unit": "mbt_lavi",
+      "count": 1,
+      "at": [
+        46.5,
+        41.5
+      ]
+    },
+    {
+      "unit": "sniper_team",
+      "count": 1,
+      "at": [
+        45.5,
+        41.5
+      ]
+    },
+    {
+      "unit": "ugv_recon_dog",
+      "count": 1,
+      "at": [
+        44.5,
+        42.5
+      ]
+    },
+    {
+      "unit": "inf_medic_squad",
+      "count": 1,
+      "at": [
+        45.5,
+        43.5
+      ]
+    }
+  ],
+  "structures": [
+    {
+      "type": "camp",
+      "at": [
+        40,
+        42
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_weapons_workshop",
+      "at": [
+        13,
+        7
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_weapons_workshop",
+      "at": [
+        19,
+        7
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        16,
+        8
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_observation_post",
+      "at": [
+        21,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ]
+    },
+    {
+      "type": "sandbag_wall",
+      "at": [
+        13,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "owner": 1
+    },
+    {
+      "type": "sandbag_wall",
+      "at": [
+        14,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "owner": 1
+    },
+    {
+      "type": "sandbag_wall",
+      "at": [
+        19,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "owner": 1
+    },
+    {
+      "type": "sandbag_wall",
+      "at": [
+        20,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "owner": 1
+    }
+  ],
+  "resources": {
+    "logistics_start": 400,
+    "logistics_rate_per_min": 80,
+    "income_zones": [
+      {
+        "zone": "camp_square",
+        "rate_per_min": 20
+      },
+      {
+        "zone": "north_lane",
+        "rate_per_min": 12
+      }
+    ]
+  },
+  "objectives": [
+    {
+      "id": "take_the_square",
+      "type": "capture",
+      "primary": true,
+      "target": "camp_square",
+      "seconds": 20,
+      "text": "Hold the camp square for twenty seconds",
+      "say": {
+        "speaker": "shai",
+        "text": "The square is ours. Hold it while the workshop comes down."
+      }
+    },
+    {
+      "id": "bring_the_workshop_down",
+      "type": "raze",
+      "primary": true,
+      "target": "jn_workshop",
+      "seconds": 330,
+      "by_order": true,
+      "text": "Level the workshop in the square inside five and a half minutes",
+      "say": {
+        "speaker": "idit",
+        "text": "The workshop is down, and whatever it was making is down with it. The belts in this quarter came out of that yard."
+      },
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "Five and a half minutes, and the workshop is standing. Every door in the quarter stays as it is."
+      }
+    },
+    {
+      "id": "keep_the_lane",
+      "type": "no_collateral_above",
+      "primary": true,
+      "threshold": 10,
+      "text": "Lose no more than 10 Conduct",
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "That is past ten. There is a second house in the count, and the lane is what we were sent to keep."
+      }
+    },
+    {
+      "id": "the_charge_chief",
+      "type": "eliminate_hvt",
+      "primary": false,
+      "target": "jn_charge_chief",
+      "text": "Take the charge chief",
+      "say": {
+        "speaker": "shai",
+        "text": "That is the charge chief. Whoever lays belts in this quarter now has to learn it from somebody else."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "He is off the north lane and out of the quarter. A charge chief who walks out of one town works in the next."
+      }
+    }
+  ],
+  "roe": {
+    "enabled": true,
+    "flagged_zones": [
+      "main_lane",
+      "south_blocks"
+    ],
+    "fail_below": 55
+  },
+  "enemy": {
+    "faction": "ashwar",
+    "garrison": [
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          9.5,
+          19.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            9,
+            19
+          ]
+        },
+        "tag": "jn_cells",
+        "group": "lane"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          15.5,
+          19.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            15,
+            19
+          ]
+        },
+        "tag": "jn_cells",
+        "group": "lane"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          18.5,
+          23.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            18,
+            23
+          ]
+        },
+        "tag": "jn_cells",
+        "group": "lane"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          24.5,
+          23.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            24,
+            23
+          ]
+        },
+        "tag": "jn_cells",
+        "group": "lane"
+      },
+      {
+        "unit": "charge_squad",
+        "count": 1,
+        "at": [
+          10.5,
+          21.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 2
+        },
+        "tag": "jn_belt_lane"
+      },
+      {
+        "unit": "charge_squad",
+        "count": 1,
+        "at": [
+          16.5,
+          22.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 2
+        },
+        "tag": "jn_belt_lane"
+      },
+      {
+        "unit": "charge_squad",
+        "count": 1,
+        "at": [
+          24.5,
+          21.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 2
+        },
+        "tag": "jn_belt_lane"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 2,
+        "at": [
+          16.5,
+          8.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            16,
+            8
+          ]
+        },
+        "tag": "jn_rigging_crew",
+        "group": "crew"
+      },
+      {
+        "unit": "charge_squad",
+        "count": 1,
+        "at": [
+          18.5,
+          11.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 3
+        },
+        "tag": "jn_rigging_crew",
+        "group": "crew"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          12.5,
+          7.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "jn_charge_chief",
+        "group": "chief"
+      }
+    ],
+    "waves": [
+      {
+        "at_seconds": 180,
+        "to": "square_point",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "ring_west",
+            "group": "push_1"
+          },
+          {
+            "unit": "rpg_team",
+            "count": 1,
+            "from": "ring_west",
+            "group": "push_1"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Rifles and a rocket team along the ring from the west, walking at the square."
+        }
+      },
+      {
+        "at_seconds": 270,
+        "to": "square_point",
+        "units": [
+          {
+            "unit": "charge_squad",
+            "count": 2,
+            "from": "north_entry",
+            "group": "push_2"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Two charge squads in from the west end of the north lane. That is the long road, and anything of ours on it is in their way."
+        }
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "jn3_crew_out",
+      "label": "The workshop crew is coming out",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "camp_square"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "crew",
+        "to": "square_point"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The workshop crew is leaving its firing position for the square. Its charge squad is the one to see first."
+      }
+    },
+    {
+      "id": "jn3_chief_runs",
+      "label": "The charge chief is making for the west edge",
+      "on": {
+        "kind": "casualties_pct",
+        "value": 40
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "chief",
+        "to": "west_exit_point"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The charge chief is out of the workshop and walking west along the north lane, toward the edge. It is not a long walk."
+      }
+    },
+    {
+      "id": "jn3_chief_gone",
+      "on": {
+        "kind": "group_in_zone",
+        "group": "chief",
+        "zone": "west_exit"
+      },
+      "do": {
+        "kind": "remove",
+        "group": "chief"
+      }
+    }
+  ]
+}
