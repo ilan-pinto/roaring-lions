@@ -41,7 +41,7 @@ import {
   ANTI_TILE_SKEW_Y,
   ANTI_TILE_SLOT_SALT,
 } from './anti-tile';
-import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_KEY_SUFFIX, T2_SOIL_LO, T2_SOIL_HI, T2_SOIL_TONE } from './terrain2';
+import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_KEY_SUFFIX, T2_NO_HEIGHT, T2_SOIL_LO, T2_SOIL_HI, T2_SOIL_TONE } from './terrain2';
 import {
   RELIEF_ALBEDO_GLSL,
   RELIEF_FRAGMENT_GLSL,
@@ -1026,6 +1026,7 @@ export function antiTileBlendGlsl(blend: string = GROUND_BLEND_GLSL, skip = true
 export const TERRAIN2_HEADER_GLSL = /* glsl */ `
 uniform sampler2D uSoil; uniform float uSoilStrength; uniform vec3 uSoilMean; uniform float uSoilTiles;
 uniform vec3 uSoilTone;
+uniform float uT2HasHeight[6];
 vec4 rlAntiTile4(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, vec3 mean, int salt) {
   vec2 rlP = uv * ${f6(ANTI_TILE_LATTICE_SCALE)};
   vec2 rlS = vec2(rlP.x - rlP.y * ${f6(ANTI_TILE_SKEW_X)}, rlP.y * ${f6(ANTI_TILE_SKEW_Y)});
@@ -1068,7 +1069,11 @@ rlW0 = rlW0 * (1.0 - rlSoilM);
 vec3 rlSoil = rlSoilH.rgb;
 vec3 rlF5 = mix(vec3(1.0), rlSoil, uSoilStrength);
 float rlT2W[6] = float[6](rlW0, rlW1, rlW2, rlW3, rlW4, rlW5);
-float rlT2H[6] = float[6](rlSandH.a, rlRockH.a, rlScrubH.a, rlGroveH.a, rlKnollH.a, rlSoilH.a);
+// A slot whose image has no height channel (a JPG: alpha 1) reads the neutral height, not the maximum (slotHeight).
+float rlT2H[6] = float[6](
+  mix(${T2_NO_HEIGHT.toFixed(3)}, rlSandH.a, uT2HasHeight[0]), mix(${T2_NO_HEIGHT.toFixed(3)}, rlRockH.a, uT2HasHeight[1]),
+  mix(${T2_NO_HEIGHT.toFixed(3)}, rlScrubH.a, uT2HasHeight[2]), mix(${T2_NO_HEIGHT.toFixed(3)}, rlGroveH.a, uT2HasHeight[3]),
+  mix(${T2_NO_HEIGHT.toFixed(3)}, rlKnollH.a, uT2HasHeight[4]), mix(${T2_NO_HEIGHT.toFixed(3)}, rlSoilH.a, uT2HasHeight[5]));
 float rlT2L[6];
 float rlT2B[6];
 float rlT2Top = -100.0;
@@ -1414,6 +1419,8 @@ function terrain2Uniforms(): Record<string, THREE.IUniform> {
     uSoilMean: { value: new THREE.Vector3(1, 1, 1) },
     uSoilTiles: { value: 1 },
     uSoilTone: { value: new THREE.Vector3(1, 1, 1) },
+    // Which slots' images carry height, in GROUND_SLOTS order then soil: 0 until the loader binds a `T2_ALBEDOS` image.
+    uT2HasHeight: { value: [0, 0, 0, 0, 0, 0] },
   };
 }
 

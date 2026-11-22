@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { NUMBER_OPS as o } from '../fog-ops';
-import { decodeHeight, heightLerpWeights, soilMask } from './terrain2';
+import { decodeHeight, heightLerpWeights, slotHeight, soilMask } from './terrain2';
 
 describe('heightLerpWeights', () => {
   it('a lone weight (every tile interior) comes back exactly, whatever its height', () => {
@@ -43,6 +43,18 @@ describe('heightLerpWeights', () => {
       expect(out[1]).toBe(0);
       expect(out[3]).toBe(0);
     }
+  });
+});
+
+describe('slotHeight (a slot with no height channel)', () => {
+  it('literal: a JPG slot reads 0.5, not its alpha of 1, so it does not take every band', () => {
+    // Falsify: `T2_NO_HEIGHT` 0.5 -> 1 (the JPG alpha): the soil share below falls to 0.
+    expect(slotHeight(o, 0, 1)).toBe(0.5);
+    expect(slotHeight(o, 1, 0.6)).toBe(0.6);
+    // Even band, open ground a JPG (0.5) against soil at 0.6: lifts 0.80 and 0.86, floor 0.76, b 0.04 and 0.10.
+    const w = heightLerpWeights(o, [0.5, 0, 0, 0, 0, 0.5], [slotHeight(o, 0, 1), 0, 0, 0, 0, slotHeight(o, 1, 0.6)]);
+    expect(w[5]).toBeCloseTo(0.1 / 0.14, 9);
+    expect(w[0]).toBeCloseTo(0.04 / 0.14, 9);
   });
 });
 

@@ -65,6 +65,14 @@ describe('the terrain2 ground program', () => {
     expect(src).toContain('  + rlW5 * (rlF5 - 1.0)\n');
   });
 
+  it('a slot whose image has no height channel reads the neutral height, per slot, from uT2HasHeight (all 0 until a CC0 image lands)', () => {
+    // Falsify: read `rlSandH.a` straight into rlT2H (the JPG alpha 1): the mix goes missing.
+    for (const [i, local] of ['rlSand', 'rlRock', 'rlScrub', 'rlGrove', 'rlKnoll', 'rlSoil'].entries()) {
+      expect(src).toContain(`mix(0.500, ${local}H.a, uT2HasHeight[${i}])`);
+    }
+    expect(uniforms.uT2HasHeight?.value).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
   it('refuses a blend whose anchors drifted', () => {
     // Falsify: make `spliceOnce` skip its count check.
     expect(() => terrain2BlendGlsl('nothing here')).toThrow(/anchor/);

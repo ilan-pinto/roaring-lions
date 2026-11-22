@@ -353,6 +353,7 @@ import {
   controlTextureC,
   macroTexture,
   GROUND_ALBEDOS,
+  GROUND_SLOTS,
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
@@ -1883,6 +1884,11 @@ export class ThreeRenderer implements Renderer {
           this.groundMat.uniforms[u.map].value = prepareGroundTexture(tex);
           this.groundMat.uniforms[u.mean].value = meanOf();
           this.groundMat.uniforms[u.tiles].value = albedo.tiles;
+          // SPIKE (`&terrain2`): only a `T2_ALBEDOS` image carries height; any other slot reads the neutral height.
+          if (t2) {
+            const has = this.groundMat.uniforms.uT2HasHeight.value as number[];
+            has[slot === 'soil' ? 5 : GROUND_SLOTS.indexOf(slot)] = t2Row !== null ? 1 : 0;
+          }
           // The image's own gain, not 1 -- see `GROUND_ALBEDOS`. It cannot
           // move the surface's average colour, only how hard its texture is
           // driven, which is what a 16x minification costs a fine source.

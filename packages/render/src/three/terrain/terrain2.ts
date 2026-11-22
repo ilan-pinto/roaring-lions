@@ -73,6 +73,14 @@ export function heightLerpWeights<T>(o: Ops<T>, w: readonly T[], h: readonly T[]
   return b.map((bi) => o.selectLt(o.lit(0), bSum, o.div(o.mul(s, bi), o.max(bSum, o.lit(1e-9))), o.lit(0)));
 }
 
+/** The height a slot WITHOUT a height channel reads in the blend (a JPG decodes alpha 1, which would be the maximum). */
+export const T2_NO_HEIGHT = 0.5;
+
+/** A slot's blend height: its decoded height when its image carries one (`hasHeight` 1), else `T2_NO_HEIGHT`. */
+export function slotHeight<T>(o: Ops<T>, hasHeight: T, decoded: T): T {
+  return o.mix(o.lit(T2_NO_HEIGHT), decoded, hasHeight);
+}
+
 /** The soil share of open ground at decoded macro value `m`. */
 export function soilMask<T>(o: Ops<T>, m: T): T {
   return o.smoothstep(o.lit(T2_SOIL_LO), o.lit(T2_SOIL_HI), m);
