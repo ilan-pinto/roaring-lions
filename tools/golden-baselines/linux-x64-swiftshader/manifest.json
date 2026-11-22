@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "39f111ef05e9bc63d1a07b19dc5872eca6f06f48",
-  "blessedAt": "2026-11-20T16:12:22.772Z",
-  "reason": "GH-1403 dusk option B (PR 1649): at dusk the team ring's team colour is multiplied by HDR_GAINS.duskTeamRing 1.8, on by default (lead ruling 20 Nov). CI run 44755069101 at 39f111ef0 moved only graded (3645 px / 0.1096), and every layer check passed. quiet, the day reference, read 0 px.",
+  "commit": "90547584d93c1db5822f82fea9e3771fd5c80b0c",
+  "blessedAt": "2026-11-21T23:55:12.730Z",
+  "reason": "PR 1707: Mortar Team uplift (lead-approved art, 21 Nov): the sandbox task force's mortar_team now draws the new crew and 60 mm mortar on beit_sahwan_outskirts",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "233215279671dee15ff400abcb3e7eb244533628dc3eb9d99de23161a712335c"
+      "sha256": "c15da9c532d90a7c9b48edbc6a6d34e4c0eac39917ee10802d0658743a563e10"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "87e4c141b3859717260b7c8e899a9e1deda1b0c97cf7b68377bc2a1022a74403"
+      "sha256": "a6c8d9de9b985c7311adc422d4839bca6a8fd4af8b945295f0918ab8bd4bfae1"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "ba1fcae788cd838fb7b4aa0a638ab20f8760002c46f376c9235f67c889bd7fb9"
+      "sha256": "cb5ecc9c08392f3bdd4d7d50bf0c68389b319d2c6f7604e043ce626b22861207"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7129d9ca8a5fed1cb666cef38632fd05ddd4d127fb975cf47919b44ad77544b7"
+      "sha256": "ed7e7477388b3877ec6ece4e7bd98da5678cec04bbc6938165a826ae81fbaa9d"
     },
     "relief": {
       "tick": 500,
