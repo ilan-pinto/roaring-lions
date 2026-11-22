@@ -296,7 +296,10 @@ const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  * seed; the body's brigade is never a source), and the PUT then writes the projection of the seeded row. The answer carries
  * the row as `credits` (open only), so the app's cache learns the server holds its credits on this answer, not the next
  * state read. With no row and NO stored campaign there is nothing to migrate: nothing is seeded and the body is written as
- * today (the unmigrated path), so the next credits route seeds from it.
+ * today (the unmigrated path), so the next credits route seeds from it. The seed never reads THIS body: a PUT that carries
+ * an offline credit Buy queued before the member was seeded (a tier bought locally, its price taken off the local balance)
+ * loses the tier and gets the price back, because the seed reads the stored campaign, which holds neither. That is by
+ * design (§3, hole 1: no body writes a credit field), and the device then reads the row's projection.
  */
 export async function putCampaign(ctx: AccountCtx): Promise<Response> {
   const got = await requireSession(ctx);

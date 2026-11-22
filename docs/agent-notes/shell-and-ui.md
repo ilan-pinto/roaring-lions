@@ -619,6 +619,11 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   state now) sends the device's campaign to a `claim` slot when the device's brigade holds credits, unlocks or tiers the row
   lacks (`holdsBeyond`), never to the active campaign under the projection. With a stored campaign, a second device's
   campaign goes to the slot as before; its credits are kept there and not added.
+- **The lazy seed ignores the PUT body, by design.** A `PUT campaign` that seeds reads the STORED campaign, never the body it
+  carries. A credit Buy the device made offline before it was seeded (a tier or unlock bought locally, its price taken off the
+  local balance) and queued in that PUT is dropped, and its price comes back: the row holds what the stored campaign held, and
+  the answer's projection replaces the device's copy. No body writes a credit field (§3, hole 1). Pinned by "the lazy seed
+  ignores the PUT body" in `credit-migrate.test.ts`.
 
 ## Admin members page (GH-695)
 

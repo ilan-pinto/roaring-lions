@@ -242,6 +242,20 @@ describe('the lazy seed (GH-1680 C6)', () => {
     expect((await migrates(s)).length).toBe(1);
   });
 
+  it('the lazy seed ignores the PUT body: a queued offline Buy in that PUT is dropped and its cost returns (by design)', async () => {
+    const s = setup();
+    // The stored campaign holds 310 trusted credits (M2's ceiling). Offline and not yet seeded, the device bought
+    // recon_drone (220) locally and queued the PUT with 90 left. The seed reads the STORED campaign, never this body.
+    const cookie = await member(s, brigadeOf({ balance: 310, earned_total: 310, grants: [earned(M2, 310)] }));
+    const offline = brigadeOf({ balance: 90, earned_total: 310, grants: [earned(M2, 310)], unlocks: ['recon_drone'] });
+    const r = await put(s, cookie, offline);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { credits: unknown }).credits).toMatchObject({ balance: 310, unlocks: [], revision: 1 });
+    expect(await row(s)).toMatchObject({ balance: 310, unlocks: [] });
+    expect(await migrates(s)).toEqual([{ kind: 'migrate', delta: 310, nonce: 'migrate', detail: { via: 'lazy', from: 310, trusted: 310, spent: 0, dropped: 0 } }]);
+    await mirrored(s, cookie, 'offline Buy dropped');
+  });
+
   it('a member with no row and no campaign: a victory seeds nothing from nothing (coins, no credits), and stores its campaign for the next seed', async () => {
     const s = setup();
     const cookie = await member(s, null);
