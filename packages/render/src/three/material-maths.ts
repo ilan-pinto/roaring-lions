@@ -56,6 +56,7 @@ import { RG_TRACK_GEOMETRY_ATTR, RG_WHEEL_GEOMETRY_ATTR, runningGearUniformsOf }
 import { sootOps } from './world-materials';
 import { rimFlavourOf, rimOps, rimUniforms } from './units/rain-rim';
 import { floorOps, woundedUniforms } from './units/wounded-read';
+import { civilianHueOf, civilianHueOps } from './units/civilian-hue';
 import { outlineExpandOps, SILHOUETTE_DEPTH_BIAS_UNIFORM_KEY, SILHOUETTE_EXPAND_ATTRIBUTE, SILHOUETTE_OUTLINE_UNIFORM_KEY, SILHOUETTE_PX_PER_WORLD_UNIT } from './units/silhouette';
 import { zoneHatchOps } from './units/zone-band';
 import { dashOps } from './supply-route-maths';
@@ -119,6 +120,7 @@ export const MATERIAL_MATHS: MaterialMaths = {
     soot: { sootOps },
     rim: { rimOps, rimUniforms, rimFlavourOf },
     floor: { floorOps, woundedUniforms },
+    hue: { civilianHueOps, civilianHueOf },
   },
   // GH-943 P3 (T1): every other P3 slot, null until its task fills it.
   // GH-943 P3 (T5): the outline's expansion (rigid and skinned), and the names of its attribute and uniform records.

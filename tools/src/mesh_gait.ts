@@ -1745,112 +1745,218 @@ export function measureMountedPartInBody(path: string, clip: string, spec: Mount
     for (const q of pts) {
       // Outside the body's box the winding number is ~0; skip the sum.
       if (q[0] < lo[0] || q[1] < lo[1] || q[2] < lo[2] || q[0] > hi[0] || q[1] > hi[1] || q[2] > hi[2]) continue;
-      if (windingInside(q, soup)) inside++;
+      if (windingInside(q[0], q[1], q[2], soup)) inside++;
     }
     worst = Math.max(worst, inside);
   }
   return { samples, instants, worstInside: worst };
 }
 
-interface TriNode {
-  /** Triangle range [a, b) in the reordered soup. */
-  a: number; b: number;
-  /** Area-weighted centroid, summed area vector, total area, radius about c. */
-  c: number[]; s: number[]; area: number; r: number;
-  left: TriNode | null; right: TriNode | null;
-}
+/** A Barnes-Hut tree over a triangle soup, flattened into typed arrays (node 0 is the root; `count` 0 when there is no
+ *  triangle). Per node: the triangle range [a, b) in the reordered soup, the area-weighted centroid `c`, the summed area
+ *  vector `s`, the total area and the radius about `c`; `kids` is -1 on a leaf. */
 interface TriChunks {
   readonly tri: Float64Array;
-  readonly root: TriNode | null;
+  readonly count: number;
+  readonly c: Float64Array;
+  readonly s: Float64Array;
+  readonly area: Float64Array;
+  readonly r: Float64Array;
+  readonly ab: Int32Array;
+  readonly kids: Int32Array;
+  /** `windingInside`'s descent threshold, carried from one query to the next on this soup (see there). */
+  tau: number;
 }
 
 /** Reorders the triangles by a recursive median split on the longest axis and
  *  builds a Barnes-Hut tree over them (leaves of <= 8), so far triangles can
- *  be summed by their far-field term instead of one by one. */
+ *  be summed by their far-field term instead of one by one. The split order is
+ *  a strict total order (ties broken by index), so the permutation does not
+ *  depend on the sort algorithm. */
 function buildTriChunks(flat: Float64Array): TriChunks {
   const n = flat.length / 9;
-  if (n === 0) return { tri: flat, root: null };
+  const cap = Math.max(1, 2 * n);
+  const out: TriChunks = {
+    tri: flat, count: 0, c: new Float64Array(cap * 3), s: new Float64Array(cap * 3), area: new Float64Array(cap),
+    r: new Float64Array(cap), ab: new Int32Array(cap * 2), kids: new Int32Array(cap * 2), tau: FAR_NODE_BOUND,
+  };
+  if (n === 0) return out;
   const cen = new Float64Array(n * 3);
   for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) {
     cen[t * 3 + k] = (flat[t * 9 + k] + flat[t * 9 + 3 + k] + flat[t * 9 + 6 + k]) / 3;
   }
-  const order = Array.from({ length: n }, (_, i) => i);
-  const ranges: [number, number][] = [];
+  const order = new Int32Array(n);
+  for (let i = 0; i < n; i++) order[i] = i;
+  let ax = 0;
+  const byAxis = (x: number, y: number): number => cen[x * 3 + ax] - cen[y * 3 + ax] || x - y;
   const split = (a: number, b: number): void => {
-    ranges.push([a, b]);
     if (b - a <= 8) return;
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = a; i < b; i++) for (let k = 0; k < 3; k++) {
-      const v = cen[order[i] * 3 + k]; lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v);
+    let lx = Infinity, ly = Infinity, lz = Infinity, hx = -Infinity, hy = -Infinity, hz = -Infinity;
+    for (let i = a; i < b; i++) {
+      const o = order[i] * 3;
+      const x = cen[o], y = cen[o + 1], z = cen[o + 2];
+      if (x < lx) lx = x; if (x > hx) hx = x;
+      if (y < ly) ly = y; if (y > hy) hy = y;
+      if (z < lz) lz = z; if (z > hz) hz = z;
     }
-    let ax = 0;
-    for (let k = 1; k < 3; k++) if (hi[k] - lo[k] > hi[ax] - lo[ax]) ax = k;
-    const part = order.slice(a, b).sort((x, y) => cen[x * 3 + ax] - cen[y * 3 + ax] || x - y);
-    for (let i = a; i < b; i++) order[i] = part[i - a];
+    ax = 0;
+    if (hy - ly > hx - lx) ax = 1;
+    if (hz - lz > (ax === 0 ? hx - lx : hy - ly)) ax = 2;
+    order.subarray(a, b).sort(byAxis);
     const m = (a + b) >> 1;
     split(a, m); split(m, b);
   };
   split(0, n);
   const tri = new Float64Array(flat.length);
   for (let i = 0; i < n; i++) tri.set(flat.subarray(order[i] * 9, order[i] * 9 + 9), i * 9);
-  const make = (a: number, b: number): TriNode => {
-    const c = [0, 0, 0], sv = [0, 0, 0];
-    let area = 0;
+  const { c, s, area: areas, r: radii, ab, kids } = out;
+  let count = 0;
+  const make = (a: number, b: number): number => {
+    const id = count++;
+    let c0 = 0, c1 = 0, c2 = 0, s0 = 0, s1 = 0, s2 = 0, area = 0;
     for (let i = a; i < b; i++) {
       const o = i * 9;
       const ux = tri[o + 3] - tri[o], uy = tri[o + 4] - tri[o + 1], uz = tri[o + 5] - tri[o + 2];
       const vx = tri[o + 6] - tri[o], vy = tri[o + 7] - tri[o + 1], vz = tri[o + 8] - tri[o + 2];
       const nx = 0.5 * (uy * vz - uz * vy), ny = 0.5 * (uz * vx - ux * vz), nz = 0.5 * (ux * vy - uy * vx);
       const ar = Math.sqrt(nx * nx + ny * ny + nz * nz);
-      sv[0] += nx; sv[1] += ny; sv[2] += nz; area += ar;
-      for (let k = 0; k < 3; k++) c[k] += ar * (tri[o + k] + tri[o + 3 + k] + tri[o + 6 + k]) / 3;
+      s0 += nx; s1 += ny; s2 += nz; area += ar;
+      c0 += ar * (tri[o] + tri[o + 3] + tri[o + 6]) / 3;
+      c1 += ar * (tri[o + 1] + tri[o + 4] + tri[o + 7]) / 3;
+      c2 += ar * (tri[o + 2] + tri[o + 5] + tri[o + 8]) / 3;
     }
-    for (let k = 0; k < 3; k++) c[k] = area > 0 ? c[k] / area : tri[a * 9 + k];
+    if (area > 0) { c0 /= area; c1 /= area; c2 /= area; } else { c0 = tri[a * 9]; c1 = tri[a * 9 + 1]; c2 = tri[a * 9 + 2]; }
     let r = 0;
     for (let i = a; i < b; i++) for (let v = 0; v < 3; v++) {
-      r = Math.max(r, Math.hypot(tri[i * 9 + v * 3] - c[0], tri[i * 9 + v * 3 + 1] - c[1], tri[i * 9 + v * 3 + 2] - c[2]));
+      r = Math.max(r, Math.hypot(tri[i * 9 + v * 3] - c0, tri[i * 9 + v * 3 + 1] - c1, tri[i * 9 + v * 3 + 2] - c2));
     }
-    if (b - a <= 8) return { a, b, c, s: sv, area, r, left: null, right: null };
+    c[id * 3] = c0; c[id * 3 + 1] = c1; c[id * 3 + 2] = c2;
+    s[id * 3] = s0; s[id * 3 + 1] = s1; s[id * 3 + 2] = s2;
+    areas[id] = area; radii[id] = r; ab[id * 2] = a; ab[id * 2 + 1] = b;
+    if (b - a <= 8) { kids[id * 2] = -1; kids[id * 2 + 1] = -1; return id; }
     const m = (a + b) >> 1;
-    return { a, b, c, s: sv, area, r, left: make(a, m), right: make(m, b) };
+    const left = make(a, m);
+    kids[id * 2] = left;
+    kids[id * 2 + 1] = make(m, b);
+    return id;
   };
-  return { tri, root: make(0, n) };
+  make(0, n);
+  return { ...out, tri, count };
 }
+
+/** Per-node far-field acceptance, and the cap on the summed bound, under which a verdict is taken without the exact sum. */
+const FAR_NODE_BOUND = 0.003;
+const FAR_TOTAL_BOUND = 0.3;
+
+/** Scratch for `windingInside`, grown to the largest tree seen: the descent stack and the accepted-node heap. */
+let WI_STACK = new Int32Array(64);
+let WI_HEAP = new Int32Array(64);
+let WI_HEAP_E = new Float64Array(64);
+let WI_HEAP_F = new Float64Array(64);
 
 /** `windingNumber(p, all) > 0.5`, decided exactly. A node far from `p`
  *  (d > 2.5 r from its area-weighted centroid) contributes its far-field
  *  term S.(c-p)/d^3 / 4 pi, with the error bounded by 6 area r^2 / (d-r)^4 /
  *  4 pi (second-order Taylor remainder of the solid-angle kernel, generous --
- *  measured error is ~100x under it). Bounds are summed; when the estimate
- *  lies within the summed bound of the 0.5 threshold, everything is redone
- *  exactly, so the verdict is the exact one. */
-function windingInside(p: readonly number[], soup: TriChunks): boolean {
-  if (!soup.root) return false;
-  WI.px = p[0]; WI.py = p[1]; WI.pz = p[2]; WI.bound = 0; WI.sum = 0; WI.tri = soup.tri;
-  windingVisit(soup.root);
-  const { sum, bound } = WI;
-  if (Math.abs(sum - 0.5) > bound) return sum > 0.5;
-  return windingNumber(p, soup.tri) > 0.5;
-}
-
-/** Per-query accumulators, module-level so the traversal allocates no closure. */
-const WI: { px: number; py: number; pz: number; bound: number; sum: number; tri: Float64Array } = { px: 0, py: 0, pz: 0, bound: 0, sum: 0, tri: new Float64Array(0) };
-
-function windingVisit(nd: TriNode): void {
-  const dx = nd.c[0] - WI.px, dy = nd.c[1] - WI.py, dz = nd.c[2] - WI.pz;
-  const d2 = dx * dx + dy * dy + dz * dz;
-  if (d2 > 6.25 * nd.r * nd.r) {
-    const d = Math.sqrt(d2);
-    const g = d - nd.r, g2 = g * g;
-    const e = (6 * nd.area * nd.r * nd.r) / (g2 * g2 * 4 * Math.PI);
-    if (e < 0.003 && WI.bound + e < 0.3) {
-      WI.sum += (nd.s[0] * dx + nd.s[1] * dy + nd.s[2] * dz) / (d2 * d * 4 * Math.PI);
-      WI.bound += e;
-      return;
-    }
+ *  measured error is ~100x under it). A far node is accepted only while its
+ *  own bound is under `FAR_NODE_BOUND`, and a verdict is taken only while
+ *  the summed bound is under `FAR_TOTAL_BOUND` and the estimate lies further
+ *  than it from the 0.5 threshold.
+ *
+ *  Speed (the Mortar Team gate, 22 Nov 2026; `launcher_clearance.test.ts`'s
+ *  carbine rows ran 90-103 s each against a 120 s timeout). The first
+ *  version walked depth-first, spent the 0.3 budget on whatever far nodes it
+ *  met first and summed every node after that exactly (the mounted mortar:
+ *  every query hit the cap, and 72% of the soup was summed exactly), and
+ *  redid the whole soup exactly whenever the estimate lay within its bound
+ *  of 0.5 (49% of the carbine queries: the welded shell is open, so a sample
+ *  beside the chest reads 0.2-0.8, which a 0.3 bound cannot place). Now a
+ *  far node is accepted while its own bound is under `tau` (at most
+ *  `FAR_NODE_BOUND`), and while no verdict can be taken the accepted node
+ *  with the LARGEST bound is opened (its children taken on the same terms, a
+ *  leaf summed exactly), until one can -- or until nothing is left to open,
+ *  when the exact sum over the whole soup decides. `tau` starts each query
+ *  where the last one on this soup ended (the next sample is the part's next
+ *  2 cm), which only moves work between the descent and the openings. Same
+ *  kernel, same bound, same two limits, the same rule for taking a verdict:
+ *  what changed is which nodes are opened, and that a sample near 0.5 is
+ *  placed by a tighter bound before the whole sum is paid for. */
+function windingInside(px: number, py: number, pz: number, soup: TriChunks): boolean {
+  const nNodes = soup.count;
+  if (nNodes === 0) return false;
+  if (WI_STACK.length < nNodes) {
+    WI_STACK = new Int32Array(nNodes);
+    WI_HEAP = new Int32Array(nNodes);
+    WI_HEAP_E = new Float64Array(nNodes);
+    WI_HEAP_F = new Float64Array(nNodes);
   }
-  if (nd.left && nd.right) { windingVisit(nd.left); windingVisit(nd.right); return; }
-  WI.sum += windingSpan(WI.px, WI.py, WI.pz, WI.tri, nd.a * 9, nd.b * 9);
+  const stack = WI_STACK, heap = WI_HEAP, heapE = WI_HEAP_E, heapF = WI_HEAP_F;
+  const { tri, c, s, area, r, ab, kids } = soup;
+  const tau = soup.tau;
+  let exact = 0, far = 0, bound = 0, heapN = 0, sp = 0, opened = false;
+  stack[sp++] = 0;
+  for (;;) {
+    // Descend: a far node within the per-node bound joins the heap; a near one is opened; a near leaf is summed exactly.
+    while (sp > 0) {
+      const nd = stack[--sp];
+      const dx = c[nd * 3] - px, dy = c[nd * 3 + 1] - py, dz = c[nd * 3 + 2] - pz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      const rr = r[nd];
+      if (d2 > 6.25 * rr * rr) {
+        const d = Math.sqrt(d2);
+        const g = d - rr, g2 = g * g;
+        const e = (6 * area[nd] * rr * rr) / (g2 * g2 * 4 * Math.PI);
+        if (e < tau) {
+          const f = (s[nd * 3] * dx + s[nd * 3 + 1] * dy + s[nd * 3 + 2] * dz) / (d2 * d * 4 * Math.PI);
+          far += f; bound += e;
+          // push onto the max-heap by bound
+          let i = heapN++;
+          while (i > 0) {
+            const up = (i - 1) >> 1;
+            if (heapE[up] >= e) break;
+            heap[i] = heap[up]; heapE[i] = heapE[up]; heapF[i] = heapF[up];
+            i = up;
+          }
+          heap[i] = nd; heapE[i] = e; heapF[i] = f;
+          continue;
+        }
+      }
+      const left = kids[nd * 2];
+      if (left >= 0) { stack[sp++] = left; stack[sp++] = kids[nd * 2 + 1]; continue; }
+      exact += windingSpan(px, py, pz, tri, ab[nd * 2] * 9, ab[nd * 2 + 1] * 9);
+    }
+    const sum = exact + far;
+    // (the 1e-9 keeps a verdict off the float noise of the running add-and-remove sums)
+    if (bound < FAR_TOTAL_BOUND && Math.abs(sum - 0.5) > bound + 1e-9) {
+      // The next sample is the weapon's next 2 cm: start its descent where this one ended.
+      soup.tau = opened ? (heapN > 0 ? heapE[0] : tau) : Math.min(FAR_NODE_BOUND, 2 * tau);
+      return sum > 0.5;
+    }
+    if (heapN === 0) break;
+    opened = true;
+    // Open the accepted node with the largest bound: take its term out and descend into it.
+    const nd = heap[0];
+    far -= heapF[0]; bound -= heapE[0];
+    heapN--;
+    if (heapN > 0) {
+      const lastN = heap[heapN], lastE = heapE[heapN], lastF = heapF[heapN];
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        if (l >= heapN) break;
+        const m = l + 1 < heapN && heapE[l + 1] > heapE[l] ? l + 1 : l;
+        if (heapE[m] <= lastE) break;
+        heap[i] = heap[m]; heapE[i] = heapE[m]; heapF[i] = heapF[m];
+        i = m;
+      }
+      heap[i] = lastN; heapE[i] = lastE; heapF[i] = lastF;
+    }
+    const left = kids[nd * 2];
+    if (left >= 0) { stack[sp++] = left; stack[sp++] = kids[nd * 2 + 1]; }
+    else exact += windingSpan(px, py, pz, tri, ab[nd * 2] * 9, ab[nd * 2 + 1] * 9);
+  }
+  // Everything is open and the sum sits on the threshold: the exact sum, in soup order, decides.
+  return windingNumber([px, py, pz], tri) > 0.5;
 }
 
 /** Generalised winding number of `p` against a flat triangle list (nine
@@ -1976,7 +2082,7 @@ export function measureArmInBody(path: string, clip: string, figure: string): Ar
     let inside = 0;
     for (const q of pts) {
       if (q[0] < lo[0] || q[1] < lo[1] || q[2] < lo[2] || q[0] > hi[0] || q[1] > hi[1] || q[2] > hi[2]) continue;
-      if (windingInside(q, soup)) inside++;
+      if (windingInside(q[0], q[1], q[2], soup)) inside++;
     }
     worst = Math.max(worst, inside);
   }
