@@ -125,6 +125,9 @@ describe('the gate art through ThreeRenderer', () => {
       expect(tpl.root.getObjectByName('leaf_r')?.quaternion.angleTo(new THREE.Quaternion())).toBe(0);
       // With art loaded the proxy draws nothing.
       expect(p.gateProxies?.count ?? 0).toBe(0);
+      // Teardown forgets every rig with the clones it turned. Mutation: drop `this.gateArt.clear()` from releaseResources.
+      r.dispose();
+      expect(p.gateArt.count).toBe(0);
     });
   });
 

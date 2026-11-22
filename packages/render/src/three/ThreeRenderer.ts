@@ -4607,6 +4607,7 @@ export class ThreeRenderer implements Renderer {
     // each template's shared geometry/material released exactly once.
     for (const root of this.buildingMeshIdleEntities.values()) this.scene.remove(root);
     this.buildingMeshIdleEntities.clear();
+    this.gateArt.clear();
     for (const root of this.buildingMeshLod1Entities.values()) this.scene.remove(root);
     this.buildingMeshLod1Entities.clear();
     for (const t of this.buildingMeshLod1Templates.values()) disposeBuildingMeshTemplate(t);
@@ -12057,6 +12058,8 @@ export class ThreeRenderer implements Renderer {
       if (!alive && constructionTemplate !== undefined && st.progress[s] < ONE) continue;
       const instanced = this.perTileInstanced(type);
       if (alive) {
+        // GH-1438 E2: an instanced (perTile) building is never bound to `GateArtLayer`, so a perTile gate would not swing.
+        // No gate type is perTile (`compound_gate` is `per_tile: false`); a perTile gate needs the binding here first.
         if (instanced) {
           if (!this.structureInstances.hasIdle(s)) {
             const spec = this.instanceRootSpec(s, idleTemplate, elevation);

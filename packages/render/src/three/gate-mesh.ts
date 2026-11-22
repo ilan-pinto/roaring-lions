@@ -176,6 +176,12 @@ export class GateArtLayer {
     return true;
   }
 
+  /** Forget every rig (the renderer's teardown, beside `buildingMeshIdleEntities.clear()`). The `reported` set is kept: one
+   *  console.error per type for the renderer's whole life, as the proxy's. */
+  clear(): void {
+    this.rigs.length = 0;
+  }
+
   drop(s: number): void {
     for (let k = 0; k < this.rigs.length; k++) {
       if (this.rigs[k].s === s) {
