@@ -114,6 +114,11 @@ export function mirrorBrigade(base: BrigadeAccount, s: BrigadeState, added: read
  * before. One with credits in it CREATES the row (an empty ledger, the mirror as its brigade), so a member never holds a
  * `brigade_state` row with credits and no mirror: a first `PUT campaign` would then project over an empty account with no
  * grants, and `canonicalCampaign`'s bound would read the balance as 0. A lost race (a row now exists) fails the CHECK.
+ * The created row's ledger is EMPTY and its `tutorialDone` is false: no route that calls this holds a ledger or a tutorial
+ * flag to write. That is acceptable for the mirror's one job, rollback (closing `flags.credits` reads the credits back from
+ * `campaign_state.brigade`): the device's next campaign write carries its own ledger and flag at revision 1, and a closed
+ * Worker's PUT writes the body whole. Since the C6 review no route reaches it with credits on a member with no campaign (a
+ * seed needs a source), so it is a backstop.
  */
 export function mirrorWrite(db: D1Like, memberId: string, camp: CampaignRead | null, brigade: BrigadeAccount, now: number): D1Stmt[] {
   const blank: CampaignBody = { ledger: {}, brigade: emptyAccount(), tutorialDone: false };
@@ -226,8 +231,10 @@ export async function conflictSlot(
   body: CampaignBody,
   now: number,
   label: 'conflict' | 'claim',
+  /** The member's slot counts, when the caller read them in this same build (the claim): one query fewer. */
+  counts?: { system: number },
 ): Promise<{ insert: D1Stmt[]; guard: D1Stmt[]; answer: ConflictAnswer }> {
-  if ((await slotCounts(db, memberId)).system >= SYSTEM_SLOTS) return { insert: [], guard: [], answer: { held: true } };
+  if ((counts ?? (await slotCounts(db, memberId))).system >= SYSTEM_SLOTS) return { insert: [], guard: [], answer: { held: true } };
   const id = crypto.randomUUID();
   const canon = JSON.parse(canonicalCampaign(body)) as CampaignBody;
   const slot: SaveSlot = {
@@ -258,14 +265,15 @@ export async function conflictSlot(
 
 /** GH-1680 C4: `credits` is present only while `flags.credits` is open (the member's row, or null for none), so a closed
  *  Worker's state is byte-identical to before C4. It is how the app learns the flag: it is cached with the rest. */
-export async function stateOf(db: D1Like, memberId: string): Promise<ServerState> {
+/** `open` is `flags.credits` when the caller read it in this request (the claim, which reads it once): one query fewer. */
+export async function stateOf(db: D1Like, memberId: string, open?: boolean): Promise<ServerState> {
   const c = await readCampaign(db, memberId);
   const state: ServerState = {
     campaign: c === null ? null : await campaignViewOf(c),
     wallet: await walletView(db, memberId),
     slots: await slotMetas(db, memberId),
   };
-  if (await creditsOpen(db)) {
+  if (open ?? (await creditsOpen(db))) {
     const row = await readBrigade(db, memberId);
     state.credits = row === null ? null : creditsViewOf(row, row.revision);
   }
@@ -295,7 +303,11 @@ const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  * GH-1680 C6: open, a member with no row is SEEDED from the stored campaign's brigade in this batch (`readOrSeed`, the lazy
  * seed; the body's brigade is never a source), and the PUT then writes the projection of the seeded row. The answer carries
  * the row as `credits` (open only), so the app's cache learns the server holds its credits on this answer, not the next
- * state read.
+ * state read. With no row and NO stored campaign there is nothing to migrate: nothing is seeded and the body is written as
+ * today (the unmigrated path), so the next credits route seeds from it. The seed never reads THIS body: a PUT that carries
+ * an offline credit Buy queued before the member was seeded (a tier bought locally, its price taken off the local balance)
+ * loses the tier and gets the price back, because the seed reads the stored campaign, which holds neither. That is by
+ * design (§3, hole 1: no body writes a credit field), and the device then reads the row's projection.
  */
 export async function putCampaign(ctx: AccountCtx): Promise<Response> {
   const got = await requireSession(ctx);

@@ -15,12 +15,20 @@
  *   - `couponIds`: the coupons whose credits the trusted grants carry. They are written to `coupon_use` in the same batch
  *     (and the coupon route treats them as used), so redeeming one later never pays its credits a second time.
  *
+ * NOTHING TO MIGRATE, NO ROW (the C6 review's blocking finding). A member with no row AND no source (no stored campaign,
+ * and for a claim no campaign it will store) is not seeded: `readOrSeed` answers null and the route takes its unmigrated
+ * path, as before C6 (`credits/spend` and `credits/new-campaign` 409 `refused` / `unmigrated`, a victory pays its coins and
+ * no credits, a PUT, a coupon or a reset is today's write). A row seeded from nothing would be the member's one migrate
+ * spent on an empty account, and a device that claimed afterwards would find the row and keep its credits out of it: the
+ * device holding 310 credits that claimed after a `credits/new-campaign` lost them. So the first source the member has (the
+ * campaign a PUT, a victory, a coupon or a claim stores) is the one the migrate reads, and there is still one migrate a member.
+ *
  * A second migrate is refused (409 `migrated`): the seed is planned only with no row, and only when the journal holds no
  * `migrate` row either; if one slips through anyway, the journal's UNIQUE (member_id, nonce) fails the batch and
  * `budgetedOp` answers the same 409. The victory and the claim never refuse over it (a refused victory files its coins
  * away, a refused claim its whole device): they read `readOrSeedOrNone`, which answers null there and pays no credits.
  */
-import { emptyAccount, type BrigadeAccount, type Coupon } from '@lions/economy';
+import type { BrigadeAccount, Coupon } from '@lions/economy';
 import { creditPricesOf, migrateCredits } from '@lions/economy/credit-migrate';
 import { coupons as shippedCoupons, creditBounds } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
@@ -53,14 +61,15 @@ export interface SeedArgs {
 }
 
 /**
- * The member's row, or (none yet) the seed from `source`: the account a device wrote (a canonical brigade, or null for a
- * member with no campaign, which seeds an empty row). THROWS `OpReject(409, migrated)` when the member has no row but was
- * migrated before.
+ * The member's row, or (none yet) the seed from `source`: the account a device wrote (a canonical brigade). Null when the
+ * member has no row and `source` is null (no campaign to migrate from): nothing is seeded, and the caller answers as an
+ * unmigrated member. THROWS `OpReject(409, migrated)` when the member has no row but was migrated before.
  */
-export async function readOrSeed(db: D1Like, memberId: string, source: BrigadeAccount | null, a: SeedArgs): Promise<Held> {
+export async function readOrSeed(db: D1Like, memberId: string, source: BrigadeAccount | null, a: SeedArgs): Promise<Held | null> {
   const row = await readBrigade(db, memberId);
   if (row !== null) return { row, seed: null };
   if (await migratedBefore(db, memberId)) throw new OpReject(409, { error: 'migrated' });
+  if (source === null) return null;
   const m = migrateCredits(source, creditBounds, prices, a.coupons ?? shippedCoupons);
   const state: BrigadeState = m.state;
   const statements = [
@@ -69,21 +78,22 @@ export async function readOrSeed(db: D1Like, memberId: string, source: BrigadeAc
   ];
   return {
     row: { ...state, memberId, revision: 1 },
-    seed: { statements, base: { ...(source ?? emptyAccount()), grants: m.grants }, couponIds: m.couponIds },
+    seed: { statements, base: { ...source, grants: m.grants }, couponIds: m.couponIds },
   };
 }
 
 /**
  * What a seed of `source` WOULD hold, written nowhere (GH-1680 C7): the admin card's reading of a member with no row yet,
  * so the balance a correction starts from is the one `readOrSeed` will seed in that correction's own batch. The same
- * pure `migrateCredits` call, with the shipped coupon table.
+ * pure `migrateCredits` call, with the shipped coupon table. Only for a member with a source: one with no row and no
+ * stored campaign is not seeded at all (`readOrSeed` answers null), and the card says so.
  */
-export function seedPreview(source: BrigadeAccount | null): BrigadeState {
+export function seedPreview(source: BrigadeAccount): BrigadeState {
   return migrateCredits(source, creditBounds, prices, shippedCoupons).state;
 }
 
-/** `readOrSeed`, with null in place of the 409 `migrated` (a member migrated before whose row is gone): for the victory
- *  and the claim, which must still pay their coins and store their campaign then. */
+/** `readOrSeed`, with null in place of the 409 `migrated` (a member migrated before whose row is gone) as well as for
+ *  nothing to migrate: for the victory and the claim, which must still pay their coins and store their campaign then. */
 export async function readOrSeedOrNone(db: D1Like, memberId: string, source: BrigadeAccount | null, a: SeedArgs): Promise<Held | null> {
   try {
     return await readOrSeed(db, memberId, source, a);

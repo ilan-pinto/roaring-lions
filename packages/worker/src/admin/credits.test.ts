@@ -206,6 +206,23 @@ describe('a member with no brigade_state row is seeded first (C6 readOrSeed), th
   });
 });
 
+describe('a member with no row AND no campaign has nothing to migrate (the C6 review: never seed from nothing)', () => {
+  it('the card reads null, and a correction is a 409 no_campaign that seeds and writes nothing', async () => {
+    const k = await seeded('rowed');
+    await addMember(k.db, { id: 'm2', publicId: 'HAMS0002', name: 'Hamsin Six' }); // no campaign_state, no brigade_state
+    const card = (await (await k.call('GET', '/stats/api/members/HAMS0002', { game: k.admin })).json()) as { credits: unknown };
+    expect(card.credits).toBeNull();
+    const res = await k.call('POST', '/stats/api/members/HAMS0002/credits', { body: { op_id: OP(900), mode: 'grant', amount: 100, reason: REASON, revision: 0 }, game: k.admin });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'no_campaign' });
+    const count = async (sql: string) => (await k.one<{ n: number }>(sql)).n;
+    expect(await count("SELECT COUNT(*) AS n FROM brigade_state WHERE member_id = 'm2'")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM credit_journal WHERE member_id = 'm2'")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM campaign_state WHERE member_id = 'm2'")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM admin_action WHERE member_id = 'm2' AND action = 'credits'")).toBe(0);
+  });
+});
+
 describe('the two switches and the gate', () => {
   it('flags.admin closed, or missing, refuses with 503 closed and writes nothing', async () => {
     for (const admin of ['closed', null]) {

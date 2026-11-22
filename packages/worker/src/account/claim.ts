@@ -19,6 +19,16 @@
  * WITH a row is never seeded again, so a second device's credits are not added (Q5). Once a row exists, the campaign the
  * claim writes carries the row's PROJECTION, never the device's raw brigade (the C5 review), and the coin Stores the claim
  * prices entitlements against reads the row's tiers and unlocks. Closed, it is today's route.
+ *
+ * The C6 review's blocking finding: a claim never answers `stored` while dropping the device's credits. A row seeded from
+ * nothing would do that (no route seeds one now: `readOrSeed` makes no row without a source, so a member with no campaign
+ * is seeded by this claim). The backstop, for a row that predates the claim with no stored campaign beside it: when the
+ * device's brigade holds credits, unlocks or tiers the row lacks (`holdsBeyond`), its campaign goes to a `claim` slot,
+ * exactly as Q5 says, instead of becoming the active campaign under the row's projection.
+ *
+ * The answer's `digest` for a stored campaign is of the SENT canonical text (`sentText`), which is what the app's
+ * `finishClaim` checks it against, while the text stored as the active campaign is the row's projection: the two differ
+ * whenever the server holds the credits, on purpose. A slot stores the sent body verbatim, so there they agree.
  */
 import {
   buyWithCoins,
@@ -42,6 +52,7 @@ import {
   toCoinAsk,
   MAX_COINS,
   type BranchedTable,
+  type BrigadeAccount,
   type CampaignBody,
   type CoinAskWire,
   type InventoryItem,
@@ -54,7 +65,7 @@ import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { brigadeBody, campaignWrite, conflictSlot, digestOf, readCampaign, seedWrite, stateOf, storedBrigade } from './campaign';
-import { brigadeGuard } from './credit';
+import { brigadeGuard, type BrigadeState } from './credit';
 import { readOrSeedOrNone, type Held } from './credit-migrate';
 import { creditsOpen } from './member';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
@@ -155,6 +166,14 @@ function askOrder(device: RoarWallet, knownUnits: ReadonlySet<string>, trackLen:
   return out;
 }
 
+/** True when the device's brigade holds credits, an unlock or a tier that the member's row does not: what a projection
+ *  over the row would drop. */
+export function holdsBeyond(device: BrigadeAccount, row: BrigadeState): boolean {
+  if (device.balance > row.balance) return true;
+  if (device.unlocks.some((u) => !row.unlocks.includes(u))) return true;
+  return Object.entries(device.upgrades).some(([unit, tracks]) => Object.entries(tracks).some(([track, tier]) => tier > (row.upgrades[unit]?.[track] ?? 0)));
+}
+
 const owns = (w: RoarWallet, a: CoinAskWire): boolean =>
   a.item === 'unit' ? w.entitlements.units[a.unitId] !== undefined : (w.entitlements.upgrades[a.unitId]?.[a.track]?.tier ?? 0) >= a.tier;
 
@@ -190,9 +209,13 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
     },
     async () => {
       // 1. This device claimed before: its stored result, nothing else.
-      const done = await db.prepare('SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2').bind(memberId, body.deviceId).first<{ result: string }>();
-      if (done !== null) return { statements: [], status: 200, response: JSON.parse(done.result) as unknown };
-      const devices = (await db.prepare('SELECT COUNT(*) AS n FROM device_claim WHERE member_id = ?1').bind(memberId).first<{ n: number }>())?.n ?? 0;
+      // One read for both (the claim's query budget, `claim-budget.test.ts`): the device's stored result, and the count.
+      const dc = await db
+        .prepare('SELECT (SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2) AS result, (SELECT COUNT(*) FROM device_claim WHERE member_id = ?1) AS n')
+        .bind(memberId, body.deviceId)
+        .first<{ result: string | null; n: number }>();
+      if (dc !== null && dc.result !== null) return { statements: [], status: 200, response: JSON.parse(dc.result) as unknown };
+      const devices = dc?.n ?? 0;
       if (devices >= DEVICE_CLAIMS_MAX) return { statements: [], status: 409, response: { error: 'claim_cap' } };
 
       const wallet = await readWallet(db, memberId);
@@ -257,7 +280,8 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
         });
       }
       // Newest first take the room; the rest are `rejected: cap`. Nothing already on the server is evicted.
-      const room = Math.max(0, PLAYER_SLOTS - (await slotCounts(db, memberId)).player);
+      const counts = await slotCounts(db, memberId);
+      const room = Math.max(0, PLAYER_SLOTS - counts.player);
       const storable = marks.filter((m) => m.insert !== null).map((m, i) => ({ m, i })).sort((a, b) => b.m.savedAt - a.m.savedAt || a.i - b.i);
       storable.slice(room).forEach(({ m }) => {
         m.item = { deviceId: m.deviceId, status: 'rejected', reason: 'cap' };
@@ -275,14 +299,16 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       const earn = withChallengeFlags(raiseBy(wallet.earn, d.raised), ch.ids);
 
       // 3. Coupons, de-duplicated; an id off the table is ignored and not echoed.
-      const used = new Set((await db.prepare('SELECT coupon_id FROM coupon_use WHERE member_id = ?1').bind(memberId).all<{ coupon_id: string }>()).results.map((r) => r.coupon_id));
-      let capUsed =
-        (
-          await db
-            .prepare("SELECT COALESCE(SUM(json_extract(detail, '$.couponCoins')), 0) AS n FROM coin_journal WHERE member_id = ?1 AND kind IN ('claim', 'backfill')")
-            .bind(memberId)
-            .first<{ n: number }>()
-        )?.n ?? 0;
+      // One read for both (the query budget): the coupons used, and the coupon coins earlier claims credited.
+      const cu = await db
+        .prepare(
+          `SELECT (SELECT json_group_array(coupon_id) FROM coupon_use WHERE member_id = ?1) AS used,
+             (SELECT COALESCE(SUM(json_extract(detail, '$.couponCoins')), 0) FROM coin_journal WHERE member_id = ?1 AND kind IN ('claim', 'backfill')) AS n`,
+        )
+        .bind(memberId)
+        .first<{ used: string; n: number }>();
+      const used = new Set(JSON.parse(cu?.used ?? '[]') as string[]);
+      let capUsed = cu?.n ?? 0;
       const couponRows: { id: string; credited: number; capped: boolean }[] = [];
       const creditOnly: string[] = [];
       let couponCoins = 0;
@@ -386,17 +412,21 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
         statements.push(...(serverCamp !== null ? seedWrite(db, memberId, serverCamp, held.row, seed, ctx.now) : seed.statements));
       } else if (held !== null) statements.push(brigadeGuard(db, memberId, held.row));
 
-      // 6. The campaign: active when the member has none, else a `claim` system slot, else held.
+      // 6. The campaign: active when the member has none, else a `claim` system slot, else held. GH-1680 C6 (Q5): a row that
+      // predates this claim, beside no stored campaign, would make the active campaign its projection and drop what the
+      // device holds beyond it; the device's campaign then goes to the slot too, so its credits are kept there.
+      const keepsCredits = held !== null && seed === null && sentBody !== null && holdsBeyond(sentBody.brigade, held.row);
       if (sentBody !== null) {
         const bytes = utf8.encode(sentText).length;
         if (bytes > CAMPAIGN_MAX_BYTES) campaignItem = { deviceId: 'campaign', status: 'rejected', reason: 'size' };
-        else if (serverCamp === null) {
-          // Once the server holds the credits, the active campaign's brigade is the row's projection (the C5 review).
+        else if (serverCamp === null && !keepsCredits) {
+          // Once the server holds the credits, the active campaign's brigade is the row's projection (the C5 review). The
+          // digest answered is the SENT text's (the app checks it against what it sent), not the stored projection's.
           const written = held === null ? sentBody : brigadeBody(null, sentBody, sentText, { state: held.row, base: seed?.base }).body;
           statements.push(...(await campaignWrite(db, memberId, null, written, ctx.now)));
           campaignItem = { deviceId: 'campaign', status: 'stored', serverId: 'campaign', digest: await digestOf(sentText) };
         } else {
-          const c = await conflictSlot(db, memberId, sentBody, ctx.now, 'claim');
+          const c = await conflictSlot(db, memberId, sentBody, ctx.now, 'claim', counts);
           if ('slot' in c.answer) {
             statements.push(...c.insert);
             guards.push(...c.guard);
@@ -437,6 +467,6 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
     },
   );
   // `state` is read fresh after the batch, also for a repeated device or a replayed op id (the stored answer has none).
-  if (out.status === 200 && isRec(out.body)) return sessionJson(200, { ...out.body, state: await stateOf(db, memberId) }, setCookie);
+  if (out.status === 200 && isRec(out.body)) return sessionJson(200, { ...out.body, state: await stateOf(db, memberId, serverCredits) }, setCookie);
   return sessionJson(out.status, out.body, setCookie);
 }

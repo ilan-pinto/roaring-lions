@@ -173,13 +173,14 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
     // GH-1680 C7: the server holds the credits. The card reads `brigade_state`; a member with no row yet reads as what the
     // lazy seed WILL hold (`seedPreview`, written nowhere) at revision 0, which is what a correction seeds first.
     // The seed's source is read exactly as the route reads it (`readCampaign`, `storedBrigade`), so the two agree.
+    // A member with no row and no campaign is not seeded by a correction (409 `no_campaign`): the card reads null, as before.
     const row = await readBrigade(db, m.id);
-    const state = row ?? seedPreview(camp === null ? null : storedBrigade(await readCampaign(db, m.id)));
+    const state = row ?? (camp === null ? null : seedPreview(storedBrigade(await readCampaign(db, m.id))));
     const lastCredit = await db
       .prepare('SELECT at, kind, delta FROM credit_journal WHERE member_id = ?1 ORDER BY id DESC LIMIT 1')
       .bind(m.id)
       .first<{ at: number; kind: string; delta: number }>();
-    credits = {
+    credits = state === null ? null : {
       held: true,
       balance: state.balance,
       earnedTotal: state.earned_total,

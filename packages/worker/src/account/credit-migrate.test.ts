@@ -8,10 +8,11 @@
  * `sniper_team` 380, `inf_squad` armour tiers 115, 175 (the unit JSON); the test coupon grants 10,000 credits
  * (`testCouponTable`).
  */
-import { parseWorld, worldMissionIds } from '@lions/economy';
+import { canonicalCampaign, parseWorld, worldMissionIds, type CampaignBody } from '@lions/economy';
 import { world } from '@lions/data';
 import { describe, expect, it } from 'vitest';
 import type { D1Like, D1Stmt } from '../d1';
+import { digestOf } from './campaign';
 import { handleAccount } from './routes';
 import { accountHarness, seedWalletMember, testCouponTable, TEST_COUPON_CREDIT_ID } from './test-kit';
 
@@ -113,6 +114,22 @@ async function win(s: S, cookie: string, o: { campaign?: boolean; mission?: stri
   });
   expect(r.status).toBe(200);
   return (await r.json()) as { campaign: { brigade: Record<string, unknown>; revision: number } | null; credits: { granted: number; balance: number } };
+}
+/** A row beside NO campaign row, with its one `migrate` row (C-1 holds): since the C6 review no route makes this (a seed
+ *  needs a source, and a claim's seed stores its campaign), so it is set up by hand for the backstops that guard it. */
+async function bareRow(s: S, balance = 0): Promise<void> {
+  await s.h.db.batch([
+    s.h.db.prepare("INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', ?1, ?1, '{}', '{}', '[]', '{}', '{}', '{}', 1, 1)").bind(balance),
+    s.h.db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'migrate', ?1, '{}', 'by-hand', 'migrate')").bind(balance),
+  ]);
+}
+const D310 = { ledger: {}, brigade: brigadeOf({ balance: 310, earned_total: 310, grants: [earned(M2, 310)] }), tutorialDone: false };
+/** Where a device's credits went: the row's balance, and the `claim` slots' balances. */
+async function kept(s: S): Promise<{ row: number | null; slots: number[] }> {
+  const slots = (await q(s, "SELECT body FROM save_slot WHERE member_id = 'm1' AND origin = 'claim' ORDER BY slot_id")).map(
+    (r) => (JSON.parse(String((r as { body: string }).body)) as { account: { balance: number } }).account.balance,
+  );
+  return { row: ((await row(s))?.balance as number | undefined) ?? null, slots };
 }
 const claim = (s: S, cookie: string, n: number, campaign: object | null) =>
   s.h.call('POST', '/api/account/claim', { cookie, body: { op_id: op(), device_id: dev(n), campaign, slots: [], wallet: { coins: { free: 0, paid: 0 } }, coupons: [] } });
@@ -226,17 +243,50 @@ describe('the lazy seed (GH-1680 C6)', () => {
     expect((await migrates(s)).length).toBe(1);
   });
 
-  it('the C5 review: a grant with no campaign row creates the mirror, so a first PUT projects the balance, never 0', async () => {
+  it('the lazy seed ignores the PUT body: a queued offline Buy in that PUT is dropped and its cost returns (by design)', async () => {
+    const s = setup();
+    // The stored campaign holds 310 trusted credits (M2's ceiling). Offline and not yet seeded, the device bought
+    // recon_drone (220) locally and queued the PUT with 90 left. The seed reads the STORED campaign, never this body.
+    const cookie = await member(s, brigadeOf({ balance: 310, earned_total: 310, grants: [earned(M2, 310)] }));
+    const offline = brigadeOf({ balance: 90, earned_total: 310, grants: [earned(M2, 310)], unlocks: ['recon_drone'] });
+    const r = await put(s, cookie, offline);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { credits: unknown }).credits).toMatchObject({ balance: 310, unlocks: [], revision: 1 });
+    expect(await row(s)).toMatchObject({ balance: 310, unlocks: [] });
+    expect(await migrates(s)).toEqual([{ kind: 'migrate', delta: 310, nonce: 'migrate', detail: { via: 'lazy', from: 310, trusted: 310, spent: 0, dropped: 0 } }]);
+    await mirrored(s, cookie, 'offline Buy dropped');
+  });
+
+  it('a member with no row and no campaign: a victory seeds nothing from nothing (coins, no credits), and stores its campaign for the next seed', async () => {
     const s = setup();
     const cookie = await member(s, null);
+    const v = await win(s, cookie);
+    expect(v.credits).toEqual({ granted: 0, balance: null });
+    expect(await row(s)).toBeNull();
+    expect(await migrates(s)).toEqual([]);
+    // The body (the device's own pay inside) is the stored campaign; the next credits route seeds from it, clamped.
+    expect((await rawMirror(s)).balance).toBe(50_000);
+    expect((await put(s, cookie)).status).toBe(200);
+    expect(await row(s)).toMatchObject({ balance: 0, unlocks: ['mbt_lavi'] });
+    expect((await migrates(s)).length).toBe(1);
+  });
+
+  it('the C5 review: a grant on a row with no campaign row creates the mirror, so a first PUT projects the balance, never 0', async () => {
+    const s = setup();
+    const cookie = await member(s, null);
+    await bareRow(s);
     const v = await win(s, cookie, { campaign: false });
     expect(v.credits).toMatchObject({ granted: 220, balance: 220 });
     expect(v.campaign).toMatchObject({ revision: 1, brigade: { balance: 220 } });
     await mirrored(s, cookie, 'after the grant');
+    // The row mirrorWrite created holds an EMPTY ledger and tutorialDone false (acceptable for rollback: the device's next
+    // campaign write carries its own), and the device's own PUT then writes both.
+    expect(await first<{ ledger: string; tutorial_done: number }>(s, "SELECT ledger, tutorial_done FROM campaign_state WHERE member_id = 'm1'")).toEqual({ ledger: '{}', tutorial_done: 0 });
     const r = await put(s, cookie);
     expect(r.status).toBe(200);
     expect(((await r.json()) as { campaign: { brigade: Record<string, unknown> } }).campaign.brigade).toMatchObject({ balance: 220, earned_total: 220 });
     await mirrored(s, cookie, 'after the first PUT');
+    expect(await first<{ tutorial_done: number }>(s, "SELECT tutorial_done FROM campaign_state WHERE member_id = 'm1'")).toEqual({ tutorial_done: 1 });
   });
 });
 
@@ -261,10 +311,68 @@ describe('the claim seed (GH-1680 C6, Q5)', () => {
     expect((JSON.parse(slot.body) as { account: { balance: number } }).account.balance).toBe(3000);
   });
 
+  it('the C6 review: a member with no campaign whose first credits route is new-campaign or a refused Buy is NOT seeded, so a device holding 310 then claims them', async () => {
+    for (const before of ['new-campaign', 'spend'] as const) {
+      const s = setup();
+      const cookie = await member(s, null);
+      const r =
+        before === 'spend'
+          ? await s.h.call('POST', '/api/account/credits/spend', { cookie, body: { op_id: op(), item: 'unit', unitId: 'mbt_lavi' } })
+          : await s.h.call('POST', '/api/account/credits/new-campaign', { cookie, body: { op_id: op() } });
+      const answer = [r.status, await r.json()];
+      const rowBefore = await row(s);
+      const c = await claim(s, cookie, 1, D310);
+      expect(c.status, before).toBe(200);
+      const item = ((await c.json()) as { campaign: unknown }).campaign;
+      // The reviewer's probe: the device's 310 end on the row or in a claim slot, never dropped under a `stored` answer.
+      // (On the C6 head the route seeded an empty row here, and this read { row: 0, slots: [] }.)
+      const k = await kept(s);
+      expect(k.row === 310 || k.slots.includes(310), `${before}: ${JSON.stringify(k)}`).toBe(true);
+      // Option (a): nothing was seeded from nothing, so the seed waited for the claim's campaign and the 310 are on the row.
+      expect(k, before).toEqual({ row: 310, slots: [] });
+      expect(answer, before).toEqual([409, { error: 'refused', reason: 'unmigrated', credits: null }]);
+      expect(rowBefore, before).toBeNull();
+      expect(item, before).toMatchObject({ status: 'stored', serverId: 'campaign' });
+      expect(await migrates(s), before).toEqual([{ kind: 'migrate', delta: 310, nonce: 'migrate', detail: { via: 'claim', from: 310, trusted: 310, spent: 0, dropped: 0 } }]);
+      await mirrored(s, cookie, before);
+    }
+  });
+
+  it('the backstop: a row that predates the claim beside no stored campaign sends a device holding more to a claim slot (Q5), never stored under the projection', async () => {
+    const s = setup();
+    const cookie = await member(s, null);
+    await bareRow(s);
+    const c = await claim(s, cookie, 1, D310);
+    expect(c.status).toBe(200);
+    const item = ((await c.json()) as { campaign: { status: string; serverId: string } }).campaign;
+    expect(item.status).toBe('stored');
+    expect(item.serverId).not.toBe('campaign');
+    expect(await kept(s)).toEqual({ row: 0, slots: [310] });
+    expect((await migrates(s)).length).toBe(1);
+    expect(await q(s, "SELECT member_id FROM campaign_state WHERE member_id = 'm1'")).toEqual([]);
+
+    // A device holding nothing beyond the row loses nothing under the projection: it becomes the active campaign.
+    const t = setup();
+    const c2 = await member(t, null);
+    await bareRow(t, 310);
+    const r2 = await claim(t, c2, 1, D310);
+    expect(((await r2.json()) as { campaign: unknown }).campaign).toMatchObject({ status: 'stored', serverId: 'campaign' });
+    expect(await kept(t)).toEqual({ row: 310, slots: [] });
+  });
+
   it('the C5 review: a claim writes the projection, never the device\'s raw brigade', async () => {
     const s = setup();
     const cookie = await member(s, null);
-    expect((await claim(s, cookie, 1, { ledger: {}, brigade: FORGED, tutorialDone: false })).status).toBe(200);
+    const sent = { ledger: {}, brigade: FORGED, tutorialDone: false };
+    const r = await claim(s, cookie, 1, sent);
+    expect(r.status).toBe(200);
+    // The answer's digest is of the SENT canonical text (what the app's finishClaim checks), while the stored text is the
+    // projection: the two digests differ here, on purpose.
+    const item = ((await r.json()) as { campaign: { serverId: string; digest: string } }).campaign;
+    expect(item.serverId).toBe('campaign');
+    expect(item.digest).toBe(await digestOf(canonicalCampaign(sent as unknown as CampaignBody)));
+    const storedDigest = ((await (await s.h.call('GET', '/api/account/state', { cookie })).json()) as { campaign: { digest: string } }).campaign.digest;
+    expect(storedDigest).not.toBe(item.digest);
     // FORGED's one grant (50,000 on a 220-ceiling mission) is dropped, so nothing explains the balance or the unlock's price.
     expect(await row(s)).toMatchObject({ balance: 0, earned_total: 0, unlocks: ['mbt_lavi'] });
     expect(pick(await rawMirror(s))).toMatchObject({ balance: 0, earned_total: 0 });

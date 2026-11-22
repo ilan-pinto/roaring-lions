@@ -7,6 +7,8 @@
  * closed the card keeps today's read-only line and nothing here writes). No activity guard (the spec's D8.6): a credit
  * write no longer moves the campaign's revision, so a playing device gets no 409 `stale` from it.
  *
+ * A member with no row and no stored campaign has nothing to migrate: 409 `no_campaign`, and nothing is seeded.
+ *
  * A write is ONE batch: a member with no `brigade_state` row is lazily seeded first (`readOrSeed`, its `migrate` row),
  * then the balance through `creditWrite` (the one writer) with ONE `credit_journal` row of kind `admin` (nonce NULL), the
  * rollback mirror (`campaign_state.brigade`, `mirrorWrite`: a grant appends a `granted` Grant so the mirror's own bound
@@ -61,7 +63,11 @@ export async function creditsRoute(req: Request, env: Env, publicId: string, now
   const build = async () => {
     const camp = await readCampaign(db, m.id);
     // A member with no row is seeded in THIS batch (the lazy seed, C6); its card showed revision 0 and the seed's balance.
-    const { row, seed } = await readOrSeed(db, m.id, camp === null ? null : storedBrigade(camp), { opId, now, via: 'lazy' });
+    const held = await readOrSeed(db, m.id, camp === null ? null : storedBrigade(camp), { opId, now, via: 'lazy' });
+    // No row AND no stored campaign: nothing to migrate, so nothing is seeded (the C6 review's finding: a seed from nothing
+    // would spend the member's one migrate on an empty account) and nothing is corrected (D8.1's 409 `no_campaign`).
+    if (held === null) throw new OpReject(409, { error: 'no_campaign' });
+    const { row, seed } = held;
     const seen = seed === null ? row.revision : 0;
     // D9.2: the admin's expected revision is judged first, so a retry never applies a change on a balance the admin did not see.
     if (seen !== revision) throw new OpReject(409, { error: 'moved', credits: { balance: row.balance, revision: seen } });
