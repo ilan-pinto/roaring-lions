@@ -19,8 +19,8 @@ describe('meanPay: what a mission pays on average', () => {
     expect(meanPay({ a: 1, b: 2 })).toBe(2); // 1.5 rounds up
   });
 
-  it('is the ladder\'s mean (9,242 over 39 missions = 237) when the record has no whole positive pay', () => {
-    for (const paid of [undefined, {}, { a: 0 }, { a: 1.5 }, { a: -3 }] as (Record<string, number> | undefined)[]) expect(meanPay(paid), JSON.stringify(paid)).toBe(237);
+  it('is the ladder\'s mean (9,422 over 40 missions = 236) when the record has no whole positive pay', () => {
+    for (const paid of [undefined, {}, { a: 0 }, { a: 1.5 }, { a: -3 }] as (Record<string, number> | undefined)[]) expect(meanPay(paid), JSON.stringify(paid)).toBe(236);
   });
 });
 
@@ -58,7 +58,7 @@ describe('the honest line of a closed unit', () => {
     expect([at.state, at.honest]).toEqual(['affordable', { kind: 'payNow' }]);
     const short = unitItem(unit(gate), input({ credits: 499 }));
     expect([short.state, short.honest]).toEqual(['locked', { kind: 'pay', missions: 1 }]);
-    expect(unitItem(unit(gate), input({ credits: 0 })).honest).toEqual({ kind: 'pay', missions: 3 }); // ceil(500 / 237)
+    expect(unitItem(unit(gate), input({ credits: 0 })).honest).toEqual({ kind: 'pay', missions: 3 }); // ceil(500 / 236)
   });
 });
 
