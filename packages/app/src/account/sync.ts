@@ -750,7 +750,14 @@ export function startSync(o: SyncOptions): SyncHandle {
     },
     barrier,
     spend: (ask) => viaBarrier(() => client.spend(ask), spendKey(ask)),
-    creditSpend: (ask) => viaBarrier(() => client.creditSpend(ask), spendKey(ask)),
+    creditSpend: async (ask) => {
+      const out = await viaBarrier(() => client.creditSpend(ask), spendKey(ask));
+      // The C4 review: a 404 is `flags.credits` closed since the last state (the route answers the dispatcher's own 404
+      // then). The cached `credits` would keep `serverCredits()` true until the next boot and every credit Buy failing
+      // silently, so the state is read again: a closed flag drops the field and the Buys go back to the local path.
+      if (out.kind === 'error' && out.status === 404 && !stopped) await locked(doRefresh).catch(() => undefined);
+      return out;
+    },
     coupon: (code) => viaBarrier(() => client.coupon(code)),
     resetFree: () => viaBarrier(() => client.resetFree()),
     kick,

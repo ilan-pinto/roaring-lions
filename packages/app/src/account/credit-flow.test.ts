@@ -67,7 +67,7 @@ function roster(bought: ReadonlySet<string>): BrigadeUnit[] {
  * A member's device. `credits`: the server's row (the flag open), `null` (open, no row) or `undefined` (closed: the state
  * has no field). `coinLavi`: the Lavi is coin-owned, so its tracks sell (the unit Buy then is not offered).
  */
-function rig(o: { credits?: CreditsView | null; coinLavi?: boolean; online?: boolean; answer?: 'ok' | 'short' } = {}) {
+function rig(o: { credits?: CreditsView | null; coinLavi?: boolean; online?: boolean; answer?: 'ok' | 'short' | 'closed' } = {}) {
   const server = new FakeServer();
   server.campaign = { ...(server.campaign as CampaignView), brigade: { ...emptyAccount(), balance: 900, earned_total: 900 } };
   if (o.coinLavi !== false) {
@@ -87,6 +87,11 @@ function rig(o: { credits?: CreditsView | null; coinLavi?: boolean; online?: boo
       asks.push(ask);
       const c = credits ?? row();
       if (o.answer === 'short') return { ok: false, status: 409, body: { error: 'refused', reason: 'credits', credits: clone(c) } };
+      if (o.answer === 'closed') {
+        // The lead closed the flag since this device's last state: the route is the dispatcher's 404, and so is the state.
+        credits = undefined;
+        return { ok: false, status: 404, body: { error: 'not_found' } };
+      }
       const next =
         ask.item === 'unit'
           ? { ...c, balance: c.balance - 720, unlocks: [...c.unlocks, ask.unitId] }
@@ -173,6 +178,18 @@ const q = (h: HTMLElement, sel: string): HTMLButtonElement => {
 };
 const open = (h: HTMLElement, unit = UNIT): void => q(h, `[data-unit="${unit}"]`).click();
 const rung = (h: HTMLElement): HTMLButtonElement => q(h, `[data-focus-key="buy:${TRACK}"]`);
+
+describe('the flag closed under a running device (the C4 review)', () => {
+  it('a credit Buy answered 404 reads the state again, so the credits are local at once, not after a reload', async () => {
+    const r = rig({ credits: row(), answer: 'closed' });
+    expect(r.store.serverCredits()).toBe(true);
+    expect(await r.flow.buyCredits({ item: 'tier', unitId: UNIT, track: TRACK, to: 1 })).toBe('error');
+    await settle();
+    expect(r.store.serverCredits()).toBe(false);
+    expect(r.store.view()).not.toHaveProperty('credits');
+    expect(r.store.readAccount().balance).toBe(900); // the campaign brigade's, the local path again
+  });
+});
 
 describe('a member whose credits the server holds (flags.credits open, a row)', () => {
   it('a Garage credit Buy sends credits/spend with the item and the run, never a price, and writes no local account', async () => {
