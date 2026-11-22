@@ -953,3 +953,12 @@ Plan `_coord/uplift-mortar-spike-plan.md` section 5, approved by the lead on 20 
   - Gates: `launcher_clearance.test.ts`'s `MORTAR_TEAM_ROWS` (carbines vs legs, rounds vs trunks, the carried tube vs the head,
     the wreck), `mortar_team_motion.test.ts` (B3, B4, B5 pitch, B7, F1), `mortar-tube-read.shipped.test.ts` (the tube seen by
     the battle camera: a ratchet at 4 of 8, the review's proposed 6 awaiting the lead).
+
+## The `.blend` exception for Meshy-made skinned figures (lead ruling, 22 Nov 2026, GH-1438)
+
+The rule is a `.blend` source beside every committed GLB. For Meshy-origin skinned figures it does not apply, by the lead's ruling of 22 Nov 2026.
+
+- **What is exempt.** The civilians in `art/meshes/civilians/`: `civilian_child`, `civilian_woman`, `farm_worker`, `office_worker`, and the three GH-1438 adds, `civilian_elder`, `civilian_mother`, `civilian_labourer`. Each is a Meshy `rig_biped` export on the shared 24-joint skeleton, imported by `tools/import_meshy_civilians.py`. Nothing else is exempt: a Meshy body that is modified in Blender keeps its `.blend` in `art/src/` (the Rifle Squad, the Mortar Team, `yahalom_squad`).
+- **Where the source lives.** `art/blend/civilian/`, git-ignored (`.gitignore` line 78, `art/blend/`; verify with `git check-ignore -v art/blend/civilian/x.blend`). It is a single copy in the main checkout plus the lead's Drive backup. This is the same folder and the same reasoning as the 12 Nov GH-137 exception in `docs/ART_PIPELINE.md` section 8, which covered sources too large for GitHub; the 22 Nov ruling covers these figures whatever their size.
+- **What must exist instead.** (1) A row in `docs/ASSET_PROVENANCE.md` (the civilians row, "Civilians, campaign board and effects"). (2) The tracked `art/meshy/<task>/task.json` records of the Meshy calls (the prompt, `ai_model`, credits). The original four were supplied web exports and have none; the three new ones must. (3) The importer script, which reads `art/blend/civilian/` by name, so a clone without that folder cannot re-run it. That is accepted.
+- **Enforcement.** None either way. No test or validator checks for a `.blend` beside a GLB (checked: `tools/validate_mesh_assets.py`, `tools/src/**/*.test.ts`, `.github`); the four civilians pass because nothing looks. `validate:meshes` still gates the GLBs, which are textured: the type id `civilians` is in `TEXTURED_INFANTRY_EXEMPT` and each basename is mapped to it in `TEXTURED_FILE_TYPE`, so the three new basenames must be added there when their GLBs land.
