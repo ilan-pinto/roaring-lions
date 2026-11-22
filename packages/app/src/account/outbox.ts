@@ -4,7 +4,7 @@
  * cannot lose one tab's op to another's. Every access is guarded: with site data blocked the property access
  * itself throws, and a refused write leaves the caller's memory copy as the truth.
  */
-import type { CampaignBody, SaveSlot } from '@lions/economy';
+import type { CampaignBody, CreditFacts, SaveSlot } from '@lions/economy';
 import type { StorageLike } from '../brigade-account';
 
 export const OUTBOX_PREFIX = 'lions.account.outbox.';
@@ -15,7 +15,8 @@ export const ORPHAN_AFTER_MS = 60_000;
 export type OutboxOp =
   | { kind: 'campaign'; opId: string; campaign: CampaignBody }
   // GH-1395: `challenge` rides the op when a run beat its challenge (absent otherwise; JSON drops an undefined one).
-  | { kind: 'victory'; opId: string; missionId: string; stars: number; start: string | null; campaign: CampaignBody | null; challenge?: boolean }
+  // GH-1680 C0: `credit` rides the op when the win was paid credits locally (absent on an op queued before C0).
+  | { kind: 'victory'; opId: string; missionId: string; stars: number; start: string | null; campaign: CampaignBody | null; challenge?: boolean; credit?: CreditFacts }
   | { kind: 'slot.put'; opId: string; slotId: string; slot: SaveSlot; origin: 'player' | 'conflict' }
   | { kind: 'slot.delete'; opId: string; slotId: string };
 

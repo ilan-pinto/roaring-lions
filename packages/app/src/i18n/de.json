@@ -312,7 +312,7 @@
   "versus.cpu.callsign": "Einfacher Computer",
   "versus.cpu.failed": "Das Match gegen den Computer konnte nicht starten. Versuche es erneut.",
   "versus.cpu.lead": "Oder gegen den Computer spielen",
-  "versus.cpu.note": "Ein einfacher Gegner, der mit der Streitmacht angreift, mit der er startet, und nichts baut. Er braucht keinen Raum: Das Match läuft auf diesem Gerät.",
+  "versus.cpu.note": "Ein einfacher Gegner, der Einheiten baut, wenn der Raum mit Einkommen spielt, sein Gelände verteidigt und Einkommenszonen hält. Er braucht keinen Raum: Das Match läuft auf diesem Gerät.",
   "versus.cpu.start": "Gegen einen einfachen Computergegner spielen",
   "versus.cpu.level.easy.label": "Leicht",
   "versus.cpu.level.easy.blurb": "Der Computer lässt beide Lavi-Panzer zu Hause und kämpft mit dem Rest seiner Streitmacht. Er sieht nur, was seine eigenen Einheiten sehen, und bekommt nichts extra.",

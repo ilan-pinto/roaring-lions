@@ -46,6 +46,8 @@ export const PORTED_FILES = [
   // GH-943 P3 (T4): the rain rim and the wounded floor terms of the same twin.
   'packages/render/src/three/units/rain-rim.node.ts',
   'packages/render/src/three/units/wounded-read.node.ts',
+  // GH-1438 E14: a civilian's clothing hue and chroma, the unit twin's `rl-civ-hue` term.
+  'packages/render/src/three/units/civilian-hue.node.ts',
   // GH-943 P3 (T5): the occlusion and smoke outline. Its legacy twin (units/silhouette.ts) keeps its GLSL until P8.
   'packages/render/src/three/units/silhouette.node.ts',
   // GH-943 P3 (T8): the overlay batch, zone band, supply route and tunnel trail. Their legacy twins keep their GLSL until P8.
@@ -122,6 +124,8 @@ export const TWINS = Object.freeze({
   // GH-943 P3 (T4)
   [`${THREE}units/rain-rim.ts`]: `${THREE}units/rain-rim.node.ts`,
   [`${THREE}units/wounded-read.ts`]: `${THREE}units/wounded-read.node.ts`,
+  // GH-1438 E14
+  [`${THREE}units/civilian-hue.ts`]: `${THREE}units/civilian-hue.node.ts`,
   // GH-943 P3 (T5)
   [`${THREE}units/silhouette.ts`]: `${THREE}units/silhouette.node.ts`,
   // GH-943 P3 (T8). supply-route-maths.ts holds the dash the route twin shares (a change to it must touch the twin too, intended).
