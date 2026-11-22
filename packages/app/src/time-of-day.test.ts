@@ -44,6 +44,7 @@ describe('timeOfDayOf (R-12, N-23)', () => {
       'qasr_liwan_1_recon.json': 'night',
       'khan_rafid_1_recon.json': 'dawn',
       'khan_rafid_3_clearance.json': 'dusk',
+      'khan_rafid_4_clearance.json': 'night',
       'bir_tarsha_1_recon.json': 'dawn',
       'bir_tarsha_2_foothold.json': 'day',
       'bir_tarsha_3_clearance.json': 'day',
