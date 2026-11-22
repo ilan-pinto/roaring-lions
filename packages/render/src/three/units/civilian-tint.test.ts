@@ -281,6 +281,18 @@ for (const role of roles) expect(materialOf(a, role).color.equals(materialOf(b, 
       disposeMeshUnitTemplate(template);
     });
 
+    it('looks forged BEFORE the lift are lifted by it, in place, with no extra material', () => {
+      const t = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
+      for (let id = 0; id < 12; id++) instantiateMeshUnit(t, 'civilians', id);
+      const before = [...t.civilianTint!.owned];
+      expect(before.length).toBeGreaterThan(0);
+      for (const m of before) expect(m.userData.rlWoundedUniforms).toBeUndefined();
+      const lifted = liftWoundedMeshTemplate(t);
+      expect(lifted.civilianTint!.owned).toEqual(before); // the same objects, now carrying the floor
+      for (const m of before) expect(m.userData.rlWoundedUniforms).toBeDefined();
+      disposeMeshUnitTemplate(lifted);
+    });
+
     it('a mission-sized crowd forges only the looks it wears, wounded copies included, and the count is bounded by the grid', () => {
       const ids = Array.from({ length: 12 }, (_, k) => k);
       const plain = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
@@ -295,7 +307,24 @@ for (const role of roles) expect(materialOf(a, role).color.equals(materialOf(b, 
 
       const wounded = liftWoundedMeshTemplate(buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true));
       for (const id of ids) instantiateMeshUnit(wounded, 'civilians', id);
-      expect(wounded.civilianTint!.owned.length).toBe(2 * want); // + the wounded copy of each
+      // A wounded type owns the SAME count: each look is ONE material that already carries the floor, not a raw look plus a lifted copy.
+      expect(wounded.civilianTint!.owned.length).toBe(want);
+      for (const m of wounded.civilianTint!.owned) {
+        const std = m as THREE.MeshStandardMaterial;
+        expect(std.userData.rlWoundedUniforms, 'every owned look carries the floor').toBeDefined();
+        expect(std.customProgramCacheKey().split('rl-wounded-floor')).toHaveLength(2); // once, not twice
+      }
+      // Every look an entity draws carries the floor (no raw look slips through), and the lift is idempotent.
+      const drawn = new Set<THREE.Material>();
+      for (const id of ids) {
+        instantiateMeshUnit(wounded, 'civilians', id).root.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) drawn.add((o as THREE.Mesh).material as THREE.Material);
+        });
+      }
+      for (const m of drawn) expect((m as THREE.MeshStandardMaterial).userData.rlWoundedUniforms, 'every drawn look carries the floor').toBeDefined();
+      expect(wounded.civilianTint!.owned.length).toBe(want);
+      expect(liftWoundedMeshTemplate(wounded).civilianTint!.owned.length).toBe(want);
+      for (const m of wounded.civilianTint!.owned) expect((m as THREE.MeshStandardMaterial).customProgramCacheKey().split('rl-wounded-floor')).toHaveLength(2);
       // The old eager total for this template: 3 tinted roles x 24 looks x (tinted base + clone + wounded copy) = 216. Twelve civilians on ONE template (a mission spreads them over four) are still well under it.
       expect(wounded.civilianTint!.owned.length).toBeLessThan(216 / 4);
 

@@ -154,6 +154,8 @@ export interface CivilianTintTable {
   readonly owned: THREE.Material[];
   /** Called with each batch of materials a forge made, the moment it made them (the app's environment adoption). */
   onForge: ((made: readonly THREE.Material[]) => void) | null;
+  /** The wounded floor, applied in place to every material a forge makes (`liftCivilianTintTable`); null on a type that is not wounded. */
+  lift: ((m: THREE.MeshStandardMaterial) => void) | null;
 }
 
 /** What a forge made: the look an entity draws, and every material it allocated (to own and dispose). */
@@ -167,7 +169,7 @@ export function createCivilianTintTable(
   roles: ReadonlyMap<string, { axis: CivilianTintAxis; forge: (tone: number, hue: number) => ForgedLook }>
 ): CivilianTintTable {
   const byRole = new Map<string, CivilianTintEntry>();
-  const table: CivilianTintTable = { byRole, owned: [], onForge: null };
+  const table: CivilianTintTable = { byRole, owned: [], onForge: null, lift: null };
   for (const [role, { axis, forge }] of roles) {
     const memo = new Map<number, THREE.Material>();
     byRole.set(role, {
@@ -179,6 +181,8 @@ export function createCivilianTintTable(
         const f = forge(tone, hue);
         memo.set(key, f.look);
         if (f.made.length > 0) {
+          // The floor goes on BEFORE the env hook and the memo: no caller ever holds an unlifted look of a wounded type.
+          if (table.lift !== null) for (const m of f.made) table.lift(m as THREE.MeshStandardMaterial);
           table.owned.push(...f.made);
           table.onForge?.(f.made);
         }
@@ -219,31 +223,17 @@ export function huedLook(tone: THREE.MeshStandardMaterial, role: string, hue: nu
 }
 
 /**
- * The lifted table: every look gets `lift`'s copy (the wounded albedo floor, `wounded-read.ts`), since `liftWoundedTemplate` only
- * reaches the template's own meshes. Lazy like the table it wraps: a look is forged by the wrapped table (which owns and adopts the
- * raw one) and lifted on first use. The middle look (tone 2, hue 2) is the template's own mesh material, which that pass already
- * lifted, and `applyCivilianTint` never swaps it, so it is left as is. The copies go on the SAME `owned` list, so the template's
- * disposer frees raw looks and copies alike.
+ * The wounded type's lifted table: the SAME table, from now on lifting each look the moment it is forged (`lift`, in place: the
+ * albedo floor, `wounded-read.ts`'s `liftWoundedInPlace`), since `liftWoundedTemplate` only reaches the template's own meshes. A
+ * look is therefore ONE material that already carries the floor, never a raw look kept alive behind a lifted copy (which cost two
+ * per look). Looks forged before this call (none, in the renderer: forging is lazy) are lifted here. The middle look (tone 2, hue
+ * 2) is the template's own mesh material, which that pass already lifted, and `applyCivilianTint` never swaps it, so it is left
+ * as is. Idempotent (the lift itself is). The caller hands over its template, which then shares this table.
  */
-export function liftCivilianTintTable(table: CivilianTintTable, lift: (m: THREE.Material) => THREE.Material): CivilianTintTable {
-  const byRole = new Map<string, CivilianTintEntry>();
-  for (const [role, entry] of table.byRole) {
-    const memo = new Map<number, THREE.Material>();
-    byRole.set(role, {
-      axis: entry.axis,
-      look(tone, hue) {
-        const key = tone * CIVILIAN_HUE_STEPS + hue;
-        const hit = memo.get(key);
-        if (hit !== undefined) return hit;
-        const raw = entry.look(tone, hue);
-        const out = tone === MIDDLE_TONE && hue === NEUTRAL_HUE ? raw : lift(raw);
-        if (out !== raw) table.owned.push(out);
-        memo.set(key, out);
-        return out;
-      },
-    });
-  }
-  return { byRole, owned: table.owned, onForge: null };
+export function liftCivilianTintTable(table: CivilianTintTable, lift: (m: THREE.MeshStandardMaterial) => void): CivilianTintTable {
+  table.lift = lift;
+  for (const m of table.owned) lift(m as THREE.MeshStandardMaterial);
+  return table;
 }
 
 /**

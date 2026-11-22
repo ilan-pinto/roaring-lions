@@ -29,7 +29,7 @@ import {
   shiftRgb,
 } from './civilian-hue';
 import { CIVILIAN_HUE_SEGMENT, hookSegments } from '../material-names';
-import { liftWoundedMaterial } from './wounded-read';
+import { liftWoundedInPlace, liftWoundedMaterial } from './wounded-read';
 import { beginMeshDeathFade } from './mesh-death';
 import { nodeUnitBindings } from './unit-material.node';
 import { adoptUnits, compile, laviMaterial, mainOf, runUpdate, taggedGeometry, uniformOf, unitDeps } from './unit-twin.test-support';
@@ -141,6 +141,18 @@ describe('the hook: one program, a value per material', () => {
     lifted.onBeforeCompile(shader as never, null as never);
     expect(shader.uniforms.uCivHue).toBeDefined();
     expect(shader.uniforms.uWoundedFloor).toBeDefined();
+
+    // The in-place lift (a civilian look's, GH-1438 E14) is the copy's twin: the same key, the same compile hook output, no second material.
+    const inPlace = src.clone();
+    carryCivilianHue(inPlace, src);
+    liftWoundedInPlace(inPlace);
+    liftWoundedInPlace(inPlace); // idempotent
+    expect(inPlace.customProgramCacheKey()).toBe(lifted.customProgramCacheKey());
+    expect(hookSegments(inPlace)).toEqual([CIVILIAN_HUE_PROGRAM_KEY, 'rl-wounded-floor']);
+    const shaderB = { uniforms: {} as Record<string, unknown>, fragmentShader: THREE.ShaderLib.physical.fragmentShader, vertexShader: '' };
+    inPlace.onBeforeCompile(shaderB as never, null as never);
+    expect(shaderB.fragmentShader).toBe(shader.fragmentShader);
+    expect(Object.keys(shaderB.uniforms).sort()).toEqual(Object.keys(shader.uniforms).sort());
 
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), lifted);
     const root = new THREE.Group().add(mesh);

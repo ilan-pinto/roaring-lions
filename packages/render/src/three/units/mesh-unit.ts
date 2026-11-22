@@ -64,7 +64,7 @@ import {
   createCivilianTintTable,
 } from './civilian-tint';
 import { NEUTRAL_HUE } from './civilian-hue';
-import { liftWoundedMaterial, liftWoundedTemplate } from './wounded-read';
+import { liftWoundedInPlace, liftWoundedTemplate } from './wounded-read';
 
 /**
  * One loaded `art/meshes/<team_id>.glb`, kept as a clone source -- `root` is
@@ -390,7 +390,7 @@ export function liftWoundedMeshTemplate(t: MeshUnitTemplate): MeshUnitTemplate {
     ...t,
     materials: [...t.materials, ...liftWoundedTemplate(t.root)],
     ...(t.civilianTint !== undefined
-      ? { civilianTint: liftCivilianTintTable(t.civilianTint, (m) => liftWoundedMaterial(m as THREE.MeshStandardMaterial)) }
+      ? { civilianTint: liftCivilianTintTable(t.civilianTint, liftWoundedInPlace) }
       : {}),
   };
 }

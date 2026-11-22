@@ -182,6 +182,29 @@ export function liftWoundedMaterial(std: THREE.MeshStandardMaterial): THREE.Mesh
   return copy;
 }
 
+/**
+ * The same lift, applied to `std` ITSELF instead of a copy (GH-1438 E14 memory gate): for a material nothing else draws, so no
+ * raw original need stay alive behind a copy (a copy's chained hook closes over its source, and with it the source's whole hook
+ * chain). The program key, the patch, the shared uniforms and the `userData` mark are exactly `liftWoundedMaterial`'s. Idempotent.
+ * The caller owns the material's disposal, as before.
+ */
+export function liftWoundedInPlace(std: THREE.MeshStandardMaterial): void {
+  if (std.userData.rlWoundedUniforms !== undefined) return;
+  const baseKey = std.customProgramCacheKey();
+  std.customProgramCacheKey = () => `${baseKey}|${PROGRAM_KEY}`;
+  const priorHook = std.onBeforeCompile;
+  std.onBeforeCompile = (shader, renderer) => {
+    priorHook.call(std, shader, renderer);
+    shader.uniforms.uWoundedFloor = floorUniform;
+    shader.uniforms.uWoundedGateLo = gateLoUniform;
+    shader.uniforms.uWoundedGateHi = gateHiUniform;
+    shader.fragmentShader = patchWoundedFloor(shader.fragmentShader);
+  };
+  std.userData.rlWoundedUniforms = { floor: floorUniform, gateLo: gateLoUniform, gateHi: gateHiUniform };
+  std.needsUpdate = true;
+  live.add(new WeakRef(std));
+}
+
 /** The `wounded-read` debug layer's floor half: on (true) or today's look (false). Returns how many
  *  lifted materials are live, so a check can fail on a layer that reached none. */
 export function setWoundedLift(on: boolean): number {
