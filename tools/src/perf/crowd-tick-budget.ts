@@ -5,7 +5,9 @@
 // The world is `tools/src/backtest/fl_ladder.ts`'s, from the shipped `beit_sahwan_breach` edited to section 11.1.8's crowd: the four village groups
 // (3+3+3+2 = 11), 89 road runners (45 west, 44 east) ordered to the two gate aprons at 2 s, the shipped garrison and the six shipped waves, run for
 // the whole 300 s hold (6000 ticks). The mission's own objectives are patched so nothing ends the run early (the primary's count is unreachable): the
-// numbers are the SIM, not the verdict. NOTHING of E1/E3/E6 exists on `dev`, so:
+// numbers are the SIM, not the verdict. The gates here are NOT the shipped `compound_gate` (E1, PR 1609): the crowd world predates it and
+// models a gate as either never there or a fixed fence, and it uses no E3 group count or E6 fire on civilians (PR 1605, PR 1652); a run on the
+// real gate structure is a follow-up (GH-1438 E9), so read these as bounds, not the shipped mission:
 //   gates=open   the two gaps stay open (today's mission with the crowd added);
 //   gates=shut   the two 1x2 gaps are walled for the whole run (a fence in each), the worst case for the crowd: it presses on a gate that never opens
 //                (the design's V5: a pressed civilian keeps `moving 1`, its field unreachable).
