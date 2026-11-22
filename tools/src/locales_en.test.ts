@@ -280,7 +280,7 @@ describe('the English place catalogue (GH-1406)', () => {
 
   it('has the world, every region, every town and every map, each equal to its source file (hand-compared, with literal census)', () => {
     const c = en();
-    expect(mapFiles).toHaveLength(51);
+    expect(mapFiles).toHaveLength(52);
     expect(world.regions).toHaveLength(3);
     expect(towns).toHaveLength(10);
     expect(c.world).toBe(world.name);
@@ -295,7 +295,7 @@ describe('the English place catalogue (GH-1406)', () => {
     for (const r of world.regions) expect(c.src[`regions.${r.id}`], r.id).toBe(h8(r.name));
     for (const t of towns) expect(c.src[`towns.${t.id}`], t.id).toBe(h8(t.name));
     for (const m of mapFiles) expect(c.src[`maps.${m.id}`], m.id).toBe(h8(m.name));
-    expect(Object.keys(c.src)).toHaveLength(1 + 3 + 10 + 51);
+    expect(Object.keys(c.src)).toHaveLength(1 + 3 + 10 + 52);
   });
 
   it('is byte-for-byte what the generator writes today, and checks clean', () => {
