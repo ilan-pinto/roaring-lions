@@ -7,7 +7,7 @@ import {
   civilianTones,
 } from './civilian-tint';
 import { NEUTRAL_HUE } from './civilian-hue';
-import { buildMeshUnitTemplate, disposeMeshUnitTemplate, instantiateMeshUnit, meshTemplateEnvMaterials } from './mesh-unit';
+import { buildMeshUnitTemplate, disposeMeshUnitTemplate, instantiateMeshUnit, liftWoundedMeshTemplate, meshTemplateEnvMaterials } from './mesh-unit';
 import { EnvironmentRegistry } from '../environment';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -211,18 +211,21 @@ for (const role of roles) expect(materialOf(a, role).color.equals(materialOf(b, 
     registry.attach({} as THREE.WebGLRenderer);
     // The renderer's call, through the same helper: the tones are in it.
     registry.adopt(meshTemplateEnvMaterials(template), 'unitDielectric');
+    // ...and the forge hook it sets (`ThreeRenderer.adoptTemplateEnvironment`): looks are made on first use, after that call.
+    template.civilianTint!.onForge = (made) => registry.adopt(made, 'unitDielectric');
     const middle = materialOf(template.root, 'face');
     expect(middle.envMap).toBe(sky);
+    expect(template.civilianTint?.owned.length).toBe(0); // nothing forged yet
+    // Every tone an entity can hold, by the real instantiate path, for every id's tone pair.
+    for (const [skin, cloth, scarf] of [[0, 0, 4], [0, 4, 1], [4, 0, 3], [4, 4, 0], [2, 2, 2], [1, 3, 0]]) {
+      const e = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === skin && t.cloth === cloth && t.scarf === scarf)).root;
+      for (const role of ['face', 'uniform', 'keffiyeh']) expect(materialOf(e, role).envMap).toBe(sky);
+    }
     const owned = template.civilianTint?.owned ?? [];
     expect(owned.length).toBeGreaterThan(0);
     for (const m of owned) {
       expect((m as THREE.MeshStandardMaterial).envMap).toBe(middle.envMap);
       expect((m as THREE.MeshStandardMaterial).envMapIntensity).toBe(middle.envMapIntensity);
-    }
-    // Every tone an entity can hold, by the real instantiate path, for every id's tone pair.
-    for (const [skin, cloth, scarf] of [[0, 0, 4], [0, 4, 1], [4, 0, 3], [4, 4, 0], [2, 2, 2], [1, 3, 0]]) {
-      const e = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === skin && t.cloth === cloth && t.scarf === scarf)).root;
-      for (const role of ['face', 'uniform', 'keffiyeh']) expect(materialOf(e, role).envMap).toBe(sky);
     }
     // &envlight=0: the registry strips the tones with the rest.
     registry.setEnabled(false);
@@ -234,6 +237,7 @@ for (const role of roles) expect(materialOf(a, role).color.equals(materialOf(b, 
 
   it('disposeMeshUnitTemplate frees every owned tone material', () => {
     const template = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
+    for (const id of [3, 4, 5, 6, 7, 8, 9]) instantiateMeshUnit(template, 'civilians', id); // forge a few looks
     const owned = template.civilianTint?.owned ?? [];
     expect(owned.length).toBeGreaterThan(0);
     const disposed = new Set<THREE.Material>();
@@ -249,6 +253,57 @@ for (const role of roles) expect(materialOf(a, role).color.equals(materialOf(b, 
     expect(calls).toContain('template, type.id, i');
     // The showcase call has no entity, deliberately: every OTHER call passes a third argument.
     expect(calls.filter((c) => c.split(',').length < 3)).toEqual(['template, RAGDOLL_SHOWCASE_TYPE']);
-    expect(src.match(/adoptEnvironment\(meshTemplateEnvMaterials\(/g)?.length).toBe(2);
+    // Both template sets (side 0 and side 1) go through the one helper, which adopts the template's materials AND hooks the lazy forge.
+    expect(src.match(/this\.adoptTemplateEnvironment\(t\)/g)?.length).toBe(2);
+    expect(src.match(/adoptEnvironment\(meshTemplateEnvMaterials\(t\)/g)?.length).toBe(1);
+    expect(src).toMatch(/civilianTint\.onForge = \(made\) => this\.adoptEnvironment\(made,/);
+  });
+
+  describe('the material count a civilian template owns (memory gate, GH-1438 E14)', () => {
+    /** The distinct non-middle (role, tone, hue) looks the ids draw, i.e. the materials a lazy table must have forged. */
+    function distinctLooks(ids: readonly number[]): number {
+      const seen = new Set<string>();
+      for (const id of ids) {
+        const t = civilianTones(id);
+        for (const [role, axis] of [['face', 'skin'], ['uniform', 'cloth'], ['keffiyeh', 'scarf']] as const) {
+          const tone = t[axis];
+          const hue = t[`${axis}Hue` as 'skinHue'];
+          if (tone !== MIDDLE_TONE || hue !== NEUTRAL_HUE) seen.add(`${role}/${tone}/${hue}`);
+        }
+      }
+      return seen.size;
+    }
+
+    it('a fresh template owns NO extra material: the 5 x 5 grid is not built up front (the eager grid was 24 per role)', () => {
+      const template = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
+      expect(template.civilianTint?.owned.length).toBe(0);
+      expect(liftWoundedMeshTemplate(template).civilianTint?.owned.length).toBe(0);
+      disposeMeshUnitTemplate(template);
+    });
+
+    it('a mission-sized crowd forges only the looks it wears, wounded copies included, and the count is bounded by the grid', () => {
+      const ids = Array.from({ length: 12 }, (_, k) => k);
+      const plain = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
+      for (const id of ids) instantiateMeshUnit(plain, 'civilians', id);
+      const want = distinctLooks(ids);
+      expect(want).toBeGreaterThan(0);
+      // Each forged look owns ONE material (its surface clone; the tinted base it was cut from is not kept).
+      expect(plain.civilianTint!.owned.length).toBe(want);
+      // Asking again forges nothing (the memo).
+      for (const id of ids) instantiateMeshUnit(plain, 'civilians', id);
+      expect(plain.civilianTint!.owned.length).toBe(want);
+
+      const wounded = liftWoundedMeshTemplate(buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true));
+      for (const id of ids) instantiateMeshUnit(wounded, 'civilians', id);
+      expect(wounded.civilianTint!.owned.length).toBe(2 * want); // + the wounded copy of each
+      // The old eager total for this template: 3 tinted roles x 24 looks x (tinted base + clone + wounded copy) = 216. Twelve civilians on ONE template (a mission spreads them over four) are still well under it.
+      expect(wounded.civilianTint!.owned.length).toBeLessThan(216 / 4);
+
+      // The ceiling is the grid, whatever the crowd: 3 roles x 24 non-middle looks.
+      const big = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
+      for (let id = 0; id < 4000; id++) instantiateMeshUnit(big, 'civilians', id);
+      expect(big.civilianTint!.owned.length).toBeLessThanOrEqual(3 * 24);
+      for (const t of [plain, wounded, big]) disposeMeshUnitTemplate(t);
+    });
   });
 });

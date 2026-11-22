@@ -125,7 +125,7 @@ describe('civilian crowd: clothing hue and chroma in use (GH-1438 E14, lead ruli
         expect(hueLuma(out), `id ${id} ${role} luma`).toBeCloseTo(hueLuma(anchor), 4);
         // The luminance tone is unchanged: the material's colour IS the luminance-only tone's (the hue is not in `color`).
         const lumOnly = civilianTintMultiplier(role, tones[role === 'face' ? 'skin' : role === 'uniform' ? 'cloth' : 'scarf']);
-        const shipped = templates[id % 4].civilianTint!.byRole.get(role)!.looks[2 * 5 + 2] as THREE.MeshStandardMaterial;
+        const shipped = templates[id % 4].civilianTint!.byRole.get(role)!.look(2, 2) as THREE.MeshStandardMaterial;
         [mat.color.r / shipped.color.r, mat.color.g / shipped.color.g, mat.color.b / shipped.color.b].forEach((x, c) => expect(x, `id ${id} ${role} tone`).toBeCloseTo(lumOnly[c], 6));
         if (role === 'face') maxSkinDeg = Math.max(maxSkinDeg, deg);
         else maxDeg = Math.max(maxDeg, deg);
@@ -151,7 +151,7 @@ describe('civilian crowd: clothing hue and chroma in use (GH-1438 E14, lead ruli
     );
     for (const t of templates) {
       const entries = [...t.civilianTint!.byRole.values()];
-      console.log(`template materials: own=${t.materials.length} tintOwned=${t.civilianTint!.owned.length} looks/role=${entries.map((e) => e.looks.length).join(',')}`);
+      console.log(`template materials: own=${t.materials.length} tintOwned=${t.civilianTint!.owned.length} roles=${entries.length}`);
     }
   });
 
@@ -171,6 +171,6 @@ describe('civilian crowd: clothing hue and chroma in use (GH-1438 E14, lead ruli
       });
     }
     // The lifted looks are the template's to free.
-    for (const t of templates) for (const e of t.civilianTint!.byRole.values()) for (const l of e.looks) expect(t.materials.includes(l) || t.civilianTint!.owned.includes(l)).toBe(true);
+    for (const t of templates) for (const e of t.civilianTint!.byRole.values()) for (let tone = 0; tone < 5; tone++) for (let hue = 0; hue < 5; hue++) { const l = e.look(tone, hue); expect(t.materials.includes(l) || t.civilianTint!.owned.includes(l)).toBe(true); }
   });
 });

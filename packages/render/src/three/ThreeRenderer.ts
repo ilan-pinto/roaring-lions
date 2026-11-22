@@ -8757,7 +8757,7 @@ export class ThreeRenderer implements Renderer {
         )
       );
     const templates = await buildSet(templateKitTiers(unitTypeId, 0, this.opts.unitKitTiers, bySide));
-    for (const t of templates) this.adoptEnvironment(meshTemplateEnvMaterials(t), 'unitDielectric');
+    for (const t of templates) this.adoptTemplateEnvironment(t);
     // Per-seat kit: a second set only for a kitted team whose side-1 tiers
     // differ from side 0's (`templateKey`). Built before either is filed, so a
     // failure leaves the type with neither.
@@ -8767,7 +8767,7 @@ export class ThreeRenderer implements Renderer {
     if (INFANTRY_KIT_ENABLED && side1Key !== unitTypeId && templates.some((t) => t.kitted === true)) {
       try {
         side1Templates = await buildSet(templateKitTiers(unitTypeId, 1, this.opts.unitKitTiers, bySide));
-        for (const t of side1Templates) this.adoptEnvironment(meshTemplateEnvMaterials(t), 'unitDielectric');
+        for (const t of side1Templates) this.adoptTemplateEnvironment(t);
       } catch (err) {
         for (const template of templates) disposeMeshUnitTemplate(template);
         throw err;
@@ -14974,6 +14974,15 @@ export class ThreeRenderer implements Renderer {
    */
   private adoptEnvironment(materials: readonly THREE.Material[], fallback: EnvClass): void {
     this.environment?.adopt(materials, fallback);
+  }
+
+  /**
+   * A mesh template's materials, and a civilian's looks as they are forged (`CivilianTintTable.onForge`: a look is made on its
+   * first use, long after this call, so it is adopted the moment it exists, not in a batch now).
+   */
+  private adoptTemplateEnvironment(t: MeshUnitTemplate): void {
+    this.adoptEnvironment(meshTemplateEnvMaterials(t), 'unitDielectric');
+    if (t.civilianTint !== undefined) t.civilianTint.onForge = (made) => this.adoptEnvironment(made, 'unitDielectric');
   }
 
   /**

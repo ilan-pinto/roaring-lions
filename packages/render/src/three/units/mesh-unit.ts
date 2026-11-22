@@ -53,7 +53,6 @@ import { buildSquadRig, parseFigureExtras, splitClips, type FigureSpec, type Squ
 import {
   applyCivilianTint,
   liftCivilianTintTable,
-  CIVILIAN_TINT_TONES,
   civilianTintAxis,
   huedLook,
   type CivilianTintAxis,
@@ -61,8 +60,10 @@ import {
   MIDDLE_TONE,
   tintedBase,
   type CivilianTintTable,
+  type ForgedLook,
+  createCivilianTintTable,
 } from './civilian-tint';
-import { CIVILIAN_HUE_STEPS, NEUTRAL_HUE } from './civilian-hue';
+import { NEUTRAL_HUE } from './civilian-hue';
 import { liftWoundedMaterial, liftWoundedTemplate } from './wounded-read';
 
 /**
@@ -184,33 +185,28 @@ export function buildMeshUnitTemplate(
   const geometries: THREE.BufferGeometry[] = [];
   const unmapped = new Set<string>();
   const smuggled = new Set<string>();
-  // GH-1438 E14: a civilian's skin and cloth tones, built once here and owned by the template (`units/civilian-tint.ts`).
-  const tintByRole = new Map<string, { axis: CivilianTintAxis; tones: THREE.Material[]; looks: THREE.Material[] }>();
-  const tintOwned: THREE.Material[] = [];
-  /** The looks for `role`, cut from its pre-surface `base`: 5 luminance tones x 5 hue steps; `middle` (the mesh's own material) is
-   *  tone 2 at hue 2. */
+  // GH-1438 E14: a civilian's skin and cloth looks, forged on demand and owned by the template (`units/civilian-tint.ts`).
+  const tintRoles = new Map<string, { axis: CivilianTintAxis; forge: (tone: number, hue: number) => ForgedLook }>();
+  /** The forge for `role`, cut from its pre-surface `base`: 5 luminance tones x 5 hue steps, each made on its first use; `middle`
+   *  (the mesh's own material) is tone 2 at hue 2. */
   const addTones = (role: string, base: THREE.MeshStandardMaterial, middle: THREE.Material): void => {
     const axis = faction === 'civilian' ? civilianTintAxis(role) : null;
-    if (axis === null || tintByRole.has(role)) return;
-    const looks: THREE.Material[] = [];
-    for (let k = 0; k < CIVILIAN_TINT_TONES; k++) {
-      for (let h = 0; h < CIVILIAN_HUE_STEPS; h++) {
-        if (k === MIDDLE_TONE && h === NEUTRAL_HUE) {
-          looks.push(middle);
-          continue;
-        }
+    if (axis === null || tintRoles.has(role)) return;
+    tintRoles.set(role, {
+      axis,
+      forge: (k, h) => {
+        if (k === MIDDLE_TONE && h === NEUTRAL_HUE) return { look: middle, made: [] };
         // Tinted BEFORE the surface pass, so the look keeps its class, rim and registry like any other base. The hue goes on the
         // surface clone this look owns (one program for every hued material: `civilian-hue.ts`).
         const tb = tintedBase(base, role, k);
         const look = surfaceMaterialFor(tb, role, undefined, surfaces, figureRimFor(surfaces, faction));
         huedLook(look as THREE.MeshStandardMaterial, role, h);
-        tintOwned.push(tb);
-        if (look !== tb) tintOwned.push(look);
-        looks.push(look);
-      }
-    }
-    const tones = Array.from({ length: CIVILIAN_TINT_TONES }, (_, k) => looks[k * CIVILIAN_HUE_STEPS + NEUTRAL_HUE]);
-    tintByRole.set(role, { axis, tones, looks });
+        // The tinted base is only the surface clone's SOURCE (nothing draws it, and nothing holds it once the clone is cut): it is
+        // not owned, so it is collected rather than kept, half the materials a look used to cost. A role with no surface class
+        // draws the base itself, and that one is owned.
+        return { look, made: [look] };
+      },
+    });
   };
 
   root.traverse((o) => {
@@ -302,7 +298,7 @@ export function buildMeshUnitTemplate(
     ...(gait !== undefined ? { gait } : {}),
     ...(fire !== undefined ? { fire } : {}),
     ...(kit.kitted ? { kitted: true } : {}),
-    ...(tintByRole.size > 0 ? { civilianTint: { byRole: tintByRole, owned: tintOwned } } : {}),
+    ...(tintRoles.size > 0 ? { civilianTint: createCivilianTintTable(tintRoles) } : {}),
   };
 }
 

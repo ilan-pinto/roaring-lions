@@ -24,18 +24,18 @@
  *
  * ## Why template-owned materials, not a clone per entity
  *
- * The tinted materials are built ONCE per template (four extra per tinted role; the middle tone IS the template's own
- * material), owned by the template (`CivilianTintTable.owned`, freed by `disposeMeshUnitTemplate`), and an entity only
- * swaps which of them its meshes hold, once, at instantiation. Nothing is allocated per frame or per entity, and each tinted
+ * A tinted material is built ONCE per template, LAZILY, the first time an entity needs that (tone, hue) (the middle look IS the
+ * template's own material), owned by the template (`CivilianTintTable.owned`, freed by `disposeMeshUnitTemplate`), and an entity
+ * only swaps which of them its meshes hold, once, at instantiation. Nothing is allocated per frame or per entity, and each tinted
  * material goes through `surfaceMaterialFor` like any other base, so it keeps its surface class, rain or dusk rim and registry.
  *
  * ## The hue axis (lead ruling 22 Nov, option 1): `civilian-hue.ts`
  *
  * Each tinted role also has a HUE step (0..4, `NEUTRAL_HUE` 2 the bake as it is): a luma-preserving YIQ rotation and chroma scale
  * of the sampled bake, +-25 degrees / +-25% on cloth and scarf, +-8 / +-15% on skin. It rides on three MORE base-5 digits of the same
- * hash, independent of the luminance digits, so every existing tone is unchanged. The looks of a role are a fixed 5 x 5 grid
- * (`CivilianTintTable`'s `looks`, index `tone * 5 + hue`), all built once at template build: 24 materials per role beside the
- * template's own, ONE shader program for every hued one (one `rl-civ-hue` key, a per-material `uCivHue` uniform).
+ * hash, independent of the luminance digits, so every existing tone is unchanged. The looks of a role are a 5 x 5 grid
+ * (`CivilianTintEntry.look(tone, hue)`) FORGED ON DEMAND, not up front (the up-front grid was 24 materials per role beside the
+ * template's own, and failed the `memory` gate): a mission pays for the looks its civilians wear. ONE shader program for every hued one (one `rl-civ-hue` key, a per-material `uCivHue` uniform).
  *
  * Presentation only, like `mesh-variant.ts`: the entity id is an index, not a sim decision, and nothing here reads the sim's
  * per-entity PRNG (invariant 3) or writes sim state (invariant 4). The hash is a pure function of the id, so a civilian keeps
@@ -134,24 +134,59 @@ export function meshRoleOf(mesh: THREE.Object3D): string {
 }
 
 /**
- * The template's tone table: per tinted ROLE, its axis and its material per tone (`MIDDLE_TONE` is the template mesh's own
+ * The template's look table: per tinted ROLE, its axis and a LAZY look per (tone, hue) (tone 2 at hue 2 is the template mesh's own
  * material). Keyed by role, never by material: `face` and `skin_shadow` share one surface clone (class `skin`), and only `face`
  * is tinted. Built by `buildMeshUnitTemplate` for a `civilian` faction template only; absent on every other template.
+ *
+ * Looks are forged on FIRST USE (an entity's instantiation) and memoised, never as the whole 5 x 5 grid up front: the grid is up
+ * to 24 cloned `MeshStandardMaterial`s per role per figure (and a wounded copy each), JS heap that a mission drawing a dozen
+ * civilians never needed (the `memory` gate measured it, GH-1438 E14). Same looks, same tones and hues by entity id.
  */
+export interface CivilianTintEntry {
+  readonly axis: CivilianTintAxis;
+  /** The material for (`tone` 0..4, `hue` 0..4), forged and memoised on the first call. (2, 2) is the template's own material. */
+  look(tone: number, hue: number): THREE.Material;
+}
 export interface CivilianTintTable {
-  readonly byRole: ReadonlyMap<
-    string,
-    {
-      readonly axis: CivilianTintAxis;
-      /** The luminance tones at the NEUTRAL hue (five; index 2 is the template's own material). */
-      readonly tones: readonly THREE.Material[];
-      /** Every look, `looks[tone * CIVILIAN_HUE_STEPS + hue]` (25; `looks[tone * 5 + 2]` is `tones[tone]`). */
-      readonly looks: readonly THREE.Material[];
-    }
-  >;
-  /** Every material the tones made (the tinted bases and their surface clones), freed by `disposeMeshUnitTemplate`. Kept out of
-   *  `MeshUnitTemplate.materials`, which stays what the template's own meshes draw. */
-  readonly owned: readonly THREE.Material[];
+  readonly byRole: ReadonlyMap<string, CivilianTintEntry>;
+  /** Every material the looks made so far (the tinted bases and their surface clones), freed by `disposeMeshUnitTemplate`. It
+   *  grows as looks are forged, and is kept out of `MeshUnitTemplate.materials`, which stays what the template's own meshes draw. */
+  readonly owned: THREE.Material[];
+  /** Called with each batch of materials a forge made, the moment it made them (the app's environment adoption). */
+  onForge: ((made: readonly THREE.Material[]) => void) | null;
+}
+
+/** What a forge made: the look an entity draws, and every material it allocated (to own and dispose). */
+export interface ForgedLook {
+  readonly look: THREE.Material;
+  readonly made: readonly THREE.Material[];
+}
+
+/** A table over `roles`: each role's axis and its forge for a (tone, hue). The memo and the `owned` list live here. */
+export function createCivilianTintTable(
+  roles: ReadonlyMap<string, { axis: CivilianTintAxis; forge: (tone: number, hue: number) => ForgedLook }>
+): CivilianTintTable {
+  const byRole = new Map<string, CivilianTintEntry>();
+  const table: CivilianTintTable = { byRole, owned: [], onForge: null };
+  for (const [role, { axis, forge }] of roles) {
+    const memo = new Map<number, THREE.Material>();
+    byRole.set(role, {
+      axis,
+      look(tone, hue) {
+        const key = tone * CIVILIAN_HUE_STEPS + hue;
+        const hit = memo.get(key);
+        if (hit !== undefined) return hit;
+        const f = forge(tone, hue);
+        memo.set(key, f.look);
+        if (f.made.length > 0) {
+          table.owned.push(...f.made);
+          table.onForge?.(f.made);
+        }
+        return f.look;
+      },
+    });
+  }
+  return table;
 }
 
 /**
@@ -185,31 +220,37 @@ export function huedLook(tone: THREE.MeshStandardMaterial, role: string, hue: nu
 
 /**
  * The lifted table: every look gets `lift`'s copy (the wounded albedo floor, `wounded-read.ts`), since `liftWoundedTemplate` only
- * reaches the template's own meshes. The middle look (tone 2, hue 2) is the template's own mesh material, which that pass already
- * lifted, and `applyCivilianTint` never swaps it, so it is left as is. `owned` gains the copies so the template's disposer frees them.
+ * reaches the template's own meshes. Lazy like the table it wraps: a look is forged by the wrapped table (which owns and adopts the
+ * raw one) and lifted on first use. The middle look (tone 2, hue 2) is the template's own mesh material, which that pass already
+ * lifted, and `applyCivilianTint` never swaps it, so it is left as is. The copies go on the SAME `owned` list, so the template's
+ * disposer frees raw looks and copies alike.
  */
 export function liftCivilianTintTable(table: CivilianTintTable, lift: (m: THREE.Material) => THREE.Material): CivilianTintTable {
-  const owned = [...table.owned];
-  const byRole = new Map<string, CivilianTintTable['byRole'] extends ReadonlyMap<string, infer V> ? V : never>();
+  const byRole = new Map<string, CivilianTintEntry>();
   for (const [role, entry] of table.byRole) {
-    const middle = MIDDLE_TONE * CIVILIAN_HUE_STEPS + NEUTRAL_HUE;
-    const looks = entry.looks.map((m, k) => {
-      if (k === middle) return m;
-      const copy = lift(m);
-      owned.push(copy);
-      return copy;
+    const memo = new Map<number, THREE.Material>();
+    byRole.set(role, {
+      axis: entry.axis,
+      look(tone, hue) {
+        const key = tone * CIVILIAN_HUE_STEPS + hue;
+        const hit = memo.get(key);
+        if (hit !== undefined) return hit;
+        const raw = entry.look(tone, hue);
+        const out = tone === MIDDLE_TONE && hue === NEUTRAL_HUE ? raw : lift(raw);
+        if (out !== raw) table.owned.push(out);
+        memo.set(key, out);
+        return out;
+      },
     });
-    const tones = entry.tones.map((_, t) => looks[t * CIVILIAN_HUE_STEPS + NEUTRAL_HUE]);
-    byRole.set(role, { axis: entry.axis, tones, looks });
   }
-  return { byRole, owned };
+  return { byRole, owned: table.owned, onForge: null };
 }
 
 /**
  * Swaps each tinted mesh under `root` (a fresh clone of the template) onto its tone for `entityId`. Returns how many meshes
  * changed (0 when every axis is at its middle). Called once, at instantiation (`instantiateMeshUnit`), before the caller
  * attaches the outline and queues the subtree for node adoption, as it does for every fresh clone, so a swapped material is
- * adopted onto its own twin.
+ * adopted onto its own twin. A look not yet forged is forged here (once per distinct look, then shared).
  */
 export function applyCivilianTint(root: THREE.Object3D, table: CivilianTintTable, entityId: number): number {
   const tones = civilianTones(entityId);
@@ -223,9 +264,7 @@ export function applyCivilianTint(root: THREE.Object3D, table: CivilianTintTable
     const hue = tones[`${entry.axis}Hue` as CivilianHueAxis];
     // The middle look is the template's own material: the clone (or, on a node boot, its twin) already draws it.
     if (tone === MIDDLE_TONE && hue === NEUTRAL_HUE) return;
-    const next = entry.looks[tone * CIVILIAN_HUE_STEPS + hue];
-    if (next === undefined) return;
-    mesh.material = next;
+    mesh.material = entry.look(tone, hue);
     changed++;
   });
   return changed;
