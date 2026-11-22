@@ -69,6 +69,33 @@ describe('budgetedOp', () => {
     expect(await h.db.prepare('SELECT COUNT(*) AS n FROM account_op').first()).toEqual({ n: 1 });
   });
 
+  // GH-1680 C6 review: the revisions read after a lost race is the next try's `seen` (one read, not two). A later try that
+  // fails a CHECK with nothing moved since THAT read is still the bug, a 500, never a lenient retry against the first read.
+  it('a CHECK failure on a later try with nothing moved since the last race answers 500, not busy', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    const ctx = ctxFor(h.env, T0);
+    let attempts = 0;
+    let stale: Awaited<ReturnType<typeof readWallet>> | null = null;
+    const errors: unknown[] = [];
+    const quiet = console.error;
+    console.error = (...a: unknown[]) => void errors.push(a);
+    try {
+      const out = await budgetedOp(ctx, { memberId: 'm1', opId: op(40), kind: 'test' }, async () => {
+        // The first try loses a real race; every try writes at the revision the FIRST read saw, so the second fails its
+        // guard although nothing moved after the first failure.
+        stale ??= await readWallet(h.db, 'm1');
+        if (attempts++ === 0) await h.db.prepare("UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'").run();
+        return { statements: walletWrite(h.db, stale, { roar: asRoar(stale, []), earnLifetime: stale.earnLifetime }, []), status: 200, response: { ok: true } };
+      });
+      expect(out).toEqual({ status: 500, body: { error: 'server' } });
+      expect(attempts).toBe(2);
+      expect(errors.length).toBe(1);
+    } finally {
+      console.error = quiet;
+    }
+  });
+
   // GH-1680 C3 (C1's review): a credit write guards `brigade_state` like the wallet, so the race check must read the brigade
   // revision too, or a lost credit race (nothing else moved) answers 500 instead of retrying.
   it('a lost brigade_state race retries and lands, never 500', async () => {

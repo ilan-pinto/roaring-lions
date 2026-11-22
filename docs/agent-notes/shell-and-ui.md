@@ -624,6 +624,14 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   local balance) and queued in that PUT is dropped, and its price comes back: the row holds what the stored campaign held, and
   the answer's projection replaces the device's copy. No body writes a credit field (§3, hole 1). Pinned by "the lazy seed
   ignores the PUT body" in `credit-migrate.test.ts`.
+- **The claim's query budget.** One `POST claim` must stay under the Free plan's 50 D1 queries per invocation (a batch counts
+  as one). `claim-budget.test.ts` meters it with the cron's meter (`test-d1-meter.ts`) in its worst case: the flag open, a
+  stored campaign and no row (the seed), the slot room counted, every entitlement asked, and the batch lost to a race twice
+  before it lands on the third `CAS_TRIES` try. That was 60 at the C6 head (53 with the flag closed: A2's claim was over
+  too), and is pinned at 48 after five merged reads (`budgetedOp`'s post-race revisions read is the next try's; the device's
+  result and count; the used coupons and the coupon coins; the slot counts handed to `conflictSlot`; `stateOf` given the
+  request's flag read). Per statement it is 141 (one batch is 32 statements here), reported, not gated: the cron's
+  per-statement policy is not one a claim can meet. Any new query on the claim path moves the pin; weigh it against the 50.
 
 ## Admin members page (GH-695)
 

@@ -226,8 +226,10 @@ export async function conflictSlot(
   body: CampaignBody,
   now: number,
   label: 'conflict' | 'claim',
+  /** The member's slot counts, when the caller read them in this same build (the claim): one query fewer. */
+  counts?: { system: number },
 ): Promise<{ insert: D1Stmt[]; guard: D1Stmt[]; answer: ConflictAnswer }> {
-  if ((await slotCounts(db, memberId)).system >= SYSTEM_SLOTS) return { insert: [], guard: [], answer: { held: true } };
+  if ((counts ?? (await slotCounts(db, memberId))).system >= SYSTEM_SLOTS) return { insert: [], guard: [], answer: { held: true } };
   const id = crypto.randomUUID();
   const canon = JSON.parse(canonicalCampaign(body)) as CampaignBody;
   const slot: SaveSlot = {
@@ -258,14 +260,15 @@ export async function conflictSlot(
 
 /** GH-1680 C4: `credits` is present only while `flags.credits` is open (the member's row, or null for none), so a closed
  *  Worker's state is byte-identical to before C4. It is how the app learns the flag: it is cached with the rest. */
-export async function stateOf(db: D1Like, memberId: string): Promise<ServerState> {
+/** `open` is `flags.credits` when the caller read it in this request (the claim, which reads it once): one query fewer. */
+export async function stateOf(db: D1Like, memberId: string, open?: boolean): Promise<ServerState> {
   const c = await readCampaign(db, memberId);
   const state: ServerState = {
     campaign: c === null ? null : await campaignViewOf(c),
     wallet: await walletView(db, memberId),
     slots: await slotMetas(db, memberId),
   };
-  if (await creditsOpen(db)) {
+  if (open ?? (await creditsOpen(db))) {
     const row = await readBrigade(db, memberId);
     state.credits = row === null ? null : creditsViewOf(row, row.revision);
   }
