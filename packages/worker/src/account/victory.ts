@@ -75,8 +75,9 @@ interface VictoryBody {
   campaign: CampaignBody | null;
   /** GH-1395: absent (an older client) is false. */
   challenge: boolean;
-  /** GH-1680 C0: the client's credit facts, shape-checked like `challenge` and otherwise IGNORED (no storage, no balance,
-   *  no answer field) until C3 pays credits from them. Absent (an older client) is null. */
+  /** GH-1680 C0: the client's credit facts, IGNORED (no storage, no balance, no answer field) until C3 pays credits from
+   *  them. Absent (an older client) OR MALFORMED is null: C0 never refuses a victory over a field it ignores, because a 400
+   *  here files the whole victory op away (sync.ts) and the player would lose that win's coins and campaign upload. */
   credit: CreditFacts | null;
 }
 
@@ -98,8 +99,7 @@ function parseVictory(v: unknown): VictoryBody | 'op_id' | 'body' {
     !Number.isInteger(v.base) ||
     (v.base as number) < 0 ||
     !campaignOk ||
-    !(v.challenge === undefined || typeof v.challenge === 'boolean') ||
-    !(v.credit === undefined || creditOk(v.credit))
+    !(v.challenge === undefined || typeof v.challenge === 'boolean')
   ) {
     return 'body';
   }
@@ -111,7 +111,7 @@ function parseVictory(v: unknown): VictoryBody | 'op_id' | 'body' {
     base: v.base as number,
     campaign: c as CampaignBody | null,
     challenge: v.challenge === true,
-    credit: v.credit === undefined ? null : (v.credit as CreditFacts),
+    credit: creditOk(v.credit) ? (v.credit as CreditFacts) : null,
   };
 }
 
