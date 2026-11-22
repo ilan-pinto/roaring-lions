@@ -189,7 +189,14 @@ describe('only credit.ts writes the credits (C-2, the twin of A2-27)', () => {
     expect(hits(update('credit_journal'))).toEqual([]); // append-only: nothing updates a journal row
     expect(hits(insert('credit_journal'))).toEqual(['account/credit.ts']);
     // ...and its callers are the victory grant (GH-1680 C3), the credit Buy and new-campaign (C4, C5), the coupon and
-    // reset (C5, spend.ts) and the branch moves (C5): no other source file names creditWrite.
-    expect(hits(/\bcreditWrite\b/).sort()).toEqual(['account/branch.ts', 'account/credit-grant.ts', 'account/credit-spend.ts', 'account/credit.ts', 'account/spend.ts']);
+    // reset (C5, spend.ts), the branch moves (C5) and the migrate's seed (C6): no other source file names creditWrite.
+    expect(hits(/\bcreditWrite\b/).sort()).toEqual([
+      'account/branch.ts',
+      'account/credit-grant.ts',
+      'account/credit-migrate.ts',
+      'account/credit-spend.ts',
+      'account/credit.ts',
+      'account/spend.ts',
+    ]);
   });
 });

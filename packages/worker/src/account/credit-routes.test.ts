@@ -179,13 +179,17 @@ describe('hole 1: a PUT never writes a credit (GH-1680 C5)', () => {
     expect(JSON.parse(c.brigade)).toMatchObject({ balance: 280, unlocks: ['mbt_lavi'] });
   });
 
-  it('open but unmigrated (no row): the PUT writes the body as today, so C6 can still seed from it', async () => {
+  it('GH-1680 C6: open with no row, the PUT seeds from the STORED campaign (none here: an empty row), never from its body', async () => {
     const s = setup();
     const { cookie } = await seedWalletMember(s.h.db, 'm1', T0);
     await setFlag(s, 'open');
     const r = await s.h.call('PUT', '/api/account/campaign', { cookie, body: { op_id: op(), base: 0, ledger: {}, brigade: FORGED, tutorialDone: false } });
     expect(r.status).toBe(200);
-    expect(pick(await rawMirror(s))).toEqual({ balance: 50_000, earned_total: 50_000, paid: {}, campaign_paid: {}, unlocks: ['mbt_lavi'], upgrades: { inf_squad: { armour: 3 } } });
+    const zero = { balance: 0, earned_total: 0, paid: {}, campaign_paid: {}, unlocks: [], upgrades: {} };
+    expect(((await r.json()) as { credits: unknown }).credits).toMatchObject({ ...zero, revision: 1 });
+    expect(pick(await row(s))).toEqual(zero);
+    await mirrored(s, cookie, 'the seeding PUT');
+    expect(await first<{ n: number }>(s, "SELECT COUNT(*) AS n FROM credit_journal WHERE kind = 'migrate' AND nonce = 'migrate'")).toEqual({ n: 1 });
   });
 
   it('closed: the PUT writes the body as today and reads no row (the seeded row is untouched)', async () => {
@@ -319,7 +323,7 @@ describe('credits/new-campaign (GH-1680 C5)', () => {
     expect((await row(s)).campaign_paid).toEqual({ [M1]: 10 });
   });
 
-  it('clears campaign_paid and nothing else, with no journal row; an empty record writes nothing; no row is 409 unmigrated', async () => {
+  it('clears campaign_paid and nothing else, with no journal row; an empty record writes nothing; no row is seeded (C6)', async () => {
     const s = setup();
     const cookie = await seed(s, { balance: 10, campaign_paid: { [M1]: 10 } });
     await setFlag(s, 'open');
@@ -336,7 +340,9 @@ describe('credits/new-campaign (GH-1680 C5)', () => {
     const { cookie: c2 } = await seedWalletMember(t.h.db, 'm1', T0);
     await setFlag(t, 'open');
     const none = await t.h.call('POST', '/api/account/credits/new-campaign', { cookie: c2, body: { op_id: op() } });
-    expect([none.status, await none.json()]).toEqual([409, { error: 'refused', reason: 'unmigrated', credits: null }]);
+    expect(none.status).toBe(200);
+    expect(((await none.json()) as { credits: unknown }).credits).toMatchObject({ balance: 0, campaign_paid: {}, revision: 1 });
+    expect(await first<{ n: number }>(t, "SELECT COUNT(*) AS n FROM brigade_state WHERE member_id = 'm1'")).toEqual({ n: 1 });
   });
 });
 

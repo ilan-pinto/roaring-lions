@@ -181,13 +181,16 @@ describe('credits/spend, open', () => {
     }
   });
 
-  it('a member with no brigade_state row is sold nothing (409 unmigrated) until C6 seeds one', async () => {
+  it('GH-1680 C6: a member with no brigade_state row is seeded in the Buy\'s batch (no campaign: an empty row), then decided on it', async () => {
     const s = setup();
     const cookie = await member(s);
     await setFlag(s, 'open');
     const r = await creditBuy(s, cookie, { item: 'unit', unitId: 'mbt_lavi' });
-    expect([r.status, await r.json()]).toEqual([409, { error: 'refused', reason: 'unmigrated', credits: null }]);
-    expect(await q(s, 'SELECT * FROM brigade_state')).toEqual([]);
+    expect(r.status).toBe(409);
+    // The refusal is the seeded row's: 0 credits, short of 720. The seed stands (it rode the stored 409), so the view exists.
+    expect(await r.json()).toMatchObject({ error: 'refused', reason: 'credits', credits: { balance: 0, revision: 1 } });
+    expect(await row(s)).toMatchObject({ balance: 0, revision: 1 });
+    expect(await q(s, "SELECT kind, delta, nonce FROM credit_journal WHERE member_id = 'm1'")).toEqual([{ kind: 'migrate', delta: 0, nonce: 'migrate' }]);
   });
 
   it('while BRANCHES_OPEN is false a pick is never read: the run onto firepower 3 is the plain run, and no pick is written', async () => {

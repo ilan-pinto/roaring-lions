@@ -5,8 +5,8 @@
  * through the schema's own CHECK. A stale write sets `balance = -1`, the CHECK fails, and D1 rolls the whole batch back.
  * The journal rows are built from the same read, so `brigade_state.balance = SUM(credit_journal.delta)` (test C-1).
  *
- * Its callers: the victory grant (C3, `credit-grant.ts`) and the credit Buy (C4, `credit-spend.ts`); the migrate of C6
- * will be the next.
+ * Its callers: the victory grant (C3, `credit-grant.ts`), the credit Buy (C4, `credit-spend.ts`), the coupon, reset,
+ * new-campaign and branch moves (C5) and the one-time migrate (C6, `credit-migrate.ts`).
  */
 import type { CreditsView, LegacyMap, PicksMap } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
@@ -172,3 +172,13 @@ export function creditsViewOf(s: BrigadeState, revision: number): CreditsView {
 /** A batch refused because its (member, nonce) is already in the journal: a replayed grant or a second migrate. */
 export const isNonceReplay = (err: unknown): boolean =>
   /UNIQUE constraint failed: credit_journal\.member_id, credit_journal\.nonce/i.test(err instanceof Error ? err.message : String(err));
+
+/** The never-swept nonce of the one `migrate` row a member ever has (GH-1680 C6, the approved design §1 and §4). */
+export const MIGRATE_NONCE = 'migrate';
+
+/** True when the member's journal already holds its `migrate` row: a second migrate is refused (409 `migrated`), even for a
+ *  member whose `brigade_state` row has gone. */
+export async function migratedBefore(db: D1Like, memberId: string): Promise<boolean> {
+  const r = await db.prepare('SELECT 1 AS n FROM credit_journal WHERE member_id = ?1 AND nonce = ?2').bind(memberId, MIGRATE_NONCE).first<{ n: number }>();
+  return r !== null;
+}

@@ -11,6 +11,14 @@
  * Batch order (R2, R3): wallet, campaign or conflict slot, player slots, `device_claim`, `coupon_use`, the cap guards,
  * then the op insert. The wallet statement is always present, so its revision guard serialises two claims of one
  * member; the guards are the second line (`claim_cap` is the device guard, `cap` a slot guard).
+ *
+ * GH-1680 C6 (the approved design §4, the lead's Q5): while `flags.credits` is open, a member with no `brigade_state` row is
+ * SEEDED by the claim, in its batch (`readOrSeed`, one `migrate` journal row), from the campaign that is the member's after
+ * it: the claim's own `campaign.brigade` when the server holds no campaign (it becomes the active one), else the stored
+ * campaign's (the lazy seed; the device's campaign goes to a `claim` slot, as today, and its credits stay in it). A member
+ * WITH a row is never seeded again, so a second device's credits are not added (Q5). Once a row exists, the campaign the
+ * claim writes carries the row's PROJECTION, never the device's raw brigade (the C5 review), and the coin Stores the claim
+ * prices entitlements against reads the row's tiers and unlocks. Closed, it is today's route.
  */
 import {
   buyWithCoins,
@@ -25,6 +33,7 @@ import {
   migrateRoar,
   parseSlot,
   parseWorld,
+  projectCredits,
   raiseBy,
   shippedBranched,
   spendable,
@@ -44,7 +53,10 @@ import { challengeDifference, withChallengeFlags } from '@lions/economy/challeng
 import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { campaignWrite, conflictSlot, digestOf, readCampaign, stateOf } from './campaign';
+import { brigadeBody, campaignWrite, conflictSlot, digestOf, readCampaign, seedWrite, stateOf, storedBrigade } from './campaign';
+import { brigadeGuard } from './credit';
+import { readOrSeedOrNone, type Held } from './credit-migrate';
+import { creditsOpen } from './member';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { CAMPAIGN_MAX_BYTES, CLAIMS_PER_DAY, CLAIM_BODY_MAX, CLAIM_COUPON_COINS_CAP, DEVICE_CLAIMS_MAX, PLAYER_SLOTS, SLOT_NAME_MAX } from './config';
 import { accountJson, readAccountBody } from './http';
@@ -158,6 +170,8 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
   if (typeof body === 'string') return sessionJson(400, { error: body }, setCookie);
   const memberId = session.memberId;
   const table = ctx.deps.coupons ?? coupons;
+  // GH-1680 C6: read once per request. Closed, nothing below reads or seeds a credit.
+  const serverCredits = await creditsOpen(db);
 
   const out = await budgetedOp(
     ctx,
@@ -202,6 +216,16 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
             campaignItem = { deviceId: 'campaign', status: 'rejected', reason: 'invalid' };
           }
         }
+      }
+
+      // GH-1680 C6: the member's credits, seeded from the campaign that is theirs after this claim when they have no row.
+      // Nothing to migrate (no campaign on either side) seeds nothing: the lazy seed of the first credits route does.
+      let held: Held | null = null;
+      if (serverCredits) {
+        // The claim's campaign is a source only when it will be stored as the active one (it fits).
+        const storable = sentBody !== null && utf8.encode(sentText).length <= CAMPAIGN_MAX_BYTES;
+        const source = serverCamp !== null ? storedBrigade(serverCamp) : storable && sentBody !== null ? sentBody.brigade : null;
+        held = serverCamp !== null || storable ? await readOrSeedOrNone(db, memberId, source, { opId: body.opId, now: ctx.now, coupons: table, via: serverCamp !== null ? 'lazy' : 'claim' }) : null;
       }
 
       // The device's slots: parsed, canonical, stored under new ids by the server (§0.43).
@@ -285,7 +309,8 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       // 4. Entitlements, charged against this claim's own coins on a scratch wallet.
       const credits = earned + couponCoins;
       const ledger = sentBody?.ledger ?? serverCamp?.body.ledger ?? {};
-      const brigade = sentBody?.brigade ?? serverCamp?.body.brigade ?? emptyAccount();
+      const sentBrigade = sentBody?.brigade ?? serverCamp?.body.brigade ?? emptyAccount();
+      const brigade = held === null ? sentBrigade : projectCredits(sentBrigade, held.row);
       let scratch: RoarWallet = { ...asRoar(wallet, []), coins: { free: credits, paid: 0 }, };
       // The Stores' items are rebuilt only after a purchase (a refusal leaves the scratch wallet unchanged).
       const itemsOf = (w: RoarWallet) => {
@@ -354,13 +379,21 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       const after: RoarWallet = { ...asRoar(wallet, receipts), coins: { free: wallet.free + net, paid: 0 }, entitlements: scratch.entitlements, earn };
       const statements: D1Stmt[] = [...walletWrite(db, wallet, { roar: after, earnLifetime }, [claimEntry, ...entries])];
       const guards: D1Stmt[] = [];
+      // GH-1680 C6: the seed (and, when the server's campaign stays, its mirror there) after the wallet; a row read is
+      // guarded instead, as the Stores above priced against it and the campaign below projects it.
+      const seed = held?.seed ?? null;
+      if (held !== null && seed !== null) {
+        statements.push(...(serverCamp !== null ? seedWrite(db, memberId, serverCamp, held.row, seed, ctx.now) : seed.statements));
+      } else if (held !== null) statements.push(brigadeGuard(db, memberId, held.row));
 
       // 6. The campaign: active when the member has none, else a `claim` system slot, else held.
       if (sentBody !== null) {
         const bytes = utf8.encode(sentText).length;
         if (bytes > CAMPAIGN_MAX_BYTES) campaignItem = { deviceId: 'campaign', status: 'rejected', reason: 'size' };
         else if (serverCamp === null) {
-          statements.push(...(await campaignWrite(db, memberId, null, sentBody, ctx.now)));
+          // Once the server holds the credits, the active campaign's brigade is the row's projection (the C5 review).
+          const written = held === null ? sentBody : brigadeBody(null, sentBody, sentText, { state: held.row, base: seed?.base }).body;
+          statements.push(...(await campaignWrite(db, memberId, null, written, ctx.now)));
           campaignItem = { deviceId: 'campaign', status: 'stored', serverId: 'campaign', digest: await digestOf(sentText) };
         } else {
           const c = await conflictSlot(db, memberId, sentBody, ctx.now, 'claim');

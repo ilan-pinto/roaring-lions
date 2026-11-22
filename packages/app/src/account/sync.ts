@@ -451,7 +451,11 @@ export function startSync(o: SyncOptions): SyncHandle {
         const cp = campaignPatch(answer);
         removeOp(op.opId);
         ackBase(answer);
-        if (cp.campaign !== undefined) commit({ campaign: cp.campaign });
+        // GH-1680 C6: while the flag is open the answer carries the member's row (`credits`), seeded by this PUT when they had
+        // none, so the cache learns here that the server holds the credits, not on the next state read.
+        const credited = creditsPatch((body as { credits?: unknown }).credits);
+        if (cp.campaign !== undefined) commit({ campaign: cp.campaign, ...credited });
+        else if (credited.credits !== undefined) commit(credited);
         else changed();
         if (cp.refresh || cp.campaign === undefined) await doRefresh();
         return 'next';

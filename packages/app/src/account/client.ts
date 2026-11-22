@@ -75,7 +75,8 @@ export interface AccountClient {
   slot(id: string): Promise<CallResult<{ slot: SlotMetaView; body: SaveSlot }>>;
   missionStart(missionId: string): Promise<CallResult<{ start: string; missionId: string; at: number }>>;
   victory(op: VictoryOp, base: number): Promise<CallResult<VictoryAnswer>>;
-  putCampaign(op: CampaignOp, base: number): Promise<CallResult<{ campaign: CampaignView | { revision: number; digest: string } }>>;
+  /** GH-1680 C6: `credits` is the member's row while `flags.credits` is open (seeded by this PUT when there was none). */
+  putCampaign(op: CampaignOp, base: number): Promise<CallResult<{ campaign: CampaignView | { revision: number; digest: string }; credits?: CreditsView }>>;
   spend(ask: CoinAskWire): Promise<CallResult<{ wallet: WalletView }>>;
   /** GH-1680 C4: a credit Buy, sent only while the server holds the member's credits (`ServerState.credits`). No price. */
   creditSpend(ask: CreditAskWire): Promise<CallResult<CreditSpendAnswer>>;

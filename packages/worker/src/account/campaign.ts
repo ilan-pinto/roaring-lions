@@ -23,7 +23,8 @@ import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { CAMPAIGN_BODY_MAX, CAMPAIGN_MAX_BYTES, SYSTEM_SLOTS } from './config';
 import { capGuard, walletView } from './coin';
-import { brigadeGuard, creditsViewOf, readBrigade, type BrigadeRow, type BrigadeState } from './credit';
+import { brigadeGuard, creditsViewOf, readBrigade, type BrigadeState } from './credit';
+import { readOrSeed, type Seed } from './credit-migrate';
 import { creditsOpen } from './member';
 import { accountJson, readAccountBody } from './http';
 import { OpReject, validOpId } from './op';
@@ -108,14 +109,30 @@ export function mirrorBrigade(base: BrigadeAccount, s: BrigadeState, added: read
  * credit write's own batch, for a route that does not otherwise write the campaign. It does NOT bump the campaign's
  * revision (a credit Buy must not make every queued campaign op stale); it is guarded on the revision `camp` was read
  * at through the bytes CHECK instead, so a campaign write landing in between fails the batch and `budgetedOp` re-reads.
- * No campaign row: nothing (the member's first campaign write lays the projection down, `brigadeBody`).
+ *
+ * No campaign row (GH-1680 C6, the C5 review): a mirror with nothing in it (the empty account's credits) writes nothing, as
+ * before. One with credits in it CREATES the row (an empty ledger, the mirror as its brigade), so a member never holds a
+ * `brigade_state` row with credits and no mirror: a first `PUT campaign` would then project over an empty account with no
+ * grants, and `canonicalCampaign`'s bound would read the balance as 0. A lost race (a row now exists) fails the CHECK.
  */
 export function mirrorWrite(db: D1Like, memberId: string, camp: CampaignRead | null, brigade: BrigadeAccount, now: number): D1Stmt[] {
-  if (camp === null) return [];
-  const text = canonicalCampaign({ ...(JSON.parse(camp.text) as CampaignBody), brigade });
+  const blank: CampaignBody = { ledger: {}, brigade: emptyAccount(), tutorialDone: false };
+  const text = canonicalCampaign({ ...(camp === null ? blank : (JSON.parse(camp.text) as CampaignBody)), brigade });
+  if (camp === null && text === canonicalCampaign(blank)) return [];
   const bytes = utf8.encode(text).length;
   if (bytes > CAMPAIGN_MAX_BYTES) throw new OpReject(413, { error: 'too_large' });
   const c = JSON.parse(text) as CampaignBody;
+  if (camp === null) {
+    return [
+      db
+        .prepare(
+          `INSERT INTO campaign_state (member_id, ledger, brigade, tutorial_done, bytes, revision, updated_at)
+           VALUES (?1, ?2, ?3, 0, ?4, 1, ?5)
+           ON CONFLICT (member_id) DO UPDATE SET bytes = 262145`,
+        )
+        .bind(memberId, JSON.stringify(c.ledger), JSON.stringify(c.brigade), bytes, now),
+    ];
+  }
   return [
     db
       .prepare(
@@ -127,20 +144,32 @@ export function mirrorWrite(db: D1Like, memberId: string, camp: CampaignRead | n
 }
 
 /**
+ * GH-1680 C6: a seed's statements and the mirror of the seeded row, for a route that writes neither the row nor the campaign
+ * after it (a refused Buy, an empty new-campaign, a victory with no grant and no campaign write). The seed changed what the
+ * stored brigade held (the migrate's clamp, the trusted grants), so the mirror moves with it.
+ */
+export function seedWrite(db: D1Like, memberId: string, camp: CampaignRead | null, row: BrigadeState, seed: Seed, now: number): D1Stmt[] {
+  return [...seed.statements, ...mirrorWrite(db, memberId, camp, mirrorBrigade(seed.base, row), now)];
+}
+
+/**
  * GH-1680 C5, hole 1 (the approved design §3): the body a campaign-carrying route (`PUT campaign`, a victory) writes
  * while the server holds the member's credits (`row` non-null). The SENT body's brigade is ignored whole: the ledger
  * and the tutorial flag are the device's, the brigade is the stored one under the row (`mirrorBrigade`). No body can
  * then drop or re-add a tier, a pick or a marker. With no row (the flag closed, or a member not yet migrated) it is
  * today's write, `keepStoredPicks` included.
+ *
+ * GH-1680 C6: `row.base` is the account to project over when the row was seeded in this batch (`credit-migrate.ts`: the
+ * seed's source with its trusted grants); otherwise the stored brigade.
  */
 export function brigadeBody(
   camp: CampaignRead | null,
   sent: CampaignBody,
   sentText: string,
-  row: { state: BrigadeState; added?: readonly Grant[] } | null,
+  row: { state: BrigadeState; added?: readonly Grant[]; base?: BrigadeAccount } | null,
 ): { body: CampaignBody; text: string } {
   if (row === null) return keepStoredPicks(camp, sent, sentText);
-  const text = canonicalCampaign({ ledger: sent.ledger, tutorialDone: sent.tutorialDone, brigade: mirrorBrigade(storedBrigade(camp), row.state, row.added) });
+  const text = canonicalCampaign({ ledger: sent.ledger, tutorialDone: sent.tutorialDone, brigade: mirrorBrigade(row.base ?? storedBrigade(camp), row.state, row.added) });
   return { body: JSON.parse(text) as CampaignBody, text };
 }
 
@@ -261,7 +290,12 @@ const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  *
  * GH-1680 C5 (hole 1): while `flags.credits` is open and the member has a `brigade_state` row, the body's `brigade` is
  * IGNORED: the written brigade, and the answer's `campaign.brigade` (which an older client still reads), are the row's
- * projection over the stored brigade (`brigadeBody`). Closed, or with no row, it is today's route, byte for byte.
+ * projection over the stored brigade (`brigadeBody`). Closed, it is today's route, byte for byte.
+ *
+ * GH-1680 C6: open, a member with no row is SEEDED from the stored campaign's brigade in this batch (`readOrSeed`, the lazy
+ * seed; the body's brigade is never a source), and the PUT then writes the projection of the seeded row. The answer carries
+ * the row as `credits` (open only), so the app's cache learns the server holds its credits on this answer, not the next
+ * state read.
  */
 export async function putCampaign(ctx: AccountCtx): Promise<Response> {
   const got = await requireSession(ctx);
@@ -291,15 +325,17 @@ export async function putCampaign(ctx: AccountCtx): Promise<Response> {
     const expected = camp?.revision ?? 0;
     if (base === expected) {
       // Hole 1: while the server holds the credits the body's brigade is ignored, and the written brigade is the row's
-      // projection. The guard sends the PUT round again if a credit write moved the row it projected from.
-      const row: BrigadeRow | null = credits ? await readBrigade(db, memberId) : null;
-      const kept = brigadeBody(camp, sent, sentText, row === null ? null : { state: row });
+      // projection. The guard sends the PUT round again if a credit write moved the row it projected from; a seed's own
+      // insert is its guard (a racing seed trips the CHECK).
+      const held = credits ? await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy' }) : null;
+      const kept = brigadeBody(camp, sent, sentText, held === null ? null : { state: held.row, base: held.seed?.base });
       const statements = [
+        ...(held?.seed?.statements ?? []),
         ...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, kept.body, ctx.now)),
-        ...(row === null ? [] : [brigadeGuard(db, memberId, row)]),
+        ...(held === null || held.seed !== null ? [] : [brigadeGuard(db, memberId, held.row)]),
       ];
       const view: CampaignView = { ...kept.body, revision: expected + 1, digest: await digestOf(kept.text) };
-      return { statements, status: 200, response: { campaign: view } };
+      return { statements, status: 200, response: { campaign: view, ...(held === null ? {} : { credits: creditsViewOf(held.row, held.row.revision) }) } };
     }
     const c = await conflictSlot(db, memberId, sent, ctx.now, 'conflict');
     return {

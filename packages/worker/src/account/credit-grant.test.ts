@@ -230,18 +230,22 @@ describe('victory credits: what is paid (GH-1680 C3, flag open)', () => {
     expect(await balances(s)).toBe(220);
   });
 
-  it('pays nothing, and still answers 200 with the coins, for a malformed credit, no credit, or a member with no brigade row', async () => {
+  it('pays nothing, and still answers 200 with the coins, for a malformed credit or no credit; a member with no row is seeded, then paid (C6)', async () => {
     const { s, cookie } = await opened();
     expect((await play(s, cookie, 1, { credit: { ...FULL1, lost: 1.5 } })).credits).toEqual({ granted: 0, balance: 0 });
     expect((await play(s, cookie, 3, {})).credits).toEqual({ granted: 0, balance: 0 });
-    // No row: never migrated. A grant must not create it (C6's lazy seed seeds only a member with none).
+    // No row: never migrated. GH-1680 C6: the victory seeds it first (no stored campaign: an empty row), in its own batch,
+    // and the grant then pays on the seeded row. The grant never creates the row itself: the `migrate` row comes first.
     const bare = setup();
     const c2 = await member(bare);
     await setFlag(bare, 'open');
     const out = await play(bare, c2, 1, { credit: FULL1 });
     expect(out.coins).toBeGreaterThan(0);
-    expect(out.credits).toEqual({ granted: 0, balance: null });
-    expect(await q(bare, 'SELECT * FROM brigade_state')).toEqual([]);
-    expect(await q(bare, 'SELECT * FROM credit_journal')).toEqual([]);
+    expect(out.credits).toEqual({ granted: 220, balance: 220 });
+    expect(await q(bare, "SELECT kind, delta, nonce FROM credit_journal WHERE member_id = 'm1' ORDER BY id")).toEqual([
+      { kind: 'migrate', delta: 0, nonce: 'migrate' },
+      { kind: 'grant', delta: 220, nonce: op(1) },
+    ]);
+    expect(await balances(bare)).toBe(220);
   });
 });
