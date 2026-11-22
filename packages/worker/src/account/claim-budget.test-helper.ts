@@ -3,7 +3,8 @@
  * and `claim-budget-open.test.ts` (GH-1680 C9: the same worst case with `BRANCHES_OPEN` flipped open by `vi.mock`, which a
  * module imported after the mock sees). Moved here unchanged but for three options: `brigade` (the stored and claimed
  * campaign's brigade), `row` (a `brigade_state` row the member already holds) and `newDay` (the session's first request of
- * the day).
+ * the day). GH-1680 C10 adds `settle` (the follow-up `credits/settle`, metered like the claim, its own invocation) and
+ * `raceFrom` (the smallest batch a staged race fires on: the claim's is over 5 statements, the settle's seed 4).
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { emptyAccount, migrateRoar, parseWorld, SAVE_VERSION, storeInputFor, storeItems, worldMissionIds } from '@lions/economy';
@@ -31,10 +32,14 @@ export interface World {
   meter: Meter;
   /** One claim; `spent` is what the invocation has already spent before it (the not-blind check). */
   claim: (n: number, spent?: number) => Promise<Response>;
+  /** GH-1680 C10: one `credits/settle`, metered as its own invocation (`spent` as for `claim`). */
+  settle: (spent?: number) => Promise<Response>;
   /** The claim batches that failed their CAS (a racing wallet write before each). */
   raced: () => number;
   /** A count read straight off the database, outside the meter. */
   count: (sql: string) => number;
+  /** Rows read straight off the database, outside the meter (GH-1680 C10: the closed claim's byte comparison). */
+  rows: (sql: string) => unknown[];
 }
 
 /** A member with a stored campaign and no credits row, the flag open, and `fails` claim batches lost to a racing wallet write. */
@@ -49,7 +54,7 @@ export interface RowSeed {
  *  refresh batch (`session.ts`): the claim's true worst case (the steward's correction to the C6 pin). */
 /** `race`: the statement a racing wallet write runs ahead of the claim's batch. It is the CALLER's literal (a test file), so this
  *  helper names no wallet write: `coin.test.ts`'s A2-27 reads every non-test source in this directory for one. */
-export async function world0(o: { fails: number; race: string; open?: boolean; stored?: boolean; brigade?: object; row?: RowSeed; newDay?: boolean }): Promise<World> {
+export async function world0(o: { fails: number; race: string; open?: boolean; stored?: boolean; brigade?: object; row?: RowSeed; newDay?: boolean; raceFrom?: number }): Promise<World> {
   const camp = o.brigade ?? brigade;
   const meter = newMeter();
   let raced = 0;
@@ -67,7 +72,7 @@ export async function world0(o: { fails: number; race: string; open?: boolean; s
             // The claim's batch (a wallet write, journal rows, the slots, device_claim, the guards): a racing wallet write
             // lands first, so the wallet's revision guard fails the batch and `budgetedOp` tries again.
             beforeBatch: (count) => {
-              if (count > 5 && raced < o.fails && acc !== null) {
+              if (count >= (o.raceFrom ?? 6) && raced < o.fails && acc !== null) {
                 raced++;
                 acc.prepare(o.race).run();
               }
@@ -116,6 +121,13 @@ export async function world0(o: { fails: number; race: string; open?: boolean; s
       },
     });
   };
+  const settle = (spent = 0) => {
+    meter.n = 0;
+    meter.calls = spent;
+    meter.over = 0;
+    meter.log = [];
+    return h.call('POST', '/api/account/credits/settle', { cookie, body: { op_id: op() } });
+  };
   const raw = acc;
-  return { meter, claim, raced: () => raced, count: (sql) => (raw.prepare(sql).get() as { n: number }).n };
+  return { meter, claim, settle, raced: () => raced, count: (sql) => (raw.prepare(sql).get() as { n: number }).n, rows: (sql) => raw.prepare(sql).all() };
 }

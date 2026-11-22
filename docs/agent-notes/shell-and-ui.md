@@ -608,7 +608,8 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
 - **What seeds.** While `flags.credits` is open, a member with no `brigade_state` row is seeded once, inside the first route
   that needs the row (`readOrSeed`, `account/credit-migrate.ts`), with exactly one `migrate` journal row (nonce `'migrate'`).
   The source is the stored campaign's brigade (the lazy seed), or, for a claim when the server holds no campaign, the claim's
-  own campaign (it becomes the active one). `migrateCredits` (economy) decides what is trusted and clamps the balance.
+  own campaign (it becomes the active one). `migrateCredits` (economy) decides what is trusted and clamps the balance. Since
+  GH-1680 C10 the claim's seed runs in the follow-up `credits/settle` (see "the claim split" below).
 - **No source, no row (the C6 review's blocking finding).** A member with no row AND no stored campaign is not seeded:
   `readOrSeed` answers null and the route takes its pre-C6 unmigrated path (`credits/spend` and `credits/new-campaign` 409
   `refused` / `unmigrated` with `credits: null`; a victory pays its coins and no credits; a PUT, a coupon or a reset writes as
@@ -641,6 +642,27 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   of the canonical text the device SENT, because the app's `finishClaim` checks it against what it sent, while the text
   stored is the row's projection: the two differ whenever the server holds the credits, on purpose (`GET state` answers the
   stored one). A claim slot stores the sent body verbatim, so there they agree. Pinned in `credit-migrate.test.ts`.
+
+## Server-held credits: the claim split (GH-1680 C10)
+
+- **Why.** C6's seed inside the claim left the claim's worst case at 49 of D1's 50 queries an invocation (a session's first
+  request of the day, a stored campaign, two lost batches). C10 moves the credits work out of the claim.
+- **The claim reads the credits in no query of its own.** The flag, the member's `brigade_state` row and the `migrate` mark are
+  sub-selects of the claim's first read (`CREDITS_FACTS_SQL`, `credit.ts`), each gated on `flags.credits` inside the SQL, and
+  the state answer reuses the row that read. It writes nothing of the credits but one guard (`revisionGuard`): the row it
+  priced against, or, with no row, "no row appeared". Worst case 41 calls (40 on a session seen today), flag open or closed:
+  the dev-alone claim's count (PR 1728). Closed, it answers and writes the same bytes whether or not the member holds a row.
+- **The seed is `POST credits/settle`** (`credit-settle.ts`), its own invocation (worst case 32, a lost race on every try):
+  `readOrSeed` from the stored campaign the claim leaves (the device's when the member had none, else the member's, so Q5
+  holds: a second device's credits stay in its `claim` slot), journalled `via: 'settle'`, aligned with the wallet it reads and
+  guards; and it persists a row's pending branch-open settle. With no row and no campaign it answers `credits: null` and
+  writes nothing (the C6 wipe bug cannot return); migrated before with the row gone, `credits: null`, never 409.
+- **The marker** is the claim answer's `state.credits: null` (open, no row). The app's sync loop queues ONE `credits.settle`
+  outbox op per loop when a state it reads says `credits: null` beside a campaign (`sync.ts`, `queueSettle`); a 404 drops it
+  and re-reads the state. A settle that never arrives loses nothing: every other credits route seeds lazily the same way.
+- **Pricing without a seed.** The claim's coin Stores price against the row, or, with none, against what the seed WILL hold
+  (`seedPreview`, pure, aligned with the wallet the claim read), so hole 3 holds across a claim: a device's branch-2 coin tier
+  against a stored pick 1 is not carried (`credit-settle-branched.test.ts`).
 
 ## Admin members page (GH-695)
 

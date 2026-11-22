@@ -8,6 +8,10 @@
  * the route then plans on the seeded row as if it had read it, at revision 1. A claim seeds the same way from the campaign
  * that becomes the member's (`claim.ts`). Closed, nothing here is called and nothing seeds.
  *
+ * GH-1680 C10: the claim no longer seeds. It writes nothing of the credits (its D1 query budget, `claim-budget.test.ts`), and
+ * the seed it used to do runs in the follow-up `credits/settle` (`credit-settle.ts`), from the stored campaign the claim
+ * leaves: the device's own when the member had none, else the member's (Q5). Every other route still seeds lazily as here.
+ *
  * What is trusted, and the clamp, are economy's `migrateCredits` (pure). The seed carries two more things for its route:
  *   - `base`: the account the rollback MIRROR projects over (`campaign_state.brigade`), its `grants` replaced by the trusted
  *     ones, so the mirror explains the row (`canonicalCampaign` bounds a brigade's balance by its grants: an empty or
@@ -63,8 +67,10 @@ export interface SeedArgs {
   now: number;
   /** The coupon table (`ctx.deps.coupons` in a test, else the shipped one). */
   coupons?: readonly Coupon[];
-  /** Which source: `lazy` (the stored campaign) or `claim` (the claim's campaign). Recorded on the journal row. */
-  via: 'lazy' | 'claim';
+  /** Which route seeded: `lazy` (a route's own read of the stored campaign) or `settle` (`credits/settle`, GH-1680 C10: the
+   *  follow-up a claim leaves, also from the stored campaign). Recorded on the journal row. `claim` is C6's claim seed, which
+   *  C10 retired (a row journalled before C10 may carry it). */
+  via: 'lazy' | 'settle';
   /** GH-1680 C9: the member's coin wallet as the caller read it (settled), so the seed's picks agree with it (hole 3). */
   wallet?: Pick<RoarWallet, 'entitlements'>;
 }
@@ -99,9 +105,12 @@ export async function readOrSeed(db: D1Like, memberId: string, source: BrigadeAc
  * so the balance a correction starts from is the one `readOrSeed` will seed in that correction's own batch. The same
  * pure `migrateCredits` call, with the shipped coupon table. Only for a member with a source: one with no row and no
  * stored campaign is not seeded at all (`readOrSeed` answers null), and the card says so.
+ *
+ * GH-1680 C10: the claim prices a device's coin entitlements against it too (with the claim's coupon table and the wallet it
+ * read, so the picks are aligned as `readOrSeed` would align them), and leaves the seed itself to `credits/settle`.
  */
-export function seedPreview(source: BrigadeAccount): BrigadeState {
-  return migrateCredits(source, creditBounds, prices, shippedCoupons).state;
+export function seedPreview(source: BrigadeAccount, table: readonly Coupon[] = shippedCoupons, wallet?: Pick<RoarWallet, 'entitlements'>): BrigadeState {
+  return migrateCredits(source, creditBounds, prices, table, undefined, wallet).state;
 }
 
 /** `readOrSeed`, with null in place of the 409 `migrated` (a member migrated before whose row is gone) as well as for

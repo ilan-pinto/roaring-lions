@@ -128,7 +128,43 @@ export async function readBrigade(db: D1Like, memberId: string): Promise<Brigade
     .prepare('SELECT balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision FROM brigade_state WHERE member_id = ?1')
     .bind(memberId)
     .first<BrigadeSql>();
-  if (r === null) return null;
+  return r === null ? null : rowOf(memberId, r);
+}
+
+/**
+ * GH-1680 C10: the member's credits facts as SUB-SELECTS, for a route that folds them into a read it makes anyway (the claim:
+ * a batch or a read is one of D1's 50 queries an invocation, a sub-select is none). Each is gated on `flags.credits` inside
+ * the SQL, so a closed Worker's read returns NULL for both and reads no credit: `credits` is the flag's value, `brigade` the
+ * row as one JSON object (`brigadeOfJson`), and `migrated` whether the journal holds the member's `migrate` row (as
+ * `migratedBefore`). `?1` is the member id.
+ */
+export const CREDITS_FACTS_SQL = `(SELECT value FROM flags WHERE name = 'credits') AS credits,
+  (SELECT json_object('balance', balance, 'earned_total', earned_total, 'paid', paid, 'campaign_paid', campaign_paid, 'unlocks', unlocks,
+     'upgrades', upgrades, 'picks', picks, 'legacy', legacy, 'revision', revision)
+   FROM brigade_state WHERE member_id = ?1 AND (SELECT value FROM flags WHERE name = 'credits') = 'open') AS brigade,
+  (SELECT 1 FROM credit_journal WHERE member_id = ?1 AND nonce = 'migrate' AND (SELECT value FROM flags WHERE name = 'credits') = 'open') AS migrated`;
+
+/** The facts `CREDITS_FACTS_SQL` read, as the route uses them (closed: `open` false and nothing else). */
+export interface CreditsFacts {
+  open: boolean;
+  /** The member's row, settled as `readBrigade` answers it; null for none (or closed). */
+  row: BrigadeRow | null;
+  /** The member was migrated before (`migratedBefore`); false closed. */
+  migrated: boolean;
+}
+
+export function creditsFactsOf(memberId: string, r: { credits: string | null; brigade: string | null; migrated: number | null } | null): CreditsFacts {
+  const open = r !== null && r.credits === 'open';
+  if (!open) return { open: false, row: null, migrated: false };
+  let row: BrigadeRow | null = null;
+  if (r.brigade !== null) {
+    const j = JSON.parse(r.brigade) as BrigadeSql;
+    row = rowOf(memberId, j);
+  }
+  return { open, row, migrated: r.migrated !== null };
+}
+
+function rowOf(memberId: string, r: BrigadeSql): BrigadeRow {
   return settleRow({
     memberId,
     balance: r.balance,
@@ -213,16 +249,23 @@ export function creditWrite(
  * that row's clock. An unmarked row is the one guard statement, exactly as before.
  */
 export function brigadeGuard(db: D1Like, memberId: string, read: BrigadeRow | null, at = 0): D1Stmt[] {
-  if (read === null) return [db.prepare('UPDATE brigade_state SET balance = -1 WHERE member_id = ?1').bind(memberId)];
-  if (read.branchSettle === undefined) {
-    return [db.prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END WHERE member_id = ?1').bind(memberId, read.revision)];
-  }
+  if (read === null || read.branchSettle === undefined) return [revisionGuard(db, memberId, read)];
   return [
     db
       .prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END, picks = ?3, legacy = ?4 WHERE member_id = ?1')
       .bind(memberId, read.revision, JSON.stringify(read.picks), JSON.stringify(read.legacy)),
     ...settleInsert(db, read, at),
   ];
+}
+
+/**
+ * The guard alone: fails the batch when the member's `brigade_state` moved since `read` (or, `read` null, when a row now
+ * exists), and writes nothing else, so a row read UNSETTLED stays as stored (GH-1680 C10: the claim, which leaves the settle to
+ * the next credits write). `brigadeGuard` is this for a settled row.
+ */
+export function revisionGuard(db: D1Like, memberId: string, read: BrigadeRow | null): D1Stmt {
+  if (read === null) return db.prepare('UPDATE brigade_state SET balance = -1 WHERE member_id = ?1').bind(memberId);
+  return db.prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END WHERE member_id = ?1').bind(memberId, read.revision);
 }
 
 /** The wire view of a row's state (GH-1680 C4) at `revision` (a row read: its own; after a `creditWrite`: one more). */
