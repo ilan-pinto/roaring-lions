@@ -76,15 +76,45 @@ describe('G3: no gate on a map with a versus rules file', () => {
   });
 });
 
+describe('G4: the _ns twin is the north-south gate', () => {
+  const NS = { ...GATE, id: 'compound_gate_ns', symbol: 'N' };
+  const two = { types: { wall: WALL, compound_gate: GATE, compound_gate_ns: NS } };
+
+  // Mutation: delete the `else if (id.endsWith('_ns') && !sameX)` push, or the `if (cx !== x) sameX = false` line.
+  it('in a grid: a vertical N run passes and a horizontal one is refused; a horizontal G run still passes', () => {
+    expect(gateFailures(two, [map('a', ['.GG.N.', '....N.'])], [], NONE)).toEqual([]);
+    expect(gateFailures(two, [map('b', ['..NN..'])], [], NONE)).toEqual([
+      'data/maps/b.json: gate "compound_gate_ns" at (2, 0) is a horizontal run -- the _ns twin is 1x2',
+    ]);
+  });
+
+  // Mutation: delete the G4 mission block, or flip `w === 1 && h === 2` to `w === 2 && h === 1`.
+  it('in a mission: [1, 2] passes for the twin and [2, 1] is refused', () => {
+    const ok = mission('data/missions/m.json', 'a', [{ type: 'compound_gate_ns', at: [3, 4], size: [1, 2] }]);
+    expect(gateFailures(two, [], [ok], NONE)).toEqual([]);
+    const bad = mission('data/missions/m.json', 'a', [{ type: 'compound_gate_ns', at: [3, 4], size: [2, 1] }]);
+    expect(gateFailures(two, [], [bad], NONE)).toEqual([
+      'data/missions/m.json: structures[] places gate "compound_gate_ns" at (3,4) with size [2, 1] -- the _ns twin is [1, 2]',
+    ]);
+  });
+});
+
 describe('the shipped content', () => {
-  it('ships no gate type yet (the compound_gate row waits on the lead: Q8 colour, Q10 art), so the rules check nothing today', () => {
-    const shipped = JSON.parse(readFileSync(join(ROOT, 'data/structures.json'), 'utf8')) as { types: Record<string, { gate?: unknown }> };
-    expect(Object.entries(shipped.types).filter(([, t]) => t.gate !== undefined)).toEqual([]);
+  const shipped = JSON.parse(readFileSync(join(ROOT, 'data/structures.json'), 'utf8')) as { types: Record<string, { gate?: unknown; symbol: string; color: string }> };
+
+  // Mutation: change either row's colour to `limestone.5`, or drop `compound_gate_ns` from structures.json.
+  it('ships the two gate types, both in the signal ramp (GH-1438 E2, Q8: two types, a yellow ramp)', () => {
+    expect(Object.entries(shipped.types).filter(([, t]) => t.gate !== undefined).map(([id, t]) => [id, t.symbol, t.color])).toEqual([
+      ['compound_gate', 'G', 'signal.1'],
+      ['compound_gate_ns', 'N', 'signal.1'],
+    ]);
+  });
+
+  it('draws no gate on any shipped map yet, and the shipped catalogue passes its own rules', () => {
     const maps = readdirSync(join(ROOT, 'data/maps'))
       .filter((f) => f.endsWith('.json'))
       .map((f) => JSON.parse(readFileSync(join(ROOT, 'data/maps', f), 'utf8')) as { id: string; rows: string[] });
-    // With a gate type on the symbol nobody uses, every shipped map passes: `G` is drawn nowhere.
-    const withGate = { types: { ...shipped.types, compound_gate: GATE } };
-    expect(gateFailures(withGate, maps.map((m) => ({ ...m, file: `data/maps/${m.id}.json` })), [], NONE)).toEqual([]);
+    expect(gateFailures(shipped, maps.map((m) => ({ ...m, file: `data/maps/${m.id}.json` })), [], NONE)).toEqual([]);
+    expect(maps.filter((m) => m.rows.some((r) => /[GN]/.test(r))).map((m) => m.id)).toEqual([]);
   });
 });
