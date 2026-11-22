@@ -16,7 +16,6 @@
  *
  * ## The proxy
  *
- * `art/meshes/buildings/compound_gate.glb` (and `_ns`) does not exist yet: the lead builds it as a separate change.
  * Until a standing template is loaded for the type (`hasArt`), each gate draws two boxes at the FINAL dimensions
  * (each leaf 2.7 m x 2.4 m x 0.12 m, hinged at the outer ends of a 6 m opening), in `signal.1`, beside one
  * `console.error` naming the missing GLB: the house contract that a missing GLB draws a visible proxy and says so,
@@ -73,6 +72,150 @@ export function slewToward(shown: number, target: number, maxStep: number): numb
   return Math.max(target, shown - maxStep);
 }
 
+/**
+ * The signed turn about the hinge's local +Y, radians, for one leaf at `shown` open (0 shut to `GATE_OPEN_RAD`).
+ * ONE rule for the proxy and the art, so they cannot disagree: the left leaf (hinge at -x, free end toward +x when
+ * shut) turns by +shown, which carries its free end toward -z (a positive turn about +Y takes +x to -z); the right
+ * leaf (hinge at +x, free end toward -x) turns by -shown, which carries ITS free end to -z as well. Both leaves open to
+ * the same side, mirrored. A gate across z is the same pair of turns in a frame turned a quarter about Y (a rotation
+ * about Y keeps the sign), which carries -z to +x: the art authors its leaves along z (hinge_l at -z) and gets +x.
+ */
+export function leafTurn(side: 'l' | 'r', shown: number): number {
+  return side === 'l' ? shown : -shown;
+}
+
+/** The slew state both layers carry: the angle on show, and the sim clock (ms) it was last advanced at (-1 before the first frame). */
+export interface SwingShown {
+  shown: number;
+  at: number;
+}
+
+/**
+ * Advance `e.shown` toward `target` at the swing's own speed, by the elapsed SIM time (`nowSimMs`, never frame time):
+ * a held clock holds the leaf, a rewound clock (a replay seek) snaps to the target. Writes only `e`.
+ */
+export function stepSwingShown(e: SwingShown, target: number, swingTicks: number, nowSimMs: number): void {
+  if (e.at < 0 || nowSimMs < e.at) {
+    e.shown = target;
+  } else {
+    const rate = GATE_OPEN_RAD / (Math.max(1, swingTicks) * MS_PER_TICK);
+    e.shown = slewToward(e.shown, target, rate * (nowSimMs - e.at));
+  }
+  e.at = nowSimMs;
+}
+
+/** The node names the art contract fixes: each leaf's origin IS its hinge. */
+export const GATE_LEAF_NODES = { left: 'leaf_l', right: 'leaf_r' } as const;
+
+/** Which of the two leaf nodes `root` lacks (names, in contract order); empty when it has both. */
+export function missingGateLeaves(root: THREE.Object3D): string[] {
+  const out: string[] = [];
+  if (root.getObjectByName(GATE_LEAF_NODES.left) === undefined) out.push(GATE_LEAF_NODES.left);
+  if (root.getObjectByName(GATE_LEAF_NODES.right) === undefined) out.push(GATE_LEAF_NODES.right);
+  return out;
+}
+
+/**
+ * The one report per type of a gate GLB that cannot swing (names the file and the missing nodes). `reported` is shared
+ * with `GateProxyLayer`, so the proxy that then draws in its place does not say a second, misleading "not shipped".
+ */
+export function reportGateLeavesMissing(typeId: string, missing: readonly string[], reported: Set<string>): void {
+  if (reported.has(typeId)) return;
+  reported.add(typeId);
+  console.error(
+    `[lions] gate art unusable: buildings/${typeId}.glb has no ${missing.map((n) => `"${n}"`).join(' or ')} node, so structure type "${typeId}" draws proxy leaves (GH-1438 E2)`
+  );
+}
+
+const AXIS_Y = new THREE.Vector3(0, 1, 0);
+const TURN_Q = new THREE.Quaternion();
+
+interface ArtRig extends SwingShown {
+  readonly s: number;
+  readonly root: THREE.Object3D;
+  readonly left: THREE.Object3D;
+  readonly right: THREE.Object3D;
+  /** The nodes' rest rotations as authored, read once when the clone was bound. */
+  readonly restL: THREE.Quaternion;
+  readonly restR: THREE.Quaternion;
+  /** The angle last written to the nodes, so a held gate costs nothing. */
+  applied: number;
+}
+
+/**
+ * Swings the `leaf_l` / `leaf_r` nodes of each STANDING gate clone. Presentation only: it reads the structure view and
+ * the clone's own nodes and writes nothing but those nodes' rotation (a per-structure clone, never the shared template:
+ * the geometry and materials are untouched). The wreck is never bound, so it stays static.
+ */
+export class GateArtLayer {
+  private readonly rigs: ArtRig[] = [];
+
+  constructor(
+    private readonly sim: GateReader,
+    /** Types already reported, shared with the proxy layer. */
+    readonly reported: Set<string> = new Set()
+  ) {}
+
+  get count(): number {
+    return this.rigs.length;
+  }
+
+  /**
+   * Look the two nodes up by name, once, and keep their rest rotations. False (and one report per type) if either is
+   * missing; the renderer has already refused such a template, so this is the belt to that braces.
+   */
+  bind(s: number, typeId: string, root: THREE.Object3D): boolean {
+    const left = root.getObjectByName(GATE_LEAF_NODES.left);
+    const right = root.getObjectByName(GATE_LEAF_NODES.right);
+    if (left === undefined || right === undefined) {
+      reportGateLeavesMissing(typeId, missingGateLeaves(root), this.reported);
+      return false;
+    }
+    this.drop(s);
+    this.rigs.push({ s, root, left, right, restL: left.quaternion.clone(), restR: right.quaternion.clone(), shown: 0, at: -1, applied: 0 });
+    return true;
+  }
+
+  drop(s: number): void {
+    for (let k = 0; k < this.rigs.length; k++) {
+      if (this.rigs[k].s === s) {
+        this.rigs.splice(k, 1);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Per frame: `nowSimMs` is `presentationSimMs(tick, alpha)`; `standing` is the renderer's idle clones by structure
+   * index, so a rig whose clone has gone (death, reload) is dropped. A dead structure's clone is left where it stopped.
+   * Allocates nothing: the quaternions are module scratch.
+   */
+  update(nowSimMs: number, alpha: number, standing: ReadonlyMap<number, THREE.Object3D>): void {
+    const st = this.sim.structures;
+    for (let k = this.rigs.length - 1; k >= 0; k--) {
+      const rig = this.rigs[k];
+      if (standing.get(rig.s) !== rig.root) {
+        this.rigs.splice(k, 1);
+        continue;
+      }
+      if (st.alive[rig.s] !== 1) continue;
+      const gate = this.sim.structureTypes[st.typeIdx[rig.s]].gate;
+      if (gate === null) continue;
+      stepSwingShown(rig, swingAngle(st.gate[rig.s], st.gateTimer[rig.s], gate.swingTicks, alpha), gate.swingTicks, nowSimMs);
+      if (rig.shown === rig.applied) continue;
+      rig.applied = rig.shown;
+      turn(rig.left, rig.restL, leafTurn('l', rig.shown));
+      turn(rig.right, rig.restR, leafTurn('r', rig.shown));
+    }
+  }
+}
+
+/** `node.quaternion = rest * axisAngle(+Y, angle)`, then the matrix a frozen (`freezeStatic`) clone needs written by hand. */
+function turn(node: THREE.Object3D, rest: THREE.Quaternion, angle: number): void {
+  node.quaternion.copy(rest).multiply(TURN_Q.setFromAxisAngle(AXIS_Y, angle));
+  node.updateMatrix();
+}
+
 /** The slice of `Sim` this layer reads. `Sim` satisfies it structurally; nothing here is writable by it. */
 export interface GateReader {
   readonly structureCount: number;
@@ -104,7 +247,6 @@ export class GateProxyLayer {
   private readonly geometry: THREE.BoxGeometry;
   private readonly gates: number[] = [];
   private scannedCount = -1;
-  private readonly reported = new Set<string>();
   private disposed = false;
 
   constructor(
@@ -114,7 +256,9 @@ export class GateProxyLayer {
     /** Ground height of the DRAWN surface at a world (x, z) in tiles (`groundWorldY` over the renderer's own surface). */
     private readonly groundY: (x: number, z: number) => number,
     /** True once the type's real standing template is loaded: the proxy stands down. */
-    private readonly hasArt: (structureId: string) => boolean
+    private readonly hasArt: (structureId: string) => boolean,
+    /** Types already reported (shared with `GateArtLayer`): one `console.error` per type between the two. */
+    private readonly reported: Set<string> = new Set()
   ) {
     this.root.name = 'rl-gate-proxy';
     const k = 1 / MESH_UNITS_PER_TILE;
@@ -152,15 +296,10 @@ export class GateProxyLayer {
       // them follows, so a base sampled at stand-up would float or sink. One sample of a pure function, no allocation.
       e.group.position.y = this.groundY(e.cx, e.cz);
       const target = swingAngle(st.gate[s], st.gateTimer[s], gate.swingTicks, alpha);
-      if (e.at < 0 || nowSimMs < e.at) {
-        e.shown = target;
-      } else {
-        const rate = GATE_OPEN_RAD / (Math.max(1, gate.swingTicks) * MS_PER_TICK);
-        e.shown = slewToward(e.shown, target, rate * (nowSimMs - e.at));
-      }
-      e.at = nowSimMs;
-      e.left.rotation.y = e.shown;
-      e.right.rotation.y = Math.PI - e.shown;
+      stepSwingShown(e, target, gate.swingTicks, nowSimMs);
+      e.left.rotation.y = leafTurn('l', e.shown);
+      // The right pivot rests turned half a revolution (its leaf extends toward -x), then takes the same rule.
+      e.right.rotation.y = Math.PI + leafTurn('r', e.shown);
     }
   }
 

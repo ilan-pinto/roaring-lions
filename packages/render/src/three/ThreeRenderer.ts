@@ -170,7 +170,7 @@ import {
   CAMERA_FAR,
 } from './camera';
 import { structureAtScreenThree, structureBoxes } from './structure-pick';
-import { GateProxyLayer } from './gate-mesh';
+import { GateArtLayer, GateProxyLayer, missingGateLeaves, reportGateLeavesMissing } from './gate-mesh';
 import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, withLightOverride, withEnvironmentFill, type ResolvedLights, type SceneLights } from './lighting';
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
@@ -1644,6 +1644,11 @@ export class ThreeRenderer implements Renderer {
    * exists and never on a map without one. Presentation only: it reads `sim.structures.gate` and writes nothing back.
    */
   private gateProxies: GateProxyLayer | null = null;
+  /**
+   * GH-1438 E2: the swing of a standing gate clone's own `leaf_l` / `leaf_r` nodes (`gate-mesh.ts`). It shares its
+   * `reported` set with the proxy layer, so a type that cannot swing says so once, not twice. Presentation only.
+   */
+  private readonly gateArt: GateArtLayer;
   /** The structure count `updateGateProxies` last looked for a gate type at, so a map with none pays one compare a frame. */
   private gateProbedCount = -1;
   /** Ground plan 2, Task 5: every prop GLB's role-tagged geometry, keyed by
@@ -3325,6 +3330,8 @@ export class ThreeRenderer implements Renderer {
     // colour-vision variant's `teamColors`/`resolveColor` mid-mission.
     private opts: RendererOptions
   ) {
+    // A field initialiser would run BEFORE the `sim` parameter property is assigned (it read `undefined`).
+    this.gateArt = new GateArtLayer(sim);
     // GH-1400 (G2): the preset's switched-on features (`preset-live.ts`: ragdolls, soft particles), resolved ONCE, before
     // anything reads `opts.quality`. Both switches are off: this hands back `opts` itself, so every preset builds today's frame.
     opts = this.opts = liveRendererOptions(opts, PRESET_SWITCHES);
@@ -4935,6 +4942,7 @@ export class ThreeRenderer implements Renderer {
     this.stepCollapseShrouds(dtMs);
     this.updateBuildingMeshes();
     this.updateGateProxies(alpha);
+    this.gateArt.update(presentationSimMs(this.sim.tickCount, alpha), alpha, this.buildingMeshIdleEntities);
     // GH-1225: after the clones it cuts are stood up (or taken down) this frame.
     this.updateCutaway(alpha, dtMs);
     this.stepBuildingMeshSettle(this.frameDtSeconds(dtMs));
@@ -9640,6 +9648,16 @@ export class ThreeRenderer implements Renderer {
       false,
       wallTreatmentOf(structureType)
     );
+    // GH-1438 E2: a gate GLB that lacks `leaf_l` or `leaf_r` cannot swing. It is NOT registered, so `hasArt` stays false and
+    // the proxy keeps drawing (drawing a frozen frame under the proxy's leaves would double the gate). One console.error.
+    if (structureType.gate !== null) {
+      const missing = missingGateLeaves(idleTemplate.root);
+      if (missing.length > 0) {
+        reportGateLeavesMissing(structureId, missing, this.gateArt.reported);
+        disposeBuildingMeshTemplate(idleTemplate);
+        return;
+      }
+    }
     this.adoptEnvironment(idleTemplate.materials, 'building');
     if (this.opts.maxTextureSize !== undefined) await capTextureSize(idleTemplate.root, this.opts.maxTextureSize);
     // The twin is fetched BEFORE the standing template goes live, so a tile stood up by the next
@@ -11986,7 +12004,8 @@ export class ThreeRenderer implements Renderer {
         this.scene,
         (key) => (this.opts.resolveColor ? this.opts.resolveColor(key) : paletteHex(key)),
         (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
-        (id) => this.buildingMeshIdleTemplates.has(id)
+        (id) => this.buildingMeshIdleTemplates.has(id),
+        this.gateArt.reported
       );
       this.gateProxies.setVisible(!this.buildingLayerHidden);
     }
@@ -12059,7 +12078,10 @@ export class ThreeRenderer implements Renderer {
           const fitIdle = this.buildingFitFor(s);
           root.scale.multiply(new THREE.Vector3(fitIdle.sx, fitIdle.sy, fitIdle.sz));
           this.buildingMeshIdleEntities.set(s, root);
-          // A standing building never moves: placed once, frozen once.
+          // GH-1438 E2: a gate's two leaf nodes, looked up once, here. (The wreck clone is never bound: it stays static.)
+          if (type.gate !== null) this.gateArt.bind(s, type.id, root);
+          // A standing building never moves: placed once, frozen once, except a gate's two leaf nodes, which
+          // `GateArtLayer` turns and re-composes by hand (`updateMatrix`) on their own clone.
           this.scene.add(freezeStatic(root));
           // GH-974: the twin, the same placement, hidden until `stepLod1` shows it below the zoom band.
           const lodTemplate = this.buildingMeshLod1Templates.get(type.id);
