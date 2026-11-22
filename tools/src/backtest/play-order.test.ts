@@ -30,7 +30,8 @@ describe('playOrderOf', () => {
 
   it('is the listed order wherever nothing is gated', () => {
     const { order } = playOrderOf(parsed, listed);
-    const wo = (ids: readonly string[]) => ids.filter((id) => !id.startsWith('ein_qasab') && !id.startsWith('wadi_halam'));
+    // Mina Sahil is listed in the Marj and gated after Wadi Halam V (the town gate; Jurf Nadi IV once it exists), so it plays last, like Ein Qasab's town.
+    const wo = (ids: readonly string[]) => ids.filter((id) => !id.startsWith('ein_qasab') && !id.startsWith('wadi_halam') && !id.startsWith('mina_sahil'));
     expect(wo(order)).toEqual(wo(listed));
   });
 
