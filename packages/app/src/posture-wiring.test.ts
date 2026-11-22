@@ -194,3 +194,14 @@ describe('the challenge UI wiring (main.ts, GH-1395 slice 2)', () => {
     expect(main).not.toMatch(/^import\s[^;]*from\s+'\.\/ui\/(challenge-board|amendments-ui)';/m);
   });
 });
+
+// GH-1680 C0: a member's victory carries the credit facts. They must be the input `creditsFor` priced, not a second
+// reading of the runtime, so main.ts builds ONE `creditInput` and hands that same variable to both.
+describe('the victory credit facts (main.ts, GH-1680 C0)', () => {
+  it('prices and sends one creditInput', () => {
+    expect(main.match(/creditInputFrom\(/g)).toHaveLength(1);
+    expect(main).toMatch(/creditInput = creditInputFrom\(runtime, mev\.roeRating, mission\.roe\?\.fail_below\);\s*const runValue = creditsFor\(creditInput\);/);
+    const settle = main.slice(at(/coinsSettle = posture\.settleVictory\(ledgerStore, \{/));
+    expect(settle.slice(0, settle.indexOf('});'))).toMatch(/\n\s*credit: creditInput,\n/);
+  });
+});

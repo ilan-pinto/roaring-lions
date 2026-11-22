@@ -24,7 +24,8 @@ import { ACCOUNT_CRON_STATEMENTS, MEMBER_IDLE_DAYS, SWEEP_MEMBERS_PER_RUN } from
 import { DUE_MEMBERS_MAX } from './account/delete';
 import { accountHarness } from './account/test-kit';
 import { dayOf } from './rate-day';
-import type { D1Like, D1Stmt, Env } from './d1';
+import type { Env } from './d1';
+import { metered, type Meter } from './test-d1-meter';
 
 const DAY = 86_400_000;
 const NOW = 20_000 * DAY + 3_600_000;
@@ -33,40 +34,6 @@ const OLD = NOW - RETENTION_MS - DAY;
 const LIMIT = 50;
 const CUTOFF = dayOf(NOW) - MEMBER_IDLE_DAYS - 1;
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-
-interface Meter { n: number; calls: number; over: number; log: string[] }
-
-/** Counts a query per `run`/`all`/`first` and one per STATEMENT of a `batch` (the batch's statements are unwrapped so they are not
- *  counted twice). The query that takes the count past `LIMIT` throws, and `over` records it even where a sweep swallows the error.
- *  `beforeBatch` runs ahead of a batch's statements (the sign-in race). */
-function metered(db: D1Like, meter: Meter, beforeBatch?: (n: number) => void): D1Like {
-  type W = D1Stmt & { inner: D1Stmt; sql: string };
-  const spend = (k: number, what: string): void => {
-    meter.calls++;
-    meter.n += k;
-    meter.log.push(`${meter.n} ${what}`);
-    if (meter.n > LIMIT) {
-      meter.over++;
-      throw new Error(`D1 query ${meter.n} in one invocation, past the ${LIMIT} allowed: ${what}`);
-    }
-  };
-  const wrap = (inner: D1Stmt, sql: string): W => ({
-    inner,
-    sql,
-    bind: (...v) => wrap(inner.bind(...v), sql),
-    run: async () => { spend(1, sql.slice(0, 60)); return inner.run(); },
-    all: async <T>() => { spend(1, sql.slice(0, 60)); return inner.all<T>(); },
-    first: async <T>() => { spend(1, sql.slice(0, 60)); return inner.first<T>(); },
-  });
-  return {
-    prepare: (sql) => wrap(db.prepare(sql), sql),
-    batch: async (ss) => {
-      spend(ss.length, `batch(${ss.length}) ${(ss[0] as W).sql.slice(0, 40)}`);
-      beforeBatch?.(ss.length);
-      return db.batch(ss.map((s) => (s as W).inner));
-    },
-  };
-}
 
 interface Seeds { feedback: number; eventBatches: number; legacyEvents: number; players: number; idleMembers: number; deadTombstones: number; liveTombstones: number }
 /** Past what one run clears, for every sweep. */
@@ -110,7 +77,7 @@ async function world(seeds: Seeds, race = false) {
   const meter: Meter = { n: 0, calls: 0, over: 0, log: [] };
   // The race: a sign-in lands just before the member delete batch (more than the sweep's five expiry statements), so every guard holds.
   const bump = (count: number) => { if (race && count > 5) acc.prepare('UPDATE member SET last_seen_day = ?1').run(dayOf(NOW)); };
-  const env: Env = { ...h.env, DB: metered(h.env.DB, meter), ACCOUNTS: metered(h.db, meter, bump) };
+  const env: Env = { ...h.env, DB: metered(h.env.DB, meter, { limit: LIMIT }), ACCOUNTS: metered(h.db, meter, { limit: LIMIT, beforeBatch: bump }) };
   const count = (db: DatabaseSync, table: string): number => (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
   const left = () => ({
     feedback: (tel.prepare('SELECT COUNT(*) AS n FROM feedback WHERE shot_bytes IS NOT NULL').get() as { n: number }).n,

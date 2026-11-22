@@ -63,7 +63,7 @@
 import { ROAR_KEY, emptyRoar, loadRoar, resetFree, restoreRoarText, saveRoar, snapshotRoarText, type RoarSeed, type RoarWallet } from './roar-wallet';
 import type { LedgerData, LedgerRosterEntry } from '@lions/sim';
 import type { KillCause } from './kill-cause';
-import type { VictoryWin } from '@lions/economy';
+import type { CreditFacts, VictoryWin } from '@lions/economy';
 import {
   ACCOUNT_KEY,
   emptyAccount,
@@ -199,6 +199,9 @@ export interface VictoryRecord {
   roar: RoarWallet | null;
   win: VictoryWin | null;
   start: string | null;
+  /** GH-1680 C0: the credit facts `creditsFor` was given, for a server-backed store to send with the win (absent from an
+   *  older caller). The guest store ignores it: a guest's credits stay the local account's. */
+  credit?: CreditFacts;
 }
 
 /** Remove everything a guest device holds: the three campaign keys, the save slots and the wallet. A claim does this

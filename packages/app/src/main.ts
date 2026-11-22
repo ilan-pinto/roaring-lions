@@ -46,6 +46,7 @@ import {
   MAX_PATROL_WAYPOINTS,
   unitTypeFromJson,
   compileFormation,
+  type CreditInput,
   type FormationJson,
   type MissionEvent,
   type MissionJson,
@@ -342,6 +343,8 @@ import { gradeOf, lightOverrideOf, timeOfDayOf } from './time-of-day';
 import { enginesOf } from './engines-flag';
 import { buildingFitOf } from './building-fit-flag';
 import { environmentLightOf } from './environment-flag';
+import { duskReadOf } from './dusk-read-flag';
+import { duskTeamRingOf } from './dusk-ring-flag';
 import { registerServiceWorker } from './service-worker';
 import {
   Router,
@@ -2770,6 +2773,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ...(fit.value !== undefined ? { buildingFit: fit.value } : {}),
     // Look uplift L1 (GH-943): on by default; `&envlight=0` is the A/B switch. Presentation only.
     ...(environmentLightOf(params) ? {} : { environmentLight: false }),
+    // GH-1403: the dusk figure read, OFF by default and held for the lead; `&duskread` turns it on. Only a dusk renderer acts on it.
+    ...(duskReadOf(params) ? { duskRead: true } : {}),
+    // GH-1403 (the lead's option B): the dusk team ring, ON by default (the renderer acts on it only at dusk); `&duskring=0` is the A/B switch.
+    ...(duskTeamRingOf(params) ? {} : { duskTeamRing: false }),
     ...(gpuChoice.value !== undefined ? { gpu: gpuChoice.value } : {}),
     ...(gradeChoice.grade !== null ? { grade: { json: gradeChoice.grade, strength: gradeChoice.strength } } : {}),
     // Pass C2/C4 (P5): asked live, so the settings panel's motion switch
@@ -6707,8 +6714,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             // and therefore outside the pinned ladder, and CLAUDE.md already says it
             // is not a campaign mission. Gate on the mission's own contract rather
             // than a name list, the same test `validate_data.mjs` already applies.
+            // GH-1680 C0: the same input rides the victory to the server as its `credit` facts (ignored there until C3).
+            let creditInput: CreditInput | null = null;
             if (mission.ledger.produces.length > 0 && ledgerStore.available) {
-              const runValue = creditsFor(creditInputFrom(runtime, mev.roeRating, mission.roe?.fail_below));
+              creditInput = creditInputFrom(runtime, mev.roeRating, mission.roe?.fail_below);
+              const runValue = creditsFor(creditInput);
               payout = missionId
                 ? payVictory(accountBefore, parseWorld(world), missionId, ledger, runValue, Date.now())
                 : null;
@@ -6734,6 +6744,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               world: parseWorld(world),
               at: Date.now(),
               start: startHandle.start,
+              credit: creditInput,
             });
             // Signed in (Review Focus 4): the award above is the local table's, PROVISIONAL. The report's coin line opens on it and is
             // corrected in place when the server's figure arrives; with no nonce there is nothing to promise, so no line.

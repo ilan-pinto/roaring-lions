@@ -44,7 +44,7 @@ describe('the road mask reaches every mission runtime (C-R4)', () => {
     .map((p) => relative(ROOT, p))
     .sort();
 
-  it('the seventeen sites are the ones on the tree', () => {
+  it('the eighteen sites are the ones on the tree', () => {
     expect(sites).toEqual([
       'packages/app/src/mission-start.ts',
       // N3 Task 3: a KDF-v-Sarim room's economy runtime.
@@ -68,6 +68,8 @@ describe('the road mask reaches every mission runtime (C-R4)', () => {
       'tools/src/backtest/special-units-probes.ts',
       'tools/src/backtest/wh_pacing.ts',
       'tools/src/mission-harness.ts',
+      // GH-1438 E9: the Breach pilot crowd's sim-tick budget (report-only), on the shipped map with its roads.
+      'tools/src/perf/crowd-tick-budget.ts',
       'tools/src/perf/income-cost.ts',
       'tools/src/walk_world.ts',
     ]);

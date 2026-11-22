@@ -1,0 +1,8 @@
+{
+  "version": "0.134.2",
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Free play on Bir Tarsha and Umm Zeitoun no longer fails to start with field works switched on."
+  ]
+}

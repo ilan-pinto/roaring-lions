@@ -71,6 +71,8 @@ export interface MotionTeam {
   /** The crew-served gunner seated on the gun, and the team's `fire`
    *  (`motion/crew-fire.ts`): atgm_cell and mortar_crew. */
   readonly crewFire?: boolean;
+  /** The 60 mm crew's own clips (`motion/mortar-crew.ts`): mortar_team. */
+  readonly mortar?: boolean;
   /** The unit's `mobility.speed_tiles_s` (pinned against the JSON by test). */
   readonly speedTiles: number;
   /** A medic team's `carry` and `treat` (`motion/rescue.ts`), built after the kneel. */
@@ -141,9 +143,17 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     hold: true, kneel: true, formation: false, stride: true, ground: true, speedTiles: 0.85,
     work: ['demo_a'],
   },
+  // The Mortar + Spike uplift (the lead's approval of 20 Nov 2026, plan section 5): three men on the Rifle Squad's
+  // skinned body, every one with its carbine (the hold: low ready on the walk). The crew-served clips -- the kneel at
+  // the mortar, the carry, the 1.6 s fire, the huddle -- are `motion/mortar-crew.ts`'s (`mortar`), built last. A
+  // crew-served team is exempt from the wedge and is not a squad rig (its mortar rides the team's `prop`).
   mortar_team: {
-    figures: [{ prefix: 'mtr_no3', weapon: 'rifle' }],
-    hold: true, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.65,
+    figures: [
+      { prefix: 'mtr_crew0', weapon: 'rifle' },
+      { prefix: 'mtr_crew1', weapon: 'rifle' },
+      { prefix: 'mtr_no3', weapon: 'rifle' },
+    ],
+    hold: true, kneel: false, formation: false, squad: false, stride: true, ground: true, mortar: true, speedTiles: 0.65,
   },
   manpad_team: {
     figures: [{ prefix: 'mpd_fire', weapon: 'manpad', kneels: true }, { prefix: 'mpd_spot' }],
