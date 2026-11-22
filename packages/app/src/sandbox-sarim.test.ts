@@ -33,8 +33,8 @@ describe('the Sarim Free play force (GH-1381)', () => {
   const ids = freePlayMapIds() as MapId[];
 
   it('is built on every map the picker lists (the walk is not vacuous)', () => {
-    // Literal: the picker's count (sandbox-menu.test.ts pins the same 50; was 48 before the two Jurf Nadi maps, 43 before the five Bir Tarsha maps).
-    expect(ids).toHaveLength(50);
+    // Literal: the picker's count (sandbox-menu.test.ts pins the same 54; was 43 before the five Bir Tarsha maps).
+    expect(ids).toHaveLength(54); // Was 48 before the two Jurf Nadi maps and the four Mina Sahil maps
   });
 
   it('puts the versus Sarim force on side 0 and the versus KDF force on side 1, on every listed map', () => {

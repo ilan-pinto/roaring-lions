@@ -1437,6 +1437,378 @@
       "wave_say.2": "2b48cacc"
     }
   },
+  "mina_sahil_1_buildup": {
+    "name": "Mina Sahil I — Held Ground",
+    "briefing": "The approach to the harbour district is two quarters, east and south, with the staging ground between them. West of them is a cleared band the Front has dug into a firing line, and it faces both. Hold each quarter for four minutes, and level everything in the band inside six and a half. The minutes add up, so a quarter you are pushed out of does not start again from nothing. Their mortar is in the harbour square, out of sight, and it reaches the band and not the quarters. Two cells in the houses of the city edge are among its eyes, and one drone sweep buys their picture. Berms are low, and each one is an order to the D9 or the demo squad. Work the band from its east edge: the west edge is two tiles from the houses, and a halted blade levels a house with nobody ordering it. I expect pushes at two minutes, three and a half and five. The first crosses the convoy's road into the east quarter, and while it stands beside that road the camp is paid half. The city edge is flagged: a heavy round in it is three Conduct, a house six, and more than twelve ends it. Logistics buys outposts or men, and every outpost is a squad the camp did not build.",
+    "sections": {
+      "situation": "The approach to the harbour district is two quarters, east and south, with the staging ground between them. West of them is a cleared band the Front has dug into a firing line, and it faces both.",
+      "mission": "Hold each quarter for four minutes, and level everything in the band inside six and a half. The minutes add up, so a quarter you are pushed out of does not start again from nothing.",
+      "execution": "Their mortar is in the harbour square, out of sight, and it reaches the band and not the quarters. Two cells in the houses of the city edge are among its eyes, and one drone sweep buys their picture. Berms are low, and each one is an order to the D9 or the demo squad. Work the band from its east edge: the west edge is two tiles from the houses, and a halted blade levels a house with nobody ordering it. I expect pushes at two minutes, three and a half and five. The first crosses the convoy's road into the east quarter, and while it stands beside that road the camp is paid half.",
+      "notes": "The city edge is flagged: a heavy round in it is three Conduct, a house six, and more than twelve ends it. Logistics buys outposts or men, and every outpost is a squad the camp did not build."
+    },
+    "dispatch": "The ceasefire ended the way the first pause did, all at once and without a word across the Cut. The brigade goes back into Qasr Liwan by its harbour district, Mina Sahil, and this time the order is to take ground and keep it.",
+    "debrief": {
+      "victory": "Both quarters are held and the band is flat. The city edge has nothing left in front of it, and it knows what comes next.",
+      "defeat": "Not today. The firing line still faces the quarters, and nothing we stood on this morning is ours tonight."
+    },
+    "objectives": {
+      "hold_east": "Hold the east quarter for four minutes",
+      "hold_south": "Hold the south quarter for four minutes",
+      "raze_line": "Level the firing line in six and a half minutes",
+      "keep_quarters": "Lose no more than 12 Conduct",
+      "water_tower": "Hold the water tower for fifteen seconds",
+      "edge_watch": "Identify the watch in the city edge houses"
+    },
+    "objective_say": {
+      "hold_east": "The east quarter is held. The convoy's road runs through it, so leave enough there to keep it that way.",
+      "hold_south": "The south quarter is held. What is standing in it now is what keeps it.",
+      "raze_line": "The band is level. Nothing between the quarters and the city edge faces east any more.",
+      "water_tower": "The tower is ours. That is forty Intel toward the next thing I can buy you.",
+      "edge_watch": "Marked: two cells in the city edge houses, two of the mortar's eyes. When we go over the ring road they will be on my board, and they will not get the first shot."
+    },
+    "objective_say_on_fail": {
+      "raze_line": "Six and a half minutes, and the firing line is still facing the quarters. Nothing we hold in front of it stays held.",
+      "keep_quarters": "That is past twelve. The houses on the city edge are in the count, and they were never the work."
+    },
+    "triggers": {
+      "ms1_east_vent": "A shaft has opened in the east quarter",
+      "ms1_south_vent": "A shaft has opened in the south quarter",
+      "ms1_line_wakes": "The firing line is turning onto the band",
+      "ms1_mortar_opens": "Their mortar has opened on the band"
+    },
+    "trigger_say": {
+      "ms1_east_vent": "A shaft has opened inside the east quarter, behind whoever is holding it. Two cells, and the hold stops counting while they stand in it.",
+      "ms1_south_vent": "The south quarter too: a shaft under the houses, and two more cells. They were dug in long before we came back.",
+      "ms1_line_wakes": "The missile team and the rocket team are coming off the firing line into the band. They are walking at whatever of ours is in it.",
+      "ms1_mortar_opens": "That is their mortar, in the harbour square, laid on the band. It cannot reach the quarters, and it does not need to."
+    },
+    "wave_say": {
+      "0": "Three coming down from the north end of the ring road for the east quarter, and the convoy's road is in their way.",
+      "1": "Three out of the city's south-west corner for the south quarter. One of them is a charge squad.",
+      "2": "Both quarters at once: three for the east, one of them on a bike, and two for the south. This is the push an outpost is for."
+    },
+    "src": {
+      "name": "fc1c6fd2",
+      "briefing": "458272d0",
+      "objectives.hold_east": "18deb8c9",
+      "objectives.hold_south": "1ea1a4b0",
+      "objectives.raze_line": "09dd98fe",
+      "objectives.keep_quarters": "d311f8ba",
+      "objectives.water_tower": "0a35b707",
+      "objectives.edge_watch": "a99f7acc",
+      "triggers.ms1_east_vent": "176f99f7",
+      "triggers.ms1_south_vent": "679a7000",
+      "triggers.ms1_line_wakes": "574edb2f",
+      "triggers.ms1_mortar_opens": "3857f2c2",
+      "dispatch": "beaf56df",
+      "debrief.victory": "d20d154a",
+      "debrief.defeat": "8136582e",
+      "sections.situation": "e060ddf0",
+      "sections.mission": "6b0d162a",
+      "sections.execution": "ef023da3",
+      "sections.notes": "88e117fd",
+      "objective_say.hold_east": "0cf7dc7b",
+      "objective_say.hold_south": "6e4c7abd",
+      "objective_say.raze_line": "896af638",
+      "objective_say.water_tower": "e08e6893",
+      "objective_say.edge_watch": "313238d4",
+      "objective_say_on_fail.raze_line": "8c56181c",
+      "objective_say_on_fail.keep_quarters": "52c8eed0",
+      "trigger_say.ms1_east_vent": "08caeb38",
+      "trigger_say.ms1_south_vent": "e27a3415",
+      "trigger_say.ms1_line_wakes": "0e75d400",
+      "trigger_say.ms1_mortar_opens": "09090f06",
+      "wave_say.0": "06cf0f9c",
+      "wave_say.1": "522a155e",
+      "wave_say.2": "c6ec6713"
+    }
+  },
+  "mina_sahil_2_clearance": {
+    "name": "Mina Sahil II — The City Edge",
+    "briefing": "Thirty residents of the city's south edge have been told to cross the Cut, by the road the first winter's residents took. They wait in three groups along the garden wall, and walk once one of ours is within four tiles. Take the ring road junction, and get sixteen of them south of the Cut inside five and a half minutes. Twenty-four is the number I want. A barricade held by two cells stands between the ring road group and the refuge. The way round is half a minute more in the open. The demo squad takes it down in four orders and costs nothing. The Lavi's gun takes it down fast, three tiles from the people behind it, and anything it puts among them is billed. Their observer is two floors up in the customs house, and he sees the crossing. Their mortar fires on any soldier any of their cells can see there, and every soldier in a crowd gives it a reason to fire there. Walk them with as few of ours as the walk needs, and buy a medic before another squad. A house in the south of the city is six Conduct, and below fifty the mission is over. When two in five of the cells here are down, the observer leaves by the harbour and I do not get him back. Whoever is still north of the Cut at five and a half minutes is taken.",
+    "sections": {
+      "situation": "Thirty residents of the city's south edge have been told to cross the Cut, by the road the first winter's residents took. They wait in three groups along the garden wall, and walk once one of ours is within four tiles.",
+      "mission": "Take the ring road junction, and get sixteen of them south of the Cut inside five and a half minutes. Twenty-four is the number I want.",
+      "execution": "A barricade held by two cells stands between the ring road group and the refuge. The way round is half a minute more in the open. The demo squad takes it down in four orders and costs nothing. The Lavi's gun takes it down fast, three tiles from the people behind it, and anything it puts among them is billed. Their observer is two floors up in the customs house, and he sees the crossing. Their mortar fires on any soldier any of their cells can see there, and every soldier in a crowd gives it a reason to fire there. Walk them with as few of ours as the walk needs, and buy a medic before another squad. A house in the south of the city is six Conduct, and below fifty the mission is over.",
+      "notes": "When two in five of the cells here are down, the observer leaves by the harbour and I do not get him back. Whoever is still north of the Cut at five and a half minutes is taken."
+    },
+    "debrief": {
+      "victory": "The ring road is ours, and the Cut is still a road people can cross. It is the second time this war it has had to be.",
+      "defeat": "Not today. The ring is open, and whatever crossed the Cut this morning crossed it without the junction behind it."
+    },
+    "objectives": {
+      "take_ring": "Take the ring road junction",
+      "residents_south": "Get sixteen residents south of the Cut in five and a half minutes",
+      "most_of_them": "Get twenty-four residents south of the Cut",
+      "the_observer": "Kill the observer in the customs house"
+    },
+    "objective_say": {
+      "take_ring": "The junction is ours. Everything that goes round this city now goes past us.",
+      "residents_south": "Sixteen south of the Cut. The rest are still north of it, and the clock has not stopped.",
+      "most_of_them": "Twenty-four across. That is most of the city's south edge, and I will give brigade the number myself.",
+      "the_observer": "The customs house is quiet. He was the best eye they had on the crossing, and the mortar still fires on whatever the rest of them see."
+    },
+    "objective_say_on_fail": {
+      "residents_south": "Five and a half minutes, and fewer than sixteen crossed. Whoever is still north of the Cut is not ours to walk now.",
+      "most_of_them": "Fewer than twenty-four crossed. I have the number, and it goes in the book with the rest.",
+      "the_observer": "He is out by the harbour. The mortar keeps whatever eyes the rest of them have, and I do not get him back."
+    },
+    "triggers": {
+      "ms2_mid_gathers": "Residents gather by the east road gap",
+      "ms2_ring_gathers": "Residents gather behind the barricade",
+      "ms2_west_gathers": "Residents gather by the coast road",
+      "ms2_ring_reacts": "The ring is closing on the junction",
+      "ms2_observer_moves": "The observer is leaving the customs house",
+      "ms2_ring_through": "The road at the ring road gap is open",
+      "ms2_mortar_opens": "Their mortar has opened up",
+      "ms2_lore_cut": "The Cut, the road south that everyone knows",
+      "ms2_lore_customs": "The customs house stands over the south quay"
+    },
+    "trigger_say": {
+      "ms2_ring_reacts": "The ring's cells are coming off their posts for the junction. They know what it is worth.",
+      "ms2_observer_moves": "The observer is out of the customs house and walking west for the harbour. If he gets there he is gone.",
+      "ms2_taken_mid": "Five and a half minutes. Whoever was still north of the Cut has been taken, and I have the number.",
+      "ms2_ring_through": "The road is open. Walk them through before anything else closes it.",
+      "ms2_mortar_opens": "That is their mortar. Fewer of ours beside the crowd, fewer rounds.",
+      "ms2_lore_cut": "The Cut again. It was a checkpoint in the first winter, and it is still the only road south that everybody knows.",
+      "ms2_lore_customs": "The customs house is the tallest thing on the south quay. Whoever stands in it sees the crossing, and that is why it is lived in."
+    },
+    "wave_say": {
+      "0": "Four from the harbour side for the junction, one of them a charge squad.",
+      "1": "Three more down from the north end of the coast road, for the junction. That is the last I can see coming."
+    },
+    "src": {
+      "name": "ad60bddb",
+      "briefing": "5cb7e6b4",
+      "objectives.take_ring": "1cbdf107",
+      "objectives.residents_south": "bcfa1b5a",
+      "objectives.most_of_them": "c68c780c",
+      "objectives.the_observer": "77033aed",
+      "triggers.ms2_mid_gathers": "d377b182",
+      "triggers.ms2_ring_gathers": "73d0225b",
+      "triggers.ms2_west_gathers": "dd38c33c",
+      "triggers.ms2_ring_reacts": "9bcce506",
+      "triggers.ms2_observer_moves": "73474b3a",
+      "triggers.ms2_ring_through": "95ba8b9e",
+      "triggers.ms2_mortar_opens": "d45609c4",
+      "triggers.ms2_lore_cut": "e8545b18",
+      "triggers.ms2_lore_customs": "560810a6",
+      "debrief.victory": "2e4f1d2a",
+      "debrief.defeat": "3fcb4a94",
+      "sections.situation": "95332b55",
+      "sections.mission": "cdcc7090",
+      "sections.execution": "e4370d4f",
+      "sections.notes": "e5a999a6",
+      "objective_say.take_ring": "73dd5bcd",
+      "objective_say.residents_south": "96e5e160",
+      "objective_say.most_of_them": "34d300e4",
+      "objective_say.the_observer": "89210bc9",
+      "objective_say_on_fail.residents_south": "d40ef7f5",
+      "objective_say_on_fail.most_of_them": "f8bfb552",
+      "objective_say_on_fail.the_observer": "1119e525",
+      "trigger_say.ms2_ring_reacts": "8a379962",
+      "trigger_say.ms2_observer_moves": "ea072bdb",
+      "trigger_say.ms2_taken_mid": "dc4b026f",
+      "trigger_say.ms2_ring_through": "9ac8091c",
+      "trigger_say.ms2_mortar_opens": "89d99430",
+      "trigger_say.ms2_lore_cut": "19fb8f99",
+      "trigger_say.ms2_lore_customs": "72003d4d",
+      "wave_say.0": "d60f67db",
+      "wave_say.1": "bbe1654b"
+    }
+  },
+  "mina_sahil_3_clearance": {
+    "name": "Mina Sahil III — The Harbour",
+    "briefing": "I have the harbour mapped but one corner: the harbour mouth, beyond the north quay's warehouses. The works on the south quay are firing positions, posts, a workshop and berms, and I think the quay is hollow under them. Take the harbour square, and level the works on the south quay inside six minutes. The D9 and the demo squad are yours again, and every berm is an order. Twelve residents are still on the north quay. They walk east along the north road to the refuge once one of ours is within four tiles, and the square's mortar fires on soldiers wherever it sees them. Eight at the refuge inside five and a half minutes is worth the detour, and missing it fails nothing. A heavy round on the north quay or in the fish market is three Conduct. The D9's short road to the works runs between the city edge houses, and a blade stopped there by fire levels what it stands beside, six Conduct a house. The fish market and north quay are flagged for rounds, not blades. The customs house stands four tiles east of the works, so park nothing beyond their east side. More than ten Conduct lost ends it. The corner I cannot see is the one place here I would spend a look on. Whatever is in it chose it because nobody looks there.",
+    "sections": {
+      "situation": "I have the harbour mapped but one corner: the harbour mouth, beyond the north quay's warehouses. The works on the south quay are firing positions, posts, a workshop and berms, and I think the quay is hollow under them.",
+      "mission": "Take the harbour square, and level the works on the south quay inside six minutes. The D9 and the demo squad are yours again, and every berm is an order.",
+      "execution": "Twelve residents are still on the north quay. They walk east along the north road to the refuge once one of ours is within four tiles, and the square's mortar fires on soldiers wherever it sees them. Eight at the refuge inside five and a half minutes is worth the detour, and missing it fails nothing. A heavy round on the north quay or in the fish market is three Conduct. The D9's short road to the works runs between the city edge houses, and a blade stopped there by fire levels what it stands beside, six Conduct a house. The fish market and north quay are flagged for rounds, not blades. The customs house stands four tiles east of the works, so park nothing beyond their east side. More than ten Conduct lost ends it.",
+      "notes": "The corner I cannot see is the one place here I would spend a look on. Whatever is in it chose it because nobody looks there."
+    },
+    "debrief": {
+      "victory": "The square is held and the south quay is level. That is the harbour, and there is no more of the city behind it to go into.",
+      "defeat": "Not today. The harbour is still theirs, and it has seen how we come into it."
+    },
+    "objectives": {
+      "take_square": "Take the harbour square",
+      "clear_quay": "Level the works on the south quay in six minutes",
+      "keep_the_harbour": "Lose no more than 10 Conduct",
+      "last_cell": "Identify whoever holds the harbour mouth",
+      "quay_families": "Get eight residents off the north quay to the refuge"
+    },
+    "objective_say": {
+      "take_square": "The square is ours. Everything on the quays can be reached from it now, and everything on them can see it.",
+      "clear_quay": "The south quay is level. That was the blade's last job in this harbour.",
+      "last_cell": "Two in the harbour mouth, a rifle cell and a missile team, sitting where nobody looks. They are on the board now, wherever they go next.",
+      "quay_families": "Eight from the north quay are at the refuge. They had been on that quay through the whole of it."
+    },
+    "objective_say_on_fail": {
+      "clear_quay": "Six minutes, and the works on the south quay are still standing. The harbour stays theirs for as long as they do.",
+      "keep_the_harbour": "That is past ten. Something in the harbour came down that was not the order.",
+      "quay_families": "Five and a half minutes. Whoever is still on the north quay is where they have always been, and I have the count."
+    },
+    "triggers": {
+      "ms3_quay_a_gathers": "Quay residents gather by the harbour office",
+      "ms3_quay_b_gathers": "Quay residents come down from the warehouses",
+      "ms3_cellar_opens": "A cellar under the quay has opened",
+      "ms3_square_reacts": "The square's garrison is coming out",
+      "ms3_mortar_opens": "Their mortar has opened on the square",
+      "ms3_lore_fish": "The fish market, flagged",
+      "ms3_lore_quay": "The north quay, lived on"
+    },
+    "trigger_say": {
+      "ms3_cellar_opens": "The quay was hollow: a cellar at its south end, and two cells coming up behind the works.",
+      "ms3_square_reacts": "The square's garrison is out of its firing position, and the mortar behind it has the square laid.",
+      "ms3_mortar_opens": "That is the square's mortar, behind the firing position. Anything of ours near the quay families gives it a reason to fire there.",
+      "ms3_lore_fish": "The fish market. The sheds are flagged, and nothing in them is the target.",
+      "ms3_lore_quay": "The harbour office has been shut since the first winter. Nobody has used the north quay for anything but living on it since."
+    },
+    "wave_say": {
+      "0": "Four up the coast road from the south, for the square. One of them is a charge squad.",
+      "1": "Three more up the coast road, for the south quay this time. The blade is what they are walking at."
+    },
+    "src": {
+      "name": "b1059645",
+      "briefing": "a5aa11c5",
+      "objectives.take_square": "b8acf7ea",
+      "objectives.clear_quay": "a7c79d6a",
+      "objectives.keep_the_harbour": "a2e99ae1",
+      "objectives.last_cell": "89f96f9a",
+      "objectives.quay_families": "f8e7df58",
+      "triggers.ms3_quay_a_gathers": "c8de49aa",
+      "triggers.ms3_quay_b_gathers": "29dcd37e",
+      "triggers.ms3_cellar_opens": "4abc5f6c",
+      "triggers.ms3_square_reacts": "0e7f90ef",
+      "triggers.ms3_mortar_opens": "c7ec04b5",
+      "triggers.ms3_lore_fish": "10ab6f8c",
+      "triggers.ms3_lore_quay": "b7e2103e",
+      "debrief.victory": "911b2dcf",
+      "debrief.defeat": "ebc80c84",
+      "sections.situation": "e3eee5a2",
+      "sections.mission": "1d042663",
+      "sections.execution": "593a0e09",
+      "sections.notes": "afb2abad",
+      "objective_say.take_square": "489c1875",
+      "objective_say.clear_quay": "95383bb5",
+      "objective_say.last_cell": "20ad2025",
+      "objective_say.quay_families": "f179fe2d",
+      "objective_say_on_fail.clear_quay": "7f898f09",
+      "objective_say_on_fail.keep_the_harbour": "87f58f80",
+      "objective_say_on_fail.quay_families": "b61e97d0",
+      "trigger_say.ms3_cellar_opens": "8b51ea34",
+      "trigger_say.ms3_square_reacts": "0ef5d2cd",
+      "trigger_say.ms3_mortar_opens": "b647d20b",
+      "trigger_say.ms3_lore_fish": "1a84821b",
+      "trigger_say.ms3_lore_quay": "32677ad1",
+      "wave_say.0": "eb461370",
+      "wave_say.1": "57c8758f"
+    }
+  },
+  "mina_sahil_4_clearance": {
+    "name": "Mina Sahil IV — The Line",
+    "briefing": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. It is marked down the west edge of the band, crossed by the north, harbour and south roads, with the Cut below. Bring the two squads in the square, the Lavi at the ring junction and the Namer on the south quay back across it. Lose one of the four and it is over. The terms name eight of the people taken at First Light, the last they name. Four walk to the north crossing at the start and four at three minutes, and they come in once one of ours is within four tiles. So someone stands just over the north crossing, twice. Six at the refuge behind it by the hour is the order, and all eight is what I want. Until the hour the cells probe the forward posts and the crossings, out of the city edge houses. The cell from the harbour mouth lies on the road from the square, and if it was not found it fires first. West of the Line is flagged: a heavy round there is three Conduct, and more than ten ends it. You have the Intel for two smoke screens, for the crossings, and they cost no Conduct. The square you took is on the far side of the Line now. Bring everyone across, and answer nothing into the houses.",
+    "sections": {
+      "situation": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. It is marked down the west edge of the band, crossed by the north, harbour and south roads, with the Cut below.",
+      "mission": "Bring the two squads in the square, the Lavi at the ring junction and the Namer on the south quay back across it. Lose one of the four and it is over.",
+      "execution": "The terms name eight of the people taken at First Light, the last they name. Four walk to the north crossing at the start and four at three minutes, and they come in once one of ours is within four tiles. So someone stands just over the north crossing, twice. Six at the refuge behind it by the hour is the order, and all eight is what I want. Until the hour the cells probe the forward posts and the crossings, out of the city edge houses. The cell from the harbour mouth lies on the road from the square, and if it was not found it fires first. West of the Line is flagged: a heavy round there is three Conduct, and more than ten ends it. You have the Intel for two smoke screens, for the crossings, and they cost no Conduct.",
+      "notes": "The square you took is on the far side of the Line now. Bring everyone across, and answer nothing into the houses."
+    },
+    "dispatch": "A ceasefire was agreed in the night. It has an hour and a Line, and everything of the brigade's on the far side of the Line has until the hour to be on this side of it.",
+    "aftermath": "At the hour the firing along the Line stopped, and by evening it had not started again. It was a stop, and nobody said it was more. The brigade stood on its side of the Line with the city on the other, and nobody knew for how long.",
+    "hostages_place": "the Line",
+    "debrief": {
+      "victory": "At least six came in at the north crossing, and everything we had forward is behind the Line. I have the count, and I will say it.",
+      "defeat": "Not today. The terms asked three things of us at the Line, and we did not bring all three."
+    },
+    "objectives": {
+      "back_behind": "Bring the forward force back behind the Line",
+      "the_hour": "Hold until the hour",
+      "bring_them_in": "Bring six of the eight to the refuge behind the Line",
+      "the_terms": "Lose no more than 10 Conduct",
+      "every_one": "Bring all eight to the refuge"
+    },
+    "objective_say": {
+      "back_behind": "Everyone is behind the Line. Nothing of ours stands west of it.",
+      "bring_them_in": "Six in from the north crossing. Whoever is still at the handover has until the hour, and it is the same walk.",
+      "every_one": "All eight are in. That is every one the terms named."
+    },
+    "objective_say_on_fail": {
+      "back_behind": "We have lost one of the forward four. The terms were for everything of ours, and that one is not coming back across.",
+      "bring_them_in": "The hour, and fewer than six came in. The rest are still at the crossing, on the far side of the Line.",
+      "the_terms": "That is past ten. A round went into the houses on the far side of the Line, and the terms counted it."
+    },
+    "triggers": {
+      "ms4_first_walk": "The first group is walking to the crossing",
+      "ms4_second_walk": "The second group is walking to the crossing",
+      "ms4_the_hour": "The hour: the cells are falling back",
+      "ms4_the_hour_mid": "The cells leave the middle crossing",
+      "ms4_the_hour_south": "The cells leave the south crossing",
+      "ms4_the_hour_road": "The cell on the road back is leaving it",
+      "ms4_cell_opens": "The road back is under fire",
+      "ms4_north_cue": "A unit is over the north crossing",
+      "ms4_hour_warning": "Thirty seconds to the hour",
+      "ms4_lore_crossing": "The middle crossing, where the firing line stood"
+    },
+    "trigger_say": {
+      "ms4_first_walk": "The first four are walking to the north crossing from the harbour mouth. Nobody is walking with them.",
+      "ms4_second_walk": "Four more, walking to the north crossing. They come in the same way the first four did.",
+      "ms4_the_hour": "That is the hour. Hold your fire on everything west of the Line.",
+      "ms4_cell_opens": "That is the cell from the harbour mouth, on the road from the square.",
+      "ms4_north_cue": "You are over the north crossing. Stay until they reach you, and then walk in behind them.",
+      "ms4_hour_warning": "Thirty seconds to the hour. Hold your fire on everything west of the Line when it comes.",
+      "ms4_lore_crossing": "This is where the firing line stood when we came in. Now it is the Line, and the far side of it is not ours to stand on."
+    },
+    "wave_say": {
+      "0": "Three out of the south end of the coast road, for the Namer on the south quay. It is the nearest of ours to them.",
+      "1": "Four from the harbour side for the middle crossing. They want the crossing, not the square.",
+      "2": "Four up from the south for the south crossing, and a missile team with them. That is the last probe I expect before the hour."
+    },
+    "src": {
+      "name": "e139795a",
+      "briefing": "14ecdb63",
+      "objectives.back_behind": "3d23b9c8",
+      "objectives.the_hour": "a0534552",
+      "objectives.bring_them_in": "b4387aa5",
+      "objectives.the_terms": "a2e99ae1",
+      "objectives.every_one": "b6de9e06",
+      "triggers.ms4_first_walk": "5fc6abb9",
+      "triggers.ms4_second_walk": "4682de15",
+      "triggers.ms4_the_hour": "18efebd6",
+      "triggers.ms4_the_hour_mid": "92056979",
+      "triggers.ms4_the_hour_south": "b2f2eb02",
+      "triggers.ms4_the_hour_road": "bbec4885",
+      "triggers.ms4_cell_opens": "7b28a17e",
+      "triggers.ms4_north_cue": "a3929a1c",
+      "triggers.ms4_hour_warning": "d6579d43",
+      "triggers.ms4_lore_crossing": "3dc7f22c",
+      "dispatch": "e5680af8",
+      "aftermath": "8f90c4f6",
+      "hostages_place": "85564c2d",
+      "debrief.victory": "cd606d59",
+      "debrief.defeat": "3ad5554b",
+      "sections.situation": "0ecb5d78",
+      "sections.mission": "76d52fab",
+      "sections.execution": "7a54bd61",
+      "sections.notes": "0bf72c9a",
+      "objective_say.back_behind": "64f21979",
+      "objective_say.bring_them_in": "f3620fb9",
+      "objective_say.every_one": "84dec4b0",
+      "objective_say_on_fail.back_behind": "9cd84e57",
+      "objective_say_on_fail.bring_them_in": "a517fa0f",
+      "objective_say_on_fail.the_terms": "4e8782e3",
+      "trigger_say.ms4_first_walk": "29be88fb",
+      "trigger_say.ms4_second_walk": "af4cba89",
+      "trigger_say.ms4_the_hour": "eae39e6a",
+      "trigger_say.ms4_cell_opens": "7e444997",
+      "trigger_say.ms4_north_cue": "9bb008b1",
+      "trigger_say.ms4_hour_warning": "4b9eb251",
+      "trigger_say.ms4_lore_crossing": "3a47eb4f",
+      "wave_say.0": "5649119f",
+      "wave_say.1": "8098389c",
+      "wave_say.2": "cee80150"
+    }
+  },
   "qarn_hadid_1_recon": {
     "name": "Qarn Hadid I — Both Gates",
     "briefing": "The wall across this pass has two ways through it: a shoulder at the crest, and a notch at plain level with the road in it. Somebody has cut an anti-tank ditch across the notch, so your men go low and your vehicles go high. Push the drone through the notch and identify the post over each gate. It can have both in one sortie; nothing on the ground can, because neither gate sees the other from any range on this map. What the drone cannot buy is the eastern pocket. A missile team on the scree covers it out to thirteen tiles, air only, and the battery it protects sits in a bowl nothing here can see into. Four families are stopped on the pass road east of the staging ground, inside that battery's arc. Get two of them back to the staging ground inside four minutes. The jeep and the Eitan carry two each, and the same men are the only ones who can reach anything east. Driving is how you beat that clock; walking is how you lose it. Bring back both gate posts, and do not buy the pocket with the drone.",

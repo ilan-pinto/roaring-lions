@@ -206,9 +206,9 @@ describe('every shipped mission', () => {
   type MapJson = { markers?: Record<string, readonly number[]> };
   const mapOf = (id: string) => (maps as Record<string, MapJson>)[(missions as Record<string, { map: { file: string } }>)[id].map.file];
 
-  it('walks all 44 missions and their 7 musters (Beit Sahwan IV, and Jurf Nadi I with two and II with one), literals so a lost walk cannot pass', () => {
-    expect(ids.length).toBe(44);
-    expect(ids.reduce((n, id) => n + musters(missions[id as keyof typeof missions], mapOf(id)?.markers).length, 0)).toBe(7);
+  it('walks all 48 missions and their 14 musters (Beit Sahwan IV 4, Jurf Nadi I 2 and II 1, Mina Sahil II 3, III 2 and IV 2), literals so a lost walk cannot pass', () => {
+    expect(ids.length).toBe(48); // Was 40 before the four Mina Sahil missions
+    expect(ids.reduce((n, id) => n + musters(missions[id as keyof typeof missions], mapOf(id)?.markers).length, 0)).toBe(14); // Was 4: Jurf Nadi adds 3, Mina Sahil adds 7
   });
   it.each(ids)('%s passes rules (a) and (c)', (id) => {
     const m = missions[id as keyof typeof missions];

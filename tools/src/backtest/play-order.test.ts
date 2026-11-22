@@ -31,7 +31,8 @@ describe('playOrderOf', () => {
   it('is the listed order wherever nothing is gated', () => {
     const { order } = playOrderOf(parsed, listed);
     // Jurf Nadi is gated behind Wadi Halam V (`unlock: { after_mission: wadi_halam_5_depot }`, the lead's ruling, GH-1438), so it moves with the Wadi Halam group.
-    const wo = (ids: readonly string[]) => ids.filter((id) => !id.startsWith('ein_qasab') && !id.startsWith('wadi_halam') && !id.startsWith('jurf_nadi'));
+    // Mina Sahil is listed in the Marj and gated after Wadi Halam V (the town gate; Jurf Nadi IV once it exists), so it plays last, like Ein Qasab's town.
+    const wo = (ids: readonly string[]) => ids.filter((id) => !id.startsWith('ein_qasab') && !id.startsWith('wadi_halam') && !id.startsWith('jurf_nadi') && !id.startsWith('mina_sahil'));
     expect(wo(order)).toEqual(wo(listed));
   });
 

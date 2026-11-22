@@ -30,35 +30,35 @@ function tableRows(after: string): string[][] {
   return rows.slice(1); // drop the header row
 }
 
-const WORD: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, seventeen: 17, eighteen: 18, 'twenty-one': 21 };
+const WORD: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, seventeen: 17, eighteen: 18, 'twenty-one': 21, 'twenty-four': 24 };
 
 interface Region { towns: { id: string; name: string; missions: string[] }[] }
 const world = json<{ regions: Region[] }>('data/campaign/world.json');
 const missionFiles = readdirSync(join(ROOT, 'data/missions')).filter((f) => f.endsWith('.json'));
 
 describe('README: campaign numbers', () => {
-  it('"three fronts, 43 missions" is the count on the campaign map', () => {
+  it('"three fronts, 47 missions" is the count on the campaign map', () => {
     const onMap = world.regions.flatMap((r) => r.towns.flatMap((t) => t.missions));
     expect(world.regions).toHaveLength(3);
     expect(README).toContain(`three fronts, ${onMap.length} missions`);
   });
-  it('the tutorial is the one mission file outside the map ("the forty-fourth")', () => {
+  it('the tutorial is the one mission file outside the map ("the forty-eighth")', () => {
     const onMap = new Set(world.regions.flatMap((r) => r.towns.flatMap((t) => t.missions)));
     const off = missionFiles.map((f) => f.replace(/\.json$/, '')).filter((id) => !onMap.has(id));
     expect(off).toEqual(['beit_sahwan_0_tutorial']);
-    expect(missionFiles).toHaveLength(44);
-    expect(README).toContain('is the forty-fourth mission file');
+    expect(missionFiles).toHaveLength(48); // Was 40 before Jurf Nadi I to IV and the four Mina Sahil missions
+    expect(README).toContain('is the forty-eighth mission file');
   });
   it('every town count in the front table is the town\'s mission count', () => {
     for (const r of world.regions) for (const t of r.towns) expect(README, t.name).toContain(`${t.name} (${t.missions.length})`);
   });
-  it('"Twenty-one missions" with income zones is the number of mission files that declare them', () => {
+  it('"Twenty-four missions" with income zones is the number of mission files that declare them', () => {
     const n = missionFiles.filter((f) => json<{ resources?: { income_zones?: unknown[] } }>(`data/missions/${f}`).resources?.income_zones !== undefined).length;
     const m = /\*\*Held ground pays\.\*\* ([\w-]+) missions/.exec(README);
     expect(m, 'the Held ground line').not.toBeNull();
     expect(WORD[(m?.[1] ?? '').toLowerCase()]).toBe(n);
   });
-  it('"50 listed maps" (was 48 before Jurf Nadi listed its two, 43 before Bir Tarsha listed its five) is the maps on disk minus the picker\'s unlisted ids', () => {
+  it('"54 listed maps" (was 48 before Jurf Nadi listed its two and Mina Sahil its four, 43 before Bir Tarsha listed its five) is the maps on disk minus the picker\'s unlisted ids', () => {
     const src = readFileSync(join(ROOT, 'packages/app/src/ui/menu.ts'), 'utf8');
     const ids = /UNLISTED_MAP_IDS[^=]*=\s*new Set\(\[([^\]]*)\]\)/.exec(src)?.[1].match(/'([a-z0-9_]+)'/g) ?? [];
     expect(ids.length).toBeGreaterThan(0);

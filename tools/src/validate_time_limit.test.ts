@@ -75,6 +75,7 @@ describe('the shipped limits', () => {
     qasr_liwan_4_clearance: 840, qasr_liwan_5_subterranean: 840,
     bir_tarsha_1_recon: 720, bir_tarsha_2_foothold: 900, bir_tarsha_3_clearance: 720, bir_tarsha_4_clearance: 840, bir_tarsha_5_subterranean: 840,
     jurf_nadi_1_recon: 720, jurf_nadi_2_foothold: 840, jurf_nadi_3_clearance: 840, jurf_nadi_4_subterranean: 840,
+    mina_sahil_1_buildup: 840, mina_sahil_2_clearance: 840, mina_sahil_3_clearance: 840, mina_sahil_4_clearance: 720,
   };
   const dir = join(ROOT, 'data/missions');
   const shipped = readdirSync(dir).filter((n) => n.endsWith('.json'));
@@ -92,7 +93,7 @@ describe('the shipped limits', () => {
 describe('GH-1394: every shipped mission under every posture passes the overlaid clock rule', () => {
   const ids = Object.keys(missions) as (keyof typeof missions)[];
   it('covers the whole shipped list', () => {
-    expect(ids.length).toBe(44); // Was 40 (35 before Bir Tarsha's five, 30 before Qasr Liwan's): Jurf Nadi I to IV
+    expect(ids.length).toBe(48); // Was 40 before the four Mina Sahil missions; 35 (30 before Qasr Liwan's five): Bir Tarsha I to V
   });
   for (const posture of POSTURE_IDS) {
     it.each(ids)(`%s at ${posture}`, (id) => {

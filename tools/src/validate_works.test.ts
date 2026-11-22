@@ -198,13 +198,13 @@ describe('the shipped data', () => {
     const buildable = Object.values(catalogue.types).filter((t) => t.buildable !== undefined).map((t) => t.id);
     expect(buildable.sort()).toEqual(['kdf_aid_post', 'kdf_forward_camp', 'kdf_intel_centre', 'kdf_medic_station', 'kdf_outpost', 'kdf_workshop']);
   });
-  it('exactly these eleven shipped missions list field_works: Jurf Nadi II (GH-1438), Ein Qasab II (GH-912), the seven allow lists of spec 5, Ein Qasab III\'s forward camp (GH-277 Task 15) and Umm Zeitoun IV\'s (GH-277 second wave)', () => {
+  it('exactly these thirteen shipped missions list field_works: Jurf Nadi II (GH-1438), Ein Qasab II (GH-912), the seven allow lists of spec 5, Ein Qasab III\'s forward camp (GH-277 Task 15) and Umm Zeitoun IV\'s (GH-277 second wave)', () => {
     const withWorks = readdirSync(join(ROOT, 'data/missions'))
       .filter((f) => f.endsWith('.json'))
       .filter((f) => readJson(`data/missions/${f}`).field_works !== undefined);
     expect(withWorks).toEqual([
       'beit_sahwan_2_foothold.json', 'deir_amun_2_foothold.json', 'ein_qasab_2_foothold.json', 'ein_qasab_3_buildup.json',
-      'jurf_nadi_2_foothold.json', 'khan_rafid_2_foothold.json', 'qarn_hadid_2_foothold.json', 'tel_marum_2_foothold.json', 'umm_zeitoun_2_buildup.json',
+      'jurf_nadi_2_foothold.json', 'khan_rafid_2_foothold.json', 'mina_sahil_1_buildup.json', 'mina_sahil_3_clearance.json', 'qarn_hadid_2_foothold.json', 'tel_marum_2_foothold.json', 'umm_zeitoun_2_buildup.json',
       'umm_zeitoun_4_clearance.json', 'wadi_halam_2_laager.json',
     ]);
     expect(readJson('data/missions/ein_qasab_2_foothold.json').field_works).toEqual({ kdf_outpost: 1 });

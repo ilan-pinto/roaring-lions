@@ -528,5 +528,45 @@
       44,
       1
     ]
+  },
+  "mina_sahil": {
+    "friendly": [
+      44,
+      22
+    ],
+    "hostile": [
+      16,
+      24
+    ]
+  },
+  "mina_sahil_2": {
+    "friendly": [
+      44,
+      22
+    ],
+    "hostile": [
+      21,
+      37
+    ]
+  },
+  "mina_sahil_3": {
+    "friendly": [
+      28,
+      22
+    ],
+    "hostile": [
+      8,
+      9
+    ]
+  },
+  "mina_sahil_4": {
+    "friendly": [
+      31,
+      19
+    ],
+    "hostile": [
+      3,
+      16
+    ]
   }
 }

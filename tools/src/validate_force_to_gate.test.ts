@@ -177,13 +177,13 @@ describe('every shipped mission, after the start layout', () => {
     })
   );
 
-  it('walks all 44 missions, 400 ground side-0 bodies and 202 surface civilians', () => {
-    // Literals, so a walk that silently lost a mission or a body cannot pass. 400 is start_layout.test.ts's census (Jurf Nadi I to IV add 38; 362 before);
-    // 202 (148 before Jurf Nadi I's thirty and II's twenty-four) is the sum of every shipped `civilians.groups` count (none is buried), summed straight from the JSON, not by this walk
+  it('walks all 48 missions, 444 ground side-0 bodies and 252 surface civilians', () => {
+    // Literals, so a walk that silently lost a mission or a body cannot pass. 362 is start_layout.test.ts's census;
+    // 148 is the sum of every shipped `civilians.groups` count (none is buried), summed straight from the JSON, not by this walk
     // (141, plus Beit Sahwan IV's 8 grown to 15 in PR 1610; Bir Tarsha IV fields none).
-    expect(ids.length).toBe(44);
-    expect([...readings.values()].reduce((n, r) => n + r.force, 0)).toBe(400);
-    expect([...readings.values()].reduce((n, r) => n + r.civilians, 0)).toBe(202);
+    expect(ids.length).toBe(48); // Was 40 before Jurf Nadi I to IV and the four Mina Sahil missions
+    expect([...readings.values()].reduce((n, r) => n + r.force, 0)).toBe(444); // Was 362 (+38 Jurf Nadi, +44 Mina Sahil)
+    expect([...readings.values()].reduce((n, r) => n + r.civilians, 0)).toBe(252); // Was 148 (+54: Jurf Nadi I 30 and II 24; +50: Mina Sahil II 30, III 12, IV 8)
   });
   // No exemption (the lead ruled Beit Sahwan IV moves its civilians, PR 1610): every shipped id is a row.
   it.each(ids)('%s keeps its force 4.5 tiles clear', (id) => {

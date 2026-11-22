@@ -215,6 +215,10 @@ export const NAMED_EXCEPTIONS: readonly NamedException[] = [
     missions: ['bir_tarsha_4_clearance', 'bir_tarsha_5_subterranean'],
     reason: 'one strip, before and after: V is IV\'s ground with the works razed, a command post and the routes under it (docs/campaign/bir_tarsha/design.md section 3.3b; lead ruling 18 Nov 2026)',
   },
+  {
+    missions: ['mina_sahil_1_buildup', 'mina_sahil_2_clearance', 'mina_sahil_3_clearance', 'mina_sahil_4_clearance'],
+    reason: 'one district, four days: the harbour district is walked three times before the Line is drawn on it, so II to IV are the base map of I with the band razed and a few rows changed (docs/campaign/mina_sahil/design.md LD-10 (a) and section 3; the lead\'s sign-off of 22 Nov 2026; the entry itself is for the lead to confirm on the PR)',
+  },
 ];
 
 export function isNamedException(a: string, b: string): boolean {

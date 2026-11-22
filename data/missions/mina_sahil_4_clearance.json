@@ -1,0 +1,509 @@
+{
+  "id": "mina_sahil_4_clearance",
+  "name": "Mina Sahil IV — The Line",
+  "hostages_place": "the Line",
+  "town": "mina_sahil",
+  "phase": "clearance",
+  "target_minutes": 6,
+  "time_limit_s": 720,
+  "start_layout": "authored",
+  "map": {
+    "file": "mina_sahil_4",
+    "time_of_day": "day",
+    "player_start": [
+      31,
+      19
+    ]
+  },
+  "ledger": {
+    "requires": [
+      "roster.surviving_units",
+      "intel.marked_positions"
+    ],
+    "produces": [
+      "roster.surviving_units",
+      "roe.mission_ratings",
+      "campaign.completed_missions",
+      "campaign.mission_results",
+      "civ.hostages_recovered"
+    ]
+  },
+  "briefing": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. It is marked down the west edge of the band, crossed by the north, harbour and south roads, with the Cut below. Bring the two squads in the square, the Lavi at the ring junction and the Namer on the south quay back across it. Lose one of the four and it is over. The terms name eight of the people taken at First Light, the last they name. Four walk to the north crossing at the start and four at three minutes, and they come in once one of ours is within four tiles. So someone stands just over the north crossing, twice. Six at the refuge behind it by the hour is the order, and all eight is what I want. Until the hour the cells probe the forward posts and the crossings, out of the city edge houses. The cell from the harbour mouth lies on the road from the square, and if it was not found it fires first. West of the Line is flagged: a heavy round there is three Conduct, and more than ten ends it. You have the Intel for two smoke screens, for the crossings, and they cost no Conduct. The square you took is on the far side of the Line now. Bring everyone across, and answer nothing into the houses.",
+  "briefing_sections": [
+    {
+      "id": "situation",
+      "text": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. It is marked down the west edge of the band, crossed by the north, harbour and south roads, with the Cut below."
+    },
+    {
+      "id": "mission",
+      "text": "Bring the two squads in the square, the Lavi at the ring junction and the Namer on the south quay back across it. Lose one of the four and it is over."
+    },
+    {
+      "id": "execution",
+      "text": "The terms name eight of the people taken at First Light, the last they name. Four walk to the north crossing at the start and four at three minutes, and they come in once one of ours is within four tiles. So someone stands just over the north crossing, twice. Six at the refuge behind it by the hour is the order, and all eight is what I want. Until the hour the cells probe the forward posts and the crossings, out of the city edge houses. The cell from the harbour mouth lies on the road from the square, and if it was not found it fires first. West of the Line is flagged: a heavy round there is three Conduct, and more than ten ends it. You have the Intel for two smoke screens, for the crossings, and they cost no Conduct."
+    },
+    {
+      "id": "notes",
+      "text": "The square you took is on the far side of the Line now. Bring everyone across, and answer nothing into the houses."
+    }
+  ],
+  "dispatch": "A ceasefire was agreed in the night. It has an hour and a Line, and everything of the brigade's on the far side of the Line has until the hour to be on this side of it.",
+  "aftermath": "At the hour the firing along the Line stopped, and by evening it had not started again. It was a stop, and nobody said it was more. The brigade stood on its side of the Line with the city on the other, and nobody knew for how long.",
+  "debrief": {
+    "victory": {
+      "speaker": "idit",
+      "text": "At least six came in at the north crossing, and everything we had forward is behind the Line. I have the count, and I will say it."
+    },
+    "defeat": {
+      "speaker": "shai",
+      "text": "Not today. The terms asked three things of us at the Line, and we did not bring all three."
+    }
+  },
+  "starting_force": [
+    {
+      "unit": "inf_squad",
+      "count": 1,
+      "at": [
+        9.5,
+        21.5
+      ],
+      "tag": "forward_force",
+      "group": "forward_force"
+    },
+    {
+      "unit": "inf_squad",
+      "count": 1,
+      "at": [
+        12.5,
+        24.5
+      ],
+      "tag": "forward_force",
+      "group": "forward_force"
+    },
+    {
+      "unit": "mbt_lavi",
+      "count": 1,
+      "at": [
+        16.5,
+        14.5
+      ],
+      "tag": "forward_force",
+      "group": "forward_force"
+    },
+    {
+      "unit": "ifv_namer",
+      "count": 1,
+      "at": [
+        10.5,
+        33.5
+      ],
+      "tag": "forward_force",
+      "group": "forward_force"
+    },
+    {
+      "unit": "inf_squad",
+      "count": 2,
+      "at": [
+        30.5,
+        20.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "at_team",
+      "count": 1,
+      "at": [
+        30.5,
+        28.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "sniper_team",
+      "count": 1,
+      "at": [
+        28.5,
+        10.5
+      ]
+    },
+    {
+      "unit": "mortar_team",
+      "count": 1,
+      "at": [
+        31.5,
+        24.5
+      ]
+    },
+    {
+      "unit": "inf_medic_squad",
+      "count": 1,
+      "at": [
+        30.5,
+        16.5
+      ]
+    }
+  ],
+  "resources": {
+    "intel_start": 200
+  },
+  "objectives": [
+    {
+      "id": "back_behind",
+      "type": "escort",
+      "primary": true,
+      "target": "forward_force",
+      "zone": "behind_line",
+      "fail_after_losses": 1,
+      "until": [
+        "the_hour",
+        "bring_them_in"
+      ],
+      "text": "Bring the forward force back behind the Line",
+      "say": {
+        "speaker": "shai",
+        "text": "Everyone is behind the Line. Nothing of ours stands west of it."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "We have lost one of the forward four. The terms were for everything of ours, and that one is not coming back across."
+      }
+    },
+    {
+      "id": "the_hour",
+      "type": "survive_until",
+      "primary": true,
+      "seconds": 330,
+      "text": "Hold until the hour"
+    },
+    {
+      "id": "bring_them_in",
+      "type": "evacuate_before",
+      "primary": true,
+      "target": "line_refuge",
+      "count": 6,
+      "seconds": 330,
+      "group": [
+        "taken_first",
+        "taken_second"
+      ],
+      "hostages": true,
+      "clock": false,
+      "text": "Bring six of the eight to the refuge behind the Line",
+      "say": {
+        "speaker": "idit",
+        "text": "Six in from the north crossing. Whoever is still at the handover has until the hour, and it is the same walk."
+      },
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "The hour, and fewer than six came in. The rest are still at the crossing, on the far side of the Line."
+      }
+    },
+    {
+      "id": "the_terms",
+      "type": "no_collateral_above",
+      "primary": true,
+      "threshold": 10,
+      "text": "Lose no more than 10 Conduct",
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "That is past ten. A round went into the houses on the far side of the Line, and the terms counted it."
+      }
+    },
+    {
+      "id": "every_one",
+      "type": "evacuate_before",
+      "primary": false,
+      "target": "line_refuge",
+      "count": 8,
+      "seconds": 330,
+      "group": [
+        "taken_first",
+        "taken_second"
+      ],
+      "clock": false,
+      "text": "Bring all eight to the refuge",
+      "say": {
+        "speaker": "idit",
+        "text": "All eight are in. That is every one the terms named."
+      }
+    }
+  ],
+  "roe": {
+    "enabled": true,
+    "flagged_zones": [
+      "beyond_line"
+    ],
+    "flagged_structure_penalty": 3
+  },
+  "civilians": {
+    "refuge": "refuge_point",
+    "figures": "adults",
+    "groups": [
+      {
+        "unit": "civilians",
+        "count": 4,
+        "at": [
+          6.5,
+          0.5
+        ],
+        "group": "taken_first"
+      },
+      {
+        "unit": "civilians",
+        "count": 4,
+        "at": [
+          11.5,
+          0.5
+        ],
+        "group": "taken_second"
+      }
+    ]
+  },
+  "enemy": {
+    "faction": "ashwar",
+    "garrison": [
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          22.0,
+          26.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 5
+        },
+        "tag": "ms_last_cell",
+        "group": "last_cell"
+      },
+      {
+        "unit": "atgm_cell",
+        "count": 1,
+        "at": [
+          21.0,
+          27.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 5
+        },
+        "tag": "ms_last_cell",
+        "group": "last_cell"
+      }
+    ],
+    "waves": [
+      {
+        "at_seconds": 60,
+        "to": "quay_post",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "probe_sw",
+            "group": "p1"
+          },
+          {
+            "unit": "rpg_team",
+            "count": 1,
+            "from": "probe_sw",
+            "group": "p1"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Three out of the south end of the coast road, for the Namer on the south quay. It is the nearest of ours to them."
+        }
+      },
+      {
+        "at_seconds": 150,
+        "to": "line_mid",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 4,
+            "from": "probe_w",
+            "group": "p2"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Four from the harbour side for the middle crossing. They want the crossing, not the square."
+        }
+      },
+      {
+        "at_seconds": 240,
+        "to": "line_s",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 3,
+            "from": "probe_s",
+            "group": "p3"
+          },
+          {
+            "unit": "atgm_cell",
+            "count": 1,
+            "from": "probe_s",
+            "group": "p3"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Four up from the south for the south crossing, and a missile team with them. That is the last probe I expect before the hour."
+        }
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "ms4_first_walk",
+      "label": "The first group is walking to the crossing",
+      "on": {
+        "kind": "timer_s",
+        "value": 2
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "taken_first",
+        "to": "handover"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The first four are walking to the north crossing from the harbour mouth. Nobody is walking with them."
+      }
+    },
+    {
+      "id": "ms4_second_walk",
+      "label": "The second group is walking to the crossing",
+      "on": {
+        "kind": "timer_s",
+        "value": 180
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "taken_second",
+        "to": "handover"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "Four more, walking to the north crossing. They come in the same way the first four did."
+      }
+    },
+    {
+      "id": "ms4_the_hour",
+      "label": "The hour: the cells are falling back",
+      "on": {
+        "kind": "timer_s",
+        "value": 330
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "p1",
+        "to": "probe_sw"
+      },
+      "say": {
+        "speaker": "shai",
+        "text": "That is the hour. Hold your fire on everything west of the Line."
+      }
+    },
+    {
+      "id": "ms4_the_hour_mid",
+      "label": "The cells leave the middle crossing",
+      "on": {
+        "kind": "timer_s",
+        "value": 331
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "p2",
+        "to": "probe_w"
+      }
+    },
+    {
+      "id": "ms4_the_hour_south",
+      "label": "The cells leave the south crossing",
+      "on": {
+        "kind": "timer_s",
+        "value": 332
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "p3",
+        "to": "probe_s"
+      }
+    },
+    {
+      "id": "ms4_the_hour_road",
+      "label": "The cell on the road back is leaving it",
+      "on": {
+        "kind": "timer_s",
+        "value": 333
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "last_cell",
+        "to": "cell_fall"
+      }
+    },
+    {
+      "id": "ms4_cell_opens",
+      "label": "The road back is under fire",
+      "on": {
+        "kind": "group_fired",
+        "group": "last_cell"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "That is the cell from the harbour mouth, on the road from the square."
+      }
+    },
+    {
+      "id": "ms4_north_cue",
+      "label": "A unit is over the north crossing",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "north_crossing"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "shai",
+        "text": "You are over the north crossing. Stay until they reach you, and then walk in behind them."
+      }
+    },
+    {
+      "id": "ms4_hour_warning",
+      "label": "Thirty seconds to the hour",
+      "on": {
+        "kind": "timer_s",
+        "value": 300
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "shai",
+        "text": "Thirty seconds to the hour. Hold your fire on everything west of the Line when it comes."
+      }
+    },
+    {
+      "id": "ms4_lore_crossing",
+      "label": "The middle crossing, where the firing line stood",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "crossing_mid"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "shai",
+        "text": "This is where the firing line stood when we came in. Now it is the Line, and the far side of it is not ours to stand on."
+      }
+    }
+  ]
+}

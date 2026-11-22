@@ -116,16 +116,16 @@ const READINGS = IDS.map(read);
 const byId = new Map(READINGS.map((r) => [r.id, r]));
 
 describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
-  it('walks all 44 missions and the same 400 side-0 ground bodies as the S0 census, with 75 pairs before', () => {
+  it('walks all 48 missions and the same 444 side-0 ground bodies as the S0 census, with 78 pairs before', () => {
     // Literals, so a walk that silently lost a mission or a body cannot pass: S0's census (GH-1360, 15 Nov) read 271
     // ground bodies and 70 overlapping pairs for side 0 across the first 30 starts. Was 30 missions / 271 / 70 / 292 laid. The five Qasr Liwan
-    // missions (GH-1438) add 44 ground bodies (315), 4 overlapping pairs before (74: II 2, III 1, IV 1) and 46 laid bodies with their aircraft (338). Bir Tarsha I, II, III and V (GH-1438) add 29 ground bodies (344), no overlapping pair before (74) and 29 laid bodies (367). Bir Tarsha IV (GH-1438) adds 18 ground bodies (362), no overlapping pair before (74) and 18 laid bodies (385). Jurf Nadi I to IV (GH-1438) add 7, 9, 11 and 12 laid bodies (424), 38 of them ground (400: IV's recon drone is the aircraft), and one overlapping pair before (75: III's two demolition squads stand on one placement tile).
-    expect(IDS.length).toBe(44);
-    expect(READINGS.reduce((n, r) => n + r.after.length, 0)).toBe(400);
-    expect(READINGS.reduce((n, r) => n + r.before.length, 0)).toBe(400);
-    expect(READINGS.reduce((n, r) => n + overlaps(r.before).length, 0)).toBe(75);
+    // missions (GH-1438) add 44 ground bodies (315), 4 overlapping pairs before (74: II 2, III 1, IV 1) and 46 laid bodies with their aircraft (338). Bir Tarsha I, II, III and V (GH-1438) add 29 ground bodies (344), no overlapping pair before (74) and 29 laid bodies (367). Bir Tarsha IV (GH-1438) adds 18 ground bodies (362), no overlapping pair before (74) and 18 laid bodies (385).
+    expect(IDS.length).toBe(48);
+    expect(READINGS.reduce((n, r) => n + r.after.length, 0)).toBe(444); // Was 362 before Jurf Nadi I to IV (+38) and the four Mina Sahil missions (+44)
+    expect(READINGS.reduce((n, r) => n + r.before.length, 0)).toBe(444);
+    expect(READINGS.reduce((n, r) => n + overlaps(r.before).length, 0)).toBe(78); // Was 74 before Jurf Nadi (+1) and the four Mina Sahil missions (+3): the spread (the layout off) overlaps three pairs the assembly lays apart
     // Every laid body: the census's ground bodies plus the force's aircraft.
-    expect(READINGS.reduce((n, r) => n + r.placements.length, 0)).toBe(424);
+    expect(READINGS.reduce((n, r) => n + r.placements.length, 0)).toBe(470); // Was 385 before Jurf Nadi I to IV (+39 laid bodies) and the four Mina Sahil missions (+46 laid bodies)
   });
 
   it('every mission declares start_layout, and every assembly a start_front', () => {
@@ -203,7 +203,7 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
       sum += d;
       n++;
     }
-    expect(n).toBe(424);
+    expect(n).toBe(470); // Was 385 before Jurf Nadi I to IV (+39) and the four Mina Sahil missions (+46)
     expect(sum / n).toBeLessThan(MAX_MEAN_MOVE_TILES);
   });
 
@@ -231,6 +231,7 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
       'ein_qasab_1_recon',
       'jurf_nadi_1_recon',
       'jurf_nadi_3_clearance',
+      'mina_sahil_4_clearance',
       'qasr_liwan_1_recon',
       'qasr_liwan_3_buildup',
       'qasr_liwan_5_subterranean',
@@ -242,8 +243,8 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
   it('the authored missions keep every body where the author put it (none overlapped before)', () => {
     const authored = READINGS.filter((r) => r.mission.start_layout === 'authored');
     // Two literals, each a decision: the Breach (the original authored start) and Bir Tarsha IV (GH-1438), whose script puts the four blades at the west corral and
-    // the force clear of the hamlet; the assembly re-lay put a dozer beside a hamlet house, which it levels for -6 Conduct at 2 s (ceiling 12). Any third is a new entry.
-    expect(authored.map((r) => r.id)).toEqual(['beit_sahwan_breach', 'bir_tarsha_4_clearance']);
+    // the force clear of the hamlet; the assembly re-lay put a dozer beside a hamlet house, which it levels for -6 Conduct at 2 s (ceiling 12). Mina Sahil IV (the last mission) is the third: its four forward posts stand where the Line's script puts them, and an assembly would re-lay each cluster in place. Any fourth is a new entry.
+    expect(authored.map((r) => r.id)).toEqual(['beit_sahwan_breach', 'bir_tarsha_4_clearance', 'mina_sahil_4_clearance']);
     for (const r of authored) {
       expect(overlaps(r.before).length, r.id).toBe(0);
       for (const [id, d] of r.moved) expect(d, `${r.id}: entity ${id}`).toBe(0);
