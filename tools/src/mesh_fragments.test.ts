@@ -29,6 +29,8 @@ import { infantryTeams, rebindVertices, strayClawPieces, strayClawReport } from 
 import { handsSource } from './mesh_hand_gates';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
+/** The B7 mortar crew's pink claws, frozen (fixtures/README.txt): the shipped team has sculpted fists since the uplift. */
+const CLAW_MORTAR = fileURLToPath(new URL('./fixtures/mortar_team_crew_7dae29e2f.glb', import.meta.url));
 
 /** Teams carrying claw polygons off the hand. Measured on the rigid Combat Engineers' bytes: demo_a and demo_b 358 cm2 each in 3 pieces on the thighs and pelvis. */
 const STRAY_CLAW_EXEMPT: Readonly<Record<string, string>> = {
@@ -86,8 +88,8 @@ describe('G2: no claw-coloured geometry off the hand', () => {
 describe('R7 (the coordinator, 9 Nov): the legacy claw tones read CLAW builds only', () => {
   // The change stands only if (a) a claw piece on a claw-hand figure still turns G2 red, and (b) what the legacy tones
   // flagged on the Meshy Rifle Squad (a non-claw figure with a glove texel) was not a claw.
-  it('(a) a claw-hand figure: mortar_team\'s pink claw (a LEGACY tone, 55 28 26) bound to the pelvis still reads red', () => {
-    const mt = teams.find(([t]) => t === 'mortar_team')![1];
+  it('(a) a claw-hand figure: the frozen B7 mortar crew\'s pink claw (a LEGACY tone, 55 28 26) bound to the pelvis still reads red', () => {
+    const mt = readGlb(CLAW_MORTAR);
     const v = strayClawPieces(rebindVertices(mt, 'mtr_crew0_forearm_L', 'mtr_crew0_pelvis', 60));
     expect(v.length).toBeGreaterThan(0);
     expect(v.every((p) => p.how === 'tone')).toBe(true);
@@ -131,8 +133,8 @@ describe('G2 can fail (constructed inputs)', () => {
     expect(v.length).toBeGreaterThan(0);
     expect(v[0]).toMatchObject({ build: 'at_fire', how: 'tone', bones: ['at_fire_thigh_L'] });
   });
-  it('the same for the crews\' pink claw (mortar_team) bound to the pelvis', () => {
-    const mt = teams.find(([t]) => t === 'mortar_team')![1];
+  it('the same for the crews\' pink claw (the frozen B7 mortar_team) bound to the pelvis', () => {
+    const mt = readGlb(CLAW_MORTAR);
     expect(strayClawPieces(mt)).toEqual([]);
     expect(strayClawPieces(rebindVertices(mt, 'mtr_crew0_forearm_L', 'mtr_crew0_pelvis', 60)).length).toBeGreaterThan(0);
   });
