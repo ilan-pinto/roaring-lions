@@ -103,6 +103,12 @@ export interface SyncHandle {
   spend(ask: CoinAskWire): Promise<BarrierOutcome<{ wallet: WalletView }>>;
   /** GH-1680 C4: a credit Buy through the same barrier, under the same pending key as a coin Buy of that item. */
   creditSpend(ask: CreditAskWire): Promise<BarrierOutcome<CreditSpendAnswer>>;
+  /**
+   * GH-1680 C5: "New campaign"'s credit half (`credits/new-campaign`). A barrier call, so it is sent only once the outbox is
+   * empty: it flushes first (the "New campaign" that calls it has just queued its ledger ops) and tries again while a flush
+   * leaves work queued, a few times. A 404 (the flag closed since the last state) re-reads the state, as a credit Buy's does.
+   */
+  creditNewCampaign(): Promise<BarrierOutcome<CreditSpendAnswer>>;
   coupon(code: string): Promise<BarrierOutcome<CouponAnswer>>;
   resetFree(): Promise<BarrierOutcome<ResetFreeAnswer>>;
   /** The store's `onChange` calls this: schedule a flush (at once when a victory is queued, else after the debounce). */
@@ -151,6 +157,9 @@ export function heldFromOp(op: OutboxOp, publicId: string, at: number): HeldItem
       return null;
   }
 }
+
+/** GH-1680 C5: how many flush-then-barrier laps "New campaign"'s credit call takes before it reports `syncing`. */
+const NEW_CAMPAIGN_LAPS = 3;
 
 export function startSync(o: SyncOptions): SyncHandle {
   const { store, client, storage } = o;
@@ -214,7 +223,8 @@ export function startSync(o: SyncOptions): SyncHandle {
     if (isWallet(w) && w.revision >= cache.confirmed.wallet.revision) return { wallet: w, refresh: false };
     return { refresh: true };
   };
-  /** GH-1680 C4: the credits an answer carries, when they may replace `confirmed`'s (a row, and not older). */
+  /** GH-1680 C4: the credits an answer carries, when they may replace `confirmed`'s (a row, and not older). C5: a coupon,
+   *  a reset or a branch move carries its row as `creditsRow`, a victory as `credits.row`; the callers pass whichever. */
   const creditsPatch = (c: unknown): { credits?: CreditsView } => {
     if (!isCredits(c)) return {};
     const have = cache.confirmed.credits;
@@ -458,7 +468,8 @@ export function startSync(o: SyncOptions): SyncHandle {
         const cp = campaignPatch(b.campaign);
         removeOp(op.opId);
         if (op.campaign !== null) ackBase(b.campaign); // a coins-only win's answer is the server's present, not this queue's ack
-        const patch: Partial<ServerState> = {};
+        // GH-1680 C5: the row after the grant, so the Garage reads the server's balance without waiting for a refresh.
+        const patch: Partial<ServerState> = { ...creditsPatch(b.credits?.row) };
         if (wp.wallet !== undefined) patch.wallet = wp.wallet;
         if (cp.campaign !== undefined) patch.campaign = cp.campaign;
         commit(patch);
@@ -702,14 +713,14 @@ export function startSync(o: SyncOptions): SyncHandle {
         if (stopped) return { kind: 'error', status: 0 };
         if (r.ok) {
           // A coupon's `credits` is the number it granted, never a view: `creditsPatch` takes only a row (GH-1680 C4).
-          const answer = r.body as { wallet?: unknown; credits?: unknown };
+          const answer = r.body as { wallet?: unknown; credits?: unknown; creditsRow?: unknown };
           const patch: Partial<ServerState> = {};
           const wp = walletPatch(answer.wallet);
           if (wp.wallet !== undefined) patch.wallet = wp.wallet;
           const campaign = (r.body as { campaign?: unknown }).campaign;
           const cp = campaignPatch(campaign);
           if (cp.campaign !== undefined) patch.campaign = cp.campaign;
-          Object.assign(patch, creditsPatch(answer.credits));
+          Object.assign(patch, creditsPatch(answer.creditsRow ?? answer.credits));
           commit(patch);
           if (cp.refresh && campaign !== undefined) await doRefresh();
           return { kind: 'ok', body: r.body };
@@ -737,6 +748,18 @@ export function startSync(o: SyncOptions): SyncHandle {
 
   const spendKey = (ask: CoinAskWire | CreditAskWire): string => (ask.item === 'unit' ? `unit:${ask.unitId}` : `${ask.unitId}.${ask.track}`);
 
+  async function creditNewCampaign(): Promise<BarrierOutcome<CreditSpendAnswer>> {
+    let out: BarrierOutcome<CreditSpendAnswer> = { kind: 'syncing' };
+    for (let lap = 0; lap < NEW_CAMPAIGN_LAPS && !stopped; lap++) {
+      await flush().catch(() => undefined);
+      out = await viaBarrier(() => client.creditNewCampaign());
+      if (out.kind !== 'syncing') break;
+    }
+    if (out.kind === 'error' && out.status === 404 && !stopped) await locked(doRefresh).catch(() => undefined);
+    return out;
+  }
+  api.bindNewCampaign(creditNewCampaign);
+
   return {
     flush,
     refresh: async () => {
@@ -758,6 +781,7 @@ export function startSync(o: SyncOptions): SyncHandle {
       if (out.kind === 'error' && out.status === 404 && !stopped) await locked(doRefresh).catch(() => undefined);
       return out;
     },
+    creditNewCampaign,
     coupon: (code) => viaBarrier(() => client.coupon(code)),
     resetFree: () => viaBarrier(() => client.resetFree()),
     kick,

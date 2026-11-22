@@ -12,7 +12,7 @@ import type { MissionJson } from '@lions/sim';
 import en from '../i18n/en.json';
 import { setCatalogue, t } from '../i18n/t';
 import { provisionalLine } from '../account/spend-flow';
-import { showDebrief, type CoinLineState, type DebriefOptions } from './debrief';
+import { showDebrief, type CoinLineState, type CreditLineState, type DebriefOptions } from './debrief';
 import type { AfterAction } from './after-action';
 import { outcomeMomentOptions } from './outcome-moment';
 
@@ -316,5 +316,31 @@ describe('the guest save prompt (A2-13)', () => {
   });
   it('is absent without the option', () => {
     expect(mount(opts()).querySelector('.rl-aar__prompt')).toBeNull();
+  });
+});
+
+// GH-1680 C5: while the server holds the member's credits the report's static credit row is replaced by a live line, built
+// like the coin line: the local estimate, provisional, corrected in place to what the server granted.
+describe('the live credit line (GH-1680 C5)', () => {
+  it('draws ONE line and rewrites it: the estimate, then the server\'s figure', () => {
+    setCatalogue('en', en);
+    const subs = new Set<(s: CreditLineState) => void>();
+    const host = mount(opts({ credits: { initial: { paid: 220, balance: 5220, phase: 'provisional' }, subscribe: (cb) => (subs.add(cb), () => void subs.delete(cb)) } }));
+    const line = host.querySelector<HTMLElement>('.rl-aar__credits') as HTMLElement;
+    expect(line.dataset.phase).toBe('provisional');
+    expect(line.querySelector('.rl-aar__credits-n')?.textContent).toBe('+220');
+    expect(line.querySelector('.rl-aar__credits-text')?.textContent).toBe(t('aar.changed.credits', { n: 5220 }));
+    expect(line.querySelector('.rl-aar__credits-status')?.textContent).toBe(t('debrief.coins.provisional'));
+    expect(host.querySelector('.rl-aar__coins')).toBeNull(); // not the coin line's node
+    subs.forEach((cb) => cb({ paid: 0, balance: 5000, phase: 'saved' }));
+    expect(host.querySelectorAll('.rl-aar__credits')).toHaveLength(1);
+    expect(host.querySelector('.rl-aar__credits')).toBe(line);
+    expect(line.dataset.phase).toBe('saved');
+    expect(line.querySelector('.rl-aar__credits-n')?.textContent).toBe('+0');
+    expect(line.querySelector('.rl-aar__credits-text')?.textContent).toBe(t('aar.changed.creditsNone', { n: 5000 }));
+    expect(line.querySelector('.rl-aar__credits-status')?.textContent).toBe('Saved to your account');
+  });
+  it('a report handed none draws none', () => {
+    expect(mount(opts()).querySelector('.rl-aar__credits')).toBeNull();
   });
 });

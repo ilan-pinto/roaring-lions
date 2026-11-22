@@ -11,7 +11,7 @@ import { setCatalogue, t } from '../i18n/t';
 import { accountView } from '../account-view';
 import { buyTierWithCredits } from '../credit-buy';
 import { buyUnlock } from '../brigade-account';
-import { blockedLedgerStore } from '../ledger-store';
+import { blockedLedgerStore, newCampaign } from '../ledger-store';
 import { showBrigade, type BrigadeUnit, type GarageState } from '../ui/brigade';
 import { accountLedgerStore } from './account-store';
 import type { AccountClient, CallResult } from './client';
@@ -99,7 +99,32 @@ function rig(o: { credits?: CreditsView | null; coinLavi?: boolean; online?: boo
       credits = { ...next, revision: c.revision + 1 };
       return ok({ credits: clone(credits) });
     },
+    // GH-1680 C5: a victory grants 220 and answers the row; a reset empties it and answers it as `creditsRow`.
+    victory: async (op, b) => {
+      const r = await base.victory(op, b);
+      if (!r.ok) return r;
+      const c = credits ?? row();
+      credits = { ...c, balance: c.balance + 220, revision: c.revision + 1 };
+      return ok({ ...r.body, credits: { granted: 220, balance: credits.balance, row: clone(credits) } });
+    },
+    resetFree: async () => {
+      const c = credits ?? row();
+      credits = { ...c, balance: 0, earned_total: 0, unlocks: [], upgrades: {}, paid: {}, campaign_paid: {}, revision: c.revision + 1 };
+      return ok({ wallet: clone(server.wallet), campaign: null, creditsRow: clone(credits) });
+    },
+    creditNewCampaign: async () => {
+      // GH-1680 C5: what was still queued when this arrived (the barrier sends it only on an empty outbox).
+      newCampaignAt.push(store.outboxSize());
+      if (o.answer === 'closed') {
+        credits = undefined;
+        return { ok: false, status: 404, body: { error: 'not_found' } };
+      }
+      const c = credits ?? row();
+      credits = { ...c, campaign_paid: {}, revision: c.revision + 1 };
+      return ok({ credits: clone(credits) });
+    },
   };
+  const newCampaignAt: number[] = [];
   const storage = memStorage();
   const sched = makeScheduler();
   // eslint-disable-next-line prefer-const -- the store's onChange closes over the flow, which is built after it
@@ -110,7 +135,7 @@ function rig(o: { credits?: CreditsView | null; coinLavi?: boolean; online?: boo
   const sync = startSync({ store, client, storage, now: sched.now, schedule: sched.schedule, online: () => online.on, onChange: () => flow.notify() });
   flow.attach(sync);
   const writeAccount = vi.spyOn(store, 'writeAccount');
-  return { server, store, flow, sync, asks, online, writeAccount, setCredits: (c: CreditsView | null | undefined) => (credits = c) };
+  return { server, store, flow, sync, asks, online, writeAccount, newCampaignAt, setCredits: (c: CreditsView | null | undefined) => (credits = c) };
 }
 type Rig = ReturnType<typeof rig>;
 
@@ -178,6 +203,42 @@ const q = (h: HTMLElement, sel: string): HTMLButtonElement => {
 };
 const open = (h: HTMLElement, unit = UNIT): void => q(h, `[data-unit="${unit}"]`).click();
 const rung = (h: HTMLElement): HTMLButtonElement => q(h, `[data-focus-key="buy:${TRACK}"]`);
+
+describe('"New campaign" while the server holds the credits (GH-1680 C5)', () => {
+  it('the ledger ops drain first, then ONE credits/new-campaign clears the record; nothing local touches the brigade', async () => {
+    const r = rig({ credits: row({ paid: { m1: 300 }, campaign_paid: { m1: 300 } }) });
+    newCampaign(r.store);
+    await settle();
+    expect(r.newCampaignAt).toEqual([0]);
+    expect(r.store.view().credits).toMatchObject({ campaign_paid: {}, paid: { m1: 300 }, revision: 5 });
+    expect(r.store.readAccount().campaign_paid).toEqual({});
+    expect(r.writeAccount).not.toHaveBeenCalled();
+  });
+  it('a 404 (the flag closed meanwhile) re-reads the state and clears the record on the local path instead', async () => {
+    const r = rig({ credits: row({ campaign_paid: { m1: 300 } }), answer: 'closed' });
+    r.server.campaign = { ...(r.server.campaign as CampaignView), brigade: { ...emptyAccount(), balance: 900, earned_total: 900, campaign_paid: { m1: 300 } } };
+    await r.sync.refresh();
+    newCampaign(r.store);
+    await settle();
+    await settle();
+    expect(r.store.serverCredits()).toBe(false);
+    expect(r.store.readAccount().campaign_paid).toEqual({});
+  });
+});
+
+describe('answers carry the row (GH-1680 C5)', () => {
+  it("a victory's credits.row and a reset's creditsRow move the cached credits at once, with no refresh", async () => {
+    const r = rig({ credits: row() });
+    r.store.recordVictory({ ledger: {}, account: null, roar: null, win: { missionId: 'beit_sahwan_breach', stars: 2, ledger: {} }, start: 'n' });
+    await r.sync.flush();
+    await settle();
+    expect(r.store.outboxSize()).toBe(0);
+    expect(r.store.view().credits).toMatchObject({ balance: 5220, revision: 5 });
+    expect(r.store.readAccount().balance).toBe(5220);
+    expect(await r.flow.reset()).toBe('ok');
+    expect(r.store.view().credits).toMatchObject({ balance: 0, upgrades: {}, revision: 6 });
+  });
+});
 
 describe('the flag closed under a running device (the C4 review)', () => {
   it('a credit Buy answered 404 reads the state again, so the credits are local at once, not after a reload', async () => {

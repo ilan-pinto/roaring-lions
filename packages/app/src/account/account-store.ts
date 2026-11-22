@@ -21,6 +21,16 @@ export class ServerCoinsError extends Error {
   }
 }
 
+/** GH-1680 C5, the twin of `ServerCoinsError`: thrown by every account write while the server holds the member's credits
+ *  (`serverCredits()`), so a path left on `writeAccount` or `resetAccount` goes red here instead of queueing a brigade the
+ *  server now ignores. With the credits local (the flag closed, or no row yet) those writes are what they were. */
+export class ServerCreditsError extends Error {
+  constructor(what: string) {
+    super(`${what}: credits are the server's while it holds them`);
+    this.name = 'ServerCreditsError';
+  }
+}
+
 export interface AccountStoreOptions {
   storage: StorageLike | null;
   cache: AccountCache;
@@ -49,6 +59,9 @@ export interface StoreSyncApi {
   markSent(opId: string): void;
   markPending(key: string): void;
   clearPending(key: string): void;
+  /** GH-1680 C5: the loop's `credits/new-campaign` call, which "New campaign" (`startCampaign`) makes while the server holds
+   *  the credits. Bound by `startSync`; unbound (no loop: a device running from its cache) the record cannot be cleared. */
+  bindNewCampaign(fn: (() => Promise<unknown>) | null): void;
 }
 
 export type AccountLedgerStore = LedgerStore & {
@@ -133,6 +146,14 @@ export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
   const refuse = (what: string) => (): never => {
     throw new ServerCoinsError(what);
   };
+  const serverCredits = (): boolean => isCreditsRow(view().credits);
+  let newCampaignCall: (() => Promise<unknown>) | null = null;
+  /** "New campaign"'s account half with the credits local: today's, the campaign brigade's record cleared. */
+  const clearLocalPay = (): void => {
+    const c = view().campaign;
+    if (c === null) return; // nothing stored, nothing to clear
+    putCampaign({ brigade: clearCampaignPay(c.brigade) });
+  };
 
   const sync: StoreSyncApi = {
     cache: o.cache,
@@ -152,6 +173,9 @@ export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
     markSent: (opId) => void sent.add(opId),
     markPending: (key) => void pendingSpends.add(key),
     clearPending: (key) => void pendingSpends.delete(key),
+    bindNewCampaign: (fn) => {
+      newCampaignCall = fn;
+    },
   };
 
   return {
@@ -164,21 +188,39 @@ export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
     readLedger: (): CampaignLedger => structuredClone(body().ledger) as CampaignLedger,
     writeLedger: (l: CampaignLedger): void => putCampaign({ ledger: l }),
     clearLedger: (): void => putCampaign({ ledger: {} }),
-    serverCredits: () => isCreditsRow(view().credits),
+    serverCredits,
     // GH-1680 C4: while the server holds the credits, its row is the account's credit half (never the queued campaign's).
     readAccount: (): BrigadeAccount => {
       const c = view().credits;
       return structuredClone(isCreditsRow(c) ? withServerCredits(body().brigade, c) : body().brigade);
     },
-    writeAccount: (a: BrigadeAccount): void => putCampaign({ brigade: a }),
+    // GH-1680 C5: the server ignores a body's brigade while it holds the credits, so a write here would be a lie.
+    writeAccount: (a: BrigadeAccount): void => {
+      if (serverCredits()) throw new ServerCreditsError('writeAccount');
+      putCampaign({ brigade: a });
+    },
+    // GH-1680 C5: while the server holds the credits, the record is cleared by a `credits/new-campaign` barrier call (after
+    // the ledger ops this "New campaign" queued have drained). If that answer finds the flag closed (its 404 re-read the
+    // state), the credits are local again and the record is cleared here, as before.
     startCampaign: (): void => {
-      const c = view().campaign;
-      if (c === null) return; // nothing stored, nothing to clear
-      putCampaign({ brigade: clearCampaignPay(c.brigade) });
+      if (!serverCredits()) return clearLocalPay();
+      const call = newCampaignCall;
+      if (call === null) {
+        console.warn('new campaign: the per-campaign credit record is the server\'s and no sync loop is running; it is not cleared');
+        return;
+      }
+      void call()
+        .catch(() => undefined)
+        .then(() => {
+          if (!serverCredits()) clearLocalPay();
+        });
     },
     tutorialDone: (): boolean => body().tutorialDone,
     setTutorialDone: (done: boolean): void => putCampaign({ tutorialDone: done }),
-    resetAccount: refuse('resetAccount'),
+    resetAccount: (): never => {
+      if (serverCredits()) throw new ServerCreditsError('resetAccount');
+      throw new ServerCoinsError('resetAccount');
+    },
 
     readSlotsRaw: (): string | null => {
       const out: Record<string, SaveSlot> = {};
@@ -232,11 +274,17 @@ export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
       } catch {
         /* an unreadable snapshot restores what parsed */
       }
-      putCampaign({ ledger, brigade, tutorialDone: snap.tutorial === '1' });
+      // GH-1680 C5, hole 4: while the server holds the credits a restore (a slot load's undo, a refused victory's) puts back
+      // the ledger and the tutorial flag only, never a brigade: credits never roll back by loading a save.
+      if (serverCredits()) putCampaign({ ledger, tutorialDone: snap.tutorial === '1' });
+      else putCampaign({ ledger, brigade, tutorialDone: snap.tutorial === '1' });
     },
 
     recordVictory: (v: VictoryRecord): VictoryWrite => {
-      const campaign: CampaignBody = { ledger: v.ledger, brigade: v.account ?? body().brigade, tutorialDone: body().tutorialDone };
+      // GH-1680 C5: while the server holds the credits the win's local pay is NOT written: the server grants from the
+      // `credit` facts, and the queued campaign keeps the brigade the view holds (the server ignores it either way).
+      const brigade = serverCredits() ? body().brigade : (v.account ?? body().brigade);
+      const campaign: CampaignBody = { ledger: v.ledger, brigade, tutorialDone: body().tutorialDone };
       // A mission that pays nothing (the tutorial) is only a campaign write; the coins are the server's either way.
       if (v.win === null) push({ kind: 'campaign', opId: o.newOpId(), campaign });
       // GH-1680 C0: the credit facts ride the win; the server ignores them until C3.
