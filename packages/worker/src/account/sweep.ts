@@ -10,7 +10,7 @@ import { deleteStatements } from './tables';
  * GH-1432: what one run may cost, counted PER STATEMENT. The Free plan allows 50 D1 queries per Worker invocation, and every sweep
  * `scheduled()` runs shares them (the sum is pinned by `cron-budget.test.ts`). The platform counts a `db.batch()` call as ONE query (D1's
  * limits page, the PM's reading, PR 1518); this code meters every statement of a batch on purpose, as a stricter budget than the
- * platform's, so a run that fits it fits the real limit with room to spare. Under that meter a member's delete is 17 statements, and the
+ * platform's, so a run that fits it fits the real limit with room to spare. Under that meter a member's delete is 19 statements, and the
  * cron therefore deletes every member of a run in ONE guarded batch (`deleteDueStatements`), whoever found it.
  *
  * The account share of a run, at worst: the expiry batch, the idle select, `RECONCILE_PAGES` page selects, the one delete batch, and one
@@ -18,7 +18,7 @@ import { deleteStatements } from './tables';
  *
  * GH-1530: the one batch is one transaction, so a member whose rows make it fail would hold every other member of it, run after run.
  * After `BATCH_FAIL_THRESHOLD` consecutive failed runs (`BATCH_FAIL_KEY`), a run deletes ONE member alone, the oldest. That costs the
- * same 17 statements as the shared batch, so it is all the delete share holds under this meter: one member a degraded run. A member
+ * same 19 statements as the shared batch, so it is all the delete share holds under this meter: one member a degraded run. A member
  * whose own delete fails is recorded (`FAILING_KEY`) and left out of the shared batch, so the next run deletes everyone else. The
  * fallback adds KV reads and writes only, no D1 statement (the record's existence check rides the idle select as a `UNION ALL`), so
  * `ACCOUNT_CRON_STATEMENTS` is unchanged.

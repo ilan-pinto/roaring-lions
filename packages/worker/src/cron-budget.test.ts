@@ -133,14 +133,14 @@ async function run(w: Awaited<ReturnType<typeof world>>): Promise<number> {
   return w.meter.n;
 }
 
-const memberDeletes = (log: string[]) => log.filter((s) => / batch\(17\) /.test(s)).length;
+const memberDeletes = (log: string[]) => log.filter((s) => / batch\(19\) /.test(s)).length;
 
 describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs, metered per statement as a stricter policy than the platform\'s batch-as-one count (GH-1432)', () => {
   it('the static worst case of every sweep sums under the limit', () => {
     // expired (slices x 3) + events (3 slices + legacy) + players (heal 2 + slices x 2 + orphans) + desync + snap + rate_day (telemetry)
-    // + admin views + the account cron (expiry 5 + idle select + pages + ONE member delete of 17 + the survivor select).
+    // + admin views + the account cron (expiry 5 + idle select + pages + ONE member delete of 19 + the survivor select).
     const worst = PURGE_EXPIRED_BATCHES * PURGE_EXPIRED_STATEMENTS + (PURGE_BATCH_SLICES + 1) + (2 + 2 * PURGE_PLAYER_SLICES + 1) + 3 + 1 + ACCOUNT_CRON_STATEMENTS;
-    expect(worst).toBe(48);
+    expect(worst).toBe(50);
     expect(worst).toBeLessThan(LIMIT);
   });
 
@@ -192,7 +192,7 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     expect(w.meter.log.filter((s) => / SELECT id, last_seen_day FROM member WHERE id IN/.test(s)).length).toBe(1);
     expect(w.left().members).toBe(WORST.idleMembers + WORST.liveTombstones);
     expect(await w.tombs('tomb:hidle')).toBe(0);
-    expect(first).toBe(48);
+    expect(first).toBe(50);
   });
 
   it('a realistic day (a day of ingest ageing out, a few members, 90 days of tombstones) costs well under the limit and clears it', async () => {
@@ -201,8 +201,8 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     expect(n, w.meter.log.join('\n')).toBeLessThan(LIMIT);
     expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 0 });
     // Telemetry 14 (one partial feedback slice 3, events 2 + legacy 1, players 5, desync, snap, rate_day), admin views 1, accounts 26
-    // (expiry 5, idle select 1, three pages over 203 tombstones, one delete batch of 17 for the two idle members and the live one).
-    expect(n).toBe(41);
+    // (expiry 5, idle select 1, three pages over 203 tombstones, one delete batch of 19 for the two idle members and the live one).
+    expect(n).toBe(43);
   });
 
   it('GH-1530: one member whose delete always fails, among 39 good ones: two runs delete nobody, the third records it alone, the fourth deletes the 39; every run under 50', async () => {
@@ -211,8 +211,8 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     // 'zlive0' sorts first on the tombstone page and every day is the same, so live0 is the oldest queued: the first one tried alone.
     w.acc.exec("CREATE TRIGGER stuck BEFORE DELETE ON member WHEN OLD.id = 'live0' BEGIN SELECT RAISE(ABORT, 'stuck member'); END");
     const live = () => (w.acc.prepare("SELECT COUNT(*) AS n FROM member WHERE id LIKE 'live%'").get() as { n: number }).n;
-    const shared = (log: string[]) => log.filter((s) => / batch\(17\) WITH due\(id, day\) AS \(VALUES \(\?1, \?2\), /.test(s)).length;
-    const alone = (log: string[]) => log.filter((s) => / batch\(17\) WITH due\(id, day\) AS \(VALUES \(\?1, \?2\)\) /.test(s)).length;
+    const shared = (log: string[]) => log.filter((s) => / batch\(19\) WITH due\(id, day\) AS \(VALUES \(\?1, \?2\), /.test(s)).length;
+    const alone = (log: string[]) => log.filter((s) => / batch\(19\) WITH due\(id, day\) AS \(VALUES \(\?1, \?2\)\) /.test(s)).length;
     // PR 1540 review: with a record, the idle select also reads which recorded members exist. It must stay ONE statement.
     const union = (log: string[]) => log.filter((s) => / SELECT id, id_hash, last_seen_day, 1 AS idle FROM \(/.test(s)).length;
     const runs: { n: number; live: number; shared: number; alone: number; union: number; threw: boolean }[] = [];
@@ -232,14 +232,14 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
       [1, 1, 0, true], // the 39 in one shared batch; live0 is left out, and the run still fails so it is seen
     ]);
     for (const r of runs) expect(r.n).toBeLessThan(LIMIT);
-    // The alone run costs what a shared run does (one 17-statement batch): the fallback adds KV calls, never a D1 statement.
-    expect(runs.map((r) => r.n)).toEqual([45, 41, 41, 41]);
+    // The alone run costs what a shared run does (one 19-statement batch): the fallback adds KV calls, never a D1 statement.
+    expect(runs.map((r) => r.n)).toEqual([47, 43, 43, 43]);
     expect(runs.map((r) => r.union)).toEqual([0, 0, 0, 1]); // run 4 has a record: its existence check rode the idle select
     expect(w.acc.prepare("SELECT id FROM member WHERE id LIKE 'live%'").all()).toEqual([{ id: 'live0' }]);
     expect(await w.kv.get('tomb:zlive0')).not.toBeNull(); // its deletion is still on record
     expect(await w.tombs('tomb:zlive')).toBe(DUE_MEMBERS_MAX); // the 39 keep theirs too: dead ones, for `gone`
     // PR 1540 delta review, N1: a week on, the hold is over and live0 is retried alone FROM THE RECORD (its existence check rides the
-    // idle select, so nothing is added): one 17-statement batch where a shared run has one. 38 = a quiet day (20), the alone batch (17)
+    // idle select, so nothing is added): one 19-statement batch where a shared run has one. 40 = a quiet day (20), the alone batch (19)
     // and one page of the tombstone listing (1); the backlogs that made runs 1 to 4 dearer are drained by now.
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
@@ -249,7 +249,7 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
       vi.useRealTimers();
     }
     expect(runs[4]).toMatchObject({ live: 1, shared: 0, alone: 1, union: 1, threw: true });
-    expect(runs[4]?.n).toBe(38);
+    expect(runs[4]?.n).toBe(40);
     // The way out, metered: live0's rows go by another path (the route), and the next run is green and drops the record.
     w.acc.exec('DROP TRIGGER stuck');
     w.acc.exec("DELETE FROM member WHERE id = 'live0'");

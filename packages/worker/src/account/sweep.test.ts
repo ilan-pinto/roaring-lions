@@ -105,7 +105,7 @@ describe('sweepAccounts', () => {
     expect(await n(h.db, "SELECT 1 FROM member WHERE id = 'old'")).toBe(1);
   });
 
-  // The sign-in lands just before the MEMBER DELETE batch (17 statements), after the sweep has selected and tombstoned m1. It used to
+  // The sign-in lands just before the MEMBER DELETE batch (19 statements), after the sweep has selected and tombstoned m1. It used to
   // fire on the first batch, the expiry batch, before the idle select: m1 was then never queued or tombstoned, so the final "tombstone
   // pruned" assertion held whatever the survivor step did (PR 1518 delta review, finding 3).
   it('a sign-in after the sweep selected and tombstoned the member wins, and the survivor step prunes its tombstone', async () => {
@@ -151,9 +151,9 @@ describe('sweepAccounts', () => {
   });
 });
 
-/** Runs `hook` just before the member delete batch (17 statements) reaches the database; every other batch passes untouched. */
+/** Runs `hook` just before the member delete batch (19 statements) reaches the database; every other batch passes untouched. */
 function beforeMemberDelete(db: D1Like, hook: () => Promise<void>): D1Like {
-  return { ...db, batch: async (ss: D1Stmt[]) => { if (ss.length === 17) await hook(); return db.batch(ss); } };
+  return { ...db, batch: async (ss: D1Stmt[]) => { if (ss.length === 19) await hook(); return db.batch(ss); } };
 }
 
 describe('accountCron: a delete request racing the cron keeps its tombstone (PR 1518 review, finding 1)', () => {
@@ -333,7 +333,7 @@ describe('accountCron: the one-member fallback after repeated failed batches (GH
     for (const [i, id] of ['a', 'b', 'c'].entries()) await member(h, id, CUTOFF - 10 + i);
     let failing = 2;
     const db: D1Like = { ...h.db, batch: async (ss: D1Stmt[]) => {
-      if (ss.length === 17 && failing-- > 0) throw new Error('transient');
+      if (ss.length === 19 && failing-- > 0) throw new Error('transient');
       return h.db.batch(ss);
     } };
     expect([await once(h, NOW, db), await once(h, NOW, db)]).toEqual(['threw', 'threw']);
@@ -375,7 +375,7 @@ describe('accountCron: the one-member fallback after repeated failed batches (GH
     expect(await ids(h)).toEqual(['bad']); // run 3 recorded 'bad' alone; run 4's shared batch deleted 'g' and threw for 'bad'
     expect(FAILING_HOLD_DAYS).toBe(7);
     let batches = 0;
-    const counting: D1Like = { ...h.db, batch: async (ss: D1Stmt[]) => { if (ss.length === 17) batches++; return h.db.batch(ss); } };
+    const counting: D1Like = { ...h.db, batch: async (ss: D1Stmt[]) => { if (ss.length === 19) batches++; return h.db.batch(ss); } };
     expect(await once(h, NOW + 6 * DAY, counting)).toBe('threw');
     expect(batches).toBe(0); // still held: no batch tries it
     await member(h, 'n', CUTOFF - 1); // a newcomer, idle by day 7
@@ -528,8 +528,8 @@ describe('accountCron: a stuck deletion stays red until it is finished or no lon
 describe('accountCron: a recorded member is retried from the record, and an owed entry never ages out (PR 1540 delta review, N1)', () => {
   const today = dayOf(NOW);
   const tomb = JSON.stringify({ deletedAt: NOW, lastSeenDay: today });
-  /** Counts the 17-statement member delete batches: a retry of a recorded member is one. */
-  const counting = (h: H, box: { batches: number }): D1Like => ({ ...h.db, batch: async (ss: D1Stmt[]) => { if (ss.length === 17) box.batches++; return h.db.batch(ss); } });
+  /** Counts the 19-statement member delete batches: a retry of a recorded member is one. */
+  const counting = (h: H, box: { batches: number }): D1Like => ({ ...h.db, batch: async (ss: D1Stmt[]) => { if (ss.length === 19) box.batches++; return h.db.batch(ss); } });
   /** As a long listing keeps it: the saved cursor is past every tombstone below, so the scan never comes back to them. */
   const pastTheMembers = (h: H) => h.kv.put(RECONCILE_CURSOR_KEY, 'tomb:hashzz');
 
