@@ -1,7 +1,7 @@
 /**
  * `POST mission/start` and `POST victory` (GH-1075 A2, §0.5, §0.20, §0.25 item 709).
  *
- * A start is a `withOp` write of kind `mission.start` whose response `{ start, missionId, at }` IS the nonce: `start`
+ * A start is a `withOp` write of kind `mission.start` whose response `{ start, missionId, at, scope }` IS the nonce: `start`
  * is the start's own op id. A victory names it. It pays coins only when the nonce is plausible (a start row, for this
  * mission, no older than `START_MAX_AGE_MS`, no younger than the mission's win floor) and rewrites the row's kind to
  * `mission.start.used` in the same batch, so a second victory with the same nonce pays nothing. A victory that is
@@ -17,12 +17,14 @@
 import {
   canonicalCampaign,
   maxRecord,
+  missionOpen,
   parseWorld,
   roarEarn,
   worldMissionIds,
   MAX_COINS,
   type CampaignBody,
   type EarnAward,
+  type PayScope,
   type RoarReceipt,
   type WalletView,
 } from '@lions/economy';
@@ -53,11 +55,15 @@ export async function missionStart(ctx: AccountCtx): Promise<Response> {
   const missionId = body.missionId;
   if (typeof missionId !== 'string' || !worldMissionIds(parsedWorld).includes(missionId)) return sessionJson(400, { error: 'mission' }, setCookie);
   const opId = body.op_id;
-  const out = await budgetedOp(ctx, { memberId: session.memberId, opId, kind: 'mission.start' }, async () => ({
-    statements: [],
-    status: 200,
-    response: { start: opId, missionId, at: ctx.now },
-  }));
+  const out = await budgetedOp(ctx, { memberId: session.memberId, opId, kind: 'mission.start' }, async () => {
+    // GH-1680 C2 (design section 2): the record a later credit grant is measured against, decided NOW, from the member's
+    // stored ledger, by the app's own rule (`missionOpen`, in economy): 'campaign' for a mission open in that campaign,
+    // else 'lifetime'. Stored in the nonce (this response), so a replay answers the scope the start was given. Nothing
+    // reads it yet (C3 pays by it); `startAt` ignores fields it does not know.
+    const camp = await readCampaign(db, session.memberId);
+    const scope: PayScope = missionOpen(parsedWorld, missionId, camp?.body.ledger) ? 'campaign' : 'lifetime';
+    return { statements: [], status: 200, response: { start: opId, missionId, at: ctx.now, scope } };
+  });
   return sessionJson(out.status, out.body, setCookie);
 }
 

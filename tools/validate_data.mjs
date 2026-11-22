@@ -226,6 +226,7 @@ const schemas = {
   coupons: loadJson(join(ROOT, 'data/schemas/coupons.schema.json')),
   avatarPresets: loadJson(join(ROOT, 'data/schemas/avatar_presets.schema.json')),
   minWin: loadJson(join(ROOT, 'data/schemas/min_win_seconds.schema.json')),
+  creditBounds: loadJson(join(ROOT, 'data/schemas/credit_bounds.schema.json')),
   difficulty: loadJson(join(ROOT, 'data/schemas/difficulty.schema.json')),
   computerLevels: loadJson(join(ROOT, 'data/schemas/computer_levels.schema.json')),
   amendments: loadJson(join(ROOT, 'data/schemas/amendments.schema.json')),
@@ -244,7 +245,7 @@ const stagingOf = (lang) => stagingOpts(lang, shippedLocales, localeLag);
 if (
   schemas.unit && schemas.mission && schemas.vfx && schemas.vfxMunitions && schemas.map && schemas.tutorial &&
   schemas.world && schemas.countries && schemas.commander && schemas.names && schemas.diorama && schemas.hints &&
-  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes
+  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes
 ) {
   const validators = {
     unit: ajv.compile(schemas.unit),
@@ -269,6 +270,7 @@ if (
     coupons: ajv.compile(schemas.coupons),
     avatarPresets: ajv.compile(schemas.avatarPresets),
     minWin: ajv.compile(schemas.minWin),
+    creditBounds: ajv.compile(schemas.creditBounds),
     difficulty: ajv.compile(schemas.difficulty),
     computerLevels: ajv.compile(schemas.computerLevels),
     amendments: ajv.compile(schemas.amendments),
@@ -311,6 +313,7 @@ if (
   checked += validateFile(join(ROOT, 'data/coupons.json'), validators.coupons, 'coupons.schema');
   checked += validateFile(join(ROOT, 'data/avatars/presets.json'), validators.avatarPresets, 'avatar_presets.schema');
   checked += validateFile(join(ROOT, 'data/accounts/min_win_seconds.json'), validators.minWin, 'min_win_seconds.schema');
+  checked += validateFile(join(ROOT, 'data/accounts/credit_bounds.json'), validators.creditBounds, 'credit_bounds.schema');
   checked += validateFile(join(ROOT, 'data/difficulty/postures.json'), validators.difficulty, 'difficulty.schema');
   checked += validateFile(join(ROOT, 'data/computer/levels.json'), validators.computerLevels, 'computer_levels.schema');
   // GH-1395: the amendment library, and the per-mission challenge files beside it.

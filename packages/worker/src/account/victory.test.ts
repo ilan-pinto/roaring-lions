@@ -70,15 +70,31 @@ describe('mission/start', () => {
     expect((await snapshot(s)).ops).toEqual([]);
   });
 
-  it('answers { start, missionId, at } and a replay answers the same after the nonce is used', async () => {
+  it('answers { start, missionId, at, scope } and a replay answers the same after the nonce is used', async () => {
     const s = setup();
     const cookie = await member(s);
     const a = await start(s, cookie, 1);
-    expect([a.status, await a.json()]).toEqual([200, { start: op(1), missionId: M1, at: T0 }]);
+    expect([a.status, await a.json()]).toEqual([200, { start: op(1), missionId: M1, at: T0, scope: 'campaign' }]);
     s.clock.now = T0 + MIN;
     expect((await win(s, cookie, 2, { start: 1 })).status).toBe(200);
     const again = await start(s, cookie, 1);
-    expect([again.status, await again.json()]).toEqual([200, { start: op(1), missionId: M1, at: T0 }]);
+    expect([again.status, await again.json()]).toEqual([200, { start: op(1), missionId: M1, at: T0, scope: 'campaign' }]);
+  });
+
+  // GH-1680 C2 (design section 2): the start stores the scope a later credit grant is measured against, by `missionOpen` over
+  // the member's STORED ledger: 'campaign' for a mission open in that campaign, 'lifetime' for one that is not.
+  it('stores scope: lifetime for a mission not yet open, campaign once the stored ledger opens it, and the replay keeps the first', async () => {
+    const s = setup();
+    const cookie = await member(s);
+    const scopeOf = async (n: number, mission: string) => ((await (await start(s, cookie, n, mission)).json()) as { scope?: unknown }).scope;
+    expect(await scopeOf(1, M1)).toBe('campaign'); // no campaign row: the first mission of the first town is open
+    expect(await scopeOf(2, M2)).toBe('lifetime'); // its town's second mission, before the first is done
+    await s.h.db
+      .prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', ?1, '{}', 4, 1, 1)")
+      .bind(JSON.stringify({ 'campaign.completed_missions': [M1] }))
+      .run();
+    expect(await scopeOf(3, M2)).toBe('campaign');
+    expect(await scopeOf(2, M2)).toBe('lifetime'); // op 2's stored answer, not a fresh read
   });
 });
 
