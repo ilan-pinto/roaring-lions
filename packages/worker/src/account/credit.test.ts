@@ -167,9 +167,14 @@ describe('only credit.ts writes the credits (C-2, the twin of A2-27)', () => {
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('test-kit.ts') && !f.endsWith('.test-helper.ts'));
     expect(files.length).toBeGreaterThanOrEqual(60);
     const hits = (re: RegExp) => files.filter((f) => re.test(readFileSync(root + f, 'utf8'))).map((f) => f.replace(/\\/g, '/'));
-    expect(hits(/UPDATE\s+brigade_state\b/i)).toEqual(['account/credit.ts']);
-    expect(hits(/INSERT\s+INTO\s+brigade_state\b/i)).toEqual(['account/credit.ts']);
-    expect(hits(/INSERT\s+INTO\s+credit_journal\b/i)).toEqual(['account/credit.ts']);
+    // Every SQLite spelling of a write (GH-1680 C3, the steward's review): `UPDATE OR <conflict>`, `INSERT OR <conflict>
+    // INTO` and the bare `REPLACE INTO`, as well as the plain forms. Each new form was seen red with a stray file.
+    const update = (t: string) => new RegExp(`\\bUPDATE\\s+(?:OR\\s+\\w+\\s+)?${t}\\b`, 'i');
+    const insert = (t: string) => new RegExp(`\\b(?:INSERT\\s+(?:OR\\s+\\w+\\s+)?|REPLACE\\s+)INTO\\s+${t}\\b`, 'i');
+    expect(hits(update('brigade_state'))).toEqual(['account/credit.ts']);
+    expect(hits(insert('brigade_state'))).toEqual(['account/credit.ts']);
+    expect(hits(update('credit_journal'))).toEqual([]); // append-only: nothing updates a journal row
+    expect(hits(insert('credit_journal'))).toEqual(['account/credit.ts']);
     // ...and its one caller is the victory grant (GH-1680 C3): no other source file names creditWrite.
     expect(hits(/\bcreditWrite\b/).sort()).toEqual(['account/credit-grant.ts', 'account/credit.ts']);
   });
