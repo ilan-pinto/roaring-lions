@@ -2,8 +2,8 @@
 #
 # `node tools/locales_pending.mjs --all` lists, per staged language, the chrome keys and the mission and unit strings that are missing, stale
 # (the English changed after translation), unhashed or the wrong shape, with the English beside each. When anything is pending this posts the list
-# as a comment on GH-1406; when nothing is, it posts nothing. `pnpm validate:data` is the gate that fails when a translation is behind; this is the
-# worklist a translator works from. The tool reads files and prints, changes nothing, and exits 0 whatever it finds, and both steps are
+# as a comment on GH-1406; when nothing is, it posts nothing. `pnpm validate:data` only REPORTS a staged language that is behind (it fails a
+# shipped one, in LOCALES, and a staged one only on what is wrong, not stale); this is the worklist a translator works from. The tool reads files and prints, changes nothing, and exits 0 whatever it finds, and both steps are
 # continue-on-error besides, so a bad week can never put this job (or anything that waits on it) red.
 #
 # No `pnpm install`: the tool imports only node built-ins and sibling .mjs files.

@@ -243,6 +243,14 @@ describe('.github/workflows/locales-pending.yml', () => {
   });
   it('installs nothing: the tool needs no dependency, and a cut at 60,000 characters keeps under the 65,536 comment cap', () => {
     expect(code).not.toMatch(/pnpm install|npm (ci|install)|pip install/);
-    expect(60000).toBeLessThan(65536);
+    // The cut the job asks for, rendered for real over a list far longer than it: the posted body (cut plus the footer) stays under the cap.
+    const max = Number(/--max-chars=(\d+)/.exec(code)?.[1]);
+    expect(max).toBeGreaterThan(0);
+    const missing = Array.from({ length: 4000 }, (_, i) => `zz.cap.${i}.a-key-long-enough-to-fill-the-comment`);
+    const none = { missing: [], stale: [], unhashed: [], extra: [] };
+    const results = [{ id: 'de', total: missing.length, chrome: { ...none, missing, shape: [] }, missions: none, units: none }];
+    const body = renderMarkdown(results, ROOT, max) as string;
+    expect(body).toMatch(/cut to fit the comment size/);
+    expect(body.length).toBeLessThan(65536);
   });
 });
