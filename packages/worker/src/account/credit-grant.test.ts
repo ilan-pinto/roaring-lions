@@ -165,6 +165,29 @@ describe('victory credits: what is paid (GH-1680 C3, flag open)', () => {
     expect(JSON.parse(String((await journal(s)).map((r) => (r as { detail: string }).detail)[0]))).toMatchObject({ scope: 'campaign' });
   });
 
+  // The steward's review of C2: a start stored before C2 deployed carries no `scope`. It pays its coins and no credits.
+  it('a start stored with no scope (before C2) pays the coins and no credits; the same start with its scope pays', async () => {
+    const pre = async (strip: boolean) => {
+      const { s, cookie } = await opened();
+      await start(s, cookie, 1);
+      if (strip) await s.h.db.prepare("UPDATE account_op SET response = json_remove(response, '$.b.scope') WHERE kind = 'mission.start'").run();
+      const stored = await s.h.db.prepare("SELECT response FROM account_op WHERE kind = 'mission.start'").first<{ response: string }>();
+      expect(stored?.response.includes('"scope"')).toBe(!strip); // the fixture did what it says
+      s.clock.now += MIN;
+      const r = await win(s, cookie, 2, { start: 1, credit: FULL1 });
+      return { s, answer: (await r.json()) as { coins: number; credits: unknown } };
+    };
+    const old = await pre(true);
+    expect(old.answer.coins).toBeGreaterThan(0);
+    expect(old.answer.credits).toEqual({ granted: 0, balance: 0 });
+    expect(await journal(old.s)).toEqual([]);
+    // ...and the start was still consumed: its coins are paid once, as ever.
+    expect(await q(old.s, "SELECT kind FROM account_op WHERE op_id = '" + op(1) + "'")).toEqual([{ kind: 'mission.start.used' }]);
+    const current = await pre(false);
+    expect(current.answer.coins).toBe(old.answer.coins);
+    expect(current.answer.credits).toEqual({ granted: 220, balance: 220 });
+  });
+
   it('Q7: stars that disagree with the facts pay the coins and no credits, and it is logged', async () => {
     const { s, cookie } = await opened();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

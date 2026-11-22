@@ -6,7 +6,8 @@
  * A grant is paid only when ALL of these hold, else the plan is empty and the answer says `granted: 0`:
  *   1. the victory's nonce is plausible (the caller's check, the coins' own: a live start row, for this mission, inside
  *      its age window) and it is consumed in the same batch (`mission.start.used`), with the start's id as the journal
- *      row's `nonce`, so `credit_journal`'s UNIQUE (member_id, nonce) refuses a second grant for one start;
+ *      row's `nonce`, so `credit_journal`'s UNIQUE (member_id, nonce) refuses a second grant for one start; and the start
+ *      carries a stored `scope` (one stored before C2 deployed has none, and pays no credits: the safe direction);
  *   2. the body carried well-formed `credit` facts (C0's shape; a malformed one is absent, never a refusal);
  *   3. the mission has a bound in `credit_bounds.json` (the tutorial has none, so it pays 0);
  *   4. the stars those facts imply (`factStars`) equal the body's `stars` (Q7: when they differ the coins are paid and
@@ -48,8 +49,8 @@ export interface CreditGrantArgs {
   facts: CreditFacts | null;
   /** True only for a plausible start that this batch consumes. */
   plausible: boolean;
-  /** The start's stored scope (C2). */
-  scope: PayScope;
+  /** The start's stored scope (C2); null for a start stored before C2, which pays no credits. */
+  scope: PayScope | null;
   /** The start's id: the journal row's never-swept `nonce`. */
   nonce: string;
   opId: string;
@@ -59,7 +60,7 @@ export interface CreditGrantArgs {
 export async function planCreditGrant(db: D1Like, a: CreditGrantArgs): Promise<{ statements: D1Stmt[]; answer: CreditAnswer }> {
   const row = await readBrigade(db, a.memberId);
   const none = { statements: [], answer: { granted: 0, balance: row === null ? null : row.balance } };
-  if (row === null || !a.plausible || a.facts === null || creditBoundOf(a.missionId) === undefined) return none;
+  if (row === null || !a.plausible || a.scope === null || a.facts === null || creditBoundOf(a.missionId) === undefined) return none;
   const implied = factStars(a.missionId, a.facts);
   if (implied !== a.stars) {
     // Q7. No member id: the log names the mission and the two grades, which is what a tuning review needs.

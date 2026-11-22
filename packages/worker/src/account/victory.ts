@@ -130,14 +130,15 @@ function parseVictory(v: unknown): VictoryBody | 'op_id' | 'body' {
 }
 
 /** The start row's stored `at` and `scope`, when the row is a live start for `missionId`; else null. A start stored
- *  before C2 carries no scope: it reads as 'lifetime', the record a replay cannot be paid twice on. */
-function startOf(row: { kind: string; response: string } | null, missionId: string): { at: number; scope: PayScope } | null {
+ *  before C2 deployed carries no scope: `scope` is then null, and such a start pays its coins and NO credits (the safe
+ *  direction; the steward's review of C2). Any other stored value reads as 'lifetime'. */
+function startOf(row: { kind: string; response: string } | null, missionId: string): { at: number; scope: PayScope | null } | null {
   if (row === null || row.kind !== 'mission.start') return null;
   try {
     const v = JSON.parse(row.response) as unknown;
     const b = isRec(v) ? v.b : null;
     if (!isRec(b) || b.missionId !== missionId || typeof b.at !== 'number') return null;
-    return { at: b.at, scope: b.scope === 'campaign' ? 'campaign' : 'lifetime' };
+    return { at: b.at, scope: b.scope === undefined ? null : b.scope === 'campaign' ? 'campaign' : 'lifetime' };
   } catch {
     return null;
   }
@@ -226,7 +227,7 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
         stars: body.stars,
         facts: body.credit,
         plausible: plausible && body.start !== null,
-        scope: started?.scope ?? 'lifetime',
+        scope: started?.scope ?? null,
         nonce: body.start ?? '',
         opId: body.op_id,
         now: ctx.now,

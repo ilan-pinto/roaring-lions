@@ -567,7 +567,7 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   batch.**
 - **What is paid.** The facts are clamped to the mission's bound and priced (`creditValue`), less the best already paid on the
   record that the start's stored `scope` names: `campaign_paid` for `'campaign'`, `paid` for `'lifetime'`. This is the app's own
-  `payVictory` rule. A start stored before C2 has no scope and reads as `'lifetime'`. The amount is capped by what is left of today's
+  `payVictory` rule. A start stored before C2 deployed has no scope and pays no credits (its coins as ever). The amount is capped by what is left of today's
   `CAMPAIGN_CREDITS` (Q2: `rate_day` scope `acct-credits`, keyed by member, per UTC day, and deleted with the member). A capped grant
   records only what it paid, so a later win pays the rest; `detail.capped` says how much was held back.
 - **Races.** The grant writes `brigade_state` at the revision it read, and `budgetedOp`'s race check reads that revision, so a lost
