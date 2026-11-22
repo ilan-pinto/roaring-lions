@@ -22,8 +22,12 @@ const { brigade, LIMIT, world0: world0Of } = await import('./claim-budget.test-h
 const RACE = "UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'";
 const world0 = (o: Omit<Parameters<typeof world0Of>[0], 'race'>) => world0Of({ ...o, race: RACE });
 
-/** `claim-budget.test.ts`'s pinned worst cases: a session seen today, and its first request of the day (one refresh batch). */
+/** `claim-budget.test.ts`'s pinned worst cases: a session seen today, and its first request of the day (one refresh batch).
+ *  Pinned with `toBe` (the PR 1729 review): an open run that got cheaper would hide a path the closed pin no longer covers. */
 const WORST = { seen: 40, newDay: 41 } as const;
+/** The follow-up settle after that claim, its seed landing first time (the claim refreshed the session, so `newDay` is not
+ *  new for it): `claim-budget.test.ts` pins its raced worst case. */
+const SETTLE = { seen: 13, newDay: 13 } as const;
 const MIGRATES = "SELECT COUNT(*) AS n FROM credit_journal WHERE member_id = 'm1' AND nonce = 'migrate'";
 const SETTLES = "SELECT COUNT(*) AS n FROM credit_journal WHERE member_id = 'm1' AND nonce = 'branches'";
 const lavi3 = { ...brigade, unlocks: ['mbt_lavi'], upgrades: { mbt_lavi: { firepower: 3 } } };
@@ -52,9 +56,10 @@ describe('the claim worst case with BRANCHES_OPEN flipped open stays at or under
       const held = w.count("SELECT COUNT(*) AS n FROM brigade_state WHERE member_id = 'm1' AND picks = '{\"mbt_lavi\":{\"firepower\":1}}' AND legacy = '{\"mbt_lavi\":{\"firepower\":true}}'");
       expect(held, 'the branched seed').toBe(b === lavi3 ? 1 : 0);
     }
-    expect(calls[1], 'the branched claim').toBeLessThanOrEqual(WORST[key]);
+    expect(calls[1], 'the branched claim').toBe(WORST[key]);
     expect(calls[1]).toBe(calls[0]);
     expect(settles[1], 'the branched settle').toBe(settles[0]);
+    expect(settles[0], 'the settle, its batch landing first time').toBe(SETTLE[key]);
     expect(calls[0]).toBeLessThan(LIMIT);
   });
 
@@ -77,7 +82,7 @@ describe('the claim worst case with BRANCHES_OPEN flipped open stays at or under
       expect(w.count(SETTLES)).toBe(row === unsettled ? 1 : 0);
       expect(w.count("SELECT COUNT(*) AS n FROM brigade_state WHERE member_id = 'm1' AND picks = '{\"mbt_lavi\":{\"firepower\":1}}'")).toBe(1);
     }
-    expect(calls[1]).toBeLessThanOrEqual(WORST[key]);
+    expect(calls[1]).toBe(WORST[key]);
     expect(calls[1]).toBe(calls[0]);
   });
 });
