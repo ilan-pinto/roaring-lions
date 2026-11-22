@@ -4479,7 +4479,8 @@ const ZONE_PASSIVE_INCOME = 0;
 // (`PT_INCOME`) authors zones in memory, so the pin reads the data and not the probed object.
 // Was 5 (deir_amun_2, ein_qasab_3, umm_zeitoun_2, umm_zeitoun_4, wadi_halam_2); 8 at batch 1 (+ khan_rafid_2, qarn_hadid_2, tel_marum_2);
 // 12 at batch 2 (+ beit_sahwan_3, tel_marum_3, umm_zeitoun_3, wadi_halam_5); 15 at batch 3 (+ beit_sahwan_2, wadi_halam_3, deir_amun_3). Was 12.
-const ZONE_MISSIONS = 15;
+// 21 at Jurf Nadi II, III and IV (GH-1438; 18 with Qasr Liwan II and III and Bir Tarsha II, which left this pin at 15). Was 15. A floor, so it rises and does not fail on the three.
+const ZONE_MISSIONS = 21;
 {
   const zoneMissions = Object.values(missions as unknown as Record<string, { id: string; resources?: { income_zones?: unknown[] } }>)
     .filter((m) => (m.resources?.income_zones?.length ?? 0) > 0)

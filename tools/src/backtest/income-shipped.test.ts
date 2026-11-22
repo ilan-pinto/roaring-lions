@@ -18,6 +18,10 @@ const LANDED: Record<string, { batch: number; zones: Zones }> = {
   qasr_liwan_3_buildup: { batch: 0, zones: [['water_point', 80]] },
   // Bir Tarsha II (GH-1438), authored with its town like the two above.
   bir_tarsha_2_foothold: { batch: 0, zones: [['the_gate', 28]] },
+  // Jurf Nadi II, III and IV (GH-1438), authored with their town.
+  jurf_nadi_2_foothold: { batch: 0, zones: [['checkpoint', 28], ['orchard_edge', 20]] },
+  jurf_nadi_3_clearance: { batch: 0, zones: [['camp_square', 20], ['north_lane', 12]] },
+  jurf_nadi_4_subterranean: { batch: 0, zones: [['spoil_field', 20], ['fence_track_s', 12]] },
   khan_rafid_2_foothold: { batch: 1, zones: [['ward', 48]] },
   qarn_hadid_2_foothold: { batch: 1, zones: [['the_gates', 32], ['hollow', 16]] },
   tel_marum_2_foothold: { batch: 1, zones: [['approach', 32], ['overwatch_west', 16]] },
@@ -43,11 +47,11 @@ describe('shipped held-ground income (GH-1386)', () => {
     }
   });
 
-  it('no other mission authors zones: the census line is exactly the landed set (18 of 40: batches 2 and 3, plus Qasr Liwan II and III and Bir Tarsha II)', () => {
+  it('no other mission authors zones: the census line is exactly the landed set (21 of 44: batches 2 and 3, plus Qasr Liwan II and III, Bir Tarsha II and Jurf Nadi II to IV)', () => {
     const authors = all.filter((m) => zonesOf(m).length > 0).map((m) => m.id).sort();
     expect(authors).toEqual(Object.keys(LANDED).sort());
-    expect(authors.length).toBe(18);
-    expect(all.length).toBe(40);
+    expect(authors.length).toBe(21);
+    expect(all.length).toBe(44);
   });
 
   it("each landed batch-1, -2 and -3 row is the census plan's candidate row, verbatim", () => {
