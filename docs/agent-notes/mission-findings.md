@@ -414,7 +414,7 @@ Four missions on one base map (`data/maps/mina_sahil*.json`), plans in `tools/sr
   the customs house (a garrisoned structure is a target even when the man in it is not), the missile team at a ring-road post and the mortar at anything
   near a crowd. The plan keeps the missile team out of reach, restrains the Lavi once Conduct reads under 76, and the sniper takes the south.
 - **No hold-fire order.** IV's restraint is a positioning problem: the Lavi stands at x 40.5, where nothing it can fire at is west of the Line; a Lavi at
-  x 36 reaches x 24 and billed three times on one seed (a ceiling of 10 is four).
+  x 36 reaches x 24 and lost 12 Conduct (four bills of 3, past the ceiling of 10) on seed 424242.
 - **Counts a town moves** (so the next town finds them): LADDER_CREDITS 9242 -> 10212 and LADDER_STARS 92 -> 102 (four open missions), LADDER_MISSIONS
   39 -> 43, the intel pin 54 -> 57, the Roar-coin ceiling 1050 -> 1140 and the worker's 1175 -> 1275, `world.taken` 24 -> 32, the maps' count in six
   tests, and the town's own `NAMED_EXCEPTIONS` entry. A plan that banks its purse is counted by `BANKING_OVER_30_MAX` (15): II and III buy squads.
