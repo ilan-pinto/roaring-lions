@@ -7,6 +7,8 @@
 //   G2  a gate's footprint is 2x1 or 1x2 tiles: in a map grid, every 4-connected run of its symbol is exactly two
 //       tiles (any two 4-connected tiles are a 2x1 or a 1x2, and parseMap floods 4-connected); in a mission's
 //       `structures[]`, its `size` (default [2, 2]) is [2, 1] or [1, 2];
+//   G4  a gate type whose id ends `_ns` is the north-south twin (buildings never rotate, so the art is one GLB per
+//       orientation): its run is vertical (1x2 -- same x) and a mission places it with size [1, 2];
 //   G3  no gate on a map that has a versus rules file (`data/versus/<map>.json`): a gate opens for side 0 only,
 //       which is unfair in a room. Both ways in are refused, the grid and a mission's `structures[]`.
 
@@ -51,9 +53,11 @@ export function gateFailures(catalogue, maps, missions, versusMaps) {
         const stack = [[x, y]];
         seen.add(`${x},${y}`);
         let n = 0;
+        let sameX = true;
         while (stack.length > 0) {
           const [cx, cy] = stack.pop();
           n++;
+          if (cx !== x) sameX = false;
           for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
             const nx = cx + dx;
             const ny = cy + dy;
@@ -65,6 +69,8 @@ export function gateFailures(catalogue, maps, missions, versusMaps) {
           }
         }
         if (n !== 2) out.push(`${m.file}: gate "${id}" at (${x}, ${y}) is a run of ${n} tiles -- a gate is 2x1 or 1x2`);
+        // G4, the grid: the north-south twin stands in a vertical run.
+        else if (id.endsWith('_ns') && !sameX) out.push(`${m.file}: gate "${id}" at (${x}, ${y}) is a horizontal run -- the _ns twin is 1x2`);
       }
     }
   }
@@ -76,6 +82,10 @@ export function gateFailures(catalogue, maps, missions, versusMaps) {
       // G2, a mission placement.
       if (!((w === 2 && h === 1) || (w === 1 && h === 2))) {
         out.push(`${file}: structures[] places gate "${placed.type}" at (${placed.at}) with size [${w}, ${h}] -- a gate is [2, 1] or [1, 2]`);
+      }
+      // G4, a mission placement.
+      if (placed.type.endsWith('_ns') && !(w === 1 && h === 2)) {
+        out.push(`${file}: structures[] places gate "${placed.type}" at (${placed.at}) with size [${w}, ${h}] -- the _ns twin is [1, 2]`);
       }
       // G3, a mission placement.
       const mapId = mission?.map?.file;

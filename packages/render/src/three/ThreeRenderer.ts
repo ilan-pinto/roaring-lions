@@ -170,6 +170,7 @@ import {
   CAMERA_FAR,
 } from './camera';
 import { structureAtScreenThree, structureBoxes } from './structure-pick';
+import { GateProxyLayer } from './gate-mesh';
 import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, withLightOverride, withEnvironmentFill, type ResolvedLights, type SceneLights } from './lighting';
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
@@ -575,7 +576,7 @@ import {
 import { conformHull, type HullConform, type HullConformInput } from './units/vehicle-conform';
 import { vehicleWeightParamsFor } from './units/vehicle-weight-params';
 import { footprintCentre } from './units/footprint';
-import { keptWallHeight, lowestSlabBottom } from './units/cut-rim';
+import { GARRISON_FLOOR_INSET_TILES, GARRISON_FLOOR_THICKNESS_TILES, keptWallAbove, keptWallHeight, lowestSlabBottom, topFloorLevel } from './units/cut-rim';
 import {
   CUT_BAND_TILES,
   CUT_HEIGHT_TILES,
@@ -1638,6 +1639,13 @@ export class ThreeRenderer implements Renderer {
   private buildingLodOn = false;
   /** The `buildings` debug layer is hidden: the per-frame twin swap must not turn anything back on. */
   private buildingLayerHidden = false;
+  /**
+   * GH-1438 E2: the compound gate's proxy leaves (`gate-mesh.ts`), built the first frame a structure of a gate type
+   * exists and never on a map without one. Presentation only: it reads `sim.structures.gate` and writes nothing back.
+   */
+  private gateProxies: GateProxyLayer | null = null;
+  /** The structure count `updateGateProxies` last looked for a gate type at, so a map with none pays one compare a frame. */
+  private gateProbedCount = -1;
   /** Ground plan 2, Task 5: every prop GLB's role-tagged geometry, keyed by
    *  kind, colour already baked per vertex (`loadPropMeshes`). Empty until
    *  that load lands, which `buildPropMesh` treats as "no props", so Pixi,
@@ -2895,6 +2903,13 @@ export class ThreeRenderer implements Renderer {
   private readonly buildingRoofY = new Map<number, { root: THREE.Object3D; y: number }>();
   /** GH-1225 rim: the wall a cut keeps, per STRUCTURE (its plot's fit scales the clone and its slab), measured once (`keptWallOf`). */
   private readonly keptWallByStructure = new Map<number, { root: THREE.Object3D; kept: number }>();
+  /** The top occupied floor of a multi-floor garrisoned building: its floor height and the wall a cut keeps above it (`topFloorOf`). */
+  private readonly topFloorByStructure = new Map<number, { root: THREE.Object3D; floor: number; kept: number; modelled: boolean }>();
+  /** Garrison floor caps: a slab under the troops of a cut building whose mesh models no floor at the top-floor height. Scene children, never clone children (the cut skin would re-skin them). */
+  private readonly garrisonFloors = new Map<number, THREE.Mesh>();
+  private readonly garrisonFloorGroup = new THREE.Group();
+  /** World Y lift of each garrisoned unit drawn in a CUT building: its top floor (`placeGarrisonStations`). Empty when nothing is cut. */
+  private readonly garrisonStationLift = new Map<number, number>();
   private readonly cutTriggers: CutTrigger[] = [];
   private readonly cutVolumes: CutVolume[] = [];
   /** GH-1225 slice 2: the shared shadow and AO mask materials, minted with the first cut, never before. */
@@ -4453,6 +4468,8 @@ export class ThreeRenderer implements Renderer {
     this.structureBoxes.clear();
     this.proxyBoxes?.dispose();
     this.proxyBoxes = null;
+    this.gateProxies?.dispose();
+    this.gateProxies = null;
     // Task 6: the batch itself (per-rebuild geometry/material, disposed by
     // `disposeDecorMesh` the same way `rebuildTerrain` already does on every
     // rebuild) plus the SOURCE geometry clones `loadDecorMeshes` owns
@@ -4608,6 +4625,9 @@ export class ThreeRenderer implements Renderer {
     this.buildingCuts.clear();
     this.buildingRoofY.clear();
     this.keptWallByStructure.clear();
+    this.topFloorByStructure.clear();
+    this.garrisonStationLift.clear();
+    this.syncGarrisonFloors(new Set());
     this.cutaway.clear();
     this.garrisonStationAt.clear();
     this.garrisonCutTriggers = [];
@@ -4914,6 +4934,7 @@ export class ThreeRenderer implements Renderer {
     // frame late and hand the last frame of it to a swap that already ran.
     this.stepCollapseShrouds(dtMs);
     this.updateBuildingMeshes();
+    this.updateGateProxies(alpha);
     // GH-1225: after the clones it cuts are stood up (or taken down) this frame.
     this.updateCutaway(alpha, dtMs);
     this.stepBuildingMeshSettle(this.frameDtSeconds(dtMs));
@@ -5152,6 +5173,7 @@ export class ThreeRenderer implements Renderer {
       }
       case 'buildings':
         this.buildingLayerHidden = !visible;
+        this.gateProxies?.setVisible(visible);
         return (
           setObjectsVisible(
             visible,
@@ -6090,6 +6112,7 @@ export class ThreeRenderer implements Renderer {
     // GH-1197 P2: the debris pool is a one-off effect, not ground: the minimap never photographs a flying chunk.
     // Its GROUP is hidden, so the pool's own per-mesh `visible` (its live window) is left alone.
     const debrisWasVisible = this.debris?.group.visible ?? false;
+    const garrisonFloorsWereVisible = this.garrisonFloorGroup.visible;
     const restore = (): void => {
       this.setDebugLayerVisible('overlays', overlaysWereVisible);
       overlayObjects.forEach((o, k) => (o.visible = overlayObjectsWere[k] ?? o.visible));
@@ -6097,6 +6120,7 @@ export class ThreeRenderer implements Renderer {
       if (this.rain !== null) this.rain.mesh.visible = rainWasVisible;
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = cutsWere;
       if (this.debris !== null) this.debris.group.visible = debrisWasVisible;
+      this.garrisonFloorGroup.visible = garrisonFloorsWereVisible;
     };
     try {
       this.setDebugLayerVisible('units', false);
@@ -6104,6 +6128,7 @@ export class ThreeRenderer implements Renderer {
       if (this.rain !== null) this.rain.mesh.visible = false;
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = 0;
       if (this.debris !== null) this.debris.group.visible = false;
+      this.garrisonFloorGroup.visible = false;
       this.fitShadowToMap();
     } catch (err) {
       restore();
@@ -7039,6 +7064,12 @@ export class ThreeRenderer implements Renderer {
             14
           );
         }
+      } else if (e.kind === 'gateOpened' || e.kind === 'gateClosed') {
+        // GH-1438 E2: the gate's tiles just unblocked or blocked, and the ground under them is a terrace only while
+        // blocked: re-derive the drawn surface and rebuild the terrain, as `structureDestroyed` does for a pad. The
+        // leaves themselves read the sim's state every frame and need nothing from this event.
+        this.refreshSurface();
+        this.terrainDirty = true;
       } else if (e.kind === 'structureDestroyed') {
         // Task B3.10: one-shot per structure's whole life, so the full
         // `rebuildTerrain()` this schedules (see `applyStructureDestroyed`'s
@@ -10699,7 +10730,9 @@ export class ThreeRenderer implements Renderer {
       const wx = station !== undefined ? station[0] : simX;
       const wy = station !== undefined ? station[1] : simY;
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, wx, wy);
-      entity.root.position.set(wx, worldY, wy);
+      // Garrison roof cut: in a cut multi-floor building the figure stands on its top floor, where the sim fires from.
+      const lift = station !== undefined ? this.garrisonStationLift.get(i) ?? 0 : 0;
+      entity.root.position.set(wx, worldY + lift, wy);
       // Interpolated between the last two ticks, the short way round, like
       // the position above: the sim turns a foot unit 18 deg a tick, which
       // drawn raw is a 20 Hz stutter (motion pass, finding #4).
@@ -11936,6 +11969,36 @@ export class ThreeRenderer implements Renderer {
     return new THREE.Vector3(bounds.x * f.sx, bounds.y * f.sy, bounds.z * f.sz);
   }
 
+  /**
+   * GH-1438 E2: swing the proxy leaves of every gate whose type has no standing template yet. The layer is made the first
+   * time a gate structure exists (a structure can be added mid-mission, so the count is probed, not read once).
+   */
+  private updateGateProxies(alpha: number): void {
+    if (this.gateProxies === null) {
+      if (this.sim.structureCount === this.gateProbedCount) return;
+      this.gateProbedCount = this.sim.structureCount;
+      const st = this.sim.structures;
+      let any = false;
+      for (let s = 0; s < this.sim.structureCount && !any; s++) any = this.sim.structureTypes[st.typeIdx[s]].gate !== null;
+      if (!any) return;
+      this.gateProxies = new GateProxyLayer(
+        this.sim,
+        this.scene,
+        (key) => (this.opts.resolveColor ? this.opts.resolveColor(key) : paletteHex(key)),
+        (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
+        (id) => this.buildingMeshIdleTemplates.has(id)
+      );
+      this.gateProxies.setVisible(!this.buildingLayerHidden);
+    }
+    this.gateProxies.update(presentationSimMs(this.sim.tickCount, alpha), alpha);
+  }
+
+  /** Is `id` a structure type with a `gate` block? Such a type draws no extruded box: its leaves are the whole of it. */
+  private isGateType(id: string): boolean {
+    for (const t of this.sim.structureTypes) if (t.id === id) return t.gate !== null;
+    return false;
+  }
+
   private updateBuildingMeshes(): void {
     if (this.buildingMeshIdleTemplates.size === 0) {
       this.stepLod1(this.camera.zoom); // the ditch's twin needs no building template
@@ -12400,6 +12463,8 @@ export class ThreeRenderer implements Renderer {
     }
     if (triggers.length === 0 && this.cutaway.size === 0 && this.buildingCuts.size === 0) {
       this.garrisonStationAt.clear();
+      this.garrisonStationLift.clear();
+      this.syncGarrisonFloors(new Set());
       return;
     }
     this.cutaway.step(triggers, this.frameDtMs(dtMs));
@@ -12463,7 +12528,8 @@ export class ThreeRenderer implements Renderer {
       if (root === undefined) continue;
       const cx = (ss.minX[b.s] + ss.maxX[b.s] + 1) / 2;
       const cz = (ss.minY[b.s] + ss.maxY[b.s] + 1) / 2;
-      const yCut = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz) + this.keptWallOf(b.s, root);
+      const top = this.topFloorOf(b.s, root);
+      const yCut = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz) + top.floor + top.kept;
       const yTop = this.roofYOf(b.s, root);
       if (yTop <= yCut) continue;
       const r = garrisonCutRadius(ss.minX[b.s], ss.minY[b.s], ss.maxX[b.s], ss.maxY[b.s]);
@@ -12481,7 +12547,12 @@ export class ThreeRenderer implements Renderer {
    */
   private placeGarrisonStations(): void {
     this.garrisonStationAt.clear();
-    if (this.buildingCuts.size === 0) return;
+    this.garrisonStationLift.clear();
+    const capped = new Set<number>();
+    if (this.buildingCuts.size === 0) {
+      this.syncGarrisonFloors(capped);
+      return;
+    }
     const st = this.sim.state;
     const ss = this.sim.structures;
     const n = this.snapshottedCount;
@@ -12501,6 +12572,56 @@ export class ThreeRenderer implements Renderer {
       rank.set(s, k + 1);
       const at = k % (pts.length / 2);
       this.garrisonStationAt.set(i, [pts[2 * at], pts[2 * at + 1]]);
+      const root = this.buildingMeshIdleEntities.get(s);
+      const lift = root === undefined ? 0 : this.topFloorOf(s, root).floor;
+      if (lift > 0) {
+        this.garrisonStationLift.set(i, lift);
+        if (root !== undefined && !this.topFloorOf(s, root).modelled) capped.add(s);
+      }
+    }
+    this.syncGarrisonFloors(capped);
+  }
+
+  /**
+   * Garrison floor caps: one slab under the troops of each building in `want` (cut, garrisoned above the ground, and its mesh has no
+   * slab at the top-floor height), covering the footprint inside the walls; gone the frame the building is uncut or empties. The
+   * colour is the type's section-cap tone (palette keys through `cutColorsFor`). Out of shadow casting and AO; the minimap hides the group.
+   */
+  private syncGarrisonFloors(want: ReadonlySet<number>): void {
+    for (const [s, mesh] of this.garrisonFloors) {
+      if (want.has(s) && mesh.userData.rlRoot === this.buildingMeshIdleEntities.get(s)) continue;
+      this.garrisonFloorGroup.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+      this.garrisonFloors.delete(s);
+    }
+    if (want.size === 0) return;
+    if (this.garrisonFloorGroup.parent === null) this.scene.add(this.garrisonFloorGroup);
+    const ss = this.sim.structures;
+    for (const s of want) {
+      if (this.garrisonFloors.has(s)) continue;
+      const root = this.buildingMeshIdleEntities.get(s);
+      if (root === undefined) continue;
+      const inset = GARRISON_FLOOR_INSET_TILES;
+      const w = ss.maxX[s] + 1 - ss.minX[s] - 2 * inset;
+      const d = ss.maxY[s] + 1 - ss.minY[s] - 2 * inset;
+      if (!(w > 0 && d > 0)) continue;
+      const cx = (ss.minX[s] + ss.maxX[s] + 1) / 2;
+      const cz = (ss.minY[s] + ss.maxY[s] + 1) / 2;
+      const type = this.sim.structureTypes[ss.typeIdx[s]];
+      const material = new THREE.MeshStandardMaterial({ color: cutColorsFor(type.color).cap, roughness: 1, metalness: 0 });
+      const thick = GARRISON_FLOOR_THICKNESS_TILES;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+      mesh.scale.set(w, thick, d);
+      const ground = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz);
+      // The slab's TOP face is the station height, so the figures' feet stand on it.
+      mesh.position.set(cx, ground + this.topFloorOf(s, root).floor - thick / 2, cz);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.userData.rlAoExempt = true;
+      mesh.userData.rlRoot = root;
+      this.garrisonFloorGroup.add(mesh);
+      this.garrisonFloors.set(s, mesh);
     }
   }
 
@@ -12548,6 +12669,14 @@ export class ThreeRenderer implements Renderer {
   private keptWallOf(s: number, root: THREE.Object3D): number {
     const known = this.keptWallByStructure.get(s);
     if (known !== undefined && known.root === root) return known.kept;
+    const { chunks, tri } = this.worldGeometryOf(root);
+    const kept = keptWallHeight(lowestSlabBottom(chunks, tri, root.position.y));
+    this.keptWallByStructure.set(s, { root, kept });
+    return kept;
+  }
+
+  /** A clone's meshes as world-space positions and a triangle list (for the slab measures). */
+  private worldGeometryOf(root: THREE.Object3D): { chunks: number[]; tri: number[] } {
     root.updateWorldMatrix(true, true);
     const chunks: number[] = [];
     const tri: number[] = [];
@@ -12565,9 +12694,24 @@ export class ThreeRenderer implements Renderer {
       if (idx !== null) for (let i = 0; i < idx.count; i++) tri.push(base + idx.getX(i));
       else for (let i = 0; i < pos.count; i++) tri.push(base + i);
     });
-    const kept = keptWallHeight(lowestSlabBottom(chunks, tri, root.position.y));
-    this.keptWallByStructure.set(s, { root, kept });
-    return kept;
+    return { chunks, tri };
+  }
+
+  /**
+   * Garrison roof cut: the TOP occupied floor of building `s` (`floors` from its structure type; the sim fires from there,
+   * `eyeLift`): `floor` is its height over the clone's ground and `kept` the wall a cut keeps above it. One floor: floor 0 and
+   * the unchanged `keptWallOf`. Memoised per clone, like the rim.
+   */
+  private topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number; modelled: boolean } {
+    const floors = this.sim.structureTypes[this.sim.structures.typeIdx[s]].floors;
+    if (floors <= 1) return { floor: 0, kept: this.keptWallOf(s, root), modelled: true };
+    const known = this.topFloorByStructure.get(s);
+    if (known !== undefined && known.root === root) return known;
+    const { chunks, tri } = this.worldGeometryOf(root);
+    const lv = topFloorLevel(chunks, tri, root.position.y, floors);
+    const e = { root, floor: lv.floor, kept: keptWallAbove(lv.floor, lv.ceiling), modelled: lv.modelled };
+    this.topFloorByStructure.set(s, e);
+    return e;
   }
 
   /** Building `s`'s drawn roof, world Y: its clone's bounds, read once (a standing building never moves). */
@@ -16237,7 +16381,7 @@ export class ThreeRenderer implements Renderer {
       // their own surface from it, so that both routes to the surface start
       // from the same two arrays. `surface.test.ts` pins that they agree.
       this.retained.elevationLevels,
-      (id) => this.buildingMeshIdleTemplates.has(id),
+      (id) => this.buildingMeshIdleTemplates.has(id) || this.isGateType(id),
       this.opts.terrainTones,
       this.opts.resolveColor,
       this.opts.background,
