@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "90547584d93c1db5822f82fea9e3771fd5c80b0c",
-  "blessedAt": "2026-11-21T23:55:12.730Z",
-  "reason": "PR 1707: Mortar Team uplift (lead-approved art, 21 Nov): the sandbox task force's mortar_team now draws the new crew and 60 mm mortar on beit_sahwan_outskirts",
+  "commit": "18dab17fd27d7da379fad323f9e231ba54cbb704",
+  "blessedAt": "2026-11-22T13:00:16.074Z",
+  "reason": "PR 1723 terrain2 ground (CC0 textures, height blend, anti-tile) on high/medium: the six ground-bearing scenarios move by design; all self-checks PASS on CI run 45013011049 (quiet 2.15, open-ground 5.72, vehicle 3.92, kitted 4.04, fogged 2.22, graded 2.29 meanAbs). relief/aftermath/rubble/ragdoll unchanged.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "3e8d83c571eb0e5c9857aa8ba00df2c1e29380ae149d9dddc912f70a500fd509"
+      "sha256": "6c17755481b593902d1eab2c02fea027dc6dca14d0ae21ab5ac52ac9ce8d42d1"
     },
     "open-ground": {
       "tick": 60,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "67b23e5fa8271cb77101d86cc08ffef56bb83ae0b22c788609da4f5ac2aaeb41"
+      "sha256": "95cdfca7d947376d84296c76c01b95bd36620393462c07b6f34acca6b44470c0"
     },
     "vehicle": {
       "tick": 140,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "c15da9c532d90a7c9b48edbc6a6d34e4c0eac39917ee10802d0658743a563e10"
+      "sha256": "a16d0f3afe0b036530704e6aa4e197a9c3d2cccd3d19164eebb6d4cd93785f69"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "a6c8d9de9b985c7311adc422d4839bca6a8fd4af8b945295f0918ab8bd4bfae1"
+      "sha256": "94ed841c5fd1d79e6c140317c4759088c74226496bb5449a31ed4b5135d07d5d"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "cb5ecc9c08392f3bdd4d7d50bf0c68389b319d2c6f7604e043ce626b22861207"
+      "sha256": "ff07964410f3e68162adebdbda791c0f0c9ece038d7a3c49ac2e9e659b61bb50"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "ed7e7477388b3877ec6ece4e7bd98da5678cec04bbc6938165a826ae81fbaa9d"
+      "sha256": "f830f95fb7eb6974aa8a15878bc00fd66f5673f1e7e94f9d61cd9f71c7979ed7"
     },
     "relief": {
       "tick": 500,
