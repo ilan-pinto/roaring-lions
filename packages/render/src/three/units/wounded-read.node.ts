@@ -12,7 +12,8 @@
  *
  * GH-1438 E14: the legacy file's per-material copy is now `liftWoundedMaterial` (the body `liftWoundedTemplate` ran per material, extracted so a
  * civilian's other tone and hue materials take the same floor). No GLSL and no maths moved, so this twin's term is unchanged; a civilian
- * look is a legacy copy carrying `rl-wounded-floor`, and the twin reads it exactly as it reads the template's own.
+ * look carries `rl-wounded-floor` (lifted IN PLACE as it is forged, `liftWoundedInPlace`: one material per look, the same key and
+ * patch as the copy), and the twin reads it exactly as it reads the template's own.
  *
  * Presentation only. Nothing here is read by the sim.
  */
