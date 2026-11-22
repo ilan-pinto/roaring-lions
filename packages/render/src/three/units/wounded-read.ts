@@ -148,28 +148,38 @@ export function liftWoundedTemplate(root: THREE.Object3D): THREE.Material[] {
     if (!std.isMeshStandardMaterial) return;
     let copy = made.get(src);
     if (!copy) {
-      copy = std.clone();
-      const baseKey = std.customProgramCacheKey();
-      copy.customProgramCacheKey = () => `${baseKey}|${PROGRAM_KEY}`;
-      // `Material.clone` does not copy `onBeforeCompile`, so the source's hook is chained, not lost: a
-      // KDF figure's wounded copy under rain still carries the rain rim (`rain-rim.ts`), and its
-      // program key already carries the rim's through `baseKey`.
-      const priorHook = std.onBeforeCompile;
-      copy.onBeforeCompile = (shader, renderer) => {
-        priorHook.call(std, shader, renderer);
-        shader.uniforms.uWoundedFloor = floorUniform;
-        shader.uniforms.uWoundedGateLo = gateLoUniform;
-        shader.uniforms.uWoundedGateHi = gateHiUniform;
-        shader.fragmentShader = patchWoundedFloor(shader.fragmentShader);
-      };
-      // The tuning harness (`wounded-read-captures.ts --sweep`) reaches the shared uniforms here.
-      copy.userData.rlWoundedUniforms = { floor: floorUniform, gateLo: gateLoUniform, gateHi: gateHiUniform };
+      copy = liftWoundedMaterial(std);
       made.set(src, copy);
-      live.add(new WeakRef(copy));
     }
     mesh.material = copy;
   });
   return [...made.values()];
+}
+
+/**
+ * One material's lifted copy: the floor, with the source's own hook chained (not lost). The unit `liftWoundedTemplate` applies per
+ * source material, and the one a civilian's EXTRA tone and hue materials go through too (`liftCivilianTintTable`): a wounded type's
+ * every drawn look needs the floor, not only the template's own middle one. The caller owns the copy's disposal.
+ */
+export function liftWoundedMaterial(std: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const copy = std.clone();
+  const baseKey = std.customProgramCacheKey();
+  copy.customProgramCacheKey = () => `${baseKey}|${PROGRAM_KEY}`;
+  // `Material.clone` does not copy `onBeforeCompile`, so the source's hook is chained, not lost: a
+  // KDF figure's wounded copy under rain still carries the rain rim (`rain-rim.ts`), and its
+  // program key already carries the rim's through `baseKey`.
+  const priorHook = std.onBeforeCompile;
+  copy.onBeforeCompile = (shader, renderer) => {
+    priorHook.call(std, shader, renderer);
+    shader.uniforms.uWoundedFloor = floorUniform;
+    shader.uniforms.uWoundedGateLo = gateLoUniform;
+    shader.uniforms.uWoundedGateHi = gateHiUniform;
+    shader.fragmentShader = patchWoundedFloor(shader.fragmentShader);
+  };
+  // The tuning harness (`wounded-read-captures.ts --sweep`) reaches the shared uniforms here.
+  copy.userData.rlWoundedUniforms = { floor: floorUniform, gateLo: gateLoUniform, gateHi: gateHiUniform };
+  live.add(new WeakRef(copy));
+  return copy;
 }
 
 /** The `wounded-read` debug layer's floor half: on (true) or today's look (false). Returns how many

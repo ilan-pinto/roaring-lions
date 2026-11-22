@@ -52,14 +52,18 @@ import { applyInfantryKit, INFANTRY_KIT_ENABLED, type InfantryKitTiers } from '.
 import { buildSquadRig, parseFigureExtras, splitClips, type FigureSpec, type SquadRig } from './squad-rig';
 import {
   applyCivilianTint,
+  liftCivilianTintTable,
   CIVILIAN_TINT_TONES,
   civilianTintAxis,
+  huedLook,
   type CivilianTintAxis,
   meshRoleOf,
   MIDDLE_TONE,
   tintedBase,
   type CivilianTintTable,
 } from './civilian-tint';
+import { CIVILIAN_HUE_STEPS, NEUTRAL_HUE } from './civilian-hue';
+import { liftWoundedMaterial, liftWoundedTemplate } from './wounded-read';
 
 /**
  * One loaded `art/meshes/<team_id>.glb`, kept as a clone source -- `root` is
@@ -181,26 +185,32 @@ export function buildMeshUnitTemplate(
   const unmapped = new Set<string>();
   const smuggled = new Set<string>();
   // GH-1438 E14: a civilian's skin and cloth tones, built once here and owned by the template (`units/civilian-tint.ts`).
-  const tintByRole = new Map<string, { axis: CivilianTintAxis; tones: THREE.Material[] }>();
+  const tintByRole = new Map<string, { axis: CivilianTintAxis; tones: THREE.Material[]; looks: THREE.Material[] }>();
   const tintOwned: THREE.Material[] = [];
-  /** The tones for `role`, cut from its pre-surface `base`; `middle` (the mesh's own material) is the middle one. */
+  /** The looks for `role`, cut from its pre-surface `base`: 5 luminance tones x 5 hue steps; `middle` (the mesh's own material) is
+   *  tone 2 at hue 2. */
   const addTones = (role: string, base: THREE.MeshStandardMaterial, middle: THREE.Material): void => {
     const axis = faction === 'civilian' ? civilianTintAxis(role) : null;
     if (axis === null || tintByRole.has(role)) return;
-    const tones: THREE.Material[] = [];
+    const looks: THREE.Material[] = [];
     for (let k = 0; k < CIVILIAN_TINT_TONES; k++) {
-      if (k === MIDDLE_TONE) {
-        tones.push(middle);
-        continue;
+      for (let h = 0; h < CIVILIAN_HUE_STEPS; h++) {
+        if (k === MIDDLE_TONE && h === NEUTRAL_HUE) {
+          looks.push(middle);
+          continue;
+        }
+        // Tinted BEFORE the surface pass, so the look keeps its class, rim and registry like any other base. The hue goes on the
+        // surface clone this look owns (one program for every hued material: `civilian-hue.ts`).
+        const tb = tintedBase(base, role, k);
+        const look = surfaceMaterialFor(tb, role, undefined, surfaces, figureRimFor(surfaces, faction));
+        huedLook(look as THREE.MeshStandardMaterial, role, h);
+        tintOwned.push(tb);
+        if (look !== tb) tintOwned.push(look);
+        looks.push(look);
       }
-      // Tinted BEFORE the surface pass, so the tone keeps its class, rim and registry like any other base.
-      const tb = tintedBase(base, role, k);
-      const tone = surfaceMaterialFor(tb, role, undefined, surfaces, figureRimFor(surfaces, faction));
-      tintOwned.push(tb);
-      if (tone !== tb) tintOwned.push(tone);
-      tones.push(tone);
     }
-    tintByRole.set(role, { axis, tones });
+    const tones = Array.from({ length: CIVILIAN_TINT_TONES }, (_, k) => looks[k * CIVILIAN_HUE_STEPS + NEUTRAL_HUE]);
+    tintByRole.set(role, { axis, tones, looks });
   };
 
   root.traverse((o) => {
@@ -371,6 +381,22 @@ export function instantiateMeshUnit(
 
   const squad = buildSquadRig(root, mixer, template.figures ?? [], template.figureClips ?? null);
   return { typeId, root, mixer, actions, currentClip: null, clipScale: template.clipScale, fades: new Map(), squad };
+}
+
+/**
+ * GH-707 / GH-1438 E14: a WOUNDED type's template with the albedo floor on EVERY material it can draw. `liftWoundedTemplate` lifts
+ * only the template's own meshes' (middle-look) materials; a civilian's other tone and hue materials are cut beside them
+ * (`civilianTint`), so they take the same lift here, or a figure whose tone is not the middle one would draw without the floor.
+ * Returns a template whose `materials` and `civilianTint` carry the copies, so `disposeMeshUnitTemplate` frees them.
+ */
+export function liftWoundedMeshTemplate(t: MeshUnitTemplate): MeshUnitTemplate {
+  return {
+    ...t,
+    materials: [...t.materials, ...liftWoundedTemplate(t.root)],
+    ...(t.civilianTint !== undefined
+      ? { civilianTint: liftCivilianTintTable(t.civilianTint, (m) => liftWoundedMaterial(m as THREE.MeshStandardMaterial)) }
+      : {}),
+  };
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   civilianTintMultiplier,
   civilianTones,
 } from './civilian-tint';
+import { NEUTRAL_HUE } from './civilian-hue';
 import { buildMeshUnitTemplate, disposeMeshUnitTemplate, instantiateMeshUnit, meshTemplateEnvMaterials } from './mesh-unit';
 import { EnvironmentRegistry } from '../environment';
 import { readFileSync } from 'node:fs';
@@ -44,7 +45,7 @@ function materialOf(root: THREE.Object3D, role: string): THREE.MeshStandardMater
 }
 
 /** The first id (from `from`) whose tones satisfy `want`. */
-function idWhere(want: (t: { skin: number; cloth: number; scarf: number }) => boolean, from = 0): number {
+function idWhere(want: (t: ReturnType<typeof civilianTones>) => boolean, from = 0): number {
   for (let id = from; id < from + 10_000; id++) if (want(civilianTones(id))) return id;
   throw new Error('no such id');
 }
@@ -132,7 +133,10 @@ describe('civilian tint (GH-1438 E14)', () => {
     for (const e of [ea, eb]) for (const role of ['boot', 'skin_shadow', 'wood']) expect(materialOf(e, role)).toBe(shipped.get(role));
 
     // The middle tones are the shipped figure, byte for byte.
-    const mid = idWhere((t) => t.skin === MIDDLE_TONE && t.cloth === MIDDLE_TONE && t.scarf === MIDDLE_TONE);
+    const mid = idWhere(
+      (t) =>
+        t.skin === MIDDLE_TONE && t.cloth === MIDDLE_TONE && t.scarf === MIDDLE_TONE && t.skinHue === NEUTRAL_HUE && t.clothHue === NEUTRAL_HUE && t.scarfHue === NEUTRAL_HUE
+    );
     const em = instantiateMeshUnit(template, 'civilians', mid).root;
     for (const role of shipped.keys()) expect(materialOf(em, role)).toBe(shipped.get(role));
 
