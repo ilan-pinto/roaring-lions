@@ -106,7 +106,7 @@ const living = (sim: Sim): number => {
 export interface TickRow { total: number; living: number; lifetime: number }
 
 /** Pass A: the clean total. Two clock reads a tick: `sim.tick()` and `rt.step()`. */
-export function passA(plan: Plan, gates: Gates, seed: number, extra = 0, ticks = RUN_TICKS): { rows: TickRow[]; simMs: number[]; missionMs: number[] } {
+export function passA(plan: Plan, gates: Gates, seed: number, extra = 0, ticks = RUN_TICKS): { rows: TickRow[]; simMs: number[]; missionMs: number[]; hash: number } {
   const w = buildWorld(plan, gates, seed, extra);
   const rows: TickRow[] = [];
   const simMs: number[] = [];
@@ -122,14 +122,14 @@ export function passA(plan: Plan, gates: Gates, seed: number, extra = 0, ticks =
     missionMs.push(c - b);
     rows.push({ total: c - a, living: living(w.sim), lifetime: w.sim.entityCount });
   }
-  return { rows, simMs, missionMs };
+  return { rows, simMs, missionMs, hash: w.sim.hash() };
 }
 
 export const SYSTEMS = ['detection', 'combat', 'selectTarget', 'movement', 'fieldCompute', 'fieldRepair', 'civilianFlight', 'missionStep'] as const;
 export type System = (typeof SYSTEMS)[number];
 
 /** Pass B: the same run with the systems wrapped. `selectTarget` is a subset of `combat`, `fieldCompute` a subset of `movement` and the civilian step's own `fieldCompute`; the report says so. */
-export function passB(plan: Plan, gates: Gates, seed: number, extra = 0, ticks = RUN_TICKS): { per: Record<System, number[]>; calls: Record<'selectTarget' | 'fieldCompute', number[]>; living: number[]; lifetime: number[] } {
+export function passB(plan: Plan, gates: Gates, seed: number, extra = 0, ticks = RUN_TICKS): { per: Record<System, number[]>; calls: Record<'selectTarget' | 'fieldCompute', number[]>; living: number[]; lifetime: number[]; hash: number } {
   const w = buildWorld(plan, gates, seed, extra);
   const acc = Object.fromEntries(SYSTEMS.map((s) => [s, 0])) as Record<System, number>;
   const cnt = { selectTarget: 0, fieldCompute: 0 };
@@ -185,7 +185,7 @@ export function passB(plan: Plan, gates: Gates, seed: number, extra = 0, ticks =
   } finally {
     fieldProto.compute = origCompute;
   }
-  return { per, calls, living: liv, lifetime: life };
+  return { per, calls, living: liv, lifetime: life, hash: w.sim.hash() };
 }
 
 export const pct = (xs: readonly number[], p: number): number => {
@@ -211,7 +211,10 @@ async function main(): Promise<void> {
       const b = passB(plan, gates, seed, extra);
       rec.push({ plan, gates, extra, seed, a, b });
       const peak = Math.max(...a.rows.map((r) => r.living));
-      console.log(`${plan} ${gates} +${extra} seed ${seed}: A p50 ${pct(a.rows.map((r) => r.total), 50).toFixed(2)} p95 ${pct(a.rows.map((r) => r.total), 95).toFixed(2)} worst ${Math.max(...a.rows.map((r) => r.total)).toFixed(2)} ms, peak living ${peak}, lifetime ${a.rows[a.rows.length - 1]?.lifetime}`);
+      const totals = a.rows.map((r) => r.total);
+      const worstAt = totals.indexOf(Math.max(...totals));
+      const at2s = 2 * TICKS_PER_SECOND;
+      console.log(`${plan} ${gates} +${extra} seed ${seed}: A p50 ${pct(totals, 50).toFixed(2)} p95 ${pct(totals, 95).toFixed(2)} worst ${(totals[worstAt] ?? NaN).toFixed(2)} ms at tick ${worstAt}, 2 s tick ${(totals[at2s] ?? NaN).toFixed(2)} ms with ${b.calls.fieldCompute[at2s]} field computes, peak living ${peak}, lifetime ${a.rows[a.rows.length - 1]?.lifetime}`);
     }
     writeFileSync(join(out, `${plan}-${gates}-x${extra}.json`), JSON.stringify(rec));
   }

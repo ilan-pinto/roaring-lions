@@ -24,11 +24,12 @@ describe('the Breach pilot crowd tick budget (civilian-drama E9)', () => {
     expect(shut - open).toBe(2);
   });
 
-  it('timing the systems does not change the simulation: the same seed has the same living and lifetime counts in the clean pass and the wrapped pass, tick for tick', () => {
+  it('timing the systems does not change the simulation: the same seed has the same living and lifetime counts in the clean pass and the wrapped pass, tick for tick, and the same final state hash', () => {
     const a = passA('passive', 'shut', 11, 0, 300);
     const b = passB('passive', 'shut', 11, 0, 300);
     expect(a.rows.map((r) => r.living)).toEqual(b.living);
     expect(a.rows.map((r) => r.lifetime)).toEqual(b.lifetime);
+    expect(b.hash).toBe(a.hash);
   });
 
   it('the wrappers measure: detection costs something on every run, and the 2 s order tick computes the flow fields the design counts (dozens at once)', () => {
