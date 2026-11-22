@@ -61,6 +61,9 @@ interface Private {
   meshUnitEntities: Map<number, MeshUnitEntity>;
   buildingMeshIdleTemplates: Map<string, BuildingMeshTemplate>;
   garrisonStationAt: Map<number, [number, number]>;
+  cutVolumes: { yCut: number; yTop: number }[];
+  garrisonFloors: Map<number, THREE.Mesh>;
+  garrisonFloorGroup: THREE.Group;
   fog: Uint8Array;
   updateBuildingMeshes(): void;
   updateCutaway(alpha: number, dtMs: number): void;
@@ -70,7 +73,7 @@ interface Private {
 const W = 16;
 const TEAM = 'demo_squad';
 
-async function setUp(side: number) {
+async function setUp(side: number, floors = 1) {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const type: UnitTypeJson = {
     id: TEAM,
@@ -79,7 +82,7 @@ async function setUp(side: number) {
     mobility: { speed_tiles_s: 0.9 },
     sensors: { optics: 1, sight_tiles: 9, signature: 0.6 },
   };
-  const house = sim.addStructureType({ id: 'house', hp_per_tile: 200, height_px: 22, color: 'limestone.3', garrison_slots: 4 });
+  const house = sim.addStructureType({ id: 'house', hp_per_tile: 200, height_px: 22, color: 'limestone.3', garrison_slots: 4, floors });
   const s = sim.addStructure(house, [5 * W + 5, 5 * W + 6, 6 * W + 5, 6 * W + 6]);
   const id = sim.spawn(sim.addUnitType(type), side, fx.from(6), fx.from(6));
   sim.state.garrisonedIn[id] = s;
@@ -105,7 +108,7 @@ async function setUp(side: number) {
     priv.updateMeshUnits(1, 10);
     return priv.meshUnitEntities.get(id)!.root.position;
   };
-  return { renderer, priv, id, frames };
+  return { renderer, priv, id, frames, sim };
 }
 
 describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
@@ -134,4 +137,79 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
     expect([p.x, p.z]).toEqual(station);
     expect([p.x, p.z]).not.toEqual([6, 6]);
   }, 60_000);
+
+  // The garrison roof cut: the cut and the figures stand on the TOP floor, where the sim fires from (`eyeLift` = floors - 1).
+  // The fixture's house is a plain 6-tile box (no interior slab), so the top floor is (floors - 1) / floors of its roof deck.
+  // Falsify: make `topFloorOf` return floor 0 for every building and the 2- and 3-floor rows go red.
+  const rows = async (floors: number) => {
+    const { renderer, priv, frames, sim } = await setUp(0, floors);
+    const p = frames(30);
+    expect(renderer.cutawayCount()).toBe(1);
+    const volumes = priv.cutVolumes;
+    expect(volumes.length).toBe(1);
+    const ground = 0;
+    return { figureY: p.y - ground, yCut: volumes[0].yCut, yTop: volumes[0].yTop, sim };
+  };
+  it('floors 1: the figure on the ground, the cut at the rim as before', async () => {
+    const r = await rows(1);
+    expect(r.figureY).toBeCloseTo(0, 5);
+    expect(r.yCut).toBeLessThan(1.2);
+  }, 60_000);
+  it('floors 2 and 3: the figure stands (floors - 1) / floors up the building, and the cut sits above that floor and under the roof', async () => {
+    const one = await rows(1);
+    const two = await rows(2);
+    const three = await rows(3);
+    expect(two.figureY).toBeGreaterThan(0.5);
+    expect(three.figureY).toBeGreaterThan(two.figureY);
+    expect(three.figureY / two.figureY).toBeCloseTo((2 / 3) / (1 / 2), 1);
+    for (const r of [two, three]) {
+      expect(r.yCut).toBeGreaterThan(r.figureY);
+      expect(r.yCut).toBeLessThan(r.yTop);
+    }
+    expect(three.yCut).toBeGreaterThanOrEqual(two.yCut); // the fixture's roof is only 2 t up, so both press against it
+    expect(two.yCut).toBeGreaterThan(one.yCut);
+  }, 120_000);
+
+  // The garrison floor cap: a slab at the station height under the troops where the mesh models no floor there.
+  // Falsify: never add to `capped` in `placeGarrisonStations` (or force `modelled` true) and the 2- and 3-floor rows go red.
+  const floorTop = (m: THREE.Mesh): number => m.position.y + m.scale.y / 2;
+  it('floors 2 and 3: a floor cap stands at the figure\'s feet; floors 1 has none', async () => {
+    for (const floors of [2, 3]) {
+      const { priv, id, frames } = await setUp(0, floors);
+      const p = frames(30);
+      expect(priv.garrisonFloors.size, `floors ${floors}`).toBe(1);
+      const cap = [...priv.garrisonFloors.values()][0];
+      expect(floorTop(cap)).toBeCloseTo(p.y, 5);
+      // Out of the shadow pass and the AO pre-pass, and drawn in the group the minimap photograph hides.
+      expect(cap.castShadow).toBe(false);
+      expect(cap.userData.rlAoExempt).toBe(true);
+      expect(cap.parent).toBe(priv.garrisonFloorGroup);
+      expect(priv.meshUnitEntities.get(id)!.root.position.y).toBeGreaterThan(0.5);
+      // the cap covers the whole station grid: footprint [5, 7] x [5, 7], so it spans more than the stations' inset box
+      expect(cap.scale.x).toBeGreaterThan(1);
+      expect(cap.scale.z).toBeGreaterThan(1);
+    }
+    const one = await setUp(0, 1);
+    one.frames(30);
+    expect(one.priv.garrisonFloors.size).toBe(0);
+  }, 120_000);
+  it('an uncut building has no floor cap: a fogged enemy garrison, and the cap goes when the cut closes', async () => {
+    const fogged = await setUp(1, 3);
+    fogged.frames(30);
+    expect(fogged.renderer.cutawayCount()).toBe(0);
+    expect(fogged.priv.garrisonFloors.size).toBe(0);
+    const own = await setUp(0, 3);
+    own.frames(30);
+    expect(own.priv.garrisonFloors.size).toBe(1);
+    // The closed cap leaves the scene and frees its GPU geometry and material (one would leak per cut toggle otherwise).
+    const cap = [...own.priv.garrisonFloors.values()][0];
+    const freed: string[] = [];
+    cap.geometry.addEventListener('dispose', () => freed.push('geometry'));
+    (cap.material as THREE.Material).addEventListener('dispose', () => freed.push('material'));
+    own.sim.state.garrisonedIn[own.id] = -1;
+    own.frames(120);
+    expect(own.priv.garrisonFloors.size).toBe(0);
+    expect(own.priv.garrisonFloorGroup.children.length).toBe(0);
+    expect(freed.sort()).toEqual(['geometry', 'material']);
+  }, 120_000);
 });

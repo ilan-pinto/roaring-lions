@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CUT_RIM_JITTER_TILES, CUT_RIM_WALL_TILES } from './building-cutaway';
-import { CUT_RIM_MARGIN_TILES, keptWallHeight, lowestSlabBottom } from './cut-rim';
+import { CUT_RIM_MARGIN_TILES, keptWallAbove, keptWallHeight, lowestSlabBottom, topFloorLevel } from './cut-rim';
 
 /** A quad (two triangles) at height y over [0, w] x [0, d], facing down (ny < 0) or up. */
 function slab(y: number, w: number, d: number, down: boolean): number[] {
@@ -55,5 +55,36 @@ describe('keptWallHeight: min(0.9 t, lowest slab - margin)', () => {
   });
   it('never under 0.2 t', () => {
     expect(keptWallHeight(0.3)).toBe(0.2);
+  });
+});
+
+describe('topFloorLevel: where the top occupied floor stands (the garrison roof cut)', () => {
+  /** A two-storey house: floor slab 1.60-1.68, roof deck 2.96-3.08, a ridge to 4.2. */
+  const house = [...slab(1.6, 4, 4, true), ...slab(1.68, 4, 4, false), ...slab(2.96, 4, 4, true), ...slab(3.08, 4, 4, false), ...slab(4.2, 0.1, 0.1, false)];
+  it('one floor: the ground, nothing lifted', () => {
+    expect(topFloorLevel(house, null, 0, 1).floor).toBe(0);
+  });
+  it('two floors: the upper face of the first interior slab, with the roof deck as the ceiling', () => {
+    const lv = topFloorLevel(house, null, 0, 2);
+    expect(lv.floor).toBeCloseTo(1.68, 1);
+    expect(lv.ceiling).toBeCloseTo(2.96, 1);
+    expect(keptWallAbove(lv.floor, lv.ceiling)).toBeCloseTo(0.9, 5);
+  });
+  it('three floors on a mesh that models only its roof deck: two thirds of the way up it', () => {
+    const apartment = [...slab(6.48, 5, 5, true), ...slab(6.52, 5, 5, false), ...slab(7.7, 0.1, 0.1, false)];
+    const lv = topFloorLevel(apartment, null, 0, 3);
+    expect(lv.floor).toBeCloseTo((2 / 3) * 6.48, 1);
+    expect(lv.floor).toBeGreaterThan(topFloorLevel(apartment, null, 0, 2).floor);
+  });
+  it('a lone roof deck is not an interior floor', () => {
+    expect(topFloorLevel(slab(1.28, 4, 4, false).concat(slab(1.4, 0.1, 0.1, false)), null, 0, 2).floor).toBeCloseTo(0.64, 1);
+  });
+  it('the kept wall above a floor stays under the next slab', () => {
+    expect(keptWallAbove(1.68, 2.3)).toBeCloseTo(2.3 - 1.68 - CUT_RIM_MARGIN_TILES, 5);
+  });
+  it('modelled: true where the mesh has a slab at the top floor (the house), false on the fallback (the apartment deck, a lone roof)', () => {
+    expect(topFloorLevel(house, null, 0, 2).modelled).toBe(true);
+    expect(topFloorLevel([...slab(6.48, 5, 5, true), ...slab(6.52, 5, 5, false)], null, 0, 3).modelled).toBe(false);
+    expect(topFloorLevel(house, null, 0, 1).modelled).toBe(true);
   });
 });
