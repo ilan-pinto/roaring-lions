@@ -463,6 +463,8 @@ export interface HudDeps {
   /** K-13: a free-play sandbox, not a mission -- the leave confirm words
    *  itself for it. Absent means a mission. */
   freePlay?: boolean;
+  /** GH-1393: this mission was resumed from a save, which a leave keeps (the confirm says so). */
+  resumed?: boolean;
   /** A room's exit (N1b final fix wave, M-1): the leave control's tooltip
    *  and what its click runs, in place of the HUD's own leave confirm. The
    *  battlefield passes the pause menu's own confirmed Surrender (or Quit,
@@ -872,7 +874,7 @@ export class Hud {
     // walk selects on would make a restyle silently break the walk.
     leaveBtn.className = 'rl-strip__link rl-hud__leave';
     leaveBtn.innerHTML = symbolLabel('leave', t('hud.leave.link')); // GH-261: line of departure
-    const leaveText = leaveCopy(deps.freePlay === true);
+    const leaveText = leaveCopy(deps.freePlay === true, deps.resumed === true);
     const exit = deps.exit;
     leaveBtn.title = exit ? exit.tip() : leaveText.tip;
     if (exit) {
@@ -1612,11 +1614,14 @@ export class Hud {
     }
   }
 
-  /** Take back a line this caller posted (`note`, same text and tone, untiered): the promise it made is over (an armed
-   *  formation spent or put down). A no-op when it has already left the feed or never reached it. */
-  retireNote(html: string, tone: Tone = 'live'): void {
-    const id = this.feedModel.idOf(`${tone}||${html}`);
-    if (id >= 0) this.dropFeedRow(id);
+  /** Take back a line this caller posted (`note`, same text, tone and tier): the promise it made is over (an armed
+   *  formation spent or put down), or a newer line says it better (civilian drama E4: "clear (17)" supersedes
+   *  "clear (12)", `CivilianFeed`). A no-op when it has already left the feed or never reached it. `fade: false`
+   *  removes the row at once, for a caller about to post its successor: a fading row still holds one of the
+   *  `FEED_LINES` slots for its 120 ms, so the successor's `note` would push the oldest live line off the end. */
+  retireNote(html: string, tone: Tone = 'live', opts: { tier?: AlertTier; fade?: boolean } = {}): void {
+    const id = this.feedModel.idOf(`${tone}|${opts.tier ?? ''}|${html}`);
+    if (id >= 0) this.dropFeedRow(id, opts.fade ?? true);
   }
 
   /** A feed line leaves: off the model (nothing merges into it any more), off

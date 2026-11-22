@@ -438,6 +438,11 @@ export const BUILDING_MESHES: Readonly<
   militia_firing_position: { idle: 'buildings/militia_firing_position.glb', wreck: 'buildings/militia_firing_position_wreck.glb' },
   militia_observation_post: { idle: 'buildings/militia_observation_post.glb', wreck: 'buildings/militia_observation_post_wreck.glb' },
   militia_weapons_workshop: { idle: 'buildings/militia_weapons_workshop.glb', wreck: 'buildings/militia_weapons_workshop_wreck.glb' },
+  // GH-1438 E2: the compound gate, one GLB per orientation (buildings never rotate at runtime; the lead's Q8 ruling, two
+  // types). STAGED: the art is a separate change, so neither pair is on disk yet (`STAGED_MESH_FILES`), and a gate draws
+  // `gate-mesh.ts`'s proxy leaves, with a console.error naming the file, until its idle GLB loads.
+  compound_gate: { idle: 'buildings/compound_gate.glb', wreck: 'buildings/compound_gate_wreck.glb' },
+  compound_gate_ns: { idle: 'buildings/compound_gate_ns.glb', wreck: 'buildings/compound_gate_ns_wreck.glb' },
 };
 
 /** Decor: seven families, three variants each, keyed `<family>_<variant>` --
@@ -579,6 +584,19 @@ export const RETIRED_MESH_FILES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * GH-1438 E2: files the catalogue CLAIMS whose art is not on disk yet, each naming the change that lands it. A named
+ * exemption from "claims nothing that is not on disk", never a blanket skip: `mesh-catalogue.test.ts` fails the day
+ * one of these files appears (delete its entry then, and the claim is held to the disk like every other), and fails
+ * on an entry the catalogue does not claim. The renderer survives a missing one: the type draws a proxy and says so.
+ */
+export const STAGED_MESH_FILES: Readonly<Record<string, string>> = {
+  'buildings/compound_gate.glb': 'compound_gate (GH-1438 E2, art in a separate change)',
+  'buildings/compound_gate_wreck.glb': 'compound_gate (GH-1438 E2, art in a separate change)',
+  'buildings/compound_gate_ns.glb': 'compound_gate_ns (GH-1438 E2, art in a separate change)',
+  'buildings/compound_gate_ns_wreck.glb': 'compound_gate_ns (GH-1438 E2, art in a separate change)',
+};
+
+/**
  * Art that has landed AHEAD of the type that will draw it -- the opposite
  * of retirement. Two batches hold files here today (the GH-277 field works
  * and the forward camp now live in `BUILDING_MESHES`): GH-298's four officers
@@ -695,6 +713,9 @@ export function hasUnitMesh(typeId: string): boolean {
  */
 export interface MeshPlan {
   readonly rigged: ReadonlySet<string>;
+  /** GH-1438 E14: the mission's `civilians.figures`. `adults` leaves `CHILD_FIGURE_FILES` out of every rigged type's
+   *  variant list (today the `civilians` type's child), so the rotation `pickMeshVariant` draws runs over adults alone. */
+  readonly civilianFigures: CivilianFigures;
   readonly vehicles: ReadonlySet<string>;
   readonly buildings: ReadonlySet<string>;
   readonly decor: ReadonlySet<DecorFamilyName>;
@@ -706,12 +727,14 @@ export interface MeshPlan {
 export function meshPlanFor(
   map: ParsedMap,
   roster: ReadonlySet<string>,
-  extraStructures: readonly string[] = []
+  extraStructures: readonly string[] = [],
+  civilianFigures: CivilianFigures = 'all'
 ): MeshPlan {
   const structureTypes = new Set(map.structures.map((b) => b.type));
   for (const id of extraStructures) structureTypes.add(id);
   return {
     rigged: new Set([...roster].filter((id) => id in RIGGED_UNIT_MESHES)),
+    civilianFigures,
     vehicles: new Set([...roster].filter((id) => id in VEHICLE_UNIT_MESHES)),
     buildings: new Set([...structureTypes].filter((id) => id in BUILDING_MESHES)),
     decor: decorFamiliesFor(map),
@@ -742,11 +765,35 @@ export interface MeshManifest {
   readonly backdrop: string | null;
 }
 
+/** GH-1438 E14: which civilian figures a mission draws (`civilians.figures` in mission.schema.json). */
+export type CivilianFigures = 'all' | 'adults';
+
+/** GH-1438 E14: a mission's `civilians.figures`, read in ONE place (`main.ts` hands the result to `meshPlanFor` and to
+ *  the late load). Absent mission, absent block or absent field: `all`. Structural, so this module stays off `@lions/sim`. */
+export function civilianFiguresOf(
+  mission: { readonly civilians?: { readonly figures?: CivilianFigures } } | undefined
+): CivilianFigures {
+  return mission?.civilians?.figures ?? 'all';
+}
+
+/** GH-1438 E14 (D18, Option A, adopted: "no child figure among people under aimed fire"; proposal N8, not adopted,
+ *  would extend it to people led away or carried off): the child figures. A file here that is in no rigged entry
+ *  would make `adults` a silent no-op, which `mesh-catalogue.test.ts` refuses. */
+export const CHILD_FIGURE_FILES: ReadonlySet<string> = new Set(['civilians/civilian_child.glb']);
+
+/** A rigged type's GLB files, in variant order, under a mission's `civilians.figures`: every file, or with
+ *  `adults` every file but the child figures. The ONE place the filter is applied, so the boot load and a late load
+ *  (`main.ts`'s `ensureUnitMesh`) cannot disagree on which figures a civilian draws. */
+export function riggedUnitFiles(id: string, figures: CivilianFigures): readonly string[] {
+  const files = RIGGED_UNIT_MESHES[id].files;
+  return figures === 'adults' ? files.filter((f) => !CHILD_FIGURE_FILES.has(f)) : files;
+}
+
 export function meshManifestFor(plan: MeshPlan): MeshManifest {
   return {
     rigged: [...plan.rigged].map((id) => ({
       id,
-      urls: RIGGED_UNIT_MESHES[id].files.map(meshUrl),
+      urls: riggedUnitFiles(id, plan.civilianFigures).map(meshUrl),
       faction: RIGGED_UNIT_MESHES[id].faction,
     })),
     vehicles: [...plan.vehicles].map((id) => ({ id, url: meshUrl(VEHICLE_UNIT_MESHES[id]) })),

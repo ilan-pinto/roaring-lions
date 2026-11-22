@@ -136,8 +136,23 @@ describe('mesh roster precondition (every unit and structure has its mesh on dis
     expect(bad, 'rigged GLBs with neither down nor wreck').toEqual([]);
   });
 
+  // GH-1438 E2: the compound gate's art is a separate change (the lead builds it), and the renderer draws proxy leaves
+  // beside a console.error until then. NAMED, never a blanket skip, and a literal list (this spec imports nothing from
+  // the code under test). The next spec fails the day a staged type's GLB lands: delete its entry then.
+  const STAGED_STRUCTURE_ART = ['compound_gate', 'compound_gate_ns'];
+
+  it('stages only structure types that exist and whose art is still absent (demotion)', () => {
+    expect(STAGED_STRUCTURE_ART.filter((t) => !structures.includes(t))).toEqual([]);
+    const landed = STAGED_STRUCTURE_ART.flatMap((t) => [`${t}.glb`, `${t}_wreck.glb`])
+      .map((f) => path.join(MESHES, 'buildings', f))
+      .filter((f) => existsSync(f))
+      .map(rel);
+    expect(landed, 'staged art has landed: remove it from STAGED_STRUCTURE_ART').toEqual([]);
+  });
+
   it('every structure type has a building GLB and a _wreck GLB', () => {
     const missing = structures
+      .filter((t) => !STAGED_STRUCTURE_ART.includes(t))
       .flatMap((t) =>
         [`${t}.glb`, `${t}_wreck.glb`]
           .map((f) => path.join(MESHES, 'buildings', f))

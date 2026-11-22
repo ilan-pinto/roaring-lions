@@ -139,11 +139,17 @@ export const RADIUS_BY_TYPE: Readonly<Record<string, number>> = {
   // 0.55 -> 0.56, its No.3 now holding his carbine forward at low ready.
   // The Meshy pilot (GH-746, 9 Nov): inf_squad 0.67 -> 0.64, from a fresh `tools/src/perf/unit-footprints.ts` run on
   // the skinned figure (footprint 0.553 tile, x1.15 = 0.636).
-  inf_squad: 0.64, mortar_team: 0.56, sniper_team: 0.62, sarim_rifles: 0.7,
+  // The Mortar + Spike uplift (20 Nov 2026): mortar_team 0.56 -> 0.5, from a fresh `tools/src/perf/unit-footprints.ts` run on
+  // the three skinned men kneeling round the 60 mm tube (footprint 0.430 tile, x1.15 = 0.495).
+  inf_squad: 0.64, mortar_team: 0.5, sniper_team: 0.62, sarim_rifles: 0.7,
   // `at_team` 0.5 since the Meshy Spike landed (A3.1 stage 2, 2026-10-05): a 1.2 m
   // canister reaching further forward of the kneeling gunner than the 1.16 m kit tube;
   // 0.51 since spike-walk (6 Oct), the gunner standing with it carried across his chest.
-  at_team: 0.51, demo_squad: 0.45, yahalom_squad: 0.57, breach_team: 0.45, militia_cell: 0.45,
+  // GH-826 unit 1 (13 Nov 2026): demo_squad 0.45 -> 0.46, from a fresh `tools/src/perf/unit-footprints.ts` run on the skinned
+  // Meshy body (footprint 0.397 tile, x1.15 = 0.457).
+  // GH-826 unit "Yahalom" (17 Nov 2026): yahalom_squad 0.57 -> 0.45, from a fresh `tools/src/perf/unit-footprints.ts` run on
+  // the skinned Meshy body (footprint 0.376 tile, x1.15 = 0.432, the foot class's 0.45 over it): the 1.45 m mast is gone.
+  at_team: 0.51, demo_squad: 0.46, yahalom_squad: 0.45, breach_team: 0.45, militia_cell: 0.45,
   // `atgm_cell` reads 0.49 since its Meshy mesh landed (B3, 2026-09-30): the same
   // rear-shin-back kneel as `recoilless_team` below, two figures wide.
   // ...and 0.5 since the Meshy ATGM post (A3.1 stage 2, 2026-10-05), its four legs wider than kit's three.

@@ -67,8 +67,22 @@ const EYE_OPEN_DEFECT: Readonly<Record<string, string>> = {
   // (inf_squad f2 moveFire left on 9 Nov, round 3: a rest carry walks its moveFire upright, the eye 0.069-0.087 over the bore)
 };
 
+/**
+ * The 60 mm crew (the Mortar + Spike uplift, 20 Nov 2026; `MotionTeam.mortar`): the hold owns their carbines on the walk
+ * only. In idle, fire and pinned their fists are on the mortar and the rounds and the carbines hang on their slings; the
+ * gunner's fists are on the carried tube on the walk too. Those holds are `mesh_hand_holds.test.ts`'s OBJECT_HOLDS. Per
+ * figure, the clips in which his carbine is in his hands (literals): none for the gunner.
+ */
+const CARBINE_IN_HAND: Readonly<Record<string, readonly string[]>> = {
+  mtr_crew0: [],
+  mtr_crew1: ['move', 'moveFire'],
+  mtr_no3: ['move', 'moveFire'],
+};
+
 const HELD = Object.entries(MOTION_TEAMS).flatMap(([team, spec]) =>
-  spec.figures.filter((f) => f.weapon).map((f) => ({ team, prefix: f.prefix, kind: f.weapon!, kneels: !!f.kneels }))
+  spec.figures
+    .filter((f) => f.weapon && !(spec.mortar && CARBINE_IN_HAND[f.prefix]?.length === 0))
+    .map((f) => ({ team, prefix: f.prefix, kind: f.weapon!, kneels: !!f.kneels, only: spec.mortar ? CARBINE_IN_HAND[f.prefix] : undefined }))
 );
 
 describe('the hold can fail on a fused (Meshy) hand', () => {
@@ -96,15 +110,19 @@ describe('the hold: hands on the weapon, eye over the bore', () => {
     // the Zikit's rifleman; GH-707 P2 (22 Oct): + 2, the medics' carbines;
     // GH-709 phase 3 (22 Oct) the Chomet grenadier squad, 3: two launchers and a
     // carbine, all `rifle`-kind holds; and GH-709 Phase 7 the Zaron team's leader.
-    expect(HELD).toHaveLength(22);
+    // GH-826 unit 1 (13 Nov 2026): + 1, demo_a, the Combat Engineer who used to hold nothing.
+    // GH-826 unit "Yahalom" (17 Nov 2026): + 1, yah_a, the detector bearer who used to hold a pole.
+    // The Mortar + Spike uplift (20 Nov 2026): + 1, the assistant gunner, whose carbine is in his hands on the walk (the
+    // bearer, the old No.3, was here already; the gunner carries the tube, CARBINE_IN_HAND).
+    expect(HELD).toHaveLength(25);
   });
 
   for (const h of HELD) {
     // A tube keeps the importer's own carry in idle/move (apply-hold.ts), so
     // only its aimed clips are the hold's.
-    const aimed = ['fire', 'moveFire', ...(h.kneels ? ['kneel'] : [])];
-    // ...except the Spike, whose carry is the hold's too (apply-hold.ts).
-    const ready = h.kind === 'rifle' || h.kind === 'spike' ? ['idle', 'move'] : [];
+    const aimed = h.only ? [] : ['fire', 'moveFire', ...(h.kneels ? ['kneel'] : [])];
+    // ...except the Spike, whose carry is the hold's too (apply-hold.ts). A mortar crewman: his carbine at low ready on the walk.
+    const ready = h.only ?? (h.kind === 'rifle' || h.kind === 'spike' ? ['idle', 'move'] : []);
     const eyeClips = h.kind === 'manpad' ? [] : aimed; // a MANPAD aims 35 deg up: no cheek weld
     for (const clip of [...ready, ...aimed]) {
       // One measurement per clip, both gates read from it.

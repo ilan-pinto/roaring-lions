@@ -1,0 +1,21 @@
+{
+  "version": "next",
+  "units": [],
+  "rules": [
+    "The system's increase contrast setting now brightens dim text and the borders of panels.",
+    "The debrief and the unit card now say when a loss was caught in a blast, a called strike or a collapse, bled out, or went down with its carrier.",
+    "When the debrief lists several nameless crews of one type, it now tallies what killed them.",
+    "A mission you saved or paused in an earlier version now starts over instead of resuming.",
+    "Bir Tarsha V: the block commander now falls back to a post on the east lane instead of leaving the map, so the optional objective to take him is within reach.",
+    "Bir Tarsha II: the mission clock is now fifteen minutes.",
+    "The Mortar Team has new figures: they kneel at the mortar, drop each round down the tube, pass the next one along and carry the mortar on the march."
+  ],
+  "fixes": [
+    "Troops in a tall building now show on its top floor, where they fire from.",
+    "On a short window, the end-of-mission report can now be scrolled with the keyboard.",
+    "A unit a mission takes off the field by script no longer counts as lost and stays in your brigade.",
+    "At dusk, the faint team ring under each unit is now brighter, so friend and foe are easier to tell apart.",
+    "The Versus screen's description of the computer opponent no longer says it builds nothing.",
+    "Moving your progress into your account no longer fails when other devices keep syncing at the same moment."
+  ]
+}

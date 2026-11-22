@@ -9,7 +9,8 @@ import { ACCOUNT_KEY, emptyAccount } from './brigade-account';
 import { parseWorld } from './campaign';
 import { LEDGER_KEY } from './main-keys';
 import { memoryLedgerStore, type LedgerStore } from './ledger-store';
-import { settleVictory, worldMissionIds } from './roar-earn';
+import { worldMissionIds } from './roar-earn';
+import { settleVictory } from './victory-settle';
 import { ROAR_KEY } from './roar-wallet';
 
 const world = parseWorld(worldJson);
@@ -29,6 +30,14 @@ describe('settle_victory_is_one_write', () => {
   it('writes the bytes it wrote before recordVictory, and answers the same', () => {
     const store = memoryLedgerStore();
     const settled = run(store);
+    expect(Object.fromEntries([...store.map.entries()].sort())).toEqual(GOLDEN_BYTES);
+    expect(JSON.stringify(settled)).toBe(GOLDEN_SETTLE);
+  });
+
+  it('GH-1680 C0: the guest store ignores the credit facts: the same bytes and the same answer', () => {
+    const store = memoryLedgerStore();
+    const credit = { result: 'victory' as const, carryingComplete: 2, fielded: 9, lost: 3, roe: 87, failBelow: 40 };
+    const settled = settleVictory(store, { ledger, account: { ...emptyAccount(), balance: 7 }, win: { missionId: first, stars: 2, ledger }, world, at: 1234, start: null, credit });
     expect(Object.fromEntries([...store.map.entries()].sort())).toEqual(GOLDEN_BYTES);
     expect(JSON.stringify(settled)).toBe(GOLDEN_SETTLE);
   });

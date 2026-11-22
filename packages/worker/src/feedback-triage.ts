@@ -19,6 +19,7 @@ import type { D1Like, Env } from './d1';
 import { feedbackRef, FEEDBACK_CATEGORIES, TEXT_MAX } from './feedback-meta';
 import { buildIssueLink, type IssueLink } from './feedback-issue';
 import { feedbackOpen } from './feedback-ingest';
+import { RETENTION_MS } from './retention';
 
 export const FEEDBACK_STATUSES = ['new', 'triaged', 'filed', 'dismissed'] as const;
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
@@ -400,36 +401,45 @@ export async function handleFeedbackApi(req: Request, env: Env, url: URL, now: n
  *  the contact and the ids that tie the note to a person (player, session, tester) go;
  *  the note and context stay. A report of a player's chat is the exception: the whole row goes.
  *  Run daily by the Cron Trigger in wrangler.jsonc. Returns rows purged. */
-export const RETENTION_MS = 180 * 86_400_000;
-/** Slices of 100 notes a run: 1,000 notes a day at one D1 query each (GH-1432). */
-export const PURGE_EXPIRED_BATCHES = 10;
-/** One slice is ONE D1 query (a `batch()`), so a run costs at most `maxBatches` of the Free plan's 50 per invocation (GH-1432).
+export { RETENTION_MS } from './retention';
+/** Notes a slice, and slices a run: still 1,000 notes a day, twice the 500 a day feedback ingest admits (`feedback-ingest.ts`). */
+export const PURGE_EXPIRED_SLICE = 500;
+export const PURGE_EXPIRED_BATCHES = 2;
+/** One slice is ONE `batch()` of `PURGE_EXPIRED_STATEMENTS` statements. The platform counts a batch as one D1 query; GH-1432 meters
+ *  the Free plan's 50 per invocation PER STATEMENT on purpose, as a stricter budget (see `account/sweep.ts`), so a run costs at most
+ *  `maxBatches` times three, plus `PURGE_REPORT_STATEMENTS`: a few big slices, never many small ones.
  *  Every statement names the same oldest-first slice of expired rows, and the batch is one transaction: the attachments go first
  *  while the note still matches the slice, the note's own columns last, and that last statement's change count is the slice size. */
-export async function purgeExpired(env: Env, now: number, batch = 100, maxBatches = PURGE_EXPIRED_BATCHES): Promise<number> {
+export const PURGE_EXPIRED_STATEMENTS = 3;
+/** GH-1417 S3: a REPORT of another player's chat holds that player's words and, for a member, their public id in its CONTEXT, which
+ *  the slices keep for an ordinary note. The privacy page says a report is deleted at 180 days, so the WHOLE row goes: ONE statement a
+ *  run, riding the first slice's batch (no extra call), whose limit is the run's whole allowance (`batch` times `maxBatches`, the 1,000
+ *  a day the slices clear). One a run and not one a slice, because the GH-1432 per-statement budget has no room for two. */
+export const PURGE_REPORT_STATEMENTS = 1;
+export async function purgeExpired(env: Env, now: number, batch = PURGE_EXPIRED_SLICE, maxBatches = PURGE_EXPIRED_BATCHES): Promise<number> {
   let purged = 0;
   const slice = `SELECT id FROM feedback WHERE received_at < ?1 AND category <> 'report'
        AND (shot_bytes IS NOT NULL OR replay_bytes IS NOT NULL OR contact IS NOT NULL
             OR player IS NOT NULL OR session IS NOT NULL OR tester IS NOT NULL) ORDER BY id LIMIT ?2`;
+  // D1's batch result carries `meta.changes`; the node:sqlite test double's `run()` result carries `changes`.
+  const changes = (r: unknown): number => {
+    const x = r as { meta?: { changes?: number }; changes?: number | bigint } | undefined;
+    return Number(x?.meta?.changes ?? x?.changes ?? 0);
+  };
   for (let i = 0; i < maxBatches; i++) {
+    const reports = i === 0
+      ? [env.DB.prepare(`DELETE FROM feedback WHERE id IN (SELECT id FROM feedback WHERE category = 'report' AND received_at < ?1 ORDER BY id LIMIT ?2)`).bind(now - RETENTION_MS, batch * maxBatches)]
+      : [];
     const out = await env.DB.batch([
-      // A REPORT of another player's chat (GH-1417 S3) holds that player's words and, for a member, their public id in its CONTEXT,
-      // which the statements below keep for an ordinary note. The privacy page says a report is deleted at 180 days, so the WHOLE row
-      // goes, in the same batch (one D1 query, so the quiet-day budget is unchanged).
-      env.DB.prepare(`DELETE FROM feedback WHERE id IN (SELECT id FROM feedback WHERE category = 'report' AND received_at < ?1 ORDER BY id LIMIT ?2)`).bind(now - RETENTION_MS, batch),
+      ...reports,
       env.DB.prepare(`DELETE FROM feedback_picture WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
       env.DB.prepare(`DELETE FROM feedback_replay WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
       env.DB.prepare(`UPDATE feedback SET shot_bytes = NULL, replay_bytes = NULL, contact = NULL, player = NULL, session = NULL, tester = NULL WHERE id IN (${slice})`).bind(now - RETENTION_MS, batch),
     ]);
-    // D1's batch result carries `meta.changes`; the node:sqlite test double's `run()` result carries `changes`.
-    const changes = (r: unknown): number => {
-      const x = r as { meta?: { changes?: number }; changes?: number | bigint } | undefined;
-      return Number(x?.meta?.changes ?? x?.changes ?? 0);
-    };
-    const reports = changes(out[0]);
-    const n = changes(out[3]);
-    purged += reports + n;
-    if (n < batch && reports < batch) break;
+    if (reports.length > 0) purged += changes(out[0]);
+    const n = changes(out[out.length - 1]);
+    purged += n;
+    if (n < batch) break;
   }
   return purged;
 }

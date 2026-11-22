@@ -244,12 +244,24 @@ describe('a report is deleted at 180 days', () => {
     expect(note?.session).toBeNull();
   });
 
-  it('keeps slicing while reports alone still fill a slice: a backlog of old reports is cleared across batches', async () => {
+  // Merged with GH-1432's per-statement budget: one report delete a run (not one a slice), limited to the run's whole allowance.
+  it('a backlog of old reports is cleared up to the run\'s whole allowance (batch times batches), even when no note is due', async () => {
     const h = setup();
     for (let i = 0; i < 5; i++) expect((await h.post({ ...REPORT, session: `7c9e6679-7425-40de-944b-e07fc1f9${String(i).padStart(4, '0')}` }, NOW + i)).status).toBe(201);
     h.db.raw.prepare('UPDATE feedback SET received_at = ?').run(NOW - RETENTION_MS - 1);
     const env = { DB: h.db, ASSETS: { fetch: async () => new Response('') } } as Env;
     expect(await purgeExpired(env, NOW + 10_000, 2, 5)).toBe(5);
+    expect(h.rows()).toHaveLength(0);
+  });
+
+  it('and no further: past batch times batches the rest wait for the next run, which clears them', async () => {
+    const h = setup();
+    for (let i = 0; i < 7; i++) expect((await h.post({ ...REPORT, session: `7c9e6679-7425-40de-944b-e07fc1f9${String(i).padStart(4, '0')}` }, NOW + i)).status).toBe(201);
+    h.db.raw.prepare('UPDATE feedback SET received_at = ?').run(NOW - RETENTION_MS - 1);
+    const env = { DB: h.db, ASSETS: { fetch: async () => new Response('') } } as Env;
+    expect(await purgeExpired(env, NOW + 10_000, 2, 3)).toBe(6);
+    expect(h.rows()).toHaveLength(1);
+    expect(await purgeExpired(env, NOW + 10_000, 2, 3)).toBe(1);
     expect(h.rows()).toHaveLength(0);
   });
 });

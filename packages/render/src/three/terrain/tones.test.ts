@@ -181,6 +181,8 @@ const OVERCAST = ['#C4C8C9', '#9FA9B5', '#83898D', '#656B70', '#4A4F54'];
 // basalt was ['#4B453D'] until the GH-871 P2 S-6 tone round.
 const BASALT = ['#625A4D'];
 const WETLAND_HEXES = [...FEN, ...MUD, ...OVERCAST, ...BASALT];
+// GH-1438 E2: the compound gate's yellow, theme-only too (reserved for gate and hazard paint), as literals.
+const SIGNAL = ['#DDA92A', '#C48F1E', '#A07218', '#7A5514'];
 const luma709 = (hex: string): number => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -193,7 +195,11 @@ describe('quantisePalette (GH-322 theme-only ramps)', () => {
       expect(PALETTE_HEXES).toContain(hex);
       expect(SHARED_PALETTE_HEXES).not.toContain(hex);
     }
-    expect(SHARED_PALETTE_HEXES.length).toBe(PALETTE_HEXES.length - karst.length - WETLAND_HEXES.length);
+    for (const hex of SIGNAL) {
+      expect(PALETTE_HEXES).toContain(hex);
+      expect(SHARED_PALETTE_HEXES).not.toContain(hex);
+    }
+    expect(SHARED_PALETTE_HEXES.length).toBe(PALETTE_HEXES.length - karst.length - WETLAND_HEXES.length - SIGNAL.length);
   });
 
   it('keeps the thirteen wetland hexes (fen, mud, overcast, basalt) out of the shared set', () => {

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // GH-1417 S3 (D6, D7, D9): the report dialog.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SendResult } from '../feedback/client';
 import { closeOpenDialog } from './confirm';
 import { openChatReport, reportDialog, type ChatReportPort, type ReportDialogDeps } from './chat-report';
 import { ChatInbox } from './chat-inbox';
 import { createBlockList } from '../chat/block-list';
+import { loadChatFilter } from './chat-filter-gate';
 
 const q = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 const NAMES = { 0: 'Me', 1: 'Them' } as const;
@@ -21,6 +22,12 @@ const pick = (reason: string): void => {
   box.checked = true;
   box.dispatchEvent(new Event('change', { bubbles: true }));
 };
+
+// Since S2 (PR 1492) the dialog shows a line as the chat's own word filter would (`ChatInbox.snapshot`), and the shipped filter loads on
+// demand: load it first, or every line would read as hidden.
+beforeAll(async () => {
+  expect(await loadChatFilter()).toBe(true);
+});
 
 afterEach(() => {
   closeOpenDialog();

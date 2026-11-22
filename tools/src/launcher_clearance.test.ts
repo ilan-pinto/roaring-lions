@@ -84,10 +84,15 @@ describe('a held launcher stays out of its holder', () => {
  */
 const MOUNTED: readonly (readonly [string, string, readonly string[], readonly string[], string, RegExp])[] = [
   // file, label, clips, roles, mount joint, body joints
-  ['yahalom_squad.glb', 'yah_a pack', ['idle', 'fire', 'move', 'moveFire'], ['webbing'], 'yah_a_spine', /^yah_a_(head|neck|spine|pelvis)$/],
-  ['yahalom_squad.glb', 'yah_b pack', ['idle', 'fire', 'move', 'moveFire'], ['webbing'], 'yah_b_spine', /^yah_b_(head|neck|spine|pelvis)$/],
-  ['yahalom_squad.glb', 'yah_ak pack (work)', ['work'], ['webbing'], 'yah_ak_spine', /^yah_ak_(head|neck|spine|pelvis)$/],
-  ['mortar_team.glb', 'the mortar vs its crew', ['idle', 'fire'], ['weapon', 'metal'], 'prop', /^mtr_(crew0|crew1|no3)_/],
+  // (yahalom_squad's three rows left on 17 Nov 2026, GH-826 unit "Yahalom": the box packs and the kneeling twin are gone.
+  // The assault packs that replaced them are held below, `YAHALOM_GEAR`, where the frozen rigid file's boxes are still read.)
+  // The Mortar + Spike uplift (20 Nov 2026): the raised 60 mm mortar (`motion/mortar-crew.ts`). The gunner's fists close on
+  // the crank and the tube at the collar by design, so his forearms and hands are out of the body set (mortar_crew's
+  // rule); in `fire` the assistant gunner's fists hang the round over the muzzle, so his hands are out of it there too.
+  // Read before excluding them: the gunner's hands 30-36 samples, his forearms 6-14 (fire, pinned); the loader's hands 40
+  // (fire). His legs read 0 since he kneels with his feet to the front (`SEAT_TWIST_DEG`): 228-234 when they faced the tube.
+  ['mortar_team.glb', 'the mortar vs its crew', ['idle', 'pinned'], ['weapon', 'metal'], 'prop', /^mtr_(crew1_|no3_|crew0_(?!forearm|hand))/],
+  ['mortar_team.glb', 'the mortar vs its crew, the round going in', ['fire'], ['weapon', 'metal'], 'prop', /^mtr_(crew1_(?!hand)|no3_|crew0_(?!forearm|hand))/],
   // A3.1 stage 2 (2026-10-05): the Meshy ATGM post's four splayed legs reach
   // further than kit's three; at kit's own anchor 8 samples sat inside a
   // kneeling crewman, so the importer slides the mount forward until clear.
@@ -122,9 +127,147 @@ describe('a mounted kit part stays out of the body it rides', () => {
         expect(r.instants, `${file} ${clip}: instants with the part drawn`).toBeGreaterThan(0);
         expect(r.samples, `${file} ${clip}: part samples`).toBeGreaterThan(100);
         expect(r.worstInside, `${file} ${clip}: samples inside`).toBe(0);
-      }, 30_000); // the mortar's 2,432 samples against three whole crewmen read ~10 s
+      }, 120_000); // the B7 mortar's 2,432 samples against three crewmen read ~10 s; the raised 60 mm mortar (6,347) against
+      // three skinned men reads 26-28 s alone, and timed out at 30 s under the full suite (20 Nov 2026)
     }
   }
+});
+
+/**
+ * The 60 mm Mortar Team, round 2 of the Opus infantry review (20 Nov 2026): what the round-1 review found inside a body in a
+ * LIVING clip, and no row read. Literals, per man and clip, all 0.
+ *
+ *   B1  each man's carbine (`mtr_X_weapon`: front-hung on its sling in the kneeling clips, held at low ready on the walk,
+ *       the bearer's in his hands in the huddle) against his own legs (thigh, shin, pelvis, hip);
+ *   B2  each loader's round (`mtr_crew1_round`, `mtr_no3_round`) against his own head, neck, spine and upper arms in
+ *       `fire`, and the carried tube (`mtr_crew0_tube`) against the gunner's head and neck on the walk;
+ *   F4  the deployed mortar against all three men in `wreck` (the corpse that stays on the map).
+ *
+ * Falsified on the round-1 bytes (fd12619be), 9 instants: carbine in legs crew0 idle 798 / fire 1,557 / pinned
+ * 1,412, crew1 fire 164 / pinned 104, no3 idle 523 / fire 1,038 / pinned 2,594 (move, moveFire and crew1 idle 0); rounds
+ * 1,008 (crew1) and 553 (no3); tube in head/neck 8 / 8; the mortar in the wreck 98 (and fall 161, down 213, not held).
+ */
+// The two rounds move fast (the hand-off, the swing round the loader): read at every key of `fire` (49), not 9 instants --
+// at 9 the bearer's round read 0 while it stood in his head at 1.233 and 1.267 s (70 and 106 samples), between them.
+// The loader's row is a NAMED CEILING: his next round touches his firing upper arm at one key as his fist lands on its
+// boom (16 samples at 1.433 s), for the lead; the demotion row below goes red when it reads 0.
+const MORTAR_ROUND_KEYS = 49;
+export const MORTAR_LOADER_ROUND_CEILING = 16;
+// The carbines (round 2's R2-B1): against the owner's WHOLE body but his hands and forearms (which hold it), at every key,
+// at most MORTAR_CARBINE_RESIDUE samples: the open-chest band (the welded shell has no chest under its fused gun, so a
+// carbine at its sculpted place reads 30-69 against the trunk; round 2's clear carbines 0-46). Round 2's rows read the legs
+// alone, and the swing that cleared them drove the stocks into the chests unseen. Falsified on the L1 bytes (29f376bd9),
+// 49 instants: crew0 pinned 5,002, crew1 fire 1,045 / pinned 2,036 / idle 73, no3 idle 763 / fire 2,603 / pinned 5,005 --
+// red; the carried tube against the gunner's head, neck, spine and upper arms 219 -- red.
+const MORTAR_CARBINE_KEYS = 49;
+export const MORTAR_CARBINE_RESIDUE = 50;
+/**
+ * NAMED CEILINGS over the residue, read on these bytes at 49 instants (for the lead and the review):
+ *  - the loader in `fire`, 219 (round 3: 356, one key at 0.067 s as both his fists lift the round from his chest to the
+ *    muzzle, his firing upper arm through the stock of his slung carbine; round 4's closed least-miss track over the whole
+ *    clip, `bestTrack`, turns the carbine early and reads 219);
+ *  - `move` and `moveFire`, 75 / 111 / 179: the carbine at the low ready on the walk is the generic hold pass's (the
+ *    gunner's is slung, the other two held), the Rifle Squad's own. The same instrument reads the Rifle Squad's shipped
+ *    carbines at 438-634 on the walk and 352-555 in idle (inf_squad f0-f2), so the walk is that pass's, not this team's.
+ */
+const MORTAR_CARBINE_CEILING: Readonly<Record<string, number>> = {
+  'mtr_crew1 fire': 219,
+  'mtr_crew0 move': 75, 'mtr_crew0 moveFire': 75,
+  'mtr_crew1 move': 111, 'mtr_crew1 moveFire': 111,
+  'mtr_no3 move': 179, 'mtr_no3 moveFire': 179,
+};
+const MORTAR_TEAM_ROWS: readonly (readonly [string, readonly string[], string, RegExp, number?, number?])[] = [
+  ...(['mtr_crew0', 'mtr_crew1', 'mtr_no3'] as const).flatMap((f) => (['idle', 'fire', 'pinned', 'move', 'moveFire'] as const).map((c) =>
+    [`${f}'s carbine vs his body`, [c], `${f}_weapon`, new RegExp(`^${f}_(?!hand|forearm|weapon|round|tube|plate|bag)`),
+      MORTAR_CARBINE_KEYS, MORTAR_CARBINE_CEILING[`${f} ${c}`] ?? MORTAR_CARBINE_RESIDUE] as const)),
+  ['the loader\'s round vs his trunk', ['fire'], 'mtr_crew1_round', /^mtr_crew1_(head|neck|spine|upperarm)/, MORTAR_ROUND_KEYS, MORTAR_LOADER_ROUND_CEILING],
+  ['the bearer\'s round vs his trunk', ['fire'], 'mtr_no3_round', /^mtr_no3_(head|neck|spine|upperarm)/, MORTAR_ROUND_KEYS],
+  ['the carried tube vs the gunner\'s head, neck, trunk and arms', ['move', 'moveFire'], 'mtr_crew0_tube', /^mtr_crew0_(head|neck|spine|upperarm_[LR])$/],
+  ['the mortar vs the dead crew', ['wreck'], 'prop', /^mtr_(crew0|crew1|no3)_(?!.*_(weapon|round|tube|plate|bag)$)/],
+];
+
+describe('the Mortar Team\'s carbines, rounds, carried tube and wrecked mortar stay out of the men', () => {
+  for (const [label, clips, joint, body, samples, ceiling] of MORTAR_TEAM_ROWS) {
+    for (const clip of clips) {
+      it(`mortar_team.glb ${clip}: ${label} -- ${ceiling ? `at most ${ceiling} samples` : 'no sample'} inside`, () => {
+        const r = measureMountedPartInBody(`${MESHES}mortar_team.glb`, clip, { roles: ['weapon', 'metal'], joint, bodyJoint: (n) => body.test(n), samples });
+        expect(r.instants, `${clip}: instants with the part drawn`).toBeGreaterThan(0);
+        expect(r.samples, `${clip}: part samples`).toBeGreaterThan(100);
+        expect(r.worstInside, `${clip}: ${label}: samples inside`).toBeLessThanOrEqual(ceiling ?? 0);
+        // the ceiling's demotion: when the loader's round reads 0, delete MORTAR_LOADER_ROUND_CEILING
+        if (ceiling === MORTAR_LOADER_ROUND_CEILING) expect(r.worstInside, `${label}: reads 0 now -- delete its ceiling`).toBeGreaterThan(0);
+        // a carbine's named ceiling is demoted when it reads within the residue (round 3 of the review): delete it then
+        if (ceiling !== undefined && ceiling > MORTAR_CARBINE_RESIDUE && joint.endsWith('_weapon')) {
+          expect(r.worstInside, `${clip}: ${label}: reads within the residue now -- delete its MORTAR_CARBINE_CEILING`).toBeGreaterThan(MORTAR_CARBINE_RESIDUE);
+        }
+      }, 120_000);
+    }
+  }
+});
+
+/**
+ * The Yahalom Engineers' base gear (GH-826 unit "Yahalom", 17 Nov 2026): an assault pack on each man's spine, with its
+ * back pad and shoulder straps, and the stowed detector on the leader's (`tools/units/yahalom_gear.py`; role `webbing`).
+ * Read against the BARE figure (the upgrade kit's own nodes are left out: the pack is worn over the carrier, and the kit
+ * against the body is `inf_kit_clash.py`'s census), over the same trunk as the rows above.
+ *
+ * The bag and its conforming back are out of the trunk in every clip. The SHOULDER STRAPS are rigid on the spine and lie
+ * over a shoulder, a collar and a neck that move under them.
+ *
+ * Round 2 (17 Nov 2026, the lead's ruling "Approve all" on the round-1 review's size table): a 0.40 m pack seated over the
+ * bare back and the kit's back plate, and 60 x 12 mm straps CONFORMED to the shoulder, whose clearance is ruled as "the
+ * smallest value that keeps idle and move at 0". That is these rows' idle and move: the sweep that read it is in
+ * `tools/units/yahalom_gear.py` beside the literal (27 mm; at 26 mm yah_b's move reads 2, at 16 mm, round 1's, yah_a's idle
+ * reads 2 and yah_b's move 8).
+ * `kneel` and `pinned` are held now (the review, section 6: "kneel and pinned have no row"): 0 on both men.
+ * NAMED, for the lead (not ruled on as numbers): a ceiling per man and clip where the shipped bytes read over 0: yah_b's
+ * moveFire and both men's `work` (the head looks down at the charge and the collar comes up under the straps' inner edge).
+ * Round 1's rows, for the record (a flat 50 x 8 strap 16 mm over the highest point under it): fire 0 / 2, moveFire 7 / 21,
+ * work 64 / 34. (Not held here: kneelIn and kneelOut, 0.2 s transitions: 148 / 109 and 149 / 114 samples.)
+ *
+ * Falsified (17 Nov 2026) on a build with the strap's `clear` at 0 (nothing else moved): every row red, yah_b's `move`
+ * among them, which round 1's 4 mm mutation left at 0 (idle 155 / 153, move 127 / 113, kneel 83 / 104, pinned 128 / 156).
+ * The round-1 bytes are NOT a failing input of the new kneel and pinned rows (they read 0 and 4 there against 0 and 0:
+ * one red, yah_b's pinned).
+ */
+const YAHALOM_GEAR: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  yah_a: { idle: 0, move: 0, fire: 0, moveFire: 0, kneel: 0, pinned: 0, work: 57 },
+  yah_b: { idle: 0, move: 0, fire: 0, moveFire: 8, kneel: 0, pinned: 0, work: 25 },
+};
+
+describe('the Yahalom Engineers\' pack and stowed detector stay out of the man who wears them', () => {
+  const file = `${MESHES}yahalom_squad.glb`;
+  const read = (path: string, fig: string, clip: string, joint = `${fig}_spine`) =>
+    measureMountedPartInBody(path, clip, {
+      roles: ['webbing'],
+      joint,
+      bodyJoint: (name) => new RegExp(`^${fig}_(head|neck|spine|pelvis)$`).test(name),
+      bodyRole: (role) => !role.startsWith('kit_'),
+    });
+  for (const [fig, clips] of Object.entries(YAHALOM_GEAR)) {
+    for (const [clip, ceiling] of Object.entries(clips)) {
+      it(`yahalom_squad.glb ${clip}: ${fig}'s gear -- ${ceiling === 0 ? 'no sample inside' : `at most ${ceiling} samples inside (the straps on the collar, named)`}`, () => {
+        const r = read(file, fig, clip);
+        expect(r.instants, `${clip}: instants with the gear drawn`).toBeGreaterThan(0);
+        expect(r.samples, `${clip}: gear samples (a pack, its pad and straps${fig === 'yah_a' ? ', the detector' : ''})`).toBeGreaterThan(fig === 'yah_a' ? 7500 : 5000);
+        expect(r.worstInside, `${clip}: samples inside ${fig}'s trunk`).toBeLessThanOrEqual(ceiling);
+      }, 30_000);
+    }
+  }
+  it('the reading is not blind on this file: the kneel transition, which no row holds, reads over every ceiling here', () => {
+    // (measured 17 Nov, round 2: 148 and 109 samples in kneelIn; a reading of 0 there would mean the instrument sees no strap at all)
+    for (const fig of Object.keys(YAHALOM_GEAR)) {
+      expect(read(file, fig, 'kneelIn').worstInside).toBeGreaterThan(Math.max(...Object.values(YAHALOM_GEAR[fig])));
+    }
+  });
+  it('the frozen rigid file\'s box packs are still read by the same instrument (the rows this block replaced)', () => {
+    const rigid = fileURLToPath(new URL('./fixtures/yahalom_squad_rigid_7dae29e2f.glb', import.meta.url));
+    for (const [fig, clip] of [['yah_a', 'idle'], ['yah_b', 'idle'], ['yah_ak', 'work']] as const) {
+      const r = read(rigid, fig, clip);
+      expect(r.samples, `${fig} ${clip}`).toBeGreaterThan(100);
+      expect(r.worstInside, `${fig} ${clip}`).toBe(0);
+    }
+  });
 });
 
 /**

@@ -7,10 +7,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MISSION_SAVE_VERSION, serializeSuspended, type SuspendedMission } from './mission-save';
-import { SUSPEND_KEY, discardSuspended, openSuspendStore, readSuspended, writeSuspended, type KeyStore } from './mission-save-store';
+import { SUSPEND_KEY, discardSuspended, openSuspendStore, readSuspended, savedMissionOtherThan, writeSuspended, type KeyStore } from './mission-save-store';
 import { SIM_EPOCH, SNAPSHOT_FORMAT } from '@lions/sim';
 import { digestOf } from './mission-save';
-import { missions } from '@lions/data';
+import { missions } from '@lions/data/content';
 
 const MISSION = Object.keys(missions)[0] ?? 'beit_sahwan_0_tutorial';
 const record = (over: Partial<SuspendedMission> = {}): SuspendedMission => ({
@@ -160,6 +160,44 @@ describe('readSuspended: what is there, checked as far as it can be, never delet
   });
 });
 
+describe('savedMissionOtherThan: would a Save replace somebody else\'s save?', () => {
+  const OTHER = Object.keys(missions).find((id) => id !== MISSION) ?? '';
+  it('names the stored mission when it is not the one being saved', () => {
+    const s = store();
+    writeSuspended(s, record({ missionId: OTHER }));
+    expect(savedMissionOtherThan(s, MISSION)).toBe(OTHER);
+  });
+  it('is null for an empty slot, this mission\'s own save, no storage, a blocked read, and a save that cannot load', () => {
+    const s = store();
+    expect(savedMissionOtherThan(s, MISSION)).toBeNull();
+    writeSuspended(s, record());
+    expect(savedMissionOtherThan(s, MISSION)).toBeNull();
+    expect(savedMissionOtherThan(null, MISSION)).toBeNull();
+    s.failGet = true;
+    expect(savedMissionOtherThan(s, MISSION)).toBeNull();
+    expect(savedMissionOtherThan(store({ [SUSPEND_KEY]: serializeSuspended(record({ missionId: OTHER, simEpoch: SIM_EPOCH + 1 })) }), MISSION)).toBeNull();
+  });
+  it('reads, never writes or deletes', () => {
+    const s = store();
+    writeSuspended(s, record({ missionId: OTHER }));
+    const before = s.sets.length;
+    savedMissionOtherThan(s, MISSION);
+    expect(s.sets.length).toBe(before);
+    expect(s.data.has(SUSPEND_KEY)).toBe(true);
+  });
+});
+
+describe('the store module keeps each function\'s own doc (a function inserted between a JSDoc and its function steals it)', () => {
+  const src = readFileSync(join(__dirname, 'mission-save-store.ts'), 'utf8');
+  it('discardSuspended is documented by its own "Removes the record" line, directly above it', () => {
+    expect(src).toMatch(/\/\*\* Removes the record\.[^\n]*\*\/\nexport function discardSuspended\(/);
+  });
+  it('savedMissionOtherThan is documented by its own block, directly above it', () => {
+    expect(src).toMatch(/\*\/\nexport function savedMissionOtherThan\(/);
+    expect(src).toMatch(/\/\*\*\n \* The mission whose save is stored now[\s\S]*?\*\/\nexport function savedMissionOtherThan\(/);
+  });
+});
+
 describe('discardSuspended', () => {
   it('removes it and says so; says false when the browser refuses or the key stays', () => {
     const s = store();
@@ -176,10 +214,17 @@ describe('discardSuspended', () => {
 describe('one reader and writer (design G5)', () => {
   const root = join(__dirname, '..', '..', '..');
   it('only mission-save-store.ts names the key: not main.ts, not a screen, not the campaign slots', () => {
-    const hits = execFileSync('git', ['grep', '--untracked', '-l', '--', 'lions.mission.suspend'], { cwd: root, encoding: 'utf8' })
-      .split('\n').filter((f) => f !== '')
-      // the store, its test, the design note and this note's docs may name it; no other source does
-      .filter((f) => !/(^|\/)(mission-save-store(\.test)?\.ts|[^/]+\.md|[^/]+\.html)$/.test(f));
+    // Scoped to source files, at any depth: a pathspec `*.ts` matches through directories. The unscoped grep also read
+    // every binary a full checkout carries (art/, assets/, docs/: ~6,100 files, ~1.3 GB, against ~3,500 and ~44 MB
+    // here) and took 36.7 s cold on a full checkout (0.10 s scoped, 18 Nov 2026): past the 5 s timeout under load.
+    // .md and .html may name the key, so leaving them out of the scan drops nothing the filter below would keep.
+    const SOURCE = ['*.ts', '*.tsx', '*.mts', '*.cts', '*.js', '*.jsx', '*.mjs', '*.cjs', '*.json', '*.py'];
+    const all = execFileSync('git', ['grep', '--untracked', '-I', '-l', '--', 'lions.mission.suspend', ...SOURCE], { cwd: root, encoding: 'utf8' })
+      .split('\n').filter((f) => f !== '');
+    // Not vacuous: the scan reaches the app's source, where the store itself names the key.
+    expect(all).toContain('packages/app/src/mission-save-store.ts');
+    // the store, its test, the design note and this note's docs may name it; no other source does
+    const hits = all.filter((f) => !/(^|\/)(mission-save-store(\.test)?\.ts|[^/]+\.md|[^/]+\.html)$/.test(f));
     expect(hits).toEqual([]);
     expect(readFileSync(join(__dirname, 'mission-save-store.ts'), 'utf8')).toContain("'lions.mission.suspend'");
   });
