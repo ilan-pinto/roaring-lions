@@ -54,6 +54,7 @@ import { QASR_LIWAN_PLANS } from './plans/qasr_liwan';
 import { BIR_TARSHA_PLANS } from './plans/bir_tarsha';
 import { playOrderOf } from './play-order';
 import { telMarum3Plan } from './plans/tel_marum';
+import { kr4Plan } from './plans/khan_rafid_4';
 import { uz2Plan } from './plans/umm_zeitoun';
 import { forwardCampPlan, FORWARD_CAMP_SPECS } from './plans/forward_camp';
 import { countBeams, remetzReport } from './plans/e6-remetz';
@@ -1225,6 +1226,16 @@ run(
   new Set(),
   (unitId) => (unitId === 'breach_team' ? { price: 850 } : undefined)
 );
+
+// --- Marj: Khan Rafid IV, Second Floor (The Long Ground, town 3's fourth mission) -------------------------------------------
+//
+// `bring_both_out` (300 s) is the failable primary, so the passive control loses on that clock (`objective:bring_both_out`) after the
+// minder has led the two off at 230 s, and it must have evacuated NOBODY (`ZERO_EVACUATION`, `passive-sweep.ts`: the outcome name alone
+// would pass a control that lost for the wrong reason). The plan (`plans/khan_rafid_4.ts`) takes the people out by jeep, then draws
+// the guards down the stair and kills them: a man in the block cannot be shot at, so `kr4_second_floor_comes_down` is what makes the
+// first primary reachable at all. It runs on the empty ledger, as the other Khan Rafid plans do.
+passiveAcrossSeeds('khan_rafid_4_clearance', 'khan_rafid_4_clearance (passive control)', 'defeat');
+run('khan_rafid_4_clearance', kr4Plan, {}, 'victory', 'khan_rafid_4_clearance');
 
 // --- Marj: Deir Amun -------------------------------------------------------------
 
@@ -4111,7 +4122,9 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // 2026-11-17, GH-1438 (Bir Tarsha, The Long Ground town 2; I, II, III and V, IV follows): 8093 -> 8927, +834, read off the printed per-mission credits of a playtest on the branch
 // (I 225, II 169, III 195, V 245 on seed 424242). Was 8093.
 // Bir Tarsha IV (GH-1438, part 3): 8927 -> 9242, +315 (IV 305 on seed 424242, 2 stars; V 245 -> 255 now that IV precedes it in the ledger; the others unchanged). Was 8927.
-const LADDER_CREDITS = 9242;
+// Khan Rafid IV (the fourth Khan Rafid mission, 22 Nov 2026): 9242 -> 9422, +180. A new world mission is a new row in `missionOrder`, so the ladder moves by what it pays:
+// IV pays 180 on seed 424242 (2 stars, Conduct 100, the jeep plan), and no other mission reads its ledger (the Khan Rafid plans run on `{}`), so the others are unchanged. Was 9242.
+const LADDER_CREDITS = 9422;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4128,7 +4141,8 @@ for (const missionId of missionOrder) ladderStars += missionStars.get(missionId)
 // 2026-11-15, GH-1438 (Qasr Liwan): 68 -> 80, +12. Was 68. Qasr Liwan I and III reach three stars (their carrying secondaries), II, IV and V two.
 // Bir Tarsha I, II, III and V (GH-1438) add 10 stars (3, 2, 2, 3): 80 -> 90. Was 80.
 // Bir Tarsha IV (GH-1438, part 3) adds 2 stars: 90 -> 92. Was 90.
-const LADDER_STARS = 92;
+// Khan Rafid IV adds 2 stars: 92 -> 94 (no `carries`, so the mission caps at two). Was 92.
+const LADDER_STARS = 94;
 console.log(`star ladder: ${ladderStars} over ${missionOrder.length} missions`);
 if (ladderStars !== LADDER_STARS) {
   console.error(`star ladder: FAILED — expected ${LADDER_STARS}, got ${ladderStars}`);
@@ -4392,7 +4406,8 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // 2026-11-18, GH-1395 slice 2: unchanged at 54, now "54 of 56". Whole Picture's challenge plan (`beit_sahwan_1_recon (challenge whole_picture)`)
 // is a winning run that earns no sweep (128 intel on 424242): it wins in 95 s, at the sixth enemy identified, with no drone. It is the
 // second short plan, beside `beit_sahwan_2_foothold` (112).
-const INTEL_WINNERS_ONE_SWEEP = 54;
+// Khan Rafid IV's plan earns one too (176 intel on seed 424242, the strike spent 250 of 210 + 176): 54 -> 55 of 57. Was 54.
+const INTEL_WINNERS_ONE_SWEEP = 55;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend
