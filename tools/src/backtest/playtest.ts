@@ -4421,7 +4421,8 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // 2026-11-18, GH-1395 slice 2: unchanged at 54, now "54 of 56". Whole Picture's challenge plan (`beit_sahwan_1_recon (challenge whole_picture)`)
 // is a winning run that earns no sweep (128 intel on 424242): it wins in 95 s, at the sixth enemy identified, with no drone. It is the
 // second short plan, beside `beit_sahwan_2_foothold` (112).
-const INTEL_WINNERS_ONE_SWEEP = 54;
+// Mina Sahil's plans (GH-1438): I, III and IV each earn a sweep (352, 320 and 240 on seed 424242), II does not (144, six short, like Beit Sahwan II's 112): 54 -> 57 of 60. Was 54.
+const INTEL_WINNERS_ONE_SWEEP = 57;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend

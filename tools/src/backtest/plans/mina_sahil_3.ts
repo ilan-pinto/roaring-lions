@@ -20,6 +20,7 @@ export const ms3Plan: Plan = (sim, rt, ids, at) => {
   void mortar; void drone; void medic;
   const fmt = (i: number) => `${typeOf(sim, i).slice(0, 5)}@${pos(sim, i).x.toFixed(0)},${pos(sim, i).y.toFixed(0)}`;
   const S = sim.structures;
+  const stType = (w: number) => sim.structureTypes[S.typeIdx[w]].id;
   const works: number[] = [];
   const born = new Map<number, string>();
   const alive = new Set<number>();
@@ -63,6 +64,11 @@ export const ms3Plan: Plan = (sim, rt, ids, at) => {
       ph = 2;
       if (dbg) console.log(`quay clear at ${s}`);
     }
+    // The cells that come up from the cellar run for the coast corner and stand on the last berms: once the works are half down the guns and the rifles go in and clear them
+    if (ph >= 1 && s >= 140 && s % 20 === 0 && works.filter((w) => S.alive[w] === 1).length <= 6) {
+      sim.queueCommand({ kind: 'attackMove', ids: [...live(lavi), ...live(namer)], ...M(9.5, 33.5) });
+      sim.queueCommand({ kind: 'attackMove', ids: live([s1, s2, s3]), ...M(7.5, 34.5) });
+    }
     if (ph >= 1) {
       for (const b of [...live(blade), ...live(demo)]) {
         const cur = claimed.get(b);
@@ -73,11 +79,13 @@ export const ms3Plan: Plan = (sim, rt, ids, at) => {
         // a work another unit claimed more than 25 s ago and has not brought down, or stands far from while this one stands beside it, is this one's to take
         const taken = (w: number) => [...claimed.entries()].some(([k, v]) => v === w && k !== b && sim.state.alive[k] === 1 && S.alive[v] === 1 && s - (claimedAt.get(k) ?? s) < 25 && !(d2(b, w) < 9 && d2(k, w) > 16));
         const cand = works.filter((w) => S.alive[w] === 1 && (banned.get(`${b}:${w}`) ?? 0) <= s && !taken(w));
-        cand.sort((a, c) => d2(b, a) - d2(b, c));
+        // The blade works the quay from the east edge westward (a tracked hull jams between the firing positions if it drives into the cluster first); the demo squad takes the nearest
+        if (blade.includes(b)) cand.sort((a, c) => S.minX[c] - S.minX[a] || d2(b, a) - d2(b, c));
+        else cand.sort((a, c) => d2(b, a) - d2(b, c));
         if (cand.length > 0 && (ph === 2 || s % 5 === 0)) { claimed.set(b, cand[0]); claimedAt.set(b, s); sim.queueCommand({ kind: 'demolish', ids: [b], structure: cand[0] }); }
       }
     }
-    if (dbg && s >= 200 && s % 10 === 0 && s < 330) console.log(`  blade ${blade.map((b) => `${fmt(b)} mv${sim.state.moving[b]} hp${Math.round(sim.state.hp[b] / 65536)} claim ${claimed.get(b)} aliveClaim ${claimed.get(b) !== undefined ? S.alive[claimed.get(b) as number] : '-'}`).join(' ')} demo ${demo.map((d) => `${fmt(d)} mv${sim.state.moving[d]} claim ${claimed.get(d)}`).join(' ')}`);
+    if (dbg && s >= 110 && s % 10 === 0 && s < 330) console.log(`  blade ${blade.map((b) => `${fmt(b)} mv${sim.state.moving[b]} hp${Math.round(sim.state.hp[b] / 65536)} claim ${claimed.get(b) !== undefined ? `${sim.structureTypes[S.typeIdx[claimed.get(b) as number]].id.slice(9, 14)}(${S.minX[claimed.get(b) as number]},${S.minY[claimed.get(b) as number]})` : '-'} aliveClaim ${claimed.get(b) !== undefined ? S.alive[claimed.get(b) as number] : '-'}`).join(' ')} demo ${demo.map((d) => `${fmt(d)} mv${sim.state.moving[d]} claim ${claimed.get(d)}`).join(' ')}`);
     if (dbg && s % 40 === 0) for (const w of works) if (S.alive[w] === 1 && works.filter((x) => S.alive[x] === 1).length <= 2) console.log(`  left: ${sim.structureTypes[S.typeIdx[w]].id} (${S.minX[w]},${S.minY[w]}) claimedBy ${[...claimed.entries()].filter(([, v]) => v === w).map(([k]) => fmt(k)).join(',')}`);
     if (dbg && s % 40 === 0) console.log(`t=${s} ph${ph} works ${works.filter((w) => S.alive[w] === 1).length} foes ${foesIn(sim, [0, 0, 48, 48]).map(fmt).join(' ')} | mine ${[...squads, ...lavi, ...blade, ...demo].filter((i) => sim.state.alive[i] === 1).map(fmt).join(' ')}`);
   });
