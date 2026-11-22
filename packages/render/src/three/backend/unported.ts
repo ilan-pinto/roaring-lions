@@ -43,6 +43,8 @@ export const HIDE_WITHOUT_HOOK: ReadonlySet<string> = new Set<string>([]);
 export const PORTED_MATERIAL_KEYS: ReadonlySet<string> = new Set<string>([
   // T3: the ground (`terrain/mesh.node.ts`). The wet keys (`rl-ground-wet*`) stay off the list: node draws them dry (P4).
   'rl-ground',
+  // SPIKE (`&antitile`): the hex-tiled dry ground; the twin draws it (`mesh.node.ts` reads `owner.antiTile`).
+  'rl-ground-antitile',
   // T6: the foliage and trunk sway, dry and wet (`terrain/decor-mesh.node.ts`).
   'rl-foliage-sway', 'rl-foliage-sway-wet', 'rl-trunk-sway', 'rl-trunk-sway-wet',
   // GH-943 P2 (T5): the selection, team and wound rings (all three styles share the one material name).

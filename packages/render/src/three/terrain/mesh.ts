@@ -31,6 +31,17 @@ import * as THREE from 'three';
 import type { MeshData } from './ground';
 import { srgbToLinear, WORLD_PER_LEVEL } from './shared';
 import {
+  ANTI_TILE_INDEX_BIAS,
+  ANTI_TILE_LATTICE_SCALE,
+  ANTI_TILE_LUMA_BIAS,
+  ANTI_TILE_SALT_U,
+  ANTI_TILE_SALT_V,
+  ANTI_TILE_SHARPNESS,
+  ANTI_TILE_SKEW_X,
+  ANTI_TILE_SKEW_Y,
+  ANTI_TILE_SLOT_SALT,
+} from './anti-tile';
+import {
   RELIEF_ALBEDO_GLSL,
   RELIEF_FRAGMENT_GLSL,
   RELIEF_NORMAL_GLSL,
@@ -904,6 +915,105 @@ diffuseColor.rgb *= rlAlbedo * rlMacro;
 `;
 
 /**
+ * SPIKE (`&antitile`, lead-approved 22 Nov 2026): the HEX-TILED slot taps (`anti-tile.ts`, its maths, constants and reasoning).
+ * Compiled ONLY into a `GroundMaterial({ antiTile: true })`, by string splice at build time (`antiTileBlendGlsl`), never by a
+ * define: `new GroundMaterial()` compiles `GROUND_BLEND_GLSL` and `GROUND_VARYINGS_GLSL` exactly as they were, which
+ * `mesh.anti-tile.test.ts` pins against a digest frozen before this code existed.
+ *
+ * The header is a transcription of `antiTileLattice`, `antiTileOffset` and `antiTileWeights`; every constant is interpolated from
+ * `anti-tile.ts` and `tile-hash.ts`, never retyped (`rlAtHash` is the decal shader's `rlHash`, the same five numbers). A sampler
+ * is a legal function parameter in GLSL ES 3.00. No backticks and no dollar signs: this is a JS template literal.
+ */
+const f6 = (n: number): string => n.toFixed(6);
+/** The cache-key suffix of a hex-tiled ground (`rl-ground-antitile`, `rl-ground-wet-antitile`). */
+export const ANTI_TILE_KEY_SUFFIX = '-antitile';
+export const ANTI_TILE_HEADER_GLSL = /* glsl */ `
+// SPIKE anti-tile (anti-tile.ts): tileHash in uint, the decal shader's rlHash.
+float rlAtHash(int xi, int yi) {
+  uint h = uint(xi) * ${TILE_HASH_MX}u + uint(yi) * ${TILE_HASH_MY}u;
+  h = (h ^ (h >> ${TILE_HASH_SHIFT_A}u)) * ${TILE_HASH_MIX}u;
+  h = h ^ (h >> ${TILE_HASH_SHIFT_B}u);
+  return float(h >> 8u) / 16777216.0;
+}
+// One slot's hex-tiled RATIO texel: three patches on a triangle lattice in the tap's own uv, each at its vertex's hashed offset,
+// blended by sharpened, luminance-biased weights that sum to 1. Every tap takes the continuous uv's gradients (dx, dy).
+vec3 rlAntiTile(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, vec3 mean, int salt) {
+  vec2 rlP = uv * ${f6(ANTI_TILE_LATTICE_SCALE)};
+  vec2 rlS = vec2(rlP.x - rlP.y * ${f6(ANTI_TILE_SKEW_X)}, rlP.y * ${f6(ANTI_TILE_SKEW_Y)});
+  vec2 rlBase = floor(rlS);
+  vec2 rlF = rlS - rlBase;
+  float rlZ = 1.0 - rlF.x - rlF.y;
+  float rlSt = step(0.0, -rlZ);
+  float rlS2 = 2.0 * rlSt - 1.0;
+  vec3 rlWb = vec3(-rlZ * rlS2, rlSt - rlF.y * rlS2, rlSt - rlF.x * rlS2);
+  ivec2 rlV1 = ivec2(rlBase + vec2(rlSt, rlSt)) + ${ANTI_TILE_INDEX_BIAS};
+  ivec2 rlV2 = ivec2(rlBase + vec2(rlSt, 1.0 - rlSt)) + ${ANTI_TILE_INDEX_BIAS};
+  ivec2 rlV3 = ivec2(rlBase + vec2(1.0 - rlSt, rlSt)) + ${ANTI_TILE_INDEX_BIAS};
+  int rlSu = ${ANTI_TILE_SALT_U} + salt * ${ANTI_TILE_SLOT_SALT};
+  int rlSv = ${ANTI_TILE_SALT_V} + salt * ${ANTI_TILE_SLOT_SALT};
+  vec3 rlT1 = textureGrad(tex, uv + vec2(rlAtHash(rlV1.x + rlSu, rlV1.y), rlAtHash(rlV1.x, rlV1.y + rlSv)), dx, dy).rgb / mean;
+  vec3 rlT2 = textureGrad(tex, uv + vec2(rlAtHash(rlV2.x + rlSu, rlV2.y), rlAtHash(rlV2.x, rlV2.y + rlSv)), dx, dy).rgb / mean;
+  vec3 rlT3 = textureGrad(tex, uv + vec2(rlAtHash(rlV3.x + rlSu, rlV3.y), rlAtHash(rlV3.x, rlV3.y + rlSv)), dx, dy).rgb / mean;
+  vec3 rlLw = vec3(0.2126, 0.7152, 0.0722);
+  vec3 rlL = vec3(dot(rlT1, rlLw), dot(rlT2, rlLw), dot(rlT3, rlLw));
+  vec3 rlW = pow(max(rlWb, vec3(0.0)), vec3(${ANTI_TILE_SHARPNESS.toFixed(1)})) * mix(vec3(1.0), rlL, ${ANTI_TILE_LUMA_BIAS.toFixed(3)});
+  rlW /= (rlW.x + rlW.y + rlW.z);
+  return rlW.x * rlT1 + rlW.y * rlT2 + rlW.z * rlT3;
+}
+`;
+
+/** The five plain slot taps of `GROUND_BLEND_GLSL`, in `GROUND_SLOTS` order, and the uniform stem each reads. */
+const PLAIN_TAPS: readonly (readonly [string, string])[] = [
+  ['rlSand', 'Sand'],
+  ['rlRock', 'Rock'],
+  ['rlScrub', 'Scrub'],
+  ['rlGrove', 'Grove'],
+  ['rlKnoll', 'Knoll'],
+];
+
+/**
+ * The anti-tile prelude: the ground uv's two derivatives, taken ONCE before any branch (uniform control flow: the road grain's
+ * rule), and, for the SKIPPING form, each slot's raw control weight read early so a slot whose weight is exactly 0 skips its
+ * three taps. The skip is EXACT: a raw weight of 0 stays 0 through `rlHeightBiased` (`4w(1 - w)` is 0) and the rescale, so the
+ * skipped slot's texel is multiplied by 0 whatever it holds (1.0 here). The controls are re-read at the same uv as the blend's
+ * own `rlA` / `rlB` (an implicit-gradient tap, in uniform control flow); every tap inside a skip is explicit-gradient, so the
+ * branch is legal. Weight order is the blend's: open (A.r), rock (A.g, or a ridge wall's own weight), scrub (A.b), grove (A.a),
+ * knoll (B.r).
+ */
+function antiTilePrelude(skip: boolean): string {
+  const d = 'vec2 rlGuvDx = dFdx(vGroundUv);\nvec2 rlGuvDy = dFdy(vGroundUv);\n';
+  if (!skip) return d;
+  return (
+    d +
+    'vec4 rlAtA = texture2D(uControlA, vRlWorldXZ / uMapSize);\n' +
+    'vec4 rlAtB = texture2D(uControlB, vRlWorldXZ / uMapSize);\n' +
+    'float rlAtTop = step(vWallAlbedo, -0.5);\n' +
+    'float rlAtW[5] = float[5](rlAtTop * rlAtA.r, rlAtTop * rlAtA.g + (1.0 - rlAtTop) * max(vWallAlbedo, 0.0), ' +
+    'rlAtTop * rlAtA.b, rlAtTop * rlAtA.a, rlAtTop * rlAtB.r);\n'
+  );
+}
+
+/**
+ * `GROUND_BLEND_GLSL` with its five plain taps replaced by `rlAntiTile` taps after `antiTilePrelude`. `skip` (the default, and the
+ * shipped form of the spike) skips a slot whose raw weight is 0, exactly; `skip: false` taps all fifteen, the cost run's other arm.
+ * Throws when a plain tap is not found exactly once, so a reworded blend cannot silently compile the plain taps under the anti-tile
+ * key.
+ */
+export function antiTileBlendGlsl(blend: string = GROUND_BLEND_GLSL, skip = true): string {
+  let out = blend;
+  PLAIN_TAPS.forEach(([local, stem], slot) => {
+    const plain = `vec3 ${local} = texture2D(u${stem}, vGroundUv / u${stem}Tiles).rgb / u${stem}Mean;`;
+    const n = out.split(plain).length - 1;
+    if (n !== 1) throw new Error(`antiTileBlendGlsl: the plain ${stem} tap is in the blend ${n} times, not once`);
+    const call =
+      `rlAntiTile(u${stem}, vGroundUv / u${stem}Tiles, rlGuvDx / u${stem}Tiles, rlGuvDy / u${stem}Tiles, ` + `u${stem}Mean, ${slot});`;
+    const tiled = skip ? `vec3 ${local} = vec3(1.0);\nif (rlAtW[${slot}] > 0.0) ${local} = ${call}` : `vec3 ${local} = ${call}`;
+    out = out.replace(plain, slot === 0 ? `${antiTilePrelude(skip)}${tiled}` : tiled);
+  });
+  return out;
+}
+
+/**
  * THE WET GROUND (GH-871 P4 Task 4). Every line below sits inside an
  * `#ifdef THEME_WET` block (`wetBlock`), and `GroundMaterial` splices these
  * blocks in only when it was built `{ wet: true }` -- which sets the define --
@@ -1241,7 +1351,13 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
    * `THEME_WET` define, the wet uniforms, the four wet GLSL blocks and its own
    * cache key.
    */
-  constructor(options: { wet?: boolean; wetProgram?: WetProgram } = {}) {
+  /** SPIKE (`&antitile`): true when the five slot taps are hex-tiled (`ANTI_TILE_HEADER_GLSL`). Read at every compile, so the
+   *  cost run's door (`setAntiTile`) can swap it on a live page. False is today's program, byte for byte. */
+  private antiTileOn = false;
+  /** SPIKE: whether an anti-tiled program skips zero-weight slots (`antiTileBlendGlsl`'s `skip`; true is the spike's form). */
+  private antiTileSkip = true;
+
+  constructor(options: { wet?: boolean; wetProgram?: WetProgram; antiTile?: boolean } = {}) {
     // DoubleSide: a heightfield patch turns its back on this camera past
     // ~3.2 levels per tile of slope; measured 0 back faces on every shipped
     // map, but qarn_hadid clears the threshold by a dot product of 0.00001.
@@ -1257,6 +1373,7 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
     super({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
     this.wet = options.wet === true;
     if (this.wet && options.wetProgram !== undefined) this.wetProgram = options.wetProgram;
+    this.antiTileOn = options.antiTile === true;
     this.uniforms = this.wet ? { ...groundUniforms(), ...wetUniforms() } : groundUniforms();
     if (this.wet) this.defines = { ...(this.defines ?? {}), [THEME_WET_DEFINE]: '' };
     this.onBeforeCompile = (shader) => {
@@ -1280,10 +1397,11 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
       // makes exactly the replacements it always did.
       const wet = this.wet;
       const prog = this.wetProgram;
+      const anti = this.antiTileOn;
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${GROUND_VARYINGS_GLSL}\n${RELIEF_FRAGMENT_GLSL}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
+          `#include <common>\n${GROUND_VARYINGS_GLSL}${anti ? ANTI_TILE_HEADER_GLSL : ''}\n${RELIEF_FRAGMENT_GLSL}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -1291,7 +1409,7 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
         )
         .replace(
           '#include <color_fragment>',
-          `#include <color_fragment>\n${GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
+          `#include <color_fragment>\n${anti ? antiTileBlendGlsl(GROUND_BLEND_GLSL, this.antiTileSkip) : GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
         );
       if (wet) {
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -1507,8 +1625,23 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
   }
 
   override customProgramCacheKey(): string {
-    if (!this.wet) return 'rl-ground';
-    return sameWetProgram(this.wetProgram, FULL_WET_PROGRAM) ? 'rl-ground-wet' : `rl-ground-wet-${wetProgramId(this.wetProgram)}`;
+    // SPIKE (`&antitile`): its own suffix, so a hex-tiled program never shares a cache entry with today's; off, the key is unchanged.
+    const anti = this.antiTileOn ? ANTI_TILE_KEY_SUFFIX + (this.antiTileSkip ? '' : '-full') : '';
+    if (!this.wet) return `rl-ground${anti}`;
+    return (sameWetProgram(this.wetProgram, FULL_WET_PROGRAM) ? 'rl-ground-wet' : `rl-ground-wet-${wetProgramId(this.wetProgram)}`) + anti;
+  }
+
+  /** SPIKE (`&antitile`): whether the slot taps are hex-tiled. */
+  get antiTile(): boolean {
+    return this.antiTileOn;
+  }
+
+  /** SPIKE: the cost run's door (`ThreeRenderer.debugSetAntiTile`): recompiles the ground with or without the hex-tiled taps. */
+  setAntiTile(on: boolean, skip = true): void {
+    if (this.antiTileOn === on && this.antiTileSkip === skip) return;
+    this.antiTileOn = on;
+    this.antiTileSkip = skip;
+    this.needsUpdate = true;
   }
 
   /** The wet program now compiled (a wet ground only). */

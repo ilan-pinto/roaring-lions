@@ -312,6 +312,7 @@ import { standMapStructures } from './map-sim';
 import { sandboxHelp, unknownParams } from './sandbox-help';
 import { bootFlags } from './boot-flags';
 import { withSoftParticles } from './soft-flag';
+import { withAntiTile } from './antitile-flag';
 // GH-1500 follow-up (lead ruling 16 Nov 2026): the versus and chat code loads on demand. `./versus-kit` (a dynamic import, below) holds the
 // room's transport, lobby wiring, snapshot, chat, advisor, scoreboard and end screen; this file takes ONLY its types. What stays static is
 // small and runs outside a room too (`LocalTransport`, ownership, pause copy, the frame step); `versus-kit-wiring.test.ts` pins the boundary.
@@ -2765,8 +2766,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     mission === undefined
   );
   if (softChoice.warning) console.warn(`[lions] ${softChoice.warning}`);
+  // SPIKE (22 Nov 2026): `&antitile`, sandbox only, the hex-tiled ground for this boot. Absent hands back the same object.
+  const antiTileChoice = withAntiTile(softChoice.options, params, mission === undefined);
+  if (antiTileChoice.warning) console.warn(`[lions] ${antiTileChoice.warning}`);
   const opts: RendererOptions = {
-    ...softChoice.options,
+    ...antiTileChoice.options,
     timeOfDay: tod.value,
     // PA-24: a mission's own `map.light` (First Light's lifted dawn fill).
     ...(lightOverride !== undefined ? { lightOverride } : {}),

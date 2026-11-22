@@ -3336,9 +3336,9 @@ export class ThreeRenderer implements Renderer {
     if (opts.dracoDecoderPath) setDracoDecoderPath(opts.dracoDecoderPath);
     // GH-871 P4 T4 (R-1): the wet ground program is built under rain and
     // nowhere else; every other map builds today's `new GroundMaterial()`.
-    this.groundMat = new GroundMaterial(
-      opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {}
-    );
+    // SPIKE (`&antitile`): the hex-tiled slot taps, only when the sandbox flag asked; absent builds exactly the options above.
+    const groundOpts = opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {};
+    this.groundMat = new GroundMaterial(opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts);
     if (opts.wind !== undefined) {
       const w = windHeading(opts.wind.side, opts.wind.skewDeg, opts.wind.strength);
       this.windU.strength.value = w.strength;
@@ -15034,6 +15034,21 @@ export class ThreeRenderer implements Renderer {
    */
   debugSetWetProgram(p: WetProgram): void {
     this.groundMat.setWetProgram(p);
+  }
+
+  /**
+   * SPIKE (`&antitile`): the cost run's door. Recompiles the LEGACY ground with or without the hex-tiled slot taps, so one live page
+   * can time the programs interleaved; `skip: false` is the all-fifteen-taps arm. On the concrete class only, like `debugSetWetProgram`. A node boot throws: its twin is
+   * built once at adoption from the owner's flag, and a door that recompiled only the legacy object would time nothing.
+   */
+  debugSetAntiTile(on: boolean, skip = true): void {
+    if (this.nodeWanted) throw new Error('debugSetAntiTile: legacy only (the node twin is built once, at adoption)');
+    this.groundMat.setAntiTile(on, skip);
+  }
+
+  /** SPIKE: whether the ground's slot taps are hex-tiled now. */
+  debugAntiTile(): boolean {
+    return this.groundMat.antiTile;
   }
 
   /** The wet program the ground compiles now, or null on a dry ground. */

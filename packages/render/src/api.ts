@@ -445,6 +445,12 @@ export interface RendererOptions {
    */
   weather?: 'clear' | 'rain';
   /**
+   * SPIKE (terrain realism, lead-approved 22 Nov 2026): hex-tile the ground's five albedo slots so their repeat stops reading as a
+   * grid (`three/terrain/anti-tile.ts`). Set ONLY by the app's sandbox flag `&antitile` (`antitile-flag.ts`); a mission never
+   * sets it. Absent or false is today's ground program, byte for byte. Presentation only. Three-only.
+   */
+  antiTile?: boolean;
+  /**
    * GH-984 N1: the wind a mission draws under -- the map's `wind` block, else its theme's
    * `TERRAIN_WIND`. `strength` 0..2 scales every lean; `side` is the screen side it blows toward and
    * `skewDeg` (clamped to +-30) turns that heading. Presentation only: the sim never reads it.
