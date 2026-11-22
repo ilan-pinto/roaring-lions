@@ -7,7 +7,8 @@
  * GH-1395 (lead ruling D1): a win that beat its challenge (`win.challenge`) also pays the challenge's 10 Roar coins,
  * once per account (`payChallenge`: the wallet's lifetime flag), in the SAME write as the rest of the win.
  */
-import { roarEarn, type EarnAward, type VictoryWin } from '@lions/economy';
+import { creditFacts, roarEarn, type EarnAward, type VictoryWin } from '@lions/economy';
+import type { CreditInput } from '@lions/sim';
 // A subpath, never the barrel: through `@lions/economy`'s index the coin rule would ride the entry chunk's copy of it.
 import { payChallenge } from '@lions/economy/challenge-earn';
 import type { BrigadeAccount } from './brigade-account';
@@ -28,11 +29,12 @@ export interface VictorySettle {
 /**
  * `account` is the credit pay `payVictory` computed, untouched by coins (G-E4); `win` is `null` for a mission that pays
  * no coins (the tutorial, or a blocked store). `start` is the `mission/start` nonce a server-backed store sends with the
- * win; the guest store ignores it.
+ * win; the guest store ignores it. `credit` (GH-1680 C0) is the very `CreditInput` the handler gave `creditsFor`: a
+ * server-backed store sends its facts with the win (`creditFacts`), and the server ignores them until C3.
  */
 export function settleVictory(
   store: LedgerStore,
-  v: { ledger: CampaignLedger; account: BrigadeAccount | null; win: VictoryWin | null; world: ParsedWorld; at: number; start: string | null }
+  v: { ledger: CampaignLedger; account: BrigadeAccount | null; win: VictoryWin | null; world: ParsedWorld; at: number; start: string | null; credit?: CreditInput | null }
 ): VictorySettle {
   const before = store.readRoar();
   let earned = v.win !== null ? roarEarn(before, v.win, v.world, v.at) : null;
@@ -41,7 +43,14 @@ export function settleVictory(
     if (c.award !== null) earned = { wallet: c.wallet, awards: [...earned.awards, c.award], total: earned.total + c.award.coins };
   }
   const owed = earned !== null && earned.awards.length > 0 ? earned : null;
-  const write = store.recordVictory({ ledger: v.ledger, account: v.account, roar: owed !== null ? owed.wallet : null, win: v.win, start: v.start });
+  const write = store.recordVictory({
+    ledger: v.ledger,
+    account: v.account,
+    roar: owed !== null ? owed.wallet : null,
+    win: v.win,
+    start: v.start,
+    ...(v.credit !== undefined && v.credit !== null ? { credit: creditFacts(v.credit) } : {}),
+  });
   if (write !== 'saved' || owed === null) return { write, awards: [], total: 0, balance: spendable(before) };
   // The balance is what the store holds AFTER the write: a server-backed store with no `start` nonce queues a victory
   // that moves no coin (§0.48), so the local `roarEarn` must not be reported as paid. A guest's read equals `owed.wallet`.
