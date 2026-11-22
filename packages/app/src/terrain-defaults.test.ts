@@ -97,7 +97,7 @@ describe('every shipped map composes byte-for-byte to its recorded terrain (GH-3
     // Not vacuous: the filter excludes the wetland greybox and keeps the 48 recorded keys (Was 43 before the five Bir Tarsha maps; 38 before the five Qasr Liwan maps; 37: Milh Flats (large), GH-920 B3; 36 before Wadi Tarfan (large)).
     expect(wetland).toContain('ein_qasab');
     expect(shipped).not.toContain('ein_qasab');
-    expect(shipped).toHaveLength(48);
+    expect(shipped).toHaveLength(52); // Was 48 before the four Mina Sahil maps
   });
 
   for (const id of shipped) {

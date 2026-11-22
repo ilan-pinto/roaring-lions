@@ -52,6 +52,7 @@ import { challengePlanLabel } from './challenge-reading';
 import { EIN_QASAB_PLANS } from './plans/ein_qasab';
 import { QASR_LIWAN_PLANS } from './plans/qasr_liwan';
 import { BIR_TARSHA_PLANS } from './plans/bir_tarsha';
+import { MINA_SAHIL_PLANS } from './plans/mina_sahil';
 import { playOrderOf } from './play-order';
 import { telMarum3Plan } from './plans/tel_marum';
 import { uz2Plan } from './plans/umm_zeitoun';
@@ -597,6 +598,30 @@ passiveAcrossSeeds('bir_tarsha_4_clearance', 'bir_tarsha_4_clearance (no orders)
 const btLed4 = { ...btLed3, ...bt4 };
 run('bir_tarsha_5_subterranean', BIR_TARSHA_PLANS.bir_tarsha_5_subterranean, btLed4, 'victory', 'bir_tarsha_5_subterranean', 3);
 passiveAcrossSeeds('bir_tarsha_5_subterranean', 'bir_tarsha_5_subterranean (no orders)', 'defeat', btLed4);
+
+// --- Marj: Mina Sahil, The Long Ground town 4, Act IV (GH-1438) ---------------------------------------------------
+//
+// Four missions, one ledger, run on the app's persistent merge like Bir Tarsha. Plans: `plans/mina_sahil*.ts`, one file per mission. The town starts on a
+// bare `{}` (its real predecessor, Jurf Nadi IV, does not exist yet; the gate on the board is Wadi Halam V until it does).
+//
+// - I: three primaries that can fail (`raze_line` 390 s, a ceiling of 12; the two holds are cumulative clocks the control never starts). The control
+//   loses on `raze_line`, and its zone income is 0 (the start stands in `staging`, outside both quarters). Three stars: the one drone sweep the mission
+//   opens with Intel for finds the edge watch.
+// - II: `residents_south` (330 s) is the failable one; the control has the thirty residents waiting for a soldier within four tiles, so ZERO are counted in.
+// - III: `clear_quay` (360 s) and a ceiling of 10; the control never raises the berms. Three stars: the drone finds the cell in the harbour mouth.
+// - IV: the last mission. `the_terms` (a ceiling of 10) fails the control when its heavy units fire into the flagged city, or a forward unit dies first;
+//   `bring_them_in` (330 s) is the backstop, and no civilian is counted in.
+const ms1 = run('mina_sahil_1_buildup', MINA_SAHIL_PLANS.mina_sahil_1_buildup, {}, 'victory', 'mina_sahil_1_buildup', 3);
+passiveAcrossSeeds('mina_sahil_1_buildup', 'mina_sahil_1_buildup (no orders)', 'defeat');
+const msLed1 = { ...ms1 };
+const ms2 = run('mina_sahil_2_clearance', MINA_SAHIL_PLANS.mina_sahil_2_clearance, msLed1, 'victory', 'mina_sahil_2_clearance');
+passiveAcrossSeeds('mina_sahil_2_clearance', 'mina_sahil_2_clearance (no orders)', 'defeat', msLed1);
+const msLed2 = { ...msLed1, ...ms2 };
+const ms3 = run('mina_sahil_3_clearance', MINA_SAHIL_PLANS.mina_sahil_3_clearance, msLed2, 'victory', 'mina_sahil_3_clearance', 3);
+passiveAcrossSeeds('mina_sahil_3_clearance', 'mina_sahil_3_clearance (no orders)', 'defeat', msLed2);
+const msLed3 = { ...msLed2, ...ms3 };
+run('mina_sahil_4_clearance', MINA_SAHIL_PLANS.mina_sahil_4_clearance, msLed3, 'victory', 'mina_sahil_4_clearance');
+passiveAcrossSeeds('mina_sahil_4_clearance', 'mina_sahil_4_clearance (no orders)', 'defeat', msLed3);
 
 // --- Beit Sahwan IV: Subterranean --------------------------------------------
 
@@ -4111,7 +4136,10 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // 2026-11-17, GH-1438 (Bir Tarsha, The Long Ground town 2; I, II, III and V, IV follows): 8093 -> 8927, +834, read off the printed per-mission credits of a playtest on the branch
 // (I 225, II 169, III 195, V 245 on seed 424242). Was 8093.
 // Bir Tarsha IV (GH-1438, part 3): 8927 -> 9242, +315 (IV 305 on seed 424242, 2 stars; V 245 -> 255 now that IV precedes it in the ledger; the others unchanged). Was 8927.
-const LADDER_CREDITS = 9242;
+// Mina Sahil (GH-1438, The Long Ground town 4, Act IV; the lead's sign-off of 22 Nov 2026): 9242 -> 10212, +970, read off the printed per-mission credits of a playtest on the
+// branch (I 275, II 210, III 275, IV 210 on seed 424242). Was 9242. The ladder walks every world mission, so four new open missions pay four new rows; nothing older moved
+// (the town sits after Bir Tarsha and before Sur in `world.json`, so no earlier mission's ledger changed).
+const LADDER_CREDITS = 10212;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4128,7 +4156,8 @@ for (const missionId of missionOrder) ladderStars += missionStars.get(missionId)
 // 2026-11-15, GH-1438 (Qasr Liwan): 68 -> 80, +12. Was 68. Qasr Liwan I and III reach three stars (their carrying secondaries), II, IV and V two.
 // Bir Tarsha I, II, III and V (GH-1438) add 10 stars (3, 2, 2, 3): 80 -> 90. Was 80.
 // Bir Tarsha IV (GH-1438, part 3) adds 2 stars: 90 -> 92. Was 90.
-const LADDER_STARS = 92;
+// Mina Sahil (GH-1438) adds 10 stars (3, 2, 3, 2): 92 -> 102. Was 92. I and III reach three on their carrying secondaries; II and IV carry nothing and cap at two.
+const LADDER_STARS = 102;
 console.log(`star ladder: ${ladderStars} over ${missionOrder.length} missions`);
 if (ladderStars !== LADDER_STARS) {
   console.error(`star ladder: FAILED — expected ${LADDER_STARS}, got ${ladderStars}`);
