@@ -46,6 +46,7 @@ import {
   MAX_PATROL_WAYPOINTS,
   unitTypeFromJson,
   compileFormation,
+  type CreditInput,
   type FormationJson,
   type MissionEvent,
   type MissionJson,
@@ -6720,8 +6721,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             // and therefore outside the pinned ladder, and CLAUDE.md already says it
             // is not a campaign mission. Gate on the mission's own contract rather
             // than a name list, the same test `validate_data.mjs` already applies.
+            // GH-1680 C0: the same input rides the victory to the server as its `credit` facts (ignored there until C3).
+            let creditInput: CreditInput | null = null;
             if (mission.ledger.produces.length > 0 && ledgerStore.available) {
-              const runValue = creditsFor(creditInputFrom(runtime, mev.roeRating, mission.roe?.fail_below));
+              creditInput = creditInputFrom(runtime, mev.roeRating, mission.roe?.fail_below);
+              const runValue = creditsFor(creditInput);
               payout = missionId
                 ? payVictory(accountBefore, parseWorld(world), missionId, ledger, runValue, Date.now())
                 : null;
@@ -6747,6 +6751,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               world: parseWorld(world),
               at: Date.now(),
               start: startHandle.start,
+              credit: creditInput,
             });
             // Signed in (Review Focus 4): the award above is the local table's, PROVISIONAL. The report's coin line opens on it and is
             // corrected in place when the server's figure arrives; with no nonce there is nothing to promise, so no line.

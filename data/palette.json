@@ -151,6 +151,17 @@
         "#625A4D"
       ],
       "note": "Added for the wetland biome (GH-871 P2), lifted one step at S-6 (was #4B453D, luma 69.7; now luma 90.8, hue 37, the warm Golan boulder reading #3C3628..#59564D of the mood board, lit) so a shadowed boulder is not a black blob. Still distinct from overcast.3/4 (CIEDE2000 12.5 / 11.9, was 15.7 / 9.4) and from the pale karst greys. One entry, so the descending-brightness rule is vacuous. TINT KEY ONLY: a boulder's rock tint resolves it through paletteColor, but no theme names it in TerrainTones.paletteRamps, so the terrain quantiser never snaps anything onto it and the composed terrain gains no near-black warm entry."
+    },
+    "signal": {
+      "theme_only": true,
+      "role": "RESERVED for gate and hazard paint: the compound gate's yellow steel (structures compound_gate and compound_gate_ns, colour signal.1). Never terrain, a building wall, a unit or a vehicle.",
+      "colors": [
+        "#DDA92A",
+        "#C48F1E",
+        "#A07218",
+        "#7A5514"
+      ],
+      "note": "Added for the compound gate (GH-1438 E2, the lead's 22 Nov approval of Q8): the yellow that heavy gate steel and hazard paint wear, DDA92A at the top down to 7A5514 in the shade. Descending brightness like every ramp: index 0 is the lightest. RESERVED for gate and hazard paint: no terrain, building wall, unit or vehicle takes it, and no theme names it in TerrainTones.paletteRamps. `theme_only` keeps it OUT of the shared quantiser set, so no existing map's composed terrain can move. The gate structure rows draw signal.1."
     }
   },
   "reserved": {
@@ -221,5 +232,5 @@
     }
   },
   "mask_key": "#FF00FF",
-  "total_colors": 89
+  "total_colors": 93
 }

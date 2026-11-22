@@ -76,8 +76,10 @@ describe('the points', () => {
     // A grid gate: one 2x1 run of `G` is ONE structure (parseMap's fill), centre (3.0, 1.5).
     const map = { width: 6, height: 3, rows: ['......', '..GG..', '......'] };
     expect(gateCentres({}, map, TYPES_WITH_GATE).map((g: { x: number; y: number }) => [g.x, g.y])).toEqual([[3, 1.5]]);
-    // E1 not landed: no shipped type carries `gate`, so the same data reads no gate at all.
-    expect(gateCentres(mission, map, structureTypes)).toEqual([]);
+    // A catalogue with no `gate` block anywhere (as before GH-1438 E2 shipped the two rows) reads no gate at all.
+    const noGateTypes = Object.fromEntries(Object.entries(structureTypes as Record<string, { gate?: unknown }>).filter(([, t]) => t.gate === undefined));
+    expect(Object.keys(noGateTypes)).not.toContain('compound_gate');
+    expect(gateCentres(mission, map, noGateTypes)).toEqual([]);
   });
   it('a muster marker inside the clearance fails the authored reading; a mixed group has no muster', () => {
     const map = { width: 48, height: 48, rows: [], markers: { apron: [10, 10] } };

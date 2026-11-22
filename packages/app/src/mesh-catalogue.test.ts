@@ -55,6 +55,7 @@ import {
   WET_PROP_KIND_NAMES,
   RETIRED_MESH_FILES,
   HELD_MESH_FILES,
+  STAGED_MESH_FILES,
   claimedMeshFiles,
   decorFamiliesFor,
   propKindsFor,
@@ -124,8 +125,18 @@ describe('mesh catalogue: every shipped GLB is accounted for', () => {
     // the dev server answers with index.html at HTTP 200 and GLTFLoader
     // reports as a JSON parse error naming a file nobody touched. This fails
     // for the whole catalogue at once instead.
-    const missing = [...claimedMeshFiles()].filter((f) => !existsSync(path.join(MESH_ROOT, f)));
+    // Minus the NAMED staged files and nothing else (below), so this is not a blanket skip.
+    const missing = [...claimedMeshFiles()].filter((f) => !(f in STAGED_MESH_FILES) && !existsSync(path.join(MESH_ROOT, f)));
     expect(missing).toEqual([]);
+  });
+
+  it('stages only files it claims that are NOT on disk yet: the day the art lands, the entry goes (GH-1438 E2)', () => {
+    // The demotion assertion: a staged file that exists is a stale exemption, and one that nothing claims is a typo.
+    const claimed = claimedMeshFiles();
+    const staged = Object.keys(STAGED_MESH_FILES);
+    expect(staged.length).toBeGreaterThan(0);
+    expect(staged.filter((f) => !claimed.has(f))).toEqual([]);
+    expect(staged.filter((f) => existsSync(path.join(MESH_ROOT, f)) || existsSync(path.join(SHIPPED_ROOT, f)))).toEqual([]);
   });
 
   it('claims nothing that is not SHIPPED, which is a different directory since step 4', () => {
@@ -136,7 +147,7 @@ describe('mesh catalogue: every shipped GLB is accounted for', () => {
     // source. `encode-meshes.ts --check` is the fuller guard (it compares
     // content hashes, not just presence) and runs in CI; this is the same
     // question asked from the catalogue's side, in the fast suite.
-    const missing = [...claimedMeshFiles()].filter((f) => !existsSync(path.join(SHIPPED_ROOT, f)));
+    const missing = [...claimedMeshFiles()].filter((f) => !(f in STAGED_MESH_FILES) && !existsSync(path.join(SHIPPED_ROOT, f)));
     expect(missing).toEqual([]);
   });
 

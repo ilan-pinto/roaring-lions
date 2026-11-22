@@ -1,0 +1,83 @@
+{
+  "frame": "glTF metres, +X forward, +Y up, +Z anatomical right; set: the raise's socket on the origin, `socket` and `muzzle` the tube's own axis at its foot and its rim (measured, `_rebuild_tube`); carry: breech on the origin, bore +X; plate: centre on the origin, top +Y",
+  "elevation_deg": 70.0,
+  "tube_m": 1.02,
+  "points": {
+    "set": {
+      "muzzle": [
+        0.3467,
+        1.1211,
+        0.0119
+      ],
+      "socket": [
+        -0.0294,
+        0.1293,
+        0.0197
+      ],
+      "handwheel": [
+        0.1881,
+        0.6789,
+        -0.0226
+      ],
+      "plate": [
+        -0.0294,
+        0.0,
+        0.0197
+      ],
+      "crank_base": [
+        0.2064,
+        0.6532,
+        -0.1679
+      ],
+      "crank_tip": [
+        0.2064,
+        0.6532,
+        -0.2429
+      ]
+    },
+    "carry": {
+      "breech": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "muzzle": [
+        1.0183,
+        0.0,
+        -0.0
+      ],
+      "collar": [
+        0.6171,
+        -0.2337,
+        0.0006
+      ],
+      "leg": [
+        0.3515,
+        -0.0726,
+        -0.0315
+      ]
+    },
+    "plate": {
+      "centre": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "top": [
+        0.0,
+        0.103,
+        -0.0
+      ],
+      "socket": [
+        0.0,
+        0.103,
+        -0.0
+      ]
+    },
+    "measured": {
+      "tube_m": 1.0608,
+      "elevation_deg": 70.0,
+      "tube_outside_d_mm": 82.8
+    }
+  }
+}

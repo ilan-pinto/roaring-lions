@@ -170,6 +170,7 @@ import {
   CAMERA_FAR,
 } from './camera';
 import { structureAtScreenThree, structureBoxes } from './structure-pick';
+import { GateProxyLayer } from './gate-mesh';
 import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, withLightOverride, withEnvironmentFill, type ResolvedLights, type SceneLights } from './lighting';
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
@@ -1638,6 +1639,13 @@ export class ThreeRenderer implements Renderer {
   private buildingLodOn = false;
   /** The `buildings` debug layer is hidden: the per-frame twin swap must not turn anything back on. */
   private buildingLayerHidden = false;
+  /**
+   * GH-1438 E2: the compound gate's proxy leaves (`gate-mesh.ts`), built the first frame a structure of a gate type
+   * exists and never on a map without one. Presentation only: it reads `sim.structures.gate` and writes nothing back.
+   */
+  private gateProxies: GateProxyLayer | null = null;
+  /** The structure count `updateGateProxies` last looked for a gate type at, so a map with none pays one compare a frame. */
+  private gateProbedCount = -1;
   /** Ground plan 2, Task 5: every prop GLB's role-tagged geometry, keyed by
    *  kind, colour already baked per vertex (`loadPropMeshes`). Empty until
    *  that load lands, which `buildPropMesh` treats as "no props", so Pixi,
@@ -4460,6 +4468,8 @@ export class ThreeRenderer implements Renderer {
     this.structureBoxes.clear();
     this.proxyBoxes?.dispose();
     this.proxyBoxes = null;
+    this.gateProxies?.dispose();
+    this.gateProxies = null;
     // Task 6: the batch itself (per-rebuild geometry/material, disposed by
     // `disposeDecorMesh` the same way `rebuildTerrain` already does on every
     // rebuild) plus the SOURCE geometry clones `loadDecorMeshes` owns
@@ -4924,6 +4934,7 @@ export class ThreeRenderer implements Renderer {
     // frame late and hand the last frame of it to a swap that already ran.
     this.stepCollapseShrouds(dtMs);
     this.updateBuildingMeshes();
+    this.updateGateProxies(alpha);
     // GH-1225: after the clones it cuts are stood up (or taken down) this frame.
     this.updateCutaway(alpha, dtMs);
     this.stepBuildingMeshSettle(this.frameDtSeconds(dtMs));
@@ -5162,6 +5173,7 @@ export class ThreeRenderer implements Renderer {
       }
       case 'buildings':
         this.buildingLayerHidden = !visible;
+        this.gateProxies?.setVisible(visible);
         return (
           setObjectsVisible(
             visible,
@@ -7052,6 +7064,12 @@ export class ThreeRenderer implements Renderer {
             14
           );
         }
+      } else if (e.kind === 'gateOpened' || e.kind === 'gateClosed') {
+        // GH-1438 E2: the gate's tiles just unblocked or blocked, and the ground under them is a terrace only while
+        // blocked: re-derive the drawn surface and rebuild the terrain, as `structureDestroyed` does for a pad. The
+        // leaves themselves read the sim's state every frame and need nothing from this event.
+        this.refreshSurface();
+        this.terrainDirty = true;
       } else if (e.kind === 'structureDestroyed') {
         // Task B3.10: one-shot per structure's whole life, so the full
         // `rebuildTerrain()` this schedules (see `applyStructureDestroyed`'s
@@ -11951,6 +11969,36 @@ export class ThreeRenderer implements Renderer {
     return new THREE.Vector3(bounds.x * f.sx, bounds.y * f.sy, bounds.z * f.sz);
   }
 
+  /**
+   * GH-1438 E2: swing the proxy leaves of every gate whose type has no standing template yet. The layer is made the first
+   * time a gate structure exists (a structure can be added mid-mission, so the count is probed, not read once).
+   */
+  private updateGateProxies(alpha: number): void {
+    if (this.gateProxies === null) {
+      if (this.sim.structureCount === this.gateProbedCount) return;
+      this.gateProbedCount = this.sim.structureCount;
+      const st = this.sim.structures;
+      let any = false;
+      for (let s = 0; s < this.sim.structureCount && !any; s++) any = this.sim.structureTypes[st.typeIdx[s]].gate !== null;
+      if (!any) return;
+      this.gateProxies = new GateProxyLayer(
+        this.sim,
+        this.scene,
+        (key) => (this.opts.resolveColor ? this.opts.resolveColor(key) : paletteHex(key)),
+        (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
+        (id) => this.buildingMeshIdleTemplates.has(id)
+      );
+      this.gateProxies.setVisible(!this.buildingLayerHidden);
+    }
+    this.gateProxies.update(presentationSimMs(this.sim.tickCount, alpha), alpha);
+  }
+
+  /** Is `id` a structure type with a `gate` block? Such a type draws no extruded box: its leaves are the whole of it. */
+  private isGateType(id: string): boolean {
+    for (const t of this.sim.structureTypes) if (t.id === id) return t.gate !== null;
+    return false;
+  }
+
   private updateBuildingMeshes(): void {
     if (this.buildingMeshIdleTemplates.size === 0) {
       this.stepLod1(this.camera.zoom); // the ditch's twin needs no building template
@@ -16333,7 +16381,7 @@ export class ThreeRenderer implements Renderer {
       // their own surface from it, so that both routes to the surface start
       // from the same two arrays. `surface.test.ts` pins that they agree.
       this.retained.elevationLevels,
-      (id) => this.buildingMeshIdleTemplates.has(id),
+      (id) => this.buildingMeshIdleTemplates.has(id) || this.isGateType(id),
       this.opts.terrainTones,
       this.opts.resolveColor,
       this.opts.background,

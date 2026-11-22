@@ -34,6 +34,14 @@ describe('settle_victory_is_one_write', () => {
     expect(JSON.stringify(settled)).toBe(GOLDEN_SETTLE);
   });
 
+  it('GH-1680 C0: the guest store ignores the credit facts: the same bytes and the same answer', () => {
+    const store = memoryLedgerStore();
+    const credit = { result: 'victory' as const, carryingComplete: 2, fielded: 9, lost: 3, roe: 87, failBelow: 40 };
+    const settled = settleVictory(store, { ledger, account: { ...emptyAccount(), balance: 7 }, win: { missionId: first, stars: 2, ledger }, world, at: 1234, start: null, credit });
+    expect(Object.fromEntries([...store.map.entries()].sort())).toEqual(GOLDEN_BYTES);
+    expect(JSON.stringify(settled)).toBe(GOLDEN_SETTLE);
+  });
+
   it('a refused account write puts the ledger and the wallet back, exactly (all or none)', () => {
     const seed = { [LEDGER_KEY]: '{"campaign.completed_missions":[]}', [ROAR_KEY]: JSON.stringify({ version: 1, coins: { free: 3, paid: 0 }, entitlements: { units: {}, upgrades: {} }, earn: { welcomed: false, campaignDone: false, backfilled: true, missions: {} }, receipts: [] }) };
     const store = memoryLedgerStore(seed);
