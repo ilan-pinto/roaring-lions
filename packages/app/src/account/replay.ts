@@ -45,9 +45,10 @@ export function viewOf(confirmed: ServerState, outbox: readonly OutboxOp[], worl
       }
     } else if (op.kind === 'slot.put') {
       slots = [...slots.filter((s) => s.id !== op.slotId), putMeta(op)];
-    } else {
+    } else if (op.kind === 'slot.delete') {
       slots = slots.filter((s) => s.id !== op.slotId);
     }
+    // GH-1680 C10: a queued `credits.settle` moves nothing in the view: the seed is the server's, and lands in `credits`.
   }
   // GH-1680 C4: the server's credits are never replayed (a credit Buy is a barrier call, never a queued op), only carried.
   return { campaign, wallet, slots, ...(confirmed.credits !== undefined ? { credits: confirmed.credits } : {}) };
