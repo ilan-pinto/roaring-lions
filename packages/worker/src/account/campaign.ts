@@ -344,7 +344,7 @@ export async function putCampaign(ctx: AccountCtx): Promise<Response> {
       const statements = [
         ...(held?.seed?.statements ?? []),
         ...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, kept.body, ctx.now)),
-        ...(held === null || held.seed !== null ? [] : [brigadeGuard(db, memberId, held.row)]),
+        ...(held === null || held.seed !== null ? [] : brigadeGuard(db, memberId, held.row, ctx.now)),
       ];
       const view: CampaignView = { ...kept.body, revision: expected + 1, digest: await digestOf(kept.text) };
       return { statements, status: 200, response: { campaign: view, ...(held === null ? {} : { credits: creditsViewOf(held.row, held.row.revision) }) } };

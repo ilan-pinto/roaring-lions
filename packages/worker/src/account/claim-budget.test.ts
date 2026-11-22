@@ -10,103 +10,12 @@
  * (`n`), not gated. The 51st call throws, so a run past the limit cannot pass quietly. The pins are exact, so any new query
  * on the claim path shows here and is weighed against the 50.
  */
-import type { DatabaseSync } from 'node:sqlite';
-import { emptyAccount, migrateRoar, parseWorld, SAVE_VERSION, storeInputFor, storeItems, worldMissionIds } from '@lions/economy';
-import { world } from '@lions/data';
 import { describe, expect, it } from 'vitest';
 import { CAS_TRIES } from './config';
-import { handleAccount } from './routes';
-import { accountHarness, seedWalletMember, testCouponTable, TEST_COUPON_COIN_ID, TEST_COUPON_CREDIT_ID } from './test-kit';
-import { metered, newMeter, type Meter } from '../test-d1-meter';
-
-const DAY = 86_400_000;
-const T0 = 20_000 * DAY + 3_600_000;
-/** The Free plan's queries per Worker invocation (a batch counts as one). */
-const LIMIT = 50;
-const [M1 = '', M2 = ''] = worldMissionIds(parseWorld(world));
-const CODE = 'BUDGET-CODE';
-let seq = 1;
-const op = (): string => `${String(seq++).padStart(8, '0')}-b0b0-4b0b-8b0b-b0b0b0b0b0b0`;
-const dev = (n: number): string => `dddddddd-${String(n).padStart(4, '0')}-4ddd-8ddd-dddddddddddd`;
-const ledgerOf = (ids: string[]) => ({
-  'campaign.completed_missions': ids,
-  'campaign.mission_results': Object.fromEntries(ids.map((id) => [id, { stars: 3, roe: 0, ticks: 0, lost: 0 }])),
-});
-const earned = (missionId: string, amount: number) => ({ source: 'earned', amount, missionId, at: 1 });
-const brigade = { ...emptyAccount(), balance: 310, earned_total: 310, grants: [earned(M2, 310)] };
-
-interface World {
-  meter: Meter;
-  /** One claim; `spent` is what the invocation has already spent before it (the not-blind check). */
-  claim: (n: number, spent?: number) => Promise<Response>;
-  /** The claim batches that failed their CAS (a racing wallet write before each). */
-  raced: () => number;
-  /** A count read straight off the database, outside the meter. */
-  count: (sql: string) => number;
-}
-
-/** A member with a stored campaign and no credits row, the flag open, and `fails` claim batches lost to a racing wallet write. */
-async function world0(o: { fails: number; open?: boolean; stored?: boolean }): Promise<World> {
-  const meter = newMeter();
-  let raced = 0;
-  let acc: DatabaseSync | null = null;
-  const h = accountHarness({
-    now: T0,
-    handler: (req, env, now) =>
-      handleAccount(
-        req,
-        {
-          ...env,
-          ACCOUNTS: metered(env.ACCOUNTS, meter, {
-            limit: LIMIT,
-            by: 'calls',
-            // The claim's batch (a wallet write, journal rows, the slots, device_claim, the guards): a racing wallet write
-            // lands first, so the wallet's revision guard fails the batch and `budgetedOp` tries again.
-            beforeBatch: (count) => {
-              if (count > 5 && raced < o.fails && acc !== null) {
-                raced++;
-                acc.prepare("UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'").run();
-              }
-            },
-          }),
-        },
-        now,
-        { fetch: async () => new Response('no', { status: 500 }), coupons: testCouponTable(CODE) },
-      ),
-  });
-  acc = (h.db as unknown as { raw: DatabaseSync }).raw;
-  const { cookie } = await seedWalletMember(h.db, 'm1', T0);
-  if (o.stored !== false) {
-    await h.db.prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', ?1, ?2, 10, 1, 1)").bind(JSON.stringify(ledgerOf([M1])), JSON.stringify(brigade)).run();
-  }
-  if (o.open !== false) await h.db.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('credits', 'open', 1)").run();
-  // Every entitlement the Stores sell, carried as asks; the claim prices each one.
-  const items = storeItems(storeInputFor({ ledger: {}, brigade: emptyAccount(), roar: migrateRoar({}) }));
-  const upgrades: Record<string, Record<string, { tier: number; paidTiers: number }>> = {};
-  for (const t of items.tiers) (upgrades[t.unitId] ??= {})[t.track] = { tier: t.length, paidTiers: 0 };
-  const units = Object.fromEntries(items.units.map((u) => [u.id, { free: true }]));
-  const slot = (i: number) => ({ id: `s${i}`, slot: { version: SAVE_VERSION, id: `s${i}`, name: `slot ${i}`, savedAt: i, build: 'b1', ledger: ledgerOf([M1]), account: emptyAccount(), tutorialDone: false } });
-  const claim = (n: number, spent = 0) => {
-    meter.n = 0;
-    meter.calls = spent;
-    meter.over = 0;
-    meter.log = [];
-    return h.call('POST', '/api/account/claim', {
-      cookie,
-      body: {
-        op_id: op(),
-        device_id: dev(n),
-        campaign: { ledger: ledgerOf([M1, M2]), brigade, tutorialDone: true },
-        // More than the 12 player slots, so the room is counted and the rest are `rejected: cap`.
-        slots: Array.from({ length: 16 }, (_, i) => slot(i)),
-        wallet: { coins: { free: 1_000_000, paid: 0 }, entitlements: { units, upgrades } },
-        coupons: [TEST_COUPON_CREDIT_ID, TEST_COUPON_COIN_ID, 'unknown'],
-      },
-    });
-  };
-  const raw = acc;
-  return { meter, claim, raced: () => raced, count: (sql) => (raw.prepare(sql).get() as { n: number }).n };
-}
+import { LIMIT, world0 as world0Of } from './claim-budget.test-helper';
+/** The racing wallet write a lost batch is staged with (the helper takes it from here: see its `race`). */
+const RACE = "UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'";
+const world0 = (o: Omit<Parameters<typeof world0Of>[0], 'race'>) => world0Of({ ...o, race: RACE });
 
 describe('one claim stays under 50 D1 queries per invocation, the worst case over CAS_TRIES (GH-1680 C6 review)', () => {
   it('CAS_TRIES is the 3 this budget was measured for', () => {
@@ -136,6 +45,19 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     expect(w.meter.over).toBe(0);
     expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThan(LIMIT);
     expect({ calls: w.meter.calls, statements: w.meter.n }).toEqual(WORST);
+  });
+
+  it("the TRUE worst case: the same claim as the session's first request of the day, whose refresh adds one batch (GH-1680 C9)", async () => {
+    const w = await world0({ fails: CAS_TRIES - 1, newDay: true });
+    const r = await w.claim(1);
+    expect(r.status, w.meter.log.join('\n')).toBe(200);
+    expect(w.raced()).toBe(CAS_TRIES - 1);
+    // Not vacuous: the session really was refreshed by this request (its day moved), and the refresh is in the count.
+    expect(w.count('SELECT COUNT(*) AS n FROM session WHERE last_seen_day = (SELECT MAX(last_seen_day) FROM member)')).toBe(1);
+    expect(w.meter.log.some((l) => /UPDATE session SET expires_at/.test(l)), w.meter.log.join('\n')).toBe(true);
+    expect(w.meter.over).toBe(0);
+    expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThan(LIMIT);
+    expect({ calls: w.meter.calls, statements: w.meter.n }).toEqual(WORST_NEW_DAY);
   });
 
   it('a claim that loses every try answers 409 busy, under the limit too', async () => {
@@ -180,3 +102,10 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
  * reported, not gated: one batch is 32 statements here, three tries are 96 of it.
  */
 const WORST = { calls: 48, statements: 141 };
+
+/**
+ * GH-1680 C9 (the steward's correction): `WORST` is measured on a session already seen today. A session's first request of
+ * the day refreshes it in one more batch (`readSession`, `session.ts`: the session's expiry and day, and the member's day),
+ * so the claim's true worst case is one call more: 49 of the 50. C9 adds no read to the claim path (`claim-budget-open.test.ts`).
+ */
+const WORST_NEW_DAY = { calls: 49, statements: 143 };

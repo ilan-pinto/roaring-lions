@@ -248,7 +248,7 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
         // The claim's campaign is a source only when it will be stored as the active one (it fits).
         const storable = sentBody !== null && utf8.encode(sentText).length <= CAMPAIGN_MAX_BYTES;
         const source = serverCamp !== null ? storedBrigade(serverCamp) : storable && sentBody !== null ? sentBody.brigade : null;
-        held = serverCamp !== null || storable ? await readOrSeedOrNone(db, memberId, source, { opId: body.opId, now: ctx.now, coupons: table, via: serverCamp !== null ? 'lazy' : 'claim' }) : null;
+        held = serverCamp !== null || storable ? await readOrSeedOrNone(db, memberId, source, { opId: body.opId, now: ctx.now, coupons: table, via: serverCamp !== null ? 'lazy' : 'claim', wallet }) : null;
       }
 
       // The device's slots: parsed, canonical, stored under new ids by the server (§0.43).
@@ -410,7 +410,7 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       const seed = held?.seed ?? null;
       if (held !== null && seed !== null) {
         statements.push(...(serverCamp !== null ? seedWrite(db, memberId, serverCamp, held.row, seed, ctx.now) : seed.statements));
-      } else if (held !== null) statements.push(brigadeGuard(db, memberId, held.row));
+      } else if (held !== null) statements.push(...brigadeGuard(db, memberId, held.row, ctx.now));
 
       // 6. The campaign: active when the member has none, else a `claim` system slot, else held. GH-1680 C6 (Q5): a row that
       // predates this claim, beside no stored campaign, would make the active campaign its projection and drop what the

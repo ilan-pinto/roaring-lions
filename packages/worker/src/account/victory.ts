@@ -234,7 +234,7 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
     let held: CreditGrantPlan | null = null;
     let seed: Seed | null = null;
     // A member migrated before whose row is gone (`got` null) is paid its coins and no credits: the victory is never refused.
-    const got = credits ? await readOrSeedOrNone(db, memberId, camp === null ? null : storedBrigade(camp), { opId: body.op_id, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy' }) : null;
+    const got = credits ? await readOrSeedOrNone(db, memberId, camp === null ? null : storedBrigade(camp), { opId: body.op_id, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy', wallet }) : null;
     if (credits && got === null) creditOut = { granted: 0, balance: null };
     if (got !== null) {
       seed = got.seed;
@@ -259,7 +259,7 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
     // which guards it; with no grant the projection was made from a read, so it is guarded here instead.
     // A seed's own insert guards the row it seeded (a racing seed trips the CHECK), so only a READ row needs the guard.
     const heldState = held === null || held.state === null ? null : { state: held.state, added: held.added, base: seed?.base };
-    const projected = (): D1Stmt[] => (held !== null && held.read !== null && held.added.length === 0 && seed === null ? [brigadeGuard(db, memberId, held.read)] : []);
+    const projected = (): D1Stmt[] => (held !== null && held.read !== null && held.added.length === 0 && seed === null ? brigadeGuard(db, memberId, held.read, ctx.now) : []);
     let mirrored = false;
 
     // The campaign half (§0.20): a write at the current revision, a conflict slot when stale, nothing for null.

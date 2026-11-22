@@ -27,11 +27,18 @@
  * `migrate` row either; if one slips through anyway, the journal's UNIQUE (member_id, nonce) fails the batch and
  * `budgetedOp` answers the same 409. The victory and the claim never refuse over it (a refused victory files its coins
  * away, a refused claim its whole device): they read `readOrSeedOrNone`, which answers null there and pays no credits.
+ *
+ * GH-1680 C9, hole 3: the seed's picks agree with the coin wallet (`migrateCredits`' `alignPicks`): where both hold a branched
+ * tier the pick is the wallet's branch. A caller that has read the wallet passes it (`SeedArgs.wallet`: the claim, a victory,
+ * a coin or credit route, a branch move), so the claim path reads nothing more. A caller that has not (`PUT campaign`,
+ * `credits/new-campaign`, the admin page) reads it here, and only when the seed holds a branched tier at all, which needs
+ * `BRANCHES_OPEN`: closed, the seed holds no pick and nothing is read.
  */
-import type { BrigadeAccount, Coupon } from '@lions/economy';
+import type { BrigadeAccount, Coupon, RoarWallet } from '@lions/economy';
 import { creditPricesOf, migrateCredits } from '@lions/economy/credit-migrate';
 import { coupons as shippedCoupons, creditBounds } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
+import { readWallet } from './coin';
 import { creditWrite, migratedBefore, readBrigade, MIGRATE_NONCE, type BrigadeRow, type BrigadeState } from './credit';
 import { OpReject } from './op';
 
@@ -58,6 +65,8 @@ export interface SeedArgs {
   coupons?: readonly Coupon[];
   /** Which source: `lazy` (the stored campaign) or `claim` (the claim's campaign). Recorded on the journal row. */
   via: 'lazy' | 'claim';
+  /** GH-1680 C9: the member's coin wallet as the caller read it (settled), so the seed's picks agree with it (hole 3). */
+  wallet?: Pick<RoarWallet, 'entitlements'>;
 }
 
 /**
@@ -70,7 +79,10 @@ export async function readOrSeed(db: D1Like, memberId: string, source: BrigadeAc
   if (row !== null) return { row, seed: null };
   if (await migratedBefore(db, memberId)) throw new OpReject(409, { error: 'migrated' });
   if (source === null) return null;
-  const m = migrateCredits(source, creditBounds, prices, a.coupons ?? shippedCoupons);
+  const table = a.coupons ?? shippedCoupons;
+  let m = migrateCredits(source, creditBounds, prices, table, undefined, a.wallet);
+  // Hole 3: a seed holding a branched tier agrees with the wallet; one read, only when the caller had not read it.
+  if (a.wallet === undefined && Object.keys(m.state.picks).length > 0) m = migrateCredits(source, creditBounds, prices, table, undefined, await readWallet(db, memberId));
   const state: BrigadeState = m.state;
   const statements = [
     ...creditWrite(db, { memberId, row: null }, state, [{ kind: 'migrate', delta: state.balance, detail: { via: a.via, ...m.detail }, opId: a.opId, nonce: MIGRATE_NONCE, at: a.now }], a.now),

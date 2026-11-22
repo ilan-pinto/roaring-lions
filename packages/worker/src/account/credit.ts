@@ -7,8 +7,26 @@
  *
  * Its callers: the victory grant (C3, `credit-grant.ts`), the credit Buy (C4, `credit-spend.ts`), the coupon, reset,
  * new-campaign and branch moves (C5) and the one-time migrate (C6, `credit-migrate.ts`).
+ *
+ * THE BRANCH-OPEN SETTLE (GH-1680 C9, the approved design §1 and §4; nonce `'branches'`). A row written while `BRANCHES_OPEN`
+ * was false holds a branched track's top tier with no pick and no marker (the closed table is empty). When branching opens,
+ * that tier is settled ONCE, as the migrate settles a device's: pick 1 and a legacy marker (`settleAccountPicks`, the lead's
+ * Q8). It is LAZY, on the first read after open, and it is in this file so no route can skip it:
+ *   - `readBrigade` answers the SETTLED row (`settleRow`), at the revision it read, and marks it (`branchSettle`). Every route
+ *     decides on that, so a coin Buy, a credit Buy, a Switch or a Return never sees an unsettled tier (hole 3);
+ *   - the first batch that writes or guards the row persists it: `creditWrite` and `brigadeGuard`, given a marked row, write
+ *     the settled picks and markers and add ONE journal row, kind `migrate`, delta 0, nonce `'branches'`, op id `'branches'`,
+ *     `INSERT OR IGNORE`, so the journal's UNIQUE (member_id, nonce) makes any second settle a no-op on the journal (never a
+ *     failed batch, never a second row), and `balance = SUM(delta)` holds (C-1);
+ *   - the revision does not move for the settle itself: the settled row IS the row's state from the first read after open
+ *     (`settleAccountPicks` is pure and idempotent), so two requests that read one revision decided on the same picks.
+ * Lazy rather than a route because a route needs a client to call it first, and every decision taken before that call
+ * (a coin Buy of the other branch, a Switch offered on no marker) would read an unsettled tier; and because it adds NO
+ * read anywhere (the claim's 48-of-50 query pin, `claim-budget.test.ts`, does not move: a batch is one query). Closed
+ * (`BRANCHES_OPEN` false), `settleRow` answers the row unchanged and nothing here writes a pick.
  */
-import type { CreditsView, LegacyMap, PicksMap } from '@lions/economy';
+import { BRANCHES_OPEN } from '@lions/data/branches-open';
+import { settleAccountPicks, shippedBranched, type BranchedTable, type CreditsView, type LegacyMap, type PicksMap } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
 
 /** The kinds `credit_journal`'s CHECK allows (`reset`: the lead's ruling on Q1). */
@@ -30,6 +48,45 @@ export interface BrigadeState {
 export interface BrigadeRow extends BrigadeState {
   memberId: string;
   revision: number;
+  /** GH-1680 C9: present when the STORED picks and markers are not yet settled; `picks`/`legacy` above are the settled
+   *  ones, `from` what is stored. The first write or guard of this row persists the settle (`creditWrite`, `brigadeGuard`). */
+  branchSettle?: { from: { picks: PicksMap; legacy: LegacyMap } };
+}
+
+/** The never-swept nonce (and op id) of the one branch-open settle row a member ever has (GH-1680 C9). */
+export const BRANCHES_NONCE = 'branches';
+
+/** A JSON text with every object's keys sorted: the stored maps come back in any key order. */
+function sorted(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) =>
+    x !== null && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x,
+  );
+}
+
+/**
+ * The row as the branch-open settle leaves it (GH-1680 C9): its picks and markers settled against its tiers by
+ * `settleAccountPicks`, marked `branchSettle` when that changed what is stored. Closed (`open` false) it is the row itself:
+ * the closed table is empty, and settling against it would strip what the row holds. Pure.
+ */
+export function settleRow(row: BrigadeRow, open: boolean = BRANCHES_OPEN, branched: BranchedTable = shippedBranched()): BrigadeRow {
+  if (!open) return row;
+  const s = settleAccountPicks(row.upgrades, row.picks, row.legacy, branched);
+  if (sorted(s.picks) === sorted(row.picks) && sorted(s.legacy) === sorted(row.legacy)) return row;
+  return { ...row, picks: s.picks, legacy: s.legacy, branchSettle: { from: { picks: row.picks, legacy: row.legacy } } };
+}
+
+/** The settle's journal row: delta 0, so the balance invariant needs nothing; a second one is ignored by the UNIQUE. */
+function settleInsert(db: D1Like, row: BrigadeRow, at: number): D1Stmt[] {
+  if (row.branchSettle === undefined) return [];
+  const detail = { settle: BRANCHES_NONCE, from: row.branchSettle.from, picks: row.picks, legacy: row.legacy };
+  return [
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce)
+         VALUES (?1, ?2, 'migrate', 0, ?3, ?4, ?4)`,
+      )
+      .bind(row.memberId, at, JSON.stringify(detail), BRANCHES_NONCE),
+  ];
 }
 
 export interface CreditEntry {
@@ -64,14 +121,15 @@ function parseObject<T>(text: string, empty: T): T {
   return empty;
 }
 
-/** The member's row, or null when the member has never been migrated (no row yet: §4's lazy seed creates it). */
+/** The member's row, or null when the member has never been migrated (no row yet: §4's lazy seed creates it). Settled for
+ *  branching (GH-1680 C9, `settleRow`): every caller decides on the settled picks, and its write persists them. */
 export async function readBrigade(db: D1Like, memberId: string): Promise<BrigadeRow | null> {
   const r = await db
     .prepare('SELECT balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision FROM brigade_state WHERE member_id = ?1')
     .bind(memberId)
     .first<BrigadeSql>();
   if (r === null) return null;
-  return {
+  return settleRow({
     memberId,
     balance: r.balance,
     earned_total: r.earned_total,
@@ -82,7 +140,7 @@ export async function readBrigade(db: D1Like, memberId: string): Promise<Brigade
     picks: parseObject<PicksMap>(r.picks, {}),
     legacy: parseObject<LegacyMap>(r.legacy, {}),
     revision: r.revision,
-  };
+  });
 }
 
 /**
@@ -139,19 +197,32 @@ export function creditWrite(
       )
       .bind(memberId, e.at, e.kind, e.delta, JSON.stringify(e.detail), e.opId, e.nonce),
   );
-  return [write, ...inserts];
+  // GH-1680 C9: a row read unsettled is persisted settled by this write (`after` was built from the settled read), with its
+  // one `branches` row first, so the journal reads settle-then-move.
+  return [write, ...('row' in before ? [] : settleInsert(db, before, now)), ...inserts];
 }
 
 /**
- * A statement that writes nothing and fails the batch when the member's `brigade_state` moved since `read` (GH-1680 C4):
- * the coin `spend` prices against the row it read (its tiers, picks and unlocks), so a credit Buy landing first must
- * send it round again. `revision = revision` on a match leaves the row and its revision alone, as `spend.ts`'s campaign
- * guard does. With no row read (`null`), any row that exists now trips it: a seed raced in.
+ * The statements that fail the batch when the member's `brigade_state` moved since `read` (GH-1680 C4): the coin `spend`
+ * prices against the row it read (its tiers, picks and unlocks), so a credit Buy landing first must send it round again.
+ * On a match the balance and the revision are left alone, as `spend.ts`'s campaign guard does. With no row read (`null`),
+ * any row that exists now trips it: a seed raced in.
+ *
+ * GH-1680 C9: a row read unsettled (`branchSettle`) is persisted settled by the same guarded statement (the picks and
+ * markers it was decided on; the revision still does not move), plus the settle's one `branches` journal row. `at` is
+ * that row's clock. An unmarked row is the one guard statement, exactly as before.
  */
-export function brigadeGuard(db: D1Like, memberId: string, read: BrigadeRow | null): D1Stmt {
-  return read === null
-    ? db.prepare('UPDATE brigade_state SET balance = -1 WHERE member_id = ?1').bind(memberId)
-    : db.prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END WHERE member_id = ?1').bind(memberId, read.revision);
+export function brigadeGuard(db: D1Like, memberId: string, read: BrigadeRow | null, at = 0): D1Stmt[] {
+  if (read === null) return [db.prepare('UPDATE brigade_state SET balance = -1 WHERE member_id = ?1').bind(memberId)];
+  if (read.branchSettle === undefined) {
+    return [db.prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END WHERE member_id = ?1').bind(memberId, read.revision)];
+  }
+  return [
+    db
+      .prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END, picks = ?3, legacy = ?4 WHERE member_id = ?1')
+      .bind(memberId, read.revision, JSON.stringify(read.picks), JSON.stringify(read.legacy)),
+    ...settleInsert(db, read, at),
+  ];
 }
 
 /** The wire view of a row's state (GH-1680 C4) at `revision` (a row read: its own; after a `creditWrite`: one more). */
