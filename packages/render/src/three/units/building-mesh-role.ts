@@ -185,6 +185,9 @@ const WALL_SURFACE: Record<string, WallSurface> = {
   t_wall: 'panel',
   sandbag_wall: 'flat',
   sandbag_post: 'flat',
+  // GH-1438 E2: gate steel, painted signal yellow: no laid course ('flat'), both orientations.
+  compound_gate: 'flat',
+  compound_gate_ns: 'flat',
   // Field works (#277 Task 8): the eight types land in data before their art
   // (Tasks 12-13). All 'flat' -- tents, containers, sandbags and HESCO, none a
   // laid course; revisit per type when the meshes land.

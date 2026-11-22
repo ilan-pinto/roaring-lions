@@ -231,6 +231,14 @@ describe('the A2 routes (GH-1075)', () => {
     await client.victory({ ...VICTORY, challenge: true }, 3);
     expect(JSON.parse(String(spy.mock.calls[0]?.[1]?.body))).toMatchObject({ op_id: 'v1', missionId: 'm', challenge: true });
   });
+  it('GH-1680 C0: a victory op carrying credit facts sends them as `credit`; one without sends none', async () => {
+    const { spy, client } = make('?accounts', () => json(200, { ok: true }));
+    await client.victory({ ...VICTORY, credit: { carrying: 2, fielded: 9, lost: 3, roe: 87 } }, 3);
+    await client.victory(VICTORY, 3);
+    const sent = (n: number) => JSON.parse(String(spy.mock.calls[n]?.[1]?.body)) as Record<string, unknown>;
+    expect(sent(0)).toMatchObject({ op_id: 'v1', credit: { carrying: 2, fielded: 9, lost: 3, roe: 87 } });
+    expect(Object.hasOwn(sent(1), 'credit')).toBe(false);
+  });
   it('a 200 is ok with its body; any other status carries what the server said; a thrown fetch is status 0', async () => {
     expect(await make('?accounts', () => json(200, { a: 1 })).client.state()).toEqual({ ok: true, status: 200, body: { a: 1 } });
     expect(await make('?accounts', () => json(409, { error: 'busy' })).client.state()).toEqual({ ok: false, status: 409, body: { error: 'busy' } });

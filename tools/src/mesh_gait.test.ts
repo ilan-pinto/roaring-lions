@@ -873,7 +873,9 @@ const ACTIVE_BOOT_VERTICES: Readonly<Record<string, number>> = {
   // three bodies of one 10,405-tri remesh split at every UV seam: 3,792 boot vertices each. Was 735 (the B7 cut body).
   'inf_squad.glb move': 11376,
   'sarim_rifles.glb move': 1078, // B7 (2 Oct ruling): three of B3's militia_cell body
-  'mortar_team.glb move': 590, // B7: Meshy boots -- two D6 walkers and the No.3
+  // The Mortar + Spike uplift (20 Nov 2026): three scalings of the Rifle Squad's skinned body, so its boots: 3,792 a man,
+  // as inf_squad's. Was 590 (B7: Meshy boots -- two D6 walkers and the No.3).
+  'mortar_team.glb move': 11376,
   'yahalom_squad.glb move': 11034, // GH-826 unit "Yahalom" (17 Nov 2026): the skinned Meshy body's own boots, two men; was 508 (B7)
   // B2 (2026-09-30): Meshy remeshes cut into rig.py parts, boot = below 0.09 H.
   'manpad_team.glb move': 711, // B7: re-remeshed from the refined B2 preview
@@ -908,7 +910,7 @@ const ACTIVE_BOOT_VERTICES: Readonly<Record<string, number>> = {
   'inf_grenadier.glb moveFire': 909,
   'inf_squad.glb moveFire': 11376, // as move (GH-746, 9 Nov); was 735
   'sarim_rifles.glb moveFire': 1078,
-  'mortar_team.glb moveFire': 590,
+  'mortar_team.glb moveFire': 11376, // as move (the uplift, 20 Nov 2026); was 590
   'yahalom_squad.glb moveFire': 11034, // as move (GH-826 unit "Yahalom"); was 508
   'inf_medic_squad.glb moveFire': 556, // the same legs as its `move`
   'manpad_team.glb moveFire': 711,
@@ -1348,6 +1350,12 @@ export const FACING_EXEMPT: Readonly<Record<string, string>> = {
   // ATGM gunner reads 3 deg (his jolt across the sight) and passed.
   'atgm_cell.glb fire': 'the assistant turns his head 35 deg away from the backblast (spread 43.0)',
   'mortar_crew.glb fire': 'both men duck and turn 30-40 deg away from the muzzle blast (spread 31.0, mean 38.7)',
+  // The Mortar + Spike uplift (20 Nov 2026, `motion/mortar-crew.ts`): the 60 mm crew kneel TURNED to their work -- the
+  // gunner 40 deg right to the sight and the crank, the assistant gunner 70 deg left facing the tube, the bearer 35 deg
+  // left to him -- and in `fire` they duck and turn away from the blast as well. Read before exempting: idle mean 38.2 /
+  // 71.0 / 37.0 deg, fire 26.2 / 49.0 / 31.3. `pinned` folds the same men forward and reads inside the bar.
+  'mortar_team.glb idle': 'the crew kneel turned 35-70 deg to the tube, the sight and the hand-off (mean 38.2 / 71.0 / 37.0)',
+  'mortar_team.glb fire': 'as idle, ducking and turning from the blast (mean 26.2 / 49.0 / 31.3)',
   // GH-709 Phase 7 (22 Oct): the Zaron loader ducks and turns 35 deg (head)
   // and 10 (spine) right, away from the launch on his left -- the atgm_cell
   // assistant's table, read before exempting: nl_load spread 41.6 deg.
@@ -1492,7 +1500,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // GH-826 unit "Yahalom" (17 Nov 2026): - 7. The skinned Yahalom Engineers (the Combat Engineers' body): seven of their
     // heads read under the lever floor (listed by name in the short-lever test below). The `work` kneeler `yah_ak` is gone
     // and `yah_a` kneels in `work` himself: one row for one row.
-    expect(rows).toHaveLength(299); // B7: 21 GLBs, every one with a face mesh now
+    // The Mortar + Spike uplift (20 Nov 2026): - 3 net. The skinned crew's three heads read in move, moveFire, pinned
+    // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
+    // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
+    expect(rows).toHaveLength(296); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -1636,21 +1647,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'mortar_crew.glb moveFire',
       'mortar_crew.glb pinned',
       'mortar_crew.glb pinned',
-      'mortar_team.glb down',
-      'mortar_team.glb down',
-      'mortar_team.glb down',
-      'mortar_team.glb down',
-      'mortar_team.glb down',
-      'mortar_team.glb fire',
-      'mortar_team.glb fire',
-      'mortar_team.glb idle',
-      'mortar_team.glb idle',
-      'mortar_team.glb move',
-      'mortar_team.glb move',
-      'mortar_team.glb moveFire',
-      'mortar_team.glb moveFire',
-      'mortar_team.glb pinned',
-      'mortar_team.glb pinned',
+      // (mortar_team left 20 Nov 2026, the Mortar + Spike uplift: no twins to hide, and its three skinned men fall on their
+      // living bodies in `down`, as the Rifle Squad's do)
       'recoilless_team.glb down',
       'recoilless_team.glb down',
       'recoilless_team.glb down',
@@ -1840,7 +1838,8 @@ const WEAPON_RIGS: readonly {
   { file: 'demo_squad.glb', role: 'weapon', joint: /_weapon$/, figures: 2, clips: ['fire', 'moveFire', 'kneel'], aimDeg: { demo_a_weapon: 3.88, demo_b_weapon: 3.46 } },
   // GH-707 P2 (22 Oct): both medics carry the hold's kit carbine.
   { file: 'inf_medic_squad.glb', role: 'weapon', joint: /_weapon$/, figures: 2, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
-  { file: 'mortar_team.glb', role: 'weapon', joint: /_weapon$/, figures: 1, clips: ['fire', 'moveFire'], aimDeg: 0 },
+  // (mortar_team left 20 Nov 2026, the Mortar + Spike uplift: its `fire` is the mortar's, and its three carbines hang on
+  // their slings in front as sculpted -- no clip of the file aims one; `moveFire` is `move`, key for key.)
   // GH-709 Phase 7: the Zaron team's leader, mortar_team No.3's method -- the
   // launcher is `weapon` too but rides `prop`, so the joint names the man. In
   // `fire` he holds the hold's aim (crew-fire.ts keeps his first frame).
@@ -1885,6 +1884,12 @@ export const WEAPON_EXEMPT: Readonly<Record<string, string>> = {
     'its launcher is `prop`, weighted to no arm bone. Since unit polish (14 Oct) it has a `fire` and its ' +
     'gunner\'s hands close on the grips by IK -- held by crew_on_gun.test.ts, not by an arm-bound axis',
   'mortar_crew.glb': 'as atgm_cell -- the mortar is `prop`; the gunner\'s inboard hand is on its handwheel (crew_on_gun.test.ts)',
+  // The Mortar + Spike uplift (20 Nov 2026): the team fires the mortar (`prop`); no clip aims a carbine -- they hang on
+  // their slings in front, as sculpted -- and the fists on the mortar, the rounds and the carried tube are held by the
+  // object holds (`mesh_hand_holds.test.ts`, OBJECT_HOLDS).
+  'mortar_team.glb':
+    'the mortar is `prop`, and its three carbines hang on their slings in front, never aimed: the fists on the mortar, ' +
+    'the rounds and the carried tube are read by mesh_hand_holds.test.ts (OBJECT_HOLDS)',
   'charge_squad.glb': 'carries a `charge`, not a weapon; no `weapon` role on the rig at all',
   'digger_crew.glb': 'a digger: `wood`, no `weapon` role, no `fire` clip',
   'sniper_team.glb':
@@ -2058,7 +2063,6 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   'demo_squad.glb demo_b_weapon': -5.76,
   'inf_medic_squad.glb med_a_weapon': -30, // GH-707 P2
   'inf_medic_squad.glb med_b_weapon': -30,
-  'mortar_team.glb mtr_no3_weapon': -30,
   'at_nlos_team.glb nl_lead_weapon': -30, // GH-709 Phase 7: the No.3's method
   'rpg_team.glb rpg_load_weapon': -30,
   // The tubes keep the importer's own carry (`_seat_launcher`) in `idle`:
@@ -2175,7 +2179,6 @@ describe('mesh unit weapons -- the axis measured from the weapon, not from a bon
       'inf_squad.glb',
       'manpad_team.glb',
       'militia_cell.glb',
-      'mortar_team.glb',
       'recoilless_team.glb',
       'recon_zikit.glb',
       'rpg_team.glb',
@@ -2442,7 +2445,8 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // that replaced those bipeds (tools/units/mocap.py) -- their `wreck`/
   // `wreckAlt` is the fall's own last frame, on the living body.
   // GH-826 unit 1 (13 Nov 2026): + demo_squad, a skinned Meshy body on the soldier's captures (`fall` ships, mocap.py).
-  const FALL_FILES: string[] = ['demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
+  // mortar_team since the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's skinned body, on its captures (mocap.py)
+  const FALL_FILES: string[] = ['demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'mortar_team.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
   const FALL_ALT_FILES: string[] = ['sarim_rifles.glb', 'yahalom_squad.glb'];
   const withFall = RIGS.filter((r) => r.clips.includes('fall'));
   const withFallAlt = RIGS.filter((r) => r.clips.includes('fallAlt'));
@@ -2522,7 +2526,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
     expect(compared).toBeGreaterThan(10);
   });
 
-  it('no kit rig, civilian, sniper, mortar team or motorcycle acquired a fall by accident', () => {
+  it('no kit rig, civilian, sniper, crew-served team or motorcycle acquired a fall by accident', () => {
     for (const r of RIGS) {
       if (FALL_FILES.includes(r.file)) continue;
       for (const c of r.clips) expect(FALL_CLIPS.has(c), `${r.file} ${c}`).toBe(false);
@@ -2666,6 +2670,7 @@ const CAPTURED_MOTION_FILES: Readonly<Record<string, string>> = {
   demo_squad: 'demo_squad.glb', // GH-826 unit 1 (13 Nov 2026)
   inf_grenadier: 'inf_grenadier.glb',
   inf_squad: 'inf_squad.glb',
+  mortar_team: 'mortar_team.glb', // the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's body, on its captures
   sarim_rifles: 'sarim_rifles.glb',
   yahalom_squad: 'yahalom_squad.glb',
 };
@@ -2986,9 +2991,11 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
     standing: ['prop', 'zk_radio_root', 'zk_rifle_root', 'zk_spot_root'],
     walking: ['zk_radio_root', 'zk_rifle_root', 'zk_spot_root'],
   },
+  // The Mortar + Spike uplift (20 Nov 2026): three men, each one body (the D6 walkers and kneeler twins are gone); the
+  // mortar on `prop` is packed away on the walk.
   mortar_team: {
     standing: ['mtr_crew0_root', 'mtr_crew1_root', 'mtr_no3_root', 'prop'],
-    walking: ['mtr_crew0w_root', 'mtr_crew1w_root', 'mtr_no3_root'],
+    walking: ['mtr_crew0_root', 'mtr_crew1_root', 'mtr_no3_root'],
     clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'],
   },
   // GH-709 Phase 7: mortar_team's shape -- two kneelers on D6 walkers, a
