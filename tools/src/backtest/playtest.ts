@@ -4133,9 +4133,9 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // 2026-11-17, GH-1438 (Bir Tarsha, The Long Ground town 2; I, II, III and V, IV follows): 8093 -> 8927, +834, read off the printed per-mission credits of a playtest on the branch
 // (I 225, II 169, III 195, V 245 on seed 424242). Was 8093.
 // Bir Tarsha IV (GH-1438, part 3): 8927 -> 9242, +315 (IV 305 on seed 424242, 2 stars; V 245 -> 255 now that IV precedes it in the ledger; the others unchanged). Was 8927.
-// 2026-11-22, GH-1438 (Jurf Nadi, Act IV town 1): 9242 -> 9996, +754, read off the printed per-mission credits of a playtest on the branch (I 225, II 174, III 170, IV 185 on seed 424242).
+// 2026-11-22, GH-1438 (Jurf Nadi, Act IV town 1): 9242 -> 10026, +784, read off the printed per-mission credits of a playtest on the branch (I 225, II 174, III 180, IV 205 on seed 424242).
 // Was 9242. The credit ladder is over 43 missions now (was 39). Nothing older moved.
-const LADDER_CREDITS = 9996;
+const LADDER_CREDITS = 10026;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4417,7 +4417,9 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // 2026-11-18, GH-1395 slice 2: unchanged at 54, now "54 of 56". Whole Picture's challenge plan (`beit_sahwan_1_recon (challenge whole_picture)`)
 // is a winning run that earns no sweep (128 intel on 424242): it wins in 95 s, at the sixth enemy identified, with no drone. It is the
 // second short plan, beside `beit_sahwan_2_foothold` (112).
-const INTEL_WINNERS_ONE_SWEEP = 54;
+// Jurf Nadi's four winning plans (GH-1438): 54 -> 57, "57 of 60". Was 54. I (248 intel on seed 424242), III and IV (both over 150) earn a sweep;
+// II is the third short plan (144), beside `beit_sahwan_2_foothold` and Whole Picture's challenge plan.
+const INTEL_WINNERS_ONE_SWEEP = 57;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend
@@ -4460,7 +4462,9 @@ const INTEL_WINNERS_ONE_SWEEP = 54;
 // the problem F4 gives a reason to solve; F2 measures it and does not touch it, so no plan gains an
 // order here. The four D7 missions have authored their income zones since the lead approved them on
 // 15 Oct (ruling C-R1).
-const BANKING_OVER_30_MAX = 15;
+// 2026-11-22, GH-1438: 15 -> 16. Was 15. Jurf Nadi III's plan (5 camp buys, 445 spent of 734) ends holding 289, 39%: a 3.7-minute win has no more to buy, the serial line
+// is busy until the end, and a bought unit behind the belts arrives after the win. It is the sixteenth plan over 30% of 28 (Jurf Nadi II 6% and IV 17% are under).
+const BANKING_OVER_30_MAX = 16;
 // ZONE_PASSIVE_INCOME: income from ZONES earned by the no-orders controls of EVERY mission that authors income zones
 // (GH-1386: it was a hard-coded list of the four D7 missions, so a zone authored on a starting ground anywhere else paid a force that never
 // moves and passed; it is derived from the mission data now), side 0, whole logistics. It is 0 by rule: a force that never moves holds only the ground it was placed on,

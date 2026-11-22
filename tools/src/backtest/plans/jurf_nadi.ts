@@ -152,7 +152,7 @@ export const jn3Plan: Plan = (sim, rt, ids, at) => {
     at(s, () => {
       // Nothing the camp builds goes north until both belts on the road are down: a belt that sees a new unit sends all three after it.
       if (dead(doorBelt) && dead(crewBelt))
-        for (const u of ['mortar_team', 'at_team', 'inf_squad']) for (const g of ids(u)) if (!gunners.has(g) && !squads.includes(g)) { gunners.add(g); chain(sim, at, () => [g], [[41.5, 14.5], [34.5, 7.5], [29.5, 6.5]], s, 400, 2.5); }
+        for (const u of ['mortar_team', 'at_team', 'inf_squad', 'inf_medic_squad']) for (const g of ids(u)) if (!gunners.has(g) && !squads.includes(g) && !feet.includes(g)) { gunners.add(g); chain(sim, at, () => [g], [[41.5, 14.5], [34.5, 7.5], [29.5, 6.5]], s, 400, 2.5); }
       if (nextBuy < buys.length && rt.requestBuild(buys[nextBuy])) nextBuy++;
     });
   // The Lavi's gun on the crew in the firing position: a named target, cell by cell.
@@ -166,6 +166,7 @@ export const jn3Plan: Plan = (sim, rt, ids, at) => {
   const works: [number, number][] = [[16, 8], [19, 7], [21, 10], [13, 7], [19, 10], [20, 10], [13, 10], [14, 10]];
   // Smoke on the firing position the moment the hull is in the lane, and the engineers go for the firing position FIRST: the collapse takes the garrison with it.
   let smoked = false;
+  const mineOf = new Map<number, number>();
   for (let s = 20; s < 500; s += 3)
     at(s, () => {
       if (!west()) return;
@@ -175,16 +176,33 @@ export const jn3Plan: Plan = (sim, rt, ids, at) => {
         return;
       }
       if (!all().length) return;
+      // The engineers wait with the rifles on the north lane's east end until they stand on it: a diagonal across the middle meets the south lane's rifles.
+      if (aliveOf(sim, demo).some((d) => posOf(sim, d).y > 9 && posOf(sim, d).x > 31)) return;
       const standing = works.map(([x, y]) => sim.structureAt(x, y)).filter((st) => st >= 0);
-      const mine = aliveOf(sim, demo);
-      mine.forEach((d, k) => {
-        if (standing.length > k) sim.queueCommand({ kind: 'demolish', ids: [d], structure: standing[k] });
-      });
+      // One order each, and left alone while its structure stands: a new order every three seconds, with the list shifting as works fall, sends an engineer back to the start of its walk.
+      const taken = new Set<number>();
+      for (const d of aliveOf(sim, demo)) {
+        const own = mineOf.get(d);
+        if (own !== undefined && standing.includes(own)) taken.add(own);
+      }
+      for (const d of aliveOf(sim, demo)) {
+        const own = mineOf.get(d);
+        if (own !== undefined && standing.includes(own)) continue;
+        const next = standing.find((st) => !taken.has(st));
+        if (next === undefined) continue;
+        taken.add(next);
+        mineOf.set(d, next);
+        sim.queueCommand({ kind: 'demolish', ids: [d], structure: next });
+      }
     });
   // The workshop down, the rifles take the square from the north. The hull stays where it is, on the north lane: the second push's two vests run at the nearest thing of ours they can see, and from (10,3) that is the hull, not the rifles in the square; from the lane its gun is out of reach of every occupied house.
-  when(at, 20, 500, () => rt.objectiveStatus('bring_the_workshop_down') === 'complete', () => {
-    sim.queueCommand({ kind: 'attackMove', ids: aliveOf(sim, [...squads, ...ids('inf_squad'), ...ids('breach_team'), ...ids('inf_medic_squad')]), ...M(18.5, 13.5) });
-  });
+  // Re-ordered every ten seconds, for the ones short of the square (the camp's squads arrive one by one, and a squad that stopped to fight does not always go on).
+  for (let s = 20; s < 700; s += 10)
+    at(s, () => {
+      if (rt.objectiveStatus('bring_the_workshop_down') !== 'complete') return;
+      const short = aliveOf(sim, [...squads, ...ids('inf_squad'), ...ids('breach_team'), ...ids('inf_medic_squad')]).filter((i) => Math.hypot(posOf(sim, i).x - 18.5, posOf(sim, i).y - 13.5) > 2.5);
+      if (short.length > 0) sim.queueCommand({ kind: 'attackMove', ids: short, ...M(18.5, 13.5) });
+    });
   if (process.env.JN_DBG)
     for (const t of [20, 40, 60, 90, 120, 140, 160, 180, 200, 220, 250, 300, 400])
       at(t, () => console.log(`DBG3 t=${t} sq=${rt.objectiveStatus('take_the_square')} wk=${rt.objectiveStatus('bring_the_workshop_down')} lane=${rt.objectiveStatus('keep_the_lane')} chief=${rt.objectiveStatus('the_charge_chief')} works=${works.map(([x, y]) => (sim.structureAt(x, y) >= 0 ? 1 : 0)).join('')} ${dbgRows(sim, [0, 1])}`));
@@ -216,10 +234,13 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
   when(at, 3, 330, () => gone(1), () => sim.queueCommand({ kind: 'move', ids: aliveOf(sim, drone), ...M(21.5, 7.5) }));
   // The camp buys two more engineer squads at once: the first pair is spent on the south routes, and the hamlet's two are the far end of the map.
   const spare = new Set<number>();
+  let tubeBought = false;
   for (let s = 1; s < 300; s += 6)
     at(s, () => {
-      if (aliveOf(sim, [...yah, ...spare]).length < 3) rt.requestBuild('yahalom_squad');
+      if (!tubeBought && rt.requestBuild('mortar_team')) tubeBought = true;
+      else if (aliveOf(sim, [...yah, ...spare]).length < 3) rt.requestBuild('yahalom_squad');
       else if (aliveOf(sim, [...squads, ...added]).length < 5 && rt.requestBuild('inf_squad')) void 0;
+      for (const q of ids('inf_medic_squad')) if (!medic.includes(q)) added.add(q);
       for (const q of ids('inf_squad')) if (!squads.includes(q) && !added.has(q)) { added.add(q); sim.queueCommand({ kind: 'attackMove', ids: [q], ...M(28.5, 31.5) }); }
       for (const y of ids('yahalom_squad')) if (!yah.includes(y) && !spare.has(y)) { spare.add(y); sim.queueCommand({ kind: 'move', ids: [y], ...M(26.5, 38.5) }); }
     });
@@ -253,7 +274,35 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
   const down = (...k: string[]): boolean => k.every((x) => stock[x] >= 0 && sim.state.alive[stock[x]] !== 1);
   for (let s = 10; s < 330; s += 12)
     at(s, () => {
-      if (gone(3) && gone(4) && !gone(2) && (down('c') || s >= cAt + 30)) for (const y of engineers()) charge(y, 2);
+      if (gone(3) && gone(4) && !gone(2) && ((down('c') && quietAtC()) || s >= cAt + 90)) for (const y of engineers()) charge(y, 2);
+    });
+  // The house cell at (29.5, 21.5) and the tube both reach the vent: the hull is ordered onto them from the road's end (outside the yard's zone) until they are down.
+  let house = -1;
+  let tubeId = -1;
+  at(0, () => { house = foeAt(sim, 'militia_cell', 29.5, 21.5); tubeId = foeAt(sim, 'mortar_crew', 34.5, 21.5); });
+  const quietAtC = (): boolean => [tubeId].every((i) => i < 0 || sim.state.alive[i] !== 1);
+  // The camp's own tube answers theirs: it walks to the spoil field's east end and fires on the tube the drone has found.
+  const ours = ids('mortar_team');
+  const myTubes = new Set<number>();
+  for (let s = 2; s < 200; s += 3)
+    at(s, () => {
+      for (const q of ids('mortar_team')) if (!ours.includes(q) && !myTubes.has(q)) { myTubes.add(q); sim.queueCommand({ kind: 'move', ids: [q], ...M(32.5, 34.5) }); }
+      if (tubeId >= 0 && sim.state.alive[tubeId] === 1) for (const q of aliveOf(sim, [...myTubes])) sim.queueCommand({ kind: 'attack', ids: [q], target: tubeId });
+    });
+  let advanced = false;
+  for (let s = 14; s < 120; s += 4)
+    at(s, () => {
+      if (!(gone(3) && gone(4)) || gone(2)) return;
+      const tgt = [house, tubeId].find((i) => i >= 0 && sim.state.alive[i] === 1);
+      if (tgt === undefined) return;
+      if (!advanced) {
+        advanced = true;
+        sim.queueCommand({ kind: 'move', ids: aliveOf(sim, lavi), ...M(33.5, 27.5) });
+        sim.queueCommand({ kind: 'move', ids: aliveOf(sim, sniper), ...M(34.5, 32.5) });
+      } else {
+        sim.queueCommand({ kind: 'attack', ids: aliveOf(sim, lavi), target: tgt });
+        sim.queueCommand({ kind: 'attack', ids: aliveOf(sim, sniper), target: tgt });
+      }
     });
   // The hamlet's two routes: the rifles go first to the vents' south side, the engineers walk to the vent itself (a charge ordered from afar goes to the nearest tile of the route, and finds nothing), and charge b, then a.
   let lee: number[] = [];
@@ -269,6 +318,15 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
     aAt = Math.ceil(Number(sim.tickCount) / 20);
     sim.queueCommand({ kind: 'attackMove', ids: foot(), ...M(20.5, 7.5) });
   });
+  // The camp's squads are bought one at a time and sent to the spoil field's east end: every ten seconds the ones still short of the push are sent on after it.
+  for (let s = 103; s < 340; s += 10)
+    at(s, () => {
+      if (!gone(2) || (gone(0) && gone(1))) return;
+      const [gx, gy] = gone(1) ? [20.5, 7.5] : [21.5, 13.5];
+      sim.queueCommand({ kind: 'attackMove', ids: aliveOf(sim, lavi), ...M(22.5, 20.5) });
+      const late = foot().filter((i) => Math.hypot(posOf(sim, i).x - gx, posOf(sim, i).y - gy) > 7);
+      if (late.length > 0) sim.queueCommand({ kind: 'attackMove', ids: late, ...M(gx, gy) });
+    });
   // Every five seconds each engineer still alive (the camp's arrive one at a time) is walked to the vent of the next route and, once there, told to charge it.
   const ordered = new Set<string>();
   const vents: [number, number, number][] = [[1, 21.5, 14.5], [0, 21.5, 8.5]];
@@ -280,8 +338,11 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
       const [r, vx, vy] = next;
       const t0 = r === 1 ? bAt : aAt;
       const stockDown = r === 1 ? down('b') : down('a1', 'a2');
-      if (r === 1 && !lee.every((i) => sim.state.alive[i] !== 1)) return;
-      if (!(stockDown || s >= t0 + 50)) return;
+      if ((r === 1 && !lee.every((i) => sim.state.alive[i] !== 1)) || !(stockDown || s >= t0 + 50)) {
+        // Not yet: the engineers wait behind the rifles, out of the house cell's reach, not on the vent they have just brought down.
+        for (const e of engineers()) if (Math.hypot(posOf(sim, e).x - 25.5, posOf(sim, e).y - 32.5) > 3) sim.queueCommand({ kind: 'move', ids: [e], ...M(25.5, 32.5) });
+        return;
+      }
       for (const e of engineers()) {
         const p = posOf(sim, e);
         if (Math.hypot(p.x - vx, p.y - vy) > 3) sim.queueCommand({ kind: 'move', ids: [e], ...M(vx, vy) });

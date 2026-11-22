@@ -94,10 +94,10 @@ describe('every shipped map composes byte-for-byte to its recorded terrain (GH-3
 
   it('covers every shipped map that is not wetland, and only those', () => {
     expect(Object.keys(recorded).sort()).toEqual(shipped);
-    // Not vacuous: the filter excludes the wetland greybox and keeps the 48 recorded keys (Was 43 before the five Bir Tarsha maps; 38 before the five Qasr Liwan maps; 37: Milh Flats (large), GH-920 B3; 36 before Wadi Tarfan (large)).
+    // Not vacuous: the filter excludes the wetland greybox and keeps the 50 recorded keys (Was 48 before Jurf Nadi's two maps; 43 before the five Bir Tarsha maps; 38 before the five Qasr Liwan maps; 37: Milh Flats (large), GH-920 B3; 36 before Wadi Tarfan (large)).
     expect(wetland).toContain('ein_qasab');
     expect(shipped).not.toContain('ein_qasab');
-    expect(shipped).toHaveLength(48);
+    expect(shipped).toHaveLength(50);
   });
 
   for (const id of shipped) {

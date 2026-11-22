@@ -414,6 +414,15 @@ The level script (`docs/campaign/jurf_nadi/level-script.md`) is the authority fo
   squad's decoy: the second push's vests (270 s) run at the nearest thing of ours they can see, and from (10,3) that is the hull.
 - **`chargeTunnel` holds its clock at zero below contact level 2**, and an engineer ordered from far off walks to the nearest tile of the route, which
   for a route whose vent sits under a buried cell is the cell. IV's engineers die to the stock on a vent unless the rifles are on it first.
-- **IV's plan is NOT 30 of 30.** On the 30 sweep seeds it wins 21 (3.3 to 3.9 min); the nine misses (6, 7, 16, 20, 21, 24, 25, 26, 29) all lose the two
-  hamlet routes (`jn4_a`, `jn4_b`) after the foot has been worn down by the first push at the spoil field and the engineers go in alone. The yard, the
-  three south routes and Conduct are fine on every seed. See the PR for what was tried.
+- **IV's yard tube reaches 16 tiles, which is the whole south of the map.** The Sarim mortar crew at (34.5, 21.5) hits the start line, the spoil field and
+  the vent of route c, and every engineer that stood on that vent died to it (plus the garrison cell in the house at (29, 21), 5 tiles off). The Lavi
+  has line of sight to the tube from (33.5, 27.5) (or (27.5, 27.5), (25.5, 27.5)) and killed it by 34 s on seed 6 (the worst one); from (31.5, 29.5) or the road's end it
+  never does (the hesco row at y 23 is in the way), and the AMR from (34.5, 32.5) only wounds it. The plan sends the hull there once d and e are down, and the
+  engineers go to c only when the tube is dead or after 90 s. After c the hull goes to (22.5, 20.5) on the west edge of the yard, outside its zone (a unit in the zone wakes
+  the lee), and stays: moving it on to the hamlet's front (21.5, 14.5) put the 120 mm into the protected hamlet (Conduct 85, `keep_the_hamlet` lost).
+  The camp's squads are sent on to the push every ten seconds, and the engineers wait behind the rifles (25.5, 32.5) rather than on the vent they have just brought down.
+  30 of 30 on the sweep seeds (200 to 288 s) and 8 of 8 at Easier, Easier plus relief and Harder after that.
+- **III's engineers must not be re-ordered every three seconds.** A fresh `demolish` order with the target list shifting as works fall restarts the walk: the plan now gives each
+  engineer one structure and leaves it alone while it stands, and only orders them once they stand on the north lane (a diagonal from the start across the middle meets the south
+  lane's rifles). The relief unit of the Easier plus relief reading is a loaned squad and medic that the harness sends across the middle; the plan sends them round by the east
+  ground with the camp's units.

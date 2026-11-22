@@ -1,7 +1,8 @@
 // GH-1438 E8 pacing, the PM ruling of 19 Nov 2026 (option b): the escort's pacing word `abductPace` is a `when: 'abduct'`
-// runtime row, so it exists in the snapshot only for a mission with an `abduct` trigger. No shipped mission authors one, so
-// every shipped mission's runtime schema digest, read where the SAVE PATH writes it (the snapshot header `cutMission` seals),
-// is still the one an earlier build wrote, 65675699, and a mission save made before the next change still loads (the second
+// runtime row, so it exists in the snapshot only for a mission with an `abduct` trigger. Exactly one shipped mission authors
+// one (Jurf Nadi I, the design's north-pen taking, its first shipped use), so every OTHER shipped mission's runtime schema
+// digest, read where the SAVE PATH writes it (the snapshot header `cutMission` seals), is still the one an earlier build wrote,
+// 65675699, Jurf Nadi I's is the gated one, and a mission save made before the next change still loads (the second
 // half here, against the saves in `fixtures/old-mission-saves/`; its README says which build made them: the E6 merge, since
 // E6's epoch bump retired dev's 78e6cefbd pair, as the lead accepted on 20 Nov 2026). The sim half (the section, the
 // refusal, the poison) is `packages/sim/src/abduct-snapshot-row.test.ts`.
@@ -43,8 +44,15 @@ describe('every shipped mission keeps the runtime schema digest it had before E8
     expect(SHIPPED).toEqual(files);
   });
 
-  it.each(SHIPPED)('%s: 65675699 in the saved header', (id) => {
-    expect(savedDigest(missionWorld(id, {}), id)).toBe(DIGEST_BEFORE_E8);
+  /** The shipped missions with an `abduct` trigger: the only ones whose runtime carries the pacing row. */
+  const ABDUCTING = SHIPPED.filter((id) => ((missions as Record<string, { triggers?: { do: { kind: string } }[] }>)[id].triggers ?? []).some((t) => t.do.kind === 'abduct'));
+
+  it('exactly one shipped mission abducts: Jurf Nadi I', () => {
+    expect(ABDUCTING).toEqual(['jurf_nadi_1_recon']);
+  });
+
+  it.each(SHIPPED)('%s: its digest in the saved header', (id) => {
+    expect(savedDigest(missionWorld(id, {}), id)).toBe(ABDUCTING.includes(id) ? DIGEST_ABDUCT : DIGEST_BEFORE_E8);
   });
 
   it('an abduct mission (the sim\'s abduct world) gets the gated digest instead', () => {
