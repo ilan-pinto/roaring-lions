@@ -281,7 +281,7 @@ describe('a guest', () => {
     const store = blockedLedgerStore();
     const local: CreditHandlers<GarageState> = { unit: () => ({ units: [] }), tier: () => ({ units: [] }) };
     const mode = garageServerMode(store, null);
-    expect(creditControls(mode, () => ({ units: [] }), local)).toBe(local);
+    expect(creditControls<GarageState>(mode, () => ({ units: [] }), local)).toBe(local);
     expect(serverControls<GarageState>(mode, () => ({ units: [] }), { guest: () => ({}) as never, flow: () => ({}) as never }).gate).toBeUndefined();
   });
 });
