@@ -170,7 +170,7 @@ describe('only credit.ts writes the credits (C-2, the twin of A2-27)', () => {
     expect(hits(/UPDATE\s+brigade_state\b/i)).toEqual(['account/credit.ts']);
     expect(hits(/INSERT\s+INTO\s+brigade_state\b/i)).toEqual(['account/credit.ts']);
     expect(hits(/INSERT\s+INTO\s+credit_journal\b/i)).toEqual(['account/credit.ts']);
-    // ...and nothing calls it yet (C1 is inert): no source file but credit.ts names creditWrite.
-    expect(hits(/\bcreditWrite\b/)).toEqual(['account/credit.ts']);
+    // ...and its one caller is the victory grant (GH-1680 C3): no other source file names creditWrite.
+    expect(hits(/\bcreditWrite\b/).sort()).toEqual(['account/credit-grant.ts', 'account/credit.ts']);
   });
 });

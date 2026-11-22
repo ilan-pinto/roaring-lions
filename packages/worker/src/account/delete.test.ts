@@ -46,6 +46,7 @@ describe('POST delete', () => {
     expect(await n(h.db, "SELECT 1 FROM match_seat WHERE code = 'SOLO' AND kind = 'member'")).toBe(0);
     expect(await n(h.db, "SELECT 1 FROM rate_day WHERE key = 'm1'")).toBe(0);
     expect(await n(h.db, "SELECT 1 FROM rate_day WHERE scope = 'acct-claim' AND key = 'm1'")).toBe(0);
+    expect(await n(h.db, "SELECT 1 FROM rate_day WHERE scope = 'acct-credits' AND key = 'm1'")).toBe(0); // GH-1680 C3
     expect(await n(h.db, "SELECT 1 FROM rate_day WHERE key = 'n1'")).toBe(2);
     expect(await n(h.db, "SELECT 1 FROM member WHERE id = 'n1'")).toBe(1);
     expect(await n(h.db, "SELECT 1 FROM profile WHERE member_id = 'n1'")).toBe(1);

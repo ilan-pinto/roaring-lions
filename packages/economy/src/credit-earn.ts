@@ -20,19 +20,16 @@
 import { creditsFor, starsFor, type CreditInput, type GradedObjective, type Stars } from '@lions/sim';
 import { creditBounds, type CreditBound } from '@lions/data';
 import { payMission, type BrigadeAccount, type PayScope } from './brigade';
+import type { CreditFacts } from './account-wire';
 
 export { creditsFor, creditInputFrom, CREDIT_WEIGHTS, starRoeFloor, starsFor, type CreditInput, type Stars } from '@lions/sim';
 export type { CreditBound } from '@lions/data';
 
 /** What a victory body reports for credits (`credit: {carrying, fielded, lost, roe}`, design section 2): client facts, at
  *  the same trust as `stars`. `carrying` is the carrying secondaries completed; `fielded` and `lost` are the starting force's
- *  (`startingCount`, `startingCount - startingHome`); `roe` is the Conduct score at the end. */
-export interface CreditFacts {
-  carrying: number;
-  fielded: number;
-  lost: number;
-  roe: number;
-}
+ *  (`startingCount`, `startingCount - startingHome`); `roe` is the Conduct score at the end. The one type is the wire's
+ *  (`account-wire.ts`, GH-1680 C0), re-exported here so the two cannot drift. */
+export type { CreditFacts };
 
 /** `v` as an integer in [lo, hi]: anything that is not a finite number reads as `lo`, a fraction is floored. */
 function clampInt(v: unknown, lo: number, hi: number): number {
