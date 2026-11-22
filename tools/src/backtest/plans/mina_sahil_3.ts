@@ -20,7 +20,6 @@ export const ms3Plan: Plan = (sim, rt, ids, at) => {
   void mortar; void drone; void medic;
   const fmt = (i: number) => `${typeOf(sim, i).slice(0, 5)}@${pos(sim, i).x.toFixed(0)},${pos(sim, i).y.toFixed(0)}`;
   const S = sim.structures;
-  const stType = (w: number) => sim.structureTypes[S.typeIdx[w]].id;
   const works: number[] = [];
   const born = new Map<number, string>();
   const alive = new Set<number>();
