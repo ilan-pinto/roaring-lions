@@ -16,7 +16,9 @@
  * `closed` (anything else: unknown, owned, a stale `to`); 409 `migrated` (a member with no row who was migrated before);
  * 400 `body` for a malformed ask. GH-1680 C6: a member with no `brigade_state` row is seeded from the stored campaign in
  * this batch (`readOrSeed`), and the Buy is decided on the seeded row; a refused Buy still writes the seed (and its
- * mirror), so the 409's `credits` is a row that exists.
+ * mirror), so the 409's `credits` is a row that exists. A member with no row AND no stored campaign has nothing to migrate
+ * and is not seeded: 409 `refused` / `unmigrated` with `credits: null`, as before C6, so the member's one migrate waits
+ * for a real source (a claim's campaign keeps its credits; the C6 review's blocking finding).
  *
  * The batch (R2 order): the `brigade_state` write through `creditWrite` (the one writer) with its `spend` journal row,
  * then the wallet guard (`walletGuard`), then the op `budgetedOp` appends. A coin Buy that lands between the read and
@@ -40,6 +42,8 @@ import { OpReject } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
 
+/** No row and nothing to migrate from (GH-1680 C6): nothing is sold, no row is made. */
+const UNMIGRATED = { error: 'refused', reason: 'unmigrated', credits: null } as const;
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** The ask, or null for anything that is not exactly one of the two shapes. A `pick` is read only while branching is open. */
@@ -100,7 +104,10 @@ export async function creditSpend(ctx: AccountCtx): Promise<Response> {
     const roar = asRoar(wallet, []);
     // The ledger decides only whether the unit is open (the Garage's rule); it is the campaign's, client-trusted as ever.
     const camp = await readCampaign(db, memberId);
-    const { row, seed } = await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy' });
+    const held = await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy' });
+    // Nothing to migrate from (no row, no stored campaign): nothing is sold and no row is made, as before C6.
+    if (held === null) throw new OpReject(409, UNMIGRATED);
+    const { row, seed } = held;
     const base = seed?.base ?? storedBrigade(camp);
     const decided = decideCreditSpend(accountOfRow(row), roar, camp?.body.ledger ?? {}, ask);
     if (!decided.ok) {
@@ -125,7 +132,8 @@ export async function creditSpend(ctx: AccountCtx): Promise<Response> {
  * member's credits. It clears `campaign_paid`, the per-campaign improvement record (GH-330), and nothing else, through
  * `creditWrite` with NO journal row: the balance never moves, so the invariant needs none. An already empty record writes
  * nothing at all. The rollback mirror rides the same batch. Closed (`flags.credits`), it answers the dispatcher's own 404,
- * as `credits/spend` does. GH-1680 C6: open with no row, the member is seeded in this batch first (`readOrSeed`).
+ * as `credits/spend` does. GH-1680 C6: open with no row, the member is seeded in this batch first (`readOrSeed`); with no
+ * row and no stored campaign, nothing is seeded and the answer is 409 `refused` / `unmigrated`, as before C6.
  */
 export async function creditNewCampaign(ctx: AccountCtx): Promise<Response> {
   const db = ctx.env.ACCOUNTS;
@@ -141,7 +149,9 @@ export async function creditNewCampaign(ctx: AccountCtx): Promise<Response> {
 
   const out = await budgetedOp(ctx, { memberId, opId: raw.op_id, kind: 'credits.new-campaign' }, async () => {
     const camp = await readCampaign(db, memberId);
-    const { row, seed } = await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy' });
+    const held = await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy' });
+    if (held === null) throw new OpReject(409, UNMIGRATED);
+    const { row, seed } = held;
     if (Object.keys(row.campaign_paid).length === 0) {
       return { statements: seed === null ? [] : seedWrite(db, memberId, camp, row, seed, ctx.now), status: 200, response: { credits: creditsViewOf(row, row.revision) } };
     }

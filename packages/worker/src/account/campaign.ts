@@ -295,7 +295,8 @@ const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  * GH-1680 C6: open, a member with no row is SEEDED from the stored campaign's brigade in this batch (`readOrSeed`, the lazy
  * seed; the body's brigade is never a source), and the PUT then writes the projection of the seeded row. The answer carries
  * the row as `credits` (open only), so the app's cache learns the server holds its credits on this answer, not the next
- * state read.
+ * state read. With no row and NO stored campaign there is nothing to migrate: nothing is seeded and the body is written as
+ * today (the unmigrated path), so the next credits route seeds from it.
  */
 export async function putCampaign(ctx: AccountCtx): Promise<Response> {
   const got = await requireSession(ctx);

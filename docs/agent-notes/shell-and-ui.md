@@ -603,6 +603,23 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
 - **Not yet (C5).** `PUT campaign`, `victory`, coupons, the reset and a slot load still write the campaign's brigade, and
   `writeAccount` does not throw for a member. With the flag open the overlay hides that copy; the flag stays closed until C8.
 
+## Server-held credits: the migrate (GH-1680 C6)
+
+- **What seeds.** While `flags.credits` is open, a member with no `brigade_state` row is seeded once, inside the first route
+  that needs the row (`readOrSeed`, `account/credit-migrate.ts`), with exactly one `migrate` journal row (nonce `'migrate'`).
+  The source is the stored campaign's brigade (the lazy seed), or, for a claim when the server holds no campaign, the claim's
+  own campaign (it becomes the active one). `migrateCredits` (economy) decides what is trusted and clamps the balance.
+- **No source, no row (the C6 review's blocking finding).** A member with no row AND no stored campaign is not seeded:
+  `readOrSeed` answers null and the route takes its pre-C6 unmigrated path (`credits/spend` and `credits/new-campaign` 409
+  `refused` / `unmigrated` with `credits: null`; a victory pays its coins and no credits; a PUT, a coupon or a reset writes as
+  before). A row seeded from nothing spent the member's one migrate on an empty account, and a device holding 310 credits that
+  claimed afterwards found the row, stored its campaign as active under the EMPTY projection, wrote no claim slot and answered
+  `stored`: the 310 were gone. The first source the member has is now the one the migrate reads.
+- **The claim backstop (Q5).** A claim that finds a row predating it with no stored campaign beside it (no route makes that
+  state now) sends the device's campaign to a `claim` slot when the device's brigade holds credits, unlocks or tiers the row
+  lacks (`holdsBeyond`), never to the active campaign under the projection. With a stored campaign, a second device's
+  campaign goes to the slot as before; its credits are kept there and not added.
+
 ## Admin members page (GH-695)
 
 Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page is `/stats/members`; its routes sit under

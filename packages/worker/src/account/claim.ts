@@ -19,6 +19,12 @@
  * WITH a row is never seeded again, so a second device's credits are not added (Q5). Once a row exists, the campaign the
  * claim writes carries the row's PROJECTION, never the device's raw brigade (the C5 review), and the coin Stores the claim
  * prices entitlements against reads the row's tiers and unlocks. Closed, it is today's route.
+ *
+ * The C6 review's blocking finding: a claim never answers `stored` while dropping the device's credits. A row seeded from
+ * nothing would do that (no route seeds one now: `readOrSeed` makes no row without a source, so a member with no campaign
+ * is seeded by this claim). The backstop, for a row that predates the claim with no stored campaign beside it: when the
+ * device's brigade holds credits, unlocks or tiers the row lacks (`holdsBeyond`), its campaign goes to a `claim` slot,
+ * exactly as Q5 says, instead of becoming the active campaign under the row's projection.
  */
 import {
   buyWithCoins,
@@ -42,6 +48,7 @@ import {
   toCoinAsk,
   MAX_COINS,
   type BranchedTable,
+  type BrigadeAccount,
   type CampaignBody,
   type CoinAskWire,
   type InventoryItem,
@@ -54,7 +61,7 @@ import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { brigadeBody, campaignWrite, conflictSlot, digestOf, readCampaign, seedWrite, stateOf, storedBrigade } from './campaign';
-import { brigadeGuard } from './credit';
+import { brigadeGuard, type BrigadeState } from './credit';
 import { readOrSeedOrNone, type Held } from './credit-migrate';
 import { creditsOpen } from './member';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
@@ -153,6 +160,14 @@ function askOrder(device: RoarWallet, knownUnits: ReadonlySet<string>, trackLen:
     for (const name of Object.keys(device.entitlements.upgrades[id] ?? {}).sort()) track(id, name, Infinity);
   }
   return out;
+}
+
+/** True when the device's brigade holds credits, an unlock or a tier that the member's row does not: what a projection
+ *  over the row would drop. */
+export function holdsBeyond(device: BrigadeAccount, row: BrigadeState): boolean {
+  if (device.balance > row.balance) return true;
+  if (device.unlocks.some((u) => !row.unlocks.includes(u))) return true;
+  return Object.entries(device.upgrades).some(([unit, tracks]) => Object.entries(tracks).some(([track, tier]) => tier > (row.upgrades[unit]?.[track] ?? 0)));
 }
 
 const owns = (w: RoarWallet, a: CoinAskWire): boolean =>
@@ -386,11 +401,14 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
         statements.push(...(serverCamp !== null ? seedWrite(db, memberId, serverCamp, held.row, seed, ctx.now) : seed.statements));
       } else if (held !== null) statements.push(brigadeGuard(db, memberId, held.row));
 
-      // 6. The campaign: active when the member has none, else a `claim` system slot, else held.
+      // 6. The campaign: active when the member has none, else a `claim` system slot, else held. GH-1680 C6 (Q5): a row that
+      // predates this claim, beside no stored campaign, would make the active campaign its projection and drop what the
+      // device holds beyond it; the device's campaign then goes to the slot too, so its credits are kept there.
+      const keepsCredits = held !== null && seed === null && sentBody !== null && holdsBeyond(sentBody.brigade, held.row);
       if (sentBody !== null) {
         const bytes = utf8.encode(sentText).length;
         if (bytes > CAMPAIGN_MAX_BYTES) campaignItem = { deviceId: 'campaign', status: 'rejected', reason: 'size' };
-        else if (serverCamp === null) {
+        else if (serverCamp === null && !keepsCredits) {
           // Once the server holds the credits, the active campaign's brigade is the row's projection (the C5 review).
           const written = held === null ? sentBody : brigadeBody(null, sentBody, sentText, { state: held.row, base: seed?.base }).body;
           statements.push(...(await campaignWrite(db, memberId, null, written, ctx.now)));
