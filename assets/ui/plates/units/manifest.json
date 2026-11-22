@@ -128,9 +128,10 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        233,
-        217
-      ]
+        249,
+        150
+      ],
+      "glb_sha256": "00a613a5ba81a7dbe708a04d2b66c1d42fefd812a91458c2245d24f080338639"
     },
     "recon_drone": {
       "file": "recon_drone.jpg",

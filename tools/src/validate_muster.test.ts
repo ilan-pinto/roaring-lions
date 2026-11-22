@@ -146,8 +146,11 @@ describe('rule (c): with every gate shut, the muster cannot walk to the refuge',
     const gap = at(at(SEALED, 3, 2, '.'), 3, 3, '.');
     expect(musterReach(crowd('apron'), yard(gap), TYPES_WITH_GATE)[0].reached).not.toBeNull();
     expect(sealedCompoundFailures(crowd('apron'), yard(gap), TYPES_WITH_GATE, 'm')).toEqual([]);
-    // Without the gate TYPE the `G` is not a gate: shipped data has no gate type, so a `G` there is just unknown.
-    expect(sealedCompoundFailures(crowd('apron'), yard(at(SEALED, 9, 4, '.')), structureTypes, 'm')).toEqual([]);
+    // Without the gate TYPE the `G` is not a gate: a catalogue with no `gate` block (as before GH-1438 E2 shipped the
+    // two rows) reads a `G` as just unknown.
+    const noGateTypes = Object.fromEntries(Object.entries(structureTypes as Record<string, { gate?: unknown }>).filter(([, t]) => t.gate === undefined));
+    expect(Object.keys(noGateTypes)).not.toContain('compound_gate');
+    expect(sealedCompoundFailures(crowd('apron'), yard(at(SEALED, 9, 4, '.')), noGateTypes, 'm')).toEqual([]);
   });
 });
 

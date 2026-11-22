@@ -248,17 +248,18 @@ def rpg_team(clip, frame):
 
 
 def mortar_team(clip, frame):
-    """60mm Mortar Team, crew 3. The long tube, two kneeling crew and one upright
-    -- the tallest, narrowest silhouette in the set, and the only vertical spike.
-    Three figures and a 1.02 tube against the enemy crew's two and 0.76."""
+    """60mm Mortar Team, crew 3 (the Mortar + Spike uplift, 20 Nov 2026). Three men kneeling round a SHORT, STEEP tube --
+    the gunner on its left at the sight, the assistant gunner on its right, the ammunition bearer behind him -- every one
+    with a carbine; on the move all three stand and walk, the tube packed away. The kit stand-in of
+    `tools/units/import_meshy_skinned_team.py`'s mesh build; positions are rig.py's `TEAM_FIGURES["mortar_team"]`."""
     p, st = _standing_posture(clip), _stride(clip, frame)
+    crew = p if clip in ("move", "moveFire") else _crew_posture(clip)
     out = []
-    if _weapon_visible(clip):
+    if _weapon_visible(clip) and clip not in ("move", "moveFire"):
         out += kit.mortar("mtr_tube", (0.26, 0.0, 0.0), length=1.02)
-    for i, y in enumerate((-0.54, 0.54)):
-        out += kit.figure(f"mtr_crew{i}", (-0.14, y, 0.0), posture=_crew_posture(clip))
-    out += kit.figure("mtr_no3", (-0.62, 0.0, 0.0), posture=p, stride=st, leader=True)
-    out += kit.rifle("mtr_no3_w", (-0.62, 0.0, 0.0), posture=p, aim=(clip == "fire"))
+    for name, x, y, leader in (("mtr_crew0", 0.15, 0.42, False), ("mtr_crew1", 0.32, -0.50, False), ("mtr_no3", -0.22, -0.92, True)):
+        out += kit.figure(name, (x, y, 0.0), posture=crew, stride=st if crew == p else 0.0, leader=leader)
+        out += kit.rifle(f"{name}_w", (x, y, 0.0), posture=crew, aim=False)
     return out
 
 

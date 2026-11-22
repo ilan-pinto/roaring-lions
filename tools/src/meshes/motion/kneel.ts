@@ -237,10 +237,10 @@ function raiseKnees(rig: Rig, pose: Pose, k: Kneeler): void {
 }
 
 /** Pose one figure kneeling (root and legs; the hold is applied after). */
-export function kneelBody(rig: Rig, pose: Pose, k: Kneeler): void {
+export function kneelBody(rig: Rig, pose: Pose, k: Kneeler, hipFrac = KNEEL_HIP_FRAC): void {
   const root = rig.node(`${k.prefix}_root`);
   const hipNow = rig.worldOf(k.back.thigh, pose).t;
-  const drop = hipNow[1] - k.hipRestY * KNEEL_HIP_FRAC;
+  const drop = hipNow[1] - k.hipRestY * hipFrac;
   const r = pose.get(root)!;
   pose.set(root, { ...r, t: [r.t[0], r.t[1] - drop, r.t[2]] });
   const hb = rig.worldOf(k.back.thigh, pose).t;

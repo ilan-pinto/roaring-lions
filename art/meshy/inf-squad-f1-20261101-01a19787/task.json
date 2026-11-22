@@ -1,0 +1,46 @@
+{
+  "request": {
+    "mode": "preview",
+    "prompt": "A single game-ready infantry squad leader, a soldier of a fictional army in a plain olive-drab field uniform, black nylon plate carrier, tan suede boots, modern helmet with a plain olive cover, dark brown gloves. Broad-shouldered, muscular build, short dark beard. He holds a compact carbine in BOTH hands at low ready, a hand's width out in front of his chest: butt at the front of his right shoulder, right hand closed round the pistol grip, left hand closed under the handguard ahead of the magazine, muzzle angled down at the ground ahead. Elbows out from his sides, air between each arm and his torso, both hands in clear view. Standing upright, feet apart, head level. Real-world scale, 1.78 metres tall. Even lighting, no ground, no base, one figure, facing forward. No insignia or text.",
+    "negative_prompt": "one-handed, hand on hip, open hand, spread fingers, extra hand, extra arm, extra fingers, arms touching torso, rifle pressed against chest, hidden hand, vertical foregrip, rifle sling, pistol, rolled sleeves, bare forearms, kneeling, aiming down sights, base, ground, text, insignia, flag",
+    "model_type": "standard",
+    "ai_model": "meshy-6",
+    "topology": "triangle",
+    "target_polycount": 30000,
+    "pose_mode": "",
+    "target_formats": [
+      "glb"
+    ],
+    "origin_at": "bottom"
+  },
+  "response": {
+    "id": "01a19787-765a-76f3-bdd4-0d668a3d1f23",
+    "type": "text-to-3d-preview",
+    "mode": "preview",
+    "name": "",
+    "model_type": "standard",
+    "seed": 254272438,
+    "prompt": "A single game-ready infantry squad leader, a soldier of a fictional army in a plain olive-drab field uniform, black nylon plate carrier, tan suede boots, modern helmet with a plain olive cover, dark brown gloves. Broad-shouldered, muscular build, short dark beard. He holds a compact carbine in BOTH hands at low ready, a hand's width out in front of his chest: butt at the front of his right shoulder, right hand closed round the pistol grip, left hand closed under the handguard ahead of the magazine, muzzle angled down at the ground ahead. Elbows out from his sides, air between each arm and his torso, both hands in clear view. Standing upright, feet apart, head level. Real-world scale, 1.78 metres tall. Even lighting, no ground, no base, one figure, facing forward. No insignia or text.",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "status": "SUCCEEDED",
+    "created_at": 1793543600255,
+    "progress": 100,
+    "started_at": 1793543600262,
+    "finished_at": 1793543659322,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a19787-765a-76f3-bdd4-0d668a3d1f23/output/model.glb?Expires=4947091200&Signature=R1kQQQyY-7X-hG0jsMd0TlWbessqW9qN~yZ7G3Tj2IMX5EzyEO516vE9OOS37I3GtuQw96bB5qGGp7GfuioKOVKO56GkBqpZPe0k47oXkWg653A0yTouktLHj5FdDJqaR4IOwEwcK~HgnDsFMH-G-J1WEmy-SkstP4ar2JZkAcTYy~yOxsiJaf4obW6ADVFLHqakQZR~gv1QlEUp9E2Q1vbmg5ED0HSIIq7pMkQT3bhQRQE6cFxXfAAfL3afkGSM4YwX-23ZvyvWC5a7p5YZxTWl-2Arn7UEr-UKE2IwfYb6noZbwVZe3zc-Eb1dCF1gydjTEisG19LUFTlKvWt1Eg__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a19787-765a-76f3-bdd4-0d668a3d1f23/output/preview.png?Expires=4947091200&Signature=VErTSswCuJGmRco1xQcSLBLlSnzOoVaMPtDgF~CtguBBp0PoGnNV1B6MJM8jBjAjwENsv8F4budjwwBh1O476U6upoKtc9TP6GQI5DbEto63cxDSfcmx9HQL5DaJsqo8LorVL-Xeew9tzcg4WQsHhoia4dfT-Rp4aQxd9YG5Lt8RqoPQAhPTLtE8yaGQ8aocKrqrqU22cJzc9y-9c20aRV6FB3TYSpF3ZDPj8I79uvNBTHlLKjhRiE3J4-8mHAIh7oQq0vC5q6OVu9X53UfcO2YuAZl1WkaDUzMiLno59rrEu2nF6iCz2TR2v1fmsEgrEKWTx0HaYDyaWmKp17RBrA__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "texture_urls": [],
+    "consumed_credits": 20
+  },
+  "consumed_credits": 20,
+  "timestamps": {
+    "created_at": 1793543600255,
+    "started_at": 1793543600262,
+    "finished_at": 1793543659322
+  },
+  "usd_estimated": 0.4
+}

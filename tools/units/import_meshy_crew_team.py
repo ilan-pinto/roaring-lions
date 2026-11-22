@@ -120,7 +120,7 @@ the breach branch below). The cover man's breaching pole is gone (the lead,
 Every kit rifle and procedural launcher left on these figures is replaced by
 a Meshy PART composed into the team's atlas (see the section above
 `HAND_PARTS`): `sarim_rifle` (militia_cell, sarim_rifles, rpg_team's loader),
-`kdf_carbine` (mortar_team No.3, yahalom_squad yah_b, and breach_team, where
+`kdf_carbine` (breach_team, and once mortar_team No.3 and yahalom_squad yah_b, where
 it replaces the figure's BAKED carbine on the spine), `rpg_launcher` (the
 textured on-disk RPG-7 through `export_meshy_rpg.py`; rpg_team and, through
 `import_meshy_moto_rpg.py`, the moto_rpg pillion), `manpad_tube`
@@ -209,7 +209,8 @@ SOURCES = {
     # Same ruling: the B7 Sarim rifleman preview (sarim-rifles-*-01a0f89e,
     # unused now) read as KDF; the team is the militia_cell body three times.
     "sarim_rifles": (os.path.join(REPO, "art", "meshy", "militia-cell-*-01a0f30b", "model.glb"), 1.70),
-    "mortar_team": (os.path.join(REPO, "art", "meshy", "mortar-team-*-01a0f89f", "model.glb"), 1.76),
+    # (mortar_team's row left with the team on 20 Nov 2026: the Mortar + Spike uplift, the skinned importer's now. Its
+    # remesh 01a0f89f stays in the tree as at_nlos_team's source, below.)
     "sniper_team": (os.path.join(REPO, "art", "meshy", "sniper-team-*-01a0f8a1", "model.glb"), 1.78),
     # (yahalom_squad's row, the B7 remesh 01a0f8ab, left with the team on 17 Nov 2026: GH-826 unit "Yahalom", the
     # skinned importer's now. The rigid figure it built is frozen as tools/src/fixtures/yahalom_squad_rigid_*.glb.)
@@ -246,7 +247,7 @@ TEXTURED = {"militia_cell", "rpg_team", "atgm_cell",
             # B7: the two B2 teams, refined on their own previews, and the
             # five replaced supplied teams.
             "manpad_team", "recoilless_team",
-            "inf_squad", "sarim_rifles", "mortar_team", "sniper_team",
+            "inf_squad", "sarim_rifles", "sniper_team",
             # GH-709 Phase 7: the mortar crewman's bake, the launcher in the atlas.
             "at_nlos_team",
             # GH-709 phase 3: the grenadier squad ships its own bake the same way.
@@ -298,7 +299,7 @@ ADD_KEFFIYEH = {"manpad_team": True, "recoilless_team": False,
                 "moto_rpg": False,
                 # B7: four KDF teams (helmets, see HEAD_ROLE); sarim_rifles
                 # set from its preview.
-                "inf_squad": False, "mortar_team": False, "sniper_team": False,
+                "inf_squad": False, "sniper_team": False,
                 "inf_grenadier": False,
                 # B7 (2 Oct ruling): both on the militia_cell body, which came
                 # bare-headed -- kit's keffiyeh, militia's own fix.
@@ -313,7 +314,7 @@ ADD_KEFFIYEH = {"manpad_team": True, "recoilless_team": False,
 #: exactly what import_meshy_kdf_team.py's cut gives at_team and demo_squad.
 HEAD_ROLE = {"breach_team": "uniform",
              # B7: the four KDF teams on this path wear helmets.
-             "inf_squad": "uniform", "mortar_team": "uniform",
+             "inf_squad": "uniform",
              "sniper_team": "uniform",
              # GH-709 Phase 7: mortar_team's body.
              "at_nlos_team": "uniform",
@@ -2525,17 +2526,6 @@ def _place(parts, dx, dy):
 # material. The figure keeps exactly the texel density it had: its half of
 # the atlas IS its 1024 bake.
 MESHY_PARTS = {
-    "mortar_team": {
-        "name": "mortar_team_mortar",
-        # The whole assembly (tube, bipod, baseplate, sight) is one `weapon`
-        # mesh on `prop` at kit's own anchor -- the point the importer's
-        # `_inside_count` and `launcher_clearance.test.ts`'s MOUNTED row
-        # refuse on. Scaled so the longest bounding-box axis reads this many
-        # metres (the preview's 35-degree tube reaches further forward than
-        # kit's 74-degree spike: a 1.3 m tube lies ~1.1 m along the ground).
-        "longest_m": 1.40,
-        "anchor": (0.26, 0.0),
-    },
     "sniper_team": {
         "name": "sniper_team_rifle",
         # Two loose pieces in one preview: the rifle (the larger island) and
@@ -2775,34 +2765,6 @@ def _long_axis_yaw(co):
     return -math.degrees(math.atan2(ax[1], ax[0]))
 
 
-def _meshy_mortar(team_id, part):
-    """The mortar: scaled by its longest axis, turned so the muzzle (the
-    highest vertex cluster) leads the baseplate (the lowest) along +X,
-    baseplate centre on kit's anchor, on the ground, role `weapon`."""
-    cfg = MESHY_PARTS[team_id]
-    co = _coords(part)
-    ext = co.max(axis=0) - co.min(axis=0)
-    scale = cfg["longest_m"] / float(ext.max())
-    z = co[:, 2] - co[:, 2].min()
-    plate = co[z < 0.06 * z.max()][:, :2].mean(axis=0)
-    muzzle = co[z > 0.90 * z.max()][:, :2].mean(axis=0)
-    d = muzzle - plate
-    yaw = -math.degrees(math.atan2(d[1], d[0]))
-    log(f"{team_id}: mortar source extent {tuple(round(float(e), 3) for e in ext)}, scale {scale:.4f}, "
-        f"muzzle leads the plate by {math.hypot(*d):.3f} source units at {-yaw:+.1f} deg -> yaw {yaw:+.1f}")
-    _transform(part, Matrix.Scale(scale, 4))
-    _transform(part, Matrix.Rotation(math.radians(yaw), 4, "Z"))
-    co = _coords(part)
-    z = co[:, 2] - co[:, 2].min()
-    plate = co[z < 0.06 * z.max()][:, :2].mean(axis=0)
-    ax, ay = cfg["anchor"]
-    _transform(part, Matrix.Translation((ax - plate[0], ay - plate[1], -co[:, 2].min())))
-    part.name = part.data.name = "mtr_tube"
-    part["rl_role"] = "weapon"
-    _part_extent_log(part)
-    return part
-
-
 def _meshy_sniper_kit(team_id, part):
     """The rifle and the spotting scope from one preview: separated by
     connectivity, the rifle turned muzzle +X (the thinner end -- the stock
@@ -2898,7 +2860,6 @@ HAND_PARTS = {
     "militia_cell": ("sarim_rifle",),
     "sarim_rifles": ("sarim_rifle",),
     "rpg_team": ("rpg_launcher", "sarim_rifle"),
-    "mortar_team": ("kdf_carbine",),
     # Motion pass (5 Oct): the new rifleman is empty-handed, so he carries it.
     "inf_squad": ("kdf_carbine",),
     "breach_team": ("kdf_carbine",),
@@ -4135,38 +4096,6 @@ def build_team(team_id):
             w = _hand_rifle(spec["prefix"], hands[spec["prefix"]], spec["x"], spec["y"])
             forced.update({ob: f"{spec['prefix']}_forearm_R" for ob in w})
             parts += w
-    elif team_id == "mortar_team":
-        # B7: the 1.02 m tube verbatim from `rig._mortar_team_extras` on
-        # `prop`, hidden while the crew walk on their D6 walkers; the No.3's
-        # rifle at his hand.
-        _kit_tube, prop_bones, _f_kit = rig._mortar_team_extras()
-        for ob in _kit_tube:
-            bpy.data.objects.remove(ob, do_unlink=True)
-        # B8: the Meshy mortar on the same `prop` bone at the same anchor
-        # (`MESHY_PARTS`), one `weapon` mesh through the atlas.
-        tube = [_meshy_mortar(team_id, part_src)]
-        part_src = None
-        # The tube and bipod must be clear of every crewman at rest (B7
-        # review): counted here, and `launcher_clearance.test.ts` repeats
-        # it on the exported bytes.
-        crew = [o for o in parts if "_death" not in o.name and not o.name.startswith("mtr_crew0w")
-                and not o.name.startswith("mtr_crew1w") and o.get("rl_role") not in ("weapon", "metal")]
-        inside = _inside_count(tube, crew)
-        log(f"mortar_team: mortar samples inside the crew at kit's (0.26, 0): {inside}")
-        if inside:
-            raise SystemExit(f"mortar_team: {inside} mortar samples inside a crewman -- move the mount, do not ship it")
-        bones += prop_bones
-        forced.update({ob: "prop" for ob in tube})
-        parts += tube
-        w = _hand_rifle("mtr_no3", hands["mtr_no3"], -0.62, 0.0)
-        for ob in w:
-            # One material per role: the kit rifle shares `weapon` with the
-            # textured mortar, so it borrows one uv from the mortar's bake
-            # (its tube, a dark gunmetal texel) rather than exporting bare.
-            if not ob.data.materials:   # a Meshy carbine part carries its own atlas slot
-                _borrow_uv(ob, tube[0], near=_coords(tube[0]).mean(axis=0))
-        forced.update({ob: "mtr_no3_forearm_R" for ob in w})
-        parts += w
     elif team_id == "at_nlos_team":
         # GH-709 Phase 7: the Meshy launcher (`MESHY_PARTS`, re-posed to 75 deg
         # by nlos_launcher_part.py) with its cradle hinge on `rig.NLOS_HINGE_AT`,
