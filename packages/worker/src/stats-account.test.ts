@@ -43,6 +43,17 @@ describe('accounts (GH-254)', () => {
     ]);
   });
 
+  it('keeps a branch letter on a branched tier through ingest and the read (GH-1384), and refuses a letter that is not a or b', async () => {
+    const db = openTestD1();
+    const env: Env = { DB: db, ASSETS: { fetch: async () => new Response('') } };
+    const send = (events: unknown[]) => handleIngest(new Request('https://g.dev/api/events', { method: 'POST', body: JSON.stringify({ events }) }), env, T0 + 1000);
+    await send([base(7, T0, { tester: 'dani', type: 'account', reason: 'purchase', credits: 5, earned: 9, unlocks: [], tiers: ['mbt_lavi.armour.2', 'mbt_lavi.firepower.3b'], item: 'mbt_lavi.firepower.3b', price: 950 })]);
+    expect((await stats.accounts(db, all))[0]?.tiers).toEqual(['mbt_lavi.armour.2', 'mbt_lavi.firepower.3b']);
+    const before = (await db.prepare('SELECT COUNT(*) AS n FROM accounts').first<{ n: number }>())?.n;
+    await send([base(8, T0, { type: 'account', reason: 'purchase', credits: 5, earned: 9, unlocks: [], tiers: ['mbt_lavi.firepower.3c'], item: 'mbt_lavi.firepower.3c', price: 950 })]);
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM accounts').first<{ n: number }>())?.n).toBe(before);
+  });
+
   it('honours the tester filter and the dev switch', async () => {
     const { db } = await seeded();
     expect(await stats.accounts(db, { ...all, tester: 'nobody' })).toEqual([]);
