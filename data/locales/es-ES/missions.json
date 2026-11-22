@@ -517,7 +517,7 @@
   },
   "bir_tarsha_5_subterranean": {
     "name": "Bir Tarsha V — Bajo la Valla",
-    "briefing": "Cinco rutas corren bajo la carretera de la Valla hacia la frontera. Una se cavó con anchura para un camión, que es la que importa, y está tan al este como pudieron llevarla. Derribe las cinco en seis minutos y medio. Los zapadores llevan las cargas, y el resto mantiene vivos a los zapadores hasta que estén colocadas. El reconocimiento de los zapadores halló una cámara de hormigón en la cabecera de la ruta este, con una persona dentro, sola. Está en la superficie y no corre contra el reloj. Saque a esa persona antes de que estalle la última carga, porque la misión termina en el instante en que caen las rutas. Las cargas son la orden; la persona queda a su elección. Un comandante de manzana ocupa el puesto al este de la loma. Cuando un tercio de las células de esta franja haya caído, marcha hacia el norte, y lo que quede de las células del Marj marcha con él. La luz se va en diez minutos y las casas de la superficie están habitadas. Perder más de diez de Conducta lo termina todo.",
+    "briefing": "Cinco rutas corren bajo la carretera de la Valla hacia la frontera. Una se cavó con anchura para un camión, que es la que importa, y está tan al este como pudieron llevarla. Derribe las cinco en seis minutos y medio. Los zapadores llevan las cargas, y el resto mantiene vivos a los zapadores hasta que estén colocadas. El reconocimiento de los zapadores halló una cámara de hormigón en la cabecera de la ruta este, con una persona dentro, sola. Está en la superficie y con un reloj más corto: cinco minutos y medio. Saque a esa persona antes de que estalle la última carga, porque la misión termina en el instante en que caen las rutas. Las cargas son la orden; la persona queda a su elección. Un comandante de manzana ocupa el puesto al este de la loma. Cuando un tercio de las células de esta franja haya caído, marcha hacia el norte, y lo que quede de las células del Marj marcha con él. La luz se va en diez minutos y las casas de la superficie están habitadas. Perder más de diez de Conducta lo termina todo.",
     "aftermath": "La carretera de la Valla está en calma, y la frontera junto a la que corría vuelve a ser solo una valla. Con el Marj no se ha terminado, pero ha quedado detrás de la brigada, y la brigada tiene adónde ir.",
     "hostages_place": "la carretera de la Valla",
     "debrief": {
@@ -532,7 +532,7 @@
     },
     "objective_say": {
       "all_five": "Las cinco han caído. La carretera de la Valla corre sobre nada.",
-      "walk_the_person_out": "Una fuera y caminando. Esa es la que cuenta, y no está en ningún reloj.",
+      "walk_the_person_out": "Una fuera y caminando, con tiempo aún en el reloj. Esa es la que cuenta.",
       "take_the_commander": "El puesto es nuestro. Las rutas que hay bajo él pueden tomarse ahora en cualquier orden."
     },
     "objective_say_on_fail": {
@@ -549,7 +549,7 @@
     },
     "src": {
       "name": "28e9fa4c",
-      "briefing": "ceaf14ff",
+      "briefing": "d62111af",
       "objectives.all_five": "4b291f6a",
       "objectives.keep_the_surface": "a2e99ae1",
       "objectives.walk_the_person_out": "206e8e8f",
@@ -561,7 +561,7 @@
       "debrief.victory": "4f00f68d",
       "debrief.defeat": "d6031d9e",
       "objective_say.all_five": "e8d4a327",
-      "objective_say.walk_the_person_out": "72f26f2b",
+      "objective_say.walk_the_person_out": "6985c68d",
       "objective_say.take_the_commander": "6c1de051",
       "objective_say_on_fail.all_five": "131d4246",
       "objective_say_on_fail.keep_the_surface": "6f65eace",

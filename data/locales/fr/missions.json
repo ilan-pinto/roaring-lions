@@ -517,7 +517,7 @@
   },
   "bir_tarsha_5_subterranean": {
     "name": "Bir Tarsha V — Sous la Clôture",
-    "briefing": "Cinq itinéraires courent sous la route de la clôture vers la frontière. L'un a été creusé assez large pour un camion, c'est celui qui compte, et il est aussi loin à l'est qu'ils ont pu le pousser. Faites tomber les cinq en moins de six minutes et demie. Les sapeurs prennent les charges, et le reste d'entre vous les garde en vie jusqu'à ce qu'elles soient posées. Le relevé des sapeurs a trouvé une chambre en béton en tête de l'itinéraire est, avec une personne à l'intérieur, seule. Elle est en surface et n'est pas sur le chronomètre. Faites sortir cette personne avant que la dernière charge ne parte, car la mission se termine dès que les itinéraires sont tombés. Les charges sont l'ordre ; la personne, c'est à vous d'en décider. Un commandant de bloc tient le poste à l'est de la crête. Quand un tiers des cellules de cette bande sont tombées, il remonte vers le nord, et ce qui reste des cellules du Marj marche avec lui. La lumière baisse dans dix minutes et les maisons de la surface sont habitées. Plus de dix points de Conduite perdus y met fin.",
+    "briefing": "Cinq itinéraires courent sous la route de la clôture vers la frontière. L'un a été creusé assez large pour un camion, c'est celui qui compte, et il est aussi loin à l'est qu'ils ont pu le pousser. Faites tomber les cinq en moins de six minutes et demie. Les sapeurs prennent les charges, et le reste d'entre vous les garde en vie jusqu'à ce qu'elles soient posées. Le relevé des sapeurs a trouvé une chambre en béton en tête de l'itinéraire est, avec une personne à l'intérieur, seule. Elle est en surface, et sur un chronomètre plus court : cinq minutes et demie. Faites sortir cette personne avant que la dernière charge ne parte, car la mission se termine dès que les itinéraires sont tombés. Les charges sont l'ordre ; la personne, c'est à vous d'en décider. Un commandant de bloc tient le poste à l'est de la crête. Quand un tiers des cellules de cette bande sont tombées, il remonte vers le nord, et ce qui reste des cellules du Marj marche avec lui. La lumière baisse dans dix minutes et les maisons de la surface sont habitées. Plus de dix points de Conduite perdus y met fin.",
     "aftermath": "La route de la clôture est calme, et la frontière qu'elle longeait n'est plus qu'une clôture. Le Marj n'en a pas fini, mais il est derrière la brigade, et la brigade a un autre endroit où aller.",
     "hostages_place": "la route de la clôture",
     "debrief": {
@@ -532,7 +532,7 @@
     },
     "objective_say": {
       "all_five": "Les cinq sont tombés. La route de la clôture ne passe plus sur rien.",
-      "walk_the_person_out": "Une dehors et en marche. C'est celle qui compte, et elle n'est sur aucun chronomètre.",
+      "walk_the_person_out": "Une dehors et en marche, avec du temps encore au chronomètre. C'est celle qui compte.",
       "take_the_commander": "Le poste est à nous. Les itinéraires dessous peuvent être pris dans n'importe quel ordre à présent."
     },
     "objective_say_on_fail": {
@@ -549,7 +549,7 @@
     },
     "src": {
       "name": "28e9fa4c",
-      "briefing": "ceaf14ff",
+      "briefing": "d62111af",
       "objectives.all_five": "4b291f6a",
       "objectives.keep_the_surface": "a2e99ae1",
       "objectives.walk_the_person_out": "206e8e8f",
@@ -561,7 +561,7 @@
       "debrief.victory": "4f00f68d",
       "debrief.defeat": "d6031d9e",
       "objective_say.all_five": "e8d4a327",
-      "objective_say.walk_the_person_out": "72f26f2b",
+      "objective_say.walk_the_person_out": "6985c68d",
       "objective_say.take_the_commander": "6c1de051",
       "objective_say_on_fail.all_five": "131d4246",
       "objective_say_on_fail.keep_the_surface": "6f65eace",
