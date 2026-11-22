@@ -44,7 +44,7 @@ interface World {
 }
 
 /** A member (with a stored campaign unless `stored: false`), and `fails` claim batches lost to a racing wallet write. */
-async function world0(o: { fails: number; stored?: boolean }): Promise<World> {
+async function world0(o: { fails: number; stored?: boolean; newDay?: boolean }): Promise<World> {
   const meter = newMeter();
   let raced = 0;
   const h = accountHarness({
@@ -72,6 +72,8 @@ async function world0(o: { fails: number; stored?: boolean }): Promise<World> {
       ),
   });
   const { cookie } = await seedWalletMember(h.db, 'm1', T0);
+  // The session's first request of the day refreshes it (`session.ts`, one batch more): the true worst case.
+  if (o.newDay === true) h.db.raw.prepare('UPDATE session SET last_seen_day = last_seen_day - 1').run();
   if (o.stored !== false) {
     await h.db
       .prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', ?1, ?2, 10, 1, 1)")
@@ -106,16 +108,17 @@ async function world0(o: { fails: number; stored?: boolean }): Promise<World> {
 }
 
 /**
- * The measured worst case (a stored campaign, two lost batches, the third lands), gated by `calls` against 50. It was 51
+ * The measured worst case (a session's first request of the day, which refreshes it in one batch; a stored campaign; two
+ * lost batches, the third lands), gated by `calls` against 50. It was 51
  * before this pin (dev at ac080ac12: the 51st call threw; 49 on the busy path, 48 with no stored campaign), so the route
  * trimmed 11 with no change in behaviour: the revisions read after a lost race is the next try's `seen` (`budgetedOp`, 2),
  * the device's stored result and the device count are one read (3), the used coupons and the coupon coins one read (3),
  * and the slot counts are read once a try and handed to `conflictSlot` (3). The per-statement count (`statements`) is
  * reported, not gated.
  */
-const WORST = { calls: 40, statements: 124 };
-/** The room left under the platform's 50 at the worst case: 40 of 50, 10 spare. */
-const HEADROOM = 10;
+const WORST = { calls: 41, statements: 126 };
+/** The room left under the platform's 50 at the worst case: 41 of 50, 9 spare (40 on a session already seen today). */
+const HEADROOM = 9;
 
 describe('one claim stays under 50 D1 queries per invocation, the worst case over CAS_TRIES', () => {
   it('CAS_TRIES is the 3 this budget was measured for, and the pin leaves the stated headroom', () => {
@@ -130,8 +133,8 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     expect(w.meter.over, String(out)).toBeGreaterThan(0);
   });
 
-  it('a claim with a stored campaign that loses its batch twice and lands on the third try: the worst case, pinned (40 of 50, 10 spare)', async () => {
-    const w = await world0({ fails: CAS_TRIES - 1 });
+  it('a claim on a session first used today, with a stored campaign, that loses its batch twice and lands on the third try: the worst case, pinned', async () => {
+    const w = await world0({ fails: CAS_TRIES - 1, newDay: true });
     const r = await w.claim(1);
     expect(r.status, w.meter.log.join('\n')).toBe(200);
     // Not vacuous: the batch really was lost twice, the campaign really went to a system slot, and the slot cap really cut.

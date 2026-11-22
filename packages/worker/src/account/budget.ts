@@ -55,7 +55,8 @@ export async function budgetedOp(ctx: AccountCtx, s: OpSpec, build: () => Promis
   if (!(await opBudget(db, s.memberId, ctx.now))) return { status: 429, body: { error: 'limit' } };
   if (s.extra !== undefined && !(await s.extra.bump(db))) return { status: 429, body: { error: 'limit' } };
   // The claim's query budget (`claim-budget.test.ts`): the revisions read after a lost race is the next try's `seen`, never
-  // read twice back to back, as nothing runs between the two reads. A tripped slot guard re-reads, as the re-run does.
+  // read twice back to back (only `withOp`'s stored-answer read runs between them, and it moves no revision). A tripped
+  // slot guard re-reads, as the re-run does.
   let seen = await revisions(db, s.memberId);
   for (let attempt = 0; attempt < CAS_TRIES; attempt++) {
     try {
