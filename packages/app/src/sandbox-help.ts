@@ -248,9 +248,9 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
   },
   {
     name: 'terrain2',
-    // SPIKE (terrain realism, 22 Nov 2026), beside `antitile`: an A/B instrument for the lead, not a Free play extra. Sandbox only
-    // (`terrain2-flag.ts`).
-    blurb: 'SPIKE: the CC0 ground with real height -- new tiles, a height-aware blend, dry-soil patches, and the hex tiling (sandbox only, not on a rain map; =0 is off)',
+    // ON by default on arid and green maps at high and medium (lead ruling 22 Nov 2026, `terrain2-flag.ts`). Not a Free play
+    // extra: `=0` is the A/B switch on any boot; a bare `&terrain2` forces it on in a sandbox only.
+    blurb: '=0 draws today\'s ground: terrain2 (CC0 tiles with height, height-aware blend, soil patches, hex tiling) is on by default on arid and green maps at High and Medium; a bare &terrain2 forces it on in a sandbox',
   },
   {
     name: 'fitbuildings',

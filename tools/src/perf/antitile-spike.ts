@@ -286,9 +286,10 @@ const report: Record<string, unknown> = {
 // -- Wiring ---------------------------------------------------------------------------------------------------------------------
 if (!argv.includes('--no-wiring')) {
   report.wiring = [
-    await wiring('beit_sahwan_outskirts', '&antitile', 'rl-ground-antitile'),
-    await wiring('beit_sahwan_outskirts', '', 'rl-ground'),
-    await wiring('beit_sahwan_outskirts', '&antitile=0', 'rl-ground'),
+    // Round 4: terrain2 is ON BY DEFAULT on arid and green maps at high, so the plain boot draws it and `=0` is today's ground.
+    await wiring('beit_sahwan_outskirts', '&antitile&terrain2=0', 'rl-ground-antitile'),
+    await wiring('beit_sahwan_outskirts', '', 'rl-ground-t2'),
+    await wiring('beit_sahwan_outskirts', '&antitile=0&terrain2=0', 'rl-ground'),
     await wiring('ein_qasab', '&antitile', 'rl-ground-wet-antitile'),
     await wiring('beit_sahwan_outskirts', '&terrain2', 'rl-ground-t2'),
     await wiring('beit_sahwan_outskirts', '&terrain2=0', 'rl-ground'),
@@ -305,7 +306,8 @@ if (argv.includes('--t2')) {
   const t2Report: Record<string, unknown> = {};
   const maps = [...new Set([...TIME_MAPS, ...SHEET_MAPS])];
   for (const mapId of maps) {
-    const A = await boot(mapId, '');
+    // Round 4: terrain2 is the default on arid and green maps, so "today" is asked for by its A/B switch.
+    const A = await boot(mapId, '&terrain2=0');
     const B = await boot(mapId, '&terrain2');
     await install(A.page);
     await install(B.page);
