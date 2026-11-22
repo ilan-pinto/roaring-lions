@@ -439,8 +439,8 @@ export const BUILDING_MESHES: Readonly<
   militia_observation_post: { idle: 'buildings/militia_observation_post.glb', wreck: 'buildings/militia_observation_post_wreck.glb' },
   militia_weapons_workshop: { idle: 'buildings/militia_weapons_workshop.glb', wreck: 'buildings/militia_weapons_workshop_wreck.glb' },
   // GH-1438 E2: the compound gate, one GLB per orientation (buildings never rotate at runtime; the lead's Q8 ruling, two
-  // types). Built from code by `tools/buildings/export_gate.py`. NOTE: a loaded template is static (the gate SHUT), and
-  // `gate-mesh.ts`'s proxy stands down once one exists, so nothing swings the art yet.
+  // types). Built from code by `tools/buildings/export_gate.py` to the swing contract: `leaf_l` / `leaf_r` nodes
+  // hinged at the footprint edge, swung by the renderer; the wreck is static.
   compound_gate: { idle: 'buildings/compound_gate.glb', wreck: 'buildings/compound_gate_wreck.glb' },
   compound_gate_ns: { idle: 'buildings/compound_gate_ns.glb', wreck: 'buildings/compound_gate_ns_wreck.glb' },
 };

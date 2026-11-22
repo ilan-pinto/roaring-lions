@@ -10,12 +10,22 @@ Writes `art/meshes/buildings/<id>.glb` and `<id>_wreck.glb`, and the standing sc
 `art/src/buildings/<id>.blend` (the mesh's `.blend` source; the wreck is a pure function of the same
 script, so it has no second source).
 
-THE NUMBERS (the lead-approved sheet, GH-1438 comment 7073921969): 3,000 triangles standing, 2,500 wreck, no
-LOD1, zero materials. The standing mesh is the gate SHUT, centred on the footprint, standing on z = 0. The
-mesh stays inside the 6 m x 3 m footprint on purpose: `building-fit.ts` shrinks a mesh that overruns its
-plot, and a gate drawn 12% small is a gate that no longer meets its posts. So the posts' OUTER faces are at
-x = +-3.0, the hinge pins at x = +-2.6 and each leaf is 2.5 m long (the proxy's 2.7 m leaf hinged at
-+-3.0 describes a gate 6.8 m wide with its posts; this one is 6.0 m wide with them).
+THE NUMBERS (the lead-approved sheet, GH-1438 comment 7073921969, and the swing contract, PR 1720 comment
+7076157852): 3,000 triangles standing, 2,500 wreck, no LOD1, zero materials. The standing mesh is the gate SHUT,
+centred on the footprint, standing on z = 0, in two parts:
+  * the FRAME (posts, plinths, sill, bolt socket): static top-level nodes, one per role.
+  * `leaf_l` and `leaf_r`: two empties whose ORIGIN IS THE HINGE, at (-3, 0, 0) and (+3, 0, 0) in glTF for
+    `compound_gate`, (0, 0, -3) and (0, 0, +3) for `compound_gate_ns`; rest rotation identity, hinge axis the local
+    +Y (vertical). Each carries its meshes (one per role) as children, modelled relative to the hinge. The renderer
+    turns the node by +shown (left) / -shown (right) about +Y on the sim clock; a positive turn takes +X to -Z (and +Z
+    to +X), so `compound_gate` opens toward -Z and `compound_gate_ns` toward +X. No animation clips.
+Each leaf is 2.7 m long (the hinge axis to the latch edge; the first 0.3 m is a hinge arm buried in the post, the panel
+2.4 m high and 0.12 m thick runs 0.3 to 2.7). The two leaves meet in the middle with the 0.6 m gap of a 6 m opening.
+The mesh stays INSIDE the 6 m x 3 m footprint (and the NS twin 3 m x 6 m), standing and wreck: `building-fit.ts`
+only ever shrinks a mesh that overruns its plot, and a shrunk gate skews a turned leaf. The hinge axis is on the
+footprint edge, so a hinge barrel centred on it would stand outside: the barrels sit just inside it (x >= 0 in the
+leaf's frame). A smaller-than-footprint mesh is fit 1 (`buildingFitScale`: ax = min(1, footW / meshW)), so the 0.56 m
+depth of the shut gate is not scaled up either.
 
 ROLES. The vocabulary is the building one, closed in `kit.ROLES` and `building-mesh-role.ts`; the sheet's
 `gate_paint` / `gate_steel` / `post` do not exist as roles, so they map onto the eight that do:
@@ -27,13 +37,13 @@ ROLES. The vocabulary is the building one, closed in `kit.ROLES` and `building-m
 `trim`, `roof`, `wood` and `glass` are unused. No `glass` means `building_facing.py` has no front to judge,
 and says so (the gate is symmetric front to back).
 
-DIRECTION. glTF is Y-up with forward +X: Blender +Y becomes glTF -Z. The leaves OPEN toward Blender +Y
-(glTF -z) in `compound_gate`, which is `gate-mesh.ts`'s `OUTWARD` for a gate across x. `compound_gate_ns` is
-the same build turned -90 deg about Blender z, so it runs along Blender y and opens toward Blender +X
-(glTF +x), `gate-mesh.ts`'s direction for a gate across z.
+DIRECTION. glTF is Y-up: Blender (x, y, z) exports as glTF (x, z, -y), so Blender +Y is glTF -Z. The wreck's leaves
+lie toward Blender +Y (glTF -z) in `compound_gate`. `compound_gate_ns` is the same build turned -90 deg about
+Blender z, so it runs along Blender y and opens toward Blender +X (glTF +x).
 
 THE WRECK, per the sheet: the leaves twisted, one down, outline damage only (no holes), and a destroyed
-gate stays OPEN. The left leaf has dropped off its upper hinge and lies leaning across the apron, bent and
+gate stays OPEN. It is ONE static mesh per role with no leaf nodes (the swing contract never animates a wreck); whatever
+the bend pushes past the footprint is crushed flat against it. The left leaf has dropped off its upper hinge and lies leaning across the apron, bent and
 twisted; the right leaf hangs open on its hinges, twisted along its length with its latch corner crumpled
 down; the right post leans and has lost its cap's corner; the cross-bar lies on the ground.
 
@@ -73,18 +83,20 @@ TRI_FLOOR = {"idle": 2700, "wreck": 2200}
 
 # --- the gate, metres, gate across x, opening toward +y ------------------------------------------
 POST_OUT = 3.0           # the posts' outer faces (the footprint edge)
-POST_W = 0.40            # along x
-POST_D = 0.50            # along y
+POST_W = 0.30            # along x
+POST_D = 0.45            # along y
 POST_H = 3.00            # shaft
-HINGE_X = POST_OUT - POST_W   # 2.60: the hinge pin axis, on the post's inner face
-LEAF_LEN = 2.50          # hinge pin to latch edge
-LEAF_Z0, LEAF_Z1 = 0.12, 2.80   # leaf bottom (clear of the sill) and leaf top (the sheet's 2.8 m)
+HINGE_X = 3.0            # the swing contract: the hinge axis, on the footprint edge
+LEAF_LEN = 2.70          # hinge axis to latch edge (the contract's 2.7 m)
+LEAF_X0 = POST_W         # the leaf panel starts at the post's inner face; the first 0.3 m is hinge arm, buried in the post
+LEAF_Z0, LEAF_Z1 = 0.20, 2.60   # the contract's 2.4 m leaf height, clear of the sill
 LEAF_T = 0.12            # frame depth (y)
 PLATE_T = 0.05
 STILE_W = 0.14
 RAIL_W = 0.16            # top rail height
 SKID_W = 0.22            # bottom rail height
 OPEN_RAD = math.radians(95.0)
+WRECK_Y_MAX = 2.70        # the 3 m footprint depth, less the posts' 0.28 m on the other side
 
 
 class Part:
@@ -229,7 +241,7 @@ class Acc:
 def build_leaf(acc, which, spec):
     """One leaf's parts. `which` is "bolt" for the leaf carrying the drop bolt and "catch" for the other.
     `spec` carries the tunable detail counts."""
-    x0 = 0.06                      # past the hinge barrel
+    x0 = LEAF_X0
     x1 = LEAF_LEN
     nxp, nzp = spec["plate"]
 
@@ -260,9 +272,11 @@ def build_leaf(acc, which, spec):
 
     # steel: three hinge barrels with straps, pin caps
     for z in spec["hinges"]:
-        acc.cyl("metal", (0.0, 0.0, z - 0.14), 0.062, 0.28, seg=8)
-        acc.cyl("metal", (0.0, 0.0, z + 0.14), 0.040, 0.035, seg=6)
-        acc.bar("metal", (0.0, z), (0.62, z), 0.13, LEAF_T + 0.06, 2)
+        # the barrel sits just inside the hinge axis (x >= 0): the footprint edge is the axis, and a barrel centred on it
+        # would stand outside the plot and get the whole gate shrunk by `building-fit.ts`
+        acc.cyl("metal", (0.062, 0.0, z - 0.14), 0.060, 0.28, seg=8)
+        acc.cyl("metal", (0.062, 0.0, z + 0.14), 0.040, 0.035, seg=6)
+        acc.bar("metal", (0.0, z), (0.95, z), 0.13, LEAF_T + 0.06, 2)
     # rivet rows down both stiles and along the skid and the top rail, both faces
     for (rx, rz) in spec["rivets"]:
         acc.cyl("metal", (rx, LEAF_T / 2, rz), 0.022, 0.018, seg=spec["rivet_seg"], axis="y")
@@ -270,7 +284,7 @@ def build_leaf(acc, which, spec):
 
     # weld scale / bleed: thin rust plates under each strap and along the skid
     for z in spec["hinges"][1:]:
-        acc.box("rust", (0.10, LEAF_T / 2 + 0.002, z - 0.40), (0.18, LEAF_T / 2 + 0.014, z - 0.17))
+        acc.box("rust", (0.40, LEAF_T / 2 + 0.002, z - 0.40), (0.48, LEAF_T / 2 + 0.014, z - 0.17))
     acc.box("rust", (0.35, LEAF_T / 2 + 0.002, LEAF_Z0 + 0.01), (0.95, LEAF_T / 2 + 0.012, LEAF_Z0 + 0.06))
     acc.box("rust", (1.55, LEAF_T / 2 + 0.002, LEAF_Z0 + 0.01), (2.05, LEAF_T / 2 + 0.012, LEAF_Z0 + 0.055))
 
@@ -281,25 +295,28 @@ def build_leaf(acc, which, spec):
         for gz in (0.34, 0.82):
             acc.box("metal", (gx - 0.05, LEAF_T / 2, gz), (gx + 0.05, LEAF_T / 2 + 0.085, gz + 0.06))
         acc.bar("metal", (gx, 1.19), (gx - 0.16, 1.19), 0.035, 0.04, 2, y=LEAF_T / 2 + 0.04)
+        acc.box("metal", (gx - 0.07, LEAF_T / 2, 1.26), (gx + 0.07, LEAF_T / 2 + 0.045, 1.52))   # the keeper the cross-bar ends in
     else:
-        # the catch: a keeper plate and the cross-bar's stub, at the latch stile
+        # the catch: a keeper plate each face, and the cross-bar, which travels with this leaf and ends in the other's keeper
         gx = x1 - STILE_W / 2
         acc.box("metal", (gx - 0.07, LEAF_T / 2, 1.26), (gx + 0.07, LEAF_T / 2 + 0.045, 1.52))
         acc.box("metal", (gx - 0.06, -LEAF_T / 2 - 0.045, 1.26), (gx + 0.06, -LEAF_T / 2, 1.52))
+        if spec["crossbar"]:
+            acc.bar("metal", (x1 - 0.40, 1.39), (x1 + 0.66, 1.39), 0.075, 0.075, 3, y=LEAF_T / 2 + 0.045 + 0.0375)
 
 
 SPEC_IDLE = {
-    "plate": (8, 8), "rail_n": 4, "brace_n": 8, "ribs": (0.95, 2.05), "chevrons": 4,
-    "hinges": (0.46, 1.46, 2.46),
-    "rivets": [(0.13, z) for z in (0.62, 1.30, 1.98)] +
-              [(LEAF_LEN - 0.13, z) for z in (0.62, 1.30, 1.98)] +
-              [(x, 2.73) for x in (0.60, 1.25, 1.90)],
+    "plate": (8, 8), "rail_n": 4, "brace_n": 8, "ribs": (0.95, 2.05), "chevrons": 4, "crossbar": True,
+    "hinges": (0.55, 1.40, 2.25),
+    "rivets": [(LEAF_X0 + 0.07, z) for z in (0.70, 1.40, 2.10)] +
+              [(LEAF_LEN - 0.07, z) for z in (0.70, 1.40, 2.10)] +
+              [(x, 2.53) for x in (0.85, 1.55, 2.25)],
     "rivet_seg": 4,
 }
 SPEC_WRECK = {
-    "plate": (6, 7), "rail_n": 5, "brace_n": 8, "ribs": (0.95, 2.05), "chevrons": 3,
-    "hinges": (0.46, 1.46, 2.46),
-    "rivets": [(0.13, z) for z in (0.62, 1.98)] + [(LEAF_LEN - 0.13, z) for z in (0.62, 1.98)],
+    "plate": (6, 7), "rail_n": 5, "brace_n": 8, "ribs": (0.95, 2.05), "chevrons": 3, "crossbar": False,
+    "hinges": (0.55, 1.40, 2.25),
+    "rivets": [(LEAF_X0 + 0.07, z) for z in (0.70, 2.10)] + [(LEAF_LEN - 0.07, z) for z in (0.70, 2.10)],
     "rivet_seg": 4,
 }
 
@@ -325,7 +342,7 @@ def deform_hanging(p, k):
     hz = max(0.0, (z - (LEAF_Z1 - 0.95)) / 0.95)
     c = (hx * hz) ** 1.4
     z2 -= 0.55 * c
-    y2 += 0.10 * c
+    y2 -= 0.10 * c
     return (x, y2, max(z2, 0.0))
 
 
@@ -339,13 +356,13 @@ def deform_fallen(p):
     y2 = y * math.cos(roll) - dz * math.sin(roll)
     z2 = LEAF_Z0 + y * math.sin(roll) + dz * math.cos(roll)
     # bent: the middle bows toward +y (away from where it leans), the end twists up
-    y2 += 0.16 * math.sin(s * math.pi) * (dz / (LEAF_Z1 - LEAF_Z0))
+    y2 -= 0.16 * math.sin(s * math.pi) * (dz / (LEAF_Z1 - LEAF_Z0))
     z2 += 0.12 * s * s
     # the latch top corner is folded
     hx = max(0.0, (x - (LEAF_LEN - 0.7)) / 0.7)
     hz = max(0.0, (z - (LEAF_Z1 - 0.8)) / 0.8)
     c = (hx * hz) ** 1.3
-    y2 += 0.30 * c
+    y2 -= 0.30 * c
     z2 = max(z2, 0.0) + 0.0
     return (x, y2, z2)
 
@@ -354,7 +371,7 @@ def deform_fallen(p):
 # placing the leaves and the posts, in the gate frame (Blender: x along the gate, +y the opening side)
 # ---------------------------------------------------------------------------------------------
 
-def place_leaf(acc, side, open_rad, deform=None, extra_yaw=0.0):
+def place_leaf(acc, side, open_rad, deform=None, about_hinge=False):
     """Instance a leaf-local `acc` into world parts. side -1 = the left leaf (hinge at -HINGE_X, extends +x),
     +1 = the right (mirrored). The leaf opens toward +y: left rotates by +open, right by -open."""
     out = {}
@@ -368,14 +385,19 @@ def place_leaf(acc, side, open_rad, deform=None, extra_yaw=0.0):
             ang = open_rad * (-side)    # left: +open, right: -open
             wx = mx * math.cos(ang) - y * math.sin(ang)
             wy = mx * math.sin(ang) + y * math.cos(ang)
-            verts.append((wx + side * HINGE_X, wy, z))
+            if about_hinge:
+                verts.append((wx, wy, z))
+            else:
+                # A wreck stays inside its footprint (the plot fit would shrink it otherwise): whatever the bend and the
+                # hinge barrels push past the edge is crushed flat against it, which is what a wreck would do.
+                verts.append((max(-HINGE_X, min(HINGE_X, wx + side * HINGE_X)), min(WRECK_Y_MAX, wy), z))
         faces = part.f if side == -1 else [f[::-1] for f in part.f]    # the mirror flips winding
         out[role] = (verts, faces)
     return out
 
 
 def build_posts(state, lean=False):
-    """Posts, plinths, caps, hinge lugs, the sill, the socket and the cross-bar, gate frame. role -> Part."""
+    """Posts, plinths, caps, the sill, the socket and the cross-bar, gate frame. role -> Part."""
     a = Acc()
     for side in (-1, 1):
         lo_x, hi_x = (POST_OUT - POST_W, POST_OUT) if side == 1 else (-POST_OUT, -POST_OUT + POST_W)
@@ -396,19 +418,13 @@ def build_posts(state, lean=False):
         pf = [(3, 2, 1, 0), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)]
         sub.part("dome").add(pv, pf)
         sub.box("dome", (wide(0.02)[0], -POST_D / 2 - 0.02, 1.55), (wide(0.02)[1], POST_D / 2 + 0.02, 1.64))     # a stone band
-        inner = lo_x if side == 1 else hi_x
-        sgn = -1 if side == 1 else 1
-        for z in SPEC_IDLE["hinges"]:                                                                              # hinge lugs
-            ax, bx = sorted((inner, inner + sgn * 0.06))
-            sub.box("metal", (ax, -0.09, z - 0.17), (bx, 0.09, z + 0.17))
         if lean and side == 1:
             sub = lean_post(sub, cx)
         for role, part in sub.parts.items():
             a.part(role).add(part.v, part.f)
     a.box("dome", (-HINGE_X, -0.26, 0.0), (HINGE_X, 0.26, 0.05))                                                   # the sill
     if state == "idle":
-        a.box("metal", (-0.23, 0.04, 0.05), (-0.11, 0.16, 0.07))        # the drop-bolt socket, under the left latch edge
-        a.flat_bar("metal", (-0.30, 0.0), (0.30, 0.0), 0.075, 1.355, 1.43)   # the cross-bar across the centre gap
+        a.box("metal", (-0.43, 0.04, 0.05), (-0.31, 0.16, 0.07))        # the drop-bolt socket, under the left latch edge
     else:
         a.flat_bar("metal", (-0.9, 0.55), (-0.25, 1.05), 0.075, 0.05, 0.125)  # the cross-bar, fallen on the sill
     return a.parts
@@ -436,14 +452,22 @@ def lean_post(sub, cx):
 # assembling, rotating, exporting
 # ---------------------------------------------------------------------------------------------
 
-def make_objects(role_geo, name, yaw):
-    """Blender objects from {role: (verts, faces)}, one per (role, group) -- turned by `yaw` about z."""
+def rot_geo(geo, yaw):
+    """{role: (verts, faces)} turned by `yaw` about z."""
+    c, s_ = math.cos(yaw), math.sin(yaw)
+    return {r: ([(x * c - y * s_, x * s_ + y * c, z) for (x, y, z) in v], f) for r, (v, f) in geo.items()}
+
+
+def make_objects(role_geo, name, parent=None):
+    """Blender objects from {role: (verts, faces)}, one per role, optionally parented to an empty (identity inverse,
+    so the vertices are read relative to the parent)."""
     objs = []
-    m = Matrix.Rotation(yaw, 4, "Z")
     for role, (verts, faces) in role_geo.items():
         if not faces:
             continue
-        ob = kit._mesh(f"{name}_{role}", [tuple(m @ Vector(v)) for v in verts], faces, role)
+        ob = kit._mesh(f"{name}_{role}", verts, faces, role)
+        if parent is not None:
+            ob.parent = parent
         objs.append(ob)
     return objs
 
@@ -464,19 +488,19 @@ def parts_geo(parts):
 
 
 def build_state(state):
-    """The whole gate for `state`, gate frame, as {role: (verts, faces)}."""
+    """The gate for `state`, gate frame (opening along +x, toward +y). Returns (frame, left, right): `left` and `right`
+    are {role: (verts, faces)} RELATIVE TO THEIR HINGES for a standing gate (they become the `leaf_l` / `leaf_r` nodes), and
+    None for a wreck, which is one static mesh."""
     spec = SPEC_IDLE if state == "idle" else SPEC_WRECK
     bolt, catch = Acc(), Acc()
     build_leaf(bolt, "bolt", spec)
     build_leaf(catch, "catch", spec)
-    if state == "idle":
-        left = place_leaf(bolt, -1, 0.0)
-        right = place_leaf(catch, +1, 0.0)
-    else:
-        left = place_leaf(bolt, -1, OPEN_RAD, deform=deform_fallen)
-        right = place_leaf(catch, +1, OPEN_RAD, deform=lambda p: deform_hanging(p, 1.0))
     posts = parts_geo(build_posts(state, lean=(state == "wreck")))
-    return merge(left, right, posts)
+    if state == "idle":
+        return posts, place_leaf(bolt, -1, 0.0, about_hinge=True), place_leaf(catch, +1, 0.0, about_hinge=True)
+    left = place_leaf(bolt, -1, OPEN_RAD, deform=deform_fallen)
+    right = place_leaf(catch, +1, OPEN_RAD, deform=lambda p: deform_hanging(p, 1.0))
+    return merge(left, right, posts), None, None
 
 
 def tri_count(objs):
@@ -489,7 +513,7 @@ def bounds(objs):
             Vector([max(p[i] for p in pts) for i in range(3)]))
 
 
-def join_by_role(objs):
+def join_by_role(objs, prefix=""):
     by = {}
     for o in objs:
         by.setdefault(o["rl_role"], []).append(o)
@@ -502,7 +526,7 @@ def join_by_role(objs):
         if len(group) > 1:
             bpy.ops.object.join()
         m = bpy.context.view_layer.objects.active
-        m.name = m.data.name = role
+        m.name = m.data.name = prefix + role
         m["rl_role"] = role
         m.data.materials.clear()
         out[role] = m
@@ -526,29 +550,52 @@ BUILDERS = {
 }
 
 
+def hinge_empty(name, at):
+    """The node a leaf hangs from: an empty at the hinge, rest rotation identity (the hinge axis is its local +Y in
+    glTF, vertical), no scale. The swing contract reads its origin and nothing else about it."""
+    e = bpy.data.objects.new(name, None)
+    e.empty_display_type = "ARROWS"
+    e.location = at
+    bpy.context.collection.objects.link(e)
+    return e
+
+
 def export_state(bid, state):
     name, yaw, out_idle, out_wreck, src = BUILDERS[bid]
     kit.new_scene()
-    geo = build_state(state)
-    objs = make_objects(geo, bid, yaw)
+    frame, left, right = build_state(state)
+    frame_objs = make_objects(rot_geo(frame, yaw), bid)
+    leaf_objs = {}
+    if state == "idle":
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        for side, node, geo in ((-1, "leaf_l", left), (1, "leaf_r", right)):
+            hx, hy = side * HINGE_X, 0.0
+            empty = hinge_empty(node, (hx * c - hy * s_, hx * s_ + hy * c, 0.0))
+            leaf_objs[node] = make_objects(rot_geo(geo, yaw), node, parent=empty)
+    all_objs = frame_objs + [o for g in leaf_objs.values() for o in g]
     # Closed meshes with consistent outward normals, whatever order a builder wound them in.
-    recalc_normals(objs)
-    lo, hi = bounds(objs)
+    recalc_normals(all_objs)
+    bpy.context.view_layer.update()
+    lo, hi = bounds(all_objs)
     if lo.z < -1e-4:
         raise SystemExit(f"[{bid} {state}] geometry under the ground: z {lo.z:.4f}")
-    merged = join_by_role(objs)
-    t = tri_count(merged.values())
+    merged = join_by_role(frame_objs)
+    leaf_merged = {node: join_by_role(g, prefix=node + "_") for node, g in leaf_objs.items()}
+    bpy.context.view_layer.update()
+    every = list(merged.values()) + [o for g in leaf_merged.values() for o in g.values()]
+    t = tri_count(every)
     if t > TRI_CAP[state]:
         raise SystemExit(f"[{bid} {state}] {t} triangles over the cap {TRI_CAP[state]}")
     if t < TRI_FLOOR[state]:
         raise SystemExit(f"[{bid} {state}] {t} triangles is under the floor {TRI_FLOOR[state]}: the budget is for detail")
-    lo, hi = bounds(list(merged.values()))
+    lo, hi = bounds(every)
+    # The mesh stays inside its own footprint, standing or wreck, or `building-fit.ts` shrinks it (and a shrunk gate no
+    # longer meets its posts, nor its turned leaf the swing contract's hinge).
+    ex, ey = (hi.x - lo.x, hi.y - lo.y)
+    w, d = (6.0, 3.0) if yaw == 0.0 else (3.0, 6.0)
+    if ex > w + 1e-3 or ey > d + 1e-3:
+        raise SystemExit(f"[{bid} {state}] mesh {ex:.3f} x {ey:.3f} overruns its {w} x {d} footprint")
     if state == "idle":
-        # An idle gate stays inside its own footprint, or `building-fit.ts` shrinks it.
-        ex, ey = (hi.x - lo.x, hi.y - lo.y)
-        w, d = (6.0, 3.0) if yaw == 0.0 else (3.0, 6.0)
-        if ex > w + 1e-3 or ey > d + 1e-3:
-            raise SystemExit(f"[{bid}] standing mesh {ex:.3f} x {ey:.3f} overruns its {w} x {d} footprint")
         kit.save(src)
     path = out_idle if state == "idle" else out_wreck
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -558,8 +605,8 @@ def export_state(bid, state):
         export_materials="NONE", export_copyright=CREDIT.format(name=name),
     )
     print(f"[{bid}{'' if state == 'idle' else '_wreck'}] wrote {os.path.relpath(path, REPO)}: {t} tris, "
-          f"roles {sorted(merged)}, x[{lo.x:+.2f},{hi.x:+.2f}] y[{lo.y:+.2f},{hi.y:+.2f}] z[{lo.z:+.2f},{hi.z:+.2f}], "
-          f"{os.path.getsize(path)} bytes")
+          f"frame roles {sorted(merged)}, leaf nodes {sorted(leaf_merged)}, x[{lo.x:+.2f},{hi.x:+.2f}] "
+          f"y[{lo.y:+.2f},{hi.y:+.2f}] z[{lo.z:+.2f},{hi.z:+.2f}], {os.path.getsize(path)} bytes")
 
 
 if __name__ == "__main__":
