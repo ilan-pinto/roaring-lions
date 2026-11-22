@@ -30,7 +30,35 @@ export interface CampaignBody { ledger: LedgerData; brigade: BrigadeAccount; tut
 export interface CampaignView extends CampaignBody { revision: number; digest: string }
 // `savedAt` + `bytes` is the change token (§0.44); `digest` is present only in PUT slots/:id and claim answers.
 export interface SlotMetaView { id: string; name: string; savedAt: number; build: string; origin: 'player' | 'claim' | 'conflict'; bytes: number; digest?: string }
-export interface ServerState { campaign: CampaignView | null; wallet: WalletView; slots: SlotMetaView[] }
+/**
+ * GH-1680 C4: the member's server-held brigade credits (a projection of `brigade_state`), as `GET state` and
+ * `credits/spend` answer them. Field names are the BrigadeAccount's, so the app overlays them on its account read.
+ */
+export interface CreditsView {
+  balance: number;
+  earned_total: number;
+  paid: Record<string, number>;
+  campaign_paid: Record<string, number>;
+  unlocks: string[];
+  upgrades: Record<string, Record<string, number>>;
+  picks: Record<string, Record<string, BranchPick>>;
+  legacy: Record<string, Record<string, true>>;
+  revision: number;
+}
+/**
+ * `credits` (GH-1680 C4) is ABSENT while `flags.credits` is closed, so a closed Worker's state is byte-identical to before
+ * C4 and the app keeps its local credits path. While the flag is open it is the member's row, or null for a member with
+ * no row yet (never migrated: the app then keeps its local path too, and the server sells nothing until C6 seeds one).
+ */
+export interface ServerState { campaign: CampaignView | null; wallet: WalletView; slots: SlotMetaView[]; credits?: CreditsView | null }
+/**
+ * GH-1680 C4: `POST credits/spend`'s ask. WHICH item, never a price: a unit's unlock, or the credit run on `track`
+ * that ends on tier `to` (the server re-derives the run's first tier and its price). `pick` names the branch of a
+ * BRANCHED tier, read only while branching is open.
+ */
+export type CreditAskWire = { item: 'unit'; unitId: string } | { item: 'tier'; unitId: string; track: string; to: number; pick?: BranchPick };
+/** `credits/spend`'s 200. Its 409 `refused` carries `credits` too (null for a member with no row). */
+export interface CreditSpendAnswer { credits: CreditsView }
 /** `PUT campaign`'s 409: `campaign` is null when the server holds no campaign row (R19). */
 export interface CampaignStaleAnswer { error: 'stale'; campaign: CampaignView | null; conflict: ConflictAnswer }
 export type ConflictAnswer = { slot: SlotMetaView } | { held: true };

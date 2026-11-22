@@ -103,6 +103,11 @@ export interface StoresOptions extends StoreInput {
   frozen?: () => boolean;
   /** Signed in (§0.18): `offline` / `syncing` disable every coin Buy, with the reason. Absent for a guest. */
   net?: () => NetState;
+  /** GH-1680 C4 (Q6): the connection as a credit Buy reads it (`SpendGate.creditNet`): null or absent while the credits are
+   *  local, so only a member whose credits the server holds has a credit Buy held for the network. */
+  creditNet?: () => NetState | null;
+  /** GH-1680 C4: keys of the credit Buys in flight (`SpendGate.pendingCredits`). */
+  pendingCredits?: () => ReadonlySet<string>;
   /** The unit whose "What it adds" panel is open (GH-1076), kept through redraws like `shelf`. */
   adds?: string;
   /** Told when a panel opens (its unit id) or closes (`null`), so a redraw can reopen it. */
@@ -598,7 +603,7 @@ function creditBuy(item: UnitItem, ctx: Ctx): HTMLButtonElement | null {
   const price = item.credits;
   if (price === undefined || !creditBuyEnabled(item, ctx.opts.credits, onBuyCredits !== undefined)) return null;
   // Signed in (GH-1142, §0.39): drawn, but disabled, while a coin Buy of this unit or a coupon / reset is in flight.
-  const block = creditBlock(item.id, null, ctx.opts.pendingTracks?.(), ctx.opts.frozen?.() ?? false);
+  const block = creditBlock(item.id, null, ctx.opts.pendingTracks?.(), ctx.opts.frozen?.() ?? false, ctx.opts.creditNet?.(), ctx.opts.pendingCredits?.());
   const buy = document.createElement('button');
   buy.type = 'button';
   buy.className = 'rl-stores__buy rl-stores__buy--credits';
@@ -640,7 +645,7 @@ function tierCreditBuy(
   if (!tierCreditBuyEnabled(ask, ctx.opts.credits, ctx.unitOpen(item.unitId), onBuy !== undefined)) return null;
   // Signed in (GH-1142, §0.39): the SAME predicate, asked again with the block. A pending coin Buy of this track, or a
   // coupon / reset in flight, draws the button disabled with its reason instead of removing it.
-  const block = creditBlock(item.unitId, item.track, ctx.opts.pendingTracks?.(), ctx.opts.frozen?.() ?? false);
+  const block = creditBlock(item.unitId, item.track, ctx.opts.pendingTracks?.(), ctx.opts.frozen?.() ?? false, ctx.opts.creditNet?.(), ctx.opts.pendingCredits?.());
   const enabled = tierCreditBuyEnabled(ask, ctx.opts.credits, ctx.unitOpen(item.unitId), onBuy !== undefined, block);
   const track = t(`garage.track.${item.track}`);
   const args = { to: ask.to, price: ask.price, from: ask.from, last: ask.to - 1, name: item.unitName, track, n: ask.price, tier: ask.to };

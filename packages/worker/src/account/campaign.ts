@@ -19,6 +19,8 @@ import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { CAMPAIGN_BODY_MAX, CAMPAIGN_MAX_BYTES, SYSTEM_SLOTS } from './config';
 import { capGuard, walletView } from './coin';
+import { creditsViewOf, readBrigade } from './credit';
+import { creditsOpen } from './member';
 import { accountJson, readAccountBody } from './http';
 import { OpReject, validOpId } from './op';
 import type { AccountCtx } from './routes';
@@ -159,13 +161,20 @@ export async function conflictSlot(
   };
 }
 
+/** GH-1680 C4: `credits` is present only while `flags.credits` is open (the member's row, or null for none), so a closed
+ *  Worker's state is byte-identical to before C4. It is how the app learns the flag: it is cached with the rest. */
 export async function stateOf(db: D1Like, memberId: string): Promise<ServerState> {
   const c = await readCampaign(db, memberId);
-  return {
+  const state: ServerState = {
     campaign: c === null ? null : await campaignViewOf(c),
     wallet: await walletView(db, memberId),
     slots: await slotMetas(db, memberId),
   };
+  if (await creditsOpen(db)) {
+    const row = await readBrigade(db, memberId);
+    state.credits = row === null ? null : creditsViewOf(row, row.revision);
+  }
+  return state;
 }
 
 export async function getState(ctx: AccountCtx): Promise<Response> {

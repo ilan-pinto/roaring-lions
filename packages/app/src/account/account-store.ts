@@ -6,7 +6,7 @@
  * reaches it.
  */
 import { canonicalSlot, emptyAccount, parseSlot } from '@lions/economy';
-import type { BrigadeAccount, CampaignBody, ParsedWorld, RoarWallet, SaveSlot, ServerState } from '@lions/economy';
+import type { BrigadeAccount, CampaignBody, CreditsView, ParsedWorld, RoarWallet, SaveSlot, ServerState } from '@lions/economy';
 import { startCampaign as clearCampaignPay, type StorageLike } from '../brigade-account';
 import type { CampaignLedger, CampaignSnapshot, LedgerStore, VictoryRecord, VictoryWrite } from '../ledger-store';
 import type { AccountCache } from './cache';
@@ -52,15 +52,40 @@ export interface StoreSyncApi {
 }
 
 export type AccountLedgerStore = LedgerStore & {
-  /** Keys of coin Buys in flight (`<unitId>.<track>`, `unit:<id>`); the sync loop fills it through `sync`. */
+  /** Keys of Buys in flight, coin or credit (`<unitId>.<track>`, `unit:<id>`); the sync loop fills it through `sync`. */
   pendingSpends: ReadonlySet<string>;
   outboxSize(): number;
   /** The slots the server lists whose body this device has not downloaded yet (§0.19): shown as "downloading", never loadable. */
   downloading(): readonly { id: string; name: string; savedAt: number }[];
   view(): ServerState;
+  /**
+   * GH-1680 C4: true while the server holds this member's credits (`flags.credits` open and a `brigade_state` row, as the
+   * last state said): a credit Buy is then a `credits/spend` barrier call and `readAccount` reads the server's credits.
+   * False (the flag closed, or no row yet), the credits are the campaign's brigade as before C4 and a credit Buy queues.
+   */
+  serverCredits(): boolean;
   sync: StoreSyncApi;
 };
 
+/** The account with the server's credit fields laid over it (GH-1680 C4): the projection of `brigade_state`. The
+ *  version, grants and coupons stay the campaign brigade's; picks and legacy only where the account carries them or the
+ *  server holds one, so a closed branch switch keeps dev's shape. */
+export function withServerCredits(a: BrigadeAccount, c: CreditsView): BrigadeAccount {
+  const branchy = (k: 'picks' | 'legacy'): boolean => k in a || Object.keys(c[k]).length > 0;
+  return {
+    ...a,
+    balance: c.balance,
+    earned_total: c.earned_total,
+    paid: c.paid,
+    campaign_paid: c.campaign_paid,
+    unlocks: c.unlocks,
+    upgrades: c.upgrades,
+    ...(branchy('picks') ? { picks: c.picks } : {}),
+    ...(branchy('legacy') ? { legacy: c.legacy } : {}),
+  };
+}
+
+const isCreditsRow = (c: CreditsView | null | undefined): c is CreditsView => c !== undefined && c !== null;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
@@ -151,7 +176,12 @@ export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
     readLedger: (): CampaignLedger => structuredClone(body().ledger) as CampaignLedger,
     writeLedger: (l: CampaignLedger): void => putCampaign({ ledger: l }),
     clearLedger: (): void => putCampaign({ ledger: {} }),
-    readAccount: (): BrigadeAccount => structuredClone(body().brigade),
+    serverCredits: () => isCreditsRow(view().credits),
+    // GH-1680 C4: while the server holds the credits, its row is the account's credit half (never the queued campaign's).
+    readAccount: (): BrigadeAccount => {
+      const c = view().credits;
+      return structuredClone(isCreditsRow(c) ? withServerCredits(body().brigade, c) : body().brigade);
+    },
     writeAccount: (a: BrigadeAccount): void => putCampaign({ brigade: a }),
     startCampaign: (): void => {
       const c = view().campaign;

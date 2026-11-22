@@ -7,7 +7,7 @@
  * the wallet and, for a coupon or a reset, the campaign, and `sync.ts` has already written that answer into the view by
  * the time a promise below resolves. A guest never builds one of these.
  */
-import type { CoinAsk, CoinAskWire } from '@lions/economy';
+import type { CoinAsk, CoinAskWire, CreditAskWire } from '@lions/economy';
 import type { CoinLineState, DebriefCoins } from '../ui/debrief';
 import type { NetState, SpendGate } from '../ui/spend-gate';
 import type { AccountLedgerStore } from './account-store';
@@ -27,6 +27,13 @@ export interface SpendFlow {
   gate: SpendGate;
   /** A coin Buy: resolves once the server has answered (or the barrier refused it). The view has moved by then. */
   buy(ask: CoinAsk): Promise<ServerOutcome>;
+  /**
+   * GH-1680 C4: a credit Buy while the server holds the member's credits (`store.serverCredits()`): a `credits/spend`
+   * barrier call, like a coin Buy. It names the item and the run's last tier, never a price, and never writes the
+   * local account: the server's answer moves the view. Its key is pending (both `pendingSpends` and the gate's
+   * `pendingCredits`) from the click until it is answered.
+   */
+  buyCredits(ask: CreditAskWire): Promise<ServerOutcome>;
   redeem(code: string): Promise<RedeemResult>;
   /** The brigade reset (reset-free). */
   reset(): Promise<ServerOutcome>;
@@ -70,6 +77,7 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
   const online = o.online ?? defaultOnline;
   const listeners = new Set<() => void>();
   let sync: SyncHandle | null = null;
+  const creditKeys = new Set<string>();
   // A coupon or a reset is a campaign-writing barrier (§0.39): while any is in flight the campaign-writing controls are frozen.
   let freezes = 0;
   const answers = new Map<string, VictoryAnswer>();
@@ -98,6 +106,9 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
       pendingTracks: () => store.pendingSpends,
       campaignFrozen: () => freezes > 0,
       net,
+      // GH-1680 C4 (ruling Q6): a credit Buy waits for the network only while the server holds the credits.
+      creditNet: () => (store.serverCredits() ? net() : null),
+      pendingCredits: () => creditKeys,
       subscribe: (cb) => {
         listeners.add(cb);
         return () => void listeners.delete(cb);
@@ -117,6 +128,20 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
       try {
         return outcomeOf(await s.spend(wireOf(ask)));
       } finally {
+        store.sync.clearPending(key);
+        notify();
+      }
+    },
+    async buyCredits(ask) {
+      const s = need();
+      const key = ask.item === 'unit' ? `unit:${ask.unitId}` : `${ask.unitId}.${ask.track}`;
+      store.sync.markPending(key);
+      creditKeys.add(key);
+      notify();
+      try {
+        return outcomeOf(await s.creditSpend(ask));
+      } finally {
+        creditKeys.delete(key);
         store.sync.clearPending(key);
         notify();
       }

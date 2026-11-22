@@ -4,6 +4,10 @@
  * a reset names nothing. Each runs through `budgetedOp`; its batch is wallet, campaign, other rows, then the op insert
  * (R2). The wallet and the campaign are written only through `coin.ts` and `campaign.ts`, which guard on the revision
  * they read, so a stale read fails the batch and `budgetedOp` re-reads and re-prices.
+ *
+ * GH-1680 C4: while `flags.credits` is open, a coin `spend` prices against the earned half of `brigade_state` (tiers,
+ * picks, unlocks) rather than the campaign's brigade, and guards that row's revision (`brigadeGuard`), so a credit Buy
+ * (`credit-spend.ts`) and a coin Buy priced off one read cannot both land. Closed, it is as before C4.
  */
 import {
   buyWithCoins,
@@ -32,7 +36,10 @@ import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { campaignViewOf, campaignWrite, readCampaign, type CampaignRead } from './campaign';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry, type WalletRow } from './coin';
+import { brigadeGuard, readBrigade } from './credit';
+import { accountOfRow } from './credit-spend';
 import { accountJson, readAccountBody } from './http';
+import { creditsOpen } from './member';
 import { OpReject } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
@@ -85,13 +92,21 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
   const ask = isRec(raw) ? parseAsk(raw) : null;
   if (!isRec(raw) || ask === null) return sessionJson(400, { error: 'body' }, setCookie);
   const coinAsk = toCoinAsk(ask);
+  // GH-1680 C4: read once per request. Closed, the coins price against the campaign's brigade, exactly as before.
+  const credits = await creditsOpen(db);
 
   const out = await budgetedOp(ctx, { memberId, opId: raw.op_id, kind: 'spend' }, async () => {
     const wallet = await readWallet(db, memberId);
     const camp = await readCampaign(db, memberId);
     const receipts = await receiptsOf(db, memberId);
     const roar = asRoar(wallet, receipts);
-    const input = storeInputFor({ ledger: camp?.body.ledger ?? {}, brigade: camp?.body.brigade ?? emptyAccount(), roar });
+    // Open (hole 3): the earned half (tiers, picks, unlocks) is the server's `brigade_state`, and the batch guards the
+    // revision it read, so a credit Buy landing first sends this Buy round again. A member with no row keeps the
+    // campaign's brigade, and the guard trips if a row appears before the batch.
+    const row = credits ? await readBrigade(db, memberId) : null;
+    const held = camp?.body.brigade ?? emptyAccount();
+    const brigade: BrigadeAccount = row === null ? held : { ...held, ...accountOfRow(row), version: held.version, grants: held.grants, coupons: held.coupons };
+    const input = storeInputFor({ ledger: camp?.body.ledger ?? {}, brigade, roar });
     const bought = buyWithCoins(input, roar, coinAsk, ctx.now);
     if (!bought.ok) {
       // The item is on sale but the wallet is short: `coins`. Anything else (earned, owned, unpriced, unknown): `closed`.
@@ -122,7 +137,7 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
         ? db.prepare('UPDATE campaign_state SET bytes = 262145 WHERE member_id = ?1').bind(memberId)
         : db.prepare('UPDATE campaign_state SET bytes = CASE WHEN revision = ?2 THEN bytes ELSE 262145 END WHERE member_id = ?1').bind(memberId, camp.revision);
     return {
-      statements: [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry]), campaignGuard],
+      statements: [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry]), campaignGuard, ...(credits ? [brigadeGuard(db, memberId, row)] : [])],
       status: 200,
       response: { wallet: viewOf(wallet, after, true) },
     };

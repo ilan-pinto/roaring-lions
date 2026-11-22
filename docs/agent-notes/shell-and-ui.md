@@ -575,6 +575,34 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   and answers 500 if nothing moved, because that is a bug. The day counter needs no guard of its own: the brigade guard serialises
   every grant to one member.
 
+## Server-held credits: credit Buys (GH-1680 C4)
+
+- **The route.** `POST /api/account/credits/spend` (`account/credit-spend.ts`) takes `{op_id, item: 'unit', unitId}` or
+  `{op_id, item: 'tier', unitId, track, to, pick?}` and never a price: a `price` field is ignored. Closed (`flags.credits`), it
+  answers the dispatcher's own 404 `not_found` before it reads a session, as before the route existed.
+- **The decision is economy's** (`packages/economy/src/credit-spend.ts`): `creditAsk` moved there unchanged (the app's
+  `upgrade-pay.ts` re-exports it), `creditRunBuy` is the run onto a tier (`buyUpgradeRun`, or `buyBranch` onto a branched
+  tier) shared with the app's `buyTierWithCredits`, and `decideCreditSpend` prices from the unit JSON and sells only what the
+  Garage offers: a unit not yet open, a tier of a unit that is (the campaign ledger, client-trusted, says which, unguarded).
+  The result must pass `applyUpgrades`; on shipped data that check cannot fail (the schema already refuses an unknown path),
+  so it is a guard, not a tested behaviour.
+- **Answers.** 200 `{credits}`; 409 `refused` with `credits` (short), `closed` (anything else, a stale `to` included) or
+  `unmigrated` (no `brigade_state` row: nothing is sold until C6 seeds one). The 409s carry the row as it stands.
+- **The coin `spend` while the flag is open** reads the earned half (tiers, picks, unlocks) from `brigade_state`, not the
+  campaign's brigade, and adds `brigadeGuard`; the credit Buy adds `walletGuard`. Either Buy landing first moves the
+  revision the other read, so a coin Buy and a credit Buy priced off one read can never both land. Closed, the coin spend is
+  as before (it reads no `brigade_state`). `pick` is read only while `BRANCHES_OPEN` is true.
+- **How the app learns the flag.** `GET state` carries `credits` only while the flag is open (the row, or null for none).
+  It is cached with the rest, so an offline device knows too. `store.serverCredits()` is true for a row; then
+  `readAccount` lays the row over the campaign brigade, and a credit Buy (`creditControls`, `account/garage-server.ts`, which
+  main.ts uses) is a `credits/spend` barrier call that never writes the local account. Absent or null, every credit Buy is
+  the local campaign op it was, online or off, and a guest's handlers are passed through by identity.
+- **Offline (ruling Q6).** With server-held credits a credit Buy waits for the network like a coin Buy (`SpendGate.creditNet`),
+  drawn disabled with `stores.offlineCredits` offline and `stores.syncing` while the outbox holds an op; the offline gate no
+  longer exempts it. `pendingSpends` holds the key of a Buy in flight in either currency.
+- **Not yet (C5).** `PUT campaign`, `victory`, coupons, the reset and a slot load still write the campaign's brigade, and
+  `writeAccount` does not throw for a member. With the flag open the overlay hides that copy; the flag stays closed until C8.
+
 ## Admin members page (GH-695)
 
 Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page is `/stats/members`; its routes sit under

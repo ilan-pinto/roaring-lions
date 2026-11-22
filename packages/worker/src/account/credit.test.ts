@@ -188,7 +188,7 @@ describe('only credit.ts writes the credits (C-2, the twin of A2-27)', () => {
     expect(hits(insert('brigade_state'))).toEqual(['account/credit.ts']);
     expect(hits(update('credit_journal'))).toEqual([]); // append-only: nothing updates a journal row
     expect(hits(insert('credit_journal'))).toEqual(['account/credit.ts']);
-    // ...and its one caller is the victory grant (GH-1680 C3): no other source file names creditWrite.
-    expect(hits(/\bcreditWrite\b/).sort()).toEqual(['account/credit-grant.ts', 'account/credit.ts']);
+    // ...and its callers are the victory grant (GH-1680 C3) and the credit Buy (C4): no other source file names creditWrite.
+    expect(hits(/\bcreditWrite\b/).sort()).toEqual(['account/credit-grant.ts', 'account/credit-spend.ts', 'account/credit.ts']);
   });
 });

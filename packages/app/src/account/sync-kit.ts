@@ -231,6 +231,7 @@ export function clientFor(server: FakeServer, o: { me?: () => MeResult; gone?: '
       server.wallet = { ...server.wallet, free: server.wallet.free - 5, revision: server.wallet.revision + 1 };
       return ok({ wallet: clone(server.wallet) });
     },
+    creditSpend: never,
     coupon: never,
     resetFree: never,
     putSlot: (op) => server.putSlot(op),
