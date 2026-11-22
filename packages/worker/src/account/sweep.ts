@@ -28,8 +28,10 @@ const EXPIRY_STATEMENTS = 5;
 export const MEMBER_IDLE_DAYS = 1095;
 /** Idle members a run deletes at most; the rest of `DUE_MEMBERS_MAX` is the reconciler's. */
 export const SWEEP_MEMBERS_PER_RUN = 20;
-/** Tombstone listing pages a run reads, ONE D1 select each (a page holds `IN_CHUNK` keys; D1 allows 100 bound variables a statement). */
-export const RECONCILE_PAGES = 3;
+/** Tombstone listing pages a run reads, ONE D1 select each (a page holds `IN_CHUNK` keys; D1 allows 100 bound variables a statement).
+ *  2, not 3 (GH-1680 C1, the lead's ruling of 22 Nov): the credits tables took the member delete from 17 to 19 statements, and the third
+ *  page paid for them, so the cron's worst case is 49, under 50. A run reaches 180 tombstones; a longer listing resumes from the cursor. */
+export const RECONCILE_PAGES = 2;
 /** Tombstones acted on (pruned or queued for deletion) per run at most. Pruning costs no D1 query, so this cap bounds it. */
 export const RECONCILE_PER_RUN = 40;
 export const RECONCILE_CURSOR_KEY = 'reconcile:cursor';

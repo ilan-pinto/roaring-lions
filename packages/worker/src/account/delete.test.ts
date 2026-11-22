@@ -312,7 +312,10 @@ describe('reconcileTombstones at scale', () => {
   it('walks every page of the listing', async () => {
     const { h, kv } = await many(5);
     expect((await kv.list({ prefix: 'tomb:' })).list_complete).toBe(false);
-    expect(await reconcileTombstones(h.db, kv)).toBe(5);
+    // Two pages of two a run (RECONCILE_PAGES, 2): four, then the cursor resumes on the third page for the fifth.
+    expect(await reconcileTombstones(h.db, kv)).toBe(4);
+    expect(await n(h.db, 'SELECT 1 FROM member')).toBe(1);
+    expect(await reconcileTombstones(h.db, kv)).toBe(1);
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(0);
   });
 

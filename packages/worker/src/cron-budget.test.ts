@@ -138,9 +138,11 @@ const memberDeletes = (log: string[]) => log.filter((s) => / batch\(19\) /.test(
 describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs, metered per statement as a stricter policy than the platform\'s batch-as-one count (GH-1432)', () => {
   it('the static worst case of every sweep sums under the limit', () => {
     // expired (slices x 3) + events (3 slices + legacy) + players (heal 2 + slices x 2 + orphans) + desync + snap + rate_day (telemetry)
-    // + admin views + the account cron (expiry 5 + idle select + pages + ONE member delete of 19 + the survivor select).
+    // + admin views + the account cron (expiry 5 + idle select + 2 pages + ONE member delete of 19 + the survivor select).
+    // GH-1680 C1, the lead's ruling of 22 Nov: the credits tables took the member delete from 17 to 19 statements, and RECONCILE_PAGES
+    // went from 3 to 2 to pay for them, so the worst case is 49, one under the limit.
     const worst = PURGE_EXPIRED_BATCHES * PURGE_EXPIRED_STATEMENTS + (PURGE_BATCH_SLICES + 1) + (2 + 2 * PURGE_PLAYER_SLICES + 1) + 3 + 1 + ACCOUNT_CRON_STATEMENTS;
-    expect(worst).toBe(50);
+    expect(worst).toBe(49);
     expect(worst).toBeLessThan(LIMIT);
   });
 
@@ -183,7 +185,7 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
   });
 
   it('with a sign-in racing the member delete (the dearest path: the batch, then the survivor select), still under 50', async () => {
-    // 200 dead tombstones first, so the scan reads all three pages before it finds the live ones: every share at its worst.
+    // 200 dead tombstones first, so the scan reads both its pages before it finds the live ones: every share at its worst.
     const w = await world({ ...WORST, deadTombstones: 200 }, true);
     const first = await run(w);
     expect(first, w.meter.log.join('\n')).toBeLessThan(LIMIT);
@@ -192,17 +194,23 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     expect(w.meter.log.filter((s) => / SELECT id, last_seen_day FROM member WHERE id IN/.test(s)).length).toBe(1);
     expect(w.left().members).toBe(WORST.idleMembers + WORST.liveTombstones);
     expect(await w.tombs('tomb:hidle')).toBe(0);
-    expect(first).toBe(50);
+    expect(first).toBe(49);
   });
 
-  it('a realistic day (a day of ingest ageing out, a few members, 90 days of tombstones) costs well under the limit and clears it', async () => {
+  it('a realistic day (a day of ingest ageing out, a few members, 90 days of tombstones) costs well under the limit and clears it by the next run', async () => {
     const w = await world({ feedback: 300, eventBatches: 5000, legacyEvents: 0, players: 2000, idleMembers: 2, deadTombstones: 200, liveTombstones: 1 });
     const n = await run(w);
     expect(n, w.meter.log.join('\n')).toBeLessThan(LIMIT);
+    // GH-1680 C1 (RECONCILE_PAGES 3 -> 2, the lead's ruling of 22 Nov): two pages of 90 reach 180 of the 203 tombstones, so the live
+    // member, whose tombstone sorts last, waits one run. Everything else clears on the first.
+    expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 1 });
+    // Telemetry 14 (one partial feedback slice 3, events 2 + legacy 1, players 5, desync, snap, rate_day), admin views 1, accounts 27
+    // (expiry 5, idle select 1, two pages over 180 of the 203 tombstones, one delete batch of 19 for the two idle members).
+    expect(n).toBe(42);
+    const next = await run(w);
     expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 0 });
-    // Telemetry 14 (one partial feedback slice 3, events 2 + legacy 1, players 5, desync, snap, rate_day), admin views 1, accounts 26
-    // (expiry 5, idle select 1, three pages over 203 tombstones, one delete batch of 19 for the two idle members and the live one).
-    expect(n).toBe(43);
+    // A quiet day (20), the third page of the listing (1, the cursor resumes there), and one delete batch of 19 for the live member.
+    expect(next, w.meter.log.join('\n')).toBe(40);
   });
 
   it('GH-1530: one member whose delete always fails, among 39 good ones: two runs delete nobody, the third records it alone, the fourth deletes the 39; every run under 50', async () => {
