@@ -25,21 +25,36 @@
  * bumps the day counter, fails that guard and `budgetedOp` re-runs the build (its race check reads the brigade revision).
  * The day counter is therefore exact without a guard of its own.
  */
-import { CAMPAIGN_CREDITS, emptyAccount, payMission, type CreditFacts, type PayScope } from '@lions/economy';
+import { CAMPAIGN_CREDITS, emptyAccount, payMission, type CreditFacts, type CreditsView, type Grant, type PayScope } from '@lions/economy';
 import { creditBoundOf, creditValue, factStars } from '@lions/economy/credit-earn';
 import type { D1Like, D1Stmt } from '../d1';
 import { countToday, dayOf } from '../rate-day';
-import { creditWrite, readBrigade, type BrigadeState } from './credit';
+import { creditWrite, creditsViewOf, readBrigade, type BrigadeRow, type BrigadeState } from './credit';
 
 /** `rate_day`'s scope for the credits granted to a member today (key: the member id; swept like every day counter). */
 export const CREDITS_DAY_SCOPE = 'acct-credits';
 /** `brigade_state.balance`'s CHECK ceiling (0005_credits.sql): a grant never asks for more, so it never trips it. */
 export const CREDIT_BALANCE_MAX = 10_000_000;
 
-/** What the victory answer carries while the flag is open (C5 projects it). `balance` is null for a member with no row. */
+/** What the victory answer carries while the flag is open. `balance` is null for a member with no row. `row` (GH-1680 C5)
+ *  is the member's credits after the grant, the same view `GET state` answers, so the app's cache moves with the answer;
+ *  absent for a member with no row. An older client ignores both. */
 export interface CreditAnswer {
   granted: number;
   balance: number | null;
+  row?: CreditsView;
+}
+
+/** The plan: the statements, the answer, and (GH-1680 C5) what the victory's campaign half projects from. */
+export interface CreditGrantPlan {
+  statements: D1Stmt[];
+  answer: CreditAnswer;
+  /** The row as read (null: the member has none, and the victory keeps today's campaign write). */
+  read: BrigadeRow | null;
+  /** The row's state after this plan: the read state when nothing is paid. */
+  state: BrigadeState | null;
+  /** The earned grant the mirror's `grants` gains (empty when nothing is paid), as the client's `payMission` appends it. */
+  added: Grant[];
 }
 
 export interface CreditGrantArgs {
@@ -57,9 +72,12 @@ export interface CreditGrantArgs {
   now: number;
 }
 
-export async function planCreditGrant(db: D1Like, a: CreditGrantArgs): Promise<{ statements: D1Stmt[]; answer: CreditAnswer }> {
+export async function planCreditGrant(db: D1Like, a: CreditGrantArgs): Promise<CreditGrantPlan> {
   const row = await readBrigade(db, a.memberId);
-  const none = { statements: [], answer: { granted: 0, balance: row === null ? null : row.balance } };
+  const none: CreditGrantPlan =
+    row === null
+      ? { statements: [], answer: { granted: 0, balance: null }, read: null, state: null, added: [] }
+      : { statements: [], answer: { granted: 0, balance: row.balance, row: creditsViewOf(row, row.revision) }, read: row, state: row, added: [] };
   if (row === null || !a.plausible || a.scope === null || a.facts === null || creditBoundOf(a.missionId) === undefined) return none;
   const implied = factStars(a.missionId, a.facts);
   if (implied !== a.stars) {
@@ -106,5 +124,11 @@ export async function planCreditGrant(db: D1Like, a: CreditGrantArgs): Promise<{
       )
       .bind(CREDITS_DAY_SCOPE, a.memberId, dayOf(a.now), paid.paid),
   ];
-  return { statements, answer: { granted: paid.paid, balance: after.balance } };
+  return {
+    statements,
+    answer: { granted: paid.paid, balance: after.balance, row: creditsViewOf(after, row.revision + 1) },
+    read: row,
+    state: after,
+    added: paid.account.grants,
+  };
 }

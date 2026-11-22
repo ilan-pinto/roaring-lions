@@ -6,11 +6,15 @@
  */
 import {
   canonicalCampaign,
+  emptyAccount,
+  projectCredits,
   SAVE_VERSION,
   stickyPicks,
+  type BrigadeAccount,
   type CampaignBody,
   type CampaignView,
   type ConflictAnswer,
+  type Grant,
   type SaveSlot,
   type ServerState,
   type SlotMetaView,
@@ -19,7 +23,7 @@ import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { CAMPAIGN_BODY_MAX, CAMPAIGN_MAX_BYTES, SYSTEM_SLOTS } from './config';
 import { capGuard, walletView } from './coin';
-import { creditsViewOf, readBrigade } from './credit';
+import { brigadeGuard, creditsViewOf, readBrigade, type BrigadeRow, type BrigadeState } from './credit';
 import { creditsOpen } from './member';
 import { accountJson, readAccountBody } from './http';
 import { OpReject, validOpId } from './op';
@@ -65,6 +69,10 @@ export async function readCampaign(db: D1Like, memberId: string): Promise<Campai
  * before branching strips the picks, and the canonical form would read that as a fresh tier 3); `sentText` is its canonical text,
  * which is returned unchanged when nothing moves (always, while branching is closed). Used where the write lands at the current
  * revision, and nowhere else: a stale body goes to a conflict slot as it came.
+ *
+ * GH-1680 C5: reached only while the server does NOT hold the member's credits (`flags.credits` closed, or open with no
+ * `brigade_state` row yet). While it does, no body's brigade is written at all (`brigadeBody`), so the Q11 rule this
+ * enforces is structural there and this is never called. It is retired once every member has a row and the flag is open.
  */
 export function keepStoredPicks(camp: CampaignRead | null, sent: CampaignBody, sentText: string): { body: CampaignBody; text: string } {
   if (camp !== null) {
@@ -76,6 +84,64 @@ export function keepStoredPicks(camp: CampaignRead | null, sent: CampaignBody, s
     }
   }
   return { body: JSON.parse(sentText) as CampaignBody, text: sentText };
+}
+
+/** The stored campaign's brigade in its canonical form, or the empty account for a member with no campaign row. */
+export function storedBrigade(camp: CampaignRead | null): BrigadeAccount {
+  return camp === null ? emptyAccount() : (JSON.parse(camp.text) as CampaignBody).brigade;
+}
+
+/**
+ * GH-1680 C5: the brigade `campaign_state` holds while the server holds the member's credits: the stored brigade's own
+ * fields (version, coupons) with the row's credit fields laid over it (`projectCredits`, the app's rule), and the
+ * `grants` a route just paid appended (`added`), exactly as the client's `payMission` / `redeemCoupon` would have
+ * appended them. The grants matter: `canonicalCampaign` bounds a brigade's balance and `earned_total` by its grants
+ * (`migrateAccount`, R6), so a mirror whose grants did not explain the row would read back clamped.
+ */
+export function mirrorBrigade(base: BrigadeAccount, s: BrigadeState, added: readonly Grant[] = []): BrigadeAccount {
+  const p = projectCredits(base, s);
+  return added.length === 0 ? p : { ...p, grants: [...base.grants, ...added] };
+}
+
+/**
+ * GH-1680 C5, the rollback mirror (the approved design §4): the statement that rewrites `campaign_state.brigade` in a
+ * credit write's own batch, for a route that does not otherwise write the campaign. It does NOT bump the campaign's
+ * revision (a credit Buy must not make every queued campaign op stale); it is guarded on the revision `camp` was read
+ * at through the bytes CHECK instead, so a campaign write landing in between fails the batch and `budgetedOp` re-reads.
+ * No campaign row: nothing (the member's first campaign write lays the projection down, `brigadeBody`).
+ */
+export function mirrorWrite(db: D1Like, memberId: string, camp: CampaignRead | null, brigade: BrigadeAccount, now: number): D1Stmt[] {
+  if (camp === null) return [];
+  const text = canonicalCampaign({ ...(JSON.parse(camp.text) as CampaignBody), brigade });
+  const bytes = utf8.encode(text).length;
+  if (bytes > CAMPAIGN_MAX_BYTES) throw new OpReject(413, { error: 'too_large' });
+  const c = JSON.parse(text) as CampaignBody;
+  return [
+    db
+      .prepare(
+        `UPDATE campaign_state SET brigade = ?3, bytes = CASE WHEN revision = ?2 THEN ?4 ELSE 262145 END, updated_at = ?5
+         WHERE member_id = ?1`,
+      )
+      .bind(memberId, camp.revision, JSON.stringify(c.brigade), bytes, now),
+  ];
+}
+
+/**
+ * GH-1680 C5, hole 1 (the approved design §3): the body a campaign-carrying route (`PUT campaign`, a victory) writes
+ * while the server holds the member's credits (`row` non-null). The SENT body's brigade is ignored whole: the ledger
+ * and the tutorial flag are the device's, the brigade is the stored one under the row (`mirrorBrigade`). No body can
+ * then drop or re-add a tier, a pick or a marker. With no row (the flag closed, or a member not yet migrated) it is
+ * today's write, `keepStoredPicks` included.
+ */
+export function brigadeBody(
+  camp: CampaignRead | null,
+  sent: CampaignBody,
+  sentText: string,
+  row: { state: BrigadeState; added?: readonly Grant[] } | null,
+): { body: CampaignBody; text: string } {
+  if (row === null) return keepStoredPicks(camp, sent, sentText);
+  const text = canonicalCampaign({ ledger: sent.ledger, tutorialDone: sent.tutorialDone, brigade: mirrorBrigade(storedBrigade(camp), row.state, row.added) });
+  return { body: JSON.parse(text) as CampaignBody, text };
 }
 
 /** The wire view of a campaign read: its canonical body, revision and digest. */
@@ -192,6 +258,10 @@ const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  * answers 409 `stale` with the server's campaign and `conflictSlot`'s answer; the conflict slot rides in the SAME
  * batch as the op, so a retry of the op id replays the stored 409 and never stores a second slot. Batch order:
  * campaign, slot, cap guard, op (the guard is `conflictSlot`'s last statement).
+ *
+ * GH-1680 C5 (hole 1): while `flags.credits` is open and the member has a `brigade_state` row, the body's `brigade` is
+ * IGNORED: the written brigade, and the answer's `campaign.brigade` (which an older client still reads), are the row's
+ * projection over the stored brigade (`brigadeBody`). Closed, or with no row, it is today's route, byte for byte.
  */
 export async function putCampaign(ctx: AccountCtx): Promise<Response> {
   const got = await requireSession(ctx);
@@ -214,12 +284,20 @@ export async function putCampaign(ctx: AccountCtx): Promise<Response> {
     return sessionJson(400, { error: 'body' }, setCookie);
   }
   const memberId = session.memberId;
+  // GH-1680 C5: read once per request. Closed, nothing below reads a credit and the route is as before.
+  const credits = await creditsOpen(db);
   const out = await budgetedOp(ctx, { memberId, opId: raw.op_id, kind: 'campaign.put' }, async () => {
     const camp = await readCampaign(db, memberId);
     const expected = camp?.revision ?? 0;
     if (base === expected) {
-      const kept = keepStoredPicks(camp, sent, sentText);
-      const statements = await campaignWrite(db, memberId, camp === null ? null : camp.revision, kept.body, ctx.now);
+      // Hole 1: while the server holds the credits the body's brigade is ignored, and the written brigade is the row's
+      // projection. The guard sends the PUT round again if a credit write moved the row it projected from.
+      const row: BrigadeRow | null = credits ? await readBrigade(db, memberId) : null;
+      const kept = brigadeBody(camp, sent, sentText, row === null ? null : { state: row });
+      const statements = [
+        ...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, kept.body, ctx.now)),
+        ...(row === null ? [] : [brigadeGuard(db, memberId, row)]),
+      ];
       const view: CampaignView = { ...kept.body, revision: expected + 1, digest: await digestOf(kept.text) };
       return { statements, status: 200, response: { campaign: view } };
     }

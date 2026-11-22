@@ -21,11 +21,14 @@
  * the batch moves the wallet's revision, so the guard fails the batch and `budgetedOp` re-reads and re-decides; the coin
  * `spend` guards `brigade_state` the same way (`brigadeGuard`), so a coin Buy and a credit Buy priced off one read can
  * never both land.
+ *
+ * GH-1680 C5: the batch also rewrites `campaign_state.brigade` as the row's projection (`mirrorWrite`, the rollback mirror),
+ * guarded on the campaign revision it read; and `credits/new-campaign` lives here too.
  */
 import { decideCreditSpend, emptyAccount, isPick, type BrigadeAccount, type CreditSpendAsk } from '@lions/economy';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import { budgetedOp } from './budget';
-import { readCampaign } from './campaign';
+import { mirrorBrigade, mirrorWrite, readCampaign, storedBrigade } from './campaign';
 import { asRoar, readWallet, walletGuard } from './coin';
 import { creditWrite, creditsViewOf, readBrigade, type BrigadeRow, type BrigadeState } from './credit';
 import { accountJson, readAccountBody } from './http';
@@ -101,7 +104,42 @@ export async function creditSpend(ctx: AccountCtx): Promise<Response> {
     const after = stateOfAccount(row, decided.account);
     const entry = { kind: 'spend' as const, delta: after.balance - row.balance, detail: decided.detail, opId: raw.op_id as string, nonce: null, at: ctx.now };
     return {
-      statements: [...creditWrite(db, row, after, [entry], ctx.now), walletGuard(db, wallet)],
+      // GH-1680 C5: the rollback mirror rides the same batch (`campaign_state.brigade` = the row's projection).
+      statements: [...creditWrite(db, row, after, [entry], ctx.now), walletGuard(db, wallet), ...mirrorWrite(db, memberId, camp, mirrorBrigade(storedBrigade(camp), after), ctx.now)],
+      status: 200,
+      response: { credits: creditsViewOf(after, row.revision + 1) },
+    };
+  });
+  return sessionJson(out.status, out.body, setCookie);
+}
+
+/**
+ * `POST credits/new-campaign` (GH-1680 C5, the approved design §5): "New campaign"'s credit half while the server holds the
+ * member's credits. It clears `campaign_paid`, the per-campaign improvement record (GH-330), and nothing else, through
+ * `creditWrite` with NO journal row: the balance never moves, so the invariant needs none. An already empty record writes
+ * nothing at all. The rollback mirror rides the same batch. Closed (`flags.credits`), it answers the dispatcher's own 404,
+ * as `credits/spend` does; open with no row, 409 `refused` / `unmigrated` (the app keeps its local path then).
+ */
+export async function creditNewCampaign(ctx: AccountCtx): Promise<Response> {
+  const db = ctx.env.ACCOUNTS;
+  if (db === undefined) return accountJson(503, { error: 'accounts are not configured' });
+  if (!(await creditsOpen(db))) return accountJson(404, { error: 'not_found' });
+  const got = await requireSession(ctx);
+  if (got instanceof Response) return got;
+  const { setCookie } = got;
+  const memberId = got.session.memberId;
+  const raw = await readAccountBody<unknown>(ctx.req);
+  if (raw === 'too_large') return sessionJson(413, { error: 'too_large' }, setCookie);
+  if (!isRec(raw)) return sessionJson(400, { error: 'op_id' }, setCookie);
+
+  const out = await budgetedOp(ctx, { memberId, opId: raw.op_id, kind: 'credits.new-campaign' }, async () => {
+    const row = await readBrigade(db, memberId);
+    if (row === null) throw new OpReject(409, { error: 'refused', reason: 'unmigrated', credits: null });
+    if (Object.keys(row.campaign_paid).length === 0) return { statements: [], status: 200, response: { credits: creditsViewOf(row, row.revision) } };
+    const after: BrigadeState = { ...row, campaign_paid: {} };
+    const camp = await readCampaign(db, memberId);
+    return {
+      statements: [...creditWrite(db, row, after, [], ctx.now), ...mirrorWrite(db, memberId, camp, mirrorBrigade(storedBrigade(camp), after), ctx.now)],
       status: 200,
       response: { credits: creditsViewOf(after, row.revision + 1) },
     };

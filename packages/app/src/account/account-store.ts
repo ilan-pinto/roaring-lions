@@ -5,7 +5,7 @@
  * written. It is chosen only for a claimed, signed-in binding with accounts on (`select-store.ts`); a guest never
  * reaches it.
  */
-import { canonicalSlot, emptyAccount, parseSlot } from '@lions/economy';
+import { canonicalSlot, emptyAccount, parseSlot, projectCredits } from '@lions/economy';
 import type { BrigadeAccount, CampaignBody, CreditsView, ParsedWorld, RoarWallet, SaveSlot, ServerState } from '@lions/economy';
 import { startCampaign as clearCampaignPay, type StorageLike } from '../brigade-account';
 import type { CampaignLedger, CampaignSnapshot, LedgerStore, VictoryRecord, VictoryWrite } from '../ledger-store';
@@ -67,22 +67,10 @@ export type AccountLedgerStore = LedgerStore & {
   sync: StoreSyncApi;
 };
 
-/** The account with the server's credit fields laid over it (GH-1680 C4): the projection of `brigade_state`. The
- *  version, grants and coupons stay the campaign brigade's; picks and legacy only where the account carries them or the
- *  server holds one, so a closed branch switch keeps dev's shape. */
+/** The account with the server's credit fields laid over it (GH-1680 C4): the projection of `brigade_state`. Since C5 it
+ *  is economy's `projectCredits`, the one rule the Worker's answers and its rollback mirror use too. */
 export function withServerCredits(a: BrigadeAccount, c: CreditsView): BrigadeAccount {
-  const branchy = (k: 'picks' | 'legacy'): boolean => k in a || Object.keys(c[k]).length > 0;
-  return {
-    ...a,
-    balance: c.balance,
-    earned_total: c.earned_total,
-    paid: c.paid,
-    campaign_paid: c.campaign_paid,
-    unlocks: c.unlocks,
-    upgrades: c.upgrades,
-    ...(branchy('picks') ? { picks: c.picks } : {}),
-    ...(branchy('legacy') ? { legacy: c.legacy } : {}),
-  };
+  return projectCredits(a, c);
 }
 
 const isCreditsRow = (c: CreditsView | null | undefined): c is CreditsView => c !== undefined && c !== null;
