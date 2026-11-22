@@ -2770,8 +2770,12 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // SPIKE (22 Nov 2026): `&antitile`, sandbox only, the hex-tiled ground for this boot. Absent hands back the same object.
   const antiTileChoice = withAntiTile(softChoice.options, params, mission === undefined);
   if (antiTileChoice.warning) console.warn(`[lions] ${antiTileChoice.warning}`);
-  // SPIKE (22 Nov 2026): `&terrain2`, sandbox only, the CC0 ground with height for this boot. Absent hands back the same object.
-  const terrain2Choice = withTerrain2(antiTileChoice.options, params, mission === undefined);
+  // SPIKE (22 Nov 2026): `&terrain2`, sandbox only, the CC0 ground with height for this boot. Absent hands back the same object
+  // while the round-3 default-on candidate (arid and green maps, high and medium presets) is held (`TERRAIN2_DEFAULT_ON` false).
+  const terrain2Choice = withTerrain2(antiTileChoice.options, params, mission === undefined, {
+    theme: map.terrain,
+    preset: req.settings.get().video.quality,
+  });
   if (terrain2Choice.warning) console.warn(`[lions] ${terrain2Choice.warning}`);
   const opts: RendererOptions = {
     ...terrain2Choice.options,

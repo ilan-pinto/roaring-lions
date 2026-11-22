@@ -30,6 +30,15 @@ export const T2_DEPTH = 0.1;
 /** Soil takes open ground over `smoothstep(LO, HI, m)` of the decoded macro value m in [-1, 1]. */
 export const T2_SOIL_LO = 0.15;
 export const T2_SOIL_HI = 0.45;
+/**
+ * Round 3 (the lead, 22 Nov: "keep the ripples"): `aerial_sand` is no longer an open-ground IMAGE. Today's open image stays (the
+ * wind ripples on arid maps, the sward on green ones) and the aerial tile lies under it as a MOTTLE at this strength (a ratio, so
+ * it cannot move the tone) and carries the open ground's HEIGHT into the blend.
+ */
+export const T2_MOTTLE = 'aerial_sand';
+export const T2_MOTTLE_GAIN = 0.8;
+/** Round 3: the soil's macro bias on a GREEN map (set by the app, `terrain2-flag.ts`): more soil, so the change reads at play zoom. */
+export const T2_GREEN_SOIL_BIAS = 0.12;
 /** The soil's tone mix toward the theme's `earth` tone, times its weight. */
 export const T2_SOIL_TONE = 0.55;
 /** The cache key of the terrain2 ground program (dry; wet appends it to the wet key). */
@@ -38,14 +47,15 @@ export const T2_KEY_SUFFIX = '-t2';
 /**
  * The five tiles: repeat in tiles (3 m a tile), gain (the ratio's strength), and the RGB mean in sRGB bytes that
  * `encode_cc0_tiles.py` printed (`terrain2.test.ts` re-measures it from the PNG). Repeats follow each set's real size where
- * that reads at play zoom, and are stretched where it would not: `aerial_sand` 15 m = 5 tiles (true); the 4 m soil and scrub at
- * 2 tiles; the 2.7 m rock and the 2.48 m gravel at 1.5 and 1.
+ * that reads at play zoom, and are stretched where it would not: `aerial_sand` 15 m = 5 tiles (true; the mottle since round 3); the 4 m
+ * soil and scrub at 2 tiles; the 2.7 m rock at 1.5; the 2.48 m gravel at 2 (round 3: at 1 its grain averaged away at play zoom).
+ * Round 3 also raised the scrub's gain to 2 and the gravel's to 1.6, for the same reason: the green sheet read soft.
  */
 export const T2_ALBEDOS = {
   aerial_sand: { tiles: 5, gain: 1, mean: [158.5, 138.4, 128.5] },
-  dry_ground_rocks: { tiles: 2, gain: 1.4, mean: [148.7, 115.4, 78.2] },
+  dry_ground_rocks: { tiles: 2, gain: 2, mean: [148.7, 115.4, 78.2] },
   rock_face_03: { tiles: 1.5, gain: 1.2, mean: [130.9, 104.9, 80.4] },
-  gravelly_sand: { tiles: 1, gain: 1.2, mean: [145.8, 110.6, 76.1] },
+  gravelly_sand: { tiles: 2, gain: 1.6, mean: [145.8, 110.6, 76.1] },
   dry_ground_01: { tiles: 2, gain: 1.4, mean: [131.8, 121.4, 105.4] },
 } as const satisfies Record<string, { readonly tiles: number; readonly gain: number; readonly mean: readonly [number, number, number] }>;
 export type T2AlbedoId = keyof typeof T2_ALBEDOS;
@@ -81,7 +91,7 @@ export function slotHeight<T>(o: Ops<T>, hasHeight: T, decoded: T): T {
   return o.mix(o.lit(T2_NO_HEIGHT), decoded, hasHeight);
 }
 
-/** The soil share of open ground at decoded macro value `m`. */
-export function soilMask<T>(o: Ops<T>, m: T): T {
-  return o.smoothstep(o.lit(T2_SOIL_LO), o.lit(T2_SOIL_HI), m);
+/** The soil share of open ground at decoded macro value `m`, raised by the map's soil `bias` (0 on arid, `T2_GREEN_SOIL_BIAS` on green). */
+export function soilMask<T>(o: Ops<T>, m: T, bias: T): T {
+  return o.smoothstep(o.lit(T2_SOIL_LO), o.lit(T2_SOIL_HI), o.add(m, bias));
 }

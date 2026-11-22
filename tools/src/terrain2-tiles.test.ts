@@ -13,9 +13,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
-import { T2_ALBEDOS, T2_HEIGHT_FLOOR } from '../../packages/render/src/three/terrain/terrain2';
+import { T2_ALBEDOS, T2_GREEN_SOIL_BIAS as RENDER_GREEN_BIAS, T2_HEIGHT_FLOOR, T2_MOTTLE } from '../../packages/render/src/three/terrain/terrain2';
 import { GROUND_ALBEDOS } from '../../packages/render/src/three/terrain/mesh';
-import { T2_SOIL, T2_SWAPS } from '../../packages/app/src/terrain2-flag';
+import { T2_GREEN_SOIL_BIAS, T2_MOTTLE_TILE, T2_SOIL, T2_SWAPS } from '../../packages/app/src/terrain2-flag';
 
 const root = (p: string): string => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 
@@ -51,5 +51,12 @@ describe('the terrain2 CC0 tiles', () => {
       expect(Object.keys(T2_ALBEDOS), to).toContain(to);
     }
     expect(Object.keys(T2_ALBEDOS)).toContain(T2_SOIL);
+    // Round 3: the mottle tile is the render side's, and the app's green soil bias is the render side's constant.
+    expect(T2_MOTTLE_TILE).toBe(T2_MOTTLE);
+    expect(Object.keys(T2_ALBEDOS)).toContain(T2_MOTTLE_TILE);
+    expect(T2_GREEN_SOIL_BIAS).toBe(RENDER_GREEN_BIAS);
+    // The open-ground images are never swapped (the lead: keep the ripples).
+    expect(Object.keys(T2_SWAPS)).not.toContain('desert_sand_tile');
+    expect(Object.keys(T2_SWAPS)).not.toContain('green_basin_tile');
   });
 });

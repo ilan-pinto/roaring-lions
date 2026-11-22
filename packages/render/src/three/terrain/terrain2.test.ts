@@ -61,9 +61,12 @@ describe('slotHeight (a slot with no height channel)', () => {
 describe('soilMask and decodeHeight', () => {
   it('literal: soil is 0 below m 0.15, 1 above 0.45, and 0.5 at 0.3', () => {
     // Falsify: `T2_SOIL_HI` 0.45 -> 0.6.
-    expect(soilMask(o, 0.1)).toBe(0);
-    expect(soilMask(o, 0.5)).toBe(1);
-    expect(soilMask(o, 0.3)).toBeCloseTo(0.5, 12);
+    expect(soilMask(o, 0.1, 0)).toBe(0);
+    expect(soilMask(o, 0.5, 0)).toBe(1);
+    expect(soilMask(o, 0.3, 0)).toBeCloseTo(0.5, 12);
+    // Round 3: a green map's bias of 0.12 moves the half-way point from m 0.30 to 0.18.
+    // Falsify: drop the `bias` add in `soilMask`.
+    expect(soilMask(o, 0.18, 0.12)).toBeCloseTo(0.5, 12);
   });
   it('literal: alpha 64 is height 0, 255 is 1', () => {
     expect(decodeHeight(64)).toBe(0);

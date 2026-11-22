@@ -22,19 +22,23 @@ describe('the terrain2 ground program', () => {
     // Falsify: leave `T2_KEY_SUFFIX` out of `customProgramCacheKey`: the key reads rl-ground.
     expect(t2.customProgramCacheKey()).toBe('rl-ground-t2');
     expect(new GroundMaterial({ wet: true, terrain2: true }).customProgramCacheKey()).toBe('rl-ground-wet-t2');
-    for (const u of ['uSoil', 'uSoilStrength', 'uSoilMean', 'uSoilTiles', 'uSoilTone']) {
+    for (const u of ['uSoil', 'uSoilStrength', 'uSoilMean', 'uSoilTiles', 'uSoilTone', 'uSoilBias', 'uMottle', 'uMottleStrength', 'uMottleMean', 'uMottleTiles']) {
       expect(uniforms[u], u).toBeDefined();
       expect(new GroundMaterial().uniforms[u], `plain ground has ${u}`).toBeUndefined();
     }
     expect(src).toContain(TERRAIN2_HEADER_GLSL);
   });
 
-  it('taps six slots through rlAntiTile4, each skipped on its own raw weight, and the plain taps are gone', () => {
-    // Falsify: drop the soil tap from `terrain2BlendGlsl`: the count reads 5.
-    expect(src.match(/= rlAntiTile4\(u\w+, /g)).toHaveLength(6);
-    for (const [i, local] of ['rlSand', 'rlRock', 'rlScrub', 'rlGrove', 'rlKnoll', 'rlSoil'].entries()) {
+  it('hex-tiles five slots; the OPEN slot keeps its image whole (the ripples) with the aerial mottle and its height under it', () => {
+    // Falsify: send slot 0 through the anti-tile tap again (drop the `slot === 0` arm): the rlAntiTile4 count reads 6.
+    expect(src.match(/= rlAntiTile4\(u\w+, /g)).toHaveLength(5);
+    for (const [i, local] of [[1, 'rlRock'], [2, 'rlScrub'], [3, 'rlGrove'], [4, 'rlKnoll'], [5, 'rlSoil']] as const) {
       expect(src).toContain(`if (rlAtW[${i}] > 0.0) ${local}H = rlAntiTile4(`);
     }
+    expect(src).toContain('vec4 rlSandH = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean, 0.0);');
+    expect(src).toContain('vec4 rlMot = textureGrad(uMottle, vGroundUv / uMottleTiles, rlGuvDx / uMottleTiles, rlGuvDy / uMottleTiles);');
+    expect(src).toContain('rlSandH.rgb *= mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength);');
+    expect(src).toContain(`rlSandH.a = (rlMot.a * 255.0 - ${T2_HEIGHT_FLOOR.toFixed(1)})`);
     expect(src).not.toMatch(/texture2D\(u(Sand|Rock|Scrub|Grove|Knoll), vGroundUv/);
   });
 
@@ -42,6 +46,8 @@ describe('the terrain2 ground program', () => {
     // Falsify: change the blend's soil smoothstep edges but not the prelude's (or the reverse): the two expressions differ.
     const edge = `smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, `;
     expect(src.split(edge).length - 1).toBe(2);
+    // Both read the map's soil bias (round 3).
+    expect(src.split('/ 127.0 + uSoilBias)').length - 1).toBe(2);
     expect(src).toContain('rlAtTop * rlAtA.r * (1.0 - rlAtSoil)');
     expect(src).toContain('rlAtTop * rlAtA.r * rlAtSoil);');
     expect(src).toContain('float rlW5 = rlW0 * rlSoilM;\nrlW0 = rlW0 * (1.0 - rlSoilM);');

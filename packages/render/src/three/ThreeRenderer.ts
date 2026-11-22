@@ -357,7 +357,7 @@ import {
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
-import { T2_ALBEDOS, type T2AlbedoId } from './terrain/terrain2';
+import { T2_ALBEDOS, T2_MOTTLE_GAIN, type T2AlbedoId } from './terrain/terrain2';
 import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type HeightBlendRecord } from './terrain/height-blend-record';
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
 import { isDebugLayer, FX_FLAG_LAYERS, unknownDebugLayerMessage, type FxFlagLayer } from './debug-layers';
@@ -1853,11 +1853,15 @@ export class ThreeRenderer implements Renderer {
     // SPIKE (`&terrain2`): the soil slot is not a `GroundSlot` (its uniforms exist only on a terrain2 ground); it is sampled
     // wherever open ground is, so it is fetched when `sand` is.
     const t2 = this.groundMat.terrain2;
-    const namesOf = (slot: GroundSlot | 'soil'): ReturnType<typeof slotUniforms> =>
-      slot === 'soil' ? { map: 'uSoil', strength: 'uSoilStrength', mean: 'uSoilMean', tiles: 'uSoilTiles' } : slotUniforms(slot);
-    const load = (url: string | undefined, slot: GroundSlot | 'soil', what: string): void => {
+    const namesOf = (slot: GroundSlot | 'soil' | 'mottle'): ReturnType<typeof slotUniforms> =>
+      slot === 'soil'
+        ? { map: 'uSoil', strength: 'uSoilStrength', mean: 'uSoilMean', tiles: 'uSoilTiles' }
+        : slot === 'mottle'
+          ? { map: 'uMottle', strength: 'uMottleStrength', mean: 'uMottleMean', tiles: 'uMottleTiles' }
+          : slotUniforms(slot);
+    const load = (url: string | undefined, slot: GroundSlot | 'soil' | 'mottle', what: string): void => {
       if (!url) return;
-      if (!usedSlots.has(slot === 'soil' ? 'sand' : slot)) return;
+      if (!usedSlots.has(slot === 'soil' || slot === 'mottle' ? 'sand' : slot)) return;
       // The basename, with any query string or extension stripped: `BASE`
       // may be a full origin and a bundler may append a hash-free query.
       const id = (url.split('?')[0].split('/').pop() ?? '').replace(/\.[a-z0-9]+$/i, '');
@@ -1885,14 +1889,16 @@ export class ThreeRenderer implements Renderer {
           this.groundMat.uniforms[u.mean].value = meanOf();
           this.groundMat.uniforms[u.tiles].value = albedo.tiles;
           // SPIKE (`&terrain2`): only a `T2_ALBEDOS` image carries height; any other slot reads the neutral height.
-          if (t2) {
+          // Round 3: the open slot's height comes from its MOTTLE (the CC0 aerial image), never from the open image itself.
+          if (t2 && slot !== 'sand') {
             const has = this.groundMat.uniforms.uT2HasHeight.value as number[];
-            has[slot === 'soil' ? 5 : GROUND_SLOTS.indexOf(slot)] = t2Row !== null ? 1 : 0;
+            has[slot === 'soil' ? 5 : slot === 'mottle' ? 0 : GROUND_SLOTS.indexOf(slot)] = t2Row !== null ? 1 : 0;
           }
           // The image's own gain, not 1 -- see `GROUND_ALBEDOS`. It cannot
           // move the surface's average colour, only how hard its texture is
           // driven, which is what a 16x minification costs a fine source.
-          this.groundMat.uniforms[u.strength].value = albedo.gain;
+          // Round 3: the mottle's strength is its own constant (it lies UNDER the open image), not the aerial tile's gain.
+          this.groundMat.uniforms[u.strength].value = slot === 'mottle' ? T2_MOTTLE_GAIN : albedo.gain;
           // The knoll image is also the road's grain (R-7), whose gain waits
           // for it (F-12) -- see this method's doc comment.
           if (slot === 'knoll') this.groundMat.uniforms.uRoadGrainGain.value = ROAD_GRAIN_GAIN;
@@ -1942,6 +1948,7 @@ export class ThreeRenderer implements Renderer {
     // still fetches it.
     load(this.opts.knollTextureUrl, 'knoll', 'rocky knoll');
     if (t2) load(this.opts.soilTextureUrl, 'soil', 'dry soil (terrain2)');
+    if (t2) load(this.opts.mottleTextureUrl, 'mottle', 'open-ground mottle (terrain2)');
     this.groundTexturesPending = Promise.all(settles).then(() => undefined);
   }
 
@@ -3631,7 +3638,10 @@ export class ThreeRenderer implements Renderer {
     // theme, resolved through `overlayColor` like the tints above.
     (this.groundMat.uniforms.uRoadTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.road));
     // SPIKE (`&terrain2`): the soil's tone is the theme's `earth` palette tone.
-    if (this.groundMat.terrain2) (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
+    if (this.groundMat.terrain2) {
+      (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
+      this.groundMat.uniforms.uSoilBias.value = opts.terrain2SoilBias ?? 0;
+    }
     (this.groundMat.uniforms.uShoulderTone.value as THREE.Vector3).fromArray(
       hexToLinear(this.overlayColor(SHOULDER_TONE_KEY))
     );

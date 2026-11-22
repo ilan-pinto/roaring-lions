@@ -1027,6 +1027,8 @@ export const TERRAIN2_HEADER_GLSL = /* glsl */ `
 uniform sampler2D uSoil; uniform float uSoilStrength; uniform vec3 uSoilMean; uniform float uSoilTiles;
 uniform vec3 uSoilTone;
 uniform float uT2HasHeight[6];
+uniform float uSoilBias;
+uniform sampler2D uMottle; uniform float uMottleStrength; uniform vec3 uMottleMean; uniform float uMottleTiles;
 vec4 rlAntiTile4(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, vec3 mean, int salt) {
   vec2 rlP = uv * ${f6(ANTI_TILE_LATTICE_SCALE)};
   vec2 rlS = vec2(rlP.x - rlP.y * ${f6(ANTI_TILE_SKEW_X)}, rlP.y * ${f6(ANTI_TILE_SKEW_Y)});
@@ -1057,13 +1059,13 @@ const TERRAIN2_PRELUDE =
   'vec4 rlAtA = texture2D(uControlA, vRlWorldXZ / uMapSize);\n' +
   'vec4 rlAtB = texture2D(uControlB, vRlWorldXZ / uMapSize);\n' +
   'float rlAtTop = step(vWallAlbedo, -0.5);\n' +
-  `float rlAtSoil = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0) * rlAtTop;\n` +
+  `float rlAtSoil = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlAtTop;\n` +
   'float rlAtW[6] = float[6](rlAtTop * rlAtA.r * (1.0 - rlAtSoil), rlAtTop * rlAtA.g + (1.0 - rlAtTop) * max(vWallAlbedo, 0.0), ' +
   'rlAtTop * rlAtA.b, rlAtTop * rlAtA.a, rlAtTop * rlAtB.r, rlAtTop * rlAtA.r * rlAtSoil);\n';
 
 /** The height-aware weights (`heightLerpWeights`), transcribed, after the soil split; replaces the luminance bias. */
 const TERRAIN2_WEIGHTS = `// SPIKE terrain2: dry soil takes open ground where the macro field is high, then the height-aware blend (terrain2.ts).
-float rlSoilM = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0) * rlTop;
+float rlSoilM = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;
 float rlW5 = rlW0 * rlSoilM;
 rlW0 = rlW0 * (1.0 - rlSoilM);
 vec3 rlSoil = rlSoilH.rgb;
@@ -1118,7 +1120,17 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL): string {
   PLAIN_TAPS.forEach(([local, stem], slot) => {
     const plain = `vec3 ${local} = texture2D(u${stem}, vGroundUv / u${stem}Tiles).rgb / u${stem}Mean;`;
     const call = `rlAntiTile4(u${stem}, vGroundUv / u${stem}Tiles, rlGuvDx / u${stem}Tiles, rlGuvDy / u${stem}Tiles, u${stem}Mean, ${slot});`;
-    let tiled = `vec4 ${local}H = vec4(1.0, 1.0, 1.0, 0.0);\nif (rlAtW[${slot}] > 0.0) ${local}H = ${call}\nvec3 ${local} = ${local}H.rgb;`;
+    // Round 3 (the lead: keep the ripples): the OPEN slot is not hex-tiled, so today's wind-ripple image reads whole; the CC0
+    // aerial image lies under it as a low-gain MOTTLE at its own 5-tile repeat (which breaks the 4-tile grid) and gives the open
+    // ground its height. Two explicit-gradient taps, unconditional.
+    let tiled =
+      slot === 0
+        ? `vec4 ${local}H = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean, 0.0);\n` +
+          'vec4 rlMot = textureGrad(uMottle, vGroundUv / uMottleTiles, rlGuvDx / uMottleTiles, rlGuvDy / uMottleTiles);\n' +
+          `${local}H.rgb *= mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength);\n` +
+          `${local}H.a = (rlMot.a * 255.0 - ${T2_HEIGHT_FLOOR.toFixed(1)}) / ${(255 - T2_HEIGHT_FLOOR).toFixed(1)};\n` +
+          `vec3 ${local} = ${local}H.rgb;`
+        : `vec4 ${local}H = vec4(1.0, 1.0, 1.0, 0.0);\nif (rlAtW[${slot}] > 0.0) ${local}H = ${call}\nvec3 ${local} = ${local}H.rgb;`;
     if (slot === 0) tiled = TERRAIN2_PRELUDE + tiled;
     if (slot === 4) {
       tiled +=
@@ -1421,6 +1433,13 @@ function terrain2Uniforms(): Record<string, THREE.IUniform> {
     uSoilTone: { value: new THREE.Vector3(1, 1, 1) },
     // Which slots' images carry height, in GROUND_SLOTS order then soil: 0 until the loader binds a `T2_ALBEDOS` image.
     uT2HasHeight: { value: [0, 0, 0, 0, 0, 0] },
+    // Round 3: the soil's macro-field bias (a green map's soil is set a little higher by the app) and the open ground's mottle
+    // (the CC0 aerial sand under today's image; strength 0 until it lands).
+    uSoilBias: { value: 0 },
+    uMottle: { value: whitePixel() },
+    uMottleStrength: { value: 0 },
+    uMottleMean: { value: new THREE.Vector3(1, 1, 1) },
+    uMottleTiles: { value: 1 },
   };
 }
 

@@ -458,6 +458,10 @@ export interface RendererOptions {
   terrain2?: boolean;
   /** SPIKE (`&terrain2`): the soil slot's image (a `T2_ALBEDOS` basename); read only on a terrain2 ground. */
   soilTextureUrl?: string;
+  /** SPIKE round 3: the open ground's mottle and height image (a `T2_ALBEDOS` basename, `T2_MOTTLE`); terrain2 only. */
+  mottleTextureUrl?: string;
+  /** SPIKE round 3: added to the macro value before the soil mask (more soil when positive); terrain2 only. Absent is 0. */
+  terrain2SoilBias?: number;
   /**
    * GH-984 N1: the wind a mission draws under -- the map's `wind` block, else its theme's
    * `TERRAIN_WIND`. `strength` 0..2 scales every lean; `side` is the screen side it blows toward and
