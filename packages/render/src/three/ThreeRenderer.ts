@@ -4303,7 +4303,7 @@ export class ThreeRenderer implements Renderer {
       }
       this.pendingSettle.delete(id);
       budget--;
-      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id);
+      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id, id);
       const x = fx.toNumber(st.posX[id]);
       const y = fx.toNumber(st.posY[id]);
       entity.root.position.set(x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y), y);
@@ -10687,7 +10687,7 @@ export class ThreeRenderer implements Renderer {
 
       let entity = this.meshUnitEntities.get(i);
       if (!entity) {
-        entity = instantiateMeshUnit(template, type.id);
+        entity = instantiateMeshUnit(template, type.id, i);
         // The occlusion silhouette, attached ONCE at instantiation and
         // never touched again: it lives inside this entity's own subtree,
         // shares each mesh's geometry and skeleton, and therefore inherits

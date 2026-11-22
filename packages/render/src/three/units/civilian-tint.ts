@@ -1,0 +1,153 @@
+/**
+ * GH-1438 E14: per-entity tint jitter for civilian figures, so a crowd of a hundred is not 25 copies each of four people.
+ *
+ * `mesh-variant.ts` picks which of the four civilian figures an entity draws (`id % 4`). This adds a second, independent axis:
+ * each figure's SKIN (`face`) and CLOTH (`uniform`, `keffiyeh`) are drawn at one of three tones, picked by a hash of the
+ * entity id. 4 figures x 3 skin x 3 cloth = 36 looks, and the middle tone of each is the figure exactly as it shipped.
+ *
+ * ## Where the tones come from: two existing palette ramps, as ratios
+ *
+ * No new palette key and no new asset (the lead's condition). The civilians are a TEXTURED type (their Meshy bake,
+ * `TEXTURED_INFANTRY_TYPES`), so the colour is the bake and `material.color` is a MULTIPLIER on it. A tone is therefore a
+ * ratio of two points on a ramp, in LINEAR light (`hexToLinear`), normalised so the middle point is exactly 1:
+ *
+ *     multiplier(t) = lerp(L0, L1, t) / lerp(L0, L1, 0.5)      per channel, L = the ramp's two steps in linear
+ *
+ * - skin: the `skin` ramp (the one `face` and `skin_shadow` shade through, `mesh-role.ts`), t in {0, 0.5, 1}: about +/-18%,
+ *   warmer-lighter to cooler-darker, the ramp's own direction.
+ * - cloth: the `water` ramp (the civilian cloth ramp, `FACTION_RAMPS.civilian.uniform`, chosen so a civilian reads as neither
+ *   army), t in {0.35, 0.5, 0.65}: about +/-14-20%, the ramp's whole span would be +/-70% and lose the bake. Staying on the
+ *   civilian ramp keeps the shift blue-grey, never toward the olive or dust either army wears.
+ *
+ * `skin_shadow` (hair and shadowed skin on these figures), `boot`, `wood` and `metal` are not jittered.
+ *
+ * ## Why template-owned materials, not a clone per entity
+ *
+ * The tinted materials are built ONCE per template (two extra per tinted role; the middle tone IS the template's own
+ * material), owned by the template (`CivilianTintTable.owned`, freed by `disposeMeshUnitTemplate`), and an entity only
+ * swaps which of them its meshes hold, once, at instantiation. Nothing is allocated per frame or per entity, and each tinted
+ * material goes through `surfaceMaterialFor` like any other base, so it keeps its surface class, rain or dusk rim and registry.
+ *
+ * Presentation only, like `mesh-variant.ts`: the entity id is an index, not a sim decision, and nothing here reads the sim's
+ * per-entity PRNG (invariant 3) or writes sim state (invariant 4). The hash is a pure function of the id, so a civilian keeps
+ * its tones for its whole life, through re-instantiation, death and the settle path.
+ */
+import * as THREE from 'three';
+import { hexToLinear } from '../terrain/shared';
+import { readRamp } from './mesh-role';
+import { carryTeamMark } from './team-mask';
+
+/** Tones per tinted role. The middle one (`MIDDLE_TONE`) is the untinted figure. */
+export const CIVILIAN_TINT_TONES = 3;
+export const MIDDLE_TONE = 1;
+
+/** Which ramp a role's tone is read from, and where on it the three tones sit (t, lightest first). */
+const ROLE_TINT: Readonly<Record<string, { ramp: string; t: readonly [number, number, number] }>> = {
+  face: { ramp: 'skin', t: [0, 0.5, 1] },
+  uniform: { ramp: 'water', t: [0.35, 0.5, 0.65] },
+  keffiyeh: { ramp: 'water', t: [0.35, 0.5, 0.65] },
+};
+
+/** The roles that take a tone, and the axis each is on (skin or cloth: the two vary independently). */
+export function civilianTintAxis(role: string): 'skin' | 'cloth' | null {
+  if (role === 'face') return 'skin';
+  if (role === 'uniform' || role === 'keffiyeh') return 'cloth';
+  return null;
+}
+
+/** The LINEAR multiplier for `role` at `tone` (0..2); exactly [1, 1, 1] at tone 1. Throws for a role with no tint. */
+export function civilianTintMultiplier(role: string, tone: number): [number, number, number] {
+  const spec = ROLE_TINT[role];
+  if (spec === undefined) throw new Error(`civilian-tint: role "${role}" takes no tint`);
+  const t = spec.t[tone];
+  if (t === undefined) throw new Error(`civilian-tint: tone ${tone} out of range`);
+  const ramp = readRamp(spec.ramp);
+  if (ramp.length < 2) throw new Error(`civilian-tint: ramp "${spec.ramp}" needs two steps`);
+  const a = hexToLinear(ramp[0]);
+  const b = hexToLinear(ramp[ramp.length - 1]);
+  const out: [number, number, number] = [1, 1, 1];
+  for (let c = 0; c < 3; c++) {
+    const mid = a[c] + (b[c] - a[c]) * 0.5;
+    out[c] = (a[c] + (b[c] - a[c]) * t) / mid;
+  }
+  return out;
+}
+
+/**
+ * The integer hash the tones are picked by (a 32-bit avalanche mix). Hashed, unlike the figure's `id % 4`, so the tone is not
+ * locked to the figure: neighbours in a contiguous placement block differ in figure by the rotation and in tone by the hash.
+ */
+function mix32(id: number): number {
+  let h = Math.imul((id | 0) ^ 0x9e3779b9, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/** The entity's skin and cloth tones (each 0..2). A pure function of the id. */
+export function civilianTones(entityId: number): { skin: number; cloth: number } {
+  // The figure index is `id % 4`; take the tones from the hash so they are independent of it.
+  const h = mix32(entityId);
+  return { skin: h % CIVILIAN_TINT_TONES, cloth: Math.floor(h / CIVILIAN_TINT_TONES) % CIVILIAN_TINT_TONES };
+}
+
+/**
+ * The mesh's role: `extras.rl_role` when the exporter wrote one, else the node name (`buildMeshUnitTemplate`'s own rule, which
+ * reads it through this function). A `SkeletonUtils` clone keeps both, so a clone's mesh resolves to its template mesh's role.
+ */
+export function meshRoleOf(mesh: THREE.Object3D): string {
+  const extrasRole = (mesh.userData as { rl_role?: unknown }).rl_role;
+  return typeof extrasRole === 'string' && extrasRole.length > 0 ? extrasRole : mesh.name;
+}
+
+/**
+ * The template's tone table: per tinted ROLE, its axis and its material per tone (`MIDDLE_TONE` is the template mesh's own
+ * material). Keyed by role, never by material: `face` and `skin_shadow` share one surface clone (class `skin`), and only `face`
+ * is tinted. Built by `buildMeshUnitTemplate` for a `civilian` faction template only; absent on every other template.
+ */
+export interface CivilianTintTable {
+  readonly byRole: ReadonlyMap<string, { readonly axis: 'skin' | 'cloth'; readonly tones: readonly THREE.Material[] }>;
+  /** Every material the tones made (the tinted bases and their surface clones), freed by `disposeMeshUnitTemplate`. Kept out of
+   *  `MeshUnitTemplate.materials`, which stays what the template's own meshes draw. */
+  readonly owned: readonly THREE.Material[];
+}
+
+/**
+ * A tinted copy of `base` (the role's pre-surface base material) for `role` at `tone`: a clone whose `color` is multiplied by
+ * the tone's multiplier. The caller passes it through `surfaceMaterialFor` and owns its disposal.
+ */
+export function tintedBase(base: THREE.MeshStandardMaterial, role: string, tone: number): THREE.MeshStandardMaterial {
+  const m = civilianTintMultiplier(role, tone);
+  const clone = base.clone();
+  // The house rule for every clone site (a clone drops `onBeforeCompile`); a no-op here, where `base` is pre-surface and unhooked.
+  carryTeamMark(clone, base);
+  // `Color` holds linear working-space values: multiply them as linear, and keep the GLB material's name.
+  clone.color.setRGB(base.color.r * m[0], base.color.g * m[1], base.color.b * m[2], THREE.LinearSRGBColorSpace);
+  return clone;
+}
+
+/**
+ * Swaps each tinted mesh under `root` (a fresh clone of the template) onto its tone for `entityId`. Returns how many meshes
+ * changed (0 when both tones are the middle one). Called once, at instantiation (`instantiateMeshUnit`), before the caller
+ * attaches the outline and queues the subtree for node adoption, as it does for every fresh clone, so a swapped material is
+ * adopted onto its own twin.
+ */
+export function applyCivilianTint(root: THREE.Object3D, table: CivilianTintTable, entityId: number): number {
+  const tones = civilianTones(entityId);
+  let changed = 0;
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const entry = table.byRole.get(meshRoleOf(mesh));
+    if (entry === undefined) return;
+    const tone = entry.axis === 'skin' ? tones.skin : tones.cloth;
+    // The middle tone is the template's own material: the clone (or, on a node boot, its twin) already draws it.
+    if (tone === MIDDLE_TONE) return;
+    const next = entry.tones[tone];
+    if (next === undefined) return;
+    mesh.material = next;
+    changed++;
+  });
+  return changed;
+}

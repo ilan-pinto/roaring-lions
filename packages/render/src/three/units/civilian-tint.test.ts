@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import {
+  CIVILIAN_TINT_TONES,
+  MIDDLE_TONE,
+  civilianTintMultiplier,
+  civilianTones,
+} from './civilian-tint';
+import { buildMeshUnitTemplate, disposeMeshUnitTemplate, instantiateMeshUnit } from './mesh-unit';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { parseGlbHeadless } from './headless-gltf';
+import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
+
+// An oracle with literals: the two `skin` and `water` steps of data/palette.json, and the sRGB transfer written out here.
+const lin = (hex: string): number[] =>
+  [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+const expected = (a: string, b: string, t: number): number[] => {
+  const la = lin(a);
+  const lb = lin(b);
+  return la.map((x, c) => (x + (lb[c] - x) * t) / (x + (lb[c] - x) * 0.5));
+};
+
+/** A civilian-shaped scene: one textured mesh per role, every role sharing the one GLB material, as the shipped files do. */
+function civilianGltf(roles: readonly string[] = ['boot', 'face', 'skin_shadow', 'uniform', 'keffiyeh', 'wood']) {
+  const loaded = new THREE.MeshStandardMaterial({ map: new THREE.Texture() });
+  const scene = new THREE.Group();
+  for (const role of roles) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), loaded);
+    mesh.name = role;
+    scene.add(mesh);
+  }
+  return { scene, animations: [] as THREE.AnimationClip[] };
+}
+
+function materialOf(root: THREE.Object3D, role: string): THREE.MeshStandardMaterial {
+  const mesh = root.getObjectByName(role) as THREE.Mesh | undefined;
+  if (!mesh) throw new Error(`no ${role} mesh`);
+  return mesh.material as THREE.MeshStandardMaterial;
+}
+
+/** The first id (from `from`) whose tones satisfy `want`. */
+function idWhere(want: (t: { skin: number; cloth: number }) => boolean, from = 0): number {
+  for (let id = from; id < from + 10_000; id++) if (want(civilianTones(id))) return id;
+  throw new Error('no such id');
+}
+
+describe('civilian tint (GH-1438 E14)', () => {
+  it('reads its tones off the existing skin and water ramps, as linear ratios, with the middle tone exactly 1', () => {
+    expect(civilianTintMultiplier('face', MIDDLE_TONE)).toEqual([1, 1, 1]);
+    expect(civilianTintMultiplier('uniform', MIDDLE_TONE)).toEqual([1, 1, 1]);
+    const skin = [civilianTintMultiplier('face', 0), civilianTintMultiplier('face', 2)];
+    const cloth = [civilianTintMultiplier('uniform', 0), civilianTintMultiplier('keffiyeh', 2)];
+    const close = (got: number[], want: number[]) => got.forEach((g, c) => expect(g).toBeCloseTo(want[c], 9));
+    close(skin[0], expected('#C78773', '#A87262', 0));
+    close(skin[1], expected('#C78773', '#A87262', 1));
+    close(cloth[0], expected('#A9C4D1', '#4E7186', 0.35));
+    close(cloth[1], expected('#A9C4D1', '#4E7186', 0.65));
+    // A jitter, not a repaint: every channel within 25% of the shipped figure, and the two outer tones either side of it.
+    for (const m of [...skin, ...cloth]) for (const c of m) expect(Math.abs(c - 1)).toBeLessThan(0.25);
+    for (const [lighter, darker] of [skin, cloth]) {
+      for (let c = 0; c < 3; c++) {
+        expect(lighter[c]).toBeGreaterThan(1);
+        expect(darker[c]).toBeLessThan(1);
+      }
+    }
+    expect(() => civilianTintMultiplier('boot', 0)).toThrow(/takes no tint/);
+  });
+
+  it('the tones are a pure function of the entity id, every tone is used, and they do not follow the figure (id % 4)', () => {
+    for (let id = 0; id < 200; id++) expect(civilianTones(id)).toEqual(civilianTones(id));
+    const combos = new Set<string>();
+    for (let id = 0; id < 100; id++) {
+      const t = civilianTones(id);
+      expect(t.skin).toBeGreaterThanOrEqual(0);
+      expect(t.skin).toBeLessThan(CIVILIAN_TINT_TONES);
+      expect(t.cloth).toBeGreaterThanOrEqual(0);
+      expect(t.cloth).toBeLessThan(CIVILIAN_TINT_TONES);
+      combos.add(`${t.skin}/${t.cloth}`);
+    }
+    expect(combos.size).toBe(CIVILIAN_TINT_TONES * CIVILIAN_TINT_TONES);
+    for (let figure = 0; figure < 4; figure++) {
+      const skins = new Set<number>();
+      const cloths = new Set<number>();
+      for (let id = figure; id < 200; id += 4) {
+        skins.add(civilianTones(id).skin);
+        cloths.add(civilianTones(id).cloth);
+      }
+      expect(skins.size).toBe(CIVILIAN_TINT_TONES);
+      expect(cloths.size).toBe(CIVILIAN_TINT_TONES);
+    }
+  });
+
+  it('two civilians with different ids draw different tints; the same id draws the same; skin and cloth vary on their own', () => {
+    const template = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
+    expect(template.civilianTint).toBeDefined();
+    const shipped = new Map(['boot', 'face', 'skin_shadow', 'uniform', 'keffiyeh', 'wood'].map((r) => [r, materialOf(template.root, r)]));
+
+    const a = idWhere((t) => t.skin === 0 && t.cloth === 2);
+    const b = idWhere((t) => t.skin === 2 && t.cloth === 0);
+    const ea = instantiateMeshUnit(template, 'civilians', a).root;
+    const eb = instantiateMeshUnit(template, 'civilians', b).root;
+    const ea2 = instantiateMeshUnit(template, 'civilians', a).root;
+
+    // Different ids, different tints, on both axes.
+    expect(materialOf(ea, 'face').color.equals(materialOf(eb, 'face').color)).toBe(false);
+    expect(materialOf(ea, 'uniform').color.equals(materialOf(eb, 'uniform').color)).toBe(false);
+    // The same id twice: the very same material, so the same tint.
+    for (const role of shipped.keys()) expect(materialOf(ea2, role)).toBe(materialOf(ea, role));
+    // The tint is the ramp's multiplier on the shipped colour, exactly.
+    const want = civilianTintMultiplier('face', 0);
+    const face = materialOf(ea, 'face').color;
+    const base = shipped.get('face')!.color;
+    expect([face.r / base.r, face.g / base.g, face.b / base.b].map((x) => +x.toFixed(9))).toEqual(want.map((x) => +x.toFixed(9)));
+    // The headscarf follows the clothes; the bake's map is shared, not copied.
+    expect(materialOf(ea, 'keffiyeh').color.equals(materialOf(ea, 'uniform').color)).toBe(true);
+    expect(materialOf(ea, 'face').map).toBe(shipped.get('face')!.map);
+    // Untinted roles keep the template's own material, whatever the id. `skin_shadow` shares `face`'s surface clone in the
+    // template (class skin), which is why the table is keyed by role.
+    expect(shipped.get('skin_shadow')).toBe(shipped.get('face'));
+    for (const e of [ea, eb]) for (const role of ['boot', 'skin_shadow', 'wood']) expect(materialOf(e, role)).toBe(shipped.get(role));
+
+    // The middle tones are the shipped figure, byte for byte.
+    const mid = idWhere((t) => t.skin === MIDDLE_TONE && t.cloth === MIDDLE_TONE);
+    const em = instantiateMeshUnit(template, 'civilians', mid).root;
+    for (const role of shipped.keys()) expect(materialOf(em, role)).toBe(shipped.get(role));
+
+    // Every tone is the template's to free.
+    for (const role of ['face', 'uniform']) {
+      for (const e of [ea, eb]) expect(template.civilianTint?.owned).toContain(materialOf(e, role));
+    }
+    disposeMeshUnitTemplate(template);
+  });
+
+  it('a non-civilian template is unchanged: no tone table, and an entity id swaps nothing', () => {
+    const template = buildMeshUnitTemplate(civilianGltf(), 'kdf', 'kdf.glb', true);
+    expect(template.civilianTint).toBeUndefined();
+    const id = idWhere((t) => t.skin !== MIDDLE_TONE && t.cloth !== MIDDLE_TONE);
+    const e = instantiateMeshUnit(template, 'inf_squad', id).root;
+    for (const role of ['face', 'uniform', 'keffiyeh']) expect(materialOf(e, role)).toBe(materialOf(template.root, role));
+    disposeMeshUnitTemplate(template);
+  });
+
+  it.each(['civilian_child', 'civilian_woman', 'farm_worker', 'office_worker'])(
+    'the shipped %s takes a skin and a cloth tone through the real loader',
+    async (figure) => {
+      const bytes = readFileSync(fileURLToPath(new URL(`../../../../../art/meshes/civilians/${figure}.glb`, import.meta.url)));
+      const template = buildMeshUnitTemplate(await parseGlbHeadless(bytes), 'civilian', `${figure}.glb`, TEXTURED_INFANTRY_TYPES.has('civilians'));
+      const roles = [...(template.civilianTint?.byRole.keys() ?? [])].sort();
+      expect(roles).toContain('face');
+      expect(roles).toContain('uniform');
+      const a = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === 0 && t.cloth === 0)).root;
+      const b = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === 2 && t.cloth === 2)).root;
+      for (const role of ['face', 'uniform']) expect(materialOf(a, role).color.equals(materialOf(b, role).color)).toBe(false);
+      disposeMeshUnitTemplate(template);
+    }
+  );
+
+  it('a clone with no entity id (a showcase) draws the shipped figure', () => {
+    const template = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
+    const e = instantiateMeshUnit(template, 'civilians').root;
+    for (const role of ['face', 'uniform']) expect(materialOf(e, role)).toBe(materialOf(template.root, role));
+    disposeMeshUnitTemplate(template);
+  });
+});
