@@ -15,6 +15,7 @@
     "On a short window, the end-of-mission report can now be scrolled with the keyboard.",
     "A unit a mission takes off the field by script no longer counts as lost and stays in your brigade.",
     "At dusk, the faint team ring under each unit is now brighter, so friend and foe are easier to tell apart.",
-    "The Versus screen's description of the computer opponent no longer says it builds nothing."
+    "The Versus screen's description of the computer opponent no longer says it builds nothing.",
+    "Moving your progress into your account no longer fails when another device syncs at the same moment."
   ]
 }
