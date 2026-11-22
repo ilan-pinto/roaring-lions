@@ -372,6 +372,16 @@ export function instantiateMeshUnit(
   return { typeId, root, mixer, actions, currentClip: null, clipScale: template.clipScale, fades: new Map(), squad };
 }
 
+/**
+ * Every material an entity cloned from `template` can draw with, for the environment registry (`material.envMap` per class):
+ * the template's own meshes' materials PLUS a civilian's tone materials (`civilianTint.owned`), which are not in
+ * `template.materials` and would otherwise draw without the sky light the middle tone gets. Each is then adopted under its own
+ * class tag (a tone clones its base's `userData`) else the caller's fallback, so a tone matches the material it was cut from.
+ */
+export function meshTemplateEnvMaterials(template: MeshUnitTemplate): THREE.Material[] {
+  return [...template.materials, ...(template.civilianTint?.owned ?? [])];
+}
+
 /** Releases everything a `MeshUnitEntity` owns for itself -- its mixer's
  *  actions. Its `root`'s meshes share the TEMPLATE's geometries/materials
  *  (see `MeshUnitTemplate`'s own doc comment) and must not be disposed here;

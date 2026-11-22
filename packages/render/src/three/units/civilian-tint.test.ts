@@ -6,7 +6,8 @@ import {
   civilianTintMultiplier,
   civilianTones,
 } from './civilian-tint';
-import { buildMeshUnitTemplate, disposeMeshUnitTemplate, instantiateMeshUnit } from './mesh-unit';
+import { buildMeshUnitTemplate, disposeMeshUnitTemplate, instantiateMeshUnit, meshTemplateEnvMaterials } from './mesh-unit';
+import { EnvironmentRegistry } from '../environment';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseGlbHeadless } from './headless-gltf';
@@ -164,5 +165,53 @@ describe('civilian tint (GH-1438 E14)', () => {
     const e = instantiateMeshUnit(template, 'civilians').root;
     for (const role of ['face', 'uniform']) expect(materialOf(e, role)).toBe(materialOf(template.root, role));
     disposeMeshUnitTemplate(template);
+  });
+
+  it('every material a tinted civilian can draw with takes the same envMap as the untinted one, and follows the env-off switch', () => {
+    const template = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
+    const sky = new THREE.Texture();
+    const registry = new EnvironmentRegistry('day', undefined, () => ({ texture: sky, dispose: () => {} }));
+    registry.attach({} as THREE.WebGLRenderer);
+    // The renderer's call, through the same helper: the tones are in it.
+    registry.adopt(meshTemplateEnvMaterials(template), 'unitDielectric');
+    const middle = materialOf(template.root, 'face');
+    expect(middle.envMap).toBe(sky);
+    const owned = template.civilianTint?.owned ?? [];
+    expect(owned.length).toBeGreaterThan(0);
+    for (const m of owned) {
+      expect((m as THREE.MeshStandardMaterial).envMap).toBe(middle.envMap);
+      expect((m as THREE.MeshStandardMaterial).envMapIntensity).toBe(middle.envMapIntensity);
+    }
+    // Every tone an entity can hold, by the real instantiate path, for every id's tone pair.
+    for (const [skin, cloth] of [[0, 0], [0, 2], [2, 0], [2, 2], [1, 1]]) {
+      const e = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === skin && t.cloth === cloth)).root;
+      for (const role of ['face', 'uniform', 'keffiyeh']) expect(materialOf(e, role).envMap).toBe(sky);
+    }
+    // &envlight=0: the registry strips the tones with the rest.
+    registry.setEnabled(false);
+    for (const m of [middle, ...owned]) expect((m as THREE.MeshStandardMaterial).envMap).toBeNull();
+    registry.setEnabled(true);
+    for (const m of owned) expect((m as THREE.MeshStandardMaterial).envMap).toBe(sky);
+    disposeMeshUnitTemplate(template);
+  });
+
+  it('disposeMeshUnitTemplate frees every owned tone material', () => {
+    const template = buildMeshUnitTemplate(civilianGltf(), 'civilian', 'civ.glb', true);
+    const owned = template.civilianTint?.owned ?? [];
+    expect(owned.length).toBeGreaterThan(0);
+    const disposed = new Set<THREE.Material>();
+    for (const m of owned) m.addEventListener('dispose', () => disposed.add(m));
+    disposeMeshUnitTemplate(template);
+    expect(disposed.size).toBe(owned.length);
+  });
+
+  it('ThreeRenderer hands the entity id to both instantiateMeshUnit sites (live and settled bodies), and adopts the tones', () => {
+    const src = readFileSync(fileURLToPath(new URL('../ThreeRenderer.ts', import.meta.url)), 'utf8');
+    const calls = [...src.matchAll(/instantiateMeshUnit\(([^;]*)\);/g)].map((m) => m[1].replace(/\s+/g, ' '));
+    expect(calls).toContain('pickMeshVariant(variants, id), type.id, id');
+    expect(calls).toContain('template, type.id, i');
+    // The showcase call has no entity, deliberately: every OTHER call passes a third argument.
+    expect(calls.filter((c) => c.split(',').length < 3)).toEqual(['template, RAGDOLL_SHOWCASE_TYPE']);
+    expect(src.match(/adoptEnvironment\(meshTemplateEnvMaterials\(/g)?.length).toBe(2);
   });
 });
