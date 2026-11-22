@@ -4,6 +4,11 @@
  *   pnpm --filter @lions/tools exec tsx src/perf/antitile-spike.ts -- --port=5213 --out=<dir> [--rounds=8] [--frames=30]
  *       [--time=beit_sahwan_outskirts,rujm_sawda] [--sheets=beit_sahwan_outskirts,wadi_halam_basin] [--zooms=1,2.5]
  *
+ * WIRING (first; `--no-wiring` skips it). Four boots with no door touched: `&antitile` must give the ground the live program key
+ * `rl-ground-antitile`, no flag and `&antitile=0` must give `rl-ground`, and `ein_qasab&antitile` (rain) `rl-ground-wet-antitile`,
+ * each with `debugAntiTile()` agreeing and no console error (a GPU compile failure logs one). This is the URL -> `withAntiTile` ->
+ * constructor path the door bypasses.
+ *
  * TIMING. Per `--time` map: boot `?sandbox=<map>` at preset high, 1440x900 CSS at DPR 2 (2880x1800 drawing buffer), refuse anything
  * but hardware GPU (exit 2), freeze the app's rAF loop at the boot camera, zoom 1 (play zoom), and time `renderer.frame(1, 0)`
  * synced by a 1x1 readPixels (`fx-cost.ts`'s reasoning: on ANGLE/Metal `gl.finish()` returns early; each cell is the interquartile
@@ -17,7 +22,8 @@
  * `on`, `-antitile-full` for `full` and neither for `off`, and `noground` must draw fewer calls than `off`; otherwise the run throws rather than time a no-op.
  * The ground draws in the main pass and the AO pre-pass (decals and the shadow pass never see it), so "ground pass" here is both.
  *
- * SHEETS. Per `--sheets` map and zoom: the same frozen frame drawn on each program, the HUD hidden, the canvas photographed; then a
+ * SHEETS. Per `--sheets` map and zoom: the same frozen frame drawn on each program, the HUD and (unless `--keep-fog`) the fog of
+ * war hidden, the canvas photographed; then a
  * sheet page (off | on, one row per zoom) is composed and photographed. A/B frames are taken in ONE page at one tick, so the only
  * difference is the program.
  *
@@ -61,6 +67,8 @@ const SHEET_MAPS = arg('sheets', 'beit_sahwan_outskirts,wadi_halam_basin').split
 const ZOOMS = arg('zooms', '1,2.5').split(',').map(Number);
 const TIME_ZOOMS = arg('timezooms', '1').split(',').map(Number);
 const DPR = Number(arg('dpr', '2'));
+/** `--keep-fog`: photograph the sheets with the fog of war as it is (default: the `fog` layer hidden). */
+const KEEP_FOG = argv.includes('--keep-fog');
 mkdirSync(out, { recursive: true });
 
 const port = await claimPort('antitile', 'ANTITILE_PORT', 5213);
@@ -77,15 +85,22 @@ async function fail(msg: string, code: number): Promise<never> {
   process.exit(code);
 }
 
-async function boot(mapId: string): Promise<{ page: Page; gpu: string }> {
+async function boot(mapId: string, query = ''): Promise<{ page: Page; gpu: string; errors: string[] }> {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR });
   await page.addInitScript(musicOffInitScript({}, { quality: 'high' }));
   await page.addInitScript('window.__name = (f) => f;');
-  page.on('pageerror', (e) => console.error(`[page error] ${e.message}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error') console.error(`[console error] ${m.text()}`);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => {
+    errors.push(e.message);
+    console.error(`[page error] ${e.message}`);
   });
-  await page.goto(`http://localhost:${port}/?sandbox=${mapId}`, { waitUntil: 'load' });
+  page.on('console', (m) => {
+    if (m.type() === 'error') {
+      errors.push(m.text());
+      console.error(`[console error] ${m.text()}`);
+    }
+  });
+  await page.goto(`http://localhost:${port}/?sandbox=${mapId}${query}`, { waitUntil: 'load' });
   await page.waitForFunction(() => !!(window as unknown as { __lions?: { renderer?: unknown } }).__lions?.renderer, null, { timeout: 180000 });
   await page.waitForTimeout(6000); // textures and GLBs land
   const gpu = await page.evaluate(() => {
@@ -94,7 +109,30 @@ async function boot(mapId: string): Promise<{ page: Page; gpu: string }> {
     return ext && gl ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'unknown';
   });
   if (/swiftshader|llvmpipe|software/i.test(gpu) || gpu === 'unknown') await fail(`refusing to time on "${gpu}" (need hardware Metal)`, 2);
-  return { page, gpu };
+  return { page, gpu, errors };
+}
+
+/**
+ * The URL wiring, before any door is touched: `&antitile` must reach `RendererOptions.antiTile` through `withAntiTile` and the
+ * constructor, so the ground's LIVE program key carries `-antitile` (and `rl-ground-wet-antitile` on a rain map); absent, it must
+ * not. Reads `debugAntiTile()` and the compiled program's cache key off the real page. Throws on a mismatch or a console error.
+ */
+async function wiring(mapId: string, query: string, want: string): Promise<string> {
+  const { page, errors } = await boot(mapId, query);
+  const got = await page.evaluate(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = (window as any).__lions.renderer;
+    r.frame(1, 0);
+    const p = r.renderer.properties.get(r.groundMat).currentProgram;
+    return { flag: r.debugAntiTile() as boolean, key: String(p?.cacheKey ?? '').slice(-40), own: r.groundMat.customProgramCacheKey() as string };
+  });
+  await page.close();
+  const line = `[wiring] ${mapId}${query || ' (no flag)'}: debugAntiTile ${got.flag}, material key ${got.own}, live program key ...${got.key}`;
+  console.log(line);
+  if (got.own !== want || !got.key.includes(want)) await fail(`${line}: wanted ${want}`, 1);
+  if ((want.includes('-antitile')) !== got.flag) await fail(`${line}: flag disagrees with key`, 1);
+  if (errors.length > 0) await fail(`${line}: ${errors.length} console error(s): ${errors[0]}`, 1);
+  return line;
 }
 
 /** Installs `window.__at`: freeze, the four configs with their checks, the timer, the view setter. */
@@ -208,6 +246,16 @@ const report: Record<string, unknown> = {
   conditions: { dpr: DPR, viewport: '1440x900', preset: 'high', rounds: ROUNDS, framesPerCell: FRAMES, platform: `${os.platform()} ${os.release()}`, cpu: os.cpus()[0]?.model },
 };
 
+// -- Wiring ---------------------------------------------------------------------------------------------------------------------
+if (!argv.includes('--no-wiring')) {
+  report.wiring = [
+    await wiring('beit_sahwan_outskirts', '&antitile', 'rl-ground-antitile'),
+    await wiring('beit_sahwan_outskirts', '', 'rl-ground'),
+    await wiring('beit_sahwan_outskirts', '&antitile=0', 'rl-ground'),
+    await wiring('ein_qasab', '&antitile', 'rl-ground-wet-antitile'),
+  ];
+}
+
 // -- Timing ----------------------------------------------------------------------------------------------------------------------
 for (const mapId of TIME_MAPS) {
   const { page, gpu } = await boot(mapId);
@@ -258,7 +306,12 @@ const shots: Array<{ map: string; zoom: number; off: string; on: string }> = [];
 for (const mapId of SHEET_MAPS) {
   const { page } = await boot(mapId);
   await install(page);
-  await page.evaluate(() => (window as unknown as { __at: { hideHud(): void } }).__at.hideHud());
+  await page.evaluate((keepFog) => {
+    (window as unknown as { __at: { hideHud(): void } }).__at.hideHud();
+    // The fog of war hidden for the sheets (the `fog` layer: every on-map sample reads as seen), so the ground is what is judged.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if (!keepFog) (window as any).__lions.renderer.setDebugLayerVisible('fog', false);
+  }, KEEP_FOG);
   for (const zoom of ZOOMS) {
     const pair: Record<string, string> = {};
     for (const cfg of ['off', 'on', 'full']) {
@@ -292,7 +345,7 @@ for (const mapId of SHEET_MAPS) {
   if (rows.length === 0) continue;
   const img = (f: string): string => `data:image/png;base64,${readFileSync(f).toString('base64')}`;
   const html = `<!doctype html><html><body style="margin:0;font:16px sans-serif">
-<h3 style="margin:8px">${mapId}: &amp;antitile off (left) vs on (right). Legacy WebGL2 on ANGLE/Metal, preset high, DPR ${DPR}, frozen frame, HUD hidden.</h3>
+<h3 style="margin:8px">${mapId}: &amp;antitile off (left) vs on (right). Legacy WebGL2 on ANGLE/Metal, preset high, DPR ${DPR}, frozen frame, HUD ${KEEP_FOG ? '' : 'and fog of war '}hidden.</h3>
 ${rows
   .map(
     (r) => `<div style="display:flex;gap:6px;margin:6px"><figure style="margin:0"><figcaption>zoom ${r.zoom}, off</figcaption><img width="720" src="${img(r.off)}"></figure>

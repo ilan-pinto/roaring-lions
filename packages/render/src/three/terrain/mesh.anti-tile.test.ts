@@ -8,6 +8,10 @@
  * edited code cannot go red. `tools/src/theme-identity.test.ts` (the shipped themes' program and scene digests, unregenerated) is
  * the second witness.
  *
+ * RE-FREEZE only for a DELIBERATE change to the dry or wet ground program (any edit to `GroundMaterial`'s injection, a
+ * constant it interpolates, or a three upgrade that changes `meshphysical`): recompute `digest` on the commit BEFORE your change
+ * with the anti-tile code unused, paste the new literals, and say why in the commit. Never recompute them from the edited tree.
+ *
  * Each spec names its one-line falsification, run by hand and listed in the commit message.
  */
 import { createHash } from 'node:crypto';

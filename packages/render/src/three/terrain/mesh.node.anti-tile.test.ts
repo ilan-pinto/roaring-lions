@@ -8,6 +8,10 @@
  * fragment GLSL of the ORIGINAL `mesh.node.ts` (origin/dev 92efd7e3e), computed BEFORE this spike by compiling that file beside
  * the edited one, unlit and lit, dry and wet (the wet owner compiles the dry graph); they are literals so they can go red.
  *
+ * RE-FREEZE only for a DELIBERATE change to the node ground graph or a three upgrade (the generated GLSL names the three
+ * revision): compile the PREVIOUS `mesh.node.ts` beside yours for a plain owner, require the two outputs equal where your change
+ * is meant to be inert, paste the new digests, and say why in the commit.
+ *
  * Each spec names its one-line falsification, run by hand and listed in the commit message.
  */
 import { createHash } from 'node:crypto';
