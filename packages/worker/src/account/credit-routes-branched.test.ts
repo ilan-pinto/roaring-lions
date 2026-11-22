@@ -61,10 +61,11 @@ describe('hole 1, branched (the slice falsification of GH-1680 C5)', () => {
     expect(BRANCHES_OPEN).toBe(true);
   });
 
-  for (const c of [
+  const cases: { name: string; picks: Seed['picks']; legacy: Seed['legacy'] }[] = [
     { name: 'a fresh branch (pick 2, no marker)', picks: { mbt_lavi: { firepower: 2 } }, legacy: {} },
-    { name: 'a legacy tier (pick 1 and its marker)', picks: { mbt_lavi: { firepower: 1 } }, legacy: { mbt_lavi: { firepower: true as const } } },
-  ]) {
+    { name: 'a legacy tier (pick 1 and its marker)', picks: { mbt_lavi: { firepower: 1 } }, legacy: { mbt_lavi: { firepower: true } } },
+  ];
+  for (const c of cases) {
     it(`PUT drops the tier, then PUT re-adds it: ${c.name} is unchanged in the row, the mirror and the answer`, async () => {
       const { h, cookie } = await setup({ balance: 0, tier: 3, picks: c.picks, legacy: c.legacy });
       const before = await row(h);
