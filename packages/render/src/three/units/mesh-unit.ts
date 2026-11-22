@@ -54,6 +54,7 @@ import {
   applyCivilianTint,
   CIVILIAN_TINT_TONES,
   civilianTintAxis,
+  type CivilianTintAxis,
   meshRoleOf,
   MIDDLE_TONE,
   tintedBase,
@@ -180,7 +181,7 @@ export function buildMeshUnitTemplate(
   const unmapped = new Set<string>();
   const smuggled = new Set<string>();
   // GH-1438 E14: a civilian's skin and cloth tones, built once here and owned by the template (`units/civilian-tint.ts`).
-  const tintByRole = new Map<string, { axis: 'skin' | 'cloth'; tones: THREE.Material[] }>();
+  const tintByRole = new Map<string, { axis: CivilianTintAxis; tones: THREE.Material[] }>();
   const tintOwned: THREE.Material[] = [];
   /** The tones for `role`, cut from its pre-surface `base`; `middle` (the mesh's own material) is the middle one. */
   const addTones = (role: string, base: THREE.MeshStandardMaterial, middle: THREE.Material): void => {

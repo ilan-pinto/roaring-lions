@@ -44,7 +44,7 @@ function materialOf(root: THREE.Object3D, role: string): THREE.MeshStandardMater
 }
 
 /** The first id (from `from`) whose tones satisfy `want`. */
-function idWhere(want: (t: { skin: number; cloth: number }) => boolean, from = 0): number {
+function idWhere(want: (t: { skin: number; cloth: number; scarf: number }) => boolean, from = 0): number {
   for (let id = from; id < from + 10_000; id++) if (want(civilianTones(id))) return id;
   throw new Error('no such id');
 }
@@ -53,15 +53,19 @@ describe('civilian tint (GH-1438 E14)', () => {
   it('reads its tones off the existing skin and water ramps, as linear ratios, with the middle tone exactly 1', () => {
     expect(civilianTintMultiplier('face', MIDDLE_TONE)).toEqual([1, 1, 1]);
     expect(civilianTintMultiplier('uniform', MIDDLE_TONE)).toEqual([1, 1, 1]);
-    const skin = [civilianTintMultiplier('face', 0), civilianTintMultiplier('face', 2)];
-    const cloth = [civilianTintMultiplier('uniform', 0), civilianTintMultiplier('keffiyeh', 2)];
+    const LAST = CIVILIAN_TINT_TONES - 1;
+    const skin = [civilianTintMultiplier('face', 0), civilianTintMultiplier('face', LAST)];
+    const cloth = [civilianTintMultiplier('uniform', 0), civilianTintMultiplier('keffiyeh', LAST)];
     const close = (got: number[], want: number[]) => got.forEach((g, c) => expect(g).toBeCloseTo(want[c], 9));
-    close(skin[0], expected('#C78773', '#A87262', 0));
-    close(skin[1], expected('#C78773', '#A87262', 1));
-    close(cloth[0], expected('#A9C4D1', '#4E7186', 0.35));
-    close(cloth[1], expected('#A9C4D1', '#4E7186', 0.65));
-    // A jitter, not a repaint: every channel within 25% of the shipped figure, and the two outer tones either side of it.
-    for (const m of [...skin, ...cloth]) for (const c of m) expect(Math.abs(c - 1)).toBeLessThan(0.25);
+    close(skin[0], expected('#C78773', '#A87262', -0.2));
+    close(skin[1], expected('#C78773', '#A87262', 1.2));
+    close(cloth[0], expected('#A9C4D1', '#4E7186', 0.2));
+    close(cloth[1], expected('#A9C4D1', '#4E7186', 0.8));
+    close(civilianTintMultiplier('face', 1), expected('#C78773', '#A87262', 0.15));
+    close(civilianTintMultiplier('uniform', 3), expected('#A9C4D1', '#4E7186', 0.65));
+    // Stronger than the first pass, but still a jitter: skin within 30%, cloth within 45% (no near-white, no near-black).
+    for (const m of skin) for (const c of m) expect(Math.abs(c - 1)).toBeLessThan(0.3);
+    for (const m of cloth) for (const c of m) expect(Math.abs(c - 1)).toBeLessThan(0.45);
     for (const [lighter, darker] of [skin, cloth]) {
       for (let c = 0; c < 3; c++) {
         expect(lighter[c]).toBeGreaterThan(1);
@@ -74,19 +78,20 @@ describe('civilian tint (GH-1438 E14)', () => {
   it('the tones are a pure function of the entity id, every tone is used, and they do not follow the figure (id % 4)', () => {
     for (let id = 0; id < 200; id++) expect(civilianTones(id)).toEqual(civilianTones(id));
     const combos = new Set<string>();
-    for (let id = 0; id < 100; id++) {
+    for (let id = 0; id < 3000; id++) {
       const t = civilianTones(id);
       expect(t.skin).toBeGreaterThanOrEqual(0);
       expect(t.skin).toBeLessThan(CIVILIAN_TINT_TONES);
       expect(t.cloth).toBeGreaterThanOrEqual(0);
       expect(t.cloth).toBeLessThan(CIVILIAN_TINT_TONES);
-      combos.add(`${t.skin}/${t.cloth}`);
+      expect(t.scarf).toBeLessThan(CIVILIAN_TINT_TONES);
+      combos.add(`${t.skin}/${t.cloth}/${t.scarf}`);
     }
-    expect(combos.size).toBe(CIVILIAN_TINT_TONES * CIVILIAN_TINT_TONES);
+    expect(combos.size).toBe(CIVILIAN_TINT_TONES ** 3);
     for (let figure = 0; figure < 4; figure++) {
       const skins = new Set<number>();
       const cloths = new Set<number>();
-      for (let id = figure; id < 200; id += 4) {
+      for (let id = figure; id < 400; id += 4) {
         skins.add(civilianTones(id).skin);
         cloths.add(civilianTones(id).cloth);
       }
@@ -100,8 +105,8 @@ describe('civilian tint (GH-1438 E14)', () => {
     expect(template.civilianTint).toBeDefined();
     const shipped = new Map(['boot', 'face', 'skin_shadow', 'uniform', 'keffiyeh', 'wood'].map((r) => [r, materialOf(template.root, r)]));
 
-    const a = idWhere((t) => t.skin === 0 && t.cloth === 2);
-    const b = idWhere((t) => t.skin === 2 && t.cloth === 0);
+    const a = idWhere((t) => t.skin === 0 && t.cloth === 4 && t.scarf === 4);
+    const b = idWhere((t) => t.skin === 4 && t.cloth === 0 && t.scarf === 1);
     const ea = instantiateMeshUnit(template, 'civilians', a).root;
     const eb = instantiateMeshUnit(template, 'civilians', b).root;
     const ea2 = instantiateMeshUnit(template, 'civilians', a).root;
@@ -116,8 +121,10 @@ describe('civilian tint (GH-1438 E14)', () => {
     const face = materialOf(ea, 'face').color;
     const base = shipped.get('face')!.color;
     expect([face.r / base.r, face.g / base.g, face.b / base.b].map((x) => +x.toFixed(9))).toEqual(want.map((x) => +x.toFixed(9)));
-    // The headscarf follows the clothes; the bake's map is shared, not copied.
+    // The headscarf has its own tone: the same as the clothes only when the hash says so (a: both 4), different otherwise (b: 0 and 1).
     expect(materialOf(ea, 'keffiyeh').color.equals(materialOf(ea, 'uniform').color)).toBe(true);
+    expect(materialOf(eb, 'keffiyeh').color.equals(materialOf(eb, 'uniform').color)).toBe(false);
+    // The bake's map is shared, not copied.
     expect(materialOf(ea, 'face').map).toBe(shipped.get('face')!.map);
     // Untinted roles keep the template's own material, whatever the id. `skin_shadow` shares `face`'s surface clone in the
     // template (class skin), which is why the table is keyed by role.
@@ -125,7 +132,7 @@ describe('civilian tint (GH-1438 E14)', () => {
     for (const e of [ea, eb]) for (const role of ['boot', 'skin_shadow', 'wood']) expect(materialOf(e, role)).toBe(shipped.get(role));
 
     // The middle tones are the shipped figure, byte for byte.
-    const mid = idWhere((t) => t.skin === MIDDLE_TONE && t.cloth === MIDDLE_TONE);
+    const mid = idWhere((t) => t.skin === MIDDLE_TONE && t.cloth === MIDDLE_TONE && t.scarf === MIDDLE_TONE);
     const em = instantiateMeshUnit(template, 'civilians', mid).root;
     for (const role of shipped.keys()) expect(materialOf(em, role)).toBe(shipped.get(role));
 
@@ -136,10 +143,36 @@ describe('civilian tint (GH-1438 E14)', () => {
     disposeMeshUnitTemplate(template);
   });
 
+  it('the looks are separable at play zoom: a wide span, a floor on neighbouring tones, 500 looks, nothing near-white or near-black (lead, 22 Nov)', () => {
+    const dist = (a: number[], b: number[]) => Math.max(...a.map((x, c) => Math.abs(x - b[c])));
+    for (const [role, floor, span] of [['face', 0.1, 0.45], ['uniform', 0.1, 0.8], ['keffiyeh', 0.1, 0.8]] as const) {
+      const ms = Array.from({ length: CIVILIAN_TINT_TONES }, (_, k) => civilianTintMultiplier(role, k));
+      let minStep = Infinity;
+      for (let i = 0; i < ms.length; i++)
+        for (let j = i + 1; j < ms.length; j++) minStep = Math.min(minStep, dist(ms[i], ms[j]));
+      // The minimum pairwise difference between two distinct tones of a role, and the end-to-end span.
+      expect(minStep, `${role} neighbouring tones`).toBeGreaterThan(floor);
+      expect(dist(ms[0], ms[ms.length - 1]), `${role} span`).toBeGreaterThan(span);
+      // Value step against limestone and dust: no garment at less than 0.55x or more than 1.45x the shipped figure.
+      for (const m of ms) for (const c of m) expect(c > 0.55 && c < 1.45, `${role} ${c}`).toBe(true);
+    }
+    // 4 figures x 5 x 5 x 5: a crowd of 4000 ids meets (almost) every look.
+    const looks = new Set<string>();
+    for (let id = 0; id < 4000; id++) {
+      const t = civilianTones(id);
+      looks.add(`${id % 4}/${t.skin}/${t.cloth}/${t.scarf}`);
+    }
+    expect(looks.size).toBeGreaterThanOrEqual(480);
+    // And the three axes are independent: the scarf differs from the cloth for a good share of ids.
+    let differ = 0;
+    for (let id = 0; id < 1000; id++) if (civilianTones(id).scarf !== civilianTones(id).cloth) differ++;
+    expect(differ).toBeGreaterThan(700);
+  });
+
   it('a non-civilian template is unchanged: no tone table, and an entity id swaps nothing', () => {
     const template = buildMeshUnitTemplate(civilianGltf(), 'kdf', 'kdf.glb', true);
     expect(template.civilianTint).toBeUndefined();
-    const id = idWhere((t) => t.skin !== MIDDLE_TONE && t.cloth !== MIDDLE_TONE);
+    const id = idWhere((t) => t.skin !== MIDDLE_TONE && t.cloth !== MIDDLE_TONE && t.scarf !== MIDDLE_TONE);
     const e = instantiateMeshUnit(template, 'inf_squad', id).root;
     for (const role of ['face', 'uniform', 'keffiyeh']) expect(materialOf(e, role)).toBe(materialOf(template.root, role));
     disposeMeshUnitTemplate(template);
@@ -153,9 +186,9 @@ describe('civilian tint (GH-1438 E14)', () => {
       const roles = [...(template.civilianTint?.byRole.keys() ?? [])].sort();
       expect(roles).toContain('face');
       expect(roles).toContain('uniform');
-      const a = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === 0 && t.cloth === 0)).root;
-      const b = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === 2 && t.cloth === 2)).root;
-      for (const role of ['face', 'uniform']) expect(materialOf(a, role).color.equals(materialOf(b, role).color)).toBe(false);
+      const a = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === 0 && t.cloth === 0 && t.scarf === 0)).root;
+      const b = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === 4 && t.cloth === 4 && t.scarf === 4)).root;
+for (const role of roles) expect(materialOf(a, role).color.equals(materialOf(b, role).color)).toBe(false);
       disposeMeshUnitTemplate(template);
     }
   );
@@ -183,8 +216,8 @@ describe('civilian tint (GH-1438 E14)', () => {
       expect((m as THREE.MeshStandardMaterial).envMapIntensity).toBe(middle.envMapIntensity);
     }
     // Every tone an entity can hold, by the real instantiate path, for every id's tone pair.
-    for (const [skin, cloth] of [[0, 0], [0, 2], [2, 0], [2, 2], [1, 1]]) {
-      const e = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === skin && t.cloth === cloth)).root;
+    for (const [skin, cloth, scarf] of [[0, 0, 4], [0, 4, 1], [4, 0, 3], [4, 4, 0], [2, 2, 2], [1, 3, 0]]) {
+      const e = instantiateMeshUnit(template, 'civilians', idWhere((t) => t.skin === skin && t.cloth === cloth && t.scarf === scarf)).root;
       for (const role of ['face', 'uniform', 'keffiyeh']) expect(materialOf(e, role).envMap).toBe(sky);
     }
     // &envlight=0: the registry strips the tones with the rest.

@@ -2,8 +2,9 @@
  * GH-1438 E14: per-entity tint jitter for civilian figures, so a crowd of a hundred is not 25 copies each of four people.
  *
  * `mesh-variant.ts` picks which of the four civilian figures an entity draws (`id % 4`). This adds a second, independent axis:
- * each figure's SKIN (`face`) and CLOTH (`uniform`, `keffiyeh`) are drawn at one of three tones, picked by a hash of the
- * entity id. 4 figures x 3 skin x 3 cloth = 36 looks, and the middle tone of each is the figure exactly as it shipped.
+ * each figure's SKIN (`face`), CLOTH (`uniform`) and SCARF (`keffiyeh`) are drawn at one of five tones each, picked by a hash of
+ * the entity id, the three independently. 4 figures x 5 x 5 x 5 = 500 looks (36 before the lead's 22 Nov ruling that the first
+ * pass was too subtle); the middle tone of each is the figure exactly as it shipped.
  *
  * ## Where the tones come from: two existing palette ramps, as ratios
  *
@@ -13,17 +14,17 @@
  *
  *     multiplier(t) = lerp(L0, L1, t) / lerp(L0, L1, 0.5)      per channel, L = the ramp's two steps in linear
  *
- * - skin: the `skin` ramp (the one `face` and `skin_shadow` shade through, `mesh-role.ts`), t in {0, 0.5, 1}: about +/-18%,
- *   warmer-lighter to cooler-darker, the ramp's own direction.
- * - cloth: the `water` ramp (the civilian cloth ramp, `FACTION_RAMPS.civilian.uniform`, chosen so a civilian reads as neither
- *   army), t in {0.35, 0.5, 0.65}: about +/-14-20%, the ramp's whole span would be +/-70% and lose the bake. Staying on the
- *   civilian ramp keeps the shift blue-grey, never toward the olive or dust either army wears.
+ * - skin: the `skin` ramp (the one `face` and `skin_shadow` shade through, `mesh-role.ts`), t in {-0.2, 0.15, 0.5, 0.85, 1.2}:
+ *   about x1.25 down to x0.75, warmer-lighter to cooler-darker, the ramp's own direction.
+ * - cloth and scarf: the `water` ramp (the civilian cloth ramp, `FACTION_RAMPS.civilian.uniform`), t in {0.2, 0.35, 0.5, 0.65,
+ *   0.8}: about x1.41 down to x0.59 (the whole ramp would be x1.7 to x0.3: near-white and near-black). Staying on the civilian
+ *   ramp keeps the shift blue-grey, never toward the olive or dust either army wears.
  *
  * `skin_shadow` (hair and shadowed skin on these figures), `boot`, `wood` and `metal` are not jittered.
  *
  * ## Why template-owned materials, not a clone per entity
  *
- * The tinted materials are built ONCE per template (two extra per tinted role; the middle tone IS the template's own
+ * The tinted materials are built ONCE per template (four extra per tinted role; the middle tone IS the template's own
  * material), owned by the template (`CivilianTintTable.owned`, freed by `disposeMeshUnitTemplate`), and an entity only
  * swaps which of them its meshes hold, once, at instantiation. Nothing is allocated per frame or per entity, and each tinted
  * material goes through `surfaceMaterialFor` like any other base, so it keeps its surface class, rain or dusk rim and registry.
@@ -38,20 +39,29 @@ import { readRamp } from './mesh-role';
 import { carryTeamMark } from './team-mask';
 
 /** Tones per tinted role. The middle one (`MIDDLE_TONE`) is the untinted figure. */
-export const CIVILIAN_TINT_TONES = 3;
-export const MIDDLE_TONE = 1;
+export const CIVILIAN_TINT_TONES = 5;
+export const MIDDLE_TONE = 2;
 
-/** Which ramp a role's tone is read from, and where on it the three tones sit (t, lightest first). */
-const ROLE_TINT: Readonly<Record<string, { ramp: string; t: readonly [number, number, number] }>> = {
-  face: { ramp: 'skin', t: [0, 0.5, 1] },
-  uniform: { ramp: 'water', t: [0.35, 0.5, 0.65] },
-  keffiyeh: { ramp: 'water', t: [0.35, 0.5, 0.65] },
+/** The three independent axes: skin, the body cloth (`uniform`) and the headscarf (`keffiyeh`), each from its own hash digit. */
+export type CivilianTintAxis = 'skin' | 'cloth' | 'scarf';
+
+type ToneT = readonly [number, number, number, number, number];
+/** Cloth: the `water` ramp, t 0.2..0.8 (value x1.41 down to x0.59: clear of near-white and near-black on a bake). */
+const CLOTH_T: ToneT = [0.2, 0.35, 0.5, 0.65, 0.8];
+
+/** Which ramp a role's tone is read from, and where on it the five tones sit (t, lightest first). Skin's t runs a little past
+ *  the ramp's two ends (-0.2 and 1.2, the same line extended): the ramp has only two steps and its own span is only +/-18%. */
+const ROLE_TINT: Readonly<Record<string, { ramp: string; t: ToneT }>> = {
+  face: { ramp: 'skin', t: [-0.2, 0.15, 0.5, 0.85, 1.2] },
+  uniform: { ramp: 'water', t: CLOTH_T },
+  keffiyeh: { ramp: 'water', t: CLOTH_T },
 };
 
-/** The roles that take a tone, and the axis each is on (skin or cloth: the two vary independently). */
-export function civilianTintAxis(role: string): 'skin' | 'cloth' | null {
+/** The roles that take a tone, and the axis each is on (the three vary independently). */
+export function civilianTintAxis(role: string): CivilianTintAxis | null {
   if (role === 'face') return 'skin';
-  if (role === 'uniform' || role === 'keffiyeh') return 'cloth';
+  if (role === 'uniform') return 'cloth';
+  if (role === 'keffiyeh') return 'scarf';
   return null;
 }
 
@@ -85,11 +95,12 @@ function mix32(id: number): number {
   return h >>> 0;
 }
 
-/** The entity's skin and cloth tones (each 0..2). A pure function of the id. */
-export function civilianTones(entityId: number): { skin: number; cloth: number } {
-  // The figure index is `id % 4`; take the tones from the hash so they are independent of it.
+/** The entity's skin, cloth and scarf tones (each 0..4). A pure function of the id. */
+export function civilianTones(entityId: number): { skin: number; cloth: number; scarf: number } {
+  // The figure index is `id % 4`; take the tones from the hash so they are independent of it, and of each other (base-5 digits).
   const h = mix32(entityId);
-  return { skin: h % CIVILIAN_TINT_TONES, cloth: Math.floor(h / CIVILIAN_TINT_TONES) % CIVILIAN_TINT_TONES };
+  const n = CIVILIAN_TINT_TONES;
+  return { skin: h % n, cloth: Math.floor(h / n) % n, scarf: Math.floor(h / (n * n)) % n };
 }
 
 /**
@@ -107,7 +118,7 @@ export function meshRoleOf(mesh: THREE.Object3D): string {
  * is tinted. Built by `buildMeshUnitTemplate` for a `civilian` faction template only; absent on every other template.
  */
 export interface CivilianTintTable {
-  readonly byRole: ReadonlyMap<string, { readonly axis: 'skin' | 'cloth'; readonly tones: readonly THREE.Material[] }>;
+  readonly byRole: ReadonlyMap<string, { readonly axis: CivilianTintAxis; readonly tones: readonly THREE.Material[] }>;
   /** Every material the tones made (the tinted bases and their surface clones), freed by `disposeMeshUnitTemplate`. Kept out of
    *  `MeshUnitTemplate.materials`, which stays what the template's own meshes draw. */
   readonly owned: readonly THREE.Material[];
@@ -141,7 +152,7 @@ export function applyCivilianTint(root: THREE.Object3D, table: CivilianTintTable
     if (!mesh.isMesh) return;
     const entry = table.byRole.get(meshRoleOf(mesh));
     if (entry === undefined) return;
-    const tone = entry.axis === 'skin' ? tones.skin : tones.cloth;
+    const tone = tones[entry.axis];
     // The middle tone is the template's own material: the clone (or, on a node boot, its twin) already draws it.
     if (tone === MIDDLE_TONE) return;
     const next = entry.tones[tone];
