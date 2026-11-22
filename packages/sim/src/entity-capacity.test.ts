@@ -71,9 +71,9 @@ describe('entity capacity: runtime spawns refuse instead of throwing', () => {
   it('spawn and reinforce triggers at capacity do nothing', () => {
     const w = world({
       triggers: [
-        { id: 'a', on: { kind: 'timer_s', seconds: 1 }, do: { kind: 'spawn', units: [{ unit: 'cap_squad', count: 1, at: [20, 5] }] }, label: 'a' },
-        { id: 'b', on: { kind: 'timer_s', seconds: 1 }, do: { kind: 'reinforce', units: [{ unit: 'cap_squad', count: 1, at: [2, 6] }] }, label: 'b' },
-      ] as unknown as MissionJson['triggers'],
+        { id: 'a', on: { kind: 'timer_s', value: 1 }, do: { kind: 'spawn', units: [{ unit: 'cap_squad', count: 1, at: [20, 5] }] }, label: 'a' },
+        { id: 'b', on: { kind: 'timer_s', value: 1 }, do: { kind: 'reinforce', units: [{ unit: 'cap_squad', count: 1, at: [2, 6] }] }, label: 'b' },
+      ],
     });
     w.leave(0);
     expect(() => w.step(40)).not.toThrow();
@@ -83,12 +83,54 @@ describe('entity capacity: runtime spawns refuse instead of throwing', () => {
   it('a carrier placement counts its passengers toward the room it needs', () => {
     const w = world({
       triggers: [
-        { id: 'a', on: { kind: 'timer_s', seconds: 1 }, do: { kind: 'spawn', units: [{ unit: 'cap_squad', count: 1, at: [20, 5], passengers: [{ unit: 'cap_squad', count: 2 }] }] }, label: 'a' },
-      ] as unknown as MissionJson['triggers'],
+        { id: 'a', on: { kind: 'timer_s', value: 1 }, do: { kind: 'spawn', units: [{ unit: 'cap_squad', count: 1, at: [20, 5], passengers: [{ unit: 'cap_squad', count: 2 }] }] }, label: 'a' },
+      ],
     });
     w.leave(2); // the carrier fits, its two riders after it do not
     expect(() => w.step(40)).not.toThrow();
     expect(w.sim.entityCount).toBe(CAPACITY - 2);
+  });
+
+  // GH-1438 E15 (V11 of docs/campaign/civilian-drama.md): the lead stays at 256 lifetime ids, so a late
+  // `reinforce` that would cross the cap is skipped whole, and the mission goes on without it.
+  const REINFORCE = (first: number, second: number, objectiveS = 600): Partial<MissionJson> => ({
+    objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: objectiveS }],
+    triggers: [
+      { id: 'early', on: { kind: 'timer_s', value: 1 }, do: { kind: 'reinforce', units: [{ unit: 'cap_squad', count: first, at: [2, 6] }] }, label: 'early' },
+      { id: 'late', on: { kind: 'timer_s', value: 3 }, do: { kind: 'reinforce', units: [{ unit: 'cap_squad', count: second, at: [2, 4] }] }, label: 'late' },
+    ],
+  });
+  const sideCount = (sim: Sim, side: number): number => {
+    let n = 0;
+    for (let i = 0; i < sim.entityCount; i++) if (sim.state.alive[i] === 1 && sim.state.side[i] === side) n++;
+    return n;
+  };
+
+  it('a reinforce that does not fit whole is skipped whole; a later one that fits still arrives and the mission resolves', () => {
+    const w = world(REINFORCE(3, 2, 5));
+    w.leave(2);
+    const before = sideCount(w.sim, 0);
+    expect(() => w.step(2 * 20 + 5)).not.toThrow(); // past the early trigger, before the late one
+    expect(w.sim.entityCount).toBe(CAPACITY - 2); // not one of the three
+    expect(sideCount(w.sim, 0)).toBe(before);
+    expect(w.events.some((e) => e.kind === 'trigger' && e.id === 'early')).toBe(true); // the trigger itself still fired
+    w.step(5 * 20);
+    expect(w.sim.entityCount).toBe(CAPACITY); // the late pair fits and arrives
+    expect(sideCount(w.sim, 0)).toBe(before + 2);
+    expect(w.rt.objectiveStatus('hold')).toBe('complete');
+  });
+
+  it('a reinforce that fits is unchanged by a cap it never reaches', () => {
+    const at = (capacity: number): string => {
+      const w = world(REINFORCE(2, 1), capacity);
+      w.step(5 * 20);
+      const out: number[] = [];
+      for (let i = 0; i < w.sim.entityCount; i++) out.push(w.sim.state.side[i], w.sim.state.posX[i], w.sim.state.posY[i], w.sim.state.alive[i]);
+      return JSON.stringify([w.sim.entityCount, out, w.events.map((e) => [e.kind, e.tick])]);
+    };
+    const tight = at(CAPACITY);
+    expect(JSON.parse(tight)[0]).toBe(1 + 2 + 1); // the starting squad, then both reinforcements whole
+    expect(tight).toBe(at(256));
   });
 
   it('canBuild and buildBlockedReason refuse at capacity, with a reason', () => {

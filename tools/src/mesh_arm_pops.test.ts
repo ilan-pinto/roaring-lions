@@ -178,3 +178,40 @@ describe('no arm or hand bone of the Rifle Squad turns faster than 20 degrees in
     expect(snapped.rate).toBeGreaterThan(MAX_TURN_DEG_PER_S);
   });
 });
+
+/**
+ * The 60 mm Mortar Team (the Mortar + Spike uplift, 20 Nov 2026): the same body, the same bars, its own clips. Its fists
+ * are placed on objects (`motion/mortar-crew.ts`) by the same hand solver, with a roll searched per hold; the first draft
+ * of that search swung the loader's forearm 5,083 deg/s where he lets the round go, and closed `fire` with his firing
+ * hand turned 180 degrees from its first key. Every arm and hand bone of the three men, every clip the file carries.
+ */
+const MORTAR = `${MESHES}mortar_team.glb`;
+const MORTAR_FIGURES = ['mtr_crew0', 'mtr_crew1', 'mtr_no3'];
+const MORTAR_BONES = ['upperarm_L', 'forearm_L', 'hand_L', 'upperarm_R', 'forearm_R', 'hand_R'];
+const MORTAR_CLIPS = ['idle', 'move', 'fire', 'moveFire', 'pinned'];
+
+describe('no arm or hand bone of the mortar crew turns faster than 20 degrees in one 120 Hz step, and every loop closes', () => {
+  for (const clip of MORTAR_CLIPS) {
+    it(`mortar_team ${clip}: every arm bone of every man under ${MAX_TURN_DEG_PER_S} deg/s, and its seam under ${MAX_SEAM_DEG} deg`, () => {
+      let seen = 0;
+      for (const fig of MORTAR_FIGURES) {
+        for (const b of MORTAR_BONES) {
+          const w = maxTurnRate(MORTAR, clip, `${fig}_${b}`);
+          seen++;
+          expect(w.rate, `${fig}_${b} in ${clip}: ${w.stepDeg.toFixed(1)} degrees at t=${w.at.toFixed(3)} s`).toBeLessThanOrEqual(MAX_TURN_DEG_PER_S);
+          expect(seamTurnDeg(MORTAR, clip, `${fig}_${b}`), `${fig}_${b}: ${clip}'s last key against its first`).toBeLessThanOrEqual(MAX_SEAM_DEG);
+        }
+      }
+      expect(seen, 'bones read').toBe(MORTAR_FIGURES.length * MORTAR_BONES.length);
+    }, 120_000);
+  }
+  it('the check can fail on this file: the assistant gunner\'s firing forearm turned 90 degrees at one key of fire reads past the rate (constructed failing input)', () => {
+    const snapped = maxTurnRate(MORTAR, 'fire', 'mtr_crew1_forearm_L', (q, k) => {
+      if (k !== 10) return q;
+      const h = (90 * Math.PI) / 360, s = Math.sin(h), c = Math.cos(h);
+      const [x, y, z, w] = q;
+      return [w * s + x * c, y * c + z * s, z * c - y * s, w * c - x * s];
+    });
+    expect(snapped.rate).toBeGreaterThan(MAX_TURN_DEG_PER_S);
+  });
+});

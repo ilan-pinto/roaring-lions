@@ -1630,6 +1630,8 @@ export interface MountedPartSpec {
    *  kit ships its kit as nodes too (`kit_uniform`): a part worn UNDER or ON the kit is read against the bare figure by
    *  leaving them out. */
   readonly bodyRole?: (role: string) => boolean;
+  /** Instants read across the clip (default `SAMPLES_HELD`): a part that moves fast between them is read at every key. */
+  readonly samples?: number;
 }
 
 export function measureMountedPartInBody(path: string, clip: string, spec: MountedPartSpec): HeldWeaponClearance {
@@ -1693,8 +1695,9 @@ export function measureMountedPartInBody(path: string, clip: string, spec: Mount
   if (body.length === 0) throw new Error(`${path}: no triangle rides the body joints named for ${hand}`);
 
   let worst = 0, instants = 0, samples = 0;
-  for (let s = 0; s < SAMPLES_HELD; s++) {
-    const t = start + ((end - start) * s) / (SAMPLES_HELD - 1);
+  const nS = spec.samples ?? SAMPLES_HELD;
+  for (let s = 0; s < nS; s++) {
+    const t = start + ((end - start) * s) / (nS - 1);
     const worlds = nodeWorlds(glb, tracks, t);
     const pts: [number, number, number][] = [];
     for (const p of weapon) {
@@ -2429,7 +2432,7 @@ export interface GripReading {
   readonly frame: { readonly gripS: number; readonly lengthM: number; readonly handguardFrom: number };
 }
 
-function pointTriDist(p: V3t, a: V3t, b: V3t, c: V3t): number {
+export function pointTriDist(p: V3t, a: V3t, b: V3t, c: V3t): number {
   // Ericson, Real-Time Collision Detection, closest point on a triangle
   const ab = vsub(b, a), ac = vsub(c, a), ap = vsub(p, a);
   const d1 = vdot(ab, ap), d2 = vdot(ac, ap);

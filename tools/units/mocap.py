@@ -119,6 +119,14 @@ CAPTURED = {
     "demo_squad": dict(source="meshy_soldier", figures=("f0", "f1"),
                        clips={"idle": ("sarim_rifles", ("f0", "f1"))},
                        prop_away=("down", "fall", "wreck")),
+    # The Mortar + Spike uplift (stage 0, 20 Nov 2026): the 60 mm crew are three scalings of the Rifle Squad's skinned body,
+    # which has no posed corpse either -- they fall on their living bodies, as the Rifle Squad does, on its captures (the
+    # Sarim standing idle, the KDF soldier's run and deaths; in TEAM_FIGURES order: the assistant gunner on f0, the gunner on
+    # f1, the bearer on f2).
+    # The crew-served clips are the motion pass's (`motion/mortar-crew.ts`), which keys every prop in every clip: the
+    # mortar is left standing where it was when its crew is down.
+    "mortar_team": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),
+                        clips={"idle": ("sarim_rifles", ("f0", "f1", "f2"))}),
 }
 
 #: rig.py bone suffix -> the capture's bone. The hip-fix bones (`hip_L`,
@@ -158,6 +166,7 @@ ARM_GAIN = {
     "inf_grenadier": {"L": 0.55, "R": 0.35},
     "yahalom_squad": {"L": 0.55, "R": 0.35},
     "demo_squad": {"L": 0.55, "R": 0.35},     # both men riflemen (GH-826 unit 1); the hold re-keys their arms anyway
+    "mortar_team": {"L": 0.55, "R": 0.35},    # three riflemen on the walk (the gunner's arms are the carry's, re-keyed)
 }
 
 _DOCS = {}
