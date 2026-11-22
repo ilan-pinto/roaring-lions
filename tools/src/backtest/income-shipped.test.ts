@@ -22,6 +22,8 @@ const LANDED: Record<string, { batch: number; zones: Zones }> = {
   mina_sahil_1_buildup: { batch: 0, zones: [['held_east', 40], ['held_south', 40]] },
   mina_sahil_2_clearance: { batch: 0, zones: [['ring_road', 20], ['cut_crossing', 12]] },
   mina_sahil_3_clearance: { batch: 0, zones: [['harbour_square', 20], ['ring_junction', 12]] },
+  // Khan Rafid IV (GH-1438), authored with its mission: the souk corner a squad holds for the secondary, 32 a minute (40% of the clearance anchor's 80).
+  khan_rafid_4_clearance: { batch: 0, zones: [['souk_corner', 32]] },
   khan_rafid_2_foothold: { batch: 1, zones: [['ward', 48]] },
   qarn_hadid_2_foothold: { batch: 1, zones: [['the_gates', 32], ['hollow', 16]] },
   tel_marum_2_foothold: { batch: 1, zones: [['approach', 32], ['overwatch_west', 16]] },
@@ -47,11 +49,11 @@ describe('shipped held-ground income (GH-1386)', () => {
     }
   });
 
-  it('no other mission authors zones: the census line is exactly the landed set (21 of 44: batches 2 and 3, plus Qasr Liwan II and III, Bir Tarsha II and Mina Sahil I, II and III)', () => {
+  it('no other mission authors zones: the census line is exactly the landed set (22 of 45: batches 2 and 3, plus Qasr Liwan II and III, Bir Tarsha II, Khan Rafid IV and Mina Sahil I, II and III)', () => {
     const authors = all.filter((m) => zonesOf(m).length > 0).map((m) => m.id).sort();
     expect(authors).toEqual(Object.keys(LANDED).sort());
-    expect(authors.length).toBe(21); // Was 18 before Mina Sahil I, II and III
-    expect(all.length).toBe(44); // Was 40
+    expect(authors.length).toBe(22); // Was 18 before Khan Rafid IV and Mina Sahil I, II and III
+    expect(all.length).toBe(45); // Was 40
   });
 
   it("each landed batch-1, -2 and -3 row is the census plan's candidate row, verbatim", () => {

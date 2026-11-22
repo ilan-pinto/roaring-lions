@@ -55,6 +55,7 @@ import { BIR_TARSHA_PLANS } from './plans/bir_tarsha';
 import { MINA_SAHIL_PLANS } from './plans/mina_sahil';
 import { playOrderOf } from './play-order';
 import { telMarum3Plan } from './plans/tel_marum';
+import { kr4Plan } from './plans/khan_rafid_4';
 import { uz2Plan } from './plans/umm_zeitoun';
 import { forwardCampPlan, FORWARD_CAMP_SPECS } from './plans/forward_camp';
 import { countBeams, remetzReport } from './plans/e6-remetz';
@@ -1250,6 +1251,16 @@ run(
   new Set(),
   (unitId) => (unitId === 'breach_team' ? { price: 850 } : undefined)
 );
+
+// --- Marj: Khan Rafid IV, Second Floor (The Long Ground, town 3's fourth mission) -------------------------------------------
+//
+// `bring_both_out` (300 s) is the failable primary, so the passive control loses on that clock (`objective:bring_both_out`) after the
+// minder has led the two off at 230 s, and it must have evacuated NOBODY (`ZERO_EVACUATION`, `passive-sweep.ts`: the outcome name alone
+// would pass a control that lost for the wrong reason). The plan (`plans/khan_rafid_4.ts`) takes the people out by jeep, then draws
+// the guards down the stair and kills them: a man in the block cannot be shot at, so `kr4_second_floor_comes_down` is what makes the
+// first primary reachable at all. It runs on the empty ledger, as the other Khan Rafid plans do.
+passiveAcrossSeeds('khan_rafid_4_clearance', 'khan_rafid_4_clearance (passive control)', 'defeat');
+run('khan_rafid_4_clearance', kr4Plan, {}, 'victory', 'khan_rafid_4_clearance');
 
 // --- Marj: Deir Amun -------------------------------------------------------------
 
@@ -4139,7 +4150,11 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // Mina Sahil (GH-1438, The Long Ground town 4, Act IV; the lead's sign-off of 22 Nov 2026): 9242 -> 10212, +970, read off the printed per-mission credits of a playtest on the
 // branch (I 275, II 210, III 275, IV 210 on seed 424242). Was 9242. The ladder walks every world mission, so four new open missions pay four new rows; nothing older moved
 // (the town sits after Bir Tarsha and before Sur in `world.json`, so no earlier mission's ledger changed).
-const LADDER_CREDITS = 10212;
+// Khan Rafid IV (the fourth Khan Rafid mission, 22 Nov 2026): +180. A new world mission is a new row in `missionOrder`, so the ladder moves by what it pays:
+// IV pays 180 on seed 424242 (2 stars, Conduct 100, the jeep plan), and no other mission reads its ledger (the Khan Rafid plans run on `{}`), so the others are unchanged.
+// With both (the merge of PR 1733 into PR 1735): 10392 over 44 missions, read off the printed ladder of a full playtest on the merged tree (Mina Sahil I 275, II 210,
+// III 275, IV 210 and Khan Rafid IV 180, each as on its own branch). Was 10212 (Mina Sahil alone) and 9422 (Khan Rafid IV alone).
+const LADDER_CREDITS = 10392;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4157,7 +4172,8 @@ for (const missionId of missionOrder) ladderStars += missionStars.get(missionId)
 // Bir Tarsha I, II, III and V (GH-1438) add 10 stars (3, 2, 2, 3): 80 -> 90. Was 80.
 // Bir Tarsha IV (GH-1438, part 3) adds 2 stars: 90 -> 92. Was 90.
 // Mina Sahil (GH-1438) adds 10 stars (3, 2, 3, 2): 92 -> 102. Was 92. I and III reach three on their carrying secondaries; II and IV carry nothing and cap at two.
-const LADDER_STARS = 102;
+// Khan Rafid IV adds 2 stars (no `carries`, so the mission caps at two): 102 -> 104, read off the printed star ladder of the merged tree. Was 102.
+const LADDER_STARS = 104;
 console.log(`star ladder: ${ladderStars} over ${missionOrder.length} missions`);
 if (ladderStars !== LADDER_STARS) {
   console.error(`star ladder: FAILED — expected ${LADDER_STARS}, got ${ladderStars}`);
@@ -4422,7 +4438,9 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // is a winning run that earns no sweep (128 intel on 424242): it wins in 95 s, at the sixth enemy identified, with no drone. It is the
 // second short plan, beside `beit_sahwan_2_foothold` (112).
 // Mina Sahil's plans (GH-1438): I, III and IV each earn a sweep (352, 320 and 240 on seed 424242), II does not (144, six short, like Beit Sahwan II's 112): 54 -> 57 of 60. Was 54.
-const INTEL_WINNERS_ONE_SWEEP = 57;
+// Khan Rafid IV's plan earns one too (176 intel on seed 424242, the strike spent 250 of 210 + 176). With both (the merge of PR 1733): 58 of 61, read off the printed
+// intel gate of a full playtest on the merged tree. Was 57 (Mina Sahil alone) and 55 (Khan Rafid IV alone).
+const INTEL_WINNERS_ONE_SWEEP = 58;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend

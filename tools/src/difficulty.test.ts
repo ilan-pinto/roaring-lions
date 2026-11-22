@@ -51,7 +51,7 @@ describe('credits: Easier never above Standard, Harder exactly Standard (S3, S4)
     expect(bestPay(at(id, 'easier'))).toBeLessThanOrEqual(std);
     expect(bestPay(at(id, 'harder'))).toBe(std);
   });
-  it('Easier pays strictly less on exactly the missions with a carrying secondary (16 of 43: Qasr Liwan I and III, Bir Tarsha I and V, Mina Sahil I and III)', () => {
+  it('Easier pays strictly less on exactly the missions with a carrying secondary (16 of 44: Qasr Liwan I and III, Bir Tarsha I and V, Mina Sahil I and III)', () => {
     const less = ids.filter((id) => bestPay(at(id, 'easier')) < bestPay(at(id, 'standard')));
     expect(less.length).toBe(16); // Was 14 before Mina Sahil I and III carry a secondary; 12 (10 before Qasr Liwan I and III): Bir Tarsha I and V carry a secondary
     for (const id of less) expect(bestPay(at(id, 'standard')) - bestPay(at(id, 'easier'))).toBe(
@@ -75,7 +75,7 @@ describe('the Easier relief, in a real runtime (S7)', () => {
   // throw, every relief body is on loan (so none joins the roster), and the starting count -- what credits read --
   // is Standard's. 95 s of ticks per mission; no orders.
   const campaign = ids.filter((id) => raw(id).ledger.produces.length > 0);
-  it('covers the 43 campaign missions', () => expect(campaign.length).toBe(43)); // Was 39 before the four Mina Sahil missions; 34 (29 before Qasr Liwan's five): Bir Tarsha I, II, III, IV and V
+  it('covers the 44 campaign missions', () => expect(campaign.length).toBe(44)); // Was 39 before Khan Rafid IV and the four Mina Sahil missions; 34 (29 before Qasr Liwan's five): Bir Tarsha I, II, III, IV and V
   it.each(campaign)('%s', (id) => {
     const ledger = { 'campaign.difficulty': 'easier' };
     const easier = campaignMission(raw(id), ledger);

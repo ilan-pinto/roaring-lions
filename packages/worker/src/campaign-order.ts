@@ -35,6 +35,7 @@ export const MISSION_TARGET_MINUTES: Readonly<Record<string, number>> = {
   khan_rafid_1_recon: 6,
   khan_rafid_2_foothold: 7,
   khan_rafid_3_clearance: 7,
+  khan_rafid_4_clearance: 6,
   qarn_hadid_1_recon: 6,
   qarn_hadid_2_foothold: 7,
   qarn_hadid_3_clearance: 7,

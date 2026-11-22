@@ -48,7 +48,7 @@
             113.7,
             385.5
           ],
-          "missions": ["khan_rafid_1_recon", "khan_rafid_2_foothold", "khan_rafid_3_clearance"]
+          "missions": ["khan_rafid_1_recon", "khan_rafid_2_foothold", "khan_rafid_3_clearance", "khan_rafid_4_clearance"]
         },
         {
           "id": "deir_amun",

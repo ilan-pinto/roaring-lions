@@ -134,7 +134,8 @@ describe('mesh catalogue: every shipped GLB is accounted for', () => {
     // The demotion assertion: a staged file that exists is a stale exemption, and one that nothing claims is a typo.
     const claimed = claimedMeshFiles();
     const staged = Object.keys(STAGED_MESH_FILES);
-    expect(staged.length).toBeGreaterThan(0);
+    // No vacuity guard on `staged.length`: the table is empty once every staged file has landed, and the two checks below
+    // are then true of nothing, which is what they should be. They bite the day an entry is added.
     expect(staged.filter((f) => !claimed.has(f))).toEqual([]);
     expect(staged.filter((f) => existsSync(path.join(MESH_ROOT, f)) || existsSync(path.join(SHIPPED_ROOT, f)))).toEqual([]);
   });

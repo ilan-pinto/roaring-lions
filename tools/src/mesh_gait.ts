@@ -1754,12 +1754,14 @@ export function measureMountedPartInBody(path: string, clip: string, spec: Mount
 
 /** A Barnes-Hut tree over a triangle soup, flattened into typed arrays (node 0 is the root; `count` 0 when there is no
  *  triangle). Per node: the triangle range [a, b) in the reordered soup, the area-weighted centroid `c`, the summed area
- *  vector `s`, the total area and the radius about `c`; `kids` is -1 on a leaf. */
-interface TriChunks {
+ *  vector `s`, the first moment `m` (nine numbers, row-major: the sum over the triangles of N (g - c)^T, N a triangle's
+ *  area vector and g its centroid; 0 on a flat node), the total area and the radius about `c`; `kids` is -1 on a leaf. */
+export interface TriChunks {
   readonly tri: Float64Array;
   readonly count: number;
   readonly c: Float64Array;
   readonly s: Float64Array;
+  readonly m: Float64Array;
   readonly area: Float64Array;
   readonly r: Float64Array;
   readonly ab: Int32Array;
@@ -1777,7 +1779,8 @@ function buildTriChunks(flat: Float64Array): TriChunks {
   const n = flat.length / 9;
   const cap = Math.max(1, 2 * n);
   const out: TriChunks = {
-    tri: flat, count: 0, c: new Float64Array(cap * 3), s: new Float64Array(cap * 3), area: new Float64Array(cap),
+    tri: flat, count: 0, c: new Float64Array(cap * 3), s: new Float64Array(cap * 3), m: new Float64Array(cap * 9),
+    area: new Float64Array(cap),
     r: new Float64Array(cap), ab: new Int32Array(cap * 2), kids: new Int32Array(cap * 2), tau: FAR_NODE_BOUND,
   };
   if (n === 0) return out;
@@ -1809,7 +1812,7 @@ function buildTriChunks(flat: Float64Array): TriChunks {
   split(0, n);
   const tri = new Float64Array(flat.length);
   for (let i = 0; i < n; i++) tri.set(flat.subarray(order[i] * 9, order[i] * 9 + 9), i * 9);
-  const { c, s, area: areas, r: radii, ab, kids } = out;
+  const { c, s, m: moments, area: areas, r: radii, ab, kids } = out;
   let count = 0;
   const make = (a: number, b: number): number => {
     const id = count++;
@@ -1826,6 +1829,20 @@ function buildTriChunks(flat: Float64Array): TriChunks {
       c2 += ar * (tri[o + 2] + tri[o + 5] + tri[o + 8]) / 3;
     }
     if (area > 0) { c0 /= area; c1 /= area; c2 /= area; } else { c0 = tri[a * 9]; c1 = tri[a * 9 + 1]; c2 = tri[a * 9 + 2]; }
+    for (let k = 0; k < 9; k++) moments[id * 9 + k] = 0;
+    for (let i = a; i < b; i++) {
+      const o = i * 9;
+      const ux = tri[o + 3] - tri[o], uy = tri[o + 4] - tri[o + 1], uz = tri[o + 5] - tri[o + 2];
+      const vx = tri[o + 6] - tri[o], vy = tri[o + 7] - tri[o + 1], vz = tri[o + 8] - tri[o + 2];
+      const nx = 0.5 * (uy * vz - uz * vy), ny = 0.5 * (uz * vx - ux * vz), nz = 0.5 * (ux * vy - uy * vx);
+      const gx = (tri[o] + tri[o + 3] + tri[o + 6]) / 3 - c0;
+      const gy = (tri[o + 1] + tri[o + 4] + tri[o + 7]) / 3 - c1;
+      const gz = (tri[o + 2] + tri[o + 5] + tri[o + 8]) / 3 - c2;
+      const q = id * 9;
+      moments[q] += nx * gx; moments[q + 1] += nx * gy; moments[q + 2] += nx * gz;
+      moments[q + 3] += ny * gx; moments[q + 4] += ny * gy; moments[q + 5] += ny * gz;
+      moments[q + 6] += nz * gx; moments[q + 7] += nz * gy; moments[q + 8] += nz * gz;
+    }
     let r = 0;
     for (let i = a; i < b; i++) for (let v = 0; v < 3; v++) {
       r = Math.max(r, Math.hypot(tri[i * 9 + v * 3] - c0, tri[i * 9 + v * 3 + 1] - c1, tri[i * 9 + v * 3 + 2] - c2));
@@ -1847,18 +1864,31 @@ function buildTriChunks(flat: Float64Array): TriChunks {
 /** Per-node far-field acceptance, and the cap on the summed bound, under which a verdict is taken without the exact sum. */
 const FAR_NODE_BOUND = 0.003;
 const FAR_TOTAL_BOUND = 0.3;
+/** The least `tau` a query hands on (see `windingInside`): ten doublings under `FAR_NODE_BOUND`. */
+const TAU_FLOOR = FAR_NODE_BOUND / 1024;
 
 /** Scratch for `windingInside`, grown to the largest tree seen: the descent stack and the accepted-node heap. */
 let WI_STACK = new Int32Array(64);
 let WI_HEAP = new Int32Array(64);
 let WI_HEAP_E = new Float64Array(64);
 let WI_HEAP_F = new Float64Array(64);
+const WI_FAR = new Float64Array(2);
 
 /** `windingNumber(p, all) > 0.5`, decided exactly. A node far from `p`
  *  (d > 2.5 r from its area-weighted centroid) contributes its far-field
- *  term S.(c-p)/d^3 / 4 pi, with the error bounded by 6 area r^2 / (d-r)^4 /
- *  4 pi (second-order Taylor remainder of the solid-angle kernel, generous --
- *  measured error is ~100x under it). A far node is accepted only while its
+ *  term: the integral of n.K(x), K(x) = (x-p)/|x-p|^3, Taylor-expanded about
+ *  c to first order, (S.D/d^3 + tr(M J)) / 4 pi with D = c - p, M the node's
+ *  first moment (`TriChunks.m`) and J = I/d^3 - 3 D D^T/d^5 the kernel's
+ *  gradient at c. The error is the second-order remainder, at most
+ *  3 area r^2 / (d-r)^4 (the third derivative of 1/|y| is at most 6/|y|^4),
+ *  and is bounded by twice that, 6 area r^2 / (d-r)^4 / 4 pi. The first
+ *  version (to 22 Nov 2026) took that bound with the dipole term S.D/d^3
+ *  alone, leaving out tr(M J): right for a flat node (M = 0), but a small
+ *  curved node far away then errs by its first-order part, which falls as
+ *  d^-3, not d^-4 (`mesh_gait.winding.test.ts` measured a node of the mortar
+ *  gunner's trunk at d = 32 r 2.1x over its bound, and five verdicts flipped
+ *  on samples 2e-9 from 0.5 once a tau floor let such nodes in; no gate row
+ *  read differently). A far node is accepted only while its
  *  own bound is under `FAR_NODE_BOUND`, and a verdict is taken only while
  *  the summed bound is under `FAR_TOTAL_BOUND` and the estimate lies further
  *  than it from the 0.5 threshold.
@@ -1877,7 +1907,11 @@ let WI_HEAP_F = new Float64Array(64);
  *  leaf summed exactly), until one can -- or until nothing is left to open,
  *  when the exact sum over the whole soup decides. `tau` starts each query
  *  where the last one on this soup ended (the next sample is the part's next
- *  2 cm), which only moves work between the descent and the openings. Same
+ *  2 cm), which only moves work between the descent and the openings; it is
+ *  floored at `TAU_FLOOR`, because a node of zero area or radius (a collapsed
+ *  fold) has a bound of exactly 0 and, left on top of the heap, would set
+ *  tau to 0 for the rest of the instant (nothing accepted, every triangle
+ *  summed exactly: speed, never the verdict). Same
  *  kernel, same bound, same two limits, the same rule for taking a verdict:
  *  what changed is which nodes are opened, and that a sample near 0.5 is
  *  placed by a tighter bound before the whole sum is paid for. */
@@ -1891,7 +1925,7 @@ function windingInside(px: number, py: number, pz: number, soup: TriChunks): boo
     WI_HEAP_F = new Float64Array(nNodes);
   }
   const stack = WI_STACK, heap = WI_HEAP, heapE = WI_HEAP_E, heapF = WI_HEAP_F;
-  const { tri, c, s, area, r, ab, kids } = soup;
+  const { tri, ab, kids } = soup;
   const tau = soup.tau;
   let exact = 0, far = 0, bound = 0, heapN = 0, sp = 0, opened = false;
   stack[sp++] = 0;
@@ -1899,27 +1933,19 @@ function windingInside(px: number, py: number, pz: number, soup: TriChunks): boo
     // Descend: a far node within the per-node bound joins the heap; a near one is opened; a near leaf is summed exactly.
     while (sp > 0) {
       const nd = stack[--sp];
-      const dx = c[nd * 3] - px, dy = c[nd * 3 + 1] - py, dz = c[nd * 3 + 2] - pz;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      const rr = r[nd];
-      if (d2 > 6.25 * rr * rr) {
-        const d = Math.sqrt(d2);
-        const g = d - rr, g2 = g * g;
-        const e = (6 * area[nd] * rr * rr) / (g2 * g2 * 4 * Math.PI);
-        if (e < tau) {
-          const f = (s[nd * 3] * dx + s[nd * 3 + 1] * dy + s[nd * 3 + 2] * dz) / (d2 * d * 4 * Math.PI);
-          far += f; bound += e;
-          // push onto the max-heap by bound
-          let i = heapN++;
-          while (i > 0) {
-            const up = (i - 1) >> 1;
-            if (heapE[up] >= e) break;
-            heap[i] = heap[up]; heapE[i] = heapE[up]; heapF[i] = heapF[up];
-            i = up;
-          }
-          heap[i] = nd; heapE[i] = e; heapF[i] = f;
-          continue;
+      if (farTerm(soup, nd, px, py, pz, tau, WI_FAR)) {
+        const f = WI_FAR[0], e = WI_FAR[1];
+        far += f; bound += e;
+        // push onto the max-heap by bound
+        let i = heapN++;
+        while (i > 0) {
+          const up = (i - 1) >> 1;
+          if (heapE[up] >= e) break;
+          heap[i] = heap[up]; heapE[i] = heapE[up]; heapF[i] = heapF[up];
+          i = up;
         }
+        heap[i] = nd; heapE[i] = e; heapF[i] = f;
+        continue;
       }
       const left = kids[nd * 2];
       if (left >= 0) { stack[sp++] = left; stack[sp++] = kids[nd * 2 + 1]; continue; }
@@ -1929,7 +1955,8 @@ function windingInside(px: number, py: number, pz: number, soup: TriChunks): boo
     // (the 1e-9 keeps a verdict off the float noise of the running add-and-remove sums)
     if (bound < FAR_TOTAL_BOUND && Math.abs(sum - 0.5) > bound + 1e-9) {
       // The next sample is the weapon's next 2 cm: start its descent where this one ended.
-      soup.tau = opened ? (heapN > 0 ? heapE[0] : tau) : Math.min(FAR_NODE_BOUND, 2 * tau);
+      // (floored: a node of zero area or radius has a bound of exactly 0, and a tau of 0 accepts nothing and doubles to 0)
+      soup.tau = Math.max(TAU_FLOOR, opened ? (heapN > 0 ? heapE[0] : tau) : Math.min(FAR_NODE_BOUND, 2 * tau));
       return sum > 0.5;
     }
     if (heapN === 0) break;
@@ -1959,6 +1986,29 @@ function windingInside(px: number, py: number, pz: number, soup: TriChunks): boo
   return windingNumber([px, py, pz], tri) > 0.5;
 }
 
+/** Node `nd`'s far-field term and its error bound at p (see `windingInside`), written to `out` as [f, e], when the
+ *  node is far from p (d > 2.5 r) and its bound is under `tau`; false, and `out` untouched, otherwise. The one place
+ *  either is computed: the oracle spec reads every node through it with tau = Infinity. */
+function farTerm(soup: TriChunks, nd: number, px: number, py: number, pz: number, tau: number, out: Float64Array): boolean {
+  const { c, s, m, area, r } = soup;
+  const dx = c[nd * 3] - px, dy = c[nd * 3 + 1] - py, dz = c[nd * 3 + 2] - pz;
+  const d2 = dx * dx + dy * dy + dz * dz;
+  const rr = r[nd];
+  if (!(d2 > 6.25 * rr * rr)) return false;
+  const d = Math.sqrt(d2);
+  const g = d - rr, g2 = g * g;
+  const e = (6 * area[nd] * rr * rr) / (g2 * g2 * 4 * Math.PI);
+  if (!(e < tau)) return false;
+  // the dipole term S.D/d^3, plus the first-order term tr(M J), J = I/d^3 - 3 D D^T/d^5 (D = c - p)
+  const q = nd * 9;
+  const dmd = dx * (m[q] * dx + m[q + 1] * dy + m[q + 2] * dz) + dy * (m[q + 3] * dx + m[q + 4] * dy + m[q + 5] * dz)
+    + dz * (m[q + 6] * dx + m[q + 7] * dy + m[q + 8] * dz);
+  out[0] = (s[nd * 3] * dx + s[nd * 3 + 1] * dy + s[nd * 3 + 2] * dz + (m[q] + m[q + 4] + m[q + 8]) - (3 * dmd) / d2)
+    / (d2 * d * 4 * Math.PI);
+  out[1] = e;
+  return true;
+}
+
 /** Generalised winding number of `p` against a flat triangle list (nine
  *  numbers a triangle): the solid angle each subtends, summed, over 4 pi. */
 function windingNumber(p: readonly number[], tri: Float64Array): number {
@@ -1981,6 +2031,12 @@ function windingSpan(px: number, py: number, pz: number, tri: Float64Array, from
   }
   return sum / (4 * Math.PI);
 }
+
+/** Test hook, for `mesh_gait.winding.test.ts` only (PR 1731's follow-up): the tree, the bounded inside test, the exact
+ *  sum it must agree with and the per-node far term, so an oracle can ask both the same question on samples chosen next
+ *  to 0.5 and hold every node's bound against that node's exact sum. The gates reach `windingInside` only through the
+ *  `measure*` functions. */
+export const WINDING_TEST_HOOK = { buildTriChunks, windingInside, windingNumber, farTerm, FAR_NODE_BOUND, TAU_FLOOR } as const;
 
 export interface ArmClearance {
   /** Arm vertices: every non-weapon vertex `figure`'s `upperarm_*` or
