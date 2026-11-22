@@ -632,6 +632,11 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   result and count; the used coupons and the coupon coins; the slot counts handed to `conflictSlot`; `stateOf` given the
   request's flag read). Per statement it is 141 (one batch is 32 statements here), reported, not gated: the cron's
   per-statement policy is not one a claim can meet. Any new query on the claim path moves the pin; weigh it against the 50.
+- **The mirror's created campaign row.** `mirrorWrite` with no campaign row and credits in the mirror CREATES the row, with an
+  EMPTY ledger and `tutorialDone: false`: the routes that call it hold no ledger or tutorial flag. That is acceptable for the
+  mirror's one job, rollback (closing `flags.credits` reads the credits back from `campaign_state.brigade`); the device's next
+  campaign write carries its own ledger and flag. Since the blocking fix above no route reaches it with credits on a member
+  with no campaign, so it is a backstop; `credit-migrate.test.ts` pins both columns on a hand-made row.
 
 ## Admin members page (GH-695)
 

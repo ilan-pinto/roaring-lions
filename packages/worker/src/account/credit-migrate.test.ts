@@ -278,10 +278,14 @@ describe('the lazy seed (GH-1680 C6)', () => {
     expect(v.credits).toMatchObject({ granted: 220, balance: 220 });
     expect(v.campaign).toMatchObject({ revision: 1, brigade: { balance: 220 } });
     await mirrored(s, cookie, 'after the grant');
+    // The row mirrorWrite created holds an EMPTY ledger and tutorialDone false (acceptable for rollback: the device's next
+    // campaign write carries its own), and the device's own PUT then writes both.
+    expect(await first<{ ledger: string; tutorial_done: number }>(s, "SELECT ledger, tutorial_done FROM campaign_state WHERE member_id = 'm1'")).toEqual({ ledger: '{}', tutorial_done: 0 });
     const r = await put(s, cookie);
     expect(r.status).toBe(200);
     expect(((await r.json()) as { campaign: { brigade: Record<string, unknown> } }).campaign.brigade).toMatchObject({ balance: 220, earned_total: 220 });
     await mirrored(s, cookie, 'after the first PUT');
+    expect(await first<{ tutorial_done: number }>(s, "SELECT tutorial_done FROM campaign_state WHERE member_id = 'm1'")).toEqual({ tutorial_done: 1 });
   });
 });
 

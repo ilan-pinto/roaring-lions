@@ -114,6 +114,11 @@ export function mirrorBrigade(base: BrigadeAccount, s: BrigadeState, added: read
  * before. One with credits in it CREATES the row (an empty ledger, the mirror as its brigade), so a member never holds a
  * `brigade_state` row with credits and no mirror: a first `PUT campaign` would then project over an empty account with no
  * grants, and `canonicalCampaign`'s bound would read the balance as 0. A lost race (a row now exists) fails the CHECK.
+ * The created row's ledger is EMPTY and its `tutorialDone` is false: no route that calls this holds a ledger or a tutorial
+ * flag to write. That is acceptable for the mirror's one job, rollback (closing `flags.credits` reads the credits back from
+ * `campaign_state.brigade`): the device's next campaign write carries its own ledger and flag at revision 1, and a closed
+ * Worker's PUT writes the body whole. Since the C6 review no route reaches it with credits on a member with no campaign (a
+ * seed needs a source), so it is a backstop.
  */
 export function mirrorWrite(db: D1Like, memberId: string, camp: CampaignRead | null, brigade: BrigadeAccount, now: number): D1Stmt[] {
   const blank: CampaignBody = { ledger: {}, brigade: emptyAccount(), tutorialDone: false };
