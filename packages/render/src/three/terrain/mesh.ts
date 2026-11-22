@@ -41,6 +41,7 @@ import {
   ANTI_TILE_SKEW_Y,
   ANTI_TILE_SLOT_SALT,
 } from './anti-tile';
+import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_KEY_SUFFIX, T2_SOIL_LO, T2_SOIL_HI, T2_SOIL_TONE } from './terrain2';
 import {
   RELIEF_ALBEDO_GLSL,
   RELIEF_FRAGMENT_GLSL,
@@ -1014,6 +1015,129 @@ export function antiTileBlendGlsl(blend: string = GROUND_BLEND_GLSL, skip = true
 }
 
 /**
+ * SPIKE (`&terrain2`, 22 Nov 2026): the CC0 ground with real height (`terrain2.ts` has the maths, the constants and the reasoning).
+ * Compiled ONLY into a `GroundMaterial({ terrain2: true })`, by string splice at build time like the anti-tile taps; `new
+ * GroundMaterial()` is untouched (the frozen digests in `mesh.anti-tile.test.ts` still hold).
+ *
+ * The header adds the soil slot's uniforms, its palette tone, and `rlAntiTile4`: `rlAntiTile` returning the blended HEIGHT in
+ * alpha as well (decoded from `T2_HEIGHT_FLOOR`), its patch weights biased by height instead of luminance. It relies on
+ * `ANTI_TILE_HEADER_GLSL`'s `rlAtHash`, which the terrain2 program also carries.
+ */
+export const TERRAIN2_HEADER_GLSL = /* glsl */ `
+uniform sampler2D uSoil; uniform float uSoilStrength; uniform vec3 uSoilMean; uniform float uSoilTiles;
+uniform vec3 uSoilTone;
+vec4 rlAntiTile4(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, vec3 mean, int salt) {
+  vec2 rlP = uv * ${f6(ANTI_TILE_LATTICE_SCALE)};
+  vec2 rlS = vec2(rlP.x - rlP.y * ${f6(ANTI_TILE_SKEW_X)}, rlP.y * ${f6(ANTI_TILE_SKEW_Y)});
+  vec2 rlBase = floor(rlS);
+  vec2 rlF = rlS - rlBase;
+  float rlZ = 1.0 - rlF.x - rlF.y;
+  float rlSt = step(0.0, -rlZ);
+  float rlS2 = 2.0 * rlSt - 1.0;
+  vec3 rlWb = vec3(-rlZ * rlS2, rlSt - rlF.y * rlS2, rlSt - rlF.x * rlS2);
+  ivec2 rlV1 = ivec2(rlBase + vec2(rlSt, rlSt)) + ${ANTI_TILE_INDEX_BIAS};
+  ivec2 rlV2 = ivec2(rlBase + vec2(rlSt, 1.0 - rlSt)) + ${ANTI_TILE_INDEX_BIAS};
+  ivec2 rlV3 = ivec2(rlBase + vec2(1.0 - rlSt, rlSt)) + ${ANTI_TILE_INDEX_BIAS};
+  int rlSu = ${ANTI_TILE_SALT_U} + salt * ${ANTI_TILE_SLOT_SALT};
+  int rlSv = ${ANTI_TILE_SALT_V} + salt * ${ANTI_TILE_SLOT_SALT};
+  vec4 rlT1 = textureGrad(tex, uv + vec2(rlAtHash(rlV1.x + rlSu, rlV1.y), rlAtHash(rlV1.x, rlV1.y + rlSv)), dx, dy);
+  vec4 rlT2 = textureGrad(tex, uv + vec2(rlAtHash(rlV2.x + rlSu, rlV2.y), rlAtHash(rlV2.x, rlV2.y + rlSv)), dx, dy);
+  vec4 rlT3 = textureGrad(tex, uv + vec2(rlAtHash(rlV3.x + rlSu, rlV3.y), rlAtHash(rlV3.x, rlV3.y + rlSv)), dx, dy);
+  vec3 rlH = (vec3(rlT1.a, rlT2.a, rlT3.a) * 255.0 - ${T2_HEIGHT_FLOOR.toFixed(1)}) / ${(255 - T2_HEIGHT_FLOOR).toFixed(1)};
+  vec3 rlW = pow(max(rlWb, vec3(0.0)), vec3(${ANTI_TILE_SHARPNESS.toFixed(1)})) * mix(vec3(1.0), vec3(0.5) + rlH, ${ANTI_TILE_LUMA_BIAS.toFixed(3)});
+  rlW /= (rlW.x + rlW.y + rlW.z);
+  return vec4((rlW.x * rlT1.rgb + rlW.y * rlT2.rgb + rlW.z * rlT3.rgb) / mean, dot(rlW, rlH));
+}
+`;
+
+/** The terrain2 prelude: the uv derivatives, the controls and the macro read early, and the six raw weights the taps skip on. */
+const TERRAIN2_PRELUDE =
+  'vec2 rlGuvDx = dFdx(vGroundUv);\nvec2 rlGuvDy = dFdy(vGroundUv);\n' +
+  'vec4 rlAtA = texture2D(uControlA, vRlWorldXZ / uMapSize);\n' +
+  'vec4 rlAtB = texture2D(uControlB, vRlWorldXZ / uMapSize);\n' +
+  'float rlAtTop = step(vWallAlbedo, -0.5);\n' +
+  `float rlAtSoil = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0) * rlAtTop;\n` +
+  'float rlAtW[6] = float[6](rlAtTop * rlAtA.r * (1.0 - rlAtSoil), rlAtTop * rlAtA.g + (1.0 - rlAtTop) * max(vWallAlbedo, 0.0), ' +
+  'rlAtTop * rlAtA.b, rlAtTop * rlAtA.a, rlAtTop * rlAtB.r, rlAtTop * rlAtA.r * rlAtSoil);\n';
+
+/** The height-aware weights (`heightLerpWeights`), transcribed, after the soil split; replaces the luminance bias. */
+const TERRAIN2_WEIGHTS = `// SPIKE terrain2: dry soil takes open ground where the macro field is high, then the height-aware blend (terrain2.ts).
+float rlSoilM = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0) * rlTop;
+float rlW5 = rlW0 * rlSoilM;
+rlW0 = rlW0 * (1.0 - rlSoilM);
+vec3 rlSoil = rlSoilH.rgb;
+vec3 rlF5 = mix(vec3(1.0), rlSoil, uSoilStrength);
+float rlT2W[6] = float[6](rlW0, rlW1, rlW2, rlW3, rlW4, rlW5);
+float rlT2H[6] = float[6](rlSandH.a, rlRockH.a, rlScrubH.a, rlGroveH.a, rlKnollH.a, rlSoilH.a);
+float rlT2L[6];
+float rlT2B[6];
+float rlT2Top = -100.0;
+float rlT2S = 0.0;
+for (int i = 0; i < 6; i++) {
+  float rlLive = step(1e-6, rlT2W[i]);
+  rlT2L[i] = rlT2W[i] + ${T2_HEIGHT_AMP.toFixed(3)} * rlT2H[i] - (1.0 - rlLive) * 10.0;
+  rlT2Top = max(rlT2Top, rlT2L[i]);
+  rlT2S += rlT2W[i];
+}
+float rlT2BSum = 0.0;
+for (int i = 0; i < 6; i++) {
+  rlT2B[i] = max(rlT2L[i] - (rlT2Top - ${T2_DEPTH.toFixed(3)}), 0.0) * step(1e-6, rlT2W[i]);
+  rlT2BSum += rlT2B[i];
+}
+if (rlT2BSum > 0.0) {
+  float rlT2K = rlT2S / rlT2BSum;
+  rlW0 = rlT2B[0] * rlT2K;
+  rlW1 = rlT2B[1] * rlT2K;
+  rlW2 = rlT2B[2] * rlT2K;
+  rlW3 = rlT2B[3] * rlT2K;
+  rlW4 = rlT2B[4] * rlT2K;
+  rlW5 = rlT2B[5] * rlT2K;
+}
+`;
+
+/** Replaces exactly one occurrence of `from` in `src`, or throws (an anchor that drifted must not compile a half-spliced blend). */
+function spliceOnce(src: string, from: string, to: string, what: string): string {
+  const n = src.split(from).length - 1;
+  if (n !== 1) throw new Error(`terrain2BlendGlsl: the ${what} anchor is in the blend ${n} times, not once`);
+  return src.replace(from, () => to);
+}
+
+/**
+ * `GROUND_BLEND_GLSL` for the terrain2 program: the five slot taps become height-carrying `rlAntiTile4` taps (skipped on a 0 raw
+ * weight, exactly, as `antiTileBlendGlsl` does), a sixth soil tap joins them, the luminance bias and its rescale are replaced by
+ * `TERRAIN2_WEIGHTS`, the road takes the soil weight down like the others, the soil's tone is mixed in, and its texture term joins
+ * the albedo sum. Every anchor must be found exactly once.
+ */
+export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL): string {
+  let out = blend;
+  PLAIN_TAPS.forEach(([local, stem], slot) => {
+    const plain = `vec3 ${local} = texture2D(u${stem}, vGroundUv / u${stem}Tiles).rgb / u${stem}Mean;`;
+    const call = `rlAntiTile4(u${stem}, vGroundUv / u${stem}Tiles, rlGuvDx / u${stem}Tiles, rlGuvDy / u${stem}Tiles, u${stem}Mean, ${slot});`;
+    let tiled = `vec4 ${local}H = vec4(1.0, 1.0, 1.0, 0.0);\nif (rlAtW[${slot}] > 0.0) ${local}H = ${call}\nvec3 ${local} = ${local}H.rgb;`;
+    if (slot === 0) tiled = TERRAIN2_PRELUDE + tiled;
+    if (slot === 4) {
+      tiled +=
+        '\nvec4 rlSoilH = vec4(1.0, 1.0, 1.0, 0.0);\n' +
+        'if (rlAtW[5] > 0.0) rlSoilH = rlAntiTile4(uSoil, vGroundUv / uSoilTiles, rlGuvDx / uSoilTiles, rlGuvDy / uSoilTiles, uSoilMean, 5);';
+    }
+    out = spliceOnce(out, plain, tiled, `plain ${stem} tap`);
+  });
+  const biasFrom = out.indexOf('// Height blend: each weight biased');
+  const biasTo = out.indexOf('// The road: roadProfile transcribed');
+  if (biasFrom < 0 || biasTo < biasFrom) throw new Error('terrain2BlendGlsl: the height-blend section anchors were not found in order');
+  out = out.slice(0, biasFrom) + TERRAIN2_WEIGHTS + out.slice(biasTo);
+  out = spliceOnce(out, 'rlW4 *= (1.0 - rlRoadSurf);\n', 'rlW4 *= (1.0 - rlRoadSurf);\nrlW5 *= (1.0 - rlRoadSurf);\n', 'road take-down');
+  out = spliceOnce(
+    out,
+    'diffuseColor.rgb = mix(diffuseColor.rgb, uRoadTone, rlRoadSurf);',
+    `diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, ${T2_SOIL_TONE.toFixed(3)} * rlW5);\ndiffuseColor.rgb = mix(diffuseColor.rgb, uRoadTone, rlRoadSurf);`,
+    'road tone'
+  );
+  out = spliceOnce(out, '  + rlW4 * (rlF4 - 1.0)\n', '  + rlW4 * (rlF4 - 1.0)\n  + rlW5 * (rlF5 - 1.0)\n', 'albedo sum');
+  return out;
+}
+
+/**
  * THE WET GROUND (GH-871 P4 Task 4). Every line below sits inside an
  * `#ifdef THEME_WET` block (`wetBlock`), and `GroundMaterial` splices these
  * blocks in only when it was built `{ wet: true }` -- which sets the define --
@@ -1281,6 +1405,18 @@ function groundUniforms(): Record<string, THREE.IUniform> {
   return u;
 }
 
+/** SPIKE (`&terrain2`): the soil slot's four uniforms (strength 0 until its image lands, the `sand` slot's fail-soft rule) and its
+ *  palette tone (white until `ThreeRenderer` binds the theme's `earth`). Added to the record only on a terrain2 ground. */
+function terrain2Uniforms(): Record<string, THREE.IUniform> {
+  return {
+    uSoil: { value: whitePixel() },
+    uSoilStrength: { value: 0 },
+    uSoilMean: { value: new THREE.Vector3(1, 1, 1) },
+    uSoilTiles: { value: 1 },
+    uSoilTone: { value: new THREE.Vector3(1, 1, 1) },
+  };
+}
+
 /**
  * The uniforms only a wet ground program declares (GH-871 P4 T4). Added to the
  * record ONLY for `{ wet: true }`, so a dry `GroundMaterial` has exactly the
@@ -1357,7 +1493,11 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
   /** SPIKE: whether an anti-tiled program skips zero-weight slots (`antiTileBlendGlsl`'s `skip`; true is the spike's form). */
   private antiTileSkip = true;
 
-  constructor(options: { wet?: boolean; wetProgram?: WetProgram; antiTile?: boolean } = {}) {
+  /** SPIKE (`&terrain2`): the CC0 ground with height (`terrain2.ts`); it carries the soil slot's uniforms and implies the hex
+   *  tiling. Fixed at construction (its uniforms exist only then). False is today's program, byte for byte. */
+  readonly terrain2: boolean;
+
+  constructor(options: { wet?: boolean; wetProgram?: WetProgram; antiTile?: boolean; terrain2?: boolean } = {}) {
     // DoubleSide: a heightfield patch turns its back on this camera past
     // ~3.2 levels per tile of slope; measured 0 back faces on every shipped
     // map, but qarn_hadid clears the threshold by a dot product of 0.00001.
@@ -1374,7 +1514,9 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
     this.wet = options.wet === true;
     if (this.wet && options.wetProgram !== undefined) this.wetProgram = options.wetProgram;
     this.antiTileOn = options.antiTile === true;
+    this.terrain2 = options.terrain2 === true;
     this.uniforms = this.wet ? { ...groundUniforms(), ...wetUniforms() } : groundUniforms();
+    if (this.terrain2) Object.assign(this.uniforms, terrain2Uniforms());
     if (this.wet) this.defines = { ...(this.defines ?? {}), [THEME_WET_DEFINE]: '' };
     this.onBeforeCompile = (shader) => {
       for (const [name, uniform] of Object.entries(this.uniforms)) shader.uniforms[name] = uniform;
@@ -1398,10 +1540,11 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
       const wet = this.wet;
       const prog = this.wetProgram;
       const anti = this.antiTileOn;
+      const t2 = this.terrain2;
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${GROUND_VARYINGS_GLSL}${anti ? ANTI_TILE_HEADER_GLSL : ''}\n${RELIEF_FRAGMENT_GLSL}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
+          `#include <common>\n${GROUND_VARYINGS_GLSL}${anti || t2 ? ANTI_TILE_HEADER_GLSL : ''}${t2 ? TERRAIN2_HEADER_GLSL : ''}\n${RELIEF_FRAGMENT_GLSL}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -1409,7 +1552,7 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
         )
         .replace(
           '#include <color_fragment>',
-          `#include <color_fragment>\n${anti ? antiTileBlendGlsl(GROUND_BLEND_GLSL, this.antiTileSkip) : GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
+          `#include <color_fragment>\n${t2 ? terrain2BlendGlsl() : anti ? antiTileBlendGlsl(GROUND_BLEND_GLSL, this.antiTileSkip) : GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
         );
       if (wet) {
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -1454,10 +1597,13 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
         this.albedoStash = [
           ...GROUND_SLOTS.map((slot) => this.uniforms[slotUniforms(slot).strength].value as number),
           this.uniforms.uRoadGrainGain.value as number,
+          // SPIKE (`&terrain2`): the soil slot's strength, last, only on a terrain2 ground.
+          ...(this.terrain2 ? [this.uniforms.uSoilStrength.value as number] : []),
         ];
       }
       for (const slot of GROUND_SLOTS) this.uniforms[slotUniforms(slot).strength].value = 0;
       this.uniforms.uRoadGrainGain.value = 0;
+      if (this.terrain2) this.uniforms.uSoilStrength.value = 0;
       return GROUND_SLOTS.length;
     }
     const stash = this.albedoStash;
@@ -1466,6 +1612,7 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
       this.uniforms[slotUniforms(slot).strength].value = stash[i];
     });
     this.uniforms.uRoadGrainGain.value = stash[GROUND_SLOTS.length];
+    if (this.terrain2) this.uniforms.uSoilStrength.value = stash[GROUND_SLOTS.length + 1];
     this.albedoStash = null;
     return GROUND_SLOTS.length;
   }
@@ -1626,7 +1773,7 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
 
   override customProgramCacheKey(): string {
     // SPIKE (`&antitile`): its own suffix, so a hex-tiled program never shares a cache entry with today's; off, the key is unchanged.
-    const anti = this.antiTileOn ? ANTI_TILE_KEY_SUFFIX + (this.antiTileSkip ? '' : '-full') : '';
+    const anti = this.terrain2 ? T2_KEY_SUFFIX : this.antiTileOn ? ANTI_TILE_KEY_SUFFIX + (this.antiTileSkip ? '' : '-full') : '';
     if (!this.wet) return `rl-ground${anti}`;
     return (sameWetProgram(this.wetProgram, FULL_WET_PROGRAM) ? 'rl-ground-wet' : `rl-ground-wet-${wetProgramId(this.wetProgram)}`) + anti;
   }

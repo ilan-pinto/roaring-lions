@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GroundMaterial } from './mesh';
 import { MATERIAL_MATHS } from '../material-maths';
-import { buildNodeGround, type NodeGround } from './mesh.node';
+import { buildNodeGround, GROUND_TERRAIN2_TERM, type NodeGround } from './mesh.node';
 import { assertNoImplicitSampleInConditional } from '../sample-uniformity';
 import { censusUnported, PORTED_MATERIAL_KEYS } from '../backend/unported';
 import { legacyTwinSlot } from '../node-material-adoption';
@@ -177,6 +177,17 @@ describe('flag on: the node twin hex-tiles the five slots', () => {
     expect(legacyTwinSlot(owner)).toBe('ground');
     expect(PORTED_MATERIAL_KEYS.has(owner.customProgramCacheKey())).toBe(true);
     expect(legacyTwinSlot(new GroundMaterial({ wet: true, antiTile: true }))).toBe('ground');
+  });
+});
+
+describe('a terrain2 owner on the node path (SPIKE)', () => {
+  it('draws hex-tiled, names the height blend and soil as unported, and is adopted as the ground', async () => {
+    // Falsify: drop the terrain2 term from `unported` in `buildNodeGround`.
+    const owner = new GroundMaterial({ terrain2: true });
+    const { frag, mesh } = await compile(owner);
+    expect(mainOf(frag).match(/\btextureGrad\(/g)).toHaveLength(16);
+    expect((mesh.material as THREE.Material).userData.rlUnportedTerms).toEqual([GROUND_TERRAIN2_TERM]);
+    expect(legacyTwinSlot(owner)).toBe('ground');
   });
 });
 

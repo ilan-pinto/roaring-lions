@@ -57,6 +57,8 @@ import { tslIntOps, tslOps, type N, type Tsl } from '../fog-pass.node';
 export const NODE_GROUND_MATERIAL_NAME = 'rl-node-material-ground';
 /** What the twin does not draw, as the census names it (`UNPORTED_TERMS_KEY`). The relief read landed in T4: only the wet terms remain. */
 export const GROUND_WET_TERM = 'rl-ground: wet terms';
+/** SPIKE (`&terrain2`): what the twin of a terrain2 owner does not draw. */
+export const GROUND_TERRAIN2_TERM = 'rl-ground: terrain2 height blend and soil (spike)';
 
 /**
  * The ground maths the twin is handed as VALUES (`material-maths.ts`'s `MATERIAL_MATHS.ground`). `mesh.ts`, `control-map.ts` and
@@ -281,7 +283,7 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
     const groundUv = TSL.attribute('groundUv', 'vec2');
     // SPIKE (`&antitile`): the ground uv's derivatives, as statements here (uniform control flow, before any select), only on an
     // anti-tiled owner; off, nothing is created and the graph is today's, node for node.
-    const anti = owner.antiTile ? { dx: TSL.vec2(0, 0).toVar(), dy: TSL.vec2(0, 0).toVar() } : null;
+    const anti = owner.antiTile || owner.terrain2 ? { dx: TSL.vec2(0, 0).toVar(), dy: TSL.vec2(0, 0).toVar() } : null;
     if (anti !== null) {
       anti.dx.assign(TSL.dFdx(groundUv));
       anti.dy.assign(TSL.dFdy(groundUv));
@@ -376,7 +378,10 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
   mat.name = NODE_GROUND_MATERIAL_NAME;
   mat.colorNode = colour as never;
   mat.normalNode = lightNormal as never;
-  if (owner.wet) mat.userData.rlUnportedTerms = [GROUND_WET_TERM];
+  // SPIKE (`&terrain2`): the twin draws a terrain2 owner hex-tiled (the slots' new images ride the same uniforms), but not the
+  // height-aware blend, the soil slot or its tone; it says so, the census's `partial` kind.
+  const unported = [...(owner.wet ? [GROUND_WET_TERM] : []), ...(owner.terrain2 ? [GROUND_TERRAIN2_TERM] : [])];
+  if (unported.length > 0) mat.userData.rlUnportedTerms = unported;
   return { material: mat as unknown as THREE.Material, numbers, textures };
 }
 

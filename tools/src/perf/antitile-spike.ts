@@ -27,6 +27,13 @@
  * sheet page (off | on, one row per zoom) is composed and photographed. A/B frames are taken in ONE page at one tick, so the only
  * difference is the program.
  *
+ * TERRAIN2 (`--t2`, 22 Nov): per map, TWO pages, today and `&terrain2` (the CC0 ground with height), each frozen at its boot
+ * camera. Prints each page's program key, texture count, ground-texture GPU bytes and the textures' bytes on the wire; on `--time`
+ * maps it times the two pages INTERLEAVED (with each page's ground hidden as its own zero, so both ground passes are measured); on
+ * `--sheets` maps it photographs the pair at each zoom and composes `sheet-t2-<map>.png`. Throws when the `&terrain2` page did not
+ * draw `rl-ground-t2`, the plain page did, or the `&terrain2` page logged a console error. The two pages boot separately, so their
+ * ticks can differ by a few frames: units may sit a step apart.
+ *
  * Music off (`musicOffInitScript`). The port is claimed (`claimPort`: never 5177, refused if held); the dev server is started from
  * THIS tree and stopped by this process alone (`devServerStopper`). Prints the adapter, the load average and every condition.
  */
@@ -89,6 +96,8 @@ async function boot(mapId: string, query = ''): Promise<{ page: Page; gpu: strin
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR });
   await page.addInitScript(musicOffInitScript({}, { quality: 'high' }));
   await page.addInitScript('window.__name = (f) => f;');
+  // Room for every resource the boot loads (the default 250 entries drop the textures, which load late).
+  await page.addInitScript('performance.setResourceTimingBufferSize(10000);');
   const errors: string[] = [];
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -189,21 +198,24 @@ async function install(page: Page): Promise<{ boot: { x: number; y: number; zoom
         r.debugSetAntiTile(false);
         setGround(false);
       },
+      // `--t2`: the page's own program untouched (today's on the plain page, terrain2 on the `&terrain2` page), ground shown or hidden.
+      asis: () => setGround(true),
+      asisNoground: () => setGround(false),
     };
     let offCalls = -1;
     const apply = (name: string): void => {
       cfgs[name]();
       for (let i = 0; i < 6; i++) r.frame(1, 0);
       sync();
-      if (name !== 'noground') {
+      if (name === 'off' || name === 'on' || name === 'full') {
         const key = progKey();
         const want = name === 'off' ? '' : name === 'on' ? '-antitile' : '-antitile-full';
         const got = key.includes('-antitile-full') ? '-antitile-full' : key.includes('-antitile') ? '-antitile' : '';
         if (want !== got) throw new Error(`antitile: config ${name} drew program key "${key.slice(-60)}"`);
       }
       const c = calls();
-      if (name === 'off') offCalls = c;
-      if (name === 'noground' && offCalls >= 0 && c >= offCalls) throw new Error(`antitile: hiding the ground drew ${c} calls, not fewer than ${offCalls}`);
+      if (name === 'off' || name === 'asis') offCalls = c;
+      if ((name === 'noground' || name === 'asisNoground') && offCalls >= 0 && c >= offCalls) throw new Error(`antitile: hiding the ground drew ${c} calls, not fewer than ${offCalls}`);
     };
     const time = (n: number): number => {
       const t: number[] = [];
@@ -232,7 +244,32 @@ async function install(page: Page): Promise<{ boot: { x: number; y: number; zoom
       r.camera.y = boot.y;
       r.camera.zoom = zoom;
     };
-    (window as unknown as { __at: unknown }).__at = { apply, time, setView, hideHud, calls, progKey, draw: () => r.frame(1, 0) };
+    /** `--t2`: what the page's ground holds -- program key, texture count, the ground textures' GPU bytes, and what the textures cost
+     *  on the wire (resource timing's transfer size for every `/textures/` URL). */
+    const facts = (): Record<string, unknown> => {
+      const u = gm.uniforms;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const texBytes = (t: any): number => {
+        const img = t?.image;
+        const w = img?.width ?? 0;
+        const h = img?.height ?? 0;
+        return w > 1 && h > 1 ? Math.round(w * h * 4 * (t.generateMipmaps === false ? 1 : 4 / 3)) : 0;
+      };
+      let groundGpu = 0;
+      for (const k of ['uSand', 'uRock', 'uScrub', 'uGrove', 'uKnoll', 'uSoil']) if (u[k]) groundGpu += texBytes(u[k].value);
+      const wire = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+        .filter((e) => /\/textures\/[^/]*(\/[^/]*)?\.(png|jpg)/.test(e.name) && !/vfx|insignia/.test(e.name))
+        .map((e) => [e.name.split('/textures/')[1], e.encodedBodySize || e.transferSize] as const);
+      return {
+        key: progKey().slice(-30),
+        textures: r.renderer.info.memory.textures,
+        groundGpuBytes: groundGpu,
+        strengths: Object.fromEntries(['uSandStrength', 'uRockStrength', 'uScrubStrength', 'uKnollStrength', 'uSoilStrength'].filter((k) => u[k]).map((k) => [k, u[k].value])),
+        wire,
+        wireBytes: wire.reduce((a, [, b]) => a + (b as number), 0),
+      };
+    };
+    (window as unknown as { __at: unknown }).__at = { apply, time, setView, hideHud, calls, progKey, facts, draw: () => r.frame(1, 0) };
     return { boot, canvas: [canvas.width, canvas.height] as [number, number], map: [L.sim.width, L.sim.height] as [number, number] };
   });
 }
@@ -253,7 +290,110 @@ if (!argv.includes('--no-wiring')) {
     await wiring('beit_sahwan_outskirts', '', 'rl-ground'),
     await wiring('beit_sahwan_outskirts', '&antitile=0', 'rl-ground'),
     await wiring('ein_qasab', '&antitile', 'rl-ground-wet-antitile'),
+    await wiring('beit_sahwan_outskirts', '&terrain2', 'rl-ground-t2'),
+    await wiring('beit_sahwan_outskirts', '&terrain2=0', 'rl-ground'),
+    // A rain map refuses `&terrain2` (a warning, not an error): the wet program, unchanged.
+    await wiring('ein_qasab', '&terrain2', 'rl-ground-wet'),
   ];
+}
+
+// -- terrain2 (`--t2`): today against the CC0 ground with height, two pages per map ---------------------------------------------
+if (argv.includes('--t2')) {
+  type AtT2 = { apply(c: string): void; time(n: number): number; setView(z: number): void; hideHud(): void; draw(): void; facts(): Record<string, unknown> };
+  const at = (p: Page) => (fn: (a: AtT2, arg: unknown) => unknown, x?: unknown) =>
+    p.evaluate(([src, a]) => new Function('a', 'x', `return (${src})(a, x)`)((window as unknown as { __at: AtT2 }).__at, a), [fn.toString(), x] as const);
+  const t2Report: Record<string, unknown> = {};
+  const maps = [...new Set([...TIME_MAPS, ...SHEET_MAPS])];
+  for (const mapId of maps) {
+    const A = await boot(mapId, '');
+    const B = await boot(mapId, '&terrain2');
+    await install(A.page);
+    await install(B.page);
+    const fa = (await at(A.page)((a) => a.facts())) as Record<string, unknown>;
+    const fb = (await at(B.page)((a) => a.facts())) as Record<string, unknown>;
+    console.log(`[t2 facts] ${mapId} today: ${JSON.stringify(fa)}`);
+    console.log(`[t2 facts] ${mapId} terrain2: ${JSON.stringify(fb)}`);
+    if (!String(fb.key).includes('rl-ground-t2')) await fail(`${mapId}: the &terrain2 page drew program ...${String(fb.key)}`, 1);
+    if (String(fa.key).includes('-t2')) await fail(`${mapId}: the plain page drew a terrain2 program`, 1);
+    if (B.errors.length > 0) await fail(`${mapId}: the &terrain2 page logged ${B.errors.length} console error(s): ${B.errors[0]}`, 1);
+    const row: Record<string, unknown> = { today: fa, terrain2: fb };
+    if (TIME_MAPS.includes(mapId)) {
+      for (const zoom of TIME_ZOOMS) {
+        for (const p of [A.page, B.page]) await at(p)((a, z) => a.setView(z as number), zoom);
+        const cells: Record<string, number[]> = { today: [], todayNoground: [], t2: [], t2Noground: [] };
+        for (let round = 0; round < ROUNDS; round++) {
+          const order: Array<[Page, string, string]> = [
+            [A.page, 'asis', 'today'],
+            [B.page, 'asis', 't2'],
+            [A.page, 'asisNoground', 'todayNoground'],
+            [B.page, 'asisNoground', 't2Noground'],
+          ];
+          if (round % 2 === 1) order.reverse();
+          for (const [p, cfg, cell] of order) {
+            const ms = (await at(p)((a, x) => {
+              const [c, n] = x as [string, number];
+              a.apply(c);
+              return a.time(n);
+            }, [cfg, FRAMES])) as number;
+            (cells[cell] as number[]).push(ms);
+          }
+        }
+        for (const p of [A.page, B.page]) await at(p)((a) => a.apply('asis'));
+        const m = Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, median(v)]));
+        const delta = median(cells.t2.map((v, i) => v - (cells.today[i] as number)));
+        const gToday = median(cells.today.map((v, i) => v - (cells.todayNoground[i] as number)));
+        const gT2 = median(cells.t2.map((v, i) => v - (cells.t2Noground[i] as number)));
+        console.log(`[t2 time] ${mapId} z${zoom}: frame today ${m.today.toFixed(2)} ms, terrain2 ${m.t2.toFixed(2)} ms | ground pass today ${gToday.toFixed(2)} ms, terrain2 ${gT2.toFixed(2)} ms | delta (paired) ${delta >= 0 ? '+' : ''}${delta.toFixed(2)} ms | load ${os.loadavg()[0].toFixed(2)}`);
+        row[`z${zoom}`] = { medians: m, delta, groundToday: gToday, groundT2: gT2, rounds: cells };
+      }
+    }
+    if (SHEET_MAPS.includes(mapId)) {
+      const shots: Array<{ zoom: number; today: string; t2: string }> = [];
+      for (const p of [A.page, B.page]) {
+        await at(p)((a, keep) => {
+          a.hideHud();
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          if (!keep) (window as any).__lions.renderer.setDebugLayerVisible('fog', false);
+        }, KEEP_FOG);
+      }
+      for (const zoom of ZOOMS) {
+        const pair: Record<string, string> = {};
+        for (const [p, tag] of [[A.page, 'today'], [B.page, 't2']] as const) {
+          await at(p)((a, z) => {
+            a.setView(z as number);
+            a.apply('asis');
+            a.draw();
+          }, zoom);
+          const file = path.join(out, `${mapId}-z${zoom}-${tag}.png`);
+          await p.locator('canvas').first().screenshot({ path: file });
+          pair[tag] = file;
+        }
+        const d = diffPng(pair.today as string, pair.t2 as string);
+        console.log(`[t2 shot] ${mapId} z${zoom}: today vs terrain2 ${d.px} px (mean ${d.mean.toFixed(3)})`);
+        shots.push({ zoom, today: pair.today as string, t2: pair.t2 as string });
+      }
+      const img = (f: string): string => `data:image/png;base64,${readFileSync(f).toString('base64')}`;
+      const html = `<!doctype html><html><body style="margin:0;font:16px sans-serif">
+<h3 style="margin:8px">${mapId}: today (left) vs &amp;terrain2 (right: CC0 tiles with height, height-aware blend, dry-soil patches, hex tiling). Legacy WebGL2 on ANGLE/Metal, preset high, DPR ${DPR}, frozen frames, HUD ${KEEP_FOG ? '' : 'and fog of war '}hidden.</h3>
+${shots.map((r) => `<div style="display:flex;gap:6px;margin:6px"><figure style="margin:0"><figcaption>zoom ${r.zoom}, today</figcaption><img width="720" src="${img(r.today)}"></figure><figure style="margin:0"><figcaption>zoom ${r.zoom}, terrain2</figcaption><img width="720" src="${img(r.t2)}"></figure></div>`).join('\n')}
+</body></html>`;
+      // music-off: exempt -- a static sheet page set from a string (`setContent`), never the game, so it has no audio to seed.
+      const sheet = await browser.newPage({ viewport: { width: 1460, height: 400 }, deviceScaleFactor: 2 });
+      await sheet.setContent(html, { waitUntil: 'load' });
+      const file = path.join(out, `sheet-t2-${mapId}.png`);
+      await sheet.screenshot({ path: file, fullPage: true });
+      await sheet.close();
+      console.log(`[t2 sheet] ${file}`);
+    }
+    t2Report[mapId] = row;
+    await A.page.close();
+    await B.page.close();
+  }
+  writeFileSync(path.join(out, 'terrain2.json'), JSON.stringify(t2Report, null, 2));
+  console.log(`[done] ${path.join(out, 'terrain2.json')}`);
+  await browser.close();
+  stop();
+  process.exit(0);
 }
 
 // -- Timing ----------------------------------------------------------------------------------------------------------------------

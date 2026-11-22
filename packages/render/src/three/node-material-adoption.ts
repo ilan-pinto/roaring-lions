@@ -77,7 +77,7 @@ export function legacyTwinSlot(m: THREE.Material): TwinSlot | null {
   }
   // `rl-ground`, and the wet programs `rl-ground-wet` / `rl-ground-wet-<id>` (`GroundMaterial.customProgramCacheKey`).
   // SPIKE (`&antitile`): `rl-ground-antitile` (and the wet keys with the suffix, which the prefix above already takes).
-  if (key === 'rl-ground' || key === 'rl-ground-antitile' || key.startsWith('rl-ground-wet')) return 'ground';
+  if (key === 'rl-ground' || key === 'rl-ground-antitile' || key === 'rl-ground-t2' || key.startsWith('rl-ground-wet')) return 'ground';
   if (FOLIAGE_KEYS.has(key)) return 'foliage';
   const segments = hookSegments(m);
   if (segments.length === 0) return null;

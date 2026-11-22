@@ -356,6 +356,7 @@ import {
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
+import { T2_ALBEDOS, type T2AlbedoId } from './terrain/terrain2';
 import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type HeightBlendRecord } from './terrain/height-blend-record';
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
 import { isDebugLayer, FX_FLAG_LAYERS, unknownDebugLayerMessage, type FxFlagLayer } from './debug-layers';
@@ -1848,20 +1849,28 @@ export class ThreeRenderer implements Renderer {
     // `groundTexturesSettled` open. Each only ever RESOLVES: a failed tile is
     // fail-soft here, and must be the same to anyone awaiting it.
     const settles: Promise<void>[] = [];
-    const load = (url: string | undefined, slot: GroundSlot, what: string): void => {
+    // SPIKE (`&terrain2`): the soil slot is not a `GroundSlot` (its uniforms exist only on a terrain2 ground); it is sampled
+    // wherever open ground is, so it is fetched when `sand` is.
+    const t2 = this.groundMat.terrain2;
+    const namesOf = (slot: GroundSlot | 'soil'): ReturnType<typeof slotUniforms> =>
+      slot === 'soil' ? { map: 'uSoil', strength: 'uSoilStrength', mean: 'uSoilMean', tiles: 'uSoilTiles' } : slotUniforms(slot);
+    const load = (url: string | undefined, slot: GroundSlot | 'soil', what: string): void => {
       if (!url) return;
-      if (!usedSlots.has(slot)) return;
+      if (!usedSlots.has(slot === 'soil' ? 'sand' : slot)) return;
       // The basename, with any query string or extension stripped: `BASE`
       // may be a full origin and a bundler may append a hash-free query.
       const id = (url.split('?')[0].split('/').pop() ?? '').replace(/\.[a-z0-9]+$/i, '');
-      if (!(id in GROUND_ALBEDOS)) {
+      const t2Row = t2 && id in T2_ALBEDOS ? T2_ALBEDOS[id as T2AlbedoId] : null;
+      if (!(id in GROUND_ALBEDOS) && t2Row === null) {
         console.warn(
           `[lions] ${what} texture ${url} is not in GROUND_ALBEDOS (terrain/mesh.ts), so its mean and repeat are unknown; drawing its flat palette tone`
         );
         return;
       }
-      const albedo = GROUND_ALBEDOS[id as GroundAlbedoId];
-      const u = slotUniforms(slot);
+      const albedo = t2Row ?? GROUND_ALBEDOS[id as GroundAlbedoId];
+      const meanOf = (): THREE.Vector3 =>
+        t2Row !== null ? new THREE.Vector3(t2Row.mean[0] / 255, t2Row.mean[1] / 255, t2Row.mean[2] / 255) : albedoMean(id as GroundAlbedoId);
+      const u = namesOf(slot);
       let settle = (): void => {};
       settles.push(
         new Promise<void>((resolve) => {
@@ -1872,7 +1881,7 @@ export class ThreeRenderer implements Renderer {
         url,
         (tex) => {
           this.groundMat.uniforms[u.map].value = prepareGroundTexture(tex);
-          this.groundMat.uniforms[u.mean].value = albedoMean(id as GroundAlbedoId);
+          this.groundMat.uniforms[u.mean].value = meanOf();
           this.groundMat.uniforms[u.tiles].value = albedo.tiles;
           // The image's own gain, not 1 -- see `GROUND_ALBEDOS`. It cannot
           // move the surface's average colour, only how hard its texture is
@@ -1893,7 +1902,7 @@ export class ThreeRenderer implements Renderer {
             setSkirtAlbedo(
               this.skirtMesh,
               this.groundMat.uniforms[u.map].value as THREE.Texture,
-              albedoMean(id as GroundAlbedoId),
+              meanOf(),
               albedo.tiles
             );
           }
@@ -1926,6 +1935,7 @@ export class ThreeRenderer implements Renderer {
     // already says so: a road tile adds 'knoll' to the set, so a road-only map
     // still fetches it.
     load(this.opts.knollTextureUrl, 'knoll', 'rocky knoll');
+    if (t2) load(this.opts.soilTextureUrl, 'soil', 'dry soil (terrain2)');
     this.groundTexturesPending = Promise.all(settles).then(() => undefined);
   }
 
@@ -3337,8 +3347,11 @@ export class ThreeRenderer implements Renderer {
     // GH-871 P4 T4 (R-1): the wet ground program is built under rain and
     // nowhere else; every other map builds today's `new GroundMaterial()`.
     // SPIKE (`&antitile`): the hex-tiled slot taps, only when the sandbox flag asked; absent builds exactly the options above.
+    // SPIKE (`&terrain2`): the CC0 ground with height, which implies the hex tiling.
     const groundOpts = opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {};
-    this.groundMat = new GroundMaterial(opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts);
+    this.groundMat = new GroundMaterial(
+      opts.terrain2 === true ? { ...groundOpts, terrain2: true } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
+    );
     if (opts.wind !== undefined) {
       const w = windHeading(opts.wind.side, opts.wind.skewDeg, opts.wind.strength);
       this.windU.strength.value = w.strength;
@@ -3611,6 +3624,8 @@ export class ThreeRenderer implements Renderer {
     // bleached shoulder is `limestone.2` and the ruts `limestone.6` on every
     // theme, resolved through `overlayColor` like the tints above.
     (this.groundMat.uniforms.uRoadTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.road));
+    // SPIKE (`&terrain2`): the soil's tone is the theme's `earth` palette tone.
+    if (this.groundMat.terrain2) (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
     (this.groundMat.uniforms.uShoulderTone.value as THREE.Vector3).fromArray(
       hexToLinear(this.overlayColor(SHOULDER_TONE_KEY))
     );
