@@ -1,11 +1,12 @@
 /**
  * GH-1680 C9 with the switch AS SHIPPED (`BRANCHES_OPEN` false): the branch-open settle does nothing. A row holding the
- * Lavi's firepower 3 with no pick reads, writes and journals exactly as before C9, and a row that somehow holds a pick is
- * not stripped by a settle against the closed (empty) table. `branch-settle.test.ts` flips the switch open.
+ * Lavi's firepower 3 with no pick reads, writes and journals exactly as before C9, and a row that holds a pick is not
+ * stripped by a settle against the closed (empty) table; since C10 it refuses every write instead (BRANCHES_OPEN is one-way,
+ * below). `branch-settle.test.ts` flips the switch open.
  */
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import { describe, expect, it } from 'vitest';
-import { settleRow, type BrigadeRow } from './credit';
+import { branchesOneWay, settleRow, type BrigadeRow } from './credit';
 import { handleAccount } from './routes';
 import { accountHarness, seedWalletMember } from './test-kit';
 
@@ -53,15 +54,13 @@ describe('the branch-open settle while BRANCHES_OPEN is false (GH-1680 C9)', () 
     expect(((await r.json()) as { credits: unknown }).credits).toMatchObject({ picks: {}, legacy: {}, revision: 1 });
   });
 
-  for (const picks of ['{}', '{"mbt_lavi":{"firepower":2}}']) {
-    it(`a write leaves the row byte for byte and journals no settle (stored picks ${picks})`, async () => {
-      const s = await setup(picks);
-      const before = await s.raw();
-      expect((await s.put()).status).toBe(200);
-      expect(await s.raw()).toEqual(before);
-      expect(await s.journal()).toEqual([{ kind: 'migrate', nonce: 'migrate' }]);
-    });
-  }
+  it('a write leaves a row with no pick byte for byte and journals no settle', async () => {
+    const s = await setup('{}');
+    const before = await s.raw();
+    expect((await s.put()).status).toBe(200);
+    expect(await s.raw()).toEqual(before);
+    expect(await s.journal()).toEqual([{ kind: 'migrate', nonce: 'migrate' }]);
+  });
 
   it('the branch routes are not registered: Switch and Return answer as any unknown route', async () => {
     const s = await setup('{}');
@@ -69,5 +68,40 @@ describe('the branch-open settle while BRANCHES_OPEN is false (GH-1680 C9)', () 
       const r = await s.h.call('POST', `/api/account/${path}`, { cookie: s.cookie, body: { op_id: op(), unitId: 'mbt_lavi', track: 'firepower' } });
       expect(r.status, path).toBe(404);
     }
+  });
+});
+
+/**
+ * BRANCHES_OPEN is ONE-WAY (the lead's ruling, 22 Nov): closing it after it opened is a rollback that needs its own design.
+ * Closed, a row holding a pick or a legacy marker can only have been written while it was open, so every write and guard of it
+ * refuses (`branchesOneWay`, in `credit.ts`, zero reads), the claim's included; reads still answer.
+ */
+describe('BRANCHES_OPEN is one-way: a row written while it was open refuses every write once it is closed (GH-1680 C10)', () => {
+  for (const [what, picks, legacy] of [['a pick', '{"mbt_lavi":{"firepower":2}}', '{}'], ['a legacy marker alone', '{}', '{"mbt_lavi":{"firepower":true}}']] as const) {
+    it(`${what}: a PUT, a coin Buy, a credit Buy and a claim answer 503 branches_closed and write nothing; GET state still answers`, async () => {
+      const s = await setup(picks);
+      if (legacy !== '{}') await s.h.db.prepare("UPDATE brigade_state SET legacy = ?1 WHERE member_id = 'm1'").bind(legacy).run();
+      const before = await s.raw();
+      const calls = {
+        put: () => s.put(),
+        coin: () => s.h.call('POST', '/api/account/spend', { cookie: s.cookie, body: { op_id: op(), item: 'unit', unitId: 'dozer_d9' } }),
+        credit: () => s.h.call('POST', '/api/account/credits/spend', { cookie: s.cookie, body: { op_id: op(), item: 'unit', unitId: 'recon_drone' } }),
+        claim: () => s.h.call('POST', '/api/account/claim', { cookie: s.cookie, body: { op_id: op(), device_id: op(), campaign: null, slots: [], wallet: {}, coupons: [] } }),
+      };
+      for (const [name, call] of Object.entries(calls)) {
+        const r = await call();
+        expect([name, r.status, await r.json()]).toEqual([name, 503, { error: 'branches_closed' }]);
+      }
+      expect(await s.raw()).toEqual(before);
+      expect(await s.journal()).toEqual([{ kind: 'migrate', nonce: 'migrate' }]);
+      expect((await s.h.call('GET', '/api/account/state', { cookie: s.cookie })).status).toBe(200);
+    });
+  }
+
+  it('open, the same row writes (the guard is the close alone)', () => {
+    const held = rowOf({ mbt_lavi: { firepower: 2 } });
+    expect(() => branchesOneWay(held, true)).not.toThrow();
+    expect(() => branchesOneWay(held, false)).toThrow();
+    expect(() => branchesOneWay(rowOf({}), false)).not.toThrow();
   });
 });

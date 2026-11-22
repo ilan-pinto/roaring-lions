@@ -664,6 +664,22 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   (`seedPreview`, pure, aligned with the wallet the claim read), so hole 3 holds across a claim: a device's branch-2 coin tier
   against a stored pick 1 is not carried (`credit-settle-branched.test.ts`).
 
+## BRANCHES_OPEN is one-way (the lead's ruling, 22 Nov)
+
+- **The ruling.** Once `BRANCHES_OPEN` (`packages/data/src/branches-open.ts`) has been opened in production, closing it is a
+  ROLLBACK that needs its own design, never a flip back. Treat a close as that, and do not reopen after one.
+- **Why.** While closed, `settleEntitlement` strips the coin wallet's branch while the `brigade_state` row keeps its pick. On
+  reopen the wallet comes back as branch 1 with a legacy marker while the row can still hold pick 2: hole 3 (the account
+  pick equals the wallet branch) breaks, and the marker offers a SECOND free Switch, never journalled (the `'branches'`
+  nonce is spent once). It cannot mint credits: a Return refunds `fork.price` against a tier bought at that price.
+- **The guard** (`branchesOneWay`, `account/credit.ts`; GH-1680 C10). It reads nothing: while `BRANCHES_OPEN` is false, a row
+  holding any pick or legacy marker can only have been written while it was open (closed, the branched table is empty, so
+  no route, migrate or settle writes one). Every write through the one writer (`creditWrite`) and every guard of such a row
+  (`revisionGuard`, so `brigadeGuard`, the claim's guard and the coin Buy's too) refuses it with 503 `branches_closed` and a
+  `console.error` naming the member. Reads (`GET state`, the admin card) still answer. So a close stops exactly the members it
+  would misalign until the rollback is designed, and costs no query anywhere (the claim's pin does not move). Pinned in
+  `branch-settle-closed.test.ts`.
+
 ## Admin members page (GH-695)
 
 Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page is `/stats/members`; its routes sit under

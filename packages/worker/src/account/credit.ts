@@ -24,10 +24,23 @@
  * (a coin Buy of the other branch, a Switch offered on no marker) would read an unsettled tier; and because it adds NO
  * read anywhere (the claim's 48-of-50 query pin, `claim-budget.test.ts`, does not move: a batch is one query). Closed
  * (`BRANCHES_OPEN` false), `settleRow` answers the row unchanged and nothing here writes a pick.
+ *
+ * BRANCHES_OPEN IS ONE-WAY (the lead's ruling, 22 Nov, from the PR 1729 review). Once it has been opened in production,
+ * closing it is a ROLLBACK that needs its own design, never a flip back. What a close then a reopen does: while closed,
+ * `settleEntitlement` strips the coin wallet's branch while the `brigade_state` row keeps its pick; on reopen the wallet
+ * comes back as branch 1 with a marker while the row can still hold pick 2, which breaks hole 3 (the account pick equals
+ * the wallet branch), and the marker offers a SECOND free Switch, whose settle is never journalled (the `'branches'`
+ * nonce is spent once). It cannot mint credits (a Return refunds `fork.price` against a tier bought at that price).
+ * The guard (`branchesOneWay`, zero reads): while `BRANCHES_OPEN` is false, a row that holds any pick or legacy marker can
+ * only have been written while it was open (closed, the branched table is empty, so no route, migrate or settle writes
+ * one), so every write and every guard of such a row through this file REFUSES, 503 `branches_closed`, with a
+ * `console.error` naming the member: the members a close would misalign are exactly the ones it stops, and nothing
+ * proceeds on their rows until the rollback is designed. Reads (`GET state`, the admin card) still answer.
  */
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import { settleAccountPicks, shippedBranched, type BranchedTable, type CreditsView, type LegacyMap, type PicksMap } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
+import { OpReject } from './op';
 
 /** The kinds `credit_journal`'s CHECK allows (`reset`: the lead's ruling on Q1). */
 export type CreditKind = 'grant' | 'spend' | 'refund' | 'migrate' | 'admin' | 'reset';
@@ -73,6 +86,18 @@ export function settleRow(row: BrigadeRow, open: boolean = BRANCHES_OPEN, branch
   const s = settleAccountPicks(row.upgrades, row.picks, row.legacy, branched);
   if (sorted(s.picks) === sorted(row.picks) && sorted(s.legacy) === sorted(row.legacy)) return row;
   return { ...row, picks: s.picks, legacy: s.legacy, branchSettle: { from: { picks: row.picks, legacy: row.legacy } } };
+}
+
+/**
+ * The one-way guard (above). THROWS `OpReject(503, branches_closed)` when `BRANCHES_OPEN` is false and the row read holds a
+ * pick or a legacy marker, i.e. it was written while branching was open. No read: the row is the caller's. `open` is for tests.
+ */
+export function branchesOneWay(read: BrigadeRow, open: boolean = BRANCHES_OPEN): void {
+  if (open) return;
+  const holds = (m: Record<string, Record<string, unknown>>): boolean => Object.values(m).some((t) => Object.keys(t).length > 0);
+  if (!holds(read.picks) && !holds(read.legacy)) return;
+  console.error('BRANCHES_OPEN is false, but this credits row was written while it was open: closing it is a rollback that needs its own design (GH-1680)', read.memberId);
+  throw new OpReject(503, { error: 'branches_closed' });
 }
 
 /** The settle's journal row: delta 0, so the balance invariant needs nothing; a second one is ignored by the UNIQUE. */
@@ -198,6 +223,7 @@ export function creditWrite(
   now: number,
 ): D1Stmt[] {
   const fresh = 'row' in before;
+  if (!('row' in before)) branchesOneWay(before);
   const from = fresh ? 0 : before.balance;
   const balance = after.balance;
   if (!Number.isInteger(balance)) throw new Error('creditWrite: balance is not an integer');
@@ -265,6 +291,7 @@ export function brigadeGuard(db: D1Like, memberId: string, read: BrigadeRow | nu
  * the next credits write). `brigadeGuard` is this for a settled row.
  */
 export function revisionGuard(db: D1Like, memberId: string, read: BrigadeRow | null): D1Stmt {
+  if (read !== null) branchesOneWay(read);
   if (read === null) return db.prepare('UPDATE brigade_state SET balance = -1 WHERE member_id = ?1').bind(memberId);
   return db.prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END WHERE member_id = ?1').bind(memberId, read.revision);
 }
