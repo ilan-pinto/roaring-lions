@@ -2,7 +2,7 @@
   "unit": "mortar_team",
   "variant": "team",
   "source": "assets/meshes/mortar_team.glb",
-  "source_sha256": "3b5b02412c10df3837ea45b1c67b085bf684f4eaf12352013b8c1163d443b421",
+  "source_sha256": "00a613a5ba81a7dbe708a04d2b66c1d42fefd812a91458c2245d24f080338639",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,8 +11,8 @@
     0.88
   ],
   "ndc_box": [
-    0.1144,
-    0.8856,
+    0.1077,
+    0.8923,
     0.06,
     0.94
   ],

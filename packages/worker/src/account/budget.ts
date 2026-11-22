@@ -54,20 +54,28 @@ export async function budgetedOp(ctx: AccountCtx, s: OpSpec, build: () => Promis
   if (s.extra !== undefined && !(await s.extra.check(db))) return { status: 429, body: { error: 'limit' } };
   if (!(await opBudget(db, s.memberId, ctx.now))) return { status: 429, body: { error: 'limit' } };
   if (s.extra !== undefined && !(await s.extra.bump(db))) return { status: 429, body: { error: 'limit' } };
+  // The claim's query budget (`claim-budget.test.ts`): the revisions read after a lost race is the next try's `seen`, never
+  // read twice back to back (only `withOp`'s stored-answer read runs between them, and it moves no revision). A tripped
+  // slot guard re-reads, as the re-run does.
+  let seen = await revisions(db, s.memberId);
   for (let attempt = 0; attempt < CAS_TRIES; attempt++) {
-    const seen = await revisions(db, s.memberId);
     try {
       return await withOp(db, s.memberId, s.opId, s.kind, ctx.now, build);
     } catch (err) {
       if (err instanceof OpReject) return { status: err.status, body: err.body };
       if (isDeviceCapFailure(err)) return { status: 409, body: { error: s.deviceCapError ?? 'cap' } };
-      if (isCapFailure(err) && s.retryOnCap === true) continue;
+      if (isCapFailure(err) && s.retryOnCap === true) {
+        seen = await revisions(db, s.memberId);
+        continue;
+      }
       if (isCapFailure(err)) return { status: 409, body: { error: s.capError ?? 'cap' } };
       if (!isCasFailure(err)) throw err;
-      if ((await revisions(db, s.memberId)) === seen) {
+      const after = await revisions(db, s.memberId);
+      if (after === seen) {
         console.error('account op failed a CHECK with no revision moved', s.kind, err);
         return { status: 500, body: { error: 'server' } };
       }
+      seen = after;
     }
   }
   return { status: 409, body: { error: 'busy' } };

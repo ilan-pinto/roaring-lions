@@ -1,14 +1,29 @@
 /**
  * The wire contract of the account routes (GH-1075 A2): types only, imported by the app's
  * account client and by the Worker's routes, so the two cannot drift. Every write body carries
- * `op_id` (a UUID, `validOpId`). `toCoinAsk` is the one converter to `stores.ts`'s `CoinAsk`.
+ * `op_id` (a UUID, `validOpId`). `toCoinAsk` is the one converter to `stores.ts`'s `CoinAsk`; `creditFacts` the one from
+ * `@lions/sim`'s `CreditInput` to a victory's `credit` (GH-1680 C0).
  */
 import type { BranchPick } from './branches';
 import type { CoinAsk } from './stores';
 import type { BrigadeAccount } from './brigade';
 import type { SaveSlot } from './slot';
 import type { EarnRecord, RoarReceipt, RoarWallet } from './wallet';
-import type { LedgerData } from '@lions/sim';
+import type { CreditInput, LedgerData } from '@lions/sim';
+
+/**
+ * GH-1680 C0: the credit facts a member's victory carries, client-reported at the same trust as `stars`: the carrying
+ * secondaries completed, the starting force fielded and lost, and the run's Conduct (0..100). Integers. The Worker
+ * checks their shape and otherwise IGNORES them until C3 pays credits from them; an older client sends none.
+ */
+export interface CreditFacts { carrying: number; fielded: number; lost: number; roe: number }
+/** The one converter (GH-1680 C0): the facts are the very `CreditInput` the app handed `creditsFor`, renamed, never recomputed. */
+export const creditFacts = (i: Pick<CreditInput, 'carryingComplete' | 'fielded' | 'lost' | 'roe'>): CreditFacts => ({
+  carrying: i.carryingComplete,
+  fielded: i.fielded,
+  lost: i.lost,
+  roe: i.roe,
+});
 
 export interface WalletView { free: number; paid: 0; entitlements: RoarWallet['entitlements']; earn: EarnRecord; receipts: RoarReceipt[]; revision: number }
 export interface CampaignBody { ledger: LedgerData; brigade: BrigadeAccount; tutorialDone: boolean }
@@ -90,7 +105,8 @@ export type CoinWhat =
   | { kind: 'earn'; source: string; missionId?: string }
   | { kind: 'move' }
   | { kind: 'unit'; unitId: string; moved: boolean }
-  | { kind: 'tier'; unitId: string; track: string; tier: number; moved: boolean }
+  /** `refund` (GH-1384, Q4): a Return of a legacy tier 3, journalled as a `tier` row with a positive delta. Absent on a purchase. */
+  | { kind: 'tier'; unitId: string; track: string; tier: number; moved: boolean; refund?: true }
   | { kind: 'coupon' }
   | { kind: 'reset' }
   | { kind: 'team'; note?: string }
