@@ -21,7 +21,7 @@ You command a Kedem Defence Forces battalion in the fictional land of Kedem, ins
 
 **Restraint is a score.** Every mission has rules of engagement. Fire into a protected building or a flagged street and your Conduct score pays for it. The unit that wins the fight is not always the one you can afford to use.
 
-**A campaign of short missions.** Forty missions across the Kedem towns, almost all designed for five to seven minutes. The units you keep and the credits you earn carry on to the next mission.
+**A campaign of short missions.** Forty-one missions across the Kedem towns, almost all designed for five to seven minutes. The units you keep and the credits you earn carry on to the next mission.
 
 **Tools for a real operation.**
 - Smoke, mortar barrages, drone sweeps and precision strikes, paid for with intelligence you earn by doing the job.
@@ -31,7 +31,7 @@ You command a Kedem Defence Forces battalion in the fictional land of Kedem, ins
 
 **Your brigade.** Earn credits in the campaign, upgrade your units and look them over in the garage. Brigade credits are earned and never sold.
 
-**Beyond the campaign.** Walk any of the 48 maps in free play with a full task force. Play a friend with a room code, KDF against Sarim, or play the computer.
+**Beyond the campaign.** Walk any of the 49 maps in free play with a full task force. Play a friend with a room code, KDF against Sarim, or play the computer.
 
 **Yours to set up.** Remappable keys, colour-vision modes, adjustable text and interface size, reduced motion, three quality presets, and a save you can resume in the middle of a mission.
 
@@ -40,11 +40,11 @@ You command a Kedem Defence Forces battalion in the fictional land of Kedem, ins
 ## Key features
 - A realistic combat model: armour facing, cover, line of sight, height and suppression
 - Rules of engagement and a Conduct score that make restraint part of winning
-- A campaign of forty short missions in the fictional land of Kedem
+- A campaign of forty-one short missions in the fictional land of Kedem
 - Smoke, mortar, drone and precision fire support, garrisons, tunnels, wounded and civilians
 - More than 40 unit types, from rifle squads to tanks and helicopters
 - A persistent brigade with credits, upgrades and a garage
-- Free play on 48 maps, friend matches with a room code, and a match against the computer
+- Free play on 49 maps, friend matches with a room code, and a match against the computer
 - Accessibility options: remappable keys, colour-vision modes, text size, reduced motion
 - Free to play, with Roar coins for new units and upgrade tiers
 

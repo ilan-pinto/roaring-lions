@@ -116,16 +116,17 @@ const READINGS = IDS.map(read);
 const byId = new Map(READINGS.map((r) => [r.id, r]));
 
 describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
-  it('walks all 40 missions and the same 362 side-0 ground bodies as the S0 census, with 74 pairs before', () => {
+  it('walks all 41 missions and the same 367 side-0 ground bodies as the S0 census, with 74 pairs before', () => {
     // Literals, so a walk that silently lost a mission or a body cannot pass: S0's census (GH-1360, 15 Nov) read 271
     // ground bodies and 70 overlapping pairs for side 0 across the first 30 starts. Was 30 missions / 271 / 70 / 292 laid. The five Qasr Liwan
     // missions (GH-1438) add 44 ground bodies (315), 4 overlapping pairs before (74: II 2, III 1, IV 1) and 46 laid bodies with their aircraft (338). Bir Tarsha I, II, III and V (GH-1438) add 29 ground bodies (344), no overlapping pair before (74) and 29 laid bodies (367). Bir Tarsha IV (GH-1438) adds 18 ground bodies (362), no overlapping pair before (74) and 18 laid bodies (385).
-    expect(IDS.length).toBe(40);
-    expect(READINGS.reduce((n, r) => n + r.after.length, 0)).toBe(362);
-    expect(READINGS.reduce((n, r) => n + r.before.length, 0)).toBe(362);
+    // Khan Rafid IV (the five-body assembly: two rifle squads, the breach team, the sniper team and the medics) adds 5 ground bodies (367), no overlapping pair before (74) and 5 laid bodies (390).
+    expect(IDS.length).toBe(41);
+    expect(READINGS.reduce((n, r) => n + r.after.length, 0)).toBe(367);
+    expect(READINGS.reduce((n, r) => n + r.before.length, 0)).toBe(367);
     expect(READINGS.reduce((n, r) => n + overlaps(r.before).length, 0)).toBe(74);
     // Every laid body: the census's ground bodies plus the force's aircraft.
-    expect(READINGS.reduce((n, r) => n + r.placements.length, 0)).toBe(385);
+    expect(READINGS.reduce((n, r) => n + r.placements.length, 0)).toBe(390);
   });
 
   it('every mission declares start_layout, and every assembly a start_front', () => {
@@ -203,7 +204,7 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
       sum += d;
       n++;
     }
-    expect(n).toBe(385);
+    expect(n).toBe(390);
     expect(sum / n).toBeLessThan(MAX_MEAN_MOVE_TILES);
   });
 
@@ -215,7 +216,7 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
     }
   });
 
-  it('every authored front is the enemy-centroid derivation (D2), and eleven missions\' derivations disagree', () => {
+  it('every authored front is the enemy-centroid derivation (D2), and twelve missions\' derivations disagree', () => {
     for (const r of READINGS) {
       if (r.mission.start_front === undefined) continue;
       expect(r.mission.start_front, r.id).toBe(r.derived.chosen);
@@ -229,6 +230,7 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
       'bir_tarsha_1_recon',
       'bir_tarsha_3_clearance',
       'ein_qasab_1_recon',
+      'khan_rafid_4_clearance',
       'qasr_liwan_1_recon',
       'qasr_liwan_3_buildup',
       'qasr_liwan_5_subterranean',

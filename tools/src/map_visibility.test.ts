@@ -38,7 +38,7 @@ describe('map visibility (GH-416)', async () => {
   it('measures every campaign map, and every one has a real fight to measure', () => {
     // 29 maps carry the 29 campaign missions (world.json). An instrument that found no fight
     // tiles would pass every map vacuously, so each must have a few hundred.
-    expect(maps.size).toBe(39); // Was 34: Bir Tarsha I, II, III and V (IV is the fifth)
+    expect(maps.size).toBe(40); // Was 39 before Khan Rafid IV; was 34: Bir Tarsha I, II, III and V (IV is the fifth)
     for (const [id, r] of results) expect(r.fightTiles, id).toBeGreaterThan(300);
   });
 
