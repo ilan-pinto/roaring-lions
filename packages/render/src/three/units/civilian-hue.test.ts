@@ -5,6 +5,8 @@
  * clone carry, and its node twin. Falsifications, run by hand and listed in the commit message:
  *  - luma: change a luma weight in `civilianHueOps` -> the preservation spec goes red;
  *  - span: widen a `CLOTH` step past 25 degrees -> the bounds spec goes red;
+ *  - fade: set `HUE_FADE.y0/y1` huge (or the chroma smoothstep to 1) so w is always 1 -> the pale-texel spec goes red;
+ *  - gamut: put the per-channel `max(.,0)` back in place of the desaturate -> the saturated-luma spec goes red;
  *  - hook: drop `carryCivilianHue` from `beginMeshDeathFade` -> the fade spec goes red.
  */
 import { describe, expect, it } from 'vitest';
@@ -22,6 +24,7 @@ import {
   hueAngleDeg,
   hueChroma,
   hueLuma,
+  HUE_FADE,
   patchCivilianHue,
   shiftRgb,
 } from './civilian-hue';
@@ -174,5 +177,118 @@ describe('the node twin: the segment is a unit hook with a term, read per drawn 
     const frag = mainOf(compile(d, mesh, twin).fragment);
     expect(frag).toContain('rlUnitColorHue');
     expect(frag).toContain('uCivHue');
+  });
+});
+
+/** CIELAB (D65) of a LINEAR rgb, for a ΔE76 reading of how far a texel moved. */
+function lab(rgb: readonly [number, number, number]): [number, number, number] {
+  const [r, g, b] = rgb;
+  const xyz = [
+    0.4124 * r + 0.3576 * g + 0.1805 * b,
+    0.2126 * r + 0.7152 * g + 0.0722 * b,
+    0.0193 * r + 0.1192 * g + 0.9505 * b,
+  ];
+  const wp = [0.95047, 1, 1.08883];
+  const f = (t: number): number => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
+  const [fx, fy, fz] = xyz.map((v, k) => f(v / wp[k]));
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+const deltaE = (p: readonly [number, number, number], q: readonly [number, number, number]): number => {
+  const a = lab(p);
+  const b = lab(q);
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+};
+
+/** The pale cream of the ruling (a hat or scarf, linear). */
+const CREAM: [number, number, number] = [0.75, 0.7, 0.55];
+/** The bound: a pale texel at the WORST step (+25 degrees, x1.25) moves by no more than this ΔE76. */
+const PALE_MAX_DELTA_E = 0.5;
+
+describe('the fade: pale and near-neutral texels are barely shifted, mid-tone cloth keeps the full effect', () => {
+  const worst = civilianHueAB('uniform', 4 - 0); // +25 deg, x0.75: the table's far hue end
+  const gain = { a: 1.25 * Math.cos((25 * Math.PI) / 180), b: 1.25 * Math.sin((25 * Math.PI) / 180) }; // +25 deg AND x1.25 (the ruling's corner)
+
+  it('a cream texel at +25 degrees and x1.25 moves by no more than the bound (and without the fade it moved far more)', () => {
+    const moved = deltaE(CREAM, shiftRgb(CREAM, gain.a, gain.b));
+    expect(moved).toBeLessThanOrEqual(PALE_MAX_DELTA_E);
+    for (const sgn of [1, -1]) expect(deltaE(CREAM, shiftRgb(CREAM, gain.a, sgn * gain.b))).toBeLessThanOrEqual(PALE_MAX_DELTA_E);
+    expect(deltaE(CREAM, shiftRgb(CREAM, worst.a, worst.b))).toBeLessThanOrEqual(PALE_MAX_DELTA_E);
+    // The same cream with the fade switched off (the pre-ruling maths) is the control: it must be well above the bound.
+    const ii = 0.596 * CREAM[0] - 0.274 * CREAM[1] - 0.322 * CREAM[2];
+    const qq = 0.211 * CREAM[0] - 0.523 * CREAM[1] + 0.312 * CREAM[2];
+    const y = hueLuma(CREAM);
+    const i2 = gain.a * ii - gain.b * qq;
+    const q2 = gain.b * ii + gain.a * qq;
+    const unfaded: [number, number, number] = [y + 0.95617069 * i2 + 0.62143257 * q2, y - 0.2726886 * i2 - 0.64681324 * q2, y - 1.10374408 * i2 + 1.70062309 * q2];
+    expect(deltaE(CREAM, unfaded)).toBeGreaterThan(3 * PALE_MAX_DELTA_E);
+  });
+
+  it('a near-neutral grey and a white are left alone, at any step', () => {
+    for (const c of [[0.5, 0.5, 0.5], [0.9, 0.9, 0.9], [0.3, 0.301, 0.299]] as Array<[number, number, number]>) {
+      for (const k of [0, 1, 3, 4]) {
+        const { a, b } = civilianHueAB('uniform', k);
+        expect(deltaE(c, shiftRgb(c, a, b)), `${c} step ${k}`).toBeLessThan(0.5);
+      }
+    }
+  });
+
+  it('mid-tone cloth still reaches the full +-25 degrees and the full chroma gain', () => {
+    for (const c of BAKES.slice(0, 4)) {
+      expect(HUE_FADE.y0).toBeGreaterThan(hueLuma(c));
+      const hi = shiftRgb(c, gain.a, gain.b);
+      expect(wrap(hueAngleDeg(hi) - hueAngleDeg(c))).toBeCloseTo(25, 0);
+      expect(hueChroma(hi) / hueChroma(c)).toBeCloseTo(1.25, 1);
+      const lo = shiftRgb(c, gain.a, -gain.b);
+      expect(wrap(hueAngleDeg(lo) - hueAngleDeg(c))).toBeCloseTo(-25, 0);
+    }
+  });
+
+  it('a saturated texel that would clip keeps its luma (desaturated toward Y, not clipped per channel)', () => {
+    const sat: [number, number, number] = [0.9, 0.02, 0.02];
+    const { a, b } = civilianHueAB('uniform', 0);
+    const out = shiftRgb(sat, a, b);
+    expect(Math.min(...out)).toBeGreaterThanOrEqual(0);
+    expect(hueLuma(out)).toBeCloseTo(hueLuma(sat), 4);
+  });
+});
+
+describe('GLSL and node maths agree: the spliced GLSL text, evaluated, equals civilianHueOps on a grid', () => {
+  const spliced = patchCivilianHue("void main() {\n#include <map_fragment>\n}");
+  const body = spliced.slice(spliced.indexOf("#include <map_fragment>\n{") + "#include <map_fragment>\n{".length, spliced.lastIndexOf("}\n}"));
+  const make = new Function(
+    'rgb',
+    'uCivHue',
+    `const smoothstep=(e0,e1,x)=>{const t=Math.min(1,Math.max(0,(x-e0)/(e1-e0)));return t*t*(3-2*t);};
+     const mix=(a,b,t)=>a+(b-a)*t;
+     const vec3=(x,y=x,z=x)=>[x,y,z]; const vec2=(x,y)=>[x,y];
+     const dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+     const length=(v)=>Math.hypot(...v);
+     const min=Math.min;
+     const max=(p,q)=>Array.isArray(p)?p.map((v,i)=>Math.max(v,q[i])):Math.max(p,q);
+     const diffuseColor={rgb};
+     ${body.replace(/\bfloat /g, 'const ')}
+     return diffuseColor.rgb;`
+  ) as (rgb: number[], u: { x: number; y: number }) => number[];
+
+  it('the extracted GLSL is the whole block (guards the extraction itself)', () => {
+    expect(body).toContain('rlK');
+    expect(body).toContain('diffuseColor.rgb =');
+  });
+
+  it('matches on a grid of 7^3 colours (pale, mid, saturated, grey, dark) at every step of both bands', () => {
+    const levels = [0.0, 0.02, 0.15, 0.33, 0.55, 0.75, 1.0];
+    let n = 0;
+    for (const r of levels) for (const g of levels) for (const b of levels) {
+      for (const role of ['uniform', 'face']) {
+        for (let k = 0; k < CIVILIAN_HUE_STEPS; k++) {
+          const ab = civilianHueAB(role, k);
+          const want = shiftRgb([r, g, b], ab.a, ab.b);
+          const got = make([r, g, b], { x: ab.a, y: ab.b });
+          for (let c = 0; c < 3; c++) expect(got[c], `${[r, g, b]} ${role} ${k} got=${got} want=${want}`).toBeCloseTo(want[c], 6);
+          n++;
+        }
+      }
+    }
+    expect(n).toBe(7 * 7 * 7 * 2 * CIVILIAN_HUE_STEPS);
   });
 });
