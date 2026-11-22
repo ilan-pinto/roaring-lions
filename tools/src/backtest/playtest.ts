@@ -52,6 +52,7 @@ import { challengePlanLabel } from './challenge-reading';
 import { EIN_QASAB_PLANS } from './plans/ein_qasab';
 import { QASR_LIWAN_PLANS } from './plans/qasr_liwan';
 import { BIR_TARSHA_PLANS } from './plans/bir_tarsha';
+import { JURF_NADI_PLANS } from './plans/jurf_nadi';
 import { playOrderOf } from './play-order';
 import { telMarum3Plan } from './plans/tel_marum';
 import { uz2Plan } from './plans/umm_zeitoun';
@@ -597,6 +598,27 @@ passiveAcrossSeeds('bir_tarsha_4_clearance', 'bir_tarsha_4_clearance (no orders)
 const btLed4 = { ...btLed3, ...bt4 };
 run('bir_tarsha_5_subterranean', BIR_TARSHA_PLANS.bir_tarsha_5_subterranean, btLed4, 'victory', 'bir_tarsha_5_subterranean', 3);
 passiveAcrossSeeds('bir_tarsha_5_subterranean', 'bir_tarsha_5_subterranean (no orders)', 'defeat', btLed4);
+
+// --- Marj: Jurf Nadi, The Long Ground Act IV town 1 (GH-1438) ---------------------------------------------------------
+//
+// Four missions, one ledger, run on the app's persistent merge like Bir Tarsha. Plans: `plans/jurf_nadi.ts`. The town starts on a bare `{}`.
+//
+// - I: a failable primary (`residents_out`, 300 s) and a `abduct` at 120 s that the plan breaks. The passive control loses on that clock
+//   (`objective:residents_out`) with nobody evacuated and the six taken (`jurf_nadi_doctrine.test.ts` asserts the zero).
+// - II: `residents_through` (300 s) is the failable one; the control holds nothing and walks nobody.
+// - III: `bring_the_workshop_down` (330 s) and a ceiling of 10; the control loses on the workshop clock.
+// - IV: the two works (360 s). The control loses on those clocks.
+const jn1 = run('jurf_nadi_1_recon', JURF_NADI_PLANS.jurf_nadi_1_recon, {}, 'victory', 'jurf_nadi_1_recon', 3);
+passiveAcrossSeeds('jurf_nadi_1_recon', 'jurf_nadi_1_recon (no orders)', 'defeat');
+const jnLed1 = { ...jn1 };
+const jn2 = run('jurf_nadi_2_foothold', JURF_NADI_PLANS.jurf_nadi_2_foothold, jnLed1, 'victory', 'jurf_nadi_2_foothold');
+passiveAcrossSeeds('jurf_nadi_2_foothold', 'jurf_nadi_2_foothold (no orders)', 'defeat', jnLed1);
+const jnLed2 = { ...jnLed1, ...jn2 };
+const jn3 = run('jurf_nadi_3_clearance', JURF_NADI_PLANS.jurf_nadi_3_clearance, jnLed2, 'victory', 'jurf_nadi_3_clearance');
+passiveAcrossSeeds('jurf_nadi_3_clearance', 'jurf_nadi_3_clearance (no orders)', 'defeat', jnLed2);
+const jnLed3 = { ...jnLed2, ...jn3 };
+run('jurf_nadi_4_subterranean', JURF_NADI_PLANS.jurf_nadi_4_subterranean, jnLed3, 'victory', 'jurf_nadi_4_subterranean');
+passiveAcrossSeeds('jurf_nadi_4_subterranean', 'jurf_nadi_4_subterranean (no orders)', 'defeat', jnLed3);
 
 // --- Beit Sahwan IV: Subterranean --------------------------------------------
 
@@ -4111,7 +4133,9 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // 2026-11-17, GH-1438 (Bir Tarsha, The Long Ground town 2; I, II, III and V, IV follows): 8093 -> 8927, +834, read off the printed per-mission credits of a playtest on the branch
 // (I 225, II 169, III 195, V 245 on seed 424242). Was 8093.
 // Bir Tarsha IV (GH-1438, part 3): 8927 -> 9242, +315 (IV 305 on seed 424242, 2 stars; V 245 -> 255 now that IV precedes it in the ledger; the others unchanged). Was 8927.
-const LADDER_CREDITS = 9242;
+// 2026-11-22, GH-1438 (Jurf Nadi, Act IV town 1): 9242 -> 9996, +754, read off the printed per-mission credits of a playtest on the branch (I 225, II 174, III 170, IV 185 on seed 424242).
+// Was 9242. The credit ladder is over 43 missions now (was 39). Nothing older moved.
+const LADDER_CREDITS = 9996;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4128,7 +4152,8 @@ for (const missionId of missionOrder) ladderStars += missionStars.get(missionId)
 // 2026-11-15, GH-1438 (Qasr Liwan): 68 -> 80, +12. Was 68. Qasr Liwan I and III reach three stars (their carrying secondaries), II, IV and V two.
 // Bir Tarsha I, II, III and V (GH-1438) add 10 stars (3, 2, 2, 3): 80 -> 90. Was 80.
 // Bir Tarsha IV (GH-1438, part 3) adds 2 stars: 90 -> 92. Was 90.
-const LADDER_STARS = 92;
+// Jurf Nadi I, II, III and IV (GH-1438) add 9 stars (3, 2, 2, 2): 92 -> 101. Was 92.
+const LADDER_STARS = 101;
 console.log(`star ladder: ${ladderStars} over ${missionOrder.length} missions`);
 if (ladderStars !== LADDER_STARS) {
   console.error(`star ladder: FAILED — expected ${LADDER_STARS}, got ${ladderStars}`);

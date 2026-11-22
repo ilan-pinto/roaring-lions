@@ -36,7 +36,7 @@ describe('map distinctness', () => {
   it('the named exceptions are needed, real and closed: each excused pair is still alike, each id is a campaign mission, and only those pairs are excused', () => {
     const rows = allPairs(campaignMissions());
     const ids = new Set(campaignMissions().map((m) => m.mission));
-    expect(NAMED_EXCEPTIONS.length).toBe(2);
+    expect(NAMED_EXCEPTIONS.length).toBe(3);
     for (const e of NAMED_EXCEPTIONS) {
       expect(e.reason.length, 'a reason').toBeGreaterThan(20);
       for (const m of e.missions) expect(ids.has(m), `${m} is a campaign mission`).toBe(true);
@@ -48,6 +48,9 @@ describe('map distinctness', () => {
       'bir_tarsha_1_recon~bir_tarsha_3_clearance',
       'bir_tarsha_2_foothold~bir_tarsha_3_clearance',
       'bir_tarsha_4_clearance~bir_tarsha_5_subterranean',
+      'jurf_nadi_1_recon~jurf_nadi_2_foothold',
+      'jurf_nadi_1_recon~jurf_nadi_3_clearance',
+      'jurf_nadi_2_foothold~jurf_nadi_3_clearance',
     ]);
     for (const e of NAMED_EXCEPTIONS)
       for (const a of e.missions)

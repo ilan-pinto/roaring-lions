@@ -45,13 +45,13 @@ const FREE_TO_PLAY: Record<Lang, string> = {
   fr: 'Jouable gratuitement',
   'es-ES': 'Gratis para jugar',
 };
-/** The mission count in words, per language, for 30 to 40, and the noun after it. A count outside the table fails with a message to add the word,
- *  so a new batch of missions moves the copy and this guard together (40 files today). */
+/** The mission count in words, per language, for 30 to 44, and the noun after it. A count outside the table fails with a message to add the word,
+ *  so a new batch of missions moves the copy and this guard together (44 files today). */
 const MISSION_WORDS: Record<Lang, { noun: string; words: Record<number, string> }> = {
-  en: { noun: 'missions', words: { 30: 'Thirty', 31: 'Thirty-one', 32: 'Thirty-two', 33: 'Thirty-three', 34: 'Thirty-four', 35: 'Thirty-five', 36: 'Thirty-six', 37: 'Thirty-seven', 38: 'Thirty-eight', 39: 'Thirty-nine', 40: 'Forty' } },
-  de: { noun: 'Einsätze', words: { 30: 'Dreißig', 31: 'Einunddreißig', 32: 'Zweiunddreißig', 33: 'Dreiunddreißig', 34: 'Vierunddreißig', 35: 'Fünfunddreißig', 36: 'Sechsunddreißig', 37: 'Siebenunddreißig', 38: 'Achtunddreißig', 39: 'Neununddreißig', 40: 'Vierzig' } },
-  fr: { noun: 'missions', words: { 30: 'Trente', 31: 'Trente et une', 32: 'Trente-deux', 33: 'Trente-trois', 34: 'Trente-quatre', 35: 'Trente-cinq', 36: 'Trente-six', 37: 'Trente-sept', 38: 'Trente-huit', 39: 'Trente-neuf', 40: 'Quarante' } },
-  'es-ES': { noun: 'misiones', words: { 30: 'Treinta', 31: 'Treinta y una', 32: 'Treinta y dos', 33: 'Treinta y tres', 34: 'Treinta y cuatro', 35: 'Treinta y cinco', 36: 'Treinta y seis', 37: 'Treinta y siete', 38: 'Treinta y ocho', 39: 'Treinta y nueve', 40: 'Cuarenta' } },
+  en: { noun: 'missions', words: { 30: 'Thirty', 31: 'Thirty-one', 32: 'Thirty-two', 33: 'Thirty-three', 34: 'Thirty-four', 35: 'Thirty-five', 36: 'Thirty-six', 37: 'Thirty-seven', 38: 'Thirty-eight', 39: 'Thirty-nine', 40: 'Forty', 41: 'Forty-one', 42: 'Forty-two', 43: 'Forty-three', 44: 'Forty-four' } },
+  de: { noun: 'Einsätze', words: { 30: 'Dreißig', 31: 'Einunddreißig', 32: 'Zweiunddreißig', 33: 'Dreiunddreißig', 34: 'Vierunddreißig', 35: 'Fünfunddreißig', 36: 'Sechsunddreißig', 37: 'Siebenunddreißig', 38: 'Achtunddreißig', 39: 'Neununddreißig', 40: 'Vierzig', 41: 'Einundvierzig', 42: 'Zweiundvierzig', 43: 'Dreiundvierzig', 44: 'Vierundvierzig' } },
+  fr: { noun: 'missions', words: { 30: 'Trente', 31: 'Trente et une', 32: 'Trente-deux', 33: 'Trente-trois', 34: 'Trente-quatre', 35: 'Trente-cinq', 36: 'Trente-six', 37: 'Trente-sept', 38: 'Trente-huit', 39: 'Trente-neuf', 40: 'Quarante', 41: 'Quarante et une', 42: 'Quarante-deux', 43: 'Quarante-trois', 44: 'Quarante-quatre' } },
+  'es-ES': { noun: 'misiones', words: { 30: 'Treinta', 31: 'Treinta y una', 32: 'Treinta y dos', 33: 'Treinta y tres', 34: 'Treinta y cuatro', 35: 'Treinta y cinco', 36: 'Treinta y seis', 37: 'Treinta y siete', 38: 'Treinta y ocho', 39: 'Treinta y nueve', 40: 'Cuarenta', 41: 'Cuarenta y una', 42: 'Cuarenta y dos', 43: 'Cuarenta y tres', 44: 'Cuarenta y cuatro' } },
 };
 
 /** What the repository says. */

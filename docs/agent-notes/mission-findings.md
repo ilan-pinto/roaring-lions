@@ -395,3 +395,25 @@ it had before (pinned by literals recorded on `main` before the change, `mission
 - **Older gap, not touched here:** the validator's "needs a tag on a starting_force placement" does not accept a tag carried only by a `passengers`
   entry, which the runtime does.
 
+
+## Jurf Nadi I to IV: what authoring the plans measured (GH-1438, 22 Nov 2026)
+
+The level script (`docs/campaign/jurf_nadi/level-script.md`) is the authority for the data; these are the facts the scripted plans and `tools/src/jn_*.test.ts` added.
+
+- **A charge squad hunts what its SIDE has identified, from any distance.** The first identification of anything of ours by any enemy body (a
+  cell's 7 tiles, the fence watch's 10) sends every charge squad on the map at the nearest identified unit of ours. The plans keep every soft unit out
+  of every enemy's sight until the sniper has taken the belts from beside the road (the AMR outranges the belt's sight by 8 tiles), and a unit the camp
+  builds waits at the camp until the belts are down (a belt that sees it sends all three).
+- **Identification is a dwell, not a glance.** A stationary sniper or Zikit needs about 15 s on a cell at 12 to 14 tiles; the I plan's Zikit stands 40 s
+  at each of two spots (the ring road, then the west edge) and every cell is found on 30 of 30 seeds.
+- **A civilian is shepherded on its own.** `stepCivilians` tests each person against the soldier, so a UGV at the pen's edge frees one and a UGV among
+  the six frees all six. A jeep or any carrier within four tiles takes civilians aboard (`load`), which is the stranded-transport latch's door: II's plan
+  shepherds with rifles on foot and never buys a carrier.
+- **A garrisoned house is out of the Lavi's line behind a workshop.** III's crew in the firing position is only in the gun's line from the lane north of
+  it (17.5, 5.5): from further east the two workshops stand in the way, and the gun then spends its time on the workshop it can see. It is also the
+  squad's decoy: the second push's vests (270 s) run at the nearest thing of ours they can see, and from (10,3) that is the hull.
+- **`chargeTunnel` holds its clock at zero below contact level 2**, and an engineer ordered from far off walks to the nearest tile of the route, which
+  for a route whose vent sits under a buried cell is the cell. IV's engineers die to the stock on a vent unless the rifles are on it first.
+- **IV's plan is NOT 30 of 30.** On the 30 sweep seeds it wins 21 (3.3 to 3.9 min); the nine misses (6, 7, 16, 20, 21, 24, 25, 26, 29) all lose the two
+  hamlet routes (`jn4_a`, `jn4_b`) after the foot has been worn down by the first push at the spoil field and the engineers go in alone. The yard, the
+  three south routes and Conduct are fine on every seed. See the PR for what was tried.
