@@ -25,6 +25,10 @@
  * is seeded by this claim). The backstop, for a row that predates the claim with no stored campaign beside it: when the
  * device's brigade holds credits, unlocks or tiers the row lacks (`holdsBeyond`), its campaign goes to a `claim` slot,
  * exactly as Q5 says, instead of becoming the active campaign under the row's projection.
+ *
+ * The answer's `digest` for a stored campaign is of the SENT canonical text (`sentText`), which is what the app's
+ * `finishClaim` checks it against, while the text stored as the active campaign is the row's projection: the two differ
+ * whenever the server holds the credits, on purpose. A slot stores the sent body verbatim, so there they agree.
  */
 import {
   buyWithCoins,
@@ -416,7 +420,8 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
         const bytes = utf8.encode(sentText).length;
         if (bytes > CAMPAIGN_MAX_BYTES) campaignItem = { deviceId: 'campaign', status: 'rejected', reason: 'size' };
         else if (serverCamp === null && !keepsCredits) {
-          // Once the server holds the credits, the active campaign's brigade is the row's projection (the C5 review).
+          // Once the server holds the credits, the active campaign's brigade is the row's projection (the C5 review). The
+          // digest answered is the SENT text's (the app checks it against what it sent), not the stored projection's.
           const written = held === null ? sentBody : brigadeBody(null, sentBody, sentText, { state: held.row, base: seed?.base }).body;
           statements.push(...(await campaignWrite(db, memberId, null, written, ctx.now)));
           campaignItem = { deviceId: 'campaign', status: 'stored', serverId: 'campaign', digest: await digestOf(sentText) };

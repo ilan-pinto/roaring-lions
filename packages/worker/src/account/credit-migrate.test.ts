@@ -8,10 +8,11 @@
  * `sniper_team` 380, `inf_squad` armour tiers 115, 175 (the unit JSON); the test coupon grants 10,000 credits
  * (`testCouponTable`).
  */
-import { parseWorld, worldMissionIds } from '@lions/economy';
+import { canonicalCampaign, parseWorld, worldMissionIds, type CampaignBody } from '@lions/economy';
 import { world } from '@lions/data';
 import { describe, expect, it } from 'vitest';
 import type { D1Like, D1Stmt } from '../d1';
+import { digestOf } from './campaign';
 import { handleAccount } from './routes';
 import { accountHarness, seedWalletMember, testCouponTable, TEST_COUPON_CREDIT_ID } from './test-kit';
 
@@ -362,7 +363,16 @@ describe('the claim seed (GH-1680 C6, Q5)', () => {
   it('the C5 review: a claim writes the projection, never the device\'s raw brigade', async () => {
     const s = setup();
     const cookie = await member(s, null);
-    expect((await claim(s, cookie, 1, { ledger: {}, brigade: FORGED, tutorialDone: false })).status).toBe(200);
+    const sent = { ledger: {}, brigade: FORGED, tutorialDone: false };
+    const r = await claim(s, cookie, 1, sent);
+    expect(r.status).toBe(200);
+    // The answer's digest is of the SENT canonical text (what the app's finishClaim checks), while the stored text is the
+    // projection: the two digests differ here, on purpose.
+    const item = ((await r.json()) as { campaign: { serverId: string; digest: string } }).campaign;
+    expect(item.serverId).toBe('campaign');
+    expect(item.digest).toBe(await digestOf(canonicalCampaign(sent as unknown as CampaignBody)));
+    const storedDigest = ((await (await s.h.call('GET', '/api/account/state', { cookie })).json()) as { campaign: { digest: string } }).campaign.digest;
+    expect(storedDigest).not.toBe(item.digest);
     // FORGED's one grant (50,000 on a 220-ceiling mission) is dropped, so nothing explains the balance or the unlock's price.
     expect(await row(s)).toMatchObject({ balance: 0, earned_total: 0, unlocks: ['mbt_lavi'] });
     expect(pick(await rawMirror(s))).toMatchObject({ balance: 0, earned_total: 0 });

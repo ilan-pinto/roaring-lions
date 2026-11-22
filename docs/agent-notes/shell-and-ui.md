@@ -637,6 +637,10 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   mirror's one job, rollback (closing `flags.credits` reads the credits back from `campaign_state.brigade`); the device's next
   campaign write carries its own ledger and flag. Since the blocking fix above no route reaches it with credits on a member
   with no campaign, so it is a backstop; `credit-migrate.test.ts` pins both columns on a hand-made row.
+- **The claim answer's `digest` is of the SENT text.** For a campaign stored as the active one, the claim answers the digest
+  of the canonical text the device SENT, because the app's `finishClaim` checks it against what it sent, while the text
+  stored is the row's projection: the two differ whenever the server holds the credits, on purpose (`GET state` answers the
+  stored one). A claim slot stores the sent body verbatim, so there they agree. Pinned in `credit-migrate.test.ts`.
 
 ## Admin members page (GH-695)
 
