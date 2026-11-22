@@ -236,6 +236,15 @@ describe('hole 3: the account pick equals the wallet branch (GH-1680 C9)', () =>
     'no row, campaign t3 unsettled, wallet t3 fresh branch 2': { row: null, wallet: { tier: 3, branch: 2 }, camp: { tier: 3, picks: {}, legacy: {} } },
   };
   const names = Object.keys(OPS) as OpName[];
+  /** Each route's landed (200) count over a start's whole sweep: every pair, or every triple from `TRIPLES`. */
+  const LANDED: Record<string, Record<OpName, number>> = {
+    'row t3 unsettled, wallet t2': { coin1: 1, coin2: 1, cred1: 1, cred2: 1, switch: 12, return: 12, put: 14 },
+    'row t2, wallet t3 unsettled': { coin1: 1, coin2: 1, cred1: 1, cred2: 1, switch: 12, return: 12, put: 14 },
+    'row t3 unsettled, wallet t3 unsettled': { coin1: 15, coin2: 15, cred1: 15, cred2: 15, switch: 109, return: 109, put: 147 },
+    'row t2, wallet t2': { coin1: 10, coin2: 10, cred1: 10, cred2: 10, switch: 0, return: 0, put: 14 },
+    'no row, campaign t3 pick 1, wallet t3 fresh branch 2': { coin1: 0, coin2: 0, cred1: 0, cred2: 0, switch: 0, return: 0, put: 14 },
+    'no row, campaign t3 unsettled, wallet t3 fresh branch 2': { coin1: 0, coin2: 0, cred1: 0, cred2: 0, switch: 0, return: 13, put: 14 },
+  };
   // Every pair from every start, and every triple from the start where both stores hold the unsettled tier (the triples cost
   // about 20 s a start, so they are spent where a Switch, a Return and a buy can all interleave).
   const TRIPLES = 'row t3 unsettled, wallet t3 unsettled';
@@ -243,7 +252,7 @@ describe('hole 3: the account pick equals the wallet branch (GH-1680 C9)', () =>
     const depth = label === TRIPLES ? 3 : 2;
     it(`holds after every step of every sequence of ${depth} routes from: ${label}`, async () => {
       const failures: string[] = [];
-      let landed = 0;
+      const landed = Object.fromEntries(names.map((n) => [n, 0])) as Record<OpName, number>;
       const seqs = depth === 3 ? names.flatMap((a) => names.flatMap((b) => names.map((c) => [a, b, c]))) : names.flatMap((a) => names.map((b) => [a, b]));
       for (const sq of seqs) {
         const { h, cookie } = await setup(start);
@@ -251,7 +260,7 @@ describe('hole 3: the account pick equals the wallet branch (GH-1680 C9)', () =>
           const r = await OPS[name](h, cookie);
           if (r.status >= 500) failures.push(`${sq.join(',')}: ${name} answered ${r.status}`);
           if (r.status === 200) {
-            landed++;
+            landed[name]++;
             // A write that landed persisted the settle: nothing is left pending on the row.
             const row = await logical(h);
             if (row?.branchSettle !== undefined) failures.push(`${sq.join(',')}: ${name} left the settle unpersisted`);
@@ -261,8 +270,10 @@ describe('hole 3: the account pick equals the wallet branch (GH-1680 C9)', () =>
         }
       }
       expect(failures).toEqual([]);
-      // Not vacuous: routes landed.
-      expect(landed).toBeGreaterThan(names.length);
+      // Not vacuous, per route (the PR 1729 review: a bare total let Switch or Return refuse every time and still pass): how
+      // many times each route landed over the whole sweep, pinned exactly, so a route that stops landing (or starts where it
+      // must not) moves its own number.
+      expect(landed).toEqual(LANDED[label]);
     }, 120_000);
   }
 });
