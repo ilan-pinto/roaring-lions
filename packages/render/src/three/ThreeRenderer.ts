@@ -636,6 +636,8 @@ import {
   instantiateMeshUnit,
   disposeMeshUnitEntity,
   disposeMeshUnitTemplate,
+  meshTemplateEnvMaterials,
+  liftWoundedMeshTemplate,
   type MeshUnitTemplate,
   type MeshUnitEntity,
 } from './units/mesh-unit';
@@ -887,7 +889,7 @@ import {
   ringClassOf,
   ringRadiusFor,
 } from './units/readability';
-import { bleedFractionOf, liftWoundedTemplate, setWoundedLift, type BleedRead } from './units/wounded-read';
+import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded-read';
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
@@ -4311,7 +4313,7 @@ export class ThreeRenderer implements Renderer {
       }
       this.pendingSettle.delete(id);
       budget--;
-      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id);
+      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id, id);
       const x = fx.toNumber(st.posX[id]);
       const y = fx.toNumber(st.posY[id]);
       entity.root.position.set(x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y), y);
@@ -8755,7 +8757,7 @@ export class ThreeRenderer implements Renderer {
         )
       );
     const templates = await buildSet(templateKitTiers(unitTypeId, 0, this.opts.unitKitTiers, bySide));
-    for (const t of templates) this.adoptEnvironment(t.materials, 'unitDielectric');
+    for (const t of templates) this.adoptTemplateEnvironment(t);
     // Per-seat kit: a second set only for a kitted team whose side-1 tiers
     // differ from side 0's (`templateKey`). Built before either is filed, so a
     // failure leaves the type with neither.
@@ -8765,7 +8767,7 @@ export class ThreeRenderer implements Renderer {
     if (INFANTRY_KIT_ENABLED && side1Key !== unitTypeId && templates.some((t) => t.kitted === true)) {
       try {
         side1Templates = await buildSet(templateKitTiers(unitTypeId, 1, this.opts.unitKitTiers, bySide));
-        for (const t of side1Templates) this.adoptEnvironment(t.materials, 'unitDielectric');
+        for (const t of side1Templates) this.adoptTemplateEnvironment(t);
       } catch (err) {
         for (const template of templates) disposeMeshUnitTemplate(template);
         throw err;
@@ -8794,8 +8796,8 @@ export class ThreeRenderer implements Renderer {
     // an emissive map points at the resampled texture's source.
     if (this.sim.unitTypes.some((t) => t.id === unitTypeId && t.isWounded)) {
       for (let k = 0; k < templates.length; k++) {
-        const t = templates[k];
-        templates[k] = { ...t, materials: [...t.materials, ...liftWoundedTemplate(t.root)] };
+        // Every drawn look takes the floor, a civilian's other tones and hues included (`liftWoundedMeshTemplate`).
+        templates[k] = liftWoundedMeshTemplate(templates[k]);
       }
     }
     this.meshUnitTemplates.set(unitTypeId, templates);
@@ -10705,7 +10707,7 @@ export class ThreeRenderer implements Renderer {
 
       let entity = this.meshUnitEntities.get(i);
       if (!entity) {
-        entity = instantiateMeshUnit(template, type.id);
+        entity = instantiateMeshUnit(template, type.id, i);
         // The occlusion silhouette, attached ONCE at instantiation and
         // never touched again: it lives inside this entity's own subtree,
         // shares each mesh's geometry and skeleton, and therefore inherits
@@ -14972,6 +14974,15 @@ export class ThreeRenderer implements Renderer {
    */
   private adoptEnvironment(materials: readonly THREE.Material[], fallback: EnvClass): void {
     this.environment?.adopt(materials, fallback);
+  }
+
+  /**
+   * A mesh template's materials, and a civilian's looks as they are forged (`CivilianTintTable.onForge`: a look is made on its
+   * first use, long after this call, so it is adopted the moment it exists, not in a batch now).
+   */
+  private adoptTemplateEnvironment(t: MeshUnitTemplate): void {
+    this.adoptEnvironment(meshTemplateEnvMaterials(t), 'unitDielectric');
+    if (t.civilianTint !== undefined) t.civilianTint.onForge = (made) => this.adoptEnvironment(made, 'unitDielectric');
   }
 
   /**

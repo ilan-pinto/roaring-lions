@@ -57,6 +57,8 @@ export const PORTED_MATERIAL_KEYS: ReadonlySet<string> = new Set<string>([
   'rl-unit-mark-3', 'rl-running-gear-1', 'rl-soot',
   // GH-943 P3 (T4): the rain rim and the wounded floor.
   'rl-unit-rain-rim', 'rl-wounded-floor',
+  // GH-1438 E14: a civilian's clothing hue and chroma (`units/civilian-hue.node.ts`).
+  'rl-civ-hue',
   // GH-943 P3 (T5): the occlusion outline, the smoke outline and the hit flash's outline (`units/silhouette.node.ts`).
   'rl-silhouette-outline',
   // GH-943 P3 (T8): the overlay batch, the zone band, the supply route and the tunnel trail.
