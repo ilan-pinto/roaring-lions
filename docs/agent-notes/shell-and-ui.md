@@ -609,9 +609,19 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
 `/stats/api/members/*` and are handled by `packages/worker/src/admin/api.ts`, reached from `stats.ts`.
 
 - **What shipped (15 Nov 2026).** S1 to S5 and S7 of the spec (PRs 1348, 1353, 1356, 1354): the lookup, the member card, the
-  merged journal, coin grant/deduct/set, the Close button, the privacy lines and the view sweep. **S6, the credits write
-  route, is not built** (D8, waiting on the lead's ruling) and is next. Until then credits appear on the card and in the
-  journal's currency filter READ-ONLY, and no route writes them: the page corrects coins only.
+  merged journal, coin grant/deduct/set, the Close button, the privacy lines and the view sweep.
+- **S6, the credits correction, is GH-1680 C7** (`admin/credits.ts`, `POST /stats/api/members/:publicId/credits`), built
+  on the server-held credits rather than on D8's client-trusted design. It needs `flags.admin` open (503 `closed`) AND
+  `flags.credits` open (503 `credits_closed`). While `flags.credits` is closed, the card keeps the old read-only reading from
+  `campaign_state.brigade` and the form keeps its "Credits can be read here" line. While it is open, the card reads
+  `brigade_state`. A member with no row reads as `seedPreview` (what the lazy seed WILL hold) at revision 0, and the
+  correction seeds it first (`readOrSeed`, its `migrate` row) in the same batch. One batch: the seed, `creditWrite` with
+  ONE `credit_journal` row of kind `admin` (nonce NULL, detail `{ mode, before, after, by: 'admin' }`, never the reason),
+  the rollback mirror (`mirrorWrite`; a grant appends a `granted` Grant, or the mirror's own bound cuts it on a read), the
+  `admin_action` row, the day counter and the `account_op` row. **The floor REFUSES** (409 `range`), as the coin route
+  does: no clamp. The range is 0 to `CREDITS_BALANCE_MAX` (10,000,000, pinned to `0005_credits.sql`'s CHECK), at most
+  100,000 credits a change, 50 admin writes a day across both currencies. There is no activity guard: a credit write
+  never moves the campaign's revision.
 
 - **Two locks.** The `/stats` password (`STATS_PASSWORD`) AND a game session whose member has a row in `admin_member`
   (`admin/gate.ts`). Rotating the password signs every admin out. The lead adds himself with one `wrangler d1 execute`;

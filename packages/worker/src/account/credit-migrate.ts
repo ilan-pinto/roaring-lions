@@ -73,6 +73,15 @@ export async function readOrSeed(db: D1Like, memberId: string, source: BrigadeAc
   };
 }
 
+/**
+ * What a seed of `source` WOULD hold, written nowhere (GH-1680 C7): the admin card's reading of a member with no row yet,
+ * so the balance a correction starts from is the one `readOrSeed` will seed in that correction's own batch. The same
+ * pure `migrateCredits` call, with the shipped coupon table.
+ */
+export function seedPreview(source: BrigadeAccount | null): BrigadeState {
+  return migrateCredits(source, creditBounds, prices, shippedCoupons).state;
+}
+
 /** `readOrSeed`, with null in place of the 409 `migrated` (a member migrated before whose row is gone): for the victory
  *  and the claim, which must still pay their coins and store their campaign then. */
 export async function readOrSeedOrNone(db: D1Like, memberId: string, source: BrigadeAccount | null, a: SeedArgs): Promise<Held | null> {
