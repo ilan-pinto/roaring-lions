@@ -246,9 +246,10 @@ export function creditWrite(
  *
  * GH-1680 C9: a row read unsettled (`branchSettle`) is persisted settled by the same guarded statement (the picks and
  * markers it was decided on; the revision still does not move), plus the settle's one `branches` journal row. `at` is
- * that row's clock. An unmarked row is the one guard statement, exactly as before.
+ * that row's clock, REQUIRED (the PR 1729 review: a default of 0 would journal a settle at the epoch if a caller forgot it).
+ * An unmarked row is the one guard statement, exactly as before.
  */
-export function brigadeGuard(db: D1Like, memberId: string, read: BrigadeRow | null, at = 0): D1Stmt[] {
+export function brigadeGuard(db: D1Like, memberId: string, read: BrigadeRow | null, at: number): D1Stmt[] {
   if (read === null || read.branchSettle === undefined) return [revisionGuard(db, memberId, read)];
   return [
     db
