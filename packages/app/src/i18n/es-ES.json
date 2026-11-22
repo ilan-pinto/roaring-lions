@@ -312,7 +312,7 @@
   "versus.cpu.callsign": "Ordenador básico",
   "versus.cpu.failed": "No se pudo iniciar la partida contra el ordenador. Inténtelo de nuevo.",
   "versus.cpu.lead": "O juegue contra el ordenador",
-  "versus.cpu.note": "Un oponente básico que ataca con la fuerza con la que empieza y no construye nada. No necesita sala: la partida se ejecuta en este dispositivo.",
+  "versus.cpu.note": "Un oponente básico que construye unidades cuando la sala juega con ingresos, defiende su terreno y mantiene las zonas de ingresos. No necesita sala: la partida se ejecuta en este dispositivo.",
   "versus.cpu.start": "Jugar contra un ordenador básico",
   "versus.cpu.level.easy.label": "Fácil",
   "versus.cpu.level.easy.blurb": "El ordenador deja en casa sus dos carros Lavi y combate con el resto de su fuerza. Solo ve lo que ven sus propias unidades y no recibe nada extra.",
