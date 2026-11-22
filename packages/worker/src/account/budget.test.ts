@@ -85,7 +85,7 @@ describe('budgetedOp', () => {
       // Another credit writer lands between this read and this batch, twice. Only the brigade revision moves.
       if (attempts++ < 2) await h.db.prepare("UPDATE brigade_state SET revision = revision + 1 WHERE member_id = 'm1'").run();
       const entry = { kind: 'grant' as const, delta: 5, detail: {}, opId: op(30), nonce: null, at: T0 };
-      return { statements: creditWrite(h.db, before, { ...before, balance: before.balance + 5 }, [entry]), status: 200, response: { ok: true } };
+      return { statements: creditWrite(h.db, before, { ...before, balance: before.balance + 5 }, [entry], T0), status: 200, response: { ok: true } };
     });
     expect(out).toEqual({ status: 200, body: { ok: true } });
     expect(attempts).toBe(3);

@@ -97,7 +97,7 @@ export async function planCreditGrant(db: D1Like, a: CreditGrantArgs): Promise<{
   };
   const detail: Record<string, unknown> = { missionId: a.missionId, value, scope: a.scope, ...(granted < improvement ? { capped: improvement - granted } : {}) };
   const statements = [
-    ...creditWrite(db, row, after, [{ kind: 'grant', delta: paid.paid, detail, opId: a.opId, nonce: a.nonce, at: a.now }]),
+    ...creditWrite(db, row, after, [{ kind: 'grant', delta: paid.paid, detail, opId: a.opId, nonce: a.nonce, at: a.now }], a.now),
     db
       .prepare(
         `INSERT INTO rate_day (scope, key, day, n) VALUES (?1, ?2, ?3, ?4)
