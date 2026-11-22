@@ -356,7 +356,7 @@ describe('G1 can fail: an item play cannot reach goes off sale (GH-1385)', () =>
     expect(reachableByPlay({ roeMin: 90, starsMin: 44, price: 4250 })).toBe(true);
     expect(reachableByPlay({ price: 12000 })).toBe(true); // past one campaign of pay (10,996), still finite
     expect(reachableByPlay({ roeMin: 101 })).toBe(false);
-    expect(reachableByPlay({ starsMin: 130 })).toBe(false);
+    expect(reachableByPlay({ starsMin: 142 })).toBe(false); // Was 130 over 129 stars (141 over 47 missions)
     expect(reachableByPlay({ price: -1 })).toBe(false);
   });
   it('every shipped priced KDF unit is on sale (26 of them), so the predicate is read against the real catalogue', () => {
