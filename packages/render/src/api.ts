@@ -807,6 +807,13 @@ export interface Renderer {
    */
   swarmDrawn(id: number): number;
   /**
+   * GH-1741: resolves once the Roaring Lion insignia's distance field has replaced its placeholder, to `true`; to `false` when
+   * the load failed (the hulls then draw without the roundels). Resolves `true` at once when the roster holds no framed vehicle,
+   * since nothing is owed. A read of the load's own state, never a recomputation. The load itself stays unawaited in the
+   * renderer, so no boot waits on it; only the golden-baseline capture awaits this, before it freezes and settles.
+   */
+  insigniaReady(): Promise<boolean>;
+  /**
    * E6 (GH-274) chunk C: what the renderer's beam batch was handed for laser carrier `id`'s weapon
    * `slot` last frame, or null when it drew no beam for it (no target, locked out, fogged, not a
    * carrier). The look numbers are the ones written to the batch - never recomputed from the sim - so

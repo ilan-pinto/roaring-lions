@@ -81,6 +81,31 @@ describe('account snapshot (GH-254)', () => {
     });
   });
 
+  describe('branched tiers (GH-1384)', () => {
+    const FORK = { fx_tank: { firepower: { tier: 3, price: 950 }, armour: { tier: 3, price: 770 } } };
+    const held = { balance: 0, earned_total: 0, unlocks: [], upgrades: { fx_tank: { firepower: 3, armour: 3, sensors: 2 } }, picks: { fx_tank: { firepower: 2 as const, armour: 1 as const } } };
+
+    it('names the branch on a branched tier only: pick 1 is a, pick 2 is b, per track, and an unbranched tier is plain', () => {
+      expect(ev.accountSnapshot(held, FORK).tiers).toEqual(['fx_tank.armour.3a', 'fx_tank.firepower.3b', 'fx_tank.sensors.2']);
+    });
+    it('a tier BELOW the branched one carries no letter, and neither does a branched tier with no pick', () => {
+      expect(ev.tierLabel('fx_tank', 'firepower', 2, 2, FORK)).toBe('fx_tank.firepower.2');
+      expect(ev.tierLabel('fx_tank', 'firepower', 3, undefined, FORK)).toBe('fx_tank.firepower.3');
+      expect(ev.tierLabel('fx_tank', 'firepower', 3, 1, FORK)).toBe('fx_tank.firepower.3a');
+    });
+    it('closed (the shipped table is empty), the strings are dev\'s whatever the picks say', () => {
+      expect(ev.accountSnapshot(held).tiers).toEqual(['fx_tank.armour.3', 'fx_tank.firepower.3', 'fx_tank.sensors.2']);
+      expect(ev.tierLabel('mbt_lavi', 'firepower', 3, 2)).toBe('mbt_lavi.firepower.3');
+    });
+    it('the contract accepts the lettered strings as a tier and as a purchase item, and still refuses a letter that is not a or b', () => {
+      const s = ev.accountSnapshot(held, FORK);
+      expect(isTelemetryEvent(ev.accountEvent(env, 'purchase', s, { item: 'fx_tank.firepower.3b', price: 950 }))).toBe(true);
+      const bad = ev.accountEvent(env, 'purchase', s, { item: 'fx_tank.firepower.3c', price: 950 });
+      expect('item' in bad).toBe(false);
+      expect(isTelemetryEvent({ ...ev.accountEvent(env, 'reset', s), tiers: ['fx_tank.firepower.3c'] })).toBe(false);
+    });
+  });
+
   it('every account builder output passes the contract', () => {
     const s = ev.accountSnapshot(acct);
     const all = [

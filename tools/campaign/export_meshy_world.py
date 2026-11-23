@@ -315,6 +315,16 @@ TOWN_SITES = {
                                               # of Deir Amun along the same strip
                                               # (world.json at 345,470 against Deir
                                               # Amun's 281,481) -- 2026-11-18
+    "mina_sahil": ("marj", 0.300, 0.410),    # Qasr Liwan's harbour district: down the
+                                              # coast from the coastal city (0.05 of the
+                                              # board's depth south-west of it), on the
+                                              # strip's west flank, open ground (z 0.077,
+                                              # not a treetop) -- 2026-11-22. The marker
+                                              # was added to both GLBs by a JSON-chunk
+                                              # patch at the exporter's own mapping
+                                              # (x = u - 0.5, z = 0.1267 + (0.36 - v) *
+                                              # 0.905, y raycast on the Marj mesh); the
+                                              # next Blender export re-places it itself.
     # sur -- the north-central basin under the mountain wall
     "tel_marum": ("sur", 0.413, 0.481),      # the grid town
     "qarn_hadid": ("sur", 0.466, 0.540),     # midpoint of the pass road climbing
