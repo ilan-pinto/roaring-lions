@@ -12,6 +12,13 @@ import commanderJson from '../../../data/campaign/commander.json';
 import namesJson from '../../../data/campaign/names.json';
 import kdfDoctrine from '../../../data/doctrines/kdf.json';
 import sarimDoctrine from '../../../data/doctrines/sarim.json';
+// GH-1383 slice 1: the doctrine picks, registered in sorted directory order (id order). Read by nothing yet.
+import pickKdfAirmobile from '../../../data/doctrines/picks/kdf_airmobile.json';
+import pickKdfArmour from '../../../data/doctrines/picks/kdf_armour.json';
+import pickKdfUrban from '../../../data/doctrines/picks/kdf_urban.json';
+import pickSarimMilitia from '../../../data/doctrines/picks/sarim_militia.json';
+import pickSarimRaid from '../../../data/doctrines/picks/sarim_raid.json';
+import pickSarimStandoff from '../../../data/doctrines/picks/sarim_standoff.json';
 import rujmSawdaVersus from '../../../data/versus/rujm_sawda.json';
 import telMarumVersus from '../../../data/versus/tel_marum.json';
 import wadiTarfanVersus from '../../../data/versus/wadi_tarfan.json';
@@ -34,6 +41,7 @@ import layoutAssembly from '../../../data/layouts/assembly.json';
 import gradeDawn from '../../../data/grades/dawn.json';
 import gradeDusk from '../../../data/grades/dusk.json';
 import type { DoctrineJson, VersusModeFileJson, VersusRulesJson } from './versus';
+import type { DoctrinePickJson } from './doctrines';
 import structureCatalogue from '../../../data/structures.json';
 import couponsJson from '../../../data/coupons.json';
 import minWinSecondsJson from '../../../data/accounts/min_win_seconds.json';
@@ -248,6 +256,18 @@ export {
   FAIL_BELOW_CEILING,
 } from './overlays';
 
+/** GH-1389: the versus computer seat's three levels, each a stated handicap on its force size. */
+export {
+  computerLevels,
+  computerLevelOf,
+  withholdOf,
+  COMPUTER_FACTIONS,
+  type ComputerFaction,
+  COMPUTER_LEVEL_IDS,
+  type ComputerLevelId,
+  type ComputerLevelJson,
+  type ComputerLevelCatalogue,
+} from './computer-levels';
 /** GH-1395: amendments to the orders and the named challenge (slice 1, no UI): the library, the six-mission pilot,
  *  the challenge index the coin rules share, and the pure predicate. */
 export {
@@ -257,12 +277,14 @@ export {
   challengeArmed,
   challengeMet,
   challengeOf,
+  challengeTerms,
   missionChallenges,
   TICKS_PER_TARGET_MINUTE,
   type AmendmentCatalogue,
   type AmendmentJson,
   type ChallengeMark,
   type ChallengeRun,
+  type ChallengeTerm,
   type ChallengeWin,
   type MissionChallengeJson,
 } from './challenges';
@@ -317,6 +339,29 @@ export const doctrines: Readonly<Record<'kdf' | 'sarim', DoctrineJson>> = {
   kdf: kdfDoctrine as DoctrineJson,
   sarim: sarimDoctrine as DoctrineJson,
 };
+
+/** Doctrine picks (GH-1383 slice 1), keyed by id in id order: each extends `doctrines[pick.extends]` with the closed op
+ *  list `resolveDoctrine` applies. data/doctrines/picks/*.json against doctrine_pick.schema.json, P1-P10 and the cost-curve
+ *  gate in `pnpm validate:data`. Hand-kept, so `index.test.ts` pins it to the directory. Every pick reads `status: proposed`,
+ *  and nothing in the app reads this record until slices 2-3 (the pre-pass and the config). */
+export const doctrinePicks: Readonly<Record<string, DoctrinePickJson>> = {
+  kdf_airmobile: pickKdfAirmobile as DoctrinePickJson,
+  kdf_armour: pickKdfArmour as DoctrinePickJson,
+  kdf_urban: pickKdfUrban as DoctrinePickJson,
+  sarim_militia: pickSarimMilitia as DoctrinePickJson,
+  sarim_raid: pickSarimRaid as DoctrinePickJson,
+  sarim_standoff: pickSarimStandoff as DoctrinePickJson,
+};
+
+export {
+  resolveDoctrine,
+  applyDoctrine,
+  type DoctrineFaction,
+  type DoctrineOp,
+  type DoctrinePickJson,
+  type DoctrinableUnit,
+  type ResolvedDoctrine,
+} from './doctrines';
 
 /** Versus rules files (N3 Task 1), keyed by map id: each faction-matchup map's camps and
  *  income zones. data/versus/*.json against versus_rules.schema.json. */
@@ -931,4 +976,75 @@ export function applyUnitLocale<T extends { id: string; name?: string; blurb?: s
     ...(o.name === undefined ? {} : { name: o.name }),
     ...(o.blurb === undefined || unit.blurb === undefined ? {} : { blurb: o.blurb }),
   };
+}
+
+// --- place-name locale overlay -----------------------------------------------
+//
+// A map's `name` (the generated `mapManifest`, from data/maps/*.json) and the campaign world's names (data/campaign/world.json: the world,
+// each region, each town) are DATA like a unit's, authored in `en`. A shipped translation is a separate optional file,
+// `data/locales/<lang>/places.json` (`data/locales/README.md`), layered on at the point `@lions/app` hands a name to a screen
+// (`packages/app/src/place-text.ts`). It is never written into `mapManifest`, `maps` or `world`: the net content digest hashes the maps, so
+// two players in different languages would otherwise disagree about the content and be refused a room. Ids, grids, markers and every
+// other field are untouched; only the display name is replaced, on a COPY.
+
+/** One locale's place names. Every field is optional: a name the overlay does not carry keeps its `en` text. */
+export interface PlaceLocaleOverlay {
+  world?: string;
+  regions?: Readonly<Record<string, string>>;
+  towns?: Readonly<Record<string, string>>;
+  maps?: Readonly<Record<string, string>>;
+  /** `world`, `regions.<id>`, `towns.<id>`, `maps.<id>` to the 8 hex characters of the English it was translated from. Never read at runtime. */
+  src?: Readonly<Record<string, string>>;
+}
+
+/** The part of a world (the raw JSON, or `@lions/economy`'s parsed one) the overlay reads: a name on the world, each region and each town. */
+export interface PlaceNamedWorld {
+  name: string;
+  regions: readonly { id: string; name: string; towns: readonly { id: string; name: string }[] }[];
+}
+
+const placeOf = (table: Readonly<Record<string, string>> | undefined, id: string): string | undefined =>
+  table !== undefined && Object.hasOwn(table, id) ? table[id] : undefined;
+
+/**
+ * A map catalogue (`mapManifest`, or anything keyed by map id with a `name`) with the overlay's names on top. A null overlay, or one that
+ * names none of the catalogue's maps, returns `catalogue` BY REFERENCE; otherwise a new object (same keys, same order) whose changed
+ * entries are copies. The source is never written to.
+ */
+export function applyMapNamesLocale<M extends Readonly<Record<string, { readonly name: string }>>>(catalogue: M, overlay: PlaceLocaleOverlay | null): M {
+  const names = overlay?.maps;
+  if (names === undefined || !Object.keys(catalogue).some((id) => placeOf(names, id) !== undefined)) return catalogue;
+  const out: Record<string, { readonly name: string }> = {};
+  for (const [id, entry] of Object.entries(catalogue)) {
+    const name = placeOf(names, id);
+    out[id] = name === undefined ? entry : { ...entry, name };
+  }
+  return out as M;
+}
+
+/**
+ * A world with the overlay's world, region and town names on top, as a copy sharing every untouched branch with the source. A null overlay,
+ * or one that renames nothing in this world, returns `world` BY REFERENCE. Generic, so the raw JSON and the parsed world both come back as
+ * themselves, with every other field (positions, missions, unlock gates) carried by the spread.
+ */
+export function applyWorldLocale<W extends PlaceNamedWorld>(world: W, overlay: PlaceLocaleOverlay | null): W {
+  if (overlay === null) return world;
+  const worldName = overlay.world;
+  let changed = false;
+  const regions = world.regions.map((region) => {
+    const regionName = placeOf(overlay.regions, region.id);
+    let townsChanged = false;
+    const towns = region.towns.map((town) => {
+      const townName = placeOf(overlay.towns, town.id);
+      if (townName === undefined || townName === town.name) return town;
+      townsChanged = true;
+      return { ...town, name: townName };
+    });
+    if (!townsChanged && (regionName === undefined || regionName === region.name)) return region;
+    changed = true;
+    return { ...region, ...(regionName === undefined ? {} : { name: regionName }), towns: townsChanged ? towns : region.towns };
+  });
+  const renamed = worldName !== undefined && worldName !== world.name;
+  if (!changed && !renamed) return world;
+  return { ...world, ...(renamed ? { name: worldName } : {}), regions: changed ? regions : world.regions };
 }

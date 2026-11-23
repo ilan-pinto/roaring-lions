@@ -32,6 +32,10 @@ const SYNTHETIC = new Set([
   'packages/sim/src/runtime-sink-world.test-helper.ts',
   // The forward-camp world (GH-277): a 48x32 synthetic mission, no map and no road.
   'packages/sim/src/runtime-forward-world.test-helper.ts',
+  // The versus works world (versus field works): a 48x32 synthetic works-only runtime, no map and no road.
+  'packages/sim/src/runtime-versus-works-world.test-helper.ts',
+  // The abduct world (GH-1438 E8 pacing): a synthetic strip with one escort and one captive, no map and no road.
+  'packages/sim/src/runtime-abduct-world.test-helper.ts',
 ]);
 
 describe('the road mask reaches every mission runtime (C-R4)', () => {
@@ -40,17 +44,21 @@ describe('the road mask reaches every mission runtime (C-R4)', () => {
     .map((p) => relative(ROOT, p))
     .sort();
 
-  it('the fifteen sites are the ones on the tree', () => {
+  it('the eighteen sites are the ones on the tree', () => {
     expect(sites).toEqual([
       'packages/app/src/mission-start.ts',
       // N3 Task 3: a KDF-v-Sarim room's economy runtime.
       'packages/app/src/net/match-world.ts',
       // Net snapshot S1 Task 1: the golden economy replay's world, importable (synthetic, no map).
       'packages/sim/src/golden-worlds.test-helper.ts',
+      // GH-1438 E8 pacing: the abduct world, an escort and its captive on a synthetic strip (no map, no road).
+      'packages/sim/src/runtime-abduct-world.test-helper.ts',
       // GH-277 forward camp: the world with a production work raised and its line opened (synthetic, no map, no road).
       'packages/sim/src/runtime-forward-world.test-helper.ts',
       // Net snapshot S2 Task 3: the sink world, a small synthetic mission with its own hand-laid road (no map).
       'packages/sim/src/runtime-sink-world.test-helper.ts',
+      // Versus field works: the works-only world (synthetic, no map, no road).
+      'packages/sim/src/runtime-versus-works-world.test-helper.ts',
       'tools/src/backtest/enemy-production-probe.ts',
       'tools/src/backtest/fl_ladder.ts',
       'tools/src/backtest/playtest-run.ts',
@@ -60,6 +68,8 @@ describe('the road mask reaches every mission runtime (C-R4)', () => {
       'tools/src/backtest/special-units-probes.ts',
       'tools/src/backtest/wh_pacing.ts',
       'tools/src/mission-harness.ts',
+      // GH-1438 E9: the Breach pilot crowd's sim-tick budget (report-only), on the shipped map with its roads.
+      'tools/src/perf/crowd-tick-budget.ts',
       'tools/src/perf/income-cost.ts',
       'tools/src/walk_world.ts',
     ]);

@@ -689,6 +689,12 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
  */
 type HandVars = readonly [number, number, number, number];
 const HAND_MEMORY = new WeakMap<HandStation, HandVars>();
+/** One hand station's memory, read and put back whole: a clip that sets a hand's pose from a snapshot (the mortar crew's free
+ *  arms, `motion/mortar-crew.ts`) resumes solving from the answer that snapshot was solved with, not from an older one. */
+export function handMemoryOf(st: HandStation): readonly number[] | undefined { return HAND_MEMORY.get(st); }
+export function setHandMemoryOf(st: HandStation, v: readonly number[] | undefined): void {
+  if (v) HAND_MEMORY.set(st, [v[0], v[1], v[2], v[3]] as HandVars); else HAND_MEMORY.delete(st);
+}
 const BLADE_MEMORY = new WeakMap<HoldFigure, number>();
 export function resetHoldMemory(h: HoldFigure): void {
   BLADE_MEMORY.delete(h);

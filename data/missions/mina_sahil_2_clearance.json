@@ -1,0 +1,676 @@
+{
+  "id": "mina_sahil_2_clearance",
+  "name": "Mina Sahil II — The City Edge",
+  "town": "mina_sahil",
+  "phase": "clearance",
+  "target_minutes": 7,
+  "time_limit_s": 840,
+  "start_layout": "assembly",
+  "start_front": "W",
+  "map": {
+    "file": "mina_sahil_2",
+    "time_of_day": "day",
+    "player_start": [
+      44,
+      22
+    ]
+  },
+  "ledger": {
+    "requires": [
+      "roster.surviving_units",
+      "intel.marked_positions"
+    ],
+    "produces": [
+      "roster.surviving_units",
+      "roe.mission_ratings",
+      "campaign.completed_missions",
+      "campaign.mission_results",
+      "civ.settlements_evacuated"
+    ]
+  },
+  "briefing": "Thirty residents of the city's south edge have been told to cross the Cut, by the road the first winter's residents took. They wait in three groups along the garden wall, and walk once one of ours is within four tiles. Take the ring road junction, and get sixteen of them south of the Cut inside five and a half minutes. Twenty-four is the number I want. A barricade held by two cells stands between the ring road group and the refuge. The way round is half a minute more in the open. The demo squad takes it down in four orders and costs nothing. The Lavi's gun takes it down fast, three tiles from the people behind it, and anything it puts among them is billed. Their observer is two floors up in the customs house, and he sees the crossing. Their mortar fires on any soldier any of their cells can see there, and every soldier in a crowd gives it a reason to fire there. Walk them with as few of ours as the walk needs, and buy a medic before another squad. A house in the south of the city is six Conduct, and below fifty the mission is over. When two in five of the cells here are down, the observer leaves by the harbour and I do not get him back. Whoever is still north of the Cut at five and a half minutes is taken.",
+  "briefing_sections": [
+    {
+      "id": "situation",
+      "text": "Thirty residents of the city's south edge have been told to cross the Cut, by the road the first winter's residents took. They wait in three groups along the garden wall, and walk once one of ours is within four tiles."
+    },
+    {
+      "id": "mission",
+      "text": "Take the ring road junction, and get sixteen of them south of the Cut inside five and a half minutes. Twenty-four is the number I want."
+    },
+    {
+      "id": "execution",
+      "text": "A barricade held by two cells stands between the ring road group and the refuge. The way round is half a minute more in the open. The demo squad takes it down in four orders and costs nothing. The Lavi's gun takes it down fast, three tiles from the people behind it, and anything it puts among them is billed. Their observer is two floors up in the customs house, and he sees the crossing. Their mortar fires on any soldier any of their cells can see there, and every soldier in a crowd gives it a reason to fire there. Walk them with as few of ours as the walk needs, and buy a medic before another squad. A house in the south of the city is six Conduct, and below fifty the mission is over."
+    },
+    {
+      "id": "notes",
+      "text": "When two in five of the cells here are down, the observer leaves by the harbour and I do not get him back. Whoever is still north of the Cut at five and a half minutes is taken."
+    }
+  ],
+  "debrief": {
+    "victory": {
+      "speaker": "shai",
+      "text": "The ring road is ours, and the Cut is still a road people can cross. It is the second time this war it has had to be."
+    },
+    "defeat": {
+      "speaker": "idit",
+      "text": "Not today. The ring is open, and whatever crossed the Cut this morning crossed it without the junction behind it."
+    }
+  },
+  "starting_force": [
+    {
+      "unit": "inf_squad",
+      "count": 3,
+      "at": [
+        44.5,
+        21.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "at_team",
+      "count": 1,
+      "at": [
+        44.5,
+        23.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "mortar_team",
+      "count": 1,
+      "at": [
+        46.5,
+        23.5
+      ]
+    },
+    {
+      "unit": "sniper_team",
+      "count": 1,
+      "at": [
+        43.5,
+        20.5
+      ]
+    },
+    {
+      "unit": "mbt_lavi",
+      "count": 1,
+      "at": [
+        41.5,
+        22.5
+      ]
+    },
+    {
+      "unit": "apc_eitan",
+      "count": 1,
+      "at": [
+        41.5,
+        19.5
+      ]
+    },
+    {
+      "unit": "demo_squad",
+      "count": 1,
+      "at": [
+        45.5,
+        25.5
+      ]
+    },
+    {
+      "unit": "inf_medic_squad",
+      "count": 1,
+      "at": [
+        46.5,
+        19.5
+      ]
+    },
+    {
+      "unit": "recon_drone",
+      "count": 1,
+      "at": [
+        44.5,
+        18.5
+      ]
+    }
+  ],
+  "resources": {
+    "logistics_start": 400,
+    "logistics_rate_per_min": 100,
+    "income_zones": [
+      {
+        "zone": "ring_road",
+        "rate_per_min": 20
+      },
+      {
+        "zone": "cut_crossing",
+        "rate_per_min": 12
+      }
+    ],
+    "intel_start": 100
+  },
+  "structures": [
+    {
+      "type": "camp",
+      "at": [
+        42,
+        24
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_observation_post",
+      "at": [
+        16,
+        26
+      ],
+      "size": [
+        1,
+        1
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        12,
+        27
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        23,
+        27
+      ],
+      "size": [
+        2,
+        2
+      ]
+    }
+  ],
+  "objectives": [
+    {
+      "id": "take_ring",
+      "type": "capture",
+      "primary": true,
+      "target": "ring_road",
+      "seconds": 20,
+      "text": "Take the ring road junction",
+      "say": {
+        "speaker": "shai",
+        "text": "The junction is ours. Everything that goes round this city now goes past us."
+      }
+    },
+    {
+      "id": "residents_south",
+      "type": "evacuate_before",
+      "primary": true,
+      "target": "cut_refuge",
+      "count": 16,
+      "seconds": 330,
+      "group": [
+        "res_mid",
+        "res_ring",
+        "res_west"
+      ],
+      "text": "Get sixteen residents south of the Cut in five and a half minutes",
+      "say": {
+        "speaker": "idit",
+        "text": "Sixteen south of the Cut. The rest are still north of it, and the clock has not stopped."
+      },
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "Five and a half minutes, and fewer than sixteen crossed. Whoever is still north of the Cut is not ours to walk now."
+      }
+    },
+    {
+      "id": "most_of_them",
+      "type": "evacuate_before",
+      "primary": false,
+      "target": "cut_refuge",
+      "count": 24,
+      "seconds": 330,
+      "group": [
+        "res_mid",
+        "res_ring",
+        "res_west"
+      ],
+      "clock": false,
+      "text": "Get twenty-four residents south of the Cut",
+      "say": {
+        "speaker": "idit",
+        "text": "Twenty-four across. That is most of the city's south edge, and I will give brigade the number myself."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "Fewer than twenty-four crossed. I have the number, and it goes in the book with the rest."
+      }
+    },
+    {
+      "id": "the_observer",
+      "type": "eliminate_hvt",
+      "primary": false,
+      "target": "ms_observer",
+      "text": "Kill the observer in the customs house",
+      "say": {
+        "speaker": "idit",
+        "text": "The customs house is quiet. He was the best eye they had on the crossing, and the mortar still fires on whatever the rest of them see."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "He is out by the harbour. The mortar keeps whatever eyes the rest of them have, and I do not get him back."
+      }
+    }
+  ],
+  "roe": {
+    "enabled": true,
+    "flagged_zones": [
+      "city_south"
+    ],
+    "fail_below": 50
+  },
+  "civilians": {
+    "refuge": "refuge_point",
+    "figures": "adults",
+    "groups": [
+      {
+        "unit": "civilians",
+        "count": 12,
+        "at": [
+          27.5,
+          30.5
+        ],
+        "group": "res_mid"
+      },
+      {
+        "unit": "civilians",
+        "count": 9,
+        "at": [
+          20.0,
+          26.0
+        ],
+        "group": "res_ring"
+      },
+      {
+        "unit": "civilians",
+        "count": 9,
+        "at": [
+          8.5,
+          30.5
+        ],
+        "group": "res_west"
+      }
+    ]
+  },
+  "enemy": {
+    "faction": "ashwar",
+    "garrison": [
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          12.5,
+          27.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            12,
+            27
+          ]
+        },
+        "group": "ring"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          23.5,
+          27.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            23,
+            27
+          ]
+        },
+        "group": "ring"
+      },
+      {
+        "unit": "atgm_cell",
+        "count": 1,
+        "at": [
+          16.5,
+          25.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "ring"
+      },
+      {
+        "unit": "rpg_team",
+        "count": 1,
+        "at": [
+          24.5,
+          33.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 4
+        },
+        "group": "ring"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 2,
+        "at": [
+          17.5,
+          36.0
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "barricade"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          15.5,
+          30.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            15,
+            31
+          ]
+        },
+        "tag": "ms_observer",
+        "group": "observer"
+      },
+      {
+        "unit": "mortar_crew",
+        "count": 1,
+        "at": [
+          11.5,
+          25.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "mortar"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          22.5,
+          22.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 5
+        },
+        "tag": "ms_edge_watch",
+        "group": "edge_watch"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          22.5,
+          34.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 5
+        },
+        "tag": "ms_edge_watch",
+        "group": "edge_watch"
+      }
+    ],
+    "waves": [
+      {
+        "at_seconds": 150,
+        "to": "junction",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 3,
+            "from": "harbour_w",
+            "group": "w1"
+          },
+          {
+            "unit": "charge_squad",
+            "count": 1,
+            "from": "harbour_w",
+            "group": "w1"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Four from the harbour side for the junction, one of them a charge squad."
+        }
+      },
+      {
+        "at_seconds": 270,
+        "to": "junction",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "coast_north",
+            "group": "w2"
+          },
+          {
+            "unit": "rpg_team",
+            "count": 1,
+            "from": "coast_north",
+            "group": "w2"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Three more down from the north end of the coast road, for the junction. That is the last I can see coming."
+        }
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "ms2_mid_gathers",
+      "label": "Residents gather by the east road gap",
+      "on": {
+        "kind": "timer_s",
+        "value": 2
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "res_mid",
+        "to": "muster_mid"
+      }
+    },
+    {
+      "id": "ms2_ring_gathers",
+      "label": "Residents gather behind the barricade",
+      "on": {
+        "kind": "timer_s",
+        "value": 3
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "res_ring",
+        "to": "muster_ring"
+      }
+    },
+    {
+      "id": "ms2_west_gathers",
+      "label": "Residents gather by the coast road",
+      "on": {
+        "kind": "timer_s",
+        "value": 4
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "res_west",
+        "to": "muster_west"
+      }
+    },
+    {
+      "id": "ms2_ring_reacts",
+      "label": "The ring is closing on the junction",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "ring_road"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "ring",
+        "to": "junction"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The ring's cells are coming off their posts for the junction. They know what it is worth."
+      }
+    },
+    {
+      "id": "ms2_observer_moves",
+      "label": "The observer is leaving the customs house",
+      "on": {
+        "kind": "casualties_pct",
+        "value": 40
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "observer",
+        "to": "harbour_w"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The observer is out of the customs house and walking west for the harbour. If he gets there he is gone."
+      }
+    },
+    {
+      "id": "ms2_observer_gone",
+      "on": {
+        "kind": "group_in_zone",
+        "group": "observer",
+        "zone": "observer_out"
+      },
+      "do": {
+        "kind": "remove",
+        "group": "observer"
+      }
+    },
+    {
+      "id": "ms2_taken_mid",
+      "on": {
+        "kind": "timer_s",
+        "value": 332
+      },
+      "do": {
+        "kind": "remove",
+        "group": "res_mid",
+        "zone": "north_of_cut"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "Five and a half minutes. Whoever was still north of the Cut has been taken, and I have the number."
+      }
+    },
+    {
+      "id": "ms2_taken_ring",
+      "on": {
+        "kind": "timer_s",
+        "value": 332
+      },
+      "do": {
+        "kind": "remove",
+        "group": "res_ring",
+        "zone": "north_of_cut"
+      }
+    },
+    {
+      "id": "ms2_taken_west",
+      "on": {
+        "kind": "timer_s",
+        "value": 332
+      },
+      "do": {
+        "kind": "remove",
+        "group": "res_west",
+        "zone": "north_of_cut"
+      }
+    },
+    {
+      "id": "ms2_ring_through",
+      "label": "The road at the ring road gap is open",
+      "on": {
+        "kind": "group_in_zone",
+        "group": "res_ring",
+        "zone": "ring_gap"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "shai",
+        "text": "The road is open. Walk them through before anything else closes it."
+      }
+    },
+    {
+      "id": "ms2_mortar_opens",
+      "label": "Their mortar has opened up",
+      "on": {
+        "kind": "group_fired",
+        "group": "mortar"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "That is their mortar. Fewer of ours beside the crowd, fewer rounds."
+      }
+    },
+    {
+      "id": "ms2_lore_cut",
+      "label": "The Cut, the road south that everyone knows",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "cut_crossing"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "shai",
+        "text": "The Cut again. It was a checkpoint in the first winter, and it is still the only road south that everybody knows."
+      }
+    },
+    {
+      "id": "ms2_lore_customs",
+      "label": "The customs house stands over the south quay",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "customs_yard"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The customs house is the tallest thing on the south quay. Whoever stands in it sees the crossing, and that is why it is lived in."
+      }
+    }
+  ]
+}

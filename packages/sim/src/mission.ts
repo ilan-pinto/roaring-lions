@@ -104,6 +104,11 @@ export interface PlacementJson {
    *  (the runtime would let a buried body work the dig). An unknown id
    *  throws at load. */
   digs?: string;
+  /** GH-1438 E6 (D18, Option A): an ENEMY placement (garrison, wave, `spawn` trigger) whose bodies, with no target of
+   *  the fighting sides in reach, fire on the nearest identified, standing civilian (`Sim.setCivFire`). Refused on any
+   *  other side, at load (here) and in validate:data. The civilians fall in place (`down`, the shipped pose); a civilian
+   *  downed by side 1 costs the player no Conduct, since `stepRoe` charges side 0's fire alone. */
+  fires_on_civilians?: boolean;
   /**
    * Infantry authored *aboard* this carrier, seated at spawn rather than walking
    * in. The only way an AI-driven transport ever has passengers: every other
@@ -148,8 +153,18 @@ export interface LedgerRosterEntry {
    *  FELL from (even if they rejoined another), and only while that squad lives. Absent = 0, likewise. */
   rescued?: number;
 }
+/** GH-1380 (the lead's roster ruling, 20 Nov 2026): a side-0 unit an ABDUCTION took off the field is MISSING, not dead:
+ *  no memorial, and off `roster.surviving_units`. His roster entry as he was taken (every field it carried, the app's
+ *  `slot` and `enlisted` included, opaquely), with `missions` NOT advanced (he did not come back), and the mission that
+ *  lost him. */
+export interface LedgerMissingEntry extends LedgerRosterEntry {
+  missionId: string;
+}
 export interface LedgerData {
   'roster.surviving_units'?: LedgerRosterEntry[];
+  /** GH-1380: append-only, written by `checkEnd` beside `roster.surviving_units` (that key's contract, never a key of its
+   *  own) and only when this mission adds a record, so a campaign that never had a man taken carries no such key. */
+  'roster.missing'?: LedgerMissingEntry[];
   'roe.cumulative_rating'?: number;
   /**
    * Best ROE rating each mission has earned, keyed by mission id.
@@ -222,6 +237,23 @@ export interface ObjectiveJson {
   /** This evacuation brings back people the enemy TOOK (spec §4.4). On completion its
    *  `count` is written to `civ.hostages_recovered` for this mission. */
   hostages?: boolean;
+  /** `evacuate_before` only (E3, GH-1438, the civilian drama design §10.2 and §11.3): the civilian groups this evacuation
+   *  counts, one name or several. Each is a `group` on a `civilians.groups` placement (`start()` refuses any other). The
+   *  objective then counts only those people, and its zone collects only them while it is active, so a person of another
+   *  group who walks in is neither counted nor taken off the map by it (N32). Absent is today's evacuation, byte for byte:
+   *  every civilian, one shared tally. */
+  group?: string | readonly string[];
+  /** `evacuate_before` only (E12, GH-1438, the civilian drama design §10.2 and G-7): a civilian of this evacuation's
+   *  people (its `group`, or every civilian when unscoped) whom the PLAYER's side rescues is counted out exactly as one
+   *  who walked into the zone (latched into the same tally, once, with the same `evacuated` event) at the moment he
+   *  leaves the fight ALIVE: his `woundEvacuated` with side 0, either evacuated by a carrier (on an evac point, or an
+   *  air carrier lifting off) or discharged from an aid post (`carrier` -1), while this objective is active. Admission
+   *  to an aid post (`woundAdmitted`) counts nothing on its own (the lead's ruling, 20 Nov 2026, PR 1651 follow-up): a
+   *  patient whose post falls is lost (`woundLost`) and is never counted, and one still under treatment when the
+   *  objective resolves is not counted either. Absent or false: a rescued civilian counts toward nothing but Conduct,
+   *  as before. The tally is shared, as an arrival's is: with two unscoped evacuations, a rescue latched by the one that
+   *  opts in also counts for the one without the flag (pending a lead ruling). */
+  counts_rescued?: boolean;
   text?: string;
   target?: string;
   /** `escort` only: the destination zone, a name in the map's zones. `target` names the escorted units (a tag on a
@@ -357,6 +389,11 @@ export interface MissionJson {
   civilians?: {
     groups: readonly PlacementJson[];
     refuge?: string;
+    /** GH-1438 E14 (D18, Option A, adopted: no child figure among people under aimed fire; proposal N8, not adopted,
+     *  would extend it to people led away or carried off): which of the `civilians` type's figures the app draws.
+     *  `adults` drops the child variant; absent or `all` draws every one. Type-only here --
+     *  presentation alone reads it (`meshManifestFor` in packages/app); the sim never does. */
+    figures?: 'all' | 'adults';
   };
   roe?: {
     enabled?: boolean;
@@ -385,7 +422,8 @@ export interface MissionJson {
       at_seconds: number;
       trigger?: string;
       to?: string;
-      units: readonly { unit: string; count: number; from?: string; group?: string; tag?: string }[];
+      /** `fires_on_civilians` (GH-1438 E6) passes through to the spawn, as `group` and `tag` do. */
+      units: readonly { unit: string; count: number; from?: string; group?: string; tag?: string; fires_on_civilians?: boolean }[];
       /** Spoken when the wave spawns (G12, 2026-09-06): the same say a
        *  trigger carries, emitted right after the wave event. */
       say?: SayJson;
@@ -397,8 +435,9 @@ export interface MissionJson {
      *  the sim never reads it; `describeMissionEvent` (packages/app) looks it
      *  up off the same `MissionJson` by the trigger's id. */
     label?: string;
-    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone'. `zone` names a map
-     *  zone for the last two; `group` the placement group, of any side, `group_in_zone` watches (GH-912). */
+    /** on.kind: 'first_contact' | 'casualties_pct' | 'timer_s' | 'zone_entered' | 'group_in_zone' | 'group_fired'. `zone`
+     *  names a map zone for `zone_entered` and `group_in_zone`; `group` the placement group, of any side, `group_in_zone`
+     *  watches (GH-912), or whose first shot `group_fired` waits for (GH-1438 E7). */
     on: { kind: string; value?: number; zone?: string; group?: string };
     /** do.kind: 'commit' | 'withdraw_to' | 'spawn' | 'reinforce' | 'dismount' |
      *  'remove' — string-typed so parsed JSON assigns structurally; the schema
@@ -407,8 +446,12 @@ export interface MissionJson {
      *  `zone` when given) leaves play via `sim.removeFromPlay` — the enemy's
      *  act, not a kill; `to`/`units` are meaningless for it and the schema
      *  refuses them. Anyone riding in a removed carrier leaves with it, whether
-     *  or not he is in the group or the zone. */
-    do: { kind: string; group?: string; to?: string; units?: readonly PlacementJson[]; zone?: string };
+     *  or not he is in the group or the zone. commit/withdraw_to: a `zone`
+     *  orders only the members whose tile is inside it (GH-1438 E5). abduct (GH-1438 E8):
+     *  `group` (the escort, side 1) walks to `to`; the civilians of `captives` follow its
+     *  leader, and one standing in `zone` while the escort lives is taken (`removed`). See
+     *  `stepAbductions`. */
+    do: { kind: string; group?: string; to?: string; units?: readonly PlacementJson[]; zone?: string; captives?: string };
     /** Fires as a `MissionEvent` the tick this trigger fires, right after the
      *  `trigger` event it annotates. */
     say?: SayJson;
@@ -489,6 +532,13 @@ export interface MissionContext {
    *  waves, and `checkEnd` never ends it (`outcome.ts` decides the match). Absent is every mission and every
    *  economy room, byte for byte. A construction constant, not hashed. */
   goalsOnly?: boolean;
+  /** Versus field works (the lead's ruling, 18 Nov 2026): a KDF-v-KDF annihilation room the host opened with the `fieldWorks`
+   *  option. The runtime runs FIELD WORKS AND NOTHING ELSE, for BOTH sides: each side raises from its own purse (`economy`), its
+   *  own counts, its own sites and its own appended lines; no production lines are built (`start`), and no income, ROE,
+   *  triggers, waves, objectives or `checkEnd` run (`step`): `outcome.ts` decides the match. Its own state (side 1's offers,
+   *  charges, sites and appended lines) is folded into `economyHash` and carried by the snapshot ONLY under this flag. Absent is
+   *  every mission and every other room, byte for byte. A construction constant, not hashed. */
+  worksOnly?: boolean;
   /** GH-976: the value of a unit type id, whole numbers, for a `score`'s `per_value_destroyed`. Required by
    *  a `score` objective. A construction constant, not hashed. */
   unitValueOf?: (unitId: string) => number;
@@ -675,6 +725,9 @@ export type MissionEvent =
       refund: number;
       /** Why a `refused` was refused (the sim's own answer), else absent. */
       reason?: PlacementRefusal | 'no_site_slot' | 'no_builder';
+      /** The side the work is (versus field works, `ctx.worksOnly`): each seat hears its own. Absent everywhere else,
+       *  where every work is side 0's. */
+      side?: 0 | 1;
     }
   | {
       kind: 'missionEnd';
@@ -712,6 +765,11 @@ export const NOT_ON_LINE = 'not_on_line';
 
 /** Folded into `economyHash` ahead of the appended-lines block (GH-277 follow-on): 'FWL1'. */
 const APPENDED_LINES_MARK = 0x46574c31;
+/** Folded into `economyHash` after every earlier word, and only in a works-only runtime (`ctx.worksOnly`): 'VFW1'. */
+const VERSUS_WORKS_MARK = 0x56465731;
+/** How many lines a works-only runtime's `start()` builds on either side: none (it skips `buildLines`), so side 1's appended
+ *  tail (`appendedAnchors1`) is the whole of `lines[1]`. A constant, so a snapshot restore never reads it off poisoned state. */
+export const WORKS_ONLY_AUTHORED_LINES = 0;
 
 /** One row of the dock's "Field works" group (`MissionRuntime.worksOffers`). */
 export interface WorksOffer {
@@ -754,6 +812,32 @@ const SUPPORTED = new Set([
 const SIDED = new Set(['capture', 'hold_for', 'raze', 'score']);
 /** A score is held in 1/1200ths of a point (a minute of ticks), so `per_min` is units a tick, exactly. */
 const SCORE_UNITS = 60 * TICKS_PER_SECOND;
+/** GH-1438 E8: a captive more than six tiles from his escort's leader is not held: 6 x 6 tiles^2 in the Q8.8 squared form
+ *  the shepherd test uses (36 x 65536 = 2,359,296, inside int32). */
+const ABDUCT_RELEASE_SQ = 36 * 65536;
+/** GH-1438 E8: each captive is re-ordered to the leader once in this many ticks (half a second), staggered by id. */
+const ABDUCT_FOLLOW_TICKS = 10;
+/** GH-1438 E8 pacing: the escort halts when a held captive is more than three tiles from its leader (3 x 3 tiles^2,
+ *  Q8.8 squared as `ABDUCT_RELEASE_SQ`): half the release radius, so a walking captive is never past 3 tiles plus the
+ *  one tick a halt takes to land (0.05 tiles at 0.95 t/s), three tiles inside the six that would let him go. */
+const ABDUCT_PACE_WAIT_SQ = 9 * 65536;
+/** GH-1438 E8 pacing: ... and walks on once every held captive is within two (2 x 2 tiles^2). A tile of hysteresis:
+ *  at the shipped 0.15 t/s gap rate (militia_cell 0.95 over civilians 0.8) that is about 6.7 s of walking a stop. */
+const ABDUCT_PACE_GO_SQ = 4 * 65536;
+/** GH-1438 E8 pacing: the longest the escort waits for one halt (10 s). A captive who has not closed to two tiles by
+ *  then cannot (a shut gate, a crowd, a hobble): the escort walks on, unpaced, for `ABDUCT_PACE_WALK_ON_TICKS`. */
+const ABDUCT_PACE_CAP_TICKS = 10 * TICKS_PER_SECOND;
+/** GH-1438 E8 pacing: after a wait ran out the escort walks this long (10 s) before it may halt again. Long enough for
+ *  the one who cannot follow to fall past six and be let go (from two tiles off, four tiles at any gap rate of 0.4 t/s
+ *  or more; a captive who cannot move at all opens it at the escort's own 0.95), short enough that one who CAN follow,
+ *  within two when the wait ran out, opens only 1.5 tiles more at the shipped 0.15 t/s and is still held. No deadlock:
+ *  at worst the escort walks ten seconds in every twenty. */
+const ABDUCT_PACE_WALK_ON_TICKS = 10 * TICKS_PER_SECOND;
+/** `abductPace` codes. A positive value is a halt: the tick it was ordered, plus one. A value below `ABDUCT_PACE_OFF`
+ *  is a walk-on after a wait ran out: minus (the tick it began, plus three). This one is walking, pacing armed. */
+const ABDUCT_PACE_WALK = 0;
+/** A later trigger ordered the escort (`commit`, `withdraw_to` or another `abduct` of its group): pacing is over. */
+const ABDUCT_PACE_OFF = -2;
 /** Score units a unit of destroyed value is worth per point-per-100: `SCORE_UNITS / 100`. */
 const SCORE_PER_VALUE = (SCORE_UNITS / 100) | 0;
 
@@ -1129,10 +1213,20 @@ export class MissionRuntime {
   private readonly worksSites = new Map<number, WorksCharge>();
   /** Structure index -> its works type and site, from the stake; `done` once complete. */
   private readonly worksStructures = new Map<number, { typeId: string; site: number; done: boolean }>();
+  // Side 1's half of the works path (versus field works, `ctx.worksOnly`). Side 0's is the fields above, untouched, so a
+  // mission's bytes cannot move; these stay empty unless the flag is on, and the snapshot carries them only then.
+  /** Side 1's offers, index for index with `worksList` (its own `left`); built with it. [] unless `ctx.worksOnly`. */
+  private readonly worksOfferList1: WorksOffer[] = [];
+  /** Side 1's requests charged and awaiting the sim's answer, oldest first. */
+  private readonly worksPending1: WorksCharge[] = [];
+  /** Side 1's site row -> what was paid for it. */
+  private readonly worksSites1 = new Map<number, WorksCharge>();
   /** GH-277 follow-on: the structure index of each line `appendLine` added to side 0 when a production
    *  work completed, in the order added. Those lines are the TAIL of `lines[0]`, so no index a command
    *  carries ever shifts. State: the snapshot carries it and `economyHash` folds it, only when non-empty. */
   private readonly appendedAnchors: number[] = [];
+  /** `appendedAnchors` for side 1 (versus field works, `ctx.worksOnly`): the tail of `lines[1]`. Empty unless the flag is on. */
+  private readonly appendedAnchors1: number[] = [];
   /** How many side-0 lines `start()` built (`buildLines`): where the appended tail begins. Config: set once,
    *  never written after. The snapshot restore reads it, not `appendedAnchors.length`, to find the tail. */
   private authoredLines0 = 0;
@@ -1214,6 +1308,9 @@ export class MissionRuntime {
   private resultValue: 'ongoing' | 'victory' | 'defeat' = 'ongoing';
   /** #540: set by `checkEnd` when the time limit was the ONLY reason the mission was lost. */
   private withdrawnValue = false;
+  /** GH-1438 E8 pacing: per trigger, an `abduct`'s escort state (`ABDUCT_PACE_WALK`, `ABDUCT_PACE_OFF`, a halt or a
+   *  walk-on, each with its tick). 0 for every other trigger, and never written for one. `stepAbductPace`. */
+  private readonly abductPace: number[] = [];
 
   constructor(sim: Sim, mission: MissionJson, ctx: MissionContext) {
     this.sim = sim;
@@ -1222,11 +1319,25 @@ export class MissionRuntime {
     // A mission with no `evacuate_before` has nothing for shepherding to
     // satisfy, so its families move only under fire (GH-279 ruling b).
     this.civFlight = new CivilianFlight({ shepherd: missionShepherds(mission.objectives) });
+    if (ctx.worksOnly === true && ctx.goalsOnly === true) throw new Error(`mission ${mission.id}: a runtime is works-only or goals-only, not both`);
     for (const def of mission.objectives) {
       if (!SUPPORTED.has(def.type)) {
         throw new Error(
           `mission ${mission.id}: objective type "${def.type}" is not supported by the runtime yet`
         );
+      }
+      // E3: `group` belongs to evacuate_before alone, like `hostages`; an empty scope would count nobody and never complete.
+      if (def.group !== undefined) {
+        if (def.type !== 'evacuate_before') {
+          throw new Error(`mission ${mission.id}: objective "${def.id}" is a ${def.type}, which takes no group (only evacuate_before does)`);
+        }
+        const names = typeof def.group === 'string' ? [def.group] : def.group;
+        if (names.length === 0 || names.some((n) => typeof n !== 'string' || n.length === 0)) {
+          throw new Error(`mission ${mission.id}: evacuate_before "${def.id}" needs a group of one or more non-empty names`);
+        }
+      }
+      if (def.counts_rescued !== undefined && def.type !== 'evacuate_before') {
+        throw new Error(`mission ${mission.id}: objective "${def.id}" is a ${def.type}, which takes no counts_rescued (only evacuate_before does)`);
       }
       if (def.threshold !== undefined && def.type !== 'no_collateral_above') {
         throw new Error(`mission ${mission.id}: objective "${def.id}" is a ${def.type}, which takes no threshold (only no_collateral_above does)`);
@@ -1298,6 +1409,7 @@ export class MissionRuntime {
       this.objectives.push({ def, status: 'active', holdTicks: 0, paused: null, completeTick: -1 });
     }
     this.firedTriggers = new Array(mission.triggers?.length ?? 0).fill(false);
+    this.abductPace = new Array(mission.triggers?.length ?? 0).fill(ABDUCT_PACE_WALK);
     this.spawnedWaves = new Array(mission.enemy?.waves?.length ?? 0).fill(false);
     this.rosterPool = [...(ctx.ledger?.['roster.surviving_units'] ?? [])];
     // What recon marked last mission. A tag in here spawns pre-revealed and gives up
@@ -1565,6 +1677,18 @@ export class MissionRuntime {
       h = hashWord(h, this.appendedAnchors.length);
       for (let k = 0; k < this.appendedAnchors.length; k++) h = hashWord(h, this.sim.structures.typeIdx[this.appendedAnchors[k]]);
     }
+    // Versus field works (`ctx.worksOnly`): appended after EVERY earlier word, and only under the flag, so no mission and no
+    // other room moves. Marker; each side's count left of every offer, side 0's then side 1's (side 1's purse is already
+    // folded above); then side 1's appended lines as side 0's are (count, each anchor's structure type).
+    if (this.worksBothSides) {
+      h = hashWord(h, VERSUS_WORKS_MARK);
+      // Built in `start()` under the flag, so this read builds nothing.
+      const list = this.worksList ?? [];
+      for (let i = 0; i < list.length; i++) h = hashWord(h, list[i].offer.left);
+      for (let i = 0; i < this.worksOfferList1.length; i++) h = hashWord(h, this.worksOfferList1[i].left);
+      h = hashWord(h, this.appendedAnchors1.length);
+      for (let k = 0; k < this.appendedAnchors1.length; k++) h = hashWord(h, this.sim.structures.typeIdx[this.appendedAnchors1[k]]);
+    }
     return h >>> 0;
   }
 
@@ -1619,6 +1743,10 @@ export class MissionRuntime {
       if (this.ctx.goalsOnly === true) h = hashWord(h, o.completeTick | 0);
     }
     for (let i = 0; i < this.firedTriggers.length; i++) h = hashWord(h, this.firedTriggers[i] ? 1 : 0);
+    // GH-1438 E8: an abduct's pacing state decides when its escort halts and walks on. Folded for an abduct trigger
+    // only, so a mission without one (every shipped mission) folds nothing and its digest is byte-identical.
+    const trig = this.mission.triggers ?? [];
+    for (let i = 0; i < this.abductPace.length; i++) if (trig[i].do.kind === 'abduct') h = hashWord(h, this.abductPace[i] | 0);
     for (let i = 0; i < this.spawnedWaves.length; i++) h = hashWord(h, this.spawnedWaves[i] ? 1 : 0);
     // Floored: every deduction is an integer today, and `| 0` floors the
     // non-negative score (it is clamped at 0) without Math.
@@ -1680,26 +1808,36 @@ export class MissionRuntime {
   /** GH-277 follow-on: open a production line at the tail of side 0's lines, anchored to the completed
    *  structure `s`. Idempotent per structure. Returns whether a line was added. Throws at the cap: `worksReason` counts the
    *  slot of every work in flight (`no_line_slot`), so a completing work always has one, and silence here would hide a wiring fault. */
-  private appendLine(s: number): boolean {
-    if (this.appendedAnchors.includes(s)) return false;
-    if (this.lines[0].length >= MAX_PRODUCTION_LINES) {
-      throw new Error(`mission ${this.mission.id}: a production work completed with side 0 already at ${MAX_PRODUCTION_LINES} lines`);
+  private appendLine(s: number, side: 0 | 1 = 0): boolean {
+    const anchors = side === 0 ? this.appendedAnchors : this.appendedAnchors1;
+    if (anchors.includes(s)) return false;
+    if (this.lines[side].length >= MAX_PRODUCTION_LINES) {
+      throw new Error(`mission ${this.mission.id}: a production work completed with side ${side} already at ${MAX_PRODUCTION_LINES} lines`);
     }
-    this.lines[0].push({ side: 0, anchor: s, queue: [], current: null, ticksLeft: 0, rally: null });
-    this.appendedAnchors.push(s);
+    this.lines[side].push({ side, anchor: s, queue: [], current: null, ticksLeft: 0, rally: null });
+    anchors.push(s);
     return true;
   }
 
-  /** Snapshot restore (`runtime-snapshot.ts`): make side 0's tail lines exactly those of `anchors`, empty.
-   *  Called by the restore's apply step, before the line records are merged in place. */
-  restoreAppendedLines(anchors: readonly number[]): void {
+  /** Snapshot restore (`runtime-snapshot.ts`): make side 0's tail lines exactly those of `anchors`, empty, and (versus field
+   *  works, `ctx.worksOnly`) side 1's those of `anchors1`. Called by the restore's apply step, before the line records are
+   *  merged in place. */
+  restoreAppendedLines(anchors: readonly number[], anchors1: readonly number[] = []): void {
     this.lines[0].length = this.authoredLines0;
     this.appendedAnchors.length = 0;
     for (const a of anchors) {
       this.lines[0].push({ side: 0, anchor: a, queue: [], current: null, ticksLeft: 0, rally: null });
       this.appendedAnchors.push(a);
     }
+    if (!this.worksBothSides) return;
+    this.lines[1].length = WORKS_ONLY_AUTHORED_LINES;
+    this.appendedAnchors1.length = 0;
+    for (const a of anchors1) {
+      this.lines[1].push({ side: 1, anchor: a, queue: [], current: null, ticksLeft: 0, rally: null });
+      this.appendedAnchors1.push(a);
+    }
   }
+
 
   /** D1: a side `1 - line.side` ground unit on the surface within the contest radius of the exit. */
   private lineIsContested(line: ProductionLine): boolean {
@@ -2001,9 +2139,10 @@ export class MissionRuntime {
    * starts is discarded (R-3). A command for a side no human holds is refused
    * (`Sim.isHumanHeld`: side 0 always; side 1 in a room both seats hold, N3 Task 4),
    * and so is any side outside 0 and 1. The four production kinds run on the
-   * command's own side; `support`, `raiseWorks` and `cancelWorks` have no side
-   * parameter (they act for side 0), so they refuse any other side outright (LD5:
-   * fire support stays off in versus; field works are KDF's). Returns how many
+   * command's own side; `support` has no side parameter (it acts for side 0), so it
+   * refuses any other side outright (LD5: fire support stays off in versus).
+   * `raiseWorks` and `cancelWorks` act for side 0, and for side 1 only in a
+   * works-only runtime (versus field works, `ctx.worksOnly`). Returns how many
    * were accepted.
    */
   applyQueued(): number {
@@ -2021,8 +2160,9 @@ export class MissionRuntime {
         case 'clearRally': ok = this.clearRally(c.line, side); break;
         // No side parameter on these three: each acts for side 0, so side 0 alone may send them.
         case 'support': ok = side === 0 && this.requestSupport(c.support, c.x, c.y); break;
-        case 'raiseWorks': ok = side === 0 && this.requestConstruct(c.works, c.x, c.y, c.ids.length > 0 ? c.ids : undefined); break;
-        case 'cancelWorks': ok = side === 0 && this.requestCancelWorks(c.site); break;
+        // Field works run for side 0, and for side 1 only in a works-only runtime (versus field works, `ctx.worksOnly`).
+        case 'raiseWorks': ok = (side === 0 || this.worksBothSides) && this.requestConstruct(c.works, c.x, c.y, c.ids.length > 0 ? c.ids : undefined, side); break;
+        case 'cancelWorks': ok = (side === 0 || this.worksBothSides) && this.requestCancelWorks(c.site, side); break;
         default: { const unreachable: never = c; return unreachable; }
       }
       if (ok) accepted++;
@@ -2103,18 +2243,45 @@ export class MissionRuntime {
   /** The offers the mission lists, resolved against the sim's structure types. A listed id the
    *  sim has no buildable type for is dropped (the validator names it at authoring time). The
    *  same objects are returned every call, `left` kept current, so a per-frame dock read
-   *  allocates nothing. [] when `field_works` is absent. */
-  worksOffers(): readonly WorksOffer[] {
+   *  allocates nothing. [] when `field_works` is absent. `side` 1 is a works-only runtime's second side (`ctx.worksOnly`):
+   *  its own rows, the same types in the same order, with its own `left`; [] in every other runtime. */
+  worksOffers(side: 0 | 1 = 0): readonly WorksOffer[] {
     this.works();
-    return this.worksOfferList;
+    return side === 0 ? this.worksOfferList : this.worksOfferList1;
   }
 
   private works(): WorksEntry[] {
     if (this.worksList !== null) return this.worksList;
     const built = this.buildWorks();
     for (const offer of built.offers) this.worksOfferList.push(offer);
+    for (const offer of built.offers1) this.worksOfferList1.push(offer);
     this.worksList = built.list;
     return built.list;
+  }
+
+  /** Versus field works: is the works path open to side 1 (`ctx.worksOnly`)? */
+  private get worksBothSides(): boolean {
+    return this.ctx.worksOnly === true;
+  }
+
+  /** `side`'s offer for entry `i` of `worksList`. */
+  private offerOf(i: number, side: 0 | 1): WorksOffer {
+    return side === 0 ? this.works()[i].offer : this.worksOfferList1[i];
+  }
+
+  private pendingOf(side: 0 | 1): WorksCharge[] {
+    return side === 0 ? this.worksPending : this.worksPending1;
+  }
+
+  private sitesOf(side: 0 | 1): Map<number, WorksCharge> {
+    return side === 0 ? this.worksSites : this.worksSites1;
+  }
+
+  /** The side whose site table holds `site` (side 0's first), or -1. */
+  private siteOwner(site: number): -1 | 0 | 1 {
+    if (this.worksSites.has(site)) return 0;
+    if (this.worksBothSides && this.worksSites1.has(site)) return 1;
+    return -1;
   }
 
   /**
@@ -2123,9 +2290,11 @@ export class MissionRuntime {
    * reads it (via a cast) to encode an unbuilt list as the freshly built default without building it on the
    * source (net sim snapshot S2: peers must agree on the bytes whether or not the dock has read the list).
    */
-  private buildWorks(): { list: WorksEntry[]; offers: WorksOffer[] } {
+  private buildWorks(): { list: WorksEntry[]; offers: WorksOffer[]; offers1: WorksOffer[] } {
     const list: WorksEntry[] = [];
     const offers: WorksOffer[] = [];
+    // Side 1's rows (versus field works): a second, independent copy of each offer, built only under the flag.
+    const offers1: WorksOffer[] = [];
     const fw = this.mission.field_works;
     if (fw !== undefined) {
       for (const typeId of Object.keys(fw)) {
@@ -2142,33 +2311,52 @@ export class MissionRuntime {
         };
         list.push({ offer, structType });
         offers.push(offer);
+        if (this.worksBothSides) offers1.push({ ...offer });
       }
     }
-    return { list, offers };
+    return { list, offers, offers1 };
   }
 
   private worksEntry(typeId: string): WorksEntry | null {
-    const list = this.works();
-    for (let i = 0; i < list.length; i++) if (list[i].offer.typeId === typeId) return list[i];
-    return null;
+    const i = this.worksIndex(typeId);
+    return i < 0 ? null : this.works()[i];
   }
 
-  /** The live side-0 site raising this type at exactly this origin, or -1: a request naming it
+  /** The index of `typeId` in `worksList`, or -1. */
+  private worksIndex(typeId: string): number {
+    const list = this.works();
+    for (let i = 0; i < list.length; i++) if (list[i].offer.typeId === typeId) return i;
+    return -1;
+  }
+
+  /** The live site of `side` raising this type at exactly this origin, or -1: a request naming it
    *  JOINS that site (the sim's rule), so it is neither charged nor counted. */
-  private liveSiteAt(structType: number, tx: number, ty: number): number {
+  private liveSiteAt(structType: number, tx: number, ty: number, side: 0 | 1 = 0): number {
     const w = this.sim.works;
     for (let k = 0; k < w.alive.length; k++) {
-      if (w.alive[k] === 1 && w.side[k] === 0 && w.type[k] === structType && w.x[k] === tx && w.y[k] === ty) return k;
+      if (w.alive[k] === 1 && w.side[k] === side && w.type[k] === structType && w.x[k] === tx && w.y[k] === ty) return k;
     }
     return -1;
   }
 
-  /** A unit the sim would take a `construct` order from: alive, side 0, a `construct` type,
+  /** Versus field works: a request of the OTHER side for this very type and origin, charged and not yet answered. Two
+   *  sides never hold the same key pending at once (`worksReason` refuses the second as an `overlap`, which is what the sim
+   *  would answer it), so a `constructRefused` event, which names no side, belongs to exactly one side's charges. */
+  private otherSidePending(structType: number, tx: number, ty: number, side: 0 | 1): boolean {
+    const other = this.pendingOf(side === 0 ? 1 : 0);
+    for (let i = 0; i < other.length; i++) {
+      const c = other[i];
+      if (c.structType === structType && c.x === tx && c.y === ty) return true;
+    }
+    return false;
+  }
+
+  /** A unit the sim would take a `construct` order from: alive, of `side`, a `construct` type,
    *  on the surface, not routed and not riding. */
-  private canBuildWith(id: number): boolean {
+  private canBuildWith(id: number, side: 0 | 1 = 0): boolean {
     const st = this.sim.state;
     if (id < 0 || id >= this.sim.entityCount) return false;
-    if (st.alive[id] === 0 || st.side[id] !== 0 || st.routed[id] === 1) return false;
+    if (st.alive[id] === 0 || st.side[id] !== side || st.routed[id] === 1) return false;
     if (st.carriedBy[id] >= 0 || st.tunnelIn[id] >= 0) return false;
     return this.sim.unitTypes[st.typeIdx[id]].canConstruct;
   }
@@ -2178,10 +2366,10 @@ export class MissionRuntime {
    * `construct` unit not moving and not already on a site) to the footprint centre, ties by
    * lowest id; failing that nobody. With no tile, any carrier at all answers the dock tile.
    */
-  private chooseBuilders(entry: WorksEntry, tx: number | undefined, ty: number | undefined, passed?: readonly number[]): number[] {
+  private chooseBuilders(entry: WorksEntry, tx: number | undefined, ty: number | undefined, passed?: readonly number[], side: 0 | 1 = 0): number[] {
     const picked: number[] = [];
     if (passed !== undefined) {
-      for (const id of passed) if (this.canBuildWith(id)) picked.push(id);
+      for (const id of passed) if (this.canBuildWith(id, side)) picked.push(id);
       if (picked.length > 0) return picked;
     }
     const b = this.sim.structureTypes[entry.structType].buildable;
@@ -2190,8 +2378,12 @@ export class MissionRuntime {
     const cy = ty === undefined || b === null ? 0 : fx.fromInt(ty) + ((b.fh * ONE) >> 1);
     let best = -1;
     let bestD = 0;
-    for (const id of this.playerIds) {
-      if (!this.canBuildWith(id) || st.moving[id] === 1 || st.buildSite[id] >= 0) continue;
+    // A mission's carriers are the units it spawned (`playerIds`). A versus room spawns its forces itself (`versusSpawns`),
+    // so a works-only runtime holds none of them: it walks the sim's entities of the side, in id order, instead.
+    const n = this.worksBothSides ? this.sim.entityCount : this.playerIds.length;
+    for (let k = 0; k < n; k++) {
+      const id = this.worksBothSides ? k : this.playerIds[k];
+      if (!this.canBuildWith(id, side) || st.moving[id] === 1 || st.buildSite[id] >= 0) continue;
       if (tx === undefined) return [id];
       const dx = (st.posX[id] - cx) >> 8;
       const dy = (st.posY[id] - cy) >> 8;
@@ -2210,38 +2402,46 @@ export class MissionRuntime {
    * the type and origin of a live site of its own joins it: no count, no price, no placement
    * (that site's own footprint would read `overlap`).
    */
-  constructReason(typeId: string, tx?: number, ty?: number, builders?: readonly number[]): WorksRefusal | null {
-    return this.worksReason(typeId, tx, ty, builders);
+  constructReason(typeId: string, tx?: number, ty?: number, builders?: readonly number[], side: 0 | 1 = 0): WorksRefusal | null {
+    return this.worksReason(typeId, tx, ty, builders, side);
   }
 
-  private worksReason(typeId: string, tx: number | undefined, ty: number | undefined, passed: readonly number[] | undefined): WorksRefusal | null {
-    const entry = this.worksEntry(typeId);
-    if (entry === null) return 'not_listed';
+  private worksReason(typeId: string, tx: number | undefined, ty: number | undefined, passed: readonly number[] | undefined, side: 0 | 1 = 0): WorksRefusal | null {
+    // Side 1 raises only in a works-only runtime (versus field works): everywhere else it has no list at all.
+    if (side === 1 && !this.worksBothSides) return 'not_listed';
+    const i = this.worksIndex(typeId);
+    if (i < 0) return 'not_listed';
+    const entry = this.works()[i];
+    const offer = this.offerOf(i, side);
     const placed = tx !== undefined && ty !== undefined;
-    const join = placed && this.liveSiteAt(entry.structType, tx, ty) >= 0;
+    const join = placed && this.liveSiteAt(entry.structType, tx, ty, side) >= 0;
     if (!join) {
-      if (entry.offer.left < 1) return 'none_left';
-      if (this.sim.structureTypes[entry.structType].production !== null && this.lineSlotsLeft() < 1) return 'no_line_slot';
+      if (offer.left < 1) return 'none_left';
+      if (this.sim.structureTypes[entry.structType].production !== null && this.lineSlotsLeft(side) < 1) return 'no_line_slot';
       const b = this.sim.structureTypes[entry.structType].buildable;
       const gate = b === null ? undefined : worksUnlock(b.unlock);
       const locked = unlockReason(gate, this.ctx.ledger);
       if (locked !== null) return 'locked';
-      if (this.purse[0] < entry.offer.logistics * PURSE_UNITS || this.intelValue < entry.offer.intel) return 'unaffordable';
+      // Intel is side 0's alone (`spend`): side 1 has none, so a work that asks for any is out of its reach.
+      const intelShort = side === 0 ? this.intelValue < offer.intel : offer.intel > 0;
+      if (this.purse[side] < offer.logistics * PURSE_UNITS || intelShort) return 'unaffordable';
     }
-    if (this.chooseBuilders(entry, tx, ty, passed).length === 0) return 'needs_engineers';
-    if (placed && !join) return this.sim.placementReason(entry.structType, tx, ty, 0);
+    if (this.chooseBuilders(entry, tx, ty, passed, side).length === 0) return 'needs_engineers';
+    if (placed && !join && this.worksBothSides && this.otherSidePending(entry.structType, tx, ty, side)) return 'overlap';
+    if (placed && !join) return this.sim.placementReason(entry.structType, tx, ty, side);
     return null;
   }
 
-  /** GH-277 follow-on: production lines side 0 could still open: the cap, minus the lines it has (a destroyed
+  /** GH-277 follow-on: production lines `side` could still open: the cap, minus the lines it has (a destroyed
    *  work's line keeps its index, so it still counts) and minus the production works charged or under
    *  construction, each of which will take one on completion. */
-  private lineSlotsLeft(): number {
-    let taken = this.lines[0].length;
-    for (let i = 0; i < this.worksPending.length; i++) {
-      if (this.sim.structureTypes[this.worksPending[i].structType].production !== null) taken++;
+  private lineSlotsLeft(side: 0 | 1 = 0): number {
+    let taken = this.lines[side].length;
+    const pending = this.pendingOf(side);
+    for (let i = 0; i < pending.length; i++) {
+      if (this.sim.structureTypes[pending[i].structType].production !== null) taken++;
     }
-    for (const c of this.worksSites.values()) {
+    for (const c of this.sitesOf(side).values()) {
       if (this.sim.structureTypes[c.structType].production !== null) taken++;
     }
     return MAX_PRODUCTION_LINES - taken;
@@ -2253,18 +2453,20 @@ export class MissionRuntime {
    * (`constructQueued` / `constructRefused`) settles it in `step`. A join of a live site
    * charges nothing. Refusal changes nothing.
    */
-  requestConstruct(typeId: string, tx: number, ty: number, builders?: readonly number[]): boolean {
+  requestConstruct(typeId: string, tx: number, ty: number, builders?: readonly number[], side: 0 | 1 = 0): boolean {
     if (this.ended) return false;
-    if (this.worksReason(typeId, tx, ty, builders) !== null) return false;
-    const entry = this.worksEntry(typeId);
-    if (entry === null) return false;
-    const ids = this.chooseBuilders(entry, tx, ty, builders);
+    if (this.worksReason(typeId, tx, ty, builders, side) !== null) return false;
+    const i = this.worksIndex(typeId);
+    if (i < 0) return false;
+    const entry = this.works()[i];
+    const offer = this.offerOf(i, side);
+    const ids = this.chooseBuilders(entry, tx, ty, builders, side);
     if (ids.length === 0) return false;
-    if (this.liveSiteAt(entry.structType, tx, ty) < 0) {
-      this.purse[0] -= entry.offer.logistics * PURSE_UNITS;
-      this.intelValue -= entry.offer.intel;
-      entry.offer.left--;
-      this.worksPending.push({ typeId, structType: entry.structType, x: tx, y: ty, logistics: entry.offer.logistics, intel: entry.offer.intel });
+    if (this.liveSiteAt(entry.structType, tx, ty, side) < 0) {
+      this.purse[side] -= offer.logistics * PURSE_UNITS;
+      if (side === 0) this.intelValue -= offer.intel;
+      offer.left--;
+      this.pendingOf(side).push({ typeId, structType: entry.structType, x: tx, y: ty, logistics: offer.logistics, intel: side === 0 ? offer.intel : 0 });
     }
     this.sim.queueCommand({ kind: 'construct', ids, structType: entry.structType, x: tx, y: ty });
     return true;
@@ -2273,32 +2475,34 @@ export class MissionRuntime {
   /** The player's live site that has NOT been staked yet (no structure row) and whose footprint
    *  covers tile (tx, ty): its site row, type name and what it cost. Null if none. Read-only; the
    *  app uses it so an unstaked site can be selected and cancelled. */
-  unstakedWorksAt(tx: number, ty: number): { site: number; name: string; logistics: number } | null {
-    for (const [site, c] of this.worksSites) {
+  unstakedWorksAt(tx: number, ty: number, side: 0 | 1 = 0): { site: number; name: string; logistics: number } | null {
+    for (const [site, c] of this.sitesOf(side)) {
       const b = this.sim.structureTypes[c.structType].buildable;
       if (b === null || tx < c.x || ty < c.y || tx >= c.x + b.fw || ty >= c.y + b.fh) continue;
-      const u = this.unstakedWorksAtSite(site);
+      const u = this.unstakedWorksAtSite(site, side);
       if (u !== null) return u;
     }
     return null;
   }
 
-  /** The same record by site row; null once the site is staked, gone, or not the player's. */
-  unstakedWorksAtSite(site: number): { site: number; name: string; logistics: number } | null {
+  /** The same record by site row; null once the site is staked, gone, or not `side`'s. */
+  unstakedWorksAtSite(site: number, side: 0 | 1 = 0): { site: number; name: string; logistics: number } | null {
     const w = this.sim.works;
-    const c = this.worksSites.get(site);
-    if (c === undefined || w.alive[site] === 0 || w.side[site] !== 0 || w.structure[site] >= 0) return null;
+    const c = this.sitesOf(side).get(site);
+    if (c === undefined || w.alive[site] === 0 || w.side[site] !== side || w.structure[site] >= 0) return null;
     const entry = this.worksEntry(c.typeId);
     return { site, name: entry === null ? c.typeId : entry.offer.name, logistics: c.logistics };
   }
 
   /** What the runtime knows of a field work the player raised, by its structure row: its type,
    *  its site row (what `requestCancelWorks` takes), whether it is complete, and what it cost
-   *  (0 once complete: nothing is refundable then). Null for any other structure. Read-only. */
-  worksAt(structure: number): { typeId: string; name: string; site: number; done: boolean; logistics: number; intel: number } | null {
+   *  (0 once complete: nothing is refundable then). Null for any other structure. Read-only. In a works-only runtime
+   *  (`ctx.worksOnly`) it answers only for a work `side` owns: the other seat's works are not its to cancel. */
+  worksAt(structure: number, side: 0 | 1 = 0): { typeId: string; name: string; site: number; done: boolean; logistics: number; intel: number } | null {
     const w = this.worksStructures.get(structure);
     if (w === undefined) return null;
-    const charge = w.done ? undefined : this.worksSites.get(w.site);
+    if (this.worksBothSides && this.sim.structures.owner[structure] !== side) return null;
+    const charge = w.done ? undefined : this.sitesOf(side).get(w.site);
     const entry = this.worksEntry(w.typeId);
     return {
       typeId: w.typeId,
@@ -2312,36 +2516,40 @@ export class MissionRuntime {
 
   /** Take one of the player's own sites down; the refund and the count come back when the sim
    *  answers (`constructCancelled`). False for a site that is not a live side-0 site. */
-  requestCancelWorks(site: number): boolean {
-    if (!this.canCancelWorks(site)) return false;
+  requestCancelWorks(site: number, side: 0 | 1 = 0): boolean {
+    if (!this.canCancelWorks(site, side)) return false;
     this.sim.queueCommand({ kind: 'cancelConstruct', site });
     return true;
   }
 
-  /** Would `requestCancelWorks(site)` accept now? Read-only: the app's click-time check before
-   *  it sends a `cancelWorks` command down the order sink. */
-  canCancelWorks(site: number): boolean {
+  /** Would `requestCancelWorks(site, side)` accept now? Read-only: the app's click-time check before
+   *  it sends a `cancelWorks` command down the order sink. A site of the other side is never `side`'s to cancel. */
+  canCancelWorks(site: number, side: 0 | 1 = 0): boolean {
     if (this.ended) return false;
+    if (side === 1 && !this.worksBothSides) return false;
     const w = this.sim.works;
-    return site >= 0 && site < w.alive.length && w.alive[site] !== 0 && w.side[site] === 0;
+    return site >= 0 && site < w.alive.length && w.alive[site] !== 0 && w.side[site] === side;
   }
 
-  /** Give a charge back: whole logistics `refundLogistics` to the purse, `intel` to intel, and the
+  /** Give a charge back to `side`: whole logistics `refundLogistics` to its purse, `intel` to intel (side 0's alone), and the
    *  count when `count`. */
-  private returnWorks(c: WorksCharge, refundLogistics: number, refundIntel: number, count: boolean): void {
-    this.purse[0] += refundLogistics * PURSE_UNITS;
-    this.intelValue += refundIntel;
+  private returnWorks(c: WorksCharge, refundLogistics: number, refundIntel: number, count: boolean, side: 0 | 1 = 0): void {
+    this.purse[side] += refundLogistics * PURSE_UNITS;
+    if (side === 0) this.intelValue += refundIntel;
     if (!count) return;
-    const entry = this.worksEntry(c.typeId);
-    if (entry !== null && entry.offer.left < entry.offer.max) entry.offer.left++;
+    const i = this.worksIndex(c.typeId);
+    if (i < 0) return;
+    const offer = this.offerOf(i, side);
+    if (offer.left < offer.max) offer.left++;
   }
 
-  /** The oldest pending charge for this request's type and origin, removed from the list. */
-  private takePending(structType: number, x: number, y: number): WorksCharge | null {
-    for (let i = 0; i < this.worksPending.length; i++) {
-      const c = this.worksPending[i];
+  /** The oldest pending charge of `side` for this request's type and origin, removed from the list. */
+  private takePending(structType: number, x: number, y: number, side: 0 | 1 = 0): WorksCharge | null {
+    const pending = this.pendingOf(side);
+    for (let i = 0; i < pending.length; i++) {
+      const c = pending[i];
       if (c.structType === structType && c.x === x && c.y === y) {
-        this.worksPending.splice(i, 1);
+        pending.splice(i, 1);
         return c;
       }
     }
@@ -2351,54 +2559,73 @@ export class MissionRuntime {
   /** Settle the sim's field-works answers into charges, counts and `works` events. Does nothing
    *  (and costs one pass over the tick's events) when no work was ever requested. */
   private stepWorks(simEvents: SimEvent[], tick: number, out: MissionEvent[]): void {
+    // Versus field works (`ctx.worksOnly`): both sides' charges and sites are settled here, each into its own side's tables,
+    // and every `works` event names its side. Elsewhere side 0's path is the only one, byte for byte as before.
+    const both = this.worksBothSides;
     for (const e of simEvents) {
       if (e.kind === 'constructQueued') {
         const typeId = this.sim.structureTypes[e.structType].id;
-        const charge = this.takePending(e.structType, e.x, e.y);
+        // The site was opened (or joined) this tick, so its side is the request's.
+        const side: 0 | 1 = both && this.sim.works.side[e.site] === 1 ? 1 : 0;
+        const charge = this.takePending(e.structType, e.x, e.y, side);
         if (e.joined) {
           // Two requests for one new site in one tick: the second was charged before the
           // first had opened it. It joined, so it pays nothing.
-          if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, true);
+          if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, true, side);
           continue;
         }
-        if (this.sim.works.side[e.site] !== 0) continue;
-        this.worksSites.set(e.site, charge ?? { typeId, structType: e.structType, x: e.x, y: e.y, logistics: 0, intel: 0 });
-        out.push({ kind: 'works', tick, phase: 'started', typeId, site: e.site, builder: e.builder, refund: 0 });
+        if (this.sim.works.side[e.site] !== side) continue;
+        this.sitesOf(side).set(e.site, charge ?? { typeId, structType: e.structType, x: e.x, y: e.y, logistics: 0, intel: 0 });
+        out.push({ kind: 'works', tick, phase: 'started', typeId, site: e.site, builder: e.builder, refund: 0, ...(both ? { side } : {}) });
       } else if (e.kind === 'constructRefused') {
         const typeId = this.sim.structureTypes[e.structType].id;
-        const charge = this.takePending(e.structType, e.x, e.y);
-        if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, true);
-        out.push({ kind: 'works', tick, phase: 'refused', typeId, site: -1, builder: -1, refund: charge === null ? 0 : charge.logistics, reason: e.reason });
+        // The event names no side. Side 0's charge first; side 1's only in a works-only runtime, where no key is ever
+        // pending on both sides at once (`otherSidePending`), so the charge it finds is the refused request's own.
+        let side: 0 | 1 = 0;
+        let charge = this.takePending(e.structType, e.x, e.y, 0);
+        if (charge === null && both) {
+          charge = this.takePending(e.structType, e.x, e.y, 1);
+          if (charge !== null) side = 1;
+        }
+        if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, true, side);
+        out.push({ kind: 'works', tick, phase: 'refused', typeId, site: -1, builder: -1, refund: charge === null ? 0 : charge.logistics, reason: e.reason, ...(both ? { side } : {}) });
       } else if (e.kind === 'constructStaked') {
-        const c = this.worksSites.get(e.site);
+        const c = this.worksSites.get(e.site) ?? (both ? this.worksSites1.get(e.site) : undefined);
         if (c !== undefined) this.worksStructures.set(e.structure, { typeId: c.typeId, site: e.site, done: false });
       } else if (e.kind === 'structureComplete') {
-        const c = this.worksSites.get(e.site);
+        const side = this.siteOwner(e.site);
+        if (side === -1) continue;
+        const sites = this.sitesOf(side);
+        const c = sites.get(e.site);
         if (c === undefined) continue;
-        this.worksSites.delete(e.site);
+        sites.delete(e.site);
         const known = this.worksStructures.get(e.structure);
         if (known !== undefined) known.done = true;
-        // GH-277 follow-on: a production work opens its line the tick it completes, at the tail of side 0's
+        // GH-277 follow-on: a production work opens its line the tick it completes, at the tail of its side's
         // lines; the first item can advance from the next tick.
-        if (this.sim.structureTypes[c.structType].production !== null) this.appendLine(e.structure);
-        out.push({ kind: 'works', tick, phase: 'complete', typeId: c.typeId, site: e.site, builder: -1, refund: 0 });
+        if (this.sim.structureTypes[c.structType].production !== null) this.appendLine(e.structure, side);
+        out.push({ kind: 'works', tick, phase: 'complete', typeId: c.typeId, site: e.site, builder: -1, refund: 0, ...(both ? { side } : {}) });
       } else if (e.kind === 'constructCancelled') {
-        const c = this.worksSites.get(e.site);
+        const side = this.siteOwner(e.site);
+        if (side === -1) continue;
+        const sites = this.sitesOf(side);
+        const c = sites.get(e.site);
         if (c === undefined) continue;
-        this.worksSites.delete(e.site);
+        sites.delete(e.site);
         if (e.structure >= 0) this.worksStructures.delete(e.structure);
         // Whole units back for what is left unbuilt, truncated: (cost x (ONE - progress)) >> 16.
         const logistics = worksRefund(c.logistics, e.progress);
         const intel = worksRefund(c.intel, e.progress);
-        this.returnWorks(c, logistics, intel, true);
-        out.push({ kind: 'works', tick, phase: 'cancelled', typeId: c.typeId, site: e.site, builder: -1, refund: logistics });
+        this.returnWorks(c, logistics, intel, true, side);
+        out.push({ kind: 'works', tick, phase: 'cancelled', typeId: c.typeId, site: e.site, builder: -1, refund: logistics, ...(both ? { side } : {}) });
       } else if (e.kind === 'structureDestroyed') {
         const w = this.worksStructures.get(e.structure);
         if (w === undefined) continue;
         this.worksStructures.delete(e.structure);
+        const side = both && this.sim.structures.owner[e.structure] === 1 ? 1 : 0;
         // A wreck mid-build frees the row in the sim; the runtime forgets its payment with it.
-        if (!w.done) this.worksSites.delete(w.site);
-        out.push({ kind: 'works', tick, phase: 'destroyed', typeId: w.typeId, site: w.site, builder: -1, refund: 0 });
+        if (!w.done) this.sitesOf(side).delete(w.site);
+        out.push({ kind: 'works', tick, phase: 'destroyed', typeId: w.typeId, site: w.site, builder: -1, refund: 0, ...(both ? { side } : {}) });
       }
     }
   }
@@ -2464,7 +2691,7 @@ export class MissionRuntime {
     // Latched, not re-derived: nothing in the world records that the clock ran out.
     if (this.withdrawnValue) return 'withdrawn';
     const wiped =
-      this.playerIds.length > 0 && this.playerIds.every((id) => this.isLost(id));
+      this.playerIds.length > 0 && this.playerIds.every((id) => this.outOfTheFight(id));
     if (wiped) return 'force_destroyed';
     if (this.roeFailed) return 'roe_collapse';
     const failed = this.objectives.find((o) => o.def.primary && o.status === 'failed');
@@ -2494,20 +2721,62 @@ export class MissionRuntime {
   }
 
   /**
-   * Is unit `id` lost to the player: off the board and NOT taken out alive by a rescue?
-   * GH-707: a wounded man admitted at an aid post (ADMITTED) or evacuated (GONE) has
-   * `alive` 0 and `removed` 1, like a `remove` trigger's body -- but `casualties_pct` already
-   * treats `removed` as "not a casualty", and he is not one. A `remove` trigger's body keeps
-   * counting as lost here exactly as before (its woundState is not ADMITTED/GONE), and a
-   * patient whose post fell (`woundLost`: `removed` back to 0) is lost. Without wound content
-   * every woundState is NONE, so this is `alive === 0`.
+   * Is unit `id` lost to the player? Only a death is a loss: `alive` 0 with `removed` 0.
+   *
+   * The lead's ruling of 20 Nov 2026 (GH-1380): a side-0 unit removed from play by a script is NOT
+   * lost anywhere, so the score agrees with the debrief, whose `unitLost` feed is raised for
+   * `destroyed` alone and whose `casualties_pct` already skips `removed`. `removed` 1 is set by
+   * `removeFromPlay` and by the GH-707 rescue paths (a wounded man admitted at an aid post, ADMITTED,
+   * or evacuated, GONE, which were already not lost); none of them is a loss. The one side-0 caller
+   * of `removeFromPlay` is a `remove` trigger (its riders go with a carrier); an abduction takes
+   * side-2 civilians only (`stepAbductions`), so it never reaches a side-0 count. A patient whose
+   * post fell (`woundLost`: GONE with `removed` put back to 0) is lost. This is the SCORING
+   * predicate: `lostByType` (the debrief count, the challenge's `lost`, telemetry), `startingHome`
+   * (credits' "brought home") and the ledger's `campaign.mission_results.lost` all read it. The
+   * all-lost WIPE does not: see `outOfTheFight`.
    */
   private isLost(id: number): boolean {
+    const st = this.sim.state;
+    return st.alive[id] === 0 && st.removed[id] !== 1;
+  }
+
+  /**
+   * Does unit `id` no longer count toward keeping the force on the field, for the all-lost wipe
+   * (`checkEnd`, `defeatCause`'s `force_destroyed`)? Kept apart from `isLost` on purpose (GH-1380,
+   * the lead's ruling of 20 Nov 2026): a body a script removed is gone for the wipe (it cannot fight
+   * again) but not lost for the score. A wounded man taken out alive by a rescue (ADMITTED at a post
+   * that can discharge him, or GONE) holds the wipe off exactly as before the ruling. This is the
+   * pre-ruling `isLost` byte for byte, so no mission's defeat moves: dead, or removed by anything but
+   * a rescue. Without wound content every woundState is NONE, so this is `alive === 0`.
+   */
+  private outOfTheFight(id: number): boolean {
     const st = this.sim.state;
     if (st.alive[id] !== 0) return false;
     if (st.removed[id] !== 1) return true;
     const w = st.woundState[id];
     return w !== WOUND_ADMITTED && w !== WOUND_GONE;
+  }
+
+  /**
+   * Was unit `id` TAKEN by an abduction (GH-1380, the lead's roster ruling of 20 Nov 2026: MISSING, not dead), as
+   * against removed by a `remove` trigger or taken out alive by a rescue (both come back onto the roster)? A pure read,
+   * no state of its own: off the board (`alive` 0, `removed` 1), not a rescued wounded man (ADMITTED/GONE), and a member
+   * of the `captives` of an `abduct` trigger that has fired. Today `start()` refuses any `captives` but a civilian group
+   * and `stepAbductions` takes side 2 alone, so no side-0 unit can answer true; the read is here so the roster rule holds
+   * the day one can. A man in both a fired abduction's captives and a fired `remove` group reads as taken.
+   */
+  private isTaken(id: number): boolean {
+    const st = this.sim.state;
+    if (st.alive[id] !== 0 || st.removed[id] !== 1) return false;
+    const w = st.woundState[id];
+    if (w === WOUND_ADMITTED || w === WOUND_GONE) return false;
+    const triggers = this.mission.triggers ?? [];
+    for (let i = 0; i < triggers.length; i++) {
+      const t = triggers[i];
+      if (t.do.kind !== 'abduct' || !this.firedTriggers[i]) continue;
+      if ((this.groups.get(t.do.captives ?? '') ?? []).includes(id)) return true;
+    }
+    return false;
   }
 
   /** Player units lost, by type id. Empty when nobody died. */
@@ -2614,7 +2883,7 @@ export class MissionRuntime {
         alive,
         items: alive ? l.queue.map((q) => q.unit) : [],
         ticksLeft: cur === null ? 0 : l.ticksLeft,
-        appended: side === 0 && l.anchor >= 0 && this.appendedAnchors.includes(l.anchor),
+        appended: l.anchor >= 0 && (side === 0 ? this.appendedAnchors : this.appendedAnchors1).includes(l.anchor),
       };
     });
   }
@@ -2741,14 +3010,36 @@ export class MissionRuntime {
    *  `onLayout` (GH-1360 S3b, tests and tools): told where the starting layout stood each body and how (`slot`,
    *  `free` or `authored`), in spawn order. Not called for a mission with no `start_layout`. */
   start(onLayout?: (placements: readonly StartPlacement[]) => void): void {
+    // GH-1438 E6: `fires_on_civilians` is an enemy placement's. On a player or a civilian placement, refuse it here, at
+    // load: a `reinforce` carrying it would otherwise throw from `spawnPlacement` in the middle of the mission. A
+    // carrier's `passengers` spawn on the carrier's side (`embarkPassengers`), so they are walked too, at any depth.
+    const friendly: { where: string; list: readonly PlacementJson[] }[] = [
+      { where: 'starting_force', list: this.mission.starting_force ?? [] },
+      { where: 'civilians.groups', list: this.mission.civilians?.groups ?? [] },
+      ...(this.mission.triggers ?? []).flatMap((t, i) =>
+        t.do.kind === 'reinforce' ? [{ where: `trigger "${t.id ?? `trigger_${i}`}" reinforce`, list: t.do.units ?? [] }] : []
+      ),
+    ];
+    const refuseCivFire = (where: string, list: readonly PlacementJson[]): void => {
+      for (const p of list) {
+        if (p.fires_on_civilians === true) {
+          throw new Error(`mission ${this.mission.id}: ${where} ${p.unit} carries fires_on_civilians, which only an enemy placement takes`);
+        }
+        if (p.passengers !== undefined) refuseCivFire(`${where} ${p.unit} passenger`, p.passengers);
+      }
+    };
+    for (const { where, list } of friendly) refuseCivFire(where, list);
     // Mission-placed buildings go up BEFORE any force spawns, so a placement
     // can never land inside one.
     this.raiseMissionStructures();
-    // GH-976: a goals-only room has no production at all: no line to queue on, no menu to buy from.
-    if (this.ctx.goalsOnly !== true) {
+    // GH-976: a goals-only room has no production at all: no line to queue on, no menu to buy from. Nor has a works-only
+    // room (versus field works): its only lines are the ones a completed production work appends.
+    if (this.ctx.goalsOnly !== true && this.ctx.worksOnly !== true) {
       this.buildLines();
       this.buildEnemyMenu();
     }
+    // A works-only room's list is built at start, not on the dock's first read: `economyHash` folds both sides' counts.
+    if (this.ctx.worksOnly === true) this.works();
     // High ground (D4): read once, from the map with the mission's own buildings
     // standing. A flat map has no rise and the per-tick pass never runs. The
     // table is built ONCE, here: a structure that collapses later is deliberately
@@ -2799,6 +3090,41 @@ export class MissionRuntime {
         if (!u.from) continue; // spawnPlacement reports the missing marker itself
         const [wx, wy] = this.markerPos(u.from);
         this.assertGroundClear(u.unit, wx, wy, u.count);
+      }
+    }
+    // GH-1438 E5: a trigger's `do.zone` filters who it acts on (`remove`, `commit`, `withdraw_to`). A name the map
+    // lacks resolved to no zone, and no zone means the WHOLE group: a typo would take or move everyone. Refuse it.
+    for (const [i, t] of (this.mission.triggers ?? []).entries()) {
+      if (t.do.zone !== undefined && !this.zone(t.do.zone)) {
+        throw new Error(`mission ${this.mission.id}: trigger "${t.id ?? `trigger_${i}`}" do.zone names unknown zone "${t.do.zone}"`);
+      }
+      // GH-1438 E8: an abduct needs its exit zone, its destination and a CIVILIAN group to take (civilians spawn at start
+      // alone, so the groups are final here). Without any of them it could never take anyone, or would lead soldiers away.
+      if (t.do.kind === 'abduct') {
+        const name = t.id ?? `trigger_${i}`;
+        if (t.do.zone === undefined || t.do.to === undefined || t.do.group === undefined) {
+          throw new Error(`mission ${this.mission.id}: abduct "${name}" needs group, to and zone`);
+        }
+        const caps = this.groups.get(t.do.captives ?? '') ?? [];
+        if (caps.length === 0 || caps.some((id) => this.sim.state.side[id] !== 2)) {
+          throw new Error(`mission ${this.mission.id}: abduct "${name}" captives "${t.do.captives}" is not a civilian group`);
+        }
+        // The escort is an ENEMY group: only a side-1 member leads (`stepAbductions`), so one that names a player or
+        // civilian placement would fire, latch and hold nobody. Every member standing now must be side 1; an escort that
+        // a later `spawn` or wave raises is empty here and passes (validate:data checks the placements by side).
+        const escort = this.groups.get(t.do.group) ?? [];
+        if (escort.some((id) => this.sim.state.side[id] !== 1)) {
+          throw new Error(`mission ${this.mission.id}: abduct "${name}" escort group "${t.do.group}" is not an enemy group`);
+        }
+        // Mirrors the refuge rule (evacuate_before, below): the escort stops at `to`, so a `to` outside the exit zone
+        // parks the column beside the zone with the captives held round it, and nobody is ever taken.
+        const exit = this.zone(t.do.zone);
+        const [ax, ay] = this.markerPos(t.do.to);
+        const tx = ax >> 16;
+        const ty = ay >> 16;
+        if (exit && !(tx >= exit[0] && tx < exit[0] + exit[2] && ty >= exit[1] && ty < exit[1] + exit[3])) {
+          throw new Error(`mission ${this.mission.id}: abduct "${name}" marker "${t.do.to}" is outside zone "${t.do.zone}"`);
+        }
       }
     }
     for (const o of this.objectives) {
@@ -2856,6 +3182,15 @@ export class MissionRuntime {
             `mission ${this.mission.id}: evacuate_before "${o.def.id}" refuge marker "${refuge}" ` +
               `is outside zone "${o.def.target}"`
           );
+        }
+        // E3: a scope names civilians. A name no civilian placement carries would count nobody, so the objective could
+        // never complete (a soldier sharing the name is never collected: `CivilianFlight.collect` takes side 2 only).
+        // Civilians spawn here alone (`civIds` is config), so the groups are final by now.
+        const g = o.def.group;
+        for (const name of g === undefined ? [] : typeof g === 'string' ? [g] : g) {
+          if (!(this.groups.get(name) ?? []).some((id) => this.sim.state.side[id] === 2)) {
+            throw new Error(`mission ${this.mission.id}: evacuate_before "${o.def.id}" names group "${name}", which no civilian placement declares`);
+          }
         }
       }
       if (o.def.type === 'raze') {
@@ -2934,6 +3269,11 @@ export class MissionRuntime {
       this.stepGoals(simEvents, tick, out);
       return out;
     }
+    // Versus field works: a works-only room settles both sides' works and nothing else (`ctx.worksOnly`).
+    if (this.ctx.worksOnly === true) {
+      this.stepWorks(simEvents, tick, out);
+      return out;
+    }
 
     // Digest sim events: contacts feed locate + first_contact; kills feed
     // veterancy progression.
@@ -2985,6 +3325,17 @@ export class MissionRuntime {
         const parent = this.woundParentOf.get(e.entity);
         if (parent !== undefined && this.sim.state.alive[parent] === 1) this.rescuedBack.set(parent, (this.rescuedBack.get(parent) ?? 0) + 1);
       }
+      // E12: a civilian the player rescued, for an active evacuation that counts rescues, is counted out like an arrival,
+      // and only once he is OUT alive (carrier evacuation or aid-post discharge): never at admission (lead, 20 Nov).
+      if (
+        e.kind === 'woundEvacuated' &&
+        e.side === 0 &&
+        this.sim.state.side[e.entity] === 2 &&
+        this.rescueCounts(e.entity) &&
+        this.civFlight.countRescued(e.entity)
+      ) {
+        out.push({ kind: 'evacuated', tick, entity: e.entity });
+      }
       if (e.kind === 'destroyed' && e.by >= 0) {
         this.kills.set(e.by, (this.kills.get(e.by) ?? 0) + 1);
         if (this.sim.state.side[e.by] === 0) this.contributed.add(e.by);
@@ -3023,7 +3374,8 @@ export class MissionRuntime {
     this.stepWorks(simEvents, tick, out);
     this.stepCivilians();
     this.stepPatrols();
-    this.stepTriggers(tick, out);
+    this.stepTriggers(tick, out, simEvents);
+    this.stepAbductions(tick, out);
     this.stepWaves(tick, out);
     this.stepHighGround(tick, out);
     // Guarded: `splice(0)` allocates an array every call, and this runs every tick.
@@ -3901,6 +4253,13 @@ export class MissionRuntime {
       this.assertGroundClear(p.unit, bx, by, drawn.length);
     }
 
+    // GH-1438 E6: only an enemy placement fires on civilians. `start()` refuses the flag on every player and civilian
+    // placement it can see (the starting force, the crowd, every `reinforce`, and every passenger of any of them), so this
+    // guard is never reached mid-mission.
+    if (p.fires_on_civilians === true && side !== 1) {
+      throw new Error(`mission ${this.mission.id}: ${p.unit} is a side-${side} placement; only an enemy placement takes fires_on_civilians`);
+    }
+
     const ids: number[] = [];
     for (let k = 0; k < drawn.length; k++) {
       const ox = (k % 3) * SPREAD;
@@ -3929,6 +4288,8 @@ export class MissionRuntime {
       // route, so on an unvalidated count > 1 the last body silently wins —
       // validate_data.mjs refuses such a placement before it ships.
       if (digsIdx >= 0) this.sim.assignDigger(digsIdx, id);
+      // GH-1438 E6: the enemy's fire on the crowd, by placement (side checked above, before any body spawned).
+      if (p.fires_on_civilians === true) this.sim.setCivFire(id);
       // Carry-over, consumed. A placement recon marked last mission is already known:
       // it spawns visible, and it does not get to spring an ambush. This is what makes
       // a thorough recon worth doing -- and why one mission file plays differently by
@@ -4509,7 +4870,20 @@ export class MissionRuntime {
     return e.side <= 1 && targetSide <= 1 && targetSide !== e.side;
   }
 
-  private stepTriggers(tick: number, out: MissionEvent[]): void {
+  /** GH-1438 E7: did a member of `group` fire a weapon in THIS step's sim events? No latch of its own: the
+   *  trigger's own `firedTriggers` entry is the latch (folded in `digest()`), because `stepTriggers` reads this the same
+   *  step the shot lands, every step, so "this step" for the first step it is true is "first". A group with no member
+   *  spawned yet (a wave's) has not fired. */
+  private groupFired(group: string | undefined, simEvents: readonly SimEvent[]): boolean {
+    const members = this.groups.get(group ?? '');
+    if (members === undefined || members.length === 0) return false;
+    for (const e of simEvents) {
+      if (e.kind === 'fire' && members.includes(e.shooter)) return true;
+    }
+    return false;
+  }
+
+  private stepTriggers(tick: number, out: MissionEvent[], simEvents: readonly SimEvent[]): void {
     const triggers = this.mission.triggers ?? [];
     for (let i = 0; i < triggers.length; i++) {
       if (this.firedTriggers[i]) continue;
@@ -4543,6 +4917,10 @@ export class MissionRuntime {
         // there yet, so the trigger waits for it rather than being consumed on an empty group.
         const z = this.zone(t.on.zone);
         fire = z !== undefined && this.groupIn(t.on.group, z);
+      } else if (t.on.kind === 'group_fired') {
+        // GH-1438 E7: a cue line, once, the first time anyone in the group shoots at anything (a KDF man, a wall, a
+        // civilian under E6). Any `fire` event counts, whatever its target: the cue is that the group opened up.
+        fire = this.groupFired(t.on.group, simEvents);
       }
       if (!fire) continue;
       this.firedTriggers[i] = true;
@@ -4555,8 +4933,16 @@ export class MissionRuntime {
         // a patroller must not lose its beat on the strength of an order it
         // never received. A fully buried group consumes the trigger and
         // commands nothing, which the mission log already records.
+        //
+        // GH-1438 E5: a `zone` narrows the order to the members standing in it, by the same tile rule `remove`
+        // uses below, so a take ordered at 120 s walks only the captives still in the pen and never one a soldier
+        // has already freed. Absent, the whole group moves, as before. `start()` refuses a zone the map lacks.
+        const zone = t.do.zone !== undefined ? this.zone(t.do.zone) : undefined;
         const ids = (this.groups.get(t.do.group ?? '') ?? []).filter(
-          (id) => this.sim.state.alive[id] === 1 && this.sim.state.tunnelIn[id] < 0,
+          (id) =>
+            this.sim.state.alive[id] === 1 &&
+            this.sim.state.tunnelIn[id] < 0 &&
+            (zone === undefined || zoneContains(zone, this.sim.state.posX[id] >> 16, this.sim.state.posY[id] >> 16)),
         );
         if (ids.length > 0 && t.do.to) {
           const [x, y] = this.markerPos(t.do.to);
@@ -4566,12 +4952,28 @@ export class MissionRuntime {
           // `Command`'s `sweep`; the lead's ruling, 2026-10-11).
           if (t.do.kind === 'commit') this.sim.queueCommand({ kind: 'attackMove', ids, x, y, sweep: true });
           else this.sim.queueCommand({ kind: 'move', ids, x, y });
+          this.abductOrdered(t.do.group ?? '', i);
           // A trigger order overrides the standing stance, and for a patrol it
           // has to say so out loud. `stepPatrols` re-issues the next waypoint
           // the instant a unit stops moving, so without this the ordered move
           // completes and the patrol immediately walks the unit back the way it
           // came -- a `withdraw_to` that returns to the fight, and a `commit`
           // that wanders off it. Silent, and it defeated the trigger entirely.
+          const ordered = new Set(ids);
+          for (let k = this.patrols.length - 1; k >= 0; k--) {
+            if (ordered.has(this.patrols[k].id)) this.patrols.splice(k, 1);
+          }
+        }
+      } else if (t.do.kind === 'abduct') {
+        // GH-1438 E8: the escort sets off for `to` (the captives' following is `stepAbductions`, from this tick on). Its
+        // living, surface members only, like a `withdraw_to`, and a patroller among them drops its beat.
+        const ids = (this.groups.get(t.do.group ?? '') ?? []).filter(
+          (id) => this.sim.state.alive[id] === 1 && this.sim.state.tunnelIn[id] < 0,
+        );
+        if (ids.length > 0 && t.do.to) {
+          const [x, y] = this.markerPos(t.do.to);
+          this.sim.queueCommand({ kind: 'move', ids, x, y });
+          this.abductOrdered(t.do.group ?? '', i);
           const ordered = new Set(ids);
           for (let k = this.patrols.length - 1; k >= 0; k--) {
             if (ordered.has(this.patrols[k].id)) this.patrols.splice(k, 1);
@@ -4644,6 +5046,122 @@ export class MissionRuntime {
     }
   }
 
+  /**
+   * GH-1438 E8 (the civilian drama design §10.2 E8, "the simplest honest version"; D18 Option A: an enemy group may lead
+   * civilians away on foot toward the edge of the map, where they leave play as taken). For every `abduct` trigger that
+   * has fired, in authored order:
+   *   - the LEADER is the lowest-id living, surface, standing side-1 member of the escort `group`. With none (dead, down,
+   *     removed or buried) nobody is held: the abduction is over;
+   *   - a CAPTIVE is a living, standing, surface, uncarried civilian of `captives` who has not fled (`civFlight.hasFled`,
+   *     for good; nothing holds him against it). Fleeing needs a `civilians.refuge`: fire landing close frees him in any
+   *     such mission, and a KDF ground soldier within four tiles (the shepherd rule) only in one that also declares an
+   *     `evacuate_before` (`missionShepherds`);
+   *   - a captive more than six tiles from the leader is not held (no order, never taken): he is the flight rule's;
+   *   - a captive standing in `zone` while the leader lives is TAKEN: `removeFromPlay`, and the same `removed` event a
+   *     `remove` trigger raises (no harm, no other effect: D18);
+   *   - every other captive is ordered to the leader's position (an `exact` move), once every ten ticks, staggered by id
+   *     (`(tick + id) % 10 === 0`);
+   *   - and the escort PACES to the held captives (`stepAbductPace`), so none is let go by being outwalked.
+   * The cost, disclosed: "more than six tiles off" is read each tick rather than latched, so an escort that a later
+   * trigger walks back past a captive it left behind would hold him again. Integer only, ascending ids, no draw.
+   */
+  private stepAbductions(tick: number, out: MissionEvent[]): void {
+    const triggers = this.mission.triggers ?? [];
+    const st = this.sim.state;
+    for (let i = 0; i < triggers.length; i++) {
+      const t = triggers[i];
+      if (t.do.kind !== 'abduct' || !this.firedTriggers[i]) continue;
+      let leader = -1;
+      for (const id of this.groups.get(t.do.group ?? '') ?? []) {
+        if (st.alive[id] !== 1 || st.side[id] !== 1 || st.tunnelIn[id] >= 0 || this.sim.isDown(id)) continue;
+        if (leader < 0 || id < leader) leader = id;
+      }
+      const zone = this.zone(t.do.zone);
+      // The largest squared gap (Q8.8, as `ABDUCT_RELEASE_SQ`) between the leader and a captive held after this tick's
+      // takes; -1 when none is held.
+      let lag = -1;
+      for (const c of this.groups.get(t.do.captives ?? '') ?? []) {
+        if (st.alive[c] !== 1 || st.side[c] !== 2 || st.tunnelIn[c] >= 0 || st.carriedBy[c] >= 0) continue;
+        if (leader < 0 || this.civFlight.hasFled(c) || st.woundState[c] !== 0) continue;
+        const dx = (fx.sub(st.posX[c], st.posX[leader]) >> 8) | 0;
+        const dy = (fx.sub(st.posY[c], st.posY[leader]) >> 8) | 0;
+        const gap = dx * dx + dy * dy;
+        if (gap > ABDUCT_RELEASE_SQ) continue;
+        if (zone !== undefined && zoneContains(zone, st.posX[c] >> 16, st.posY[c] >> 16)) {
+          const unit = this.sim.unitTypes[st.typeIdx[c]].id;
+          this.sim.removeFromPlay(c);
+          out.push({ kind: 'removed', tick, entity: c, side: 2, unit });
+          continue;
+        }
+        if (gap > lag) lag = gap;
+        if ((tick + c) % ABDUCT_FOLLOW_TICKS === 0) {
+          this.sim.queueCommand({ kind: 'move', ids: [c], x: st.posX[leader], y: st.posY[leader], exact: true });
+        }
+      }
+      if (leader >= 0) this.stepAbductPace(i, t.do.group ?? '', t.do.to ?? '', leader, lag, tick);
+    }
+  }
+
+  /**
+   * GH-1438 E8 pacing: the escort waits for its slowest held captive, so that no route is too long to take anyone on
+   * (the escort, `militia_cell` 0.95 t/s, outwalks `civilians` 0.8, and without this the gap passed the six-tile
+   * release after about 36 tiles). One state word a trigger, `abductPace[i]`:
+   *   - WALKING (`ABDUCT_PACE_WALK`): while the leader is under way (`moving`) and a held captive is more than three
+   *     tiles off (`ABDUCT_PACE_WAIT_SQ`), the escort is HALTED (the `halt` command, its living surface side-1 members)
+   *     and the word records the tick;
+   *   - HALTED (positive): once every held captive is within two tiles (`ABDUCT_PACE_GO_SQ`), or none is held any more
+   *     (taken, fled, killed, down, or more than six off: no deadlock), the escort's `move` to `to` is RE-ISSUED, as the
+   *     trigger issued it, and it is WALKING again. A halt that lasts `ABDUCT_PACE_CAP_TICKS` walks on regardless;
+   *   - WALK-ON (below `ABDUCT_PACE_OFF`, with its tick): walking without pacing for `ABDUCT_PACE_WALK_ON_TICKS` (the one
+   *     who could not follow falls past six and is let go), then WALKING;
+   *   - OFF (`ABDUCT_PACE_OFF`): a later trigger ordered the escort's group (`abductOrdered`); its order stands.
+   * The release rules are not touched: suppression, the shepherd rule, the escort's death and the six-tile gap all
+   * free a captive exactly as before; pacing only keeps the gap from reaching six by walking. Every input is sim state
+   * or this word (a runtime snapshot row, folded into `digest` for an abduct trigger); integer only, no draw, and the
+   * only allocation is the order's id list, on a change of state (never per tick).
+   */
+  private stepAbductPace(i: number, group: string, to: string, leader: number, lag: number, tick: number): void {
+    const st = this.sim.state;
+    const pace = this.abductPace[i];
+    if (pace === ABDUCT_PACE_OFF) return;
+    if (pace > 0) {
+      const spent = tick - (pace - 1) >= ABDUCT_PACE_CAP_TICKS;
+      if (lag > ABDUCT_PACE_GO_SQ && !spent) return;
+      const ids = this.escortIds(group);
+      if (ids.length > 0 && to !== '') {
+        const [x, y] = this.markerPos(to);
+        this.sim.queueCommand({ kind: 'move', ids, x, y });
+      }
+      this.abductPace[i] = spent && lag > ABDUCT_PACE_GO_SQ ? -(tick + 3) : ABDUCT_PACE_WALK;
+    } else if (pace < ABDUCT_PACE_OFF) {
+      if (tick - (-pace - 3) >= ABDUCT_PACE_WALK_ON_TICKS) this.abductPace[i] = ABDUCT_PACE_WALK;
+    } else if (lag > ABDUCT_PACE_WAIT_SQ && st.moving[leader] === 1) {
+      const ids = this.escortIds(group);
+      if (ids.length > 0) {
+        this.sim.queueCommand({ kind: 'halt', ids });
+        this.abductPace[i] = tick + 1;
+      }
+    }
+  }
+
+  /** The escort members pacing orders: the living, surface side-1 members of `group` (the trigger's own filter, and the
+   *  leader's side rule). Allocates; called only when the pacing state changes. */
+  private escortIds(group: string): number[] {
+    const st = this.sim.state;
+    return (this.groups.get(group) ?? []).filter((id) => st.alive[id] === 1 && st.tunnelIn[id] < 0 && st.side[id] === 1);
+  }
+
+  /** GH-1438 E8 pacing: trigger `by` has just ordered `group` (a `commit`, `withdraw_to` or `abduct` that queued an order).
+   *  Every abduct of that group stops pacing (`ABDUCT_PACE_OFF`), so it never halts or re-routes an escort a later
+   *  trigger sent elsewhere; the one that IS `by` starts walking (`ABDUCT_PACE_WALK`). */
+  private abductOrdered(group: string, by: number): void {
+    const triggers = this.mission.triggers ?? [];
+    for (let k = 0; k < triggers.length; k++) {
+      const d = triggers[k].do;
+      if (d.kind === 'abduct' && d.group === group) this.abductPace[k] = k === by ? ABDUCT_PACE_WALK : ABDUCT_PACE_OFF;
+    }
+  }
+
   private stepWaves(tick: number, out: MissionEvent[]): void {
     const waves = this.mission.enemy?.waves ?? [];
     for (let i = 0; i < waves.length; i++) {
@@ -4667,7 +5185,7 @@ export class MissionRuntime {
         // through `timer_s` triggers instead (#88).
         spawned.push(
           ...this.spawnPlacement(
-            { unit: u.unit, count: u.count, marker: u.from, group: u.group, tag: u.tag },
+            { unit: u.unit, count: u.count, marker: u.from, group: u.group, tag: u.tag, fires_on_civilians: u.fires_on_civilians },
             1,
             undefined,
             true
@@ -4697,6 +5215,56 @@ export class MissionRuntime {
     this.stepObjectivePass(tick, out, 0);
     this.stepObjectivePass(tick, out, 1);
     this.stepObjectivePass(tick, out, 2);
+  }
+
+  /** `evacuate_before`'s arrivals from `ids` (E3: the whole civilian list, or one group's), announced. */
+  private collectEvacuees(ids: readonly number[] | undefined, z: readonly number[], tick: number, out: MissionEvent[]): void {
+    if (ids === undefined) return;
+    for (const civ of this.civFlight.collect(this.sim, ids, z)) {
+      out.push({ kind: 'evacuated', tick, entity: civ });
+    }
+  }
+
+  /** E12: whether an ACTIVE `evacuate_before` with `counts_rescued` counts civilian `id` (unscoped: every civilian; scoped:
+   *  its groups). Active only, as `collect` runs only for an active evacuation (E3): a rescue that ends after the clock
+   *  ran out (a late evacuation, or a discharge from a post he was admitted to in time) is Conduct, not a late save.
+   *  Read on a `woundEvacuated` alone, so the scan over a handful of objectives costs nothing. */
+  private rescueCounts(id: number): boolean {
+    for (const o of this.objectives) {
+      const d = o.def;
+      if (o.status !== 'active' || d.type !== 'evacuate_before' || d.counts_rescued !== true) continue;
+      const g = d.group;
+      if (g === undefined) return true;
+      if (typeof g === 'string' ? (this.groups.get(g) ?? []).includes(id) : g.some((n) => (this.groups.get(n) ?? []).includes(id))) return true;
+    }
+    return false;
+  }
+
+  /** How many an evacuation has to its name (E3): the one shared tally when it is unscoped, else the people of its groups
+   *  who got out. Groups do not overlap (a placement carries one name), so the per-group counts add. No allocation. */
+  private evacuatedFor(group: string | readonly string[] | undefined): number {
+    if (group === undefined) return this.civFlight.evacuatedCount;
+    if (typeof group === 'string') return this.civFlight.evacuatedCountIn(this.groups.get(group) ?? []);
+    let n = 0;
+    for (const name of group) n += this.civFlight.evacuatedCountIn(this.groups.get(name) ?? []);
+    return n;
+  }
+
+  /** `civ.settlements_evacuated` (E3, the design §11.3): the people of the PRIMARY evacuations' groups who got out, when
+   *  the mission has a primary evacuation and every one is scoped; otherwise (no primary evacuation, or an unscoped one)
+   *  the whole tally, as every shipped mission writes it. Read once, at the end. */
+  private settlementsEvacuated(): number {
+    const primaries = this.objectives.filter((o) => o.def.primary && o.def.type === 'evacuate_before');
+    if (primaries.length === 0 || primaries.some((o) => o.def.group === undefined)) return this.civFlight.evacuatedCount;
+    const names = new Set<string>();
+    for (const o of primaries) {
+      const g = o.def.group;
+      if (typeof g === 'string') names.add(g);
+      else if (g !== undefined) for (const name of g) names.add(name);
+    }
+    let n = 0;
+    for (const name of names) n += this.civFlight.evacuatedCountIn(this.groups.get(name) ?? []);
+    return n;
   }
 
   private stepObjectivePass(tick: number, out: MissionEvent[], pass: 0 | 1 | 2): void {
@@ -4835,12 +5403,16 @@ export class MissionRuntime {
         // rescue from a killing, and drew the death pose for both. The ids
         // come back from the same branch that latched them, so the two cannot
         // disagree: exactly once per civilian, never for one who died.
+        //
+        // E3: a scoped evacuation collects its own groups and nobody else, and only while it is active (this pass skips
+        // every other objective), so once it is complete a late arrival of its group stands in the zone uncounted (N32).
         if (z !== undefined) {
-          for (const civ of this.civFlight.collect(this.sim, this.civIds, z)) {
-            out.push({ kind: 'evacuated', tick, entity: civ });
-          }
+          const g = d.group;
+          if (g === undefined) this.collectEvacuees(this.civIds, z, tick, out);
+          else if (typeof g === 'string') this.collectEvacuees(this.groups.get(g), z, tick, out);
+          else for (const name of g) this.collectEvacuees(this.groups.get(name), z, tick, out);
         }
-        complete = this.civFlight.evacuatedCount >= (d.count ?? 1);
+        complete = this.evacuatedFor(d.group) >= (d.count ?? 1);
         // The deadline is the whole point: a clock the player cannot see expire
         // is a hidden model (GDD §5.8), which is why this latches a status the
         // HUD already draws rather than failing silently.
@@ -4890,7 +5462,7 @@ export class MissionRuntime {
     const primaries = this.objectives.filter((o) => o.def.primary);
     const won = primaries.length > 0 && primaries.every((o) => o.status === 'complete');
     const wiped =
-      this.playerIds.length > 0 && this.playerIds.every((id) => this.isLost(id));
+      this.playerIds.length > 0 && this.playerIds.every((id) => this.outOfTheFight(id));
     // An ROE collapse loses the mission even with objectives in hand — and so
     // does a failed primary. `evacuate_before` is the first objective type
     // that can become 'failed'; without this, a mission that marks one
@@ -4916,8 +5488,28 @@ export class MissionRuntime {
     // killed something come back a level more veteran (cap 3).
     const survivors: string[] = [];
     const roster: LedgerRosterEntry[] = [];
+    const missing: LedgerMissingEntry[] = [];
     for (const id of this.playerIds) {
-      if (this.sim.state.alive[id] !== 1) continue;
+      // GH-1380 (the lead's roster ruling, 20 Nov 2026): a body off the board comes home unless he is LOST (dead) or
+      // TAKEN. A `remove` trigger's body and a rescued wounded man (ADMITTED or GONE) return to the brigade alive, as a
+      // survivor; an abducted one is MISSING (below). Neither ever gets a memorial: `roster.lost` is fed by `unitLost`.
+      if (this.sim.state.alive[id] !== 1) {
+        if (this.isLost(id)) continue;
+        if (this.isTaken(id)) {
+          // L-1: a loaned body is the lender's, missing or not.
+          if (this.onLoan.has(id)) continue;
+          const origin = this.entityRoster.get(id);
+          missing.push({
+            ...origin,
+            type: this.sim.unitTypes[this.sim.state.typeIdx[id]].id,
+            veterancy: this.sim.state.veterancy[id],
+            missions: origin?.missions ?? 0,
+            kills: (origin?.kills ?? 0) + (this.kills.get(id) ?? 0),
+            missionId: this.mission.id,
+          });
+          continue;
+        }
+      }
       const typeId = this.sim.unitTypes[this.sim.state.typeIdx[id]].id;
       survivors.push(typeId);
       let vet = this.sim.state.veterancy[id];
@@ -5006,7 +5598,14 @@ export class MissionRuntime {
 
     const produced: LedgerData = {};
     for (const key of this.mission.ledger.produces) {
-      if (key === 'roster.surviving_units') produced[key] = roster;
+      if (key === 'roster.surviving_units') {
+        produced[key] = roster;
+        // GH-1380: the missing ride this key's contract, appended to what came in, and only when there is one to add.
+        if (missing.length > 0) {
+          const prior = this.ctx.ledger?.['roster.missing'];
+          produced['roster.missing'] = [...(Array.isArray(prior) ? prior : []), ...missing];
+        }
+      }
       else if (key === 'roe.mission_ratings') produced[key] = ratings;
       else if (key === 'campaign.mission_results') produced[key] = results;
       else if (key === 'civ.hostages_recovered') produced[key] = recovered;
@@ -5016,7 +5615,7 @@ export class MissionRuntime {
         if (this.resultValue === 'victory' && !done.includes(this.mission.id)) done.push(this.mission.id);
         produced[key] = done;
       }
-      else if (key === 'civ.settlements_evacuated') produced[key] = this.civFlight.evacuatedCount;
+      else if (key === 'civ.settlements_evacuated') produced[key] = this.settlementsEvacuated();
       else if (key === 'intel.marked_positions') {
         // Union with what came in: intel accumulates across a campaign rather than
         // being replaced, so a later mission cannot un-know what an earlier one saw.

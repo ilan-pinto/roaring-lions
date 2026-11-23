@@ -183,11 +183,11 @@
   },
   "beit_sahwan_4_subterranean": {
     "name": "Beit Sahwan IV — Unterirdisch",
-    "briefing": "Die Stadt gehört uns, und das Feuer hat nicht aufgehört. Schüsse kommen aus leerem Gelände, die Schützen sind weg, bevor das Echo kommt, und der Grund liegt unter deinen Füßen. Nadir Sahim hat diesen Bezirk untergraben, Jahre bevor wir ihn erreichten, und er hat ihn nicht verlassen. Er hält den Nordschachtkopf auf dem Boden des alten Kalksteinbruchs, mit vier Menschen neben sich, die seit dem ersten Morgen außer Reichweite sind. Der Sammelpunkt liegt drei Felder von deiner Startlinie entfernt, und sie zählen, sobald sie ihn erreichen. Vier Minuten für die Menschen und fünf für die Routen; die zweite Uhr wartet nicht auf die erste. Idit hat vier Routen unter der Stadt, und eine wird gerade wieder geöffnet: Aushub schiebt sich westlich entlang der Hauptstraße. Schutt hält den Namer und den Eitan überall außer auf der Hauptstraße auf, das Geröll an der Südseite des Steinbruchs ist nur zu Fuß passierbar, und die Förderrampe in seiner Ostwand ist der einzige Zugang für Radfahrzeuge. Die Grube kann nicht über ihren eigenen Rand sehen, du aber hinein. Aufgeworfene Erde kann jeder Soldat lesen. Ein Raketentrupp steht über den Vieren; die Kanone des Namer antwortet darauf und kostet dich den Einsatz. Nichts Schweres innerhalb von zwei Feldern um sie. Nur die Drohne oder die Pioniere können dir sagen, wohin die anderen drei laufen, und nur solange jemand hinsieht. Yahalom muss im Freien neben einer Route stillstehen, um die Ladung zu setzen, ob sie leben, ist also eine Entscheidung, die du mit allem anderen triffst, was du hast. Hol die Menschen heraus, nimm den Boden, auf dem er steht, und bring dann alle vier zum Einsturz.",
+    "briefing": "Die Stadt gehört uns, und das Feuer hat nicht aufgehört. Schüsse kommen aus leerem Gelände, die Schützen sind weg, bevor das Echo kommt, und der Grund liegt unter deinen Füßen. Nadir Sahim hat diesen Bezirk untergraben, Jahre bevor wir ihn erreichten, und er hat ihn nicht verlassen. Er hält den Nordschachtkopf auf dem Boden des alten Kalksteinbruchs, mit vier Menschen neben sich, die seit dem ersten Morgen außer Reichweite sind. Fünfzehn Menschen sind noch im Bezirk. Vier sind bei ihm, zwei weitere stehen auf dem Boden des Steinbruchs, und neun harren in den Südhöfen, im Souk, im Marktviertel und im Klinikviertel aus; diese neun bleiben, wo sie sind, bis ein Soldat nahe genug kommt, um sie hinauszuführen. Neun am Sammelpunkt innerhalb von vier Minuten, zwölf, wenn du kannst, die vier bei Sahim, wenn du sie erreichst, und wer bei Ablauf der Zeit noch auf den Straßen ist, wird weggebracht. Der Sammelpunkt liegt drei Felder von deiner Startlinie entfernt, und sie zählen, sobald sie ihn erreichen. Fünf Minuten für die Routen; die zweite Uhr wartet nicht auf die erste. Idit hat vier Routen unter der Stadt, und eine wird gerade wieder geöffnet: Aushub schiebt sich westlich entlang der Hauptstraße. Schutt hält den Namer und den Eitan überall außer auf der Hauptstraße auf, das Geröll an der Südseite des Steinbruchs ist nur zu Fuß passierbar, und die Förderrampe in seiner Ostwand ist der einzige Zugang für Radfahrzeuge. Die Grube kann nicht über ihren eigenen Rand sehen, du aber hinein. Aufgeworfene Erde kann jeder Soldat lesen. Ein Raketentrupp und ein Ladungstrupp stehen an der Gasse, durch die die Marktleute kommen müssen, eine Schützenzelle hält den Souk, und was auf deine Trupps abgefeuert wird, schlägt dort ein, wo die Menschen stehen. Ein Raketentrupp steht über den Vieren; die Kanone des Namer antwortet darauf und kostet dich den Einsatz. Nichts Schweres innerhalb von zwei Feldern um sie. Nur die Drohne oder die Pioniere können dir sagen, wohin die anderen drei laufen, und nur solange jemand hinsieht. Yahalom muss im Freien neben einer Route stillstehen, um die Ladung zu setzen, ob sie leben, ist also eine Entscheidung, die du mit allem anderen triffst, was du hast. Hol die Menschen heraus, nimm den Boden, auf dem er steht, und bring dann alle vier zum Einsturz.",
     "sections": {
       "situation": "Die Stadt gehört uns, und das Feuer hat nicht aufgehört. Schüsse kommen aus leerem Gelände, die Schützen sind weg, bevor das Echo kommt, und der Grund liegt unter deinen Füßen. Nadir Sahim hat diesen Bezirk untergraben, Jahre bevor wir ihn erreichten, und er hat ihn nicht verlassen. Er hält den Nordschachtkopf auf dem Boden des alten Kalksteinbruchs, mit vier Menschen neben sich, die seit dem ersten Morgen außer Reichweite sind.",
-      "mission": "Der Sammelpunkt liegt drei Felder von deiner Startlinie entfernt, und sie zählen, sobald sie ihn erreichen. Vier Minuten für die Menschen und fünf für die Routen; die zweite Uhr wartet nicht auf die erste.",
-      "execution": "Idit hat vier Routen unter der Stadt, und eine wird gerade wieder geöffnet: Aushub schiebt sich westlich entlang der Hauptstraße. Schutt hält den Namer und den Eitan überall außer auf der Hauptstraße auf, das Geröll an der Südseite des Steinbruchs ist nur zu Fuß passierbar, und die Förderrampe in seiner Ostwand ist der einzige Zugang für Radfahrzeuge. Die Grube kann nicht über ihren eigenen Rand sehen, du aber hinein. Aufgeworfene Erde kann jeder Soldat lesen. Ein Raketentrupp steht über den Vieren; die Kanone des Namer antwortet darauf und kostet dich den Einsatz. Nichts Schweres innerhalb von zwei Feldern um sie. Nur die Drohne oder die Pioniere können dir sagen, wohin die anderen drei laufen, und nur solange jemand hinsieht. Yahalom muss im Freien neben einer Route stillstehen, um die Ladung zu setzen, ob sie leben, ist also eine Entscheidung, die du mit allem anderen triffst, was du hast.",
+      "mission": "Fünfzehn Menschen sind noch im Bezirk. Vier sind bei ihm, zwei weitere stehen auf dem Boden des Steinbruchs, und neun harren in den Südhöfen, im Souk, im Marktviertel und im Klinikviertel aus; diese neun bleiben, wo sie sind, bis ein Soldat nahe genug kommt, um sie hinauszuführen. Neun am Sammelpunkt innerhalb von vier Minuten, zwölf, wenn du kannst, die vier bei Sahim, wenn du sie erreichst, und wer bei Ablauf der Zeit noch auf den Straßen ist, wird weggebracht. Der Sammelpunkt liegt drei Felder von deiner Startlinie entfernt, und sie zählen, sobald sie ihn erreichen. Fünf Minuten für die Routen; die zweite Uhr wartet nicht auf die erste.",
+      "execution": "Idit hat vier Routen unter der Stadt, und eine wird gerade wieder geöffnet: Aushub schiebt sich westlich entlang der Hauptstraße. Schutt hält den Namer und den Eitan überall außer auf der Hauptstraße auf, das Geröll an der Südseite des Steinbruchs ist nur zu Fuß passierbar, und die Förderrampe in seiner Ostwand ist der einzige Zugang für Radfahrzeuge. Die Grube kann nicht über ihren eigenen Rand sehen, du aber hinein. Aufgeworfene Erde kann jeder Soldat lesen. Ein Raketentrupp und ein Ladungstrupp stehen an der Gasse, durch die die Marktleute kommen müssen, eine Schützenzelle hält den Souk, und was auf deine Trupps abgefeuert wird, schlägt dort ein, wo die Menschen stehen. Ein Raketentrupp steht über den Vieren; die Kanone des Namer antwortet darauf und kostet dich den Einsatz. Nichts Schweres innerhalb von zwei Feldern um sie. Nur die Drohne oder die Pioniere können dir sagen, wohin die anderen drei laufen, und nur solange jemand hinsieht. Yahalom muss im Freien neben einer Route stillstehen, um die Ladung zu setzen, ob sie leben, ist also eine Entscheidung, die du mit allem anderen triffst, was du hast.",
       "notes": "Hol die Menschen heraus, nimm den Boden, auf dem er steht, und bring dann alle vier zum Einsturz."
     },
     "aftermath": "Vier Routen unter Beit Sahwan, und der Mann, der sie grub, kam mit leeren Händen aus der letzten heraus. Die Brigade nahm die Akte und sagte nichts weiter dazu. Der Perimeter gehört uns. Die Enklave nicht.",
@@ -199,28 +199,42 @@
     "objectives": {
       "bring_it_down": "Jede Route unter dem Bezirk zum Einsturz bringen",
       "read_the_ground": "Die Mannschaft finden, die Sahims Westroute wieder öffnet",
-      "get_them_out": "Fünf Menschen zum Sammelpunkt bringen, bevor die Routen fallen",
+      "get_them_out": "Neun Menschen binnen vier Minuten zum Sammelpunkt bringen",
       "take_the_shaft_head": "Den Schachtkopf halten, bis Sahim draußen ist",
-      "find_spade": "Nadir Sahim am Schachtkopf finden"
+      "find_spade": "Nadir Sahim am Schachtkopf finden",
+      "most_of_them": "Zwölf der fünfzehn binnen vier Minuten zum Sammelpunkt bringen",
+      "bring_back_the_four": "Die vier am Schachtkopf Festgehaltenen zum Sammelpunkt bringen"
     },
     "objective_say": {
       "read_the_ground": "Das ist die Mannschaft an der Westroute. Er hält seine Gräber nah an der Arbeit, und so haben wir ihn gefunden.",
-      "get_them_out": "Fünf am Sammelpunkt. Zum ersten Mal gibt dieser Bezirk jemanden zurück.",
-      "take_the_shaft_head": "Der Schachtkopf gehört dir, und er steht auf der falschen Seite davon. Vier Jahre gegraben, und jetzt ist er über der Erde."
+      "get_them_out": "Neun am Sammelpunkt. Zum ersten Mal gibt dieser Bezirk jemanden zurück.",
+      "take_the_shaft_head": "Der Schachtkopf gehört dir, und er steht auf der falschen Seite davon. Vier Jahre gegraben, und jetzt ist er über der Erde.",
+      "most_of_them": "Zwölf am Sammelpunkt. Halte die Gasse offen für jeden, der noch kommt.",
+      "bring_back_the_four": "Die vier vom Schachtkopf sind am Sammelpunkt. Alle vier."
     },
     "objective_say_on_fail": {
       "bring_it_down": "Die Zeit ist um, und unter dieser Stadt liegt noch Boden, der nicht uns gehört.",
-      "get_them_out": "Die Zeit für die Menschen ist um. Nichts unter dieser Stadt ist das wert, was wir gerade nicht getan haben."
+      "get_them_out": "Die Zeit für die Menschen ist um. Nichts unter dieser Stadt ist das wert, was wir gerade nicht getan haben.",
+      "most_of_them": "Die Zeit für die Zwölf ist um. Wer noch auf den Straßen ist, wird weggebracht, und diese Zahl ist der Preis."
+    },
+    "triggers": {
+      "yard_families_shelter": "Hoffamilien bleiben im Hof",
+      "souk_families_shelter": "Souk-Familien weichen in die Westgasse zurück",
+      "market_families_shelter": "Marktfamilien bleiben in der Gasse",
+      "clinic_families_shelter": "Klinikfamilien weichen in den Schutt zurück"
+    },
+    "trigger_say": {
+      "the_streets_are_cleared": "Die Zeit ist um. Wer noch auf den Straßen ist, wurde über seine Linie gebracht."
     },
     "wave_say": {
       "1": "Das Letzte, was die Mörserlinie schicken kann. Danach setzt er die ein, die unter der Erde sind."
     },
     "src": {
       "name": "c9abe1be",
-      "briefing": "8ce1b9df",
+      "briefing": "2b6d54c3",
       "objectives.bring_it_down": "e5bb2d06",
       "objectives.read_the_ground": "4acfd52d",
-      "objectives.get_them_out": "132b3d66",
+      "objectives.get_them_out": "4ce3c7c6",
       "objectives.take_the_shaft_head": "a7d2e8b7",
       "objectives.find_spade": "da8ec255",
       "aftermath": "f882c5da",
@@ -228,15 +242,25 @@
       "debrief.victory": "fc41956d",
       "debrief.defeat": "84df9ce7",
       "sections.situation": "9bb63df3",
-      "sections.mission": "3f2accd6",
-      "sections.execution": "d5a8f0e2",
+      "sections.mission": "09bb6a00",
+      "sections.execution": "36cbfa90",
       "sections.notes": "0dc13301",
       "objective_say.read_the_ground": "a3cb3dba",
-      "objective_say.get_them_out": "f6fedba3",
+      "objective_say.get_them_out": "d2fd78e3",
       "objective_say.take_the_shaft_head": "72ea9cfa",
       "objective_say_on_fail.bring_it_down": "68b7b2f2",
       "objective_say_on_fail.get_them_out": "232994e9",
-      "wave_say.1": "c220fa50"
+      "wave_say.1": "c220fa50",
+      "objectives.most_of_them": "053aa740",
+      "objective_say.most_of_them": "6ec2fd04",
+      "objective_say_on_fail.most_of_them": "9fa99b11",
+      "trigger_say.the_streets_are_cleared": "ca259384",
+      "triggers.yard_families_shelter": "dd03b9f1",
+      "triggers.souk_families_shelter": "6c21d359",
+      "triggers.market_families_shelter": "a5940c9f",
+      "triggers.clinic_families_shelter": "8a8ab1c5",
+      "objectives.bring_back_the_four": "235dacf1",
+      "objective_say.bring_back_the_four": "0ce0f960"
     }
   },
   "beit_sahwan_breach": {
@@ -277,7 +301,7 @@
     },
     "wave_say": {
       "0": "Alle Zugänge zugleich. Es gibt keinen Schwerpunkt — er braucht keinen.",
-      "2": "Das ist ein Sprengtrupp, der auf die Nordwestseite zugeht. Was auch immer da draußen ist, ist jetzt da draußen.",
+      "2": "Das ist ein Ladungstrupp, der auf die Nordwestseite zugeht. Was auch immer da draußen ist, ist jetzt da draußen.",
       "4": "Jetzt Südost. Dieselbe Seite, andere Ecke — er liest, welche du verstärkt hast."
     },
     "src": {
@@ -305,6 +329,244 @@
       "wave_say.0": "c22390a2",
       "wave_say.2": "1a1f05a7",
       "wave_say.4": "6a792482"
+    }
+  },
+  "bir_tarsha_1_recon": {
+    "name": "Bir Tarsha I — Die Torstraße",
+    "briefing": "Bir Tarsha hat eine einzige Straße, und die Straße endet an einem Tor im Zaun. Die Besatzung dieses Tors kann ich von hier aus lesen; wer die Anlagen besetzt hält, die sich an der Zaunstraße entlang nach Osten ziehen, kann ich nicht lesen. Identifiziere die Besatzung am Tor. Danach bring sechs der acht Bewohner im Westviertel zur Zuflucht im Nordwesten. Sie setzen sich in Bewegung, sobald einer von uns auf vier Felder an sie herangekommen ist oder sobald eine Granate in ihrer Nähe einschlägt, und der zweite Weg ist der, den ich nicht wählen würde. Die Ostanlagen sind der andere Weg, und die Besatzung dort ist nichts, was ich sehen kann. Erst die Leute geleiten, dann nach Osten schauen. Fünf Minuten für die Bewohner, sechs für das Lagebild. Südlich des Tors liegt der Zaun, und dahinter beginnen die Badlands. Ihr Rand ist eine markierte Linie, und eine Granate, die darüber einschlägt, ist die teuerste, die du heute Morgen abfeuern kannst. Sechs hinaus und das Tor benannt. Eine Besatzung, die du nicht gefunden hast, findet der nächste Kampf für dich.",
+    "dispatch": "Die Brigaden gingen im Frühjahr heim und kamen im Herbst zurück. Die letzte Bastion des Marj liegt an seinem Südende, an einem Zaun, über den niemand schießt.",
+    "debrief": {
+      "victory": "Das Tor hat einen Namen, und sechs sind aus dem Westviertel heraus. Die Anlagen an der Zaunstraße sind noch ein halbes Bild, und die Hälfte hast du mir gegeben.",
+      "defeat": "Nicht heute Morgen. Das Tor ist jetzt wach, und das Westviertel liegt, wie es zurückgelassen wurde."
+    },
+    "objectives": {
+      "identify_the_gate": "Besatzung am Tor identifizieren",
+      "six_out": "Sechs Bewohner zur Zuflucht bringen",
+      "find_the_crew": "Besatzung der Ostanlagen identifizieren"
+    },
+    "objective_say": {
+      "identify_the_gate": "Das ist die Besatzung an der Straße: eine Schützenzelle, ein Lenkwaffentrupp und ein Raketenwerfertrupp. Die Blöcke dahinter bergen mehr, und ich kann nicht lesen, was.",
+      "six_out": "Sechs draußen. Das Westviertel ist ruhig und hat einen Grund weniger, ein Ziel zu sein.",
+      "find_the_crew": "Markiert. Das ist die Besatzung der Ostanlagen, und wenn wir das nächste Mal diese Straße hinunterkommen, kann ich dir sagen, welche Posten ihre sind."
+    },
+    "objective_say_on_fail": {
+      "six_out": "Das Viertel ist für uns jetzt geschlossen. Einen zweiten Morgen für einen solchen Gang gibt es nicht, und die Leute darin wissen das."
+    },
+    "triggers": {
+      "bt1_works_stir": "Die Ostanlagen regen sich"
+    },
+    "trigger_say": {
+      "bt1_works_stir": "Bewegung an den Ostanlagen. Wer dort sitzt, hat das Tor gehört, und von jetzt an schaut er nach Westen."
+    },
+    "src": {
+      "name": "f3fdcde5",
+      "briefing": "88ddedf2",
+      "objectives.identify_the_gate": "d9707246",
+      "objectives.six_out": "3a8da360",
+      "objectives.find_the_crew": "c41423af",
+      "triggers.bt1_works_stir": "ef9652d0",
+      "dispatch": "a2eb4b3b",
+      "debrief.victory": "7c6194ed",
+      "debrief.defeat": "eb6cc2f8",
+      "objective_say.identify_the_gate": "6ebe588c",
+      "objective_say.six_out": "987a4a0b",
+      "objective_say.find_the_crew": "29cab91e",
+      "objective_say_on_fail.six_out": "4faec83a",
+      "trigger_say.bt1_works_stir": "284a5f99"
+    }
+  },
+  "bir_tarsha_2_foothold": {
+    "name": "Bir Tarsha II — Das Tor",
+    "briefing": "Das Tor ist eine zwei Felder breite Lücke im Zaun zwischen zwei Betonblöcken, und es gehört dir, wenn du es vier Minuten halten kannst. Ich erwarte zwei Vorstöße, beide vom Ostende der Zaunstraße, und der zweite ist härter als der erste. Halte das Tor vier Minuten. Das Lager kauft Infanterie und einen Lavi, und du wirst beides brauchen. Zehn Bewohner stehen an der Querstraße nördlich des sicheren Viertels, dem einzigen Viertel der Stadt, das niemandem gehört. Sie setzen sich in Bewegung, sobald einer von uns auf vier Felder an sie herangekommen ist. Sieben herein innerhalb von fünf Minuten, sonst ist das Viertel eine Wand und kein Viertel. Setz keine Mörsergranate in seine Nähe, um das Tor zu erkaufen. Ihr Mörser steht auf der östlichen Feuerstellung und ist auf die Querstraße eingerichtet. Der Rand der Badlands liegt hinter dir, und eine Granate, die jenseits des Zauns einschlägt, kostet mehr als jede, die du hier aufbringen kannst. Das Dach des Terminals ist fünfzehn Sekunden wert, wenn du die Schützen entbehren kannst. Das Tor kommt zuerst.",
+    "debrief": {
+      "victory": "Das Tor gehört uns, und das sichere Viertel ist noch ein Viertel. Das Lager bleibt, und wenn diese Straße das nächste Mal offen ist, dann von unserer Seite aus.",
+      "defeat": "Das Tor ist wieder ihres, und das Viertel mit ihm. Das Lager geht nicht mit; das Gelände schon."
+    },
+    "objectives": {
+      "hold_the_gate": "Das Tor vier Minuten halten",
+      "seven_in": "Sieben Bewohner ins sichere Viertel bringen",
+      "take_the_roof": "Das Dach des Terminals fünfzehn Sekunden halten"
+    },
+    "objective_say": {
+      "take_the_roof": "Das Dach gehört uns. Jedes Fenster an der Zaunstraße blickt uns jetzt von unserer eigenen Seite an."
+    },
+    "objective_say_on_fail": {
+      "seven_in": "Das Viertel ist nicht offen. Ein Tor ohne jemanden dahinter ist eine Wand, und es bleibt in dieser Stadt nichts mehr, wofür wir es halten könnten."
+    },
+    "wave_say": {
+      "0": "Erster Vorstoß, vom Ostende der Zaunstraße. Es ist der leichtere von zweien, und er soll uns zeigen, wohin das Gewicht geht.",
+      "1": "Zweiter Vorstoß. Ein Ladungstrupp läuft mit, und er läuft aufs Terminal zu, nicht auf dich."
+    },
+    "src": {
+      "name": "047d92cc",
+      "briefing": "3c9585ab",
+      "objectives.hold_the_gate": "3b702112",
+      "objectives.seven_in": "b9262fb4",
+      "objectives.take_the_roof": "aa6994ea",
+      "debrief.victory": "c75f8043",
+      "debrief.defeat": "44dc7ef9",
+      "objective_say.take_the_roof": "775a2764",
+      "objective_say_on_fail.seven_in": "f50a9a3b",
+      "wave_say.0": "538f84ae",
+      "wave_say.1": "cf14548d"
+    }
+  },
+  "bir_tarsha_3_clearance": {
+    "name": "Bir Tarsha III — Zwei Häuser",
+    "briefing": "Zwei Wohnblöcke stehen zehn Felder voneinander entfernt im Lagerviertel, in jedem zwei der bei First Light Verschleppten. Ich kann beide Türen und die Wache an jeder ausmachen, aber nichts im Inneren. Schalte die Wache an jeder Tür aus und bring drei der vier innerhalb von sechs Minuten zum Abholpunkt am Nordrand. Weniger als drei ist eine Niederlage. Wer am Boden rund um einen der Blöcke ist, warnt den anderen innerhalb von zwanzig Sekunden, und ihre Feuerstellungen decken die Gasse dazwischen. Ein Raketentrupp auf jedem Dach sieht in jeden Hof, den du überquerst. Also teilt euch und geht gleichzeitig hinein, oder nimm einen und kämpfe um den zweiten. Der zweite ist langsamer, lauter und teurer. In beiden Blöcken wohnen Menschen, und der Block, der die Verschleppten hält, hält auch die Nachbarn. Eine Kanonengranate in einen von beiden kostet vierzehn Verhalten. Fünfzehn ist die Grenze. Ein Treffer auf einen Block sind vierzehn, und ein zweiter Treffer beendet den Einsatz.",
+    "aftermath": "Drei kamen aus dem Lagerviertel zurück, oder vier, und der Marj hat jeden von ihnen gezählt.",
+    "hostages_place": "der Norden des Lagerviertels",
+    "debrief": {
+      "victory": "Drei oder vier kamen die Gasse herunter zurück. Zwei Häuser sollten nie gleichzeitig genommen werden, und das Lagerviertel hat das nun zu bedenken.",
+      "defeat": "Nicht heute. Die Blöcke sind gewarnt und die Gasse ist gedeckt, und die Menschen darin sind genau da, wo sie waren."
+    },
+    "objectives": {
+      "bring_three_out": "Drei der vier Verschleppten zum Abholpunkt bringen",
+      "guard_west": "Wache am Westblock ausschalten",
+      "guard_east": "Wache am Ostblock ausschalten",
+      "keep_the_blocks": "Höchstens 15 Verhalten verlieren"
+    },
+    "objective_say": {
+      "bring_three_out": "Drei am Nordrand. Ich zähle sie noch einmal, wenn ihr aus der Gasse heraus seid.",
+      "guard_west": "Westtür ist offen. Bleib nicht im Hof stehen.",
+      "guard_east": "Osttür ist offen. Die Gasse ist die gefährliche Hälfte."
+    },
+    "objective_say_on_fail": {
+      "bring_three_out": "Es sind keine drei mehr zu bringen. Was auch immer das hier war, es war keine Zahl, bei der wir uns einen Irrtum leisten konnten.",
+      "keep_the_blocks": "Das ist über fünfzehn. Ein Block mit einer Kanonengranate darin ist nicht das, was wir herausholen wollten."
+    },
+    "triggers": {
+      "bt3_west_warns_east": "Der Ostblock wurde gewarnt",
+      "bt3_east_warns_west": "Der Westblock wurde gewarnt"
+    },
+    "trigger_say": {
+      "bt3_west_warns_east": "Schüsse am Westblock. Der Ostblock hat sie gehört und schickt einen Trupp in seinen Hof.",
+      "bt3_east_warns_west": "Der Westblock hat das gehört. Zwanzig Sekunden gibt die Gasse ihnen, um sie zu überqueren."
+    },
+    "src": {
+      "name": "e20dc6fb",
+      "briefing": "534c5b2d",
+      "objectives.bring_three_out": "623156a6",
+      "objectives.guard_west": "854ed4cf",
+      "objectives.guard_east": "13239920",
+      "objectives.keep_the_blocks": "bd39ccda",
+      "triggers.bt3_west_warns_east": "4e4a551f",
+      "triggers.bt3_east_warns_west": "a9b2dcf9",
+      "aftermath": "cadca5b2",
+      "hostages_place": "dd8b8617",
+      "debrief.victory": "4dfe491e",
+      "debrief.defeat": "acfe79bc",
+      "objective_say.bring_three_out": "fd15eecc",
+      "objective_say.guard_west": "d086a22c",
+      "objective_say.guard_east": "9f97b1be",
+      "objective_say_on_fail.bring_three_out": "2b77ddd6",
+      "objective_say_on_fail.keep_the_blocks": "b77daa93",
+      "trigger_say.bt3_west_warns_east": "e42e3f7e",
+      "trigger_say.bt3_east_warns_west": "f7b11b1c"
+    }
+  },
+  "bir_tarsha_4_clearance": {
+    "name": "Bir Tarsha IV — Die Klingenlinie",
+    "briefing": "Zwischen dem Zaun und dem Weiler liegt ein dreißig Felder langer Gürtel aus Anlagen: Feuerstellungen, Posten, Werkstätten und Erdwälle. Wenn du die Besatzung der Ostanlagen gefunden hast, kann ich sagen, welche davon ihre sind, und wenn nicht, dann alle. Vier D9 stehen dir dafür zur Verfügung, und das Bataillon geht mit ihnen. Planiere jede Anlage im Gürtel und bring die Klingen zum fernen Tor durch, und verlierst du zwei Klingen, ist der Einsatz vorbei. Nördlich des Gürtels liegt ein Weiler, acht Felder vom nächsten Posten, und er ist bewohnt. Ich erwarte Feuer aus seinem Windschatten, sobald irgendetwas von uns den Gürtel betritt, und es ist darauf angelegt, in ein Haus hinein beantwortet zu werden. Antworte nicht in ein Haus hinein. Ein Haus sind sechs Verhalten, zwei sind zwölf, und ein drittes ist der Einsatz. Eine T-Wand sperrt die Straße am Ostende, und ein D9 schneidet sie auf, wo Räder sie nicht überqueren können. Solange sie steht, ist das ferne Tor unerreichbar, und drei Schächte im Gürtel öffnen sich im Rücken dessen, der die Wand im Blick hat. Erdwälle sind niedrig, und eine Klinge nimmt keinen im Vorbeifahren, also braucht jeder einen eigenen Befehl. Schächte hinunter, Anlagen planiert, Klingen durch.",
+    "debrief": {
+      "victory": "Der Gürtel ist eingeebnet, und die Klingen sind durch. An der Zaunstraße steht nichts, was nicht von denen hingestellt wurde, die sie verlassen haben.",
+      "defeat": "Nicht dieses Mal. Was an der Zaunstraße stehen geblieben ist, schaut noch immer aufs Tor, und die Klingen, die nicht zurückkamen, sind nicht an uns zu zählen."
+    },
+    "objectives": {
+      "blades": "Die vier Klingen zum fernen Tor durchbringen",
+      "clear_works": "Die Anlagen an der Zaunstraße in sechseinhalb Minuten einebnen",
+      "drop_shafts": "Die drei Schächte in den Anlagen zum Einsturz bringen",
+      "keep_the_hamlet": "Höchstens 12 Verhalten verlieren"
+    },
+    "objective_say": {
+      "blades": "Klingen durch die Zaunlinie. Zähl sie auf der anderen Seite.",
+      "clear_works": "Der Gürtel ist eingeebnet. Alles auf diesem Streifen ist flach, bis auf die Wand.",
+      "drop_shafts": "Drei Schächte unten. Nichts im Gürtel läuft mehr unter der Straße hindurch."
+    },
+    "objective_say_on_fail": {
+      "blades": "Das sind zwei Klingen weniger. Mit der halben Linie lässt sich die Arbeit von der nahen Seite nicht beenden.",
+      "keep_the_hamlet": "Das ist über zwölf. Ein Haus steckt in der Zählung, das nicht darin sein sollte."
+    },
+    "triggers": {
+      "bt4_lee_opens": "Feuer aus dem Windschatten des Weilers",
+      "bt4_vent_opens": "Hinter der Eskorte hat sich ein Schacht geöffnet"
+    },
+    "trigger_say": {
+      "bt4_lee_opens": "Raketentrupps aus dem Windschatten des Weilers, auf der Gasse. Die Häuser stehen hinter ihnen, und dorthin soll die Antwort gehen.",
+      "bt4_vent_opens": "Ein Schacht hat sich hinter dir aufgetan, südlich des Weilers. Er hat gewartet, bis die Klingen vorbei sind."
+    },
+    "src": {
+      "name": "52569982",
+      "briefing": "8cdb9e35",
+      "objectives.blades": "b251e5af",
+      "objectives.clear_works": "8c5027e7",
+      "objectives.drop_shafts": "640cbdbf",
+      "objectives.keep_the_hamlet": "d311f8ba",
+      "triggers.bt4_lee_opens": "84d673af",
+      "triggers.bt4_vent_opens": "f314e93e",
+      "debrief.victory": "ad10e460",
+      "debrief.defeat": "72d3cfe6",
+      "objective_say.blades": "8f5230c9",
+      "objective_say.clear_works": "57c8d0c4",
+      "objective_say.drop_shafts": "f6ef41d9",
+      "objective_say_on_fail.blades": "0f7334b0",
+      "objective_say_on_fail.keep_the_hamlet": "61843c4e",
+      "trigger_say.bt4_lee_opens": "60e098ea",
+      "trigger_say.bt4_vent_opens": "faedceb3"
+    }
+  },
+  "bir_tarsha_5_subterranean": {
+    "name": "Bir Tarsha V — Unter dem Zaun",
+    "briefing": "Fünf Routen verlaufen unter der Zaunstraße zur Grenze hin. Eine wurde breit genug für einen Lkw gegraben, und sie ist die, auf die es ankommt, und sie liegt so weit östlich, wie sie sie führen konnten. Bring alle fünf innerhalb von sechseinhalb Minuten zum Einsturz. Die Pioniere nehmen die Ladungen, und der Rest von euch hält sie am Leben, bis sie gesetzt sind. Die Erkundung der Pioniere hat am Kopf der Ostroute eine Betonkammer gefunden, mit einer Person darin, allein. Sie liegt an der Oberfläche und läuft auf einer kürzeren Uhr: fünfeinhalb Minuten. Bring diese Person hinaus, bevor die letzte Ladung zündet, denn der Einsatz endet in dem Moment, in dem die Routen unten sind. Die Ladungen sind der Befehl; die Person ist deine Entscheidung. Ein Blockkommandeur hält den Posten östlich des Kamms. Sobald ein Drittel der Zellen auf diesem Streifen ausgeschaltet ist, zieht er nach Norden, und was vom Marj an Zellen übrig ist, zieht mit ihm. Das Licht geht in zehn Minuten, und die Häuser an der Oberfläche sind bewohnt. Gehen mehr als zehn Verhalten verloren, ist der Einsatz vorbei.",
+    "aftermath": "Die Zaunstraße ist still, und die Grenze, an der sie entlanglief, ist nur noch ein Zaun. Mit dem Marj ist es nicht vorbei, aber er liegt hinter der Brigade, und die Brigade hat anderswo zu tun.",
+    "hostages_place": "die Zaunstraße",
+    "debrief": {
+      "victory": "Die Routen unter der Zaunstraße sind unten. Was vom Marj übrig war, ging nach Norden, und die Brigade folgte nicht.",
+      "defeat": "Nicht heute Nacht. Die Routen unter dem Zaun sind noch offen, und die Dämmerung gehört jetzt ihnen."
+    },
+    "objectives": {
+      "all_five": "Die fünf Routen unter der Zaunstraße in sechseinhalb Minuten zum Einsturz bringen",
+      "keep_the_surface": "Höchstens 10 Verhalten verlieren",
+      "walk_the_person_out": "Die Person in der Kammer zur Zuflucht bringen",
+      "take_the_commander": "Den Blockkommandeur fassen"
+    },
+    "objective_say": {
+      "all_five": "Alle fünf unten. Die Zaunstraße führt über nichts hinweg.",
+      "walk_the_person_out": "Eine Person draußen und unterwegs, mit noch Zeit auf der Uhr. Das ist die, auf die es ankommt.",
+      "take_the_commander": "Der Posten gehört uns. Die Routen darunter lassen sich jetzt in beliebiger Reihenfolge nehmen."
+    },
+    "objective_say_on_fail": {
+      "all_five": "Die Uhr ist abgelaufen. Was unter dem Zaun noch offen ist, steht jedem offen.",
+      "keep_the_surface": "Das ist über zehn. Die Häuser über den Routen sind jetzt die Rechnung."
+    },
+    "triggers": {
+      "bt5_commander_moves": "Der Blockkommandeur zieht nach Norden",
+      "bt5_chamber_reached": "Die Kammer ist in Reichweite"
+    },
+    "trigger_say": {
+      "bt5_commander_moves": "Der Posten östlich des Kamms leert sich nach Norden. Wer ihn verlassen hat, trägt den Rest mit sich, und er kommt nicht zurück.",
+      "bt5_chamber_reached": "Du bist an der Kammer. Bring diese eine Person hinaus, bevor du die letzte Route anrührst."
+    },
+    "src": {
+      "name": "28e9fa4c",
+      "briefing": "d62111af",
+      "objectives.all_five": "4b291f6a",
+      "objectives.keep_the_surface": "a2e99ae1",
+      "objectives.walk_the_person_out": "206e8e8f",
+      "objectives.take_the_commander": "d0bcd665",
+      "triggers.bt5_commander_moves": "1ee8d313",
+      "triggers.bt5_chamber_reached": "8682e9e0",
+      "aftermath": "73b6922f",
+      "hostages_place": "11fbe44a",
+      "debrief.victory": "4f00f68d",
+      "debrief.defeat": "d6031d9e",
+      "objective_say.all_five": "e8d4a327",
+      "objective_say.walk_the_person_out": "6985c68d",
+      "objective_say.take_the_commander": "6c1de051",
+      "objective_say_on_fail.all_five": "131d4246",
+      "objective_say_on_fail.keep_the_surface": "6f65eace",
+      "trigger_say.bt5_commander_moves": "50c5f458",
+      "trigger_say.bt5_chamber_reached": "453d8c4e"
     }
   },
   "deir_amun_1_recon": {
@@ -406,12 +668,12 @@
     "triggers": {
       "the_village_comes_down_to_the_yard": "Dorf kommt zum Hof herab",
       "the_yard_party_falls_back_up_the_lane": "Hoftrupp zieht sich die Gasse hinauf zurück",
-      "a_charge_squad_comes_down_the_lane": "Sprengtrupp kommt die Gasse herab"
+      "a_charge_squad_comes_down_the_lane": "Ladungstrupp kommt die Gasse herab"
     },
     "trigger_say": {
       "the_village_comes_down_to_the_yard": "Das Dorf kommt die Gasse zum Hof herunter. Da oben stehen neun Häuser, und kein Mensch darin; jeder Körper in dieser Straße ist ein Kämpfer.",
       "the_yard_party_falls_back_up_the_lane": "Der Hoftrupp ist aus dem Pumpenhaus und geht die Gasse nach Norden hinauf.",
-      "a_charge_squad_comes_down_the_lane": "Sprengtrupp die Gasse herab. Hol die Pioniere von der Mündung oder bring etwas zwischen ihn und sie."
+      "a_charge_squad_comes_down_the_lane": "Ladungstrupp die Gasse herab. Hol die Pioniere von der Mündung oder bring etwas zwischen ihn und sie."
     },
     "wave_say": {
       "2": "Zwei Gruppen über die mittlere Furt. Sie gehen nicht zum Hof — sie gehen zum Lager am Ufer, und das Lager ist vier Felder von dieser Furt entfernt."
@@ -451,7 +713,7 @@
       "execution": "Der Kontakt erlischt etwa sechzehn Sekunden, nachdem das letzte Auge ihn verliert; die Drohne ist ein Zeiger, kein Späher, und hinter einem Gebäude so blind wie ein Schütze. Arbeite sie der Reihe nach ab und halte dich daran. Wer in einer eingestürzten Route liegt, stirbt mit ihr, also entscheidet die erste Wahl, welche der übrigen hinter dir hochkommt. Eine mündet an deiner eigenen Straße nach Osten. Was du dort stehen lässt, steht unter deiner Panzerung. Das Dorf liegt auf der Kante unterhalb des Plateaus, und du erreichst es durch zwei Schluchten; der Chef steht diesmal hinter ihm: auf dem Aushubfeld südlich des Dorfes, eine Stufe über der Umgebung, auf Boden, den seine eigenen Trupps aufgeschüttet haben. Er geht nicht unter die Erde und verlässt das Feld nicht. Kanone des Lavi und Mörser werden in diesem Dorf pro zehn Sekunden berechnet, und nichts darin ist das Geld wert. Gewehre und das MG .50 des Eitan sind kostenlos.",
       "notes": "Alle vier in fünf Minuten zum Einsturz bringen und den Chef von diesem Aushub holen."
     },
-    "aftermath": "Sechs Routen unter der Kreuzung, und bis zum Morgen führte keine mehr irgendwohin. Die Brigade setzte einen dritten Stern auf den Zettel und sagte sonst nichts dazu. Der Marj ist ruhig. Sur nicht.",
+    "aftermath": "Sechs Routen unter der Kreuzung, und bis zum Morgen führte keine mehr irgendwohin. Die Brigaden gingen im Frühjahr heim, und ein Bataillon blieb am Einschnitt. Der Marj war bis zum Herbst ruhig.",
     "debrief": {
       "victory": "Alle vier, und die Akte zu dieser Gegend wird heute Nacht geschlossen. Den Mann zu fassen hat nie etwas davon gestoppt — der Boden war, was er war, und davon ist hier unten nichts mehr übrig.",
       "defeat": "Das Dorf steht auf vier offenen Routen, und wir rücken ab. Diese Gegend arbeitet morgen genau so wie gestern."
@@ -473,12 +735,12 @@
     "triggers": {
       "the_village_comes_out_of_its_houses": "Dorf strömt aus den Häusern in die Gassen",
       "he_falls_back_onto_his_own_spoil": "Chef weicht auf seinen Aushub zurück",
-      "a_charge_squad_comes_for_the_engineers": "Sprengtrupp zielt auf die Pioniere"
+      "a_charge_squad_comes_for_the_engineers": "Ladungstrupp zielt auf die Pioniere"
     },
     "trigger_say": {
       "the_village_comes_out_of_its_houses": "Sie sind aus den Häusern heraus und in den Gassen zwischen den Eingängen.",
       "he_falls_back_onto_his_own_spoil": "Er ist zurück aufs Aushubfeld gegangen. Es ist der einzige erhöhte Boden unter der Kante, und seine Trupps bauten ihn aus den Routen, die du hier zum Einsturz bringen sollst.",
-      "a_charge_squad_comes_for_the_engineers": "Sprengtrupp in den Gassen, und deine Pioniere sind das Einzige auf dieser Karte, das stillstehen muss. Deckt sie oder zieht sie ab."
+      "a_charge_squad_comes_for_the_engineers": "Ladungstrupp in den Gassen, und deine Pioniere sind das Einzige auf dieser Karte, das stillstehen muss. Deckt sie oder zieht sie ab."
     },
     "wave_say": {
       "1": "Ein Raketentrupp und ein Technical auf der Westflankenstraße. Mehr können die Flanken nicht schicken; danach setzt er ein, was unter der Erde liegt."
@@ -493,7 +755,7 @@
       "triggers.the_village_comes_out_of_its_houses": "637cad50",
       "triggers.he_falls_back_onto_his_own_spoil": "b152e511",
       "triggers.a_charge_squad_comes_for_the_engineers": "7f82a4bd",
-      "aftermath": "4a2a183a",
+      "aftermath": "d729db81",
       "debrief.victory": "5324aabc",
       "debrief.defeat": "59eda46d",
       "sections.situation": "848ff873",
@@ -565,7 +827,7 @@
   },
   "ein_qasab_2_foothold": {
     "name": "Ein Qasab II — Toter Raum",
-    "briefing": "Der Hof in dieser Senke ist der Sammelplatz der Winterstraße, und seine Drohnenkisten warten in der Scheune darauf, dass der Regen aufhört. Die Kämme beiderseits stehen vier Stufen darüber, und nichts von den Nordhügeln ist zu sehen, bis es sie erklimmt. Halte die Senke fünf Minuten und brenne die Scheune in denselben fünf nieder. Die Ladungen der Pioniere sind sauber und unter Feuer langsam; Mörser und Namer sind schnell, und jede Granate nahe dem Hof wird angerechnet. Im Hof zwischen Haus und Scheune ist eine Familie, zwei Felder von der Zelle darin. Im Nordsattel steht ein Lkw, und heute identifiziert ist er ein bekanntes Geschütz über dem Dammkopf, kein erster Schuss. Der Nachschub reicht für einen Außenposten. Gräbst du ihn in die Senke, sieht er nichts; stellst du ihn auf den Kamm, sieht er sie kommen, von außerhalb des Bodens, den du halten musst. Jedes Rad aus dem Osten kommt durch eine zwei Felder breite Lücke im Deich. Von Norden ist es der Sattel für Räder und der Kamm für Fußvolk. Die Scheune ist der Auftrag; Haus und Familie daneben gehen in die Wertung.",
+    "briefing": "Der Hof in dieser Senke ist der Sammelplatz der Winterstraße, und seine Drohnenkisten warten in der Scheune darauf, dass der Regen aufhört. Die Kämme beiderseits stehen vier Stufen darüber, und nichts von den Nordhügeln ist zu sehen, bis es sie erklimmt. Halte die Senke fünf Minuten und brenne die Scheune in denselben fünf nieder. Die Ladungen der Pioniere sind sauber und unter Feuer langsam; Mörser und Namer sind schnell, und jede Granate nahe dem Hof wird angerechnet. Im Hof zwischen Haus und Scheune ist eine Familie, zwei Felder von der Zelle darin. Im Nordsattel steht ein Lkw, und heute identifiziert ist er ein bekanntes Geschütz über dem Dammkopf, kein erster Schuss. Der Nachschub reicht für einen Außenposten. Gräbst du ihn in die Senke, sieht er nichts; stellst du ihn auf den Kamm, sieht er sie kommen, von außerhalb des Bodens, den du halten musst. Jedes Rad aus dem Osten kommt durch eine zwei Felder breite Lücke im Basaltrücken. Von Norden ist es der Sattel für Räder und der Kamm für Fußvolk. Die Scheune ist der Auftrag; Haus und Familie daneben gehen in die Wertung.",
     "debrief": {
       "victory": "Der Hof gehört uns, und die Scheune ist Asche. Was nun über diese Kämme kommt, kommt in uns hinab, und wir sehen es zuerst am Horizont.",
       "defeat": "Wir sind vom Hof herunter, und sie sind zurück in der Senke. Vom Kamm aus sieht man nicht, was sie hineinschaffen."
@@ -585,11 +847,11 @@
     },
     "triggers": {
       "the_saddle_truck_comes_down_to_the_farm": "Sattel-Lkw kommt zum Hof herunter",
-      "riders_come_through_the_dyke_gap": "Fahrer kommen durch die Deichlücke"
+      "riders_come_through_the_dyke_gap": "Fahrer kommen durch die Lücke im Basaltrücken"
     },
     "trigger_say": {
       "the_saddle_truck_comes_down_to_the_farm": "Der Lkw im Sattel ist auf dem Nordpfad Richtung Hof losgefahren. Soll er auf diesem Boden identifiziert werden, dann jetzt.",
-      "riders_come_through_the_dyke_gap": "Fahrer durch die Deichlücke, einzeln, denn so breit ist sie. Sie ist die einzige Tür auf dieser Seite."
+      "riders_come_through_the_dyke_gap": "Fahrer durch die Lücke im Basaltrücken, einzeln, denn so breit ist sie. Sie ist die einzige Tür auf dieser Seite."
     },
     "wave_say": {
       "1": "Zwei Zellen gehen zu Fuß über den Nordkamm. Vom Hof aus sind sie erst da, wenn sie am Horizont stehen.",
@@ -597,12 +859,12 @@
     },
     "src": {
       "name": "322a7c7d",
-      "briefing": "49c95d88",
+      "briefing": "72284d35",
       "objectives.hold_the_hollow": "0e3318ca",
       "objectives.burn_the_barn": "a8f3dd66",
       "objectives.mark_the_saddle_truck": "6f7c3df2",
       "triggers.the_saddle_truck_comes_down_to_the_farm": "1bd18ecc",
-      "triggers.riders_come_through_the_dyke_gap": "5f26aa67",
+      "triggers.riders_come_through_the_dyke_gap": "5504f8dd",
       "debrief.victory": "b2ba2fe4",
       "debrief.defeat": "32fc814e",
       "objective_say.hold_the_hollow": "508ceba4",
@@ -610,7 +872,7 @@
       "objective_say.mark_the_saddle_truck": "3867b98c",
       "objective_say_on_fail.burn_the_barn": "3031c576",
       "trigger_say.the_saddle_truck_comes_down_to_the_farm": "632ac6c4",
-      "trigger_say.riders_come_through_the_dyke_gap": "2a865526",
+      "trigger_say.riders_come_through_the_dyke_gap": "8026b10d",
       "wave_say.1": "acefef7d",
       "wave_say.4": "ebf45e47"
     }
@@ -778,12 +1040,12 @@
     "triggers": {
       "they_walk_into_the_ward": "Feind rückt in den Bezirk vor",
       "the_block_pulls_back_into_the_souk": "Block weicht in den Souk zurück",
-      "a_charge_squad_comes_for_the_gate": "Sprengtrupp rückt aufs Tor vor"
+      "a_charge_squad_comes_for_the_gate": "Ladungstrupp rückt aufs Tor vor"
     },
     "trigger_say": {
       "they_walk_into_the_ward": "Sie marschieren in den Bezirk. Nicht drum herum und nicht auf die Tore — hinein, denn es ist das einzige Stück Boden auf dieser Karte, auf dem deine Waffen die sind, die dich etwas kosten.",
       "the_block_pulls_back_into_the_souk": "Der Trupp vor der Anlage ist in den Souk zurückgegangen. Sie sind nicht erledigt; sie verkürzen die Linie.",
-      "a_charge_squad_comes_for_the_gate": "Ein Sprengtrupp aus dem Souk, auf dem Weg zum Tor. Er ist das Einzige auf dieser Karte, das eine Familie innerhalb der Mauer töten kann, und ihm ist gleich, auf welcher Seite er stirbt."
+      "a_charge_squad_comes_for_the_gate": "Ein Ladungstrupp aus dem Souk, auf dem Weg zum Tor. Er ist das Einzige auf dieser Karte, das eine Familie innerhalb der Mauer töten kann, und ihm ist gleich, auf welcher Seite er stirbt."
     },
     "wave_say": {
       "0": "Zwei Gruppen auf der Nordstraße zum Tor. Alle zwei Minuten, nach der Uhr, ob am Tor etwas zu bekämpfen ist oder nicht.",
@@ -883,6 +1145,86 @@
       "trigger_say.he_walks_out_of_the_hall": "5e108903",
       "trigger_say.a_rocket_team_moves_into_the_east_lane": "0aed17ba",
       "wave_say.2": "2b48cacc"
+    }
+  },
+  "khan_rafid_4_clearance": {
+    "name": "Khan Rafid IV — Zweiter Stock",
+    "briefing": "Zwei der bei First Light Verschleppten werden im zweiten Stock eines Blocks im oberen Souk festgehalten. Heute Nacht stehen sie unten an dessen Treppentür, in einem ummauerten Hof mit nur einem Tor. Schalte die Wachen an den Fenstern aus und bring die beiden binnen fünf Minuten zu den Fahrzeugen an der Südstraße. Die Häuser rund um diesen Block sind bewohnt, und mehr als zwölf verlorenes Verhalten beenden den Einsatz. Die Fenster reichen neun Felder weit, und ihr erster Schuss holt die Straße von der Souk-Ecke die Gasse herauf. Ein Mann hält die Treppentür, und kurz vor Ablauf von vier Minuten führt er sie nach Norden. Einer von uns am Hoftor ist nah genug, dass sie zu ihm kommen, ob die Wachen oben sind oder nicht. Das Erste, was sich das Lager leisten kann, ist ein Mörser, und ein Mörser beschießt diesen Block von selbst, während sie daneben stehen. Ein Raketentrupp sitzt in einem bewohnten Haus neben der Gasse, und ein Mörser auf dem Nordgrundstück ist auf den Hof eingerichtet. Du hast Intel für einen Aufklärungsflug, der beide findet, oder fünf Identifizierungen mehr für den Schlag. Der Schlag kostet nichts auf der Nordstraße, auf dem Grundstück des Mörsers oder in der Gasse hinter ihnen. Auf dem Haus des Raketentrupps sind es elf von deinen zwölf, und auf dem Block sind es die beiden, derentwegen du gekommen bist.",
+    "sections": {
+      "situation": "Zwei der bei First Light Verschleppten werden im zweiten Stock eines Blocks im oberen Souk festgehalten. Heute Nacht stehen sie unten an dessen Treppentür, in einem ummauerten Hof mit nur einem Tor.",
+      "mission": "Schalte die Wachen an den Fenstern aus und bring die beiden binnen fünf Minuten zu den Fahrzeugen an der Südstraße. Die Häuser rund um diesen Block sind bewohnt, und mehr als zwölf verlorenes Verhalten beenden den Einsatz.",
+      "execution": "Die Fenster reichen neun Felder weit, und ihr erster Schuss holt die Straße von der Souk-Ecke die Gasse herauf. Ein Mann hält die Treppentür, und kurz vor Ablauf von vier Minuten führt er sie nach Norden. Einer von uns am Hoftor ist nah genug, dass sie zu ihm kommen, ob die Wachen oben sind oder nicht. Das Erste, was sich das Lager leisten kann, ist ein Mörser, und ein Mörser beschießt diesen Block von selbst, während sie daneben stehen.",
+      "notes": "Ein Raketentrupp sitzt in einem bewohnten Haus neben der Gasse, und ein Mörser auf dem Nordgrundstück ist auf den Hof eingerichtet. Du hast Intel für einen Aufklärungsflug, der beide findet, oder fünf Identifizierungen mehr für den Schlag. Der Schlag kostet nichts auf der Nordstraße, auf dem Grundstück des Mörsers oder in der Gasse hinter ihnen. Auf dem Haus des Raketentrupps sind es elf von deinen zwölf, und auf dem Block sind es die beiden, derentwegen du gekommen bist."
+    },
+    "hostages_place": "der obere Souk",
+    "debrief": {
+      "victory": "Zwei der bei First Light Verschleppten sind heute Nacht aus dem oberen Souk herabgekommen. Die Zählung steigt um zwei, und der zweite Stock ist leer.",
+      "defeat": "Nicht heute Nacht. Die Zählung bewegt sich nicht, und der obere Souk ist jetzt wach."
+    },
+    "objectives": {
+      "take_out_the_guards": "Wachen im zweiten Stock ausschalten",
+      "bring_both_out": "Die beiden Verschleppten binnen fünf Minuten zu den Fahrzeugen bringen",
+      "keep_the_neighbours": "Höchstens 12 Verhalten verlieren",
+      "take_the_corner": "Souk-Ecke einnehmen und 15 Sekunden halten"
+    },
+    "objective_say": {
+      "bring_both_out": "Zwei an den Fahrzeugen. Die Zählung seit First Light steigt heute Nacht um zwei, und ich schreibe sie auf, wenn die Straße hinter dir liegt.",
+      "take_the_corner": "Die Souk-Ecke gehört uns. Die Stände zahlen der Brigade, solange niemand sonst darin steht."
+    },
+    "objective_say_on_fail": {
+      "bring_both_out": "Fünf Minuten, und die beiden sind nicht an den Fahrzeugen. Wo auch immer sie heute Nacht sind, bei uns sind sie nicht.",
+      "keep_the_neighbours": "Das ist über zwölf. Der zweite Stock war die Straße um ihn herum nie wert."
+    },
+    "triggers": {
+      "kr4_street_wakes": "Der zweite Stock hat das Feuer eröffnet",
+      "kr4_second_floor_comes_down": "Der zweite Stock kommt herunter",
+      "kr4_they_are_moved": "Die Treppentür hat den Befehl zum Abführen",
+      "kr4_corner_holds": "Der Rest der Straße weicht zurück",
+      "kr4_lane_entered": "Der Erste von uns ist in der Gasse",
+      "kr4_taken_walking": "Die beiden sind aus dem Hof heraus"
+    },
+    "trigger_say": {
+      "kr4_street_wakes": "Der zweite Stock schießt, und der Trupp von der Souk-Ecke hat es gehört. Was von ihm übrig ist, kommt die Gasse herauf zum Hoftor.",
+      "kr4_they_are_moved": "Das ist die Stunde, die ihm genannt wurde. Stehen die beiden noch an der Treppentür und er auf den Beinen, führt er sie nach Norden, und sie laufen zu jedem von uns innerhalb von vier Feldern.",
+      "kr4_corner_holds": "Der Trupp von der Straße geht auf die Souk-Ecke zurück, was von ihm übrig ist. Die Stände zahlen dem, der dort steht.",
+      "kr4_lane_entered": "Du bist in der Gasse. Dem Haus auf ihrer Westseite würde ich nicht den Rücken zukehren.",
+      "kr4_taken_walking": "Sie sind aus dem Hof und gehen. Etwa dreißig Felder bis zu den Fahrzeugen, und die Gasse sind die ersten neun davon."
+    },
+    "wave_say": {
+      "0": "Zwei Fahrer kommen vom Ostende der Südstraße und halten auf die Souk-Ecke zu. Sie zahlt dem, der darauf steht, und das haben die beiden auch begriffen.",
+      "1": "Der zweite Stock ist still, und ein Technical mit einer Zelle kommt die Nordstraße herunter aufs Hoftor zu. Ein Schlag auf dieser Straße kostet nichts als das Intel."
+    },
+    "src": {
+      "name": "a8a3d9e0",
+      "briefing": "c26da1f7",
+      "objectives.take_out_the_guards": "2f71cef2",
+      "objectives.bring_both_out": "0f9b60d2",
+      "objectives.keep_the_neighbours": "d311f8ba",
+      "objectives.take_the_corner": "bd1c622f",
+      "triggers.kr4_street_wakes": "815c463c",
+      "triggers.kr4_second_floor_comes_down": "5f6bb495",
+      "triggers.kr4_they_are_moved": "47e573c8",
+      "triggers.kr4_corner_holds": "feef7973",
+      "triggers.kr4_lane_entered": "c52b3590",
+      "triggers.kr4_taken_walking": "9561b8d1",
+      "hostages_place": "c5ddbf23",
+      "debrief.victory": "58b8ec74",
+      "debrief.defeat": "c3dbfc7e",
+      "sections.situation": "c9ffde5f",
+      "sections.mission": "38bafa63",
+      "sections.execution": "11a681f3",
+      "sections.notes": "06222e5a",
+      "objective_say.bring_both_out": "42070d1b",
+      "objective_say.take_the_corner": "482d8b91",
+      "objective_say_on_fail.bring_both_out": "6360c30f",
+      "objective_say_on_fail.keep_the_neighbours": "7395d9e2",
+      "trigger_say.kr4_street_wakes": "9a3cd56e",
+      "trigger_say.kr4_they_are_moved": "a1f47b16",
+      "trigger_say.kr4_corner_holds": "c4841df8",
+      "trigger_say.kr4_lane_entered": "f9a051c3",
+      "trigger_say.kr4_taken_walking": "74d32988",
+      "wave_say.0": "89f2bb3a",
+      "wave_say.1": "9299e883"
     }
   },
   "qarn_hadid_1_recon": {

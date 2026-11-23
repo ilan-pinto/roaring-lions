@@ -1,6 +1,6 @@
 # Roaring Lions — Game Design Document
 
-**Version:** 1.2.4 · **Status:** decisions locked; §5 synced to the calibrated M0 model; §11 (story) added 2026-09-03 as a draft, its surface list corrected the same day when `dispatch`/`aftermath`/`debrief`/`say` landed; §11's surface list gains the end of the war (2026-10-09); §2 and §11 gain Ein Qasab, the winter interlude town, and §11's stale `debrief` clause is dropped (2026-10-31)
+**Version:** 1.2.6 · **Status:** decisions locked; §5 synced to the calibrated M0 model; §11 (story) added 2026-09-03 as a draft, its surface list corrected the same day when `dispatch`/`aftermath`/`debrief`/`say` landed; §11's surface list gains the end of the war (2026-10-09); §2 and §11 gain Ein Qasab, the winter interlude town, and §11's stale `debrief` clause is dropped (2026-10-31); §2 and §11 gain Act IV and Jurf Nadi, the return to the Marj (2026-11-21); §2 and §11 gain Mina Sahil, and the end of the war moves to the Line (2026-11-21)
 **Companion docs:** `CLAUDE.md` (working conventions), `docs/ART_PIPELINE.md`, `CONTRIBUTING.md`
 
 ---
@@ -34,7 +34,7 @@ All geography, factions, and place names are **fictional**. Enemy forces are def
 | **Sur** | northern mountains | Sarim Brigades | rockets, ATGMs, best-trained, standoff |
 | **Naharin** | eastern river basin — irrigated green highland | Rif Cells | technicals, raids, smuggling, mobility |
 
-**Towns:** Beit Sahwan, Qasr Liwan, Khan Rafid, Deir Amun, Bir Tarsha (Marj) · Tel Marum, Qarn Hadid, Umm Zeitoun (Sur) · Wadi Halam, Ein Qasab (Naharin).
+**Towns:** Beit Sahwan, Qasr Liwan, Khan Rafid, Deir Amun, Bir Tarsha (Marj) · Tel Marum, Qarn Hadid, Umm Zeitoun (Sur) · Wadi Halam, Ein Qasab (Naharin) · Jurf Nadi, Mina Sahil (the Marj again, Act IV).
 
 **Layout.** Kedem sits in the centre of the basin with all three fronts on its borders,
 and the geography sets the order of the war: **proximity, then standoff, then source.**
@@ -325,7 +325,7 @@ Flow fields, not per-unit A*. Per-unit A* collapses above roughly 50 units and t
 
 ### Performance budget
 
-Target 300–600 simultaneous units at 60 fps. Struct-of-arrays layout over typed arrays in the sim; no per-entity object allocation in the hot loop. If the ceiling is hit, the flow-field pass moves to WASM — the sim's isolation makes that a contained change.
+Target 300–600 simultaneous units at 60 fps. This is a design target, not a measured result: the shipped roster at 300 units does not hold 60 fps on the reference Mac today (`docs/PERFORMANCE.md`, "The 300-unit figure, reconciled"), and no claim of it may be made until a measured figure supports it. Struct-of-arrays layout over typed arrays in the sim; no per-entity object allocation in the hot loop. If the ceiling is hit, the flow-field pass moves to WASM — the sim's isolation makes that a contained change.
 
 ---
 
@@ -350,25 +350,42 @@ Target 300–600 simultaneous units at 60 fps. Struct-of-arrays layout over type
 
 **AI-generated art policy:** permitted, including for shipped assets. **Disclosure is required in the PR description** wherever generative tools were used. Everything still passes the same gates as any other art — palette, binary alpha, silhouette, and the redistribution-rights requirement in ART_PIPELINE §7 — so the standard is the output, not the tool. The reasoning lives in `CONTRIBUTING.md` alongside the rule, because stated reasoning survives contributor turnover in a way a bare policy line does not.
 
-**Monetisation: two currencies, and money buys no win against a person.** G7's rule (#199,
-approved 2026-09-29), as amended by the lead's rulings of 2026-10-01 and 2026-10-11 and written
-up in WP-ST8 revision 2 (`docs/superpowers/specs/2026-10-11-monetisation-content-plan.md`).
+**Monetisation: two currencies, and coins buy units, PvP included.** G7's rule (#199,
+approved 2026-09-29), as amended by the lead's rulings of 2026-10-01 and 2026-10-11 (written up
+in WP-ST8 revision 2, `docs/superpowers/specs/2026-10-11-monetisation-content-plan.md`) and by
+two rulings of 2026-11-18. The first: "I want users to be able to use coins to buy new units.
+That's the leading rule." It reverses the first half of the 16 Nov ruling (GH-1378 item 6),
+"paid coins buy cosmetics only at launch". The second answers where such units may be used:
+"coin-bought units work EVERYWHERE, PvP included; the 29 Sep 'no pay-to-win' (G7) rule is
+RETIRED," scoped by a third ruling: standard-kit rooms stay equal, and coin-bought units reach PvP
+only through "bring your brigade" rooms. The other halves of G7 stand: two currencies, and credits are earned and never sold.
 
 - **Brigade credits** are earned only, by play, and are never sold, granted for money or
   converted from anything bought. They buy units, including the bought-only special forces,
   and upgrade tiers.
 - **A second currency, Roar coins,** is the only thing Steam Wallet sells. Coins never become
   credits.
-- Roar coins buy **cosmetics** (brigade liveries, unit badges, command-post dressing) and
-  **operation passes**, the cosmetic track of an operation whose missions stay free.
-- Roar coins also buy **single-player early access**, kept fenced by the lead on 2026-10-11:
-  single player only; coins unlock early only what play can also reach; never usable in a match
-  against a person; never affects a score. That includes the Conduct-gated units (ruled
-  2026-10-11), so Conduct gating is skippable with money in single player; Conduct points,
-  floors, forgiveness, the rating and the grade are never sold.
-- **Network play.** Public and ranked rooms, and any room on matched kit, ignore everything a
-  player owns. A friends' room whose host turns on "bring your brigade" uses everything each
-  player owns, earned and bought (ruled 2026-10-11).
+- **Roar coins buy units and upgrade tiers**, as credits do, in place of the credit price;
+  that includes the bought-only special forces and the Conduct-gated units (ruled 2026-10-11),
+  so Conduct gating is skippable with coins. Today every coin is free (`PURCHASES_OPEN` is
+  false and the paid balance is clamped to 0); once purchases open, coins bought with money buy
+  units too (2026-11-18). Every unit and tier coins buy can also be bought with earned credits:
+  the ownership target is about 12 full campaigns to own every unit and tier with earned
+  credits (GH-1378 item 6, which stands).
+- Roar coins are also planned to buy **cosmetics** (brigade liveries, unit badges, command-post
+  dressing) and **operation passes**, the cosmetic track of an operation whose missions stay
+  free. No cosmetic is on sale yet.
+- **Never sold:** Conduct points, floors, forgiveness, the rating and the grade. Stars, the
+  grade, Conduct and `creditsFor` compute for a bought unit exactly as for any fielded unit
+  (coin spec G4).
+- **Network play.** There is no pay-to-win restriction on owned kit: a unit bought with coins,
+  paid coins included once they are sold, is allowed against a person, but only in a friends'
+  room whose host turns on "bring your brigade", which fields every unit and upgrade each KDF
+  player owns, earned with credits or bought with coins alike (ruled 2026-10-11). The lead
+  ruled on 2026-11-18: "standard-kit rooms stay EQUAL (no owned kit, coins or credits);
+  coin-bought units reach PvP only through 'Bring your brigade' rooms. No code change." A room
+  on matched (standard) kit therefore fields nobody's owned kit, coins or credits alike. Coins
+  are never earned or spent in a versus match.
 
 Every mission is free, nothing sold is random, and a store item is listed only if it passes
 the written test in that spec (§2) and its guards (§7).
@@ -417,6 +434,17 @@ fourth missions, when the rain shuts the fords and the corridor's traffic goes o
 the marsh causeways. In such a town the front's adversary is present only through
 what he leaves (a tube in a bowl, crates in a barn, a manifest), and he does not speak.
 
+**Act IV is the return.** After Naharin the brigade is Shai's, and on the net he is Ari
+Actual. It is sent back to the Marj. Jurf Nadi, the camp quarter north of Beit Sahwan that
+it took in the first month, has filled again with the same doctrine. The front's villain
+was taken at Beit Sahwan IV, so the adversaries here are job titles, a charge chief and a
+complex commander, and neither speaks. The town opens with a cell leading residents away
+on foot, which the player can stop, and closes on a ceasefire that is told and not played.
+Mina Sahil, Qasr Liwan's harbour district, is the last town: the brigade takes and
+holds its approach, goes into the city a second time, and on the last day brings
+its forward force back behind a marked line, the Line. Its adversaries are job
+titles too, an observer and the last cell, and nobody is captured at the end.
+
 **One villain per front.** Each campaign — the Marj, Sur, Naharin — introduces
 an arch-terrorist through an atrocity in its opening mission, keeps him present
 through what he does, and ends with him captured or killed. He is characterised
@@ -432,9 +460,12 @@ mission is ever scripted in code.
 delivered in beats, `dispatch` on the title card, `aftermath` on the victory
 banner, `debrief` on the end screen, objective labels, and mid-mission `say`
 lines carried by triggers and objectives into the notice feed and onto the
-commander bar. The end of the war is said once: on the report of the victory that
-closes the last front, Idit and Shai exchange four lines, and the campaign
-board's resting line says every front is closed. **Approved and not yet built:** voice audio
+commander bar. The end of the war is said once, at the Line: Mina Sahil IV, the
+campaign's last mission, brings the forward force back behind a marked line
+while the last of the taken the terms name walk across it, and its `aftermath`
+says the firing stopped and calls it nothing more. On the report of that victory
+Idit and Shai exchange four lines, and the campaign board's resting line says every
+front is closed. **Approved and not yet built:** voice audio
 for briefings, transmissions and announcements, and a radio overlay frame for the `say`
 lines. See
 `docs/campaign/README.md` for the surface contract.

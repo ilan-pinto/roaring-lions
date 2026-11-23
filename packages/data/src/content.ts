@@ -23,6 +23,7 @@ import beitSahwan4Map from '../../../data/maps/beit_sahwan_4.json';
 import khanRafidMap from '../../../data/maps/khan_rafid.json';
 import khanRafid2Map from '../../../data/maps/khan_rafid_2.json';
 import khanRafid3Map from '../../../data/maps/khan_rafid_3.json';
+import khanRafid4Map from '../../../data/maps/khan_rafid_4.json';
 import deirAmunMap from '../../../data/maps/deir_amun.json';
 import deirAmun2Map from '../../../data/maps/deir_amun_2.json';
 import deirAmun3Map from '../../../data/maps/deir_amun_3.json';
@@ -35,6 +36,10 @@ import birTarsha2Map from '../../../data/maps/bir_tarsha_2.json';
 import birTarsha3Map from '../../../data/maps/bir_tarsha_3.json';
 import birTarsha4Map from '../../../data/maps/bir_tarsha_4.json';
 import birTarsha5Map from '../../../data/maps/bir_tarsha_5.json';
+import minaSahilMap from '../../../data/maps/mina_sahil.json';
+import minaSahil2Map from '../../../data/maps/mina_sahil_2.json';
+import minaSahil3Map from '../../../data/maps/mina_sahil_3.json';
+import minaSahil4Map from '../../../data/maps/mina_sahil_4.json';
 import qasrLiwanMap from '../../../data/maps/qasr_liwan.json';
 import qasrLiwan2Map from '../../../data/maps/qasr_liwan_2.json';
 import qasrLiwan3Map from '../../../data/maps/qasr_liwan_3.json';
@@ -111,6 +116,10 @@ import birTarsha2Foothold from '../../../data/missions/bir_tarsha_2_foothold.jso
 import birTarsha3Clearance from '../../../data/missions/bir_tarsha_3_clearance.json';
 import birTarsha4Clearance from '../../../data/missions/bir_tarsha_4_clearance.json';
 import birTarsha5Subterranean from '../../../data/missions/bir_tarsha_5_subterranean.json';
+import minaSahil1Buildup from '../../../data/missions/mina_sahil_1_buildup.json';
+import minaSahil2Clearance from '../../../data/missions/mina_sahil_2_clearance.json';
+import minaSahil3Clearance from '../../../data/missions/mina_sahil_3_clearance.json';
+import minaSahil4Clearance from '../../../data/missions/mina_sahil_4_clearance.json';
 import qasrLiwan1Recon from '../../../data/missions/qasr_liwan_1_recon.json';
 import qasrLiwan2Foothold from '../../../data/missions/qasr_liwan_2_foothold.json';
 import qasrLiwan3Buildup from '../../../data/missions/qasr_liwan_3_buildup.json';
@@ -127,6 +136,7 @@ import wadiHalam5Depot from '../../../data/missions/wadi_halam_5_depot.json';
 import khanRafid1Recon from '../../../data/missions/khan_rafid_1_recon.json';
 import khanRafid2Foothold from '../../../data/missions/khan_rafid_2_foothold.json';
 import khanRafid3Clearance from '../../../data/missions/khan_rafid_3_clearance.json';
+import khanRafid4Clearance from '../../../data/missions/khan_rafid_4_clearance.json';
 import deirAmun1Recon from '../../../data/missions/deir_amun_1_recon.json';
 import deirAmun2Foothold from '../../../data/missions/deir_amun_2_foothold.json';
 import deirAmun3Subterranean from '../../../data/missions/deir_amun_3_subterranean.json';
@@ -140,6 +150,7 @@ export const maps = {
   khan_rafid: khanRafidMap,
   khan_rafid_2: khanRafid2Map,
   khan_rafid_3: khanRafid3Map,
+  khan_rafid_4: khanRafid4Map,
   deir_amun: deirAmunMap,
   deir_amun_2: deirAmun2Map,
   deir_amun_3: deirAmun3Map,
@@ -157,6 +168,10 @@ export const maps = {
   bir_tarsha_3: birTarsha3Map,
   bir_tarsha_4: birTarsha4Map,
   bir_tarsha_5: birTarsha5Map,
+  mina_sahil: minaSahilMap,
+  mina_sahil_2: minaSahil2Map,
+  mina_sahil_3: minaSahil3Map,
+  mina_sahil_4: minaSahil4Map,
   qasr_liwan: qasrLiwanMap,
   qasr_liwan_2: qasrLiwan2Map,
   qasr_liwan_3: qasrLiwan3Map,
@@ -199,6 +214,7 @@ export const missions = {
   khan_rafid_1_recon: khanRafid1Recon,
   khan_rafid_2_foothold: khanRafid2Foothold,
   khan_rafid_3_clearance: khanRafid3Clearance,
+  khan_rafid_4_clearance: khanRafid4Clearance,
   deir_amun_1_recon: deirAmun1Recon,
   deir_amun_2_foothold: deirAmun2Foothold,
   deir_amun_3_subterranean: deirAmun3Subterranean,
@@ -217,6 +233,10 @@ export const missions = {
   bir_tarsha_3_clearance: birTarsha3Clearance,
   bir_tarsha_4_clearance: birTarsha4Clearance,
   bir_tarsha_5_subterranean: birTarsha5Subterranean,
+  mina_sahil_1_buildup: minaSahil1Buildup,
+  mina_sahil_2_clearance: minaSahil2Clearance,
+  mina_sahil_3_clearance: minaSahil3Clearance,
+  mina_sahil_4_clearance: minaSahil4Clearance,
   qasr_liwan_1_recon: qasrLiwan1Recon,
   qasr_liwan_2_foothold: qasrLiwan2Foothold,
   qasr_liwan_3_buildup: qasrLiwan3Buildup,

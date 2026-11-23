@@ -26,7 +26,7 @@ import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { GlbFile } from './mesh_gait';
-import { figureBuilds, infantryTeams, owns, readRoleMeshes } from './mesh_figures';
+import { figureBuilds, infantryTeams, readRoleMeshes } from './mesh_figures';
 import { handsSource } from './mesh_hand_gates';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
@@ -52,7 +52,9 @@ function weaponPoints(glb: GlbFile, prefix: string, shorten = 0): V3[] {
   for (const m of readRoleMeshes(glb)) {
     if (m.role !== 'weapon') continue;
     for (let i = 0; i < m.pos.count; i++) {
-      if (!owns(prefix, m.joint[i])) continue;
+      // the carbine on its own weapon bone (the hold's): a team's other `weapon` parts ride other bones of the man (the
+      // mortar crew's carried tube and rounds, the Mortar + Spike uplift) and are not his carbine
+      if (m.joint[i] !== `${prefix}_weapon`) continue;
       out.push([m.pos.data[i * 3], m.pos.data[i * 3 + 1], m.pos.data[i * 3 + 2]]);
     }
   }
@@ -106,9 +108,10 @@ const rows = skinned.flatMap(([team, glb]) => figureBuilds(glb).map((fig) => [te
 
 describe('the carbine of a skinned Meshy team is a carbine long', () => {
   it('reads the population it says it reads', () => {
-    expect(skinned.map(([t]) => t).sort()).toEqual(['demo_squad', 'inf_squad', 'yahalom_squad']);
+    expect(skinned.map(([t]) => t).sort()).toEqual(['demo_squad', 'inf_squad', 'mortar_team', 'yahalom_squad']);
     expect(rows.map(([t, f]) => `${t}/${f}`).sort()).toEqual([
-      'demo_squad/demo_a', 'demo_squad/demo_b', 'inf_squad/f0', 'inf_squad/f1', 'inf_squad/f2', 'yahalom_squad/yah_a', 'yahalom_squad/yah_b',
+      'demo_squad/demo_a', 'demo_squad/demo_b', 'inf_squad/f0', 'inf_squad/f1', 'inf_squad/f2',
+      'mortar_team/mtr_crew0', 'mortar_team/mtr_crew1', 'mortar_team/mtr_no3', 'yahalom_squad/yah_a', 'yahalom_squad/yah_b',
     ]);
     for (const [team, fig, glb] of rows) expect(weaponPoints(glb, fig).length, `${team}/${fig}: weapon vertices`).toBeGreaterThan(300);
   });

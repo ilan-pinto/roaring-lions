@@ -14,7 +14,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { chromium, type Browser, type Page } from 'playwright';
-import { BOOT_SETTLE_SCRIPT, FREEZE_FRAME_LOOP_SCRIPT, NODE_REPAINT_SCRIPT, bootFreezeRefusal, bootFreezeScriptFor } from './capture-protocol';
+import { BOOT_SETTLE_SCRIPT, FREEZE_FRAME_LOOP_SCRIPT, INSIGNIA_READY_SCRIPT, insigniaReadyRefusal, NODE_REPAINT_SCRIPT, bootFreezeRefusal, bootFreezeScriptFor } from './capture-protocol';
 import { chromiumArgsFor, type GpuArm, type PageBackend } from './backend';
 import { settledFrameRefusal } from './settled-frame';
 import { captureRefusalMessage, frameContentRefusal, frameContentStats, retriedValidationRefusal, validationErrorRefusal } from './frame-content';
@@ -278,6 +278,11 @@ async function captureAttempts(
       // frames at that tick with a fixed step and a fixed tail -- what the
       // loop used to draw, on a schedule that does not race anything.
       await page.evaluate(() => document.fonts.ready);
+      // GH-1741: the insignia's distance field loads unawaited, so whether the roundels draw was a race. Wait for it
+      // (bounded) BEFORE the settle frames, and refuse by name if it never lands. The loop is frozen, so tick 0 holds.
+      const insignia = JSON.parse((await page.evaluate(INSIGNIA_READY_SCRIPT)) as string) as { ready: boolean | null };
+      const insigniaRefusal = insigniaReadyRefusal(insignia.ready);
+      if (insigniaRefusal !== null) throw new Error(insigniaRefusal);
       const settled = JSON.parse((await page.evaluate(BOOT_SETTLE_SCRIPT)) as string) as { tick: number };
       // ASSERTED, not hoped for: a `main.ts` change that let the loop run
       // anyway fails the capture by name instead of drifting as "noise".

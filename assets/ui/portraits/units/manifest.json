@@ -299,13 +299,13 @@
     "mortar_team": {
       "file": "mortar_team.png",
       "extent": [
-        154,
+        156,
         174
       ],
       "lead": {
         "file": "lead/mortar_team.png",
         "extent": [
-          81,
+          90,
           174
         ]
       }

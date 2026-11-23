@@ -502,6 +502,46 @@
           }
         ]
       }
+    },
+    "compound_gate": {
+      "id": "compound_gate",
+      "name": "Compound Gate",
+      "symbol": "G",
+      "hp_per_tile": 600,
+      "garrison_slots": 0,
+      "rubble_cover": 1,
+      "height_px": 14,
+      "color": "signal.1",
+      "wall_tone": "signal.1",
+      "roe_penalty": 0,
+      "per_tile": false,
+      "low_profile": true,
+      "standing_cover": 2,
+      "gate": {
+        "open_radius_tiles": 4,
+        "hold_open_s": 3,
+        "swing_s": 2
+      }
+    },
+    "compound_gate_ns": {
+      "id": "compound_gate_ns",
+      "name": "Compound Gate",
+      "symbol": "N",
+      "hp_per_tile": 600,
+      "garrison_slots": 0,
+      "rubble_cover": 1,
+      "height_px": 14,
+      "color": "signal.1",
+      "wall_tone": "signal.1",
+      "roe_penalty": 0,
+      "per_tile": false,
+      "low_profile": true,
+      "standing_cover": 2,
+      "gate": {
+        "open_radius_tiles": 4,
+        "hold_open_s": 3,
+        "swing_s": 2
+      }
     }
   }
 }

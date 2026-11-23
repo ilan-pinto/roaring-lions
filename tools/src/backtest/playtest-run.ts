@@ -35,6 +35,8 @@ import {
   amendmentOps,
   challengeMet,
   challengeOf,
+  challengeTerms,
+  type ChallengeTerm,
   type BranchPick,
   type PostureId,
 } from '@lions/data';
@@ -202,7 +204,9 @@ export interface RunRecord extends IntelRun {
   /** GH-1394: starting-force bodies lost (`startingCount - startingHome`), for the per-mission posture comparison. */
   lost: number;
   /** GH-1395: present only in a challenge child, on a mission with a challenge: whether this run beat it. */
-  challenge?: { met: boolean };
+  challenge?: { met: boolean; terms: readonly { term: ChallengeTerm; held: boolean }[] };
+  /** Civilians counted out over the run (`evacuated` events). Recorded only; `run()` prints nothing about it. */
+  evacuated?: number;
   /** GH-277: numbers a plan recorded for this run through `runNotes` (the forward camp's completion second), carried to the
    *  parent of a sweep with the rest of the record. Absent when the plan wrote none. */
   notes?: Record<string, number>;
@@ -217,6 +221,12 @@ export const runNotes: Record<string, number> = {};
 export function lastIntelRun(): IntelRun {
   const r = runLog[runLog.length - 1];
   return { endTick: r.endTick, intel: r.intel, spent: r.spent };
+}
+
+/** How many civilians the run `run()` just logged saw evacuated (0 when the log is empty or the run carried no count). */
+export function lastEvacuated(): number {
+  const r = runLog[runLog.length - 1];
+  return r?.evacuated ?? 0;
 }
 
 /** Set only by `setSweep` (`passive-sweep.ts`), for the duration of one swept run: the seed
@@ -251,6 +261,18 @@ export function currentPosture(): PostureId {
 const challengeReading = process.env.PT_CHALLENGE === '1';
 export function challengeReadingOn(): boolean {
   return challengeReading;
+}
+/** GH-1395 slice 2 (C6/C7, design §8): set only by `challengeRun` for the duration of one labelled CHALLENGE PLAN's `run()`,
+ *  in every process. That one run plays the mission with its challenge's named amendments on, exactly as a challenge child
+ *  does, and records the challenge row, which the 30-seed sweep gates (`plan-sweep.ts`). Every other run is untouched. */
+let challengePlan = false;
+export function challengeRun<T>(fn: () => T): T {
+  challengePlan = true;
+  try {
+    return fn();
+  } finally {
+    challengePlan = false;
+  }
 }
 
 /** GH-1394 (PM, 16 Nov): whether a WINNING plan uses a posture's relief. `PT_RELIEF_JOIN=1` (a seed child of the ladder's
@@ -340,8 +362,9 @@ export function run(
   registeredUnits.clear();
   // GH-1394: the posture is applied to the mission JSON before anything reads it, exactly where the app applies it
   // (`campaignMission` in main.ts): the runtime, the upgrades, the loans and the credit floor all see the overlaid run.
-  // GH-1395: and, in a challenge child, the mission's challenge amendments after it (none for a mission with no challenge).
-  const challenge = challengeReading ? challengeOf(id) : undefined;
+  // GH-1395: and, in a challenge child or a labelled challenge plan (`challengeRun`), the mission's challenge amendments after it
+  // (none for a mission with no challenge). Applied once whichever of the two asked.
+  const challenge = challengeReading || challengePlan ? challengeOf(id) : undefined;
   const mission = applyOverlays(missions[id] as unknown as MissionJson, { posture, amendments: amendmentOps(challenge?.challenge.amendments ?? [], id) });
   const map = parseMap(maps[mission.map.file as keyof typeof maps]);
   // Matches the app. `spawn` never reuses a dead slot, so this is a budget for
@@ -530,6 +553,8 @@ export function run(
     }
   }
   let produced: LedgerData = {};
+  /** How many civilians the run saw counted out (`evacuated` mission events): read by the controls that must evacuate nobody. */
+  let evacuatedSeen = 0;
   // F1 Task 9: what the run EARNED in intel, read off the held total tick by tick rather than summed from
   // the `intelEarned` events, so a source that moves the total without announcing itself (the retired
   // per-minute trickle) is counted here and caught by the cross-check below. A rise is an earning, a
@@ -560,6 +585,7 @@ export function run(
     missionEventTap?.(mevs, rt, sim);
     for (const me of mevs) {
       if (me.kind === 'missionEnd') produced = me.ledger;
+      else if (me.kind === 'evacuated') evacuatedSeen++;
       else if (me.kind === 'intelEarned') intelEventSum += me.amount;
     }
     noteIntel();
@@ -606,20 +632,18 @@ export function run(
       ? undefined
       : { start: mission.resources.logistics_start ?? 0, earned: rt.logisticsEarned(0), zoneEarned: rt.zoneLogisticsEarned(0), held: rt.logistics };
   // GH-1395: the challenge predicate on this run's own row, as the app's `challengeMarkFor` reads it (the posture and
-  // open-at-boot halves are the app's; the reading runs at Standard on the harness's own ledgers).
+  // open-at-boot halves are the app's; the reading runs at Standard on the harness's own ledgers), and term by term for
+  // the reading's "held on wins" counts.
+  const challengeRun = challenge === undefined ? undefined : runRowOf(rt, rt.roeScore, sim.tickCount);
+  const target = (missions[id] as unknown as { target_minutes?: number }).target_minutes ?? 0;
   const challengeRow =
-    challenge === undefined
+    challenge === undefined || challengeRun === undefined
       ? undefined
       : {
-          met:
-            rt.result === 'victory' &&
-            challengeMet(
-              challenge.challenge.win,
-              runRowOf(rt, rt.roeScore, sim.tickCount),
-              (missions[id] as unknown as { target_minutes?: number }).target_minutes ?? 0
-            ),
+          met: rt.result === 'victory' && challengeMet(challenge.challenge.win, challengeRun, target),
+          terms: challengeTerms(challenge.challenge.win, challengeRun, target),
         };
-  runLog.push({ id, label, posture, ...(challengeRow !== undefined ? { challenge: challengeRow } : {}), lost: rt.startingCount - rt.startingHome, expect, result: rt.result, stuck: t >= maxTicks && rt.result === 'ongoing', minutes: t / TICKS_PER_SECOND / 60, stars: rt.stars, roe: rt.roeScore, cause, endTick: sim.tickCount, intel, spent: intelSpentTotal, banking, maxQueue, ...(Object.keys(runNotes).length > 0 ? { notes: { ...runNotes } } : {}) });
+  runLog.push({ id, label, posture, ...(challengeRow !== undefined ? { challenge: challengeRow } : {}), lost: rt.startingCount - rt.startingHome, expect, result: rt.result, stuck: t >= maxTicks && rt.result === 'ongoing', minutes: t / TICKS_PER_SECOND / 60, stars: rt.stars, roe: rt.roeScore, cause, endTick: sim.tickCount, intel, spent: intelSpentTotal, banking, maxQueue, evacuated: evacuatedSeen, ...(Object.keys(runNotes).length > 0 ? { notes: { ...runNotes } } : {}) });
   if (rt.stars < expectStar) {
     console.error(`${label}: FAILED — expected ${expectStar} star(s), got ${rt.stars}`);
     process.exitCode = 1;

@@ -13,6 +13,10 @@
  * mission in `@lions/data`'s challenge index (`roarEarn` checks it), and only ONCE PER ACCOUNT: refused when the
  * LIFETIME record (`earn_lifetime`) already holds the flag, so neither a reset of the free half nor a new campaign
  * reopens it. A replay of the same op answers its stored result; a second victory on the same nonce is not plausible.
+ *
+ * GH-1680 C0: the body may carry `credit: {carrying, fielded, lost, roe}`, the facts the client gave `creditsFor`. It is
+ * checked like `challenge` (a malformed one is a 400 `body`; an absent one is an older client) and then ignored: nothing
+ * here stores it, pays from it or answers it. C3 pays credits from it, behind `flags.credits`.
  */
 import {
   canonicalCampaign,
@@ -22,6 +26,7 @@ import {
   worldMissionIds,
   MAX_COINS,
   type CampaignBody,
+  type CreditFacts,
   type EarnAward,
   type RoarReceipt,
   type WalletView,
@@ -31,7 +36,7 @@ import { minWinSeconds, world } from '@lions/data';
 import type { D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
-import { campaignViewOf, campaignWrite, conflictSlot, digestOf, readCampaign } from './campaign';
+import { campaignViewOf, campaignWrite, conflictSlot, digestOf, keepStoredPicks, readCampaign } from './campaign';
 import { CAMPAIGN_BODY_MAX, START_MAX_AGE_MS } from './config';
 import { accountJson, readAccountBody } from './http';
 import { validOpId } from './op';
@@ -70,7 +75,17 @@ interface VictoryBody {
   campaign: CampaignBody | null;
   /** GH-1395: absent (an older client) is false. */
   challenge: boolean;
+  /** GH-1680 C0: the client's credit facts, IGNORED (no storage, no balance, no answer field) until C3 pays credits from
+   *  them. Absent (an older client) OR MALFORMED is null: C0 never refuses a victory over a field it ignores, because a 400
+   *  here files the whole victory op away (sync.ts) and the player would lose that win's coins and campaign upload. */
+  credit: CreditFacts | null;
 }
+
+/** C0's shape check: four non-negative integers, Conduct at most 100. A bound on each fact against its mission is C3's. */
+const creditOk = (v: unknown): boolean =>
+  isRec(v) &&
+  (['carrying', 'fielded', 'lost', 'roe'] as const).every((k) => Number.isSafeInteger(v[k]) && (v[k] as number) >= 0) &&
+  (v.roe as number) <= 100;
 
 function parseVictory(v: unknown): VictoryBody | 'op_id' | 'body' {
   if (!isRec(v)) return 'op_id';
@@ -96,6 +111,7 @@ function parseVictory(v: unknown): VictoryBody | 'op_id' | 'body' {
     base: v.base as number,
     campaign: c as CampaignBody | null,
     challenge: v.challenge === true,
+    credit: creditOk(v.credit) ? (v.credit as CreditFacts) : null,
   };
 }
 
@@ -190,8 +206,10 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
     if (sent !== null) {
       const expected = camp?.revision ?? 0;
       if (body.base === expected) {
-        statements.push(...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, sent, ctx.now)));
-        campaignOut = { ...sent, revision: expected + 1, digest: await digestOf(sentText) };
+        // GH-1384 §4.4: the stored picks stand over a body that carries none (an older build's strip).
+        const kept = keepStoredPicks(camp, body.campaign as CampaignBody, sentText);
+        statements.push(...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, kept.body, ctx.now)));
+        campaignOut = { ...kept.body, revision: expected + 1, digest: await digestOf(kept.text) };
       } else {
         const c = await conflictSlot(db, memberId, sent, ctx.now, 'conflict');
         conflict = c.answer;

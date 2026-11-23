@@ -32,6 +32,7 @@ const MESHES = `${REPO}art/meshes/`;
  */
 const RIGID_DEMO = fileURLToPath(new URL('./fixtures/demo_squad_rigid_422df13dd.glb', import.meta.url));
 const RIGID_YAHALOM = fileURLToPath(new URL('./fixtures/yahalom_squad_rigid_7dae29e2f.glb', import.meta.url));
+const CLAW_MORTAR = fileURLToPath(new URL('./fixtures/mortar_team_crew_7dae29e2f.glb', import.meta.url));
 
 const UNARMED_EXEMPT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   at_team: { at_spot: 'spotter: only a box of binoculars (role metal), held by nothing' },
@@ -41,7 +42,8 @@ const UNARMED_EXEMPT: Readonly<Record<string, Readonly<Record<string, string>>>>
   // constructed input below, is read off the frozen rigid file (fixtures/README.txt).
   digger_crew: { dig: 'a pick and a shovel (roles metal, wood): a tool, not a weapon' },
   mortar_crew: { emtr_crew0: 'gunner at the tube (the shared prop): gear, no personal weapon', emtr_crew1: 'loader: no round, no weapon' },
-  mortar_team: { mtr_crew0: 'gunner at the 60 mm tube: no personal weapon', mtr_crew1: 'assistant gunner: no round, no weapon' },
+  // mortar_team left 20 Nov 2026 (the Mortar + Spike uplift, stage 0): all three men carry the Rifle Squad body's carbine,
+  // the gunner the carried tube, the other two a round each. The two unarmed crewmen are read off the frozen B7 file below.
   officer_engineer: { dalia: 'officer with a metal part only (no weapon, no charge)' },
   officer_fires: { sagi: 'the observer: nothing in hand, arm fused into the torso' },
   officer_infantry: { maya: 'officer with no weapon part at all' },
@@ -119,5 +121,13 @@ describe('G8 can fail (constructed inputs)', () => {
     const yah = readGlb(`${MESHES}yahalom_squad.glb`);
     expect(unarmedBuilds(yah)).toEqual([]);
     expect(unarmedBuilds(rebindVertices(yah, 'yah_a_weapon', 'yah_b_spine'))).toEqual(['yah_a']);
+  });
+  it('the frozen B7 mortar crew reads its two crewmen unarmed; the shipped three are armed, and a gunner stripped of his carbine and the tube reads unarmed', () => {
+    expect(unarmedBuilds(readGlb(CLAW_MORTAR)).sort()).toEqual(['mtr_crew0', 'mtr_crew1']);
+    const mt = readGlb(`${MESHES}mortar_team.glb`);
+    expect(unarmedBuilds(mt)).toEqual([]);
+    // the carbine alone is not enough: the carried tube on his own bone arms him too
+    expect(unarmedBuilds(rebindVertices(mt, 'mtr_crew0_weapon', 'mtr_no3_spine'))).toEqual([]);
+    expect(unarmedBuilds(rebindVertices(rebindVertices(mt, 'mtr_crew0_weapon', 'mtr_no3_spine'), 'mtr_crew0_tube', 'mtr_no3_spine'))).toEqual(['mtr_crew0']);
   });
 });
