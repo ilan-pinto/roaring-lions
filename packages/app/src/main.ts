@@ -7631,6 +7631,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
        *  "the drawn members follow the live count": compare it with `sim.swarmMembers(id)`. */
       swarmDrawn: (id: number) => renderer.swarmDrawn(id),
 
+      /** GH-1741: resolves `true` once the insignia's distance field has replaced its placeholder, `false` if its load failed
+       *  (`Renderer.insigniaReady`). The golden-baseline capture awaits it before it settles; nothing at boot does. */
+      insigniaReady: () => renderer.insigniaReady(),
+
       /** E6 (GH-274) chunk C: what the beam batch was handed last frame for laser carrier `id`'s weapon
        *  `slot` (look numbers and both ends), or null - read off the batch's inputs (`Renderer.beamDrawn`),
        *  never recomputed from the sim. The witness for "the beam follows the dwell". */

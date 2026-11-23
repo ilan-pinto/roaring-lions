@@ -8334,6 +8334,11 @@ export class ThreeRenderer implements Renderer {
     (i) => this.sim.unitTypes[this.sim.state.typeIdx[i]].id,
     (i) => this.curFacing[i]
   );
+  /** GH-1741: `Renderer.insigniaReady` - the insignia's distance field has replaced the placeholder (or none was ever requested). */
+  insigniaReady(): Promise<boolean> {
+    return this.insigniaShared.ready();
+  }
+
   /** E6 chunk B: `Renderer.swarmDrawn` - the swarm batches' own drawn count for entity `id`. */
   swarmDrawn(id: number): number {
     let n = 0;
