@@ -208,8 +208,16 @@ export const NAMED_EXCEPTIONS: readonly NamedException[] = [
     reason: 'one town, three battles: the Gate is one place seen three times, each time with a few rows changed (docs/campaign/bir_tarsha/design.md section 3.2; the MDD, PR 1453)',
   },
   {
+    missions: ['jurf_nadi_1_recon', 'jurf_nadi_2_foothold', 'jurf_nadi_3_clearance'],
+    reason: 'one town, three battles: the camp quarter is one place seen three times, and with every work in the missions\' structures[] (never drawn in a grid) the three variants are the same rows, so they share ONE file, jurf_nadi (docs/campaign/jurf_nadi/level-script.md F-2, L-JN8; lead ruling 22 Nov 2026, X-5)',
+  },
+  {
     missions: ['bir_tarsha_4_clearance', 'bir_tarsha_5_subterranean'],
     reason: 'one strip, before and after: V is IV\'s ground with the works razed, a command post and the routes under it (docs/campaign/bir_tarsha/design.md section 3.3b; lead ruling 18 Nov 2026)',
+  },
+  {
+    missions: ['mina_sahil_1_buildup', 'mina_sahil_2_clearance', 'mina_sahil_3_clearance', 'mina_sahil_4_clearance'],
+    reason: 'one district, four days: the harbour district is walked three times before the Line is drawn on it, so II to IV are the base map of I with the band razed and a few rows changed (docs/campaign/mina_sahil/design.md LD-10 (a) and section 3; the lead\'s sign-off of 22 Nov 2026; the entry itself is for the lead to confirm on the PR)',
   },
 ];
 

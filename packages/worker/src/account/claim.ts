@@ -3,7 +3,7 @@
  * entitlements) moves into the member's account once per device, and pays only the earn difference against the
  * LIFETIME record (`earn_lifetime`, A2-20): never the device id, never the device's balance. This is the main forgery
  * surface, so every figure the device sends is evidence, a ceiling or an ask, never an amount:
- *   - the earn table, with the 0 to 3 star clamp and world missions only, bounds what it can prove (1,050 in all: 100 + 10 a mission + 5 a star + 100 over the 34 missions), plus
+ *   - the earn table, with the 0 to 3 star clamp and world missions only, bounds what it can prove (1,375 in all: 100 + 10 a mission + 5 a star + 100 over the 47 missions), plus
  *     10 for each mission in the challenge index: 1,110 for the GH-1395 pilot of six;
  *   - the device's `coins.free` is only a CEILING on the net credit; `paid` is ignored;
  *   - coupon coins are capped per member (`CLAIM_COUPON_COINS_CAP`) and an id already in `coupon_use` credits 0;
@@ -176,9 +176,13 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
     },
     async () => {
       // 1. This device claimed before: its stored result, nothing else.
-      const done = await db.prepare('SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2').bind(memberId, body.deviceId).first<{ result: string }>();
-      if (done !== null) return { statements: [], status: 200, response: JSON.parse(done.result) as unknown };
-      const devices = (await db.prepare('SELECT COUNT(*) AS n FROM device_claim WHERE member_id = ?1').bind(memberId).first<{ n: number }>())?.n ?? 0;
+      // One read for both (the claim's query budget, `claim-budget.test.ts`): the device's stored result, and the count.
+      const dc = await db
+        .prepare('SELECT (SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2) AS result, (SELECT COUNT(*) FROM device_claim WHERE member_id = ?1) AS n')
+        .bind(memberId, body.deviceId)
+        .first<{ result: string | null; n: number }>();
+      if (dc !== null && dc.result !== null) return { statements: [], status: 200, response: JSON.parse(dc.result) as unknown };
+      const devices = dc?.n ?? 0;
       if (devices >= DEVICE_CLAIMS_MAX) return { statements: [], status: 409, response: { error: 'claim_cap' } };
 
       const wallet = await readWallet(db, memberId);
@@ -233,7 +237,9 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
         });
       }
       // Newest first take the room; the rest are `rejected: cap`. Nothing already on the server is evicted.
-      const room = Math.max(0, PLAYER_SLOTS - (await slotCounts(db, memberId)).player);
+      // Read once a try, and handed to the campaign's `conflictSlot` below (the query budget): nothing writes in between.
+      const counts = await slotCounts(db, memberId);
+      const room = Math.max(0, PLAYER_SLOTS - counts.player);
       const storable = marks.filter((m) => m.insert !== null).map((m, i) => ({ m, i })).sort((a, b) => b.m.savedAt - a.m.savedAt || a.i - b.i);
       storable.slice(room).forEach(({ m }) => {
         m.item = { deviceId: m.deviceId, status: 'rejected', reason: 'cap' };
@@ -251,14 +257,16 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       const earn = withChallengeFlags(raiseBy(wallet.earn, d.raised), ch.ids);
 
       // 3. Coupons, de-duplicated; an id off the table is ignored and not echoed.
-      const used = new Set((await db.prepare('SELECT coupon_id FROM coupon_use WHERE member_id = ?1').bind(memberId).all<{ coupon_id: string }>()).results.map((r) => r.coupon_id));
-      let capUsed =
-        (
-          await db
-            .prepare("SELECT COALESCE(SUM(json_extract(detail, '$.couponCoins')), 0) AS n FROM coin_journal WHERE member_id = ?1 AND kind IN ('claim', 'backfill')")
-            .bind(memberId)
-            .first<{ n: number }>()
-        )?.n ?? 0;
+      // One read for both (the query budget): the coupons used, and the coupon coins earlier claims credited.
+      const cu = await db
+        .prepare(
+          `SELECT (SELECT json_group_array(coupon_id) FROM coupon_use WHERE member_id = ?1) AS used,
+             (SELECT COALESCE(SUM(json_extract(detail, '$.couponCoins')), 0) FROM coin_journal WHERE member_id = ?1 AND kind IN ('claim', 'backfill')) AS n`,
+        )
+        .bind(memberId)
+        .first<{ used: string; n: number }>();
+      const used = new Set(JSON.parse(cu?.used ?? '[]') as string[]);
+      let capUsed = cu?.n ?? 0;
       const couponRows: { id: string; credited: number; capped: boolean }[] = [];
       const creditOnly: string[] = [];
       let couponCoins = 0;
@@ -363,7 +371,7 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
           statements.push(...(await campaignWrite(db, memberId, null, sentBody, ctx.now)));
           campaignItem = { deviceId: 'campaign', status: 'stored', serverId: 'campaign', digest: await digestOf(sentText) };
         } else {
-          const c = await conflictSlot(db, memberId, sentBody, ctx.now, 'claim');
+          const c = await conflictSlot(db, memberId, sentBody, ctx.now, 'claim', counts);
           if ('slot' in c.answer) {
             statements.push(...c.insert);
             guards.push(...c.guard);
