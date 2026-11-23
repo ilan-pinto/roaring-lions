@@ -269,7 +269,7 @@ describe('the binary', () => {
   it('never signs, notarises or publishes: darwin gets the ad-hoc re-sign and nothing else', () => {
     const build = code('tools/desktop/build-local.mjs');
     expect(build).toContain('if (isMac) config.resetAdHocDarwinSignature = true;');
-    expect(build).not.toMatch(/osxSign|osxNotarize|@electron\/osx-sign|@electron\/notarize|notarytool|--sign\s+['"]?[A-Za-z]/);
+    // Everything else about signing is the structural scan below ("no desktop code signs for distribution").
   });
   it('build-local.mjs ships an asar, checks the download, flips the fuses and reads them back', () => {
     const build = code('tools/desktop/build-local.mjs');
@@ -278,6 +278,116 @@ describe('the binary', () => {
     expect(build).toContain('await flipFuses(binary, config);');
     expect(build).toContain('const wire = await getCurrentFuseWire(binary);');
     expect(build).not.toMatch(/unsafelyDisableChecksums|mirrorOptions/);
+  });
+});
+
+// GH-1418: the only signature any desktop build carries is @electron/fuses' ad-hoc re-sign (`codesign --sign -`, no
+// certificate, darwin only), asked for by ONE line of build-local.mjs. A single regex over one file let
+// `run('codesign', ['--sign', 'Developer ID Application', ...])` through, so this is structural instead: every code line
+// of every file in tools/desktop/ (and every `desktop*` script in package.json) is scanned for each signing token
+// below, and the only hits allowed are the exact lines in ALLOWED, each of which must still be there exactly once.
+// Comment lines are skipped (the file headers say what is never done, in those words); a token on a code line, a
+// trailing comment included, fails.
+const SIGNING_TOKENS: readonly (readonly [string, RegExp])[] = [
+  ['codesign, in any form', /codesign/i],
+  ['a --sign flag', /--sign\b/i],
+  ['a bare -s argument', /(['"`])-s\1/],
+  ['the word sign', /(^|[^a-z])sign(?!al)/i],
+  ['a camelCase ...Sign... name', /[a-z]Sign(?!al)/],
+  ['osx-sign', /osx[-_]?sign/i],
+  ['@electron/osx-sign or @electron/notarize', /@electron\/(osx-sign|notarize)/i],
+  ['notarisation (notarize, notarytool)', /notar/i],
+  ['altool', /altool/i],
+  ['xcrun', /xcrun/i],
+  ['a Developer ID identity', /developer[\s_-]*id/i],
+  ['--timestamp', /--timestamp/i],
+  ['an identity, keychain or installer-signing tool', /keychain|find-identity|signtool|productsign|productbuild|pkgbuild/i],
+];
+/** The short, explicit allow-list: file, exact trimmed line, and the tokens that line may hit. */
+const ALLOWED: readonly { file: string; line: string; tokens: readonly string[] }[] = [
+  { file: 'build-local.mjs', line: 'if (isMac) config.resetAdHocDarwinSignature = true;', tokens: ['a camelCase ...Sign... name'] },
+  // xvfb-run's own -s (its X server's arguments), not a signing identity.
+  { file: 'build-local.mjs', line: "argv = ['-a', '-s', '-screen 0 1600x900x24', binary, ...electronArgs];", tokens: ['a bare -s argument'] },
+];
+const tokensIn = (line: string): string[] => SIGNING_TOKENS.filter(([, re]) => re.test(line)).map(([name]) => name);
+/** Code lines of a source file: `//` lines and `/* ... *\/` runs are dropped; code after a closing `*\/` is kept. */
+function codeLines(src: string): { n: number; text: string }[] {
+  const out: { n: number; text: string }[] = [];
+  let inBlock = false;
+  src.split('\n').forEach((raw, i) => {
+    let t = raw.trim();
+    if (!inBlock && t.startsWith('/*')) inBlock = true;
+    if (inBlock) {
+      const end = t.indexOf('*/', t.startsWith('/*') ? 2 : 0);
+      if (end < 0) return;
+      inBlock = false;
+      t = t.slice(end + 2).trim();
+    }
+    if (t === '' || t.startsWith('//')) return;
+    out.push({ n: i + 1, text: t });
+  });
+  return out;
+}
+/** Every signing token on a code line that ALLOWED does not cover, plus every ALLOWED line not seen exactly once. */
+function signingFindings(files: readonly { file: string; src: string }[]): string[] {
+  const findings: string[] = [];
+  const seen = new Map<(typeof ALLOWED)[number], number>(ALLOWED.map((a) => [a, 0]));
+  for (const { file, src } of files) {
+    for (const { n, text } of codeLines(src)) {
+      const allow = ALLOWED.find((a) => a.file === file && a.line === text);
+      if (allow !== undefined) seen.set(allow, (seen.get(allow) ?? 0) + 1);
+      for (const tok of tokensIn(text)) if (!allow?.tokens.includes(tok)) findings.push(`${file}:${n} ${tok}: ${text}`);
+    }
+  }
+  for (const [a, k] of seen) if (k !== 1) findings.push(`ALLOWED line seen ${k} times, want 1: ${a.file}: ${a.line}`);
+  return findings;
+}
+const tokenFindings = (file: string, src: string): string[] => signingFindings([{ file, src }]).filter((f) => !f.startsWith('ALLOWED'));
+
+describe('no desktop code signs for distribution (only the ad-hoc fuse re-sign)', () => {
+  const desktopFiles = readdirSync(path.join(ROOT, 'tools', 'desktop')).map((f) => ({ file: f, src: read(`tools/desktop/${f}`) }));
+  const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
+  const desktopScripts = Object.entries(scripts)
+    .filter(([k]) => k.startsWith('desktop'))
+    .map(([k, v]) => ({ file: `package.json scripts.${k}`, src: v }));
+
+  it('scans the real files (not an empty list)', () => {
+    const names = desktopFiles.map((f) => f.file);
+    for (const f of ['build-local.mjs', 'main.mjs', 'policy.mjs', 'resolve.mjs', 'crash.mjs']) expect(names).toContain(f);
+    expect(codeLines(read('tools/desktop/build-local.mjs')).length).toBeGreaterThan(200);
+    expect(desktopScripts.map((s) => s.file)).toContain('package.json scripts.desktop:package');
+  });
+  it('finds no signing token in tools/desktop/ or the desktop scripts beyond the allow-list', () => {
+    expect(signingFindings([...desktopFiles, ...desktopScripts])).toEqual([]);
+  });
+  // The scanner's own oracle: literal lines, each of which must be refused.
+  it.each([
+    "run('codesign', ['--sign', 'Developer ID Application', app]);",
+    "execFile('codesign', ['-s', 'ABCDE12345', app]);",
+    "spawnSync('sh', ['-c', `codesign --deep -s ${id} ${app}`]);",
+    "run('xcrun', ['notarytool', 'submit', zip, '--wait']);",
+    "run('xcrun', ['altool', '--notarize-app', '-f', zip]);",
+    "import { signAsync } from '@electron/osx-sign';",
+    "const { notarize } = await import('@electron/notarize');",
+    'osxSign: {},',
+    "run('/usr/bin/security', ['find-identity', '-v']);",
+    "const flags = ['--timestamp', '--options', 'runtime'];",
+    "const who = 'Developer ID Application: Someone (ABCDE12345)';",
+    'config.resetAdHocDarwinSignature = true;',
+  ])('refuses %s', (line) => {
+    expect(tokenFindings('build-local.mjs', line).length).toBeGreaterThan(0);
+  });
+  it('accepts exactly the allow-listed lines, and refuses a missing, duplicated or moved one', () => {
+    const src = ALLOWED.map((a) => `  ${a.line}`).join('\n');
+    expect(signingFindings([{ file: 'build-local.mjs', src }])).toEqual([]);
+    expect(signingFindings([{ file: 'build-local.mjs', src: '' }]).length).toBe(ALLOWED.length);
+    expect(signingFindings([{ file: 'build-local.mjs', src: `${src}\n${src}` }]).length).toBe(ALLOWED.length);
+    expect(tokenFindings('main.mjs', src).length).toBe(ALLOWED.length);
+  });
+  it('skips comments, but not code after a block comment closes, nor a line with a trailing comment', () => {
+    expect(tokenFindings('x', "// run('codesign')\n/*\n codesign\n*/")).toEqual([]);
+    expect(tokenFindings('x', "/* note */ run('codesign');").length).toBe(1);
+    expect(tokenFindings('x', 'run(cmd); // codesign').length).toBe(1);
   });
 });
 
