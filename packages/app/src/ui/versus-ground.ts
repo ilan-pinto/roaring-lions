@@ -12,7 +12,8 @@
  * `versusAnchors`: seat 0 stands on the friendly anchor, seat 1 on the
  * hostile one. The picture is the free-play picker's own painter.
  */
-import { maps, parseMap, type MapJson } from '@lions/data';
+import { parseMap, type MapJson } from '@lions/data';
+import { maps } from '@lions/data/content';
 import { FACTION_MATCHUP_MAPS, type Seat } from '@lions/net';
 import { t } from '../i18n/t';
 import { versusAnchors } from '../net/versus-seats';
@@ -23,7 +24,7 @@ import { paintMapTerrain } from './map-preview';
 export const pairsBoth = (id: string): boolean => FACTION_MATCHUP_MAPS.includes(id);
 
 /** A map's label split the way the catalogue writes it, "Name — Line". The
- *  names are DATA (`map.name`), so they read the same in every locale. */
+ *  names are DATA (`map.name`) and read in English unless a locale ships `places.json` (GH-1406); a translation keeps the ` — ` separator. */
 export function splitMapLabel(label: string): { name: string; sub: string | null } {
   const at = label.indexOf(' — ');
   return at < 0 ? { name: label, sub: null } : { name: label.slice(0, at), sub: label.slice(at + 3) };

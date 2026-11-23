@@ -52,6 +52,7 @@ import { applyStride } from './motion/stride';
 import { collapseConstantTracks, tidyArms } from './motion/tidy';
 import { HANDS_TEAMS } from './hands-pass';
 import { applyCrewFire, applyCrewPinned } from './motion/crew-fire';
+import { applyMortarCrew } from './motion/mortar-crew';
 import { addFeet } from './motion/feet';
 import { MOTION_TEAMS, MOTION_VERSION, recoilOf, type MotionTeam } from './motion/teams';
 
@@ -89,8 +90,11 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   if (spec.kneel) lines.push(...applyKneel(doc, id, spec, holds[0]?.ctx ?? []));
   if (spec.rescue) lines.push(...applyRescue(doc, id, spec, holds[0]?.ctx ?? []));
   if (needsPinned(doc)) lines.push(...applyPinned(doc, id));
-  if (spec.work) lines.push(...applyWork(doc, id, spec.work));
+  if (spec.work) lines.push(...applyWork(doc, id, spec.work, spec.workShows));
   if (spec.crewFire && needsPinned(doc)) lines.push(...applyCrewPinned(doc, id));
+  // The 60 mm crew's own clips, over everything above (`motion/mortar-crew.ts`): last, it replaces idle, fire, move,
+  // moveFire and pinned.
+  if (spec.mortar) lines.push(...applyMortarCrew(doc, id));
   // A figure with modelled hands carries five more bones a figure and denser held clips: drop what never moves.
   if ((scene.getExtras() as { rl_hands?: unknown }).rl_hands) lines.push(...collapseConstantTracks(doc));
   // Re-read: a step may have written its own extras (`crew-fire.ts`'s
@@ -137,7 +141,7 @@ async function main(): Promise<void> {
         console.log(`MOTION ${id}: no work figures, no work clip`);
         continue;
       }
-      writeFileSync(outFile ?? file, await io.writeBinary((applyWork(doc, id, spec.work), doc)));
+      writeFileSync(outFile ?? file, await io.writeBinary((applyWork(doc, id, spec.work, spec.workShows), doc)));
       console.log(`MOTION ${id}`);
       continue;
     }

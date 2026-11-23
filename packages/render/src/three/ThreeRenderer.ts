@@ -113,14 +113,17 @@
  * also governs a DYING unit with no loaded sheet (`stepDeaths`, Task
  * B3.14): it is silently skipped, not drawn as a placeholder either.
  */
-import { rainRimCloneCount, setUnitSurfacePass, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
-import { rainReadNow, rainRimNow, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
+import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
+import { teamRingGain } from './units/hdr-gains';
+import { setSunGlintPass, stepSunGlint } from './units/sun-glint';
+import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
+import { PRESET_SWITCHES, liveRendererOptions } from './preset-live';
 import type { GrassFieldTones } from '../api';
 import { EmitterLibrary, ParticleSystem, firePower, type EmitterSpec, type ParticleSpec } from '../vfx';
 import type { FlipbookLayerSpec } from '../vfx/emitters';
@@ -167,6 +170,7 @@ import {
   CAMERA_FAR,
 } from './camera';
 import { structureAtScreenThree, structureBoxes } from './structure-pick';
+import { GateArtLayer, GateProxyLayer, missingGateLeaves, reportGateLeavesMissing } from './gate-mesh';
 import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, withLightOverride, withEnvironmentFill, type ResolvedLights, type SceneLights } from './lighting';
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
@@ -572,7 +576,7 @@ import {
 import { conformHull, type HullConform, type HullConformInput } from './units/vehicle-conform';
 import { vehicleWeightParamsFor } from './units/vehicle-weight-params';
 import { footprintCentre } from './units/footprint';
-import { keptWallHeight, lowestSlabBottom } from './units/cut-rim';
+import { GARRISON_FLOOR_INSET_TILES, GARRISON_FLOOR_THICKNESS_TILES, keptWallAbove, keptWallHeight, lowestSlabBottom, topFloorLevel } from './units/cut-rim';
 import {
   CUT_BAND_TILES,
   CUT_HEIGHT_TILES,
@@ -632,6 +636,8 @@ import {
   instantiateMeshUnit,
   disposeMeshUnitEntity,
   disposeMeshUnitTemplate,
+  meshTemplateEnvMaterials,
+  liftWoundedMeshTemplate,
   type MeshUnitTemplate,
   type MeshUnitEntity,
 } from './units/mesh-unit';
@@ -883,7 +889,7 @@ import {
   ringClassOf,
   ringRadiusFor,
 } from './units/readability';
-import { bleedFractionOf, liftWoundedTemplate, setWoundedLift, type BleedRead } from './units/wounded-read';
+import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded-read';
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
@@ -1635,6 +1641,18 @@ export class ThreeRenderer implements Renderer {
   private buildingLodOn = false;
   /** The `buildings` debug layer is hidden: the per-frame twin swap must not turn anything back on. */
   private buildingLayerHidden = false;
+  /**
+   * GH-1438 E2: the compound gate's proxy leaves (`gate-mesh.ts`), built the first frame a structure of a gate type
+   * exists and never on a map without one. Presentation only: it reads `sim.structures.gate` and writes nothing back.
+   */
+  private gateProxies: GateProxyLayer | null = null;
+  /**
+   * GH-1438 E2: the swing of a standing gate clone's own `leaf_l` / `leaf_r` nodes (`gate-mesh.ts`). It shares its
+   * `reported` set with the proxy layer, so a type that cannot swing says so once, not twice. Presentation only.
+   */
+  private readonly gateArt: GateArtLayer;
+  /** The structure count `updateGateProxies` last looked for a gate type at, so a map with none pays one compare a frame. */
+  private gateProbedCount = -1;
   /** Ground plan 2, Task 5: every prop GLB's role-tagged geometry, keyed by
    *  kind, colour already baked per vertex (`loadPropMeshes`). Empty until
    *  that load lands, which `buildPropMesh` treats as "no props", so Pixi,
@@ -1676,6 +1694,13 @@ export class ThreeRenderer implements Renderer {
    *  to both mesh template loaders; assigned in the constructor, beside
    *  `groundMat`, because a field initialiser runs before the options are seen. */
   private readonly surfaceTable: SurfaceTable;
+  /** GH-1403: this renderer opted into the dusk figure read and is lit at dusk (`dusk-read.ts`). */
+  private readonly duskRead: boolean;
+  /** GH-1403: the gain on the TEAM ring's colour (`hdr-gains.ts`'s `teamRingGain`); 1 leaves the colour untouched. Not
+   *  readonly: `debugSetTeamRingGain` is the capture tool's A/B knob. */
+  private teamRingGain: number;
+  /** The team ring's gained colour, written in place (no allocation in the overlay loop). */
+  private readonly teamRingColor: [number, number, number] = [0, 0, 0];
   /**
    * Look uplift L1 (GH-943): the scene's environment and the registry that hands it to
    * the material classes allowed to see it. Built unless `opts.environmentLight === false`
@@ -2885,6 +2910,13 @@ export class ThreeRenderer implements Renderer {
   private readonly buildingRoofY = new Map<number, { root: THREE.Object3D; y: number }>();
   /** GH-1225 rim: the wall a cut keeps, per STRUCTURE (its plot's fit scales the clone and its slab), measured once (`keptWallOf`). */
   private readonly keptWallByStructure = new Map<number, { root: THREE.Object3D; kept: number }>();
+  /** The top occupied floor of a multi-floor garrisoned building: its floor height and the wall a cut keeps above it (`topFloorOf`). */
+  private readonly topFloorByStructure = new Map<number, { root: THREE.Object3D; floor: number; kept: number; modelled: boolean }>();
+  /** Garrison floor caps: a slab under the troops of a cut building whose mesh models no floor at the top-floor height. Scene children, never clone children (the cut skin would re-skin them). */
+  private readonly garrisonFloors = new Map<number, THREE.Mesh>();
+  private readonly garrisonFloorGroup = new THREE.Group();
+  /** World Y lift of each garrisoned unit drawn in a CUT building: its top floor (`placeGarrisonStations`). Empty when nothing is cut. */
+  private readonly garrisonStationLift = new Map<number, number>();
   private readonly cutTriggers: CutTrigger[] = [];
   private readonly cutVolumes: CutVolume[] = [];
   /** GH-1225 slice 2: the shared shadow and AO mask materials, minted with the first cut, never before. */
@@ -3300,6 +3332,11 @@ export class ThreeRenderer implements Renderer {
     // colour-vision variant's `teamColors`/`resolveColor` mid-mission.
     private opts: RendererOptions
   ) {
+    // A field initialiser would run BEFORE the `sim` parameter property is assigned (it read `undefined`).
+    this.gateArt = new GateArtLayer(sim);
+    // GH-1400 (G2): the preset's switched-on features (`preset-live.ts`: ragdolls, soft particles), resolved ONCE, before
+    // anything reads `opts.quality`. Both switches are off: this hands back `opts` itself, so every preset builds today's frame.
+    opts = this.opts = liveRendererOptions(opts, PRESET_SWITCHES);
     // FIRST, before any loader can be built: every shipped GLB carries
     // `KHR_draco_mesh_compression` (level load time, step 4), and a
     // `GLTFLoader` constructed without a decoder throws on the first one.
@@ -3318,7 +3355,13 @@ export class ThreeRenderer implements Renderer {
       this.windDirX = w.dirX;
       this.windDirZ = w.dirZ;
     }
-    this.surfaceTable = surfaceTableFor(opts.weather, opts.environmentLight !== false);
+    // GH-1403: the dusk figure read, only when the app opted in AND the light resolves to dusk (`night` is dusk, D10);
+    // rain wins inside `surfaceTableFor`. Off, this is the table it always was, by identity.
+    this.duskRead = opts.duskRead === true && resolveTimeOfDay(opts.timeOfDay) === 'dusk';
+    // GH-1403 (the lead, 20 Nov: option B): the team ring's dusk gain, ON at dusk unless the app opted out
+    // (`&duskring=0`); exactly 1 on every other light, so the ring's colour path is today's.
+    this.teamRingGain = teamRingGain(resolveTimeOfDay(opts.timeOfDay), opts.duskTeamRing !== false);
+    this.surfaceTable = surfaceTableFor(opts.weather, opts.environmentLight !== false, this.duskRead);
     // L2 (GH-943): `low` builds no grade until the GPU-timer read spec section 3 asks for (`RenderQuality.grade`).
     this.gradeAllowed = (opts.quality ?? QUALITY_PRESETS.high).grade;
     this.viewer = opts.viewerSide ?? 0;
@@ -4277,7 +4320,7 @@ export class ThreeRenderer implements Renderer {
       }
       this.pendingSettle.delete(id);
       budget--;
-      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id);
+      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id, id);
       const x = fx.toNumber(st.posX[id]);
       const y = fx.toNumber(st.posY[id]);
       entity.root.position.set(x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y), y);
@@ -4434,6 +4477,8 @@ export class ThreeRenderer implements Renderer {
     this.structureBoxes.clear();
     this.proxyBoxes?.dispose();
     this.proxyBoxes = null;
+    this.gateProxies?.dispose();
+    this.gateProxies = null;
     // Task 6: the batch itself (per-rebuild geometry/material, disposed by
     // `disposeDecorMesh` the same way `rebuildTerrain` already does on every
     // rebuild) plus the SOURCE geometry clones `loadDecorMeshes` owns
@@ -4564,6 +4609,7 @@ export class ThreeRenderer implements Renderer {
     // each template's shared geometry/material released exactly once.
     for (const root of this.buildingMeshIdleEntities.values()) this.scene.remove(root);
     this.buildingMeshIdleEntities.clear();
+    this.gateArt.clear();
     for (const root of this.buildingMeshLod1Entities.values()) this.scene.remove(root);
     this.buildingMeshLod1Entities.clear();
     for (const t of this.buildingMeshLod1Templates.values()) disposeBuildingMeshTemplate(t);
@@ -4589,6 +4635,9 @@ export class ThreeRenderer implements Renderer {
     this.buildingCuts.clear();
     this.buildingRoofY.clear();
     this.keptWallByStructure.clear();
+    this.topFloorByStructure.clear();
+    this.garrisonStationLift.clear();
+    this.syncGarrisonFloors(new Set());
     this.cutaway.clear();
     this.garrisonStationAt.clear();
     this.garrisonCutTriggers = [];
@@ -4895,6 +4944,8 @@ export class ThreeRenderer implements Renderer {
     // frame late and hand the last frame of it to a swap that already ran.
     this.stepCollapseShrouds(dtMs);
     this.updateBuildingMeshes();
+    this.updateGateProxies(alpha);
+    this.gateArt.update(presentationSimMs(this.sim.tickCount, alpha), alpha, this.buildingMeshIdleEntities);
     // GH-1225: after the clones it cuts are stood up (or taken down) this frame.
     this.updateCutaway(alpha, dtMs);
     this.stepBuildingMeshSettle(this.frameDtSeconds(dtMs));
@@ -4982,6 +5033,8 @@ export class ThreeRenderer implements Renderer {
     this.updateRain(alpha);
     this.updateSilhouetteOutlineWidth();
     this.writeFxLayerVisibility();
+    // GH-1361: the shared glint gain, written from the `glint` layer's flag every frame (a hide cannot be undone by a repaint).
+    stepSunGlint();
     // `threeCamera()` reconfigures the ONE camera the composer's RenderPass
     // already holds, so this call has to happen whether or not the composer
     // draws -- its return value is used only by the composer-less path.
@@ -5131,6 +5184,7 @@ export class ThreeRenderer implements Renderer {
       }
       case 'buildings':
         this.buildingLayerHidden = !visible;
+        this.gateProxies?.setVisible(visible);
         return (
           setObjectsVisible(
             visible,
@@ -5503,6 +5557,11 @@ export class ThreeRenderer implements Renderer {
       // GH-705 Task 6: a material-field write nothing per-frame re-asserts.
       case 'unit-surface':
         return setUnitSurfacePass(visible);
+      // GH-1361: the sun-glint lobe. A flag `stepSunGlint` consults every frame; the write here is so a caller that never repaints
+      // sees it. Returns how many glint clones exist (a layer that reached none is dead).
+      case 'glint':
+        setSunGlintPass(visible);
+        return sunGlintCloneCount();
       // L3 (GH-943): the team mark's shared strength to 0 and back: a uniform write nothing per-frame re-asserts.
       case 'team-mask':
         return setTeamMaskPass(visible);
@@ -6064,6 +6123,7 @@ export class ThreeRenderer implements Renderer {
     // GH-1197 P2: the debris pool is a one-off effect, not ground: the minimap never photographs a flying chunk.
     // Its GROUP is hidden, so the pool's own per-mesh `visible` (its live window) is left alone.
     const debrisWasVisible = this.debris?.group.visible ?? false;
+    const garrisonFloorsWereVisible = this.garrisonFloorGroup.visible;
     const restore = (): void => {
       this.setDebugLayerVisible('overlays', overlaysWereVisible);
       overlayObjects.forEach((o, k) => (o.visible = overlayObjectsWere[k] ?? o.visible));
@@ -6071,6 +6131,7 @@ export class ThreeRenderer implements Renderer {
       if (this.rain !== null) this.rain.mesh.visible = rainWasVisible;
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = cutsWere;
       if (this.debris !== null) this.debris.group.visible = debrisWasVisible;
+      this.garrisonFloorGroup.visible = garrisonFloorsWereVisible;
     };
     try {
       this.setDebugLayerVisible('units', false);
@@ -6078,6 +6139,7 @@ export class ThreeRenderer implements Renderer {
       if (this.rain !== null) this.rain.mesh.visible = false;
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = 0;
       if (this.debris !== null) this.debris.group.visible = false;
+      this.garrisonFloorGroup.visible = false;
       this.fitShadowToMap();
     } catch (err) {
       restore();
@@ -7013,6 +7075,12 @@ export class ThreeRenderer implements Renderer {
             14
           );
         }
+      } else if (e.kind === 'gateOpened' || e.kind === 'gateClosed') {
+        // GH-1438 E2: the gate's tiles just unblocked or blocked, and the ground under them is a terrace only while
+        // blocked: re-derive the drawn surface and rebuild the terrain, as `structureDestroyed` does for a pad. The
+        // leaves themselves read the sim's state every frame and need nothing from this event.
+        this.refreshSurface();
+        this.terrainDirty = true;
       } else if (e.kind === 'structureDestroyed') {
         // Task B3.10: one-shot per structure's whole life, so the full
         // `rebuildTerrain()` this schedules (see `applyStructureDestroyed`'s
@@ -8266,6 +8334,11 @@ export class ThreeRenderer implements Renderer {
     (i) => this.sim.unitTypes[this.sim.state.typeIdx[i]].id,
     (i) => this.curFacing[i]
   );
+  /** GH-1741: `Renderer.insigniaReady` - the insignia's distance field has replaced the placeholder (or none was ever requested). */
+  insigniaReady(): Promise<boolean> {
+    return this.insigniaShared.ready();
+  }
+
   /** E6 chunk B: `Renderer.swarmDrawn` - the swarm batches' own drawn count for entity `id`. */
   swarmDrawn(id: number): number {
     let n = 0;
@@ -8698,7 +8771,7 @@ export class ThreeRenderer implements Renderer {
         )
       );
     const templates = await buildSet(templateKitTiers(unitTypeId, 0, this.opts.unitKitTiers, bySide));
-    for (const t of templates) this.adoptEnvironment(t.materials, 'unitDielectric');
+    for (const t of templates) this.adoptTemplateEnvironment(t);
     // Per-seat kit: a second set only for a kitted team whose side-1 tiers
     // differ from side 0's (`templateKey`). Built before either is filed, so a
     // failure leaves the type with neither.
@@ -8708,7 +8781,7 @@ export class ThreeRenderer implements Renderer {
     if (INFANTRY_KIT_ENABLED && side1Key !== unitTypeId && templates.some((t) => t.kitted === true)) {
       try {
         side1Templates = await buildSet(templateKitTiers(unitTypeId, 1, this.opts.unitKitTiers, bySide));
-        for (const t of side1Templates) this.adoptEnvironment(t.materials, 'unitDielectric');
+        for (const t of side1Templates) this.adoptTemplateEnvironment(t);
       } catch (err) {
         for (const template of templates) disposeMeshUnitTemplate(template);
         throw err;
@@ -8737,8 +8810,8 @@ export class ThreeRenderer implements Renderer {
     // an emissive map points at the resampled texture's source.
     if (this.sim.unitTypes.some((t) => t.id === unitTypeId && t.isWounded)) {
       for (let k = 0; k < templates.length; k++) {
-        const t = templates[k];
-        templates[k] = { ...t, materials: [...t.materials, ...liftWoundedTemplate(t.root)] };
+        // Every drawn look takes the floor, a civilian's other tones and hues included (`liftWoundedMeshTemplate`).
+        templates[k] = liftWoundedMeshTemplate(templates[k]);
       }
     }
     this.meshUnitTemplates.set(unitTypeId, templates);
@@ -9583,6 +9656,16 @@ export class ThreeRenderer implements Renderer {
       false,
       wallTreatmentOf(structureType)
     );
+    // GH-1438 E2: a gate GLB that lacks `leaf_l` or `leaf_r` cannot swing. It is NOT registered, so `hasArt` stays false and
+    // the proxy keeps drawing (drawing a frozen frame under the proxy's leaves would double the gate). One console.error.
+    if (structureType.gate !== null) {
+      const missing = missingGateLeaves(idleTemplate.root);
+      if (missing.length > 0) {
+        reportGateLeavesMissing(structureId, missing, this.gateArt.reported);
+        disposeBuildingMeshTemplate(idleTemplate);
+        return;
+      }
+    }
     this.adoptEnvironment(idleTemplate.materials, 'building');
     if (this.opts.maxTextureSize !== undefined) await capTextureSize(idleTemplate.root, this.opts.maxTextureSize);
     // The twin is fetched BEFORE the standing template goes live, so a tile stood up by the next
@@ -10648,7 +10731,7 @@ export class ThreeRenderer implements Renderer {
 
       let entity = this.meshUnitEntities.get(i);
       if (!entity) {
-        entity = instantiateMeshUnit(template, type.id);
+        entity = instantiateMeshUnit(template, type.id, i);
         // The occlusion silhouette, attached ONCE at instantiation and
         // never touched again: it lives inside this entity's own subtree,
         // shares each mesh's geometry and skeleton, and therefore inherits
@@ -10673,7 +10756,9 @@ export class ThreeRenderer implements Renderer {
       const wx = station !== undefined ? station[0] : simX;
       const wy = station !== undefined ? station[1] : simY;
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, wx, wy);
-      entity.root.position.set(wx, worldY, wy);
+      // Garrison roof cut: in a cut multi-floor building the figure stands on its top floor, where the sim fires from.
+      const lift = station !== undefined ? this.garrisonStationLift.get(i) ?? 0 : 0;
+      entity.root.position.set(wx, worldY + lift, wy);
       // Interpolated between the last two ticks, the short way round, like
       // the position above: the sim turns a foot unit 18 deg a tick, which
       // drawn raw is a 20 Hz stutter (motion pass, finding #4).
@@ -11910,6 +11995,37 @@ export class ThreeRenderer implements Renderer {
     return new THREE.Vector3(bounds.x * f.sx, bounds.y * f.sy, bounds.z * f.sz);
   }
 
+  /**
+   * GH-1438 E2: swing the proxy leaves of every gate whose type has no standing template yet. The layer is made the first
+   * time a gate structure exists (a structure can be added mid-mission, so the count is probed, not read once).
+   */
+  private updateGateProxies(alpha: number): void {
+    if (this.gateProxies === null) {
+      if (this.sim.structureCount === this.gateProbedCount) return;
+      this.gateProbedCount = this.sim.structureCount;
+      const st = this.sim.structures;
+      let any = false;
+      for (let s = 0; s < this.sim.structureCount && !any; s++) any = this.sim.structureTypes[st.typeIdx[s]].gate !== null;
+      if (!any) return;
+      this.gateProxies = new GateProxyLayer(
+        this.sim,
+        this.scene,
+        (key) => (this.opts.resolveColor ? this.opts.resolveColor(key) : paletteHex(key)),
+        (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
+        (id) => this.buildingMeshIdleTemplates.has(id),
+        this.gateArt.reported
+      );
+      this.gateProxies.setVisible(!this.buildingLayerHidden);
+    }
+    this.gateProxies.update(presentationSimMs(this.sim.tickCount, alpha), alpha);
+  }
+
+  /** Is `id` a structure type with a `gate` block? Such a type draws no extruded box: its leaves are the whole of it. */
+  private isGateType(id: string): boolean {
+    for (const t of this.sim.structureTypes) if (t.id === id) return t.gate !== null;
+    return false;
+  }
+
   private updateBuildingMeshes(): void {
     if (this.buildingMeshIdleTemplates.size === 0) {
       this.stepLod1(this.camera.zoom); // the ditch's twin needs no building template
@@ -11949,6 +12065,8 @@ export class ThreeRenderer implements Renderer {
       if (!alive && constructionTemplate !== undefined && st.progress[s] < ONE) continue;
       const instanced = this.perTileInstanced(type);
       if (alive) {
+        // GH-1438 E2: an instanced (perTile) building is never bound to `GateArtLayer`, so a perTile gate would not swing.
+        // No gate type is perTile (`compound_gate` is `per_tile: false`); a perTile gate needs the binding here first.
         if (instanced) {
           if (!this.structureInstances.hasIdle(s)) {
             const spec = this.instanceRootSpec(s, idleTemplate, elevation);
@@ -11970,7 +12088,10 @@ export class ThreeRenderer implements Renderer {
           const fitIdle = this.buildingFitFor(s);
           root.scale.multiply(new THREE.Vector3(fitIdle.sx, fitIdle.sy, fitIdle.sz));
           this.buildingMeshIdleEntities.set(s, root);
-          // A standing building never moves: placed once, frozen once.
+          // GH-1438 E2: a gate's two leaf nodes, looked up once, here. (The wreck clone is never bound: it stays static.)
+          if (type.gate !== null) this.gateArt.bind(s, type.id, root);
+          // A standing building never moves: placed once, frozen once, except a gate's two leaf nodes, which
+          // `GateArtLayer` turns and re-composes by hand (`updateMatrix`) on their own clone.
           this.scene.add(freezeStatic(root));
           // GH-974: the twin, the same placement, hidden until `stepLod1` shows it below the zoom band.
           const lodTemplate = this.buildingMeshLod1Templates.get(type.id);
@@ -12374,6 +12495,8 @@ export class ThreeRenderer implements Renderer {
     }
     if (triggers.length === 0 && this.cutaway.size === 0 && this.buildingCuts.size === 0) {
       this.garrisonStationAt.clear();
+      this.garrisonStationLift.clear();
+      this.syncGarrisonFloors(new Set());
       return;
     }
     this.cutaway.step(triggers, this.frameDtMs(dtMs));
@@ -12437,7 +12560,8 @@ export class ThreeRenderer implements Renderer {
       if (root === undefined) continue;
       const cx = (ss.minX[b.s] + ss.maxX[b.s] + 1) / 2;
       const cz = (ss.minY[b.s] + ss.maxY[b.s] + 1) / 2;
-      const yCut = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz) + this.keptWallOf(b.s, root);
+      const top = this.topFloorOf(b.s, root);
+      const yCut = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz) + top.floor + top.kept;
       const yTop = this.roofYOf(b.s, root);
       if (yTop <= yCut) continue;
       const r = garrisonCutRadius(ss.minX[b.s], ss.minY[b.s], ss.maxX[b.s], ss.maxY[b.s]);
@@ -12455,7 +12579,12 @@ export class ThreeRenderer implements Renderer {
    */
   private placeGarrisonStations(): void {
     this.garrisonStationAt.clear();
-    if (this.buildingCuts.size === 0) return;
+    this.garrisonStationLift.clear();
+    const capped = new Set<number>();
+    if (this.buildingCuts.size === 0) {
+      this.syncGarrisonFloors(capped);
+      return;
+    }
     const st = this.sim.state;
     const ss = this.sim.structures;
     const n = this.snapshottedCount;
@@ -12475,6 +12604,56 @@ export class ThreeRenderer implements Renderer {
       rank.set(s, k + 1);
       const at = k % (pts.length / 2);
       this.garrisonStationAt.set(i, [pts[2 * at], pts[2 * at + 1]]);
+      const root = this.buildingMeshIdleEntities.get(s);
+      const lift = root === undefined ? 0 : this.topFloorOf(s, root).floor;
+      if (lift > 0) {
+        this.garrisonStationLift.set(i, lift);
+        if (root !== undefined && !this.topFloorOf(s, root).modelled) capped.add(s);
+      }
+    }
+    this.syncGarrisonFloors(capped);
+  }
+
+  /**
+   * Garrison floor caps: one slab under the troops of each building in `want` (cut, garrisoned above the ground, and its mesh has no
+   * slab at the top-floor height), covering the footprint inside the walls; gone the frame the building is uncut or empties. The
+   * colour is the type's section-cap tone (palette keys through `cutColorsFor`). Out of shadow casting and AO; the minimap hides the group.
+   */
+  private syncGarrisonFloors(want: ReadonlySet<number>): void {
+    for (const [s, mesh] of this.garrisonFloors) {
+      if (want.has(s) && mesh.userData.rlRoot === this.buildingMeshIdleEntities.get(s)) continue;
+      this.garrisonFloorGroup.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+      this.garrisonFloors.delete(s);
+    }
+    if (want.size === 0) return;
+    if (this.garrisonFloorGroup.parent === null) this.scene.add(this.garrisonFloorGroup);
+    const ss = this.sim.structures;
+    for (const s of want) {
+      if (this.garrisonFloors.has(s)) continue;
+      const root = this.buildingMeshIdleEntities.get(s);
+      if (root === undefined) continue;
+      const inset = GARRISON_FLOOR_INSET_TILES;
+      const w = ss.maxX[s] + 1 - ss.minX[s] - 2 * inset;
+      const d = ss.maxY[s] + 1 - ss.minY[s] - 2 * inset;
+      if (!(w > 0 && d > 0)) continue;
+      const cx = (ss.minX[s] + ss.maxX[s] + 1) / 2;
+      const cz = (ss.minY[s] + ss.maxY[s] + 1) / 2;
+      const type = this.sim.structureTypes[ss.typeIdx[s]];
+      const material = new THREE.MeshStandardMaterial({ color: cutColorsFor(type.color).cap, roughness: 1, metalness: 0 });
+      const thick = GARRISON_FLOOR_THICKNESS_TILES;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+      mesh.scale.set(w, thick, d);
+      const ground = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz);
+      // The slab's TOP face is the station height, so the figures' feet stand on it.
+      mesh.position.set(cx, ground + this.topFloorOf(s, root).floor - thick / 2, cz);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.userData.rlAoExempt = true;
+      mesh.userData.rlRoot = root;
+      this.garrisonFloorGroup.add(mesh);
+      this.garrisonFloors.set(s, mesh);
     }
   }
 
@@ -12522,6 +12701,14 @@ export class ThreeRenderer implements Renderer {
   private keptWallOf(s: number, root: THREE.Object3D): number {
     const known = this.keptWallByStructure.get(s);
     if (known !== undefined && known.root === root) return known.kept;
+    const { chunks, tri } = this.worldGeometryOf(root);
+    const kept = keptWallHeight(lowestSlabBottom(chunks, tri, root.position.y));
+    this.keptWallByStructure.set(s, { root, kept });
+    return kept;
+  }
+
+  /** A clone's meshes as world-space positions and a triangle list (for the slab measures). */
+  private worldGeometryOf(root: THREE.Object3D): { chunks: number[]; tri: number[] } {
     root.updateWorldMatrix(true, true);
     const chunks: number[] = [];
     const tri: number[] = [];
@@ -12539,9 +12726,24 @@ export class ThreeRenderer implements Renderer {
       if (idx !== null) for (let i = 0; i < idx.count; i++) tri.push(base + idx.getX(i));
       else for (let i = 0; i < pos.count; i++) tri.push(base + i);
     });
-    const kept = keptWallHeight(lowestSlabBottom(chunks, tri, root.position.y));
-    this.keptWallByStructure.set(s, { root, kept });
-    return kept;
+    return { chunks, tri };
+  }
+
+  /**
+   * Garrison roof cut: the TOP occupied floor of building `s` (`floors` from its structure type; the sim fires from there,
+   * `eyeLift`): `floor` is its height over the clone's ground and `kept` the wall a cut keeps above it. One floor: floor 0 and
+   * the unchanged `keptWallOf`. Memoised per clone, like the rim.
+   */
+  private topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number; modelled: boolean } {
+    const floors = this.sim.structureTypes[this.sim.structures.typeIdx[s]].floors;
+    if (floors <= 1) return { floor: 0, kept: this.keptWallOf(s, root), modelled: true };
+    const known = this.topFloorByStructure.get(s);
+    if (known !== undefined && known.root === root) return known;
+    const { chunks, tri } = this.worldGeometryOf(root);
+    const lv = topFloorLevel(chunks, tri, root.position.y, floors);
+    const e = { root, floor: lv.floor, kept: keptWallAbove(lv.floor, lv.ceiling), modelled: lv.modelled };
+    this.topFloorByStructure.set(s, e);
+    return e;
   }
 
   /** Building `s`'s drawn roof, world Y: its clone's bounds, read once (a standing building never moves). */
@@ -14384,6 +14586,17 @@ export class ThreeRenderer implements Renderer {
     p.z = z;
     p.radiusTiles = ringRadiusFor(type.id, RING_CLASS_OVERRIDE[type.id] ?? ringClassOf(type)) * scale;
     p.color = cachedHexToLinear(colorHex);
+    // GH-1403: the team ring at dusk is brighter, never bigger (overlays scale with zoom, and that is faithful). At a
+    // gain of exactly 1 (every light but dusk) this is skipped and the ring pushes the cached tuple as before.
+    if (batch === this.teamRing && this.teamRingGain !== 1) {
+      const c = p.color;
+      const g = this.teamRingGain;
+      const out = this.teamRingColor;
+      out[0] = c[0] * g;
+      out[1] = c[1] * g;
+      out[2] = c[2] * g;
+      p.color = out;
+    }
     const e = ELLIPSE_BY_TYPE[type.id];
     if (e === undefined) {
       p.alongTiles = undefined;
@@ -14794,6 +15007,15 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
+   * A mesh template's materials, and a civilian's looks as they are forged (`CivilianTintTable.onForge`: a look is made on its
+   * first use, long after this call, so it is adopted the moment it exists, not in a batch now).
+   */
+  private adoptTemplateEnvironment(t: MeshUnitTemplate): void {
+    this.adoptEnvironment(meshTemplateEnvMaterials(t), 'unitDielectric');
+    if (t.civilianTint !== undefined) t.civilianTint.onForge = (made) => this.adoptEnvironment(made, 'unitDielectric');
+  }
+
+  /**
    * The wet ground's two palette colours (GH-871 P4 T4): `uWetSky`, the water's
    * sky, is `overcast.0` linear x the `hazeRadiance` of the lights this scene is
    * lit by (the very factor `applyHaze` scales the haze tint with), and
@@ -14873,6 +15095,33 @@ export class ThreeRenderer implements Renderer {
   /** The knobs the KDF figure shaders read now (the EFFECTIVE values: gain 0, exposure and contrast 1 while the `unit-surface` layer is off), and whether a rim material exists. */
   debugRainRead(): RainRead & { built: boolean } {
     return { ...rainReadNow(), built: this.opts.weather === 'rain' && rainRimCloneCount() > 0 };
+  }
+
+  /** GH-1403: the team ring's dusk gain, the capture tool's A/B knob (1 is today's ring). Concrete class only. Throws on
+   *  a non-finite or non-positive gain. Takes effect at the next frame (the ring's colour is rewritten every frame). */
+  debugSetTeamRingGain(gain: number): void {
+    if (!Number.isFinite(gain) || gain <= 0) throw new Error(`team ring gain must be a finite number > 0, got ${String(gain)}`);
+    this.teamRingGain = gain;
+  }
+
+  /** The team ring gain in force now. */
+  debugTeamRingGain(): number {
+    return this.teamRingGain;
+  }
+
+  /**
+   * GH-1403: the dusk figure read's sweep door (`dusk-read.ts`): writes every knob into the dusk flavour's ONE shared
+   * uniform set, so one call moves every figure on screen. Concrete class only, like `debugSetRainRead`;
+   * `tools/src/perf/dusk-read-captures.ts` calls it. A renderer that did not opt in has no dusk material, and the write
+   * reaches nothing (`debugDuskRead().built` says so).
+   */
+  debugSetDuskRead(p: RainRead): void {
+    setDuskRead(p);
+  }
+
+  /** The knobs the dusk figure shaders read now (effective, like `debugRainRead`), and whether a dusk read material exists. */
+  debugDuskRead(): RainRead & { built: boolean } {
+    return { ...duskReadNow(), built: this.duskRead && duskReadCloneCount() > 0 };
   }
 
   /** What the rim shaders read now: the effective `gain` (0 while the `unit-surface` debug layer is off), the
@@ -16173,7 +16422,7 @@ export class ThreeRenderer implements Renderer {
       // their own surface from it, so that both routes to the surface start
       // from the same two arrays. `surface.test.ts` pins that they agree.
       this.retained.elevationLevels,
-      (id) => this.buildingMeshIdleTemplates.has(id),
+      (id) => this.buildingMeshIdleTemplates.has(id) || this.isGateType(id),
       this.opts.terrainTones,
       this.opts.resolveColor,
       this.opts.background,

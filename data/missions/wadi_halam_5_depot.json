@@ -15,7 +15,7 @@
     {"id": "notes", "text": "Levelling the depot is not the end of it — the Rif want the ground back, and the column has to hold the rubble for four minutes against everything still coming. Raze the depot, kill or capture whoever is holding the gate, hold what is left, and keep the column intact."}
   ],
   "briefing_image": "ui/plates/units/dozer_d9.jpg",
-  "aftermath": "The corridor is cut. Brigade signed the file at first light, the same hour of the same day it started. They are giving you the Ari'im — all of it, not a company in a yard. Idit brings the callsign down herself: Ari Actual. Five stars.",
+  "aftermath": "The corridor is cut. Brigade signed the file at first light, the same hour of the same day it started. They are giving you the Ari'im — all of it, not a company in a yard.",
   "debrief": {
     "victory": {
       "speaker": "shai",
@@ -165,7 +165,11 @@
   },
   "resources": {
     "logistics_start": 400,
-    "logistics_rate_per_min": 80
+    "logistics_rate_per_min": 80,
+    "income_zones": [
+      { "zone": "depot", "rate_per_min": 20 },
+      { "zone": "village", "rate_per_min": 12 }
+    ]
   },
   "enemy": {
     "faction": "rif",

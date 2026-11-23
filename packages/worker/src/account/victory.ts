@@ -7,6 +7,16 @@
  * `mission.start.used` in the same batch, so a second victory with the same nonce pays nothing. A victory that is
  * not plausible still records its campaign. Its coin half is a fact, so a stale `base` still pays and stores the
  * body as a `conflict` slot (§0.20). Batch order (R2): wallet, campaign or conflict slot, the start row, the cap guard.
+ *
+ * GH-1395 (lead ruling D1): the body may carry `challenge: true`, a client-reported fact at the same trust as `stars`
+ * (the Worker cannot see the amendments or the posture). It pays 10 coins only on a plausible nonce, only for a
+ * mission in `@lions/data`'s challenge index (`roarEarn` checks it), and only ONCE PER ACCOUNT: refused when the
+ * LIFETIME record (`earn_lifetime`) already holds the flag, so neither a reset of the free half nor a new campaign
+ * reopens it. A replay of the same op answers its stored result; a second victory on the same nonce is not plausible.
+ *
+ * GH-1680 C0: the body may carry `credit: {carrying, fielded, lost, roe}`, the facts the client gave `creditsFor`. It is
+ * checked like `challenge` (a malformed one is a 400 `body`; an absent one is an older client) and then ignored: nothing
+ * here stores it, pays from it or answers it. C3 pays credits from it, behind `flags.credits`.
  */
 import {
   canonicalCampaign,
@@ -16,15 +26,17 @@ import {
   worldMissionIds,
   MAX_COINS,
   type CampaignBody,
+  type CreditFacts,
   type EarnAward,
   type RoarReceipt,
   type WalletView,
 } from '@lions/economy';
+import { payChallenge } from '@lions/economy/challenge-earn';
 import { minWinSeconds, world } from '@lions/data';
 import type { D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
-import { campaignViewOf, campaignWrite, conflictSlot, digestOf, readCampaign } from './campaign';
+import { campaignViewOf, campaignWrite, conflictSlot, digestOf, keepStoredPicks, readCampaign } from './campaign';
 import { CAMPAIGN_BODY_MAX, START_MAX_AGE_MS } from './config';
 import { accountJson, readAccountBody } from './http';
 import { validOpId } from './op';
@@ -61,7 +73,19 @@ interface VictoryBody {
   start: string | null;
   base: number;
   campaign: CampaignBody | null;
+  /** GH-1395: absent (an older client) is false. */
+  challenge: boolean;
+  /** GH-1680 C0: the client's credit facts, IGNORED (no storage, no balance, no answer field) until C3 pays credits from
+   *  them. Absent (an older client) OR MALFORMED is null: C0 never refuses a victory over a field it ignores, because a 400
+   *  here files the whole victory op away (sync.ts) and the player would lose that win's coins and campaign upload. */
+  credit: CreditFacts | null;
 }
+
+/** C0's shape check: four non-negative integers, Conduct at most 100. A bound on each fact against its mission is C3's. */
+const creditOk = (v: unknown): boolean =>
+  isRec(v) &&
+  (['carrying', 'fielded', 'lost', 'roe'] as const).every((k) => Number.isSafeInteger(v[k]) && (v[k] as number) >= 0) &&
+  (v.roe as number) <= 100;
 
 function parseVictory(v: unknown): VictoryBody | 'op_id' | 'body' {
   if (!isRec(v)) return 'op_id';
@@ -74,11 +98,21 @@ function parseVictory(v: unknown): VictoryBody | 'op_id' | 'body' {
     !(typeof v.start === 'string' || v.start === null) ||
     !Number.isInteger(v.base) ||
     (v.base as number) < 0 ||
-    !campaignOk
+    !campaignOk ||
+    !(v.challenge === undefined || typeof v.challenge === 'boolean')
   ) {
     return 'body';
   }
-  return { op_id: v.op_id, missionId: v.missionId, stars: v.stars, start: v.start, base: v.base as number, campaign: c as CampaignBody | null };
+  return {
+    op_id: v.op_id,
+    missionId: v.missionId,
+    stars: v.stars,
+    start: v.start,
+    base: v.base as number,
+    campaign: c as CampaignBody | null,
+    challenge: v.challenge === true,
+    credit: creditOk(v.credit) ? (v.credit as CreditFacts) : null,
+  };
 }
 
 /** The start row's stored `at`, when the row is a live start for `missionId`; else null. */
@@ -137,7 +171,15 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
     let walletOut: WalletView = { free: wallet.free, paid: 0, entitlements: wallet.entitlements, earn: wallet.earn, receipts, revision: wallet.revision };
     if (plausible) {
       const ledger = sent?.ledger ?? camp?.body.ledger ?? {};
-      const paid = roarEarn(asRoar(wallet, receipts), { missionId: body.missionId, stars: body.stars, ledger }, parsedWorld, ctx.now);
+      // GH-1395 D1: once per account. `payChallenge` refuses a second payment on `earn`; the lifetime record is
+      // what a reset of the free half leaves standing, so the challenge is also refused when IT holds the flag.
+      const challenge = body.challenge && wallet.earnLifetime.missions[body.missionId]?.challenge !== true;
+      let paid = roarEarn(asRoar(wallet, receipts), { missionId: body.missionId, stars: body.stars, ledger }, parsedWorld, ctx.now);
+      if (challenge) {
+        // After the win's own awards, so its receipt is the tail's last, aligned with its journal row below.
+        const c = payChallenge(paid.wallet, body.missionId, ctx.now);
+        if (c.award !== null) paid = { wallet: c.wallet, awards: [...paid.awards, c.award], total: paid.total + c.award.coins };
+      }
       awards = paid.awards;
       if (paid.awards.length > 0) {
         // One journal row per award that moved coins, aligned with the receipts roarEarn appended (the tail).
@@ -164,8 +206,10 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
     if (sent !== null) {
       const expected = camp?.revision ?? 0;
       if (body.base === expected) {
-        statements.push(...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, sent, ctx.now)));
-        campaignOut = { ...sent, revision: expected + 1, digest: await digestOf(sentText) };
+        // GH-1384 §4.4: the stored picks stand over a body that carries none (an older build's strip).
+        const kept = keepStoredPicks(camp, body.campaign as CampaignBody, sentText);
+        statements.push(...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, kept.body, ctx.now)));
+        campaignOut = { ...kept.body, revision: expected + 1, digest: await digestOf(kept.text) };
       } else {
         const c = await conflictSlot(db, memberId, sent, ctx.now, 'conflict');
         conflict = c.answer;

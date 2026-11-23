@@ -11,6 +11,10 @@
     "buildings/camp_wreck.glb": "92826cb4307ac756ea20a0a93e3bf1df9157ae98ad0c0f67f605c38c4a299b90",
     "buildings/clinic.glb": "a2be7bbaaba6f0098d4082c333738824311a32444790c7071b21053c690d3cc4",
     "buildings/clinic_wreck.glb": "b9558ea9d7e03747cd66e71a0c9bd686cc58349d4cbd400da265dd9cb58b3eea",
+    "buildings/compound_gate.glb": "7ef813d5f7e36ec8ea943d98460e6deb9e5ab92f41c3a511a28ba9ffa7835692",
+    "buildings/compound_gate_ns.glb": "cb1b9babcad3d8eb0f0f582d51ff09d19e45c9d8ada0eaf7878e938e2ac3975b",
+    "buildings/compound_gate_ns_wreck.glb": "ba1a08bc0a2427f217a5020ecaa5e5f2767b19440a53ea7b5614d833aa825981",
+    "buildings/compound_gate_wreck.glb": "7e4b99e5f9ecb6eddeed65130b8feec4758bad38f77d52b028d75d4b28af1c93",
     "buildings/concrete.glb": "0317187026179977a0ec304e630676d7a29c101fba2db9b56a509bc038aaab20",
     "buildings/concrete_wreck.glb": "98672c14a12eee0d612d960f44edfda46b356c68a871fad087c2e05cbee38d5e",
     "buildings/fence.glb": "c32fb38b577afac48c64bf8303538cfb48fdc7a365c0e5cd385a37d0d202bc7a",
@@ -65,7 +69,7 @@
     "buildings/wall_wreck.glb": "56f8b778d44f3262e18cdbf18ead236882741ff070a6ca3eda33826df418fe46",
     "buildings/warehouse.glb": "57e3cf0e97f51489f733d4f5d405e9984f2ede901fdb828c5d82061a1cb2884e",
     "buildings/warehouse_wreck.glb": "2c18c8c06db02b01f71545448c2096bad49469f586f40b4cba218efe37627685",
-    "campaign/sahar_basin.glb": "338cafa7b68697eecc269edffaa7cecfe7cc4af3761fa81456f6541dc84b9eb0",
+    "campaign/sahar_basin.glb": "5267a740cfbba455d6f3599f4783a3db00f337e7930952d84bbbb90442456a80",
     "charge_squad.glb": "26dfa64e843a47407a39cd02313e0061679f8cab2745e667bb13dda4de5bbaa8",
     "civilians/civilian_child.glb": "cf548aa7c457dab1924a5cf8287ebbcab22b7c75c8e309238b7d84ab8cc1d6f3",
     "civilians/civilian_woman.glb": "d81da9ea8d225f66749b9bd83a1ae80ffe19e53b4fb3e5bc8b1bee385a64bdd4",
@@ -106,7 +110,7 @@
     "decor/wet_grass_0.glb": "a4e5e75458d2c2d3ac4e37b166ae765801f15f684357f4340efdadf9ebb2a5a8",
     "decor/wet_grass_1.glb": "02f369779f6811b6a0be37b9163d6973ba824d8b60443f707b68f262f2629d8c",
     "decor/wet_grass_2.glb": "adfd54195f05a0863e77017114968cc8685441f0342bdd31f8eb6c5c4835415a",
-    "demo_squad.glb": "f1327212bb1f8c21d41919b66d3eafa76d4b60db7a74d28d0b366120786d11c6",
+    "demo_squad.glb": "6c50a02d255e410e6ffdb62a4b022042ed2440365e06a2f4456fe85fee18f5a5",
     "digger_crew.glb": "394cf90f2536a60a3e0c8f4b03943f67a3bd8b27e753988c876b404e3d081dce",
     "inf_grenadier.glb": "7d457946a077cf770ac9644eb7101778f5b395faddca2214832fc6c9fe41a674",
     "inf_medic_squad.glb": "0afaa6c11a1dcc6f660f2fef66fc887203d2d01fe8c530b6219074ac8930761f",
@@ -114,7 +118,7 @@
     "manpad_team.glb": "e894c1b1d291a03f868974434ee7e68ea4baf55e05a617362772a672e7bcdad0",
     "militia_cell.glb": "c132addcdca9982305cda1d3e0a532fdf1884b8114d4ae2a7941790b14771dd4",
     "mortar_crew.glb": "1bd265cb5523fe7460c7a7fe968f6b53d5310fbb5ae1622591941f857b529507",
-    "mortar_team.glb": "f4693aa7ec526e13891d4aacd375ba460982cad1633b6674db539b0101dc3c67",
+    "mortar_team.glb": "99808392ace15868d6b75f10277f6611df6f8cb016c4cd9d3ad0373c009f6c48",
     "moto_rpg.glb": "23315705e6cd3c0141b1c9568575f2d1ab1358461823753cd10993840d04c1af",
     "officer_engineer.glb": "e6cff6ace6fb60957be06862fcb6ca29bc29d00bf69cfa99ffef399e647a75f4",
     "officer_fires.glb": "cbfd9ed4a3e8982343ce4b71ad5f388ed5ac363cf0bd98e5c09c2043b4e53161",
@@ -171,6 +175,6 @@
     "vfx/strike_jet.glb": "2d6e4de74c77b518475fd95743c4c6aa9389ffaa2dcb7588d040878cace5bbf0",
     "wounded_kdf.glb": "bcc0c7b5afade68168bd3f337daf1b1aef20591b07fa5ad5cf0444cac8cd647e",
     "wounded_sarim.glb": "5e5f44c44331de805d4147d844544538c0468367329ca18036c6620bc6d90c38",
-    "yahalom_squad.glb": "638538c08e629eb81d915c0e6cdd8f78ecd03bd68398d519f6428667ea891e9d"
+    "yahalom_squad.glb": "1e6783f18577dad73f415dc5f93e5dac0cebc8d711861e332b438c7534afeb52"
   }
 }

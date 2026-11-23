@@ -29,10 +29,13 @@ import { infantryTeams, rebindVertices, strayClawPieces, strayClawReport } from 
 import { handsSource } from './mesh_hand_gates';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
+/** The B7 mortar crew's pink claws, frozen (fixtures/README.txt): the shipped team has sculpted fists since the uplift. */
+const CLAW_MORTAR = fileURLToPath(new URL('./fixtures/mortar_team_crew_7dae29e2f.glb', import.meta.url));
 
-/** Teams carrying claw polygons off the hand. Measured on the bytes: demo_a and demo_b 358 cm2 each in 3 pieces on the thighs and pelvis. */
+/** Teams carrying claw polygons off the hand. Measured on the rigid Combat Engineers' bytes: demo_a and demo_b 358 cm2 each in 3 pieces on the thighs and pelvis. */
 const STRAY_CLAW_EXEMPT: Readonly<Record<string, string>> = {
-  demo_squad: 'orange claw polygons bound to the thighs and pelvis of both men: the third hand at the hip',
+  // demo_squad left 13 Nov 2026 (GH-826 unit 1: one skinned Meshy body, no claw polygons off the hand). The "third hand at
+  // the hip" is still read below, off the frozen rigid file (fixtures/README.txt), and on officer_engineer's sapper.
   officer_engineer: 'the Combat Engineer body (sap): the same orange claw polygons on the thighs and pelvis',
 };
 
@@ -54,7 +57,8 @@ const G2_BLIND: Readonly<Record<string, readonly string[]>> = {
   rpg_team: ['rpg_fire', 'rpg_load'],
   sarim_rifles: ['sar0', 'sar1', 'sar2'],
   sniper_team: ['snp_a', 'snp_b'],
-  yahalom_squad: ['yah_a', 'yah_ak', 'yah_b'],
+  // yahalom_squad left 17 Nov 2026 (GH-826 unit "Yahalom": the Combat Engineers' skinned body, its gloves retinted
+  // brown and read by tone; the kneeling twin `yah_ak` is gone). Its blind builds are read off the frozen rigid file below.
 };
 
 const teams = infantryTeams(MESHES, (d) => readdirSync(d));
@@ -84,8 +88,8 @@ describe('G2: no claw-coloured geometry off the hand', () => {
 describe('R7 (the coordinator, 9 Nov): the legacy claw tones read CLAW builds only', () => {
   // The change stands only if (a) a claw piece on a claw-hand figure still turns G2 red, and (b) what the legacy tones
   // flagged on the Meshy Rifle Squad (a non-claw figure with a glove texel) was not a claw.
-  it('(a) a claw-hand figure: mortar_team\'s pink claw (a LEGACY tone, 55 28 26) bound to the pelvis still reads red', () => {
-    const mt = teams.find(([t]) => t === 'mortar_team')![1];
+  it('(a) a claw-hand figure: the frozen B7 mortar crew\'s pink claw (a LEGACY tone, 55 28 26) bound to the pelvis still reads red', () => {
+    const mt = readGlb(CLAW_MORTAR);
     const v = strayClawPieces(rebindVertices(mt, 'mtr_crew0_forearm_L', 'mtr_crew0_pelvis', 60));
     expect(v.length).toBeGreaterThan(0);
     expect(v.every((p) => p.how === 'tone')).toBe(true);
@@ -129,8 +133,8 @@ describe('G2 can fail (constructed inputs)', () => {
     expect(v.length).toBeGreaterThan(0);
     expect(v[0]).toMatchObject({ build: 'at_fire', how: 'tone', bones: ['at_fire_thigh_L'] });
   });
-  it('the same for the crews\' pink claw (mortar_team) bound to the pelvis', () => {
-    const mt = teams.find(([t]) => t === 'mortar_team')![1];
+  it('the same for the crews\' pink claw (the frozen B7 mortar_team) bound to the pelvis', () => {
+    const mt = readGlb(CLAW_MORTAR);
     expect(strayClawPieces(mt)).toEqual([]);
     expect(strayClawPieces(rebindVertices(mt, 'mtr_crew0_forearm_L', 'mtr_crew0_pelvis', 60)).length).toBeGreaterThan(0);
   });
@@ -141,8 +145,15 @@ describe('G2 can fail (constructed inputs)', () => {
     expect(strayClawPieces(moved)).toEqual([]);
     expect(strayClawReport(moved).blind).toContain('atgm_crew0');
   });
-  it('the shipped Combat Engineer reads its thigh pieces by tone, about 358 cm2 a man', () => {
-    const demo = teams.find(([t]) => t === 'demo_squad')![1];
+  it('the rigid Yahalom Engineers (frozen) are blind to G2, all three builds; the shipped two are read, and clean', () => {
+    const rigid = readGlb(fileURLToPath(new URL('./fixtures/yahalom_squad_rigid_7dae29e2f.glb', import.meta.url)));
+    expect(strayClawReport(rigid).blind.sort()).toEqual(['yah_a', 'yah_ak', 'yah_b']);
+    const yah = teams.find(([t]) => t === 'yahalom_squad')![1];
+    expect(strayClawReport(yah).blind).toEqual([]);
+    expect(strayClawPieces(yah)).toEqual([]);
+  });
+  it('the rigid Combat Engineer (frozen) reads its thigh pieces by tone, about 358 cm2 a man', () => {
+    const demo = readGlb(fileURLToPath(new URL('./fixtures/demo_squad_rigid_422df13dd.glb', import.meta.url)));
     const v = strayClawPieces(demo).filter((s) => s.build === 'demo_a');
     expect(v.length).toBeGreaterThanOrEqual(2);
     expect(v.every((s) => s.how === 'tone')).toBe(true);

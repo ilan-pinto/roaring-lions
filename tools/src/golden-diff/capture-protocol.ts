@@ -795,6 +795,20 @@ function baseUrl(port = 5173): string {
   return `http://localhost:${port}`;
 }
 
+/** The lead's ruling of 18 Nov 2026 (PR 1586): field works are ON by default in every KDF Free play, which draws
+ *  the production dock over the canvas and spawns a demolition squad at the friendly anchor. A capture is not a
+ *  player: every free-play boot the visual gate photographs opts out with this, so its frame stays the frame it
+ *  was before that default (`packages/app/src/sandbox-help.ts`, `freePlayDefault`). A mission ignores it, so only
+ *  a sandbox scenario carries it. `free-play-opt-out.test.ts` pins every scenario URL and the URL the
+ *  menu-host register's vote opens (`screens-check.ts`'s `gotoMenuHostMission`) against the app's own boot pipeline. */
+export const CAPTURE_FREE_PLAY_OPT_OUT = 'works=0';
+
+/** A free-play path a gated capture boots, opted out of the free-play defaults (`CAPTURE_FREE_PLAY_OPT_OUT`):
+ *  the menu-scene-host register's sandbox (`screens-check.ts`). Relative, no leading slash. */
+export function captureFreePlayPath(mapId: string): string {
+  return `free-play/${mapId}?${CAPTURE_FREE_PLAY_OPT_OUT}`;
+}
+
 function sceneParam(scenario: Scenario): string {
   if (scenario.sandboxMap !== undefined && scenario.mission !== undefined) {
     throw new Error(`scenario "${scenario.id}" sets both sandboxMap and mission -- exactly one is allowed`);
@@ -805,7 +819,7 @@ function sceneParam(scenario: Scenario): string {
   // `decals=`, so this is the simpler spelling with nothing lost.
   const flags = (scenario.sandboxFlags ?? []).map((f) => `&${f}`).join('');
   if (scenario.mission !== undefined) return `mission=${scenario.mission}${flags}`;
-  if (scenario.sandboxMap !== undefined) return `sandbox=${scenario.sandboxMap}${flags}`;
+  if (scenario.sandboxMap !== undefined) return `sandbox=${scenario.sandboxMap}${flags}&${CAPTURE_FREE_PLAY_OPT_OUT}`;
   throw new Error(`scenario "${scenario.id}" sets neither sandboxMap nor mission`);
 }
 
@@ -1089,6 +1103,34 @@ export const BOOT_SETTLE_SCRIPT = `(async () => {
   for (let i = 0; i < ${BOOT_SETTLE_TAIL_FRAMES}; i++) r.frame(1, ${BOOT_SETTLE_FRAME_MS});
   return JSON.stringify({ tick: window.__lions.sim.tickCount });
 })()`;
+
+/** How long the capture waits for the insignia's distance field before it refuses. The PNG is a few tens of KiB from the page's
+ *  own origin: a healthy load lands in well under a second, so this is a bound on a hang, never a tuned band. */
+export const INSIGNIA_READY_TIMEOUT_MS = 15_000;
+
+/** The wait itself (GH-1741, the lead's ruling): run BEFORE `BOOT_SETTLE_SCRIPT`, so the settle frames draw the roundels. It reads
+ *  `__lions.insigniaReady()` (true: bound or none owed; false: the load failed) and races it against a timer. Returns
+ *  `{ ready: true | false | null }`, null meaning the timer won. The timer is cleared so the page holds nothing open. */
+export const INSIGNIA_READY_SCRIPT = `(async () => {
+  let timer;
+  const timeout = new Promise(function (res) { timer = setTimeout(function () { res(null); }, ${INSIGNIA_READY_TIMEOUT_MS}); });
+  const ready = await Promise.race([window.__lions.insigniaReady(), timeout]);
+  clearTimeout(timer);
+  return JSON.stringify({ ready: ready });
+})()`;
+
+/** Why a capture whose insignia wait returned `ready` must not be photographed, or null when it may. Never a silent capture
+ *  without the roundels: a hang and a failed load both refuse, naming the insignia. */
+export function insigniaReadyRefusal(ready: boolean | null): string | null {
+  if (ready === true) return null;
+  if (ready === false) {
+    return 'the Roaring Lion insignia distance field failed to load: the vehicle hulls would be captured without their roundels';
+  }
+  return (
+    `the Roaring Lion insignia distance field was not loaded after ${INSIGNIA_READY_TIMEOUT_MS} ms: ` +
+    'the vehicle hulls would be captured without their roundels, so the capture is refused'
+  );
+}
 
 /** Why a capture whose sim reached `tick` before its capture step must not be
  *  photographed, or null when it may: the boot freeze held only if the sim

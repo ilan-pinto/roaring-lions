@@ -1,0 +1,531 @@
+{
+  "id": "jurf_nadi_2_foothold",
+  "name": "Jurf Nadi II — The Checkpoint",
+  "town": "jurf_nadi",
+  "phase": "foothold",
+  "target_minutes": 7,
+  "time_limit_s": 840,
+  "start_layout": "assembly",
+  "start_front": "W",
+  "map": {
+    "file": "jurf_nadi",
+    "time_of_day": "day",
+    "player_start": [
+      42,
+      40
+    ]
+  },
+  "ledger": {
+    "requires": [
+      "roster.surviving_units",
+      "intel.marked_positions"
+    ],
+    "produces": [
+      "roster.surviving_units",
+      "roe.mission_ratings",
+      "campaign.completed_missions",
+      "campaign.mission_results",
+      "civ.settlements_evacuated"
+    ]
+  },
+  "briefing": "Everyone still in the quarter comes out through the checkpoint, where the order road crosses the ring. So, I expect, do some of the cells, walking out with the residents on the same road. Hold the checkpoint for four minutes, and get fourteen of the twenty-four residents through it inside five. They gather at the south end of the square, sixteen tiles up the road, so holding the crossing walks nobody out. The orchard edge west of the crossing holds two firing positions, a missile team and a mortar laid on the checkpoint. Pushes come along the ring from the west, and a belt waits at the crossing's north mouth on the residents' road. The camp has four hundred Logistics and earns while the checkpoint and the orchard edge are ours. Buy one first: the post puts three rifles under cover on the crossing, and the aid post counts a resident treated there as through. The demolition squad raises the post, and it also levels any house it halts beside. The north-west corner of the crossing has a house; the east side has none. When the cells come down among the residents, use rifles once the people are past. The Lavi's gun and the mortar are billed for every resident they reach, and five more for the quarter.",
+  "briefing_sections": [
+    {
+      "id": "situation",
+      "text": "Everyone still in the quarter comes out through the checkpoint, where the order road crosses the ring. So, I expect, do some of the cells, walking out with the residents on the same road.",
+      "image": "ui/portraits/idit_zohar.png"
+    },
+    {
+      "id": "mission",
+      "text": "Hold the checkpoint for four minutes, and get fourteen of the twenty-four residents through it inside five. They gather at the south end of the square, sixteen tiles up the road, so holding the crossing walks nobody out.",
+      "image": "ui/portraits/shai_hammai.png"
+    },
+    {
+      "id": "execution",
+      "text": "The orchard edge west of the crossing holds two firing positions, a missile team and a mortar laid on the checkpoint. Pushes come along the ring from the west, and a belt waits at the crossing's north mouth on the residents' road. The camp has four hundred Logistics and earns while the checkpoint and the orchard edge are ours. Buy one first: the post puts three rifles under cover on the crossing, and the aid post counts a resident treated there as through. The demolition squad raises the post, and it also levels any house it halts beside. The north-west corner of the crossing has a house; the east side has none."
+    },
+    {
+      "id": "notes",
+      "text": "When the cells come down among the residents, use rifles once the people are past. The Lavi's gun and the mortar are billed for every resident they reach, and five more for the quarter."
+    }
+  ],
+  "debrief": {
+    "victory": {
+      "speaker": "idit",
+      "text": "The checkpoint holds and the road through it is ours. Whatever walked out of the quarter today walked out past us."
+    },
+    "defeat": {
+      "speaker": "shai",
+      "text": "Not today. The crossing is open to anyone, and the people still in the quarter have no road out of it."
+    }
+  },
+  "starting_force": [
+    {
+      "unit": "inf_squad",
+      "count": 3,
+      "at": [
+        44.5,
+        36.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "at_team",
+      "count": 1,
+      "at": [
+        44.5,
+        38.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "mortar_team",
+      "count": 1,
+      "at": [
+        45.5,
+        38.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "mbt_lavi",
+      "count": 1,
+      "at": [
+        40.5,
+        38.5
+      ]
+    },
+    {
+      "unit": "demo_squad",
+      "count": 1,
+      "at": [
+        41.5,
+        40.5
+      ]
+    },
+    {
+      "unit": "inf_medic_squad",
+      "count": 1,
+      "at": [
+        44.5,
+        40.5
+      ]
+    },
+    {
+      "unit": "sniper_team",
+      "count": 1,
+      "at": [
+        46.5,
+        40.5
+      ]
+    }
+  ],
+  "structures": [
+    {
+      "type": "camp",
+      "at": [
+        42,
+        43
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        12,
+        38
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        16,
+        41
+      ],
+      "size": [
+        2,
+        2
+      ]
+    }
+  ],
+  "resources": {
+    "logistics_start": 400,
+    "logistics_rate_per_min": 120,
+    "income_zones": [
+      {
+        "zone": "checkpoint",
+        "rate_per_min": 28
+      },
+      {
+        "zone": "orchard_edge",
+        "rate_per_min": 20
+      }
+    ]
+  },
+  "field_works": {
+    "kdf_outpost": 1,
+    "kdf_aid_post": 1
+  },
+  "objectives": [
+    {
+      "id": "hold_the_checkpoint",
+      "type": "hold_for",
+      "primary": true,
+      "target": "checkpoint",
+      "seconds": 240,
+      "text": "Hold the checkpoint for four minutes",
+      "say": {
+        "speaker": "shai",
+        "text": "The checkpoint is ours. Everything that leaves the quarter now leaves through us."
+      }
+    },
+    {
+      "id": "residents_through",
+      "type": "evacuate_before",
+      "primary": true,
+      "target": "order_route",
+      "count": 14,
+      "seconds": 300,
+      "counts_rescued": true,
+      "text": "Get fourteen residents through the checkpoint inside five minutes",
+      "say": {
+        "speaker": "shai",
+        "text": "Fourteen through. Keep the crossing open; the rest are still on the road."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "Five minutes, and fewer than fourteen came through. Everybody else is still in the quarter, and the checkpoint is holding a road nobody is on."
+      }
+    },
+    {
+      "id": "take_the_orchard_edge",
+      "type": "capture",
+      "primary": false,
+      "target": "orchard_edge",
+      "seconds": 15,
+      "text": "Hold the orchard edge for fifteen seconds",
+      "say": {
+        "speaker": "shai",
+        "text": "The orchard edge is ours for now, and it pays while we stand in it."
+      }
+    }
+  ],
+  "roe": {
+    "enabled": true,
+    "flagged_zones": [
+      "camp_quarter"
+    ],
+    "fail_below": 55
+  },
+  "civilians": {
+    "refuge": "order_point",
+    "figures": "adults",
+    "groups": [
+      {
+        "unit": "civilians",
+        "count": 6,
+        "at": [
+          4.5,
+          21.25
+        ],
+        "group": "lane_families"
+      },
+      {
+        "unit": "civilians",
+        "count": 6,
+        "at": [
+          10.5,
+          21.25
+        ],
+        "group": "lane_families"
+      },
+      {
+        "unit": "civilians",
+        "count": 6,
+        "at": [
+          16.5,
+          21.25
+        ],
+        "group": "lane_families"
+      },
+      {
+        "unit": "civilians",
+        "count": 6,
+        "at": [
+          22.5,
+          21.25
+        ],
+        "group": "lane_families"
+      }
+    ]
+  },
+  "enemy": {
+    "faction": "ashwar",
+    "garrison": [
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          12.5,
+          38.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            12,
+            38
+          ]
+        },
+        "group": "orchard"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          16.5,
+          41.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            16,
+            41
+          ]
+        },
+        "group": "orchard"
+      },
+      {
+        "unit": "atgm_cell",
+        "count": 1,
+        "at": [
+          18.5,
+          38.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 10
+        },
+        "tag": "jn_orchard_atgm",
+        "group": "orchard"
+      },
+      {
+        "unit": "mortar_crew",
+        "count": 1,
+        "at": [
+          19.5,
+          40.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "jn_orchard_mortar",
+        "group": "orchard_mortar"
+      },
+      {
+        "unit": "charge_squad",
+        "count": 1,
+        "at": [
+          31.5,
+          30.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 3
+        },
+        "tag": "jn_belt_road"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 2,
+        "at": [
+          26.5,
+          28.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "lanes"
+      }
+    ],
+    "waves": [
+      {
+        "at_seconds": 120,
+        "to": "checkpoint_point",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "ring_west",
+            "group": "push_1"
+          },
+          {
+            "unit": "rpg_team",
+            "count": 1,
+            "from": "ring_west",
+            "group": "push_1"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "First push, along the ring from the west: rifles and a rocket team. It wants the checkpoint, not the road."
+        }
+      },
+      {
+        "at_seconds": 210,
+        "to": "checkpoint_point",
+        "units": [
+          {
+            "unit": "technical",
+            "count": 1,
+            "from": "ring_west",
+            "group": "push_2"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "A technical on the ring from the west. Whatever holds the crossing has to answer it, and the camp is behind the crossing."
+        }
+      },
+      {
+        "at_seconds": 330,
+        "to": "checkpoint_point",
+        "units": [
+          {
+            "unit": "moto_rpg",
+            "count": 2,
+            "from": "ring_west",
+            "group": "push_3"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Two riders with rockets, fast along the ring. They are the last push I can see."
+        }
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "jn2_residents_gather",
+      "label": "Residents are gathering in the square",
+      "on": {
+        "kind": "timer_s",
+        "value": 2
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "lane_families",
+        "to": "lane_muster"
+      }
+    },
+    {
+      "id": "jn2_lanes_move",
+      "label": "The lanes are moving on the checkpoint",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "checkpoint"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "lanes",
+        "to": "checkpoint_point"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The two cells in the lane north of the crossing are coming down on it. They were waiting for somebody to stand there."
+      }
+    },
+    {
+      "id": "jn2_cells_with_residents",
+      "label": "Two cells are walking out with the residents",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "muster_yard"
+      },
+      "do": {
+        "kind": "spawn",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "at": [
+              22.5,
+              28.5
+            ],
+            "stance": {
+              "kind": "patrol",
+              "waypoints": [
+                [
+                  23.5,
+                  28.5
+                ],
+                [
+                  29.5,
+                  31.5
+                ]
+              ]
+            },
+            "tag": "jn_cells",
+            "group": "infiltrators"
+          }
+        ]
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "Two cells out of the lane houses, on the residents' road toward the checkpoint, with the people on it between them and us. They are cells I named in the quarter."
+      }
+    },
+    {
+      "id": "jn2_orchard_meets",
+      "label": "The orchard edge is coming out to meet you",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "orchard_edge"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "orchard",
+        "to": "orchard_point"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The orchard edge is coming out of the trees at you, the missile team with it. The mortar stays where it is."
+      }
+    },
+    {
+      "id": "jn2_orchard_falls_back",
+      "label": "The orchard edge is falling back west",
+      "on": {
+        "kind": "casualties_pct",
+        "value": 50
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "orchard",
+        "to": "orchard_rear"
+      }
+    },
+    {
+      "id": "jn2_mortar_laid",
+      "label": "The orchard mortar is firing",
+      "on": {
+        "kind": "group_fired",
+        "group": "orchard_mortar"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The tube on the orchard edge has started. The gaps between its rounds are the time to move people through."
+      }
+    }
+  ]
+}

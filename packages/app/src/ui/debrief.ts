@@ -24,6 +24,7 @@ import { footBack, footLink, screenFoot } from './foot';
 import { panel } from './panel';
 import { mountEndPanel } from './end-panel';
 import { focusTrap } from './focus-trap';
+import { scrollerFocusable } from './scroll-focus';
 import { tierName } from './grade-copy';
 import { markSvg } from './mark';
 import { unitIcon } from './portrait';
@@ -88,6 +89,8 @@ export interface DebriefOptions {
   /** The rating prompt (GH-464), mounted in the foot above the nav. Built and
    *  disposed by the caller; this only places it. */
   prompt?: HTMLElement;
+  /** GH-1394 (D11): a defeat's one line suggesting Easier, already worded (`ui/posture-ui.ts` decides whether). Words only. */
+  suggestion?: string;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -197,6 +200,7 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
     verdict.appendChild(why);
   }
   b.appendChild(verdict);
+  if (!won && o.suggestion) b.appendChild(el('p', 'rl-aar__suggest', o.suggestion));
 
   // --- the ladder (a win) ---------------------------------------------------
   if (r.ladder.length > 0) {
@@ -205,6 +209,12 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
       const li = el('li', `rl-aar__rung rl-aar__rung--${rung.met ? 'met' : 'missed'}`);
       li.dataset.stars = String(rung.stars);
       li.append(el('span', 'rl-aar__rung-stars', '★'.repeat(rung.stars)), el('span', 'rl-aar__rung-text', rung.text));
+      ladder.appendChild(li);
+    }
+    // GH-1395 slice 2: the challenge, after the stars, with the coin mark rather than a star (D2).
+    if (r.challenge) {
+      const li = el('li', `rl-aar__rung rl-aar__rung--challenge rl-aar__rung--${r.challenge.met ? 'met' : 'missed'}`);
+      li.append(el('span', 'rl-aar__rung-coin'), el('span', 'rl-aar__rung-text', r.challenge.text));
       ladder.appendChild(li);
     }
     b.appendChild(ladder);
@@ -345,6 +355,9 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
   // it marked the end screen's next-mission link.
   markConfirm(primary);
   mountEndPanel(host, p, nav, primary, o.prompt);
+  // KS-14 (GH-1408): on a short window the body scrolls and the action row is outside it, so a keyboard could not read the end
+  // of the report. The body takes a tab stop only while it overflows.
+  const releaseScroller = scrollerFocusable(b, t('debrief.scrollRegion'));
   // Keyboard walk (polish/keyboard-and-saves): the backdrop hides the live
   // HUD, but Tab still walked out onto its strip -- leave, pause, the speed
   // chips -- invisible and live. One trap, released with the report.
@@ -352,6 +365,7 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
   return () => {
     unsubscribeCoins?.();
     releaseTrap();
+    releaseScroller();
     p.el.remove();
     backdrop.remove();
   };

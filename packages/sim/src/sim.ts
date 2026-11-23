@@ -68,10 +68,15 @@ import {
   AFFECTS_VEHICLE,
   AFFECTS_PASSENGERS,
   areaEffectsFromJson,
+  GATE_CLOSED,
+  GATE_OPENING,
+  GATE_OPEN,
+  GATE_CLOSING,
   type AreaEffect,
   type AreaEffectJson,
   type StructureAid,
   type StructureAura,
+  type StructureGate,
   type StructureType,
   type StructureTypeJson,
 } from './structures';
@@ -1375,6 +1380,19 @@ function withIds<T extends { ids: number[] }>(cmd: T, ids: number[]): T {
 
 export type ContactLevel = 'suspected' | 'identified' | 'lost';
 export type FacingArc = 'front' | 'side' | 'rear';
+/**
+ * GH-1380: how a unit died, on its `destroyed` event. Read by the app's kill-cause line; nothing in the sim reads it back, and no event is
+ * folded into `hash()`, so it moves no byte of state.
+ *  - `direct`: the round, beam or kamikaze strike that named it (`weaponId` set);
+ *  - `splash`: inside a blast radius (`weaponId` set when a weapon made the blast; a placed charge has none);
+ *  - `strike`: a called fire-support strike (`by` is the caller; no weapon);
+ *  - `bleed`: a down wounded's bleed ran out (`by` is who downed him);
+ *  - `collapse`: a building or a tunnel came down with it inside;
+ *  - `carrier`: it went down with its carrier (an air carrier shot down, or a rider's bail-out injuries);
+ *  - `spent`: a munition spent itself on its target (a kamikaze's strike, a swarm's last dive);
+ *  - `other`: a dev or test kill (`debugKill`).
+ */
+export type DeathCause = 'direct' | 'splash' | 'strike' | 'bleed' | 'collapse' | 'carrier' | 'spent' | 'other';
 export type ComponentResult =
   | 'crew_shaken'
   | 'mobility_kill'
@@ -1475,6 +1493,10 @@ export type SimEvent =
   | { kind: 'revealed'; tick: number; side: number; count: number }
   | { kind: 'structureHit'; tick: number; structure: number; by: number; damage: Fx; hpLeft: Fx }
   | { kind: 'structureDestroyed'; tick: number; structure: number; by: number }
+  /** GH-1438 E1: gate `structure` finished swinging open: its tiles are passable from this tick. */
+  | { kind: 'gateOpened'; tick: number; structure: number }
+  /** GH-1438 E1: gate `structure` finished swinging shut: its tiles are blocked from this tick. */
+  | { kind: 'gateClosed'; tick: number; structure: number }
   | { kind: 'garrison'; tick: number; entity: number; structure: number; entered: boolean }
   | { kind: 'transport'; tick: number; entity: number; carrier: number; loaded: boolean }
   | { kind: 'ventOpened'; tick: number; tunnel: number }
@@ -1503,7 +1525,9 @@ export type SimEvent =
   | { kind: 'rallied'; tick: number; entity: number }
   | { kind: 'pinned'; tick: number; entity: number }
   | { kind: 'unpinned'; tick: number; entity: number }
-  | { kind: 'destroyed'; tick: number; entity: number; by: number }
+  /** `cause` and `weaponId` (GH-1380) say how: the sim always sets `cause`, and `weaponId` whenever a weapon dealt the killing damage.
+   *  Optional in the type only so a hand-built event stays legal. Never read by the sim, never hashed. */
+  | { kind: 'destroyed'; tick: number; entity: number; by: number; cause?: DeathCause; weaponId?: string }
   /** GH-707: a man fell wounded. `entity` is the wounded (a new `wounded`-role unit, or the
    *  unit itself when it went down in place); `parent` the squad he fell from, -1 in place or
    *  for the squad's last man (ruling 5); `by` who downed him, -1 for nobody. */
@@ -1573,7 +1597,7 @@ export type SimEvent =
  */
 export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
-  'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'garrison',
+  'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'gateOpened', 'gateClosed', 'garrison',
   'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
   'fieldFixed', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
@@ -2238,6 +2262,27 @@ export class Sim {
    *  columns only while set (the deferred fold, field works' D1 shape), so no world without a
    *  placed-charge type moves any pin. */
   private placedLive = false;
+  /** GH-1438 E1: the gate's state, one of GATE_CLOSED, GATE_OPENING, GATE_OPEN, GATE_CLOSING (0 for every
+   *  structure that is not a gate, which is CLOSED and never read). Hashed behind `gateLive`. */
+  private readonly stGateState: Uint8Array;
+  /** GH-1438 E1: ticks left on the swing under way (OPENING or CLOSING), 0 otherwise. Hashed behind `gateLive`. */
+  private readonly stGateTimer: Int32Array;
+  /** GH-1438 E1: hold-open ticks left since the last opening unit was near. Hashed behind `gateLive`. */
+  private readonly stGateHold: Int32Array;
+  /** GH-1438 E1: true once a structure of a type with a `gate` block is raised (not when the type is
+   *  registered: every world registers the whole catalogue). hash() folds the three gate columns only while
+   *  set (the deferred fold, field works' D1 shape), and `stepGates` returns at once while it is false, so a
+   *  world with no gate runs exactly the code it ran before and moves no pin. Never cleared. */
+  private gateLive = false;
+  /** GH-1438 E6: 1 for an entity whose placement is marked `fires_on_civilians` (`setCivFire`, from the mission
+   *  runtime's `spawnPlacement` only). Such a shooter, with no target of the fighting sides in reach, takes the nearest
+   *  identified, standing civilian (side 2) instead (`selectTarget`'s second scan). 0 for everyone else. Hashed behind
+   *  `civFireLive`. Never cleared: the flag is the placement's, for the entity's life. */
+  private readonly civFire: Uint8Array;
+  /** GH-1438 E6: true once one entity is flagged (`setCivFire`). hash() folds `civFire` only while set (the deferred
+   *  fold), and the second scan never runs while it is false, so a world with no flagged placement runs exactly the
+   *  code it ran before and moves no pin. Never cleared. */
+  private civFireLive = false;
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -2514,6 +2559,11 @@ export class Sim {
     readonly known: Uint8Array;
     /** Field works: construction progress, ONE when complete. */
     readonly progress: Int32Array;
+    /** GH-1438 E1: a gate's state (GATE_CLOSED 0, GATE_OPENING 1, GATE_OPEN 2, GATE_CLOSING 3); 0 for
+     *  anything that is not a gate. The renderer animates the swing from this and `gateTimer`. */
+    readonly gate: Uint8Array;
+    /** GH-1438 E1: ticks left on a gate's swing under way, 0 when it is not swinging. */
+    readonly gateTimer: Int32Array;
   };
 
   /** Read-only view of the field-works construction-site table (#277). */
@@ -2631,6 +2681,7 @@ export class Sim {
     this.woundParent = new Int32Array(n).fill(-1);
     this.woundBy = new Int32Array(n).fill(-1);
     this.woundState = new Uint8Array(n);
+    this.civFire = new Uint8Array(n);
     this.bleedTicks = new Int32Array(n);
     this.woundTimer = new Int32Array(n);
     this.medState = new Uint8Array(n);
@@ -2725,6 +2776,9 @@ export class Sim {
     this.stOccupants = new Uint8Array(sc);
     this.stChargeTicks = new Int32Array(sc);
     this.stChargeBy = new Int32Array(sc).fill(-1);
+    this.stGateState = new Uint8Array(sc);
+    this.stGateTimer = new Int32Array(sc);
+    this.stGateHold = new Int32Array(sc);
     this.stOwner = new Int8Array(sc).fill(-1);
     this.stKnown = new Uint8Array(2 * sc);
     this.stProgress = new Int32Array(sc);
@@ -2863,6 +2917,8 @@ export class Sim {
       owner: this.stOwner,
       known: this.stKnown,
       progress: this.stProgress,
+      gate: this.stGateState,
+      gateTimer: this.stGateTimer,
     };
     this.works = {
       alive: this.siteAlive,
@@ -3188,6 +3244,11 @@ export class Sim {
       this.stMaxHp[id] = fx.mul(type.hpPerTile, fx.fromInt(tiles.length));
       this.stHp[id] = this.stMaxHp[id];
       this.stOccupants[id] = 0;
+      // GH-1438 E1: a gate is raised shut, its tiles blocked above like any structure's.
+      this.stGateState[id] = GATE_CLOSED;
+      this.stGateTimer[id] = 0;
+      this.stGateHold[id] = 0;
+      if (type.gate !== null) this.gateLive = true;
       // Centroid of the footprint, tile centres.
       this.stCx[id] = fx.add(fx.div(fx.fromInt(sumX), fx.fromInt(tiles.length)), HALF);
       this.stCy[id] = fx.add(fx.div(fx.fromInt(sumY), fx.fromInt(tiles.length)), HALF);
@@ -3268,6 +3329,146 @@ export class Sim {
       if (!flipped) this.abortFlips();
     }
     this.recomputeFields('opened');
+  }
+
+  /**
+   * GH-1438 E1: the compound gates, once a tick, directly after the commands (docs/campaign/civilian-drama.md
+   * section 2.3). Nothing while no gate has been raised (`gateLive`). Gates are visited in ascending structure
+   * id and units in ascending entity id; there is no draw. For each living gate:
+   *   1. near: a unit of side `opensFor` within the radius (`gateNear`);
+   *   2. hold: reset to `holdTicks` while near, else counted down; it wants to be open while near or held;
+   *   3. the swing: CLOSED goes OPENING when it wants to be open. OPENING counts its timer down and at 0 opens
+   *      (the tiles unblock, the fields are repaired, `gateOpened`); it always completes. OPEN goes CLOSING when
+   *      it no longer wants to be open and nothing stands in it (`gateOccupied`). CLOSING goes back to OPEN when
+   *      it wants to be open again, holds while anything stands in it, and otherwise counts down and at 0 shuts
+   *      (the tiles block, the fields are repaired, `gateClosed`). The tiles stay passable all the way through
+   *      CLOSING, so nothing can be shut inside one.
+   * A destroyed gate is `stAlive` 0 and skipped: `destroyStructure` has already unblocked it for good.
+   */
+  private stepGates(): void {
+    if (!this.gateLive) return;
+    for (let g = 0; g < this.structureCount_; g++) {
+      if (this.stAlive[g] === 0) continue;
+      const gate = this.structureTypes[this.stTypeIdx[g]].gate;
+      if (gate === null) continue;
+      const near = this.gateNear(g, gate);
+      let hold = this.stGateHold[g];
+      if (near) hold = gate.holdTicks;
+      else if (hold > 0) hold--;
+      this.stGateHold[g] = hold;
+      const wantOpen = near || hold > 0;
+      const state = this.stGateState[g];
+      if (state === GATE_CLOSED) {
+        if (wantOpen) {
+          this.stGateState[g] = GATE_OPENING;
+          this.stGateTimer[g] = gate.swingTicks;
+        }
+      } else if (state === GATE_OPENING) {
+        const left = this.stGateTimer[g] - 1;
+        this.stGateTimer[g] = left > 0 ? left : 0;
+        if (left <= 0) {
+          this.stGateState[g] = GATE_OPEN;
+          this.flipGate(g, 0);
+          this.pendingEvents.push({ kind: 'gateOpened', tick: this.tickCount, structure: g });
+        }
+      } else if (state === GATE_OPEN) {
+        if (!wantOpen && !this.gateOccupied(g)) {
+          this.stGateState[g] = GATE_CLOSING;
+          this.stGateTimer[g] = gate.swingTicks;
+        }
+      } else if (wantOpen) {
+        // CLOSING, and wanted again: back to OPEN at once (the tiles never shut). The renderer reverses the swing.
+        this.stGateState[g] = GATE_OPEN;
+        this.stGateTimer[g] = 0;
+      } else if (!this.gateOccupied(g)) {
+        const left = this.stGateTimer[g] - 1;
+        this.stGateTimer[g] = left > 0 ? left : 0;
+        if (left <= 0) {
+          this.stGateState[g] = GATE_CLOSED;
+          this.flipGate(g, 1);
+          this.pendingEvents.push({ kind: 'gateClosed', tick: this.tickCount, structure: g });
+        }
+      }
+    }
+  }
+
+  /**
+   * GH-1438 E1: is a unit that opens gate `g` near it? A living unit of side `opensFor` that is on the surface
+   * (`tunnelIn` < 0), not carried (the carrier itself counts), not garrisoned (a man at a window is not at the
+   * gate), not an aircraft by type (one overhead opens nothing, as with GH-279 ruling a; a landed one neither),
+   * and not down (`isDown`, the rule `livingIn` uses), within the radius of the gate's centroid:
+   * `((dx >> 8)^2 + (dy >> 8)^2) <= radiusSq`, the Q8.8 squared form of `civilians.ts`'s shepherd test. Integer
+   * throughout; the per-axis reject keeps every product below 2^31 on any map size.
+   */
+  private gateNear(g: number, gate: StructureGate): boolean {
+    const cx = this.stCx[g];
+    const cy = this.stCy[g];
+    const r = gate.radiusQ8;
+    const side = gate.opensFor;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0 || this.side[i] !== side) continue;
+      if (this.tunnelIn[i] >= 0 || this.carriedBy[i] >= 0 || this.garrisonedIn[i] >= 0) continue;
+      if (this.unitTypes[this.typeIdx[i]].isAir) continue;
+      if (this.woundLive && this.horsDeCombat(i)) continue;
+      const dx = fx.sub(this.posX[i], cx) >> 8;
+      if (dx > r || dx < -r) continue;
+      const dy = fx.sub(this.posY[i], cy) >> 8;
+      if (dy > r || dy < -r) continue;
+      if (dx * dx + dy * dy <= gate.radiusSq) return true;
+    }
+    return false;
+  }
+
+  /**
+   * GH-1438 E1: does anything stand in gate `g`? Any living entity of ANY side -- a soldier, an enemy, a
+   * civilian, a man down -- whose position tile is one of the gate's tiles, unless it is not on that ground:
+   * buried, carried, garrisoned, or an aircraft in the air (one settling onto the tile is not airborne, and does
+   * stand there). The position tile only: a hull overlapping the gate from the next tile does not hold it (the
+   * sim has no vehicle footprint). Not `stOccupants`, which is a garrison count.
+   */
+  private gateOccupied(g: number): boolean {
+    const w = this.width;
+    const minX = this.stMinX[g];
+    const minY = this.stMinY[g];
+    const maxX = this.stMaxX[g];
+    const maxY = this.stMaxY[g];
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0) continue;
+      const tx = this.posX[i] >> 16;
+      const ty = this.posY[i] >> 16;
+      if (tx < minX || tx > maxX || ty < minY || ty > maxY) continue;
+      if (this.structureOfTile[ty * w + tx] !== g) continue;
+      if (this.tunnelIn[i] >= 0 || this.carriedBy[i] >= 0 || this.garrisonedIn[i] >= 0 || this.isAirborne(i)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * GH-1438 E1: block (`to` 1) or unblock (`to` 0) every tile of gate `g`, in one flip window, and repair the
+   * cached fields: the path `addStructure` (`closed`) and `removeStructure` (`opened`) take. `structureOfTile`
+   * keeps naming the gate either way: an open gate is still a structure that can be shot and brought down.
+   */
+  private flipGate(g: number, to: 0 | 1): void {
+    const tiles = this.stTiles[g];
+    this.beginFlips(tiles.length);
+    let flipped = false;
+    try {
+      for (let k = 0; k < tiles.length; k++) {
+        const t = tiles[k];
+        const footWas = this.blocked[t];
+        const vehWas = this.blockedVehicleMask[t];
+        this.blocked[t] = to;
+        // A boulder under the same tile does not stop being a boulder.
+        this.syncVehicleTile(t);
+        this.noteFlip(t, footWas, vehWas);
+      }
+      flipped = true;
+    } finally {
+      // A throw inside the window must not leave `flipDepth` raised for the rest of the process.
+      if (!flipped) this.abortFlips();
+    }
+    this.recomputeFields(to === 0 ? 'opened' : 'closed');
   }
 
   /**
@@ -4622,9 +4823,28 @@ export class Sim {
     this.posY[id] = y;
   }
 
+  /**
+   * GH-1438 E6 (the lead's ruling D18, Option A, 18 Nov 2026): mark `id` as a shooter that fires on civilians when it has
+   * no target of the fighting sides in reach. Called by `MissionRuntime.spawnPlacement` for a side-1 placement marked
+   * `fires_on_civilians`, and by nothing else: it is authored content, never a command, so no `Command` carries it and
+   * no versus room can send it. Refuses a dead or a non-enemy entity (the schema and validate:data refuse the field on a
+   * player or civilian placement; this is the same rule where the column is written).
+   */
+  setCivFire(id: number): void {
+    if (id < 0 || id >= this.count || this.alive[id] === 0) throw new Error(`setCivFire: ${id} is not a living entity`);
+    if (this.side[id] !== 1) throw new Error(`setCivFire: ${id} is side ${this.side[id]}; only side 1 fires on civilians`);
+    this.civFire[id] = 1;
+    this.civFireLive = true;
+  }
+
+  /** GH-1438 E6: whether `id` is flagged to fire on civilians (`setCivFire`). Read-only. */
+  firesOnCivilians(id: number): boolean {
+    return this.civFire[id] === 1;
+  }
+
   /** Dev/test hook: remove a unit as if destroyed (sandbox tooling). */
   debugKill(id: number): void {
-    if (this.alive[id] === 1) this.destroy(id, -1);
+    if (this.alive[id] === 1) this.destroy(id, -1, 'other', '');
   }
 
   /** Dev/test hook: disable a unit's firepower as if its weapons were
@@ -4640,7 +4860,7 @@ export class Sim {
 
   /** Detonate a bare splash at a point. Tests and the sandbox only. */
   debugSplash(x: Fx, y: Fx, radius: Fx, dmg: Fx, supp: Fx, by: number, exclude: number): void {
-    this.splashDirect(x, y, radius, dmg, supp, by, exclude);
+    this.splashDirect(x, y, radius, dmg, supp, by, exclude, '');
   }
 
   /** Advance exactly one 20 Hz tick. Returns the events it produced. */
@@ -4655,6 +4875,9 @@ export class Sim {
       this.resnapBlockedGoals();
     }
     this.applyCommands();
+    // GH-1438 E1: directly after the commands and before anything reads `blocked` (digging, detection, movement,
+    // the fields), so passability is fixed for the whole tick.
+    this.stepGates();
     this.stepDigging();
     this.stepDetection();
     this.stepSurfacing();
@@ -8019,11 +8242,15 @@ export class Sim {
    * the scan ranks an unhurtable target as a last resort rather than
    * excluding it, and the focus paths add `weaponHurts` themselves.
    */
-  private engageable(shooter: number, w: WeaponStats, t: number): boolean {
+  private engageable(shooter: number, w: WeaponStats, t: number, civilians = false): boolean {
     const sSide = this.side[shooter];
     // Civilians (side 2) are never targets — collateral comes from
-    // ordnance, not aimpoints. That asymmetry is what ROE scores.
-    if (this.alive[t] === 0 || this.side[t] === sSide || this.side[t] > 1) return false;
+    // ordnance, not aimpoints. That asymmetry is what ROE scores. The one
+    // exception (GH-1438 E6) is `selectTarget`'s second scan for a shooter
+    // flagged `fires_on_civilians`, which passes `civilians` and asks about
+    // side 2 alone; every other caller asks about the fighting sides only.
+    if (this.alive[t] === 0 || this.side[t] === sSide) return false;
+    if (civilians ? this.side[t] !== 2 : this.side[t] > 1) return false;
     // GH-707: a wounded man is hors de combat -- nobody picks him (splash still finds him).
     if (this.woundLive && this.horsDeCombat(t)) return false;
     // Men inside a building cannot be shot at: the building is in the way,
@@ -8119,6 +8346,19 @@ export class Sim {
         best = t;
         bestHurts = hurts;
         bestDistSq = rank;
+      }
+    }
+    // GH-1438 E6: nothing of the fighting sides in reach, and this shooter's placement fires on civilians: the nearest
+    // identified, standing civilian this weapon may engage (`engageable`'s whole filter, side 2 instead of the enemy: a
+    // man down is hors de combat and never picked, so the fallen lie still). Ascending ids, nearest first, ties to the
+    // lower id. No draw: the shot resolves through the same per-entity stream as any other.
+    if (best === -1 && this.civFireLive && this.civFire[shooter] === 1) {
+      for (let t = 0; t < this.count; t++) {
+        if (!this.engageable(shooter, w, t, true)) continue;
+        if (best === -1 || this.engageDSq < bestDistSq) {
+          best = t;
+          bestDistSq = this.engageDSq;
+        }
       }
     }
     return best;
@@ -8884,7 +9124,9 @@ export class Sim {
 
     this.cooldown[shooter * 2 + slot] = w.ticksBetweenShots;
     this.lastFired[shooter] = this.tickCount;
-    if (this.fmLive) this.fmPend(shooter, tx, ty); // GH-859 P1b: a member that opens fire reports contact at its target (selectTarget is hostile-only, so every shot is at an enemy)
+    // GH-859 P1b: a member that opens fire reports contact at its target. selectTarget is hostile-only but for one case,
+    // GH-1438 E6's flagged shooter firing on a civilian (side 2): that is no contact, so it is kept out by the side test.
+    if (this.fmLive && this.side[target] <= 1) this.fmPend(shooter, tx, ty);
     // A shot is definitely being taken. Meter the surfacing burst — only a
     // unit up from a route has one; an ordinary surface unit never carries
     // volley bookkeeping.
@@ -8979,7 +9221,10 @@ export class Sim {
     this.beamTgt[k] = target;
     this.beamAt[k] = now;
     this.lastFired[shooter] = now; // a beam is a firing signature like any shot
-    if (this.fmLive) this.fmPend(shooter, this.posX[target], this.posY[target]); // GH-859 P1b: a beam never reaches fireAt (its target is chosen by selectTarget: hostile-only)
+    // GH-859 P1b: a beam never reaches fireAt, so it reports its own contact. Its target comes from selectTarget, which is
+    // hostile-only but for GH-1438 E6's flagged side-1 shooter, who may pick a civilian (side 2). Unlike fireAt's, this
+    // call has no side test: a flagged shooter's beam on a civilian would report contact. No shipped beam is flagged.
+    if (this.fmLive) this.fmPend(shooter, this.posX[target], this.posY[target]);
     this.beamHeat[k]++;
     if (++this.beamDwell[k] >= b.dwellTicks) {
       this.beamDwell[k] = 0;
@@ -9007,7 +9252,7 @@ export class Sim {
       kind: 'beam', tick: this.tickCount, shooter, target, weaponId: w.id, phase: 'struck', until: 0,
     });
     if (this.unitTypes[this.typeIdx[target]].isSoft) {
-      this.applyDamage(target, w.damage, shooter);
+      this.applyDamage(target, w.damage, shooter, 'direct', w.id);
       return;
     }
     const armor = this.presentedArmor(target, ox, oy, w.cls);
@@ -9021,7 +9266,7 @@ export class Sim {
       return;
     }
     // GH-560 (S-1): a beam penetration costs what a gun penetration costs (penetrationHpCost).
-    this.applyDamage(target, penetrationHpCost(this.unitTypes[this.typeIdx[target]].hp, w.damage, overmatchShift(z)), shooter);
+    this.applyDamage(target, penetrationHpCost(this.unitTypes[this.typeIdx[target]].hp, w.damage, overmatchShift(z)), shooter, 'direct', w.id);
     if (this.alive[target] === 1) this.rollComponent(target, shooter, z);
   }
 
@@ -9163,8 +9408,8 @@ export class Sim {
         if (dSq > splashSq) continue;
         const falloff = fx.sub(ONE, fx.div(fx.sqrt(dSq), p.splash));
         const stSwarm = this.unitTypes[this.typeIdx[i]].swarm;
-        if (stSwarm !== null) this.swarmSplash(i, stSwarm, p.splash, p.damage, s.by); // E6: a called strike is a splash
-        else this.applyDamage(i, fx.mul(p.damage, falloff), s.by);
+        if (stSwarm !== null) this.swarmSplash(i, stSwarm, p.splash, p.damage, s.by, 'strike', ''); // E6: a called strike is a splash
+        else this.applyDamage(i, fx.mul(p.damage, falloff), s.by, 'strike', '');
         this.applySuppression(
           i,
           fx.mul(p.suppression, falloff),
@@ -9292,7 +9537,7 @@ export class Sim {
         this.prOriginY[pr],
         w.coverIgnore,
       );
-      this.applyDamage(target, this.prDamage[pr], shooter);
+      this.applyDamage(target, this.prDamage[pr], shooter, 'direct', w.id);
       if (this.prSplash[pr] > 0) this.splashAt(pr, this.posX[target], this.posY[target], target);
       return;
     }
@@ -9349,7 +9594,7 @@ export class Sim {
 
     // GH-560 (lead ruling 1, 27 Oct): HP alone ends a vehicle, so a penetration of a hard hull costs
     // at least a third of its bar (penetrationHpCost). The weapon's own damage still counts when it is more.
-    this.applyDamage(target, penetrationHpCost(tType.hp, this.prDamage[pr], overmatchShift(z)), shooter);
+    this.applyDamage(target, penetrationHpCost(tType.hp, this.prDamage[pr], overmatchShift(z)), shooter, 'direct', w.id);
     if (this.alive[target] === 1) this.rollComponent(target, shooter, z);
   }
 
@@ -9487,7 +9732,7 @@ export class Sim {
       const x = fx.add(cx, fx.mul(fx.cos(ang), rad));
       const y = fx.add(cy, fx.mul(fx.sin(ang), rad));
       this.pendingEvents.push({ kind: 'submunition', tick: this.tickCount, by: shooter, weaponId, x, y, index: k, count: sub.count });
-      this.splashDirect(x, y, sub.splash, sub.damage, sub.supp, shooter, -1);
+      this.splashDirect(x, y, sub.splash, sub.damage, sub.supp, shooter, -1, weaponId);
     }
   }
 
@@ -9497,6 +9742,7 @@ export class Sim {
     const dmg = this.prDamage[pr];
     const shooter = this.prShooter[pr];
     const coverIgnore = this.weaponOf(pr).coverIgnore;
+    const weaponId = this.weaponOf(pr).id;
     // `count` read once: a man this blast wounds (GH-707) is not hit by it again.
     const n = this.count;
     for (let i = 0; i < n; i++) {
@@ -9509,9 +9755,9 @@ export class Sim {
       const iType = this.unitTypes[this.typeIdx[i]];
       if (iType.swarm !== null) {
         // E6: a diver is not hurt by its own bomblet (it has already paid with the member).
-        if (i !== shooter) this.swarmSplash(i, iType.swarm, splash, dmg, shooter);
+        if (i !== shooter) this.swarmSplash(i, iType.swarm, splash, dmg, shooter, 'splash', weaponId);
       } else if (iType.isSoft) {
-        this.applyDamage(i, scaled, shooter);
+        this.applyDamage(i, scaled, shooter, 'splash', weaponId);
       }
       this.applySuppression(
         i,
@@ -9525,8 +9771,9 @@ export class Sim {
     }
   }
 
-  /** Splash from something that detonated in place rather than in flight. */
-  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number): void {
+  /** Splash from something that detonated in place rather than in flight. `weaponId` is the weapon that made the blast, '' for none
+   *  (a placed charge, a tunnel coming down); it reaches only a `destroyed` event (GH-1380). */
+  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string): void {
     const splashSq = fx.mul(splash, splash);
     // The source: whoever set it off, where they stand -- or, with nobody to
     // credit, the blast point itself.
@@ -9542,8 +9789,8 @@ export class Sim {
       if (dSq > splashSq) continue;
       const falloff = fx.sub(ONE, fx.div(fx.sqrt(dSq), splash));
       const iType = this.unitTypes[this.typeIdx[i]];
-      if (iType.swarm !== null) this.swarmSplash(i, iType.swarm, splash, dmg, by);
-      else if (iType.isSoft) this.applyDamage(i, fx.mul(dmg, falloff), by);
+      if (iType.swarm !== null) this.swarmSplash(i, iType.swarm, splash, dmg, by, 'splash', weaponId);
+      else if (iType.isSoft) this.applyDamage(i, fx.mul(dmg, falloff), by, 'splash', weaponId);
       this.applySuppression(i, fx.mul(supp, BOUNCE_SUPP_MULT), true, srcSide, srcX, srcY);
     }
   }
@@ -9568,7 +9815,7 @@ export class Sim {
    * A blast that deals no damage removes none. Hp drops to the new member boundary; none left
    * and the swarm is gone.
    */
-  private swarmSplash(target: number, sw: SwarmStats, splash: Fx, dmg: Fx, by: number): void {
+  private swarmSplash(target: number, sw: SwarmStats, splash: Fx, dmg: Fx, by: number, how: DeathCause, weaponId: string): void {
     if (dmg <= 0 || this.alive[target] === 0) return;
     if (this.garrisonedIn[target] >= 0 || this.carriedBy[target] >= 0 || this.tunnelIn[target] >= 0) return;
     const live = this.swarmLive(target, sw);
@@ -9579,7 +9826,7 @@ export class Sim {
     this.lastDamagedTick[target] = this.tickCount;
     if (left <= 0) {
       this.hp[target] = 0;
-      this.destroy(target, by);
+      this.destroy(target, by, how, weaponId);
       return;
     }
     const cap = left * sw.memberHp;
@@ -9599,7 +9846,7 @@ export class Sim {
     const left = live - 1;
     if (left <= 0) {
       this.hp[shooter] = 0;
-      this.destroy(shooter, -1);
+      this.destroy(shooter, -1, 'spent', w.id);
       return;
     }
     const cap = left * sw.memberHp;
@@ -9607,7 +9854,8 @@ export class Sim {
     this.cooldown[shooter * 2 + slot] = ((w.ticksBetweenShots * sw.count + live - 1) / live) | 0; // x count / live: 1 at full strength
   }
 
-  private applyDamage(target: number, dmg: Fx, by: number): void {
+  /** `how` and `weaponId` say what dealt it; they reach only the `destroyed` event if this kills (GH-1380). */
+  private applyDamage(target: number, dmg: Fx, by: number, how: DeathCause, weaponId: string): void {
     if (dmg <= 0 || this.alive[target] === 0) return;
     // Inside a building or a vehicle, the hull takes it. Kill that first.
     // Underground there is no hull to kill: the earth itself is the armour,
@@ -9622,7 +9870,7 @@ export class Sim {
       const left = fx.sub(this.hp[target], dmg);
       this.hp[target] = left < floor ? floor : left;
       this.lastDamagedTick[target] = this.tickCount;
-      if (this.hp[target] <= 0) this.destroy(target, by);
+      if (this.hp[target] <= 0) this.destroy(target, by, how, weaponId);
       return;
     }
     this.hp[target] = fx.sub(this.hp[target], dmg);
@@ -9633,11 +9881,11 @@ export class Sim {
     if (this.woundLive) {
       const w = this.unitTypes[this.typeIdx[target]].wounds;
       if (w !== null && this.woundState[target] === WOUND_NONE) {
-        this.woundCrossings(target, by, w.inPlace);
+        this.woundCrossings(target, by, w.inPlace, how, weaponId);
         return;
       }
     }
-    if (this.hp[target] <= 0) this.destroy(target, by);
+    if (this.hp[target] <= 0) this.destroy(target, by, how, weaponId);
   }
 
   /**
@@ -9661,7 +9909,7 @@ export class Sim {
    * airborne carrier taking its passengers with it (`destroy`'s `takesAll`) -- rolls no falls
    * by design, and every man in that team dies with it.
    */
-  private woundCrossings(target: number, by: number, inPlace: boolean): void {
+  private woundCrossings(target: number, by: number, inPlace: boolean, how: DeathCause, weaponId: string): void {
     const type = this.unitTypes[this.typeIdx[target]];
     const standing = figuresStanding(this.hp[target], type.hp, type.figures);
     const floor = standing > 1 ? standing : 1;
@@ -9670,7 +9918,7 @@ export class Sim {
     while (this.figuresUp[target] > floor) this.fallMan(target, by, false, group);
     if (this.hp[target] > 0) return;
     if (inPlace && this.downInPlace(target, by)) return;
-    this.destroy(target, by);
+    this.destroy(target, by, how, weaponId);
     if (!inPlace) this.fallMan(target, by, true, group);
   }
 
@@ -10031,7 +10279,7 @@ export class Sim {
       if (this.bleedTicks[i] <= 0) {
         this.bleedTicks[i] = 0;
         this.pendingEvents.push({ kind: 'bledOut', tick: this.tickCount, entity: i });
-        this.destroy(i, this.woundBy[i]);
+        this.destroy(i, this.woundBy[i], 'bleed', '');
         continue;
       }
       this.crawlWounded(i);
@@ -10838,7 +11086,7 @@ export class Sim {
     // the stretcher, not the man, came off the hull.
     if (shaken && !(this.woundLive && this.horsDeCombat(id))) {
       const type = this.unitTypes[this.typeIdx[id]];
-      this.applyDamage(id, fx.mul(type.hp, BAILOUT_DAMAGE_FRAC), -1);
+      this.applyDamage(id, fx.mul(type.hp, BAILOUT_DAMAGE_FRAC), -1, 'carrier', '');
       this.applySuppression(id, BAILOUT_SHOCK, false);
     }
     this.pendingEvents.push({
@@ -11606,7 +11854,7 @@ export class Sim {
       // Terminal. Hit the target directly, splash the rest, and be gone.
       const tType = this.unitTypes[this.typeIdx[target]];
       if (tType.isSoft) {
-        this.applyDamage(target, w.damage, i);
+        this.applyDamage(target, w.damage, i, 'direct', w.id);
       } else {
         const z = penZ(w.penetration, tType.armorSide);
         const pPen = fx.normCdf(z);
@@ -11627,7 +11875,7 @@ export class Sim {
         });
         if (penetrated) {
           // GH-560 (S-1): a loitering munition's penetration costs what a gun penetration costs.
-          this.applyDamage(target, penetrationHpCost(tType.hp, w.damage, overmatchShift(z)), i);
+          this.applyDamage(target, penetrationHpCost(tType.hp, w.damage, overmatchShift(z)), i, 'direct', w.id);
           if (this.alive[target] === 1) this.rollComponent(target, i, z);
         } else {
           // GH-560 (S-1): a bounce that could have come through restarts the regen delay (gun-path test).
@@ -11643,9 +11891,9 @@ export class Sim {
         }
       }
       if (w.splash > 0) {
-        this.splashDirect(this.posX[target], this.posY[target], w.splash, w.damage, w.suppPerMiss, i, target);
+        this.splashDirect(this.posX[target], this.posY[target], w.splash, w.damage, w.suppPerMiss, i, target, w.id);
       }
-      this.destroy(i, target);
+      this.destroy(i, target, 'spent', w.id);
     }
   }
 
@@ -12234,7 +12482,7 @@ export class Sim {
       const cy = this.stCy[s];
       this.destroyStructure(s, by);
       this.pendingEvents.push({ kind: 'chargeDetonated', tick: this.tickCount, structure: s, by });
-      this.splashDirect(cx, cy, pc.blast, pc.damage, pc.suppression, by, -1);
+      this.splashDirect(cx, cy, pc.blast, pc.damage, pc.suppression, by, -1, '');
     }
   }
 
@@ -12319,14 +12567,14 @@ export class Sim {
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 1 && this.tunnelIn[i] === r) {
         this.tunnelIn[i] = -1;
-        this.destroy(i, by);
+        this.destroy(i, by, 'collapse', '');
       }
       // Anyone currently up from this route simply loses their hole.
       if (this.homeTunnel[i] === r) this.homeTunnel[i] = -1;
     }
     this.tnOccupants[r] = 0;
     const [cx, cy] = this.ventPos(r);
-    this.splashDirect(cx, cy, TUNNEL_COLLAPSE_RADIUS, 0, TUNNEL_COLLAPSE_SHOCK, by, -1);
+    this.splashDirect(cx, cy, TUNNEL_COLLAPSE_RADIUS, 0, TUNNEL_COLLAPSE_SHOCK, by, -1, '');
     this.pendingEvents.push({ kind: 'tunnelCollapsed', tick: this.tickCount, tunnel: r, by });
   }
 
@@ -12427,7 +12675,7 @@ export class Sim {
         if (this.alive[i] === 0) continue;
         if (this.garrisonedIn[i] === s) {
           this.garrisonedIn[i] = -1;
-          this.destroy(i, by);
+          this.destroy(i, by, 'collapse', '');
           continue;
         }
         if (this.garrisonGoal[i] === s) this.garrisonGoal[i] = -1;
@@ -12446,7 +12694,8 @@ export class Sim {
     this.recomputeFields('opened');
   }
 
-  private destroy(target: number, by: number): void {
+  /** `how` and `weaponId` (GH-1380) ride on the `destroyed` event only: the sim never reads them back. `weaponId` '' is "no weapon". */
+  private destroy(target: number, by: number, how: DeathCause, weaponId: string): void {
     // Anyone riding in it comes out now, hurt and shaken -- unless it is an
     // air carrier shot down in the air (GH-698 R5): AIRBORNE or LIFTING, which
     // is exactly `isAirborne` for an air type (Q-C). Then everyone aboard dies
@@ -12460,7 +12709,7 @@ export class Sim {
         if (takesAll) {
           this.carriedBy[i] = -1;
           this.passengers[target]--;
-          this.destroy(i, by);
+          this.destroy(i, by, 'carrier', weaponId);
         } else {
           this.disembark(i, true);
         }
@@ -12477,7 +12726,11 @@ export class Sim {
     this.moving[target] = 0;
     this.engaging[target] = 0;
     this.fieldRef[target] = -1;
-    this.pendingEvents.push({ kind: 'destroyed', tick: this.tickCount, entity: target, by });
+    this.pendingEvents.push(
+      weaponId === ''
+        ? { kind: 'destroyed', tick: this.tickCount, entity: target, by, cause: how }
+        : { kind: 'destroyed', tick: this.tickCount, entity: target, by, cause: how, weaponId },
+    );
   }
 
   /**
@@ -14056,6 +14309,21 @@ export class Sim {
     h = hashArray(h, this.stAlive);
     h = hashArray(h, this.stHp);
     h = hashArray(h, this.stOccupants);
+    // GH-1438 E1: the gate block, the deferred fold (`placedLive`'s shape). Nothing, no marker and no length word,
+    // is folded before a gate is raised, so no golden, versus, net or economy pin moves. `blocked` is hashed above
+    // already; these are the words that say where each swing is.
+    if (this.gateLive) {
+      h = hashWord(h, 0x47540438); // 'GT' GH-1438
+      h = hashArray(h, this.stGateState);
+      h = hashArray(h, this.stGateTimer);
+      h = hashArray(h, this.stGateHold);
+    }
+    // GH-1438 E6: the civilian-fire flags, the deferred fold. Nothing before the first flag is set, so no golden,
+    // versus, net or economy pin moves.
+    if (this.civFireLive) {
+      h = hashWord(h, 0x43460438); // 'CF' GH-1438
+      h = hashArray(h, this.civFire);
+    }
     // Field works (#277), D1: the FW state block is folded only once `fwLive`
     // is set, and NOTHING at all is folded before that -- no marker, no length
     // word. hashArray folds by XOR-then-multiply, so even an all-default array

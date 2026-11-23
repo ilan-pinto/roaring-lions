@@ -7,7 +7,6 @@
  */
 import type { StorageLike } from '../brigade-account';
 import { SAVE_VERSION, type MatchOpponent, type MatchView } from '@lions/economy';
-import { maps } from '@lions/data';
 import { clearBinding, clearDeviceId, readBinding } from '../account/binding';
 import { claimQuietly, hasGuestProgress, readClaiming, runClaim, type ClaimOutcome } from '../account/claim';
 import type { LedgerStore } from '../ledger-store';
@@ -16,6 +15,7 @@ import { exportSlot, readActive } from '../profile';
 import { PROVIDERS, readReturnCode, readReturnProvider, type AccountClient, type AccountError, type IdentityView, type MeResult, type Provider, type ReturnCode } from '../account/client';
 import { resolveSignedIn, type SignedInResult } from '../account/signed-in';
 import { hasKey, t } from '../i18n/t';
+import { mapName } from '../place-text';
 import { routes } from '../shell/links';
 import type { Disposer } from '../shell/router';
 import type { AvatarView } from '@lions/data';
@@ -24,6 +24,7 @@ import { avatarElement, guestMark } from './avatar';
 import { coinHistory, type CoinNames } from './coin-history';
 import { confirmDialog, type ConfirmHandle } from './confirm';
 import { footBack, screenFoot } from './foot';
+import { pageCard, pageColumns } from './page-card';
 import { panel } from './panel';
 
 export interface ProfileDeps {
@@ -32,6 +33,11 @@ export interface ProfileDeps {
   query: URLSearchParams;
   /** This browser's anonymous telemetry player id, or null when it never held one. Still answers after the player switched reports off (GH-1431), so "also delete my reports" can name it. */
   telemetryPlayer: () => string | null;
+  /** Lead ruling, 17 Nov 2026: called once the server has confirmed the deletion, never on a failure. `telemetry/index.ts`'s `rotateTelemetryPlayer`. */
+  rotateTelemetry: () => void;
+  /** Lead ruling T1, 17 Nov 2026: holds every telemetry send from BEFORE the delete request until it answers; the returned release resumes.
+   *  `telemetry/index.ts`'s `pauseTelemetrySends`. */
+  pauseTelemetry: () => () => void;
   /** Leaves the page for `href`: Steam's login URL is another origin, so main.ts passes a real page load. */
   navigate: (href: string) => void;
   /** A HARD reload of the app (`shell/links.ts`'s `reloadMenuHref`: the menu plus the sticky query keys), so the next boot chooses its store afresh. */
@@ -91,8 +97,6 @@ type SignedInMe = Extract<MeResult, { kind: 'signedIn' }>;
 function isError(x: unknown): x is AccountError {
   return typeof x === 'object' && x !== null && 'error' in x && 'status' in x;
 }
-
-const mapNames: Readonly<Record<string, { name: string }>> = maps;
 
 /** The outcome is read off the winning seat against the member's own; an unconfirmed row says so beside it. */
 function outcomeKey(m: MatchView): 'won' | 'lost' | 'drawn' {
@@ -214,21 +218,8 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
     if (provider === 'google') b.prepend(gMark());
     return b;
   };
-  /** One card of the page (GH-1075 P7): a hairline frame with a small uppercase title. The title is chrome, so it goes through `t()` at build. */
-  const card = (cls: string, title: string | null): { el: HTMLElement; body: HTMLElement } => {
-    const el = document.createElement('section');
-    el.className = `rl-profile__card ${cls}`;
-    if (title !== null) {
-      const h = document.createElement('h2');
-      h.className = 'rl-profile__card-title';
-      h.textContent = title;
-      el.appendChild(h);
-    }
-    const body = document.createElement('div');
-    body.className = 'rl-profile__card-body';
-    el.appendChild(body);
-    return { el, body };
-  };
+  /** One card of the page (GH-1075 P7): `page-card.ts`, shared with Settings (GH-1510). The title is chrome, so it goes through `t()` at build. */
+  const card = pageCard;
   const privacyLink = (): HTMLAnchorElement => {
     const a = document.createElement('a');
     a.className = 'rl-profile__privacy-link';
@@ -419,7 +410,7 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
       const li = document.createElement('li');
       li.className = 'rl-profile__match';
       const when = new Date(m.startedAt).toLocaleDateString();
-      const map = mapNames[m.map]?.name ?? m.map;
+      const map = mapName(m.map);
       const kind = outcomeKey(m);
       const chip = document.createElement('span');
       chip.className = `rl-profile__result rl-profile__result--${kind}`;
@@ -491,13 +482,7 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
   const signedInBlock = (me: SignedInMe, reload: () => void): HTMLElement => {
     const box = document.createElement('div');
     box.className = 'rl-profile__signed';
-    const cols = document.createElement('div');
-    cols.className = 'rl-profile__cols';
-    const main = document.createElement('div');
-    main.className = 'rl-profile__col rl-profile__col--main';
-    const side = document.createElement('div');
-    side.className = 'rl-profile__col rl-profile__col--side';
-    cols.append(main, side);
+    const { el: cols, main, side } = pageColumns();
     box.appendChild(cols);
 
     // ---- Header card: avatar, name, Player ID, member since.
@@ -641,7 +626,17 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
         if (confirm === h) confirm = null;
         if (!yes || disposed) return;
         const player = box2.checked ? deps.telemetryPlayer() : null;
-        const r = await deps.client.deleteAccount(player === null ? {} : { telemetryPlayer: player });
+        // T1: no telemetry send leaves while the request is in flight, so no flush can re-create the old id's rows after the server deleted them.
+        const resume = deps.pauseTelemetry();
+        let r: 'ok' | AccountError;
+        try {
+          r = await deps.client.deleteAccount(player === null ? {} : { telemetryPlayer: player });
+          // Before the `disposed` check: the account is gone whether or not the player is still on this screen. Rotate (which drops the
+          // old id's queue) BEFORE resuming; a failure only resumes, and the queue leaves under the old id, nothing lost.
+          if (!isError(r)) deps.rotateTelemetry();
+        } finally {
+          resume();
+        }
         if (disposed) return;
         if (!isError(r)) {
           deps.wipeDeleted?.();

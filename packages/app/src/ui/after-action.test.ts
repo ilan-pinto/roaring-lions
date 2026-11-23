@@ -71,6 +71,44 @@ describe('afterAction (GH-417, H4/H5)', () => {
     expect(poor[0]).toMatchObject({ mark: '−10', text: 'Civic hall struck ×2', sub: '2:00, 2:35' });
   });
 
+  // GH-1380. Falsified: ignoring `cause` in lostSub (or the fresh-crew branch) leaves the old line.
+  it('puts the cause in the named loss\'s line and in a lone fresh crew\'s, and says nothing it was not told', () => {
+    const l = log();
+    l.losses[0].cause = { kind: 'gun', attacker: 'at_team', weapon: 'spike_atgm', arc: 'rear', penetrated: true, suppressed: true };
+    l.losses[1].cause = { kind: 'other', attacker: 'inf_squad', suppressed: false };
+    const poor = afterAction(wh5({ log: l })).poor;
+    expect(poor.find((p) => p.person)?.sub).toBe(
+      'Lost at 5:40. Penetrated through the rear by Spike AT Team (Spike anti-tank missile). It was pinned down. Gefen takes the place.'
+    );
+    expect(poor.find((p) => p.text.startsWith('Shoded Jeep'))?.sub).toBe('Destroyed by Rifle Squad.');
+  });
+
+  // GH-1380 follow-up: several nameless crews of one type print a tally of their causes. Falsified: dropping the n > 1 branch (no sub),
+  // or counting the type's first loss n times, each turns a case below red.
+  it('several nameless crews of one type: a tally of their causes, the commonest first; a log with no causes at all says nothing', () => {
+    const jeep = (p: { text: string }): boolean => p.text.startsWith('Shoded Jeep');
+    const same = log();
+    same.losses[1].cause = { kind: 'other', attacker: 'inf_squad', suppressed: false };
+    same.losses.push({ tick: 3000, entity: 10, type: 'jeep_shoded', x: 1, y: 1, cause: { kind: 'other', attacker: 'inf_squad', suppressed: false } });
+    expect(afterAction(wh5({ log: same })).poor.find(jeep)).toMatchObject({ mark: '−2', text: 'Shoded Jeep ×2 lost (fresh crew)', sub: '2× Destroyed by Rifle Squad.' });
+
+    const mixed = log();
+    mixed.losses[1].cause = { kind: 'splash', attacker: 'at_team', weapon: 'spike_atgm', suppressed: false };
+    mixed.losses.push(
+      { tick: 3000, entity: 10, type: 'jeep_shoded', x: 1, y: 1, cause: { kind: 'other', attacker: 'inf_squad', suppressed: false } },
+      { tick: 3100, entity: 11, type: 'jeep_shoded', x: 1, y: 1, cause: { kind: 'other', attacker: 'inf_squad', suppressed: false } },
+      { tick: 3200, entity: 12, type: 'inf_squad', x: 1, y: 1, cause: { kind: 'collapse', suppressed: false } }
+    );
+    const poor = afterAction(wh5({ log: mixed })).poor;
+    expect(poor.find(jeep)?.sub).toBe('2× Destroyed by Rifle Squad. 1× Caught in a blast from Spike AT Team (Spike anti-tank missile).');
+    // A type with one nameless loss keeps the plain line, next to the tally of another type.
+    expect(poor.find((p) => p.text.startsWith('Rifle Squad ×1'))?.sub).toBe('Killed in a collapse.');
+
+    const legacy = log();
+    legacy.losses.push({ tick: 3000, entity: 10, type: 'jeep_shoded', x: 1, y: 1 });
+    expect(afterAction(wh5({ log: legacy })).poor.find(jeep)?.sub).toBeUndefined();
+  });
+
   // PA-21: an unlock is something to BUY, not a unit in the next force.
   it('says what changed, in the garage’s words', () => {
     const changed = afterAction(wh5()).changed.map((c) => c.text);

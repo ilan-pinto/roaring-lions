@@ -52,6 +52,62 @@
   font-display: swap;
   src: url('/fonts/ibm-plex-mono-latin-600.woff2') format('woff2');
 }
+/* Cyrillic (GH-1407, ruling D6): the same Plex Mono 2.3 build as the latin
+ * files above, subset by tools/fonts/build_cyrillic.py. A separate file with
+ * a unicode-range, so the latin rules and bytes are untouched, a latin glyph
+ * can never come from here, and the browser fetches it only when a Cyrillic
+ * character is on screen. Not preloaded. */
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-cyrillic-400.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-cyrillic-600.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Cyrillic companions (the lead's ruling of 17 Nov 2026, option B). Barlow and
+ * Big Shoulders Display have NO Cyrillic in any OFL source, so each gets a
+ * companion served UNDER ITS OWN FAMILY NAME with a Cyrillic-only
+ * unicode-range, exactly as Plex Mono's Cyrillic is: Fira Sans 400/600 for
+ * Barlow, Oswald (variable, 200-700; a requested weight past 700 draws at 700)
+ * for Big Shoulders Display. A different face, so the pairing is a judgement of
+ * the eye; subset by tools/fonts/build_cyrillic.py. Latin text never draws
+ * from these files (font-faces.test.ts reads their character maps back), and
+ * an English session fetches the same bytes as before. Self-hosted, never a
+ * CDN. */
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/fira-sans-cyrillic-400.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/fira-sans-cyrillic-600.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Big Shoulders Display';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('/fonts/oswald-cyrillic.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
 
 :root {
   /* UI scale (spec 2026-09-16 §5): every dimension below is rem, so this one
@@ -448,6 +504,27 @@
   --bad-text: var(--rl-team-tritanopia-hostile-text);
   --side-you: var(--rl-team-tritanopia-kedem);
   --side-friend: var(--rl-team-tritanopia-hostile);
+}
+
+/* --- prefers-contrast: more (GH-1408) --------------------------------
+ * The system's "increase contrast" setting. Three tokens carry the quiet half of
+ * the interface, and by the palette's own numbers over the panel ground
+ * (--panel-bg-solid, shadow-1) they sit low: --ink-dim (gunmetal-1) 5.94:1,
+ * --panel-frame (gunmetal-3) 1.61:1, --panel-rule (the same gunmetal at 70%
+ * alpha) lower still. A hairline frame that faint is not a boundary a low-vision
+ * player can find. Under the preference each moves one rung up its own ramp:
+ * the dim ink to gunmetal-0 (10.74:1) and the frame and the rule to gunmetal-1
+ * (5.94:1, past the 3:1 a UI boundary needs). --ink and --ink-mute (7.39:1)
+ * already clear 7:1 and are left alone; no hue changes, so no team colour, tone
+ * or colour-vision variant moves. tools/src/prefers-contrast.test.ts reads the
+ * palette and holds the numbers above. Placed after the :root block (same
+ * specificity, later wins). */
+@media (prefers-contrast: more) {
+  :root {
+    --ink-dim: var(--rl-gunmetal-0);
+    --panel-frame: var(--rl-gunmetal-1);
+    --panel-rule: var(--rl-gunmetal-1);
+  }
 }
 
 /* Breakpoint widths stay in raw viewport px, not rem: they SET --ui-scale
@@ -1913,6 +1990,47 @@ body[data-outcome-beat] .rl-aar {
   width: min(36rem, 94vw);
   max-height: 88vh;
   overflow: auto;
+}
+
+/* The menu's "What's new" panel (GH-1622, ui/whats-new.ts): a .rl-confirm-family modal. The notes scroll inside the
+   panel; the Close row stays under them. Headings wear the label register, the lines the body's. */
+.rl-whats-new__panel {
+  width: min(34rem, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+.rl-whats-new__panel > .rl-panel__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.rl-whats-new__content {
+  overflow: auto;
+  min-height: 0;
+}
+.rl-whats-new__section + .rl-whats-new__section {
+  margin-top: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--panel-rule);
+}
+.rl-whats-new__heading {
+  margin: 0 0 var(--s2);
+  font: 600 var(--t-band) var(--font-display);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--ink-label);
+}
+.rl-whats-new__list {
+  margin: 0;
+  padding-inline-start: 1.2em;
+  font: var(--t-m) / 1.45 var(--font-body);
+}
+.rl-whats-new__list > li + li {
+  margin-top: var(--s1);
+}
+.rl-whats-new__empty {
+  margin: 0;
 }
 
 /* The debrief's rating prompt, in the report's foot above the nav. */
@@ -4312,6 +4430,34 @@ body[data-outcome-beat] .rl-aar {
   flex-wrap: wrap;
   gap: var(--s2);
 }
+/* GH-1413 G1: the software-rendering line (`ui/software-hint.ts`). One status
+   line at the foot of a shell screen, not a dialog: below the scrims (50) and
+   the end panel (30), so a modal card covers it rather than fighting it. */
+.rl-software-hint {
+  position: fixed;
+  left: 50%;
+  bottom: var(--s3);
+  transform: translateX(-50%);
+  z-index: 25;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--s3));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s2) var(--s3);
+  background: var(--panel-bg-solid);
+  border: 1px solid var(--panel-frame); /* px-ok */
+  color: var(--ink);
+}
+.rl-software-hint[hidden] {
+  display: none;
+}
+.rl-software-hint__text {
+  margin: 0;
+  flex: 1 1 20rem;
+}
 
 /* Route transitions (shell/router.ts): the stage fades out under the old
    screen and in under the new. The blanket reduced-motion rule collapses both
@@ -4813,6 +4959,20 @@ button.rl-menu__item[data-kind='aside'] {
   accent-color: var(--good);
 }
 .rl-sandbox__blurb {
+  color: var(--ink-mute);
+}
+/* GH-1381: the side pick, the versus lobby's segmented group, above the
+   options. Its blurb takes the whole row under the two segments. */
+fieldset.rl-sandbox__sides {
+  max-width: var(--menu-col);
+  margin: var(--s3) auto 0;
+}
+/* The side blurb, and what Free play has without being asked (field works on the KDF side) under it. */
+.rl-sandbox__side-blurb,
+.rl-sandbox__default {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--t-s);
   color: var(--ink-mute);
 }
 
@@ -7800,6 +7960,109 @@ button.rl-menu__item[data-kind='aside'] {
   text-transform: uppercase;
   color: var(--ink-dim);
 }
+/* GH-1384: the fork on a branched rung (`garage-fork.ts`). Two cards side by side, each in the kit's
+   steel; giving a branch up is not an error, so "Gives up" and "Given up" are muted ink, never --bad.
+   Drawn only while the branch switch is open. */
+.rl-garage__fork {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--s2);
+}
+.rl-garage__fork-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  border: 1px solid color-mix(in srgb, var(--kit) 60%, var(--kit-edge)); /* px-ok */
+}
+.rl-garage__fork-card:hover,
+.rl-garage__fork-card:focus-within {
+  border-color: var(--accent);
+}
+.rl-garage__fork-name {
+  font-family: var(--font-display);
+  font-size: var(--t-body);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.rl-garage__fork-choose {
+  font-size: var(--t-band);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--kit);
+}
+.rl-garage__fork-gives,
+.rl-garage__fork-given,
+.rl-garage__fork-run,
+.rl-garage__fork-final {
+  font-size: var(--t-band);
+  color: var(--ink-mute);
+}
+.rl-garage__fork-gives-head {
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+}
+.rl-garage__fork-legacy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  border-inline-start: 2px solid var(--kit); /* px-ok */
+}
+.rl-garage__fork-legacy-title {
+  font-family: var(--font-display);
+  font-size: var(--t-body);
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.rl-garage__fork-legacy-body {
+  margin: 0;
+  font-size: var(--t-band);
+  color: var(--ink-mute);
+}
+.rl-garage__fork-legacy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.rl-garage__branch-notice {
+  margin: 0 var(--s3) var(--s2);
+  padding: var(--s1) var(--s2);
+  border-inline-start: 2px solid var(--kit); /* px-ok */
+  background: color-mix(in srgb, var(--kit) 12%, transparent);
+  color: var(--ink);
+  font-size: var(--t-body);
+}
+.rl-garage__branch-notice-title {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+}
+.rl-garage__branch-notice-list {
+  margin: var(--s1) 0;
+  padding-inline-start: var(--s3);
+}
+.rl-garage__branch-notice-hint {
+  color: var(--ink-mute);
+}
+.rl-stores__branches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.rl-stores__branch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.rl-stores__branch-name {
+  color: var(--ink);
+}
+.rl-stores__branch-final {
+  font-size: var(--t-band);
+  color: var(--ink-mute);
+}
 /* F7: the account itself is empty, not any one track -- prepended above the
    board's tracks, in the same recessed well a stat panel sits in, so it
    reads as the screen speaking rather than as a rung's own line. */
@@ -7984,28 +8247,82 @@ button.rl-menu__item[data-kind='aside'] {
 /* A fixed-position `.rl-panel` rather than a `.rl-menu` column, since this
    screen is also mounted inside the pause overlay (Task 6), which has no
    `.rl-menu` frame to sit in. (The brigade screen this used to point at for
-   the shape is the garage now, and a full-width grid.) */
+   the shape is the garage now, and a full-width grid.)
+
+   GH-1510: the screen follows the account page (GH-1075 P7, GH-1367). Its
+   sections are the account page's cards and columns (`ui/page-card.ts`, the
+   shared `.rl-page-card*` and `.rl-page-cols` rules below, never copied):
+   the same 64rem width, the wide and narrow columns, the title strips in the
+   profile's role colours, and the warm ground behind it. The Controls card
+   runs full width under both columns. The columns fall to one when the PANEL
+   is narrow, not only the window: a container query, because the pause
+   menu's Settings tab mounts this same panel in a 40rem modal on a wide
+   screen. */
 .rl-settings {
   top: 6%;
   left: 50%;
   transform: translateX(-50%);
-  width: min(32rem, 94vw);
+  width: min(64rem, 94vw);
   max-height: 88vh;
   overflow: auto;
+  text-align: start;
 }
-.rl-settings__table {
+.rl-settings__content {
+  container: rl-settings / inline-size;
   display: flex;
   flex-direction: column;
+  gap: var(--s3);
 }
-.rl-settings__section {
-  margin: var(--s4) 0 var(--s1);
-  font-family: var(--font-display);
-  font-size: var(--t-card);
-  letter-spacing: var(--track-title);
-  color: var(--ink);
+/* Two class names: `.rl-page-cols` comes later in this file, and its
+   media query too, so a single class here would lose to it by order. */
+@container rl-settings (max-width: 48rem) {
+  .rl-page-cols.rl-settings__cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
-.rl-settings__section:first-child {
-  margin-top: 0;
+/* The rows carry their own padding and hairline, so the card body adds no
+   gap of its own between them. */
+.rl-settings__card .rl-page-card__body {
+  gap: 0;
+}
+/* The key table is long: on a wide panel its rows run in two columns. */
+@container rl-settings (min-width: 48rem) {
+  .rl-settings__card--controls .rl-page-card__body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--s5);
+    align-items: start;
+  }
+}
+/* Each card's title strip and frame, in the account page's role colours
+   (GH-1367 S3): the same token pairs, so the same 4.5:1 checks in
+   profile-css.test.ts hold here. Privacy is the profile's "Your data". */
+.rl-settings__card--video .rl-page-card__title,
+.rl-settings__card--controls .rl-page-card__title,
+.rl-settings__card--language .rl-page-card__title {
+  background: var(--card-head-history);
+}
+.rl-settings__card--audio .rl-page-card__title,
+.rl-settings__card--chat .rl-page-card__title {
+  background: var(--card-head-record);
+}
+.rl-settings__card--accessibility .rl-page-card__title {
+  background: var(--card-head-signin);
+  color: var(--card-head-signin-ink);
+}
+.rl-settings__card--privacy .rl-page-card__title {
+  background: var(--card-head-data);
+}
+/* Two class names again: `.rl-page-card`'s own `border` comes later. */
+.rl-page-card.rl-settings__card--audio,
+.rl-page-card.rl-settings__card--chat {
+  border-color: var(--card-head-record);
+}
+.rl-page-card.rl-settings__card--accessibility {
+  border-color: color-mix(in srgb, var(--card-head-signin) 45%, transparent);
+}
+.rl-page-card.rl-settings__card--privacy {
+  border-color: color-mix(in srgb, var(--rl-water-1) 50%, transparent);
 }
 .rl-settings__row {
   display: grid;
@@ -8412,6 +8729,12 @@ fieldset.rl-versus__maps {
   display: contents;
 }
 .rl-versus__win[hidden] {
+  display: none;
+}
+/* Versus field works: the host's switch row and the room's line are toggled with `hidden`, and their base classes
+   (.rl-versus__kit, .rl-versus__room-kit) set display: flex, which an author rule wins over the user agent's [hidden]. */
+.rl-versus__works[hidden],
+.rl-versus__room-works[hidden] {
   display: none;
 }
 .rl-versus__side-reason[hidden],
@@ -9162,7 +9485,54 @@ fieldset.rl-versus__maps {
 .rl-chat__line {
   overflow-wrap: anywhere;
 }
+.rl-chat__entry {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+}
+/* GH-1417 S1: the line shown in place of the chat while Settings has it off. */
+.rl-chat__off {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--t-s);
+  color: var(--ink-mute);
+}
+/* GH-1417 S2: why a line was not sent (the word filter would hide it on the other screen). */
+.rl-chat__refused {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--t-s);
+  color: var(--ink-mute);
+}
+/* The mute toggle beside the input; aria-pressed carries the state, the label names the action. */
+.rl-chat__mute {
+  flex: none;
+  background: var(--panel-bg-solid);
+  color: var(--ink);
+  border: 1px solid var(--panel-frame); /* px-ok */
+  font-family: var(--font-body);
+  font-size: var(--t-s);
+  padding: var(--s1) var(--s2);
+  cursor: pointer;
+}
+.rl-chat__quick {
+  flex: none;
+  max-width: 11rem;
+  background: var(--panel-bg-solid);
+  color: var(--ink);
+  border: 1px solid var(--panel-frame); /* px-ok */
+  font-family: var(--font-body);
+  font-size: var(--t-s);
+  padding: var(--s1) var(--s2);
+}
+.rl-chat__mute[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--selected-fill);
+  border-color: var(--selected);
+}
 .rl-chat__input {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   box-sizing: border-box;
   background: var(--panel-bg-solid);
@@ -10343,13 +10713,16 @@ fieldset.rl-versus__maps {
 /* GH-1367 S2: a warm ground behind the account page, and one frame. The ground is the limestone and dust ramps
    (index 0 is the lightest, so 6 is the dark end), under a dust glow top left and an olive shade bottom right. It
    is scoped by :has() to the stage that holds the profile column, so no other screen moves, and the router empties
-   #stage on leave, so nothing outlives the page. Static: nothing animates. */
+   #stage on leave, so nothing outlives the page. Static: nothing animates. GH-1510: the Settings screen, which follows
+   the account page's design, stands on the same ground; the pause menu's Settings tab is not a child of #stage, so a
+   mission never takes it. */
 :root {
   --profile-ground: linear-gradient(var(--rl-limestone-6), var(--rl-dust-6));
   --profile-ground-glow: color-mix(in srgb, var(--rl-dust-3) 40%, transparent);
   --profile-ground-shade: color-mix(in srgb, var(--rl-olive-2) 55%, transparent);
 }
-#stage:has(> .rl-menu--profile) {
+#stage:has(> .rl-menu--profile),
+#stage:has(> .rl-settings) {
   background:
     radial-gradient(ellipse at 18% 8%, var(--profile-ground-glow), transparent 60%),
     radial-gradient(ellipse at 82% 92%, var(--profile-ground-shade), transparent 55%),
@@ -10400,24 +10773,24 @@ fieldset.rl-versus__maps {
 .rl-profile__status.rl-bad {
   color: var(--bad-text);
 }
-.rl-profile__cols {
+.rl-page-cols {
   display: grid;
   grid-template-columns: minmax(0, 38fr) minmax(0, 24fr);
   gap: var(--s3);
   align-items: start;
 }
-.rl-profile__col {
+.rl-page-cols__col {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
   min-width: 0;
 }
 @media (max-width: 56rem) {
-  .rl-profile__cols {
+  .rl-page-cols {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.rl-profile__card {
+.rl-page-card {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
@@ -10489,7 +10862,7 @@ fieldset.rl-versus__maps {
   --crest-ground: var(--rl-terracotta-2);
   --crest-rim: var(--rl-dust-0);
 }
-.rl-profile__card-title {
+.rl-page-card__title {
   /* A strip across the top of the card: cancel the card's padding on three sides. */
   margin: calc(-1 * var(--s4)) calc(-1 * var(--s4)) 0;
   padding: var(--s1) var(--s4);
@@ -10500,17 +10873,17 @@ fieldset.rl-versus__maps {
   text-transform: uppercase;
   color: var(--band-ink);
 }
-.rl-profile__card--record .rl-profile__card-title {
+.rl-profile__card--record .rl-page-card__title {
   background: var(--card-head-record);
 }
-.rl-profile__card--history .rl-profile__card-title {
+.rl-profile__card--history .rl-page-card__title {
   background: var(--card-head-history);
 }
-.rl-profile__card--signin .rl-profile__card-title {
+.rl-profile__card--signin .rl-page-card__title {
   background: var(--card-head-signin);
   color: var(--card-head-signin-ink);
 }
-.rl-profile__card--data .rl-profile__card-title {
+.rl-profile__card--data .rl-page-card__title {
   background: var(--card-head-data);
 }
 .rl-profile__card--record {
@@ -10522,7 +10895,7 @@ fieldset.rl-versus__maps {
 .rl-profile__card--data {
   border-color: color-mix(in srgb, var(--rl-water-1) 50%, transparent);
 }
-.rl-profile__card-body {
+.rl-page-card__body {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
@@ -10600,7 +10973,7 @@ fieldset.rl-versus__maps {
   margin: 0 auto;
   text-align: center;
 }
-.rl-profile__guest .rl-profile__card-body {
+.rl-profile__guest .rl-page-card__body {
   align-items: center;
   gap: var(--s3);
 }
@@ -10885,11 +11258,218 @@ fieldset.rl-versus__maps {
 .rl-profile__card--danger {
   border-color: var(--danger-frame);
 }
-.rl-profile__card--danger .rl-profile__card-title {
+.rl-profile__card--danger .rl-page-card__title {
   background: var(--card-head-danger);
   color: var(--band-ink);
 }
 .rl-profile__delete {
   border-color: var(--bad);
   color: var(--bad-text);
+}
+
+/* GH-1393: the saved mission, on the campaign board's footer, and the pause menu's save line. */
+.rl-resume {
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--panel-frame);
+  background: var(--panel-bg);
+}
+.rl-resume__lead {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--t-s);
+  letter-spacing: var(--track-title);
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+.rl-resume__line,
+.rl-resume__msg,
+.rl-pause__save-msg {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--t-s);
+  line-height: var(--lh-body);
+  color: var(--ink);
+}
+.rl-resume__msg,
+.rl-pause__save-msg {
+  min-height: calc(var(--lh-body) * 1em);
+  color: var(--ink-mute);
+}
+.rl-resume__msg[data-tone='bad'],
+.rl-pause__save-msg[data-tone='bad'] {
+  color: var(--bad-text);
+}
+.rl-resume__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+/* GH-1394 slice 2: the campaign posture, on the board's header (the chip) and under the deploy screen's orders (the line). A
+   disclosure: the summary names the posture and what it does to the grade and the pay; open, the three rows. */
+.rl-posture {
+  margin: var(--s2) 0 0;
+  font: var(--t-s) / var(--lh-body) var(--font-body);
+  color: var(--ink);
+}
+.rl-posture__chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--panel-frame);
+  background: var(--panel-bg);
+  cursor: pointer;
+}
+.rl-posture__name {
+  font-family: var(--font-display);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+}
+.rl-posture__note { color: var(--ink-mute); }
+.rl-posture[data-posture='easier'] .rl-posture__note { color: var(--ink); }
+.rl-posture__rows {
+  display: grid;
+  gap: var(--s1);
+  margin-top: var(--s2);
+}
+.rl-posture__row {
+  display: grid;
+  gap: var(--s1);
+  justify-items: start;
+  text-align: start;
+  padding: var(--s2) var(--s3);
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-frame);
+  cursor: pointer;
+}
+.rl-posture__row[aria-pressed='true'] {
+  border-color: var(--selected);
+  background: var(--selected-fill);
+}
+.rl-posture__row:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}
+.rl-posture__row-name { font-weight: 600; }
+.rl-posture__row-blurb { color: var(--ink-mute); }
+.rl-posture__pays,
+.rl-posture__when,
+.rl-posture__msg {
+  margin: var(--s1) 0 0;
+  color: var(--ink-mute);
+}
+.rl-posture__msg:empty { display: none; }
+.rl-posture__msg[data-tone='bad'] { color: var(--bad-text); }
+/* GH-1394 (D11): a defeat's one line suggesting Easier, under the verdict. */
+.rl-aar__suggest {
+  margin: var(--s2) 0 0;
+  font: var(--t-m) / 1.4 var(--font-body);
+  color: var(--ink);
+}
+
+/* GH-1395 slice 2: "Amendments to the orders", under the deploy screen's orders. A disclosure (open while any amendment is
+   on), the three toggles, the challenge it names, and what beating it pays. The challenge's coin mark is the coin colour
+   (`--roar`), because what it pays is coins (design §5.3); no new colour. */
+.rl-amend {
+  margin: var(--s2) 0 0;
+  font: var(--t-s) / var(--lh-body) var(--font-body);
+  color: var(--ink);
+}
+.rl-amend__summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--panel-frame);
+  background: var(--panel-bg);
+  cursor: pointer;
+}
+.rl-amend__head {
+  font-family: var(--font-display);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+}
+.rl-amend__count { color: var(--ink-mute); }
+.rl-amend__rows {
+  display: grid;
+  gap: var(--s1);
+  margin-top: var(--s2);
+}
+.rl-amend__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s1) var(--s2);
+  text-align: start;
+  padding: var(--s2) var(--s3);
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-frame);
+  cursor: pointer;
+}
+.rl-amend__row[aria-pressed='true'] {
+  border-color: var(--selected);
+  background: var(--selected-fill);
+}
+.rl-amend__row:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}
+.rl-amend__name { font-weight: 600; }
+.rl-amend__need { color: var(--roar); font-size: var(--t-s); }
+.rl-amend__blurb { grid-column: 1 / -1; color: var(--ink-mute); }
+.rl-amend__challenge { margin-top: var(--s2); }
+.rl-amend__challenge p { margin: var(--s1) 0 0; }
+.rl-amend__challenge-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: 600;
+}
+.rl-amend__challenge-blurb,
+.rl-amend__challenge-state { color: var(--ink-mute); }
+.rl-amend__challenge[data-armed='true'] .rl-amend__challenge-state { color: var(--ink); }
+.rl-amend__pays,
+.rl-amend__when {
+  margin: var(--s1) 0 0;
+  color: var(--ink-mute);
+}
+/* The coin mark, one drawing for the panel, the after-action rung and the board: a terracotta disc with a darker edge. */
+.rl-amend__mark,
+.rl-aar__rung-coin,
+.rl-world__challenge::before {
+  display: inline-block;
+  flex: none;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 50%;
+  background: var(--roar);
+  box-shadow: inset 0 0 0 1px var(--roar-deep);
+}
+.rl-amend__challenge[data-armed='false'] .rl-amend__mark { background: transparent; box-shadow: inset 0 0 0 1px var(--roar); }
+/* The after-action's challenge rung: its own row under the three stars (D2: it is not a fourth star). */
+.rl-aar__rung--challenge {
+  grid-column: 1 / -1;
+  align-items: center;
+  border-top: 1px solid var(--panel-rule);
+  border-inline-end: 0;
+}
+.rl-aar__rung--challenge.rl-aar__rung--missed .rl-aar__rung-coin { background: transparent; box-shadow: inset 0 0 0 1px var(--roar); }
+/* The campaign board: "challenge done", beside a town's stars. */
+.rl-world__challenge {
+  color: var(--roar);
+  font-family: var(--font-mono);
+}
+.rl-world__challenge::before {
+  content: '';
+  margin-inline: var(--s1) 2px;
+  vertical-align: -0.05em;
 }

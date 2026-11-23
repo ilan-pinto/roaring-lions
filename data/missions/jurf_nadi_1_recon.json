@@ -1,0 +1,421 @@
+{
+  "id": "jurf_nadi_1_recon",
+  "name": "Jurf Nadi I — Ground Taken Twice",
+  "town": "jurf_nadi",
+  "phase": "recon",
+  "target_minutes": 6,
+  "time_limit_s": 720,
+  "start_layout": "assembly",
+  "start_front": "N",
+  "map": {
+    "file": "jurf_nadi",
+    "time_of_day": "dawn",
+    "player_start": [
+      44,
+      44
+    ]
+  },
+  "ledger": {
+    "requires": [
+      "roster.surviving_units"
+    ],
+    "produces": [
+      "roster.surviving_units",
+      "roe.mission_ratings",
+      "campaign.completed_missions",
+      "campaign.mission_results",
+      "intel.marked_positions",
+      "civ.settlements_evacuated"
+    ]
+  },
+  "briefing": "My picture of this quarter is a year old, from when the brigade last held it. I can name four cells in it and place none of them, and every house between the order road and the west edge has had a year to change. Identify the four cells. The evacuation order is in force and the residents leave by the order road: fourteen of them at its south end inside five minutes. Two crowds are gathering on the road, one level with the square and one with the south blocks, and each walks once one of ours is within four tiles. A belt sits on the road between them, and a belt is cheaper found than walked into. Six more are by the north lane, and at two minutes a cell walks them west toward the edge. Get within four tiles and they break for the road; a rifle round that misses the escort lands among them, at eight Conduct a person. A crew is at work in the north of the square, and I cannot say on what. Whatever you see of it this morning, and of the road north to the fence, is what I will have when we go back in. The quarter is flagged, and Conduct under fifty-five ends it. The road comes before the cells: a cell is still there tomorrow, and the people on that road are not.",
+  "briefing_sections": [
+    {
+      "id": "situation",
+      "text": "My picture of this quarter is a year old, from when the brigade last held it. I can name four cells in it and place none of them, and every house between the order road and the west edge has had a year to change.",
+      "image": "ui/portraits/idit_zohar.png"
+    },
+    {
+      "id": "mission",
+      "text": "Identify the four cells. The evacuation order is in force and the residents leave by the order road: fourteen of them at its south end inside five minutes.",
+      "image": "ui/portraits/shai_hammai.png"
+    },
+    {
+      "id": "execution",
+      "text": "Two crowds are gathering on the road, one level with the square and one with the south blocks, and each walks once one of ours is within four tiles. A belt sits on the road between them, and a belt is cheaper found than walked into. Six more are by the north lane, and at two minutes a cell walks them west toward the edge. Get within four tiles and they break for the road; a rifle round that misses the escort lands among them, at eight Conduct a person. A crew is at work in the north of the square, and I cannot say on what. Whatever you see of it this morning, and of the road north to the fence, is what I will have when we go back in."
+    },
+    {
+      "id": "notes",
+      "text": "The quarter is flagged, and Conduct under fifty-five ends it. The road comes before the cells: a cell is still there tomorrow, and the people on that road are not."
+    }
+  ],
+  "dispatch": "Naharin is closed, the brigade is yours, and on the net you are Ari Actual now. It goes back to the Marj, to the camp quarter north of Beit Sahwan that it took in the first month, and the quarter has filled again.",
+  "debrief": {
+    "victory": {
+      "speaker": "idit",
+      "text": "Four cells, and the road walked. My picture of the quarter is a morning old now instead of a year, and it is worse than the old one."
+    },
+    "defeat": {
+      "speaker": "shai",
+      "text": "Not this morning. The quarter knows we are back, and the people in it are still at the wrong end of the road."
+    }
+  },
+  "starting_force": [
+    {
+      "unit": "recon_zikit",
+      "count": 1,
+      "at": [
+        45.5,
+        42.5
+      ]
+    },
+    {
+      "unit": "sniper_team",
+      "count": 1,
+      "at": [
+        44.5,
+        42.5
+      ]
+    },
+    {
+      "unit": "ugv_recon_dog",
+      "count": 1,
+      "at": [
+        43.5,
+        42.5
+      ]
+    },
+    {
+      "unit": "inf_squad",
+      "count": 2,
+      "at": [
+        41.5,
+        44.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "inf_medic_squad",
+      "count": 1,
+      "at": [
+        45.5,
+        44.5
+      ]
+    },
+    {
+      "unit": "jeep_shoded",
+      "count": 1,
+      "at": [
+        44.5,
+        45.5
+      ]
+    }
+  ],
+  "objectives": [
+    {
+      "id": "find_the_cells",
+      "type": "locate",
+      "primary": true,
+      "target": "jn_cells",
+      "text": "Identify the four cells in the camp quarter",
+      "say": {
+        "speaker": "idit",
+        "text": "All four. The quarter has the same number of cells it had a year ago, and none of them in the same houses."
+      }
+    },
+    {
+      "id": "residents_out",
+      "type": "evacuate_before",
+      "primary": true,
+      "target": "order_route",
+      "count": 14,
+      "seconds": 300,
+      "text": "Get fourteen residents down the order road inside five minutes",
+      "say": {
+        "speaker": "shai",
+        "text": "Fourteen at the end of the road. Keep it open; the rest are still walking it."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "Five minutes, and fewer than fourteen reached the end of the order road. Everybody else is still in the quarter."
+      }
+    },
+    {
+      "id": "the_north_families",
+      "type": "evacuate_before",
+      "primary": false,
+      "target": "order_route",
+      "group": "north_families",
+      "count": 4,
+      "seconds": 300,
+      "text": "Bring four of the six from the north lane down the order road",
+      "say": {
+        "speaker": "idit",
+        "text": "Four from the north lane are at the end of the road. That walk ended with us, not at the west edge."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "Fewer than four from the north lane reached the road. The rest are across the west edge or still out, and they go in the book by number."
+      }
+    },
+    {
+      "id": "find_the_crew",
+      "type": "locate",
+      "primary": false,
+      "carries": true,
+      "target": "jn_rigging_crew",
+      "text": "Identify the crew in the north of the camp square",
+      "say": {
+        "speaker": "idit",
+        "text": "Marked: a rifle cell and a charge squad in the north of the square. When we go into the square, I will know which of the positions there are theirs."
+      }
+    }
+  ],
+  "roe": {
+    "enabled": true,
+    "flagged_zones": [
+      "camp_quarter"
+    ],
+    "fail_below": 55
+  },
+  "civilians": {
+    "refuge": "order_point",
+    "figures": "adults",
+    "groups": [
+      {
+        "unit": "civilians",
+        "count": 12,
+        "at": [
+          27.5,
+          10.5
+        ],
+        "group": "lane_families"
+      },
+      {
+        "unit": "civilians",
+        "count": 12,
+        "at": [
+          27.5,
+          24.5
+        ],
+        "group": "south_families"
+      },
+      {
+        "unit": "civilians",
+        "count": 6,
+        "at": [
+          24.5,
+          2.5
+        ],
+        "group": "north_families"
+      }
+    ]
+  },
+  "enemy": {
+    "faction": "ashwar",
+    "garrison": [
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          7.5,
+          13.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "jn_cells"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          17.5,
+          12.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "jn_cells"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          13.5,
+          28.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "jn_cells"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          23.5,
+          31.5
+        ],
+        "stance": {
+          "kind": "patrol",
+          "waypoints": [
+            [
+              23.5,
+              31.5
+            ],
+            [
+              23.5,
+              28.5
+            ]
+          ]
+        },
+        "tag": "jn_cells"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          16.5,
+          9.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "jn_rigging_crew",
+        "group": "crew"
+      },
+      {
+        "unit": "charge_squad",
+        "count": 1,
+        "at": [
+          19.5,
+          9.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "jn_rigging_crew",
+        "group": "crew"
+      },
+      {
+        "unit": "charge_squad",
+        "count": 1,
+        "at": [
+          31.5,
+          19.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 3
+        },
+        "tag": "jn_belt_road"
+      },
+      {
+        "unit": "charge_squad",
+        "count": 1,
+        "at": [
+          20.5,
+          21.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 3
+        },
+        "tag": "jn_belt_lane"
+      },
+      {
+        "unit": "atgm_cell",
+        "count": 1,
+        "at": [
+          41.5,
+          2.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "jn_fence_watch"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 2,
+        "at": [
+          22.5,
+          3.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "jn_takers"
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "jn1_gather_north",
+      "label": "Residents are gathering on the order road",
+      "on": {
+        "kind": "timer_s",
+        "value": 2
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "lane_families",
+        "to": "muster_north"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "Two crowds on the order road, and neither moves until one of ours is within four tiles of it. The belt between them is on the road they will walk."
+      }
+    },
+    {
+      "id": "jn1_gather_south",
+      "label": "More residents are gathering further south",
+      "on": {
+        "kind": "timer_s",
+        "value": 2
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "south_families",
+        "to": "muster_south"
+      }
+    },
+    {
+      "id": "jn1_the_taking",
+      "label": "A cell is walking people down the north lane",
+      "on": {
+        "kind": "timer_s",
+        "value": 120
+      },
+      "do": {
+        "kind": "abduct",
+        "group": "jn_takers",
+        "captives": "north_families",
+        "to": "west_exit_point",
+        "zone": "west_exit"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The cell by the north lane is walking six people west toward the edge. They are not hurrying, and they stop when the people do."
+      }
+    },
+    {
+      "id": "jn1_crew_moves",
+      "label": "The crew in the square is moving on the road",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "camp_square"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "crew",
+        "to": "muster_north"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The crew has left the square for the road, toward the people gathering by it. Seen on the road counts the same as seen in the square."
+      }
+    }
+  ]
+}

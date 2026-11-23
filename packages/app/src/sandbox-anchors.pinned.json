@@ -69,6 +69,16 @@
       26
     ]
   },
+  "khan_rafid_4": {
+    "friendly": [
+      8,
+      44
+    ],
+    "hostile": [
+      29,
+      24
+    ]
+  },
   "deir_amun": {
     "friendly": [
       24,
@@ -407,6 +417,166 @@
     "hostile": [
       75,
       75
+    ]
+  },
+  "qasr_liwan": {
+    "friendly": [
+      44,
+      2
+    ],
+    "hostile": [
+      18,
+      9
+    ]
+  },
+  "qasr_liwan_2": {
+    "friendly": [
+      44,
+      24
+    ],
+    "hostile": [
+      18,
+      31
+    ]
+  },
+  "qasr_liwan_3": {
+    "friendly": [
+      42,
+      45
+    ],
+    "hostile": [
+      39,
+      18
+    ]
+  },
+  "qasr_liwan_4": {
+    "friendly": [
+      28,
+      44
+    ],
+    "hostile": [
+      40,
+      12
+    ]
+  },
+  "qasr_liwan_5": {
+    "friendly": [
+      24,
+      44
+    ],
+    "hostile": [
+      3,
+      24
+    ]
+  },
+  "bir_tarsha": {
+    "friendly": [
+      24,
+      34
+    ],
+    "hostile": [
+      26,
+      3
+    ]
+  },
+  "bir_tarsha_2": {
+    "friendly": [
+      24,
+      33
+    ],
+    "hostile": [
+      26,
+      3
+    ]
+  },
+  "bir_tarsha_3": {
+    "friendly": [
+      24,
+      2
+    ],
+    "hostile": [
+      43,
+      20
+    ]
+  },
+  "bir_tarsha_4": {
+    "friendly": [
+      6,
+      16
+    ],
+    "hostile": [
+      33,
+      26
+    ]
+  },
+  "bir_tarsha_5": {
+    "friendly": [
+      6,
+      16
+    ],
+    "hostile": [
+      40,
+      2
+    ]
+  },
+  "jurf_nadi": {
+    "friendly": [
+      33,
+      12
+    ],
+    "hostile": [
+      10,
+      3
+    ]
+  },
+  "jurf_nadi_4": {
+    "friendly": [
+      26,
+      30
+    ],
+    "hostile": [
+      44,
+      1
+    ]
+  },
+  "mina_sahil": {
+    "friendly": [
+      44,
+      22
+    ],
+    "hostile": [
+      16,
+      24
+    ]
+  },
+  "mina_sahil_2": {
+    "friendly": [
+      44,
+      22
+    ],
+    "hostile": [
+      21,
+      37
+    ]
+  },
+  "mina_sahil_3": {
+    "friendly": [
+      28,
+      22
+    ],
+    "hostile": [
+      8,
+      9
+    ]
+  },
+  "mina_sahil_4": {
+    "friendly": [
+      31,
+      19
+    ],
+    "hostile": [
+      3,
+      16
     ]
   }
 }

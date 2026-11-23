@@ -148,6 +148,20 @@ describe('item states', () => {
     expect(item?.honest).toEqual({ kind: 'conduct', floor: 70 });
   });
 
+  // F2 (GH-1385 C1): no test tried credits EQUAL to the price, so `>=` -> `>` in either
+  // affordability line (`unitItem`, `tierItem`) went unseen.
+  it('credits that cover the price exactly are affordable; one short is not (unit and tier)', () => {
+    const drone = byId(input({ credits: 220 }), 'recon_drone');
+    expect(drone?.credits).toBe(220);
+    expect(drone?.state).toBe('affordable');
+    expect(byId(input({ credits: 219 }), 'recon_drone')?.state).toBe('locked');
+    const kipod = kdfUnits().find((u) => u.id === 'apc_kipod');
+    if (kipod === undefined) throw new Error('apc_kipod missing');
+    const owned = { apc_kipod: { armour: 1 } };
+    expect(tierItem(kipod, 'armour', input({ credits: 335, owned }), true).state).toBe('affordable');
+    expect(tierItem(kipod, 'armour', input({ credits: 334, owned }), true).state).toBe('locked');
+  });
+
   it('locked when the credits fall short; the stars line counts missions', () => {
     // 18 stars over 6 graded missions = 3 a mission; 44 - 18 = 26 -> 9 missions.
     const results: Record<string, MissionResult> = {};
@@ -168,7 +182,16 @@ describe('item states', () => {
   // GH-330: a new campaign pays again, so a bought-only unit priced past one
   // campaign's pay is reachable across campaigns and is NOT off sale (G1).
   it('G1: a bought-only unit priced past one campaign of pay stays on the shelf', () => {
-    expect(8000).toBeGreaterThan(CAMPAIGN_CREDITS); // the case this spec exists for
+    // Qasr Liwan (2026-11-15) lifted one campaign's pay to 8,115, past the gunship's 8,000 (Bir Tarsha took it to 9,242, past the first ghost price of 9,000; Jurf Nadi took it to 10,026, past the second, 10,000), so the gunship is no longer the
+    // case this spec exists for; a ghost unit priced above one campaign is. The gunship's own lines below still hold.
+    // (Mina Sahil took it to 10,212, past the ghost's 10,000; Jurf Nadi and Mina Sahil together to 10,996, so the ghost is 12,000; with Khan Rafid IV it is 11,176.)
+    const GHOST_PRICE = 12000;
+    expect(GHOST_PRICE).toBeGreaterThan(CAMPAIGN_CREDITS);
+    const ghost: StoreUnit = { id: 'ghost_unit', name: 'Ghost', unlock: { price: GHOST_PRICE } };
+    const past = unitItem(ghost, input({ units: [ghost], credits: 0 }));
+    expect(past.state).toBe('locked');
+    expect(past.honest).toEqual({ kind: 'pay', missions: Math.ceil(GHOST_PRICE / meanPay(undefined)) });
+    expect(8000).toBeLessThanOrEqual(CAMPAIGN_CREDITS);
     const gunship = byId(input({ credits: 0 }), 'heli_peten_gunship');
     expect(gunship?.state).toBe('locked');
     expect(gunship?.honest).toEqual({ kind: 'pay', missions: Math.ceil(8000 / meanPay(undefined)) });
@@ -303,8 +326,8 @@ describe('G1 can fail: an item play cannot reach goes off sale (GH-1385)', () =>
   const one = (unlock: UnlockGate, credits = 99999) => unitItem(gated(unlock), input({ units: [gated(unlock)], credits }));
   it('the bounds are what play can reach: conduct tops out at 100, a mission grades to 3 stars', () => {
     expect(PLAY_MAX_CONDUCT).toBe(100);
-    expect(LADDER_MISSIONS).toBe(29);
-    expect(PLAY_MAX_STARS).toBe(87);
+    expect(LADDER_MISSIONS).toBe(48); // Was 39 before Khan Rafid IV, Jurf Nadi I to IV and the four Mina Sahil missions
+    expect(PLAY_MAX_STARS).toBe(144); // Was 117
   });
   it('a Conduct floor above 100 is off sale, and 100 is not', () => {
     const off = one({ roeMin: 101, price: 500 });
@@ -313,8 +336,8 @@ describe('G1 can fail: an item play cannot reach goes off sale (GH-1385)', () =>
     expect(one({ roeMin: 100, price: 500 }).state).toBe('affordable');
   });
   it('a star floor above 3 a mission over the ladder is off sale, and the ceiling itself is not', () => {
-    expect(one({ starsMin: 88, price: 500 }).state).toBe('offSale');
-    expect(one({ starsMin: 87, price: 500 }).state).toBe('affordable');
+    expect(one({ starsMin: 145, price: 500 }).state).toBe('offSale'); // Was 118 and 117 over 39 missions
+    expect(one({ starsMin: 144, price: 500 }).state).toBe('affordable');
   });
   it('a price that no number of campaigns can pay is off sale', () => {
     expect(one({ roeMin: 50, price: Number.POSITIVE_INFINITY }).state).toBe('offSale');
@@ -331,9 +354,9 @@ describe('G1 can fail: an item play cannot reach goes off sale (GH-1385)', () =>
   });
   it('reachableByPlay is the predicate itself: an open gate, and each way to be unreachable', () => {
     expect(reachableByPlay({ roeMin: 90, starsMin: 44, price: 4250 })).toBe(true);
-    expect(reachableByPlay({ price: 8000 })).toBe(true); // past one campaign of pay, still finite
+    expect(reachableByPlay({ price: 12000 })).toBe(true); // past one campaign of pay (11,176), still finite
     expect(reachableByPlay({ roeMin: 101 })).toBe(false);
-    expect(reachableByPlay({ starsMin: 88 })).toBe(false);
+    expect(reachableByPlay({ starsMin: 145 })).toBe(false); // Was 130 over 129 stars (144 over 48 missions)
     expect(reachableByPlay({ price: -1 })).toBe(false);
   });
   it('every shipped priced KDF unit is on sale (26 of them), so the predicate is read against the real catalogue', () => {

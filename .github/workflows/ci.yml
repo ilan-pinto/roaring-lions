@@ -1,13 +1,15 @@
 # All the repo's gates, exactly as contributors run them locally.
 # The determinism job is the interesting one: the same 1000-tick replay must
 # produce the same golden state hash on Linux, macOS, and Windows — that is
-# invariants 2 and 3 made falsifiable.
+# invariants 2 and 3 made falsifiable. (On a pull request, macOS and Windows
+# run only when it changes the sim or the data: see the `changes` job.)
 
 name: ci
 
 on:
   push:
-    branches: [main]
+    # main is production (each push deploys); dev is where every PR lands (lead, 17 Nov 2026).
+    branches: [main, dev]
   pull_request:
 
 # Least privilege by default: a job that needs more (the release bump, the
@@ -17,16 +19,21 @@ permissions:
 
 # A new push to a pull request cancels that PR's older, unfinished runs: a
 # superseded commit's 40-minute suite only queues ahead of the commit that
-# matters (the queue reached 46 runs with 2 running on 8 Nov). Pushes to main
-# keep a group of their own per run, so no main run (or its release bump) is
-# ever cancelled.
+# matters (the queue reached 46 runs with 2 running on 8 Nov). A push to dev
+# likewise cancels the older dev push runs (one shared `dev-push` group): only
+# dev's tip needs a full run, and on 19 Nov 30 dev push runs queued from 00:53Z
+# with none started. Every other push (main, which runs the release bump, and
+# any other branch) keeps a group of its own per run, so it is never cancelled.
+# Pinned by tools/src/ci/concurrency.test.ts.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.ref == 'refs/heads/dev' && 'dev-push') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
 
 jobs:
   gates:
     runs-on: ubuntu-latest
+    # last 20 runs 43-81 min (median 61); 1.6x the slowest
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -63,6 +70,10 @@ jobs:
       # ran by hand and 52 problems built up unseen; a new asset now arrives
       # with its row or this job is red.
       - run: python3 tools/check_provenance_register.py
+      # GH-1415 (c): the commercial asset cut is REPORT ONLY (`pnpm commercial:cut`
+      # lists what a commercial build would leave out and removes nothing); this
+      # is its unit test, fixtures as literals, so the rule cannot drift unseen.
+      - run: python3 tools/test_commercial_asset_cut.py
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
       # Every other mesh gate reads the source, so a shipped file that is
@@ -142,11 +153,21 @@ jobs:
       # scenes through the shipped mixer in a headless Chromium's
       # OfflineAudioContext, measured with the ffmpeg installed above. Offline
       # rendering needs no GPU; the check itself is ~16 s locally.
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers (mix check)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-chromium-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium (mix check)
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
@@ -159,7 +180,7 @@ jobs:
           exit 1
       - run: pnpm audio:mix
       - run: python tools/validate_balance.py --units data/units
-      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709
+      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382
       # Brigade economy Task 5: the same cost-curve check, run again against every
       # KDF unit patched to its own maximum tiers (tools/validate_balance.py's
       # `--max-tier`), cost bumped by `--upgrade-cost-factor K` * that unit's own
@@ -168,8 +189,12 @@ jobs:
       # rather than defaulted inside the script -- see that file's own docstring
       # for why the two invocations answer different questions and neither
       # replaces the other.
-      - run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02
-      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --max-tier --upgrade-cost-factor 0.02
+      # GH-1384: a branched tier needs a pick, so each max-tier line runs once per uniform
+      # branch vector (`--branch=1`, `--branch=2`); without one the pass refuses (exit 2).
+      - run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=1
+      - run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=2
+      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=1
+      - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=2
       - run: pnpm balance
       # Headless mission playtests (tools/src/backtest/playtest.ts): each Beit Sahwan/
       # Wadi Halam mission must be winnable by a sensible scripted plan inside its time
@@ -233,6 +258,8 @@ jobs:
   # the SPRITE_MAP failure mode this repo already knows.
   visual:
     runs-on: ubuntu-latest
+    # last 20 runs 40-93 min (median 56); 1.5x the slowest
+    timeout-minutes: 140
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -241,11 +268,21 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-three-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       # Three engines, not one: `net:engines` below boots the battlefield in
       # Firefox and WebKit too. The cache key changed with the set, so a cache
       # holding Chromium alone is never restored over a three-engine install.
@@ -312,7 +349,7 @@ jobs:
               echo "past it: erasing every decor object fails all four gated scenarios against a"
               echo "baseline (relief 37183 px / 2.7229) and exits 3 here."
               echo ""
-              echo "Fix: run the **visual-baseline-bless** workflow; it commits the baseline straight to main."
+              echo "Fix: run the **visual-baseline-bless** workflow on \`dev\`; it opens a review PR against dev with the new baseline."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -405,6 +442,15 @@ jobs:
         continue-on-error: true
         timeout-minutes: 25
         run: pnpm ui:shots -- --port=5176 --res=1400x900 --out=ui-shots-output
+      # GH-1406/GH-1407, the lead's ruling D9 on PR 1474: the same walk once per shipped locale but en (`--lang=all`), with the overflow
+      # probe reported per locale, into ui-shots-output/locales/<id>/ (uploaded with the captures below). REPORT-ONLY, like the step above.
+      # With no locale shipped it prints one line and exits 0 before a port or a browser is touched (`shot-locales.ts`). Each locale is
+      # another ~15 min walk on SwiftShader, so the first translation to land must also give this step the minutes it needs.
+      - name: ui:shots -- every shell screen per shipped locale (report-only)
+        if: ${{ success() || failure() }}
+        continue-on-error: true
+        timeout-minutes: 25
+        run: pnpm ui:shots -- --lang=all --port=5176 --res=1400x900 --out=ui-shots-output/locales
       # Uploaded on failure AND on success: the diff image is what a triager
       # actually needs, and `combat` is captured but never gated, so its frame
       # is only ever reachable here.
@@ -424,6 +470,27 @@ jobs:
         with:
           name: visual-baseline-output
           path: visual-baseline-output
+          if-no-files-found: ignore
+          retention-days: 3
+      # GH-1409 (b): the contact sheet. `tools/ci/ui-shots-index.mjs` writes ONE page (thumbnails embedded, each linking to its full-size PNG by relative
+      # path) into the capture directory, so the `ui-shots` zip is browsable once unzipped, and prints a count table into this run's summary. The copy
+      # uploaded below with `archive: false` is a single file GitHub opens in the browser straight from the run page, with no download; its full-size
+      # links point at nothing (the originals are only in the zip), and the page says so. Report-only like the walk it indexes: it writes a page even
+      # when the walk wrote nothing, and a PNG it cannot decode becomes a placeholder tile.
+      - name: Index the shell captures (report-only)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          node tools/ci/ui-shots-index.mjs ui-shots-output --out=ui-shots-output/index.html --summary >> "$GITHUB_STEP_SUMMARY"
+          cp ui-shots-output/index.html ui-shots-index.html
+      - name: Upload the contact sheet (opens in the browser)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ui-shots-index.html
+          archive: false
           if-no-files-found: ignore
           retention-days: 3
       # GH-1409: the shell captures. Same three-day retention and same `continue-on-error` as the upload above, for the same reason (the
@@ -458,6 +525,8 @@ jobs:
   # nightly-only if the wgpu arm needs more than 3x the legacy arm's time.
   visual-backends:
     runs-on: ubuntu-latest
+    # last 20 runs 9-44 min (webgpu arm slowest); 1.6x the slowest
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -470,11 +539,21 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-three-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
@@ -577,6 +656,8 @@ jobs:
     needs: visual-backends
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    # last 20 runs 17-35 min; 1.6x the slowest
+    timeout-minutes: 55
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -586,11 +667,21 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-three-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
@@ -656,6 +747,8 @@ jobs:
   # `memory-budgets.ts` measured on this runner type.
   memory:
     runs-on: ubuntu-latest
+    # last 20 runs 9-23 min; 1.5x the slowest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -664,11 +757,21 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-chromium-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
@@ -679,6 +782,15 @@ jobs:
             sleep 30
           done
           exit 1
+      # GH-1411: the 300-unit draw-call census (`tools/src/perf/draw-census.ts`). The bench world of every 300-unit
+      # curve in docs/PERFORMANCE.md, every roster GLB, `high`, counted with `info.autoReset` off: calls per living
+      # unit over the empty scene, two-sided against `CENSUS_BUDGET`. A COUNT, not a time: SwiftShader's frame time is
+      # no frame time a player sees, but what a frame submits is decided on the CPU and reads the same here as on Metal
+      # (measured), and submission is the frame's measured bottleneck. Two pages, which must agree to the call; about
+      # 2 min on an M3 Pro's SwiftShader. Exit 1 over or under the band, 2 the instrument failing (pages that disagree,
+      # a page error, a world that did not fight).
+      - name: perf -- the 300-unit draw-call census
+        run: pnpm perf:census -- --port=5183 --out=memory-output/census.json
       - name: memory -- the walk, and the leave
         run: pnpm perf:memory -- --gate --port=5179 --out=memory-output/memory.json
       - name: Upload the readings
@@ -691,39 +803,119 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+  # Does this pull request change the simulation or the game data? GitHub's
+  # macOS runners are the bottleneck (lead, 17 Nov 2026), so on a pull_request
+  # the macOS and Windows determinism legs run only when it does. Linux
+  # determinism runs on every PR; every push to dev and main runs all three.
+  # The list is everything `pnpm test:determinism` reads: the sim and its three
+  # specs (the golden hashes are literals inside them), the data the sim specs
+  # load from data/, the vitest config and setup it runs under, the TypeScript
+  # config, and the install (manifest, lockfile, workspace, patches). ci.yml is
+  # on it so that a CI edit runs everything. tools/src/ci/determinism-paths.test.ts
+  # pins what matches. Only a pull_request is filtered: the paths-filter API
+  # lists the PR's whole diff against its base, not the last push's.
+  changes:
+    runs-on: ubuntu-latest
+    # last 20 runs under 1 min
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      sim: ${{ steps.filter.outputs.sim }}
+    steps:
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            sim:
+              - 'packages/sim/**'
+              - 'packages/sim/src/tuning.ts'
+              - 'packages/sim/src/determinism.test.ts'
+              - 'packages/sim/src/snapshot-witness.test.ts'
+              - 'packages/sim/src/snapshot-witness-runtime.test.ts'
+              - 'data/**'
+              - 'packages/data/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - 'vitest.config.ts'
+              - 'vitest.setup.ts'
+              - 'tsconfig.json'
+              - 'tsconfig.base.json'
+              - '.github/workflows/ci.yml'
+
+  # The matrix stays static, so the three checks keep the same three names on
+  # every run and none can sit pending. A macOS or Windows leg that a PR does
+  # not need runs on ubuntu-latest instead (no macOS runner is queued), skips
+  # every step after the first and reports SUCCESS with a "skipped" summary;
+  # it has run no replay, so read its summary, not its tick. The leg runs
+  # unless the filter said exactly 'false', so an empty output fails safe.
   determinism:
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ (github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false') && matrix.os || 'ubuntu-latest' }}
+    # last 20 runs 1-3 min on every OS; five times the slowest leg
+    timeout-minutes: 15
+    env:
+      RUN_LEG: ${{ github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' || needs.changes.outputs.sim != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Is this leg needed?
+        shell: bash
+        run: |
+          if [ "$RUN_LEG" = "true" ]; then
+            echo "determinism (${{ matrix.os }}): runs (${{ github.event_name }}, sim/data changed: ${{ needs.changes.outputs.sim || 'not filtered' }})"
+          else
+            echo "::notice title=determinism (${{ matrix.os }}) skipped::no sim/data change in this PR; the Linux leg ran the replay"
+            {
+              echo "### determinism (${{ matrix.os }}): skipped"
+              echo ""
+              echo "Skipped: no sim/data change in this pull request (the \`changes\` job's filter). No replay ran on ${{ matrix.os }};"
+              echo "this placeholder ran on ubuntu-latest. determinism (ubuntu-latest) ran the replay, and every push to dev and main runs all three."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: env.RUN_LEG == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.RUN_LEG == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.RUN_LEG == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:determinism
+      - if: env.RUN_LEG == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: env.RUN_LEG == 'true'
+        run: pnpm test:determinism
 
   # Cuts a version from the commits since the last tag, but only for a commit
   # that already passed every gate on all three platforms — `needs` is what
   # makes that true. A version that cannot survive the determinism matrix is
   # not a version anyone should be able to point at.
   #
-  # The rule lives in tools/next_version.mjs and is tested: any feat is a
-  # minor, any other player-facing type (fix, sim, app, net, worker, polish,
-  # art, data, vfx, audio, perf ...; the table is BUMP_BY_TYPE there) is a
-  # patch, and docs/chore/test/ci/tools alone cut NOTHING. That
-  # last case is the common one here — a spec, a plan and a ledger correction
-  # are a normal merge, and they change nothing a player can see.
+  # The rule lives in tools/next_version.mjs and is tested: the stronger of
+  # two signals (lead, 19 Nov 2026). The release notes at the pushed commit
+  # (data/release-notes/next.json): any units or rules entry is a minor, only
+  # fixes a patch. The commits: any feat is a minor, any other player-facing
+  # type (fix, sim, app, net, worker, polish, art, data, vfx, audio, perf ...;
+  # the table is BUMP_BY_TYPE there) is a patch, and docs/chore/test/ci/tools
+  # alone cut NOTHING. Empty notes leave the commit rule as it was. That last
+  # case is the common one here — a spec, a plan and a ledger correction are a
+  # normal merge, and they change nothing a player can see.
   version:
     needs: [gates, visual, determinism]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
+    # last 8 main runs 32-58 s; main only; it pushes a commit and a tag
+    timeout-minutes: 10
     permissions:
-      # contents to push the bump and the tag.
+      # contents to push the bump and the tag, to publish the GitHub release (GH-1622) and to push the cut/vX tag
+      # (lead, 19 Nov). Nothing broader.
       contents: write
     steps:
       # The whole history and every tag: the rule reads the range since the
@@ -756,13 +948,15 @@ jobs:
             echo "::notice title=Release skipped::main moved on to ${tip:0:8} after ${GITHUB_SHA:0:8}; the newest commit's own run releases both."
           fi
 
+      # Reads next.json from HEAD (the pushed promotion merge) BEFORE the next
+      # step renames it; tools/src/decide_version.test.ts pins that order.
       - id: decide
         name: Decide the next version
         if: steps.tip.outputs.is_tip == 'true'
         run: node tools/decide_version.mjs >> "$GITHUB_OUTPUT"
 
-      # Everything below is skipped when the range holds no feat and no other
-      # player-facing type (see BUMP_BY_TYPE in tools/next_version.mjs).
+      # Everything below is skipped when the notes are empty and the range holds
+      # no feat and no other player-facing type (see tools/next_version.mjs).
       - name: Write, commit and tag
         if: steps.decide.outputs.next != ''
         env:
@@ -780,9 +974,18 @@ jobs:
             if (out === raw) throw new Error("version line not found in package.json");
             fs.writeFileSync(p, out);
           '
+          # GH-1622: the release notes ride the same bump commit. The drafted next.json becomes v<NEXT>.json (its
+          # "version" line rewritten to NEXT) and a fresh empty next.json takes its place. With no next.json to move,
+          # an empty v<NEXT>.json is written instead: a release never waits on its notes.
+          if [ -f data/release-notes/next.json ]; then
+            git mv data/release-notes/next.json "data/release-notes/v${NEXT}.json"
+          else
+            echo "::warning title=No release notes::data/release-notes/next.json was missing; v${NEXT} ships with empty notes."
+          fi
+          node tools/ci/release-notes-md.mjs cut --version="${NEXT}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json
+          git add package.json data/release-notes/next.json "data/release-notes/v${NEXT}.json"
           # [skip ci] is what stops this push retriggering ci. Without
           # it the bump would trigger a run that finds no new commits since the
           # tag, cuts nothing, and still costs a full matrix.
@@ -795,4 +998,39 @@ jobs:
           git tag -a "v${NEXT}" -m "v${NEXT}"
           git push origin HEAD:main
           git push origin "refs/tags/v${NEXT}"
+
+      # GH-1622: the GitHub release for the tag just pushed, its body rendered from the v<NEXT>.json the bump commit
+      # wrote (tools/ci/release-notes-md.mjs: a heading per non-empty section, or "No player-facing changes"). The
+      # entries passed validate:data's filter gate in `gates`. --verify-tag: publish for the pushed tag, never cut a new one.
+      - name: Publish the GitHub release
+        if: steps.decide.outputs.next != ''
+        env:
+          NEXT: ${{ steps.decide.outputs.next }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          node tools/ci/release-notes-md.mjs render --version="${NEXT}" --out="$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "v${NEXT}" --verify-tag --title "v${NEXT}" --notes-file "$RUNNER_TEMP/release-notes.md"
+
+      # Lead, 19 Nov 2026: every promotion tags its dev branch cut. The promotion is the PUSHED commit, $GITHUB_SHA (HEAD
+      # is now the release bump on top of it, which has one parent), and the cut is its SECOND parent, the dev commit:
+      # annotated `cut/v<NEXT>`, pushed by name (tools/ci/cut-tag.mjs, tested in tools/src/ci/cut-tag.test.ts). The name
+      # never matches `v*`, so decide_version's `git describe --match 'v*'` never reads it as a release, and this step
+      # never creates, moves or deletes a `v*` tag. It skips with a log line when the pushed commit has no second parent,
+      # when that parent is not on dev, or when the tag already exists here or on origin (never moved); each skip is a
+      # `::warning::` annotation on the run. Last, and continue-on-error, so a failure here costs the cut tag and
+      # nothing else (by hand: docs/agent-notes/release-notes.md, "The cut tag").
+      - name: Tag the promoted dev cut
+        if: steps.decide.outputs.next != ''
+        continue-on-error: true
+        env:
+          NEXT: ${{ steps.decide.outputs.next }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin dev
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node tools/ci/cut-tag.mjs --release="v${NEXT}" --merge="${GITHUB_SHA}" --dev=origin/dev --remote=origin
 
