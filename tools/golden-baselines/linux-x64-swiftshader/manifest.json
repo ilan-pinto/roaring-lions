@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "af3514d8c0239c07b6265304a778163510da6ede",
-  "blessedAt": "2026-11-23T09:59:25.884Z",
-  "reason": "PR 1723 terrain2 ground (CC0 textures, height blend, anti-tile) on high/medium, refreshed onto dev af3514d8c: the six ground-bearing scenarios move by design; all self-checks PASS on CI run 45131996104 (quiet 2.15, open-ground 5.72, vehicle 3.92, kitted 4.04, fogged 2.22, graded 2.29 meanAbs); relief/aftermath/rubble/ragdoll unchanged. Vehicle roundels are the intended insignia and team panels are intact (GH-1741). Replaces bless PR 1736.",
+  "commit": "8e1ce52a89c4b5b9717c35c67db5851a32aa2eaa",
+  "blessedAt": "2026-11-23T17:30:23.324Z",
+  "reason": "PR 1746 (legacy capture arm settles the HUD, so no fading minimap ring reaches the frame): on dev with PR 1723's terrain2 baselines, open-ground (47 px / 0.0282) and relief (96 / 0.0049) move to the ring-free minimap; all self-checks PASS on run 45206748186; every other gated scenario reads 0. Fixes the bimodal relief/vehicle/fogged reds; no threshold change.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "95cdfca7d947376d84296c76c01b95bd36620393462c07b6f34acca6b44470c0"
+      "sha256": "016fc80787cfc2900512551427acc680b11d1ad3da34f5b828bea8e0dabb295d"
     },
     "vehicle": {
       "tick": 140,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "2ee3220ecd5e80de3ef274f606f4a017994e29b1131bddf08f1a9efdc1d50018"
+      "sha256": "a108d17925f3ae2d3e4268196ba459115de7b2c723ec9931355080b18cf3572a"
     },
     "aftermath": {
       "tick": 300,
