@@ -37,12 +37,12 @@ const campaign = ids.filter((id) => id !== TUTORIAL);
 const fielded = campaign.filter((id) => LEFT_OUT[id] === undefined);
 
 describe('the medic team in every campaign mission', () => {
-  it('covers all 40 campaign missions: 40 field the team, 0 are listed as measured and left out', () => {
-    expect(ids).toHaveLength(41); // Was 40 before Khan Rafid IV; 35: Bir Tarsha I to V
-    expect(campaign).toHaveLength(40);
+  it('covers all 44 campaign missions: 44 field the team, 0 are listed as measured and left out', () => {
+    expect(ids).toHaveLength(45); // Was 40: Khan Rafid IV and the four Mina Sahil missions; 35 before Bir Tarsha I to V
+    expect(campaign).toHaveLength(44);
     expect(ids).toContain(TUTORIAL);
     expect(Object.keys(LEFT_OUT).every((id) => campaign.includes(id))).toBe(true);
-    expect(fielded).toHaveLength(40);
+    expect(fielded).toHaveLength(44);
     expect(Object.keys(LEFT_OUT)).toHaveLength(0);
   });
 

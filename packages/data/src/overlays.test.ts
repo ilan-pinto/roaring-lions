@@ -108,8 +108,8 @@ describe('what Easier and Harder do, on Beit Sahwan II (literals read off the sh
   it('across every shipped mission the wave bodies move by the ruled ratio, near enough (literal census)', () => {
     const bodies = (p: PostureId) =>
       all.reduce((n, x) => n + (at(x, p).enemy?.waves ?? []).reduce((k, w) => k + w.units.filter((u) => u.tag === undefined).reduce((j, u) => j + u.count, 0), 0), 0);
-    // 223 authored (175 before Qasr Liwan's five missions, 211 with them, Bir Tarsha I, II, III and V add 8, and Khan Rafid IV's two waves add 4); x3/4 floors at 1 an entry, so 183 rather than 167; x5/4 is 284 (279 exact, rounding half up per mission).
-    expect([bodies('easier'), bodies('standard'), bodies('harder')]).toEqual([183, 223, 284]);
+    // 259 authored (219 before the four Mina Sahil missions add 36 and Khan Rafid IV's two waves add 4; 175 before Qasr Liwan's five missions, 211 with them, and Bir Tarsha I, II, III and V add 8); x3/4 floors at 1 an entry, so 212 rather than 194; x5/4 is 330 (rounding half up per mission).
+    expect([bodies('easier'), bodies('standard'), bodies('harder')]).toEqual([212, 259, 330]);
   });
   it('the earliest shipped wave (18 s) does not go below 0 under Harder', () => {
     expect(at(byId('beit_sahwan_breach'), 'harder').enemy?.waves?.[0].at_seconds).toBe(3);

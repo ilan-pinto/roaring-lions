@@ -36,6 +36,10 @@ import birTarsha2Map from '../../../data/maps/bir_tarsha_2.json';
 import birTarsha3Map from '../../../data/maps/bir_tarsha_3.json';
 import birTarsha4Map from '../../../data/maps/bir_tarsha_4.json';
 import birTarsha5Map from '../../../data/maps/bir_tarsha_5.json';
+import minaSahilMap from '../../../data/maps/mina_sahil.json';
+import minaSahil2Map from '../../../data/maps/mina_sahil_2.json';
+import minaSahil3Map from '../../../data/maps/mina_sahil_3.json';
+import minaSahil4Map from '../../../data/maps/mina_sahil_4.json';
 import qasrLiwanMap from '../../../data/maps/qasr_liwan.json';
 import qasrLiwan2Map from '../../../data/maps/qasr_liwan_2.json';
 import qasrLiwan3Map from '../../../data/maps/qasr_liwan_3.json';
@@ -112,6 +116,10 @@ import birTarsha2Foothold from '../../../data/missions/bir_tarsha_2_foothold.jso
 import birTarsha3Clearance from '../../../data/missions/bir_tarsha_3_clearance.json';
 import birTarsha4Clearance from '../../../data/missions/bir_tarsha_4_clearance.json';
 import birTarsha5Subterranean from '../../../data/missions/bir_tarsha_5_subterranean.json';
+import minaSahil1Buildup from '../../../data/missions/mina_sahil_1_buildup.json';
+import minaSahil2Clearance from '../../../data/missions/mina_sahil_2_clearance.json';
+import minaSahil3Clearance from '../../../data/missions/mina_sahil_3_clearance.json';
+import minaSahil4Clearance from '../../../data/missions/mina_sahil_4_clearance.json';
 import qasrLiwan1Recon from '../../../data/missions/qasr_liwan_1_recon.json';
 import qasrLiwan2Foothold from '../../../data/missions/qasr_liwan_2_foothold.json';
 import qasrLiwan3Buildup from '../../../data/missions/qasr_liwan_3_buildup.json';
@@ -160,6 +168,10 @@ export const maps = {
   bir_tarsha_3: birTarsha3Map,
   bir_tarsha_4: birTarsha4Map,
   bir_tarsha_5: birTarsha5Map,
+  mina_sahil: minaSahilMap,
+  mina_sahil_2: minaSahil2Map,
+  mina_sahil_3: minaSahil3Map,
+  mina_sahil_4: minaSahil4Map,
   qasr_liwan: qasrLiwanMap,
   qasr_liwan_2: qasrLiwan2Map,
   qasr_liwan_3: qasrLiwan3Map,
@@ -221,6 +233,10 @@ export const missions = {
   bir_tarsha_3_clearance: birTarsha3Clearance,
   bir_tarsha_4_clearance: birTarsha4Clearance,
   bir_tarsha_5_subterranean: birTarsha5Subterranean,
+  mina_sahil_1_buildup: minaSahil1Buildup,
+  mina_sahil_2_clearance: minaSahil2Clearance,
+  mina_sahil_3_clearance: minaSahil3Clearance,
+  mina_sahil_4_clearance: minaSahil4Clearance,
   qasr_liwan_1_recon: qasrLiwan1Recon,
   qasr_liwan_2_foothold: qasrLiwan2Foothold,
   qasr_liwan_3_buildup: qasrLiwan3Buildup,

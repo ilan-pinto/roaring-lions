@@ -1,0 +1,653 @@
+{
+  "id": "mina_sahil_3_clearance",
+  "name": "Mina Sahil III — The Harbour",
+  "town": "mina_sahil",
+  "phase": "clearance",
+  "target_minutes": 7,
+  "time_limit_s": 840,
+  "start_layout": "assembly",
+  "start_front": "W",
+  "map": {
+    "file": "mina_sahil_3",
+    "time_of_day": "day",
+    "player_start": [
+      28,
+      22
+    ]
+  },
+  "ledger": {
+    "requires": [
+      "roster.surviving_units"
+    ],
+    "produces": [
+      "roster.surviving_units",
+      "roe.mission_ratings",
+      "campaign.completed_missions",
+      "campaign.mission_results",
+      "intel.marked_positions",
+      "civ.settlements_evacuated"
+    ]
+  },
+  "briefing": "I have the harbour mapped but one corner: the harbour mouth, beyond the north quay's warehouses. The works on the south quay are firing positions, posts, a workshop and berms, and I think the quay is hollow under them. Take the harbour square, and level the works on the south quay inside six minutes. The D9 and the demo squad are yours again, and every berm is an order. Twelve residents are still on the north quay. They walk east along the north road to the refuge once one of ours is within four tiles, and the square's mortar fires on soldiers wherever it sees them. Eight at the refuge inside five and a half minutes is worth the detour, and missing it fails nothing. A heavy round on the north quay or in the fish market is three Conduct. The D9's short road to the works runs between the city edge houses, and a blade stopped there by fire levels what it stands beside, six Conduct a house. The fish market and north quay are flagged for rounds, not blades. The customs house stands four tiles east of the works, so park nothing beyond their east side. More than ten Conduct lost ends it. The corner I cannot see is the one place here I would spend a look on. Whatever is in it chose it because nobody looks there.",
+  "briefing_sections": [
+    {
+      "id": "situation",
+      "text": "I have the harbour mapped but one corner: the harbour mouth, beyond the north quay's warehouses. The works on the south quay are firing positions, posts, a workshop and berms, and I think the quay is hollow under them."
+    },
+    {
+      "id": "mission",
+      "text": "Take the harbour square, and level the works on the south quay inside six minutes. The D9 and the demo squad are yours again, and every berm is an order."
+    },
+    {
+      "id": "execution",
+      "text": "Twelve residents are still on the north quay. They walk east along the north road to the refuge once one of ours is within four tiles, and the square's mortar fires on soldiers wherever it sees them. Eight at the refuge inside five and a half minutes is worth the detour, and missing it fails nothing. A heavy round on the north quay or in the fish market is three Conduct. The D9's short road to the works runs between the city edge houses, and a blade stopped there by fire levels what it stands beside, six Conduct a house. The fish market and north quay are flagged for rounds, not blades. The customs house stands four tiles east of the works, so park nothing beyond their east side. More than ten Conduct lost ends it."
+    },
+    {
+      "id": "notes",
+      "text": "The corner I cannot see is the one place here I would spend a look on. Whatever is in it chose it because nobody looks there."
+    }
+  ],
+  "debrief": {
+    "victory": {
+      "speaker": "shai",
+      "text": "The square is held and the south quay is level. That is the harbour, and there is no more of the city behind it to go into."
+    },
+    "defeat": {
+      "speaker": "idit",
+      "text": "Not today. The harbour is still theirs, and it has seen how we come into it."
+    }
+  },
+  "starting_force": [
+    {
+      "unit": "inf_squad",
+      "count": 3,
+      "at": [
+        30.5,
+        20.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "inf_squad",
+      "count": 1,
+      "at": [
+        30.5,
+        22.5
+      ]
+    },
+    {
+      "unit": "at_team",
+      "count": 1,
+      "at": [
+        30.5,
+        24.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "mortar_team",
+      "count": 1,
+      "at": [
+        33.5,
+        22.5
+      ]
+    },
+    {
+      "unit": "sniper_team",
+      "count": 1,
+      "at": [
+        33.5,
+        20.5
+      ]
+    },
+    {
+      "unit": "mbt_lavi",
+      "count": 1,
+      "at": [
+        28.5,
+        18.5
+      ]
+    },
+    {
+      "unit": "ifv_namer",
+      "count": 1,
+      "at": [
+        28.5,
+        27.5
+      ]
+    },
+    {
+      "unit": "dozer_d9",
+      "count": 1,
+      "at": [
+        28.5,
+        22.5
+      ]
+    },
+    {
+      "unit": "demo_squad",
+      "count": 1,
+      "at": [
+        33.5,
+        25.5
+      ]
+    },
+    {
+      "unit": "inf_medic_squad",
+      "count": 1,
+      "at": [
+        34.5,
+        23.5
+      ]
+    },
+    {
+      "unit": "recon_drone",
+      "count": 1,
+      "at": [
+        31.5,
+        19.5
+      ]
+    }
+  ],
+  "resources": {
+    "logistics_start": 500,
+    "logistics_rate_per_min": 100,
+    "income_zones": [
+      {
+        "zone": "harbour_square",
+        "rate_per_min": 20
+      },
+      {
+        "zone": "ring_junction",
+        "rate_per_min": 12
+      }
+    ],
+    "intel_start": 100
+  },
+  "field_works": {
+    "kdf_intel_centre": 1,
+    "kdf_outpost": 1
+  },
+  "structures": [
+    {
+      "type": "camp",
+      "at": [
+        31,
+        24
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        13,
+        20
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_observation_post",
+      "at": [
+        7,
+        31
+      ],
+      "size": [
+        1,
+        1
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        4,
+        32
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        9,
+        33
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_weapons_workshop",
+      "at": [
+        6,
+        35
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_observation_post",
+      "at": [
+        11,
+        36
+      ],
+      "size": [
+        1,
+        1
+      ]
+    }
+  ],
+  "objectives": [
+    {
+      "id": "take_square",
+      "type": "capture",
+      "primary": true,
+      "target": "harbour_square",
+      "seconds": 20,
+      "text": "Take the harbour square",
+      "say": {
+        "speaker": "shai",
+        "text": "The square is ours. Everything on the quays can be reached from it now, and everything on them can see it."
+      }
+    },
+    {
+      "id": "clear_quay",
+      "type": "raze",
+      "primary": true,
+      "target": "harbour_works",
+      "seconds": 360,
+      "by_order": true,
+      "text": "Level the works on the south quay in six minutes",
+      "say": {
+        "speaker": "shai",
+        "text": "The south quay is level. That was the blade's last job in this harbour."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "Six minutes, and the works on the south quay are still standing. The harbour stays theirs for as long as they do."
+      }
+    },
+    {
+      "id": "keep_the_harbour",
+      "type": "no_collateral_above",
+      "primary": true,
+      "threshold": 10,
+      "text": "Lose no more than 10 Conduct",
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "That is past ten. Something in the harbour came down that was not the order."
+      }
+    },
+    {
+      "id": "last_cell",
+      "type": "locate",
+      "primary": false,
+      "target": "ms_last_cell",
+      "carries": true,
+      "text": "Identify whoever holds the harbour mouth",
+      "say": {
+        "speaker": "idit",
+        "text": "Two in the harbour mouth, a rifle cell and a missile team, sitting where nobody looks. They are on the board now, wherever they go next."
+      }
+    },
+    {
+      "id": "quay_families",
+      "type": "evacuate_before",
+      "primary": false,
+      "target": "quay_refuge",
+      "count": 8,
+      "seconds": 330,
+      "group": [
+        "quay_a",
+        "quay_b"
+      ],
+      "text": "Get eight residents off the north quay to the refuge",
+      "say": {
+        "speaker": "idit",
+        "text": "Eight from the north quay are at the refuge. They had been on that quay through the whole of it."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "Five and a half minutes. Whoever is still on the north quay is where they have always been, and I have the count."
+      }
+    }
+  ],
+  "roe": {
+    "enabled": true,
+    "flagged_zones": [
+      "north_quay",
+      "fish_market"
+    ],
+    "flagged_structure_penalty": 3,
+    "fail_below": 55
+  },
+  "civilians": {
+    "refuge": "refuge_point",
+    "figures": "adults",
+    "groups": [
+      {
+        "unit": "civilians",
+        "count": 6,
+        "at": [
+          4.5,
+          8.5
+        ],
+        "group": "quay_a"
+      },
+      {
+        "unit": "civilians",
+        "count": 6,
+        "at": [
+          13.5,
+          8.0
+        ],
+        "group": "quay_b"
+      }
+    ]
+  },
+  "enemy": {
+    "faction": "ashwar",
+    "garrison": [
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          4.5,
+          32.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            4,
+            32
+          ]
+        },
+        "group": "quay"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          9.5,
+          33.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            9,
+            33
+          ]
+        },
+        "group": "quay"
+      },
+      {
+        "unit": "atgm_cell",
+        "count": 1,
+        "at": [
+          11.5,
+          35.0
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "quay"
+      },
+      {
+        "unit": "digger_crew",
+        "count": 1,
+        "at": [
+          12.5,
+          35.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "quay"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          13.5,
+          20.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            13,
+            20
+          ]
+        },
+        "group": "square"
+      },
+      {
+        "unit": "mortar_crew",
+        "count": 1,
+        "at": [
+          9.5,
+          21.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "mortar"
+      },
+      {
+        "unit": "rpg_team",
+        "count": 1,
+        "at": [
+          6.5,
+          23.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 4
+        },
+        "group": "square"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          2.5,
+          1.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 5
+        },
+        "tag": "ms_last_cell",
+        "group": "last_cell"
+      },
+      {
+        "unit": "atgm_cell",
+        "count": 1,
+        "at": [
+          4.5,
+          1.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 5
+        },
+        "tag": "ms_last_cell",
+        "group": "last_cell"
+      }
+    ],
+    "waves": [
+      {
+        "at_seconds": 180,
+        "to": "square_point",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 3,
+            "from": "south_w",
+            "group": "w1"
+          },
+          {
+            "unit": "charge_squad",
+            "count": 1,
+            "from": "south_w",
+            "group": "w1"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Four up the coast road from the south, for the square. One of them is a charge squad."
+        }
+      },
+      {
+        "at_seconds": 300,
+        "to": "works_point",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "south_w",
+            "group": "w2"
+          },
+          {
+            "unit": "rpg_team",
+            "count": 1,
+            "from": "south_w",
+            "group": "w2"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Three more up the coast road, for the south quay this time. The blade is what they are walking at."
+        }
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "ms3_quay_a_gathers",
+      "label": "Quay residents gather by the harbour office",
+      "on": {
+        "kind": "timer_s",
+        "value": 2
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "quay_a",
+        "to": "quay_muster"
+      }
+    },
+    {
+      "id": "ms3_quay_b_gathers",
+      "label": "Quay residents come down from the warehouses",
+      "on": {
+        "kind": "timer_s",
+        "value": 3
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "quay_b",
+        "to": "quay_muster"
+      }
+    },
+    {
+      "id": "ms3_cellar_opens",
+      "label": "A cellar under the quay has opened",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "harbour_works"
+      },
+      "do": {
+        "kind": "spawn",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "at": [
+              12.5,
+              35.5
+            ],
+            "stance": {
+              "kind": "hold_position"
+            },
+            "group": "cellar"
+          }
+        ]
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The quay was hollow: a cellar at its south end, and two cells coming up behind the works."
+      }
+    },
+    {
+      "id": "ms3_square_reacts",
+      "label": "The square's garrison is coming out",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "harbour_square"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "square",
+        "to": "square_point"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The square's garrison is out of its firing position, and the mortar behind it has the square laid."
+      }
+    },
+    {
+      "id": "ms3_mortar_opens",
+      "label": "Their mortar has opened on the square",
+      "on": {
+        "kind": "group_fired",
+        "group": "mortar"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "That is the square's mortar, behind the firing position. Anything of ours near the quay families gives it a reason to fire there."
+      }
+    },
+    {
+      "id": "ms3_lore_fish",
+      "label": "The fish market, flagged",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "fish_market"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "shai",
+        "text": "The fish market. The sheds are flagged, and nothing in them is the target."
+      }
+    },
+    {
+      "id": "ms3_lore_quay",
+      "label": "The north quay, lived on",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "north_quay"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The harbour office has been shut since the first winter. Nobody has used the north quay for anything but living on it since."
+      }
+    }
+  ]
+}

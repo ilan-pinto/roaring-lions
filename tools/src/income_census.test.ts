@@ -108,6 +108,9 @@ describe('the t=0 census: every authored income zone and convoy has a wheeled ro
       'ein_qasab_3_buildup',
       'khan_rafid_2_foothold',
       'khan_rafid_4_clearance',
+      'mina_sahil_1_buildup',
+      'mina_sahil_2_clearance',
+      'mina_sahil_3_clearance',
       'qarn_hadid_2_foothold',
       'qasr_liwan_2_foothold',
       'qasr_liwan_3_buildup',
@@ -121,7 +124,7 @@ describe('the t=0 census: every authored income zone and convoy has a wheeled ro
       'wadi_halam_5_depot',
     ]);
   });
-  it('reads 30 zones and 3 convoys across them', () => {
+  it('reads 36 zones and 4 convoys across them', () => {
     let zones = 0;
     let convoys = 0;
     for (const id of censused) {
@@ -129,7 +132,7 @@ describe('the t=0 census: every authored income zone and convoy has a wheeled ro
       zones += r.zones;
       convoys += r.convoys;
     }
-    expect([zones, convoys]).toEqual([30, 3]); // Khan Rafid IV (souk_corner) adds 1 to the 29 before it. Bir Tarsha II (the_gate) adds 1 to Qasr Liwan II (coast_road, the_cut) and III (water_point)'s 3 and batch 3's 25. Was [21, 3] after batch 2, [15, 3] after batch 1 and [10, 3] before it: batch 3 adds 1 + 1 + 2 zones, no convoy
+    expect([zones, convoys]).toEqual([36, 4]); // Mina Sahil I, II and III add 6 zones and I's convoy, and Khan Rafid IV (souk_corner) 1 (Was [29, 3]). // Bir Tarsha II (the_gate) adds 1 to Qasr Liwan II (coast_road, the_cut) and III (water_point)'s 3 and batch 3's 25. Was [21, 3] after batch 2, [15, 3] after batch 1 and [10, 3] before it: batch 3 adds 1 + 1 + 2 zones, no convoy
   });
   for (const id of censused) {
     it(`${id}: no zone and no convoy is unreachable at t=0`, () => {
