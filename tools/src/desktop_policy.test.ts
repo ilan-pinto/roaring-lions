@@ -14,6 +14,7 @@ import {
   ELECTRON_VERSION,
   EXTERNAL_HOSTS,
   FUSES,
+  hostSupported,
   HOST,
   ORIGIN,
   SCHEME,
@@ -222,7 +223,7 @@ describe('the smoke run is a build-time property', () => {
     expect(main).toContain('const SMOKE = smokeAllowed(BUILD, process.env);');
     // The variable alone is never read: only smokeAllowed, which also needs the manifest, decides.
     expect(main).not.toMatch(/RL_DESKTOP_SMOKE\b(?!_)/);
-    expect(main).toMatch(/if \(SMOKE\) \{\s*app\.commandLine\.appendSwitch\('enable-unsafe-swiftshader'\);/);
+    expect(main).toMatch(/if \(SMOKE\) \{\s*if \(process\.platform !== 'darwin'\) \{\s*app\.commandLine\.appendSwitch\('enable-unsafe-swiftshader'\);/);
     expect(count(main, 'enable-unsafe-swiftshader')).toBe(1);
   });
   it('build-local.mjs packages the shipped bundle with smoke:false', () => {
@@ -254,7 +255,21 @@ describe('the binary', () => {
     expect(ELECTRON_SHA256).toEqual({
       'electron-v45.2.1-linux-x64.zip': '616efc1ae4784af1a4f3f0e8774e73e7030e7bd1708da9d09bcf543dfa499beb',
       'electron-v45.2.1-linux-arm64.zip': 'e04e635e7312f4b361664e18319aefddbcaaebfdee9c8d9a521e520aa8d385bb',
+      'electron-v45.2.1-darwin-arm64.zip': 'a9a1a0a5b64df714957f83467c84823cb34792205922c6f136550b2403605922',
     });
+  });
+  it('builds only on linux-x64, linux-arm64 and (local, unsigned) darwin-arm64', () => {
+    expect(hostSupported('linux', 'x64')).toBe(true);
+    expect(hostSupported('linux', 'arm64')).toBe(true);
+    expect(hostSupported('darwin', 'arm64')).toBe(true);
+    expect(hostSupported('darwin', 'x64')).toBe(false);
+    expect(hostSupported('win32', 'x64')).toBe(false);
+    expect(hostSupported('linux', 'ia32')).toBe(false);
+  });
+  it('never signs, notarises or publishes: darwin gets the ad-hoc re-sign and nothing else', () => {
+    const build = code('tools/desktop/build-local.mjs');
+    expect(build).toContain('if (isMac) config.resetAdHocDarwinSignature = true;');
+    expect(build).not.toMatch(/osxSign|osxNotarize|@electron\/osx-sign|@electron\/notarize|notarytool|--sign\s+['"]?[A-Za-z]/);
   });
   it('build-local.mjs ships an asar, checks the download, flips the fuses and reads them back', () => {
     const build = code('tools/desktop/build-local.mjs');
