@@ -16,7 +16,7 @@
  * Pure: a URLSearchParams and some ids in, strings out. No DOM, no console.
  */
 
-export type SandboxFlagName = 'roe' | 'tunnel' | 'sur' | 'civ' | 'ditch' | 'decals' | 'rubble' | 'ragdoll' | 'kit' | 'works' | 'soft';
+export type SandboxFlagName = 'roe' | 'tunnel' | 'sur' | 'civ' | 'ditch' | 'decals' | 'rubble' | 'ragdoll' | 'kit' | 'works' | 'soft' | 'gate';
 
 export interface UrlParam {
   name: string;
@@ -109,6 +109,13 @@ export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
     blurb:
       'soft particles on for this boot (GH-1227): smoke fades where it meets the ground; sandbox only, off in every preset; inert on the node backend until its depth copy lands',
     labelKey: 'freePlay.option.soft',
+  },
+  {
+    // GH-1438 E2: no shipped map places a gate. Sandbox only (`main.ts`): a flag must never change a mission.
+    name: 'gate',
+    blurb:
+      'one compound gate across x and one across y on clear ground a few tiles ahead of the force (GH-1438 E2): walk a unit up to swing the leaves, shoot one to see the wreck',
+    labelKey: 'freePlay.option.gate',
   },
 ];
 

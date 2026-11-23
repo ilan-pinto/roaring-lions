@@ -1802,6 +1802,7 @@
   "hud.works.cancel": "Annuler les travaux (remboursement {n})",
   "hud.works.progress": "{n}% construit",
   "freePlay.option.soft": "Fumée douce : les volutes s'estompent au contact du sol",
+  "freePlay.option.gate": "Deux portails d'enceinte : un selon x, un selon y, pour voir leurs battants s'ouvrir et leur épave",
   "freePlay.works.on": "Ouvrages de campagne actifs : un groupe de sapeurs et la logistique pour dresser des avant-postes, postes de secours, postes médicaux, ateliers, centres de renseignement et camps avancés",
   "freePlay.side.kdfOnly": "Les options grisées sont réservées au camp KDF",
   "dock.note.locked": "<b>{name}</b> est verrouillé — {reason}",

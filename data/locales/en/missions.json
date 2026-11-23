@@ -935,6 +935,296 @@
       "wave_say.5": "f3aec150"
     }
   },
+  "jurf_nadi_1_recon": {
+    "name": "Jurf Nadi I — Ground Taken Twice",
+    "briefing": "My picture of this quarter is a year old, from when the brigade last held it. I can name four cells in it and place none of them, and every house between the order road and the west edge has had a year to change. Identify the four cells. The evacuation order is in force and the residents leave by the order road: fourteen of them at its south end inside five minutes. Two crowds are gathering on the road, one level with the square and one with the south blocks, and each walks once one of ours is within four tiles. A belt sits on the road between them, and a belt is cheaper found than walked into. Six more are by the north lane, and at two minutes a cell walks them west toward the edge. Get within four tiles and they break for the road; a rifle round that misses the escort lands among them, at eight Conduct a person. A crew is at work in the north of the square, and I cannot say on what. Whatever you see of it this morning, and of the road north to the fence, is what I will have when we go back in. The quarter is flagged, and Conduct under fifty-five ends it. The road comes before the cells: a cell is still there tomorrow, and the people on that road are not.",
+    "sections": {
+      "situation": "My picture of this quarter is a year old, from when the brigade last held it. I can name four cells in it and place none of them, and every house between the order road and the west edge has had a year to change.",
+      "mission": "Identify the four cells. The evacuation order is in force and the residents leave by the order road: fourteen of them at its south end inside five minutes.",
+      "execution": "Two crowds are gathering on the road, one level with the square and one with the south blocks, and each walks once one of ours is within four tiles. A belt sits on the road between them, and a belt is cheaper found than walked into. Six more are by the north lane, and at two minutes a cell walks them west toward the edge. Get within four tiles and they break for the road; a rifle round that misses the escort lands among them, at eight Conduct a person. A crew is at work in the north of the square, and I cannot say on what. Whatever you see of it this morning, and of the road north to the fence, is what I will have when we go back in.",
+      "notes": "The quarter is flagged, and Conduct under fifty-five ends it. The road comes before the cells: a cell is still there tomorrow, and the people on that road are not."
+    },
+    "dispatch": "Naharin is closed, the brigade is yours, and on the net you are Ari Actual now. It goes back to the Marj, to the camp quarter north of Beit Sahwan that it took in the first month, and the quarter has filled again.",
+    "debrief": {
+      "victory": "Four cells, and the road walked. My picture of the quarter is a morning old now instead of a year, and it is worse than the old one.",
+      "defeat": "Not this morning. The quarter knows we are back, and the people in it are still at the wrong end of the road."
+    },
+    "objectives": {
+      "find_the_cells": "Identify the four cells in the camp quarter",
+      "residents_out": "Get fourteen residents down the order road inside five minutes",
+      "the_north_families": "Bring four of the six from the north lane down the order road",
+      "find_the_crew": "Identify the crew in the north of the camp square"
+    },
+    "objective_say": {
+      "find_the_cells": "All four. The quarter has the same number of cells it had a year ago, and none of them in the same houses.",
+      "residents_out": "Fourteen at the end of the road. Keep it open; the rest are still walking it.",
+      "the_north_families": "Four from the north lane are at the end of the road. That walk ended with us, not at the west edge.",
+      "find_the_crew": "Marked: a rifle cell and a charge squad in the north of the square. When we go into the square, I will know which of the positions there are theirs."
+    },
+    "objective_say_on_fail": {
+      "residents_out": "Five minutes, and fewer than fourteen reached the end of the order road. Everybody else is still in the quarter.",
+      "the_north_families": "Fewer than four from the north lane reached the road. The rest are across the west edge or still out, and they go in the book by number."
+    },
+    "triggers": {
+      "jn1_gather_north": "Residents are gathering on the order road",
+      "jn1_gather_south": "More residents are gathering further south",
+      "jn1_the_taking": "A cell is walking people down the north lane",
+      "jn1_crew_moves": "The crew in the square is moving on the road"
+    },
+    "trigger_say": {
+      "jn1_gather_north": "Two crowds on the order road, and neither moves until one of ours is within four tiles of it. The belt between them is on the road they will walk.",
+      "jn1_the_taking": "The cell by the north lane is walking six people west toward the edge. They are not hurrying, and they stop when the people do.",
+      "jn1_crew_moves": "The crew has left the square for the road, toward the people gathering by it. Seen on the road counts the same as seen in the square."
+    },
+    "src": {
+      "name": "1bf26bdf",
+      "briefing": "b18f5b12",
+      "objectives.find_the_cells": "ef66c629",
+      "objectives.residents_out": "6af70b4b",
+      "objectives.the_north_families": "a424009c",
+      "objectives.find_the_crew": "bc9fbe7d",
+      "triggers.jn1_gather_north": "81775717",
+      "triggers.jn1_gather_south": "b077714f",
+      "triggers.jn1_the_taking": "280dee32",
+      "triggers.jn1_crew_moves": "57c6c103",
+      "dispatch": "b67aaca3",
+      "debrief.victory": "b4f4aee5",
+      "debrief.defeat": "e97f6cc4",
+      "sections.situation": "79504531",
+      "sections.mission": "5c613d35",
+      "sections.execution": "e9ddcb3b",
+      "sections.notes": "ae31a15d",
+      "objective_say.find_the_cells": "4f45f032",
+      "objective_say.residents_out": "dc59e13f",
+      "objective_say.the_north_families": "336c4d83",
+      "objective_say.find_the_crew": "337e90fd",
+      "objective_say_on_fail.residents_out": "20ee0e9b",
+      "objective_say_on_fail.the_north_families": "704ff190",
+      "trigger_say.jn1_gather_north": "7bb9a492",
+      "trigger_say.jn1_the_taking": "8eaefa33",
+      "trigger_say.jn1_crew_moves": "edfe3561"
+    }
+  },
+  "jurf_nadi_2_foothold": {
+    "name": "Jurf Nadi II — The Checkpoint",
+    "briefing": "Everyone still in the quarter comes out through the checkpoint, where the order road crosses the ring. So, I expect, do some of the cells, walking out with the residents on the same road. Hold the checkpoint for four minutes, and get fourteen of the twenty-four residents through it inside five. They gather at the south end of the square, sixteen tiles up the road, so holding the crossing walks nobody out. The orchard edge west of the crossing holds two firing positions, a missile team and a mortar laid on the checkpoint. Pushes come along the ring from the west, and a belt waits at the crossing's north mouth on the residents' road. The camp has four hundred Logistics and earns while the checkpoint and the orchard edge are ours. Buy one first: the post puts three rifles under cover on the crossing, and the aid post counts a resident treated there as through. The demolition squad raises the post, and it also levels any house it halts beside. The north-west corner of the crossing has a house; the east side has none. When the cells come down among the residents, use rifles once the people are past. The Lavi's gun and the mortar are billed for every resident they reach, and five more for the quarter.",
+    "sections": {
+      "situation": "Everyone still in the quarter comes out through the checkpoint, where the order road crosses the ring. So, I expect, do some of the cells, walking out with the residents on the same road.",
+      "mission": "Hold the checkpoint for four minutes, and get fourteen of the twenty-four residents through it inside five. They gather at the south end of the square, sixteen tiles up the road, so holding the crossing walks nobody out.",
+      "execution": "The orchard edge west of the crossing holds two firing positions, a missile team and a mortar laid on the checkpoint. Pushes come along the ring from the west, and a belt waits at the crossing's north mouth on the residents' road. The camp has four hundred Logistics and earns while the checkpoint and the orchard edge are ours. Buy one first: the post puts three rifles under cover on the crossing, and the aid post counts a resident treated there as through. The demolition squad raises the post, and it also levels any house it halts beside. The north-west corner of the crossing has a house; the east side has none.",
+      "notes": "When the cells come down among the residents, use rifles once the people are past. The Lavi's gun and the mortar are billed for every resident they reach, and five more for the quarter."
+    },
+    "debrief": {
+      "victory": "The checkpoint holds and the road through it is ours. Whatever walked out of the quarter today walked out past us.",
+      "defeat": "Not today. The crossing is open to anyone, and the people still in the quarter have no road out of it."
+    },
+    "objectives": {
+      "hold_the_checkpoint": "Hold the checkpoint for four minutes",
+      "residents_through": "Get fourteen residents through the checkpoint inside five minutes",
+      "take_the_orchard_edge": "Hold the orchard edge for fifteen seconds"
+    },
+    "objective_say": {
+      "hold_the_checkpoint": "The checkpoint is ours. Everything that leaves the quarter now leaves through us.",
+      "residents_through": "Fourteen through. Keep the crossing open; the rest are still on the road.",
+      "take_the_orchard_edge": "The orchard edge is ours for now, and it pays while we stand in it."
+    },
+    "objective_say_on_fail": {
+      "residents_through": "Five minutes, and fewer than fourteen came through. Everybody else is still in the quarter, and the checkpoint is holding a road nobody is on."
+    },
+    "triggers": {
+      "jn2_residents_gather": "Residents are gathering in the square",
+      "jn2_lanes_move": "The lanes are moving on the checkpoint",
+      "jn2_cells_with_residents": "Two cells are walking out with the residents",
+      "jn2_orchard_meets": "The orchard edge is coming out to meet you",
+      "jn2_orchard_falls_back": "The orchard edge is falling back west",
+      "jn2_mortar_laid": "The orchard mortar is firing"
+    },
+    "trigger_say": {
+      "jn2_lanes_move": "The two cells in the lane north of the crossing are coming down on it. They were waiting for somebody to stand there.",
+      "jn2_cells_with_residents": "Two cells out of the lane houses, on the residents' road toward the checkpoint, with the people on it between them and us. They are cells I named in the quarter.",
+      "jn2_orchard_meets": "The orchard edge is coming out of the trees at you, the missile team with it. The mortar stays where it is.",
+      "jn2_mortar_laid": "The tube on the orchard edge has started. The gaps between its rounds are the time to move people through."
+    },
+    "wave_say": {
+      "0": "First push, along the ring from the west: rifles and a rocket team. It wants the checkpoint, not the road.",
+      "1": "A technical on the ring from the west. Whatever holds the crossing has to answer it, and the camp is behind the crossing.",
+      "2": "Two riders with rockets, fast along the ring. They are the last push I can see."
+    },
+    "src": {
+      "name": "411143ac",
+      "briefing": "7d00f4b8",
+      "objectives.hold_the_checkpoint": "2fe00893",
+      "objectives.residents_through": "cf96b005",
+      "objectives.take_the_orchard_edge": "038a9558",
+      "triggers.jn2_residents_gather": "aae72f8d",
+      "triggers.jn2_lanes_move": "b759003b",
+      "triggers.jn2_cells_with_residents": "93e19af0",
+      "triggers.jn2_orchard_meets": "c88438ce",
+      "triggers.jn2_orchard_falls_back": "b0f573b3",
+      "triggers.jn2_mortar_laid": "e5c405b3",
+      "debrief.victory": "a5710e23",
+      "debrief.defeat": "b686a4bd",
+      "sections.situation": "5b7684d5",
+      "sections.mission": "0eaf77b3",
+      "sections.execution": "9074b4dd",
+      "sections.notes": "e9040977",
+      "objective_say.hold_the_checkpoint": "0f253358",
+      "objective_say.residents_through": "e3542db2",
+      "objective_say.take_the_orchard_edge": "dca72565",
+      "objective_say_on_fail.residents_through": "60401dbb",
+      "trigger_say.jn2_lanes_move": "127267e1",
+      "trigger_say.jn2_cells_with_residents": "fe165e38",
+      "trigger_say.jn2_orchard_meets": "726e532c",
+      "trigger_say.jn2_mortar_laid": "e0db622e",
+      "wave_say.0": "aef3b7a6",
+      "wave_say.1": "c868bdbb",
+      "wave_say.2": "b9aba2b8"
+    }
+  },
+  "jurf_nadi_3_clearance": {
+    "name": "Jurf Nadi III — Rigged Streets",
+    "briefing": "Four houses on the main lane hold the cells I named in the quarter, and I can show you every one. Their doors are belted, and how many of those belts I can show you depends on what was seen on that lane the first day back. Level the workshop in the north of the square inside five and a half minutes, and hold the square for twenty seconds. The sandbags round the workshop are low, so each one is its own order. The short road is the main lane, and every tile of it is within two tiles of a house. A demolition squad that halts there sets a charge in the nearest one, and the Lavi fires on any house it can see men inside. So the demolishers go the long way, up the order road and west along the north lane, and the Lavi stays out of reach of the lane. One house is six Conduct, and a second is past ten and ends it. The workshop has a crew and a man who runs it, the charge chief. Once four in ten of theirs are down he makes for the west end of the north lane, and later two charge squads come in along that lane from the west. The camp buys a rifle squad for two hundred and ninety-two, and that is the price of a house cleared without the gun. Pay it in Logistics, not in the lane.",
+    "sections": {
+      "situation": "Four houses on the main lane hold the cells I named in the quarter, and I can show you every one. Their doors are belted, and how many of those belts I can show you depends on what was seen on that lane the first day back.",
+      "mission": "Level the workshop in the north of the square inside five and a half minutes, and hold the square for twenty seconds. The sandbags round the workshop are low, so each one is its own order.",
+      "execution": "The short road is the main lane, and every tile of it is within two tiles of a house. A demolition squad that halts there sets a charge in the nearest one, and the Lavi fires on any house it can see men inside. So the demolishers go the long way, up the order road and west along the north lane, and the Lavi stays out of reach of the lane. One house is six Conduct, and a second is past ten and ends it. The workshop has a crew and a man who runs it, the charge chief. Once four in ten of theirs are down he makes for the west end of the north lane, and later two charge squads come in along that lane from the west.",
+      "notes": "The camp buys a rifle squad for two hundred and ninety-two, and that is the price of a house cleared without the gun. Pay it in Logistics, not in the lane."
+    },
+    "debrief": {
+      "victory": "The workshop is down and the square is ours. The main lane is still a street, and the people who left it can come back to one.",
+      "defeat": "Not today. The workshop is still making what it makes, and the lane has learned where we walk."
+    },
+    "objectives": {
+      "take_the_square": "Hold the camp square for twenty seconds",
+      "bring_the_workshop_down": "Level the workshop in the square inside five and a half minutes",
+      "keep_the_lane": "Lose no more than 10 Conduct",
+      "the_charge_chief": "Take the charge chief"
+    },
+    "objective_say": {
+      "take_the_square": "The square is ours. Hold it while the workshop comes down.",
+      "bring_the_workshop_down": "The workshop is down, and whatever it was making is down with it. The belts in this quarter came out of that yard.",
+      "the_charge_chief": "That is the charge chief. Whoever lays belts in this quarter now has to learn it from somebody else."
+    },
+    "objective_say_on_fail": {
+      "bring_the_workshop_down": "Five and a half minutes, and the workshop is standing. Every door in the quarter stays as it is.",
+      "keep_the_lane": "That is past ten. There is a second house in the count, and the lane is what we were sent to keep.",
+      "the_charge_chief": "He is off the north lane and out of the quarter. A charge chief who walks out of one town works in the next."
+    },
+    "triggers": {
+      "jn3_crew_out": "The workshop crew is coming out",
+      "jn3_chief_runs": "The charge chief is making for the west edge"
+    },
+    "trigger_say": {
+      "jn3_crew_out": "The workshop crew is leaving its firing position for the square. Its charge squad is the one to see first.",
+      "jn3_chief_runs": "The charge chief is out of the workshop and walking west along the north lane, toward the edge. It is not a long walk."
+    },
+    "wave_say": {
+      "0": "Rifles and a rocket team along the ring from the west, walking at the square.",
+      "1": "Two charge squads in from the west end of the north lane. That is the long road, and anything of ours on it is in their way."
+    },
+    "src": {
+      "name": "f9f49e86",
+      "briefing": "aceb01be",
+      "objectives.take_the_square": "62d88feb",
+      "objectives.bring_the_workshop_down": "35567178",
+      "objectives.keep_the_lane": "a2e99ae1",
+      "objectives.the_charge_chief": "ef8c68f4",
+      "triggers.jn3_crew_out": "66bd87dc",
+      "triggers.jn3_chief_runs": "027df5f0",
+      "debrief.victory": "e756c791",
+      "debrief.defeat": "4b08afed",
+      "sections.situation": "8d43a778",
+      "sections.mission": "e893474b",
+      "sections.execution": "eb19fb0a",
+      "sections.notes": "d14361c3",
+      "objective_say.take_the_square": "6c3fecfb",
+      "objective_say.bring_the_workshop_down": "b18db1bc",
+      "objective_say.the_charge_chief": "bfdec592",
+      "objective_say_on_fail.bring_the_workshop_down": "b6078231",
+      "objective_say_on_fail.keep_the_lane": "06c253ee",
+      "objective_say_on_fail.the_charge_chief": "41a54576",
+      "trigger_say.jn3_crew_out": "d053085c",
+      "trigger_say.jn3_chief_runs": "a60b15ab",
+      "wave_say.0": "8b0ca3a2",
+      "wave_say.1": "b9287bae"
+    }
+  },
+  "jurf_nadi_4_subterranean": {
+    "name": "Jurf Nadi IV — The Complex",
+    "briefing": "Five routes run from the fence hamlet's side to the Kedem fence, the last of the northern ones, and their mouths lie in a line west of the fence track. I can tell you there are five, and I cannot map one of them from outside. Bring all five down inside six minutes, and level the complex yard inside the same six. The engineers take the charges and the D9 takes the yard; the hesco on its south side is low, so each tile is an order. The yard holds a mortar, three firing positions and a command block with its commander inside. A missile team watches the yard road, and if it was seen the first day back it is marked; if not, the first we hear of it is the D9. Once four in ten of theirs are down the commander makes for the north end of the fence track. Take him before he reaches it if the charges allow; the charges come first. Two of the routes vent behind you on the hamlet's side, three and five tiles from its houses. Fire will come out of the hamlet's lee as soon as anything of ours is in the yard, and the hamlet is lived in. Answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller.",
+    "sections": {
+      "situation": "Five routes run from the fence hamlet's side to the Kedem fence, the last of the northern ones, and their mouths lie in a line west of the fence track. I can tell you there are five, and I cannot map one of them from outside.",
+      "mission": "Bring all five down inside six minutes, and level the complex yard inside the same six. The engineers take the charges and the D9 takes the yard; the hesco on its south side is low, so each tile is an order.",
+      "execution": "The yard holds a mortar, three firing positions and a command block with its commander inside. A missile team watches the yard road, and if it was seen the first day back it is marked; if not, the first we hear of it is the D9. Once four in ten of theirs are down the commander makes for the north end of the fence track. Take him before he reaches it if the charges allow; the charges come first. Two of the routes vent behind you on the hamlet's side, three and five tiles from its houses. Fire will come out of the hamlet's lee as soon as anything of ours is in the yard, and the hamlet is lived in.",
+      "notes": "Answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller."
+    },
+    "aftermath": "A ceasefire took hold that week. The brigade went back to a strip along the Kedem side, and the residents came home to the camp quarter, for as long as it held.",
+    "debrief": {
+      "victory": "The last northern routes are down and the yard with them. Nothing runs under the north of the Marj to the fence tonight.",
+      "defeat": "Not tonight. What we came to bring down at the fence is still standing, and the dark is theirs now."
+    },
+    "objectives": {
+      "the_last_routes": "Bring down the five routes to the fence inside six minutes",
+      "the_complex": "Level the complex yard inside six minutes",
+      "keep_the_hamlet": "Lose no more than 10 Conduct",
+      "the_complex_commander": "Take the complex commander"
+    },
+    "objective_say": {
+      "the_last_routes": "Five down. Nothing runs under this ground to the fence now.",
+      "the_complex": "The yard is level. Nothing stands in it that the fence can see.",
+      "the_complex_commander": "That is the complex commander. The last of the northern works had one man running them, and he did not reach the end of the track."
+    },
+    "objective_say_on_fail": {
+      "the_last_routes": "Six minutes, and routes to the fence are still open. Everything we brought here was for those.",
+      "the_complex": "Six minutes, and the yard is still standing. The routes ran out of it, and it can dig more.",
+      "keep_the_hamlet": "That is past ten. The hamlet is in the count, and it was the one thing here not to be.",
+      "the_complex_commander": "He made the north end of the fence track and he is gone. Whatever he ran here, he runs somewhere else now."
+    },
+    "triggers": {
+      "jn4_lee_fires": "The hamlet's lee is firing on the yard",
+      "jn4_commander_runs": "The complex commander is making for the fence",
+      "jn4_vent_surfaces": "A crew has surfaced on the hamlet's side"
+    },
+    "trigger_say": {
+      "jn4_lee_fires": "Rifles out of the hamlet's lee, on the yard's west side. The houses stand behind them, and that is where they want the answer to go.",
+      "jn4_commander_runs": "The commander is leaving the command block for the fence track. He has the track to walk and nothing to cover him on it.",
+      "jn4_vent_surfaces": "A route vented behind you, on the hamlet's side. Its houses are three tiles from it."
+    },
+    "wave_say": {
+      "0": "Rifles and a rocket team down the fence track from the north, toward the spoil field.",
+      "1": "A technical down the fence track. The engineers at the mouths are the nearest thing of ours to it."
+    },
+    "src": {
+      "name": "de95b7e1",
+      "briefing": "345dfd21",
+      "objectives.the_last_routes": "dd34c8fc",
+      "objectives.the_complex": "7dadee57",
+      "objectives.keep_the_hamlet": "a2e99ae1",
+      "objectives.the_complex_commander": "222e97f6",
+      "triggers.jn4_lee_fires": "0601c9be",
+      "triggers.jn4_commander_runs": "96b12113",
+      "triggers.jn4_vent_surfaces": "01a70922",
+      "aftermath": "0cc6205a",
+      "debrief.victory": "f7430d72",
+      "debrief.defeat": "eae3d215",
+      "sections.situation": "0dea841d",
+      "sections.mission": "eff19e41",
+      "sections.execution": "cf5b2080",
+      "sections.notes": "ae553b78",
+      "objective_say.the_last_routes": "5ed8b4ab",
+      "objective_say.the_complex": "45133801",
+      "objective_say.the_complex_commander": "c2f6ff94",
+      "objective_say_on_fail.the_last_routes": "9cc360da",
+      "objective_say_on_fail.the_complex": "0fdfbdc0",
+      "objective_say_on_fail.keep_the_hamlet": "f68788e0",
+      "objective_say_on_fail.the_complex_commander": "9722f029",
+      "trigger_say.jn4_lee_fires": "8b543f36",
+      "trigger_say.jn4_commander_runs": "e9c6fedf",
+      "trigger_say.jn4_vent_surfaces": "3ed7fbc6",
+      "wave_say.0": "171fc834",
+      "wave_say.1": "4339013c"
+    }
+  },
   "khan_rafid_1_recon": {
     "name": "Khan Rafid I — House Numbers",
     "briefing": "Khan Rafid has house numbers, a market day, a clinic and a civic hall, and every one of those is why he chose it. The man who chose it is answering questions at brigade, and none of his answers say who is holding the town this week. Push the drone up the centre and identify the posts in the two Old Town alleys. It can have both in one sortie; nothing on the ground can, because an alley one tile wide sees along its own axis and nowhere else. The third post is a missile cell nineteen tiles east on Main Street, and Main Street is the only road across this town. It runs the full width, it is straight, and there is no cover on it. Four people are stopped in the Old Town alleys, thirty tiles out and past both the road and the ward. Get two of them back inside the ward inside four minutes. The jeep and the Eitan carry two each, and nothing boards until a soldier is within four tiles of it. The walk back from there is nine tiles and the walk out is thirty, which is the whole of this clock. Bring back the posts, and do not cross that street twice for a picture you already have.",
@@ -2770,7 +3060,7 @@
       "execution": "The D9 cannot defend itself and it is the slowest thing on the map — escort it, do not race it. An RPG team holds the gate at the head of the ramp and three gun trucks sit inside the wire; a second RPG team is dug in dead centre of the depot. The gun trucks cannot scratch the D9's armour, but either RPG team will put a rocket straight through its blade if it works unescorted. Motorcycles are staged to the east and will come down on the column the moment you push that way, and more will keep arriving from the east and south the whole time the charges are going in.",
       "notes": "Levelling the depot is not the end of it — the Rif want the ground back, and the column has to hold the rubble for four minutes against everything still coming. Raze the depot, kill or capture whoever is holding the gate, hold what is left, and keep the column intact."
     },
-    "aftermath": "The corridor is cut. Brigade signed the file at first light, the same hour of the same day it started. They are giving you the Ari'im — all of it, not a company in a yard. Idit brings the callsign down herself: Ari Actual. Five stars.",
+    "aftermath": "The corridor is cut. Brigade signed the file at first light, the same hour of the same day it started. They are giving you the Ari'im — all of it, not a company in a yard.",
     "debrief": {
       "victory": "The depot was the order, and none of it is on this rating. Whatever the number says is what the column did on the way.",
       "defeat": "The depot is standing and the road is open. Whatever came up it last month comes up it next month."
@@ -2808,7 +3098,7 @@
       "objectives.no_bleed": "746c56a0",
       "triggers.the_motorcycles_come_down_on_the_column": "4cf803cc",
       "triggers.the_second_engineer_team_comes_up": "db3f0211",
-      "aftermath": "8bf50b8c",
+      "aftermath": "1e3b06e6",
       "debrief.victory": "69d0b6df",
       "debrief.defeat": "49ce531c",
       "sections.situation": "e496ca8e",

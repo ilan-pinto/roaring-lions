@@ -17,6 +17,8 @@ export const SHIPPED_MAP_IDS: readonly string[] = [
   'ein_qasab',
   'ein_qasab_3',
   'jebel_matar',
+  'jurf_nadi',
+  'jurf_nadi_4',
   'khan_rafid',
   'khan_rafid_2',
   'khan_rafid_3',

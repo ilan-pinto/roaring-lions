@@ -47,3 +47,33 @@ describe('@lions/economy imports @lions/sim and @lions/data only', () => {
     ).toEqual([]);
   });
 });
+
+// GH-1680 C2: the credit earn rule's subpath, `@lions/economy/credit-earn`, holds the same fence as the rest of the package,
+// and the dependency direction stays one-way: the sim, which holds `creditsFor`, can import neither economy nor its subpath.
+describe('@lions/economy/credit-earn (GH-1680 C2)', () => {
+  const EARN = 'packages/economy/src/credit-earn.ts';
+  it('cannot import the app or the worker', async () => {
+    for (const pkg of ['app', 'worker']) {
+      const found = await restricted(EARN, `import { t } from '@lions/${pkg}';\nvoid t;\n`);
+      expect(found.length, pkg).toBeGreaterThanOrEqual(1);
+      for (const m of found) expect(m).toMatch(/@lions\/economy imports @lions\/sim and @lions\/data only/);
+    }
+  });
+
+  it('the sim cannot import economy or the credit-earn subpath', async () => {
+    // A package specifier trips both the sim's own fence ("imports NOTHING") and the GH-317 economy pattern; a relative path out
+    // of the package is legal under the first (relative only) and refused by the second.
+    const refused = (found: string[], re: RegExp) => found.some((m) => re.test(m));
+    for (const spec of ['@lions/economy', '@lions/economy/credit-earn']) {
+      const found = await restricted('packages/sim/src/x.ts', `import { payCredits } from '${spec}';\nvoid payCredits;\n`);
+      expect(refused(found, /@lions\/sim imports NOTHING/), spec).toBe(true);
+      expect(refused(found, /import is restricted/), spec).toBe(true);
+    }
+    const rel = await restricted('packages/sim/src/x.ts', "import { payCredits } from '../../economy/src/credit-earn';\nvoid payCredits;\n");
+    expect(refused(rel, /'\.\.\/\.\.\/economy\/src\/credit-earn' import is restricted/)).toBe(true);
+  });
+
+  it('the control: the worker may import the subpath', async () => {
+    expect(await restricted('packages/worker/src/x.ts', "import { payCredits } from '@lions/economy/credit-earn';\nvoid payCredits;\n")).toEqual([]);
+  });
+});

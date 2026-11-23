@@ -284,6 +284,7 @@ import {
   sandboxRefuge,
   sandboxTunnelRoute,
 } from './sandbox-extras';
+import { sandboxGateTiles } from './sandbox-gate';
 import {
   bootPicks,
   bootTiers,
@@ -2315,6 +2316,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const wantCiv = flags.civ;
   const wantDitch = flags.ditch;
   const wantWorks = flags.works;
+  // GH-1438 E2: one gate of each orientation, sandbox only (a mission has its own structures; a room drops the flag).
+  const wantGate = flags.gate && !mission;
   // The ground-mark showcase (Task 15, `three/decal-showcase.ts`): a fixed,
   // dated set of craters, scorch, oil, rubble, tread and tyre stamped near
   // the friendly anchor. Sandbox-only and three-only, like every flag beside
@@ -2732,6 +2735,36 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     });
   }
 
+  // GH-1438 E2: `&gate`. After the force is placed (a gate never lands under a body) and before the first tick, through the sim's
+  // own `addStructure` (`standMapStructures` registered both gate types above). Refuses cleanly: no clear ground, no gate.
+  const gateTypeIds: string[] = [];
+  if (wantGate && versusWorld === null) {
+    const occupied = new Set<number>();
+    const bodies: [number, number][] = [];
+    for (let i = 0; i < sim.entityCount; i++) {
+      if (sim.state.alive[i] !== 1) continue;
+      const bx = sim.state.posX[i] >> 16;
+      const by = sim.state.posY[i] >> 16;
+      occupied.add(by * sim.width + bx);
+      bodies.push([bx, by]);
+    }
+    const gates = sandboxGateTiles(
+      sim.width,
+      sim.height,
+      (x, y) => sim.blockedVehicle[y * sim.width + x] === 0 && !occupied.has(y * sim.width + x),
+      anchors,
+      bodies,
+    );
+    if (gates === null) {
+      console.warn('[lions] &gate: no clear ground for a gate near the force on this map; none placed');
+    } else {
+      for (const [id, tiles] of [['compound_gate', gates.ew], ['compound_gate_ns', gates.ns]] as const) {
+        sim.addStructure(sim.structureTypes.findIndex((t) => t.id === id), tiles);
+        gateTypeIds.push(id);
+      }
+    }
+  }
+
   // --- renderer + overlay --------------------------------------------------
   // The options object itself is `./renderer-options`'s `rendererOptionsFor`
   // (Task 2 of the scene-host plan) -- extracted so the menu's own diorama can
@@ -2879,7 +2912,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const meshPlan = meshPlanFor(
     map,
     meshRoster,
-    [...(mission?.structures ?? []).map((s) => s.type), ...(versusWorld?.structureTypes ?? []), ...worksIds],
+    [...(mission?.structures ?? []).map((s) => s.type), ...(versusWorld?.structureTypes ?? []), ...worksIds, ...gateTypeIds],
     civilianFigures
   );
   // Resolved once, beside `meshPlan` and BEFORE `new ThreeRenderer` below --
