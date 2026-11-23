@@ -207,6 +207,12 @@ export async function seedFullMember(db: D1Like, now: number): Promise<{ memberI
   await run("INSERT INTO profile (member_id, display_name, show_record, updated_at) VALUES ('n1','Callsign Two',0,?1)", now);
   await run("INSERT INTO wallet (member_id, free, earn, earn_lifetime, entitlements, updated_at) VALUES ('m1', 5, ?1, '{}', '{}', ?2)", SEED_EARN, now);
   await run("INSERT INTO coin_journal (member_id, at, kind, free_delta, detail, op_id) VALUES ('m1', ?1, 'earn', 5, '{}', 'o1')", now);
+  // GH-1680 C1: raw inserts, as the coin rows above are (a fixture, not a writer: C-2 skips this file).
+  await run(
+    "INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, updated_at) VALUES ('m1', 40, 40, '{\"m\":40}', '{}', '[]', '{}', '{}', '{}', ?1)",
+    now,
+  );
+  await run("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', ?1, 'grant', 40, '{}', 'o3', 'start-1')", now);
   await run("INSERT INTO admin_member VALUES ('m1', ?1)", now);
   await run("INSERT INTO admin_action (at, admin_id, member_id, action, mode, delta, before, after, reason, op_id) VALUES (?1, 'n1', 'm1', 'coins', 'grant', 5, 0, 5, 'seeded for the table map', 'o2')", now);
   await run("INSERT INTO coupon_use VALUES ('m1','c1',?1)", now);

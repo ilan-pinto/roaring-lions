@@ -37,23 +37,24 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `purge.test.ts` counts them. **The whole run is held under the 50 (GH-1432), counted PER STATEMENT, as a deliberate conservative
   POLICY, stricter than the platform:** D1's limits page counts a `db.batch()` call as ONE query, not one per statement (the PM's
   reading, PR 1518). `cron-budget.test.ts` nevertheless meters BOTH databases per statement on purpose (every statement of a batch is a query; the 51st throws; `calls`, a batch as one, is the platform's count), seeds a worst-case backlog for every sweep and
-  runs `scheduled()` until nothing is left, none of the runs reaching 50 (the dearest, a sign-in racing the member delete, costs 48; a
-  realistic day 41; a quiet day is pinned at exactly 20 statements in 12 calls). The shares: `purgeExpired` 6 (two slices of 500 notes,
-  three statements each), events 4, players 7, desync, snapshot and rate-day 3, admin views 1, and the account cron (`accountCron`) 27:
-  the expiry batch 5, the idle select 1, three tombstone pages, ONE guarded delete batch of 17 statements for every member the run
+  runs `scheduled()` until nothing is left, none of the runs reaching 50 (the dearest, a sign-in racing the member delete, costs 49; a
+  realistic day 42, its last live tombstone left for the next run's 40; a quiet day is pinned at exactly 20 statements in 12 calls). The shares: `purgeExpired` 6 (two slices of 500 notes,
+  three statements each), events 4, players 7, desync, snapshot and rate-day 3, admin views 1, and the account cron (`accountCron`) 28:
+  the expiry batch 5, the idle select 1, two tombstone pages (`RECONCILE_PAGES`: 3 until GH-1680 C1, when the credits tables took the
+  member delete from 17 to 19 statements and the lead ruled, 22 Nov, that the third page pays for them), ONE guarded delete batch of 19 statements for every member the run
   deletes (up to 40: 20 idle, the rest from tombstones; `deleteDueStatements`, a `due` CTE, so a raced member is spared whole and
-  nobody else), and one survivor select when a guard held = 48. The tombstone scan is resumable through a KV cursor
+  nobody else), and one survivor select when a guard held = 49. The tombstone scan is resumable through a KV cursor
   (`RECONCILE_CURSOR_KEY`), which moves past a page only once every member queued from it is settled (in a batch that committed, or
   recorded as failing). **Add a sweep and you add its share to that sum, or the test reads red.** **The one-member fallback (GH-1530):**
   the one batch is one transaction, so a member whose rows make it fail would hold the other 39, run after run. `reconcile:batchfail`
   (KV, 7-day TTL, not under `tomb:`) counts consecutive failed shared batches and is deleted when one commits; at
   `BATCH_FAIL_THRESHOLD` (2) the next run deletes the OLDEST queued member alone. Under the per-statement meter that is all a run can
-  do: one member alone costs the same 17 statements as the shared batch, so the account share and the 48 are unchanged (the fallback is
+  do: one member alone costs the same 19 statements as the shared batch, so the account share and the 49 are unchanged (the fallback is
   KV calls only). A member whose own delete fails is recorded in `reconcile:failing` (`{ idHash: day }`), left out of every batch for
   `FAILING_HOLD_DAYS` (7) and then retried alone, never in the shared batch again; the counter clears, so the next run deletes everyone
   else. The retry is queued FROM THE RECORD (the entry recorded longest ago whose hold is over, one a run, its guard day its tombstone's),
   so it comes every 7 days whether or not the scan finds the member again; recording settles its page, and on a listing that does not
-  wrap within the hold the scan would not (PR 1540 delta review: above about 8,100 tombstones a wrap takes more than 30 days). An alone run that commits sets the counter to one under the threshold, so the shared batch is tried again next run (a transient
+  wrap within the hold the scan would not (PR 1540 delta review: at two pages of 90 a run, above about 5,400 tombstones a wrap takes more than 30 days; 8,100 at three). An alone run that commits sets the counter to one under the threshold, so the shared batch is tried again next run (a transient
   failure costs one run of one member). Every run throws while `reconcile:failing` holds ANY entry, whether or not that run found the
   member (a recorded tombstone-path member is settled, so the cursor moves past its page), so `scheduled()` stays red while a deletion
   is stuck; recording or re-recording a member also re-puts its tombstone with the same value and a fresh `TOMB_TTL_S`, so a deletion
@@ -64,8 +65,8 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   is finished or no longer owed; a MISSING or unreadable tombstone keeps the entry red too, but for 30 days only, since nothing then says
   the deletion is still owed (a cancelled one's tombstone is pruned as well). A KV error reading it keeps the entry and ages nothing. The
   existence check rides the idle select (a `UNION ALL` over `id_hash IN (...)`, only when the record is not empty), so it adds no D1
-  statement and the 48 stands; the retry it queues replaces that run's shared batch with one 17-statement batch, so it adds none either
-  (metered: 38 in the week-later run of `cron-budget.test.ts`). The 40-entry cap (newest kept) applies when the record is read as well as
+  statement and the 49 stands; the retry it queues replaces that run's shared batch with one 19-statement batch, so it adds none either
+  (metered: 40 in the week-later run of `cron-budget.test.ts`). The 40-entry cap (newest kept) applies when the record is read as well as
   written; past 40 stuck members the oldest entry leaves the record, its tombstone stays, and the scan finds it again. The re-put writes
   only the tombstone the member was queued by, so a newer one from the route is never overwritten; KV has no conditional put, so a
   route `dropCancelled` landing between the re-put's get and put can still bring back a cancelled tombstone until the next scan prunes

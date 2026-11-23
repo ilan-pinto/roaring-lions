@@ -105,7 +105,7 @@ describe('sweepAccounts', () => {
     expect(await n(h.db, "SELECT 1 FROM member WHERE id = 'old'")).toBe(1);
   });
 
-  // The sign-in lands just before the MEMBER DELETE batch (17 statements), after the sweep has selected and tombstoned m1. It used to
+  // The sign-in lands just before the MEMBER DELETE batch (19 statements), after the sweep has selected and tombstoned m1. It used to
   // fire on the first batch, the expiry batch, before the idle select: m1 was then never queued or tombstoned, so the final "tombstone
   // pruned" assertion held whatever the survivor step did (PR 1518 delta review, finding 3).
   it('a sign-in after the sweep selected and tombstoned the member wins, and the survivor step prunes its tombstone', async () => {
@@ -151,9 +151,9 @@ describe('sweepAccounts', () => {
   });
 });
 
-/** Runs `hook` just before the member delete batch (17 statements) reaches the database; every other batch passes untouched. */
+/** Runs `hook` just before the member delete batch (19 statements) reaches the database; every other batch passes untouched. */
 function beforeMemberDelete(db: D1Like, hook: () => Promise<void>): D1Like {
-  return { ...db, batch: async (ss: D1Stmt[]) => { if (ss.length === 17) await hook(); return db.batch(ss); } };
+  return { ...db, batch: async (ss: D1Stmt[]) => { if (ss.length === 19) await hook(); return db.batch(ss); } };
 }
 
 describe('accountCron: a delete request racing the cron keeps its tombstone (PR 1518 review, finding 1)', () => {
@@ -278,7 +278,7 @@ describe('accountCron: a tombstone that does not parse to a numeric day is left 
 describe('accountCron: the tombstone cursor moves on only once the delete batch has committed (PR 1518 review, finding 2)', () => {
   it('a failed delete batch leaves the cursor where it was, so the next run re-reads the same pages', async () => {
     const h = accountHarness({ now: NOW });
-    const kv = memoryKV({ pageSize: 2 }); // 8 tombstones, 2 a page: the run's three pages end mid-listing
+    const kv = memoryKV({ pageSize: 2 }); // 8 tombstones, 2 a page: the run's two pages end mid-listing
     const today = dayOf(NOW);
     for (let i = 0; i < 8; i++) {
       await member(h, 'x' + i, today); // signed in today, not idle: found through the tombstone alone
@@ -291,11 +291,11 @@ describe('accountCron: the tombstone cursor moves on only once the delete batch 
     expect(calls).toBe(2);
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(8);
     expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull(); // not moved past the pages whose deletions failed
-    // the retry starts from the top: the same six members, and only now does the cursor move on
-    expect(await accountCron(h.db, NOW, kv)).toBe(6);
-    expect((await h.db.prepare('SELECT id AS x FROM member ORDER BY id').all<{ x: string }>()).results.map((r) => r.x)).toEqual(['x6', 'x7']);
-    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBe('tomb:hashx5');
-    expect(await accountCron(h.db, NOW, kv)).toBe(2);
+    // the retry starts from the top: the same four members, and only now does the cursor move on
+    expect(await accountCron(h.db, NOW, kv)).toBe(4);
+    expect((await h.db.prepare('SELECT id AS x FROM member ORDER BY id').all<{ x: string }>()).results.map((r) => r.x)).toEqual(['x4', 'x5', 'x6', 'x7']);
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBe('tomb:hashx3');
+    expect(await accountCron(h.db, NOW, kv)).toBe(4);
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(0);
   });
 });
@@ -333,7 +333,7 @@ describe('accountCron: the one-member fallback after repeated failed batches (GH
     for (const [i, id] of ['a', 'b', 'c'].entries()) await member(h, id, CUTOFF - 10 + i);
     let failing = 2;
     const db: D1Like = { ...h.db, batch: async (ss: D1Stmt[]) => {
-      if (ss.length === 17 && failing-- > 0) throw new Error('transient');
+      if (ss.length === 19 && failing-- > 0) throw new Error('transient');
       return h.db.batch(ss);
     } };
     expect([await once(h, NOW, db), await once(h, NOW, db)]).toEqual(['threw', 'threw']);
@@ -375,7 +375,7 @@ describe('accountCron: the one-member fallback after repeated failed batches (GH
     expect(await ids(h)).toEqual(['bad']); // run 3 recorded 'bad' alone; run 4's shared batch deleted 'g' and threw for 'bad'
     expect(FAILING_HOLD_DAYS).toBe(7);
     let batches = 0;
-    const counting: D1Like = { ...h.db, batch: async (ss: D1Stmt[]) => { if (ss.length === 17) batches++; return h.db.batch(ss); } };
+    const counting: D1Like = { ...h.db, batch: async (ss: D1Stmt[]) => { if (ss.length === 19) batches++; return h.db.batch(ss); } };
     expect(await once(h, NOW + 6 * DAY, counting)).toBe('threw');
     expect(batches).toBe(0); // still held: no batch tries it
     await member(h, 'n', CUTOFF - 1); // a newcomer, idle by day 7
@@ -393,7 +393,7 @@ describe('accountCron: the one-member fallback after repeated failed batches (GH
 
   it('the cursor: a member left out of an alone run keeps its page; a recorded member does not pin it', async () => {
     const h = accountHarness({ now: NOW });
-    const kv = memoryKV({ pageSize: 2 }); // 8 tombstones, 2 a page: a run reads three pages, x0..x5
+    const kv = memoryKV({ pageSize: 2 }); // 8 tombstones, 2 a page: a run reads two pages, x0..x3
     for (let i = 0; i < 8; i++) {
       await member(h, 'x' + i, today); // signed in today, not idle: found through the tombstone alone
       await kv.put('tomb:hashx' + i, JSON.stringify({ deletedAt: NOW, lastSeenDay: today }));
@@ -402,13 +402,13 @@ describe('accountCron: the one-member fallback after repeated failed batches (GH
     stick(h, 'x0');
     expect(await once(h, NOW, h.db, kv)).toBe('threw'); // alone: x0 fails and is recorded
     expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull(); // x1 shares x0's page and was not tried: the page is kept
-    expect(await once(h, NOW, h.db, kv)).toBe('threw'); // x0 left out (so the run throws); x1..x5 in one shared batch
-    expect(await ids(h)).toEqual(['x0', 'x6', 'x7']);
-    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBe('tomb:hashx5'); // past x0's page: a recorded member does not pin the scan
+    expect(await once(h, NOW, h.db, kv)).toBe('threw'); // x0 left out (so the run throws); x1..x3 in one shared batch
+    expect(await ids(h)).toEqual(['x0', 'x4', 'x5', 'x6', 'x7']);
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBe('tomb:hashx3'); // past x0's page: a recorded member does not pin the scan
     // x0 is not on the pages this run reads, but the run is still RED: the record, not this run's queue, says a deletion is stuck
     // (PR 1540 review). It used to resolve here, with x0 undeleted.
     expect(await once(h, NOW, h.db, kv)).toBe('threw');
-    expect(await ids(h)).toEqual(['x0']); // x6 and x7 went in the shared batch all the same
+    expect(await ids(h)).toEqual(['x0']); // x4..x7 went in the shared batch all the same
   });
 
   it('the cursor: an alone run that commits still keeps the page of the members it did not try', async () => {
@@ -421,9 +421,9 @@ describe('accountCron: the one-member fallback after repeated failed batches (GH
     await kv.put(BATCH_FAIL_KEY, String(BATCH_FAIL_THRESHOLD));
     expect(await once(h, NOW, h.db, kv)).toBe(1); // alone: y0
     expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull(); // y1 was not tried
-    expect(await once(h, NOW, h.db, kv)).toBe(5); // y1..y5, from the top
-    expect(await ids(h)).toEqual(['y6', 'y7']);
-    expect(await once(h, NOW, h.db, kv)).toBe(2);
+    expect(await once(h, NOW, h.db, kv)).toBe(3); // y1..y3, from the top
+    expect(await ids(h)).toEqual(['y4', 'y5', 'y6', 'y7']);
+    expect(await once(h, NOW, h.db, kv)).toBe(4);
   });
 });
 
@@ -528,8 +528,8 @@ describe('accountCron: a stuck deletion stays red until it is finished or no lon
 describe('accountCron: a recorded member is retried from the record, and an owed entry never ages out (PR 1540 delta review, N1)', () => {
   const today = dayOf(NOW);
   const tomb = JSON.stringify({ deletedAt: NOW, lastSeenDay: today });
-  /** Counts the 17-statement member delete batches: a retry of a recorded member is one. */
-  const counting = (h: H, box: { batches: number }): D1Like => ({ ...h.db, batch: async (ss: D1Stmt[]) => { if (ss.length === 17) box.batches++; return h.db.batch(ss); } });
+  /** Counts the 19-statement member delete batches: a retry of a recorded member is one. */
+  const counting = (h: H, box: { batches: number }): D1Like => ({ ...h.db, batch: async (ss: D1Stmt[]) => { if (ss.length === 19) box.batches++; return h.db.batch(ss); } });
   /** As a long listing keeps it: the saved cursor is past every tombstone below, so the scan never comes back to them. */
   const pastTheMembers = (h: H) => h.kv.put(RECONCILE_CURSOR_KEY, 'tomb:hashzz');
 
@@ -678,7 +678,7 @@ describe('accountCron: the PR 1540 delta review, N2 to N4', () => {
 describe('accountCron: the cursor never jumps a page that still has a member owed (PR 1540 review)', () => {
   const today = dayOf(NOW);
   const tomb = JSON.stringify({ deletedAt: NOW, lastSeenDay: today });
-  /** Two tombstones a page, the listing longer than one run's three pages; `dead` keys have no member (kept for `gone`). */
+  /** Two tombstones a page, the listing longer than one run's two pages; `dead` keys have no member (kept for `gone`). */
   async function listing(h: H, live: string[], dead: string[]): Promise<ReturnType<typeof memoryKV>> {
     const kv = memoryKV({ pageSize: 2 });
     for (const id of live) {
@@ -692,9 +692,9 @@ describe('accountCron: the cursor never jumps a page that still has a member owe
 
   it('an unsettled page followed by all-dead pages keeps the cursor on the unsettled one', async () => {
     const h = accountHarness({ now: NOW });
-    const kv = await listing(h, ['a', 'b'], ['z0', 'z1', 'z2', 'z3', 'z4', 'z5']); // pages [a b] [z0 z1] [z2 z3], then more
+    const kv = await listing(h, ['a', 'b'], ['z0', 'z1', 'z2', 'z3', 'z4', 'z5']); // pages [a b] [z0 z1], then more
     expect(await once(h, NOW, h.db, kv)).toBe(1); // alone: a; b was not tried
-    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull(); // not 'tomb:hashz3', past b's page
+    expect(await kv.get(RECONCILE_CURSOR_KEY)).toBeNull(); // not 'tomb:hashz1', past b's page
     expect(await once(h, NOW, h.db, kv)).toBe(1); // b, from the top
     expect(await ids(h)).toEqual([]);
   });
@@ -710,7 +710,7 @@ describe('accountCron: the cursor never jumps a page that still has a member owe
 
   it('a member recorded alone settles its page: the cursor moves past it, and stops at the next page owed', async () => {
     const h = accountHarness({ now: NOW });
-    const kv = await listing(h, ['a', 'c'], ['b', 'd', 'e', 'f', 'g']); // pages [a b] [c d] [e f], then g
+    const kv = await listing(h, ['a', 'c'], ['b', 'd', 'e', 'f', 'g']); // pages [a b] [c d], then e f g
     stick(h, 'a');
     expect(await once(h, NOW, h.db, kv)).toBe('threw'); // alone: a fails and is recorded; c was not tried
     expect(await kv.get(RECONCILE_CURSOR_KEY)).toBe('tomb:hashb');
