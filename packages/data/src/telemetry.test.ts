@@ -40,6 +40,8 @@ const VALID: Record<string, unknown>[] = [
   { ...ENV, type: 'account', reason: 'payout', mission: 'beit_sahwan_breach', credits: 120, earned: 120, unlocks: [], tiers: [], paid: 120 },
   { ...ENV, type: 'account', reason: 'purchase', credits: 225, earned: 900, unlocks: [], tiers: ['inf_squad.armour.1'], item: 'inf_squad.armour.1', price: 115 },
   { ...ENV, type: 'account', reason: 'purchase', credits: 0, earned: 900, unlocks: ['mbt_lavi'], tiers: [], item: 'mbt_lavi', price: 900 },
+  // GH-1384: a branched tier carries the branch the account holds, `a` or `b`, in the tier string and in a purchase's item.
+  { ...ENV, type: 'account', reason: 'purchase', credits: 5, earned: 900, unlocks: [], tiers: ['mbt_lavi.armour.2', 'mbt_lavi.firepower.3a'], item: 'mbt_lavi.firepower.3b', price: 950 },
   { ...ENV, type: 'account', reason: 'reset', credits: 0, earned: 0, unlocks: [], tiers: [] },
   { ...ENV, type: 'client_error', name: 'TypeError', message: "Cannot read properties of undefined (reading 'x')", hash: '1a2b3c4d' },
   { ...ENV, type: 'client_error', name: 'RangeError', message: '', hash: '00000000', screen: 'mission', mission: 'tel_marum_3_clearance' },
@@ -68,6 +70,9 @@ const INVALID: [string, Record<string, unknown>][] = [
   ['prevMs exceeds MAX_SAFE_INTEGER', { ...ENV, type: 'tutorial_step', step: 0, steps: 1, prevMs: 9007199254740992 }],
   ['unlock that is free text', { ...ENV, type: 'account', reason: 'reset', credits: 0, earned: 0, unlocks: ['Lavi MBT'], tiers: [] }],
   ['tier 0 on the wire', { ...ENV, type: 'account', reason: 'reset', credits: 0, earned: 0, unlocks: [], tiers: ['inf_squad.armour.0'] }],
+  ['a branch letter that is not a or b on a tier', { ...ENV, type: 'account', reason: 'reset', credits: 0, earned: 0, unlocks: [], tiers: ['mbt_lavi.firepower.3c'] }],
+  ['a branch letter that is not a or b on a purchase item', { ...ENV, type: 'account', reason: 'purchase', credits: 0, earned: 0, unlocks: [], tiers: [], item: 'mbt_lavi.firepower.3c', price: 1 }],
+  ['a branch letter with no tier number', { ...ENV, type: 'account', reason: 'reset', credits: 0, earned: 0, unlocks: [], tiers: ['mbt_lavi.firepower.a'] }],
   ['tier without a track', { ...ENV, type: 'account', reason: 'reset', credits: 0, earned: 0, unlocks: [], tiers: ['inf_squad.2'] }],
   ['unknown account reason', { ...ENV, type: 'account', reason: 'gift', credits: 0, earned: 0, unlocks: [], tiers: [] }],
   ['negative credits', { ...ENV, type: 'account', reason: 'reset', credits: -1, earned: 0, unlocks: [], tiers: [] }],

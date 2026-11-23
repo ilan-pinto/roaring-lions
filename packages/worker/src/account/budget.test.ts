@@ -3,7 +3,7 @@ import { world } from '@lions/data';
 import { describe, expect, it } from 'vitest';
 import { budgetedOp } from './budget';
 import { OpReject } from './op';
-import { asRoar, readWallet, walletWrite } from './coin';
+import { asRoar, capGuard, readWallet, walletWrite } from './coin';
 import { CAS_TRIES } from './config';
 import { creditWrite, readBrigade } from './credit';
 import { ACCOUNT_ROUTES } from './routes';
@@ -90,6 +90,67 @@ describe('budgetedOp', () => {
     expect(out).toEqual({ status: 200, body: { ok: true } });
     expect(attempts).toBe(3);
     expect(await h.db.prepare("SELECT balance FROM brigade_state WHERE member_id = 'm1'").first()).toEqual({ balance: 5 });
+  });
+
+  // The claim's query budget (`claim-budget.test.ts`): the revisions read after a lost race is the next try's `seen` (one read,
+  // not two). A later try that fails a CHECK with nothing moved since THAT read is still the bug, a 500, never a lenient retry
+  // against the first read.
+  it('a CHECK failure on a later try with nothing moved since the last race answers 500, not busy', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    const ctx = ctxFor(h.env, T0);
+    let attempts = 0;
+    let stale: Awaited<ReturnType<typeof readWallet>> | null = null;
+    const errors: unknown[] = [];
+    const quiet = console.error;
+    console.error = (...a: unknown[]) => void errors.push(a);
+    try {
+      const out = await budgetedOp(ctx, { memberId: 'm1', opId: op(40), kind: 'test' }, async () => {
+        // The first try loses a real race; every try writes at the revision the FIRST read saw, so the second fails its
+        // guard although nothing moved after the first failure.
+        stale ??= await readWallet(h.db, 'm1');
+        if (attempts++ === 0) await h.db.prepare("UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'").run();
+        return { statements: walletWrite(h.db, stale, { roar: asRoar(stale, []), earnLifetime: stale.earnLifetime }, []), status: 200, response: { ok: true } };
+      });
+      expect(out).toEqual({ status: 500, body: { error: 'server' } });
+      expect(attempts).toBe(2);
+      expect(errors.length).toBe(1);
+    } finally {
+      console.error = quiet;
+    }
+  });
+
+  // The same, after a tripped slot guard (`retryOnCap`, the claim's R24): the re-run's `seen` is re-read there too. A racer
+  // that moved the wallet while the first try tripped the cap must not make the second try's real bug (a CHECK failure with
+  // nothing moved since) look like a lost race: it answers 500 at once, and the third try (which would land) never runs.
+  it('retryOnCap re-reads the revisions: a CHECK failure after a cap retry with nothing moved since answers 500', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    const ctx = ctxFor(h.env, T0);
+    let attempts = 0;
+    let stale: Awaited<ReturnType<typeof readWallet>> | null = null;
+    const errors: unknown[] = [];
+    const quiet = console.error;
+    console.error = (...a: unknown[]) => void errors.push(a);
+    try {
+      const out = await budgetedOp(ctx, { memberId: 'm1', opId: op(41), kind: 'test', retryOnCap: true }, async () => {
+        const n = attempts++;
+        if (n === 0) {
+          stale = await readWallet(h.db, 'm1');
+          // A racer moves the wallet, and this try's slot guard trips (a count of 1 against a cap of 0).
+          await h.db.prepare("UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'").run();
+          return { statements: [capGuard(h.db, 'm1', 'SELECT 1', 0)], status: 200, response: { ok: true } };
+        }
+        // The second try writes at the stale revision (the bug); a third would write at the fresh one and land.
+        const w = n === 1 && stale !== null ? stale : await readWallet(h.db, 'm1');
+        return { statements: walletWrite(h.db, w, { roar: asRoar(w, []), earnLifetime: w.earnLifetime }, []), status: 200, response: { ok: true } };
+      });
+      expect(out).toEqual({ status: 500, body: { error: 'server' } });
+      expect(attempts).toBe(2);
+      expect(errors.length).toBe(1);
+    } finally {
+      console.error = quiet;
+    }
   });
 
   it('a bad op id is a 400 and spends nothing; an OpReject writes nothing', async () => {

@@ -91,6 +91,7 @@ describe('routes', () => {
       kit: true,
       works: false,
       soft: false,
+      gate: false,
     });
     expect(unknownParams(url.searchParams)).toEqual([]);
 

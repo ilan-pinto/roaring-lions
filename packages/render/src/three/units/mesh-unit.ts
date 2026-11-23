@@ -50,6 +50,21 @@ import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import { HULL_RENDER_ORDER } from './render-order';
 import { applyInfantryKit, INFANTRY_KIT_ENABLED, type InfantryKitTiers } from './infantry-kit';
 import { buildSquadRig, parseFigureExtras, splitClips, type FigureSpec, type SquadRig } from './squad-rig';
+import {
+  applyCivilianTint,
+  liftCivilianTintTable,
+  civilianTintAxis,
+  huedLook,
+  type CivilianTintAxis,
+  meshRoleOf,
+  MIDDLE_TONE,
+  tintedBase,
+  type CivilianTintTable,
+  type ForgedLook,
+  createCivilianTintTable,
+} from './civilian-tint';
+import { NEUTRAL_HUE } from './civilian-hue';
+import { liftWoundedInPlace, liftWoundedTemplate } from './wounded-read';
 
 /**
  * One loaded `art/meshes/<team_id>.glb`, kept as a clone source -- `root` is
@@ -97,6 +112,8 @@ export interface MeshUnitTemplate {
    *  versus room builds a second template for the other seat's kit only for
    *  a team that is kitted. */
   readonly kitted?: boolean;
+  /** GH-1438 E14: a `civilian` template's skin and cloth tones per role (`units/civilian-tint.ts`); absent on every other. */
+  readonly civilianTint?: CivilianTintTable;
 }
 
 /**
@@ -168,12 +185,34 @@ export function buildMeshUnitTemplate(
   const geometries: THREE.BufferGeometry[] = [];
   const unmapped = new Set<string>();
   const smuggled = new Set<string>();
+  // GH-1438 E14: a civilian's skin and cloth looks, forged on demand and owned by the template (`units/civilian-tint.ts`).
+  const tintRoles = new Map<string, { axis: CivilianTintAxis; forge: (tone: number, hue: number) => ForgedLook }>();
+  /** The forge for `role`, cut from its pre-surface `base`: 5 luminance tones x 5 hue steps, each made on its first use; `middle`
+   *  (the mesh's own material) is tone 2 at hue 2. */
+  const addTones = (role: string, base: THREE.MeshStandardMaterial, middle: THREE.Material): void => {
+    const axis = faction === 'civilian' ? civilianTintAxis(role) : null;
+    if (axis === null || tintRoles.has(role)) return;
+    tintRoles.set(role, {
+      axis,
+      forge: (k, h) => {
+        if (k === MIDDLE_TONE && h === NEUTRAL_HUE) return { look: middle, made: [] };
+        // Tinted BEFORE the surface pass, so the look keeps its class, rim and registry like any other base. The hue goes on the
+        // surface clone this look owns (one program for every hued material: `civilian-hue.ts`).
+        const tb = tintedBase(base, role, k);
+        const look = surfaceMaterialFor(tb, role, undefined, surfaces, figureRimFor(surfaces, faction));
+        huedLook(look as THREE.MeshStandardMaterial, role, h);
+        // The tinted base is only the surface clone's SOURCE (nothing draws it, and nothing holds it once the clone is cut): it is
+        // not owned, so it is collected rather than kept, half the materials a look used to cost. A role with no surface class
+        // draws the base itself, and that one is owned.
+        return { look, made: [look] };
+      },
+    });
+  };
 
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const extrasRole = (mesh.userData as { rl_role?: unknown }).rl_role;
-    const role = typeof extrasRole === 'string' && extrasRole.length > 0 ? extrasRole : mesh.name;
+    const role = meshRoleOf(mesh);
     // The per-MESH textured opt-out, checked BEFORE the role: a textured mesh
     // needs no ramp. Mirrors `buildVehicleMeshTemplate`'s identical block.
     const loaded = mesh.material as THREE.Material | undefined;
@@ -194,25 +233,23 @@ export function buildMeshUnitTemplate(
       mesh.renderOrder = HULL_RENDER_ORDER;
       if (!materials.includes(textured)) materials.push(textured);
       geometries.push(mesh.geometry);
+      addTones(role, base, textured);
       return;
     }
     if (!isMeshRole(role)) {
       unmapped.add(role || '(unnamed mesh)');
       return;
     }
-    const mat = surfaceMaterialFor(
-      rampMaterial(rampForRole(role, faction)),
-      role,
-      undefined,
-      surfaces,
-      figureRimFor(surfaces, faction)
-    );
+    const ramped = rampMaterial(rampForRole(role, faction));
+    const mat = surfaceMaterialFor(ramped, role, undefined, surfaces, figureRimFor(surfaces, faction));
     mesh.material = mat;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.renderOrder = HULL_RENDER_ORDER;
     materials.push(mat);
     geometries.push(mesh.geometry);
+    // The palette path too (a figure with no bake, or a headless parse that decodes none), so the tone never depends on it.
+    addTones(role, ramped, mat);
   });
 
   if (smuggled.size > 0) {
@@ -261,6 +298,7 @@ export function buildMeshUnitTemplate(
     ...(gait !== undefined ? { gait } : {}),
     ...(fire !== undefined ? { fire } : {}),
     ...(kit.kitted ? { kitted: true } : {}),
+    ...(tintRoles.size > 0 ? { civilianTint: createCivilianTintTable(tintRoles) } : {}),
   };
 }
 
@@ -318,12 +356,18 @@ export interface MeshUnitEntity extends ClipPlayer {
  * "read `render-order.ts` before setting any `renderOrder`" is cheaper to
  * honour twice than to get wrong once.
  */
-export function instantiateMeshUnit(template: MeshUnitTemplate, typeId: string): MeshUnitEntity {
+export function instantiateMeshUnit(
+  template: MeshUnitTemplate,
+  typeId: string,
+  /** GH-1438 E14: the sim entity id, which picks a civilian's tones. Absent (a showcase or test clone) draws the middle ones. */
+  entityId?: number
+): MeshUnitEntity {
   const root = cloneSkinned(template.root);
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh) mesh.renderOrder = HULL_RENDER_ORDER;
   });
+  if (template.civilianTint !== undefined && entityId !== undefined) applyCivilianTint(root, template.civilianTint, entityId);
 
   const mixer = new THREE.AnimationMixer(root);
   const actions = new Map<ClipName, THREE.AnimationAction>();
@@ -333,6 +377,32 @@ export function instantiateMeshUnit(template: MeshUnitTemplate, typeId: string):
 
   const squad = buildSquadRig(root, mixer, template.figures ?? [], template.figureClips ?? null);
   return { typeId, root, mixer, actions, currentClip: null, clipScale: template.clipScale, fades: new Map(), squad };
+}
+
+/**
+ * GH-707 / GH-1438 E14: a WOUNDED type's template with the albedo floor on EVERY material it can draw. `liftWoundedTemplate` lifts
+ * only the template's own meshes' (middle-look) materials; a civilian's other tone and hue materials are cut beside them
+ * (`civilianTint`), so they take the same lift here, or a figure whose tone is not the middle one would draw without the floor.
+ * Returns a template whose `materials` and `civilianTint` carry the copies, so `disposeMeshUnitTemplate` frees them.
+ */
+export function liftWoundedMeshTemplate(t: MeshUnitTemplate): MeshUnitTemplate {
+  return {
+    ...t,
+    materials: [...t.materials, ...liftWoundedTemplate(t.root)],
+    ...(t.civilianTint !== undefined
+      ? { civilianTint: liftCivilianTintTable(t.civilianTint, liftWoundedInPlace) }
+      : {}),
+  };
+}
+
+/**
+ * Every material an entity cloned from `template` can draw with, for the environment registry (`material.envMap` per class):
+ * the template's own meshes' materials PLUS a civilian's tone materials (`civilianTint.owned`), which are not in
+ * `template.materials` and would otherwise draw without the sky light the middle tone gets. Each is then adopted under its own
+ * class tag (a tone clones its base's `userData`) else the caller's fallback, so a tone matches the material it was cut from.
+ */
+export function meshTemplateEnvMaterials(template: MeshUnitTemplate): THREE.Material[] {
+  return [...template.materials, ...(template.civilianTint?.owned ?? [])];
 }
 
 /** Releases everything a `MeshUnitEntity` owns for itself -- its mixer's
@@ -350,5 +420,6 @@ export function disposeMeshUnitEntity(entity: MeshUnitEntity): void {
  *  reference. */
 export function disposeMeshUnitTemplate(template: MeshUnitTemplate): void {
   for (const material of template.materials) material.dispose();
+  for (const material of template.civilianTint?.owned ?? []) material.dispose();
   for (const geometry of template.geometries) geometry.dispose();
 }

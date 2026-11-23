@@ -8,13 +8,24 @@
     "A mission you saved or paused in an earlier version now starts over instead of resuming.",
     "Bir Tarsha V: the block commander now falls back to a post on the east lane instead of leaving the map, so the optional objective to take him is within reach.",
     "Bir Tarsha II: the mission clock is now fifteen minutes.",
-    "The Mortar Team has new figures: they kneel at the mortar, drop each round down the tube, pass the next one along and carry the mortar on the march."
+    "Civilians now vary in skin tone and in the shade of their clothes, so a crowd no longer looks like four people repeated.",
+    "The Mortar Team has new figures: they kneel at the mortar, drop each round down the tube, pass the next one along and carry the mortar on the march.",
+    "Khan Rafid IV, Second Floor, is a new mission: two of the taken are held in a walled yard in the upper souk, and you have five minutes to bring them out.",
+    "Versus: play the computer in every map, side and win-mode combination, including Tel Marum and both Wadi Tarfans as the KDF or the Sarim.",
+    "Act IV opens in Jurf Nadi, a camp quarter in the Marj: four new missions, after Wadi Halam V.",
+    "Jurf Nadi I: a cell leads six residents away on foot two minutes in. A soldier within four tiles of them breaks the walk.",
+    "Jurf Nadi III: a demolition squad that halts in the main lane levels the house beside it, for six Conduct.",
+    "Two Jurf Nadi maps join Free Play.",
+    "The Wadi Halam V report no longer hands over the Ari Actual callsign; Jurf Nadi I does.",
+    "New town, Mina Sahil, the last of the campaign: four missions in Qasr Liwan's harbour district, from Held Ground to The Line. It opens after Jurf Nadi IV.",
+    "The campaign now ends at the Line, on Mina Sahil IV: bring the forward force back behind it before the hour, and walk the taken in."
   ],
   "fixes": [
     "Troops in a tall building now show on its top floor, where they fire from.",
     "On a short window, the end-of-mission report can now be scrolled with the keyboard.",
     "A unit a mission takes off the field by script no longer counts as lost and stays in your brigade.",
     "At dusk, the faint team ring under each unit is now brighter, so friend and foe are easier to tell apart.",
-    "The Versus screen's description of the computer opponent no longer says it builds nothing."
+    "The Versus screen's description of the computer opponent no longer says it builds nothing.",
+    "Moving your progress into your account no longer fails when other devices keep syncing at the same moment."
   ]
 }
