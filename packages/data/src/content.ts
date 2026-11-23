@@ -45,6 +45,8 @@ import qasrLiwan2Map from '../../../data/maps/qasr_liwan_2.json';
 import qasrLiwan3Map from '../../../data/maps/qasr_liwan_3.json';
 import qasrLiwan4Map from '../../../data/maps/qasr_liwan_4.json';
 import qasrLiwan5Map from '../../../data/maps/qasr_liwan_5.json';
+import jurfNadiMap from '../../../data/maps/jurf_nadi.json';
+import jurfNadi4Map from '../../../data/maps/jurf_nadi_4.json';
 import qarnHadid from '../../../data/maps/qarn_hadid.json';
 import qarnHadid2Map from '../../../data/maps/qarn_hadid_2.json';
 import qarnHadid3Map from '../../../data/maps/qarn_hadid_3.json';
@@ -125,6 +127,10 @@ import qasrLiwan2Foothold from '../../../data/missions/qasr_liwan_2_foothold.jso
 import qasrLiwan3Buildup from '../../../data/missions/qasr_liwan_3_buildup.json';
 import qasrLiwan4Clearance from '../../../data/missions/qasr_liwan_4_clearance.json';
 import qasrLiwan5Subterranean from '../../../data/missions/qasr_liwan_5_subterranean.json';
+import jurfNadi1Recon from '../../../data/missions/jurf_nadi_1_recon.json';
+import jurfNadi2Foothold from '../../../data/missions/jurf_nadi_2_foothold.json';
+import jurfNadi3Clearance from '../../../data/missions/jurf_nadi_3_clearance.json';
+import jurfNadi4Subterranean from '../../../data/missions/jurf_nadi_4_subterranean.json';
 import einQasab1Recon from '../../../data/missions/ein_qasab_1_recon.json';
 import einQasab2Foothold from '../../../data/missions/ein_qasab_2_foothold.json';
 import einQasab3Buildup from '../../../data/missions/ein_qasab_3_buildup.json';
@@ -157,6 +163,8 @@ export const maps = {
   ein_qasab: einQasab,
   ein_qasab_3: einQasab3,
   jebel_matar: jebelMatar,
+  jurf_nadi: jurfNadiMap,
+  jurf_nadi_4: jurfNadi4Map,
   marj_perimeter: marjPerimeter,
   milh_flats: milhFlats,
   milh_flats_l: milhFlatsL,
@@ -242,6 +250,10 @@ export const missions = {
   qasr_liwan_3_buildup: qasrLiwan3Buildup,
   qasr_liwan_4_clearance: qasrLiwan4Clearance,
   qasr_liwan_5_subterranean: qasrLiwan5Subterranean,
+  jurf_nadi_1_recon: jurfNadi1Recon,
+  jurf_nadi_2_foothold: jurfNadi2Foothold,
+  jurf_nadi_3_clearance: jurfNadi3Clearance,
+  jurf_nadi_4_subterranean: jurfNadi4Subterranean,
   ein_qasab_1_recon: einQasab1Recon,
   ein_qasab_2_foothold: einQasab2Foothold,
   ein_qasab_3_buildup: einQasab3Buildup,

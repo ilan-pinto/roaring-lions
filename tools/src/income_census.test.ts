@@ -97,7 +97,7 @@ function census(mission: MissionJson & { resources?: Res }): Reading {
 
 describe('the t=0 census: every authored income zone and convoy has a wheeled route', () => {
   it('finds every mission that authors zones or a convoy (the loop below is not vacuous)', () => {
-    // Khan Rafid IV adds one more (souk_corner). Qasr Liwan II and III (GH-1438) add two, and Bir Tarsha II one. GH-1386 batch 1 added khan_rafid_2, qarn_hadid_2 and tel_marum_2 to the five that shipped before it (Was five); batch 2 added
+    // Jurf Nadi II, III and IV (GH-1438) add three more, and Khan Rafid IV one (souk_corner). Qasr Liwan II and III (GH-1438) add two more, and Bir Tarsha II one. GH-1386 batch 1 added khan_rafid_2, qarn_hadid_2 and tel_marum_2 to the five that shipped before it (Was five); batch 2 added
     // beit_sahwan_3, tel_marum_3, umm_zeitoun_3 and wadi_halam_5 (Was eight); batch 3 adds beit_sahwan_2, wadi_halam_3 and deir_amun_3 (Was twelve).
     expect(censused).toEqual([
       'beit_sahwan_2_foothold',
@@ -106,6 +106,9 @@ describe('the t=0 census: every authored income zone and convoy has a wheeled ro
       'deir_amun_2_foothold',
       'deir_amun_3_subterranean',
       'ein_qasab_3_buildup',
+      'jurf_nadi_2_foothold',
+      'jurf_nadi_3_clearance',
+      'jurf_nadi_4_subterranean',
       'khan_rafid_2_foothold',
       'khan_rafid_4_clearance',
       'mina_sahil_1_buildup',
@@ -124,7 +127,7 @@ describe('the t=0 census: every authored income zone and convoy has a wheeled ro
       'wadi_halam_5_depot',
     ]);
   });
-  it('reads 36 zones and 4 convoys across them', () => {
+  it('reads 42 zones and 4 convoys across them', () => {
     let zones = 0;
     let convoys = 0;
     for (const id of censused) {
@@ -132,7 +135,7 @@ describe('the t=0 census: every authored income zone and convoy has a wheeled ro
       zones += r.zones;
       convoys += r.convoys;
     }
-    expect([zones, convoys]).toEqual([36, 4]); // Mina Sahil I, II and III add 6 zones and I's convoy, and Khan Rafid IV (souk_corner) 1 (Was [29, 3]). // Bir Tarsha II (the_gate) adds 1 to Qasr Liwan II (coast_road, the_cut) and III (water_point)'s 3 and batch 3's 25. Was [21, 3] after batch 2, [15, 3] after batch 1 and [10, 3] before it: batch 3 adds 1 + 1 + 2 zones, no convoy
+    expect([zones, convoys]).toEqual([42, 4]); // Jurf Nadi II, III and IV add 6 zones, Mina Sahil I, II and III add 6 zones and I's convoy, and Khan Rafid IV (souk_corner) 1 (Was [29, 3]). // Bir Tarsha II (the_gate) adds 1 to Qasr Liwan II (coast_road, the_cut) and III (water_point)'s 3 and batch 3's 25. Was [21, 3] after batch 2, [15, 3] after batch 1 and [10, 3] before it: batch 3 adds 1 + 1 + 2 zones, no convoy
   });
   for (const id of censused) {
     it(`${id}: no zone and no convoy is unreachable at t=0`, () => {

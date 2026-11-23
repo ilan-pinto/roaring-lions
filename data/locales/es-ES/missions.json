@@ -2398,7 +2398,7 @@
       "execution": "La D9 no puede defenderse y es lo más lento del mapa: escóltela, no compita con ella. Un equipo RPG guarda la puerta en lo alto de la rampa y tres camiones antiaéreos están dentro de la alambrada; otro equipo RPG está atrincherado en pleno centro del depósito. Los camiones antiaéreos no pueden rayar el blindaje de la D9, pero cualquiera de los equipos RPG le atravesará la hoja de un cohete si trabaja sin escolta. Hay motos preparadas al este y caerán sobre la columna en cuanto avance hacia allí, y seguirán llegando más desde el este y el sur mientras se colocan las cargas.",
       "notes": "Arrasar el depósito no es el final: los Rif quieren recuperar el terreno, y la columna debe mantener los escombros cuatro minutos contra todo lo que siga llegando. Arrase el depósito, abata o capture a quien guarde la puerta, mantenga lo que quede y conserve la columna intacta."
     },
-    "aftermath": "El corredor está cortado. La brigada firmó el expediente al amanecer, a la misma hora del mismo día en que empezó. Le dan los Ari'im: todos, no una compañía en un patio. Idit trae el indicativo en persona: Ari Actual. Cinco estrellas.",
+    "aftermath": "El corredor está cortado. La brigada firmó el expediente al amanecer, a la misma hora del mismo día en que empezó. Le dan los Ari'im: todos, no una compañía en un patio.",
     "debrief": {
       "victory": "El depósito era la orden, y nada de eso consta en esta valoración. Lo que diga el número es lo que hizo la columna por el camino.",
       "defeat": "El depósito sigue en pie y la carretera está abierta. Lo que subió por ella el mes pasado subirá el mes que viene."
@@ -2436,7 +2436,7 @@
       "objectives.no_bleed": "746c56a0",
       "triggers.the_motorcycles_come_down_on_the_column": "4cf803cc",
       "triggers.the_second_engineer_team_comes_up": "db3f0211",
-      "aftermath": "8bf50b8c",
+      "aftermath": "1e3b06e6",
       "debrief.victory": "69d0b6df",
       "debrief.defeat": "49ce531c",
       "sections.situation": "e496ca8e",

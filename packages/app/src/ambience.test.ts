@@ -57,6 +57,8 @@ const EXPECTED: Record<keyof typeof maps, AmbienceBed> = {
   tel_marum_2: 'ridge',
   tel_marum_3: 'ridge',
   tile_green: 'open',
+  jurf_nadi: 'town',
+  jurf_nadi_4: 'open',
   tile_knoll: 'open',
   tile_orchard: 'open',
   tile_road: 'open',

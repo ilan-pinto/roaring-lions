@@ -2398,7 +2398,7 @@
       "execution": "Der D9 kann sich nicht verteidigen und ist das langsamste Fahrzeug der Karte — eskortiere ihn, rase nicht. Ein RPG-Trupp hält das Tor am Kopf der Rampe, drei Flak-Lkw stehen hinter dem Zaun; ein zweiter RPG-Trupp sitzt mitten im Depot eingegraben. Die Flak-Lkw können die Panzerung des D9 nicht ankratzen, aber jeder der beiden RPG-Trupps schießt eine Rakete durch sein Schild, wenn er ohne Eskorte arbeitet. Motorräder stehen im Osten bereit und fallen über die Kolonne her, sobald du dorthin drückst, und aus Osten und Süden kommen weitere, solange die Ladungen gesetzt werden.",
       "notes": "Das Depot einzuebnen ist nicht das Ende — die Rif wollen den Boden zurück, und die Kolonne muss die Trümmer vier Minuten gegen alles halten, was noch kommt. Schleife das Depot, töte oder fasse, wer das Tor hält, halte, was übrig ist, und halte die Kolonne intakt."
     },
-    "aftermath": "Der Korridor ist durchtrennt. Die Brigade zeichnete die Akte bei First Light, zur selben Stunde desselben Tages wie der Start. Du bekommst die Ari'im — alle, keine Kompanie im Hof. Idit bringt das Rufzeichen selbst: Ari Actual. Fünf Sterne.",
+    "aftermath": "Der Korridor ist durchtrennt. Die Brigade zeichnete die Akte bei First Light, zur selben Stunde desselben Tages wie der Start. Du bekommst die Ari'im — alle, keine Kompanie im Hof.",
     "debrief": {
       "victory": "Das Depot war der Befehl, und nichts davon steht in dieser Wertung. Was die Zahl auch sagt, ist das, was die Kolonne unterwegs getan hat.",
       "defeat": "Das Depot steht, und die Straße ist offen. Was letzten Monat darauf kam, kommt nächsten Monat wieder."
@@ -2436,7 +2436,7 @@
       "objectives.no_bleed": "746c56a0",
       "triggers.the_motorcycles_come_down_on_the_column": "4cf803cc",
       "triggers.the_second_engineer_team_comes_up": "db3f0211",
-      "aftermath": "8bf50b8c",
+      "aftermath": "1e3b06e6",
       "debrief.victory": "69d0b6df",
       "debrief.defeat": "49ce531c",
       "sections.situation": "e496ca8e",

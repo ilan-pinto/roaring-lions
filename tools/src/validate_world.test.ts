@@ -62,6 +62,26 @@ describe('townGateFailures (GH-912 G1)', () => {
     expect(townGateFailures(w)).toEqual([]);
   });
 
+  // GH-1438: Act IV's two towns, as shipped. Jurf Nadi waits on Wadi Halam V; Mina Sahil, the last town, waits on Jurf Nadi IV (a later town of the SAME region).
+  it('the shipped Act IV: Jurf Nadi after Wadi Halam V, Mina Sahil after Jurf Nadi IV, and the whole world clean', () => {
+    const marj = real.regions.find((r) => r.id === 'marj')!;
+    const gate = (id: string) => marj.towns.find((t) => t.id === id)?.unlock?.after_mission;
+    expect(gate('jurf_nadi')).toBe('wadi_halam_5_depot');
+    expect(gate('mina_sahil')).toBe('jurf_nadi_4_subterranean');
+    expect(marj.towns.find((t) => t.id === 'jurf_nadi')?.missions.at(-1)).toBe('jurf_nadi_4_subterranean');
+    expect(townGateFailures(real)).toEqual([]);
+  });
+
+  it('refuses Mina Sahil gated on a mission of its own town, or Jurf Nadi on Mina Sahil (a cycle)', () => {
+    const own = structuredClone(real) as World;
+    const ms = own.regions.find((r) => r.id === 'marj')!.towns.find((t) => t.id === 'mina_sahil')!;
+    ms.unlock = { after_mission: 'mina_sahil_1_buildup' };
+    expect(townGateFailures(own).some((m) => m.includes('same town'))).toBe(true);
+    const cyc = structuredClone(real) as World;
+    cyc.regions.find((r) => r.id === 'marj')!.towns.find((t) => t.id === 'jurf_nadi')!.unlock = { after_mission: 'mina_sahil_4_clearance' };
+    expect(townGateFailures(cyc).length).toBeGreaterThan(0);
+  });
+
   it('refuses the same shape when the Naharin waits on that town', () => {
     const w = structuredClone(real) as World;
     const marj = w.regions.find((r) => r.id === 'marj')!;
