@@ -439,8 +439,8 @@ export const BUILDING_MESHES: Readonly<
   militia_observation_post: { idle: 'buildings/militia_observation_post.glb', wreck: 'buildings/militia_observation_post_wreck.glb' },
   militia_weapons_workshop: { idle: 'buildings/militia_weapons_workshop.glb', wreck: 'buildings/militia_weapons_workshop_wreck.glb' },
   // GH-1438 E2: the compound gate, one GLB per orientation (buildings never rotate at runtime; the lead's Q8 ruling, two
-  // types). STAGED: the art is a separate change, so neither pair is on disk yet (`STAGED_MESH_FILES`), and a gate draws
-  // `gate-mesh.ts`'s proxy leaves, with a console.error naming the file, until its idle GLB loads.
+  // types). Built from code by `tools/buildings/export_gate.py` to the swing contract: `leaf_l` / `leaf_r` nodes
+  // hinged at the footprint edge, swung by the renderer; the wreck is static.
   compound_gate: { idle: 'buildings/compound_gate.glb', wreck: 'buildings/compound_gate_wreck.glb' },
   compound_gate_ns: { idle: 'buildings/compound_gate_ns.glb', wreck: 'buildings/compound_gate_ns_wreck.glb' },
 };
@@ -584,17 +584,14 @@ export const RETIRED_MESH_FILES: Readonly<Record<string, string>> = {
 };
 
 /**
- * GH-1438 E2: files the catalogue CLAIMS whose art is not on disk yet, each naming the change that lands it. A named
- * exemption from "claims nothing that is not on disk", never a blanket skip: `mesh-catalogue.test.ts` fails the day
- * one of these files appears (delete its entry then, and the claim is held to the disk like every other), and fails
- * on an entry the catalogue does not claim. The renderer survives a missing one: the type draws a proxy and says so.
+ * Files the catalogue CLAIMS whose art is not on disk yet, each naming the change that lands it. A named exemption from
+ * "claims nothing that is not on disk", never a blanket skip: `mesh-catalogue.test.ts` fails the day one of these files
+ * appears (delete its entry then, and the claim is held to the disk like every other), and fails on an entry the
+ * catalogue does not claim. The renderer survives a missing one: the type draws a proxy and says so.
+ *
+ * Empty since the compound gate's art landed (GH-1438 E2): `compound_gate`, `compound_gate_ns` and their wrecks.
  */
-export const STAGED_MESH_FILES: Readonly<Record<string, string>> = {
-  'buildings/compound_gate.glb': 'compound_gate (GH-1438 E2, art in a separate change)',
-  'buildings/compound_gate_wreck.glb': 'compound_gate (GH-1438 E2, art in a separate change)',
-  'buildings/compound_gate_ns.glb': 'compound_gate_ns (GH-1438 E2, art in a separate change)',
-  'buildings/compound_gate_ns_wreck.glb': 'compound_gate_ns (GH-1438 E2, art in a separate change)',
-};
+export const STAGED_MESH_FILES: Readonly<Record<string, string>> = {};
 
 /**
  * Art that has landed AHEAD of the type that will draw it -- the opposite

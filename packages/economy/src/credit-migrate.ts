@@ -11,12 +11,12 @@
  *   - an unlock, only of a unit with a credit price; a tier, only on a track the data has, cut to the track's length.
  * Then (hole 2 of GH-1680):
  *   balance      = min(raw balance, Σ trusted grants − Σ price of the owned unlocks and tiers), floored at 0 and capped at
- *                  `MIGRATE_MAX` (Q3: twice `CAMPAIGN_CREDITS`, 18,484);
+ *                  `MIGRATE_MAX` (Q3: twice `CAMPAIGN_CREDITS`, 22,352);
  *   earned_total ≤ Σ trusted EARNED grants.
  * Q4: when the owned unlocks and tiers cost more than the trusted grants explain, they are KEPT, the balance is 0, and
  * `detail.cut` records by how much they overran.
- * Legacy markers: `settleAccountPicks` runs here (and in the branch-open settle of C9, nowhere else). While `BRANCHES_OPEN`
- * is false the shipped branched table is empty, so `picks` and `legacy` come out empty.
+ * Legacy markers: `settleAccountPicks` runs here (and in the branch-open settle of C9, nowhere else). While the branch switch
+ * (`@lions/data/branches-open`) is closed the shipped branched table is empty, so `picks` and `legacy` come out empty.
  * Hole 3 (GH-1680 C9): the raw account's picks are client-trusted, the coin wallet's branches are the server's. Where BOTH
  * hold a branched tier the seeded pick is the WALLET's branch (`alignPicks`), never the device's, so the account's pick
  * equals the wallet's branch from the first row on; `detail.aligned` names each (unit, track) it moved. The marker stays the

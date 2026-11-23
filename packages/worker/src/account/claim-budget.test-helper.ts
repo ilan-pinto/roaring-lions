@@ -1,6 +1,6 @@
 /**
  * The claim route's query-budget world (GH-1680 C6 review), shared by `claim-budget.test.ts` (the shipped switch, the pin)
- * and `claim-budget-open.test.ts` (GH-1680 C9: the same worst case with `BRANCHES_OPEN` flipped open by `vi.mock`, which a
+ * and `claim-budget-open.test.ts` (GH-1680 C9: the same worst case with the branch switch flipped open by `vi.mock`, which a
  * module imported after the mock sees). Moved here unchanged but for three options: `brigade` (the stored and claimed
  * campaign's brigade), `row` (a `brigade_state` row the member already holds) and `newDay` (the session's first request of
  * the day). GH-1680 C10 adds `settle` (the follow-up `credits/settle`, metered like the claim, its own invocation) and

@@ -628,11 +628,15 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
 - **The claim's query budget.** One `POST claim` must stay under the Free plan's 50 D1 queries per invocation (a batch counts
   as one). `claim-budget.test.ts` meters it with the cron's meter (`test-d1-meter.ts`) in its worst case: the flag open, a
   stored campaign and no row (the seed), the slot room counted, every entitlement asked, and the batch lost to a race twice
-  before it lands on the third `CAS_TRIES` try. That was 60 at the C6 head (53 with the flag closed: A2's claim was over
-  too), and is pinned at 48 after five merged reads (`budgetedOp`'s post-race revisions read is the next try's; the device's
-  result and count; the used coupons and the coupon coins; the slot counts handed to `conflictSlot`; `stateOf` given the
-  request's flag read). Per statement it is 141 (one batch is 32 statements here), reported, not gated: the cron's
-  per-statement policy is not one a claim can meet. Any new query on the claim path moves the pin; weigh it against the 50.
+  before it lands on the third `CAS_TRIES` try, on a session's first request of the day (one refresh batch more). That was
+  60 at the C6 head (53 with the flag closed: A2's claim was over too); five merged reads (`budgetedOp`'s post-race revisions
+  read is the next try's; the device's result and count; the used coupons and the coupon coins; the slot counts handed to
+  `conflictSlot`; `stateOf` given the request's flag read; the first four reached dev in PR 1728) bring it to `WORST` 49 of
+  50, one spare (48 on a session already seen today), 143 statements. The flag-closed route keeps its own exact pin,
+  `CLOSED` 42. Since C10 (the claim split, below) the claim seeds nothing and both pins are 41 (`WORST` 129 statements,
+  `CLOSED` 126; 9 spare), and the seed's `credits/settle` has its own pins (`SETTLE_LANDS` 30, `SETTLE_WORST` 32). Per
+  statement is reported, not gated: the cron's per-statement policy is not one a claim can meet. Any new query on the claim
+  path moves the pin; weigh it against the 50.
 - **The mirror's created campaign row.** `mirrorWrite` with no campaign row and credits in the mirror CREATES the row, with an
   EMPTY ledger and `tutorialDone: false`: the routes that call it hold no ledger or tutorial flag. That is acceptable for the
   mirror's one job, rollback (closing `flags.credits` reads the credits back from `campaign_state.brigade`); the device's next

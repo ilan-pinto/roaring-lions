@@ -43,6 +43,8 @@ export const HIDE_WITHOUT_HOOK: ReadonlySet<string> = new Set<string>([]);
 export const PORTED_MATERIAL_KEYS: ReadonlySet<string> = new Set<string>([
   // T3: the ground (`terrain/mesh.node.ts`). The wet keys (`rl-ground-wet*`) stay off the list: node draws them dry (P4).
   'rl-ground',
+  // SPIKE (`&antitile`): the hex-tiled dry ground; the twin draws it (`mesh.node.ts` reads `owner.antiTile`).
+  'rl-ground-antitile',
   // T6: the foliage and trunk sway, dry and wet (`terrain/decor-mesh.node.ts`).
   'rl-foliage-sway', 'rl-foliage-sway-wet', 'rl-trunk-sway', 'rl-trunk-sway-wet',
   // GH-943 P2 (T5): the selection, team and wound rings (all three styles share the one material name).
@@ -57,6 +59,8 @@ export const PORTED_MATERIAL_KEYS: ReadonlySet<string> = new Set<string>([
   'rl-unit-mark-3', 'rl-running-gear-1', 'rl-soot',
   // GH-943 P3 (T4): the rain rim and the wounded floor.
   'rl-unit-rain-rim', 'rl-wounded-floor',
+  // GH-1438 E14: a civilian's clothing hue and chroma (`units/civilian-hue.node.ts`).
+  'rl-civ-hue',
   // GH-943 P3 (T5): the occlusion outline, the smoke outline and the hit flash's outline (`units/silhouette.node.ts`).
   'rl-silhouette-outline',
   // GH-943 P3 (T8): the overlay batch, the zone band, the supply route and the tunnel trail.

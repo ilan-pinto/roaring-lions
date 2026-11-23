@@ -51,6 +51,10 @@ export const SUN_GLINT_SEGMENT = 'rl-sun-glint';
 /** The unit segments that have no node term yet (declared, so a census reads them as unported and a pin does not want them ported). */
 export const UNIT_SEGMENTS_WITHOUT_NODE_TERM: ReadonlySet<string> = new Set([SUN_GLINT_SEGMENT]);
 
+/** GH-1438 E14: a civilian's clothing hue and chroma shift (`units/civilian-hue.ts`). Literal here (import-free module); pinned by
+ *  `civilian-hue.test.ts`. It HAS a node term (`civilian-hue.node.ts`). */
+export const CIVILIAN_HUE_SEGMENT = 'rl-civ-hue';
+
 /** The unit hooks' program-key segments (team mark, running gear, rain rim, wounded floor, soot, and the sun glint). */
 export const UNIT_HOOK_SEGMENTS: ReadonlySet<string> = new Set([
   'rl-unit-mark-3',
@@ -58,6 +62,7 @@ export const UNIT_HOOK_SEGMENTS: ReadonlySet<string> = new Set([
   'rl-unit-rain-rim',
   'rl-wounded-floor',
   'rl-soot',
+  CIVILIAN_HUE_SEGMENT,
   SUN_GLINT_SEGMENT,
 ]);
 

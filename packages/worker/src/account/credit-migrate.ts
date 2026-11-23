@@ -36,7 +36,7 @@
  * tier the pick is the wallet's branch. A caller that has read the wallet passes it (`SeedArgs.wallet`: the claim, a victory,
  * a coin or credit route, a branch move), so the claim path reads nothing more. A caller that has not (`PUT campaign`,
  * `credits/new-campaign`, the admin page) reads it here, and only when the seed holds a branched tier at all, which needs
- * `BRANCHES_OPEN`: closed, the seed holds no pick and nothing is read.
+ * the branch switch (`@lions/data/branches-open`) open: closed, the seed holds no pick and nothing is read.
  */
 import type { BrigadeAccount, Coupon, RoarWallet } from '@lions/economy';
 import { creditPricesOf, migrateCredits } from '@lions/economy/credit-migrate';
