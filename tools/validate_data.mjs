@@ -31,6 +31,8 @@
 //                    licence and tier rules in tools/validate_chat_filters.mjs (GH-1417 S2)
 //   data/release-notes/*.json against data/schemas/release_notes.schema.json, plus the filename and
 //                    filter rules (no internal words, refs, hashes or ids) in tools/validate_release_notes.mjs (GH-1622)
+//   data/release/deploy-steps.json against data/schemas/deploy_steps.schema.json: the pending production deploy steps
+//                    the promotion PR lists first (tools/ci/promotion-pr.mjs)
 //   tools/fixtures/units/** against the unit schema (synthetic, but must parse)
 //   data/structures.json against data/schemas/structure.schema.json, and its
 //                    `color`/`wall_tone` keys against the palette
@@ -236,6 +238,7 @@ const schemas = {
   arenaPlayers: loadJson(join(ROOT, 'data/schemas/arena-public-players.schema.json')),
   chatFilter: loadJson(join(ROOT, 'data/schemas/chat_filter.schema.json')),
   releaseNotes: loadJson(join(ROOT, 'data/schemas/release_notes.schema.json')),
+  deploySteps: loadJson(join(ROOT, 'data/schemas/deploy_steps.schema.json')),
 };
 
 let checked = 0;
@@ -246,7 +249,7 @@ const stagingOf = (lang) => stagingOpts(lang, shippedLocales, localeLag);
 if (
   schemas.unit && schemas.mission && schemas.vfx && schemas.vfxMunitions && schemas.map && schemas.tutorial &&
   schemas.world && schemas.countries && schemas.commander && schemas.names && schemas.diorama && schemas.hints &&
-  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes
+  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps
 ) {
   const validators = {
     unit: ajv.compile(schemas.unit),
@@ -279,6 +282,7 @@ if (
     arenaPlayers: ajv.compile(schemas.arenaPlayers),
     chatFilter: ajv.compile(schemas.chatFilter),
     releaseNotes: ajv.compile(schemas.releaseNotes),
+    deploySteps: ajv.compile(schemas.deploySteps),
   };
   checked += validateDir(join(ROOT, 'data/units'), validators.unit, 'unit.schema');
   checked += validateDir(join(ROOT, 'data/missions'), validators.mission, 'mission.schema');
@@ -300,6 +304,9 @@ if (
   checked += validateDir(join(ROOT, 'data/chat'), validators.chatFilter, 'chat_filter.schema');
   // GH-1622: the player-facing release notes, next.json and every released v<X.Y.Z>.json.
   checked += validateDir(join(ROOT, 'data/release-notes'), validators.releaseNotes, 'release_notes.schema');
+  // The pending production deploy steps the promotion PR lists first (tools/ci/promotion-pr.mjs). Always there; an empty
+  // `steps` list is the resting state between promotions.
+  checked += validateFile(join(ROOT, 'data/release/deploy-steps.json'), validators.deploySteps, 'deploy_steps.schema');
   checked += validateDir(join(ROOT, 'tools/fixtures/units'), validators.unit, 'unit.schema');
   // data/campaign is a mixed directory: world.json is hand-authored, countries.json
   // is generated geometry, commander.json is hand-authored. Each gets its own schema.
