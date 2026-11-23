@@ -363,7 +363,7 @@ describe('GH-1381: sideFlags', () => {
     const warned: string[] = [];
     const got = sideFlags(all(), 'sarim', (k) => warned.push(k));
     expect(warned).toEqual(['tunnel', 'sur', 'kit', 'works']);
-    expect(Object.entries(got).filter(([, on]) => on).map(([k]) => k)).toEqual(['roe', 'civ', 'ditch', 'decals', 'rubble', 'ragdoll', 'soft']);
+    expect(Object.entries(got).filter(([, on]) => on).map(([k]) => k)).toEqual(['roe', 'civ', 'ditch', 'decals', 'rubble', 'ragdoll', 'soft', 'gate']);
   });
 
   it('names nothing for Sarim when no KDF-only flag was asked for', () => {

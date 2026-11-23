@@ -4,6 +4,7 @@
  * re-exports every name here, so no caller changes.
  */
 import type { LedgerData, UnlockGate } from '@lions/sim';
+import { gateRequirement } from './gate';
 
 export interface WorldTown {
   id: string;
@@ -126,4 +127,39 @@ export function townProgress(town: WorldTown, ledger: LedgerData | undefined): {
 /** Every mission `world.json` names, in order. */
 export function worldMissionIds(world: ParsedWorld): string[] {
   return world.regions.flatMap((r) => r.towns.flatMap((t) => [...t.missions]));
+}
+
+/** The mission a town would start now: the first in authored order that is not done.
+ *  Null when the town is finished, has nothing authored yet, or its own gate (G1) is
+ *  closed. This is the ONE place a town gate is read: `missionOpen`, `nextMissionAfter`,
+ *  `continueTarget`, `nextOperation` and both boards' walks all go through it.
+ *  Moved here from `app/src/campaign.ts` with `missionOpen` (GH-1680 C2); the app re-exports it. */
+export function nextMissionOf(town: WorldTown, ledger: LedgerData | undefined): string | null {
+  if (gateRequirement(town.unlock, ledger) !== null) return null;
+  const done = completed(ledger);
+  return town.missions.find((m) => !done.has(m)) ?? null;
+}
+
+/**
+ * Is this mission OPEN in the campaign this ledger describes (GH-330, guard G-A)?
+ * True when it is already done, or when it is its town's next mission in a region that
+ * is not locked -- exactly the missions the campaign board offers. False for a later
+ * mission of the same town, for anything in a locked region, and for an id outside
+ * `world.json` (the tutorial). The mission route boots any `/mission/<id>` by address,
+ * so a payout cannot assume the board was the way in; `campaign-pay.ts` measures a run
+ * of a mission that is not open against the LIFETIME record, never the campaign's.
+ *
+ * GH-1680 C2: moved here from `app/src/campaign.ts`, unchanged in behaviour, so the Worker's `mission/start` can store the
+ * same `scope` the app pays by. A region is locked exactly when its gate has a binding requirement (the app's
+ * `regionProgress` reads `status: 'locked'` from the same `gateRequirement`, through `gateSentence`).
+ */
+export function missionOpen(world: ParsedWorld, missionId: string, ledger: LedgerData | undefined): boolean {
+  for (const region of world.regions) {
+    const town = region.towns.find((t) => t.missions.includes(missionId));
+    if (!town) continue;
+    if (completed(ledger).has(missionId)) return true;
+    if (gateRequirement(region.unlock, ledger) !== null) return false;
+    return nextMissionOf(town, ledger) === missionId;
+  }
+  return false;
 }

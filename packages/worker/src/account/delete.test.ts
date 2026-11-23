@@ -312,7 +312,10 @@ describe('reconcileTombstones at scale', () => {
   it('walks every page of the listing', async () => {
     const { h, kv } = await many(5);
     expect((await kv.list({ prefix: 'tomb:' })).list_complete).toBe(false);
-    expect(await reconcileTombstones(h.db, kv)).toBe(5);
+    // Two pages of two a run (RECONCILE_PAGES, 2): four, then the cursor resumes on the third page for the fifth.
+    expect(await reconcileTombstones(h.db, kv)).toBe(4);
+    expect(await n(h.db, 'SELECT 1 FROM member')).toBe(1);
+    expect(await reconcileTombstones(h.db, kv)).toBe(1);
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(0);
   });
 
@@ -360,7 +363,7 @@ describe('the cron\'s one delete batch for many members (GH-1432)', () => {
     // tombstone would hold it.
     const seen = (await h.db.prepare("SELECT last_seen_day AS d FROM member WHERE id = 'm1'").first<{ d: number }>())?.d ?? -9;
     const statements = deleteDueStatements(h.db, [{ id: 'm1', day: seen }, { id: 'n1', day: -1 }]);
-    expect(statements.length).toBe(17); // a literal: `deleteDueStatements` maps `deleteStatements()`, so its length is no oracle
+    expect(statements.length).toBe(19); // a literal: `deleteDueStatements` maps `deleteStatements()`, so its length is no oracle
     await h.db.batch(statements);
     const gone = await rowsOf(h.db, 'm1');
     expect(gone).toEqual(Object.fromEntries(Object.keys(gone).map((k) => [k, 0])));
@@ -373,7 +376,7 @@ describe('the cron\'s one delete batch for many members (GH-1432)', () => {
     const h = accountHarness({ now: NOW });
     expect(() => deleteDueStatements(h.db, [])).toThrow();
     expect(() => deleteDueStatements(h.db, Array.from({ length: DUE_MEMBERS_MAX + 1 }, (_, i) => ({ id: 'x' + i, day: 1 })))).toThrow();
-    expect(deleteDueStatements(h.db, Array.from({ length: DUE_MEMBERS_MAX }, (_, i) => ({ id: 'x' + i, day: 1 }))).length).toBe(17);
+    expect(deleteDueStatements(h.db, Array.from({ length: DUE_MEMBERS_MAX }, (_, i) => ({ id: 'x' + i, day: 1 }))).length).toBe(19);
   });
 });
 
@@ -410,7 +413,7 @@ describe('the route writes its tombstone again once its batch has committed (GH-
     // Today's shape, as literals: the deletion instant and the member's own last sign-in day, for 90 days.
     const tomb = `{"deletedAt":${NOW},"lastSeenDay":${TODAY}}`;
     const put = `put tomb:${idHash} ${tomb} 7776000`;
-    expect(log).toEqual([put, 'batch 17', 'sleep 1100', put]);
+    expect(log).toEqual([put, 'batch 19', 'sleep 1100', put]);
     expect((await h.kv.list({ prefix: '' })).keys.map((k) => k.name)).toEqual(['tomb:' + idHash]);
     expect(await h.kv.get('tomb:' + idHash)).toBe(tomb);
     expect(h.kv.ttl('tomb:' + idHash)).toBe(7_776_000);
@@ -476,7 +479,7 @@ describe('the route writes its tombstone again once its batch has committed (GH-
     const db: D1Like = {
       ...paused,
       batch: async (ss: D1Stmt[]) => {
-        if (ss.length === 17 && !signedIn) {
+        if (ss.length === 19 && !signedIn) {
           // 2. the cron has queued X and written its own tombstone; X signs in just before the cron's delete batch, so its guard holds
           signedIn = true;
           expect(JSON.parse((await h.kv.get(key)) ?? '{}')).toEqual({ deletedAt: NOW, lastSeenDay: cutoff });
@@ -499,7 +502,7 @@ describe('the route writes its tombstone again once its batch has committed (GH-
     // The order that closes the race: the rewrite lands AFTER the route's batch has committed (and here after the cron's delete). A
     // rewrite moved before the batch could still be the last write in this test, but not in general: it would not outlast a prune that
     // judged the member by a read made before the batch.
-    expect(timeline).toEqual([`route put ${key}`, 'route batch 17', 'route sleep 1100', 'cron delete', `route put ${key}`]);
+    expect(timeline).toEqual([`route put ${key}`, 'route batch 19', 'route sleep 1100', 'cron delete', `route put ${key}`]);
     // the deleted account still has its tombstone, in today's shape: `gone` and a Time Travel restore both learn it was deleted
     expect(await h.kv.get(key)).toBe(`{"deletedAt":${NOW},"lastSeenDay":${TODAY}}`);
     expect(h.kv.ttl(key)).toBe(7_776_000);
@@ -530,7 +533,7 @@ describe('the route writes its tombstone again once its batch has committed (GH-
     const res = await (route ?? Promise.reject(new Error('the route never ran')));
     expect(res.status).toBe(200);
     expect(await n(h.db, "SELECT 1 FROM member WHERE id = 'm1'")).toBe(0);
-    expect(timeline).toEqual([`route put ${key}`, 'route batch 17', 'route sleep 1100', 'cron delete', `route put ${key}`]);
+    expect(timeline).toEqual([`route put ${key}`, 'route batch 19', 'route sleep 1100', 'cron delete', `route put ${key}`]);
     expect(await h.kv.get(key)).toBe(`{"deletedAt":${NOW},"lastSeenDay":${TODAY}}`);
     expect(h.kv.ttl(key)).toBe(7_776_000);
     expect((await h.call('POST', '/api/account/gone', { body: { idHash } })).status).toBe(410);
@@ -558,11 +561,11 @@ describe('the rewrite runs under the request\'s waitUntil (GH-1534)', () => {
       const res = await Promise.race([h.call('POST', '/api/account/delete', { cookie, body: {} }), held]);
       expect(res === 'held' ? 'held' : res.status).toBe(200);
       expect(work).toHaveLength(1);
-      expect(timeline).toEqual([`route put ${key}`, 'route batch 17', 'route sleep 1100']); // answered; the rewrite has not written yet
+      expect(timeline).toEqual([`route put ${key}`, 'route batch 19', 'route sleep 1100']); // answered; the rewrite has not written yet
       await h.kv.delete(key); // the cron's racing prune
       pause.release();
       await expect(work[0]).resolves.toBeUndefined();
-      expect(timeline).toEqual([`route put ${key}`, 'route batch 17', 'route sleep 1100', `route put ${key}`]);
+      expect(timeline).toEqual([`route put ${key}`, 'route batch 19', 'route sleep 1100', `route put ${key}`]);
       expect(await h.kv.get(key)).toBe(T);
       expect(h.kv.ttl(key)).toBe(7_776_000);
     } finally {

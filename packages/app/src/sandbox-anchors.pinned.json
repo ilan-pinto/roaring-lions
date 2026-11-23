@@ -519,6 +519,26 @@
       2
     ]
   },
+  "jurf_nadi": {
+    "friendly": [
+      33,
+      12
+    ],
+    "hostile": [
+      10,
+      3
+    ]
+  },
+  "jurf_nadi_4": {
+    "friendly": [
+      26,
+      30
+    ],
+    "hostile": [
+      44,
+      1
+    ]
+  },
   "mina_sahil": {
     "friendly": [
       44,

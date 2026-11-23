@@ -48,6 +48,16 @@ FROM admin_action WHERE member_id = ?1 AND action IN ('coins', 'credits') ORDER 
     table: 'coin_journal', key: 'member_id', deleteSql: del('coin_journal'),
     exportSql: 'SELECT id, at, kind, free_delta, paid_delta, detail, op_id FROM coin_journal WHERE member_id = ?1 ORDER BY id',
   },
+  // GH-1680 C1: the brigade credits (0005_credits.sql). The nonce is the member's own mission/start id or a fixed word.
+  {
+    table: 'credit_journal', key: 'member_id', deleteSql: del('credit_journal'),
+    exportSql: 'SELECT id, at, kind, delta, detail, op_id, nonce FROM credit_journal WHERE member_id = ?1 ORDER BY id',
+  },
+  {
+    table: 'brigade_state', key: 'member_id', deleteSql: del('brigade_state'),
+    exportSql: `SELECT balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at
+FROM brigade_state WHERE member_id = ?1`,
+  },
   {
     table: 'wallet', key: 'member_id', deleteSql: del('wallet'),
     exportSql: 'SELECT free, paid, earn, earn_lifetime, entitlements, revision, updated_at FROM wallet WHERE member_id = ?1',
