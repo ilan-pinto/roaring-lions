@@ -15,6 +15,7 @@ import {
 import {
   BRANCHES_OPEN,
   applyUpgrades,
+  creditBounds,
   maxPicks,
   maxTiers,
   units,
@@ -4179,6 +4180,27 @@ if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
   process.exitCode = 1;
 }
+
+// GH-1680 C2 (design section 2): every ladder mission's credits at or under its CEILING in data/accounts/credit_bounds.json
+// (`pnpm credit:bounds`, `creditsFor` at the mission's maxima: every carrying secondary, the whole authored starting force home,
+// Conduct 100). The server will clamp a victory's reported facts to those bounds, so a winning plan that pays more than its
+// ceiling would be paid less online than offline: a weight, a carrying flag or a starting force changed without regenerating
+// the bounds, or a bounds generator whose `force` has drifted from the runtime's `startingCount`. A ladder mission the table
+// does not name is the same failure (it would pay nothing). Seed 424242, the ladder's own runs.
+let underCeiling = 0;
+for (const missionId of missionOrder) {
+  const credits = missionCredits.get(missionId);
+  if (credits === undefined) continue; // no recorded winning plan: already named by the star ladder's log line
+  const bound = Object.hasOwn(creditBounds, missionId) ? creditBounds[missionId] : undefined;
+  if (bound === undefined) {
+    console.error(`credit ceiling: FAILED — ${missionId} pays ${credits} on the ladder and data/accounts/credit_bounds.json does not name it`);
+    process.exitCode = 1;
+  } else if (credits > bound.ceiling) {
+    console.error(`credit ceiling: FAILED — ${missionId} pays ${credits} on the ladder, over its ceiling ${bound.ceiling} (regenerate with pnpm credit:bounds, or find the drift)`);
+    process.exitCode = 1;
+  } else underCeiling++;
+}
+console.log(`credit ceiling: ${underCeiling} of ${missionOrder.length} ladder missions at or under their ceiling`);
 
 // GH-317: the Roar-coin earn table pays 5 coins a new star, and `roar_earn.test.ts` walks the
 // ladder's stars to prove one campaign's coins buy the dearest unit in the Stores (gate G-E2).

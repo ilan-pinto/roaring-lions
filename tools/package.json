@@ -7,6 +7,7 @@
   "scripts": {
     "balance": "tsx src/balance/cli.ts",
     "store:threats": "tsx src/store/threat-table.ts",
+    "credit:bounds": "tsx src/accounts/credit-bounds.ts",
     "playtest": "tsx src/backtest/playtest.ts",
     "fw:probes": "tsx src/backtest/field-works-probes.ts",
     "versus:probe": "tsx src/backtest/versus-probe.ts",
