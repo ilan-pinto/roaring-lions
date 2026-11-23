@@ -206,7 +206,7 @@ import type { ResumeLoaded } from './mission-resume';
 import type * as SaveKit from './mission-save-kit';
 import { initTelemetry, telemetry, telemetryPlayerForDeletion, rotateTelemetryPlayer, pauseTelemetrySends, reportsSwitch, NOOP_TELEMETRY, type Loadout, type MissionTelemetry, type RuntimeView } from './telemetry';
 import { startLoadout } from './telemetry/loadout';
-import { screenFor } from './telemetry/events';
+import { screenFor, tierLabel } from './telemetry/events';
 import { objectivesPanel, type ObjectiveRow } from './ui/objectives';
 import { focusTrap } from './ui/focus-trap';
 import { showKeysOverlay } from './ui/keys-overlay';
@@ -284,6 +284,7 @@ import {
   sandboxRefuge,
   sandboxTunnelRoute,
 } from './sandbox-extras';
+import { sandboxGateTiles } from './sandbox-gate';
 import {
   bootPicks,
   bootTiers,
@@ -312,6 +313,8 @@ import { standMapStructures } from './map-sim';
 import { sandboxHelp, unknownParams } from './sandbox-help';
 import { bootFlags } from './boot-flags';
 import { withSoftParticles } from './soft-flag';
+import { withAntiTile } from './antitile-flag';
+import { withTerrain2 } from './terrain2-flag';
 // GH-1500 follow-up (lead ruling 16 Nov 2026): the versus and chat code loads on demand. `./versus-kit` (a dynamic import, below) holds the
 // room's transport, lobby wiring, snapshot, chat, advisor, scoreboard and end screen; this file takes ONLY its types. What stays static is
 // small and runs outside a room too (`LocalTransport`, ownership, pause copy, the frame step); `versus-kit-wiring.test.ts` pins the boundary.
@@ -411,6 +414,7 @@ import { currentLocale, missingKeys, setCatalogue, t } from './i18n/t';
 import { pseudo, pseudoRtl } from './i18n/pseudo';
 import { KillCauseTracker, causeText, parseKillCause, type KillCause } from './kill-cause';
 import { loadUnitOverlay, localizedUnit, setUnitOverlay, unitName as textUnitName } from './unit-text';
+import { loadPlaceOverlay, localizedWorld, mapName, setPlaceOverlay } from './place-text';
 
 /** Deploy base ('/' locally, '/<repo>/' on GitHub Pages) — every asset URL
  *  is built from it so the same bundle works in both places. */
@@ -983,6 +987,8 @@ async function main(): Promise<void> {
   setCatalogue(activeLocale, cat, pseudoMode === PSEUDO_RTL ? pseudoRtl : pseudoMode === 'pseudo' ? pseudo : undefined);
   // GH-1406: unit names and blurbs, from data/locales/<lang>/units.json. Mission text is data and is not pseudo-transformed; neither is this.
   setUnitOverlay(await loadUnitOverlay(lang, BASE));
+  // GH-1406: map names and the campaign world's names (world, regions, towns), from data/locales/<lang>/places.json, under the same skip rules.
+  setPlaceOverlay(await loadPlaceOverlay(lang, BASE));
   applyLocale(document.documentElement, pseudoMode === PSEUDO_RTL ? PSEUDO_RTL : lang);
   sessionLang = sessionLangOverride(q.get('lang'), pseudoMode);
   // Dev-only: which keys a screen walk asked for and never got, without
@@ -1066,7 +1072,8 @@ async function main(): Promise<void> {
     const menu = showMenu(host, {
       base: BASE,
       version: __GAME_VERSION__,
-      world: worldData,
+      // GH-1406: the one place the menu's world gets its translated names (the screen reads `world.name` as given).
+      world: localizedWorld(worldData),
       audio: { isMuted: () => audio.isMuted(), toggle: () => audio.toggle() },
       tutorial: {
         id: 'beit_sahwan_0_tutorial',
@@ -1227,7 +1234,8 @@ async function main(): Promise<void> {
     if (req.signal.aborted) return () => undefined;
     const challengeBoard = await challengeBoardLoad;
     if (req.signal.aborted) return () => undefined;
-    const boardWorld = parseWorld(world);
+    // GH-1406: the one place the campaign board (flat and 3D) gets its translated world, region and town names.
+    const boardWorld = localizedWorld(parseWorld(world));
     const boardLedger = ledgerStore.readLedger();
     return showCampaign(host, {
       base: BASE,
@@ -1417,7 +1425,7 @@ async function main(): Promise<void> {
           // returning silently. `landed` as above (M1).
           if (!ok) return { ...now(), landed: false };
           ledgerStore.writeAccount(account);
-          telemetry().account('purchase', account, { item: `${unitId}.${track}.${tier}`, price });
+          telemetry().account('purchase', account, { item: tierLabel(unitId, track, tier, account.picks?.[unitId]?.[track]), price });
           return { ...now(), landed: true };
         },
       },
@@ -2315,6 +2323,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const wantCiv = flags.civ;
   const wantDitch = flags.ditch;
   const wantWorks = flags.works;
+  // GH-1438 E2: one gate of each orientation, sandbox only (a mission has its own structures; a room drops the flag).
+  const wantGate = flags.gate && !mission;
   // The ground-mark showcase (Task 15, `three/decal-showcase.ts`): a fixed,
   // dated set of craters, scorch, oil, rubble, tread and tyre stamped near
   // the friendly anchor. Sandbox-only and three-only, like every flag beside
@@ -2732,6 +2742,36 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     });
   }
 
+  // GH-1438 E2: `&gate`. After the force is placed (a gate never lands under a body) and before the first tick, through the sim's
+  // own `addStructure` (`standMapStructures` registered both gate types above). Refuses cleanly: no clear ground, no gate.
+  const gateTypeIds: string[] = [];
+  if (wantGate && versusWorld === null) {
+    const occupied = new Set<number>();
+    const bodies: [number, number][] = [];
+    for (let i = 0; i < sim.entityCount; i++) {
+      if (sim.state.alive[i] !== 1) continue;
+      const bx = sim.state.posX[i] >> 16;
+      const by = sim.state.posY[i] >> 16;
+      occupied.add(by * sim.width + bx);
+      bodies.push([bx, by]);
+    }
+    const gates = sandboxGateTiles(
+      sim.width,
+      sim.height,
+      (x, y) => sim.blockedVehicle[y * sim.width + x] === 0 && !occupied.has(y * sim.width + x),
+      anchors,
+      bodies,
+    );
+    if (gates === null) {
+      console.warn('[lions] &gate: no clear ground for a gate near the force on this map; none placed');
+    } else {
+      for (const [id, tiles] of [['compound_gate', gates.ew], ['compound_gate_ns', gates.ns]] as const) {
+        sim.addStructure(sim.structureTypes.findIndex((t) => t.id === id), tiles);
+        gateTypeIds.push(id);
+      }
+    }
+  }
+
   // --- renderer + overlay --------------------------------------------------
   // The options object itself is `./renderer-options`'s `rendererOptionsFor`
   // (Task 2 of the scene-host plan) -- extracted so the menu's own diorama can
@@ -2772,8 +2812,18 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     mission === undefined
   );
   if (softChoice.warning) console.warn(`[lions] ${softChoice.warning}`);
+  // SPIKE (22 Nov 2026): `&antitile`, sandbox only, the hex-tiled ground for this boot. Absent hands back the same object.
+  const antiTileChoice = withAntiTile(softChoice.options, params, mission === undefined);
+  if (antiTileChoice.warning) console.warn(`[lions] ${antiTileChoice.warning}`);
+  // terrain2, the CC0 ground with height: ON by default on arid and green maps at high and medium (lead ruling 22 Nov 2026,
+  // `TERRAIN2_DEFAULT_ON`); `&terrain2=0` is the A/B switch on any boot, a bare `&terrain2` forces it on in a sandbox.
+  const terrain2Choice = withTerrain2(antiTileChoice.options, params, mission === undefined, {
+    theme: map.terrain,
+    preset: req.settings.get().video.quality,
+  });
+  if (terrain2Choice.warning) console.warn(`[lions] ${terrain2Choice.warning}`);
   const opts: RendererOptions = {
-    ...softChoice.options,
+    ...terrain2Choice.options,
     timeOfDay: tod.value,
     // PA-24: a mission's own `map.light` (First Light's lifted dawn fill).
     ...(lightOverride !== undefined ? { lightOverride } : {}),
@@ -2869,7 +2919,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const meshPlan = meshPlanFor(
     map,
     meshRoster,
-    [...(mission?.structures ?? []).map((s) => s.type), ...(versusWorld?.structureTypes ?? []), ...worksIds],
+    [...(mission?.structures ?? []).map((s) => s.type), ...(versusWorld?.structureTypes ?? []), ...worksIds, ...gateTypeIds],
     civilianFigures
   );
   // Resolved once, beside `meshPlan` and BEFORE `new ThreeRenderer` below --
@@ -3169,7 +3219,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         const glanceObjectives = m.objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target }));
         return {
           glance: briefingGlance({
-            mapName: (mapJson as { name?: string }).name,
+            mapName: mapName(mapJson.id, mapJson.name),
             timeOfDay: mapMeta.time_of_day,
             targetMinutes: (m as { target_minutes?: number }).target_minutes,
             beats: m.briefing ? briefingBeats(m.briefing) : [],
@@ -4139,7 +4189,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     gameVersion: __GAME_VERSION__,
     // PA-25: a sandbox's strip names the map it walks, as a mission's names
     // the mission; the same name the Free Play picker lists it by.
-    placeName: mission ? undefined : mapJson.name,
+    placeName: mission ? undefined : mapName(mapJson.id, mapJson.name),
     ...(versusRoom ? { versusFaction: versusFactions[me] } : {}),
     ...(versusRoom && netConfig?.winMode !== undefined ? { versusMode: netConfig.winMode } : {}),
     // N3 Task 6: an economy room's purse and (the KDF seat's only, LD7) Conduct.
@@ -4345,7 +4395,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // default ground (a typo in a dev URL should not look like a broken build),
   // but the PLAYER is told, by name -- it used to be a console line only, and
   // the sandbox strip names no map, so a different battlefield just appeared.
-  const unknownMap = unknownSandboxMapNotice(sandboxMap, mapManifest, mapJson.name);
+  const unknownMap = unknownSandboxMapNotice(sandboxMap, mapManifest, mapName(mapJson.id, mapJson.name));
   if (unknownMap) hud.note(...unknownMap, { tier: 'important' });
   // WP-P5 (PA-16): a session that showed the order-row line has done its
   // teaching, so the next one does not show it. Marked on LEAVING rather than
@@ -7632,6 +7682,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
        *  frame, read off the batch (`Renderer.swarmDrawn`) and never recomputed. The witness for
        *  "the drawn members follow the live count": compare it with `sim.swarmMembers(id)`. */
       swarmDrawn: (id: number) => renderer.swarmDrawn(id),
+
+      /** GH-1741: resolves `true` once the insignia's distance field has replaced its placeholder, `false` if its load failed
+       *  (`Renderer.insigniaReady`). The golden-baseline capture awaits it before it settles; nothing at boot does. */
+      insigniaReady: () => renderer.insigniaReady(),
 
       /** E6 (GH-274) chunk C: what the beam batch was handed last frame for laser carrier `id`'s weapon
        *  `slot` (look numbers and both ends), or null - read off the batch's inputs (`Renderer.beamDrawn`),

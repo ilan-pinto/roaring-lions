@@ -39,6 +39,7 @@ import type { GroundMaterial, GroundSlot, slotUniforms } from './mesh';
 import type { ROAD_DISTANCE_RANGE_TILES } from './control-map';
 import type { GroundStage, groundBlend, heightBiased, macroDecode, macroFactor, rescaleWeights, roadBands } from './ground-maths';
 import type { heightBlendStage } from './height-blend';
+import type { antiTileLattice, antiTileOffset, antiTileWeights } from './anti-tile';
 import type { HeightBlendRecord } from './height-blend-record';
 import type {
   RELIEF_CONTOUR_STRENGTH,
@@ -50,12 +51,14 @@ import type {
   reliefTiltOps,
   reliefTintRampOps,
 } from './relief-read';
-import { tslOps, type N, type Tsl } from '../fog-pass.node';
+import { tslIntOps, tslOps, type N, type Tsl } from '../fog-pass.node';
 
 /** The name every ground twin carries (`NODE_MATERIAL_MARKER`'s prefix, `tools/src/perf/bundle-census.ts`). */
 export const NODE_GROUND_MATERIAL_NAME = 'rl-node-material-ground';
 /** What the twin does not draw, as the census names it (`UNPORTED_TERMS_KEY`). The relief read landed in T4: only the wet terms remain. */
 export const GROUND_WET_TERM = 'rl-ground: wet terms';
+/** SPIKE (`&terrain2`): what the twin of a terrain2 owner does not draw. */
+export const GROUND_TERRAIN2_TERM = 'rl-ground: terrain2 height blend, soil and open-ground mottle (spike)';
 
 /**
  * The ground maths the twin is handed as VALUES (`material-maths.ts`'s `MATERIAL_MATHS.ground`). `mesh.ts`, `control-map.ts` and
@@ -92,6 +95,12 @@ export interface GroundMaths {
     readonly stage: typeof heightBlendStage;
     readonly recordKey: string;
     readonly builtKey: string;
+  };
+  /** SPIKE (`&antitile`): the hex-tiled slot taps (`anti-tile.ts`), as VALUES. Read only when the owner is `antiTile`. */
+  readonly antiTile: {
+    readonly lattice: typeof antiTileLattice;
+    readonly offset: typeof antiTileOffset;
+    readonly weights: typeof antiTileWeights;
   };
 }
 
@@ -234,6 +243,28 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
     return t;
   };
 
+  /**
+   * SPIKE (`&antitile`): one slot's hex-tiled RAW texel (the blend divides by the mean itself, `groundBlend`): three explicit-gradient
+   * taps at the lattice vertices' offsets, weighted by `antiTileWeights` on their luminance RATIOS. The legacy `rlAntiTile`, from the
+   * same maths.
+   */
+  const io = tslIntOps(deps.TSL as unknown as Tsl);
+  const antiTileTexel = (map: string, carrier: string, groundUv: N, tiles: N, mean: N, slot: number, dx: N, dy: N): N => {
+    const at = maths.antiTile;
+    const uv = groundUv.div(tiles) as GN;
+    const gx = dx.div(tiles);
+    const gy = dy.div(tiles);
+    const luma = TSL.vec3(LUMA[0], LUMA[1], LUMA[2]);
+    const verts = at.lattice(o, uv.x, uv.y);
+    const texels = verts.map((v) => {
+      const off = at.offset(o, io, v.ix, v.iy, slot);
+      return tap(map, carrier, uv.add(TSL.vec2(off.u, off.v))).grad(gx, gy).rgb;
+    });
+    const lumas = texels.map((t) => TSL.dot(t.div(mean), luma)) as [N, N, N];
+    const w = at.weights(o, [verts[0].w, verts[1].w, verts[2].w], lumas);
+    return (texels[0] as GN).mul(w[0]).add((texels[1] as GN).mul(w[1])).add((texels[2] as GN).mul(w[2]));
+  };
+
   const colour = TSL.Fn(() => {
     // 1. Attributes and the world position. The road grain's derivatives FIRST, as statements (an `assign` is emitted where it is
     //    called; a bare expression is emitted where it is first read), so they run in uniform control flow before any tap or select.
@@ -250,6 +281,13 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
     levelRate.assign(TSL.fwidth(levels));
     const wall = TSL.attribute('wallAlbedo', 'float');
     const groundUv = TSL.attribute('groundUv', 'vec2');
+    // SPIKE (`&antitile`): the ground uv's derivatives, as statements here (uniform control flow, before any select), only on an
+    // anti-tiled owner; off, nothing is created and the graph is today's, node for node.
+    const anti = owner.antiTile || owner.terrain2 ? { dx: TSL.vec2(0, 0).toVar(), dy: TSL.vec2(0, 0).toVar() } : null;
+    if (anti !== null) {
+      anti.dx.assign(TSL.dFdx(groundUv));
+      anti.dy.assign(TSL.dFdy(groundUv));
+    }
     const vertexTone = TSL.vertexColor().rgb;
     const ones = TSL.vec3(1, 1, 1);
     const luma = TSL.vec3(LUMA[0], LUMA[1], LUMA[2]);
@@ -288,7 +326,9 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
       {
         vertexTone,
         wall,
-        slotTexels: slots.map((s) => tap(s.map, s.carrier, groundUv.div(s.tiles)).rgb),
+        slotTexels: slots.map((s, i) =>
+          anti === null ? tap(s.map, s.carrier, groundUv.div(s.tiles)).rgb : antiTileTexel(s.map, s.carrier, groundUv, s.tiles, s.mean, i, anti.dx, anti.dy)
+        ),
         controlA: [ctlA.r, ctlA.g, ctlA.b, ctlA.a],
         controlB: [ctlB.r, ctlB.g, ctlB.b, ctlB.a],
         grainTexel: tap(knoll.map, knoll.carrier, grainUv).grad(grainDx, grainDy).rgb,
@@ -338,7 +378,10 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
   mat.name = NODE_GROUND_MATERIAL_NAME;
   mat.colorNode = colour as never;
   mat.normalNode = lightNormal as never;
-  if (owner.wet) mat.userData.rlUnportedTerms = [GROUND_WET_TERM];
+  // SPIKE (`&terrain2`): the twin draws a terrain2 owner hex-tiled (the slots' new images ride the same uniforms), but not the
+  // height-aware blend, the soil slot or its tone; it says so, the census's `partial` kind.
+  const unported = [...(owner.wet ? [GROUND_WET_TERM] : []), ...(owner.terrain2 ? [GROUND_TERRAIN2_TERM] : [])];
+  if (unported.length > 0) mat.userData.rlUnportedTerms = unported;
   return { material: mat as unknown as THREE.Material, numbers, textures };
 }
 

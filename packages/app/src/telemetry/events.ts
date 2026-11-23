@@ -13,6 +13,7 @@ import {
   type TelemetryPreset,
   type TelemetryScreen,
 } from '@lions/data/telemetry';
+import { shippedBranched, type BranchedTable, type BranchPick } from '@lions/economy';
 import type { DefeatCause } from '@lions/sim';
 import type { PlayerIntent } from '../input/intents';
 import { SUPPORT } from '../ui/support-kinds';
@@ -40,6 +41,19 @@ export interface AccountLike {
   readonly earned_total: number;
   readonly unlocks: readonly string[];
   readonly upgrades: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  /** GH-1384: the branch held on each branched (unit, track). Absent on an account from before branching. */
+  readonly picks?: Readonly<Record<string, Readonly<Record<string, BranchPick>>>>;
+}
+
+/**
+ * The telemetry string of a tier: `unit.track.N`, and on a BRANCHED tier `unit.track.Na` or `.Nb` (pick 1 or 2), so a /stats reader can tell the two
+ * branches apart (GH-1384, design section 1.3). Keyed by (unit, track): a unit with two branched tracks names each on its own string. With no branched
+ * table in force (the shipped one while branching is closed) or no pick, it is the plain string, byte for byte.
+ */
+export function tierLabel(unit: string, track: string, tier: number, pick?: BranchPick, branched: BranchedTable = shippedBranched()): string {
+  const fork = branched[unit]?.[track];
+  const suffix = fork !== undefined && tier === fork.tier && pick !== undefined ? (pick === 1 ? 'a' : 'b') : '';
+  return `${unit}.${track}.${tier}${suffix}`;
 }
 export interface AccountSnapshot {
   credits: number;
@@ -76,12 +90,12 @@ const REASON_ALLOWED: Record<AccountReason, readonly (keyof AccountExtra)[]> = {
   reset: [],
 };
 
-export function accountSnapshot(a: AccountLike): AccountSnapshot {
+export function accountSnapshot(a: AccountLike, branched: BranchedTable = shippedBranched()): AccountSnapshot {
   const unlocks = [...new Set(a.unlocks)].filter((u) => UNIT_ID_PATTERN.test(u)).sort().slice(0, MAX_UNLOCKS);
   const tiers: string[] = [];
   for (const [unit, tracks] of Object.entries(a.upgrades)) {
     for (const [track, tier] of Object.entries(tracks)) {
-      const s = `${unit}.${track}.${tier}`;
+      const s = tierLabel(unit, track, tier, a.picks?.[unit]?.[track], branched);
       if (TIER_PATTERN.test(s)) tiers.push(s); // tier 0, junk ids and tier >= 10 all fail the pattern
     }
   }

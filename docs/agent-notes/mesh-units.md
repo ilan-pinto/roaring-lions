@@ -962,3 +962,76 @@ The rule is a `.blend` source beside every committed GLB. For Meshy-origin skinn
 - **Where the source lives.** `art/blend/civilian/`, git-ignored (`.gitignore` line 78, `art/blend/`; verify with `git check-ignore -v art/blend/civilian/x.blend`). It is a single copy in the main checkout plus the lead's Drive backup. This is the same folder and the same reasoning as the 12 Nov GH-137 exception in `docs/ART_PIPELINE.md` section 8, which covered sources too large for GitHub; the 22 Nov ruling covers these figures whatever their size.
 - **What must exist instead.** (1) A row in `docs/ASSET_PROVENANCE.md` (the civilians row, "Civilians, campaign board and effects"). (2) The tracked `art/meshy/<task>/task.json` records of the Meshy calls (the prompt, `ai_model`, credits). The original four were supplied web exports and have none; the three new ones must. (3) The importer script, which reads `art/blend/civilian/` by name, so a clone without that folder cannot re-run it. That is accepted.
 - **Enforcement.** None either way. No test or validator checks for a `.blend` beside a GLB (checked: `tools/validate_mesh_assets.py`, `tools/src/**/*.test.ts`, `.github`); the four civilians pass because nothing looks. `validate:meshes` still gates the GLBs, which are textured: the type id `civilians` is in `TEXTURED_INFANTRY_EXEMPT` and each basename is mapped to it in `TEXTURED_FILE_TYPE`, so the three new basenames must be added there when their GLBs land.
+
+## The compound gate's swing contract (GH-1438 E2)
+
+The gate's leaves swing in the RENDERER, on the sim clock, as presentation only. The art supplies the node layout below; it
+does not animate. A gate GLB carries NO animation clips. The code is `packages/render/src/three/gate-mesh.ts` (`GateArtLayer`,
+`leafTurn`, `swingAngle`, `stepSwingShown`), wired in `ThreeRenderer.ts` (`bind` when a structure's clone is stood up, `update`
+once a frame, `missingGateLeaves` in `loadBuildingMesh`). The proxy leaves of PR 1715 (`GateProxyLayer`) use the very same
+`swingAngle`, slew and `leafTurn`, so proxy and art cannot disagree.
+
+**Files.** `buildings/compound_gate.glb` (a gate across x, 2 x 1 tiles) and `buildings/compound_gate_ns.glb` (a gate across z,
+1 x 2 tiles), each with its `_wreck` twin. Buildings never rotate at runtime, so each orientation is its own GLB, authored
+already in its final orientation: the renderer applies no yaw to a gate.
+
+**Units and frame.** 1 unit = 1 m (a tile is 3 m, `MESH_UNITS_PER_TILE`). The GLB's own frame is glTF's: Y up, origin at the
+centre of the footprint on the ground (Blender (x, y, z) exports as glTF (x, z, -y)). The renderer places that origin at the
+footprint centre.
+
+**Nodes.** Exactly two named nodes, anywhere in the scene graph (looked up by name, once, when a structure's clone is stood up):
+
+- `leaf_l`: the left leaf. Its node ORIGIN IS ITS HINGE. Its rest rotation may be anything; the renderer reads it once.
+- `leaf_r`: the right leaf, the mirror, same rule.
+
+Everything else in the file is the FRAME (posts, header, base, anything that does not swing) and never moves. A leaf's mesh is
+a child of its node, modelled relative to the hinge (the geometry sits at the hinge, not at the gate centre).
+
+**Closed pose.** The hinge axis is the node's local +Y (vertical). Shut, each leaf spans from its hinge toward the gate centre,
+the two meeting in the middle with the 0.6 m gap of a 6 m opening (each leaf 2.7 m long, 2.4 m high, 0.12 m thick, hinges 3 m
+either side of the centre):
+
+| type | opening runs along | `leaf_l` hinge | `leaf_r` hinge | shut leaf extends toward |
+|---|---|---|---|---|
+| `compound_gate` (2 x 1) | glTF X | (-3, 0, 0) | (+3, 0, 0) | `leaf_l` +X, `leaf_r` -X |
+| `compound_gate_ns` (1 x 2) | glTF Z | (0, 0, -3) | (0, 0, +3) | `leaf_l` +Z, `leaf_r` -Z |
+
+**Swing.** Each frame the renderer sets `node.quaternion = rest * axisAngle(+Y, turn)` (rest times the turn, not the other way
+round) and re-composes the node's matrix by hand (a standing clone is frozen, `freezeStatic`). `turn` is `leafTurn(side,
+shown)`: `leaf_l` by +shown, `leaf_r` by -shown, where `shown` runs from 0 (shut) to 95 degrees (open, `GATE_OPEN_RAD`). A
+positive turn about +Y takes +X to -Z and +Z to +X. So:
+
+- `compound_gate`: both leaves open OUTWARD toward -Z, mirrored.
+- `compound_gate_ns`: both leaves open OUTWARD toward +X, mirrored.
+
+The sim does not know which side of a wall is outside; these two directions are the layer's convention, and flipping them is a
+change to `leafTurn` alone (the proxy follows).
+
+**The clock.** `shown` chases `swingAngle(state, timer, swingTicks, alpha)` (the sim's gate words, interpolated) at the swing's
+own speed, advanced by elapsed SIM time (`presentationSimMs`), never frame time: a paused sim holds the gate, and a rewound
+clock (a replay seek) snaps to the target. The sim reverses a closing gate to OPEN in one tick, so the target can jump and the
+leaves run there rather than teleport. Nothing is read back by the sim.
+
+**What is and is not animated.** Only the two leaf nodes of the STANDING clone, and only while the structure is alive: a dead
+gate's clone keeps the pose it died in under the collapse hold. The `_wreck` template is NEVER bound: it is static, and its
+leaf nodes (if it has any) stay at rest. The shared template is never touched (the layer rotates nodes on the per-structure
+clone only). A gate type has no LOD1 twin; one would not swing.
+
+**If a node is missing.** A GLB without `leaf_l` or without `leaf_r` is NOT registered as the type's standing template, so the
+proxy leaves keep drawing, with ONE `console.error` per type naming `buildings/<type>.glb` and the missing node names. (A frozen
+frame drawn beside the proxy would double the gate.) The one-per-type set is shared with the proxy, so it adds no second,
+misleading "not shipped".
+
+**Passes.** The cutaway, damage bands and holes work on materials and on measurements taken once per clone (roof height, kept
+wall), none of which a leaf's swing changes; the shadow and AO passes draw from each mesh's world matrix, which is recomposed.
+The occlusion silhouette is a unit effect and does not draw buildings. A non-uniform plot fit (`buildingFitFor`) scales the
+root, so author a gate whose bounds equal its footprint (6 m by 3 m, or 3 m by 6 m): a fit away from 1 would skew a turned leaf.
+
+**The staged-file exemption still governs the files.** `STAGED_MESH_FILES` in `packages/app/src/mesh-catalogue.ts` names the
+four gate GLBs as claimed-but-not-on-disk, with its demotion assertion in `mesh-catalogue.test.ts` (a staged file that exists,
+or one the catalogue no longer claims, fails): the PR that lands a GLB deletes its entry in the same commit. This contract adds
+no exemption.
+
+**Tests.** `gate-art.test.ts` (the layer on a fixture tree: angles, mirror, outward sign per type, rest composition, the frozen
+matrix, the sim clock, no allocation, no sim write, the missing-node report) and `ThreeRenderer.gate-art.test.ts` (the real
+`frame()`: clone stood up, template untouched, fallback to the proxy, wreck static).

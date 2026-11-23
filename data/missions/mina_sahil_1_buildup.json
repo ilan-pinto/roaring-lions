@@ -1,0 +1,665 @@
+{
+  "id": "mina_sahil_1_buildup",
+  "name": "Mina Sahil I — Held Ground",
+  "town": "mina_sahil",
+  "phase": "buildup",
+  "target_minutes": 7,
+  "time_limit_s": 840,
+  "start_layout": "assembly",
+  "start_front": "W",
+  "map": {
+    "file": "mina_sahil",
+    "time_of_day": "day",
+    "player_start": [
+      44,
+      22
+    ]
+  },
+  "ledger": {
+    "requires": [
+      "roster.surviving_units",
+      "intel.marked_positions"
+    ],
+    "produces": [
+      "roster.surviving_units",
+      "roe.mission_ratings",
+      "campaign.completed_missions",
+      "campaign.mission_results",
+      "intel.marked_positions"
+    ]
+  },
+  "briefing": "The approach to the harbour district is two quarters, east and south, with the staging ground between them. West of them is a cleared band the Front has dug into a firing line, and it faces both. Hold each quarter for four minutes, and level everything in the band inside six and a half. The minutes add up, so a quarter you are pushed out of does not start again from nothing. Their mortar is in the harbour square, out of sight, and it reaches the band and not the quarters. Two cells in the houses of the city edge are among its eyes, and one drone sweep buys their picture. Berms are low, and each one is an order to the D9 or the demo squad. Work the band from its east edge: the west edge is two tiles from the houses, and a halted blade levels a house with nobody ordering it. I expect pushes at two minutes, three and a half and five. The first crosses the convoy's road into the east quarter, and while it stands beside that road the camp is paid half. The city edge is flagged: a heavy round in it is three Conduct, a house six, and more than twelve ends it. Logistics buys outposts or men, and every outpost is a squad the camp did not build.",
+  "briefing_sections": [
+    {
+      "id": "situation",
+      "text": "The approach to the harbour district is two quarters, east and south, with the staging ground between them. West of them is a cleared band the Front has dug into a firing line, and it faces both."
+    },
+    {
+      "id": "mission",
+      "text": "Hold each quarter for four minutes, and level everything in the band inside six and a half. The minutes add up, so a quarter you are pushed out of does not start again from nothing."
+    },
+    {
+      "id": "execution",
+      "text": "Their mortar is in the harbour square, out of sight, and it reaches the band and not the quarters. Two cells in the houses of the city edge are among its eyes, and one drone sweep buys their picture. Berms are low, and each one is an order to the D9 or the demo squad. Work the band from its east edge: the west edge is two tiles from the houses, and a halted blade levels a house with nobody ordering it. I expect pushes at two minutes, three and a half and five. The first crosses the convoy's road into the east quarter, and while it stands beside that road the camp is paid half."
+    },
+    {
+      "id": "notes",
+      "text": "The city edge is flagged: a heavy round in it is three Conduct, a house six, and more than twelve ends it. Logistics buys outposts or men, and every outpost is a squad the camp did not build."
+    }
+  ],
+  "dispatch": "The ceasefire ended the way the first pause did, all at once and without a word across the Cut. The brigade goes back into Qasr Liwan by its harbour district, Mina Sahil, and this time the order is to take ground and keep it.",
+  "debrief": {
+    "victory": {
+      "speaker": "idit",
+      "text": "Both quarters are held and the band is flat. The city edge has nothing left in front of it, and it knows what comes next."
+    },
+    "defeat": {
+      "speaker": "shai",
+      "text": "Not today. The firing line still faces the quarters, and nothing we stood on this morning is ours tonight."
+    }
+  },
+  "starting_force": [
+    {
+      "unit": "inf_squad",
+      "count": 3,
+      "at": [
+        44.5,
+        21.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "inf_squad",
+      "count": 1,
+      "at": [
+        44.5,
+        19.5
+      ]
+    },
+    {
+      "unit": "at_team",
+      "count": 1,
+      "at": [
+        44.5,
+        23.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "mortar_team",
+      "count": 1,
+      "at": [
+        46.5,
+        23.5
+      ]
+    },
+    {
+      "unit": "sniper_team",
+      "count": 1,
+      "at": [
+        43.5,
+        20.5
+      ]
+    },
+    {
+      "unit": "mbt_lavi",
+      "count": 1,
+      "at": [
+        41.5,
+        22.5
+      ]
+    },
+    {
+      "unit": "ifv_namer",
+      "count": 1,
+      "at": [
+        41.5,
+        19.5
+      ]
+    },
+    {
+      "unit": "dozer_d9",
+      "count": 1,
+      "at": [
+        41.5,
+        26.5
+      ]
+    },
+    {
+      "unit": "demo_squad",
+      "count": 1,
+      "at": [
+        45.5,
+        25.5
+      ]
+    },
+    {
+      "unit": "inf_medic_squad",
+      "count": 1,
+      "at": [
+        46.5,
+        21.5
+      ]
+    }
+  ],
+  "resources": {
+    "logistics_start": 500,
+    "logistics_rate_per_min": 150,
+    "supply_corridor": true,
+    "supply_entry": "supply_entry",
+    "income_zones": [
+      {
+        "zone": "held_east",
+        "rate_per_min": 40
+      },
+      {
+        "zone": "held_south",
+        "rate_per_min": 40
+      }
+    ],
+    "intel_start": 150
+  },
+  "field_works": {
+    "kdf_outpost": 2,
+    "kdf_medic_station": 1
+  },
+  "structures": [
+    {
+      "type": "camp",
+      "at": [
+        42,
+        24
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        27,
+        14
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_observation_post",
+      "at": [
+        30,
+        17
+      ],
+      "size": [
+        1,
+        1
+      ]
+    },
+    {
+      "type": "militia_weapons_workshop",
+      "at": [
+        27,
+        19
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        29,
+        21
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_observation_post",
+      "at": [
+        28,
+        25
+      ],
+      "size": [
+        1,
+        1
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        27,
+        27
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_observation_post",
+      "at": [
+        30,
+        31
+      ],
+      "size": [
+        1,
+        1
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        29,
+        34
+      ],
+      "size": [
+        2,
+        2
+      ]
+    }
+  ],
+  "objectives": [
+    {
+      "id": "hold_east",
+      "type": "hold_for",
+      "primary": true,
+      "target": "held_east",
+      "seconds": 240,
+      "text": "Hold the east quarter for four minutes",
+      "say": {
+        "speaker": "shai",
+        "text": "The east quarter is held. The convoy's road runs through it, so leave enough there to keep it that way."
+      }
+    },
+    {
+      "id": "hold_south",
+      "type": "hold_for",
+      "primary": true,
+      "target": "held_south",
+      "seconds": 240,
+      "text": "Hold the south quarter for four minutes",
+      "say": {
+        "speaker": "shai",
+        "text": "The south quarter is held. What is standing in it now is what keeps it."
+      }
+    },
+    {
+      "id": "raze_line",
+      "type": "raze",
+      "primary": true,
+      "target": "firing_line",
+      "seconds": 390,
+      "by_order": true,
+      "text": "Level the firing line in six and a half minutes",
+      "say": {
+        "speaker": "shai",
+        "text": "The band is level. Nothing between the quarters and the city edge faces east any more."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "Six and a half minutes, and the firing line is still facing the quarters. Nothing we hold in front of it stays held."
+      }
+    },
+    {
+      "id": "keep_quarters",
+      "type": "no_collateral_above",
+      "primary": true,
+      "threshold": 12,
+      "text": "Lose no more than 12 Conduct",
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "That is past twelve. The houses on the city edge are in the count, and they were never the work."
+      }
+    },
+    {
+      "id": "water_tower",
+      "type": "capture",
+      "primary": false,
+      "target": "water_tower",
+      "seconds": 15,
+      "text": "Hold the water tower for fifteen seconds",
+      "say": {
+        "speaker": "idit",
+        "text": "The tower is ours. That is forty Intel toward the next thing I can buy you."
+      }
+    },
+    {
+      "id": "edge_watch",
+      "type": "locate",
+      "primary": false,
+      "target": "ms_edge_watch",
+      "carries": true,
+      "text": "Identify the watch in the city edge houses",
+      "say": {
+        "speaker": "idit",
+        "text": "Marked: two cells in the city edge houses, two of the mortar's eyes. When we go over the ring road they will be on my board, and they will not get the first shot."
+      }
+    }
+  ],
+  "roe": {
+    "enabled": true,
+    "flagged_zones": [
+      "city_edge"
+    ],
+    "flagged_structure_penalty": 3,
+    "fail_below": 55
+  },
+  "enemy": {
+    "faction": "ashwar",
+    "garrison": [
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          27.5,
+          14.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            27,
+            14
+          ]
+        },
+        "group": "line_garrison"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          30.5,
+          21.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            30,
+            21
+          ]
+        },
+        "group": "line_garrison"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          27.5,
+          27.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            27,
+            27
+          ]
+        },
+        "group": "line_garrison"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          29.5,
+          34.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            29,
+            34
+          ]
+        },
+        "group": "line_garrison"
+      },
+      {
+        "unit": "atgm_cell",
+        "count": 1,
+        "at": [
+          31.5,
+          18.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "line_guns"
+      },
+      {
+        "unit": "rpg_team",
+        "count": 1,
+        "at": [
+          30.5,
+          26.5
+        ],
+        "stance": {
+          "kind": "ambush",
+          "tiles": 4
+        },
+        "group": "line_guns"
+      },
+      {
+        "unit": "mortar_crew",
+        "count": 1,
+        "at": [
+          16.5,
+          24.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "mortar"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          20.5,
+          21.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            20,
+            21
+          ]
+        },
+        "tag": "ms_edge_watch",
+        "group": "edge_watch"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          23.5,
+          24.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            23,
+            24
+          ]
+        },
+        "tag": "ms_edge_watch",
+        "group": "edge_watch"
+      }
+    ],
+    "waves": [
+      {
+        "at_seconds": 120,
+        "to": "east_rally",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "west_n",
+            "group": "w1"
+          },
+          {
+            "unit": "rpg_team",
+            "count": 1,
+            "from": "west_n",
+            "group": "w1"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Three coming down from the north end of the ring road for the east quarter, and the convoy's road is in their way."
+        }
+      },
+      {
+        "at_seconds": 210,
+        "to": "south_rally",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "city_sw",
+            "group": "w2"
+          },
+          {
+            "unit": "charge_squad",
+            "count": 1,
+            "from": "city_sw",
+            "group": "w2"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Three out of the city's south-west corner for the south quarter. One of them is a charge squad."
+        }
+      },
+      {
+        "at_seconds": 300,
+        "to": "east_rally",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "west_n",
+            "group": "w3e"
+          },
+          {
+            "unit": "moto_rpg",
+            "count": 1,
+            "from": "west_n",
+            "group": "w3e"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Both quarters at once: three for the east, one of them on a bike, and two for the south. This is the push an outpost is for."
+        }
+      },
+      {
+        "at_seconds": 300,
+        "to": "south_rally",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "city_sw",
+            "group": "w3s"
+          }
+        ]
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "ms1_east_vent",
+      "label": "A shaft has opened in the east quarter",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "held_east"
+      },
+      "do": {
+        "kind": "spawn",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "at": [
+              38.5,
+              13.5
+            ],
+            "stance": {
+              "kind": "hold_position"
+            },
+            "group": "vent_east"
+          }
+        ]
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "A shaft has opened inside the east quarter, behind whoever is holding it. Two cells, and the hold stops counting while they stand in it."
+      }
+    },
+    {
+      "id": "ms1_south_vent",
+      "label": "A shaft has opened in the south quarter",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "held_south"
+      },
+      "do": {
+        "kind": "spawn",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "at": [
+              40.5,
+              38.5
+            ],
+            "stance": {
+              "kind": "hold_position"
+            },
+            "group": "vent_south"
+          }
+        ]
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The south quarter too: a shaft under the houses, and two more cells. They were dug in long before we came back."
+      }
+    },
+    {
+      "id": "ms1_line_wakes",
+      "label": "The firing line is turning onto the band",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "firing_line"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "line_guns",
+        "to": "band_mid"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The missile team and the rocket team are coming off the firing line into the band. They are walking at whatever of ours is in it."
+      }
+    },
+    {
+      "id": "ms1_mortar_opens",
+      "label": "Their mortar has opened on the band",
+      "on": {
+        "kind": "group_fired",
+        "group": "mortar"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "That is their mortar, in the harbour square, laid on the band. It cannot reach the quarters, and it does not need to."
+      }
+    }
+  ]
+}
