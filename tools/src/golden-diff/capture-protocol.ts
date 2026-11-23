@@ -1173,16 +1173,16 @@ export const REPAINT_SCRIPT = `(async () => {
 })()`;
 
 /**
- * GH-943 P0: the HUD's wall-clock animations must have RUN OUT before a node arm photographs. The minimap's alert ring
+ * GH-943 P0: the HUD's wall-clock animations must have RUN OUT before ANY arm photographs (the legacy arm too: it skipped this once, and `relief` read bimodal, 29 px on 25 CI runs and 43 px on one, the extra ~160 faint pixels one minimap ring at the 1268,758 box). The minimap's alert ring
  * (`FLASH_MS` 1400) and ping (`PING_MS` 2500, `packages/app/src/ui/minimap.ts`) fade on WALL time and are drawn only on a sim tick,
  * so the phase a photograph catches is however long the capture step happened to take: on CI's wgpu arm 5 fresh-page captures of
  * `quiet` gave 4 distinct pictures, every difference a 36 x 36 px faint ring on the minimap (443-459 px, max channel delta 11-26).
- * The legacy protocol photographs promptly and was never exposed; the node arms take two extra photographs for the settled-frame
+ * The legacy protocol was thought never exposed because it photographs promptly, but a fast runner catches a ring that has not faded; the node arms take two extra photographs for the settled-frame
  * check, so they wait the animations out and then ask for the minimap's ground (T8: the node photograph is ASYNC, so `groundPhotoSettled()` is awaited, or the first fresh redraw would paint the painted terrain) and redraw the minimap FRESH once (`redrawMinimap(true)`: `redrawGround` would keep the clock of the last draw, ring included), which paints it with no ring. Chrome, not the world:
  * nothing here reaches the renderer or the sim.
  */
 export const HUD_WALL_CLOCK_SETTLE_MS = 2600;
-const NODE_HUD_SETTLE_STATEMENTS = `await new Promise(function (r) { setTimeout(r, ${HUD_WALL_CLOCK_SETTLE_MS}); });
+const HUD_SETTLE_STATEMENTS = `await new Promise(function (r) { setTimeout(r, ${HUD_WALL_CLOCK_SETTLE_MS}); });
 window.__lions.redrawMinimap();
 await window.__lions.renderer.groundPhotoSettled?.();
 window.__lions.redrawMinimap(true);
@@ -1375,7 +1375,7 @@ ${HIDE_ALERT_FEED_STATEMENTS}
 ${gotoLine}
 ${zoomLine}${ordersLine}${parkLine}${stepLine}
 ${capturePreconditionFor(scenario)}
-${opts.matchNodeRoot !== undefined ? matchNodeStatements(opts.matchNodeRoot) : ''}${arm === 'legacy' ? '' : NODE_HUD_SETTLE_STATEMENTS + 'await window.__lions.renderer.whenGpuIdle();\n'}const c = window.__lions.renderer.camera;
+${opts.matchNodeRoot !== undefined ? matchNodeStatements(opts.matchNodeRoot) : ''}${HUD_SETTLE_STATEMENTS}${arm === 'legacy' ? '' : 'await window.__lions.renderer.whenGpuIdle();\n'}const c = window.__lions.renderer.camera;
 const canvas = window.__lions.renderer.canvas;
 const r = canvas.getBoundingClientRect();
 const bi = window.__lions.renderer.backendInfo();
