@@ -3,14 +3,16 @@
  *   1. a malformed op id is a 400;
  *   2. a stored answer comes back as stored, before any budget (a retry spends nothing: §0.3);
  *   3. the optional extra check, then the member's day budget, then the extra bump: any refusal is a 429 `limit` (the bump is a guarded UPSERT, so two racing claims cannot both take the last unit);
- *   4. `withOp`, up to `CAS_TRIES` times while its batch fails a CHECK and a re-read shows a wallet or campaign
- *      revision moved (§0.32, §0.35). Each attempt re-runs `build`, which re-reads. The budget is charged ONCE.
+ *   4. `withOp`, up to `CAS_TRIES` times while its batch fails a CHECK (or the credit journal's nonce UNIQUE) and a
+ *      re-read shows a wallet, campaign or brigade revision moved (§0.32, §0.35; GH-1680 C3 added the brigade). Each
+ *      attempt re-runs `build`, which re-reads. The budget is charged ONCE.
  *   5. a CHECK failure with no revision moved is a real bug and answers 500, never the lost-race 409. Exhausted
  *      tries answer 409 `busy`. A cap guard that trips answers 409 `cap` (or `s.capError`).
  * An `OpReject` thrown by `build` answers its status and body and writes nothing.
  */
 import type { D1Like, D1Stmt } from '../d1';
 import { isCapFailure, isCasFailure, isDeviceCapFailure } from './coin';
+import { isNonceReplay } from './credit';
 import { CAS_TRIES } from './config';
 import { opBudget } from './limits';
 import { OpReject, storedAnswer, validOpId, withOp, type OpAnswer } from './op';
@@ -36,12 +38,17 @@ export interface BuiltOp {
   response: unknown;
 }
 
-/** The wallet and campaign revisions: a CHECK failure is a lost race only if one of these moved since before `build` read. */
+/** The wallet, campaign and brigade revisions: a CHECK failure is a lost race only if one of these moved since before
+ *  `build` read. The brigade's (GH-1680 C3): a credit grant guards `brigade_state` like the wallet, so a lost credit
+ *  race must retry, never answer 500. A member with no row reads null, and a racing seed moves it to a number. */
 async function revisions(db: D1Like, memberId: string): Promise<string> {
   const r = await db
-    .prepare('SELECT (SELECT revision FROM wallet WHERE member_id = ?1) AS w, (SELECT revision FROM campaign_state WHERE member_id = ?1) AS c')
+    .prepare(
+      `SELECT (SELECT revision FROM wallet WHERE member_id = ?1) AS w, (SELECT revision FROM campaign_state WHERE member_id = ?1) AS c,
+        (SELECT revision FROM brigade_state WHERE member_id = ?1) AS b`,
+    )
     .bind(memberId)
-    .first<{ w: number | null; c: number | null }>();
+    .first<{ w: number | null; c: number | null; b: number | null }>();
   return JSON.stringify(r);
 }
 
@@ -69,7 +76,9 @@ export async function budgetedOp(ctx: AccountCtx, s: OpSpec, build: () => Promis
         continue;
       }
       if (isCapFailure(err)) return { status: 409, body: { error: s.capError ?? 'cap' } };
-      if (!isCasFailure(err)) throw err;
+      // A replayed grant nonce (credit.ts) is a lost race too: the racer consumed the same start, and its grant moved the
+      // brigade revision, so the re-run reads the start as used and pays nothing. With nothing moved it is the bug below.
+      if (!isCasFailure(err) && !isNonceReplay(err)) throw err;
       const after = await revisions(db, s.memberId);
       if (after === seen) {
         console.error('account op failed a CHECK with no revision moved', s.kind, err);

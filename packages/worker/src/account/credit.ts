@@ -99,6 +99,8 @@ export function creditWrite(
   before: BrigadeRow | { memberId: string; row: null },
   after: BrigadeState,
   entries: CreditEntry[],
+  /** The request's clock: the row's `updated_at` (GH-1680 C3; C1 stamped 0 on a fresh write with no entries). */
+  now: number,
 ): D1Stmt[] {
   const fresh = 'row' in before;
   const from = fresh ? 0 : before.balance;
@@ -109,26 +111,25 @@ export function creditWrite(
   const moved = balance - from;
   const sum = entries.reduce((n, e) => n + e.delta, 0);
   if (sum !== moved) throw new Error(`creditWrite: journal sums to ${sum}, the balance moved ${moved}`);
-  const at = entries.length > 0 ? (entries[entries.length - 1]?.at ?? null) : null;
   const json = [after.paid, after.campaign_paid, after.unlocks, after.upgrades, after.picks, after.legacy].map((v) => JSON.stringify(v));
   const memberId = before.memberId;
   const write = fresh
     ? db
         .prepare(
           `INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, COALESCE(?10, 0))
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10)
            ON CONFLICT (member_id) DO UPDATE SET balance = -1`,
         )
-        .bind(memberId, balance, after.earned_total, ...json, at)
+        .bind(memberId, balance, after.earned_total, ...json, now)
     : db
         .prepare(
           `UPDATE brigade_state SET
              balance = CASE WHEN revision = ?2 THEN ?3 ELSE -1 END,
              earned_total = ?4, paid = ?5, campaign_paid = ?6, unlocks = ?7, upgrades = ?8, picks = ?9, legacy = ?10,
-             updated_at = COALESCE(?11, updated_at), revision = revision + 1
+             updated_at = ?11, revision = revision + 1
            WHERE member_id = ?1`,
         )
-        .bind(memberId, before.revision, balance, after.earned_total, ...json, at);
+        .bind(memberId, before.revision, balance, after.earned_total, ...json, now);
   const inserts = entries.map((e) =>
     db
       .prepare(

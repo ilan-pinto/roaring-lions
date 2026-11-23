@@ -5,6 +5,7 @@ import { budgetedOp } from './budget';
 import { OpReject } from './op';
 import { asRoar, capGuard, readWallet, walletWrite } from './coin';
 import { CAS_TRIES } from './config';
+import { creditWrite, readBrigade } from './credit';
 import { ACCOUNT_ROUTES } from './routes';
 import { accountHarness, ctxFor, memberTablesInMigration, seedWalletMember } from './test-kit';
 
@@ -66,6 +67,29 @@ describe('budgetedOp', () => {
     expect(busy.attempts()).toBe(CAS_TRIES);
     expect(await opsToday(h)).toBe(2);
     expect(await h.db.prepare('SELECT COUNT(*) AS n FROM account_op').first()).toEqual({ n: 1 });
+  });
+
+  // GH-1680 C3 (C1's review): a credit write guards `brigade_state` like the wallet, so the race check must read the brigade
+  // revision too, or a lost credit race (nothing else moved) answers 500 instead of retrying.
+  it('a lost brigade_state race retries and lands, never 500', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    await h.db
+      .prepare("INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', 0, 0, '{}', '{}', '[]', '{}', '{}', '{}', 1, 1)")
+      .run();
+    const ctx = ctxFor(h.env, T0);
+    let attempts = 0;
+    const out = await budgetedOp(ctx, { memberId: 'm1', opId: op(30), kind: 'test' }, async () => {
+      const before = await readBrigade(h.db, 'm1');
+      if (before === null) throw new Error('seeded');
+      // Another credit writer lands between this read and this batch, twice. Only the brigade revision moves.
+      if (attempts++ < 2) await h.db.prepare("UPDATE brigade_state SET revision = revision + 1 WHERE member_id = 'm1'").run();
+      const entry = { kind: 'grant' as const, delta: 5, detail: {}, opId: op(30), nonce: null, at: T0 };
+      return { statements: creditWrite(h.db, before, { ...before, balance: before.balance + 5 }, [entry], T0), status: 200, response: { ok: true } };
+    });
+    expect(out).toEqual({ status: 200, body: { ok: true } });
+    expect(attempts).toBe(3);
+    expect(await h.db.prepare("SELECT balance FROM brigade_state WHERE member_id = 'm1'").first()).toEqual({ balance: 5 });
   });
 
   // The claim's query budget (`claim-budget.test.ts`): the revisions read after a lost race is the next try's `seen` (one read,

@@ -81,6 +81,13 @@ describe('the privacy page', () => {
     expect(PRIVACY_UPDATED).toBe('2026-11-16');
   });
 
+  // GH-1680 C3 (HOLD FOR LEAD: copy): victories write the credit journal and a per-day count of the credits granted.
+  it('names the credit data: the balance, the credit journal, the mission and its start, and the day count', () => {
+    const html = renderPrivacy(fixtureValues);
+    const signedIn = html.split('What is stored for a signed-in player')[1]?.split('<h2>')[0] ?? '';
+    for (const m of ['Brigade credits: the balance', 'the credit journal', 'each mission won and when it was started', 'how many credits were earned today', 'deleted after two days']) expect(signedIn, m).toContain(m);
+  });
+
   it('GH-695 D14 names_the_admin_view: what the team sees, the logging, the export, and no provider number', () => {
     const html = renderPrivacy(fixtureValues);
     const team = html.split('What the team can see')[1]?.split('<h2>')[0] ?? '';
