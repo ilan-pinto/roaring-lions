@@ -167,6 +167,16 @@ describe('the 180-day purge trims a privacy request to its type (L1)', () => {
     expect(rows(h)).toEqual(TRIMMED);
   });
 
+  it('trims a request the purge slice no longer reaches: contact already gone, note and full text still there', async () => {
+    const h = setup();
+    const old = NOW - 181 * DAY_MS;
+    // No contact, no ids, no attachments: nothing the ordinary purge looks for, so only the trim's own slice can reach it.
+    h.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, contact, note, context, updated_at) VALUES (?, ?, '0.0.0', 'privacy', 'privacy', ?, NULL, 'called her back', '{}', ?)`)
+      .run(old, old, 'Request: correction\nAccount: Dana\n\nMy name is spelt wrong.', old);
+    expect(await purgeExpired(h.env, NOW)).toBe(1);
+    expect(rows(h)).toEqual([{ id: 1, text: 'Request: correction', contact: null, note: null }]);
+  });
+
   it('rides inside the purge batch: still three statements in one batch (lead 23 Nov, option (a))', async () => {
     const h = seed();
     const sizes: number[] = [];
