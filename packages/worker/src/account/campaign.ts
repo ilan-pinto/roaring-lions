@@ -129,8 +129,10 @@ export async function conflictSlot(
   body: CampaignBody,
   now: number,
   label: 'conflict' | 'claim',
+  /** The member's slot counts, when the caller read them in this same build (the claim): one query fewer. */
+  counts?: { system: number },
 ): Promise<{ insert: D1Stmt[]; guard: D1Stmt[]; answer: ConflictAnswer }> {
-  if ((await slotCounts(db, memberId)).system >= SYSTEM_SLOTS) return { insert: [], guard: [], answer: { held: true } };
+  if ((counts ?? (await slotCounts(db, memberId))).system >= SYSTEM_SLOTS) return { insert: [], guard: [], answer: { held: true } };
   const id = crypto.randomUUID();
   const canon = JSON.parse(canonicalCampaign(body)) as CampaignBody;
   const slot: SaveSlot = {

@@ -1,0 +1,454 @@
+{
+  "id": "khan_rafid_4_clearance",
+  "name": "Khan Rafid IV — Second Floor",
+  "hostages_place": "the upper souk",
+  "town": "khan_rafid",
+  "phase": "clearance",
+  "target_minutes": 6,
+  "time_limit_s": 720,
+  "start_layout": "assembly",
+  "start_front": "N",
+  "map": {
+    "file": "khan_rafid_4",
+    "time_of_day": "night",
+    "player_start": [
+      8,
+      44
+    ]
+  },
+  "ledger": {
+    "requires": [
+      "roster.surviving_units",
+      "intel.marked_positions"
+    ],
+    "produces": [
+      "roster.surviving_units",
+      "roe.mission_ratings",
+      "campaign.completed_missions",
+      "campaign.mission_results",
+      "civ.hostages_recovered",
+      "intel.marked_positions"
+    ]
+  },
+  "briefing": "Two of the people taken at First Light are held on the second floor of a block in the upper souk. Tonight they are down at its stair door, in a walled yard with one gate. Take out the guards at the windows and bring the two to the vehicles on the south road inside five minutes. The houses round that block are lived in, and more than twelve Conduct lost ends it. The windows reach nine tiles, and their first shot brings the street at the souk corner up the lane. One man holds the stair door, and a little before four minutes are up he walks them north. One of ours at the yard gate is close enough for them to come to, guards upstairs or not. The first thing the camp can afford is a mortar, and a mortar shells that block by itself while they stand beside it. A rocket team sits in a lived-in house beside the lane, and a mortar on the north lot is laid on the yard. You have Intel for a sweep that finds both, or five identifications more for the strike. The strike costs nothing on the north road, on the mortar's lot or on the lane behind them. On the rocket team's house it is eleven of your twelve, and on the block it is the two you came for.",
+  "briefing_sections": [
+    {
+      "id": "situation",
+      "text": "Two of the people taken at First Light are held on the second floor of a block in the upper souk. Tonight they are down at its stair door, in a walled yard with one gate."
+    },
+    {
+      "id": "mission",
+      "text": "Take out the guards at the windows and bring the two to the vehicles on the south road inside five minutes. The houses round that block are lived in, and more than twelve Conduct lost ends it."
+    },
+    {
+      "id": "execution",
+      "text": "The windows reach nine tiles, and their first shot brings the street at the souk corner up the lane. One man holds the stair door, and a little before four minutes are up he walks them north. One of ours at the yard gate is close enough for them to come to, guards upstairs or not. The first thing the camp can afford is a mortar, and a mortar shells that block by itself while they stand beside it."
+    },
+    {
+      "id": "notes",
+      "text": "A rocket team sits in a lived-in house beside the lane, and a mortar on the north lot is laid on the yard. You have Intel for a sweep that finds both, or five identifications more for the strike. The strike costs nothing on the north road, on the mortar's lot or on the lane behind them. On the rocket team's house it is eleven of your twelve, and on the block it is the two you came for."
+    }
+  ],
+  "starting_force": [
+    {
+      "unit": "inf_squad",
+      "count": 2,
+      "at": [
+        8.5,
+        45.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "breach_team",
+      "count": 1,
+      "at": [
+        10.5,
+        44.5
+      ]
+    },
+    {
+      "unit": "sniper_team",
+      "count": 1,
+      "at": [
+        6.5,
+        44.5
+      ]
+    },
+    {
+      "unit": "inf_medic_squad",
+      "count": 1,
+      "at": [
+        8.5,
+        43.5
+      ]
+    }
+  ],
+  "resources": {
+    "logistics_start": 250,
+    "logistics_rate_per_min": 80,
+    "intel_start": 210,
+    "income_zones": [
+      {
+        "zone": "souk_corner",
+        "rate_per_min": 32
+      }
+    ]
+  },
+  "structures": [
+    {
+      "type": "camp",
+      "at": [
+        4,
+        40
+      ],
+      "size": [
+        2,
+        2
+      ]
+    }
+  ],
+  "objectives": [
+    {
+      "id": "take_out_the_guards",
+      "type": "eliminate_hvt",
+      "primary": true,
+      "target": "kr4_guard",
+      "text": "Take out the guards on the second floor"
+    },
+    {
+      "id": "bring_both_out",
+      "type": "evacuate_before",
+      "primary": true,
+      "target": "kr4_extract",
+      "count": 2,
+      "seconds": 300,
+      "hostages": true,
+      "group": "kr4_taken",
+      "counts_rescued": true,
+      "text": "Bring the two taken out to the vehicles inside five minutes",
+      "say": {
+        "speaker": "idit",
+        "text": "Two at the vehicles. The count from First Light moves by two tonight, and I write it down when the road is behind you."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "Five minutes, and the two are not at the vehicles. Wherever they are tonight, it is not with us."
+      }
+    },
+    {
+      "id": "keep_the_neighbours",
+      "type": "no_collateral_above",
+      "primary": true,
+      "threshold": 12,
+      "text": "Lose no more than 12 Conduct",
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "That is past twelve. The second floor was never worth the street round it."
+      }
+    },
+    {
+      "id": "take_the_corner",
+      "type": "capture",
+      "primary": false,
+      "target": "souk_corner",
+      "seconds": 15,
+      "text": "Take the souk corner and hold it for 15 seconds",
+      "say": {
+        "speaker": "net",
+        "text": "Souk corner is ours. The stalls pay the brigade for as long as nobody else stands in it."
+      }
+    }
+  ],
+  "roe": {
+    "enabled": true,
+    "flagged_zones": [
+      "houses_n",
+      "houses_w",
+      "houses_e"
+    ],
+    "structure_penalty_mult": 1
+  },
+  "civilians": {
+    "refuge": "extract_point",
+    "figures": "adults",
+    "groups": [
+      {
+        "unit": "civilians",
+        "count": 2,
+        "at": [
+          23.5,
+          11.5
+        ],
+        "group": "kr4_taken"
+      }
+    ]
+  },
+  "enemy": {
+    "faction": "ashwar",
+    "garrison": [
+      {
+        "unit": "militia_cell",
+        "count": 2,
+        "at": [
+          23.5,
+          7.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            22,
+            8
+          ]
+        },
+        "tag": "kr4_guard",
+        "group": "block"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          24.5,
+          12.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "minders"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 2,
+        "at": [
+          28.5,
+          24.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "street"
+      },
+      {
+        "unit": "rpg_team",
+        "count": 1,
+        "at": [
+          31.5,
+          25.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "street"
+      },
+      {
+        "unit": "rpg_team",
+        "count": 1,
+        "at": [
+          21.5,
+          18.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            19,
+            17
+          ]
+        },
+        "tag": "kr_lane_west",
+        "group": "lane_house"
+      },
+      {
+        "unit": "mortar_crew",
+        "count": 1,
+        "at": [
+          34.5,
+          5.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "kr_lane_east",
+        "group": "mortar"
+      },
+      {
+        "unit": "atgm_cell",
+        "count": 1,
+        "at": [
+          40.5,
+          30.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "kr_watch",
+        "group": "watch"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          27.5,
+          11.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            28,
+            8
+          ]
+        },
+        "group": "east_block"
+      }
+    ],
+    "waves": [
+      {
+        "at_seconds": 150,
+        "to": "corner_point",
+        "units": [
+          {
+            "unit": "moto_rpg",
+            "count": 2,
+            "from": "east_edge",
+            "group": "motos"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Two riders in from the east end of the south road, making for the souk corner. It pays whoever stands on it, and they have worked that out too."
+        }
+      },
+      {
+        "at_seconds": 0,
+        "trigger": "take_out_the_guards",
+        "to": "yard_gate",
+        "units": [
+          {
+            "unit": "technical",
+            "count": 1,
+            "from": "north_road_e",
+            "group": "behind"
+          },
+          {
+            "unit": "militia_cell",
+            "count": 1,
+            "from": "north_road_e",
+            "group": "behind"
+          }
+        ],
+        "say": {
+          "speaker": "shai",
+          "text": "The second floor is quiet, and a technical with a cell is coming down the north road for the yard gate. A strike on that road costs nothing but the Intel."
+        }
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "kr4_street_wakes",
+      "label": "The second floor has opened fire",
+      "on": {
+        "kind": "group_fired",
+        "group": "block"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "street",
+        "to": "yard_gate"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The second floor is firing, and the street party heard it at the souk corner. Whatever is left of it is coming up the lane to the yard gate."
+      }
+    },
+    {
+      "id": "kr4_second_floor_comes_down",
+      "label": "The second floor is coming down",
+      "on": {
+        "kind": "group_fired",
+        "group": "block"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "block",
+        "to": "yard_gate"
+      }
+    },
+    {
+      "id": "kr4_they_are_moved",
+      "label": "The stair door has its order to move",
+      "on": {
+        "kind": "timer_s",
+        "value": 230
+      },
+      "do": {
+        "kind": "abduct",
+        "group": "minders",
+        "captives": "kr4_taken",
+        "to": "away_point",
+        "zone": "kr4_away"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "That is the hour he was given. If the two are still at the stair door and he is standing, he walks them north, and they break for any one of ours inside four tiles."
+      }
+    },
+    {
+      "id": "kr4_corner_holds",
+      "label": "What is left of the street falls back",
+      "on": {
+        "kind": "casualties_pct",
+        "value": 40
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "street",
+        "to": "corner_point"
+      },
+      "say": {
+        "speaker": "net",
+        "text": "The street party is going back to the souk corner, what is left of it. The stalls pay whoever stands there."
+      }
+    },
+    {
+      "id": "kr4_lane_entered",
+      "label": "The first of ours is in the lane",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "the_lane"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "You are in the lane. The house on its west side is the one I would not turn my back on."
+      }
+    },
+    {
+      "id": "kr4_taken_walking",
+      "label": "The two are out of the yard",
+      "on": {
+        "kind": "group_in_zone",
+        "group": "kr4_taken",
+        "zone": "lane_head"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "They are out of the yard and walking. About thirty tiles to the vehicles, and the lane is the first nine of them."
+      }
+    }
+  ],
+  "debrief": {
+    "victory": {
+      "speaker": "idit",
+      "text": "Two of the people taken at First Light came down out of the upper souk tonight. The board moves by two, and the second floor is empty."
+    },
+    "defeat": {
+      "speaker": "shai",
+      "text": "Not tonight. The board does not move, and the upper souk is awake now."
+    }
+  }
+}

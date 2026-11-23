@@ -243,7 +243,10 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     // ~44 KB of board heap, reading 26.0 on CI (runs 43719869311, 43717382552). PR 1449 lazy-loads the hint (-19 KB).
     // Was 26.
     board: { jsTotalMiB: 27, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 },
-    mission: { jsTotalMiB: 154, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 },
+    // lead ruling 22 Nov 2026 (~15:00Z): mission JS 154 -> 160, trim later (GH-1739). dev read umm_zeitoun_4 at up to
+    // 154.5 MiB (PR 1684's run, lobby code only); PR 1566 (ragdolls on at high) read qarn_hadid_3 156.6 and
+    // umm_zeitoun_4 158.3. No other limit moved. Was 154.
+    mission: { jsTotalMiB: 160, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 },
     leak: { jsOverMenuPct: 20, gpuOverMenuPct: 2, maxRetainedLostContexts: 0, maxExtraNodes: 50 },
   },
   // Local only -- CI never runs here. M3 Pro, ANGLE/Metal, 1400x900 @1x, dev

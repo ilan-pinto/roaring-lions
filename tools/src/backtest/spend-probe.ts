@@ -30,10 +30,15 @@ if (realm[INSTALLED] !== true) {
     origStart.call(this);
   };
   if (refusalOn) {
-    installRefusal(MissionRuntime.prototype, (rt) => {
-      const i = starts.get(rt);
-      if (i !== undefined) refusals[i] = (refusals[i] ?? 0) + 1;
-    });
+    installRefusal(
+      MissionRuntime.prototype,
+      (rt) => {
+        const i = starts.get(rt);
+        if (i !== undefined) refusals[i] = (refusals[i] ?? 0) + 1;
+      },
+      // The passive controls (`passive-plans.ts`) order a work to prove their premise and throw when it is refused: they are not a plan's spend.
+      () => (new Error().stack ?? '').includes('passive-plans'),
+    );
   }
   if (typeof process.send !== 'function') {
     process.on('exit', () => {

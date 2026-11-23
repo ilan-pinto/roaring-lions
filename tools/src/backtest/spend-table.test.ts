@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import type { Banking } from './banking';
 import { SPEND_BOUND, SPEND_METHODS, installRefusal, spendProbeFailures, spendReport, spendRows, type SpendRow, type SpendRun } from './spend-table';
 
+/** Tests that are not about the bound set pass this, so the shipped SPEND_BOUND (which names a mission these fixtures do not run) cannot add a failure. */
+const NO_BOUND: ReadonlySet<string> = new Set();
 const run = (id: string, b: Banking, o: Partial<SpendRun> = {}): SpendRun => ({ id, result: 'victory', minutes: 6, stars: 2, roe: 80, banking: b, refused: 0, ...o });
 
 describe('spendRows, against a hand recomputation (C10)', () => {
@@ -50,6 +52,17 @@ describe('the refusal refuses (C11)', () => {
     expect([proto.requestBuild(), proto.requestSupport(), proto.requestConstruct(), proto.requestBuild(), proto.other()]).toEqual([false, false, false, false, 'kept']);
     expect([count(), seen]).toEqual([4, ['requestBuild', 'requestSupport', 'requestConstruct', 'requestBuild']]);
   });
+  it('a call the passThrough claims is made for real and is not counted; every other call is still refused', () => {
+    const real: string[] = [];
+    const proto = { requestBuild: (...a: unknown[]) => (real.push(`build:${a.join(',')}`), true), requestSupport: () => true, requestConstruct: () => true };
+    let control = false;
+    const count = installRefusal(proto, () => undefined, () => control);
+    control = true;
+    expect(proto.requestBuild('inf_squad', 0)).toBe(true);
+    control = false;
+    expect(proto.requestBuild('inf_squad', 0)).toBe(false);
+    expect([real, count()]).toEqual([['build:inf_squad,0'], 1]);
+  });
   it('the refused set is every purse-taking method, field works included (literal list)', () => {
     expect([...SPEND_METHODS]).toEqual(['requestBuild', 'requestSupport', 'requestConstruct']);
   });
@@ -63,14 +76,14 @@ describe('the refusal refuses (C11)', () => {
       run('ein_qasab_2_foothold', { start: 400, earned: 600, zoneEarned: 0, held: 650 }),
       run('a_refuser', { start: 400, earned: 100, zoneEarned: 0, held: 500 }, { refused: 2 }),
     ]);
-    expect(spendProbeFailures(leaked, true)).toEqual([expect.stringContaining('ein_qasab_2_foothold spent 350 with every spend refused')]);
-    expect(spendProbeFailures(leaked, false)).toEqual([]);
+    expect(spendProbeFailures(leaked, true, NO_BOUND)).toEqual([expect.stringContaining('ein_qasab_2_foothold spent 350 with every spend refused')]);
+    expect(spendProbeFailures(leaked, false, NO_BOUND)).toEqual([]);
   });
   it('a refusal that refused nothing in any run fails the table (the control reading "wins" because the probe did nothing)', () => {
     const rows: SpendRow[] = spendRows([run('a', { start: 1, earned: 0, zoneEarned: 0, held: 1 })]);
-    expect(spendProbeFailures(rows, true)).toEqual([expect.stringContaining('refused 0 spend calls')]);
-    expect(spendProbeFailures(rows, false)).toEqual([]);
-    expect(spendProbeFailures(spendRows([run('a', { start: 1, earned: 0, zoneEarned: 0, held: 1 }, { refused: 2 })]), true)).toEqual([]);
+    expect(spendProbeFailures(rows, true, NO_BOUND)).toEqual([expect.stringContaining('refused 0 spend calls')]);
+    expect(spendProbeFailures(rows, false, NO_BOUND)).toEqual([]);
+    expect(spendProbeFailures(spendRows([run('a', { start: 1, earned: 0, zoneEarned: 0, held: 1 }, { refused: 2 })]), true, NO_BOUND)).toEqual([]);
   });
 });
 
@@ -107,8 +120,8 @@ describe('a forked sweep child installs the refusal too (per-process guard)', ()
 });
 
 describe('SPEND_BOUND', () => {
-  it('is empty until slice S1 binds the first missions', () => {
-    expect([...SPEND_BOUND]).toEqual([]);
+  it('holds the one mission the purse already binds (PR 1668), as a literal; S1 adds the pilots as each is bound', () => {
+    expect([...SPEND_BOUND]).toEqual(['bir_tarsha_2_foothold']);
   });
   it('a bound mission whose plan still wins with every spend refused fails; one that loses, or is missing, is judged as it should be', () => {
     const won = spendRows([run('m1', { start: 1, earned: 0, zoneEarned: 0, held: 1 }, { refused: 3 })]);
