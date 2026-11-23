@@ -4,6 +4,16 @@
       "id": "gh1680-d1-0005",
       "issue": "GH-1680",
       "text": "Apply migration 0005 (`packages/worker/migrations-accounts/0005_credits.sql`, the credits ledger) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys. Then deploy. Then, and only then, open `flags.credits`. BRANCHES_OPEN is one-way: a rollback must surface `branches_closed`. The migrate trusts history up to the Q3 cap of 18,484."
+    },
+    {
+      "id": "gh1417-privacy-read",
+      "issue": "GH-1417",
+      "text": "Read /privacy on the promotion build (the PR 1481 wording) before this promotion merges; the lead approves it."
+    },
+    {
+      "id": "gh1417-d1-0007",
+      "issue": "GH-1417",
+      "text": "Apply migration 0007 (`packages/worker/migrations/0007_feedback_privacy.sql`) to the telemetry D1 `roaring-lions-telemetry` BEFORE this promotion deploys, following the preflight in PR 1481."
     }
   ]
 }
