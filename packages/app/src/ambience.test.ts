@@ -23,6 +23,7 @@ const EXPECTED: Record<keyof typeof maps, AmbienceBed> = {
   khan_rafid: 'town',
   khan_rafid_2: 'town',
   khan_rafid_3: 'town',
+  khan_rafid_4: 'town',
   deir_amun: 'open',
   deir_amun_2: 'open',
   deir_amun_3: 'open',

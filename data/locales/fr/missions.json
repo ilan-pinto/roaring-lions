@@ -517,7 +517,7 @@
   },
   "bir_tarsha_5_subterranean": {
     "name": "Bir Tarsha V — Sous la Clôture",
-    "briefing": "Cinq itinéraires courent sous la route de la clôture vers la frontière. L'un a été creusé assez large pour un camion, c'est celui qui compte, et il est aussi loin à l'est qu'ils ont pu le pousser. Faites tomber les cinq en moins de six minutes et demie. Les sapeurs prennent les charges, et le reste d'entre vous les garde en vie jusqu'à ce qu'elles soient posées. Le relevé des sapeurs a trouvé une chambre en béton en tête de l'itinéraire est, avec une personne à l'intérieur, seule. Elle est en surface et n'est pas sur le chronomètre. Faites sortir cette personne avant que la dernière charge ne parte, car la mission se termine dès que les itinéraires sont tombés. Les charges sont l'ordre ; la personne, c'est à vous d'en décider. Un commandant de bloc tient le poste à l'est de la crête. Quand un tiers des cellules de cette bande sont tombées, il remonte vers le nord, et ce qui reste des cellules du Marj marche avec lui. La lumière baisse dans dix minutes et les maisons de la surface sont habitées. Plus de dix points de Conduite perdus y met fin.",
+    "briefing": "Cinq itinéraires courent sous la route de la clôture vers la frontière. L'un a été creusé assez large pour un camion, c'est celui qui compte, et il est aussi loin à l'est qu'ils ont pu le pousser. Faites tomber les cinq en moins de six minutes et demie. Les sapeurs prennent les charges, et le reste d'entre vous les garde en vie jusqu'à ce qu'elles soient posées. Le relevé des sapeurs a trouvé une chambre en béton en tête de l'itinéraire est, avec une personne à l'intérieur, seule. Elle est en surface, et sur un chronomètre plus court : cinq minutes et demie. Faites sortir cette personne avant que la dernière charge ne parte, car la mission se termine dès que les itinéraires sont tombés. Les charges sont l'ordre ; la personne, c'est à vous d'en décider. Un commandant de bloc tient le poste à l'est de la crête. Quand un tiers des cellules de cette bande sont tombées, il remonte vers le nord, et ce qui reste des cellules du Marj marche avec lui. La lumière baisse dans dix minutes et les maisons de la surface sont habitées. Plus de dix points de Conduite perdus y met fin.",
     "aftermath": "La route de la clôture est calme, et la frontière qu'elle longeait n'est plus qu'une clôture. Le Marj n'en a pas fini, mais il est derrière la brigade, et la brigade a un autre endroit où aller.",
     "hostages_place": "la route de la clôture",
     "debrief": {
@@ -532,7 +532,7 @@
     },
     "objective_say": {
       "all_five": "Les cinq sont tombés. La route de la clôture ne passe plus sur rien.",
-      "walk_the_person_out": "Une dehors et en marche. C'est celle qui compte, et elle n'est sur aucun chronomètre.",
+      "walk_the_person_out": "Une dehors et en marche, avec du temps encore au chronomètre. C'est celle qui compte.",
       "take_the_commander": "Le poste est à nous. Les itinéraires dessous peuvent être pris dans n'importe quel ordre à présent."
     },
     "objective_say_on_fail": {
@@ -549,7 +549,7 @@
     },
     "src": {
       "name": "28e9fa4c",
-      "briefing": "ceaf14ff",
+      "briefing": "d62111af",
       "objectives.all_five": "4b291f6a",
       "objectives.keep_the_surface": "a2e99ae1",
       "objectives.walk_the_person_out": "206e8e8f",
@@ -561,7 +561,7 @@
       "debrief.victory": "4f00f68d",
       "debrief.defeat": "d6031d9e",
       "objective_say.all_five": "e8d4a327",
-      "objective_say.walk_the_person_out": "72f26f2b",
+      "objective_say.walk_the_person_out": "6985c68d",
       "objective_say.take_the_commander": "6c1de051",
       "objective_say_on_fail.all_five": "131d4246",
       "objective_say_on_fail.keep_the_surface": "6f65eace",
@@ -1145,6 +1145,86 @@
       "trigger_say.he_walks_out_of_the_hall": "5e108903",
       "trigger_say.a_rocket_team_moves_into_the_east_lane": "0aed17ba",
       "wave_say.2": "2b48cacc"
+    }
+  },
+  "khan_rafid_4_clearance": {
+    "name": "Khan Rafid IV — Deuxième étage",
+    "briefing": "Deux des personnes enlevées à First Light sont retenues au deuxième étage d'un bloc du haut souk. Cette nuit, elles sont en bas, à la porte de l'escalier, dans une cour murée qui n'a qu'un portail. Neutralisez les gardes aux fenêtres et amenez les deux aux véhicules de la route sud en moins de cinq minutes. Les maisons autour de ce bloc sont habitées, et plus de douze points de Conduite perdus mettent fin à l'opération. Les fenêtres portent à neuf cases, et leur premier tir fait monter la rue du coin du souk par la ruelle. Un homme tient la porte de l'escalier, et un peu avant les quatre minutes il les emmène vers le nord. Un des nôtres au portail de la cour est assez près pour qu'elles viennent à lui, gardes en haut ou non. Le premier achat que le camp peut se permettre est un mortier, et un mortier pilonne ce bloc de lui-même tant qu'elles se tiennent à côté. Une équipe lance-roquettes est dans une maison habitée à côté de la ruelle, et un mortier sur le terrain nord est réglé sur la cour. Vous avez assez de renseignement pour un balayage qui trouve les deux, ou cinq identifications de plus pour la frappe. La frappe ne coûte rien sur la route nord, sur le terrain du mortier ou dans la ruelle derrière elles. Sur la maison de l'équipe lance-roquettes, c'est onze de vos douze, et sur le bloc, ce sont les deux pour qui vous êtes venus.",
+    "sections": {
+      "situation": "Deux des personnes enlevées à First Light sont retenues au deuxième étage d'un bloc du haut souk. Cette nuit, elles sont en bas, à la porte de l'escalier, dans une cour murée qui n'a qu'un portail.",
+      "mission": "Neutralisez les gardes aux fenêtres et amenez les deux aux véhicules de la route sud en moins de cinq minutes. Les maisons autour de ce bloc sont habitées, et plus de douze points de Conduite perdus mettent fin à l'opération.",
+      "execution": "Les fenêtres portent à neuf cases, et leur premier tir fait monter la rue du coin du souk par la ruelle. Un homme tient la porte de l'escalier, et un peu avant les quatre minutes il les emmène vers le nord. Un des nôtres au portail de la cour est assez près pour qu'elles viennent à lui, gardes en haut ou non. Le premier achat que le camp peut se permettre est un mortier, et un mortier pilonne ce bloc de lui-même tant qu'elles se tiennent à côté.",
+      "notes": "Une équipe lance-roquettes est dans une maison habitée à côté de la ruelle, et un mortier sur le terrain nord est réglé sur la cour. Vous avez assez de renseignement pour un balayage qui trouve les deux, ou cinq identifications de plus pour la frappe. La frappe ne coûte rien sur la route nord, sur le terrain du mortier ou dans la ruelle derrière elles. Sur la maison de l'équipe lance-roquettes, c'est onze de vos douze, et sur le bloc, ce sont les deux pour qui vous êtes venus."
+    },
+    "hostages_place": "le haut souk",
+    "debrief": {
+      "victory": "Deux des personnes enlevées à First Light sont descendues du haut souk cette nuit. Le décompte monte de deux, et le deuxième étage est vide.",
+      "defeat": "Pas cette nuit. Le décompte ne bouge pas, et le haut souk est réveillé maintenant."
+    },
+    "objectives": {
+      "take_out_the_guards": "Neutraliser les gardes du deuxième étage",
+      "bring_both_out": "Amener les deux personnes enlevées aux véhicules en moins de cinq minutes",
+      "keep_the_neighbours": "Ne pas perdre plus de 12 points de Conduite",
+      "take_the_corner": "Prendre le coin du souk et le tenir 15 secondes"
+    },
+    "objective_say": {
+      "bring_both_out": "Deux aux véhicules. Le décompte depuis First Light monte de deux cette nuit, et je l'écris quand la route sera derrière vous.",
+      "take_the_corner": "Le coin du souk est à nous. Les étals paient la brigade tant que personne d'autre n'y est."
+    },
+    "objective_say_on_fail": {
+      "bring_both_out": "Cinq minutes, et les deux ne sont pas aux véhicules. Où qu'elles soient cette nuit, ce n'est pas avec nous.",
+      "keep_the_neighbours": "C'est plus de douze. Le deuxième étage ne valait pas la rue qui l'entoure."
+    },
+    "triggers": {
+      "kr4_street_wakes": "Le deuxième étage a ouvert le feu",
+      "kr4_second_floor_comes_down": "Le deuxième étage descend",
+      "kr4_they_are_moved": "La porte de l'escalier a l'ordre de les emmener",
+      "kr4_corner_holds": "Ce qui reste de la rue se replie",
+      "kr4_lane_entered": "Le premier des nôtres est dans la ruelle",
+      "kr4_taken_walking": "Les deux sont sorties de la cour"
+    },
+    "trigger_say": {
+      "kr4_street_wakes": "Le deuxième étage tire, et le groupe du coin du souk l'a entendu. Ce qu'il en reste monte la ruelle jusqu'au portail de la cour.",
+      "kr4_they_are_moved": "C'est l'heure qu'on lui a donnée. Si les deux sont encore à la porte de l'escalier et qu'il est debout, il les emmène vers le nord, et elles courent vers n'importe lequel des nôtres à moins de quatre cases.",
+      "kr4_corner_holds": "Le groupe de la rue retourne au coin du souk, ce qu'il en reste. Les étals paient celui qui s'y tient.",
+      "kr4_lane_entered": "Vous êtes dans la ruelle. La maison sur son côté ouest est celle à qui je ne tournerais pas le dos.",
+      "kr4_taken_walking": "Elles sont sorties de la cour et marchent. Environ trente cases jusqu'aux véhicules, et la ruelle en fait les neuf premières."
+    },
+    "wave_say": {
+      "0": "Deux motards arrivent du bout est de la route sud, vers le coin du souk. Il paie celui qui s'y tient, et eux aussi l'ont compris.",
+      "1": "Le deuxième étage est silencieux, et un technical avec une cellule descend la route nord vers le portail de la cour. Une frappe sur cette route ne coûte que le renseignement."
+    },
+    "src": {
+      "name": "a8a3d9e0",
+      "briefing": "c26da1f7",
+      "objectives.take_out_the_guards": "2f71cef2",
+      "objectives.bring_both_out": "0f9b60d2",
+      "objectives.keep_the_neighbours": "d311f8ba",
+      "objectives.take_the_corner": "bd1c622f",
+      "triggers.kr4_street_wakes": "815c463c",
+      "triggers.kr4_second_floor_comes_down": "5f6bb495",
+      "triggers.kr4_they_are_moved": "47e573c8",
+      "triggers.kr4_corner_holds": "feef7973",
+      "triggers.kr4_lane_entered": "c52b3590",
+      "triggers.kr4_taken_walking": "9561b8d1",
+      "hostages_place": "c5ddbf23",
+      "debrief.victory": "58b8ec74",
+      "debrief.defeat": "c3dbfc7e",
+      "sections.situation": "c9ffde5f",
+      "sections.mission": "38bafa63",
+      "sections.execution": "11a681f3",
+      "sections.notes": "06222e5a",
+      "objective_say.bring_both_out": "42070d1b",
+      "objective_say.take_the_corner": "482d8b91",
+      "objective_say_on_fail.bring_both_out": "6360c30f",
+      "objective_say_on_fail.keep_the_neighbours": "7395d9e2",
+      "trigger_say.kr4_street_wakes": "9a3cd56e",
+      "trigger_say.kr4_they_are_moved": "a1f47b16",
+      "trigger_say.kr4_corner_holds": "c4841df8",
+      "trigger_say.kr4_lane_entered": "f9a051c3",
+      "trigger_say.kr4_taken_walking": "74d32988",
+      "wave_say.0": "89f2bb3a",
+      "wave_say.1": "9299e883"
     }
   },
   "qarn_hadid_1_recon": {

@@ -23,6 +23,7 @@ import beitSahwan4Map from '../../../data/maps/beit_sahwan_4.json';
 import khanRafidMap from '../../../data/maps/khan_rafid.json';
 import khanRafid2Map from '../../../data/maps/khan_rafid_2.json';
 import khanRafid3Map from '../../../data/maps/khan_rafid_3.json';
+import khanRafid4Map from '../../../data/maps/khan_rafid_4.json';
 import deirAmunMap from '../../../data/maps/deir_amun.json';
 import deirAmun2Map from '../../../data/maps/deir_amun_2.json';
 import deirAmun3Map from '../../../data/maps/deir_amun_3.json';
@@ -141,6 +142,7 @@ import wadiHalam5Depot from '../../../data/missions/wadi_halam_5_depot.json';
 import khanRafid1Recon from '../../../data/missions/khan_rafid_1_recon.json';
 import khanRafid2Foothold from '../../../data/missions/khan_rafid_2_foothold.json';
 import khanRafid3Clearance from '../../../data/missions/khan_rafid_3_clearance.json';
+import khanRafid4Clearance from '../../../data/missions/khan_rafid_4_clearance.json';
 import deirAmun1Recon from '../../../data/missions/deir_amun_1_recon.json';
 import deirAmun2Foothold from '../../../data/missions/deir_amun_2_foothold.json';
 import deirAmun3Subterranean from '../../../data/missions/deir_amun_3_subterranean.json';
@@ -154,6 +156,7 @@ export const maps = {
   khan_rafid: khanRafidMap,
   khan_rafid_2: khanRafid2Map,
   khan_rafid_3: khanRafid3Map,
+  khan_rafid_4: khanRafid4Map,
   deir_amun: deirAmunMap,
   deir_amun_2: deirAmun2Map,
   deir_amun_3: deirAmun3Map,
@@ -219,6 +222,7 @@ export const missions = {
   khan_rafid_1_recon: khanRafid1Recon,
   khan_rafid_2_foothold: khanRafid2Foothold,
   khan_rafid_3_clearance: khanRafid3Clearance,
+  khan_rafid_4_clearance: khanRafid4Clearance,
   deir_amun_1_recon: deirAmun1Recon,
   deir_amun_2_foothold: deirAmun2Foothold,
   deir_amun_3_subterranean: deirAmun3Subterranean,

@@ -21,7 +21,7 @@ On first launch an opening cinematic plays. Skip it at any time; Settings can re
 | Entry | What it is |
 |---|---|
 | **Start** / **Continue** | Jumps to the next mission of the campaign (the tutorial first). |
-| **Campaign** | The campaign map: three fronts, 47 missions. |
+| **Campaign** | The campaign map: three fronts, 48 missions. |
 | **Brigade** | The garage and the Stores: your units, their upgrades, what unlocks what. |
 | **Play with a friend** | Open or join a one-versus-one room, or play a basic computer opponent. |
 | **free play, any map** | Walk any listed map with a full task force, no mission needed. |
@@ -68,15 +68,15 @@ You play a KDF officer, Shai Hammai, from a dawn siege to the end of the war, wi
 
 | Front | Enemy doctrine | Towns (missions) |
 |---|---|---|
-| **The Marj Strip** | Ashwar Front: tunnels, IEDs, ambush, human terrain | Beit Sahwan (5), Qasr Liwan (5), Khan Rafid (3), Deir Amun (3), Bir Tarsha (5), Jurf Nadi (4), Mina Sahil (4) |
+| **The Marj Strip** | Ashwar Front: tunnels, IEDs, ambush, human terrain | Beit Sahwan (5), Qasr Liwan (5), Khan Rafid (4), Deir Amun (3), Bir Tarsha (5), Jurf Nadi (4), Mina Sahil (4) |
 | **Sur** | Sarim Brigades: rockets, anti-tank missiles, standoff | Tel Marum (3), Qarn Hadid (3), Umm Zeitoun (4) |
 | **Naharin** | Rif Cells: technicals, raids, mobility; wet ground and rain | Wadi Halam (5), Ein Qasab (3) |
 
-The war opens with *First Light* in Beit Sahwan. Bir Tarsha opens after Deir Amun III, Sur after Bir Tarsha V, Naharin after Umm Zeitoun IV, Ein Qasab after Wadi Halam III, Jurf Nadi, the return to the Marj, after Wadi Halam V, and Mina Sahil, the last town, after Jurf Nadi IV. Each mission is meant to take five to seven minutes and has a time limit; running out with a primary objective open is a defeat. The tutorial, *Working Up*, is the forty-eighth mission file and sits outside the map.
+The war opens with *First Light* in Beit Sahwan. Bir Tarsha opens after Deir Amun III, Sur after Bir Tarsha V, Naharin after Umm Zeitoun IV, Ein Qasab after Wadi Halam III, Jurf Nadi, the return to the Marj, after Wadi Halam V, and Mina Sahil, the last town, after Jurf Nadi IV. Each mission is meant to take five to seven minutes and has a time limit; running out with a primary objective open is a defeat. The tutorial, *Working Up*, is the forty-ninth mission file and sits outside the map.
 
 - **Deploy.** Before a mission you pick which veterans fill its slots. Units keep a service record, and veterans aim better and resist suppression.
 - **Objectives.** Locate, hold for a time, survive until relief, capture, eliminate a target, evacuate civilians, collapse a tunnel, raze a building, or destroy everything.
-- **Held ground pays.** Twenty-four missions (in Beit Sahwan, Bir Tarsha, Jurf Nadi, Mina Sahil, Qasr Liwan, Deir Amun, Ein Qasab, Khan Rafid, Qarn Hadid, Tel Marum, Umm Zeitoun and Wadi Halam) have income zones: ground you hold alone pays logistics each minute, and an enemy inside pays nobody.
+- **Held ground pays.** Twenty-five missions (in Beit Sahwan, Bir Tarsha, Jurf Nadi, Mina Sahil, Qasr Liwan, Deir Amun, Ein Qasab, Khan Rafid, Qarn Hadid, Tel Marum, Umm Zeitoun and Wadi Halam) have income zones: ground you hold alone pays logistics each minute, and an enemy inside pays nobody.
 - **Conduct and stars.** Every mission scores Conduct from 0 to 100. A win earns one star; a second for Conduct above the mission's floor; a third for completing every secondary objective that counts toward it (only secondaries flagged as carrying do), so a mission with none tops out at two stars. The debrief lists each Conduct deduction by reason, your losses by name, and the credit payout.
 - **Why a unit died.** The debrief says how each named loss fell (penetrated through the rear by a named gun, shot, burned down, struck by a one-way charge), and the card of the unit that takes its slot repeats it. When the events cannot say how, it names only who, not a guess.
 - **Wounded men.** An infantryman who falls may go down wounded instead of dying. He bleeds out unless a medic reaches him, and nobody fires on him. Most missions loan you a Nemala Medic Team, and rescuing a wounded man, enemy or civilian, earns Conduct.
@@ -142,7 +142,7 @@ An optional **account** (Sign in / Sign up on the menu) keeps your campaign, bri
 
 ## Free play
 
-Free play (menu, *free play, any map*) puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 54 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
+Free play (menu, *free play, any map*) puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 55 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
 
 | Option | Adds |
 |---|---|

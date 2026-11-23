@@ -22,6 +22,7 @@ export const SHIPPED_MAP_IDS: readonly string[] = [
   'khan_rafid',
   'khan_rafid_2',
   'khan_rafid_3',
+  'khan_rafid_4',
   'marj_perimeter',
   'milh_flats',
   'milh_flats_l',

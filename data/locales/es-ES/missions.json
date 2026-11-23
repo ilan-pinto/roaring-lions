@@ -517,7 +517,7 @@
   },
   "bir_tarsha_5_subterranean": {
     "name": "Bir Tarsha V — Bajo la Valla",
-    "briefing": "Cinco rutas corren bajo la carretera de la Valla hacia la frontera. Una se cavó con anchura para un camión, que es la que importa, y está tan al este como pudieron llevarla. Derribe las cinco en seis minutos y medio. Los zapadores llevan las cargas, y el resto mantiene vivos a los zapadores hasta que estén colocadas. El reconocimiento de los zapadores halló una cámara de hormigón en la cabecera de la ruta este, con una persona dentro, sola. Está en la superficie y no corre contra el reloj. Saque a esa persona antes de que estalle la última carga, porque la misión termina en el instante en que caen las rutas. Las cargas son la orden; la persona queda a su elección. Un comandante de manzana ocupa el puesto al este de la loma. Cuando un tercio de las células de esta franja haya caído, marcha hacia el norte, y lo que quede de las células del Marj marcha con él. La luz se va en diez minutos y las casas de la superficie están habitadas. Perder más de diez de Conducta lo termina todo.",
+    "briefing": "Cinco rutas corren bajo la carretera de la Valla hacia la frontera. Una se cavó con anchura para un camión, que es la que importa, y está tan al este como pudieron llevarla. Derribe las cinco en seis minutos y medio. Los zapadores llevan las cargas, y el resto mantiene vivos a los zapadores hasta que estén colocadas. El reconocimiento de los zapadores halló una cámara de hormigón en la cabecera de la ruta este, con una persona dentro, sola. Está en la superficie y con un reloj más corto: cinco minutos y medio. Saque a esa persona antes de que estalle la última carga, porque la misión termina en el instante en que caen las rutas. Las cargas son la orden; la persona queda a su elección. Un comandante de manzana ocupa el puesto al este de la loma. Cuando un tercio de las células de esta franja haya caído, marcha hacia el norte, y lo que quede de las células del Marj marcha con él. La luz se va en diez minutos y las casas de la superficie están habitadas. Perder más de diez de Conducta lo termina todo.",
     "aftermath": "La carretera de la Valla está en calma, y la frontera junto a la que corría vuelve a ser solo una valla. Con el Marj no se ha terminado, pero ha quedado detrás de la brigada, y la brigada tiene adónde ir.",
     "hostages_place": "la carretera de la Valla",
     "debrief": {
@@ -532,7 +532,7 @@
     },
     "objective_say": {
       "all_five": "Las cinco han caído. La carretera de la Valla corre sobre nada.",
-      "walk_the_person_out": "Una fuera y caminando. Esa es la que cuenta, y no está en ningún reloj.",
+      "walk_the_person_out": "Una fuera y caminando, con tiempo aún en el reloj. Esa es la que cuenta.",
       "take_the_commander": "El puesto es nuestro. Las rutas que hay bajo él pueden tomarse ahora en cualquier orden."
     },
     "objective_say_on_fail": {
@@ -549,7 +549,7 @@
     },
     "src": {
       "name": "28e9fa4c",
-      "briefing": "ceaf14ff",
+      "briefing": "d62111af",
       "objectives.all_five": "4b291f6a",
       "objectives.keep_the_surface": "a2e99ae1",
       "objectives.walk_the_person_out": "206e8e8f",
@@ -561,7 +561,7 @@
       "debrief.victory": "4f00f68d",
       "debrief.defeat": "d6031d9e",
       "objective_say.all_five": "e8d4a327",
-      "objective_say.walk_the_person_out": "72f26f2b",
+      "objective_say.walk_the_person_out": "6985c68d",
       "objective_say.take_the_commander": "6c1de051",
       "objective_say_on_fail.all_five": "131d4246",
       "objective_say_on_fail.keep_the_surface": "6f65eace",
@@ -1145,6 +1145,86 @@
       "trigger_say.he_walks_out_of_the_hall": "5e108903",
       "trigger_say.a_rocket_team_moves_into_the_east_lane": "0aed17ba",
       "wave_say.2": "2b48cacc"
+    }
+  },
+  "khan_rafid_4_clearance": {
+    "name": "Khan Rafid IV — Segunda planta",
+    "briefing": "Dos de las personas capturadas en First Light están retenidas en la segunda planta de un bloque del zoco alto. Esta noche están abajo, en la puerta de la escalera, en un patio amurallado con una sola puerta. Neutraliza a los guardias de las ventanas y lleva a los dos hasta los vehículos de la carretera sur en menos de cinco minutos. Las casas alrededor de ese bloque están habitadas, y perder más de doce de Conducta pone fin a la misión. Las ventanas alcanzan nueve casillas, y su primer disparo hace subir por el callejón a la calle de la esquina del zoco. Un hombre guarda la puerta de la escalera, y poco antes de cumplirse los cuatro minutos se los lleva hacia el norte. Uno de los nuestros en la puerta del patio está lo bastante cerca para que se acerquen a él, haya o no guardias arriba. Lo primero que el campamento puede permitirse es un mortero, y un mortero bombardea ese bloque por su cuenta mientras ellos están al lado. Un equipo de cohetes está en una casa habitada junto al callejón, y un mortero en el solar norte apunta al patio. Tienes inteligencia para un barrido que encuentre a los dos, o cinco identificaciones más para el ataque. El ataque no cuesta nada en la carretera norte, en el solar del mortero ni en el callejón detrás de ellos. Sobre la casa del equipo de cohetes son once de tus doce, y sobre el bloque son los dos por los que has venido.",
+    "sections": {
+      "situation": "Dos de las personas capturadas en First Light están retenidas en la segunda planta de un bloque del zoco alto. Esta noche están abajo, en la puerta de la escalera, en un patio amurallado con una sola puerta.",
+      "mission": "Neutraliza a los guardias de las ventanas y lleva a los dos hasta los vehículos de la carretera sur en menos de cinco minutos. Las casas alrededor de ese bloque están habitadas, y perder más de doce de Conducta pone fin a la misión.",
+      "execution": "Las ventanas alcanzan nueve casillas, y su primer disparo hace subir por el callejón a la calle de la esquina del zoco. Un hombre guarda la puerta de la escalera, y poco antes de cumplirse los cuatro minutos se los lleva hacia el norte. Uno de los nuestros en la puerta del patio está lo bastante cerca para que se acerquen a él, haya o no guardias arriba. Lo primero que el campamento puede permitirse es un mortero, y un mortero bombardea ese bloque por su cuenta mientras ellos están al lado.",
+      "notes": "Un equipo de cohetes está en una casa habitada junto al callejón, y un mortero en el solar norte apunta al patio. Tienes inteligencia para un barrido que encuentre a los dos, o cinco identificaciones más para el ataque. El ataque no cuesta nada en la carretera norte, en el solar del mortero ni en el callejón detrás de ellos. Sobre la casa del equipo de cohetes son once de tus doce, y sobre el bloque son los dos por los que has venido."
+    },
+    "hostages_place": "el zoco alto",
+    "debrief": {
+      "victory": "Dos de las personas capturadas en First Light bajaron esta noche del zoco alto. El recuento sube en dos, y la segunda planta está vacía.",
+      "defeat": "Esta noche no. El recuento no se mueve, y el zoco alto está despierto ahora."
+    },
+    "objectives": {
+      "take_out_the_guards": "Neutralizar a los guardias de la segunda planta",
+      "bring_both_out": "Llevar a las dos personas capturadas hasta los vehículos en menos de cinco minutos",
+      "keep_the_neighbours": "Perder como máximo 12 de Conducta",
+      "take_the_corner": "Tomar la esquina del zoco y mantenerla 15 segundos"
+    },
+    "objective_say": {
+      "bring_both_out": "Dos en los vehículos. El recuento desde First Light sube en dos esta noche, y lo anoto cuando tengas la carretera a la espalda.",
+      "take_the_corner": "La esquina del zoco es nuestra. Los puestos pagan a la brigada mientras nadie más esté en ella."
+    },
+    "objective_say_on_fail": {
+      "bring_both_out": "Cinco minutos, y los dos no están en los vehículos. Estén donde estén esta noche, no están con nosotros.",
+      "keep_the_neighbours": "Eso pasa de doce. La segunda planta nunca valió la calle que la rodea."
+    },
+    "triggers": {
+      "kr4_street_wakes": "La segunda planta ha abierto fuego",
+      "kr4_second_floor_comes_down": "La segunda planta está bajando",
+      "kr4_they_are_moved": "La puerta de la escalera tiene su orden",
+      "kr4_corner_holds": "Lo que queda de la calle se repliega",
+      "kr4_lane_entered": "El primero de los nuestros está en el callejón",
+      "kr4_taken_walking": "Los dos han salido del patio"
+    },
+    "trigger_say": {
+      "kr4_street_wakes": "La segunda planta dispara, y el grupo de la esquina del zoco lo ha oído. Lo que queda de él sube por el callejón hasta la puerta del patio.",
+      "kr4_they_are_moved": "Esa es la hora que le dieron. Si los dos siguen en la puerta de la escalera y él está en pie, se los lleva al norte, y corren hacia cualquiera de los nuestros que esté a menos de cuatro casillas.",
+      "kr4_corner_holds": "El grupo de la calle vuelve a la esquina del zoco, lo que queda de él. Los puestos pagan al que esté en ella.",
+      "kr4_lane_entered": "Estás en el callejón. A la casa de su lado oeste no le daría la espalda.",
+      "kr4_taken_walking": "Han salido del patio y caminan. Unas treinta casillas hasta los vehículos, y el callejón son las nueve primeras."
+    },
+    "wave_say": {
+      "0": "Dos motoristas llegan por el extremo este de la carretera sur, hacia la esquina del zoco. Paga a quien esté en ella, y ellos también lo han entendido.",
+      "1": "La segunda planta está en silencio, y un technical con una célula baja por la carretera norte hacia la puerta del patio. Un ataque en esa carretera no cuesta más que la inteligencia."
+    },
+    "src": {
+      "name": "a8a3d9e0",
+      "briefing": "c26da1f7",
+      "objectives.take_out_the_guards": "2f71cef2",
+      "objectives.bring_both_out": "0f9b60d2",
+      "objectives.keep_the_neighbours": "d311f8ba",
+      "objectives.take_the_corner": "bd1c622f",
+      "triggers.kr4_street_wakes": "815c463c",
+      "triggers.kr4_second_floor_comes_down": "5f6bb495",
+      "triggers.kr4_they_are_moved": "47e573c8",
+      "triggers.kr4_corner_holds": "feef7973",
+      "triggers.kr4_lane_entered": "c52b3590",
+      "triggers.kr4_taken_walking": "9561b8d1",
+      "hostages_place": "c5ddbf23",
+      "debrief.victory": "58b8ec74",
+      "debrief.defeat": "c3dbfc7e",
+      "sections.situation": "c9ffde5f",
+      "sections.mission": "38bafa63",
+      "sections.execution": "11a681f3",
+      "sections.notes": "06222e5a",
+      "objective_say.bring_both_out": "42070d1b",
+      "objective_say.take_the_corner": "482d8b91",
+      "objective_say_on_fail.bring_both_out": "6360c30f",
+      "objective_say_on_fail.keep_the_neighbours": "7395d9e2",
+      "trigger_say.kr4_street_wakes": "9a3cd56e",
+      "trigger_say.kr4_they_are_moved": "a1f47b16",
+      "trigger_say.kr4_corner_holds": "c4841df8",
+      "trigger_say.kr4_lane_entered": "f9a051c3",
+      "trigger_say.kr4_taken_walking": "74d32988",
+      "wave_say.0": "89f2bb3a",
+      "wave_say.1": "9299e883"
     }
   },
   "qarn_hadid_1_recon": {

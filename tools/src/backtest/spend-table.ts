@@ -104,12 +104,16 @@ export const SPEND_METHODS = ['requestBuild', 'requestSupport', 'requestConstruc
 
 /** Replaces each spend method on `proto` with one that refuses and counts, and returns the count's reader. It lives here, not in the
  *  preload, so a test can install it on a stand-in object: the preload patches the real `MissionRuntime` the moment it is imported. */
-export function installRefusal(proto: object, onRefuse: (rt: object, method: string) => void): () => number {
+export function installRefusal(proto: object, onRefuse: (rt: object, method: string) => void, passThrough?: () => boolean): () => number {
   let refused = 0;
   const p = proto as Record<string, unknown>;
   for (const name of SPEND_METHODS) {
     if (typeof p[name] !== 'function') throw new Error(`spend-probe: the runtime has no ${name} to refuse`);
-    p[name] = function (this: object): boolean {
+    const real = p[name] as (...a: unknown[]) => boolean;
+    p[name] = function (this: object, ...args: unknown[]): boolean {
+      // A call `passThrough` claims is made for real and not counted: the passive controls order a build on purpose, to prove their own
+      // premise (`passive-plans.ts` throws when its order is refused). Refusing those would stop the run; they are not a plan's spend.
+      if (passThrough?.() === true) return real.apply(this, args);
       refused++;
       onRefuse(this, name);
       return false;
