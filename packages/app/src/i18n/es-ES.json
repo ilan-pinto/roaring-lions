@@ -1802,6 +1802,7 @@
   "hud.works.cancel": "Cancelar obras (reembolso {n})",
   "hud.works.progress": "{n}% construido",
   "freePlay.option.soft": "Humo suave: las nubes se disipan donde tocan el suelo",
+  "freePlay.option.gate": "Dos puertas de recinto: una a lo largo de x y otra a lo largo de y, para ver cómo se abren y cómo quedan destruidas",
   "freePlay.works.on": "Obras de campaña activadas: una escuadra de zapadores y la logística para construir puestos avanzados, puestos de socorro, estaciones sanitarias, talleres, centros de inteligencia y campamentos avanzados",
   "freePlay.side.kdfOnly": "Las opciones en gris son solo para el bando KDF",
   "dock.note.locked": "<b>{name}</b> está bloqueado — {reason}",
