@@ -170,7 +170,7 @@ import {
   CAMERA_FAR,
 } from './camera';
 import { structureAtScreenThree, structureBoxes } from './structure-pick';
-import { GateProxyLayer } from './gate-mesh';
+import { GateArtLayer, GateProxyLayer, missingGateLeaves, reportGateLeavesMissing } from './gate-mesh';
 import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, withLightOverride, withEnvironmentFill, type ResolvedLights, type SceneLights } from './lighting';
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
@@ -353,9 +353,11 @@ import {
   controlTextureC,
   macroTexture,
   GROUND_ALBEDOS,
+  GROUND_SLOTS,
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
+import { T2_ALBEDOS, T2_MOTTLE_GAIN, type T2AlbedoId } from './terrain/terrain2';
 import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type HeightBlendRecord } from './terrain/height-blend-record';
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
 import { isDebugLayer, FX_FLAG_LAYERS, unknownDebugLayerMessage, type FxFlagLayer } from './debug-layers';
@@ -636,6 +638,8 @@ import {
   instantiateMeshUnit,
   disposeMeshUnitEntity,
   disposeMeshUnitTemplate,
+  meshTemplateEnvMaterials,
+  liftWoundedMeshTemplate,
   type MeshUnitTemplate,
   type MeshUnitEntity,
 } from './units/mesh-unit';
@@ -887,7 +891,7 @@ import {
   ringClassOf,
   ringRadiusFor,
 } from './units/readability';
-import { bleedFractionOf, liftWoundedTemplate, setWoundedLift, type BleedRead } from './units/wounded-read';
+import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded-read';
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
@@ -1644,6 +1648,11 @@ export class ThreeRenderer implements Renderer {
    * exists and never on a map without one. Presentation only: it reads `sim.structures.gate` and writes nothing back.
    */
   private gateProxies: GateProxyLayer | null = null;
+  /**
+   * GH-1438 E2: the swing of a standing gate clone's own `leaf_l` / `leaf_r` nodes (`gate-mesh.ts`). It shares its
+   * `reported` set with the proxy layer, so a type that cannot swing says so once, not twice. Presentation only.
+   */
+  private readonly gateArt: GateArtLayer;
   /** The structure count `updateGateProxies` last looked for a gate type at, so a map with none pays one compare a frame. */
   private gateProbedCount = -1;
   /** Ground plan 2, Task 5: every prop GLB's role-tagged geometry, keyed by
@@ -1848,20 +1857,32 @@ export class ThreeRenderer implements Renderer {
     // `groundTexturesSettled` open. Each only ever RESOLVES: a failed tile is
     // fail-soft here, and must be the same to anyone awaiting it.
     const settles: Promise<void>[] = [];
-    const load = (url: string | undefined, slot: GroundSlot, what: string): void => {
+    // SPIKE (`&terrain2`): the soil slot is not a `GroundSlot` (its uniforms exist only on a terrain2 ground); it is sampled
+    // wherever open ground is, so it is fetched when `sand` is.
+    const t2 = this.groundMat.terrain2;
+    const namesOf = (slot: GroundSlot | 'soil' | 'mottle'): ReturnType<typeof slotUniforms> =>
+      slot === 'soil'
+        ? { map: 'uSoil', strength: 'uSoilStrength', mean: 'uSoilMean', tiles: 'uSoilTiles' }
+        : slot === 'mottle'
+          ? { map: 'uMottle', strength: 'uMottleStrength', mean: 'uMottleMean', tiles: 'uMottleTiles' }
+          : slotUniforms(slot);
+    const load = (url: string | undefined, slot: GroundSlot | 'soil' | 'mottle', what: string): void => {
       if (!url) return;
-      if (!usedSlots.has(slot)) return;
+      if (!usedSlots.has(slot === 'soil' || slot === 'mottle' ? 'sand' : slot)) return;
       // The basename, with any query string or extension stripped: `BASE`
       // may be a full origin and a bundler may append a hash-free query.
       const id = (url.split('?')[0].split('/').pop() ?? '').replace(/\.[a-z0-9]+$/i, '');
-      if (!(id in GROUND_ALBEDOS)) {
+      const t2Row = t2 && id in T2_ALBEDOS ? T2_ALBEDOS[id as T2AlbedoId] : null;
+      if (!(id in GROUND_ALBEDOS) && t2Row === null) {
         console.warn(
           `[lions] ${what} texture ${url} is not in GROUND_ALBEDOS (terrain/mesh.ts), so its mean and repeat are unknown; drawing its flat palette tone`
         );
         return;
       }
-      const albedo = GROUND_ALBEDOS[id as GroundAlbedoId];
-      const u = slotUniforms(slot);
+      const albedo = t2Row ?? GROUND_ALBEDOS[id as GroundAlbedoId];
+      const meanOf = (): THREE.Vector3 =>
+        t2Row !== null ? new THREE.Vector3(t2Row.mean[0] / 255, t2Row.mean[1] / 255, t2Row.mean[2] / 255) : albedoMean(id as GroundAlbedoId);
+      const u = namesOf(slot);
       let settle = (): void => {};
       settles.push(
         new Promise<void>((resolve) => {
@@ -1872,12 +1893,19 @@ export class ThreeRenderer implements Renderer {
         url,
         (tex) => {
           this.groundMat.uniforms[u.map].value = prepareGroundTexture(tex);
-          this.groundMat.uniforms[u.mean].value = albedoMean(id as GroundAlbedoId);
+          this.groundMat.uniforms[u.mean].value = meanOf();
           this.groundMat.uniforms[u.tiles].value = albedo.tiles;
+          // SPIKE (`&terrain2`): only a `T2_ALBEDOS` image carries height; any other slot reads the neutral height.
+          // Round 3: the open slot's height comes from its MOTTLE (the CC0 aerial image), never from the open image itself.
+          if (t2 && slot !== 'sand') {
+            const has = this.groundMat.uniforms.uT2HasHeight.value as number[];
+            has[slot === 'soil' ? 5 : slot === 'mottle' ? 0 : GROUND_SLOTS.indexOf(slot)] = t2Row !== null ? 1 : 0;
+          }
           // The image's own gain, not 1 -- see `GROUND_ALBEDOS`. It cannot
           // move the surface's average colour, only how hard its texture is
           // driven, which is what a 16x minification costs a fine source.
-          this.groundMat.uniforms[u.strength].value = albedo.gain;
+          // Round 3: the mottle's strength is its own constant (it lies UNDER the open image), not the aerial tile's gain.
+          this.groundMat.uniforms[u.strength].value = slot === 'mottle' ? T2_MOTTLE_GAIN : albedo.gain;
           // The knoll image is also the road's grain (R-7), whose gain waits
           // for it (F-12) -- see this method's doc comment.
           if (slot === 'knoll') this.groundMat.uniforms.uRoadGrainGain.value = ROAD_GRAIN_GAIN;
@@ -1893,7 +1921,7 @@ export class ThreeRenderer implements Renderer {
             setSkirtAlbedo(
               this.skirtMesh,
               this.groundMat.uniforms[u.map].value as THREE.Texture,
-              albedoMean(id as GroundAlbedoId),
+              meanOf(),
               albedo.tiles
             );
           }
@@ -1926,6 +1954,8 @@ export class ThreeRenderer implements Renderer {
     // already says so: a road tile adds 'knoll' to the set, so a road-only map
     // still fetches it.
     load(this.opts.knollTextureUrl, 'knoll', 'rocky knoll');
+    if (t2) load(this.opts.soilTextureUrl, 'soil', 'dry soil (terrain2)');
+    if (t2) load(this.opts.mottleTextureUrl, 'mottle', 'open-ground mottle (terrain2)');
     this.groundTexturesPending = Promise.all(settles).then(() => undefined);
   }
 
@@ -3325,6 +3355,8 @@ export class ThreeRenderer implements Renderer {
     // colour-vision variant's `teamColors`/`resolveColor` mid-mission.
     private opts: RendererOptions
   ) {
+    // A field initialiser would run BEFORE the `sim` parameter property is assigned (it read `undefined`).
+    this.gateArt = new GateArtLayer(sim);
     // GH-1400 (G2): the preset's switched-on features (`preset-live.ts`: ragdolls, soft particles), resolved ONCE, before
     // anything reads `opts.quality`. Both switches are off: this hands back `opts` itself, so every preset builds today's frame.
     opts = this.opts = liveRendererOptions(opts, PRESET_SWITCHES);
@@ -3336,8 +3368,11 @@ export class ThreeRenderer implements Renderer {
     if (opts.dracoDecoderPath) setDracoDecoderPath(opts.dracoDecoderPath);
     // GH-871 P4 T4 (R-1): the wet ground program is built under rain and
     // nowhere else; every other map builds today's `new GroundMaterial()`.
+    // SPIKE (`&antitile`): the hex-tiled slot taps, only when the sandbox flag asked; absent builds exactly the options above.
+    // SPIKE (`&terrain2`): the CC0 ground with height, which implies the hex tiling.
+    const groundOpts = opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {};
     this.groundMat = new GroundMaterial(
-      opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {}
+      opts.terrain2 === true ? { ...groundOpts, terrain2: true } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
     );
     if (opts.wind !== undefined) {
       const w = windHeading(opts.wind.side, opts.wind.skewDeg, opts.wind.strength);
@@ -3611,6 +3646,11 @@ export class ThreeRenderer implements Renderer {
     // bleached shoulder is `limestone.2` and the ruts `limestone.6` on every
     // theme, resolved through `overlayColor` like the tints above.
     (this.groundMat.uniforms.uRoadTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.road));
+    // SPIKE (`&terrain2`): the soil's tone is the theme's `earth` palette tone.
+    if (this.groundMat.terrain2) {
+      (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
+      this.groundMat.uniforms.uSoilBias.value = opts.terrain2SoilBias ?? 0;
+    }
     (this.groundMat.uniforms.uShoulderTone.value as THREE.Vector3).fromArray(
       hexToLinear(this.overlayColor(SHOULDER_TONE_KEY))
     );
@@ -4311,7 +4351,7 @@ export class ThreeRenderer implements Renderer {
       }
       this.pendingSettle.delete(id);
       budget--;
-      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id);
+      const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id, id);
       const x = fx.toNumber(st.posX[id]);
       const y = fx.toNumber(st.posY[id]);
       entity.root.position.set(x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y), y);
@@ -4600,6 +4640,7 @@ export class ThreeRenderer implements Renderer {
     // each template's shared geometry/material released exactly once.
     for (const root of this.buildingMeshIdleEntities.values()) this.scene.remove(root);
     this.buildingMeshIdleEntities.clear();
+    this.gateArt.clear();
     for (const root of this.buildingMeshLod1Entities.values()) this.scene.remove(root);
     this.buildingMeshLod1Entities.clear();
     for (const t of this.buildingMeshLod1Templates.values()) disposeBuildingMeshTemplate(t);
@@ -4935,6 +4976,7 @@ export class ThreeRenderer implements Renderer {
     this.stepCollapseShrouds(dtMs);
     this.updateBuildingMeshes();
     this.updateGateProxies(alpha);
+    this.gateArt.update(presentationSimMs(this.sim.tickCount, alpha), alpha, this.buildingMeshIdleEntities);
     // GH-1225: after the clones it cuts are stood up (or taken down) this frame.
     this.updateCutaway(alpha, dtMs);
     this.stepBuildingMeshSettle(this.frameDtSeconds(dtMs));
@@ -8323,6 +8365,11 @@ export class ThreeRenderer implements Renderer {
     (i) => this.sim.unitTypes[this.sim.state.typeIdx[i]].id,
     (i) => this.curFacing[i]
   );
+  /** GH-1741: `Renderer.insigniaReady` - the insignia's distance field has replaced the placeholder (or none was ever requested). */
+  insigniaReady(): Promise<boolean> {
+    return this.insigniaShared.ready();
+  }
+
   /** E6 chunk B: `Renderer.swarmDrawn` - the swarm batches' own drawn count for entity `id`. */
   swarmDrawn(id: number): number {
     let n = 0;
@@ -8755,7 +8802,7 @@ export class ThreeRenderer implements Renderer {
         )
       );
     const templates = await buildSet(templateKitTiers(unitTypeId, 0, this.opts.unitKitTiers, bySide));
-    for (const t of templates) this.adoptEnvironment(t.materials, 'unitDielectric');
+    for (const t of templates) this.adoptTemplateEnvironment(t);
     // Per-seat kit: a second set only for a kitted team whose side-1 tiers
     // differ from side 0's (`templateKey`). Built before either is filed, so a
     // failure leaves the type with neither.
@@ -8765,7 +8812,7 @@ export class ThreeRenderer implements Renderer {
     if (INFANTRY_KIT_ENABLED && side1Key !== unitTypeId && templates.some((t) => t.kitted === true)) {
       try {
         side1Templates = await buildSet(templateKitTiers(unitTypeId, 1, this.opts.unitKitTiers, bySide));
-        for (const t of side1Templates) this.adoptEnvironment(t.materials, 'unitDielectric');
+        for (const t of side1Templates) this.adoptTemplateEnvironment(t);
       } catch (err) {
         for (const template of templates) disposeMeshUnitTemplate(template);
         throw err;
@@ -8794,8 +8841,8 @@ export class ThreeRenderer implements Renderer {
     // an emissive map points at the resampled texture's source.
     if (this.sim.unitTypes.some((t) => t.id === unitTypeId && t.isWounded)) {
       for (let k = 0; k < templates.length; k++) {
-        const t = templates[k];
-        templates[k] = { ...t, materials: [...t.materials, ...liftWoundedTemplate(t.root)] };
+        // Every drawn look takes the floor, a civilian's other tones and hues included (`liftWoundedMeshTemplate`).
+        templates[k] = liftWoundedMeshTemplate(templates[k]);
       }
     }
     this.meshUnitTemplates.set(unitTypeId, templates);
@@ -9640,6 +9687,16 @@ export class ThreeRenderer implements Renderer {
       false,
       wallTreatmentOf(structureType)
     );
+    // GH-1438 E2: a gate GLB that lacks `leaf_l` or `leaf_r` cannot swing. It is NOT registered, so `hasArt` stays false and
+    // the proxy keeps drawing (drawing a frozen frame under the proxy's leaves would double the gate). One console.error.
+    if (structureType.gate !== null) {
+      const missing = missingGateLeaves(idleTemplate.root);
+      if (missing.length > 0) {
+        reportGateLeavesMissing(structureId, missing, this.gateArt.reported);
+        disposeBuildingMeshTemplate(idleTemplate);
+        return;
+      }
+    }
     this.adoptEnvironment(idleTemplate.materials, 'building');
     if (this.opts.maxTextureSize !== undefined) await capTextureSize(idleTemplate.root, this.opts.maxTextureSize);
     // The twin is fetched BEFORE the standing template goes live, so a tile stood up by the next
@@ -10705,7 +10762,7 @@ export class ThreeRenderer implements Renderer {
 
       let entity = this.meshUnitEntities.get(i);
       if (!entity) {
-        entity = instantiateMeshUnit(template, type.id);
+        entity = instantiateMeshUnit(template, type.id, i);
         // The occlusion silhouette, attached ONCE at instantiation and
         // never touched again: it lives inside this entity's own subtree,
         // shares each mesh's geometry and skeleton, and therefore inherits
@@ -11986,7 +12043,8 @@ export class ThreeRenderer implements Renderer {
         this.scene,
         (key) => (this.opts.resolveColor ? this.opts.resolveColor(key) : paletteHex(key)),
         (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
-        (id) => this.buildingMeshIdleTemplates.has(id)
+        (id) => this.buildingMeshIdleTemplates.has(id),
+        this.gateArt.reported
       );
       this.gateProxies.setVisible(!this.buildingLayerHidden);
     }
@@ -12038,6 +12096,8 @@ export class ThreeRenderer implements Renderer {
       if (!alive && constructionTemplate !== undefined && st.progress[s] < ONE) continue;
       const instanced = this.perTileInstanced(type);
       if (alive) {
+        // GH-1438 E2: an instanced (perTile) building is never bound to `GateArtLayer`, so a perTile gate would not swing.
+        // No gate type is perTile (`compound_gate` is `per_tile: false`); a perTile gate needs the binding here first.
         if (instanced) {
           if (!this.structureInstances.hasIdle(s)) {
             const spec = this.instanceRootSpec(s, idleTemplate, elevation);
@@ -12059,7 +12119,10 @@ export class ThreeRenderer implements Renderer {
           const fitIdle = this.buildingFitFor(s);
           root.scale.multiply(new THREE.Vector3(fitIdle.sx, fitIdle.sy, fitIdle.sz));
           this.buildingMeshIdleEntities.set(s, root);
-          // A standing building never moves: placed once, frozen once.
+          // GH-1438 E2: a gate's two leaf nodes, looked up once, here. (The wreck clone is never bound: it stays static.)
+          if (type.gate !== null) this.gateArt.bind(s, type.id, root);
+          // A standing building never moves: placed once, frozen once, except a gate's two leaf nodes, which
+          // `GateArtLayer` turns and re-composes by hand (`updateMatrix`) on their own clone.
           this.scene.add(freezeStatic(root));
           // GH-974: the twin, the same placement, hidden until `stepLod1` shows it below the zoom band.
           const lodTemplate = this.buildingMeshLod1Templates.get(type.id);
@@ -14975,6 +15038,15 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
+   * A mesh template's materials, and a civilian's looks as they are forged (`CivilianTintTable.onForge`: a look is made on its
+   * first use, long after this call, so it is adopted the moment it exists, not in a batch now).
+   */
+  private adoptTemplateEnvironment(t: MeshUnitTemplate): void {
+    this.adoptEnvironment(meshTemplateEnvMaterials(t), 'unitDielectric');
+    if (t.civilianTint !== undefined) t.civilianTint.onForge = (made) => this.adoptEnvironment(made, 'unitDielectric');
+  }
+
+  /**
    * The wet ground's two palette colours (GH-871 P4 T4): `uWetSky`, the water's
    * sky, is `overcast.0` linear x the `hazeRadiance` of the lights this scene is
    * lit by (the very factor `applyHaze` scales the haze tint with), and
@@ -15034,6 +15106,21 @@ export class ThreeRenderer implements Renderer {
    */
   debugSetWetProgram(p: WetProgram): void {
     this.groundMat.setWetProgram(p);
+  }
+
+  /**
+   * SPIKE (`&antitile`): the cost run's door. Recompiles the LEGACY ground with or without the hex-tiled slot taps, so one live page
+   * can time the programs interleaved; `skip: false` is the all-fifteen-taps arm. On the concrete class only, like `debugSetWetProgram`. A node boot throws: its twin is
+   * built once at adoption from the owner's flag, and a door that recompiled only the legacy object would time nothing.
+   */
+  debugSetAntiTile(on: boolean, skip = true): void {
+    if (this.nodeWanted) throw new Error('debugSetAntiTile: legacy only (the node twin is built once, at adoption)');
+    this.groundMat.setAntiTile(on, skip);
+  }
+
+  /** SPIKE: whether the ground's slot taps are hex-tiled now. */
+  debugAntiTile(): boolean {
+    return this.groundMat.antiTile;
   }
 
   /** The wet program the ground compiles now, or null on a dry ground. */

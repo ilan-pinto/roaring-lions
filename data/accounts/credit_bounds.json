@@ -96,6 +96,30 @@
       "failBelow": 40,
       "ceiling": 220
     },
+    "jurf_nadi_1_recon": {
+      "carrying": 1,
+      "force": 7,
+      "failBelow": 55,
+      "ceiling": 235
+    },
+    "jurf_nadi_2_foothold": {
+      "carrying": 0,
+      "force": 9,
+      "failBelow": 55,
+      "ceiling": 215
+    },
+    "jurf_nadi_3_clearance": {
+      "carrying": 0,
+      "force": 11,
+      "failBelow": 55,
+      "ceiling": 235
+    },
+    "jurf_nadi_4_subterranean": {
+      "carrying": 0,
+      "force": 12,
+      "failBelow": 55,
+      "ceiling": 245
+    },
     "khan_rafid_1_recon": {
       "carrying": 3,
       "force": 7,
@@ -113,6 +137,36 @@
       "force": 15,
       "failBelow": 50,
       "ceiling": 280
+    },
+    "khan_rafid_4_clearance": {
+      "carrying": 0,
+      "force": 5,
+      "failBelow": null,
+      "ceiling": 180
+    },
+    "mina_sahil_1_buildup": {
+      "carrying": 1,
+      "force": 12,
+      "failBelow": 55,
+      "ceiling": 285
+    },
+    "mina_sahil_2_clearance": {
+      "carrying": 0,
+      "force": 11,
+      "failBelow": 50,
+      "ceiling": 240
+    },
+    "mina_sahil_3_clearance": {
+      "carrying": 1,
+      "force": 13,
+      "failBelow": 55,
+      "ceiling": 295
+    },
+    "mina_sahil_4_clearance": {
+      "carrying": 0,
+      "force": 10,
+      "failBelow": null,
+      "ceiling": 230
     },
     "qarn_hadid_1_recon": {
       "carrying": 3,

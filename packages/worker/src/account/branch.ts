@@ -20,13 +20,13 @@
  * `refund` row of the credits paid back. The campaign's brigade is the row's projection in the same batch (the rollback mirror).
  * Closed, or with no row, it is as before.
  *
- * GH-1680 C9 (the `BRANCHES_OPEN` prerequisites): open, the row is read through `readOrSeed`, as every other credits route
+ * GH-1680 C9 (the branch switch's prerequisites): open, the row is read through `readOrSeed`, as every other credits route
  * reads it, so a member with no row yet is SEEDED in this batch (the lazy seed, its picks agreeing with the wallet read
  * here) rather than moved on the client-trusted campaign brigade; with no row and no stored campaign there is nothing to
  * migrate and the move is today's. The row it decides on is settled for branching (`readBrigade`'s branch-open settle), so
  * a pre-branching tier on the row carries its marker and the move is offered; the write persists the settle. These routes
- * stay unregistered while `BRANCHES_OPEN` is false (`routes.ts`): it may turn true only once C9 has merged and the lead has
- * opened `flags.credits` (C8).
+ * stay unregistered while the branch switch (`@lions/data/branches-open`) is closed (`routes.ts`): it may open only once C9
+ * has merged and the lead has opened `flags.credits` (C8).
  */
 import { campaignViewOf, campaignWrite, mirrorBrigade, mirrorWrite, readCampaign, storedBrigade } from './campaign';
 import { emptyAccount, projectCredits, returnLegacy, shippedBranched, switchLegacy, type CampaignBody } from '@lions/economy';

@@ -67,7 +67,7 @@ describe('where a posture changes nothing, by literal (S12)', () => {
   const IDENTITY: Record<PostureId, string[]> = {
     easier: ['beit_sahwan_0_tutorial'],
     standard: all.map((m) => m.id),
-    harder: ['beit_sahwan_0_tutorial', 'beit_sahwan_1_recon', 'wadi_halam_2_laager', 'wadi_halam_4_village', 'bir_tarsha_1_recon', 'bir_tarsha_3_clearance', 'bir_tarsha_4_clearance', 'bir_tarsha_5_subterranean'], // the last four have no wave to push (Bir Tarsha I, III, IV, V)
+    harder: ['beit_sahwan_0_tutorial', 'beit_sahwan_1_recon', 'wadi_halam_2_laager', 'wadi_halam_4_village', 'bir_tarsha_1_recon', 'bir_tarsha_3_clearance', 'bir_tarsha_4_clearance', 'bir_tarsha_5_subterranean', 'jurf_nadi_1_recon'], // the last five have no wave to push (Bir Tarsha I, III, IV, V and Jurf Nadi I)
   };
   for (const p of POSTURE_IDS) {
     it(`${p}: identity on exactly the recorded list`, () => {
@@ -108,8 +108,9 @@ describe('what Easier and Harder do, on Beit Sahwan II (literals read off the sh
   it('across every shipped mission the wave bodies move by the ruled ratio, near enough (literal census)', () => {
     const bodies = (p: PostureId) =>
       all.reduce((n, x) => n + (at(x, p).enemy?.waves ?? []).reduce((k, w) => k + w.units.filter((u) => u.tag === undefined).reduce((j, u) => j + u.count, 0), 0), 0);
-    // 219 authored (175 before Qasr Liwan's five missions, 211 with them, and Bir Tarsha I, II, III and V add 8); x3/4 floors at 1 an entry, so 179 rather than 164; x5/4 is 279 (274 exact, rounding half up per mission).
-    expect([bodies('easier'), bodies('standard'), bodies('harder')]).toEqual([179, 219, 279]);
+    // 255 authored (219 before the four Mina Sahil missions add 36; 175 before Qasr Liwan's five missions, 211 with them, and Bir Tarsha I, II, III and V add 8); x3/4 floors at 1 an entry, so 208 rather than 191; x5/4 is 325 (rounding half up per mission).
+    // Was [208, 255, 325] before Jurf Nadi II, III and IV added 15 (6, 5 and 4), then [221, 270, 344]; Khan Rafid IV's two waves add 4: 274 authored, read off this census on the merged tree.
+    expect([bodies('easier'), bodies('standard'), bodies('harder')]).toEqual([225, 274, 349]);
   });
   it('the earliest shipped wave (18 s) does not go below 0 under Harder', () => {
     expect(at(byId('beit_sahwan_breach'), 'harder').enemy?.waves?.[0].at_seconds).toBe(3);
@@ -244,8 +245,8 @@ describe('no overlay operation can add an abduct trigger (GH-1438 E8)', () => {
     expect(Object.keys(EVERY).sort()).toEqual(inSchema);
   });
 
-  it('no shipped mission carries an abduct, so every one below is a mission without one', () => {
-    expect(all.filter((m) => abducts(m) > 0).map((m) => m.id)).toEqual([]);
+  it('two shipped missions carry an abduct (Jurf Nadi I and Khan Rafid IV, authored); every other below is a mission without one, and no operation adds another or removes the one each has', () => {
+    expect(all.filter((m) => abducts(m) > 0).map((m) => m.id)).toEqual(['khan_rafid_4_clearance', 'jurf_nadi_1_recon']); // the catalogue's order, not sorted
   });
 
   it.each(Object.keys(EVERY))('%s adds no trigger but a reinforce, and only reinforce_player adds one', (name) => {
@@ -256,7 +257,7 @@ describe('no overlay operation can add an abduct trigger (GH-1438 E8)', () => {
       try {
         out = applyOps(m, [op], { label: (k) => k });
       } catch (e) {
-        // remove_starting of 'abduct' on a shipped mission (which has none): an authoring error. Never on `base`.
+        // remove_starting of 'abduct' on a shipped mission (which has no such starting unit): an authoring error. Never on `base`.
         expect(m, String(e)).not.toBe(withResources);
         continue;
       }
@@ -264,7 +265,7 @@ describe('no overlay operation can add an abduct trigger (GH-1438 E8)', () => {
       const authored = new Set<unknown>(m.triggers ?? []);
       const added = (out.triggers ?? []).filter((t) => !authored.has(t));
       expect(added.map((t) => t.do.kind), m.id).toEqual(name === 'reinforce_player' ? ['reinforce'] : []);
-      expect(abducts(out), m.id).toBe(0);
+      expect(abducts(out), m.id).toBe(abducts(m));
     }
     expect(applied).toBeGreaterThan(0);
     // ...and on the synthetic mission every op did something, so a quiet early `return m` is not what kept it green.

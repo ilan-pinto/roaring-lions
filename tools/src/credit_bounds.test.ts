@@ -26,8 +26,8 @@ describe('credit_bounds.json (GH-1680 C2)', () => {
     expect(raw.credit_bounds).toEqual(creditBounds);
   });
 
-  it('names every mission that produces a ledger and no other: 39, the tutorial absent', () => {
-    expect(paying.length).toBe(39);
+  it('names every mission that produces a ledger and no other: 48, the tutorial absent', () => {
+    expect(paying.length).toBe(48);
     expect(Object.keys(creditBounds).sort()).toEqual(paying);
     expect(Object.hasOwn(creditBounds, 'beit_sahwan_0_tutorial')).toBe(false);
     expect(all.beit_sahwan_0_tutorial.ledger.produces).toEqual([]);
@@ -53,9 +53,9 @@ describe('credit_bounds.json (GH-1680 C2)', () => {
     expect(runtime.startingCount).toBe(creditBounds[id].force);
   });
 
-  it('the ceilings over the campaign sum to no less than the measured ladder (CAMPAIGN_CREDITS, 9,242)', () => {
+  it('the ceilings over the campaign sum to no less than the measured ladder (CAMPAIGN_CREDITS, 11,176)', () => {
     const sum = paying.reduce((n, id) => n + creditBounds[id].ceiling, 0);
-    expect(CAMPAIGN_CREDITS).toBe(9242);
+    expect(CAMPAIGN_CREDITS).toBe(11176);
     expect(sum).toBeGreaterThanOrEqual(CAMPAIGN_CREDITS);
   });
 });
