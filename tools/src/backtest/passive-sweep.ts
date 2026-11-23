@@ -20,10 +20,18 @@ import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { LedgerData } from '@lions/sim';
 import type { PostureId } from '@lions/data';
-import { run, lastIntelRun, setPosture, setSweep, sweepOutcome, type IntelRun } from './playtest-run';
+import { run, lastEvacuated, lastIntelRun, setPosture, setSweep, sweepOutcome, type IntelRun } from './playtest-run';
 import { LADDER_POSTURES, passiveLost, postureSeedCount } from './posture-ladder';
 import type { SweepJob, SweepReply } from './passive-sweep-worker';
 import { controlPlan, type ControlPlan } from './passive-plans';
+
+/**
+ * The missions whose no-orders control must also evacuate NOBODY, whatever its outcome name says. A control that reads `defeat` can
+ * still have lost for the wrong reason: Khan Rafid IV is lost at 300 s because the two people were led away, and a person who
+ * walked out on his own (a stray round spooking him, a soldier wandering within four tiles) would make that loss a lie about the
+ * mission. `drainPassiveSweeps` counts the `evacuated` events of every seed and fails on any.
+ */
+export const ZERO_EVACUATION: ReadonlySet<string> = new Set(['khan_rafid_4_clearance']);
 
 /** The seeds a swept control runs on: the pinned 424242 first, then 1..29 (PR #533's set). */
 export const SWEEP_SEEDS: readonly number[] = [424242, ...Array.from({ length: 29 }, (_, k) => k + 1)];
@@ -51,6 +59,8 @@ interface Control {
   got: Map<number, string>;
   /** Seed -> what the run earned (`intel-gate.ts`), filled with `got`. */
   intel: Map<number, IntelRun>;
+  /** Seed -> civilians the run saw counted out, filled with `got`. */
+  evac: Map<number, number>;
 }
 
 const controls: Control[] = [];
@@ -79,7 +89,7 @@ export function seedLabel(label: string, seed: number): string {
   return `${label.slice(0, -1)}, seed ${seed})`;
 }
 
-function runInline(id: string, label: string, expect: ControlExpect, ledger: LedgerData, seed: number, quiet: boolean, plan: ControlPlan, posture: PostureId = 'standard'): { result: string; intel: IntelRun } {
+function runInline(id: string, label: string, expect: ControlExpect, ledger: LedgerData, seed: number, quiet: boolean, plan: ControlPlan, posture: PostureId = 'standard'): { result: string; intel: IntelRun; evacuated: number } {
   const m = { result: 'ongoing', stars: 0, roeScore: 0, credits: 0 } as NonNullable<Parameters<typeof run>[10]>;
   try {
     setSweep(seed, quiet);
@@ -89,7 +99,7 @@ function runInline(id: string, label: string, expect: ControlExpect, ledger: Led
     setSweep(undefined, false);
     setPosture('standard');
   }
-  return { result: sweepOutcome(m.result, m.cause), intel: lastIntelRun() };
+  return { result: sweepOutcome(m.result, m.cause), intel: lastIntelRun(), evacuated: lastEvacuated() };
 }
 
 function spawnWorkers(n: number): void {
@@ -102,6 +112,7 @@ function spawnWorkers(n: number): void {
     child.on('message', (msg: SweepReply) => {
       controls[msg.control].got.set(msg.seed, msg.result);
       controls[msg.control].intel.set(msg.seed, msg.intel);
+      controls[msg.control].evac.set(msg.seed, msg.evacuated);
       settle(w, `${msg.control}:${msg.seed}`);
     });
     // A worker that dies with runs owed must not hang the harness: what it owed stays without a
@@ -131,17 +142,19 @@ export function passiveAcrossSeeds(
 ): void {
   // A seed's child process in the plan sweep (`plan-sweep.ts`) runs the winning plans only.
   if (process.env.PT_PLAN_CHILD === '1') return;
-  const control: Control = { id, label, expect, seeds, plan, posture: 'standard', got: new Map(), intel: new Map() };
+  const control: Control = { id, label, expect, seeds, plan, posture: 'standard', got: new Map(), intel: new Map(), evac: new Map() };
   const index = controls.push(control) - 1;
   const first = runInline(id, label, expect, ledger, seeds[0], false, plan);
   control.got.set(seeds[0], first.result);
   control.intel.set(seeds[0], first.intel);
+  control.evac.set(seeds[0], first.evacuated);
   const n = workerCount();
   for (const seed of seeds.slice(1)) {
     if (n === 0) {
       const r = runInline(id, seedLabel(label, seed), expect, ledger, seed, true, plan);
       control.got.set(seed, r.result);
       control.intel.set(seed, r.intel);
+      control.evac.set(seed, r.evacuated);
       continue;
     }
     dispatch({ control: index, id, label: seedLabel(label, seed), expect, ledger, seed, plan }, n);
@@ -151,13 +164,14 @@ export function passiveAcrossSeeds(
   if (plan !== 'none') return;
   for (const posture of LADDER_POSTURES) {
     const pLabel = `${label.slice(0, -1)}, ${posture})`;
-    const pc: Control = { id, label: pLabel, expect: 'lost', seeds: POSTURE_SEEDS, plan, posture, got: new Map(), intel: new Map() };
+    const pc: Control = { id, label: pLabel, expect: 'lost', seeds: POSTURE_SEEDS, plan, posture, got: new Map(), intel: new Map(), evac: new Map() };
     const pi = controls.push(pc) - 1;
     for (const seed of POSTURE_SEEDS) {
       if (n === 0) {
         const r = runInline(id, seedLabel(pLabel, seed), 'lost', ledger, seed, true, plan, posture);
         pc.got.set(seed, r.result);
         pc.intel.set(seed, r.intel);
+        pc.evac.set(seed, r.evacuated);
         continue;
       }
       dispatch({ control: pi, id, label: seedLabel(pLabel, seed), expect: 'defeat', ledger, seed, plan, posture }, n);
@@ -182,6 +196,13 @@ export function controlIntel(): { id: string; label: string; intel: ReadonlyMap<
   return controls.filter((c) => c.plan === 'none' && c.posture === 'standard').map((c) => ({ id: c.id, label: c.label, intel: c.intel }));
 }
 
+/** The seeds on which a no-orders control of a `ZERO_EVACUATION` mission counted anyone out, or has no reading at all (a seed that never
+ *  reported cannot be vouched for). Empty for every other mission. */
+export function zeroEvacuationMisses(id: string, seeds: readonly number[], evac: ReadonlyMap<number, number>): number[] {
+  if (!ZERO_EVACUATION.has(id)) return [];
+  return seeds.filter((s) => evac.get(s) !== 0);
+}
+
 /** A control runs to its own deadline (4-5 min), so one still ONGOING was at the 20-minute cap. */
 function missLabel(got: string | undefined): string {
   return got === undefined ? 'no result' : got === 'ongoing' ? 'stuck' : got;
@@ -198,5 +219,10 @@ export async function drainPassiveSweeps(): Promise<void> {
         (missed.length ? ` -- missed on ${missed.map((s) => `${s} (${missLabel(c.got.get(s))})`).join(', ')}` : '')
     );
     if (missed.length) process.exitCode = 1;
+    if (ZERO_EVACUATION.has(c.id)) {
+      const evacuated = zeroEvacuationMisses(c.id, c.seeds, c.evac);
+      console.log(`${c.label}: evacuated nobody on ${c.seeds.length - evacuated.length}/${c.seeds.length} seeds` + (evacuated.length ? ` -- missed on ${evacuated.map((s) => `${s} (${c.evac.get(s) ?? 'no reading'})`).join(', ')}` : ''));
+      if (evacuated.length) process.exitCode = 1;
+    }
   }
 }
