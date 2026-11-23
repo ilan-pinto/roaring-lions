@@ -11,6 +11,11 @@
       "text": "Read /privacy on the promotion build (the PR 1481 wording) before this promotion merges; the lead approves it."
     },
     {
+      "id": "gh1417-legal-read",
+      "issue": "GH-1417",
+      "text": "Read the legal pack (PR 1581): the terms, the age rating and the privacy contact, on the promotion build, before this promotion merges; the lead approves it."
+    },
+    {
       "id": "gh1417-d1-0007",
       "issue": "GH-1417",
       "text": "Apply migration 0007 (`packages/worker/migrations/0007_feedback_privacy.sql`) to the telemetry D1 `roaring-lions-telemetry` BEFORE this promotion deploys, following the preflight in PR 1481."
