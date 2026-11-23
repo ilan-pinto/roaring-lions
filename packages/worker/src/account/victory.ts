@@ -1,7 +1,7 @@
 /**
  * `POST mission/start` and `POST victory` (GH-1075 A2, §0.5, §0.20, §0.25 item 709).
  *
- * A start is a `withOp` write of kind `mission.start` whose response `{ start, missionId, at }` IS the nonce: `start`
+ * A start is a `withOp` write of kind `mission.start` whose response `{ start, missionId, at, scope }` IS the nonce: `start`
  * is the start's own op id. A victory names it. It pays coins only when the nonce is plausible (a start row, for this
  * mission, no older than `START_MAX_AGE_MS`, no younger than the mission's win floor) and rewrites the row's kind to
  * `mission.start.used` in the same batch, so a second victory with the same nonce pays nothing. A victory that is
@@ -14,13 +14,20 @@
  * LIFETIME record (`earn_lifetime`) already holds the flag, so neither a reset of the free half nor a new campaign
  * reopens it. A replay of the same op answers its stored result; a second victory on the same nonce is not plausible.
  *
- * GH-1680 C0: the body may carry `credit: {carrying, fielded, lost, roe}`, the facts the client gave `creditsFor`. It is
- * checked like `challenge` (a malformed one is a 400 `body`; an absent one is an older client) and then ignored: nothing
- * here stores it, pays from it or answers it. C3 pays credits from it, behind `flags.credits`.
+ * GH-1680 C0: the body may carry `credit: {carrying, fielded, lost, roe}`, the facts the client gave `creditsFor`. A
+ * malformed one is treated as absent (never a 400: a refused victory op is filed away with its coins), as is an older
+ * client's missing one.
+ *
+ * GH-1680 C3: while `flags.credits` reads 'open' (closed otherwise, and closed means this route is byte-identical to
+ * before C3: no read of the credits, no row, no answer field), a plausible victory also pays brigade credits from those
+ * facts, as a `grant` row through the one writer (credit.ts), in the same batch (`credit-grant.ts` holds the rule and its five
+ * conditions). The start's stored `scope` (C2) picks the record the improvement is measured on; the start's id is the
+ * grant's never-swept nonce. The answer then carries `credits: {granted, balance}`, which an older client ignores.
  */
 import {
   canonicalCampaign,
   maxRecord,
+  missionOpen,
   parseWorld,
   roarEarn,
   worldMissionIds,
@@ -28,6 +35,7 @@ import {
   type CampaignBody,
   type CreditFacts,
   type EarnAward,
+  type PayScope,
   type RoarReceipt,
   type WalletView,
 } from '@lions/economy';
@@ -36,9 +44,11 @@ import { minWinSeconds, world } from '@lions/data';
 import type { D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
+import { planCreditGrant, type CreditAnswer } from './credit-grant';
 import { campaignViewOf, campaignWrite, conflictSlot, digestOf, keepStoredPicks, readCampaign } from './campaign';
 import { CAMPAIGN_BODY_MAX, START_MAX_AGE_MS } from './config';
 import { accountJson, readAccountBody } from './http';
+import { creditsOpen } from './member';
 import { validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
@@ -58,11 +68,15 @@ export async function missionStart(ctx: AccountCtx): Promise<Response> {
   const missionId = body.missionId;
   if (typeof missionId !== 'string' || !worldMissionIds(parsedWorld).includes(missionId)) return sessionJson(400, { error: 'mission' }, setCookie);
   const opId = body.op_id;
-  const out = await budgetedOp(ctx, { memberId: session.memberId, opId, kind: 'mission.start' }, async () => ({
-    statements: [],
-    status: 200,
-    response: { start: opId, missionId, at: ctx.now },
-  }));
+  const out = await budgetedOp(ctx, { memberId: session.memberId, opId, kind: 'mission.start' }, async () => {
+    // GH-1680 C2 (design section 2): the record a later credit grant is measured against, decided NOW, from the member's
+    // stored ledger, by the app's own rule (`missionOpen`, in economy): 'campaign' for a mission open in that campaign,
+    // else 'lifetime'. Stored in the nonce (this response), so a replay answers the scope the start was given. Nothing
+    // reads it yet (C3 pays by it); `startAt` ignores fields it does not know.
+    const camp = await readCampaign(db, session.memberId);
+    const scope: PayScope = missionOpen(parsedWorld, missionId, camp?.body.ledger) ? 'campaign' : 'lifetime';
+    return { statements: [], status: 200, response: { start: opId, missionId, at: ctx.now, scope } };
+  });
   return sessionJson(out.status, out.body, setCookie);
 }
 
@@ -75,9 +89,9 @@ interface VictoryBody {
   campaign: CampaignBody | null;
   /** GH-1395: absent (an older client) is false. */
   challenge: boolean;
-  /** GH-1680 C0: the client's credit facts, IGNORED (no storage, no balance, no answer field) until C3 pays credits from
-   *  them. Absent (an older client) OR MALFORMED is null: C0 never refuses a victory over a field it ignores, because a 400
-   *  here files the whole victory op away (sync.ts) and the player would lose that win's coins and campaign upload. */
+  /** GH-1680 C0: the client's credit facts, which C3 pays from while `flags.credits` is open. Absent (an older client) OR
+   *  MALFORMED is null, so no credit is granted: a victory is never refused over it, because a 400 here files the whole
+   *  victory op away (sync.ts) and the player would lose that win's coins and campaign upload. */
   credit: CreditFacts | null;
 }
 
@@ -115,14 +129,16 @@ function parseVictory(v: unknown): VictoryBody | 'op_id' | 'body' {
   };
 }
 
-/** The start row's stored `at`, when the row is a live start for `missionId`; else null. */
-function startAt(row: { kind: string; response: string } | null, missionId: string): number | null {
+/** The start row's stored `at` and `scope`, when the row is a live start for `missionId`; else null. A start stored
+ *  before C2 deployed carries no scope: `scope` is then null, and such a start pays its coins and NO credits (the safe
+ *  direction; the steward's review of C2). Any other stored value reads as 'lifetime'. */
+function startOf(row: { kind: string; response: string } | null, missionId: string): { at: number; scope: PayScope | null } | null {
   if (row === null || row.kind !== 'mission.start') return null;
   try {
     const v = JSON.parse(row.response) as unknown;
     const b = isRec(v) ? v.b : null;
     if (!isRec(b) || b.missionId !== missionId || typeof b.at !== 'number') return null;
-    return b.at;
+    return { at: b.at, scope: b.scope === undefined ? null : b.scope === 'campaign' ? 'campaign' : 'lifetime' };
   } catch {
     return null;
   }
@@ -150,6 +166,8 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
   }
   const memberId = session.memberId;
   const floors = ctx.deps.minWinSeconds ?? minWinSeconds;
+  // GH-1680 C3: read once per request. Closed, nothing below reads or writes a credit.
+  const credits = await creditsOpen(db);
 
   const out = await budgetedOp(ctx, { memberId, opId: body.op_id, kind: 'victory' }, async () => {
     const wallet = await readWallet(db, memberId);
@@ -162,7 +180,8 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
             .prepare('SELECT kind, response FROM account_op WHERE member_id = ?1 AND op_id = ?2')
             .bind(memberId, body.start)
             .first<{ kind: string; response: string }>();
-    const at = startAt(row, body.missionId);
+    const started = startOf(row, body.missionId);
+    const at = started?.at ?? null;
     const floor = floors[body.missionId];
     const plausible = at !== null && typeof floor === 'number' && ctx.now - at <= START_MAX_AGE_MS && ctx.now - at >= floor * 1000;
 
@@ -199,6 +218,24 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
       }
     }
 
+    // GH-1680 C3: the credit grant, after the wallet and before the campaign half (the cap guard stays last).
+    let creditOut: CreditAnswer | undefined;
+    if (credits) {
+      const plan = await planCreditGrant(db, {
+        memberId,
+        missionId: body.missionId,
+        stars: body.stars,
+        facts: body.credit,
+        plausible: plausible && body.start !== null,
+        scope: started?.scope ?? null,
+        nonce: body.start ?? '',
+        opId: body.op_id,
+        now: ctx.now,
+      });
+      statements.push(...plan.statements);
+      creditOut = plan.answer;
+    }
+
     // The campaign half (§0.20): a write at the current revision, a conflict slot when stale, nothing for null.
     let campaignOut = camp === null ? null : await campaignViewOf(camp);
     let conflict: { slot: unknown } | { held: true } | undefined;
@@ -228,7 +265,14 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
     return {
       statements,
       status: 200,
-      response: { coins: awards.reduce((n, a) => n + a.coins, 0), awards, wallet: walletOut, campaign: campaignOut, ...(conflict !== undefined ? { conflict } : {}) },
+      response: {
+        coins: awards.reduce((n, a) => n + a.coins, 0),
+        awards,
+        wallet: walletOut,
+        campaign: campaignOut,
+        ...(conflict !== undefined ? { conflict } : {}),
+        ...(creditOut !== undefined ? { credits: creditOut } : {}),
+      },
     };
   });
   return sessionJson(out.status, out.body, setCookie);

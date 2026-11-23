@@ -445,6 +445,24 @@ export interface RendererOptions {
    */
   weather?: 'clear' | 'rain';
   /**
+   * SPIKE (terrain realism, lead-approved 22 Nov 2026): hex-tile the ground's five albedo slots so their repeat stops reading as a
+   * grid (`three/terrain/anti-tile.ts`). Set ONLY by the app's sandbox flag `&antitile` (`antitile-flag.ts`); a mission never
+   * sets it. Absent or false is today's ground program, byte for byte. Presentation only. Three-only.
+   */
+  antiTile?: boolean;
+  /**
+   * SPIKE (`&terrain2`, 22 Nov 2026): the CC0 ground with real height, the height-aware blend and the dry-soil open material
+   * (`three/terrain/terrain2.ts`), plus the hex tiling. Set ONLY by the app's sandbox flag; absent is today's ground program,
+   * byte for byte. Presentation only. Three-only.
+   */
+  terrain2?: boolean;
+  /** SPIKE (`&terrain2`): the soil slot's image (a `T2_ALBEDOS` basename); read only on a terrain2 ground. */
+  soilTextureUrl?: string;
+  /** SPIKE round 3: the open ground's mottle and height image (a `T2_ALBEDOS` basename, `T2_MOTTLE`); terrain2 only. */
+  mottleTextureUrl?: string;
+  /** SPIKE round 3: added to the macro value before the soil mask (more soil when positive); terrain2 only. Absent is 0. */
+  terrain2SoilBias?: number;
+  /**
    * GH-984 N1: the wind a mission draws under -- the map's `wind` block, else its theme's
    * `TERRAIN_WIND`. `strength` 0..2 scales every lean; `side` is the screen side it blows toward and
    * `skewDeg` (clamped to +-30) turns that heading. Presentation only: the sim never reads it.

@@ -25,7 +25,7 @@ async function move(h: H, to: number, j: CreditEntry[], patch: Partial<BrigadeSt
   const row = await readBrigade(h.db, memberId);
   const before = row ?? { memberId, row: null };
   const base: BrigadeState = row ?? EMPTY;
-  await h.db.batch(creditWrite(h.db, before, { ...base, ...patch, balance: to }, j));
+  await h.db.batch(creditWrite(h.db, before, { ...base, ...patch, balance: to }, j, T0));
 }
 
 const balanceOf = async (h: H, m = 'm1'): Promise<number> =>
@@ -75,27 +75,40 @@ describe('creditWrite (GH-1680 C1)', () => {
       balance: 120, earned_total: 300, paid: { m_a: 200 }, campaign_paid: { m_a: 100 }, unlocks: ['dozer_d9'],
       upgrades: { mbt_lavi: { armour: 2 } }, picks: { mbt_lavi: { armour: 1 } }, legacy: { mbt_lavi: { armour: true } },
     };
-    await h.db.batch(creditWrite(h.db, { memberId: 'm1', row: null }, after, [entry('migrate', 120, 'migrate')]));
+    await h.db.batch(creditWrite(h.db, { memberId: 'm1', row: null }, after, [entry('migrate', 120, 'migrate')], T0));
     expect(await readBrigade(h.db, 'm1')).toEqual({ ...after, memberId: 'm1', revision: 1 });
     expect((await h.db.prepare('SELECT updated_at AS u FROM brigade_state').first<{ u: number }>())?.u).toBe(T0);
     expect(await readBrigade(h.db, 'nobody')).toBeNull();
   });
 
+  // GH-1680 C3 (the steward's review of C1): `updated_at` is the request's clock, not the last entry's `at`, so a fresh row
+  // written with no entries (a zero-balance seed) is stamped `now`, never 0, and an entry-less update moves it too.
+  it('stamps updated_at with now on a fresh write with no entries, and on an entry-less update', async () => {
+    const h = await seed();
+    await h.db.batch(creditWrite(h.db, { memberId: 'm1', row: null }, EMPTY, [], T0 + 7));
+    const stamp = async () => (await h.db.prepare('SELECT updated_at AS u FROM brigade_state').first<{ u: number }>())?.u;
+    expect(await stamp()).toBe(T0 + 7);
+    const row = await readBrigade(h.db, 'm1');
+    if (row === null) throw new Error('no row');
+    await h.db.batch(creditWrite(h.db, row, { ...row, unlocks: ['dozer_d9'] }, [], T0 + 9));
+    expect(await stamp()).toBe(T0 + 9);
+  });
+
   it('a mismatched journal throws before anything is written', async () => {
     const h = await seed();
     const none = { memberId: 'm1', row: null };
-    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 100 }, [entry('migrate', 90, 'migrate')])).toThrow(/sums to 90, the balance moved 100/);
-    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 100 }, [])).toThrow(/sums to 0/);
-    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 100.5 }, [entry('migrate', 100.5, 'migrate')])).toThrow(/not an integer/);
-    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 100, earned_total: 0.5 }, [entry('migrate', 100, 'migrate')])).toThrow(/not an integer/);
+    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 100 }, [entry('migrate', 90, 'migrate')], T0)).toThrow(/sums to 90, the balance moved 100/);
+    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 100 }, [], T0)).toThrow(/sums to 0/);
+    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 100.5 }, [entry('migrate', 100.5, 'migrate')], T0)).toThrow(/not an integer/);
+    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 100, earned_total: 0.5 }, [entry('migrate', 100, 'migrate')], T0)).toThrow(/not an integer/);
     // A non-integer delta whose sum is still an integer is refused too.
-    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 1 }, [entry('grant', 0.5), entry('grant', 0.5)])).toThrow(/delta is not an integer/);
+    expect(() => creditWrite(h.db, none, { ...EMPTY, balance: 1 }, [entry('grant', 0.5), entry('grant', 0.5)], T0)).toThrow(/delta is not an integer/);
     await move(h, 100, [entry('migrate', 100, 'migrate')]);
     const row = await readBrigade(h.db, 'm1');
     if (row === null) throw new Error('no row');
-    expect(() => creditWrite(h.db, row, { ...row, balance: 40 }, [entry('spend', -50)])).toThrow(/sums to -50, the balance moved -60/);
+    expect(() => creditWrite(h.db, row, { ...row, balance: 40 }, [entry('spend', -50)], T0)).toThrow(/sums to -50, the balance moved -60/);
     // An unmoved balance with no entries is a plain update (a pick-only change would be one).
-    expect(() => creditWrite(h.db, row, { ...row, picks: { x: { y: 2 } } }, [])).not.toThrow();
+    expect(() => creditWrite(h.db, row, { ...row, picks: { x: { y: 2 } } }, [], T0)).not.toThrow();
     expect([await balanceOf(h), await sumOf(h)]).toEqual([100, 100]);
   });
 
@@ -127,7 +140,7 @@ describe('creditWrite (GH-1680 C1)', () => {
     const mine = await readBrigade(h.db, 'm1');
     if (mine === null) throw new Error('no row');
     await move(h, 80, [entry('spend', -20)]); // another request lands first
-    const err = await caught(h.db.batch(creditWrite(h.db, mine, { ...mine, balance: 150 }, [entry('grant', 50, 'start-z')])));
+    const err = await caught(h.db.batch(creditWrite(h.db, mine, { ...mine, balance: 150 }, [entry('grant', 50, 'start-z')], T0)));
     expect(isCasFailure(err)).toBe(true);
     expect([await balanceOf(h), await sumOf(h), await rowsOf(h)]).toEqual([80, 80, 2]);
     expect((await readBrigade(h.db, 'm1'))?.revision).toBe(2);
@@ -135,8 +148,8 @@ describe('creditWrite (GH-1680 C1)', () => {
 
   it('a lost seed race is a lost race too: a second insert for one member trips the CHECK, never a second row', async () => {
     const h = await seed();
-    const a = creditWrite(h.db, { memberId: 'm1', row: null }, { ...EMPTY, balance: 10 }, [entry('grant', 10, 'start-1')]);
-    const b = creditWrite(h.db, { memberId: 'm1', row: null }, { ...EMPTY, balance: 30 }, [entry('grant', 30, 'start-2')]);
+    const a = creditWrite(h.db, { memberId: 'm1', row: null }, { ...EMPTY, balance: 10 }, [entry('grant', 10, 'start-1')], T0);
+    const b = creditWrite(h.db, { memberId: 'm1', row: null }, { ...EMPTY, balance: 30 }, [entry('grant', 30, 'start-2')], T0);
     await h.db.batch(a);
     const err = await caught(h.db.batch(b));
     expect(isCasFailure(err)).toBe(true);
@@ -145,11 +158,11 @@ describe('creditWrite (GH-1680 C1)', () => {
 
   it('the schema fences: the balance range, the kinds, and the cascade from member', async () => {
     const h = await seed();
-    await expect(h.db.batch(creditWrite(h.db, { memberId: 'm1', row: null }, { ...EMPTY, balance: 10_000_001 }, [entry('grant', 10_000_001)]))).rejects.toThrow(/CHECK/);
-    await h.db.batch(creditWrite(h.db, { memberId: 'm1', row: null }, { ...EMPTY, balance: 10_000_000 }, [entry('grant', 10_000_000)]));
+    await expect(h.db.batch(creditWrite(h.db, { memberId: 'm1', row: null }, { ...EMPTY, balance: 10_000_001 }, [entry('grant', 10_000_001)], T0))).rejects.toThrow(/CHECK/);
+    await h.db.batch(creditWrite(h.db, { memberId: 'm1', row: null }, { ...EMPTY, balance: 10_000_000 }, [entry('grant', 10_000_000)], T0));
     const row = await readBrigade(h.db, 'm1');
     if (row === null) throw new Error('no row');
-    await expect(h.db.batch(creditWrite(h.db, row, { ...row, balance: -1 }, [entry('spend', -10_000_001)]))).rejects.toThrow(/CHECK/);
+    await expect(h.db.batch(creditWrite(h.db, row, { ...row, balance: -1 }, [entry('spend', -10_000_001)], T0))).rejects.toThrow(/CHECK/);
     const kind = (k: string) => h.db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id) VALUES ('m1', 1, ?1, 0, '{}', 'x')").bind(k).run();
     for (const k of ['grant', 'spend', 'refund', 'migrate', 'admin', 'reset']) await kind(k);
     for (const k of ['earn', 'coupon', 'bogus']) await expect(kind(k), k).rejects.toThrow(/CHECK/);
@@ -167,10 +180,15 @@ describe('only credit.ts writes the credits (C-2, the twin of A2-27)', () => {
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('test-kit.ts') && !f.endsWith('.test-helper.ts'));
     expect(files.length).toBeGreaterThanOrEqual(60);
     const hits = (re: RegExp) => files.filter((f) => re.test(readFileSync(root + f, 'utf8'))).map((f) => f.replace(/\\/g, '/'));
-    expect(hits(/UPDATE\s+brigade_state\b/i)).toEqual(['account/credit.ts']);
-    expect(hits(/INSERT\s+INTO\s+brigade_state\b/i)).toEqual(['account/credit.ts']);
-    expect(hits(/INSERT\s+INTO\s+credit_journal\b/i)).toEqual(['account/credit.ts']);
-    // ...and nothing calls it yet (C1 is inert): no source file but credit.ts names creditWrite.
-    expect(hits(/\bcreditWrite\b/)).toEqual(['account/credit.ts']);
+    // Every SQLite spelling of a write (GH-1680 C3, the steward's review): `UPDATE OR <conflict>`, `INSERT OR <conflict>
+    // INTO` and the bare `REPLACE INTO`, as well as the plain forms. Each new form was seen red with a stray file.
+    const update = (t: string) => new RegExp(`\\bUPDATE\\s+(?:OR\\s+\\w+\\s+)?${t}\\b`, 'i');
+    const insert = (t: string) => new RegExp(`\\b(?:INSERT\\s+(?:OR\\s+\\w+\\s+)?|REPLACE\\s+)INTO\\s+${t}\\b`, 'i');
+    expect(hits(update('brigade_state'))).toEqual(['account/credit.ts']);
+    expect(hits(insert('brigade_state'))).toEqual(['account/credit.ts']);
+    expect(hits(update('credit_journal'))).toEqual([]); // append-only: nothing updates a journal row
+    expect(hits(insert('credit_journal'))).toEqual(['account/credit.ts']);
+    // ...and its one caller is the victory grant (GH-1680 C3): no other source file names creditWrite.
+    expect(hits(/\bcreditWrite\b/).sort()).toEqual(['account/credit-grant.ts', 'account/credit.ts']);
   });
 });

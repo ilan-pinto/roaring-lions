@@ -552,6 +552,29 @@ export, delete and orphan sweep.
 - **Gate still to come.** A3 deploys inert while `ACCOUNTS` is unbound (A1 Task 1.11). The lead's friend match, two
   members through Steam, is played after 1.11; A3 counts as done only then.
 
+## Server-held credits: victory grants (GH-1680 C3)
+
+The approved design is issue comment 7070351217 on GH-1680; the lead's rulings are 7073858486.
+
+- **The switch.** `flags.credits` in the ACCOUNTS `flags` table (`creditsOpen`, `account/member.ts`). It is CLOSED unless it reads
+  exactly `'open'`, and only the lead opens it (slice C8, after C6's migrate has landed). Closed, `POST victory` is byte-identical
+  to before C3: it reads no credit, writes no credit row and its answer has no `credits` field (`credit-grant.test.ts` pins this).
+- **The grant** (`account/credit-grant.ts`, `planCreditGrant`) is paid only when the nonce is plausible and consumed in the same
+  batch, the body's `credit` facts are well formed (malformed means absent, never a 400), the mission has a bound, the stars those
+  facts imply (`factStars`) equal the body's `stars` (Q7: when they differ, the coins are paid and the credits are not, and it is
+  logged), and the member already has a `brigade_state` row. A member with no row is paid nothing, because a grant that CREATED the
+  row would pre-empt C6's lazy seed, which seeds only a member with no row. **C6 must seed the row before it grants, in the victory
+  batch.**
+- **What is paid.** The facts are clamped to the mission's bound and priced (`creditValue`), less the best already paid on the
+  record that the start's stored `scope` names: `campaign_paid` for `'campaign'`, `paid` for `'lifetime'`. This is the app's own
+  `payVictory` rule. A start stored before C2 deployed has no scope and pays no credits (its coins as ever). The amount is capped by what is left of today's
+  `CAMPAIGN_CREDITS` (Q2: `rate_day` scope `acct-credits`, keyed by member, per UTC day, and deleted with the member). A capped grant
+  records only what it paid, so a later win pays the rest; `detail.capped` says how much was held back.
+- **Races.** The grant writes `brigade_state` at the revision it read, and `budgetedOp`'s race check reads that revision, so a lost
+  credit race retries. A replayed nonce that trips `credit_journal`'s UNIQUE is treated the same way: it retries if a revision moved,
+  and answers 500 if nothing moved, because that is a bug. The day counter needs no guard of its own: the brigade guard serialises
+  every grant to one member.
+
 ## Admin members page (GH-695)
 
 Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page is `/stats/members`; its routes sit under
