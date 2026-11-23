@@ -1172,6 +1172,9 @@ const VEHICLE_DAMAGE_SMOKE_MAGNITUDE = 0.3;
  */
 const VEHICLE_EXHAUST_INTERVAL_MS = 500;
 
+/** The foliage sway clock (seconds) a minimap ground photograph is taken at, so the memo never depends on when it was retaken. */
+const GROUND_PHOTO_SWAY_S = 0;
+
 /**
  * The ceiling every elapsed-time reading in `frame()` is clamped to
  * (`frameDtMs`/`frameDtSeconds`), matching `PixiRenderer.frame()`'s own
@@ -6155,7 +6158,12 @@ export class ThreeRenderer implements Renderer {
     // Its GROUP is hidden, so the pool's own per-mesh `visible` (its live window) is left alone.
     const debrisWasVisible = this.debris?.group.visible ?? false;
     const garrisonFloorsWereVisible = this.garrisonFloorGroup.visible;
+    // The photograph is memoised and RETAKEN whenever something drops it (a late ground texture, a rebuild, a crown toggle), at whatever
+    // sim time the scene was last framed at: two runs of one tick caught the foliage at two different sways, which is the minimap's
+    // run-to-run noise on `relief`. A still map has no sway, so the photograph is taken at one canonical phase, whatever the clock says.
+    const swayWas = this.sway.time.value;
     const restore = (): void => {
+      this.sway.time.value = swayWas;
       this.setDebugLayerVisible('overlays', overlaysWereVisible);
       overlayObjects.forEach((o, k) => (o.visible = overlayObjectsWere[k] ?? o.visible));
       this.setDebugLayerVisible('units', unitsWereVisible);
@@ -6171,6 +6179,7 @@ export class ThreeRenderer implements Renderer {
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = 0;
       if (this.debris !== null) this.debris.group.visible = false;
       this.garrisonFloorGroup.visible = false;
+      this.sway.time.value = GROUND_PHOTO_SWAY_S;
       this.fitShadowToMap();
     } catch (err) {
       restore();
