@@ -658,3 +658,27 @@ the skirt and backdrop.
 ## The 3D grass field on the node path (GH-1167)
 
 Design `docs/superpowers/specs/2026-11-11-wadi-halam-3d-grass-design.md`; numbers and the frame cost in `webgpu-backend.md`, "The 3D grass field: the sheet and the frame cost". As built on main (S1-S6): procedural clumps (no GLB), instanced per 8x8-tile cell and variant (at most 108 meshes, all named `rl-grass-field-*`), three LODs by camera zoom with hysteresis, drawn only by the node backend (`RenderBackend.grassField`, the chunk `terrain/grass-field.node.ts`) when `TerrainTones.grassField` is set (the `green` theme only: the five Wadi Halam maps) and the quality preset is not `low`. On such a boot it REPLACES the flat sward strokes and the Meshy grass tufts; legacy, `low` and every other theme draw exactly what they drew before (four pins). The material is transparent at opacity 1 with `depthTest` on and `depthWrite` off, in `GRASS_RENDER_ORDER` (-0.5), so rings, the zone band, the route and the x-ray draw over it; it receives shadows and casts none, is out of the AO pre-pass, and reads the shared wind and disturber records by reference (sim clock). The `grass-field` debug layer is a flag `stepGrassField` re-asserts every frame. Measured on Metal (2026-11-13) it costs +2 to +7 ms on G against the +1.0 ms budget at every zoom; the material is transparent and DoubleSide, which three draws as two passes (216 calls for 108 meshes), and `forceSinglePass` halves the cost (the table is in the file above). Read it before touching the LODs: LOD2 is already the cheapest geometry and z0.5 is still the widest cost.
+
+## terrain2: the CC0 ground with height (PR 1723, default on 22 Nov 2026)
+
+Code: `terrain/terrain2.ts` (maths, constants, `T2_ALBEDOS`), `terrain/mesh.ts` (`TERRAIN2_HEADER_GLSL`, `terrain2BlendGlsl`),
+`terrain/anti-tile.ts` (the hex tiling), `packages/app/src/terrain2-flag.ts` (the switch). Tiles: `assets/textures/t2/*.png`, five
+Poly Haven CC0 sets re-encoded by `tools/textures/encode_cc0_tiles.py` (RGB diffuse, A height floored at 64); provenance row in
+`docs/ASSET_PROVENANCE.md`. Instrument: `tools/src/perf/antitile-spike.ts --t2` (two pages, today via `&terrain2=0`).
+
+- **On by default** on ARID and GREEN maps at the `high` and `medium` presets, missions included (`TERRAIN2_DEFAULT_ON`,
+  `terrain2Candidate`); `low`, highland and rain maps draw today's ground. `&terrain2=0` is the A/B switch on any boot.
+- **`new GroundMaterial()` is still the pre-spike program, byte for byte**: `mesh.anti-tile.test.ts` and
+  `mesh.node.anti-tile.test.ts` pin digests frozen before any of this existed. terrain2 is its own program (`rl-ground-t2`), spliced
+  by string only when built `{ terrain2: true }`; its uniforms exist only then.
+- **The open slot keeps today's image and is NOT hex-tiled** (the lead: keep the ripples). On arid maps `aerial_sand` lies under it
+  as a mottle (`T2_MOTTLE_GAIN`) and carries its height; a green map takes no mottle (its tyre tracks drew stripes on grass).
+  Scrub, rock and knoll take the CC0 tiles, hex-tiled, with an exact skip of any slot whose raw weight is 0.
+- **The height-aware blend** (`heightLerpWeights`) replaces the luminance bias in the 0.5-tile bands and returns a lone weight
+  exactly (tile interiors unchanged). A slot with no height channel (a JPG: alpha 1) reads `T2_NO_HEIGHT` 0.5 through
+  `uT2HasHeight`, or it wins every band it touches.
+- **Dry soil** (`dry_ground_01`) takes open ground where the macro field is high (`soilMask`, `T2_GREEN_SOIL_BIAS` on green), toned
+  by the theme's `earth` palette tone.
+- **The node twin** draws a terrain2 owner hex-tiled and names the height blend, soil and mottle as unported (`GROUND_TERRAIN2_TERM`).
+- **Cost** (M3 Pro, Metal, DPR 2, high, boot view): +0.35 to +0.7 ms a frame; ground textures +11.2 MB GPU on arid (soil and
+  mottle), +5.6 MB on green (soil); about +9.4 MB of texture download per arid 48x48 map, fetched only when terrain2 draws.

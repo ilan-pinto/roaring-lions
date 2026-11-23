@@ -24,6 +24,7 @@ import {
 } from './terrain/relief-read';
 import { groundSoil, heightBlendStage, heightBlendTone } from './terrain/height-blend';
 import { HEIGHT_BLEND_BUILT_KEY, HEIGHT_BLEND_KEY } from './terrain/height-blend-record';
+import { antiTileLattice, antiTileOffset, antiTileWeights } from './terrain/anti-tile';
 import { groundBlend, heightBiased, macroDecode, macroFactor, rescaleWeights, roadBands } from './terrain/ground-maths';
 import { NATURE_ATTRIBUTE } from './terrain/decor-mesh';
 import { disturbBendOps, disturbSlotPushOps, DISTURB_MAX } from './terrain/disturb';
@@ -56,6 +57,7 @@ import { RG_TRACK_GEOMETRY_ATTR, RG_WHEEL_GEOMETRY_ATTR, runningGearUniformsOf }
 import { sootOps } from './world-materials';
 import { rimFlavourOf, rimOps, rimUniforms } from './units/rain-rim';
 import { floorOps, woundedUniforms } from './units/wounded-read';
+import { civilianHueOf, civilianHueOps } from './units/civilian-hue';
 import { outlineExpandOps, SILHOUETTE_DEPTH_BIAS_UNIFORM_KEY, SILHOUETTE_EXPAND_ATTRIBUTE, SILHOUETTE_OUTLINE_UNIFORM_KEY, SILHOUETTE_PX_PER_WORLD_UNIT } from './units/silhouette';
 import { zoneHatchOps } from './units/zone-band';
 import { dashOps } from './supply-route-maths';
@@ -79,6 +81,8 @@ export const MATERIAL_MATHS: MaterialMaths = {
   ground: { slots: GROUND_SLOTS, slotUniforms, roadDistanceRangeTiles: ROAD_DISTANCE_RANGE_TILES, roadBands, heightBiased, rescaleWeights, macroDecode, macroFactor, groundBlend,
     // GH-1226 S4: the height blend's stage and the keys of its record and seal.
     heightBlend: { stage: heightBlendStage, recordKey: HEIGHT_BLEND_KEY, builtKey: HEIGHT_BLEND_BUILT_KEY },
+    // SPIKE (`&antitile`): the hex-tiled slot taps' lattice, offsets and weights (`terrain/anti-tile.ts`).
+    antiTile: { lattice: antiTileLattice, offset: antiTileOffset, weights: antiTileWeights },
     // T4: the relief read.
     relief: {
       tilt: reliefTiltOps,
@@ -119,6 +123,7 @@ export const MATERIAL_MATHS: MaterialMaths = {
     soot: { sootOps },
     rim: { rimOps, rimUniforms, rimFlavourOf },
     floor: { floorOps, woundedUniforms },
+    hue: { civilianHueOps, civilianHueOf },
   },
   // GH-943 P3 (T1): every other P3 slot, null until its task fills it.
   // GH-943 P3 (T5): the outline's expansion (rigid and skinned), and the names of its attribute and uniform records.
