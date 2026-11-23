@@ -248,6 +248,18 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: '<id>[:<strength 0-2>] | auto | 0 — the sandbox’s colour grade (GH-943; on by default): dawn, dusk, or auto for the time of day, =0 ungraded; a mission uses its own',
   },
   {
+    name: 'antitile',
+    // SPIKE (terrain realism, 22 Nov 2026). Not a SANDBOX_FLAGS entry: an A/B instrument for the lead, not a Free play extra, so
+    // the picker does not offer it. Sandbox only (`antitile-flag.ts`): a mission never reads it.
+    blurb: 'SPIKE: hex-tile the ground textures so their repeat stops reading as a grid (sandbox only; =0 is off; a mission draws today’s ground)',
+  },
+  {
+    name: 'terrain2',
+    // ON by default on arid and green maps at high and medium (lead ruling 22 Nov 2026, `terrain2-flag.ts`). Not a Free play
+    // extra: `=0` is the A/B switch on any boot; a bare `&terrain2` forces it on in a sandbox only.
+    blurb: '=0 draws today\'s ground: terrain2 (CC0 tiles with height, height-aware blend, soil patches, hex tiling) is on by default on arid and green maps at High and Medium; a bare &terrain2 forces it on in a sandbox',
+  },
+  {
     name: 'fitbuildings',
     // Lead ruling 7 Oct. Not a SANDBOX_FLAGS entry: it works on a mission
     // too, and it is a value flag like `tod`. `building-fit-flag.ts` reads it.
@@ -431,6 +443,9 @@ export function sandboxHelp(ctx: HelpContext): string {
   const engines = KNOWN_PARAMS.find((p) => p.name === 'engines');
   // `side` likewise (GH-1381): a value, on its own line, and the side this boot commands under the map.
   const side = KNOWN_PARAMS.find((p) => p.name === 'side');
+  // SPIKE (22 Nov 2026): `antitile` likewise, so the lead finds the A/B switch in `__lions.help()`.
+  const antitile = KNOWN_PARAMS.find((p) => p.name === 'antitile');
+  const terrain2 = KNOWN_PARAMS.find((p) => p.name === 'terrain2');
   return [
     `sandbox: ${ctx.mapId}`,
     `  side: ${ctx.side ?? 'kdf'}`,
@@ -440,6 +455,8 @@ export function sandboxHelp(ctx: HelpContext): string {
     ...(tod ? [`    &tod=<value>${' '.repeat(Math.max(0, width - 3))}  ${tod.blurb}`] : []),
     ...(engines ? [`    &engines=<a|b>${' '.repeat(Math.max(0, width - 5))}  ${engines.blurb}`] : []),
     ...(side ? [`    &side=<kdf|sarim>${' '.repeat(Math.max(0, width - 8))}  ${side.blurb}`] : []),
+    ...(antitile ? [`    &antitile${' '.repeat(Math.max(0, width - 8))}  ${antitile.blurb}`] : []),
+    ...(terrain2 ? [`    &terrain2${' '.repeat(Math.max(0, width - 8))}  ${terrain2.blurb}`] : []),
     `  maps: ${ctx.mapIds.join(', ')}`,
     `  console: __lions.help() · step(n) · goto(marker) · units() · sel([id]) · cursorKey() · voiceLog() · engines() · contentDigest()`,
   ].join('\n');
