@@ -217,7 +217,8 @@ export async function feedbackDetail(env: Env, id: number, origin: string) {
   const r = await getRow(env.DB, id);
   if (!r) return null;
   const context = parseContext(r.context);
-  const issue: IssueLink = buildIssueLink(
+  // GH-1417 S3: a report holds the other player's chat lines, and the repository is public: it is never turned into an issue link.
+  const issue: IssueLink = r.category === 'report' ? { url: '', title: '', body: '', truncated: false } : buildIssueLink(
     {
       id: r.id, category: r.category, rating: r.rating, text: r.text, mission: r.mission, tick: r.tick, build: r.build,
       commit: r.commit, context, hasReplay: r.replay_bytes !== null, tester: r.tester, contact: r.contact, player: r.player, session: r.session,
@@ -284,6 +285,7 @@ export async function applyFeedbackAction(env: Env, id: number, body: Record<str
   let to: FeedbackStatus;
   let issue = r.issue;
   if (action === 'issue' || action === 'file') {
+    if (r.category === 'report') return { ok: false, code: 409, error: 'a report is never filed as a GitHub issue' };
     const n = body.issue;
     if (action === 'issue' || n !== undefined) {
       if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > ISSUE_MAX) return { ok: false, code: 400, error: 'issue' };
@@ -397,7 +399,7 @@ export async function handleFeedbackApi(req: Request, env: Env, url: URL, now: n
 
 /** Retention (spec §7, D15; GH-1410): 180 days after receipt the picture, the replay,
  *  the contact and the ids that tie the note to a person (player, session, tester) go;
- *  the note and context stay.
+ *  the note and context stay. A report of a player's chat is the exception: the whole row goes.
  *  Run daily by the Cron Trigger in wrangler.jsonc. Returns rows purged. */
 export { RETENTION_MS } from './retention';
 /** Notes a slice, and slices a run: still 1,000 notes a day, twice the 500 a day feedback ingest admits (`feedback-ingest.ts`). */
@@ -405,24 +407,37 @@ export const PURGE_EXPIRED_SLICE = 500;
 export const PURGE_EXPIRED_BATCHES = 2;
 /** One slice is ONE `batch()` of `PURGE_EXPIRED_STATEMENTS` statements. The platform counts a batch as one D1 query; GH-1432 meters
  *  the Free plan's 50 per invocation PER STATEMENT on purpose, as a stricter budget (see `account/sweep.ts`), so a run costs at most
- *  `maxBatches` times three: a few big slices, never many small ones.
+ *  `maxBatches` times three, plus `PURGE_REPORT_STATEMENTS`: a few big slices, never many small ones.
  *  Every statement names the same oldest-first slice of expired rows, and the batch is one transaction: the attachments go first
  *  while the note still matches the slice, the note's own columns last, and that last statement's change count is the slice size. */
 export const PURGE_EXPIRED_STATEMENTS = 3;
+/** GH-1417 S3: a REPORT of another player's chat holds that player's words and, for a member, their public id in its CONTEXT, which
+ *  the slices keep for an ordinary note. The privacy page says a report is deleted at 180 days, so the WHOLE row goes: ONE statement a
+ *  run, riding the first slice's batch (no extra call), whose limit is the run's whole allowance (`batch` times `maxBatches`, the 1,000
+ *  a day the slices clear). One a run and not one a slice, because the GH-1432 per-statement budget has no room for two. */
+export const PURGE_REPORT_STATEMENTS = 1;
 export async function purgeExpired(env: Env, now: number, batch = PURGE_EXPIRED_SLICE, maxBatches = PURGE_EXPIRED_BATCHES): Promise<number> {
   let purged = 0;
-  const slice = `SELECT id FROM feedback WHERE received_at < ?1
+  const slice = `SELECT id FROM feedback WHERE received_at < ?1 AND category <> 'report'
        AND (shot_bytes IS NOT NULL OR replay_bytes IS NOT NULL OR contact IS NOT NULL
             OR player IS NOT NULL OR session IS NOT NULL OR tester IS NOT NULL) ORDER BY id LIMIT ?2`;
+  // D1's batch result carries `meta.changes`; the node:sqlite test double's `run()` result carries `changes`.
+  const changes = (r: unknown): number => {
+    const x = r as { meta?: { changes?: number }; changes?: number | bigint } | undefined;
+    return Number(x?.meta?.changes ?? x?.changes ?? 0);
+  };
   for (let i = 0; i < maxBatches; i++) {
+    const reports = i === 0
+      ? [env.DB.prepare(`DELETE FROM feedback WHERE id IN (SELECT id FROM feedback WHERE category = 'report' AND received_at < ?1 ORDER BY id LIMIT ?2)`).bind(now - RETENTION_MS, batch * maxBatches)]
+      : [];
     const out = await env.DB.batch([
+      ...reports,
       env.DB.prepare(`DELETE FROM feedback_picture WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
       env.DB.prepare(`DELETE FROM feedback_replay WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
       env.DB.prepare(`UPDATE feedback SET shot_bytes = NULL, replay_bytes = NULL, contact = NULL, player = NULL, session = NULL, tester = NULL WHERE id IN (${slice})`).bind(now - RETENTION_MS, batch),
     ]);
-    // D1's batch result carries `meta.changes`; the node:sqlite test double's `run()` result carries `changes`.
-    const last = out[2] as { meta?: { changes?: number }; changes?: number | bigint } | undefined;
-    const n = Number(last?.meta?.changes ?? last?.changes ?? 0);
+    if (reports.length > 0) purged += changes(out[0]);
+    const n = changes(out[out.length - 1]);
     purged += n;
     if (n < batch) break;
   }
