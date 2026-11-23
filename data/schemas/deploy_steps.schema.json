@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roaringlions.dev/schemas/deploy_steps.schema.json",
+  "title": "Pending production deploy steps",
+  "description": "data/release/deploy-steps.json: the steps a person must do in PRODUCTION around the next promotion (a D1 migration, a flag, a secret), which no workflow does for them. tools/ci/promotion-pr.mjs reads the file from dev and renders each step as an unchecked box at the TOP of the dev to main promotion PR, above everything else, so it cannot be missed. A step stays until it has been done in production: then the lead or the steward deletes its entry in the next dev PR after that promotion. An empty list renders nothing. Guide: docs/agent-notes/main-green.md, \"Production deploy steps\".",
+  "type": "object",
+  "required": ["steps"],
+  "additionalProperties": false,
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "issue", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "A stable kebab-case id, so the entry can be named when it is removed."
+          },
+          "issue": {
+            "type": "string",
+            "pattern": "^GH-[1-9][0-9]*$",
+            "description": "The issue the step belongs to, in the house spelling GH-NNN."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^\\S(.*\\S)?$",
+            "not": { "pattern": "#[0-9]" },
+            "description": "One line of Markdown: what to do, in order. No line break, and never a hash followed by a digit (the promotion body refuses one; write GH-NNN or PR NNN)."
+          }
+        }
+      }
+    }
+  }
+}
