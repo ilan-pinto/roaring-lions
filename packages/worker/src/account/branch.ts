@@ -18,7 +18,7 @@
  * GH-1680 C5: while `flags.credits` is open and the member has a `brigade_state` row, the account half is the ROW (laid over the
  * stored brigade, `projectCredits`), and it is written through `creditWrite`: a Switch with no journal row, a Return with one
  * `refund` row of the credits paid back. The campaign's brigade is the row's projection in the same batch (the rollback mirror).
- * Closed, or with no row, it is as before. These routes stay unregistered while `BRANCHES_OPEN` is false (C9 opens them).
+ * Closed, or with no row, it is as before. These routes stay unregistered while the branch switch (`@lions/data/branches-open`) is closed (C9 opens them).
  */
 import { campaignViewOf, campaignWrite, mirrorBrigade, readCampaign, storedBrigade } from './campaign';
 import { emptyAccount, projectCredits, returnLegacy, shippedBranched, switchLegacy, type CampaignBody } from '@lions/economy';
