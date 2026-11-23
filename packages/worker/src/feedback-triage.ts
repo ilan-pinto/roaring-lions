@@ -410,35 +410,46 @@ export const PURGE_EXPIRED_BATCHES = 2;
  *  the Free plan's 50 per invocation PER STATEMENT on purpose, as a stricter budget (see `account/sweep.ts`), so a run costs at most
  *  `maxBatches` times three: a few big slices, never many small ones.
  *  Every statement names the same oldest-first slice of expired rows, and the batch is one transaction: the attachments go first
- *  while the note still matches the slice, the note's own columns last, and that last statement's change count is the slice size. */
+ *  while the note still matches the slice, the note's own columns last, and that last statement's change count is the slice size
+ *  (plus the privacy requests it trims, GH-1417 L1). */
+/** GH-1417 L1: the four request types the /privacy/request form writes as a request's first line. */
 const TYPES = "'Request: access','Request: export','Request: deletion','Request: correction'";
+/** A privacy request's first line, kept when it is one of the four types; anything else becomes 'Request'. */
+const FIRST_LINE = 'substr(text, 1, instr(text || char(10), char(10)) - 1)';
 export const PURGE_EXPIRED_STATEMENTS = 3;
 export async function purgeExpired(env: Env, now: number, batch = PURGE_EXPIRED_SLICE, maxBatches = PURGE_EXPIRED_BATCHES): Promise<number> {
   let purged = 0;
   const slice = `SELECT id FROM feedback WHERE received_at < ?1
        AND (shot_bytes IS NOT NULL OR replay_bytes IS NOT NULL OR contact IS NOT NULL
             OR player IS NOT NULL OR session IS NOT NULL OR tester IS NOT NULL) ORDER BY id LIMIT ?2`;
+  // GH-1417 L1, folded into the third statement (lead 23 Nov, option (a)): no statement is added to the batch. `s` is the slice
+  // above, unchanged; `t` is the privacy trim's own oldest-first slice, chosen as if the slice's update had already run (a row of
+  // `s` has lost its contact by then, so its contact does not select it), and a row already trimmed (contact and note gone, text
+  // one of the four types or 'Request') never matches again. A row outside `t` keeps its note and text, and a row outside `s` keeps
+  // its byte counts, so a note that is not a privacy request is updated exactly as before.
+  const update = `WITH s AS (${slice}),
+       t AS (SELECT id FROM feedback WHERE category = 'privacy' AND received_at < ?1
+         AND ((contact IS NOT NULL AND id NOT IN (SELECT id FROM s)) OR note IS NOT NULL OR text NOT IN (${TYPES}, 'Request'))
+         ORDER BY id LIMIT ?2)
+     UPDATE feedback SET
+       shot_bytes = CASE WHEN id IN (SELECT id FROM s) THEN NULL ELSE shot_bytes END,
+       replay_bytes = CASE WHEN id IN (SELECT id FROM s) THEN NULL ELSE replay_bytes END,
+       contact = NULL, player = NULL, session = NULL, tester = NULL,
+       note = CASE WHEN id IN (SELECT id FROM t) THEN NULL ELSE note END,
+       text = CASE WHEN id IN (SELECT id FROM t) THEN (CASE WHEN ${FIRST_LINE} IN (${TYPES}) THEN ${FIRST_LINE} ELSE 'Request' END) ELSE text END
+     WHERE id IN (SELECT id FROM s) OR id IN (SELECT id FROM t)`;
   for (let i = 0; i < maxBatches; i++) {
     const out = await env.DB.batch([
       env.DB.prepare(`DELETE FROM feedback_picture WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
       env.DB.prepare(`DELETE FROM feedback_replay WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
-      env.DB.prepare(`UPDATE feedback SET shot_bytes = NULL, replay_bytes = NULL, contact = NULL, player = NULL, session = NULL, tester = NULL WHERE id IN (${slice})`).bind(now - RETENTION_MS, batch),
-      // GH-1417 L1: a privacy request is trimmed to its type ("Request: deletion"); the rest of the text and the lead's note go. Same batch, so a quiet day costs no extra query.
-      // A first line that is not one of the four types is replaced, never kept. Rows already trimmed do not match.
-      env.DB.prepare(
-        `UPDATE feedback SET contact = NULL, note = NULL, player = NULL, session = NULL, tester = NULL,
-           text = CASE WHEN substr(text, 1, instr(text || char(10), char(10)) - 1) IN (${TYPES}) THEN substr(text, 1, instr(text || char(10), char(10)) - 1) ELSE 'Request' END
-         WHERE id IN (SELECT id FROM feedback WHERE category = 'privacy' AND received_at < ?1
-           AND (contact IS NOT NULL OR note IS NOT NULL OR text NOT IN (${TYPES})) ORDER BY id LIMIT ?2)`
-      ).bind(now - RETENTION_MS, batch),
+      env.DB.prepare(update).bind(now - RETENTION_MS, batch),
     ]);
     // D1's batch result carries `meta.changes`; the node:sqlite test double's `run()` result carries `changes`.
+    // It counts the slice and the trimmed privacy rows together (a row in both once); with no privacy row it is the slice size.
     const last = out[2] as { meta?: { changes?: number }; changes?: number | bigint } | undefined;
     const n = Number(last?.meta?.changes ?? last?.changes ?? 0);
-    const t = out[3] as { meta?: { changes?: number }; changes?: number | bigint } | undefined;
-    const nt = Number(t?.meta?.changes ?? t?.changes ?? 0);
-    purged += n + nt;
-    if (n < batch && nt < batch) break;
+    purged += n;
+    if (n < batch) break;
   }
   return purged;
 }

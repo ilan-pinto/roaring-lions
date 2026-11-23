@@ -128,22 +128,52 @@ describe('privacy requests have their own daily bucket (L3)', () => {
 });
 
 describe('the 180-day purge trims a privacy request to its type (L1)', () => {
-  it('keeps "Request: deletion" and nothing else; leaves a fresh one and an ordinary note alone', async () => {
+  const DAY_MS = 86_400_000;
+  const seed = () => {
     const h = setup();
-    const old = NOW - 181 * 86_400_000;
+    const old = NOW - 181 * DAY_MS;
+    const young = NOW - 179 * DAY_MS;
     const ins = h.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, contact, note, context, updated_at) VALUES (?, ?, '0.0.0', ?, ?, ?, 'dana on Discord', 'called her', '{}', ?)`);
     ins.run(old, old, 'privacy', 'privacy', 'Request: deletion\nAccount: Dana #1234\n\nPlease delete me.', old);
     ins.run(old, old, 'privacy', 'privacy', 'my own free text with a name', old);
     ins.run(NOW - 1000, NOW - 1000, 'privacy', 'privacy', 'Request: access\nAccount: Dana', NOW);
     ins.run(old, old, 'menu', 'idea', 'more tanks', old);
+    ins.run(young, young, 'privacy', 'privacy', 'Request: export\nAccount: Noa\n\nMy file, please.', young);
+    // An ordinary note whose text LOOKS like a request: the trim never reads it, only the ordinary purge does.
+    ins.run(old, old, 'menu', 'idea', 'Request: deletion\nof the old map', old);
+    return h;
+  };
+  const rows = (h: ReturnType<typeof setup>) => h.db.raw.prepare('SELECT id, text, contact, note FROM feedback ORDER BY id').all();
+  const TRIMMED = [
+    { id: 1, text: 'Request: deletion', contact: null, note: null },
+    { id: 2, text: 'Request', contact: null, note: null },
+    { id: 3, text: 'Request: access\nAccount: Dana', contact: 'dana on Discord', note: 'called her' },
+    { id: 4, text: 'more tanks', contact: null, note: 'called her' },
+    { id: 5, text: 'Request: export\nAccount: Noa\n\nMy file, please.', contact: 'dana on Discord', note: 'called her' },
+    { id: 6, text: 'Request: deletion\nof the old map', contact: null, note: 'called her' },
+  ];
+
+  it('keeps "Request: deletion" and nothing else at 181 days; leaves one at 179 days, a fresh one and an ordinary note alone', async () => {
+    const h = seed();
+    // Rows 1 and 2 (trimmed), 4 and 6 (the ordinary purge): four rows, counted by the ONE update the batch already ran.
+    expect(await purgeExpired(h.env, NOW)).toBe(4);
+    expect(rows(h)).toEqual(TRIMMED);
+  });
+
+  it('is idempotent: a second run matches no row and changes nothing, the "Request" fallback included', async () => {
+    const h = seed();
     await purgeExpired(h.env, NOW);
-    const rows = h.db.raw.prepare('SELECT id, text, contact, note FROM feedback ORDER BY id').all();
-    expect(rows).toEqual([
-      { id: 1, text: 'Request: deletion', contact: null, note: null },
-      { id: 2, text: 'Request', contact: null, note: null },
-      { id: 3, text: 'Request: access\nAccount: Dana', contact: 'dana on Discord', note: 'called her' },
-      { id: 4, text: 'more tanks', contact: null, note: 'called her' },
-    ]);
+    expect(await purgeExpired(h.env, NOW)).toBe(0);
+    expect(rows(h)).toEqual(TRIMMED);
+  });
+
+  it('rides inside the purge batch: still three statements in one batch (lead 23 Nov, option (a))', async () => {
+    const h = seed();
+    const sizes: number[] = [];
+    const DB = { ...h.db, batch: (ss: Parameters<typeof h.db.batch>[0]) => { sizes.push(ss.length); return h.db.batch(ss); } };
+    await purgeExpired({ ...h.env, DB }, NOW);
+    expect(sizes).toEqual([3]);
+    expect(rows(h)).toEqual(TRIMMED);
   });
 });
 
