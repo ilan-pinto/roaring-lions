@@ -378,6 +378,7 @@ describe('the launch URL', () => {
       kit: true,
       works: false,
       soft: false,
+      gate: false,
     });
     expect(unknownParams(params)).toEqual([]);
   });

@@ -1802,6 +1802,7 @@
   "hud.works.cancel": "Bau abbrechen (Erstattung {n})",
   "hud.works.progress": "{n}% gebaut",
   "freePlay.option.soft": "Weicher Rauch: Schwaden verblassen, wo sie auf den Boden treffen",
+  "freePlay.option.gate": "Zwei Lagertore: eines in x-, eines in y-Richtung, um ihr Aufschwingen und ihr Wrack zu sehen",
   "freePlay.works.on": "Feldbefestigungen sind aktiv: ein Pioniertrupp und die Logistik, um Außenposten, Hilfsposten, Sanitätsstationen, Werkstätten, Aufklärungszentren und vorgeschobene Lager zu bauen",
   "freePlay.side.kdfOnly": "Ausgegraute Optionen gelten nur für die KDF-Seite",
   "dock.note.locked": "<b>{name}</b> ist gesperrt — {reason}",
