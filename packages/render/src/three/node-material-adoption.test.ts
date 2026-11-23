@@ -35,6 +35,7 @@ import { TEAM_MASK_PROGRAM_KEY } from './units/team-mask';
 import { RG_PROGRAM_KEY } from './units/running-gear-material';
 import { RAIN_RIM_PROGRAM_KEY } from './units/rain-rim';
 import { WOUNDED_FLOOR_PROGRAM_KEY } from './units/wounded-read';
+import { CIVILIAN_HUE_PROGRAM_KEY } from './units/civilian-hue';
 import { SOOT_PROGRAM_KEY } from './world-materials';
 
 const DECAL_PALETTE = {
@@ -105,9 +106,9 @@ function hooked(segments: readonly string[], ctor: new () => THREE.Material = TH
 }
 
 describe('the unit, outline, banner and backdrop recognisers', () => {
-  it('UNIT_HOOK_SEGMENTS is exactly the five ported legacy hook constants plus the sun glint (GH-1361)', () => {
+  it('UNIT_HOOK_SEGMENTS is exactly the five ported legacy hook constants plus the sun glint (GH-1361) and the civilian hue (GH-1438)', () => {
     expect([...UNIT_HOOK_SEGMENTS].sort()).toEqual(
-      [TEAM_MASK_PROGRAM_KEY, RG_PROGRAM_KEY, RAIN_RIM_PROGRAM_KEY, WOUNDED_FLOOR_PROGRAM_KEY, SOOT_PROGRAM_KEY, SUN_GLINT_PROGRAM_KEY].sort()
+      [TEAM_MASK_PROGRAM_KEY, RG_PROGRAM_KEY, RAIN_RIM_PROGRAM_KEY, WOUNDED_FLOOR_PROGRAM_KEY, SOOT_PROGRAM_KEY, SUN_GLINT_PROGRAM_KEY, CIVILIAN_HUE_PROGRAM_KEY].sort()
     );
   });
   it('a hook chain of unit segments is unit; a mixed chain, or no segment, is nothing', () => {

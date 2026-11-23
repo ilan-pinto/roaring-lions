@@ -1,6 +1,6 @@
 /**
  * The D1 query meter, for tests only (moved here from `cron-budget.test.ts`, GH-1432, so the claim route's budget test,
- * GH-1680 C6, meters the same way). It wraps a `D1Like` and counts, per invocation:
+ * `account/claim-budget.test.ts`, meters the same way). It wraps a `D1Like` and counts, per invocation:
  *   - `n`: a query per `run`/`all`/`first` and one per STATEMENT of a `batch` (the batch's statements are unwrapped so they
  *     are not counted twice). This repository's conservative policy for the cron (`cron-budget.test.ts`).
  *   - `calls`: a batch as ONE query, the platform's own count (Cloudflare's D1 limits page, "Queries per Worker invocation").
