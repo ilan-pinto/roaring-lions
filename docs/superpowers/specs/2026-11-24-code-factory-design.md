@@ -1,7 +1,7 @@
 # The code factory: from a ticket to `dev` with no idle hands (design)
 
 Status: **DRAFT for the lead.** Nothing in this document is built. Every proposal is report-only until the lead rules
-on it (§8).
+on it (§10).
 Written 24 Nov 2026 from `origin/dev` `d379278`. Sources: the PM session's account of the process (24 Nov, quoted in
 §1), `CLAUDE.md`, `docs/HANDOVER.md`, `docs/agent-notes/main-green.md`, `.claude/agents/*`, `.github/workflows/*`, and
 the last 30 PRs and 40 open issues on GitHub.
@@ -116,18 +116,87 @@ issue comments. Three other stores sit alongside them. The PM's ledger and queue
 
 ## 3. The factory: stations and the conveyor
 
-```
- ┌──────────┐  ┌─────────┐  ┌────────┐  ┌──────────┐  ┌────────┐  ┌────────┐  ┌──────────┐  ┌───────┐  ┌───────────┐
- │S1 intake │→ │S2 design│→ │S3 rule │→ │S4 build  │→ │S5 local│→ │S6 review│→│S7 train  │→ │S8 bless│→│S9 promote │
- │ issue    │  │ spec +  │  │ lead,  │  │ worktree │  │ verify │  │ fresh   │  │ combined │  │ 3-run │  │ weekly,   │
- │ form     │  │ budgets │  │ batched│  │ per slice│  │ by path│  │ reviewer│  │ CI, merge│  │ ident.│  │ lead only │
- └──────────┘  └─────────┘  └────────┘  └──────────┘  └────────┘  └────────┘  └──────────┘  └───────┘  └───────────┘
-        ▲                                                                                                   
-        └──────────────── S0 control: state on GitHub, WIP limits, pacing governor, metrics ─────────────────┘
+### 3.0 The suggested flow
+
+```mermaid
+flowchart LR
+    classDef lead fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef gate fill:#fee2e2,stroke:#b91c1c,color:#1f2937
+    classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#1f2937
+    classDef obs fill:#dcfce7,stroke:#15803d,color:#1f2937
+
+    subgraph IN["Intake and design"]
+        S1["S1 Intake<br/>issue form, risk class<br/>(Haiku triage)"]
+        S2["S2 Design<br/>spec + plan<br/>§B budgets, §G gates, touch sets<br/>(Plan / Opus)"]
+        S2c{"spec checker<br/>§0 §B §G present?"}
+        S3(["S3 Lead ruling<br/>one batched card a day"])
+    end
+
+    subgraph BUILD["Parallel build (§6)"]
+        SCH["Scheduler<br/>conflict graph over touch sets<br/>hot-file locks, WIP cap"]
+        B1["Builder 1<br/>own worktree / session"]
+        B2["Builder 2<br/>own worktree / session"]
+        B3["Builder N<br/>own worktree / session"]
+        S5{"S5 factory:verify<br/>gates by path<br/>falsification trailer"}
+    end
+
+    subgraph SHIP["Review and integration"]
+        S6["S6 Review<br/>fresh reviewer by risk class<br/>max 2 fixer rounds"]
+        S7["S7 Merge train<br/>one CI run for N PRs<br/>bisect on red"]
+        CI{"CI ci.yml<br/>~1.5 h"}
+        S8{"S8 Bless station<br/>3 runs bit-identical<br/>region attribution"}
+        DEV[("dev")]
+        S9(["S9 Promotion<br/>weekly, lead merges"])
+        MAIN[("main / production")]
+    end
+
+    subgraph OVER["Overseers (§7)"]
+        DO["devops-engineer<br/>CI/CD health, flakes,<br/>critical path, proposals"]
+        PO["factory-auditor<br/>token economy,<br/>automate recurring work"]
+    end
+
+    subgraph OBS["Observability (§8)"]
+        EV[("receipts + label timeline<br/>+ Actions API + sessions")]
+        DASH["factory dashboard<br/>SLOs and alerts"]
+    end
+
+    S1 --> S2 --> S2c
+    S2c -- "missing" --> S2
+    S2c -- "ok" --> S3
+    S3 -- "ruled: slices filed" --> SCH
+    SCH --> B1 & B2 & B3
+    B1 & B2 & B3 --> S5
+    S5 -- "red" --> SCH
+    S5 -- "green + receipt" --> S6
+    S6 -- "finding" --> SCH
+    S6 -- "approved" --> S7 --> CI
+    CI -- "red: bisect, culprit back" --> SCH
+    CI -- "frame moved" --> S8
+    S8 -- "bimodal: bug ticket" --> S1
+    S8 -- "lead looked at crops" --> DEV
+    CI -- "green" --> DEV
+    DEV --> S9 --> MAIN
+
+    S1 & S5 & S6 & S7 & CI & S8 -. "events" .-> EV
+    EV --> DASH
+    DASH -. "SLO breach" .-> DO
+    DASH -. "weekly token report" .-> PO
+    DO -. "CI change proposal (issue)" .-> S1
+    PO -. "automation proposal (issue)" .-> S1
+
+    class S3,S9 lead
+    class S2c,S5,CI,S8 gate
+    class S1,S2,SCH,B1,B2,B3,S6,S7,DO,PO agent
+    class EV,DASH obs
 ```
 
+Yellow is the lead's, red is a gate, blue is an agent, green is observability. The two overseers never merge or
+change anything themselves: each change they propose enters at S1 as an ordinary issue and runs the same line.
+
+### 3.1 Stations
+
 Each station has one input, one output, a gate and an owner. A work item is **one GitHub issue**, and its position on
-the line is **one label** from the `factory:` set (§4). No station reads anything but GitHub and the repo. That rule
+the line is **one label** from the `factory:` set (§4). Its trace through the factory is that label's timeline (§8). No station reads anything but GitHub and the repo. That rule
 is what lets a cloud worker pick up a slice without the Mac being awake.
 
 ### S0 Control (cross-cutting): owned by the PM
@@ -141,8 +210,8 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
   the usage so far, and prints `ahead`, `on pace` or `behind` against a straight line to the reset. The cloud keepalive
   refuses to brief a new Opus task while the reading is `ahead` by more than N points (N is the lead's number,
   default 5). This is arithmetic, not judgement, so it can run on a schedule.
-- **Metrics** (§6) are written once a day to an issue comment on a pinned "factory board" issue, and the plan artifact
-  reads from there.
+- **Metrics** (§8) are written once a day to the factory dashboard and a pinned "factory board" issue, and the plan
+  artifact reads from there.
 
 ### S1 Intake: owned by the PM (triage), with a Haiku triage agent
 
@@ -161,6 +230,7 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
 | R4 sim | `packages/sim/**`, `tuning.ts` | `sim-guard` reviews (Opus); `test:determinism`; the golden hash updated in the same commit with a reason |
 | R5 server/money | `packages/worker/**`, `packages/economy/**`, migrations | Opus security review; budget pre-flight (D1 queries); deploy step in `deploy-steps.json` |
 | R6 art | `art/**`, GLBs | Mac station only; `validate:meshes`; numbers approved by the lead before any render or Meshy call |
+| R7 CI/factory | `.github/workflows/**`, `tools/ci/**`, `tools/factory/**` | `devops-engineer` reviews; the change's own CI run is the witness; a gate change carries its falsification |
 
 ### S2 Design: owned by `Plan` (Opus), or the campaign chain for R3
 
@@ -170,7 +240,8 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
     the 50 ms tick at 300 units, draw calls (+7 for the swarm and beam), texture memory per class, the CI job timeouts
     (130/140 min). A budget meter that exists (`perf:memory`, `perf:load`, the cron budgets in `gates`) is RUN here and
     its output pasted, not cited.
-  - **§G Gate map.** For each task, the gates it must pass, generated from the paths it will touch (S5's table), so
+  - **§G Gate map and touch sets.** For each task: the files it will create or edit (its **touch set**), and the gates
+    those paths require (S5's table). The scheduler (§6) uses the touch sets to decide what can build in parallel, and
     the build agent knows before it starts that it will need `test:determinism` or a bless.
 - **Gate:** a Sonnet "spec checker" confirms that §0 (the spec checked against the code), §B and §G exist and cite
   real files. It is mechanical, so it is cheap.
@@ -186,6 +257,8 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
 - **Output:** `factory:ruled` → the PM cuts the plan into slices, one issue each, labelled `factory:ready-to-build`.
 
 ### S4 Build: owned by the lane's cloud worker, or the Mac station for R6
+
+S4 runs in parallel wherever the touch sets allow it. §6 describes how the work is split and scheduled.
 
 - **One worktree, one branch, one slice** (P6): `git worktree add ../wt-<issue> -b claude/gh<issue>-<slug> origin/dev`.
   Commits by pathspec. The worktree is removed after merge. Nothing is ever built in the shared tree.
@@ -264,7 +337,7 @@ P2 makes a bless the most dangerous step in the line. Three rules, all mechanica
 ### S9 Promotion: unchanged
 
 The weekly `promotion-pr` workflow, the deploy-steps checklist, the main-green rule, and the lead's merge and deploy.
-The factory only adds one line to the body: the week's §6 metrics.
+The factory only adds one line to the body: the week's §8 metrics.
 
 ---
 
@@ -298,35 +371,214 @@ side states: factory:blocked (names its blocker in a comment), factory:parked (e
 | S6 review | the steward's reviewer sub-agent | by risk class | cloud |
 | S6 steward, S7 train, S8 bless | RL worker (the steward) | Sonnet; Opus for a bimodal diagnosis | cloud |
 | S9 promotion | the lead | — | — |
+| CI/CD oversight (§7.1) | `devops-engineer` (new agent) | Sonnet; Opus for a root cause | cloud, scheduled and on alert |
+| Process and token audit (§7.2) | `factory-auditor` (new agent) | Sonnet, with Haiku for the counting | cloud, weekly after the usage reset |
 
 The lane workers keep their lanes (§1.2). The change is that each pulls its next slice by query instead of waiting
 for a brief, and a brief becomes only "start pulling".
 
 ---
 
-## 6. Measuring the factory
+## 6. Parallel build
 
-Written daily by the metrics task to the factory board issue. Each one is computed from the GitHub API, with an
-explicit filter written next to it:
+Yes, the build can run in parallel, and it should. Today a plan's tasks run one after another inside one session.
+For example, the accounts A3 plan is 11 tasks in 4 waves, estimated at about 5 agent-days. Its tasks are already
+grouped in waves, and the tasks inside a wave mostly touch different files. Nothing in the repo forbids parallel
+builds. What makes them unsafe today is the **shared working tree** (P6) and **hot files** that every slice edits.
 
-| Metric | Definition | Today (to measure) |
-|---|---|---|
-| Lead time | issue `factory:ruled` → PR merged into `dev` | — |
-| Green-to-merge wait | last required check green → merged (P3) | 2–10 h reported |
-| CI hours per merged PR | sum of `ci.yml` run minutes ÷ PRs merged (P1) | ~1.5 h+ |
-| Review rework rate | PRs with ≥1 fixer round ÷ PRs reviewed | — |
-| Lead queue | open items in `factory:awaiting-ruling` (P5) | 13 of 17 at peak |
-| Bimodal scenarios | bless refusals for disagreeing runs (P2) | 3 this month |
-| Main red share | `tools/src/ci/main-red-share.ts --days=7` (target < 3%) | exists |
-| Budget surprises | PRs that raised a hard budget after design (P4) | 3+ this month |
-| Pace | governor reading at the daily stamp (P7) | — |
+### 6.1 Two levels of parallelism
 
-Each metric's first commit shows it reading a known value: run it against last week's PRs and compare it with a hand
-count of three of them.
+| Level | Unit | Runs on | Isolation | Cap |
+|---|---|---|---|---|
+| **Across lanes** | a slice (one issue, one PR) | an ephemeral cloud builder session per slice (`create_session` from `origin/dev`), or a lane worker | its own container and clone, so it cannot race on the git index | the pacing governor's WIP number, default 4 builders |
+| **Inside a slice** | a plan task in the current wave | sub-agents of the slice's builder (the Agent tool with `isolation: worktree`, or a `Workflow` fan-out when the lead has opted into one) | one git worktree per task | 3 on the Mac (today's rule), 4 in a cloud builder |
+
+The slice's builder integrates its own tasks. It merges each task branch into the slice branch in wave order, runs
+`factory:verify` once on the result, and opens **one** PR. CI cost stays one run per slice, and the merge train (S7)
+then shares that run across slices.
+
+```mermaid
+flowchart TB
+    P["Plan with waves<br/>each task declares a touch set"] --> G["Scheduler builds a conflict graph<br/>edge = shared file or shared lock"]
+    G --> W1["Wave 1"]
+    W1 --> T1["Task A<br/>worktree A"] & T2["Task B<br/>worktree B"] & T3["Task C<br/>worktree C"]
+    T1 & T2 & T3 --> I1{"integrate wave 1<br/>merge in order, run verify"}
+    I1 -- "conflict / red" --> R["re-run the one task<br/>on the integrated branch"]
+    R --> I1
+    I1 -- "green" --> W2["Wave 2 (depends on wave 1)"]
+    W2 --> T4["Task D"] & T5["Task E (holds lock: en.json)"]
+    T4 & T5 --> I2{"integrate wave 2"}
+    I2 --> PR["one PR per slice, then S6 review, then S7 train"]
+```
+
+### 6.2 The scheduler's rules
+
+1. **Touch sets come from the plan** (§G). Two tasks may run at the same time only if their touch sets are disjoint and
+   neither one holds a lock the other needs.
+2. **Hot files take a lock.** This list is measured, not guessed. These were the most-edited paths on `dev`,
+   1 to 24 Nov 2026 (229 non-merge commits):
+
+   | File | Commits | Treatment |
+   |---|---|---|
+   | `packages/app/src/main.ts` | 35 | lock; one slice at a time edits it |
+   | `docs/agent-notes/shell-and-ui.md` | 31 | append-only section per slice; merge the sections at integration |
+   | `packages/app/src/i18n/en.json` | 28 | lock, plus a sorted-keys check so that two additions merge cleanly |
+   | `data/release-notes/next.json` | 23 | **fragments**: each PR writes `data/release-notes/next.d/<issue>.json`, folded at promotion (a schema change, for the lead) |
+   | `tools/validate_data.mjs` | 21 | lock |
+   | `package.json` | 18 | lock (scripts) |
+   | `.github/workflows/ci.yml` | 16 | owned by `devops-engineer` (§7.1); R7 only |
+   | `packages/render/src/three/ThreeRenderer.ts` | 11 | lock (already a protocol: "one lane at a time") |
+   | `packages/sim/src/determinism.test.ts` golden hash | — | lock: **one hash move per train**, since two moves cannot be told apart |
+
+   A lock is an issue label, `lock:<name>`, on the slice that holds it, so any station can see it with a query.
+3. **Tests in parallel with code.** For combat maths and the other TDD paths, one sub-agent writes the failing tests
+   from the spec while another writes the implementation. The integrator runs the tests against the implementation, and
+   it checks that each test goes red against the unmodified `origin/dev`. That is the falsification rule, met for free.
+4. **Review overlaps the build.** S6 reviews wave 1's integrated diff while wave 2 builds. Findings arrive while the
+   builder's context is still warm.
+5. **The Mac stays serial where the hardware is serial.** Metal checks, Blender and Meshy run one at a time. The
+   scheduler queues R6 work on the Mac and never offers it to a cloud builder.
+
+### 6.3 What it buys, and what it costs
+
+- **Wall clock** for a slice goes from the sum of its tasks to the sum of each wave's longest task. For a 4-wave plan
+  with 2 to 4 tasks per wave, that is roughly a 2x to 3x shorter build. The real figure goes on the dashboard (§8),
+  measured on the first three plans run this way. It is not promised here.
+- **Tokens go up a little.** Each parallel builder loads its own context, and `CLAUDE.md` alone is 62.5 KB (about 15
+  to 16k tokens) for every session and every sub-agent. The `factory-auditor` (§7.2) watches tokens per merged PR,
+  and the governor lowers the WIP cap when pace runs ahead.
+- **CI does not go up.** It is still one run per slice, and the merge train shares runs across slices.
 
 ---
 
-## 7. Roll-out: each phase is one PR into `dev`, and each is useful alone
+## 7. Two new agents: the overseers
+
+Both are `.claude/agents/*.md` definitions in the existing format (name, description, tools, model). Both are
+**report-and-propose only**: they open an S1 issue (risk class R7) with the evidence and a recommended change. They
+never merge. They never touch production, secrets, `wrangler` or a threshold. They never edit `CLAUDE.md`, which
+stays the lead's.
+
+### 7.1 `devops-engineer`: CI/CD oversight
+
+**Why:** four of the ten pain points (P1, P2, P3, P8) are CI/CD problems. `ci.yml` was the sixth most-edited file this
+month (16 commits), and nobody owns it. The `gates` and `visual` jobs run against 130- and 140-minute timeouts.
+
+| Trigger | What it does |
+|---|---|
+| Daily, and on any red `ci` run on `dev` or `main` | Root-causes the red: a flake, a real break, the runner, a cache miss or a quota. It posts the cause on the PR or on the factory board, with the run link and the failing step |
+| An SLO breach from the dashboard (§8.3) | Investigates that SLO: the steward heartbeat, a run near its timeout, the artifact quota, a bimodal scenario |
+| Weekly | A **CI health report**: per-job and per-step p50 and p90 durations, the critical path, the flaky-test list (the same sha with different outcomes), cache hit rates (Playwright, Blender), timeout headroom, Actions minutes, artifact storage |
+
+**What it proposes, ranked by CI hours saved.** These are starting candidates from what is visible today:
+- **Shard `gates`.** Vitest over about 1,560 files runs in one job. A 3- or 4-way matrix brings the critical path
+  under `visual`.
+- **Widen the `changes` filter.** Today it gates only `determinism` (`dorny/paths-filter`, `sim:` only). With it
+  widened, a docs-only or data-locale-only PR can skip `visual` and `memory`. The skipped job still reports success,
+  so required checks stay satisfied.
+- Run the train (S7) and the bless's three captures (S8) in parallel matrix legs.
+- Turn each flaky test into a ticket with its seed and its two outcomes. A test is never quarantined to get green
+  (house rule).
+
+**Tools:** Read, Grep, Glob, Bash (`gh api` for the Actions runs, jobs and steps), Skill. **Model:** Sonnet, with Opus
+for a root cause that spans more than one job.
+
+### 7.2 `factory-auditor`: the process and token economist
+
+**Why:** a lot of the factory's token spend is recurring work that looks the same every time: the cloud keepalive
+every 30 to 60 minutes, the 4-hourly idle-worker check, the daily plan-artifact rebuild, the daily 7-gate PR check
+(58 minutes on 24 Nov), HANDOVER rewrites, release-notes drafting, and briefs that re-paste the house rules. Pacing has
+already forced a hold (P7).
+
+**Trigger:** weekly, the day after the Wednesday 11:00Z reset, plus on demand.
+
+**What it reads:** the slice receipts (§8.1: tokens, model and duration per station), the transcripts of the
+recurring sessions (`list_events` with `kinds: ["assistant","result"]`), and the schedule of every scheduled task.
+
+**What it produces:** a ranked list, one line per recurring task. Each line gives the tokens per week, how
+deterministic the task is, and the recommended move from this ladder, cheapest first:
+
+| Rung | Move | Example here |
+|---|---|---|
+| 1 | **Script it: zero tokens.** If an LLM is just reading GitHub and formatting the result, make it a `gh api` + Node script, or a GitHub Action | the keepalive's "which worker is idle and what is next in the queue" is a query (S0); the plan-artifact rebuild becomes a render from the dashboard data; `promotion-pr.yml` already proves the pattern |
+| 2 | **Template the brief.** Point to files, not pasted text | a brief says "house rules: CLAUDE.md §House rules", not the rules re-typed |
+| 3 | **Downgrade the model** | the triage, the counting and the label moves go to Haiku; PR checks go from Opus to Sonnet |
+| 4 | **Cut the context** | a role-scoped context per agent instead of all of `CLAUDE.md`'s ~16k tokens (a proposal for the lead, since `CLAUDE.md` is the lead's); skills loaded on demand |
+| 5 | **Cache and batch** | a stable prompt prefix for the recurring briefs, so prompt caching hits; several checks folded into one session turn |
+| 6 | **Stop doing it** | a check whose output nobody read in two weeks, which the dashboard shows |
+
+Each proposal states its saving in tokens per week, measured from the receipts, and arrives as an S1 issue. Once it
+lands, the next weekly report shows the measured saving next to the estimate. An estimate that is never checked
+against a measurement is a gate that cannot fail.
+
+**Tools:** Read, Grep, Glob, Bash, Skill, and read-only session tools (`list_sessions`, `list_events`). **Model:**
+Sonnet, with Haiku sub-agents for the counting.
+
+---
+
+## 8. Observability
+
+The factory needs the same three things a production service has: **events** (what happened), **traces** (one work
+item's path through the stations), and **metrics with SLOs and alerts**. It can get all three without a new server,
+and without touching the game's production telemetry (`/api/events`, D1, `/stats`). That telemetry belongs to the
+game, and agents stay out of production (house rule).
+
+### 8.1 Signals: where each comes from
+
+| Signal | Source | Cost |
+|---|---|---|
+| **Traces:** a work item's path | The issue's **label timeline**. GitHub's timeline API records every `labeled` event with a timestamp, so each `factory:*` transition is the end of one span and the start of the next. The issue number is the trace id, and a PR links to it through `Closes GH-NNN` | free; it already exists once labels are used |
+| **Slice receipts:** tokens, model, duration, gates run, rework rounds | A fenced `factory-receipt` JSON block, written by each station into the PR body (S5) or as a PR comment (S6, S7, S8). The schema is `data/schemas/factory_receipt.schema.json` | a few lines per station |
+| **CI timings and flakes** | The Actions API: runs, jobs and **steps** (`started_at` and `completed_at` per step), plus a vitest JSON reporter artifact for per-test outcomes | one reporter flag in `gates` |
+| **Worker health** | `list_sessions` (`status_bucket`, `post_turn_summary`, `updated_at`) and each steward heartbeat comment | free |
+| **Usage and pace** | the governor's reading (S0), stamped at each receipt | free |
+
+### 8.2 The pipeline: collect, store, show
+
+```mermaid
+flowchart LR
+    A["label timeline<br/>(GitHub)"] --> C
+    B["factory-receipt blocks<br/>(PR body / comments)"] --> C
+    D["Actions API<br/>runs, jobs, steps, test JSON"] --> C
+    E["sessions + heartbeats"] --> C
+    C["collector<br/>scheduled, hourly<br/>tools/factory/collect.ts"] --> S[("dashboard data<br/>artifact database")]
+    S --> V["factory dashboard<br/>(claude.ai artifact)"]
+    S --> F["factory board issue<br/>daily comment"]
+    S --> AL{"SLO check"}
+    AL -- "breach" --> N["push notification to the lead<br/>+ issue comment<br/>+ devops-engineer brief"]
+```
+
+- **The collector** is a plain script (rung 1 of §7.2: no tokens). It runs as an hourly scheduled task, and
+  recomputes everything from GitHub, so a lost hour loses nothing. GitHub stays the source of truth, and the store is
+  a cache.
+- **The store and view** is a private claude.ai dashboard artifact with its own small database. It is shareable with
+  the lead and nothing else. The daily board-issue comment mirrors the headline numbers, so the record also lives in
+  the repo's history.
+
+### 8.3 Metrics, SLOs and alerts
+
+Each metric is computed with an explicit filter written next to it (P8). Its first commit shows it reading a known
+value: it is run against last week's PRs and compared with a hand count of three of them.
+
+| Metric | Definition | Today (to measure) | SLO, alert when breached |
+|---|---|---|---|
+| Lead time | issue `factory:ruled` → PR merged into `dev` | — | report only |
+| Green-to-merge wait | last required check green → merged (P3) | 2–10 h reported | **p90 < 30 min** |
+| Steward heartbeat age | now − last heartbeat comment | — | **< 2 h** |
+| CI hours per merged PR | sum of `ci.yml` run minutes ÷ PRs merged (P1) | ~1.5 h+ | trend; the target is set after F3 |
+| CI timeout headroom | the slowest job's p90 ÷ its `timeout-minutes` | `gates` 130, `visual` 140 | **< 85%** |
+| Flaky tests | tests with two outcomes on one sha, per week | — | any new one opens a ticket |
+| Review rework rate | PRs with ≥1 fixer round ÷ PRs reviewed | — | report only |
+| Lead queue | open `factory:awaiting-ruling` items (P5) | 13 of 17 at peak | **< 6**, or the daily card goes out early |
+| Bimodal scenarios | bless refusals for disagreeing runs (P2) | 3 this month | any one opens a ticket |
+| Main red share | `tools/src/ci/main-red-share.ts --days=7` | exists | **< 3%** (the GH-1409 target) |
+| Budget surprises | PRs that raised a hard budget after design (P4) | 3+ this month | any one goes back to S2 |
+| Tokens per merged PR | sum of the receipts ÷ merges, by risk class | — | trend; `factory-auditor` input |
+| Pace | the governor's reading against the straight line to the reset (P7) | 13+ ahead at worst | **> 5 ahead**: no new Opus tasks |
+| Parallel speed-up | a slice's wall clock ÷ the sum of its task durations (§6.3) | — | report only |
+
+---
+
+## 9. Roll-out: each phase is one PR into `dev`, and each is useful alone
 
 | Phase | Delivers | Fixes | Size |
 |---|---|---|---|
@@ -336,14 +588,22 @@ count of three of them.
 | F3 | the merge train: `tools/factory/train.ts` (compose, push, bisect), the exclusion rules, tests | P1 | 2 days |
 | F4 | the bless station: 3-run identity in `visual-baseline-bless.yml`, region attribution in the diff report, cropped panels in the PR body | P2 | 1.5–2 days (CI-only work; blessed from CI numbers) |
 | F5 | spec §B/§G headings in the writing-plans template, the spec checker, the budget meters runnable as one `pnpm budgets` | P4 | 1 day |
-| F6 | the pacing governor and the metrics task | P7, §6 | 1 day |
+| F6 | the pacing governor (`tools/factory/pace.ts`) | P7 | 0.5 day |
+| F7 | **parallel build**: touch sets in the plan template, the scheduler (`tools/factory/schedule.ts`: conflict graph, `lock:*` labels, WIP cap), ephemeral builder sessions, release-notes fragments (a schema change) | P6, wall clock | 2–3 days |
+| F8 | **the two overseers**: `.claude/agents/devops-engineer.md` and `.claude/agents/factory-auditor.md`, their schedules, and the first CI health and token reports | P1, P2, P7 | 1 day, then one report each a week |
+| F9 | **observability**: the receipt schema, the collector, the dashboard artifact, the SLO alerts, the board issue | §8 | 1.5–2 days |
 
-The recommended order is **F0 → F2 → F1 → F3 → F4 → F5 → F6**. F2 needs almost no code and removes the largest
-idle time at once. F3 removes the largest CI cost, but it needs F0's labels to know what may ride together.
+The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8 → F1 → F3 → F7 → F4 → F5 → F6**.
+- F2 needs almost no code and removes the largest idle time at once.
+- Observability comes early on purpose. Without receipts and a baseline week, no later phase can show what it saved,
+  and the overseers have nothing to read.
+- The overseers come next, because their first reports rank what follows by measured hours and tokens.
+- F3 (the train) then cuts the largest CI cost, and F7 (parallel build) cuts the largest wall-clock cost. Both need
+  F0's labels and F1's gate matrix.
 
 ---
 
-## 8. Questions for the lead (one at a time; each has a default)
+## 10. Questions for the lead (one at a time; each has a default)
 
 1. **The merge train (S7).** May the steward merge a group of approved PRs into `dev` on one combined green run,
    bisecting on red? *Default: yes, for R0 to R3 and R5, with R4 hash-moving and R2 frame-moving PRs riding alone.*
@@ -356,10 +616,18 @@ idle time at once. F3 removes the largest CI cost, but it needs F0's labels to k
 5. **The pacing threshold (S0).** How many points ahead of the straight line stop new Opus tasks? *Default: 5.*
 6. **The three-run bless (S8).** Is the extra CI time for three captures per scenario accepted (an estimated
    +15–25 min on a bless run only, not on PR runs)? *Default: yes.*
+7. **Parallel builders (§6).** How many ephemeral cloud builders may run at once? *Default: 4, lowered automatically
+   when pace runs ahead.*
+8. **Release-notes fragments (§6.2).** May `data/release-notes/next.json` become one fragment file per PR, folded at
+   promotion? *Default: yes; the fold happens in `promotion-pr.yml`.*
+9. **The overseers (§7).** May `devops-engineer` and `factory-auditor` be added, report-and-propose only, on a weekly
+   schedule? *Default: yes.*
+10. **The dashboard (§8.2).** Is a private claude.ai artifact acceptable as the factory dashboard, with GitHub as the
+    source of truth? *Default: yes; nothing is written to the game's D1 or `/stats`.*
 
 ---
 
-## 9. What this design does not change
+## 11. What this design does not change
 
 The four invariants. The house rules (no `git add -A`, no `git checkout <file>`, ports, one browser, music off, no
 deploys, secrets or production). Every PR targets `dev`, and `main` moves only by the lead's promotion. No agent widens
