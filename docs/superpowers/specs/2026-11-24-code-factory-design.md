@@ -146,13 +146,14 @@ flowchart TB
         CI{"CI ci.yml<br/>~1.5 h"}
         S8{"S8 Bless station<br/>3 runs bit-identical<br/>region attribution"}
         DEV[("dev")]
-        S9(["S9 Promotion<br/>release notes folded<br/>weekly, lead merges"])
+        S9(["S9 Promotion<br/>release-manager: notes + version check<br/>weekly, lead merges"])
         MAIN[("main / production")]
     end
 
     subgraph OVER["Overseers (§7)"]
         DO["devops-engineer<br/>CI/CD health, flakes,<br/>critical path, proposals"]
         PO["factory-auditor<br/>token economy,<br/>automate recurring work"]
+        FS["fleet-supervisor<br/>cloud workers alive,<br/>re-brief, re-queue, page"]
     end
 
     subgraph OBS["Observability (§8)"]
@@ -185,15 +186,17 @@ flowchart TB
     DASH -. "weekly token report" .-> PO
     DO -. "CI change proposal (issue)" .-> S1
     PO -. "automation proposal (issue)" .-> S1
+    DASH -. "worker stale / failed" .-> FS
+    FS -. "re-brief / re-queue slice" .-> SCH
 
     class S3,S9 lead
     class S2c,S5,CI,S8 gate
-    class S1,S2,SCH,B1,B2,B3,S6,S7,DO,PO agent
+    class S1,S2,SCH,B1,B2,B3,S6,S7,DO,PO,FS agent
     class EV,DASH obs
 ```
 
-Yellow is the lead's, red is a gate, blue is an agent, green is observability. The two overseers never merge or
-change anything themselves: each change they propose enters at S1 as an ordinary issue and runs the same line.
+Yellow is the lead's, red is a gate, blue is an agent, green is observability. The overseers never merge or
+change code themselves: each change they propose enters at S1 as an ordinary issue and runs the same line.
 
 ### 3.1 Stations
 
@@ -369,12 +372,15 @@ promotion-time batch into a step every PR carries.
 | S9 promotion | `promotion-pr.yml` folds every fragment in `next.d/` into a preview and prints it in the PR body, grouped by section, with each entry's source PR. **The lead approves or rewords it there**, as today | the lead |
 | Release on `main` | The release step folds `next.d/*` into `v<X.Y.Z>.json` and deletes the fragments on `main` in the bump commit. It then publishes the GitHub release and the in-game panel as today | `release-notes-md.mjs` |
 | After the release | The steward opens and merges the `main` → `dev` back-merge PR (merge commit, never a squash) **on the release event**, not from memory. A conflict pages the PM | the release event |
-| Long form | `community-manager` (§9) drafts the Steam announcement, the devlog section and the Discord post from the released `v<X.Y.Z>.json`. **The lead posts.** | the lead |
+| Long form | **Deferred to wave 3** with `community-manager` (§9.5). Until then the release manager prepares the GitHub release text, and the lead writes any Steam, devlog or Discord post from it | the lead |
 
 **Why fragments remove the conflict.** Each PR adds a file of its own, so two PRs never edit the same lines. Because
 `dev` never edits a shared `next.json`, the back-merge has no file to collide on. It is still made, but it can no
 longer block drafting. This is a schema and release-step change to GH-1622's design, so it waits for the lead (§11,
 question 8).
+
+**Who runs this step:** the `release-manager` agent (§9.6). It owns the fold preview, the wording draft, the coverage
+count and the cross-board version check after every release.
 
 **What the dashboard tracks (§8.3).** Release-note coverage: player-facing PRs with a fragment, divided by all
 player-facing PRs, target 100%. The lead's rewording rate: entries changed at promotion, divided by entries, which is
@@ -415,6 +421,8 @@ side states: factory:blocked (names its blocker in a comment), factory:parked (e
 | S9 promotion | the lead | — | — |
 | CI/CD oversight (§7.1) | `devops-engineer` (new agent) | Sonnet; Opus for a root cause | cloud, scheduled and on alert |
 | Process and token audit (§7.2) | `factory-auditor` (new agent) | Sonnet, with Haiku for the counting | cloud, weekly after the usage reset |
+| Cloud worker health (§7.3) | `fleet-supervisor` (new; mostly a script) | a script; Sonnet only to diagnose | a cloud scheduled task, a fresh session each run |
+| Release notes and version alignment (§9.6) | `release-manager` (new agent) | Sonnet; the alignment check is a script | cloud, at each promotion and each release |
 
 The lane workers keep their lanes (§1.2). The change is that each pulls its next slice by query instead of waiting
 for a brief, and a brief becomes only "start pulling".
@@ -493,11 +501,11 @@ flowchart TB
 
 ---
 
-## 7. Two new agents: the overseers
+## 7. The overseers: CI/CD, tokens, the cloud fleet, and who owns what
 
-Both are `.claude/agents/*.md` definitions in the existing format (name, description, tools, model). Both are
-**report-and-propose only**: they open an S1 issue (risk class R7) with the evidence and a recommended change. They
-never merge. They never touch production, secrets, `wrangler` or a threshold. They never edit `CLAUDE.md`, which
+Each is a `.claude/agents/*.md` definition in the existing format (name, description, tools, model). The first two are
+**report-and-propose only**: they open an S1 issue (risk class R7) with the evidence and a recommended change. The
+third may also nudge and re-brief workers, within the limits in §7.3. None of them merges. They never touch production, secrets, `wrangler` or a threshold. They never edit `CLAUDE.md`, which
 stays the lead's.
 
 ### 7.1 `devops-engineer`: CI/CD oversight
@@ -555,6 +563,70 @@ against a measurement is a gate that cannot fail.
 **Tools:** Read, Grep, Glob, Bash, Skill, and read-only session tools (`list_sessions`, `list_events`). **Model:**
 Sonnet, with Haiku sub-agents for the counting.
 
+### 7.3 `fleet-supervisor`: keeping the cloud workers working
+
+**Why:** today nobody owns this outright.
+- The PM's cloud keepalive (every 30 to 60 min) and idle-worker check (every 4 h) are `CronCreate` loops in a session
+  on the lead's Mac, so they run only while that Mac and that session are up.
+- The steward's own check-ins "sometimes don't fire", and green PRs then wait 2 to 10 h (P3).
+- A worker can sit at `blocked` on a question nobody sees. One did on 11 Nov: "RL cloud bot", waiting on "which do you
+  want...". A worker can also die mid-turn (`connection_status: disconnected`), or end a turn with an error
+  (`status_bucket: failed`) while `status` still reads `idle`.
+
+**What it watches**, every 30 minutes, from read-only session and GitHub reads:
+
+| Signal | Source | Healthy when |
+|---|---|---|
+| Each worker's state | `list_sessions` (`status_bucket`, `updated_at`, `post_turn_summary.needs_action`) | not `failed`; not `blocked` for more than 30 min; not idle while it holds a `factory:building` slice |
+| A worker that died mid-turn | `list_sessions` with `children: true` (`connection_status`) | never `disconnected` |
+| Model fallback | `get_session` (`configured_model` against `last_served_model`) | the same model, or a fallback that is logged |
+| Scheduled tasks | `list_triggers` (`last_run.status`, `next_run_at`) | the last run `SUCCEEDED` and the next one is due |
+| Orphaned work | issues in `factory:building` whose session is idle, archived or gone | none |
+| The steward's heartbeat | its heartbeat comment (§S6) | under 2 h old |
+| Environment trouble | the worker's last events: a proxy refusal, a full disk, a missing tool | none repeated |
+
+**What it may do on its own** (each action is logged on the factory board):
+1. Send the worker a resume message ("continue from where you left off; your slice is GH-NNN").
+2. Re-brief an idle worker with the next slice from the GitHub queue (S0). This replaces the PM's keepalive loop.
+3. Move an orphaned slice to `factory:blocked` with the reason, or back to `factory:ready-to-build` for another
+   builder.
+
+**What it only escalates** (a push notification to the lead and a line on the board): a worker that stays
+`failed` or `disconnected` after two resumes; a `blocked` worker whose question needs the lead; any environment
+change (network, credentials, setup script), which needs the user's own approval anyway; archiving a session
+(proposed, never done unasked); a model fallback on an Opus-only task (R4, R5).
+
+**Built as a script first** (rung 1 of §7.2): `tools/factory/fleet.ts` reads the signals and decides from rules. A
+model turn is spent only when an anomaly needs judgement, such as reading a stuck worker's last events. It runs as a
+**cloud scheduled task that starts a fresh session each time**, so a dead worker can never take its watchman with it,
+and the Mac does not have to be awake.
+
+**Who watches the watcher.** Two independent paths. The collector's SLO check (§8.3) alerts when the supervisor's
+heartbeat is over 1 h old, and the PM's Mac loop checks the same heartbeat while the Mac is on. The supervisor in turn
+watches the PM session, the steward and the collector's scheduled task.
+
+### 7.4 Who owns what
+
+**R** does the work, **A** answers for the outcome (one per row), **C** is consulted, and **I** is informed.
+
+| Responsibility | Lead | Producer (PM) | Steward | `devops-engineer` | `factory-auditor` | `fleet-supervisor` | `release-manager` |
+|---|---|---|---|---|---|---|---|
+| **Token optimization** | sets the weekly budget; approves context cuts to `CLAUDE.md` (C) | **A**: enforces the pacing governor and WIP caps | I | — | **R**: measures tokens per station and task, proposes automations, checks the saving landed | I | — |
+| **Cloud workers working** | I (paged on escalation) | **A**: owns the roster and the queue | R: its own heartbeat | C: CI-side causes | — | **R**: watches, resumes, re-briefs, re-queues, pages | — |
+| CI/CD health | I | A | C | **R** | — | — | — |
+| Merges into `dev` | I | A | **R** | — | — | — | — |
+| Release notes and version alignment | approves the wording (C) | A | R: the back-merge | — | — | — | **R** |
+| Promotion to `main` and deploy | **A + R** | C | — | — | — | — | C: readiness checklist |
+| Visual blesses | **A**: looks at the crops | C | R: dispatches | C: bimodality | — | — | — |
+| Rulings | **A** | R: batches and brokers | — | — | — | — | — |
+| Stale agent definitions | I | A | — | — | **R**: the weekly agent-file check (§9.5) | — | — |
+
+So the two questions have one answer each:
+- **Token optimization:** the `factory-auditor` does the work, the producer answers for staying inside the budget, and
+  the lead sets the budget.
+- **Cloud instances working:** the `fleet-supervisor` does the work, the producer answers for it, and the lead is paged
+  only when the supervisor cannot fix it in two tries.
+
 ---
 
 ## 8. Observability
@@ -606,6 +678,9 @@ value: it is run against last week's PRs and compared with a hand count of three
 | Lead time | issue `factory:ruled` → PR merged into `dev` | — | report only |
 | Green-to-merge wait | last required check green → merged (P3) | 2–10 h reported | **p90 < 30 min** |
 | Steward heartbeat age | now − last heartbeat comment | — | **< 2 h** |
+| Fleet health | workers `failed`, `disconnected`, `blocked` > 30 min, or idle while holding a slice (§7.3) | not measured; found by PM nudges | **0** after two resumes, else page the lead |
+| Supervisor heartbeat age | now − the `fleet-supervisor`'s last heartbeat | — | **< 1 h** (the watcher is watched) |
+| Version alignment | `pnpm release:align` lines that are not aligned (§9.6) | not measured | **0** after each release |
 | CI hours per merged PR | sum of `ci.yml` run minutes ÷ PRs merged (P1) | ~1.5 h+ | trend; the target is set after F3 |
 | CI timeout headroom | the slowest job's p90 ÷ its `timeout-minutes` | `gates` 130, `visual` 140 | **< 85%** |
 | Flaky tests | tests with two outcomes on one sha, per week | — | any new one opens a ticket |
@@ -644,10 +719,11 @@ flowchart TB
     classDef have fill:#dbeafe,stroke:#1d4ed8,color:#1f2937
     classDef fix fill:#e0e7ff,stroke:#4338ca,color:#1f2937,stroke-dasharray: 4 3
     classDef new fill:#f3f4f6,stroke:#6b7280,color:#1f2937,stroke-dasharray: 2 2
+    classDef later fill:#ffffff,stroke:#d1d5db,color:#9ca3af,stroke-dasharray: 2 2
 
     LEAD(["The lead<br/>creative director + publisher<br/>rulings, taste, merges to main"])
     PROD["producer (the PM session)<br/>schedule, scope, rulings broker"]
-    OPS["devops-engineer + factory-auditor<br/>(§7, the factory itself)"]
+    OPS["devops-engineer, factory-auditor,<br/>fleet-supervisor (§7, the factory itself)"]
 
     LEAD --> PROD
     PROD --> OPS
@@ -683,8 +759,9 @@ flowchart TB
         Q1["qa-engineer (new)"]
         Q2["playtest (have)"]
         Q3["content-validator<br/>(have, refreshed)"]
+        Q4["release-manager (new)<br/>notes, version alignment"]
     end
-    subgraph PUB["Publishing and LiveOps"]
+    subgraph PUB["Later: wave 3"]
         P1["community-manager (new)<br/>drafts only, never posts"]
         P2["liveops-analyst (new)<br/>reads exports, never production"]
     end
@@ -694,11 +771,12 @@ flowchart TB
     class LEAD lead
     class E2,E4,D2,D3,D4,Q2 have
     class E3,A3,A6,Q3 fix
-    class E1,E5,E6,E7,A1,A2,A4,A5,A7,D1,U1,Q1,P1,P2 new
+    class E1,E5,E6,E7,A1,A2,A4,A5,A7,D1,U1,Q1,Q4 new
+    class P1,P2 later
 ```
 
 Solid blue is an agent that exists and is current. Dashed indigo exists but needs a refresh or a split. Dotted grey
-is new.
+is new. Faded is deferred to a later phase.
 
 ### 9.2 Each discipline: today, the gap, the proposal
 
@@ -722,9 +800,10 @@ The "today" column is measured from the repo on 24 Nov 2026.
 | **Narrative** | `narrative-designer`, `campaign-historian` | covered | none | the naming rule, ≤ 48-character labels, `player-wording.test.ts` | cloud |
 | **Audio** (sound design, music, implementation) | nobody; there are `validate:audio` (11 test scripts), `audio:mix`, `docs/polish/audio-plan.md` and `docs/audio/main-theme-prompt.md` | a whole discipline with gates and no owner; licence rules apply to audio exactly as to art | `audio-designer`: SFX sourcing with provenance, music briefs, voice lines with `narrative-designer`, the mix and the implementation in the app's audio code | `validate:audio`, the licence and redistribution check, the music-off test rule | cloud (no GPU needed) |
 | **Production** | the PM session; its role skill `roaring-lions-pm` lives on the Mac only | a cloud session cannot load the producer's playbook | commit a `producer` skill and agent to the repo (without the PM's private memory) | the board, the rulings card, the WIP and pace numbers (§8) | Mac + cloud |
+| **Release management** | the release step in `ci.yml`'s `version` job; `next.json` drafted at promotion by whoever is asked; the steward's back-merge | no owner for the notes or for the version across every surface (§9.6) | `release-manager` (§9.6) | `pnpm release:align` green; the coverage metric at 100% | cloud |
 | **QA** | `playtest`, `content-validator` (stale: 4 references to `validate:assets`), "RL cloud regression" | functional bug hunts and repro are ad hoc; compliance has tickets (GH-1417 legal pack, GH-1418 Steam demo) but no checklist owner | `qa-engineer`: repro → failing test → ticket, regression triage, a **release compliance checklist** (Steam build, age rating, privacy, legal); refresh `content-validator` | every bug ticket carries a repro and a failing test; the checklist is green before a promotion that ships a build | cloud |
-| **Marketing and community** | the `community-feedback-check` scheduled task (read-only); devlogs; GH-1419 trailer | drafting is ad hoc | `community-manager`: drafts devlogs, Steam page copy and patch notes from `data/release-notes/next.json`; summarises feedback into S1 issues. **It never posts**: the lead does | the release-notes filter gate (GH-1622); naming rule | cloud |
-| **LiveOps and analytics** | `/stats`, feedback triage, public `/arena-results`; GH-1410 adds client errors | nobody turns the numbers into tickets | `liveops-analyst`: reads the exports the lead provides and the public pages, finds funnel drop-offs, crashes and balance outliers, and files S1 issues with the numbers attached. **It never touches production, D1 or `/stats` itself** | each ticket cites its data and its filter | cloud |
+| **Marketing and community** *(deferred: wave 3)* | the `community-feedback-check` scheduled task (read-only); devlogs; GH-1419 trailer | drafting is ad hoc | `community-manager`: drafts devlogs, Steam page copy and patch notes from `data/release-notes/next.json`; summarises feedback into S1 issues. **It never posts**: the lead does | the release-notes filter gate (GH-1622); naming rule | cloud |
+| **LiveOps and analytics** *(deferred: wave 3)* | `/stats`, feedback triage, public `/arena-results`; GH-1410 adds client errors | nobody turns the numbers into tickets | `liveops-analyst`: reads the exports the lead provides and the public pages, finds funnel drop-offs, crashes and balance outliers, and files S1 issues with the numbers attached. **It never touches production, D1 or `/stats` itself** | each ticket cites its data and its filter | cloud |
 
 ### 9.3 Feature crews: how disciplines move along the line
 
@@ -776,7 +855,7 @@ the text proceed in parallel. Only the Blender steps queue on the Mac.
 | Alpha (feature complete) | before G4/G7 | **feature lock**: new features need a lead ruling; QA owns the priority order |
 | Beta / content lock | Steam demo (GH-1418) | **string freeze** for the locales (`locales-pending.yml`); art lock; only fixes ride the train |
 | Launch | M5 | the compliance checklist; promotion only with QA's green |
-| LiveOps | after launch | `liveops-analyst` and `community-manager` feed S1; seasonal content runs through the same crews |
+| LiveOps | after launch | wave 3 starts here: `liveops-analyst` and `community-manager` feed S1; seasonal content runs through the same crews |
 
 ### 9.5 Keeping it affordable
 
@@ -789,13 +868,67 @@ rules:
    agent is worse than none, because it gives confident wrong instructions. A check in `tools/src/` should refuse an
    agent file that names a `pnpm` script missing from `package.json`, with its falsification: point one agent at
    `pnpm validate:assets` and watch the check go red.
-2. **Add by evidence, in two waves.**
+2. **Add by evidence, in three waves.**
    - **Wave 1**, gaps with tickets and pain behind them: `backend-engineer` (GH-559, GH-1680), `audio-designer` (a
      whole discipline unowned), `tech-artist` (budgets found late), `ux-designer` (GH-1408, GH-1413), `qa-engineer`
-     (GH-1417, GH-1418), `producer` (the PM skill committed).
+     (GH-1417, GH-1418), `release-manager` (§9.6), `producer` (the PM skill committed).
    - **Wave 2**, once wave 1's receipts show the pattern pays: `gameplay-engineer`, `tools-engineer`,
      `network-engineer`, `concept-artist`, `environment-artist`, `animator`, the `vfx-artist` split,
-     `systems-designer`, `community-manager`, `liveops-analyst`.
+     `systems-designer`.
+   - **Wave 3, after launch** (the lead, 24 Nov: publishing and LiveOps wait for a later phase): `community-manager`
+     and `liveops-analyst`. Until then the lead writes public posts, and feedback triage stays as it is.
+
+The three overseers of §7 (`devops-engineer`, `factory-auditor`, `fleet-supervisor`) are not in these waves: they run
+the factory, so they come with it (F8).
+
+### 9.6 `release-manager`: release notes and one version everywhere
+
+**Why:** a release touches many surfaces, and today each is aligned by a separate mechanism with no one checking the
+whole.
+- The `version` job writes the root `package.json`, an annotated `v<X>` tag and a `cut/v<X>` tag, renames
+  `next.json`, and publishes the GitHub release.
+- Everything else derives from `package.json`: the menu and HUD version (`GAME_VERSION`, major.minor, in
+  `packages/app/vite.config.ts`), the service-worker cache name (`APP_BUILD`), and the desktop manifest
+  (`tools/desktop/build-local.mjs`).
+- The deploy is the lead's, by hand, until Cloudflare builds return on 1 Dec.
+
+The repo has already lost alignment three ways:
+- a red `visual` run skips `version`, so `main`'s tip stays unreleased (HANDOVER §6);
+- `--follow-tags` silently dropped a lightweight tag on the first live run (the `ci.yml` comment);
+- `gh release create` failing after the tag push leaves a tag with no release (`release-notes.md`).
+
+**What it owns:**
+1. **Release notes** (S9): the fragment fold preview in the promotion PR, a wording draft for each fragment that needs
+   one, the coverage count (every player-facing PR in the range has a line), and the "HOLD FOR LEAD: copy" PR. The
+   lead approves the wording, as today.
+2. **The version alignment check**, `pnpm release:align` (new, `tools/ci/release-align.mjs`, a script, so no tokens).
+   It runs after every release and before every promotion, and prints one line per surface:
+
+   | Surface | Written by | Aligned when |
+   |---|---|---|
+   | root `package.json` `"version"` | the `version` job | it is the source |
+   | annotated tag `v<X>` and `cut/v<X>` | the `version` job | both exist, are annotated, and point at the bump commit |
+   | GitHub release `v<X>` | `release-notes-md.mjs` | it exists and its body equals the render of `v<X>.json` |
+   | `data/release-notes/v<X>.json` | the `version` job | it exists, its `"version"` is X, and `next.json` (or `next.d/`) is empty on `main` |
+   | menu/HUD version, service-worker cache, desktop manifest | derived from `package.json` at build | the derivation still reads the root `package.json` (a pin test) |
+   | `dev` after the release | the steward's back-merge | `dev`'s `package.json` version equals `main`'s |
+   | `main`'s tip | — | the tip is the bump commit, so no landed commit is unreleased |
+   | the deployed build | **the lead**, by hand | the release manager prints the expected version and commit; the lead confirms after the deploy. Agents never touch production |
+
+   Its falsification ships with it: delete a `cut/v<X>` tag in a scratch clone, and separately edit `v<X>.json`'s
+   version, and show each run go red.
+3. **Promotion readiness:** a checklist at the top of the promotion PR. `main` is green (GH-1409). The deploy steps
+   are listed. The notes preview is there. The last back-merge happened. Any save-format change in the range
+   (`SAVE_VERSION` in `packages/economy/src/slot.ts`, the mission-save format) has a player-facing line. That is
+   exactly the kind of entry this release already carries: "A mission you saved or paused in an earlier version now
+   starts over".
+4. **Hotfixes:** a hotfix branch (as `hotfix/v0.134.2-freeplay-works`, PR 1667) gets its own `v<X>.json` and its own
+   alignment run, and its back-merge to `dev` is tracked like any other.
+
+**What it never does:** merge the promotion, deploy, run `wrangler`, push a tag by hand (the `version` job does), or
+edit a released `v<X.Y.Z>.json`. Steam and desktop build versions join the check when the demo build (GH-1418) ships.
+
+**Model:** Sonnet for the wording; the alignment check is a script. **Station:** cloud.
 
 ---
 
@@ -811,12 +944,13 @@ rules:
 | F5 | spec §B/§G headings in the writing-plans template, the spec checker, the budget meters runnable as one `pnpm budgets` | P4 | 1 day |
 | F6 | the pacing governor (`tools/factory/pace.ts`) | P7 | 0.5 day |
 | F7 | **parallel build**: touch sets in the plan template, the scheduler (`tools/factory/schedule.ts`: conflict graph, `lock:*` labels, WIP cap), ephemeral builder sessions, release-notes fragments (a schema change) | P6, wall clock | 2–3 days |
-| F8 | **the two overseers**: `.claude/agents/devops-engineer.md` and `.claude/agents/factory-auditor.md`, their schedules, and the first CI health and token reports | P1, P2, P7 | 1 day, then one report each a week |
+| F8 | **the three overseers**: `.claude/agents/devops-engineer.md`, `.claude/agents/factory-auditor.md` and `fleet-supervisor` (`tools/factory/fleet.ts` plus its cloud scheduled task, replacing the PM's keepalive and idle-worker loops), the first CI health and token reports, and the ownership table of §7.4 | P1, P2, P7 | 1 day, then one report each a week |
 | F9 | **observability**: the receipt schema, the collector, the dashboard artifact, the SLO alerts, the board issue | §8 | 1.5–2 days |
 | F10 | **studio wave 0**: refresh `render-vfx`, `blender-art` and `content-validator`; the agent-file check (a named `pnpm` script must exist) with its falsification | stale agents | 0.5–1 day |
 | F11 | **studio wave 1**: `backend-engineer`, `audio-designer`, `tech-artist`, `ux-designer`, `qa-engineer`, the `producer` skill; the issue form's "lead discipline" and "crew" fields; the unit and mission crew templates | §9 gaps | 2 days |
-| F12 | **studio wave 2**: the remaining ten roles of §9.5, each only if wave 1's receipts show agents pay | §9 gaps | 2–3 days |
-| F13 | **release notes per PR**: the `next.d/` fragment schema, the verify check (with its falsification), the fold in `promotion-pr.yml` and in the release step, the steward's back-merge on the release event, the coverage metric | S9 | 1–1.5 days |
+| F12 | **studio wave 2**: the eight roles of §9.5's wave 2, each only if wave 1's receipts show agents pay | §9 gaps | 2 days |
+| F13 | **release management**: `.claude/agents/release-manager.md`, `pnpm release:align` with its falsification, the promotion readiness checklist; and **release notes per PR**: the `next.d/` fragment schema, the verify check (with its falsification), the fold in `promotion-pr.yml` and in the release step, the steward's back-merge on the release event, the coverage metric | S9 | 1–1.5 days |
+| F14 | **studio wave 3, after launch**: `community-manager` and `liveops-analyst` | deferred by the lead, 24 Nov | 1 day, when launch is dated |
 
 The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8 → F1 → F3 → F7 → F4 → F5 → F6**.
 - F2 needs almost no code and removes the largest idle time at once.
@@ -852,11 +986,12 @@ The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8
    player-facing PR that carries neither a fragment nor a `Release-notes: none` line? *Default: yes; the steward
    back-merges `main` into `dev` on each release event.*
 9. **The overseers (§7).** May `devops-engineer` and `factory-auditor` be added, report-and-propose only, on a weekly
-   schedule? *Default: yes.*
+   schedule, and `fleet-supervisor` every 30 minutes with the right to resume and re-brief workers (never to archive
+   a session or change an environment)? *Default: yes; it replaces the PM's keepalive and idle-worker loops.*
 10. **The dashboard (§8.2).** Is a private claude.ai artifact acceptable as the factory dashboard, with GitHub as the
     source of truth? *Default: yes; nothing is written to the game's D1 or `/stats`.*
 11. **The studio roster (§9).** Are the wave 1 roles right (`backend-engineer`, `audio-designer`, `tech-artist`,
-    `ux-designer`, `qa-engineer`, `producer`)? *Default: yes, after refreshing the three stale agents first.*
+    `ux-designer`, `qa-engineer`, `release-manager`, `producer`), with publishing and LiveOps in wave 3 after launch? *Default: yes, after refreshing the three stale agents first.*
 12. **The producer skill (§9.2).** May the PM's `roaring-lions-pm` skill be committed to the repo (minus private memory
     and preferences), so cloud sessions can load it? *Default: yes; the lead reviews the text before it lands.*
 13. **Phase locks (§9.4).** Should feature lock and string freeze become labels the train enforces before the Steam
