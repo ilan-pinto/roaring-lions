@@ -72,6 +72,25 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 Fable's scope warning stands: the full roll-out is roughly 22 to 27 agent-days during a usage hold. Steps 1 to 6 fix
 most of the listed pain for about a quarter of that, so the order above front-loads them.
 
+#### Step 2: merge on green (lions-gatekeeper)
+
+The steward approves with the label `factory:approved` (GitHub forbids approving your own PR, and agents act as the lead).
+`.github/workflows/factory-gatekeeper.yml` then runs on `pull_request_target` for PRs into `dev`, so it always uses the
+workflow file as it is on `dev`: a PR cannot edit the gatekeeper to merge itself, and the job checks out the base ref only
+and never runs the PR's code. `tools/factory/gatekeeper.mjs` reads the live PR and its changed files, and `decide` returns
+`enable`, `disable` or `none`. It enables GitHub's native auto-merge (squash, headline `<title> (PR <n>)`) as the GitHub App
+`lions-gatekeeper`; GitHub merges when the `dev` ruleset's checks pass, the merge is attributed to the app, and CI on `dev`
+still runs because it is not a `GITHUB_TOKEN` merge. It fails closed: no enable for a draft, a fork, a bot author, a HOLD FOR
+LEAD, NEXT RELEASE or PARKED title, a blocking label, a head of `main` or `visual-bless/`, more than 3000 files, or a change
+under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs` or `data/arena/results.json`. New
+commits, a draft conversion, an unlabel or a newly applicable exclusion turn auto-merge off (new commits and a draft also
+remove the label). If the checks have already passed, GitHub refuses auto-merge on a clean PR, so the gatekeeper squash-merges
+the exact reviewed commit instead.
+
+The lead's two settings: the repository variable `STEWARD_APP_ID` with the secret `STEWARD_APP_PRIVATE_KEY` (the app's PEM;
+both empty means "gatekeeper not configured: no action"), and Settings → General → "Allow auto-merge". The app needs
+Contents and Pull requests write permissions and must be installed on this repository.
+
 ---
 
 ## 1. The process today (as built, 24 Nov 2026)

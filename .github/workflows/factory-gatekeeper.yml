@@ -1,0 +1,42 @@
+# The code factory's gatekeeper (docs/superpowers/specs/2026-11-24-code-factory-design.md, §0.1 step 2).
+#
+# When the steward labels a PR `factory:approved`, the GitHub App `lions-gatekeeper` turns on native auto-merge for it
+# (squash); GitHub merges when the dev ruleset's required checks pass. New commits, a draft conversion, an unlabel or a
+# newly applicable exclusion turn it off. tools/factory/gatekeeper.mjs holds the rules and fails closed.
+#
+# pull_request_target on purpose: it runs THIS file as it is on the base branch (dev), so a PR cannot edit the
+# gatekeeper to merge itself. It checks out the BASE ref only and never the PR's code: no install, no PR scripts. The
+# writes use the app's token, not GITHUB_TOKEN, so the merge is attributed to the app and CI on dev still runs.
+# Pinned by tools/src/factory/gatekeeper-workflow.test.ts.
+
+name: factory-gatekeeper
+
+on:
+  pull_request_target:
+    types: [labeled, unlabeled, synchronize, edited, ready_for_review, converted_to_draft]
+    branches: [dev]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: factory-gatekeeper-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  gatekeeper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      STEWARD_APP_ID: ${{ vars.STEWARD_APP_ID }}
+      STEWARD_APP_PRIVATE_KEY: ${{ secrets.STEWARD_APP_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Decide, and act as the app
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/factory/gatekeeper.mjs
