@@ -1,6 +1,6 @@
 # The code factory: from a ticket to `dev` with no idle hands (design)
 
-Status: **RULED 24 Nov 2026.** The lead answered all 18 questions, advised by an independent Fable review. **§0
+Status: **RULED 24 Nov 2026.** The lead answered all 18 questions (and one more, Q19, on 24 Nov), advised by an independent Fable review. **§0
 (Rulings) controls**: where it differs from a later section, §0 wins, and the later sections stay as the reasoning.
 Nothing is built yet.
 Written 24 Nov 2026 from `origin/dev` `d379278`. Sources: the PM session's account of the process (24 Nov, quoted in
@@ -47,6 +47,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 16 | Learning loop (§8.5) | **Post-mortems as issue comments, freely. A playbook line lands only by reviewed PR, with at most ~20 lines per station** | same |
 | 17 | Usage source (new) | **The PM reads usage each day (`get_usage` or by hand) and posts it to the board issue; scripts read that post.** The token metrics are built around a daily reading. The PM's plan page already records such readings ("81 percent at day 5.43 of 7", 23 Nov), so this formalises an existing habit | same |
 | 18 | Unattended rights (new) | **Q1, Q2 and Q14 are one grant with one exclusion list. Before any of it is built, verify what the steward's GitHub credential can do, and require CI checks on `dev`'s branch protection**, so a steward bug cannot merge red | same |
+| 19 | Who runs technical art (new, 24 Nov) | **Split by hardware, one owner.** The `tech-artist` agent (Opus for judgement and review, Sonnet for scripts) runs on the cloud worker "RL cloud — probes", renamed "RL cloud — tech art and probes". It owns the hero-moment list, realism briefs, review of every R6 and frame-moving R2 change, the realism checks and the budget numbers. Hero-moment captures, look-dev and Blender run on the Mac station at its request, batched into the one Mac slot by the PM. Meshy still needs the lead's typed go. `render-vfx` and `blender-art` build, and do not judge their own output; `perf-analyst` owns the cost side of each trade. **The lead gives the wow verdict and rules on trades**; the producer owns the schedule and the Mac queue | — |
 
 ### 0.1 The ruled build order
 
@@ -55,7 +56,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | P0 | **Prerequisites**: verify the steward's credential; require checks on `dev`; the PM's daily usage post | Q17, Q18 |
 | 1 | `factory:*` labels, issue form, PR template; the queue moves to labels | Q4 (F0) |
 | 2 | The event-driven steward with the fail-closed exclusion list, plus the heartbeat | Q2 (F2) |
-| 3 | Refresh the four stale agents; the agent-file check (with its falsification); add `backend-engineer`, `release-manager` and `tech-artist` (its first output: the ranked hero-moment list and the first wow captures); `pnpm release:align` | Q11 (F10, part of F11 and F13) |
+| 3 | Refresh the four stale agents; the agent-file check (with its falsification); add `backend-engineer`, `release-manager` and `tech-artist` on "RL cloud — tech art and probes" (Q19; its first output: the ranked hero-moment list and the first wow captures, batched on the Mac); `pnpm release:align` | Q11 (F10, part of F11 and F13) |
 | 4 | `fleet-supervisor` hourly; the `devops-engineer` weekly report; the CI watchdog as a GitHub Action, never on `main` | Q9, Q14 (part of F8) |
 | 5 | Factory metrics on the lead's existing plan page, starting with the five GitHub-derived ones | Q10 (part of F9) |
 | 6 | Release-note fragments and the verify check, after PR 1747 lands, with one supervised fold | Q8 (rest of F13) |
