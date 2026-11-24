@@ -54,6 +54,7 @@ export type CampaignOp = Extract<OutboxOp, { kind: 'campaign' }>;
 export type VictoryOp = Extract<OutboxOp, { kind: 'victory' }>;
 export type SlotPutOp = Extract<OutboxOp, { kind: 'slot.put' }>;
 export type SlotDeleteOp = Extract<OutboxOp, { kind: 'slot.delete' }>;
+export type CreditSettleOp = Extract<OutboxOp, { kind: 'credits.settle' }>;
 
 export interface AccountClient {
   enabled: boolean;
@@ -82,6 +83,8 @@ export interface AccountClient {
   creditSpend(ask: CreditAskWire): Promise<CallResult<CreditSpendAnswer>>;
   /** GH-1680 C5: "New campaign"'s credit half (clears `campaign_paid`), sent only while the server holds the credits. */
   creditNewCampaign(): Promise<CallResult<CreditSpendAnswer>>;
+  /** GH-1680 C10: the credits work a claim leaves (the seed from the stored campaign), an outbox op. `credits` is the row, or null. */
+  creditSettle(op: CreditSettleOp): Promise<CallResult<{ credits: CreditsView | null }>>;
   coupon(code: string): Promise<CallResult<CouponAnswer>>;
   resetFree(): Promise<CallResult<ResetFreeAnswer>>;
   putSlot(op: SlotPutOp): Promise<CallResult<{ slot: SlotMetaView }>>;
@@ -238,6 +241,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
     spend: (ask) => result('POST', 'spend', { op_id: o.newOpId(), ...ask }),
     creditSpend: (ask) => result('POST', 'credits/spend', { op_id: o.newOpId(), ...ask }),
     creditNewCampaign: () => result('POST', 'credits/new-campaign', { op_id: o.newOpId() }),
+    creditSettle: (op) => result('POST', 'credits/settle', { op_id: op.opId }),
     coupon: (code) => result('POST', 'coupon', { op_id: o.newOpId(), code }),
     resetFree: () => result('POST', 'reset-free', { op_id: o.newOpId() }),
     putSlot: (op) =>

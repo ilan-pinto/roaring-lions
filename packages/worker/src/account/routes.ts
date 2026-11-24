@@ -16,6 +16,7 @@ import { me, patchProfile } from './profile';
 import { deleteSlot, getSlot, putSlot } from './slots';
 import { coupon, resetFreeRoute, spend } from './spend';
 import { creditNewCampaign, creditSpend } from './credit-spend';
+import { creditSettle } from './credit-settle';
 import { missionStart, victory } from './victory';
 import { googleReturn, googleStart } from './google';
 import { steamReturn, steamStart } from './steam';
@@ -90,6 +91,8 @@ export const ACCOUNT_ROUTES: readonly AccountRoute[] = [
   { method: 'POST', pattern: 'credits/spend', handler: creditSpend },
   // GH-1680 C5: "New campaign"'s credit half (clears campaign_paid). Closed, the same 404 as credits/spend.
   { method: 'POST', pattern: 'credits/new-campaign', handler: creditNewCampaign },
+  // GH-1680 C10: the credits work a claim leaves (the seed, the branch settle), in its own invocation. Closed, the same 404.
+  { method: 'POST', pattern: 'credits/settle', handler: creditSettle },
   { method: 'POST', pattern: 'coupon', handler: coupon },
   { method: 'POST', pattern: 'reset-free', handler: resetFreeRoute },
   // GH-1384: a member's one-time Switch or Return of a track whose branched tier predates branching. Closed, the table is dev's.

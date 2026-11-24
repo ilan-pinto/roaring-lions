@@ -14,6 +14,7 @@ import {
   type CampaignBody,
   type CampaignView,
   type ConflictAnswer,
+  type CreditsView,
   type Grant,
   type SaveSlot,
   type ServerState,
@@ -265,8 +266,9 @@ export async function conflictSlot(
 
 /** GH-1680 C4: `credits` is present only while `flags.credits` is open (the member's row, or null for none), so a closed
  *  Worker's state is byte-identical to before C4. It is how the app learns the flag: it is cached with the rest. */
-/** `open` is `flags.credits` when the caller read it in this request (the claim, which reads it once): one query fewer. */
-export async function stateOf(db: D1Like, memberId: string, open?: boolean): Promise<ServerState> {
+/** `open` is `flags.credits` when the caller read it in this request (the claim): one query fewer. `credits` is the member's
+ *  row as the caller read and guarded it (the claim, GH-1680 C10: null for none): one more fewer; undefined reads it. */
+export async function stateOf(db: D1Like, memberId: string, open?: boolean, credits?: CreditsView | null): Promise<ServerState> {
   const c = await readCampaign(db, memberId);
   const state: ServerState = {
     campaign: c === null ? null : await campaignViewOf(c),
@@ -274,8 +276,11 @@ export async function stateOf(db: D1Like, memberId: string, open?: boolean): Pro
     slots: await slotMetas(db, memberId),
   };
   if (open ?? (await creditsOpen(db))) {
-    const row = await readBrigade(db, memberId);
-    state.credits = row === null ? null : creditsViewOf(row, row.revision);
+    if (credits !== undefined) state.credits = credits;
+    else {
+      const row = await readBrigade(db, memberId);
+      state.credits = row === null ? null : creditsViewOf(row, row.revision);
+    }
   }
   return state;
 }
@@ -344,7 +349,7 @@ export async function putCampaign(ctx: AccountCtx): Promise<Response> {
       const statements = [
         ...(held?.seed?.statements ?? []),
         ...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, kept.body, ctx.now)),
-        ...(held === null || held.seed !== null ? [] : [brigadeGuard(db, memberId, held.row)]),
+        ...(held === null || held.seed !== null ? [] : brigadeGuard(db, memberId, held.row, ctx.now)),
       ];
       const view: CampaignView = { ...kept.body, revision: expected + 1, digest: await digestOf(kept.text) };
       return { statements, status: 200, response: { campaign: view, ...(held === null ? {} : { credits: creditsViewOf(held.row, held.row.revision) }) } };

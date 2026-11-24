@@ -17,15 +17,20 @@
  * `detail.cut` records by how much they overran.
  * Legacy markers: `settleAccountPicks` runs here (and in the branch-open settle of C9, nowhere else). While the branch switch
  * (`@lions/data/branches-open`) is closed the shipped branched table is empty, so `picks` and `legacy` come out empty.
+ * Hole 3 (GH-1680 C9): the raw account's picks are client-trusted, the coin wallet's branches are the server's. Where BOTH
+ * hold a branched tier the seeded pick is the WALLET's branch (`alignPicks`), never the device's, so the account's pick
+ * equals the wallet's branch from the first row on; `detail.aligned` names each (unit, track) it moved. The marker stays the
+ * account's own (it says the account's tier predates branching, which the wallet does not decide).
  *
  * Pure. Its own subpath (`@lions/economy/credit-migrate`), off the package index: only the Worker reads it.
  */
 import type { CreditBound } from '@lions/data';
 import { migrateAccount, type BrigadeAccount, type Coupon, type Grant } from './brigade';
-import { settleAccountPicks, shippedBranched, type BranchedTable } from './branches';
+import { isPick, settleAccountPicks, shippedBranched, type BranchedTable, type PicksMap } from './branches';
 import type { CreditFields } from './credit-project';
 import { CAMPAIGN_CREDITS, type StoreUnit } from './stores';
 import { storeUnits } from './store-input';
+import type { RoarWallet } from './wallet';
 
 /** Q3 (the lead, 22 Nov): the most credits a migrate seeds, twice one campaign's optimal pay. */
 export const MIGRATE_MAX = 2 * CAMPAIGN_CREDITS;
@@ -64,6 +69,34 @@ export interface MigrateDetail {
   cut?: number;
   /** How much `MIGRATE_MAX` held back. */
   capped?: number;
+  /** GH-1680 C9, hole 3: the `unit/track` pairs whose pick was set to the coin wallet's branch. */
+  aligned?: string[];
+}
+
+/**
+ * GH-1680 C9, hole 3: the account's picks, with the coin wallet's branch wherever both stores hold the branched tier. A
+ * wallet entitlement below the tier, or with no branch, decides nothing. Pure; `aligned` lists what moved (`unit/track`).
+ */
+export function alignPicks(
+  upgrades: Readonly<Record<string, Readonly<Record<string, number>>>>,
+  picks: PicksMap,
+  entitlements: RoarWallet['entitlements'],
+  branched: BranchedTable,
+): { picks: PicksMap; aligned: string[] } {
+  const out: PicksMap = {};
+  for (const [unit, tracks] of Object.entries(picks)) out[unit] = { ...tracks };
+  const aligned: string[] = [];
+  for (const [unit, tracks] of Object.entries(branched)) {
+    for (const [track, { tier }] of Object.entries(tracks)) {
+      if ((upgrades[unit]?.[track] ?? 0) < tier) continue;
+      const e = entitlements.upgrades[unit]?.[track];
+      if (e === undefined || e.tier < tier || !isPick(e.branch)) continue;
+      if (out[unit]?.[track] === e.branch) continue;
+      (out[unit] ??= {})[track] = e.branch;
+      aligned.push(`${unit}/${track}`);
+    }
+  }
+  return { picks: out, aligned };
 }
 
 export interface CreditMigration {
@@ -84,6 +117,8 @@ export function migrateCredits(
   prices: CreditPriceBook,
   coupons: readonly Coupon[],
   branched: BranchedTable = shippedBranched(),
+  /** GH-1680 C9: the member's coin wallet, settled (`migrateRoar`), when the seed must agree with it (hole 3). */
+  wallet?: Pick<RoarWallet, 'entitlements'>,
 ): CreditMigration {
   const a: BrigadeAccount = migrateAccount(raw, undefined, branched);
 
@@ -166,6 +201,8 @@ export function migrateCredits(
   const campaignPaid = record(a.campaign_paid);
 
   const settled = settleAccountPicks(upgrades, a.picks ?? {}, a.legacy ?? {}, branched);
+  const al = wallet === undefined ? { picks: settled.picks, aligned: [] } : alignPicks(upgrades, settled.picks, wallet.entitlements, branched);
+  if (al.aligned.length > 0) detail.aligned = al.aligned;
   return {
     state: {
       balance,
@@ -174,7 +211,7 @@ export function migrateCredits(
       campaign_paid: campaignPaid,
       unlocks,
       upgrades,
-      picks: settled.picks,
+      picks: al.picks,
       legacy: settled.legacy,
     },
     grants,
