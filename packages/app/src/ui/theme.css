@@ -5208,6 +5208,19 @@ fieldset.rl-sandbox__sides {
 .rl-aar__coins-status { font-size: var(--t-s); color: var(--ink-mute); }
 .rl-aar__coins[data-phase='saved'] .rl-aar__coins-status { color: var(--good); }
 .rl-aar__coins-total { flex-basis: 100%; color: var(--ink-dim); }
+/* GH-1680 C5: the live credit line while the server holds the credits, "+220 Credits paid · brigade now 5220 / Counting...":
+   the coin line's layout. Its saved status stays muted: VR-25 keeps --good off anything a currency labels. */
+.rl-aar__credits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  margin: 0;
+  font: var(--t-m) / 1.4 var(--font-body);
+  color: var(--ink);
+}
+.rl-aar__credits-n { font-weight: 600; }
+.rl-aar__credits-status { font-size: var(--t-s); color: var(--ink-mute); }
 /* GH-1075 A2: the guest's "Save your progress" line in the debrief, and the Saves screen's held list. */
 .rl-aar__prompt {
   display: flex;

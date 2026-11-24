@@ -64,6 +64,22 @@ export interface DebriefCoins {
   subscribe: (cb: (s: CoinLineState) => void) => () => void;
 }
 
+/**
+ * GH-1680 C5: a victory's credit line while the SERVER holds the member's credits. Built like the coin line: it opens on the
+ * local estimate (`provisional`, the improvement rule run against the server's own records) and is corrected in place to
+ * what the server granted (`saved`), or says the win is kept on this device (`willSync`). Its words are the report's own
+ * credit row and the coin line's three status strings (HOLD FOR LEAD: copy).
+ */
+export interface CreditLineState {
+  paid: number;
+  balance: number;
+  phase: 'provisional' | 'saved' | 'willSync';
+}
+export interface DebriefCredits {
+  initial: CreditLineState;
+  subscribe: (cb: (s: CreditLineState) => void) => () => void;
+}
+
 export interface DebriefOptions {
   result: 'victory' | 'defeat';
   stars: Stars;
@@ -84,6 +100,8 @@ export interface DebriefOptions {
   missionId: string;
   /** A signed-in victory's server-backed coin line; absent for a guest, whose awards ride in `report.changed`. */
   coins?: DebriefCoins;
+  /** GH-1680 C5: the live credit line while the server holds the credits; the report then carries no static credit row. */
+  credits?: DebriefCredits;
   /** The guest's "Save your progress" line (A2-13): whether to show it is `account/prompt.ts`'s call, made by the caller. */
   accountPrompt?: { onShown(): void; onSave(): void; onNever(): void };
   /** The rating prompt (GH-464), mounted in the foot above the nav. Built and
@@ -267,6 +285,27 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
     }
     changedExtra.push(pr);
   }
+  let unsubscribeCredits: (() => void) | null = null;
+  if (o.credits) {
+    const line = el('p', 'rl-aar__credits');
+    line.setAttribute('aria-live', 'polite');
+    const n = el('span', 'rl-aar__credits-n');
+    const text = el('span', 'rl-aar__credits-text');
+    const status = el('small', 'rl-aar__credits-status');
+    line.append(n, text, status);
+    const draw = (s: CreditLineState): void => {
+      const paid = Math.max(0, s.paid);
+      const balance = Math.max(0, s.balance);
+      line.dataset.phase = s.phase;
+      n.dataset.value = String(paid);
+      n.textContent = `+${paid}`;
+      text.textContent = t(paid > 0 ? 'aar.changed.credits' : 'aar.changed.creditsNone', { n: balance });
+      status.textContent = t(s.phase === 'saved' ? 'debrief.coins.saved' : s.phase === 'willSync' ? 'debrief.coins.willSync' : 'debrief.coins.provisional');
+    };
+    draw(o.credits.initial);
+    unsubscribeCredits = o.credits.subscribe(draw);
+    changedExtra.push(line);
+  }
   let unsubscribeCoins: (() => void) | null = null;
   if (o.coins) {
     const line = el('p', 'rl-aar__coins');
@@ -364,6 +403,7 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
   const releaseTrap = focusTrap(p.el);
   return () => {
     unsubscribeCoins?.();
+    unsubscribeCredits?.();
     releaseTrap();
     releaseScroller();
     p.el.remove();

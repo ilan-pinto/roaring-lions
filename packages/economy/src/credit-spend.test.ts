@@ -66,4 +66,13 @@ describe('decideCreditSpend (GH-1680 C4)', () => {
     ];
     for (const c of closed) expect(c).toEqual({ ok: false, reason: 'closed' });
   });
+
+  // The C4 review: G1 (GH-1385) was enforced for coins but not credits. No shipped unit is off sale (stores-model.test.ts
+  // pins that), so the catalogue is a fixture: one gate no play can open (Conduct above 100), and its reachable twin.
+  it('an off-sale unit is `closed`, however rich the account; the same unit one Conduct point lower sells', () => {
+    const ghost = (roeMin: number) => [{ id: 'ghost_unit', name: 'Ghost', unlock: { roeMin, price: 500 } }];
+    const ask = { kind: 'unit', unitId: 'ghost_unit' } as const;
+    expect(decideCreditSpend(acct({ balance: 9_999 }), roarWith(), {}, ask, undefined, ghost(101))).toEqual({ ok: false, reason: 'closed' });
+    expect(decideCreditSpend(acct({ balance: 9_999 }), roarWith(), {}, ask, undefined, ghost(100))).toMatchObject({ ok: true, price: 500, account: { balance: 9_499, unlocks: ['ghost_unit'] } });
+  });
 });

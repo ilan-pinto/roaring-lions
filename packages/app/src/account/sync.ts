@@ -30,6 +30,11 @@
  *
  * A rejected `signOut` (the unsent work could not be kept, or the logout failed) removes the `refused` copies it just
  * filed and resumes this loop (NB3): nothing is cleared, the work is still queued and keeps syncing.
+ *
+ * GH-1680 C10, the claim split: a claim no longer seeds the member's server-held credits; its answer's `state.credits: null`
+ * (the flag open, no row yet) is the marker. A state this loop reads that says so, beside a campaign to migrate from, queues ONE
+ * `credits.settle` op per loop (`queueSettle`), and its answer's row lands in the cache like any credit answer. The settle
+ * carries nothing and is idempotent; a 404 (the flag closed since) drops it and re-reads the state. Guests never run this loop.
  */
 import { canonicalCampaign, canonicalSlot, SAVE_VERSION } from '@lions/economy';
 import type { CampaignBody, CampaignView, CoinAskWire, ConflictAnswer, CreditAskWire, CreditSpendAnswer, CreditsView, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
@@ -37,7 +42,7 @@ import type { StorageLike } from '../brigade-account';
 import type { AccountLedgerStore } from './account-store';
 import { clearBinding, clearDeviceId, readBinding, writeBinding } from './binding';
 import { ACCOUNT_CACHE_KEY, writeCache } from './cache';
-import type { AccountClient, AccountError, CallResult, CampaignOp, CouponAnswer, ResetFreeAnswer, SlotPutOp, VictoryAnswer, VictoryOp } from './client';
+import type { AccountClient, AccountError, CallResult, CampaignOp, CouponAnswer, CreditSettleOp, ResetFreeAnswer, SlotPutOp, VictoryAnswer, VictoryOp } from './client';
 import { addHeld, dropHeld, readHeld, removeHeld, type HeldItem } from './local-held';
 import { carriesCampaign, clearTab, heartbeatKey, orphanedOutboxes, outboxOwner, outboxTabs, readOutbox, type OutboxOp } from './outbox';
 import { resolveSignedIn, sha256Hex } from './signed-in';
@@ -103,6 +108,12 @@ export interface SyncHandle {
   spend(ask: CoinAskWire): Promise<BarrierOutcome<{ wallet: WalletView }>>;
   /** GH-1680 C4: a credit Buy through the same barrier, under the same pending key as a coin Buy of that item. */
   creditSpend(ask: CreditAskWire): Promise<BarrierOutcome<CreditSpendAnswer>>;
+  /**
+   * GH-1680 C5: "New campaign"'s credit half (`credits/new-campaign`). A barrier call, so it is sent only once the outbox is
+   * empty: it flushes first (the "New campaign" that calls it has just queued its ledger ops) and tries again while a flush
+   * leaves work queued, a few times. A 404 (the flag closed since the last state) re-reads the state, as a credit Buy's does.
+   */
+  creditNewCampaign(): Promise<BarrierOutcome<CreditSpendAnswer>>;
   coupon(code: string): Promise<BarrierOutcome<CouponAnswer>>;
   resetFree(): Promise<BarrierOutcome<ResetFreeAnswer>>;
   /** The store's `onChange` calls this: schedule a flush (at once when a victory is queued, else after the debounce). */
@@ -148,9 +159,13 @@ export function heldFromOp(op: OutboxOp, publicId: string, at: number): HeldItem
     case 'slot.put':
       return { id: op.opId, kind: 'slot', reason: 'refused', text: JSON.stringify(op), at, publicId };
     case 'slot.delete':
+    case 'credits.settle':
       return null;
   }
 }
+
+/** GH-1680 C5: how many flush-then-barrier laps "New campaign"'s credit call takes before it reports `syncing`. */
+const NEW_CAMPAIGN_LAPS = 3;
 
 export function startSync(o: SyncOptions): SyncHandle {
   const { store, client, storage } = o;
@@ -168,6 +183,8 @@ export function startSync(o: SyncOptions): SyncHandle {
   let cancelDebounce: (() => void) | null = null;
   let cancelBeat: (() => void) | null = null;
   const failures = new Map<string, number>();
+  /** GH-1680 C10: this loop has queued (or found queued) its one `credits.settle`. */
+  let settleQueued = false;
 
   // ---- the cache -------------------------------------------------------------------------------------------------
   const persist = (): void => void writeCache(storage, cache); // a refused write leaves the memory copy
@@ -214,7 +231,8 @@ export function startSync(o: SyncOptions): SyncHandle {
     if (isWallet(w) && w.revision >= cache.confirmed.wallet.revision) return { wallet: w, refresh: false };
     return { refresh: true };
   };
-  /** GH-1680 C4: the credits an answer carries, when they may replace `confirmed`'s (a row, and not older). */
+  /** GH-1680 C4: the credits an answer carries, when they may replace `confirmed`'s (a row, and not older). C5: a coupon,
+   *  a reset or a branch move carries its row as `creditsRow`, a victory as `credits.row`; the callers pass whichever. */
   const creditsPatch = (c: unknown): { credits?: CreditsView } => {
     if (!isCredits(c)) return {};
     const have = cache.confirmed.credits;
@@ -356,7 +374,18 @@ export function startSync(o: SyncOptions): SyncHandle {
     cache.bodies = bodies;
     persist();
     changed();
+    queueSettle();
     return { ok: true, queued: await releaseHeld() };
+  }
+
+  /** GH-1680 C10: the server holds no credits row for the member yet (`credits: null`, only while the flag is open) and has a
+   *  campaign to seed one from: the claim's follow-up, once per loop. A closed flag (`credits` absent) queues nothing. */
+  function queueSettle(): void {
+    if (settleQueued || cache.confirmed.credits !== null || cache.confirmed.campaign === null) return;
+    settleQueued = true;
+    if (api.ops().some((x) => x.kind === 'credits.settle')) return;
+    api.setOps([...api.ops(), { kind: 'credits.settle', opId: newId() }]);
+    kick();
   }
 
   // ---- one op ----------------------------------------------------------------------------------------------------
@@ -428,6 +457,8 @@ export function startSync(o: SyncOptions): SyncHandle {
         return !isRecord(body) || !isRecord(body.slot);
       case 'slot.delete':
         return false;
+      case 'credits.settle':
+        return !isRecord(body) || !('credits' in body);
     }
   };
 
@@ -441,7 +472,11 @@ export function startSync(o: SyncOptions): SyncHandle {
         const cp = campaignPatch(answer);
         removeOp(op.opId);
         ackBase(answer);
-        if (cp.campaign !== undefined) commit({ campaign: cp.campaign });
+        // GH-1680 C6: while the flag is open the answer carries the member's row (`credits`), seeded by this PUT when they had
+        // none, so the cache learns here that the server holds the credits, not on the next state read.
+        const credited = creditsPatch((body as { credits?: unknown }).credits);
+        if (cp.campaign !== undefined) commit({ campaign: cp.campaign, ...credited });
+        else if (credited.credits !== undefined) commit(credited);
         else changed();
         if (cp.refresh || cp.campaign === undefined) await doRefresh();
         return 'next';
@@ -458,7 +493,8 @@ export function startSync(o: SyncOptions): SyncHandle {
         const cp = campaignPatch(b.campaign);
         removeOp(op.opId);
         if (op.campaign !== null) ackBase(b.campaign); // a coins-only win's answer is the server's present, not this queue's ack
-        const patch: Partial<ServerState> = {};
+        // GH-1680 C5: the row after the grant, so the Garage reads the server's balance without waiting for a refresh.
+        const patch: Partial<ServerState> = { ...creditsPatch(b.credits?.row) };
         if (wp.wallet !== undefined) patch.wallet = wp.wallet;
         if (cp.campaign !== undefined) patch.campaign = cp.campaign;
         commit(patch);
@@ -486,6 +522,13 @@ export function startSync(o: SyncOptions): SyncHandle {
         delete rest[op.slotId];
         cache.bodies = rest;
         commit({ slots: cache.confirmed.slots.filter((s) => s.id !== op.slotId) });
+        return 'next';
+      }
+      case 'credits.settle': {
+        removeOp(op.opId);
+        const credited = creditsPatch((body as { credits: unknown }).credits);
+        if (credited.credits !== undefined) commit(credited);
+        else changed();
         return 'next';
       }
     }
@@ -534,6 +577,13 @@ export function startSync(o: SyncOptions): SyncHandle {
       return failOp(op, true); // busy and an unknown 409 count toward the wedge (R16)
     }
     if (r.status === 404 && op.kind === 'slot.delete') return onOk(op, { ok: true }); // already gone: success (R16)
+    if (r.status === 404 && op.kind === 'credits.settle') {
+      // GH-1680 C10: the flag closed since the state that queued it: nothing to settle, and the state is read again.
+      removeOp(op.opId);
+      failures.delete(op.opId);
+      await doRefresh();
+      return 'next';
+    }
     return failOp(op, !TRANSIENT.has(r.status)); // only a network failure, 429 and 502/503/504 back off without counting (R16)
   }
 
@@ -554,6 +604,9 @@ export function startSync(o: SyncOptions): SyncHandle {
         break;
       case 'slot.delete':
         r = await client.deleteSlot(op);
+        break;
+      case 'credits.settle':
+        r = await client.creditSettle(op as CreditSettleOp);
         break;
     }
     if (stopped) return 'halt'; // a result that lands after sign-out or stop touches nothing
@@ -702,14 +755,14 @@ export function startSync(o: SyncOptions): SyncHandle {
         if (stopped) return { kind: 'error', status: 0 };
         if (r.ok) {
           // A coupon's `credits` is the number it granted, never a view: `creditsPatch` takes only a row (GH-1680 C4).
-          const answer = r.body as { wallet?: unknown; credits?: unknown };
+          const answer = r.body as { wallet?: unknown; credits?: unknown; creditsRow?: unknown };
           const patch: Partial<ServerState> = {};
           const wp = walletPatch(answer.wallet);
           if (wp.wallet !== undefined) patch.wallet = wp.wallet;
           const campaign = (r.body as { campaign?: unknown }).campaign;
           const cp = campaignPatch(campaign);
           if (cp.campaign !== undefined) patch.campaign = cp.campaign;
-          Object.assign(patch, creditsPatch(answer.credits));
+          Object.assign(patch, creditsPatch(answer.creditsRow ?? answer.credits));
           commit(patch);
           if (cp.refresh && campaign !== undefined) await doRefresh();
           return { kind: 'ok', body: r.body };
@@ -737,6 +790,18 @@ export function startSync(o: SyncOptions): SyncHandle {
 
   const spendKey = (ask: CoinAskWire | CreditAskWire): string => (ask.item === 'unit' ? `unit:${ask.unitId}` : `${ask.unitId}.${ask.track}`);
 
+  async function creditNewCampaign(): Promise<BarrierOutcome<CreditSpendAnswer>> {
+    let out: BarrierOutcome<CreditSpendAnswer> = { kind: 'syncing' };
+    for (let lap = 0; lap < NEW_CAMPAIGN_LAPS && !stopped; lap++) {
+      await flush().catch(() => undefined);
+      out = await viaBarrier(() => client.creditNewCampaign());
+      if (out.kind !== 'syncing') break;
+    }
+    if (out.kind === 'error' && out.status === 404 && !stopped) await locked(doRefresh).catch(() => undefined);
+    return out;
+  }
+  api.bindNewCampaign(creditNewCampaign);
+
   return {
     flush,
     refresh: async () => {
@@ -750,7 +815,15 @@ export function startSync(o: SyncOptions): SyncHandle {
     },
     barrier,
     spend: (ask) => viaBarrier(() => client.spend(ask), spendKey(ask)),
-    creditSpend: (ask) => viaBarrier(() => client.creditSpend(ask), spendKey(ask)),
+    creditSpend: async (ask) => {
+      const out = await viaBarrier(() => client.creditSpend(ask), spendKey(ask));
+      // The C4 review: a 404 is `flags.credits` closed since the last state (the route answers the dispatcher's own 404
+      // then). The cached `credits` would keep `serverCredits()` true until the next boot and every credit Buy failing
+      // silently, so the state is read again: a closed flag drops the field and the Buys go back to the local path.
+      if (out.kind === 'error' && out.status === 404 && !stopped) await locked(doRefresh).catch(() => undefined);
+      return out;
+    },
+    creditNewCampaign,
     coupon: (code) => viaBarrier(() => client.coupon(code)),
     resetFree: () => viaBarrier(() => client.resetFree()),
     kick,

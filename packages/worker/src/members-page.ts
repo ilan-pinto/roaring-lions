@@ -13,12 +13,12 @@ import { STATS_STYLE_HEAD } from './stats-page';
  */
 const SCRIPT = String.raw`
 const $=(id)=>document.getElementById(id);
-const MAX_COINS=1000000,PER_ACTION=100000,REASON_MIN=8,REASON_MAX=200,NOTE_MAX=80;
+const MAX_COINS=1000000,MAX_CREDITS=10000000,PER_ACTION=100000,REASON_MIN=8,REASON_MAX=200,NOTE_MAX=80;
 const ERR={signed_out:'Sign in to the game in this browser first.',not_admin:'This game account is not an admin.',closed:'Admin writes are closed.',
   moved:'The balance changed since the card was drawn.',range:'That would leave the balance outside 0 to 1,000,000.',limit:'A daily limit was reached.',
   forbidden:'Refused.',origin:'Refused (origin).',unauthorized:'Your stats session ended. Reload the page to sign in again.',not_found:'No such member.',
   no_wallet:'This member has no wallet.',no_change:'That changes nothing.',reason:'The reason must be 8 to 200 characters.',amount:'That amount is not allowed.',
-  busy:'The balance is busy. Try again.',q:'Type a Player ID, or at least 3 letters of a name.'};
+  busy:'The balance is busy. Try again.',credits_closed:'Credit writes are closed.',no_campaign:'No campaign on the server yet: credits cannot be set.',migrated:'This member\'s credits were set up on the server before and cannot be set up again.',q:'Type a Player ID, or at least 3 letters of a name.'};
 const say=(m)=>{$('msg').textContent=m;$('err').textContent=''};
 const fail=(e)=>{$('err').textContent=ERR[e.message]||('Failed: '+e.message);$('msg').textContent=''};
 const clean=(s)=>{const f=(x)=>x.replace(/[\p{Cc}\u2028\u2029]/gu,' ').replace(/[\p{Cf}\p{Co}\p{Cs}]/gu,'');return f(f(s).normalize('NFKC')).replace(/\s+/gu,' ').trim()};
@@ -42,7 +42,7 @@ async function call(path,opt){
 }
 const get=(p)=>call(p);
 const post=(p,body)=>call(p,{method:'POST',headers:{'content-type':'application/json','x-rl-admin':'1'},body:JSON.stringify(body)});
-const S={admin:false,open:false,me:null,cur:null,mode:'grant',op:null,filter:'all',next:null,busy:false,rows:[],tok:0,mark:null};
+const S={admin:false,open:false,me:null,cur:null,mode:'grant',cy:'coins',op:null,filter:'all',next:null,busy:false,rows:[],tok:0,mark:null};
 
 function paintSwitch(){
   const chip=$('sw-chip');
@@ -101,28 +101,35 @@ function paintCard(){
     ['last change',c.lastChange?stamp(c.lastChange.at)+', '+c.lastChange.kind+' '+sgn(c.lastChange.delta):'none']]));
   const k=d.credits;
   if(k===null)card.append(el('section',{class:'bal'},el('h3',{text:'Brigade credits'}),el('p',{class:'muted',text:'No campaign on the server yet: credits cannot be set.'})));
+  else if(k.held)card.append(block('c-cr','Brigade credits',el('div',{class:'big',text:fmt(k.balance)}),[
+    ['earned total',fmt(k.earnedTotal)],['credits revision',k.revision===0?'0 (not yet on the server)':String(k.revision)],
+    ['last change',k.lastChange?stamp(k.lastChange.at)+', '+k.lastChange.kind+' '+sgn(k.lastChange.delta):'none']]));
   else card.append(block('c-cr','Brigade credits',el('div',{class:'big',text:fmt(k.balance)}),[
     ['earned total',fmt(k.earnedTotal)],['granted total',fmt(k.grantedTotal)],['campaign revision',String(k.revision)],['last synced',minutesAgo(k.syncedAt)]]));
   paintForm();
 }
 
+const held=()=>!!(S.cur&&S.cur.credits&&S.cur.credits.held);
+const cyWord=()=>S.cy==='credits'?'credits':'coins';
 function plan(){
-  const c=S.cur&&S.cur.coins;
+  const cr=S.cy==='credits';
+  const c=S.cur&&(cr?S.cur.credits:S.cur.coins);
+  const bal=c?(cr?c.balance:c.free):0,max=cr?MAX_CREDITS:MAX_COINS;
   const raw=$('amt').value.trim();
   const amount=/^\d{1,9}$/.test(raw)?Number(raw):NaN;
   const reason=clean($('why').value);
-  const note=clean($('note').value);
-  const out={ok:false,hint:'',amount,reason,note,before:c?c.free:0,after:0,delta:0};
+  const note=cr?'':clean($('note').value);
+  const out={ok:false,hint:'',amount,reason,note,before:bal,after:0,delta:0};
   if(!S.admin){out.hint='Only a signed-in admin can change a balance.';return out}
   if(!S.open){out.hint='Admin writes are closed. Opening them is a wrangler step.';return out}
   if(!c){out.hint='This member has no wallet.';return out}
-  if(Number.isNaN(amount)){out.hint='Type a whole number of coins.';return out}
-  out.after=S.mode==='grant'?c.free+amount:S.mode==='deduct'?c.free-amount:amount;
-  out.delta=out.after-c.free;
+  if(Number.isNaN(amount)){out.hint='Type a whole number of '+cyWord()+'.';return out}
+  out.after=S.mode==='grant'?bal+amount:S.mode==='deduct'?bal-amount:amount;
+  out.delta=out.after-bal;
   if(S.mode!=='set'&&amount<1){out.hint='The amount must be at least 1.';return out}
-  if(out.after<0||out.after>MAX_COINS){out.hint='The result must stay between 0 and 1,000,000.';return out}
+  if(out.after<0||out.after>max){out.hint='The result must stay between 0 and '+fmt(max)+'.';return out}
   if(out.delta===0){out.hint='That changes nothing.';return out}
-  if(Math.abs(out.delta)>PER_ACTION){out.hint='At most 100,000 coins in one change.';return out}
+  if(Math.abs(out.delta)>PER_ACTION){out.hint='At most 100,000 '+cyWord()+' in one change.';return out}
   if([...reason].length<REASON_MIN){out.hint='Give a reason of at least 8 characters.';return out}
   if([...reason].length>REASON_MAX){out.hint='The reason is at most 200 characters.';return out}
   if([...note].length>NOTE_MAX){out.hint='The note is at most 80 characters.';return out}
@@ -130,6 +137,11 @@ function plan(){
   return out;
 }
 function paintForm(){
+  $('cy-fixed').hidden=held();
+  $('cy').hidden=!held();
+  for(const b of document.querySelectorAll('#cy button'))b.setAttribute('aria-pressed',String(b.dataset.cy===S.cy));
+  $('note-l').hidden=S.cy==='credits';$('note-box').hidden=S.cy==='credits';
+  $('amt').max=String(S.cy==='credits'?MAX_CREDITS:MAX_COINS);
   for(const b of document.querySelectorAll('#modes button'))b.setAttribute('aria-pressed',String(b.dataset.mode===S.mode));
   const reason=$('why').value;
   $('count').textContent=[...clean(reason)].length+' / '+REASON_MAX+' · at least '+REASON_MIN;
@@ -137,7 +149,7 @@ function paintForm(){
   const p=plan();
   const pv=$('preview');
   pv.replaceChildren();
-  if(S.cur&&S.cur.coins){
+  if(S.cur&&(S.cy==='credits'?S.cur.credits:S.cur.coins)){
     pv.append(fmt(p.before)+' → ');
     if(!Number.isNaN(p.amount))pv.append(el('span',{class:p.delta<0?'minus':'plus',text:fmt(p.after)}),el('span',{class:'muted',text:' ('+sgn(p.delta)+' '+S.mode+')'}));
   }
@@ -147,8 +159,8 @@ function paintForm(){
 }
 
 const WORD={grant:'Grant',deduct:'Deduct',set:'Set'};
-function dlgTitle(p){return S.mode==='set'?'Set Roar coins to '+fmt(p.after)+'?':WORD[S.mode]+' '+fmt(Math.abs(p.delta))+' Roar coins?'}
-function dlgGo(p){return S.mode==='set'?'Set to '+fmt(p.after)+' coins':WORD[S.mode]+' '+fmt(Math.abs(p.delta))+' coins'}
+function dlgTitle(p){const n=S.cy==='credits'?'brigade credits':'Roar coins';return S.mode==='set'?'Set '+n+' to '+fmt(p.after)+'?':WORD[S.mode]+' '+fmt(Math.abs(p.delta))+' '+n+'?'}
+function dlgGo(p){return S.mode==='set'?'Set to '+fmt(p.after)+' '+cyWord():WORD[S.mode]+' '+fmt(Math.abs(p.delta))+' '+cyWord()}
 function showDialog(d){if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','')}
 function hideDialog(d){if(typeof d.close==='function')d.close();else d.removeAttribute('open')}
 function review(){
@@ -162,10 +174,11 @@ function review(){
   t.replaceChildren();
   const row=(k,v)=>t.append(el('tr',null,el('th',{scope:'row',text:k}),v));
   row('Member',el('td',null,d.displayName+' ',el('span',{class:'mono',text:d.publicId})));
-  row('Coins',el('td',{class:'mono'},fmt(p.before)+' → ',el('strong',{class:p.delta<0?'minus':'plus',text:fmt(p.after)}),' ('+sgn(p.delta)+')'));
+  const cr=S.cy==='credits';
+  row(cr?'Credits':'Coins',el('td',{class:'mono'},fmt(p.before)+' → ',el('strong',{class:p.delta<0?'minus':'plus',text:fmt(p.after)}),' ('+sgn(p.delta)+')'));
   row('Reason',el('td',{text:p.reason}));
-  row('Player sees',el('td',{class:p.note?'':'muted',text:(p.delta<0?'Corrected by the team':'From the team')+(p.note?': \u201c'+p.note+'\u201d':'')}));
-  row('Wallet rev.',el('td',{class:'mono',text:d.coins.revision+' (refused if it has moved)'}));
+  if(!cr)row('Player sees',el('td',{class:p.note?'':'muted',text:(p.delta<0?'Corrected by the team':'From the team')+(p.note?': \u201c'+p.note+'\u201d':'')}));
+  row(cr?'Credits rev.':'Wallet rev.',el('td',{class:'mono',text:(cr?d.credits.revision:d.coins.revision)+' (refused if it has moved)'}));
   const needType=S.mode!=='grant';
   $('typed').value='';
   $('typed').disabled=!needType;
@@ -180,25 +193,28 @@ function typedOk(){return S.mode==='grant'||$('typed').value.trim().toUpperCase(
 function closeDialog(){hideDialog($('dlg'));$('review').focus()}
 async function confirmWrite(){
   if(S.busy||!typedOk())return;
-  const p=S.plan,d=S.cur;
+  const p=S.plan,d=S.cur,cr=S.cy==='credits';
   S.busy=true;$('d-go').disabled=true;$('d-cancel').disabled=true;
   try{
-    const r=await post(d.publicId+'/coins',{op_id:S.op,mode:S.mode,amount:p.amount,reason:p.reason,...(p.note?{note:p.note}:{}),revision:d.coins.revision});
-    d.coins={...d.coins,free:r.wallet.free,revision:r.wallet.revision,updatedAt:r.wallet.updatedAt,lastChange:{at:r.wallet.updatedAt,kind:'admin',delta:r.delta}};
+    const r=cr?await post(d.publicId+'/credits',{op_id:S.op,mode:S.mode,amount:p.amount,reason:p.reason,revision:d.credits.revision})
+      :await post(d.publicId+'/coins',{op_id:S.op,mode:S.mode,amount:p.amount,reason:p.reason,...(p.note?{note:p.note}:{}),revision:d.coins.revision});
+    if(cr)d.credits={...d.credits,balance:r.credits.balance,revision:r.credits.revision,lastChange:{at:r.credits.updatedAt,kind:'admin',delta:r.delta}};
+    else d.coins={...d.coins,free:r.wallet.free,revision:r.wallet.revision,updatedAt:r.wallet.updatedAt,lastChange:{at:r.wallet.updatedAt,kind:'admin',delta:r.delta}};
     S.busy=false;
     closeDialog();
     $('why').value='';$('note').value='';$('amt').value='';
     paintCard();
-    say(WORD[S.mode]+' done: '+fmt(r.before)+' → '+fmt(r.after)+' coins ('+sgn(r.delta)+').');
+    say(WORD[S.mode]+' done: '+fmt(r.before)+' → '+fmt(r.after)+' '+(cr?'credits':'coins')+' ('+sgn(r.delta)+').');
     S.mark=S.op;
     await loadJournal(true);
   }catch(e){
     S.busy=false;
-    if(e.message==='moved'&&e.body&&e.body.wallet){
-      d.coins={...d.coins,free:e.body.wallet.free,revision:e.body.wallet.revision};
+    if(e.message==='moved'&&e.body&&(cr?e.body.credits:e.body.wallet)){
+      if(cr)d.credits={...d.credits,balance:e.body.credits.balance,revision:e.body.credits.revision};
+      else d.coins={...d.coins,free:e.body.wallet.free,revision:e.body.wallet.revision};
       closeDialog();paintCard();fail(e);
     }else{
-      $('d-err').textContent=ERR[e.message]||('Failed: '+e.message);
+      $('d-err').textContent=(cr&&e.message==='range')?'That would leave the balance outside 0 to 10,000,000.':(ERR[e.message]||('Failed: '+e.message));
       $('d-go').disabled=false;$('d-cancel').disabled=false;
     }
   }
@@ -240,7 +256,7 @@ async function openMember(publicId){
   try{
     const d=await get(publicId);
     S.cur={publicId:d.member.publicId,displayName:d.member.displayName,kinds:d.member.kinds,created:d.member.created,lastSeen:d.member.lastSeen,coins:d.coins,credits:d.credits};
-    S.filter='all';S.next=null;S.rows=[];S.mark=null;
+    S.filter='all';S.next=null;S.rows=[];S.mark=null;S.cy='coins';
     for(const b of document.querySelectorAll('#filters button'))b.setAttribute('aria-pressed',String(b.dataset.filter==='all'));
     for(const tr of document.querySelectorAll('#results-body tr'))tr.setAttribute('aria-selected',String(tr.dataset.id===publicId));
     paintCard();
@@ -254,6 +270,7 @@ $('me').addEventListener('click',async()=>{
   const list=await find('me');
   if(list.length===1)await openMember(list[0].publicId);
 });
+$('cy').addEventListener('click',(e)=>{const b=e.target.closest('button[data-cy]');if(b&&held()){S.cy=b.dataset.cy;paintForm()}});
 $('modes').addEventListener('click',(e)=>{const b=e.target.closest('button[data-mode]');if(b){S.mode=b.dataset.mode;paintForm()}});
 $('filters').addEventListener('click',(e)=>{
   const b=e.target.closest('button[data-filter]');if(!b)return;
@@ -371,15 +388,16 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-w
 
 <h2>Change a balance</h2>
 <form class="change" id="change" aria-describedby="chg-note">
-<span class="lbl" id="l-cur">Currency</span><div><b>Roar coins</b> <span class="muted note">Credits can be read here; changing them comes in a later release.</span></div>
+<span class="lbl" id="l-cur">Currency</span><div><div id="cy-fixed"><b>Roar coins</b> <span class="muted note">Credits can be read here; changing them comes in a later release.</span></div>
+<div class="seg" id="cy" role="group" aria-labelledby="l-cur" hidden><button type="button" data-cy="coins" aria-pressed="true">Roar coins</button><button type="button" data-cy="credits" aria-pressed="false">Brigade credits</button></div></div>
 <span class="lbl" id="l-mode">Change</span>
 <div class="seg" id="modes" role="group" aria-labelledby="l-mode"><button type="button" data-mode="grant" aria-pressed="true">Grant +</button><button type="button" data-mode="deduct" aria-pressed="false">Deduct &minus;</button><button type="button" data-mode="set" aria-pressed="false">Set =</button></div>
 <label for="amt">Amount</label>
 <div><input id="amt" type="number" min="0" max="1000000" step="1" inputmode="numeric"> <span class="muted note">at most 100,000 in one change</span></div>
 <label for="why">Reason <span aria-hidden="true">*</span></label>
 <div><textarea id="why" required aria-required="true" maxlength="200"></textarea><div class="count" id="count"></div></div>
-<label for="note">Note to the player (optional, shown on their account page)</label>
-<div><textarea id="note" maxlength="80"></textarea><div class="count" id="note-count"></div></div>
+<label for="note" id="note-l">Note to the player (optional, shown on their account page)</label>
+<div id="note-box"><textarea id="note" maxlength="80"></textarea><div class="count" id="note-count"></div></div>
 <span class="lbl">Result</span><div class="preview" id="preview"></div>
 <span></span><div><button class="btn primary" id="review" type="submit" disabled>Review change&hellip;</button> <span class="muted note" id="hint" aria-live="polite"></span></div>
 </form>

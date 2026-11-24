@@ -24,13 +24,19 @@ interface Sent {
   body: unknown;
 }
 
-async function boot(opts: { admin?: boolean; open?: boolean; game?: 'admin' | 'player' | 'none'; loseReply?: (s: Sent) => boolean; slow?: (s: Sent, n: number) => number } = {}) {
+async function boot(opts: { admin?: boolean; open?: boolean; credits?: boolean; game?: 'admin' | 'player' | 'none'; loseReply?: (s: Sent) => boolean; slow?: (s: Sent, n: number) => number } = {}) {
   const k = adminKit();
   await addMember(k.db, ADMIN);
   await addMember(k.db, { id: 'm1', publicId: 'K7Q2ABCD', name: HOSTILE, free: 500, walletRevision: 4, brigade: { version: 1, balance: 3180, earned_total: 3180, grants: [{ source: 'earned', amount: 3180, missionId: 'x', at: 1 }] }, campaignRevision: 7, identities: [['google', 'SECRET-GOOGLE-SUB-777']] });
   await addMember(k.db, { id: 'm2', publicId: 'HAMS0002', name: 'Hamsin Six', free: 925 });
   if (opts.admin !== false) await k.db.prepare("INSERT INTO admin_member VALUES ('adm', 1)").run();
   if (opts.open !== false) await k.db.prepare("INSERT INTO flags VALUES ('admin', 'open', 1)").run();
+  if (opts.credits === true) {
+    // GH-1680 C7: the server holds m1's credits (a row of 3,180 at revision 2, its migrate row; the mirror is m1's campaign).
+    await k.db.prepare("INSERT INTO flags VALUES ('credits', 'open', 1)").run();
+    await k.db.prepare("INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', 3180, 3180, '{}', '{}', '[]', '{}', '{}', '{}', 2, 1)").run();
+    await k.db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'migrate', 3180, '{}', 'seed', 'migrate')").run();
+  }
   const stats = (await sessionCookieHeader(PASSWORD, NOW)).split(';')[0] ?? '';
   const game = opts.game === 'none' ? '' : await gameCookie(k.db, opts.game === 'player' ? 'm2' : 'adm');
   const sent: Sent[] = [];
@@ -462,3 +468,65 @@ describe('audit noise, races and the highlight (S5 review)', () => {
   });
 });
 
+describe('a credit change, end to end (GH-1680 C7, GH-695 S6)', () => {
+  const fill = (t: Awaited<ReturnType<typeof boot>>, amount: string, reason = 'Compensation: a lost campaign win') => {
+    t.type('amt', amount);
+    t.type('why', reason);
+  };
+  const pick = (t: Awaited<ReturnType<typeof boot>>, cy: string) => t.click(t.w.document.querySelector(`#cy button[data-cy="${cy}"]`)!);
+
+  it('while flags.credits is closed the card and the form keep the read-only line, and no credits toggle is offered', async () => {
+    const t = await boot();
+    await t.openCard();
+    expect(t.$('cy').hidden).toBe(true);
+    expect(t.$('cy-fixed').hidden).toBe(false);
+    expect(t.$('cy-fixed').textContent).toContain('Credits can be read here; changing them comes in a later release.');
+    expect(t.$('cards').textContent).toContain('campaign revision7');
+    // A click on the hidden credits button (a stale or scripted click) leaves the form on coins.
+    pick(t, 'credits');
+    t.type('amt', '5');
+    t.type('why', 'a perfectly good reason');
+    t.click(t.$('review'));
+    expect(t.$('d-title').textContent).toBe('Grant 5 Roar coins?');
+  });
+
+  it('open: the card reads brigade_state, and a deduction sends exactly what the credits route requires', async () => {
+    const t = await boot({ credits: true });
+    await t.openCard();
+    expect(t.$('cy').hidden).toBe(false);
+    expect(t.$('cy-fixed').hidden).toBe(true);
+    expect(t.$('cards').textContent).toContain('credits revision2');
+    pick(t, 'credits');
+    expect(t.$('note-box').hidden).toBe(true);
+    t.click(t.w.document.querySelector('#modes button[data-mode="deduct"]')!);
+    fill(t, '180');
+    expect(t.$('preview').textContent).toBe('3,180 → 3,000 (−180 deduct)');
+    t.click(t.$('review'));
+    expect(t.$('d-title').textContent).toBe('Deduct 180 brigade credits?');
+    expect(t.$('d-table').textContent).toContain('2 (refused if it has moved)');
+    expect(t.$('d-table').textContent).not.toContain('Player sees');
+    t.type('typed', 'K7Q2ABCD');
+    t.click(t.$('d-go'));
+    await t.waitFor(() => t.$('msg').textContent?.startsWith('Deduct done') === true, 'success');
+    expect(t.$('msg').textContent).toBe('Deduct done: 3,180 → 3,000 credits (−180).');
+    const post = t.sent.find((s) => s.method === 'POST')!;
+    expect(post.path).toBe('/stats/api/members/K7Q2ABCD/credits');
+    expect(Object.keys(post.body as object).sort()).toEqual(['amount', 'mode', 'op_id', 'reason', 'revision']);
+    expect(post.body).toMatchObject({ mode: 'deduct', amount: 180, revision: 2 });
+    expect(t.$('cards').textContent).toContain('credits revision3');
+    expect(await t.dbOne<{ balance: number }>("SELECT balance FROM brigade_state WHERE member_id = 'm1'")).toEqual({ balance: 3000 });
+    await t.waitFor(() => t.w.document.querySelector('#journal-body tr.new') !== null, 'highlighted row');
+    expect(t.w.document.querySelector('#journal-body tr.new')!.textContent).toContain('3,180 → 3,000');
+  });
+
+  it('a deduction past 0 cannot be reviewed, and the hint names the credits range', async () => {
+    const t = await boot({ credits: true });
+    await t.openCard();
+    pick(t, 'credits');
+    t.click(t.w.document.querySelector('#modes button[data-mode="deduct"]')!);
+    fill(t, '3181');
+    expect(t.$('review').disabled).toBe(true);
+    expect(t.$('hint').textContent).toBe('The result must stay between 0 and 10,000,000.');
+    expect(t.sent.filter((s) => s.method === 'POST')).toEqual([]);
+  });
+});
