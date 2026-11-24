@@ -28,8 +28,10 @@ save) always has a player-facing line.
 
 ## One version on every surface
 
-After every release and before every promotion, check each surface and report one line per surface. (A script for
-this, `release:align`, is planned in the design, §9.6; until it exists, check by hand and say so.)
+After every release and before every promotion, run `pnpm release:align` (fetch first: `git fetch -q origin main dev --tags`;
+`--version=<X>` checks an older release). It prints one line per surface in the table below and exits 1 if any is false.
+The deployed build line is the lead's: it prints the expected version and commit and is never checked. With no
+`GITHUB_TOKEN` the release line reads "not checked". Report the table as it printed.
 
 | Surface | Aligned when |
 |---|---|

@@ -25,6 +25,7 @@
     "balance": "pnpm --filter @lions/tools balance",
     "store:threats": "pnpm --filter @lions/tools store:threats",
     "credit:bounds": "pnpm --filter @lions/tools credit:bounds",
+    "release:align": "node tools/ci/release-align.mjs",
     "playtest": "pnpm --filter @lions/tools playtest",
     "fw:probes": "pnpm --filter @lions/tools fw:probes",
     "versus:probe": "pnpm --filter @lions/tools versus:probe",
