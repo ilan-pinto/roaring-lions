@@ -12,7 +12,7 @@
  */
 import type { D1Like, D1Stmt } from '../d1';
 import { isCapFailure, isCasFailure, isDeviceCapFailure } from './coin';
-import { isNonceReplay } from './credit';
+import { isNonceReplay, migratedBefore, readBrigade } from './credit';
 import { CAS_TRIES } from './config';
 import { opBudget } from './limits';
 import { OpReject, storedAnswer, validOpId, withOp, type OpAnswer } from './op';
@@ -81,6 +81,11 @@ export async function budgetedOp(ctx: AccountCtx, s: OpSpec, build: () => Promis
       if (!isCasFailure(err) && !isNonceReplay(err)) throw err;
       const after = await revisions(db, s.memberId);
       if (after === seen) {
+        // GH-1680 C6: a seed's `migrate` row tripped the journal's UNIQUE with nothing moved: the member was migrated
+        // before (and has no row now, or the seed would not have been planned). A second migrate is refused, never a 500.
+        if (isNonceReplay(err) && (await readBrigade(db, s.memberId)) === null && (await migratedBefore(db, s.memberId))) {
+          return { status: 409, body: { error: 'migrated' } };
+        }
         console.error('account op failed a CHECK with no revision moved', s.kind, err);
         return { status: 500, body: { error: 'server' } };
       }

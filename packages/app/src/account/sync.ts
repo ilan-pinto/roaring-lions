@@ -30,6 +30,11 @@
  *
  * A rejected `signOut` (the unsent work could not be kept, or the logout failed) removes the `refused` copies it just
  * filed and resumes this loop (NB3): nothing is cleared, the work is still queued and keeps syncing.
+ *
+ * GH-1680 C10, the claim split: a claim no longer seeds the member's server-held credits; its answer's `state.credits: null`
+ * (the flag open, no row yet) is the marker. A state this loop reads that says so, beside a campaign to migrate from, queues ONE
+ * `credits.settle` op per loop (`queueSettle`), and its answer's row lands in the cache like any credit answer. The settle
+ * carries nothing and is idempotent; a 404 (the flag closed since) drops it and re-reads the state. Guests never run this loop.
  */
 import { canonicalCampaign, canonicalSlot, SAVE_VERSION } from '@lions/economy';
 import type { CampaignBody, CampaignView, CoinAskWire, ConflictAnswer, CreditAskWire, CreditSpendAnswer, CreditsView, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
@@ -37,7 +42,7 @@ import type { StorageLike } from '../brigade-account';
 import type { AccountLedgerStore } from './account-store';
 import { clearBinding, clearDeviceId, readBinding, writeBinding } from './binding';
 import { ACCOUNT_CACHE_KEY, writeCache } from './cache';
-import type { AccountClient, AccountError, CallResult, CampaignOp, CouponAnswer, ResetFreeAnswer, SlotPutOp, VictoryAnswer, VictoryOp } from './client';
+import type { AccountClient, AccountError, CallResult, CampaignOp, CouponAnswer, CreditSettleOp, ResetFreeAnswer, SlotPutOp, VictoryAnswer, VictoryOp } from './client';
 import { addHeld, dropHeld, readHeld, removeHeld, type HeldItem } from './local-held';
 import { carriesCampaign, clearTab, heartbeatKey, orphanedOutboxes, outboxOwner, outboxTabs, readOutbox, type OutboxOp } from './outbox';
 import { resolveSignedIn, sha256Hex } from './signed-in';
@@ -154,6 +159,7 @@ export function heldFromOp(op: OutboxOp, publicId: string, at: number): HeldItem
     case 'slot.put':
       return { id: op.opId, kind: 'slot', reason: 'refused', text: JSON.stringify(op), at, publicId };
     case 'slot.delete':
+    case 'credits.settle':
       return null;
   }
 }
@@ -177,6 +183,8 @@ export function startSync(o: SyncOptions): SyncHandle {
   let cancelDebounce: (() => void) | null = null;
   let cancelBeat: (() => void) | null = null;
   const failures = new Map<string, number>();
+  /** GH-1680 C10: this loop has queued (or found queued) its one `credits.settle`. */
+  let settleQueued = false;
 
   // ---- the cache -------------------------------------------------------------------------------------------------
   const persist = (): void => void writeCache(storage, cache); // a refused write leaves the memory copy
@@ -366,7 +374,18 @@ export function startSync(o: SyncOptions): SyncHandle {
     cache.bodies = bodies;
     persist();
     changed();
+    queueSettle();
     return { ok: true, queued: await releaseHeld() };
+  }
+
+  /** GH-1680 C10: the server holds no credits row for the member yet (`credits: null`, only while the flag is open) and has a
+   *  campaign to seed one from: the claim's follow-up, once per loop. A closed flag (`credits` absent) queues nothing. */
+  function queueSettle(): void {
+    if (settleQueued || cache.confirmed.credits !== null || cache.confirmed.campaign === null) return;
+    settleQueued = true;
+    if (api.ops().some((x) => x.kind === 'credits.settle')) return;
+    api.setOps([...api.ops(), { kind: 'credits.settle', opId: newId() }]);
+    kick();
   }
 
   // ---- one op ----------------------------------------------------------------------------------------------------
@@ -438,6 +457,8 @@ export function startSync(o: SyncOptions): SyncHandle {
         return !isRecord(body) || !isRecord(body.slot);
       case 'slot.delete':
         return false;
+      case 'credits.settle':
+        return !isRecord(body) || !('credits' in body);
     }
   };
 
@@ -451,7 +472,11 @@ export function startSync(o: SyncOptions): SyncHandle {
         const cp = campaignPatch(answer);
         removeOp(op.opId);
         ackBase(answer);
-        if (cp.campaign !== undefined) commit({ campaign: cp.campaign });
+        // GH-1680 C6: while the flag is open the answer carries the member's row (`credits`), seeded by this PUT when they had
+        // none, so the cache learns here that the server holds the credits, not on the next state read.
+        const credited = creditsPatch((body as { credits?: unknown }).credits);
+        if (cp.campaign !== undefined) commit({ campaign: cp.campaign, ...credited });
+        else if (credited.credits !== undefined) commit(credited);
         else changed();
         if (cp.refresh || cp.campaign === undefined) await doRefresh();
         return 'next';
@@ -497,6 +522,13 @@ export function startSync(o: SyncOptions): SyncHandle {
         delete rest[op.slotId];
         cache.bodies = rest;
         commit({ slots: cache.confirmed.slots.filter((s) => s.id !== op.slotId) });
+        return 'next';
+      }
+      case 'credits.settle': {
+        removeOp(op.opId);
+        const credited = creditsPatch((body as { credits: unknown }).credits);
+        if (credited.credits !== undefined) commit(credited);
+        else changed();
         return 'next';
       }
     }
@@ -545,6 +577,13 @@ export function startSync(o: SyncOptions): SyncHandle {
       return failOp(op, true); // busy and an unknown 409 count toward the wedge (R16)
     }
     if (r.status === 404 && op.kind === 'slot.delete') return onOk(op, { ok: true }); // already gone: success (R16)
+    if (r.status === 404 && op.kind === 'credits.settle') {
+      // GH-1680 C10: the flag closed since the state that queued it: nothing to settle, and the state is read again.
+      removeOp(op.opId);
+      failures.delete(op.opId);
+      await doRefresh();
+      return 'next';
+    }
     return failOp(op, !TRANSIENT.has(r.status)); // only a network failure, 429 and 502/503/504 back off without counting (R16)
   }
 
@@ -565,6 +604,9 @@ export function startSync(o: SyncOptions): SyncHandle {
         break;
       case 'slot.delete':
         r = await client.deleteSlot(op);
+        break;
+      case 'credits.settle':
+        r = await client.creditSettle(op as CreditSettleOp);
         break;
     }
     if (stopped) return 'halt'; // a result that lands after sign-out or stop touches nothing

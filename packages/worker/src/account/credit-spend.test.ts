@@ -181,13 +181,16 @@ describe('credits/spend, open', () => {
     }
   });
 
-  it('a member with no brigade_state row is sold nothing (409 unmigrated) until C6 seeds one', async () => {
+  it('GH-1680 C6: a member with no brigade_state row and no stored campaign has nothing to migrate: 409 unmigrated, and no row', async () => {
     const s = setup();
     const cookie = await member(s);
     await setFlag(s, 'open');
     const r = await creditBuy(s, cookie, { item: 'unit', unitId: 'mbt_lavi' });
+    // The C6 review: a seed from nothing would spend the member's one migrate on an empty row (a later claim's credits
+    // would then be kept out of it), so nothing is seeded and the answer is the pre-C6 one.
     expect([r.status, await r.json()]).toEqual([409, { error: 'refused', reason: 'unmigrated', credits: null }]);
     expect(await q(s, 'SELECT * FROM brigade_state')).toEqual([]);
+    expect(await q(s, 'SELECT * FROM credit_journal')).toEqual([]);
   });
 
   it('while BRANCHES_OPEN is false a pick is never read: the run onto firepower 3 is the plain run, and no pick is written', async () => {

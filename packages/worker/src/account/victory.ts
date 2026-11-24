@@ -28,10 +28,13 @@
  * `campaign.brigade` is IGNORED. The campaign half writes the body's ledger and tutorial flag with the row's projection as
  * the brigade, so the answer's `campaign.brigade` (which an older client reads) is the server's; a grant that rides no
  * campaign write still rewrites `campaign_state.brigade` (`mirrorWrite`). `credits.row` carries the row after the grant.
- * With no row the campaign half is today's: an unmigrated member's credits are still the campaign's, and C6 seeds from it.
+ *
+ * GH-1680 C6: while the flag is open, a member with no row is SEEDED in this batch from the stored campaign's brigade
+ * (`readOrSeed`, the lazy seed), before the grant, so the grant pays on the migrated row and the campaign half projects it.
  */
 import {
   canonicalCampaign,
+  emptyAccount,
   maxRecord,
   missionOpen,
   parseWorld,
@@ -53,6 +56,7 @@ import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry } from '
 import { planCreditGrant, type CreditAnswer, type CreditGrantPlan } from './credit-grant';
 import { brigadeBody, campaignViewOf, campaignWrite, conflictSlot, digestOf, mirrorBrigade, mirrorWrite, readCampaign, storedBrigade } from './campaign';
 import { brigadeGuard } from './credit';
+import { readOrSeedOrNone, type Seed } from './credit-migrate';
 import { CAMPAIGN_BODY_MAX, START_MAX_AGE_MS } from './config';
 import { accountJson, readAccountBody } from './http';
 import { creditsOpen } from './member';
@@ -228,7 +232,13 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
     // GH-1680 C3: the credit grant, after the wallet and before the campaign half (the cap guard stays last).
     let creditOut: CreditAnswer | undefined;
     let held: CreditGrantPlan | null = null;
-    if (credits) {
+    let seed: Seed | null = null;
+    // A member migrated before whose row is gone (`got` null) is paid its coins and no credits: the victory is never refused.
+    const got = credits ? await readOrSeedOrNone(db, memberId, camp === null ? null : storedBrigade(camp), { opId: body.op_id, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy', wallet }) : null;
+    if (credits && got === null) creditOut = { granted: 0, balance: null };
+    if (got !== null) {
+      seed = got.seed;
+      if (seed !== null) statements.push(...seed.statements);
       const plan = await planCreditGrant(db, {
         memberId,
         missionId: body.missionId,
@@ -239,16 +249,17 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
         nonce: body.start ?? '',
         opId: body.op_id,
         now: ctx.now,
-      });
+      }, got.row);
       statements.push(...plan.statements);
       creditOut = plan.answer;
-      held = plan.read === null ? null : plan;
+      held = plan;
     }
     // GH-1680 C5: while the server holds the credits (`held`), the body's brigade is ignored (hole 1) and the campaign's
     // brigade is the row's projection, the grant's own earned entry appended. A grant writes the row through the one writer,
     // which guards it; with no grant the projection was made from a read, so it is guarded here instead.
-    const heldState = held === null || held.state === null ? null : { state: held.state, added: held.added };
-    const projected = (): D1Stmt[] => (held !== null && held.read !== null && held.added.length === 0 ? [brigadeGuard(db, memberId, held.read)] : []);
+    // A seed's own insert guards the row it seeded (a racing seed trips the CHECK), so only a READ row needs the guard.
+    const heldState = held === null || held.state === null ? null : { state: held.state, added: held.added, base: seed?.base };
+    const projected = (): D1Stmt[] => (held !== null && held.read !== null && held.added.length === 0 && seed === null ? brigadeGuard(db, memberId, held.read, ctx.now) : []);
     let mirrored = false;
 
     // The campaign half (§0.20): a write at the current revision, a conflict slot when stale, nothing for null.
@@ -274,10 +285,16 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
     // GH-1680 C5, the rollback mirror: a grant that did not ride a campaign write (no body, or a stale one) still moves
     // `campaign_state.brigade` in this batch, so closing the flag reads what the row holds. The answer's campaign is the
     // projection either way.
-    if (!mirrored && heldState !== null && held !== null && held.added.length > 0) {
-      const brigade = mirrorBrigade(storedBrigade(camp), heldState.state, heldState.added);
+    // GH-1680 C6: a seed moves it too (the migrate's clamp and trusted grants), with or without a grant.
+    if (!mirrored && heldState !== null && held !== null && (held.added.length > 0 || seed !== null)) {
+      const brigade = mirrorBrigade(seed?.base ?? storedBrigade(camp), heldState.state, heldState.added);
       statements.push(...mirrorWrite(db, memberId, camp, brigade, ctx.now));
-      if (camp !== null) campaignOut = await campaignViewOf({ revision: camp.revision, body: { ...camp.body, brigade }, text: canonicalCampaign({ ...(JSON.parse(camp.text) as CampaignBody), brigade }) });
+      if (camp === null) {
+        // mirrorWrite created the row when the mirror holds credits (the C5 review): the answer shows what it wrote.
+        const blank: CampaignBody = { ledger: {}, brigade, tutorialDone: false };
+        const text = canonicalCampaign(blank);
+        if (text !== canonicalCampaign({ ...blank, brigade: emptyAccount() })) campaignOut = await campaignViewOf({ revision: 1, body: JSON.parse(text) as CampaignBody, text });
+      } else campaignOut = await campaignViewOf({ revision: camp.revision, body: { ...camp.body, brigade }, text: canonicalCampaign({ ...(JSON.parse(camp.text) as CampaignBody), brigade }) });
     }
     if (plausible) {
       statements.push(

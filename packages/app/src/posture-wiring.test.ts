@@ -128,6 +128,8 @@ describe('the challenge code stays off the entry chunk (main.ts static graph)', 
     ['@lions/economy/challenge-earn', 'packages/economy/src/challenge-earn.ts'],
     // GH-1680 C3 (the steward's review of C2): the credit earn rule has its own subpath to keep it off the entry chunk.
     ['@lions/economy/credit-earn', 'packages/economy/src/credit-earn.ts'],
+    // GH-1680 C6: the one-time migrate is the Worker's alone.
+    ['@lions/economy/credit-migrate', 'packages/economy/src/credit-migrate.ts'],
     ['./posture', 'packages/app/src/posture.ts'],
     // GH-1395 slice 2: the deploy panel and the board's mark. (The catalogue, `@lions/data`'s challenges.ts, IS in this
     // graph through the data barrel and is tree-shaken there; `webgpu:bundle`'s byte ceiling is its guard, not this walk.)

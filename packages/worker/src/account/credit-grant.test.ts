@@ -231,11 +231,13 @@ describe('victory credits: what is paid (GH-1680 C3, flag open)', () => {
     expect(await balances(s)).toBe(220);
   });
 
-  it('pays nothing, and still answers 200 with the coins, for a malformed credit, no credit, or a member with no brigade row', async () => {
+  it('pays nothing, and still answers 200 with the coins, for a malformed credit, no credit, or a member with no row and nothing to migrate', async () => {
     const { s, cookie } = await opened();
     expect((await play(s, cookie, 1, { credit: { ...FULL1, lost: 1.5 } })).credits).toEqual({ granted: 0, balance: 0 });
     expect((await play(s, cookie, 3, {})).credits).toEqual({ granted: 0, balance: 0 });
-    // No row: never migrated. A grant must not create it (C6's lazy seed seeds only a member with none).
+    // No row and no stored campaign: nothing to migrate, so (the C6 review) the victory seeds no row from nothing and pays
+    // no credits, as before C6. The member's one migrate waits for a real source (a claim's campaign), and the device's
+    // local pay rides the campaign it stores. A grant never creates the row itself.
     const bare = setup();
     const c2 = await member(bare);
     await setFlag(bare, 'open');

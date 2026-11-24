@@ -67,7 +67,7 @@ function roster(bought: ReadonlySet<string>): BrigadeUnit[] {
  * A member's device. `credits`: the server's row (the flag open), `null` (open, no row) or `undefined` (closed: the state
  * has no field). `coinLavi`: the Lavi is coin-owned, so its tracks sell (the unit Buy then is not offered).
  */
-function rig(o: { credits?: CreditsView | null; coinLavi?: boolean; online?: boolean; answer?: 'ok' | 'short' | 'closed' } = {}) {
+function rig(o: { credits?: CreditsView | null; coinLavi?: boolean; online?: boolean; answer?: 'ok' | 'short' | 'closed'; seedOnPut?: CreditsView } = {}) {
   const server = new FakeServer();
   server.campaign = { ...(server.campaign as CampaignView), brigade: { ...emptyAccount(), balance: 900, earned_total: 900 } };
   if (o.coinLavi !== false) {
@@ -98,6 +98,13 @@ function rig(o: { credits?: CreditsView | null; coinLavi?: boolean; online?: boo
           : { ...c, balance: c.balance - 360, upgrades: { ...c.upgrades, [ask.unitId]: { ...(c.upgrades[ask.unitId] ?? {}), [ask.track]: ask.to } } };
       credits = { ...next, revision: c.revision + 1 };
       return ok({ credits: clone(credits) });
+    },
+    // GH-1680 C6: the flag open and no row yet, a PUT seeds the row and answers it as `credits` (as the Worker does).
+    putCampaign: async (op, b) => {
+      const r = await base.putCampaign(op, b);
+      if (!r.ok || o.seedOnPut === undefined) return r;
+      credits = clone(o.seedOnPut);
+      return ok({ ...r.body, credits: clone(credits) });
     },
     // GH-1680 C5: a victory grants 220 and answers the row; a reset empties it and answers it as `creditsRow`.
     victory: async (op, b) => {
@@ -237,6 +244,21 @@ describe('answers carry the row (GH-1680 C5)', () => {
     expect(r.store.readAccount().balance).toBe(5220);
     expect(await r.flow.reset()).toBe('ok');
     expect(r.store.view().credits).toMatchObject({ balance: 0, upgrades: {}, revision: 6 });
+  });
+});
+
+describe('a PUT that seeds the row (GH-1680 C6)', () => {
+  it("adopts the PUT answer's credits at once: the device holds the server's credits with no refresh", async () => {
+    const seeded = row({ balance: 400, earned_total: 1000, revision: 1 });
+    const r = rig({ credits: null, seedOnPut: seeded });
+    expect(r.store.serverCredits()).toBe(false);
+    r.store.writeLedger({ 'campaign.completed_missions': [] } as never);
+    await r.sync.flush();
+    await settle();
+    expect(r.store.outboxSize()).toBe(0);
+    expect(r.store.serverCredits()).toBe(true);
+    expect(r.store.view().credits).toMatchObject({ balance: 400, revision: 1 });
+    expect(r.store.readAccount().balance).toBe(400); // the row's, not the campaign brigade's 900
   });
 });
 
