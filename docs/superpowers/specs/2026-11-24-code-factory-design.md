@@ -146,7 +146,7 @@ flowchart TB
         CI{"CI ci.yml<br/>~1.5 h"}
         S8{"S8 Bless station<br/>3 runs bit-identical<br/>region attribution"}
         DEV[("dev")]
-        S9(["S9 Promotion<br/>weekly, lead merges"])
+        S9(["S9 Promotion<br/>release notes folded<br/>weekly, lead merges"])
         MAIN[("main / production")]
     end
 
@@ -336,10 +336,50 @@ P2 makes a bless the most dangerous step in the line. Three rules, all mechanica
 3. **Cropped evidence.** The bless PR body embeds cropped before/after/diff panels of each changed region at 1:1, not
    thumbnails (P8). The lead looks at the crops, then merges.
 
-### S9 Promotion: unchanged
+### S9 Promotion and release notes
 
-The weekly `promotion-pr` workflow, the deploy-steps checklist, the main-green rule, and the lead's merge and deploy.
-The factory only adds one line to the body: the week's §8 metrics.
+The weekly `promotion-pr` workflow, the deploy-steps checklist, the main-green rule, and the lead's merge and deploy
+stay as they are. The factory adds the week's §8 metrics line to the body. It also turns release notes from a
+promotion-time batch into a step every PR carries.
+
+**Today (GH-1622, `docs/agent-notes/release-notes.md`).**
+- Player-facing notes are drafted on `dev` in `data/release-notes/next.json`, in three sections: `units`, `rules`,
+  `fixes`.
+- `validate:data` runs a filter gate on the wording (`tools/validate_release_notes.mjs`: no ids, PR numbers, paths, or
+  admin or telemetry talk).
+- The lead approves the wording inside the promotion PR.
+- The release step on `main` renames the file to `v<X.Y.Z>.json`, publishes the GitHub release
+  (`tools/ci/release-notes-md.mjs`) and feeds the in-game panel.
+
+**What hurts.**
+- `next.json` is a hot file: 23 commits in November. Some PRs add their entry as they land (PR 1723, PR 1735,
+  PR 1737), and the rest are reconstructed at promotion time from `git log` over the whole range. The open promotion
+  PR (PR 1747) carries 91 PRs.
+- After every release, `main` must be merged back into `dev` with a merge commit **before** anyone edits `next.json`,
+  or the next promotion conflicts on the file. Today that back-merge is a manual step.
+- Nothing stops a player-facing PR from landing with no entry. It is caught, or missed, at promotion time.
+
+**The factory's release-notes step:**
+
+| Where | What happens | Gate |
+|---|---|---|
+| S4 build | The builder writes the note **while the context is warm**: a fragment `data/release-notes/next.d/GH-<issue>.json` with the same three sections and the same schema, holding only this PR's entries. A PR with no player-facing change says so in its body: `Release-notes: none (<docs \| tests \| ci \| tooling \| flagged-off \| never-shipped regression>)` | — |
+| S5 verify | `factory:verify` refuses a PR that touches a player-facing path (`data/units/**`, `data/missions/**`, `data/maps/**`, `packages/app/src/**`, `packages/sim/**`, `packages/render/**`, `en.json`) and has neither a fragment nor a `Release-notes: none` line. The filter gate runs on the fragment | falsification: a `data/units/` change with no fragment must go red |
+| S6 review | The reviewer checks that the entry says what changed **for the player**, in game words, one fact per line. It also checks that a `none` claim is true, for example a feature behind a closed flag | part of the delta review |
+| S9 promotion | `promotion-pr.yml` folds every fragment in `next.d/` into a preview and prints it in the PR body, grouped by section, with each entry's source PR. **The lead approves or rewords it there**, as today | the lead |
+| Release on `main` | The release step folds `next.d/*` into `v<X.Y.Z>.json` and deletes the fragments on `main` in the bump commit. It then publishes the GitHub release and the in-game panel as today | `release-notes-md.mjs` |
+| After the release | The steward opens and merges the `main` → `dev` back-merge PR (merge commit, never a squash) **on the release event**, not from memory. A conflict pages the PM | the release event |
+| Long form | `community-manager` (§9) drafts the Steam announcement, the devlog section and the Discord post from the released `v<X.Y.Z>.json`. **The lead posts.** | the lead |
+
+**Why fragments remove the conflict.** Each PR adds a file of its own, so two PRs never edit the same lines. Because
+`dev` never edits a shared `next.json`, the back-merge has no file to collide on. It is still made, but it can no
+longer block drafting. This is a schema and release-step change to GH-1622's design, so it waits for the lead (§11,
+question 8).
+
+**What the dashboard tracks (§8.3).** Release-note coverage: player-facing PRs with a fragment, divided by all
+player-facing PRs, target 100%. The lead's rewording rate: entries changed at promotion, divided by entries, which is
+the quality signal for the builders' wording. And back-merge lag: release published to back-merge merged, alerting at
+over 2 h.
 
 ---
 
@@ -425,7 +465,7 @@ flowchart TB
    | `packages/app/src/main.ts` | 35 | lock; one slice at a time edits it |
    | `docs/agent-notes/shell-and-ui.md` | 31 | append-only section per slice; merge the sections at integration |
    | `packages/app/src/i18n/en.json` | 28 | lock, plus a sorted-keys check so that two additions merge cleanly |
-   | `data/release-notes/next.json` | 23 | **fragments**: each PR writes `data/release-notes/next.d/<issue>.json`, folded at promotion (a schema change, for the lead) |
+   | `data/release-notes/next.json` | 23 | **fragments**: each PR writes `data/release-notes/next.d/GH-<issue>.json`, folded at promotion and at release (S9; a schema change, for the lead) |
    | `tools/validate_data.mjs` | 21 | lock |
    | `package.json` | 18 | lock (scripts) |
    | `.github/workflows/ci.yml` | 16 | owned by `devops-engineer` (§7.1); R7 only |
@@ -576,6 +616,9 @@ value: it is run against last week's PRs and compared with a hand count of three
 | Budget surprises | PRs that raised a hard budget after design (P4) | 3+ this month | any one goes back to S2 |
 | Tokens per merged PR | sum of the receipts ÷ merges, by risk class | — | trend; `factory-auditor` input |
 | Pace | the governor's reading against the straight line to the reset (P7) | 13+ ahead at worst | **> 5 ahead**: no new Opus tasks |
+| Release-note coverage | player-facing PRs with a fragment ÷ player-facing PRs (S9) | not measured; entries are added at landing or reconstructed at promotion | **100%**; a miss is a verify bug |
+| Release-note rewording | entries the lead changed at promotion ÷ entries | — | report only (wording quality) |
+| Back-merge lag | release published → `main` → `dev` back-merge merged | manual today | **< 2 h** |
 | Parallel speed-up | a slice's wall clock ÷ the sum of its task durations (§6.3) | — | report only |
 
 ---
@@ -760,7 +803,7 @@ rules:
 
 | Phase | Delivers | Fixes | Size |
 |---|---|---|---|
-| F0 | `factory:*` labels, `risk:*` labels, the issue form, a PR template (receipt, risk class, `Closes GH-NNN`, falsification), the factory board issue | P9, P10 | 0.5 day, no code |
+| F0 | `factory:*` labels, `risk:*` labels, the issue form, a PR template (receipt, risk class, `Closes GH-NNN`, falsification, release-notes fragment or `Release-notes: none`), the factory board issue | P9, P10 | 0.5 day, no code |
 | F1 | `tools/factory/gate-matrix.json` + `pnpm factory:verify` + its tests and falsification | P6, the casebook rule | 1–1.5 days |
 | F2 | the event-driven steward: subscribe on open, merge on green+approve, the heartbeat task, the idle page | P3, P8 | 1 day (session config and a brief, almost no repo code) |
 | F3 | the merge train: `tools/factory/train.ts` (compose, push, bisect), the exclusion rules, tests | P1 | 2 days |
@@ -773,6 +816,7 @@ rules:
 | F10 | **studio wave 0**: refresh `render-vfx`, `blender-art` and `content-validator`; the agent-file check (a named `pnpm` script must exist) with its falsification | stale agents | 0.5–1 day |
 | F11 | **studio wave 1**: `backend-engineer`, `audio-designer`, `tech-artist`, `ux-designer`, `qa-engineer`, the `producer` skill; the issue form's "lead discipline" and "crew" fields; the unit and mission crew templates | §9 gaps | 2 days |
 | F12 | **studio wave 2**: the remaining ten roles of §9.5, each only if wave 1's receipts show agents pay | §9 gaps | 2–3 days |
+| F13 | **release notes per PR**: the `next.d/` fragment schema, the verify check (with its falsification), the fold in `promotion-pr.yml` and in the release step, the steward's back-merge on the release event, the coverage metric | S9 | 1–1.5 days |
 
 The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8 → F1 → F3 → F7 → F4 → F5 → F6**.
 - F2 needs almost no code and removes the largest idle time at once.
@@ -781,6 +825,8 @@ The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8
 - The overseers come next, because their first reports rank what follows by measured hours and tokens.
 - F3 (the train) then cuts the largest CI cost, and F7 (parallel build) cuts the largest wall-clock cost. Both need
   F0's labels and F1's gate matrix.
+- F13 (release notes per PR) rides with F1, because its check lives in `factory:verify`. Its fold and release-step
+  half waits for the lead's answer to question 8.
 - F10 (refreshing the three stale agents) is cheap and safe, and can go at any point. F11 and F12 follow F9, so the
   receipts can show whether the new agents pay.
 
@@ -801,8 +847,10 @@ The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8
    +15–25 min on a bless run only, not on PR runs)? *Default: yes.*
 7. **Parallel builders (§6).** How many ephemeral cloud builders may run at once? *Default: 4, lowered automatically
    when pace runs ahead.*
-8. **Release-notes fragments (§6.2).** May `data/release-notes/next.json` become one fragment file per PR, folded at
-   promotion? *Default: yes; the fold happens in `promotion-pr.yml`.*
+8. **Release-notes fragments (S9, §6.2).** May `data/release-notes/next.json` become one fragment file per PR, folded at
+   promotion (a preview for the lead) and at release (into `v<X.Y.Z>.json`), with `factory:verify` refusing a
+   player-facing PR that carries neither a fragment nor a `Release-notes: none` line? *Default: yes; the steward
+   back-merges `main` into `dev` on each release event.*
 9. **The overseers (§7).** May `devops-engineer` and `factory-auditor` be added, report-and-propose only, on a weekly
    schedule? *Default: yes.*
 10. **The dashboard (§8.2).** Is a private claude.ai artifact acceptable as the factory dashboard, with GitHub as the
