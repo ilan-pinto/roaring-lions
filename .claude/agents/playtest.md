@@ -120,19 +120,18 @@ equal tick counts mean equal worlds.
 Also: the OS mouse cursor is shared across tabs and has leaked into a capture as
 a false positive.
 
-## There are two renderer backends now
+## One renderer: three.js
 
-Pixi is still the default. `?renderer=three` selects the three.js backend, and
-`&mesh` additionally draws thirteen infantry team types as rigged 3D meshes
-(`?sandbox=<map>&renderer=three&mesh`). `&mesh` on Pixi warns and is ignored —
-it is backend-only.
+The PixiJS backend and its sprite sheets were retired at WP-A3.3 (4 Oct 2026).
+three.js is the only renderer and every unit draws as a mesh; `?renderer=` and
+`&nomesh` are accepted and ignored.
 
-**Say which backend a playtest ran against.** They are close but not identical:
-a golden-image diff measures ~0.14% differing pixels, and
-`tools/src/golden-diff/expected-differences.ts` catalogues the deliberate
-divergences. A visual anomaly you see under `?renderer=three` may be a known
-entry, a real defect, or one of the two traps above — check the catalogue before
-filing.
+**Say what a visual observation ran on**: the GPU backend (Metal, ANGLE or
+SwiftShader), the resolution, the quality preset and the tick. Compare a capture
+only with one from the same backend. A visual anomaly may be a real defect, a
+known bimodal frame (see `docs/agent-notes/visual-gate.md`), or one of the two
+traps above. File it with the capture conditions; the `tech-artist` triages
+visual findings.
 
 ## Verification before any completion claim
 
