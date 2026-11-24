@@ -22,6 +22,13 @@
 // warning in the same place, never silence. Removing a step: once it has been done in production, the lead or the steward
 // deletes its entry in the next dev PR after that promotion (docs/agent-notes/main-green.md, "Production deploy steps").
 //
+// The changelog (`entryOf`): one line per PR, from a squash subject ending "(PR NNN)" / "(#NNN)", from GitHub's default
+// "Merge pull request #NNN from ..." (its body's first line), or from a merge commit whose own SUBJECT ends in that
+// trailing ref (a PR merged with a custom-titled merge commit, as PR 1721 was). A back-merge of main lists nothing,
+// whichever of those forms it takes (PR 1638, PR 1702, PR 1758), and neither does any other merge commit with no
+// trailing ref ("Merge branch 'dev' into ...", a branch-into-branch merge) or a release bump.
+// A PR number is listed once however many commits carry it.
+//
 // The pure half (everything exported) is tested on literal fixtures in tools/src/ci/promotion-pr.test.ts; only `main`
 // touches git and the filesystem.
 //
@@ -50,8 +57,11 @@ export const OTHER_GROUP = 'other';
 
 // A trailing PR reference: "(PR 1547)" or "(#1544)", optionally followed by spaces.
 const TRAILING_REF = /\s*\((?:PR\s+|#)(\d+)\)\s*$/;
-// GitHub's own merge-commit subject for a PR merged without squashing.
-const MERGE_PR = /^Merge pull request #(\d+) from \S+/;
+// GitHub's own merge-commit subject for a PR merged without squashing; the second group is the head branch.
+const MERGE_PR = /^Merge pull request #(\d+) from (\S+)/;
+// A back-merge of main into dev, by its PR title: "Back-merge main into dev after v0.134.1", "Merge main into dev",
+// "Merge branch 'main' into dev". It brings in main's own commits, which are already on main, so it lists nothing.
+const BACK_MERGE = /^(?:back-merge\b|merge\s+(?:branch\s+)?'?(?:origin\/)?main'?\s+into\b)/i;
 // A prefix is the text before the first colon, if it looks like one: short, starting with a letter, and made only of
 // what this history's prefixes use ("app", "docs(campaign)", "fix(ui)!", "ci + CLAUDE.md", "tools, economy, net").
 const PREFIX = /^([A-Za-z][\w.+ ,()/!-]{0,39}):\s/;
@@ -97,10 +107,19 @@ export function groupOf(subject) {
  * dev, or main's own release bump).
  *
  * - a squash commit "subject (PR NNN)" / "subject (#NNN)": that PR, the subject as its line;
- * - GitHub's "Merge pull request #NNN from owner/branch": that PR, the first line of the commit body (the PR title);
- * - any other merge commit: null (it brings in nothing that is not listed on its own);
+ * - GitHub's "Merge pull request #NNN from owner/branch": that PR, the first line of the commit body (the PR title),
+ *   unless it is a back-merge of main (head branch `main`, or a title BACK_MERGE reads, as PR 1758's is): null;
+ * - a merge commit whose SUBJECT ends in that trailing PR ref, as when a PR is merged with a custom-titled merge commit
+ *   (dev's d37927849, "worker, app: server credits C5..C10, ... (GH-1680) (PR 1721)", has two parents): that PR, its
+ *   subject as its line, exactly like a squash commit (it was left out of the PR 1747 changelog before this), unless
+ *   the subject is a back-merge of main ("Back-merge main into dev after v0.134.1 (PR 1638)"): null;
+ * - any other merge commit: null (a back-merge of main, "Merge branch 'dev' into ...", or "Merge C6 ... into the C5
+ *   branch" with no trailing ref: it brings in nothing that is not listed on its own);
  * - "chore(release): v..." : null (the version job writes those on main; one on dev would be a mistake, not a change);
  * - anything else: a direct commit, listed by its short sha.
+ *
+ * A PR that shows up both ways (a merge-commit entry and a squash or titled-merge entry with the same number) is listed
+ * once: `entriesOf` keeps the first entry per PR number.
  *
  * @param {Commit} commit
  * @returns {Entry | null}
@@ -110,13 +129,16 @@ export function entryOf(commit) {
   const merge = MERGE_PR.exec(commit.subject);
   if (merge) {
     const title = commit.body.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? commit.subject;
+    if (/(?:^|[/:])main$/.test(merge[2]) || BACK_MERGE.test(title)) return null;
     const clean = title.replace(TRAILING_REF, '');
     return { pr: Number(merge[1]), sha, group: groupOf(clean), line: neutralise(`${clean} (PR ${merge[1]})`) };
   }
-  if (commit.parents.length > 1) return null;
   if (/^chore\(release\): v/.test(commit.subject)) return null;
   const ref = TRAILING_REF.exec(commit.subject);
-  if (ref) return { pr: Number(ref[1]), sha, group: groupOf(commit.subject), line: neutralise(commit.subject) };
+  if (ref && !(commit.parents.length > 1 && BACK_MERGE.test(commit.subject))) {
+    return { pr: Number(ref[1]), sha, group: groupOf(commit.subject), line: neutralise(commit.subject) };
+  }
+  if (commit.parents.length > 1) return null;
   return { pr: null, sha, group: groupOf(commit.subject), line: neutralise(commit.subject) };
 }
 
