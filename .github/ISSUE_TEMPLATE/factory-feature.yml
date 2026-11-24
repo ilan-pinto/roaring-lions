@@ -1,0 +1,89 @@
+name: Feature or change (code factory)
+description: A feature, fix or change that runs through the code factory (S1 intake). Give it acceptance criteria and a risk class.
+title: "<area>: <what changes, in one line>"
+labels: ["factory:intake"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is the factory's intake (S1, `docs/superpowers/specs/2026-11-24-code-factory-design.md`). A ticket a builder can act on has a
+        problem, an observable result and a risk class. Write issue references as GH-NNN, never with a hash sign.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong or missing today, and how we know (a number, a capture, a ticket, a ruling).
+    validations:
+      required: true
+  - type: textarea
+    id: who
+    attributes:
+      label: Who sees it
+      description: The player, the lead, an agent, CI? Where, in which screen, mission or tool?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable results, one per line. Each should be checkable by a test, a gate, a capture or a reading.
+      placeholder: |
+        - ...
+        - ...
+    validations:
+      required: true
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk class
+      description: The paths the change will touch decide the route and the gates (design §3.1, S1).
+      options:
+        - R0 docs, locales, release notes
+        - R1 app and UI (packages/app)
+        - R2 render (packages/render)
+        - R3 content (missions, maps, units)
+        - R4 sim (packages/sim, tuning) - sim-guard review, determinism
+        - R5 server (worker, economy, migrations) - Opus security review
+        - R6 art (art/, GLBs) - Mac station; the lead approves numbers before any render or Meshy call
+        - R7 CI and factory (workflows, tools/ci, tools/factory)
+    validations:
+      required: true
+  - type: dropdown
+    id: discipline
+    attributes:
+      label: Lead discipline
+      description: Who leads the crew (design §9).
+      options:
+        - Engineering (gameplay, graphics, tools, backend, network)
+        - Art and animation (tech art, character, environment, VFX, UX)
+        - Game design (systems, level, narrative)
+        - Audio
+        - QA and release
+    validations:
+      required: true
+  - type: checkboxes
+    id: budgets
+    attributes:
+      label: Hard budgets it may spend against
+      description: Each one ticked gets a reading in the spec's budgets pre-flight (§B) before any build.
+      options:
+        - label: D1 queries per invocation (50)
+        - label: MAX_STRUCTURES (256)
+        - label: Mission JS heap (perf:memory)
+        - label: Draw calls (perf:census) or texture memory per class
+        - label: The 50 ms tick at 300 units
+        - label: CI job timeouts
+  - type: dropdown
+    id: ruling
+    attributes:
+      label: Does it need a lead ruling before the build?
+      options:
+        - "No"
+        - "Yes - the question is written below"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Ruling question, references, notes
+      description: The question for the lead with a recommended default, the spec or plan it belongs to, related GH-NNN.
