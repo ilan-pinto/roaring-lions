@@ -1,0 +1,18 @@
+// Type declaration for verify.mjs, so tools/src/factory/verify.test.ts (strict TypeScript) can import the plain Node
+// module. Same arrangement as labels.d.mts.
+export interface GateDef { cmd: string; cost: number; where: 'any' | 'mac'; needs?: string; colocated?: boolean }
+export interface MatrixRow { glob: string; gates: string[]; why: string }
+export interface Matrix { gates: Record<string, GateDef>; rows: MatrixRow[] }
+export interface PlannedGate { id: string; cmd: string; cost: number; where: 'any' | 'mac'; needs?: string; paths: string[] }
+export interface MatrixIo { rootScripts: readonly string[]; toolsScripts: readonly string[]; exists: (path: string) => boolean }
+export const MATRIX_PATH: URL;
+export const FORBIDDEN_IN_CMD: readonly string[];
+export function globToRegExp(glob: string): RegExp;
+export function globMatch(glob: string, path: string): boolean;
+export function changedPaths(diffNameOnly: string, porcelain: string): string[];
+export function addedPaths(diffAdded: string, porcelain: string): string[];
+export function planGates(paths: readonly string[], matrix: Matrix, exists?: (path: string) => boolean): PlannedGate[];
+export function matrixProblems(matrix: Matrix, io: MatrixIo): string[];
+export function releaseNoteProblem(paths: readonly string[], commitMessages: readonly string[], nextJsonChanged: boolean): string | null;
+export function falsificationProblem(addedPaths: readonly string[], commitMessages: readonly string[]): string | null;
+export function main(argv: string[]): number;

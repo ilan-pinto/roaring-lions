@@ -1,0 +1,197 @@
+// `pnpm factory:verify` (code factory design §3.1 S5, ruling Q11, build step 9): map the branch's changed paths to the
+// gates they require, through ONE table (gate-matrix.json), and run them cheapest first, stopping at the first red.
+//
+// Everything that decides something is a pure function over strings, tested in tools/src/factory/verify.test.ts;
+// `main` only reads git, spawns, and prints. The lead's rule: the gates CI owns (ui:routes, ui:shots, golden-baseline)
+// are never run from here, and a matrix row that names one is refused before anything is planned.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+export const MATRIX_PATH = new URL('./gate-matrix.json', import.meta.url);
+export const FORBIDDEN_IN_CMD = ['ui:routes', 'ui:shots', 'golden-baseline'];
+
+const PLAYER_FACING = ['data/units/**', 'data/missions/**', 'data/maps/**', 'packages/app/src/**', 'packages/sim/**', 'packages/render/**', 'packages/app/src/i18n/en.json'];
+const NEXT_JSON = 'data/release-notes/next.json';
+const NOTE_RE = /^Release-notes: none \((docs|tests|ci|tooling|flagged-off|never-shipped regression)\)/;
+
+/** `**` crosses directories, `*` stays inside one, everything else is literal. */
+export function globToRegExp(glob) {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      if (glob[i + 2] === '/') { re += '(?:.*/)?'; i += 2; } else { re += '.*'; i += 1; }
+    } else if (c === '*') re += '[^/]*';
+    else re += c.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+export function globMatch(glob, path) {
+  return globToRegExp(glob).test(path);
+}
+
+function porcelainEntries(porcelain) {
+  const out = [];
+  for (const line of porcelain.split('\n')) {
+    if (line.length < 4) continue;
+    let p = line.slice(3);
+    const arrow = p.indexOf(' -> ');
+    if (arrow >= 0) p = p.slice(arrow + 4);
+    if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1);
+    out.push({ status: line.slice(0, 2), path: p });
+  }
+  return out;
+}
+const lines = (s) => s.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+
+/** `git diff --name-only <base>...HEAD` plus `git status --porcelain -uall`: a diff cannot see a new file. */
+export function changedPaths(diffNameOnly, porcelain) {
+  const set = new Set(lines(diffNameOnly));
+  for (const e of porcelainEntries(porcelain)) set.add(e.path);
+  return [...set].sort();
+}
+/** Paths the branch adds: `git diff --name-only --diff-filter=A <base>...HEAD`, plus untracked or staged-new files. */
+export function addedPaths(diffAdded, porcelain) {
+  const set = new Set(lines(diffAdded));
+  for (const e of porcelainEntries(porcelain)) if (e.status === '??' || e.status[0] === 'A') set.add(e.path);
+  return [...set].sort();
+}
+
+function colocatedTest(path) {
+  if (path.endsWith('.test.ts')) return path;
+  const m = /^(.*)\.(?:ts|mjs)$/.exec(path);
+  return m ? `${m[1]}.test.ts` : null;
+}
+
+/** The ordered (cost ascending, then first appearance), de-duplicated gate list, each with the paths that triggered it. */
+export function planGates(paths, matrix, exists = existsSync) {
+  const byId = new Map();
+  const tests = new Set();
+  for (const path of paths) {
+    for (const row of matrix.rows) {
+      if (!globMatch(row.glob, path)) continue;
+      for (const id of row.gates) {
+        const def = matrix.gates[id];
+        if (def.colocated) {
+          const t = colocatedTest(path);
+          if (!t || !exists(t)) continue;
+          tests.add(t);
+        }
+        let g = byId.get(id);
+        if (!g) {
+          g = { id, cmd: def.cmd, cost: def.cost, where: def.where, paths: [] };
+          if (def.needs) g.needs = def.needs;
+          byId.set(id, g);
+        }
+        if (!g.paths.includes(path)) g.paths.push(path);
+      }
+    }
+  }
+  const colo = byId.get('tests:colocated');
+  if (colo) colo.cmd = `${colo.cmd} ${[...tests].sort().join(' ')}`;
+  return [...byId.values()].sort((a, b) => a.cost - b.cost);
+}
+
+/** Every refusal and every dangling reference in the matrix, one line each. */
+export function matrixProblems(matrix, io) {
+  const out = [];
+  for (const [id, def] of Object.entries(matrix.gates)) {
+    for (const bad of FORBIDDEN_IN_CMD) {
+      if (def.cmd.includes(bad)) out.push(`gate ${id} names ${bad}: CI runs it, never factory:verify`);
+    }
+    for (const m of def.cmd.matchAll(/\bpnpm ([^\s&|;]+)/g)) {
+      if (!io.rootScripts.includes(m[1]) && !io.toolsScripts.includes(m[1])) out.push(`gate ${id}: pnpm ${m[1]} is in neither package.json`);
+    }
+    for (const tok of def.cmd.split(/\s+/)) {
+      if (tok.includes('/') && /\.[a-z]+$|^packages\/|^tools\//.test(tok) && !io.exists(tok)) out.push(`gate ${id}: path ${tok} does not exist`);
+    }
+  }
+  for (const row of matrix.rows) {
+    for (const id of row.gates) if (!matrix.gates[id]) out.push(`row ${row.glob} names unknown gate ${id}`);
+  }
+  return out;
+}
+
+const hasLine = (messages, re) => messages.some((m) => m.split('\n').some((l) => re.test(l)));
+
+export function releaseNoteProblem(paths, commitMessages, nextJsonChanged) {
+  if (nextJsonChanged || paths.includes(NEXT_JSON)) return null;
+  const hit = paths.find((p) => PLAYER_FACING.some((g) => globMatch(g, p)));
+  if (!hit) return null;
+  if (hasLine(commitMessages, NOTE_RE)) return null;
+  return `player-facing change (${hit}) but ${NEXT_JSON} is unchanged and no commit has a "Release-notes: none (docs|tests|ci|tooling|flagged-off|never-shipped regression)" line`;
+}
+
+export function falsificationProblem(added, commitMessages) {
+  const hit = added.find((p) => p.endsWith('.test.ts') || p.startsWith('tools/src/ci/') || p.startsWith('tools/factory/'));
+  if (!hit) return null;
+  if (hasLine(commitMessages, /^falsified/i)) return null;
+  return `the branch adds ${hit} but no commit message has a line starting "Falsified"`;
+}
+
+// ---- the thin shell ----
+const git = (args) => spawnSync('git', args, { encoding: 'utf8' }).stdout ?? '';
+const scriptsOf = (file) => Object.keys(JSON.parse(readFileSync(file, 'utf8')).scripts ?? {});
+const hasBlender = () => !spawnSync(process.env.BLENDER_BIN || 'blender', ['--version'], { stdio: 'ignore' }).error;
+
+export function main(argv) {
+  const baseArg = argv.find((a) => a.startsWith('--base='));
+  const base = baseArg ? baseArg.slice(7) : 'origin/dev';
+  const matrix = JSON.parse(readFileSync(MATRIX_PATH, 'utf8'));
+  const mp = matrixProblems(matrix, { rootScripts: scriptsOf('package.json'), toolsScripts: scriptsOf('tools/package.json'), exists: existsSync });
+  if (mp.length > 0) {
+    for (const p of mp) console.error(`factory:verify: refusing: ${p}`);
+    return 1;
+  }
+  const porcelain = git(['status', '--porcelain', '-uall']);
+  const paths = changedPaths(git(['diff', '--name-only', `${base}...HEAD`]), porcelain);
+  const added = addedPaths(git(['diff', '--name-only', '--diff-filter=A', `${base}...HEAD`]), porcelain);
+  const messages = git(['log', '--format=%B%x00', `${base}..HEAD`]).split('\0').map((m) => m.trim()).filter((m) => m !== '');
+  const plan = planGates(paths, matrix);
+  const problems = [
+    ['release-notes', releaseNoteProblem(paths, messages, paths.includes(NEXT_JSON))],
+    ['falsification', falsificationProblem(added, messages)],
+  ];
+  console.log(`factory:verify: base ${base}, ${paths.length} changed paths, ${plan.length} gates`);
+  for (const g of plan) console.log(`  [${String(g.cost).padStart(3)}] ${g.id} (${g.where}): ${g.cmd}  <- ${g.paths.length} path(s), e.g. ${g.paths[0]}`);
+  for (const [name, p] of problems) console.log(`  ${name}: ${p ?? 'ok'}`);
+  const problemCount = problems.filter(([, p]) => p).length;
+  if (argv.includes('--plan')) return problemCount > 0 ? 1 : 0;
+
+  const start = Date.now();
+  const results = [];
+  let failed = problemCount > 0;
+  if (!failed) {
+    for (const g of plan) {
+      if (g.where === 'mac' && process.platform !== 'darwin') {
+        console.log(`not run here (needs the Mac): ${g.id}`);
+        results.push({ id: g.id, status: 'not-run' });
+        continue;
+      }
+      if (g.needs === 'blender' && !hasBlender()) {
+        console.error(`factory:verify: ${g.id} needs Blender on PATH (or BLENDER_BIN); it is not there, so this gate is NOT passed.`);
+        results.push({ id: g.id, status: 'fail' });
+        failed = true;
+        break;
+      }
+      console.log(`\n== ${g.id}: ${g.cmd}`);
+      const t = Date.now();
+      const r = spawnSync(g.cmd, { shell: true, stdio: 'inherit' });
+      const ok = r.status === 0;
+      results.push({ id: g.id, status: ok ? 'pass' : 'fail', s: Math.round((Date.now() - t) / 1000) });
+      if (!ok) { failed = true; break; }
+    }
+  }
+  const head = git(['rev-parse', 'HEAD']).trim();
+  console.log('\n### Gates run locally (factory:verify)');
+  for (const [name, p] of problems) results.push({ id: name, status: p ? 'fail' : 'pass' });
+  for (const r of results) console.log(`- ${r.id}: ${r.status}${r.s === undefined ? '' : ` (${r.s}s)`}`);
+  const incomplete = results.some((r) => r.status === 'not-run');
+  console.log(`- result: ${failed ? 'FAILED' : incomplete ? 'INCOMPLETE (a gate was not run)' : 'all passed'}; ${Math.round((Date.now() - start) / 1000)}s; HEAD ${head}`);
+  return failed ? 1 : 0;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  process.exit(main(process.argv.slice(2)));
+}
