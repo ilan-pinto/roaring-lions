@@ -1,7 +1,7 @@
 # The code factory: from a ticket to `dev` with no idle hands (design)
 
 Status: **DRAFT for the lead.** Nothing in this document is built. Every proposal is report-only until the lead rules
-on it (§10).
+on it (§11).
 Written 24 Nov 2026 from `origin/dev` `d379278`. Sources: the PM session's account of the process (24 Nov, quoted in
 §1), `CLAUDE.md`, `docs/HANDOVER.md`, `docs/agent-notes/main-green.md`, `.claude/agents/*`, `.github/workflows/*`, and
 the last 30 PRs and 40 open issues on GitHub.
@@ -580,7 +580,183 @@ value: it is run against last week's PRs and compared with a hand count of three
 
 ---
 
-## 9. Roll-out: each phase is one PR into `dev`, and each is useful alone
+## 9. The studio: disciplines, agents and the line
+
+The factory serves a game studio building an RTS, not a generic software shop. A studio is organised by
+**discipline** (engineering, art, design, audio, production and QA, publishing). The stations of §3 describe **how
+work moves**; disciplines describe **who does it and what "done" means**. The two are axes of one grid. Each
+discipline gets:
+
+- **an agent** (`.claude/agents/<role>.md`) with the domain rules for its area, loaded only when used;
+- **its domain skills** (the five in `.claude/skills/`, plus the new ones below);
+- **a discipline gate**: the commands and the review that define "done" for that discipline's output;
+- **a station**: the cloud (CPU only) or the Mac (Blender, Metal, Meshy), because that hardware split is real;
+- **a reviewer**: another discipline's agent, or the lead where taste is the judge.
+
+### 9.1 The studio chart
+
+```mermaid
+flowchart TB
+    classDef lead fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef have fill:#dbeafe,stroke:#1d4ed8,color:#1f2937
+    classDef fix fill:#e0e7ff,stroke:#4338ca,color:#1f2937,stroke-dasharray: 4 3
+    classDef new fill:#f3f4f6,stroke:#6b7280,color:#1f2937,stroke-dasharray: 2 2
+
+    LEAD(["The lead<br/>creative director + publisher<br/>rulings, taste, merges to main"])
+    PROD["producer (the PM session)<br/>schedule, scope, rulings broker"]
+    OPS["devops-engineer + factory-auditor<br/>(§7, the factory itself)"]
+
+    LEAD --> PROD
+    PROD --> OPS
+
+    subgraph ENG["Engineering"]
+        E1["gameplay-engineer (new)"]
+        E2["sim-guard (have)<br/>invariants reviewer"]
+        E3["graphics-engineer<br/>(render-vfx, refreshed)"]
+        E4["perf-analyst (have)"]
+        E5["tools-engineer (new)"]
+        E6["backend-engineer (new)"]
+        E7["network-engineer (new)"]
+    end
+    subgraph ART["Art and animation"]
+        A1["concept-artist (new)"]
+        A2["environment-artist (new)"]
+        A3["character-artist<br/>(blender-art, refreshed)"]
+        A4["tech-artist (new)"]
+        A5["animator (new)"]
+        A6["vfx-artist<br/>(split from render-vfx)"]
+        A7["ux-designer (new)"]
+    end
+    subgraph DES["Game design"]
+        D1["systems-designer (new)"]
+        D2["balance-analyst (have)"]
+        D3["campaign-designer, level-scripter,<br/>mission-author (have)"]
+        D4["narrative-designer,<br/>campaign-historian (have)"]
+    end
+    subgraph AUD["Audio"]
+        U1["audio-designer (new)<br/>SFX, music briefs, voices, mix"]
+    end
+    subgraph QA["QA and release"]
+        Q1["qa-engineer (new)"]
+        Q2["playtest (have)"]
+        Q3["content-validator<br/>(have, refreshed)"]
+    end
+    subgraph PUB["Publishing and LiveOps"]
+        P1["community-manager (new)<br/>drafts only, never posts"]
+        P2["liveops-analyst (new)<br/>reads exports, never production"]
+    end
+
+    PROD --> ENG & ART & DES & AUD & QA & PUB
+
+    class LEAD lead
+    class E2,E4,D2,D3,D4,Q2 have
+    class E3,A3,A6,Q3 fix
+    class E1,E5,E6,E7,A1,A2,A4,A5,A7,D1,U1,Q1,P1,P2 new
+```
+
+Solid blue is an agent that exists and is current. Dashed indigo exists but needs a refresh or a split. Dotted grey
+is new.
+
+### 9.2 Each discipline: today, the gap, the proposal
+
+The "today" column is measured from the repo on 24 Nov 2026.
+
+| Discipline | Today | Gap (evidence) | Proposal | Gate ("done") | Station |
+|---|---|---|---|---|---|
+| **Gameplay programming** | `general-purpose` builds; `sim-guard` reviews | no builder carries the sim rules, so each brief re-pastes them | `gameplay-engineer`: builds in `packages/sim` and gameplay `packages/app`, loads `docs/agent-notes/sim-and-orders.md` | `test`, `test:determinism`, `balance` if tuning moves; `sim-guard` reviews | cloud |
+| **Engine and graphics** | `render-vfx`, `perf-analyst`; skill `rts-art-direction` | **`render-vfx` is stale**: it still calls PixiJS "the default and THE REFERENCE" and cites `validate:assets`, which no longer exists in `package.json` (both retired at A3.3) | refresh it as `graphics-engineer` (renderer code only) | golden-baseline in CI, `perf:memory`, `perf:load`, the draw-call budgets | cloud; Metal checks on the Mac |
+| **Tools programming** | nobody; `tools/` has 212 entries | validators, harnesses and pipelines are built ad hoc, and the "harness scripts must EXIT" and falsification rules are re-learned | `tools-engineer`: owns `tools/src/**`, validators, harnesses and the asset pipelines' code. CI workflows stay with `devops-engineer` | each new check ships with its falsification; the harness exits | cloud |
+| **Backend and network** | nobody | GH-559, the security review, has 297 comments; the accounts and credits stack GH-1680 ran C0 to C10; the D1 50-query cap was found late (P4) | `backend-engineer` (Opus): `packages/worker`, `packages/economy`, D1 migrations, `deploy-steps.json`, the budget pre-flight. `network-engineer`: `packages/net`, lockstep, the relay, versus rooms, desync logs | Worker tests under Miniflare, query budgets, `versus` pins, the three-engine hash; Opus security review | cloud, never production |
+| **Concept art** | nobody; the rule is "numbers table before any render" | briefs and Meshy prompts are written on the Mac by `blender-art`, which keeps the Mac busy | `concept-artist`: writes the art brief, the numbers table, references and Meshy prompts, using `rts-art-direction` and `levant-terrain`. **The lead approves the numbers** before anything renders | the brief exists and cites the 22-step matching checklist; the lead's typed go | cloud |
+| **Environment art** | skill `levant-terrain`; `blender-art`; backdrop tools | maps' *look* (ground, scatter, backdrop, palette) has no owner apart from the level designer | `environment-artist`: terrain palette, scatter, backdrop layouts, props | `backdrop:test`, `backdrop_lozenge.test.ts`, the terrain gates | cloud for layout; Mac for Blender |
+| **Character and hard-surface art** | `blender-art` | **stale**: 15 references to sprites, PixiJS or `validate:assets` | refresh as `character-artist`: units, vehicles, buildings through the vehicle and infantry pipelines | `validate:meshes`, `mesh_roster.test.ts`, provenance in `ASSET_PROVENANCE.md` / `ATTRIBUTION.md` | Mac |
+| **Technical art** | split between `render-vfx` and `blender-art` | nobody owns "the asset must not tank performance": texture memory budgets per class, pipeline order, team mark | `tech-artist`: pipeline order (rescale → running gear → mark → kit → wreck → damage → encode), budgets, rigs, the art half of shaders. **Reviews every R6 change** | `validate:meshes`, texture budgets, `perf:memory`, gait census | cloud review; Mac for Blender |
+| **Animation** | skills `infantry-movement`, `vehicle-movement`; `rig.py` and the motion and gait passes | clips are authored in code, but no agent owns gait, posture and clips | `animator`: clips, gait passes, vehicle motion; never hand-posed | `mesh_gait.test.ts`, `gait-captures` | Mac |
+| **VFX** | `render-vfx`; skill `explosion-physics`; `data/vfx/` | VFX data and renderer code share one agent | split out `vfx-artist`: emitters, munitions, `hdr-gains.ts`, blast specs | `validate:data` (emitter schema), `blast:capture`, palette keys only | cloud; captures on the Mac |
+| **UI/UX** | `render-vfx` (colour only); `docs/design/hud-spec.html`; `ui:shots` | no information-hierarchy or first-time-player owner (GH-1408, GH-1413) | `ux-designer`: HUD and menu hierarchy, mocks, i18n and pseudo-locale, accessibility (CVD, text size, reduced motion) | `validate:ui`, `ui:shots` report, `?pseudo=1` capture, `ui:routes` in CI | cloud |
+| **Systems design** | `balance-analyst` measures; tuning is parked by ruling | economy, coins, credits, upgrade branches and production numbers have designs but no designer agent (GH-1384, GH-1387) | `systems-designer`: economy and progression design docs and numbers tables. `balance-analyst` stays the measurer | `balance` within the cost-curve band, `playtest` ladders, `store:threats` | cloud |
+| **Level design** | `campaign-designer` → `level-scripter` → `mission-author` → `playtest` | versus maps have probes (`versus:probe`, `spacing:census`) but no designer in the chain | extend `level-scripter` to versus maps, or add `versus-map-designer` later | `validate:data`, `playtest`, `versus:probe` | cloud |
+| **Narrative** | `narrative-designer`, `campaign-historian` | covered | none | the naming rule, ≤ 48-character labels, `player-wording.test.ts` | cloud |
+| **Audio** (sound design, music, implementation) | nobody; there are `validate:audio` (11 test scripts), `audio:mix`, `docs/polish/audio-plan.md` and `docs/audio/main-theme-prompt.md` | a whole discipline with gates and no owner; licence rules apply to audio exactly as to art | `audio-designer`: SFX sourcing with provenance, music briefs, voice lines with `narrative-designer`, the mix and the implementation in the app's audio code | `validate:audio`, the licence and redistribution check, the music-off test rule | cloud (no GPU needed) |
+| **Production** | the PM session; its role skill `roaring-lions-pm` lives on the Mac only | a cloud session cannot load the producer's playbook | commit a `producer` skill and agent to the repo (without the PM's private memory) | the board, the rulings card, the WIP and pace numbers (§8) | Mac + cloud |
+| **QA** | `playtest`, `content-validator` (stale: 4 references to `validate:assets`), "RL cloud regression" | functional bug hunts and repro are ad hoc; compliance has tickets (GH-1417 legal pack, GH-1418 Steam demo) but no checklist owner | `qa-engineer`: repro → failing test → ticket, regression triage, a **release compliance checklist** (Steam build, age rating, privacy, legal); refresh `content-validator` | every bug ticket carries a repro and a failing test; the checklist is green before a promotion that ships a build | cloud |
+| **Marketing and community** | the `community-feedback-check` scheduled task (read-only); devlogs; GH-1419 trailer | drafting is ad hoc | `community-manager`: drafts devlogs, Steam page copy and patch notes from `data/release-notes/next.json`; summarises feedback into S1 issues. **It never posts**: the lead does | the release-notes filter gate (GH-1622); naming rule | cloud |
+| **LiveOps and analytics** | `/stats`, feedback triage, public `/arena-results`; GH-1410 adds client errors | nobody turns the numbers into tickets | `liveops-analyst`: reads the exports the lead provides and the public pages, finds funnel drop-offs, crashes and balance outliers, and files S1 issues with the numbers attached. **It never touches production, D1 or `/stats` itself** | each ticket cites its data and its filter | cloud |
+
+### 9.3 Feature crews: how disciplines move along the line
+
+A feature is staffed as a **crew**: one lead discipline, with others joining in order. The crew template lives in the
+issue form (S1 gets a "lead discipline" field and a "crew" field), and the scheduler (§6) runs a crew's independent
+steps in parallel. Two examples:
+
+```mermaid
+flowchart LR
+    classDef lead fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef mac fill:#fce7f3,stroke:#be185d,color:#1f2937
+    classDef cloud fill:#dbeafe,stroke:#1d4ed8,color:#1f2937
+
+    subgraph UNIT["Crew: a new unit"]
+        U1["systems-designer<br/>role, price, numbers"] --> U2["concept-artist<br/>brief + numbers table"]
+        U2 --> UL(["lead approves numbers<br/>(and Meshy credits)"])
+        UL --> U3["character-artist<br/>model, kit, wreck"]
+        U3 --> U4["animator<br/>clips, gait"]
+        U4 --> U5["tech-artist<br/>validate:meshes, budgets"]
+        UL --> U6["gameplay-engineer<br/>unit JSON, schema"]
+        U6 --> U7["balance-analyst<br/>cost-curve band"]
+        UL --> U8["audio-designer<br/>weapon, engine, voice"]
+        UL --> U9["narrative-designer<br/>blurb"]
+        U5 & U7 & U8 & U9 --> U10["ux-designer<br/>card, icon, portrait"]
+        U10 --> U11["qa-engineer<br/>roster tests, playtest"]
+    end
+
+    subgraph MIS["Crew: a new mission"]
+        M1["campaign-designer"] --> M2["narrative-designer"] --> M3["level-scripter"]
+        M3 --> M4["environment-artist<br/>map look, backdrop"]
+        M3 --> M5["mission-author<br/>JSON"]
+        M4 & M5 --> M6["playtest<br/>ladder"] --> M7["qa-engineer"]
+    end
+
+    class UL lead
+    class U3,U4 mac
+    class U1,U2,U5,U6,U7,U8,U9,U10,U11,M1,M2,M3,M4,M5,M6,M7 cloud
+```
+
+Pink runs on the Mac and blue in the cloud. After the lead approves the numbers, the art, the data, the audio and
+the text proceed in parallel. Only the Blender steps queue on the Mac.
+
+### 9.4 Studio phases and what tightens in each
+
+| Phase | The repo's milestone | What tightens |
+|---|---|---|
+| Pre-production | specs and spikes | design-heavy; Opus-heavy; spikes ship behind sandbox flags only |
+| Production | M1–M3 | the full line; crews; the merge train |
+| Alpha (feature complete) | before G4/G7 | **feature lock**: new features need a lead ruling; QA owns the priority order |
+| Beta / content lock | Steam demo (GH-1418) | **string freeze** for the locales (`locales-pending.yml`); art lock; only fixes ride the train |
+| Launch | M5 | the compliance checklist; promotion only with QA's green |
+| LiveOps | after launch | `liveops-analyst` and `community-manager` feed S1; seasonal content runs through the same crews |
+
+### 9.5 Keeping it affordable
+
+Twenty-odd agents sounds expensive, but an agent costs nothing until it is called, and a focused definition is
+cheaper than re-pasting the rules into every brief. The `factory-auditor` (§7.2) checks this claim with receipts. Two
+rules:
+
+1. **Refresh before adding.** Three existing agents are stale (`render-vfx`, `blender-art` and `content-validator`
+   describe the retired sprite and PixiJS pipeline and a `validate:assets` command that no longer exists). A stale
+   agent is worse than none, because it gives confident wrong instructions. A check in `tools/src/` should refuse an
+   agent file that names a `pnpm` script missing from `package.json`, with its falsification: point one agent at
+   `pnpm validate:assets` and watch the check go red.
+2. **Add by evidence, in two waves.**
+   - **Wave 1**, gaps with tickets and pain behind them: `backend-engineer` (GH-559, GH-1680), `audio-designer` (a
+     whole discipline unowned), `tech-artist` (budgets found late), `ux-designer` (GH-1408, GH-1413), `qa-engineer`
+     (GH-1417, GH-1418), `producer` (the PM skill committed).
+   - **Wave 2**, once wave 1's receipts show the pattern pays: `gameplay-engineer`, `tools-engineer`,
+     `network-engineer`, `concept-artist`, `environment-artist`, `animator`, the `vfx-artist` split,
+     `systems-designer`, `community-manager`, `liveops-analyst`.
+
+---
+
+## 10. Roll-out: each phase is one PR into `dev`, and each is useful alone
 
 | Phase | Delivers | Fixes | Size |
 |---|---|---|---|
@@ -594,6 +770,9 @@ value: it is run against last week's PRs and compared with a hand count of three
 | F7 | **parallel build**: touch sets in the plan template, the scheduler (`tools/factory/schedule.ts`: conflict graph, `lock:*` labels, WIP cap), ephemeral builder sessions, release-notes fragments (a schema change) | P6, wall clock | 2–3 days |
 | F8 | **the two overseers**: `.claude/agents/devops-engineer.md` and `.claude/agents/factory-auditor.md`, their schedules, and the first CI health and token reports | P1, P2, P7 | 1 day, then one report each a week |
 | F9 | **observability**: the receipt schema, the collector, the dashboard artifact, the SLO alerts, the board issue | §8 | 1.5–2 days |
+| F10 | **studio wave 0**: refresh `render-vfx`, `blender-art` and `content-validator`; the agent-file check (a named `pnpm` script must exist) with its falsification | stale agents | 0.5–1 day |
+| F11 | **studio wave 1**: `backend-engineer`, `audio-designer`, `tech-artist`, `ux-designer`, `qa-engineer`, the `producer` skill; the issue form's "lead discipline" and "crew" fields; the unit and mission crew templates | §9 gaps | 2 days |
+| F12 | **studio wave 2**: the remaining ten roles of §9.5, each only if wave 1's receipts show agents pay | §9 gaps | 2–3 days |
 
 The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8 → F1 → F3 → F7 → F4 → F5 → F6**.
 - F2 needs almost no code and removes the largest idle time at once.
@@ -602,10 +781,12 @@ The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8
 - The overseers come next, because their first reports rank what follows by measured hours and tokens.
 - F3 (the train) then cuts the largest CI cost, and F7 (parallel build) cuts the largest wall-clock cost. Both need
   F0's labels and F1's gate matrix.
+- F10 (refreshing the three stale agents) is cheap and safe, and can go at any point. F11 and F12 follow F9, so the
+  receipts can show whether the new agents pay.
 
 ---
 
-## 10. Questions for the lead (one at a time; each has a default)
+## 11. Questions for the lead (one at a time; each has a default)
 
 1. **The merge train (S7).** May the steward merge a group of approved PRs into `dev` on one combined green run,
    bisecting on red? *Default: yes, for R0 to R3 and R5, with R4 hash-moving and R2 frame-moving PRs riding alone.*
@@ -626,10 +807,16 @@ The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8
    schedule? *Default: yes.*
 10. **The dashboard (§8.2).** Is a private claude.ai artifact acceptable as the factory dashboard, with GitHub as the
     source of truth? *Default: yes; nothing is written to the game's D1 or `/stats`.*
+11. **The studio roster (§9).** Are the wave 1 roles right (`backend-engineer`, `audio-designer`, `tech-artist`,
+    `ux-designer`, `qa-engineer`, `producer`)? *Default: yes, after refreshing the three stale agents first.*
+12. **The producer skill (§9.2).** May the PM's `roaring-lions-pm` skill be committed to the repo (minus private memory
+    and preferences), so cloud sessions can load it? *Default: yes; the lead reviews the text before it lands.*
+13. **Phase locks (§9.4).** Should feature lock and string freeze become labels the train enforces before the Steam
+    demo (GH-1418)? *Default: yes, dated by the lead.*
 
 ---
 
-## 11. What this design does not change
+## 12. What this design does not change
 
 The four invariants. The house rules (no `git add -A`, no `git checkout <file>`, ports, one browser, music off, no
 deploys, secrets or production). Every PR targets `dev`, and `main` moves only by the lead's promotion. No agent widens
