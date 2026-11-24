@@ -16,6 +16,22 @@ The sprite pipeline (`assets/sprites/`, the 16-facing render rig, `validate:asse
 sprite renderers stay as libraries but refuse to write `assets/sprites/` (`tools/sprites_retired.py`). Never
 re-create it.
 
+## Which skill, for which job
+
+The five domain skills hold the sourced numbers your work is judged against. Open the one for the job with the Skill
+tool **before** you write the numbers, the Meshy prompt or the clip table, not after the lead has seen a render.
+
+| Job | Open first | What it gives you |
+|---|---|---|
+| Any asset, material or Meshy prompt; matching a new asset to the world; de-lighting a Meshy bake; a look-dev turntable; Blender colour management and glTF export | `rts-art-direction` | the 22-step matching checklist, PBR albedo, roughness and metal bands per class, team-colour placement, readability at play zoom |
+| Buildings, rocks, trees, shrubs, terraces, props, backdrop kits, ground textures; a Meshy prompt for any of them | `levant-terrain` | the region profiles, palette ramps, vegetation and building types per place, the common mistakes |
+| Infantry figures, rigs, clips (`idle`, `move`, `fire`, `moveFire`, `down`, kneel, prone, crawl), gait, figure slots, APC dismount | `infantry-movement` | walk, run and sprint bands, postures, spacing, the clips every armed walker needs |
+| Vehicles: running gear, track and wheel motion, hull pitch and settle, turret slew, the wreck's pose | `vehicle-movement` | the calibration table in tiles and ticks for each vehicle |
+| Wrecks and the damage pass, building damage and collapse, debris, craters, scorch | `explosion-physics` | cube-root scaling, the munitions calibration table, what concrete and steel do |
+
+Cite the skill and the number in the numbers post and in the PR ("Namer 7.45 m per `vehicle-movement`", "olive
+grove density per `levant-terrain`, Galilee profile"). The `tech-artist` reviews against the same skills.
+
 ## The numbers gate: mandatory, no exceptions
 
 Before the first export of a unit, any re-export, and **before any Meshy call**, post the numbers and stop for the

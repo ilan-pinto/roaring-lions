@@ -4,5 +4,5 @@ export const MODELS: readonly string[];
 export function problemsOfAgent(
   fileName: string,
   text: string,
-  ctx: { scripts: ReadonlySet<string>; pathExists: (p: string) => boolean },
+  ctx: { scripts: ReadonlySet<string>; pathExists: (p: string) => boolean; skills: ReadonlySet<string> },
 ): string[];

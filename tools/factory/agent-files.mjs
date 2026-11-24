@@ -8,7 +8,9 @@
 //   - a backticked repository path that does not exist (a path git ignores counts as existing: it is local-only; a
 //     retired path on a line that says it is retired, or forbids it, is meant to be absent);
 //   - a line that names a retired thing (PixiJS, the sprite sheets, `assets/sprites`, `validate:assets`,
-//     `?renderer=three`) without saying it is retired, or forbidding it.
+//     `?renderer=three`) without saying it is retired, or forbidding it;
+//   - a domain skill named on its "Domain skills:" line that is not in `.claude/skills/`, or named at all by an agent
+//     without the Skill tool (it could never open it).
 // The module is pure: the caller passes what exists. tools/src/factory/agent-files.test.ts runs it on every agent.
 
 export const MODELS = ['haiku', 'sonnet', 'opus', 'fable', 'inherit'];
@@ -26,7 +28,7 @@ const RETIRED_OK = /retire|never|re-create|reintroduce|refuse/i;
 /**
  * @param {string} fileName e.g. "render-vfx.md"
  * @param {string} text the file's contents
- * @param {{ scripts: ReadonlySet<string>, pathExists: (p: string) => boolean }} ctx what exists in the repository
+ * @param {{ scripts: ReadonlySet<string>, pathExists: (p: string) => boolean, skills: ReadonlySet<string> }} ctx what exists in the repository
  * @returns {string[]}
  */
 export function problemsOfAgent(fileName, text, ctx) {
@@ -42,6 +44,15 @@ export function problemsOfAgent(fileName, text, ctx) {
     if (!field('tools')) problems.push(`${fileName}: frontmatter has no tools`);
     const model = field('model');
     if (!MODELS.includes(model)) problems.push(`${fileName}: frontmatter model "${model}" is not one of ${MODELS.join(', ')}`);
+    const hasSkillTool = /\bSkill\b/.test(field('tools'));
+    const named = [...ctx.skills].filter((skill) => text.includes(`\`${skill}\``));
+    if (named.length > 0 && !hasSkillTool) problems.push(`${fileName}: names the skills ${named.join(', ')} but has no Skill tool`);
+  }
+  const domainLine = /^Domain skills:.*$/m.exec(text)?.[0];
+  if (domainLine) {
+    for (const m of domainLine.matchAll(/`([a-z][a-z0-9-]*)`/g)) {
+      if (!ctx.skills.has(m[1])) problems.push(`${fileName}: the domain skill \`${m[1]}\` is not in .claude/skills/`);
+    }
   }
 
   const lines = text.split('\n');

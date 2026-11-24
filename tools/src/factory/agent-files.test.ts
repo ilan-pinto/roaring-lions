@@ -13,6 +13,7 @@ const GOOD_HEAD = '---\nname: demo\ndescription: "A demo agent with a descriptio
 const ctx = {
   scripts: new Set(['validate:meshes', 'lint']),
   pathExists: (p: string) => ['tools/validate_mesh_assets.py', 'data/schemas/'].includes(p),
+  skills: new Set(['levant-terrain', 'rts-art-direction']),
 };
 
 describe('problemsOfAgent', () => {
@@ -44,6 +45,13 @@ describe('problemsOfAgent', () => {
     expect(problemsOfAgent('demo.md', text, ctx)).toEqual([]);
   });
 
+  it('names a domain skill that does not exist, and one named without the Skill tool', () => {
+    const missing = `${GOOD_HEAD.replace('tools: Read', 'tools: Read, Skill')}Domain skills: open \`levant-terrain\` and \`naval-warfare\`.\n`;
+    expect(problemsOfAgent('demo.md', missing, ctx)).toEqual(['demo.md: the domain skill `naval-warfare` is not in .claude/skills/']);
+    const noTool = `${GOOD_HEAD}Domain skills: open \`levant-terrain\`.\n`;
+    expect(problemsOfAgent('demo.md', noTool, ctx)).toEqual(['demo.md: names the skills levant-terrain but has no Skill tool']);
+  });
+
   it('checks the frontmatter', () => {
     const text = '---\nname: other\ndescription: "short"\nmodel: gpt\n---\nbody\n';
     expect(problemsOfAgent('demo.md', text, ctx)).toEqual([
@@ -70,6 +78,8 @@ describe('the shipped agent definitions', () => {
   };
   const pathExists = (p: string) => existsSync(root + p) || ignored(p);
   const files = readdirSync(root + '.claude/agents').filter((f) => f.endsWith('.md')).sort();
+  const skills = new Set(readdirSync(root + '.claude/skills', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
+  const textOf = (f: string) => readFileSync(root + '.claude/agents/' + f, 'utf8');
 
   it('finds the agent files (an empty directory would pass vacuously)', () => {
     expect(files.length).toBeGreaterThanOrEqual(15);
@@ -79,7 +89,20 @@ describe('the shipped agent definitions', () => {
   });
 
   it('every agent names only scripts and paths that exist, and nothing retired as current', () => {
-    const problems = files.flatMap((f) => problemsOfAgent(f, readFileSync(root + '.claude/agents/' + f, 'utf8'), { scripts, pathExists }));
+    const problems = files.flatMap((f) => problemsOfAgent(f, textOf(f), { scripts, pathExists, skills }));
     expect(problems).toEqual([]);
+  });
+
+  it('every project skill is reached by at least one agent (a skill nobody opens is dead weight)', () => {
+    expect(skills.size).toBeGreaterThanOrEqual(5);
+    const orphans = [...skills].filter((skill) => !files.some((f) => textOf(f).includes(`\`${skill}\``)));
+    expect(orphans).toEqual([]);
+  });
+
+  it('blender-art ties each of the five domain skills to a job, not only to its header line', () => {
+    const body = textOf('blender-art.md').replace(/^Domain skills:.*$/m, '');
+    for (const skill of ['rts-art-direction', 'levant-terrain', 'infantry-movement', 'vehicle-movement', 'explosion-physics']) {
+      expect(body.includes(`| \`${skill}\` |`), `${skill} has no row in blender-art's skill table`).toBe(true);
+    }
   });
 });
