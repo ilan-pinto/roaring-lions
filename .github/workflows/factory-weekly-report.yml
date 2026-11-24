@@ -41,7 +41,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Main red share (its own tool, one line)
         continue-on-error: true
-        run: npx tsx tools/src/ci/main-red-share.ts --days=7 --repo="$GITHUB_REPOSITORY" > main-red-line.txt
+        run: pnpm --filter @lions/tools exec tsx src/ci/main-red-share.ts --days=7 --repo="$GITHUB_REPOSITORY" > main-red-line.txt
       - name: Build the report
         run: |
           node tools/factory/weekly-report.mjs --days=7 --main-red-line="$(cat main-red-line.txt 2>/dev/null || true)" > report.md
