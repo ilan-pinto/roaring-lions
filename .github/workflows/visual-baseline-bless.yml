@@ -82,6 +82,16 @@ jobs:
         run: |
           echo "::error title=Dispatched on main::main is production and lags dev. Re-run with 'Use workflow from' set to dev, or to the branch whose picture is meant to change; the baseline is committed to dev either way."
           exit 1
+      # Q6 (the lead, 24 Nov 2026; docs/superpowers/specs/2026-11-24-code-factory-design.md §0): `direct: true` commits a
+      # baseline to dev with no review PR, so only the lead may dispatch it. The actor is compared with the repository
+      # owner, not a typed name. NOTE: this only separates the lead from an agent once agents act under their own
+      # GitHub identity; while the steward uses the lead's token, the review PR (direct: false) is the real guard.
+      # Pinned by tools/src/ci/bless-direct-guard.test.ts.
+      - name: Refuse a direct bless from anyone but the lead
+        if: ${{ inputs.direct && github.actor != github.repository_owner }}
+        run: |
+          echo "::error title=Direct bless is lead-only::direct: true commits to dev with no review PR (Q6). Re-run with direct: false: the review PR shows the lead the picture."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
