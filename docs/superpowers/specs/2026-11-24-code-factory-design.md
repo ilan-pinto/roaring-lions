@@ -43,7 +43,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 12 | Producer skill | **Commit it after the lead's review, scrubbed as public text**: no session or artifact ids, budgets or personal preferences, and short | same |
 | 13 | Phase locks (§9.4) | **Deferred until the Steam demo (GH-1418) has a date** | same |
 | 14 | CI watchdog (§7.1) | **A scheduled GitHub Action (no tokens), never a cloud session.** It cancels after 20–30 min with no step finishing and re-runs failed jobs once. **Never on `main`**, whose run carries the release step | same |
-| 15 | Readability gate (§9.7) | **A trade always comes to the lead. The scorecard is report-only until its noise floors are measured**, per the repo's floors-from-measured-runs rule | same |
+| 15 | Readability gate (§9.7) | **A trade always comes to the lead. The scorecard is report-only until its noise floors are measured**, per the repo's floors-from-measured-runs rule. *Re-anchored by the lead on 24 Nov: technical art's goal is realism and a wow effect; readability and the preset's cost budget are its guard rails, and the lead's wow review is its truth signal (§9.7)* | same |
 | 16 | Learning loop (§8.5) | **Post-mortems as issue comments, freely. A playbook line lands only by reviewed PR, with at most ~20 lines per station** | same |
 | 17 | Usage source (new) | **The PM reads usage each day (`get_usage` or by hand) and posts it to the board issue; scripts read that post.** The token metrics are built around a daily reading. The PM's plan page already records such readings ("81 percent at day 5.43 of 7", 23 Nov), so this formalises an existing habit | same |
 | 18 | Unattended rights (new) | **Q1, Q2 and Q14 are one grant with one exclusion list. Before any of it is built, verify what the steward's GitHub credential can do, and require CI checks on `dev`'s branch protection**, so a steward bug cannot merge red | same |
@@ -64,7 +64,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 9 | `factory:verify` and the gate matrix; the pacing governor (5 points / 90%) | F1, Q5 (F6) |
 | 10 | Parallel builders, 4, auto-lowered | Q7 (F7) |
 | 11 | The learning loop: comment post-mortems, capped playbooks | Q16 (F15) |
-| 12 | The readability scorecard, report-only until calibrated | Q15 (F16) |
+| 12 | The realism checks (sourced from the domain skills), the hero-moment captures and wow review, and the readability scorecard as a guard rail, report-only until calibrated | Q15 (F16) |
 | — | **Deferred**: `factory-auditor`; the other wave 1 roles (`audio-designer`, `tech-artist`, `ux-designer`, `qa-engineer`); wave 2; wave 3 (publishing, LiveOps); phase locks | Q9, Q11, Q13 |
 | any time | The scrubbed producer skill, after the lead's review | Q12 |
 
@@ -802,6 +802,7 @@ measure of how good the check is.
 | S8 bless | a baseline that is right and stable | three bit-identical runs, the lead's look at the crops | the next PR runs against it | a scenario that flips within 7 days of a bless |
 | S9 release | aligned, with honest notes | `release:align`, the coverage count | the lead's rewording, player feedback | a misaligned surface after release; a shipped change with no line |
 | Overseers | the factory itself improves | their reports | the next week's metric | a proposed saving that did not land |
+| Technical art (§9.7) | realistic visuals and effects with a wow, readable and in budget | the realism checks against the skills' tables, the readability scorecard, the cost row | the lead's wow review of the hero-moment capture; later, player reactions | a "no" or "not yet" from the lead after every check passed |
 
 Every receipt (§8.1) records the in-station result. The collector joins it with the truth signal when that arrives,
 which can be days later, and computes each station's **first-pass yield** and **escape rate**. Both go on the
@@ -876,7 +877,7 @@ flowchart TB
         A1["concept-artist (new)"]
         A2["environment-artist (new)"]
         A3["character-artist<br/>(blender-art, refreshed)"]
-        A4["tech-artist (new)"]
+        A4["tech-artist (new)<br/>realism + wow"]
         A5["animator (new)"]
         A6["vfx-artist<br/>(split from render-vfx)"]
         A7["ux-designer (new)"]
@@ -926,7 +927,7 @@ The "today" column is measured from the repo on 24 Nov 2026.
 | **Concept art** | nobody; the rule is "numbers table before any render" | briefs and Meshy prompts are written on the Mac by `blender-art`, which keeps the Mac busy | `concept-artist`: writes the art brief, the numbers table, references and Meshy prompts, using `rts-art-direction` and `levant-terrain`. **The lead approves the numbers** before anything renders | the brief exists and cites the 22-step matching checklist; the lead's typed go | cloud |
 | **Environment art** | skill `levant-terrain`; `blender-art`; backdrop tools | maps' *look* (ground, scatter, backdrop, palette) has no owner apart from the level designer | `environment-artist`: terrain palette, scatter, backdrop layouts, props | `backdrop:test`, `backdrop_lozenge.test.ts`, the terrain gates | cloud for layout; Mac for Blender |
 | **Character and hard-surface art** | `blender-art` | **stale**: 15 references to sprites, PixiJS or `validate:assets` | refresh as `character-artist`: units, vehicles, buildings through the vehicle and infantry pipelines | `validate:meshes`, `mesh_roster.test.ts`, provenance in `ASSET_PROVENANCE.md` / `ATTRIBUTION.md` | Mac |
-| **Technical art** | split between `render-vfx` and `blender-art`; readability checks exist piecemeal (`cvd.test.ts`, `delta-e2000.ts`, `bad-text-contrast.test.ts`, `map_visibility.ts`, the wetland and height-blend readability tests, the silhouette IoU in `validate:meshes`) | nobody owns the trade between **how well the player can read the battlefield** and what it costs, so readability and budgets are each checked alone, and budgets were found late | `tech-artist`, with a **standing goal: improve visibility at play zoom while holding performance** (§9.7). Owns pipeline order, budgets, rigs, the art half of shaders, and the readability scorecard. **Reviews every R6 change and every R2 change that moves a frame** | the readability scorecard does not regress **and** the cost row does not regress (`perf:census`, `perf:memory`, texture budgets) | cloud review; Mac for Blender |
+| **Technical art** | split between `render-vfx` and `blender-art`; the realism references exist but nobody owns their use end to end: the five domain skills (sourced munitions calibration, PBR albedo tables, terrain, vehicle and infantry motion), the look uplift (GH-943), presentation physics (Rapier ragdolls, debris and wreck tumble, GH-1223), `blast:capture`; readability checks sit piecemeal (`cvd.test.ts`, `delta-e2000.ts`, silhouette IoU, `map_visibility.ts`) | nobody owns **the wow**: whether the battlefield looks and moves like the real thing, and stays readable and inside the frame budget while doing it | `tech-artist`, whose **goal is visuals and effects as realistic as possible, for a wow effect, with readability and the frame budget as guard rails** (§9.7). Owns the realism references, the hero moments, pipeline order, budgets, rigs, the art half of shaders, and the realism and readability scorecards. **Reviews every R6 change and every R2 change that moves a frame** | realism checks pass, the lead's wow review on the hero moment, readability does not regress, and the preset's cost budget holds | cloud review; Mac for Blender and Metal look-dev |
 | **Animation** | skills `infantry-movement`, `vehicle-movement`; `rig.py` and the motion and gait passes | clips are authored in code, but no agent owns gait, posture and clips | `animator`: clips, gait passes, vehicle motion; never hand-posed | `mesh_gait.test.ts`, `gait-captures` | Mac |
 | **VFX** | `render-vfx`; skill `explosion-physics`; `data/vfx/` | VFX data and renderer code share one agent | split out `vfx-artist`: emitters, munitions, `hdr-gains.ts`, blast specs | `validate:data` (emitter schema), `blast:capture`, palette keys only | cloud; captures on the Mac |
 | **UI/UX** | `render-vfx` (colour only); `docs/design/hud-spec.html`; `ui:shots` | no information-hierarchy or first-time-player owner (GH-1408, GH-1413) | `ux-designer`: HUD and menu hierarchy, mocks, i18n and pseudo-locale, accessibility (CVD, text size, reduced motion) | `validate:ui`, `ui:shots` report, `?pseudo=1` capture, `ui:routes` in CI | cloud |
@@ -1065,37 +1066,81 @@ edit a released `v<X.Y.Z>.json`. Steam and desktop build versions join the check
 
 **Model:** Sonnet for the wording; the alignment check is a script. **Station:** cloud.
 
-### 9.7 Technical art's goal: the player sees more, and the frame costs no more
+### 9.7 Technical art: realism and the wow, inside readability and the frame budget
 
-At RTS zoom the product is **readability**: which unit is that, whose is it, is it hurt, is it in cover, where is the
-shot coming from. The `rts-art-direction` skill holds the principles. The tech artist's job is to raise that read
-**without** spending frame time, draw calls or memory the game does not have. The R1 measurement already reads 21.8
-to 23.2 ms submit p95 at 300 units against 16.7 ms (`docs/PERFORMANCE.md`), so there is no headroom to buy readability
-with.
+**The goal (the lead, 24 Nov 2026):** visuals and effects as realistic as possible, so that the player says "wow". A
+155 mm round should land like a 155 mm round. A Merkava should pitch and settle like 65 tonnes. Dust should hang over
+a wadi the way it does in the Negev. A building should come down the way concrete does.
 
-**The readability scorecard** (`pnpm readability`, new, report-first) is measured on fixed scenes at play zoom on
-SwiftShader in CI. It reuses the checks the repo already has:
+**Two guard rails, not goals.** At RTS zoom a beautiful frame the player cannot read loses the game, and a frame
+that runs slow loses the player. The R1 measurement already reads 21.8 to 23.2 ms submit p95 at 300 units, against
+16.7 ms (`docs/PERFORMANCE.md`). So realism is pursued **inside** two limits:
+- **readability does not regress** (the scorecard below);
+- **the quality preset's cost budget holds.** The wow scales with the preset: `high` may spend what its budget allows
+  on the hero moments, while `low` must stay readable and cheap. The quality presets (`packages/render/src/quality.ts`)
+  already exist for exactly this. Presentation physics, for one, is never loaded on `low`.
+
+#### How the tech artist knows the work is realistic: grounded in sources, not taste alone
+
+| Realism | The reference it is held to | Check |
+|---|---|---|
+| **Blasts and destruction** | `explosion-physics`: cube-root scaling, the munitions calibration table (grenade 0.24 to Mk 84 450 kg TNT), fireball, crater, dust and ejecta timings, building response; the 2026-11-09 explosion-scale spec | each emitter's size and timing within the skill's table for its munition class (`data/vfx/munitions.json`); a mapping test, in the spirit of `munitions.test.ts` |
+| **Materials** | `rts-art-direction`: PBR albedo in linear and sRGB, roughness and metal per class, the 22-step matching checklist | the albedo, roughness and metal of each textured asset within the class band; `validate:meshes` gains the band as a report first |
+| **Terrain, light and air** | `levant-terrain`: region profiles, palette ramps, haze, dust days, sun by time of day | the palette ramp against the region profile; time of day against the skill's sun table |
+| **Vehicle motion** | `vehicle-movement`: acceleration, turning, pitch and settle, turret slew, calibrated to tiles and ticks | the presentation motion within the skill's calibration table (frame clock, presentation only; the sim is untouched) |
+| **Infantry motion** | `infantry-movement`: gait, postures, the rush, spacing | `mesh_gait.test.ts`, `gait-captures` |
+| **Physics** | presentation physics (Rapier, `packages/render/src/three/physics/**`): ragdolls, debris, wreck tumble | the `ragdoll` scenario; plausibility bounds on debris velocity and tumble. **It never feeds the sim** (invariant 4) |
+
+The rule is that **every realism claim cites its reference**. A brief says "120 mm mortar, ~4.0 kg TNT, fireball
+radius X per the table", not "bigger explosion".
+
+#### How it knows there is a wow: hero moments and the lead's eye
+
+Realism checks prove the numbers are right. Only a person can say "wow", and that person is the lead.
+- **A hero-moment list**, kept by the tech artist and ranked by how often a player sees each moment and how far it
+  falls short of the reference. Candidates: the 155 mm impact and its dust column, a building collapse, a tank
+  brewing up, tracer and muzzle light at dusk, rain on the green maps, smoke drifting across a street, a ragdoll
+  thrown by a blast.
+- **Each hero moment has a capture**: a fixed scene and tick, recorded at play zoom and close up, captured on the Mac
+  (Metal, one browser, music off) with `blast:capture` or a look-dev scene. It sits beside a real-world reference
+  image or clip from the skill's references. The capture conditions (backend, resolution, tick) are stated with every
+  image, as the repo already requires.
+- **The wow review.** The lead sees before, after and reference side by side, cropped at 1:1, and answers "wow", "not
+  yet" or "no". That answer is the downstream truth signal for this station (§8.4). A "not yet" with a reason becomes
+  the next iteration's brief.
+
+#### The guard rails, measured
+
+**The readability scorecard** (`pnpm readability`, report-only until its noise floors are measured: ruling Q15) runs
+on fixed scenes at play zoom on SwiftShader in CI. It reuses existing checks:
 
 | Read | Measure | Existing piece |
 |---|---|---|
-| Unit against ground | the luminance and ΔE2000 contrast of each unit's silhouette against the ground under it, per theme (arid, green, wetland, dusk) | `delta-e2000.ts`, the wetland and height-blend readability tests |
-| Team at a glance | ΔE between team colours in all four team-colour variants, CVD-simulated | `cvd.ts`, `support-rings-cvd.test.ts`, `wounded_ring_cvd.test.ts` |
+| Unit against ground | the luminance and ΔE2000 contrast of each unit's silhouette against the ground, per theme | `delta-e2000.ts`, the wetland and height-blend readability tests |
+| Team at a glance | ΔE between team colours in all four variants, CVD-simulated | `cvd.ts`, `support-rings-cvd.test.ts`, `wounded_ring_cvd.test.ts` |
 | Type by silhouette | the IoU of each unit's silhouette against every other unit's | `validate:meshes` (`IOU_LIMIT`) |
-| State | whether the wounded, suppressed, in-cover and selected states stay separable from each other | the ring and icon tests |
-| Text and HUD | the contrast of every HUD text pair, including increased contrast | `bad-text-contrast.test.ts`, `prefers-contrast.test.ts` |
-| What can be seen | the fog, haze and shroud visibility of the map | `map_visibility.ts` |
+| State | wounded, suppressed, in-cover and selected stay separable | the ring and icon tests |
+| Text and HUD | the contrast of every HUD text pair | `bad-text-contrast.test.ts`, `prefers-contrast.test.ts` |
+| What can be seen | fog, haze and shroud visibility; and **effects must not hide the fight**: smoke, dust and blast light leave units findable after the effect's peak | `map_visibility.ts`; a new effect-occlusion read |
 
-**The cost row** is read beside it on the same scenes: draw calls (`perf:census`, already a CI gate at 12.348 ±5% a
-living unit), triangles, texture MiB per class (the `validate:meshes` ratchet), and the JS heap (`perf:memory`).
+**The cost row**, per quality preset, on the same scenes: draw calls (`perf:census`, a CI gate at 12.348 ±5% a
+living unit), triangles, texture MiB per class (the `validate:meshes` ratchet), the JS heap (`perf:memory`), and frame
+time on the Mac for the hero-moment scenes.
 
-**The rule is a Pareto gate.** A change may improve any readability column, and it must regress none of them and
-none of the cost columns. A trade, more readable but more expensive, is a ruling for the lead with both numbers on
-one card (S3). The tech artist keeps a ranked "readability gaps" list from the skill's art gaps and the scorecard's
-worst rows, and proposes the next improvement from the top of it. Each proposal states its expected read gain and
-its cost estimate before any work starts.
+**The decision rule:**
+- More realism, with readability and cost both held, ships after the wow review.
+- More realism with a readability loss does not ship until the effect is reshaped (shorter, more transparent at its
+  peak, or held in the background).
+- More realism at a cost above the preset's budget is a trade: it goes to the lead with the wow capture and both
+  numbers on one card, and it is usually solved by gating it to `high`.
 
-Its falsification ships with it: desaturate one team colour in a scratch branch and show the team-at-a-glance column
-drop; double one unit's triangles and show the cost row rise.
+**The falsifications** ship with the checks: scale one emitter to half its munition's table value and show the
+blast-realism check go red; desaturate a team colour and show the team column drop; double one unit's triangles and
+show the cost row rise.
+
+**The tech artist's skills:** all five domain skills (`rts-art-direction` first, then `explosion-physics`,
+`levant-terrain`, `vehicle-movement`, `infantry-movement`). It works with the `vfx-artist`, the `graphics-engineer`
+and the `character-artist` in a crew (§9.3), and on the Mac for Blender and Metal look-dev.
 
 ---
 
@@ -1119,7 +1164,7 @@ drop; double one unit's triangles and show the cost row rise.
 | F13 | **release management**: `.claude/agents/release-manager.md`, `pnpm release:align` with its falsification, the promotion readiness checklist; and **release notes per PR**: the `next.d/` fragment schema, the verify check (with its falsification), the fold in `promotion-pr.yml` and in the release step, the steward's back-merge on the release event, the coverage metric | S9 | 1–1.5 days |
 | F14 | **studio wave 3, after launch**: `community-manager` and `liveops-analyst` | deferred by the lead, 24 Nov | 1 day, when launch is dated |
 | F15 | **the learning loop**: station contracts in the receipt schema, the escape join in the collector, the per-station playbooks under `docs/agent-notes/factory/`, the weekly retro | §8.4–§8.5 | 1.5 days |
-| F16 | **the readability scorecard** (`pnpm readability`, report-first, then gated) and the tech artist's Pareto rule | §9.7 | 2 days |
+| F16 | **realism and the wow**: the realism checks against the domain skills' tables, the hero-moment list and captures, the wow review; the readability scorecard (`pnpm readability`) and the per-preset cost row as guard rails | §9.7 | 3 days |
 
 The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8 → F1 → F3 → F7 → F4 → F5 → F6**.
 - F2 needs almost no code and removes the largest idle time at once.
