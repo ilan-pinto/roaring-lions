@@ -52,6 +52,7 @@ export const unusedA2Client = {
   victory: unexpected('victory'),
   putCampaign: unexpected('putCampaign'),
   spend: unexpected('spend'),
+  creditSpend: unexpected('creditSpend'),
   coupon: unexpected('coupon'),
   resetFree: unexpected('resetFree'),
   putSlot: unexpected('putSlot'),

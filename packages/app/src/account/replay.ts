@@ -49,5 +49,6 @@ export function viewOf(confirmed: ServerState, outbox: readonly OutboxOp[], worl
       slots = slots.filter((s) => s.id !== op.slotId);
     }
   }
-  return { campaign, wallet, slots };
+  // GH-1680 C4: the server's credits are never replayed (a credit Buy is a barrier call, never a queued op), only carried.
+  return { campaign, wallet, slots, ...(confirmed.credits !== undefined ? { credits: confirmed.credits } : {}) };
 }

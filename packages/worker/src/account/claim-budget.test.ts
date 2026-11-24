@@ -114,11 +114,12 @@ async function world0(o: { fails: number; stored?: boolean; newDay?: boolean }):
  * trimmed 11 with no change in behaviour: the revisions read after a lost race is the next try's `seen` (`budgetedOp`, 2),
  * the device's stored result and the device count are one read (3), the used coupons and the coupon coins one read (3),
  * and the slot counts are read once a try and handed to `conflictSlot` (3). The per-statement count (`statements`) is
- * reported, not gated.
+ * reported, not gated. GH-1680 C4 adds one: the answer's `stateOf` reads `flags.credits` (41 -> 42, 126 -> 127 statements;
+ * with the flag open it reads the member's brigade row too, one more).
  */
-const WORST = { calls: 41, statements: 126 };
-/** The room left under the platform's 50 at the worst case: 41 of 50, 9 spare (40 on a session already seen today). */
-const HEADROOM = 9;
+const WORST = { calls: 42, statements: 127 };
+/** The room left under the platform's 50 at the worst case: 42 of 50, 8 spare (41 on a session already seen today). */
+const HEADROOM = 8;
 
 describe('one claim stays under 50 D1 queries per invocation, the worst case over CAS_TRIES', () => {
   it('CAS_TRIES is the 3 this budget was measured for, and the pin leaves the stated headroom', () => {
@@ -167,8 +168,8 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     expect(w.raced()).toBe(CAS_TRIES - 1);
     expect(((await r.json()) as { campaign: { serverId: string } }).campaign.serverId).toBe('campaign');
     expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThanOrEqual(WORST.calls);
-    // Exact: it was 48 before the trims.
-    expect(w.meter.calls).toBe(40);
+    // Exact: it was 48 before the trims, 40 before C4's `flags.credits` read.
+    expect(w.meter.calls).toBe(41);
   });
 
   it('the reads the budget merged still decide: a repeat device gets its stored result, a second device\'s journal row is a claim, a used coupon pays nothing', async () => {

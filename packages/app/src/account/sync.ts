@@ -32,7 +32,7 @@
  * filed and resumes this loop (NB3): nothing is cleared, the work is still queued and keeps syncing.
  */
 import { canonicalCampaign, canonicalSlot, SAVE_VERSION } from '@lions/economy';
-import type { CampaignBody, CampaignView, CoinAskWire, ConflictAnswer, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
+import type { CampaignBody, CampaignView, CoinAskWire, ConflictAnswer, CreditAskWire, CreditSpendAnswer, CreditsView, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
 import type { StorageLike } from '../brigade-account';
 import type { AccountLedgerStore } from './account-store';
 import { clearBinding, clearDeviceId, readBinding, writeBinding } from './binding';
@@ -101,6 +101,8 @@ export interface SyncHandle {
   queuedHeldIds(): readonly string[];
   barrier<T>(fn: () => Promise<T>): Promise<T | 'offline' | 'syncing'>;
   spend(ask: CoinAskWire): Promise<BarrierOutcome<{ wallet: WalletView }>>;
+  /** GH-1680 C4: a credit Buy through the same barrier, under the same pending key as a coin Buy of that item. */
+  creditSpend(ask: CreditAskWire): Promise<BarrierOutcome<CreditSpendAnswer>>;
   coupon(code: string): Promise<BarrierOutcome<CouponAnswer>>;
   resetFree(): Promise<BarrierOutcome<ResetFreeAnswer>>;
   /** The store's `onChange` calls this: schedule a flush (at once when a victory is queued, else after the debounce). */
@@ -117,6 +119,15 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isFullCampaign = (c: unknown): c is CampaignView =>
   isRecord(c) && isRecord(c.ledger) && isRecord(c.brigade) && typeof c.revision === 'number' && typeof c.digest === 'string';
 const isWallet = (w: unknown): w is WalletView => isRecord(w) && typeof w.revision === 'number' && typeof w.free === 'number';
+const isCredits = (c: unknown): c is CreditsView =>
+  isRecord(c) && typeof c.revision === 'number' && typeof c.balance === 'number' && Array.isArray(c.unlocks) && isRecord(c.upgrades);
+/** GH-1680 C4: a state with its `credits` kept only when the server sent it, so a closed flag drops it from the cache. */
+const stateFields = (s: ServerState): ServerState => ({
+  campaign: s.campaign,
+  wallet: s.wallet,
+  slots: s.slots,
+  ...(s.credits !== undefined ? { credits: s.credits } : {}),
+});
 const errorOf = (body: unknown): string | null => (isRecord(body) && typeof body.error === 'string' ? body.error : null);
 const defaultOnline = (): boolean => typeof navigator === 'undefined' || navigator.onLine !== false;
 
@@ -202,6 +213,12 @@ export function startSync(o: SyncOptions): SyncHandle {
     if (w === null || w === undefined) return { refresh: false };
     if (isWallet(w) && w.revision >= cache.confirmed.wallet.revision) return { wallet: w, refresh: false };
     return { refresh: true };
+  };
+  /** GH-1680 C4: the credits an answer carries, when they may replace `confirmed`'s (a row, and not older). */
+  const creditsPatch = (c: unknown): { credits?: CreditsView } => {
+    if (!isCredits(c)) return {};
+    const have = cache.confirmed.credits;
+    return have === undefined || have === null || c.revision >= have.revision ? { credits: c } : {};
   };
   const withMeta = (slots: SlotMetaView[], meta: SlotMetaView): SlotMetaView[] => {
     const plain: SlotMetaView = { id: meta.id, name: meta.name, savedAt: meta.savedAt, build: meta.build, origin: meta.origin, bytes: meta.bytes };
@@ -320,7 +337,7 @@ export function startSync(o: SyncOptions): SyncHandle {
     // Never move backwards: a state older than the cache's campaign is a slow answer, not the server's present.
     if (next.campaign !== null && prev.campaign !== null && next.campaign.revision < prev.campaign.revision) return NOT_DONE;
     pinBase(); // a refresh never raises the base of what is queued (R12)
-    cache.confirmed = { campaign: next.campaign, wallet: next.wallet, slots: next.slots };
+    cache.confirmed = stateFields(next);
     persist();
     changed();
     const bodies: Record<string, SaveSlot> = {};
@@ -672,7 +689,7 @@ export function startSync(o: SyncOptions): SyncHandle {
   }
 
   /** A barrier op: sent only with the outbox empty and the lock held; its key is in `pendingSpends` while it is in the air. */
-  async function viaBarrier<T extends { wallet: WalletView }>(call: () => Promise<CallResult<T>>, key?: string): Promise<BarrierOutcome<T>> {
+  async function viaBarrier<T extends object>(call: () => Promise<CallResult<T>>, key?: string): Promise<BarrierOutcome<T>> {
     if (stopped) return { kind: 'offline' }; // a stopped loop (a rejected sign-out) sends nothing
     const out = await barrier(async (): Promise<BarrierOutcome<T>> => {
       if (mode === 'unverified' && !(await recheck())) {
@@ -684,12 +701,15 @@ export function startSync(o: SyncOptions): SyncHandle {
         const r = await call();
         if (stopped) return { kind: 'error', status: 0 };
         if (r.ok) {
+          // A coupon's `credits` is the number it granted, never a view: `creditsPatch` takes only a row (GH-1680 C4).
+          const answer = r.body as { wallet?: unknown; credits?: unknown };
           const patch: Partial<ServerState> = {};
-          const wp = walletPatch(r.body.wallet);
+          const wp = walletPatch(answer.wallet);
           if (wp.wallet !== undefined) patch.wallet = wp.wallet;
           const campaign = (r.body as { campaign?: unknown }).campaign;
           const cp = campaignPatch(campaign);
           if (cp.campaign !== undefined) patch.campaign = cp.campaign;
+          Object.assign(patch, creditsPatch(answer.credits));
           commit(patch);
           if (cp.refresh && campaign !== undefined) await doRefresh();
           return { kind: 'ok', body: r.body };
@@ -700,7 +720,9 @@ export function startSync(o: SyncOptions): SyncHandle {
         }
         if (r.status === 409 && errorOf(r.body) === 'refused' && isRecord(r.body)) {
           const wp = walletPatch(r.body.wallet);
-          if (wp.wallet !== undefined) commit({ wallet: wp.wallet });
+          const patch: Partial<ServerState> = { ...creditsPatch(r.body.credits) };
+          if (wp.wallet !== undefined) patch.wallet = wp.wallet;
+          if (Object.keys(patch).length > 0) commit(patch);
           return { kind: 'refused', reason: typeof r.body.reason === 'string' ? r.body.reason : 'refused' };
         }
         return { kind: 'error', status: r.status };
@@ -713,7 +735,7 @@ export function startSync(o: SyncOptions): SyncHandle {
     return out;
   }
 
-  const spendKey = (ask: CoinAskWire): string => (ask.item === 'unit' ? `unit:${ask.unitId}` : `${ask.unitId}.${ask.track}`);
+  const spendKey = (ask: CoinAskWire | CreditAskWire): string => (ask.item === 'unit' ? `unit:${ask.unitId}` : `${ask.unitId}.${ask.track}`);
 
   return {
     flush,
@@ -728,6 +750,7 @@ export function startSync(o: SyncOptions): SyncHandle {
     },
     barrier,
     spend: (ask) => viaBarrier(() => client.spend(ask), spendKey(ask)),
+    creditSpend: (ask) => viaBarrier(() => client.creditSpend(ask), spendKey(ask)),
     coupon: (code) => viaBarrier(() => client.coupon(code)),
     resetFree: () => viaBarrier(() => client.resetFree()),
     kick,

@@ -1,0 +1,110 @@
+/**
+ * `POST credits/spend` (GH-1680 C4, the approved design §3): a credit Buy on the server, behind `flags.credits`.
+ *
+ * Closed (no row, or any value but 'open'), the route answers exactly what the dispatcher answered for this path before
+ * C4, a 404 `not_found`, before it reads a session or a body: the app keeps today's local credits path.
+ *
+ * Open, the body names WHICH item, never a price: `{op_id, item: 'unit', unitId}` or `{op_id, item: 'tier', unitId,
+ * track, to, pick?}`. A `price` (or any other field) is ignored. The prices come from the unit JSON, and economy's
+ * `decideCreditSpend` decides (`buyUnlock`, or `creditRunBuy`: `buyUpgradeRun` / `buyBranch`), re-deriving the run's
+ * first tier and price from THIS read of `brigade_state` and the coin wallet, and requiring `applyUpgrades` to accept
+ * the result. It sells what the Garage offers: a unit that is not yet open, a tier of a unit that is (the campaign
+ * ledger, client-trusted as ever, says which; it is not guarded, as a gate a moment old opens nothing it should not). `pick` is read only while `BRANCHES_OPEN` is true; closed, the shipped branched table is empty and no run
+ * reaches a branch, exactly as today. `buyBranch` refuses a branch other than the one the coin wallet holds (hole 3).
+ *
+ * Answers: 200 `{ credits }`; 409 `refused` with `reason` `credits` (the item is on sale and the balance is short),
+ * `closed` (anything else: unknown, owned, a stale `to`) or `unmigrated` (the member has no `brigade_state` row, so
+ * nothing is sold until C6 seeds one); 400 `body` for a malformed ask.
+ *
+ * The batch (R2 order): the `brigade_state` write through `creditWrite` (the one writer) with its `spend` journal row,
+ * then the wallet guard (`walletGuard`), then the op `budgetedOp` appends. A coin Buy that lands between the read and
+ * the batch moves the wallet's revision, so the guard fails the batch and `budgetedOp` re-reads and re-decides; the coin
+ * `spend` guards `brigade_state` the same way (`brigadeGuard`), so a coin Buy and a credit Buy priced off one read can
+ * never both land.
+ */
+import { decideCreditSpend, emptyAccount, isPick, type BrigadeAccount, type CreditSpendAsk } from '@lions/economy';
+import { BRANCHES_OPEN } from '@lions/data/branches-open';
+import { budgetedOp } from './budget';
+import { readCampaign } from './campaign';
+import { asRoar, readWallet, walletGuard } from './coin';
+import { creditWrite, creditsViewOf, readBrigade, type BrigadeRow, type BrigadeState } from './credit';
+import { accountJson, readAccountBody } from './http';
+import { creditsOpen } from './member';
+import { OpReject } from './op';
+import type { AccountCtx } from './routes';
+import { requireSession, sessionJson } from './session';
+
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The ask, or null for anything that is not exactly one of the two shapes. A `pick` is read only while branching is open. */
+export function parseCreditAsk(v: Record<string, unknown>, branchesOpen: boolean = BRANCHES_OPEN): CreditSpendAsk | null {
+  if (typeof v.unitId !== 'string' || v.unitId === '') return null;
+  if (v.item === 'unit') return { kind: 'unit', unitId: v.unitId };
+  if (v.item === 'tier' && typeof v.track === 'string' && v.track !== '' && typeof v.to === 'number' && Number.isInteger(v.to) && v.to >= 1) {
+    if (branchesOpen && v.pick !== undefined) {
+      if (!isPick(v.pick)) return null;
+      return { kind: 'tier', unitId: v.unitId, track: v.track, to: v.to, pick: v.pick };
+    }
+    return { kind: 'tier', unitId: v.unitId, track: v.track, to: v.to };
+  }
+  return null;
+}
+
+/** The row as the account the economy rules take: the credit fields are the row's; the rest is empty (not theirs). */
+export function accountOfRow(row: BrigadeState): BrigadeAccount {
+  return {
+    ...emptyAccount(),
+    balance: row.balance,
+    earned_total: row.earned_total,
+    paid: row.paid,
+    campaign_paid: row.campaign_paid,
+    unlocks: row.unlocks,
+    upgrades: row.upgrades,
+    picks: row.picks,
+    legacy: row.legacy,
+  };
+}
+
+const stateOfAccount = (row: BrigadeRow, a: BrigadeAccount): BrigadeState => ({
+  balance: a.balance,
+  earned_total: row.earned_total,
+  paid: row.paid,
+  campaign_paid: row.campaign_paid,
+  unlocks: a.unlocks,
+  upgrades: a.upgrades,
+  picks: a.picks ?? row.picks,
+  legacy: a.legacy ?? row.legacy,
+});
+
+export async function creditSpend(ctx: AccountCtx): Promise<Response> {
+  const db = ctx.env.ACCOUNTS;
+  if (db === undefined) return accountJson(503, { error: 'accounts are not configured' });
+  if (!(await creditsOpen(db))) return accountJson(404, { error: 'not_found' });
+  const got = await requireSession(ctx);
+  if (got instanceof Response) return got;
+  const { setCookie } = got;
+  const memberId = got.session.memberId;
+  const raw = await readAccountBody<unknown>(ctx.req);
+  if (raw === 'too_large') return sessionJson(413, { error: 'too_large' }, setCookie);
+  const ask = isRec(raw) ? parseCreditAsk(raw) : null;
+  if (!isRec(raw) || ask === null) return sessionJson(400, { error: 'body' }, setCookie);
+
+  const out = await budgetedOp(ctx, { memberId, opId: raw.op_id, kind: 'credits.spend' }, async () => {
+    const row = await readBrigade(db, memberId);
+    if (row === null) throw new OpReject(409, { error: 'refused', reason: 'unmigrated', credits: null });
+    const wallet = await readWallet(db, memberId);
+    const roar = asRoar(wallet, []);
+    // The ledger decides only whether the unit is open (the Garage's rule); it is the campaign's, client-trusted as ever.
+    const camp = await readCampaign(db, memberId);
+    const decided = decideCreditSpend(accountOfRow(row), roar, camp?.body.ledger ?? {}, ask);
+    if (!decided.ok) throw new OpReject(409, { error: 'refused', reason: decided.reason, credits: creditsViewOf(row, row.revision) });
+    const after = stateOfAccount(row, decided.account);
+    const entry = { kind: 'spend' as const, delta: after.balance - row.balance, detail: decided.detail, opId: raw.op_id as string, nonce: null, at: ctx.now };
+    return {
+      statements: [...creditWrite(db, row, after, [entry], ctx.now), walletGuard(db, wallet)],
+      status: 200,
+      response: { credits: creditsViewOf(after, row.revision + 1) },
+    };
+  });
+  return sessionJson(out.status, out.body, setCookie);
+}

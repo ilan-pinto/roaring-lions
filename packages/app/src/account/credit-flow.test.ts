@@ -1,0 +1,287 @@
+// @vitest-environment jsdom
+// GH-1680 C4: a member's credit Buys go to the server (`credits/spend`) while the server holds the credits, and stay the
+// local campaign op they were while `flags.credits` is closed. The REAL Garage over the real account store, sync loop and
+// spend flow, with the credit handlers built by `creditControls` exactly as main.ts builds them; only the Worker is a fake.
+// Prices are literals: mbt_lavi armour tiers 360, 545, 770; the Lavi's `unlock.price` 720.
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { units, type UpgradableUnit } from '@lions/data';
+import { emptyAccount, type CampaignView, type CreditAskWire, type CreditsView, type ServerState } from '@lions/economy';
+import en from '../i18n/en.json';
+import { setCatalogue, t } from '../i18n/t';
+import { accountView } from '../account-view';
+import { buyTierWithCredits } from '../credit-buy';
+import { buyUnlock } from '../brigade-account';
+import { blockedLedgerStore } from '../ledger-store';
+import { showBrigade, type BrigadeUnit, type GarageState } from '../ui/brigade';
+import { accountLedgerStore } from './account-store';
+import type { AccountClient, CallResult } from './client';
+import { cacheOf, memStorage, opIds, world } from './fixtures';
+import { creditControls, garageServerMode, serverControls, type CreditHandlers } from './garage-server';
+import { spendFlow, type SpendFlow } from './spend-flow';
+import { startSync } from './sync';
+import { clientFor, FakeServer, makeScheduler, tick } from './sync-kit';
+
+beforeAll(() => setCatalogue('en', en));
+
+const UNIT = 'mbt_lavi';
+const TRACK = 'armour';
+const ok = <T,>(body: T): CallResult<T> => ({ ok: true, status: 200, body });
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 10; i++) await tick();
+};
+const row = (over: Partial<CreditsView> = {}): CreditsView => ({
+  balance: 5000,
+  earned_total: 5000,
+  paid: {},
+  campaign_paid: {},
+  unlocks: [],
+  upgrades: {},
+  picks: {},
+  legacy: {},
+  revision: 4,
+  ...over,
+});
+
+function roster(bought: ReadonlySet<string>): BrigadeUnit[] {
+  return Object.values(units)
+    .filter((u) => u.faction === 'kdf')
+    .map((u) => {
+      const raw = 'unlock' in u ? (u.unlock as { roe_rating_min?: number; stars_min?: number; after_mission?: string; price?: number }) : undefined;
+      return {
+        id: u.id,
+        name: u.name,
+        role: u.role,
+        unlock: raw && { roeMin: raw.roe_rating_min, starsMin: raw.stars_min, afterMission: raw.after_mission, price: raw.price, bought: bought.has(u.id) },
+        isKamikaze: false,
+        transportSlots: 0,
+        isSoft: false,
+        canCarry: null,
+        canEmbark: false,
+        upgrades: 'upgrades' in u ? u.upgrades : undefined,
+      } as BrigadeUnit;
+    });
+}
+
+/**
+ * A member's device. `credits`: the server's row (the flag open), `null` (open, no row) or `undefined` (closed: the state
+ * has no field). `coinLavi`: the Lavi is coin-owned, so its tracks sell (the unit Buy then is not offered).
+ */
+function rig(o: { credits?: CreditsView | null; coinLavi?: boolean; online?: boolean; answer?: 'ok' | 'short' } = {}) {
+  const server = new FakeServer();
+  server.campaign = { ...(server.campaign as CampaignView), brigade: { ...emptyAccount(), balance: 900, earned_total: 900 } };
+  if (o.coinLavi !== false) {
+    const ent = clone(server.wallet.entitlements);
+    ent.units[UNIT] = { free: true };
+    server.wallet = { ...server.wallet, entitlements: ent };
+  }
+  let credits = o.credits === undefined ? undefined : clone(o.credits);
+  const state = (): ServerState => ({ ...server.snapshot(), ...(credits !== undefined ? { credits: clone(credits) } : {}) });
+  const asks: CreditAskWire[] = [];
+  const online = { on: o.online ?? true };
+  const base = clientFor(server);
+  const client: AccountClient = {
+    ...base,
+    state: async () => ok(state()),
+    creditSpend: async (ask) => {
+      asks.push(ask);
+      const c = credits ?? row();
+      if (o.answer === 'short') return { ok: false, status: 409, body: { error: 'refused', reason: 'credits', credits: clone(c) } };
+      const next =
+        ask.item === 'unit'
+          ? { ...c, balance: c.balance - 720, unlocks: [...c.unlocks, ask.unitId] }
+          : { ...c, balance: c.balance - 360, upgrades: { ...c.upgrades, [ask.unitId]: { ...(c.upgrades[ask.unitId] ?? {}), [ask.track]: ask.to } } };
+      credits = { ...next, revision: c.revision + 1 };
+      return ok({ credits: clone(credits) });
+    },
+  };
+  const storage = memStorage();
+  const sched = makeScheduler();
+  // eslint-disable-next-line prefer-const -- the store's onChange closes over the flow, which is built after it
+  let flowRef: SpendFlow | undefined;
+  const store = accountLedgerStore({ storage, cache: cacheOf(state()), world, onChange: () => flowRef?.notify(), newOpId: opIds(), tabId: 'T1' });
+  const flow = spendFlow({ store, online: () => online.on });
+  flowRef = flow;
+  const sync = startSync({ store, client, storage, now: sched.now, schedule: sched.schedule, online: () => online.on, onChange: () => flow.notify() });
+  flow.attach(sync);
+  const writeAccount = vi.spyOn(store, 'writeAccount');
+  return { server, store, flow, sync, asks, online, writeAccount, setCredits: (c: CreditsView | null | undefined) => (credits = c) };
+}
+type Rig = ReturnType<typeof rig>;
+
+const mounted: (() => void)[] = [];
+afterEach(() => {
+  for (const d of mounted.splice(0)) d();
+  document.body.innerHTML = '';
+  vi.restoreAllMocks();
+});
+
+/** The Garage as main.ts wires it for a member: `serverControls` and `creditControls` over the store and the flow. */
+function garage(r: Rig, flow: SpendFlow | null = r.flow): HTMLElement {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const now = (): GarageState => {
+    const a = accountView(r.store);
+    return { units: roster(a.boughtUnits), credits: a.balance, owned: a.ownedTiers, earned: r.store.readAccount().upgrades };
+  };
+  const mode = garageServerMode(r.store, flow);
+  const ctl = serverControls<GarageState>(mode, now, { guest: () => ({}) as never, flow: (f) => ({ buy: (ask) => f.buy(ask).then(() => now()), reset: () => now(), redeem: () => ({ state: now(), result: 'failed' }) }) });
+  const credit = creditControls<GarageState>(mode, now, local(r, now));
+  const a0 = accountView(r.store);
+  mounted.push(
+    showBrigade(host, {
+      units: roster(a0.boughtUnits),
+      ledger: {},
+      missionName: () => undefined,
+      baseOf: (id) => ((units as Record<string, unknown>)[id] as UpgradableUnit | undefined) ?? { id },
+      possibleStars: 3,
+      credits: a0.balance,
+      owned: a0.ownedTiers,
+      earned: r.store.readAccount().upgrades,
+      reducedMotion: () => true,
+      ...(ctl.gate !== undefined ? { gate: ctl.gate, pendingTracks: ctl.gate.pendingTracks } : {}),
+      onBuy: credit.unit,
+      onBuyUpgrade: credit.tier,
+    })
+  );
+  return host;
+}
+
+/** main.ts's local credit handlers, over the store. */
+function local(r: Rig, now: () => GarageState): CreditHandlers<GarageState> {
+  return {
+    unit: (unitId, price) => {
+      const { account, ok: landed } = buyUnlock(r.store.readAccount(), unitId, price);
+      if (!landed) return { ...now(), landed: false };
+      r.store.writeAccount(account);
+      return { ...now(), landed: true };
+    },
+    tier: (unitId, track, tier, price) => {
+      const prices = (roster(accountView(r.store).boughtUnits).find((u) => u.id === unitId)?.upgrades?.[track]?.tiers ?? []).map((x) => x.price);
+      const done = buyTierWithCredits({ account: r.store.readAccount(), owned: accountView(r.store).ownedTiers, roar: r.store.readRoar() }, prices, unitId, track, tier, price);
+      if (!done.ok) return { ...now(), landed: false };
+      r.store.writeAccount(done.account);
+      return { ...now(), landed: true };
+    },
+  };
+}
+
+const q = (h: HTMLElement, sel: string): HTMLButtonElement => {
+  const e = h.querySelector<HTMLButtonElement>(sel);
+  if (e === null) throw new Error(`no ${sel}`);
+  return e;
+};
+const open = (h: HTMLElement, unit = UNIT): void => q(h, `[data-unit="${unit}"]`).click();
+const rung = (h: HTMLElement): HTMLButtonElement => q(h, `[data-focus-key="buy:${TRACK}"]`);
+
+describe('a member whose credits the server holds (flags.credits open, a row)', () => {
+  it('a Garage credit Buy sends credits/spend with the item and the run, never a price, and writes no local account', async () => {
+    const r = rig({ credits: row() });
+    expect(r.store.serverCredits()).toBe(true);
+    expect(r.store.readAccount().balance).toBe(5000); // the server's row, not the campaign brigade's 900
+    const h = garage(r);
+    open(h);
+    rung(h).click();
+    await settle();
+    expect(r.asks).toEqual([{ item: 'tier', unitId: UNIT, track: TRACK, to: 1 }]);
+    expect(JSON.stringify(r.asks)).not.toContain('price');
+    expect(r.writeAccount).not.toHaveBeenCalled();
+    expect(r.store.outboxSize()).toBe(0);
+    // The view moved by the server's answer: 5000 - 360, armour 1.
+    expect(r.store.readAccount()).toMatchObject({ balance: 4640, upgrades: { [UNIT]: { [TRACK]: 1 } } });
+    expect(r.store.view().credits?.revision).toBe(5);
+    expect(h.querySelector('.rl-garage__wallet')?.textContent ?? '').toContain('4640');
+  });
+
+  it('a unit Buy sends the unit alone; a refused answer lands nothing and adopts the row it carries', async () => {
+    const r = rig({ credits: row(), coinLavi: false, answer: 'short' });
+    const h = garage(r);
+    open(h);
+    q(h, '[data-focus-key="unit-buy"]').click();
+    await settle();
+    expect(r.asks).toEqual([{ item: 'unit', unitId: UNIT }]);
+    expect(r.writeAccount).not.toHaveBeenCalled();
+    expect(r.store.readAccount().unlocks).toEqual([]);
+  });
+
+  it('offline (ruling Q6), the credit Buy is drawn disabled with stores.offlineCredits and asks nothing', async () => {
+    const r = rig({ credits: row(), online: false });
+    const h = garage(r);
+    open(h);
+    expect(rung(h).disabled).toBe(true);
+    expect(rung(h).title).toBe(t('stores.offlineCredits'));
+    expect(r.asks).toEqual([]);
+  });
+
+  it('with no flow (the offline Garage), the gate no longer exempts a credit Buy, and a stale handle writes nothing', async () => {
+    const r = rig({ credits: row() });
+    const h = garage(r, null);
+    open(h);
+    expect(rung(h).disabled).toBe(true);
+    expect(rung(h).title).toBe(t('stores.offlineCredits'));
+    const now = (): GarageState => ({ units: [], credits: 0 });
+    const ctl = creditControls<GarageState>(garageServerMode(r.store, null), now, { unit: () => { throw new Error('local'); }, tier: () => { throw new Error('local'); } });
+    expect(await ctl.tier(UNIT, TRACK, 1, 360)).toEqual({ units: [], credits: 0, landed: false });
+    expect(r.writeAccount).not.toHaveBeenCalled();
+  });
+
+  it('a refresh whose state has no credits (the flag closed again) hands the credits back to the local path', async () => {
+    const r = rig({ credits: row() });
+    r.setCredits(undefined);
+    await r.sync.refresh();
+    expect(r.store.view()).not.toHaveProperty('credits');
+    expect(r.store.serverCredits()).toBe(false);
+    expect(r.store.readAccount().balance).toBe(900);
+  });
+});
+
+describe('a member whose credits are local (the flag closed, or no row yet): today\'s path', () => {
+  for (const credits of [undefined, null] as const) {
+    it(`credits ${String(credits)}: the credit Buy is the local campaign op, sent as a PUT, and credits/spend is never called`, async () => {
+      const r = rig({ credits });
+      expect(r.store.serverCredits()).toBe(false);
+      const h = garage(r);
+      open(h);
+      expect(rung(h).disabled).toBe(false);
+      rung(h).click();
+      await settle();
+      expect(r.asks).toEqual([]);
+      expect(r.writeAccount).toHaveBeenCalledTimes(1);
+      expect(r.store.readAccount()).toMatchObject({ balance: 540, upgrades: { [UNIT]: { [TRACK]: 1 } } });
+      expect(r.store.sync.ops().map((x) => x.kind)).toEqual(['campaign']);
+    });
+  }
+
+  it('with a flow and no connection, the credit Buy is live and queues (only server-held credits wait for the network)', async () => {
+    const r = rig({ online: false });
+    const h = garage(r);
+    open(h);
+    expect(rung(h).disabled).toBe(false);
+    expect(rung(h).title).toBe('');
+    rung(h).click();
+    await settle();
+    expect(r.asks).toEqual([]);
+    expect(r.writeAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('offline, the credit Buy still works and queues (the offline gate exempts local credits, as before C4)', async () => {
+    const r = rig({ online: false });
+    const h = garage(r, null);
+    open(h);
+    expect(rung(h).disabled).toBe(false);
+    rung(h).click();
+    await settle();
+    expect(r.writeAccount).toHaveBeenCalledTimes(1);
+    expect(r.store.outboxSize()).toBe(1);
+  });
+});
+
+describe('a guest', () => {
+  it('gets its own local handlers back by identity, and no gate', () => {
+    const store = blockedLedgerStore();
+    const local: CreditHandlers<GarageState> = { unit: () => ({ units: [] }), tier: () => ({ units: [] }) };
+    const mode = garageServerMode(store, null);
+    expect(creditControls<GarageState>(mode, () => ({ units: [] }), local)).toBe(local);
+    expect(serverControls<GarageState>(mode, () => ({ units: [] }), { guest: () => ({}) as never, flow: () => ({}) as never }).gate).toBeUndefined();
+  });
+});

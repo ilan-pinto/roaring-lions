@@ -914,6 +914,7 @@
   "stores.pendingCoin": "A coin purchase on this is still being saved.",
   "stores.syncing": "Your account is still saving. Try again in a moment.",
   "stores.offlineNow": "You are offline. Coin purchases, coupons and the reset need your account.",
+  "stores.offlineCredits": "You are offline. Credit purchases need a connection.",
   "stores.offline": "Preview: this browser cannot keep a Roar-coin wallet, so nothing can be bought here.",
   "stores.packs.label": "Get Roar coins",
   "stores.pack.patrol": "Patrol",

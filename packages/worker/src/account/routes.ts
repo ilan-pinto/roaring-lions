@@ -15,6 +15,7 @@ import { matches } from './matches';
 import { me, patchProfile } from './profile';
 import { deleteSlot, getSlot, putSlot } from './slots';
 import { coupon, resetFreeRoute, spend } from './spend';
+import { creditSpend } from './credit-spend';
 import { missionStart, victory } from './victory';
 import { googleReturn, googleStart } from './google';
 import { steamReturn, steamStart } from './steam';
@@ -85,6 +86,8 @@ export const ACCOUNT_ROUTES: readonly AccountRoute[] = [
   { method: 'POST', pattern: 'victory', handler: victory },
   { method: 'POST', pattern: 'claim', handler: claim },
   { method: 'POST', pattern: 'spend', handler: spend },
+  // GH-1680 C4: a credit Buy. Closed (`flags.credits`), it answers the dispatcher's own 404, as before it existed.
+  { method: 'POST', pattern: 'credits/spend', handler: creditSpend },
   { method: 'POST', pattern: 'coupon', handler: coupon },
   { method: 'POST', pattern: 'reset-free', handler: resetFreeRoute },
   // GH-1384: a member's one-time Switch or Return of a track whose branched tier predates branching. Closed, the table is dev's.

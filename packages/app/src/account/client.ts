@@ -3,7 +3,7 @@
  * disabled no method calls `fetch` (GH-1075 A1, A1-11).
  */
 import type { AvatarView } from '@lions/data';
-import type { CampaignView, ClaimBody, ClaimResult, CoinAskWire, CoinsView, ConflictAnswer, EarnAward, MatchesView, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
+import type { CampaignView, ClaimBody, ClaimResult, CoinAskWire, CoinsView, CreditAskWire, CreditSpendAnswer, ConflictAnswer, EarnAward, MatchesView, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
 import type { OutboxOp } from './outbox';
 
 export interface IdentityView {
@@ -74,6 +74,8 @@ export interface AccountClient {
   victory(op: VictoryOp, base: number): Promise<CallResult<VictoryAnswer>>;
   putCampaign(op: CampaignOp, base: number): Promise<CallResult<{ campaign: CampaignView | { revision: number; digest: string } }>>;
   spend(ask: CoinAskWire): Promise<CallResult<{ wallet: WalletView }>>;
+  /** GH-1680 C4: a credit Buy, sent only while the server holds the member's credits (`ServerState.credits`). No price. */
+  creditSpend(ask: CreditAskWire): Promise<CallResult<CreditSpendAnswer>>;
   coupon(code: string): Promise<CallResult<CouponAnswer>>;
   resetFree(): Promise<CallResult<ResetFreeAnswer>>;
   putSlot(op: SlotPutOp): Promise<CallResult<{ slot: SlotMetaView }>>;
@@ -228,6 +230,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
       result('POST', 'victory', { op_id: op.opId, missionId: op.missionId, stars: op.stars, start: op.start, base, campaign: op.campaign, challenge: op.challenge, credit: op.credit }),
     putCampaign: (op, base) => result('PUT', 'campaign', { op_id: op.opId, base, ...op.campaign }),
     spend: (ask) => result('POST', 'spend', { op_id: o.newOpId(), ...ask }),
+    creditSpend: (ask) => result('POST', 'credits/spend', { op_id: o.newOpId(), ...ask }),
     coupon: (code) => result('POST', 'coupon', { op_id: o.newOpId(), code }),
     resetFree: () => result('POST', 'reset-free', { op_id: o.newOpId() }),
     putSlot: (op) =>

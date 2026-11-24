@@ -5,9 +5,10 @@
  * through the schema's own CHECK. A stale write sets `balance = -1`, the CHECK fails, and D1 rolls the whole batch back.
  * The journal rows are built from the same read, so `brigade_state.balance = SUM(credit_journal.delta)` (test C-1).
  *
- * INERT at C1: no route calls `creditWrite` yet; the grants, spends and migrate of C3 to C6 will.
+ * Its callers: the victory grant (C3, `credit-grant.ts`) and the credit Buy (C4, `credit-spend.ts`); the migrate of C6
+ * will be the next.
  */
-import type { LegacyMap, PicksMap } from '@lions/economy';
+import type { CreditsView, LegacyMap, PicksMap } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
 
 /** The kinds `credit_journal`'s CHECK allows (`reset`: the lead's ruling on Q1). */
@@ -139,6 +140,33 @@ export function creditWrite(
       .bind(memberId, e.at, e.kind, e.delta, JSON.stringify(e.detail), e.opId, e.nonce),
   );
   return [write, ...inserts];
+}
+
+/**
+ * A statement that writes nothing and fails the batch when the member's `brigade_state` moved since `read` (GH-1680 C4):
+ * the coin `spend` prices against the row it read (its tiers, picks and unlocks), so a credit Buy landing first must
+ * send it round again. `revision = revision` on a match leaves the row and its revision alone, as `spend.ts`'s campaign
+ * guard does. With no row read (`null`), any row that exists now trips it: a seed raced in.
+ */
+export function brigadeGuard(db: D1Like, memberId: string, read: BrigadeRow | null): D1Stmt {
+  return read === null
+    ? db.prepare('UPDATE brigade_state SET balance = -1 WHERE member_id = ?1').bind(memberId)
+    : db.prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END WHERE member_id = ?1').bind(memberId, read.revision);
+}
+
+/** The wire view of a row's state (GH-1680 C4) at `revision` (a row read: its own; after a `creditWrite`: one more). */
+export function creditsViewOf(s: BrigadeState, revision: number): CreditsView {
+  return {
+    balance: s.balance,
+    earned_total: s.earned_total,
+    paid: s.paid,
+    campaign_paid: s.campaign_paid,
+    unlocks: s.unlocks,
+    upgrades: s.upgrades,
+    picks: s.picks,
+    legacy: s.legacy,
+    revision,
+  };
 }
 
 /** A batch refused because its (member, nonce) is already in the journal: a replayed grant or a second migrate. */
