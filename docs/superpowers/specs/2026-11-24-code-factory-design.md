@@ -1,7 +1,8 @@
 # The code factory: from a ticket to `dev` with no idle hands (design)
 
-Status: **DRAFT for the lead.** Nothing in this document is built. Every proposal is report-only until the lead rules
-on it (§11).
+Status: **RULED 24 Nov 2026.** The lead answered all 18 questions, advised by an independent Fable review. **§0
+(Rulings) controls**: where it differs from a later section, §0 wins, and the later sections stay as the reasoning.
+Nothing is built yet.
 Written 24 Nov 2026 from `origin/dev` `d379278`. Sources: the PM session's account of the process (24 Nov, quoted in
 §1), `CLAUDE.md`, `docs/HANDOVER.md`, `docs/agent-notes/main-green.md`, `.claude/agents/*`, `.github/workflows/*`, and
 the last 30 PRs and 40 open issues on GitHub.
@@ -10,6 +11,65 @@ The goal: **a feature moves from a GitHub issue to a merged PR on `dev` through 
 owner (a session or an agent), one input, one output and one gate. The four invariants, the house rules and the
 lead's gates do not change. The factory makes them cheaper to keep, and it removes the hours a green PR spends
 waiting for someone to notice it.
+
+---
+
+## 0. Rulings (the lead, 24 Nov 2026, advised by Fable): these win
+
+**Four facts the Fable review found and the sections below missed** (each verified on `dev` at `f227bf7`):
+1. **A train branch gets no CI.** `ci.yml` runs on `push` to `main` and `dev`, and on `pull_request`, and nothing
+   else. A train (S7) therefore needs a draft PR per train, or a trigger change.
+2. **The bless workflow can commit with no human look.** `visual-baseline-bless.yml`'s `direct: true` commits a new
+   baseline straight to `dev`.
+3. **The watchdog threshold in §7.1 barely beats the timeouts.** `visual`'s measured worst case is 93 min, so p95 × 1.5
+   is about 140 min, which is its timeout.
+4. **Nothing reads weekly usage or per-session tokens**, yet the governor, the receipts and the auditor assume it.
+
+Also: `playtest.md` carries 2 stale references, on top of the three stale agents §9.5 names.
+
+| Q | Topic | Ruling | Fable's advice |
+|---|---|---|---|
+| 1 | Merge train (S7) | **Declared stacks only (`train:<name>`), at most 4 PRs, as a trial; review after three trains.** Each train runs CI through a draft PR. No grouping of unrelated PRs | same |
+| 2 | Event-driven steward (S6) | **Yes, fail-closed.** It auto-merges on green + APPROVE unless the title, a label or a path matches the exclusion list: `HOLD FOR LEAD` (title or label), bless bot PRs, `data/arena/results.json`, the promotion PR, `.github/workflows/**` | same |
+| 3 | Default on deadline (S3) | **Docs and UI copy and layout only, after at least 48 h.** Every defaulted item is listed on the promotion PR for veto | same |
+| 4 | Queue on GitHub (S0) | **Yes: labels are the queue.** `cloud-queue.md` is retired; the PM ledger stays local for rulings and preferences | same |
+| 5 | Pacing (S0) | **Opus stops at 5 points ahead of pace; all new tasks stop at 90% of the week.** The source is Q17 | same |
+| 6 | Bless (S8) | **Three captures, refuse on disagreement, and `direct: true` becomes lead-only in the same change** | same |
+| 7 | Parallel builders (§6) | **4 builders, auto-lowered by the governor.** The lead chose this over Fable's advice; the governor and the stuck-CI metric are the guard | 2, across slices only, until 3 plans are measured |
+| 8 | Release notes (S9) | **Per-PR fragments plus the verify check, switched on after the current promotion (PR 1747) lands.** One supervised promotion compares the fold with a hand draft | same |
+| 9 | Overseers (§7) | **`fleet-supervisor` now, hourly, obeying the pace hold; `devops-engineer` weekly CI report; `factory-auditor` deferred** until receipts and a usage source exist | same |
+| 10 | Dashboard (§8.2) | **Use and improve the lead's existing plan page** (the execution-plan artifact the PM rebuilds daily), not a new page. It already carries an executive board, the weekly usage reading and token tables by lane, so the factory gets **a "Code factory" section added to the PM's daily rebuild**: the five GitHub-derived metrics first (green-to-merge wait, CI hours per merged PR, the lead's ruling queue, main red share, stuck runs), then the rest as each gets a baseline. An edit made outside the rebuild would be overwritten the next morning. GitHub stays the source of truth. The page is shared by link, so it carries no secrets | a daily board-issue comment first |
+| 11 | Studio roster (§9) | **Refresh `render-vfx`, `blender-art`, `content-validator` and `playtest`, add the agent-file check, and add only `backend-engineer` and `release-manager`.** The rest wait for receipts | same |
+| 12 | Producer skill | **Commit it after the lead's review, scrubbed as public text**: no session or artifact ids, budgets or personal preferences, and short | same |
+| 13 | Phase locks (§9.4) | **Deferred until the Steam demo (GH-1418) has a date** | same |
+| 14 | CI watchdog (§7.1) | **A scheduled GitHub Action (no tokens), never a cloud session.** It cancels after 20–30 min with no step finishing and re-runs failed jobs once. **Never on `main`**, whose run carries the release step | same |
+| 15 | Readability gate (§9.7) | **A trade always comes to the lead. The scorecard is report-only until its noise floors are measured**, per the repo's floors-from-measured-runs rule | same |
+| 16 | Learning loop (§8.5) | **Post-mortems as issue comments, freely. A playbook line lands only by reviewed PR, with at most ~20 lines per station** | same |
+| 17 | Usage source (new) | **The PM reads usage each day (`get_usage` or by hand) and posts it to the board issue; scripts read that post.** The token metrics are built around a daily reading. The PM's plan page already records such readings ("81 percent at day 5.43 of 7", 23 Nov), so this formalises an existing habit | same |
+| 18 | Unattended rights (new) | **Q1, Q2 and Q14 are one grant with one exclusion list. Before any of it is built, verify what the steward's GitHub credential can do, and require CI checks on `dev`'s branch protection**, so a steward bug cannot merge red | same |
+
+### 0.1 The ruled build order
+
+| Step | What | Rulings |
+|---|---|---|
+| P0 | **Prerequisites**: verify the steward's credential; require checks on `dev`; the PM's daily usage post | Q17, Q18 |
+| 1 | `factory:*` labels, issue form, PR template; the queue moves to labels | Q4 (F0) |
+| 2 | The event-driven steward with the fail-closed exclusion list, plus the heartbeat | Q2 (F2) |
+| 3 | Refresh the four stale agents; the agent-file check (with its falsification); add `backend-engineer` and `release-manager`; `pnpm release:align` | Q11 (F10, part of F11 and F13) |
+| 4 | `fleet-supervisor` hourly; the `devops-engineer` weekly report; the CI watchdog as a GitHub Action, never on `main` | Q9, Q14 (part of F8) |
+| 5 | Factory metrics on the lead's existing plan page, starting with the five GitHub-derived ones | Q10 (part of F9) |
+| 6 | Release-note fragments and the verify check, after PR 1747 lands, with one supervised fold | Q8 (rest of F13) |
+| 7 | The merge train for declared stacks, at most 4, through a draft PR | Q1 (F3, narrowed) |
+| 8 | The three-run bless; `direct` made lead-only | Q6 (F4) |
+| 9 | `factory:verify` and the gate matrix; the pacing governor (5 points / 90%) | F1, Q5 (F6) |
+| 10 | Parallel builders, 4, auto-lowered | Q7 (F7) |
+| 11 | The learning loop: comment post-mortems, capped playbooks | Q16 (F15) |
+| 12 | The readability scorecard, report-only until calibrated | Q15 (F16) |
+| — | **Deferred**: `factory-auditor`; the other wave 1 roles (`audio-designer`, `tech-artist`, `ux-designer`, `qa-engineer`); wave 2; wave 3 (publishing, LiveOps); phase locks | Q9, Q11, Q13 |
+| any time | The scrubbed producer skill, after the lead's review | Q12 |
+
+Fable's scope warning stands: the full roll-out is roughly 22 to 27 agent-days during a usage hold. Steps 1 to 6 fix
+most of the listed pain for about a quarter of that, so the order above front-loads them.
 
 ---
 
