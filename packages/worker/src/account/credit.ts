@@ -24,10 +24,23 @@
  * (a coin Buy of the other branch, a Switch offered on no marker) would read an unsettled tier; and because it adds NO
  * read anywhere (the claim's 48-of-50 query pin, `claim-budget.test.ts`, does not move: a batch is one query). Closed
  * (`BRANCHES_OPEN` false), `settleRow` answers the row unchanged and nothing here writes a pick.
+ *
+ * BRANCHES_OPEN IS ONE-WAY (the lead's ruling, 22 Nov, from the PR 1729 review). Once it has been opened in production,
+ * closing it is a ROLLBACK that needs its own design, never a flip back. What a close then a reopen does: while closed,
+ * `settleEntitlement` strips the coin wallet's branch while the `brigade_state` row keeps its pick; on reopen the wallet
+ * comes back as branch 1 with a marker while the row can still hold pick 2, which breaks hole 3 (the account pick equals
+ * the wallet branch), and the marker offers a SECOND free Switch, whose settle is never journalled (the `'branches'`
+ * nonce is spent once). It cannot mint credits (a Return refunds `fork.price` against a tier bought at that price).
+ * The guard (`branchesOneWay`, zero reads): while `BRANCHES_OPEN` is false, a row that holds any pick or legacy marker can
+ * only have been written while it was open (closed, the branched table is empty, so no route, migrate or settle writes
+ * one), so every write and every guard of such a row through this file REFUSES, 503 `branches_closed`, with a
+ * `console.error` naming the member: the members a close would misalign are exactly the ones it stops, and nothing
+ * proceeds on their rows until the rollback is designed. Reads (`GET state`, the admin card) still answer.
  */
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import { settleAccountPicks, shippedBranched, type BranchedTable, type CreditsView, type LegacyMap, type PicksMap } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
+import { OpReject } from './op';
 
 /** The kinds `credit_journal`'s CHECK allows (`reset`: the lead's ruling on Q1). */
 export type CreditKind = 'grant' | 'spend' | 'refund' | 'migrate' | 'admin' | 'reset';
@@ -73,6 +86,18 @@ export function settleRow(row: BrigadeRow, open: boolean = BRANCHES_OPEN, branch
   const s = settleAccountPicks(row.upgrades, row.picks, row.legacy, branched);
   if (sorted(s.picks) === sorted(row.picks) && sorted(s.legacy) === sorted(row.legacy)) return row;
   return { ...row, picks: s.picks, legacy: s.legacy, branchSettle: { from: { picks: row.picks, legacy: row.legacy } } };
+}
+
+/**
+ * The one-way guard (above). THROWS `OpReject(503, branches_closed)` when `BRANCHES_OPEN` is false and the row read holds a
+ * pick or a legacy marker, i.e. it was written while branching was open. No read: the row is the caller's. `open` is for tests.
+ */
+export function branchesOneWay(read: BrigadeRow, open: boolean = BRANCHES_OPEN): void {
+  if (open) return;
+  const holds = (m: Record<string, Record<string, unknown>>): boolean => Object.values(m).some((t) => Object.keys(t).length > 0);
+  if (!holds(read.picks) && !holds(read.legacy)) return;
+  console.error('BRANCHES_OPEN is false, but this credits row was written while it was open: closing it is a rollback that needs its own design (GH-1680)', read.memberId);
+  throw new OpReject(503, { error: 'branches_closed' });
 }
 
 /** The settle's journal row: delta 0, so the balance invariant needs nothing; a second one is ignored by the UNIQUE. */
@@ -128,7 +153,43 @@ export async function readBrigade(db: D1Like, memberId: string): Promise<Brigade
     .prepare('SELECT balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision FROM brigade_state WHERE member_id = ?1')
     .bind(memberId)
     .first<BrigadeSql>();
-  if (r === null) return null;
+  return r === null ? null : rowOf(memberId, r);
+}
+
+/**
+ * GH-1680 C10: the member's credits facts as SUB-SELECTS, for a route that folds them into a read it makes anyway (the claim:
+ * a batch or a read is one of D1's 50 queries an invocation, a sub-select is none). Each is gated on `flags.credits` inside
+ * the SQL, so a closed Worker's read returns NULL for both and reads no credit: `credits` is the flag's value, `brigade` the
+ * row as one JSON object (`brigadeOfJson`), and `migrated` whether the journal holds the member's `migrate` row (as
+ * `migratedBefore`). `?1` is the member id.
+ */
+export const CREDITS_FACTS_SQL = `(SELECT value FROM flags WHERE name = 'credits') AS credits,
+  (SELECT json_object('balance', balance, 'earned_total', earned_total, 'paid', paid, 'campaign_paid', campaign_paid, 'unlocks', unlocks,
+     'upgrades', upgrades, 'picks', picks, 'legacy', legacy, 'revision', revision)
+   FROM brigade_state WHERE member_id = ?1 AND (SELECT value FROM flags WHERE name = 'credits') = 'open') AS brigade,
+  (SELECT 1 FROM credit_journal WHERE member_id = ?1 AND nonce = 'migrate' AND (SELECT value FROM flags WHERE name = 'credits') = 'open') AS migrated`;
+
+/** The facts `CREDITS_FACTS_SQL` read, as the route uses them (closed: `open` false and nothing else). */
+export interface CreditsFacts {
+  open: boolean;
+  /** The member's row, settled as `readBrigade` answers it; null for none (or closed). */
+  row: BrigadeRow | null;
+  /** The member was migrated before (`migratedBefore`); false closed. */
+  migrated: boolean;
+}
+
+export function creditsFactsOf(memberId: string, r: { credits: string | null; brigade: string | null; migrated: number | null } | null): CreditsFacts {
+  const open = r !== null && r.credits === 'open';
+  if (!open) return { open: false, row: null, migrated: false };
+  let row: BrigadeRow | null = null;
+  if (r.brigade !== null) {
+    const j = JSON.parse(r.brigade) as BrigadeSql;
+    row = rowOf(memberId, j);
+  }
+  return { open, row, migrated: r.migrated !== null };
+}
+
+function rowOf(memberId: string, r: BrigadeSql): BrigadeRow {
   return settleRow({
     memberId,
     balance: r.balance,
@@ -162,6 +223,7 @@ export function creditWrite(
   now: number,
 ): D1Stmt[] {
   const fresh = 'row' in before;
+  if (!('row' in before)) branchesOneWay(before);
   const from = fresh ? 0 : before.balance;
   const balance = after.balance;
   if (!Number.isInteger(balance)) throw new Error('creditWrite: balance is not an integer');
@@ -210,19 +272,28 @@ export function creditWrite(
  *
  * GH-1680 C9: a row read unsettled (`branchSettle`) is persisted settled by the same guarded statement (the picks and
  * markers it was decided on; the revision still does not move), plus the settle's one `branches` journal row. `at` is
- * that row's clock. An unmarked row is the one guard statement, exactly as before.
+ * that row's clock, REQUIRED (the PR 1729 review: a default of 0 would journal a settle at the epoch if a caller forgot it).
+ * An unmarked row is the one guard statement, exactly as before.
  */
-export function brigadeGuard(db: D1Like, memberId: string, read: BrigadeRow | null, at = 0): D1Stmt[] {
-  if (read === null) return [db.prepare('UPDATE brigade_state SET balance = -1 WHERE member_id = ?1').bind(memberId)];
-  if (read.branchSettle === undefined) {
-    return [db.prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END WHERE member_id = ?1').bind(memberId, read.revision)];
-  }
+export function brigadeGuard(db: D1Like, memberId: string, read: BrigadeRow | null, at: number): D1Stmt[] {
+  if (read === null || read.branchSettle === undefined) return [revisionGuard(db, memberId, read)];
   return [
     db
       .prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END, picks = ?3, legacy = ?4 WHERE member_id = ?1')
       .bind(memberId, read.revision, JSON.stringify(read.picks), JSON.stringify(read.legacy)),
     ...settleInsert(db, read, at),
   ];
+}
+
+/**
+ * The guard alone: fails the batch when the member's `brigade_state` moved since `read` (or, `read` null, when a row now
+ * exists), and writes nothing else, so a row read UNSETTLED stays as stored (GH-1680 C10: the claim, which leaves the settle to
+ * the next credits write). `brigadeGuard` is this for a settled row.
+ */
+export function revisionGuard(db: D1Like, memberId: string, read: BrigadeRow | null): D1Stmt {
+  if (read !== null) branchesOneWay(read);
+  if (read === null) return db.prepare('UPDATE brigade_state SET balance = -1 WHERE member_id = ?1').bind(memberId);
+  return db.prepare('UPDATE brigade_state SET balance = CASE WHEN revision = ?2 THEN balance ELSE -1 END WHERE member_id = ?1').bind(memberId, read.revision);
 }
 
 /** The wire view of a row's state (GH-1680 C4) at `revision` (a row read: its own; after a `creditWrite`: one more). */

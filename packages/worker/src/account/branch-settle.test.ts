@@ -6,7 +6,8 @@
  *   - Switch and Return on `brigade_state`, settle included, journal correctly and keep `balance = SUM(delta)`;
  *   - hole 3: wherever both the account (`brigade_state`) and the coin wallet hold a branched tier, the account's pick
  *     equals the wallet's branch after every step of every sequence of two routes, and of three from one start (a coin buy of either branch, a credit
- *     buy of either pick, Switch, Return, PUT; the migrate is the first credits route of a start with no row).
+ *     buy of either pick, Switch, Return, PUT, a second device's claim and a coins-only victory, GH-1680 C10; the migrate is
+ *     the first credits route of a start with no row).
  * Literals: the Lavi's firepower forks at tier 3, and its branched tier costs 950 credits.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -14,7 +15,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
 
 const { BRANCHES_OPEN } = await import('@lions/data/branches-open');
-const { migrateRoar, shippedBranched } = await import('@lions/economy');
+const { migrateRoar, parseWorld, shippedBranched, worldMissionIds } = await import('@lions/economy');
+const { world } = await import('@lions/data');
 const { settleRow } = await import('./credit');
 const { accountHarness, seedWalletMember, setWalletEntitlements } = await import('./test-kit');
 const { handleAccount } = await import('./routes');
@@ -38,6 +40,10 @@ interface Start {
   camp?: { tier: number; picks: Picks; legacy: Legacy };
 }
 
+const PROVEN = (() => {
+  const ids = worldMissionIds(parseWorld(world));
+  return { 'campaign.completed_missions': ids, 'campaign.mission_results': Object.fromEntries(ids.map((id) => [id, { stars: 3, roe: 0, ticks: 0, lost: 0 }])) };
+})();
 const grants = [{ source: 'earned', amount: 900, missionId: 'beit_sahwan_1_outskirts', at: 1 }];
 const brigadeOf = (tier: number, picks: Picks, legacy: Legacy, balance = 0) => ({
   version: 3, balance, earned_total: 900, paid: {}, campaign_paid: {}, unlocks: [U], upgrades: { [U]: { [T]: tier } }, picks, legacy, grants, coupons: [],
@@ -76,6 +82,20 @@ const OPS = {
   // A forged body: the tier on branch 2, no marker. The server ignores a body's brigade while it holds the credits.
   put: async (h: H, c: string) =>
     h.call('PUT', '/api/account/campaign', { cookie: c, body: { op_id: op(), base: await campRev(h), ledger: {}, brigade: brigadeOf(3, { [U]: { [T]: 2 } }, {}), tutorialDone: false } }),
+  // GH-1680 C10 (the PR 1729 review): a second device's claim, its coin wallet at the branched tier on branch 2 and its
+  // campaign's brigade at tier 2, with a ledger that proves every mission (so the claim has coins to carry the tier with).
+  // It prices against the row, or what the seed will hold, and never seeds or settles itself.
+  claim: (h: H, c: string) =>
+    h.call('POST', '/api/account/claim', {
+      cookie: c,
+      body: {
+        op_id: op(), device_id: op(), campaign: { ledger: PROVEN, brigade: brigadeOf(2, {}, {}), tutorialDone: true }, slots: [], coupons: [],
+        wallet: { coins: { free: 1_000_000, paid: 0 }, entitlements: { units: { [U]: { free: true } }, upgrades: { [U]: { [T]: { tier: 3, paidTiers: 0, branch: 2 } } } } },
+      },
+    }),
+  // A coins-only win (no start, so no credits), carrying the forged branch-2 campaign as the PUT does.
+  victory: async (h: H, c: string) =>
+    h.call('POST', '/api/account/victory', { cookie: c, body: { op_id: op(), missionId: 'beit_sahwan_breach', stars: 1, start: null, base: await campRev(h), campaign: { ledger: {}, brigade: brigadeOf(3, { [U]: { [T]: 2 } }, {}), tutorialDone: false } } }),
 } as const;
 type OpName = keyof typeof OPS;
 
@@ -236,6 +256,15 @@ describe('hole 3: the account pick equals the wallet branch (GH-1680 C9)', () =>
     'no row, campaign t3 unsettled, wallet t3 fresh branch 2': { row: null, wallet: { tier: 3, branch: 2 }, camp: { tier: 3, picks: {}, legacy: {} } },
   };
   const names = Object.keys(OPS) as OpName[];
+  /** Each route's landed (200) count over a start's whole sweep: every pair, or every triple from `TRIPLES`. */
+  const LANDED: Record<string, Record<OpName, number>> = {
+    'row t3 unsettled, wallet t2': { coin1: 1, coin2: 1, cred1: 1, cred2: 1, switch: 16, return: 16, put: 18, claim: 18, victory: 18 },
+    'row t2, wallet t3 unsettled': { coin1: 1, coin2: 1, cred1: 1, cred2: 1, switch: 16, return: 16, put: 18, claim: 18, victory: 18 },
+    'row t3 unsettled, wallet t3 unsettled': { coin1: 20, coin2: 20, cred1: 20, cred2: 20, switch: 193, return: 193, put: 243, claim: 243, victory: 243 },
+    'row t2, wallet t2': { coin1: 13, coin2: 13, cred1: 13, cred2: 13, switch: 0, return: 0, put: 18, claim: 18, victory: 18 },
+    'no row, campaign t3 pick 1, wallet t3 fresh branch 2': { coin1: 0, coin2: 0, cred1: 0, cred2: 0, switch: 0, return: 0, put: 18, claim: 18, victory: 18 },
+    'no row, campaign t3 unsettled, wallet t3 fresh branch 2': { coin1: 0, coin2: 0, cred1: 0, cred2: 0, switch: 0, return: 17, put: 18, claim: 18, victory: 18 },
+  };
   // Every pair from every start, and every triple from the start where both stores hold the unsettled tier (the triples cost
   // about 20 s a start, so they are spent where a Switch, a Return and a buy can all interleave).
   const TRIPLES = 'row t3 unsettled, wallet t3 unsettled';
@@ -243,7 +272,7 @@ describe('hole 3: the account pick equals the wallet branch (GH-1680 C9)', () =>
     const depth = label === TRIPLES ? 3 : 2;
     it(`holds after every step of every sequence of ${depth} routes from: ${label}`, async () => {
       const failures: string[] = [];
-      let landed = 0;
+      const landed = Object.fromEntries(names.map((n) => [n, 0])) as Record<OpName, number>;
       const seqs = depth === 3 ? names.flatMap((a) => names.flatMap((b) => names.map((c) => [a, b, c]))) : names.flatMap((a) => names.map((b) => [a, b]));
       for (const sq of seqs) {
         const { h, cookie } = await setup(start);
@@ -251,18 +280,21 @@ describe('hole 3: the account pick equals the wallet branch (GH-1680 C9)', () =>
           const r = await OPS[name](h, cookie);
           if (r.status >= 500) failures.push(`${sq.join(',')}: ${name} answered ${r.status}`);
           if (r.status === 200) {
-            landed++;
-            // A write that landed persisted the settle: nothing is left pending on the row.
+            landed[name]++;
+            // A write that landed persisted the settle: nothing is left pending on the row. Not the claim, which since C10
+            // writes nothing of the credits but a guard (the next credits write, `credits/settle` first, persists it).
             const row = await logical(h);
-            if (row?.branchSettle !== undefined) failures.push(`${sq.join(',')}: ${name} left the settle unpersisted`);
+            if (name !== 'claim' && row?.branchSettle !== undefined) failures.push(`${sq.join(',')}: ${name} left the settle unpersisted`);
           }
           // After EVERY step, not only the last.
           for (const f of await invariants(h)) failures.push(`${sq.join(',')} at ${name}: ${f}`);
         }
       }
       expect(failures).toEqual([]);
-      // Not vacuous: routes landed.
-      expect(landed).toBeGreaterThan(names.length);
+      // Not vacuous, per route (the PR 1729 review: a bare total let Switch or Return refuse every time and still pass): how
+      // many times each route landed over the whole sweep, pinned exactly, so a route that stops landing (or starts where it
+      // must not) moves its own number.
+      expect(landed).toEqual(LANDED[label]);
     }, 120_000);
   }
 });

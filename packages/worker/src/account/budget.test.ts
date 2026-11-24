@@ -195,6 +195,14 @@ const BUDGETED: BudgetRow[] = [
       return h.call('POST', '/api/account/credits/new-campaign', { cookie, body: { op_id: op(63) } });
     },
   },
+  // GH-1680 C10: the credits work a claim leaves, behind the same flag.
+  {
+    key: 'POST credits/settle',
+    call: async (h, cookie) => {
+      await h.db.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('credits', 'open', 1)").run();
+      return h.call('POST', '/api/account/credits/settle', { cookie, body: { op_id: op(64) } });
+    },
+  },
 ];
 // Not budgeted, by name. `DELETE identity/:id` is NOT here: it is budgeted (plan §0.48), so it is in the table above.
 const EXEMPT = new Set(['POST delete', 'POST gone', 'POST logout', 'POST logout-all', 'POST steam/start', 'POST google/start']);

@@ -48,6 +48,12 @@ describe('viewOf', () => {
     expect(viewOf(confirmed, [put, del], world).slots.map((s) => s.id)).toEqual(['s2']);
   });
 
+  it('a queued credits.settle moves nothing in the view: no slot, no coin, no campaign (GH-1680 C10)', () => {
+    const confirmed = confirmedState({ slots: [{ id: 's1', name: 'old', savedAt: 1, build: 'b', origin: 'player', bytes: 10 }] });
+    const settle: OutboxOp = { kind: 'credits.settle', opId: 'k' };
+    expect(viewOf(confirmed, [settle], world)).toEqual(viewOf(confirmed, [], world));
+  });
+
   it('confirmed_paid_coins_survive_a_queued_win', () => {
     const confirmed = confirmedState();
     confirmed.wallet = { ...confirmed.wallet, paid: 50 as unknown as 0 }; // the wire type is the literal 0 until paid coins exist

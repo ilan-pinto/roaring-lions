@@ -133,6 +133,14 @@ async function kept(s: S): Promise<{ row: number | null; slots: number[] }> {
 }
 const claim = (s: S, cookie: string, n: number, campaign: object | null) =>
   s.h.call('POST', '/api/account/claim', { cookie, body: { op_id: op(), device_id: dev(n), campaign, slots: [], wallet: { coins: { free: 0, paid: 0 } }, coupons: [] } });
+/** GH-1680 C10: the follow-up a claim leaves (the app's sync loop sends it on the claim answer's `credits: null`). */
+async function settle(s: S, cookie: string): Promise<unknown> {
+  const r = await s.h.call('POST', '/api/account/credits/settle', { cookie, body: { op_id: op() } });
+  expect(r.status).toBe(200);
+  return ((await r.json()) as { credits: unknown }).credits;
+}
+/** The active campaign's stored brigade balance (where a device's credits are before the settle seeds them). */
+const activeBalance = async (s: S) => ((await first<{ brigade: string } | null>(s, "SELECT brigade FROM campaign_state WHERE member_id = 'm1'")) === null ? null : ((await rawMirror(s)) as { balance: number }).balance);
 
 describe('the lazy seed (GH-1680 C6)', () => {
   it('hole 2: grants 1000, spends 600 and a balance of 900 migrate to 400, in the first PUT, with one migrate row', async () => {
@@ -292,19 +300,27 @@ describe('the lazy seed (GH-1680 C6)', () => {
   });
 });
 
-describe('the claim seed (GH-1680 C6, Q5)', () => {
-  it('seeds once from the claimed campaign, writes its PROJECTION, and a second device adds nothing', async () => {
+describe('the claim seed, in the follow-up settle (GH-1680 C6, Q5; C10)', () => {
+  it('the settle seeds once from the claimed campaign and writes its PROJECTION, and a second device adds nothing', async () => {
     const s = setup();
     const cookie = await member(s, null);
     const device1 = { ledger: {}, brigade: brigadeOf({ balance: 300, earned_total: 310, grants: [earned(M2, 310)] }), tutorialDone: false };
-    expect((await claim(s, cookie, 1, device1)).status).toBe(200);
+    const c1 = await claim(s, cookie, 1, device1);
+    expect(c1.status).toBe(200);
+    // C10: the claim seeds nothing; it stores the device's campaign as sent, and answers the marker (`credits: null`).
+    expect(((await c1.json()) as { state: { credits: unknown } }).state.credits).toBeNull();
+    expect(await row(s)).toBeNull();
+    expect(await activeBalance(s)).toBe(300);
+    expect(await settle(s, cookie)).toMatchObject({ balance: 300, earned_total: 310, revision: 1 });
     expect(await row(s)).toMatchObject({ balance: 300, earned_total: 310 });
-    expect(await migrates(s)).toEqual([{ kind: 'migrate', delta: 300, nonce: 'migrate', detail: { via: 'claim', from: 300, trusted: 310, spent: 0, dropped: 0 } }]);
+    expect(await migrates(s)).toEqual([{ kind: 'migrate', delta: 300, nonce: 'migrate', detail: { via: 'settle', from: 300, trusted: 310, spent: 0, dropped: 0 } }]);
     await mirrored(s, cookie, 'claim 1');
 
     const device2 = { ledger: {}, brigade: brigadeOf({ balance: 3000, earned_total: 3100, grants: Array.from({ length: 10 }, () => earned(M2, 310)) }), tutorialDone: false };
     const r2 = await claim(s, cookie, 2, device2);
     expect(r2.status).toBe(200);
+    expect(((await r2.json()) as { state: { credits: unknown } }).state.credits).toMatchObject({ balance: 300 });
+    expect(await settle(s, cookie)).toMatchObject({ balance: 300 });
     expect((await row(s))?.balance).toBe(300);
     expect((await migrates(s)).length).toBe(1);
     await mirrored(s, cookie, 'claim 2');
@@ -326,6 +342,10 @@ describe('the claim seed (GH-1680 C6, Q5)', () => {
       const c = await claim(s, cookie, 1, D310);
       expect(c.status, before).toBe(200);
       const item = ((await c.json()) as { campaign: unknown }).campaign;
+      // C10: until the settle, the 310 are the stored campaign's (the seed's source), never dropped.
+      expect(await row(s), before).toBeNull();
+      expect(await activeBalance(s), before).toBe(310);
+      await settle(s, cookie);
       // The reviewer's probe: the device's 310 end on the row or in a claim slot, never dropped under a `stored` answer.
       // (On the C6 head the route seeded an empty row here, and this read { row: 0, slots: [] }.)
       const k = await kept(s);
@@ -335,7 +355,7 @@ describe('the claim seed (GH-1680 C6, Q5)', () => {
       expect(answer, before).toEqual([409, { error: 'refused', reason: 'unmigrated', credits: null }]);
       expect(rowBefore, before).toBeNull();
       expect(item, before).toMatchObject({ status: 'stored', serverId: 'campaign' });
-      expect(await migrates(s), before).toEqual([{ kind: 'migrate', delta: 310, nonce: 'migrate', detail: { via: 'claim', from: 310, trusted: 310, spent: 0, dropped: 0 } }]);
+      expect(await migrates(s), before).toEqual([{ kind: 'migrate', delta: 310, nonce: 'migrate', detail: { via: 'settle', from: 310, trusted: 310, spent: 0, dropped: 0 } }]);
       await mirrored(s, cookie, before);
     }
   });
@@ -362,12 +382,16 @@ describe('the claim seed (GH-1680 C6, Q5)', () => {
     expect(await kept(t)).toEqual({ row: 310, slots: [] });
   });
 
-  it('the C5 review: a claim writes the projection, never the device\'s raw brigade', async () => {
+  it('the C5 review: once the settle seeds, the stored campaign is the projection, never the device\'s raw brigade (C10)', async () => {
     const s = setup();
     const cookie = await member(s, null);
     const sent = { ledger: {}, brigade: FORGED, tutorialDone: false };
     const r = await claim(s, cookie, 1, sent);
     expect(r.status).toBe(200);
+    // C10: with no row the server does not hold the credits yet, so the claim stores the campaign as sent; the forged 50,000
+    // reach no row, as the seed reads them through the migrate's clamp.
+    expect(await row(s)).toBeNull();
+    expect(await settle(s, cookie)).toMatchObject({ balance: 0 });
     // The answer's digest is of the SENT canonical text (what the app's finishClaim checks), while the stored text is the
     // projection: the two digests differ here, on purpose.
     const item = ((await r.json()) as { campaign: { serverId: string; digest: string } }).campaign;
@@ -388,8 +412,12 @@ describe('the claim seed (GH-1680 C6, Q5)', () => {
     const cookie = await member(s, brigadeOf({ balance: 900, earned_total: 900, grants: [earned(M1, 200), earned(M1, 700)] }));
     const device = { ledger: {}, brigade: brigadeOf({ balance: 310, earned_total: 310, grants: [earned(M2, 310)] }), tutorialDone: false };
     expect((await claim(s, cookie, 1, device)).status).toBe(200);
+    expect(await row(s)).toBeNull();
+    await settle(s, cookie);
     expect((await row(s))?.balance).toBe(200);
-    expect(await migrates(s)).toMatchObject([{ delta: 200, detail: { via: 'lazy' } }]);
+    expect(await migrates(s)).toMatchObject([{ delta: 200, detail: { via: 'settle' } }]);
+    // Q5: the device's 310 are in its claim slot, not added.
+    expect(await kept(s)).toEqual({ row: 200, slots: [310] });
     await mirrored(s, cookie, 'stored seed');
   });
 

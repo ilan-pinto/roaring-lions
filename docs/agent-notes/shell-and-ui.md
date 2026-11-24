@@ -608,7 +608,8 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
 - **What seeds.** While `flags.credits` is open, a member with no `brigade_state` row is seeded once, inside the first route
   that needs the row (`readOrSeed`, `account/credit-migrate.ts`), with exactly one `migrate` journal row (nonce `'migrate'`).
   The source is the stored campaign's brigade (the lazy seed), or, for a claim when the server holds no campaign, the claim's
-  own campaign (it becomes the active one). `migrateCredits` (economy) decides what is trusted and clamps the balance.
+  own campaign (it becomes the active one). `migrateCredits` (economy) decides what is trusted and clamps the balance. Since
+  GH-1680 C10 the claim's seed runs in the follow-up `credits/settle` (see "the claim split" below).
 - **No source, no row (the C6 review's blocking finding).** A member with no row AND no stored campaign is not seeded:
   `readOrSeed` answers null and the route takes its pre-C6 unmigrated path (`credits/spend` and `credits/new-campaign` 409
   `refused` / `unmigrated` with `credits: null`; a victory pays its coins and no credits; a PUT, a coupon or a reset writes as
@@ -632,8 +633,10 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   read is the next try's; the device's result and count; the used coupons and the coupon coins; the slot counts handed to
   `conflictSlot`; `stateOf` given the request's flag read; the first four reached dev in PR 1728) bring it to `WORST` 49 of
   50, one spare (48 on a session already seen today), 143 statements. The flag-closed route keeps its own exact pin,
-  `CLOSED` 42. Per statement is reported, not gated: the cron's per-statement policy is not one a claim can meet. Any new
-  query on the claim path moves the pin; weigh it against the 50 (C10 moves the claim's credits work into its own request).
+  `CLOSED` 42. Since C10 (the claim split, below) the claim seeds nothing and both pins are 41 (`WORST` 129 statements,
+  `CLOSED` 126; 9 spare), and the seed's `credits/settle` has its own pins (`SETTLE_LANDS` 30, `SETTLE_WORST` 32). Per
+  statement is reported, not gated: the cron's per-statement policy is not one a claim can meet. Any new query on the claim
+  path moves the pin; weigh it against the 50.
 - **The mirror's created campaign row.** `mirrorWrite` with no campaign row and credits in the mirror CREATES the row, with an
   EMPTY ledger and `tutorialDone: false`: the routes that call it hold no ledger or tutorial flag. That is acceptable for the
   mirror's one job, rollback (closing `flags.credits` reads the credits back from `campaign_state.brigade`); the device's next
@@ -643,6 +646,43 @@ The approved design is issue comment 7070351217 on GH-1680; the lead's rulings a
   of the canonical text the device SENT, because the app's `finishClaim` checks it against what it sent, while the text
   stored is the row's projection: the two differ whenever the server holds the credits, on purpose (`GET state` answers the
   stored one). A claim slot stores the sent body verbatim, so there they agree. Pinned in `credit-migrate.test.ts`.
+
+## Server-held credits: the claim split (GH-1680 C10)
+
+- **Why.** C6's seed inside the claim left the claim's worst case at 49 of D1's 50 queries an invocation (a session's first
+  request of the day, a stored campaign, two lost batches). C10 moves the credits work out of the claim.
+- **The claim reads the credits in no query of its own.** The flag, the member's `brigade_state` row and the `migrate` mark are
+  sub-selects of the claim's first read (`CREDITS_FACTS_SQL`, `credit.ts`), each gated on `flags.credits` inside the SQL, and
+  the state answer reuses the row that read. It writes nothing of the credits but one guard (`revisionGuard`): the row it
+  priced against, or, with no row, "no row appeared". Worst case 41 calls (40 on a session seen today), flag open or closed:
+  the dev-alone claim's count (PR 1728). Closed, it answers and writes the same bytes whether or not the member holds a row.
+- **The seed is `POST credits/settle`** (`credit-settle.ts`), its own invocation (worst case 32, a lost race on every try):
+  `readOrSeed` from the stored campaign the claim leaves (the device's when the member had none, else the member's, so Q5
+  holds: a second device's credits stay in its `claim` slot), journalled `via: 'settle'`, aligned with the wallet it reads and
+  guards; and it persists a row's pending branch-open settle. With no row and no campaign it answers `credits: null` and
+  writes nothing (the C6 wipe bug cannot return); migrated before with the row gone, `credits: null`, never 409.
+- **The marker** is the claim answer's `state.credits: null` (open, no row). The app's sync loop queues ONE `credits.settle`
+  outbox op per loop when a state it reads says `credits: null` beside a campaign (`sync.ts`, `queueSettle`); a 404 drops it
+  and re-reads the state. A settle that never arrives loses nothing: every other credits route seeds lazily the same way.
+- **Pricing without a seed.** The claim's coin Stores price against the row, or, with none, against what the seed WILL hold
+  (`seedPreview`, pure, aligned with the wallet the claim read), so hole 3 holds across a claim: a device's branch-2 coin tier
+  against a stored pick 1 is not carried (`credit-settle-branched.test.ts`).
+
+## BRANCHES_OPEN is one-way (the lead's ruling, 22 Nov)
+
+- **The ruling.** Once `BRANCHES_OPEN` (`packages/data/src/branches-open.ts`) has been opened in production, closing it is a
+  ROLLBACK that needs its own design, never a flip back. Treat a close as that, and do not reopen after one.
+- **Why.** While closed, `settleEntitlement` strips the coin wallet's branch while the `brigade_state` row keeps its pick. On
+  reopen the wallet comes back as branch 1 with a legacy marker while the row can still hold pick 2: hole 3 (the account
+  pick equals the wallet branch) breaks, and the marker offers a SECOND free Switch, never journalled (the `'branches'`
+  nonce is spent once). It cannot mint credits: a Return refunds `fork.price` against a tier bought at that price.
+- **The guard** (`branchesOneWay`, `account/credit.ts`; GH-1680 C10). It reads nothing: while `BRANCHES_OPEN` is false, a row
+  holding any pick or legacy marker can only have been written while it was open (closed, the branched table is empty, so
+  no route, migrate or settle writes one). Every write through the one writer (`creditWrite`) and every guard of such a row
+  (`revisionGuard`, so `brigadeGuard`, the claim's guard and the coin Buy's too) refuses it with 503 `branches_closed` and a
+  `console.error` naming the member. Reads (`GET state`, the admin card) still answer. So a close stops exactly the members it
+  would misalign until the rollback is designed, and costs no query anywhere (the claim's pin does not move). Pinned in
+  `branch-settle-closed.test.ts`.
 
 ## Admin members page (GH-695)
 
