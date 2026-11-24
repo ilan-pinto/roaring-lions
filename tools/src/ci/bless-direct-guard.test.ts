@@ -37,3 +37,30 @@ describe('the bless workflow: direct is lead-only (Q6)', () => {
     expect(commit).toBeGreaterThan(guardAt);
   });
 });
+
+describe('the bless workflow: three captures, refuse unless identical (Q6)', () => {
+  const all = steps(WORKFLOW);
+  const capture = all.find((s) => /^Capture a new baseline/.test(s.name));
+  const singleGuardAt = all.findIndex((s) => /single-run bless/i.test(s.name));
+
+  it('offers runs 3 by default, and 1 only as a lead-only choice', () => {
+    expect(WORKFLOW).toMatch(/runs:\n(?:.*\n)*? {8}type: choice\n {8}options: \['3', '1'\]\n {8}default: '3'/);
+    expect(singleGuardAt).toBeGreaterThanOrEqual(0);
+    expect(all[singleGuardAt].body).toMatch(/if: \$\{\{ inputs\.runs == '1' && github\.actor != github\.repository_owner \}\}/);
+  });
+
+  it('captures in a loop, hashes the PNGs per run, and refuses when two runs differ', () => {
+    expect(capture).toBeDefined();
+    const body = capture?.body ?? '';
+    expect(body).toMatch(/RUNS: \$\{\{ inputs\.runs \|\| '3' \}\}/);
+    expect(body).toMatch(/for i in \$\(seq 1 "\$RUNS"\)/);
+    expect(body).toMatch(/-name '\*\.png'.*sha256sum/);
+    expect(body).toMatch(/if ! diff "\$SNAP\/run-1\.sha256" "\$SNAP\/run-\$i\.sha256"/);
+    expect(body).toMatch(/UNSTABLE" -ne 0[\s\S]*?exit 1/);
+  });
+
+  it('gives the job room for three captures', () => {
+    const timeout = /^ {4}timeout-minutes: (\d+)$/m.exec(WORKFLOW);
+    expect(Number(timeout?.[1])).toBeGreaterThanOrEqual(100);
+  });
+});
