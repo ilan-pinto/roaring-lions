@@ -147,7 +147,7 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
         ? db.prepare('UPDATE campaign_state SET bytes = 262145 WHERE member_id = ?1').bind(memberId)
         : db.prepare('UPDATE campaign_state SET bytes = CASE WHEN revision = ?2 THEN bytes ELSE 262145 END WHERE member_id = ?1').bind(memberId, camp.revision);
     return {
-      statements: [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry]), campaignGuard, ...(credits ? [brigadeGuard(db, memberId, row)] : [])],
+      statements: [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry]), campaignGuard, ...(credits ? brigadeGuard(db, memberId, row, ctx.now) : [])],
       status: 200,
       response: { wallet: viewOf(wallet, after, true) },
     };
@@ -185,7 +185,7 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
     const receipts = await receiptsOf(db, memberId);
     const roar = asRoar(wallet, receipts);
     // GH-1680 C6: the member's row, seeded here when there is none (its statements lead the batch, after the wallet's).
-    const held = credits ? await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: table, via: 'lazy' }) : null;
+    const held = credits ? await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: table, via: 'lazy', wallet }) : null;
     const seeded = held?.seed ?? null;
     const used = [
       ...(await db.prepare('SELECT coupon_id FROM coupon_use WHERE member_id = ?1').bind(memberId).all<{ coupon_id: string }>()).results.map((r) => r.coupon_id),
@@ -239,7 +239,7 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
         entries.push({ kind: 'grant', delta, detail: { source: 'coupon', couponId: id }, opId: raw.op_id as string, nonce: `coupon:${id}`, at: ctx.now });
       }
       const after: BrigadeState = { ...row, balance };
-      statements.push(...(entries.length > 0 ? creditWrite(db, row, after, entries, ctx.now) : seeded !== null ? [] : [brigadeGuard(db, memberId, row)]));
+      statements.push(...(entries.length > 0 ? creditWrite(db, row, after, entries, ctx.now) : seeded !== null ? [] : brigadeGuard(db, memberId, row, ctx.now)));
       written = mirrorBrigade(red.account, after);
       creditsRow = creditsViewOf(after, row.revision + (entries.length > 0 ? 1 : 0));
     }
@@ -285,7 +285,7 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
     // GH-1680 C5: while the server holds the credits, the reset empties the row too, as one `reset` row that takes the
     // balance to 0 (so balance = SUM(delta) still holds), written even at a zero balance: the journal says it happened.
     // GH-1680 C6: a member with no row is seeded first, in this batch, so the reset row follows a `migrate` row.
-    const held = credits ? await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy' }) : null;
+    const held = credits ? await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy', wallet }) : null;
     const row = held?.row ?? null;
     if (held?.seed != null) statements.push(...held.seed.statements);
     let creditsRow: ReturnType<typeof creditsViewOf> | undefined;

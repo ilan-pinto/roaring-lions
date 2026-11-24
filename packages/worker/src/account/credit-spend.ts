@@ -104,7 +104,7 @@ export async function creditSpend(ctx: AccountCtx): Promise<Response> {
     const roar = asRoar(wallet, []);
     // The ledger decides only whether the unit is open (the Garage's rule); it is the campaign's, client-trusted as ever.
     const camp = await readCampaign(db, memberId);
-    const held = await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy' });
+    const held = await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy', wallet });
     // Nothing to migrate from (no row, no stored campaign): nothing is sold and no row is made, as before C6.
     if (held === null) throw new OpReject(409, UNMIGRATED);
     const { row, seed } = held;
