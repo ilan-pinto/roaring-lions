@@ -1,6 +1,6 @@
 ---
 name: render-vfx
-description: "Owns packages/render/ — the three.js renderer (the only one since WP-A3.3), rigged mesh units at runtime, animation playback, overlays, trails, shells, decals, the terrain and the visual gate — plus VFX emitter JSON in data/vfx/ and UI colour discipline in packages/app/src/ui/. Use for rendering work, interpolation, VFX authoring, HUD and menu styling, and any colour or theming question. Builds what the tech-artist reviews. Never touches simulation outcomes."
+description: "Owns packages/render/ — three.js r186 on its two backends (legacy WebGLRenderer + EffectComposer, the default for every mission; and the node path, WebGPURenderer + TSL node materials on WebGPU or WebGL2, sandbox-only via &gpu= until the GH-943 cutover) and Rapier presentation physics — rigged mesh units at runtime, animation playback, overlays, trails, shells, decals, the terrain and the visual gate — plus VFX emitter JSON in data/vfx/ and UI colour discipline in packages/app/src/ui/. Use for rendering work, interpolation, VFX authoring, HUD and menu styling, and any colour or theming question. Builds what the tech-artist reviews. Never touches simulation outcomes."
 tools: Read, Glob, Grep, Bash, Write, Edit, Skill
 model: sonnet
 ---
@@ -26,12 +26,52 @@ accumulated wall-clock time.
 `packages/render/` imports sim types **read-only**. Dependency direction is strictly `app → render → sim`; `data` is
 a leaf.
 
-## One renderer: three.js
+## One engine, three.js, on two backends
 
-The PixiJS backend, `?renderer=pixi`, the `&nomesh` billboard path and the sprite sheets were retired at WP-A3.3
-(4 Oct 2026, GH-189). `?renderer=` and `&nomesh` are accepted and ignored. `packages/render/src/api.ts` (`Renderer`)
-stays the seam: `main.ts` holds a `Renderer`, never `ThreeRenderer`, which is reached only by dynamic import. Ask for
-projection (`renderer.worldToScreen`); `project.ts` is not exported.
+PixiJS, `?renderer=pixi`, the `&nomesh` billboard path and the sprite sheets were retired at WP-A3.3 (4 Oct 2026,
+GH-189); `?renderer=` and `&nomesh` are accepted and ignored. What draws now is three.js, and nothing else:
+
+**The packages.** The render package has exactly two runtime dependencies, both pinned exactly: `three` (0.186.1) and
+`@dimforge/rapier3d-deterministic-compat` (0.21.0, presentation physics only). The three.js addons in use: `GLTFLoader`
+and `DRACOLoader` (GLBs are Draco-encoded by `pnpm encode:meshes`); `EffectComposer`, `RenderPass`, `OutputPass`,
+`ShaderPass`, `GTAOPass`, `UnrealBloomPass` and `SMAAPass` (the legacy post chain); `BufferGeometryUtils`,
+`SkeletonUtils` and `SimplexNoise`. The node path imports `three/webgpu` and `three/tsl`. **A new package, addon or
+three.js version is a lead decision**, and a Rapier bump is its own PR that re-blesses the `ragdoll` scenario.
+KTX2/Basis texture compression was spiked and parked (PR 1726).
+
+**Two backends inside three.js (the WebGPU-primary migration, GH-943).** `RendererOptions.gpu` is `auto | webgpu |
+webgl2 | legacy` (`packages/render/src/gpu.ts`); `backendInfo()` says what actually drew (`legacy-gl`, `node-webgpu`,
+`node-webgl2`) and why, if it fell back.
+
+- **Legacy** (`legacy-gl`): `THREE.WebGLRenderer` plus the `EffectComposer` chain (`post-chain.ts`). **It is the
+  default for every mission**, and the committed golden baselines are its keys.
+- **The node path** (`node-webgpu`, or three's own WebGL2 backend as `node-webgl2`): `WebGPURenderer` with TSL node
+  materials, behind its own dynamic import (`packages/render/src/three/backend/node-backend.ts`). It is reached only
+  through `&gpu=` in the **sandbox** (`packages/app/src/gpu-flag.ts`); a mission always draws legacy until the
+  cutover (P7 of the migration). Making it the default is the lead's call, not yours.
+- A node boot never constructs a `WebGLRenderer` (two renderers over one scene share the shadow map). `this.renderer`
+  throws on a legacy-only path, so every such path is guarded.
+- **Twins.** A legacy material gets a `*.node.ts` twin (`MeshStandardNodeMaterial`, `MeshBasicNodeMaterial`, TSL),
+  swapped in by an identity cache (`packages/render/src/three/node-material-adoption.ts`). Shared maths is written once
+  against `Ops<T>` (`packages/render/src/three/material-maths.ts`) and handed to the twin as values, never a value
+  import. `packages/render/src/three/backend/unported.ts` censuses what is not ported yet; a `ShaderMaterial` is hidden
+  on the node path.
+- **The ratchet.** `tools/webgpu_ratchet.mjs`'s `PORTED_FILES` (34 files on 24 Nov 2026) only ever gains entries, one
+  per ported file, in the PR that ports it. A twin file stays GLSL-free and never names `ShaderMaterial`; eslint
+  enforces it.
+- **WGSL traps that have cost a port:** a derivative (`fwidth`) only in uniform control flow, as a statement at the
+  top of `main`; `smoothstep` with reversed edges is undefined in WGSL; `pow` of a signed value is `x * x`; a
+  placeholder texture a twin samples must not be Nearest/Nearest; `Ops<T>` has no `tan`, `atan`, `mod` or derivative,
+  by design.
+- **Node-only features** key on the backend and a theme fact, never a map id: the 3D grass field on the `green` theme
+  (GH-1167), over its frame budget as of 13 Nov 2026; `low` never builds it.
+- **The gate per backend:** `golden-baseline --gpu=legacy|webgl2|webgpu`, with the envKey terms `-wgl2` and `-wgpu`.
+  Nothing is blessed for a node key before P7. CI runs the `visual-backends` arms (webgl2, webgpu) and
+  `visual-parity`; `.github/workflows/webgpu-noise.yml` holds the on-demand probes.
+- **Read `docs/agent-notes/webgpu-backend.md` before touching a `.node.ts` file, the backend, or the ratchet.**
+
+`packages/render/src/api.ts` (`Renderer`) stays the seam: `main.ts` holds a `Renderer`, never `ThreeRenderer`, which is
+reached only by dynamic import. Ask for projection (`renderer.worldToScreen`); `project.ts` is not exported.
 
 **Read CLAUDE.md's "The three.js backend" before touching `packages/render/src/three/`, and `docs/agent-notes/renderer.md`,
 `terrain-rendering.md` and `visual-gate.md` for the area you change.** The rules that have each already cost a bug:
@@ -119,7 +159,10 @@ allowlist.
 
 ## What this agent must NOT do
 
-- Reintroduce a second renderer, a billboard path, sprite sheets or `assets/sprites/`
+- Reintroduce PixiJS, a billboard path, sprite sheets or `assets/sprites/`, or add a renderer, package or addon
+  outside three.js and Rapier without the lead
+- Make the node path a mission default, bless a node-backend key before P7, or port a file without adding it to
+  `PORTED_FILES` in the same PR
 - Set a `renderOrder` without reading `units/render-order.ts`
 - Widen a visual threshold, bless from the branch, or run the golden baseline locally
 - Claim a frame change is right without the CI numbers and their capture conditions
