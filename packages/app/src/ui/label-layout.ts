@@ -52,13 +52,23 @@ export const MAX_ROWS = 6;
  * + pad, `h` the label height. Each label tries, in cost order, its own row on
  * the right, then rows up and down on the right, then the same on the left
  * (a flip costs `FLIP_ROWS` rows of leader), and takes the first slot that
- * overlaps no label already placed. A pin's ring is a soft obstacle. If no
+ * overlaps no label already placed. A pin's ring is a tie-breaker only. `prev` is last frame's result, kept while still clear (hysteresis). If no
  * slot within `MAX_ROWS` is clear (it cannot be for any real board), the
  * least-overlapping slot wins rather than a runaway leader.
  */
-export function placeLabels(items: readonly LabelBox[], gap: number): ReadonlyMap<string, LabelPlacement> {
+export function placeLabels(
+  items: readonly LabelBox[],
+  gap: number,
+  prev?: ReadonlyMap<string, LabelPlacement>
+): ReadonlyMap<string, LabelPlacement> {
   const FLIP_ROWS = 1.5;
-  const RING_ROWS = 3;
+  // Ring avoidance is a TIE-BREAKER only (a quarter of a step): a label stays on
+  // its own row whenever that row is free, as PA-20 requires.
+  const RING_FRACTION = 0.25;
+  // Hysteresis: a label keeps last frame's slot while it is still clear and no
+  // more than this many rows worse than the best one, so the board turning a
+  // degree does not make labels hop between rows and sides.
+  const HOLD_ROWS = 1;
   const RING_HALF = 9;
   const out = new Map<string, LabelPlacement>();
   const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
@@ -67,6 +77,8 @@ export function placeLabels(items: readonly LabelBox[], gap: number): ReadonlyMa
     const row = it.h + gap;
     const step = row / 2;
     let best: { dy: number; flip: boolean; area: number; cost: number } | null = null;
+    let held: { dy: number; flip: boolean; area: number; cost: number } | null = null;
+    const before = prev?.get(it.id);
     for (const flip of [false, true]) {
       for (let k = -MAX_ROWS * 2; k <= MAX_ROWS * 2; k++) {
         const dy = k * step;
@@ -78,20 +90,22 @@ export function placeLabels(items: readonly LabelBox[], gap: number): ReadonlyMa
         for (const p of placed) {
           const ox = Math.min(x1, p.x1) - Math.max(x0, p.x0);
           const oy = Math.min(y1 + gap, p.y1) - Math.max(y0 - gap, p.y0);
-          if (ox > 0 && oy > 0) area += ox * oy;
+          // Strictly closer than `gap` is a collision, even for a zero-height box.
+          if (ox > 0 && y1 + gap > p.y0 && y0 - gap < p.y1) area += ox * Math.max(oy, 1);
         }
         let cost = Math.abs(dy) + (flip ? FLIP_ROWS * row : 0);
         for (const o of items) {
           if (o.id === it.id) continue;
-          if (o.x + RING_HALF > x0 && o.x - RING_HALF < x1 && o.y + RING_HALF / 2 > y0 && o.y - RING_HALF / 2 < y1) cost += RING_ROWS * row;
+          if (o.x + RING_HALF > x0 && o.x - RING_HALF < x1 && o.y + RING_HALF / 2 > y0 && o.y - RING_HALF / 2 < y1) cost += RING_FRACTION * step;
         }
         const better =
           best === null ||
           (area === 0 ? best.area !== 0 || cost < best.cost : best.area !== 0 && area < best.area);
         if (better) best = { dy, flip, area, cost };
+        if (before && area === 0 && before.flip === flip && Math.abs(before.dy - dy) < 1e-6) held = { dy, flip, area, cost };
       }
     }
-    const pick = best ?? { dy: 0, flip: false };
+    const pick = held && best && best.area === 0 && held.cost - best.cost <= HOLD_ROWS * row ? held : (best ?? { dy: 0, flip: false });
     out.set(it.id, { dy: pick.dy, flip: pick.flip });
     const x0 = pick.flip ? it.x - it.w : it.x;
     const y0 = it.y + pick.dy - it.h / 2;

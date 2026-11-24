@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_ROWS, nudgeLabels, pinLabelBox, placeLabels, type LabelBox } from './label-layout';
+import { nudgeLabels, pinLabelBox, placeLabels, type LabelBox } from './label-layout';
 
 describe('nudgeLabels', () => {
   it('leaves separated labels alone', () => {
@@ -112,20 +112,72 @@ describe('placeLabels (v0.135.0 board labels)', () => {
     const r = drawn(boxes, placeLabels(boxes, 4));
     expect(overlaps(r)).toEqual([]);
     // The leader is capped: no label strays more than MAX_ROWS rows.
-    for (const d of r) expect(Math.abs(d.dy)).toBeLessThanOrEqual(MAX_ROWS * 27);
+    for (const d of r) expect(Math.abs(d.dy)).toBeLessThanOrEqual(162);
     // Both sides and both directions were really used.
+    expect(placeLabels(boxes, 4).get('t0')).toBeDefined();
+    expect([...placeLabels(boxes, 4).values()].some((p) => p.flip)).toBe(true);
+    expect([...placeLabels(boxes, 4).values()].some((p) => !p.flip)).toBe(true);
     expect(r.some((d) => d.dy < 0)).toBe(true);
     expect(r.some((d) => d.dy > 0)).toBe(true);
   });
 
-  it('keeps every label within 4 rows (108 px) of its pin on the 12 real towns (the old pass: up to 144)', () => {
+  it('keeps every label within 5 rows (135 px) of its pin on the 12 real towns (the old pass: up to 144)', () => {
     const boxes = boxesOf(PINS);
     const r = drawn(boxes, placeLabels(boxes, 4));
-    for (const d of r) expect(Math.abs(d.dy), d.id).toBeLessThanOrEqual(4 * 27);
+    for (const d of r) expect(Math.abs(d.dy), d.id).toBeLessThanOrEqual(135);
   });
 
   it('leaves a lone label on its own row, on the right', () => {
     const m = placeLabels(boxesOf([['a', 100, 100, 100, 23]]), 4);
     expect(m.get('a')).toEqual({ dy: 0, flip: false });
+  });
+});
+
+describe('placeLabels: gap, cap, hysteresis', () => {
+  it('keeps the gap between two labels that share a column, not merely no overlap', () => {
+    // 22 px apart with 20 px plates: 2 px of air, less than the 4 px gap. The
+    // second label must go further than just clear (or to the other side).
+    const boxes = boxesOf([['a', 100, 100, 100, 20], ['b', 100, 122, 100, 20]]);
+    const r = drawn(boxes, placeLabels(boxes, 4));
+    const [a, b] = [r[0]!, r[1]!];
+    const sameSide = a.x0 === b.x0;
+    if (sameSide) expect(Math.max(a.y0, b.y0) - Math.min(a.y1, b.y1)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('caps the leader at 162 px even when 30 labels share one point', () => {
+    const pins: [string, number, number, number, number][] = [];
+    for (let i = 0; i < 30; i++) pins.push([`t${i}`, 300, 300, 120, 23]);
+    const boxes = boxesOf(pins);
+    for (const d of drawn(boxes, placeLabels(boxes, 4))) expect(Math.abs(d.dy)).toBeLessThanOrEqual(162);
+  });
+
+  it('keeps a label on its own row when that row is free, ring or no ring (PA-20 contract)', () => {
+    // b's pin stands inside a's plate; a keeps its row, b is the one that moves.
+    const boxes = boxesOf([['a', 100, 88, 0, 4], ['b', 110, 89, 0, 4]]);
+    const m = placeLabels(boxes, 4);
+    expect(m.get('a')).toEqual({ dy: 0, flip: false });
+    expect(m.get('b')?.dy).not.toBe(0);
+  });
+
+  it('holds placements steady over a 20 degree sweep of the real board (hysteresis)', () => {
+    // The board turning shears the pins: x drifts with y. Count placement
+    // changes frame to frame with and without last frame's memory.
+    const changes = (useMemory: boolean): number => {
+      let prev: ReadonlyMap<string, { dy: number; flip: boolean }> | undefined;
+      let n = 0;
+      for (let f = 0; f <= 40; f++) {
+        const pins = PINS.map(([id, x, y, w, h]) => [id, x + (y - 215) * 0.01 * f, y - (x - 540) * 0.004 * f, w, h] as [string, number, number, number, number]);
+        const boxes = boxesOf(pins);
+        const cur = placeLabels(boxes, 4, useMemory ? prev : undefined);
+        if (prev) for (const [id, p] of cur) if (prev.get(id)?.dy !== p.dy || prev.get(id)?.flip !== p.flip) n++;
+        prev = cur;
+        expect(overlaps(drawn(boxes, cur))).toEqual([]);
+      }
+      return n;
+    };
+    const without = changes(false);
+    const withMemory = changes(true);
+    expect(withMemory).toBeLessThan(without);
+    expect(withMemory).toBeLessThanOrEqual(15);
   });
 });

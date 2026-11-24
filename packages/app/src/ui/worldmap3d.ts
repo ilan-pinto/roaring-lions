@@ -58,7 +58,7 @@ import {
   type RegionStatus,
   type WorldRegion,
 } from '../campaign';
-import { placeLabels, pinLabelBox, type LabelBox } from './label-layout';
+import { placeLabels, pinLabelBox, type LabelBox, type LabelPlacement } from './label-layout';
 // Whether this browser can draw the board at all, probed before the dynamic
 // import -- shared with the scene host behind the menu; see that file.
 import { webgl2Available } from './webgl-probe';
@@ -565,6 +565,8 @@ export function worldMap3d(opts: World3dOptions): World3dHandle {
     if (reachPx === 0) reachPx = 0.875 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
     return reachPx;
   };
+  // Last frame's placement, handed back so a label holds its slot while clear.
+  let lastPlacement: ReadonlyMap<string, LabelPlacement> | undefined;
   const onFrame = (towns: readonly TownPin[], bearingDegrees: number): void => {
     const boxes: LabelBox[] = [];
     for (const t of towns) {
@@ -584,7 +586,8 @@ export function worldMap3d(opts: World3dOptions): World3dHandle {
     // The pin itself (`pin.style.left/top`, set above) never moves; only the
     // label's rendered offset does, via `--dy` (signed: up or down) and the
     // side it stands on (`data-flip`), both on the CSS transform.
-    const placed = placeLabels(boxes, 4);
+    const placed = placeLabels(boxes, 4, lastPlacement);
+    lastPlacement = placed;
     for (const box of boxes) {
       const pin = pinFor.get(box.id);
       if (!pin) continue;
