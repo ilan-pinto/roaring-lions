@@ -42,7 +42,7 @@ export const bumpSubject = (x) => `chore(release): v${x} [skip ci]`;
  *   promoted: string | null,
  *   release: null | { error: string } | { found: boolean, body?: string },
  *   releaseNotes: { exists: boolean, version?: string, raw?: unknown } ,
- *   next: { exists: boolean, doc?: unknown },
+ *   next: { exists: boolean, doc?: unknown, fragments?: string[] },
  *   derived: Record<string, string | null>,
  *   devVersion: string | null,
  *   tip: { subject: string | null, ahead: number | null },
@@ -97,13 +97,16 @@ export function alignReport(f) {
   } else add(`GitHub release v${x}`, true, 'exists; body not compared (no notes file to render)');
 
   const n = f.releaseNotes;
-  const nextOk = f.next.exists && isEmptyNotes(f.next.doc);
+  const fragments = f.next.fragments ?? [];
+  const nextOk = f.next.exists && isEmptyNotes(f.next.doc) && fragments.length === 0;
   const noteName = `data/release-notes/v${x}.json`;
-  const nextDetail = !f.next.exists ? 'next.json is missing on main' : nextOk ? '' : 'next.json is not empty on main';
+  const nextDetail = !f.next.exists ? 'next.json is missing on main' : nextOk ? '' : fragments.length > 0 && f.next.exists && isEmptyNotes(f.next.doc)
+        ? `next.d still has ${fragments.length} fragment${fragments.length === 1 ? '' : 's'} on main (${fragments.join(', ')})`
+        : 'next.json is not empty on main';
   if (!n.exists) add('release notes', false, `${noteName} is missing${nextDetail ? `; ${nextDetail}` : ''}`);
   else if (n.version !== x) add('release notes', false, `${noteName} says version ${n.version ?? '(none)'}, expected ${x}`);
   else if (!nextOk) add('release notes', false, `${noteName} is X, but ${nextDetail}`);
-  else add('release notes', true, `${noteName} is ${x}; next.json is empty`);
+  else add('release notes', true, `${noteName} is ${x}; next.json is empty and next.d has no fragments`);
 
   for (const d of DERIVED) {
     const text = f.derived[d.surface];
@@ -202,7 +205,12 @@ export async function gather(remote, x) {
     release,
     releaseNotes: notesRaw === undefined ? { exists: false }
       : { exists: true, version: /** @type {any} */ (notesRaw).version, raw: notesRaw },
-    next: nextRaw === null ? { exists: false } : { exists: true, doc: parse(nextRaw) },
+    next: {
+      ...(nextRaw === null ? { exists: false } : { exists: true, doc: parse(nextRaw) }),
+      // Q8: the per-PR fragments still on main (the cut deletes them; a leftover means the fold did not happen).
+      fragments: (git(['ls-tree', '--name-only', `${main}:data/release-notes/next.d`]) ?? '')
+        .split('\n').map((n) => n.trim()).filter((n) => n.endsWith('.json')),
+    },
     derived: Object.fromEntries(DERIVED.map((d) => [d.surface, show(main, d.surface)])),
     devVersion: versionOf(dev),
     tip: { subject: git(['log', '-1', '--format=%s', main]), ahead: ahead === null ? null : Number(ahead) },

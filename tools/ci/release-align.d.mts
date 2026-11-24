@@ -10,7 +10,7 @@ export interface Facts {
   promoted: string | null;
   release: null | { error: string } | { found: boolean; body?: string };
   releaseNotes: { exists: boolean; version?: string; raw?: unknown };
-  next: { exists: boolean; doc?: unknown };
+  next: { exists: boolean; doc?: unknown; fragments?: string[] };
   derived: Record<string, string | null>;
   devVersion: string | null;
   tip: { subject: string | null; ahead: number | null };

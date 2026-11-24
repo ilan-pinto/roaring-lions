@@ -13,9 +13,10 @@
 // `main` touches the filesystem. The entries were already held to the schema and the filter gate
 // (tools/validate_release_notes.mjs) by `validate:data` in the `gates` job this job needs.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { foldNotes } from './release-notes-fold.mjs';
 
 /** The directory, relative to the repository root. */
 export const DIR = 'data/release-notes';
@@ -121,6 +122,24 @@ function main(argv) {
     } else {
       console.error(`release-notes: no notes for v${version} (there was no next.json to move); writing an empty ${released}`);
       writeFileSync(released, emptyNotes(version));
+    }
+    const fragDir = join(dir, 'next.d');
+    const names = existsSync(fragDir) ? readdirSync(fragDir).filter((n) => n.endsWith('.json')) : [];
+    if (names.length > 0) {
+      const fragments = names.map((name) => {
+        try {
+          return { name, doc: JSON.parse(readFileSync(join(fragDir, name), 'utf8')) };
+        } catch (e) {
+          throw new Error(`release-notes: ${join(fragDir, name)} is not JSON`, { cause: e });
+        }
+      });
+      const base = JSON.parse(readFileSync(released, 'utf8'));
+      const { units, rules, fixes, duplicates, fromFragments } = foldNotes(base, fragments);
+      writeFileSync(released, `${JSON.stringify({ version, units, rules, fixes }, null, 2)}\n`);
+      for (const n of names) unlinkSync(join(fragDir, n));
+      if (!existsSync(join(fragDir, '.gitkeep'))) writeFileSync(join(fragDir, '.gitkeep'), '');
+      for (const d of duplicates) console.error(`release-notes: dropped a duplicate ${d.section} entry from ${d.from}: ${JSON.stringify(d.entry)}`);
+      console.error(`release-notes: folded ${names.length} fragment${names.length === 1 ? '' : 's'} (${fromFragments} entries) into ${released}`);
     }
     writeFileSync(next, emptyNotes('next'));
     console.error(`release-notes: cut ${released}, wrote an empty ${next}`);

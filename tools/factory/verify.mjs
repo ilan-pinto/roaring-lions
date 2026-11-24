@@ -115,12 +115,15 @@ export function matrixProblems(matrix, io) {
 
 const hasLine = (messages, re) => messages.some((m) => m.split('\n').some((l) => re.test(l)));
 
+// Q8: a PR may write its own fragment instead of touching the hot next.json.
+const FRAGMENT_RE = /^data\/release-notes\/next\.d\/GH-\d+\.json$/;
+
 export function releaseNoteProblem(paths, commitMessages, nextJsonChanged) {
-  if (nextJsonChanged || paths.includes(NEXT_JSON)) return null;
+  if (nextJsonChanged || paths.includes(NEXT_JSON) || paths.some((p) => FRAGMENT_RE.test(p))) return null;
   const hit = paths.find((p) => PLAYER_FACING.some((g) => globMatch(g, p)));
   if (!hit) return null;
   if (hasLine(commitMessages, NOTE_RE)) return null;
-  return `player-facing change (${hit}) but ${NEXT_JSON} is unchanged and no commit has a "Release-notes: none (docs|tests|ci|tooling|flagged-off|never-shipped regression)" line`;
+  return `player-facing change (${hit}) but neither ${NEXT_JSON} nor a data/release-notes/next.d/GH-<issue>.json fragment is changed and no commit has a "Release-notes: none (docs|tests|ci|tooling|flagged-off|never-shipped regression)" line`;
 }
 
 export function falsificationProblem(added, commitMessages) {

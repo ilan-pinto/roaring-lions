@@ -86,6 +86,20 @@ describe('alignReport', () => {
     expect(failed(next)).toEqual(['release notes']);
   });
 
+  it('flips only the notes line for a fragment left in next.d on main (Q8), and not for an empty next.d', () => {
+    const left = aligned();
+    left.next = { exists: true, doc: { version: 'next', units: [], rules: [], fixes: [] }, fragments: ['GH-5.json'] };
+    expect(failed(left)).toEqual(['release notes']);
+    const line = alignReport(left).lines.find((l) => l.surface === 'release notes');
+    expect(line?.detail).toBe('data/release-notes/v0.135.0.json is X, but next.d still has 1 fragment on main (GH-5.json)');
+    const clean = aligned();
+    clean.next = { exists: true, doc: { version: 'next', units: [], rules: [], fixes: [] }, fragments: [] };
+    expect(failed(clean)).toEqual([]);
+    expect(alignReport(clean).lines.find((l) => l.surface === 'release notes')?.detail).toBe(
+      'data/release-notes/v0.135.0.json is 0.135.0; next.json is empty and next.d has no fragments',
+    );
+  });
+
   it('flips only the dev line when dev is behind main', () => {
     const f = aligned();
     f.devVersion = '0.134.2';

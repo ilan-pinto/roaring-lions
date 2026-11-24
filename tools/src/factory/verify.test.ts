@@ -77,6 +77,11 @@ describe('releaseNoteProblem', () => {
     expect(releaseNoteProblem(ui, ['x'], true)).toBeNull();
     expect(releaseNoteProblem(['docs/GDD.md'], ['x'], false)).toBeNull();
   });
+  it('accepts a changed next.d fragment as the release note (Q8), but not another file there', () => {
+    expect(releaseNoteProblem([...ui, 'data/release-notes/next.d/GH-1700.json'], ['x'], false)).toBeNull();
+    expect(releaseNoteProblem([...ui, 'data/release-notes/next.d/.gitkeep'], ['x'], false)).toMatch(/next\.d/);
+    expect(releaseNoteProblem([...ui, 'data/release-notes/next.d/notes.json'], ['x'], false)).not.toBeNull();
+  });
   it('rejects a reason that is not on the list', () => {
     expect(releaseNoteProblem(ui, ['Release-notes: none (because)'], false)).not.toBeNull();
   });

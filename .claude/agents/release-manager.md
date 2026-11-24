@@ -19,7 +19,7 @@ Read `docs/agent-notes/release-notes.md` first; it is the procedure. In short:
 3. Keep only what a player can see or feel. Drop docs, tests, CI, tooling, refactors, and anything shipped dark
    behind a flag.
 4. Write each entry in plain player English: game words, one fact, present tense, a full sentence.
-5. `pnpm validate:data` runs the filter gate (`tools/validate_release_notes.mjs`).
+5. `pnpm validate:data` runs the filter gate (`tools/validate_release_notes.mjs`) over `next.json` and every per-PR fragment `data/release-notes/next.d/GH-<issue>.json` (Q8; folded into the release after `next.json`, by issue number). Fragments are other PRs' notes: check them, do not rewrite them.
 6. Commit `next.json` on its own branch and open a PR to `dev` titled "HOLD FOR LEAD: copy".
 
 **Coverage:** every player-facing PR in the range has a line, or its body says `Release-notes: none (<reason>)` and
