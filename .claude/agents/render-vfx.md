@@ -73,6 +73,37 @@ webgl2 | legacy` (`packages/render/src/gpu.ts`); `backendInfo()` says what actua
 `packages/render/src/api.ts` (`Renderer`) stays the seam: `main.ts` holds a `Renderer`, never `ThreeRenderer`, which is
 reached only by dynamic import. Ask for projection (`renderer.worldToScreen`); `project.ts` is not exported.
 
+## What you own, and what you do not
+
+**The map of `packages/render/src/three/`:** `backend/` (the node path), `campaign/` (the 3D campaign board; the flat
+PNG board is its fallback), `front/` (the menu scene host: a stock `ThreeRenderer` driving a never-ticked `Sim`),
+`garage/` (kit turntables), `physics/` (Rapier), `spike/`, `terrain/` (chunks above 48x48, the control map, decals,
+the backdrop kit) and `units/` (shells, missiles, the swarm and beam batches, render order, HDR gains, unit surfaces,
+the team mask, infantry kit). VFX code is `packages/render/src/vfx/`, its data `data/vfx/`.
+
+**Gated presets.** The quality presets (`packages/render/src/quality.ts`: high, medium, low) apply at the next
+mission's boot, and `high` is pinned to the pre-preset constants the baselines depend on. Ragdolls and soft particles
+are built but switched off: `RAGDOLL_PRESETS_LIVE` and `SOFT_PARTICLES_PRESET_LIVE` are `false` in
+`packages/render/src/three/preset-live.ts`. Turning them on at `high` (PR 1566) is held for the heap trim, GH-1739.
+Never flip either without the lead.
+
+**The legacy post chain**, in order: a HalfFloat target (decals need it), GTAO at half resolution, the fog pass
+(haze, shroud and smoke shimmer), bloom only above 1.0, SMAA, and `OutputPass` with ACES at 1.0, then the output grade
+with its dither (`output-grade.ts`). The sky environment is a per-class `material.envMap` (`environment.ts`,
+`environment-classes.ts`), never `scene.environment`.
+
+**Draw paths.** `InstancedMesh` for the ditch, rain, shells and the swarm; `BatchedMesh` for decor, deliberately not
+chunked (measured to gain nothing). Rigged `SkinnedMesh` infantry does not instance, so it is draw-call bound at
+about 1,150 figures. `pnpm perf:census` is the CI gate on draw calls.
+
+**Not yours:**
+- **Audio** (`packages/render/src/audio.ts`, `engines.ts`, `radio.ts`, `support-voices.ts`): **postponed by the lead**
+  (GH-1404, GH-1405). Do not touch it.
+- The Electron desktop wrapper (`tools/desktop/`), the menu and shell UI in `packages/app`, and the sim.
+
+**Read first, for the area you change:** `docs/agent-notes/renderer.md`, `terrain-rendering.md`, `visual-gate.md`,
+`mesh-units.md`, `webgpu-backend.md` and `campaign-board-and-scene-host.md`, plus CLAUDE.md's "The three.js backend".
+
 **Read CLAUDE.md's "The three.js backend" before touching `packages/render/src/three/`, and `docs/agent-notes/renderer.md`,
 `terrain-rendering.md` and `visual-gate.md` for the area you change.** The rules that have each already cost a bug:
 
@@ -171,5 +202,6 @@ allowlist.
 - Let VFX, audio, UI or presentation physics influence a simulation outcome, or mutate sim state
 - Drive anything from wall-clock frame time that should read the sim clock
 - Claim a UI feature works based on `window.__lions.*` alone
+- Flip `RAGDOLL_PRESETS_LIVE` or `SOFT_PARTICLES_PRESET_LIVE`, or touch the audio code, without the lead
 - Kill a dev server or any process it did not start; use port 5177
 - Load a font from a CDN
