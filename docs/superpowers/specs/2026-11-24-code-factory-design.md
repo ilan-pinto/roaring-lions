@@ -119,7 +119,7 @@ issue comments. Three other stores sit alongside them. The PM's ledger and queue
 ### 3.0 The suggested flow
 
 ```mermaid
-flowchart LR
+flowchart TB
     classDef lead fill:#fde68a,stroke:#b45309,color:#1f2937
     classDef gate fill:#fee2e2,stroke:#b91c1c,color:#1f2937
     classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#1f2937
@@ -177,7 +177,9 @@ flowchart LR
     CI -- "green" --> DEV
     DEV --> S9 --> MAIN
 
-    S1 & S5 & S6 & S7 & CI & S8 -. "events" .-> EV
+    IN -. "events" .-> EV
+    BUILD -. "events" .-> EV
+    SHIP -. "events" .-> EV
     EV --> DASH
     DASH -. "SLO breach" .-> DO
     DASH -. "weekly token report" .-> PO
