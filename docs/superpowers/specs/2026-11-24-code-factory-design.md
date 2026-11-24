@@ -511,13 +511,33 @@ stays the lead's.
 ### 7.1 `devops-engineer`: CI/CD oversight
 
 **Why:** four of the ten pain points (P1, P2, P3, P8) are CI/CD problems. `ci.yml` was the sixth most-edited file this
-month (16 commits), and nobody owns it. The `gates` and `visual` jobs run against 130- and 140-minute timeouts.
+month (16 commits), and nobody owns it. The `gates` and `visual` jobs run against 130- and 140-minute timeouts, and
+nothing notices a run that hangs short of them or never starts.
 
 | Trigger | What it does |
 |---|---|
 | Daily, and on any red `ci` run on `dev` or `main` | Root-causes the red: a flake, a real break, the runner, a cache miss or a quota. It posts the cause on the PR or on the factory board, with the run link and the failing step |
 | An SLO breach from the dashboard (§8.3) | Investigates that SLO: the steward heartbeat, a run near its timeout, the artifact quota, a bimodal scenario |
 | Weekly | A **CI health report**: per-job and per-step p50 and p90 durations, the critical path, the flaky-test list (the same sha with different outcomes), cache hit rates (Playwright, Blender), timeout headroom, Actions minutes, artifact storage |
+
+**No stuck CI.** A stuck run costs more than a red one: it holds a runner and a merge slot, and it reports nothing.
+`job-timeouts.test.ts` (GH-1409) already guarantees that every job has a `timeout-minutes`, so nothing can run to
+GitHub's 6-hour default. It also records the measured worst cases, the slowest of 20 runs on 19 Nov: `gates` 81 min,
+`visual` 93, `visual-backends` 44, `visual-parity` 35, `memory` 23. A timeout only ends a hang at 130 or 140 minutes,
+and it says nothing about runs that never start. The `devops-engineer` owns a **CI watchdog**: a script,
+`tools/factory/ci-watch.ts`, run every 15 minutes by the same cloud scheduled-task mechanism as the fleet supervisor.
+
+| Stuck shape | How it is seen | What happens |
+|---|---|---|
+| **Hung job**: past its measured p90 × 1.3 with no step finishing in 20 min (the 40-minute hang from an unexited harness, CLAUDE.md "Harness scripts must EXIT") | Actions jobs and steps API | it names the step on the PR; **it cancels the run** once it passes its p95 × 1.5 with no step progress, then **re-runs it once** |
+| **Queued, never started**: a run `queued` for more than 15 min | Actions runs API | it reports runner availability and Actions minutes; it never re-queues in a loop |
+| **Never triggered**: a PR whose head has no `ci` run, typically a bot PR opened with `GITHUB_TOKEN` | the PR's check suites | it reports to the steward. It **never** pushes an empty commit or closes and reopens the PR (house rule) |
+| **Required check never reports**: a skipped job that does not report success | branch protection against the check runs | a ticket to fix the workflow (R7) |
+| **Re-run loop**: the same sha re-run 3 or more times | runs API | it stops re-running, opens a flake ticket with the outcomes, and pages the PM |
+| **Cancelled by concurrency** and never re-queued (the `ci-pr-<n>` / `dev-push` groups cancel in progress) | runs API | it reports. A newer run on the same group is the normal case and is ignored |
+
+The cancel and the single re-run are the only write actions any overseer takes on CI, and they need the lead's
+standing permission (§11, question 14). The SLO is in §8.3: **no run in progress past its job's p95 × 1.5**.
 
 **What it proposes, ranked by CI hours saved.** These are starting candidates from what is visible today:
 - **Shard `gates`.** Vitest over about 1,560 files runs in one job. A 3- or 4-way matrix brings the critical path
@@ -683,6 +703,7 @@ value: it is run against last week's PRs and compared with a hand count of three
 | Version alignment | `pnpm release:align` lines that are not aligned (§9.6) | not measured | **0** after each release |
 | CI hours per merged PR | sum of `ci.yml` run minutes ÷ PRs merged (P1) | ~1.5 h+ | trend; the target is set after F3 |
 | CI timeout headroom | the slowest job's p90 ÷ its `timeout-minutes` | `gates` 130, `visual` 140 | **< 85%** |
+| Stuck CI | runs past their job's p95 × 1.5 with no step progress, or queued > 15 min, or a PR head with no `ci` run (§7.1) | not watched | **0**; the watchdog cancels and re-runs once, then pages |
 | Flaky tests | tests with two outcomes on one sha, per week | — | any new one opens a ticket |
 | Review rework rate | PRs with ≥1 fixer round ÷ PRs reviewed | — | report only |
 | Lead queue | open `factory:awaiting-ruling` items (P5) | 13 of 17 at peak | **< 6**, or the daily card goes out early |
@@ -695,6 +716,60 @@ value: it is run against last week's PRs and compared with a hand count of three
 | Release-note rewording | entries the lead changed at promotion ÷ entries | — | report only (wording quality) |
 | Back-merge lag | release published → `main` → `dev` back-merge merged | manual today | **< 2 h** |
 | Parallel speed-up | a slice's wall clock ÷ the sum of its task durations (§6.3) | — | report only |
+
+---
+
+### 8.4 Did each step do its job? Goals, checks and the truth that arrives later
+
+Every station has a **contract** with four parts:
+1. its **goal**, stated so it can be measured;
+2. an **in-station check**, run before the work leaves the station;
+3. a **downstream truth signal**: a later station, or the player, finds out whether the work was really right;
+4. an **escape**: the check passed, but the truth signal says it should not have.
+
+The in-station check proves the work looks right. Only the truth signal proves it was right, and an escape is the
+measure of how good the check is.
+
+| Station | Goal | In-station check | Downstream truth signal | An escape is |
+|---|---|---|---|---|
+| S1 intake | a ticket a builder can act on | the form's required fields, the triage agent | S2 can write a spec without asking | a spec that had to go back for missing facts |
+| S2 design | a plan that survives contact with the code and the budgets | the spec checker (§0, §B, §G present) | the slice's actual touch set, budget readings and estimate | a budget raised after design (P4); a touch set off by more than 30%; an estimate off by more than 2× |
+| S3 ruling | a decision that holds | the lead's answer on the card | nothing reopens it | a ruling reversed within 14 days |
+| S4 build | the acceptance criteria met | the builder's own tests, TDD | S5, S6, CI | — (S4's escapes are counted at S5 and S6) |
+| S5 verify | nothing red reaches CI that a local gate could have caught | `factory:verify` | the CI result on the same sha | CI red on a gate the matrix should have run locally |
+| S6 review | no defect reaches `dev` | the reviewer's verdict | CI, later bugs traced to the PR (`git blame` on the fix), `dev` red | a bug traced to an approved PR within 30 days |
+| S7 train | merged without breakage | one green CI run | `dev` stays green after the merge | `dev` red after a green train |
+| S8 bless | a baseline that is right and stable | three bit-identical runs, the lead's look at the crops | the next PR runs against it | a scenario that flips within 7 days of a bless |
+| S9 release | aligned, with honest notes | `release:align`, the coverage count | the lead's rewording, player feedback | a misaligned surface after release; a shipped change with no line |
+| Overseers | the factory itself improves | their reports | the next week's metric | a proposed saving that did not land |
+
+Every receipt (§8.1) records the in-station result. The collector joins it with the truth signal when that arrives,
+which can be days later, and computes each station's **first-pass yield** and **escape rate**. Both go on the
+dashboard as one row per station.
+
+### 8.5 How each step learns for next time
+
+The repo already has the pattern. `docs/agent-notes/falsification-casebook.md` turned nine checks that could not fail
+into a list of seven shapes that every new check is held against. The factory generalises it to every station:
+
+1. **Every escape gets a short post-mortem**, written by the station's agent as an issue comment: what the check
+   missed, why, and the smallest change that would have caught it. This is blameless and factual.
+2. **The fix goes where the next run will read it.** It changes the station's check where it can be mechanical: a
+   gate-matrix row, a verify rule, a spec-checker heading, a reviewer checklist line, a budget meter. Otherwise it
+   becomes one line in the station's **playbook**, `docs/agent-notes/factory/<station>.md`, which the station's agent
+   reads at start, exactly as agents read the casebook today.
+3. **A mechanical fix beats a playbook line.** Each playbook line carries the escape that caused it and the date. The
+   `factory-auditor` prunes it once a mechanical check covers it, or after 60 days with no repeat. That keeps the
+   playbooks short, and their token cost visible.
+4. **A weekly retro** goes on the factory board, after the usage reset, written by the `factory-auditor` from the
+   receipts. It lists each station's yield and escape rate against last week, the top three escapes, what changed
+   because of them, and whether last week's changes moved the numbers. A change that did not move its number is
+   reverted or rethought, never kept on faith.
+5. **Agent definitions learn too.** When an escape traces to an agent's instructions (as with the three stale agents
+   of §9.5), the fix is an edit to the `.claude/agents/<role>.md`, made through S1 like any other change.
+
+This is the factory's version of the repo's own rule. A green check is evidence about the check until someone has
+watched it go red, and an escape is the moment someone watched it go red in production.
 
 ---
 
@@ -791,7 +866,7 @@ The "today" column is measured from the repo on 24 Nov 2026.
 | **Concept art** | nobody; the rule is "numbers table before any render" | briefs and Meshy prompts are written on the Mac by `blender-art`, which keeps the Mac busy | `concept-artist`: writes the art brief, the numbers table, references and Meshy prompts, using `rts-art-direction` and `levant-terrain`. **The lead approves the numbers** before anything renders | the brief exists and cites the 22-step matching checklist; the lead's typed go | cloud |
 | **Environment art** | skill `levant-terrain`; `blender-art`; backdrop tools | maps' *look* (ground, scatter, backdrop, palette) has no owner apart from the level designer | `environment-artist`: terrain palette, scatter, backdrop layouts, props | `backdrop:test`, `backdrop_lozenge.test.ts`, the terrain gates | cloud for layout; Mac for Blender |
 | **Character and hard-surface art** | `blender-art` | **stale**: 15 references to sprites, PixiJS or `validate:assets` | refresh as `character-artist`: units, vehicles, buildings through the vehicle and infantry pipelines | `validate:meshes`, `mesh_roster.test.ts`, provenance in `ASSET_PROVENANCE.md` / `ATTRIBUTION.md` | Mac |
-| **Technical art** | split between `render-vfx` and `blender-art` | nobody owns "the asset must not tank performance": texture memory budgets per class, pipeline order, team mark | `tech-artist`: pipeline order (rescale → running gear → mark → kit → wreck → damage → encode), budgets, rigs, the art half of shaders. **Reviews every R6 change** | `validate:meshes`, texture budgets, `perf:memory`, gait census | cloud review; Mac for Blender |
+| **Technical art** | split between `render-vfx` and `blender-art`; readability checks exist piecemeal (`cvd.test.ts`, `delta-e2000.ts`, `bad-text-contrast.test.ts`, `map_visibility.ts`, the wetland and height-blend readability tests, the silhouette IoU in `validate:meshes`) | nobody owns the trade between **how well the player can read the battlefield** and what it costs, so readability and budgets are each checked alone, and budgets were found late | `tech-artist`, with a **standing goal: improve visibility at play zoom while holding performance** (§9.7). Owns pipeline order, budgets, rigs, the art half of shaders, and the readability scorecard. **Reviews every R6 change and every R2 change that moves a frame** | the readability scorecard does not regress **and** the cost row does not regress (`perf:census`, `perf:memory`, texture budgets) | cloud review; Mac for Blender |
 | **Animation** | skills `infantry-movement`, `vehicle-movement`; `rig.py` and the motion and gait passes | clips are authored in code, but no agent owns gait, posture and clips | `animator`: clips, gait passes, vehicle motion; never hand-posed | `mesh_gait.test.ts`, `gait-captures` | Mac |
 | **VFX** | `render-vfx`; skill `explosion-physics`; `data/vfx/` | VFX data and renderer code share one agent | split out `vfx-artist`: emitters, munitions, `hdr-gains.ts`, blast specs | `validate:data` (emitter schema), `blast:capture`, palette keys only | cloud; captures on the Mac |
 | **UI/UX** | `render-vfx` (colour only); `docs/design/hud-spec.html`; `ui:shots` | no information-hierarchy or first-time-player owner (GH-1408, GH-1413) | `ux-designer`: HUD and menu hierarchy, mocks, i18n and pseudo-locale, accessibility (CVD, text size, reduced motion) | `validate:ui`, `ui:shots` report, `?pseudo=1` capture, `ui:routes` in CI | cloud |
@@ -930,6 +1005,38 @@ edit a released `v<X.Y.Z>.json`. Steam and desktop build versions join the check
 
 **Model:** Sonnet for the wording; the alignment check is a script. **Station:** cloud.
 
+### 9.7 Technical art's goal: the player sees more, and the frame costs no more
+
+At RTS zoom the product is **readability**: which unit is that, whose is it, is it hurt, is it in cover, where is the
+shot coming from. The `rts-art-direction` skill holds the principles. The tech artist's job is to raise that read
+**without** spending frame time, draw calls or memory the game does not have. The R1 measurement already reads 21.8
+to 23.2 ms submit p95 at 300 units against 16.7 ms (`docs/PERFORMANCE.md`), so there is no headroom to buy readability
+with.
+
+**The readability scorecard** (`pnpm readability`, new, report-first) is measured on fixed scenes at play zoom on
+SwiftShader in CI. It reuses the checks the repo already has:
+
+| Read | Measure | Existing piece |
+|---|---|---|
+| Unit against ground | the luminance and ΔE2000 contrast of each unit's silhouette against the ground under it, per theme (arid, green, wetland, dusk) | `delta-e2000.ts`, the wetland and height-blend readability tests |
+| Team at a glance | ΔE between team colours in all four team-colour variants, CVD-simulated | `cvd.ts`, `support-rings-cvd.test.ts`, `wounded_ring_cvd.test.ts` |
+| Type by silhouette | the IoU of each unit's silhouette against every other unit's | `validate:meshes` (`IOU_LIMIT`) |
+| State | whether the wounded, suppressed, in-cover and selected states stay separable from each other | the ring and icon tests |
+| Text and HUD | the contrast of every HUD text pair, including increased contrast | `bad-text-contrast.test.ts`, `prefers-contrast.test.ts` |
+| What can be seen | the fog, haze and shroud visibility of the map | `map_visibility.ts` |
+
+**The cost row** is read beside it on the same scenes: draw calls (`perf:census`, already a CI gate at 12.348 ±5% a
+living unit), triangles, texture MiB per class (the `validate:meshes` ratchet), and the JS heap (`perf:memory`).
+
+**The rule is a Pareto gate.** A change may improve any readability column, and it must regress none of them and
+none of the cost columns. A trade, more readable but more expensive, is a ruling for the lead with both numbers on
+one card (S3). The tech artist keeps a ranked "readability gaps" list from the skill's art gaps and the scorecard's
+worst rows, and proposes the next improvement from the top of it. Each proposal states its expected read gain and
+its cost estimate before any work starts.
+
+Its falsification ships with it: desaturate one team colour in a scratch branch and show the team-at-a-glance column
+drop; double one unit's triangles and show the cost row rise.
+
 ---
 
 ## 10. Roll-out: each phase is one PR into `dev`, and each is useful alone
@@ -944,13 +1051,15 @@ edit a released `v<X.Y.Z>.json`. Steam and desktop build versions join the check
 | F5 | spec §B/§G headings in the writing-plans template, the spec checker, the budget meters runnable as one `pnpm budgets` | P4 | 1 day |
 | F6 | the pacing governor (`tools/factory/pace.ts`) | P7 | 0.5 day |
 | F7 | **parallel build**: touch sets in the plan template, the scheduler (`tools/factory/schedule.ts`: conflict graph, `lock:*` labels, WIP cap), ephemeral builder sessions, release-notes fragments (a schema change) | P6, wall clock | 2–3 days |
-| F8 | **the three overseers**: `.claude/agents/devops-engineer.md`, `.claude/agents/factory-auditor.md` and `fleet-supervisor` (`tools/factory/fleet.ts` plus its cloud scheduled task, replacing the PM's keepalive and idle-worker loops), the first CI health and token reports, and the ownership table of §7.4 | P1, P2, P7 | 1 day, then one report each a week |
+| F8 | **the three overseers** (with the `devops-engineer`'s CI watchdog, `tools/factory/ci-watch.ts`): `.claude/agents/devops-engineer.md`, `.claude/agents/factory-auditor.md` and `fleet-supervisor` (`tools/factory/fleet.ts` plus its cloud scheduled task, replacing the PM's keepalive and idle-worker loops), the first CI health and token reports, and the ownership table of §7.4 | P1, P2, P7 | 1 day, then one report each a week |
 | F9 | **observability**: the receipt schema, the collector, the dashboard artifact, the SLO alerts, the board issue | §8 | 1.5–2 days |
 | F10 | **studio wave 0**: refresh `render-vfx`, `blender-art` and `content-validator`; the agent-file check (a named `pnpm` script must exist) with its falsification | stale agents | 0.5–1 day |
 | F11 | **studio wave 1**: `backend-engineer`, `audio-designer`, `tech-artist`, `ux-designer`, `qa-engineer`, the `producer` skill; the issue form's "lead discipline" and "crew" fields; the unit and mission crew templates | §9 gaps | 2 days |
 | F12 | **studio wave 2**: the eight roles of §9.5's wave 2, each only if wave 1's receipts show agents pay | §9 gaps | 2 days |
 | F13 | **release management**: `.claude/agents/release-manager.md`, `pnpm release:align` with its falsification, the promotion readiness checklist; and **release notes per PR**: the `next.d/` fragment schema, the verify check (with its falsification), the fold in `promotion-pr.yml` and in the release step, the steward's back-merge on the release event, the coverage metric | S9 | 1–1.5 days |
 | F14 | **studio wave 3, after launch**: `community-manager` and `liveops-analyst` | deferred by the lead, 24 Nov | 1 day, when launch is dated |
+| F15 | **the learning loop**: station contracts in the receipt schema, the escape join in the collector, the per-station playbooks under `docs/agent-notes/factory/`, the weekly retro | §8.4–§8.5 | 1.5 days |
+| F16 | **the readability scorecard** (`pnpm readability`, report-first, then gated) and the tech artist's Pareto rule | §9.7 | 2 days |
 
 The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8 → F1 → F3 → F7 → F4 → F5 → F6**.
 - F2 needs almost no code and removes the largest idle time at once.
@@ -996,6 +1105,13 @@ The recommended order is **F0 → F2 → F9 (receipts and collector only) → F8
     and preferences), so cloud sessions can load it? *Default: yes; the lead reviews the text before it lands.*
 13. **Phase locks (§9.4).** Should feature lock and string freeze become labels the train enforces before the Steam
     demo (GH-1418)? *Default: yes, dated by the lead.*
+14. **The CI watchdog (§7.1).** May the `devops-engineer`'s watchdog cancel a run that is past its p95 × 1.5 with no
+    step progress, and re-run it once? *Default: yes, once per sha; never an empty commit and never a close-and-reopen.*
+15. **The readability gate (§9.7).** Should a change that improves readability but costs frame time, draw calls or
+    memory always come to the lead as a trade, with the scorecard report-only for its first two weeks? *Default: yes.*
+16. **Escapes and playbooks (§8.5).** May station agents write post-mortems on escapes and append playbook lines
+    under `docs/agent-notes/factory/`, pruned by the `factory-auditor`? *Default: yes; a mechanical check always beats
+    a playbook line.*
 
 ---
 
