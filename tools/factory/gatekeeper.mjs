@@ -1,9 +1,12 @@
 // The code factory's gatekeeper (docs/superpowers/specs/2026-11-24-code-factory-design.md, §0.1 step 2).
 //
 // The steward signals approval with the label `factory:approved`. This module decides, for one pull_request_target
-// event, whether to turn GitHub's native auto-merge ON for that PR, turn it OFF, or do nothing, and (run as a script)
-// does it as the GitHub App `lions-gatekeeper`. GitHub itself merges once the dev ruleset's required checks pass.
-// It FAILS CLOSED: every doubt is a reason not to enable, and `decide` is pure so every refusal is a test.
+// event, whether to MERGE that PR now (squash, the reviewed head sha), switch off any auto-merge, or do nothing, and
+// (run as a script) does it as the GitHub App `lions-gatekeeper`. It merges only when the PR's CI has FINISHED and is
+// fully green (`checksVerdict`): GitHub's auto-merge waits only for the REQUIRED checks, and this workflow cannot wait
+// (check_suite and workflow_run trigger only from main), so a PR with CI still running or red is refused and unlabelled,
+// and the steward labels it again once CI is green. It FAILS CLOSED: every doubt is a reason not to merge, and `decide`
+// is pure (the verdict is an input) so every refusal is a test.
 //
 //   node tools/factory/gatekeeper.mjs                          # the workflow: reads the event, acts as the app
 //   node tools/factory/gatekeeper.mjs --dry-run <payload.json> # print the decision, call nothing
@@ -20,9 +23,14 @@ export const BLOCKING_LABELS = ['factory:awaiting-ruling', 'factory:blocked', 'p
 export const FILE_CAP = 3000;
 export const MARK_ENABLED = '<!-- factory-gatekeeper:enabled -->';
 export const MARK_DISABLED = '<!-- factory-gatekeeper:disabled -->';
+export const SIM_GUARD = 'sim-guard:approved';
+const SIM_PREFIX = 'packages/sim/';
+// Runs that must be present and succeed; the macos and windows determinism legs must be present and may be skipped.
+const REQUIRED_RUNS = ['gates', 'memory', 'visual', 'determinism (ubuntu-latest)'];
+const SKIPPABLE_RUNS = ['determinism (macos-latest)', 'determinism (windows-latest)'];
+const GREEN = ['success', 'skipped', 'neutral'];
 const PROTECTED_PATHS = ['.github/factory-labels.json', 'tools/factory/gatekeeper.mjs', 'data/arena/results.json'];
 const PROTECTED_PREFIXES = ['.github/workflows/'];
-const NOT_ALLOWED_MESSAGE = 'Settings -> General -> Allow auto-merge must be on';
 
 /**
  * @typedef {{ number: number, title: string, body?: string|null, state: string, draft: boolean, baseRef: string,
@@ -48,17 +56,43 @@ function exclusionsOf(pr, files) {
   } else {
     const hit = files.find((f) => PROTECTED_PATHS.includes(f) || PROTECTED_PREFIXES.some((p) => f.startsWith(p)));
     if (hit) why.push(`The PR changes ${hit}, which only the lead merges.`);
+    const sim = files.find((f) => f.startsWith(SIM_PREFIX));
+    if (sim && !pr.labels.includes(SIM_GUARD)) why.push(`The PR changes ${sim} (the sim) and has no ${SIM_GUARD} label, so it needs an explicit sim-guard review.`);
   }
   return why;
+}
+
+/**
+ * Is the PR's CI finished and fully green? Each element is `{ name, status, conclusion }` (a check run, or a commit
+ * status mapped to that shape). An empty list is NOT ok: it must not pass vacuously.
+ * @param {{ name: string, status: string, conclusion: string|null }[]} runs
+ * @returns {{ ok: boolean, reasons: string[] }}
+ */
+export function checksVerdict(runs) {
+  const reasons = [];
+  if (runs.length === 0) reasons.push('There are no check runs on the head commit yet.');
+  for (const r of runs) {
+    if (r.status !== 'completed') reasons.push(`${r.name} is still running.`);
+    else if (!GREEN.includes(r.conclusion ?? '')) reasons.push(`${r.name} ${r.conclusion === 'failure' ? 'failed' : `ended as ${r.conclusion}`}.`);
+  }
+  for (const name of [...REQUIRED_RUNS, ...SKIPPABLE_RUNS]) {
+    const mine = runs.filter((r) => r.name === name);
+    if (mine.length === 0) reasons.push(`${name} is missing.`);
+    else if (REQUIRED_RUNS.includes(name) && mine.every((r) => r.status === 'completed') && !mine.some((r) => r.conclusion === 'success') && mine.every((r) => GREEN.includes(r.conclusion ?? ''))) {
+      reasons.push(`${name} did not succeed (${mine.map((r) => r.conclusion).join(', ')}).`);
+    }
+  }
+  return { ok: reasons.length === 0, reasons };
 }
 
 /**
  * @param {{ action: string, label?: string }} event the pull_request_target action and, for labeled/unlabeled, the label
  * @param {Pr} pr
  * @param {string[]|null} files every changed path, or null when unknown
- * @returns {{ action: 'enable'|'disable'|'none', reasons: string[], unlabel: boolean }}
+ * @param {{ ok: boolean, reasons: string[] }} verdict `checksVerdict` of the head commit's check runs
+ * @returns {{ action: 'merge'|'disable'|'none', reasons: string[], unlabel: boolean }}
  */
-export function decide(event, pr, files) {
+export function decide(event, pr, files, verdict) {
   const labelNow = event.action === 'labeled' && event.label === APPROVED;
   const approved = pr.labels.includes(APPROVED) || labelNow;
   if (event.action === 'unlabeled' && event.label === APPROVED) {
@@ -73,7 +107,8 @@ export function decide(event, pr, files) {
   }
   const why = exclusionsOf(pr, files);
   if (why.length > 0) return { action: 'disable', reasons: why, unlabel: labelNow };
-  return { action: 'enable', reasons: ['The PR is approved and no exclusion applies.'], unlabel: false };
+  if (!verdict.ok) return { action: 'none', reasons: verdict.reasons, unlabel: true };
+  return { action: 'merge', reasons: ['The PR is approved, no exclusion applies and CI is finished and green.'], unlabel: false };
 }
 
 const noHash = (s) => s.replace(/#\d+/g, '').replace(/\s+/g, ' ').trim();
@@ -165,13 +200,34 @@ async function comment(repo, number, token, mark, text) {
   await api('POST', `/repos/${repo}/issues/${number}/comments`, token, { body: `${mark}\n${text}` });
 }
 
+/** The head commit's check runs (every page) plus its commit statuses, in the one `{ name, status, conclusion }` shape. */
+async function checkRunsOf(repo, sha, token) {
+  const out = [];
+  for (let page = 1; page <= 30; page++) {
+    const res = await api('GET', `/repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`, token);
+    for (const r of res.check_runs) out.push({ name: r.name, status: r.status, conclusion: r.conclusion });
+    if (res.check_runs.length < 100) break;
+  }
+  const st = await api('GET', `/repos/${repo}/commits/${sha}/status`, token);
+  for (const s of st.statuses ?? []) {
+    out.push({ name: s.context, status: s.state === 'pending' ? 'in_progress' : 'completed', conclusion: s.state === 'success' ? 'success' : s.state === 'pending' ? null : 'failure' });
+  }
+  return out;
+}
+
+async function unlabel(repo, number, token) {
+  try { await api('DELETE', `/repos/${repo}/issues/${number}/labels/${encodeURIComponent(APPROVED)}`, token); } catch { /* already gone */ }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const dry = args.indexOf('--dry-run');
   if (dry >= 0) {
     const payload = JSON.parse(readFileSync(args[dry + 1], 'utf8'));
     const repo = payload.repository?.full_name ?? 'owner/repo';
-    const d = decide({ action: payload.action, label: payload.label?.name }, prOf(payload.pull_request, repo), payload.files ?? null);
+    // A dry-run payload may carry `checks` (check runs as the API returns them); without it the verdict is "none yet".
+    const verdict = checksVerdict(payload.checks ?? []);
+    const d = decide({ action: payload.action, label: payload.label?.name }, prOf(payload.pull_request, repo), payload.files ?? null, verdict);
     console.log(JSON.stringify(d, null, 2));
     return;
   }
@@ -186,43 +242,36 @@ async function main() {
   // Read the live PR, not the payload's snapshot: a title or label may have changed since the event fired.
   const pr = prOf(await api('GET', `/repos/${repo}/pulls/${number}`, GITHUB_TOKEN), repo);
   const files = await filesOf(repo, number, GITHUB_TOKEN, pr.changedFiles);
-  const d = decide({ action: payload.action, label: payload.label?.name }, pr, files);
+  // Check runs of the PR's head sha. (This run's own check sits on the base branch's commit under pull_request_target,
+  // so it is never in this list.) Fail closed: no head sha, no runs.
+  const runs = pr.headSha ? await checkRunsOf(repo, pr.headSha, GITHUB_TOKEN) : [];
+  const d = decide({ action: payload.action, label: payload.label?.name }, pr, files, checksVerdict(runs));
   console.log(`PR ${number}: ${d.action}${d.unlabel ? ' + unlabel' : ''}: ${d.reasons.join(' ')}`);
-  if (d.action === 'none') return;
+  if (d.action === 'none' && !d.unlabel) return;
   const token = await mintAppToken(repo, STEWARD_APP_ID, STEWARD_APP_PRIVATE_KEY.replace(/\\n/g, '\n'));
-  if (d.action === 'disable') {
-    await graphql(token, 'mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}', { id: pr.nodeId });
-    if (d.unlabel) {
-      try { await api('DELETE', `/repos/${repo}/issues/${number}/labels/${encodeURIComponent(APPROVED)}`, token); } catch { /* already gone */ }
+  if (d.action !== 'merge') {
+    // If anything had armed auto-merge before, switch it off too (harmless when it was never on).
+    if (d.action === 'disable') {
+      await graphql(token, 'mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}', { id: pr.nodeId });
     }
-    await comment(repo, number, token, MARK_DISABLED, `Auto-merge is off. ${d.reasons.join(' ')}${d.unlabel ? ' The factory:approved label was removed.' : ''}`);
+    if (d.unlabel) await unlabel(repo, number, token);
+    const tail = d.action === 'none'
+      ? ' The factory:approved label was removed: the steward labels the PR again once CI is finished and green.'
+      : d.unlabel ? ' The factory:approved label was removed.' : '';
+    await comment(repo, number, token, MARK_DISABLED, `Not merged. ${d.reasons.join(' ')}${tail}`);
     return;
   }
-  const input = { pullRequestId: pr.nodeId, commitHeadline: commitHeadline(pr), commitBody: commitBody(pr) };
-  const on = await graphql(token,
-    'mutation($id:ID!,$h:String!,$b:String!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH,commitHeadline:$h,commitBody:$b}){clientMutationId}}',
-    { id: input.pullRequestId, h: input.commitHeadline, b: input.commitBody });
-  const msg = (on.errors ?? []).map((e) => e.message).join(' ');
-  if (/auto.?merge is not allowed/i.test(msg)) {
-    console.log(NOT_ALLOWED_MESSAGE);
-    await comment(repo, number, token, MARK_DISABLED, `Auto-merge could not be turned on: ${NOT_ALLOWED_MESSAGE}.`);
+  // CI is finished and green: merge the exact commit that was reviewed, now. No auto-merge, which waits only for the
+  // required checks.
+  const m = await graphql(token,
+    'mutation($id:ID!,$h:String!,$b:String!,$sha:GitObjectID!){mergePullRequest(input:{pullRequestId:$id,mergeMethod:SQUASH,commitHeadline:$h,commitBody:$b,expectedHeadOid:$sha}){clientMutationId}}',
+    { id: pr.nodeId, h: commitHeadline(pr), b: commitBody(pr), sha: pr.headSha });
+  if (m.errors?.length) {
+    // A ruleset, a new push or anything else GitHub refuses: say so and do no more.
+    await comment(repo, number, token, MARK_DISABLED, `GitHub refused the merge: ${m.errors.map((e) => e.message).join(' ')}`);
     return;
   }
-  if (/clean status/i.test(msg) && pr.headSha) {
-    // Every required check already passed, so there is nothing to wait for: merge the exact commit that was reviewed.
-    const m = await graphql(token,
-      'mutation($id:ID!,$h:String!,$b:String!,$sha:GitObjectID!){mergePullRequest(input:{pullRequestId:$id,mergeMethod:SQUASH,commitHeadline:$h,commitBody:$b,expectedHeadOid:$sha}){clientMutationId}}',
-      { id: input.pullRequestId, h: input.commitHeadline, b: input.commitBody, sha: pr.headSha });
-    if (m.errors?.length) throw new Error(`merge refused: ${m.errors.map((e) => e.message).join(' ')}`);
-    await comment(repo, number, token, MARK_ENABLED, 'The required checks had already passed, so the gatekeeper squash-merged this PR.');
-    return;
-  }
-  if (msg) {
-    await api('DELETE', `/repos/${repo}/issues/${number}/labels/${encodeURIComponent(APPROVED)}`, token).catch(() => {});
-    await comment(repo, number, token, MARK_DISABLED, `Auto-merge was refused by GitHub, so the factory:approved label was removed: ${msg}`);
-    return;
-  }
-  await comment(repo, number, token, MARK_ENABLED, 'Auto-merge is on: GitHub squash-merges this PR when the required checks pass.');
+  await comment(repo, number, token, MARK_ENABLED, 'CI is finished and green, so the gatekeeper squash-merged this PR.');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

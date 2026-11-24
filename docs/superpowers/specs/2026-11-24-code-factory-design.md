@@ -74,18 +74,29 @@ most of the listed pain for about a quarter of that, so the order above front-lo
 
 #### Step 2: merge on green (lions-gatekeeper)
 
-The steward approves with the label `factory:approved` (GitHub forbids approving your own PR, and agents act as the lead).
-`.github/workflows/factory-gatekeeper.yml` then runs on `pull_request_target` for PRs into `dev`, so it always uses the
-workflow file as it is on `dev`: a PR cannot edit the gatekeeper to merge itself, and the job checks out the base ref only
-and never runs the PR's code. `tools/factory/gatekeeper.mjs` reads the live PR and its changed files, and `decide` returns
-`enable`, `disable` or `none`. It enables GitHub's native auto-merge (squash, headline `<title> (PR <n>)`) as the GitHub App
-`lions-gatekeeper`; GitHub merges when the `dev` ruleset's checks pass, the merge is attributed to the app, and CI on `dev`
-still runs because it is not a `GITHUB_TOKEN` merge. It fails closed: no enable for a draft, a fork, a bot author, a HOLD FOR
-LEAD, NEXT RELEASE or PARKED title, a blocking label, a head of `main` or `visual-bless/`, more than 3000 files, or a change
-under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs` or `data/arena/results.json`. New
-commits, a draft conversion, an unlabel or a newly applicable exclusion turn auto-merge off (new commits and a draft also
-remove the label). If the checks have already passed, GitHub refuses auto-merge on a clean PR, so the gatekeeper squash-merges
-the exact reviewed commit instead.
+The steward approves with the label `factory:approved` (GitHub forbids approving your own PR, and agents act as the lead),
+**after CI has finished and is fully green**: the gatekeeper cannot wait for CI, because `check_suite` and `workflow_run`
+trigger only from the default branch, and GitHub's auto-merge waits only for the `dev` ruleset's REQUIRED checks (`gates` and
+the three `determinism` legs), so a red `memory` or `visual` would still merge. So `.github/workflows/factory-gatekeeper.yml`
+runs on `pull_request_target` for PRs into `dev` (always the workflow as it is on `dev`: a PR cannot edit the gatekeeper to
+merge itself), and `tools/factory/gatekeeper.mjs` reads the live PR, its changed files and the check runs and commit statuses
+of its head sha. `checksVerdict` is ok only when there is at least one run, every run is `completed` with a conclusion of
+`success`, `skipped` or `neutral`, and `gates`, `memory`, `visual` and `determinism (ubuntu-latest)` are present and
+`success` (the macos and windows determinism legs must be present, and may be `skipped`). With an ok verdict and no
+exclusion the gatekeeper squash-merges NOW, as the GitHub App `lions-gatekeeper`, the exact reviewed head sha
+(`expectedHeadOid`), headline `<title> (PR <n>)`; auto-merge is no longer used (a merge GitHub refuses is commented and
+nothing more). With a not-ok verdict it comments the reasons ("visual is still running", "memory failed", "visual is
+missing") and removes `factory:approved`; the steward labels again once CI is green. It fails closed: no merge for a draft, a
+fork, a bot author, a HOLD FOR LEAD, NEXT RELEASE or PARKED title, a blocking label, a head of `main` or `visual-bless/`, more
+than 3000 files, or a change under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs` or
+`data/arena/results.json`. **Any change under `packages/sim/` is excluded unless the PR also carries `sim-guard:approved`**
+(sim-guard reviewed it: invariants, determinism, golden hash). New commits, a draft conversion, an unlabel or a newly
+applicable exclusion switch off any auto-merge that had been armed (new commits and a draft also remove the label).
+
+The app key is confined: `STEWARD_APP_PRIVATE_KEY` appears in exactly one job, which checks out the base branch only
+(`persist-credentials: false`, no `ref:`) and runs no `pnpm`, `npm` or `npx`; `gatekeeper-workflow.test.ts` pins this.
+
+Recommendation to the lead: also add `memory` to the `dev` ruleset's required checks, as a second lock behind the gatekeeper.
 
 The lead's two settings: the repository variable `STEWARD_APP_ID` with the secret `STEWARD_APP_PRIVATE_KEY` (the app's PEM;
 both empty means "gatekeeper not configured: no action"), and Settings → General → "Allow auto-merge". The app needs

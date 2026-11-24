@@ -11,6 +11,7 @@
     { "name": "factory:verifying", "color": "5319e7", "description": "Factory S5: local gates by path are running" },
     { "name": "factory:in-review", "color": "006b75", "description": "Factory S6: a fresh reviewer is reading the delta" },
     { "name": "factory:approved", "color": "2ea44f", "description": "Factory S6: approved; the steward merges on green unless an exclusion applies" },
+    { "name": "sim-guard:approved", "color": "e99695", "description": "sim-guard reviewed this sim change (invariants, determinism, golden hash)" },
     { "name": "factory:on-train", "color": "0052cc", "description": "Factory S7: riding a declared-stack merge train" },
     { "name": "factory:blocked", "color": "b60205", "description": "Factory: blocked; a comment names the blocker" },
     { "name": "risk:R0-docs", "color": "ededed", "description": "Risk class R0: docs, locales, release notes" },
