@@ -39,7 +39,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 8 | Release notes (S9) | **Per-PR fragments plus the verify check, switched on after the current promotion (PR 1747) lands.** One supervised promotion compares the fold with a hand draft | same |
 | 9 | Overseers (§7) | **`fleet-supervisor` now, hourly, obeying the pace hold; `devops-engineer` weekly CI report; `factory-auditor` deferred** until receipts and a usage source exist | same |
 | 10 | Dashboard (§8.2) | **Use and improve the lead's existing plan page** (the execution-plan artifact the PM rebuilds daily), not a new page. It already carries an executive board, the weekly usage reading and token tables by lane, so the factory gets **a "Code factory" section added to the PM's daily rebuild**: the five GitHub-derived metrics first (green-to-merge wait, CI hours per merged PR, the lead's ruling queue, main red share, stuck runs), then the rest as each gets a baseline. An edit made outside the rebuild would be overwritten the next morning. GitHub stays the source of truth. The page is shared by link, so it carries no secrets | a daily board-issue comment first |
-| 11 | Studio roster (§9) | **Refresh `render-vfx`, `blender-art`, `content-validator` and `playtest`, add the agent-file check, and add only `backend-engineer` and `release-manager`.** The rest wait for receipts | same |
+| 11 | Studio roster (§9) | **Refresh `render-vfx`, `blender-art`, `content-validator` and `playtest`, add the agent-file check, and add `backend-engineer`, `release-manager` and `tech-artist`.** The rest wait for receipts. *`tech-artist` added by the lead on 24 Nov, after re-anchoring it on realism and the wow (§9.7); it starts with the hero-moment list and captures* | refresh plus `backend-engineer` and `release-manager` |
 | 12 | Producer skill | **Commit it after the lead's review, scrubbed as public text**: no session or artifact ids, budgets or personal preferences, and short | same |
 | 13 | Phase locks (§9.4) | **Deferred until the Steam demo (GH-1418) has a date** | same |
 | 14 | CI watchdog (§7.1) | **A scheduled GitHub Action (no tokens), never a cloud session.** It cancels after 20–30 min with no step finishing and re-runs failed jobs once. **Never on `main`**, whose run carries the release step | same |
@@ -55,7 +55,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | P0 | **Prerequisites**: verify the steward's credential; require checks on `dev`; the PM's daily usage post | Q17, Q18 |
 | 1 | `factory:*` labels, issue form, PR template; the queue moves to labels | Q4 (F0) |
 | 2 | The event-driven steward with the fail-closed exclusion list, plus the heartbeat | Q2 (F2) |
-| 3 | Refresh the four stale agents; the agent-file check (with its falsification); add `backend-engineer` and `release-manager`; `pnpm release:align` | Q11 (F10, part of F11 and F13) |
+| 3 | Refresh the four stale agents; the agent-file check (with its falsification); add `backend-engineer`, `release-manager` and `tech-artist` (its first output: the ranked hero-moment list and the first wow captures); `pnpm release:align` | Q11 (F10, part of F11 and F13) |
 | 4 | `fleet-supervisor` hourly; the `devops-engineer` weekly report; the CI watchdog as a GitHub Action, never on `main` | Q9, Q14 (part of F8) |
 | 5 | Factory metrics on the lead's existing plan page, starting with the five GitHub-derived ones | Q10 (part of F9) |
 | 6 | Release-note fragments and the verify check, after PR 1747 lands, with one supervised fold | Q8 (rest of F13) |
@@ -65,7 +65,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 10 | Parallel builders, 4, auto-lowered | Q7 (F7) |
 | 11 | The learning loop: comment post-mortems, capped playbooks | Q16 (F15) |
 | 12 | The realism checks (sourced from the domain skills), the hero-moment captures and wow review, and the readability scorecard as a guard rail, report-only until calibrated | Q15 (F16) |
-| — | **Deferred**: `factory-auditor`; the other wave 1 roles (`audio-designer`, `tech-artist`, `ux-designer`, `qa-engineer`); wave 2; wave 3 (publishing, LiveOps); phase locks | Q9, Q11, Q13 |
+| — | **Deferred**: `factory-auditor`; the other wave 1 roles (`audio-designer`, `ux-designer`, `qa-engineer`); wave 2; wave 3 (publishing, LiveOps); phase locks | Q9, Q11, Q13 |
 | any time | The scrubbed producer skill, after the lead's review | Q12 |
 
 Fable's scope warning stands: the full roll-out is roughly 22 to 27 agent-days during a usage hold. Steps 1 to 6 fix
