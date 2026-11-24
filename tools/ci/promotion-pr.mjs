@@ -15,6 +15,13 @@
 // Prints GITHUB_OUTPUT lines on stdout: `action=` create | update | none | empty | foreign, `number=` (update/none/
 // foreign) and `title=`. stderr carries the human summary.
 //
+// Production deploy steps (the lead's ruling of 23 Nov 2026, GH-1680): `data/release/deploy-steps.json` on dev lists the
+// steps a person must do in production around the promotion (a D1 migration, then a flag), which no workflow does. Each
+// renders as an unchecked box at the very TOP of the body, above the summary, the CI lines, the notes line and the
+// changelog, so it cannot be missed. A missing file or an empty list renders nothing; a file that does not parse renders a
+// warning in the same place, never silence. Removing a step: once it has been done in production, the lead or the steward
+// deletes its entry in the next dev PR after that promotion (docs/agent-notes/main-green.md, "Production deploy steps").
+//
 // The pure half (everything exported) is tested on literal fixtures in tools/src/ci/promotion-pr.test.ts; only `main`
 // touches git and the filesystem.
 //
@@ -295,6 +302,50 @@ function notesState(raw, shipped) {
   return line;
 }
 
+/** The pending production deploy steps (the lead's ruling of 23 Nov 2026), as they stand on dev. */
+export const DEPLOY_STEPS_PATH = 'data/release/deploy-steps.json';
+
+/** The heading of the deploy steps section. */
+export const DEPLOY_STEPS_HEADING = '**Deploy steps, do these first:**';
+
+/**
+ * The deploy steps section, the first thing in the body: the heading, then one `- [ ] **GH-NNN:** <text>` line per step,
+ * in file order. Null (nothing renders) when the file is not on dev or its `steps` list is empty. A file that does not
+ * parse, or holds something other than a `steps` list of `{ issue, text }` strings, renders a WARNING in the same place:
+ * a pending production step must never be dropped silently. Every text goes through `neutralise`, as a subject does.
+ *
+ * @param {string | null} raw deploy-steps.json's text on dev, or null when the file is not there
+ * @returns {string | null}
+ */
+export function deployStepsSection(raw) {
+  if (raw === null) return null;
+  const warn = (/** @type {string} */ why) =>
+    `**Deploy steps: WARNING.** \`${DEPLOY_STEPS_PATH}\` on \`dev\` ${why}: read it by hand before merging, a pending ` +
+    'production step may be in it, and fix it on `dev`.';
+  /** @type {unknown} */
+  let doc;
+  try {
+    doc = JSON.parse(raw);
+  } catch {
+    return warn('is not valid JSON');
+  }
+  const steps = typeof doc === 'object' && doc !== null ? /** @type {Record<string, unknown>} */ (doc).steps : undefined;
+  if (!Array.isArray(steps)) return warn('has no `steps` list');
+  if (steps.length === 0) return null;
+  const lines = [DEPLOY_STEPS_HEADING, ''];
+  let bad = 0;
+  for (const st of steps) {
+    const rec = typeof st === 'object' && st !== null ? /** @type {Record<string, unknown>} */ (st) : {};
+    if (typeof rec.issue !== 'string' || typeof rec.text !== 'string' || !rec.issue.trim() || !rec.text.trim()) {
+      bad += 1;
+      continue;
+    }
+    lines.push(`- [ ] **${neutralise(rec.issue.trim())}:** ${neutralise(rec.text.replace(/\s+/g, ' ').trim())}`);
+  }
+  if (bad > 0) lines.push('', warn(`holds ${bad} step${bad === 1 ? '' : 's'} with no \`issue\` or \`text\``));
+  return lines.join('\n');
+}
+
 /**
  * The PR title. It depends only on the content, never on a date, so an unchanged dev writes an unchanged title.
  *
@@ -312,16 +363,18 @@ export function titleOf(entries) {
 /**
  * The PR body. Deterministic in its inputs (no clock), which is what lets "already current" be a string comparison.
  * `notes` is notesLine's output; the CLI always passes it, and a caller that leaves it out gets the body without it.
+ * `deploy` is deployStepsSection's output, and it is the FIRST thing in the body when there is one.
  *
  * @param {{ entries: readonly Entry[], headSha: string, baseSha: string, ci: { tip?: Run | null, latest?: Run | null, main?: Run | null } | null,
- *           compareUrl?: string | null, notes?: string | null, limit?: number }} input
+ *           compareUrl?: string | null, notes?: string | null, deploy?: string | null, limit?: number }} input
  * @returns {string}
  */
-export function renderBody({ entries, headSha, baseSha, ci, compareUrl = null, notes = null, limit = BODY_LIMIT }) {
+export function renderBody({ entries, headSha, baseSha, ci, compareUrl = null, notes = null, deploy = null, limit = BODY_LIMIT }) {
   const prs = entries.filter((e) => e.pr !== null);
   const direct = entries.filter((e) => e.pr === null);
 
   const head = [
+    ...(deploy ? [deploy, ''] : []),
     '**Promotion: `dev` to `main`.** Opened and kept current by the weekly `promotion-pr` workflow, which never merges.',
     'Merge it with a **merge commit** (never squash or rebase) once the lead approves: Cloudflare deploys `main`.',
     '',
@@ -508,9 +561,11 @@ function main(argv) {
   const tree = spawnSync('git', ['merge-tree', '--write-tree', '--name-only', '--no-messages', base, head], { encoding: 'utf8' });
   const conflicts = mergeConflicts(tree.stdout ?? '', tree.status);
   const notes = notesLine(show(head, NOTES_PATH), shipped, conflicts === null ? null : conflicts.includes(NOTES_PATH));
+  // The pending production deploy steps, read from the dev ref like next.json: not there reads as null, never a throw.
+  const deploy = deployStepsSection(show(head, DEPLOY_STEPS_PATH));
 
   const title = titleOf(entries);
-  const body = renderBody({ entries, headSha, baseSha, ci, compareUrl, notes });
+  const body = renderBody({ entries, headSha, baseSha, ci, compareUrl, notes, deploy });
   const { action, number } = decide({ entries, title, body, open });
   // An update keeps what another writer appended after END; a create writes ours alone.
   const target = action === 'update' ? open.find((/** @type {{ number: number }} */ p) => p.number === number) : null;
