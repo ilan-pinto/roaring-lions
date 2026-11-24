@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "b28bad48a20cd1190103c40398dc6ab5b35a76e0",
-  "blessedAt": "2026-11-12T01:36:11.556Z",
-  "reason": "GH-1223 slice 1 (PR 1228): new gated ragdoll scenario (presentation-only ragdolls, shipped dark). The lead looked at the CI capture on 11 Nov and approved it ('Ragdoll looks awesome'). Ragdolls layer floor 1084 px / 0.0551 set from three CI readings.",
+  "commit": "af3514d8c0239c07b6265304a778163510da6ede",
+  "blessedAt": "2026-11-23T09:59:25.884Z",
+  "reason": "PR 1723 terrain2 ground (CC0 textures, height blend, anti-tile) on high/medium, refreshed onto dev af3514d8c: the six ground-bearing scenarios move by design; all self-checks PASS on CI run 45131996104 (quiet 2.15, open-ground 5.72, vehicle 3.92, kitted 4.04, fogged 2.22, graded 2.29 meanAbs); relief/aftermath/rubble/ragdoll unchanged. Vehicle roundels are the intended insignia and team panels are intact (GH-1741). Replaces bless PR 1736.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "3e8d83c571eb0e5c9857aa8ba00df2c1e29380ae149d9dddc912f70a500fd509"
+      "sha256": "6c17755481b593902d1eab2c02fea027dc6dca14d0ae21ab5ac52ac9ce8d42d1"
     },
     "open-ground": {
       "tick": 60,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "67b23e5fa8271cb77101d86cc08ffef56bb83ae0b22c788609da4f5ac2aaeb41"
+      "sha256": "95cdfca7d947376d84296c76c01b95bd36620393462c07b6f34acca6b44470c0"
     },
     "vehicle": {
       "tick": 140,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "754d917c3e0e21d09c1540038eedf2860bce7b572e7f6d0e0d289156285e8801"
+      "sha256": "a16d0f3afe0b036530704e6aa4e197a9c3d2cccd3d19164eebb6d4cd93785f69"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "ce18560bc953aec9d5bb6df6e6a58ae8b7ae67d88550e57a0e943db7cac508e2"
+      "sha256": "94ed841c5fd1d79e6c140317c4759088c74226496bb5449a31ed4b5135d07d5d"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "ba1fcae788cd838fb7b4aa0a638ab20f8760002c46f376c9235f67c889bd7fb9"
+      "sha256": "ff07964410f3e68162adebdbda791c0f0c9ece038d7a3c49ac2e9e659b61bb50"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "6cbab85d39bdf7f91454b70a85fe377ddcd1c18eb9ea4ee54ac59bec3d2f089a"
+      "sha256": "f830f95fb7eb6974aa8a15878bc00fd66f5673f1e7e94f9d61cd9f71c7979ed7"
     },
     "relief": {
       "tick": 500,

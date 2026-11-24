@@ -4,9 +4,12 @@ import { purgeRateDays } from './rate-day';
 import { withSecurityHeaders } from './security-headers';
 import { handleStats } from './stats';
 import { handleFeedback } from './feedback-ingest';
+import { handleCrash } from './crash-ingest';
 import { purgeExpired } from './feedback-triage';
 import { handleArenaResults, isArenaPath } from './arena-results';
 import { handlePrivacy } from './privacy-page';
+import { handlePrivacyRequest, PRIVACY_REQUEST_PATH } from './privacy-request';
+import { handleSecurityTxt } from './security-txt';
 import { accountDepsFor, handleAccount, type WaitUntilCtx } from './account/routes';
 import { accountCron } from './account/sweep';
 import { sweepAdminViews } from './admin/view-sweep';
@@ -24,10 +27,15 @@ export default {
     // #559 L-5: every response the Worker writes carries the security headers.
     if (pathname === '/api/events') return withSecurityHeaders(await handleIngest(req, env, Date.now()));
     if (pathname === '/api/feedback') return withSecurityHeaders(await handleFeedback(req, env, Date.now()));
+    // GH-1414: the desktop build's crash reports. Closed until the lead opens flags.crash.
+    if (pathname === '/api/crash') return withSecurityHeaders(await handleCrash(req, env, Date.now()));
     if (pathname.startsWith('/api/account/')) return withSecurityHeaders(await handleAccount(req, env, Date.now(), accountDepsFor(ctx)));
     if (pathname === '/api/match' || pathname.startsWith('/api/match/')) return withSecurityHeaders(await handleMatch(req, env, Date.now()));
     // GH-1075 A1: the privacy page. No D1, no cookie; closed (503) until the lead supplies the contact and age.
     if (pathname === '/privacy') return withSecurityHeaders(handlePrivacy(req));
+    // GH-1417 C1/C2: the private request form; it posts to /api/feedback. C5: security.txt. No D1, no cookie.
+    if (pathname === PRIVACY_REQUEST_PATH) return withSecurityHeaders(handlePrivacyRequest(req));
+    if (pathname === '/.well-known/security.txt') return withSecurityHeaders(handleSecurityTxt(req));
     // GH-954 P3: public, bundled data, no D1 and no cookie. Not under /stats.
     if (isArenaPath(pathname)) return withSecurityHeaders(handleArenaResults(req, env));
     if (pathname === '/stats' || pathname.startsWith('/stats/')) return withSecurityHeaders(await handleStats(req, env, Date.now()));
@@ -41,7 +49,7 @@ export default {
    *  fails the run. */
   async scheduled(_controller: unknown, env: Env): Promise<void> {
     const now = Date.now();
-    // GH-1432: the sweep and the reconciler share ONE member delete batch (a delete is 17 statements), and the reconciler's scan runs
+    // GH-1432: the sweep and the reconciler share ONE member delete batch (a delete is 19 statements), and the reconciler's scan runs
     // even if the sweep fails. Every share of the 50 D1 queries an invocation may make is pinned by `cron-budget.test.ts`. A member
     // whose delete keeps failing is isolated by `accountCron`'s fallback (GH-1530), whose runs reject here while it is recorded, so it is seen.
     const accountDb = env.ACCOUNTS;

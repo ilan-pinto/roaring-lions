@@ -16,7 +16,7 @@
  * Pure: a URLSearchParams and some ids in, strings out. No DOM, no console.
  */
 
-export type SandboxFlagName = 'roe' | 'tunnel' | 'sur' | 'civ' | 'ditch' | 'decals' | 'rubble' | 'ragdoll' | 'kit' | 'works' | 'soft';
+export type SandboxFlagName = 'roe' | 'tunnel' | 'sur' | 'civ' | 'ditch' | 'decals' | 'rubble' | 'ragdoll' | 'kit' | 'works' | 'soft' | 'gate';
 
 export interface UrlParam {
   name: string;
@@ -109,6 +109,13 @@ export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
     blurb:
       'soft particles on for this boot (GH-1227): smoke fades where it meets the ground; sandbox only, off in every preset; inert on the node backend until its depth copy lands',
     labelKey: 'freePlay.option.soft',
+  },
+  {
+    // GH-1438 E2: no shipped map places a gate. Sandbox only (`main.ts`): a flag must never change a mission.
+    name: 'gate',
+    blurb:
+      'one compound gate across x and one across y on clear ground a few tiles ahead of the force (GH-1438 E2): walk a unit up to swing the leaves, shoot one to see the wreck',
+    labelKey: 'freePlay.option.gate',
   },
 ];
 
@@ -222,11 +229,35 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: '=0 draws the pre-L1 frame: no sky environment, the shipped hemisphere, the 0.45 metal cap (GH-943; on by default)',
   },
   {
+    name: 'duskring',
+    // GH-1403, the lead's option B: ON by default at dusk (`dusk-ring-flag.ts`); `=0` is the A/B switch. Like `envlight`,
+    // not a SANDBOX_FLAGS entry: it works on a mission too, and it is presentation only.
+    blurb: '=0 draws today\'s team rings at dusk (GH-1403: they are brighter at dusk by default); no effect on a day or dawn map',
+  },
+  {
+    name: 'duskread',
+    // GH-1403, held for the lead: OFF by default (`dusk-read-flag.ts`). Not a SANDBOX_FLAGS entry: like `envlight` it
+    // works on a mission too (a dusk mission is where it matters) and it is presentation only.
+    blurb: '=1 lifts every infantry figure at dusk so posture and uniform read (GH-1403; off by default); no effect on a day or dawn map',
+  },
+  {
     name: 'grade',
     // Look uplift L2 (GH-943), ON by default since 2 Nov 2026; `=0` is the A/B switch. A value flag like `tod`, not a
     // SANDBOX_FLAGS boolean, and a SANDBOX flag like it: a mission never reads it (N-23). `time-of-day.ts`'s `gradeOf`
     // reads it. Day is the identity grade and has no file, so `auto` on a day map is today's frame.
     blurb: '<id>[:<strength 0-2>] | auto | 0 — the sandbox’s colour grade (GH-943; on by default): dawn, dusk, or auto for the time of day, =0 ungraded; a mission uses its own',
+  },
+  {
+    name: 'antitile',
+    // SPIKE (terrain realism, 22 Nov 2026). Not a SANDBOX_FLAGS entry: an A/B instrument for the lead, not a Free play extra, so
+    // the picker does not offer it. Sandbox only (`antitile-flag.ts`): a mission never reads it.
+    blurb: 'SPIKE: hex-tile the ground textures so their repeat stops reading as a grid (sandbox only; =0 is off; a mission draws today’s ground)',
+  },
+  {
+    name: 'terrain2',
+    // ON by default on arid and green maps at high and medium (lead ruling 22 Nov 2026, `terrain2-flag.ts`). Not a Free play
+    // extra: `=0` is the A/B switch on any boot; a bare `&terrain2` forces it on in a sandbox only.
+    blurb: '=0 draws today\'s ground: terrain2 (CC0 tiles with height, height-aware blend, soil patches, hex tiling) is on by default on arid and green maps at High and Medium; a bare &terrain2 forces it on in a sandbox',
   },
   {
     name: 'fitbuildings',
@@ -412,6 +443,9 @@ export function sandboxHelp(ctx: HelpContext): string {
   const engines = KNOWN_PARAMS.find((p) => p.name === 'engines');
   // `side` likewise (GH-1381): a value, on its own line, and the side this boot commands under the map.
   const side = KNOWN_PARAMS.find((p) => p.name === 'side');
+  // SPIKE (22 Nov 2026): `antitile` likewise, so the lead finds the A/B switch in `__lions.help()`.
+  const antitile = KNOWN_PARAMS.find((p) => p.name === 'antitile');
+  const terrain2 = KNOWN_PARAMS.find((p) => p.name === 'terrain2');
   return [
     `sandbox: ${ctx.mapId}`,
     `  side: ${ctx.side ?? 'kdf'}`,
@@ -421,6 +455,8 @@ export function sandboxHelp(ctx: HelpContext): string {
     ...(tod ? [`    &tod=<value>${' '.repeat(Math.max(0, width - 3))}  ${tod.blurb}`] : []),
     ...(engines ? [`    &engines=<a|b>${' '.repeat(Math.max(0, width - 5))}  ${engines.blurb}`] : []),
     ...(side ? [`    &side=<kdf|sarim>${' '.repeat(Math.max(0, width - 8))}  ${side.blurb}`] : []),
+    ...(antitile ? [`    &antitile${' '.repeat(Math.max(0, width - 8))}  ${antitile.blurb}`] : []),
+    ...(terrain2 ? [`    &terrain2${' '.repeat(Math.max(0, width - 8))}  ${terrain2.blurb}`] : []),
     `  maps: ${ctx.mapIds.join(', ')}`,
     `  console: __lions.help() · step(n) · goto(marker) · units() · sel([id]) · cursorKey() · voiceLog() · engines() · contentDigest()`,
   ].join('\n');

@@ -48,6 +48,16 @@ FROM admin_action WHERE member_id = ?1 AND action IN ('coins', 'credits') ORDER 
     table: 'coin_journal', key: 'member_id', deleteSql: del('coin_journal'),
     exportSql: 'SELECT id, at, kind, free_delta, paid_delta, detail, op_id FROM coin_journal WHERE member_id = ?1 ORDER BY id',
   },
+  // GH-1680 C1: the brigade credits (0005_credits.sql). The nonce is the member's own mission/start id or a fixed word.
+  {
+    table: 'credit_journal', key: 'member_id', deleteSql: del('credit_journal'),
+    exportSql: 'SELECT id, at, kind, delta, detail, op_id, nonce FROM credit_journal WHERE member_id = ?1 ORDER BY id',
+  },
+  {
+    table: 'brigade_state', key: 'member_id', deleteSql: del('brigade_state'),
+    exportSql: `SELECT balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at
+FROM brigade_state WHERE member_id = ?1`,
+  },
   {
     table: 'wallet', key: 'member_id', deleteSql: del('wallet'),
     exportSql: 'SELECT free, paid, earn, earn_lifetime, entitlements, revision, updated_at FROM wallet WHERE member_id = ?1',
@@ -93,7 +103,9 @@ WHERE s.member_id = ?1 ORDER BY r.started_at`,
 export const MATCH_ORPHAN_SWEEP_SQL =
   "DELETE FROM match_record WHERE NOT EXISTS (SELECT 1 FROM match_seat s WHERE s.code = match_record.code AND s.started_at = match_record.started_at AND s.kind = 'member')";
 
-export const RATE_DAY_SQL = "DELETE FROM rate_day WHERE scope IN ('acct-ops', 'acct-claim') AND key = ?1";
+/** The per-member day counters, keyed by the internal member id: the op budget, the claim count and (GH-1680 C3) the
+ *  credits granted today (`credit-grant.ts`'s `CREDITS_DAY_SCOPE`). No row may outlive its member. */
+export const RATE_DAY_SQL = "DELETE FROM rate_day WHERE scope IN ('acct-ops', 'acct-claim', 'acct-credits') AND key = ?1";
 
 /** The whole delete batch in order: each table's delete (member id as ?1), the orphan sweep after `match_seat`. */
 export function deleteStatements(): { sql: string; bindsMember: boolean }[] {

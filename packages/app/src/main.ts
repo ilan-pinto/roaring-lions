@@ -46,6 +46,7 @@ import {
   MAX_PATROL_WAYPOINTS,
   unitTypeFromJson,
   compileFormation,
+  type CreditInput,
   type FormationJson,
   type MissionEvent,
   type MissionJson,
@@ -74,7 +75,6 @@ import {
   mapManifest,
   missionManifest,
   tutorials,
-  world,
   countries,
   commander,
   names,
@@ -140,14 +140,14 @@ import { roarBackfill, settleRoarAtBoot, type VictorySettle } from './roar-earn'
 import { buyWithCoins, type CoinHalf } from './ui/stores-model';
 import { CUE_SET } from './ui/garage-model';
 import { upgradePrepass } from './upgrade-prepass';
-import { clock as missionClock, showDebrief, type DebriefCoins, type DebriefOptions, type ReportSpeaker } from './ui/debrief';
+import { clock as missionClock, showDebrief, type DebriefCoins, type DebriefCredits, type DebriefOptions, type ReportSpeaker } from './ui/debrief';
 import { campaignComplete, closingExchange } from './campaign-close';
 import { ratingPrompt, type RatingPrompt } from './ui/feedback-prompt';
 import { browserFeedbackSession, type FeedbackSession, type SessionNote } from './feedback/session';
 import { collectContext, type ContextInput } from './feedback/context';
 import { installErrorRing, recentErrors } from './feedback/errors';
 import { holdDraft, readDraft } from './feedback/draft';
-import { isClosed as feedbackClosed, feedbackSends } from './feedback/gate';
+import { isClosed as feedbackClosed } from './feedback/gate';
 import { gpuName } from './feedback/gpu';
 import { takePicture } from './feedback/picture';
 import { withGroundPhoto } from './ui/ground-photo';
@@ -206,7 +206,7 @@ import type { ResumeLoaded } from './mission-resume';
 import type * as SaveKit from './mission-save-kit';
 import { initTelemetry, telemetry, telemetryPlayerForDeletion, rotateTelemetryPlayer, pauseTelemetrySends, reportsSwitch, NOOP_TELEMETRY, type Loadout, type MissionTelemetry, type RuntimeView } from './telemetry';
 import { startLoadout } from './telemetry/loadout';
-import { screenFor } from './telemetry/events';
+import { screenFor, tierLabel } from './telemetry/events';
 import { objectivesPanel, type ObjectiveRow } from './ui/objectives';
 import { focusTrap } from './ui/focus-trap';
 import { showKeysOverlay } from './ui/keys-overlay';
@@ -284,6 +284,7 @@ import {
   sandboxRefuge,
   sandboxTunnelRoute,
 } from './sandbox-extras';
+import { sandboxGateTiles } from './sandbox-gate';
 import {
   bootPicks,
   bootTiers,
@@ -300,6 +301,8 @@ import {
   deferredBuildables,
   hasUnitMesh,
   meshPlanFor,
+  riggedUnitFiles,
+  civilianFiguresOf,
   meshManifestFor,
   dracoDecoderPath,
 } from './mesh-catalogue';
@@ -310,6 +313,8 @@ import { standMapStructures } from './map-sim';
 import { sandboxHelp, unknownParams } from './sandbox-help';
 import { bootFlags } from './boot-flags';
 import { withSoftParticles } from './soft-flag';
+import { withAntiTile } from './antitile-flag';
+import { withTerrain2 } from './terrain2-flag';
 // GH-1500 follow-up (lead ruling 16 Nov 2026): the versus and chat code loads on demand. `./versus-kit` (a dynamic import, below) holds the
 // room's transport, lobby wiring, snapshot, chat, advisor, scoreboard and end screen; this file takes ONLY its types. What stays static is
 // small and runs outside a room too (`LocalTransport`, ownership, pause copy, the frame step); `versus-kit-wiring.test.ts` pins the boundary.
@@ -341,6 +346,8 @@ import { gradeOf, lightOverrideOf, timeOfDayOf } from './time-of-day';
 import { enginesOf } from './engines-flag';
 import { buildingFitOf } from './building-fit-flag';
 import { environmentLightOf } from './environment-flag';
+import { duskReadOf } from './dusk-read-flag';
+import { duskTeamRingOf } from './dusk-ring-flag';
 import { registerServiceWorker } from './service-worker';
 import {
   Router,
@@ -352,6 +359,9 @@ import {
   type RouteRequest,
 } from './shell/router';
 import { reloadMenuHref, routes } from './shell/links';
+import { campaignWorldJson } from './shell/demo-cut';
+import { gateDemoRoutes } from './shell/demo-routes';
+import { playerHost } from './shell/player-host';
 import { ChunkLoadError, importWithRetry } from './shell/chunk';
 import { chunkFailedCard } from './shell/chunk-card';
 import { forgetRetiredKeys } from './retired-keys';
@@ -389,11 +399,11 @@ import { selectLedgerStore, type SelectedStore } from './account/select-store';
 import type { SyncHandle } from './account/sync';
 import { isAccountStore } from './account/account-store';
 import type { SpendFlow } from './account/spend-flow';
-import { garageServerMode, serverControls } from './account/garage-server';
-import { opIdsOf, requestMissionStart, victoryCoinLine } from './account/mission-flow';
+import { creditControls, garageServerMode, serverControls } from './account/garage-server';
+import { opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
-import { newCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
+import { creditsOnServer, newCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
 import type { SavesDeps } from './ui/saves';
 import type { CreditsDeps } from './ui/credits';
 import { versusMaps } from './ui/versus-maps';
@@ -404,10 +414,13 @@ import { currentLocale, missingKeys, setCatalogue, t } from './i18n/t';
 import { pseudo, pseudoRtl } from './i18n/pseudo';
 import { KillCauseTracker, causeText, parseKillCause, type KillCause } from './kill-cause';
 import { loadUnitOverlay, localizedUnit, setUnitOverlay, unitName as textUnitName } from './unit-text';
+import { loadPlaceOverlay, localizedWorld, mapName, setPlaceOverlay } from './place-text';
 
 /** Deploy base ('/' locally, '/<repo>/' on GitHub Pages) — every asset URL
  *  is built from it so the same bundle works in both places. */
 const BASE = import.meta.env.BASE_URL;
+/** The campaign world this build plays: world.json, or the desktop demo's cut of it (GH-1418, `shell/demo-cut.ts`). */
+const world = campaignWorldJson();
 /** The callsign a player last typed on `/versus` (N1b), in `localStorage`. */
 const VERSUS_CALLSIGN_KEY = 'lions.versus.callsign';
 /** Every battlefield's `Sim` seed. A constant, so a feedback replay can rebuild
@@ -974,6 +987,8 @@ async function main(): Promise<void> {
   setCatalogue(activeLocale, cat, pseudoMode === PSEUDO_RTL ? pseudoRtl : pseudoMode === 'pseudo' ? pseudo : undefined);
   // GH-1406: unit names and blurbs, from data/locales/<lang>/units.json. Mission text is data and is not pseudo-transformed; neither is this.
   setUnitOverlay(await loadUnitOverlay(lang, BASE));
+  // GH-1406: map names and the campaign world's names (world, regions, towns), from data/locales/<lang>/places.json, under the same skip rules.
+  setPlaceOverlay(await loadPlaceOverlay(lang, BASE));
   applyLocale(document.documentElement, pseudoMode === PSEUDO_RTL ? PSEUDO_RTL : lang);
   sessionLang = sessionLangOverride(q.get('lang'), pseudoMode);
   // Dev-only: which keys a screen walk asked for and never got, without
@@ -1057,7 +1072,8 @@ async function main(): Promise<void> {
     const menu = showMenu(host, {
       base: BASE,
       version: __GAME_VERSION__,
-      world: worldData,
+      // GH-1406: the one place the menu's world gets its translated names (the screen reads `world.name` as given).
+      world: localizedWorld(worldData),
       audio: { isMuted: () => audio.isMuted(), toggle: () => audio.toggle() },
       tutorial: {
         id: 'beit_sahwan_0_tutorial',
@@ -1218,7 +1234,8 @@ async function main(): Promise<void> {
     if (req.signal.aborted) return () => undefined;
     const challengeBoard = await challengeBoardLoad;
     if (req.signal.aborted) return () => undefined;
-    const boardWorld = parseWorld(world);
+    // GH-1406: the one place the campaign board (flat and 3D) gets its translated world, region and town names.
+    const boardWorld = localizedWorld(parseWorld(world));
     const boardLedger = ledgerStore.readLedger();
     return showCampaign(host, {
       base: BASE,
@@ -1364,6 +1381,56 @@ async function main(): Promise<void> {
         redeem: (code) => flow.redeem(code).then((out) => ({ state: now(), ...out })),
       }),
     });
+    // GH-1680 C4: the two credit Buys. A guest's are these local ones, unchanged; a member's are too while the credits are
+    // local (the flag closed), and `credits/spend` barrier calls while the server holds them (never a local write then).
+    const creditCtl = creditControls<GarageState>(
+      garageMode,
+      now,
+      {
+        unit: (unitId, price) => {
+          const { account, ok } = buyUnlock(ledgerStore.readAccount(), unitId, price);
+          // A refusal here is only reachable with a stale account (e.g. two
+          // tabs on the same origin both showing this row as affordable) --
+          // the control disabled itself against the balance THIS render
+          // read, so `!ok` means the account on disk has since moved.
+          // Answering `now()` re-renders off the true, current state instead
+          // of leaving the row showing a purchase that did not happen.
+          // `landed` is THIS ask's own outcome (final review M1): the
+          // current state can own the tier a refused ask asked for (another
+          // tab bought it), so the screen must not read it off the account.
+          if (!ok) return { ...now(), landed: false };
+          ledgerStore.writeAccount(account);
+          telemetry().account('purchase', account, { item: unitId, price });
+          return { ...now(), landed: true };
+        },
+        tier: (unitId, track, tier, price, pick) => {
+          // A credit Buy pays the run `creditAsk` states, recomputed from a FRESH read of the
+          // account and the single-player view (Review Focus 2): the button's price is checked,
+          // never trusted.
+          const prices = garageUnits(accountState().boughtUnits)
+            .find((g) => g.id === unitId)
+            ?.upgrades?.[track]?.tiers.map((x) => x.price);
+          if (prices === undefined) return { ...now(), landed: false };
+          const { account, ok } = buyTierWithCredits(
+            { account: ledgerStore.readAccount(), owned: accountState().ownedTiers, roar: ledgerStore.readRoar() },
+            prices,
+            unitId,
+            track,
+            tier,
+            price,
+            pick
+          );
+          // Same reasoning as `onBuy` above: the control disabled itself
+          // against a stale read, so answer with the true state instead of
+          // returning silently. `landed` as above (M1).
+          if (!ok) return { ...now(), landed: false };
+          ledgerStore.writeAccount(account);
+          telemetry().account('purchase', account, { item: tierLabel(unitId, track, tier, account.picks?.[unitId]?.[track]), price });
+          return { ...now(), landed: true };
+        },
+      },
+      (item, price) => telemetry().account('purchase', ledgerStore.readAccount(), { item, price })
+    );
     return showBrigade(host, {
       units: kdfUnits,
       ledger: ledgerStore.readLedger(),
@@ -1433,24 +1500,7 @@ async function main(): Promise<void> {
       // A coupon code (`data/coupons.json`, hashes only; the shipped table is empty, GH-1415). Client-side and trust-based
       // until the server ledger (GH-205). No telemetry: the attempt carries the code.
       onRedeem: ledgerStore.available ? serverCtl.handlers.redeem : undefined,
-      onBuy: ledgerStore.available
-        ? (unitId, price) => {
-            const { account, ok } = buyUnlock(ledgerStore.readAccount(), unitId, price);
-            // A refusal here is only reachable with a stale account (e.g. two
-            // tabs on the same origin both showing this row as affordable) --
-            // the control disabled itself against the balance THIS render
-            // read, so `!ok` means the account on disk has since moved.
-            // Answering `now()` re-renders off the true, current state instead
-            // of leaving the row showing a purchase that did not happen.
-            // `landed` is THIS ask's own outcome (final review M1): the
-            // current state can own the tier a refused ask asked for (another
-            // tab bought it), so the screen must not read it off the account.
-            if (!ok) return { ...now(), landed: false };
-            ledgerStore.writeAccount(account);
-            telemetry().account('purchase', account, { item: unitId, price });
-            return { ...now(), landed: true };
-          }
-        : undefined,
+      onBuy: ledgerStore.available ? creditCtl.unit : undefined,
       owned: ownedTiers,
       earned: ledgerStore.readAccount().upgrades,
       picks: accountState().ownedPicks,
@@ -1464,33 +1514,7 @@ async function main(): Promise<void> {
               return { ...now(), landed: out.ok };
             }
           : undefined,
-      onBuyUpgrade: ledgerStore.available
-        ? (unitId, track, tier, price, pick) => {
-            // A credit Buy pays the run `creditAsk` states, recomputed from a FRESH read of the
-            // account and the single-player view (Review Focus 2): the button's price is checked,
-            // never trusted.
-            const prices = garageUnits(accountState().boughtUnits)
-              .find((g) => g.id === unitId)
-              ?.upgrades?.[track]?.tiers.map((x) => x.price);
-            if (prices === undefined) return { ...now(), landed: false };
-            const { account, ok } = buyTierWithCredits(
-              { account: ledgerStore.readAccount(), owned: accountState().ownedTiers, roar: ledgerStore.readRoar() },
-              prices,
-              unitId,
-              track,
-              tier,
-              price,
-              pick
-            );
-            // Same reasoning as `onBuy` above: the control disabled itself
-            // against a stale read, so answer with the true state instead of
-            // returning silently. `landed` as above (M1).
-            if (!ok) return { ...now(), landed: false };
-            ledgerStore.writeAccount(account);
-            telemetry().account('purchase', account, { item: `${unitId}.${track}.${tier}`, price });
-            return { ...now(), landed: true };
-          }
-        : undefined,
+      onBuyUpgrade: ledgerStore.available ? creditCtl.tier : undefined,
     });
   }
 
@@ -1666,7 +1690,8 @@ async function main(): Promise<void> {
   const router = new Router({
     base: BASE,
     stage,
-    routes: [
+    // GH-1418: outside the demo's cut a mission, a briefing or Free play leaves softly; with no cut (the web) the same routes.
+    routes: gateDemoRoutes([
       ...arenaRoutes,
       { name: 'menu', pattern: '/', mount: (host) => mountMenu(host) },
       { name: 'campaign', pattern: '/campaign', mount: (host, req) => mountCampaign(host, req) },
@@ -1825,7 +1850,7 @@ async function main(): Promise<void> {
           return () => {};
         },
       },
-    ],
+    ], (href) => void router.navigate(href, { replace: true })),
     notFound: (host, req) => {
       bootError(host, t('boot.notFound.title'), t('boot.notFound.body', { path: req.path }), t('boot.notFound.next'), routes.menu());
       return () => host.replaceChildren();
@@ -1850,7 +1875,7 @@ async function main(): Promise<void> {
   // harness -- all SwiftShader -- never see it or even read the renderer. After
   // the phone notice on purpose: it never opens over another dialog.
   watchNoGpu({
-    env: { prod: import.meta.env.PROD, hostname: location.hostname, query: new URLSearchParams(location.search) },
+    env: { prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol, query: new URLSearchParams(location.search) },
     renderer: gpuName,
   });
   // The slow-frames suggestion (GH-1413): after the notice above on purpose (it never probes a software renderer, which that
@@ -1860,14 +1885,17 @@ async function main(): Promise<void> {
   // it; the preset applies at the next mission's boot.
   // The gate is read HERE and the card's code (quality-hint, frame-probe) loaded only past it (`qualityHintAllowed`'s own test),
   // so a harness origin (CI, `pnpm dev`, every test) never carries the module on the board's heap (board budget, GH-1413).
-  const qualityEnv = { prod: import.meta.env.PROD, hostname: location.hostname, query: new URLSearchParams(location.search) };
-  if (feedbackSends(qualityEnv) || qualityEnv.query.has('qualityhint')) {
+  // GH-1418: `playerHost`, the helpers' half of "a real host" (the desktop build counts; telemetry, accounts and feedback keep their own gates).
+  const qualityEnv = { prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol, query: new URLSearchParams(location.search) };
+  if (playerHost(qualityEnv) || qualityEnv.query.has('qualityhint')) {
     void import('./ui/quality-hint').then(({ watchQualityHint }) => {
       watchQualityHint({
         env: qualityEnv,
         renderer: gpuName,
         settings: settingsDeps,
         inShell: () => ['menu', 'campaign', 'brigade', 'free-play'].includes(router.current()?.name ?? ''),
+        // Null until the route's mount resolves (a deep link, or the leave animation of a click): wait, do not void (GH-1413).
+        routePending: () => router.current() === null,
         frames: {
           raf: (cb) => requestAnimationFrame(cb),
           cancel: (id) => cancelAnimationFrame(id),
@@ -2295,6 +2323,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const wantCiv = flags.civ;
   const wantDitch = flags.ditch;
   const wantWorks = flags.works;
+  // GH-1438 E2: one gate of each orientation, sandbox only (a mission has its own structures; a room drops the flag).
+  const wantGate = flags.gate && !mission;
   // The ground-mark showcase (Task 15, `three/decal-showcase.ts`): a fixed,
   // dated set of craters, scorch, oil, rubble, tread and tyre stamped near
   // the friendly anchor. Sandbox-only and three-only, like every flag beside
@@ -2712,6 +2742,36 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     });
   }
 
+  // GH-1438 E2: `&gate`. After the force is placed (a gate never lands under a body) and before the first tick, through the sim's
+  // own `addStructure` (`standMapStructures` registered both gate types above). Refuses cleanly: no clear ground, no gate.
+  const gateTypeIds: string[] = [];
+  if (wantGate && versusWorld === null) {
+    const occupied = new Set<number>();
+    const bodies: [number, number][] = [];
+    for (let i = 0; i < sim.entityCount; i++) {
+      if (sim.state.alive[i] !== 1) continue;
+      const bx = sim.state.posX[i] >> 16;
+      const by = sim.state.posY[i] >> 16;
+      occupied.add(by * sim.width + bx);
+      bodies.push([bx, by]);
+    }
+    const gates = sandboxGateTiles(
+      sim.width,
+      sim.height,
+      (x, y) => sim.blockedVehicle[y * sim.width + x] === 0 && !occupied.has(y * sim.width + x),
+      anchors,
+      bodies,
+    );
+    if (gates === null) {
+      console.warn('[lions] &gate: no clear ground for a gate near the force on this map; none placed');
+    } else {
+      for (const [id, tiles] of [['compound_gate', gates.ew], ['compound_gate_ns', gates.ns]] as const) {
+        sim.addStructure(sim.structureTypes.findIndex((t) => t.id === id), tiles);
+        gateTypeIds.push(id);
+      }
+    }
+  }
+
   // --- renderer + overlay --------------------------------------------------
   // The options object itself is `./renderer-options`'s `rendererOptionsFor`
   // (Task 2 of the scene-host plan) -- extracted so the menu's own diorama can
@@ -2752,14 +2812,28 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     mission === undefined
   );
   if (softChoice.warning) console.warn(`[lions] ${softChoice.warning}`);
+  // SPIKE (22 Nov 2026): `&antitile`, sandbox only, the hex-tiled ground for this boot. Absent hands back the same object.
+  const antiTileChoice = withAntiTile(softChoice.options, params, mission === undefined);
+  if (antiTileChoice.warning) console.warn(`[lions] ${antiTileChoice.warning}`);
+  // terrain2, the CC0 ground with height: ON by default on arid and green maps at high and medium (lead ruling 22 Nov 2026,
+  // `TERRAIN2_DEFAULT_ON`); `&terrain2=0` is the A/B switch on any boot, a bare `&terrain2` forces it on in a sandbox.
+  const terrain2Choice = withTerrain2(antiTileChoice.options, params, mission === undefined, {
+    theme: map.terrain,
+    preset: req.settings.get().video.quality,
+  });
+  if (terrain2Choice.warning) console.warn(`[lions] ${terrain2Choice.warning}`);
   const opts: RendererOptions = {
-    ...softChoice.options,
+    ...terrain2Choice.options,
     timeOfDay: tod.value,
     // PA-24: a mission's own `map.light` (First Light's lifted dawn fill).
     ...(lightOverride !== undefined ? { lightOverride } : {}),
     ...(fit.value !== undefined ? { buildingFit: fit.value } : {}),
     // Look uplift L1 (GH-943): on by default; `&envlight=0` is the A/B switch. Presentation only.
     ...(environmentLightOf(params) ? {} : { environmentLight: false }),
+    // GH-1403: the dusk figure read, OFF by default and held for the lead; `&duskread` turns it on. Only a dusk renderer acts on it.
+    ...(duskReadOf(params) ? { duskRead: true } : {}),
+    // GH-1403 (the lead's option B): the dusk team ring, ON by default (the renderer acts on it only at dusk); `&duskring=0` is the A/B switch.
+    ...(duskTeamRingOf(params) ? {} : { duskTeamRing: false }),
     ...(gpuChoice.value !== undefined ? { gpu: gpuChoice.value } : {}),
     ...(gradeChoice.grade !== null ? { grade: { json: gradeChoice.grade, strength: gradeChoice.strength } } : {}),
     // Pass C2/C4 (P5): asked live, so the settings panel's motion switch
@@ -2840,11 +2914,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     wantWorks && !mission && versusWorld === null && !inRoom ? sim.structureTypes : null
   );
   // An economy room's camps (N3 Task 6) are the runtime's structures: the room has no mission.
-  const meshPlan = meshPlanFor(map, meshRoster, [
-    ...(mission?.structures ?? []).map((s) => s.type),
-    ...(versusWorld?.structureTypes ?? []),
-    ...worksIds,
-  ]);
+  // GH-1438 E14: `civilians.figures: "adults"` (D18) leaves the child figure out of the civilians' variants.
+  const civilianFigures = civilianFiguresOf(mission);
+  const meshPlan = meshPlanFor(
+    map,
+    meshRoster,
+    [...(mission?.structures ?? []).map((s) => s.type), ...(versusWorld?.structureTypes ?? []), ...worksIds, ...gateTypeIds],
+    civilianFigures
+  );
   // Resolved once, beside `meshPlan` and BEFORE `new ThreeRenderer` below --
   // nothing between here and the renderer's construction may throw, because
   // its teardown is not registered until the context exists.
@@ -3050,7 +3127,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // player orders one (`warmUnitMesh`, per tick below) -- most are never
     // ordered, and each costs 16-48 MiB decoded.
     const job = rigged
-      ? three.loadMeshUnit(typeId, rigged.files.map(meshUrl), rigged.faction, { cold })
+      ? three.loadMeshUnit(typeId, riggedUnitFiles(typeId, civilianFigures).map(meshUrl), rigged.faction, { cold })
       : three.loadVehicleMesh(typeId, meshUrl(VEHICLE_UNIT_MESHES[typeId]), { cold });
     job.then(
       () => {
@@ -3142,7 +3219,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         const glanceObjectives = m.objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target }));
         return {
           glance: briefingGlance({
-            mapName: (mapJson as { name?: string }).name,
+            mapName: mapName(mapJson.id, mapJson.name),
             timeOfDay: mapMeta.time_of_day,
             targetMinutes: (m as { target_minutes?: number }).target_minutes,
             beats: m.briefing ? briefingBeats(m.briefing) : [],
@@ -4112,7 +4189,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     gameVersion: __GAME_VERSION__,
     // PA-25: a sandbox's strip names the map it walks, as a mission's names
     // the mission; the same name the Free Play picker lists it by.
-    placeName: mission ? undefined : mapJson.name,
+    placeName: mission ? undefined : mapName(mapJson.id, mapJson.name),
     ...(versusRoom ? { versusFaction: versusFactions[me] } : {}),
     ...(versusRoom && netConfig?.winMode !== undefined ? { versusMode: netConfig.winMode } : {}),
     // N3 Task 6: an economy room's purse and (the KDF seat's only, LD7) Conduct.
@@ -4318,7 +4395,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // default ground (a typo in a dev URL should not look like a broken build),
   // but the PLAYER is told, by name -- it used to be a console line only, and
   // the sandbox strip names no map, so a different battlefield just appeared.
-  const unknownMap = unknownSandboxMapNotice(sandboxMap, mapManifest, mapJson.name);
+  const unknownMap = unknownSandboxMapNotice(sandboxMap, mapManifest, mapName(mapJson.id, mapJson.name));
   if (unknownMap) hud.note(...unknownMap, { tier: 'important' });
   // WP-P5 (PA-16): a session that showed the order-row line has done its
   // teaching, so the next one does not show it. Marked on LEAVING rather than
@@ -6675,6 +6752,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           // known only once the write is kept.
           let coinsSettle: VictorySettle | null = null;
           let coinLineFeed: DebriefCoins | undefined;
+          // GH-1680 C5: while the server holds the member's credits, the report's credit row is this live line instead.
+          let creditLineFeed: DebriefCredits | undefined;
           // Who took a fallen place (WP-G-E4). Empty on a defeat, like `payout`.
           // The fallen themselves are named from the mission log (GH-417).
           const replacements = carryover ? carryover.replacements : [];
@@ -6694,8 +6773,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             // and therefore outside the pinned ladder, and CLAUDE.md already says it
             // is not a campaign mission. Gate on the mission's own contract rather
             // than a name list, the same test `validate_data.mjs` already applies.
+            // GH-1680 C0: the same input rides the victory to the server as its `credit` facts (ignored there until C3).
+            let creditInput: CreditInput | null = null;
             if (mission.ledger.produces.length > 0 && ledgerStore.available) {
-              const runValue = creditsFor(creditInputFrom(runtime, mev.roeRating, mission.roe?.fail_below));
+              creditInput = creditInputFrom(runtime, mev.roeRating, mission.roe?.fail_below);
+              const runValue = creditsFor(creditInput);
               payout = missionId
                 ? payVictory(accountBefore, parseWorld(world), missionId, ledger, runValue, Date.now())
                 : null;
@@ -6711,6 +6793,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             // mission (the same contract test the credit pay uses: the tutorial pays no
             // coins either) earns by THIS run's stars, never by the ledger's best.
             const opsBefore = isAccountStore(ledgerStore) ? opIdsOf(ledgerStore.sync.ops()) : new Set<string>();
+            // Read BEFORE the settle: the server holds the credits, so the settle writes no account (GH-1680 C5).
+            const creditsServer = creditsOnServer(ledgerStore);
             coinsSettle = posture.settleVictory(ledgerStore, {
               ledger: updatedLedger,
               account: payout ? payout.account : null,
@@ -6721,6 +6805,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               world: parseWorld(world),
               at: Date.now(),
               start: startHandle.start,
+              credit: creditInput,
             });
             // Signed in (Review Focus 4): the award above is the local table's, PROVISIONAL. The report's coin line opens on it and is
             // corrected in place when the server's figure arrives; with no nonce there is nothing to promise, so no line.
@@ -6733,6 +6818,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               total: coinsSettle.total,
               balance: coinsSettle.balance,
             });
+            // GH-1680 C5: the same for the credits the server holds: `payout` is only the local estimate then.
+            creditLineFeed =
+              payout === null
+                ? undefined
+                : victoryCreditLine({
+                    flow: spendFlowRef,
+                    eligible: creditsServer && coinsSettle.write === 'saved',
+                    before: opsBefore,
+                    ops: isAccountStore(ledgerStore) ? ledgerStore.sync.ops() : [],
+                    start: startHandle.start,
+                    paid: payout.paid,
+                    balance: payout.account.balance,
+                  });
             const victoryWrite = coinsSettle.write;
             const ledgerSaved = victoryWrite === 'saved';
             victoryUnsaved = victoryWrite === 'refused';
@@ -6845,7 +6943,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               invoice: invoiceLines(deductions, placeNames),
               failure: missionFailure,
               withdrew,
-              credits: creditsInfo,
+              // GH-1680 C5: no static credit row when the live line below carries the credits.
+              credits: creditLineFeed === undefined ? creditsInfo : undefined,
               // A signed-in win's coins are the server's: its rows ride the live line below, not this table (no rows to correct).
               coins:
                 coinsSettle !== null && coinsSettle.awards.length > 0 && !isAccountStore(ledgerStore)
@@ -6897,6 +6996,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                 : undefined,
               missionId,
               ...(coinLineFeed !== undefined ? { coins: coinLineFeed } : {}),
+              ...(creditLineFeed !== undefined ? { credits: creditLineFeed } : {}),
             };
             missionEnded = true;
             if (paused) {
@@ -7601,6 +7701,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
        *  frame, read off the batch (`Renderer.swarmDrawn`) and never recomputed. The witness for
        *  "the drawn members follow the live count": compare it with `sim.swarmMembers(id)`. */
       swarmDrawn: (id: number) => renderer.swarmDrawn(id),
+
+      /** GH-1741: resolves `true` once the insignia's distance field has replaced its placeholder, `false` if its load failed
+       *  (`Renderer.insigniaReady`). The golden-baseline capture awaits it before it settles; nothing at boot does. */
+      insigniaReady: () => renderer.insigniaReady(),
 
       /** E6 (GH-274) chunk C: what the beam batch was handed last frame for laser carrier `id`'s weapon
        *  `slot` (look numbers and both ends), or null - read off the batch's inputs (`Renderer.beamDrawn`),

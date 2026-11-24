@@ -28,7 +28,7 @@ export function cleanReason(raw: string): string {
   return strip(strip(raw).normalize('NFKC')).replace(/\s+/gu, ' ').trim();
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+export const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
 /**
  * D10 inside the batch: run AFTER the day-counter upserts, it nulls a NOT NULL column (`member.last_seen_day`, which
@@ -36,7 +36,7 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInt
  * counter's own add included. The pre-checks in `build` only save a write; this is what makes the caps exact when
  * two writes to different members race.
  */
-function dayGuard(db: D1Like, memberId: string, now: number, caps: [scope: string, cap: number][]): D1Stmt {
+export function dayGuard(db: D1Like, memberId: string, now: number, caps: [scope: string, cap: number][]): D1Stmt {
   const over = caps.map(() => '').map((_, i) => `COALESCE((SELECT n FROM rate_day WHERE scope = ?${2 + i * 2} AND key = '' AND day = ?${2 + caps.length * 2}), 0) > ?${3 + i * 2}`).join(' OR ');
   return db
     .prepare(`UPDATE member SET last_seen_day = CASE WHEN (${over}) THEN NULL ELSE last_seen_day END WHERE id = ?1`)
@@ -44,7 +44,7 @@ function dayGuard(db: D1Like, memberId: string, now: number, caps: [scope: strin
 }
 
 /** An upsert that adds `by` to a day counter, in the same batch as the write it counts (so a rolled-back write counts nothing). */
-function dayAdd(db: D1Like, scope: string, now: number, by: number): D1Stmt {
+export function dayAdd(db: D1Like, scope: string, now: number, by: number): D1Stmt {
   return db
     .prepare(
       `INSERT INTO rate_day (scope, key, day, n) VALUES (?1, '', ?2, ?3)

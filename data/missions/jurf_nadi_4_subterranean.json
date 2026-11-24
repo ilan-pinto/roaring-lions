@@ -1,0 +1,637 @@
+{
+  "id": "jurf_nadi_4_subterranean",
+  "name": "Jurf Nadi IV — The Complex",
+  "town": "jurf_nadi",
+  "phase": "subterranean",
+  "target_minutes": 7,
+  "time_limit_s": 840,
+  "start_layout": "assembly",
+  "start_front": "N",
+  "map": {
+    "file": "jurf_nadi_4",
+    "time_of_day": "dusk",
+    "player_start": [
+      24,
+      44
+    ]
+  },
+  "ledger": {
+    "requires": [
+      "roster.surviving_units",
+      "intel.marked_positions"
+    ],
+    "produces": [
+      "roster.surviving_units",
+      "roe.mission_ratings",
+      "campaign.completed_missions",
+      "campaign.mission_results",
+      "intel.marked_positions"
+    ]
+  },
+  "briefing": "Five routes run from the fence hamlet's side to the Kedem fence, the last of the northern ones, and their mouths lie in a line west of the fence track. I can tell you there are five, and I cannot map one of them from outside. Bring all five down inside six minutes, and level the complex yard inside the same six. The engineers take the charges and the D9 takes the yard; the hesco on its south side is low, so each tile is an order. The yard holds a mortar, three firing positions and a command block with its commander inside. A missile team watches the yard road, and if it was seen the first day back it is marked; if not, the first we hear of it is the D9. Once four in ten of theirs are down the commander makes for the north end of the fence track. Take him before he reaches it if the charges allow; the charges come first. Two of the routes vent behind you on the hamlet's side, three and five tiles from its houses. Fire will come out of the hamlet's lee as soon as anything of ours is in the yard, and the hamlet is lived in. Answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller.",
+  "briefing_sections": [
+    {
+      "id": "situation",
+      "text": "Five routes run from the fence hamlet's side to the Kedem fence, the last of the northern ones, and their mouths lie in a line west of the fence track. I can tell you there are five, and I cannot map one of them from outside.",
+      "image": "ui/portraits/idit_zohar.png"
+    },
+    {
+      "id": "mission",
+      "text": "Bring all five down inside six minutes, and level the complex yard inside the same six. The engineers take the charges and the D9 takes the yard; the hesco on its south side is low, so each tile is an order.",
+      "image": "ui/portraits/shai_hammai.png"
+    },
+    {
+      "id": "execution",
+      "text": "The yard holds a mortar, three firing positions and a command block with its commander inside. A missile team watches the yard road, and if it was seen the first day back it is marked; if not, the first we hear of it is the D9. Once four in ten of theirs are down the commander makes for the north end of the fence track. Take him before he reaches it if the charges allow; the charges come first. Two of the routes vent behind you on the hamlet's side, three and five tiles from its houses. Fire will come out of the hamlet's lee as soon as anything of ours is in the yard, and the hamlet is lived in."
+    },
+    {
+      "id": "notes",
+      "text": "Answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller."
+    }
+  ],
+  "aftermath": "A ceasefire took hold that week. The brigade went back to a strip along the Kedem side, and the residents came home to the camp quarter, for as long as it held.",
+  "debrief": {
+    "victory": {
+      "speaker": "idit",
+      "text": "The last northern routes are down and the yard with them. Nothing runs under the north of the Marj to the fence tonight."
+    },
+    "defeat": {
+      "speaker": "shai",
+      "text": "Not tonight. What we came to bring down at the fence is still standing, and the dark is theirs now."
+    }
+  },
+  "starting_force": [
+    {
+      "unit": "yahalom_squad",
+      "count": 2,
+      "at": [
+        24.5,
+        45.5
+      ]
+    },
+    {
+      "unit": "ugv_recon_dog",
+      "count": 1,
+      "at": [
+        26.5,
+        44.5
+      ]
+    },
+    {
+      "unit": "recon_drone",
+      "count": 1,
+      "at": [
+        27.5,
+        45.5
+      ]
+    },
+    {
+      "unit": "dozer_d9",
+      "count": 1,
+      "at": [
+        23.5,
+        46.5
+      ]
+    },
+    {
+      "unit": "demo_squad",
+      "count": 1,
+      "at": [
+        26.5,
+        46.5
+      ]
+    },
+    {
+      "unit": "inf_squad",
+      "count": 3,
+      "at": [
+        22.5,
+        44.5
+      ],
+      "from_ledger": true
+    },
+    {
+      "unit": "mbt_lavi",
+      "count": 1,
+      "at": [
+        28.5,
+        44.5
+      ]
+    },
+    {
+      "unit": "sniper_team",
+      "count": 1,
+      "at": [
+        29.5,
+        45.5
+      ]
+    },
+    {
+      "unit": "inf_medic_squad",
+      "count": 1,
+      "at": [
+        25.5,
+        43.5
+      ]
+    }
+  ],
+  "structures": [
+    {
+      "type": "camp",
+      "at": [
+        19,
+        42
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        25,
+        15
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        33,
+        15
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_firing_position",
+      "at": [
+        29,
+        21
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_weapons_workshop",
+      "at": [
+        28,
+        17
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_weapons_workshop",
+      "at": [
+        32,
+        19
+      ],
+      "size": [
+        2,
+        2
+      ]
+    },
+    {
+      "type": "militia_observation_post",
+      "at": [
+        26,
+        20
+      ],
+      "size": [
+        1,
+        1
+      ]
+    },
+    {
+      "type": "militia_observation_post",
+      "at": [
+        36,
+        18
+      ],
+      "size": [
+        1,
+        1
+      ]
+    },
+    {
+      "type": "concrete",
+      "at": [
+        30,
+        14
+      ],
+      "size": [
+        3,
+        2
+      ],
+      "owner": 1
+    },
+    {
+      "type": "hesco",
+      "at": [
+        25,
+        23
+      ],
+      "size": [
+        4,
+        1
+      ],
+      "owner": 1
+    },
+    {
+      "type": "hesco",
+      "at": [
+        33,
+        23
+      ],
+      "size": [
+        4,
+        1
+      ],
+      "owner": 1
+    }
+  ],
+  "resources": {
+    "logistics_start": 500,
+    "logistics_rate_per_min": 90,
+    "income_zones": [
+      {
+        "zone": "spoil_field",
+        "rate_per_min": 20
+      },
+      {
+        "zone": "fence_track_s",
+        "rate_per_min": 12
+      }
+    ]
+  },
+  "objectives": [
+    {
+      "id": "the_last_routes",
+      "type": "collapse",
+      "primary": true,
+      "target": "fence_routes",
+      "seconds": 360,
+      "text": "Bring down the five routes to the fence inside six minutes",
+      "say": {
+        "speaker": "idit",
+        "text": "Five down. Nothing runs under this ground to the fence now."
+      },
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "Six minutes, and routes to the fence are still open. Everything we brought here was for those."
+      }
+    },
+    {
+      "id": "the_complex",
+      "type": "raze",
+      "primary": true,
+      "target": "complex_yard",
+      "seconds": 360,
+      "by_order": true,
+      "text": "Level the complex yard inside six minutes",
+      "say": {
+        "speaker": "shai",
+        "text": "The yard is level. Nothing stands in it that the fence can see."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "Six minutes, and the yard is still standing. The routes ran out of it, and it can dig more."
+      }
+    },
+    {
+      "id": "keep_the_hamlet",
+      "type": "no_collateral_above",
+      "primary": true,
+      "threshold": 10,
+      "text": "Lose no more than 10 Conduct",
+      "say_on_fail": {
+        "speaker": "shai",
+        "text": "That is past ten. The hamlet is in the count, and it was the one thing here not to be."
+      }
+    },
+    {
+      "id": "the_complex_commander",
+      "type": "eliminate_hvt",
+      "primary": false,
+      "target": "jn_complex_commander",
+      "text": "Take the complex commander",
+      "say": {
+        "speaker": "shai",
+        "text": "That is the complex commander. The last of the northern works had one man running them, and he did not reach the end of the track."
+      },
+      "say_on_fail": {
+        "speaker": "idit",
+        "text": "He made the north end of the fence track and he is gone. Whatever he ran here, he runs somewhere else now."
+      }
+    }
+  ],
+  "roe": {
+    "enabled": true,
+    "flagged_zones": [
+      "hamlet"
+    ],
+    "fail_below": 55
+  },
+  "enemy": {
+    "faction": "ashwar",
+    "garrison": [
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          25.5,
+          15.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            25,
+            15
+          ]
+        },
+        "group": "complex"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          33.5,
+          15.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            33,
+            15
+          ]
+        },
+        "group": "complex"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          29.5,
+          21.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            29,
+            21
+          ]
+        },
+        "group": "complex"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          30.5,
+          14.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            30,
+            14
+          ]
+        },
+        "tag": "jn_complex_commander",
+        "group": "commander"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          31.5,
+          14.5
+        ],
+        "stance": {
+          "kind": "garrison",
+          "building": [
+            30,
+            14
+          ]
+        },
+        "group": "post_guard"
+      },
+      {
+        "unit": "atgm_cell",
+        "count": 1,
+        "at": [
+          36.5,
+          24.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "tag": "jn_fence_watch"
+      },
+      {
+        "unit": "mortar_crew",
+        "count": 1,
+        "at": [
+          34.5,
+          21.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "complex"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 2,
+        "at": [
+          19.5,
+          15.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "group": "lee"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          20.5,
+          6.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "in_tunnel": "jn4_a",
+        "group": "hamlet_vents"
+      },
+      {
+        "unit": "rpg_team",
+        "count": 1,
+        "at": [
+          20.5,
+          6.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "in_tunnel": "jn4_a",
+        "group": "hamlet_vents"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          21.5,
+          12.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "in_tunnel": "jn4_b",
+        "group": "hamlet_vents"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          30.5,
+          26.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "in_tunnel": "jn4_c",
+        "group": "stock"
+      },
+      {
+        "unit": "militia_cell",
+        "count": 1,
+        "at": [
+          26.5,
+          33.5
+        ],
+        "stance": {
+          "kind": "hold_position"
+        },
+        "in_tunnel": "jn4_d",
+        "group": "stock"
+      }
+    ],
+    "waves": [
+      {
+        "at_seconds": 150,
+        "to": "spoil_point",
+        "units": [
+          {
+            "unit": "militia_cell",
+            "count": 2,
+            "from": "fence_north_point",
+            "group": "push_1"
+          },
+          {
+            "unit": "rpg_team",
+            "count": 1,
+            "from": "fence_north_point",
+            "group": "push_1"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Rifles and a rocket team down the fence track from the north, toward the spoil field."
+        }
+      },
+      {
+        "at_seconds": 270,
+        "to": "spoil_point",
+        "units": [
+          {
+            "unit": "technical",
+            "count": 1,
+            "from": "fence_north_point",
+            "group": "push_2"
+          }
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "A technical down the fence track. The engineers at the mouths are the nearest thing of ours to it."
+        }
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "jn4_lee_fires",
+      "label": "The hamlet's lee is firing on the yard",
+      "on": {
+        "kind": "zone_entered",
+        "zone": "complex_yard"
+      },
+      "do": {
+        "kind": "commit",
+        "group": "lee",
+        "to": "lee_front"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "Rifles out of the hamlet's lee, on the yard's west side. The houses stand behind them, and that is where they want the answer to go."
+      }
+    },
+    {
+      "id": "jn4_commander_runs",
+      "label": "The complex commander is making for the fence",
+      "on": {
+        "kind": "casualties_pct",
+        "value": 40
+      },
+      "do": {
+        "kind": "withdraw_to",
+        "group": "commander",
+        "to": "fence_north_point"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "The commander is leaving the command block for the fence track. He has the track to walk and nothing to cover him on it."
+      }
+    },
+    {
+      "id": "jn4_commander_gone",
+      "on": {
+        "kind": "group_in_zone",
+        "group": "commander",
+        "zone": "fence_north"
+      },
+      "do": {
+        "kind": "remove",
+        "group": "commander"
+      }
+    },
+    {
+      "id": "jn4_vent_surfaces",
+      "label": "A crew has surfaced on the hamlet's side",
+      "on": {
+        "kind": "group_in_zone",
+        "group": "hamlet_vents",
+        "zone": "vent_ab"
+      },
+      "do": {
+        "kind": "spawn"
+      },
+      "say": {
+        "speaker": "idit",
+        "text": "A route vented behind you, on the hamlet's side. Its houses are three tiles from it."
+      }
+    }
+  ]
+}

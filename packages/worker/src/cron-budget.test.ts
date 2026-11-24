@@ -24,7 +24,8 @@ import { ACCOUNT_CRON_STATEMENTS, MEMBER_IDLE_DAYS, SWEEP_MEMBERS_PER_RUN } from
 import { DUE_MEMBERS_MAX } from './account/delete';
 import { accountHarness } from './account/test-kit';
 import { dayOf } from './rate-day';
-import type { D1Like, D1Stmt, Env } from './d1';
+import type { Env } from './d1';
+import { metered, type Meter } from './test-d1-meter';
 
 const DAY = 86_400_000;
 const NOW = 20_000 * DAY + 3_600_000;
@@ -33,40 +34,6 @@ const OLD = NOW - RETENTION_MS - DAY;
 const LIMIT = 50;
 const CUTOFF = dayOf(NOW) - MEMBER_IDLE_DAYS - 1;
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-
-interface Meter { n: number; calls: number; over: number; log: string[] }
-
-/** Counts a query per `run`/`all`/`first` and one per STATEMENT of a `batch` (the batch's statements are unwrapped so they are not
- *  counted twice). The query that takes the count past `LIMIT` throws, and `over` records it even where a sweep swallows the error.
- *  `beforeBatch` runs ahead of a batch's statements (the sign-in race). */
-function metered(db: D1Like, meter: Meter, beforeBatch?: (n: number) => void): D1Like {
-  type W = D1Stmt & { inner: D1Stmt; sql: string };
-  const spend = (k: number, what: string): void => {
-    meter.calls++;
-    meter.n += k;
-    meter.log.push(`${meter.n} ${what}`);
-    if (meter.n > LIMIT) {
-      meter.over++;
-      throw new Error(`D1 query ${meter.n} in one invocation, past the ${LIMIT} allowed: ${what}`);
-    }
-  };
-  const wrap = (inner: D1Stmt, sql: string): W => ({
-    inner,
-    sql,
-    bind: (...v) => wrap(inner.bind(...v), sql),
-    run: async () => { spend(1, sql.slice(0, 60)); return inner.run(); },
-    all: async <T>() => { spend(1, sql.slice(0, 60)); return inner.all<T>(); },
-    first: async <T>() => { spend(1, sql.slice(0, 60)); return inner.first<T>(); },
-  });
-  return {
-    prepare: (sql) => wrap(db.prepare(sql), sql),
-    batch: async (ss) => {
-      spend(ss.length, `batch(${ss.length}) ${(ss[0] as W).sql.slice(0, 40)}`);
-      beforeBatch?.(ss.length);
-      return db.batch(ss.map((s) => (s as W).inner));
-    },
-  };
-}
 
 interface Seeds { feedback: number; eventBatches: number; legacyEvents: number; players: number; idleMembers: number; deadTombstones: number; liveTombstones: number }
 /** Past what one run clears, for every sweep. */
@@ -110,7 +77,7 @@ async function world(seeds: Seeds, race = false) {
   const meter: Meter = { n: 0, calls: 0, over: 0, log: [] };
   // The race: a sign-in lands just before the member delete batch (more than the sweep's five expiry statements), so every guard holds.
   const bump = (count: number) => { if (race && count > 5) acc.prepare('UPDATE member SET last_seen_day = ?1').run(dayOf(NOW)); };
-  const env: Env = { ...h.env, DB: metered(h.env.DB, meter), ACCOUNTS: metered(h.db, meter, bump) };
+  const env: Env = { ...h.env, DB: metered(h.env.DB, meter, { limit: LIMIT }), ACCOUNTS: metered(h.db, meter, { limit: LIMIT, beforeBatch: bump }) };
   const count = (db: DatabaseSync, table: string): number => (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
   const left = () => ({
     feedback: (tel.prepare('SELECT COUNT(*) AS n FROM feedback WHERE shot_bytes IS NOT NULL').get() as { n: number }).n,
@@ -133,14 +100,16 @@ async function run(w: Awaited<ReturnType<typeof world>>): Promise<number> {
   return w.meter.n;
 }
 
-const memberDeletes = (log: string[]) => log.filter((s) => / batch\(17\) /.test(s)).length;
+const memberDeletes = (log: string[]) => log.filter((s) => / batch\(19\) /.test(s)).length;
 
 describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs, metered per statement as a stricter policy than the platform\'s batch-as-one count (GH-1432)', () => {
   it('the static worst case of every sweep sums under the limit', () => {
     // expired (slices x 3) + events (3 slices + legacy) + players (heal 2 + slices x 2 + orphans) + desync + snap + rate_day (telemetry)
-    // + admin views + the account cron (expiry 5 + idle select + pages + ONE member delete of 17 + the survivor select).
+    // + admin views + the account cron (expiry 5 + idle select + 2 pages + ONE member delete of 19 + the survivor select).
+    // GH-1680 C1, the lead's ruling of 22 Nov: the credits tables took the member delete from 17 to 19 statements, and RECONCILE_PAGES
+    // went from 3 to 2 to pay for them, so the worst case is 49, one under the limit.
     const worst = PURGE_EXPIRED_BATCHES * PURGE_EXPIRED_STATEMENTS + (PURGE_BATCH_SLICES + 1) + (2 + 2 * PURGE_PLAYER_SLICES + 1) + 3 + 1 + ACCOUNT_CRON_STATEMENTS;
-    expect(worst).toBe(48);
+    expect(worst).toBe(49);
     expect(worst).toBeLessThan(LIMIT);
   });
 
@@ -183,7 +152,7 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
   });
 
   it('with a sign-in racing the member delete (the dearest path: the batch, then the survivor select), still under 50', async () => {
-    // 200 dead tombstones first, so the scan reads all three pages before it finds the live ones: every share at its worst.
+    // 200 dead tombstones first, so the scan reads both its pages before it finds the live ones: every share at its worst.
     const w = await world({ ...WORST, deadTombstones: 200 }, true);
     const first = await run(w);
     expect(first, w.meter.log.join('\n')).toBeLessThan(LIMIT);
@@ -192,17 +161,23 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     expect(w.meter.log.filter((s) => / SELECT id, last_seen_day FROM member WHERE id IN/.test(s)).length).toBe(1);
     expect(w.left().members).toBe(WORST.idleMembers + WORST.liveTombstones);
     expect(await w.tombs('tomb:hidle')).toBe(0);
-    expect(first).toBe(48);
+    expect(first).toBe(49);
   });
 
-  it('a realistic day (a day of ingest ageing out, a few members, 90 days of tombstones) costs well under the limit and clears it', async () => {
+  it('a realistic day (a day of ingest ageing out, a few members, 90 days of tombstones) costs well under the limit and clears it by the next run', async () => {
     const w = await world({ feedback: 300, eventBatches: 5000, legacyEvents: 0, players: 2000, idleMembers: 2, deadTombstones: 200, liveTombstones: 1 });
     const n = await run(w);
     expect(n, w.meter.log.join('\n')).toBeLessThan(LIMIT);
+    // GH-1680 C1 (RECONCILE_PAGES 3 -> 2, the lead's ruling of 22 Nov): two pages of 90 reach 180 of the 203 tombstones, so the live
+    // member, whose tombstone sorts last, waits one run. Everything else clears on the first.
+    expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 1 });
+    // Telemetry 14 (one partial feedback slice 3, events 2 + legacy 1, players 5, desync, snap, rate_day), admin views 1, accounts 27
+    // (expiry 5, idle select 1, two pages over 180 of the 203 tombstones, one delete batch of 19 for the two idle members).
+    expect(n).toBe(42);
+    const next = await run(w);
     expect(w.left()).toEqual({ feedback: 0, pictures: 0, eventBatches: 0, legacyEvents: 0, players: 0, members: 0 });
-    // Telemetry 14 (one partial feedback slice 3, events 2 + legacy 1, players 5, desync, snap, rate_day), admin views 1, accounts 26
-    // (expiry 5, idle select 1, three pages over 203 tombstones, one delete batch of 17 for the two idle members and the live one).
-    expect(n).toBe(41);
+    // A quiet day (20), the third page of the listing (1, the cursor resumes there), and one delete batch of 19 for the live member.
+    expect(next, w.meter.log.join('\n')).toBe(40);
   });
 
   it('GH-1530: one member whose delete always fails, among 39 good ones: two runs delete nobody, the third records it alone, the fourth deletes the 39; every run under 50', async () => {
@@ -211,8 +186,8 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     // 'zlive0' sorts first on the tombstone page and every day is the same, so live0 is the oldest queued: the first one tried alone.
     w.acc.exec("CREATE TRIGGER stuck BEFORE DELETE ON member WHEN OLD.id = 'live0' BEGIN SELECT RAISE(ABORT, 'stuck member'); END");
     const live = () => (w.acc.prepare("SELECT COUNT(*) AS n FROM member WHERE id LIKE 'live%'").get() as { n: number }).n;
-    const shared = (log: string[]) => log.filter((s) => / batch\(17\) WITH due\(id, day\) AS \(VALUES \(\?1, \?2\), /.test(s)).length;
-    const alone = (log: string[]) => log.filter((s) => / batch\(17\) WITH due\(id, day\) AS \(VALUES \(\?1, \?2\)\) /.test(s)).length;
+    const shared = (log: string[]) => log.filter((s) => / batch\(19\) WITH due\(id, day\) AS \(VALUES \(\?1, \?2\), /.test(s)).length;
+    const alone = (log: string[]) => log.filter((s) => / batch\(19\) WITH due\(id, day\) AS \(VALUES \(\?1, \?2\)\) /.test(s)).length;
     // PR 1540 review: with a record, the idle select also reads which recorded members exist. It must stay ONE statement.
     const union = (log: string[]) => log.filter((s) => / SELECT id, id_hash, last_seen_day, 1 AS idle FROM \(/.test(s)).length;
     const runs: { n: number; live: number; shared: number; alone: number; union: number; threw: boolean }[] = [];
@@ -232,14 +207,14 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
       [1, 1, 0, true], // the 39 in one shared batch; live0 is left out, and the run still fails so it is seen
     ]);
     for (const r of runs) expect(r.n).toBeLessThan(LIMIT);
-    // The alone run costs what a shared run does (one 17-statement batch): the fallback adds KV calls, never a D1 statement.
-    expect(runs.map((r) => r.n)).toEqual([45, 41, 41, 41]);
+    // The alone run costs what a shared run does (one 19-statement batch): the fallback adds KV calls, never a D1 statement.
+    expect(runs.map((r) => r.n)).toEqual([47, 43, 43, 43]);
     expect(runs.map((r) => r.union)).toEqual([0, 0, 0, 1]); // run 4 has a record: its existence check rode the idle select
     expect(w.acc.prepare("SELECT id FROM member WHERE id LIKE 'live%'").all()).toEqual([{ id: 'live0' }]);
     expect(await w.kv.get('tomb:zlive0')).not.toBeNull(); // its deletion is still on record
     expect(await w.tombs('tomb:zlive')).toBe(DUE_MEMBERS_MAX); // the 39 keep theirs too: dead ones, for `gone`
     // PR 1540 delta review, N1: a week on, the hold is over and live0 is retried alone FROM THE RECORD (its existence check rides the
-    // idle select, so nothing is added): one 17-statement batch where a shared run has one. 38 = a quiet day (20), the alone batch (17)
+    // idle select, so nothing is added): one 19-statement batch where a shared run has one. 40 = a quiet day (20), the alone batch (19)
     // and one page of the tombstone listing (1); the backlogs that made runs 1 to 4 dearer are drained by now.
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
@@ -249,7 +224,7 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
       vi.useRealTimers();
     }
     expect(runs[4]).toMatchObject({ live: 1, shared: 0, alone: 1, union: 1, threw: true });
-    expect(runs[4]?.n).toBe(38);
+    expect(runs[4]?.n).toBe(40);
     // The way out, metered: live0's rows go by another path (the route), and the next run is green and drops the record.
     w.acc.exec('DROP TRIGGER stuck');
     w.acc.exec("DELETE FROM member WHERE id = 'live0'");

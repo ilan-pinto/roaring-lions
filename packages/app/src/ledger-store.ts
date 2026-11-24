@@ -63,7 +63,7 @@
 import { ROAR_KEY, emptyRoar, loadRoar, resetFree, restoreRoarText, saveRoar, snapshotRoarText, type RoarSeed, type RoarWallet } from './roar-wallet';
 import type { LedgerData, LedgerRosterEntry } from '@lions/sim';
 import type { KillCause } from './kill-cause';
-import type { VictoryWin } from '@lions/economy';
+import type { CreditFacts, VictoryWin } from '@lions/economy';
 import {
   ACCOUNT_KEY,
   emptyAccount,
@@ -130,6 +130,11 @@ export interface CampaignLedger extends LedgerData {
    *  seeds its pool from `roster.surviving_units` and nothing else. */
   'roster.reserve'?: RosterEntry[];
   'roster.lost'?: LostRecord[];
+  /** GH-1380 (the lead's roster ruling, 20 Nov 2026): men an abduction took, MISSING and not dead -- no memorial, off
+   *  the roster, never counted against the cap. Written by `checkEnd` beside `roster.surviving_units` (the sim's
+   *  `LedgerMissingEntry`, here widened with the app's `slot`/`enlisted` it carried through opaquely). Absent on a
+   *  save that never had a man taken. */
+  'roster.missing'?: (RosterEntry & { missionId: string })[];
   /** Monotone slot counter, the mirror of `campaign.names_issued`. */
   'campaign.slots_issued'?: number;
 }
@@ -185,7 +190,13 @@ export interface LedgerStore {
    *  ledger, wallet, account, all or none. A server-backed store queues ONE victory op instead and ignores
    *  `roar` (the server pays the coins). */
   recordVictory(v: VictoryRecord): VictoryWrite;
+  /** GH-1680 C5: true while the SERVER holds this store's credits (a signed-in store, `flags.credits` open, a row). A guest
+   *  store has no such method. `writeAccount` and `resetAccount` throw then; read it through `creditsOnServer`. */
+  serverCredits?(): boolean;
 }
+
+/** GH-1680 C5: whether the server holds the store's credits (never true for a guest store, which has no such method). */
+export const creditsOnServer = (store: LedgerStore): boolean => typeof store.serverCredits === 'function' && store.serverCredits();
 
 /** What `recordVictory` takes. `start` is the `mission/start` nonce (null until the mission has one); the guest store ignores it. */
 export interface VictoryRecord {
@@ -194,6 +205,9 @@ export interface VictoryRecord {
   roar: RoarWallet | null;
   win: VictoryWin | null;
   start: string | null;
+  /** GH-1680 C0: the credit facts `creditsFor` was given, for a server-backed store to send with the win (absent from an
+   *  older caller). The guest store ignores it: a guest's credits stay the local account's. */
+  credit?: CreditFacts;
 }
 
 /** Remove everything a guest device holds: the three campaign keys, the save slots and the wallet. A claim does this

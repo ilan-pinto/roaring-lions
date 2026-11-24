@@ -517,7 +517,7 @@
   },
   "bir_tarsha_5_subterranean": {
     "name": "Bir Tarsha V — Unter dem Zaun",
-    "briefing": "Fünf Routen verlaufen unter der Zaunstraße zur Grenze hin. Eine wurde breit genug für einen Lkw gegraben, und sie ist die, auf die es ankommt, und sie liegt so weit östlich, wie sie sie führen konnten. Bring alle fünf innerhalb von sechseinhalb Minuten zum Einsturz. Die Pioniere nehmen die Ladungen, und der Rest von euch hält sie am Leben, bis sie gesetzt sind. Die Erkundung der Pioniere hat am Kopf der Ostroute eine Betonkammer gefunden, mit einer Person darin, allein. Sie liegt an der Oberfläche und läuft nicht auf der Uhr. Bring diese Person hinaus, bevor die letzte Ladung zündet, denn der Einsatz endet in dem Moment, in dem die Routen unten sind. Die Ladungen sind der Befehl; die Person ist deine Entscheidung. Ein Blockkommandeur hält den Posten östlich des Kamms. Sobald ein Drittel der Zellen auf diesem Streifen ausgeschaltet ist, zieht er nach Norden, und was vom Marj an Zellen übrig ist, zieht mit ihm. Das Licht geht in zehn Minuten, und die Häuser an der Oberfläche sind bewohnt. Gehen mehr als zehn Verhalten verloren, ist der Einsatz vorbei.",
+    "briefing": "Fünf Routen verlaufen unter der Zaunstraße zur Grenze hin. Eine wurde breit genug für einen Lkw gegraben, und sie ist die, auf die es ankommt, und sie liegt so weit östlich, wie sie sie führen konnten. Bring alle fünf innerhalb von sechseinhalb Minuten zum Einsturz. Die Pioniere nehmen die Ladungen, und der Rest von euch hält sie am Leben, bis sie gesetzt sind. Die Erkundung der Pioniere hat am Kopf der Ostroute eine Betonkammer gefunden, mit einer Person darin, allein. Sie liegt an der Oberfläche und läuft auf einer kürzeren Uhr: fünfeinhalb Minuten. Bring diese Person hinaus, bevor die letzte Ladung zündet, denn der Einsatz endet in dem Moment, in dem die Routen unten sind. Die Ladungen sind der Befehl; die Person ist deine Entscheidung. Ein Blockkommandeur hält den Posten östlich des Kamms. Sobald ein Drittel der Zellen auf diesem Streifen ausgeschaltet ist, zieht er nach Norden, und was vom Marj an Zellen übrig ist, zieht mit ihm. Das Licht geht in zehn Minuten, und die Häuser an der Oberfläche sind bewohnt. Gehen mehr als zehn Verhalten verloren, ist der Einsatz vorbei.",
     "aftermath": "Die Zaunstraße ist still, und die Grenze, an der sie entlanglief, ist nur noch ein Zaun. Mit dem Marj ist es nicht vorbei, aber er liegt hinter der Brigade, und die Brigade hat anderswo zu tun.",
     "hostages_place": "die Zaunstraße",
     "debrief": {
@@ -532,7 +532,7 @@
     },
     "objective_say": {
       "all_five": "Alle fünf unten. Die Zaunstraße führt über nichts hinweg.",
-      "walk_the_person_out": "Einer draußen und unterwegs. Das ist der, der zählt, und er läuft auf keiner Uhr.",
+      "walk_the_person_out": "Eine Person draußen und unterwegs, mit noch Zeit auf der Uhr. Das ist die, auf die es ankommt.",
       "take_the_commander": "Der Posten gehört uns. Die Routen darunter lassen sich jetzt in beliebiger Reihenfolge nehmen."
     },
     "objective_say_on_fail": {
@@ -549,7 +549,7 @@
     },
     "src": {
       "name": "28e9fa4c",
-      "briefing": "ceaf14ff",
+      "briefing": "d62111af",
       "objectives.all_five": "4b291f6a",
       "objectives.keep_the_surface": "a2e99ae1",
       "objectives.walk_the_person_out": "206e8e8f",
@@ -561,7 +561,7 @@
       "debrief.victory": "4f00f68d",
       "debrief.defeat": "d6031d9e",
       "objective_say.all_five": "e8d4a327",
-      "objective_say.walk_the_person_out": "72f26f2b",
+      "objective_say.walk_the_person_out": "6985c68d",
       "objective_say.take_the_commander": "6c1de051",
       "objective_say_on_fail.all_five": "131d4246",
       "objective_say_on_fail.keep_the_surface": "6f65eace",
@@ -1145,6 +1145,86 @@
       "trigger_say.he_walks_out_of_the_hall": "5e108903",
       "trigger_say.a_rocket_team_moves_into_the_east_lane": "0aed17ba",
       "wave_say.2": "2b48cacc"
+    }
+  },
+  "khan_rafid_4_clearance": {
+    "name": "Khan Rafid IV — Zweiter Stock",
+    "briefing": "Zwei der bei First Light Verschleppten werden im zweiten Stock eines Blocks im oberen Souk festgehalten. Heute Nacht stehen sie unten an dessen Treppentür, in einem ummauerten Hof mit nur einem Tor. Schalte die Wachen an den Fenstern aus und bring die beiden binnen fünf Minuten zu den Fahrzeugen an der Südstraße. Die Häuser rund um diesen Block sind bewohnt, und mehr als zwölf verlorenes Verhalten beenden den Einsatz. Die Fenster reichen neun Felder weit, und ihr erster Schuss holt die Straße von der Souk-Ecke die Gasse herauf. Ein Mann hält die Treppentür, und kurz vor Ablauf von vier Minuten führt er sie nach Norden. Einer von uns am Hoftor ist nah genug, dass sie zu ihm kommen, ob die Wachen oben sind oder nicht. Das Erste, was sich das Lager leisten kann, ist ein Mörser, und ein Mörser beschießt diesen Block von selbst, während sie daneben stehen. Ein Raketentrupp sitzt in einem bewohnten Haus neben der Gasse, und ein Mörser auf dem Nordgrundstück ist auf den Hof eingerichtet. Du hast Intel für einen Aufklärungsflug, der beide findet, oder fünf Identifizierungen mehr für den Schlag. Der Schlag kostet nichts auf der Nordstraße, auf dem Grundstück des Mörsers oder in der Gasse hinter ihnen. Auf dem Haus des Raketentrupps sind es elf von deinen zwölf, und auf dem Block sind es die beiden, derentwegen du gekommen bist.",
+    "sections": {
+      "situation": "Zwei der bei First Light Verschleppten werden im zweiten Stock eines Blocks im oberen Souk festgehalten. Heute Nacht stehen sie unten an dessen Treppentür, in einem ummauerten Hof mit nur einem Tor.",
+      "mission": "Schalte die Wachen an den Fenstern aus und bring die beiden binnen fünf Minuten zu den Fahrzeugen an der Südstraße. Die Häuser rund um diesen Block sind bewohnt, und mehr als zwölf verlorenes Verhalten beenden den Einsatz.",
+      "execution": "Die Fenster reichen neun Felder weit, und ihr erster Schuss holt die Straße von der Souk-Ecke die Gasse herauf. Ein Mann hält die Treppentür, und kurz vor Ablauf von vier Minuten führt er sie nach Norden. Einer von uns am Hoftor ist nah genug, dass sie zu ihm kommen, ob die Wachen oben sind oder nicht. Das Erste, was sich das Lager leisten kann, ist ein Mörser, und ein Mörser beschießt diesen Block von selbst, während sie daneben stehen.",
+      "notes": "Ein Raketentrupp sitzt in einem bewohnten Haus neben der Gasse, und ein Mörser auf dem Nordgrundstück ist auf den Hof eingerichtet. Du hast Intel für einen Aufklärungsflug, der beide findet, oder fünf Identifizierungen mehr für den Schlag. Der Schlag kostet nichts auf der Nordstraße, auf dem Grundstück des Mörsers oder in der Gasse hinter ihnen. Auf dem Haus des Raketentrupps sind es elf von deinen zwölf, und auf dem Block sind es die beiden, derentwegen du gekommen bist."
+    },
+    "hostages_place": "der obere Souk",
+    "debrief": {
+      "victory": "Zwei der bei First Light Verschleppten sind heute Nacht aus dem oberen Souk herabgekommen. Die Zählung steigt um zwei, und der zweite Stock ist leer.",
+      "defeat": "Nicht heute Nacht. Die Zählung bewegt sich nicht, und der obere Souk ist jetzt wach."
+    },
+    "objectives": {
+      "take_out_the_guards": "Wachen im zweiten Stock ausschalten",
+      "bring_both_out": "Die beiden Verschleppten binnen fünf Minuten zu den Fahrzeugen bringen",
+      "keep_the_neighbours": "Höchstens 12 Verhalten verlieren",
+      "take_the_corner": "Souk-Ecke einnehmen und 15 Sekunden halten"
+    },
+    "objective_say": {
+      "bring_both_out": "Zwei an den Fahrzeugen. Die Zählung seit First Light steigt heute Nacht um zwei, und ich schreibe sie auf, wenn die Straße hinter dir liegt.",
+      "take_the_corner": "Die Souk-Ecke gehört uns. Die Stände zahlen der Brigade, solange niemand sonst darin steht."
+    },
+    "objective_say_on_fail": {
+      "bring_both_out": "Fünf Minuten, und die beiden sind nicht an den Fahrzeugen. Wo auch immer sie heute Nacht sind, bei uns sind sie nicht.",
+      "keep_the_neighbours": "Das ist über zwölf. Der zweite Stock war die Straße um ihn herum nie wert."
+    },
+    "triggers": {
+      "kr4_street_wakes": "Der zweite Stock hat das Feuer eröffnet",
+      "kr4_second_floor_comes_down": "Der zweite Stock kommt herunter",
+      "kr4_they_are_moved": "Die Treppentür hat den Befehl zum Abführen",
+      "kr4_corner_holds": "Der Rest der Straße weicht zurück",
+      "kr4_lane_entered": "Der Erste von uns ist in der Gasse",
+      "kr4_taken_walking": "Die beiden sind aus dem Hof heraus"
+    },
+    "trigger_say": {
+      "kr4_street_wakes": "Der zweite Stock schießt, und der Trupp von der Souk-Ecke hat es gehört. Was von ihm übrig ist, kommt die Gasse herauf zum Hoftor.",
+      "kr4_they_are_moved": "Das ist die Stunde, die ihm genannt wurde. Stehen die beiden noch an der Treppentür und er auf den Beinen, führt er sie nach Norden, und sie laufen zu jedem von uns innerhalb von vier Feldern.",
+      "kr4_corner_holds": "Der Trupp von der Straße geht auf die Souk-Ecke zurück, was von ihm übrig ist. Die Stände zahlen dem, der dort steht.",
+      "kr4_lane_entered": "Du bist in der Gasse. Dem Haus auf ihrer Westseite würde ich nicht den Rücken zukehren.",
+      "kr4_taken_walking": "Sie sind aus dem Hof und gehen. Etwa dreißig Felder bis zu den Fahrzeugen, und die Gasse sind die ersten neun davon."
+    },
+    "wave_say": {
+      "0": "Zwei Fahrer kommen vom Ostende der Südstraße und halten auf die Souk-Ecke zu. Sie zahlt dem, der darauf steht, und das haben die beiden auch begriffen.",
+      "1": "Der zweite Stock ist still, und ein Technical mit einer Zelle kommt die Nordstraße herunter aufs Hoftor zu. Ein Schlag auf dieser Straße kostet nichts als das Intel."
+    },
+    "src": {
+      "name": "a8a3d9e0",
+      "briefing": "c26da1f7",
+      "objectives.take_out_the_guards": "2f71cef2",
+      "objectives.bring_both_out": "0f9b60d2",
+      "objectives.keep_the_neighbours": "d311f8ba",
+      "objectives.take_the_corner": "bd1c622f",
+      "triggers.kr4_street_wakes": "815c463c",
+      "triggers.kr4_second_floor_comes_down": "5f6bb495",
+      "triggers.kr4_they_are_moved": "47e573c8",
+      "triggers.kr4_corner_holds": "feef7973",
+      "triggers.kr4_lane_entered": "c52b3590",
+      "triggers.kr4_taken_walking": "9561b8d1",
+      "hostages_place": "c5ddbf23",
+      "debrief.victory": "58b8ec74",
+      "debrief.defeat": "c3dbfc7e",
+      "sections.situation": "c9ffde5f",
+      "sections.mission": "38bafa63",
+      "sections.execution": "11a681f3",
+      "sections.notes": "06222e5a",
+      "objective_say.bring_both_out": "42070d1b",
+      "objective_say.take_the_corner": "482d8b91",
+      "objective_say_on_fail.bring_both_out": "6360c30f",
+      "objective_say_on_fail.keep_the_neighbours": "7395d9e2",
+      "trigger_say.kr4_street_wakes": "9a3cd56e",
+      "trigger_say.kr4_they_are_moved": "a1f47b16",
+      "trigger_say.kr4_corner_holds": "c4841df8",
+      "trigger_say.kr4_lane_entered": "f9a051c3",
+      "trigger_say.kr4_taken_walking": "74d32988",
+      "wave_say.0": "89f2bb3a",
+      "wave_say.1": "9299e883"
     }
   },
   "qarn_hadid_1_recon": {
@@ -2318,7 +2398,7 @@
       "execution": "Der D9 kann sich nicht verteidigen und ist das langsamste Fahrzeug der Karte — eskortiere ihn, rase nicht. Ein RPG-Trupp hält das Tor am Kopf der Rampe, drei Flak-Lkw stehen hinter dem Zaun; ein zweiter RPG-Trupp sitzt mitten im Depot eingegraben. Die Flak-Lkw können die Panzerung des D9 nicht ankratzen, aber jeder der beiden RPG-Trupps schießt eine Rakete durch sein Schild, wenn er ohne Eskorte arbeitet. Motorräder stehen im Osten bereit und fallen über die Kolonne her, sobald du dorthin drückst, und aus Osten und Süden kommen weitere, solange die Ladungen gesetzt werden.",
       "notes": "Das Depot einzuebnen ist nicht das Ende — die Rif wollen den Boden zurück, und die Kolonne muss die Trümmer vier Minuten gegen alles halten, was noch kommt. Schleife das Depot, töte oder fasse, wer das Tor hält, halte, was übrig ist, und halte die Kolonne intakt."
     },
-    "aftermath": "Der Korridor ist durchtrennt. Die Brigade zeichnete die Akte bei First Light, zur selben Stunde desselben Tages wie der Start. Du bekommst die Ari'im — alle, keine Kompanie im Hof. Idit bringt das Rufzeichen selbst: Ari Actual. Fünf Sterne.",
+    "aftermath": "Der Korridor ist durchtrennt. Die Brigade zeichnete die Akte bei First Light, zur selben Stunde desselben Tages wie der Start. Du bekommst die Ari'im — alle, keine Kompanie im Hof.",
     "debrief": {
       "victory": "Das Depot war der Befehl, und nichts davon steht in dieser Wertung. Was die Zahl auch sagt, ist das, was die Kolonne unterwegs getan hat.",
       "defeat": "Das Depot steht, und die Straße ist offen. Was letzten Monat darauf kam, kommt nächsten Monat wieder."
@@ -2356,7 +2436,7 @@
       "objectives.no_bleed": "746c56a0",
       "triggers.the_motorcycles_come_down_on_the_column": "4cf803cc",
       "triggers.the_second_engineer_team_comes_up": "db3f0211",
-      "aftermath": "8bf50b8c",
+      "aftermath": "1e3b06e6",
       "debrief.victory": "69d0b6df",
       "debrief.defeat": "49ce531c",
       "sections.situation": "e496ca8e",

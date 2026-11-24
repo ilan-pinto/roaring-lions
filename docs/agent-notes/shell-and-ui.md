@@ -37,23 +37,24 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `purge.test.ts` counts them. **The whole run is held under the 50 (GH-1432), counted PER STATEMENT, as a deliberate conservative
   POLICY, stricter than the platform:** D1's limits page counts a `db.batch()` call as ONE query, not one per statement (the PM's
   reading, PR 1518). `cron-budget.test.ts` nevertheless meters BOTH databases per statement on purpose (every statement of a batch is a query; the 51st throws; `calls`, a batch as one, is the platform's count), seeds a worst-case backlog for every sweep and
-  runs `scheduled()` until nothing is left, none of the runs reaching 50 (the dearest, a sign-in racing the member delete, costs 48; a
-  realistic day 41; a quiet day is pinned at exactly 20 statements in 12 calls). The shares: `purgeExpired` 6 (two slices of 500 notes,
-  three statements each), events 4, players 7, desync, snapshot and rate-day 3, admin views 1, and the account cron (`accountCron`) 27:
-  the expiry batch 5, the idle select 1, three tombstone pages, ONE guarded delete batch of 17 statements for every member the run
+  runs `scheduled()` until nothing is left, none of the runs reaching 50 (the dearest, a sign-in racing the member delete, costs 49; a
+  realistic day 42, its last live tombstone left for the next run's 40; a quiet day is pinned at exactly 20 statements in 12 calls). The shares: `purgeExpired` 6 (two slices of 500 notes,
+  three statements each), events 4, players 7, desync, snapshot and rate-day 3, admin views 1, and the account cron (`accountCron`) 28:
+  the expiry batch 5, the idle select 1, two tombstone pages (`RECONCILE_PAGES`: 3 until GH-1680 C1, when the credits tables took the
+  member delete from 17 to 19 statements and the lead ruled, 22 Nov, that the third page pays for them), ONE guarded delete batch of 19 statements for every member the run
   deletes (up to 40: 20 idle, the rest from tombstones; `deleteDueStatements`, a `due` CTE, so a raced member is spared whole and
-  nobody else), and one survivor select when a guard held = 48. The tombstone scan is resumable through a KV cursor
+  nobody else), and one survivor select when a guard held = 49. The tombstone scan is resumable through a KV cursor
   (`RECONCILE_CURSOR_KEY`), which moves past a page only once every member queued from it is settled (in a batch that committed, or
   recorded as failing). **Add a sweep and you add its share to that sum, or the test reads red.** **The one-member fallback (GH-1530):**
   the one batch is one transaction, so a member whose rows make it fail would hold the other 39, run after run. `reconcile:batchfail`
   (KV, 7-day TTL, not under `tomb:`) counts consecutive failed shared batches and is deleted when one commits; at
   `BATCH_FAIL_THRESHOLD` (2) the next run deletes the OLDEST queued member alone. Under the per-statement meter that is all a run can
-  do: one member alone costs the same 17 statements as the shared batch, so the account share and the 48 are unchanged (the fallback is
+  do: one member alone costs the same 19 statements as the shared batch, so the account share and the 49 are unchanged (the fallback is
   KV calls only). A member whose own delete fails is recorded in `reconcile:failing` (`{ idHash: day }`), left out of every batch for
   `FAILING_HOLD_DAYS` (7) and then retried alone, never in the shared batch again; the counter clears, so the next run deletes everyone
   else. The retry is queued FROM THE RECORD (the entry recorded longest ago whose hold is over, one a run, its guard day its tombstone's),
   so it comes every 7 days whether or not the scan finds the member again; recording settles its page, and on a listing that does not
-  wrap within the hold the scan would not (PR 1540 delta review: above about 8,100 tombstones a wrap takes more than 30 days). An alone run that commits sets the counter to one under the threshold, so the shared batch is tried again next run (a transient
+  wrap within the hold the scan would not (PR 1540 delta review: at two pages of 90 a run, above about 5,400 tombstones a wrap takes more than 30 days; 8,100 at three). An alone run that commits sets the counter to one under the threshold, so the shared batch is tried again next run (a transient
   failure costs one run of one member). Every run throws while `reconcile:failing` holds ANY entry, whether or not that run found the
   member (a recorded tombstone-path member is settled, so the cursor moves past its page), so `scheduled()` stays red while a deletion
   is stuck; recording or re-recording a member also re-puts its tombstone with the same value and a fresh `TOMB_TTL_S`, so a deletion
@@ -64,8 +65,8 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   is finished or no longer owed; a MISSING or unreadable tombstone keeps the entry red too, but for 30 days only, since nothing then says
   the deletion is still owed (a cancelled one's tombstone is pruned as well). A KV error reading it keeps the entry and ages nothing. The
   existence check rides the idle select (a `UNION ALL` over `id_hash IN (...)`, only when the record is not empty), so it adds no D1
-  statement and the 48 stands; the retry it queues replaces that run's shared batch with one 17-statement batch, so it adds none either
-  (metered: 38 in the week-later run of `cron-budget.test.ts`). The 40-entry cap (newest kept) applies when the record is read as well as
+  statement and the 49 stands; the retry it queues replaces that run's shared batch with one 19-statement batch, so it adds none either
+  (metered: 40 in the week-later run of `cron-budget.test.ts`). The 40-entry cap (newest kept) applies when the record is read as well as
   written; past 40 stuck members the oldest entry leaves the record, its tombstone stays, and the scan finds it again. The re-put writes
   only the tombstone the member was queued by, so a newer one from the route is never overwritten; KV has no conditional put, so a
   route `dropCancelled` landing between the re-put's get and put can still bring back a cancelled tombstone until the next scan prunes
@@ -242,7 +243,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   default colours were measured NOT to collapse under any simulated deficiency,
   and the one variant with a relational gate buys 1.5 ΔE, below the 2.3
   just-noticeable difference.
-- `pnpm ui:shots -- [--pseudo[=rtl] | --lang=<id>[,<id>…] | --lang=all] [--res=…] [--out=…] [--port=…]` (`tools/src/ui-review/shoot.ts`) boots its own dev server and photographs every shell screen at three resolutions, and since Task 13 that walk covers settings, credits, saves, the pause menu (`Escape` in a running mission) and a scripted `debugKill`-forced defeat plus its debrief, with `--pseudo` swapping the catalogue for the bracketed pseudo-locale first. `--pseudo=rtl` is the mirrored pseudo-locale. `--lang=<id>` (GH-1406/GH-1407, the lead's ruling D9 on PR 1474) walks once per listed locale with `?lang=<id>` on every navigation, into `<out>/<id>/<WxH>/`, and prints the overflow probe's total per locale; `--lang=all` is every `LOCALES` id but `en`, and with none shipped it prints one line and exits 0 before a port, server or browser is touched. An id `LOCALES` does not list is refused (exit 2), because the app ignores it and would draw English under that name; so is `--pseudo` with `--lang`. CI's `visual` job runs `--lang=all` as a report-only step. Rules and tests: `tools/src/ui-review/shot-locales.ts`.
+- `pnpm ui:shots -- [--pseudo[=rtl] | --lang=<id>[,<id>…] | --lang=all] [--res=…] [--out=…] [--port=…]` (`tools/src/ui-review/shoot.ts`) boots its own dev server and photographs every shell screen at three resolutions, and since Task 13 that walk covers settings, credits, saves, the pause menu (`Escape` in a running mission) and a scripted `debugKill`-forced defeat plus its debrief, with `--pseudo` swapping the catalogue for the bracketed pseudo-locale first. `--pseudo=rtl` is the mirrored pseudo-locale. `--lang=<id>` (GH-1406/GH-1407, the lead's ruling D9 on PR 1474) walks once per listed locale with `?lang=<id>` on every navigation, into `<out>/<id>/<WxH>/`, and prints the overflow probe's total per locale; `--lang=all` is every `LOCALES` id but `en`, and with none shipped it prints one line and exits 0 before a port, server or browser is touched. An id `LOCALES` does not list is refused (exit 2), because the app ignores it and would draw English under that name; so is `--pseudo` with `--lang`. CI's `visual` job runs `--lang=all` as a report-only step. Rules and tests: `tools/src/ui-review/shot-locales.ts`. **The contact sheet (GH-1409):** the same job then runs `tools/ci/ui-shots-index.mjs` over the capture directory (report-only): one self-contained `index.html` (embedded thumbnails, each linking to its full PNG by relative path) goes into the `ui-shots` zip, a count table goes into the run's step summary, and a copy is uploaded with `archive: false` as the `ui-shots-index.html` artifact, which GitHub opens in the browser straight from the run page (its full-size links are dead there; the zip holds the originals). Tests: `tools/src/ci/ui-shots-index.test.ts`.
   After each shot it also prints every element inside `.rl-menu`/`.rl-panel`/
   `.rl-garage` whose content is wider than its own box, by selector — a printed
   REPORT and deliberately not a gate, because a threshold on "how much overflow
@@ -551,15 +552,159 @@ export, delete and orphan sweep.
 - **Gate still to come.** A3 deploys inert while `ACCOUNTS` is unbound (A1 Task 1.11). The lead's friend match, two
   members through Steam, is played after 1.11; A3 counts as done only then.
 
+## Server-held credits: victory grants (GH-1680 C3)
+
+The approved design is issue comment 7070351217 on GH-1680; the lead's rulings are 7073858486.
+
+- **The switch.** `flags.credits` in the ACCOUNTS `flags` table (`creditsOpen`, `account/member.ts`). It is CLOSED unless it reads
+  exactly `'open'`, and only the lead opens it (slice C8, after C6's migrate has landed). Closed, `POST victory` is byte-identical
+  to before C3: it reads no credit, writes no credit row and its answer has no `credits` field (`credit-grant.test.ts` pins this).
+- **The grant** (`account/credit-grant.ts`, `planCreditGrant`) is paid only when the nonce is plausible and consumed in the same
+  batch, the body's `credit` facts are well formed (malformed means absent, never a 400), the mission has a bound, the stars those
+  facts imply (`factStars`) equal the body's `stars` (Q7: when they differ, the coins are paid and the credits are not, and it is
+  logged), and the member already has a `brigade_state` row. A member with no row is paid nothing, because a grant that CREATED the
+  row would pre-empt C6's lazy seed, which seeds only a member with no row. **C6 must seed the row before it grants, in the victory
+  batch.**
+- **What is paid.** The facts are clamped to the mission's bound and priced (`creditValue`), less the best already paid on the
+  record that the start's stored `scope` names: `campaign_paid` for `'campaign'`, `paid` for `'lifetime'`. This is the app's own
+  `payVictory` rule. A start stored before C2 deployed has no scope and pays no credits (its coins as ever). The amount is capped by what is left of today's
+  `CAMPAIGN_CREDITS` (Q2: `rate_day` scope `acct-credits`, keyed by member, per UTC day, and deleted with the member). A capped grant
+  records only what it paid, so a later win pays the rest; `detail.capped` says how much was held back.
+- **Races.** The grant writes `brigade_state` at the revision it read, and `budgetedOp`'s race check reads that revision, so a lost
+  credit race retries. A replayed nonce that trips `credit_journal`'s UNIQUE is treated the same way: it retries if a revision moved,
+  and answers 500 if nothing moved, because that is a bug. The day counter needs no guard of its own: the brigade guard serialises
+  every grant to one member.
+
+## Server-held credits: credit Buys (GH-1680 C4)
+
+- **The route.** `POST /api/account/credits/spend` (`account/credit-spend.ts`) takes `{op_id, item: 'unit', unitId}` or
+  `{op_id, item: 'tier', unitId, track, to, pick?}` and never a price: a `price` field is ignored. Closed (`flags.credits`), it
+  answers the dispatcher's own 404 `not_found` before it reads a session, as before the route existed.
+- **The decision is economy's** (`packages/economy/src/credit-spend.ts`): `creditAsk` moved there unchanged (the app's
+  `upgrade-pay.ts` re-exports it), `creditRunBuy` is the run onto a tier (`buyUpgradeRun`, or `buyBranch` onto a branched
+  tier) shared with the app's `buyTierWithCredits`, and `decideCreditSpend` prices from the unit JSON and sells only what the
+  Garage offers: a unit not yet open, a tier of a unit that is (the campaign ledger, client-trusted, says which, unguarded).
+  The result must pass `applyUpgrades`; on shipped data that check cannot fail (the schema already refuses an unknown path),
+  so it is a guard, not a tested behaviour.
+- **Answers.** 200 `{credits}`; 409 `refused` with `credits` (short), `closed` (anything else, a stale `to` included) or
+  `unmigrated` (no `brigade_state` row: nothing is sold until C6 seeds one). The 409s carry the row as it stands.
+- **The coin `spend` while the flag is open** reads the earned half (tiers, picks, unlocks) from `brigade_state`, not the
+  campaign's brigade, and adds `brigadeGuard`; the credit Buy adds `walletGuard`. Either Buy landing first moves the
+  revision the other read, so a coin Buy and a credit Buy priced off one read can never both land. Closed, the coin spend is
+  as before (it reads no `brigade_state`). `pick` is read only while `BRANCHES_OPEN` is true.
+- **How the app learns the flag.** `GET state` carries `credits` only while the flag is open (the row, or null for none).
+  It is cached with the rest, so an offline device knows too. `store.serverCredits()` is true for a row; then
+  `readAccount` lays the row over the campaign brigade, and a credit Buy (`creditControls`, `account/garage-server.ts`, which
+  main.ts uses) is a `credits/spend` barrier call that never writes the local account. Absent or null, every credit Buy is
+  the local campaign op it was, online or off, and a guest's handlers are passed through by identity.
+- **Offline (ruling Q6).** With server-held credits a credit Buy waits for the network like a coin Buy (`SpendGate.creditNet`),
+  drawn disabled with `stores.offlineCredits` offline and `stores.syncing` while the outbox holds an op; the offline gate no
+  longer exempts it. `pendingSpends` holds the key of a Buy in flight in either currency.
+- **Not yet (C5).** `PUT campaign`, `victory`, coupons, the reset and a slot load still write the campaign's brigade, and
+  `writeAccount` does not throw for a member. With the flag open the overlay hides that copy; the flag stays closed until C8.
+
+## Server-held credits: the migrate (GH-1680 C6)
+
+- **What seeds.** While `flags.credits` is open, a member with no `brigade_state` row is seeded once, inside the first route
+  that needs the row (`readOrSeed`, `account/credit-migrate.ts`), with exactly one `migrate` journal row (nonce `'migrate'`).
+  The source is the stored campaign's brigade (the lazy seed), or, for a claim when the server holds no campaign, the claim's
+  own campaign (it becomes the active one). `migrateCredits` (economy) decides what is trusted and clamps the balance. Since
+  GH-1680 C10 the claim's seed runs in the follow-up `credits/settle` (see "the claim split" below).
+- **No source, no row (the C6 review's blocking finding).** A member with no row AND no stored campaign is not seeded:
+  `readOrSeed` answers null and the route takes its pre-C6 unmigrated path (`credits/spend` and `credits/new-campaign` 409
+  `refused` / `unmigrated` with `credits: null`; a victory pays its coins and no credits; a PUT, a coupon or a reset writes as
+  before). A row seeded from nothing spent the member's one migrate on an empty account, and a device holding 310 credits that
+  claimed afterwards found the row, stored its campaign as active under the EMPTY projection, wrote no claim slot and answered
+  `stored`: the 310 were gone. The first source the member has is now the one the migrate reads.
+- **The claim backstop (Q5).** A claim that finds a row predating it with no stored campaign beside it (no route makes that
+  state now) sends the device's campaign to a `claim` slot when the device's brigade holds credits, unlocks or tiers the row
+  lacks (`holdsBeyond`), never to the active campaign under the projection. With a stored campaign, a second device's
+  campaign goes to the slot as before; its credits are kept there and not added.
+- **The lazy seed ignores the PUT body, by design.** A `PUT campaign` that seeds reads the STORED campaign, never the body it
+  carries. A credit Buy the device made offline before it was seeded (a tier or unlock bought locally, its price taken off the
+  local balance) and queued in that PUT is dropped, and its price comes back: the row holds what the stored campaign held, and
+  the answer's projection replaces the device's copy. No body writes a credit field (§3, hole 1). Pinned by "the lazy seed
+  ignores the PUT body" in `credit-migrate.test.ts`.
+- **The claim's query budget.** One `POST claim` must stay under the Free plan's 50 D1 queries per invocation (a batch counts
+  as one). `claim-budget.test.ts` meters it with the cron's meter (`test-d1-meter.ts`) in its worst case: the flag open, a
+  stored campaign and no row (the seed), the slot room counted, every entitlement asked, and the batch lost to a race twice
+  before it lands on the third `CAS_TRIES` try, on a session's first request of the day (one refresh batch more). That was
+  60 at the C6 head (53 with the flag closed: A2's claim was over too); five merged reads (`budgetedOp`'s post-race revisions
+  read is the next try's; the device's result and count; the used coupons and the coupon coins; the slot counts handed to
+  `conflictSlot`; `stateOf` given the request's flag read; the first four reached dev in PR 1728) bring it to `WORST` 49 of
+  50, one spare (48 on a session already seen today), 143 statements. The flag-closed route keeps its own exact pin,
+  `CLOSED` 42. Since C10 (the claim split, below) the claim seeds nothing and both pins are 41 (`WORST` 129 statements,
+  `CLOSED` 126; 9 spare), and the seed's `credits/settle` has its own pins (`SETTLE_LANDS` 30, `SETTLE_WORST` 32). Per
+  statement is reported, not gated: the cron's per-statement policy is not one a claim can meet. Any new query on the claim
+  path moves the pin; weigh it against the 50.
+- **The mirror's created campaign row.** `mirrorWrite` with no campaign row and credits in the mirror CREATES the row, with an
+  EMPTY ledger and `tutorialDone: false`: the routes that call it hold no ledger or tutorial flag. That is acceptable for the
+  mirror's one job, rollback (closing `flags.credits` reads the credits back from `campaign_state.brigade`); the device's next
+  campaign write carries its own ledger and flag. Since the blocking fix above no route reaches it with credits on a member
+  with no campaign, so it is a backstop; `credit-migrate.test.ts` pins both columns on a hand-made row.
+- **The claim answer's `digest` is of the SENT text.** For a campaign stored as the active one, the claim answers the digest
+  of the canonical text the device SENT, because the app's `finishClaim` checks it against what it sent, while the text
+  stored is the row's projection: the two differ whenever the server holds the credits, on purpose (`GET state` answers the
+  stored one). A claim slot stores the sent body verbatim, so there they agree. Pinned in `credit-migrate.test.ts`.
+
+## Server-held credits: the claim split (GH-1680 C10)
+
+- **Why.** C6's seed inside the claim left the claim's worst case at 49 of D1's 50 queries an invocation (a session's first
+  request of the day, a stored campaign, two lost batches). C10 moves the credits work out of the claim.
+- **The claim reads the credits in no query of its own.** The flag, the member's `brigade_state` row and the `migrate` mark are
+  sub-selects of the claim's first read (`CREDITS_FACTS_SQL`, `credit.ts`), each gated on `flags.credits` inside the SQL, and
+  the state answer reuses the row that read. It writes nothing of the credits but one guard (`revisionGuard`): the row it
+  priced against, or, with no row, "no row appeared". Worst case 41 calls (40 on a session seen today), flag open or closed:
+  the dev-alone claim's count (PR 1728). Closed, it answers and writes the same bytes whether or not the member holds a row.
+- **The seed is `POST credits/settle`** (`credit-settle.ts`), its own invocation (worst case 32, a lost race on every try):
+  `readOrSeed` from the stored campaign the claim leaves (the device's when the member had none, else the member's, so Q5
+  holds: a second device's credits stay in its `claim` slot), journalled `via: 'settle'`, aligned with the wallet it reads and
+  guards; and it persists a row's pending branch-open settle. With no row and no campaign it answers `credits: null` and
+  writes nothing (the C6 wipe bug cannot return); migrated before with the row gone, `credits: null`, never 409.
+- **The marker** is the claim answer's `state.credits: null` (open, no row). The app's sync loop queues ONE `credits.settle`
+  outbox op per loop when a state it reads says `credits: null` beside a campaign (`sync.ts`, `queueSettle`); a 404 drops it
+  and re-reads the state. A settle that never arrives loses nothing: every other credits route seeds lazily the same way.
+- **Pricing without a seed.** The claim's coin Stores price against the row, or, with none, against what the seed WILL hold
+  (`seedPreview`, pure, aligned with the wallet the claim read), so hole 3 holds across a claim: a device's branch-2 coin tier
+  against a stored pick 1 is not carried (`credit-settle-branched.test.ts`).
+
+## BRANCHES_OPEN is one-way (the lead's ruling, 22 Nov)
+
+- **The ruling.** Once `BRANCHES_OPEN` (`packages/data/src/branches-open.ts`) has been opened in production, closing it is a
+  ROLLBACK that needs its own design, never a flip back. Treat a close as that, and do not reopen after one.
+- **Why.** While closed, `settleEntitlement` strips the coin wallet's branch while the `brigade_state` row keeps its pick. On
+  reopen the wallet comes back as branch 1 with a legacy marker while the row can still hold pick 2: hole 3 (the account
+  pick equals the wallet branch) breaks, and the marker offers a SECOND free Switch, never journalled (the `'branches'`
+  nonce is spent once). It cannot mint credits: a Return refunds `fork.price` against a tier bought at that price.
+- **The guard** (`branchesOneWay`, `account/credit.ts`; GH-1680 C10). It reads nothing: while `BRANCHES_OPEN` is false, a row
+  holding any pick or legacy marker can only have been written while it was open (closed, the branched table is empty, so
+  no route, migrate or settle writes one). Every write through the one writer (`creditWrite`) and every guard of such a row
+  (`revisionGuard`, so `brigadeGuard`, the claim's guard and the coin Buy's too) refuses it with 503 `branches_closed` and a
+  `console.error` naming the member. Reads (`GET state`, the admin card) still answer. So a close stops exactly the members it
+  would misalign until the rollback is designed, and costs no query anywhere (the claim's pin does not move). Pinned in
+  `branch-settle-closed.test.ts`.
+
 ## Admin members page (GH-695)
 
 Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page is `/stats/members`; its routes sit under
 `/stats/api/members/*` and are handled by `packages/worker/src/admin/api.ts`, reached from `stats.ts`.
 
 - **What shipped (15 Nov 2026).** S1 to S5 and S7 of the spec (PRs 1348, 1353, 1356, 1354): the lookup, the member card, the
-  merged journal, coin grant/deduct/set, the Close button, the privacy lines and the view sweep. **S6, the credits write
-  route, is not built** (D8, waiting on the lead's ruling) and is next. Until then credits appear on the card and in the
-  journal's currency filter READ-ONLY, and no route writes them: the page corrects coins only.
+  merged journal, coin grant/deduct/set, the Close button, the privacy lines and the view sweep.
+- **S6, the credits correction, is GH-1680 C7** (`admin/credits.ts`, `POST /stats/api/members/:publicId/credits`), built
+  on the server-held credits rather than on D8's client-trusted design. It needs `flags.admin` open (503 `closed`) AND
+  `flags.credits` open (503 `credits_closed`). While `flags.credits` is closed, the card keeps the old read-only reading from
+  `campaign_state.brigade` and the form keeps its "Credits can be read here" line. While it is open, the card reads
+  `brigade_state`. A member with no row reads as `seedPreview` (what the lazy seed WILL hold) at revision 0, and the
+  correction seeds it first (`readOrSeed`, its `migrate` row) in the same batch. A member with no row AND no stored
+  campaign has nothing to migrate: the card reads null, and a correction is a 409 `no_campaign` that seeds nothing (the C6
+  review's rule: never spend a member's one migrate on an empty account). One batch: the seed, `creditWrite` with
+  ONE `credit_journal` row of kind `admin` (nonce NULL, detail `{ mode, before, after, by: 'admin' }`, never the reason),
+  the rollback mirror (`mirrorWrite`; a grant appends a `granted` Grant, or the mirror's own bound cuts it on a read), the
+  `admin_action` row, the day counter and the `account_op` row. **The floor REFUSES** (409 `range`), as the coin route
+  does: no clamp. The range is 0 to `CREDITS_BALANCE_MAX` (10,000,000, pinned to `0005_credits.sql`'s CHECK), at most
+  100,000 credits a change, 50 admin writes a day across both currencies. There is no activity guard: a credit write
+  never moves the campaign's revision.
 
 - **Two locks.** The `/stats` password (`STATS_PASSWORD`) AND a game session whose member has a row in `admin_member`
   (`admin/gate.ts`). Rotating the password signs every admin out. The lead adds himself with one `wrangler d1 execute`;
@@ -594,17 +739,17 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
 - **Nothing automatic (lead, 10 Oct).** Showing the card changes no setting; declining, Escape and a disposed card do not either. `setQuality` is called from the accept button's handler and nowhere else. `quality-hint-wiring.test.ts` pins that `main.ts` hands the chunk `settings: settingsDeps` and that `quality-hint.ts` and `software-hint.ts` write only through its `set` (never the store or the key).
 - **Why the median.** The declined auto step-down (PERFORMANCE.md) called an opening slow at 5% of intervals over 33.4 ms and would have fired on the reference M3 Pro Retina (11-18% at `high`). Half the frames over the line is above that reading and under the worst throttled cell (64.8%). The constants are those doc readings; no browser measured them for this change (the cloud has none), and the hardware sweep under GH-1413 is what confirms them. Retune in `frame-probe.ts`, with `frame-probe.test.ts`'s Retina and throttled series as the oracle.
 - **Voided, never guessed.** A hidden tab, a 2 s stall, leaving the shell for a mission and 12 s without a full sample all void the sample; a short sample is never slow.
-- **When it may show.** Production build on a real host (`feedbackSends`) or `?qualityhint`; never for a software renderer, a saved Low preset, a player who has answered (browser store key `lions.qualityHint.answered`, set by either button; asked once, ever) or over another dialog. The scrim class `rl-quality-hint` is in `isDialogOpen`'s list.
+- **When it may show.** Production build on a real host or the desktop build (`shell/player-host.ts`'s `playerHost`, GH-1418; telemetry, accounts and feedback keep their own gates) or `?qualityhint`; never for a software renderer, a saved Low preset, a player who has answered (browser store key `lions.qualityHint.answered`, set by either button; asked once, ever) or over another dialog. The scrim class `rl-quality-hint` is in `isDialogOpen`'s list.
 - **The software-rendering line (GH-1413 G1).** On a software renderer the same lazy chunk mounts ONE status line instead (`ui/software-hint.ts`, `.rl-software-hint`, not a dialog: no trap, no key swallowed, shown only while `inShell`), "Switch to Low" or "Dismiss". Same gate as the card; not on Low; answered once, ever, in `settings.hints.software` through `settingsDeps.set` (a blocked store keeps the answer for the page only). The renderer is `gpuName()`'s, re-read from a throwaway context through `gl.RENDERER` when that is null or empty (masked); `no-gpu.ts`'s `isSoftwareRenderer` is still the one classifier. **Captures never see it, twice over:** every tool serves on localhost, where the gate is shut, and `tools/src/ui-review/music-off.ts` seeds `hints.software: true` beside `intro.seen`; `music-off.test.ts` feeds that seed to `softwareHintWanted` with the gate forced open.
 
 - **The computer seat (GH-1388).** `/versus` offers "Play a basic computer opponent": the arena's `rush` script as seat 1 of an OFFLINE versus match, no flag and no URL parameter typed by the player. The lobby arms the match in `net/offline-slot.ts` (module state, one realm) and navigates to `/free-play/<map>?net=OFFLINE`; `connectMatch` takes it, and a reload or stray link finds nothing armed (`OfflineMatchGone`, back to `/versus`) and asks no server. `OFFLINE` is seven characters, a real room code is six without `-`, so it cannot collide. **The script and its view moved, not copied:** `order-desk`, `view`, `economy-view`, `win-rule`, `fog-tracker` and the policies (`rush`, `passive`) now live in `packages/app/src/net/computer/`; the same names in `tools/src/net/` are one-line re-exports, so the arena plays the very same code (a test pins `players.rush === rush`). `@lions/render` exports `computeFog` for it. `ComputerSeat` reads only `sideView` (this seat's own fog, the harness's observation) and issues `Command`s through the arena's `OrderDesk` (<= 4 a flush, one flush per 20 ticks), first decision at tick 100 and then every 100 (the arena's realtime cadence). `OfflineMatchTransport` is a `LocalTransport` with a second seat (`local` is true, so pacing, pause and speed are single-player's), and a batch never crosses a decision tick. `main.ts` attaches the world to it and, in the local branch, ends a `versusRoom` match on the sim's own result. It builds nothing: `rush` has no build order, so the opponent fights with the force it starts with, and the lobby note says exactly that. **Mirror pairings only (stalemate sweep, 260 headless runs):** the lobby hides the seat on `kdf`/`sarim` and `offlineConfig` throws for them, because `outcomeOf` counts a side standing while `production.canField(side)`, the human's untouched purse keeps them standing, and the computer never builds, so every economy cell ran to the 25-35 minute cap (0 of 120 ended). Economy pairings wait for a computer that builds. **`ComputerSeat.sweepStragglers`:** `rush` orders only units idle AND within `RUSH_HOME_TILES` of home, so a unit that stopped away from home was never ordered again (32 of 70 passive mirror runs never ended). Each decision the seat attack-moves every own idle, armed, mobile, unrouted unit `rush` did not order, on the nearest contact in its OWN fog, else the enemy camp. `rush` is untouched (`players.rush === rush` and the arena/versus probes depend on it). Normal telemetry rules still apply to the page; the match itself makes no request (a fetch/WebSocket/XHR/beacon spy holds zero over a run to a result).
-- **Computer levels (GH-1389).** `data/computer/levels.json` (`computer_levels.schema.json`): easy, medium, hard, each a STATED handicap on the computer's FORCE SIZE and nothing else: `withhold`, the units of its placed force (`VERSUS_KDF`) it leaves at home (easy both Lavis, medium one, hard none). `offlineConfig({ ..., level })` writes it onto the COMPUTER seat's `SeatConfig.withhold` (`@lions/net`; `validateConfig` refuses it on a human seat or a sandbox config), only when it names something, so no level and `hard` mint the very config of before; `buildMatchWorld` hands it to `versusSpawns`, and `versusForceOf(faction, withhold)` drops the LAST placements of each named type. The sim only sees fewer spawns, and the config carries the handicap, so a replay or a restore rebuilds the same world. There is no purse lever (a mirror room has no purse or income) and no field for income or vision: the schema is closed, and `tools/validate_computer_levels.mjs` scans every key for the income and vision vocabulary as a second lock (`levelBoosts`, which the ladder prints). The lobby does not offer a level yet: `playComputer` arms no `level`, so the lobby plays today's computer, which is `hard`. `pnpm computer:ladder` (`tools/src/backtest/computer-ladder.ts`) plays every level against three fog-honest plans (`passive`, `rush`, `sensible`) on every open map, 30 seeds a cell, and gates the order: pooled over the maps each level must beat the one below by MORE than 5 points, and in one map a lower level may beat a higher one by at most 20 (`computer-ladder-gate.ts`). It takes minutes, not hours (a match is 0.2-1 s).
+- **Computer levels (GH-1389).** `data/computer/levels.json` (`computer_levels.schema.json`): easy, medium, hard, each a STATED handicap on the computer's FORCE SIZE and nothing else: `withhold`, PER FACTION the computer plays (lead ruling, 19 Nov 2026), the units of that faction's placed force it leaves at home: `kdf` (`VERSUS_KDF`) easy both Lavis, medium one, hard none; `sarim` (`VERSUS_SARIM`, option A) easy 8 of the 14 Kornets (`atgm_cell`), medium 4, hard none, 27.9% and 14.0% of the Sarim force's 6,736 against KDF's 27.2% and 13.6%. `validate:data` checks each row against THAT faction's placed force (read from source, `placedForcesFromSource`; membership, never the unit's `faction`, since `gun_truck` is `rif`), at most the count it fields, easy ⊇ medium ⊇ hard, strictly ordered by value. `offlineConfig({ ..., level })` writes the row for the computer seat's faction (`withholdOf(level, faction)`) onto the COMPUTER seat's `SeatConfig.withhold` (`@lions/net`; `validateConfig` refuses it on a human seat or a sandbox config), only when it names something, so no level and `hard` mint the very config of before; `buildMatchWorld` hands it to `versusSpawns`, and `versusForceOf(faction, withhold)` drops the LAST placements of each named type. The sim only sees fewer spawns, and the config carries the handicap, so a replay or a restore rebuilds the same world. There is no purse lever (a mirror room has no purse or income) and no field for income or vision: the schema is closed, and `tools/validate_computer_levels.mjs` scans every key for the income and vision vocabulary as a second lock (`levelBoosts`, which the ladder prints). The lobby does not offer a level yet: `playComputer` arms no `level`, so the lobby plays today's computer, which is `hard`. `pnpm computer:ladder` (`tools/src/backtest/computer-ladder.ts`) plays every level against three fog-honest plans (`passive`, `rush`, `sensible`) on every open map, 30 seeds a cell, and gates the order: pooled over the maps each level must beat the one below by MORE than 5 points, and in one map a lower level may beat a higher one by at most 20 (`computer-ladder-gate.ts`). It takes minutes, not hours (a match is 0.2-1 s). `--cells=map:matchup[:winMode]` plays other cells (`wadi_tarfan:kdf:camp,wadi_tarfan_l:kdf:camp` seats a SARIM computer, the only cells that do) and gates each computer faction apart; a camp cell's `passive` plan loses its camp at every level, for either faction (the gate's passive rows fail there at a 100% ceiling: 19 Nov reading in GH-1389's Sarim-withholds PR).
 
 ## The "What's new" panel (GH-1622 PR B)
 
 `ui/whats-new.ts` (panel and wiring), `ui/whats-new-notes.ts` (the lazy loader), `whats-new-store.ts` (the seen version). `showMenu` hosts all of it; `main.ts` is not involved.
 - **The version is `__APP_BUILD__`** (root `package.json`, `X.Y.Z`), the name the release step gives `data/release-notes/v<X.Y.Z>.json`. Not `__GAME_VERSION__` (major.minor).
 - **The notes load lazily.** `import.meta.glob('../../../../data/release-notes/v*.json')` without `eager`, through `importWithRetry`: each file is its own chunk, and `next.json` never matches. A missing directory, a missing file, a bad shape, the wrong `version` or three empty lists all read as "no notes". `whats-new.test.ts` reads the source and fails on an eager glob; the bundle census does NOT see one (its FINDINGS stayed `none` with `{ eager: true }`, which put the note text in the entry chunk), so the source test is the guard.
-- **Auto-open** needs all of: the gate (`feedbackSends`, a production build on a real host, or `?whatsnew`; never `pnpm dev`, tests, CI or a harness, so `ui:shots` and `ui:routes` never meet it), a version this browser has not been shown, notes with at least one line (so a first visit to a build without notes opens nothing), and no other dialog open when the notes land. The version is marked seen only when the panel opens WITH notes (by itself or from the button).
+- **Auto-open** needs all of: the gate (`playerHost`, a production build on a real host or the desktop build, or `?whatsnew`; never `pnpm dev`, tests, CI or a harness, so `ui:shots` and `ui:routes` never meet it), a version this browser has not been shown, notes with at least one line (so a first visit to a build without notes opens nothing), and no other dialog open when the notes land. The version is marked seen only when the panel opens WITH notes (by itself or from the button).
 - **`lions.whatsNew.seen`** has one reader and writer, `whats-new-store.ts`, on `safeStorage` plus try/catch, and the page holds what it marked in memory, so a blocked store still opens the panel once per page load. It is not in `lions.settings` because that blob's one writer (`main.ts`'s `settingsDeps.set`) persists its in-memory copy, which would undo a field the menu wrote itself.
 - The dialog is a `.rl-confirm`-family modal (`trackOpenDialog`, focus trap, Escape, capture-phase key guard), so `isDialogOpen()`, `closeOpenDialog()` and `Router.unmount()` treat it like a confirm. The menu's disposer closes it.

@@ -201,6 +201,8 @@ describe('which death path each shipped rig takes', () => {
     inf_grenadier: 'falling',
     // GH-826 unit 1 (13 Nov 2026): the Combat Engineers are a skinned Meshy body on the same captures (`fall` ships).
     demo_squad: 'falling',
+    // The Mortar + Spike uplift (20 Nov 2026): the 60 mm crew are the Rifle Squad's skinned body on its captures.
+    mortar_team: 'falling',
   };
 
   it.each(shippedTeams())('%s', async (team) => {

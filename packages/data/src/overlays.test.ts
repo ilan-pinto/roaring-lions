@@ -67,7 +67,7 @@ describe('where a posture changes nothing, by literal (S12)', () => {
   const IDENTITY: Record<PostureId, string[]> = {
     easier: ['beit_sahwan_0_tutorial'],
     standard: all.map((m) => m.id),
-    harder: ['beit_sahwan_0_tutorial', 'beit_sahwan_1_recon', 'wadi_halam_2_laager', 'wadi_halam_4_village', 'bir_tarsha_1_recon', 'bir_tarsha_3_clearance', 'bir_tarsha_4_clearance', 'bir_tarsha_5_subterranean'], // the last four have no wave to push (Bir Tarsha I, III, IV, V)
+    harder: ['beit_sahwan_0_tutorial', 'beit_sahwan_1_recon', 'wadi_halam_2_laager', 'wadi_halam_4_village', 'bir_tarsha_1_recon', 'bir_tarsha_3_clearance', 'bir_tarsha_4_clearance', 'bir_tarsha_5_subterranean', 'jurf_nadi_1_recon'], // the last five have no wave to push (Bir Tarsha I, III, IV, V and Jurf Nadi I)
   };
   for (const p of POSTURE_IDS) {
     it(`${p}: identity on exactly the recorded list`, () => {
@@ -108,8 +108,9 @@ describe('what Easier and Harder do, on Beit Sahwan II (literals read off the sh
   it('across every shipped mission the wave bodies move by the ruled ratio, near enough (literal census)', () => {
     const bodies = (p: PostureId) =>
       all.reduce((n, x) => n + (at(x, p).enemy?.waves ?? []).reduce((k, w) => k + w.units.filter((u) => u.tag === undefined).reduce((j, u) => j + u.count, 0), 0), 0);
-    // 219 authored (175 before Qasr Liwan's five missions, 211 with them, and Bir Tarsha I, II, III and V add 8); x3/4 floors at 1 an entry, so 179 rather than 164; x5/4 is 279 (274 exact, rounding half up per mission).
-    expect([bodies('easier'), bodies('standard'), bodies('harder')]).toEqual([179, 219, 279]);
+    // 255 authored (219 before the four Mina Sahil missions add 36; 175 before Qasr Liwan's five missions, 211 with them, and Bir Tarsha I, II, III and V add 8); x3/4 floors at 1 an entry, so 208 rather than 191; x5/4 is 325 (rounding half up per mission).
+    // Was [208, 255, 325] before Jurf Nadi II, III and IV added 15 (6, 5 and 4), then [221, 270, 344]; Khan Rafid IV's two waves add 4: 274 authored, read off this census on the merged tree.
+    expect([bodies('easier'), bodies('standard'), bodies('harder')]).toEqual([225, 274, 349]);
   });
   it('the earliest shipped wave (18 s) does not go below 0 under Harder', () => {
     expect(at(byId('beit_sahwan_breach'), 'harder').enemy?.waves?.[0].at_seconds).toBe(3);
@@ -202,5 +203,72 @@ describe('a posture composes with amendments: the posture first, the amendments 
   it('a clock op in the amendment slot stacks on the posture, multiplied in that order', () => {
     const o = applyOverlays(m, { posture: 'easier', amendments: [[{ op: 'scale_time_limit', num: 3, den: 4 }]] });
     expect(o.time_limit_s).toBe(788); // ceil(ceil(840 * 5/4) * 3/4) = ceil(1050 * 3/4)
+  });
+});
+
+describe('no overlay operation can add an abduct trigger (GH-1438 E8)', () => {
+  // E8 pacing is armed by an `abduct` trigger alone, and validate:data's route checks read the AUTHORED mission. So no
+  // posture or amendment may put one into a run: the one op that adds a trigger is `reinforce_player`, and what it adds
+  // is always a `reinforce`. One op of every kind, keyed by kind (a new kind in `OverlayOp` does not compile until it
+  // is listed here, and the schema test below holds the list), every free string the word 'abduct', and a stray
+  // `kind`/`do` field riding along, so an op that took a trigger's kind (or any of it) from its arguments shows it.
+  const stray = { kind: 'abduct', do: { kind: 'abduct', group: 'abduct' } } as object;
+  const EVERY: { [K in OverlayOp['op']]: Extract<OverlayOp, { op: K }> } = {
+    scale_time_limit: { ...stray, op: 'scale_time_limit', num: 5, den: 4 },
+    scale_waves: { ...stray, op: 'scale_waves', num: 5, den: 4, skip_tagged: true },
+    shift_waves: { ...stray, op: 'shift_waves', seconds: 30 },
+    reinforce_player: { ...stray, op: 'reinforce_player', at_seconds: 90, label_key: 'abduct', units: [{ unit: 'abduct', count: 1 }] },
+    uncarry: { ...stray, op: 'uncarry' },
+    add_wave: { ...stray, op: 'add_wave', wave: { at_seconds: 1, trigger: 'abduct', units: [{ unit: 'abduct', count: 1, tag: 'abduct' }] } },
+    raise_fail_below: { ...stray, op: 'raise_fail_below', by: 10 },
+    remove_starting: { ...stray, op: 'remove_starting', unit: 'abduct', count: 1 },
+    scale_resources: { ...stray, op: 'scale_resources', num: 1, den: 2 },
+    set_intel_start: { ...stray, op: 'set_intel_start', value: 0 },
+  };
+  /** A mission every op changes, with an authored (non-abduct) trigger of its own. */
+  const base: M = {
+    id: 'no_abduct',
+    ledger: { produces: ['x'] },
+    time_limit_s: 600,
+    objectives: [{ id: 'o', type: 'survive_until', primary: true, seconds: 300, carries: true }],
+    enemy: { waves: [{ at_seconds: 60, units: [{ unit: 'sarim_rifles', count: 2 }] }] },
+    starting_force: [{ unit: 'abduct', count: 2 }],
+    roe: { fail_below: 40 },
+    triggers: [{ id: 'fall_back', on: { kind: 'timer_s', value: 120 }, do: { kind: 'withdraw_to' } }],
+  };
+  const withResources = { ...base, resources: { logistics_start: 100, logistics_rate_per_min: 10, intel_start: 3 } };
+  const abducts = (m: M): number => (m.triggers ?? []).filter((t) => t.do.kind === 'abduct').length;
+
+  it('the table names every operation the schema does', () => {
+    const schema = JSON.parse(readFileSync(join(ROOT, 'data/schemas/overlay_ops.schema.json'), 'utf8'));
+    const inSchema = (schema.$defs.op.oneOf as { properties: { op: { const: string } } }[]).map((o) => o.properties.op.const).sort();
+    expect(Object.keys(EVERY).sort()).toEqual(inSchema);
+  });
+
+  it('two shipped missions carry an abduct (Jurf Nadi I and Khan Rafid IV, authored); every other below is a mission without one, and no operation adds another or removes the one each has', () => {
+    expect(all.filter((m) => abducts(m) > 0).map((m) => m.id)).toEqual(['khan_rafid_4_clearance', 'jurf_nadi_1_recon']); // the catalogue's order, not sorted
+  });
+
+  it.each(Object.keys(EVERY))('%s adds no trigger but a reinforce, and only reinforce_player adds one', (name) => {
+    const op = EVERY[name as OverlayOp['op']];
+    let applied = 0;
+    for (const m of [withResources, ...all]) {
+      let out: M;
+      try {
+        out = applyOps(m, [op], { label: (k) => k });
+      } catch (e) {
+        // remove_starting of 'abduct' on a shipped mission (which has no such starting unit): an authoring error. Never on `base`.
+        expect(m, String(e)).not.toBe(withResources);
+        continue;
+      }
+      applied++;
+      const authored = new Set<unknown>(m.triggers ?? []);
+      const added = (out.triggers ?? []).filter((t) => !authored.has(t));
+      expect(added.map((t) => t.do.kind), m.id).toEqual(name === 'reinforce_player' ? ['reinforce'] : []);
+      expect(abducts(out), m.id).toBe(abducts(m));
+    }
+    expect(applied).toBeGreaterThan(0);
+    // ...and on the synthetic mission every op did something, so a quiet early `return m` is not what kept it green.
+    expect(applyOps(withResources, [op], { label: (k) => k })).not.toBe(withResources);
   });
 });

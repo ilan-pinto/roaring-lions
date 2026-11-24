@@ -15,6 +15,7 @@ import {
 import {
   BRANCHES_OPEN,
   applyUpgrades,
+  creditBounds,
   maxPicks,
   maxTiers,
   units,
@@ -52,8 +53,11 @@ import { challengePlanLabel } from './challenge-reading';
 import { EIN_QASAB_PLANS } from './plans/ein_qasab';
 import { QASR_LIWAN_PLANS } from './plans/qasr_liwan';
 import { BIR_TARSHA_PLANS } from './plans/bir_tarsha';
+import { JURF_NADI_PLANS } from './plans/jurf_nadi';
+import { MINA_SAHIL_PLANS } from './plans/mina_sahil';
 import { playOrderOf } from './play-order';
 import { telMarum3Plan } from './plans/tel_marum';
+import { kr4Plan } from './plans/khan_rafid_4';
 import { uz2Plan } from './plans/umm_zeitoun';
 import { forwardCampPlan, FORWARD_CAMP_SPECS } from './plans/forward_camp';
 import { countBeams, remetzReport } from './plans/e6-remetz';
@@ -556,6 +560,8 @@ void eq3;
 // - III: `bring_four_across` (330 s) and a ceiling of 5. The hold is banked from the first tick (F-1).
 // - IV: `walk_the_forecourt_out` (300 s), `bring_the_shaft_down` (360 s) and a ceiling of 10 at `structure_penalty_mult` 2.
 // - V: `the_deep_routes` (360 s) and a ceiling of 10 at `structure_penalty_mult` 4; the first shipped `trigger`-keyed waves.
+// GH-1438 (the earnability follow-up): the winning plans now also earn three secondaries they never went for, `take_the_coast_road` (II), `take_the_water_point` (III) and, for Bir Tarsha, `take_the_roof` (II): 30/30 at Standard for the first two, and the roof on 29 of 30 Standard seeds (seed 4 misses), 30/30
+// at Easier and at Harder. None carries, so no ladder pin moves.
 const ql1 = run('qasr_liwan_1_recon', QASR_LIWAN_PLANS.qasr_liwan_1_recon, {}, 'victory', 'qasr_liwan_1_recon', 3);
 passiveAcrossSeeds('qasr_liwan_1_recon', 'qasr_liwan_1_recon (no orders)', 'withdrawn');
 const qlLed1 = { ...ql1 };
@@ -595,6 +601,51 @@ passiveAcrossSeeds('bir_tarsha_4_clearance', 'bir_tarsha_4_clearance (no orders)
 const btLed4 = { ...btLed3, ...bt4 };
 run('bir_tarsha_5_subterranean', BIR_TARSHA_PLANS.bir_tarsha_5_subterranean, btLed4, 'victory', 'bir_tarsha_5_subterranean', 3);
 passiveAcrossSeeds('bir_tarsha_5_subterranean', 'bir_tarsha_5_subterranean (no orders)', 'defeat', btLed4);
+
+// --- Marj: Jurf Nadi, The Long Ground Act IV town 1 (GH-1438) ---------------------------------------------------------
+//
+// Four missions, one ledger, run on the app's persistent merge like Bir Tarsha. Plans: `plans/jurf_nadi.ts`. The town starts on a bare `{}`.
+//
+// - I: a failable primary (`residents_out`, 300 s) and a `abduct` at 120 s that the plan breaks. The passive control loses on that clock
+//   (`objective:residents_out`) with nobody evacuated and the six taken (`jurf_nadi_doctrine.test.ts` asserts the zero).
+// - II: `residents_through` (300 s) is the failable one; the control holds nothing and walks nobody.
+// - III: `bring_the_workshop_down` (330 s) and a ceiling of 10; the control loses on the workshop clock.
+// - IV: the two works (360 s). The control loses on those clocks.
+const jn1 = run('jurf_nadi_1_recon', JURF_NADI_PLANS.jurf_nadi_1_recon, {}, 'victory', 'jurf_nadi_1_recon', 3);
+passiveAcrossSeeds('jurf_nadi_1_recon', 'jurf_nadi_1_recon (no orders)', 'defeat');
+const jnLed1 = { ...jn1 };
+const jn2 = run('jurf_nadi_2_foothold', JURF_NADI_PLANS.jurf_nadi_2_foothold, jnLed1, 'victory', 'jurf_nadi_2_foothold');
+passiveAcrossSeeds('jurf_nadi_2_foothold', 'jurf_nadi_2_foothold (no orders)', 'defeat', jnLed1);
+const jnLed2 = { ...jnLed1, ...jn2 };
+const jn3 = run('jurf_nadi_3_clearance', JURF_NADI_PLANS.jurf_nadi_3_clearance, jnLed2, 'victory', 'jurf_nadi_3_clearance');
+passiveAcrossSeeds('jurf_nadi_3_clearance', 'jurf_nadi_3_clearance (no orders)', 'defeat', jnLed2);
+const jnLed3 = { ...jnLed2, ...jn3 };
+run('jurf_nadi_4_subterranean', JURF_NADI_PLANS.jurf_nadi_4_subterranean, jnLed3, 'victory', 'jurf_nadi_4_subterranean');
+passiveAcrossSeeds('jurf_nadi_4_subterranean', 'jurf_nadi_4_subterranean (no orders)', 'defeat', jnLed3);
+
+// --- Marj: Mina Sahil, The Long Ground town 4, Act IV (GH-1438) ---------------------------------------------------
+//
+// Four missions, one ledger, run on the app's persistent merge like Bir Tarsha. Plans: `plans/mina_sahil*.ts`, one file per mission. The town starts on a
+// bare `{}` although its gate is Jurf Nadi IV now: the plans were tuned and their pins read on an empty ledger, and what Jurf Nadi IV's survivors would add is unmeasured.
+//
+// - I: three primaries that can fail (`raze_line` 390 s, a ceiling of 12; the two holds are cumulative clocks the control never starts). The control
+//   loses on `raze_line`, and its zone income is 0 (the start stands in `staging`, outside both quarters). Three stars: the one drone sweep the mission
+//   opens with Intel for finds the edge watch.
+// - II: `residents_south` (330 s) is the failable one; the control has the thirty residents waiting for a soldier within four tiles, so ZERO are counted in.
+// - III: `clear_quay` (360 s) and a ceiling of 10; the control never raises the berms. Three stars: the drone finds the cell in the harbour mouth.
+// - IV: the last mission. `the_terms` (a ceiling of 10) fails the control when its heavy units fire into the flagged city, or a forward unit dies first;
+//   `bring_them_in` (330 s) is the backstop, and no civilian is counted in.
+const ms1 = run('mina_sahil_1_buildup', MINA_SAHIL_PLANS.mina_sahil_1_buildup, {}, 'victory', 'mina_sahil_1_buildup', 3);
+passiveAcrossSeeds('mina_sahil_1_buildup', 'mina_sahil_1_buildup (no orders)', 'defeat');
+const msLed1 = { ...ms1 };
+const ms2 = run('mina_sahil_2_clearance', MINA_SAHIL_PLANS.mina_sahil_2_clearance, msLed1, 'victory', 'mina_sahil_2_clearance');
+passiveAcrossSeeds('mina_sahil_2_clearance', 'mina_sahil_2_clearance (no orders)', 'defeat', msLed1);
+const msLed2 = { ...msLed1, ...ms2 };
+const ms3 = run('mina_sahil_3_clearance', MINA_SAHIL_PLANS.mina_sahil_3_clearance, msLed2, 'victory', 'mina_sahil_3_clearance', 3);
+passiveAcrossSeeds('mina_sahil_3_clearance', 'mina_sahil_3_clearance (no orders)', 'defeat', msLed2);
+const msLed3 = { ...msLed2, ...ms3 };
+run('mina_sahil_4_clearance', MINA_SAHIL_PLANS.mina_sahil_4_clearance, msLed3, 'victory', 'mina_sahil_4_clearance');
+passiveAcrossSeeds('mina_sahil_4_clearance', 'mina_sahil_4_clearance (no orders)', 'defeat', msLed3);
 
 // --- Beit Sahwan IV: Subterranean --------------------------------------------
 
@@ -1223,6 +1274,16 @@ run(
   new Set(),
   (unitId) => (unitId === 'breach_team' ? { price: 850 } : undefined)
 );
+
+// --- Marj: Khan Rafid IV, Second Floor (The Long Ground, town 3's fourth mission) -------------------------------------------
+//
+// `bring_both_out` (300 s) is the failable primary, so the passive control loses on that clock (`objective:bring_both_out`) after the
+// minder has led the two off at 230 s, and it must have evacuated NOBODY (`ZERO_EVACUATION`, `passive-sweep.ts`: the outcome name alone
+// would pass a control that lost for the wrong reason). The plan (`plans/khan_rafid_4.ts`) takes the people out by jeep, then draws
+// the guards down the stair and kills them: a man in the block cannot be shot at, so `kr4_second_floor_comes_down` is what makes the
+// first primary reachable at all. It runs on the empty ledger, as the other Khan Rafid plans do.
+passiveAcrossSeeds('khan_rafid_4_clearance', 'khan_rafid_4_clearance (passive control)', 'defeat');
+run('khan_rafid_4_clearance', kr4Plan, {}, 'victory', 'khan_rafid_4_clearance');
 
 // --- Marj: Deir Amun -------------------------------------------------------------
 
@@ -4109,12 +4170,37 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // 2026-11-17, GH-1438 (Bir Tarsha, The Long Ground town 2; I, II, III and V, IV follows): 8093 -> 8927, +834, read off the printed per-mission credits of a playtest on the branch
 // (I 225, II 169, III 195, V 245 on seed 424242). Was 8093.
 // Bir Tarsha IV (GH-1438, part 3): 8927 -> 9242, +315 (IV 305 on seed 424242, 2 stars; V 245 -> 255 now that IV precedes it in the ledger; the others unchanged). Was 8927.
-const LADDER_CREDITS = 9242;
+// 2026-11-22, GH-1438 (Jurf Nadi, Act IV town 1, and Mina Sahil, town 4): 9242 -> 10996, +1754 = +784 (Jurf Nadi I 225, II 174, III 180, IV 205 on seed 424242) and +970 (Mina Sahil I 275, II 210, III 275, IV 210), read off the printed per-mission credits of a playtest on the branch.
+// Was 9242. The credit ladder is over 47 missions now (was 39). Nothing older moved; the towns do not share a ledger on the ladder (each starts on `{}`), so the two sums add.
+// Khan Rafid IV (the fourth Khan Rafid mission, 22 Nov 2026, PR 1733): +180 (IV pays 180 on seed 424242, 2 stars, Conduct 100, the jeep plan); no other mission
+// reads its ledger. With all three (the merge of dev into PR 1737): 11176 over 48 missions, read off the printed ladder of a full playtest on the merged tree. Was 10996.
+const LADDER_CREDITS = 11176;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
   process.exitCode = 1;
 }
+
+// GH-1680 C2 (design section 2): every ladder mission's credits at or under its CEILING in data/accounts/credit_bounds.json
+// (`pnpm credit:bounds`, `creditsFor` at the mission's maxima: every carrying secondary, the whole authored starting force home,
+// Conduct 100). The server will clamp a victory's reported facts to those bounds, so a winning plan that pays more than its
+// ceiling would be paid less online than offline: a weight, a carrying flag or a starting force changed without regenerating
+// the bounds, or a bounds generator whose `force` has drifted from the runtime's `startingCount`. A ladder mission the table
+// does not name is the same failure (it would pay nothing). Seed 424242, the ladder's own runs.
+let underCeiling = 0;
+for (const missionId of missionOrder) {
+  const credits = missionCredits.get(missionId);
+  if (credits === undefined) continue; // no recorded winning plan: already named by the star ladder's log line
+  const bound = Object.hasOwn(creditBounds, missionId) ? creditBounds[missionId] : undefined;
+  if (bound === undefined) {
+    console.error(`credit ceiling: FAILED — ${missionId} pays ${credits} on the ladder and data/accounts/credit_bounds.json does not name it`);
+    process.exitCode = 1;
+  } else if (credits > bound.ceiling) {
+    console.error(`credit ceiling: FAILED — ${missionId} pays ${credits} on the ladder, over its ceiling ${bound.ceiling} (regenerate with pnpm credit:bounds, or find the drift)`);
+    process.exitCode = 1;
+  } else underCeiling++;
+}
+console.log(`credit ceiling: ${underCeiling} of ${missionOrder.length} ladder missions at or under their ceiling`);
 
 // GH-317: the Roar-coin earn table pays 5 coins a new star, and `roar_earn.test.ts` walks the
 // ladder's stars to prove one campaign's coins buy the dearest unit in the Stores (gate G-E2).
@@ -4126,7 +4212,9 @@ for (const missionId of missionOrder) ladderStars += missionStars.get(missionId)
 // 2026-11-15, GH-1438 (Qasr Liwan): 68 -> 80, +12. Was 68. Qasr Liwan I and III reach three stars (their carrying secondaries), II, IV and V two.
 // Bir Tarsha I, II, III and V (GH-1438) add 10 stars (3, 2, 2, 3): 80 -> 90. Was 80.
 // Bir Tarsha IV (GH-1438, part 3) adds 2 stars: 90 -> 92. Was 90.
-const LADDER_STARS = 92;
+// Jurf Nadi I, II, III and IV (GH-1438) add 9 stars (3, 2, 2, 2) and Mina Sahil adds 10 (3, 2, 3, 2): 92 -> 111. Was 92. I and III of Mina Sahil reach three on their carrying secondaries; Jurf Nadi I reaches three on its crew.
+// Khan Rafid IV adds 2 stars (no `carries`, so the mission caps at two): 111 -> 113, read off the printed star ladder of the merged tree. Was 111.
+const LADDER_STARS = 113;
 console.log(`star ladder: ${ladderStars} over ${missionOrder.length} missions`);
 if (ladderStars !== LADDER_STARS) {
   console.error(`star ladder: FAILED — expected ${LADDER_STARS}, got ${ladderStars}`);
@@ -4390,7 +4478,11 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // 2026-11-18, GH-1395 slice 2: unchanged at 54, now "54 of 56". Whole Picture's challenge plan (`beit_sahwan_1_recon (challenge whole_picture)`)
 // is a winning run that earns no sweep (128 intel on 424242): it wins in 95 s, at the sixth enemy identified, with no drone. It is the
 // second short plan, beside `beit_sahwan_2_foothold` (112).
-const INTEL_WINNERS_ONE_SWEEP = 54;
+// Jurf Nadi's four winning plans (GH-1438): 54 -> 57, "57 of 60". Was 54. I (248 intel on seed 424242), III and IV (both over 150) earn a sweep;
+// II is the third short plan (144), beside `beit_sahwan_2_foothold` and Whole Picture's challenge plan.
+// Mina Sahil's plans (GH-1438): I, III and IV each earn a sweep (352, 320 and 240 on seed 424242), II does not (144, six short, like Beit Sahwan II's 112). Together 54 -> 60 of 64.
+// Khan Rafid IV's plan earns one too (184 intel on seed 424242): 61 of 65, read off the printed intel gate of a full playtest on the merged tree. Was 60.
+const INTEL_WINNERS_ONE_SWEEP = 61;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend
@@ -4433,7 +4525,9 @@ const INTEL_WINNERS_ONE_SWEEP = 54;
 // the problem F4 gives a reason to solve; F2 measures it and does not touch it, so no plan gains an
 // order here. The four D7 missions have authored their income zones since the lead approved them on
 // 15 Oct (ruling C-R1).
-const BANKING_OVER_30_MAX = 15;
+// 2026-11-22, GH-1438: 15 -> 16. Was 15. Jurf Nadi III's plan (5 camp buys, 445 spent of 734) ends holding 289, 39%: a 3.7-minute win has no more to buy, the serial line
+// is busy until the end, and a bought unit behind the belts arrives after the win. It is the sixteenth plan over 30% of 28 (Jurf Nadi II 6% and IV 17% are under).
+const BANKING_OVER_30_MAX = 16;
 // ZONE_PASSIVE_INCOME: income from ZONES earned by the no-orders controls of EVERY mission that authors income zones
 // (GH-1386: it was a hard-coded list of the four D7 missions, so a zone authored on a starting ground anywhere else paid a force that never
 // moves and passed; it is derived from the mission data now), side 0, whole logistics. It is 0 by rule: a force that never moves holds only the ground it was placed on,
@@ -4448,7 +4542,8 @@ const ZONE_PASSIVE_INCOME = 0;
 // (`PT_INCOME`) authors zones in memory, so the pin reads the data and not the probed object.
 // Was 5 (deir_amun_2, ein_qasab_3, umm_zeitoun_2, umm_zeitoun_4, wadi_halam_2); 8 at batch 1 (+ khan_rafid_2, qarn_hadid_2, tel_marum_2);
 // 12 at batch 2 (+ beit_sahwan_3, tel_marum_3, umm_zeitoun_3, wadi_halam_5); 15 at batch 3 (+ beit_sahwan_2, wadi_halam_3, deir_amun_3). Was 12.
-const ZONE_MISSIONS = 15;
+// 24 at Jurf Nadi II, III and IV and Mina Sahil I, II and III (GH-1438; 18 with Qasr Liwan II and III and Bir Tarsha II, which left this pin at 15). Was 15. A floor, so it rises and does not fail on the three.
+const ZONE_MISSIONS = 24;
 {
   const zoneMissions = Object.values(missions as unknown as Record<string, { id: string; resources?: { income_zones?: unknown[] } }>)
     .filter((m) => (m.resources?.income_zones?.length ?? 0) > 0)

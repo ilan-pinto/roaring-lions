@@ -21,7 +21,8 @@ validator accepts. **Nobody edits it by hand and the game never fetches it** (`m
 request for `en`). `pnpm validate:data` fails on a mission, objective or trigger it lacks, on an entry for something that is gone,
 and on text that has drifted from the mission file, so editing a briefing means running `pnpm locales:en -- --write` in the same
 commit. **`data/locales/en/units.json` is generated the same way** (GH-1406 part 5): a unit id to its `name`, its `blurb` when it has
-one, and the `src` hashes below.
+one, and the `src` hashes below. **`data/locales/en/places.json` is generated the same way** (GH-1406, place names): the world's, every region's,
+every town's and every map's name, from `data/campaign/world.json` and `data/maps/*.json`.
 
 ## The source hash (`src`): how a translation knows it has gone stale
 
@@ -53,6 +54,37 @@ Every entry therefore carries a `src` block, written by the English generator an
 
 `units.json` carries the same block, `"src": { "name": "…", "blurb": "…" }` per unit, with the same rules, and
 `unitOverlayFailures` also refuses a `blurb` for a unit that has none.
+
+## Place names: `places.json` (GH-1406)
+
+`data/locales/<lang>/places.json` translates the names of PLACES: the campaign world, its regions and towns (`data/campaign/world.json`) and the
+maps (`data/maps/*.json`, the generated `mapManifest`). Mission and unit text had overlays; these were English under every locale until now.
+
+```json
+{
+  "world": "…",
+  "regions": { "<region id>": "…" },
+  "towns": { "<town id>": "…" },
+  "maps": { "<map id>": "…" },
+  "src": { "world": "<8 hex>", "regions.<id>": "<8 hex>", "towns.<id>": "<8 hex>", "maps.<id>": "<8 hex>" }
+}
+```
+
+- **Every key is optional**, and a name the file does not carry shows the English, so a partial translation is fine. Only the displayed name
+  is replaced, on a copy (`@lions/data`'s `applyMapNamesLocale` and `applyWorldLocale`, through `packages/app/src/place-text.ts`): ids, routes,
+  sort order and the net content digest never see a translated name. A region's `faction` and `doctrine` and a town's missions are not place
+  names and are not in this file.
+- **`src` is the stale-translation guard**, exactly as for units: the first 8 hex characters of the SHA-256 of the CURRENT English name
+  (`sourceHash`). **`data/locales/en/places.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity: a
+  missing, stale or drifted entry fails, so renaming a map or a town means regenerating it in the same commit). Copy it, translate the values,
+  leave `src` alone.
+- `validate:data` (`placeOverlayFailures`, `tools/validate_narrative.mjs`) refuses an id that is not in `world.json` or `data/maps`, a name that
+  is empty, untrimmed or over **48 characters**, a `src` entry for a name the file does not translate, and a `src` that is not 8 lowercase hex
+  characters. A translated name with no `src` or a `src` that no longer matches the English is **lag**: reported for a staged language, a failure
+  for a shipped one (the section below).
+- A map's name is often written "Place — Line" (a long dash with a space each side); the versus lobby and the map cards split a label there, so
+  keep the same ` — ` in a translation that has a subtitle.
+- No language ships a `places.json` yet. A staged language without one is green and lags nothing; it plays every place name in English.
 
 ## `de` is staged, not shipped (GH-1406, GH-1407)
 
@@ -109,6 +141,29 @@ antiguo" and "calle Mayor" (the English uses both capitalised and lowercase form
 verb agreement because the same word starts a sentence and sits mid-sentence; the Delete key label stays "Del" where a Spanish keyboard shows
 "Supr"; the damaged-save file name `damaged-save-{n}.txt` was translated and should probably stay as the English file name.
 
+## `ru` is staged too (GH-1406, GH-1407)
+
+Russian, stacked on `es-ES`: `data/locales/ru/missions.json`, `units.json`, `chrome.src.json` and `packages/app/src/i18n/ru.json`. Machine
+translation by Claude, in-house, no paid service, **not proofread by a human**; `ru` is not in `LOCALES`. The Cyrillic faces it needs are the
+lead's option B (Fira Sans for Barlow, Oswald for Big Shoulders Display, Plex Mono's own Cyrillic; PR for the fonts). **Plurals:** every Russian
+plural carries `one`, `few`, `many` and `other` (`other`, for fractions, takes the genitive singular, as `few` does), and
+`tools/validate_chrome_catalogue.mjs` requires that for `ru` and for no other language (`EXTRA_PLURAL_CATEGORIES`): each form must have the
+shape of a branch of the English plural of the same argument. Register: military, terse, formal "вы", infinitive for UI and orders, «ёлочки»,
+em dashes. Latin-script names (KDF, Sarim, the units, the towns) stay in Latin and are never declined: the sentences are rephrased around them.
+**Terminology calls for a proofreader:** Conduct = "Поведение", rules of engagement = "правила применения силы", mission = "задание" (the
+briefing section "Mission" = "Задача"), objective = "цель", tile = "клетка" (a UI build tile = "плитка"), squad = "отделение", team =
+"расчёт" or "группа", Store = "Интендантство", garrison (verb) = "занимать" (a garrisoned building = "занят гарнизоном"), medic = "санитар",
+fire support = "огневая поддержка", suppression = "подавление", Loitering Munition = "барражирующий боеприпас", Charge Squad = "отряд подрыва"
+(mission prose says "charge squad" for the same unit, rendered the same way), satchel charges = "ранцевые заряды",
+the dock bucket "one-way" = "в один конец", civilians lost = "потеряно" / "потеряны" (never "убито"), campaign posture = "режим", the border
+fence = "ограда" (Fence Road and Badlands stay Latin), a D9 "blade" in Bir Tarsha IV = "бульдозер", the unit name "technical" = "Вооружённый пикап" but the loanword is
+kept in Latin in prose, civic hall = "общинный зал", souk = "рынок", Old Town = "Старый город" (Main Street stays Latin), Roar coin = "монета Roar",
+brigade packs Патруль / Рота / Бригада / Дивизия, a counted game unit = "единица" in numbers and "подразделение" elsewhere, intel =
+"разведданные", checkpoint = "КТ" on chips, tiles per second = "кл/с", HP stays "HP", advisor roles = "Советовать" / "Помогать", Desync =
+"рассинхронизация", the dock = "док" in prose and "панель" in places. Check in play: the hostage count words (`world.hostages.n0` to `n20`:
+"Один", "Два"...) have no agreement with the sentence, because the same word starts a sentence and sits mid-sentence; four countdown strings keep
+"s" for seconds where Russian writes "с"; the advisor command strings that took "with N units" were rephrased to avoid inflecting the count.
+
 ## Staged versus shipped: lag is reported, wrong is red (GH-1406)
 
 A language is **shipped** when it is in `LOCALES` (`packages/app/src/i18n/locales.ts`): a player can choose it. Anything with files here and not in `LOCALES` is **staged**.
@@ -120,15 +175,29 @@ A language is **shipped** when it is in `LOCALES` (`packages/app/src/i18n/locale
 
 `tools/locale_staging.mjs` decides which is which (`shippedLocaleIds`, `isStaged`); `tools/src/locale_staging.test.ts` builds one input that is green staged and red shipped, and the staged failures that stay red.
 
+## Keeping a staged language current: the worklist (GH-1406)
+
+When main adds a chrome key or edits an English line, every staged language falls behind. `pnpm validate:data` reports that lag and passes (only a shipped language fails on it, above); this is the list a translator works from:
+
+```bash
+pnpm locales:pending -- de        # one language (de, es-ES, fr, ru)
+pnpm locales:pending -- --all     # every staged language
+```
+
+Per language it lists, with the English beside each item: chrome keys that are **missing**, **stale** (the English changed after translation: the `chrome.src.json` hash differs), **unhashed**, of the **wrong shape** (placeholders or plural forms; Russian's extra forms are allowed) or **extra**; and the same for mission and unit strings. It reports only and changes nothing, and exits 0 whatever it finds (2 only for a bad command line). `--json` prints it machine-readable, `--max-chars=N` cuts the Markdown and says how much is left.
+
+`.github/workflows/locales-pending.yml` runs it every Monday and posts the list as a comment on GH-1406 when anything is pending (nothing when everything is current). Both steps are `continue-on-error`, so a bad week never turns anything red. A translator fixes the items, re-translates through the same pipeline as before, and refreshes the hashes with `pnpm locales:chrome-src`.
+
 ## Shape
 
 One directory per shipped locale other than `en`, id-matched to
 `packages/app/src/i18n/locales.ts`'s `LOCALES` table (`fr`, `he`, …), each
-holding up to two files:
+holding up to three files:
 
 ```
 data/locales/<lang>/missions.json
 data/locales/<lang>/units.json
+data/locales/<lang>/places.json
 ```
 
 `units.json` (GH-1406) is unit display text: a unit id to `{ "name"?, "blurb"?, "src"? }` (`src` is the hash block above), nothing else. Every key must be a real unit
@@ -196,9 +265,9 @@ CURRENT UI language (`${base}locales/${lang}/missions.json`) — `null` for
 
 ### Where the file is served from, and what happens when it is not there
 
-The loaders fetch `${base}locales/<lang>/missions.json` and `units.json`, but the app's `publicDir` is `assets/`, which holds no
-locales. **`packages/app/vite-plugin-locales.ts` is the bridge**: in `pnpm dev` a middleware answers those two paths from
-`data/locales/<lang>/`, and in `pnpm build` it emits every `<lang>/missions.json` and `<lang>/units.json` as `locales/<lang>/<file>`
+The loaders fetch `${base}locales/<lang>/missions.json`, `units.json` and `places.json`, but the app's `publicDir` is `assets/`, which holds no
+locales. **`packages/app/vite-plugin-locales.ts` is the bridge**: in `pnpm dev` a middleware answers those paths from
+`data/locales/<lang>/`, and in `pnpm build` it emits every `<lang>/missions.json`, `<lang>/units.json` and `<lang>/places.json` as `locales/<lang>/<file>`
 in the output (`packages/app/dist`, which `wrangler.jsonc` serves as its static assets). The set is **derived from this directory**,
 never listed: every such file except `en`'s (the generated template is never fetched, so it is not shipped), and nothing else (a
 `README.md`, a stray note, anything deeper). Do not copy a translation into `assets/` by hand: a file present in both places is a build

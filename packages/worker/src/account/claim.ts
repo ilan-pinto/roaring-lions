@@ -3,7 +3,7 @@
  * entitlements) moves into the member's account once per device, and pays only the earn difference against the
  * LIFETIME record (`earn_lifetime`, A2-20): never the device id, never the device's balance. This is the main forgery
  * surface, so every figure the device sends is evidence, a ceiling or an ask, never an amount:
- *   - the earn table, with the 0 to 3 star clamp and world missions only, bounds what it can prove (1,050 in all: 100 + 10 a mission + 5 a star + 100 over the 34 missions), plus
+ *   - the earn table, with the 0 to 3 star clamp and world missions only, bounds what it can prove (1,375 in all: 100 + 10 a mission + 5 a star + 100 over the 47 missions), plus
  *     10 for each mission in the challenge index: 1,110 for the GH-1395 pilot of six;
  *   - the device's `coins.free` is only a CEILING on the net credit; `paid` is ignored;
  *   - coupon coins are capped per member (`CLAIM_COUPON_COINS_CAP`) and an id already in `coupon_use` credits 0;
@@ -11,6 +11,34 @@
  * Batch order (R2, R3): wallet, campaign or conflict slot, player slots, `device_claim`, `coupon_use`, the cap guards,
  * then the op insert. The wallet statement is always present, so its revision guard serialises two claims of one
  * member; the guards are the second line (`claim_cap` is the device guard, `cap` a slot guard).
+ *
+ * GH-1680 C10 (the claim split; C6, the approved design §4 and the lead's Q5, before it): while `flags.credits` is open the
+ * claim WRITES NOTHING OF THE CREDITS but one guard statement, and READS them in no query of its own: the flag, the member's
+ * `brigade_state` row and the `migrate` mark are sub-selects of the claim's first read (`CREDITS_FACTS_SQL`). That is the D1
+ * budget: a read or a batch is one of the 50 queries an invocation, and C6's seed inside the claim cost 8 of them, leaving 1
+ * spare on a session's first request of the day (`claim-budget.test.ts`). What the claim did for the credits, and where it is:
+ *   - the SEED (the one `migrate` row, the mirror, `alignPicks`) runs in the follow-up `POST credits/settle` (`credit-settle.ts`),
+ *     its own invocation, from the stored campaign this claim leaves: the claim's own when the server held none (stored as
+ *     today, the device's brigade verbatim), else the member's, so a second device's credits are not added and stay in its
+ *     `claim` slot (Q5). The app's sync loop sends it on the marker this answer carries, `state.credits: null` (open, no
+ *     row); any other credits route seeds the same way lazily, so a settle that never arrives loses nothing;
+ *   - the coin Stores the claim prices entitlements against read the row's tiers, unlocks and picks, or, with no row, what
+ *     the seed WILL hold (`seedPreview`, pure, aligned with the wallet read here), so hole 3 holds across a claim; the row read
+ *     is guarded in the batch by its revision (`revisionGuard`), and with no row a raced-in seed fails the batch the same way;
+ *   - the branch-open settle of a row read unsettled (GH-1680 C9) is not persisted here: the next credits write persists it;
+ *   - a row that exists keeps hole 1: the campaign the claim writes as active carries the row's PROJECTION, never the device's
+ *     raw brigade (the C5 review).
+ * Closed, the sub-selects return NULL, nothing else is read or written, and the route is today's, byte for byte.
+ *
+ * The C6 review's blocking finding: a claim never answers `stored` while dropping the device's credits. A row seeded from
+ * nothing would do that (no route seeds one: `readOrSeed` makes no row without a source). The backstop, for a row that
+ * predates the claim with no stored campaign beside it: when the device's brigade holds credits, unlocks or tiers the row
+ * lacks (`holdsBeyond`), its campaign goes to a `claim` slot, exactly as Q5 says, instead of becoming the active campaign
+ * under the row's projection.
+ *
+ * The answer's `digest` for a stored campaign is of the SENT canonical text (`sentText`), which is what the app's
+ * `finishClaim` checks it against, while the text stored as the active campaign is the row's projection: the two differ
+ * whenever the server holds the credits, on purpose. A slot stores the sent body verbatim, so there they agree.
  */
 import {
   buyWithCoins,
@@ -25,11 +53,16 @@ import {
   migrateRoar,
   parseSlot,
   parseWorld,
+  projectCredits,
   raiseBy,
+  shippedBranched,
   spendable,
   storeInputFor,
   storeItems,
+  toCoinAsk,
   MAX_COINS,
+  type BranchedTable,
+  type BrigadeAccount,
   type CampaignBody,
   type CoinAskWire,
   type InventoryItem,
@@ -41,7 +74,9 @@ import { challengeDifference, withChallengeFlags } from '@lions/economy/challeng
 import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { campaignWrite, conflictSlot, digestOf, readCampaign, stateOf } from './campaign';
+import { brigadeBody, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade } from './campaign';
+import { creditsFactsOf, creditsViewOf, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
+import { seedPreview } from './credit-migrate';
 import { asRoar, capGuard, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { CAMPAIGN_MAX_BYTES, CLAIMS_PER_DAY, CLAIM_BODY_MAX, CLAIM_COUPON_COINS_CAP, DEVICE_CLAIMS_MAX, PLAYER_SLOTS, SLOT_NAME_MAX } from './config';
 import { accountJson, readAccountBody } from './http';
@@ -103,7 +138,7 @@ interface Mark {
 }
 
 /** The asks a device wallet carries, in its receipt order, then what no receipt names (units by id, then tracks). */
-function askOrder(device: RoarWallet, knownUnits: ReadonlySet<string>, trackLen: ReadonlyMap<string, number>): CoinAskWire[] {
+function askOrder(device: RoarWallet, knownUnits: ReadonlySet<string>, trackLen: ReadonlyMap<string, number>, branched: BranchedTable = shippedBranched()): CoinAskWire[] {
   const out: CoinAskWire[] = [];
   const seen = new Set<string>();
   const push = (a: CoinAskWire): void => {
@@ -120,7 +155,14 @@ function askOrder(device: RoarWallet, knownUnits: ReadonlySet<string>, trackLen:
     const held = device.entitlements.upgrades[unitId]?.[name]?.tier ?? 0;
     const len = trackLen.get(`${unitId}\u0000${name}`);
     if (len === undefined) return;
-    for (let t = 1; t <= Math.min(held, upTo, len); t++) push({ item: 'tier', unitId, track: name, tier: t });
+    // GH-1384: the branched tier of a track is carried as a fresh buy of the device's pick, whatever marker its wallet
+    // holds (the server's own `migrateRoar` already settled `branch`); every other tier carries no `branch`. `branched`
+    // is empty while branching is closed, so a closed claim is dev's.
+    const forkTier = branched[unitId]?.[name]?.tier;
+    const pick = device.entitlements.upgrades[unitId]?.[name]?.branch;
+    for (let t = 1; t <= Math.min(held, upTo, len); t++) {
+      push(t === forkTier && pick !== undefined ? { item: 'tier', unitId, track: name, tier: t, branch: pick } : { item: 'tier', unitId, track: name, tier: t });
+    }
   };
   for (const r of device.receipts) {
     if (r.kind === 'unit') unit(r.unitId);
@@ -131,6 +173,14 @@ function askOrder(device: RoarWallet, knownUnits: ReadonlySet<string>, trackLen:
     for (const name of Object.keys(device.entitlements.upgrades[id] ?? {}).sort()) track(id, name, Infinity);
   }
   return out;
+}
+
+/** True when the device's brigade holds credits, an unlock or a tier that the member's row does not: what a projection
+ *  over the row would drop. */
+export function holdsBeyond(device: BrigadeAccount, row: BrigadeState): boolean {
+  if (device.balance > row.balance) return true;
+  if (device.unlocks.some((u) => !row.unlocks.includes(u))) return true;
+  return Object.entries(device.upgrades).some(([unit, tracks]) => Object.entries(tracks).some(([track, tier]) => tier > (row.upgrades[unit]?.[track] ?? 0)));
 }
 
 const owns = (w: RoarWallet, a: CoinAskWire): boolean =>
@@ -148,6 +198,9 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
   if (typeof body === 'string') return sessionJson(400, { error: body }, setCookie);
   const memberId = session.memberId;
   const table = ctx.deps.coupons ?? coupons;
+  // GH-1680 C10: the credits facts the last build read (the flag, the row, the migrate mark), folded into its first read, so the
+  // claim spends no query on them; the state answer reuses them. Null when no build ran (a replayed op id).
+  let known: CreditsFacts | null = null;
 
   const out = await budgetedOp(
     ctx,
@@ -166,9 +219,16 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
     },
     async () => {
       // 1. This device claimed before: its stored result, nothing else.
-      const done = await db.prepare('SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2').bind(memberId, body.deviceId).first<{ result: string }>();
-      if (done !== null) return { statements: [], status: 200, response: JSON.parse(done.result) as unknown };
-      const devices = (await db.prepare('SELECT COUNT(*) AS n FROM device_claim WHERE member_id = ?1').bind(memberId).first<{ n: number }>())?.n ?? 0;
+      // One read for all of it (the claim's query budget, `claim-budget.test.ts`): the device's stored result, the count, and
+      // (GH-1680 C10) the credits facts, each gated on `flags.credits` inside the SQL, so a closed Worker reads no credit.
+      const dc = await db
+        .prepare(`SELECT (SELECT result FROM device_claim WHERE member_id = ?1 AND device_id = ?2) AS result, (SELECT COUNT(*) FROM device_claim WHERE member_id = ?1) AS n, ${CREDITS_FACTS_SQL}`)
+        .bind(memberId, body.deviceId)
+        .first<{ result: string | null; n: number; credits: string | null; brigade: string | null; migrated: number | null }>();
+      const facts = creditsFactsOf(memberId, dc);
+      known = facts;
+      if (dc !== null && dc.result !== null) return { statements: [], status: 200, response: JSON.parse(dc.result) as unknown };
+      const devices = dc?.n ?? 0;
       if (devices >= DEVICE_CLAIMS_MAX) return { statements: [], status: 409, response: { error: 'claim_cap' } };
 
       const wallet = await readWallet(db, memberId);
@@ -192,6 +252,18 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
             campaignItem = { deviceId: 'campaign', status: 'rejected', reason: 'invalid' };
           }
         }
+      }
+
+      // GH-1680 C10: the credits the coin Stores below price against. The member's row when there is one; with none (and no
+      // earlier migrate), what the seed `credits/settle` makes next WILL hold (`seedPreview`, pure, written nowhere), from the
+      // campaign that is the member's after this claim: the stored one, else the claim's own when it will be stored (it fits).
+      // The claim seeds nothing itself; with nothing to migrate from, nothing is previewed.
+      const row = facts.row;
+      let priced: BrigadeState | null = row;
+      if (facts.open && row === null && !facts.migrated) {
+        const storable = sentBody !== null && utf8.encode(sentText).length <= CAMPAIGN_MAX_BYTES;
+        const source = serverCamp !== null ? storedBrigade(serverCamp) : storable && sentBody !== null ? sentBody.brigade : null;
+        if (source !== null) priced = seedPreview(source, table, wallet);
       }
 
       // The device's slots: parsed, canonical, stored under new ids by the server (§0.43).
@@ -223,7 +295,9 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
         });
       }
       // Newest first take the room; the rest are `rejected: cap`. Nothing already on the server is evicted.
-      const room = Math.max(0, PLAYER_SLOTS - (await slotCounts(db, memberId)).player);
+      // Read once a try, and handed to the campaign's `conflictSlot` below (the query budget): nothing writes in between.
+      const counts = await slotCounts(db, memberId);
+      const room = Math.max(0, PLAYER_SLOTS - counts.player);
       const storable = marks.filter((m) => m.insert !== null).map((m, i) => ({ m, i })).sort((a, b) => b.m.savedAt - a.m.savedAt || a.i - b.i);
       storable.slice(room).forEach(({ m }) => {
         m.item = { deviceId: m.deviceId, status: 'rejected', reason: 'cap' };
@@ -241,14 +315,16 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       const earn = withChallengeFlags(raiseBy(wallet.earn, d.raised), ch.ids);
 
       // 3. Coupons, de-duplicated; an id off the table is ignored and not echoed.
-      const used = new Set((await db.prepare('SELECT coupon_id FROM coupon_use WHERE member_id = ?1').bind(memberId).all<{ coupon_id: string }>()).results.map((r) => r.coupon_id));
-      let capUsed =
-        (
-          await db
-            .prepare("SELECT COALESCE(SUM(json_extract(detail, '$.couponCoins')), 0) AS n FROM coin_journal WHERE member_id = ?1 AND kind IN ('claim', 'backfill')")
-            .bind(memberId)
-            .first<{ n: number }>()
-        )?.n ?? 0;
+      // One read for both (the query budget): the coupons used, and the coupon coins earlier claims credited.
+      const cu = await db
+        .prepare(
+          `SELECT (SELECT json_group_array(coupon_id) FROM coupon_use WHERE member_id = ?1) AS used,
+             (SELECT COALESCE(SUM(json_extract(detail, '$.couponCoins')), 0) FROM coin_journal WHERE member_id = ?1 AND kind IN ('claim', 'backfill')) AS n`,
+        )
+        .bind(memberId)
+        .first<{ used: string; n: number }>();
+      const used = new Set(JSON.parse(cu?.used ?? '[]') as string[]);
+      let capUsed = cu?.n ?? 0;
       const couponRows: { id: string; credited: number; capped: boolean }[] = [];
       const creditOnly: string[] = [];
       let couponCoins = 0;
@@ -275,7 +351,8 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       // 4. Entitlements, charged against this claim's own coins on a scratch wallet.
       const credits = earned + couponCoins;
       const ledger = sentBody?.ledger ?? serverCamp?.body.ledger ?? {};
-      const brigade = sentBody?.brigade ?? serverCamp?.body.brigade ?? emptyAccount();
+      const sentBrigade = sentBody?.brigade ?? serverCamp?.body.brigade ?? emptyAccount();
+      const brigade = priced === null ? sentBrigade : projectCredits(sentBrigade, priced);
       let scratch: RoarWallet = { ...asRoar(wallet, []), coins: { free: credits, paid: 0 }, };
       // The Stores' items are rebuilt only after a purchase (a refusal leaves the scratch wallet unchanged).
       const itemsOf = (w: RoarWallet) => {
@@ -298,7 +375,7 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
           notCarried.push({ ask, reason: 'owned' });
           continue;
         }
-        const coinAsk = ask.item === 'unit' ? ({ kind: 'unit', unitId: ask.unitId } as const) : ({ kind: 'tier', unitId: ask.unitId, track: ask.track, tier: ask.tier } as const);
+        const coinAsk = toCoinAsk(ask);
         const item = coinAsk.kind === 'unit' ? items.units.get(coinAsk.unitId) : items.tiers.get(`${coinAsk.unitId}\u0000${coinAsk.track}\u0000${coinAsk.tier}`);
         const cost = item === undefined ? null : coinCost(item);
         // Short of the price: refused without pricing it through the Stores again.
@@ -320,7 +397,7 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
           kind: coinAsk.kind,
           delta: -price,
           receipt: scratch.receipts[scratch.receipts.length - 1] ?? null,
-          detail: coinAsk.kind === 'unit' ? { unitId: coinAsk.unitId } : { unitId: coinAsk.unitId, track: coinAsk.track, tier: coinAsk.tier },
+          detail: coinAsk.kind === 'unit' ? { unitId: coinAsk.unitId } : { unitId: coinAsk.unitId, track: coinAsk.track, tier: coinAsk.tier, ...(coinAsk.branch !== undefined ? { branch: coinAsk.branch } : {}) },
           opId: body.opId,
           at: ctx.now,
         });
@@ -344,16 +421,27 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       const after: RoarWallet = { ...asRoar(wallet, receipts), coins: { free: wallet.free + net, paid: 0 }, entitlements: scratch.entitlements, earn };
       const statements: D1Stmt[] = [...walletWrite(db, wallet, { roar: after, earnLifetime }, [claimEntry, ...entries])];
       const guards: D1Stmt[] = [];
+      // GH-1680 C10: open, the row the Stores above priced against is guarded after the wallet (its revision only: the branch-open
+      // settle is persisted by the next credits write, `credits/settle` first), and with no row, the guard fails the batch if a
+      // seed raced in, so the retry prices against the row. A batch statement is no query.
+      if (facts.open) statements.push(revisionGuard(db, memberId, row));
 
-      // 6. The campaign: active when the member has none, else a `claim` system slot, else held.
+      // 6. The campaign: active when the member has none, else a `claim` system slot, else held. GH-1680 C6 (Q5): a row that
+      // predates this claim, beside no stored campaign, would make the active campaign its projection and drop what the
+      // device holds beyond it; the device's campaign then goes to the slot too, so its credits are kept there.
+      const keepsCredits = row !== null && sentBody !== null && holdsBeyond(sentBody.brigade, row);
       if (sentBody !== null) {
         const bytes = utf8.encode(sentText).length;
         if (bytes > CAMPAIGN_MAX_BYTES) campaignItem = { deviceId: 'campaign', status: 'rejected', reason: 'size' };
-        else if (serverCamp === null) {
-          statements.push(...(await campaignWrite(db, memberId, null, sentBody, ctx.now)));
+        else if (serverCamp === null && !keepsCredits) {
+          // Once the server holds the credits, the active campaign's brigade is the row's projection (the C5 review, hole 1). The
+          // digest answered is the SENT text's (the app checks it against what it sent), not the stored projection's. With no row
+          // the server does not hold them yet: the sent body is stored as today, and `credits/settle` seeds from it.
+          const written = row === null ? sentBody : brigadeBody(null, sentBody, sentText, { state: row }).body;
+          statements.push(...(await campaignWrite(db, memberId, null, written, ctx.now)));
           campaignItem = { deviceId: 'campaign', status: 'stored', serverId: 'campaign', digest: await digestOf(sentText) };
         } else {
-          const c = await conflictSlot(db, memberId, sentBody, ctx.now, 'claim');
+          const c = await conflictSlot(db, memberId, sentBody, ctx.now, 'claim', counts);
           if ('slot' in c.answer) {
             statements.push(...c.insert);
             guards.push(...c.guard);
@@ -394,6 +482,12 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
     },
   );
   // `state` is read fresh after the batch, also for a repeated device or a replayed op id (the stored answer has none).
-  if (out.status === 200 && isRec(out.body)) return sessionJson(200, { ...out.body, state: await stateOf(db, memberId) }, setCookie);
+  // GH-1680 C10: the credits in it are the row the build read (the batch guarded its revision, so it is the row now), never a
+  // second read; `credits: null` (open, no row yet) is the marker the app's sync loop answers with `credits/settle`.
+  if (out.status === 200 && isRec(out.body)) {
+    const k = known as CreditsFacts | null; // assigned inside the build closure, which the compiler cannot see
+    const credits = k === null || !k.open ? undefined : k.row === null ? null : creditsViewOf(k.row, k.row.revision);
+    return sessionJson(200, { ...out.body, state: await stateOf(db, memberId, k?.open, credits) }, setCookie);
+  }
   return sessionJson(out.status, out.body, setCookie);
 }

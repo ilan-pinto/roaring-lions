@@ -3,8 +3,9 @@ import { world } from '@lions/data';
 import { describe, expect, it } from 'vitest';
 import { budgetedOp } from './budget';
 import { OpReject } from './op';
-import { asRoar, readWallet, walletWrite } from './coin';
+import { asRoar, capGuard, readWallet, walletWrite } from './coin';
 import { CAS_TRIES } from './config';
+import { creditWrite, readBrigade } from './credit';
 import { ACCOUNT_ROUTES } from './routes';
 import { accountHarness, ctxFor, memberTablesInMigration, seedWalletMember } from './test-kit';
 
@@ -68,6 +69,90 @@ describe('budgetedOp', () => {
     expect(await h.db.prepare('SELECT COUNT(*) AS n FROM account_op').first()).toEqual({ n: 1 });
   });
 
+  // GH-1680 C3 (C1's review): a credit write guards `brigade_state` like the wallet, so the race check must read the brigade
+  // revision too, or a lost credit race (nothing else moved) answers 500 instead of retrying.
+  it('a lost brigade_state race retries and lands, never 500', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    await h.db
+      .prepare("INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', 0, 0, '{}', '{}', '[]', '{}', '{}', '{}', 1, 1)")
+      .run();
+    const ctx = ctxFor(h.env, T0);
+    let attempts = 0;
+    const out = await budgetedOp(ctx, { memberId: 'm1', opId: op(30), kind: 'test' }, async () => {
+      const before = await readBrigade(h.db, 'm1');
+      if (before === null) throw new Error('seeded');
+      // Another credit writer lands between this read and this batch, twice. Only the brigade revision moves.
+      if (attempts++ < 2) await h.db.prepare("UPDATE brigade_state SET revision = revision + 1 WHERE member_id = 'm1'").run();
+      const entry = { kind: 'grant' as const, delta: 5, detail: {}, opId: op(30), nonce: null, at: T0 };
+      return { statements: creditWrite(h.db, before, { ...before, balance: before.balance + 5 }, [entry], T0), status: 200, response: { ok: true } };
+    });
+    expect(out).toEqual({ status: 200, body: { ok: true } });
+    expect(attempts).toBe(3);
+    expect(await h.db.prepare("SELECT balance FROM brigade_state WHERE member_id = 'm1'").first()).toEqual({ balance: 5 });
+  });
+
+  // The claim's query budget (`claim-budget.test.ts`): the revisions read after a lost race is the next try's `seen` (one read,
+  // not two). A later try that fails a CHECK with nothing moved since THAT read is still the bug, a 500, never a lenient retry
+  // against the first read.
+  it('a CHECK failure on a later try with nothing moved since the last race answers 500, not busy', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    const ctx = ctxFor(h.env, T0);
+    let attempts = 0;
+    let stale: Awaited<ReturnType<typeof readWallet>> | null = null;
+    const errors: unknown[] = [];
+    const quiet = console.error;
+    console.error = (...a: unknown[]) => void errors.push(a);
+    try {
+      const out = await budgetedOp(ctx, { memberId: 'm1', opId: op(40), kind: 'test' }, async () => {
+        // The first try loses a real race; every try writes at the revision the FIRST read saw, so the second fails its
+        // guard although nothing moved after the first failure.
+        stale ??= await readWallet(h.db, 'm1');
+        if (attempts++ === 0) await h.db.prepare("UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'").run();
+        return { statements: walletWrite(h.db, stale, { roar: asRoar(stale, []), earnLifetime: stale.earnLifetime }, []), status: 200, response: { ok: true } };
+      });
+      expect(out).toEqual({ status: 500, body: { error: 'server' } });
+      expect(attempts).toBe(2);
+      expect(errors.length).toBe(1);
+    } finally {
+      console.error = quiet;
+    }
+  });
+
+  // The same, after a tripped slot guard (`retryOnCap`, the claim's R24): the re-run's `seen` is re-read there too. A racer
+  // that moved the wallet while the first try tripped the cap must not make the second try's real bug (a CHECK failure with
+  // nothing moved since) look like a lost race: it answers 500 at once, and the third try (which would land) never runs.
+  it('retryOnCap re-reads the revisions: a CHECK failure after a cap retry with nothing moved since answers 500', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    const ctx = ctxFor(h.env, T0);
+    let attempts = 0;
+    let stale: Awaited<ReturnType<typeof readWallet>> | null = null;
+    const errors: unknown[] = [];
+    const quiet = console.error;
+    console.error = (...a: unknown[]) => void errors.push(a);
+    try {
+      const out = await budgetedOp(ctx, { memberId: 'm1', opId: op(41), kind: 'test', retryOnCap: true }, async () => {
+        const n = attempts++;
+        if (n === 0) {
+          stale = await readWallet(h.db, 'm1');
+          // A racer moves the wallet, and this try's slot guard trips (a count of 1 against a cap of 0).
+          await h.db.prepare("UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'").run();
+          return { statements: [capGuard(h.db, 'm1', 'SELECT 1', 0)], status: 200, response: { ok: true } };
+        }
+        // The second try writes at the stale revision (the bug); a third would write at the fresh one and land.
+        const w = n === 1 && stale !== null ? stale : await readWallet(h.db, 'm1');
+        return { statements: walletWrite(h.db, w, { roar: asRoar(w, []), earnLifetime: w.earnLifetime }, []), status: 200, response: { ok: true } };
+      });
+      expect(out).toEqual({ status: 500, body: { error: 'server' } });
+      expect(attempts).toBe(2);
+      expect(errors.length).toBe(1);
+    } finally {
+      console.error = quiet;
+    }
+  });
+
   it('a bad op id is a 400 and spends nothing; an OpReject writes nothing', async () => {
     const h = accountHarness({ now: T0 });
     await seedWalletMember(h.db, 'm1', T0);
@@ -94,6 +179,30 @@ const BUDGETED: BudgetRow[] = [
   { key: 'DELETE slots/:id', call: (h, cookie) => h.call('DELETE', '/api/account/slots/s1', { cookie, body: { op_id: op(59) } }) },
   { key: 'POST claim', call: (h, cookie) => h.call('POST', '/api/account/claim', { cookie, body: { op_id: op(60), device_id: op(61), campaign: null, slots: [], wallet: {}, coupons: [] } }) },
   { key: 'POST reset-free', call: (h, cookie) => h.call('POST', '/api/account/reset-free', { cookie, body: { op_id: op(56) } }) },
+  // GH-1680 C4: behind `flags.credits` (closed, it is the dispatcher's 404 and spends nothing), so the row opens it.
+  {
+    key: 'POST credits/spend',
+    call: async (h, cookie) => {
+      await h.db.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('credits', 'open', 1)").run();
+      return h.call('POST', '/api/account/credits/spend', { cookie, body: { op_id: op(62), item: 'unit', unitId: 'mbt_lavi' } });
+    },
+  },
+  // GH-1680 C5: "New campaign"'s credit half, behind the same flag.
+  {
+    key: 'POST credits/new-campaign',
+    call: async (h, cookie) => {
+      await h.db.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('credits', 'open', 1)").run();
+      return h.call('POST', '/api/account/credits/new-campaign', { cookie, body: { op_id: op(63) } });
+    },
+  },
+  // GH-1680 C10: the credits work a claim leaves, behind the same flag.
+  {
+    key: 'POST credits/settle',
+    call: async (h, cookie) => {
+      await h.db.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('credits', 'open', 1)").run();
+      return h.call('POST', '/api/account/credits/settle', { cookie, body: { op_id: op(64) } });
+    },
+  },
 ];
 // Not budgeted, by name. `DELETE identity/:id` is NOT here: it is budgeted (plan §0.48), so it is in the table above.
 const EXEMPT = new Set(['POST delete', 'POST gone', 'POST logout', 'POST logout-all', 'POST steam/start', 'POST google/start']);

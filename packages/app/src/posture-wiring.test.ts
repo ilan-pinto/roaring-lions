@@ -126,6 +126,10 @@ describe('the challenge code stays off the entry chunk (main.ts static graph)', 
     ['./victory-settle', 'packages/app/src/victory-settle.ts'],
     ['./challenge', 'packages/app/src/challenge.ts'],
     ['@lions/economy/challenge-earn', 'packages/economy/src/challenge-earn.ts'],
+    // GH-1680 C3 (the steward's review of C2): the credit earn rule has its own subpath to keep it off the entry chunk.
+    ['@lions/economy/credit-earn', 'packages/economy/src/credit-earn.ts'],
+    // GH-1680 C6: the one-time migrate is the Worker's alone.
+    ['@lions/economy/credit-migrate', 'packages/economy/src/credit-migrate.ts'],
     ['./posture', 'packages/app/src/posture.ts'],
     // GH-1395 slice 2: the deploy panel and the board's mark. (The catalogue, `@lions/data`'s challenges.ts, IS in this
     // graph through the data barrel and is tree-shaken there; `webgpu:bundle`'s byte ceiling is its guard, not this walk.)
@@ -192,5 +196,16 @@ describe('the challenge UI wiring (main.ts, GH-1395 slice 2)', () => {
     expect(main).toMatch(/const challengeBoard = await challengeBoardLoad;\s*if \(req\.signal\.aborted\) return \(\) => undefined;/);
     expect(main).toMatch(/\.\.\.\(challengeBoard === null \? \{\} : \{ townMark: challengeBoard\.challengeTownMark\(boardWorld, boardLedger\) \}\),/);
     expect(main).not.toMatch(/^import\s[^;]*from\s+'\.\/ui\/(challenge-board|amendments-ui)';/m);
+  });
+});
+
+// GH-1680 C0: a member's victory carries the credit facts. They must be the input `creditsFor` priced, not a second
+// reading of the runtime, so main.ts builds ONE `creditInput` and hands that same variable to both.
+describe('the victory credit facts (main.ts, GH-1680 C0)', () => {
+  it('prices and sends one creditInput', () => {
+    expect(main.match(/creditInputFrom\(/g)).toHaveLength(1);
+    expect(main).toMatch(/creditInput = creditInputFrom\(runtime, mev\.roeRating, mission\.roe\?\.fail_below\);\s*const runValue = creditsFor\(creditInput\);/);
+    const settle = main.slice(at(/coinsSettle = posture\.settleVictory\(ledgerStore, \{/));
+    expect(settle.slice(0, settle.indexOf('});'))).toMatch(/\n\s*credit: creditInput,\n/);
   });
 });

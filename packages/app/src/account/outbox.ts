@@ -4,7 +4,7 @@
  * cannot lose one tab's op to another's. Every access is guarded: with site data blocked the property access
  * itself throws, and a refused write leaves the caller's memory copy as the truth.
  */
-import type { CampaignBody, SaveSlot } from '@lions/economy';
+import type { CampaignBody, CreditFacts, SaveSlot } from '@lions/economy';
 import type { StorageLike } from '../brigade-account';
 
 export const OUTBOX_PREFIX = 'lions.account.outbox.';
@@ -15,9 +15,13 @@ export const ORPHAN_AFTER_MS = 60_000;
 export type OutboxOp =
   | { kind: 'campaign'; opId: string; campaign: CampaignBody }
   // GH-1395: `challenge` rides the op when a run beat its challenge (absent otherwise; JSON drops an undefined one).
-  | { kind: 'victory'; opId: string; missionId: string; stars: number; start: string | null; campaign: CampaignBody | null; challenge?: boolean }
+  // GH-1680 C0: `credit` rides the op when the win was paid credits locally (absent on an op queued before C0).
+  | { kind: 'victory'; opId: string; missionId: string; stars: number; start: string | null; campaign: CampaignBody | null; challenge?: boolean; credit?: CreditFacts }
   | { kind: 'slot.put'; opId: string; slotId: string; slot: SaveSlot; origin: 'player' | 'conflict' }
-  | { kind: 'slot.delete'; opId: string; slotId: string };
+  | { kind: 'slot.delete'; opId: string; slotId: string }
+  // GH-1680 C10: the credits work a claim leaves (the seed), sent as `POST credits/settle`. It carries nothing: the server
+  // seeds from what it already holds. Queued by the sync loop when a state read says `credits: null` (`sync.ts`).
+  | { kind: 'credits.settle'; opId: string };
 
 /** Whether an op writes the campaign (a campaign op, or a victory that carries one): such an op pins the tab's send base (R17). */
 export const carriesCampaign = (op: OutboxOp): boolean => op.kind === 'campaign' || (op.kind === 'victory' && op.campaign !== null);
@@ -38,6 +42,8 @@ function validOp(v: unknown): v is OutboxOp {
       return typeof v.slotId === 'string' && isRecord(v.slot) && (v.origin === 'player' || v.origin === 'conflict');
     case 'slot.delete':
       return typeof v.slotId === 'string';
+    case 'credits.settle':
+      return true;
     default:
       return false;
   }

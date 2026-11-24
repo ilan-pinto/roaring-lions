@@ -27,7 +27,7 @@ function setup(opts: { floors?: Record<string, number>; failLate?: boolean } = {
 type S = ReturnType<typeof setup>;
 
 const start = (s: S, cookie: string, n: number, mission = M1) => s.h.call('POST', '/api/account/mission/start', { cookie, body: { op_id: op(n), missionId: mission } });
-const win = (s: S, cookie: string, n: number, o: { start?: number | null; stars?: number; base?: number; campaign?: unknown; mission?: string; challenge?: unknown } = {}) =>
+const win = (s: S, cookie: string, n: number, o: { start?: number | null; stars?: number; base?: number; campaign?: unknown; mission?: string; challenge?: unknown; credit?: unknown } = {}) =>
   s.h.call('POST', '/api/account/victory', {
     cookie,
     body: {
@@ -38,6 +38,7 @@ const win = (s: S, cookie: string, n: number, o: { start?: number | null; stars?
       base: o.base ?? 0,
       campaign: o.campaign === undefined ? null : o.campaign,
       ...(o.challenge === undefined ? {} : { challenge: o.challenge }),
+      ...(o.credit === undefined ? {} : { credit: o.credit }),
     },
   });
 const seedCampaign = (s: S, revision: number) =>
@@ -70,15 +71,31 @@ describe('mission/start', () => {
     expect((await snapshot(s)).ops).toEqual([]);
   });
 
-  it('answers { start, missionId, at } and a replay answers the same after the nonce is used', async () => {
+  it('answers { start, missionId, at, scope } and a replay answers the same after the nonce is used', async () => {
     const s = setup();
     const cookie = await member(s);
     const a = await start(s, cookie, 1);
-    expect([a.status, await a.json()]).toEqual([200, { start: op(1), missionId: M1, at: T0 }]);
+    expect([a.status, await a.json()]).toEqual([200, { start: op(1), missionId: M1, at: T0, scope: 'campaign' }]);
     s.clock.now = T0 + MIN;
     expect((await win(s, cookie, 2, { start: 1 })).status).toBe(200);
     const again = await start(s, cookie, 1);
-    expect([again.status, await again.json()]).toEqual([200, { start: op(1), missionId: M1, at: T0 }]);
+    expect([again.status, await again.json()]).toEqual([200, { start: op(1), missionId: M1, at: T0, scope: 'campaign' }]);
+  });
+
+  // GH-1680 C2 (design section 2): the start stores the scope a later credit grant is measured against, by `missionOpen` over
+  // the member's STORED ledger: 'campaign' for a mission open in that campaign, 'lifetime' for one that is not.
+  it('stores scope: lifetime for a mission not yet open, campaign once the stored ledger opens it, and the replay keeps the first', async () => {
+    const s = setup();
+    const cookie = await member(s);
+    const scopeOf = async (n: number, mission: string) => ((await (await start(s, cookie, n, mission)).json()) as { scope?: unknown }).scope;
+    expect(await scopeOf(1, M1)).toBe('campaign'); // no campaign row: the first mission of the first town is open
+    expect(await scopeOf(2, M2)).toBe('lifetime'); // its town's second mission, before the first is done
+    await s.h.db
+      .prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', ?1, '{}', 4, 1, 1)")
+      .bind(JSON.stringify({ 'campaign.completed_missions': [M1] }))
+      .run();
+    expect(await scopeOf(3, M2)).toBe('campaign');
+    expect(await scopeOf(2, M2)).toBe('lifetime'); // op 2's stored answer, not a fresh read
   });
 });
 
@@ -344,6 +361,52 @@ describe('victory: the challenge coin', () => {
     expect(old.coins).toBe(120);
     const bad = await win(s, cookie, 3, { start: 1, challenge: 'yes' });
     expect([bad.status, await bad.json()]).toEqual([400, { error: 'body' }]);
+  });
+});
+
+// GH-1680 C0: a victory may carry the client's credit facts. The route ignores them: the same answer and the same rows as a
+// body without them, so an older client keeps working, and a MALFORMED one is treated as absent, never a 400 (a refused
+// victory op is filed away with its coins; C3 may make the shape strict once it pays from it).
+describe('victory: the credit facts (GH-1680 C0)', () => {
+  const CREDIT = { carrying: 2, fielded: 9, lost: 3, roe: 87 };
+  const everything = async (s: S) => {
+    const q = async (sql: string) => (await s.h.db.prepare(sql).all()).results;
+    return { ...(await snapshot(s)), opRows: await q('SELECT * FROM account_op ORDER BY op_id') };
+  };
+  /** A start and a paying win with a campaign body, the win's body given `credit` (or not). */
+  async function run(credit: unknown) {
+    const s = setup();
+    const cookie = await member(s);
+    await start(s, cookie, 1);
+    s.clock.now = T0 + MIN;
+    const r = await win(s, cookie, 2, { start: 1, base: 0, campaign: BODY, ...(credit === undefined ? {} : { credit }) });
+    return { status: r.status, answer: (await r.json()) as unknown, rows: await everything(s) };
+  }
+
+  it('a body with credit and one without answer the same and write the same rows: nothing stores, pays or answers it', async () => {
+    const withIt = await run(CREDIT);
+    const without = await run(undefined);
+    expect(without.status).toBe(200);
+    expect(withIt).toEqual(without);
+    expect((withIt.answer as { coins: number }).coins).toBe(120);
+    expect(JSON.stringify(withIt.rows)).not.toMatch(/carrying|fielded/);
+    // The edges of the shape are accepted: zeros, and Conduct exactly 100.
+    expect((await run({ carrying: 0, fielded: 0, lost: 0, roe: 100 })).status).toBe(200);
+  });
+
+  it.each([
+    ['null', null],
+    ['a string', 'credit'],
+    ['an array', [2, 9, 3, 87]],
+    ['a missing fact', { carrying: 2, fielded: 9, lost: 3 }],
+    ['a fractional fact', { ...CREDIT, lost: 1.5 }],
+    ['a string fact', { ...CREDIT, fielded: '9' }],
+    ['a negative fact', { ...CREDIT, carrying: -1 }],
+    ['Conduct over 100', { ...CREDIT, roe: 101 }],
+  ])('treats a malformed credit (%s) as absent: the victory pays and writes exactly what a body without it does', async (_name, credit) => {
+    const bad = await run(credit);
+    expect(bad.status).toBe(200);
+    expect(bad).toEqual(await run(undefined));
   });
 });
 

@@ -235,7 +235,11 @@ TEAM_MESH_OWNER = {
     "charge_squad": "tools/units/import_meshy_crew_team.py",   # B4 (GH-179, 2026-10-01)
     "at_team": "tools/units/import_meshy_kdf_team.py",
     "rpg_team": "tools/units/import_meshy_crew_team.py",
-    "mortar_team": "tools/units/import_meshy_crew_team.py",   # B7 (GH-179, 2026-10-01)
+    # The Mortar + Spike uplift (the lead's approval of 20 Nov 2026, stage 0): the 60 mm crew are three measured
+    # scalings of the Rifle Squad's posed Meshy body (f1, remesh 01a197a3), skinned by the skinned importer, with the
+    # raised Meshy mortar of tools/units/mortar_team_part.py. Was the crew importer's A-pose cut (B7, GH-179,
+    # 2026-10-01), whose two crewmen were unarmed D6 kneelers.
+    "mortar_team": "tools/units/import_meshy_skinned_team.py",
     "mortar_crew": "tools/units/import_meshy_crew_team.py",   # B4 (GH-179, 2026-10-01)
     "atgm_cell": "tools/units/import_meshy_crew_team.py",
     # B7 (GH-179, 2026-10-01): was tools/export_meshy_sniper.py.
@@ -1245,14 +1249,19 @@ TEAM_FIGURES = {
         # `yah_a`'s mast already get.
         _f("at_spot", -0.32, 0.34, leader=True),
     ],
-    # B7 (GH-179, 2026-10-01): the two crew walk on D6 walkers now, as
-    # `mortar_crew`'s do -- the Meshy file replaces the supplied limbered
-    # march, and a kneeler with no walker slides across the ground in `move`
-    # (the GH-145 complaint). The kit export of this team is superseded.
+    # The Mortar + Spike uplift (the lead's approval of 20 Nov 2026; plan section 5): three men on the Rifle Squad's
+    # skinned body, every one armed with that body's carbine; the gunner kneels at the sight on the tube's left, the
+    # assistant gunner on its right facing it, the ammunition bearer (the leader) behind him to his right. These are the
+    # plan's SEEDS: the motion pass seats the gunner at the weapon (`motion/mortar-crew.ts`). The D6 walkers and kneeler
+    # twins are gone: one body per man, standing in the rest pose, kneeling in the clips that kneel.
     "mortar_team": [
-        _f("mtr_crew0", -0.14, -0.54, posture="kneeling", animates=False, move_posture="standing"),
-        _f("mtr_crew1", -0.14, 0.54, posture="kneeling", animates=False, move_posture="standing"),
-        _f("mtr_no3", -0.62, 0.0, leader=True, weapon="rifle"),
+        # the assistant gunner FIRST: the skinned importer reads the glove's and the cuff's texels off its first figure's
+        # hand weights, and the Rifle Squad's are its 0.98-wide man's (f0). With the 8 %-heavier gunner first the retint
+        # took gun texels for the glove's and the glove read 13.1-14.0 dE76 from the gun (the gate's floor is 15); with
+        # the 0.98 man first, 15.4-19.0 (`check_glove_contrast`)
+        _f("mtr_crew1", 0.32, -0.50, weapon="rifle"),
+        _f("mtr_crew0", 0.15, 0.42, weapon="rifle"),
+        _f("mtr_no3", -0.22, -0.92, leader=True, weapon="rifle"),
     ],
     "mortar_crew": [
         _f("emtr_crew0", -0.16, -0.40, posture="kneeling", headgear="keffiyeh", loadout="irregular", animates=False, move_posture="standing"),
@@ -1553,11 +1562,6 @@ def _rpg_extras():
     return tube, [], {ob: "rpg_fire_forearm_R" for ob in tube}
 
 
-def _mortar_team_extras():
-    tube = kit.mortar("mtr_tube", (0.26, 0.0, 0.0), length=1.02)
-    return tube, [_prop_bone((0.26, 0.0, 0.10), 0.40)], {ob: "prop" for ob in tube}
-
-
 def _mortar_crew_extras():
     tube = kit.mortar("emtr_tube", (0.22, 0.0, 0.0), length=0.76)
     return tube, [_prop_bone((0.22, 0.0, 0.10), 0.35)], {ob: "prop" for ob in tube}
@@ -1699,7 +1703,6 @@ TEAM_EXTRAS = {
     "demo_squad": _demo_extras,
     "at_team": _at_extras,
     "rpg_team": _rpg_extras,
-    "mortar_team": _mortar_team_extras,
     "mortar_crew": _mortar_crew_extras,
     "atgm_cell": _atgm_extras,
     "digger_crew": _digger_extras,

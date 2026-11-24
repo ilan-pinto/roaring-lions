@@ -12,7 +12,7 @@ import type { MissionJson } from '@lions/sim';
 import en from '../i18n/en.json';
 import { setCatalogue, t } from '../i18n/t';
 import { provisionalLine } from '../account/spend-flow';
-import { showDebrief, type CoinLineState, type DebriefOptions } from './debrief';
+import { showDebrief, type CoinLineState, type CreditLineState, type DebriefOptions } from './debrief';
 import type { AfterAction } from './after-action';
 import { outcomeMomentOptions } from './outcome-moment';
 
@@ -130,6 +130,49 @@ describe('the after-action report (GH-417)', () => {
     document.body.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(hud);
+  });
+
+  // GH-1408 (KS-14): the body scrolls inside the panel and the action row is outside it. A body that overflows is a tab stop the
+  // trap can reach, so a keyboard player can scroll to the end of the report; one that fits adds no stop. jsdom has no layout,
+  // so the two sizes are stubbed on the prototype for the overflowing case.
+  describe('the scrolling body (KS-14)', () => {
+    const bodyOf = (host: HTMLElement): HTMLElement => {
+      const b = host.querySelector<HTMLElement>('.rl-aar > .rl-panel__body');
+      if (!b) throw new Error('no body');
+      return b;
+    };
+    it('a report that fits has no extra tab stop', () => {
+      const body = bodyOf(mount(opts()));
+      expect(body.hasAttribute('tabindex')).toBe(false);
+      expect(body.hasAttribute('role')).toBe(false);
+    });
+    it('an overflowing report is a named region the trap can Tab to, from the last control round to the first', () => {
+      const sh = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+      const ch = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 900 });
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 300 });
+      try {
+        const host = mount(opts());
+        const body = bodyOf(host);
+        expect(body.getAttribute('tabindex')).toBe('0');
+        expect(body.getAttribute('role')).toBe('region');
+        expect(body.getAttribute('aria-label')).toBe('After-action report');
+        const primary = host.querySelector<HTMLElement>('[data-end-primary]');
+        if (!primary) throw new Error('no primary');
+        primary.focus();
+        const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+        document.body.dispatchEvent(tab);
+        expect(document.activeElement).toBe(body);
+        // Released with the report: the body is not left holding a tab stop after the disposer ran.
+        mounted.splice(0).forEach((d) => d());
+        expect(body.hasAttribute('tabindex')).toBe(false);
+      } finally {
+        if (sh) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', sh);
+        else delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight;
+        if (ch) Object.defineProperty(HTMLElement.prototype, 'clientHeight', ch);
+        else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+      }
+    });
   });
 
   it('draws the ground with the battle’s pins when it is given the ground', () => {
@@ -273,5 +316,31 @@ describe('the guest save prompt (A2-13)', () => {
   });
   it('is absent without the option', () => {
     expect(mount(opts()).querySelector('.rl-aar__prompt')).toBeNull();
+  });
+});
+
+// GH-1680 C5: while the server holds the member's credits the report's static credit row is replaced by a live line, built
+// like the coin line: the local estimate, provisional, corrected in place to what the server granted.
+describe('the live credit line (GH-1680 C5)', () => {
+  it('draws ONE line and rewrites it: the estimate, then the server\'s figure', () => {
+    setCatalogue('en', en);
+    const subs = new Set<(s: CreditLineState) => void>();
+    const host = mount(opts({ credits: { initial: { paid: 220, balance: 5220, phase: 'provisional' }, subscribe: (cb) => (subs.add(cb), () => void subs.delete(cb)) } }));
+    const line = host.querySelector<HTMLElement>('.rl-aar__credits') as HTMLElement;
+    expect(line.dataset.phase).toBe('provisional');
+    expect(line.querySelector('.rl-aar__credits-n')?.textContent).toBe('+220');
+    expect(line.querySelector('.rl-aar__credits-text')?.textContent).toBe(t('aar.changed.credits', { n: 5220 }));
+    expect(line.querySelector('.rl-aar__credits-status')?.textContent).toBe(t('debrief.coins.provisional'));
+    expect(host.querySelector('.rl-aar__coins')).toBeNull(); // not the coin line's node
+    subs.forEach((cb) => cb({ paid: 0, balance: 5000, phase: 'saved' }));
+    expect(host.querySelectorAll('.rl-aar__credits')).toHaveLength(1);
+    expect(host.querySelector('.rl-aar__credits')).toBe(line);
+    expect(line.dataset.phase).toBe('saved');
+    expect(line.querySelector('.rl-aar__credits-n')?.textContent).toBe('+0');
+    expect(line.querySelector('.rl-aar__credits-text')?.textContent).toBe(t('aar.changed.creditsNone', { n: 5000 }));
+    expect(line.querySelector('.rl-aar__credits-status')?.textContent).toBe('Saved to your account');
+  });
+  it('a report handed none draws none', () => {
+    expect(mount(opts()).querySelector('.rl-aar__credits')).toBeNull();
   });
 });

@@ -14,3 +14,6 @@ export * from './canonical';
 export * from './claim';
 export * from './branches';
 export * from './branch-legacy';
+export * from './branch-sticky';
+export * from './credit-spend';
+export * from './credit-project';

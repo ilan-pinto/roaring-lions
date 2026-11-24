@@ -130,6 +130,15 @@ export function walletWrite(
   return [update, ...inserts];
 }
 
+/**
+ * A statement that writes nothing and fails the batch when the wallet moved since `read` (GH-1680 C4): a credit Buy
+ * decides against the coin wallet it read (a coin-held tier moves the run, a coin-held branch refuses the other one), so
+ * a coin Buy landing first must send it round again. `free = free` on a match leaves the wallet and its revision alone.
+ */
+export function walletGuard(db: D1Like, read: WalletRow): D1Stmt {
+  return db.prepare('UPDATE wallet SET free = CASE WHEN revision = ?2 THEN free ELSE -1 END WHERE member_id = ?1').bind(read.memberId, read.revision);
+}
+
 /** The member's last `RECEIPT_CAP` receipts, oldest first (§0.4). */
 export async function receiptsOf(db: D1Like, memberId: string): Promise<RoarReceipt[]> {
   const rows = await db

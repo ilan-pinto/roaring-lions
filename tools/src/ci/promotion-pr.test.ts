@@ -12,6 +12,8 @@ import {
   END,
   MARKER,
   ciLine,
+  deployStepsSection,
+  mainLine,
   decide,
   entriesOf,
   entryOf,
@@ -401,6 +403,71 @@ describe('parseLog', () => {
 
 // The wiring: a throwaway repository where `dev` holds a squash commit, a merge-commit PR (whose second-parent commits
 // must NOT be listed one by one) and a back-merge of main, and `main` holds a release bump dev never saw.
+// The lead's ruling of 23 Nov 2026 (GH-1680): pending production deploy steps are the FIRST thing in the body. The
+// texts are literal deploy-steps.json files, as a person would commit them.
+describe('deployStepsSection (pending production deploy steps, first in the body)', () => {
+  const TWO = JSON.stringify({
+    steps: [
+      { id: 'gh1680-d1-0005', issue: 'GH-1680', text: 'Apply migration 0005 to the PRODUCTION accounts D1. Then deploy.' },
+      { id: 'gh9-flag', issue: 'GH-9', text: 'Open `flags.thing`.' },
+    ],
+  });
+  const STEP_ONE = '- [ ] **GH-1680:** Apply migration 0005 to the PRODUCTION accounts D1. Then deploy.';
+  const STEP_TWO = '- [ ] **GH-9:** Open `flags.thing`.';
+  const base = { entries: entriesOf(REAL), headSha: 'h'.repeat(12), baseSha: 'b'.repeat(12) };
+
+  it('renders the heading and one unchecked box per step, carrying its issue, in file order', () => {
+    expect(deployStepsSection(TWO)).toBe(['**Deploy steps, do these first:**', '', STEP_ONE, STEP_TWO].join('\n'));
+  });
+  it('is the first thing in the body, above the summary, the CI lines, the notes line and the changelog', () => {
+    const notes = notesLine('{"version":"next","units":[],"rules":["A."],"fixes":[]}');
+    const body = renderBody({ ...base, ci: { tip: { status: 'completed', conclusion: 'success', html_url: 'u' } }, notes, deploy: deployStepsSection(TWO) });
+    expect(body.startsWith(`**Deploy steps, do these first:**\n\n${STEP_ONE}\n${STEP_TWO}\n\n**Promotion: \`dev\` to \`main\`.**`)).toBe(true);
+    const first = body.indexOf(STEP_ONE);
+    for (const later of ['**Promotion:', '**Latest dev CI:**', '**Main CI:**', notes, '## Changelog', '- app: review notes', MARKER]) {
+      expect(body.indexOf(later)).toBeGreaterThan(first);
+    }
+    expect(body).not.toMatch(/#[0-9]/);
+  });
+  it('renders nothing for a missing file or an empty list, and the body is then unchanged', () => {
+    expect(deployStepsSection(null)).toBeNull();
+    expect(deployStepsSection('{\n  "steps": []\n}\n')).toBeNull();
+    const plain = renderBody({ ...base, ci: null });
+    expect(renderBody({ ...base, ci: null, deploy: deployStepsSection(null) })).toBe(plain);
+    expect(renderBody({ ...base, ci: null, deploy: deployStepsSection('{"steps":[]}') })).toBe(plain);
+    expect(plain).not.toContain('Deploy steps');
+  });
+  it('turns a file that does not parse into a visible warning at the top, never silence', () => {
+    const warning = deployStepsSection('{"steps": [ {"issue": "GH-1680", ');
+    expect(warning).toBe(
+      '**Deploy steps: WARNING.** `data/release/deploy-steps.json` on `dev` is not valid JSON: read it by hand before ' +
+        'merging, a pending production step may be in it, and fix it on `dev`.',
+    );
+    const body = renderBody({ ...base, ci: null, deploy: warning });
+    expect(body.startsWith('**Deploy steps: WARNING.**')).toBe(true);
+  });
+  it('warns on a file with no steps list, and on a step with no issue or text, keeping the good steps', () => {
+    expect(deployStepsSection('[]')).toContain('has no `steps` list');
+    expect(deployStepsSection('{"step": []}')).toContain('has no `steps` list');
+    const mixed = deployStepsSection('{"steps":[{"issue":"GH-9","text":"Open `flags.thing`."},{"issue":"GH-10"},"x"]}');
+    expect(mixed).toBe(
+      [
+        '**Deploy steps, do these first:**',
+        '',
+        STEP_TWO,
+        '',
+        '**Deploy steps: WARNING.** `data/release/deploy-steps.json` on `dev` holds 2 steps with no `issue` or `text`: ' +
+          'read it by hand before merging, a pending production step may be in it, and fix it on `dev`.',
+      ].join('\n'),
+    );
+  });
+  it('neutralises a hash and digits in a step, so the body never throws on one', () => {
+    expect(deployStepsSection('{"steps":[{"issue":"GH-1","text":"After #1680 lands, ping @lead first."}]}')).toContain(
+      '- [ ] **GH-1:** After GH-1680 lands, ping `@lead` first.',
+    );
+  });
+});
+
 describe('the CLI on a real repository', () => {
   it('lists first-parent PRs only and prints the action', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'promotion-pr-'));
@@ -423,6 +490,10 @@ describe('the CLI on a real repository', () => {
     mkdirSync(path.join(dir, 'data', 'release-notes'), { recursive: true });
     writeFileSync(path.join(dir, 'data', 'release-notes', 'next.json'), '{"version":"next","units":[],"rules":["A."],"fixes":[]}');
     git('add', 'data/release-notes/next.json');
+    // The lead's ruling of 23 Nov 2026: dev's pending deploy steps, read from the dev ref like next.json.
+    mkdirSync(path.join(dir, 'data', 'release'), { recursive: true });
+    writeFileSync(path.join(dir, 'data', 'release', 'deploy-steps.json'), '{"steps":[{"id":"s","issue":"GH-1680","text":"Apply 0005 first."}]}');
+    git('add', 'data/release/deploy-steps.json');
     git('commit', '-q', '-m', 'data: the release notes (#12)');
     git('checkout', '-q', '-b', 'feature');
     commit('c', 'wip one');
@@ -442,6 +513,7 @@ describe('the CLI on a real repository', () => {
     const printed = execFileSync('node', [SCRIPT, '--base=main', '--head=dev', `--out=${out}`], { cwd: dir, encoding: 'utf8' });
     expect(printed).toBe('action=create\nnumber=\ntitle=promote: dev to main (3 PRs)\n');
     const body = readFileSync(out, 'utf8');
+    expect(body.startsWith('**Deploy steps, do these first:**\n\n- [ ] **GH-1680:** Apply 0005 first.\n\n**Promotion:')).toBe(true);
     expect(body).toContain('- app: squashed change (PR 10)');
     expect(body).toContain('- sim: merged change (PR 11)');
     expect(body).not.toContain('wip');
@@ -460,6 +532,13 @@ describe('the CLI on a real repository', () => {
     const updated = readFileSync(out, 'utf8');
     expect(updated.startsWith(body.trimEnd())).toBe(true);
     expect(updated.endsWith(`${END}\n\nbot summary\n`)).toBe(true);
+
+    // GH-1409 (c): with no --ci the body says main's result is unknown; with a failed main run in --ci it says NOT GREEN, and still exits 0.
+    expect(body).toContain('**Main CI:** unknown.');
+    const ci = path.join(dir, 'ci.json');
+    writeFileSync(ci, JSON.stringify({ tip: null, latest: null, main: { status: 'completed', conclusion: 'failure', html_url: 'https://x/9', head_sha: 'abcdef1234567' } }));
+    execFileSync('node', [SCRIPT, '--base=main', '--head=dev', `--ci=${ci}`, `--out=${out}`], { cwd: dir, encoding: 'utf8' });
+    expect(readFileSync(out, 'utf8')).toContain('**Main CI: NOT GREEN.** The newest `ci` run on `main` is **failure** on `abcdef123`: https://x/9');
   });
 });
 
@@ -509,8 +588,81 @@ describe('the CLI: next.json conflicting after a release', () => {
     expect(after).toContain('holds 0 new units, 1 rule or feature, 0 fixes.');
     expect(after).not.toContain('conflicts');
     expect(after).not.toContain('already shipped');
+    // No deploy-steps.json on dev: no section, the body opens with the summary as it always did.
+    expect(after.startsWith('**Promotion: `dev` to `main`.**')).toBe(true);
     // Read-only: the check moved no ref and left the working tree clean.
     expect(git('status', '--porcelain')).toBe('');
     expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('dev');
+  });
+});
+
+describe('mainLine (GH-1409 c: main green before a promotion, report-only)', () => {
+  const run = (status: string, conclusion: string | null) => ({ status, conclusion, html_url: 'https://github.com/o/r/actions/runs/9', head_sha: 'a1b2c3d4e5f6' });
+  it('green only for a completed success', () => {
+    expect(mainLine({ main: run('completed', 'success') })).toBe(
+      '**Main CI:** green. The newest `ci` run on `main` is **success** on `a1b2c3d4e`: https://github.com/o/r/actions/runs/9',
+    );
+  });
+  it('failure, timed_out and cancelled are each NOT GREEN, name the conclusion, and say it is a report', () => {
+    for (const c of ['failure', 'timed_out', 'cancelled']) {
+      const line = mainLine({ main: run('completed', c) });
+      expect(line).toContain('**Main CI: NOT GREEN.**');
+      expect(line).toContain(`**${c}**`);
+      expect(line).toContain('docs/agent-notes/main-green.md');
+      expect(line).toContain('it does not block the merge');
+    }
+  });
+  it('a run still going is not green and says to wait', () => {
+    const line = mainLine({ main: run('in_progress', null) });
+    expect(line).toContain('**in_progress** (not finished)');
+    expect(line).toContain('Wait for it before merging.');
+    expect(line).not.toContain('green');
+  });
+  it('a completed run with no conclusion is not green', () => {
+    expect(mainLine({ main: run('completed', null) })).toContain('NOT GREEN');
+  });
+  it('unknown when nothing could be read, including no ci at all', () => {
+    const unknown = '**Main CI:** unknown. No `ci` push run on `main` could be read. Check main before merging.';
+    expect(mainLine({ main: null })).toBe(unknown);
+    expect(mainLine({})).toBe(unknown);
+    expect(mainLine(null)).toBe(unknown);
+  });
+  it('the body carries the line right after the dev CI line, and still without a main run', () => {
+    const base = { entries: entriesOf(REAL), headSha: 'h'.repeat(12), baseSha: 'b'.repeat(12) };
+    const body = renderBody({ ...base, ci: { tip: { status: 'completed', conclusion: 'success', html_url: 'u' }, main: run('completed', 'failure') } });
+    const dev = body.indexOf('**Latest dev CI:**');
+    const main = body.indexOf('**Main CI: NOT GREEN.**');
+    expect(dev).toBeGreaterThan(0);
+    expect(main).toBeGreaterThan(dev);
+    expect(main).toBeLessThan(body.indexOf('**This PR has no `ci` run of its own.**'));
+    expect(renderBody({ ...base, ci: null })).toContain('**Main CI:** unknown.');
+  });
+});
+
+describe('the promotion workflow reads main\'s own ci run (GH-1409 c)', () => {
+  const wf = readFileSync(new URL('../../../.github/workflows/promotion-pr.yml', import.meta.url), 'utf8');
+  it('queries ci.yml push runs on main and hands them to the body as `main`', () => {
+    expect(wf).toContain('ci.yml/runs?branch=main&event=push&per_page=1');
+    expect(wf).toContain("'{tip: $t[0], latest: $l[0], main: $m[0]}'");
+  });
+
+  // The two strings above stay true if `main` is fed dev's newest run (`--slurpfile m ".../latest.json"`), and the body
+  // would then report dev's run as main's. So pin the plumbing end to end: main's query writes main.json, and `m` reads
+  // main.json and nothing else.
+  it('writes the main-branch query to main.json, and `m` is slurped from main.json alone', () => {
+    const lines = wf.split('\n');
+    const at = lines.findIndex((l) => l.includes('ci.yml/runs?branch=main&event=push&per_page=1'));
+    expect(at, 'the main-branch query').toBeGreaterThanOrEqual(0);
+    // The query's whole command: its line and every continuation (a trailing backslash) after it.
+    let end = at;
+    while (lines[end].trimEnd().endsWith('\\')) end++;
+    const query = lines.slice(at, end + 1).join('\n');
+    // Every file the command writes (the query's own redirect and the "unknown" fallback's) is main.json.
+    expect(query.match(/> "\$RUNNER_TEMP\/[^"]*"/g)).toEqual(['> "$RUNNER_TEMP/main.json"', '> "$RUNNER_TEMP/main.json"']);
+    expect(query).not.toMatch(/(tip|latest)\.json/);
+    expect(wf).toContain('--slurpfile m "$RUNNER_TEMP/main.json"');
+    expect(wf.match(/--slurpfile m "[^"]*"/g)).toEqual(['--slurpfile m "$RUNNER_TEMP/main.json"']);
+    // And dev's two files are still dev's: t from tip.json, l from latest.json.
+    expect(wf).toContain('--slurpfile t "$RUNNER_TEMP/tip.json" --slurpfile l "$RUNNER_TEMP/latest.json"');
   });
 });
