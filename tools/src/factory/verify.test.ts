@@ -1,8 +1,9 @@
 // factory:verify (code factory design §3.1 S5). Fixtures are literals written by hand; the expected plans are written
 // out, never computed by the module under test. The last block reads the real matrix and checks every cmd is real.
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MATRIX_PATH, addedPaths, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem } from '../../factory/verify.mjs';
+import { MATRIX_PATH, addedPaths, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem, skillsFor } from '../../factory/verify.mjs';
 import type { Matrix } from '../../factory/verify.mjs';
 
 const real = JSON.parse(readFileSync(MATRIX_PATH, 'utf8')) as Matrix;
@@ -126,5 +127,56 @@ describe('the real matrix', () => {
     });
     expect(problems).toEqual([]);
     expect(Object.keys(real.gates).length).toBeGreaterThan(8);
+  });
+});
+
+describe('skillsFor (design §9.8: the domain skills on the line)', () => {
+  const m = {
+    gates: {},
+    rows: [],
+    skills: [
+      { glob: 'art/**', skills: ['rts-art-direction'] },
+      { glob: 'data/vfx/**', skills: ['explosion-physics'] },
+      { glob: 'data/formations/**', skills: ['infantry-movement', 'vehicle-movement'] },
+    ],
+  };
+
+  it('names each skill once, with its paths, sorted', () => {
+    expect(skillsFor(['art/meshes/x.glb', 'art/src/y.blend', 'data/vfx/blast.json', 'data/formations/wedge.json'], m)).toEqual([
+      { skill: 'explosion-physics', paths: ['data/vfx/blast.json'] },
+      { skill: 'infantry-movement', paths: ['data/formations/wedge.json'] },
+      { skill: 'rts-art-direction', paths: ['art/meshes/x.glb', 'art/src/y.blend'] },
+      { skill: 'vehicle-movement', paths: ['data/formations/wedge.json'] },
+    ]);
+  });
+
+  it('names none for a docs-only change, and copes with a matrix without skills', () => {
+    expect(skillsFor(['docs/x.md'], m)).toEqual([]);
+    expect(skillsFor(['art/x.glb'], { gates: {}, rows: [] })).toEqual([]);
+  });
+
+  it('refuses a skills row that names a skill which does not exist', () => {
+    const io = { rootScripts: [], toolsScripts: [], exists: (p: string) => p !== '.claude/skills/naval-warfare/SKILL.md' };
+    expect(matrixProblems({ gates: {}, rows: [], skills: [{ glob: 'x/**', skills: ['naval-warfare'] }] }, io)).toEqual([
+      'skills row x/** names unknown skill naval-warfare',
+    ]);
+  });
+});
+
+describe('the shipped matrix: the domain skills', () => {
+  const root = new URL('../../../', import.meta.url);
+  const matrix = JSON.parse(readFileSync(MATRIX_PATH, 'utf8')) as { skills: { glob: string; skills: string[] }[] };
+  const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const projectSkills = readdirSync(new URL('.claude/skills/', root), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+
+  it('every skills row matches at least one tracked file (a row that can never fire is vacuous)', () => {
+    const dead = matrix.skills.filter((row) => !tracked.some((f) => globMatch(row.glob, f))).map((row) => row.glob);
+    expect(dead).toEqual([]);
+  });
+
+  it('every project skill is reached by at least one row', () => {
+    expect(projectSkills.length).toBeGreaterThanOrEqual(5);
+    const reached = new Set(matrix.skills.flatMap((row) => row.skills));
+    expect(projectSkills.filter((s) => !reached.has(s))).toEqual([]);
   });
 });

@@ -16,3 +16,4 @@ export function matrixProblems(matrix: Matrix, io: MatrixIo): string[];
 export function releaseNoteProblem(paths: readonly string[], commitMessages: readonly string[], nextJsonChanged: boolean): string | null;
 export function falsificationProblem(addedPaths: readonly string[], commitMessages: readonly string[]): string | null;
 export function main(argv: string[]): number;
+export function skillsFor(paths: readonly string[], matrix: unknown): { skill: string; paths: string[] }[];

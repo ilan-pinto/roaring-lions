@@ -1143,6 +1143,32 @@ show the cost row rise.
 `levant-terrain`, `vehicle-movement`, `infantry-movement`). It works with the `vfx-artist`, the `graphics-engineer`
 and the `character-artist` in a crew (§9.3), and on the Mac for Blender and Metal look-dev.
 
+### 9.8 The domain skills on the line
+
+The five project skills in `.claude/skills/` carry the sourced real-world numbers the art, terrain, effects and
+movement work is judged against. Agents alone do not make them used, so they are wired into every station that
+touches that work:
+
+| Skill | Use it for | Where the line asks for it |
+|---|---|---|
+| `rts-art-direction` | any art, material, lighting or look question; matching a Blender or Meshy asset; Meshy prompts, de-lighting, export | `art/**`, unit rendering, the environment, the palette |
+| `levant-terrain` | how the ground and real Levant places look; soil, rock, vegetation, buildings, props, backdrops and their Meshy prompts | the terrain renderer, `data/maps/**`, backdrop tools, the palette |
+| `explosion-physics` | explosions, impacts and destruction; blast, crater, scorch, dust, debris, blast light, collapse, wrecks, damage | `data/vfx/**`, the VFX and blast code, presentation physics |
+| `infantry-movement` | how soldiers move and fight; gait, clips, postures, suppression, the rush, squad spacing; figures, rigs, clips | `tools/units/**`, infantry kit, formations, unit data |
+| `vehicle-movement` | how vehicles move; turning, pivoting, reversing, acceleration, running gear, pitch, settle, turret slew | track motion, formations, unit data |
+
+- **S1 intake:** the issue form asks which skills apply.
+- **S2 design:** a spec for that work cites the skill's numbers in its §B.
+- **S4 build:** the agent opens the skill before it writes numbers, a Meshy prompt or a clip (`blender-art`'s
+  job-to-skill table; `tech-artist`, `render-vfx`).
+- **S5 verify:** `pnpm factory:verify --plan` lists "domain skills to open first" from the `skills` rows of
+  `tools/factory/gate-matrix.json`. This is advisory: whether a skill was used cannot be checked mechanically, so it
+  names them, it does not gate.
+- **S6 review:** the PR template's "Domain skills consulted" section is where the reviewer and the `tech-artist`
+  check each number against its skill.
+- **The guards:** `tools/src/factory/agent-files.test.ts` (a named skill exists, the agent has the Skill tool, every
+  skill is reached) and `tools/src/factory/verify.test.ts` (every skills row matches real files, every skill has a row).
+
 ---
 
 ## 10. Roll-out: each phase is one PR into `dev`, and each is useful alone

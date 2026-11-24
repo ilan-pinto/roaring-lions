@@ -62,6 +62,17 @@ body:
     validations:
       required: true
   - type: checkboxes
+    id: skills
+    attributes:
+      label: Domain skills that apply
+      description: The builder opens each ticked skill BEFORE writing numbers, a Meshy prompt or a clip, and cites it in the PR (design §9.8).
+      options:
+        - label: "rts-art-direction: any art, material, lighting or look question; matching a Blender or Meshy asset; Meshy prompts, de-lighting, export"
+        - label: "levant-terrain: how the ground and real Levant places look; soil, rock, vegetation, buildings, props, backdrops and their Meshy prompts"
+        - label: "explosion-physics: explosions, impacts and destruction; blast, crater, scorch, dust, debris, blast light, collapse, wrecks and damage"
+        - label: "infantry-movement: how soldiers move and fight; gait, clips, postures, suppression, the rush, squad spacing; figures and rigs"
+        - label: "vehicle-movement: how vehicles move; turning, pivoting, reversing, acceleration, running gear, pitch, settle, turret slew"
+  - type: checkboxes
     id: budgets
     attributes:
       label: Hard budgets it may spend against

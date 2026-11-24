@@ -15,6 +15,12 @@ Closes GH-
 - [ ] `pnpm test:determinism` (any change under `packages/sim/`)
 - [ ] `pnpm validate:data` / `validate:ui` / `validate:meshes` where the paths call for them
 
+## Domain skills consulted
+
+<!-- For art, terrain, effects, destruction or movement work: the skill(s) opened and the numbers taken from them, e.g.
+"Namer 7.45 m per vehicle-movement", "120 mm mortar ~4.0 kg TNT per explosion-physics". `pnpm factory:verify --plan`
+lists the skills the changed paths call for. "None" if none apply. -->
+
 ## Falsification
 
 <!-- A new or changed check arrives with an input that makes it fail, constructed and run (CLAUDE.md). Name the

@@ -93,6 +93,25 @@ export function planGates(paths, matrix, exists = existsSync) {
   return [...byId.values()].sort((a, b) => a.cost - b.cost);
 }
 
+/**
+ * The domain skills (.claude/skills/) the changed paths call for, each with its paths, sorted by name. Advisory: whether
+ * a skill was USED cannot be checked mechanically, so factory:verify names them and the reviewer checks the citations
+ * (code factory design §9.8).
+ */
+export function skillsFor(paths, matrix) {
+  const out = new Map();
+  for (const row of matrix.skills ?? []) {
+    for (const path of paths) {
+      if (!globMatch(row.glob, path)) continue;
+      for (const skill of row.skills) {
+        if (!out.has(skill)) out.set(skill, []);
+        if (!out.get(skill).includes(path)) out.get(skill).push(path);
+      }
+    }
+  }
+  return [...out.entries()].map(([skill, ps]) => ({ skill, paths: ps })).sort((a, b) => a.skill.localeCompare(b.skill));
+}
+
 /** Every refusal and every dangling reference in the matrix, one line each. */
 export function matrixProblems(matrix, io) {
   const out = [];
@@ -109,6 +128,11 @@ export function matrixProblems(matrix, io) {
   }
   for (const row of matrix.rows) {
     for (const id of row.gates) if (!matrix.gates[id]) out.push(`row ${row.glob} names unknown gate ${id}`);
+  }
+  for (const row of matrix.skills ?? []) {
+    for (const skill of row.skills) {
+      if (!io.exists(`.claude/skills/${skill}/SKILL.md`)) out.push(`skills row ${row.glob} names unknown skill ${skill}`);
+    }
   }
   return out;
 }
@@ -158,6 +182,8 @@ export function main(argv) {
   ];
   console.log(`factory:verify: base ${base}, ${paths.length} changed paths, ${plan.length} gates`);
   for (const g of plan) console.log(`  [${String(g.cost).padStart(3)}] ${g.id} (${g.where}): ${g.cmd}  <- ${g.paths.length} path(s), e.g. ${g.paths[0]}`);
+  const skills = skillsFor(paths, matrix);
+  console.log(`  domain skills to open first: ${skills.length === 0 ? 'none' : skills.map((k) => `${k.skill} (${k.paths.length} path${k.paths.length === 1 ? '' : 's'})`).join(', ')}`);
   for (const [name, p] of problems) console.log(`  ${name}: ${p ?? 'ok'}`);
   const problemCount = problems.filter(([, p]) => p).length;
   if (argv.includes('--plan')) return problemCount > 0 ? 1 : 0;

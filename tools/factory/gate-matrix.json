@@ -1,32 +1,288 @@
 {
   "gates": {
-    "validate:ui": { "cmd": "pnpm validate:ui", "cost": 2, "where": "any" },
-    "workflow-tests": { "cmd": "npx vitest run tools/src/ci/job-timeouts.test.ts tools/src/ci/concurrency.test.ts", "cost": 4, "where": "any" },
-    "agent-files": { "cmd": "npx vitest run tools/src/factory/agent-files.test.ts", "cost": 4, "where": "any" },
-    "validate:data": { "cmd": "pnpm validate:data", "cost": 5, "where": "any" },
-    "lint": { "cmd": "pnpm lint", "cost": 10, "where": "any" },
-    "tests:colocated": { "cmd": "npx vitest run", "cost": 15, "where": "any", "colocated": true },
-    "typecheck": { "cmd": "pnpm typecheck", "cost": 40, "where": "any" },
-    "sim-tests": { "cmd": "npx vitest run packages/sim", "cost": 50, "where": "any" },
-    "determinism": { "cmd": "pnpm test:determinism", "cost": 60, "where": "any" },
-    "validate:meshes": { "cmd": "pnpm validate:meshes", "cost": 100, "where": "mac", "needs": "blender" },
-    "playtest": { "cmd": "pnpm playtest", "cost": 200, "where": "any" },
-    "balance": { "cmd": "pnpm balance", "cost": 300, "where": "any" }
+    "validate:ui": {
+      "cmd": "pnpm validate:ui",
+      "cost": 2,
+      "where": "any"
+    },
+    "workflow-tests": {
+      "cmd": "npx vitest run tools/src/ci/job-timeouts.test.ts tools/src/ci/concurrency.test.ts",
+      "cost": 4,
+      "where": "any"
+    },
+    "agent-files": {
+      "cmd": "npx vitest run tools/src/factory/agent-files.test.ts",
+      "cost": 4,
+      "where": "any"
+    },
+    "validate:data": {
+      "cmd": "pnpm validate:data",
+      "cost": 5,
+      "where": "any"
+    },
+    "lint": {
+      "cmd": "pnpm lint",
+      "cost": 10,
+      "where": "any"
+    },
+    "tests:colocated": {
+      "cmd": "npx vitest run",
+      "cost": 15,
+      "where": "any",
+      "colocated": true
+    },
+    "typecheck": {
+      "cmd": "pnpm typecheck",
+      "cost": 40,
+      "where": "any"
+    },
+    "sim-tests": {
+      "cmd": "npx vitest run packages/sim",
+      "cost": 50,
+      "where": "any"
+    },
+    "determinism": {
+      "cmd": "pnpm test:determinism",
+      "cost": 60,
+      "where": "any"
+    },
+    "validate:meshes": {
+      "cmd": "pnpm validate:meshes",
+      "cost": 100,
+      "where": "mac",
+      "needs": "blender"
+    },
+    "playtest": {
+      "cmd": "pnpm playtest",
+      "cost": 200,
+      "where": "any"
+    },
+    "balance": {
+      "cmd": "pnpm balance",
+      "cost": 300,
+      "where": "any"
+    }
   },
   "rows": [
-    { "glob": "**/*.ts", "gates": ["lint", "typecheck", "tests:colocated"], "why": "CLAUDE.md: pnpm lint, strict TypeScript, tests colocate as *.test.ts" },
-    { "glob": "**/*.mjs", "gates": ["lint", "typecheck", "tests:colocated"], "why": "same checks as a .ts file; eslint walks .mjs" },
-    { "glob": "packages/sim/**", "gates": ["sim-tests", "determinism"], "why": "CLAUDE.md: test:determinism must pass before any commit touching @lions/sim" },
-    { "glob": "data/**", "gates": ["validate:data"], "why": "CLAUDE.md: content is JSON validated against data/schemas" },
-    { "glob": "packages/app/src/ui/**", "gates": ["validate:ui"], "why": "CLAUDE.md: no colour literals and no bare chrome strings in UI source" },
-    { "glob": "packages/app/src/i18n/**", "gates": ["validate:ui"], "why": "CLAUDE.md: every chrome string goes through t()" },
-    { "glob": "data/missions/**", "gates": ["playtest"], "why": "CLAUDE.md: pnpm playtest proves a mission winnable" },
-    { "glob": "data/maps/**", "gates": ["playtest"], "why": "a map change can break a mission that plays on it" },
-    { "glob": "data/units/**", "gates": ["balance"], "why": "CLAUDE.md: a unit must pass pnpm balance" },
-    { "glob": "packages/sim/src/tuning.ts", "gates": ["balance"], "why": "CLAUDE.md: combat tuning lives in tuning.ts, judged by pnpm balance" },
-    { "glob": "art/meshes/**", "gates": ["validate:meshes"], "why": "CLAUDE.md: validate:meshes is the art gate (needs Blender)" },
-    { "glob": ".github/workflows/**", "gates": ["workflow-tests"], "why": "job timeouts and concurrency are pinned by tests" },
-    { "glob": ".claude/agents/**", "gates": ["agent-files"], "why": "the stale-agent check" },
-    { "glob": ".claude/skills/**", "gates": ["agent-files"], "why": "the stale-agent check names skills" }
+    {
+      "glob": "**/*.ts",
+      "gates": [
+        "lint",
+        "typecheck",
+        "tests:colocated"
+      ],
+      "why": "CLAUDE.md: pnpm lint, strict TypeScript, tests colocate as *.test.ts"
+    },
+    {
+      "glob": "**/*.mjs",
+      "gates": [
+        "lint",
+        "typecheck",
+        "tests:colocated"
+      ],
+      "why": "same checks as a .ts file; eslint walks .mjs"
+    },
+    {
+      "glob": "packages/sim/**",
+      "gates": [
+        "sim-tests",
+        "determinism"
+      ],
+      "why": "CLAUDE.md: test:determinism must pass before any commit touching @lions/sim"
+    },
+    {
+      "glob": "data/**",
+      "gates": [
+        "validate:data"
+      ],
+      "why": "CLAUDE.md: content is JSON validated against data/schemas"
+    },
+    {
+      "glob": "packages/app/src/ui/**",
+      "gates": [
+        "validate:ui"
+      ],
+      "why": "CLAUDE.md: no colour literals and no bare chrome strings in UI source"
+    },
+    {
+      "glob": "packages/app/src/i18n/**",
+      "gates": [
+        "validate:ui"
+      ],
+      "why": "CLAUDE.md: every chrome string goes through t()"
+    },
+    {
+      "glob": "data/missions/**",
+      "gates": [
+        "playtest"
+      ],
+      "why": "CLAUDE.md: pnpm playtest proves a mission winnable"
+    },
+    {
+      "glob": "data/maps/**",
+      "gates": [
+        "playtest"
+      ],
+      "why": "a map change can break a mission that plays on it"
+    },
+    {
+      "glob": "data/units/**",
+      "gates": [
+        "balance"
+      ],
+      "why": "CLAUDE.md: a unit must pass pnpm balance"
+    },
+    {
+      "glob": "packages/sim/src/tuning.ts",
+      "gates": [
+        "balance"
+      ],
+      "why": "CLAUDE.md: combat tuning lives in tuning.ts, judged by pnpm balance"
+    },
+    {
+      "glob": "art/meshes/**",
+      "gates": [
+        "validate:meshes"
+      ],
+      "why": "CLAUDE.md: validate:meshes is the art gate (needs Blender)"
+    },
+    {
+      "glob": ".github/workflows/**",
+      "gates": [
+        "workflow-tests"
+      ],
+      "why": "job timeouts and concurrency are pinned by tests"
+    },
+    {
+      "glob": ".claude/agents/**",
+      "gates": [
+        "agent-files"
+      ],
+      "why": "the stale-agent check"
+    },
+    {
+      "glob": ".claude/skills/**",
+      "gates": [
+        "agent-files"
+      ],
+      "why": "the stale-agent check names skills"
+    }
+  ],
+  "skills": [
+    {
+      "glob": "art/**",
+      "skills": [
+        "rts-art-direction"
+      ],
+      "why": "any asset, material, Meshy prompt or export: the matching checklist and PBR bands"
+    },
+    {
+      "glob": "packages/render/src/three/units/**",
+      "skills": [
+        "rts-art-direction"
+      ],
+      "why": "how units and their effects look and read at play zoom"
+    },
+    {
+      "glob": "packages/render/src/three/environment*.ts",
+      "skills": [
+        "rts-art-direction"
+      ],
+      "why": "sky environment, metal and roughness per class"
+    },
+    {
+      "glob": "data/palette.json",
+      "skills": [
+        "rts-art-direction",
+        "levant-terrain"
+      ],
+      "why": "every authored colour, terrain ramps included"
+    },
+    {
+      "glob": "packages/render/src/three/terrain/**",
+      "skills": [
+        "levant-terrain"
+      ],
+      "why": "how the ground, scatter and backdrop look"
+    },
+    {
+      "glob": "data/maps/**",
+      "skills": [
+        "levant-terrain"
+      ],
+      "why": "what a real Levant place looks like: ground, vegetation, buildings"
+    },
+    {
+      "glob": "tools/backdrop/**",
+      "skills": [
+        "levant-terrain"
+      ],
+      "why": "backdrop kits and their Meshy prompts"
+    },
+    {
+      "glob": "data/vfx/**",
+      "skills": [
+        "explosion-physics"
+      ],
+      "why": "emitter size and timing from the munitions calibration table"
+    },
+    {
+      "glob": "packages/render/src/vfx/**",
+      "skills": [
+        "explosion-physics"
+      ],
+      "why": "blasts, impacts, debris"
+    },
+    {
+      "glob": "packages/render/src/three/blast-*.ts",
+      "skills": [
+        "explosion-physics"
+      ],
+      "why": "blast spec, light and shake"
+    },
+    {
+      "glob": "packages/render/src/three/physics/**",
+      "skills": [
+        "explosion-physics"
+      ],
+      "why": "debris, collapse and wreck tumble (presentation only)"
+    },
+    {
+      "glob": "tools/units/**",
+      "skills": [
+        "infantry-movement"
+      ],
+      "why": "figures, rigs, clips and gait"
+    },
+    {
+      "glob": "packages/render/src/three/units/infantry-*.ts",
+      "skills": [
+        "infantry-movement"
+      ],
+      "why": "infantry kit and figures at runtime"
+    },
+    {
+      "glob": "packages/render/src/three/vehicle-tracks.ts",
+      "skills": [
+        "vehicle-movement"
+      ],
+      "why": "track and wheel motion"
+    },
+    {
+      "glob": "data/formations/**",
+      "skills": [
+        "infantry-movement",
+        "vehicle-movement"
+      ],
+      "why": "squad and vehicle formations and drills"
+    },
+    {
+      "glob": "data/units/**",
+      "skills": [
+        "infantry-movement",
+        "vehicle-movement"
+      ],
+      "why": "mobility: speed, acceleration, turning, postures"
+    }
   ]
 }
