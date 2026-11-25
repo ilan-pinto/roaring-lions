@@ -45,7 +45,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 14 | CI watchdog (§7.1) | **A scheduled GitHub Action (no tokens), never a cloud session.** It cancels after 20–30 min with no step finishing and re-runs failed jobs once. **Never on `main`**, whose run carries the release step | same |
 | 15 | Readability gate (§9.7) | **A trade always comes to the lead. The scorecard is report-only until its noise floors are measured**, per the repo's floors-from-measured-runs rule. *Re-anchored by the lead on 24 Nov: technical art's goal is realism and a wow effect; readability and the preset's cost budget are its guard rails, and the lead's wow review is its truth signal (§9.7)* | same |
 | 16 | Learning loop (§8.5) | **Post-mortems as issue comments, freely. A playbook line lands only by reviewed PR, with at most ~20 lines per station** | same |
-| 17 | Usage source (new) | **The PM reads usage each day (`get_usage` or by hand) and posts it to the board issue; scripts read that post.** The token metrics are built around a daily reading. The PM's plan page already records such readings by hand, so this formalises an existing habit | same |
+| 17 | Usage source (new) | **The PM reads usage each day (`get_usage` or by hand), PRIVATELY, and passes it to `tools/factory/pace.mjs`; the reading is never posted to the public board issue or written to the repo, and only the decision (`ok`, `no-new-opus`, `stop-all`) and the builder cap may be shared.** The repository and its issues are public, so the usage figure stays on the PM's private plan page, which already records such readings by hand. *Amended 25 Nov 2026: this replaces "posts it to the board issue; scripts read that post"; token metrics built on a posted reading wait for a private source* | same |
 | 18 | Unattended rights (new) | **Q1, Q2 and Q14 are one grant with one exclusion list. Before any of it is built, verify what the steward's GitHub credential can do, and require CI checks on `dev`'s branch protection**, so a steward bug cannot merge red | same |
 | 19 | Who runs technical art (new, 24 Nov) | **Split by hardware, one owner.** The `tech-artist` agent (Opus for judgement and review, Sonnet for scripts) runs on the cloud worker "RL cloud — probes", renamed "RL cloud — tech art and probes". It owns the hero-moment list, realism briefs, review of every R6 and frame-moving R2 change, the realism checks and the budget numbers. Hero-moment captures, look-dev and Blender run on the Mac station at its request, batched into the one Mac slot by the PM. Meshy still needs the lead's typed go. `render-vfx` and `blender-art` build, and do not judge their own output; `perf-analyst` owns the cost side of each trade. **The lead gives the wow verdict and rules on trades**; the producer owns the schedule and the Mac queue | — |
 
@@ -53,7 +53,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 
 | Step | What | Rulings |
 |---|---|---|
-| P0 | **Prerequisites**: verify the steward's credential; require checks on `dev`; the PM's daily usage post | Q17, Q18 |
+| P0 | **Prerequisites**: verify the steward's credential; require checks on `dev`; the PM's daily private usage reading, passed to `pace.mjs` | Q17, Q18 |
 | 1 | `factory:*` labels, issue form, PR template; the queue moves to labels | Q4 (F0) |
 | 2 | The event-driven steward with the fail-closed exclusion list, plus the heartbeat | Q2 (F2) |
 | 3 | Refresh the four stale agents; the agent-file check (with its falsification); add `backend-engineer`, `release-manager` and `tech-artist` on "RL cloud — tech art and probes" (Q19; its first output: the ranked hero-moment list and the first wow captures, batched on the Mac); `pnpm release:align` | Q11 (F10, part of F11 and F13) |
@@ -100,6 +100,8 @@ An issue whose key has left the plan is reported as `dropped` and left alone; th
 **Privacy.** The repository is public and the plan page is private. An issue carries "the PM's plan page" as its source
 with no link. An input containing `claude.ai`, an artifact path, a session id, a usage percentage or a token figure is
 refused, by `validatePlan` and again when the body is built. No issue, comment, file or log may carry any of them.
+The pacing governor follows the same rule: the PM passes the usage reading to `pace.mjs` privately, and only its decision
+and builder cap (`pace: ok; builders: 4`) may be posted to the board issue.
 
 #### Step 2: merge on green (lions-gatekeeper)
 
@@ -336,10 +338,14 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
   preferences. Everything that drives work moves to labels and issue comments (P9).
 - **WIP limits** per lane and per station: at most 1 slice in build per cloud worker, 3 Mac subagents, 1 Metal or
   Blender job, 1 bless in flight (that last one is already a protocol in HANDOVER §7).
-- **The pacing governor** (P7): one script, `tools/factory/pace.ts`. It reads the reset time (Wednesday 11:00Z) and
-  the usage so far, and prints `ahead`, `on pace` or `behind` against a straight line to the reset. The cloud keepalive
-  refuses to brief a new Opus task while the reading is `ahead` by more than N points (N is the lead's number,
-  default 5). This is arithmetic, not judgement, so it can run on a schedule.
+- **The pacing governor** (P7): one script, `tools/factory/pace.mjs`. It reads the reset time (Wednesday 11:00Z) and
+  the usage so far, which the PM passes privately as `--used` (never posted, never written to a file, never printed),
+  and prints ONLY the decision and the builder cap, for example `pace: no-new-opus; builders: 1`. The decision compares
+  the usage with a straight line to the reset: `stop-all` at 90% or more of the week, `no-new-opus` when usage is more
+  than 5 points ahead of that line (both the lead's numbers, Q5), otherwise `ok`. The builder cap (Q7: 4, auto-lowered)
+  is 4 when on or behind pace, 2 when ahead but under the Opus limit, 1 when Opus is held, 0 when stopped; the lowering
+  steps are a default the lead has not ruled on. The cloud keepalive refuses to brief a new Opus task on `no-new-opus`.
+  This is arithmetic, not judgement, so it can run on a schedule; only the decision may leave the PM's machine.
 - **Metrics** (§8) are written once a day to the factory dashboard and a pinned "factory board" issue, and the plan
   artifact reads from there.
 
