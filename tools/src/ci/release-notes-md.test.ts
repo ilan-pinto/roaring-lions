@@ -1,12 +1,12 @@
 // GH-1622: the release step's notes, on literal fixtures. The markdown body for `gh release create`, the version rewrite
 // of the released file, the fresh next.json, and the CLI's cut and render in a scratch directory.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { NOTHING, emptyNotes, escapeMd, releasedText, renderMarkdown } from '../../ci/release-notes-md.mjs';
+import { NOTHING, emptyNotes, escapeMd, releasedText, renderMarkdown, symlinkProblems } from '../../ci/release-notes-md.mjs';
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../ci/release-notes-md.mjs');
 
@@ -113,5 +113,43 @@ describe('the CLI', () => {
     expect(() => run('cut', '--version=0.135.2')).toThrow(/still there/);
     expect(() => run('cut', '--version=v0.135.2')).toThrow(/X\.Y\.Z/);
     expect(() => run('publish', '--version=0.135.2')).toThrow(/cut or render/);
+  });
+});
+
+describe('a symlink among the notes is refused, never followed or skipped', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'release-notes-link-'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const outside = path.join(root, 'outside.txt');
+  writeFileSync(outside, '{"units":["Secret entry."],"rules":[],"fixes":[]}\n');
+
+  it('names a symlinked fragment, next.json and a released file, and nothing for regular files', () => {
+    const dir = path.join(root, 'notes');
+    mkdirSync(path.join(dir, 'next.d'), { recursive: true });
+    writeFileSync(path.join(dir, 'next.json'), emptyNotes('next'));
+    writeFileSync(path.join(dir, 'next.d', 'GH-1.json'), '{"fixes":["A fix."]}\n');
+    expect(symlinkProblems(dir)).toEqual([]);
+    symlinkSync(outside, path.join(dir, 'next.d', 'GH-2.json'));
+    expect(symlinkProblems(dir)).toEqual([`${path.join(dir, 'next.d', 'GH-2.json')} is a symlink: release notes must be regular files`]);
+    rmSync(path.join(dir, 'next.json'));
+    symlinkSync(outside, path.join(dir, 'next.json'));
+    expect(symlinkProblems(dir)).toHaveLength(2);
+  });
+  it('the cut refuses it with the file named, and writes nothing', () => {
+    const dir = path.join(root, 'cut');
+    mkdirSync(path.join(dir, 'next.d'), { recursive: true });
+    writeFileSync(path.join(dir, 'v1.0.0.json'), '{ "version": "next", "units": [], "rules": [], "fixes": [] }\n');
+    symlinkSync(outside, path.join(dir, 'next.d', 'GH-3.json'));
+    expect(() => execFileSync('node', [SCRIPT, 'cut', '--version=1.0.0', `--dir=${dir}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).toThrow(/GH-3\.json is a symlink/);
+    expect(existsSync(path.join(dir, 'next.json'))).toBe(false);
+  });
+  it('a symlinked released v<X>.json is refused BEFORE anything is written through it', () => {
+    const dir = path.join(root, 'cut-released');
+    const target = path.join(root, 'released-target.json');
+    const before = '{ "version": "next", "units": ["Kept as is."], "rules": [], "fixes": [] }\n';
+    writeFileSync(target, before);
+    mkdirSync(dir, { recursive: true });
+    symlinkSync(target, path.join(dir, 'v1.0.0.json'));
+    expect(() => execFileSync('node', [SCRIPT, 'cut', '--version=1.0.0', `--dir=${dir}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).toThrow(/v1\.0\.0\.json is a symlink/);
+    expect(readFileSync(target, 'utf8')).toBe(before);
   });
 });

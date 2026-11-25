@@ -20,10 +20,12 @@
 // "C<zero-width space>loudflare" and "Dep<soft hyphen>loy" are read as the words they display as. KNOWN GAP: a
 // look-alike letter from another script (a Cyrillic "С" for the Latin "C") is not folded; there is no script check.
 //
-// And per file: the name is next.json (version "next") or v<X.Y.Z>.json (version "X.Y.Z"), and next.json exists.
+// And per file (Q8: a fragment under next.d/ is named GH-<issue>.json, with no version or "next", and its entries face the same gate): the name is next.json (version "next") or v<X.Y.Z>.json (version "X.Y.Z"), and next.json exists.
 //
 // Its own module, like tools/validate_arena_results.mjs: validate_data.mjs runs its whole sweep at import time, and
 // tools/src/validate_release_notes.test.ts imports these rules directly. Drafting guide: docs/agent-notes/release-notes.md.
+
+import { FRAGMENT_NAME } from './ci/release-notes-fold.mjs';
 
 /** The three sections, in the order the panel and the release show them. */
 export const SECTIONS = /** @type {const} */ (['units', 'rules', 'fixes']);
@@ -129,13 +131,20 @@ export function releaseNotesFailures(files) {
   }
   for (const { file, doc } of files) {
     const name = basename(file);
+    // Q8: a fragment lives under next.d/ and is named GH-<issue>.json; it has no version, or "next".
+    const fragment = /(^|[\\/])next\.d[\\/][^\\/]+$/.test(file);
     const released = RELEASED.exec(name);
-    if (name !== 'next.json' && !released) {
+    if (fragment) {
+      if (!FRAGMENT_NAME.test(name)) out.push(`${file}: a release-notes fragment must be named GH-<issue>.json`);
+    } else if (name !== 'next.json' && !released) {
       out.push(`${file}: the name must be next.json or v<X.Y.Z>.json`);
     }
     if (typeof doc !== 'object' || doc === null) continue;
     const rec = /** @type {Record<string, unknown>} */ (doc);
-    const want = name === 'next.json' ? 'next' : released ? released[1] : null;
+    const want = fragment ? null : name === 'next.json' ? 'next' : released ? released[1] : null;
+    if (fragment && rec.version !== undefined && rec.version !== 'next') {
+      out.push(`${file}: "version" is ${JSON.stringify(rec.version)}; a fragment has none, or "next"`);
+    }
     if (want !== null && rec.version !== want) {
       out.push(`${file}: "version" is ${JSON.stringify(rec.version)}, and this file's name says "${want}"`);
     }

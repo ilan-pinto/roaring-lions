@@ -97,6 +97,51 @@ describe('entryOf', () => {
     const merged = c('b1', 'Merge pull request #1600 from ilan-pinto/some-branch', ['p1', 'p2'], 'app: the PR title (GH-12)\n\nmore');
     expect(entryOf(merged)).toEqual({ pr: 1600, sha: 'b1', group: 'app', line: 'app: the PR title (GH-12) (PR 1600)' });
   });
+  it('lists a two-parent merge commit titled with its PR, like a squash commit (PR 1721)', () => {
+    const titled = c(
+      'd37927849aaaa',
+      'worker, app: server credits C5..C10, flags.credits closed, BRANCHES_OPEN false (GH-1680) (PR 1721)',
+      ['f74253056', 'a1b2c3d4e'],
+      'the merge body',
+    );
+    expect(entryOf(titled)).toEqual({
+      pr: 1721,
+      sha: 'd37927849',
+      group: 'worker',
+      line: 'worker, app: server credits C5..C10, flags.credits closed, BRANCHES_OPEN false (GH-1680) (PR 1721)',
+    });
+    expect(entryOf(c('m2', 'app: a titled merge in the hash spelling (#1722)', ['p1', 'p2']))).toEqual({
+      pr: 1722,
+      sha: 'm2',
+      group: 'app',
+      line: 'app: a titled merge in the hash spelling (PR 1722)',
+    });
+  });
+  it('skips a two-parent merge of a branch, and a two-parent subject with no trailing ref', () => {
+    expect(entryOf(c('m3', "Merge branch 'dev' into claude/some-branch", ['p1', 'p2']))).toBeNull();
+    expect(
+      entryOf(
+        c('f74253056aaaa', 'Merge C6 (PR 1725, carrying C7, C9 and C10) into the C5 branch: the one-time credits migrate (GH-1680)', [
+          'p1',
+          'p2',
+        ]),
+      ),
+    ).toBeNull();
+  });
+  it('skips a back-merge of main however it is titled (PR 1638, PR 1702, PR 1758)', () => {
+    expect(entryOf(c('9f02a0e84aaaa', 'Back-merge main into dev after v0.134.1 (PR 1638)', ['7a5434987', 'f38cdac30']))).toBeNull();
+    expect(entryOf(c('e326dea1daaaa', 'Back-merge main (v0.134.2) into dev (PR 1702)', ['4ea2c4769', 'f74227a3a']))).toBeNull();
+    expect(
+      entryOf(
+        c('d8f90926faaaa', 'Merge pull request #1758 from ilan-pinto/main', ['d37927849', 'fff9269e3'], 'a title that does not say so'),
+      ),
+    ).toBeNull();
+    expect(
+      entryOf(
+        c('m4', 'Merge pull request #1759 from ilan-pinto/claude/sync', ['p1', 'p2'], 'Back-merge main into dev after v0.135.0'),
+      ),
+    ).toBeNull();
+  });
   it('skips a back-merge of main and a release bump', () => {
     expect(entryOf(c('b2', "Merge branch 'main' into dev", ['p1', 'p2']))).toBeNull();
     expect(entryOf(c('b3', 'chore(release): v0.133.13 [skip ci]'))).toBeNull();
@@ -116,6 +161,14 @@ describe('entriesOf', () => {
     const dup = c('e1', 'art: the Combat Engineers again (#1537)');
     const out = entriesOf([dup, ...REAL]);
     expect(out.map((e) => e.pr)).toEqual([1537, 1468, 1497, 1498, 1541, 1544, 1547]);
+  });
+  it('lists a PR once when a titled merge and a default merge commit both carry it', () => {
+    const out = entriesOf([
+      c('t2', 'Merge pull request #1721 from ilan-pinto/c5', ['p1', 'p2'], 'worker: the PR title'),
+      c('t1', 'worker, app: server credits (GH-1680) (PR 1721)', ['p1', 'p2']),
+      c('t0', "Merge branch 'dev' into c5", ['p1', 'p2']),
+    ]);
+    expect(out).toEqual([{ pr: 1721, sha: 't1', group: 'worker', line: 'worker, app: server credits (GH-1680) (PR 1721)' }]);
   });
 });
 
@@ -238,6 +291,22 @@ describe('notesLine', () => {
     units: ['The Namer carrier joins the camp menu.'],
     rules: ['Smoke now blocks sight for 30 seconds.', 'Mortars can fire from inside a house.'],
     fixes: [],
+  });
+  it('counts the fold of next.json and next.d fragments, and says how many came from fragments (Q8)', () => {
+    const frags = [
+      { name: 'GH-10.json', raw: '{"units":[],"rules":["Ten."],"fixes":["Fix ten."]}' },
+      { name: 'GH-9.json', raw: '{"units":["Unit nine."],"rules":["Smoke now blocks sight for 30 seconds."],"fixes":[]}' },
+    ];
+    expect(notesLine(DRAFTED, [], false, frags)).toBe(
+      '**Release notes:** `data/release-notes/next.json` holds 2 new units, 3 rules and features, 1 fix ' +
+        '(3 of them from 2 fragments in `data/release-notes/next.d`). ' +
+        "The lead approves the wording in this PR's diff before merging.",
+    );
+    // fragments alone, next.json absent
+    expect(notesLine(null, [], false, [frags[0]])).toContain('holds 0 new units, 1 rule or feature, 1 fix (2 of them from 1 fragment');
+    // an empty next.json and no fragments is still "empty"; a bad fragment name is named
+    expect(notesLine(EMPTY, [], false, [])).toContain('is empty: draft it');
+    expect(notesLine(EMPTY, [], false, [{ name: 'x.json', raw: '{}' }])).toContain('"x.json" must be named GH-<issue>.json');
   });
   it('says a missing file must be created before promoting', () => {
     expect(notesLine(null)).toBe(

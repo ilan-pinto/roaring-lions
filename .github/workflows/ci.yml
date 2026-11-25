@@ -982,10 +982,13 @@ jobs:
           else
             echo "::warning title=No release notes::data/release-notes/next.json was missing; v${NEXT} ships with empty notes."
           fi
+          # Q8: the cut also folds data/release-notes/next.d/GH-*.json into v<NEXT>.json and deletes them.
           node tools/ci/release-notes-md.mjs cut --version="${NEXT}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json data/release-notes/next.json "data/release-notes/v${NEXT}.json"
+          # Q8: the cut folded and deleted any next.d fragments; stage those deletions (this path alone, not the tree).
+          if [ -d data/release-notes/next.d ]; then git add -A data/release-notes/next.d; fi
           # [skip ci] is what stops this push retriggering ci. Without
           # it the bump would trigger a run that finds no new commits since the
           # tag, cuts nothing, and still costs a full matrix.

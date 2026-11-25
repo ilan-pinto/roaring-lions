@@ -35,7 +35,8 @@
 // to launch a modified binary and which involves no certificate or Apple account). That build is for the developer's own
 // Mac, not for distribution. Windows and Intel macOS are refused: they need signing (spec, sections 6 and 9).
 //
-// Flags: --skip-build, --smoke, --no-tar, --report-commercial, --crash-reports, --smoke-crash. Output: dist-desktop/ at the repo root (macOS: `shipped/Roaring Lions-darwin-arm64/Roaring Lions.app`) (gitignored; eslint
+// Flags (flags.mjs): --skip-build, --smoke, --no-tar, --report-commercial, --crash-reports, --smoke-crash, written
+// `pnpm desktop:package --smoke` with no `--` (a leading `--` is ignored, GH-1751). Output: dist-desktop/ at the repo root (macOS: `shipped/Roaring Lions-darwin-arm64/Roaring Lions.app`) (gitignored; eslint
 // ignores dist-*/). Spec: docs/superpowers/specs/2026-11-17-desktop-wrapper-spike.md, section 9.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -54,6 +55,7 @@ import {
   readDemoConfig,
   requireCsp,
 } from './policy.mjs';
+import { KNOWN_FLAGS, USAGE, parseDesktopFlags } from './flags.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -64,14 +66,13 @@ const CACHE = path.join(OUT, 'cache');
 const EXECUTABLE = 'roaring-lions';
 const PRODUCT = 'Roaring Lions';
 
-const args = new Set(process.argv.slice(2));
-const known = new Set(['--skip-build', '--smoke', '--no-tar', '--report-commercial', '--crash-reports', '--smoke-crash']);
-for (const a of args) {
-  if (!known.has(a)) {
-    console.error(`[desktop] unknown flag ${a}; known: ${[...known].join(' ')}`);
-    process.exit(2);
-  }
+const parsed = parseDesktopFlags(process.argv.slice(2));
+if (!parsed.ok) {
+  console.error(`[desktop] unknown flag ${parsed.unknown}; known: ${KNOWN_FLAGS.join(' ')}`);
+  console.error(`[desktop] ${USAGE}`);
+  process.exit(2);
 }
+const args = parsed.flags;
 
 function fail(message) {
   console.error(`[desktop] ${message}`);

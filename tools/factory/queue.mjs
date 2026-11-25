@@ -1,0 +1,172 @@
+// The code factory's queue (docs/superpowers/specs/2026-11-24-code-factory-design.md, §0 ruling Q4 and S0).
+//
+// GitHub labels are the queue. `nextSlices` reads a list of issues and says what a worker may pull next, per lane.
+// READ ONLY: this module never writes to GitHub.
+//
+//   node tools/factory/queue.mjs [--lane=A] [--json]
+//
+// With GITHUB_TOKEN and GITHUB_REPOSITORY it reads the open issues labelled factory:ready-to-build and factory:building.
+// Node built-ins only (fetch is global in Node 22).
+
+import { fileURLToPath } from 'node:url';
+
+export const SKILLS = ['explosion-physics', 'infantry-movement', 'levant-terrain', 'rts-art-direction', 'vehicle-movement'];
+
+/** Agent routing by risk class (design §3.1). */
+export const ROUTING = {
+  R0: { agent: 'general-purpose', reviewer: null, note: null },
+  R1: { agent: 'general-purpose', reviewer: null, note: null },
+  R2: { agent: 'render-vfx', reviewer: 'tech-artist', note: null },
+  R3: { agent: 'mission-author, then playtest', reviewer: null, note: null },
+  R4: { agent: 'general-purpose', reviewer: 'sim-guard', note: 'needs sim-guard:approved before merge' },
+  R5: { agent: 'backend-engineer', reviewer: 'Opus security review', note: null },
+  R6: { agent: 'blender-art', reviewer: 'tech-artist', note: 'Mac station only' },
+  R7: { agent: 'general-purpose', reviewer: 'devops-engineer', note: null },
+};
+
+const BLOCKERS = ['factory:blocked', 'parked', 'factory:awaiting-ruling'];
+
+const labelsOf = (issue) => (issue.labels ?? []).map((l) => String(l));
+
+/** The risk class a label list names ("risk:R5-server" gives "R5"), or null. */
+export function riskOf(labels) {
+  for (const l of labels) {
+    const m = /^risk:(R[0-7])-/.exec(l);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** The first `docs/superpowers/plans/...` path in a body, or null. */
+export function planOf(body) {
+  const m = /docs\/superpowers\/plans\/[A-Za-z0-9._/-]+\.md/.exec(body ?? '');
+  return m ? m[0] : null;
+}
+
+/** The ticked domain skills (`- [x] <skill-name>` lines of the issue form), among the five names. */
+export function skillsOf(body) {
+  const found = [];
+  for (const line of String(body ?? '').split('\n')) {
+    const m = /^\s*-\s*\[[xX]\]\s*([a-z-]+)\b/.exec(line);
+    if (m && SKILLS.includes(m[1]) && !found.includes(m[1])) found.push(m[1]);
+  }
+  return found;
+}
+
+const PRIO_RANK = { p0: 0, p1: 1, p2: 2 };
+const prioOf = (labels) => {
+  for (const l of labels) {
+    const m = /^prio:(p[0-2])$/.exec(l);
+    if (m) return m[1];
+  }
+  return null;
+};
+
+/**
+ * @param {readonly {number: number, title: string, state: string, labels: string[], body?: string | null}[]} issues
+ * @param {{lane?: string}} [opts]
+ */
+export function nextSlices(issues, opts = {}) {
+  const holders = new Map(); // lock label -> issue number, from open factory:building issues
+  for (const issue of issues) {
+    const labels = labelsOf(issue);
+    if (issue.state !== 'open' || !labels.includes('factory:building')) continue;
+    for (const l of labels) if (l.startsWith('lock:') && !holders.has(l)) holders.set(l, issue.number);
+  }
+  const byLane = {};
+  const skipped = [];
+  const needsTriage = [];
+  const ready = [];
+  for (const issue of issues) {
+    const labels = labelsOf(issue);
+    if (issue.state !== 'open' || !labels.includes('factory:ready-to-build')) continue;
+    const blocker = BLOCKERS.find((b) => labels.includes(b));
+    if (blocker) {
+      skipped.push({ number: issue.number, reason: `carries ${blocker}` });
+      continue;
+    }
+    const risk = riskOf(labels);
+    if (!risk) {
+      needsTriage.push(issue.number);
+      continue;
+    }
+    const held = labels.filter((l) => l.startsWith('lock:')).find((l) => holders.has(l) && holders.get(l) !== issue.number);
+    if (held) {
+      skipped.push({ number: issue.number, reason: `${held} held by GH-${holders.get(held)}` });
+      continue;
+    }
+    const laneLabel = labels.find((l) => /^lane:[A-Z]$/.test(l));
+    const lane = laneLabel ? laneLabel.slice(5) : 'unassigned';
+    if (opts.lane && lane !== opts.lane) continue;
+    const prio = prioOf(labels);
+    const route = ROUTING[risk];
+    ready.push({
+      number: issue.number,
+      title: issue.title,
+      lane,
+      prio,
+      risk,
+      agent: route.agent,
+      reviewer: route.reviewer,
+      note: route.note,
+      plan: planOf(issue.body),
+      skills: skillsOf(issue.body),
+    });
+  }
+  ready.sort((a, b) => (a.prio ? PRIO_RANK[a.prio] : 3) - (b.prio ? PRIO_RANK[b.prio] : 3) || a.number - b.number);
+  for (const s of ready) (byLane[s.lane] ??= []).push(s);
+  skipped.sort((a, b) => a.number - b.number);
+  needsTriage.sort((a, b) => a - b);
+  return { byLane, skipped, needsTriage };
+}
+
+async function openIssues(repo, token, label) {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=100&page=${page}&labels=${encodeURIComponent(label)}`, {
+      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
+    });
+    if (!res.ok) throw new Error(`GET issues (${label}): HTTP ${res.status} ${await res.text()}`);
+    const batch = await res.json();
+    for (const i of batch) {
+      if (i.pull_request) continue;
+      all.push({ number: i.number, title: i.title, state: i.state, labels: i.labels.map((l) => (typeof l === 'string' ? l : l.name)), body: i.body ?? '' });
+    }
+    if (batch.length < 100) return all;
+  }
+}
+
+async function main(argv) {
+  const token = process.env.GITHUB_TOKEN;
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!token || !repo) {
+    console.log('queue: no token: nothing read');
+    return;
+  }
+  const lane = argv.find((a) => a.startsWith('--lane='))?.slice('--lane='.length);
+  const byNumber = new Map();
+  for (const label of ['factory:ready-to-build', 'factory:building']) {
+    for (const i of await openIssues(repo, token, label)) byNumber.set(i.number, i);
+  }
+  const result = nextSlices([...byNumber.values()], { lane });
+  if (argv.includes('--json')) {
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+  for (const [name, slices] of Object.entries(result.byLane).sort()) {
+    const s = slices[0];
+    console.log(
+      `lane ${name}: GH-${s.number} ${s.title} | prio ${s.prio ?? 'none'} | ${s.risk} | agent ${s.agent} | reviewer ${s.reviewer ?? 'none'}${s.note ? ` (${s.note})` : ''} | plan ${s.plan ?? 'none'} | skills ${s.skills.join(', ') || 'none'} (${slices.length} ready)`,
+    );
+  }
+  if (Object.keys(result.byLane).length === 0) console.log('queue: nothing ready.');
+  for (const s of result.skipped) console.log(`skipped GH-${s.number}: ${s.reason}`);
+  if (result.needsTriage.length) console.log(`needs triage: ${result.needsTriage.map((n) => `GH-${n}`).join(', ')}`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main(process.argv.slice(2)).catch((err) => {
+    console.error(`queue: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
+}

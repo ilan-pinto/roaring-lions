@@ -25,6 +25,8 @@
     "balance": "pnpm --filter @lions/tools balance",
     "store:threats": "pnpm --filter @lions/tools store:threats",
     "credit:bounds": "pnpm --filter @lions/tools credit:bounds",
+    "release:align": "node tools/ci/release-align.mjs",
+    "factory:verify": "node tools/factory/verify.mjs",
     "playtest": "pnpm --filter @lions/tools playtest",
     "fw:probes": "pnpm --filter @lions/tools fw:probes",
     "versus:probe": "pnpm --filter @lions/tools versus:probe",
@@ -34,6 +36,7 @@
     "formations:probe": "pnpm --filter @lions/tools formations:probe",
     "formations:playtest": "pnpm --filter @lions/tools formations:playtest",
     "spacing:census": "pnpm --filter @lions/tools spacing:census",
+    "readability": "pnpm --filter @lions/tools readability",
     "spacing:sheet": "pnpm --filter @lions/tools spacing:sheet",
     "vehicle-health:probe": "pnpm --filter @lions/tools vehicle-health:probe",
     "passive:probe": "pnpm --filter @lions/tools passive:probe",
@@ -110,9 +113,9 @@
     "jsdom": "~30.0.1",
     "miniflare": "5.20261006.1-alpha",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.72.2",
+    "typescript-eslint": "^8.73.0",
     "vite": "^8.3.8",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.1",
     "wrangler": "^4.149.0"
   }
 }
