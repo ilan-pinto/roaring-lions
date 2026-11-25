@@ -11,3 +11,4 @@ export function planTrain(name: string, prs: readonly TrainPr[], opts?: { protec
 export function assertInStack(step: TrainStep, extraProtected?: readonly string[]): void;
 export function describePlan(name: string, plan: TrainPlan): string;
 export const PROTECTED_BRANCHES: readonly string[];
+export function guardListOf(repoInfo: { default_branch?: unknown } | null | undefined): string[];

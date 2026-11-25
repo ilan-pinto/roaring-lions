@@ -580,6 +580,11 @@ builds. What makes them unsafe today is the **shared working tree** (P6) and **h
 | **Across lanes** | a slice (one issue, one PR) | an ephemeral cloud builder session per slice (`create_session` from `origin/dev`), or a lane worker | its own container and clone, so it cannot race on the git index | the pacing governor's WIP number, default 4 builders |
 | **Inside a slice** | a plan task in the current wave | sub-agents of the slice's builder (the Agent tool with `isolation: worktree`, or a `Workflow` fan-out when the lead has opted into one) | one git worktree per task | 3 on the Mac (today's rule), 4 in a cloud builder |
 
+The dispatcher exists (`tools/factory/dispatch.mjs`, step 10) and is **off by default**. `planDispatch` only plans: it
+picks up to the pace cap minus the open `factory:building` issues, round-robin across lanes, never two slices that share a
+`lock:*` (nor one whose lock a building issue holds), and R6 slices only on the Mac, one at a time. It starts nothing
+in either mode (no `child_process`, no session spawn); switching real builders on is the lead's decision.
+
 The slice's builder integrates its own tasks. It merges each task branch into the slice branch in wave order, runs
 `factory:verify` once on the result, and opens **one** PR. CI cost stays one run per slice, and the merge train (S7)
 then shares that run across slices.
