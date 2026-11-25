@@ -74,6 +74,11 @@ describe('checksVerdict', () => {
     expect(checksVerdict([...swap('visual', run('visual', 'failure')), run('gatekeeper')])).toEqual({ ok: false, reasons: ['visual failed.'] });
     expect(checksVerdict([...GREEN_RUNS, run('gatekeeper-foo', 'failure')]).reasons).toEqual(['gatekeeper-foo failed.']);
   });
+  it('refuses a head that carries only gatekeeper runs (skipping them must not make an empty set pass)', () => {
+    const v = checksVerdict([run('gatekeeper'), run('gatekeeper', null, 'in_progress')]);
+    expect(v.ok).toBe(false);
+    expect(v.reasons).toContain('gates is missing.');
+  });
   it('refuses zero check runs (an empty list must not pass)', () => {
     const v = checksVerdict([]);
     expect(v.ok).toBe(false);
