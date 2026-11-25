@@ -83,6 +83,7 @@ function makeOpts(extra: Partial<RendererOptions> = {}): RendererOptions {
 
 interface Private {
   sway: { time: { value: number } };
+  tunnelXray: { group: { visible: boolean }; beam: { visible: boolean } };
   invalidateGroundPhoto(): void;
 }
 const priv = (r: ThreeRenderer): Private => r as unknown as Private;
@@ -116,6 +117,48 @@ describe('the ground photograph is taken at one sway phase', () => {
     expect(new Set([...early, ...late])).toEqual(new Set([0]));
     // The live clock is the sim clock (tick 500 at alpha 1 = 25 s), not the pinned phase.
     expect(priv(r).sway.time.value).toBeCloseTo(25, 6);
+    r.dispose();
+  });
+});
+
+describe('the ground photograph never shows the tunnel x-ray (GH-1780)', () => {
+  // The x-ray (route strength, discovery sweep and flash, figures, and for 1.2 sim seconds after a first find a beam from the
+  // finder to the route) is a live reading of the sim clock, and a photograph retaken inside that window froze the beam into the
+  // minimap as a pale diagonal line. The photograph is taken with the whole group hidden, and puts it back as it was.
+  function xrayDuringPhoto(r: ThreeRenderer, sim: Sim): boolean[] {
+    const out: boolean[] = [];
+    r.snapshot();
+    r.frame(1, 0);
+    sim.tick();
+    priv(r).invalidateGroundPhoto();
+    (globalThis as { __onPhotoRender?: () => void }).__onPhotoRender = () => out.push(priv(r).tunnelXray.group.visible);
+    r.captureGroundAlbedo(64);
+    (globalThis as { __onPhotoRender?: () => void }).__onPhotoRender = undefined;
+    return out;
+  }
+
+  it('hides the group, with its beam live, for the render and restores it afterwards', () => {
+    const sim = new Sim({ seed: 1, width: 40, height: 24, capacity: 4 });
+    const r = new ThreeRenderer(sim, makeOpts());
+    r.setDecor(new Uint8Array(40 * 24));
+    priv(r).tunnelXray.beam.visible = true; // a beam showing the way it does for 1.2 sim seconds after a discovery
+    expect(priv(r).tunnelXray.group.visible).toBe(true);
+    const during = xrayDuringPhoto(r, sim);
+    // Anti-vacuity: a photograph really rendered.
+    expect(during.length).toBeGreaterThan(0);
+    expect(during).toEqual(during.map(() => false));
+    expect(priv(r).tunnelXray.group.visible).toBe(true);
+    r.dispose();
+  });
+
+  it('puts back a group that was already hidden, not a blanket true', () => {
+    const sim = new Sim({ seed: 1, width: 40, height: 24, capacity: 4 });
+    const r = new ThreeRenderer(sim, makeOpts());
+    r.setDecor(new Uint8Array(40 * 24));
+    priv(r).tunnelXray.group.visible = false;
+    const during = xrayDuringPhoto(r, sim);
+    expect(during.length).toBeGreaterThan(0);
+    expect(priv(r).tunnelXray.group.visible).toBe(false);
     r.dispose();
   });
 });

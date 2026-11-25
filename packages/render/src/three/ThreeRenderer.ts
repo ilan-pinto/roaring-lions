@@ -6158,6 +6158,11 @@ export class ThreeRenderer implements Renderer {
     // Its GROUP is hidden, so the pool's own per-mesh `visible` (its live window) is left alone.
     const debrisWasVisible = this.debris?.group.visible ?? false;
     const garrisonFloorsWereVisible = this.garrisonFloorGroup.visible;
+    // GH-1780: the tunnel x-ray is a live reading of the sim clock (the route's strength easing, the discovery sweep and flash, the
+    // vent's breathing collar, the figures, and for 1.2 sim seconds after a first find a BEAM from the finder to the route), and the
+    // minimap draws every identified route itself (`tunnelMarks`). A photograph retaken inside that window froze the beam into the
+    // minimap as a pale diagonal line (37 px on `vehicle` and `quiet`, identical in both), so the group is hidden for the photograph.
+    const tunnelXrayWasVisible = this.tunnelXray.group.visible;
     // The photograph is memoised and RETAKEN whenever something drops it (a late ground texture, a rebuild, a crown toggle), at whatever
     // sim time the scene was last framed at: two runs of one tick caught the foliage at two different sways, which is the minimap's
     // run-to-run noise on `relief`. A still map has no sway, so the photograph is taken at one canonical phase, whatever the clock says.
@@ -6171,6 +6176,7 @@ export class ThreeRenderer implements Renderer {
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = cutsWere;
       if (this.debris !== null) this.debris.group.visible = debrisWasVisible;
       this.garrisonFloorGroup.visible = garrisonFloorsWereVisible;
+      this.tunnelXray.group.visible = tunnelXrayWasVisible;
     };
     try {
       this.setDebugLayerVisible('units', false);
@@ -6179,6 +6185,7 @@ export class ThreeRenderer implements Renderer {
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = 0;
       if (this.debris !== null) this.debris.group.visible = false;
       this.garrisonFloorGroup.visible = false;
+      this.tunnelXray.group.visible = false;
       this.sway.time.value = GROUND_PHOTO_SWAY_S;
       this.fitShadowToMap();
     } catch (err) {
