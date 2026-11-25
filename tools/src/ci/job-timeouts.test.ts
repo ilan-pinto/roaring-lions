@@ -6,7 +6,7 @@
 //  - EVERY job in `.github/workflows/*.yml` declares an integer `timeout-minutes` between 1 and CEILING_MINUTES (nothing here needs
 //    the 6 h default, and the longest job we run is the 240 min nightly);
 //  - each `ci.yml` job is not sized below its measured worst case. The floors are LITERALS: the slowest of the last 20 completed
-//    `ci` runs on 19 Nov 2026 (gates 81, visual 93, visual-backends 44, visual-parity 35, memory 23, determinism 3, version 1,
+//    `ci` runs on 19 Nov 2026 (gates 81 before the 25 Nov split, then see SLICES below; visual 93, visual-backends 44, visual-parity 35, memory 23, determinism 3, version 1,
 //    changes under 1), scaled by FLOOR_MARGIN. A timeout under that would cut a healthy run.
 //
 // The parser is line based, like concurrency.test.ts: workflow files here are plain block YAML, and a job is a two-space key under
@@ -83,7 +83,15 @@ describe('every workflow job has a timeout', () => {
 describe('ci.yml jobs are not sized below their measured worst case', () => {
   // Slowest healthy run of the last 20 completed `ci` runs, minutes (19 Nov 2026). Literals, never read from the file under test.
   const SLOWEST: Record<string, number> = {
-    gates: 81,
+    // `gates` is the aggregate since the 25 Nov split (under 1 min of work). The slices' floors are the slowest slice
+    // of run 45558010457 (25 Nov), summed from its step durations: setup+pip+install ~3.5 min (3 without Python) plus the steps.
+    gates: 1,
+    'gates-static': 13, // lint 0.9 + typecheck 1.3 + audit/validators/encode check/validate:ui/build/bundle/twin ~7.3 + setup 3.5
+    'gates-test': 16, // pnpm test 40.8 / 4 shards ~10.2 + setup 3.5, ~2 for an uneven shard
+    'gates-meshes': 17, // validate:meshes 12.7 + Blender restore 0.2 + setup 3.5, ~0.6 spare
+    'gates-audio': 6, // ffmpeg 0.5 + validate:audio 1.2 + Playwright and audio:mix 0.6 + setup 3.5
+    'gates-sim': 13, // balance 3.1 + snapshot:witness 3.2 + perf:units and six validate_balance.py ~3 + setup 3.5
+    'gates-playtest': 29, // playtest 25.1 + setup ~3 (no Python)
     visual: 93,
     'visual-backends': 44,
     'visual-parity': 35,
@@ -93,7 +101,7 @@ describe('ci.yml jobs are not sized below their measured worst case', () => {
     version: 1,
   };
 
-  it('ci.yml has exactly the eight jobs the table knows', () => {
+  it('ci.yml has exactly the fourteen jobs the table knows', () => {
     const jobs = jobTimeouts(readFileSync(new URL('ci.yml', WORKFLOWS), 'utf8')).map((j) => j.job);
     expect([...jobs].sort()).toEqual(Object.keys(SLOWEST).sort());
   });

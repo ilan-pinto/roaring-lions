@@ -3,7 +3,7 @@
 // Every 20 minutes it looks at the runs of ci.yml and names three kinds of trouble: a run that is `stuck` (in progress, but no step has
 // finished for `noProgressMin` minutes), one `queued-too-long`, and one `runner-cancelled` (the run failed or was cancelled, no job failed
 // or timed out, and a job was cancelled: a lost runner, not a red test). It posts ONE comment per finding, on the run's pull request, else
-// on the board issue, else in the job summary. It never cancels and never re-runs anything, and it never acts on main (main's run carries
+// on that PR, else in the job summary and ci-watch.md (never an issue: no public board, lead 25 Nov). It never cancels and never re-runs anything, and it never acts on main (main's run carries
 // the release step). A run that a newer run of the same branch superseded is a normal concurrency cancel and is ignored.
 //
 //   node tools/factory/ci-watch.mjs            # dry run: print the findings, change nothing (the default without a token)
@@ -11,7 +11,7 @@
 //
 // Node built-ins only (fetch is global in Node 22), so the workflow needs no `pnpm install`.
 
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULTS = { noProgressMin: 25, queuedMin: 15 };
@@ -35,6 +35,9 @@ function newest(values) {
  * @param {{ noProgressMin?: number, queuedMin?: number, supersededByNewerRun?: boolean }} [opts]
  * @returns {{ kind: 'ignored' | 'healthy' | 'stuck' | 'queued-too-long' | 'runner-cancelled', detail: string }}
  */
+/** Jobs that only aggregate other jobs' results (ci.yml's `gates`). Pinned against ci.yml by ci-watch.test.ts. */
+export const AGGREGATE_JOBS = ['gates'];
+
 export function classifyRun(run, jobs, nowMs, opts = {}) {
   const noProgressMin = opts.noProgressMin ?? DEFAULTS.noProgressMin;
   const queuedMin = opts.queuedMin ?? DEFAULTS.queuedMin;
@@ -59,7 +62,11 @@ export function classifyRun(run, jobs, nowMs, opts = {}) {
     return { kind: 'healthy', detail: 'queued, within the limit' };
   }
   if (run.status === 'completed' && (run.conclusion === 'failure' || run.conclusion === 'cancelled')) {
-    const real = jobs.some((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out');
+    // An aggregate (`gates`) fails whenever a slice it needs did not succeed, a lost runner's cancel included, so its
+    // failure is never evidence of a red test: a red test is read from the slices (gates-*), never the aggregate. A
+    // cancel is a cancel wherever it is.
+    const slices = jobs.filter((j) => !AGGREGATE_JOBS.includes(j.name));
+    const real = slices.some((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out');
     const cancelled = jobs.filter((j) => j.conclusion === 'cancelled');
     if (!real && cancelled.length > 0) {
       return { kind: 'runner-cancelled', detail: `no job failed, but ${cancelled.length} was cancelled: ${cancelled.map((j) => `"${j.name}"`).join(', ')}` };
@@ -113,8 +120,8 @@ const WHAT = {
  * @param {{ run: any, jobs: any[], supersededByNewerRun?: boolean }[]} entries
  * @param {Record<string, string[]>} existingMarkersByTarget target key -> the markers (or whole comment bodies) already there
  * @param {number} nowMs
- * @param {{ boardIssue?: number | null, noProgressMin?: number, queuedMin?: number }} [opts]
- * @returns {{ target: { kind: 'pr' | 'issue' | 'summary', number?: number }, marker: string, body: string }[]}
+ * @param {{ noProgressMin?: number, queuedMin?: number }} [opts]
+ * @returns {{ target: { kind: 'pr' | 'summary', number?: number }, marker: string, body: string }[]}
  */
 export function planComments(entries, existingMarkersByTarget, nowMs, opts = {}) {
   const out = [];
@@ -122,7 +129,7 @@ export function planComments(entries, existingMarkersByTarget, nowMs, opts = {})
     const { kind, detail } = classifyRun(run, jobs, nowMs, { ...opts, supersededByNewerRun });
     if (kind === 'healthy' || kind === 'ignored') continue;
     const pr = run.pull_requests?.[0]?.number;
-    const target = pr ? { kind: 'pr', number: pr } : opts.boardIssue ? { kind: 'issue', number: opts.boardIssue } : { kind: 'summary' };
+    const target = pr ? { kind: 'pr', number: pr } : { kind: 'summary' };
     const marker = markerOf(run.id, kind);
     if ((existingMarkersByTarget[targetKey(target)] ?? []).some((m) => m.includes(marker))) continue;
     const body = [
@@ -170,7 +177,6 @@ async function main(argv) {
     return;
   }
   const nowMs = Date.now();
-  const boardIssue = Number.parseInt(process.env.FACTORY_BOARD_ISSUE ?? '', 10) || null;
   const since = new Date(nowMs - 24 * 3600_000).toISOString();
   const seen = new Map();
   for (const q of ['status=in_progress', 'status=queued', `status=completed&created=%3E%3D${encodeURIComponent(since)}`]) {
@@ -185,7 +191,7 @@ async function main(argv) {
     entries.push({ run, jobs, supersededByNewerRun });
   }
   // Markers already filed, per target, read only for targets that a finding could land on.
-  const opts = { boardIssue };
+  const opts = {};
   const existing = {};
   for (const c of planComments(entries, {}, nowMs, opts)) {
     const key = targetKey(c.target);
@@ -201,6 +207,12 @@ async function main(argv) {
   const summary = lines.join('\n');
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+  // every summary-target finding, in full, for the artifact the PM reads (the file is always written, so the upload has something)
+  const findings = plan.filter((c) => c.target.kind === 'summary').map((c) => c.body);
+  // Only in Actions (where the artifact step uploads it) or with --apply: a local dry run leaves no stray file behind.
+  if (process.env.GITHUB_ACTIONS === 'true' || apply) {
+    writeFileSync('ci-watch.md', findings.length ? `${findings.join('\n\n---\n\n')}\n` : `${summary}\n`);
+  }
   if (!apply) return;
   for (const c of plan) {
     if (c.target.kind === 'summary') continue;

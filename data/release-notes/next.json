@@ -2,8 +2,5 @@
   "version": "next",
   "units": [],
   "rules": [],
-  "fixes": [
-    "Town names on the campaign map stay beside their towns again, and no longer pile up or cross each other.",
-    "The minimap no longer shows a stray pale line from a tunnel discovery, and its grass no longer flickers between two looks."
-  ]
+  "fixes": ["The minimap no longer shows a stray pale line from a tunnel discovery, and its grass no longer flickers between two looks."]
 }

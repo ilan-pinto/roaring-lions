@@ -1,0 +1,6 @@
+{
+  "version": "0.135.1",
+  "units": [],
+  "rules": [],
+  "fixes": ["Town names on the campaign map stay beside their towns again, and no longer pile up or cross each other."]
+}
