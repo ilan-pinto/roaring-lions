@@ -36,6 +36,7 @@
     "formations:probe": "pnpm --filter @lions/tools formations:probe",
     "formations:playtest": "pnpm --filter @lions/tools formations:playtest",
     "spacing:census": "pnpm --filter @lions/tools spacing:census",
+    "readability": "pnpm --filter @lions/tools readability",
     "spacing:sheet": "pnpm --filter @lions/tools spacing:sheet",
     "vehicle-health:probe": "pnpm --filter @lions/tools vehicle-health:probe",
     "passive:probe": "pnpm --filter @lions/tools passive:probe",

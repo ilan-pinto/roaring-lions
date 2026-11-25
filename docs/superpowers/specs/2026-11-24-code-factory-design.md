@@ -109,8 +109,12 @@ The steward approves with the label `factory:approved` (GitHub forbids approving
 **after CI has finished and is fully green**: the gatekeeper cannot wait for CI, because `check_suite` and `workflow_run`
 trigger only from the default branch, and GitHub's auto-merge waits only for the `dev` ruleset's REQUIRED checks (`gates` and
 the three `determinism` legs), so a red `memory` or `visual` would still merge. So `.github/workflows/factory-gatekeeper.yml`
-runs on `pull_request_target` for PRs into `dev` (always the workflow as it is on `dev`: a PR cannot edit the gatekeeper to
-merge itself), and `tools/factory/gatekeeper.mjs` reads the live PR, its changed files and the check runs and commit statuses
+runs on `pull_request_target` for PRs into `dev`. That event runs the workflow file, and checks out the code, of the
+repository's DEFAULT branch, `main`, whatever the PR's base (GitHub's rule since November 2025; measured here when the first
+live label, on PR 1766 at 09:45Z on 25 Nov, started no run because `main` had no factory workflows yet). So a PR cannot edit
+the gatekeeper to merge itself, and **a gatekeeper change takes effect only after a promotion**: the same holds for every
+`schedule`, `check_suite` and `workflow_run` workflow (ci-watch, the weekly report, the steward heartbeat), while
+`factory-labels` runs on a push to `dev` and so runs `dev`'s copy. Then `tools/factory/gatekeeper.mjs` reads the live PR, its changed files and the check runs and commit statuses
 of its head sha. `checksVerdict` is ok only when there is at least one run, every run is `completed` with a conclusion of
 `success`, `skipped` or `neutral`, and `gates`, `memory`, `visual` and `determinism (ubuntu-latest)` are present and
 `success` (the macos and windows determinism legs must be present, and may be `skipped`). With an ok verdict and no
@@ -129,8 +133,9 @@ The approval and the sim-guard label count only when applied by someone in the `
 that limits who may approve but cannot separate the author from the approver. A merge happens only on the `labeled` event
 for `factory:approved`, at the sha that event carries, never on a later `synchronize` or a re-run.
 
-The app key is confined: `STEWARD_APP_PRIVATE_KEY` appears in exactly one job, which checks out the base branch only
-(`persist-credentials: false`, no `ref:`) and runs no `pnpm`, `npm` or `npx`; `gatekeeper-workflow.test.ts` pins this.
+The app key is confined: `STEWARD_APP_PRIVATE_KEY` appears in exactly one job, which checks out the default branch only
+(`ref: ${{ github.event.repository.default_branch }}`, written out rather than left to the event's default, and
+`persist-credentials: false`) and runs no `pnpm`, `npm` or `npx`; `gatekeeper-workflow.test.ts` pins this.
 
 Recommendation to the lead: also add `memory` to the `dev` ruleset's required checks, as a second lock behind the gatekeeper.
 
