@@ -1,0 +1,50 @@
+# The code factory's gatekeeper (docs/superpowers/specs/2026-11-24-code-factory-design.md, §0.1 step 2).
+#
+# When the steward labels a PR `factory:approved`, the GitHub App `lions-gatekeeper` squash-merges it NOW, but only if
+# its CI has finished and is fully green (every check run completed, gates, memory, visual and determinism present and
+# green). Otherwise it refuses and removes the label, and the steward labels again once CI is green: this workflow cannot
+# wait, because check_suite and workflow_run trigger only from main. tools/factory/gatekeeper.mjs holds the rules and
+# fails closed.
+#
+# pull_request_target on purpose: it runs THIS file as it is on the base branch (dev), so a PR cannot edit the
+# gatekeeper to merge itself. It checks out the BASE branch only (no `ref:`, no persisted credentials) and never the
+# PR's code: no install, no PR scripts. The app key is in the last step only, which runs just the gatekeeper script, and approvers come from FACTORY_APPROVERS. The writes use
+# the app's token, not GITHUB_TOKEN, so the merge is attributed to the app and CI on dev still runs.
+# Pinned by tools/src/factory/gatekeeper-workflow.test.ts.
+
+name: factory-gatekeeper
+
+on:
+  pull_request_target:
+    types: [labeled, unlabeled, synchronize, edited, ready_for_review, converted_to_draft]
+    branches: [dev]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+
+concurrency:
+  group: factory-gatekeeper-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  gatekeeper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Decide, and act as the app
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          STEWARD_APP_ID: ${{ vars.STEWARD_APP_ID }}
+          STEWARD_APP_PRIVATE_KEY: ${{ secrets.STEWARD_APP_PRIVATE_KEY }}
+          # Comma-separated logins that may apply factory:approved; empty means no one may (fail closed).
+          FACTORY_APPROVERS: ${{ vars.FACTORY_APPROVERS }}
+        run: node tools/factory/gatekeeper.mjs

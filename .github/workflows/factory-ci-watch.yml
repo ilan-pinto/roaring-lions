@@ -1,0 +1,41 @@
+# The code factory's CI watchdog, stage 1: COMMENT ONLY (design 2026-11-24-code-factory-design.md, Q14).
+#
+# Every 20 minutes `tools/factory/ci-watch.mjs --apply` reads the recent runs of ci.yml and comments, once per finding, on a run that is stuck
+# (no step finished for 25 minutes), queued too long (15), or lost its runner (cancelled job, no failed one). It never cancels or re-runs, and
+# it never acts on main. The comment goes on the run's pull request, else on the board issue (the repo variable FACTORY_BOARD_ISSUE, which may
+# be empty: then the finding is only in this job's summary). The step is continue-on-error, so the watchdog itself never goes red.
+#
+# No `pnpm install`: the tool imports only node built-ins.
+
+name: factory-ci-watch
+
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: factory-ci-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Watch the CI runs (comment only)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_BOARD_ISSUE: ${{ vars.FACTORY_BOARD_ISSUE }}
+        run: node tools/factory/ci-watch.mjs --apply

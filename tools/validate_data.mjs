@@ -69,6 +69,7 @@ import { formationFailures } from './validate_formations.mjs';
 import { upgradeTierFailures, validateBranches } from './validate_branches.mjs';
 import { chatFilterFailures } from './validate_chat_filters.mjs';
 import { releaseNotesFailures } from './validate_release_notes.mjs';
+import { symlinkProblems } from './ci/release-notes-md.mjs';
 import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
@@ -1586,6 +1587,8 @@ const garrisonableSymbols = new Set(
 {
   const notesFiles = jsonFilesIn(join(ROOT, 'data/release-notes')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
   failures.push(...releaseNotesFailures(notesFiles));
+  // A Dirent listing skips a symlink without a word, so refuse one by name (next.json and everything in next.d).
+  failures.push(...symlinkProblems(join(ROOT, 'data/release-notes')).map((m) => `release-notes: ${m}`));
 }
 
 // --- the synchronous content manifest (B6-6) ----------------------------------

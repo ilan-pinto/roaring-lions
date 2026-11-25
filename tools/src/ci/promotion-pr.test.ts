@@ -292,6 +292,22 @@ describe('notesLine', () => {
     rules: ['Smoke now blocks sight for 30 seconds.', 'Mortars can fire from inside a house.'],
     fixes: [],
   });
+  it('counts the fold of next.json and next.d fragments, and says how many came from fragments (Q8)', () => {
+    const frags = [
+      { name: 'GH-10.json', raw: '{"units":[],"rules":["Ten."],"fixes":["Fix ten."]}' },
+      { name: 'GH-9.json', raw: '{"units":["Unit nine."],"rules":["Smoke now blocks sight for 30 seconds."],"fixes":[]}' },
+    ];
+    expect(notesLine(DRAFTED, [], false, frags)).toBe(
+      '**Release notes:** `data/release-notes/next.json` holds 2 new units, 3 rules and features, 1 fix ' +
+        '(3 of them from 2 fragments in `data/release-notes/next.d`). ' +
+        "The lead approves the wording in this PR's diff before merging.",
+    );
+    // fragments alone, next.json absent
+    expect(notesLine(null, [], false, [frags[0]])).toContain('holds 0 new units, 1 rule or feature, 1 fix (2 of them from 1 fragment');
+    // an empty next.json and no fragments is still "empty"; a bad fragment name is named
+    expect(notesLine(EMPTY, [], false, [])).toContain('is empty: draft it');
+    expect(notesLine(EMPTY, [], false, [{ name: 'x.json', raw: '{}' }])).toContain('"x.json" must be named GH-<issue>.json');
+  });
   it('says a missing file must be created before promoting', () => {
     expect(notesLine(null)).toBe(
       '**Release notes:** `data/release-notes/next.json` does not exist on `dev`: create and draft it before promoting ' +

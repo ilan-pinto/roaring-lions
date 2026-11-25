@@ -1,0 +1,25 @@
+// Type declaration for queue.mjs (same arrangement as labels.d.mts).
+export interface QueueIssue { number: number; title: string; state: string; labels: string[]; body?: string | null }
+export interface Slice {
+  number: number;
+  title: string;
+  lane: string;
+  prio: string | null;
+  risk: string;
+  agent: string;
+  reviewer: string | null;
+  note: string | null;
+  plan: string | null;
+  skills: string[];
+}
+export interface QueueResult {
+  byLane: Record<string, Slice[]>;
+  skipped: { number: number; reason: string }[];
+  needsTriage: number[];
+}
+export const SKILLS: readonly string[];
+export const ROUTING: Record<string, { agent: string; reviewer: string | null; note: string | null }>;
+export function riskOf(labels: readonly string[]): string | null;
+export function planOf(body: string | null | undefined): string | null;
+export function skillsOf(body: string | null | undefined): string[];
+export function nextSlices(issues: readonly QueueIssue[], opts?: { lane?: string }): QueueResult;
