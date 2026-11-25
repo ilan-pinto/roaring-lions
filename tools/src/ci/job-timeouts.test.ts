@@ -96,7 +96,7 @@ describe('ci.yml jobs are not sized below their measured worst case', () => {
     // (63 min: golden-baseline 19.2, ui:routes 21.5, ui:shots 19, net:engines 1.5) scaled by 93/63 to the slowest healthy run, plus setup.
     visual: 1,
     'visual-scenes': 17, // golden-baseline 19.2 x 1.48 / 2 shards ~14.2 + gate start-up and screens ~1 + setup ~1.5
-    'visual-engines': 5, // net:engines 1.5 x 1.48 ~2.2 + three browsers ~0.6 + setup ~1.5
+    'visual-engines': 9, // MEASURED 8.6 on its first run (45665337206): the 5 estimated from the one-job run was low (three-browser install and xvfb)
     'visual-routes': 34, // ui:routes 21.5 x 1.48 ~31.8 + setup ~1.5: the visual critical path
     'visual-shots': 31, // ui:shots 19 x 1.48 ~28.1 + index and uploads ~1 + setup ~1.5 (report only)
     'visual-backends': 44,
