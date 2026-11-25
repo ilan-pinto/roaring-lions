@@ -129,16 +129,17 @@ describe('planComments', () => {
     expect(plan[0]?.body).toContain('only comments; it never cancels or re-runs (Q14)');
   });
 
-  it('gives a runner-cancelled run exactly one comment, on the board issue when it has no pull request', () => {
-    const plan = planComments([entry(cancelledRun, cancelledJobs)], {}, NOW, { boardIssue: 55 });
+  it('targets a run with no pull request at the summary, and never at an issue', () => {
+    const plan = planComments([entry(cancelledRun, cancelledJobs)], {}, NOW);
     expect(plan).toHaveLength(1);
-    expect(plan[0]?.target).toEqual({ kind: 'issue', number: 55 });
+    expect(plan[0]?.target).toEqual({ kind: 'summary' });
     expect(plan[0]?.marker).toBe('<!-- factory-ci-watch:run=202:kind=runner-cancelled -->');
   });
 
-  it('falls back to the summary with no pull request and no board issue', () => {
-    const plan = planComments([entry(cancelledRun, cancelledJobs)], {}, NOW);
-    expect(plan.map((c) => c.target)).toEqual([{ kind: 'summary' }]);
+  it('never targets an issue, whatever options it is handed', () => {
+    const plan = planComments([entry(cancelledRun, cancelledJobs), entry(stuckRun, stuckJobs)], {}, NOW, { boardIssue: 55 } as never);
+    expect(plan.map((c) => c.target.kind).filter((k) => k !== 'pr' && k !== 'summary')).toEqual([]);
+    expect(plan.map((c) => c.target.kind)).toEqual(['summary', 'pr']);
   });
 
   it('gives a healthy run, a main run and a superseded run no comment', () => {
@@ -160,7 +161,6 @@ describe('planComments', () => {
 
   it('keys targets', () => {
     expect(targetKey({ kind: 'pr', number: 7 })).toBe('pr:7');
-    expect(targetKey({ kind: 'issue', number: 55 })).toBe('issue:55');
     expect(targetKey({ kind: 'summary' })).toBe('summary');
   });
 });
