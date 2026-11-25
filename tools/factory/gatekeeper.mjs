@@ -332,7 +332,7 @@ async function main() {
     } catch { who.simGuardBy = null; /* unreadable: refuse */ }
   }
   // Check runs of the labelled sha (the payload's head sha; decide refuses unless the live head equals it). This run's
-  // own check sits on the base branch's commit under pull_request_target, so it is never in this list. Fail closed.
+  // own check sits on the default branch's commit under pull_request_target, so it is never in this list. Fail closed.
   const runs = event.sha ? await checkRunsOf(repo, event.sha, GITHUB_TOKEN) : [];
   const d = decide(event, pr, files, checksVerdict(runs, touchesSim(files)), who);
   console.log(`PR ${number}: ${d.action}${d.unlabel ? ' + unlabel' : ''}: ${d.reasons.join(' ')}`);
