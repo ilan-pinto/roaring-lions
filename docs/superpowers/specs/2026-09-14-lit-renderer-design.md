@@ -7,7 +7,7 @@ differently from what it specifies, each for a measured reason, and one of
 its acceptance clauses was falsified rather than met.
 **Date:** 2026-09-14 (sun ruling 2026-09-15 — deviation 3)
 **Branch:** `worktree-art-uplift` (from `main` @ `8db0215`, v0.61.0)
-**Report:** https://claude.ai/code/artifact/26a809d0-5d74-4fd4-abf6-7aa9d3e669ae
+**Report:** the lead's plan page (private)
 (the sweep this spec answers: nine captures, the diagnosis, the five-phase plan)
 
 ---
