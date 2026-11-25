@@ -6167,8 +6167,14 @@ export class ThreeRenderer implements Renderer {
     // sim time the scene was last framed at: two runs of one tick caught the foliage at two different sways, which is the minimap's
     // run-to-run noise on `relief`. A still map has no sway, so the photograph is taken at one canonical phase, whatever the clock says.
     const swayWas = this.sway.time.value;
+    // GH-1780: the same memo is bent by the vehicles' disturbance of the grass and bushes (`disturbU`, GH-984 N2): the capsule arrays
+    // are rewritten every frame from where the hulls and the helicopters' wash were at the last frame, so a photograph retaken at a
+    // different last-framed tick had the blades laid over around different units. The disturbance amplitude is the multiplier the
+    // `disturb` debug layer already owns; it is 0 for the render, so the photograph is the foliage at rest.
+    const disturbAmpWas = this.disturbU.amp.value;
     const restore = (): void => {
       this.sway.time.value = swayWas;
+      this.disturbU.amp.value = disturbAmpWas;
       this.setDebugLayerVisible('overlays', overlaysWereVisible);
       overlayObjects.forEach((o, k) => (o.visible = overlayObjectsWere[k] ?? o.visible));
       this.setDebugLayerVisible('units', unitsWereVisible);
@@ -6187,6 +6193,7 @@ export class ThreeRenderer implements Renderer {
       this.garrisonFloorGroup.visible = false;
       this.tunnelXray.group.visible = false;
       this.sway.time.value = GROUND_PHOTO_SWAY_S;
+      this.disturbU.amp.value = 0;
       this.fitShadowToMap();
     } catch (err) {
       restore();

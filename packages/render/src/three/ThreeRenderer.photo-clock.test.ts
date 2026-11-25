@@ -83,6 +83,7 @@ function makeOpts(extra: Partial<RendererOptions> = {}): RendererOptions {
 
 interface Private {
   sway: { time: { value: number } };
+  disturbU: { amp: { value: number } };
   tunnelXray: { group: { visible: boolean }; beam: { visible: boolean } };
   invalidateGroundPhoto(): void;
 }
@@ -159,6 +160,43 @@ describe('the ground photograph never shows the tunnel x-ray (GH-1780)', () => {
     const during = xrayDuringPhoto(r, sim);
     expect(during.length).toBeGreaterThan(0);
     expect(priv(r).tunnelXray.group.visible).toBe(false);
+    r.dispose();
+  });
+});
+
+describe('the ground photograph is taken with the foliage at rest (GH-1780)', () => {
+  function ampDuringPhoto(r: ThreeRenderer, sim: Sim): number[] {
+    const out: number[] = [];
+    r.snapshot();
+    r.frame(1, 0);
+    sim.tick();
+    priv(r).invalidateGroundPhoto();
+    (globalThis as { __onPhotoRender?: () => void }).__onPhotoRender = () => out.push(priv(r).disturbU.amp.value);
+    r.captureGroundAlbedo(64);
+    (globalThis as { __onPhotoRender?: () => void }).__onPhotoRender = undefined;
+    return out;
+  }
+
+  it('reads the disturbance amplitude as 0 for the render and puts it back', () => {
+    const sim = new Sim({ seed: 1, width: 40, height: 24, capacity: 4 });
+    const r = new ThreeRenderer(sim, makeOpts());
+    r.setDecor(new Uint8Array(40 * 24));
+    expect(priv(r).disturbU.amp.value).toBe(1); // the shipped amplitude, so the 0 below is the pin and not a default
+    const during = ampDuringPhoto(r, sim);
+    expect(during.length).toBeGreaterThan(0); // a photograph really rendered
+    expect(during).toEqual(during.map(() => 0));
+    expect(priv(r).disturbU.amp.value).toBe(1);
+    r.dispose();
+  });
+
+  it('puts back an amplitude the disturb debug layer had set, not a blanket 1', () => {
+    const sim = new Sim({ seed: 1, width: 40, height: 24, capacity: 4 });
+    const r = new ThreeRenderer(sim, makeOpts());
+    r.setDecor(new Uint8Array(40 * 24));
+    priv(r).disturbU.amp.value = 0.5;
+    const during = ampDuringPhoto(r, sim);
+    expect(during.length).toBeGreaterThan(0);
+    expect(priv(r).disturbU.amp.value).toBe(0.5);
     r.dispose();
   });
 });
