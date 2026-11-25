@@ -2,8 +2,8 @@
 #
 # Every 20 minutes `tools/factory/ci-watch.mjs --apply` reads the recent runs of ci.yml and comments, once per finding, on a run that is stuck
 # (no step finished for 25 minutes), queued too long (15), or lost its runner (cancelled job, no failed one). It never cancels or re-runs, and
-# it never acts on main. The comment goes on the run's pull request, else on the board issue (the repo variable FACTORY_BOARD_ISSUE, which may
-# be empty: then the finding is only in this job's summary). The step is continue-on-error, so the watchdog itself never goes red.
+# it never acts on main. The comment goes on the run's pull request; a finding with no PR goes to this job's summary and the ci-watch.md
+# artifact (7 days), never to an issue (lead, 25 Nov: no public board). The PM reads those into the private plan page. The step is continue-on-error, so the watchdog itself never goes red.
 #
 # No `pnpm install`: the tool imports only node built-ins.
 
@@ -37,5 +37,12 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          FACTORY_BOARD_ISSUE: ${{ vars.FACTORY_BOARD_ISSUE }}
         run: node tools/factory/ci-watch.mjs --apply
+      - name: Upload the findings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-ci-watch
+          path: ci-watch.md
+          if-no-files-found: ignore
+          retention-days: 7

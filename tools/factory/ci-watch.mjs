@@ -3,7 +3,7 @@
 // Every 20 minutes it looks at the runs of ci.yml and names three kinds of trouble: a run that is `stuck` (in progress, but no step has
 // finished for `noProgressMin` minutes), one `queued-too-long`, and one `runner-cancelled` (the run failed or was cancelled, no job failed
 // or timed out, and a job was cancelled: a lost runner, not a red test). It posts ONE comment per finding, on the run's pull request, else
-// on the board issue, else in the job summary. It never cancels and never re-runs anything, and it never acts on main (main's run carries
+// on that PR, else in the job summary and ci-watch.md (never an issue: no public board, lead 25 Nov). It never cancels and never re-runs anything, and it never acts on main (main's run carries
 // the release step). A run that a newer run of the same branch superseded is a normal concurrency cancel and is ignored.
 //
 //   node tools/factory/ci-watch.mjs            # dry run: print the findings, change nothing (the default without a token)
@@ -11,7 +11,7 @@
 //
 // Node built-ins only (fetch is global in Node 22), so the workflow needs no `pnpm install`.
 
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULTS = { noProgressMin: 25, queuedMin: 15 };
@@ -113,8 +113,8 @@ const WHAT = {
  * @param {{ run: any, jobs: any[], supersededByNewerRun?: boolean }[]} entries
  * @param {Record<string, string[]>} existingMarkersByTarget target key -> the markers (or whole comment bodies) already there
  * @param {number} nowMs
- * @param {{ boardIssue?: number | null, noProgressMin?: number, queuedMin?: number }} [opts]
- * @returns {{ target: { kind: 'pr' | 'issue' | 'summary', number?: number }, marker: string, body: string }[]}
+ * @param {{ noProgressMin?: number, queuedMin?: number }} [opts]
+ * @returns {{ target: { kind: 'pr' | 'summary', number?: number }, marker: string, body: string }[]}
  */
 export function planComments(entries, existingMarkersByTarget, nowMs, opts = {}) {
   const out = [];
@@ -122,7 +122,7 @@ export function planComments(entries, existingMarkersByTarget, nowMs, opts = {})
     const { kind, detail } = classifyRun(run, jobs, nowMs, { ...opts, supersededByNewerRun });
     if (kind === 'healthy' || kind === 'ignored') continue;
     const pr = run.pull_requests?.[0]?.number;
-    const target = pr ? { kind: 'pr', number: pr } : opts.boardIssue ? { kind: 'issue', number: opts.boardIssue } : { kind: 'summary' };
+    const target = pr ? { kind: 'pr', number: pr } : { kind: 'summary' };
     const marker = markerOf(run.id, kind);
     if ((existingMarkersByTarget[targetKey(target)] ?? []).some((m) => m.includes(marker))) continue;
     const body = [
@@ -170,7 +170,6 @@ async function main(argv) {
     return;
   }
   const nowMs = Date.now();
-  const boardIssue = Number.parseInt(process.env.FACTORY_BOARD_ISSUE ?? '', 10) || null;
   const since = new Date(nowMs - 24 * 3600_000).toISOString();
   const seen = new Map();
   for (const q of ['status=in_progress', 'status=queued', `status=completed&created=%3E%3D${encodeURIComponent(since)}`]) {
@@ -185,7 +184,7 @@ async function main(argv) {
     entries.push({ run, jobs, supersededByNewerRun });
   }
   // Markers already filed, per target, read only for targets that a finding could land on.
-  const opts = { boardIssue };
+  const opts = {};
   const existing = {};
   for (const c of planComments(entries, {}, nowMs, opts)) {
     const key = targetKey(c.target);
@@ -201,6 +200,9 @@ async function main(argv) {
   const summary = lines.join('\n');
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+  // every summary-target finding, in full, for the artifact the PM reads (the file is always written, so the upload has something)
+  const findings = plan.filter((c) => c.target.kind === 'summary').map((c) => c.body);
+  writeFileSync('ci-watch.md', findings.length ? `${findings.join('\n\n---\n\n')}\n` : `${summary}\n`);
   if (!apply) return;
   for (const c of plan) {
     if (c.target.kind === 'summary') continue;

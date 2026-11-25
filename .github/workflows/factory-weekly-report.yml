@@ -1,9 +1,9 @@
 # The code factory's weekly CI report (design 2026-11-24-code-factory-design.md): green-to-merge p90, CI hours per merged PR, open lead items,
 # the main red share and stuck runs, over the last 7 days. REPORT ONLY.
 #
-# Wednesday 12:17 UTC, after the 11:00Z usage reset. The report goes to the board issue (the repo variable FACTORY_BOARD_ISSUE) and always to
-# this job's summary; with the variable empty it is the summary only. The main red share is NOT re-implemented: tools/src/ci/main-red-share.ts
-# runs as its own step (it needs `pnpm install`) and its one line is passed in. Both that step and the post are continue-on-error, so a bad
+# Wednesday 12:17 UTC, after the 11:00Z usage reset. The report goes to this job's summary and to a downloadable artifact (report.md, 7 days); there is no
+# public board issue (lead, 25 Nov), the PM reads it into the private plan page. The main red share is NOT re-implemented: tools/src/ci/main-red-share.ts
+# runs as its own step (it needs `pnpm install`) and its one line is passed in. That step is continue-on-error, so a bad
 # week can never put this job red.
 
 name: factory-weekly-report
@@ -16,7 +16,6 @@ on:
 permissions:
   actions: read
   contents: read
-  issues: write
   pull-requests: read
 
 concurrency:
@@ -27,8 +26,6 @@ jobs:
   report:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      FACTORY_BOARD_ISSUE: ${{ vars.FACTORY_BOARD_ISSUE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -49,9 +46,11 @@ jobs:
         run: |
           node tools/factory/weekly-report.mjs --days=7 --main-red-line="$(cat main-red-line.txt 2>/dev/null || true)" > report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Post to the board issue
-        if: ${{ env.FACTORY_BOARD_ISSUE != '' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh issue comment "$FACTORY_BOARD_ISSUE" --repo "$GITHUB_REPOSITORY" --body-file report.md
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-weekly-report
+          path: report.md
+          if-no-files-found: ignore
+          retention-days: 7
