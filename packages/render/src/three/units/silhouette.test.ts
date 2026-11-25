@@ -29,6 +29,7 @@ import {
   silhouetteOutlineObjectWidth,
   silhouetteOutlineWorldWidth,
   smoothedOutwardNormals,
+  weldExactVertices,
   createMeshSilhouetteMaterial,
   attachMeshSilhouette,
   detachMeshSilhouette,
@@ -267,10 +268,9 @@ describe('one silhouette per shareable group, not per body mesh', () => {
     expect(created.length).toBe(1);
     expect(created[0].geometry).not.toBe(a.geometry);
     expect(created[0].geometry).not.toBe(b.geometry);
-    // ...and the merged geometry really is both of them, not one of them.
-    expect(created[0].geometry.getAttribute('position').count).toBe(
-      a.geometry.getAttribute('position').count + b.geometry.getAttribute('position').count
-    );
+    // ...and the merged geometry really is both of them, not one of them. Counted in TRIANGLE corners: the two roles
+    // here share every vertex bit for bit, so the GH-1788 weld keeps three of the six (its own test is below).
+    expect(created[0].geometry.index?.count).toBe((a.geometry.index?.count ?? 0) + (b.geometry.index?.count ?? 0));
     // Every body mesh in the group stamps the mask the shared silhouette reads.
     for (const mesh of [a, b]) {
       expect((mesh.material as THREE.Material).stencilZPass).toBe(THREE.ReplaceStencilOp);
@@ -302,6 +302,117 @@ describe('one silhouette per shareable group, not per body mesh', () => {
     expect(one.length).toBe(1);
     expect(two.length).toBe(1);
     expect(two[0].geometry).toBe(one[0].geometry);
+  });
+});
+
+describe('the merged shell is welded exactly (GH-1788)', () => {
+  /** Every triangle corner of `g`, in draw order, as the raw bits of each named attribute: the triangle list a draw
+   *  call rasterises. Written here, not imported, so it is an oracle over literals and three's own accessors. */
+  function cornerBits(g: THREE.BufferGeometry, names: readonly string[]): number[][] {
+    const out: number[][] = [];
+    const corners = g.index ? g.index.count : g.getAttribute('position').count;
+    for (let t = 0; t < corners; t++) {
+      const v = g.index ? g.index.getX(t) : t;
+      const row: number[] = [];
+      for (const name of names) {
+        const a = g.getAttribute(name) as THREE.BufferAttribute;
+        for (let c = 0; c < a.itemSize; c++) {
+          const x = a.array[v * a.itemSize + c];
+          row.push(a.array instanceof Float32Array ? new Uint32Array(new Float32Array([x]).buffer)[0] : x);
+        }
+      }
+      out.push(row);
+    }
+    return out;
+  }
+
+  /** A Meshy-shaped figure: two skinned roles, each triangle with its OWN corners (so shared corners repeat), and
+   *  three near-twins that must NOT weld: a corner one float ULP away, one with a different skin weight, and `-0`
+   *  against `0`. */
+  function meshyFigure(): { root: THREE.Object3D; parts: THREE.SkinnedMesh[] } {
+    const root = new THREE.Object3D();
+    const bones = [new THREE.Bone(), new THREE.Bone()];
+    const ulp = new Float32Array([1])[0] + 2 ** -23;
+    const quad = (y: number): number[] => [0, y, 0, 1, y, 0, 1, y + 1, 0, 0, y, 0, 1, y + 1, 0, 0, y + 1, 0];
+    function role(name: string, pos: number[], weight: (corner: number) => number): THREE.SkinnedMesh {
+      const n = pos.length / 3;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      const si = new Uint16Array(n * 4);
+      const sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        si[i * 4] = 0;
+        si[i * 4 + 1] = 1;
+        sw[i * 4] = weight(i);
+        sw[i * 4 + 1] = 1 - weight(i);
+      }
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(Array.from({ length: n }, (_, i) => i)), 1));
+      const m = new THREE.SkinnedMesh(g, new THREE.MeshBasicMaterial());
+      m.name = name;
+      m.bind(new THREE.Skeleton(bones));
+      root.add(m);
+      return m;
+    }
+    // Two quads stacked (shared edge at y=1), unindexed-style: 12 corners, 6 distinct points.
+    const uniform = role('uniform', [...quad(0), ...quad(1)], () => 0.75);
+    // Same first quad again (repeats `uniform` exactly) plus one triangle of near-twins.
+    const webbing = role('webbing', [...quad(0), ulp, 0, 0, 1, 0, -0, 1, 1, 0], (i) => (i === 8 ? 0.5 : 0.75));
+    return { root, parts: [uniform, webbing] };
+  }
+
+  const NAMES = ['position', 'skinIndex', 'skinWeight'];
+
+  it('draws the same triangle list, bit for bit, from far fewer vertices', () => {
+    // Break to confirm red: key the weld on `position` alone (drop the skin attributes from `bits`), or round the
+    // position bits; either merges a near-twin and changes a corner below.
+    const { root, parts } = meshyFigure();
+    // The oracle: every source corner in group order, straight off the bodies, before anything is merged.
+    const expected = parts.flatMap((p) => cornerBits(p.geometry, NAMES));
+    const [shell] = attachMeshSilhouette(root, createMeshSilhouetteMaterial('#2F6FD9'));
+    expect(cornerBits(shell.geometry, NAMES)).toEqual(expected);
+    // 21 corners; distinct: the 6 points of `uniform` (webbing's quad repeats them exactly), plus each near-twin,
+    // which differs from a `uniform` corner in one thing only: x one ULP past 1, z = -0, skin weight 0.5. So 9.
+    expect(expected.length).toBe(21);
+    expect(shell.geometry.getAttribute('position').count).toBe(9);
+    expect(shell.geometry.index?.array).toBeInstanceOf(Uint16Array);
+  });
+
+  it('gives every welded corner the expansion it had unwelded', () => {
+    // `aExpand` is summed per POSITION in triangle order, so welding first must not change it. The reference is the
+    // same sum over the unwelded corners.
+    const { root, parts } = meshyFigure();
+    const soup = new THREE.BufferGeometry();
+    const pos = parts.flatMap((p) => cornerBits(p.geometry, ['position']).map((r) => r.map((b) => new Float32Array(new Uint32Array([b]).buffer)[0])));
+    soup.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos.flat()), 3));
+    const reference = smoothedOutwardNormals(soup);
+    const [shell] = attachMeshSilhouette(root, createMeshSilhouetteMaterial('#2F6FD9'));
+    const e = shell.geometry.getAttribute(SILHOUETTE_EXPAND_ATTRIBUTE);
+    const idx = shell.geometry.index as THREE.BufferAttribute;
+    for (let t = 0; t < idx.count; t++) {
+      for (let c = 0; c < 3; c++) expect(e.getComponent(idx.getX(t), c)).toBe(reference[t * 3 + c]);
+    }
+  });
+
+  it('keeps a 32-bit index when the welded shell has more vertices than 16 bits can name', () => {
+    const g = new THREE.BufferGeometry();
+    const n = 0x10001 * 3;
+    const p = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) p[i * 3] = Math.floor(i / 3) + (i % 3) * 0.25;
+    // Every corner distinct but the last triangle repeats the first, so the weld runs and lands above 65,536.
+    p.set(p.subarray(0, 9), (n - 3) * 3);
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    const w = weldExactVertices(g);
+    expect(w).not.toBe(g);
+    expect(w.getAttribute('position').count).toBe(n - 3);
+    expect(w.index?.array).toBeInstanceOf(Uint32Array);
+  });
+
+  it('returns the geometry itself when nothing repeats', () => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
+    expect(weldExactVertices(g)).toBe(g);
   });
 });
 
