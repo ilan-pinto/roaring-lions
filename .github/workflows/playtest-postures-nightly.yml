@@ -6,6 +6,9 @@
 # that does not win on every posture seed, a passive control that does not lose, a win rate that is not monotone, or
 # a posture clock under the overlaid rule.
 #
+# GH-1761 (lead, 25 Nov 2026): the cells in `POSTURE_REPORT_ONLY` (`posture-ladder.ts`) print `report-only` and do
+# not fail until balance tuning reopens. One that PASSES on these 30 seeds is a stale exemption, and that is red.
+#
 # It plays `dev` (B5-1, 17 Nov 2026): every PR, and so every plan and tuning change, merges there first, and the point is
 # to see a thin margin before it reaches production with the weekly promotion. A schedule runs the DEFAULT branch's copy
 # of this file at main's tip, so the checkout names dev explicitly; a dispatch can name any ref (`ref`, default dev).
