@@ -183,7 +183,7 @@ G0 #164, G1 #165, G2 #166 and G3 #167 answered and closed. Answer the rest on th
 HANDOFF — Roaring Lions · 2026-09-28 · from session "docs ledger update"
 GOAL: run gamification E–I, shell 2–4 and art 1–4 on one schedule. M1 commander's HUD + one register 30 Oct ·
       M2 economy with decisions 27 Nov · M3 skirmish 22 Jan 2027 · M4 play with a friend 26 Mar 2027 · M5 Steam F2P (after G7).
-PLAN: https://claude.ai/artifact/SND5uxua1RtGy82cxR3JC7 · LEDGER: docs/HANDOVER.md on main · GitHub synced (EP M1–M5, #164–#207, #218, #223, #226, #227, #236–#257)
+PLAN: the lead's plan page (private) · LEDGER: docs/HANDOVER.md on main · GitHub synced (EP M1–M5, #164–#207, #218, #223, #226, #227, #236–#257)
 STATUS: main 9e9b0640 (v0.87.0) · landed since the last handoff: #253 unit voices engine (WP-AU1), #255 garage kit on icons (WP-S3g plan 2b), #256 voices CI timing fix, #257 /stats accounts + loadouts (D1 migration 0002_accounts applied)
         IN FLIGHT: A2 ground plan 2 on `feat/ground-plan2` (worktree `ground2`) — Tasks 1–6 done (Meshy props, olive decimation, density 0.75), Tasks 7–12 next · #243 garage compare + Shift+Tab in build (`feat/garage-compare`) · #250 ATGM animation spec+plan being written · A3.1 style bible being written
         merges: the LEAD merges
