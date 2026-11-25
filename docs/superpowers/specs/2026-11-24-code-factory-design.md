@@ -143,7 +143,7 @@ Contents and Pull requests write permissions and must be installed on this repos
 | Design | An agent writes `docs/superpowers/specs/<date>-<topic>-design.md` (Opus or the `Plan` agent for judgement, Sonnet for mechanical work). The repo has 163 specs | `docs/superpowers/specs/` |
 | Plan | `superpowers:writing-plans` writes `docs/superpowers/plans/<date>-<topic>.md`: goal, architecture, §0 "spec checked against the code", lead rulings, tasks in waves, an estimate. The repo has 119 plans | `docs/superpowers/plans/` |
 | Campaign work | The agent chain `campaign-historian` → `campaign-designer` → `narrative-designer` → `level-scripter` → `mission-author` → `playtest`, against `docs/campaign/README.md` | `.claude/agents/` |
-| Approval | The lead rules in chat on one question at a time, each with a recommended default, or on a PR titled `HOLD FOR LEAD`. Rulings are written to the issue, the PM ledger and the execution-plan artifact | the issue, the PM's local `_coord/` folder, the execution-plan artifact (`SND5uxua1RtGy82cxR3JC7`) |
+| Approval | The lead rules in chat on one question at a time, each with a recommended default, or on a PR titled `HOLD FOR LEAD`. Rulings are written to the issue, the PM ledger and the execution-plan artifact | the issue, the PM's local `_coord/` folder, the execution-plan page (private; never linked from the repo) |
 
 ### 1.2 Execution
 
