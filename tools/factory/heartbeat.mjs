@@ -37,7 +37,7 @@ export function skipReason(pr) {
   const blocking = (pr.labels ?? []).filter((l) => BLOCKING_LABELS.includes(l));
   if (blocking.length) return `blocking label ${blocking.join(', ')}`;
   const holds = holdReasons({ title: pr.title, labels: pr.labels, user: pr.user, base: pr.base });
-  if (/HOLD FOR LEAD|NEXT RELEASE/.test(pr.title ?? '')) holds.push('title holds it');
+  if (/HOLD FOR LEAD|NEXT RELEASE|PARKED/i.test(pr.title ?? '')) holds.push('title holds it');
   if (holds.length) return `held: ${holds.join('; ')}`;
   return null;
 }
