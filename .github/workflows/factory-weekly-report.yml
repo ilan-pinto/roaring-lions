@@ -8,6 +8,7 @@
 
 name: factory-weekly-report
 
+# A schedule runs the DEFAULT branch's copy (main): a change here or in tools/factory/weekly-report.mjs takes effect after a promotion.
 on:
   schedule:
     - cron: '17 12 * * 3'

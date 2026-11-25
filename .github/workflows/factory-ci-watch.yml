@@ -9,6 +9,7 @@
 
 name: factory-ci-watch
 
+# A schedule runs the DEFAULT branch's copy (main): a change here or in tools/factory/ci-watch.mjs takes effect after a promotion.
 on:
   schedule:
     - cron: '*/20 * * * *'
