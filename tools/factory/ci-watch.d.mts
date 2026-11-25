@@ -23,3 +23,4 @@ export function markerOf(runId: number, kind: string): string;
 export function planComments(entries: WatchEntry[], existingMarkersByTarget: Record<string, string[]>, nowMs: number, opts?: WatchOpts): PlannedComment[];
 export function isSuperseded(run: WatchRun, runs: WatchRun[]): boolean;
 export function fetchAllCommentBodies(getJson: (path: string) => Promise<{ body?: string | null }[]>, repo: string, number: number, maxPages?: number): Promise<string[]>;
+export const AGGREGATE_JOBS: readonly string[];
