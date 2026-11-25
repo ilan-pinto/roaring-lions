@@ -5,6 +5,7 @@
 // labels and offers the risk classes.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { APPROVED, SIM_GUARD } from '../../factory/gatekeeper.mjs';
 import { FACTORY_STATES, LABELS_PATH, RISK_CLASSES, planLabelSync, problemsOf } from '../../factory/labels.mjs';
 
 const FORM = new URL('../../../.github/ISSUE_TEMPLATE/factory-feature.yml', import.meta.url);
@@ -117,6 +118,11 @@ describe('the shipped files', () => {
   it('the module lists the twelve states and eight risk classes of the design', () => {
     expect(FACTORY_STATES.length).toBe(12);
     expect(RISK_CLASSES).toEqual(['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7']);
+  });
+
+  it('every label the gatekeeper reads exists in the list', () => {
+    expect(names.has(APPROVED)).toBe(true);
+    expect(names.has(SIM_GUARD)).toBe(true);
   });
 
   it('the issue form applies a label that exists and offers every risk class once', () => {

@@ -12,8 +12,16 @@ export const MARK_DISABLED: string;
 export interface CheckRun { name: string; status: string; conclusion: string | null }
 export interface Verdict { ok: boolean; reasons: string[] }
 export const SIM_GUARD: string;
-export function checksVerdict(runs: CheckRun[]): Verdict;
-export function decide(event: { action: string; label?: string }, pr: Pr, files: string[] | null, verdict: Verdict): Decision;
+export const MARK_APPROVED_RE: RegExp;
+export function markApproved(sha: string): string;
+export interface Who { approvers: string[]; simGuardBy?: string | null; approvedSha?: string | null }
+export interface GateEvent { action: string; label?: string; sender?: string; sha?: string }
+export function checksVerdict(runs: CheckRun[], strictSim?: boolean): Verdict;
+export function touchesSim(files: string[] | null): boolean;
+export function parseApprovers(raw: string | undefined): string[];
+export function labelAppliedBy(events: { event: string; label?: { name: string }; actor?: { login: string } | null }[], label: string): string | null;
+export function mergeMutation(pr: Pick<Pr, 'nodeId'>, sha: string, headline: string, body: string): { query: string; variables: { id: string | undefined; h: string; b: string; sha: string } };
+export function decide(event: GateEvent, pr: Pr, files: string[] | null, verdict: Verdict, who?: Who): Decision;
 export function commitHeadline(pr: Pick<Pr, 'title' | 'number'>): string;
 export function commitBody(pr: Pick<Pr, 'body'>): string;
 export function appJwt(appId: string, pem: string, nowSec: number): string;

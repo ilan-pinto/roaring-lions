@@ -2,15 +2,22 @@
 // each refusal changes ONE thing from the clean PR, so each test fails if that one rule is removed.
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { appJwt, checksVerdict, commitBody, commitHeadline, decide, type CheckRun, type Pr } from '../../factory/gatekeeper.mjs';
+import {
+  APPROVED, SIM_GUARD, appJwt, checksVerdict, commitBody, commitHeadline, decide, labelAppliedBy, mergeMutation, parseApprovers,
+  type CheckRun, type GateEvent, type Pr, type Who,
+} from '../../factory/gatekeeper.mjs';
 
+const SHA = 'a'.repeat(40);
+const OTHER_SHA = 'b'.repeat(40);
 const CLEAN: Pr = {
   number: 1761, title: 'app: fix (GH-12)', body: null, state: 'open', draft: false, baseRef: 'dev', headRef: 'claude/fix',
   headRepo: 'lead/roaring-lions', repo: 'lead/roaring-lions', author: 'lead', labels: ['factory:approved'], changedFiles: 1,
+  headSha: SHA,
 };
 const FILES = ['packages/app/src/x.ts'];
-const LABELED = { action: 'labeled', label: 'factory:approved' };
-const EDITED = { action: 'edited' };
+const LABELED: GateEvent = { action: 'labeled', label: 'factory:approved', sender: 'lead', sha: SHA };
+const EDITED: GateEvent = { action: 'edited', sender: 'lead', sha: SHA };
+const WHO: Who = { approvers: ['lead'], simGuardBy: 'lead', approvedSha: SHA };
 
 const run = (name: string, conclusion: string | null = 'success', status = 'completed'): CheckRun => ({ name, status, conclusion });
 const GREEN_RUNS: CheckRun[] = [
@@ -20,7 +27,7 @@ const GREEN_RUNS: CheckRun[] = [
 const without = (name: string) => GREEN_RUNS.filter((r) => r.name !== name);
 const swap = (name: string, r: CheckRun) => GREEN_RUNS.map((x) => (x.name === name ? r : x));
 const GREEN = checksVerdict(GREEN_RUNS);
-const decideG = (event: { action: string; label?: string }, pr: Pr, files: string[] | null) => decide(event, pr, files, GREEN);
+const decideG = (event: GateEvent, pr: Pr, files: string[] | null, who: Who = WHO) => decide(event, pr, files, GREEN, who);
 
 describe('checksVerdict', () => {
   it('is ok when everything finished green', () => {
@@ -68,21 +75,96 @@ describe('decide: merge', () => {
   it('merges an approved, clean, green PR on the label event', () => {
     expect(decideG(LABELED, CLEAN, FILES)).toEqual({ action: 'merge', reasons: ['The PR is approved, no exclusion applies and CI is finished and green.'], unlabel: false });
   });
-  it('merges on another event while the PR carries the label', () => {
-    expect(decideG({ action: 'ready_for_review' }, CLEAN, FILES).action).toBe('merge');
+  it('never merges on any event but the labeling one (pinned)', () => {
+    for (const action of ['ready_for_review', 'edited', 'opened', 'reopened', 'synchronize', 'unlabeled', 'converted_to_draft']) {
+      expect(decideG({ action, sender: 'lead', sha: SHA }, CLEAN, FILES).action, action).not.toBe('merge');
+    }
+    expect(decideG({ action: 'labeled', label: 'area:ui', sender: 'lead', sha: SHA }, CLEAN, FILES).action).not.toBe('merge');
   });
   it('refuses and unlabels when visual is red', () => {
-    const d = decide(LABELED, CLEAN, FILES, checksVerdict(swap('visual', run('visual', 'failure'))));
+    const d = decide(LABELED, CLEAN, FILES, checksVerdict(swap('visual', run('visual', 'failure'))), WHO);
     expect(d).toEqual({ action: 'none', reasons: ['visual failed.'], unlabel: true });
   });
   it('refuses and unlabels when CI is still running', () => {
-    const d = decide(LABELED, CLEAN, FILES, checksVerdict(swap('memory', run('memory', null, 'queued'))));
+    const d = decide(LABELED, CLEAN, FILES, checksVerdict(swap('memory', run('memory', null, 'queued'))), WHO);
     expect(d).toEqual({ action: 'none', reasons: ['memory is still running.'], unlabel: true });
   });
   it('refuses and unlabels when there are no checks at all', () => {
-    const d = decide(LABELED, CLEAN, FILES, checksVerdict([]));
+    const d = decide(LABELED, CLEAN, FILES, checksVerdict([]), WHO);
     expect(d.action).toBe('none');
     expect(d.unlabel).toBe(true);
+  });
+});
+
+describe('decide: who applied the label, and which commit', () => {
+  it('refuses a sender who is not an approver, and removes the label', () => {
+    const d = decideG({ ...LABELED, sender: 'mallory' }, CLEAN, FILES);
+    expect(d.action).toBe('disable');
+    expect(d.unlabel).toBe(true);
+    expect(d.reasons[0]).toContain('FACTORY_APPROVERS');
+  });
+  it('compares logins without case', () => {
+    expect(decideG({ ...LABELED, sender: 'LEAD' }, CLEAN, FILES).action).toBe('merge');
+  });
+  it('fails closed when FACTORY_APPROVERS is empty', () => {
+    const d = decideG(LABELED, CLEAN, FILES, { ...WHO, approvers: [] });
+    expect(d).toEqual({ action: 'disable', reasons: ['FACTORY_APPROVERS is not set: no one may approve yet.'], unlabel: true });
+  });
+  it('refuses when the live head is not the labelled sha', () => {
+    const d = decideG(LABELED, { ...CLEAN, headSha: OTHER_SHA }, FILES);
+    expect(d).toEqual({ action: 'disable', reasons: ['New commits since approval; re-review and re-label.'], unlabel: true });
+  });
+  it('refuses when the event carries no sha', () => {
+    expect(decideG({ ...LABELED, sha: undefined }, CLEAN, FILES).action).toBe('disable');
+  });
+  it('a non-labeled event on a moved head (lost synchronize) removes the label', () => {
+    const d = decideG(EDITED, { ...CLEAN, headSha: OTHER_SHA }, FILES);
+    expect(d.action).toBe('disable');
+    expect(d.unlabel).toBe(true);
+  });
+  it('a non-labeled event with no recorded approval removes the label', () => {
+    expect(decideG(EDITED, CLEAN, FILES, { ...WHO, approvedSha: null }).unlabel).toBe(true);
+  });
+  it('a non-labeled event on the approved head does nothing', () => {
+    expect(decideG({ action: 'ready_for_review', sha: SHA }, CLEAN, FILES)).toEqual({ action: 'none', reasons: ['Only the factory:approved labeling event can merge.'], unlabel: false });
+  });
+});
+
+describe('parseApprovers and labelAppliedBy', () => {
+  it('splits, trims and lower-cases', () => {
+    expect(parseApprovers(' Lead, bob ,,')).toEqual(['lead', 'bob']);
+    expect(parseApprovers(undefined)).toEqual([]);
+    expect(parseApprovers('')).toEqual([]);
+  });
+  const evs = [
+    { event: 'labeled', label: { name: 'sim-guard:approved' }, actor: { login: 'agent' } },
+    { event: 'labeled', label: { name: 'other' }, actor: { login: 'x' } },
+    { event: 'labeled', label: { name: 'sim-guard:approved' }, actor: { login: 'lead' } },
+    { event: 'unlabeled', label: { name: 'other' }, actor: { login: 'y' } },
+  ];
+  it('returns the LAST applier of the label', () => {
+    expect(labelAppliedBy(evs, 'sim-guard:approved')).toBe('lead');
+    expect(labelAppliedBy(evs.slice(0, 1), 'sim-guard:approved')).toBe('agent');
+  });
+  it('returns null when it was never applied or the actor is gone', () => {
+    expect(labelAppliedBy(evs, 'nope')).toBeNull();
+    expect(labelAppliedBy([{ event: 'labeled', label: { name: 'a' }, actor: null }], 'a')).toBeNull();
+  });
+});
+
+describe('mergeMutation', () => {
+  it('pins the squash to the labelled sha through expectedHeadOid', () => {
+    const m = mergeMutation({ nodeId: 'PR_node' }, SHA, 'head (PR 1)', 'body');
+    expect(m.query).toContain('expectedHeadOid:$sha');
+    expect(m.query).toContain('mergeMethod:SQUASH');
+    expect(m.variables).toEqual({ id: 'PR_node', h: 'head (PR 1)', b: 'body', sha: SHA });
+  });
+});
+
+describe('the labels the gatekeeper names exist', () => {
+  it('exports the literal label names', () => {
+    expect(APPROVED).toBe('factory:approved');
+    expect(SIM_GUARD).toBe('sim-guard:approved');
   });
 });
 
@@ -94,9 +176,23 @@ describe('decide: the sim needs sim-guard:approved', () => {
     expect(d.unlabel).toBe(true);
     expect(d.reasons[0]).toContain('sim-guard:approved');
   });
-  it('merges a sim change that carries the label', () => {
-    const pr = { ...CLEAN, labels: ['factory:approved', 'sim-guard:approved'] };
-    expect(decideG(LABELED, pr, SIM).action).toBe('merge');
+  const withGuard = { ...CLEAN, labels: ['factory:approved', 'sim-guard:approved'] };
+  it('merges a sim change that carries the label, applied by an approver', () => {
+    expect(decideG(LABELED, withGuard, SIM).action).toBe('merge');
+  });
+  it('refuses a sim-guard label applied by someone who is not an approver, or unreadable', () => {
+    expect(decideG(LABELED, withGuard, SIM, { ...WHO, simGuardBy: 'mallory' }).action).toBe('disable');
+    expect(decideG(LABELED, withGuard, SIM, { ...WHO, simGuardBy: null }).unlabel).toBe(true);
+    expect(decideG(LABELED, withGuard, SIM, { ...WHO, simGuardBy: undefined }).action).toBe('disable');
+  });
+  it('a sim PR needs the macos and windows determinism legs to be success, not skipped', () => {
+    const skipped = swap('determinism (windows-latest)', run('determinism (windows-latest)', 'skipped'));
+    expect(checksVerdict(skipped, true).reasons[0]).toContain('determinism (windows-latest) did not succeed (skipped)');
+    expect(checksVerdict(skipped, true).ok).toBe(false);
+    expect(checksVerdict(skipped, false).ok).toBe(true);
+    expect(checksVerdict(GREEN_RUNS, true).ok).toBe(true);
+    const mac = swap('determinism (macos-latest)', run('determinism (macos-latest)', 'skipped'));
+    expect(checksVerdict(mac, true).ok).toBe(false);
   });
   it('does not treat packages/simulator as the sim', () => {
     expect(decideG(LABELED, CLEAN, ['packages/simulator/x.ts']).action).toBe('merge');
@@ -106,6 +202,10 @@ describe('decide: the sim needs sim-guard:approved', () => {
 describe('decide: each exclusion alone refuses (and removes the label on the label event)', () => {
   const cases: [string, Partial<Pr>, string[] | null][] = [
     ['HOLD FOR LEAD title', { title: 'hold for lead: rename' }, FILES],
+    ['HOLD FOR LEAD at the end after a dash', { title: 'desktop: the demo build (GH-1418) — HOLD FOR LEAD: demo content cut' }, FILES],
+    ['HOLD FOR LEAD in a trailing bracket', { title: 'economy: branch the upgrade tiers (GH-1384 design, HOLD FOR LEAD)' }, FILES],
+    ['HOLD FOR LEAD in a leading bracket', { title: '[HOLD FOR LEAD] x' }, FILES],
+    ['Next Release mixed case', { title: 'Next Release: chat safety' }, FILES],
     ['NEXT RELEASE title', { title: 'NEXT RELEASE notes' }, FILES],
     ['PARKED title', { title: 'app: thing (parked)' }, FILES],
     ['parked label', { labels: ['factory:approved', 'parked'] }, FILES],
@@ -120,6 +220,9 @@ describe('decide: each exclusion alone refuses (and removes the label on the lab
     ['factory labels file', {}, ['.github/factory-labels.json']],
     ['arena results', {}, ['data/arena/results.json']],
     ['the gatekeeper itself', {}, ['tools/factory/gatekeeper.mjs']],
+    ['an issue form', {}, ['.github/ISSUE_TEMPLATE/factory-feature.yml']],
+    ['any other .github file', {}, ['.github/CODEOWNERS']],
+    ['another factory tool', {}, ['tools/factory/labels.mjs']],
     ['a rename away from a workflow', {}, ['.github/workflows/x.yml']],
     ['a fork', { headRepo: 'someone/roaring-lions' }, FILES],
     ['a deleted head repo', { headRepo: null }, FILES],

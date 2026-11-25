@@ -11,6 +11,14 @@
 //   node tools/factory/gatekeeper.mjs                          # the workflow: reads the event, acts as the app
 //   node tools/factory/gatekeeper.mjs --dry-run <payload.json> # print the decision, call nothing
 //
+// WHO MAY APPROVE: the label's sender (`event.sender.login`) must be in the comma-separated repo variable
+// FACTORY_APPROVERS, and it fails closed when that is empty. NOTE: while agents act as the lead, the PR author and the
+// approver can be the same account, so this allow-list limits who may approve but cannot separate the author from the
+// approver. WHEN: the merge happens ONLY on the `labeled` event for factory:approved, for the sha that event carries
+// (`pull_request.head.sha`); every other event can only disable or do nothing. An approval therefore cannot outlive a
+// push: the live head must equal the labelled sha, and the gatekeeper's own marker records the approved sha so a later
+// event on a moved head removes the label even if a `synchronize` event was lost.
+//
 // A dry-run payload is a pull_request_target payload, optionally with a top-level `files` array of changed paths.
 // Node built-ins only (fetch is global in Node 22). NEVER check out or run the PR's code from the workflow.
 
@@ -23,14 +31,17 @@ export const BLOCKING_LABELS = ['factory:awaiting-ruling', 'factory:blocked', 'p
 export const FILE_CAP = 3000;
 export const MARK_ENABLED = '<!-- factory-gatekeeper:enabled -->';
 export const MARK_DISABLED = '<!-- factory-gatekeeper:disabled -->';
+export const MARK_APPROVED_RE = /<!-- factory-gatekeeper:approved sha=([0-9a-f]{40}) -->/;
+export const markApproved = (sha) => `<!-- factory-gatekeeper:approved sha=${sha} -->`;
 export const SIM_GUARD = 'sim-guard:approved';
 const SIM_PREFIX = 'packages/sim/';
 // Runs that must be present and succeed; the macos and windows determinism legs must be present and may be skipped.
 const REQUIRED_RUNS = ['gates', 'memory', 'visual', 'determinism (ubuntu-latest)'];
 const SKIPPABLE_RUNS = ['determinism (macos-latest)', 'determinism (windows-latest)'];
 const GREEN = ['success', 'skipped', 'neutral'];
-const PROTECTED_PATHS = ['.github/factory-labels.json', 'tools/factory/gatekeeper.mjs', 'data/arena/results.json'];
-const PROTECTED_PREFIXES = ['.github/workflows/'];
+const PROTECTED_PATHS = ['data/arena/results.json'];
+// Risk class R7: every workflow, label list and issue form, and every factory tool.
+const PROTECTED_PREFIXES = ['.github/', 'tools/factory/'];
 
 /**
  * @typedef {{ number: number, title: string, body?: string|null, state: string, draft: boolean, baseRef: string,
@@ -45,7 +56,7 @@ function exclusionsOf(pr, files) {
   if (pr.draft) why.push('The PR is a draft.');
   if (pr.baseRef !== 'dev') why.push(`The PR targets ${pr.baseRef}, not dev.`);
   if (!pr.headRepo || pr.headRepo.toLowerCase() !== pr.repo.toLowerCase()) why.push('The PR comes from a fork or an unknown head repository.');
-  if (/^\s*(HOLD FOR LEAD|NEXT RELEASE)/i.test(pr.title)) why.push('The title says HOLD FOR LEAD or NEXT RELEASE, so only the lead merges it.');
+  if (/HOLD FOR LEAD|NEXT RELEASE/i.test(pr.title)) why.push('The title says HOLD FOR LEAD or NEXT RELEASE (anywhere in it), so only the lead merges it.');
   if (/PARKED/i.test(pr.title)) why.push('The title says PARKED.');
   for (const l of pr.labels) if (BLOCKING_LABELS.includes(l)) why.push(`The label ${l} blocks an automatic merge.`);
   if (/\[bot\]$/i.test(pr.author)) why.push(`The author ${pr.author} is a bot, and a human looks at bot PRs.`);
@@ -66,9 +77,10 @@ function exclusionsOf(pr, files) {
  * Is the PR's CI finished and fully green? Each element is `{ name, status, conclusion }` (a check run, or a commit
  * status mapped to that shape). An empty list is NOT ok: it must not pass vacuously.
  * @param {{ name: string, status: string, conclusion: string|null }[]} runs
+ * @param {boolean} [strictSim] true when the PR changes packages/sim/: the macos and windows determinism legs must then be `success`
  * @returns {{ ok: boolean, reasons: string[] }}
  */
-export function checksVerdict(runs) {
+export function checksVerdict(runs, strictSim = false) {
   const reasons = [];
   if (runs.length === 0) reasons.push('There are no check runs on the head commit yet.');
   for (const r of runs) {
@@ -78,21 +90,48 @@ export function checksVerdict(runs) {
   for (const name of [...REQUIRED_RUNS, ...SKIPPABLE_RUNS]) {
     const mine = runs.filter((r) => r.name === name);
     if (mine.length === 0) reasons.push(`${name} is missing.`);
-    else if (REQUIRED_RUNS.includes(name) && mine.every((r) => r.status === 'completed') && !mine.some((r) => r.conclusion === 'success') && mine.every((r) => GREEN.includes(r.conclusion ?? ''))) {
+    else if (strictSim && SKIPPABLE_RUNS.includes(name) && !mine.some((r) => r.conclusion === 'success')) {
+      reasons.push(`${name} did not succeed (${mine.map((r) => r.conclusion).join(', ')}), and a sim change needs every determinism leg.`);
+    } else if (REQUIRED_RUNS.includes(name) && mine.every((r) => r.status === 'completed') && !mine.some((r) => r.conclusion === 'success') && mine.every((r) => GREEN.includes(r.conclusion ?? ''))) {
       reasons.push(`${name} did not succeed (${mine.map((r) => r.conclusion).join(', ')}).`);
     }
   }
   return { ok: reasons.length === 0, reasons };
 }
 
+/** Does any changed file sit under packages/sim/? */
+export const touchesSim = (files) => Array.isArray(files) && files.some((f) => f.startsWith(SIM_PREFIX));
+
+/** The comma-separated FACTORY_APPROVERS value as a lower-case list (empty entries dropped). */
+export const parseApprovers = (raw) => (raw ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+
+/** The login that most recently applied `label`, from an issue's events (`GET /issues/{n}/events`), or null. */
+export function labelAppliedBy(events, label) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.event === 'labeled' && e.label?.name === label) return e.actor?.login ?? null;
+  }
+  return null;
+}
+
+/** The merge mutation and its variables: the squash is pinned to the labelled sha through expectedHeadOid. */
+export function mergeMutation(pr, sha, headline, body) {
+  return {
+    query: 'mutation($id:ID!,$h:String!,$b:String!,$sha:GitObjectID!){mergePullRequest(input:{pullRequestId:$id,mergeMethod:SQUASH,commitHeadline:$h,commitBody:$b,expectedHeadOid:$sha}){clientMutationId}}',
+    variables: { id: pr.nodeId, h: headline, b: body, sha },
+  };
+}
+
 /**
- * @param {{ action: string, label?: string }} event the pull_request_target action and, for labeled/unlabeled, the label
+ * @param {{ action: string, label?: string, sender?: string, sha?: string }} event the pull_request_target action and, for labeled/unlabeled, the label
  * @param {Pr} pr
  * @param {string[]|null} files every changed path, or null when unknown
  * @param {{ ok: boolean, reasons: string[] }} verdict `checksVerdict` of the head commit's check runs
+ * @param {{ approvers: string[], simGuardBy?: string|null, approvedSha?: string|null }} [who] FACTORY_APPROVERS, the login
+ *   that last applied sim-guard:approved (null/undefined: unreadable) and the sha in the gatekeeper's last approved marker
  * @returns {{ action: 'merge'|'disable'|'none', reasons: string[], unlabel: boolean }}
  */
-export function decide(event, pr, files, verdict) {
+export function decide(event, pr, files, verdict, who = { approvers: [] }) {
   const labelNow = event.action === 'labeled' && event.label === APPROVED;
   const approved = pr.labels.includes(APPROVED) || labelNow;
   if (event.action === 'unlabeled' && event.label === APPROVED) {
@@ -106,7 +145,28 @@ export function decide(event, pr, files, verdict) {
     return { action: 'disable', reasons: ['The PR was converted to a draft, so approval is withdrawn.'], unlabel: true };
   }
   const why = exclusionsOf(pr, files);
-  if (why.length > 0) return { action: 'disable', reasons: why, unlabel: labelNow };
+  if (!labelNow) {
+    // Never a merge: only the labeling event merges. A moved head (or no recorded approval) withdraws the label.
+    if (!who.approvedSha || who.approvedSha !== pr.headSha) {
+      return { action: 'disable', reasons: ['The head commit is not the one that was approved (new commits since approval; re-review and re-label).'], unlabel: true };
+    }
+    if (why.length > 0) return { action: 'disable', reasons: why, unlabel: false };
+    return { action: 'none', reasons: ['Only the factory:approved labeling event can merge.'], unlabel: false };
+  }
+  const sender = (event.sender ?? '').toLowerCase();
+  if (who.approvers.length === 0) {
+    return { action: 'disable', reasons: ['FACTORY_APPROVERS is not set: no one may approve yet.'], unlabel: true };
+  }
+  if (!who.approvers.includes(sender)) {
+    return { action: 'disable', reasons: [`${event.sender || 'The sender'} is not in FACTORY_APPROVERS, so the label does not count.`], unlabel: true };
+  }
+  if (!event.sha || event.sha !== pr.headSha) {
+    return { action: 'disable', reasons: ['New commits since approval; re-review and re-label.'], unlabel: true };
+  }
+  if (why.length > 0) return { action: 'disable', reasons: why, unlabel: true };
+  if (touchesSim(files) && !(who.simGuardBy && who.approvers.includes(who.simGuardBy.toLowerCase()))) {
+    return { action: 'disable', reasons: [`${SIM_GUARD} was not applied by an approver (or who applied it is unreadable).`], unlabel: true };
+  }
   if (!verdict.ok) return { action: 'none', reasons: verdict.reasons, unlabel: true };
   return { action: 'merge', reasons: ['The PR is approved, no exclusion applies and CI is finished and green.'], unlabel: false };
 }
@@ -226,12 +286,15 @@ async function main() {
     const payload = JSON.parse(readFileSync(args[dry + 1], 'utf8'));
     const repo = payload.repository?.full_name ?? 'owner/repo';
     // A dry-run payload may carry `checks` (check runs as the API returns them); without it the verdict is "none yet".
-    const verdict = checksVerdict(payload.checks ?? []);
-    const d = decide({ action: payload.action, label: payload.label?.name }, prOf(payload.pull_request, repo), payload.files ?? null, verdict);
+    const files = payload.files ?? null;
+    const verdict = checksVerdict(payload.checks ?? [], touchesSim(files));
+    const who = { approvers: parseApprovers(process.env.FACTORY_APPROVERS), simGuardBy: payload.simGuardBy ?? null, approvedSha: payload.approvedSha ?? null };
+    const event = { action: payload.action, label: payload.label?.name, sender: payload.sender?.login, sha: payload.pull_request.head?.sha };
+    const d = decide(event, prOf(payload.pull_request, repo), files, verdict, who);
     console.log(JSON.stringify(d, null, 2));
     return;
   }
-  const { GITHUB_EVENT_PATH, GITHUB_REPOSITORY: repo, GITHUB_TOKEN, STEWARD_APP_ID, STEWARD_APP_PRIVATE_KEY } = process.env;
+  const { GITHUB_EVENT_PATH, GITHUB_REPOSITORY: repo, GITHUB_TOKEN, STEWARD_APP_ID, STEWARD_APP_PRIVATE_KEY, FACTORY_APPROVERS } = process.env;
   if (!STEWARD_APP_ID || !STEWARD_APP_PRIVATE_KEY) {
     console.log('gatekeeper not configured: no action');
     return;
@@ -242,10 +305,30 @@ async function main() {
   // Read the live PR, not the payload's snapshot: a title or label may have changed since the event fired.
   const pr = prOf(await api('GET', `/repos/${repo}/pulls/${number}`, GITHUB_TOKEN), repo);
   const files = await filesOf(repo, number, GITHUB_TOKEN, pr.changedFiles);
-  // Check runs of the PR's head sha. (This run's own check sits on the base branch's commit under pull_request_target,
-  // so it is never in this list.) Fail closed: no head sha, no runs.
-  const runs = pr.headSha ? await checkRunsOf(repo, pr.headSha, GITHUB_TOKEN) : [];
-  const d = decide({ action: payload.action, label: payload.label?.name }, pr, files, checksVerdict(runs));
+  const event = { action: payload.action, label: payload.label?.name, sender: payload.sender?.login, sha: payload.pull_request.head?.sha };
+  const approvers = parseApprovers(FACTORY_APPROVERS);
+  const who = { approvers, simGuardBy: null, approvedSha: null };
+  if (pr.labels.includes(APPROVED)) {
+    const rows = await api('GET', `/repos/${repo}/issues/${number}/comments?per_page=100`, GITHUB_TOKEN);
+    // Only the app's own comments count: anyone can write a marker.
+    const mine = rows.filter((c) => c.user?.type === 'Bot' && MARK_APPROVED_RE.test(c.body));
+    who.approvedSha = mine.length ? (MARK_APPROVED_RE.exec(mine[mine.length - 1].body)?.[1] ?? null) : null;
+  }
+  if (touchesSim(files) && pr.labels.includes(SIM_GUARD)) {
+    try {
+      const evs = [];
+      for (let page = 1; page <= 30; page++) {
+        const rows = await api('GET', `/repos/${repo}/issues/${number}/events?per_page=100&page=${page}`, GITHUB_TOKEN);
+        evs.push(...rows);
+        if (rows.length < 100) break;
+      }
+      who.simGuardBy = labelAppliedBy(evs, SIM_GUARD);
+    } catch { who.simGuardBy = null; /* unreadable: refuse */ }
+  }
+  // Check runs of the labelled sha (the payload's head sha; decide refuses unless the live head equals it). This run's
+  // own check sits on the base branch's commit under pull_request_target, so it is never in this list. Fail closed.
+  const runs = event.sha ? await checkRunsOf(repo, event.sha, GITHUB_TOKEN) : [];
+  const d = decide(event, pr, files, checksVerdict(runs, touchesSim(files)), who);
   console.log(`PR ${number}: ${d.action}${d.unlabel ? ' + unlabel' : ''}: ${d.reasons.join(' ')}`);
   if (d.action === 'none' && !d.unlabel) return;
   const token = await mintAppToken(repo, STEWARD_APP_ID, STEWARD_APP_PRIVATE_KEY.replace(/\\n/g, '\n'));
@@ -263,9 +346,9 @@ async function main() {
   }
   // CI is finished and green: merge the exact commit that was reviewed, now. No auto-merge, which waits only for the
   // required checks.
-  const m = await graphql(token,
-    'mutation($id:ID!,$h:String!,$b:String!,$sha:GitObjectID!){mergePullRequest(input:{pullRequestId:$id,mergeMethod:SQUASH,commitHeadline:$h,commitBody:$b,expectedHeadOid:$sha}){clientMutationId}}',
-    { id: pr.nodeId, h: commitHeadline(pr), b: commitBody(pr), sha: pr.headSha });
+  await api('POST', `/repos/${repo}/issues/${number}/comments`, token, { body: `${markApproved(event.sha)}\nApproved at ${event.sha}.` });
+  const mm = mergeMutation(pr, event.sha, commitHeadline(pr), commitBody(pr));
+  const m = await graphql(token, mm.query, mm.variables);
   if (m.errors?.length) {
     // A ruleset, a new push or anything else GitHub refuses: say so and do no more.
     await comment(repo, number, token, MARK_DISABLED, `GitHub refused the merge: ${m.errors.map((e) => e.message).join(' ')}`);

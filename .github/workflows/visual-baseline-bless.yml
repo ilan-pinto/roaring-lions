@@ -89,18 +89,18 @@ jobs:
           echo "::error title=Dispatched on main::main is production and lags dev. Re-run with 'Use workflow from' set to dev, or to the branch whose picture is meant to change; the baseline is committed to dev either way."
           exit 1
       # Q6 (the lead, 24 Nov 2026; docs/superpowers/specs/2026-11-24-code-factory-design.md §0): `direct: true` commits a
-      # baseline to dev with no review PR, so only the lead may dispatch it. The actor is compared with the repository
-      # owner, not a typed name. NOTE: this only separates the lead from an agent once agents act under their own
+      # baseline to dev with no review PR, so only the lead may dispatch it. The triggering actor (kept honest across a re-run, unlike
+      # github.actor) is compared with the repository owner, not a typed name. NOTE: this only separates the lead from an agent once agents act under their own
       # GitHub identity; while the steward uses the lead's token, the review PR (direct: false) is the real guard.
       # Pinned by tools/src/ci/bless-direct-guard.test.ts.
       - name: Refuse a direct bless from anyone but the lead
-        if: ${{ inputs.direct && github.actor != github.repository_owner }}
+        if: ${{ inputs.direct && github.triggering_actor != github.repository_owner }}
         run: |
           echo "::error title=Direct bless is lead-only::direct: true commits to dev with no review PR (Q6). Re-run with direct: false: the review PR shows the lead the picture."
           exit 1
       # Q6: a single unchecked capture is the lead's call alone (same owner comparison and limit as the direct guard).
       - name: Refuse a single-run bless from anyone but the lead
-        if: ${{ inputs.runs == '1' && github.actor != github.repository_owner }}
+        if: ${{ inputs.runs == '1' && github.triggering_actor != github.repository_owner }}
         run: |
           echo "::error title=Single-run bless is lead-only::runs: 1 skips the stability check (Q6). Re-run with runs: 3."
           exit 1

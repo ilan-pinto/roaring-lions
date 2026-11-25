@@ -8,7 +8,7 @@
 #
 # pull_request_target on purpose: it runs THIS file as it is on the base branch (dev), so a PR cannot edit the
 # gatekeeper to merge itself. It checks out the BASE branch only (no `ref:`, no persisted credentials) and never the
-# PR's code: no install, no PR scripts. The app key is in this one job, which runs no package manager. The writes use
+# PR's code: no install, no PR scripts. The app key is in the last step only, which runs just the gatekeeper script, and approvers come from FACTORY_APPROVERS. The writes use
 # the app's token, not GITHUB_TOKEN, so the merge is attributed to the app and CI on dev still runs.
 # Pinned by tools/src/factory/gatekeeper-workflow.test.ts.
 
@@ -33,9 +33,6 @@ jobs:
   gatekeeper:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      STEWARD_APP_ID: ${{ vars.STEWARD_APP_ID }}
-      STEWARD_APP_PRIVATE_KEY: ${{ secrets.STEWARD_APP_PRIVATE_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,4 +43,8 @@ jobs:
       - name: Decide, and act as the app
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          STEWARD_APP_ID: ${{ vars.STEWARD_APP_ID }}
+          STEWARD_APP_PRIVATE_KEY: ${{ secrets.STEWARD_APP_PRIVATE_KEY }}
+          # Comma-separated logins that may apply factory:approved; empty means no one may (fail closed).
+          FACTORY_APPROVERS: ${{ vars.FACTORY_APPROVERS }}
         run: node tools/factory/gatekeeper.mjs
