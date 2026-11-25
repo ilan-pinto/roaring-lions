@@ -1568,7 +1568,7 @@ export type SimEvent =
   | { kind: 'constructQueued'; tick: number; site: number; structType: number; x: number; y: number; builder: number; joined: boolean }
   /** Field works: a `construct` the sim would not take. `no_builder`: no id named was a living,
    *  surface `construct` unit that could take the order. The runtime refunds on this. */
-  | { kind: 'constructRefused'; tick: number; structType: number; x: number; y: number; reason: PlacementRefusal | 'no_site_slot' | 'no_builder' }
+  | { kind: 'constructRefused'; tick: number; structType: number; x: number; y: number; reason: PlacementRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot' }
   /** Field works: the first builder arrived and the footprint is now a structure, at progress 0. */
   | { kind: 'constructStaked'; tick: number; site: number; structure: number }
   /** Field works: progress reached ONE; the site row is free again. */
@@ -3661,8 +3661,19 @@ export class Sim {
     }
     const why = this.footprintRefusal(x, y, 1, 1);
     if (why !== null) return why;
-    if (this.structureCount_ >= MAX_STRUCTURES) return 'no_structure_slot';
+    if (this.structureSlotsFree() <= 0) return 'no_structure_slot';
     return null;
+  }
+
+  /** Structure ids still free for a NEW structure (GH-1798): the table's room less one id held by every live field-works
+   *  site not yet staked, since `tryStake` will spend one. Ids are never reused (R0.10), so a stake-and-cancel cycle burns
+   *  one for good, and without this the 257th `addStructure` threw out of the tick. Bounded by MAX_SITES; no allocation. */
+  private structureSlotsFree(): number {
+    let held = 0;
+    for (let k = 0; k < MAX_SITES; k++) {
+      if (this.siteAlive[k] === 1 && this.siteStructure[k] < 0) held++;
+    }
+    return MAX_STRUCTURES - this.structureCount_ - held;
   }
 
   /** `fortify`: place the piece if `fortifyReason` allows, and say which in an event. */
@@ -3932,6 +3943,12 @@ export class Sim {
         this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason });
         return;
       }
+      // GH-1798: every structure id is spoken for (built, or held by an unstaked site), so this site could never stake.
+      // Refused here, where the app refunds the charge, as `fortifyReason` refuses a set-up piece.
+      if (this.structureSlotsFree() <= 0) {
+        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_structure_slot' });
+        return;
+      }
       for (let k = 0; k < MAX_SITES; k++) {
         if (this.siteAlive[k] === 0) {
           site = k;
@@ -4104,6 +4121,9 @@ export class Sim {
       if (this.siteDistSq(site, fw, fh, this.posX[i], this.posY[i]) <= BUILD_RANGE_SQ) arrived = true;
     }
     if (!arrived) return -1;
+    // GH-1798 backstop: applyConstruct and fortifyReason hold an id for every unstaked site, so the table cannot be full
+    // here; if it ever is, the site waits unstaked rather than throw out of the tick.
+    if (this.structureCount_ >= MAX_STRUCTURES) return -1;
     const side = this.siteSide[site];
     for (let i = 0; i < this.count; i++) {
       if (this.onPad(i, site, fw, fh) && this.side[i] !== side) return -1;

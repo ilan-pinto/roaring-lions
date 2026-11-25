@@ -580,3 +580,67 @@ describe('construct and the hash (D1)', () => {
     expect(sim.fieldWorksLive).toBe(false);
   });
 });
+
+// GH-1798: structure ids are never reused (R0.10), so stake-then-cancel burns one id a cycle. The table holds 256
+// (MAX_STRUCTURES, a literal here: oracles take literals). This world authors none, so the 256 cycles below spend every
+// id; the 257th order must be REFUSED, not throw 'too many structures' out of the tick.
+describe('construct: the structure table fills (GH-1798)', () => {
+  const TABLE = 256;
+
+  /** Order the medic at (4, 4), tick until it stakes, cancel it, tick once. Returns the tick events. */
+  function cycle(sim: Sim, b: number, medic: number): SimEvent[] {
+    const out: SimEvent[] = [];
+    sim.queueCommand({ kind: 'construct', ids: [b], structType: medic, x: 4, y: 4 });
+    for (let t = 0; t < 40; t++) {
+      const ev = sim.tick();
+      out.push(...ev);
+      if (ev.some((e) => e.kind === 'constructStaked' || e.kind === 'constructRefused')) break;
+    }
+    const site = sim.works.alive[0] === 1 ? 0 : -1;
+    if (site >= 0) sim.queueCommand({ kind: 'cancelConstruct', site });
+    out.push(...sim.tick());
+    return out;
+  }
+
+  it('256 stake-and-cancel cycles spend the table; the next order is refused no_structure_slot and the tick survives', () => {
+    const { sim, medic, eng } = world();
+    const b = sim.spawn(eng, 0, at(3.5), at(4.5)); // beside the pad: it stakes at once
+    for (let n = 0; n < TABLE; n++) {
+      const ev = cycle(sim, b, medic);
+      expect(ev.some((e) => e.kind === 'constructStaked'), `cycle ${n} staked`).toBe(true);
+    }
+    expect(sim.structureCount).toBe(TABLE);
+    let ev: SimEvent[] = [];
+    expect(() => {
+      ev = cycle(sim, b, medic);
+    }).not.toThrow();
+    expect(ev).toContainEqual({ kind: 'constructRefused', tick: expect.any(Number), structType: medic, x: 4, y: 4, reason: 'no_structure_slot' });
+    expect(ev.some((e) => e.kind === 'constructStaked')).toBe(false);
+    expect(sim.works.alive[0]).toBe(0);
+    // And the world keeps ticking.
+    expect(() => run(sim, 20)).not.toThrow();
+  });
+
+  it('an unstaked site holds its id: with one id left, a second pending site is refused', () => {
+    const { sim, medic, eng } = world();
+    const b = sim.spawn(eng, 0, at(3.5), at(4.5));
+    for (let n = 0; n < TABLE - 1; n++) cycle(sim, b, medic);
+    expect(sim.structureCount).toBe(TABLE - 1);
+    // A far engineer: both sites stay pending this tick. The first takes the last id; the second has none.
+    // Two engineers: a second order to the same unit would take it off the first site.
+    const far = sim.spawn(eng, 0, at(11.5), at(11.5));
+    const other = sim.spawn(eng, 0, at(11.5), at(10.5));
+    sim.queueCommand({ kind: 'construct', ids: [far], structType: medic, x: 8, y: 8 });
+    sim.queueCommand({ kind: 'construct', ids: [other], structType: medic, x: 0, y: 8 });
+    const ev = run(sim, 1);
+    expect(ev.filter((e) => e.kind === 'constructQueued')).toHaveLength(1);
+    expect(ev).toContainEqual({ kind: 'constructRefused', tick: expect.any(Number), structType: medic, x: 0, y: 8, reason: 'no_structure_slot' });
+    // Walking over and staking spends the held id without throwing.
+    let later: SimEvent[] = [];
+    expect(() => {
+      later = run(sim, 400);
+    }).not.toThrow();
+    expect(later.some((e) => e.kind === 'constructStaked')).toBe(true);
+    expect(sim.structureCount).toBe(TABLE);
+  });
+});
