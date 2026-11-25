@@ -8,12 +8,20 @@ const read = (dir: string, ok: (n: string) => boolean) =>
   readdirSync(new URL(dir, root)).filter(ok).map((n) => ({ n: `${dir}${n}`, text: readFileSync(new URL(`${dir}${n}`, root), 'utf8') }));
 
 describe('no public factory board issue', () => {
-  const files = [...read('.github/workflows/', () => true), ...read('tools/factory/', (n) => n.endsWith('.mjs'))];
-  it('reads at least the factory workflows and tools (so the scan cannot pass vacuously)', () => {
+  // Workflows, the factory tools AND their type files, and every agent doc (steward review of PR 1764: the var in an agent
+  // doc or a .d.mts survived the narrower scan).
+  const files = [
+    ...read('.github/workflows/', () => true),
+    ...read('tools/factory/', (n) => n.endsWith('.mjs') || n.endsWith('.d.mts')),
+    ...read('.claude/agents/', (n) => n.endsWith('.md')),
+  ];
+  it('reads at least the factory workflows, tools, type files and agents (so the scan cannot pass vacuously)', () => {
     expect(files.some((f) => f.n.endsWith('factory-weekly-report.yml'))).toBe(true);
     expect(files.some((f) => f.n.endsWith('ci-watch.mjs'))).toBe(true);
+    expect(files.some((f) => f.n.endsWith('ci-watch.d.mts'))).toBe(true);
+    expect(files.some((f) => f.n.endsWith('devops-engineer.md'))).toBe(true);
   });
-  it('names FACTORY_BOARD_ISSUE in no workflow and no factory tool', () => {
+  it('names FACTORY_BOARD_ISSUE in no workflow, factory tool, type file or agent doc', () => {
     expect(files.filter((f) => f.text.includes('FACTORY_BOARD_ISSUE')).map((f) => f.n)).toEqual([]);
   });
 });

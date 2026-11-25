@@ -13,7 +13,7 @@ const BANNED: [string, RegExp][] = [
   ['a claude.ai link', /claude\.ai/i],
   ['an artifact path', /\/artifact\//i],
   ['a session id', /session_[0-9A-Za-z]/i],
-  ['a usage percentage', /\d+(\.\d+)?\s*%\s*(of\s+(the\s+)?(week|usage|quota)|used|usage)/i],
+  ['a usage percentage', /\d+(\.\d+)?\s*(%|percent\b|per\s+cent\b)\s*(of\s+(the\s+)?(week|usage|quota)|used|usage)/i],
   ['a token count', /\b\d[\d,.]*\s*[kKmM]?\s*tokens?\b/i],
 ];
 
@@ -67,6 +67,8 @@ describe('the playbook checks', () => {
       ['the page at /artifact/abc', 'an artifact path'],
       ['from session_01Abc', 'a session id'],
       ['we were at 83% of the week', 'a usage percentage'],
+      ['83 percent used by Tuesday', 'a usage percentage'],
+      ['about 80 per cent of the week', 'a usage percentage'],
       ['it cost 12,000 tokens', 'a token count'],
     ] as const) {
       expect(problemsOf(`\n## Entries\n\n- 2026-11-25 · PR 1755 · ${text}\n`), text).toEqual([`contains ${what}`]);

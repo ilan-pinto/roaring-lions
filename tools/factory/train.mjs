@@ -13,6 +13,13 @@ import { fileURLToPath } from 'node:url';
 
 /** The branch the landing PR targets, and the one this script never merges into. */
 export const DEV_BRANCH = 'dev';
+/**
+ * Branches no train may ever touch: `dev` (the gatekeeper's) and `main` (production: every push deploys). The repo's
+ * default branch, read at run time, is added in main(). Steward review of PR 1764: a back-merge PR (head main, base
+ * dev, like PR 1758) carrying a train label made a PR based on main a legal step, and main deploys on push.
+ */
+export const PROTECTED_BRANCHES = ['dev', 'main'];
+
 /** Q1: a train carries at most this many PRs. */
 export const MAX_TRAIN = 4;
 /** Labels that exclude a PR from any train (the gatekeeper's blocking set, design Q2). */
@@ -33,7 +40,8 @@ export const ON_TRAIN_LABEL = 'factory:on-train';
  * @param {readonly TrainPr[]} prs any PRs; only those labelled `train:<name>` are taken
  * @returns {TrainPlan}
  */
-export function planTrain(name, prs) {
+export function planTrain(name, prs, opts = {}) {
+  const protectedSet = new Set([...PROTECTED_BRANCHES, ...(opts.protectedBranches ?? [])]);
   const label = `train:${name}`.toLowerCase();
   const train = prs.filter((pr) => pr.labels.some((l) => l.toLowerCase() === label));
   /** @type {string[]} */
@@ -47,6 +55,10 @@ export function planTrain(name, prs) {
     for (const l of pr.labels) {
       if (EXCLUDING_LABELS.includes(l.toLowerCase())) reasons.push(`PR ${pr.number} carries the label ${l}`);
     }
+    // Nothing on a train may touch a protected branch: not as a head (a back-merge from main, or dev itself), and not
+    // as a base, except the bottom PR's base, which must be dev and lands through the gatekeeper.
+    if (protectedSet.has(pr.headRef)) reasons.push(`PR ${pr.number} has the protected branch ${pr.headRef} as its head`);
+    if (pr.baseRef !== DEV_BRANCH && protectedSet.has(pr.baseRef)) reasons.push(`PR ${pr.number} is based on the protected branch ${pr.baseRef}`);
   }
 
   // The chain: exactly one PR on dev, every other PR based on another train PR's head, nobody sharing a base.
@@ -89,8 +101,11 @@ export function planTrain(name, prs) {
  * The in-stack-only guard: a step may never merge into `dev`. Called before every merge request.
  * @param {TrainStep} step
  */
-export function assertInStack(step) {
-  if (step.into === DEV_BRANCH) throw new Error(`refusing to merge PR ${step.merge} into ${DEV_BRANCH}: that is the gatekeeper's`);
+export function assertInStack(step, extraProtected = []) {
+  const protectedSet = new Set([...PROTECTED_BRANCHES, ...extraProtected]);
+  if (protectedSet.has(step.into)) {
+    throw new Error(`refusing to merge PR ${step.merge} into ${step.into}: a protected branch (dev is the gatekeeper's; main is production)`);
+  }
 }
 
 /** The plan as the text printed and commented: PR numbers and branch names only. */
@@ -147,7 +162,10 @@ async function main(argv) {
     raws.push(...batch);
     if (batch.length < 100) break;
   }
-  const plan = planTrain(name, raws.map(toPr));
+  // The repo's default branch is protected too, whatever it is named.
+  const defaultBranch = (await github('GET', `/repos/${repo}`, token)).default_branch;
+  const extra = typeof defaultBranch === 'string' && defaultBranch ? [defaultBranch] : [];
+  const plan = planTrain(name, raws.map(toPr), { protectedBranches: extra });
   const text = describePlan(name, plan);
   console.log(text);
   if (!plan.ok) process.exit(1);
@@ -156,7 +174,7 @@ async function main(argv) {
     return;
   }
   for (const step of plan.steps) {
-    assertInStack(step);
+    assertInStack(step, extra);
     // Each merge moves its base branch, which is the next PR's head: read the live head sha every time.
     const live = await github('GET', `/repos/${repo}/pulls/${step.merge}`, token);
     if (live.draft || live.state !== 'open' || live.base.ref !== step.into) throw new Error(`PR ${step.merge} changed since the plan; stopping`);
