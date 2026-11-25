@@ -16,5 +16,6 @@ export function p90(values: number[]): number | null;
 export function greenToMerge(prs: ReportPr[]): { p90Min: number; n: number } | null;
 export function ciHoursPerMergedPr(runs: ReportRun[], mergedCount: number): { hours: number; perPr: number; merged: number } | null;
 export function openLeadItems(items: LeadInput[]): LeadItem[];
-export function stuckRuns(entries: { run: ReportRun; jobs: { conclusion?: string | null }[] }[], nowMs: number): StuckSummary | null;
+export function stuckRuns(entries: { run: ReportRun; jobs: { conclusion?: string | null }[]; supersededByNewerRun?: boolean }[], nowMs: number): StuckSummary | null;
 export function renderReport(metrics: ReportMetrics): string;
+export function collectPages(getJson: (path: string) => Promise<any>, path: string, pick: (doc: any) => any[], opts?: { maxPages?: number; stop?: (batch: any[]) => boolean }): Promise<any[]>;

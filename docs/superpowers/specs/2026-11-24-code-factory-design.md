@@ -45,7 +45,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 14 | CI watchdog (§7.1) | **A scheduled GitHub Action (no tokens), never a cloud session.** It cancels after 20–30 min with no step finishing and re-runs failed jobs once. **Never on `main`**, whose run carries the release step | same |
 | 15 | Readability gate (§9.7) | **A trade always comes to the lead. The scorecard is report-only until its noise floors are measured**, per the repo's floors-from-measured-runs rule. *Re-anchored by the lead on 24 Nov: technical art's goal is realism and a wow effect; readability and the preset's cost budget are its guard rails, and the lead's wow review is its truth signal (§9.7)* | same |
 | 16 | Learning loop (§8.5) | **Post-mortems as issue comments, freely. A playbook line lands only by reviewed PR, with at most ~20 lines per station** | same |
-| 17 | Usage source (new) | **The PM reads usage each day (`get_usage` or by hand) and posts it to the board issue; scripts read that post.** The token metrics are built around a daily reading. The PM's plan page already records such readings ("81 percent at day 5.43 of 7", 23 Nov), so this formalises an existing habit | same |
+| 17 | Usage source (new) | **The PM reads usage each day (`get_usage` or by hand) and posts it to the board issue; scripts read that post.** The token metrics are built around a daily reading. The PM's plan page already records such readings by hand, so this formalises an existing habit | same |
 | 18 | Unattended rights (new) | **Q1, Q2 and Q14 are one grant with one exclusion list. Before any of it is built, verify what the steward's GitHub credential can do, and require CI checks on `dev`'s branch protection**, so a steward bug cannot merge red | same |
 | 19 | Who runs technical art (new, 24 Nov) | **Split by hardware, one owner.** The `tech-artist` agent (Opus for judgement and review, Sonnet for scripts) runs on the cloud worker "RL cloud — probes", renamed "RL cloud — tech art and probes". It owns the hero-moment list, realism briefs, review of every R6 and frame-moving R2 change, the realism checks and the budget numbers. Hero-moment captures, look-dev and Blender run on the Mac station at its request, batched into the one Mac slot by the PM. Meshy still needs the lead's typed go. `render-vfx` and `blender-art` build, and do not judge their own output; `perf-analyst` owns the cost side of each trade. **The lead gives the wow verdict and rules on trades**; the producer owns the schedule and the Mac queue | — |
 
@@ -121,6 +121,11 @@ than 3000 files, or a change under `.github/workflows/`, `.github/factory-labels
 `data/arena/results.json`. **Any change under `packages/sim/` is excluded unless the PR also carries `sim-guard:approved`**
 (sim-guard reviewed it: invariants, determinism, golden hash). New commits, a draft conversion, an unlabel or a newly
 applicable exclusion switch off any auto-merge that had been armed (new commits and a draft also remove the label).
+
+The approval and the sim-guard label count only when applied by someone in the `FACTORY_APPROVERS` repository variable
+(comma-separated logins; it fails closed when empty, so nobody may approve until it is set). While agents act as the lead,
+that limits who may approve but cannot separate the author from the approver. A merge happens only on the `labeled` event
+for `factory:approved`, at the sha that event carries, never on a later `synchronize` or a re-run.
 
 The app key is confined: `STEWARD_APP_PRIVATE_KEY` appears in exactly one job, which checks out the base branch only
 (`persist-credentials: false`, no `ref:`) and runs no `pnpm`, `npm` or `npx`; `gatekeeper-workflow.test.ts` pins this.
@@ -227,7 +232,7 @@ issue comments. Three other stores sit alongside them. The PM's ledger and queue
 | P4 | **Hard budgets are found late**, at refresh time and not at design time | the D1 50-query cap (PR 1481 and PR 1502 collided, PR 1728), `MAX_STRUCTURES` 256, the heap ceiling (PR 1566 raised twice, PR 1740 at 160 MiB, GH-1739) | S2 budget pre-flight |
 | P5 | **The lead is the queue.** `HOLD FOR LEAD` piled up to 13 of 17 PRs | fixed in part by moving "before deploy" items to the promotion checklist | S1/S3 ruling batches |
 | P6 | **The shared working tree** races on the git index | the house rules on `git add -A`, `git checkout <file>` and pathspec commits | S4 one worktree per slice |
-| P7 | **Token pacing** was eyeballed, and Opus ran 13+ points ahead of the weekly pace | the hold until 25 Nov | S0 governor |
+| P7 | **Token pacing** was eyeballed, and Opus ran ahead of the weekly pace | the hold until 25 Nov | S0 governor |
 | P8 | **Orchestrator misreads:** open PRs sorted by `updatedAt` treated as merge order; thumbnails judged without cropping | PM self-report | S6/S8 explicit filters, cropped diffs |
 | P9 | **State is split** across GitHub, the Mac-local `_coord/` files, an artifact and a stale HANDOVER, so a cloud station cannot read the queue | `cloud-queue.md` is on the Mac only; HANDOVER is 9 days stale | S0 state on GitHub |
 | P10 | **No intake template.** `.github/` has no issue forms and no PR template, so every ticket's shape is improvised | `ls .github` | S1 intake |
@@ -518,8 +523,9 @@ factory:intake → factory:triaged → factory:designing → factory:awaiting-ru
 side states: factory:blocked (names its blocker in a comment), factory:parked (existing `parked`)
 ```
 
-- Exactly one `factory:` label per issue or PR. A small workflow, `factory-labels.yml`, enforces it and comments when
-  a station moves an item, so the issue timeline **is** the audit trail.
+- Exactly one `factory:` label per issue or PR is the rule. `factory-labels.yml` is a create-and-update sync of the label
+  set from `.github/factory-labels.json`; enforcing a single state label (and commenting when a station moves an item, so
+  the issue timeline **is** the audit trail) is not built.
 - A PR inherits the issue's lane, area and risk class through `Closes GH-NNN` in its body, parsed by the same
   workflow.
 - The title prefixes `HOLD FOR LEAD` and `NEXT RELEASE` stay. `factory:awaiting-ruling` is the label form of the
@@ -646,6 +652,10 @@ GitHub's 6-hour default. It also records the measured worst cases, the slowest o
 `visual` 93, `visual-backends` 44, `visual-parity` 35, `memory` 23. A timeout only ends a hang at 130 or 140 minutes,
 and it says nothing about runs that never start. The `devops-engineer` owns a **CI watchdog**: a script,
 `tools/factory/ci-watch.ts`, run every 15 minutes by the same cloud scheduled-task mechanism as the fleet supervisor.
+
+The watchdog ships as stage 1, comment only (`tools/factory/ci-watch.mjs`, a scheduled GitHub Action). The cancel and the single
+re-run of Q14 are a later switch-on. The scheduled workflows (the watchdog and the weekly report) run only from the default
+branch `main`, so they start after the promotion that carries them, and they run `main`'s copy.
 
 | Stuck shape | How it is seen | What happens |
 |---|---|---|
@@ -831,7 +841,7 @@ value: it is run against last week's PRs and compared with a hand count of three
 | Main red share | `tools/src/ci/main-red-share.ts --days=7` | exists | **< 3%** (the GH-1409 target) |
 | Budget surprises | PRs that raised a hard budget after design (P4) | 3+ this month | any one goes back to S2 |
 | Tokens per merged PR | sum of the receipts ÷ merges, by risk class | — | trend; `factory-auditor` input |
-| Pace | the governor's reading against the straight line to the reset (P7) | 13+ ahead at worst | **> 5 ahead**: no new Opus tasks |
+| Pace | the governor's reading against the straight line to the reset (P7) | ahead of the line in the week it was eyeballed | **> 5 ahead**: no new Opus tasks |
 | Release-note coverage | player-facing PRs with a fragment ÷ player-facing PRs (S9) | not measured; entries are added at landing or reconstructed at promotion | **100%**; a miss is a verify bug |
 | Release-note rewording | entries the lead changed at promotion ÷ entries | — | report only (wording quality) |
 | Back-merge lag | release published → `main` → `dev` back-merge merged | manual today | **< 2 h** |

@@ -1,9 +1,11 @@
 // factory:verify (code factory design §3.1 S5). Fixtures are literals written by hand; the expected plans are written
 // out, never computed by the module under test. The last block reads the real matrix and checks every cmd is real.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MATRIX_PATH, addedPaths, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem, skillsFor } from '../../factory/verify.mjs';
+import { MATRIX_PATH, addedPaths, baseProblem, emptyProblem, runGate, shellQuote, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem, skillsFor } from '../../factory/verify.mjs';
 import type { Matrix } from '../../factory/verify.mjs';
 
 const real = JSON.parse(readFileSync(MATRIX_PATH, 'utf8')) as Matrix;
@@ -178,5 +180,44 @@ describe('the shipped matrix: the domain skills', () => {
     expect(projectSkills.length).toBeGreaterThanOrEqual(5);
     const reached = new Set(matrix.skills.flatMap((row) => row.skills));
     expect(projectSkills.filter((s) => !reached.has(s))).toEqual([]);
+  });
+});
+
+describe('the base and the empty diff fail closed', () => {
+  it('a base that does not resolve is a problem, and one that does is not', () => {
+    const calls: string[][] = [];
+    expect(baseProblem('origin/nope', (a) => { calls.push(a); return { status: 128 }; })).toContain('does not resolve');
+    expect(calls[0]).toEqual(['rev-parse', '--verify', '--quiet', 'origin/nope^{commit}']);
+    expect(baseProblem('origin/dev', () => ({ status: 0 }))).toBeNull();
+    expect(baseProblem('origin/dev', () => ({ status: null }))).not.toBeNull();
+  });
+  it('zero changed paths is refused unless --allow-empty', () => {
+    expect(emptyProblem([], false)).toContain('vacuous');
+    expect(emptyProblem([], true)).toBeNull();
+    expect(emptyProblem(['a.ts'], false)).toBeNull();
+  });
+});
+
+describe('a path with shell syntax stays one literal argument', () => {
+  const hostile = "tools/src/$(touch PWNED).test.ts";
+  it('plans it as one argv entry and prints it quoted', () => {
+    const g = planGates(['tools/src/$(touch PWNED).ts'], real, () => true).find((x) => x.id === 'tests:colocated');
+    expect(g?.argv).toEqual(['npx', 'vitest', 'run', hostile]);
+    expect(g?.cmd).toBe(`npx vitest run '${hostile}'`);
+    expect(shellQuote("a'b")).toBe("'a'\\''b'");
+  });
+  it('runs with no shell, so nothing is executed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'verify-'));
+    try {
+      const seen: unknown[][] = [];
+      runGate({ cmd: 'x', argv: ['npx', 'vitest', 'run', hostile] }, (...a: unknown[]) => { seen.push(a); return { status: 0 }; });
+      expect(seen[0]).toEqual(['npx', ['vitest', 'run', hostile], { shell: false, stdio: 'inherit' }]);
+      const r = runGate({ cmd: 'x', argv: ['node', '-e', 'process.stdout.write(process.argv[1])', `$(touch ${dir}/PWNED)`] }, (f: string, a: string[], o: object) =>
+        execFileSync(f, a, { ...o, stdio: 'pipe', cwd: dir }));
+      expect(String(r)).toBe(`$(touch ${dir}/PWNED)`);
+      expect(existsSync(join(dir, 'PWNED'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

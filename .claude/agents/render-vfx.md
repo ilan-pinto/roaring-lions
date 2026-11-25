@@ -101,9 +101,6 @@ about 1,150 figures. `pnpm perf:census` is the CI gate on draw calls.
   (GH-1404, GH-1405). Do not touch it.
 - The Electron desktop wrapper (`tools/desktop/`), the menu and shell UI in `packages/app`, and the sim.
 
-**Read first, for the area you change:** `docs/agent-notes/renderer.md`, `terrain-rendering.md`, `visual-gate.md`,
-`mesh-units.md`, `webgpu-backend.md` and `campaign-board-and-scene-host.md`, plus CLAUDE.md's "The three.js backend".
-
 **Read CLAUDE.md's "The three.js backend" before touching `packages/render/src/three/`, and `docs/agent-notes/renderer.md`,
 `terrain-rendering.md` and `visual-gate.md` for the area you change.** The rules that have each already cost a bug:
 
@@ -203,5 +200,6 @@ allowlist.
 - Drive anything from wall-clock frame time that should read the sim clock
 - Claim a UI feature works based on `window.__lions.*` alone
 - Flip `RAGDOLL_PRESETS_LIVE` or `SOFT_PARTICLES_PRESET_LIVE`, or touch the audio code, without the lead
-- Kill a dev server or any process it did not start; use port 5177
+- Kill a dev server, or any process it did not start
+- Use port 5177 (the lead's dev server); run on your own port
 - Load a font from a CDN

@@ -2,7 +2,7 @@
 // failure case changes ONE fact of the aligned release and expects exactly its own line to go false.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DERIVED, alignReport, formatReport, type Facts } from '../../ci/release-align.mjs';
+import { DERIVED, alignReport, formatReport, parseLsRemoteTags, tagFactFrom, type Facts } from '../../ci/release-align.mjs';
 
 const BUMP = 'b'.repeat(40);
 const CUT = 'c'.repeat(40);
@@ -91,7 +91,7 @@ describe('alignReport', () => {
     left.next = { exists: true, doc: { version: 'next', units: [], rules: [], fixes: [] }, fragments: ['GH-5.json'] };
     expect(failed(left)).toEqual(['release notes']);
     const line = alignReport(left).lines.find((l) => l.surface === 'release notes');
-    expect(line?.detail).toBe('data/release-notes/v0.135.0.json is X, but next.d still has 1 fragment on main (GH-5.json)');
+    expect(line?.detail).toBe('data/release-notes/v0.135.0.json is 0.135.0, but next.d still has 1 fragment on main (GH-5.json)');
     const clean = aligned();
     clean.next = { exists: true, doc: { version: 'next', units: [], rules: [], fixes: [] }, fragments: [] };
     expect(failed(clean)).toEqual([]);
@@ -148,5 +148,33 @@ describe('the derived-surface patterns, against the real files', () => {
   it.each(DERIVED.map((d) => [d.surface, d.patterns] as const))('%s matches today\'s text', (surface, patterns) => {
     const text = readFileSync(new URL(`../../../${surface}`, import.meta.url), 'utf8');
     for (const p of patterns) expect(text).toMatch(p);
+  });
+});
+
+describe('remote tags (a re-pointed remote tag is read as it is on the remote)', () => {
+  const A = 'a'.repeat(40);
+  const NEW = 'd'.repeat(40);
+  const text = [
+    `${A}\trefs/tags/v0.135.0`,
+    `${BUMP}\trefs/tags/v0.135.0^{}`,
+    `${NEW}\trefs/tags/cut/v0.135.0`,
+    `${CUT}\trefs/tags/cut/v0.135.0^{}`,
+    `${A}\trefs/tags/light`,
+  ].join('\n');
+  it('peels an annotated tag to its commit, and reads a lightweight one as a commit', () => {
+    const tags = parseLsRemoteTags(text);
+    expect(tagFactFrom(tags, 'v0.135.0')).toEqual({ exists: true, type: 'tag', commit: BUMP });
+    expect(tagFactFrom(tags, 'cut/v0.135.0')).toEqual({ exists: true, type: 'tag', commit: CUT });
+    expect(tagFactFrom(tags, 'light')).toEqual({ exists: true, type: 'commit', commit: A });
+    expect(tagFactFrom(tags, 'v9.9.9')).toEqual({ exists: false });
+  });
+  it('a failed ls-remote is unknown (ok null), never a false failure', () => {
+    const f = aligned();
+    f.tag = tagFactFrom(null, 'v0.135.0');
+    f.cutTag = tagFactFrom(null, 'cut/v0.135.0');
+    expect(failed(f)).toEqual([]);
+    const lines = alignReport(f).lines;
+    expect([lines[1].ok, lines[2].ok]).toEqual([null, null]);
+    expect(lines[1].detail).toContain('not checked');
   });
 });

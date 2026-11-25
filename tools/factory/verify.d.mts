@@ -4,7 +4,7 @@ export interface GateDef { cmd: string; cost: number; where: 'any' | 'mac'; need
 export interface MatrixRow { glob: string; gates: string[]; why: string }
 export interface SkillRow { glob: string; skills: string[]; why?: string }
 export interface Matrix { gates: Record<string, GateDef>; rows: MatrixRow[]; skills?: SkillRow[] }
-export interface PlannedGate { id: string; cmd: string; cost: number; where: 'any' | 'mac'; needs?: string; paths: string[] }
+export interface PlannedGate { id: string; cmd: string; cost: number; where: 'any' | 'mac'; needs?: string; argv?: string[]; paths: string[] }
 export interface MatrixIo { rootScripts: readonly string[]; toolsScripts: readonly string[]; exists: (path: string) => boolean }
 export const MATRIX_PATH: URL;
 export const FORBIDDEN_IN_CMD: readonly string[];
@@ -18,3 +18,7 @@ export function releaseNoteProblem(paths: readonly string[], commitMessages: rea
 export function falsificationProblem(addedPaths: readonly string[], commitMessages: readonly string[]): string | null;
 export function main(argv: string[]): number;
 export function skillsFor(paths: readonly string[], matrix: Matrix): { skill: string; paths: string[] }[];
+export function shellQuote(s: string): string;
+export function baseProblem(base: string, runGit: (args: string[]) => { status: number | null }): string | null;
+export function emptyProblem(paths: readonly string[], allowEmpty: boolean): string | null;
+export function runGate(g: { cmd: string; argv?: string[] }, spawn?: (...args: any[]) => any): any;

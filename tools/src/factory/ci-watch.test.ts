@@ -1,6 +1,6 @@
 // The CI watchdog, stage 1 (comment only). Fixtures are literals; every expected value is written out by hand.
 import { describe, expect, it } from 'vitest';
-import { classifyRun, markerOf, planComments, targetKey } from '../../factory/ci-watch.mjs';
+import { classifyRun, fetchAllCommentBodies, isSuperseded, markerOf, planComments, targetKey } from '../../factory/ci-watch.mjs';
 import type { WatchEntry, WatchJob, WatchRun } from '../../factory/ci-watch.mjs';
 
 const NOW = Date.parse('2026-11-24T12:00:00Z');
@@ -140,5 +140,38 @@ describe('planComments', () => {
     expect(targetKey({ kind: 'pr', number: 7 })).toBe('pr:7');
     expect(targetKey({ kind: 'issue', number: 55 })).toBe('issue:55');
     expect(targetKey({ kind: 'summary' })).toBe('summary');
+  });
+});
+
+describe('fetchAllCommentBodies', () => {
+  const comment = (i: number, body = `c${i}`) => ({ body });
+  it('reads page 2, so a marker beyond the first 100 comments is found and not posted twice', async () => {
+    const marker = markerOf(77, 'stuck');
+    const pages: Record<number, { body: string }[]> = {
+      1: Array.from({ length: 100 }, (_, i) => comment(i)),
+      2: [comment(0, `${marker}\nCI watchdog: run 77`), comment(1)],
+    };
+    const asked: string[] = [];
+    const bodies = await fetchAllCommentBodies(async (p) => { asked.push(p); return pages[Number(/&page=(\d+)/.exec(p)?.[1])] ?? []; }, 'o/r', 9);
+    expect(asked).toEqual(['/repos/o/r/issues/9/comments?per_page=100&page=1', '/repos/o/r/issues/9/comments?per_page=100&page=2']);
+    expect(bodies).toHaveLength(102);
+    const run = { id: 77, head_branch: 'feat/x', status: 'in_progress', created_at: '2026-11-24T09:00:00Z', run_started_at: '2026-11-24T09:00:00Z', pull_requests: [{ number: 9 }] };
+    const entries = [{ run, jobs: [] }];
+    const now = Date.parse('2026-11-24T12:00:00Z');
+    expect(planComments(entries, { 'pr:9': bodies }, now)).toEqual([]);
+    expect(planComments(entries, { 'pr:9': bodies.slice(0, 100) }, now)).toHaveLength(1);
+  });
+  it('stops after a short page and returns an empty thread as []', async () => {
+    let n = 0;
+    expect(await fetchAllCommentBodies(async () => { n++; return []; }, 'o/r', 1)).toEqual([]);
+    expect(n).toBe(1);
+  });
+});
+
+describe('isSuperseded', () => {
+  const r = (id: number, branch: string, at: string) => ({ id, head_branch: branch, status: 'completed', created_at: at });
+  it('is true only for a newer run of the same branch', () => {
+    const runs = [r(1, 'a', '2026-11-24T09:00:00Z'), r(2, 'a', '2026-11-24T10:00:00Z'), r(3, 'b', '2026-11-24T11:00:00Z')];
+    expect([isSuperseded(runs[0], runs), isSuperseded(runs[1], runs), isSuperseded(runs[2], runs)]).toEqual([true, false, false]);
   });
 });

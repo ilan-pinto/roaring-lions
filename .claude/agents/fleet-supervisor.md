@@ -26,7 +26,7 @@ One short message, one line per finding:
 
 - **Workers**: idle while a slice sits ready, `failed`, `disconnected`, or `blocked` past the limit, each with its
   session title and the slice it holds.
-- **PRs**: green but unlabelled (no `factory:approved` or `factory:in-review`), so the steward will not act on them.
+- **PRs**: every green PR into dev that is not merged, each with how long it has been green and its hold reasons (`DO NOT AUTO-MERGE` with the reason: a HOLD FOR LEAD title, `factory:awaiting-ruling`, a bot author), exactly as `fleet.mjs` lists them.
 - **Queue**: the next slice per lane from `queue.mjs` (number, title, prio, risk, agent), the slices it skipped with
   their reasons, and the ones that need triage.
 

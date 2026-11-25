@@ -13,7 +13,7 @@
 // `main` touches the filesystem. The entries were already held to the schema and the filter gate
 // (tools/validate_release_notes.mjs) by `validate:data` in the `gates` job this job needs.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { foldNotes } from './release-notes-fold.mjs';
@@ -27,6 +27,29 @@ export const HEADINGS = /** @type {const} */ ([
   ['rules', 'Rules and features'],
   ['fixes', 'Fixes'],
 ]);
+
+/**
+ * A symlink among the notes (next.json, or anything under next.d) is refused, never followed and never skipped: a link could
+ * point the cut or the validator at a file outside the notes, and a Dirent-based listing silently drops it. One message per link.
+ * @param {string} dir the release-notes directory
+ * @returns {string[]}
+ */
+export function symlinkProblems(dir) {
+  /** @type {string[]} */
+  const out = [];
+  const check = (/** @type {string} */ file) => {
+    try {
+      if (lstatSync(file).isSymbolicLink()) out.push(`${file} is a symlink: release notes must be regular files`);
+    } catch {
+      /* not there */
+    }
+  };
+  // Top-level .json covers next.json and a released vX.json (a `git mv` of a link moves the link).
+  if (existsSync(dir)) for (const n of readdirSync(dir)) if (n.endsWith('.json')) check(join(dir, n));
+  const frag = join(dir, 'next.d');
+  if (existsSync(frag)) for (const n of readdirSync(frag)) check(join(frag, n));
+  return out;
+}
 
 /** The body of a release whose three sections are all empty. */
 export const NOTHING = 'No player-facing changes';
@@ -124,6 +147,8 @@ function main(argv) {
       writeFileSync(released, emptyNotes(version));
     }
     const fragDir = join(dir, 'next.d');
+    const links = symlinkProblems(dir);
+    if (links.length > 0) throw new Error(`release-notes: ${links.join('; ')}`);
     const names = existsSync(fragDir) ? readdirSync(fragDir).filter((n) => n.endsWith('.json')) : [];
     if (names.length > 0) {
       const fragments = names.map((name) => {

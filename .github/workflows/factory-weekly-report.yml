@@ -28,8 +28,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      GITHUB_TOKEN: ${{ github.token }}
-      GH_TOKEN: ${{ github.token }}
       FACTORY_BOARD_ISSUE: ${{ vars.FACTORY_BOARD_ISSUE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,12 +39,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Main red share (its own tool, one line)
         continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: pnpm --filter @lions/tools exec tsx src/ci/main-red-share.ts --days=7 --repo="$GITHUB_REPOSITORY" > main-red-line.txt
       - name: Build the report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           node tools/factory/weekly-report.mjs --days=7 --main-red-line="$(cat main-red-line.txt 2>/dev/null || true)" > report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Post to the board issue
         if: ${{ env.FACTORY_BOARD_ISSUE != '' }}
         continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh issue comment "$FACTORY_BOARD_ISSUE" --repo "$GITHUB_REPOSITORY" --body-file report.md

@@ -1,6 +1,6 @@
 // Type declaration for release-align.mjs, so tools/src/ci/release-align.test.ts (strict TypeScript) can import the plain
 // Node module. Same arrangement as tools/ci/promotion-pr.d.mts.
-export interface TagFact { exists: boolean; type?: string; commit?: string }
+export interface TagFact { exists: boolean; type?: string; commit?: string; unknown?: boolean }
 export interface Facts {
   version: string;
   mainVersion: string | null;
@@ -21,3 +21,5 @@ export function bumpSubject(x: string): string;
 export function alignReport(facts: Facts): { lines: Line[]; ok: boolean };
 export function formatReport(report: { lines: Line[] }): string;
 export function gather(remote: string, x: string): Promise<Facts>;
+export function parseLsRemoteTags(text: string): Map<string, { tagSha: string; peeled?: string }>;
+export function tagFactFrom(tags: Map<string, { tagSha: string; peeled?: string }> | null, name: string): TagFact;

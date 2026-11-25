@@ -32,7 +32,7 @@ export const DERIVED = [
 export const bumpSubject = (x) => `chore(release): v${x} [skip ci]`;
 
 /**
- * @typedef {{ exists: boolean, type?: string, commit?: string }} TagFact
+ * @typedef {{ exists: boolean, type?: string, commit?: string, unknown?: boolean }} TagFact
  * @typedef {{
  *   version: string,
  *   mainVersion: string | null,
@@ -68,14 +68,16 @@ export function alignReport(f) {
     f.mainVersion === x ? `version ${x}` : `origin/main says ${f.mainVersion ?? '(unreadable)'}, expected ${x}`);
 
   const bump = f.tag.commit;
-  if (!f.tag.exists) add(`tag v${x}`, false, 'missing');
+  if (f.tag.unknown) add(`tag v${x}`, null, 'not checked: the remote tags could not be read (git ls-remote failed)');
+  else if (!f.tag.exists) add(`tag v${x}`, false, 'missing');
   else if (f.tag.type !== 'tag') add(`tag v${x}`, false, `is ${f.tag.type ?? 'unknown'}, not annotated (--follow-tags drops it)`);
   else if (f.bumpSubject !== bumpSubject(x)) {
     add(`tag v${x}`, false, `annotated, but its commit ${short(bump)} is "${f.bumpSubject ?? ''}", not the bump commit`);
   } else add(`tag v${x}`, true, `annotated, on the bump commit ${short(bump)}`);
 
   const cutName = `cut/v${x}`;
-  if (!f.cutTag.exists) add(`tag ${cutName}`, false, 'missing');
+  if (f.cutTag.unknown) add(`tag ${cutName}`, null, 'not checked: the remote tags could not be read (git ls-remote failed)');
+  else if (!f.cutTag.exists) add(`tag ${cutName}`, false, 'missing');
   else if (f.cutTag.type !== 'tag') add(`tag ${cutName}`, false, `is ${f.cutTag.type ?? 'unknown'}, not annotated`);
   else if (f.promoted && f.cutTag.commit !== f.promoted) {
     add(`tag ${cutName}`, false, `on ${short(f.cutTag.commit)}, but the promoted dev commit is ${short(f.promoted)}`);
@@ -105,7 +107,7 @@ export function alignReport(f) {
         : 'next.json is not empty on main';
   if (!n.exists) add('release notes', false, `${noteName} is missing${nextDetail ? `; ${nextDetail}` : ''}`);
   else if (n.version !== x) add('release notes', false, `${noteName} says version ${n.version ?? '(none)'}, expected ${x}`);
-  else if (!nextOk) add('release notes', false, `${noteName} is X, but ${nextDetail}`);
+  else if (!nextOk) add('release notes', false, `${noteName} is ${x}, but ${nextDetail}`);
   else add('release notes', true, `${noteName} is ${x}; next.json is empty and next.d has no fragments`);
 
   for (const d of DERIVED) {
@@ -150,12 +152,44 @@ function git(args) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-/** @param {string} remote @param {string} name @returns {TagFact} */
-function tagFact(remote, name) {
-  void remote;
-  const type = git(['cat-file', '-t', `refs/tags/${name}`]);
-  if (type === null) return { exists: false };
-  return { exists: true, type, commit: git(['rev-parse', `refs/tags/${name}^{commit}`]) ?? undefined };
+/**
+ * The REMOTE's tags, from `git ls-remote --tags` text: `<sha>\trefs/tags/<name>` and, for an annotated tag, a second
+ * `<sha>\trefs/tags/<name>^{}` line with the commit it points at. Local tags are not read: a remote tag that was re-pointed
+ * would still read as its old self here and report a false failure.
+ * @param {string} text
+ * @returns {Map<string, { tagSha: string, peeled?: string }>}
+ */
+export function parseLsRemoteTags(text) {
+  /** @type {Map<string, { tagSha: string, peeled?: string }>} */
+  const out = new Map();
+  for (const line of text.split('\n')) {
+    const m = /^([0-9a-f]{40,64})\s+refs\/tags\/(.+?)(\^\{\})?$/.exec(line.trim());
+    if (!m) continue;
+    const [, sha, name, peel] = m;
+    const e = out.get(name) ?? { tagSha: '' };
+    if (peel) e.peeled = sha;
+    else e.tagSha = sha;
+    out.set(name, e);
+  }
+  return out;
+}
+
+/**
+ * @param {Map<string, { tagSha: string, peeled?: string }> | null} tags null when ls-remote failed: the answer is unknown, never "missing"
+ * @param {string} name
+ * @returns {TagFact}
+ */
+export function tagFactFrom(tags, name) {
+  if (tags === null) return { exists: false, unknown: true };
+  const e = tags.get(name);
+  if (!e) return { exists: false };
+  return e.peeled ? { exists: true, type: 'tag', commit: e.peeled } : { exists: true, type: 'commit', commit: e.tagSha };
+}
+
+/** @param {string} remote @returns {Map<string, { tagSha: string, peeled?: string }> | null} */
+function remoteTags(remote) {
+  const out = git(['ls-remote', '--tags', remote]);
+  return out === null ? null : parseLsRemoteTags(out);
 }
 
 /** @param {string} ref @param {string} path */
@@ -170,7 +204,8 @@ function parse(raw) {
 export async function gather(remote, x) {
   const main = `${remote}/main`;
   const dev = `${remote}/dev`;
-  const tag = tagFact(remote, `v${x}`);
+  const tags = remoteTags(remote);
+  const tag = tagFactFrom(tags, `v${x}`);
   const bump = tag.commit;
   const notesRaw = parse(show(main, `data/release-notes/v${x}.json`));
   const nextRaw = show(main, 'data/release-notes/next.json');
@@ -199,7 +234,7 @@ export async function gather(remote, x) {
     version: x,
     mainVersion: versionOf(main),
     tag,
-    cutTag: tagFact(remote, `cut/v${x}`),
+    cutTag: tagFactFrom(tags, `cut/v${x}`),
     bumpSubject: bump ? git(['log', '-1', '--format=%s', bump]) : null,
     promoted: bump ? git(['rev-parse', '--verify', '--quiet', `${bump}^1^2^{commit}`]) : null,
     release,

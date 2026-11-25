@@ -14,7 +14,7 @@
 // Node built-ins only (fetch is global in Node 22).
 
 import { fileURLToPath } from 'node:url';
-import { classifyRun } from './ci-watch.mjs';
+import { classifyRun, isSuperseded } from './ci-watch.mjs';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -84,7 +84,7 @@ export function openLeadItems(items) {
 
 /**
  * Metric 5. Entries are completed ci.yml runs in the window with their jobs (jobs of a red or cancelled run; a green run needs none).
- * @param {{ run: any, jobs: any[] }[]} entries
+ * @param {{ run: any, jobs: any[], supersededByNewerRun?: boolean }[]} entries a run a newer run of its branch superseded is a normal concurrency cancel and never counts
  * @param {number} nowMs
  * @returns {{ count: number, timedOut: number, runnerCancelled: number, ids: number[] } | null} null when there is no run in the window
  */
@@ -93,10 +93,10 @@ export function stuckRuns(entries, nowMs) {
   let timedOut = 0;
   let runnerCancelled = 0;
   const ids = [];
-  for (const { run, jobs } of entries) {
+  for (const { run, jobs, supersededByNewerRun } of entries) {
     if (run.status !== 'completed') continue;
     const t = jobs.some((j) => j.conclusion === 'timed_out');
-    const c = classifyRun(run, jobs, nowMs).kind === 'runner-cancelled';
+    const c = classifyRun(run, jobs, nowMs, { supersededByNewerRun: Boolean(supersededByNewerRun) }).kind === 'runner-cancelled';
     if (t) timedOut++;
     if (c) runnerCancelled++;
     if (t || c) ids.push(run.id);
@@ -143,21 +143,31 @@ async function github(path, token) {
   return res.json();
 }
 
-async function pages(path, token, pick, maxPages = 10) {
+/**
+ * Pages of a list, newest page first as the caller's sort puts them. Stops at a short page, at maxPages, or when `stop(batch)` says the
+ * page already reached the edge of the window (so a long history is never read past it).
+ * @param {(path: string) => Promise<any>} getJson injected fetcher
+ */
+export async function collectPages(getJson, path, pick, { maxPages = 10, stop } = {}) {
   const all = [];
   for (let page = 1; page <= maxPages; page++) {
-    const batch = pick(await github(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`, token));
+    const batch = pick(await getJson(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`));
     all.push(...batch);
-    if (batch.length < 100) break;
+    if (batch.length < 100 || (stop && stop(batch))) break;
   }
   return all;
 }
+
+const pages = (path, token, pick, opts) => collectPages((p) => github(p, token), path, pick, opts);
 
 async function gather(repo, token, days, nowMs) {
   const sinceMs = nowMs - days * 24 * HOUR_MS;
   const since = new Date(sinceMs).toISOString();
   // Merged PRs: closed PRs into dev, newest update first, until one is older than the window.
-  const closed = await pages(`/repos/${repo}/pulls?state=closed&base=dev&sort=updated&direction=desc`, token, (x) => x);
+  // Sorted by updated desc, and merged_at <= updated_at, so a page whose OLDEST PR was updated before the window holds nothing later in it.
+  const closed = await pages(`/repos/${repo}/pulls?state=closed&base=dev&sort=updated&direction=desc`, token, (x) => x, {
+    stop: (batch) => Date.parse(batch[batch.length - 1]?.updated_at ?? '') < sinceMs,
+  });
   const merged = [];
   for (const p of closed) {
     if (!p.merged_at || Date.parse(p.merged_at) < sinceMs) continue;
@@ -168,7 +178,8 @@ async function gather(repo, token, days, nowMs) {
   const entries = [];
   for (const run of runs) {
     const wantsJobs = run.conclusion === 'failure' || run.conclusion === 'cancelled' || run.conclusion === 'timed_out';
-    entries.push({ run, jobs: wantsJobs ? ((await github(`/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, token)).jobs ?? []) : [] });
+    const jobs = wantsJobs ? ((await github(`/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, token)).jobs ?? []) : [];
+    entries.push({ run, jobs, supersededByNewerRun: isSuperseded(run, runs) });
   }
   const labelled = await pages(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent('factory:awaiting-ruling')}`, token, (x) => x);
   const prs = await pages(`/repos/${repo}/pulls?state=open`, token, (x) => x);

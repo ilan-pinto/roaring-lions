@@ -96,6 +96,21 @@ export function readNotes(cwd = process.cwd(), rev = 'HEAD') {
       return null;
     }
   };
+  // A symlink (git mode 120000) among the notes is an error, the same refusal the cut and validate:data make: never followed, never skipped.
+  const links = (/** @type {string} */ args) =>
+    args
+      .split('\n')
+      .filter((l) => l.startsWith('120000 '))
+      .map((l) => l.slice(l.indexOf('\t') + 1));
+  /** @type {string[]} */
+  const linked = [];
+  try {
+    linked.push(...links(execFileSync('git', ['ls-tree', rev, '--', NOTES_PATH], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })));
+    linked.push(...links(execFileSync('git', ['ls-tree', `${rev}:${FRAGMENT_DIR}`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).map((n) => `${FRAGMENT_DIR}/${n}`));
+  } catch {
+    /* no fragment directory */
+  }
+  if (linked.length > 0) throw new Error(`decide_version: ${linked.join(', ')} is a symlink: release notes must be regular files`);
   const next = json(show(NOTES_PATH));
   // Q8: the per-PR fragments count too (a fragment that holds a rule must still cut a minor). A name or file that does not
   // parse is validate:data's to refuse, never this decision's to trip over.

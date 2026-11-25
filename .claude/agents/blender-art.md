@@ -144,4 +144,4 @@ to raise `IOU_LIMIT`, lower the fill minimum or raise a texture budget.
 - Raise a threshold or a budget to make a gate pass
 - Commit a GLB without its `.blend`, anything from a paid pack, or generated art without disclosure
 - Use `mathutils.noise`
-- Kill a dev server or any process it did not start
+- Kill a dev server or any process it did not start (`pkill -f vite` has killed the lead's dev server four times)

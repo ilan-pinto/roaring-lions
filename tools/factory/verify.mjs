@@ -58,6 +58,11 @@ export function addedPaths(diffAdded, porcelain) {
   return [...set].sort();
 }
 
+/** Single-quote for display (and for anyone who pastes it): `'` becomes `'\\''`. Plain safe paths stay bare. */
+export function shellQuote(s) {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
 function colocatedTest(path) {
   if (path.endsWith('.test.ts')) return path;
   const m = /^(.*)\.(?:ts|mjs)$/.exec(path);
@@ -89,7 +94,12 @@ export function planGates(paths, matrix, exists = existsSync) {
     }
   }
   const colo = byId.get('tests:colocated');
-  if (colo) colo.cmd = `${colo.cmd} ${[...tests].sort().join(' ')}`;
+  if (colo) {
+    // `argv` is what runs (no shell, so a path is one literal argument); `cmd` is only the line printed for the reader.
+    const sorted = [...tests].sort();
+    colo.argv = [...colo.cmd.split(/\s+/).filter((t) => t !== ''), ...sorted];
+    colo.cmd = `${colo.cmd} ${sorted.map(shellQuote).join(' ')}`;
+  }
   return [...byId.values()].sort((a, b) => a.cost - b.cost);
 }
 
@@ -157,8 +167,34 @@ export function falsificationProblem(added, commitMessages) {
   return `the branch adds ${hit} but no commit message has a line starting "Falsified"`;
 }
 
+/**
+ * A bad base must stop the run: `git diff` on an unresolvable ref prints nothing and the old code read that as "no changes", a pass.
+ * @param {string} base
+ * @param {(args: string[]) => { status: number | null }} runGit
+ * @returns {string | null} a message, or null when the base is a commit
+ */
+export function baseProblem(base, runGit) {
+  const r = runGit(['rev-parse', '--verify', '--quiet', `${base}^{commit}`]);
+  return r.status === 0 ? null : `base "${base}" does not resolve to a commit (git rev-parse --verify failed); fetch it or pass --base=<ref>`;
+}
+
+/** Zero changed paths is a vacuous pass (usually a wrong base or a clean tree); refuse it unless the caller asked for it. */
+export function emptyProblem(paths, allowEmpty) {
+  if (paths.length > 0 || allowEmpty) return null;
+  return 'no changed paths against the base, so nothing would be checked (a vacuous pass); check --base, or pass --allow-empty to accept it';
+}
+
+/** Run one planned gate. A gate with `argv` runs with no shell, so nothing in a path is interpreted. */
+export function runGate(g, spawn = spawnSync) {
+  return g.argv ? spawn(g.argv[0], g.argv.slice(1), { shell: false, stdio: 'inherit' }) : spawn(g.cmd, { shell: true, stdio: 'inherit' });
+}
+
 // ---- the thin shell ----
-const git = (args) => spawnSync('git', args, { encoding: 'utf8' }).stdout ?? '';
+const git = (args) => {
+  const r = spawnSync('git', args, { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed (exit ${r.status}): ${(r.stderr ?? '').trim()}`);
+  return r.stdout ?? '';
+};
 const scriptsOf = (file) => Object.keys(JSON.parse(readFileSync(file, 'utf8')).scripts ?? {});
 const hasBlender = () => !spawnSync(process.env.BLENDER_BIN || 'blender', ['--version'], { stdio: 'ignore' }).error;
 
@@ -171,10 +207,29 @@ export function main(argv) {
     for (const p of mp) console.error(`factory:verify: refusing: ${p}`);
     return 1;
   }
+  const bp = baseProblem(base, (args) => spawnSync('git', args, { encoding: 'utf8' }));
+  if (bp) {
+    console.error(`factory:verify: ${bp}`);
+    return 1;
+  }
+  try {
+    return verifyBranch(argv, base, matrix);
+  } catch (err) {
+    console.error(`factory:verify: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
+
+function verifyBranch(argv, base, matrix) {
   const porcelain = git(['status', '--porcelain', '-uall']);
   const paths = changedPaths(git(['diff', '--name-only', `${base}...HEAD`]), porcelain);
   const added = addedPaths(git(['diff', '--name-only', '--diff-filter=A', `${base}...HEAD`]), porcelain);
   const messages = git(['log', '--format=%B%x00', `${base}..HEAD`]).split('\0').map((m) => m.trim()).filter((m) => m !== '');
+  const ep = emptyProblem(paths, argv.includes('--allow-empty'));
+  if (ep) {
+    console.error(`factory:verify: ${ep}`);
+    return 1;
+  }
   const plan = planGates(paths, matrix);
   const problems = [
     ['release-notes', releaseNoteProblem(paths, messages, paths.includes(NEXT_JSON))],
@@ -206,7 +261,7 @@ export function main(argv) {
       }
       console.log(`\n== ${g.id}: ${g.cmd}`);
       const t = Date.now();
-      const r = spawnSync(g.cmd, { shell: true, stdio: 'inherit' });
+      const r = runGate(g);
       const ok = r.status === 0;
       results.push({ id: g.id, status: ok ? 'pass' : 'fail', s: Math.round((Date.now() - t) / 1000) });
       if (!ok) { failed = true; break; }

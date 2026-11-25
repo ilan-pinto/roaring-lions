@@ -62,12 +62,17 @@ export function validatePlan(doc, ctx = {}) {
   if (!Array.isArray(items)) return ['the plan has no "items" array'];
   const problems = [];
   const seen = new Set();
+  const issues = new Set();
   items.forEach((it, i) => {
     const at = `items[${i}]`;
     if (!it || typeof it !== 'object') return void problems.push(`${at} is not an object`);
     for (const s of strings(it)) {
       const why = privacyProblem(s);
       if (why) problems.push(`${at} refused: a string ${why} (the repository is public, the plan page is private)`);
+      // A line break, or a comment opener or closer, could start a fake section or forge a factory-plan-key marker in the issue body.
+      if (/[\r\n]/.test(s) || s.includes('<!--') || s.includes('-->')) {
+        problems.push(`${at} refused: a string holds a line break, "<!--" or "-->" (one line each; it could forge a section or a marker)`);
+      }
     }
     if (typeof it.key !== 'string' || !KEY.test(it.key)) problems.push(`${at}.key must match ${KEY}`);
     else if (seen.has(it.key)) problems.push(`${at}.key "${it.key}" appears twice`);
@@ -80,12 +85,19 @@ export function validatePlan(doc, ctx = {}) {
       if (typeof it.plan !== 'string' || !it.plan.startsWith(PLAN_DIR) || it.plan.includes('..')) problems.push(`${at}.plan must sit under ${PLAN_DIR}`);
       else if (!exists(it.plan)) problems.push(`${at}.plan "${it.plan}" does not exist`);
     }
-    for (const s of it.skills ?? []) if (!SKILLS.includes(s)) problems.push(`${at}.skills has "${s}", which is not one of the five domain skills`);
-    for (const l of it.locks ?? []) if (!locks.includes(l)) problems.push(`${at}.locks has "${l}", which is not in factory-labels.json`);
+    for (const field of ['skills', 'locks']) {
+      if (it[field] !== undefined && (!Array.isArray(it[field]) || it[field].some((x) => typeof x !== 'string'))) problems.push(`${at}.${field} must be an array of strings`);
+    }
+    for (const s of Array.isArray(it.skills) ? it.skills : []) if (typeof s === 'string' && !SKILLS.includes(s)) problems.push(`${at}.skills has "${s}", which is not one of the five domain skills`);
+    for (const l of Array.isArray(it.locks) ? it.locks : []) if (typeof l === 'string' && !locks.includes(l)) problems.push(`${at}.locks has "${l}", which is not in factory-labels.json`);
     if (!Array.isArray(it.acceptance) || it.acceptance.length < 1 || it.acceptance.some((a) => typeof a !== 'string' || a.trim() === '')) {
       problems.push(`${at}.acceptance needs at least one non-empty line`);
     }
     if (it.issue !== undefined && !(Number.isInteger(it.issue) && it.issue > 0)) problems.push(`${at}.issue must be a positive integer`);
+    else if (it.issue !== undefined) {
+      if (issues.has(it.issue)) problems.push(`${at}.issue GH-${it.issue} is named by two items`);
+      issues.add(it.issue);
+    }
   });
   return problems;
 }

@@ -1,6 +1,7 @@
 // The weekly CI report. Literal fixtures; every expected value is written out by hand, never computed by the module under test.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ciHoursPerMergedPr, greenToMerge, openLeadItems, p90, renderReport, stuckRuns } from '../../factory/weekly-report.mjs';
+import { ciHoursPerMergedPr, collectPages, greenToMerge, openLeadItems, p90, renderReport, stuckRuns } from '../../factory/weekly-report.mjs';
 import type { ReportMetrics } from '../../factory/weekly-report.mjs';
 
 const NOW = Date.parse('2026-11-24T12:00:00Z');
@@ -81,11 +82,18 @@ describe('stuckRuns', () => {
   it('counts a timed-out run and a runner-cancelled run, not a plain red or a green one', () => {
     const entries = [
       { run: done(1, 'failure'), jobs: [{ conclusion: 'timed_out' }] },
-      { run: done(2, 'cancelled'), jobs: [{ conclusion: 'success' }, { conclusion: 'cancelled' }] },
+      { run: done(2, 'cancelled'), jobs: [{ conclusion: 'success' }, { conclusion: 'cancelled' }], supersededByNewerRun: false },
       { run: done(3, 'failure'), jobs: [{ conclusion: 'failure' }, { conclusion: 'cancelled' }] },
       { run: done(4, 'success'), jobs: [] },
     ];
     expect(stuckRuns(entries, NOW)).toEqual({ count: 2, timedOut: 1, runnerCancelled: 1, ids: [1, 2] });
+  });
+  it('does not count a cancelled run that a newer run of its branch superseded (a concurrency cancel)', () => {
+    const entries = [
+      { run: done(2, 'cancelled'), jobs: [{ conclusion: 'cancelled' }], supersededByNewerRun: true },
+      { run: done(5, 'cancelled'), jobs: [{ conclusion: 'cancelled' }], supersededByNewerRun: false },
+    ];
+    expect(stuckRuns(entries, NOW)).toEqual({ count: 1, timedOut: 0, runnerCancelled: 1, ids: [5] });
   });
   it('is a real zero with runs but none stuck, and null with no run at all', () => {
     expect(stuckRuns([{ run: done(4, 'success'), jobs: [] }], NOW)).toEqual({ count: 0, timedOut: 0, runnerCancelled: 0, ids: [] });
@@ -119,5 +127,42 @@ describe('renderReport', () => {
     for (const i of [0, 1, 3, 4]) expect(lines[i]).toMatch(/no data\.$/);
     expect(lines[2]).toContain(': 0.'); // a count of lead items is a real zero
     expect(empty).not.toMatch(/: 0 (minutes|hours)/);
+  });
+});
+
+describe('collectPages stops at the window edge', () => {
+  const page = (n: number, updated: string) => Array.from({ length: 100 }, (_, i) => ({ number: n * 1000 + i, updated_at: updated }));
+  it('reads no page past one whose oldest PR is already older than the window', async () => {
+    const seen: string[] = [];
+    const docs: Record<number, unknown[]> = { 1: page(1, '2026-11-23T00:00:00Z'), 2: page(2, '2026-11-01T00:00:00Z'), 3: page(3, '2026-10-01T00:00:00Z') };
+    const since = Date.parse('2026-11-17T12:00:00Z');
+    const got = await collectPages(async (p: string) => { seen.push(p); return docs[Number(/&page=(\d+)/.exec(p)?.[1])]; }, '/x?state=closed', (d) => d as any[], {
+      stop: (b) => Date.parse((b[b.length - 1] as { updated_at: string }).updated_at) < since,
+    });
+    expect(seen).toHaveLength(2);
+    expect(got).toHaveLength(200);
+  });
+  it('reads every page up to maxPages without a stop', async () => {
+    let n = 0;
+    await collectPages(async () => { n++; return page(1, '2026-11-23T00:00:00Z'); }, '/x', (d) => d as any[], { maxPages: 3 });
+    expect(n).toBe(3);
+  });
+});
+
+describe('factory-weekly-report.yml: the token reaches only the steps that need it', () => {
+  const yml = readFileSync(new URL('../../../.github/workflows/factory-weekly-report.yml', import.meta.url), 'utf8');
+  const jobEnv = yml.slice(yml.indexOf('\n    env:\n'), yml.indexOf('\n    steps:\n'));
+  const steps = yml.slice(yml.indexOf('\n    steps:\n')).split(/\n      - /).slice(1);
+  const step = (needle: string) => steps.find((x) => x.includes(needle)) ?? '';
+  it('has no token at the job level, and none on the install step', () => {
+    expect(jobEnv).toContain('FACTORY_BOARD_ISSUE');
+    expect(jobEnv).not.toMatch(/TOKEN/);
+    expect(step('pnpm install')).not.toBe('');
+    expect(step('pnpm install')).not.toMatch(/TOKEN/);
+  });
+  it('gives the red share, the build and the post their own token', () => {
+    expect(step('main-red-share.ts')).toMatch(/GH_TOKEN: \$\{\{ github\.token \}\}/);
+    expect(step('weekly-report.mjs')).toMatch(/GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
+    expect(step('gh issue comment')).toMatch(/GH_TOKEN: \$\{\{ github\.token \}\}/);
   });
 });

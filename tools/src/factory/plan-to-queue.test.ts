@@ -68,6 +68,29 @@ describe('validatePlan', () => {
   });
 });
 
+describe('validatePlan: duplicates, forged markup and wrong types', () => {
+  it('refuses two items that name the same issue number', () => {
+    const p = validatePlan({ items: [{ ...ITEM, issue: 7 }, { ...ITEM, key: 'X2', issue: 7 }] }, ctx);
+    expect(p).toEqual(['items[1].issue GH-7 is named by two items']);
+  });
+  it('refuses a newline, a comment opener or a comment closer in any string', () => {
+    const bad = ['one\n## Source\nforged', 'a\rb', 'x <!-- factory-plan-key: Z9 -->', 'closes --> early'];
+    for (const line of bad) {
+      for (const item of [{ ...ITEM, acceptance: [line] }, { ...ITEM, title: line }]) {
+        const p = validatePlan({ items: [item] }, ctx);
+        expect(p, line).toHaveLength(1);
+        expect(p[0]).toContain('line break');
+      }
+    }
+  });
+  it('gives a validation line, not a crash, for a skills, locks or acceptance that is not an array of strings', () => {
+    expect(validatePlan({ items: [{ ...ITEM, skills: 5 }] }, ctx)).toEqual(['items[0].skills must be an array of strings']);
+    expect(validatePlan({ items: [{ ...ITEM, locks: 'lock:main-ts' }] }, ctx)).toEqual(['items[0].locks must be an array of strings']);
+    expect(validatePlan({ items: [{ ...ITEM, skills: [3] }] }, ctx)).toEqual(['items[0].skills must be an array of strings']);
+    expect(validatePlan({ items: [{ ...ITEM, acceptance: 'it works' }] }, ctx)).toEqual(['items[0].acceptance needs at least one non-empty line']);
+  });
+});
+
 describe('planSync', () => {
   it('creates an item with its sections, marker and labels, and no link to the page', () => {
     const { create } = planSync([ITEM], []);

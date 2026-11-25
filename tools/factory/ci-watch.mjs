@@ -68,6 +68,31 @@ export function classifyRun(run, jobs, nowMs, opts = {}) {
   return { kind: 'healthy', detail: 'nothing wrong' };
 }
 
+/** True when another run of the same branch was created after this one: a normal concurrency cancel, not trouble. */
+export function isSuperseded(run, runs) {
+  return runs.some((o) => o.id !== run.id && o.head_branch === run.head_branch && Date.parse(o.created_at) > Date.parse(run.created_at));
+}
+
+/**
+ * Every comment body on an issue or PR, ALL pages. The dedupe reads these, so a marker on page 2 must be seen (a first-100-only read
+ * posted the same finding again every 20 minutes on a busy PR). We page rather than use `since=`: `since` filters by update time,
+ * and an edited old comment would still need the marker found among the rest; paging reads exactly the set the marker can be in.
+ * @param {(path: string) => Promise<any[]>} getJson injected fetcher (the REST GET)
+ * @param {string} repo
+ * @param {number} number
+ * @param {number} [maxPages] a safety stop; a thread this long is read in full up to maxPages * 100 comments
+ * @returns {Promise<string[]>}
+ */
+export async function fetchAllCommentBodies(getJson, repo, number, maxPages = 50) {
+  const bodies = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = await getJson(`/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`);
+    bodies.push(...batch.map((x) => x.body ?? ''));
+    if (batch.length < 100) break;
+  }
+  return bodies;
+}
+
 /** The key under which a target's existing markers are filed. */
 export function targetKey(target) {
   return target.kind === 'summary' ? 'summary' : `${target.kind}:${target.number}`;
@@ -156,7 +181,7 @@ async function main(argv) {
   for (const run of runs) {
     const wantsJobs = run.status === 'in_progress' || (run.status === 'completed' && (run.conclusion === 'failure' || run.conclusion === 'cancelled'));
     const jobs = wantsJobs ? ((await github('GET', `/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, token)).jobs ?? []) : [];
-    const supersededByNewerRun = runs.some((o) => o.id !== run.id && o.head_branch === run.head_branch && Date.parse(o.created_at) > Date.parse(run.created_at));
+    const supersededByNewerRun = isSuperseded(run, runs);
     entries.push({ run, jobs, supersededByNewerRun });
   }
   // Markers already filed, per target, read only for targets that a finding could land on.
@@ -165,8 +190,7 @@ async function main(argv) {
   for (const c of planComments(entries, {}, nowMs, opts)) {
     const key = targetKey(c.target);
     if (c.target.kind === 'summary' || existing[key]) continue;
-    const comments = await github('GET', `/repos/${repo}/issues/${c.target.number}/comments?per_page=100`, token);
-    existing[key] = comments.map((x) => x.body ?? '');
+    existing[key] = await fetchAllCommentBodies((path) => github('GET', path, token), repo, c.target.number);
   }
   const plan = planComments(entries, existing, nowMs, opts);
   const lines = [`factory-ci-watch: ${runs.length} runs read, ${plan.length} new finding(s)${apply ? '' : ' (dry run; pass --apply to comment)'}.`];
