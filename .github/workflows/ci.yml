@@ -718,17 +718,24 @@ jobs:
 
   # REPORT ONLY: every step is continue-on-error, and `visual` does not wait for this job.
   visual-shots:
+    # REPORT-ONLY JOB, so EVERY step is `continue-on-error` (setup included), never the job: a job-level `continue-on-error` can still
+    # leave this job's check run `failure` in the Checks API, and the gatekeeper reads check runs and needs every one green. An install or
+    # checkout flake here would otherwise block every PR. tools/src/ci/report-only-steps.test.ts pins it.
     runs-on: ubuntu-latest
     # ui:shots 19 + the locale pass + index and uploads ~1 + setup ~1.5: ~22; at 93/63 ~31; floor 39
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        continue-on-error: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        continue-on-error: true
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        continue-on-error: true
       # Key the browser cache by Ubuntu release as well as runner.os (which is only
       # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
       # restored onto 26.04, `playwright install` found the directory and fetched
@@ -738,8 +745,10 @@ jobs:
       # env context, hence the os-release read.)
       - name: Runner Ubuntu release (Playwright cache key)
         id: osrel
+        continue-on-error: true
         run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
+        continue-on-error: true
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -750,6 +759,8 @@ jobs:
       - name: Install Playwright Chromium
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        continue-on-error: true
+        timeout-minutes: 10
         run: |
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
