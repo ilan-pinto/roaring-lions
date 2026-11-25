@@ -16,8 +16,9 @@ const slice = (number: number, lane: string, extra: Partial<DispatchSlice> = {})
   locks: [],
   ...extra,
 });
-const plan = (queue: Record<string, DispatchSlice[]>, o: { building?: { number: number; locks?: string[] }[]; cap?: number; switchOn?: boolean; mac?: boolean } = {}) =>
-  planDispatch({ queue: { byLane: queue }, building: o.building ?? [], cap: o.cap ?? 4, switchOn: o.switchOn ?? false }, { mac: o.mac });
+type Decision = 'ok' | 'no-new-opus' | 'stop-all';
+const plan = (queue: Record<string, DispatchSlice[]>, o: { building?: { number: number; locks?: string[] }[]; cap?: number; switchOn?: boolean; mac?: boolean; decision?: Decision } = {}) =>
+  planDispatch({ queue: { byLane: queue }, building: o.building ?? [], cap: o.cap ?? 4, switchOn: o.switchOn ?? false, decision: o.decision ?? 'ok' }, { mac: o.mac });
 const numbers = (p: ReturnType<typeof plan>) => p.start.map((s) => s.number);
 
 describe('planDispatch', () => {
@@ -55,7 +56,7 @@ describe('planDispatch', () => {
 
   it('reads locks from building labels too', () => {
     const q = { A: [slice(1, 'A', { locks: ['lock:x'] })] };
-    const p = planDispatch({ queue: { byLane: q }, building: [{ number: 5, labels: ['factory:building', 'lock:x'] }], cap: 4, switchOn: false });
+    const p = planDispatch({ queue: { byLane: q }, building: [{ number: 5, labels: ['factory:building', 'lock:x'] }], cap: 4, switchOn: false, decision: 'ok' });
     expect(p.start).toEqual([]);
   });
 
@@ -70,6 +71,29 @@ describe('planDispatch', () => {
   it('is off unless switched on, plan-only when it is', () => {
     expect(plan({}, { switchOn: false }).mode).toBe('off');
     expect(plan({}, { switchOn: true }).mode).toBe('plan-only');
+    // No switch passed at all is OFF, not plan-only.
+    expect(planDispatch({ queue: { byLane: {} }, building: [], cap: 4, decision: 'ok' }).mode).toBe('off');
+  });
+
+  it('holds every Opus-routed slice (R4, R5) under no-new-opus, and plans the rest', () => {
+    const q = { A: [slice(41, 'A', { risk: 'R4' })], B: [slice(42, 'B', { risk: 'R5' })], C: [slice(43, 'C', { risk: 'R1' })] };
+    const p = plan(q, { cap: 1, decision: 'no-new-opus' });
+    expect(numbers(p)).toEqual([43]);
+    expect(p.held).toEqual([
+      { number: 41, reason: 'no-new-opus: R4 is Opus-routed' },
+      { number: 42, reason: 'no-new-opus: R5 is Opus-routed' },
+    ]);
+    // The same queue on pace plans the R4 first.
+    expect(numbers(plan(q, { cap: 1, decision: 'ok' }))).toEqual([41]);
+  });
+
+  it('plans nothing on stop-all, whatever the cap, and fails closed on a missing decision', () => {
+    const q = { A: [slice(1, 'A')], B: [slice(2, 'B')] };
+    const p = plan(q, { cap: 4, decision: 'stop-all' });
+    expect(p.start).toEqual([]);
+    expect(p.held).toEqual([{ number: 1, reason: 'stop-all' }, { number: 2, reason: 'stop-all' }]);
+    const missing = planDispatch({ queue: { byLane: q }, building: [], cap: 4 } as unknown as Parameters<typeof planDispatch>[0]);
+    expect(missing.start).toEqual([]);
   });
 
   it('names the branch from the number and a 40-character slug', () => {
@@ -87,12 +111,13 @@ describe('dispatch.mjs as a script', () => {
   const run = (args: string[], env: Record<string, string> = {}) =>
     spawnSync('node', [CLI, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...env } });
 
-  it('imports no child_process, so it cannot start anything', () => {
+  it('cannot start, kill or write anything: no process, worker or non-GET call', () => {
     const code = readFileSync(CLI, 'utf8')
       .split('\n')
       .filter((l) => !l.trimStart().startsWith('//'))
       .join('\n');
-    expect(code).not.toMatch(/child_process|\bspawn(Sync)?\(|\bexec(Sync|File)?\(|\bfork\(|require\(/);
+    expect(code).not.toMatch(/child_process|worker_threads|\bspawn(Sync)?\(|\bexec(Sync|File)?\(|\bfork\(|require\(|\bimport\(/);
+    expect(code).not.toMatch(/process\.kill|\bnew Worker\b|method:\s*['"](?!GET)/);
     expect([...code.matchAll(/from '([^']+)'/g)].map((m) => m[1])).toEqual(['node:fs', 'node:url', './queue.mjs', './pace.mjs']);
   });
 
@@ -113,6 +138,17 @@ describe('dispatch.mjs as a script', () => {
     const on = run(args, { FACTORY_PARALLEL: 'on' });
     expect(on.stdout).toContain('parallel builders: PLAN ONLY');
     expect(on.stdout + on.stderr).not.toMatch(/61|7345/);
+  });
+
+  it('plans nothing through the CLI on a stop-all reading', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dispatch-'));
+    const file = join(dir, 'q.json');
+    writeFileSync(file, JSON.stringify([{ number: 41, title: 'A thing', state: 'open', labels: ['factory:ready-to-build', 'risk:R1-app', 'lane:A'], body: '' }]));
+    const r = run(['--used=95', '--now=2026-11-28T23:00:00Z', '--reset=2026-12-02T11:00:00Z', `--queue=${file}`]);
+    expect(r.status).toBe(0);
+    expect(r.stdout.split('\n')[0]).toBe('pace: stop-all; builders: 0');
+    expect(r.stdout).toContain('  nothing.');
+    expect(r.stdout).toContain('held GH-41: stop-all');
   });
 
   it('refuses without a reading', () => {

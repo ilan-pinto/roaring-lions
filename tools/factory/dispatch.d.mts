@@ -4,7 +4,8 @@ export interface DispatchInput {
   queue: { byLane: Record<string, DispatchSlice[]> };
   building: readonly { number: number; locks?: string[]; labels?: string[] }[];
   cap: number;
-  switchOn: boolean;
+  switchOn?: boolean;
+  decision: 'ok' | 'no-new-opus' | 'stop-all';
 }
 export interface DispatchPlan {
   mode: 'off' | 'plan-only';
@@ -13,3 +14,5 @@ export interface DispatchPlan {
 }
 export function branchOf(number: number, title: string): string;
 export function planDispatch(input: DispatchInput, opts?: { mac?: boolean }): DispatchPlan;
+export const OPUS_RISKS: readonly string[];
+export const PACE_DECISIONS: readonly string[];

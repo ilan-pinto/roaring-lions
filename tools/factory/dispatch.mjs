@@ -30,14 +30,24 @@ export function branchOf(number, title) {
   return slug ? `claude/gh${number}-${slug}` : `claude/gh${number}`;
 }
 
+/**
+ * Risk classes whose slices run an Opus model (design §5: S4 build is "Sonnet (Opus for R4)"; R5 carries an Opus
+ * security review). Under the governor's `no-new-opus` none of them is planned. Holding R5 fails closed.
+ */
+export const OPUS_RISKS = ['R4', 'R5'];
+export const PACE_DECISIONS = ['ok', 'no-new-opus', 'stop-all'];
+
 const locksOf = (x) => x.locks ?? (x.labels ?? []).filter((l) => String(l).startsWith('lock:'));
 
 /**
- * @param {{queue: {byLane: Record<string, any[]>}, building: readonly {number: number, locks?: string[], labels?: string[]}[], cap: number, switchOn: boolean}} input
+ * @param {{queue: {byLane: Record<string, any[]>}, building: readonly {number: number, locks?: string[], labels?: string[]}[], cap: number, switchOn?: boolean, decision: 'ok' | 'no-new-opus' | 'stop-all'}} input
  * @param {{mac?: boolean}} [opts]
+ *
+ * `decision` is the pace governor's (pace.mjs). It FAILS CLOSED: a missing or unknown decision plans as `stop-all`.
  */
-export function planDispatch({ queue, building, cap, switchOn }, opts = {}) {
+export function planDispatch({ queue, building, cap, switchOn, decision }, opts = {}) {
   const mode = switchOn === true ? 'plan-only' : 'off';
+  const pace = PACE_DECISIONS.includes(decision) ? decision : 'stop-all';
   const start = [];
   const held = [];
   const taken = new Map(); // lock -> issue number holding it (building issues first, then picks)
@@ -55,8 +65,16 @@ export function planDispatch({ queue, building, cap, switchOn }, opts = {}) {
       while (cursor.get(lane) < list.length) {
         const s = list[cursor.get(lane)];
         cursor.set(lane, cursor.get(lane) + 1);
+        if (pace === 'stop-all') {
+          hold(s, 'stop-all');
+          continue;
+        }
         if (room <= 0) {
           hold(s, 'cap reached');
+          continue;
+        }
+        if (pace === 'no-new-opus' && OPUS_RISKS.includes(s.risk)) {
+          hold(s, `no-new-opus: ${s.risk} is Opus-routed`);
           continue;
         }
         const locks = locksOf(s);
@@ -134,7 +152,7 @@ async function main(argv) {
   for (const slices of Object.values(queue.byLane)) for (const s of slices) s.locks = locksByNumber.get(s.number) ?? [];
   const building = issues.filter((i) => i.state === 'open' && i.labels.includes('factory:building')).map((i) => ({ number: i.number, locks: locksByNumber.get(i.number) }));
   const switchOn = process.env.FACTORY_PARALLEL === 'on';
-  const plan = planDispatch({ queue, building, cap: builders, switchOn }, { mac: argv.includes('--mac') });
+  const plan = planDispatch({ queue, building, cap: builders, switchOn, decision }, { mac: argv.includes('--mac') });
   console.log(switchOn ? 'parallel builders: PLAN ONLY (nothing is started in this step); this is what would start:' : "parallel builders: OFF (the lead's switch); this is what would start:");
   for (const s of plan.start) console.log(`  GH-${s.number} lane ${s.lane} | agent ${s.agent} | reviewer ${s.reviewer ?? 'none'} | ${s.branch}${s.locks.length ? ` | ${s.locks.join(', ')}` : ''}`);
   if (plan.start.length === 0) console.log('  nothing.');
