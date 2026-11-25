@@ -1,5 +1,5 @@
-// Pins .github/workflows/factory-gatekeeper.yml: a merge with no human present must run the BASE branch's workflow and
-// never the PR's code. Reads the file as text; no YAML parser needed for these shapes.
+// Pins .github/workflows/factory-gatekeeper.yml: a merge with no human present must run the DEFAULT branch's workflow and
+// code (pull_request_target sources both from main, whatever the PR's base) and never the PR's code. Reads the file as text; no YAML parser needed for these shapes.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -15,13 +15,14 @@ describe('factory-gatekeeper.yml', () => {
   });
   it('never checks out the PR head or installs', () => {
     expect(code).not.toMatch(/pull_request\.head/);
-    expect(code).not.toMatch(/\bref:/);
+    // the one ref is the default branch, written out
+    expect([...code.matchAll(/\bref:.*$/gm)].map((m) => m[0])).toEqual(['ref: ${{ github.event.repository.default_branch }}']);
     expect(code).not.toMatch(/repository:\s*\$\{\{/);
     expect(code).not.toMatch(/\bpnpm\b|\bnpm\b|\bnpx\b|\byarn\b/);
   });
-  it('checks out the base branch with no persisted credentials', () => {
+  it('checks out the default branch, written out, with no persisted credentials', () => {
     const step = code.match(/- uses: actions\/checkout@[^\n]*\n((?: {8,}.*\n)*)/)?.[1] ?? '';
-    expect(step).toBe('        with:\n          persist-credentials: false\n');
+    expect(step).toBe('        with:\n          ref: ${{ github.event.repository.default_branch }}\n          persist-credentials: false\n');
   });
   it('keeps the app key in one step only: the last, which runs just the gatekeeper script', () => {
     expect(code.match(/secrets\.STEWARD_APP_PRIVATE_KEY/g)).toHaveLength(1);
