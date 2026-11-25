@@ -12,7 +12,11 @@ export const BODY_LIMIT: number;
 export const OTHER_GROUP: string;
 export const NOTES_PATH: string;
 export const NOTES_GUIDE: string;
-export function notesLine(raw: string | null, shipped?: readonly { version: string; raw: string }[], conflict?: boolean | null): string;
+export function notesLine(raw: string | null, shipped?: readonly { version: string; raw: string }[], conflict?: boolean | null, fragments?: readonly { name: string; raw: string }[]): string;
+export const NOTES_FRAGMENT_DIR: string;
+export const DEPLOY_STEPS_PATH: string;
+export const DEPLOY_STEPS_HEADING: string;
+export function deployStepsSection(raw: string | null): string | null;
 export function mergeConflicts(stdout: string, status: number | null): string[] | null;
 export function neutralise(text: string): string;
 export function groupOf(subject: string): string;
@@ -29,6 +33,7 @@ export function renderBody(input: {
   ci: CiRuns | null;
   compareUrl?: string | null;
   notes?: string | null;
+  deploy?: string | null;
   limit?: number;
 }): string;
 export function decide(input: {

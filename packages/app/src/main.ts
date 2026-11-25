@@ -140,7 +140,7 @@ import { roarBackfill, settleRoarAtBoot, type VictorySettle } from './roar-earn'
 import { buyWithCoins, type CoinHalf } from './ui/stores-model';
 import { CUE_SET } from './ui/garage-model';
 import { upgradePrepass } from './upgrade-prepass';
-import { clock as missionClock, showDebrief, type DebriefCoins, type DebriefOptions, type ReportSpeaker } from './ui/debrief';
+import { clock as missionClock, showDebrief, type DebriefCoins, type DebriefCredits, type DebriefOptions, type ReportSpeaker } from './ui/debrief';
 import { campaignComplete, closingExchange } from './campaign-close';
 import { ratingPrompt, type RatingPrompt } from './ui/feedback-prompt';
 import { browserFeedbackSession, type FeedbackSession, type SessionNote } from './feedback/session';
@@ -399,11 +399,11 @@ import { selectLedgerStore, type SelectedStore } from './account/select-store';
 import type { SyncHandle } from './account/sync';
 import { isAccountStore } from './account/account-store';
 import type { SpendFlow } from './account/spend-flow';
-import { garageServerMode, serverControls } from './account/garage-server';
-import { opIdsOf, requestMissionStart, victoryCoinLine } from './account/mission-flow';
+import { creditControls, garageServerMode, serverControls } from './account/garage-server';
+import { opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
-import { newCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
+import { creditsOnServer, newCampaign, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
 import type { SavesDeps } from './ui/saves';
 import type { CreditsDeps } from './ui/credits';
 import { versusMaps } from './ui/versus-maps';
@@ -1381,6 +1381,56 @@ async function main(): Promise<void> {
         redeem: (code) => flow.redeem(code).then((out) => ({ state: now(), ...out })),
       }),
     });
+    // GH-1680 C4: the two credit Buys. A guest's are these local ones, unchanged; a member's are too while the credits are
+    // local (the flag closed), and `credits/spend` barrier calls while the server holds them (never a local write then).
+    const creditCtl = creditControls<GarageState>(
+      garageMode,
+      now,
+      {
+        unit: (unitId, price) => {
+          const { account, ok } = buyUnlock(ledgerStore.readAccount(), unitId, price);
+          // A refusal here is only reachable with a stale account (e.g. two
+          // tabs on the same origin both showing this row as affordable) --
+          // the control disabled itself against the balance THIS render
+          // read, so `!ok` means the account on disk has since moved.
+          // Answering `now()` re-renders off the true, current state instead
+          // of leaving the row showing a purchase that did not happen.
+          // `landed` is THIS ask's own outcome (final review M1): the
+          // current state can own the tier a refused ask asked for (another
+          // tab bought it), so the screen must not read it off the account.
+          if (!ok) return { ...now(), landed: false };
+          ledgerStore.writeAccount(account);
+          telemetry().account('purchase', account, { item: unitId, price });
+          return { ...now(), landed: true };
+        },
+        tier: (unitId, track, tier, price, pick) => {
+          // A credit Buy pays the run `creditAsk` states, recomputed from a FRESH read of the
+          // account and the single-player view (Review Focus 2): the button's price is checked,
+          // never trusted.
+          const prices = garageUnits(accountState().boughtUnits)
+            .find((g) => g.id === unitId)
+            ?.upgrades?.[track]?.tiers.map((x) => x.price);
+          if (prices === undefined) return { ...now(), landed: false };
+          const { account, ok } = buyTierWithCredits(
+            { account: ledgerStore.readAccount(), owned: accountState().ownedTiers, roar: ledgerStore.readRoar() },
+            prices,
+            unitId,
+            track,
+            tier,
+            price,
+            pick
+          );
+          // Same reasoning as `onBuy` above: the control disabled itself
+          // against a stale read, so answer with the true state instead of
+          // returning silently. `landed` as above (M1).
+          if (!ok) return { ...now(), landed: false };
+          ledgerStore.writeAccount(account);
+          telemetry().account('purchase', account, { item: tierLabel(unitId, track, tier, account.picks?.[unitId]?.[track]), price });
+          return { ...now(), landed: true };
+        },
+      },
+      (item, price) => telemetry().account('purchase', ledgerStore.readAccount(), { item, price })
+    );
     return showBrigade(host, {
       units: kdfUnits,
       ledger: ledgerStore.readLedger(),
@@ -1450,24 +1500,7 @@ async function main(): Promise<void> {
       // A coupon code (`data/coupons.json`, hashes only; the shipped table is empty, GH-1415). Client-side and trust-based
       // until the server ledger (GH-205). No telemetry: the attempt carries the code.
       onRedeem: ledgerStore.available ? serverCtl.handlers.redeem : undefined,
-      onBuy: ledgerStore.available
-        ? (unitId, price) => {
-            const { account, ok } = buyUnlock(ledgerStore.readAccount(), unitId, price);
-            // A refusal here is only reachable with a stale account (e.g. two
-            // tabs on the same origin both showing this row as affordable) --
-            // the control disabled itself against the balance THIS render
-            // read, so `!ok` means the account on disk has since moved.
-            // Answering `now()` re-renders off the true, current state instead
-            // of leaving the row showing a purchase that did not happen.
-            // `landed` is THIS ask's own outcome (final review M1): the
-            // current state can own the tier a refused ask asked for (another
-            // tab bought it), so the screen must not read it off the account.
-            if (!ok) return { ...now(), landed: false };
-            ledgerStore.writeAccount(account);
-            telemetry().account('purchase', account, { item: unitId, price });
-            return { ...now(), landed: true };
-          }
-        : undefined,
+      onBuy: ledgerStore.available ? creditCtl.unit : undefined,
       owned: ownedTiers,
       earned: ledgerStore.readAccount().upgrades,
       picks: accountState().ownedPicks,
@@ -1481,33 +1514,7 @@ async function main(): Promise<void> {
               return { ...now(), landed: out.ok };
             }
           : undefined,
-      onBuyUpgrade: ledgerStore.available
-        ? (unitId, track, tier, price, pick) => {
-            // A credit Buy pays the run `creditAsk` states, recomputed from a FRESH read of the
-            // account and the single-player view (Review Focus 2): the button's price is checked,
-            // never trusted.
-            const prices = garageUnits(accountState().boughtUnits)
-              .find((g) => g.id === unitId)
-              ?.upgrades?.[track]?.tiers.map((x) => x.price);
-            if (prices === undefined) return { ...now(), landed: false };
-            const { account, ok } = buyTierWithCredits(
-              { account: ledgerStore.readAccount(), owned: accountState().ownedTiers, roar: ledgerStore.readRoar() },
-              prices,
-              unitId,
-              track,
-              tier,
-              price,
-              pick
-            );
-            // Same reasoning as `onBuy` above: the control disabled itself
-            // against a stale read, so answer with the true state instead of
-            // returning silently. `landed` as above (M1).
-            if (!ok) return { ...now(), landed: false };
-            ledgerStore.writeAccount(account);
-            telemetry().account('purchase', account, { item: tierLabel(unitId, track, tier, account.picks?.[unitId]?.[track]), price });
-            return { ...now(), landed: true };
-          }
-        : undefined,
+      onBuyUpgrade: ledgerStore.available ? creditCtl.tier : undefined,
     });
   }
 
@@ -6745,6 +6752,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           // known only once the write is kept.
           let coinsSettle: VictorySettle | null = null;
           let coinLineFeed: DebriefCoins | undefined;
+          // GH-1680 C5: while the server holds the member's credits, the report's credit row is this live line instead.
+          let creditLineFeed: DebriefCredits | undefined;
           // Who took a fallen place (WP-G-E4). Empty on a defeat, like `payout`.
           // The fallen themselves are named from the mission log (GH-417).
           const replacements = carryover ? carryover.replacements : [];
@@ -6784,6 +6793,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             // mission (the same contract test the credit pay uses: the tutorial pays no
             // coins either) earns by THIS run's stars, never by the ledger's best.
             const opsBefore = isAccountStore(ledgerStore) ? opIdsOf(ledgerStore.sync.ops()) : new Set<string>();
+            // Read BEFORE the settle: the server holds the credits, so the settle writes no account (GH-1680 C5).
+            const creditsServer = creditsOnServer(ledgerStore);
             coinsSettle = posture.settleVictory(ledgerStore, {
               ledger: updatedLedger,
               account: payout ? payout.account : null,
@@ -6807,6 +6818,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               total: coinsSettle.total,
               balance: coinsSettle.balance,
             });
+            // GH-1680 C5: the same for the credits the server holds: `payout` is only the local estimate then.
+            creditLineFeed =
+              payout === null
+                ? undefined
+                : victoryCreditLine({
+                    flow: spendFlowRef,
+                    eligible: creditsServer && coinsSettle.write === 'saved',
+                    before: opsBefore,
+                    ops: isAccountStore(ledgerStore) ? ledgerStore.sync.ops() : [],
+                    start: startHandle.start,
+                    paid: payout.paid,
+                    balance: payout.account.balance,
+                  });
             const victoryWrite = coinsSettle.write;
             const ledgerSaved = victoryWrite === 'saved';
             victoryUnsaved = victoryWrite === 'refused';
@@ -6919,7 +6943,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               invoice: invoiceLines(deductions, placeNames),
               failure: missionFailure,
               withdrew,
-              credits: creditsInfo,
+              // GH-1680 C5: no static credit row when the live line below carries the credits.
+              credits: creditLineFeed === undefined ? creditsInfo : undefined,
               // A signed-in win's coins are the server's: its rows ride the live line below, not this table (no rows to correct).
               coins:
                 coinsSettle !== null && coinsSettle.awards.length > 0 && !isAccountStore(ledgerStore)
@@ -6971,6 +6996,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                 : undefined,
               missionId,
               ...(coinLineFeed !== undefined ? { coins: coinLineFeed } : {}),
+              ...(creditLineFeed !== undefined ? { credits: creditLineFeed } : {}),
             };
             missionEnded = true;
             if (paused) {

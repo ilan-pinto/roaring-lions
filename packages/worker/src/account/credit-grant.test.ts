@@ -61,7 +61,12 @@ async function play(s: S, cookie: string, n: number, o: { stars?: number; missio
   s.clock.now += MIN;
   const r = await win(s, cookie, n + 1, { start: n, ...o });
   expect(r.status).toBe(200);
-  return (await r.json()) as { coins: number; credits?: { granted: number; balance: number | null } };
+  // GH-1680 C5 added `credits.row` (the row after the grant, for the app's cache); these C3 oracles read the two figures.
+  const b = (await r.json()) as { coins: number; credits?: { granted: number; balance: number | null; row?: unknown } };
+  if (b.credits === undefined) return b;
+  const { row: _row, ...credits } = b.credits;
+  void _row;
+  return { ...b, credits };
 }
 const q = async (s: S, sql: string) => (await s.h.db.prepare(sql).all()).results;
 const brigade = async (s: S) => (await s.h.db.prepare("SELECT balance, earned_total, paid, campaign_paid, revision FROM brigade_state WHERE member_id = 'm1'").first<{ balance: number; earned_total: number; paid: string; campaign_paid: string; revision: number }>());
@@ -111,7 +116,7 @@ describe('victory credits: the flag (GH-1680 C3)', () => {
 
   it("open: the same run grants the mission's credits as a grant row whose nonce is the start's id", async () => {
     const open = await run('open');
-    expect(open.answer.credits).toEqual({ granted: 220, balance: 260 });
+    expect(open.answer.credits).toMatchObject({ granted: 220, balance: 260 });
     expect(open.answer.coins).toBe((await run(undefined)).answer.coins); // the coins are unchanged by the grant
     expect(open.rows.brigade).toMatchObject([{ balance: 260, earned_total: 260, paid: `{"${M1}":220}`, campaign_paid: `{"${M1}":220}`, revision: 2 }]);
     expect(open.rows.credits).toMatchObject([{ kind: 'migrate', delta: 40 }, { kind: 'grant', delta: 220, nonce: op(1), op_id: op(2) }]);
@@ -135,10 +140,10 @@ describe('victory credits: what is paid (GH-1680 C3, flag open)', () => {
     // the consumed nonce stands between it and a grant.
     const again = await win(s, cookie, 3, { start: 1, stars: 2, credit: FULL1 });
     expect(again.status).toBe(200);
-    expect(((await again.json()) as { credits: unknown }).credits).toEqual({ granted: 0, balance: 100 });
+    expect(((await again.json()) as { credits: unknown }).credits).toMatchObject({ granted: 0, balance: 100 });
     // ...and the first op's own retry answers its stored result, writing nothing.
     const retry = await win(s, cookie, 2, { start: 1, stars: 1, credit: WORST1 });
-    expect(((await retry.json()) as { credits: unknown }).credits).toEqual({ granted: 100, balance: 100 });
+    expect(((await retry.json()) as { credits: unknown }).credits).toMatchObject({ granted: 100, balance: 100 });
     expect(await journal(s)).toHaveLength(1);
     expect(await balances(s)).toBe(100);
   });
@@ -179,13 +184,13 @@ describe('victory credits: what is paid (GH-1680 C3, flag open)', () => {
     };
     const old = await pre(true);
     expect(old.answer.coins).toBeGreaterThan(0);
-    expect(old.answer.credits).toEqual({ granted: 0, balance: 0 });
+    expect(old.answer.credits).toMatchObject({ granted: 0, balance: 0 });
     expect(await journal(old.s)).toEqual([]);
     // ...and the start was still consumed: its coins are paid once, as ever.
     expect(await q(old.s, "SELECT kind FROM account_op WHERE op_id = '" + op(1) + "'")).toEqual([{ kind: 'mission.start.used' }]);
     const current = await pre(false);
     expect(current.answer.coins).toBe(old.answer.coins);
-    expect(current.answer.credits).toEqual({ granted: 220, balance: 220 });
+    expect(current.answer.credits).toMatchObject({ granted: 220, balance: 220 });
   });
 
   it('Q7: stars that disagree with the facts pay the coins and no credits, and it is logged', async () => {
@@ -226,11 +231,13 @@ describe('victory credits: what is paid (GH-1680 C3, flag open)', () => {
     expect(await balances(s)).toBe(220);
   });
 
-  it('pays nothing, and still answers 200 with the coins, for a malformed credit, no credit, or a member with no brigade row', async () => {
+  it('pays nothing, and still answers 200 with the coins, for a malformed credit, no credit, or a member with no row and nothing to migrate', async () => {
     const { s, cookie } = await opened();
     expect((await play(s, cookie, 1, { credit: { ...FULL1, lost: 1.5 } })).credits).toEqual({ granted: 0, balance: 0 });
     expect((await play(s, cookie, 3, {})).credits).toEqual({ granted: 0, balance: 0 });
-    // No row: never migrated. A grant must not create it (C6's lazy seed seeds only a member with none).
+    // No row and no stored campaign: nothing to migrate, so (the C6 review) the victory seeds no row from nothing and pays
+    // no credits, as before C6. The member's one migrate waits for a real source (a claim's campaign), and the device's
+    // local pay rides the campaign it stores. A grant never creates the row itself.
     const bare = setup();
     const c2 = await member(bare);
     await setFlag(bare, 'open');

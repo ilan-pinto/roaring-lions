@@ -205,7 +205,7 @@ export interface BrigadeOptions {
   /** Called when the player clicks a locked, priced unit's Buy control. The caller buys,
    *  saves and answers with the account as the store now holds it -- a refusal answers
    *  too, off the true state. This screen only asks; it never mutates the account itself. */
-  onBuy?: (unitId: string, price: number) => GarageState | void;
+  onBuy?: (unitId: string, price: number) => GarageState | void | Promise<GarageState | void>;
   /** The brigade account's own `upgrades` map: unit id -> track -> owned tier (0 = none).
    *  Absent tiers read as 0. Absent entirely (no account) draws every rung unbought --
    *  still informative as a read-only view of what a track offers. */
@@ -228,7 +228,7 @@ export interface BrigadeOptions {
    *  saves and answers, exactly as `onBuy` does; this screen only asks. Rendered only
    *  alongside `credits` -- both present or neither, the same rule the unit-unlock Buy
    *  control follows. */
-  onBuyUpgrade?: (unitId: string, track: string, tier: number, price: number, pick?: BranchPick) => GarageState | void;
+  onBuyUpgrade?: (unitId: string, track: string, tier: number, price: number, pick?: BranchPick) => GarageState | void | Promise<GarageState | void>;
   /** Sounded once per purchase the store actually made (§3.5) -- never on a
    *  refusal, never on a reset. The screen names the cue; the caller owns the
    *  audio (`CUE_SET` maps each to its manifest set). */
@@ -812,6 +812,9 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
         ? { pendingTracks: (): ReadonlySet<string> => pendingSet() ?? new Set<string>(), frozen }
         : {}),
       ...(opts.gate !== undefined ? { net: () => opts.gate?.net() ?? 'ok' } : {}),
+      // GH-1680 C4: a member whose credits the server holds has the credit Buys held for the network too (Q6).
+      ...(opts.gate?.creditNet !== undefined ? { creditNet: () => opts.gate?.creditNet?.() ?? null } : {}),
+      ...(opts.gate?.pendingCredits !== undefined ? { pendingCredits: () => opts.gate?.pendingCredits?.() ?? new Set<string>() } : {}),
       onBuy:
         onBuy === undefined
           ? undefined
@@ -1542,7 +1545,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
         // Short balance: the control stays visible so the price is legible, and disabled so
         // a click cannot reach `buyUnlock`'s refusal path from here.
         // Signed in (GH-1142, §0.39): held while a coin Buy of this unit, a coupon or a reset is in flight.
-        const block = creditBlock(u.id, null, pendingSet(), frozen());
+        const block = creditBlock(u.id, null, pendingSet(), frozen(), opts.gate?.creditNet?.(), opts.gate?.pendingCredits?.());
         buy.disabled = credits < price || block !== null;
         if (block !== null) {
           buy.title = blockText(block);
@@ -1577,7 +1580,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
           state.credits !== undefined && opts.onBuyUpgrade
             ? {
                 credits: state.credits,
-                block: creditBlock(u.id, trackName, pendingSet(), frozen()),
+                block: creditBlock(u.id, trackName, pendingSet(), frozen(), opts.gate?.creditNet?.(), opts.gate?.pendingCredits?.()),
                 // R3 with R0.1: the Buy's tier and price are the run `creditAsk` states, off the
                 // account's earned tier and the single-player tier, never the rung's own price.
                 ask: creditAsk(
@@ -1756,7 +1759,21 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
    *  caller says THIS ask is the one the store made (`next.landed`, M1), the
    *  purchase is an event (§3.5): `celebrate` below. The figures it animates
    *  FROM are read here, before the redraw replaces them. */
-  function answer(next: GarageState | void, asked: string | null, ask?: PurchaseAsk): void {
+  function answer(next: GarageState | void | Promise<GarageState | void>, asked: string | null, ask?: PurchaseAsk): void {
+    if (isPromise<GarageState | void>(next)) {
+      // GH-1680 C4: a member's credit Buy is a server call (`credits/spend`). The button disabled itself on the click, and
+      // the gate's `pendingCredits` holds it drawn pending through any redraw meanwhile; the answer redraws as a sync one.
+      void next.then(
+        (r) => {
+          if (!gone) answer(r, asked, ask);
+        },
+        (err: unknown) => {
+          console.error('the credit purchase failed:', err);
+          if (!gone) refreshControls();
+        }
+      );
+      return;
+    }
     if (next === undefined) return; // a caller that answers nothing: as before
     // The stat panel scrolls in place too (T9) and `renderBay` rebuilds it,
     // so its offset is carried over like the three scrollers that outlive

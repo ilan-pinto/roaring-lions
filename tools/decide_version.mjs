@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { notesBump, nextVersion } from './next_version.mjs';
+import { FRAGMENT_DIR, FRAGMENT_NAME, foldNotes } from './ci/release-notes-fold.mjs';
 
 /** The drafted notes of the release being cut, relative to the repository root (GH-1622). */
 export const NOTES_PATH = 'data/release-notes/next.json';
@@ -81,21 +82,55 @@ function lastReleaseCommit(cwd) {
  * @returns {unknown}
  */
 export function readNotes(cwd = process.cwd(), rev = 'HEAD') {
-  let raw;
+  const show = (/** @type {string} */ p) => {
+    try {
+      return execFileSync('git', ['show', `${rev}:${p}`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      return null;
+    }
+  };
+  const json = (/** @type {string | null} */ raw) => {
+    try {
+      return raw === null ? null : JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  };
+  // A symlink (git mode 120000) among the notes is an error, the same refusal the cut and validate:data make: never followed, never skipped.
+  const links = (/** @type {string} */ args) =>
+    args
+      .split('\n')
+      .filter((l) => l.startsWith('120000 '))
+      .map((l) => l.slice(l.indexOf('\t') + 1));
+  /** @type {string[]} */
+  const linked = [];
   try {
-    raw = execFileSync('git', ['show', `${rev}:${NOTES_PATH}`], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    linked.push(...links(execFileSync('git', ['ls-tree', rev, '--', NOTES_PATH], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })));
+    linked.push(...links(execFileSync('git', ['ls-tree', `${rev}:${FRAGMENT_DIR}`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).map((n) => `${FRAGMENT_DIR}/${n}`));
   } catch {
-    return null;
+    /* no fragment directory */
   }
+  if (linked.length > 0) throw new Error(`decide_version: ${linked.join(', ')} is a symlink: release notes must be regular files`);
+  const next = json(show(NOTES_PATH));
+  // Q8: the per-PR fragments count too (a fragment that holds a rule must still cut a minor). A name or file that does not
+  // parse is validate:data's to refuse, never this decision's to trip over.
+  /** @type {string[]} */
+  let names;
   try {
-    return JSON.parse(raw);
+    names = execFileSync('git', ['ls-tree', '--name-only', `${rev}:${FRAGMENT_DIR}`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n')
+      .map((n) => n.trim())
+      .filter((n) => FRAGMENT_NAME.test(n));
   } catch {
-    return null;
+    names = [];
   }
+  const fragments = names.flatMap((name) => {
+    const doc = json(show(`${FRAGMENT_DIR}/${name}`));
+    return doc === null ? [] : [{ name, doc }];
+  });
+  if (fragments.length === 0) return next;
+  const { units, rules, fixes } = foldNotes(next, fragments);
+  return { version: 'next', units, rules, fixes };
 }
 
 /** @param {unknown} notes */

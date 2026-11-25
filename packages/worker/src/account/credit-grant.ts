@@ -12,9 +12,9 @@
  *   3. the mission has a bound in `credit_bounds.json` (the tutorial has none, so it pays 0);
  *   4. the stars those facts imply (`factStars`) equal the body's `stars` (Q7: when they differ the coins are paid and
  *      the credits are not, and it is logged);
- *   5. the member has a `brigade_state` row. A member with none has never been migrated, and a grant that CREATED the
- *      row would pre-empt the lazy seed of §4 (C6), which seeds only a member with no row: that member's device credits
- *      would then never migrate. So until C6 seeds it, a member with no row is paid nothing here (C6 seeds first).
+ *   5. (GH-1680 C6) the caller hands it the member's row, read or SEEDED in the same batch (`readOrSeed`, the lazy seed of
+ *      §4): a grant never creates the row itself, so the seed's `migrate` row always comes first and a member's device
+ *      credits are migrated before the first grant lands on them.
  * What is paid: the facts clamped to the mission's bound and priced (`creditValue`), less the best this mission has
  * paid on the start's stored SCOPE's record (`campaign_paid` for 'campaign', `paid` for 'lifetime', the app's own
  * `payVictory` rule: C2), capped by what is left of today's `CAMPAIGN_CREDITS` (Q2, the `acct-credits` row of
@@ -25,21 +25,36 @@
  * bumps the day counter, fails that guard and `budgetedOp` re-runs the build (its race check reads the brigade revision).
  * The day counter is therefore exact without a guard of its own.
  */
-import { CAMPAIGN_CREDITS, emptyAccount, payMission, type CreditFacts, type PayScope } from '@lions/economy';
+import { CAMPAIGN_CREDITS, emptyAccount, payMission, type CreditFacts, type CreditsView, type Grant, type PayScope } from '@lions/economy';
 import { creditBoundOf, creditValue, factStars } from '@lions/economy/credit-earn';
 import type { D1Like, D1Stmt } from '../d1';
 import { countToday, dayOf } from '../rate-day';
-import { creditWrite, readBrigade, type BrigadeState } from './credit';
+import { creditWrite, creditsViewOf, type BrigadeRow, type BrigadeState } from './credit';
 
 /** `rate_day`'s scope for the credits granted to a member today (key: the member id; swept like every day counter). */
 export const CREDITS_DAY_SCOPE = 'acct-credits';
 /** `brigade_state.balance`'s CHECK ceiling (0005_credits.sql): a grant never asks for more, so it never trips it. */
 export const CREDIT_BALANCE_MAX = 10_000_000;
 
-/** What the victory answer carries while the flag is open (C5 projects it). `balance` is null for a member with no row. */
+/** What the victory answer carries while the flag is open. `balance` is null for a member with no row. `row` (GH-1680 C5)
+ *  is the member's credits after the grant, the same view `GET state` answers, so the app's cache moves with the answer;
+ *  absent for a member with no row. An older client ignores both. */
 export interface CreditAnswer {
   granted: number;
   balance: number | null;
+  row?: CreditsView;
+}
+
+/** The plan: the statements, the answer, and (GH-1680 C5) what the victory's campaign half projects from. */
+export interface CreditGrantPlan {
+  statements: D1Stmt[];
+  answer: CreditAnswer;
+  /** The row as read, or as seeded in this batch (GH-1680 C6: never null now; the type keeps C5's shape). */
+  read: BrigadeRow | null;
+  /** The row's state after this plan: the read state when nothing is paid. */
+  state: BrigadeState | null;
+  /** The earned grant the mirror's `grants` gains (empty when nothing is paid), as the client's `payMission` appends it. */
+  added: Grant[];
 }
 
 export interface CreditGrantArgs {
@@ -57,10 +72,10 @@ export interface CreditGrantArgs {
   now: number;
 }
 
-export async function planCreditGrant(db: D1Like, a: CreditGrantArgs): Promise<{ statements: D1Stmt[]; answer: CreditAnswer }> {
-  const row = await readBrigade(db, a.memberId);
-  const none = { statements: [], answer: { granted: 0, balance: row === null ? null : row.balance } };
-  if (row === null || !a.plausible || a.scope === null || a.facts === null || creditBoundOf(a.missionId) === undefined) return none;
+/** `row` is the member's row as read, or as seeded earlier in this batch (at revision 1); the grant's write guards on it. */
+export async function planCreditGrant(db: D1Like, a: CreditGrantArgs, row: BrigadeRow): Promise<CreditGrantPlan> {
+  const none: CreditGrantPlan = { statements: [], answer: { granted: 0, balance: row.balance, row: creditsViewOf(row, row.revision) }, read: row, state: row, added: [] };
+  if (!a.plausible || a.scope === null || a.facts === null || creditBoundOf(a.missionId) === undefined) return none;
   const implied = factStars(a.missionId, a.facts);
   if (implied !== a.stars) {
     // Q7. No member id: the log names the mission and the two grades, which is what a tuning review needs.
@@ -106,5 +121,11 @@ export async function planCreditGrant(db: D1Like, a: CreditGrantArgs): Promise<{
       )
       .bind(CREDITS_DAY_SCOPE, a.memberId, dayOf(a.now), paid.paid),
   ];
-  return { statements, answer: { granted: paid.paid, balance: after.balance } };
+  return {
+    statements,
+    answer: { granted: paid.paid, balance: after.balance, row: creditsViewOf(after, row.revision + 1) },
+    read: row,
+    state: after,
+    added: paid.account.grants,
+  };
 }

@@ -4,6 +4,18 @@
  * a reset names nothing. Each runs through `budgetedOp`; its batch is wallet, campaign, other rows, then the op insert
  * (R2). The wallet and the campaign are written only through `coin.ts` and `campaign.ts`, which guard on the revision
  * they read, so a stale read fails the batch and `budgetedOp` re-reads and re-prices.
+ *
+ * GH-1680 C4: while `flags.credits` is open, a coin `spend` prices against the earned half of `brigade_state` (tiers,
+ * picks, unlocks) rather than the campaign's brigade, and guards that row's revision (`brigadeGuard`), so a credit Buy
+ * (`credit-spend.ts`) and a coin Buy priced off one read cannot both land. Closed, it is as before C4.
+ *
+ * GH-1680 C5: while `flags.credits` is open and the member has a `brigade_state` row, a coupon's credits are a `grant`
+ * row (`detail.source: 'coupon'`, one per coupon id, nonce `coupon:<id>`) and a `reset-free` is a `reset` row that
+ * takes the balance to 0, both through `creditWrite` (the one writer), and the campaign's brigade is written as the
+ * row's projection in the same batch (the rollback mirror). Closed, both are today's routes.
+ *
+ * GH-1680 C6: open, a member with no row is SEEDED in the same batch first (`readOrSeed`, from the stored campaign's
+ * brigade). The coupons whose credits the seed migrated count as used here, so redeeming one again pays nothing twice.
  */
 import {
   buyWithCoins,
@@ -30,9 +42,14 @@ import { coupons } from '@lions/data';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { campaignViewOf, campaignWrite, readCampaign, type CampaignRead } from './campaign';
+import { campaignViewOf, campaignWrite, mirrorBrigade, readCampaign, seedWrite, storedBrigade, type CampaignRead } from './campaign';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry, type WalletRow } from './coin';
+import { brigadeGuard, creditWrite, creditsViewOf, readBrigade, type BrigadeState, type CreditEntry } from './credit';
+import { readOrSeed } from './credit-migrate';
+import { CREDIT_BALANCE_MAX } from './credit-grant';
+import { accountOfRow } from './credit-spend';
 import { accountJson, readAccountBody } from './http';
+import { creditsOpen } from './member';
 import { OpReject } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
@@ -85,13 +102,21 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
   const ask = isRec(raw) ? parseAsk(raw) : null;
   if (!isRec(raw) || ask === null) return sessionJson(400, { error: 'body' }, setCookie);
   const coinAsk = toCoinAsk(ask);
+  // GH-1680 C4: read once per request. Closed, the coins price against the campaign's brigade, exactly as before.
+  const credits = await creditsOpen(db);
 
   const out = await budgetedOp(ctx, { memberId, opId: raw.op_id, kind: 'spend' }, async () => {
     const wallet = await readWallet(db, memberId);
     const camp = await readCampaign(db, memberId);
     const receipts = await receiptsOf(db, memberId);
     const roar = asRoar(wallet, receipts);
-    const input = storeInputFor({ ledger: camp?.body.ledger ?? {}, brigade: camp?.body.brigade ?? emptyAccount(), roar });
+    // Open (hole 3): the earned half (tiers, picks, unlocks) is the server's `brigade_state`, and the batch guards the
+    // revision it read, so a credit Buy landing first sends this Buy round again. A member with no row keeps the
+    // campaign's brigade, and the guard trips if a row appears before the batch.
+    const row = credits ? await readBrigade(db, memberId) : null;
+    const held = camp?.body.brigade ?? emptyAccount();
+    const brigade: BrigadeAccount = row === null ? held : { ...held, ...accountOfRow(row), version: held.version, grants: held.grants, coupons: held.coupons };
+    const input = storeInputFor({ ledger: camp?.body.ledger ?? {}, brigade, roar });
     const bought = buyWithCoins(input, roar, coinAsk, ctx.now);
     if (!bought.ok) {
       // The item is on sale but the wallet is short: `coins`. Anything else (earned, owned, unpriced, unknown): `closed`.
@@ -122,7 +147,7 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
         ? db.prepare('UPDATE campaign_state SET bytes = 262145 WHERE member_id = ?1').bind(memberId)
         : db.prepare('UPDATE campaign_state SET bytes = CASE WHEN revision = ?2 THEN bytes ELSE 262145 END WHERE member_id = ?1').bind(memberId, camp.revision);
     return {
-      statements: [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry]), campaignGuard],
+      statements: [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry]), campaignGuard, ...(credits ? brigadeGuard(db, memberId, row, ctx.now) : [])],
       status: 200,
       response: { wallet: viewOf(wallet, after, true) },
     };
@@ -152,21 +177,36 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
   if (typeof raw.code !== 'string' || raw.code.length > CODE_MAX) return sessionJson(400, { error: 'body' }, setCookie);
   const code = raw.code;
   const table = ctx.deps.coupons ?? coupons;
+  const credits = await creditsOpen(db);
 
   const out = await budgetedOp(ctx, { memberId, opId: raw.op_id, kind: 'coupon' }, async () => {
     const wallet = await readWallet(db, memberId);
     const camp = await readCampaign(db, memberId);
     const receipts = await receiptsOf(db, memberId);
     const roar = asRoar(wallet, receipts);
-    const used = (await db.prepare('SELECT coupon_id FROM coupon_use WHERE member_id = ?1').bind(memberId).all<{ coupon_id: string }>()).results.map((r) => r.coupon_id);
+    // GH-1680 C6: the member's row, seeded here when there is none (its statements lead the batch, after the wallet's).
+    const held = credits ? await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: table, via: 'lazy', wallet }) : null;
+    const seeded = held?.seed ?? null;
+    const used = [
+      ...(await db.prepare('SELECT coupon_id FROM coupon_use WHERE member_id = ?1').bind(memberId).all<{ coupon_id: string }>()).results.map((r) => r.coupon_id),
+      ...(seeded?.couponIds ?? []),
+    ];
     // `coupon_use`, never the brigade's own list, says what is used: a reset empties the brigade (A2-11).
-    const brigade: BrigadeAccount = { ...(camp?.body.brigade ?? emptyAccount()), coupons: used };
+    const brigade: BrigadeAccount = { ...(seeded?.base ?? camp?.body.brigade ?? emptyAccount()), coupons: used };
     const red = redeemCoupon(brigade, code, table, sha256Hex, ctx.now);
     if (!red.ok) {
       return {
-        statements: [],
+        statements: held === null || seeded === null ? [] : seedWrite(db, memberId, camp, held.row, seeded, ctx.now),
         status: 200,
-        response: { result: red.reason, ids: [], coins: 0, credits: 0, wallet: viewOf(wallet, roar, false), campaign: camp === null ? null : await campaignViewOf(camp) },
+        response: {
+          result: red.reason,
+          ids: [],
+          coins: 0,
+          credits: 0,
+          wallet: viewOf(wallet, roar, false),
+          campaign: camp === null ? null : await campaignViewOf(camp),
+          ...(seeded !== null && held !== null ? { creditsRow: creditsViewOf(held.row, held.row.revision) } : {}),
+        },
       };
     }
     let coins = 0;
@@ -182,7 +222,28 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       const entry: JournalEntry = { kind: 'coupon', delta: added, receipt: paid.receipts[paid.receipts.length - 1] ?? null, detail: { couponIds: red.ids }, opId: raw.op_id as string, at: ctx.now };
       statements.push(...walletWrite(db, wallet, { roar: paid, earnLifetime: wallet.earnLifetime }, [entry]));
     }
-    const body: CampaignBody = { ledger: camp?.body.ledger ?? {}, brigade: red.account, tutorialDone: camp?.body.tutorialDone ?? false };
+    // GH-1680 C5: while the server holds the credits, they land on the row as `grant` rows and the campaign's brigade is
+    // the row's projection (the coupon ids and grant entries `redeemCoupon` appended are kept: they are not credit fields).
+    const row = held?.row ?? null;
+    if (seeded !== null) statements.push(...seeded.statements);
+    let written = red.account;
+    let creditsRow: ReturnType<typeof creditsViewOf> | undefined;
+    if (row !== null) {
+      const entries: CreditEntry[] = [];
+      let balance = row.balance;
+      for (const id of red.ids) {
+        const want = table.find((c) => c.id === id)?.credits ?? 0;
+        const delta = Math.max(0, Math.min(want, CREDIT_BALANCE_MAX - balance));
+        if (delta <= 0) continue;
+        balance += delta;
+        entries.push({ kind: 'grant', delta, detail: { source: 'coupon', couponId: id }, opId: raw.op_id as string, nonce: `coupon:${id}`, at: ctx.now });
+      }
+      const after: BrigadeState = { ...row, balance };
+      statements.push(...(entries.length > 0 ? creditWrite(db, row, after, entries, ctx.now) : seeded !== null ? [] : brigadeGuard(db, memberId, row, ctx.now)));
+      written = mirrorBrigade(red.account, after);
+      creditsRow = creditsViewOf(after, row.revision + (entries.length > 0 ? 1 : 0));
+    }
+    const body: CampaignBody = { ledger: camp?.body.ledger ?? {}, brigade: written, tutorialDone: camp?.body.tutorialDone ?? false };
     statements.push(...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, body, ctx.now)));
     for (const id of red.ids) {
       statements.push(db.prepare('INSERT INTO coupon_use (member_id, coupon_id, at) VALUES (?1, ?2, ?3)').bind(memberId, id, ctx.now));
@@ -190,7 +251,15 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
     return {
       statements,
       status: 200,
-      response: { result: 'ok', ids: red.ids, coins: added, credits: red.credits, wallet: viewOf(wallet, paid, added > 0), campaign: await viewAt(body, (camp?.revision ?? 0) + 1) },
+      response: {
+        result: 'ok',
+        ids: red.ids,
+        coins: added,
+        credits: red.credits,
+        wallet: viewOf(wallet, paid, added > 0),
+        campaign: await viewAt(body, (camp?.revision ?? 0) + 1),
+        ...(creditsRow !== undefined ? { creditsRow } : {}),
+      },
     };
   });
   return sessionJson(out.status, out.body, setCookie);
@@ -202,6 +271,7 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
   const { db, memberId, setCookie, raw } = o;
   if (raw === 'too_large') return sessionJson(413, { error: 'too_large' }, setCookie);
   if (!isRec(raw)) return sessionJson(400, { error: 'op_id' }, setCookie);
+  const credits = await creditsOpen(db);
 
   const out = await budgetedOp(ctx, { memberId, opId: raw.op_id, kind: 'reset' }, async () => {
     const wallet = await readWallet(db, memberId);
@@ -212,6 +282,20 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
     // `earn` is emptied and `earn_lifetime` is not: the claim record outlives the reset (R15).
     const entry: JournalEntry = { kind: 'reset', delta: after.coins.free - wallet.free, receipt: null, detail: { free: wallet.free }, opId: raw.op_id as string, at: ctx.now };
     const statements: D1Stmt[] = [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry])];
+    // GH-1680 C5: while the server holds the credits, the reset empties the row too, as one `reset` row that takes the
+    // balance to 0 (so balance = SUM(delta) still holds), written even at a zero balance: the journal says it happened.
+    // GH-1680 C6: a member with no row is seeded first, in this batch, so the reset row follows a `migrate` row.
+    const held = credits ? await readOrSeed(db, memberId, camp === null ? null : storedBrigade(camp), { opId: raw.op_id as string, now: ctx.now, coupons: ctx.deps.coupons, via: 'lazy', wallet }) : null;
+    const row = held?.row ?? null;
+    if (held?.seed != null) statements.push(...held.seed.statements);
+    let creditsRow: ReturnType<typeof creditsViewOf> | undefined;
+    if (row !== null) {
+      const empty = emptyAccount();
+      const cleared: BrigadeState = { balance: 0, earned_total: 0, paid: {}, campaign_paid: {}, unlocks: [], upgrades: {}, picks: empty.picks ?? {}, legacy: empty.legacy ?? {} };
+      const reset: CreditEntry = { kind: 'reset', delta: -row.balance, detail: { balance: row.balance }, opId: raw.op_id as string, nonce: null, at: ctx.now };
+      statements.push(...creditWrite(db, row, cleared, [reset], ctx.now));
+      creditsRow = creditsViewOf(cleared, row.revision + 1);
+    }
     let campaign: CampaignView | null = null;
     if (camp !== null) {
       const body: CampaignBody = { ...camp.body, brigade: emptyAccount() };
@@ -224,7 +308,7 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
       statements.push(db.prepare('UPDATE campaign_state SET bytes = 262145 WHERE member_id = ?1').bind(memberId));
     }
     // The journal keeps its receipts, so the answer matches what `GET state` reads back next.
-    return { statements, status: 200, response: { wallet: viewOf(wallet, { ...after, receipts }, true), campaign } };
+    return { statements, status: 200, response: { wallet: viewOf(wallet, { ...after, receipts }, true), campaign, ...(creditsRow !== undefined ? { creditsRow } : {}) } };
   });
   return sessionJson(out.status, out.body, setCookie);
 }

@@ -134,3 +134,107 @@ export function postureClockFailures(): string[] {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// REPORT-ONLY posture cells (GH-1761; the lead's ruling of 25 Nov 2026, via the PM): "the playtest-postures nightly's
+// failing missions go REPORT-ONLY until balance tuning reopens. No mission or tuning change."
+//
+// The nightly (`PT_POSTURE_SEEDS=30`) read these eleven cells red on runs 45159340258 and 45394303781, identically, and
+// nothing else. An entry is keyed at the finest grain the ladder judges: the plan's label, the reading
+// (`LADDER_VARIANTS`' key) and the check, `all-seeds` (the plan wins on every posture seed) or `monotone` (the Easier
+// reading's win rate >= Standard's >= Harder's; it is judged once per Easier reading, so its key is that reading). The
+// #540 time-limit margin, the passive controls and the posture clock are NOT exemptible: no entry reaches them.
+//
+// An exempt failure is still printed, marked `report-only (GH-1761)`, and sets no exit code. An entry whose cell PASSES
+// on a run at least `seeds` deep is a STALE exemption and is red (`postureVerdict`), and so is an entry whose plan or
+// reading the run never judged (`unjudgedExemptions`): the list shrinks itself. Below `seeds` (CI's 8-seed ladder plays
+// 424242 and 1-7, none of the recorded misses) a passing cell is reported, not judged stale. Delete an entry in the
+// commit that makes its cell pass; the issue closes with the list empty.
+
+/** The tracking issue every report-only posture cell cites. */
+export const POSTURE_REPORT_ONLY_ISSUE = 'GH-1761';
+
+/** The two ladder checks an entry can park. */
+export type LadderCheck = 'all-seeds' | 'monotone';
+
+export interface PostureExemption {
+  /** The winning plan's label, as `pnpm playtest` prints it. */
+  plan: string;
+  /** The `LADDER_VARIANTS` key: `easier`, `easier+relief` or `harder` (`monotone`: the Easier reading). */
+  variant: string;
+  check: LadderCheck;
+  /** The seed depth it was measured at; a passing cell is judged stale only on a run at least this deep. */
+  seeds: number;
+  /** What the nightly read, verbatim, so the entry can be checked against a log. */
+  measured: string;
+}
+
+const RULING = 'lead, 25 Nov 2026';
+/** Every entry: ruling `RULING`, tracked in `POSTURE_REPORT_ONLY_ISSUE`. Act IV (v0.135.0): Jurf Nadi, Mina Sahil. */
+export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
+  // Act IV (v0.135.0), Jurf Nadi III: misses seeds 8 and 9 at Easier with and without the relief, 20 at Harder.
+  { plan: 'jurf_nadi_3_clearance', variant: 'easier', check: 'all-seeds', seeds: 30, measured: '28/30, missed 8, 9 (defeat)' },
+  { plan: 'jurf_nadi_3_clearance', variant: 'easier', check: 'monotone', seeds: 30, measured: 'Easier 28/30, Standard 30/30, Harder 29/30' },
+  { plan: 'jurf_nadi_3_clearance', variant: 'easier+relief', check: 'all-seeds', seeds: 30, measured: '28/30, missed 8, 9 (defeat)' },
+  { plan: 'jurf_nadi_3_clearance', variant: 'easier+relief', check: 'monotone', seeds: 30, measured: 'Easier 28/30, Standard 30/30, Harder 29/30' },
+  { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 20 (defeat)' },
+  // Act IV (v0.135.0), Jurf Nadi IV and Mina Sahil III, Harder.
+  { plan: 'jurf_nadi_4_subterranean', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '27/30, missed 8, 15, 24 (defeat)' },
+  { plan: 'mina_sahil_3_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 28 (defeat)' },
+  // Bir Tarsha IV (the Marj), Easier with the relief: seed 23.
+  { plan: 'bir_tarsha_4_clearance', variant: 'easier+relief', check: 'all-seeds', seeds: 30, measured: '29/30, missed 23 (defeat)' },
+  { plan: 'bir_tarsha_4_clearance', variant: 'easier+relief', check: 'monotone', seeds: 30, measured: 'Easier 29/30, Standard 30/30, Harder 30/30' },
+  // Wadi Halam I and Qasr Liwan IV, Harder.
+  { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 18 (defeat)' },
+  { plan: 'qasr_liwan_4_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 21 (defeat)' },
+];
+
+const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;
+
+/** The entry that parks this cell, if any. */
+export function exemptionFor(plan: string, variant: string, check: LadderCheck, list: readonly PostureExemption[] = POSTURE_REPORT_ONLY): PostureExemption | undefined {
+  return list.find((e) => cellKey(e.plan, e.variant, e.check) === cellKey(plan, variant, check));
+}
+
+/** One cell's verdict: `red` sets the exit code; `line` (if any) goes to stderr when red, stdout otherwise. */
+export interface PostureVerdict {
+  red: boolean;
+  line?: string;
+}
+
+/**
+ * Judges one ladder cell. `failure` is the check's own FAILED line (undefined when the cell passed); `seeds` is how many
+ * posture seeds the run played. A non-exempt failure is red; an exempt one is printed `report-only` and is not; an exempt
+ * cell that passes at its measured depth is a stale exemption, red.
+ */
+export function postureVerdict(
+  cell: { plan: string; variant: string; check: LadderCheck; failure: string | undefined; seeds: number },
+  list: readonly PostureExemption[] = POSTURE_REPORT_ONLY
+): PostureVerdict {
+  const e = exemptionFor(cell.plan, cell.variant, cell.check, list);
+  const where = `${cell.plan} [${cell.variant}] ${cell.check}`;
+  if (cell.failure !== undefined) {
+    if (e === undefined) return { red: true, line: cell.failure };
+    return { red: false, line: `${cell.failure} -- report-only (${POSTURE_REPORT_ONLY_ISSUE}, ${RULING}; recorded ${e.measured})` };
+  }
+  if (e === undefined) return { red: false };
+  if (cell.seeds >= e.seeds) {
+    return {
+      red: true,
+      line: `${where}: FAILED — stale exemption: it passes on all ${cell.seeds} seeds; delete its entry from POSTURE_REPORT_ONLY (posture-ladder.ts, ${POSTURE_REPORT_ONLY_ISSUE})`,
+    };
+  }
+  return { red: false, line: `${where}: passes on ${cell.seeds} seeds; its report-only entry (${POSTURE_REPORT_ONLY_ISSUE}) is judged at ${e.seeds} (report only)` };
+}
+
+/** Entries naming a cell the run never judged (a renamed plan, a dropped reading): each is a FAILED line. */
+export function unjudgedExemptions(judged: ReadonlySet<string>, list: readonly PostureExemption[] = POSTURE_REPORT_ONLY): string[] {
+  return list
+    .filter((e) => !judged.has(cellKey(e.plan, e.variant, e.check)))
+    .map((e) => `${e.plan} [${e.variant}] ${e.check}: FAILED — stale exemption: the ladder never judged this cell; delete or rename its entry in POSTURE_REPORT_ONLY (${POSTURE_REPORT_ONLY_ISSUE})`);
+}
+
+/** The key `unjudgedExemptions` reads, for the caller's set of judged cells. */
+export function judgedCell(plan: string, variant: string, check: LadderCheck): string {
+  return cellKey(plan, variant, check);
+}

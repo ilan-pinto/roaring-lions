@@ -10,15 +10,17 @@
 //      a build whose `_headers` has no Content-Security-Policy (`requireCsp`);
 //   3. stages the app code (package.json, main.mjs, policy.mjs, resolve.mjs, desktop-build.json) and, beside it, the web
 //      build copied unchanged;
-//   4. runs @electron/packager (pinned exactly) for linux/<this arch> at ELECTRON_VERSION: the code in `app.asar`, the web
+//   4. runs @electron/packager (pinned exactly) for this host's target (linux-x64, linux-arm64, or darwin-arm64) at ELECTRON_VERSION: the code in `app.asar`, the web
 //      build as loose files in `resources/web/` (`extraResource`), the Electron zip cached under dist-desktop/cache/ and
 //      checked against the SHA-256 pinned in policy.mjs (never a mirror: ELECTRON_MIRROR and friends are cleared);
 //   5. flips the Electron fuses (`policy.mjs`'s FUSES, all nine) with @electron/fuses (pinned exactly) and reads the
 //      wire back, refusing a binary whose wire differs;
-//   6. writes dist-desktop/roaring-lions-linux-<arch>.tar.gz (the stand-in for a depot or an installer), prints sizes;
+//   6. writes dist-desktop/roaring-lions-<platform>-<arch>.tar.gz (the stand-in for a depot or an installer; on macOS a
+//      .zip made with `ditto`, which keeps the bundle's symlinks), prints sizes;
 //   7. with --smoke: launches the shipped bundle once (it must print RL_DESKTOP_READY with smoke:false, its environment
 //      asking for the smoke run notwithstanding), then packages a SEPARATE smoke bundle (manifest `smoke: true`) and runs
-//      the headless check in it (xvfb-run when there is no $DISPLAY): WebGL2, the policy from inside the page, a
+//      the headless check in it (xvfb-run when a Linux host has no $DISPLAY; macOS needs neither: the smoke window is
+//      never shown): WebGL2, the policy from inside the page, a
 //      screenshot. Every process it starts, it starts in its own process group and stops by that group.
 //   8. with --report-commercial: runs `tools/commercial_asset_cut.py --dist` (report only, nothing stripped) and records
 //      the count in the manifest.
@@ -28,9 +30,13 @@
 //      forces a page error and a renderer crash and checks the reports it recorded (never sent).
 //
 // What it never does: sign, notarise, read a secret, upload to a store, publish or auto-update. Nothing in packages/ is
-// touched. Linux only, on purpose: the other targets need signing (spec, section 9).
+// touched. Hosts: Linux (x64, arm64) and, LOCAL ONLY, macOS on Apple Silicon (darwin-arm64: no osx-sign, no notarize,
+// no store; the only signature is the ad-hoc one `@electron/fuses` re-applies after the flip, which Apple Silicon needs
+// to launch a modified binary and which involves no certificate or Apple account). That build is for the developer's own
+// Mac, not for distribution. Windows and Intel macOS are refused: they need signing (spec, sections 6 and 9).
 //
-// Flags: --skip-build, --smoke, --no-tar, --report-commercial, --crash-reports, --smoke-crash. Output: dist-desktop/ at the repo root (gitignored; eslint
+// Flags (flags.mjs): --skip-build, --smoke, --no-tar, --report-commercial, --crash-reports, --smoke-crash, written
+// `pnpm desktop:package --smoke` with no `--` (a leading `--` is ignored, GH-1751). Output: dist-desktop/ at the repo root (macOS: `shipped/Roaring Lions-darwin-arm64/Roaring Lions.app`) (gitignored; eslint
 // ignores dist-*/). Spec: docs/superpowers/specs/2026-11-17-desktop-wrapper-spike.md, section 9.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -43,11 +49,13 @@ import {
   ELECTRON_SHA256,
   ELECTRON_VERSION,
   FUSES,
+  hostSupported,
   checkBundleCut,
   parseStaticHeaders,
   readDemoConfig,
   requireCsp,
 } from './policy.mjs';
+import { KNOWN_FLAGS, USAGE, parseDesktopFlags } from './flags.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -58,14 +66,13 @@ const CACHE = path.join(OUT, 'cache');
 const EXECUTABLE = 'roaring-lions';
 const PRODUCT = 'Roaring Lions';
 
-const args = new Set(process.argv.slice(2));
-const known = new Set(['--skip-build', '--smoke', '--no-tar', '--report-commercial', '--crash-reports', '--smoke-crash']);
-for (const a of args) {
-  if (!known.has(a)) {
-    console.error(`[desktop] unknown flag ${a}; known: ${[...known].join(' ')}`);
-    process.exit(2);
-  }
+const parsed = parseDesktopFlags(process.argv.slice(2));
+if (!parsed.ok) {
+  console.error(`[desktop] unknown flag ${parsed.unknown}; known: ${KNOWN_FLAGS.join(' ')}`);
+  console.error(`[desktop] ${USAGE}`);
+  process.exit(2);
 }
+const args = parsed.flags;
 
 function fail(message) {
   console.error(`[desktop] ${message}`);
@@ -90,10 +97,11 @@ function run(cmd, argv, opts = {}) {
   return r.status ?? 1;
 }
 
-if (process.platform !== 'linux') fail(`the desktop build packages Linux only (this is ${process.platform}); see the spec, section 9`);
-// The two Linux arches the packager builds here; anything else is refused, never silently built as x64.
-if (process.arch !== 'x64' && process.arch !== 'arm64') fail(`unsupported arch ${process.arch}: linux-x64 or linux-arm64 only`);
+const hostOk = hostSupported(process.platform, process.arch);
+if (!hostOk) fail(`the desktop build packages linux-x64, linux-arm64 and (local, unsigned) darwin-arm64 only (this is ${process.platform}-${process.arch}); see the spec, sections 6 and 9`);
+const platform = process.platform;
 const arch = process.arch;
+const isMac = platform === 'darwin';
 
 // 1. The content cut, checked against the missions this checkout ships (each file's own `id`).
 let demo;
@@ -200,7 +208,7 @@ async function packageBundle({ smoke }) {
       out: path.join(OUT, kind),
       name: PRODUCT,
       executableName: EXECUTABLE,
-      platform: 'linux',
+      platform,
       arch,
       electronVersion: ELECTRON_VERSION,
       overwrite: true,
@@ -222,12 +230,17 @@ async function packageBundle({ smoke }) {
   chmodSync(bundle, 0o755);
   rmSync(stage, { recursive: true, force: true });
 
-  const binary = path.join(bundle, EXECUTABLE);
+  // macOS: the executable sits inside the .app (executableName is honoured there too).
+  const appBundle = path.join(bundle, `${PRODUCT}.app`);
+  const binary = isMac ? path.join(appBundle, 'Contents', 'MacOS', EXECUTABLE) : path.join(bundle, EXECUTABLE);
   const { flipFuses, getCurrentFuseWire, FuseV1Options, FuseVersion, FuseState } = await import('@electron/fuses');
   const names = Object.keys(FuseV1Options).filter((k) => Number.isNaN(Number(k)));
   for (const name of Object.keys(FUSES)) if (!names.includes(name)) fail(`policy.mjs names a fuse @electron/fuses does not know: ${name}`);
   for (const name of names) if (!(name in FUSES)) fail(`@electron/fuses knows a fuse policy.mjs does not set: ${name}`);
   const config = { version: FuseVersion.V1, strictlyRequireAllFuses: true };
+  // Flipping a fuse breaks the .app's signature, and Apple Silicon refuses to run a binary with a broken one. This asks
+  // @electron/fuses for its ad-hoc re-sign (`codesign --sign -`: no certificate, no account, local only). darwin only.
+  if (isMac) config.resetAdHocDarwinSignature = true;
   for (const [name, on] of Object.entries(FUSES)) config[FuseV1Options[name]] = on;
   await flipFuses(binary, config);
   const wire = await getCurrentFuseWire(binary);
@@ -236,7 +249,7 @@ async function packageBundle({ smoke }) {
     if (wire[FuseV1Options[name]] !== want) fail(`fuse ${name} reads ${wire[FuseV1Options[name]]} after the flip, want ${want}`);
   }
   const bundleBytes = bytesUnder(bundle);
-  const gameBytes = bytesUnder(path.join(bundle, 'resources'));
+  const gameBytes = bytesUnder(isMac ? path.join(appBundle, 'Contents', 'Resources') : path.join(bundle, 'resources'));
   console.log(`[desktop] ${kind}: ${bundle}`);
   console.log(
     `[desktop]   on disk ${mib(bundleBytes)} (Electron ${ELECTRON_VERSION} runtime ${mib(bundleBytes - gameBytes)}, resources ${mib(gameBytes)}); fuses flipped and read back`,
@@ -249,13 +262,13 @@ async function packageBundle({ smoke }) {
  * all go, and nothing else is touched. Resolves with the output when `doneWhen(stdout)` is true, the process exits, or
  * `timeoutMs` passes.
  */
-function launch(binary, env, { doneWhen, timeoutMs }) {
+function launch(binary, env, { doneWhen, timeoutMs, extraArgs = [] }) {
   // Chromium refuses to run as root with its sandbox on; a container run is root. A player never is.
   const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-  const electronArgs = isRoot ? ['--no-sandbox'] : [];
+  const electronArgs = [...(isRoot ? ['--no-sandbox'] : []), ...extraArgs];
   let cmd = binary;
   let argv = electronArgs;
-  if (!process.env.DISPLAY) {
+  if (!isMac && !process.env.DISPLAY) {
     const xvfb = spawnSync('sh', ['-c', 'command -v xvfb-run'], { encoding: 'utf8' });
     if (xvfb.status !== 0) fail('no $DISPLAY and no xvfb-run: cannot run the headless launch');
     cmd = 'xvfb-run';
@@ -302,10 +315,14 @@ const shipped = await packageBundle({ smoke: false });
 
 // 6. The installer stand-in: a gzip tarball, roughly what a Steam depot download or an AppImage costs.
 if (!args.has('--no-tar')) {
-  const tarball = path.join(OUT, `roaring-lions-linux-${arch}.tar.gz`);
+  const tarball = path.join(OUT, `roaring-lions-${platform}-${arch}.${isMac ? 'zip' : 'tar.gz'}`);
   rmSync(tarball, { force: true });
-  if (run('tar', ['-czf', tarball, '-C', path.dirname(shipped.bundle), path.basename(shipped.bundle)]) !== 0) fail('tar failed');
-  console.log(`[desktop]   tar.gz ${mib(statSync(tarball).size)} at ${tarball}`);
+  // ditto keeps a .app's symlinks and extended attributes; a plain zip would break the frameworks.
+  const packed = isMac
+    ? run('ditto', ['-c', '-k', '--keepParent', path.join(shipped.bundle, `${PRODUCT}.app`), tarball])
+    : run('tar', ['-czf', tarball, '-C', path.dirname(shipped.bundle), path.basename(shipped.bundle)]);
+  if (packed !== 0) fail(isMac ? 'ditto failed' : 'tar failed');
+  console.log(`[desktop]   ${isMac ? 'zip' : 'tar.gz'} ${mib(statSync(tarball).size)} at ${tarball}`);
 }
 
 // 7. The launch checks.
@@ -326,7 +343,7 @@ if (args.has('--smoke')) {
       // A launch check never sends a crash report, even from a bundle packaged with --crash-reports.
       RL_DESKTOP_NO_CRASH_REPORTS: '1',
     },
-    { doneWhen: (s) => s.includes('RL_DESKTOP_READY ') || s.includes('RL_SMOKE '), timeoutMs: 90_000 },
+    { doneWhen: (s) => s.includes('RL_DESKTOP_READY ') || s.includes('RL_SMOKE '), timeoutMs: 90_000, extraArgs: isMac ? [`--user-data-dir=${path.join(home, 'profile')}`] : [] },
   );
   const ready = lineOf(shippedRun.stdout, 'RL_DESKTOP_READY');
   const smokeLine = lineOf(shippedRun.stdout, 'RL_SMOKE');
