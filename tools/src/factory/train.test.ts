@@ -123,3 +123,28 @@ describe('describePlan', () => {
     );
   });
 });
+
+describe('no train ever touches main (the PR 1758 back-merge shape, steward review of PR 1764)', () => {
+  it('refuses a train holding a back-merge PR (head main, base dev) and a PR based on main', () => {
+    const plan = planTrain('t', [pr(1, 'dev', 'main', { labels: ['train:t'] }), pr(2, 'main', 'feat', { labels: ['train:t'] })]);
+    expect(plan.ok).toBe(false);
+    expect(plan.steps).toEqual([]);
+    expect(plan.reasons.join('\n')).toMatch(/PR 1 has the protected branch main as its head/);
+    expect(plan.reasons.join('\n')).toMatch(/PR 2 is based on the protected branch main/);
+  });
+  it('refuses a head of main even alone at the bottom, and a head of dev', () => {
+    expect(planTrain('t', [pr(1, 'dev', 'main', { labels: ['train:t'] })]).ok).toBe(false);
+    expect(planTrain('t', [pr(1, 'dev', 'a', { labels: ['train:t'] }), pr(2, 'a', 'dev', { labels: ['train:t'] })]).ok).toBe(false);
+  });
+  it('refuses a repo default branch read at run time (not only the literal main)', () => {
+    const plan = planTrain('t', [pr(1, 'dev', 'a', { labels: ['train:t'] }), pr(2, 'a', 'trunk', { labels: ['train:t'] })], { protectedBranches: ['trunk'] });
+    expect(plan.ok).toBe(false);
+    expect(plan.reasons.join('\n')).toMatch(/protected branch trunk/);
+  });
+  it('the guard refuses a step into main, dev or a named default branch', () => {
+    expect(() => assertInStack({ merge: 2, into: 'main' })).toThrow(/refusing to merge PR 2 into main/);
+    expect(() => assertInStack({ merge: 2, into: 'dev' })).toThrow(/refusing/);
+    expect(() => assertInStack({ merge: 2, into: 'trunk' }, ['trunk'])).toThrow(/refusing/);
+    expect(() => assertInStack({ merge: 2, into: 'feat' }, ['trunk'])).not.toThrow();
+  });
+});

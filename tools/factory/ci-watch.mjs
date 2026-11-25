@@ -202,7 +202,10 @@ async function main(argv) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
   // every summary-target finding, in full, for the artifact the PM reads (the file is always written, so the upload has something)
   const findings = plan.filter((c) => c.target.kind === 'summary').map((c) => c.body);
-  writeFileSync('ci-watch.md', findings.length ? `${findings.join('\n\n---\n\n')}\n` : `${summary}\n`);
+  // Only in Actions (where the artifact step uploads it) or with --apply: a local dry run leaves no stray file behind.
+  if (process.env.GITHUB_ACTIONS === 'true' || apply) {
+    writeFileSync('ci-watch.md', findings.length ? `${findings.join('\n\n---\n\n')}\n` : `${summary}\n`);
+  }
   if (!apply) return;
   for (const c of plan) {
     if (c.target.kind === 'summary') continue;

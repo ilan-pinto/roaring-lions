@@ -346,8 +346,8 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
   is 4 when on or behind pace, 2 when ahead but under the Opus limit, 1 when Opus is held, 0 when stopped; the lowering
   steps are a default the lead has not ruled on. The cloud keepalive refuses to brief a new Opus task on `no-new-opus`.
   This is arithmetic, not judgement, so it can run on a schedule; only the decision may leave the PM's machine.
-- **Metrics** (§8) are written once a day to the factory dashboard and a pinned "factory board" issue, and the plan
-  artifact reads from there.
+- **Metrics** (§8) go to the Actions run summaries and artifacts (no public board issue, the lead's ruling of 25 Nov),
+  and the PM reads them into the private plan page once a day.
 
 ### S1 Intake: owned by the PM (triage), with a Haiku triage agent
 
@@ -1258,7 +1258,7 @@ touches that work:
 | F6 | the pacing governor (`tools/factory/pace.ts`) | P7 | 0.5 day |
 | F7 | **parallel build**: touch sets in the plan template, the scheduler (`tools/factory/schedule.ts`: conflict graph, `lock:*` labels, WIP cap), ephemeral builder sessions, release-notes fragments (a schema change) | P6, wall clock | 2–3 days |
 | F8 | **the three overseers** (with the `devops-engineer`'s CI watchdog, `tools/factory/ci-watch.ts`): `.claude/agents/devops-engineer.md`, `.claude/agents/factory-auditor.md` and `fleet-supervisor` (`tools/factory/fleet.ts` plus its cloud scheduled task, replacing the PM's keepalive and idle-worker loops), the first CI health and token reports, and the ownership table of §7.4 | P1, P2, P7 | 1 day, then one report each a week |
-| F9 | **observability**: the receipt schema, the collector, the dashboard artifact, the SLO alerts, the board issue | §8 | 1.5–2 days |
+| F9 | **observability**: the receipt schema, the collector, the dashboard artifact, the SLO alerts, the Actions summary and artifact reports (no public board issue) | §8 | 1.5–2 days |
 | F10 | **studio wave 0**: refresh `render-vfx`, `blender-art` and `content-validator`; the agent-file check (a named `pnpm` script must exist) with its falsification | stale agents | 0.5–1 day |
 | F11 | **studio wave 1**: `backend-engineer`, `audio-designer`, `tech-artist`, `ux-designer`, `qa-engineer`, the `producer` skill; the issue form's "lead discipline" and "crew" fields; the unit and mission crew templates | §9 gaps | 2 days |
 | F12 | **studio wave 2**: the eight roles of §9.5's wave 2, each only if wave 1's receipts show agents pay | §9 gaps | 2 days |
