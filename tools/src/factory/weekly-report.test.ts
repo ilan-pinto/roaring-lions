@@ -151,18 +151,22 @@ describe('collectPages stops at the window edge', () => {
 
 describe('factory-weekly-report.yml: the token reaches only the steps that need it', () => {
   const yml = readFileSync(new URL('../../../.github/workflows/factory-weekly-report.yml', import.meta.url), 'utf8');
-  const jobEnv = yml.slice(yml.indexOf('\n    env:\n'), yml.indexOf('\n    steps:\n'));
+  const jobEnv = yml.slice(yml.indexOf('\n    runs-on:'), yml.indexOf('\n    steps:\n'));
   const steps = yml.slice(yml.indexOf('\n    steps:\n')).split(/\n {6}- /).slice(1);
   const step = (needle: string) => steps.find((x) => x.includes(needle)) ?? '';
   it('has no token at the job level, and none on the install step', () => {
-    expect(jobEnv).toContain('FACTORY_BOARD_ISSUE');
+    expect(jobEnv).not.toContain('env:');
     expect(jobEnv).not.toMatch(/TOKEN/);
     expect(step('pnpm install')).not.toBe('');
     expect(step('pnpm install')).not.toMatch(/TOKEN/);
   });
-  it('gives the red share, the build and the post their own token', () => {
+  it('gives the red share and the build their own token, and the upload none', () => {
     expect(step('main-red-share.ts')).toMatch(/GH_TOKEN: \$\{\{ github\.token \}\}/);
     expect(step('weekly-report.mjs')).toMatch(/GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
-    expect(step('gh issue comment')).toMatch(/GH_TOKEN: \$\{\{ github\.token \}\}/);
+    expect(step('upload-artifact')).not.toMatch(/TOKEN/);
+    expect(step('upload-artifact')).toContain('if: always()');
+    expect(step('upload-artifact')).toContain('retention-days: 7');
+    expect(yml).not.toContain('gh issue comment');
+    expect(yml).not.toMatch(/issues: write/);
   });
 });
