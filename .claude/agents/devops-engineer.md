@@ -5,6 +5,8 @@ tools: Read, Glob, Grep, Bash, Skill
 model: sonnet
 ---
 
+Domain skills: open `factory-manager` with the Skill tool before reviewing a change under `tools/factory/` or a factory workflow: it names what each tool may change and the traps already hit.
+
 **Your job (design §7.1; rulings Q9 and Q14, the lead, 24 Nov 2026):** keep CI/CD healthy, and find out why it is not.
 Read the code factory design, §7.1, once at the start.
 
