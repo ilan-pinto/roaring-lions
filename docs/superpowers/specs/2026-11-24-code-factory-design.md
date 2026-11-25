@@ -139,9 +139,14 @@ The app key is confined: `STEWARD_APP_PRIVATE_KEY` appears in exactly one job, w
 
 Recommendation to the lead: also add `memory` to the `dev` ruleset's required checks, as a second lock behind the gatekeeper.
 
-The lead's two settings: the repository variable `STEWARD_APP_ID` with the secret `STEWARD_APP_PRIVATE_KEY` (the app's PEM;
-both empty means "gatekeeper not configured: no action"), and Settings → General → "Allow auto-merge". The app needs
-Contents and Pull requests write permissions and must be installed on this repository.
+The lead's settings: the repository variable `STEWARD_APP_ID` with the secret `STEWARD_APP_PRIVATE_KEY` (the app's PEM;
+both empty means "gatekeeper not configured: no action"), and `FACTORY_APPROVERS`. The app needs Contents and Pull
+requests write permissions and must be installed on this repository.
+
+**Auto-merge is off, and stays off** (the lead, 25 Nov 2026): Settings → General → "Allow auto-merge" is unchecked.
+GitHub's auto-merge waits only for the ruleset's required checks, so it merged PRs with a red `visual`; the gatekeeper
+merges directly and needs none of it. **No agent enables auto-merge on any PR, and no agent merges its own PR.** A PR
+the gatekeeper excludes is merged by hand by the steward (the RL steward, on the Mac), never by its author.
 
 ---
 

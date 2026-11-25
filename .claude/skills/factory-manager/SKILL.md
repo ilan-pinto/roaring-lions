@@ -50,7 +50,7 @@ rulings win over everything else, this skill included. The station playbooks are
    `node tools/factory/reports.mjs` (PR 1770). All three report; none of them acts.
 6. **Get it merged.** The steward reviews the delta and labels `factory:approved` **only after CI has finished
    and is fully green**. The gatekeeper then merges it at that exact sha, or refuses, removes the label and says
-   why. It refuses, and a person merges by hand:
+   why. It refuses, and the steward (the RL steward, on the Mac) merges by hand, never the PR's author:
    - `.github/**` and `tools/factory/**`;
    - `HOLD FOR LEAD`, `NEXT RELEASE` or `PARKED` in the title, or a blocking label;
    - a bot author, a fork or a draft;
@@ -66,7 +66,8 @@ Acceptance: <the issue's criteria>
 Gates: pnpm factory:verify (gates by path, cheapest first); pnpm test:determinism for any sim change
 Rules: PR into dev using the template; every new check ships with a red-first falsification;
        GH-NNN refs, never a hash and digits; git commit -- <paths>, never git add -A; no deploys or secrets;
-       no links, ids or usage figures in anything public. Report the PR number and the gate output.
+       no links, ids or usage figures in anything public; never enable auto-merge and never merge your own
+       PR (the gatekeeper or the steward merges). Report the PR number and the gate output.
 ```
 
 ## Labels and risk classes
@@ -123,3 +124,7 @@ blocker.
 
 Merge into `main`, deploy, touch secrets or settings, label its own work approved, start parallel builders
 before the lead's switch-on, or write the plan page's link, a session id or a usage figure anywhere public.
+
+**Nobody enables auto-merge** (it is off for the repository, by the lead's ruling of 25 Nov: it waits only for
+required checks, so it merged PRs whose `visual` was red), **and nobody merges their own PR.** The gatekeeper merges
+what it may; the steward merges the rest by hand. Brief every worker with both.
