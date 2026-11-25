@@ -78,7 +78,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { conditionsLine, parseCaptureConditions, seedScript, type CaptureConditions } from './hero-capture-conditions';
+import { conditionsLine, parseCaptureConditions, videoSeed, type CaptureConditions } from './hero-capture-conditions';
+import { musicOffInitScript } from '../ui-review/music-off';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
 import { claimPort } from '../ui-review/port';
 
@@ -1968,7 +1969,7 @@ async function main(): Promise<void> {
       const flags = subjects[0].flags ?? [];
       console.log(`\n=== group ${++groupIndex}/${groups.size}: ${key} (${subjects.map((s) => s.id).join(', ')})`);
       const page = await browser.newPage({ viewport: { ...SETTLE_VIEWPORT }, deviceScaleFactor: COND.dpr });
-      await page.addInitScript(seedScript(COND));
+      await page.addInitScript(musicOffInitScript({}, videoSeed(COND)));
       page.setDefaultTimeout(STEP_TIMEOUT_MS);
       page.on('pageerror', (err) => console.log('  page error:', err.message));
       // `&renderer=three` explicitly, never by omission: `renderer-choice.ts`

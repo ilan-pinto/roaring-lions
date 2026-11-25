@@ -57,7 +57,8 @@ import path from 'node:path';
 import { PNG } from 'pngjs';
 import { FREEZE_FRAME_LOOP_SCRIPT } from '../golden-diff/capture-protocol';
 import { readUnmaskedRenderer } from '../golden-diff/browser';
-import { conditionsLine, parseCaptureConditions, seedScript } from './hero-capture-conditions';
+import { conditionsLine, parseCaptureConditions, videoSeed } from './hero-capture-conditions';
+import { musicOffInitScript } from '../ui-review/music-off';
 import { requireAttach } from '../ui-review/port';
 import { READABILITY_FLOOR, figureMask, maskSize, readability, type Frame } from './wet-readability';
 
@@ -668,7 +669,7 @@ async function main(): Promise<void> {
     if (!/metal|apple/i.test(gpu)) throw new Error(`not a Metal GPU: ${gpu}`);
     for (const spec of PAGES) {
       const page = await browser.newPage({ viewport: { ...VIEWPORT }, deviceScaleFactor: 1 });
-      await page.addInitScript(seedScript(COND));
+      await page.addInitScript(musicOffInitScript({}, videoSeed(COND)));
       // tsx's keepNames wraps inner functions in `__name`, which a serialised evaluate callback lacks.
       await page.addInitScript('window.__name = (f) => f;');
       page.setDefaultTimeout(180000);

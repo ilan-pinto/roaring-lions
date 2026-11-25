@@ -30,7 +30,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { conditionsLine, parseBurst, parseCaptureConditions, parseTod, seedScript } from './hero-capture-conditions';
+import { conditionsLine, parseBurst, parseCaptureConditions, parseTod, videoSeed } from './hero-capture-conditions';
+import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 
 const VIEWPORT = { width: 1400, height: 900 } as const;
@@ -159,7 +160,7 @@ async function main(): Promise<void> {
       notes.push(`hero conditions: ${conditionsLine(cond)}; tod ${tod ?? 'sandbox default'}; zoom ${zoom ?? 'sandbox default'}; burst ${burst === null ? 'off' : burst.join('/') + ' ms'}`);
     }
     const page = await browser.newPage({ viewport: { ...SETTLE_VIEWPORT }, deviceScaleFactor: cond.dpr });
-    await page.addInitScript(seedScript(cond));
+    await page.addInitScript(musicOffInitScript({}, videoSeed(cond)));
     page.setDefaultTimeout(120_000);
     page.on('pageerror', (err) => console.log('  page error:', err.message));
     await page.goto(`http://localhost:${port}/?sandbox=${MAP}${tod === null ? '' : `&tod=${tod}`}`, { waitUntil: 'load' });

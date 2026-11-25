@@ -51,7 +51,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
-import { conditionsLine, parseCaptureConditions, seedScript } from './hero-capture-conditions';
+import { conditionsLine, parseCaptureConditions, videoSeed } from './hero-capture-conditions';
+import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPortOrAttach, refuseRetiredBaseUrl } from '../ui-review/port';
 
 /** The zoom band `main.ts` clamps the camera to is 0.35-2.5; these are the two
@@ -134,7 +135,7 @@ const page: Page = await browser.newPage({
   viewport: { ...cond.viewport },
   deviceScaleFactor: cond.dpr,
 });
-await page.addInitScript(seedScript(cond));
+await page.addInitScript(musicOffInitScript({}, videoSeed(cond)));
 page.on('console', (msg) => {
   const text = msg.text();
   if (text.includes('no mesh queued') || text.includes('[lions]')) console.log('  page:', text);

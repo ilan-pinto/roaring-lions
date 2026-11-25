@@ -9,12 +9,11 @@
  *   --viewport=<w>x<h>          the photographing viewport, in CSS pixels
  *
  * ABSENT MEANS TODAY. Each instrument passes its own current viewport as the default, the DPR defaults to 1, and
- * an absent `--quality` seeds NOTHING (`seedScript` returns exactly `musicOffInitScript(audio)`), so every
+ * an absent `--quality` seeds NOTHING (`videoSeed` returns `{}`, so the seed is exactly `musicOffInitScript(audio)`), so every
  * existing caller and CI step gets the byte-identical page it had before this file existed. An explicit
  * `--quality=high` is NOT the same as absent: it writes `video.quality` into the seed, which is why the
  * difference is kept rather than defaulted away.
  */
-import { musicOffInitScript } from '../ui-review/music-off';
 import { QUALITIES, type Quality, type Settings } from '../../../packages/app/src/settings';
 
 export interface CaptureConditions {
@@ -59,9 +58,15 @@ export function parseCaptureConditions(
   return { viewport, dpr, quality };
 }
 
-/** The init script a capture page is seeded with: music off always, the preset only when one was asked for. */
-export function seedScript(c: CaptureConditions, audio: Partial<Settings['audio']> = {}): string {
-  return c.quality === null ? musicOffInitScript(audio) : musicOffInitScript(audio, { quality: c.quality });
+/**
+ * The `video` override a capture page's seed carries: `{}` when no preset was asked for, so
+ * `musicOffInitScript(audio, videoSeed(c))` is then byte-identical to `musicOffInitScript(audio)`.
+ * Each instrument calls `musicOffInitScript(` itself, at the page it creates: `music-off.test.ts`
+ * reads that call off the source within a few lines of every `newPage`/`newContext`, and a wrapper
+ * hiding it would blind that guard.
+ */
+export function videoSeed(c: CaptureConditions): Partial<Settings['video']> {
+  return c.quality === null ? {} : { quality: c.quality };
 }
 
 /** One line for a sheet or a manifest: what the page was, stated rather than implied. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { parseSettings, SETTINGS_KEY } from '../../../packages/app/src/settings';
-import { conditionsLine, parseBurst, parseCaptureConditions, parseTod, seedScript } from './hero-capture-conditions';
+import { conditionsLine, parseBurst, parseCaptureConditions, parseTod, videoSeed } from './hero-capture-conditions';
 
 const DEF = { viewport: { width: 1400, height: 900 } };
 
@@ -34,17 +34,19 @@ describe('parseCaptureConditions', () => {
   });
 });
 
-describe('seedScript', () => {
-  it('with no --quality it is byte-identical to the seed every instrument used before', () => {
-    const c = parseCaptureConditions([], DEF);
-    expect(seedScript(c)).toBe(musicOffInitScript());
-    expect(seedScript(c, { sfx: 0 })).toBe(musicOffInitScript({ sfx: 0 }));
+describe('videoSeed', () => {
+  const seed = (argv: string[], audio = {}) => musicOffInitScript(audio, videoSeed(parseCaptureConditions(argv, DEF)));
+
+  it('with no --quality the seed is byte-identical to the one every instrument used before', () => {
+    expect(videoSeed(parseCaptureConditions([], DEF))).toEqual({});
+    expect(seed([])).toBe(musicOffInitScript());
+    expect(seed([], { sfx: 0 })).toBe(musicOffInitScript({ sfx: 0 }));
   });
 
   it('the preset it seeds is the one the app parses back (high and medium both, so neither is the default by accident)', () => {
-    expect(seededQuality(seedScript(parseCaptureConditions(['--quality=medium'], DEF)))).toBe('medium');
-    expect(seededQuality(seedScript(parseCaptureConditions(['--quality=low'], DEF)))).toBe('low');
-    expect(seededQuality(seedScript(parseCaptureConditions(['--quality=high'], DEF)))).toBe('high');
+    expect(seededQuality(seed(['--quality=medium']))).toBe('medium');
+    expect(seededQuality(seed(['--quality=low']))).toBe('low');
+    expect(seededQuality(seed(['--quality=high']))).toBe('high');
   });
 });
 
