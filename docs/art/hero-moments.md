@@ -359,6 +359,35 @@ Owner `render-vfx`, with the lead on whether a mission may ask for it (it change
   integrated look of a round across a frame. Same format.
 - **R3: helicopter brown-out.** Disc size, dust height and duration for the helicopters in the roster.
 
+## Research status (25 Nov): what a first web pass found, and did not
+
+A first pass of three searches, snippets only: **no number below is yet fit to size an effect**, and each source must be opened in
+full (the PDFs) before the figure is quoted in a brief. What it did find:
+
+- **R2, muzzle flash.** Small-arms flash has a primary flash at the muzzle and a secondary flash a few milliseconds later; one
+  thermal high-speed study puts the change from primary to an established secondary flash at about **4 ms** (seven frames at
+  1,200 fps) [Telops application note](https://www.telops.com/wp-content/uploads/2022/08/characterization-of-small-arms-muzzle-flash-using-high-speed-thermal-infrared-imaging.pdf).
+  An army briefing says the **primary flash is consistent in duration and intensity while the secondary varies widely**
+  [NDIA, Dye](https://ndia.dtic.mil/wp-content/uploads/2016/armament/18357_Dye.pdf). That supports the game's shape (a short,
+  repeatable core flash; the long soft part is the variable one). **No total flash duration in milliseconds for a rifle or MG
+  was found.**
+- **R2, tracers.** A vendor lists a 12.7 mm tracer visible from under 200 m out to 1,500 m or more
+  [Nammo](https://www.nammo.com/products/ammunition/small-caliber-ammunition/12-7mm-50-cal-series/12-7-mm-x-99-sg-t-ball-tracer-50-cal/);
+  subdued tracers burn at full brightness only after a hundred yards or more, so a gunner is not given away
+  [Wikipedia](https://www.Wikipedia.org/wiki/Tracer_round); and a DSIAC article warns that **static or spin tests do not give a
+  realistic burn time or light output, only live fire does**
+  [DSIAC](https://dsiac.dtic.mil/articles/a-multisensor-system-for-measuring-the-light-output-and-velocity-of-live-fired-red-light-emitting-pyrotechnic-tracers).
+  **No burn time in seconds per calibre was found**; the DSIAC article and the NDIA 2017 tracer-composition slides
+  ([Mansfield](https://ndia.dtic.mil/wp-content/uploads/2017/armament/Mansfield19420and19433.pdf)) are the ones to read in full.
+  The practical reading for the game: a tracer is visible mostly late in flight and at range, so a tracer that is brightest at
+  the muzzle end would be backwards.
+- **R1, brew-up.** Current Western designs armour the ammunition stowage and fit blow-out panels that vent a cook-off outward
+  instead of through the crew compartment (a general account, and a single commentary on an Iraqi M1A1 hit by a missile,
+  [Funker530](https://funker530.com/video/iraqi-abrams-cooks-off-after-islamic-state-atgm-strike/)); other designs show a turret
+  thrown clear. **No measured visual durations were found, and the cook-off papers on DTIC are about heating rates, not looks.**
+  So R1 stays a research task: the usable source is the **documented footage itself**, studied frame by frame (the lead's Mac
+  slot, not a search), with the blow-out-panel versus turret-toss split as the main fork the game needs to draw differently.
+
 ## Capture requests (for the Mac slot, batched by the PM; I do not run them)
 
 Conditions for all: Metal (ANGLE), 1440x900 at DPR 2, music off, own port (never 5177), one browser at a time, the tick or time
