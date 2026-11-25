@@ -34,6 +34,13 @@ export const MARK_DISABLED = '<!-- factory-gatekeeper:disabled -->';
 export const MARK_APPROVED_RE = /<!-- factory-gatekeeper:approved sha=([0-9a-f]{40}) -->/;
 export const markApproved = (sha) => `<!-- factory-gatekeeper:approved sha=${sha} -->`;
 export const SIM_GUARD = 'sim-guard:approved';
+/** The app's own login: the approved-sha marker counts only in its comments (any other bot, or a person, can write one). */
+export const APP_LOGIN = 'lions-gatekeeper[bot]';
+/** The sha in the app's LAST approved marker, or null. Pure: `comments` are `{ user: { login }, body }`. */
+export const approvedShaFrom = (comments, appLogin = APP_LOGIN) => {
+  const mine = comments.filter((c) => (c.user?.login ?? '').toLowerCase() === appLogin.toLowerCase() && MARK_APPROVED_RE.test(c.body ?? ''));
+  return mine.length ? (MARK_APPROVED_RE.exec(mine[mine.length - 1].body)?.[1] ?? null) : null;
+};
 const SIM_PREFIX = 'packages/sim/';
 // Runs that must be present and succeed; the macos and windows determinism legs must be present and may be skipped.
 const REQUIRED_RUNS = ['gates', 'memory', 'visual', 'determinism (ubuntu-latest)'];
@@ -310,9 +317,8 @@ async function main() {
   const who = { approvers, simGuardBy: null, approvedSha: null };
   if (pr.labels.includes(APPROVED)) {
     const rows = await api('GET', `/repos/${repo}/issues/${number}/comments?per_page=100`, GITHUB_TOKEN);
-    // Only the app's own comments count: anyone can write a marker.
-    const mine = rows.filter((c) => c.user?.type === 'Bot' && MARK_APPROVED_RE.test(c.body));
-    who.approvedSha = mine.length ? (MARK_APPROVED_RE.exec(mine[mine.length - 1].body)?.[1] ?? null) : null;
+    // Only the app's own comments count: anyone, any other bot included, can write a marker.
+    who.approvedSha = approvedShaFrom(rows, process.env.STEWARD_APP_LOGIN || APP_LOGIN);
   }
   if (touchesSim(files) && pr.labels.includes(SIM_GUARD)) {
     try {

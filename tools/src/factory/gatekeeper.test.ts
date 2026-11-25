@@ -3,8 +3,8 @@
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  APPROVED, SIM_GUARD, appJwt, checksVerdict, commitBody, commitHeadline, decide, labelAppliedBy, mergeMutation, parseApprovers,
-  type CheckRun, type GateEvent, type Pr, type Who,
+  APP_LOGIN, APPROVED, SIM_GUARD, appJwt, approvedShaFrom, checksVerdict, commitBody, commitHeadline, decide, labelAppliedBy,
+  mergeMutation, parseApprovers, type CheckRun, type GateEvent, type Pr, type Who,
 } from '../../factory/gatekeeper.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -296,5 +296,26 @@ describe('appJwt', () => {
     expect(dec(parts[1])).toEqual({ iat: 999_940, exp: 1_000_540, iss: '12345' });
     const ok = createVerify('RSA-SHA256').update(`${parts[0]}.${parts[1]}`).verify(publicKey, Buffer.from(parts[2], 'base64url'));
     expect(ok).toBe(true);
+  });
+});
+
+describe('approvedShaFrom: only the app own marker counts', () => {
+  const sha = (c: string) => c.repeat(40);
+  it('reads the last marker the app wrote', () => {
+    const comments = [
+      { user: { login: 'lions-gatekeeper[bot]' }, body: `<!-- factory-gatekeeper:approved sha=${sha('a')} -->` },
+      { user: { login: 'lions-gatekeeper[bot]' }, body: `<!-- factory-gatekeeper:approved sha=${sha('b')} -->` },
+    ];
+    expect(APP_LOGIN).toBe('lions-gatekeeper[bot]');
+    expect(approvedShaFrom(comments)).toBe(sha('b'));
+  });
+  it('ignores a marker from another bot or a person, even when it is the latest', () => {
+    const comments = [
+      { user: { login: 'lions-gatekeeper[bot]' }, body: `<!-- factory-gatekeeper:approved sha=${sha('a')} -->` },
+      { user: { login: 'github-actions[bot]' }, body: `<!-- factory-gatekeeper:approved sha=${sha('c')} -->` },
+      { user: { login: 'someone' }, body: `<!-- factory-gatekeeper:approved sha=${sha('d')} -->` },
+    ];
+    expect(approvedShaFrom(comments)).toBe(sha('a'));
+    expect(approvedShaFrom(comments.slice(1))).toBeNull();
   });
 });

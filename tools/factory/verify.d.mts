@@ -21,4 +21,5 @@ export function skillsFor(paths: readonly string[], matrix: Matrix): { skill: st
 export function shellQuote(s: string): string;
 export function baseProblem(base: string, runGit: (args: string[]) => { status: number | null }): string | null;
 export function emptyProblem(paths: readonly string[], allowEmpty: boolean): string | null;
-export function runGate(g: { cmd: string; argv?: string[] }, spawn?: (...args: any[]) => any): any;
+/** `spawn` defaults to node's spawnSync; its parameters are typed `never` so any concrete spawner (spawnSync, execFileSync, a test double) fits. */
+export function runGate<R = { status: number | null }>(g: { cmd: string; argv?: string[] }, spawn?: (cmd: string, ...rest: never[]) => R): R;

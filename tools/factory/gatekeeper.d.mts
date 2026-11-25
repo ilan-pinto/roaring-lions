@@ -25,3 +25,5 @@ export function decide(event: GateEvent, pr: Pr, files: string[] | null, verdict
 export function commitHeadline(pr: Pick<Pr, 'title' | 'number'>): string;
 export function commitBody(pr: Pick<Pr, 'body'>): string;
 export function appJwt(appId: string, pem: string, nowSec: number): string;
+export const APP_LOGIN: string;
+export function approvedShaFrom(comments: readonly { user?: { login?: string } | null; body?: string | null }[], appLogin?: string): string | null;

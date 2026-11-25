@@ -136,15 +136,15 @@ describe('collectPages stops at the window edge', () => {
     const seen: string[] = [];
     const docs: Record<number, unknown[]> = { 1: page(1, '2026-11-23T00:00:00Z'), 2: page(2, '2026-11-01T00:00:00Z'), 3: page(3, '2026-10-01T00:00:00Z') };
     const since = Date.parse('2026-11-17T12:00:00Z');
-    const got = await collectPages(async (p: string) => { seen.push(p); return docs[Number(/&page=(\d+)/.exec(p)?.[1])]; }, '/x?state=closed', (d) => d as any[], {
-      stop: (b) => Date.parse((b[b.length - 1] as { updated_at: string }).updated_at) < since,
+    const got = await collectPages(async (p: string) => { seen.push(p); return docs[Number(/&page=(\d+)/.exec(p)?.[1])]; }, '/x?state=closed', (d) => d as { updated_at: string }[], {
+      stop: (b) => Date.parse(b[b.length - 1].updated_at) < since,
     });
     expect(seen).toHaveLength(2);
     expect(got).toHaveLength(200);
   });
   it('reads every page up to maxPages without a stop', async () => {
     let n = 0;
-    await collectPages(async () => { n++; return page(1, '2026-11-23T00:00:00Z'); }, '/x', (d) => d as any[], { maxPages: 3 });
+    await collectPages(async () => { n++; return page(1, '2026-11-23T00:00:00Z'); }, '/x', (d) => d as unknown[], { maxPages: 3 });
     expect(n).toBe(3);
   });
 });
@@ -152,7 +152,7 @@ describe('collectPages stops at the window edge', () => {
 describe('factory-weekly-report.yml: the token reaches only the steps that need it', () => {
   const yml = readFileSync(new URL('../../../.github/workflows/factory-weekly-report.yml', import.meta.url), 'utf8');
   const jobEnv = yml.slice(yml.indexOf('\n    env:\n'), yml.indexOf('\n    steps:\n'));
-  const steps = yml.slice(yml.indexOf('\n    steps:\n')).split(/\n      - /).slice(1);
+  const steps = yml.slice(yml.indexOf('\n    steps:\n')).split(/\n {6}- /).slice(1);
   const step = (needle: string) => steps.find((x) => x.includes(needle)) ?? '';
   it('has no token at the job level, and none on the install step', () => {
     expect(jobEnv).toContain('FACTORY_BOARD_ISSUE');

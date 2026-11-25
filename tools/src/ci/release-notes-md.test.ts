@@ -142,4 +142,14 @@ describe('a symlink among the notes is refused, never followed or skipped', () =
     expect(() => execFileSync('node', [SCRIPT, 'cut', '--version=1.0.0', `--dir=${dir}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).toThrow(/GH-3\.json is a symlink/);
     expect(existsSync(path.join(dir, 'next.json'))).toBe(false);
   });
+  it('a symlinked released v<X>.json is refused BEFORE anything is written through it', () => {
+    const dir = path.join(root, 'cut-released');
+    const target = path.join(root, 'released-target.json');
+    const before = '{ "version": "next", "units": ["Kept as is."], "rules": [], "fixes": [] }\n';
+    writeFileSync(target, before);
+    mkdirSync(dir, { recursive: true });
+    symlinkSync(target, path.join(dir, 'v1.0.0.json'));
+    expect(() => execFileSync('node', [SCRIPT, 'cut', '--version=1.0.0', `--dir=${dir}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).toThrow(/v1\.0\.0\.json is a symlink/);
+    expect(readFileSync(target, 'utf8')).toBe(before);
+  });
 });

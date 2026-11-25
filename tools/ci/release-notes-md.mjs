@@ -140,6 +140,9 @@ function main(argv) {
   if (mode === 'cut') {
     mkdirSync(dir, { recursive: true });
     if (existsSync(next)) throw new Error(`release-notes: ${next} is still there; git mv it to ${released} first`);
+    // Refuse a symlinked note BEFORE writing anything: writeFileSync would follow a linked v<X>.json out of the tree.
+    const links = symlinkProblems(dir);
+    if (links.length > 0) throw new Error(`release-notes: ${links.join('; ')}`);
     if (existsSync(released)) {
       writeFileSync(released, releasedText(readFileSync(released, 'utf8'), version));
     } else {
@@ -147,8 +150,6 @@ function main(argv) {
       writeFileSync(released, emptyNotes(version));
     }
     const fragDir = join(dir, 'next.d');
-    const links = symlinkProblems(dir);
-    if (links.length > 0) throw new Error(`release-notes: ${links.join('; ')}`);
     const names = existsSync(fragDir) ? readdirSync(fragDir).filter((n) => n.endsWith('.json')) : [];
     if (names.length > 0) {
       const fragments = names.map((name) => {

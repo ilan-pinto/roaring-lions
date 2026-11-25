@@ -214,7 +214,9 @@ describe('ci.yml: decide runs before next.json is renamed', () => {
     const yml = readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
     const job = yml.slice(yml.indexOf('\n  version:\n'));
     const cutAt = job.indexOf('node tools/ci/release-notes-md.mjs cut --version=');
-    const addAt = job.indexOf('git add -A data/release-notes/next.d');
+    // An ACTIVE line: a commented-out add must not satisfy the pin (`#` before it on its line).
+    const addLine = job.split('\n').find((l) => l.includes('git add -A data/release-notes/next.d') && !l.trimStart().startsWith('#')) ?? '';
+    const addAt = addLine ? job.indexOf(addLine) : -1;
     const commitAt = job.indexOf('git commit -m "chore(release): v${NEXT} [skip ci]"');
     expect(cutAt).toBeGreaterThan(0);
     expect(addAt).toBeGreaterThan(0);

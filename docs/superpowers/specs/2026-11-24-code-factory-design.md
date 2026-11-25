@@ -431,8 +431,8 @@ the refusal.
   with the diff of the disagreement.
 - **The steward becomes event-driven** (P3). It subscribes to each PR's activity (`subscribe_pr_activity`) when the PR
   opens. A green CI event plus an APPROVE becomes a merge **within minutes**. A heartbeat scheduled task (every 60
-  min, the long fallback) lists `is:open is:pr base:dev label:factory:approved` with explicit filters and merges any
-  PR that the events missed. The PM's idle-worker check reads the heartbeat's last comment and pages the lead if it is
+  min, the long fallback) lists green open PRs into `dev` that it has reviewed and LABELS any it missed with
+  `factory:approved`. The steward never merges: only `lions-gatekeeper` merges (§0, step 2). The PM's idle-worker check reads the heartbeat's last comment and pages the lead if it is
   older than 2 h.
 - **Merge order** is the train order or the issue order, never `updatedAt` (P8).
 
