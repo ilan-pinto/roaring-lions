@@ -8,9 +8,11 @@
  * and every ticket for that room (seat, advisor, watch) carries it.
  *
  * The scenario below is the cross-namespace one, driven through the real routes and two namespaces of real `MatchRoom`s.
- * Its falsification (run, red, restored): `ticketNamesRoom` mutated back to the old code-only check, `t.matchId === room.matchId`,
- * turns three tests red: the cross-namespace one (the intruder is seated, `expected [ 'lobby' ] to deeply equal [ 'error' ]`),
- * the snapshot one (`expected 204 to be 403`) and the pure rule (`expected true to be false`).
+ * Its falsification (each run, red, restored): `ticketNamesRoom` put back to the old code-only check, `t.matchId === room.matchId`,
+ * turns the cross-namespace seat red (`expected [ 'lobby' ] to deeply equal [ 'error' ]`: the intruder is seated), the snapshot
+ * refusal (`expected 204 to be 403`) and the pure rule (`expected true to be false`). Three more one-line mutations, one each:
+ * `legacyMeta` forgetting `inst` turns the wake test red; `mayReplay` back to the code-only check turns the ended-room test red;
+ * the watch ticket not copying `inst` turns the watch test red.
  */
 import { describe, it, expect, vi } from 'vitest';
 import type { Seat } from '@lions/net';
@@ -140,6 +142,61 @@ describe('GH-1797: a ticket names the room instance', () => {
     expect(adv.status).toBe(200);
     const advTicket = await verifyTicket(SECRET, ((await adv.json()) as { ticket: string }).ticket, NOW);
     expect(advTicket).toMatchObject({ role: 'advisor', inst: seat?.inst });
+  });
+
+  it('a watch ticket carries the seat ticket\'s instance', async () => {
+    const relay = namespace();
+    const env = { DB: {}, ASSETS: { fetch: async () => new Response('') }, TICKET_SECRET: SECRET, ARENA_WATCH: '1', ROOMS: relay } as unknown as Env;
+    forced.code = 'CDFGHJ';
+    const made = await handleMatch(post('/api/match', { player: 'p-bot-a', callsign: 'A', build: BUILD, mode: 'versus', map: 'tel_marum', kind: 'bot' }), env, NOW);
+    const host = (await made.json()) as Made;
+    const joined = await handleMatch(post(`/api/match/${host.code}/join`, { player: 'p-bot-b', callsign: 'B', build: BUILD, kind: 'bot' }), env, NOW);
+    expect(joined.status).toBe(200);
+    const watch = await handleMatch(post(`/api/match/${host.code}/watch`, { ticket: host.ticket }), env, NOW);
+    expect(watch.status).toBe(200);
+    const seat = await verifyTicket(SECRET, host.ticket, NOW);
+    const spectator = await verifyTicket(SECRET, ((await watch.json()) as { ticket: string }).ticket, NOW);
+    expect(isInst(seat?.inst)).toBe(true);
+    expect(spectator).toMatchObject({ role: 'watch', inst: seat?.inst });
+  });
+
+  it('the instance survives a wake: a room rebuilt over its own storage still takes its own tickets and refuses ones without or with another', async () => {
+    const state = new FakeState();
+    const env = { DB: {}, ASSETS: { fetch: async () => new Response('') }, TICKET_SECRET: SECRET } as unknown as Env;
+    const inst = mintInst();
+    const first = new MatchRoom(state, env);
+    const made = await first.fetch(new Request('https://room/create', { method: 'POST', body: JSON.stringify({ code: CODE, matchId: CODE, inst, map: 'tel_marum', build: BUILD, player: 'p-host', callsign: 'Host', mode: 'versus' }) }));
+    expect(made.status).toBe(200);
+    const woke = new MatchRoom(state, env);   // the runtime's hibernation wake: a new object over the same storage
+    const own = await signTicket(SECRET, { matchId: CODE, inst, seat: 0, player: 'p-host', exp: NOW + 3_600_000 });
+    const bare = await signTicket(SECRET, { matchId: CODE, seat: 0, player: 'p-x', exp: NOW + 3_600_000 });
+    const other = await signTicket(SECRET, { matchId: CODE, inst: mintInst(), seat: 0, player: 'p-y', exp: NOW + 3_600_000 });
+    expect(kinds(await hello(woke, own))).toContain('lobby');
+    expect(kinds(await hello(woke, bare))).toEqual(['error']);
+    expect(kinds(await hello(woke, other))).toEqual(['error']);
+    const joined = await woke.fetch(new Request('https://room/join', { method: 'POST', body: JSON.stringify({ player: 'p-guest', callsign: 'Gu', build: BUILD }) }));
+    expect(await joined.json()).toMatchObject({ seat: 1, inst });   // /join after the wake still names the instance
+  });
+
+  it('an ended room hands its log to a seat ticket of its own instance and not to another instance of the code', async () => {
+    const state = new FakeState();
+    const env = { DB: {}, ASSETS: { fetch: async () => new Response('') }, TICKET_SECRET: SECRET } as unknown as Env;
+    const inst = mintInst();
+    const room = new MatchRoom(state, env);
+    await room.fetch(new Request('https://room/create', { method: 'POST', body: JSON.stringify({ code: CODE, matchId: CODE, inst, map: 'tel_marum', build: BUILD, player: 'p-host', callsign: 'Host', mode: 'versus' }) }));
+    await room.fetch(new Request('https://room/join', { method: 'POST', body: JSON.stringify({ player: 'p-guest', callsign: 'Gu', build: BUILD }) }));
+    const t0 = await signTicket(SECRET, { matchId: CODE, inst, seat: 0, player: 'p-host', exp: NOW + 3_600_000 });
+    const t1 = await signTicket(SECRET, { matchId: CODE, inst, seat: 1, player: 'p-guest', exp: NOW + 3_600_000 });
+    const ws0 = await hello(room, t0);
+    const ws1 = await hello(room, t1);
+    for (const ws of [ws0, ws1]) await room.webSocketMessage(ws.asSocket(), JSON.stringify({ t: 'ready' }));
+    await room.webSocketMessage(ws1.asSocket(), JSON.stringify({ t: 'surrender' }));
+    const intruderTicket = await signTicket(SECRET, { matchId: CODE, inst: mintInst(), seat: 0, player: 'p-z', exp: NOW + 3_600_000 });
+    const mine = kinds(await hello(room, t0));
+    const theirs = kinds(await hello(room, intruderTicket));
+    expect(mine).toContain('log');          // the seat of this room is given the log first
+    expect(mine.at(-1)).toBe('ended');
+    expect(theirs).toEqual(['ended']);      // another instance of the code hears the ending alone
   });
 
   it('a room made before the field (no instance) takes only tickets that carry none, and a room with one takes only its own', () => {
