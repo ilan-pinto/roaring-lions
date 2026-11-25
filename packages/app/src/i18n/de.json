@@ -1807,7 +1807,6 @@
   "freePlay.side.kdfOnly": "Ausgegraute Optionen gelten nur für die KDF-Seite",
   "dock.note.locked": "<b>{name}</b> ist gesperrt — {reason}",
   "dock.note.building": "<b>baut</b> {name} — {where, select, camp {setzt ein bei {camp}} shortest {setzt ein beim Lager mit der kürzesten Warteschlange} other {setzt ein an der Startlinie}}",
-  "dock.note.cannotBuild": "{name} kann nicht gebaut werden — zu wenig Logistik",
   "dock.note.noIntel": "nicht genug Intel für {name}: Feind aufklären, Anhöhen halten, Aufträge erfüllen",
   "dock.support.charge.ready": "{name}: bereit",
   "dock.support.charge.short": "{name}: {have} von {cost} Intel",

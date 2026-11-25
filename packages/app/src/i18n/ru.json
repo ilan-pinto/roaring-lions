@@ -1807,7 +1807,6 @@
   "freePlay.side.kdfOnly": "Серые параметры доступны только стороне KDF",
   "dock.note.locked": "<b>{name}</b> закрыто — {reason}",
   "dock.note.building": "<b>строится</b> {name} — {where, select, camp {развёртывание: {camp}} shortest {развёртывание в лагере с самой короткой очередью} other {развёртывание на стартовой линии}}",
-  "dock.note.cannotBuild": "нельзя построить {name} — не хватает логистики",
   "dock.note.noIntel": "не хватает разведданных для {name}: обнаруживайте противника, удерживайте высоты, выполняйте цели",
   "dock.support.charge.ready": "{name}: готово",
   "dock.support.charge.short": "{name}: {have} из {cost} разведданных",
