@@ -77,11 +77,33 @@ describe('classifyRun', () => {
   it('does not call a run red from a real job failure runner-cancelled', () => {
     const failed: WatchRun = { ...cancelledRun, conclusion: 'failure' };
     const jobs: WatchJob[] = [
+      { name: 'gates-test (2)', conclusion: 'failure' },
       { name: 'gates', conclusion: 'failure' },
       { name: 'determinism-macos', conclusion: 'cancelled' },
     ];
     expect(classifyRun(failed, jobs, NOW).kind).toBe('healthy');
-    expect(classifyRun(failed, [{ name: 'gates', conclusion: 'timed_out' }, { name: 'm', conclusion: 'cancelled' }], NOW).kind).toBe('healthy');
+    expect(classifyRun(failed, [{ name: 'gates-playtest', conclusion: 'timed_out' }, { name: 'm', conclusion: 'cancelled' }], NOW).kind).toBe('healthy');
+  });
+
+  it('sees a lost runner in a gates slice through the aggregate failure it causes (PR 1767)', () => {
+    const failed: WatchRun = { ...cancelledRun, conclusion: 'failure' };
+    const jobs: WatchJob[] = [
+      { name: 'gates-static', conclusion: 'success' },
+      { name: 'gates-test (3)', conclusion: 'cancelled' },
+      { name: 'gates', conclusion: 'failure' },
+    ];
+    const v = classifyRun(failed, jobs, NOW);
+    expect(v.kind).toBe('runner-cancelled');
+    expect(v.detail).toBe('no job failed, but 1 was cancelled: "gates-test (3)"');
+  });
+
+  it('the aggregate list names exactly the jobs in ci.yml that only aggregate', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { AGGREGATE_JOBS } = await import('../../factory/ci-watch.mjs');
+    const yml = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const aggregates = [...yml.matchAll(/\n {2}([a-z][a-z0-9-]*):\n(?:(?! {2}[a-z]).*\n)*? {4}if: always\(\)\n(?:(?! {2}[a-z]).*\n)*? {8}run: node tools\/ci\/gates-aggregate\.mjs check/g)].map((m) => m[1]);
+    expect(aggregates).toEqual(['gates']);
+    expect(AGGREGATE_JOBS).toEqual(aggregates);
   });
 
   it('ignores main and a superseded run whatever their state', () => {

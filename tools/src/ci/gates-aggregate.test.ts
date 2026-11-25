@@ -2,7 +2,7 @@
 // Every case is a literal. The CLI cases run the real script with a real NEEDS_JSON and a real directory of count files, so the
 // exit code the workflow sees is the one asserted.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -97,6 +97,22 @@ describe('the CLI the workflow runs', () => {
   it('exits 1 when the counts directory does not exist at all', () => {
     expect(run(ALL_OK, path.join(tmp(), 'nope')).status).toBe(1);
   });
+  it('still runs, and still refuses, through a symlink and through a path with a space', () => {
+    const d = tmp();
+    const link = path.join(d, 'link-aggregate.mjs');
+    symlinkSync(SCRIPT, link);
+    const spaced = path.join(d, 'with space');
+    mkdirSync(spaced);
+    const copy = path.join(spaced, 'gates-aggregate.mjs');
+    copyFileSync(SCRIPT, copy);
+    for (const script of [link, copy]) {
+      // a NEEDS_JSON that is not JSON: the real script exits 2; a script that never ran main() would exit 0
+      const bad = spawnSync('node', [script, 'check'], { env: { ...process.env, NEEDS_JSON: 'not json' }, encoding: 'utf8' });
+      expect(bad.status, script).toBe(2);
+      const red = spawnSync('node', [script, 'check', `--counts-dir=${path.join(d, 'none')}`], { env: { ...process.env, NEEDS_JSON: JSON.stringify(ALL_OK) }, encoding: 'utf8' });
+      expect(red.status, script).toBe(1);
+    }
+  });
   it('count writes the file count, and exits 1 on zero files', () => {
     const d = tmp();
     const json = path.join(d, 'v.json');
@@ -126,6 +142,10 @@ describe('ci.yml wires the aggregate in', () => {
   });
   it('every slice id exists as a job', () => {
     for (const id of SLICES) expect(job(id).length).toBeGreaterThan(20);
+  });
+  it('gates-static does not run the whole suite again: the shards own `pnpm test`', () => {
+    expect(job('gates-static')).not.toMatch(/^\s+- run: pnpm test\s*$/m);
+    expect(ci).not.toMatch(/^\s+- run: pnpm test\s*$/m);
   });
   it('`version` still needs gates', () => {
     expect(/needs: \[gates, /.test(job('version'))).toBe(true);

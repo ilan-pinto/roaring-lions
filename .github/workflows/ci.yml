@@ -59,7 +59,8 @@ jobs:
       - run: pnpm audit --prod --audit-level=high
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      # No `pnpm test` here: the gates-test shards run every test file (PR 1767 review; on the first run this
+      # duplicate ran into the job's 20-minute timeout).
       - run: pnpm validate:data
       # `pnpm validate:assets` (the sprite-sheet gate) and `crop_unit_icons.py
       # --check` (the cropped sprite icons) stood here. Both were retired with
