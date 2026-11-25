@@ -72,6 +72,35 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 Fable's scope warning stands: the full roll-out is roughly 22 to 27 agent-days during a usage hold. Steps 1 to 6 fix
 most of the listed pain for about a quarter of that, so the order above front-loads them.
 
+### 0.1.1 The plan page, the queue and the status
+
+Ruling Q4 (the lead, 24 Nov 2026): **GitHub labels are the queue.** The PM plans in a private, link-shared page that is
+rebuilt daily; it is too big, too stale and too much prose for a worker to read. The bridge is two scripts:
+
+- `tools/factory/plan-to-queue.mjs` files or updates ONE slice issue per planned item, labelled `factory:ready-to-build`
+  (with `lane:`, `prio:`, the risk label and any `lock:` labels).
+- `tools/factory/queue.mjs` is what a worker pulls from. It is read only: the open `factory:ready-to-build` slices per
+  lane, ordered by prio then issue number, minus anything blocked, parked, awaiting a ruling, or whose `lock:` another
+  `factory:building` issue holds. A slice with no risk label is listed as needing triage, never as eligible. It names the
+  agent and reviewer by risk class.
+
+**The PM's daily steps:**
+
+1. Write the plan JSON from the page: `{ "items": [{ "key", "title", "lane", "prio", "risk", "plan", "acceptance",
+   "skills", "locks", "issue" }] }`. `key` is the item's stable id on the page; `issue` links an existing issue.
+2. Run `node tools/factory/plan-to-queue.mjs --plan=<file>` (a dry run), read it, then run it again with `--apply`.
+   An issue is matched by the hidden marker `<!-- factory-plan-key: <key> -->` in its body, or by `issue`.
+3. Rebuild the page from `node tools/factory/plan-to-queue.mjs --status`: per key, the issue, its `factory:*` state,
+   whether it is closed, and its title.
+
+**What it never does.** It never moves an issue already past `ready-to-build` (building, verifying, in-review, approved,
+on-train, blocked): only an issue with no `factory:*` label gets `factory:ready-to-build`. It never closes or deletes.
+An issue whose key has left the plan is reported as `dropped` and left alone; the PM decides.
+
+**Privacy.** The repository is public and the plan page is private. An issue carries "the PM's plan page" as its source
+with no link. An input containing `claude.ai`, an artifact path, a session id, a usage percentage or a token figure is
+refused, by `validatePlan` and again when the body is built. No issue, comment, file or log may carry any of them.
+
 #### Step 2: merge on green (lions-gatekeeper)
 
 The steward approves with the label `factory:approved` (GitHub forbids approving your own PR, and agents act as the lead),
