@@ -283,6 +283,13 @@
         "vehicle-movement"
       ],
       "why": "mobility: speed, acceleration, turning, postures"
+    },
+    {
+      "glob": "tools/factory/**",
+      "skills": [
+        "factory-manager"
+      ],
+      "why": "the factory's own tools: who runs each, what it may change, and the traps already hit"
     }
   ]
 }

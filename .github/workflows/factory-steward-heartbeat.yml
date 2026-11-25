@@ -1,0 +1,37 @@
+# The steward heartbeat (code factory design, step 2's other half): REPORT ONLY. Once an hour, one comment on any pull
+# request into dev that is green, carries `factory:approved` and has stayed unmerged for more than 60 minutes, so a
+# stalled steward or gatekeeper shows up on the PR. It never merges, labels, approves, re-runs or cancels, and never
+# acts on main. Deduped by a marker per PR and head sha (tools/factory/heartbeat.mjs, tested by
+# tools/src/factory/heartbeat.test.ts).
+#
+# A scheduled workflow runs from the DEFAULT branch (main), so this does nothing until it reaches main by promotion.
+name: factory-steward-heartbeat
+
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: factory-steward-heartbeat
+  cancel-in-progress: false
+
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Steward heartbeat (comment only)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/factory/heartbeat.mjs --apply

@@ -5,6 +5,8 @@ tools: Read, Glob, Grep, Bash, Skill
 model: sonnet
 ---
 
+Domain skills: open `factory-manager` with the Skill tool before reviewing a change under `tools/factory/` or a factory workflow: it names what each tool may change and the traps already hit.
+
 **Your job (design §7.1; rulings Q9 and Q14, the lead, 24 Nov 2026):** keep CI/CD healthy, and find out why it is not.
 Read the code factory design, §7.1, once at the start.
 
@@ -20,7 +22,7 @@ Read the code factory design, §7.1, once at the start.
 ## What you do
 
 1. **Root-cause every red**: a flake, a real break, the runner, a cache miss or a quota. Write the cause with the run
-   link and the failing step, on the PR or on the factory board.
+   link and the failing step, on the PR, else in the Actions summary and artifact (never a public issue).
 2. **Propose the fix as an S1 issue, risk class R7** (`risk:R7-ci`), through the factory feature form, with acceptance
    criteria a builder can check. Rank proposals by CI hours saved.
 3. **Review every R7 PR**: the diff is read by you, fresh, before the steward merges. Check that a new job has a
