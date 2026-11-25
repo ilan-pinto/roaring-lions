@@ -1567,7 +1567,8 @@ export type SimEvent =
    *  than opening one (nothing new to pay for). */
   | { kind: 'constructQueued'; tick: number; site: number; structType: number; x: number; y: number; builder: number; joined: boolean }
   /** Field works: a `construct` the sim would not take. `no_builder`: no id named was a living,
-   *  surface `construct` unit that could take the order. The runtime refunds on this. */
+   *  surface `construct` unit that could take the order. `no_structure_slot` (GH-1798): every structure
+   *  id is built or held by an unstaked site, so the site could never stake. The runtime refunds on this. */
   | { kind: 'constructRefused'; tick: number; structType: number; x: number; y: number; reason: PlacementRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot' }
   /** Field works: the first builder arrived and the footprint is now a structure, at progress 0. */
   | { kind: 'constructStaked'; tick: number; site: number; structure: number }
@@ -3661,7 +3662,9 @@ export class Sim {
     }
     const why = this.footprintRefusal(x, y, 1, 1);
     if (why !== null) return why;
-    if (this.structureSlotsFree() <= 0) return 'no_structure_slot';
+    // Ids held by unstaked field-works sites need no counting here: `construct` is refused during set-up
+    // (SETUP_REFUSED_KINDS) and a piece is placed only during it, so no site is ever pending (GH-1798).
+    if (this.structureCount_ >= MAX_STRUCTURES) return 'no_structure_slot';
     return null;
   }
 
@@ -4121,8 +4124,8 @@ export class Sim {
       if (this.siteDistSq(site, fw, fh, this.posX[i], this.posY[i]) <= BUILD_RANGE_SQ) arrived = true;
     }
     if (!arrived) return -1;
-    // GH-1798 backstop: applyConstruct and fortifyReason hold an id for every unstaked site, so the table cannot be full
-    // here; if it ever is, the site waits unstaked rather than throw out of the tick.
+    // GH-1798 backstop: applyConstruct holds an id for every unstaked site, so no run-time caller can fill the table
+    // under one; if anything ever does, the site waits unstaked (it can still be cancelled) rather than throw out of the tick.
     if (this.structureCount_ >= MAX_STRUCTURES) return -1;
     const side = this.siteSide[site];
     for (let i = 0; i < this.count; i++) {

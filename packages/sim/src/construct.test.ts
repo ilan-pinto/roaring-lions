@@ -643,4 +643,25 @@ describe('construct: the structure table fills (GH-1798)', () => {
     expect(later.some((e) => e.kind === 'constructStaked')).toBe(true);
     expect(sim.structureCount).toBe(TABLE);
   });
+
+  it('the tryStake backstop: an id taken from outside under a pending site makes it wait, never throw', () => {
+    const { sim, medic, eng } = world();
+    const b = sim.spawn(eng, 0, at(3.5), at(4.5));
+    for (let n = 0; n < TABLE - 1; n++) cycle(sim, b, medic);
+    const far = sim.spawn(eng, 0, at(11.5), at(11.5));
+    sim.queueCommand({ kind: 'construct', ids: [far], structType: medic, x: 8, y: 8 });
+    run(sim, 1);
+    expect(sim.works.alive[0]).toBe(1);
+    // A caller that ignores the held id (none does at run time today) takes the last one.
+    const house = sim.addStructureType(HOUSE);
+    sim.addStructure(house, [0]);
+    expect(sim.structureCount).toBe(TABLE);
+    let later: SimEvent[] = [];
+    expect(() => {
+      later = run(sim, 400);
+    }).not.toThrow();
+    expect(later.some((e) => e.kind === 'constructStaked')).toBe(false);
+    expect(sim.works.alive[0]).toBe(1);
+    expect(sim.works.structure[0]).toBe(-1);
+  });
 });
