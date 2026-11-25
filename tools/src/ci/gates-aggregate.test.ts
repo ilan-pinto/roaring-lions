@@ -1,0 +1,141 @@
+// The `gates` aggregate (tools/ci/gates-aggregate.mjs): the required status check now sits over six slices and the test shards.
+// Every case is a literal. The CLI cases run the real script with a real NEEDS_JSON and a real directory of count files, so the
+// exit code the workflow sees is the one asserted.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { SLICES, countFileName, countFilesFromJson, decide } from '../../ci/gates-aggregate.mjs';
+
+const SCRIPT = new URL('../../ci/gates-aggregate.mjs', import.meta.url).pathname;
+const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+
+const ALL_OK = Object.fromEntries(
+  ['gates-static', 'gates-test', 'gates-meshes', 'gates-audio', 'gates-sim', 'gates-playtest'].map((id) => [id, { result: 'success' }]),
+);
+const COUNTS4: Record<string, string> = {
+  'shard-1-of-4.count': '120\n',
+  'shard-2-of-4.count': '118\n',
+  'shard-3-of-4.count': '121\n',
+  'shard-4-of-4.count': '119\n',
+};
+
+describe('decide', () => {
+  it('is green with every slice a success and four non-zero shards', () => {
+    expect(decide({ needs: ALL_OK, counts: COUNTS4 })).toMatchObject({ ok: true, problems: [] });
+  });
+  it('is red when a slice failed', () => {
+    const r = decide({ needs: { ...ALL_OK, 'gates-sim': { result: 'failure' } }, counts: COUNTS4 });
+    expect(r.ok).toBe(false);
+    expect(r.problems).toEqual(['gates-sim did not succeed (failure)']);
+  });
+  it('is red when a slice was cancelled', () => {
+    expect(decide({ needs: { ...ALL_OK, 'gates-playtest': { result: 'cancelled' } }, counts: COUNTS4 }).problems).toEqual([
+      'gates-playtest did not succeed (cancelled)',
+    ]);
+  });
+  it('is red when a slice was skipped, or is missing from needs', () => {
+    expect(decide({ needs: { ...ALL_OK, 'gates-audio': { result: 'skipped' } }, counts: COUNTS4 }).ok).toBe(false);
+    const rest: Record<string, { result: string }> = { ...ALL_OK };
+    delete rest['gates-meshes'];
+    expect(decide({ needs: rest, counts: COUNTS4 }).problems).toEqual(['gates-meshes did not succeed (missing from needs)']);
+  });
+  it('is red when a shard ran zero test files', () => {
+    const r = decide({ needs: ALL_OK, counts: { ...COUNTS4, 'shard-3-of-4.count': '0\n' } });
+    expect(r.ok).toBe(false);
+    expect(r.problems).toEqual(['shard 3/4 ran zero test files']);
+  });
+  it('is red when a shard wrote no count, or no shard did', () => {
+    const three = { ...COUNTS4 };
+    delete three['shard-2-of-4.count'];
+    expect(decide({ needs: ALL_OK, counts: three }).problems).toEqual(['shard 2/4 wrote no count']);
+    expect(decide({ needs: ALL_OK, counts: {} }).problems).toEqual(['no test shard wrote a file count']);
+  });
+  it('is red on a non-integer count and on counts that disagree on N', () => {
+    expect(decide({ needs: ALL_OK, counts: { ...COUNTS4, 'shard-1-of-4.count': 'NaN' } }).ok).toBe(false);
+    expect(decide({ needs: ALL_OK, counts: { ...COUNTS4, 'shard-5-of-6.count': '3' } }).problems[0]).toContain('disagree on the total');
+  });
+  it('names the count file name the workflow writes', () => {
+    expect(countFileName(2, 4)).toBe('shard-2-of-4.count');
+  });
+});
+
+describe('countFilesFromJson', () => {
+  it('counts one per testResults entry', () => {
+    expect(countFilesFromJson(JSON.stringify({ numTotalTests: 9, testResults: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] }))).toBe(3);
+    expect(countFilesFromJson(JSON.stringify({ testResults: [] }))).toBe(0);
+  });
+  it('refuses a document that is not a vitest report', () => {
+    expect(() => countFilesFromJson('')).toThrow(/not JSON/);
+    expect(() => countFilesFromJson('{}')).toThrow(/testResults/);
+  });
+});
+
+describe('the CLI the workflow runs', () => {
+  const dirs: string[] = [];
+  afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+  const tmp = (): string => {
+    const d = mkdtempSync(path.join(os.tmpdir(), 'gates-agg-'));
+    dirs.push(d);
+    return d;
+  };
+  const run = (needs: object, dir: string) =>
+    spawnSync('node', [SCRIPT, 'check', `--counts-dir=${dir}`], { env: { ...process.env, NEEDS_JSON: JSON.stringify(needs) }, encoding: 'utf8' });
+  const check = (needs: object, counts: Record<string, string>) => {
+    const cd = path.join(tmp(), 'shard-counts');
+    mkdirSync(cd);
+    for (const [k, v] of Object.entries(counts)) writeFileSync(path.join(cd, k), v);
+    return run(needs, cd);
+  };
+  it('exits 0 when green and 1 for a failure, a cancel and a zero shard', () => {
+    expect(check(ALL_OK, COUNTS4).status).toBe(0);
+    expect(check({ ...ALL_OK, 'gates-test': { result: 'failure' } }, COUNTS4).status).toBe(1);
+    expect(check({ ...ALL_OK, 'gates-test': { result: 'cancelled' } }, COUNTS4).status).toBe(1);
+    expect(check(ALL_OK, { ...COUNTS4, 'shard-4-of-4.count': '0\n' }).status).toBe(1);
+  });
+  it('exits 1 when the counts directory does not exist at all', () => {
+    expect(run(ALL_OK, path.join(tmp(), 'nope')).status).toBe(1);
+  });
+  it('count writes the file count, and exits 1 on zero files', () => {
+    const d = tmp();
+    const json = path.join(d, 'v.json');
+    writeFileSync(json, JSON.stringify({ testResults: [{}, {}] }));
+    const out = path.join(d, 'shard-2-of-4.count');
+    const args = ['count', `--json=${json}`, '--shard=2', '--total=4', `--out=${out}`];
+    expect(spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8' }).status).toBe(0);
+    expect(readFileSync(out, 'utf8')).toBe('2\n');
+    writeFileSync(json, JSON.stringify({ testResults: [] }));
+    expect(spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8' }).status).toBe(1);
+  });
+});
+
+describe('ci.yml wires the aggregate in', () => {
+  const job = (id: string): string => {
+    const at = ci.indexOf(`\n  ${id}:\n`);
+    expect(at, `${id} not in ci.yml`).toBeGreaterThan(0);
+    const next = ci.slice(at + 1).search(/\n {2}[A-Za-z0-9_-]+:\n/);
+    return ci.slice(at, next < 0 ? undefined : at + 1 + next);
+  };
+  it('`gates` needs exactly the slices the script checks, and runs always', () => {
+    const g = job('gates');
+    const needs = /needs: \[([^\]]*)\]/.exec(g)?.[1]?.split(',').map((s) => s.trim());
+    expect(needs?.slice().sort()).toEqual([...SLICES].sort());
+    expect(g).toContain('if: always()');
+    expect(g).toContain('node tools/ci/gates-aggregate.mjs check');
+  });
+  it('every slice id exists as a job', () => {
+    for (const id of SLICES) expect(job(id).length).toBeGreaterThan(20);
+  });
+  it('`version` still needs gates', () => {
+    expect(/needs: \[gates, /.test(job('version'))).toBe(true);
+  });
+  it('the test shard is a one-list matrix whose spec reads job-total, and its count step reads its own json', () => {
+    const t = job('gates-test');
+    expect(t).toMatch(/shard: \[[0-9, ]+\]/);
+    expect(t).toContain('--shard=${{ matrix.shard }}/${{ strategy.job-total }}');
+    expect(t).toContain('--outputFile.json=vitest-shard.json');
+    expect(t).toContain('--json=vitest-shard.json');
+    expect(t).toContain('fail-fast: false');
+  });
+});
