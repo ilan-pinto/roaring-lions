@@ -89,6 +89,54 @@ describe('the after-leave JS ceiling (lead ruling 10 Nov, GH-746)', () => {
   });
 });
 
+// GH-1818: the darwin mission JS ceiling by map size. The numbers are literals from GH-1816's Metal readings and the
+// lead's ruling (153 MiB up to 48x48, 512 MiB up to 128x128), never read back from the budget under test.
+describe('the mission JS ceiling by map size (GH-1818)', () => {
+  const darwin = MEMORY_BUDGETS['darwin-arm64-metal'];
+  /** The shipped darwin budget's own checks, for one mission on a w x h map at `js` MiB. */
+  const fails = (js: number, w: number | null, h = w): string[] => {
+    const rs = walk({ mission: { js, gpu: 250, proc: 1800 } }).map((r) =>
+      r.label === 'mission a' ? { ...r, sim: w === null || h === null ? null : { entityCount: 0, tick: 0, flowFields: null, width: w, height: h } } : r
+    );
+    return judge(rs, darwin).filter((v) => !v.ok && v.detail.startsWith('mission a')).map((v) => v.detail);
+  };
+
+  it("passes the shipped large maps at GH-1816's highest readings", () => {
+    expect(fails(132.5, 48)).toEqual([]); // milh_flats
+    expect(fails(157.2, 80)).toEqual([]); // rujm_sawda
+    expect(fails(173.0, 96)).toEqual([]); // milh_flats_l
+    expect(fails(174.0, 96)).toEqual([]); // wadi_tarfan_l
+  });
+
+  it('a 48x48 mission is still held to 153', () => {
+    expect(fails(153, 48)).toEqual([]);
+    expect(fails(153.5, 48)).toEqual([expect.stringMatching(/mission a: JS heap \+ ArrayBuffers 153\.5 MiB <= 153 \(mission, map 48x48: class up to 48x48\)/)]);
+    expect(fails(153.5, 32)).toHaveLength(1); // a smaller map takes the same class
+  });
+
+  it('a large map pushed past its class ceiling fails', () => {
+    expect(fails(512, 96)).toEqual([]);
+    expect(fails(512.5, 96)).toEqual([expect.stringMatching(/JS heap \+ ArrayBuffers 512\.5 MiB <= 512 \(mission, map 96x96: class up to 128x128\)/)]);
+    expect(fails(512.5, 128)).toHaveLength(1);
+    expect(fails(512.5, 49, 48)).toHaveLength(1); // one tile over 48x48 is already the large class
+    expect(fails(153.5, 49, 48)).toEqual([]);
+  });
+
+  it('a map larger than 128x128 has no class and fails, whatever its JS', () => {
+    expect(fails(100, 129, 128)).toEqual([expect.stringMatching(/map 129x128 \(16512 tiles\) is larger than every mission size class/)]);
+  });
+
+  it('a mission whose map size was not read is held to the strictest ceiling, 153', () => {
+    expect(fails(153, null)).toEqual([]);
+    expect(fails(174.0, null)).toEqual([expect.stringMatching(/174\.0 MiB <= 153 \(mission, map size unread: the strictest class\)/)]);
+  });
+
+  it('linux is not split: one mission ceiling for every map size', () => {
+    expect(MEMORY_BUDGETS['linux-x64-swiftshader'].missionJsBySize).toBeUndefined();
+    expect(MEMORY_BUDGETS['linux-x64-swiftshader'].mission.jsTotalMiB).toBe(160);
+  });
+});
+
 describe('envKeyFor', () => {
   it('keys on the rasteriser the browser reported', () => {
     expect(envKeyFor('linux', 'x64', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)')).toBe(
