@@ -9,9 +9,12 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  buildEnglishCommander,
   buildEnglishRegionText,
   buildEnglishUnits,
+  commanderOverlayFailures,
   commanderRankFailures,
+  englishCommanderFailures,
   englishRegionTextFailures,
   englishUnitFailures,
   narrativeTextFailures,
@@ -453,6 +456,112 @@ describe('the English unit catalogue (GH-1406 part 5)', () => {
     expect(englishUnitFailures('en/units.json', gone, units).join('\n')).toContain('no entry for unit "a_unit"');
     expect(englishUnitFailures('en/units.json', { ...good(), ghost: { name: 'x', src: {} } }, units).join('\n')).toContain('"ghost", which is not a unit in data/units (stale)');
     expect(englishUnitFailures('en/units.json', null, units)).toHaveLength(1);
+  });
+});
+
+describe('commanderOverlayFailures (GH-1406)', () => {
+  const commander = {
+    ranks: [
+      { rank: 'Captain', stars: 2, until_mission: 'm1' },
+      { rank: 'Major', stars: 3, promotion_line: { speaker: 'idit', text: 'Third star.' } },
+    ],
+    villains: { marj: { name: 'Nadir', lines: { at_large: 'At large.', captured: 'Taken.', killed: 'Killed.' } }, sur: { name: 'Karim' } },
+  };
+  const fine = {
+    ranks: { '2': { rank: 'Capitaine' }, '3': { promotion_line: 'Troisième étoile.' } },
+    villains: { marj: { killed: 'Tué.' } },
+    src: { 'ranks.2.rank': h8('Captain'), 'ranks.3.promotion_line': h8('Third star.'), 'villains.marj.killed': h8('Killed.') },
+  };
+  const check = (o: unknown, opts?: object) => commanderOverlayFailures('fr/commander.json', o, commander, opts).join('\n');
+
+  it('passes a well-formed overlay, an empty one and a null one', () => {
+    expect(check(fine)).toBe('');
+    expect(check({})).toBe('');
+    expect(check(null)).toBe('');
+  });
+  it('fails a rank that is not in the file (by its stars), and a villain that is not a region with lines', () => {
+    expect(check({ ranks: { '9': { rank: 'x' } } })).toContain('names rank "9", which is not in data/campaign/commander.json');
+    expect(check({ villains: { naharin: { killed: 'x' } } })).toContain('names villain "naharin"');
+    expect(check({ villains: { sur: { killed: 'x' } } })).toContain('names villain "sur"'); // a villain with no lines has nothing to translate
+  });
+  it('fails a key the overlay does not read, and a field of the wrong table', () => {
+    expect(check({ ...fine, people: {} })).toContain('carries "people"; a commander overlay may carry only ranks, villains and src');
+    expect(check({ ranks: { '2': { name: 'x' } } })).toContain('carries "name"; a rank overlay may carry only rank, promotion_line');
+    expect(check({ villains: { marj: { rank: 'x' } } })).toContain('carries "rank"; a villain overlay may carry only at_large, captured, killed');
+  });
+  it('fails a promotion line for a rank that has none', () => {
+    expect(check({ ranks: { '2': { promotion_line: 'x' } } })).toContain('ranks.2.promotion_line translates a text the source does not have');
+  });
+  it('fails an empty, padded, over-long or non-string text, and holds the caps exactly (a rank 32, a line 240)', () => {
+    const rank = (v: unknown) => check({ ranks: { '2': { rank: v } } });
+    expect(rank('')).toContain('must be a non-empty string');
+    expect(rank(7)).toContain('must be a non-empty string');
+    expect(rank(' x')).toContain('leading or trailing space');
+    expect(rank('x'.repeat(33))).toContain('is 33 characters; a rank is capped at 32');
+    expect(rank('x'.repeat(32))).not.toContain('capped');
+    const line = (v: string) => check({ villains: { marj: { killed: v } } });
+    expect(line('x'.repeat(241))).toContain('is 241 characters; a line is capped at 240');
+    expect(line('x'.repeat(240))).not.toContain('capped');
+  });
+  it('fails a table or an entry that is not an object, and an overlay that is not an object', () => {
+    expect(check({ ranks: [] })).toContain('ranks is not an object');
+    expect(check({ ranks: { '2': 'x' } })).toContain('ranks.2 is not an object');
+    expect(check([])).toContain('is not a JSON object');
+  });
+  describe('the stale-translation guard', () => {
+    it('a translated text with no src hash, or the wrong one, is a failure for a shipped language, per path', () => {
+      expect(check({ ranks: { '2': { rank: 'Capitaine' } } })).toContain(`carries no src hash for it: copy src.ranks.2.rank (${h8('Captain')})`);
+      const stale = check({ villains: { marj: { killed: 'Tué.' } }, src: { 'villains.marj.killed': h8('Killed') } });
+      expect(stale).toContain('villains.marj.killed is stale');
+      expect(stale).toContain(h8('Killed.'));
+    });
+    it('the same faults are LAG for a staged language, collected and not failed', () => {
+      const lag: string[] = [];
+      expect(check({ ranks: { '2': { rank: 'Capitaine' } } }, { staged: true, lag })).toBe('');
+      expect(lag).toHaveLength(1);
+      const stale: string[] = [];
+      expect(check({ ranks: { '2': { rank: 'Capitaine' } }, src: { 'ranks.2.rank': '00000000' } }, { staged: true, lag: stale })).toBe('');
+      expect(stale.join('\n')).toContain('is stale');
+    });
+    it('a malformed src, and a src for a text the file does not translate, are failures even for a staged language', () => {
+      const staged = (src: unknown) => check({ ranks: { '2': { rank: 'Capitaine' } }, src }, { staged: true, lag: [] });
+      expect(staged({ 'ranks.2.rank': 'XYZ' })).toContain('not 8 lowercase hex characters');
+      expect(staged({ 'ranks.2.rank': h8('Captain'), 'ranks.3.rank': 'abcdef12' })).toContain('src names ranks.3.rank, which this file does not translate');
+      expect(staged('x')).toContain('src is not an object');
+    });
+  });
+});
+
+describe('the English commander catalogue (GH-1406)', () => {
+  const commander = {
+    ranks: [{ rank: 'Captain', stars: 2 }, { rank: 'Major', stars: 3, promotion_line: { speaker: 'idit', text: 'Third star.' } }],
+    villains: { marj: { lines: { at_large: 'At large.', captured: 'Taken.', killed: 'Killed.' } }, sur: { name: 'No lines' } },
+  };
+  const good = () => JSON.parse(JSON.stringify(buildEnglishCommander(commander))) as Record<string, Record<string, Record<string, unknown> | string>>;
+  it('lists ranks by stars and villains with lines, each text with its hash, and skips a villain with no lines', () => {
+    const c = good();
+    expect(c.ranks).toEqual({ '2': { rank: 'Captain' }, '3': { rank: 'Major', promotion_line: 'Third star.' } });
+    expect(Object.keys(c.villains)).toEqual(['marj']);
+    expect(Object.keys(c.src)).toEqual(['ranks.2.rank', 'ranks.3.rank', 'ranks.3.promotion_line', 'villains.marj.at_large', 'villains.marj.captured', 'villains.marj.killed']);
+    expect(c.src['ranks.3.promotion_line']).toBe(h8('Third star.'));
+  });
+  it('passes itself, and fails on an edit to a text, a hash, an extra key, a missing and a stale entry, and a duplicate star count', () => {
+    expect(englishCommanderFailures('en/commander.json', good(), commander)).toEqual([]);
+    const text = good();
+    (text.ranks['3'] as Record<string, string>).rank = 'Maj.';
+    expect(englishCommanderFailures('en/commander.json', text, commander).join('\n')).toContain('ranks "3" rank differs from commander.json');
+    const hash = good();
+    (hash.src as Record<string, string>)['villains.marj.killed'] = '00000000';
+    expect(englishCommanderFailures('en/commander.json', hash, commander).join('\n')).toContain('src.villains.marj.killed is not the hash of its English text');
+    const extra = good();
+    (extra.ranks['2'] as Record<string, string>).stars = '2';
+    expect(englishCommanderFailures('en/commander.json', extra, commander).join('\n')).toContain('ranks "2" carries "stars"');
+    const gone = good();
+    delete gone.villains.marj;
+    expect(englishCommanderFailures('en/commander.json', gone, commander).join('\n')).toContain('no entry for villains "marj"');
+    expect(englishCommanderFailures('en/commander.json', { ...good(), ranks: { ...good().ranks, '9': { rank: 'x' } } }, commander).join('\n')).toContain('has ranks "9"');
+    expect(englishCommanderFailures('en/commander.json', good(), { ...commander, ranks: [...commander.ranks, { rank: 'Dup', stars: 3 }] }).join('\n')).toContain('a rank with 3 stars is declared twice');
+    expect(englishCommanderFailures('en/commander.json', null, commander)).toHaveLength(1);
   });
 });
 

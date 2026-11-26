@@ -55,6 +55,35 @@ Every entry therefore carries a `src` block, written by the English generator an
 `units.json` carries the same block, `"src": { "name": "…", "blurb": "…" }` per unit, with the same rules, and
 `unitOverlayFailures` also refuses a `blurb` for a unit that has none.
 
+## Commander text: `commander.json` (GH-1406)
+
+`data/locales/<lang>/commander.json` translates the TEXT of the commander file (`data/campaign/commander.json`): each rank's title ("Captain", on the
+HUD's commander line, the loading screen and the debrief's promotion row), the line spoken on a promotion, and the three lines a villain's card shows
+(at large, captured, killed). People's and villains' NAMES are proper nouns and are not in it.
+
+```json
+{
+  "ranks": { "<stars>": { "rank": "…", "promotion_line": "…" } },
+  "villains": { "<region id>": { "at_large": "…", "captured": "…", "killed": "…" } },
+  "src": { "ranks.<stars>.rank": "<8 hex>", "ranks.<stars>.promotion_line": "<8 hex>", "villains.<id>.<state>": "<8 hex>" }
+}
+```
+
+- **A rank is identified by its star count** (`"2"` to `"5"`; `validate:data` fails the English template if two ranks share one), a villain by its
+  region id. **Every entry and field is optional**; a text the file does not carry shows the English. Only text is replaced, on a copy
+  (`@lions/data`'s `applyCommanderLocale`, through `packages/app/src/commander-text.ts`, applied to the parsed file where `main.ts` reads it): the
+  speaker of a promotion line, a portrait, a gate and the order of the ranks are the source's. A `promotion_line` for a rank that has none (the first)
+  is refused, and so is a villain with no lines.
+- **`src` is the stale-translation guard**, exactly as for places: a path to the first 8 hex characters of the SHA-256 of the CURRENT English text
+  (`sourceHash`). **`data/locales/en/commander.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity), so
+  editing a rank, a promotion line or a villain line means regenerating it in the same commit. Copy it, translate the values, leave `src` alone.
+- `validate:data` (`commanderOverlayFailures`, `tools/validate_narrative.mjs`) refuses a rank or villain the file does not have, a field of the wrong
+  table, a text that is empty or untrimmed, a rank title over **32 characters** or a line over **240** (the story-voice ceiling every spoken line is
+  held to), a `src` for a text the file does not translate, and a `src` that is not 8 lowercase hex characters. A translated text with no `src`, or one
+  that no longer matches the English, is **lag**: reported for a staged language, a failure for a shipped one.
+- Commander text is DATA, like unit and mission text, so the pseudo-locale does not bracket it.
+- No language ships a `commander.json` yet. A staged language without one is green and lags nothing; it plays this text in English.
+
 ## Region faction and doctrine: `regions.json` (GH-1406)
 
 `data/locales/<lang>/regions.json` translates the two texts a campaign region's card shows under its name: its FACTION ("Ashwar Front") and its

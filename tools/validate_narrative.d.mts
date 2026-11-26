@@ -25,3 +25,9 @@ export const MAX_REGION_DOCTRINE: number;
 export function buildEnglishRegionText(world: object): Record<string, { faction: string; doctrine: string; src: { faction: string; doctrine: string } }>;
 export function englishRegionTextFailures(file: string, catalogue: unknown, world: object): string[];
 export function regionTextOverlayFailures(file: string, overlay: unknown, world: object, opts?: { staged?: boolean; lag?: string[] }): string[];
+/** GH-1406: the commander file's text (rank titles, promotion lines, villain lines). */
+export const MAX_COMMANDER_RANK: number;
+export const MAX_COMMANDER_LINE: number;
+export function buildEnglishCommander(commander: object): { ranks: Record<string, object>; villains: Record<string, object>; src: Record<string, string> };
+export function englishCommanderFailures(file: string, catalogue: unknown, commander: object): string[];
+export function commanderOverlayFailures(file: string, overlay: unknown, commander: object, opts?: { staged?: boolean; lag?: string[] }): string[];
