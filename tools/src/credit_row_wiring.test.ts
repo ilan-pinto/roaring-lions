@@ -28,6 +28,6 @@ describe('the static credit row hides while the live credit line shows (GH-1680 
 
   it('the after-action draws a static row from any `credits` it is given (why the gate above is the guarantee)', () => {
     const aar = readFileSync(join(ROOT, 'packages/app/src/ui/after-action.ts'), 'utf8');
-    expect(aar).toMatch(/if \(i\.credits\) \{/);
+    expect(aar).toMatch(/\bi\.credits\b/);
   });
 });

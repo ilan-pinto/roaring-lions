@@ -216,4 +216,28 @@ describe('budgetedOp: a seed whose migrate row was beaten to the journal answers
     expect(meter.calls, meter.log.join('\n')).toBeLessThanOrEqual(48);
     expect(meter.calls, meter.log.join('\n')).toBe(12);
   });
+
+  // The branch's two guards, each held by its answer and not only by the meter: a nonce replay with nothing moved is the
+  // 500 bug unless BOTH the member has no row AND its journal holds the migrate row.
+  it.each([
+    { name: 'a member WITH a row whose journal holds the migrate row', row: true, journal: 'migrate' },
+    { name: 'a member with no row whose journal holds no migrate row (another nonce replayed)', row: false, journal: 'n-1' },
+  ])('$name: a nonce replay with nothing moved is still 500, never 409 migrated', async ({ row, journal }) => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    if (row) {
+      await h.db
+        .prepare("INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', 0, 0, '{}', '{}', '[]', '{}', '{}', '{}', 1, 1)")
+        .run();
+    }
+    await h.db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'grant', 0, '{}', 'earlier', ?1)").bind(journal).run();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = await budgetedOp(ctxFor(h.env, T0), { memberId: 'm1', opId: op(60), kind: 'test' }, async () => {
+      const before = await readBrigade(h.db, 'm1');
+      const state = { balance: 0, earned_total: 0, paid: {}, campaign_paid: {}, unlocks: [], upgrades: {}, picks: {}, legacy: {} };
+      const entry = { kind: 'grant' as const, delta: 0, detail: {}, opId: op(60), nonce: journal, at: T0 };
+      return { statements: creditWrite(h.db, before ?? { memberId: 'm1', row: null }, state, [entry], T0), status: 200, response: { ok: true } };
+    });
+    expect(out).toEqual({ status: 500, body: { error: 'server' } });
+  });
 });
