@@ -241,9 +241,7 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     // JS heap + ArrayBuffers, resident for the page once the first ragdoll loads it and never unloaded) is the whole
     // difference: CI run 44578814135 read 77.6 / 74.8 / 75.8 after leaving qarn_hadid_3 / umm_zeitoun_4 / khan_rafid_3
     // where the same base without it reads 68.8-70.8 (run 44579375242). Flat across missions, so no leak. Was 72.
-    // lead ruling 22 Nov 2026 (GH-1400, PR 1566): 78 -> 79. CI read 78.1 after leaving qarn_hadid_3 once dev took Khan
-    // Rafid IV and the E2 gate art (job 137327653186). Trim GH-1739 after the 25 Nov reset. Was 78.
-    menuAfterJsTotalMiB: 79,
+    menuAfterJsTotalMiB: 78,
     // lead ruling 15 Nov 2026: board JS 26 -> 27. No leak: every main run through 9e9b10e read 25.9 MiB, and the
     // eager app code merged 15 Nov (telemetry client_error/perf/boot, PR 1427; the quality hint, PR 1430) added
     // ~44 KB of board heap, reading 26.0 on CI (runs 43719869311, 43717382552). PR 1449 lazy-loads the hint (-19 KB).
@@ -252,9 +250,7 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     // lead ruling 22 Nov 2026 (~15:00Z): mission JS 154 -> 160, trim later (GH-1739). dev read umm_zeitoun_4 at up to
     // 154.5 MiB (PR 1684's run, lobby code only); PR 1566 (ragdolls on at high) read qarn_hadid_3 156.6 and
     // umm_zeitoun_4 158.3. No other limit moved. Was 154.
-    // lead ruling 22 Nov 2026 (GH-1400, PR 1566): 160 -> 164 so ragdolls on at high fit. CI read umm_zeitoun_4 at
-    // 162.5 MiB (job 137327653186). Trim GH-1739 after the 25 Nov reset. Was 160.
-    mission: { jsTotalMiB: 164, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 },
+    mission: { jsTotalMiB: 160, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 },
     // lead ruling 20 Nov 2026 (GH-1400): the JS leak bound +20% -> +25%, for the same Rapier module (about 5-9 MiB
     // resident, one time): the three readings above are +24.8 / +20.3 / +21.9% over the first menu's 62.2 MiB. The GPU
     // bound (+2%), the live-context, DOM-node and released-context limits are unchanged. Was 20.

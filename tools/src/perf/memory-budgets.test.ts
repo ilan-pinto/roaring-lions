@@ -81,11 +81,10 @@ describe('the after-leave JS ceiling (lead ruling 10 Nov, GH-746)', () => {
     // the first menu keeps the menu ceiling (60 here)
     expect(fails(walk({ menu: { js: 61 }, after: { js: 63 } })).some((d) => /^menu: JS heap/.test(d))).toBe(true);
   });
-  it('the shipped CI budget: 79 after leaving, 65 for the first menu', () => {
+  it('the shipped CI budget: 78 after leaving, 65 for the first menu', () => {
     const ci = MEMORY_BUDGETS['linux-x64-swiftshader'];
     // lead ruling 10 Nov (GH-1197 P1): 72. Was 70. Lead ruling 20 Nov 2026 (GH-1400, ragdolls ON, the Rapier module): 78. Was 72.
-    // Lead ruling 22 Nov 2026 (GH-1400, PR 1566): 79, CI read 78.1 after qarn_hadid_3. Was 78.
-    expect(ci.menuAfterJsTotalMiB).toBe(79);
+    expect(ci.menuAfterJsTotalMiB).toBe(78);
     expect(ci.menu.jsTotalMiB).toBe(65);
   });
 });
@@ -100,9 +99,8 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
   it('did not move: every other memory and GPU limit', () => {
     expect(ci.menu).toEqual({ jsTotalMiB: 65, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 });
     expect(ci.board).toEqual({ jsTotalMiB: 27, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 });
-    // mission JS 154 -> 160 is the lead's separate ruling of 22 Nov 2026 (GH-1739, PR 1740), merged from dev; 160 -> 164 is his
-    // ruling of 22 Nov for this PR (umm_zeitoun_4 read 162.5). No other mission limit moved.
-    expect(ci.mission).toEqual({ jsTotalMiB: 164, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 });
+    // mission JS 154 -> 160 is the lead's separate ruling of 22 Nov 2026 (GH-1739, PR 1740), merged from dev; no other mission limit moved.
+    expect(ci.mission).toEqual({ jsTotalMiB: 160, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 });
     expect(ci.leak.gpuOverMenuPct).toBe(2);
     expect(ci.leak.maxRetainedLostContexts).toBe(0);
     expect(ci.leak.maxExtraNodes).toBe(50);
@@ -133,9 +131,9 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
   });
 
   it('still goes red at the edge of both raised limits', () => {
-    // 79.5 is over the 79 ceiling (lead ruling 22 Nov; it was 78); +25.1% of 62.2 is 77.8, and the ceiling is the binding one there, so use a walk
+    // 78.5 is over the 78 ceiling; +25.1% of 62.2 is 77.8, and the ceiling is the binding one there, so use a walk
     // with a lower ceiling reading to see the percentage on its own below.
-    expect(withModule({ js: 79.5 }).some((d) => /JS heap \+ ArrayBuffers 79\.5 MiB <= 79 \(menu after a mission\)/.test(d))).toBe(true);
+    expect(withModule({ js: 78.5 }).some((d) => /JS heap \+ ArrayBuffers 78\.5 MiB <= 78 \(menu after a mission\)/.test(d))).toBe(true);
     const bound = judge(
       [reading('menu', { js: 40, gpu: 243, proc: 842, nodes: 501 }), reading('board', { js: 25.2, gpu: 138, proc: 625 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 50.2, gpu: 243, proc: 1183, nodes: 501 })],
       ci
