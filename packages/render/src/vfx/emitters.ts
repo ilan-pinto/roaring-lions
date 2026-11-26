@@ -84,6 +84,9 @@ export interface FlipbookLayerSpec {
   };
   /** SMOKE only: 0 soot, 1 dust. */
   tint?: number;
+  /** FIRE only (GH-1705): `false` fades the instances out as they cool instead of turning them to soot -- for small
+   *  fire drawn over white smoke, where the fire pass's soot is a black disc. Absent is the full curve. */
+  soot_tail?: boolean;
   /** SMOKE only, 0..1: oily burning-fuel soot -- near black for most of its life, an ember glow in its dense core while young, a sun-side grey crown. Overrides `tint`. */
   oil?: number;
   /** SMOKE only, 0..1: how far the puff turns white (HE smoke); a short dusty birth, then white. Separate from `tint`. */
