@@ -71,6 +71,37 @@ maps); the flow-field pool's high-water mark (`sim.flowFieldCount`, which never 
 restore budget (64 MiB at 5 bytes a cell: 1,456 fields at 96x96, 2,097 at 80x80). The run's own cost: the relay's RSS,
 the seat hosts' RSS and the relay's event-loop delay.
 
+## The first acceptance run (26 Nov 2026)
+
+One machine (4 cores, Linux, Node 22), load 0.5 to 2.6, `pnpm net:soak` at the room's own 50 ms tick. Fifteen rooms
+open at once; nine ran the whole 35 minutes (42,000 ticks) on `milh_flats_l`, `wadi_tarfan_l` and `rujm_sawda`:
+**0 desyncs, every pair of final `sim.hash()` equal**, every cut and reload resumed, the 61 s cut forfeited. The run took
+36.2 minutes. The relay held 197 MiB RSS at most, a seat host 262 MiB, and the relay's event-loop delay was p99 22 ms,
+max 252 ms. The caps, worst room first (the table is the judge's own lines; the margins are to the cap):
+
+| Cap | Worst reading | Of | Margin |
+|---|---|---|---|
+| rows, 35 minutes | 2,847 (heavy, milh_flats_l) | 4,655 busy; 2,555 idle | 1,808 |
+| command-log characters | 1,306,643 (150-a-side heavy: 8,374 commands, 239 a minute for both seats) | 2,800,000 | 1,493,357 (53.3%) |
+| stored snapshot, gzip | 27,594 B (150-a-side battle, wadi_tarfan_l) | 65,536 | 37,942 (57.9%) |
+| a world encoded, raw | 420,842 B (150-a-side, wadi_tarfan_l) | 1,048,576 | 627,734 (59.9%) |
+| lifetime spawns | **479 (150-a-side battle, milh_flats_l)** | 512 | **33 (6.4%)** |
+| flow-field pool | 292 (150-a-side battle, wadi_tarfan_l) | 1,456 at 96x96 (2,097 at 80x80) | 1,164 |
+| a drop, margin to the 60 s forfeit | cut 59 s read 59.25 s; reload 59 s read 59.15 s | 60 s | 0.75 s, 0.85 s |
+
+**The lifetime-spawn line is the one that is close.** A 150-a-side mirror battle starts at 300 slots and ends at
+475 to 489 of 512. What fills them is traced (a sim-only replay of the same world, attack-move at the enemy end every
+10 s): every spawn after tick 0 is a `wounded_kdf` body, 189 in 6,000 ticks, 95 a side. `MAX_WOUNDED_PER_SIDE` (24)
+caps the wounded ALIVE at once, not the bodies made; a slot is never reused, so a long fight spends slots at the rate
+casualties are made. `Sim.spawn` throws `sim at capacity` at the limit (the wounded path checks and declines before it), so
+a 150-a-side room with production on top would meet the limit sooner. This is the M0 audit's untraced "living rises
+past the starting count".
+
+A room that ends early is read the moment both seats have reported: its storage is wiped 120 s after it ends
+(`PURGE_AFTER_MS`), and the first run, which read every room at its end, saw three battles and the 61 s room as empty with
+the wipe's deletes counted in their rows (343 rows against a bound of 319). That is why `RelayReading` is taken at the
+room's close.
+
 ## What it does NOT cover
 
 - **It is not workerd.** The relay is Node over a fake Durable Object (`local-relay.ts`'s header says how): a room's

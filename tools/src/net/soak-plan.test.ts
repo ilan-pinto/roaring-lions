@@ -62,6 +62,11 @@ describe('planOf and parseArgs', () => {
     expect(planOf(a('--maps=rujm_sawda', '--plays=idle,heavy')).map((r) => r.id)).toEqual(['rujm_sawda:idle', 'rujm_sawda:heavy+cut59s']);
     expect(planOf(a('--rooms=2')).map((r) => r.id)).toHaveLength(2);
   });
+  it('--only keeps the rooms whose id holds the text, so the 61 s room can be run alone', () => {
+    expect(planOf(a('--only=cut61')).map((r) => r.id)).toEqual(['wadi_tarfan_l:idle+cut61s']);
+    expect(planOf(a('--only=mass-heavy')).map((r) => r.id)).toHaveLength(3);
+    expect(planOf(a('--only=nothing-like-this'))).toEqual([]);
+  });
   it('--no-probes drops the 61 s room and every suffix', () => {
     const ids = planOf(a('--no-probes')).map((r) => r.id);
     expect(ids).toHaveLength(defaultPlan().length - 1);

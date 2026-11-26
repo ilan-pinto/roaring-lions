@@ -1,7 +1,7 @@
 /**
  * `pnpm net:soak` (GH-1790, part of GH-913 and GH-1397): several rooms at once in ONE local relay.
  *
- *   pnpm net:soak -- [--rooms=<n>] [--maps=milh_flats_l,wadi_tarfan_l,rujm_sawda] [--plays=idle,heavy,battle,mass-heavy,mass-battle]
+ *   pnpm net:soak -- [--rooms=<n>] [--only=<text in a room's id>] [--maps=milh_flats_l,wadi_tarfan_l,rujm_sawda] [--plays=idle,heavy,battle,mass-heavy,mass-battle]
  *                    [--no-probes] [--tick-ms=50] [--hosts=3] [--cap-ticks=<n>] [--snapshot-every=<ticks>] [--out=<file.json>]
  *
  * The default is the acceptance run: fifteen rooms on `milh_flats_l` and `wadi_tarfan_l` (96x96) and `rujm_sawda`
@@ -46,6 +46,9 @@ interface OpenRoom {
   snapshotsSeen: number;
   openedAt: number;
   closedAt: number | null;
+  /** What the relay held the moment both seats had reported. The room wipes its storage `PURGE_AFTER_MS` after it ends,
+   *  so a room that ended early and is read at the end of a long run would read as empty (and its rows would include the wipe). */
+  final: { rows: RelayReading['rows']; log: ReturnType<typeof logStats> } | null;
   seats: (SeatReport | null)[];
   lastTick: [number, number];
 }
@@ -64,7 +67,7 @@ async function openRoom(relay: LocalRelay, plan: RoomPlan, n: number, build: str
   const j = (await joined.json()) as { ticket: string };
   const state = relay.stateOf(code);
   if (state === undefined) throw new Error(`${plan.id}: the relay holds no state for the room`);
-  return { plan, code, tickets: [ticket, j.ticket], state, counter: countRows(state), maxSnapshot: 0, snapshotsSeen: 0, openedAt: Date.now(), closedAt: null, seats: [null, null], lastTick: [0, 0] };
+  return { plan, code, tickets: [ticket, j.ticket], state, counter: countRows(state), maxSnapshot: 0, snapshotsSeen: 0, openedAt: Date.now(), closedAt: null, final: null, seats: [null, null], lastTick: [0, 0] };
 }
 
 /** Rooms by weight to hosts, heaviest first onto the lightest host, so the 150-a-side rooms do not pile on one core. */
@@ -132,7 +135,10 @@ export async function runSoak(a: Args, log: (line: string) => void): Promise<Soa
       if (o.t === 'report' && o.report !== undefined) {
         r.seats[o.seat] = o.report;
         childRss = Math.max(childRss, o.report.rssMiB);
-        if (r.seats.every((s) => s !== null)) r.closedAt = Date.now();
+        if (r.seats.every((s) => s !== null)) {
+          r.closedAt = Date.now();
+          r.final = { rows: r.counter.read(), log: logStats(r.state.storage.batches) };
+        }
       }
     };
     const used = [...new Set(owner)].sort((x, y) => x - y);
@@ -168,9 +174,9 @@ export async function runSoak(a: Args, log: (line: string) => void): Promise<Soa
       })));
     }
     const readings: RoomReading[] = rooms.map((r) => {
-      const logChars = logStats(r.state.storage.batches);
+      const logChars = r.final?.log ?? logStats(r.state.storage.batches);
       const relayReading: RelayReading = {
-        rows: r.counter.read(), cmdChars: logChars.cmdChars, commands: logChars.commands, storedChars: logChars.storedChars,
+        rows: r.final?.rows ?? r.counter.read(), cmdChars: logChars.cmdChars, commands: logChars.commands, storedChars: logChars.storedChars,
         maxSnapshotGzip: r.maxSnapshot, snapshotUploads: r.snapshotsSeen, wallSeconds: ((r.closedAt ?? Date.now()) - r.openedAt) / 1000,
       };
       const seats = r.seats.map((s, seat): SeatReport => s ?? {
@@ -180,7 +186,7 @@ export async function runSoak(a: Args, log: (line: string) => void): Promise<Soa
       });
       return { plan: r.plan, seats, relay: relayReading };
     });
-    const claim = a.rooms === null && a.maps.length === 3 && a.plays.length === 5 && a.probes && a.capTicks === null;
+    const claim = a.rooms === null && a.only === null && a.maps.length === 3 && a.plays.length === 5 && a.probes && a.capTicks === null;
     const verdict = judgeSoak(readings, { capTicks: a.capTicks, claim, realTime: a.tickMs === TICK_MS });
     return {
       verdict, readings, wallSeconds: (Date.now() - started) / 1000, args: a, load: loadavg(),

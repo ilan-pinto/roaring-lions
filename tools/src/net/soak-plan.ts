@@ -93,6 +93,8 @@ export interface Args {
   maps: string[];
   /** Only these plays; default all. */
   plays: Play[];
+  /** Only rooms whose id contains this text (after the other filters); default all. */
+  only: string | null;
   /** No drop injection. */
   probes: boolean;
   /** The relay's clock period in ms: the room's own 50 is real time. */
@@ -118,7 +120,7 @@ export function parseArgs(argv: readonly string[], cpus = 4): Args | { error: st
     if (m === null) return { error: `unexpected argument "${arg}"` };
     got.set(m[1], m[2] ?? '1');
   }
-  const known = new Set(['rooms', 'maps', 'plays', 'no-probes', 'tick-ms', 'hosts', 'cap-ticks', 'snapshot-every', 'out', 'in-process']);
+  const known = new Set(['rooms', 'maps', 'plays', 'only', 'no-probes', 'tick-ms', 'hosts', 'cap-ticks', 'snapshot-every', 'out', 'in-process']);
   for (const k of got.keys()) if (!known.has(k)) return { error: `unknown option --${k}` };
   const whole = (k: string, d: number | null, lo: number, hi: number): number | null | { error: string } => {
     const v = got.get(k);
@@ -137,18 +139,19 @@ export function parseArgs(argv: readonly string[], cpus = 4): Args | { error: st
   const plays = (got.get('plays') ?? PLAYS.join(',')).split(',').filter((s) => s !== '');
   for (const p of plays) if (!(PLAYS as readonly string[]).includes(p)) return { error: `--plays names ${PLAYS.join(', ')}` };
   return {
-    rooms: rooms as number | null, maps, plays: plays as Play[], probes: !got.has('no-probes'), tickMs: tickMs as number,
+    rooms: rooms as number | null, maps, plays: plays as Play[], only: got.get('only') ?? null, probes: !got.has('no-probes'), tickMs: tickMs as number,
     hosts: hosts as number, capTicks: capTicks as number | null, snapshotEvery: snapshotEvery as number | null,
     out: got.get('out') ?? null, inProcess: got.has('in-process'), plan: null,
   };
 }
 
 /** The plan after the filters of `args`. */
-export function planOf(a: Pick<Args, 'rooms' | 'maps' | 'plays' | 'probes'> & { plan?: RoomPlan[] | null }): RoomPlan[] {
+export function planOf(a: Pick<Args, 'rooms' | 'maps' | 'plays' | 'probes'> & { only?: string | null; plan?: RoomPlan[] | null }): RoomPlan[] {
   if (a.plan !== undefined && a.plan !== null) return a.plan;
   let p = defaultPlan().filter((r) => a.maps.includes(r.map) && a.plays.includes(r.play));
   // The 61 s room exists only for its drop: without probes it would be a second idle room under the same name.
   if (!a.probes) p = p.filter((r) => r.probe?.expect !== 'forfeit').map((r) => ({ ...r, probe: null, id: `${r.map}:${r.play}` }));
+  if (a.only !== undefined && a.only !== null) p = p.filter((r) => r.id.includes(a.only as string));
   return a.rooms === null ? p : p.slice(0, a.rooms);
 }
 
