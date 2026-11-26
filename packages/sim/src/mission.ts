@@ -724,7 +724,7 @@ export type MissionEvent =
       builder: number;
       refund: number;
       /** Why a `refused` was refused (the sim's own answer), else absent. */
-      reason?: PlacementRefusal | 'no_site_slot' | 'no_builder';
+      reason?: PlacementRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot';
       /** The side the work is (versus field works, `ctx.worksOnly`): each seat hears its own. Absent everywhere else,
        *  where every work is side 0's. */
       side?: 0 | 1;
