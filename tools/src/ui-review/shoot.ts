@@ -123,6 +123,7 @@ import { garageSeedScript } from './garage-seed';
 import { assertOutcomeStillPresent, OutcomeMomentDismissedError } from './outcome-guard';
 import { claimPort } from './port';
 import { musicOffInitScript } from './music-off';
+import { bootBattlefield } from './boot-battlefield';
 import { DEV_SERVER_LOG, parseDiagFlag, startDiag, type Diag } from './shots-diag';
 import { carriesLocaleQuery, overflowReport, planLocales, withLocaleQuery, type LocalePass } from './shot-locales';
 import { LOCALES } from '../../../packages/app/src/i18n/locales';
@@ -267,6 +268,12 @@ async function overflows(page: Page): Promise<string[]> {
     }
     return hits;
   });
+}
+
+/** A state the walk could not take and goes on without (GH-1830): logged, and written into the --diag trace so its summary lists it. A skip is evidence of a slow boot, not a failure: the run's exit code does not change. */
+function skipState(name: string, reason: string): void {
+  console.log(`  ${name} skipped: ${reason}`);
+  DIAG?.skip(name, reason);
 }
 
 /** True when the PNG was written; false when the screenshot failed (recorded in `SHOTS`). Callers that check the page AFTER the shot ask this first. */
@@ -513,15 +520,9 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // its markers -- no mission needed. A timeout here is evidence of a slow
   // boot, not a defect in what this state exists to show, so it is logged and
   // skipped rather than failing the whole run.
-  await page.goto(url('/free-play/beit_sahwan_outskirts'), { waitUntil: 'load' });
-  const reachedLions = await page
-    .waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
-      timeout: 60000,
-    })
-    .then(() => true)
-    .catch(() => false);
+  const reachedLions = await bootBattlefield(page, url('/free-play/beit_sahwan_outskirts'), '07c-hud-card-kitted', skipState);
   if (!reachedLions) {
-    console.log(`  07c skipped: window.__lions did not appear within 60 s`);
+    // skipState has already logged and recorded it.
   } else {
     // Selected, not merely centred on: the state is named for the HUD's own
     // selection card (the kit mark it draws, `ui/kit-sign.ts`), which only
@@ -549,15 +550,9 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // same context/page: `&kit` REPLACES the prepass with the ladder
   // regardless of the seeded localStorage account, so the seed already on
   // this page is harmless. Same timeout-is-not-a-defect treatment as 07c.
-  await page.goto(url('/free-play/beit_sahwan_outskirts?kit'), { waitUntil: 'load' });
-  const reachedLionsKit = await page
-    .waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
-      timeout: 60000,
-    })
-    .then(() => true)
-    .catch(() => false);
+  const reachedLionsKit = await bootBattlefield(page, url('/free-play/beit_sahwan_outskirts?kit'), '07d-hud-chips-kitted and 07e-hud-card-kit-sign', skipState);
   if (!reachedLionsKit) {
-    console.log(`  07d/07e skipped: window.__lions did not appear within 60 s`);
+    // skipState has already logged and recorded it.
   } else {
     const selectedAllOwn = await page.evaluate(() => {
       const L = (window as LionsWindow).__lions;
@@ -596,11 +591,15 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // dock-bearing mission `routes-check.ts`'s K4 leg drives. Same
   // timeout-is-not-a-defect treatment: a deploy gate that never clears is
   // logged and skipped, never a thrown failure.
-  await page.goto(url('/mission/beit_sahwan_2_foothold'), { waitUntil: 'load' });
+  const dockLoadProblem = await page
+    .goto(url('/mission/beit_sahwan_2_foothold'), { waitUntil: 'load' })
+    .then(() => null)
+    .catch((e: unknown) => String(e instanceof Error ? e.message : e).split('\n')[0].slice(0, 160));
+  if (dockLoadProblem !== null) console.log(`  26-dock-kitted: the page did not finish loading (${dockLoadProblem}); waiting for the deploy gate anyway`);
   const deployedForDock = await dismissDeployGate(page, `${TAG} 26`)
     .then(() => true)
     .catch((e: unknown) => {
-      console.log(`  26 skipped: the deploy gate never cleared (${String(e)})`);
+      skipState('26-dock-kitted', `the deploy gate never cleared (${String(e instanceof Error ? e.message : e).split('\n')[0].slice(0, 160)})${dockLoadProblem === null ? '' : `; page.goto: ${dockLoadProblem}`}`);
       return false;
     });
   if (deployedForDock) {
@@ -617,15 +616,9 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // (`cursor.ts:114-119`) and the injected `data:` URI is the only artifact
   // that stands in for it. Boots the same sandbox `07c`/`07d` above use, for
   // a battlefield frame behind the grid rather than a blank page.
-  await page.goto(url('/free-play/beit_sahwan_outskirts'), { waitUntil: 'load' });
-  const reachedLionsForCursors = await page
-    .waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
-      timeout: 60000,
-    })
-    .then(() => true)
-    .catch(() => false);
+  const reachedLionsForCursors = await bootBattlefield(page, url('/free-play/beit_sahwan_outskirts'), '27-cursor-sheet', skipState);
   if (!reachedLionsForCursors) {
-    console.log('  27 skipped: window.__lions did not appear within 60 s');
+    // skipState has already logged and recorded it.
   } else {
     await page.evaluate(() => (window as LionsWindow).__lions?.step(40));
     await settle(page, 700);
@@ -743,15 +736,9 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // that turns suppression into `pinned`. Re-applied before each capture:
   // suppression really decays between round trips (~5 s to `UNPIN_AT`).
   // Same timeout-is-not-a-defect treatment as 07c.
-  await page.goto(url('/free-play/beit_sahwan_outskirts'), { waitUntil: 'load' });
-  const reachedLionsForPin = await page
-    .waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
-      timeout: 60000,
-    })
-    .then(() => true)
-    .catch(() => false);
+  const reachedLionsForPin = await bootBattlefield(page, url('/free-play/beit_sahwan_outskirts'), '28-pinned-card and 28-pinned-chips', skipState);
   if (!reachedLionsForPin) {
-    console.log('  28 skipped: window.__lions did not appear within 60 s');
+    // skipState has already logged and recorded it.
   } else {
     await settle(page, 700);
     const pinIds = await page.evaluate(() => {

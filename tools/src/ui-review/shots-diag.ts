@@ -50,6 +50,7 @@ export interface SampleRecord {
 }
 export type EventRecord =
   | { t: number; kind: 'shot'; name: string }
+  | { t: number; kind: 'skip'; name: string; reason: string }
   | { t: number; kind: 'nav' | 'load' | 'crash' | 'close'; page: number; path: string }
   | { t: number; kind: 'console'; page: number; text: string };
 export type DiagRecord = SampleRecord | EventRecord;
@@ -89,6 +90,8 @@ export function cpuByType(processInfo: readonly { type: string; cpuTime: number 
 
 export interface Diag {
   shot(name: string): void;
+  /** A state the walk could not take and went on without (GH-1830): written to the trace so the summary lists it. */
+  skip(name: string, reason: string): void;
   stop(): Promise<void>;
 }
 
@@ -227,6 +230,9 @@ export async function startDiag(browser: Browser, dir: string, tag: string): Pro
     shot(name) {
       write({ t: t(), kind: 'shot', name });
     },
+    skip(name, reason) {
+      write({ t: t(), kind: 'skip', name, reason });
+    },
     async stop() {
       if (stopped) return;
       try {
@@ -267,8 +273,9 @@ const fmt = (n: number | undefined, digits = 1) => (n === undefined || !Number.i
 export function summariseDiag(records: readonly DiagRecord[]): string {
   const samples = records.filter((r): r is SampleRecord => r.kind === 'sample');
   const shots = records.filter((r): r is Extract<EventRecord, { kind: 'shot' }> => r.kind === 'shot');
+  const skips = records.filter((r): r is Extract<EventRecord, { kind: 'skip' }> => r.kind === 'skip');
   const lines: string[] = ['### ui:shots diagnosis', ''];
-  if (samples.length === 0 && shots.length === 0) {
+  if (samples.length === 0 && shots.length === 0 && skips.length === 0) {
     lines.push('Nothing was recorded: the walk never reached the browser, or `--diag` was not given.');
     return `${lines.join('\n')}\n`;
   }
@@ -299,6 +306,11 @@ export function summariseDiag(records: readonly DiagRecord[]): string {
     prev = s.t;
   }
   lines.push('');
+
+  // A skipped state is a hole in the walk that the walk went on past: always named, never silent (GH-1830).
+  lines.push(`States skipped (the walk went on without them): ${skips.length}`, '');
+  for (const s of skips) lines.push(`- ${fmt(s.t)} s: \`${s.name}\`: ${s.reason.replace(/`/g, "'")}`);
+  if (skips.length) lines.push('');
 
   // Each nav paired with the next load on the same page; a nav with no load before the next nav (or the end) never loaded.
   const slow: string[] = [];
