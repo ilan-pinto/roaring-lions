@@ -371,6 +371,14 @@ function expectSameInstances(a: number[][], b: number[][]): void {
 
 const RAND_PINS = [0, 0.37, 0.999];
 
+describe("catastrophic_kill's cook-off flecks are soot-less (GH-1705 D1)", () => {
+  it('the one fire layer of 0.22 x fireball sets soot_tail false, and no other fire layer in the recipe does', () => {
+    // mutation: removing `"soot_tail": false` from data/vfx/catastrophic_kill.json turns this red
+    const fire = (catastrophicKill.flipbook as FlipbookLayerSpec[]).filter((L) => L.type === 'fire');
+    expect(fire.filter((L) => L.soot_tail === false).map((L) => L.scale.base)).toEqual([0.22]);
+  });
+});
+
 describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
   type Case = {
     name: string;
