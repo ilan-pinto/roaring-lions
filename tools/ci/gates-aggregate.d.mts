@@ -7,3 +7,4 @@ export function decide(opts: {
   counts: Record<string, string>;
   slices?: readonly string[];
 }): { ok: boolean; problems: string[]; summary: string[] };
+export function isEntry(moduleUrl: string, argv1: string | undefined): boolean;

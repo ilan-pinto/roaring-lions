@@ -1173,6 +1173,9 @@ const VEHICLE_DAMAGE_SMOKE_MAGNITUDE = 0.3;
  */
 const VEHICLE_EXHAUST_INTERVAL_MS = 500;
 
+/** The foliage sway clock (seconds) a minimap ground photograph is taken at, so the memo never depends on when it was retaken. */
+const GROUND_PHOTO_SWAY_S = 0;
+
 /**
  * The ceiling every elapsed-time reading in `frame()` is clamped to
  * (`frameDtMs`/`frameDtSeconds`), matching `PixiRenderer.frame()`'s own
@@ -1793,6 +1796,11 @@ export class ThreeRenderer implements Renderer {
     this.groundPhoto = null;
     this.groundPhotoPx = 0;
     this.nodePhoto.invalidate();
+  }
+
+  /** `Renderer.retakeGroundPhoto` (GH-1780): the public door to `invalidateGroundPhoto`, for the visual gate's HUD settle. */
+  retakeGroundPhoto(): void {
+    this.invalidateGroundPhoto();
   }
 
   /**
@@ -6158,7 +6166,23 @@ export class ThreeRenderer implements Renderer {
     // Its GROUP is hidden, so the pool's own per-mesh `visible` (its live window) is left alone.
     const debrisWasVisible = this.debris?.group.visible ?? false;
     const garrisonFloorsWereVisible = this.garrisonFloorGroup.visible;
+    // GH-1780: the tunnel x-ray is a live reading of the sim clock (the route's strength easing, the discovery sweep and flash, the
+    // vent's breathing collar, the figures, and for 1.2 sim seconds after a first find a BEAM from the finder to the route), and the
+    // minimap draws every identified route itself (`tunnelMarks`). A photograph retaken inside that window froze the beam into the
+    // minimap as a pale diagonal line (37 px on `vehicle` and `quiet`, identical in both), so the group is hidden for the photograph.
+    const tunnelXrayWasVisible = this.tunnelXray.group.visible;
+    // The photograph is memoised and RETAKEN whenever something drops it (a late ground texture, a rebuild, a crown toggle), at whatever
+    // sim time the scene was last framed at: two runs of one tick caught the foliage at two different sways, which is the minimap's
+    // run-to-run noise on `relief`. A still map has no sway, so the photograph is taken at one canonical phase, whatever the clock says.
+    const swayWas = this.sway.time.value;
+    // GH-1780: the same memo is bent by the vehicles' disturbance of the grass and bushes (`disturbU`, GH-984 N2): the capsule arrays
+    // are rewritten every frame from where the hulls and the helicopters' wash were at the last frame, so a photograph retaken at a
+    // different last-framed tick had the blades laid over around different units. The disturbance amplitude is the multiplier the
+    // `disturb` debug layer already owns; it is 0 for the render, so the photograph is the foliage at rest.
+    const disturbAmpWas = this.disturbU.amp.value;
     const restore = (): void => {
+      this.sway.time.value = swayWas;
+      this.disturbU.amp.value = disturbAmpWas;
       this.setDebugLayerVisible('overlays', overlaysWereVisible);
       overlayObjects.forEach((o, k) => (o.visible = overlayObjectsWere[k] ?? o.visible));
       this.setDebugLayerVisible('units', unitsWereVisible);
@@ -6166,6 +6190,7 @@ export class ThreeRenderer implements Renderer {
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = cutsWere;
       if (this.debris !== null) this.debris.group.visible = debrisWasVisible;
       this.garrisonFloorGroup.visible = garrisonFloorsWereVisible;
+      this.tunnelXray.group.visible = tunnelXrayWasVisible;
     };
     try {
       this.setDebugLayerVisible('units', false);
@@ -6174,6 +6199,9 @@ export class ThreeRenderer implements Renderer {
       if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = 0;
       if (this.debris !== null) this.debris.group.visible = false;
       this.garrisonFloorGroup.visible = false;
+      this.tunnelXray.group.visible = false;
+      this.sway.time.value = GROUND_PHOTO_SWAY_S;
+      this.disturbU.amp.value = 0;
       this.fitShadowToMap();
     } catch (err) {
       restore();
@@ -7478,7 +7506,9 @@ export class ThreeRenderer implements Renderer {
     // GH-1820: how far above its kind's base lift the round leaves the muzzle, in lift pixels. `mzZ` is the muzzle's real world
     // height; the round's own height is relative to the ground under it (the draw side samples ground at both ends every frame),
     // so what is passed is the HEIGHT ABOVE GROUND, not an absolute Y, which keeps the terrace argument below intact. A muzzle on
-    // the ground (the fallback branch) gives 0 and the round is the object it always was.
+    // the ground (the no-turret fallback branch) gives 0 and the round is the object it always was. A turret whose tip could not
+    // be measured (the `muzzleTip === null` branch above, a hand-built template) puts `mzZ` at its pivot's height, so that
+    // round leaves at the pivot's height too: not 0.
     const muzzleAboveGroundWu = mzZ - groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
     const muzzleLiftOver = (kind: ShellKind): number =>
       Math.max(0, muzzleAboveGroundWu / WORLD_Y_PER_LIFT_PIXEL - SHELL_PROFILES[kind].baseLiftPx);
