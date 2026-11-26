@@ -203,7 +203,7 @@ The lead's standing rules. They bind every agent and every subagent.
 
 ## Current milestone
 
-The live programme ledger is `docs/HANDOVER.md`: read it for the current stage, milestones and gates.
+`docs/HANDOVER.md` points to where the programme state lives now: the code factory design and its rulings, the factory-manager skill, the issue labels and queue, the station playbooks, and the release-notes flow.
 
 ---
 
