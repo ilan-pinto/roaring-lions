@@ -89,3 +89,13 @@ whole existing render suite (6,743 tests) and the chunk census in `terrain-chunk
 test here can show is the browser's heap: the darwin walk is the measurement (`perf:memory`, the four maps, three walks).
 On the three.js WebGPU build `onUploadCallback` is commented out, so a node-material boot keeps its arrays and saves
 nothing; the WebGL boot, the default, saves.
+
+**A lost graphics context that comes back (the review of cut B found this).** The first version said a lost context is
+terminal. It is not: three calls `preventDefault` on `webglcontextlost` and, on `webglcontextrestored`, resets its state and
+re-uploads every geometry on the next frame from `attribute.array`, which a released chunk no longer has (it throws). The
+mission screen only holds the game and shows a card (`ui/boot-failure.ts`, `main.ts`); it does not stop the frame loop, so a
+restored context used to recover and, with the arrays dropped, would have thrown on every chunk. So `ChunkedMeshLayer`
+keeps a reference to the whole-map build it was cut from (`terrainState` already holds it) and `refresh()` cuts every chunk
+again from it, as a splice that touched them all; `refreshOnContextRestore` calls it on `webglcontextrestored`, registered
+after three's own listener so it runs before any frame. The cost of a recovery is one cut of every chunk (the cost of a
+full ground update); the cost of not recovering would have been a throw a frame.

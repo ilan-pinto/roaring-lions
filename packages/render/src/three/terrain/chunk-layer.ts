@@ -33,6 +33,9 @@ export class ChunkedMeshLayer {
   private meshes: (THREE.Mesh | null)[] = [];
   /** The map the current meshes were cut from, so a different one rebuilds everything. */
   private built: { width: number; height: number } | null = null;
+  /** The whole-map build the meshes were last cut from, kept so `refresh` can cut them again (a chunk's own arrays are
+   *  dropped after its upload: `array-release.ts`). The caller holds it too (`terrainState`), so this is a reference. */
+  private source: TiledMeshData | null = null;
 
   /**
    * `parent` is the scene. A map left whole puts its ONE mesh straight into `parent`, exactly where
@@ -76,6 +79,7 @@ export class ChunkedMeshLayer {
    * null when everything may have changed (a full build). Returns the chunks it rebuilt.
    */
   update(tiled: TiledMeshData, dirty: Uint8Array | null): number {
+    this.source = tiled;
     const grid = this.gridFor(tiled.width, tiled.height);
     const same = this.built !== null && this.built.width === tiled.width && this.built.height === tiled.height;
     if (grid === null) {
@@ -106,10 +110,22 @@ export class ChunkedMeshLayer {
     return touched.length;
   }
 
+  /**
+   * Cuts every chunk again from the build it was last cut from, as a splice that touched them all would. Needed after a
+   * lost graphics context comes back: three re-uploads every attribute from its `array`, and a chunk's arrays were dropped
+   * after their first upload (GH-1819, cut B), so the old chunk geometries cannot be uploaded again. A map left whole keeps
+   * its arrays and is left alone. Returns the chunks rebuilt.
+   */
+  refresh(): number {
+    if (this.source === null || this.grid === null) return 0;
+    return this.update(this.source, new Uint8Array(this.source.width * this.source.height).fill(1));
+  }
+
   dispose(): void {
     this.clear();
     this.meshes = [];
     this.built = null;
+    this.source = null;
   }
 
   private clear(): void {
@@ -134,4 +150,26 @@ export class ChunkedMeshLayer {
     into.add(mesh);
     return mesh;
   }
+}
+
+/**
+ * Re-cuts the terrain chunks when the browser gives a lost graphics context back (GH-1819, cut B). three restores its own
+ * state on `webglcontextrestored` and re-uploads every geometry the next frame from `attribute.array`; the chunks have dropped
+ * theirs, so without this the first draw after a restore would throw on every chunk. This listener is registered AFTER three's
+ * own (the renderer is built first), so it runs after three has reset and before any frame. Returns the function that removes it.
+ * A canvas with no `addEventListener` (a test double) is left alone.
+ */
+export function refreshOnContextRestore(
+  canvas: { addEventListener?: unknown; removeEventListener?: unknown },
+  layers: () => readonly (ChunkedMeshLayer | null)[]
+): () => void {
+  const target = canvas as { addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
+  if (typeof target.addEventListener !== 'function') return () => {};
+  const onRestored = (): void => {
+    let rebuilt = 0;
+    for (const layer of layers()) rebuilt += layer?.refresh() ?? 0;
+    if (rebuilt > 0) console.warn(`[lions] the graphics context came back: ${rebuilt} terrain chunks were cut again`);
+  };
+  target.addEventListener('webglcontextrestored', onRestored);
+  return () => target.removeEventListener?.('webglcontextrestored', onRestored);
 }

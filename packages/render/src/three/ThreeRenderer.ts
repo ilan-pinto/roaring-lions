@@ -330,7 +330,7 @@ import {
   type HitStopState,
 } from './blast-shake';
 import { buildGroundTiled, groundAlbedoSlotsUsed, spliceGround } from './terrain/ground';
-import { ChunkedMeshLayer } from './terrain/chunk-layer';
+import { ChunkedMeshLayer, refreshOnContextRestore } from './terrain/chunk-layer';
 import { chunkGridFor } from './terrain/chunks';
 import { decalBaseTone, makeDecalGroundSource, type DecalGroundSource } from './terrain/decal-ground-tone';
 import { buildSkirt, disposeSkirt, setSkirtAlbedo, type SkirtMesh } from './terrain/skirt';
@@ -1561,6 +1561,7 @@ export class ThreeRenderer implements Renderer {
   /** The ground as `groundLayer` keeps it (`terrain/chunk-layer.ts`): its ONE mesh on a map of 48 x 48
    *  or less, a group of chunk meshes above that. */
   private terrainMesh: THREE.Object3D | null = null;
+  private unwatchContextRestore: () => void = () => {};
   private groundLayer: ChunkedMeshLayer | null = null;
   private scatterLayer: ChunkedMeshLayer | null = null;
   /** The grain -- flecks, blades, bushes, cover rubble, knolls, ridges,
@@ -4138,6 +4139,10 @@ export class ThreeRenderer implements Renderer {
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.0;
     r.setClearColor(new THREE.Color(this.opts.background));
+    // GH-1819 (cut B): a terrain chunk drops its JS arrays after its first upload, so a context that is lost and comes back
+    // (three re-uploads from `attribute.array`) needs the chunks cut again. Registered after three's own listener, which the
+    // constructor above added.
+    this.unwatchContextRestore = refreshOnContextRestore(r.domElement, () => [this.groundLayer, this.scatterLayer]);
     return r;
   }
 
@@ -4471,6 +4476,7 @@ export class ThreeRenderer implements Renderer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.unwatchContextRestore();
     // Before `releaseResources` disposes the materials it is read through.
     if (this.glRenderer) noteSharedTextures(this.glRenderer, this.scene);
     // L1 (GH-943): strip the environment from every material it gave one to (a clone memoised on a

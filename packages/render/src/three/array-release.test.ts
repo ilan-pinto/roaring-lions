@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { Sim } from '@lions/sim';
@@ -7,7 +8,7 @@ import { rendererOptionsFor } from '../../../app/src/renderer-options';
 import { FakeWebGL2RenderingContext, fakeCanvas, makeFakeGl } from './fake-gl';
 import { attributeBytes, isReleased, releaseAfterUpload } from './array-release';
 import { composeTerrainFrom, type ComposedTerrainBuild } from './ThreeRenderer';
-import { ChunkedMeshLayer } from './terrain/chunk-layer';
+import { ChunkedMeshLayer, refreshOnContextRestore } from './terrain/chunk-layer';
 import { toGeometry } from './terrain/mesh';
 import { buildInventory } from './memory-inventory';
 
@@ -164,3 +165,106 @@ describe('a chunked terrain layer', () => {
     expect(rows(layer).every((a) => isReleased(a))).toBe(true);
   }, 120_000);
 });
+
+describe('a lost graphics context that comes back (GH-1819, review of cut B)', () => {
+  /** A canvas that keeps its listeners and can be told a context was lost and then restored, as a browser does. */
+  function eventCanvas(): { canvas: HTMLCanvasElement; fire(type: string): void } {
+    const listeners = new Map<string, Set<(e: unknown) => void>>();
+    const canvas = {
+      width: 640, height: 480, style: {}, clientWidth: 640, clientHeight: 480, getContext: () => null,
+      addEventListener: (t: string, f: (e: unknown) => void) => { (listeners.get(t) ?? listeners.set(t, new Set()).get(t) as Set<(e: unknown) => void>).add(f); },
+      removeEventListener: (t: string, f: (e: unknown) => void) => { listeners.get(t)?.delete(f); },
+    } as unknown as HTMLCanvasElement;
+    return { canvas, fire: (type) => { for (const f of [...(listeners.get(type) ?? [])]) f({ preventDefault: () => {} }); } };
+  }
+
+  let build: ComposedTerrainBuild;
+  let width = 0;
+  let height = 0;
+  beforeAll(() => {
+    const parsed = parseMap((maps as Record<string, MapJson>).rujm_sawda);
+    const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
+    applyTerrain(parsed, sim);
+    const tones = rendererOptionsFor(parsed, { colorVision: 'default', quality: 'high' } as never, '/').terrainTones;
+    build = composeTerrainFrom(null, sim, parsed.decor, parsed.elevation, () => true, tones, paletteColor, paletteColor('shadow.1'), null, false);
+    width = parsed.width;
+    height = parsed.height;
+  }, 60_000);
+
+  function setup(wire: boolean): { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.Camera; layer: ChunkedMeshLayer; lose(): void; restore(): void; off: () => void } {
+    (globalThis as unknown as Record<string, unknown>).WebGL2RenderingContext = FakeWebGL2RenderingContext;
+    const { gl } = makeFakeGl();
+    const ec = eventCanvas();
+    // three registers its own context listeners in its constructor, before ours: the order the renderer has.
+    const r = new THREE.WebGLRenderer({ canvas: ec.canvas, context: gl });
+    const scene = new THREE.Scene();
+    const layer = new ChunkedMeshLayer(scene, 'ground', new THREE.MeshBasicMaterial(), true, (d, o) => toGeometry(d, o));
+    layer.update(build.state.ground, null);
+    const off = wire ? refreshOnContextRestore(ec.canvas, () => [layer, null]) : () => {};
+    const cam = new THREE.OrthographicCamera(-width, width, height, -height, -1000, 1000);
+    cam.position.set(width / 2, 100, height / 2);
+    cam.lookAt(width / 2, 0, height / 2);
+    return { r, scene, cam, layer, lose: () => { ec.fire('webglcontextlost'); }, restore: () => { ec.fire('webglcontextrestored'); }, off };
+  }
+
+  it('premise: without the refresh, the first render after a restore throws on a released chunk (the regression the review found)', () => {
+    const s = setup(false);
+    s.r.render(s.scene, s.cam);
+    expect(rowsOf(s.layer).every((a) => isReleased(a))).toBe(true);
+    s.lose();
+    s.restore();
+    expect(() => s.r.render(s.scene, s.cam)).toThrow();
+  }, 120_000);
+
+  it('with the refresh, the chunks are cut again from the retained build: the render after a restore draws the same triangles and releases again', () => {
+    const s = setup(true);
+    s.r.info.reset();
+    s.r.render(s.scene, s.cam);
+    const tris = s.r.info.render.triangles;
+    expect(tris).toBeGreaterThan(100_000);
+    const before = new Set(s.layer.chunkMeshes.map((m) => m.geometry));
+    s.lose();
+    s.restore();
+    const after = s.layer.chunkMeshes.map((m) => m.geometry);
+    expect(after.length).toBe(before.size);
+    expect(after.every((g) => !before.has(g))).toBe(true);
+    expect(rowsOf(s.layer).every((a) => a.array !== null)).toBe(true);
+    s.r.info.reset();
+    expect(() => s.r.render(s.scene, s.cam)).not.toThrow();
+    expect(s.r.info.render.triangles).toBe(tris);
+    expect(rowsOf(s.layer).every((a) => isReleased(a))).toBe(true);
+  }, 120_000);
+
+  it('the listener comes off: a restore after `off` leaves the chunks alone, and a canvas with no listeners is tolerated', () => {
+    const s = setup(true);
+    s.r.render(s.scene, s.cam);
+    const before = s.layer.chunkMeshes.map((m) => m.geometry);
+    s.off();
+    s.restore();
+    expect(s.layer.chunkMeshes.map((m) => m.geometry)).toEqual(before);
+    expect(() => refreshOnContextRestore({}, () => [])()).not.toThrow();
+  }, 120_000);
+
+  it('the renderer wires it where it makes its WebGL renderer, and takes it off in dispose()', () => {
+    const src = readFileSync(new URL('./ThreeRenderer.ts', import.meta.url), 'utf8');
+    const make = src.slice(src.indexOf('private makeGlRenderer()'), src.indexOf('private async initNodeBackend'));
+    expect(make).toContain('refreshOnContextRestore(r.domElement, () => [this.groundLayer, this.scatterLayer])');
+    const dispose = src.slice(src.indexOf('  dispose(): void {\n    if (this.disposed) return;'));
+    expect(dispose.slice(0, 400)).toContain('this.unwatchContextRestore()');
+  });
+
+  it('a map left whole keeps its arrays through a restore, and refresh has nothing to cut', () => {
+    const parsed = parseMap((maps as Record<string, MapJson>).milh_flats);
+    const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
+    applyTerrain(parsed, sim);
+    const tones = rendererOptionsFor(parsed, { colorVision: 'default', quality: 'high' } as never, '/').terrainTones;
+    const small = composeTerrainFrom(null, sim, parsed.decor, parsed.elevation, () => true, tones, paletteColor, paletteColor('shadow.1'), null, false);
+    const layer = new ChunkedMeshLayer(new THREE.Scene(), 'ground', new THREE.MeshBasicMaterial(), true, (d, o) => toGeometry(d, o));
+    layer.update(small.state.ground, null);
+    expect(layer.refresh()).toBe(0);
+  }, 60_000);
+});
+
+function rowsOf(layer: ChunkedMeshLayer): THREE.BufferAttribute[] {
+  return layer.chunkMeshes.flatMap((m) => [...Object.values(m.geometry.attributes), m.geometry.index].filter((a): a is THREE.BufferAttribute => a instanceof THREE.BufferAttribute));
+}
