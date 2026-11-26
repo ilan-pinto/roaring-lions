@@ -141,7 +141,9 @@ describe('the ceilings: no owner grows a per-tile array unnoticed', () => {
   it.each(MAPS.filter((m) => m.endsWith('_l')))('%s (96x96): every named owner is inside its ceiling', (id) => {
     const r = read(id);
     for (const [owner, ceiling] of Object.entries(CEILING_BYTES_PER_TILE)) {
-      expect({ owner, bytesPerTile: Math.round((r.owners[owner] ?? 0) / r.tiles) }).toEqual({ owner, bytesPerTile: expect.any(Number) });
+      // An owner the census cannot find reads 0 and would pass any ceiling: a regex in OWNERS that stopped matching
+      // (a renamed field) must fail here, not move its bytes into "everything else".
+      expect(r.owners[owner] ?? 0, `${owner}: the census found no bytes`).toBeGreaterThan(0);
       expect((r.owners[owner] ?? 0) / r.tiles, owner).toBeLessThanOrEqual(ceiling);
     }
   }, 120_000);
@@ -150,7 +152,8 @@ describe('the ceilings: no owner grows a per-tile array unnoticed', () => {
     const r = read('milh_flats_l');
     for (const [owner, ceiling] of Object.entries(CEILING_BYTES_PER_TILE)) {
       const per = (r.owners[owner] ?? 0) / r.tiles;
-      if (per > 100) expect(ceiling / per, owner).toBeLessThan(1.1);
+      expect(per, `${owner}: the census found no bytes`).toBeGreaterThan(0);
+      expect(ceiling / per, owner).toBeLessThan(1.1);
     }
   }, 120_000);
 });

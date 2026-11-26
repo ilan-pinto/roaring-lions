@@ -21,8 +21,13 @@ the browser; this reads 5.12, 13.53 and 20.21 with the same inventory), and its 
 sits inside the 5.65 to 6.0 KiB GH-1816 measured (the browser also holds a few things a headless build does not
 build: the fog grids, a green map's grass field, the flow-field pool in play).
 
-It also holds ceilings per owner at 96x96, today's reading plus 2%, so a change that adds a per-tile array goes red
-and a cut lowers its own line in the commit that makes it.
+**It is not report-only.** It is an ordinary vitest file in the default `pnpm test`, and it FAILS CI by design: a ceiling
+per owner at 96x96 (today's reading plus 2%, each owner required to read above 0 so a regex that stopped matching cannot
+hide), a window of 4.5 to 6.5 KiB a tile on the total's slope, a 130 B a tile bound on what is not named, and a 40 B a
+tile bound on the sim's arrays. A change that adds a per-tile array goes red, and a cut lowers its own line in the
+commit that makes it. The ceilings are tight on purpose (2%), so a three.js bump or a layout change in a sim array can
+turn it red too: that is the instrument asking for a look, not a flake. The ceilings are measured on 96x96 only; the
+80x80 and the 48x48 are read for the table and the slope.
 
 ## Who owns the bytes (MiB of ArrayBuffer; B a tile is the 48x48 to 96x96 slope)
 
