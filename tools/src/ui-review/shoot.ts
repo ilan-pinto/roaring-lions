@@ -123,7 +123,7 @@ import { garageSeedScript } from './garage-seed';
 import { assertOutcomeStillPresent, OutcomeMomentDismissedError } from './outcome-guard';
 import { claimPort } from './port';
 import { musicOffInitScript } from './music-off';
-import { bootBattlefield } from './boot-battlefield';
+import { bootBattlefield, makeSkipState } from './boot-battlefield';
 import { DEV_SERVER_LOG, parseDiagFlag, startDiag, type Diag } from './shots-diag';
 import { carriesLocaleQuery, overflowReport, planLocales, withLocaleQuery, type LocalePass } from './shot-locales';
 import { LOCALES } from '../../../packages/app/src/i18n/locales';
@@ -271,10 +271,7 @@ async function overflows(page: Page): Promise<string[]> {
 }
 
 /** A state the walk could not take and goes on without (GH-1830): logged, and written into the --diag trace so its summary lists it. A skip is evidence of a slow boot, not a failure: the run's exit code does not change. */
-function skipState(name: string, reason: string): void {
-  console.log(`  ${name} skipped: ${reason}`);
-  DIAG?.skip(name, reason);
-}
+const skipState = makeSkipState(() => DIAG);
 
 /** True when the PNG was written; false when the screenshot failed (recorded in `SHOTS`). Callers that check the page AFTER the shot ask this first. */
 async function shot(page: Page, dir: string, name: string, opts: { fullPage?: boolean } = {}): Promise<boolean> {

@@ -11,11 +11,30 @@
 
 export interface BootPage {
   goto(url: string, options: { waitUntil: 'load' }): Promise<unknown>;
-  waitForFunction(fn: () => boolean, arg: null, options: { timeout: number }): Promise<unknown>;
+  evaluate(fn: (mark: string) => void, arg: string): Promise<unknown>;
+  waitForFunction(fn: (mark: string) => boolean, arg: string, options: { timeout: number }): Promise<unknown>;
+}
+
+/** The slice of `Diag` a skip needs. */
+export interface SkipSink {
+  skip(name: string, reason: string): void;
+}
+
+/**
+ * The walk's `skipState`: a skip is logged, and written into the --diag trace if one is recording. `getSink` is read at each skip, not
+ * once, because shoot.ts starts the recording after it defines this (a sink captured at creation would be null for the whole walk).
+ */
+export function makeSkipState(getSink: () => SkipSink | null, log: (line: string) => void = console.log): (name: string, reason: string) => void {
+  return (name, reason) => {
+    log(`  ${name} skipped: ${reason}`);
+    getSink()?.skip(name, reason);
+  };
 }
 
 /** How long `__lions` gets to appear, as 07c has always given it. */
 export const LIONS_WAIT_MS = 60000;
+
+let bootCount = 0;
 
 const oneLine = (err: unknown): string => String(err instanceof Error ? err.message : err).split('\n')[0].slice(0, 160);
 
@@ -30,6 +49,12 @@ export async function bootBattlefield(
   onSkip: (label: string, reason: string) => void,
   lionsWaitMs = LIONS_WAIT_MS
 ): Promise<boolean> {
+  // The page the walk is on when this starts may still be a battlefield with `__lions` defined (07c's, under 07d, 27 and 28). A goto that
+  // timed out before the new document committed would let that OLD `__lions` satisfy the wait, and the state would be photographed on the
+  // previous mission. So the old document is marked first and `__lions` only counts on a document that does not carry the mark: a new
+  // document starts with a fresh `window`. If the mark cannot be written (a blank or crashed page) there is no old battlefield to confuse.
+  const mark = `rl-boot-${bootCount++}`;
+  await page.evaluate((m) => { (window as unknown as { __rlBootMark?: string }).__rlBootMark = m; }, mark).catch(() => undefined);
   let loadProblem: string | null = null;
   try {
     await page.goto(url, { waitUntil: 'load' });
@@ -38,7 +63,14 @@ export async function bootBattlefield(
     console.log(`  ${label}: the page did not finish loading (${loadProblem}); waiting for __lions anyway`);
   }
   const reached = await page
-    .waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, { timeout: lionsWaitMs })
+    .waitForFunction(
+      (m) => {
+        const w = window as unknown as { __lions?: unknown; __rlBootMark?: string };
+        return w.__lions !== undefined && w.__rlBootMark !== m;
+      },
+      mark,
+      { timeout: lionsWaitMs }
+    )
     .then(() => true)
     .catch(() => false);
   if (!reached) {
