@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { isServerUp, stopDevServer } from '../golden-diff/browser';
 import { musicOffInitScript } from './music-off';
-import { portBusy } from './port';
+import { decidePort } from './port';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const TAG = 'warm-battlefield';
@@ -39,6 +39,9 @@ export const DEFAULT_PATH = '/free-play/beit_sahwan_outskirts';
 export const DEFAULT_TIMEOUT_S = 240;
 /** The lead's own dev server: never started, warmed or driven by a tool. */
 export const LEAD_PORT = 5177;
+/** The port's environment override (port.ts's rule: one no other harness uses), and its default. */
+export const PORT_ENV = 'WARM_BATTLEFIELD_PORT';
+export const DEFAULT_PORT = 5181;
 
 /** The flags, or a usage problem. Pure. */
 export function parseWarmArgs(argv: readonly string[]): WarmArgs | { problem: string } {
@@ -91,8 +94,10 @@ async function main(argv: string[]): Promise<void> {
     console.log(`[${TAG}] not run: ${args.problem}`);
     return;
   }
-  if (await portBusy(args.port)) {
-    console.log(`[${TAG}] not run: something already listens on :${args.port}, and this tool only drives a server it started`);
+  // port.ts's own door (decidePort: resolve the port, refuse a held one) without its exit, so this stays exit 0.
+  const claim = await decidePort(TAG, PORT_ENV, DEFAULT_PORT, argv, process.env, 'own');
+  if (!claim.ok) {
+    console.log(`[${TAG}] not run: ${claim.message}`);
     return;
   }
   const started = Date.now();
