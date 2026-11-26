@@ -240,6 +240,7 @@ import {
   type SupportAirPlan,
 } from './support-air';
 import { MuzzleFlashManager, MUZZLE_FLASH_DEFAULT_DURATION_MS } from './units/muzzle-flash';
+import { headingOf, muzzleWorld } from './units/muzzle-point';
 import {
   ExplosionBurstManager,
   EXPLOSION_BURST_CAPACITY,
@@ -2083,6 +2084,8 @@ export class ThreeRenderer implements Renderer {
    *  world position (`getWorldPosition`) does not allocate a `THREE.Vector3`
    *  per shot. */
   private readonly scratchMuzzleWorld = new THREE.Vector3();
+  /** GH-1820: the barrel's world heading at the fire frame, beside `scratchMuzzleWorld`. */
+  private readonly scratchMuzzleDir = new THREE.Vector3();
   /** Owns the pooled, modelled muzzle-flash mesh
    *  (`art/meshes/vfx/muzzle_flash.glb`) -- `units/muzzle-flash.ts`'s own
    *  top comment has the full account. Constructed eagerly (like
@@ -7414,7 +7417,7 @@ export class ThreeRenderer implements Renderer {
     // backend.
     const meshVehicle = this.vehicleMeshEntities.get(e.shooter);
     const meshTurretPivot = meshVehicle?.turretPivot ?? null;
-    const facingRad = meshTurretPivot
+    let facingRad = meshTurretPivot
       ? this.turretFacing[e.shooter] * Math.PI * 2
       : fx.toNumber(st.facing[e.shooter]) * Math.PI * 2;
     const firePts = this.meshUnitTemplates.get(type.id)?.[0]?.fire;
@@ -7442,10 +7445,23 @@ export class ThreeRenderer implements Renderer {
       // unit type whose mesh actually carries a `turret_pivot` node; that
       // guess remains the fallback for every billboard-turret and no-turret
       // type, unchanged.
-      meshTurretPivot.getWorldPosition(this.scratchMuzzleWorld);
-      mzX = this.scratchMuzzleWorld.x + Math.cos(facingRad) * MESH_TURRET_MUZZLE_TILES;
-      mzY = this.scratchMuzzleWorld.z + Math.sin(facingRad) * MESH_TURRET_MUZZLE_TILES;
-      mzZ = this.scratchMuzzleWorld.y;
+      const muzzleTip = meshVehicle?.muzzleTip ?? null;
+      if (muzzleTip !== null) {
+        // GH-1820: the barrel's own end, measured from the mesh (`units/muzzle-point.ts`), carried through the pivot's world
+        // matrix as it stands this frame: it follows the turret's yaw, the hull's yaw, pitch and roll and the kick. The flash,
+        // its flipbook, its light and the round all start here, and the heading is the barrel's, not the logged turret angle.
+        muzzleWorld(meshTurretPivot, muzzleTip, this.scratchMuzzleWorld, this.scratchMuzzleDir);
+        mzX = this.scratchMuzzleWorld.x;
+        mzY = this.scratchMuzzleWorld.z;
+        mzZ = this.scratchMuzzleWorld.y;
+        facingRad = headingOf(this.scratchMuzzleDir);
+      } else {
+        // No measurable turret geometry (a hand-built template): the old estimate, the pivot plus a flat extension.
+        meshTurretPivot.getWorldPosition(this.scratchMuzzleWorld);
+        mzX = this.scratchMuzzleWorld.x + Math.cos(facingRad) * MESH_TURRET_MUZZLE_TILES;
+        mzY = this.scratchMuzzleWorld.z + Math.sin(facingRad) * MESH_TURRET_MUZZLE_TILES;
+        mzZ = this.scratchMuzzleWorld.y;
+      }
     } else if (firePts?.muzzle) {
       // Unit polish (14 Oct): a crew-served weapon's real muzzle, measured on
       // its own mesh (`units/fire-points.ts`) -- the Kornet's tube mouth, the
@@ -7459,6 +7475,13 @@ export class ThreeRenderer implements Renderer {
       mzY = this.curY[e.shooter] + Math.sin(facingRad) * barrelLen;
       mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
     }
+    // GH-1820: how far above its kind's base lift the round leaves the muzzle, in lift pixels. `mzZ` is the muzzle's real world
+    // height; the round's own height is relative to the ground under it (the draw side samples ground at both ends every frame),
+    // so what is passed is the HEIGHT ABOVE GROUND, not an absolute Y, which keeps the terrace argument below intact. A muzzle on
+    // the ground (the fallback branch) gives 0 and the round is the object it always was.
+    const muzzleAboveGroundWu = mzZ - groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
+    const muzzleLiftOver = (kind: ShellKind): number =>
+      Math.max(0, muzzleAboveGroundWu / WORLD_Y_PER_LIFT_PIXEL - SHELL_PROFILES[kind].baseLiftPx);
     // Unit polish (14 Oct): the two crew-served teams' own hooks, which the
     // squad path above cannot give a team on one shared `prop` bone -- the
     // Kornet's backblast out of its tube's rear, and the mortar's baseplate
@@ -7519,7 +7542,7 @@ export class ThreeRenderer implements Renderer {
         // Machine-gun and rifle fire: a burst of short streaks, each its own
         // travelling round, staggered inside the weapon's own cooldown --
         // `units/shells.ts`'s `spawnBurst`. Never a full-span line.
-        const burst = spawnBurst(mzX, mzY, tx, ty, st.side[e.shooter], shellKind, e.shooter * 7919 + e.tick, e.willHit);
+        const burst = spawnBurst(mzX, mzY, tx, ty, st.side[e.shooter], shellKind, e.shooter * 7919 + e.tick, e.willHit, muzzleLiftOver(shellKind));
         for (const b of burst) {
           if (tagStrike) {
             b.shooter = e.shooter;
@@ -7529,7 +7552,7 @@ export class ThreeRenderer implements Renderer {
         }
         flightS = burst.length > 0 ? burst[0].duration : null;
       } else {
-        const shell = spawnShell(mzX, mzY, tx, ty, st.side[e.shooter], shellKind);
+        const shell = spawnShell(mzX, mzY, tx, ty, st.side[e.shooter], shellKind, muzzleLiftOver(shellKind));
         // GH-1197: the round's munition class and reach, carried to its landing. Absent for a weapon
         // with no reach, which lands exactly as before.
         const munition = weaponMunition(wp);
