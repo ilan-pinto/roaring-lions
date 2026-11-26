@@ -1445,6 +1445,36 @@ describe('advisor sockets (N4a task 7)', () => {
     expect(relays(ws0)).toHaveLength(1);
   });
 
+  it('an advisor hears neither chat nor quick chat from either seat, though both seats do and the frames and badge still reach it (GH-1822)', async () => {
+    const { room, ws0, ws1 } = await running({ mode: 'versus' });
+    await vi.advanceTimersByTimeAsync(3 * TICK_MS);
+    const adv0 = await advisorHello(room, 0, 'assist');
+    const adv1 = await advisorHello(room, 1, 'advise');
+    const frames0 = ofType(adv0, 'frame').length;
+    await say(room, ws1, { t: 'chat', text: 'seat 1 says hi' });
+    await vi.advanceTimersByTimeAsync(600);
+    await say(room, ws1, { t: 'quick', id: 'gg' });
+    await vi.advanceTimersByTimeAsync(600);
+    await say(room, ws0, { t: 'chat', text: 'seat 0 says hi' });
+    await vi.advanceTimersByTimeAsync(600);
+    await say(room, ws0, { t: 'quick', id: 'wp' });
+    // the seats heard the talk (control: the relay works) ...
+    for (const ws of [ws0, ws1]) {
+      expect(ofType(ws, 'chat').map((m) => m.text)).toEqual(['seat 1 says hi', 'seat 0 says hi']);
+      expect(ofType(ws, 'quick').map((m) => m.id)).toEqual(['gg', 'wp']);
+    }
+    // ... neither advisor heard any of it ...
+    for (const adv of [adv0, adv1]) {
+      expect(ofType(adv, 'chat')).toEqual([]);
+      expect(ofType(adv, 'quick')).toEqual([]);
+    }
+    // ... but both still hear the match: frames and the badge
+    expect(ofType(adv0, 'frame').length).toBeGreaterThan(frames0);
+    for (const adv of [adv0, adv1]) expect(last(adv)).toMatchObject({ t: 'frame' });
+    expect(ofType(adv0, 'advisors').at(-1)).toEqual({ t: 'advisors', present: ['assist', 'advise'] });
+    expect(ofType(adv1, 'advisors').at(-1)).toEqual({ t: 'advisors', present: ['assist', 'advise'] });
+  });
+
   it('an advisor relays at most one message per ADVISOR_MIN_GAP_MS; a quicker one is dropped, not queued', async () => {
     const { room, ws0 } = await running({ mode: 'versus' });
     const adv = await advisorHello(room, 0, 'advise');

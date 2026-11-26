@@ -605,14 +605,16 @@ export class MatchRoom {
       ...(this.meta?.mode === 'versus' && this.meta.fieldWorks === true ? { fieldWorks: true as const } : {}),
     };
   }
-  /** `'all'` reaches every seated socket, advisors included, each `lobby` naming
+  /** `'all'` reaches every seated socket, advisors included (chat and quick chat excepted), each `lobby` naming
    *  the socket's own seat; a seat-targeted message reaches that seat's own
    *  sockets and never its advisor. */
   private send(to: Seat | 'all', msg: ServerMsg): void {
     const seats: Seat[] = to === 'all' ? [0, 1] : [to];
     for (const seat of seats) {
       const text = JSON.stringify(msg.t === 'lobby' ? this.lobbyFor(msg, seat) : msg);
-      const targets = to === 'all' ? [...this.socketsFor(seat), ...this.advisorsFor(seat)] : this.socketsFor(seat);
+      // An advisor ticket is a bearer string, so its socket hears no chat and no quick chat either (GH-1822, F2 of the GH-559 review).
+      const talk = msg.t === 'chat' || msg.t === 'quick';
+      const targets = to === 'all' && !talk ? [...this.socketsFor(seat), ...this.advisorsFor(seat)] : this.socketsFor(seat);
       for (const ws of targets) { try { ws.send(text); } catch { /* closing */ } }
     }
     // A spectator hears the broadcast stream (frames, stalls, pauses, the end) and none of the seats' own
