@@ -808,6 +808,7 @@ def _figure(src, height, mat, spec):
     else:
         bones = standing_bones(prefix, joints, x, y)
     _place(parts, x, y)
+    info["parts"] = parts
     out = list(parts.values())
     death = _death_parts(src, height, prefix, x, y)
     death_bone = rig._death_root_bone(prefix, x, y)
@@ -942,6 +943,85 @@ def _seat_spike(part, seat, fx, fy, mat):
     return out
 
 
+# GH-1706 (lead approval 26 Nov 2026, placement A): at_spot's binoculars HUNG ON THE CHEST on a strap, barrels
+# down, on his spine bone -- the hands of a standing spotter hang, so optics at the eyes floated in front of his face
+# (they were one 0.24 x 0.16 x 0.12 m box, about 1.3x the width and 1.7x the height of real 7x50 field glasses,
+# untextured, so the runtime drew it on the palette's metal surface as a flat black slab in the garage). Real sizes:
+# two 8-sided barrels, radius 0.034 m, 0.16 m long, centres 0.11 m apart, joined by a 0.05 (y) x 0.04 (z) x 0.03 (x)
+# bridge at the eyepiece (top) end; the pair is about 0.18 wide, 0.07 deep, 0.16 tall. Coloured by the bake: every
+# loop takes the UV of a helmet texel (the median-luminance face of the helmet crown), so the parts join the textured
+# `uniform` primitive and the file ships no untextured mesh.
+BINO_DROP = 0.30       # barrel centre below the eye, m
+BINO_R = 0.034         # barrel radius, m (8-sided)
+BINO_LEN = 0.16        # barrel length, m, along z: barrels hang down
+BINO_SPACING = 0.11    # barrel centre to centre, m, across y
+BINO_BRIDGE = (0.03, 0.05, 0.04)   # x (depth), y (width), z (height), m
+BINO_GAP = 0.005       # barrel surface to chest surface, m
+HELMET_CROWN = 0.08    # the helmet crown: cranium faces within this of the cranium top, m
+HELMET_DARK_Q = 0.2    # the luminance quantile of the crown's olive texels the binoculars take (the darker olive)
+
+
+def _helmet_uv(cranium, mat):
+    """The UV of a helmet-crown face in the helmet's own olive (the approved colour source), read off the base-colour
+    image the material uses now (the figure+Spike atlas on at_team), with the RGB it samples there. Of the crown faces
+    whose texel is olive-hued (green at least red, above blue), the one at the `HELMET_DARK_Q` quantile of luminance.
+    Measured on this bake: the crown is a mid olive (quantiles 0.25-1 about 0.41-0.45 R, 0.51-0.56 G, 0.28-0.34 B,
+    sRGB-encoded) with ONE near-black mount texel (0.07) at quantile 0; that one put the glasses black on the black
+    plate carrier, where they vanished in the garage (26 Nov, Metal), so the darker end of the olive is taken instead."""
+    img = next(n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"
+               and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links))
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, img.channels)
+    cents, uvs = _face_uv_table(cranium)
+    top = cents[:, 2].max()
+    crown = np.where(cents[:, 2] >= top - HELMET_CROWN)[0]
+    if len(crown) == 0:
+        raise SystemExit("at_spot: no helmet crown faces to colour the binoculars from")
+    rgb = []
+    for i in crown:
+        u, v = uvs[i]
+        rgb.append(px[min(h - 1, max(0, int(v * h))), min(w - 1, max(0, int(u * w))), :3])
+    rgb = np.array(rgb)
+    olive = np.where((rgb[:, 1] >= rgb[:, 0]) & (rgb[:, 1] > rgb[:, 2]))[0]
+    if len(olive) == 0:
+        raise SystemExit("at_spot: no olive-hued helmet crown texel to colour the binoculars from")
+    lum = rgb[olive] @ np.array([0.2126, 0.7152, 0.0722])
+    order = olive[np.argsort(lum)]
+    k = int(order[int(HELMET_DARK_Q * (len(order) - 1))])
+    q = [tuple(round(float(c), 3) for c in rgb[order[int(f * (len(order) - 1))]]) for f in (0.0, 0.25, 0.5, 0.75, 1.0)]
+    log(f"at_spot: helmet crown olive texels {len(olive)} of {len(crown)}, sRGB-encoded at quantiles 0/.25/.5/.75/1 {q}")
+    return tuple(float(c) for c in uvs[crown[k]]), tuple(round(float(c), 3) for c in rgb[k]), len(olive)
+
+
+def _chest_binoculars(name, parts, x, y, eye_z, mat):
+    """at_spot's binoculars hung on his chest (GH-1706): two barrels and a bridge, standing against the measured
+    front of his torso at `eye_z - BINO_DROP`, every loop on one helmet texel."""
+    zc = eye_z - BINO_DROP
+    front = _band_max(parts, ("torso",), 0, zc - BINO_LEN / 2.0, zc + BINO_LEN / 2.0, 2, np.max)
+    if front is None:
+        raise SystemExit(f"{name}: no torso in the band z {zc - BINO_LEN / 2.0:.3f}..{zc + BINO_LEN / 2.0:.3f}")
+    bx = front + BINO_GAP + BINO_R
+    out = []
+    for k, side in enumerate((-1.0, 1.0)):
+        out.append(kit.prism(f"{name}_barrel{k}", BINO_R, BINO_R, BINO_LEN,
+                             (bx, y + side * BINO_SPACING / 2.0, zc - BINO_LEN / 2.0), sides=8, role="uniform"))
+    out.append(kit.box(f"{name}_bridge", BINO_BRIDGE, (bx, y, zc + BINO_LEN / 2.0 - BINO_BRIDGE[2] / 2.0), "uniform"))
+    uv, rgb, n = _helmet_uv(parts["cranium"], mat)
+    for ob in out:
+        me = ob.data
+        layer = me.uv_layers.new(name=parts["cranium"].data.uv_layers.active.name)
+        for loop in layer.data:
+            loop.uv = uv
+        me.materials.append(mat)
+    tris = sum(sum(len(p.vertices) - 2 for p in ob.data.polygons) for ob in out)
+    co = np.concatenate([_coords(ob) for ob in out])
+    log(f"{name}: hung on the chest, torso front x {front:.3f} at z {zc:.3f} (eye {eye_z:.3f} - {BINO_DROP}); "
+        f"x {co[:, 0].min():+.3f}..{co[:, 0].max():+.3f} y {co[:, 1].min():+.3f}..{co[:, 1].max():+.3f} "
+        f"z {co[:, 2].min():.3f}..{co[:, 2].max():.3f}; {tris} tris; helmet uv {tuple(round(c, 4) for c in uv)} "
+        f"rgb {rgb} (q{HELMET_DARK_Q} of {n} olive crown faces)")
+    return out
+
+
 def build_team(team_id):
     assert_script_owns(rig.TEAM_MESH_OWNER, team_id, "TEAM_MESH_OWNER", __file__, REPO)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -976,11 +1056,11 @@ def build_team(team_id):
                 tube += [kit.box(f"at_tube_{name}", size, (fx + c[0], fy + c[1], c[2]), "weapon")]
         else:
             tube = _seat_spike(spike, seat, fx, fy, mat)
+        spot_spec = next(s for s in figures if s["prefix"] == "at_spot")
         spot = infos["at_spot"]
-        binos = kit.binoculars("at_binos", (-0.32, 0.34, spot["eye_z"] - kit.POSTURE_EYE["standing"] * kit.FIGURE_H - 0.04),
-                               posture="standing")
+        binos = _chest_binoculars("at_binos", spot["parts"], spot_spec["x"], spot_spec["y"], spot["eye_z"], mat)
         forced.update({ob: "at_fire_forearm_R" for ob in tube})
-        forced.update({ob: "at_spot_head" for ob in binos})
+        forced.update({ob: "at_spot_spine" for ob in binos})
         parts += tube + binos
         log(f"at_team: tube axis ({fx + ax:.3f}, {fy + ay:.3f}, {az:.3f}) beside the standing gunner's head")
     elif team_id == "demo_squad":
@@ -1032,6 +1112,17 @@ def build_team(team_id):
     _prepare_texture(mat, cap=(2 * TEXTURE_PX, TEXTURE_PX) if spike is not None else (TEXTURE_PX, TEXTURE_PX))
     path = os.path.join(OUT_DIR, f"{team_id}.glb")
     export_glb_textured(arm_obj, path)
+    blend_out = os.environ.get("KDF_BLEND_OUT")
+    if blend_out:
+        # The scene this export was made from (armature, joined role meshes, every clip) as the .blend source of
+        # record, as import_meshy_crew_team.py's CREW_BLEND_OUT does. Saved AFTER the export: packing an image
+        # re-encodes it, and the GLB must not depend on whether a .blend was asked for.
+        for im in bpy.data.images:
+            if im.packed_file is None and im.size[0] and im.source in ("GENERATED", "FILE"):
+                im.pack()
+        os.makedirs(os.path.dirname(blend_out), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=blend_out, copy=True)
+        log(f"{team_id}: scene saved to {blend_out}")
     tris = {role: len(ob.data.polygons) for role, ob in merged.items()}
     log(f"{team_id}: wrote {path} ({os.path.getsize(path)} bytes), roles {sorted(merged)}, "
         f"{sum(tris.values())} tris {tris}, clips {[a.name for a in bpy.data.actions]}")

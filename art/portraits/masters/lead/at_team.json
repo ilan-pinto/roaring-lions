@@ -2,7 +2,7 @@
   "unit": "at_team",
   "variant": "lead",
   "source": "assets/meshes/at_team.glb",
-  "source_sha256": "61032ce9f315c947add09210fcfbb681c9101cf3aead1a4abdc94fb7076d5a3d",
+  "source_sha256": "bc872f96d5b89644319ba5c4659812fac6a320535ddafd43b9cc5329fe382738",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -18,7 +18,7 @@
   ],
   "materials": {
     "baked": 4,
-    "flat": 1
+    "flat": 0
   },
   "lead_figure": "at_fire"
 }
