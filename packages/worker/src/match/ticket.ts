@@ -9,7 +9,21 @@ import { ADVISOR_SCOPES, type AdvisorScope, type Seat } from '@lions/net';
  *  a seat, and the room treats the two differently (N4a). A `watch` ticket
  *  (GH-954 W1) is a spectator's: seat 0 and player `watch` by convention, no
  *  scope, and the room gives it no seat, no advisor slot and no voice. */
-export interface Ticket { matchId: string; seat: Seat; player: string; exp: number; role?: 'seat' | 'advisor' | 'watch'; scope?: AdvisorScope }
+export interface Ticket { matchId: string; seat: Seat; player: string; exp: number; role?: 'seat' | 'advisor' | 'watch'; scope?: AdvisorScope; inst?: string }
+
+/** GH-1797: the room INSTANCE a ticket was minted for. `matchId` is the room code (the sim, the snapshot header and
+ *  the client all name a match by it), and a code can be live in two namespaces at once while the split's rollback lever
+ *  is thrown, or be reminted after a purge inside a ticket's 6 hours. The instance id is random, minted by the Worker at
+ *  `/create`, kept in the room's meta, and signed into every ticket for that room; the room refuses a ticket whose id is
+ *  not its own. A room made before this field has none and takes only tickets with none (`''` equals `''`). */
+export const INST_BYTES = 16;
+export const isInst = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
+export function mintInst(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(INST_BYTES)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+/** Whether a verified ticket names THIS room: the code AND the instance. */
+export const ticketNamesRoom = (t: Pick<Ticket, 'matchId' | 'inst'>, room: { matchId: string; inst?: string | undefined }): boolean =>
+  t.matchId === room.matchId && (t.inst ?? '') === (room.inst ?? '');
 
 function b64url(bytes: Uint8Array): string {
   let bin = '';
@@ -52,7 +66,9 @@ export async function verifyTicket(secret: string, raw: string, now: number): Pr
   const v = t as Record<string, unknown>;
   if (typeof v.matchId !== 'string' || (v.seat !== 0 && v.seat !== 1) || typeof v.player !== 'string' || typeof v.exp !== 'number') return null;
   if (v.exp <= now) return null;
-  const base: Omit<Ticket, 'role' | 'scope'> = { matchId: v.matchId, seat: v.seat, player: v.player, exp: v.exp };
+  // A signed `inst` that is not a valid id cannot come from this Worker: refuse it rather than read it as absent.
+  if (v.inst !== undefined && !isInst(v.inst)) return null;
+  const base: Omit<Ticket, 'role' | 'scope'> = { matchId: v.matchId, seat: v.seat, player: v.player, exp: v.exp, ...(v.inst === undefined ? {} : { inst: v.inst }) };
   // Absent role is a seat (a ticket from before N4); a seat's stray scope is dropped.
   if (v.role === undefined || v.role === 'seat') return { ...base, role: 'seat' };
   // An advisor without a valid scope is nothing: never guessed at `advise`.

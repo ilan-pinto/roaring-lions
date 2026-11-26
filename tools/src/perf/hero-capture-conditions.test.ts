@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { parseSettings, SETTINGS_KEY } from '../../../packages/app/src/settings';
-import { conditionsLine, parseBurst, parseCaptureConditions, parseTod, videoSeed } from './hero-capture-conditions';
+import {
+  HERO_PIN_TICK,
+  conditionsLine,
+  parseBurst,
+  parseCaptureConditions,
+  parseTod,
+  pinLine,
+  pinTickScript,
+  videoSeed,
+  type PinResult,
+} from './hero-capture-conditions';
 
 const DEF = { viewport: { width: 1400, height: 900 } };
 
@@ -47,6 +57,63 @@ describe('videoSeed', () => {
     expect(seededQuality(seed(['--quality=medium']))).toBe('medium');
     expect(seededQuality(seed(['--quality=low']))).toBe('low');
     expect(seededQuality(seed(['--quality=high']))).toBe('high');
+  });
+});
+
+describe('pinTickScript (the absolute-tick pin for hero captures)', () => {
+  /** A counting stand-in for the page: a sim whose hash is a function of its tick, and a renderer that counts calls. */
+  function page(startTick: number) {
+    const calls = { tick: 0, snapshot: 0, onEvents: 0, frames: [] as number[] };
+    const sim = {
+      tickCount: startTick,
+      tick() {
+        calls.tick++;
+        sim.tickCount++;
+        return [];
+      },
+      hash: () => (sim.tickCount * 2654435761) | 0,
+    };
+    const renderer = {
+      smokeClockMs: 1234.5,
+      snapshot: () => calls.snapshot++,
+      onEvents: () => calls.onEvents++,
+      frame: (_a: number, dt: number) => calls.frames.push(dt),
+    };
+    return { window: { __lions: { sim, renderer } }, calls };
+  }
+  const run = (start: number, target: number) => {
+    const p = page(start);
+    const r = new Function('window', `return ${pinTickScript(target)}`)(p.window) as PinResult;
+    return { r, calls: p.calls };
+  };
+
+  it('ticks by hand to EXACTLY the target from any earlier tick, and the hash is read there', () => {
+    for (const start of [0, 129, 130, 2399]) {
+      const { r, calls } = run(start, 2400);
+      expect(r).toEqual({ ok: true, tick: 2400, hash: (2400 * 2654435761) >>> 0, ticked: 2400 - start, fxClockMs: 1234.5 });
+      expect([calls.tick, calls.snapshot, calls.onEvents]).toEqual([2400 - start, 2400 - start, 2400 - start]);
+      // One frame, at zero elapsed time: nothing presentation-side ages while pinning.
+      expect(calls.frames).toEqual([0]);
+    }
+  });
+
+  it('two runs that froze at different ticks reach the same tick and hash (the point of the pin)', () => {
+    expect(run(129, 2400).r).toEqual({ ...run(130, 2400).r, ticked: 2400 - 129 });
+  });
+
+  it('already AT the target: nothing is ticked; already PAST it: refused, nothing ticked, nothing presented', () => {
+    expect(run(2400, 2400).r).toMatchObject({ ok: true, tick: 2400, ticked: 0 });
+    const past = run(2401, 2400);
+    expect(past.r).toMatchObject({ ok: false, tick: 2401, ticked: 0 });
+    expect(past.calls).toEqual({ tick: 0, snapshot: 0, onEvents: 0, frames: [] });
+    expect(pinLine(past.r, 2400)).toMatch(/^REFUSED: .*tick 2401, past the pin at 2400/);
+  });
+
+  it('the pin is past every freeze tick measured (blast 4-5, the tracer staging before a first fire at 78-118)', () => {
+    expect(HERO_PIN_TICK).toBe(400);
+    expect(HERO_PIN_TICK).toBeGreaterThan(118);
+    expect(() => pinTickScript(-1)).toThrow(/non-negative integer/);
+    expect(() => pinTickScript(1.5)).toThrow(/non-negative integer/);
   });
 });
 

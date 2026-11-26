@@ -83,6 +83,73 @@ export function parseBurst(raw: string): number[] | null {
   return ms;
 }
 
+/**
+ * The absolute sim tick a hero capture stages its subjects at (C1-C4: `blast-captures.ts`'s hero subjects and
+ * `aa-tracer-capture.ts --burst`).
+ *
+ * WHY A PIN. Before the freeze the page runs its own frame loop, which ticks the sim on WALL time: the settle and the
+ * mesh warm-up end at whatever tick the machine reached. A subject staged there is staged at a different tick each
+ * run, and everything on the sim clock moves with it: the rain (`presentationSimMs`), foliage sway, a gun's reload,
+ * a shooter's first acquisition. Measured on the C1-C4 "before" set (2026-11-26, M5 Pro): the same C4 frame at tick
+ * 130 and 129, `jebel_matar`'s rain 3-12% of pixels apart at every rung, the C2 dawn DShK's first fire on tick 78 and
+ * 79. The sim is deterministic per tick, so hand-ticking (`sim.tick()` + `snapshot()` + `onEvents()`, `main.ts`'s
+ * `runTick` minus its audio and mission calls, with no frame presented) from wherever the loop stopped to THIS tick
+ * puts every run's world in the same state, which the returned `hash()` witnesses.
+ *
+ * 400 ticks is 20 s of sim time. Measured freeze ticks (2026-11-26, M5 Pro, Metal): `blast-captures.ts` freezes at
+ * tick 4-5 (its settle runs at 320x200 and steadies within ~100 ms), and the tracer stages before its first `fire`,
+ * which the C2 "before" set read at ticks 78-118. A page already past the pin is REFUSED, never staged late: rerun it.
+ * Not higher, because the pin is paid in hand ticks of the WHOLE sandbox with a snapshot each, ~110 ms a tick in the
+ * page: a first cut at 2400 cost ~4.5 minutes per subject before a single frame.
+ */
+export const HERO_PIN_TICK = 400;
+
+/** What `pinTickScript` returns. `ok` false: the sim was already past `tick` and nothing was ticked. */
+export interface PinResult {
+  readonly ok: boolean;
+  /** `sim.tickCount` afterwards (or the tick it was already at, when refused). */
+  readonly tick: number;
+  /** `sim.hash()` at that tick, as an unsigned 32-bit number: the same tick and hash in two runs is the same world. */
+  readonly hash: number;
+  /** How many ticks were driven by hand to reach it. */
+  readonly ticked: number;
+  /** The renderer's accumulated effects clock (`smokeClockMs`) at the pin. Recorded, not pinned: it is the sum of
+   *  every frame the page presented before the freeze, on wall time, and smoke and dust animate off its ABSOLUTE
+   *  value (`smoke-mesh.ts`, GH-144), so it is the named residual between two runs at the same tick and hash. */
+  readonly fxClockMs: number;
+}
+
+/**
+ * A page script (a string, for `page.evaluate`) that hand-ticks the frozen page's sim up to exactly `target` and
+ * reads the state hash there. Presents one zero-time frame at the end, which ages nothing. A string rather than a
+ * function because a tsx-compiled named helper does not exist in the page (`spawnSubjects`' note).
+ */
+export function pinTickScript(target: number): string {
+  if (!Number.isInteger(target) || target < 0) throw new Error(`pinTickScript: a non-negative integer tick, got ${target}`);
+  return `(() => {
+  const L = window.__lions;
+  const target = ${target};
+  if (L.sim.tickCount > target) return { ok: false, tick: L.sim.tickCount, hash: L.sim.hash() >>> 0, ticked: 0, fxClockMs: L.renderer.smokeClockMs };
+  let ticked = 0;
+  while (L.sim.tickCount < target) {
+    const events = L.sim.tick();
+    L.renderer.snapshot();
+    L.renderer.onEvents(events);
+    ticked++;
+  }
+  L.renderer.frame(1, 0);
+  return { ok: true, tick: L.sim.tickCount, hash: L.sim.hash() >>> 0, ticked, fxClockMs: L.renderer.smokeClockMs };
+})()`;
+}
+
+/** One line for the log and the sheet. */
+export function pinLine(r: PinResult, target: number): string {
+  return r.ok
+    ? `pinned at sim tick ${r.tick} (${r.ticked} hand tick(s) from the freeze), state hash ${r.hash.toString(16).padStart(8, '0')}, ` +
+      `FX clock ${r.fxClockMs.toFixed(1)} ms (wall-time frames before the freeze: recorded, not pinned)`
+    : `REFUSED: the page was already at tick ${r.tick}, past the pin at ${target} -- staging there would not be the same world as another run's`;
+}
+
 /** `--tod=` checked against the app's own four values; absent is null (no `&tod`, today's URL). */
 export function parseTod(raw: string): string | null {
   if (raw === '') return null;

@@ -28,6 +28,26 @@ rulings win over everything else, this skill included. The station playbooks are
 | Rulings and preferences | your own local notes | never committed |
 | What CI and the fleet did | the weekly report and CI-watch artifacts; `fleet.mjs` | report only |
 
+## Where the manager runs, and the flow rule
+
+- **A local session on the lead's Mac, not a cloud session** (the lead's move, 26 Nov). A cloud manager could not do the
+  role's two core acts: messaging another session was refused as an untrusted device, and its own scheduled check-ins
+  were refused, so briefs were pasted by hand and the hourly watch had nothing to run it. Locally it has the lead's
+  GitHub login, messaging to the cloud workers and the Mac stations, scheduling, and notes that outlive a session. It
+  works only while the Mac is awake, and shares it with the steward and the art station, so the one-browser and port
+  rules bind it too. A manager started anywhere else checks messaging and scheduling first, before it takes over.
+- **The factory flows** (the lead, 26 Nov: "limit the PRs waiting for me"). A PR into `dev` that is fully green, with
+  no blocking comment and no open ruling, is merged without waiting for the lead, by one of two mergers, and by no
+  one else:
+  - **the gatekeeper**, on the steward's `factory:approved`, for every path it may merge (step 6 below);
+  - **the steward, by hand**, for the paths the gatekeeper refuses. An **R7** PR under `.github/**` or
+    `tools/factory/**` is never the gatekeeper's: once it is fully green, has its `devops-engineer` review and has no
+    blocking comment or open ruling, the steward hand-merges it **without waiting for the lead's confirmation** (the
+    lead's ruling, 26 Nov).
+  **An author never merges or approves its own PR**, a worker, the manager and the steward included, and auto-merge
+  stays off. No agent reads this rule as leave to merge: it tells the two mergers above not to hold a ready PR for
+  the lead. The lead's queue holds only what "Always the lead's" lists below.
+
 ## The daily loop
 
 1. **Pace first.** Read the week's usage privately and run `node tools/factory/pace.mjs --used=<reading>` (PR
@@ -50,7 +70,7 @@ rulings win over everything else, this skill included. The station playbooks are
    `node tools/factory/reports.mjs` (PR 1770). All three report; none of them acts.
 6. **Get it merged.** The steward reviews the delta and labels `factory:approved` **only after CI has finished
    and is fully green**. The gatekeeper then merges it at that exact sha, or refuses, removes the label and says
-   why. It refuses, and a person merges by hand:
+   why. It refuses, and the steward (the RL steward, on the Mac) merges by hand, never the PR's author:
    - `.github/**` and `tools/factory/**`;
    - `HOLD FOR LEAD`, `NEXT RELEASE` or `PARKED` in the title, or a blocking label;
    - a bot author, a fork or a draft;
@@ -66,7 +86,8 @@ Acceptance: <the issue's criteria>
 Gates: pnpm factory:verify (gates by path, cheapest first); pnpm test:determinism for any sim change
 Rules: PR into dev using the template; every new check ships with a red-first falsification;
        GH-NNN refs, never a hash and digits; git commit -- <paths>, never git add -A; no deploys or secrets;
-       no links, ids or usage figures in anything public. Report the PR number and the gate output.
+       no links, ids or usage figures in anything public; never enable auto-merge and never merge your own
+       PR (the gatekeeper or the steward merges). Report the PR number and the gate output.
 ```
 
 ## Labels and risk classes
@@ -123,3 +144,7 @@ blocker.
 
 Merge into `main`, deploy, touch secrets or settings, label its own work approved, start parallel builders
 before the lead's switch-on, or write the plan page's link, a session id or a usage figure anywhere public.
+
+**Nobody enables auto-merge** (it is off for the repository, by the lead's ruling of 25 Nov: it waits only for
+required checks, so it merged PRs whose `visual` was red), **and nobody merges their own PR.** The gatekeeper merges
+what it may; the steward merges the rest by hand. Brief every worker with both.

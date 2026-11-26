@@ -1,0 +1,28 @@
+// Types for build.mjs, so tools/src/long_crest.test.ts typechecks.
+export declare const ID: string;
+export declare const NAME: string;
+export declare const SIZE: number;
+export declare const GROVE: string;
+export declare const STAGED: string;
+export declare const MAP_PATH: string;
+export declare const VERSUS_PATH: string;
+export declare const PLAIN: number;
+export declare const CREST: number;
+export declare const RISERS: number[];
+export declare const SADDLE: { half: number; gap: number; level: number; crossBelow: number };
+export declare const NOTCH_W: number[];
+export declare const BENCH_W: number[];
+export declare const GOAT_W: number[];
+export declare const LATERAL_SUM: number;
+export declare const SADDLE_YARDS: [number, number, boolean][];
+export declare const COURT_SHEDS: [number, number][];
+export declare const HAMLETS: [number, number, boolean][];
+export declare const FIELD_WALLS: [number, number][];
+export declare const RATES: Record<string, number>;
+export declare function tileMap(): { t: string[][]; el: number[][]; kerb: [number, number][]; before: string[] };
+export declare function kerbTiles(rows: string[][] | string[], seat: number[]): [number, number][];
+export declare function reachable(rows: string[][] | string[], seat: number[]): Uint8Array;
+export declare function wallPockets(rows: string[][] | string[], seat?: number[]): { pockets: number; walls: number };
+export declare function build(): { map: Record<string, unknown>; versus: Record<string, unknown> };
+export declare function outputs(dir?: string): [string, string][];
+export declare function serialise(doc: unknown): string;
