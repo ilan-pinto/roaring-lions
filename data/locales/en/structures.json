@@ -1,0 +1,170 @@
+{
+  "apartment": {
+    "name": "Apartment Block",
+    "src": {
+      "name": "84fab447"
+    }
+  },
+  "camp": {
+    "name": "Field Camp",
+    "src": {
+      "name": "f9a9fa36"
+    }
+  },
+  "clinic": {
+    "name": "Clinic",
+    "src": {
+      "name": "0a8df495"
+    }
+  },
+  "compound_gate": {
+    "name": "Compound Gate",
+    "src": {
+      "name": "6cdf5dd7"
+    }
+  },
+  "compound_gate_ns": {
+    "name": "Compound Gate",
+    "src": {
+      "name": "6cdf5dd7"
+    }
+  },
+  "concrete": {
+    "name": "Concrete Structure",
+    "src": {
+      "name": "b4087a7a"
+    }
+  },
+  "fence": {
+    "name": "Fence",
+    "src": {
+      "name": "96c0727e"
+    }
+  },
+  "hall": {
+    "name": "Civic Hall",
+    "src": {
+      "name": "8b1a2feb"
+    }
+  },
+  "hesco": {
+    "name": "HESCO Bastion",
+    "src": {
+      "name": "a7e7ee2a"
+    }
+  },
+  "house": {
+    "name": "House",
+    "src": {
+      "name": "2526c620"
+    }
+  },
+  "kdf_aid_post": {
+    "name": "Aid Post",
+    "src": {
+      "name": "1ea4d4a5"
+    }
+  },
+  "kdf_forward_camp": {
+    "name": "Forward Camp",
+    "src": {
+      "name": "5518cde1"
+    }
+  },
+  "kdf_intel_centre": {
+    "name": "Intel Centre",
+    "src": {
+      "name": "5bcdc6bf"
+    }
+  },
+  "kdf_medic_station": {
+    "name": "Medic Station",
+    "src": {
+      "name": "fa2ce878"
+    }
+  },
+  "kdf_outpost": {
+    "name": "Outpost",
+    "src": {
+      "name": "2af1a475"
+    }
+  },
+  "kdf_workshop": {
+    "name": "Workshop",
+    "src": {
+      "name": "c0086f23"
+    }
+  },
+  "militia_field_clinic": {
+    "name": "Field Clinic",
+    "src": {
+      "name": "631ea99f"
+    }
+  },
+  "militia_firing_position": {
+    "name": "Firing Position",
+    "src": {
+      "name": "c4648714"
+    }
+  },
+  "militia_observation_post": {
+    "name": "Observation Post",
+    "src": {
+      "name": "9ce07def"
+    }
+  },
+  "militia_weapons_workshop": {
+    "name": "Weapons Workshop",
+    "src": {
+      "name": "0e57ead0"
+    }
+  },
+  "pump_house": {
+    "name": "Pump House",
+    "src": {
+      "name": "335801f5"
+    }
+  },
+  "relay": {
+    "name": "Relay Hut",
+    "src": {
+      "name": "0bbcd68c"
+    }
+  },
+  "sandbag_post": {
+    "name": "Sandbag Post",
+    "src": {
+      "name": "f87b584f"
+    }
+  },
+  "sandbag_wall": {
+    "name": "Sandbag Wall",
+    "src": {
+      "name": "0f751832"
+    }
+  },
+  "shanty": {
+    "name": "Breeze-block Shed",
+    "src": {
+      "name": "07200c3e"
+    }
+  },
+  "t_wall": {
+    "name": "T-Wall",
+    "src": {
+      "name": "96b16445"
+    }
+  },
+  "wall": {
+    "name": "Compound Wall",
+    "src": {
+      "name": "2c959832"
+    }
+  },
+  "warehouse": {
+    "name": "Warehouse",
+    "src": {
+      "name": "2a625c25"
+    }
+  }
+}

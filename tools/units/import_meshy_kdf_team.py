@@ -808,6 +808,7 @@ def _figure(src, height, mat, spec):
     else:
         bones = standing_bones(prefix, joints, x, y)
     _place(parts, x, y)
+    info["parts"] = parts
     out = list(parts.values())
     death = _death_parts(src, height, prefix, x, y)
     death_bone = rig._death_root_bone(prefix, x, y)
@@ -942,6 +943,194 @@ def _seat_spike(part, seat, fx, fy, mat):
     return out
 
 
+# GH-1706 (lead approval 26 Nov 2026, placement A then option B): at_spot's binoculars HUNG ON THE CHEST on a neck
+# strap, barrels down and leaning 25 degrees with the top toward him, on his spine bone -- the hands of a standing
+# spotter hang, so optics at the eyes floated in front of his face (they were one 0.24 x 0.16 x 0.12 m box, about 1.3x
+# the width and 1.7x the height of real 7x50 field glasses, untextured, so the runtime drew it on the palette's metal
+# surface as a flat black slab in the garage). Real sizes: two 8-sided barrels, radius 0.034 m, 0.16 m long, centres
+# 0.11 m apart, their sides shaded smooth, joined by a 0.05 (y) x 0.04 (z) x 0.03 (x) bridge at the eyepiece (top)
+# end; the barrel centre 0.30 m below the eye. They REST on his body: slid back until their flat back face is 5 mm off
+# the most forward point of his surface inside their own width (ray-cast, BVH), which on this figure is the top of
+# the magazine-pouch row; a first build measured his widest point instead (a vertex 0.29 m to his side) and stood
+# them 3-12 cm off his chest. Two flat bands, 0.02 x 0.004 m, run from a lug on each barrel's outer side just under
+# its eyepiece to his collar at 1.45 m, 0.07 m either side of his centre line. Coloured by the bake: the glasses take
+# a helmet texel (the darker end of its olive, see `_helmet_uv`), the strap the median dark plate-carrier texel, so
+# everything joins the textured `uniform` primitive and the file ships no untextured mesh.
+#
+# The SHIPPED file was not built here: the Spike's Meshy remesh this importer needs is lost (Meshy no longer holds
+# task 01a10c61), so tools/src/meshes/binoculars-graft.ts grafted the same glasses onto the shipped GLB. These are
+# the same numbers, so a re-import, if the source ever comes back, builds the same thing.
+BINO_DROP = 0.30       # barrel centre below the eye, m
+BINO_R = 0.034         # barrel radius, m (8-sided)
+BINO_LEN = 0.16        # barrel length, m, along their axis: barrels hang down
+BINO_SPACING = 0.11    # barrel centre to centre, m, across y
+BINO_BRIDGE = (0.03, 0.05, 0.04)   # x (depth), y (width), z (height), m
+BINO_GAP = 0.005       # back face to body surface where they rest, m
+BINO_TILT_DEG = 25.0   # lean from vertical, top toward the chest
+BINO_HALF_WIDTH = BINO_SPACING / 2.0 + BINO_R
+STRAP_WIDTH = 0.02
+STRAP_THICK = 0.004
+COLLAR_HEIGHT = 1.45   # where each band meets the collar, m (absolute)
+COLLAR_OFF = 0.07      # ... this far either side of his centre line, m
+STRAP_LIFT = 0.001     # the band's back face off the collar surface, m
+LUG_DOWN = 0.012       # the lug: this far below the barrel's top, on its outer side, m
+STRAP_DARK_LUM = 0.12  # a plate-carrier texel is "black" below this luminance (sRGB-encoded)
+ATLAS_MARGIN_PX = 32   # a strap texel keeps this far from every edge of the figure's half of the atlas, px
+HELMET_CROWN = 0.08    # the helmet crown: cranium faces within this of the cranium top, m
+HELMET_DARK_Q = 0.2    # the luminance quantile of the crown's olive texels the binoculars take (the darker olive)
+
+
+def _helmet_uv(cranium, mat):
+    """The UV of a helmet-crown face in the helmet's own olive (the approved colour source), read off the base-colour
+    image the material uses now (the figure+Spike atlas on at_team), with the RGB it samples there. Of the crown faces
+    whose texel is olive-hued (green at least red, above blue), the one at the `HELMET_DARK_Q` quantile of luminance.
+    Measured on this bake: the crown is a mid olive (quantiles 0.25-1 about 0.41-0.45 R, 0.51-0.56 G, 0.28-0.34 B,
+    sRGB-encoded) with ONE near-black mount texel (0.07) at quantile 0; that one put the glasses black on the black
+    plate carrier, where they vanished in the garage (26 Nov, Metal), so the darker end of the olive is taken instead."""
+    img = next(n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"
+               and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links))
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, img.channels)
+    cents, uvs = _face_uv_table(cranium)
+    top = cents[:, 2].max()
+    crown = np.where(cents[:, 2] >= top - HELMET_CROWN)[0]
+    if len(crown) == 0:
+        raise SystemExit("at_spot: no helmet crown faces to colour the binoculars from")
+    rgb = []
+    for i in crown:
+        u, v = uvs[i]
+        rgb.append(px[min(h - 1, max(0, int(v * h))), min(w - 1, max(0, int(u * w))), :3])
+    rgb = np.array(rgb)
+    olive = np.where((rgb[:, 1] >= rgb[:, 0]) & (rgb[:, 1] > rgb[:, 2]))[0]
+    if len(olive) == 0:
+        raise SystemExit("at_spot: no olive-hued helmet crown texel to colour the binoculars from")
+    lum = rgb[olive] @ np.array([0.2126, 0.7152, 0.0722])
+    order = olive[np.argsort(lum)]
+    k = int(order[int(HELMET_DARK_Q * (len(order) - 1))])
+    q = [tuple(round(float(c), 3) for c in rgb[order[int(f * (len(order) - 1))]]) for f in (0.0, 0.25, 0.5, 0.75, 1.0)]
+    log(f"at_spot: helmet crown olive texels {len(olive)} of {len(crown)}, sRGB-encoded at quantiles 0/.25/.5/.75/1 {q}")
+    return tuple(float(c) for c in uvs[crown[k]]), tuple(round(float(c), 3) for c in rgb[k]), len(olive)
+
+
+def _dark_uv(torso, mat, front_of):
+    """The UV of the median dark plate-carrier face (luminance below `STRAP_DARK_LUM`) among the torso's faces in
+    front of x `front_of`, with its RGB: the strap's black."""
+    img = next(n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"
+               and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links))
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, img.channels)
+    cents, uvs = _face_uv_table(torso)
+    dark = []
+    for i in np.where(cents[:, 0] > front_of)[0]:
+        u, v = uvs[i]
+        rgb = px[min(h - 1, max(0, int(v * h))), min(w - 1, max(0, int(u * w))), :3]
+        lum = float(rgb @ np.array([0.2126, 0.7152, 0.0722]))
+        mu, mv = ATLAS_MARGIN_PX / w, ATLAS_MARGIN_PX / h
+        # The figure owns the LEFT half of the figure+Spike atlas; an edge texel bleeds in the other half at distant mips.
+        if lum < STRAP_DARK_LUM and mu <= u <= 0.5 - mu and mv <= v <= 1 - mv:
+            dark.append((lum, i, rgb))
+    if not dark:
+        raise SystemExit("at_spot: no dark plate-carrier texel for the strap")
+    dark.sort(key=lambda d: d[0])
+    _, i, rgb = dark[(len(dark) - 1) // 2]
+    return tuple(float(c) for c in uvs[i]), tuple(round(float(c), 3) for c in rgb), len(dark)
+
+
+def _band(name, a, b):
+    """A flat band STRAP_WIDTH x STRAP_THICK from `a` to `b`, its width across the figure (y)."""
+    a, b = Vector(a), Vector(b)
+    d = (b - a).normalized()
+    w = (Vector((0.0, 1.0, 0.0)) - d * d.y).normalized()
+    t = d.cross(w)
+    verts = [tuple(e + sw * STRAP_WIDTH / 2.0 * w + st * STRAP_THICK / 2.0 * t)
+             for e in (a, b) for sw, st in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    return kit._mesh(name, verts, faces, "uniform")
+
+
+def _chest_binoculars(name, parts, x, y, eye_z, mat):
+    """at_spot's binoculars hung on his chest on a neck strap (GH-1706; header above): returns the glasses' and the
+    strap's objects, every loop on one texel of the bake."""
+    from mathutils.bvhtree import BVHTree
+    zc = eye_z - BINO_DROP
+    tilt = math.radians(BINO_TILT_DEG)
+    verts, polys = [], []
+    for ob in parts.values():
+        base = len(verts)
+        verts += [tuple(v.co) for v in ob.data.vertices]
+        polys += [tuple(base + i for i in p.vertices) for p in ob.data.polygons]
+    bvh = BVHTree.FromPolygons(verts, polys)
+
+    def surface_x(py, pz):
+        hit = bvh.ray_cast(Vector((x + 2.0, py, pz)), Vector((-1.0, 0.0, 0.0)))
+        return hit[0].x if hit[0] is not None and hit[0].x > x else None
+
+    back = BINO_R * math.cos(math.pi / 8) / math.cos(tilt)
+    half = BINO_LEN / 2.0 * math.cos(tilt)
+    best = None
+    for kz in range(int(round((2 * half) / 0.005)) + 1):
+        pz = zc - half + kz * 0.005
+        for k in range(-2, 3):
+            sx = surface_x(y + k / 2.0 * (BINO_HALF_WIDTH - 0.005), pz)
+            if sx is None:
+                continue
+            need = sx + BINO_GAP + back + (pz - zc) * math.tan(tilt)
+            if best is None or need > best[0]:
+                best = (need, pz)
+    if best is None:
+        raise SystemExit(f"{name}: no body surface behind the glasses")
+    axis_x, contact = best
+    lean = Matrix.Translation((axis_x, 0.0, zc)) @ Matrix.Rotation(-tilt, 4, "Y") @ Matrix.Translation((0.0, 0.0, -zc))
+    glasses = []
+    for k, side in enumerate((-1.0, 1.0)):
+        ob = kit.prism(f"{name}_barrel{k}", BINO_R, BINO_R, BINO_LEN,
+                       (0.0, y + side * BINO_SPACING / 2.0, zc - BINO_LEN / 2.0), sides=8, role="uniform")
+        # Smooth sides, flat caps: the side quads smooth, the two rings of cap edges sharp.
+        for p in ob.data.polygons:
+            p.use_smooth = len(p.vertices) == 4
+        for e in ob.data.edges:
+            a, b = (ob.data.vertices[i].co for i in e.vertices)
+            e.use_edge_sharp = abs(a.z - b.z) < 1e-9
+        glasses.append(ob)
+    glasses.append(kit.box(f"{name}_bridge", BINO_BRIDGE, (0.0, y, zc + BINO_LEN / 2.0 - BINO_BRIDGE[2] / 2.0), "uniform"))
+    for ob in glasses:
+        _transform(ob, lean)
+    lugs = [lean @ Vector((0.0, y + side * (BINO_SPACING / 2.0 + BINO_R), zc + BINO_LEN / 2.0 - LUG_DOWN))
+            for side in (-1.0, 1.0)]
+    collars = []
+    for side in (-1.0, 1.0):
+        cx = surface_x(y + side * COLLAR_OFF, COLLAR_HEIGHT)
+        if cx is None:
+            raise SystemExit(f"{name}: no collar surface at z {COLLAR_HEIGHT}")
+        collars.append((cx + STRAP_THICK / 2.0 + STRAP_LIFT, y + side * COLLAR_OFF, COLLAR_HEIGHT))
+    strap = [_band(f"{name}_strap{k}", lugs[k], collars[k]) for k in range(2)]
+    for ob in glasses + strap:
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(ob.data)
+        bm.free()
+    uv, rgb, n = _helmet_uv(parts["cranium"], mat)
+    suv, srgb, sn = _dark_uv(parts["torso"], mat, x)
+    for obs, tex in ((glasses, uv), (strap, suv)):
+        for ob in obs:
+            me = ob.data
+            layer = me.uv_layers.new(name=parts["cranium"].data.uv_layers.active.name)
+            for loop in layer.data:
+                loop.uv = tex
+            me.materials.append(mat)
+    tris = sum(sum(len(p.vertices) - 2 for p in ob.data.polygons) for ob in glasses + strap)
+    co = np.concatenate([_coords(ob) for ob in glasses])
+    log(f"{name}: hung on the chest, leaning {BINO_TILT_DEG} deg, barrel axis x {axis_x:.3f} at z {zc:.3f} "
+        f"(eye {eye_z:.3f} - {BINO_DROP}), resting {BINO_GAP} m off the body at z {contact:.3f}; "
+        f"x {co[:, 0].min():+.3f}..{co[:, 0].max():+.3f} y {co[:, 1].min():+.3f}..{co[:, 1].max():+.3f} "
+        f"z {co[:, 2].min():.3f}..{co[:, 2].max():.3f}; {tris} tris; helmet uv {tuple(round(c, 4) for c in uv)} "
+        f"rgb {rgb} (q{HELMET_DARK_Q} of {n} olive crown faces); strap lugs "
+        f"{[tuple(round(c, 3) for c in l) for l in lugs]} -> collars {[tuple(round(c, 3) for c in c_) for c_ in collars]}, "
+        f"black uv {tuple(round(c, 4) for c in suv)} rgb {srgb} (median of {sn} dark carrier faces)")
+    return glasses + strap
+
+
 def build_team(team_id):
     assert_script_owns(rig.TEAM_MESH_OWNER, team_id, "TEAM_MESH_OWNER", __file__, REPO)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -976,11 +1165,11 @@ def build_team(team_id):
                 tube += [kit.box(f"at_tube_{name}", size, (fx + c[0], fy + c[1], c[2]), "weapon")]
         else:
             tube = _seat_spike(spike, seat, fx, fy, mat)
+        spot_spec = next(s for s in figures if s["prefix"] == "at_spot")
         spot = infos["at_spot"]
-        binos = kit.binoculars("at_binos", (-0.32, 0.34, spot["eye_z"] - kit.POSTURE_EYE["standing"] * kit.FIGURE_H - 0.04),
-                               posture="standing")
+        binos = _chest_binoculars("at_binos", spot["parts"], spot_spec["x"], spot_spec["y"], spot["eye_z"], mat)
         forced.update({ob: "at_fire_forearm_R" for ob in tube})
-        forced.update({ob: "at_spot_head" for ob in binos})
+        forced.update({ob: "at_spot_spine" for ob in binos})
         parts += tube + binos
         log(f"at_team: tube axis ({fx + ax:.3f}, {fy + ay:.3f}, {az:.3f}) beside the standing gunner's head")
     elif team_id == "demo_squad":
@@ -1032,6 +1221,17 @@ def build_team(team_id):
     _prepare_texture(mat, cap=(2 * TEXTURE_PX, TEXTURE_PX) if spike is not None else (TEXTURE_PX, TEXTURE_PX))
     path = os.path.join(OUT_DIR, f"{team_id}.glb")
     export_glb_textured(arm_obj, path)
+    blend_out = os.environ.get("KDF_BLEND_OUT")
+    if blend_out:
+        # The scene this export was made from (armature, joined role meshes, every clip) as the .blend source of
+        # record, as import_meshy_crew_team.py's CREW_BLEND_OUT does. Saved AFTER the export: packing an image
+        # re-encodes it, and the GLB must not depend on whether a .blend was asked for.
+        for im in bpy.data.images:
+            if im.packed_file is None and im.size[0] and im.source in ("GENERATED", "FILE"):
+                im.pack()
+        os.makedirs(os.path.dirname(blend_out), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=blend_out, copy=True)
+        log(f"{team_id}: scene saved to {blend_out}")
     tris = {role: len(ob.data.polygons) for role, ob in merged.items()}
     log(f"{team_id}: wrote {path} ({os.path.getsize(path)} bytes), roles {sorted(merged)}, "
         f"{sum(tris.values())} tris {tris}, clips {[a.name for a in bpy.data.actions]}")
