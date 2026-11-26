@@ -148,3 +148,54 @@ describe('the bless capture step, run for real with a stub pnpm (Q6)', () => {
     expect(keptRuns).toEqual([]);
   });
 });
+
+// GH-1780: bless run 45837419814 captured three identical sets and then died here, because the dispatched branch carried
+// baselines that differ from dev's and the capture sat in the work tree as modified tracked files, so a plain
+// `git checkout -B ... origin/dev` aborted. This runs the step's own script against a real local repository and remote.
+describe('the bless commit step, run for real against a local remote (GH-1780)', () => {
+  const git = spawnSync('git', ['--version']).status === 0;
+  const body = steps(WORKFLOW).find((s) => /^Commit the new baseline/.test(s.name))?.body ?? '';
+  const script = (body.split(/^ {8}run: \|\n/m)[1] ?? '').split('\n').map((l) => l.slice(10)).join('\n');
+
+  /** A dev whose baseline says "dev", a branch that carries "branch", and a capture that says "captured" over it. */
+  function commitStep(direct: boolean): { status: number | null; out: string; remoteFile: (ref: string) => string } {
+    let files: Record<string, string> = {};
+    const dir = mkdtempSync(join(tmpdir(), 'bless-commit-'));
+    const sh = (cwd: string, cmd: string) => spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8' });
+    try {
+      const id = 'user.name=t';
+      sh(dir, `git init -q --bare remote.git && git clone -q remote.git work 2>/dev/null; cd work && git -c ${id} -c user.email=t@t checkout -q -b dev && mkdir -p tools/golden-baselines/env && printf dev > tools/golden-baselines/env/a.png && git add . && git -c ${id} -c user.email=t@t commit -q -m dev && git push -q origin dev && git checkout -q -b feature && printf branch > tools/golden-baselines/env/a.png && git -c ${id} -c user.email=t@t commit -q -am branch`);
+      const work = join(dir, 'work');
+      writeFileSync(join(work, 'tools/golden-baselines/env/a.png'), 'captured');
+      writeFileSync(join(dir, 'stub.sh'), 'gh() { echo https://example.invalid/pull/1; }\nsource "$STUBDIR/script.sh"\n');
+      writeFileSync(join(dir, 'script.sh'), script);
+      const r = spawnSync('bash', [join(dir, 'stub.sh')], {
+        cwd: work,
+        env: { PATH: process.env.PATH, HOME: dir, STUBDIR: dir, REASON: 'r', SCENARIO: '', DIRECT: direct ? 'true' : 'false', GH_TOKEN: 'x', GITHUB_RUN_ID: '77', GITHUB_SHA: 'abcdef0123', GITHUB_STEP_SUMMARY: join(dir, 'summary.md'), GITHUB_SERVER_URL: 'https://example.invalid', GITHUB_REPOSITORY: 'o/r' },
+        encoding: 'utf8',
+      });
+      const read = (ref: string) => sh(join(dir, 'remote.git'), `git show ${ref}:tools/golden-baselines/env/a.png`).stdout;
+      files = { dev: read('dev'), 'visual-bless/77': read('visual-bless/77') };
+      return { status: r.status, out: r.stdout + r.stderr, remoteFile: (ref) => files[ref] ?? '' };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it.skipIf(!git)('extracts the step', () => {
+    expect(script).toContain('git checkout');
+  });
+  it.skipIf(!git)('the review-PR path lands the capture on visual-bless/<run> even when the dispatched ref carries other baselines', () => {
+    const r = commitStep(false);
+    expect(r.out).not.toContain('would be overwritten');
+    expect(r.status).toBe(0);
+    expect(r.remoteFile('visual-bless/77')).toBe('captured');
+    expect(r.remoteFile('dev')).toBe('dev');
+  });
+  it.skipIf(!git)('the direct path lands the capture on dev the same way', () => {
+    const r = commitStep(true);
+    expect(r.out).not.toContain('would be overwritten');
+    expect(r.status).toBe(0);
+    expect(r.remoteFile('dev')).toBe('captured');
+  });
+});

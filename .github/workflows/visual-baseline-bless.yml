@@ -243,12 +243,19 @@ jobs:
           at ${GITHUB_SHA}. Every future run of the visual gate is judged against
           exactly these pixels."
 
+          # `-f` on both checkouts (GH-1780): the capture sits in the work tree as
+          # MODIFIED TRACKED files whenever the dispatched ref's committed baseline
+          # differs from dev's (a branch that carries its own capture change), and
+          # a plain `git checkout` then aborts with "Your local changes ... would be
+          # overwritten", after three identical captures and before any commit. The
+          # capture is already parked in $STASH and is copied back over dev's files
+          # right after, so discarding the work tree here loses nothing.
           if [ "${DIRECT:-false}" = "true" ]; then
             # Retry: a push to dev races anything else landing between the
             # fetch and the push, and a lost baseline would be silent.
             for attempt in 1 2 3; do
               git fetch origin dev
-              git checkout -B dev origin/dev
+              git checkout -f -B dev origin/dev
               mkdir -p tools/golden-baselines
               cp -R "$STASH/." tools/golden-baselines/
               git add -- tools/golden-baselines
@@ -281,7 +288,7 @@ jobs:
           # Review-PR path. The branch name is unique per run, so no retry loop.
           BRANCH="visual-bless/${GITHUB_RUN_ID}"
           git fetch origin dev
-          git checkout -B "$BRANCH" origin/dev
+          git checkout -f -B "$BRANCH" origin/dev
           mkdir -p tools/golden-baselines
           cp -R "$STASH/." tools/golden-baselines/
           git add -- tools/golden-baselines
