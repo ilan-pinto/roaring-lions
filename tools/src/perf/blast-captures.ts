@@ -138,6 +138,10 @@ export function sampleLadder(windowMs: number, everyMs: number): number[] {
 /** The ten-second ladder every subject is photographed on. 51 rungs. */
 export const SAMPLE_MS: readonly number[] = sampleLadder(SAMPLE_WINDOW_MS, SAMPLE_EVERY_MS);
 
+/** `mbt_lavi`'s ladder: `SAMPLE_MS` with one more rung, 100 ms, where its `bloom` toggle is read (GH-1785). Every other
+ *  rung, and so every other layer's toggle rung, is today's. */
+export const LAVI_LADDER_MS: readonly number[] = [0, 100, ...SAMPLE_MS.slice(1)];
+
 /**
  * `collapse` (polish VR-22) levels a BUILDING through `Sim.debugDestroyStructure`
  * and starts its ladder on the tick that drains the `structureDestroyed`
@@ -453,10 +457,18 @@ export const BLOOM_COOLED_CEILING: LayerCeiling = {
 export const BLAST_SUBJECTS: readonly BlastSubject[] = [
   {
     id: 'mbt_lavi',
+    typeId: 'mbt_lavi',
     mode: 'kill',
     x: 6,
     y: 3,
-    why: 'the roster\'s largest vehicle -- the biggest silhouette a blast has to cover',
+    ladderMs: LAVI_LADDER_MS,
+    toggleAtMs: { bloom: 100 },
+    why:
+      "the roster's largest vehicle -- the biggest silhouette a blast has to cover. Its `bloom` is read at 100 ms, not " +
+      "the layer's 200, because the Lavi's bloom core ends before 200 ms, as measured (GH-1785): three runs pinned to one " +
+      'sim tick (`--pin`, M5 Pro Metal, 26 Nov) read 1138, 1360 and 1076 px at the 200 ms rung (FX age about 135 ms), under ' +
+      'the 1770 floor every time, and 62235 px / 23.8798 at 100 ms (FX age 35.3 ms) on all three. Unpinned it flipped ' +
+      'between 1049 and 46083 px: two staged ticks, two scenes. The floor is unchanged',
   },
   {
     id: 'apc_eitan',
