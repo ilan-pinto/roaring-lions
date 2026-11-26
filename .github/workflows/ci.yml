@@ -245,8 +245,10 @@ jobs:
 
   gates-audio:
     runs-on: ubuntu-latest
-    # slowest ~6 min (setup 3.5, ffmpeg 0.5, validate:audio 1.2, Playwright + audio:mix 0.6); floor 8, ~2x
-    timeout-minutes: 12
+    # A healthy run is ~6 min (setup 3.5, ffmpeg 0.5, validate:audio 1.2, Playwright + audio:mix 0.6). The slowest seen is a slow
+    # Ubuntu mirror (26 Nov, PR 1815): ffmpeg alone took 9 min and the job hit its old 12 and was cancelled, which turned `gates`
+    # red and stopped every merge. Measured floor 14 (job-timeouts.test.ts); 20 is the hang guard over it.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -264,8 +266,20 @@ jobs:
       # loudness as heard and seam, and re-measures the theme's true peak --
       # all through ffmpeg/ffprobe, which ubuntu-latest does not ship. Without
       # this step every one of those checks is a named skip on CI.
+      # Bounded and retried (26 Nov: a slow mirror made this step 9 min and cancelled the job). apt retries a failed fetch itself
+      # (Acquire::Retries) and gives up on a stalled one (http Timeout); a failed try is retried once after repairing any
+      # half-configured package. `-q`, not `-qq`, so the "Fetched N MB in T s" line says whether a slow run was the mirror.
       - name: Install ffmpeg (audio gate)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        timeout-minutes: 11
+        run: |
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30"
+          for i in 1 2; do
+            sudo apt-get update -q $APT_OPTS && sudo apt-get install -y -q --no-install-recommends $APT_OPTS ffmpeg && exit 0
+            echo "ffmpeg install failed (try $i of 2); repairing and retrying in 15 s"
+            sudo dpkg --configure -a || true
+            sleep 15
+          done
+          exit 1
       - run: pnpm validate:audio
       # AU-4's rendered mix check (tools/src/audio/mix-check.ts): scripted
       # scenes through the shipped mixer in a headless Chromium's
@@ -414,10 +428,20 @@ jobs:
   # can all change what is on screen without touching packages/render, and a
   # path list that has to enumerate them is a list that goes stale silently --
   # the SPRITE_MAP failure mode this repo already knows.
-  visual:
+  # The visual gate, split (25 Nov): one 63-min job (run 45558010457: golden-baseline 19.2, ui:routes 21.5, ui:shots 19,
+  # net:engines 1.5, setup ~1.5) is now parallel slices behind the `visual` aggregate below. Each scene shard captures its
+  # group of tools/ci/visual-shards.json under the SAME job definition (one matrix: same runner image, Playwright, port,
+  # viewport and freeze), and diffs it against the same committed baseline. The bless workflow is untouched: it still
+  # captures every scenario, three runs byte-identical.
+  visual-scenes:
     runs-on: ubuntu-latest
-    # last 20 runs 40-93 min (median 56); 1.5x the slowest
-    timeout-minutes: 140
+    # golden-baseline 19.2 / 2 shards ~9.6 + gate start-up and screens ~1 + setup ~1.5 on run 45558010457; at the slowest healthy
+    # run's scale (93/63) ~17; floor 22 (job-timeouts.test.ts)
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -444,12 +468,12 @@ jobs:
       # Three engines, not one: `net:engines` below boots the battlefield in
       # Firefox and WebKit too. The cache key changed with the set, so a cache
       # holding Chromium alone is never restored over a three-engine install.
-      - name: Install Playwright Chromium, Firefox and WebKit
+      - name: Install Playwright Chromium
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |
           for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium firefox webkit && exit 0
+            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
             sleep 30
           done
@@ -490,10 +514,18 @@ jobs:
       # it was doing nothing and you did not see it" is the same failure as the
       # gate not telling you.
       - name: three-vs-three against the committed baseline
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
         run: |
+          # The group first, on its own: an empty --scenario would run EVERY scenario, so a bad shard plan stops here.
+          group=$(node tools/ci/visual-aggregate.mjs group --shard="$SHARD" --total="$TOTAL") || exit 2
+          echo "shard $SHARD/$TOTAL: $group"
+          mkdir -p visual-records
           set +e
-          pnpm golden-baseline -- --port=5175 --out-dir=visual-baseline-output
-          code=$?
+          pnpm golden-baseline -- --port=5175 --out-dir=visual-baseline-output --scenario="$group" 2>&1 | tee golden-baseline.log
+          code=${PIPESTATUS[0]}
+          node tools/ci/visual-aggregate.mjs record --log=golden-baseline.log --exit="$code" --shard="$SHARD" --total="$TOTAL" --out="visual-records/shard-$SHARD-of-$TOTAL.json"
           if [ "$code" = "3" ]; then
             echo "::warning title=No visual baseline for this runner::This gate compared NOTHING. Run the visual-baseline-bless workflow to create a baseline for this runner."
             {
@@ -512,6 +544,76 @@ jobs:
             exit 0
           fi
           exit $code
+      - name: Upload the shard record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-record-${{ matrix.shard }}
+          path: visual-records
+          if-no-files-found: ignore
+          retention-days: 3
+      # Uploaded on failure AND on success: the diff image is what a triager
+      # actually needs, and `combat` is captured but never gated, so its frame
+      # is only ever reachable here.
+      #
+      # It does not VOTE, and since 2026-09-24 it cannot fail the job: the
+      # repository went private and its artifact storage quota filled, so the
+      # upload failed on all four merges that day while the golden gate and
+      # the route walk above had both passed -- and a red `visual` skipped the
+      # `version` job, so no release was cut. The two steps above are the
+      # checks; this one is a convenience. Kept three days, not fourteen, to
+      # stay inside the private-repository quota: a triager reads a failed
+      # run's diff the day it fails.
+      - name: Upload captures and diffs
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-baseline-output-${{ matrix.shard }}
+          path: visual-baseline-output
+          if-no-files-found: ignore
+          retention-days: 3
+
+  visual-engines:
+    runs-on: ubuntu-latest
+    # measured 8.6 on its first run (45665337206; the one-job estimate was ~5); floor 12 (job-timeouts.test.ts)
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # Three engines, not one: `net:engines` below boots the battlefield in
+      # Firefox and WebKit too. The cache key changed with the set, so a cache
+      # holding Chromium alone is never restored over a three-engine install.
+      - name: Install Playwright Chromium, Firefox and WebKit
+        # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
+        # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        run: |
+          for i in 1 2 3; do
+            pnpm --filter @lions/tools exec playwright install --with-deps chromium firefox webkit && exit 0
+            echo "playwright install failed (try $i of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
       # Network design §12: Chromium, Firefox and WebKit boot one sandbox, get
       # one order script at the same ticks, and must report one
       # `__lions.sim.hash()` at tick 600 -- the first determinism reading that
@@ -538,13 +640,53 @@ jobs:
       # `--require` turns an engine that stops booting into a named red, not a
       # quiet warning. (xvfb-run comes with the `--with-deps` install above.)
       #
-      # Runs after a failed golden gate too (a red picture must not hide the
-      # cross-engine reading); not on cancel. The timeout is a hang guard: the
+      # Its own job since the 25 Nov split, so a red picture cannot hide the
+      # cross-engine reading. The timeout is a hang guard: the
       # tool's own per-engine guards should fire first, naming the engine.
       - name: three engines, one hash (network design §12)
-        if: ${{ success() || failure() }}
         timeout-minutes: 15
         run: xvfb-run -a pnpm net:engines -- --port=5183 --firefox-headed --require=chromium,firefox,webkit
+
+  visual-routes:
+    runs-on: ubuntu-latest
+    # ui:routes 21.5 + setup ~1.5: ~23, the visual critical path; at 93/63 ~34; floor 43
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # Three engines, not one: `net:engines` below boots the battlefield in
+      # Firefox and WebKit too. The cache key changed with the set, so a cache
+      # holding Chromium alone is never restored over a three-engine install.
+      - name: Install Playwright Chromium
+        # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
+        # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        run: |
+          for i in 1 2 3; do
+            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            echo "playwright install failed (try $i of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
       # I9 (final review). The branch's headline claim -- a battlefield can be
       # LEFT cleanly, in one JS realm, with no page reload -- is proved by
       # exactly one instrument, and until this it ran only when somebody
@@ -586,8 +728,60 @@ jobs:
       # Runs even when a step above failed (a red three-engine check above
       # must not hide whether the realm walk still passes); not on cancel.
       - name: one realm, no reload -- the router's own walk
-        if: ${{ success() || failure() }}
         run: pnpm ui:routes
+
+  # REPORT ONLY: every step is continue-on-error, and `visual` does not wait for this job.
+  visual-shots:
+    # REPORT-ONLY JOB, so EVERY step is `continue-on-error` (setup included), never the job: a job-level `continue-on-error` can still
+    # leave this job's check run `failure` in the Checks API, and the gatekeeper reads check runs and needs every one green. An install or
+    # checkout flake here would otherwise block every PR. tools/src/ci/report-only-steps.test.ts pins it.
+    runs-on: ubuntu-latest
+    # ui:shots 19 + the locale pass + index and uploads ~1 + setup ~1.5: ~22; at 93/63 ~31; floor 39
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        continue-on-error: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        continue-on-error: true
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        continue-on-error: true
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        continue-on-error: true
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # Three engines, not one: `net:engines` below boots the battlefield in
+      # Firefox and WebKit too. The cache key changed with the set, so a cache
+      # holding Chromium alone is never restored over a three-engine install.
+      - name: Install Playwright Chromium
+        # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
+        # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          for i in 1 2 3; do
+            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            echo "playwright install failed (try $i of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
       # GH-1409: every shell screen at 1400x900, as a build artifact, so the pictures a reviewer reads are from THIS commit and not from
       # October. ONE resolution on CI: measured on SwiftShader, a single resolution's walk takes about 15 minutes (13:27 to 13:42 on the
       # first run that got through the menu), so the tool's three resolutions would need about 45 and could not fit `timeout-minutes: 25`.
@@ -609,27 +803,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 25
         run: pnpm ui:shots -- --lang=all --port=5176 --res=1400x900 --out=ui-shots-output/locales
-      # Uploaded on failure AND on success: the diff image is what a triager
-      # actually needs, and `combat` is captured but never gated, so its frame
-      # is only ever reachable here.
-      #
-      # It does not VOTE, and since 2026-09-24 it cannot fail the job: the
-      # repository went private and its artifact storage quota filled, so the
-      # upload failed on all four merges that day while the golden gate and
-      # the route walk above had both passed -- and a red `visual` skipped the
-      # `version` job, so no release was cut. The two steps above are the
-      # checks; this one is a convenience. Kept three days, not fourteen, to
-      # stay inside the private-repository quota: a triager reads a failed
-      # run's diff the day it fails.
-      - name: Upload captures and diffs
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: visual-baseline-output
-          path: visual-baseline-output
-          if-no-files-found: ignore
-          retention-days: 3
       # GH-1409 (b): the contact sheet. `tools/ci/ui-shots-index.mjs` writes ONE page (thumbnails embedded, each linking to its full-size PNG by relative
       # path) into the capture directory, so the `ui-shots` zip is browsable once unzipped, and prints a count table into this run's summary. The copy
       # uploaded below with `archive: false` is a single file GitHub opens in the browser straight from the run page, with no download; its full-size
@@ -663,6 +836,31 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
           compression-level: 0
+
+  # The check the gatekeeper requires BY NAME (REQUIRED_RUNS): do not rename it. It fails unless every slice succeeded
+  # and every scene shard ran exactly its group and compared at least one scenario (tools/ci/visual-aggregate.mjs,
+  # tested by tools/src/ci/visual-aggregate.test.ts, whose pin also holds this `needs` list).
+  visual:
+    needs: [visual-scenes, visual-engines, visual-routes]
+    if: always()
+    runs-on: ubuntu-latest
+    # under 1 min of work; floor 2, 2.5x
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ci
+      # continue-on-error: with no artifact (every shard died early) the aggregate itself must say so, red.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: visual-record-*
+          merge-multiple: true
+          path: visual-records
+      - name: Aggregate
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node tools/ci/visual-aggregate.mjs check --records-dir=visual-records
 
   # GH-943 WebGPU-primary migration, P0: the node backends' capture arms. They gate on FRAME CONTENT and nothing else (the lead, 7 Nov).
   #

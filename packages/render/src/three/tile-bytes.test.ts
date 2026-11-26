@@ -168,6 +168,10 @@ describe('the ceilings: no owner grows a per-tile array unnoticed', () => {
   it.each(MAPS.filter((m) => m.endsWith('_l')))('%s (96x96): every named owner is inside its ceiling', (id) => {
     const r = read(id);
     for (const [owner, ceiling] of Object.entries(CEILING_BYTES_PER_TILE)) {
+      // An owner the census cannot find reads 0 and would pass any ceiling: a regex in OWNERS that stopped matching
+      // (a renamed field) must fail here, not move its bytes into "everything else". Read AS BUILT, where every owner
+      // holds bytes (after the upload the chunk lines are legitimately 0).
+      expect(r.owners[owner] ?? 0, `${owner}: the census found no bytes`).toBeGreaterThan(0);
       expect((r.uploaded.owners[owner] ?? 0) / r.tiles, owner).toBeLessThanOrEqual(ceiling);
     }
   }, 120_000);
@@ -176,7 +180,10 @@ describe('the ceilings: no owner grows a per-tile array unnoticed', () => {
     const r = read('milh_flats_l');
     for (const [owner, ceiling] of Object.entries(CEILING_BYTES_PER_TILE)) {
       const per = (r.uploaded.owners[owner] ?? 0) / r.tiles;
-      if (per > 100) expect(ceiling / per, owner).toBeLessThan(1.1);
+      // The two chunk lines are released after the upload: their ceiling is exactly 0 and their reading is exactly 0.
+      if (ceiling === 0) { expect(per, owner).toBe(0); continue; }
+      expect(per, `${owner}: the census found no bytes`).toBeGreaterThan(0);
+      expect(ceiling / per, owner).toBeLessThan(1.1);
     }
   }, 120_000);
 });
