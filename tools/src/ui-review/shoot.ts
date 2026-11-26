@@ -1252,7 +1252,8 @@ try {
     // report, which absorbed the old end panel -- so `16-end-defeat` and
     // `17-debrief` are one screen now. The name `17-debrief` is kept for the
     // shot-to-shot comparisons the audit reads; `16-end-defeat` is gone.
-    await page.waitForSelector('.rl-aar', { timeout: 15000 });
+    // 20 s, not 15 (GH-1830): the sibling of the defeat wait above, on the same live mission page under SwiftShader.
+    await page.waitForSelector('.rl-aar', { timeout: 20000 });
     await shot(page, dir, '17-debrief');
 
     await ctx.close();
