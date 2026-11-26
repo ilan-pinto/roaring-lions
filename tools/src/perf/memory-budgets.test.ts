@@ -89,6 +89,18 @@ describe('the after-leave JS ceiling (lead ruling 10 Nov, GH-746)', () => {
   });
 });
 
+describe('the shipped CI mission JS ceiling (GH-1739 R7: 160 -> 154)', () => {
+  const ci = MEMORY_BUDGETS['linux-x64-swiftshader'];
+  const missionJs = (js: number): boolean | undefined =>
+    judge(walk({ mission: { js } }), ci).find((v) => /^mission a: JS heap/.test(v.detail))?.ok;
+  it('passes the worst post-trim dev reading and fails the pre-trim one', () => {
+    // literals: umm_zeitoun_4 138.2 MiB (run 45789675144, after PR 1794) and 154.5 (PR 1684's run, 22 Nov)
+    expect(missionJs(138.2)).toBe(true);
+    expect(missionJs(154.5)).toBe(false);
+    expect(missionJs(154)).toBe(true);
+  });
+});
+
 describe('envKeyFor', () => {
   it('keys on the rasteriser the browser reported', () => {
     expect(envKeyFor('linux', 'x64', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)')).toBe(
