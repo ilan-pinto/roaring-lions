@@ -30,7 +30,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { conditionsLine, parseBurst, parseCaptureConditions, parseTod, videoSeed } from './hero-capture-conditions';
+import {
+  HERO_PIN_TICK,
+  conditionsLine,
+  parseBurst,
+  parseCaptureConditions,
+  parseTod,
+  pinLine,
+  pinTickScript,
+  videoSeed,
+  type PinResult,
+} from './hero-capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 
@@ -94,6 +104,7 @@ interface LionsWindow {
       state: { alive: Int8Array | Uint8Array };
       spawn(typeIdx: number, side: number, x: number, y: number): number;
       tick(): SimEvent[];
+      hash(): number;
       removeFromPlay(id: number): void;
     };
     step(n: number): void;
@@ -181,6 +192,10 @@ async function main(): Promise<void> {
           spawned.push(L.sim.spawn(ti, k % 2, (4 + 2 * k++) * fixed, 3 * fixed));
         }
         L.step(20);
+        // Off the field after EXACTLY those 20 ticks, not after the wall-time wait below: a body whose life is a fixed
+        // number of ticks leaves the same state behind in every run, which the --burst pin's hash then witnesses.
+        // Its type's load was started by the app's 1 Hz roster check inside `step`, and carries on without it.
+        for (const id of spawned) if (L.sim.state.alive[id] === 1) L.sim.removeFromPlay(id);
         const t0 = performance.now();
         let missing: string[] = ids.slice();
         while (performance.now() - t0 < 60000) {
@@ -190,7 +205,6 @@ async function main(): Promise<void> {
           await new Promise((r) => setTimeout(r, 250));
         }
         const failed = [...(L.renderer.failedMeshTypes?.() ?? [])];
-        for (const id of spawned) if (L.sim.state.alive[id] === 1) L.sim.removeFromPlay(id);
         L.renderer.frame(1, 0);
         return { missing, failed, ms: Math.round(performance.now() - t0) };
       },
@@ -208,6 +222,15 @@ async function main(): Promise<void> {
       },
       [vp.width, vp.height] as const
     );
+
+    // C2 (`--burst`): stage at an absolute tick, so two runs stage the same world (`HERO_PIN_TICK`). The page's own
+    // loop ticked on wall time through the settle and the warm-up: the "before" set's dawn DShK first fired on tick
+    // 78 in one run and 79 in the other. Without --burst, today's staging, unpinned.
+    if (burst !== null) {
+      const pin = (await page.evaluate(pinTickScript(HERO_PIN_TICK))) as PinResult;
+      notes.push(pinLine(pin, HERO_PIN_TICK));
+      if (!pin.ok) throw new Error(notes[notes.length - 1]);
+    }
 
     // Clear the sandbox's own task force so nothing else fires into the frame.
     const staged = await page.evaluate(
@@ -230,11 +253,14 @@ async function main(): Promise<void> {
         cam.y = scenes[0].y;
         if (z !== null) cam.zoom = z;
         L.renderer.frame(1, 0);
-        return { ids, zoom: cam.zoom, mid };
+        return { ids, zoom: cam.zoom, mid, tick: L.sim.tickCount, hash: L.sim.hash() >>> 0 };
       },
       [SCENES, FIXED, zoom] as const
     );
-    notes.push(`staged ${JSON.stringify(staged.ids)}; camera zoom ${staged.zoom}, centred x=${staged.mid}`);
+    notes.push(
+      `staged ${JSON.stringify(staged.ids)}; camera zoom ${staged.zoom}, centred x=${staged.mid}` +
+        (burst === null ? '' : `; at tick ${staged.tick}, state hash ${staged.hash.toString(16).padStart(8, '0')}`)
+    );
     console.log(notes.join('\n'));
 
     const frames: string[] = [];

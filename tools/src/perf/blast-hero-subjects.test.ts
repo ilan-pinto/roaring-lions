@@ -4,7 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BLAST_SUBJECTS, HERO_SUBJECTS, parseCrop, selectSubjects } from './blast-captures';
+import { applyTerrain, parseMap, units, type MapJson } from '@lions/data';
+import { maps } from '@lions/data/content';
+import { fx } from '../../../packages/sim/src/fixed';
+import { Sim, type UnitTypeJson } from '../../../packages/sim/src/sim';
+import { BLAST_SUBJECTS, HERO_SUBJECTS, TRIGGER_TICK_CAP, parseCrop, selectSubjects, volleyShooterTiles, type BlastSubject } from './blast-captures';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 interface UnitJson {
@@ -84,7 +88,9 @@ describe('the hero set', () => {
     const spg = unitJson('spg_long_range');
     const gun = spg.weapons.find((w) => w.id === 'howitzer_155');
     expect(gun?.min_range_tiles).toBe(6);
-    for (const s of HERO_SUBJECTS.filter((x) => x.typeId === 'spg_long_range')) {
+    const tubes = HERO_SUBJECTS.filter((x) => x.typeId === 'spg_long_range' || x.shooterId === 'spg_long_range');
+    expect(tubes.length).toBe(8);
+    for (const s of tubes) {
       expect(s.standoffTiles ?? 0, s.id).toBeGreaterThan(gun?.min_range_tiles ?? Infinity);
       expect(s.standoffTiles ?? 0, s.id).toBeLessThanOrEqual(spg.sensors.sight_tiles);
     }
@@ -109,6 +115,7 @@ describe('the hero set', () => {
       const tiles: [number, number][] = [
         [s.x, s.y],
         [s.x + sign * (s.standoffTiles ?? 6), s.y],
+        ...(s.mode === 'volley' ? volleyShooterTiles(s) : []),
       ];
       for (const [x, y] of tiles) {
         const ch = rows[Math.floor(y)][Math.floor(x)];
@@ -116,6 +123,58 @@ describe('the hero set', () => {
       }
     }
   });
+});
+
+describe('C1: a body goes down (the rifle section dies, so a ragdoll is offered)', () => {
+  it('both C1 subjects target the disarmed rifle section and photograph the round that KILLS it', () => {
+    const c1 = HERO_SUBJECTS.filter((s) => s.hero === 'C1');
+    expect(c1.map((s) => [s.id, s.typeId, s.shooterId, s.shooters ?? 1, s.standoffTiles, s.mode, s.until])).toEqual([
+      ['c1_ragdoll_155_z1', 'inf_squad', 'spg_long_range', 1, 6.5, 'volley', 'killed'],
+      ['c1_ragdoll_rpg_z1', 'inf_squad', 'rpg_team', 3, 2, 'volley', 'killed'],
+      ['c1_ragdoll_155_z2.5', 'inf_squad', 'spg_long_range', 1, 6.5, 'volley', 'killed'],
+      ['c1_ragdoll_rpg_z2.5', 'inf_squad', 'rpg_team', 3, 2, 'volley', 'killed'],
+    ]);
+    // Literals, not re-derived: three launchers a tile apart, centred on the target's row, 2 tiles west.
+    expect(volleyShooterTiles(c1[1])).toEqual([[20, 29], [20, 30], [20, 31]]);
+    expect(volleyShooterTiles(c1[0])).toEqual([[15.5, 30]]);
+  });
+
+  /** The capture's staging, headless: the disarmed spotter, the shooter(s) at `volleyShooterTiles`, then the target
+   *  spawned on side 1 and disarmed (`triggerVolley`), and ticks until its own `destroyed`. */
+  function killTick(s: BlastSubject, seed: number): number {
+    const map = parseMap(maps[s.map as keyof typeof maps] as MapJson);
+    const sim = new Sim({ seed, width: map.width, height: map.height, capacity: 64 });
+    applyTerrain(map, sim);
+    const idx = new Map<string, number>();
+    for (const u of Object.values(units) as UnitTypeJson[]) idx.set(u.id, sim.addUnitType(u));
+    const type = (id: string | undefined): number => {
+      const i = idx.get(String(id));
+      if (i === undefined) throw new Error(`no unit ${String(id)}`);
+      return i;
+    };
+    if (s.spotter !== undefined) {
+      const eye = sim.spawn(type(s.spotter.typeId), 0, fx.from(s.x + s.spotter.at[0]), fx.from(s.y + s.spotter.at[1]));
+      sim.debugDisableFirepower(eye);
+    }
+    for (const [x, y] of volleyShooterTiles(s)) sim.spawn(type(s.shooterId), 0, fx.from(x), fx.from(y));
+    const target = sim.spawn(type(s.typeId), 1, fx.from(s.x), fx.from(s.y));
+    sim.debugDisableFirepower(target);
+    for (let k = 1; k <= TRIGGER_TICK_CAP; k++) {
+      const events = sim.tick() as { kind: string; entity?: number }[];
+      if (events.some((e) => e.kind === 'destroyed' && e.entity === target)) return k;
+    }
+    return -1;
+  }
+
+  // One geometry per weapon (the z1 and z2.5 subjects differ in zoom alone), twelve seeds each.
+  for (const id of ['c1_ragdoll_155_z1', 'c1_ragdoll_rpg_z1']) {
+    it(`${id}: the section is destroyed inside the trigger's ${TRIGGER_TICK_CAP}-tick cap on every one of 12 seeds`, () => {
+      const s = HERO_SUBJECTS.find((x) => x.id === id);
+      if (s === undefined) throw new Error(id);
+      const ticks = Array.from({ length: 12 }, (_, i) => killTick(s, i + 1));
+      expect(ticks.filter((t) => t < 0), `kill ticks by seed: ${ticks.join(' ')}`).toEqual([]);
+    }, 60_000);
+  }
 });
 
 describe('--crop', () => {
