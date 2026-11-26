@@ -99,8 +99,8 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
   it('did not move: every other memory and GPU limit', () => {
     expect(ci.menu).toEqual({ jsTotalMiB: 65, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 });
     expect(ci.board).toEqual({ jsTotalMiB: 27, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 });
-    // mission JS 154 -> 160 is the lead's separate ruling of 22 Nov 2026 (GH-1739, PR 1740), merged from dev; no other mission limit moved.
-    expect(ci.mission).toEqual({ jsTotalMiB: 160, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 });
+    // mission JS is dev's own (GH-1739 R7, 160 -> 154, PR 1833), merged from dev; no other mission limit moved.
+    expect(ci.mission).toEqual({ jsTotalMiB: 154, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 });
     expect(ci.leak.gpuOverMenuPct).toBe(2);
     expect(ci.leak.maxRetainedLostContexts).toBe(0);
     expect(ci.leak.maxExtraNodes).toBe(50);
@@ -154,6 +154,18 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
     expect(withModule({ lost: 1 }).some((d) => /1 released context/.test(d))).toBe(true);
     // The Rapier module alone (JS only, no context, GPU or DOM growth) is exactly what the two raised limits admit.
     expect(withModule({ js: 77.6 })).toEqual([]);
+  });
+});
+
+describe('the shipped CI mission JS ceiling (GH-1739 R7: 160 -> 154)', () => {
+  const ci = MEMORY_BUDGETS['linux-x64-swiftshader'];
+  const missionJs = (js: number): boolean | undefined =>
+    judge(walk({ mission: { js } }), ci).find((v) => /^mission a: JS heap/.test(v.detail))?.ok;
+  it('passes the worst post-trim dev reading and fails the pre-trim one', () => {
+    // literals: umm_zeitoun_4 138.2 MiB (run 45789675144, after PR 1794) and 154.5 (PR 1684's run, 22 Nov)
+    expect(missionJs(138.2)).toBe(true);
+    expect(missionJs(154.5)).toBe(false);
+    expect(missionJs(154)).toBe(true);
   });
 });
 

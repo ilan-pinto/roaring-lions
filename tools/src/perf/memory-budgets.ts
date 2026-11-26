@@ -250,7 +250,11 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     // lead ruling 22 Nov 2026 (~15:00Z): mission JS 154 -> 160, trim later (GH-1739). dev read umm_zeitoun_4 at up to
     // 154.5 MiB (PR 1684's run, lobby code only); PR 1566 (ragdolls on at high) read qarn_hadid_3 156.6 and
     // umm_zeitoun_4 158.3. No other limit moved. Was 154.
-    mission: { jsTotalMiB: 160, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 },
+    // GH-1739 R7, 26 Nov 2026: mission JS 160 -> 154 again, after the heap trim (PR 1794, a386847e0). Three
+    // consecutive green dev `memory` jobs: run 45765636646 (job 139766903929), run 45784606810 (job 139788102760),
+    // run 45789675144 (job 139810410817). Worst mission reading of the three: umm_zeitoun_4 138.2 MiB (qarn_hadid_3
+    // 133.0-133.5, khan_rafid_3 128.7), 15.8 MiB under 154. No other limit moved. Was 160.
+    mission: { jsTotalMiB: 154, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 },
     // lead ruling 20 Nov 2026 (GH-1400): the JS leak bound +20% -> +25%, for the same Rapier module (about 5-9 MiB
     // resident, one time): the three readings above are +24.8 / +20.3 / +21.9% over the first menu's 62.2 MiB. The GPU
     // bound (+2%), the live-context, DOM-node and released-context limits are unchanged. Was 20.
