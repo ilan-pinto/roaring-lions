@@ -1,0 +1,69 @@
+# Per-tile JS memory of large maps (GH-1819, a follow-up to GH-1816)
+
+GH-1816 measured a mission's JS growing about 6 KiB a tile, ArrayBuffers 5.65 to 6.0 KiB of it, so the shipped 96x96
+maps read 171 to 174 MiB against the darwin 153 MiB ceiling. This note is who owns those bytes, measured with no
+browser, and the cuts ranked by what they save.
+
+## The instrument
+
+`packages/render/src/three/tile-bytes.test.ts` builds a shipped map into the real `ThreeRenderer` (`seedFromSim`, then
+`rebuildTerrain`, with the WebGL renderer stood in for, as `ThreeRenderer.reseed.test.ts` does) and walks everything the
+renderer and the sim hold with `array-census.ts`: every ArrayBuffer once, under the shortest path that reaches it.
+
+```bash
+TILE_BYTES=1 pnpm vitest run packages/render/src/three/tile-bytes.test.ts   # prints the table (TILE_BYTES_OUT=<file> writes it)
+```
+
+Byte counts are typed-array lengths: they do not move with load, GPU or machine, and one run takes about 5 s. The
+test pins itself to the browser's own readings two ways: its ground and scatter chunk geometry equals
+`debugMemoryInventory()`'s `ground` group on every chunked map (GH-1816 read 5.1, 13.7 and 20.2 MiB at 48, 80 and 96 in
+the browser; this reads 5.12, 13.53 and 20.21 with the same inventory), and its per-tile slope of the total, 5.45 KiB,
+sits inside the 5.65 to 6.0 KiB GH-1816 measured (the browser also holds a few things a headless build does not
+build: the fog grids, a green map's grass field, the flow-field pool in play).
+
+**It is not report-only.** It is an ordinary vitest file in the default `pnpm test`, and it FAILS CI by design: a ceiling
+per owner at 96x96 (today's reading plus 2%, each owner required to read above 0 so a regex that stopped matching cannot
+hide), a window of 4.5 to 6.5 KiB a tile on the total's slope, a 130 B a tile bound on what is not named, and a 40 B a
+tile bound on the sim's arrays. A change that adds a per-tile array goes red, and a cut lowers its own line in the
+commit that makes it. The ceilings are tight on purpose (2%), so a three.js bump or a layout change in a sim array can
+turn it red too: that is the instrument asking for a look, not a flake. The ceilings are measured on 96x96 only; the
+80x80 and the 48x48 are read for the table and the slope.
+
+## Who owns the bytes (MiB of ArrayBuffer; B a tile is the 48x48 to 96x96 slope)
+
+| owner | 48x48 | 80x80 | 96x96 | B a tile |
+|---|---:|---:|---:|---:|
+| ground, whole-map build kept for splices | 2.70 | 9.44 | 14.10 | 1,729 |
+| ground, chunk geometry in the scene | 1.51 | 9.40 | 14.03 | 1,899 |
+| scatter, whole-map build kept for splices | 0.92 | 2.92 | 4.47 | 538 |
+| scatter, chunk geometry in the scene | 1.12 | 4.02 | 6.15 | 763 |
+| control map (two RGBA8 layers) | 1.13 | 3.13 | 4.50 | 512 |
+| terrain state, the rest | 0.05 | 0.15 | 0.21 | 24 |
+| everything else the renderer holds (overlays, vfx, decals, fixed batches) | 14.09 | 14.62 | 14.84 | 114 |
+| **renderer total** | **21.52** | **43.67** | **58.30** | **5,579** |
+| sim arrays (capacity 512, no orders) | 0.37 | 0.45 | 0.51 | 22 |
+
+- **A chunked map holds its ground and scatter twice.** `rebuildTerrain` keeps the whole-map `TiledMeshData`
+  (`terrainState.ground`, `.scatter`) so a collapse can splice it, and `ChunkedMeshLayer` then CUTS that into chunk
+  geometries (`sliceChunk` copies), which three keeps in the heap after the upload. At 96x96 those four lines are 38.8 of
+  58.3 MiB and 4.4 of the 5.5 KiB a tile. The browser's inventory shows only the chunk half (it walks the scene), which
+  is why GH-1816 saw "ground geometry about a third": the other copy is not in the scene.
+- **A 48x48 map holds it once** (`toGeometry` wraps the build's arrays), so the census names those bytes under the
+  build and the chunk line reads smaller; nothing is duplicated there.
+- **The sim side is not where the memory is:** 22 B a tile (`sealQueue`, `sealStamp` and `structureOfTile` at 4 B,
+  the 1 B masks). Its one per-tile cost that scales with play is the flow-field pool: 5 B a cell a field (a Uint8
+  direction and an Int32 cost), 0.04 MiB a field at 96x96, 5.6 MiB at the 128-field floor, 292 fields at 150 a side
+  (GH-1790's soak) is 12.8 MiB. A sim-side cut (the Int32 cost of a field kept after its build: whether the exact
+  repair reads it is not checked here) is the R4 slice's to size; nothing on the sim side is cut here.
+
+## The cuts, largest first (savings are ArrayBuffers; the GL buffers are separate and do not move)
+
+| # | cut | 80x80 | 96x96 | moves a frame? |
+|---|---|---:|---:|---|
+| B | free each chunk geometry's JS arrays once three has uploaded them (`BufferAttribute.onUpload`), with the bounds computed first and the inventory told the size | -13.4 | -20.2 | no: the same buffers are drawn |
+| C | keep no CPU copy of the ground and scatter on a chunked map: a collapse re-emits the touched chunks from the inputs (a tile's output reads nothing a neighbour wrote) instead of splicing a retained build | -25.8 (with B: the other -12.4) | -38.8 (with B: the other -18.6) | no, if `terrain-chunks.test.ts`'s byte-for-byte comparison holds |
+| D | the control map's two RGBA8 layers: shrink or free (0.5 KiB a tile) | -3.1 | -4.5 | only if the layout changes; a collapse rewrites it in place today |
+
+B alone puts the shipped 96x96 maps at about 151.5 MiB of the 153 ceiling (GH-1816 read 171.7 and 172.4) and Rujm
+Sawda at about 142. The three.js WebGPU build does not call `onUploadCallback` (it is commented out in 0.186.1), so B
+frees nothing on that path and costs nothing there.

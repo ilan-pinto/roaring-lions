@@ -1,0 +1,68 @@
+{
+  "id": "long_crest",
+  "map": "long_crest",
+  "capacity": 512,
+  "cap_minutes": 35,
+  "ends": {
+    "friendly": {
+      "camp": {
+        "at": [14, 14],
+        "size": [2, 2],
+        "exit": [16, 16]
+      }
+    },
+    "hostile": {
+      "camp": {
+        "at": [80, 80],
+        "size": [2, 2],
+        "exit": [79, 79]
+      }
+    }
+  },
+  "income_zones": [
+    {
+      "zone": "saddle",
+      "rate_per_min": 80
+    },
+    {
+      "zone": "notch_0",
+      "rate_per_min": 40
+    },
+    {
+      "zone": "notch_1",
+      "rate_per_min": 40
+    },
+    {
+      "zone": "shoulder_0",
+      "rate_per_min": 20
+    },
+    {
+      "zone": "shoulder_1",
+      "rate_per_min": 20
+    },
+    {
+      "zone": "bench_a_0",
+      "rate_per_min": 15
+    },
+    {
+      "zone": "bench_a_1",
+      "rate_per_min": 15
+    },
+    {
+      "zone": "bench_b_0",
+      "rate_per_min": 15
+    },
+    {
+      "zone": "bench_b_1",
+      "rate_per_min": 15
+    },
+    {
+      "zone": "farm_0",
+      "rate_per_min": 20
+    },
+    {
+      "zone": "farm_1",
+      "rate_per_min": 20
+    }
+  ]
+}

@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "af3514d8c0239c07b6265304a778163510da6ede",
-  "blessedAt": "2026-11-23T09:59:25.884Z",
-  "reason": "PR 1723 terrain2 ground (CC0 textures, height blend, anti-tile) on high/medium, refreshed onto dev af3514d8c: the six ground-bearing scenarios move by design; all self-checks PASS on CI run 45131996104 (quiet 2.15, open-ground 5.72, vehicle 3.92, kitted 4.04, fogged 2.22, graded 2.29 meanAbs); relief/aftermath/rubble/ragdoll unchanged. Vehicle roundels are the intended insignia and team panels are intact (GH-1741). Replaces bless PR 1736.",
+  "commit": "2fd3c930f8087c9d81ca27ed63363ff7d4c7256c",
+  "blessedAt": "2026-11-26T15:19:00.000Z",
+  "reason": "PR 1746 (GH-1780): the minimap ground photograph is retaken at the frozen tick, at one foliage-sway phase with the tunnel x-ray hidden, so tick-0 and tick-300 minimaps no longer depend on the last-framed tick; open-ground, aftermath, rubble, ragdoll, relief and the 5 px tick-0 scenarios move to the pinned photograph. CI bless run 45837419814 at 2fd3c930f, byte-identical across 3 captures; lead OK 26 Nov.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "6c17755481b593902d1eab2c02fea027dc6dca14d0ae21ab5ac52ac9ce8d42d1"
+      "sha256": "83a3361ae92ac0db5dceb9ccc0d6b4868af8e2f626acbf40b1615fbf288c4713"
     },
     "open-ground": {
       "tick": 60,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "95cdfca7d947376d84296c76c01b95bd36620393462c07b6f34acca6b44470c0"
+      "sha256": "d764afd2ebbd1a77e6c8481600e953f6835285cc9e2fc3ea323b3fc19c58eeea"
     },
     "vehicle": {
       "tick": 140,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "a16d0f3afe0b036530704e6aa4e197a9c3d2cccd3d19164eebb6d4cd93785f69"
+      "sha256": "0eada8d2eb5dc829dd3ecc900fed610192d440704aaa85933d7ef8009269b82e"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "94ed841c5fd1d79e6c140317c4759088c74226496bb5449a31ed4b5135d07d5d"
+      "sha256": "fc7829b51b6ab0730d9e155513f06910b28c13b548623c152d53c1b9b005e3c1"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "ff07964410f3e68162adebdbda791c0f0c9ece038d7a3c49ac2e9e659b61bb50"
+      "sha256": "d906d2d30339394a4f7c8bffa123ace5124fd2eb51bd35cd8b3be20f54f32637"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f830f95fb7eb6974aa8a15878bc00fd66f5673f1e7e94f9d61cd9f71c7979ed7"
+      "sha256": "576c960cfd151ae967fdffdbc54b7849fc646c1ae3026c99c491fab88fb48405"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "2ee3220ecd5e80de3ef274f606f4a017994e29b1131bddf08f1a9efdc1d50018"
+      "sha256": "7cca49465d0d5d70420604d6caec70867eb4427522af0fe220502a1ceeaccbae"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9ea9d7396352e0b83a8687387951fab259e81b3e2da4a8933509dac34536e4f9"
+      "sha256": "c227349d00ec409569156fec2c73411c2772e9858d824ffdf3c5535f096d1144"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7ff9a029300d19355f6837994b7f2ca12a20e14bee923f3c3424a48b325d23b7"
+      "sha256": "1b88055b5855607b4a8c4ea287e9ef24a162a27d06768a4d06421471209d33d9"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "537ee52e95a512660c638b0fac6af5402834ff6542e53ebebe3c2e5bb76754b5"
+      "sha256": "0a1f21302c0ba46d7a186a93582bc177b2383eab7ae5b9e73de2859405a00983"
     }
   }
 }
