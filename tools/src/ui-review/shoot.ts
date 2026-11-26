@@ -124,6 +124,7 @@ import { assertOutcomeStillPresent, OutcomeMomentDismissedError } from './outcom
 import { claimPort } from './port';
 import { musicOffInitScript } from './music-off';
 import { bootBattlefield, makeSkipState } from './boot-battlefield';
+import { waitForOutcome } from './outcome-wait';
 import { DEV_SERVER_LOG, parseDiagFlag, startDiag, type Diag } from './shots-diag';
 import { carriesLocaleQuery, overflowReport, planLocales, withLocaleQuery, type LocalePass } from './shot-locales';
 import { LOCALES } from '../../../packages/app/src/i18n/locales';
@@ -1180,65 +1181,67 @@ try {
     // 20 s, not 15 (GH-1830). CLAUDE.md: SwiftShader is slow, and a tool that clicks off a LIVE page needs about
     // 20 s of headroom; this wait is on the live mission page for the same reason. At 15 s it ended the walk
     // after all 34 earlier captures in two of five CI runs (PR 1831 attempt 1, PR 1815 attempt 2).
-    await page.waitForSelector('.rl-outcome[data-outcome="defeat"]', { timeout: 20000 });
-    // Fix round 2: `page.screenshot()` ALONE was measured taking 4.7-6.9s
-    // here -- longer than the moment's fixed 2600ms hold
-    // (`OUTCOME_HOLD_MS`) -- because the live mission scene keeps rendering
-    // through SwiftShader while Playwright's screenshot pipeline waits its
-    // turn on the same render thread. `OutcomeMomentDismissedError` fired in
-    // 6 of 7 runs, 3 of them at low load, so this was not a load artifact.
-    // `frame-freeze.ts` stubs `window.requestAnimationFrame` so `main.ts`'s
-    // `loop()` cannot re-arm itself, stopping the app from submitting new
-    // frames so the imminent screenshot composites the already-painted
-    // canvas instead of racing a continuous one.
-    //
-    // This is NOT `FREEZE_FRAME_LOOP_STATEMENTS` (the golden gate's own
-    // ONE-WAY freeze, `golden-diff/capture-protocol.ts`) applied the same
-    // way: that one is safe to run before `waitForSelector` there because
-    // the golden gate never calls another Playwright locator wait
-    // afterwards. Here it broke `waitForSelector` itself -- Playwright's own
-    // actionability polling needs a real animation frame too, and hung for
-    // the full 15s timeout even though `.count()` on the same page confirmed
-    // the element already existed (see frame-freeze.ts's header for the
-    // measurement). So this freezes only AFTER `waitForSelector` above has
-    // already confirmed presence on the real rAF, and restores immediately
-    // after the screenshot below, before `.rl-outcome__skip`'s click and the
-    // `.rl-aar` wait that follows needs Playwright's own
-    // polling working again.
-    await page.evaluate(FREEZE_FOR_SCREENSHOT_SCRIPT);
-    let defeatShot = await shot(page, dir, '25-outcome-defeat');
-    await page.evaluate(RESTORE_AFTER_SCREENSHOT_SCRIPT);
-    // Fix round 1 (Task 6 review): `shot()` alone never checked that the
-    // moment was STILL the thing on screen by the time its pixels were
-    // rasterised. Under load, a real run captured this PNG after the
-    // moment's 2600ms hold had already elapsed and `showEndScreen` had
-    // already replaced it -- `outcome-guard.ts`'s header carries the full
-    // account. `outcomeMoment` has no intermediate "dismissing" state to
-    // check separately (its own header: `dismiss()` removes the node
-    // SYNCHRONOUSLY, unlike `titleCard`'s fade) -- presence is the whole
-    // check, and its absence here means the PNG just taken is mislabelled.
-    // `.count()` is a plain, non-waiting query, so it is unaffected by
-    // whether the loop is frozen or restored at the point it runs.
-    // GH-1409: only a PNG that was actually taken can be mislabelled. After a failed capture the moment's own 2600 ms hold may have
-    // elapsed while the screenshot waited, so its absence is not a defect to throw on; the skip is clicked only if it is still there.
-    if (defeatShot) {
-      defeatShot = !outcomeDismissed(
-        (await page.locator('.rl-outcome[data-outcome="defeat"]').count()) > 0,
-        '25-outcome-defeat',
-        dir
-      );
+    // GH-1830: a missing defeat moment is a skipped state with the page's own reading in the --diag trace, not a thrown timeout that ends the walk.
+    const defeatSeen = await waitForOutcome(page, '.rl-outcome[data-outcome="defeat"]', '25-outcome-defeat and 17-debrief', 20000, skipState);
+    if (defeatSeen) {
+      // Fix round 2: `page.screenshot()` ALONE was measured taking 4.7-6.9s
+      // here -- longer than the moment's fixed 2600ms hold
+      // (`OUTCOME_HOLD_MS`) -- because the live mission scene keeps rendering
+      // through SwiftShader while Playwright's screenshot pipeline waits its
+      // turn on the same render thread. `OutcomeMomentDismissedError` fired in
+      // 6 of 7 runs, 3 of them at low load, so this was not a load artifact.
+      // `frame-freeze.ts` stubs `window.requestAnimationFrame` so `main.ts`'s
+      // `loop()` cannot re-arm itself, stopping the app from submitting new
+      // frames so the imminent screenshot composites the already-painted
+      // canvas instead of racing a continuous one.
+      //
+      // This is NOT `FREEZE_FRAME_LOOP_STATEMENTS` (the golden gate's own
+      // ONE-WAY freeze, `golden-diff/capture-protocol.ts`) applied the same
+      // way: that one is safe to run before `waitForSelector` there because
+      // the golden gate never calls another Playwright locator wait
+      // afterwards. Here it broke `waitForSelector` itself -- Playwright's own
+      // actionability polling needs a real animation frame too, and hung for
+      // the full 15s timeout even though `.count()` on the same page confirmed
+      // the element already existed (see frame-freeze.ts's header for the
+      // measurement). So this freezes only AFTER `waitForSelector` above has
+      // already confirmed presence on the real rAF, and restores immediately
+      // after the screenshot below, before `.rl-outcome__skip`'s click and the
+      // `.rl-aar` wait that follows needs Playwright's own
+      // polling working again.
+      await page.evaluate(FREEZE_FOR_SCREENSHOT_SCRIPT);
+      let defeatShot = await shot(page, dir, '25-outcome-defeat');
+      await page.evaluate(RESTORE_AFTER_SCREENSHOT_SCRIPT);
+      // Fix round 1 (Task 6 review): `shot()` alone never checked that the
+      // moment was STILL the thing on screen by the time its pixels were
+      // rasterised. Under load, a real run captured this PNG after the
+      // moment's 2600ms hold had already elapsed and `showEndScreen` had
+      // already replaced it -- `outcome-guard.ts`'s header carries the full
+      // account. `outcomeMoment` has no intermediate "dismissing" state to
+      // check separately (its own header: `dismiss()` removes the node
+      // SYNCHRONOUSLY, unlike `titleCard`'s fade) -- presence is the whole
+      // check, and its absence here means the PNG just taken is mislabelled.
+      // `.count()` is a plain, non-waiting query, so it is unaffected by
+      // whether the loop is frozen or restored at the point it runs.
+      // GH-1409: only a PNG that was actually taken can be mislabelled. After a failed capture the moment's own 2600 ms hold may have
+      // elapsed while the screenshot waited, so its absence is not a defect to throw on; the skip is clicked only if it is still there.
+      if (defeatShot) {
+        defeatShot = !outcomeDismissed(
+          (await page.locator('.rl-outcome[data-outcome="defeat"]').count()) > 0,
+          '25-outcome-defeat',
+          dir
+        );
+      }
+      // A taken, still-present moment is clicked as before. After a lost one, presence and click are ONE page-context step: a count() followed
+      // by page.click() can lose the race with the moment's own dismissal and wait out Playwright's timeout (CodeRabbit, GH-1409).
+      if (defeatShot) await page.click('.rl-outcome__skip');
+      else await page.evaluate(() => (document.querySelector('.rl-outcome__skip') as HTMLElement | null)?.click());
+      // GH-417 (L-7): the moment hands over straight to the after-action
+      // report, which absorbed the old end panel -- so `16-end-defeat` and
+      // `17-debrief` are one screen now. The name `17-debrief` is kept for the
+      // shot-to-shot comparisons the audit reads; `16-end-defeat` is gone.
+      // 20 s, not 15 (GH-1830): the sibling of the defeat wait above, on the same live mission page under SwiftShader.
+      if (await waitForOutcome(page, '.rl-aar', '17-debrief', 20000, skipState)) await shot(page, dir, '17-debrief');
     }
-    // A taken, still-present moment is clicked as before. After a lost one, presence and click are ONE page-context step: a count() followed
-    // by page.click() can lose the race with the moment's own dismissal and wait out Playwright's timeout (CodeRabbit, GH-1409).
-    if (defeatShot) await page.click('.rl-outcome__skip');
-    else await page.evaluate(() => (document.querySelector('.rl-outcome__skip') as HTMLElement | null)?.click());
-    // GH-417 (L-7): the moment hands over straight to the after-action
-    // report, which absorbed the old end panel -- so `16-end-defeat` and
-    // `17-debrief` are one screen now. The name `17-debrief` is kept for the
-    // shot-to-shot comparisons the audit reads; `16-end-defeat` is gone.
-    // 20 s, not 15 (GH-1830): the sibling of the defeat wait above, on the same live mission page under SwiftShader.
-    await page.waitForSelector('.rl-aar', { timeout: 20000 });
-    await shot(page, dir, '17-debrief');
 
     await ctx.close();
 
