@@ -274,6 +274,8 @@ pnpm validate:meshes    # the art gate (needs Blender)
 pnpm validate:audio
 pnpm balance            # headless battle simulation against the combat targets
 pnpm playtest           # a scripted plan must win every campaign mission
+pnpm versus:factor      # report only: a versus lane game with seat, spawn order and side index pulled apart
+pnpm versus:twin        # report only: the first tick the sim stops being half-turn equivariant on a symmetric map
 pnpm build              # production build, what the Cloudflare Worker serves
 ```
 

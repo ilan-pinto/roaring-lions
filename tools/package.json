@@ -14,6 +14,8 @@
     "computer:ladder": "tsx src/backtest/computer-ladder.ts",
     "commander:probe": "tsx src/backtest/commander-probe.ts",
     "s4:gate": "tsx src/backtest/s4-gate.ts",
+    "versus:factor": "tsx src/backtest/versus-factor.ts",
+    "versus:twin": "tsx src/backtest/versus-twin.ts",
     "formations:probe": "tsx src/backtest/formation-probes.ts",
     "formations:playtest": "tsx src/backtest/formation-playtest.ts",
     "snapshot:witness": "tsx src/net/snapshot-witness.ts",
