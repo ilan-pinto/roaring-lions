@@ -90,6 +90,8 @@ import {
   englishCatalogueFailures,
   englishUnitFailures,
   englishPlaceFailures,
+  englishRegionTextFailures,
+  regionTextOverlayFailures,
   overlayFailures,
   placeOverlayFailures,
   unitOverlayFailures,
@@ -1239,6 +1241,29 @@ const garrisonableSymbols = new Set(
   }
   if (!existsSync(join(ROOT, 'data/locales/en/units.json'))) {
     failures.push(...englishUnitFailures('data/locales/en/units.json', null, []));
+  }
+}
+
+// --- region faction and doctrine locale overlays (GH-1406) --------------------
+// data/locales/<lang>/regions.json: each campaign region's faction and doctrine (data/campaign/world.json), the card's one line. Every id a real
+// region, every text a trimmed string within its cap (32 and 80), every translated text carrying the hash of the English it was translated from
+// (`regionTextOverlayFailures`; a stale or missing hash is LAG for a staged language and a failure for a shipped one). `en` is the GENERATED
+// template, held to exact parity. A language with no regions.json plays the card's line in English.
+{
+  const campaignWorld = loadJson(join(ROOT, 'data/campaign/world.json'));
+  if (campaignWorld) {
+    for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+      if (!file.endsWith('regions.json')) continue;
+      const overlay = loadJson(file);
+      if (!overlay) continue;
+      const lang = basename(dirname(file));
+      failures.push(...regionTextOverlayFailures(rel(file), overlay, campaignWorld, stagingOf(lang)));
+      if (lang === 'en') failures.push(...englishRegionTextFailures(rel(file), overlay, campaignWorld));
+      checked += 1;
+    }
+    if (!existsSync(join(ROOT, 'data/locales/en/regions.json'))) {
+      failures.push(...englishRegionTextFailures('data/locales/en/regions.json', null, campaignWorld));
+    }
   }
 }
 
