@@ -41,11 +41,12 @@ rulings win over everything else, this skill included. The station playbooks are
   one else:
   - **the gatekeeper**, on the steward's `factory:approved`, for every path it may merge (step 6 below);
   - **the steward, by hand**, for the paths the gatekeeper refuses. An **R7** PR under `.github/**` or
-    `tools/factory/**` is never the gatekeeper's: the steward hand-merges it **on the lead's confirmation**, which is
-    the one merge into `dev` that still waits on the lead.
+    `tools/factory/**` is never the gatekeeper's: once it is fully green, has its `devops-engineer` review and has no
+    blocking comment or open ruling, the steward hand-merges it **without waiting for the lead's confirmation** (the
+    lead's ruling, 26 Nov).
   **An author never merges or approves its own PR**, a worker, the manager and the steward included, and auto-merge
   stays off. No agent reads this rule as leave to merge: it tells the two mergers above not to hold a ready PR for
-  the lead. The lead's queue holds only R7 confirmations and what "Always the lead's" lists below.
+  the lead. The lead's queue holds only what "Always the lead's" lists below.
 
 ## The daily loop
 
