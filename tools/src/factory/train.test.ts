@@ -1,7 +1,8 @@
 // The merge train for declared stacks (design S7, Q1). Literal fixtures: a stack of three is 301 on dev, 302 on 301's
 // head, 303 on 302's head.
 import { describe, expect, it } from 'vitest';
-import { assertInStack, describePlan, planTrain, type TrainPr } from '../../factory/train.mjs';
+import { readFileSync } from 'node:fs';
+import { assertInStack, describePlan, guardListOf, planTrain, type TrainPr } from '../../factory/train.mjs';
 
 const pr = (number: number, baseRef: string, headRef: string, over: Partial<TrainPr> = {}): TrainPr => ({
   number,
@@ -146,5 +147,27 @@ describe('no train ever touches main (the PR 1758 back-merge shape, steward revi
     expect(() => assertInStack({ merge: 2, into: 'dev' })).toThrow(/refusing/);
     expect(() => assertInStack({ merge: 2, into: 'trunk' }, ['trunk'])).toThrow(/refusing/);
     expect(() => assertInStack({ merge: 2, into: 'feat' }, ['trunk'])).not.toThrow();
+  });
+});
+
+describe("main()'s guard list fails closed on the repo's default branch", () => {
+  it('protects the default branch the repo reports', () => {
+    expect(guardListOf({ default_branch: 'main' })).toEqual(['main']);
+    expect(guardListOf({ default_branch: 'trunk' })).toEqual(['trunk']);
+  });
+
+  it('refuses to run when the default branch is missing, empty or not a string', () => {
+    for (const info of [{}, { default_branch: '' }, { default_branch: '  ' }, { default_branch: 7 }, null, undefined]) {
+      expect(() => guardListOf(info as { default_branch?: unknown })).toThrow(/no default branch; refusing to run/);
+    }
+  });
+
+  it('main() plans and merges with that list, and nothing else', () => {
+    const src = readFileSync(new URL('../../factory/train.mjs', import.meta.url), 'utf8');
+    const body = src.slice(src.indexOf('async function main('));
+    expect(body).toMatch(/const extra = guardListOf\(await github\('GET', `\/repos\/\$\{repo\}`, token\)\);/);
+    expect(body).toContain('planTrain(name, raws.map(toPr), { protectedBranches: extra })');
+    expect(body).toContain('assertInStack(step, extra)');
+    expect(body).not.toMatch(/default_branch/);
   });
 });
