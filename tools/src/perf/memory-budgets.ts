@@ -43,8 +43,14 @@ export interface MemoryBudget {
    *  every other ceiling of that reading is `menu`'s. */
   menuAfterJsTotalMiB?: number;
   board: Ceiling;
-  /** Applied to every mission checkpoint. */
+  /** Applied to every mission checkpoint. With `missionJsBySize`, its `jsTotalMiB` is the ceiling for a mission whose
+   *  map size is unknown (no `sim` reading), so an unread size is held to the strictest number, never the loosest. */
   mission: Ceiling;
+  /** GH-1818: the mission JS ceiling by map SIZE CLASS, ascending by `maxTiles` (width x height of the map the sim
+   *  loaded, read from the reading's `sim`, never from a map id). A mission takes the first class whose `maxTiles` its
+   *  map fits; a map larger than the last class FAILS, naming its size, so a bigger map needs a ruling rather than
+   *  inheriting the loosest number. Absent: every mission is held to `mission.jsTotalMiB`. */
+  missionJsBySize?: readonly MissionSizeClass[];
   leak: {
     /** A menu reached AFTER leaving a mission may hold at most this many
      *  PERCENT more JS (heap + ArrayBuffers) than the FIRST menu reading. */
@@ -58,6 +64,14 @@ export interface MemoryBudget {
      *  a left screen's detached DOM that something still references. */
     maxExtraNodes: number;
   };
+}
+
+export interface MissionSizeClass {
+  /** The largest map, in tiles (width x height), this class covers. */
+  maxTiles: number;
+  jsTotalMiB: number;
+  /** How the class is named in a verdict, e.g. `up to 48x48`. */
+  name: string;
 }
 
 export interface Verdict {
@@ -76,9 +90,11 @@ export function envKeyFor(platform: string, arch: string, unmaskedRenderer: stri
   return `${platform}-${arch}-${backend}`;
 }
 
-function ceilingChecks(r: Reading, c: Ceiling, kind: string): Verdict[] {
+/** `c.jsTotalMiB` null: no JS check (a map with no size class, whose JS verdict is the size failure itself). */
+function ceilingChecks(r: Reading, c: Omit<Ceiling, 'jsTotalMiB'> & { jsTotalMiB: number | null }, kind: string): Verdict[] {
+  const js = c.jsTotalMiB;
   return [
-    { ok: r.js.jsTotal <= c.jsTotalMiB * MiB, detail: `${r.label}: JS heap + ArrayBuffers ${f(r.js.jsTotal)} MiB <= ${c.jsTotalMiB} (${kind})` },
+    ...(js === null ? [] : [{ ok: r.js.jsTotal <= js * MiB, detail: `${r.label}: JS heap + ArrayBuffers ${f(r.js.jsTotal)} MiB <= ${js} (${kind})` }]),
     { ok: r.gpu.liveBytes <= c.gpuMiB * MiB, detail: `${r.label}: GPU ledger ${f(r.gpu.liveBytes)} MiB <= ${c.gpuMiB} (${kind})` },
     { ok: r.process.total <= c.processMiB * MiB, detail: `${r.label}: all Chromium processes ${f(r.process.total)} MiB <= ${c.processMiB} (${kind})` },
     {
@@ -86,6 +102,24 @@ function ceilingChecks(r: Reading, c: Ceiling, kind: string): Verdict[] {
       detail: `${r.label}: decoded ImageBitmaps ${f(r.gpu.ledger.bitmaps.bytes)} MiB <= ${c.bitmapsMiB} (${kind})`,
     },
   ];
+}
+
+/** The mission checks, with the JS ceiling of the map's size class when the budget has classes (GH-1818). */
+function missionChecks(r: Reading, b: MemoryBudget): Verdict[] {
+  const classes = b.missionJsBySize;
+  if (classes === undefined || classes.length === 0) return ceilingChecks(r, b.mission, 'mission');
+  if (r.sim === null) return ceilingChecks(r, b.mission, 'mission, map size unread: the strictest class');
+  const tiles = r.sim.width * r.sim.height;
+  const size = `${r.sim.width}x${r.sim.height}`;
+  const cls = classes.find((c) => tiles <= c.maxTiles);
+  if (cls === undefined) {
+    const last = classes[classes.length - 1];
+    return [
+      { ok: false, detail: `${r.label}: map ${size} (${tiles} tiles) is larger than every mission size class (the last, ${last.name}, is ${last.maxTiles} tiles): no JS ceiling for it` },
+      ...ceilingChecks(r, { ...b.mission, jsTotalMiB: null }, `mission, map ${size}`),
+    ];
+  }
+  return ceilingChecks(r, { ...b.mission, jsTotalMiB: cls.jsTotalMiB }, `mission, map ${size}: class ${cls.name}`);
 }
 
 /** Every check, in walk order. A walk with no `menu` reading, or with no
@@ -104,7 +138,7 @@ export function judge(readings: readonly Reading[], b: MemoryBudget): Verdict[] 
       out.push(...ceilingChecks(r, { ...b.menu, jsTotalMiB: b.menuAfterJsTotalMiB }, 'menu after a mission'));
     } else if (r.label === 'menu' || r.label.startsWith('menu ')) out.push(...ceilingChecks(r, b.menu, 'menu'));
     else if (r.label === 'board') out.push(...ceilingChecks(r, b.board, 'board'));
-    else if (r.label.startsWith('mission ')) out.push(...ceilingChecks(r, b.mission, 'mission'));
+    else if (r.label.startsWith('mission ')) out.push(...missionChecks(r, b));
   }
   for (const r of afters) {
     const dj = r.js.jsTotal - menu.js.jsTotal;
@@ -263,6 +297,18 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     menu: { jsTotalMiB: 68, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
     board: { jsTotalMiB: 26, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },
     mission: { jsTotalMiB: 153, gpuMiB: 1015, processMiB: 2880, bitmapsMiB: 161 },
+    // GH-1818, the lead's ruling of 26 Nov 2026 (on GH-1816, set to 0.5 GB in the GH-1818 session): the mission JS
+    // ceiling by map size. GH-1816 measured mission JS growing ~6.05 KiB a tile from map-sized arrays, on Metal:
+    // milh_flats (48x48) 129.7-132.5, rujm_sawda (80x80) 153.8-157.2, milh_flats_l (96x96) 170.7-173.0,
+    // wadi_tarfan_l (96x96) 170.9-174.0 MiB. 48x48 and below keep 153 (unchanged, it still gates every campaign
+    // map). Above that, up to 128x128 (the size the lead is targeting), the ceiling is 512 MiB, the lead's number, not
+    // a measured x1.25: the measured line puts 128x128 at ~214 MiB (extrapolated; no 128x128 map exists to measure),
+    // so the class holds ~2.4x that and ~2.9x the largest 96x96 reading. A map above 128x128 has no class and fails.
+    // Linux is not split: CI walks no large map.
+    missionJsBySize: [
+      { maxTiles: 48 * 48, jsTotalMiB: 153, name: 'up to 48x48' },
+      { maxTiles: 128 * 128, jsTotalMiB: 512, name: 'up to 128x128' },
+    ],
     leak: { jsOverMenuPct: 30, gpuOverMenuPct: 2, maxRetainedLostContexts: 0, maxExtraNodes: 50 },
   },
 };
