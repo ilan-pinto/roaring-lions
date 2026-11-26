@@ -30,6 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { matchCapMinutesOf } from '@lions/net';
 import { buildId } from './build-id';
 import { countRows, logStats } from './budget-measure';
+import { TICK_MS } from '../../../packages/worker/src/match/match-room';
 import { startLocalRelay, type LocalRelay } from './local-relay';
 import { runJobs } from './soak-child';
 import type { SeatJob } from './soak-host';
@@ -120,7 +121,7 @@ export async function runSoak(a: Args, log: (line: string) => void): Promise<Soa
     const deadlineMs = Math.ceil(Math.max(...caps) * 60_000 * 1.6) + 600_000;
     const owner = assignHosts(plan, a.hosts);
     const jobsOf = (h: number): SeatJob[] => rooms.flatMap((r, i) => (owner[i] !== h ? [] : ([0, 1] as const).map((seat): SeatJob => ({
-      plan: { id: r.plan.id, map: r.plan.map, play: r.plan.play, probe: r.plan.probe }, code: r.code, seat, ticket: r.tickets[seat], build,
+      plan: { id: r.plan.id, map: r.plan.map, play: r.plan.play, probe: r.plan.probe, ...(r.plan.massSeats === undefined ? {} : { massSeats: r.plan.massSeats }) }, code: r.code, seat, ticket: r.tickets[seat], build,
       server: relay.url, origin: relay.origin, capTicks: a.capTicks,
     }))));
     const byCode = new Map(rooms.map((r) => [r.code, r]));
@@ -180,7 +181,7 @@ export async function runSoak(a: Args, log: (line: string) => void): Promise<Soa
       return { plan: r.plan, seats, relay: relayReading };
     });
     const claim = a.rooms === null && a.maps.length === 3 && a.plays.length === 5 && a.probes && a.capTicks === null;
-    const verdict = judgeSoak(readings, { capTicks: a.capTicks, claim });
+    const verdict = judgeSoak(readings, { capTicks: a.capTicks, claim, realTime: a.tickMs === TICK_MS });
     return {
       verdict, readings, wallSeconds: (Date.now() - started) / 1000, args: a, load: loadavg(),
       peak: { relayRssMiB: Math.round(relayRss), eventLoopP99Ms: delay.percentile(99) / 1e6, eventLoopMaxMs: delay.max / 1e6, childRssMiB: childRss },

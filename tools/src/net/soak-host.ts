@@ -110,7 +110,7 @@ export function cuttable(url: string, origin: string, now: () => number = Date.n
 // ------------------------------------------------------------------------------------------------------- a seat
 
 export interface SeatJob {
-  plan: { id: string; map: string; play: Play; probe: Probe | null };
+  plan: { id: string; map: string; play: Play; probe: Probe | null; massSeats?: readonly (0 | 1)[] };
   code: string;
   seat: 0 | 1;
   ticket: string;
@@ -207,7 +207,7 @@ export function runSeat(job: SeatJob, log: (line: string) => void): SeatRun {
   let stopTimers: () => void = () => {};
 
   const run = async (): Promise<SeatReport> => {
-    player = await start(client, isMass(job.plan.play));
+    player = await start(client, isMass(job.plan.play) && (job.plan.massSeats ?? [0, 1]).includes(job.seat));
     let fired = false;
     const sampler = setInterval(() => {
       sample(client.tick() - lastEncodeTick >= 6000);

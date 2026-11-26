@@ -51,6 +51,9 @@ export interface RoomPlan {
   map: string;
   play: Play;
   probe: Probe | null;
+  /** Which seats spawn the 150-a-side bodies into their own world; default both. A test sets one seat only: the two
+   *  worlds then differ from tick 0, which the room's hash exchange must catch (the proof that the soak can see a desync). */
+  massSeats?: readonly (0 | 1)[];
 }
 
 /** The three maps of 96 or more the lobby offers are `milh_flats_l` and `wadi_tarfan_l` (96x96); a third 96 is not
@@ -231,7 +234,7 @@ export const POOL_RESTORE_BUDGET_BYTES = 64 * 1024 * 1024;
 export const restoreFieldBudget = (cells: number): number => Math.floor(POOL_RESTORE_BUDGET_BYTES / (cells * 5));
 
 /** Judges one room. A failure names the number. `capTicks` is the smoke's override (null: the map's own cap). */
-export function judgeRoom(r: RoomReading, capTicks: number | null = null): RoomVerdict {
+export function judgeRoom(r: RoomReading, capTicks: number | null = null, realTime = true): RoomVerdict {
   const failures: string[] = [];
   const lines: string[] = [];
   const id = r.plan.id;
@@ -296,7 +299,10 @@ export function judgeRoom(r: RoomReading, capTicks: number | null = null): RoomV
     const minutes = ticks / 1200;
     const bounds = rowBounds(minutes);
     lines.push(`rows: ${rel.rows.total.toLocaleString('en-US')} (batch ${rel.rows.batch}, snapshot ${rel.rows.snapshot}, alarm ${rel.rows.alarm}, state ${rel.rows.state}) over ${minutes.toFixed(1)} game minutes; section-4 bound ${Math.round(bounds.idle)} idle to ${Math.round(bounds.busy)} busy, margin to busy ${Math.round(bounds.busy - rel.rows.total)}`);
-    if (rel.rows.total > bounds.busy) failures.push(`rows ${rel.rows.total} exceed the busy bound ${Math.round(bounds.busy)}`);
+    // The row model is per GAME minute, and the watchdog's rows follow the WALL clock: only a room played at the room's own
+    // tick (real time) is judged on rows. A compressed run reports them and says so.
+    if (!realTime) lines.push('rows are not judged: the room ran on a compressed clock (--tick-ms), so wall-clock rows are not game minutes');
+    else if (rel.rows.total > bounds.busy) failures.push(`rows ${rel.rows.total} exceed the busy bound ${Math.round(bounds.busy)}`);
     const maxChars = maxLogCmdChars({ map: r.plan.map }, MAX_LOG_CMD_CHARS);
     lines.push(`${line('command-log characters', rel.cmdChars, maxChars)}, ${rel.commands} commands (${(rel.commands / Math.max(minutes, 1 / 60)).toFixed(0)} a minute, both seats), stored frame JSON ${rel.storedChars.toLocaleString('en-US')}`);
     if (rel.cmdChars > maxChars) failures.push(`command characters ${rel.cmdChars} exceed the cap ${maxChars}`);
@@ -347,8 +353,8 @@ export interface SoakVerdict {
  *  claim it and says so rather than fail. */
 export const SOAK_BAR = { rooms: 8, maps: 3 } as const;
 
-export function judgeSoak(readings: readonly RoomReading[], o: { capTicks: number | null; claim: boolean }): SoakVerdict {
-  const rooms = readings.map((r) => judgeRoom(r, o.capTicks));
+export function judgeSoak(readings: readonly RoomReading[], o: { capTicks: number | null; claim: boolean; realTime?: boolean }): SoakVerdict {
+  const rooms = readings.map((r) => judgeRoom(r, o.capTicks, o.realTime ?? true));
   const failures = rooms.flatMap((v) => v.failures.map((f) => `${v.id}: ${f}`));
   const full = rooms.filter((v) => v.fullCap);
   const maps = [...new Set(readings.filter((_, i) => rooms[i].fullCap).map((r) => r.plan.map))];
