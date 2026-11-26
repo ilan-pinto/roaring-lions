@@ -140,6 +140,28 @@ describe('proveUntouched', () => {
     expect(bad2).toContain('node face reparented');
     expect(bad2).toContain('face JOINTS_0 type changed');
     expect(bad2.some((s) => / material changed$/.test(s))).toBe(true);
+
+    // The three checks the steward found without a negative case (PR 1848): an inverse bind, the texture's bytes and
+    // the scene extras, each changed alone and named by its own line.
+    // mutation: deleting the inverse-bind line, the texture-bytes line or the scene-extras line each leaves its case unreported
+    const d = await read('art/meshes/at_team.glb');
+    const ibm = d.getRoot().listSkins()[0].getInverseBindMatrices()!;
+    const m = new Float32Array(ibm.getArray() as Float32Array);
+    m[12] += 0.001;
+    ibm.setArray(m);
+    expect(proveUntouched(a, d)).toEqual(['skin 0 inverse binds changed']);
+    const e = await read('art/meshes/at_team.glb');
+    const tex = e.getRoot().listTextures()[0];
+    const img = new Uint8Array(tex.getImage()!);
+    img[img.length - 3] ^= 1;
+    tex.setImage(img);
+    expect(proveUntouched(a, e)).toContain('texture 0 bytes changed');
+    const f = await read('art/meshes/at_team.glb');
+    const scene = f.getRoot().listScenes()[0];
+    const extras = JSON.parse(JSON.stringify(scene.getExtras())) as { rl_gait: Record<string, unknown> };
+    extras.rl_gait = { ...extras.rl_gait, stray: 1 };
+    scene.setExtras(extras);
+    expect(proveUntouched(a, f)).toEqual(['scene extras changed']);
   });
 });
 
