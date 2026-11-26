@@ -40,6 +40,7 @@
  * Nothing here reads the wall clock: the time is the SIM clock the caller passes.
  */
 import * as THREE from 'three';
+import { writeTransmittance } from '../fx-transmittance';
 import {
   RAIN_FALL_HEIGHT,
   RAIN_FALL_SPEED,
@@ -291,10 +292,11 @@ export class RainBatch {
       // S-5: tested (a roof hides a drop), never written (the fog pass shrouds a streak by the ground).
       depthTest: true,
       depthWrite: false,
-      blending: THREE.NormalBlending,
       // The strip is rebuilt from the view every frame: no winding to prove once.
       side: THREE.DoubleSide,
     });
+    // NormalBlending's colour factors; the alpha writes transmittance (GH-1705 A1).
+    writeTransmittance(material, 'translucent');
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.name = 'rain-batch';
     this.mesh.renderOrder = RAIN_RENDER_ORDER;

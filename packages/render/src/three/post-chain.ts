@@ -84,6 +84,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { GTAOBlendShader } from 'three/addons/shaders/GTAOShader.js';
 import type { Pass } from 'three/addons/postprocessing/Pass.js';
 import { QUALITY_PRESETS, type RenderQuality } from '../quality';
 import { OutputVignette } from './vignette-pass';
@@ -121,6 +122,41 @@ export const PIXEL_RATIO_CAP = 2;
  * `render` rather than only the G-buffer pre-pass is equivalent: every other
  * draw in it is a full-screen quad in the pass's own private scene.
  */
+/**
+ * GH-1705 A1: the AO composite's fragment shader. `tDiffuse` is the denoised AO (three's own name, which the base pass binds every
+ * frame), `tScene` the scene colour. The AO is weighted by the scene's alpha, the share of the opaque surface still visible through the
+ * FX drawn over it: 1 where no FX is (today's multiply exactly), 0 under an opaque fireball (no AO on its face). The alpha written is
+ * 1: nothing downstream is meant to see the transmittance.
+ */
+export const AO_COMPOSITE_FRAGMENT = /* glsl */ `
+uniform float intensity;
+uniform sampler2D tDiffuse;
+uniform sampler2D tScene;
+varying vec2 vUv;
+void main() {
+  vec4 scene = texture2D(tScene, vUv);
+  vec3 ao = texture2D(tDiffuse, vUv).rgb;
+  gl_FragColor = vec4(scene.rgb * mix(vec3(1.0), ao, intensity * scene.a), 1.0);
+}
+`;
+
+/** The composite material: the stock blend shader's uniforms and vertex stage, `AO_COMPOSITE_FRAGMENT`, and NO blending (it writes the result whole). */
+export function createAoCompositeMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'rl-ao-composite',
+    uniforms: {
+      tDiffuse: { value: null },
+      tScene: { value: null },
+      intensity: { value: 1.0 },
+    },
+    vertexShader: GTAOBlendShader.vertexShader,
+    fragmentShader: AO_COMPOSITE_FRAGMENT,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.NoBlending,
+  });
+}
+
 class WorldGTAOPass extends GTAOPass {
   private readonly resolutionScale: number;
 
@@ -133,6 +169,11 @@ class WorldGTAOPass extends GTAOPass {
     this.pdNoiseTexture.dispose();
     this.pdNoiseTexture = seededAoNoiseTexture();
     this.pdMaterial.uniforms.tNoise.value = this.pdNoiseTexture;
+    // GH-1705 A1: the composite weights the AO by the scene's alpha (the FX transmittance, `fx-transmittance.ts`). A fixed-function
+    // blend cannot (its factors are the source's and destination's, never a mix by the destination alpha), so the stock multiply
+    // is replaced by a shader that reads the scene itself. Same two full-screen draws as before (the base still runs its copy).
+    this.blendMaterial.dispose();
+    this.blendMaterial = createAoCompositeMaterial();
   }
 
   override setSize(width: number, height: number): void {
@@ -201,6 +242,9 @@ class WorldGTAOPass extends GTAOPass {
       }
     });
     renderer.shadowMap.autoUpdate = false;
+    // The composite reads the scene colour from the READ buffer: the base draws into the write buffer, which it has just filled with a
+    // copy of it, and a target cannot be sampled while it is drawn to.
+    this.blendMaterial.uniforms.tScene.value = readBuffer.texture;
     try {
       super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
     } finally {

@@ -37,6 +37,7 @@
  * Nothing here reads or writes the sim.
  */
 import * as THREE from 'three';
+import { writeTransmittance } from '../fx-transmittance';
 import type { Ops } from '../fog-ops';
 import { VIEW_DIRECTION } from '../camera';
 import { hexToLinear } from '../terrain/shared';
@@ -183,6 +184,8 @@ export class BeamBatch {
       // The ribbon is rebuilt every frame from two arbitrary points: no winding to prove once.
       side: THREE.DoubleSide,
     });
+    // NormalBlending's colour factors; the alpha writes transmittance (GH-1705 A1).
+    writeTransmittance(material, 'translucent');
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.name = 'beam-batch';
     this.mesh.renderOrder = FX_RENDER_ORDER;

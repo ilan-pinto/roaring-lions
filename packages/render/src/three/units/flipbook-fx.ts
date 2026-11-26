@@ -84,6 +84,7 @@
  * pinned by `flipbook-fx.test.ts` against a literal transcription of it.
  */
 import * as THREE from 'three';
+import { writeTransmittance } from '../fx-transmittance';
 import { COLLAPSE_FLASH_RENDER_ORDER, SMOKE_RENDER_ORDER } from './render-order';
 import { HDR_GAINS } from './hdr-gains';
 import type { FlipbookLayerSpec, ParticleSpec } from '../../vfx/emitters';
@@ -829,17 +830,20 @@ export class FlipbookFx {
       uSun: { value: new THREE.Vector2(-0.7, 0.7) },
     });
     const material = (firePass: number): THREE.ShaderMaterial =>
-      new THREE.ShaderMaterial({
-        // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
-        name: firePass === 0 ? 'rl-flipbook-smoke' : 'rl-flipbook-fire',
-        uniforms: uniforms(firePass),
-        vertexShader: VERT,
-        fragmentShader: FRAG,
-        transparent: true,
-        depthTest: firePass === 0,
-        depthWrite: false,
-        blending: THREE.NormalBlending,
-      });
+      writeTransmittance(
+        new THREE.ShaderMaterial({
+          // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
+          name: firePass === 0 ? 'rl-flipbook-smoke' : 'rl-flipbook-fire',
+          uniforms: uniforms(firePass),
+          vertexShader: VERT,
+          fragmentShader: FRAG,
+          transparent: true,
+          depthTest: firePass === 0,
+          depthWrite: false,
+        }),
+        // NormalBlending's colour factors; the alpha writes transmittance (GH-1705 A1).
+        'translucent'
+      );
     this.smokeMaterial = material(0);
     this.fireMaterial = material(1);
     this.mesh = new THREE.Mesh(geometry, this.smokeMaterial);

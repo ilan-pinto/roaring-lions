@@ -193,6 +193,7 @@ import { MATERIAL_MATHS } from './material-maths';
 import type { UnportedHook } from './backend/unported';
 import { setImageReleaseEnabled } from './units/gltf-loader';
 import { freezeSceneRoot, freezeStatic } from './static-matrix';
+import { opaqueAlpha } from './fx-transmittance';
 import { AO_RESOLUTION_SCALE, createAoPass, createPostChain, PIXEL_RATIO_CAP, type PostChain, type PostChainLike } from './post-chain';
 import type { OutputVignetteLike, OutputGradeLike, GradeApplyOptionsLike } from './post-chain-shared';
 import { resolveGrade, type GradeJson } from './grade-maths';
@@ -6091,6 +6092,9 @@ export class ThreeRenderer implements Renderer {
 
       const pixels = new Uint8Array(size * size * 4);
       this.renderer.readRenderTargetPixels(encoded, 0, 0, size, size, pixels);
+      // GH-1705 A1: the FX write their transmittance into the scene alpha and this `OutputPass` passes it through; the minimap
+      // draws the photo with its alpha, so a smoke puff would land as a see-through hole. The ground is opaque.
+      opaqueAlpha(pixels);
       // The rows are bottom-up here (GL's origin) and the app flips them --
       // `minimap.ts`'s `flipRows`, which is pure and has the two tests this
       // method cannot have.
@@ -6270,6 +6274,8 @@ export class ThreeRenderer implements Renderer {
       }
       const raw = await pending;
       if (raw === null || this.disposed) return null;
+      // GH-1705 A1: as the legacy path (`photographGround`), the ground is opaque whatever the FX wrote into the alpha.
+      opaqueAlpha(raw.data);
       return new ImageData(new Uint8ClampedArray(raw.data.buffer), raw.width, raw.height);
     } catch (err) {
       console.warn('[lions] ground albedo capture failed; the minimap keeps its painted terrain:', err);

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
+import { transmittanceKindOf } from '../fx-transmittance';
 import {
   COLLAPSE_SHROUD_AXIS_MAX,
   COLLAPSE_SHROUD_BLOOM_FRACTION,
@@ -383,7 +384,8 @@ describe('createCollapseShroudMaterial', () => {
     expect(m.transparent).toBe(true);
     expect(m.depthTest).toBe(false);
     expect(m.depthWrite).toBe(false);
-    expect(m.blending).toBe(THREE.NormalBlending);
+    // Normal blending's colour factors, with the alpha writing transmittance (GH-1705 A1; the factors are `fx-transmittance.test.ts`'s).
+    expect(transmittanceKindOf(m)).toBe('translucent');
   });
 });
 

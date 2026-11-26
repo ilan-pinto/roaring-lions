@@ -358,6 +358,7 @@
  * puffs -- to one tier or the other by its declared `layer`.
  */
 import * as THREE from 'three';
+import { writeTransmittance } from '../fx-transmittance';
 import { HDR_GAINS, hostileStreakGain, streakHeadGain, streakKindGain } from './hdr-gains';
 import { linearLuminance } from '../bloom';
 import type { Ops } from '../fog-ops';
@@ -1329,7 +1330,7 @@ export function softParticleOps<T>(
  * correction.
  */
 export function createParticleMaterial(depthTest: boolean, hotCore: boolean): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  return writeTransmittance(new THREE.ShaderMaterial({
     // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
     name: hotCore ? 'rl-fx-particle-hot' : 'rl-fx-particle',
     vertexShader: /* glsl */ `
@@ -1385,12 +1386,13 @@ export function createParticleMaterial(depthTest: boolean, hotCore: boolean): TH
     depthTest,
     depthWrite: false,
     side: THREE.FrontSide,
-    // NormalBlending, always -- see this function's own doc comment for why
-    // AdditiveBlending was tried and rejected. hotCore's opacity guarantee
-    // comes from the fragment shader above pinning alpha to 1, not from a
-    // different GPU blend equation.
-    blending: THREE.NormalBlending,
-  });
+    // NormalBlending's colour factors, always -- see this function's own doc
+    // comment for why AdditiveBlending was tried and rejected. hotCore's
+    // opacity guarantee comes from the fragment shader above pinning alpha to
+    // 1, not from a different GPU blend equation. GH-1705 A1: the alpha
+    // factors write transmittance (`writeTransmittance`), so a hot core
+    // (alpha 1) takes no AO and a smoke puff takes it in proportion.
+  }), 'translucent');
 }
 
 /**
@@ -1670,7 +1672,7 @@ export class ParticleInstancer {
  * building/ridge occlusion result actually depends on.
  */
 export function createTracerMaterial(depthTest = true): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  return writeTransmittance(new THREE.ShaderMaterial({
     // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
     name: 'rl-fx-tracer',
     uniforms: { uHdr: { value: 1 } },
@@ -1715,7 +1717,7 @@ export function createTracerMaterial(depthTest = true): THREE.ShaderMaterial {
     // (`depthTest: true` above) is unaffected by which faces get
     // rasterised.
     side: THREE.DoubleSide,
-  });
+  }), 'translucent');
 }
 
 /**
