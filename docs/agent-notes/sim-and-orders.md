@@ -687,8 +687,8 @@ model. The S4 re-run and the decision to open versus are written up separately.
   member's goal and waypoints equal to its rotated twin's, first Attack order on wadi_tarfan and milh_flats, both ends, three seeds
   (15 of 15 differed before, 0 after). No determinism pin moved (the formation world is blind to it); the literals that read it in
   `formation-calls.test.ts` and `formation-march.test.ts` were re-derived in the same change. Alone it turns the wadi mirror (b) from 64.1% TRIP to
-  50.5% PASS at 384 seeds, and is not enough on Beit. The P0 plain-order centroid is still floored (a base-game chirality; touching
-  it moves every pin, not P1c).
+  50.5% PASS at 384 seeds, and is not enough on Beit. The P0 plain-order centroid was still floored then (a base-game chirality, believed to move every pin, so not P1c);
+  GH-1807 fixed it later and it moved one literal, not the golden hash (see "The plain group-order origin" below).
 - **The Attack has no march pace (lead ruling Q1, `data/formations/attack.json` `pace: none`).** Checkpoints (`legs`, `leg_tiles` 8)
   and the 3 s dress stay. Column and Ambush keep `slowest_ground`. In S4's probe every unit is in the one Attack order, so KDF marched
   at the D9's 0.6 t/s (mortar 0.65) and Sarim at the Grad battery's 0.5 t/s, and D4 held that pace through contact: first ground
@@ -730,6 +730,37 @@ model. The S4 re-run and the decision to open versus are written up separately.
     their aircraft inside one order, the (c) arm's loose end orders them apart.
   - The P0 plain-order floored centroid (base-game chirality, moves every pin); the alternative comparator above was the diagnosis's `ZZ_AIR_PLAIN`
     hunk (`_coord/formations-p1c/scripts/zz-air-plain-alt.patch`, on top of `acc51a850`).
+
+
+## The plain group-order origin (GH-1807)
+
+A plain group order (and the loose units of a formation order) is framed from an ORIGIN tile: `assignFormation` reads
+`dx = click - from`, quantises the approach by `adx >= ady`, and lays the slot grid on that frame. The origin used to be the mean
+of each member's FLOORED tile, divided with truncation (`(sum - sum % n) / n`), which rounds toward low x and y in both ends of a
+point-symmetric map: the half-turned group was framed a tile off the exact image, and on a near-diagonal approach its axis flipped.
+It is now `tileOfMean(sumOfRawFx, n, extent)` in `sim.ts`: the tile that holds the mean raw position (floor of the mean), with a tie
+rule that is also end-symmetric. A mean that is exactly a whole number sits on the edge between two tiles and plain `floor` takes the
+higher one in both worlds (one tile off in the turned world); there the tile nearer the map centre wins (`2 * q > extent ? q - 1 : q`).
+A mean exactly at the map centre has no symmetric answer (the half-turn maps the group onto itself) and takes the higher tile. This
+extends GH-859 P1c, which fixed the same rounding for the template centroid (`tSumX`, summed in raw Fx and floored once), without that
+branch's own tie.
+
+- **The witness is `packages/sim/src/group-origin-equivariance.test.ts`**: B's goal tiles are the half-turn image of A's, as SETS (which id
+  takes which slot mirrors laterally by design), on a square and on a 30 x 20 map (so a swapped x/y extent is seen), for the plain
+  branch, for a mean on a tile edge and for the loose units. 9 of its 10 cases were red on `dev` before the fix (the loose-units tie case read green there).
+- **The golden hash did not move.** The replay has no plain group order whose origin the change touches. One literal did:
+  `tools/src/backtest/versus-probe.test.ts`, the wadi_tarfan game the two rule tables decide differently: the room's table still plays
+  the same game at `seedOf(0)` (side 1 by annihilation, 3240 ticks) and the single-player table's game went from 2920 to 2980 ticks.
+- **What it does on the lean (GH-1807, Market Town, villages `(15,14)` and `(80,81)`, armour left, 192 fresh seeds):** the splitter at the
+  west seat 80.2% and at the east seat 42.2% (gap +38.0) before, 84.9% and 74.5% (+10.4) after; spawned second, +31.3 before and -3.7 after.
+  The Long Crest armour-left cell is unmoved (65.1 / 77.1 before, 66.1 / 77.6 after, about -11.5), so that east lean has another cause.
+  Rujm Sawda read a 0.0 gap before and -3.2 after at 96 seeds (noise at that size).
+- **`pnpm versus:twin` cannot show this fix.** Its first divergence does not move (Market Town tick 1 at `--tol=256`, tick 12 at 16384, tick
+  347 at 32768; Rujm tick 188), because other asymmetries diverge first (the `fx.mul` floor, a unit's turn and path), long before an
+  origin could matter. Use the equivariance test above for the origin, and `versus:factor` for the lean.
+- **Left as it was:** `mission.ts` `centroid` (scripted missions), `start-layout.ts` and the stationary centroid at `sim.ts` ~11669 use
+  the same idiom for other purposes; they are not group-order origins and were not touched. `assignFormation`'s `dx < 0 ? -1 : 1` sends a
+  group already at its click forward in both worlds (it should mirror), a measure-zero case left alone.
 
 
 ## Versus win modes (GH-976 P1)
