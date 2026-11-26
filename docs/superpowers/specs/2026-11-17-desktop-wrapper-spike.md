@@ -241,7 +241,7 @@ re-packaged on a schedule to stay inside security support.
 - Windows: the same staging, `platform: 'win32'` in the packager call, plus a Squirrel or NSIS/MSI maker if an
   installer is wanted outside Steam (for Steam, the packaged folder is the depot content), and `@electron/windows-sign`
   with a certificate (open question 5).
-- macOS: `platform: 'darwin'`, `@electron/osx-sign` + `@electron/notarize` with Apple credentials, run on a Mac.
+- macOS: a build for DISTRIBUTION needs `platform: 'darwin'`, `@electron/osx-sign` + `@electron/notarize` with Apple credentials, run on a Mac. A LOCAL, UNSIGNED darwin-arm64 build for the developer's own Apple Silicon Mac is supported since 23 Nov 2026 (section 9.5); it never signs, notarises, uploads or publishes.
 - Steam: `steamworks.js` (pinned) in the main process, the SDK's redistributable `steam_api` library next to the
   executable (steamworks.js README), `steam_appid.txt` for local runs, the overlay switches, then a SteamPipe
   `app_build` script per depot. None of it is in the spike, because each needs the demo appID or a secret.
@@ -406,10 +406,17 @@ four helper call sites read `playerHost` (`ui/no-gpu.ts`, `ui/quality-hint.ts` a
 
 ### 9.5 Untested, open, and next
 
-- **Windows and macOS: not built, not run.** The packager call differs by `platform` (`win32` cross-builds from Linux
+- **macOS (23 Nov 2026): a local, unsigned darwin-arm64 build is supported** (`pnpm desktop:package` on an Apple Silicon Mac,
+  `platform: 'darwin'`, output `dist-desktop/shipped/Roaring Lions-darwin-arm64/Roaring Lions.app` and a `ditto` zip). Electron's
+  darwin-arm64 zip is pinned in `ELECTRON_SHA256` beside the Linux two (same `SHASUMS256.txt`). Flipping the fuses breaks the
+  .app's ad-hoc signature, which Apple Silicon will not run, so on darwin only `@electron/fuses` re-signs it ad hoc
+  (`resetAdHocDarwinSignature`, `codesign --sign -`: no certificate, no Apple account). No osx-sign, no notarisation, no
+  store: the bundle is for the developer's own Mac and is not for distribution. The `--smoke` run needs no xvfb there.
+  Never sign, notarise, upload or publish from this script; a distributable macOS build still needs the Apple credentials above.
+- **Windows: not built, not run; macOS distribution: not built.** The packager call differs by `platform` (`win32` cross-builds from Linux
   through `resedit`; `darwin` needs a Mac for signing), and `ELECTRON_SHA256` would gain those zips' sums. The
   `EnableEmbeddedAsarIntegrityValidation` fuse is only enforced on Windows and macOS, where the packager embeds the
-  hash; it has never been launched there. GH-1418's done-line is a Windows executable: that is the next build.
+  hash; it is exercised on macOS only by the local build above. GH-1418's done-line is a Windows executable: that is the next build.
 - **Linux asar integrity**: Electron validates it on Windows and macOS only, so the Linux bundle's `app.asar` is not
   integrity-checked.
 - **Versus** (question 3): the menu still offers Play with a friend; the lobby reaches the scheme's `/api/` 404 and

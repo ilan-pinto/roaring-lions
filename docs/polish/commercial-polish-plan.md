@@ -1,7 +1,7 @@
 # Roaring Lions — Commercial Polish Execution Plan
 
 > Adopted by the lead on 6 Oct 2026 as the **polish lane** of the execution plan
-> (https://claude.ai/artifact/SND5uxua1RtGy82cxR3JC7), with these adaptations:
+> (the lead's plan page, private), with these adaptations:
 > 1. The polish lane is presentation/UX only and runs from now; Stage 4 (economy F1–F4, Hold
 >    position, from 2 Nov) stays as planned. §18's "no new systems" binds this lane, not the roadmap;
 >    each new Stage 4 screen is polished to this bar when it lands.

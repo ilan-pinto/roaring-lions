@@ -21,6 +21,12 @@ async function flagOpen(db: D1Like, name: string): Promise<boolean> {
 export const steamOpen = (db: D1Like): Promise<boolean> => flagOpen(db, 'steam');
 
 /**
+ * True only for `flags.credits` = 'open' (GH-1680 C3; design §4, C8). A missing row, or any other value, is CLOSED, and
+ * while it is closed a victory grants no credits and answers exactly as it did before C3. Only the lead opens it.
+ */
+export const creditsOpen = (db: D1Like): Promise<boolean> => flagOpen(db, 'credits');
+
+/**
  * The providers `GET open` lists, i.e. what the app may draw buttons for (spec U1).
  *
  * Flag semantics, on purpose: `flags.google` governs THIS LIST ONLY. `google/start` and `google/return` check the

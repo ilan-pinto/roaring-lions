@@ -1145,6 +1145,34 @@ export const BOOT_SETTLE_SCRIPT = `(async () => {
   return JSON.stringify({ tick: window.__lions.sim.tickCount });
 })()`;
 
+/** How long the capture waits for the insignia's distance field before it refuses. The PNG is a few tens of KiB from the page's
+ *  own origin: a healthy load lands in well under a second, so this is a bound on a hang, never a tuned band. */
+export const INSIGNIA_READY_TIMEOUT_MS = 15_000;
+
+/** The wait itself (GH-1741, the lead's ruling): run BEFORE `BOOT_SETTLE_SCRIPT`, so the settle frames draw the roundels. It reads
+ *  `__lions.insigniaReady()` (true: bound or none owed; false: the load failed) and races it against a timer. Returns
+ *  `{ ready: true | false | null }`, null meaning the timer won. The timer is cleared so the page holds nothing open. */
+export const INSIGNIA_READY_SCRIPT = `(async () => {
+  let timer;
+  const timeout = new Promise(function (res) { timer = setTimeout(function () { res(null); }, ${INSIGNIA_READY_TIMEOUT_MS}); });
+  const ready = await Promise.race([window.__lions.insigniaReady(), timeout]);
+  clearTimeout(timer);
+  return JSON.stringify({ ready: ready });
+})()`;
+
+/** Why a capture whose insignia wait returned `ready` must not be photographed, or null when it may. Never a silent capture
+ *  without the roundels: a hang and a failed load both refuse, naming the insignia. */
+export function insigniaReadyRefusal(ready: boolean | null): string | null {
+  if (ready === true) return null;
+  if (ready === false) {
+    return 'the Roaring Lion insignia distance field failed to load: the vehicle hulls would be captured without their roundels';
+  }
+  return (
+    `the Roaring Lion insignia distance field was not loaded after ${INSIGNIA_READY_TIMEOUT_MS} ms: ` +
+    'the vehicle hulls would be captured without their roundels, so the capture is refused'
+  );
+}
+
 /** Why a capture whose sim reached `tick` before its capture step must not be
  *  photographed, or null when it may: the boot freeze held only if the sim
  *  stands exactly where the settle stepped it. */

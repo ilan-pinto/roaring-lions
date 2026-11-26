@@ -228,6 +228,9 @@ that `wrangler.jsonc` does not declare (the same reason `FEEDBACK_CLOSED` is a s
   relay-restart test persists through the shared `resourcePersistencePath` instead.
 - Rate limiters are not bound in the Miniflare run (`Env` treats them as optional); the routes' limiter use is
   covered by `routes.test.ts`.
+- `pnpm net:soak` (GH-1790, `net-soak.md`) plays fifteen rooms at once in the Node local relay, nine of them to the
+  35-minute cap, with drops of 5, 30, 59 and 61 s. It is the same room code as the Worker's, not workerd: it says nothing
+  about hibernation or the isolate's memory limit.
 - Retiring the lever later (removing `ROOMS_LEGACY`, the `index.ts` export, and adding
   `{ "tag": "net-v2", "deleted_classes": ["MatchRoom"] }`) is a one-file PR with no timer (design §13). F4 must be
   updated in the same PR.

@@ -279,6 +279,8 @@ export class InsigniaShared {
   private readonly placeholder: THREE.DataTexture;
   private loaded: THREE.Texture | null = null;
   private disposed = false;
+  /** The in-flight (or finished) `load`, as "the real field is bound". Null until `load` is called. */
+  private pending: Promise<boolean> | null = null;
 
   constructor(colorHex: string = paletteHex(INSIGNIA_COLOR_KEY)) {
     this.placeholder = placeholderTexture();
@@ -305,7 +307,7 @@ export class InsigniaShared {
 
   /** Fetch the field. Fail-soft: a failure names the file and keeps the placeholder, so the units draw as they did. */
   load(url: string): Promise<void> {
-    return new Promise((resolve) => {
+    const done = new Promise<void>((resolve) => {
       new THREE.TextureLoader().load(
         url,
         (tex) => {
@@ -319,6 +321,17 @@ export class InsigniaShared {
         }
       );
     });
+    this.pending = done.then(() => this.loaded !== null);
+    return done;
+  }
+
+  /**
+   * GH-1741: resolves once the load has SETTLED, to true when the real field replaced the placeholder and false when the load
+   * failed (the placeholder stays). Resolves true at once when no load was ever requested: nothing is owed, so a mission with no
+   * framed vehicle is never held. A readback for the capture gate; the load itself stays unawaited in shipping code.
+   */
+  ready(): Promise<boolean> {
+    return this.pending ?? Promise.resolve(true);
   }
 
   get hasTexture(): boolean {

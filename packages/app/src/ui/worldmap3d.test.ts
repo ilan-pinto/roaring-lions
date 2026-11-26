@@ -351,6 +351,77 @@ describe('the town pins', () => {
     expect(dy('umm_zeitoun')).toBe('0px');
   });
 
+  // v0.135.0: the pin stays on the projected point; only the label moves.
+  // jsdom measures labels 0x0, so eight pins on one point force rows up, rows
+  // down and a flip to the left within a few slots.
+  const STACK = ['tel_marum', 'qarn_hadid', 'umm_zeitoun', 'ein_qasab', 'wadi_halam', 'beit_sahwan', 'qasr_liwan', 'khan_rafid'];
+  const stage = (s: ReturnType<typeof mountScreen>, id: string) => s.el.querySelector(`[data-town="${id}"]`) as HTMLElement;
+
+  it('moves only the label of a crowded pin: left/top stay on the point, --dy is signed, data-flip marks a left label', async () => {
+    const s = mountScreen({});
+    await s.ready;
+    s.view().frame(STACK.map((id) => ({ id, x: 100, y: 88 })), 0);
+    let up = 0;
+    let flipped = 0;
+    for (const id of STACK) {
+      const pin = stage(s, id);
+      expect(pin.style.left).toBe('100px');
+      expect(pin.style.top).toBe('88px');
+      const dy = parseFloat(pin.style.getPropertyValue('--dy'));
+      // The leader follows |dy|: 4 px shorter, never negative.
+      expect(pin.style.getPropertyValue('--leader')).toBe(`${Math.max(0, Math.abs(dy) - 4)}px`);
+      if (dy < 0) up++;
+      if (pin.dataset.flip === '1') flipped++;
+      else expect(pin.dataset.flip).toBeUndefined();
+    }
+    expect(up).toBeGreaterThan(0);
+    expect(flipped).toBeGreaterThan(0);
+    expect(flipped).toBeLessThan(STACK.length);
+  });
+
+  it('holds label slots steady while the board turns a little (the frame loop hands last frame back)', async () => {
+    // Real plate sizes (jsdom measures 0), the 12 real pins, a shear sweep.
+    // Without last frame's placement the same sweep changes 38 slots.
+    const size = { w: 130, h: 23 };
+    const wDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+    const hDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => size.w });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => size.h });
+    try {
+      const s = mountScreen({});
+      await s.ready;
+      const base: [string, number, number][] = [
+        ['beit_sahwan', 525.2, 215.5], ['qasr_liwan', 542.4, 199.4], ['khan_rafid', 490.8, 254], ['deir_amun', 575.3, 271.3],
+        ['bir_tarsha', 587.6, 276.7], ['jurf_nadi', 547.4, 213.7], ['mina_sahil', 552.2, 186.9], ['tel_marum', 621, 194.2],
+        ['qarn_hadid', 662.4, 197.9], ['umm_zeitoun', 704.4, 198.1], ['ein_qasab', 495.9, 176.5], ['wadi_halam', 521.4, 150.6],
+      ];
+      const slot = (id: string): string => `${stage(s, id).style.getPropertyValue('--dy')}|${stage(s, id).dataset.flip ?? ''}`;
+      let prev: string[] | null = null;
+      let changes = 0;
+      for (let f = 0; f <= 40; f++) {
+        s.view().frame(base.map(([id, x, y]) => ({ id, x: x + (y - 215) * 0.01 * f, y: y - (x - 540) * 0.004 * f })), 0);
+        const cur = base.map(([id]) => slot(id));
+        if (prev) changes += cur.filter((v, i) => v !== prev![i]).length;
+        prev = cur;
+      }
+      expect(changes).toBeLessThanOrEqual(15);
+    } finally {
+      if (wDesc) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', wDesc);
+      if (hDesc) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', hDesc);
+    }
+  });
+
+  it('clears data-flip and --dy when the crowd disperses', async () => {
+    const s = mountScreen({});
+    await s.ready;
+    s.view().frame(STACK.map((id) => ({ id, x: 100, y: 88 })), 0);
+    s.view().frame(STACK.map((id, i) => ({ id, x: 100 + i * 300, y: 88 })), 0);
+    for (const id of STACK) {
+      expect(stage(s, id).dataset.flip).toBeUndefined();
+      expect(stage(s, id).style.getPropertyValue('--dy')).toBe('0px');
+    }
+  });
+
   it('links a playable town and labels its progress', async () => {
     const s = mountScreen({ 'campaign.completed_missions': ['beit_sahwan_breach'] });
     await s.ready;

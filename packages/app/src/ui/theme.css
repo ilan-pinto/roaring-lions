@@ -901,7 +901,8 @@ body {
      the board turns -- the pin's own screen position (`pin.style.left/top`,
      set from the projection every frame) never moves; only this transform,
      and with it the rendered ring and label together, does. */
-  transform: translate(0.875rem, calc(-50% + var(--dy, 0px)));
+  --dx: 0.875rem;
+  transform: translate(var(--dx), calc(-50% + var(--dy, 0px)));
   /* PA-20: a backing plate. Type on the diorama was a halo on bare terrain,
      which a dark rock face or a pale desert both swallowed ("Umm Zeitoun"). The
      plate is the panel's own tokens, a little see-through so the ground still
@@ -921,7 +922,7 @@ body {
    affordance a mouse gets from `:hover` has to be reachable from JS too. */
 .rl-world--3d .rl-world__town:has(.rl-world__townlink):hover,
 .rl-world--3d .rl-world__town:has(.rl-world__townlink)[data-hover='1'] {
-  transform: translate(0.875rem, calc(-50% + var(--dy, 0px))) scale(1.08);
+  transform: translate(var(--dx), calc(-50% + var(--dy, 0px))) scale(1.08);
 }
 /* A locked or empty pin has no link to move under the cursor -- same rule
    as the flat board's twin comment above: only a town you can actually
@@ -935,7 +936,20 @@ body {
 /* The leader's horizontal anchor for THIS board -- beside the pin, not
    centred on it, so the generic rule's 50% is wrong here. Every other leader
    property comes from the generic `.rl-world__town::before` rule above. */
-.rl-world--3d .rl-world__town::before { inset-inline-start: 0.4375rem; }
+.rl-world--3d .rl-world__town::before {
+  /* On the RING's own x, and spanning from the ring to the label's row: the
+     label moves up or down (`--dy`, signed), the ring does not. */
+  inset-inline-start: -0.59375rem;
+  bottom: auto;
+  top: calc(50% - max(var(--dy, 0px), 0px));
+}
+/* A label the layout flipped to the pin's LEFT (`placeLabels`, label-layout.ts):
+   the plate stands left of the point. The ring and leader keep the SAME x
+   as unflipped (point+2..+11): the end offsets are the mirror of the start
+   ones plus the plate's own 14 px stand-off and 1 px border, twice. */
+.rl-world--3d .rl-world__town[data-flip='1'] { --dx: calc(-100% - 0.875rem); }
+.rl-world--3d .rl-world__town[data-flip='1']::before { inset-inline-start: auto; inset-inline-end: -1.34375rem; }
+.rl-world--3d .rl-world__town[data-flip='1']::after { inset-inline-start: auto; inset-inline-end: -1.625rem; }
 .rl-world--3d .rl-world__town::after {
   /* The pin itself: a small ring on the marker's exact point, with the label
      beside it. Without this the text floats with nothing tying it to ground.
@@ -944,7 +958,8 @@ body {
   content: '';
   position: absolute;
   inset-inline-start: -0.8125rem;
-  top: 50%;
+  /* The ring stays on the point whatever `--dy` did to the plate. */
+  top: calc(50% - var(--dy, 0px));
   width: 0.4375rem;
   height: 0.4375rem;
   margin-top: -0.25rem;
@@ -5208,6 +5223,19 @@ fieldset.rl-sandbox__sides {
 .rl-aar__coins-status { font-size: var(--t-s); color: var(--ink-mute); }
 .rl-aar__coins[data-phase='saved'] .rl-aar__coins-status { color: var(--good); }
 .rl-aar__coins-total { flex-basis: 100%; color: var(--ink-dim); }
+/* GH-1680 C5: the live credit line while the server holds the credits, "+220 Credits paid · brigade now 5220 / Counting...":
+   the coin line's layout. Its saved status stays muted: VR-25 keeps --good off anything a currency labels. */
+.rl-aar__credits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  margin: 0;
+  font: var(--t-m) / 1.4 var(--font-body);
+  color: var(--ink);
+}
+.rl-aar__credits-n { font-weight: 600; }
+.rl-aar__credits-status { font-size: var(--t-s); color: var(--ink-mute); }
 /* GH-1075 A2: the guest's "Save your progress" line in the debrief, and the Saves screen's held list. */
 .rl-aar__prompt {
   display: flex;

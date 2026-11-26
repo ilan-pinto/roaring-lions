@@ -346,8 +346,12 @@ async function serve(request) {
 if (SMOKE) {
   // A headless box has no GPU: let WebGL fall back to SwiftShader (Chromium no longer does that on its own). Smoke
   // bundles only: a shipped bundle never sets this, so a player's machine never silently draws on the CPU.
-  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
-  app.commandLine.appendSwitch('use-angle', 'swiftshader');
+  // macOS always has a GPU (Metal through ANGLE) and SwiftShader there gave no WebGL2 context (measured, 23 Nov), so the
+  // fallback is for the other hosts only.
+  if (process.platform !== 'darwin') {
+    app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+    app.commandLine.appendSwitch('use-angle', 'swiftshader');
+  }
   // Its own profile, set before `ready`: a smoke run never writes into the player's `~/.config/Roaring Lions`.
   const profile = SMOKE_OUT !== '' ? path.join(SMOKE_OUT, 'profile') : mkdtempSync(path.join(os.tmpdir(), 'rl-desktop-smoke-'));
   app.setPath('userData', profile);

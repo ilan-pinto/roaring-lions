@@ -30,6 +30,19 @@ describe('the accounts table map', () => {
     expect(Object.keys(row).sort()).toEqual(cols.filter((c) => c !== 'member_id').sort());
   });
 
+  // GH-1680 C1: the same column-level read for the credits tables. A column 0005 creates that the export does not select,
+  // or a table the map does not carry, goes red here.
+  it.each(['brigade_state', 'credit_journal'])('the %s export selects every column 0005 creates (GH-1680 C1)', async (table) => {
+    const h = accountHarness();
+    await seedFullMember(h.db, 1_000_000);
+    const cols = (await h.db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all<{ name: string }>()).results.map((r) => r.name);
+    expect(cols.length).toBeGreaterThanOrEqual(8);
+    const sql = MEMBER_TABLES.find((t) => t.table === table)?.exportSql ?? '';
+    expect(sql, `${table} is in MEMBER_TABLES with an export`).not.toBe('');
+    const row = (await h.db.prepare(sql).bind('m1').first<Record<string, unknown>>()) ?? {};
+    expect(Object.keys(row).sort()).toEqual(cols.filter((c) => c !== 'member_id').sort());
+  });
+
   it('deletes child-first with member last and sweeps match records after the seats', () => {
     expect(MEMBER_TABLES[MEMBER_TABLES.length - 1]?.table).toBe('member');
     const sql = deleteStatements().map((s) => s.sql);

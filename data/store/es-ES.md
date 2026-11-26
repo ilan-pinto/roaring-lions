@@ -17,7 +17,7 @@ Usted manda un batallón de las Kedem Defence Forces en la tierra ficticia de Ke
 
 **La contención es una puntuación.** Cada misión tiene reglas de enfrentamiento. Disparar contra un edificio protegido o una calle señalizada cuesta puntos de Conducta. La unidad que gana el combate no siempre es la que puede permitirse emplear.
 
-**Una campaña de misiones cortas.** Cuarenta y una misiones por las ciudades de Kedem, casi todas pensadas para durar de cinco a siete minutos. Las unidades que conserve y los créditos que gane pasan a la misión siguiente.
+**Una campaña de misiones cortas.** Cuarenta y nueve misiones por las ciudades de Kedem, casi todas pensadas para durar de cinco a siete minutos. Las unidades que conserve y los créditos que gane pasan a la misión siguiente.
 
 **Herramientas para una operación de verdad.**
 - Humo, fuego de mortero, barridos de drones y ataques de precisión, pagados con la inteligencia que se gana cumpliendo la misión.
@@ -27,7 +27,7 @@ Usted manda un batallón de las Kedem Defence Forces en la tierra ficticia de Ke
 
 **Su brigada.** Gane créditos en la campaña, mejore sus unidades y examínelas en el garaje. Los créditos de brigada se ganan y nunca se venden.
 
-**Más allá de la campaña.** Recorra cualquiera de los 49 mapas en partida libre con una fuerza completa. Juegue contra un amigo con un código de sala, KDF contra Sarim, o juegue contra el ordenador.
+**Más allá de la campaña.** Recorra cualquiera de los 55 mapas en partida libre con una fuerza completa. Juegue contra un amigo con un código de sala, KDF contra Sarim, o juegue contra el ordenador.
 
 **A su medida.** Teclas reasignables, modos de visión del color, tamaño de texto e interfaz ajustables, animaciones reducidas, tres niveles de calidad y una partida guardada que se puede reanudar en mitad de la misión.
 
@@ -36,11 +36,11 @@ Usted manda un batallón de las Kedem Defence Forces en la tierra ficticia de Ke
 ## Key features
 - Un modelo de combate realista: orientación del blindaje, cobertura, línea de visión, altura y supresión
 - Reglas de enfrentamiento y una puntuación de Conducta que hacen de la contención parte de la victoria
-- Una campaña de cuarenta y una misiones cortas en la tierra ficticia de Kedem
+- Una campaña de cuarenta y nueve misiones cortas en la tierra ficticia de Kedem
 - Apoyo de fuego con humo, mortero, drones y ataques de precisión, edificios guarnecidos, túneles, heridos y civiles
 - Más de 40 tipos de unidad, desde escuadras de fusileros hasta carros de combate y helicópteros
 - Una brigada persistente con créditos, mejoras y garaje
-- Partida libre en 49 mapas, partidas con amigos mediante código de sala y una partida contra el ordenador
+- Partida libre en 55 mapas, partidas con amigos mediante código de sala y una partida contra el ordenador
 - Accesibilidad: teclas reasignables, modos de visión del color, tamaño de texto, animaciones reducidas
 - Gratis para jugar, con monedas Roar para unidades nuevas y niveles de mejora
 

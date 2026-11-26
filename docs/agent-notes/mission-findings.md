@@ -396,6 +396,38 @@ it had before (pinned by literals recorded on `main` before the change, `mission
   entry, which the runtime does.
 
 
+## Jurf Nadi I to IV: what authoring the plans measured (GH-1438, 22 Nov 2026)
+
+The level script (`docs/campaign/jurf_nadi/level-script.md`) is the authority for the data; these are the facts the scripted plans and `tools/src/jn_*.test.ts` added.
+
+- **A charge squad hunts what its SIDE has identified, from any distance.** The first identification of anything of ours by any enemy body (a
+  cell's 7 tiles, the fence watch's 10) sends every charge squad on the map at the nearest identified unit of ours. The plans keep every soft unit out
+  of every enemy's sight until the sniper has taken the belts from beside the road (the AMR outranges the belt's sight by 8 tiles), and a unit the camp
+  builds waits at the camp until the belts are down (a belt that sees it sends all three).
+- **Identification is a dwell, not a glance.** A stationary sniper or Zikit needs about 15 s on a cell at 12 to 14 tiles; the I plan's Zikit stands 40 s
+  at each of two spots (the ring road, then the west edge) and every cell is found on 30 of 30 seeds.
+- **A civilian is shepherded on its own.** `stepCivilians` tests each person against the soldier, so a UGV at the pen's edge frees one and a UGV among
+  the six frees all six. A jeep or any carrier within four tiles takes civilians aboard (`load`), which is the stranded-transport latch's door: II's plan
+  shepherds with rifles on foot and never buys a carrier.
+- **A garrisoned house is out of the Lavi's line behind a workshop.** III's crew in the firing position is only in the gun's line from the lane north of
+  it (17.5, 5.5): from further east the two workshops stand in the way, and the gun then spends its time on the workshop it can see. It is also the
+  squad's decoy: the second push's vests (270 s) run at the nearest thing of ours they can see, and from (10,3) that is the hull.
+- **`chargeTunnel` holds its clock at zero below contact level 2**, and an engineer ordered from far off walks to the nearest tile of the route, which
+  for a route whose vent sits under a buried cell is the cell. IV's engineers die to the stock on a vent unless the rifles are on it first.
+- **IV's yard tube reaches 16 tiles, which is the whole south of the map.** The Sarim mortar crew at (34.5, 21.5) hits the start line, the spoil field and
+  the vent of route c, and every engineer that stood on that vent died to it (plus the garrison cell in the house at (29, 21), 5 tiles off). The Lavi
+  has line of sight to the tube from (33.5, 27.5) (or (27.5, 27.5), (25.5, 27.5)) and killed it by 34 s on seed 6 (the worst one); from (31.5, 29.5) or the road's end it
+  never does (the hesco row at y 23 is in the way), and the AMR from (34.5, 32.5) only wounds it. The plan sends the hull there once d and e are down, and the
+  engineers go to c only when the tube is dead or after 90 s. After c the hull goes to (22.5, 20.5) on the west edge of the yard, outside its zone (a unit in the zone wakes
+  the lee), and stays: moving it on to the hamlet's front (21.5, 14.5) put the 120 mm into the protected hamlet (Conduct 85, `keep_the_hamlet` lost).
+  The camp's squads are sent on to the push every ten seconds, and the engineers wait behind the rifles (25.5, 32.5) rather than on the vent they have just brought down.
+  30 of 30 on the sweep seeds (200 to 288 s) and 8 of 8 at Easier, Easier plus relief and Harder after that.
+- **III's engineers must not be re-ordered every three seconds.** A fresh `demolish` order with the target list shifting as works fall restarts the walk: the plan now gives each
+  engineer one structure and leaves it alone while it stands, and only orders them once they stand on the north lane (a diagonal from the start across the middle meets the south
+  lane's rifles). The relief unit of the Easier plus relief reading is a loaned squad and medic that the harness sends across the middle; the plan sends them round by the east
+  ground with the camp's units.
+
+
 ## Khan Rafid IV, Second Floor: what the level script did not measure (22 Nov 2026)
 
 The design, the narrative sheet and the level script were written without a sim to run (`level-script-iv.md` §8: nothing was walked). Building the mission
@@ -436,3 +468,25 @@ together when it enters `kr4_extract` (13.3 s from the gate), so a carried arriv
 stand beside it" is true in its effect and not in its object: a mortar parked at (23,36) shelled the rocket team's house (5 a shot into `houses_w`, three
 shots end the mission), because only a building holding an IDENTIFIED enemy is engaged, and the guards are identified only when they fire. The test pins the
 effect (the ceiling is crossed by 2.7 min), not the building.
+## Mina Sahil, what the playtest found (GH-1438, 22 Nov 2026)
+
+Four missions on one base map (`data/maps/mina_sahil*.json`), plans in `tools/src/backtest/plans/mina_sahil*.ts`, the probe `tools/src/backtest/ms_probe.ts`.
+
+- **A work is a mission structure, never a grid glyph.** `validate:data` refuses `F`, `P` and `X` in a map's rows (they are works); the town's firing positions,
+  posts and workshops are `structures[]` entries of the mission. `H`, `g` and `T` stay in the grid.
+- **The carry's sign is negative for an unwary route.** III's `last_cell` marks the Kornet team IV fields at (21,27.5). A marked body spawns identified and
+  forfeits its ambush, so it is a plain unit that fires at the nearest forward squad in about five seconds and kills it (a Kornet round is 400 against a
+  squad's 400). A forward squad sent straight at the middle crossing was lost on 11 of 30 seeds marked and on 0 of 30 unmarked; the shipped plan sends the
+  pair north-west out of its sight first and wins 30 of 30 either way. The briefing's "if it was not found it fires first" is true of the unmarked cell and
+  understates the marked one.
+- **A tracked hull jams in the firing positions' cluster.** III's D9 driving into the south quay's cluster before the east firing position is down stands in
+  the gap between the posts and the firing positions with an order on and never moves. The plan works the quay from its east edge, steals a claim held 25 s
+  without progress, and sends the Lavi and the squads in once six works are left (the cellar cells run for the coast corner and stand on the last berm).
+- **Heavy rounds are billed by where they land, not by what they hit.** II's flagged city south of row 30 bills 5 a near miss every 10 s: the Lavi's gun at
+  the customs house (a garrisoned structure is a target even when the man in it is not), the missile team at a ring-road post and the mortar at anything
+  near a crowd. The plan keeps the missile team out of reach, restrains the Lavi once Conduct reads under 76, and the sniper takes the south.
+- **No hold-fire order.** IV's restraint is a positioning problem: the Lavi stands at x 40.5, where nothing it can fire at is west of the Line; a Lavi at
+  x 36 reaches x 24 and lost 12 Conduct (four bills of 3, past the ceiling of 10) on seed 424242.
+- **Counts a town moves** (so the next town finds them): LADDER_CREDITS 9242 -> 10212 and LADDER_STARS 92 -> 102 (four open missions), LADDER_MISSIONS
+  39 -> 43, the intel pin 54 -> 57, the Roar-coin ceiling 1050 -> 1140 and the worker's 1175 -> 1275, `world.taken` 24 -> 32, the maps' count in six
+  tests, and the town's own `NAMED_EXCEPTIONS` entry. A plan that banks its purse is counted by `BANKING_OVER_30_MAX` (15): II and III buy squads.

@@ -10,102 +10,29 @@
  * journal row and stored slot, so the cron's stricter per-statement policy is not one a claim can meet, and it is reported
  * (`statements`), not gated. The 51st call throws, so a run past the limit cannot pass quietly. The pin is EXACT, so a new
  * query on the claim path fails here (above the pin, long before 50) and is weighed against the headroom.
+ *
+ * GH-1680 C6: with the credits flag open, a member with no `brigade_state` row is seeded by the claim (the row read and the
+ * migrate check each try, the seed in the batch, the state answer's row read), so the flag-open seeding claim is the worst
+ * case, pinned as `WORST`; the flag-closed route keeps its own exact pin (`CLOSED`).
+ *
+ * GH-1680 C10 (the claim split): the claim reads the credits in no query of its own (they are sub-selects of its first read)
+ * and seeds nothing; the seed runs in the follow-up `credits/settle`, its own invocation, pinned here too (`SETTLE_LANDS`,
+ * `SETTLE_WORST`).
  */
-import { emptyAccount, migrateRoar, parseWorld, SAVE_VERSION, storeInputFor, storeItems, worldMissionIds } from '@lions/economy';
-import { world } from '@lions/data';
+import { emptyAccount } from '@lions/economy';
 import { describe, expect, it } from 'vitest';
 import { CAS_TRIES } from './config';
-import { handleAccount } from './routes';
-import { accountHarness, seedWalletMember, testCouponTable, TEST_COUPON_COIN_ID, TEST_COUPON_CREDIT_ID } from './test-kit';
-import { metered, newMeter, type Meter } from '../test-d1-meter';
-
-const DAY = 86_400_000;
-const T0 = 20_000 * DAY + 3_600_000;
-/** The Free plan's queries per Worker invocation (a batch counts as one). */
-const LIMIT = 50;
-const [M1 = '', M2 = ''] = worldMissionIds(parseWorld(world));
-const CODE = 'BUDGET-CODE';
-let seq = 1;
-const op = (): string => `${String(seq++).padStart(8, '0')}-b0b0-4b0b-8b0b-b0b0b0b0b0b0`;
-const dev = (n: number): string => `dddddddd-${String(n).padStart(4, '0')}-4ddd-8ddd-dddddddddddd`;
-const ledgerOf = (ids: string[]) => ({
-  'campaign.completed_missions': ids,
-  'campaign.mission_results': Object.fromEntries(ids.map((id) => [id, { stars: 3, roe: 0, ticks: 0, lost: 0 }])),
-});
-
-interface World {
-  meter: Meter;
-  /** One claim; `spent` is what the invocation has already spent before it (the not-blind check). */
-  claim: (n: number, spent?: number) => Promise<Response>;
-  /** The claim batches that failed their CAS (a racing wallet write before each). */
-  raced: () => number;
-  /** A count read straight off the database, outside the meter. */
-  count: (sql: string) => number;
-}
-
-/** A member (with a stored campaign unless `stored: false`), and `fails` claim batches lost to a racing wallet write. */
-async function world0(o: { fails: number; stored?: boolean; newDay?: boolean }): Promise<World> {
-  const meter = newMeter();
-  let raced = 0;
-  const h = accountHarness({
-    now: T0,
-    handler: (req, env, now) =>
-      handleAccount(
-        req,
-        {
-          ...env,
-          ACCOUNTS: metered(env.ACCOUNTS, meter, {
-            limit: LIMIT,
-            by: 'calls',
-            // The claim's batch (a wallet write, journal rows, the slots, device_claim, the guards): a racing wallet write
-            // lands first, so the wallet's revision guard fails the batch and `budgetedOp` tries again.
-            beforeBatch: (count) => {
-              if (count > 5 && raced < o.fails) {
-                raced++;
-                h.db.raw.prepare("UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'").run();
-              }
-            },
-          }),
-        },
-        now,
-        { fetch: async () => new Response('no', { status: 500 }), coupons: testCouponTable(CODE) },
-      ),
-  });
-  const { cookie } = await seedWalletMember(h.db, 'm1', T0);
-  // The session's first request of the day refreshes it (`session.ts`, one batch more): the true worst case.
-  if (o.newDay === true) h.db.raw.prepare('UPDATE session SET last_seen_day = last_seen_day - 1').run();
-  if (o.stored !== false) {
-    await h.db
-      .prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', ?1, ?2, 10, 1, 1)")
-      .bind(JSON.stringify(ledgerOf([M1])), JSON.stringify(emptyAccount()))
-      .run();
-  }
-  // Every entitlement the Stores sell, carried as asks; the claim prices each one.
-  const items = storeItems(storeInputFor({ ledger: {}, brigade: emptyAccount(), roar: migrateRoar({}) }));
-  const upgrades: Record<string, Record<string, { tier: number; paidTiers: number }>> = {};
-  for (const t of items.tiers) (upgrades[t.unitId] ??= {})[t.track] = { tier: t.length, paidTiers: 0 };
-  const units = Object.fromEntries(items.units.map((u) => [u.id, { free: true }]));
-  const slot = (i: number) => ({ id: `s${i}`, slot: { version: SAVE_VERSION, id: `s${i}`, name: `slot ${i}`, savedAt: i, build: 'b1', ledger: ledgerOf([M1]), account: emptyAccount(), tutorialDone: false } });
-  const claim = (n: number, spent = 0) => {
-    meter.n = 0;
-    meter.calls = spent;
-    meter.over = 0;
-    meter.log = [];
-    return h.call('POST', '/api/account/claim', {
-      cookie,
-      body: {
-        op_id: op(),
-        device_id: dev(n),
-        campaign: { ledger: ledgerOf([M1, M2]), brigade: emptyAccount(), tutorialDone: true },
-        // More than the 12 player slots, so the room is counted and the rest are `rejected: cap`.
-        slots: Array.from({ length: 16 }, (_, i) => slot(i)),
-        wallet: { coins: { free: 1_000_000, paid: 0 }, entitlements: { units, upgrades } },
-        coupons: [TEST_COUPON_CREDIT_ID, TEST_COUPON_COIN_ID, 'unknown'],
-      },
-    });
-  };
-  return { meter, claim, raced: () => raced, count: (sql) => (h.db.raw.prepare(sql).get() as { n: number }).n };
-}
+import { LIMIT, world0 as world0Of, type RowSeed } from './claim-budget.test-helper';
+import { TEST_COUPON_COIN_ID } from './test-kit';
+/** The racing wallet write a lost batch is staged with (the helper takes it from here: see its `race`). GH-1680 C9: the world
+ *  lives in `claim-budget.test-helper.ts`, shared with `claim-budget-open.test.ts`. */
+const RACE = "UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'";
+/** A member (with a stored campaign unless `stored: false`), and `fails` claim batches lost to a racing wallet write. With
+ *  `open` (GH-1680 C6), the credits flag is open and the member has no credits row, so the claim seeds one from the helper's
+ *  310-credit brigade (C10: the follow-up settle seeds it, the claim does not); closed, the campaigns carry the empty account,
+ *  as dev's pin measured. `row` and `raceFrom` are the helper's (C9, C10). */
+const world0 = (o: { fails: number; stored?: boolean; newDay?: boolean; open?: boolean; row?: RowSeed; raceFrom?: number }) =>
+  world0Of({ ...o, open: o.open === true, ...(o.open === true ? {} : { brigade: emptyAccount() }), race: RACE });
 
 /**
  * The measured worst case (a session's first request of the day, which refreshes it in one batch; a stored campaign; two
@@ -114,11 +41,32 @@ async function world0(o: { fails: number; stored?: boolean; newDay?: boolean }):
  * trimmed 11 with no change in behaviour: the revisions read after a lost race is the next try's `seen` (`budgetedOp`, 2),
  * the device's stored result and the device count are one read (3), the used coupons and the coupon coins one read (3),
  * and the slot counts are read once a try and handed to `conflictSlot` (3). The per-statement count (`statements`) is
- * reported, not gated.
+ * reported, not gated. GH-1680 C4 adds one: the answer's `stateOf` reads `flags.credits` (41 -> 42, 126 -> 127 statements;
+ * with the flag open it reads the member's brigade row too, one more). That is the flag-CLOSED route's pin, kept exact here.
+ * GH-1680 C10: 42 -> 41, 127 -> 126: the `flags.credits` read is a sub-select of the claim's first read (`CREDITS_FACTS_SQL`).
  */
-const WORST = { calls: 41, statements: 126 };
-/** The room left under the platform's 50 at the worst case: 41 of 50, 9 spare (40 on a session already seen today). */
+const CLOSED = { calls: 41, statements: 126 };
+/**
+ * GH-1680 C6: the worst case with the credits flag open, a member with no credits row, so the claim seeds one (the same
+ * session-first-of-the-day, stored-campaign, two-lost-batches claim). It reads the row and the migrate check each try, writes
+ * the seed in the batch, and the state answer reads the row: 42 -> 49 calls, 127 -> 143 statements (C6's own head measured
+ * 48 without the session refresh dev's pin added). Measured by this test, not by arithmetic.
+ *
+ * GH-1680 C10 moved the claim's credits work into its own request (`credits/settle`): the flag read (1) and, each try, the
+ * row read and the migrate check (6) are sub-selects of the claim's first read, and the state answer reuses the row that read
+ * (1); the seed's statements left the batch. 49 -> 41 calls, 143 -> 129 statements, read from this test's run: the same 41 as
+ * the flag-closed claim, the dev-alone count of PR 1728 (40 on a session already seen today).
+ */
+const WORST = { calls: 41, statements: 129 };
+/** The room left under the platform's 50 at the worst case: 41 of 50, 9 spare. */
 const HEADROOM = 9;
+/**
+ * GH-1680 C10: the follow-up `credits/settle`, on the session's first request of the day, an unmigrated member with a stored
+ * campaign, the seed's batch lost to a racing coin write (its wallet guard). `SETTLE_LANDS`: lost twice, the third lands.
+ * `SETTLE_WORST`: lost all three (409 `busy`, the revisions read once more), the settle's true worst case: 32 of 50.
+ */
+const SETTLE_LANDS = { calls: 30, statements: 43 };
+const SETTLE_WORST = 32;
 
 describe('one claim stays under 50 D1 queries per invocation, the worst case over CAS_TRIES', () => {
   it('CAS_TRIES is the 3 this budget was measured for, and the pin leaves the stated headroom', () => {
@@ -133,7 +81,7 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     expect(w.meter.over, String(out)).toBeGreaterThan(0);
   });
 
-  it('a claim on a session first used today, with a stored campaign, that loses its batch twice and lands on the third try: the worst case, pinned', async () => {
+  it('flag closed: a claim on a session first used today, with a stored campaign, that loses its batch twice and lands on the third try, pinned', async () => {
     const w = await world0({ fails: CAS_TRIES - 1, newDay: true });
     const r = await w.claim(1);
     expect(r.status, w.meter.log.join('\n')).toBe(200);
@@ -145,9 +93,60 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     expect(body.slots.filter((s) => s.reason === 'cap').length).toBe(4);
     expect(body.carried.length).toBeGreaterThan(0);
     expect(body.coupons.length).toBe(2);
+    // GH-1680 C9: not vacuous: the session really was refreshed by this request, and the refresh is in the count.
+    expect(w.meter.log.some((l) => /UPDATE session SET expires_at/.test(l)), w.meter.log.join('\n')).toBe(true);
+    expect(w.meter.over).toBe(0);
+    expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThanOrEqual(LIMIT - HEADROOM);
+    expect({ calls: w.meter.calls, statements: w.meter.n }).toEqual(CLOSED);
+  });
+
+  it('GH-1680 C6, C10, flag open: the same claim by an unmigrated member seeds NOTHING, is the worst case, pinned; the follow-up settle seeds once', async () => {
+    const w = await world0({ fails: CAS_TRIES - 1, newDay: true, open: true });
+    const r = await w.claim(1);
+    expect(r.status, w.meter.log.join('\n')).toBe(200);
+    // Not vacuous: the batch really was lost twice, the session really was refreshed, and the slot cap really cut.
+    expect(w.raced()).toBe(CAS_TRIES - 1);
+    expect(w.meter.log.some((l) => /UPDATE session SET expires_at/.test(l)), w.meter.log.join('\n')).toBe(true);
+    const body = (await r.json()) as { campaign: { serverId: string }; slots: { status: string; reason?: string }[]; carried: unknown[]; state: { credits?: unknown } };
+    expect(body.campaign.serverId).not.toBe('campaign');
+    expect(body.slots.filter((s) => s.reason === 'cap').length).toBe(4);
+    expect(body.carried.length).toBeGreaterThan(0);
+    // C10: the claim seeds nothing, and its answer carries the marker: the flag open, no row yet (`credits: null`).
+    expect(body.state.credits).toBeNull();
+    expect(w.count("SELECT COUNT(*) AS n FROM credit_journal WHERE member_id = 'm1'")).toBe(0);
+    expect(w.count("SELECT COUNT(*) AS n FROM brigade_state WHERE member_id = 'm1'")).toBe(0);
     expect(w.meter.over).toBe(0);
     expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThanOrEqual(LIMIT - HEADROOM);
     expect({ calls: w.meter.calls, statements: w.meter.n }).toEqual(WORST);
+    // The follow-up seeds, once, from the stored campaign (Q5: the device's campaign is in its claim slot).
+    const st = await w.settle();
+    expect(st.status, w.meter.log.join('\n')).toBe(200);
+    expect(((await st.json()) as { credits: unknown }).credits).toMatchObject({ balance: 310, revision: 1 });
+    expect((await w.settle()).status).toBe(200);
+    expect(w.count("SELECT COUNT(*) AS n FROM credit_journal WHERE member_id = 'm1' AND kind = 'migrate'")).toBe(1);
+  });
+
+  it('GH-1680 C6, C10, flag open: a busy claim, one with no stored campaign (stored for the settle to seed from), and a member with a row cost no more', async () => {
+    const busy = await world0({ fails: CAS_TRIES, open: true });
+    const r = await busy.claim(1);
+    expect([r.status, await r.json()]).toEqual([409, { error: 'busy' }]);
+    expect(busy.raced()).toBe(CAS_TRIES);
+    // Was 45 before C10 (the per-try row read and migrate check).
+    expect(busy.meter.calls, busy.meter.log.join('\n')).toBe(38);
+    const own = await world0({ fails: CAS_TRIES - 1, open: true, stored: false });
+    const r2 = await own.claim(1);
+    expect(r2.status, own.meter.log.join('\n')).toBe(200);
+    expect(own.raced()).toBe(CAS_TRIES - 1);
+    // C10: the claim seeds nothing; the follow-up settle does.
+    expect(own.count("SELECT COUNT(*) AS n FROM credit_journal WHERE kind = 'migrate'")).toBe(0);
+    // Was 48 before C10.
+    expect(own.meter.calls, own.meter.log.join('\n')).toBe(40);
+    const held = await world0({ fails: CAS_TRIES - 1, open: true, row: { balance: 310, upgrades: {}, picks: {}, legacy: {} } });
+    const r3 = await held.claim(1);
+    expect(r3.status, held.meter.log.join('\n')).toBe(200);
+    expect(held.raced()).toBe(CAS_TRIES - 1);
+    expect(held.count("SELECT COUNT(*) AS n FROM credit_journal WHERE kind = 'migrate'")).toBe(1);
+    expect(held.meter.calls, held.meter.log.join('\n')).toBe(40);
   });
 
   it('a claim that loses every try answers 409 busy, under the pin too', async () => {
@@ -155,8 +154,9 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     const r = await w.claim(1);
     expect([r.status, await r.json()]).toEqual([409, { error: 'busy' }]);
     expect(w.raced()).toBe(CAS_TRIES);
-    expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThanOrEqual(WORST.calls);
-    // Exact, so a query added only to the busy path shows here too (it was 49 before the trims).
+    expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThanOrEqual(CLOSED.calls);
+    // Exact, so a query added only to the busy path shows here too (it was 49 before the trims; 38, then 39 once GH-1680 C6
+    // read `flags.credits` at the top of the request, and 38 again since C10 made that read a sub-select of the first one).
     expect(w.meter.calls).toBe(38);
   });
 
@@ -166,8 +166,8 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     expect(r.status, w.meter.log.join('\n')).toBe(200);
     expect(w.raced()).toBe(CAS_TRIES - 1);
     expect(((await r.json()) as { campaign: { serverId: string } }).campaign.serverId).toBe('campaign');
-    expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThanOrEqual(WORST.calls);
-    // Exact: it was 48 before the trims.
+    expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThanOrEqual(CLOSED.calls);
+    // Exact: it was 48 before the trims, 40 before C4's `flags.credits` read, 41 until C10 made it a sub-select.
     expect(w.meter.calls).toBe(40);
   });
 
@@ -186,5 +186,31 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     expect(((await second.json()) as { coupons: { id: string; credited: number }[] }).coupons.find((c) => c.id === TEST_COUPON_COIN_ID)?.credited).toBe(0);
     expect(w.count("SELECT COUNT(*) AS n FROM coin_journal WHERE member_id = 'm1' AND kind = 'backfill'")).toBe(1);
     expect(w.count("SELECT COUNT(*) AS n FROM coin_journal WHERE member_id = 'm1' AND kind = 'claim'")).toBe(1);
+  });
+
+  it("GH-1680 C10: the follow-up settle, as the session's first request of the day, its seed batch lost twice: its own worst case, pinned", async () => {
+    // The member as a claim leaves them (a stored campaign, no row): exactly the world's start.
+    const w = await world0({ fails: CAS_TRIES - 1, newDay: true, open: true, raceFrom: 3 });
+    const r = await w.settle();
+    expect(r.status, w.meter.log.join('\n')).toBe(200);
+    // Not vacuous: the seed's batch really was lost twice (the wallet guard tripped), the session really was refreshed, and the
+    // seed really landed once.
+    expect(w.raced()).toBe(CAS_TRIES - 1);
+    expect(w.meter.log.some((l) => /UPDATE session SET expires_at/.test(l)), w.meter.log.join('\n')).toBe(true);
+    expect(((await r.json()) as { credits: unknown }).credits).toMatchObject({ balance: 310, revision: 1 });
+    expect(w.count("SELECT COUNT(*) AS n FROM credit_journal WHERE member_id = 'm1' AND nonce = 'migrate'")).toBe(1);
+    expect(w.meter.over).toBe(0);
+    expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThan(LIMIT);
+    expect({ calls: w.meter.calls, statements: w.meter.n }).toEqual(SETTLE_LANDS);
+  });
+
+  it("GH-1680 C10: a settle that loses every try answers 409 busy: the settle's true worst case, pinned", async () => {
+    const w = await world0({ fails: CAS_TRIES, newDay: true, open: true, raceFrom: 3 });
+    const r = await w.settle();
+    expect([r.status, await r.json()]).toEqual([409, { error: 'busy' }]);
+    expect(w.raced()).toBe(CAS_TRIES);
+    expect(w.count("SELECT COUNT(*) AS n FROM brigade_state WHERE member_id = 'm1'")).toBe(0);
+    expect(w.meter.over).toBe(0);
+    expect(w.meter.calls, w.meter.log.join('\n')).toBe(SETTLE_WORST);
   });
 });

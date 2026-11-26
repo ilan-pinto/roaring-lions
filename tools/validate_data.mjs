@@ -31,6 +31,8 @@
 //                    licence and tier rules in tools/validate_chat_filters.mjs (GH-1417 S2)
 //   data/release-notes/*.json against data/schemas/release_notes.schema.json, plus the filename and
 //                    filter rules (no internal words, refs, hashes or ids) in tools/validate_release_notes.mjs (GH-1622)
+//   data/release/deploy-steps.json against data/schemas/deploy_steps.schema.json: the pending production deploy steps
+//                    the promotion PR lists first (tools/ci/promotion-pr.mjs)
 //   tools/fixtures/units/** against the unit schema (synthetic, but must parse)
 //   data/structures.json against data/schemas/structure.schema.json, and its
 //                    `color`/`wall_tone` keys against the palette
@@ -67,6 +69,7 @@ import { formationFailures } from './validate_formations.mjs';
 import { upgradeTierFailures, validateBranches } from './validate_branches.mjs';
 import { chatFilterFailures } from './validate_chat_filters.mjs';
 import { releaseNotesFailures } from './validate_release_notes.mjs';
+import { symlinkProblems } from './ci/release-notes-md.mjs';
 import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
@@ -228,6 +231,7 @@ const schemas = {
   coupons: loadJson(join(ROOT, 'data/schemas/coupons.schema.json')),
   avatarPresets: loadJson(join(ROOT, 'data/schemas/avatar_presets.schema.json')),
   minWin: loadJson(join(ROOT, 'data/schemas/min_win_seconds.schema.json')),
+  creditBounds: loadJson(join(ROOT, 'data/schemas/credit_bounds.schema.json')),
   difficulty: loadJson(join(ROOT, 'data/schemas/difficulty.schema.json')),
   computerLevels: loadJson(join(ROOT, 'data/schemas/computer_levels.schema.json')),
   amendments: loadJson(join(ROOT, 'data/schemas/amendments.schema.json')),
@@ -236,6 +240,7 @@ const schemas = {
   arenaPlayers: loadJson(join(ROOT, 'data/schemas/arena-public-players.schema.json')),
   chatFilter: loadJson(join(ROOT, 'data/schemas/chat_filter.schema.json')),
   releaseNotes: loadJson(join(ROOT, 'data/schemas/release_notes.schema.json')),
+  deploySteps: loadJson(join(ROOT, 'data/schemas/deploy_steps.schema.json')),
 };
 
 let checked = 0;
@@ -246,7 +251,7 @@ const stagingOf = (lang) => stagingOpts(lang, shippedLocales, localeLag);
 if (
   schemas.unit && schemas.mission && schemas.vfx && schemas.vfxMunitions && schemas.map && schemas.tutorial &&
   schemas.world && schemas.countries && schemas.commander && schemas.names && schemas.diorama && schemas.hints &&
-  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes
+  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps
 ) {
   const validators = {
     unit: ajv.compile(schemas.unit),
@@ -271,6 +276,7 @@ if (
     coupons: ajv.compile(schemas.coupons),
     avatarPresets: ajv.compile(schemas.avatarPresets),
     minWin: ajv.compile(schemas.minWin),
+    creditBounds: ajv.compile(schemas.creditBounds),
     difficulty: ajv.compile(schemas.difficulty),
     computerLevels: ajv.compile(schemas.computerLevels),
     amendments: ajv.compile(schemas.amendments),
@@ -279,6 +285,7 @@ if (
     arenaPlayers: ajv.compile(schemas.arenaPlayers),
     chatFilter: ajv.compile(schemas.chatFilter),
     releaseNotes: ajv.compile(schemas.releaseNotes),
+    deploySteps: ajv.compile(schemas.deploySteps),
   };
   checked += validateDir(join(ROOT, 'data/units'), validators.unit, 'unit.schema');
   checked += validateDir(join(ROOT, 'data/missions'), validators.mission, 'mission.schema');
@@ -300,6 +307,9 @@ if (
   checked += validateDir(join(ROOT, 'data/chat'), validators.chatFilter, 'chat_filter.schema');
   // GH-1622: the player-facing release notes, next.json and every released v<X.Y.Z>.json.
   checked += validateDir(join(ROOT, 'data/release-notes'), validators.releaseNotes, 'release_notes.schema');
+  // The pending production deploy steps the promotion PR lists first (tools/ci/promotion-pr.mjs). Always there; an empty
+  // `steps` list is the resting state between promotions.
+  checked += validateFile(join(ROOT, 'data/release/deploy-steps.json'), validators.deploySteps, 'deploy_steps.schema');
   checked += validateDir(join(ROOT, 'tools/fixtures/units'), validators.unit, 'unit.schema');
   // data/campaign is a mixed directory: world.json is hand-authored, countries.json
   // is generated geometry, commander.json is hand-authored. Each gets its own schema.
@@ -313,6 +323,7 @@ if (
   checked += validateFile(join(ROOT, 'data/coupons.json'), validators.coupons, 'coupons.schema');
   checked += validateFile(join(ROOT, 'data/avatars/presets.json'), validators.avatarPresets, 'avatar_presets.schema');
   checked += validateFile(join(ROOT, 'data/accounts/min_win_seconds.json'), validators.minWin, 'min_win_seconds.schema');
+  checked += validateFile(join(ROOT, 'data/accounts/credit_bounds.json'), validators.creditBounds, 'credit_bounds.schema');
   checked += validateFile(join(ROOT, 'data/difficulty/postures.json'), validators.difficulty, 'difficulty.schema');
   checked += validateFile(join(ROOT, 'data/computer/levels.json'), validators.computerLevels, 'computer_levels.schema');
   // GH-1395: the amendment library, and the per-mission challenge files beside it.
@@ -1576,6 +1587,8 @@ const garrisonableSymbols = new Set(
 {
   const notesFiles = jsonFilesIn(join(ROOT, 'data/release-notes')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
   failures.push(...releaseNotesFailures(notesFiles));
+  // A Dirent listing skips a symlink without a word, so refuse one by name (next.json and everything in next.d).
+  failures.push(...symlinkProblems(join(ROOT, 'data/release-notes')).map((m) => `release-notes: ${m}`));
 }
 
 // --- the synchronous content manifest (B6-6) ----------------------------------
