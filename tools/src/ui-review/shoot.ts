@@ -463,12 +463,7 @@ async function versusStates(browser: Browser, res: { width: number; height: numb
  * own one-off state -- so the seed can never reach the main walk's `page`
  * and leak onto a real mission below it.
  */
-async function garageStates(
-  browser: Browser,
-  res: { width: number; height: number },
-  dir: string,
-  afterGarage: () => Promise<void> = async () => undefined,
-): Promise<void> {
+async function garageStates(browser: Browser, res: { width: number; height: number }, dir: string): Promise<void> {
   const ctx = await browser.newContext({
     viewport: { width: res.width, height: res.height },
     deviceScaleFactor: 1,
@@ -511,10 +506,6 @@ async function garageStates(
   await page.click('.rl-garage__card[data-unit="ifv_namer"]');
   await settle(page, 400);
   await shot(page, dir, '03d-brigade-locked');
-  // GH-1830 step 1 (a falsification, not yet a fix): the caller's own page has sat on `/brigade` since
-  // 03-brigade. Blank it now, after the last garage shot, so the --diag trace can show whether its 3D
-  // preview is what keeps the GPU process near 3 cores for the rest of the walk (PR 1815's read).
-  await afterGarage();
 
   // 07c-hud-card-kitted: the same kit, seen on the battlefield rather than in
   // the garage. `beit_sahwan_outskirts` is the sandbox's own default map
@@ -914,10 +905,7 @@ try {
     // The garage-uplift states (WP-S3g T4/T8): a SEEDED context, never this
     // unseeded `page`, so the seed cannot leak onto the sandbox mission the
     // main walk boots below.
-    await garageStates(browser, res, dir, async () => {
-      await page.goto('about:blank');
-      console.log(`[${TAG}] GH-1830: the main page is blanked after 03d-brigade-locked (it sat on /brigade since 03-brigade)`);
-    });
+    await garageStates(browser, res, dir);
 
     if (ONLY === 'garage') {
       await ctx.close();
@@ -1205,7 +1193,10 @@ try {
     // without the skip the `.rl-aar` wait below times out, which is how
     // this line was found. This wait runs on the REAL, unfrozen rAF: see the
     // freeze comment right below for why that matters.
-    await page.waitForSelector('.rl-outcome[data-outcome="defeat"]', { timeout: 15000 });
+    // 20 s, not 15 (GH-1830). CLAUDE.md: SwiftShader is slow, and a tool that clicks off a LIVE page needs about
+    // 20 s of headroom; this wait is on the live mission page for the same reason. At 15 s it ended the walk
+    // after all 34 earlier captures in two of five CI runs (PR 1831 attempt 1, PR 1815 attempt 2).
+    await page.waitForSelector('.rl-outcome[data-outcome="defeat"]', { timeout: 20000 });
     // Fix round 2: `page.screenshot()` ALONE was measured taking 4.7-6.9s
     // here -- longer than the moment's fixed 2600ms hold
     // (`OUTCOME_HOLD_MS`) -- because the live mission scene keeps rendering
