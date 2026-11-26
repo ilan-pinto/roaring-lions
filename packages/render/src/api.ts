@@ -886,6 +886,13 @@ export interface Renderer {
   captureGroundAlbedoAsync?(sizePx: number): Promise<ImageData | null>;
   /** GH-943 P1 (T8): resolves when no ground photograph is in flight (the visual gate awaits it before redrawing the minimap). */
   groundPhotoSettled?(): Promise<void>;
+  /**
+   * GH-1780: drops the memoised ground photograph, so the NEXT `captureGroundAlbedo` photographs the scene as it stands now. The
+   * visual gate's HUD settle calls it at the frozen tick, before the minimap's last redraw: the memo is otherwise whichever
+   * photograph an earlier invalidation (a late ground texture, a rebuild) happened to retake, and two captures of one commit kept
+   * two different ones. Nothing in the game calls it.
+   */
+  retakeGroundPhoto?(): void;
 
   /**
    * The world as the player sees it, for a feedback note's picture (GH-464):

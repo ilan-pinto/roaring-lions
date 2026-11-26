@@ -9,7 +9,8 @@ export const BLOCKING_LABELS: readonly string[];
 export const FILE_CAP: number;
 export const MARK_ENABLED: string;
 export const MARK_DISABLED: string;
-export interface CheckRun { name: string; status: string; conclusion: string | null }
+export interface CheckRun { name: string; status: string; conclusion: string | null; app?: string | { slug?: string } | null }
+export function checkRunOf(r: { name: string; status: string; conclusion: string | null; app?: { slug?: string } | null }): CheckRun;
 export interface Verdict { ok: boolean; reasons: string[] }
 export const SIM_GUARD: string;
 export const MARK_APPROVED_RE: RegExp;

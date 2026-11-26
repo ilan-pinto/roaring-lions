@@ -70,16 +70,33 @@ describe('the backend refusals (exit 2)', () => {
 });
 
 describe('the node arms wait the HUD wall-clock animations out', () => {
-  it('only a node arm waits and redraws the minimap; the legacy script is untouched', () => {
-    const node = captureScript(QUIET_SCENARIO, 'webgpu');
-    expect(node).toContain(`setTimeout(r, ${HUD_WALL_CLOCK_SETTLE_MS})`);
-    expect(node).toContain('window.__lions.redrawMinimap(true)');
-    // T8: the async ground photograph is awaited BEFORE the fresh redraw, never after it.
-    expect(node.indexOf('groundPhotoSettled')).toBeGreaterThan(0);
-    expect(node.indexOf('groundPhotoSettled')).toBeLessThan(node.indexOf('redrawMinimap(true)'));
-    const legacy = captureScript(QUIET_SCENARIO);
-    expect(legacy).not.toContain('redrawMinimap');
-    expect(legacy).not.toContain('setTimeout');
+  it('EVERY arm waits and redraws the minimap fresh, before the GPU-idle wait and the camera read', () => {
+    for (const arm of [undefined, 'webgpu'] as const) {
+      const script = captureScript(QUIET_SCENARIO, arm);
+      expect(script).toContain(`setTimeout(r, ${HUD_WALL_CLOCK_SETTLE_MS})`);
+      const fresh = script.indexOf('window.__lions.redrawMinimap(true)');
+      expect(fresh).toBeGreaterThan(0);
+      // T8: the async ground photograph is awaited BEFORE the fresh redraw, never after it.
+      expect(script.indexOf('groundPhotoSettled')).toBeGreaterThan(0);
+      expect(script.indexOf('groundPhotoSettled')).toBeLessThan(fresh);
+      // the settle is the last thing before the script returns (the harness screenshots after it): the camera read follows it.
+      expect(fresh).toBeLessThan(script.indexOf('const c = window.__lions.renderer.camera'));
+      // and it follows the tick-0 step, so the freeze and the settle keep their order.
+      expect(script.indexOf('const tick = window.__lions.step')).toBeLessThan(script.indexOf('setTimeout'));
+    }
+    expect(captureScript(QUIET_SCENARIO)).not.toContain('whenGpuIdle');
+    expect(captureScript(QUIET_SCENARIO, 'webgpu')).toContain('whenGpuIdle');
+  });
+  it('EVERY arm drops the memoised ground photograph at the frozen tick, after the wait and before the first redraw (GH-1780)', () => {
+    for (const arm of [undefined, 'webgpu'] as const) {
+      const script = captureScript(QUIET_SCENARIO, arm);
+      const retake = script.indexOf('window.__lions.renderer.retakeGroundPhoto?.()');
+      expect(retake).toBeGreaterThan(0);
+      expect(script.indexOf('setTimeout')).toBeLessThan(retake);
+      expect(retake).toBeLessThan(script.indexOf('window.__lions.redrawMinimap();'));
+      expect(retake).toBeLessThan(script.indexOf('groundPhotoSettled'));
+      expect(script.indexOf('const tick = window.__lions.step')).toBeLessThan(retake);
+    }
   });
   it('outlasts the longest minimap animation (PING_MS 2500, read from source: tools may not import the app)', () => {
     const src = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/app/src/ui/minimap.ts'), 'utf8');

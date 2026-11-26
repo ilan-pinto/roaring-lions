@@ -83,7 +83,7 @@ import { PendingBook, ReservationBook, admitTick, decide } from './snapshot-inta
 import { SNAP_MISMATCH_PER_ROOM, writeSnapMismatch } from './snap-mismatch-log';
 import { createRoom, endedMsg, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, type Effect, type RoomState } from './room-core';
 import { writeMatchRecord, type RecordSeat } from './record';
-import { verifyTicket } from './ticket';
+import { isInst, ticketNamesRoom, verifyTicket } from './ticket';
 import { DEFAULT_MAP, callsignField, kitField, mapField, paceField, picksOpen, seatKindField, seatPicksField, seatSpecialsField, seatTiersField, textField, type Kit, type SeatKind, type SeatPicks, type SeatSpecials, type SeatTiers } from './room-fields';
 import { compactLog, writeDesync } from './desync-log';
 
@@ -167,6 +167,9 @@ interface RoomMeta {
   members: [SeatMemberInfo | null, SeatMemberInfo | null];
   /** GH-1075 A3 (§0.16): a bot seat's declared model, a label only, kept out of `MatchConfig`. */
   botModels: [BotModel | null, BotModel | null];
+  /** GH-1797: the room instance id the Worker minted at `/create` (`ticket.ts`), signed into every ticket for this room.
+   *  Absent in a room made before the field: it then takes only tickets that carry none. */
+  inst?: string;
 }
 /** 16 random hex characters: 64 bits from `crypto.getRandomValues`. */
 function mintToken(): string {
@@ -208,6 +211,8 @@ function legacyMeta(m: Partial<RoomMeta>, st: RoomState | null): RoomMeta {
     // A room from before A3 has no members and no declared models.
     members: Array.isArray(m.members) && m.members.length === 2 ? [seatMemberShape(m.members[0]), seatMemberShape(m.members[1])] : [null, null],
     botModels: Array.isArray(m.botModels) && m.botModels.length === 2 ? [storedBotModel(m.botModels[0]), storedBotModel(m.botModels[1])] : [null, null],
+    // GH-1797: kept as stored, if it is a valid id; a room from before the field has none.
+    ...(isInst(m.inst) ? { inst: m.inst } : {}),
   };
 }
 /** GH-1384: a stored pair of picks, cleaned again against the stored claims (each cleaned as `legacyMeta` cleans it). */
@@ -605,14 +610,15 @@ export class MatchRoom {
       ...(this.meta?.mode === 'versus' && this.meta.fieldWorks === true ? { fieldWorks: true as const } : {}),
     };
   }
-  /** `'all'` reaches every seated socket, advisors included, each `lobby` naming
-   *  the socket's own seat; a seat-targeted message reaches that seat's own
-   *  sockets and never its advisor. */
+  /** `'all'` reaches every seated socket and its advisors (not for chat or quick chat), each `lobby` naming
+   *  the socket's own seat; a seat-targeted message reaches that seat's own sockets and never its advisor. */
   private send(to: Seat | 'all', msg: ServerMsg): void {
     const seats: Seat[] = to === 'all' ? [0, 1] : [to];
+    // An advisor ticket is a bearer string, so its socket hears no chat and no quick chat either (GH-1822, F2 of the GH-559 review).
+    const talk = msg.t === 'chat' || msg.t === 'quick';
     for (const seat of seats) {
       const text = JSON.stringify(msg.t === 'lobby' ? this.lobbyFor(msg, seat) : msg);
-      const targets = to === 'all' ? [...this.socketsFor(seat), ...this.advisorsFor(seat)] : this.socketsFor(seat);
+      const targets = to === 'all' && !talk ? [...this.socketsFor(seat), ...this.advisorsFor(seat)] : this.socketsFor(seat);
       for (const ws of targets) { try { ws.send(text); } catch { /* closing */ } }
     }
     // A spectator hears the broadcast stream (frames, stalls, pauses, the end) and none of the seats' own
@@ -906,7 +912,8 @@ export class MatchRoom {
         ...(picksOpen() ? { picks: [seatPicksField(body.picks, seatTiersField(body.tiers)), seatPicksField(null, seatTiersField(null))] as [SeatPicks, SeatPicks] } : {}),
         ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }),
         ...(fieldWorks.on === true ? { fieldWorks: true as const } : {}),
-        members: [seatMemberShape(body.member), null], botModels: [seatBotModel(seatKindField(body.kind), seatMemberShape(body.member), body.botModel), null] };
+        members: [seatMemberShape(body.member), null], botModels: [seatBotModel(seatKindField(body.kind), seatMemberShape(body.member), body.botModel), null],
+        ...(isInst(body.inst) ? { inst: body.inst } : {}) };
       // The table, the keys and the TTL alarm exist from here, and only from here (#559 H-1).
       this.ctx.storage.sql.exec(CREATE_SQL);
       this.openSnapshotStore();
@@ -954,7 +961,7 @@ export class MatchRoom {
         ...(picksOpen() ? { picks: [meta.picks?.[0] ?? seatPicksField(null, meta.claims[0]), seatPicksField(body.picks, seatTiersField(body.tiers))] as [SeatPicks, SeatPicks] } : {}),
         members: [meta.members[0], seatMemberShape(body.member)], botModels: [meta.botModels[0], seatBotModel(seatKindField(body.kind), seatMemberShape(body.member), body.botModel)] };
       await this.ctx.storage.put('meta', this.meta);
-      return Response.json({ seat: 1 });
+      return Response.json({ seat: 1, ...(this.meta.inst === undefined ? {} : { inst: this.meta.inst }) });
     }
     if (pathname === '/ws') {
       if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('expected websocket', { status: 426 });
@@ -977,7 +984,7 @@ export class MatchRoom {
     const ticket = secret ? await verifyTicket(secret, auth.slice('Bearer '.length), Date.now()) : null;
     const st = this.st;
     if (st === null) return new Response('no such room', { status: 404 });
-    if (ticket === null || ticket.matchId !== st.matchId || ticket.role !== 'seat') return new Response('forbidden', { status: 403 });
+    if (ticket === null || !ticketNamesRoom(ticket, { matchId: st.matchId, inst: this.meta?.inst }) || ticket.role !== 'seat') return new Response('forbidden', { status: 403 });
     return { st, seat: ticket.seat };
   }
   /** Checks 4, 6 and 7 against the room as it is NOW (`this.st`, `storedTick`
@@ -1177,7 +1184,7 @@ export class MatchRoom {
     if (msg.t !== 'hello') { reply(ws, { t: 'error', code: 'bad_ticket' }); shut(ws, 4001, 'hello first'); return; }
     const secret = this.env.TICKET_SECRET;
     const ticket = secret ? await verifyTicket(secret, msg.ticket, Date.now()) : null;
-    if (!ticket || ticket.matchId !== st.matchId) { reply(ws, { t: 'error', code: 'bad_ticket' }); shut(ws, 4001, 'bad ticket'); return; }
+    if (!ticket || !ticketNamesRoom(ticket, { matchId: st.matchId, inst: this.meta?.inst })) { reply(ws, { t: 'error', code: 'bad_ticket' }); shut(ws, 4001, 'bad ticket'); return; }
     // /create refuses an empty build, so `''` here means meta was never written: fail closed.
     const build = this.meta?.build ?? '';
     // The ticket verified above, so only a seat of THIS match learns the room's build, which the client bundle already carries.
@@ -1234,7 +1241,7 @@ export class MatchRoom {
     const secret = this.env.TICKET_SECRET;
     const ticket = secret ? await verifyTicket(secret, msg.ticket, Date.now()) : null;
     const build = this.meta?.build ?? '';
-    return ticket !== null && ticket.role === 'seat' && ticket.matchId === st.matchId && build !== '' && msg.build === build;
+    return ticket !== null && ticket.role === 'seat' && ticketNamesRoom(ticket, { matchId: st.matchId, inst: this.meta?.inst }) && build !== '' && msg.build === build;
   }
 
   /** Close and error both land here, and the runtime may deliver BOTH for one
