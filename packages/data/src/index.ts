@@ -289,6 +289,8 @@ export {
   type ChallengeWin,
   type MissionChallengeJson,
 } from './challenges';
+// GH-1406: the challenge text overlay, from its own module for the same reason (it holds no catalogue).
+export { applyAmendmentLocale, applyChallengeLocale, type ChallengeLocaleOverlay } from './challenge-locale';
 // The coin rules' index and the ledger key, from their own module so @lions/economy (on the entry chunk) never pulls
 // the catalogue's JSON in (the posture-ids.ts arrangement).
 export { CHALLENGE_LEDGER_KEY, challengeMissionIds, hasChallenge } from './challenge-ids';

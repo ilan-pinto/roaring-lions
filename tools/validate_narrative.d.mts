@@ -24,3 +24,9 @@ export const MAX_STRUCTURE_NAME: number;
 export function buildEnglishStructures(structures: readonly object[]): Record<string, { name: string; src: { name: string } }>;
 export function englishStructureFailures(file: string, catalogue: unknown, structures: readonly object[]): string[];
 export function structureOverlayFailures(file: string, overlay: unknown, structures: Map<string, object>, opts?: { staged?: boolean; lag?: string[] }): string[];
+/** GH-1406: challenge and amendment text. */
+export const MAX_CHALLENGE_LABEL: number;
+export const MAX_CHALLENGE_BLURB: number;
+export function buildEnglishChallenges(library: object, missions: readonly object[]): { amendments: Record<string, object>; challenges: Record<string, object>; src: Record<string, string> };
+export function englishChallengeFailures(file: string, catalogue: unknown, library: object, missions: readonly object[]): string[];
+export function challengeOverlayFailures(file: string, overlay: unknown, library: object, missions: readonly object[], opts?: { staged?: boolean; lag?: string[] }): string[];

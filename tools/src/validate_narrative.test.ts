@@ -9,9 +9,12 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  buildEnglishChallenges,
   buildEnglishStructures,
   buildEnglishUnits,
+  challengeOverlayFailures,
   commanderRankFailures,
+  englishChallengeFailures,
   englishStructureFailures,
   englishUnitFailures,
   narrativeTextFailures,
@@ -546,6 +549,115 @@ describe('the English structure catalogue (GH-1406)', () => {
     expect(englishStructureFailures('en/structures.json', gone, structures).join('\n')).toContain('no entry for structure "a_type"');
     expect(englishStructureFailures('en/structures.json', { ...good(), ghost: { name: 'x', src: {} } }, structures).join('\n')).toContain('"ghost", which is not a structure type in data/structures.json (stale)');
     expect(englishStructureFailures('en/structures.json', null, structures)).toHaveLength(1);
+  });
+});
+
+describe('challengeOverlayFailures (GH-1406)', () => {
+  const library = { amendments: [{ id: 'light_order', label: 'Light order', blurb: 'One squad fewer.' }, { id: 'no_medic', label: 'Medics stay back', blurb: 'No medics.' }] };
+  const missions = [
+    { mission: 'm1', own: [{ id: 'own_one', label: 'Own one', blurb: 'Its own.' }], challenge: { id: 'c_one', label: 'Challenge one', blurb: 'Win it.' } },
+    { mission: 'm2', challenge: { id: 'c_two', label: 'Challenge two', blurb: 'Win it too.' } },
+  ];
+  const fine = {
+    amendments: { light_order: { label: 'Ordre léger', blurb: 'Un fusil de moins.' }, own_one: { label: 'Le sien' } },
+    challenges: { c_one: { label: 'Défi un' } },
+    src: {
+      'amendments.light_order.label': h8('Light order'),
+      'amendments.light_order.blurb': h8('One squad fewer.'),
+      'amendments.own_one.label': h8('Own one'),
+      'challenges.c_one.label': h8('Challenge one'),
+    },
+  };
+  const check = (o: unknown, opts?: object) => challengeOverlayFailures('fr/challenges.json', o, library, missions, opts).join('\n');
+
+  it('passes a well-formed overlay, a partial one, an empty one and a null one', () => {
+    expect(check(fine)).toBe('');
+    expect(check({ challenges: {} })).toBe('');
+    expect(check({})).toBe('');
+    expect(check(null)).toBe('');
+  });
+  it('fails an id that is in no table: a library or own amendment is looked up by its own id, a challenge by its own', () => {
+    expect(check({ amendments: { light_ordr: { label: 'x' } } })).toContain('names amendments "light_ordr", which is not in data/challenges');
+    expect(check({ challenges: { c_zero: { label: 'x' } } })).toContain('names challenges "c_zero", which is not in data/challenges');
+    expect(check({ challenges: { light_order: { label: 'x' } } })).toContain('names challenges "light_order"'); // an amendment id in the challenge table
+    expect(check({ amendments: { c_one: { label: 'x' } } })).toContain('names amendments "c_one"'); // a challenge id in the amendment table
+  });
+  it('fails a key the overlay does not read, and a field other than label and blurb', () => {
+    expect(check({ ...fine, ops: [] })).toContain('overlay carries "ops"; a challenge overlay may carry only amendments, challenges and src');
+    expect(check({ amendments: { light_order: { ops: [] } } })).toContain('carries "ops"; a challenge overlay may carry only label and blurb');
+  });
+  it('fails an empty, padded, over-long or non-string text, and holds the schema caps exactly (label 32, blurb 160)', () => {
+    const one = (field: string, v: unknown) => check({ amendments: { light_order: { [field]: v } } });
+    expect(one('label', '')).toContain('must be a non-empty string');
+    expect(one('label', 7)).toContain('must be a non-empty string');
+    expect(one('label', ' x')).toContain('leading or trailing space');
+    expect(one('label', 'x'.repeat(33))).toContain('is 33 characters; a label is capped at 32');
+    expect(one('label', 'x'.repeat(32))).not.toContain('capped');
+    expect(one('blurb', 'x'.repeat(161))).toContain('is 161 characters; a blurb is capped at 160');
+    expect(one('blurb', 'x'.repeat(160))).not.toContain('capped');
+  });
+  it('fails a table or an entry that is not an object, and an overlay that is not an object', () => {
+    expect(check({ amendments: [] })).toContain('amendments is not an object');
+    expect(check({ amendments: { light_order: 'x' } })).toContain('amendments.light_order is not an object');
+    expect(check([])).toContain('is not a JSON object');
+  });
+  it('fails a translation of a field the source does not have', () => {
+    const noBlurb = { amendments: [{ id: 'a', label: 'A' }] };
+    expect(challengeOverlayFailures('f', { amendments: { a: { blurb: 'x' } } }, noBlurb, [])[0]).toContain('translates a blurb the source does not have');
+  });
+  describe('the stale-translation guard', () => {
+    it('a translated text with no src hash, or the wrong one, is a failure for a shipped language', () => {
+      expect(check({ amendments: { light_order: { label: 'Ordre' } } })).toContain(`carries no src hash for it: copy src.amendments.light_order.label (${h8('Light order')})`);
+      const stale = check({ amendments: { light_order: { label: 'Ordre' } }, src: { 'amendments.light_order.label': h8('Light orde') } });
+      expect(stale).toContain('is stale');
+      expect(stale).toContain(h8('Light order'));
+    });
+    it('the same faults are LAG for a staged language, collected and not failed', () => {
+      const lag: string[] = [];
+      expect(check({ amendments: { light_order: { label: 'Ordre' } } }, { staged: true, lag })).toBe('');
+      expect(lag).toHaveLength(1);
+      const stale: string[] = [];
+      expect(check({ challenges: { c_one: { label: 'Défi' } }, src: { 'challenges.c_one.label': '00000000' } }, { staged: true, lag: stale })).toBe('');
+      expect(stale.join('\n')).toContain('is stale');
+    });
+    it('a malformed src, and a src for a text the file does not translate, are failures even for a staged language', () => {
+      const staged = (src: unknown) => check({ amendments: { light_order: { label: 'Ordre' } }, src }, { staged: true, lag: [] });
+      expect(staged({ 'amendments.light_order.label': 'XYZ' })).toContain('not 8 lowercase hex characters');
+      expect(staged({ 'amendments.light_order.label': h8('Light order'), 'amendments.light_order.blurb': 'abcdef12' })).toContain('src names amendments.light_order.blurb, which this file does not translate');
+      expect(staged('x')).toContain('src is not an object');
+    });
+  });
+});
+
+describe('the English challenge catalogue (GH-1406)', () => {
+  const library = { amendments: [{ id: 'b_am', label: 'Bee', blurb: 'Buzz.' }, { id: 'a_am', label: 'Ay', blurb: 'Eh.' }] };
+  const missions = [{ mission: 'm', own: [{ id: 'own', label: 'Own', blurb: 'Mine.' }], challenge: { id: 'ch', label: 'Chal', blurb: 'Win.' } }];
+  const good = () => JSON.parse(JSON.stringify(buildEnglishChallenges(library, missions))) as Record<string, Record<string, Record<string, unknown> | string>>;
+  it('lists the library in file order then each mission\'s own, then the challenges, each text with its hash', () => {
+    const c = good();
+    expect(Object.keys(c.amendments)).toEqual(['b_am', 'a_am', 'own']);
+    expect(Object.keys(c.challenges)).toEqual(['ch']);
+    expect(c.src['amendments.own.label']).toBe(h8('Own'));
+    expect(c.src['challenges.ch.blurb']).toBe(h8('Win.'));
+    expect(Object.keys(c.src)).toHaveLength(8);
+  });
+  it('passes itself, and fails on an edit to a text, a hash, an extra key, a missing and a stale entry, and a duplicate id', () => {
+    expect(englishChallengeFailures('en/challenges.json', good(), library, missions)).toEqual([]);
+    const text = good();
+    (text.amendments.own as Record<string, string>).label = 'Own!';
+    expect(englishChallengeFailures('en/challenges.json', text, library, missions).join('\n')).toContain('amendments "own" label differs from the data file');
+    const hash = good();
+    (hash.src as Record<string, string>)['challenges.ch.label'] = '00000000';
+    expect(englishChallengeFailures('en/challenges.json', hash, library, missions).join('\n')).toContain('src.challenges.ch.label is not the hash of its English text');
+    const extra = good();
+    (extra.challenges.ch as Record<string, unknown>).win = {};
+    expect(englishChallengeFailures('en/challenges.json', extra, library, missions).join('\n')).toContain('challenges "ch" carries "win"');
+    const gone = good();
+    delete gone.amendments.a_am;
+    expect(englishChallengeFailures('en/challenges.json', gone, library, missions).join('\n')).toContain('no entry for amendments "a_am"');
+    expect(englishChallengeFailures('en/challenges.json', { ...good(), challenges: { ...good().challenges, ghost: { label: 'x', blurb: 'y' } } }, library, missions).join('\n')).toContain('has challenges "ghost"');
+    expect(englishChallengeFailures('en/challenges.json', good(), { amendments: [...library.amendments, { id: 'own', label: 'Dup', blurb: 'Dup.' }] }, missions).join('\n')).toContain('amendment "own" is declared twice');
+    expect(englishChallengeFailures('en/challenges.json', null, library, missions)).toHaveLength(1);
   });
 });
 
