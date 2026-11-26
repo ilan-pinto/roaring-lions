@@ -13,6 +13,7 @@ import {
   HERO_SUBJECTS,
   TRIGGER_TICK_CAP,
   parseCrop,
+  parsePinFlag,
   pinsGroup,
   selectSubjects,
   volleyShooterTiles,
@@ -201,6 +202,12 @@ describe('--pin (GH-1785): opt-in, and a default run is untouched without it', (
     const lavi = selectSubjects('mbt_lavi');
     expect(pinsGroup(lavi, true)).toBe(true);
     expect(warmTypesFor(lavi, true)).toEqual(['mbt_lavi']);
+  });
+
+  it('--pin takes no value: bare is on, absent is off, and any --pin=<value> is refused rather than run unpinned', () => {
+    expect(parsePinFlag(['--label=before', '--pin'])).toBe(true);
+    expect(parsePinFlag(['--label=before'])).toBe(false);
+    for (const v of ['1', 'true', 'false', '']) expect(() => parsePinFlag([`--pin=${v}`]), v).toThrow(/takes no value/);
   });
 
   it('a hero group is pinned either way, and warms the same types with or without --pin', () => {

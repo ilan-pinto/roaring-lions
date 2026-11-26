@@ -1100,6 +1100,14 @@ export function warmTypesFor(subjects: readonly BlastSubject[], pinAll: boolean)
   ].filter((t): t is string => t !== undefined);
 }
 
+/** `--pin` read off the command line. It takes NO value: `--pin=1`, `--pin=true` or `--pin=false` is refused rather than
+ *  read as absent, because a bare `has('pin')` would run such a command UNPINNED and say nothing (PR 1834 review). */
+export function parsePinFlag(argv: readonly string[]): boolean {
+  const valued = argv.find((a) => a.startsWith('--pin='));
+  if (valued !== undefined) throw new Error(`${valued}: --pin takes no value; write --pin to pin, or leave it out`);
+  return argv.includes('--pin');
+}
+
 /** `--only=` resolved: absent is today's set; `hero` (alone or in a list) adds every hero-moment subject. */
 export function selectSubjects(only: string): BlastSubject[] {
   const ids = only === '' ? [] : only.split(',').map((x) => x.trim()).filter((x) => x.length > 0);
@@ -2086,7 +2094,7 @@ async function main(): Promise<void> {
   if (!Number.isFinite(edgeScanMs) || edgeScanMs < 0) throw new Error(`--edge-scan must be a non-negative number of milliseconds`);
   if (edgeScanMs > 0 && !togglesOnly) throw new Error(`--edge-scan reads layer toggles only, so it needs --toggles-only`);
   // `--pin`: stage EVERY group at `HERO_PIN_TICK`, not only the hero ones (`pinsGroup`). Opt-in; absent, nothing changes.
-  const pinAll = has('pin');
+  const pinAll = parsePinFlag(process.argv.slice(2));
   // The settle's CEILING (see `SETTLE_TIMEOUT_MS`). The settle itself waits
   // for steady frames, and this only bounds how long it may wait.
   const settleMs = Number(arg('settle-ms', String(SETTLE_TIMEOUT_MS)));
