@@ -35,8 +35,8 @@ function newest(values) {
  * @param {{ noProgressMin?: number, queuedMin?: number, supersededByNewerRun?: boolean }} [opts]
  * @returns {{ kind: 'ignored' | 'healthy' | 'stuck' | 'queued-too-long' | 'runner-cancelled', detail: string }}
  */
-/** Jobs that only aggregate other jobs' results (ci.yml's `gates`). Pinned against ci.yml by ci-watch.test.ts. */
-export const AGGREGATE_JOBS = ['gates'];
+/** Jobs that only aggregate other jobs' results (ci.yml's `gates` and `visual`). Pinned against ci.yml by ci-watch.test.ts. */
+export const AGGREGATE_JOBS = ['gates', 'visual'];
 
 export function classifyRun(run, jobs, nowMs, opts = {}) {
   const noProgressMin = opts.noProgressMin ?? DEFAULTS.noProgressMin;
@@ -62,8 +62,8 @@ export function classifyRun(run, jobs, nowMs, opts = {}) {
     return { kind: 'healthy', detail: 'queued, within the limit' };
   }
   if (run.status === 'completed' && (run.conclusion === 'failure' || run.conclusion === 'cancelled')) {
-    // An aggregate (`gates`) fails whenever a slice it needs did not succeed, a lost runner's cancel included, so its
-    // failure is never evidence of a red test: a red test is read from the slices (gates-*), never the aggregate. A
+    // An aggregate (`gates`, `visual`) fails whenever a slice it needs did not succeed, a lost runner's cancel included, so its
+    // failure is never evidence of a red test: a red test is read from the slices (gates-*, visual-*), never the aggregate. A
     // cancel is a cancel wherever it is.
     const slices = jobs.filter((j) => !AGGREGATE_JOBS.includes(j.name));
     const real = slices.some((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out');

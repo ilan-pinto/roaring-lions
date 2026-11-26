@@ -1821,6 +1821,7 @@
   "works.refuse.unaffordable": "not enough logistics",
   "works.refuse.needs_engineers": "needs engineers",
   "works.refuse.no_site_slot": "no free site",
+  "works.refuse.no_structure_slot": "no room for more works",
   "works.refuse.no_builder": "no engineer could take it",
   "works.kdf_medic_station.blurb": "Heals infantry standing close by, up to full health.",
   "works.kdf_outpost.blurb": "A fortified post: three riflemen fight from cover with a longer view.",

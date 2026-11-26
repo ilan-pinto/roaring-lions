@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { TWINS } from '../../webgpu_ratchet.mjs';
-import { EXEMPTIONS, FLIPBOOK_SPAN, hunksOutsideShader, realIo, runTwinCheck, shaderLines, twinRows, twinVerdict, type ShaderSpan, type TwinIo } from './twin-check';
+import { EXEMPTIONS, FLIPBOOK_SPAN, SILHOUETTE_SPAN, hunksOutsideShader, realIo, runTwinCheck, shaderLines, twinRows, twinVerdict, type ShaderSpan, type TwinIo } from './twin-check';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FOG = 'packages/render/src/three/fog-pass.ts';
@@ -117,7 +117,7 @@ describe('twin-check exemption (change verified outside the shader program)', ()
     expect(hunksOutsideShader('@@ -8 +10 @@\n', SRC, SHIFTED, FLIPBOOK_SPAN)).toBe(true); // lifecycle on both sides is honoured
   });
   it('is the shipped entry, and verdicts follow the verification', () => {
-    expect(EXEMPTIONS.map((e) => e.file)).toEqual([FX, 'packages/render/src/three/units/fx.ts', 'packages/render/src/three/units/overlays.ts']);
+    expect(EXEMPTIONS.map((e) => e.file)).toEqual([FX, 'packages/render/src/three/units/fx.ts', 'packages/render/src/three/units/overlays.ts', 'packages/render/src/three/units/silhouette.ts']);
     const rows = [{ legacy: FX, twin: FX_NODE }];
     expect(twinVerdict([FX], rows, () => true, () => true).violations).toEqual([]);
     expect(twinVerdict([FX], rows, () => true, () => false).violations).toHaveLength(1);
@@ -192,6 +192,34 @@ describe('twin-check exemption for fx.ts and overlays.ts (GH-1152)', () => {
       [FX, FLIPBOOK_SPAN],
       [REAL_FX, undefined],
     ]);
+  });
+});
+
+// GH-1788 (lead ruling, 25 Nov, PR 1794): silhouette.ts takes the verified scope WITH a span, because it splices its program in TS
+// (`onBeforeCompile`) beside its glsl literals. Every probe line is found by text in the shipped file, so a moved line moves with it.
+const REAL_SILHOUETTE = 'packages/render/src/three/units/silhouette.ts';
+describe('twin-check exemption for silhouette.ts (GH-1788)', () => {
+  const src = real(REAL_SILHOUETTE);
+  const at = (needle: string): string => {
+    const n = lineOf(src, needle);
+    return `@@ -${n} +${n} @@\n`;
+  };
+  it('is routed with its span, and the span is found in the shipped file', () => {
+    expect(EXEMPTIONS.find((e) => e.file === REAL_SILHOUETTE)?.span).toBe(SILHOUETTE_SPAN);
+    expect(shaderLines(src, SILHOUETTE_SPAN)).not.toBeNull();
+  });
+  it('an edit inside a glsl literal violates', () => {
+    expect(hunksOutsideShader(at('transformed += aExpand * uOutlineWidth'), src, src, SILHOUETTE_SPAN)).toBe(false);
+  });
+  it('an edit to the TS splice, the outline maths or the material flags violates (the span)', () => {
+    expect(hunksOutsideShader(at("'#include <begin_vertex>',"), src, src, SILHOUETTE_SPAN)).toBe(false);
+    expect(hunksOutsideShader(at('export function outlineExpandOps'), src, src, SILHOUETTE_SPAN)).toBe(false);
+    expect(hunksOutsideShader(at('export const SILHOUETTE_MATERIAL_FLAGS'), src, src, SILHOUETTE_SPAN)).toBe(false);
+    expect(hunksOutsideShader(at('export function setSilhouetteOutlineZoom'), src, src, SILHOUETTE_SPAN)).toBe(false);
+  });
+  it('an edit to the shell geometry (the weld, the merge) passes', () => {
+    expect(hunksOutsideShader(at('const remap = new Uint32Array(count);'), src, src, SILHOUETTE_SPAN)).toBe(true);
+    expect(hunksOutsideShader(at('shell = merged ? weldExactVertices(merged) : null;'), src, src, SILHOUETTE_SPAN)).toBe(true);
   });
 });
 

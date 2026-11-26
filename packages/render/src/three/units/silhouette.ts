@@ -826,6 +826,87 @@ function isIdentityTransform(o: THREE.Object3D): boolean {
   );
 }
 
+/** The raw bits of one attribute's backing array, so equality is bit equality: a float compared as a number would merge
+ *  `-0` with `0` and treat every NaN as different, and neither is what "the same vertex" means here. */
+function attributeBits(attr: THREE.BufferAttribute): ArrayLike<number> {
+  const a = attr.array;
+  if (a instanceof Float32Array) return new Uint32Array(a.buffer, a.byteOffset, a.length);
+  if (a instanceof Float64Array) return new Uint32Array(a.buffer, a.byteOffset, a.length * 2);
+  return a;
+}
+
+/**
+ * GH-1788: the same shell with every vertex that is a bit-for-bit repeat of an earlier one dropped and the index pointed
+ * at the first. Returns `geometry` itself when nothing repeats or it cannot be welded (an interleaved attribute, a
+ * morph target, a draw range or groups); otherwise a new geometry whose attributes keep their array types, item sizes
+ * and normalisation, with a `Uint16` index when every vertex fits one.
+ *
+ * Why it is worth doing: a Meshy figure is exported with each triangle carrying its own corners (normal and UV seams),
+ * and the shell drops both, so 82% of a merged shell's vertices are exact copies of a neighbour (`mortar_team` 106,367
+ * -> 19,531). The JS heap and the GPU each held every copy.
+ *
+ * Why it moves no pixel: equality is over EVERY attribute the shell carries, with no tolerance, and the triangles are
+ * kept in their order, so each triangle corner reads exactly the values it read before and the triangle list it draws
+ * is the same, bit for bit (`silhouette.test.ts` de-indexes both and compares). `aExpand` is derived AFTER this, by
+ * `smoothedOutwardNormals`, which sums per welded POSITION in triangle order, so it comes out the same too.
+ */
+export function weldExactVertices(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const names = Object.keys(geometry.attributes);
+  const position = geometry.getAttribute('position');
+  if (!position || names.length === 0) return geometry;
+  if (Object.keys(geometry.morphAttributes).length > 0 || geometry.groups.length > 0) return geometry;
+  if (geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity) return geometry;
+  const attrs: THREE.BufferAttribute[] = [];
+  for (const name of names) {
+    const a = geometry.getAttribute(name);
+    if (!(a instanceof THREE.BufferAttribute) || a.count !== position.count) return geometry;
+    attrs.push(a);
+  }
+  const bits = attrs.map(attributeBits);
+  const widths = bits.map((b, k) => b.length / attrs[k].count);
+  const count = position.count;
+  const remap = new Uint32Array(count);
+  const firstOf: number[] = [];
+  const seen = new Map<string, number>();
+  for (let i = 0; i < count; i++) {
+    let key = '';
+    for (let k = 0; k < bits.length; k++) {
+      const b = bits[k];
+      const w = widths[k];
+      for (let c = i * w, end = c + w; c < end; c++) key += `${b[c]},`;
+      key += '|';
+    }
+    let slot = seen.get(key);
+    if (slot === undefined) {
+      slot = firstOf.length;
+      seen.set(key, slot);
+      firstOf.push(i);
+    }
+    remap[i] = slot;
+  }
+  const unique = firstOf.length;
+  if (unique === count) return geometry;
+
+  const welded = new THREE.BufferGeometry();
+  welded.name = geometry.name;
+  for (let k = 0; k < attrs.length; k++) {
+    const a = attrs[k];
+    const src = a.array as THREE.TypedArray;
+    const ctor = src.constructor as new (n: number) => THREE.TypedArray;
+    const out = new ctor(unique * a.itemSize);
+    for (let s = 0; s < unique; s++) {
+      const from = firstOf[s] * a.itemSize;
+      for (let c = 0; c < a.itemSize; c++) out[s * a.itemSize + c] = src[from + c];
+    }
+    welded.setAttribute(names[k], new THREE.BufferAttribute(out, a.itemSize, a.normalized));
+  }
+  const corners = geometry.index ? geometry.index.count : count;
+  const index = unique <= 0x10000 ? new Uint16Array(corners) : new Uint32Array(corners);
+  for (let t = 0; t < corners; t++) index[t] = remap[geometry.index ? geometry.index.getX(t) : t];
+  welded.setIndex(new THREE.BufferAttribute(index, 1));
+  return welded;
+}
+
 /**
  * The geometry one group's silhouette draws: the group's shape, trimmed to
  * the attributes an outline reads, plus the `aExpand` direction that turns
@@ -884,8 +965,12 @@ function silhouetteGeometryFor(group: readonly THREE.Mesh[]): THREE.BufferGeomet
       }
       cleaned.push(g);
     }
-    shell = mergeGeometries(cleaned, false);
+    const merged = mergeGeometries(cleaned, false);
     for (const g of cleaned) g.dispose();
+    // GH-1788: a merged shell owns its arrays (the clones above), so its repeated vertices can go. The single-mesh
+    // shell above SHARES the body's attributes and is left alone: welding it would copy what it now reuses.
+    shell = merged ? weldExactVertices(merged) : null;
+    if (merged && shell !== merged) merged.dispose();
   }
   if (!shell) return null;
   shell.setAttribute(

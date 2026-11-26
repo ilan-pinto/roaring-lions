@@ -46,6 +46,8 @@ const SIM_PREFIX = 'packages/sim/';
 const REQUIRED_RUNS = ['gates', 'memory', 'visual', 'determinism (ubuntu-latest)'];
 const SKIPPABLE_RUNS = ['determinism (macos-latest)', 'determinism (windows-latest)'];
 const GREEN = ['success', 'skipped', 'neutral'];
+/** The gatekeeper's own job name; its check runs are ignored when it reads CI (exact match only). */
+const OWN_CHECK = 'gatekeeper';
 const PROTECTED_PATHS = ['data/arena/results.json'];
 // Risk class R7: every workflow, label list and issue form, and every factory tool.
 const PROTECTED_PREFIXES = ['.github/', 'tools/factory/'];
@@ -90,7 +92,10 @@ function exclusionsOf(pr, files) {
 export function checksVerdict(runs, strictSim = false) {
   const reasons = [];
   if (runs.length === 0) reasons.push('There are no check runs on the head commit yet.');
+  // The gatekeeper's own job (exact name) is not CI: its check runs sit on the PR head, so its own in-progress run and
+  // its earlier refused or failed runs must not block it. Any other name, 'gatekeeper-foo' included, still counts.
   for (const r of runs) {
+    if (r.name === OWN_CHECK) continue;
     if (r.status !== 'completed') reasons.push(`${r.name} is still running.`);
     else if (!GREEN.includes(r.conclusion ?? '')) reasons.push(`${r.name} ${r.conclusion === 'failure' ? 'failed' : `ended as ${r.conclusion}`}.`);
   }
