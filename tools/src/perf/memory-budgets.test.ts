@@ -164,9 +164,10 @@ describe('the mission JS ceiling by map size (GH-1818)', () => {
     expect(fails(174.0, null)).toEqual([expect.stringMatching(/174\.0 MiB <= 153 \(mission, map size unread: the strictest class\)/)]);
   });
 
+  // No literal for linux's own ceiling here: it moves under its own rulings (PR 1833 lowers it), and this test is only
+  // about the split.
   it('linux is not split: one mission ceiling for every map size', () => {
     expect(MEMORY_BUDGETS['linux-x64-swiftshader'].missionJsBySize).toBeUndefined();
-    expect(MEMORY_BUDGETS['linux-x64-swiftshader'].mission.jsTotalMiB).toBe(160);
   });
 });
 
