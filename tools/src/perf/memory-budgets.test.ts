@@ -126,6 +126,39 @@ describe('the mission JS ceiling by map size (GH-1818)', () => {
     expect(fails(100, 129, 128)).toEqual([expect.stringMatching(/map 129x128 \(16512 tiles\) is larger than every mission size class/)]);
   });
 
+  it('an oversize map still has its GPU, process and bitmap checks, and no second JS line', () => {
+    const rs = walk({ mission: { js: 9999, gpu: 2000, proc: 9000, bmp: 999 } }).map((r) =>
+      r.label === 'mission a' ? { ...r, sim: { entityCount: 0, tick: 0, flowFields: null, width: 129, height: 128 } } : r
+    );
+    const all = judge(rs, darwin).filter((v) => v.detail.startsWith('mission a'));
+    expect(all.filter((v) => v.detail.includes('JS heap'))).toEqual([]);
+    expect(all.filter((v) => !v.ok).map((v) => v.detail)).toEqual([
+      expect.stringMatching(/larger than every mission size class/),
+      expect.stringMatching(/GPU ledger 2000\.0 MiB <= 1015/),
+      expect.stringMatching(/all Chromium processes 9000\.0 MiB <= 2880/),
+      expect.stringMatching(/decoded ImageBitmaps 999\.0 MiB <= 161/),
+    ]);
+  });
+
+  it('the large class still enforces GPU, process and bitmaps', () => {
+    const rs = walk({ mission: { js: 174, gpu: 1100, proc: 2900, bmp: 200 } }).map((r) =>
+      r.label === 'mission a' ? { ...r, sim: { entityCount: 0, tick: 0, flowFields: null, width: 96, height: 96 } } : r
+    );
+    expect(judge(rs, darwin).filter((v) => !v.ok && v.detail.startsWith('mission a')).map((v) => v.detail)).toEqual([
+      expect.stringMatching(/mission a: GPU ledger 1100\.0 MiB <= 1015/),
+      expect.stringMatching(/mission a: all Chromium processes 2900\.0 MiB <= 2880/),
+      expect.stringMatching(/mission a: decoded ImageBitmaps 200\.0 MiB <= 161/),
+    ]);
+  });
+
+  it('every shipped size-class table is strictly ascending by maxTiles (find() takes the first fit)', () => {
+    for (const b of Object.values(MEMORY_BUDGETS)) {
+      const t = (b.missionJsBySize ?? []).map((c) => c.maxTiles);
+      for (let i = 1; i < t.length; i++) expect(t[i]).toBeGreaterThan(t[i - 1]);
+    }
+    expect(darwin.missionJsBySize?.map((c) => [c.maxTiles, c.jsTotalMiB])).toEqual([[2304, 153], [16384, 512]]);
+  });
+
   it('a mission whose map size was not read is held to the strictest ceiling, 153', () => {
     expect(fails(153, null)).toEqual([]);
     expect(fails(174.0, null)).toEqual([expect.stringMatching(/174\.0 MiB <= 153 \(mission, map size unread: the strictest class\)/)]);

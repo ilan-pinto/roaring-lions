@@ -90,9 +90,11 @@ export function envKeyFor(platform: string, arch: string, unmaskedRenderer: stri
   return `${platform}-${arch}-${backend}`;
 }
 
-function ceilingChecks(r: Reading, c: Ceiling, kind: string): Verdict[] {
+/** `c.jsTotalMiB` null: no JS check (a map with no size class, whose JS verdict is the size failure itself). */
+function ceilingChecks(r: Reading, c: Omit<Ceiling, 'jsTotalMiB'> & { jsTotalMiB: number | null }, kind: string): Verdict[] {
+  const js = c.jsTotalMiB;
   return [
-    { ok: r.js.jsTotal <= c.jsTotalMiB * MiB, detail: `${r.label}: JS heap + ArrayBuffers ${f(r.js.jsTotal)} MiB <= ${c.jsTotalMiB} (${kind})` },
+    ...(js === null ? [] : [{ ok: r.js.jsTotal <= js * MiB, detail: `${r.label}: JS heap + ArrayBuffers ${f(r.js.jsTotal)} MiB <= ${js} (${kind})` }]),
     { ok: r.gpu.liveBytes <= c.gpuMiB * MiB, detail: `${r.label}: GPU ledger ${f(r.gpu.liveBytes)} MiB <= ${c.gpuMiB} (${kind})` },
     { ok: r.process.total <= c.processMiB * MiB, detail: `${r.label}: all Chromium processes ${f(r.process.total)} MiB <= ${c.processMiB} (${kind})` },
     {
@@ -114,7 +116,7 @@ function missionChecks(r: Reading, b: MemoryBudget): Verdict[] {
     const last = classes[classes.length - 1];
     return [
       { ok: false, detail: `${r.label}: map ${size} (${tiles} tiles) is larger than every mission size class (the last, ${last.name}, is ${last.maxTiles} tiles): no JS ceiling for it` },
-      ...ceilingChecks(r, b.mission, 'mission').slice(1),
+      ...ceilingChecks(r, { ...b.mission, jsTotalMiB: null }, `mission, map ${size}`),
     ];
   }
   return ceilingChecks(r, { ...b.mission, jsTotalMiB: cls.jsTotalMiB }, `mission, map ${size}: class ${cls.name}`);
