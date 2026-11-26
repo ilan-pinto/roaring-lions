@@ -53,7 +53,12 @@ export interface Exemption {
   readonly span?: ShaderSpan;
 }
 
-const UPLOAD_REASON = "buffer-upload calls for the node path's drawn-prefix uploads (GH-1152); no shader line; the node twins build from the record";
+/** silhouette.ts builds its program in TS too (the `onBeforeCompile` splice in `createMeshSilhouetteMaterial`), beside the outline
+ *  maths, uniforms and material flags its node twin reads: all of it lies between these two declarations (GH-1788). Below the span is
+ *  the shell GEOMETRY (merge, weld, `aExpand`), which both paths draw. */
+export const SILHOUETTE_SPAN: ShaderSpan = { from: /^export const SILHOUETTE_OUTLINE_PX\b/, to: /^const mergedGeometryCache\b/ };
+
+const UPLOAD_REASON ="buffer-upload calls for the node path's drawn-prefix uploads (GH-1152); no shader line; the node twins build from the record";
 
 export const EXEMPTIONS: readonly Exemption[] = [
   {
@@ -65,6 +70,13 @@ export const EXEMPTIONS: readonly Exemption[] = [
   // Lead ruling, 12 Nov (PR 1292): the same verified scope; these two build their programs only in `/* glsl */` literals, so no span.
   { file: 'packages/render/src/three/units/fx.ts', reason: UPLOAD_REASON, scope: 'outside-shader' },
   { file: 'packages/render/src/three/units/overlays.ts', reason: UPLOAD_REASON, scope: 'outside-shader' },
+  // Lead ruling, 25 Nov (PR 1794): the same verified scope, with a span, because this file also splices its program in TS.
+  {
+    file: 'packages/render/src/three/units/silhouette.ts',
+    reason: 'geometry built for the shell (weld, merge); no shader line; the node twin reads the same geometry (lead ruling 25 Nov, GH-1788)',
+    scope: 'outside-shader',
+    span: SILHOUETTE_SPAN,
+  },
 ];
 
 /**
