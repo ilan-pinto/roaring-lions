@@ -13,9 +13,11 @@
 //     the away door exist because the shoulders are half-turn twins and not reflections.
 //   - Relief 1 to 5: a plain at 1, three terrace treads at 2, 3 and 4 (each riser is scree: foot passes, wheels only where a
 //     road cuts it) and the crest band at 5. The saddle village stands on level 4; two six-tile notches cut the band.
-//   - The density is rock, scree, terraces and cover belts first, then low sheds and short wall runs: 120 structures (100
-//     wall tiles, 12 sheds, 4 houses, 4 pump houses), no apartment, no warehouse, no ditch. The notes' reserve of 80 more is
-//     NOT spent: it waits for a Metal perf:fx read.
+//   - The density is rock, scree, terraces and cover belts first, then low sheds and short wall runs: 96 structures (80
+//     wall tiles, 8 sheds, 4 houses, 4 pump houses), no apartment, no warehouse, no ditch. GH-1817: the Metal read (GH-1812) put
+//     the first build 1.0 ms over the +0.5 ms bar at the centre, so three things were cut: the olive groves (trees, 12.6k
+//     triangles a tile) are scrub, the field walls are gone and the hamlet yards hold no shed. Nothing of the route, the three
+//     doors or the half-turn moved. The notes' reserve is now 104, and the read says spend none of it.
 //
 // The raster is the notes' own scratch mock (the hash and the draw order are kept, so every cover tile is where the notes
 // measured it). Three things differ from it, each one a line of the brief:
@@ -64,6 +66,13 @@ export const BENCH_W = [22, -22, 62, -62];
 export const GOAT_W = [82, -82];
 /** The lateral road runs on x + y = LATERAL_SUM; 61 met the centre diagonal on a 2x2 block of road. */
 export const LATERAL_SUM = 62;
+/**
+ * The share of tread grove blocks that stay olive trees (GH-1817). A grove block (3x3 tiles, scatter < 0.12) is cover 1
+ * whether it is `o` or `1`, and neither blocks anything, but an `o` tile draws trees and the Metal read priced them at about
+ * 12.6k triangles a tile (the centre window's 67 grove tiles were 844k of its 2,579k triangles, 0.8 ms). A block above this
+ * share is scrub `1` instead, so the cover share and every route are unchanged.
+ */
+export const OLIVE_KEEP = 0;
 
 // --- the mock's hash, kept so the cover is where the notes measured it ----------------------------------------------------
 const scatter = (x, y, salt) => {
@@ -153,10 +162,13 @@ const wallRun = (G, x0, y0, len, horiz) => {
 export const SADDLE_YARDS = [[46, 36, true], [35, 45, false]];
 /** The court's four shed tiles, on its north-west side so the tiles they hide fall away from it. */
 export const COURT_SHEDS = [[40, 40], [41, 40], [42, 38], [42, 39]];
-/** The home hamlets on the away-door track, each an L of 9 wall tiles. [x0, y0, house?] */
+/** The home hamlets on the away-door track, each an L of 9 wall tiles holding a house or a pump house. [x0, y0, house?] */
 export const HAMLETS = [[12, 32, true], [22, 32, false]];
-/** Four five-tile field walls on the treads, two of seat 0's half. [x0, y0] */
-export const FIELD_WALLS = [[30, 40], [36, 30]];
+/**
+ * Field walls on the treads: five-tile runs, two a side before GH-1817. NONE now: the two runs in seat 0's window (and their
+ * kerb) cost about 0.15 ms there, and the hamlets and the saddle yards still carry the infantry wall cover.
+ */
+export const FIELD_WALLS = [];
 
 /** The symbols a vehicle can drive on: everything but a ridge, scree, a ditch, a wall and a building. */
 const WHEELED = new Set(['.', '1', '2', '3', 'o', 'n', 'r']);
@@ -177,7 +189,7 @@ export function tileMap() {
       const tread = as >= 14 && as < 32;
       if (RISERS.includes(as)) c = 'b';
       else if (tread && scatter(x, y, 1) < 0.15) c = '1';
-      else if (tread && scatter(Math.floor(x / 3), Math.floor(y / 3), 2) < 0.12) c = 'o';
+      else if (tread && scatter(Math.floor(x / 3), Math.floor(y / 3), 2) < 0.12) c = scatter(Math.floor(x / 3), Math.floor(y / 3), 2) < OLIVE_KEEP ? 'o' : '1';
       else if (as >= 32 && scatter(Math.floor(x / 2), Math.floor(y / 2), 3) < 0.07) c = '1';
       else if (as < 14 && scatter(x, y, 4) < 0.14) c = '1';
       if (as <= 1) c = '^';
@@ -245,8 +257,7 @@ export function tileMap() {
   const hamlet = (x0, y0, house) => {
     wallRun(G, x0, y0, 5, true);
     wallRun(G, x0, y0 + 1, 4, false);
-    G.set(x0 + 2, y0 + 2, 's');
-    G.set(x0 + 3, y0 + 2, 's');
+    // GH-1817: no shed inside the hamlet yard (each shed is a clone drawn with its own calls; the house or pump house stays)
     if (house) {
       for (const [dx, dy] of [[2, 3], [3, 3], [2, 4], [3, 4]]) G.set(x0 + dx, y0 + dy, 'h');
     } else {

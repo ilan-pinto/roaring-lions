@@ -153,10 +153,12 @@ describe('the generator', () => {
     }
   });
 
-  it('the symbols, by a Python count of the staged rows: 6,676 open, 844 scrub, 634 scree, 320 road, 310 rock, 200 olive, 100 wall, 84 knoll, 24 shed, 16 house, 8 pump', () => {
+  it('the symbols, by a Python count of the staged rows: 6,736 open, 1,046 scrub, 600 scree, 320 road, 310 rock, 0 olive, 80 wall, 84 knoll, 16 shed, 16 house, 8 pump', () => {
     const n: Record<string, number> = {};
     for (const r of rowsOf) for (const c of r) n[c] = (n[c] ?? 0) + 1;
-    expect(n).toEqual({ '.': 6676, '1': 844, b: 634, r: 320, '^': 310, o: 200, '=': 100, n: 84, s: 24, h: 16, p: 8 });
+    // GH-1817: the 200 olive tiles are scrub (the Metal read priced the trees at 0.8 ms in the centre window; cover 1 either way), the field walls (-20 wall tiles, -34 kerb tiles) and the hamlet sheds (-8 shed tiles) are gone
+    expect(n).toEqual({ '.': 6736, '1': 1046, b: 600, r: 320, '^': 310, '=': 80, n: 84, s: 16, h: 16, p: 8 });
+    expect(n.o).toBeUndefined();
     expect(n.d).toBeUndefined(); // no ditch: a ditch tile is 38,240 triangles in the bill
     expect(n['#']).toBeUndefined();
   });
@@ -216,7 +218,7 @@ describe('the map is the design note\'s: the long crest', () => {
     }
   });
 
-  it('holds the notes\' two saddle yards and two hamlets of seat 0\'s half, each an L of wall with a shed and a house or a pump house', () => {
+  it('holds the notes\' two saddle yards and two hamlets of seat 0\'s half, each an L of wall holding a house or a pump house (GH-1817: no shed in a hamlet yard)', () => {
     expect(SADDLE_YARDS).toEqual([[46, 36, true], [35, 45, false]]);
     // the hamlets stand one or two tiles off the notes' x 14-30, y 29-37 so that no road tile touches a wall (the kerb would cut it)
     expect(HAMLETS).toEqual([[12, 32, true], [22, 32, false]]);
@@ -230,26 +232,26 @@ describe('the structure count: at most 200, and the reserve is not spent', () =>
     return out;
   };
 
-  it('stands 120: 100 wall tiles (one slot each), 12 sheds, 4 houses, 4 pump houses; the design\'s reserve of 80 is untouched', () => {
-    expect(byType(large)).toEqual({ wall: 100, shanty: 12, house: 4, pump_house: 4 });
-    expect(slots(large)).toBe(120);
-    expect(200 - slots(large)).toBe(80);
+  it('stands 96: 80 wall tiles (one slot each), 8 sheds, 4 houses, 4 pump houses; the reserve is 104 (GH-1817: 24 slots cut for the frame)', () => {
+    expect(byType(large)).toEqual({ wall: 80, shanty: 8, house: 4, pump_house: 4 });
+    expect(slots(large)).toBe(96);
+    expect(200 - slots(large)).toBe(104);
   });
 
-  it('is within the sim\'s 256 with the camps and the most field works a room ever adds (2 + 10): 132', () => {
+  it('is within the sim\'s 256 with the camps and the most field works a room ever adds (2 + 10): 108', () => {
     const sim = readFileSync(join(ROOT, 'packages', 'sim', 'src', 'sim.ts'), 'utf8');
     expect(Number(/const MAX_STRUCTURES = (\d+);/.exec(sim)?.[1])).toBe(256);
-    expect(slots(large) + 2 + 10).toBe(132);
+    expect(slots(large) + 2 + 10).toBe(108);
   });
 
-  it('RED: 81 more wall tiles (the reserve spent and one more) read 201 slots, one per tile, over the cap of 200', () => {
+  it('RED: 105 more wall tiles (the reserve spent and one more) read 201 slots, one per tile, over the cap of 200', () => {
     const j = clone();
     let n = 0;
-    // a free strip of open plain in the south-west corner: 81 single wall tiles with a gap between each so none merges (they are per-tile anyway)
-    for (let y = 80; y < 95 && n < 81; y++) for (let x = 2; x < 40 && n < 81; x += 2) if (j.rows[y][x] === '.') { setRow(j.rows as string[], x, y, '='); n++; }
-    expect(n).toBe(81);
+    // a free strip of open plain in the south-west corner: 105 single wall tiles with a gap between each so none merges (they are per-tile anyway)
+    for (let y = 80; y < 95 && n < 105; y++) for (let x = 2; x < 40 && n < 105; x += 2) if (j.rows[y][x] === '.') { setRow(j.rows as string[], x, y, '='); n++; }
+    expect(n).toBe(105);
     expect(slots(j)).toBe(201);
-    expect(byType(j).wall).toBe(181);
+    expect(byType(j).wall).toBe(185);
   });
 
   it('every per-tile type is one slot a tile: a fence run of three is three slots and a shed run of three is one', () => {
@@ -275,10 +277,10 @@ describe('the verifier on it: every B2 check, the three-door cut and the drawing
     expect(rep.facts.asymmetric_tiles).toBe(0);
     expect(rep.facts.seat_distance).toBe(77.8);
     expect(rep.facts.fat_stairs).toBe(0);
-    expect(rep.facts.buildings).toBe(20);
+    expect(rep.facts.buildings).toBe(16);
     expect(rep.facts.thick_wall_blocks).toBe(0);
-    expect(Number(rep.facts.built_share)).toBeCloseTo(48 / 9216, 5);
-    expect(Number(rep.facts.cover_share)).toBeCloseTo(0.1224, 4);
+    expect(Number(rep.facts.built_share)).toBeCloseTo(40 / 9216, 5); // GH-1817: 40 building tiles (16 house, 8 pump, 16 shed)
+    expect(Number(rep.facts.cover_share)).toBeCloseTo(0.1226, 4); // GH-1817: 1,130 cover tiles (1,046 scrub + 84 knoll), the 200 olive tiles now scrub
   });
 
   it('the road drawing defect is fixed: no 2x2 road block and no road staircase where the roads cross (the mock had 2 blocks and 8 bends, first at 30,30)', () => {
@@ -360,21 +362,22 @@ describe('the versus visibility gate (VERSUS_CAPS), run on the staged data', () 
     expect(Number(f.building_share)).toBeLessThanOrEqual(VERSUS_CAPS.maxBuiltShare);
     expect(Number(f.house_share)).toBeLessThanOrEqual(VERSUS_CAPS.maxHouseShare);
     for (const z of r.income_zones) expect(Number(f[`visible_${z.zone}`]), z.zone).toBeGreaterThanOrEqual(VERSUS_CAPS.corridorAndZones);
-    expect(f.building_tiles).toBe(48);
-    expect(Number(f.house_share)).toBeCloseTo(16 / 48, 3);
-    expect(Number(f.visible_farm_0)).toBeCloseTo(0.9496, 4);
+    // GH-1817: 40 building tiles, so the 16 house tiles are exactly the 40% cap (it holds: the cap is `at most`)
+    expect(f.building_tiles).toBe(40);
+    expect(Number(f.house_share)).toBeCloseTo(16 / 40, 3);
+    expect(Number(f.visible_farm_0)).toBeCloseTo(0.972, 3);
     // two floors at most, no apartment or warehouse: the structure types on the map are the four of the count above, and only the house has floors
     expect(VERSUS_CAPS.maxFloors).toBe(2);
     expect(VERSUS_CAPS.forbiddenTypes).toEqual(['apartment', 'warehouse']);
     expect(Object.keys(billOf(meshesOf(large)).byType).sort()).toEqual(['house', 'pump_house', 'shanty', 'wall']);
   });
 
-  it('RED: caps just over the map\'s own readings turn it red: the hamlets (94.96%) and the town (96.25%)', async () => {
+  it('RED: caps just over the map\'s own readings turn it red: the hamlets (97.2%) and the town (96.26%)', async () => {
     const { json, rules: r, spec: s } = staged(ID);
-    const tight = await verifyVersusVisibility(json, r, s, { corridorAndZones: 0.96, town: 0.97 });
+    const tight = await verifyVersusVisibility(json, r, s, { corridorAndZones: 0.98, town: 0.97 });
     expect(tight.failures.some((f) => f.includes('farm_0'))).toBe(true);
     expect(tight.failures.some((f) => f.includes('of the town town is visible'))).toBe(true);
-    const looser = await verifyVersusVisibility(json, r, s, { corridorAndZones: 0.94, town: 0.9 });
+    const looser = await verifyVersusVisibility(json, r, s, { corridorAndZones: 0.97, town: 0.9 });
     expect(looser.failures).toEqual([]);
   });
 
@@ -389,32 +392,32 @@ describe('the versus visibility gate (VERSUS_CAPS), run on the staged data', () 
 describe('the triangle bill: no 48x48 window draws more than the control draws in all of its map', () => {
   const ms = meshesOf(large);
 
-  it('counts 100 walls, 4 houses, 12 sheds, 4 pump houses, no ditch: 581,024 triangles a pass', () => {
+  it('counts 80 walls, 4 houses, 8 sheds, 4 pump houses, no ditch: 490,656 triangles a pass', () => {
     const b = billOf(ms);
-    expect(Object.fromEntries(Object.entries(b.byType).map(([k, v]) => [k, v.meshes]))).toEqual({ wall: 100, shanty: 12, house: 4, pump_house: 4 });
-    expect(b.perPass).toBe(581_024); // 100*3087 + 4*39016 + 12*7157 + 4*7594
-    expect(b.perPass).toBe(100 * 3087 + 4 * 39016 + 12 * 7157 + 4 * 7594);
+    expect(Object.fromEntries(Object.entries(b.byType).map(([k, v]) => [k, v.meshes]))).toEqual({ wall: 80, shanty: 8, house: 4, pump_house: 4 });
+    expect(b.perPass).toBe(490_656); // 80*3087 + 4*39016 + 8*7157 + 4*7594
+    expect(b.perPass).toBe(80 * 3087 + 4 * 39016 + 8 * 7157 + 4 * 7594);
   });
 
-  it('the centre 48x48 draws 396,068 a pass and the densest 48x48 446,012 (at 12,18), against the control\'s 694,926 in its whole map', () => {
-    expect(centreBill(ms, 96, 48).perPass).toBe(396_068);
+  it('the centre 48x48 draws 320,014 a pass and the densest 48x48 385,393 (at 12,12), against the control\'s 694,926 in its whole map', () => {
+    expect(centreBill(ms, 96, 48).perPass).toBe(320_014);
     const d = densestWindow(ms, 96, 48);
-    expect(d.bill.perPass).toBe(446_012);
-    expect([d.x0, d.y0]).toEqual([12, 18]);
+    expect(d.bill.perPass).toBe(385_393);
+    expect([d.x0, d.y0]).toEqual([12, 12]);
     const control = billOf(meshesOf(maps.milh_flats as unknown as MapJson));
     expect(control.perPass).toBe(694_926);
     expect(d.bill.perPass).toBeLessThan(control.perPass);
   });
 
-  it('the verifier reads the same numbers, and the predicted cost against the control is negative at the centre (-0.58 ms) and in the densest window (-0.49 ms)', () => {
+  it('the verifier reads the same numbers, and the predicted cost against the control is negative at the centre (-0.73 ms) and in the densest window (-0.6 ms); the Metal read (GH-1812) measured the bill wrong', () => {
     const f = verifyLargeMap(large, rules, spec()).facts;
-    expect([f.triangles_whole_per_pass, f.triangles_centre_per_pass, f.triangles_densest_per_pass, f.triangles_densest_at]).toEqual([581_024, 396_068, 446_012, '12,18']);
-    expect([f.triangles_centre_vs_control_ms, f.triangles_densest_vs_control_ms]).toEqual([-0.58, -0.49]);
+    expect([f.triangles_whole_per_pass, f.triangles_centre_per_pass, f.triangles_densest_per_pass, f.triangles_densest_at]).toEqual([490_656, 320_014, 385_393, '12,12']);
+    expect([f.triangles_centre_vs_control_ms, f.triangles_densest_vs_control_ms]).toEqual([-0.73, -0.6]);
   });
 
-  it('the scree kerb is not in the bill (`map_triangles.ts` counts no boulder): 204 kerb tiles that the Metal read must price', () => {
+  it('the scree kerb is not in the bill (`map_triangles.ts` counts no boulder): 168 kerb tiles that the Metal read must price', () => {
     const { kerb } = tileMap();
-    expect(kerb).toHaveLength(204);
+    expect(kerb).toHaveLength(168);
     expect(Object.keys(billOf(ms).byType).sort()).toEqual(['house', 'pump_house', 'shanty', 'wall']);
   });
 
@@ -443,12 +446,12 @@ describe('the triangle bill: no 48x48 window draws more than the control draws i
 });
 
 describe('the Namer wall pockets: every wall is kerbed with scree', () => {
-  it('read on the sim\'s own vehicle mask, the census is 100 of 100 without the kerb (the notes\' figure) and 0 of 100 with it', () => {
+  it('read on the sim\'s own vehicle mask, the census is 80 of 80 without the kerb (the notes\' 100 of 100 less the 20 field-wall tiles) and 0 of 80 with it', () => {
     const { before, kerb } = tileMap();
     const without = { ...clone(), rows: before } as MapJson;
-    expect(pockets(without)).toEqual({ pockets: 100, walls: 100 });
-    expect(pockets(large)).toEqual({ pockets: 0, walls: 100 });
-    expect(kerb).toHaveLength(204);
+    expect(pockets(without)).toEqual({ pockets: 80, walls: 80 });
+    expect(pockets(large)).toEqual({ pockets: 0, walls: 80 });
+    expect(kerb).toHaveLength(168);
   });
 
   it('RED: one wall tile on open ground reaches the census; so does cutting one kerb tile back to open ground', () => {
