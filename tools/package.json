@@ -99,7 +99,8 @@
     "replay:verify": "tsx src/net/replay-verify-cli.ts",
     "bot": "tsx src/net/bot.ts",
     "net:rejoin-measure": "tsx src/net/rejoin-measure.ts",
-    "net:budget": "tsx src/net/budget-measure.ts"
+    "net:budget": "tsx src/net/budget-measure.ts",
+    "net:soak": "tsx src/net/soak.ts"
   },
   "dependencies": {
     "@lions/data": "workspace:*",
