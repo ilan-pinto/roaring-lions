@@ -1373,6 +1373,90 @@ export function toggleRungFor(layer: string, ladder: readonly number[], subject?
   const want = subject?.toggleAtMs?.[layer] ?? (LAYER_FLOORS as Record<string, LayerFloor>)[layer]?.toggleAtMs ?? 0;
   return ladder.find((m) => m >= want) ?? ladder[ladder.length - 1];
 }
+/**
+ * GH-1785: the ages (ms) an edge scan reads one layer at: its rung, and one `stepMs` either side where the frame loop can still reach (a read
+ * point must be LATER than `ageMs`, the clock the kill already carries; time does not run backwards). The rung itself is always kept, even when
+ * the loop is already past it, because that is the ordinary reading and it is recorded with its real age. A step of 0 is the scan off.
+ */
+export function edgeScanAges(rungMs: number, stepMs: number, ageMs: number): number[] {
+  if (!(stepMs > 0)) return [rungMs];
+  const out: number[] = [];
+  if (rungMs - stepMs > ageMs) out.push(rungMs - stepMs);
+  out.push(rungMs);
+  if (rungMs + stepMs > ageMs) out.push(rungMs + stepMs);
+  return out;
+}
+
+/** One read point of an edge scan: the age, and which layers are read there (and whether that age is the layer's real rung). */
+export interface EdgeScanPoint {
+  readonly ms: number;
+  readonly layers: readonly { layer: string; primary: boolean }[];
+}
+
+/** Every layer's scan ages merged into one ascending schedule, so the page's clock is advanced once through all of them. */
+export function edgeScanSchedule(rungByLayer: ReadonlyMap<string, number>, stepMs: number, ageMs: number): EdgeScanPoint[] {
+  const byMs = new Map<number, { layer: string; primary: boolean }[]>();
+  for (const [layer, rung] of rungByLayer) {
+    for (const ms of edgeScanAges(rung, stepMs, ageMs)) {
+      const bucket = byMs.get(ms) ?? [];
+      bucket.push({ layer, primary: ms === rung });
+      byMs.set(ms, bucket);
+    }
+  }
+  return [...byMs.entries()].sort((a, b) => a[0] - b[0]).map(([ms, layers]) => ({ ms, layers }));
+}
+
+/**
+ * Stamps the readings a rung just produced (those from index `from` on) with where and when they were taken. A reading at an age other than
+ * the layer's own rung is a SCAN reading: it becomes `ok` and says so, because a neighbour is information and must not be able to fail a run.
+ * The layer's own rung keeps its verdict and its note exactly.
+ */
+export function annotateReadings(
+  readings: LayerReading[],
+  from: number,
+  ctx: { rungMs: number; primaryRungMs: number; fxAgeMs: number; hitStopMs: number; stepJumpMs: number }
+): void {
+  for (let i = from; i < readings.length; i++) {
+    const r = readings[i];
+    r.rungMs = ctx.rungMs;
+    r.fxAgeMs = ctx.fxAgeMs;
+    r.hitStopMs = ctx.hitStopMs;
+    r.stepJumpMs = ctx.stepJumpMs;
+    if (ctx.rungMs !== ctx.primaryRungMs) {
+      const offset = ctx.rungMs - ctx.primaryRungMs;
+      r.scan = true;
+      r.ok = true;
+      r.note = `edge scan ${offset > 0 ? '+' : ''}${offset} ms, not judged: ${r.note}`;
+    }
+  }
+}
+
+/** One line a (subject, layer) that was read at more than one age: each age with the FX age it really carried, then the max/min spread of the
+ *  pixel counts. A cliff edge (the GH-1785 shape) shows as a large spread inside one run. No verdict. */
+export function edgeSpreadLines(readings: readonly LayerReading[]): string[] {
+  const groups = new Map<string, LayerReading[]>();
+  for (const r of readings) {
+    if (r.rungMs === undefined) continue;
+    const key = `${r.subject} / ${r.layer}`;
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  const out: string[] = [];
+  for (const [key, rs] of groups) {
+    if (rs.length < 2) continue;
+    const sorted = [...rs].sort((a, b) => (a.rungMs ?? 0) - (b.rungMs ?? 0));
+    const px = sorted.map((r) => r.diffPixels);
+    const max = Math.max(...px);
+    const min = Math.min(...px);
+    const spread = max === 0 ? '1.0x' : min === 0 ? 'inf' : `${(max / min).toFixed(1)}x`;
+    out.push(
+      `edge scan, ${key}: ` +
+        sorted.map((r) => `${r.rungMs} ms (FX ${(r.fxAgeMs ?? Number.NaN).toFixed(1)}): ${r.diffPixels} px`).join('; ') +
+        `; spread ${spread}`
+    );
+  }
+  return out;
+}
+
 /** R-M. Derived from `LAYER_FLOORS` rather than written twice, so a layer
  *  toggled but unfloored -- or floored but never toggled -- is not
  *  expressible. `setDebugLayerVisible` throws on an unknown name BY DESIGN
@@ -1628,7 +1712,7 @@ interface LionsWindow {
   };
 }
 
-interface LayerReading {
+export interface LayerReading {
   subject: string;
   layer: string;
   available: boolean;
@@ -1644,6 +1728,14 @@ interface LayerReading {
    *  itself. */
   ok: boolean;
   note: string;
+  /** GH-1785: the rung this reading was taken at (the ladder's, or an edge-scan age), the FX age and the hit-stop the renderer REALLY
+   *  carried then (read off it, never recomputed), and the page's latched `step(1)` jump. Diagnostics only: nothing judges them. */
+  rungMs?: number;
+  fxAgeMs?: number;
+  hitStopMs?: number;
+  stepJumpMs?: number;
+  /** GH-1785: a neighbour of the rung read by `--edge-scan`. Informational: it is `ok` by construction and never fails a run. */
+  scan?: true;
 }
 
 /** One pumped frame of a probed subject. Everything here is READ off the
@@ -1727,6 +1819,12 @@ async function main(): Promise<void> {
   // frame lands slightly differently. Hence three runs and a floor at a third
   // of the smallest, rather than one run and a tight band.
   const togglesOnly = has('toggles-only');
+  // GH-1785: `--edge-scan[=<ms>]` (toggles-only; default off) reads each layer at its rung AND one step either side, so a reading that sits on the
+  // edge of an effect's above-threshold life shows as a spread inside ONE run. Bare `--edge-scan` is 32 ms (two pumped frames). The neighbours are
+  // informational, never judged.
+  const edgeScanMs = has('edge-scan') ? 32 : Number(arg('edge-scan', '0'));
+  if (!Number.isFinite(edgeScanMs) || edgeScanMs < 0) throw new Error(`--edge-scan must be a non-negative number of milliseconds`);
+  if (edgeScanMs > 0 && !togglesOnly) throw new Error(`--edge-scan reads layer toggles only, so it needs --toggles-only`);
   // The settle's CEILING (see `SETTLE_TIMEOUT_MS`). The settle itself waits
   // for steady frames, and this only bounds how long it may wait.
   const settleMs = Number(arg('settle-ms', String(SETTLE_TIMEOUT_MS)));
@@ -1955,7 +2053,13 @@ async function main(): Promise<void> {
         const lastRung = Math.max(...rungFor.values());
         const probeOut: ProbeSample[] = [];
         let ageMs = trigger.ageMs;
-        for (const ms of ladder) {
+        // GH-1785: with `--edge-scan` the read points are each layer's rung and its two neighbours (merged, ascending); otherwise the ladder, as before.
+        const scanSchedule =
+          edgeScanMs > 0
+            ? edgeScanSchedule(new Map([...rungFor].filter(([l]) => subjectRunsLayer(p.subject, l))), edgeScanMs, trigger.ageMs)
+            : null;
+        const steps: readonly number[] = scanSchedule === null ? ladder : scanSchedule.map((e) => e.ms);
+        for (const ms of steps) {
           if (ms > ageMs && p.subject.simClock === true) {
             await advanceTicks(page, ms - ageMs);
             ageMs = ms;
@@ -1969,17 +2073,32 @@ async function main(): Promise<void> {
             probeOut.push(...samples);
             ageMs = ms;
           }
-          const due = LAYERS.filter((l) => rungFor.get(l) === ms && subjectRunsLayer(p.subject, l));
+          const due =
+            scanSchedule === null
+              ? LAYERS.filter((l) => rungFor.get(l) === ms && subjectRunsLayer(p.subject, l))
+              : (scanSchedule.find((e) => e.ms === ms)?.layers.map((l) => l.layer) ?? []);
           if (togglesOnly) {
             if (due.length > 0) {
               const rect = await frameCrop(page, p.subject);
-              await runLayerToggles(page, p.subject, due, label, out, rect, layerReadings, {
-                REPAINT_SCRIPT,
-                layerToggleScript,
-                computeDiff,
-              });
+              // GH-1785: what the renderer REALLY carried at this read (its FX age and the hit-stop left), recorded beside every reading.
+              const fx = await readFxState(page, trigger.fxBaseMs);
+              // Read per primary rung, so each layer's own rung keeps its verdict and a neighbour is marked as one.
+              const byPrimary = new Map<number, string[]>();
+              for (const l of due) {
+                const primary = rungFor.get(l) ?? ms;
+                byPrimary.set(primary, [...(byPrimary.get(primary) ?? []), l]);
+              }
+              for (const [primaryRungMs, layersAtPrimary] of byPrimary) {
+                const from = layerReadings.length;
+                await runLayerToggles(page, p.subject, layersAtPrimary, label, out, rect, layerReadings, {
+                  REPAINT_SCRIPT,
+                  layerToggleScript,
+                  computeDiff,
+                });
+                annotateReadings(layerReadings, from, { rungMs: ms, primaryRungMs, fxAgeMs: fx.fxAgeMs, hitStopMs: fx.hitStopMs, stepJumpMs });
+              }
             }
-            if (ms >= lastRung) break;
+            if (scanSchedule === null && ms >= lastRung) break;
             continue;
           }
           const fxAgeMs = await readFxAge(page, trigger.fxBaseMs);
@@ -1997,6 +2116,10 @@ async function main(): Promise<void> {
       await page.close();
     }
 
+    for (const line of edgeSpreadLines(layerReadings)) {
+      console.log(line);
+      notes.push(line);
+    }
     writeIndex(out, label, cells, notes, layerReadings, probes, {
       gl,
       stepJumpMs: firstStepJumpMs,
@@ -2683,6 +2806,16 @@ async function readFxAge(page: import('playwright').Page, fxBaseMs: number): Pro
   return Math.round((now - fxBaseMs) * 100) / 100;
 }
 
+/** GH-1785: the FX age AND the hit-stop the renderer still owes, read together off it (`readFxAge` plus `hitStop.remainingMs`). A read, never a
+ *  recomputation: the question GH-1785 asks is what age the bloom reading was REALLY taken at. */
+async function readFxState(page: import('playwright').Page, fxBaseMs: number): Promise<{ fxAgeMs: number; hitStopMs: number }> {
+  const r = await page.evaluate(() => {
+    const rr = (window as unknown as LionsWindow).__lions.renderer;
+    return { now: rr.smokeClockMs, hitStop: rr.hitStop.remainingMs };
+  });
+  return { fxAgeMs: Math.round((r.now - fxBaseMs) * 100) / 100, hitStopMs: Math.round(r.hitStop * 100) / 100 };
+}
+
 interface Rect {
   x: number;
   y: number;
@@ -2981,13 +3114,14 @@ function writeIndex(
     `produces a zero delta, and a check that passed on zero would read a deleted`,
     `layer as a healthy one. Floors are a third of the measured signal.`,
     ``,
-    `| subject | layer | available | votes | verdict | diff px | mean abs channel delta | note |`,
-    `|---|---|---|---|---|---|---|---|`,
+    `| subject | layer | available | votes | verdict | diff px | mean abs channel delta | rung (ms) | FX age (ms) | hit-stop left (ms) | step jump (ms) | note |`,
+    `|---|---|---|---|---|---|---|---|---|---|---|---|`,
     ...layers.map(
       (l) =>
         `| \`${l.subject}\` | \`${l.layer}\` | ${l.available ? 'yes' : 'no'} | ` +
         `${l.voted ? 'yes' : 'abstains'} | ${l.ok ? 'PASS' : 'FAIL'} | ` +
-        `${l.diffPixels} | ${l.meanAbsChannelDelta.toFixed(4)} | ${l.note} |`
+        `${l.diffPixels} | ${l.meanAbsChannelDelta.toFixed(4)} | ` +
+        `${l.rungMs ?? ''} | ${l.fxAgeMs?.toFixed(2) ?? ''} | ${l.hitStopMs?.toFixed(2) ?? ''} | ${l.stepJumpMs?.toFixed(2) ?? ''} | ${l.note} |`
     ),
     ``,
     `Floors in force:`,
