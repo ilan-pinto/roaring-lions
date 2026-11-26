@@ -157,7 +157,7 @@ jobs:
                     echo ""
                     echo "Where run 1 and run $i differ in \`$f\` (busiest 50 px cells):"
                     echo '```'
-                    pnpm --filter @lions/tools golden-diff "$SNAP/png-1/$f" "$SNAP/png-$i/$f" 2>&1 | grep -E 'differing pixels|not bit-identical|where \(' || true
+                    pnpm --filter @lions/tools golden-diff "$SNAP/png-1/$f" "$SNAP/png-$i/$f" 2>&1 | grep -E 'differing pixels|not bit-identical|where \(|changed pixels \(' || true
                     echo '```'
                   } | tee -a "$GITHUB_STEP_SUMMARY" || true
                   for r in 1 "$i"; do

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { afterAll, describe, expect, it } from 'vitest';
-import { changeCells, computeDiff, formatSummary, WHERE_CELL_PX } from './diff';
+import { changeCells, changeSamples, computeDiff, formatSummary, SAMPLE_WHEN_AT_MOST, WHERE_CELL_PX } from './diff';
 
 const W = 200;
 const H = 120;
@@ -89,5 +89,41 @@ describe('computeDiff and formatSummary carry it, report only', () => {
     expect(same.changedPixels).toBe(0);
     expect(same.where).toEqual([]);
     expect(formatSummary(same)).not.toContain('where (');
+  });
+});
+
+describe('changeSamples: the pixels themselves, for a tiny diff (GH-1780, report only)', () => {
+  it('lists changed pixels row by row as x,y and baseline -> candidate, with the crop offset', () => {
+    const a = solid();
+    const b = solid();
+    paint(b, 7, 2, 1); // (7,2): 120,110,90 -> 250,240,230
+    paint(b, 3, 5, 1); // (3,5)
+    expect(changeSamples(a, b, W, H)).toEqual(['7,2: 120,110,90 -> 250,240,230', '3,5: 120,110,90 -> 250,240,230']);
+    expect(changeSamples(a, b, W, H, { originX: 1200, originY: 700 })[0]).toBe('1207,702: 120,110,90 -> 250,240,230');
+  });
+  it('stops at max, and lists nothing for identical buffers', () => {
+    const a = solid();
+    const b = solid();
+    paint(b, 0, 0, 5);
+    expect(changeSamples(a, b, W, H, { max: 2 })).toHaveLength(2);
+    expect(changeSamples(solid(), solid(), W, H)).toEqual([]);
+  });
+  it('is printed for a tiny diff and left out of a big one', () => {
+    const dir2 = mkdtempSync(join(tmpdir(), 'diff-samples-'));
+    try {
+      const a = solid();
+      const tiny = solid();
+      paint(tiny, 10, 10, 1);
+      const big = solid();
+      paint(big, 0, 3, SAMPLE_WHEN_AT_MOST + 1);
+      writeFileSync(join(dir2, 'a.png'), png(a));
+      writeFileSync(join(dir2, 'tiny.png'), png(tiny));
+      writeFileSync(join(dir2, 'big.png'), png(big));
+      expect(formatSummary(computeDiff(join(dir2, 'a.png'), join(dir2, 'tiny.png')))).toContain('changed pixels (x,y: baseline rgb -> candidate rgb): 10,10: 120,110,90 -> 250,240,230');
+      expect(formatSummary(computeDiff(join(dir2, 'a.png'), join(dir2, 'big.png')))).not.toContain('changed pixels (x,y');
+      expect(formatSummary(computeDiff(join(dir2, 'a.png'), join(dir2, 'a.png')))).not.toContain('changed pixels (x,y');
+    } finally {
+      rmSync(dir2, { recursive: true, force: true });
+    }
   });
 });

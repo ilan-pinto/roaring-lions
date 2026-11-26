@@ -92,7 +92,7 @@ describe('the bless capture step, run for real with a stub pnpm (Q6)', () => {
       writeFileSync(join(dir, 'script.sh'), script);
       writeFileSync(join(dir, 'stub.sh'), [
         'pnpm() {',
-        '  if [ "$2" = "--filter" ] || [ "$1" = "--filter" ]; then echo "  differing pixels: 1 (0.000%)"; echo "  pixels not bit-identical: 1"; echo "  where (50 px cells, busiest first): x1250,y800:1"; [ "${STUBFAIL:-0}" = "1" ] && return 2; return 0; fi',
+        '  if [ "$2" = "--filter" ] || [ "$1" = "--filter" ]; then echo "  differing pixels: 1 (0.000%)"; echo "  pixels not bit-identical: 1"; echo "  where (50 px cells, busiest first): x1250,y800:1"; echo "  changed pixels (x,y: baseline rgb -> candidate rgb): 1262,811: 1,2,3 -> 4,5,6"; [ "${STUBFAIL:-0}" = "1" ] && return 2; return 0; fi',
         '  n=$(( $(cat "$STUBDIR/n" 2>/dev/null || echo 0) + 1 )); echo $n > "$STUBDIR/n"',
         '  printf same > tools/golden-baselines/env/a.png',
         `  if [ "$n" = "${differAt ?? 0}" ]; then printf different > tools/golden-baselines/env/b.png; else printf same > tools/golden-baselines/env/b.png; fi`,
@@ -135,6 +135,7 @@ describe('the bless capture step, run for real with a stub pnpm (Q6)', () => {
     expect(lastSummary).toContain('### Run 1 and run 2 differ');
     expect(lastSummary).toContain('Where run 1 and run 2 differ in');
     expect(lastSummary).toContain('where (50 px cells, busiest first): x1250,y800:1');
+    expect(lastSummary).toContain('changed pixels (x,y: baseline rgb -> candidate rgb): 1262,811: 1,2,3 -> 4,5,6');
     expect(keptRuns).toEqual(['visual-baseline-output/unstable/run-1/env/b.png', 'visual-baseline-output/unstable/run-2/env/b.png']);
   });
   it.skipIf(!bash)('a failing report cannot swallow the refusal: the bimodal error is still raised and the exit is still 1', () => {
