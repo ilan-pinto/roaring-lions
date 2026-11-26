@@ -8,7 +8,17 @@ import { applyTerrain, parseMap, units, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { fx } from '../../../packages/sim/src/fixed';
 import { Sim, type UnitTypeJson } from '../../../packages/sim/src/sim';
-import { BLAST_SUBJECTS, HERO_SUBJECTS, TRIGGER_TICK_CAP, parseCrop, selectSubjects, volleyShooterTiles, type BlastSubject } from './blast-captures';
+import {
+  BLAST_SUBJECTS,
+  HERO_SUBJECTS,
+  TRIGGER_TICK_CAP,
+  parseCrop,
+  pinsGroup,
+  selectSubjects,
+  volleyShooterTiles,
+  warmTypesFor,
+  type BlastSubject,
+} from './blast-captures';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 interface UnitJson {
@@ -175,6 +185,32 @@ describe('C1: a body goes down (the rifle section dies, so a ragdoll is offered)
       expect(ticks.filter((t) => t < 0), `kill ticks by seed: ${ticks.join(' ')}`).toEqual([]);
     }, 60_000);
   }
+});
+
+describe('--pin (GH-1785): opt-in, and a default run is untouched without it', () => {
+  it('without --pin no group of today\'s subjects is pinned or warmed, one subject or all of them', () => {
+    expect(pinsGroup(BLAST_SUBJECTS, false)).toBe(false);
+    expect(warmTypesFor(BLAST_SUBJECTS, false)).toEqual([]);
+    for (const s of BLAST_SUBJECTS) {
+      expect(pinsGroup([s], false), s.id).toBe(false);
+      expect(warmTypesFor([s], false), s.id).toEqual([]);
+    }
+  });
+
+  it('with --pin the mbt_lavi group is pinned and warms its own type (literals)', () => {
+    const lavi = selectSubjects('mbt_lavi');
+    expect(pinsGroup(lavi, true)).toBe(true);
+    expect(warmTypesFor(lavi, true)).toEqual(['mbt_lavi']);
+  });
+
+  it('a hero group is pinned either way, and warms the same types with or without --pin', () => {
+    for (const s of HERO_SUBJECTS) {
+      expect(pinsGroup([s], false), s.id).toBe(true);
+      expect(warmTypesFor([s], true), s.id).toEqual(warmTypesFor([s], false));
+    }
+    const rpg = HERO_SUBJECTS.find((s) => s.id === 'c1_ragdoll_rpg_z1');
+    expect(rpg && warmTypesFor([rpg], false)).toEqual(['inf_squad', 'rpg_team', 'recon_zikit']);
+  });
 });
 
 describe('--crop', () => {

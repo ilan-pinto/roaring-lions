@@ -6,6 +6,7 @@
  *
  *   pnpm blast:capture -- --label=before
  *   pnpm blast:capture -- --label=after --only=mbt_lavi
+ *   pnpm blast:capture -- --label=before --only=mbt_lavi --toggles-only --pin   (GH-1785: stage at an absolute tick)
  *
  * R-L is why this file exists at all: the golden visual gate is structurally
  * blind to this package. `VEHICLE_SCENARIO` parks the sandbox force at tick
@@ -1076,6 +1077,29 @@ export const HERO_SUBJECTS: readonly BlastSubject[] = [
 /** Every subject `--only` can name: today's set, then the hero-moment set. */
 export const ALL_SUBJECTS: readonly BlastSubject[] = [...BLAST_SUBJECTS, ...HERO_SUBJECTS];
 
+/**
+ * Whether a page group is staged at the absolute `HERO_PIN_TICK` (PR 1832's pin): every group holding a hero subject,
+ * and, under the opt-in `--pin`, every group. Without `--pin` a group of today's subjects is never pinned, so a default
+ * run takes exactly the path it always took. `--pin` exists for GH-1785: `mbt_lavi`'s bloom reading flipped between
+ * two scenes at the same FX age, and a pinned run is how to tell whether the staged tick was the cause.
+ */
+export function pinsGroup(subjects: readonly BlastSubject[], pinAll: boolean): boolean {
+  return pinAll || subjects.some((s) => s.hero !== undefined);
+}
+
+/** The unit types a pinned group fetches before the freeze (a body of each, 20 ticks, inside one `step(20)`): the
+ *  pinned subjects' own, their shooters', baits' and spotters'. Empty for a group that is not pinned. */
+export function warmTypesFor(subjects: readonly BlastSubject[], pinAll: boolean): string[] {
+  if (!pinsGroup(subjects, pinAll)) return [];
+  return [
+    ...new Set(
+      subjects
+        .filter((s) => pinAll || s.hero !== undefined)
+        .flatMap((s) => [s.typeId ?? s.id, s.shooterId, s.baitId, s.spotter?.typeId])
+    ),
+  ].filter((t): t is string => t !== undefined);
+}
+
 /** `--only=` resolved: absent is today's set; `hero` (alone or in a list) adds every hero-moment subject. */
 export function selectSubjects(only: string): BlastSubject[] {
   const ids = only === '' ? [] : only.split(',').map((x) => x.trim()).filter((x) => x.length > 0);
@@ -2061,6 +2085,8 @@ async function main(): Promise<void> {
   const edgeScanMs = has('edge-scan') ? 32 : Number(arg('edge-scan', '0'));
   if (!Number.isFinite(edgeScanMs) || edgeScanMs < 0) throw new Error(`--edge-scan must be a non-negative number of milliseconds`);
   if (edgeScanMs > 0 && !togglesOnly) throw new Error(`--edge-scan reads layer toggles only, so it needs --toggles-only`);
+  // `--pin`: stage EVERY group at `HERO_PIN_TICK`, not only the hero ones (`pinsGroup`). Opt-in; absent, nothing changes.
+  const pinAll = has('pin');
   // The settle's CEILING (see `SETTLE_TIMEOUT_MS`). The settle itself waits
   // for steady frames, and this only bounds how long it may wait.
   const settleMs = Number(arg('settle-ms', String(SETTLE_TIMEOUT_MS)));
@@ -2118,9 +2144,7 @@ async function main(): Promise<void> {
       // the pin had no template at all and ran out the whole `MESH_WAIT_MS`. So one body of each is put on the field
       // in the map's corner and taken off again (`removeFromPlay`), then the harness waits for the templates -- all
       // before the pin, so the pin's hash says whether the world it leaves behind is the same in every run.
-      const heroTypes = [
-        ...new Set(subjects.filter((x) => x.hero !== undefined).flatMap((x) => [x.typeId ?? x.id, x.shooterId, x.baitId, x.spotter?.typeId])),
-      ].filter((t): t is string => t !== undefined);
+      const heroTypes = warmTypesFor(subjects, pinAll);
       if (heroTypes.length > 0) {
         // Spawned, stepped EXACTLY 20 ticks through the app's own `step` (so its 1 Hz roster check lands on one of
         // them and starts each load), and taken off, in ONE synchronous call: a body whose life is a fixed number of
@@ -2295,7 +2319,7 @@ async function main(): Promise<void> {
       // `death-captures.ts` learned the same lesson about its killer.
       // A hero group is staged at an absolute tick (`HERO_PIN_TICK`), so two runs stage the same world: the page's
       // own loop ticked on wall time until the freeze, and the C1-C4 "before" set staged one tick apart run to run.
-      const pinned = subjects.some((x) => x.hero !== undefined);
+      const pinned = pinsGroup(subjects, pinAll);
       if (pinned) {
         const pin = (await page.evaluate(pinTickScript(HERO_PIN_TICK))) as PinResult;
         const line = `${key}: ${pinLine(pin, HERO_PIN_TICK)}`;
