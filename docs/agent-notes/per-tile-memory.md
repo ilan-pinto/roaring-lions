@@ -22,8 +22,8 @@ sits inside the 5.65 to 6.0 KiB GH-1816 measured (the browser also holds a few t
 build: the fog grids, a green map's grass field, the flow-field pool in play).
 
 **It is not report-only.** It is an ordinary vitest file in the default `pnpm test`, and it FAILS CI by design: a ceiling
-per owner at 96x96 (today's reading plus 2%, each owner required to read above 0 so a regex that stopped matching cannot
-hide), a window of 4.5 to 6.5 KiB a tile on the total's slope, a 130 B a tile bound on what is not named, and a 40 B a
+per owner at 96x96 (today's reading plus 2%, read after the first upload since cut B; each owner required to read above 0
+as built so a regex that stopped matching cannot hide), a window of 4.5 to 6.5 KiB a tile on the total's slope, a 130 B a tile bound on what is not named, and a 40 B a
 tile bound on the sim's arrays. A change that adds a per-tile array goes red, and a cut lowers its own line in the
 commit that makes it. The ceilings are tight on purpose (2%), so a three.js bump or a layout change in a sim array can
 turn it red too: that is the instrument asking for a look, not a flake. The ceilings are measured on 96x96 only; the
@@ -60,10 +60,42 @@ turn it red too: that is the instrument asking for a look, not a flake. The ceil
 
 | # | cut | 80x80 | 96x96 | moves a frame? |
 |---|---|---:|---:|---|
-| B | free each chunk geometry's JS arrays once three has uploaded them (`BufferAttribute.onUpload`), with the bounds computed first and the inventory told the size | -13.4 | -20.2 | no: the same buffers are drawn |
+| B (built, GH-1819) | free each chunk geometry's JS arrays once three has uploaded them (`BufferAttribute.onUpload`, `array-release.ts`), with the bounds computed first and the inventory told the size | -13.4 | -20.2 | no: the same buffers are drawn |
 | C | keep no CPU copy of the ground and scatter on a chunked map: a collapse re-emits the touched chunks from the inputs (a tile's output reads nothing a neighbour wrote) instead of splicing a retained build | -25.8 (with B: the other -12.4) | -38.8 (with B: the other -18.6) | no, if `terrain-chunks.test.ts`'s byte-for-byte comparison holds |
 | D | the control map's two RGBA8 layers: shrink or free (0.5 KiB a tile) | -3.1 | -4.5 | only if the layout changes; a collapse rewrites it in place today |
 
 B alone puts the shipped 96x96 maps at about 151.5 MiB of the 153 ceiling (GH-1816 read 171.7 and 172.4) and Rujm
 Sawda at about 142. The three.js WebGPU build does not call `onUploadCallback` (it is commented out in 0.186.1), so B
 frees nothing on that path and costs nothing there.
+
+## Cut B, as built (GH-1819)
+
+`array-release.ts` and one line in `ChunkedMeshLayer.place`: a CHUNK's geometry (a copy, `sliceChunk`) drops its arrays at
+three's first upload; the one mesh of a map left whole keeps them, because it wraps the build's own arrays and a splice reads
+them again. The bounding sphere and box are computed first (three computes them lazily from the position array), and
+`attributeBytes` keeps the memory inventory's GPU reading by recording each attribute's size. `tile-bytes.test.ts` reads
+both states: as built (before an upload), and after, by running the `onUploadCallback`s three would run.
+
+| renderer ArrayBuffers (MiB) | 48x48 | 80x80 | 96x96 |
+|---|---:|---:|---:|
+| as built | 21.52 | 43.67 | 58.30 |
+| after the first upload | 21.52 | 30.26 | 38.12 |
+| saved | 0 | 13.41 | 20.18 |
+
+Proved against three's own renderer, not a stand-in: `array-release.test.ts` renders a chunked Rujm Sawda through the real
+`WebGLRenderer` on `fake-gl.ts`, and every chunk's arrays are gone after the first render, the triangles drawn are the same
+on the second, a splice builds a fresh chunk that is released in its turn, and the inventory still reads the bytes. The
+whole existing render suite (6,743 tests) and the chunk census in `terrain-chunk-budget.test.ts` pass unchanged. What no
+test here can show is the browser's heap: the darwin walk is the measurement (`perf:memory`, the four maps, three walks).
+On the three.js WebGPU build `onUploadCallback` is commented out, so a node-material boot keeps its arrays and saves
+nothing; the WebGL boot, the default, saves.
+
+**A lost graphics context that comes back (the review of cut B found this).** The first version said a lost context is
+terminal. It is not: three calls `preventDefault` on `webglcontextlost` and, on `webglcontextrestored`, resets its state and
+re-uploads every geometry on the next frame from `attribute.array`, which a released chunk no longer has (it throws). The
+mission screen only holds the game and shows a card (`ui/boot-failure.ts`, `main.ts`); it does not stop the frame loop, so a
+restored context used to recover and, with the arrays dropped, would have thrown on every chunk. So `ChunkedMeshLayer`
+keeps a reference to the whole-map build it was cut from (`terrainState` already holds it) and `refresh()` cuts every chunk
+again from it, as a splice that touched them all; `refreshOnContextRestore` calls it on `webglcontextrestored`, registered
+after three's own listener so it runs before any frame. The cost of a recovery is one cut of every chunk (the cost of a
+full ground update); the cost of not recovering would have been a throw a frame.
