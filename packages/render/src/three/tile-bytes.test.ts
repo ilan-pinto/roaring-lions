@@ -23,6 +23,7 @@ import { parseMap, applyTerrain, type MapJson } from '../../../data/src/index';
 import { maps } from '../../../data/src/content';
 import { rendererOptionsFor } from '../../../app/src/renderer-options';
 import { writeFileSync } from 'node:fs';
+import * as THREE from 'three';
 import { ThreeRenderer } from './ThreeRenderer';
 import { arrayCensus } from './array-census';
 
@@ -63,9 +64,38 @@ interface Reading {
   inventoryGround: number;
   /** The sim's own arrays by field, largest first (bytes). */
   simOwners: [string, number][];
+  /** The same owners and total once three has uploaded every geometry (`array-release.ts` drops the chunk arrays then). */
+  uploaded: { renderer: number; owners: Record<string, number> };
 }
 
 const readings = new Map<string, Reading>();
+const ELSE = 'everything else the renderer holds (overlays, vfx, decals, fixed batches)';
+
+/** The renderer's owners from a census, by the table's names. */
+function ownersOf(c: ReturnType<typeof arrayCensus>): Record<string, number> {
+  const owners: Record<string, number> = {};
+  let named = 0;
+  for (const o of c.owners) {
+    const hitOwner = OWNERS.find(([, re]) => re.test(o.path));
+    if (hitOwner === undefined) continue;
+    owners[hitOwner[0]] = (owners[hitOwner[0]] ?? 0) + o.bytes;
+    named += o.bytes;
+  }
+  owners[ELSE] = c.total - named;
+  return owners;
+}
+
+/** What a real first render does to every geometry: three calls each attribute's `onUploadCallback` as it uploads it. The
+ *  fake WebGL renderer this file stands in cannot upload, so the callbacks are run here, the same ones, the same way. */
+function uploadEverything(scene: THREE.Object3D): void {
+  scene.traverse((o) => {
+    const geometry = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!(geometry instanceof THREE.BufferGeometry)) return;
+    for (const a of [...Object.values(geometry.attributes), geometry.index]) {
+      if (a instanceof THREE.BufferAttribute) a.onUploadCallback();
+    }
+  });
+}
 
 function read(id: string): Reading {
   const hit = readings.get(id);
@@ -76,25 +106,20 @@ function read(id: string): Reading {
   const r = new ThreeRenderer(sim, rendererOptionsFor(parsed, { colorVision: 'default', quality: 'high' } as never, '/'));
   r.setDecor(parsed.decor);
   r.setElevation(parsed.elevation);
-  const p = r as unknown as { seedFromSim(): void; rebuildTerrain(): void };
+  const p = r as unknown as { seedFromSim(): void; rebuildTerrain(): void; scene: THREE.Object3D };
   p.seedFromSim();
   p.rebuildTerrain();
   const c = arrayCensus({ renderer: r }, { depth: 3, skip: [sim] });
-  const owners: Record<string, number> = {};
-  let named = 0;
-  for (const o of c.owners) {
-    const hitOwner = OWNERS.find(([, re]) => re.test(o.path));
-    if (hitOwner === undefined) continue;
-    owners[hitOwner[0]] = (owners[hitOwner[0]] ?? 0) + o.bytes;
-    named += o.bytes;
-  }
-  owners['everything else the renderer holds (overlays, vfx, decals, fixed batches)'] = c.total - named;
+  const owners = ownersOf(c);
   const inventory = r.debugMemoryInventory().groups.find((g) => g.label === 'ground');
   const simCensus = arrayCensus({ sim }, { depth: 2 });
+  uploadEverything(p.scene);
+  const after = arrayCensus({ renderer: r }, { depth: 3, skip: [sim] });
   const reading: Reading = {
     map: id, width: parsed.width, height: parsed.height, tiles: parsed.width * parsed.height, renderer: c.total,
     sim: simCensus.total, owners, inventoryGround: inventory?.geometryBytes ?? 0,
     simOwners: simCensus.owners.map((o): [string, number] => [o.path, o.bytes]),
+    uploaded: { renderer: after.total, owners: ownersOf(after) },
   };
   readings.set(id, reading);
   return reading;
@@ -127,12 +152,14 @@ describe('the per-tile slope', () => {
   }, 120_000);
 });
 
-/** Today's readings at 96x96, bytes a tile, plus 2%. A cut lowers its own line in the commit that makes it. */
+/** Today's readings at 96x96 AFTER the first upload (what a booted game holds), bytes a tile, plus 2%. A cut lowers its own
+ *  line in the commit that makes it. The chunk geometry lines are 0: three has uploaded those arrays and `array-release.ts`
+ *  dropped them (GH-1819, cut B); 1,596 and 700 B a tile before it. */
 const CEILING_BYTES_PER_TILE: Readonly<Record<string, number>> = {
   'ground, whole-map build kept for splices': 1640,
-  'ground, chunk geometry in the scene': 1630,
+  'ground, chunk geometry in the scene': 0,
   'scatter, whole-map build kept for splices': 520,
-  'scatter, chunk geometry in the scene': 715,
+  'scatter, chunk geometry in the scene': 0,
   'control map (two RGBA8 layers)': 525,
   'terrain state, the rest (surface, masks, decor placements)': 26,
 };
@@ -141,15 +168,14 @@ describe('the ceilings: no owner grows a per-tile array unnoticed', () => {
   it.each(MAPS.filter((m) => m.endsWith('_l')))('%s (96x96): every named owner is inside its ceiling', (id) => {
     const r = read(id);
     for (const [owner, ceiling] of Object.entries(CEILING_BYTES_PER_TILE)) {
-      expect({ owner, bytesPerTile: Math.round((r.owners[owner] ?? 0) / r.tiles) }).toEqual({ owner, bytesPerTile: expect.any(Number) });
-      expect((r.owners[owner] ?? 0) / r.tiles, owner).toBeLessThanOrEqual(ceiling);
+      expect((r.uploaded.owners[owner] ?? 0) / r.tiles, owner).toBeLessThanOrEqual(ceiling);
     }
   }, 120_000);
 
   it('the ceilings are not slack: each is within 10% of what the owner holds, so a doubling cannot hide', () => {
     const r = read('milh_flats_l');
     for (const [owner, ceiling] of Object.entries(CEILING_BYTES_PER_TILE)) {
-      const per = (r.owners[owner] ?? 0) / r.tiles;
+      const per = (r.uploaded.owners[owner] ?? 0) / r.tiles;
       if (per > 100) expect(ceiling / per, owner).toBeLessThan(1.1);
     }
   }, 120_000);
@@ -159,14 +185,15 @@ describe('what is not named does not grow per tile either', () => {
   it('everything else the renderer holds (overlays, vfx, decals) grows under 130 B a tile, 48x48 to 96x96 (114 today)', () => {
     const a = read('milh_flats');
     const b = read('milh_flats_l');
-    const k = 'everything else the renderer holds (overlays, vfx, decals, fixed batches)';
-    expect(((b.owners[k] ?? 0) - (a.owners[k] ?? 0)) / (b.tiles - a.tiles)).toBeLessThan(130);
+    expect(((b.uploaded.owners[ELSE] ?? 0) - (a.uploaded.owners[ELSE] ?? 0)) / (b.tiles - a.tiles)).toBeLessThan(130);
   }, 120_000);
 
-  it('the renderer as a whole grows under 5,700 B a tile, 48x48 to 96x96 (5,579 today)', () => {
+  it('the renderer as a whole grows under 2,600 B a tile once uploaded, 48x48 to 96x96 (2,518 today; 5,579 as built)', () => {
     const a = read('milh_flats');
     const b = read('milh_flats_l');
-    expect((b.renderer - a.renderer) / (b.tiles - a.tiles)).toBeLessThan(5700);
+    expect((b.uploaded.renderer - a.uploaded.renderer) / (b.tiles - a.tiles)).toBeLessThan(2600);
+    // As built, before the first upload, the chunk copies are still in the heap: the cut is what upload does.
+    expect((b.renderer - a.renderer) / (b.tiles - a.tiles)).toBeGreaterThan(5000);
   }, 120_000);
 
   it('the sim\'s own per-tile arrays are under 40 B a tile (22 today): the sim side is not where the memory is', () => {
@@ -180,16 +207,22 @@ describe('the table', () => {
   it.skipIf(process.env.TILE_BYTES === undefined)('prints the attribution', () => {
     const all = MAPS.map(read);
     const lines: string[] = [];
-    lines.push(`| owner (MiB of ArrayBuffer) | ${all.map((r) => `${r.map} ${r.width}x${r.height}`).join(' | ')} | B a tile, 48 to 96 |`);
-    lines.push(`|---|${all.map(() => '---:').join('|')}|---:|`);
-    const names = [...OWNERS.map(([n]) => n), 'everything else the renderer holds (overlays, vfx, decals, fixed batches)'];
+    const names = [...OWNERS.map(([n]) => n), ELSE];
     const control = all[0];
     const big = all[2];
-    for (const n of names) {
-      const slope = ((big.owners[n] ?? 0) - (control.owners[n] ?? 0)) / (big.tiles - control.tiles);
-      lines.push(`| ${n} | ${all.map((r) => mib(r.owners[n] ?? 0)).join(' | ')} | ${slope.toFixed(0)} |`);
-    }
-    lines.push(`| renderer total | ${all.map((r) => mib(r.renderer)).join(' | ')} | ${((big.renderer - control.renderer) / (big.tiles - control.tiles)).toFixed(0)} |`);
+    const section = (title: string, ownersOf2: (r: Reading) => Record<string, number>, total: (r: Reading) => number): void => {
+      lines.push(`${title}`);
+      lines.push(`| owner (MiB of ArrayBuffer) | ${all.map((r) => `${r.map} ${r.width}x${r.height}`).join(' | ')} | B a tile, 48 to 96 |`);
+      lines.push(`|---|${all.map(() => '---:').join('|')}|---:|`);
+      for (const n of names) {
+        const slope = ((ownersOf2(big)[n] ?? 0) - (ownersOf2(control)[n] ?? 0)) / (big.tiles - control.tiles);
+        lines.push(`| ${n} | ${all.map((r) => mib(ownersOf2(r)[n] ?? 0)).join(' | ')} | ${slope.toFixed(0)} |`);
+      }
+      lines.push(`| renderer total | ${all.map((r) => mib(total(r))).join(' | ')} | ${((total(big) - total(control)) / (big.tiles - control.tiles)).toFixed(0)} |`);
+      lines.push('');
+    };
+    section('AS BUILT (before three has uploaded anything)', (r) => r.owners, (r) => r.renderer);
+    section('AFTER THE FIRST UPLOAD (what a booted game holds)', (r) => r.uploaded.owners, (r) => r.uploaded.renderer);
     lines.push(`| sim arrays (capacity 512, no orders) | ${all.map((r) => mib(r.sim)).join(' | ')} | ${((big.sim - control.sim) / (big.tiles - control.tiles)).toFixed(0)} |`);
     lines.push('');
     lines.push(`| sim array (96x96, capacity 512) | MiB | B a tile |`);

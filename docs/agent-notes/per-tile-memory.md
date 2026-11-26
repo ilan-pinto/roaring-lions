@@ -55,10 +55,32 @@ and a cut lowers its own line in the commit that makes it.
 
 | # | cut | 80x80 | 96x96 | moves a frame? |
 |---|---|---:|---:|---|
-| B | free each chunk geometry's JS arrays once three has uploaded them (`BufferAttribute.onUpload`), with the bounds computed first and the inventory told the size | -13.4 | -20.2 | no: the same buffers are drawn |
+| B (built, GH-1819) | free each chunk geometry's JS arrays once three has uploaded them (`BufferAttribute.onUpload`, `array-release.ts`), with the bounds computed first and the inventory told the size | -13.4 | -20.2 | no: the same buffers are drawn |
 | C | keep no CPU copy of the ground and scatter on a chunked map: a collapse re-emits the touched chunks from the inputs (a tile's output reads nothing a neighbour wrote) instead of splicing a retained build | -25.8 (with B: the other -12.4) | -38.8 (with B: the other -18.6) | no, if `terrain-chunks.test.ts`'s byte-for-byte comparison holds |
 | D | the control map's two RGBA8 layers: shrink or free (0.5 KiB a tile) | -3.1 | -4.5 | only if the layout changes; a collapse rewrites it in place today |
 
 B alone puts the shipped 96x96 maps at about 151.5 MiB of the 153 ceiling (GH-1816 read 171.7 and 172.4) and Rujm
 Sawda at about 142. The three.js WebGPU build does not call `onUploadCallback` (it is commented out in 0.186.1), so B
 frees nothing on that path and costs nothing there.
+
+## Cut B, as built (GH-1819)
+
+`array-release.ts` and one line in `ChunkedMeshLayer.place`: a CHUNK's geometry (a copy, `sliceChunk`) drops its arrays at
+three's first upload; the one mesh of a map left whole keeps them, because it wraps the build's own arrays and a splice reads
+them again. The bounding sphere and box are computed first (three computes them lazily from the position array), and
+`attributeBytes` keeps the memory inventory's GPU reading by recording each attribute's size. `tile-bytes.test.ts` reads
+both states: as built (before an upload), and after, by running the `onUploadCallback`s three would run.
+
+| renderer ArrayBuffers (MiB) | 48x48 | 80x80 | 96x96 |
+|---|---:|---:|---:|
+| as built | 21.52 | 43.67 | 58.30 |
+| after the first upload | 21.52 | 30.26 | 38.12 |
+| saved | 0 | 13.41 | 20.18 |
+
+Proved against three's own renderer, not a stand-in: `array-release.test.ts` renders a chunked Rujm Sawda through the real
+`WebGLRenderer` on `fake-gl.ts`, and every chunk's arrays are gone after the first render, the triangles drawn are the same
+on the second, a splice builds a fresh chunk that is released in its turn, and the inventory still reads the bytes. The
+whole existing render suite (6,743 tests) and the chunk census in `terrain-chunk-budget.test.ts` pass unchanged. What no
+test here can show is the browser's heap: the darwin walk is the measurement (`perf:memory`, the four maps, three walks).
+On the three.js WebGPU build `onUploadCallback` is commented out, so a node-material boot keeps its arrays and saves
+nothing; the WebGL boot, the default, saves.

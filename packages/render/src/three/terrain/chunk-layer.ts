@@ -18,6 +18,7 @@
  * sphere, which is now measured over the chunk's own vertices.
  */
 import * as THREE from 'three';
+import { releaseAfterUpload } from '../array-release';
 import { freezeStatic } from '../static-matrix';
 import { chunkCount, chunkGridFor, chunksTouching, sliceChunk, type ChunkGrid } from './chunks';
 import { srgbToLinearByte, type GeometryOptions } from './mesh';
@@ -124,7 +125,11 @@ export class ChunkedMeshLayer {
   /** `linear`: `data.colors` was sliced straight into linear (`sliceChunk`'s `mapColor`), so the geometry wraps it. */
   private place(data: MeshData | null, into: THREE.Object3D, linear = false): THREE.Mesh | null {
     if (data === null) return null;
-    const mesh = freezeStatic(new THREE.Mesh(this.toGeo(data, linear ? { colorsLinear: true } : undefined), this.material));
+    // A CHUNK is a copy of the whole-map build (`sliceChunk`), so its JS arrays are duplicates of what the GPU holds once
+    // uploaded and are dropped then (GH-1819, cut B). The ONE mesh of a map left whole wraps the build's own arrays, which
+    // a splice reads again, so it keeps them.
+    const geometry = this.toGeo(data, linear ? { colorsLinear: true } : undefined);
+    const mesh = freezeStatic(new THREE.Mesh(linear ? releaseAfterUpload(geometry) : geometry, this.material));
     mesh.receiveShadow = this.receiveShadow;
     into.add(mesh);
     return mesh;
