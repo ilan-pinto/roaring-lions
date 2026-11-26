@@ -7,7 +7,7 @@
  * capture kept a stale memo and the fix is to retake it at the frozen tick; if the fresh ones differ too, something in the scene
  * still moves and the clocks beside the hashes say which.
  *
- *   npx tsx src/perf/minimap-photo-probe.ts --port=<n> [--runs=4] [--scenario=rubble,open-ground]
+ *   npx tsx src/perf/minimap-photo-probe.ts [--port=<n>] [--runs=4] [--scenario=rubble,open-ground]
  *
  * Starts (and stops, by process group) its own dev server on that port unless one already answers there; never kills one it did not
  * start. SwiftShader, music off, one browser at a time.
@@ -18,10 +18,12 @@ import { chromium } from 'playwright';
 import { captureScript, SCENARIOS, threeUrl } from '../golden-diff/capture-protocol';
 import { CAPTURE_VIEWPORT, capture, ensureDevServer, stopDevServer } from '../golden-diff/browser';
 import { musicOffInitScript } from '../ui-review/music-off';
+import { claimPort } from '../ui-review/port';
 
 const arg = (n: string, d: string) => process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
-const port = Number(arg('port', ''));
-if (!port) throw new Error('--port=<n> is required');
+// port.ts's door (every harness that starts a dev server claims its port: tools/src/ui-review/port-census.test.ts): `--port=<n>`,
+// else MINIMAP_PHOTO_PROBE_PORT, else 5192; refused when something else already holds it.
+const port = await claimPort('minimap-photo-probe', 'MINIMAP_PHOTO_PROBE_PORT', 5192);
 const runs = Number(arg('runs', '4'));
 const wanted = arg('scenario', 'rubble,open-ground').split(',');
 const outDir = path.resolve(arg('out-dir', '.superpowers/minimap-photo-probe'));
