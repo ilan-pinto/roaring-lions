@@ -1797,6 +1797,11 @@ export class ThreeRenderer implements Renderer {
     this.nodePhoto.invalidate();
   }
 
+  /** `Renderer.retakeGroundPhoto` (GH-1780): the public door to `invalidateGroundPhoto`, for the visual gate's HUD settle. */
+  retakeGroundPhoto(): void {
+    this.invalidateGroundPhoto();
+  }
+
   /**
    * Fetches the five ground albedo tiles `RendererOptions` names -- open
    * ground, `^` ridge, cover, `o` grove, `n` knoll -- and, as each arrives,

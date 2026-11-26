@@ -1180,9 +1180,16 @@ export const REPAINT_SCRIPT = `(async () => {
  * The legacy protocol was thought never exposed because it photographs promptly, but a fast runner catches a ring that has not faded; the node arms take two extra photographs for the settled-frame
  * check, so they wait the animations out and then ask for the minimap's ground (T8: the node photograph is ASYNC, so `groundPhotoSettled()` is awaited, or the first fresh redraw would paint the painted terrain) and redraw the minimap FRESH once (`redrawMinimap(true)`: `redrawGround` would keep the clock of the last draw, ring included), which paints it with no ring. Chrome, not the world:
  * nothing here reaches the renderer or the sim.
+ *
+ * GH-1780: the ground photograph the minimap shows is a MEMO, retaken whenever something drops it (a late ground texture, a
+ * rebuild), so which photograph a capture kept depended on when those landed: on the Mac probe the memo differed on rubble r2 and r3
+ * and on relief r4 while the clocks it recorded were equal, and two fresh photographs at the frozen tick agreed on every run. The
+ * settle now drops the memo (`retakeGroundPhoto`) before the first redraw, so the photograph the minimap carries is the one taken at the
+ * frozen tick, after the wait. The renderer's own photograph path (what is hidden, what is pinned) is unchanged.
  */
 export const HUD_WALL_CLOCK_SETTLE_MS = 2600;
 const HUD_SETTLE_STATEMENTS = `await new Promise(function (r) { setTimeout(r, ${HUD_WALL_CLOCK_SETTLE_MS}); });
+window.__lions.renderer.retakeGroundPhoto?.();
 window.__lions.redrawMinimap();
 await window.__lions.renderer.groundPhotoSettled?.();
 window.__lions.redrawMinimap(true);

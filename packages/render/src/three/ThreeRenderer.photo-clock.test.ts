@@ -200,3 +200,23 @@ describe('the ground photograph is taken with the foliage at rest (GH-1780)', ()
     r.dispose();
   });
 });
+
+describe('retakeGroundPhoto drops the memo (GH-1780)', () => {
+  it('the same ImageData is handed back until it runs, and a new one after', () => {
+    const sim = new Sim({ seed: 1, width: 40, height: 24, capacity: 4 });
+    const r = new ThreeRenderer(sim, makeOpts());
+    r.setDecor(new Uint8Array(40 * 24));
+    r.snapshot();
+    r.frame(1, 0);
+    const first = r.captureGroundAlbedo(64);
+    expect(first).not.toBeNull();
+    // Anti-vacuity: without the retake the memo answers by identity, so the new object below is the retake's doing.
+    expect(r.captureGroundAlbedo(64)).toBe(first);
+    r.retakeGroundPhoto();
+    const second = r.captureGroundAlbedo(64);
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
+    r.dispose();
+  });
+});
+

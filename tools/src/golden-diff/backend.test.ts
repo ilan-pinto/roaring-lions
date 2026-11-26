@@ -87,6 +87,17 @@ describe('the node arms wait the HUD wall-clock animations out', () => {
     expect(captureScript(QUIET_SCENARIO)).not.toContain('whenGpuIdle');
     expect(captureScript(QUIET_SCENARIO, 'webgpu')).toContain('whenGpuIdle');
   });
+  it('EVERY arm drops the memoised ground photograph at the frozen tick, after the wait and before the first redraw (GH-1780)', () => {
+    for (const arm of [undefined, 'webgpu'] as const) {
+      const script = captureScript(QUIET_SCENARIO, arm);
+      const retake = script.indexOf('window.__lions.renderer.retakeGroundPhoto?.()');
+      expect(retake).toBeGreaterThan(0);
+      expect(script.indexOf('setTimeout')).toBeLessThan(retake);
+      expect(retake).toBeLessThan(script.indexOf('window.__lions.redrawMinimap();'));
+      expect(retake).toBeLessThan(script.indexOf('groundPhotoSettled'));
+      expect(script.indexOf('const tick = window.__lions.step')).toBeLessThan(retake);
+    }
+  });
   it('outlasts the longest minimap animation (PING_MS 2500, read from source: tools may not import the app)', () => {
     const src = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/app/src/ui/minimap.ts'), 'utf8');
     const ping = Number(/export const PING_MS = (\d+);/.exec(src)?.[1]);
