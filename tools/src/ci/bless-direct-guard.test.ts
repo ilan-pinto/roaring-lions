@@ -79,14 +79,20 @@ describe('the bless capture step, run for real with a stub pnpm (Q6)', () => {
   const body = steps(WORKFLOW).find((s) => /^Capture a new baseline/.test(s.name))?.body ?? '';
   const script = (body.split(/^ {8}run: \|\n/m)[1] ?? '').split('\n').map((l) => l.slice(10)).join('\n');
 
+  /** What the last `capture` left: the step summary, and whether the differing PNGs of the runs were kept for the artifact. */
+  let lastSummary = '';
+  let keptRuns: string[] = [];
+  let lastOut = '';
+
   /** Runs the step's own script; the stub pnpm writes two PNGs, and `differAt` changes one of them on that run. */
-  function capture(runs: number, differAt: number | null): number | null {
+  function capture(runs: number, differAt: number | null, diffFails = false): number | null {
     const dir = mkdtempSync(join(tmpdir(), 'bless-guard-'));
     try {
       mkdirSync(join(dir, 'tools/golden-baselines/env'), { recursive: true });
       writeFileSync(join(dir, 'script.sh'), script);
       writeFileSync(join(dir, 'stub.sh'), [
         'pnpm() {',
+        '  if [ "$2" = "--filter" ] || [ "$1" = "--filter" ]; then echo "  differing pixels: 1 (0.000%)"; echo "  pixels not bit-identical: 1"; echo "  where (50 px cells, busiest first): x1250,y800:1"; [ "${STUBFAIL:-0}" = "1" ] && return 2; return 0; fi',
         '  n=$(( $(cat "$STUBDIR/n" 2>/dev/null || echo 0) + 1 )); echo $n > "$STUBDIR/n"',
         '  printf same > tools/golden-baselines/env/a.png',
         `  if [ "$n" = "${differAt ?? 0}" ]; then printf different > tools/golden-baselines/env/b.png; else printf same > tools/golden-baselines/env/b.png; fi`,
@@ -95,8 +101,17 @@ describe('the bless capture step, run for real with a stub pnpm (Q6)', () => {
       ].join('\n'));
       const r = spawnSync('bash', [join(dir, 'stub.sh')], {
         cwd: dir,
-        env: { PATH: process.env.PATH, STUBDIR: dir, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: join(dir, 'summary.md'), REASON: 'r', SCENARIO: '', RUNS: String(runs) },
+        env: { PATH: process.env.PATH, STUBDIR: dir, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: join(dir, 'summary.md'), REASON: 'r', SCENARIO: '', RUNS: String(runs), STUBFAIL: diffFails ? '1' : '0' },
       });
+      lastOut = r.stdout.toString() + r.stderr.toString();
+      lastSummary = (() => {
+        try {
+          return readFileSync(join(dir, 'summary.md'), 'utf8');
+        } catch {
+          return '';
+        }
+      })();
+      keptRuns = spawnSync('bash', ['-c', 'cd "$0" && find visual-baseline-output/unstable -type f 2>/dev/null | sort', dir]).stdout.toString().split('\n').filter(Boolean);
       return r.status;
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -113,5 +128,22 @@ describe('the bless capture step, run for real with a stub pnpm (Q6)', () => {
     expect(capture(2, 2)).toBe(1);
     expect(capture(3, null)).toBe(0);
     expect(capture(1, null)).toBe(0);
+  });
+  // GH-1780 (report only): when two captures disagree the step says WHERE, and keeps both PNGs for the artifact. It cannot change the verdict.
+  it.skipIf(!bash)('names where the differing runs differ in the summary, and keeps both PNGs, without changing the refusal', () => {
+    expect(capture(3, 2)).toBe(1);
+    expect(lastSummary).toContain('### Run 1 and run 2 differ');
+    expect(lastSummary).toContain('Where run 1 and run 2 differ in');
+    expect(lastSummary).toContain('where (50 px cells, busiest first): x1250,y800:1');
+    expect(keptRuns).toEqual(['visual-baseline-output/unstable/run-1/env/b.png', 'visual-baseline-output/unstable/run-2/env/b.png']);
+  });
+  it.skipIf(!bash)('a failing report cannot swallow the refusal: the bimodal error is still raised and the exit is still 1', () => {
+    expect(capture(3, 2, true)).toBe(1);
+    expect(lastOut).toContain('Bimodal capture, not blessed');
+  });
+  it.skipIf(!bash)('says nothing about where when every run is identical', () => {
+    expect(capture(3, null)).toBe(0);
+    expect(lastSummary).not.toContain('Where run 1');
+    expect(keptRuns).toEqual([]);
   });
 });
