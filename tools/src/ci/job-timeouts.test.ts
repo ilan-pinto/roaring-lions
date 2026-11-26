@@ -89,7 +89,7 @@ describe('ci.yml jobs are not sized below their measured worst case', () => {
     'gates-static': 13, // lint 0.9 + typecheck 1.3 + audit/validators/encode check/validate:ui/build/bundle/twin ~7.3 + setup 3.5
     'gates-test': 16, // pnpm test 40.8 / 4 shards ~10.2 + setup 3.5, ~2 for an uneven shard
     'gates-meshes': 17, // validate:meshes 12.7 + Blender restore 0.2 + setup 3.5, ~0.6 spare
-    'gates-audio': 6, // ffmpeg 0.5 + validate:audio 1.2 + Playwright and audio:mix 0.6 + setup 3.5
+    'gates-audio': 14, // healthy ~6; a slow mirror (26 Nov, PR 1815): ffmpeg 9 + setup 1 + validate:audio 1.1, then cancelled at 12 in the Playwright install
     'gates-sim': 13, // balance 3.1 + snapshot:witness 3.2 + perf:units and six validate_balance.py ~3 + setup 3.5
     'gates-playtest': 29, // playtest 25.1 + setup ~3 (no Python)
     // `visual` is the aggregate since the 25 Nov split (under 1 min of work). Its slices' floors are the step times of run 45558010457
