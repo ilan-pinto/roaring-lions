@@ -547,6 +547,14 @@ Inside 60/40 on both reads. The first build read KDF 50.5% / 49.7% (50.0% pooled
 
 ### Opening it (what the swap changes)
 
+**Win modes (GH-1796, 25 Nov 2026):** the swap is also a copy of `docs/campaign/staged_maps/milh_flats_l_redo/modes.json` over
+`data/versus/modes/milh_flats_l.json`. The shipped mode file was written for the first build and fails `validate:data` on the redo's
+ground (the points zones `knoll_0` and `knoll_1` are gone); the staged one names `farm_0` and `farm_1` in their place, at the same 10 a
+minute, and adds the two fords (`ford_nw`, `ford_se`) at 10 a minute each. The farms alone lean west (63.5% and 65.1% on 192 seeds,
+over the 60/40 bar; the shipped file reads 53.6%); with the fords the points probe reads 56.8%, 50.5% and 50.5% on three 192-seed
+ranges, goal share 94-96%, and both passive seats lose. Fords alone are fair but annihilation ends 63-66% of games before the target
+(goal share LOW). Target and every other rate are the shipped ones. `tools/src/redo_winmodes.test.ts` holds it.
+
 The swap is a file copy of the staged map and rules over `data/maps/milh_flats_l.json` and `data/versus/milh_flats_l.json`, the
 redo's generator and sketch in place of `tools/maps/milh_flats_l/build.mjs`, the redo spec under `milh_flats_l` in
 `large_map_verify.ts`, and the pins the new data moves. A full `pnpm test` run on the copied data (3 Nov, with the budget still to
@@ -674,6 +682,12 @@ its own S4 on 3 Nov), so a file-copy swap would open an unchecked geometry with 
 seeds (`pnpm s4:gate` over `versus:probe --per-seed` files) or add `rujm_sawda` to `VERSUS_FORMATIONS_CLOSED_MAPS`.
 
 ### Opening it (what the swap changes)
+
+**Win modes (GH-1796, 25 Nov 2026):** the swap is also a copy of `docs/campaign/staged_maps/rujm_sawda_redo/modes.json` over
+`data/versus/modes/rujm_sawda.json`. The shipped file's two 5x5 raid flags, (35,45) and (40,30), land on the redo's houses and walls
+(18 tiles fail `validate:data`); the staged file puts them at (32,47) and (43,28), the nearest open pair that is still a point mirror,
+both read 100% visible, and nothing else moved (the set-up flags, the points zones and every rate, hold and target are the shipped
+ones). `tools/src/redo_winmodes.test.ts` holds it.
 
 A file copy of the staged map over `data/maps/rujm_sawda.json` (the rules file is already identical), the redo's generator in place of
 `tools/maps/rujm_sawda/build.mjs`, `SPECS.rujm_sawda_redo` under `rujm_sawda` in `large_map_verify.ts` (and its test file's registration
