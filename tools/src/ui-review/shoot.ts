@@ -123,6 +123,7 @@ import { garageSeedScript } from './garage-seed';
 import { assertOutcomeStillPresent, OutcomeMomentDismissedError } from './outcome-guard';
 import { claimPort } from './port';
 import { musicOffInitScript } from './music-off';
+import { DEV_SERVER_LOG, parseDiagFlag, startDiag, type Diag } from './shots-diag';
 import { carriesLocaleQuery, overflowReport, planLocales, withLocaleQuery, type LocalePass } from './shot-locales';
 import { LOCALES } from '../../../packages/app/src/i18n/locales';
 
@@ -174,6 +175,17 @@ if (ONLY !== '' && ONLY !== 'garage') {
 // `path.resolve(REPO_ROOT, p)` leaves an absolute --out untouched, same as
 // three-baseline-gate.ts's outDir.
 const OUT = path.resolve(REPO_ROOT, arg('out', '.superpowers/ui-shots'));
+// `--diag=<dir>` (PR 1815, `./shots-diag.ts`): record a timestamped trace of the walk and the dev server's output into <dir>. Off by
+// default, and then nothing below changes. A malformed flag refuses, exit 2, before a server or a browser starts.
+const DIAG_FLAG = parseDiagFlag(argv, REPO_ROOT);
+if ('problem' in DIAG_FLAG) {
+  console.error(`[${TAG}] ${DIAG_FLAG.problem}`);
+  process.exit(2);
+}
+const DIAG_DIR = DIAG_FLAG.dir;
+if (DIAG_DIR !== null) fs.mkdirSync(DIAG_DIR, { recursive: true });
+/** The recorder, once the browser is up; null without `--diag`. */
+let DIAG: Diag | null = null;
 const RESOLUTIONS = arg('res', '1400x900,1920x1080,2560x1440')
   .split(',')
   .map((s) => {
@@ -267,6 +279,7 @@ async function shot(page: Page, dir: string, name: string, opts: { fullPage?: bo
     console.log(`  ${name}  [SCREENSHOT FAILED] ${SHOTS.failed[SHOTS.failed.length - 1].reason}`);
     return false;
   }
+  DIAG?.shot(name);
   const over = await overflows(page);
   console.log(`  ${name}${over.length > 0 ? `  [overflow x${over.length}]` : ''}`);
   for (const line of over) console.log(`      ! ${line}`);
@@ -778,7 +791,7 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   await ctx.close();
 }
 
-const devServer = await ensureDevServer(PORT, REPO_ROOT, TAG);
+const devServer = await ensureDevServer(PORT, REPO_ROOT, TAG, DIAG_DIR === null ? undefined : path.join(DIAG_DIR, DEV_SERVER_LOG));
 let browser: Browser | null = null;
 try {
   // Fix round 2, part C: real hardware GPU by default, not SwiftShader
@@ -814,6 +827,7 @@ try {
     args: gpuLaunchArgs(gpu),
   });
   console.log(`[${TAG}] renderer: ${await readUnmaskedRenderer(browser)}`);
+  if (DIAG_DIR !== null) DIAG = await startDiag(browser, DIAG_DIR, TAG);
   // One walk per locale pass, each at every resolution. The plain run, and a
   // pseudo one, is a single pass into <out>/<WxH>/ as it always was.
   const walks = PASSES.flatMap((pass) => RESOLUTIONS.map((res) => ({ pass, res })));
@@ -1362,6 +1376,7 @@ try {
     }
   }
 } finally {
+  await DIAG?.stop();
   if (browser) await browser.close();
   stopDevServer(devServer, TAG);
 }
