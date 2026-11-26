@@ -1,7 +1,7 @@
 /**
- * at_spot's binoculars graft (GH-1706): the approved geometry from literals, the "nothing else moved" proof seeing a
- * change, and the shipped files carrying the glasses on the chest. Each check was seen red under the one-line mutation
- * named beside it (the commit message lists them).
+ * at_spot's binoculars graft (GH-1706): the approved geometry from literals, the "nothing else moved" proof seeing
+ * each kind of change, and the shipped files carrying the glasses and strap on the chest. Each check was seen red
+ * under the one-line mutation named beside it (the commit message lists them).
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -23,50 +23,99 @@ function extent(pos: ArrayLike<number>): { lo: number[]; hi: number[]; size: num
 }
 
 describe('the approved glasses (lead, 26 Nov 2026)', () => {
-  // Literal oracle: 8-sided barrels of radius 0.034 with a vertex at pi/8, so 2 * 0.034 * cos(pi/8) = 0.06282 across a
-  // barrel's flats-to-vertex; two of them 0.11 apart; 0.16 long; 0.005 off a chest front at x 0.
-  const g = binoculars(0, 0, 1.3);
+  // Literal oracle, hung plumb: 8-sided barrels of radius 0.034 with a vertex at pi/8, so 2 * 0.034 * cos(pi/8) =
+  // 0.06282 flats to vertex; two of them 0.11 apart; 0.16 long; the axis at x 0.039 (back face 5 mm off x 0).
+  const g = binoculars(0.039, 0, 1.3, 0);
   const e = extent(g.pos);
-  it('is 68 triangles, flat-shaded, three vertices each', () => {
+  it('is 68 triangles, three vertices each', () => {
     // mutation: BINO_SIDES 8 -> 10 gives 84
     expect(g.tris).toBe(68);
     expect(g.pos.length).toBe(68 * 9);
+    expect(g.strapFrom).toBe(204);
   });
   it('is 0.06 deep, 0.17 across and 0.16 tall, hanging from 1.38 to 1.22, 5 mm off the chest', () => {
-    // mutation: BINO_SPACING 0.11 -> 0.12 makes it 0.183 across; BINO_GAP 0.005 -> 0 moves the back to 0
+    // mutation: BINO_SPACING 0.11 -> 0.12 makes it 0.183 across
     const [deep, tall, across] = e.size; // glTF: x deep, y up, z across
     expect(deep).toBeCloseTo(0.0628, 3);
     expect(across).toBeCloseTo(0.1728, 3);
     expect(tall).toBeCloseTo(0.16, 6);
     expect(e.lo[1]).toBeCloseTo(1.22, 6);
     expect(e.hi[1]).toBeCloseTo(1.38, 6);
-    expect(e.lo[0]).toBeCloseTo(0.005 + 0.034 - 0.034 * Math.cos(Math.PI / 8), 4);
+    expect(e.lo[0]).toBeCloseTo(0.039 - 0.034 * Math.cos(Math.PI / 8), 4);
   });
   it('has unit normals pointing out of each part', () => {
-    // mutation: `if (out < 0)` -> `if (out >= 0)` in `flatten` turns every normal inward. (Dropping the flip entirely is
-    // an equivalent mutant: the kit's own winding is already outward, so it changes no byte.)
+    // mutation: `if (out < 0)` -> `if (out >= 0)` in `flatten` turns every flat normal inward. (Dropping the flip
+    // entirely is an equivalent mutant: the kit's own winding is already outward, so it changes no byte.)
     for (let i = 0; i < g.nrm.length; i += 3) expect(Math.hypot(g.nrm[i], g.nrm[i + 1], g.nrm[i + 2])).toBeCloseTo(1, 5);
-    // a barrel's side faces point away from its own axis (the two axes are at z = -0.055 and +0.055, x = 0.039)
     let inward = 0;
-    for (let t = 0; t < g.tris; t++) {
-      const o = t * 9;
-      const c = [0, 1, 2].map((k) => (g.pos[o + k] + g.pos[o + 3 + k] + g.pos[o + 6 + k]) / 3);
+    for (let v = 0; v < g.pos.length / 3; v++) {
+      const o = v * 3;
       if (Math.abs(g.nrm[o + 1]) > 0.5) continue; // caps
-      if (c[1] > 1.3 + 0.08 - 0.04 - 1e-9 && Math.abs(c[2]) < 0.03) continue; // the bridge
-      const axisZ = c[2] < 0 ? -0.055 : 0.055;
-      if (g.nrm[o] * (c[0] - 0.039) + g.nrm[o + 2] * (c[2] - axisZ) < 0) inward++;
+      if (g.pos[o + 1] > 1.3 + 0.08 - 0.04 - 1e-9 && Math.abs(g.pos[o + 2]) <= 0.0251) continue; // the bridge (0.05 across)
+      const axisZ = g.pos[o + 2] < 0 ? -0.055 : 0.055;
+      if (g.nrm[o] * (g.pos[o] - 0.039) + g.nrm[o + 2] * (g.pos[o + 2] - axisZ) < 0) inward++;
     }
     expect(inward).toBe(0);
+    // the flat faces: each barrel's bottom cap lit straight down, its top cap straight up
+    let caps = 0;
+    for (let v = 0; v < g.pos.length / 3; v++) {
+      const y = g.pos[v * 3 + 1], ny = g.nrm[v * 3 + 1];
+      if (Math.abs(y - 1.22) < 1e-6 && Math.abs(ny) > 0.5) { expect(ny).toBeCloseTo(-1, 6); caps++; }
+      if (Math.abs(y - 1.38) < 1e-6 && Math.abs(ny) > 0.5) { expect(ny).toBeCloseTo(1, 6); caps++; }
+    }
+    // two barrels x two caps x six triangles (an octagon), plus the bridge's top face (two triangles) at 1.38
+    expect(caps).toBe((2 * 2 * 6 + 2) * 3);
+  });
+  it('shades the barrel sides smooth: each side vertex lit straight out from its axis', () => {
+    // mutation: `const smooth = part.axis && f.length === 4 ? part.axis : null` -> `null` (flat facets) reads 0 of 32
+    let smoothSide = 0;
+    for (let t = 0; t < g.tris; t++) {
+      const o = t * 9;
+      const ys = [g.nrm[o + 1], g.nrm[o + 4], g.nrm[o + 7]];
+      if (ys.some((y) => Math.abs(y) > 1e-6)) continue; // a cap or a bridge top/bottom
+      const differ = [3, 6].some((k) => Math.abs(g.nrm[o] - g.nrm[o + k]) > 1e-4 || Math.abs(g.nrm[o + 2] - g.nrm[o + k + 2]) > 1e-4);
+      if (differ) smoothSide++;
+    }
+    expect(smoothSide).toBe(2 * 8 * 2); // two barrels, eight quads, two triangles each
+  });
+  it('leans 25 degrees with the top toward the chest, the lugs just under the eyepieces', () => {
+    // mutation: BINO_TILT_DEG 25 -> 0 puts the lugs at x 0.039 (a plumb pair)
+    const t = binoculars(0.039, 0, 1.3);
+    const s25 = Math.sin((25 * Math.PI) / 180), c25 = Math.cos((25 * Math.PI) / 180);
+    for (const [k, side] of [[0, -1], [1, 1]] as const) {
+      expect(t.lugs[k][0]).toBeCloseTo(0.039 - 0.068 * s25, 6);
+      expect(t.lugs[k][1]).toBeCloseTo(side * 0.089, 6);
+      expect(t.lugs[k][2]).toBeCloseTo(1.3 + 0.068 * c25, 6);
+    }
+  });
+  it('carries a 0.02 x 0.004 band from each lug to its collar point, 24 triangles', () => {
+    // mutation: STRAP_WIDTH 0.02 -> 0.03 makes the band 0.03 across
+    const collars: [[number, number, number], [number, number, number]] = [[-0.1, -0.07, 1.45], [-0.1, 0.07, 1.45]];
+    const t = binoculars(0.039, 0, 1.3, 25, collars);
+    expect(t.tris).toBe(92);
+    expect(t.strapFrom).toBe(204);
+    const strap = t.pos.slice(204 * 3);
+    // One band = triangles 0..11 of the strap; its 36 vertices span the lug-to-collar segment and the band's section.
+    const b0 = extent(strap.slice(0, 36 * 3));
+    expect(b0.hi[1]).toBeGreaterThan(1.45 - 1e-6); // reaches the collar height (glTF y)
+    expect(b0.hi[1]).toBeLessThan(1.45 + 0.011); // ... by no more than half a band width
+    // the band's section at the collar end: 0.02 across the figure (glTF z)
+    const top = [] as number[];
+    for (let i = 0; i < 36; i++) if (strap[i * 3 + 1] > 1.44) top.push(strap[i * 3 + 2]);
+    expect(Math.max(...top) - Math.min(...top)).toBeCloseTo(0.02, 2);
   });
 });
 
 describe('proveUntouched', () => {
-  it('reads nothing moved between a file and itself, and names a moved vertex and a moved key', async () => {
-    // mutation: `same` -> `return true` reads [] for the mutated copy
+  it('reads nothing moved between a file and itself, and names each kind of change', async () => {
+    // mutation: `same` -> `return true` reads [] for the moved vertex and key; dropping the added-node, reparent,
+    // type and material lines each leaves its own case unreported
     const a = await read('art/meshes/at_team.glb');
     expect(proveUntouched(a, await read('art/meshes/at_team.glb'))).toEqual([]);
+
     const b = await read('art/meshes/at_team.glb');
-    const boot = b.getRoot().listNodes().find((n) => n.getName() === 'boot')!.getMesh()!.listPrimitives()[0];
+    const node = (d: typeof b, n: string) => d.getRoot().listNodes().find((x) => x.getName() === n)!;
+    const boot = node(b, 'boot').getMesh()!.listPrimitives()[0];
     const p = boot.getAttribute('POSITION')!;
     const arr = new Float32Array(p.getArray() as Float32Array);
     arr[0] += 0.001;
@@ -78,12 +127,25 @@ describe('proveUntouched', () => {
     const bad = proveUntouched(a, b);
     expect(bad).toContain('boot POSITION changed');
     expect(bad.some((s) => /keys changed/.test(s))).toBe(true);
+
+    const c = await read('art/meshes/at_team.glb');
+    c.getRoot().listScenes()[0].addChild(c.createNode('stray'));
+    const face = node(c, 'face');
+    node(c, 'weapon').addChild(face); // reparent
+    const fj = face.getMesh()!.listPrimitives()[0].getAttribute('JOINTS_0')!;
+    fj.setArray(Uint16Array.from(fj.getArray() as Uint8Array)); // same values, another component type
+    c.getRoot().listMaterials()[0].setRoughnessFactor(0.123);
+    const bad2 = proveUntouched(a, c);
+    expect(bad2).toContain('node stray added');
+    expect(bad2).toContain('node face reparented');
+    expect(bad2).toContain('face JOINTS_0 type changed');
+    expect(bad2.some((s) => / material changed$/.test(s))).toBe(true);
   });
 });
 
 describe('the shipped at_team files', () => {
-  it('art/meshes: no metal node; 204 vertices rigid on at_spot_spine, on the chest below the eye, on one helmet uv', async () => {
-    // mutation: `joints[i * 4] = spine` -> `spine + 2` in `graft`, run on the pre-graft file: red here (scratch build, restored)
+  it('art/meshes: no metal; 276 vertices rigid on at_spot_spine (weight 1, no other influence), glasses then strap', async () => {
+    // mutation: `joints[i * 4] = spine` -> `spine + 2` in `graft`, run to the tree: red here (restored)
     const doc = await read('art/meshes/at_team.glb');
     const nodes = doc.getRoot().listNodes();
     expect(nodes.some((n) => n.getName() === 'metal')).toBe(false);
@@ -92,20 +154,34 @@ describe('the shipped at_team files', () => {
     const prim = uniform.getMesh()!.listPrimitives()[0];
     const pos = prim.getAttribute('POSITION')!.getArray()!;
     const jt = prim.getAttribute('JOINTS_0')!.getArray()!;
+    const wt = prim.getAttribute('WEIGHTS_0')!.getArray()!;
     const uv = prim.getAttribute('TEXCOORD_0')!.getArray()!;
-    // The glasses are the appended tail: the last 204 vertices.
     const n = pos.length / 3;
-    const tail = Array.from({ length: 204 }, (_, i) => n - 204 + i);
-    expect(tail.every((v) => jt[v * 4] === spine)).toBe(true);
-    const tp = new Float32Array(tail.flatMap((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]]));
-    const e = extent(tp);
-    // The eye is 1.596 (the old box's centre height); the barrels' centre 0.30 below it; the figure at y 0.34 (glTF z -0.34).
-    expect((e.lo[1] + e.hi[1]) / 2).toBeCloseTo(1.296, 3);
-    expect((e.lo[2] + e.hi[2]) / 2).toBeCloseTo(-0.34, 3);
-    expect(e.size[2]).toBeCloseTo(0.1728, 3);
-    const u0 = uv[tail[0] * 2], v0 = uv[tail[0] * 2 + 1];
-    expect(tail.every((v) => uv[v * 2] === u0 && uv[v * 2 + 1] === v0)).toBe(true);
-    expect(u0).toBeLessThan(0.5); // the figure's half of the figure+Spike atlas
+    const tail = Array.from({ length: 276 }, (_, i) => n - 276 + i);
+    expect(tail.every((v) => jt[v * 4] === spine && wt[v * 4] === 1 && wt[v * 4 + 1] === 0 && wt[v * 4 + 2] === 0 && wt[v * 4 + 3] === 0)).toBe(true);
+    const glasses = tail.slice(0, 204), strap = tail.slice(204);
+    const box = (vs: number[]) => extent(new Float32Array(vs.flatMap((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]])));
+    const g = box(glasses);
+    // Depth and height as built on 26 Nov 2026 (the graft's log): the pair leans 25 degrees and rests 5 mm off the
+    // pouch row; it spans x -0.186..-0.0615, height 1.2106..1.3822, centred on the figure (glTF z -0.34).
+    expect(g.lo[0]).toBeCloseTo(-0.186, 3);
+    expect(g.hi[0]).toBeCloseTo(-0.0615, 3);
+    expect(g.lo[1]).toBeCloseTo(1.2106, 3);
+    expect(g.hi[1]).toBeCloseTo(1.3822, 3);
+    expect((g.lo[2] + g.hi[2]) / 2).toBeCloseTo(-0.34, 3);
+    const s = box(strap);
+    expect(s.hi[1]).toBeCloseTo(1.4523, 3); // the collar
+    expect(s.lo[0]).toBeCloseTo(-0.2992, 3);
+    const same = (vs: number[]) => vs.every((v) => uv[v * 2] === uv[vs[0] * 2] && uv[v * 2 + 1] === uv[vs[0] * 2 + 1]);
+    expect(same(glasses) && same(strap)).toBe(true);
+    expect(uv[glasses[0] * 2] === uv[strap[0] * 2] && uv[glasses[0] * 2 + 1] === uv[strap[0] * 2 + 1]).toBe(false);
+    expect(uv[glasses[0] * 2]).toBeLessThan(0.5); // the figure's half of the figure+Spike atlas
+    // the strap texel at least ATLAS_MARGIN_PX (32 of 2048 across, 32 of 1024 down) inside the figure's half
+    expect(uv[strap[0] * 2]).toBeGreaterThanOrEqual(32 / 2048);
+    expect(uv[strap[0] * 2]).toBeLessThanOrEqual(0.5 - 32 / 2048);
+    expect(uv[strap[0] * 2 + 1]).toBeGreaterThanOrEqual(32 / 1024);
+    expect(uv[strap[0] * 2 + 1]).toBeLessThanOrEqual(1 - 32 / 1024);
+    // These extents are a RATCHET of this build, not a fit check: a reseat re-derives them from the graft's log.
   });
   it('assets/meshes (encoded): no metal node either', async () => {
     const enc = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'draco3d.decoder': await draco3d.createDecoderModule() });
