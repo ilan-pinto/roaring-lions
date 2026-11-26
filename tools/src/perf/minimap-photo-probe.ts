@@ -44,6 +44,13 @@ const READ = `(async () => {
     zoom: num(r.camera.zoom),
     camX: num(r.camera.x),
     camY: num(r.camera.y),
+    // The FRAME clock and what is alive on it: the photograph sees the whole map, the 3D frame a window.
+    smokeClockMs: num(r.smokeClockMs),
+    flipbookNowMs: r.flipbook ? num(r.flipbook.nowMs) : null,
+    flashLights: r.flashLights ? r.flashLights.liveCount : null,
+    particlesLive: r.particleSystem ? r.particleSystem.live : null,
+    shroudsLive: r.collapseShrouds ? r.collapseShrouds.liveCount : null,
+    decalsPersistent: r.decalsPersistent ? r.decalsPersistent.liveCount : null,
   });
   const px = r.groundPhotoPx;
   const memo = r.groundPhoto;
