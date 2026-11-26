@@ -255,7 +255,7 @@ The live build sends play telemetry (session, mission, campaign and brigade even
 
 ## For contributors
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CLAUDE.md`](CLAUDE.md) first, and [`docs/GDD.md`](docs/GDD.md) for what the game is. The programme ledger is [`docs/HANDOVER.md`](docs/HANDOVER.md).
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CLAUDE.md`](CLAUDE.md) first, and [`docs/GDD.md`](docs/GDD.md) for what the game is. [`docs/HANDOVER.md`](docs/HANDOVER.md) points to where the programme state lives.
 
 **Branches.** Every pull request targets **`dev`**, the integration branch. **`main` is production** (the live site deploys from it) and moves only through a weekly promotion pull request that the project lead approves; merge `origin/dev`, not `origin/main`, when you refresh a branch.
 
@@ -274,6 +274,8 @@ pnpm validate:meshes    # the art gate (needs Blender)
 pnpm validate:audio
 pnpm balance            # headless battle simulation against the combat targets
 pnpm playtest           # a scripted plan must win every campaign mission
+pnpm versus:factor      # report only: a versus lane game with seat, spawn order and side index pulled apart
+pnpm versus:twin        # report only: the first tick the sim stops being half-turn equivariant on a symmetric map
 pnpm build              # production build, what the Cloudflare Worker serves
 ```
 
