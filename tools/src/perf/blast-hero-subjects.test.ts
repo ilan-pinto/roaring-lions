@@ -8,7 +8,21 @@ import { applyTerrain, parseMap, units, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { fx } from '../../../packages/sim/src/fixed';
 import { Sim, type UnitTypeJson } from '../../../packages/sim/src/sim';
-import { BLAST_SUBJECTS, HERO_SUBJECTS, TRIGGER_TICK_CAP, parseCrop, selectSubjects, volleyShooterTiles, type BlastSubject } from './blast-captures';
+import {
+  BLAST_SUBJECTS,
+  HERO_SUBJECTS,
+  LAVI_LADDER_MS,
+  SAMPLE_MS,
+  TRIGGER_TICK_CAP,
+  parseCrop,
+  parsePinFlag,
+  pinsGroup,
+  selectSubjects,
+  toggleRungFor,
+  volleyShooterTiles,
+  warmTypesFor,
+  type BlastSubject,
+} from './blast-captures';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 interface UnitJson {
@@ -175,6 +189,55 @@ describe('C1: a body goes down (the rifle section dies, so a ragdoll is offered)
       expect(ticks.filter((t) => t < 0), `kill ticks by seed: ${ticks.join(' ')}`).toEqual([]);
     }, 60_000);
   }
+});
+
+describe('--pin (GH-1785): opt-in, and a default run is untouched without it', () => {
+  it('without --pin no group of today\'s subjects is pinned or warmed, one subject or all of them', () => {
+    expect(pinsGroup(BLAST_SUBJECTS, false)).toBe(false);
+    expect(warmTypesFor(BLAST_SUBJECTS, false)).toEqual([]);
+    for (const s of BLAST_SUBJECTS) {
+      expect(pinsGroup([s], false), s.id).toBe(false);
+      expect(warmTypesFor([s], false), s.id).toEqual([]);
+    }
+  });
+
+  it('with --pin the mbt_lavi group is pinned and warms its own type (literals)', () => {
+    const lavi = selectSubjects('mbt_lavi');
+    expect(pinsGroup(lavi, true)).toBe(true);
+    expect(warmTypesFor(lavi, true)).toEqual(['mbt_lavi']);
+  });
+
+  it('--pin takes no value: bare is on, absent is off, and any --pin=<value> is refused rather than run unpinned', () => {
+    expect(parsePinFlag(['--label=before', '--pin'])).toBe(true);
+    expect(parsePinFlag(['--label=before'])).toBe(false);
+    for (const v of ['1', 'true', 'false', '']) expect(() => parsePinFlag([`--pin=${v}`]), v).toThrow(/takes no value/);
+  });
+
+  it('a hero group is pinned either way, and warms the same types with or without --pin', () => {
+    for (const s of HERO_SUBJECTS) {
+      expect(pinsGroup([s], false), s.id).toBe(true);
+      expect(warmTypesFor([s], true), s.id).toEqual(warmTypesFor([s], false));
+    }
+    const rpg = HERO_SUBJECTS.find((s) => s.id === 'c1_ragdoll_rpg_z1');
+    expect(rpg && warmTypesFor([rpg], false)).toEqual(['inf_squad', 'rpg_team', 'recon_zikit']);
+  });
+});
+
+describe("GH-1785: mbt_lavi's bloom is read at 100 ms, where its core exists; nothing else moved", () => {
+  const lavi = BLAST_SUBJECTS.find((s) => s.id === 'mbt_lavi');
+  const ladder = lavi?.ladderMs ?? SAMPLE_MS;
+  it('the bloom rung is 100 ms, and the floor-carrying layers keep their rungs (literals)', () => {
+    expect(toggleRungFor('bloom', ladder, lavi)).toBe(100);
+    expect(toggleRungFor('blast-light', ladder, lavi)).toBe(200);
+    expect(toggleRungFor('flipbook', ladder, lavi)).toBe(600);
+    expect(toggleRungFor('decals', ladder, lavi)).toBe(2000);
+  });
+  it("its ladder is today's 51 rungs plus 100 ms, and no other subject's ladder changed", () => {
+    expect(LAVI_LADDER_MS.length).toBe(52);
+    expect(LAVI_LADDER_MS.filter((m) => !SAMPLE_MS.includes(m))).toEqual([100]);
+    expect(LAVI_LADDER_MS.slice(0, 4)).toEqual([0, 100, 200, 400]);
+    expect(BLAST_SUBJECTS.filter((s) => s.ladderMs === LAVI_LADDER_MS).map((s) => s.id)).toEqual(['mbt_lavi']);
+  });
 });
 
 describe('--crop', () => {
