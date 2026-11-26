@@ -30,7 +30,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | Q | Topic | Ruling | Fable's advice |
 |---|---|---|---|
 | 1 | Merge train (S7) | **Declared stacks only (`train:<name>`), at most 4 PRs, as a trial; review after three trains.** Each train runs CI through a draft PR. No grouping of unrelated PRs | same |
-| 2 | Event-driven steward (S6) | **Yes, fail-closed.** It auto-merges on green + APPROVE unless the title, a label or a path matches the exclusion list: `HOLD FOR LEAD` (title or label), bless bot PRs, `data/arena/results.json`, the promotion PR, `.github/workflows/**` | same |
+| 2 | Event-driven steward (S6) | **Yes, fail-closed.** It merges on green + APPROVE (the gatekeeper merges directly; auto-merge is off, see "Step 2: merge on green" below) unless the title, a label or a path matches the exclusion list: `HOLD FOR LEAD` (title or label), bless bot PRs, `data/arena/results.json`, the promotion PR, `.github/workflows/**` | same |
 | 3 | Default on deadline (S3) | **Docs and UI copy and layout only, after at least 48 h.** Every defaulted item is listed on the promotion PR for veto | same |
 | 4 | Queue on GitHub (S0) | **Yes: labels are the queue.** `cloud-queue.md` is retired; the PM ledger stays local for rulings and preferences | same |
 | 5 | Pacing (S0) | **Opus stops at 5 points ahead of pace; all new tasks stop at 90% of the week.** The source is Q17 | same |
@@ -126,7 +126,7 @@ fork, a bot author, a HOLD FOR LEAD, NEXT RELEASE or PARKED title, a blocking la
 than 3000 files, or a change under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs` or
 `data/arena/results.json`. **Any change under `packages/sim/` is excluded unless the PR also carries `sim-guard:approved`**
 (sim-guard reviewed it: invariants, determinism, golden hash). New commits, a draft conversion, an unlabel or a newly
-applicable exclusion switch off any auto-merge that had been armed (new commits and a draft also remove the label).
+applicable exclusion stops the merge (new commits and a draft also remove the label); auto-merge is never armed (see the ruling below).
 
 The approval and the sim-guard label count only when applied by someone in the `FACTORY_APPROVERS` repository variable
 (comma-separated logins; it fails closed when empty, so nobody may approve until it is set). While agents act as the lead,
@@ -139,9 +139,14 @@ The app key is confined: `STEWARD_APP_PRIVATE_KEY` appears in exactly one job, w
 
 Recommendation to the lead: also add `memory` to the `dev` ruleset's required checks, as a second lock behind the gatekeeper.
 
-The lead's two settings: the repository variable `STEWARD_APP_ID` with the secret `STEWARD_APP_PRIVATE_KEY` (the app's PEM;
-both empty means "gatekeeper not configured: no action"), and Settings → General → "Allow auto-merge". The app needs
-Contents and Pull requests write permissions and must be installed on this repository.
+The lead's settings: the repository variable `STEWARD_APP_ID` with the secret `STEWARD_APP_PRIVATE_KEY` (the app's PEM;
+both empty means "gatekeeper not configured: no action"), and `FACTORY_APPROVERS`. The app needs Contents and Pull
+requests write permissions and must be installed on this repository.
+
+**Auto-merge is off, and stays off** (the lead, 25 Nov 2026): Settings → General → "Allow auto-merge" is unchecked.
+GitHub's auto-merge waits only for the ruleset's required checks, so it merged PRs with a red `visual`; the gatekeeper
+merges directly and needs none of it. **No agent enables auto-merge on any PR, and no agent merges its own PR.** A PR
+the gatekeeper excludes is merged by hand by the steward (the RL steward, on the Mac), never by its author.
 
 ---
 
@@ -579,6 +584,11 @@ builds. What makes them unsafe today is the **shared working tree** (P6) and **h
 |---|---|---|---|---|
 | **Across lanes** | a slice (one issue, one PR) | an ephemeral cloud builder session per slice (`create_session` from `origin/dev`), or a lane worker | its own container and clone, so it cannot race on the git index | the pacing governor's WIP number, default 4 builders |
 | **Inside a slice** | a plan task in the current wave | sub-agents of the slice's builder (the Agent tool with `isolation: worktree`, or a `Workflow` fan-out when the lead has opted into one) | one git worktree per task | 3 on the Mac (today's rule), 4 in a cloud builder |
+
+The dispatcher exists (`tools/factory/dispatch.mjs`, step 10) and is **off by default**. `planDispatch` only plans: it
+picks up to the pace cap minus the open `factory:building` issues, round-robin across lanes, never two slices that share a
+`lock:*` (nor one whose lock a building issue holds), and R6 slices only on the Mac, one at a time. It starts nothing
+in either mode (no `child_process`, no session spawn); switching real builders on is the lead's decision.
 
 The slice's builder integrates its own tasks. It merges each task branch into the slice branch in wave order, runs
 `factory:verify` once on the result, and opens **one** PR. CI cost stays one run per slice, and the merge train (S7)

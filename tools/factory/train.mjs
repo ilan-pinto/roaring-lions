@@ -101,6 +101,16 @@ export function planTrain(name, prs, opts = {}) {
  * The in-stack-only guard: a step may never merge into `dev`. Called before every merge request.
  * @param {TrainStep} step
  */
+/**
+ * The extra protected branches main() passes on: the repo's default branch, read from GET /repos/{repo}. FAILS
+ * CLOSED: a missing or empty `default_branch` throws, so the train refuses to run rather than protect less.
+ */
+export function guardListOf(repoInfo) {
+  const name = repoInfo?.default_branch;
+  if (typeof name !== 'string' || name.trim() === '') throw new Error('the repository reported no default branch; refusing to run');
+  return [name];
+}
+
 export function assertInStack(step, extraProtected = []) {
   const protectedSet = new Set([...PROTECTED_BRANCHES, ...extraProtected]);
   if (protectedSet.has(step.into)) {
@@ -163,8 +173,7 @@ async function main(argv) {
     if (batch.length < 100) break;
   }
   // The repo's default branch is protected too, whatever it is named.
-  const defaultBranch = (await github('GET', `/repos/${repo}`, token)).default_branch;
-  const extra = typeof defaultBranch === 'string' && defaultBranch ? [defaultBranch] : [];
+  const extra = guardListOf(await github('GET', `/repos/${repo}`, token));
   const plan = planTrain(name, raws.map(toPr), { protectedBranches: extra });
   const text = describePlan(name, plan);
   console.log(text);

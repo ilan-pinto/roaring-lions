@@ -57,6 +57,7 @@ import path from 'node:path';
 import { PNG } from 'pngjs';
 import { FREEZE_FRAME_LOOP_SCRIPT } from '../golden-diff/capture-protocol';
 import { readUnmaskedRenderer } from '../golden-diff/browser';
+import { conditionsLine, parseCaptureConditions, videoSeed } from './hero-capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { requireAttach } from '../ui-review/port';
 import { READABILITY_FLOOR, figureMask, maskSize, readability, type Frame } from './wet-readability';
@@ -73,7 +74,13 @@ if (!REPORT_ONLY) {
 const SUBJECT = arg('subject', 'ring');
 if (SUBJECT !== 'ring' && SUBJECT !== 'read') throw new Error(`--subject must be ring or read, got ${SUBJECT}`);
 const OUT = path.resolve(arg('out', SUBJECT === 'ring' ? '../.superpowers/gh1403/run3' : '../.superpowers/gh1403/run2'));
-const VIEWPORT = { width: 1600, height: 900 } as const;
+// `--quality=` and `--viewport=` (hero-capture-conditions.ts), absent meaning today's 1600x900 and nothing seeded.
+// `--dpr=` other than 1 is REFUSED, not honoured: the CIEDE2000 report reads figure masks off the PNGs in CSS
+// pixels (`wet-readability.ts`, the crop sheets), and a 2x image would put every mask a factor of two off.
+const COND = parseCaptureConditions(args, { viewport: { width: 1600, height: 900 } });
+if (COND.dpr !== 1) throw new Error(`--dpr=${COND.dpr}: dusk-read measures in CSS pixels and runs at DPR 1 only`);
+const VIEWPORT = COND.viewport;
+if (COND.quality !== null) console.log(`dusk-read: ${conditionsLine(COND)}`);
 const ZOOMS: readonly number[] = [1, 1.6];
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -662,7 +669,7 @@ async function main(): Promise<void> {
     if (!/metal|apple/i.test(gpu)) throw new Error(`not a Metal GPU: ${gpu}`);
     for (const spec of PAGES) {
       const page = await browser.newPage({ viewport: { ...VIEWPORT }, deviceScaleFactor: 1 });
-      await page.addInitScript(musicOffInitScript());
+      await page.addInitScript(musicOffInitScript({}, videoSeed(COND)));
       // tsx's keepNames wraps inner functions in `__name`, which a serialised evaluate callback lacks.
       await page.addInitScript('window.__name = (f) => f;');
       page.setDefaultTimeout(180000);

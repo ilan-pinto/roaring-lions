@@ -64,6 +64,21 @@ describe('checksVerdict', () => {
   it('refuses a required run that was skipped', () => {
     expect(checksVerdict(swap('gates', run('gates', 'skipped'))).reasons).toEqual(['gates did not succeed (skipped).']);
   });
+  it("ignores the gatekeeper's own in-progress run", () => {
+    expect(checksVerdict([...GREEN_RUNS, run('gatekeeper', null, 'in_progress')])).toEqual({ ok: true, reasons: [] });
+  });
+  it("ignores the gatekeeper's own failed runs", () => {
+    expect(checksVerdict([...GREEN_RUNS, run('gatekeeper', 'failure'), run('gatekeeper', 'failure'), run('gatekeeper', null, 'in_progress')])).toEqual({ ok: true, reasons: [] });
+  });
+  it('still refuses a red visual beside a green gatekeeper, and a CI job merely named like it', () => {
+    expect(checksVerdict([...swap('visual', run('visual', 'failure')), run('gatekeeper')])).toEqual({ ok: false, reasons: ['visual failed.'] });
+    expect(checksVerdict([...GREEN_RUNS, run('gatekeeper-foo', 'failure')]).reasons).toEqual(['gatekeeper-foo failed.']);
+  });
+  it('refuses a head that carries only gatekeeper runs (skipping them must not make an empty set pass)', () => {
+    const v = checksVerdict([run('gatekeeper'), run('gatekeeper', null, 'in_progress')]);
+    expect(v.ok).toBe(false);
+    expect(v.reasons).toContain('gates is missing.');
+  });
   it('refuses zero check runs (an empty list must not pass)', () => {
     const v = checksVerdict([]);
     expect(v.ok).toBe(false);
