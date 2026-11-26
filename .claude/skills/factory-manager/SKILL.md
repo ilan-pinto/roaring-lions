@@ -28,6 +28,25 @@ rulings win over everything else, this skill included. The station playbooks are
 | Rulings and preferences | your own local notes | never committed |
 | What CI and the fleet did | the weekly report and CI-watch artifacts; `fleet.mjs` | report only |
 
+## Where the manager runs, and the flow rule
+
+- **A local session on the lead's Mac, not a cloud session** (the lead's move, 26 Nov). A cloud manager could not do the
+  role's two core acts: messaging another session was refused as an untrusted device, and its own scheduled check-ins
+  were refused, so briefs were pasted by hand and the hourly watch had nothing to run it. Locally it has the lead's
+  GitHub login, messaging to the cloud workers and the Mac stations, scheduling, and notes that outlive a session. It
+  works only while the Mac is awake, and shares it with the steward and the art station, so the one-browser and port
+  rules bind it too. A manager started anywhere else checks messaging and scheduling first, before it takes over.
+- **The factory flows** (the lead, 26 Nov: "limit the PRs waiting for me"). A PR into `dev` that is fully green, with
+  no blocking comment and no open ruling, is merged without waiting for the lead, by one of two mergers, and by no
+  one else:
+  - **the gatekeeper**, on the steward's `factory:approved`, for every path it may merge (step 6 below);
+  - **the steward, by hand**, for the paths the gatekeeper refuses. An **R7** PR under `.github/**` or
+    `tools/factory/**` is never the gatekeeper's: the steward hand-merges it **on the lead's confirmation**, which is
+    the one merge into `dev` that still waits on the lead.
+  **An author never merges or approves its own PR**, a worker, the manager and the steward included, and auto-merge
+  stays off. No agent reads this rule as leave to merge: it tells the two mergers above not to hold a ready PR for
+  the lead. The lead's queue holds only R7 confirmations and what "Always the lead's" lists below.
+
 ## The daily loop
 
 1. **Pace first.** Read the week's usage privately and run `node tools/factory/pace.mjs --used=<reading>` (PR
