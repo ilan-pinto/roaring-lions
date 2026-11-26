@@ -258,7 +258,10 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     // lead ruling 20 Nov 2026 (GH-1400): the JS leak bound +20% -> +25%, for the same Rapier module (about 5-9 MiB
     // resident, one time): the three readings above are +24.8 / +20.3 / +21.9% over the first menu's 62.2 MiB. The GPU
     // bound (+2%), the live-context, DOM-node and released-context limits are unchanged. Was 20.
-    leak: { jsOverMenuPct: 25, gpuOverMenuPct: 2, maxRetainedLostContexts: 0, maxExtraNodes: 50 },
+    // lead ruling 26 Nov 2026 (GH-1400, PR 1566): the JS leak bound +25% -> +27%. With the mission rows back at dev's
+    // limits (154 and 78), CI run 45855445130 failed this row alone: menu after qarn_hadid_3 +15.8 MiB, +26.9% over a
+    // first menu of 58.5 MiB (umm_zeitoun_4 +22.5%, khan_rafid_3 +23.8%). The only limit that moved. Was 25.
+    leak: { jsOverMenuPct: 27, gpuOverMenuPct: 2, maxRetainedLostContexts: 0, maxExtraNodes: 50 },
   },
   // Local only -- CI never runs here. M3 Pro, ANGLE/Metal, 1400x900 @1x, dev
   // server, n=4 walks (2026-10-08). Largest readings: menu-kind JS 62.6 /

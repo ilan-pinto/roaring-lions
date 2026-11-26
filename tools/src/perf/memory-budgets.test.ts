@@ -93,8 +93,8 @@ describe('the after-leave JS ceiling (lead ruling 10 Nov, GH-746)', () => {
 // ruling, so a drive-by loosening of another reads red. The Metal target is local only and was not touched.
 describe('the shipped CI limits after the GH-1400 ruling', () => {
   const ci = MEMORY_BUDGETS['linux-x64-swiftshader'];
-  it('moved: the JS leak bound is +25%', () => {
-    expect(ci.leak.jsOverMenuPct).toBe(25);
+  it('moved: the JS leak bound is +27% (lead, 26 Nov; +25% from 20 Nov before it)', () => {
+    expect(ci.leak.jsOverMenuPct).toBe(27);
   });
   it('did not move: every other memory and GPU limit', () => {
     expect(ci.menu).toEqual({ jsTotalMiB: 65, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 });
@@ -131,8 +131,8 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
   });
 
   it('still goes red at the edge of both raised limits', () => {
-    // 78.5 is over the 78 ceiling; +25.1% of 62.2 is 77.8, and the ceiling is the binding one there, so use a walk
-    // with a lower ceiling reading to see the percentage on its own below.
+    // 78.5 is over the 78 ceiling; +27% of 62.2 is 79.0, so the ceiling is the binding one there, and a walk with a
+    // lower first menu shows the percentage on its own below.
     expect(withModule({ js: 78.5 }).some((d) => /JS heap \+ ArrayBuffers 78\.5 MiB <= 78 \(menu after a mission\)/.test(d))).toBe(true);
     const bound = judge(
       [reading('menu', { js: 40, gpu: 243, proc: 842, nodes: 501 }), reading('board', { js: 25.2, gpu: 138, proc: 625 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 50.2, gpu: 243, proc: 1183, nodes: 501 })],
@@ -140,8 +140,16 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
     )
       .filter((v) => !v.ok)
       .map((v) => v.detail);
-    expect(bound.some((d) => /JS \+10\.2 MiB \(\+25\.5%\) over the first menu's 40\.0 <= \+25% \(leak\)/.test(d))).toBe(true);
-    expect(judge([reading('menu', { js: 40 }), reading('board', { js: 25.2 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 49.9 })], ci).filter((v) => !v.ok && /\(leak\)/.test(v.detail))).toEqual([]);
+    expect(bound).toEqual([]);
+    // +27.5% still fails (51.0 over a first menu of 40.0), and exactly +27% passes (50.8).
+    const leakOf = (after: number): string[] =>
+      judge([reading('menu', { js: 40 }), reading('board', { js: 25.2 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: after })], ci)
+        .filter((v) => !v.ok && /\(leak\)/.test(v.detail))
+        .map((v) => v.detail);
+    expect(leakOf(51.0).some((d) => /JS \+11\.0 MiB \(\+27\.5%\) over the first menu's 40\.0 <= \+27% \(leak\)/.test(d))).toBe(true);
+    expect(leakOf(50.8)).toEqual([]);
+    // The CI reading the ruling answers (run 45855445130): +26.9% over a first menu of 58.5 now passes.
+    expect(judge([reading('menu', { js: 58.5 }), reading('board', { js: 25.6 }), reading('mission a', { js: 142.2, gpu: 891, proc: 2068, bmp: 64 }), reading('menu after a', { js: 74.2 })], ci).filter((v) => !v.ok && /\(leak\)/.test(v.detail))).toEqual([]);
   });
 
   it('a mission\'s world left alive per mission still goes red, on the limits that were not moved', () => {
