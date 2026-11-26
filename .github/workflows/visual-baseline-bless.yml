@@ -139,6 +139,8 @@ jobs:
             if [ -n "${SCENARIO}" ]; then ARGS+=("--scenario=${SCENARIO}"); fi
             pnpm golden-baseline:bless -- "${ARGS[@]}"
             (cd tools/golden-baselines && find . -name '*.png' -type f -print0 | sort -z | xargs -0 sha256sum) > "$SNAP/run-$i.sha256"
+            # GH-1780: keep this run's PNGs, so a disagreement can say WHERE the runs differ and not only that they do.
+            mkdir -p "$SNAP/png-$i" && cp -R tools/golden-baselines/. "$SNAP/png-$i/"
             echo "::endgroup::"
           done
           if [ "$RUNS" -gt 1 ]; then
@@ -148,6 +150,20 @@ jobs:
                 UNSTABLE=1
                 echo "### Run 1 and run $i differ" >> "$GITHUB_STEP_SUMMARY"
                 sed -n 's/^[<>] [0-9a-f]*  //p' "$SNAP/diff-$i.txt" | sort -u | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
+                # GH-1780, report only: where the pixels differ (the golden diff's `where` line: the busiest 50 px cells), and the
+                # two PNGs kept in the captures artifact. Nothing here can change the verdict below: every command is `|| true`.
+                for f in $(sed -n 's/^[<>] [0-9a-f]*  //p' "$SNAP/diff-$i.txt" | sort -u); do
+                  {
+                    echo ""
+                    echo "Where run 1 and run $i differ in \`$f\` (busiest 50 px cells):"
+                    echo '```'
+                    pnpm --filter @lions/tools golden-diff "$SNAP/png-1/$f" "$SNAP/png-$i/$f" 2>&1 | grep -E 'differing pixels|not bit-identical|where \(|changed pixels \(' || true
+                    echo '```'
+                  } | tee -a "$GITHUB_STEP_SUMMARY" || true
+                  for r in 1 "$i"; do
+                    mkdir -p "visual-baseline-output/unstable/run-$r/$(dirname "$f")" && cp "$SNAP/png-$r/$f" "visual-baseline-output/unstable/run-$r/$f" || true
+                  done
+                done
               fi
             done
             if [ "$UNSTABLE" -ne 0 ]; then
@@ -227,12 +243,19 @@ jobs:
           at ${GITHUB_SHA}. Every future run of the visual gate is judged against
           exactly these pixels."
 
+          # `-f` on both checkouts (GH-1780): the capture sits in the work tree as
+          # MODIFIED TRACKED files whenever the dispatched ref's committed baseline
+          # differs from dev's (a branch that carries its own capture change), and
+          # a plain `git checkout` then aborts with "Your local changes ... would be
+          # overwritten", after three identical captures and before any commit. The
+          # capture is already parked in $STASH and is copied back over dev's files
+          # right after, so discarding the work tree here loses nothing.
           if [ "${DIRECT:-false}" = "true" ]; then
             # Retry: a push to dev races anything else landing between the
             # fetch and the push, and a lost baseline would be silent.
             for attempt in 1 2 3; do
               git fetch origin dev
-              git checkout -B dev origin/dev
+              git checkout -f -B dev origin/dev
               mkdir -p tools/golden-baselines
               cp -R "$STASH/." tools/golden-baselines/
               git add -- tools/golden-baselines
@@ -265,7 +288,7 @@ jobs:
           # Review-PR path. The branch name is unique per run, so no retry loop.
           BRANCH="visual-bless/${GITHUB_RUN_ID}"
           git fetch origin dev
-          git checkout -B "$BRANCH" origin/dev
+          git checkout -f -B "$BRANCH" origin/dev
           mkdir -p tools/golden-baselines
           cp -R "$STASH/." tools/golden-baselines/
           git add -- tools/golden-baselines
