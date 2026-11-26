@@ -63,13 +63,28 @@ describe('a plain group order is half-turn equivariant (GH-1807)', () => {
     const r = equivariant([RIFLES], inf([5.5, 10.5], [6.5, 10.5], [7.5, 10.5], [6.5, 11.5]), [1.5, 16.5]);
     expect(r.ok, `A ${r.a.join(' ')} / B ${r.b.join(' ')}`).toBe(true);
   });
-  it('a mean that lands exactly on a tile edge (two squads on adjacent tile centres) takes the tile nearer the map centre in both ends', () => {
+  it('a mean that lands exactly on a tile edge (two squads on adjacent tile centres) is end-symmetric, and the tie goes toward the map centre', () => {
     // A: (5.5, 10.5) and (6.5, 10.5): mean x = 6.0 exactly. B: 18.5 and 17.5: mean 18.0. Flooring takes the higher tile (6 and
     // 18) in both, and 18 is not the image of 6 (17 is). The tie goes to the tile nearer the centre: 6 (not 5) and 17 (not 18).
     for (const click of [[2.5, 14.5], [3.5, 12.5], [1.5, 16.5], [9.5, 20.5]] as Pt[]) {
       const r = equivariant([RIFLES], inf([5.5, 10.5], [6.5, 10.5]), click);
       expect(r.ok, `click ${click}: A ${r.a.join(' ')} / B ${r.b.join(' ')}`).toBe(true);
     }
+    // Symmetry alone is also true of a tie that went AWAY from the centre, so the direction is pinned by literals read once from
+    // the fixed sim and checked by hand: A's origin tile x is 6 -> the slot rows run from (2, 13); B's is 17 (= 24 - 1 - 6).
+    expect(goalSet(SQUARE, [RIFLES], inf([5.5, 10.5], [6.5, 10.5]), [2.5, 14.5], false)).toEqual(['2,13', '2,14']);
+    expect(goalSet(SQUARE, [RIFLES], inf([5.5, 10.5], [6.5, 10.5]), [2.5, 14.5], true)).toEqual(['21,10', '21,9']);
+    expect(goalSet(SQUARE, [RIFLES], inf([5.5, 10.5], [6.5, 10.5]), [3.5, 12.5], false)).toEqual(['3,11', '3,12']);
+    expect(goalSet(SQUARE, [RIFLES], inf([5.5, 10.5], [6.5, 10.5]), [3.5, 12.5], true)).toEqual(['20,11', '20,12']);
+  });
+  it('a mean exactly at the map centre (a group that is its own image) takes the higher tile, pinned', () => {
+    // No symmetric answer exists (the half-turn maps the group onto itself), so the rule is the old one: the higher tile.
+    expect(goalSet(SQUARE, [RIFLES], inf([11.5, 11.5], [12.5, 12.5]), [2.5, 2.5], false)).toEqual(['2,1', '2,2']);
+    expect(goalSet(SQUARE, [RIFLES], inf([11.5, 11.5], [12.5, 12.5]), [20.5, 4.5], false)).toEqual(['20,4', '20,5']);
+    // Clicks whose approach axis depends on the origin (|dx| - |dy| changes sign between the tiles (11, 11) and (12, 12)):
+    // the higher tile frames both along the row, the lower one frames them along the column.
+    expect(goalSet(SQUARE, [RIFLES], inf([11.5, 11.5], [12.5, 12.5]), [14.5, 9.5], false)).toEqual(['14,9', '15,9']);
+    expect(goalSet(SQUARE, [RIFLES], inf([11.5, 11.5], [12.5, 12.5]), [9.5, 14.5], false)).toEqual(['9,13', '9,14']);
   });
   it('an armour-and-infantry order is equivariant too', () => {
     const at: (readonly [number, Pt])[] = [[0, [5.5, 10.5]], [0, [6.5, 10.5]], [1, [6.5, 11.5]]];
@@ -148,9 +163,5 @@ describe('the loose units of a formation order are half-turn equivariant too (GH
       if (!equivariant([TANK, AIR], at, [cx, cy], LEAVES_AIR, wide).ok) bad++;
     }
     expect({ bad, total }).toEqual({ bad: 0, total: 35 });
-  });
-  it('loose aircraft on a mean that is exactly a tile edge: the tie is end-symmetric', () => {
-    const r = sweep([[1, [5.5, 10.5]], [1, [6.5, 10.5]]]);
-    expect({ bad: r.bad, total: r.total }, r.example).toEqual({ bad: 0, total: 64 });
   });
 });

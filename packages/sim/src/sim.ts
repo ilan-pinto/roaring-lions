@@ -1671,8 +1671,9 @@ const MAX_STRUCTURES = 256;
  * between two tiles and floor takes the higher one in both worlds (one tile off in the turned world). Such a mean is
  * common (two units on adjacent tile centres). There the tile nearer the map centre wins, which is the same tile in both
  * worlds' terms; a mean exactly at the map centre has no symmetric answer (a half-turn maps the group onto itself) and
- * takes the higher tile. Positions are never negative, so `sum % d` is the plain remainder: integer arithmetic only
- * (invariant 2), the idiom of `fixed.ts:119`.
+ * takes the higher tile. A position is never negative in play (a unit stands on the map), so `sum % d` is the plain
+ * remainder; nothing here clamps, and off the map the tile would round toward zero, as the old divide did. Integer
+ * arithmetic only (invariant 2), the idiom of `fixed.ts:119`.
  */
 function tileOfMean(sum: number, n: number, extent: number): number {
   const d = n * ONE;
@@ -5673,7 +5674,7 @@ export class Sim {
         tSeen.add(id);
         if (leaves !== null && loose !== null && fmExcludes(leaves, utype.fmClass)) {
           // Left out: not counted toward `min_members`, not in the template's centroid; the plain grid's own
-          // floored-tile centroid, over these units alone (a separate plain order's), is what frames its rows.
+          // origin (`tileOfMean`), over these units alone (a separate plain order's), is what frames its rows.
           loose.push(member);
           lSumX += fromX;
           lSumY += fromY;

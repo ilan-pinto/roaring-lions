@@ -758,8 +758,12 @@ branch's own tie.
 - **`pnpm versus:twin` cannot show this fix.** Its first divergence does not move (Market Town tick 1 at `--tol=256`, tick 12 at 16384, tick
   347 at 32768; Rujm tick 188), because other asymmetries diverge first (the `fx.mul` floor, a unit's turn and path), long before an
   origin could matter. Use the equivariance test above for the origin, and `versus:factor` for the lean.
-- **Left as it was:** `mission.ts` `centroid` (scripted missions), `start-layout.ts` and the stationary centroid at `sim.ts` ~11669 use
-  the same idiom for other purposes; they are not group-order origins and were not touched. `assignFormation`'s `dx < 0 ? -1 : 1` sends a
+- **Left as it was:** `mission.ts` `fxMean` (scripted missions; already raw-then-floor) and `start-layout.ts` use the same idiom for
+  other purposes and are not group-order origins. **Two group-order sites still lean low,** both out of scope here: the template
+  centroid (`cenX`, floor of the raw mean with no tie rule, GH-859 P1c: a whole-number mean takes the higher tile in both worlds) and
+  `airLoadOrder`'s landing tile for an air carrier's `load` (~11686, the truncating mean of floored tiles). Moving the first touches
+  formation-order frames only, so it could move the "golden formations" census row and the literals in `formation-calls.test.ts` and
+  `formation-march.test.ts` and needs an `s4:gate` re-read; neither move was run. `assignFormation`'s `dx < 0 ? -1 : 1` sends a
   group already at its click forward in both worlds (it should mirror), a measure-zero case left alone.
 
 
