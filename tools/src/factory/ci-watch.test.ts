@@ -85,6 +85,17 @@ describe('classifyRun', () => {
     expect(classifyRun(failed, [{ name: 'gates-playtest', conclusion: 'timed_out' }, { name: 'm', conclusion: 'cancelled' }], NOW).kind).toBe('healthy');
   });
 
+  it('sees a lost runner in a visual scene shard through the visual aggregate it fails', () => {
+    const failed: WatchRun = { ...cancelledRun, conclusion: 'failure' };
+    const jobs: WatchJob[] = [
+      { name: 'visual-scenes (1)', conclusion: 'success' },
+      { name: 'visual-scenes (2)', conclusion: 'cancelled' },
+      { name: 'visual', conclusion: 'failure' },
+      { name: 'gates', conclusion: 'success' },
+    ];
+    expect(classifyRun(failed, jobs, NOW)).toEqual({ kind: 'runner-cancelled', detail: 'no job failed, but 1 was cancelled: "visual-scenes (2)"' });
+  });
+
   it('sees a lost runner in a gates slice through the aggregate failure it causes (PR 1767)', () => {
     const failed: WatchRun = { ...cancelledRun, conclusion: 'failure' };
     const jobs: WatchJob[] = [
@@ -101,8 +112,8 @@ describe('classifyRun', () => {
     const { readFileSync } = await import('node:fs');
     const { AGGREGATE_JOBS } = await import('../../factory/ci-watch.mjs');
     const yml = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-    const aggregates = [...yml.matchAll(/\n {2}([a-z][a-z0-9-]*):\n(?:(?! {2}[a-z]).*\n)*? {4}if: always\(\)\n(?:(?! {2}[a-z]).*\n)*? {8}run: node tools\/ci\/gates-aggregate\.mjs check/g)].map((m) => m[1]);
-    expect(aggregates).toEqual(['gates']);
+    const aggregates = [...yml.matchAll(/\n {2}([a-z][a-z0-9-]*):\n(?:(?! {2}[a-z]).*\n)*? {4}if: always\(\)\n(?:(?! {2}[a-z]).*\n)*? {8}run: node tools\/ci\/[a-z]+-aggregate\.mjs check/g)].map((m) => m[1]);
+    expect(aggregates).toEqual(['gates', 'visual']);
     expect(AGGREGATE_JOBS).toEqual(aggregates);
   });
 
