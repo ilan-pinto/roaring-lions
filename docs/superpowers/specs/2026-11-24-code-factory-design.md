@@ -30,7 +30,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | Q | Topic | Ruling | Fable's advice |
 |---|---|---|---|
 | 1 | Merge train (S7) | **Declared stacks only (`train:<name>`), at most 4 PRs, as a trial; review after three trains.** Each train runs CI through a draft PR. No grouping of unrelated PRs | same |
-| 2 | Event-driven steward (S6) | **Yes, fail-closed.** It auto-merges on green + APPROVE unless the title, a label or a path matches the exclusion list: `HOLD FOR LEAD` (title or label), bless bot PRs, `data/arena/results.json`, the promotion PR, `.github/workflows/**` | same |
+| 2 | Event-driven steward (S6) | **Yes, fail-closed.** It merges on green + APPROVE (the gatekeeper merges directly; auto-merge is off, see "Step 2: merge on green" below) unless the title, a label or a path matches the exclusion list: `HOLD FOR LEAD` (title or label), bless bot PRs, `data/arena/results.json`, the promotion PR, `.github/workflows/**` | same |
 | 3 | Default on deadline (S3) | **Docs and UI copy and layout only, after at least 48 h.** Every defaulted item is listed on the promotion PR for veto | same |
 | 4 | Queue on GitHub (S0) | **Yes: labels are the queue.** `cloud-queue.md` is retired; the PM ledger stays local for rulings and preferences | same |
 | 5 | Pacing (S0) | **Opus stops at 5 points ahead of pace; all new tasks stop at 90% of the week.** The source is Q17 | same |
@@ -126,7 +126,7 @@ fork, a bot author, a HOLD FOR LEAD, NEXT RELEASE or PARKED title, a blocking la
 than 3000 files, or a change under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs` or
 `data/arena/results.json`. **Any change under `packages/sim/` is excluded unless the PR also carries `sim-guard:approved`**
 (sim-guard reviewed it: invariants, determinism, golden hash). New commits, a draft conversion, an unlabel or a newly
-applicable exclusion switch off any auto-merge that had been armed (new commits and a draft also remove the label).
+applicable exclusion stops the merge (new commits and a draft also remove the label); auto-merge is never armed (see the ruling below).
 
 The approval and the sim-guard label count only when applied by someone in the `FACTORY_APPROVERS` repository variable
 (comma-separated logins; it fails closed when empty, so nobody may approve until it is set). While agents act as the lead,
