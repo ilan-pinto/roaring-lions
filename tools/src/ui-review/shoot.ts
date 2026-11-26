@@ -124,7 +124,7 @@ import { assertOutcomeStillPresent, OutcomeMomentDismissedError } from './outcom
 import { claimPort } from './port';
 import { musicOffInitScript } from './music-off';
 import { bootBattlefield, makeSkipState } from './boot-battlefield';
-import { waitForOutcome } from './outcome-wait';
+import { defeatSkipLabel, reportIsUp, waitForOutcome } from './outcome-wait';
 import { DEV_SERVER_LOG, parseDiagFlag, startDiag, type Diag } from './shots-diag';
 import { carriesLocaleQuery, overflowReport, planLocales, withLocaleQuery, type LocalePass } from './shot-locales';
 import { LOCALES } from '../../../packages/app/src/i18n/locales';
@@ -209,7 +209,8 @@ interface LionsWindow extends Window {
   __lions?: {
     sim: {
       queueCommand(c: unknown): void;
-      tick: number;
+      /** The sim's tick counter. (`tick()` is the method that advances it.) */
+      tickCount: number;
       debugKill(id: number): void;
       /** Q16.16 amount; the sim's own test/sandbox hook (GH-262's 28-pinned). */
       debugSuppress(id: number, amount: number): void;
@@ -1182,8 +1183,10 @@ try {
     // 20 s of headroom; this wait is on the live mission page for the same reason. At 15 s it ended the walk
     // after all 34 earlier captures in two of five CI runs (PR 1831 attempt 1, PR 1815 attempt 2).
     // GH-1830: a missing defeat moment is a skipped state with the page's own reading in the --diag trace, not a thrown timeout that ends the walk.
-    const defeatSeen = await waitForOutcome(page, '.rl-outcome[data-outcome="defeat"]', '25-outcome-defeat and 17-debrief', 20000, skipState);
-    if (defeatSeen) {
+    // The moment holds 2.6 s and a stalled page can look after it has gone: CI's reading was no `.rl-outcome`, `.rl-aar` up, `runtime.result`
+    // defeat. Then only 25-outcome-defeat is lost (`defeatSkipLabel`), and the debrief it hands over to is taken below.
+    const defeatWait = await waitForOutcome(page, '.rl-outcome[data-outcome="defeat"]', defeatSkipLabel, 20000, skipState);
+    if (defeatWait.seen) {
       // Fix round 2: `page.screenshot()` ALONE was measured taking 4.7-6.9s
       // here -- longer than the moment's fixed 2600ms hold
       // (`OUTCOME_HOLD_MS`) -- because the live mission scene keeps rendering
@@ -1240,7 +1243,9 @@ try {
       // `17-debrief` are one screen now. The name `17-debrief` is kept for the
       // shot-to-shot comparisons the audit reads; `16-end-defeat` is gone.
       // 20 s, not 15 (GH-1830): the sibling of the defeat wait above, on the same live mission page under SwiftShader.
-      if (await waitForOutcome(page, '.rl-aar', '17-debrief', 20000, skipState)) await shot(page, dir, '17-debrief');
+      if ((await waitForOutcome(page, '.rl-aar', '17-debrief', 20000, skipState)).seen) await shot(page, dir, '17-debrief');
+    } else if (reportIsUp(defeatWait.state)) {
+      await shot(page, dir, '17-debrief');
     }
 
     await ctx.close();

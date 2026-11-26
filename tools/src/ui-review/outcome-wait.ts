@@ -12,7 +12,7 @@ export interface OutcomeState {
   moments: string[];
   /** Is the after-action report (`.rl-aar`) in the document? */
   aar: boolean;
-  /** `__lions.sim.tick`, or null when `__lions` is gone. */
+  /** `__lions.sim.tickCount` (the sim's counter; its `tick` is a method), or null when `__lions` is gone. */
   tick: number | null;
   /** `__lions.runtime.result` ('ongoing' | 'victory' | 'defeat'), or null when it cannot be read. */
   result: string | null;
@@ -28,8 +28,8 @@ export interface OutcomePage {
  * `__name` call in its text, and the page has no `__name`) and reads nothing from this module.
  */
 export const readOutcomeState = (): OutcomeState => {
-  const w = window as unknown as { __lions?: { sim?: { tick?: unknown }; runtime?: { result?: unknown } } };
-  const tick = w.__lions?.sim?.tick;
+  const w = window as unknown as { __lions?: { sim?: { tickCount?: unknown }; runtime?: { result?: unknown } } };
+  const tick = w.__lions?.sim?.tickCount;
   const result = w.__lions?.runtime?.result;
   return {
     moments: Array.from(document.querySelectorAll('.rl-outcome')).map((e) => e.getAttribute('data-outcome') ?? ''),
@@ -46,25 +46,35 @@ export function describeOutcomeState(s: OutcomeState | null): string {
   return `${moments}; .rl-aar ${s.aar ? 'present' : 'absent'}; sim tick ${s.tick === null ? 'unreadable' : s.tick}; runtime.result ${s.result === null ? 'unreadable' : s.result}`;
 }
 
+/** What a wait found: it saw the element, or it did not and this is the page as it then stood (null when the page could not be read). */
+export type OutcomeWait = { seen: true } | { seen: false; state: OutcomeState | null };
+
+/** Was the after-action report already up when a wait for the outcome moment gave up? The moment holds for 2.6 s and is gone by the time a slow page is asked. */
+export const reportIsUp = (s: OutcomeState | null): boolean => s !== null && s.aar;
+
+/** The label of a skipped defeat wait: only the defeat capture is lost when the report is up, because the debrief can still be taken. */
+export const defeatSkipLabel = (s: OutcomeState | null): string => (reportIsUp(s) ? '25-outcome-defeat' : '25-outcome-defeat and 17-debrief');
+
 const oneLine = (err: unknown): string => String(err instanceof Error ? err.message : err).split('\n')[0].slice(0, 160);
 
 /**
- * Wait up to `timeoutMs` for `selector`. True when it appeared. False, after one `onSkip(label, reason)`, when it did not; the reason names
- * the wait and carries the page state at that moment. Never throws for a missing element.
+ * Wait up to `timeoutMs` for `selector`. `{ seen: true }` when it appeared. `{ seen: false, state }`, after one `onSkip(label, reason)`, when it
+ * did not; the reason names the wait and carries the page state at that moment, and the caller gets the same state back to act on. `label` may
+ * be a function of that state, for a skip whose scope depends on what the page showed. Never throws for a missing element.
  */
 export async function waitForOutcome(
   page: OutcomePage,
   selector: string,
-  label: string,
+  label: string | ((state: OutcomeState | null) => string),
   timeoutMs: number,
   onSkip: (label: string, reason: string) => void
-): Promise<boolean> {
+): Promise<OutcomeWait> {
   try {
     await page.waitForSelector(selector, { timeout: timeoutMs });
-    return true;
+    return { seen: true };
   } catch (err) {
     const state = await page.evaluate(readOutcomeState).catch(() => null);
-    onSkip(label, `${selector} not visible within ${timeoutMs / 1000} s (${oneLine(err)}); the page then showed: ${describeOutcomeState(state)}`);
-    return false;
+    onSkip(typeof label === 'function' ? label(state) : label, `${selector} not visible within ${timeoutMs / 1000} s (${oneLine(err)}); the page then showed: ${describeOutcomeState(state)}`);
+    return { seen: false, state };
   }
 }
