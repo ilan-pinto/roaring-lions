@@ -723,7 +723,7 @@ jobs:
     # checkout flake here would otherwise block every PR. tools/src/ci/report-only-steps.test.ts pins it.
     runs-on: ubuntu-latest
     # ui:shots 19 + the locale pass + index and uploads ~1 + setup ~1.5: ~22; at 93/63 ~31; floor 39. 75, not 60, so the step
-    # timeouts (Playwright 10 + warm-up 8 + 25 + 25 + index 5 = 73) still fit inside the job's own.
+    # timeouts (Playwright 10 + 25 + 25 + index 5 + diagnosis summary 3 = 68) still fit inside the job's own.
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -769,15 +769,6 @@ jobs:
             sleep 30
           done
           exit 1
-      # Since the visual split this job runs alone on a fresh runner, and `ui:shots` timed out on its first battlefield page in 2 of 3
-      # runs (34 captures, then 12, then 14; PR 1771). The old one-job layout loaded battlefield pages in golden-baseline and ui:routes
-      # first. This loads one battlefield page with its own dev server on :5181 (logged), then stops it, so Vite's on-disk dependency
-      # cache (node_modules/.vite) is warm when `ui:shots` starts its own server on :5176. It also reports whether Vite optimised or
-      # reloaded, so the cause is read from the log rather than guessed. REPORT-ONLY, like every step here.
-      - name: Warm the battlefield's dependency cache (report-only)
-        continue-on-error: true
-        timeout-minutes: 8
-        run: pnpm --filter @lions/tools exec tsx src/ui-review/warm-battlefield.ts --port=5181 --log=${{ github.workspace }}/dev-server-warm.log
       # GH-1409: every shell screen at 1400x900, as a build artifact, so the pictures a reviewer reads are from THIS commit and not from
       # October. ONE resolution on CI: measured on SwiftShader, a single resolution's walk takes about 15 minutes (13:27 to 13:42 on the
       # first run that got through the menu), so the tool's three resolutions would need about 45 and could not fit `timeout-minutes: 25`.
@@ -789,7 +780,17 @@ jobs:
         if: ${{ success() || failure() }}
         continue-on-error: true
         timeout-minutes: 25
-        run: pnpm ui:shots -- --port=5176 --res=1400x900 --out=ui-shots-output
+        run: pnpm ui:shots -- --port=5176 --res=1400x900 --out=ui-shots-output --diag=${{ github.workspace }}/ui-shots-diag
+      # PR 1815: since the visual split the walk above stops at 12 or 14 of its 34 captures, because battlefield pages boot slower and
+      # slower as it goes (a warm Vite cache was tried first and changed nothing). `--diag` records, with a timestamp on each line, what
+      # could be accumulating: pages and contexts open, CPU per Chromium process type, JS heap per page, load average, free memory, the
+      # busiest processes, page crashes, console errors, each navigation and its load, and the dev server's own output
+      # (tools/src/ui-review/shots-diag.ts). This prints it into the run summary; the upload below keeps the raw files. REPORT-ONLY.
+      - name: Summarise the ui:shots diagnosis (report-only)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        run: pnpm --silent --filter @lions/tools exec tsx src/ui-review/shots-diag.ts --summary=${{ github.workspace }}/ui-shots-diag >> "$GITHUB_STEP_SUMMARY"
       # GH-1406/GH-1407, the lead's ruling D9 on PR 1474: the same walk once per shipped locale but en (`--lang=all`), with the overflow
       # probe reported per locale, into ui-shots-output/locales/<id>/ (uploaded with the captures below). REPORT-ONLY, like the step above.
       # With no locale shipped it prints one line and exits 0 before a port or a browser is touched (`shot-locales.ts`). Each locale is
@@ -832,13 +833,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
           compression-level: 0
-      - name: Upload the warm-up's dev server log (report-only)
+      - name: Upload the ui:shots diagnosis (report-only)
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: visual-shots-dev-server-log
-          path: dev-server-warm.log
+          name: ui-shots-diag
+          path: ui-shots-diag
           if-no-files-found: ignore
           retention-days: 3
 
