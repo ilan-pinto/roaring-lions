@@ -44,10 +44,12 @@ export const MAPS = ['milh_flats', 'rujm_sawda', 'milh_flats_l', 'wadi_tarfan_l'
 
 /** The owners the table names, by the census path they match. Order matters: the first match wins. */
 const OWNERS: readonly [string, RegExp][] = [
-  ['ground, whole-map build kept for splices', /^renderer\.terrainState\.ground/],
-  ['ground, chunk geometry in the scene', /^renderer\.terrainMesh/],
-  ['scatter, whole-map build kept for splices', /^renderer\.terrainState\.scatter/],
-  ['scatter, chunk geometry in the scene', /^renderer\.scatter(Layer|Mesh)/],
+  // The layers hold the build they were cut from (`ChunkedMeshLayer.source`, for a re-cut after a context restore): the SAME
+  // arrays as `terrainState`, counted once, under whichever path the walk reaches first.
+  ['ground, whole-map build kept for splices', /^renderer\.(terrainState\.ground|groundLayer\.source)/],
+  ['ground, chunk geometry in the scene', /^renderer\.(terrainMesh|groundLayer\.(meshes|container))/],
+  ['scatter, whole-map build kept for splices', /^renderer\.(terrainState\.scatter|scatterLayer\.source)/],
+  ['scatter, chunk geometry in the scene', /^renderer\.(scatterMesh|scatterLayer\.(meshes|container))/],
   ['control map (two RGBA8 layers)', /^renderer\.controlMap/],
   ['terrain state, the rest (surface, masks, decor placements)', /^renderer\.terrainState/],
 ];
