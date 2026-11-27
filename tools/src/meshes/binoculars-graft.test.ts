@@ -166,7 +166,12 @@ describe('proveUntouched', () => {
 });
 
 describe('the shipped at_team files', () => {
-  it('art/meshes: no metal; 276 vertices rigid on at_spot_spine (weight 1, no other influence), glasses then strap', async () => {
+  it('art/meshes: no metal; the glasses (68 tris) and the strap (24) rigid on at_spot_spine (weight 1, no other influence)', async () => {
+    // GH-1847: the shipped file is the importer's again (import_meshy_kdf_team.py builds the same glasses,
+    // `_chest_binoculars`), which joins them into `uniform` in its own order and shares vertices the graft did not
+    // (88 + 48 against 204 + 72). So each piece is found by what makes it one: every vertex on one pinned texel, on the
+    // spotter's spine, on his centre line (glTF z -0.34; the two deltoid blobs are the other pinned groups there, at
+    // either shoulder). The extents below were the graft's on 26 Nov and the importer's build reads the same.
     // mutation: `joints[i * 4] = spine` -> `spine + 2` in `graft`, run to the tree: red here (restored)
     const doc = await read('art/meshes/at_team.glb');
     const nodes = doc.getRoot().listNodes();
@@ -178,10 +183,33 @@ describe('the shipped at_team files', () => {
     const jt = prim.getAttribute('JOINTS_0')!.getArray()!;
     const wt = prim.getAttribute('WEIGHTS_0')!.getArray()!;
     const uv = prim.getAttribute('TEXCOORD_0')!.getArray()!;
+    const idx = prim.getIndices()!.getArray()!;
     const n = pos.length / 3;
-    const tail = Array.from({ length: 276 }, (_, i) => n - 276 + i);
+    const groups = new Map<string, number[]>();
+    for (let v = 0; v < n; v++) {
+      if (jt[v * 4] !== spine) continue;
+      const key = `${uv[v * 2]},${uv[v * 2 + 1]}`;
+      groups.set(key, [...(groups.get(key) ?? []), v]);
+    }
+    const centred = [...groups.values()]
+      .filter((vs) => vs.length >= 24)
+      .filter((vs) => {
+        const e = extent(new Float32Array(vs.flatMap((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]])));
+        return Math.abs((e.lo[2] + e.hi[2]) / 2 + 0.34) < 0.01;
+      });
+    expect(centred.length, 'two pinned pieces on the centre line').toBe(2);
+    const lowY = (vs: number[]): number => Math.min(...vs.map((v) => pos[v * 3 + 1]));
+    const [glasses, strap] = centred.sort((a, b) => lowY(a) - lowY(b));
+    const tris = (vs: number[]): number => {
+      const s = new Set(vs);
+      let k = 0;
+      for (let i = 0; i < idx.length; i += 3) if (s.has(idx[i]) && s.has(idx[i + 1]) && s.has(idx[i + 2])) k++;
+      return k;
+    };
+    expect(tris(glasses), 'glasses').toBe(68);
+    expect(tris(strap), 'strap').toBe(24);
+    const tail = [...glasses, ...strap];
     expect(tail.every((v) => jt[v * 4] === spine && wt[v * 4] === 1 && wt[v * 4 + 1] === 0 && wt[v * 4 + 2] === 0 && wt[v * 4 + 3] === 0)).toBe(true);
-    const glasses = tail.slice(0, 204), strap = tail.slice(204);
     const box = (vs: number[]) => extent(new Float32Array(vs.flatMap((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]])));
     const g = box(glasses);
     // Depth and height as built on 26 Nov 2026 (the graft's log): the pair leans 25 degrees and rests 5 mm off the

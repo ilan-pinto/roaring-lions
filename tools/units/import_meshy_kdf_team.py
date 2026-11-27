@@ -139,7 +139,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -173,8 +173,23 @@ ARM_ROOT_F = 0.105             # torso half-width at the armpit
 R_ARM_F = 0.05                 # an arm's reach from its own axis, incl. the hand
 BLOB_R = {"deltoid": kit.R_UPPERARM * 1.35, "elbow": kit.R_FOREARM * 1.25,
           "knee": kit.R_KNEE * 1.2, "hip": kit.R_THIGH * 1.1}
-ELBOW_FRAC = 0.42              # shoulder ring -> fingertips
+ELBOW_FRAC = 0.42              # shoulder ring -> fingertips: the fallback when the measured elbow is refused
 WRIST_FRAC = 0.82
+# GH-1847: the elbow MEASURED on each arm (`_arm_elbow`). Centroids of overlapping |y| windows (ELBOW_WINDOW wide,
+# every ELBOW_STEP) from the arm root to the hand, the hand's outer ELBOW_HAND_F * H left out; the path is split into two
+# straight lines where the summed squared residual is least, the split searched only in ELBOW_SEARCH of the
+# shoulder->tip length (an elbow is never at the shoulder or the hand: unconstrained, the deltoid's own turn won on
+# arm1), and the elbow is the window centroid at the split. A 2,000-tri remesh's windows are noisy, so the fit runs
+# from ELBOW_STARTS start offsets and the elbow is the per-axis MEDIAN. On at_team: arm0 0.34 L (bent 21 deg in the
+# A-pose, spread 5 mm), arm1 0.40 L (bent 22 deg, spread 61 mm: its bend is shallower). A median outside ELBOW_FRAC_OK
+# is refused for ELBOW_FRAC, logged.
+ELBOW_WINDOW = 0.02
+ELBOW_STEP = 0.005
+ELBOW_HAND_F = 0.045
+ELBOW_STARTS = tuple(0.002 * i for i in range(10))
+ELBOW_SEARCH = (0.25, 0.60)
+ELBOW_FRAC_OK = (0.30, 0.48)
+HINGE_MIN_BEND_DEG = 5.0       # under this A-pose bend the hinge front is +X (the hung arm's forward), not measured
 ARM_HANG_DEG = 10.0            # from vertical, outward, once hung
 REAR_THIGH_DEG = 25.0          # kneel: rear thigh back from vertical
 REAR_BOOT_FLEX_DEG = 80.0      # kneel: rear boot plantar-flexed behind the shin
@@ -291,6 +306,57 @@ def _arm_axis(co, height, side):
     tip = Vector(tipband.mean(axis=0))
     axis = (tip - shoulder).normalized()
     return shoulder, tip, axis, w_arm
+
+
+def _arm_elbow(co, height, side, shoulder, tip, axis):
+    """The arm's own elbow (see ELBOW_WINDOW). Returns (elbow, fraction of shoulder->tip along the axis, A-pose bend in
+    degrees, spread of the per-start elbows in m, measured?)."""
+    sgn = -1.0 if side == 0 else 1.0
+    y = co[:, 1] * sgn
+    above = co[:, 2] > 0.5 * height
+    ymax = float(y[above].max())
+    sh, ax = np.array(shoulder), np.array(axis)
+    length = (tip - shoulder).length
+
+    def line(Q):
+        c0 = Q.mean(axis=0)
+        _u, _s, vt = np.linalg.svd(Q - c0)
+        d = vt[0]
+        r = (Q - c0) - np.outer((Q - c0) @ d, d)
+        return float((r ** 2).sum())
+    picks = []
+    for off in ELBOW_STARTS:
+        P = []
+        for lo in np.arange(abs(shoulder.y) + off, ymax - ELBOW_HAND_F * height - ELBOW_WINDOW, ELBOW_STEP):
+            band = above & (y >= lo) & (y < lo + ELBOW_WINDOW)
+            if band.sum() >= 3:
+                P.append(co[band].mean(axis=0))
+        P = np.array(P)
+        if len(P) < 6:
+            continue
+        frac = ((P - sh) @ ax) / length
+        best = None
+        for k in range(2, len(P) - 2):
+            if not ELBOW_SEARCH[0] <= frac[k] <= ELBOW_SEARCH[1]:
+                continue
+            e = line(np.vstack([sh, P[:k + 1]])) + line(P[k:])
+            if best is None or e < best[0]:
+                best = (e, k)
+        if best is not None:
+            picks.append(P[best[1]])
+    if not picks:
+        log(f"arm{side}: no elbow split found: cutting at ELBOW_FRAC {ELBOW_FRAC}")
+        return shoulder + axis * (length * ELBOW_FRAC), ELBOW_FRAC, 0.0, 0.0, False
+    picks = np.array(picks)
+    elbow = Vector(np.median(picks, axis=0))
+    spread = float(np.ptp(picks, axis=0).max())
+    frac = (elbow - shoulder).dot(axis) / length
+    up, fore = (elbow - shoulder).normalized(), (tip - elbow).normalized()
+    bend = math.degrees(math.acos(max(-1.0, min(1.0, up.dot(fore)))))
+    if not ELBOW_FRAC_OK[0] <= frac <= ELBOW_FRAC_OK[1]:
+        log(f"arm{side}: measured elbow at {frac:.2f} L is outside {ELBOW_FRAC_OK}: refused, cutting at ELBOW_FRAC {ELBOW_FRAC}")
+        return shoulder + axis * (length * ELBOW_FRAC), ELBOW_FRAC, 0.0, spread, False
+    return elbow, frac, bend, spread, True
 
 
 def _keep_only(ob, keep_idx):
@@ -441,22 +507,46 @@ def cut_figure(src, height, prefix, mat):
         arm = parts.pop(f"arm{side}")
         shoulder, tip, axis, _w = axes[side]
         length = (tip - shoulder).length
-        elbow = shoulder + axis * (length * ELBOW_FRAC)
-        wrist = shoulder + axis * (length * WRIST_FRAC)
+        # GH-1847: cut at the arm's OWN elbow and straighten it there. Until then one rigid rotation hung both pieces,
+        # so the A-pose's 30-degree bend stayed inside them, the rest arm was bent in whatever direction the A-pose
+        # had it, and rig.py's clips (written for a straight rest arm) bent it further from there: the spotter's
+        # "backward elbow". Now the forearm piece is turned about the elbow onto the upper arm's line (a hinge turn,
+        # the normal of the bend plane: no twist between the two pieces), then one hang takes both to ARM_HANG_DEG.
+        elbow, frac, bend, spread, measured = _arm_elbow(co, H, side, shoulder, tip, axis)
+        wrist = tip - (tip - elbow).normalized() * (length * (1.0 - WRIST_FRAC))
         acent = _face_centroids(arm)
         along = (acent - np.array(shoulder)) @ np.array(axis)
-        upper_faces = {i for i, t in enumerate(along) if t < length * ELBOW_FRAC}
+        cut_at = (elbow - shoulder).dot(axis)
+        upper_faces = {i for i, t in enumerate(along) if t < cut_at}
         fore_faces = set(range(len(acent))) - upper_faces
         upper = _piece(arm, f"{prefix}_upperarm{side}", "uniform", upper_faces)
         fore = _piece(arm, f"{prefix}_forearm{side}", "uniform", fore_faces)
         bpy.data.objects.remove(arm, do_unlink=True)
         sgn = -1.0 if side == 0 else 1.0
         target = Vector((0.0, sgn * math.sin(math.radians(ARM_HANG_DEG)), -math.cos(math.radians(ARM_HANG_DEG))))
-        q = axis.rotation_difference(target)
+        upper_dir = (elbow - shoulder).normalized()
+        q_unbend = (wrist - elbow).normalized().rotation_difference(upper_dir)
+        unbend = Matrix.Translation(elbow) @ q_unbend.to_matrix().to_4x4() @ Matrix.Translation(-elbow)
+        q = upper_dir.rotation_difference(target)
         hang = Matrix.Translation(shoulder) @ q.to_matrix().to_4x4() @ Matrix.Translation(-shoulder)
         _transform(upper, hang)
-        _transform(fore, hang)
-        elbow_h, wrist_h = hang @ elbow, hang @ wrist
+        _transform(fore, hang @ unbend)
+        elbow_h, wrist_h = hang @ elbow, hang @ (unbend @ wrist)
+        # The elbow's hinge, from this arm's own A-pose bend: an elbow flexes toward the biceps, so the side the
+        # forearm was bent to IS the upper arm's front. Carried by the hang (and by any re-seat, `_two_bone`), it
+        # is written into the file (`rl_elbow_hinge`) for the hold's IK and the gate to read, never re-derived.
+        fore_dir = (wrist - elbow).normalized()
+        perp = fore_dir - upper_dir * fore_dir.dot(upper_dir)
+        if measured and perp.length > math.sin(math.radians(HINGE_MIN_BEND_DEG)):
+            front0, front_src = perp.normalized(), "the A-pose bend"
+        else:
+            front0 = (Vector((1.0, 0.0, 0.0)) - upper_dir * upper_dir.x).normalized()
+            front_src = "+X (no measured bend)"
+        front_h = q @ front0
+        log(f"{prefix}: arm{side} elbow {'measured' if measured else 'FALLBACK'} at {frac:.2f} L "
+            f"({tuple(round(c, 3) for c in elbow)}), upper {(elbow - shoulder).length:.3f} m, fore "
+            f"{(wrist - elbow).length:.3f} m to the wrist; {bend:.1f} deg A-pose bend straightened (spread {spread * 1000:.0f} mm "
+            f"over {len(ELBOW_STARTS)} starts)")
         parts[f"upperarm{side}"] = upper
         parts[f"forearm{side}"] = fore
         deltoid = kit.blob(f"{prefix}_deltoid{side}", tuple(shoulder), BLOB_R["deltoid"] * k, squash=(1.0, 1.0, 0.9))
@@ -465,7 +555,9 @@ def cut_figure(src, height, prefix, mat):
         _pin_uv(elbow_b, upper, mat)
         parts[f"deltoid{side}"] = deltoid
         parts[f"elbow{side}"] = elbow_b
-        joints["arm"][side] = {"shoulder": tuple(shoulder), "elbow": tuple(elbow_h), "wrist": tuple(wrist_h)}
+        joints["arm"][side] = {"shoulder": tuple(shoulder), "elbow": tuple(elbow_h), "wrist": tuple(wrist_h),
+                               "front": tuple(front_h)}
+        log(f"{prefix}: arm{side} hinge front from {front_src}: {tuple(round(c, 3) for c in front_h)} once hung")
         log(f"{prefix}: arm{side} A-pose {math.degrees(math.acos(abs(axis.z))):.1f} deg from vertical, "
             f"hung to {ARM_HANG_DEG}; shoulder z {shoulder.z:.3f} elbow z {elbow_h.z:.3f} wrist z {wrist_h.z:.3f}")
 
@@ -658,9 +750,14 @@ FIRE_POLE = (0.0, 0.5, -1.0)   # firing elbow: down and outboard
 SUPPORT_POLE = (0.4, -0.6, -1.0)  # support elbow: down, outboard, forward
 
 
-def _two_bone(S, E, W, T, pole):
+def _two_bone(S, E, W, T, pole, front=None):
     """Rigid transforms (upper, fore) taking the arm S-E-W so its wrist lands
-    on T (or as near as the arm reaches), elbow bent toward `pole`."""
+    on T (or as near as the arm reaches), elbow bent toward `pole`.
+
+    `front` (GH-1847): the upper arm's hinge front (`cut_figure`). The upper arm then ROLLS about its own line until
+    the front lies in the bend plane on the side the forearm flexes to, so the forearm's turn is a turn about the
+    elbow's own hinge; a shortest arc alone left the gunner's support elbow bending 50-65 degrees out of its plane.
+    Returns the front carried too (None without one)."""
     a, b = (E - S).length, (W - E).length
     d_full = (T - S).length
     d = min(max(d_full, abs(a - b) + 1e-4), a + b - 1e-4)
@@ -672,11 +769,24 @@ def _two_bone(S, E, W, T, pole):
     E2 = S + (u * cos_a + v * sin_a) * a
     W2 = S + u * d
     q1 = (E - S).rotation_difference(E2 - S)
+    front2 = None
+    if front is not None:
+        # The side the forearm flexes to, in the bend plane and square to the upper arm: defined even for a straight
+        # arm (the elbow sits toward the pole, so the forearm flexes away from it).
+        eu = (E2 - S).normalized()
+        want = (u * sin_a - v * cos_a).normalized()
+        have = q1 @ Vector(front)
+        have = have - eu * have.dot(eu)
+        if have.length > 1e-6:
+            have.normalize()
+            ang = math.atan2(eu.dot(have.cross(want)), have.dot(want))
+            q1 = Quaternion(eu, ang) @ q1
+        front2 = q1 @ Vector(front)
     m_upper = Matrix.Translation(S) @ q1.to_matrix().to_4x4() @ Matrix.Translation(-S)
     W1 = m_upper @ W
     q2 = (W1 - E2).rotation_difference(W2 - E2)
     m_fore = Matrix.Translation(E2) @ q2.to_matrix().to_4x4() @ Matrix.Translation(-E2) @ m_upper
-    return m_upper, m_fore, E2, W2, d_full - d
+    return m_upper, m_fore, E2, W2, d_full - d, front2
 
 
 def _band_max(parts, names, axis, lo, hi, band_axis, pick):
@@ -736,7 +846,9 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
         S = Vector(a["shoulder"]) - Vector((0, 0, drop))
         E = Vector(a["elbow"]) - Vector((0, 0, drop))
         W = Vector(a["wrist"]) - Vector((0, 0, drop))
-        m_up, m_fore, E2, W2, short = _two_bone(S, E, W, target, pole)
+        m_up, m_fore, E2, W2, short, front2 = _two_bone(S, E, W, target, pole, a.get("front"))
+        if front2 is not None:
+            a["front"] = tuple(front2)
         _transform(parts[f"upperarm{side}"], m_up)
         _transform(parts[f"elbow{side}"], m_up)
         _transform(parts[f"forearm{side}"], m_fore)
@@ -883,12 +995,156 @@ def export_glb_textured(arm_obj, path):
 # and borrow the part's own dark texel so `weapon` stays one material.
 SPIKE_PART = {"at_team": "spike_launcher"}
 
+# GH-1847: the Spike's Meshy remesh (task 01a10c61) is on no machine and Meshy no longer holds it (GH-1706, a 0-credit
+# ledger row). The shipped GLB still carries it, exactly as `_spike_part` + `_seat_spike` left it: the 350-tri loose
+# component of the `weapon` primitive (beside the two 12-tri kit boxes, the grip and the handle) in the seated frame,
+# its u in the atlas's right half, its colour that half of the shipped atlas. `_recovered_spike` takes it back into the
+# normaliser's frame (rear face x 0, the bore on the X axis from the `spike_launcher` spec's bore band), which
+# `_seat_spike` only translates out of, so a re-import seats the same part where the shipped one was. The bipod cut,
+# the sliver drop, the mirror and the length are already in it. The pin is a REVISION, never the working file: a
+# re-import overwrites art/meshes/at_team.glb. The cost: the Spike's half of the atlas is re-encoded once more (it was
+# JPEG q85 at 1024 px; it is decoded from that, and `_prepare_texture` encodes it again).
+SPIKE_RECOVER = {"at_team": ("65526e65d8789b4bb7f6ee09552437ba36ded74f", "art/meshes/at_team.glb")}
+SPIKE_RECOVER_TRIS = 350
+SPIKE_BORE_BAND = (0.80, 0.95)   # import_meshy_crew_team.PART_SPECS["spike_launcher"]["bore_band"]
+
+
+def _glb_tables(data):
+    """(json, accessor reader, binary chunk offset) for a binary glTF's bytes."""
+    import json
+    import struct
+    n = struct.unpack("<I", data[12:16])[0]
+    j = json.loads(data[20:20 + n])
+    bin0 = 20 + n + 8
+
+    def acc(i):
+        a = j["accessors"][i]
+        bv = j["bufferViews"][a["bufferView"]]
+        comp = {5126: "<f4", 5123: "<u2", 5125: "<u4", 5121: "u1"}[a["componentType"]]
+        k = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[a["type"]]
+        size = np.dtype(comp).itemsize * k
+        stride = bv.get("byteStride") or size
+        base = bin0 + bv.get("byteOffset", 0) + a.get("byteOffset", 0)
+        if stride == size:
+            return np.frombuffer(data, dtype=comp, count=a["count"] * k, offset=base).reshape(-1, k).astype(np.float64)
+        return np.array([np.frombuffer(data, dtype=comp, count=k, offset=base + r * stride) for r in range(a["count"])],
+                        dtype=np.float64)
+    return j, acc, bin0
+
+
+def _recovered_spike(team_id, name):
+    """The Spike out of the shipped GLB at `SPIKE_RECOVER`'s revision, in the normaliser's frame. Returns (object,
+    image) as `crew._load_hand_part` + `crew._normalise_part` would."""
+    import subprocess
+    import tempfile
+    rev, rel = SPIKE_RECOVER[team_id]
+    data = subprocess.run(["git", "-C", REPO, "show", f"{rev}:{rel}"], check=True, capture_output=True).stdout
+    j, acc, bin0 = _glb_tables(data)
+    weapon = [m for m in j["meshes"] if m["name"] == "weapon"]
+    if len(weapon) != 1 or len(weapon[0]["primitives"]) != 1:
+        raise SystemExit(f"{team_id}: {rel}@{rev[:9]}: expected one one-primitive weapon mesh")
+    prim = weapon[0]["primitives"][0]
+    P = acc(prim["attributes"]["POSITION"])
+    UV = acc(prim["attributes"]["TEXCOORD_0"])
+    tri = acc(prim["indices"]).astype(np.int64).reshape(-1, 3)
+    # loose components, welded by position (an export splits vertices at UV and normal seams)
+    rep = {}
+    weld = np.array([rep.setdefault(tuple(np.round(p, 6)), i) for i, p in enumerate(P)])
+    root = list(range(len(P)))
+
+    def find(x):
+        while root[x] != x:
+            root[x] = root[root[x]]
+            x = root[x]
+        return x
+    for t in tri:
+        r0 = find(weld[t[0]])
+        for v in t[1:]:
+            root[find(weld[v])] = r0
+    comp = np.array([find(weld[t[0]]) for t in tri])
+    sizes = {c: int((comp == c).sum()) for c in np.unique(comp)}
+    spike = [c for c, n in sizes.items() if n == SPIKE_RECOVER_TRIS]
+    if len(spike) != 1 or sorted(sizes.values()) != [12, 12, SPIKE_RECOVER_TRIS]:
+        raise SystemExit(f"{team_id}: {rel}@{rev[:9]}: weapon components {sorted(sizes.values())}, expected the Spike "
+                         f"({SPIKE_RECOVER_TRIS}) and the two kit boxes (12, 12)")
+    faces = tri[comp == spike[0]]
+    used = np.unique(faces)
+    remap = {int(v): i for i, v in enumerate(used)}
+    # glTF (x, y up, z) -> Blender (x, -z, y); v flips
+    co = np.stack([P[used, 0], -P[used, 2], P[used, 1]], axis=1)
+    uv = np.stack([(UV[used, 0] - 0.5) * 2.0, 1.0 - UV[used, 1]], axis=1)
+    if uv[:, 0].min() < -1e-6 or uv[:, 0].max() >= 1.0:
+        raise SystemExit(f"{team_id}: recovered Spike u {uv[:, 0].min():.4f}..{uv[:, 0].max():.4f} is not the atlas's right half")
+    L = float(np.ptp(co[:, 0]))
+    co[:, 0] -= co[:, 0].min()
+    b0, b1 = SPIKE_BORE_BAND
+    band = co[(co[:, 0] > b0 * L) & (co[:, 0] < b1 * L)]
+    co[:, 1] -= (band[:, 1].min() + band[:, 1].max()) / 2.0
+    co[:, 2] -= (band[:, 2].min() + band[:, 2].max()) / 2.0
+
+    me = bpy.data.meshes.new(f"part_{name}")
+    me.from_pydata([tuple(c) for c in co], [], [tuple(remap[int(v)] for v in f) for f in faces])
+    me.update()
+    layer = me.uv_layers.new(name="UVMap")
+    loop_uv = np.array([uv[me.loops[k].vertex_index] for k in range(len(me.loops))], dtype=np.float32)
+    layer.data.foreach_set("uv", loop_uv.ravel())
+    me.shade_smooth()
+    ob = bpy.data.objects.new(f"part_{name}", me)
+    bpy.context.scene.collection.objects.link(ob)
+
+    # the atlas's right half: the Spike's own bake as the importer composed it
+    tex = j["materials"][prim["material"]]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+    im_def = j["images"][j["textures"][tex]["source"]]
+    bv = j["bufferViews"][im_def["bufferView"]]
+    start = bin0 + bv.get("byteOffset", 0)
+    tmp = os.path.join(tempfile.mkdtemp(prefix="spike-recover-"), "atlas.jpg")
+    with open(tmp, "wb") as fh:
+        fh.write(data[start:start + bv["byteLength"]])
+    atlas = bpy.data.images.load(tmp)
+    w, h = atlas.size
+    if (w, h) != (2 * TEXTURE_PX, TEXTURE_PX):
+        raise SystemExit(f"{team_id}: shipped atlas {w}x{h}, expected {2 * TEXTURE_PX}x{TEXTURE_PX}")
+    ch = atlas.channels
+    px = np.array(atlas.pixels[:], dtype=np.float32).reshape(h, w, ch)[:, w // 2:, :]
+    crop = bpy.data.images.new("spike_recover_crop", w // 2, h, alpha=(ch == 4))
+    crop.pixels = np.ascontiguousarray(px).ravel().tolist()
+    # Saved to a lossless PNG and loaded back as a FILE image: `_spike_part` resamples through `Image.copy()`, and a
+    # copy of a GENERATED image is regenerated from its generator, black (the first build shipped a black Spike).
+    half = os.path.join(os.path.dirname(tmp), "spike_half.png")
+    crop.filepath_raw = half
+    crop.file_format = "PNG"
+    crop.save()
+    bpy.data.images.remove(crop)
+    bpy.data.images.remove(atlas)
+    img = bpy.data.images.load(half)
+    img.name = f"part_color_{name}"
+    got = np.array(img.pixels[:], dtype=np.float32).reshape(h, w // 2, -1)[..., :3]
+    if float(np.abs(got - px[..., :3]).max()) > 1.0 / 255.0 + 1e-6:
+        raise SystemExit(f"{team_id}: the recovered Spike colour did not survive its PNG round trip")
+    log(f"{team_id}: {name}: RECOVERED from {rel}@{rev[:9]} (the Meshy remesh is lost): {len(faces)} tris, "
+        f"{len(used)} verts, length {L:.4f} m, bore band {b0}-{b1}; x {co[:, 0].min():+.3f}..{co[:, 0].max():+.3f} "
+        f"y {co[:, 1].min():+.3f}..{co[:, 1].max():+.3f} z {co[:, 2].min():+.3f}..{co[:, 2].max():+.3f}; "
+        f"colour {w // 2}x{h} from the atlas's right half")
+    return ob, img
+
+
+def _spike_source_present(name):
+    import import_meshy_crew_team as crew
+    try:
+        crew._part_source(name)
+    except SystemExit:
+        return False
+    return True
+
 
 def _spike_part(team_id, src, mat):
     import import_meshy_crew_team as crew
     name = SPIKE_PART[team_id]
-    part, img = crew._load_hand_part(team_id, name)
-    crew._normalise_part(team_id, name, part)
+    if _spike_source_present(name):
+        part, img = crew._load_hand_part(team_id, name)
+        crew._normalise_part(team_id, name, part)
+    else:
+        part, img = _recovered_spike(team_id, name)
     fig_img = next(n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"
                    and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links))
     W, H = 2 * TEXTURE_PX, TEXTURE_PX
@@ -957,9 +1213,9 @@ def _seat_spike(part, seat, fx, fy, mat):
 # a helmet texel (the darker end of its olive, see `_helmet_uv`), the strap the median dark plate-carrier texel, so
 # everything joins the textured `uniform` primitive and the file ships no untextured mesh.
 #
-# The SHIPPED file was not built here: the Spike's Meshy remesh this importer needs is lost (Meshy no longer holds
-# task 01a10c61), so tools/src/meshes/binoculars-graft.ts grafted the same glasses onto the shipped GLB. These are
-# the same numbers, so a re-import, if the source ever comes back, builds the same thing.
+# GH-1706 shipped them as a graft onto the old GLB (tools/src/meshes/binoculars-graft.ts) because the Spike's Meshy
+# remesh is lost; since GH-1847 this importer builds the file again (the Spike recovered from the shipped GLB,
+# `_recovered_spike`), and these same numbers give the same glasses to 0.2 mm.
 BINO_DROP = 0.30       # barrel centre below the eye, m
 BINO_R = 0.034         # barrel radius, m (8-sided)
 BINO_LEN = 0.16        # barrel length, m, along their axis: barrels hang down
@@ -1146,6 +1402,14 @@ def build_team(team_id):
         forced.update(f)
         infos[spec["prefix"]] = info
     bpy.data.objects.remove(src, do_unlink=True)
+    # GH-1847: each upper arm's hinge front in the bind pose, glTF axes (x, z, -y), read by the motion pass's hold
+    # (`motion/hold.ts`, `hingeFront`) and by the hinge gate.
+    bpy.context.scene["rl_elbow_hinge"] = {
+        f"{prefix}_upperarm_{name}": [round(f[0], 6), round(f[2], 6), round(-f[1], 6)]
+        for prefix, info in infos.items()
+        for side, name in ((0, "L"), (1, "R"))
+        for f in (info["joints"]["arm"][side]["front"],)
+    }
 
     # Crew weapons -- kit geometry, positions from teams.py / rig.py.
     if team_id == "at_team":

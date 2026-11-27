@@ -111,10 +111,18 @@ export const CARRY_ELEVATION_DEG: Record<WeaponKind, number> = {
  * what costs -- turning the muzzle 30 across and the tube 8 cm inboard brings
  * the handle to it: 0 samples inside, arms 146 (idle) / 135 (move), level
  * with the aim seat's own 150. Further forward, the hands leave the grips.
+ *
+ * GH-1847 re-searched it: the rebuilt figure's arms are straight at rest (each forearm turned onto its upper arm at
+ * the measured elbow), so the forearms are longer and no longer angled off the chest by the A-pose's baked bend, and
+ * at the old carry (0.34 forward, 30 across) mid-forearm went into the plate carrier: idle 166 arm vertices inside
+ * (forearm L 15, R 18, at 0.06-0.14 m from the elbow), over the 148 ceiling. A 27-point grid (forward 0.34/0.37/0.40,
+ * inboard 0.04/0.08/0.12, across 22/30/38) and a 27-point one round the winner (+-0.01, +-0.01, +-2): 0.37 forward
+ * and 22 across, inboard unchanged, reads idle 144 / move 127 / fire 99 / moveFire 77, no tube sample inside, grip
+ * gaps 0; its neighbours read idle 143-158 (the count is noisy by about 5, and no point had a wide margin).
  */
-export const SPIKE_CARRY_REAR: readonly [number, number] = [0.34, 0.06];
+export const SPIKE_CARRY_REAR: readonly [number, number] = [0.37, 0.06];
 export const SPIKE_CARRY_IN = 0.08;
-export const SPIKE_CARRY_YAW_IN = 30;
+export const SPIKE_CARRY_YAW_IN = 22;
 /** Torso: forward lean and blade (shooting shoulder back), degrees. */
 export const AIM_TORSO: Record<WeaponKind, { lean: number; blade: number }> = {
   rifle: { lean: 12, blade: 20 },
@@ -211,6 +219,19 @@ export interface HoldFigure {
    * against the 20 % floor, the lead's ruling of 13 Nov 2026: "move the support-hand target up into the handguard").
    */
   readonly supportInset?: number;
+  /**
+   * GH-1847, a Spike only: each arm's elbow hinge, as the importer measured it from the arm's own bend and wrote it
+   * (`extras.rl_elbow_hinge`, the upper arm's front in the bind pose, world axes). With it the arms are solved in the
+   * hinge form (`twoBoneIK`) with the upper arm ROLLED so the forearm turns about the elbow's own hinge; without it the
+   * shortest arcs left the gunner's support elbow bending 50-65 degrees out of its plane in every clip.
+   */
+  readonly hingeFront?: { readonly shoot: V3; readonly support: V3 };
+}
+
+/** The importer's elbow hinges (`rl_elbow_hinge`, GH-1847): upper-arm joint name -> its bind-pose front. */
+export function rlElbowHinge(rig: Rig): Readonly<Record<string, V3>> | undefined {
+  const ex = (rig.doc.getRoot().listScenes()[0].getExtras() ?? {}) as { rl_elbow_hinge?: Record<string, V3> };
+  return ex.rl_elbow_hinge;
 }
 
 /** +1 when the weapon is held on the anatomical right (+Z), -1 on the left. */
@@ -303,7 +324,15 @@ export function describeHold(rig: Rig, verts: RestVertex[], prefix: string, kind
     eyeJoint: head,
     shootSide,
     ...(kind === 'spike' ? { restGrips: { shoot: handShoot, support: handSupport } } : {}),
+    ...(kind === 'spike' ? hingeFrontOf(rig, prefix, shootSide, support) : {}),
   };
+}
+
+function hingeFrontOf(rig: Rig, prefix: string, shootSide: 'L' | 'R', support: 'L' | 'R'): { hingeFront?: HoldFigure['hingeFront'] } {
+  const table = rlElbowHinge(rig);
+  const shoot = table?.[`${prefix}_upperarm_${shootSide}`];
+  const supp = table?.[`${prefix}_upperarm_${support}`];
+  return shoot && supp ? { hingeFront: { shoot: norm(shoot), support: norm(supp) } } : {};
 }
 
 /** The weapon bone's rest world frame: at the butt, axis-aligned. */
@@ -355,7 +384,9 @@ export function rotateWorld(rig: Rig, pose: Pose, node: Node, q: Q): void {
  */
 /** Which way each upper arm's elbow was last seen bending about its hinge (see `twoBoneIK`'s hinge form). */
 const BEND_SIGN = new WeakMap<Node, number>();
-export function twoBoneIK(rig: Rig, pose: Pose, upper: Node, fore: Node, handRest: V3, target: V3, pole: V3, hinge = false): number {
+export function twoBoneIK(
+  rig: Rig, pose: Pose, upper: Node, fore: Node, handRest: V3, target: V3, pole: V3, hinge = false, front?: V3
+): number {
   if (hinge) {
     // The arm is solved from its REST relation to the torso, not from whatever the clip had it doing: the shortest arc from
     // an incoming pose is discontinuous where that pose points nearly opposite the answer (a drop's half-way pose does,
@@ -375,6 +406,21 @@ export function twoBoneIK(rig: Rig, pose: Pose, upper: Node, fore: Node, handRes
   const pp = norm(sub(pole, scale(dn, dot(pole, dn))));
   const E2 = add(add(S, scale(dn, a * cosA)), scale(pp, a * Math.sqrt(Math.max(0, 1 - cosA * cosA))));
   rotateWorld(rig, pose, upper, qfromTo(sub(E, S), sub(E2, S)));
+  if (hinge && front) {
+    // GH-1847: roll the upper arm about its own line until its hinge front (the bind-pose `front`, carried by the upper
+    // arm's turn from the bind) lies in the bend plane on the side the forearm flexes to. That side is square to the
+    // upper arm and defined even for a straight arm: the elbow sits toward the pole, so the forearm flexes away from it.
+    const eu = norm(sub(E2, S));
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    const want = norm(sub(scale(dn, sinA), scale(pp, cosA)));
+    const rel = qmul(rig.worldOf(upper, pose).r, qconj(rig.restWorld.get(upper)!.r));
+    const fNow = qrot(rel, front);
+    const have = sub(fNow, scale(eu, dot(fNow, eu)));
+    if (len(have) > 1e-6) {
+      const h = norm(have);
+      rotateWorld(rig, pose, upper, qaxis(eu, Math.atan2(dot(cross(h, want), eu), dot(h, want))));
+    }
+  }
   const E3 = rig.worldOf(fore, pose).t;
   const H2 = carry(rig, (n) => rig.worldOf(n, pose), fore, handRest);
   const aDir = norm(sub(H2, E3));
@@ -648,7 +694,9 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
     rig.node(`${p}_forearm_${h.shootSide}`),
     h.handShoot,
     trigger,
-    [-0.2, -1, 0.7 * side]
+    [-0.2, -1, 0.7 * side],
+    h.hingeFront !== undefined,
+    h.hingeFront?.shoot
   );
   // The support hand slides back along the handguard until it reaches: a
   // short-armed figure holds nearer the magazine well, which is a real grip
@@ -662,7 +710,9 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
       rig.node(`${p}_forearm_${sup}`),
       h.handSupport,
       carried(h.restGrips.support),
-      [0.1, -1, -0.35 * side]
+      [0.1, -1, -0.35 * side],
+      h.hingeFront !== undefined,
+      h.hingeFront?.support
     );
   }
   for (let frac = g.support[0]; !h.restGrips && frac >= SUPPORT_MIN_FRAC[h.kind] - 1e-9; frac -= 0.02) {
