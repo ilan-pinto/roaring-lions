@@ -165,13 +165,19 @@ So a collapse now cuts **one chunk a frame** (`ChunkedMeshLayer.update(source, d
 - **What is on screen, and for how long (the choice).** The chunk that holds the collapsed footprint (a tile whose own inputs
   changed: `changedTiles`, before the margin widened it) is cut on the frame the sim says the structure fell; the chunks that
   hold only the margin, or a second part of a footprint that straddles an edge, wait their turn and keep their OLD mesh
-  (already uploaded, never garbage), one chunk a frame. The most a chunk waits is `touched - 1` frames: three at a four-chunk
-  corner, about 50 ms at 60 fps. Exact on the first frame for every touched chunk is not possible inside a 15 ms budget with
+  (already uploaded, never garbage), one chunk a frame. What the player can see of old ground is a disc at the footprint
+  under the collapse shroud, and it lasts 2 frames (about 33 ms at 60 fps), not the 3 frames or about 50 ms an earlier draft of this note
+  said (a chunk that holds only margin can wait `touched - 1` frames, three at a four-chunk corner, but what it still shows is
+  the old ground a tile or two wide). Exact on the first frame for every touched chunk is not possible inside a 15 ms budget with
   four chunks to cut, and the chunk the player is looking at is the one with the rubble in it. A chunk that waits shows the old
   ground for those frames: a band a tile or two wide along the edge, or the second half of a footprint that straddles one.
 - **The queue.** A second collapse while chunks wait merges its chunks into the queue; every chunk is cut from the LATEST
-  source, so the final state is always a full build of the latest world. A photograph of the ground (the minimap) drains the
-  queue first. A restored graphics context cuts every chunk at once and forgets the queue (an old mesh whose arrays are gone
+  source, so the final state is always a full build of the latest world. A photograph of the ground (the minimap, 4 Hz) does NOT drain
+  the queue: it draws the meshes the scene has, waiting chunks included, and a cut invalidates the photo so the next capture shows
+  it. (An earlier version drained the queue first; RL Mac measured that as the worst frame of the tail, a corner collapse's
+  `captureGroundAlbedo` re-emitting every waiting chunk: 81 ms on milh_flats_l, 70 ms on rujm_sawda, against dev's 12.7 ms capture.)
+  One chunk per layer per frame holds across every path: a rebuild or a photograph's settle counts as the frame's cut
+  (`terrainChunkSpent`), and a node boot queues adoption for each cut chunk (`advanceTerrainChunks`). A restored graphics context cuts every chunk at once and forgets the queue (an old mesh whose arrays are gone
   cannot be uploaded again).
 - **The gate is unchanged in what it compares:** after the queue has drained, every chunk equals the same chunk of a full
   build, float for float (`chunk-build.test.ts`); the paced tests add that a frame cuts at most one chunk, that the first chunk

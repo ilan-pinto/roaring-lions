@@ -227,12 +227,17 @@ describe('the renderer asks for chunk sources on a chunked map and whole builds 
   it('rebuildTerrain passes `chunks` exactly when chunkGridFor says the ground is chunked', () => {
     const src = readFileSync(new URL('./ThreeRenderer.ts', import.meta.url), 'utf8');
     expect(src).toContain("chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'");
-    expect(src).toContain('const paced = { priority: build.changedTiles, perFrame: 1 };');
+    expect(src).toContain('const paced = { priority: build.changedTiles, perFrame: this.terrainChunkSpent ? 0 : 1 };');
     expect(src).toContain('this.groundLayer.update(build.state.groundSource, build.dirtyTiles, paced)');
     expect(src).toContain('this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles, paced)');
-    // a frame that did not rebuild cuts one waiting chunk, and a photograph waits for none
-    expect(src).toMatch(/\} else \{\s*\/\/ At most one chunk a frame[^\n]*\n\s*this\.advanceTerrainChunks\(\);/);
-    expect(src).toMatch(/private settleTerrainForPhoto\(\): void \{[\s\S]*?this\.drainTerrainChunks\(\)/);
+    // a frame that did not rebuild cuts one waiting chunk (exactly one: the literal `advance(1)`), the node boot adopts it, and a
+    // photograph does NOT drain the queue (it shows what the scene draws; a cut invalidates it)
+    expect(src).toMatch(/\} else if \(!this\.terrainChunkSpent\) \{\s*\/\/ At most one chunk a frame[^\n]*\n\s*this\.advanceTerrainChunks\(\);/);
+    const advance = src.slice(src.indexOf('private advanceTerrainChunks(): void {'), src.indexOf('Renderer.captureGroundAlbedoAsync'));
+    expect(advance).toContain('(this.groundLayer?.advance(1) ?? 0) + (this.scatterLayer?.advance(1) ?? 0)');
+    expect(advance).toContain('this.queueNodeAdoption(this.terrainMesh)');
+    const settle = src.slice(src.indexOf('private settleTerrainForPhoto(): void {'), src.indexOf('One waiting terrain chunk, ground and scatter together'));
+    expect(settle).not.toMatch(/advance\(|drain/);
     // and the layers' own grid for the ground is that same predicate
     const layer = readFileSync(new URL('./terrain/chunk-layer.ts', import.meta.url), 'utf8');
     expect(layer).toContain("chunkGridFor(w, h, 'ground')");
@@ -320,6 +325,70 @@ describe('a collapse is paced: one chunk a frame, the collapsed footprint first,
     while (ground.pendingCount > 0) ground.advance(1);
     const oracle = wholeBuilds(r.build(null, 'whole').state);
     expect(layerDiff(ground, oracle.ground, grid)).toBeNull();
+  }, 300_000);
+
+  it('a second collapse that OVERLAPS the waiting chunks queues each chunk once, and every chunk ends equal to a full build', () => {
+    const { r, structure, edge } = straddling();
+    const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;
+    let current = r.build(null, 'chunks');
+    const ground = layerOf(edge);
+    ground.update(current.state.groundSource, null);
+    const touchedOf = (s: number): number[] => {
+      const probe = rig('milh_flats_l');
+      const b = probe.build(null, 'chunks');
+      probe.sim.debugDestroyStructure(s);
+      return chunksTouching(grid, probe.build(b.state, 'chunks').dirtyTiles as Uint8Array);
+    };
+    const first = touchedOf(structure);
+    // a structure whose collapse touches at least one of the chunks the first leaves waiting (all but the one cut now)
+    let other = -1;
+    for (let s = 0; s < r.structureCount && other < 0; s++) if (s !== structure && touchedOf(s).filter((c) => first.includes(c)).length >= 1) other = s;
+    expect(other, 'a second structure whose chunks overlap the first one\'s').toBeGreaterThanOrEqual(0);
+    r.sim.debugDestroyStructure(structure);
+    current = r.build(current.state, 'chunks');
+    const before = first.map((c) => ground.meshAt(c));
+    ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 1 });
+    const waiting = new Set(first.filter((c, i) => ground.meshAt(c) === before[i]));
+    expect(waiting.size).toBe(first.length - 1);
+    r.sim.debugDestroyStructure(other);
+    current = r.build(current.state, 'chunks');
+    const second = chunksTouching(grid, current.dirtyTiles as Uint8Array);
+    ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 1 });
+    // each chunk queued ONCE: the union of the two sets, less the one cut now
+    const union = new Set([...waiting, ...second]);
+    expect(ground.pendingCount).toBe(union.size - 1);
+    expect([...waiting].filter((c) => second.includes(c)).length, 'the two really overlap').toBeGreaterThanOrEqual(1);
+    let frames = 0;
+    while (ground.pendingCount > 0) {
+      expect(ground.advance(1)).toBe(1);
+      frames++;
+    }
+    expect(frames).toBe(union.size - 1);
+    const oracle = wholeBuilds(r.build(null, 'whole').state);
+    expect(layerDiff(ground, oracle.ground, grid)).toBeNull();
+  }, 600_000);
+
+  it('advance(1) cuts exactly one chunk, advance(0) none, advance() the default of one, and advance with nothing waiting none', () => {
+    const { r, structure, edge } = straddling();
+    const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;
+    const first = r.build(null, 'chunks');
+    const ground = layerOf(edge);
+    expect(ground.advance(1), 'nothing built yet').toBe(0);
+    ground.update(first.state.groundSource, null);
+    expect(ground.advance(1), 'nothing waiting').toBe(0);
+    r.sim.debugDestroyStructure(structure);
+    const next = r.build(first.state, 'chunks');
+    const touched = chunksTouching(grid, next.dirtyTiles as Uint8Array);
+    ground.update(next.state.groundSource, next.dirtyTiles, { priority: next.changedTiles, perFrame: 1 });
+    let waiting = ground.pendingCount;
+    expect(waiting).toBe(touched.length - 1);
+    expect(ground.advance(0)).toBe(0);
+    expect(ground.pendingCount).toBe(waiting);
+    expect(ground.advance(1)).toBe(1);
+    expect(ground.pendingCount).toBe(waiting - 1);
+    waiting = ground.pendingCount;
+    expect(ground.advance()).toBe(1);
+    expect(ground.pendingCount).toBe(waiting - 1);
   }, 300_000);
 
   it('orderChunksByPriority: the chunks holding most priority tiles first, ties by index, the rest by index; no priority keeps the order', () => {

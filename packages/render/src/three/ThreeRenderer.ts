@@ -1566,6 +1566,9 @@ export class ThreeRenderer implements Renderer {
    *  or less, a group of chunk meshes above that. */
   private terrainMesh: THREE.Object3D | null = null;
   private unwatchContextRestore: () => void = () => {};
+  /** A terrain chunk was cut since the last frame's terrain step (by a rebuild a photograph forced, between frames): the next frame
+   *  cuts none, so the interval holds at most one chunk per layer whichever path asked (GH-1819, cut C). */
+  private terrainChunkSpent = false;
   private groundLayer: ChunkedMeshLayer | null = null;
   private scatterLayer: ChunkedMeshLayer | null = null;
   /** The grain -- flecks, blades, bushes, cover rubble, knolls, ridges,
@@ -4966,10 +4969,11 @@ export class ThreeRenderer implements Renderer {
       // building or a first build, both of which change the picture; a
       // photograph nobody invalidated would outlive its own subject.
       this.invalidateGroundPhoto();
-    } else {
-      // At most one chunk a frame, and not in a frame that already cut one (a rebuild).
+    } else if (!this.terrainChunkSpent) {
+      // At most one chunk a frame, and not in a frame that already cut one (a rebuild, or a photograph's, since the last frame).
       this.advanceTerrainChunks();
     }
+    this.terrainChunkSpent = false;
     // The valley kit's LOD1 twins below zoom 0.6 (terrain/backdrop.ts): by zoom band, never by distance.
     this.backdrop?.setZoom(this.camera.zoom);
     // GH-1167 S5: the grass field's LOD band (zoom alone, with hysteresis), its width floor's camera state and the layer flag.
@@ -5844,20 +5848,23 @@ export class ThreeRenderer implements Renderer {
       this.rebuildTerrain();
       this.terrainDirty = false;
       this.invalidateGroundPhoto();
+      // The rebuild may have cut a chunk between two frames: the next frame's budget is spent (`terrainChunkSpent`).
+      this.terrainChunkSpent = true;
     }
-    // A photograph is of the FINAL ground: the chunks a collapse left waiting are cut now, not a frame each.
-    if (this.drainTerrainChunks() > 0) this.invalidateGroundPhoto();
   }
 
-  /** One waiting terrain chunk, ground and scatter together; see `rebuildTerrain`. Called once a frame with no rebuild. */
+  /**
+   * One waiting terrain chunk, ground and scatter together; see `rebuildTerrain`. Called once a frame with no rebuild. A chunk cut
+   * here is a new mesh carrying the LEGACY ground material, exactly as one cut in `rebuildTerrain` is, so on a node boot it is queued
+   * for adoption (`flushNodeAdoption`, at the top of this frame's render): without it chunks 2 to N of a straddled collapse would
+   * draw the stock material until the next rebuild. A no-op on a legacy boot (`queueNodeAdoption` says so itself). The minimap's
+   * photograph does NOT drain the queue: it shows what the scene draws, and a cut invalidates it, so the next capture shows the cut.
+   */
   private advanceTerrainChunks(): void {
     const cut = (this.groundLayer?.advance(1) ?? 0) + (this.scatterLayer?.advance(1) ?? 0);
-    if (cut > 0) this.invalidateGroundPhoto();
-  }
-
-  /** Every waiting terrain chunk, at once; returns how many were cut. */
-  private drainTerrainChunks(): number {
-    return (this.groundLayer?.advance(Infinity) ?? 0) + (this.scatterLayer?.advance(Infinity) ?? 0);
+    if (cut === 0) return;
+    this.invalidateGroundPhoto();
+    if (this.terrainMesh !== null) this.queueNodeAdoption(this.terrainMesh);
   }
 
   /**
@@ -16651,7 +16658,7 @@ export class ThreeRenderer implements Renderer {
     // A collapse on a chunked map cuts ONE touched chunk now (the one holding the collapsed footprint) and the rest one a frame
     // (`advanceTerrainChunks`), so no frame pays for four chunks at a straddled corner (GH-1819, cut C; measured on Metal: about
     // 15 to 20 ms a chunk). The ground and the scatter take the same chunk in the same frame: their queues are identical.
-    const paced = { priority: build.changedTiles, perFrame: 1 };
+    const paced = { priority: build.changedTiles, perFrame: this.terrainChunkSpent ? 0 : 1 };
     this.groundLayer.update(build.state.groundSource, build.dirtyTiles, paced);
     this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles, paced);
     this.terrainMesh = this.groundLayer.root;

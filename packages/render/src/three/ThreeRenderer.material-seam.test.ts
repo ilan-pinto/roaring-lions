@@ -20,6 +20,7 @@ import type { RendererOptions, TerrainTones } from '../api';
 import type { MaterialKit, RenderBackend } from './backend/backend';
 import { censusUnported, type UnportedHook } from './backend/unported';
 import { ThreeRenderer } from './ThreeRenderer';
+import { ChunkedMeshLayer } from './terrain/chunk-layer';
 import { NULL_P3_SLOTS } from './node-material-adoption';
 
 vi.mock('three', async (importOriginal) => {
@@ -145,6 +146,7 @@ interface Private {
   groundMat: THREE.Material & { uniforms: Record<string, { value: unknown }> };
   nodeMaterialKit: MaterialKit | null;
   terrainMesh: THREE.Object3D | null;
+  groundLayer: { pendingCount: number; meshAt(c: number): THREE.Mesh | null } | null;
   decorGroup: THREE.Group | null;
   selectionRing: { mesh: THREE.Mesh; material: THREE.ShaderMaterial };
   teamRing: { mesh: THREE.Mesh; material: THREE.ShaderMaterial };
@@ -176,10 +178,10 @@ const meshes = (root: THREE.Object3D | null): THREE.Mesh[] =>
   root === null ? [] : (root as THREE.Mesh).isMesh ? [root as THREE.Mesh] : root.children.filter((c): c is THREE.Mesh => (c as THREE.Mesh).isMesh);
 
 /** A size x size map with a one-tile hut at (20, 20), scattered cover, and a stand-in decor set with foliage and trunks. */
-function build(size: number, gpu: RendererOptions['gpu']): { r: ThreeRenderer; priv: Private; sim: Sim } {
+function build(size: number, gpu: RendererOptions['gpu'], hutTiles?: number[]): { r: ThreeRenderer; priv: Private; sim: Sim } {
   const sim = new Sim({ seed: 1, width: size, height: size, capacity: 4 });
   const hut = sim.addStructureType({ id: 'hut', hp_per_tile: 80, height_px: 14, color: 'dust.1' });
-  sim.addStructure(hut, [20 * size + 20]);
+  sim.addStructure(hut, hutTiles ?? [20 * size + 20]);
   for (let y = 0; y < size; y += 3) for (let x = 0; x < size; x += 3) if (x !== 20 || y !== 20) sim.cover[y * size + x] = 1;
   const r = new ThreeRenderer(sim, makeOpts(gpu));
   const priv = r as unknown as Private;
@@ -365,6 +367,141 @@ describe('a ground photograph on a node boot keeps every overlay as it was', { t
     expect(o.smokeOutlinesHidden).toBe(true);
     r.setDebugLayerVisible('overlays', true);
     expect(o.selectionRingGroup.visible).toBe(true);
+    r.dispose();
+  });
+});
+
+describe('a node boot adopts the terrain chunks a collapse cuts one frame at a time (GH-1819, cut C)', { timeout: 30_000 }, () => {
+  // A hut on the corner where four 32-tile chunks meet, so its collapse touches four chunks: one is cut in the frame the
+  // structure falls (and adopted by `rebuildTerrain`), the other three one a frame by `advanceTerrainChunks`.
+  const CORNER = [31 * 80 + 31, 31 * 80 + 32, 32 * 80 + 31, 32 * 80 + 32];
+
+  it('every chunk is a twin once the queue has drained, the ones cut by a later frame included', async () => {
+    const kit = stubKit();
+    seam.kit = kit;
+    const { r, priv, sim } = build(80, 'webgl2', CORNER);
+    await r.init(HOST);
+    r.frame(1, 0);
+    const twinName = 'stub-twin-ground';
+    const all = (): THREE.Mesh[] => meshes(priv.terrainMesh);
+    expect(all().length).toBe(9);
+    for (const m of all()) expect((m.material as THREE.Material).name).toBe(twinName);
+    sim.debugDestroyStructure(0);
+    r.applyStructureDestroyed(0);
+    r.frame(1, 0);
+    const layer = priv.groundLayer as NonNullable<Private['groundLayer']>;
+    expect(layer.pendingCount, 'a corner collapse leaves chunks waiting after its own frame').toBeGreaterThanOrEqual(2);
+    let frames = 0;
+    while (layer.pendingCount > 0 && frames < 10) {
+      r.frame(1, 0);
+      frames++;
+      // after EACH frame, every chunk the scene draws carries the twin, never the stock ground material
+      for (const m of all()) {
+        expect(m.material, `frame ${frames}: a chunk cut this frame is still the legacy material`).not.toBe(priv.groundMat);
+        expect((m.material as THREE.Material).name).toBe(twinName);
+      }
+    }
+    expect(layer.pendingCount).toBe(0);
+    expect(frames).toBeGreaterThanOrEqual(2);
+    r.dispose();
+  });
+
+  it('a legacy boot is untouched: the chunks cut a frame at a time keep the legacy material and no factory is called', async () => {
+    const kit = stubKit();
+    seam.kit = kit;
+    const { r, priv, sim } = build(80, undefined, CORNER);
+    priv.nodeMaterialKit = kit;
+    await r.init(HOST);
+    r.frame(1, 0);
+    sim.debugDestroyStructure(0);
+    r.applyStructureDestroyed(0);
+    r.frame(1, 0);
+    const layer = priv.groundLayer as NonNullable<Private['groundLayer']>;
+    while (layer.pendingCount > 0) r.frame(1, 0);
+    for (const m of meshes(priv.terrainMesh)) expect(m.material).toBe(priv.groundMat);
+    expect(kit.calls).toEqual({ ground: 0, foliage: 0, ring: 0 });
+    r.dispose();
+  });
+});
+
+describe('no frame cuts more than one terrain chunk per layer, by any path (GH-1819, cut C)', { timeout: 60_000 }, () => {
+  // RL Mac measured, on Metal, the frame two after a corner collapse paying for several chunks at once. The cause was the
+  // minimap's ground photograph: `captureGroundAlbedo` settled the terrain by DRAINING the queue. These pin the frame: whatever
+  // else happens in it (a second collapse, a late rebuild from a decor or wreck landing, the minimap's photograph), the ground
+  // and the scatter each cut at most one chunk, and a photograph never cuts one.
+  const CORNER = [31 * 80 + 31, 31 * 80 + 32, 32 * 80 + 31, 32 * 80 + 32];
+
+  /** Runs `body`, counting the chunks each layer cut inside it. */
+  function counting(priv: Private, scatter: () => unknown, body: () => void): { ground: number; scatter: number } {
+    const proto = ChunkedMeshLayer.prototype as unknown as { cutChunk: (...a: unknown[]) => void };
+    const orig = proto.cutChunk;
+    const n = { ground: 0, scatter: 0 };
+    proto.cutChunk = function (this: unknown, ...a: unknown[]): void {
+      if (this === priv.groundLayer) n.ground++;
+      else if (this === scatter()) n.scatter++;
+      orig.apply(this, a);
+    };
+    try {
+      body();
+    } finally {
+      proto.cutChunk = orig;
+    }
+    return n;
+  }
+
+  type Wider = Private & { scatterLayer: unknown; terrainDirty: boolean };
+
+  async function corner(): Promise<{ r: ThreeRenderer; priv: Wider; sim: Sim }> {
+    seam.kit = stubKit();
+    const { r, priv, sim } = build(80, undefined, CORNER);
+    await r.init(HOST);
+    r.frame(1, 0);
+    return { r, priv: priv as Wider, sim };
+  }
+
+  it('a corner collapse: one chunk per layer on every frame, a forced late rebuild and a second collapse included', async () => {
+    const { r, priv, sim } = await corner();
+    const layer = priv.groundLayer as NonNullable<Private['groundLayer']>;
+    sim.debugDestroyStructure(0);
+    r.applyStructureDestroyed(0);
+    const seen: number[] = [];
+    for (let f = 0; f < 8; f++) {
+      if (f === 1) priv.terrainDirty = true; // a decor or wreck template landing: a rebuild with no tile changed
+      if (f === 2) r.applyStructureDestroyed(0); // the event arrives again
+      const n = counting(priv, () => priv.scatterLayer, () => r.frame(1, 0));
+      expect(n.ground, `frame ${f}: ground chunks cut`).toBeLessThanOrEqual(1);
+      expect(n.scatter, `frame ${f}: scatter chunks cut`).toBeLessThanOrEqual(1);
+      seen.push(n.ground);
+    }
+    expect(layer.pendingCount).toBe(0);
+    // the pin is not vacuous: the queue really took several frames, one chunk each
+    expect(seen.filter((c) => c === 1).length).toBeGreaterThanOrEqual(3);
+    r.dispose();
+  });
+
+  it('the minimap\'s photograph never drains the queue: a photograph and the frame after it cut at most one chunk per layer between them', async () => {
+    const { r, priv, sim } = await corner();
+    const layer = priv.groundLayer as NonNullable<Private['groundLayer']>;
+    sim.debugDestroyStructure(0);
+    r.applyStructureDestroyed(0);
+    let photographsThatSettled = 0;
+    for (let f = 0; f < 8; f++) {
+      const waiting = layer.pendingCount;
+      // the photograph BEFORE the frame (the minimap redraws between frames), then the frame
+      const between = counting(priv, () => priv.scatterLayer, () => {
+        // The fake WebGL renderer cannot draw the photograph itself (no render target); what is under test is what the photograph
+        // does to the terrain BEFORE it draws, which is settle it.
+        try { r.captureGroundAlbedo(64); } catch { /* the stand-in has no render target */ }
+        r.frame(1, 0);
+      });
+      expect(between.ground, `interval ${f}: ground chunks cut by a photograph and its frame`).toBeLessThanOrEqual(1);
+      expect(between.scatter, `interval ${f}: scatter chunks cut by a photograph and its frame`).toBeLessThanOrEqual(1);
+      expect(layer.pendingCount, `interval ${f}: the queue only shrinks, one at a time`).toBeGreaterThanOrEqual(waiting - 1);
+      if (f === 0) photographsThatSettled = between.ground;
+    }
+    // the first photograph came with a collapse still to build: it did the rebuild (one chunk), and the frame after it cut none
+    expect(photographsThatSettled).toBe(1);
+    expect(layer.pendingCount).toBe(0);
     r.dispose();
   });
 });
