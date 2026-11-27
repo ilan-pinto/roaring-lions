@@ -38,6 +38,8 @@
   "noGpu.title": "The game will be very slow",
   "noGpu.body": "Your browser is drawing without graphics acceleration, so the game will be very slow.",
   "noGpu.next": "To fix it, open your browser settings, turn on \"Use hardware acceleration\", then restart the browser. You can also carry on as it is.",
+  "noGpu.desktopBody": "Roaring Lions is drawing without graphics acceleration, so the game will be very slow.",
+  "noGpu.desktopNext": "To fix it, update your graphics driver and check your system's graphics settings so that Roaring Lions uses your graphics card, then restart the game. You can also carry on as it is.",
   "noGpu.keep": "Carry on anyway",
   "qualityHint.title": "The game is running slowly",
   "qualityHint.body": "Frames are coming slowly on this computer. The Low quality setting draws fewer effects and runs faster.",
@@ -45,6 +47,7 @@
   "qualityHint.accept": "Switch to Low quality",
   "qualityHint.keep": "Keep my setting",
   "softwareHint.text": "Your browser is drawing without a graphics card. The Low quality setting is the lightest the game has; it applies from the next mission.",
+  "softwareHint.desktopText": "Roaring Lions is drawing without a graphics card. The Low quality setting is the lightest the game has; it applies from the next mission.",
   "softwareHint.low": "Switch to Low",
   "softwareHint.dismiss": "Dismiss",
 
