@@ -31,10 +31,10 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        241,
-        252
+        252,
+        251
       ],
-      "glb_sha256": "771226eb4e5c0babf72335d47f14f5745a212d6e983c383d5780e4f657e78ea7"
+      "glb_sha256": "a9067ff7d53b1cf18f446e247d3ecdb7d7128f58324cf01320f49b27bd9a2824"
     },
     "attack_drone": {
       "file": "attack_drone.jpg",

@@ -180,8 +180,8 @@ WRIST_FRAC = 0.82
 # straight lines where the summed squared residual is least, the split searched only in ELBOW_SEARCH of the
 # shoulder->tip length (an elbow is never at the shoulder or the hand: unconstrained, the deltoid's own turn won on
 # arm1), and the elbow is the window centroid at the split. A 2,000-tri remesh's windows are noisy, so the fit runs
-# from ELBOW_STARTS start offsets and the elbow is the per-axis MEDIAN. On at_team: arm0 0.34 L (bent 21 deg in the
-# A-pose, spread 5 mm), arm1 0.40 L (bent 22 deg, spread 61 mm: its bend is shallower). A median outside ELBOW_FRAC_OK
+# from ELBOW_STARTS start offsets and the elbow is the per-axis MEDIAN. On at_team: arm0 0.34 L (bent 21.1 deg in the
+# A-pose, spread 25 mm), arm1 0.37 L (bent 25.4 deg, spread 64 mm: its bend is shallower and less defined). A median outside ELBOW_FRAC_OK
 # is refused for ELBOW_FRAC, logged.
 ELBOW_WINDOW = 0.02
 ELBOW_STEP = 0.005
@@ -1089,6 +1089,13 @@ def _recovered_spike(team_id, name):
     loop_uv = np.array([uv[me.loops[k].vertex_index] for k in range(len(me.loops))], dtype=np.float32)
     layer.data.foreach_set("uv", loop_uv.ravel())
     me.shade_smooth()
+    # The shipped normals, as custom split normals: the file's vertices are split at every UV and normal seam, so
+    # Blender's own smoothing over these 773 vertices averages nothing across a split and the Spike came out faceted
+    # (the review of the first rebuild: 268 of 821 normals off by more than 8 degrees). These are the exported ones.
+    NRM = acc(prim["attributes"]["NORMAL"])
+    nrm = np.stack([NRM[used, 0], -NRM[used, 2], NRM[used, 1]], axis=1)
+    nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
+    me.normals_split_custom_set_from_vertices([tuple(n) for n in nrm])
     ob = bpy.data.objects.new(f"part_{name}", me)
     bpy.context.scene.collection.objects.link(ob)
 

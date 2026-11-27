@@ -2,7 +2,7 @@
   "unit": "at_team",
   "variant": "team",
   "source": "assets/meshes/at_team.glb",
-  "source_sha256": "c87aea57fb475238490cde9c0ee6a6c2b4a67b907c57ff5c2cd9568f7c5ab7e3",
+  "source_sha256": "a9067ff7d53b1cf18f446e247d3ecdb7d7128f58324cf01320f49b27bd9a2824",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
