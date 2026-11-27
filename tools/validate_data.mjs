@@ -87,8 +87,10 @@ import {
 import {
   commanderRankFailures,
   narrativeTextFailures,
+  challengeOverlayFailures,
   englishCatalogueFailures,
   englishUnitFailures,
+  englishChallengeFailures,
   englishCommanderFailures,
   englishPlaceFailures,
   commanderOverlayFailures,
@@ -1266,6 +1268,34 @@ const garrisonableSymbols = new Set(
   }
   if (!existsSync(join(ROOT, 'data/locales/en/structures.json'))) {
     failures.push(...englishStructureFailures('data/locales/en/structures.json', null, []));
+  }
+}
+
+// --- challenge and amendment text locale overlays (GH-1406) -------------------
+// data/locales/<lang>/challenges.json: the label and blurb of each amendment (the library's and every mission's own) and of each mission's named
+// challenge. Every id a real one, every text a trimmed string within its schema cap (32 and 160), every translated text carrying the hash of the
+// English it was translated from (`challengeOverlayFailures`; a stale or missing hash is LAG for a staged language and a failure for a shipped
+// one). `en` is the GENERATED template, held to exact parity. A language with no challenges.json plays its challenge text in English.
+{
+  const library = loadJson(join(ROOT, 'data/challenges/amendments.json'));
+  const challengeMissions = jsonFilesIn(join(ROOT, 'data/challenges'))
+    .filter((f) => !f.endsWith('amendments.json'))
+    .sort()
+    .map((f) => loadJson(f))
+    .filter((m) => m !== null && m !== undefined);
+  if (library) {
+    for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+      if (!file.endsWith('challenges.json')) continue;
+      const overlay = loadJson(file);
+      if (!overlay) continue;
+      const lang = basename(dirname(file));
+      failures.push(...challengeOverlayFailures(rel(file), overlay, library, challengeMissions, stagingOf(lang)));
+      if (lang === 'en') failures.push(...englishChallengeFailures(rel(file), overlay, library, challengeMissions));
+      checked += 1;
+    }
+    if (!existsSync(join(ROOT, 'data/locales/en/challenges.json'))) {
+      failures.push(...englishChallengeFailures('data/locales/en/challenges.json', null, library, []));
+    }
   }
 }
 

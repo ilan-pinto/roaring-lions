@@ -23,6 +23,12 @@
  *              blooms; no atlas, a procedural round dot. Drawn in the FIRE
  *              pass (no depth test, band 5.5) and settles on the ground.
  *
+ * A FIRE layer with `soot_tail: false` (GH-1705) fades out as it cools instead of
+ * going to soot: the fire pass draws over the depth-tested smoke, so a small
+ * fire's soot phase reads as a black disc pasted on white HE smoke
+ * (catastrophic_kill's cook-off flecks, store frame 04). It reaches the shader
+ * as a fire instance's tint of 1 (fire reads no other tint).
+ *
  * A SMOKE layer with `oil` is burning-fuel soot (a kill's column): it stays
  * near `uSoot`, greys only late (`0.45 * uSmoke` after 55% of life), is
  * nearly opaque and fades from 62% of life, carries a flickering ember glow
@@ -320,7 +326,10 @@ const FRAG = /* glsl */ `
       // Embers survive a little longer in the hot core of the soot.
       float cool = smoothstep(0.10, 0.42, vT - 0.10 * core);
       col = mix(fire, smoke, cool);
-      alpha = density * (1.0 - smoothstep(0.55, 1.0, vT));
+      // A fire instance flagged soot-less (vTint 1: a layer's soot_tail false, GH-1705) fades as it cools
+      // instead of turning to soot: it is drawn over the depth-tested smoke, where its soot is a black disc.
+      float sootless = step(0.5, vTint);
+      alpha = density * (1.0 - smoothstep(0.55, 1.0, vT)) * (1.0 - sootless * cool);
     } else if (vType < 1.5) {
       // A negative tint is OIL -- burning-fuel soot that stays near black for
       // most of its life, carries an ember glow in its dense core while young,
@@ -622,7 +631,8 @@ export function flipbookShadeOps<T>(o: Ops<T>, i: FlipbookShadeIn<T>): { col: T;
   const sooty = o.mul(o.mul(o.mix(c.soot, c.smoke, ss(0.5, 1, t)), i.light), shade);
   const cool = ss(0.1, 0.42, o.sub(t, o.mul(L(0.1), core)));
   const fireCol = o.mix(fireMix, sooty, cool);
-  const fireAlpha = o.mul(density, o.sub(L(1), ss(0.55, 1, t)));
+  // A soot-less fire instance (tint 1, a layer's `soot_tail: false`, GH-1705) fades as it cools instead of going to soot.
+  const fireAlpha = o.mul(o.mul(density, o.sub(L(1), ss(0.55, 1, t))), o.sub(L(1), o.mul(o.step(L(0.5), i.tint), cool)));
 
   // SMOKE: soot, dust or oil (a negative tint), white HE smoke, the oily crown and the ember glow.
   const oil = o.clamp01(o.sub(L(0), i.tint));
@@ -1119,7 +1129,9 @@ export class FlipbookFx {
         this.push(
           px, y0, pz,
           Math.cos(a) * radial + dx * along, up, Math.sin(a) * radial + dz * along,
-          L.delay_ms[0] + L.delay_ms[1] * k, between(L.duration_ms), scale, type, L.oil ? -L.oil : (L.tint ?? 0), L.white ?? 0,
+          L.delay_ms[0] + L.delay_ms[1] * k, between(L.duration_ms), scale, type,
+          // FIRE reads the tint as one flag: 1 is soot-less (`soot_tail: false`). SMOKE reads it as dust, or oil below 0.
+          type === FLIP_FIRE ? (L.soot_tail === false ? 1 : 0) : L.oil ? -L.oil : (L.tint ?? 0), L.white ?? 0,
           L.alpha ?? 1
         );
         n++;
