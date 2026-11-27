@@ -55,6 +55,33 @@ Every entry therefore carries a `src` block, written by the English generator an
 `units.json` carries the same block, `"src": { "name": "…", "blurb": "…" }` per unit, with the same rules, and
 `unitOverlayFailures` also refuses a `blurb` for a unit that has none.
 
+## Structure names: `structures.json` (GH-1406)
+
+`data/locales/<lang>/structures.json` translates the names of the STRUCTURE TYPES in `data/structures.json` ("Sandbag Wall", "Field Clinic",
+"Forward Camp"): the event feed, the held-structures readout and the Conduct invoice show them. Unit, mission and place text had overlays;
+these were English under every locale until now.
+
+```json
+{
+  "<structure type id>": { "name": "…", "src": { "name": "<8 hex>" } }
+}
+```
+
+- **Only `name` is read**, and an entry or a whole file may be missing: a type the file does not carry shows the English, so a partial
+  translation is fine. Only the displayed name is replaced, on a copy (`@lions/data`'s `applyStructureLocale`, through
+  `packages/app/src/structure-text.ts`, applied where `map-sim.ts` registers the types with the sim): ids, hit points, garrison slots, the net
+  content digest and the world hash never see a translated name.
+- **`src` is the stale-translation guard**, exactly as for units: the first 8 hex characters of the SHA-256 of the CURRENT English name
+  (`sourceHash`). **`data/locales/en/structures.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity),
+  so renaming a structure means regenerating it in the same commit. Copy it, translate the values, leave `src` alone.
+- `validate:data` (`structureOverlayFailures`, `tools/validate_narrative.mjs`) refuses an id that is not in `data/structures.json`, any key but
+  `name` and `src`, a name that is empty, untrimmed or over **48 characters**, a `src` for a name the entry does not translate, and a `src` that
+  is not 8 lowercase hex characters. A translated name with no `src`, or one that no longer matches the English, is **lag**: reported for a
+  staged language, a failure for a shipped one (the section below).
+- Two types share the English name "Compound Gate"; give each its own entry (a translation may keep them the same).
+- Structure names are DATA, like unit and mission text, so the pseudo-locale does not bracket them.
+- No language ships a `structures.json` yet. A staged language without one is green and lags nothing; it plays every structure name in English.
+
 ## Region faction and doctrine: `regions.json` (GH-1406)
 
 `data/locales/<lang>/regions.json` translates the two texts a campaign region's card shows under its name: its FACTION ("Ashwar Front") and its

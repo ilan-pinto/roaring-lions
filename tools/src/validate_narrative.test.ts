@@ -10,14 +10,17 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   buildEnglishRegionText,
+  buildEnglishStructures,
   buildEnglishUnits,
   commanderRankFailures,
   englishRegionTextFailures,
+  englishStructureFailures,
   englishUnitFailures,
   narrativeTextFailures,
   overlayFailures,
   regionTextOverlayFailures,
   sourceHash,
+  structureOverlayFailures,
   unitOverlayFailures,
   removeTriggerFailures,
   triggerLabelFailures,
@@ -453,6 +456,99 @@ describe('the English unit catalogue (GH-1406 part 5)', () => {
     expect(englishUnitFailures('en/units.json', gone, units).join('\n')).toContain('no entry for unit "a_unit"');
     expect(englishUnitFailures('en/units.json', { ...good(), ghost: { name: 'x', src: {} } }, units).join('\n')).toContain('"ghost", which is not a unit in data/units (stale)');
     expect(englishUnitFailures('en/units.json', null, units)).toHaveLength(1);
+  });
+});
+
+describe('structureOverlayFailures (GH-1406)', () => {
+  const structures = new Map<string, object>([
+    ['sandbag_wall', { id: 'sandbag_wall', name: 'Sandbag Wall' }],
+    ['clinic', { id: 'clinic', name: 'Clinic' }],
+  ]);
+  const fine = { sandbag_wall: { name: 'Mur de sacs', src: { name: h8('Sandbag Wall') } } };
+
+  it('passes a well-formed overlay, an empty one, and a null one', () => {
+    expect(structureOverlayFailures('fr/structures.json', { ...fine, clinic: { name: 'Dispensaire', src: { name: h8('Clinic') } } }, structures)).toEqual([]);
+    expect(structureOverlayFailures('fr/structures.json', {}, structures)).toEqual([]);
+    expect(structureOverlayFailures('fr/structures.json', null, structures)).toEqual([]);
+  });
+  it('fails a type id that is not in the catalogue (a typo would otherwise ship doing nothing)', () => {
+    expect(structureOverlayFailures('f', { sandbag_wal: { name: 'x' } }, structures).join('\n')).toContain('names structure "sandbag_wal", which is not a type in data/structures.json');
+  });
+  it('fails a key the overlay does not read, and a blurb (a structure has none)', () => {
+    expect(structureOverlayFailures('f', { sandbag_wall: { ...fine.sandbag_wall, hp_per_tile: 5 } }, structures).join('\n')).toContain('carries "hp_per_tile"; a structure overlay may carry only name and src');
+    expect(structureOverlayFailures('f', { sandbag_wall: { ...fine.sandbag_wall, blurb: 'x' } }, structures).join('\n')).toContain('carries "blurb"');
+  });
+  it('fails an empty, padded, over-long or non-string name', () => {
+    const one = (name: unknown) => structureOverlayFailures('f', { sandbag_wall: { name, src: { name: h8('Sandbag Wall') } } }, structures).join('\n');
+    expect(one('')).toContain('name must be a non-empty string');
+    expect(one('   ')).toContain('name must be a non-empty string');
+    expect(one(7)).toContain('name must be a non-empty string');
+    expect(one(' Mur')).toContain('leading or trailing space');
+    expect(one('x'.repeat(49))).toContain('49 characters; a structure name is capped at 48');
+    expect(one('x'.repeat(48))).toBe('');
+  });
+  it('fails an entry that is not an object, and an overlay that is not an object', () => {
+    expect(structureOverlayFailures('f', { sandbag_wall: 'Mur' }, structures).join('\n')).toContain('overlay is not an object');
+    expect(structureOverlayFailures('f', ['Mur'], structures).join('\n')).toContain('is not a JSON object');
+  });
+  describe('the stale-translation guard', () => {
+    it('a translated name with no src hash, or the wrong one, is a failure for a shipped language', () => {
+      expect(structureOverlayFailures('f', { sandbag_wall: { name: 'Mur' } }, structures).join('\n')).toContain(`carries no src hash for it: copy src.name (${h8('Sandbag Wall')})`);
+      const out = structureOverlayFailures('f', { sandbag_wall: { name: 'Mur', src: { name: h8('Sandbag Wal') } } }, structures).join('\n');
+      expect(out).toContain('is stale');
+      expect(out).toContain(h8('Sandbag Wall'));
+    });
+    it('the same fault is LAG, not a failure, for a staged language', () => {
+      const lag: string[] = [];
+      expect(structureOverlayFailures('f', { sandbag_wall: { name: 'Mur' } }, structures, { staged: true, lag })).toEqual([]);
+      expect(lag).toHaveLength(1);
+      const stale: string[] = [];
+      expect(structureOverlayFailures('f', { sandbag_wall: { name: 'Mur', src: { name: '00000000' } } }, structures, { staged: true, lag: stale })).toEqual([]);
+      expect(stale.join('\n')).toContain('is stale');
+    });
+    it('a malformed src is a failure even for a staged language', () => {
+      const one = (src: unknown) => structureOverlayFailures('f', { sandbag_wall: { name: 'Mur', src } }, structures, { staged: true, lag: [] }).join('\n');
+      expect(one({ name: 'XYZ' })).toContain('not 8 lowercase hex characters');
+      expect(one({ name: h8('Sandbag Wall').toUpperCase() })).toContain('not 8 lowercase hex characters');
+      expect(one({ blurb: 'abcdef12', name: h8('Sandbag Wall') })).toContain('src carries "blurb"');
+      expect(one('x')).toContain('src is not an object');
+    });
+    it('a src for a name the entry does not translate is a failure', () => {
+      expect(structureOverlayFailures('f', { sandbag_wall: { src: { name: 'abcdef12' } } }, structures).join('\n')).toContain('src names name, which this entry does not translate');
+    });
+  });
+});
+
+describe('the English structure catalogue (GH-1406)', () => {
+  const structures = [
+    { id: 'b_type', name: 'Bee Hive' },
+    { id: 'a_type', name: 'Ay Hut' },
+    { id: 'nameless' },
+  ];
+  const good = () => JSON.parse(JSON.stringify(buildEnglishStructures(structures))) as Record<string, Record<string, unknown>>;
+  it('is sorted by id, carries each name with its hash, and skips a type with no name', () => {
+    expect(good()).toEqual({
+      a_type: { name: 'Ay Hut', src: { name: h8('Ay Hut') } },
+      b_type: { name: 'Bee Hive', src: { name: h8('Bee Hive') } },
+    });
+    expect(Object.keys(good())).toEqual(['a_type', 'b_type']);
+  });
+  it('passes itself, and fails on an edit to a name, to a hash, an extra key, a missing and a stale entry', () => {
+    expect(englishStructureFailures('en/structures.json', good(), structures)).toEqual([]);
+    const text = good();
+    text.b_type.name = 'Bee House';
+    expect(englishStructureFailures('en/structures.json', text, structures).join('\n')).toContain('structure "b_type" name differs from data/structures.json');
+    const hash = good();
+    (hash.b_type.src as Record<string, string>).name = '00000000';
+    expect(englishStructureFailures('en/structures.json', hash, structures).join('\n')).toContain('structure "b_type" src.name is not the hash of the structure file');
+    const extra = good();
+    extra.b_type.blurb = 'x';
+    expect(englishStructureFailures('en/structures.json', extra, structures).join('\n')).toContain('structure "b_type" carries "blurb"');
+    const gone = good();
+    delete gone.a_type;
+    expect(englishStructureFailures('en/structures.json', gone, structures).join('\n')).toContain('no entry for structure "a_type"');
+    expect(englishStructureFailures('en/structures.json', { ...good(), ghost: { name: 'x', src: {} } }, structures).join('\n')).toContain('"ghost", which is not a structure type in data/structures.json (stale)');
+    expect(englishStructureFailures('en/structures.json', null, structures)).toHaveLength(1);
   });
 });
 

@@ -993,6 +993,31 @@ export function applyUnitLocale<T extends { id: string; name?: string; blurb?: s
   };
 }
 
+// --- structure-name locale overlay -------------------------------------------
+//
+// A structure type's `name` (`data/structures.json`: "Sandbag Wall", "Field Clinic", "Forward Camp") is DATA like a unit's, authored in `en`.
+// A shipped translation is a separate optional file, `data/locales/<lang>/structures.json` (`data/locales/README.md`), layered on at the point
+// `@lions/app` REGISTERS a structure type with the sim (`map-sim.ts`) and hands the catalogue to a screen (`structure-text.ts`). It is never
+// written into `structures`: the net content digest hashes `structures` (names included), so two players in different languages would
+// otherwise disagree about the content and be refused a room. The sim reads a structure type's `name` for display only; it never folds it
+// into the hash, so a translated copy changes no replay.
+
+/** One locale's structure names, keyed by structure type id. A type the overlay does not carry keeps its `en` name. */
+export interface StructureLocaleOverlay {
+  [structureId: string]: { name?: string; src?: { name?: string } };
+}
+
+/**
+ * Overlays a locale's name onto a structure type's JSON. No entry for the type, or a null overlay (`en`, or a locale nothing ships a file
+ * for), returns `structure` BY REFERENCE, unchanged. Generic, so a caller holding `@lions/sim`'s own structure type gets one back with no
+ * cast. `Object.hasOwn`, so an id like `constructor` can never reach the prototype.
+ */
+export function applyStructureLocale<T extends { id: string; name?: string }>(structure: T, overlay: StructureLocaleOverlay | null): T {
+  if (overlay === null || !Object.hasOwn(overlay, structure.id)) return structure;
+  const name = overlay[structure.id]?.name;
+  return typeof name === 'string' && name !== '' ? { ...structure, name } : structure;
+}
+
 // --- region faction and doctrine locale overlay ------------------------------
 //
 // A campaign region's `faction` ("Ashwar Front") and `doctrine` ("tunnels, IEDs, ambush, human terrain") are DATA like a region's name, authored in
