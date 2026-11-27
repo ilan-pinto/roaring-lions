@@ -17202,13 +17202,13 @@ export function composeTerrain(
   return composeTerrainFrom(null, sim, decor, elevation, hasArt, tones, resolveColor, background).composed;
 }
 
+/** `composed.ground` and `composed.scatter` of a chunk-source build: no whole-map mesh exists to hand back. */
+const NO_MESH: MeshData = { positions: new Float32Array(0), colors: new Float32Array(0), indices: new Uint32Array(0) };
+
 /** `composeTerrainFrom`'s result: the composed layers, the state the next
  *  rebuild splices against, and how many ground tiles this one re-emitted
  *  (`width * height` for a full build) -- reported, so a capture can tell a
  *  splice from a full rebuild without timing it. */
-/** `composed.ground` and `composed.scatter` of a chunk-source build: no whole-map mesh exists to hand back. */
-const NO_MESH: MeshData = { positions: new Float32Array(0), colors: new Float32Array(0), indices: new Uint32Array(0) };
-
 export interface ComposedTerrainBuild {
   readonly composed: ComposedTerrain;
   readonly state: TerrainBuildState;

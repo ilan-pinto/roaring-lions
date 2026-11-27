@@ -126,16 +126,18 @@ straight from the tile emitter (`buildTileRect`, `tiled-mesh.ts`) over this buil
 | both cuts save, against the start | 0 | 25.78 | 38.75 |
 
 **What it costs.** The whole-map build was also what made a collapse cheap: it copied every clean tile and re-emitted a few.
-Without it a touched chunk is re-emitted whole (1,024 tiles, ground and scatter). Measured in Node, warm, one machine, on the
-last structure of each map (it touches one chunk of nine, as every shipped collapse does on the game's 32-tile chunks):
+Without it a touched chunk is re-emitted whole, ground and scatter, in proportion to its tiles (about 58 us a tile). Measured
+in Node, warm, one machine, per chunk (ms, ground and scatter together):
 
-| map | collapse before cut C | collapse after | one chunk, ground and scatter |
-|---|---:|---:|---:|
-| rujm_sawda 80x80 | 9.2 ms | 35.8 ms | 62 ms |
-| milh_flats_l 96x96 | 9.0 ms | 59.9 ms | 52 ms |
+| map | the chunks, in order (the last row and column of an 80x80 are 16 tiles wide) | the shipped collapse measured |
+|---|---|---|
+| rujm_sawda 80x80 | 58 58 31 62 57 30 33 28 12 | structure 155 touches chunk 7: 2.6 ms diff + 30.7 ms cut, 35.8 ms in all, against 9.2 before |
+| milh_flats_l 96x96 | 59 60 60 57 56 59 57 60 62 | structure 31 touches chunk 4: 2.5 ms diff + 59.4 ms cut, 59.9 ms in all, against 9.0 before |
 
-That is +27 to +51 ms of main-thread time on the frame a structure falls on a large map, one chunk each; a collapse that
-straddles a chunk edge pays it for each chunk it touches. A full build costs the same or less (633 to 538 ms at 96x96:
-nothing is sliced). The browser's frame time and the 4x-throttled case are not measured here. If that hitch matters, the
-remedy is to spread the touched chunks' re-emit over frames (a chunk stays one frame stale), a behaviour change this cut does
-not make.
+So a collapse costs about +27 to +51 ms on the frame it happens, for the one chunk it touches (the worst chunk is about 60 ms,
+a full 32x32; a collapse in a partial chunk or a sparse one is cheaper). The earlier single-chunk figure of 62 ms was Rujm's
+centre chunk, a full one; the collapse it was quoted beside happened to fall in a half-size chunk. A collapse that straddles a
+2x2 corner touches four chunks and pays up to four times that: about 240 ms at 96x96. A full build costs the same or less
+(633 to 538 ms at 96x96: nothing is sliced). The browser's frame time and the 4x-throttled case are not measured here: spread
+the touched chunks' re-emit over frames (a chunk stays one frame stale) only if the collapse frame is over about 50 ms on
+Metal, a behaviour change this cut does not make.
