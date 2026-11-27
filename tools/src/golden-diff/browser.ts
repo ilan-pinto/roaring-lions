@@ -260,8 +260,8 @@ async function captureAttempts(
   let lastErr: unknown;
   for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
     pageErrors.length = 0;
-    // GH-1873 (diagnostic): how long each capture step takes, one line per attempt, so a scenario that times out on CI shows
-    // which step ate the time. Printed on success and on failure.
+    // GH-1873: how long each capture step takes, one report-only line per attempt (no waits of its own), so a scenario that times out
+    // on CI shows which step ate the time (it found `soft-smoke`'s: GPU work queued by the script, waited for by the screenshot).
     const t0 = Date.now();
     let last = t0;
     const laps: string[] = [];
@@ -321,13 +321,6 @@ async function captureAttempts(
       lap('settle');
       const raw = await page.evaluate(script);
       lap('script');
-      // GH-1873: is the page's main thread free before the screenshot? One trivial round trip, then 2 s of long tasks.
-      await page.evaluate(() => 1);
-      lap('roundtrip');
-      const busy = (await page.evaluate(`new Promise((done) => { let n = 0, ms = 0; try { const o = new PerformanceObserver((l) => { for (const e of l.getEntries()) { n++; ms += e.duration; } }); o.observe({ type: 'longtask', buffered: false }); setTimeout(() => { o.disconnect(); done(JSON.stringify({ n, ms: Math.round(ms) })); }, 2000); } catch (e) { done(JSON.stringify({ err: String(e) })); } })`)) as string;
-      lap(`longtasks-2s ${busy}`);
-      const inPage = (await page.evaluate('JSON.stringify(window.__gh1873 ?? null)')) as string;
-      if (inPage !== 'null') laps.push(`in-page ${inPage}`);
       const result = JSON.parse(raw as string) as CaptureResult;
       const clip = { x: result.rect.x, y: result.rect.y, width: result.rect.w, height: result.rect.h };
       if (arm !== 'legacy') {

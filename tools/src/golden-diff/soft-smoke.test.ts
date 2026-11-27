@@ -19,20 +19,23 @@ describe('the soft-smoke scenario', () => {
     expect(unknownParams(url.searchParams)).toEqual([]);
   });
 
-  it('lands twelve rockets at the capture tick, ages them on a fixed frame, and refuses a frame with nothing to fade', () => {
+  it('lands six rockets at the capture tick, ages them on a fixed frame, waits for the GPU, and refuses a frame with nothing to fade', () => {
     const o = SOFT_SMOKE_SCENARIO.orders;
     expect(o?.atTick).toBe(SOFT_SMOKE_SCENARIO.targetTick);
     const js = (o?.commands ?? []).join('\n');
     expect(js).toContain("spawnShellLandingAt('rocket'");
-    expect(js).toContain('i < 12');
+    // GH-1873: six, not twelve (twelve cost CI's SwiftShader about 150 s a capture).
+    expect(js).toContain('i < 6');
     expect(js).toContain('r.frame(1, 16)');
+    // GH-1873: the setup waits for the GPU itself (a 1x1 readback after the frames), so its cost can never land on the screenshot.
+    expect(js.indexOf('gl.readPixels(0, 0, 1, 1')).toBeGreaterThan(js.indexOf('r.frame(1, 16)'));
     expect(js).toMatch(/liveCount > 0\)\) throw/);
     expect(js).toMatch(/!r\.softDepth\) throw/);
     // Every landing inside the zoom-2.2 frame: the lattice stays within 4.25 tiles of the camera.
     const [cx, cy] = SOFT_SMOKE_SCENARIO.cameraTile ?? [0, 0];
-    for (let i = 0; i < 12; i++) {
-      expect(Math.abs(30.75 + (i % 4) * 2.5 - cx)).toBeLessThanOrEqual(4.25);
-      expect(Math.abs(29.5 + Math.floor(i / 4) * 2.5 - cy)).toBeLessThanOrEqual(4.25);
+    for (let i = 0; i < 6; i++) {
+      expect(Math.abs(32 + (i % 3) * 2.5 - cx)).toBeLessThanOrEqual(4.25);
+      expect(Math.abs(30.75 + Math.floor(i / 3) * 2.5 - cy)).toBeLessThanOrEqual(4.25);
     }
   });
 
@@ -48,10 +51,11 @@ describe('the soft-smoke scenario', () => {
     expect(region).toEqual({ x: 0, y: 48, w: 1170, h: 852 });
   });
 
-  it('the probe is gone: no other scenario carries a soft-depth check', () => {
+  it('every soft-depth check, here or on the dust frames (GH-1837), covers the world view only: no HUD strip, no minimap', () => {
     for (const [id, s] of Object.entries(BASELINES)) {
-      if (id === 'soft-smoke') continue;
-      expect((s.layerChecks ?? []).some((c) => c.layer === 'soft-depth'), id).toBe(false);
+      for (const c of (s.layerChecks ?? []).filter((x) => x.layer === 'soft-depth')) {
+        expect(c.region, id).toEqual({ x: 0, y: 48, w: 1170, h: 852 });
+      }
     }
   });
 });

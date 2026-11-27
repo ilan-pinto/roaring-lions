@@ -2084,12 +2084,12 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
         minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
         rationale:
           'GH-1400 G-visual: hiding the soft-particle depth fade (`soft-depth`: both legacy consumers back on their shipped ' +
-          'programs) must move the world view where twelve smoke fields stand on the ground. PENDING its first three CI ' +
+          'programs) must move the world view where six smoke fields stand on the ground. PENDING its first three CI ' +
           'readings; the floors will be a third of the smallest. Falsified (on CI only) by forcing the fade to 1.',
       },
     ],
     rationale:
-      "whole frame, aftermath's qarn_hadid framing @ (34.5,32), zoom 2.2, tick 300, plus twelve rocket landings aged 720 ms " +
+      "whole frame, aftermath's qarn_hadid framing @ (34.5,32), zoom 2.2, tick 300, plus six rocket landings aged 720 ms " +
       'on a fixed 16 ms frame: smoke billows on the ground, the soft-particle fade\'s witness (GH-1400). Ceilings carried ' +
       'from aftermath; NO baseline yet: the first comes from CI at the post-merge bless, after the lead has seen it.',
   },

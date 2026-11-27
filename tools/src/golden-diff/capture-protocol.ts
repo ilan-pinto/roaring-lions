@@ -752,7 +752,7 @@ export const RAGDOLL_SCENARIO: Scenario = {
 export const SOFT_SMOKE_SCENARIO: Scenario = {
   id: 'soft-smoke',
   description:
-    "aftermath's own map, camera, zoom and tick (qarn_hadid @ (34.5,32), zoom 2.2, tick 300), plus twelve rocket landings " +
+    "aftermath's own map, camera, zoom and tick (qarn_hadid @ (34.5,32), zoom 2.2, tick 300), plus six rocket landings " +
     'aged 720 ms at a fixed 16 ms frame: smoke billows standing on the ground, the soft-particle fade\'s witness (GH-1400).',
   sandboxMap: 'qarn_hadid',
   cameraTile: [34.5, 32],
@@ -763,12 +763,13 @@ export const SOFT_SMOKE_SCENARIO: Scenario = {
     atTick: 300,
     commands: [
       '{ const r = window.__lions.renderer; ' +
-        // GH-1873 (diagnostic): the setup's own cost, read back by the capture's timing line (`window.__gh1873`).
-        'const t0 = performance.now(); ' +
-        "for (let i = 0; i < 12; i++) r.spawnShellLandingAt('rocket', 30.75 + (i % 4) * 2.5, 29.5 + Math.floor(i / 4) * 2.5); " +
-        'const t1 = performance.now(); const fr = []; ' +
-        'for (let i = 0; i < 45; i++) { const a = performance.now(); r.frame(1, 16); fr.push(Math.round(performance.now() - a)); } ' +
-        'window.__gh1873 = { spawnMs: Math.round(t1 - t0), framesMs: Math.round(performance.now() - t1), frameMax: Math.max(...fr), firstFrames: fr.slice(0, 5), lastFrames: fr.slice(-3) }; ' +
+        // GH-1873: six landings, not PR 1566's twelve. Twelve smoke fields cost CI's SwiftShader about 150 s of GPU time a capture.
+        "for (let i = 0; i < 6; i++) r.spawnShellLandingAt('rocket', 32 + (i % 3) * 2.5, 30.75 + Math.floor(i / 3) * 2.5); " +
+        'for (let i = 0; i < 45; i++) r.frame(1, 16); ' +
+        // GH-1873: wait for the GPU HERE, with a 1x1 readback. `frame()` only queues the work; until PR 1746's HUD settle happened to
+        // read pixels back, nothing waited for it, and `page.screenshot` was the first call to need a finished frame: it hit its 30 s
+        // limit behind the queue (three CI runs, 18-22 Nov). The node arm has no `glRenderer`; its settle awaits `whenGpuIdle`.
+        "const gr = r.glRenderer; if (gr) { const gl = gr.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } " +
         "if (!(r.flipbook && r.flipbook.liveCount > 0)) throw new Error('soft-smoke: no flipbook billow is live'); " +
         "if (!r.softDepth) throw new Error('soft-smoke: no soft-particle snapshot (soft particles are off at this preset)'); }",
     ],
