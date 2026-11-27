@@ -970,7 +970,8 @@ describe('BASELINES layerChecks', () => {
      *  floors are INFINITE, so they fail until the first three CI readings are written into `MEASURED` and the floors
      *  are derived from them --
      *  never a check that passes on nothing. Listed by hand: leaving this list is a deliberate edit. */
-    const PENDING = new Set<string>();
+    // GH-1837: the soft-particle check on the four dust-and-exhaust frames, until three CI readings are recorded.
+    const PENDING = new Set<string>(['vehicle/soft-depth', 'kitted/soft-depth', 'fogged/soft-depth', 'graded/soft-depth']);
     for (const [id, spec] of Object.entries(BASELINES)) {
       for (const check of spec.layerChecks ?? []) {
         // GH-943 P1 (T5): a `zero` check has no floor to derive from a signal; it has its own test below.
@@ -1031,7 +1032,7 @@ describe('the `fogged` scenario (look uplift L1, GH-943)', () => {
   it('holds the shroud, the haze and the vehicles it is named for, and the environment on them', () => {
     const layers = (BASELINES.fogged.layerChecks ?? []).filter((c) => c.kind !== 'zero').map((c) => c.layer).sort();
     // GH-943 P3 (T5) Step A: `outline` left this scenario (144 px < 200 on all three CI readings).
-    expect(layers).toEqual(['environment', 'fog', 'haze', 'units']);
+    expect(layers).toEqual(['environment', 'fog', 'haze', 'soft-depth', 'units']);
   });
 
   it('every gated scenario that holds a unit, building or prop votes the environment', () => {
@@ -1045,7 +1046,7 @@ describe('the `graded` scenario (look uplift L2, GH-943)', () => {
   it('carries the grade layer check, and the vehicles and environment the frame is named for', () => {
     const layers = (BASELINES.graded.layerChecks ?? []).filter((c) => c.kind !== 'zero').map((c) => c.layer).sort();
     // GH-943 P3 (T5) Step A: `outline` while its readings are pending (it stays only if this frame shows an outline).
-    expect(layers).toEqual(['environment', 'grade', 'outline', 'units']);
+    expect(layers).toEqual(['environment', 'grade', 'outline', 'soft-depth', 'units']);
   });
 
   it('is gated, and under the dusk preset with the grade on by default (no flag names it)', () => {
