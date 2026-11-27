@@ -1,0 +1,41 @@
+# The dev nightly (the lead, 27 Nov 2026): the daily regression check of dev's tip, moved off a cloud session's scheduled
+# task onto Actions, so it needs no session and costs no agent time. Each night it dispatches the FULL ci.yml suite on dev
+# (what every PR runs), but only when the tip needs it: a tip whose own CI run is still going is left alone (a dispatch
+# would cancel it), and one whose newest run passed is reported, not re-run (tools/ci/dev-nightly.mjs `decide`).
+# dev-nightly-verdict.yml posts a dispatched run's result to GH-1378 when it completes.
+# A schedule runs the DEFAULT branch's copy of this file, so it starts after the promotion that carries it to main.
+# Tested by tools/src/ci/dev-nightly.test.ts. Node built-ins only, so no `pnpm install`.
+
+name: dev-nightly
+
+on:
+  schedule:
+    # 05:41 UTC, the old session check's slot (05:47), moved off the minute others crowd.
+    - cron: '41 5 * * *'
+  workflow_dispatch: {}
+
+# Dispatching ci.yml, reading its runs, and the "unchanged" comment. Nothing else.
+permissions:
+  contents: read
+  actions: write
+  issues: write
+
+concurrency:
+  group: dev-nightly
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Dispatch the full CI suite on dev, or report the tip's own run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/ci/dev-nightly.mjs dispatch
