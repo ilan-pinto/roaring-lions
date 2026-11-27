@@ -619,6 +619,99 @@ export function englishUnitFailures(file, catalogue, units) {
   return out;
 }
 
+// --- structure names (GH-1406) ------------------------------------------------
+// data/locales/<lang>/structures.json: one `name` per structure type id, with the `src` hash of the English it was translated from. The same
+// machinery as the unit overlay: the English template is GENERATED (`buildEnglishStructures`, held to exact parity by
+// `englishStructureFailures`), and a stale or missing hash is lag for a staged language and a failure for a shipped one.
+
+/** The cap on a translated structure name: the event feed, the held-structures readout and the invoice draw it on one line. */
+export const MAX_STRUCTURE_NAME = 48;
+
+/** `data/structures.json`'s `types` as a list of `{ id, name }` (a type without a `name` is not a name the overlay can replace). */
+function structureNamesOf(structures) {
+  return [...structures].filter((st) => typeof st?.id === 'string' && typeof st?.name === 'string').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * The English structure-name catalogue (`data/locales/en/structures.json`), GENERATED from `data/structures.json` and never authored or
+ * fetched: per type id (sorted), its `name` and `src`, the hash of that name.
+ */
+export function buildEnglishStructures(structures) {
+  const out = {};
+  for (const st of structureNamesOf(structures)) out[st.id] = { name: st.name, src: { name: sourceHash(st.name) } };
+  return out;
+}
+
+/** Checks `data/locales/en/structures.json` against the catalogue it was generated from: an entry per type, every name and hash equal, nothing left over. */
+export function englishStructureFailures(file, catalogue, structures) {
+  if (!isRecord(catalogue)) return [`${file}: is missing or is not a JSON object -- run \`pnpm locales:en -- --write\``];
+  const out = [];
+  const want = buildEnglishStructures(structures);
+  for (const id of Object.keys(catalogue)) if (!(id in want)) out.push(`${file}: has an entry for "${id}", which is not a structure type in data/structures.json (stale)`);
+  for (const [id, w] of Object.entries(want)) {
+    const have = catalogue[id];
+    if (!isRecord(have)) {
+      out.push(`${file}: no entry for structure "${id}"`);
+      continue;
+    }
+    if (have.name !== w.name) out.push(`${file}: structure "${id}" name ${have.name === undefined ? 'is missing' : 'differs from data/structures.json'}`);
+    if (have.src?.name !== w.src.name) out.push(`${file}: structure "${id}" src.name is ${have.src?.name === undefined ? 'missing' : 'not the hash of the structure file'}`);
+    for (const k of Object.keys(have)) if (k !== 'name' && k !== 'src') out.push(`${file}: structure "${id}" carries "${k}", which the overlay does not read`);
+  }
+  return out;
+}
+
+/**
+ * Cross-checks one structure-name locale overlay (`data/locales/<lang>/structures.json`, `@lions/data`'s `StructureLocaleOverlay`) against
+ * the real catalogue: every id it names must be a structure type in data/structures.json, it may carry only `name` and the `src` hash
+ * block, the name must be a trimmed non-empty string of at most ${MAX_STRUCTURE_NAME} characters, and a translated name must carry
+ * `src.name`, the `sourceHash` of the English it was read from. A stale or missing hash is lag when `opts.staged` and a failure otherwise.
+ * `applyStructureLocale` silently no-ops an unknown id at runtime, so a translator's typo would otherwise ship invisibly. `structures` is a
+ * Map from type id to its JSON.
+ */
+export function structureOverlayFailures(file, overlay, structures, opts = {}) {
+  const out = [];
+  const lagOut = opts.staged === true && opts.lag ? opts.lag : out;
+  if (overlay !== undefined && overlay !== null && !isRecord(overlay)) return [`${file}: is not a JSON object`];
+  for (const [id, o] of Object.entries(overlay ?? {})) {
+    const st = structures.get(id);
+    if (st === undefined) {
+      out.push(`${file}: overlay names structure "${id}", which is not a type in data/structures.json`);
+      continue;
+    }
+    const at = `${file}: structure "${id}"`;
+    if (!isRecord(o)) {
+      out.push(`${at} overlay is not an object`);
+      continue;
+    }
+    for (const [k, v] of Object.entries(o)) {
+      if (k === 'src') continue;
+      if (k !== 'name') out.push(`${at} overlay carries "${k}"; a structure overlay may carry only name and src`);
+      else if (typeof v !== 'string' || v.trim() === '') out.push(`${at} overlay name must be a non-empty string`);
+      else if (v !== v.trim()) out.push(`${at} overlay name has leading or trailing space`);
+      else if (v.length > MAX_STRUCTURE_NAME) out.push(`${at} overlay name is ${v.length} characters; a structure name is capped at ${MAX_STRUCTURE_NAME}`);
+      else if (typeof st.name !== 'string') out.push(`${at} overlay translates name, which the structure does not have`);
+    }
+    const srcAt = o.src;
+    if (srcAt !== undefined && !isRecord(srcAt)) {
+      out.push(`${at} overlay src is not an object`);
+      continue;
+    }
+    const src = srcAt ?? {};
+    if (isText(o.name) && typeof st.name === 'string') {
+      const want = sourceHash(st.name);
+      if (src.name === undefined) lagOut.push(`${at} overlay translates name but carries no src hash for it: copy src.name (${want}) from data/locales/en/structures.json`);
+      else if (src.name !== want) lagOut.push(`${at} overlay name is stale: it was translated from English ${src.name}, and the English is now ${want}; re-translate it, then set src.name to ${want}`);
+    }
+    for (const [k, h] of Object.entries(src)) {
+      if (k !== 'name') out.push(`${at} overlay src carries "${k}"; it may carry only name`);
+      else if (typeof o.name !== 'string') out.push(`${at} overlay src names name, which this entry does not translate`);
+      else if (typeof h !== 'string' || !/^[0-9a-f]{8}$/.test(h)) out.push(`${at} overlay src.name is not 8 lowercase hex characters`);
+    }
+  }
+  return out;
+}
+
 // --- place names (GH-1406) ----------------------------------------------------
 // data/locales/<lang>/places.json: the world's name, each region's, each town's and each map's. The same machinery as the unit overlay: the
 // English template is GENERATED (`buildEnglishPlaces`, held to exact parity by `englishPlaceFailures`), and a translation carries `src`, the

@@ -1,6 +1,10 @@
 // The pure half of `ui:shots --diag` (PR 1815). Every input is a literal: nothing here reads the recorder it checks.
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Browser } from 'playwright';
 import { describe, expect, it } from 'vitest';
-import { cpuByType, MAX_CONSOLE_RECORDS, parseDiagFlag, parseRecords, pathOf, summariseDiag, type DiagRecord } from './shots-diag';
+import { cpuByType, MAX_CONSOLE_RECORDS, parseDiagFlag, parseRecords, pathOf, startDiag, summariseDiag, type DiagRecord } from './shots-diag';
 
 const sample = (t: number, pages: string[], extra: Partial<Record<string, unknown>> = {}): DiagRecord =>
   ({
@@ -106,5 +110,57 @@ describe('summariseDiag', () => {
     const md = summariseDiag([sample(0, ['/'], { top: ['1.0 1 first'] }), sample(5, ['/'], { top: ['99.0 2 last'] })]);
     expect(md).toContain('- `99.0 2 last`');
     expect(md).not.toContain('first');
+  });
+});
+
+describe('skipped states (GH-1830)', () => {
+  const skip = (t: number, name: string, reason: string): DiagRecord => ({ t, kind: 'skip', name, reason });
+
+  it('the summary names every skipped state, with its time and reason, so a skip is never silent', () => {
+    const text = summariseDiag([
+      sample(5, ['/brigade']),
+      { t: 6, kind: 'shot', name: '03d-brigade-locked' },
+      skip(70.2, '07d-hud-chips-kitted and 07e-hud-card-kit-sign', 'window.__lions did not appear within 60 s; page.goto: Timeout 30000ms exceeded.'),
+      skip(140, '27-cursor-sheet', 'window.__lions did not appear within 60 s'),
+    ]);
+    expect(text).toContain('States skipped (the walk went on without them): 2');
+    expect(text).toContain('- 70.2 s: `07d-hud-chips-kitted and 07e-hud-card-kit-sign`: window.__lions did not appear within 60 s; page.goto: Timeout 30000ms exceeded.');
+    expect(text).toContain('- 140.0 s: `27-cursor-sheet`: window.__lions did not appear within 60 s');
+  });
+
+  it('a clean walk says so with a zero, not by leaving the line out', () => {
+    expect(summariseDiag([sample(5, ['/']), { t: 6, kind: 'shot', name: '01-menu' }])).toContain('States skipped (the walk went on without them): 0');
+  });
+
+  it('a recording that holds only skips is not reported as empty', () => {
+    const text = summariseDiag([skip(3, '07c-hud-card-kitted', 'boot')]);
+    expect(text).not.toContain('Nothing was recorded');
+    expect(text).toContain('`07c-hud-card-kitted`: boot');
+  });
+
+  it('a skip survives the JSONL round trip', () => {
+    const line = JSON.stringify(skip(1.5, '28-pinned-card and 28-pinned-chips', 'boot'));
+    expect(parseRecords(line)).toEqual([skip(1.5, '28-pinned-card and 28-pinned-chips', 'boot')]);
+  });
+
+  it('Diag.skip writes the record to the trace the summary reads', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'shots-diag-'));
+    try {
+      // The three Browser members startDiag touches; no CDP session, so the cpu table stays empty.
+      const browser = {
+        newBrowserCDPSession: async () => {
+          throw new Error('not chromium');
+        },
+        newContext: async () => ({ on: () => undefined }),
+        contexts: () => [],
+      } as unknown as Browser;
+      const diag = await startDiag(browser, dir, 'test');
+      diag.skip('26-dock-kitted', 'the deploy gate never cleared (timeout)');
+      await diag.stop();
+      const records = parseRecords(readFileSync(path.join(dir, 'samples.jsonl'), 'utf8'));
+      expect(records.filter((r) => r.kind === 'skip')).toEqual([expect.objectContaining({ kind: 'skip', name: '26-dock-kitted', reason: 'the deploy gate never cleared (timeout)' })]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
