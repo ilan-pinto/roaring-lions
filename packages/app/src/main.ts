@@ -101,6 +101,7 @@ import {
   grades,
   versusModes,
   flagBlockOf,
+  structures,
 } from '@lions/data';
 // B6-6: no map or mission JSON is on the entry chunk. The manifest above answers every synchronous question (names, the
 // board's objectives and ledger contracts); a map or a mission loads by id, through `importWithRetry`, where a screen needs it.
@@ -344,6 +345,7 @@ import type { LocalDecision, MatchResult } from './net/outcome';
 import { gradeOf, lightOverrideOf, timeOfDayOf } from './time-of-day';
 import { enginesOf } from './engines-flag';
 import { buildingFitOf } from './building-fit-flag';
+import { garrisonFloorSharesOf } from './garrison-floor-shares';
 import { environmentLightOf } from './environment-flag';
 import { duskReadOf } from './dusk-read-flag';
 import { duskTeamRingOf } from './dusk-ring-flag';
@@ -2839,6 +2841,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // PA-24: a mission's own `map.light` (First Light's lifted dawn fill).
     ...(lightOverride !== undefined ? { lightOverride } : {}),
     ...(fit.value !== undefined ? { buildingFit: fit.value } : {}),
+    // GH-1704: the garrison roof cut's authored top floors (presentation only; the sim does not carry the field).
+    garrisonFloorShares: garrisonFloorSharesOf(structures),
     // Look uplift L1 (GH-943): on by default; `&envlight=0` is the A/B switch. Presentation only.
     ...(environmentLightOf(params) ? {} : { environmentLight: false }),
     // GH-1403: the dusk figure read, OFF by default and held for the lead; `&duskread` turns it on. Only a dusk renderer acts on it.
