@@ -40,7 +40,7 @@
  * it. The scene-graph half is `chunk-layer.ts`.
  */
 import type { MeshData } from './types';
-import type { TiledMeshData } from './tiled-mesh';
+import { buildTileRect, type AttributeName, type TiledMeshData, type TileEmitter } from './tiled-mesh';
 
 /** A map this size or smaller is one mesh. 48 x 48 is every map before Rujm Sawda (80 x 80). */
 export const CHUNKED_ABOVE_TILES = 48 * 48;
@@ -206,4 +206,44 @@ export function sliceChunk(
     outI += i1 - i0;
   }
   return out;
+}
+
+/**
+ * Where a chunked layer gets the geometry of a chunk (GH-1819, cut C). Two kinds, with the SAME bytes for the same inputs:
+ *
+ *  - `chunkSourceOfTiled`: cut out of a whole-map build the caller keeps (`sliceChunk`). The map left whole needs this, since
+ *    its one mesh IS the build (`whole`), and every spec that builds the whole map first.
+ *  - `chunkSourceOfEmitter`: built straight from the tile emitter, chunk by chunk (`buildTileRect`). Nothing whole-map is ever
+ *    held: a chunk that must be made again (a collapse touched it, or the graphics context came back) is emitted again from the
+ *    inputs the emitter closes over. On a chunked map that is the 18.6 MiB at 96x96 that a retained build cost.
+ */
+export interface ChunkSource {
+  readonly width: number;
+  readonly height: number;
+  /** The whole-map build, when the source holds one (`chunkSourceOfTiled`); absent from an emitter source. */
+  readonly whole?: TiledMeshData;
+  /** The geometry of one chunk, or null when it draws nothing. */
+  cut(grid: ChunkGrid, chunk: number): MeshData | null;
+}
+
+export function chunkSourceOfTiled(tiled: TiledMeshData, mapColor?: (c: number) => number): ChunkSource {
+  return { width: tiled.width, height: tiled.height, whole: tiled, cut: (grid, chunk) => sliceChunk(tiled, grid, chunk, mapColor) };
+}
+
+export function chunkSourceOfEmitter(
+  width: number,
+  height: number,
+  optional: readonly AttributeName[],
+  emit: TileEmitter,
+  mapColor?: (c: number) => number
+): ChunkSource {
+  return {
+    width,
+    height,
+    cut: (grid, chunk) => {
+      if (grid.width !== width || grid.height !== height) throw new Error(`chunk source: map is ${width}x${height}, grid is ${grid.width}x${grid.height}`);
+      const { x0, y0, x1, y1 } = chunkTiles(grid, chunk);
+      return buildTileRect(x0, y0, x1, y1, optional, emit, mapColor);
+    },
+  };
 }

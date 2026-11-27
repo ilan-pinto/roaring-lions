@@ -329,15 +329,15 @@ import {
   type ShakeState,
   type HitStopState,
 } from './blast-shake';
-import { buildGroundTiled, groundAlbedoSlotsUsed, spliceGround } from './terrain/ground';
+import { buildGroundTiled, GROUND_ATTRIBUTES, groundAlbedoSlotsUsed, groundTileEmitter, spliceGround } from './terrain/ground';
 import { ChunkedMeshLayer, refreshOnContextRestore } from './terrain/chunk-layer';
-import { chunkGridFor } from './terrain/chunks';
+import { chunkGridFor, chunkSourceOfEmitter, chunkSourceOfTiled } from './terrain/chunks';
 import { decalBaseTone, makeDecalGroundSource, type DecalGroundSource } from './terrain/decal-ground-tone';
 import { buildSkirt, disposeSkirt, setSkirtAlbedo, type SkirtMesh } from './terrain/skirt';
 import { buildBackdrop, disposeBackdrop, disposeBackdropKit, BACKDROP_OFFMAP_SEEN, type Backdrop, type LoadedBackdropKit } from './terrain/backdrop';
 import { readBackdropKit } from './terrain/backdrop-load';
-import { buildScatterTiled, spliceScatter } from './terrain/scatter';
-import { changedTerrainTiles, spliceMask, terrainBuildState, type TerrainBuildState } from './terrain/incremental';
+import { buildScatterTiled, scatterTileEmitter, spliceScatter } from './terrain/scatter';
+import { changedTerrainTiles, spliceMask, terrainBuildState, wholeBuilds, type TerrainBuildState } from './terrain/incremental';
 import type { TiledMeshData } from './terrain/tiled-mesh';
 import { buildBuildings, type StructureFootprint } from './terrain/buildings';
 import {
@@ -354,6 +354,7 @@ import {
   macroTexture,
   GROUND_ALBEDOS,
   GROUND_SLOTS,
+  srgbToLinearByte,
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
@@ -16508,7 +16509,9 @@ export class ThreeRenderer implements Renderer {
       this.opts.background,
       this.drawnCrown(),
       this.opts.weather === 'rain',
-      grassTones === null
+      grassTones === null,
+      // A chunked map holds no whole-map ground or scatter build (GH-1819, cut C); a map of 48x48 or less is one mesh over it.
+      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'
     );
     const composed = build.composed;
     this.terrainState = build.state;
@@ -16629,8 +16632,8 @@ export class ThreeRenderer implements Renderer {
       this.groundLayer = new ChunkedMeshLayer(this.scene, 'ground', this.groundMat, true, (data, opts) => toGeometry(data, opts));
       this.scatterLayer = new ChunkedMeshLayer(this.scene, 'scatter', this.terrainMat, true, (data, opts) => toGeometry(data, opts));
     }
-    this.groundLayer.update(build.state.ground, build.dirtyTiles);
-    this.scatterLayer.update(build.state.scatter, build.dirtyTiles);
+    this.groundLayer.update(build.state.groundSource, build.dirtyTiles);
+    this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles);
     this.terrainMesh = this.groundLayer.root;
     this.scatterMesh = this.scatterLayer.root;
     // GH-943 P2 (T1): every ground mesh this update made carries the LEGACY `groundMat` (a full build, a collapse splice, a chunk
@@ -17203,6 +17206,9 @@ export function composeTerrain(
  *  rebuild splices against, and how many ground tiles this one re-emitted
  *  (`width * height` for a full build) -- reported, so a capture can tell a
  *  splice from a full rebuild without timing it. */
+/** `composed.ground` and `composed.scatter` of a chunk-source build: no whole-map mesh exists to hand back. */
+const NO_MESH: MeshData = { positions: new Float32Array(0), colors: new Float32Array(0), indices: new Uint32Array(0) };
+
 export interface ComposedTerrainBuild {
   readonly composed: ComposedTerrain;
   readonly state: TerrainBuildState;
@@ -17251,7 +17257,15 @@ export function composeTerrainFrom(
   wet: boolean = false,
   /** GH-1167 S5: the scatter's sward strokes (`ScatterOptions.swardMarks`); `false` on a node boot that draws the 3D grass field. A
    *  `prev` built with the other value is not spliced from: the build is full. */
-  swardMarks: boolean = true
+  swardMarks: boolean = true,
+  /**
+   * GH-1819, cut C. `'whole'` (the default, and every map of 48x48 or less): build the whole-map ground and scatter and keep
+   * them, so a collapse can splice them (`state.ground`). `'chunks'` (a CHUNKED map): hold NO whole-map build; the chunk
+   * layers cut each chunk straight from the tile emitters over this build's own inputs (`state.groundSource`), and a collapse
+   * or a restored graphics context re-emits the chunks it touched from those inputs. `composed.ground` and `composed.scatter`
+   * are then empty (the renderer reads the layers' sources). The chunk bytes are the same either way (`chunk-build.test.ts`).
+   */
+  retain: 'whole' | 'chunks' = 'whole'
 ): ComposedTerrainBuild {
   const input: TerrainInput = {
     width: sim.width,
@@ -17287,27 +17301,45 @@ export function composeTerrainFrom(
   // own from the same `input`.
   const surface = buildTerrainSurface(input);
   const changed = prev === null || prev.swardMarks !== swardMarks ? null : changedTerrainTiles(prev, input, surface);
-  let groundTiled: TiledMeshData;
-  let scatterTiled: TiledMeshData;
+  let groundTiled: TiledMeshData | null = null;
+  let scatterTiled: TiledMeshData | null = null;
   let decorTiled: TiledDecorPlacements;
   let rebuiltTiles: number;
   let dirtyTiles: Uint8Array | null = null;
+  // A chunk-source build reads its inputs again later (a collapse re-emits a chunk, a restored context re-emits them all), so
+  // it reads COPIES of the two arrays the world writes in place: `sim.cover`, and a draw mask that is fresh per build anyway.
+  // The whole-map build reads them once, now.
+  const frozen = retain === 'chunks' ? { blocked: input.blocked.slice(), cover: input.cover.slice() } : undefined;
+  const sourceInput: TerrainInput = frozen === undefined ? input : { ...input, blocked: frozen.blocked, cover: frozen.cover };
   if (prev !== null && changed !== null) {
     const dirty = spliceMask(changed, input.width, input.height);
     dirtyTiles = dirty;
     rebuiltTiles = 0;
     for (let t = 0; t < dirty.length; t++) rebuiltTiles += dirty[t];
-    groundTiled = rebuiltTiles === 0 ? prev.ground : spliceGround(prev.ground, dirty, input, tones, background, surface);
-    scatterTiled = rebuiltTiles === 0 ? prev.scatter : spliceScatter(prev.scatter, dirty, input, tones, background, surface, { swardMarks });
+    if (retain === 'whole') {
+      const was = wholeBuilds(prev);
+      groundTiled = rebuiltTiles === 0 ? was.ground : spliceGround(was.ground, dirty, input, tones, background, surface);
+      scatterTiled = rebuiltTiles === 0 ? was.scatter : spliceScatter(was.scatter, dirty, input, tones, background, surface, { swardMarks });
+    }
     decorTiled = spliceDecor(prev.decorPlacements, changed, input, surface);
   } else {
-    groundTiled = buildGroundTiled(input, tones, background, surface);
-    scatterTiled = buildScatterTiled(input, tones, background, surface, { swardMarks });
+    if (retain === 'whole') {
+      groundTiled = buildGroundTiled(input, tones, background, surface);
+      scatterTiled = buildScatterTiled(input, tones, background, surface, { swardMarks });
+    }
     decorTiled = buildDecorPlacements(input, SCATTER_DENSITY, surface);
     rebuiltTiles = input.width * input.height;
   }
-  const ground = groundTiled.mesh;
-  const scatter = scatterTiled.mesh;
+  const groundSource =
+    groundTiled !== null
+      ? chunkSourceOfTiled(groundTiled, srgbToLinearByte)
+      : chunkSourceOfEmitter(input.width, input.height, GROUND_ATTRIBUTES, groundTileEmitter(sourceInput, tones, background, surface), srgbToLinearByte);
+  const scatterSource =
+    scatterTiled !== null
+      ? chunkSourceOfTiled(scatterTiled, srgbToLinearByte)
+      : chunkSourceOfEmitter(input.width, input.height, [], scatterTileEmitter(sourceInput, tones, background, surface, { swardMarks }), srgbToLinearByte);
+  const ground = groundTiled?.mesh ?? NO_MESH;
+  const scatter = scatterTiled?.mesh ?? NO_MESH;
   // Grove tiles draw real tree meshes from `decor-place.ts`'s `tree` family,
   // in the decor batch (ground Task 7). `buildGroves` is not called; ground
   // plan 2, Task 7 retired the empty `groves` layer this used to return and
@@ -17337,7 +17369,7 @@ export function composeTerrainFrom(
       decorPlacements: decorTiled.placements,
       propPlacements: propPlacements(input),
     },
-    state: terrainBuildState(input, surface, groundTiled, scatterTiled, decorTiled, swardMarks),
+    state: terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
     rebuiltTiles,
     dirtyTiles,
   };

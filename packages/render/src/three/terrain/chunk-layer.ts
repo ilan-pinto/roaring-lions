@@ -20,7 +20,7 @@
 import * as THREE from 'three';
 import { releaseAfterUpload } from '../array-release';
 import { freezeStatic } from '../static-matrix';
-import { chunkCount, chunkGridFor, chunksTouching, sliceChunk, type ChunkGrid } from './chunks';
+import { chunkCount, chunkGridFor, chunkSourceOfTiled, chunksTouching, type ChunkGrid, type ChunkSource } from './chunks';
 import { srgbToLinearByte, type GeometryOptions } from './mesh';
 import type { TiledMeshData } from './tiled-mesh';
 import type { MeshData } from './types';
@@ -33,9 +33,10 @@ export class ChunkedMeshLayer {
   private meshes: (THREE.Mesh | null)[] = [];
   /** The map the current meshes were cut from, so a different one rebuilds everything. */
   private built: { width: number; height: number } | null = null;
-  /** The whole-map build the meshes were last cut from, kept so `refresh` can cut them again (a chunk's own arrays are
-   *  dropped after its upload: `array-release.ts`). The caller holds it too (`terrainState`), so this is a reference. */
-  private source: TiledMeshData | null = null;
+  /** Where the meshes were last cut from, kept so `refresh` can cut them again (a chunk's own arrays are dropped after its
+   *  upload: `array-release.ts`). For a source built from an emitter this is the ONLY thing that can make a chunk again, and it
+   *  holds the inputs the emitter reads; for one over a whole-map build it holds that build, which the caller holds too. */
+  private source: ChunkSource | null = null;
 
   /**
    * `parent` is the scene. A map left whole puts its ONE mesh straight into `parent`, exactly where
@@ -69,6 +70,11 @@ export class ChunkedMeshLayer {
     return n;
   }
 
+  /** The mesh of chunk `c`, or null when it draws nothing (specs). */
+  meshAt(c: number): THREE.Mesh | null {
+    return this.meshes[c] ?? null;
+  }
+
   /** The meshes themselves (specs and the census). */
   get chunkMeshes(): readonly THREE.Mesh[] {
     return this.meshes.filter((m): m is THREE.Mesh => m !== null);
@@ -78,15 +84,19 @@ export class ChunkedMeshLayer {
    * Brings the layer to `tiled`. `dirty` is the tiles a splice re-emitted since the last call, or
    * null when everything may have changed (a full build). Returns the chunks it rebuilt.
    */
-  update(tiled: TiledMeshData, dirty: Uint8Array | null): number {
-    this.source = tiled;
+  update(from: TiledMeshData | ChunkSource, dirty: Uint8Array | null): number {
+    const source = 'cut' in from ? from : chunkSourceOfTiled(from, srgbToLinearByte);
+    this.source = source;
+    const tiled = source;
     const grid = this.gridFor(tiled.width, tiled.height);
     const same = this.built !== null && this.built.width === tiled.width && this.built.height === tiled.height;
     if (grid === null) {
+      // A map left whole is ONE mesh over the whole-map build (its arrays ARE the build's): it needs the build itself.
+      if (source.whole === undefined) throw new Error('ChunkedMeshLayer: a map left whole needs a whole-map build, not an emitter source');
       this.clear();
       this.grid = null;
       this.built = { width: tiled.width, height: tiled.height };
-      this.meshes = [this.place(tiled.mesh, this.parent)];
+      this.meshes = [this.place(source.whole.mesh, this.parent)];
       return 1;
     }
     if (dirty === null || !same || this.grid === null) {
@@ -95,7 +105,7 @@ export class ChunkedMeshLayer {
       this.built = { width: tiled.width, height: tiled.height };
       this.parent.add(this.container);
       this.meshes = new Array<THREE.Mesh | null>(chunkCount(grid)).fill(null);
-      for (let c = 0; c < this.meshes.length; c++) this.meshes[c] = this.place(sliceChunk(tiled, grid, c, srgbToLinearByte), this.container, true);
+      for (let c = 0; c < this.meshes.length; c++) this.meshes[c] = this.place(source.cut(grid, c), this.container, true);
       return this.meshes.length;
     }
     const touched = chunksTouching(grid, dirty);
@@ -105,7 +115,7 @@ export class ChunkedMeshLayer {
         this.container.remove(old);
         old.geometry.dispose();
       }
-      this.meshes[c] = this.place(sliceChunk(tiled, grid, c, srgbToLinearByte), this.container, true);
+      this.meshes[c] = this.place(source.cut(grid, c), this.container, true);
     }
     return touched.length;
   }

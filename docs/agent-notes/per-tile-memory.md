@@ -61,7 +61,7 @@ turn it red too: that is the instrument asking for a look, not a flake. The ceil
 | # | cut | 80x80 | 96x96 | moves a frame? |
 |---|---|---:|---:|---|
 | B (built, GH-1819) | free each chunk geometry's JS arrays once three has uploaded them (`BufferAttribute.onUpload`, `array-release.ts`), with the bounds computed first and the inventory told the size | -13.4 | -20.2 | no: the same buffers are drawn |
-| C | keep no CPU copy of the ground and scatter on a chunked map: a collapse re-emits the touched chunks from the inputs (a tile's output reads nothing a neighbour wrote) instead of splicing a retained build | -25.8 (with B: the other -12.4) | -38.8 (with B: the other -18.6) | no, if `terrain-chunks.test.ts`'s byte-for-byte comparison holds |
+| C (built, GH-1819) | keep no CPU copy of the ground and scatter on a chunked map: a collapse re-emits the touched chunks from the inputs (a tile's output reads nothing a neighbour wrote) instead of splicing a retained build | -25.8 (with B: the other -12.4) | -38.8 (with B: the other -18.6) | no: `chunk-build.test.ts` holds every chunk float for float against a full build; costs main-thread time on a collapse (below) |
 | D | the control map's two RGBA8 layers: shrink or free (0.5 KiB a tile) | -3.1 | -4.5 | only if the layout changes; a collapse rewrites it in place today |
 
 B alone puts the shipped 96x96 maps at about 151.5 MiB of the 153 ceiling (GH-1816 read 171.7 and 172.4) and Rujm
@@ -99,3 +99,43 @@ keeps a reference to the whole-map build it was cut from (`terrainState` already
 again from it, as a splice that touched them all; `refreshOnContextRestore` calls it on `webglcontextrestored`, registered
 after three's own listener so it runs before any frame. The cost of a recovery is one cut of every chunk (the cost of a
 full ground update); the cost of not recovering would have been a throw a frame.
+
+## Cut C, as built (GH-1819)
+
+A chunked map (above 48x48) holds NO whole-map ground or scatter build. `composeTerrainFrom(..., retain: 'chunks')` builds
+nothing whole-map; `state.groundSource` and `state.scatterSource` are `ChunkSource`s (`terrain/chunks.ts`) that cut a chunk
+straight from the tile emitter (`buildTileRect`, `tiled-mesh.ts`) over this build's own inputs. A map of 48x48 or less keeps
+`retain: 'whole'`: its one mesh IS the build.
+
+- **A fresh build** cuts each chunk from the emitter: every float equals the slice of a whole-map build (the colour is mapped
+  from the float32 the whole build would store, `Math.fround`, so the two agree to the bit).
+- **A collapse** diffs the new inputs against the last build's frozen copies (unchanged: `changedTerrainTiles`), widens by
+  `SPLICE_RADIUS_TILES`, and the layer re-emits only the chunks holding a marked tile, from the new source; the others keep the
+  geometry they hold, which is a function of inputs that did not change.
+- **A restored graphics context** (cut B's path) re-cuts every chunk from the layer's latest source. The source reads COPIES of
+  the two arrays the world writes in place (`blocked`, `cover`), made when the build ran, so a restore draws what the last
+  build saw and not the sim's live array (`chunk-build.test.ts` changes the world between the loss and the restore).
+- `composed.ground` and `composed.scatter` of such a build are empty, and `state.ground` and `state.scatter` are null;
+  `wholeBuilds(state)` is the specs' way to read a whole-map build and throws on this one.
+
+| renderer ArrayBuffers (MiB) | 48x48 | 80x80 | 96x96 |
+|---|---:|---:|---:|
+| after cut B | 21.52 | 30.26 | 38.12 |
+| after cut C | 21.52 | 17.89 | 19.55 |
+| cut C saves | 0 | 12.37 | 18.57 |
+| both cuts save, against the start | 0 | 25.78 | 38.75 |
+
+**What it costs.** The whole-map build was also what made a collapse cheap: it copied every clean tile and re-emitted a few.
+Without it a touched chunk is re-emitted whole (1,024 tiles, ground and scatter). Measured in Node, warm, one machine, on the
+last structure of each map (it touches one chunk of nine, as every shipped collapse does on the game's 32-tile chunks):
+
+| map | collapse before cut C | collapse after | one chunk, ground and scatter |
+|---|---:|---:|---:|
+| rujm_sawda 80x80 | 9.2 ms | 35.8 ms | 62 ms |
+| milh_flats_l 96x96 | 9.0 ms | 59.9 ms | 52 ms |
+
+That is +27 to +51 ms of main-thread time on the frame a structure falls on a large map, one chunk each; a collapse that
+straddles a chunk edge pays it for each chunk it touches. A full build costs the same or less (633 to 538 ms at 96x96:
+nothing is sliced). The browser's frame time and the 4x-throttled case are not measured here. If that hitch matters, the
+remedy is to spread the touched chunks' re-emit over frames (a chunk stays one frame stale), a behaviour change this cut does
+not make.
