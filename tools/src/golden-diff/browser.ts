@@ -260,8 +260,20 @@ async function captureAttempts(
   let lastErr: unknown;
   for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
     pageErrors.length = 0;
+    // GH-1873 (diagnostic): how long each capture step takes, one line per attempt, so a scenario that times out on CI shows
+    // which step ate the time. Printed on success and on failure.
+    const t0 = Date.now();
+    let last = t0;
+    const laps: string[] = [];
+    const lap = (step: string): void => {
+      const now = Date.now();
+      laps.push(`${step} ${now - last}`);
+      last = now;
+    };
+    const printLaps = (outcome: string): void => console.log(`[${label}] GH-1873 timing, attempt ${attempt + 1} (${outcome}, ${Date.now() - t0} ms in all): ${laps.join(', ')}`);
     try {
       await page.goto(url, { waitUntil: 'load', timeout: 40_000 });
+      lap('goto');
       if (needsDeploy) {
         await dismissDeployGate(page, label);
         // Move the real pointer off the spot the deploy button was at; the
@@ -279,6 +291,7 @@ async function captureAttempts(
         undefined,
         { timeout: 25_000 }
       );
+      lap('lions');
       // The frame loop never ran: `BOOT_FREEZE_INIT_SCRIPT` (installed by
       // `capture()`) dropped its arm, so the sim is at tick 0 and the only
       // frame drawn so far is `main.ts`'s boot frame (GH-141). The old protocol froze
@@ -293,17 +306,28 @@ async function captureAttempts(
       // frames at that tick with a fixed step and a fixed tail -- what the
       // loop used to draw, on a schedule that does not race anything.
       await page.evaluate(() => document.fonts.ready);
+      lap('fonts');
       // GH-1741: the insignia's distance field loads unawaited, so whether the roundels draw was a race. Wait for it
       // (bounded) BEFORE the settle frames, and refuse by name if it never lands. The loop is frozen, so tick 0 holds.
       const insignia = JSON.parse((await page.evaluate(INSIGNIA_READY_SCRIPT)) as string) as { ready: boolean | null };
       const insigniaRefusal = insigniaReadyRefusal(insignia.ready);
       if (insigniaRefusal !== null) throw new Error(insigniaRefusal);
+      lap('insignia');
       const settled = JSON.parse((await page.evaluate(BOOT_SETTLE_SCRIPT)) as string) as { tick: number };
       // ASSERTED, not hoped for: a `main.ts` change that let the loop run
       // anyway fails the capture by name instead of drifting as "noise".
       const refusal = bootFreezeRefusal(settled.tick);
       if (refusal !== null) throw new Error(refusal);
+      lap('settle');
       const raw = await page.evaluate(script);
+      lap('script');
+      // GH-1873: is the page's main thread free before the screenshot? One trivial round trip, then 2 s of long tasks.
+      await page.evaluate(() => 1);
+      lap('roundtrip');
+      const busy = (await page.evaluate(`new Promise((done) => { let n = 0, ms = 0; try { const o = new PerformanceObserver((l) => { for (const e of l.getEntries()) { n++; ms += e.duration; } }); o.observe({ type: 'longtask', buffered: false }); setTimeout(() => { o.disconnect(); done(JSON.stringify({ n, ms: Math.round(ms) })); }, 2000); } catch (e) { done(JSON.stringify({ err: String(e) })); } })`)) as string;
+      lap(`longtasks-2s ${busy}`);
+      const inPage = (await page.evaluate('JSON.stringify(window.__gh1873 ?? null)')) as string;
+      if (inPage !== 'null') laps.push(`in-page ${inPage}`);
       const result = JSON.parse(raw as string) as CaptureResult;
       const clip = { x: result.rect.x, y: result.rect.y, width: result.rect.w, height: result.rect.h };
       if (arm !== 'legacy') {
@@ -316,12 +340,17 @@ async function captureAttempts(
         const second = await page.screenshot({ clip, path: outFile });
         const unsettled = settledFrameRefusal(first, second);
         if (unsettled !== null) throw new Error(unsettled);
+        lap('screenshots');
+        printLaps('ok');
         return result;
       }
       await page.screenshot({ path: outFile, clip });
+      lap('screenshot');
+      printLaps('ok');
       return result;
     } catch (err) {
       lastErr = err;
+      printLaps(`failed: ${(err as Error).message.split('\n')[0]}`);
       console.warn(`[${label}] capture attempt ${attempt + 1} failed: ${(err as Error).message}`);
       for (const line of pageErrors.slice(0, 10)) console.warn(`[${label}]   page said: ${line}`);
       if (pageErrors.length === 0) console.warn(`[${label}]   the page reported no errors of its own.`);
