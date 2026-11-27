@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyMissionLocale, type MissionLocaleOverlay } from '@lions/data';
 // @ts-expect-error: a plain .mjs module with no declarations, like the other validators the tools tests import.
-import { buildEnglishCatalogue, buildEnglishChallenges, buildEnglishPlaces, buildEnglishRegionText, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishChallengeFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishStructureFailures, englishUnitFailures, overlayFailures, challengeOverlayFailures, placeOverlayFailures, regionTextOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
+import { buildEnglishCatalogue, buildEnglishChallenges, buildEnglishCommander, buildEnglishPlaces, buildEnglishRegionText, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishChallengeFailures, englishCommanderFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishStructureFailures, englishUnitFailures, overlayFailures, challengeOverlayFailures, commanderOverlayFailures, placeOverlayFailures, regionTextOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
 
 const ROOT = join(__dirname, '..', '..');
 interface Say { speaker: string; text: string }
@@ -359,6 +359,55 @@ describe('the English challenge catalogue (GH-1406)', () => {
     const out = challengeOverlayFailures('fr/challenges.json', JSON.parse(text), library, edited) as string[];
     expect(out).toHaveLength(1);
     expect(out[0]).toContain('challenges.thin_wire.blurb is stale');
+  });
+});
+
+// Commander text (GH-1406): `data/locales/en/commander.json` is generated from data/campaign/commander.json, carries a hash per text, and a copy of it is
+// the fixture locale. The oracle reads the source file itself and compares by hand, plus literal censuses.
+describe('the English commander catalogue (GH-1406)', () => {
+  const commander = JSON.parse(readFileSync(join(ROOT, 'data/campaign/commander.json'), 'utf8')) as {
+    ranks: { rank: string; stars: number; promotion_line?: { text: string } }[];
+    villains: Record<string, { lines?: Record<string, string> }>;
+  };
+  const text = readFileSync(join(ROOT, 'data/locales/en/commander.json'), 'utf8');
+  const c = JSON.parse(text) as { ranks: Record<string, { rank: string; promotion_line?: string }>; villains: Record<string, Record<string, string>>; src: Record<string, string> };
+  const h8 = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 8);
+
+  it('has every rank by its stars and every villain with lines, equal to commander.json (hand-compared, with literal census)', () => {
+    expect(commander.ranks.map((r) => r.stars)).toEqual([2, 3, 4, 5]);
+    expect(Object.keys(c.ranks)).toEqual(['2', '3', '4', '5']);
+    expect(Object.keys(c.villains)).toEqual(['marj', 'sur', 'naharin']);
+    for (const r of commander.ranks) {
+      expect(c.ranks[String(r.stars)].rank, String(r.stars)).toBe(r.rank);
+      expect(c.src[`ranks.${r.stars}.rank`]).toBe(h8(r.rank));
+      expect(c.ranks[String(r.stars)].promotion_line, String(r.stars)).toBe(r.promotion_line?.text);
+      if (r.promotion_line !== undefined) expect(c.src[`ranks.${r.stars}.promotion_line`]).toBe(h8(r.promotion_line.text));
+    }
+    for (const [id, v] of Object.entries(commander.villains)) {
+      for (const [state, line] of Object.entries(v.lines ?? {})) {
+        expect(c.villains[id][state], `${id}.${state}`).toBe(line);
+        expect(c.src[`villains.${id}.${state}`]).toBe(h8(line));
+      }
+    }
+    // 4 titles + 3 promotion lines + 9 villain lines
+    expect(Object.keys(c.src)).toHaveLength(16);
+    expect(c.ranks['2'].rank).toBe('Captain');
+    expect(c.ranks['2'].promotion_line).toBeUndefined();
+    expect(c.villains.sur.killed).toBe('Off the crest, with the basin still in front of him.');
+  });
+  it('is byte-for-byte what the generator writes today, and checks clean', () => {
+    expect(text).toBe(JSON.stringify(buildEnglishCommander(commander), null, 2) + '\n');
+    expect(englishCommanderFailures('en/commander.json', JSON.parse(text), commander)).toEqual([]);
+  });
+  it('`pnpm locales:en` checks it: the generator names the file among those it found current', () => {
+    expect(execFileSync('node', [join(ROOT, 'tools/locales_en.mjs')], { cwd: ROOT, encoding: 'utf8' })).toContain('data/locales/en/commander.json');
+  });
+  it('a locale copied from it passes; one villain line edited in commander.json goes red', () => {
+    expect(commanderOverlayFailures('fr/commander.json', JSON.parse(text), commander)).toEqual([]);
+    const edited = { ...commander, villains: { ...commander.villains, sur: { ...commander.villains.sur, lines: { ...commander.villains.sur.lines, killed: 'Edited.' } } } };
+    const out = commanderOverlayFailures('fr/commander.json', JSON.parse(text), edited) as string[];
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('villains.sur.killed is stale');
   });
 });
 

@@ -91,7 +91,9 @@ import {
   englishCatalogueFailures,
   englishUnitFailures,
   englishChallengeFailures,
+  englishCommanderFailures,
   englishPlaceFailures,
+  commanderOverlayFailures,
   englishRegionTextFailures,
   regionTextOverlayFailures,
   englishStructureFailures,
@@ -1293,6 +1295,29 @@ const garrisonableSymbols = new Set(
     }
     if (!existsSync(join(ROOT, 'data/locales/en/challenges.json'))) {
       failures.push(...englishChallengeFailures('data/locales/en/challenges.json', null, library, []));
+    }
+  }
+}
+
+// --- commander text locale overlays (GH-1406) --------------------------------
+// data/locales/<lang>/commander.json: each rank's title and promotion line (by star count) and each villain's three card lines (by region id),
+// from data/campaign/commander.json. Every key a real one, every text a trimmed string within its cap (a rank 32, a line 240), every translated text
+// carrying the hash of the English it was translated from (`commanderOverlayFailures`; a stale or missing hash is LAG for a staged language and a
+// failure for a shipped one). `en` is the GENERATED template, held to exact parity. A language with no commander.json plays the text in English.
+{
+  const commanderJson = loadJson(join(ROOT, 'data/campaign/commander.json'));
+  if (commanderJson) {
+    for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+      if (!file.endsWith('commander.json')) continue;
+      const overlay = loadJson(file);
+      if (!overlay) continue;
+      const lang = basename(dirname(file));
+      failures.push(...commanderOverlayFailures(rel(file), overlay, commanderJson, stagingOf(lang)));
+      if (lang === 'en') failures.push(...englishCommanderFailures(rel(file), overlay, commanderJson));
+      checked += 1;
+    }
+    if (!existsSync(join(ROOT, 'data/locales/en/commander.json'))) {
+      failures.push(...englishCommanderFailures('data/locales/en/commander.json', null, commanderJson));
     }
   }
 }

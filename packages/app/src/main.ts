@@ -417,6 +417,7 @@ import { loadPlaceOverlay, localizedWorld, mapName, setPlaceOverlay } from './pl
 import { loadStructureOverlay, localizedStructureNames, setStructureOverlay } from './structure-text';
 import { loadChallengeOverlay, setChallengeOverlay } from './challenge-text';
 import { loadRegionTextOverlay, localizedRegionText, setRegionTextOverlay } from './region-text';
+import { loadCommanderOverlay, localizedCommander, setCommanderOverlay } from './commander-text';
 
 /** Deploy base ('/' locally, '/<repo>/' on GitHub Pages) — every asset URL
  *  is built from it so the same bundle works in both places. */
@@ -997,6 +998,8 @@ async function main(): Promise<void> {
   setChallengeOverlay(await loadChallengeOverlay(lang, BASE));
   // GH-1406: each campaign region's faction and doctrine (the board's card line), from data/locales/<lang>/regions.json, under the same skip rules.
   setRegionTextOverlay(await loadRegionTextOverlay(lang, BASE));
+  // GH-1406: the commander file's rank titles, promotion lines and villain lines, from data/locales/<lang>/commander.json, under the same skip rules.
+  setCommanderOverlay(await loadCommanderOverlay(lang, BASE));
   applyLocale(document.documentElement, pseudoMode === PSEUDO_RTL ? PSEUDO_RTL : lang);
   sessionLang = sessionLangOverride(q.get('lang'), pseudoMode);
   // Dev-only: which keys a screen walk asked for and never got, without
@@ -1251,7 +1254,7 @@ async function main(): Promise<void> {
       countries: parseCountries(countries),
       ledger: boardLedger,
       ...(challengeBoard === null ? {} : { townMark: challengeBoard.challengeTownMark(boardWorld, boardLedger) }),
-      commander: parseCommander(commander),
+      commander: localizedCommander(parseCommander(commander)),
       missionOf: (id) => (missionManifest as Record<string, MissionSummary | undefined>)[id],
       portraitUrl: commanderPortraitUrl,
       // So a click on the 3D board's ground changes screen without reloading
@@ -2284,7 +2287,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // but, like `phase`, not modelled on `@lions/sim`'s `MissionJson` -- nothing
   // in the sim reads either field -- so it is read off the raw JSON here
   // rather than widening that type for a lookup only `app` makes.
-  const commanderData = parseCommander(commander);
+  const commanderData = localizedCommander(parseCommander(commander));
   const worldData = parseWorld(world);
   const missionTown = (mission as { town?: string } | undefined)?.town;
   const enemyRegion = regionForTown(worldData, missionTown);
