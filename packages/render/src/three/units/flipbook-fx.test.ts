@@ -321,7 +321,7 @@ function mockKill(fx: FlipbookFx, r: Rand, x: number, h: number, z: number, powe
   }
   // Was 16 cook-off fires; 10 after the option A trim (23 Oct).
   for (let k = 0; k < 10; k++) {
-    fx.spawn({ x: x + (r() - 0.5) * 0.6, y: h + 0.3, z: z + (r() - 0.5) * 0.6, vy: 0.9 + r() * 0.6, delayMs: 450 + 300 * k, durationMs: 900 + 400 * r(), scale: fs * 0.22, type: FLIP_FIRE });
+    fx.spawn({ x: x + (r() - 0.5) * 0.6, y: h + 0.3, z: z + (r() - 0.5) * 0.6, vy: 0.9 + r() * 0.6, delayMs: 450 + 300 * k, durationMs: 900 + 400 * r(), scale: fs * 0.22, type: FLIP_FIRE, tint: 1 }); // soot-less (GH-1705)
   }
   // Was 36 puffs, delay 150 + 220k, life 7000 + 3000r, scale rand 0.9; the
   // lead's option A trim (23 Oct) made it 24, 150 + 210k, 6000 + 2000r, 0.5.
@@ -370,6 +370,14 @@ function expectSameInstances(a: number[][], b: number[][]): void {
 }
 
 const RAND_PINS = [0, 0.37, 0.999];
+
+describe("catastrophic_kill's cook-off flecks are soot-less (GH-1705 D1)", () => {
+  it('the one fire layer of 0.22 x fireball sets soot_tail false, and no other fire layer in the recipe does', () => {
+    // mutation: removing `"soot_tail": false` from data/vfx/catastrophic_kill.json turns this red
+    const fire = (catastrophicKill.flipbook as FlipbookLayerSpec[]).filter((L) => L.type === 'fire');
+    expect(fire.filter((L) => L.soot_tail === false).map((L) => L.scale.base)).toEqual([0.22]);
+  });
+});
 
 describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
   type Case = {
