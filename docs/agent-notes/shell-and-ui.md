@@ -33,6 +33,11 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `purgeEvents` (raw `event_batch` rows by `received_at`: three slices of `INGEST_DAY.global` = 5,000, so a run clears more than a
   full day of ingest; the old 2,000 a day fell behind), `purgePlayers` (a `players` row by `last_seen`, with its `accounts` row in the
   same batch, plus any orphan `accounts` row by its own `t`; strict `<`, so a row at exactly 180 days is kept) and `purgeRateDays`.
+  **GH-1417 (lead, 27 Nov): the cron is two passes on alternate UTC days (`cron.ts`, `passOf`): ODD days run the retention pass (the privacy
+  trim, `purgePrivacyRequests`, at most 2 statements; PR 1502's report delete joins it), EVEN days the main pass (everything below, unchanged, 49 at worst).
+  Same one daily trigger, no `wrangler.jsonc` change, no limit raised. Each pass is metered alone by `cron-budget.test.ts`, strictly under 50, and
+  each statement selects only rows that still need it, so a pass run twice, out of order or on the wrong day neither re-trims nor misses. Cost: the
+  main pass now runs every other day, so a sweep's per-run slice is sized for TWO days of ingest; rebalance by moving a sweep in `runCronPass`.**
   Each is a few big `DELETE ... LIMIT` statements, never a loop of small ones: the Free plan allows 50 D1 queries per invocation and
   `purge.test.ts` counts them. **The whole run is held under the 50 (GH-1432), counted PER STATEMENT, as a deliberate conservative
   POLICY, stricter than the platform:** D1's limits page counts a `db.batch()` call as ONE query, not one per statement (the PM's
