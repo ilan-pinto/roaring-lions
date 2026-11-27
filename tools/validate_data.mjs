@@ -94,8 +94,10 @@ import {
   commanderOverlayFailures,
   englishRegionTextFailures,
   regionTextOverlayFailures,
+  englishStructureFailures,
   overlayFailures,
   placeOverlayFailures,
+  structureOverlayFailures,
   unitOverlayFailures,
   removeTriggerFailures,
   triggerLabelFailures,
@@ -1243,6 +1245,27 @@ const garrisonableSymbols = new Set(
   }
   if (!existsSync(join(ROOT, 'data/locales/en/units.json'))) {
     failures.push(...englishUnitFailures('data/locales/en/units.json', null, []));
+  }
+}
+
+// --- structure-name locale overlays (GH-1406) --------------------------------
+// data/locales/<lang>/structures.json: one `name` per structure type id, every id a real type, every name a trimmed string of at most 48
+// characters, every translated name carrying the hash of the English it was translated from (`structureOverlayFailures`; a stale or missing
+// hash is LAG for a staged language and a failure for a shipped one). `en` is the GENERATED template, held to exact parity. A language with
+// no structures.json simply plays its structure names in English.
+{
+  const typesById = new Map(Object.values(structureCatalogue?.types ?? {}).filter((st) => typeof st?.id === 'string').map((st) => [st.id, st]));
+  for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+    if (!file.endsWith('structures.json')) continue;
+    const overlay = loadJson(file);
+    if (!overlay) continue;
+    const lang = basename(dirname(file));
+    failures.push(...structureOverlayFailures(rel(file), overlay, typesById, stagingOf(lang)));
+    if (lang === 'en') failures.push(...englishStructureFailures(rel(file), overlay, [...typesById.values()]));
+    checked += 1;
+  }
+  if (!existsSync(join(ROOT, 'data/locales/en/structures.json'))) {
+    failures.push(...englishStructureFailures('data/locales/en/structures.json', null, []));
   }
 }
 

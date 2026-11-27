@@ -104,8 +104,8 @@ function appSources(): [string, string][] {
 
 describe('the wiring (source guards; main.ts cannot be mounted in a unit test)', () => {
   const main = appSources().find(([f]) => f === 'main.ts')?.[1] ?? '';
-  it('main.ts installs the overlay beside the place overlay, from the locale chosen at boot', () => {
-    expect(main).toMatch(/setPlaceOverlay\(await loadPlaceOverlay\(lang, BASE\)\);\s*(?:\/\/[^\n]*\n\s*)*setRegionTextOverlay\(await loadRegionTextOverlay\(lang, BASE\)\);/);
+  it('main.ts installs the overlay beside the structure overlay, from the locale chosen at boot', () => {
+    expect(main).toMatch(/setStructureOverlay\(await loadStructureOverlay\(lang, BASE\)\);\s*(?:\/\/[^\n]*\n\s*)*setRegionTextOverlay\(await loadRegionTextOverlay\(lang, BASE\)\);/);
   });
   it('the campaign board is given the world with the region text on it, once, where main.ts hands it over', () => {
     expect(main).toContain('const boardWorld = localizedRegionText(localizedWorld(parseWorld(world)));');

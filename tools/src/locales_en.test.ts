@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyMissionLocale, type MissionLocaleOverlay } from '@lions/data';
 // @ts-expect-error: a plain .mjs module with no declarations, like the other validators the tools tests import.
-import { buildEnglishCatalogue, buildEnglishCommander, buildEnglishPlaces, buildEnglishRegionText, buildEnglishUnits, englishCatalogueFailures, englishCommanderFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishUnitFailures, commanderOverlayFailures, overlayFailures, placeOverlayFailures, regionTextOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
+import { buildEnglishCatalogue, buildEnglishCommander, buildEnglishPlaces, buildEnglishRegionText, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishCommanderFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishStructureFailures, englishUnitFailures, commanderOverlayFailures, overlayFailures, placeOverlayFailures, regionTextOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
 
 const ROOT = join(__dirname, '..', '..');
 interface Say { speaker: string; text: string }
@@ -260,6 +260,55 @@ describe('the English unit catalogue (GH-1406 part 5)', () => {
     const out = unitOverlayFailures('fr/units.json', JSON.parse(unitText), edited) as string[];
     expect(out).toHaveLength(1);
     expect(out[0]).toContain(`unit "${withBlurb.id}" overlay blurb is stale`);
+  });
+});
+
+// Structure names (GH-1406): `data/locales/en/structures.json` is generated from data/structures.json, carries a hash per name, and a copy of it is the
+// fixture locale. The oracle reads the source file itself and compares by hand, plus literals for the three names it must hold.
+describe('the English structure catalogue (GH-1406)', () => {
+  const source = JSON.parse(readFileSync(join(ROOT, 'data/structures.json'), 'utf8')) as { types: Record<string, { id: string; name?: string }> };
+  const types = Object.values(source.types);
+  const text = readFileSync(join(ROOT, 'data/locales/en/structures.json'), 'utf8');
+  const c = JSON.parse(text) as Record<string, { name?: string; src: Record<string, string> }>;
+  const h8 = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 8);
+
+  it('has an entry for every structure type, equal to data/structures.json (hand-compared, with literal census)', () => {
+    expect(Object.keys(c).sort()).toEqual(types.map((t) => t.id).sort());
+    expect(types).toHaveLength(28);
+    for (const t of types) {
+      expect(c[t.id].name, t.id).toBe(t.name);
+      expect(c[t.id].src.name, t.id).toBe(h8(t.name as string));
+      expect(Object.keys(c[t.id]).sort(), t.id).toEqual(['name', 'src']);
+    }
+    expect(c.apartment.name).toBe('Apartment Block');
+    expect(c.camp.name).toBe('Field Camp');
+    expect(c.clinic.name).toBe('Clinic');
+  });
+  it('is byte-for-byte what the generator writes today, and checks clean', () => {
+    expect(text).toBe(JSON.stringify(buildEnglishStructures(types), null, 2) + '\n');
+    expect(englishStructureFailures('en/structures.json', JSON.parse(text), types)).toEqual([]);
+  });
+  it('`pnpm locales:en` checks it: the generator names the file among those it found current', () => {
+    const out = execFileSync('node', [join(ROOT, 'tools/locales_en.mjs')], { cwd: ROOT, encoding: 'utf8' });
+    expect(out).toContain('data/locales/en/structures.json');
+    expect(out).toContain('data/locales/en/places.json');
+  });
+  it('a locale copied from it passes; one name edited in data/structures.json goes red', () => {
+    const byId = new Map(types.map((t) => [t.id, t]));
+    expect(structureOverlayFailures('fr/structures.json', JSON.parse(text), byId)).toEqual([]);
+    const edited = new Map(byId);
+    edited.set('clinic', { id: 'clinic', name: 'Clinic!' });
+    const out = structureOverlayFailures('fr/structures.json', JSON.parse(text), edited) as string[];
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('structure "clinic" overlay name is stale');
+  });
+  it('the parity check fails on a missing file, a missing type, a stale type and a drifted name', () => {
+    expect(englishStructureFailures('en/structures.json', null, types)).toHaveLength(1);
+    const gone = JSON.parse(text);
+    delete gone.clinic;
+    expect(englishStructureFailures('en/structures.json', gone, types).join('\n')).toContain('no entry for structure "clinic"');
+    expect(englishStructureFailures('en/structures.json', { ...JSON.parse(text), ghost: { name: 'x', src: { name: h8('x') } } }, types).join('\n')).toContain('"ghost"');
+    expect(englishStructureFailures('en/structures.json', JSON.parse(text), types.map((t) => (t.id === 'camp' ? { ...t, name: 'Camp' } : t))).join('\n')).toContain('structure "camp" name differs');
   });
 });
 

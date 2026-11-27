@@ -19,6 +19,11 @@ export const MAX_PLACE_NAME: number;
 export function buildEnglishPlaces(world: object, maps: Iterable<object>): { world: string; regions: Record<string, string>; towns: Record<string, string>; maps: Record<string, string>; src: Record<string, string> };
 export function englishPlaceFailures(file: string, catalogue: unknown, world: object, maps: Iterable<object>): string[];
 export function placeOverlayFailures(file: string, overlay: unknown, world: object, maps: Map<string, object>, opts?: { staged?: boolean; lag?: string[] }): string[];
+/** GH-1406: structure type names (`data/structures.json`). */
+export const MAX_STRUCTURE_NAME: number;
+export function buildEnglishStructures(structures: readonly object[]): Record<string, { name: string; src: { name: string } }>;
+export function englishStructureFailures(file: string, catalogue: unknown, structures: readonly object[]): string[];
+export function structureOverlayFailures(file: string, overlay: unknown, structures: Map<string, object>, opts?: { staged?: boolean; lag?: string[] }): string[];
 /** GH-1406: a campaign region's faction and doctrine (data/campaign/world.json). */
 export const MAX_REGION_FACTION: number;
 export const MAX_REGION_DOCTRINE: number;
