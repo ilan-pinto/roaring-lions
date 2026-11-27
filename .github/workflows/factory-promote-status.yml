@@ -28,12 +28,16 @@ permissions:
   issues: write
   pull-requests: read
 
+# A group per run: every push to main gets its own run, so no promotion's flips are dropped behind a pending one.
 concurrency:
-  group: factory-promote-status
+  group: factory-promote-status-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
   flip:
+    # main only, whatever starts it (steward review of PR 1865): a dispatch from another branch does nothing, and the
+    # script also refuses to apply a range whose end is not on origin/main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

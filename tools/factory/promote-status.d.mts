@@ -3,6 +3,9 @@
 export const IN_PROGRESS: string;
 export const DONE: string;
 export function prNumbersOf(subjects: readonly string[]): number[];
+export function stripCode(body: string | null | undefined): string;
+export function notOnMainProblem(after: string, runGit: (args: string[]) => number): string | null;
+export function markerOf(after: string): string;
 export function closingRefsOf(body: string | null | undefined): number[];
 export function titleRefsOf(title: string | null | undefined): number[];
 export interface IssueNow { number: number; state: string; labels: string[]; isPr?: boolean }

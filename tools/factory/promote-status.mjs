@@ -23,7 +23,7 @@
 //
 // Node built-ins only (fetch is global in Node 22), so the workflow needs no `pnpm install`.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -42,11 +42,25 @@ export function prNumbersOf(subjects) {
   return [...found].sort((a, b) => a - b);
 }
 
-/** The issues a PR body closes: a closing keyword, then `GH-n` or `#n`. Sorted, unique. Pure. */
+/** A body with its fenced and inline code removed, so a quoted example ("Closes GH-1" in a code block) is not a claim. Pure. */
+export function stripCode(body) {
+  return String(body ?? '')
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/`[^`\n]*`/g, ' ');
+}
+
+/**
+ * The issues a PR body closes: a closing keyword, then `GH-n` or `#n`, outside code, and not negated ("does not close
+ * GH-12", "never fixes GH-3"). Sorted, unique. Pure.
+ */
 export function closingRefsOf(body) {
+  const text = stripCode(body);
   const found = new Set();
   const re = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:GH-|#)(\d+)\b/gi;
-  for (const m of String(body ?? '').matchAll(re)) found.add(Number(m[1]));
+  for (const m of text.matchAll(re)) {
+    if (/(?:\bnot|\bnever|n't)\s+$/i.test(text.slice(Math.max(0, (m.index ?? 0) - 16), m.index))) continue;
+    found.add(Number(m[1]));
+  }
   return [...found].sort((a, b) => a - b);
 }
 
@@ -76,10 +90,31 @@ export function planFlip(prs, issues) {
     if (!issue) skipped.push({ issue: n, why: 'not found' });
     else if (issue.isPr) skipped.push({ issue: n, why: 'is a pull request, not an issue' });
     else if (issue.labels.includes(DONE) && issue.state === 'closed') skipped.push({ issue: n, why: 'already done' });
+    // Only an issue the factory marked in progress is flipped (steward review of PR 1865): a PR body edited after the merge
+    // can then name only an issue that was already in work. `status:done` but still open is a partial earlier run, finished.
+    else if (!issue.labels.includes(IN_PROGRESS) && !issue.labels.includes(DONE))
+      skipped.push({ issue: n, why: `not ${IN_PROGRESS} (flip by hand if it should be done)` });
     else flip.push({ issue: n, prs: from, close: issue.state !== 'closed', removeInProgress: issue.labels.includes(IN_PROGRESS) });
   }
   return { flip, unlinked: unlinked.sort((a, b) => a.pr - b.pr), skipped };
 }
+
+/**
+ * Whether `after` is on main: `git merge-base --is-ancestor <after> origin/main`, through `runGit` (it returns the exit
+ * status). Only a range whose end is on main may be applied (steward review of PR 1865: a dispatch from another branch,
+ * with any range, must not close an issue whose change is not on main). Pure but for `runGit`.
+ * @param {string} after
+ * @param {(args: string[]) => number} runGit
+ * @returns {string | null} a problem, or null when the commit is on main
+ */
+export function notOnMainProblem(after, runGit) {
+  const status = runGit(['merge-base', '--is-ancestor', after, 'origin/main']);
+  if (status === 0) return null;
+  return status === 1 ? `${after.slice(0, 9)} is not on origin/main, so nothing is applied` : `git could not compare ${after.slice(0, 9)} with origin/main (exit ${status})`;
+}
+
+/** The hidden marker that makes the comment idempotent per range end. Pure. */
+export const markerOf = (after) => `<!-- factory-promote-status: ${after} -->`;
 
 /** `<before>..<after>`, both 40-hex, before not all zeros (a new branch has no range). Pure. */
 export function parseRange(value) {
@@ -162,13 +197,33 @@ async function main(argv) {
   ];
   summary(lines);
   if (!apply) return;
+  const notOnMain = notOnMainProblem(range.after, (args) => spawnSync('git', args).status ?? 2);
+  if (notOnMain) {
+    console.error(`promote-status: refused: ${notOnMain}`);
+    process.exit(1);
+  }
+  // One issue's write error never stops the others (steward review of PR 1865); the run fails at the end, naming them.
+  // A re-run after a partial failure does not comment twice: the comment carries a marker per range end.
+  const failed = [];
   for (const f of plan.flip) {
-    await github('POST', `/repos/${repo}/issues/${f.issue}/labels`, token, { labels: [DONE] });
-    if (f.removeInProgress) await github('DELETE', `/repos/${repo}/issues/${f.issue}/labels/${encodeURIComponent(IN_PROGRESS)}`, token);
-    await github('POST', `/repos/${repo}/issues/${f.issue}/comments`, token, {
-      body: `Reached main in ${head} (PR ${f.prs.join(', PR ')}): ${DONE}.\n\n---\n_Posted by the factory's promotion step (tools/factory/promote-status.mjs)._`,
-    });
-    if (f.close) await github('PATCH', `/repos/${repo}/issues/${f.issue}`, token, { state: 'closed', state_reason: 'completed' });
+    try {
+      await github('POST', `/repos/${repo}/issues/${f.issue}/labels`, token, { labels: [DONE] });
+      if (f.removeInProgress) await github('DELETE', `/repos/${repo}/issues/${f.issue}/labels/${encodeURIComponent(IN_PROGRESS)}`, token);
+      const marker = markerOf(range.after);
+      const comments = (await github('GET', `/repos/${repo}/issues/${f.issue}/comments?per_page=100`, token)) ?? [];
+      if (!comments.some((c) => String(c.body ?? '').includes(marker))) {
+        await github('POST', `/repos/${repo}/issues/${f.issue}/comments`, token, {
+          body: `Reached main in ${head} (PR ${f.prs.join(', PR ')}): ${DONE}.\n\n${marker}\n---\n_Posted by the factory's promotion step (tools/factory/promote-status.mjs)._`,
+        });
+      }
+      if (f.close) await github('PATCH', `/repos/${repo}/issues/${f.issue}`, token, { state: 'closed', state_reason: 'completed' });
+    } catch (err) {
+      failed.push(`GH-${f.issue}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
+    }
+  }
+  if (failed.length) {
+    summary(['', `Writes that failed (re-run to finish them; nothing is commented twice):`, ...failed.map((f) => `- ${f}`)]);
+    process.exit(1);
   }
 }
 

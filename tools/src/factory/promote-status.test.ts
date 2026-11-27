@@ -2,7 +2,7 @@
 // (the lead's rule of 27 Nov 2026). Every input is a literal; nothing here reads the code it checks for its expectations.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DONE, IN_PROGRESS, closingRefsOf, parseRange, planFlip, prNumbersOf, titleRefsOf, type IssueNow } from '../../factory/promote-status.mjs';
+import { DONE, IN_PROGRESS, closingRefsOf, markerOf, notOnMainProblem, parseRange, planFlip, prNumbersOf, stripCode, titleRefsOf, type IssueNow } from '../../factory/promote-status.mjs';
 
 describe('prNumbersOf', () => {
   it('reads a gatekeeper squash, a GitHub squash and a merge commit, once each', () => {
@@ -23,6 +23,11 @@ describe('prNumbersOf', () => {
 describe('closingRefsOf', () => {
   it('reads the template line and the other closing keywords, in either ref form', () => {
     expect(closingRefsOf('## Summary\n\nCloses GH-1822\n\nAlso fixes #1830, and Resolved: GH-1797.')).toEqual([1797, 1822, 1830]);
+  });
+  it('ignores a ref inside code, fenced or inline, and a negated one (steward review of PR 1865)', () => {
+    expect(closingRefsOf('Template:\n```\nCloses GH-1\n```\nand `Fixes GH-2` inline. Closes GH-3')).toEqual([3]);
+    expect(closingRefsOf('This does not close GH-12, never fixes GH-13, and doesn\'t resolve GH-14. Closes GH-15')).toEqual([15]);
+    expect(stripCode('a `b` c')).toBe('a   c');
   });
   it('ignores a mention with no closing keyword (a parent named in passing is not closed)', () => {
     expect(closingRefsOf('R4-F1 of GH-559; follows PR 1793; see GH-1780. Closing remarks: none.')).toEqual([]);
@@ -57,18 +62,16 @@ describe('planFlip', () => {
       skipped: [],
     });
   });
-  it('flips an issue a dev merge already closed (reopened or not), and one with no status label yet', () => {
+  it('flips an in-progress issue a dev merge already closed, and never one the factory has not marked in progress', () => {
     const plan = planFlip(
       [{ number: 10, body: 'Closes GH-1 and closes GH-2' }],
       new Map<number, IssueNow>([
         [1, { number: 1, state: 'closed', labels: [IN_PROGRESS] }],
-        [2, open(2, [])],
+        [2, open(2, ['factory:in-review'])],
       ])
     );
-    expect(plan.flip).toEqual([
-      { issue: 1, prs: [10], close: false, removeInProgress: true },
-      { issue: 2, prs: [10], close: true, removeInProgress: false },
-    ]);
+    expect(plan.flip).toEqual([{ issue: 1, prs: [10], close: false, removeInProgress: true }]);
+    expect(plan.skipped).toEqual([{ issue: 2, why: 'not status:in-progress (flip by hand if it should be done)' }]);
   });
   it('closes an issue labelled done but left open: "already done" means done AND closed', () => {
     const plan = planFlip([{ number: 30, body: 'Closes GH-9' }], new Map<number, IssueNow>([[9, { number: 9, state: 'open', labels: [DONE] }]]));
@@ -97,6 +100,20 @@ describe('planFlip', () => {
   });
 });
 
+describe('notOnMainProblem and markerOf', () => {
+  const sha = 'c'.repeat(40);
+  it('applies only a range whose end is on origin/main, asking git exactly that', () => {
+    const calls: string[][] = [];
+    expect(notOnMainProblem(sha, (args) => (calls.push(args), 0))).toBeNull();
+    expect(calls).toEqual([['merge-base', '--is-ancestor', sha, 'origin/main']]);
+    expect(notOnMainProblem(sha, () => 1)).toBe('ccccccccc is not on origin/main, so nothing is applied');
+    expect(notOnMainProblem(sha, () => 128)).toBe('git could not compare ccccccccc with origin/main (exit 128)');
+  });
+  it('marks a comment per range end, so a re-run does not comment twice', () => {
+    expect(markerOf(sha)).toBe(`<!-- factory-promote-status: ${sha} -->`);
+  });
+});
+
 describe('parseRange', () => {
   const a = 'a'.repeat(40);
   const b = 'b'.repeat(40);
@@ -116,6 +133,12 @@ describe('factory-promote-status.yml', () => {
   it('runs on a push to main (every promotion and hotfix), and by hand', () => {
     expect(code).toMatch(/^on:\n {2}push:\n {4}branches: \[main\]\n {2}workflow_dispatch:/m);
     expect(code).not.toMatch(/pull_request_target|pull_request:/);
+  });
+  it('the job runs on main only, however it was started (steward review of PR 1865)', () => {
+    expect(code).toMatch(/\n {2}flip:\n {4}if: github\.ref == 'refs\/heads\/main'\n/);
+  });
+  it('gives every push its own run, so no promotion waits behind a pending one and is dropped', () => {
+    expect(code).toContain('group: factory-promote-status-${{ github.run_id }}');
   });
   it('holds only the permissions it needs, and no secret but the run token', () => {
     const block = code.match(/^permissions:\n((?: {2}.*\n)+)/m)?.[1] ?? '';
