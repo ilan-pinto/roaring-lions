@@ -32,4 +32,24 @@ describe('loadRapier', () => {
     expect(rapierRequests()).toBe(1);
     expect((fake.init as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
+
+  it('with a ragdoll cap above 0: one mission\'s failed load leaves it on the animated fall, and the next mission gets ragdolls', async () => {
+    vi.resetModules();
+    const { loadRapier } = await import('./rapier');
+    const { RagdollSystem } = await import('./ragdoll-system');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const ENV = { groundAt: (): number => 0, boxesNear: () => [] };
+    const fake = { init: vi.fn(async () => undefined) } as unknown as Rapier;
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    const first = new RagdollSystem<number>(16, ENV, () => loadRapier(() => Promise.reject(new Error('fetch failed'))));
+    await flush();
+    expect(first.ready).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const next = new RagdollSystem<number>(16, ENV, () => loadRapier(() => Promise.resolve(fake)));
+    await flush();
+    expect(next.ready).toBe(true);
+    warn.mockRestore();
+  });
 });
