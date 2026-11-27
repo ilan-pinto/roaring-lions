@@ -56,7 +56,7 @@ export const SOFT_PARTICLE_GLSL = /* glsl */ `
   float rlSoftFade(float sceneDepth, float fragDepth, float span, float size) {
     float gap = (sceneDepth - fragDepth) * span;
     float range = max(${SOFT_PARTICLE_MIN_RANGE.toFixed(3)}, size * ${SOFT_PARTICLE_RANGE_PER_SIZE.toFixed(3)});
-    return 1.0; // MUTATION (GH-1873), reverted next
+    return smoothstep(0.0, range, gap);
   }
 `;
 
