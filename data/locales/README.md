@@ -82,6 +82,35 @@ these were English under every locale until now.
 - Structure names are DATA, like unit and mission text, so the pseudo-locale does not bracket them.
 - No language ships a `structures.json` yet. A staged language without one is green and lags nothing; it plays every structure name in English.
 
+## Challenge and amendment text: `challenges.json` (GH-1406)
+
+`data/locales/<lang>/challenges.json` translates the LABEL and BLURB of each amendment to the orders (the five in
+`data/challenges/amendments.json` and each mission's own, such as "No fast wheels") and of each mission's named challenge ("Thin Wire"). The
+deploy panel and the after-action challenge line show them. Unit, mission, place and structure text had overlays; these were English under
+every locale until now.
+
+```json
+{
+  "amendments": { "<amendment id>": { "label": "…", "blurb": "…" } },
+  "challenges": { "<challenge id>": { "label": "…", "blurb": "…" } },
+  "src": { "amendments.<id>.label": "<8 hex>", "amendments.<id>.blurb": "<8 hex>", "challenges.<id>.label": "<8 hex>", "challenges.<id>.blurb": "<8 hex>" }
+}
+```
+
+- **Every entry and every field is optional**; a text the file does not carry shows the English. Only text is replaced, on a copy (`@lions/data`'s
+  `applyAmendmentLocale` and `applyChallengeLocale`, through `packages/app/src/challenge-text.ts`): ids, offers, operations and win terms are what
+  the run is built and scored from, and the overlay carries none of them, so a run in any language is the same run. An amendment id is unique
+  across the library and every mission's own, and a challenge id across the pilot (`validate:data` fails the English template on a duplicate).
+- **`src` is the stale-translation guard**, exactly as for places: a path to the first 8 hex characters of the SHA-256 of the CURRENT English text
+  (`sourceHash`). **`data/locales/en/challenges.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity), so
+  editing a label or a blurb means regenerating it in the same commit. Copy it, translate the values, leave `src` alone.
+- `validate:data` (`challengeOverlayFailures`, `tools/validate_narrative.mjs`) refuses an id that is not in `data/challenges`, any field but `label` and
+  `blurb`, a text that is empty or untrimmed, a label over **32 characters** or a blurb over **160** (the schema's own caps for the English), a
+  `src` for a text the file does not translate, and a `src` that is not 8 lowercase hex characters. A translated text with no `src`, or one that no
+  longer matches the English, is **lag**: reported for a staged language, a failure for a shipped one (the section below).
+- Challenge text is DATA, like unit and mission text, so the pseudo-locale does not bracket it.
+- No language ships a `challenges.json` yet. A staged language without one is green and lags nothing; it plays every challenge text in English.
+
 ## Place names: `places.json` (GH-1406)
 
 `data/locales/<lang>/places.json` translates the names of PLACES: the campaign world, its regions and towns (`data/campaign/world.json`) and the

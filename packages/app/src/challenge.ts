@@ -33,6 +33,7 @@ import {
   type OverlayMission,
 } from '@lions/data';
 import type { LedgerData, MissionRuntime } from '@lions/sim';
+import { localizedAmendment, localizedChallenge } from './challenge-text';
 // GH-1418: the campaign this build plays (the desktop demo's cut, or the whole of world.json), as the board opens it.
 import { campaignWorldJson } from './shell/demo-cut';
 import { missionOpen, parseWorld, type ParsedWorld } from './campaign';
@@ -172,7 +173,8 @@ export function amendmentOffer(
   if (c === undefined) return null;
   if (postureOf(ledger) === 'easier') return null;
   if (!missionOpen(w, mission.id, ledger)) return null;
-  return c;
+  // GH-1406: the text a player reads goes through the overlay, on a copy; ids, offers and win terms are the source's.
+  return localizedChallenge(c);
 }
 
 /** The amendments a mission offers, in its own `offers` order, each with its data text (library or the mission's own). */
@@ -181,7 +183,7 @@ export function offeredAmendments(c: MissionChallengeJson): AmendmentJson[] {
   return c.offers.map((id) => {
     const a = known.find((x) => x.id === id);
     if (a === undefined) throw new Error(`amendments: ${c.mission} offers "${id}", which is in neither the library nor its own`);
-    return a;
+    return localizedAmendment(a);
   });
 }
 
@@ -243,7 +245,7 @@ export function challengeRung(
   if (ids.length === 0) return null;
   const c = challengeOf(missionId);
   if (c === undefined) return null;
-  const name = c.challenge.label;
+  const name = localizedChallenge(c).challenge.label;
   if (!challengeArmed(c, ids)) {
     const label = new Map(offeredAmendments(c).map((a) => [a.id, a.label] as const));
     const list = c.challenge.amendments.map((id) => label.get(id) ?? id).join(' · ');

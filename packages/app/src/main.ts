@@ -415,6 +415,7 @@ import { KillCauseTracker, causeText, parseKillCause, type KillCause } from './k
 import { loadUnitOverlay, localizedUnit, setUnitOverlay, unitName as textUnitName } from './unit-text';
 import { loadPlaceOverlay, localizedWorld, mapName, setPlaceOverlay } from './place-text';
 import { loadStructureOverlay, localizedStructureNames, setStructureOverlay } from './structure-text';
+import { loadChallengeOverlay, setChallengeOverlay } from './challenge-text';
 
 /** Deploy base ('/' locally, '/<repo>/' on GitHub Pages) — every asset URL
  *  is built from it so the same bundle works in both places. */
@@ -991,6 +992,8 @@ async function main(): Promise<void> {
   setPlaceOverlay(await loadPlaceOverlay(lang, BASE));
   // GH-1406: structure type names, from data/locales/<lang>/structures.json, under the same skip rules.
   setStructureOverlay(await loadStructureOverlay(lang, BASE));
+  // GH-1406: challenge and amendment labels and blurbs, from data/locales/<lang>/challenges.json, under the same skip rules.
+  setChallengeOverlay(await loadChallengeOverlay(lang, BASE));
   applyLocale(document.documentElement, pseudoMode === PSEUDO_RTL ? PSEUDO_RTL : lang);
   sessionLang = sessionLangOverride(q.get('lang'), pseudoMode);
   // Dev-only: which keys a screen walk asked for and never got, without
