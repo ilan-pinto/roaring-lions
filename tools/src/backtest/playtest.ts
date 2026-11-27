@@ -4177,7 +4177,7 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // Was 9242. The credit ladder is over 47 missions now (was 39). Nothing older moved; the towns do not share a ledger on the ladder (each starts on `{}`), so the two sums add.
 // Khan Rafid IV (the fourth Khan Rafid mission, 22 Nov 2026, PR 1733): +180 (IV pays 180 on seed 424242, 2 stars, Conduct 100, the jeep plan); no other mission
 // reads its ledger. With all three (the merge of dev into PR 1737): 11176 over 48 missions, read off the printed ladder of a full playtest on the merged tree. Was 10996.
-// GH-1807 (28 Nov 2026, the plain group order's origin is the tile that holds the members' mean): 11176 -> 11206, +30, read off the printed ladder of a full playtest on the branch.
+// GH-1807 (27 Nov 2026, the plain group order's origin is the tile that holds the members' mean): 11176 -> 11206, +30, read off the printed ladder of a full playtest on the branch.
 // Wadi Halam I 180 -> 190, II 200 -> 190, V 190 -> 200, Umm Zeitoun IV 225 -> 245 on seed 424242 (the plans' group orders now start from the other side of a tile); nothing else moved.
 const LADDER_CREDITS = 11206;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
