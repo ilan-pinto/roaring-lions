@@ -5,8 +5,10 @@
 //   node tools/ci/dev-nightly.mjs dispatch            # .github/workflows/dev-nightly.yml, on its schedule
 //   node tools/ci/dev-nightly.mjs verdict --run=<id>  # .github/workflows/dev-nightly-verdict.yml, when that run completes
 //
-// dispatch: if the last nightly that PASSED tested the same dev tip, post "unchanged" and stop; otherwise dispatch
-//   ci.yml on dev (`workflow_dispatch`, which a run token may start, unlike a push or a PR event).
+// dispatch: decide from the ci.yml runs dev's tip already has (`decide`, steward review of PR 1871): one still running
+//   means wait and dispatch nothing (a dispatch shares the `dev-push` concurrency group and would CANCEL it); a newest
+//   completed run that passed is reported as the verdict (no redundant full suite); a newest run that failed or was
+//   cancelled, or no run at all, means dispatch ci.yml on dev (`workflow_dispatch`, which a run token may start).
 // verdict: read the dispatched run's jobs and post PASS, or FAIL with the jobs that did not succeed. A run a newer dev
 //   push cancelled (they share ci.yml's `dev-push` concurrency group) is reported as superseded, never as a pass.
 //
@@ -45,7 +47,7 @@ export function failingJobs(jobs) {
  * @param {{sha: string, createdAt: string, updatedAt: string, conclusion: string | null, url: string, jobs: readonly {name: string, conclusion: string | null}[]}} run
  */
 export function verdictLine(run) {
-  const head = `Daily dev check ${run.sha.slice(0, 9)} (${dayOf(run.createdAt)} UTC)`;
+  const head = `Daily dev check ${run.sha.slice(0, 9)} (${dayOf(run.createdAt)} UTC)${run.attempt && run.attempt > 1 ? `, attempt ${run.attempt}` : ''}`;
   const ran = run.jobs.filter((j) => j.conclusion !== 'skipped').length;
   const mins = minutesBetween(run.createdAt, run.updatedAt);
   if (run.conclusion === 'success') {
@@ -53,14 +55,37 @@ export function verdictLine(run) {
     if (bad.length === 0) return `${head}: PASS, ${ran}/${ran} jobs (${mins} min): ${run.url}`;
     return `${head}: FAIL: the run says success but ${bad.join(', ')}: ${run.url}`;
   }
-  if (run.conclusion === 'cancelled') return `${head}: SUPERSEDED: a newer dev push cancelled this run, and its own CI run is the verdict: ${run.url}`;
+  if (run.conclusion === 'cancelled') return `${head}: CANCELLED: a newer dev push or a person cancelled this run; no verdict from it: ${run.url}`;
   const bad = failingJobs(run.jobs);
   return `${head}: FAIL: ${bad.length ? bad.join(', ') : `the run ended ${run.conclusion ?? 'unfinished'}`}; the others PASS: ${run.url}`;
 }
 
-/** The line for a night when dev has not moved since the last nightly that passed. Pure. */
+/** The line for a night when dev has not moved since a run that passed on an earlier day. Pure. */
 export function unchangedLine(sha, today, lastPassDay, lastPassUrl) {
-  return `Daily dev check ${sha.slice(0, 9)} (${today} UTC): unchanged since ${sha.slice(0, 9)}, last PASS ${lastPassDay}: ${lastPassUrl}`;
+  return `Daily dev check ${sha.slice(0, 9)} (${today} UTC): unchanged, last PASS ${lastPassDay}: ${lastPassUrl}`;
+}
+
+/** The line for a night when the tip's own run is still going, so nothing is dispatched over it. Pure. */
+export function waitingLine(sha, today, url) {
+  return `Daily dev check ${sha.slice(0, 9)} (${today} UTC): the tip's CI run is still running, so no nightly run was started over it: ${url}`;
+}
+
+/**
+ * What tonight's nightly does, from the ci.yml runs dev's tip already has (any event), newest first. Pure.
+ *   wait      a run is queued or in progress (dispatching would cancel it: they share the dev-push group);
+ *   report    the newest completed run passed today: post its verdict, run nothing;
+ *   unchanged the newest completed run passed on an earlier day: dev has not moved;
+ *   dispatch  the newest completed run failed or was cancelled, or the tip has no run: run the full suite again.
+ * @param {readonly {status: string, conclusion: string | null, created_at: string}[]} runs
+ * @param {string} today YYYY-MM-DD
+ * @returns {{action: 'wait' | 'report' | 'unchanged' | 'dispatch', run?: any}}
+ */
+export function decide(runs, today) {
+  const live = runs.find((r) => r.status !== 'completed');
+  if (live) return { action: 'wait', run: live };
+  const newest = runs[0];
+  if (!newest || newest.conclusion !== 'success') return { action: 'dispatch' };
+  return { action: dayOf(newest.created_at) === today ? 'report' : 'unchanged', run: newest };
 }
 
 async function github(method, path, body) {
@@ -83,31 +108,45 @@ async function github(method, path, body) {
 
 const post = (line) => github('POST', `/issues/${VERDICT_ISSUE}/comments`, { body: `${line}${FOOTER}` });
 
-async function dispatch() {
-  const tip = (await github('GET', `/branches/${BRANCH}`)).commit.sha;
-  const last = (
-    await github('GET', `/actions/workflows/${CI_WORKFLOW}/runs?branch=${BRANCH}&event=workflow_dispatch&status=success&per_page=1`)
-  ).workflow_runs[0];
-  if (last && last.head_sha === tip) {
-    const line = unchangedLine(tip, dayOf(new Date().toISOString()), dayOf(last.created_at), last.html_url);
-    console.log(line);
-    await post(line);
-    return;
-  }
-  await github('POST', `/actions/workflows/${CI_WORKFLOW}/dispatches`, { ref: BRANCH });
-  console.log(`dev-nightly: dispatched ${CI_WORKFLOW} on ${BRANCH} at ${tip.slice(0, 9)}; the verdict workflow posts the result on GH-${VERDICT_ISSUE}.`);
-}
-
-async function verdict(runId) {
-  if (!/^\d+$/.test(String(runId))) throw new Error('--run=<numeric run id> is required');
-  const run = await github('GET', `/actions/runs/${runId}`);
+async function jobsOf(runId) {
   const jobs = [];
   for (let page = 1; ; page++) {
     const batch = (await github('GET', `/actions/runs/${runId}/jobs?filter=latest&per_page=100&page=${page}`)).jobs;
     jobs.push(...batch.map((j) => ({ name: j.name, conclusion: j.conclusion })));
-    if (batch.length < 100) break;
+    if (batch.length < 100) return jobs;
   }
-  const line = verdictLine({ sha: run.head_sha, createdAt: run.created_at, updatedAt: run.updated_at, conclusion: run.conclusion, url: run.html_url, jobs });
+}
+
+const lineOf = async (run) =>
+  verdictLine({
+    sha: run.head_sha,
+    createdAt: run.created_at,
+    updatedAt: run.updated_at,
+    conclusion: run.conclusion,
+    url: run.html_url,
+    attempt: run.run_attempt,
+    jobs: await jobsOf(run.id),
+  });
+
+async function dispatch() {
+  const tip = (await github('GET', `/branches/${BRANCH}`)).commit.sha;
+  const today = dayOf(new Date().toISOString());
+  const runs = (await github('GET', `/actions/workflows/${CI_WORKFLOW}/runs?branch=${BRANCH}&head_sha=${tip}&per_page=20`)).workflow_runs;
+  const { action, run } = decide(runs, today);
+  if (action === 'dispatch') {
+    await github('POST', `/actions/workflows/${CI_WORKFLOW}/dispatches`, { ref: BRANCH });
+    console.log(`dev-nightly: dispatched ${CI_WORKFLOW} on ${BRANCH} at ${tip.slice(0, 9)}; the verdict workflow posts the result on GH-${VERDICT_ISSUE}.`);
+    return;
+  }
+  const line =
+    action === 'wait' ? waitingLine(tip, today, run.html_url) : action === 'unchanged' ? unchangedLine(tip, today, dayOf(run.created_at), run.html_url) : await lineOf(run);
+  console.log(line);
+  await post(line);
+}
+
+async function verdict(runId) {
+  if (!/^\d+$/.test(String(runId))) throw new Error('--run=<numeric run id> is required');
+  const line = await lineOf(await github('GET', `/actions/runs/${runId}`));
   console.log(line);
   await post(line);
 }

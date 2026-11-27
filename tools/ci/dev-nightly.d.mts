@@ -6,5 +6,8 @@ export const BRANCH: string;
 export interface JobResult { name: string; conclusion: string | null }
 export function minutesBetween(startIso: string, endIso: string): number;
 export function failingJobs(jobs: readonly JobResult[]): string[];
-export function verdictLine(run: { sha: string; createdAt: string; updatedAt: string; conclusion: string | null; url: string; jobs: readonly JobResult[] }): string;
+export function verdictLine(run: { sha: string; createdAt: string; updatedAt: string; conclusion: string | null; url: string; attempt?: number; jobs: readonly JobResult[] }): string;
+export function waitingLine(sha: string, today: string, url: string): string;
+export interface RunLite { status: string; conclusion: string | null; created_at: string; html_url?: string }
+export function decide(runs: readonly RunLite[], today: string): { action: 'wait' | 'report' | 'unchanged' | 'dispatch'; run?: RunLite };
 export function unchangedLine(sha: string, today: string, lastPassDay: string, lastPassUrl: string): string;

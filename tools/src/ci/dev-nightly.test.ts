@@ -2,7 +2,7 @@
 // line to GH-1378 (the lead, 27 Nov 2026). Every input is a literal; the workflows are read as text.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BRANCH, CI_WORKFLOW, VERDICT_ISSUE, failingJobs, minutesBetween, unchangedLine, verdictLine } from '../../ci/dev-nightly.mjs';
+import { BRANCH, CI_WORKFLOW, VERDICT_ISSUE, decide, failingJobs, minutesBetween, unchangedLine, verdictLine, waitingLine } from '../../ci/dev-nightly.mjs';
 
 const SHA = '65c810fe6aaaabbbbccccddddeeeeffff0000111';
 const URL_ = 'https://github.com/ilan-pinto/roaring-lions/actions/runs/1';
@@ -54,8 +54,11 @@ describe('verdictLine', () => {
       `Daily dev check 65c810fe6 (2026-11-28 UTC): FAIL: visual-scenes (1) (failure); the others PASS: ${URL_}`
     );
   });
-  it('a run a newer push cancelled is SUPERSEDED, never a pass', () => {
-    expect(verdictLine(run('cancelled', [{ name: 'gates', conclusion: 'cancelled' }]))).toMatch(/: SUPERSEDED: /);
+  it('a cancelled run is CANCELLED with no verdict, never a pass', () => {
+    expect(verdictLine(run('cancelled', [{ name: 'gates', conclusion: 'cancelled' }]))).toMatch(/: CANCELLED: a newer dev push or a person cancelled this run; /);
+  });
+  it('a re-run names its attempt, so a second comment is not mistaken for a second night', () => {
+    expect(verdictLine({ ...run('success', [{ name: 'gates', conclusion: 'success' }]), attempt: 2 })).toMatch(/^Daily dev check 65c810fe6 \(2026-11-28 UTC\), attempt 2: PASS/);
   });
   it('a run that says success while a job failed is still a FAIL', () => {
     expect(verdictLine(run('success', [{ name: 'gates', conclusion: 'failure' }]))).toMatch(/: FAIL: the run says success but gates \(failure\)/);
@@ -65,11 +68,32 @@ describe('verdictLine', () => {
   });
 });
 
-describe('unchangedLine', () => {
-  it('names the tip, the day and the last PASS', () => {
-    expect(unchangedLine(SHA, '2026-11-29', '2026-11-28', URL_)).toBe(
-      `Daily dev check 65c810fe6 (2026-11-29 UTC): unchanged since 65c810fe6, last PASS 2026-11-28: ${URL_}`
+describe('unchangedLine and waitingLine', () => {
+  it('name the tip once, the day, and the run', () => {
+    expect(unchangedLine(SHA, '2026-11-29', '2026-11-28', URL_)).toBe(`Daily dev check 65c810fe6 (2026-11-29 UTC): unchanged, last PASS 2026-11-28: ${URL_}`);
+    expect(waitingLine(SHA, '2026-11-29', URL_)).toBe(
+      `Daily dev check 65c810fe6 (2026-11-29 UTC): the tip's CI run is still running, so no nightly run was started over it: ${URL_}`
     );
+  });
+});
+
+describe('decide (steward review of PR 1871: a dispatch must never cancel the tip\'s own run)', () => {
+  const r = (status: string, conclusion: string | null, created_at: string) => ({ status, conclusion, created_at });
+  const TODAY = '2026-11-29';
+  it('waits while any run of the tip is queued or in progress, even behind a newer completed one', () => {
+    expect(decide([r('in_progress', null, '2026-11-29T05:00:00Z')], TODAY).action).toBe('wait');
+    expect(decide([r('completed', 'success', '2026-11-29T05:30:00Z'), r('queued', null, '2026-11-29T05:00:00Z')], TODAY).action).toBe('wait');
+  });
+  it('reports a run that passed today and runs nothing; an earlier day\'s pass is "unchanged"', () => {
+    expect(decide([r('completed', 'success', '2026-11-29T04:10:00Z')], TODAY).action).toBe('report');
+    expect(decide([r('completed', 'success', '2026-11-27T20:00:00Z')], TODAY).action).toBe('unchanged');
+  });
+  it('dispatches when the newest run failed or was cancelled, even with an older pass on the same tip', () => {
+    expect(decide([r('completed', 'failure', '2026-11-29T04:00:00Z'), r('completed', 'success', '2026-11-28T04:00:00Z')], TODAY).action).toBe('dispatch');
+    expect(decide([r('completed', 'cancelled', '2026-11-29T04:00:00Z')], TODAY).action).toBe('dispatch');
+  });
+  it('dispatches when the tip has no run at all', () => {
+    expect(decide([], TODAY)).toEqual({ action: 'dispatch' });
   });
 });
 
