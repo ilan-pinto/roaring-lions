@@ -103,6 +103,15 @@ export const bt3Plan: Plan = (sim, _rt, ids, at) => {
   // Only if nothing comes: the force goes and gets the nearest guard or missile team standing in the open.
   const hunt = () => phase === 5 && (live(snip).length === 0 ? nowS - since > 20 : nowS - since > 120);
   let aim = -1;
+  // Seed 24 (GH-1807): the nearest guard stood at the east wall of the west block, the straight line from the force to it ran
+  // through the building, and the stand-off point on that line saw nothing. The order was the same every 16 s for ten minutes
+  // until the clock ran out. When a target has stood for `STALL` orders with no guard fallen, the stand-off point is taken from
+  // another side of it (east, south, north, west in turn), one side per order, until one falls.
+  const STALL = 3;
+  const SIDES = [[1, 0], [0, 1], [0, -1], [-1, 0]] as const;
+  let still = 0;
+  let sides = 0;
+  let alive = -1;
   for (let s = 24; s < 600; s += 4)
     at(s, () => {
       if (!hunt()) return;
@@ -119,11 +128,23 @@ export const bt3Plan: Plan = (sim, _rt, ids, at) => {
       const t = foes[0];
       const p = at2(t);
       const d = dist(t) || 1;
-      const px = cx + ((p.x - cx) / d) * Math.max(0, d - 6.5);
+      const nowAlive = live([...eastMilitia, ...westMilitia, ...east, ...west]).length;
+      if (nowAlive < alive || t !== aim) { still = 0; sides = 0; }
+      alive = nowAlive;
+      let px = cx + ((p.x - cx) / d) * Math.max(0, d - 6.5);
       let py = cy + ((p.y - cy) / d) * Math.max(0, d - 6.5);
+      if (still >= STALL) {
+        const side = SIDES[sides % SIDES.length];
+        px = Math.max(1, p.x + side[0] * 5.5);
+        py = Math.max(1, p.y + side[1] * 5.5);
+      }
       // Never stop inside the reach of the two firing positions on the lane.
       while (py > 2 && POSTS.some((c) => Math.hypot(px - c[0], py - c[1]) < 7.6)) py -= 0.5;
       if (t !== aim || s % 16 === 0) {
+        if (t === aim) {
+          still += 1;
+          if (still > STALL) sides += 1;
+        }
         aim = t;
         sim.queueCommand({ kind: 'attackMove', ids: force(), ...M(px, py) });
         const sx = cx + ((p.x - cx) / d) * Math.max(0, d - 11);
