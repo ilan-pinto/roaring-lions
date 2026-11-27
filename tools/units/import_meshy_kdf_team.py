@@ -190,6 +190,9 @@ ELBOW_STARTS = tuple(0.002 * i for i in range(10))
 ELBOW_SEARCH = (0.25, 0.60)
 ELBOW_FRAC_OK = (0.30, 0.48)
 HINGE_MIN_BEND_DEG = 5.0       # under this A-pose bend the hinge front is +X (the hung arm's forward), not measured
+# The teams whose arms are cut at the MEASURED elbow and straightened (GH-1847). Opt-in: zikit's `_figure` and the
+# officers' `cut_figure` call into this file and keep the fixed ELBOW_FRAC cut until someone means them to change.
+MEASURED_ELBOW_TEAMS = frozenset({"at_team"})
 ARM_HANG_DEG = 10.0            # from vertical, outward, once hung
 REAR_THIGH_DEG = 25.0          # kneel: rear thigh back from vertical
 REAR_BOOT_FLEX_DEG = 80.0      # kneel: rear boot plantar-flexed behind the shin
@@ -428,10 +431,12 @@ def _pin_uv(blob, ref, mat):
 # one figure: cut, hang the arms, measure the joints
 # ---------------------------------------------------------------------------
 
-def cut_figure(src, height, prefix, mat):
+def cut_figure(src, height, prefix, mat, measured_elbow=False):
     """Cut the standing source into rig.py parts at the origin. Returns
     (parts, joints) where joints is a dict of the measured points every later
-    step (bones, kneel, corpse, weapons) reads."""
+    step (bones, kneel, corpse, weapons) reads. `measured_elbow` (GH-1847, the
+    teams in MEASURED_ELBOW_TEAMS): cut each arm at its own measured elbow,
+    straighten it there, and carry its hinge front in `joints`."""
     co = _coords(src)
     cent = _face_centroids(src)
     H = height
@@ -507,46 +512,67 @@ def cut_figure(src, height, prefix, mat):
         arm = parts.pop(f"arm{side}")
         shoulder, tip, axis, _w = axes[side]
         length = (tip - shoulder).length
-        # GH-1847: cut at the arm's OWN elbow and straighten it there. Until then one rigid rotation hung both pieces,
-        # so the A-pose's 30-degree bend stayed inside them, the rest arm was bent in whatever direction the A-pose
-        # had it, and rig.py's clips (written for a straight rest arm) bent it further from there: the spotter's
-        # "backward elbow". Now the forearm piece is turned about the elbow onto the upper arm's line (a hinge turn,
-        # the normal of the bend plane: no twist between the two pieces), then one hang takes both to ARM_HANG_DEG.
-        elbow, frac, bend, spread, measured = _arm_elbow(co, H, side, shoulder, tip, axis)
-        wrist = tip - (tip - elbow).normalized() * (length * (1.0 - WRIST_FRAC))
-        acent = _face_centroids(arm)
-        along = (acent - np.array(shoulder)) @ np.array(axis)
-        cut_at = (elbow - shoulder).dot(axis)
-        upper_faces = {i for i, t in enumerate(along) if t < cut_at}
-        fore_faces = set(range(len(acent))) - upper_faces
-        upper = _piece(arm, f"{prefix}_upperarm{side}", "uniform", upper_faces)
-        fore = _piece(arm, f"{prefix}_forearm{side}", "uniform", fore_faces)
-        bpy.data.objects.remove(arm, do_unlink=True)
         sgn = -1.0 if side == 0 else 1.0
         target = Vector((0.0, sgn * math.sin(math.radians(ARM_HANG_DEG)), -math.cos(math.radians(ARM_HANG_DEG))))
-        upper_dir = (elbow - shoulder).normalized()
-        q_unbend = (wrist - elbow).normalized().rotation_difference(upper_dir)
-        unbend = Matrix.Translation(elbow) @ q_unbend.to_matrix().to_4x4() @ Matrix.Translation(-elbow)
-        q = upper_dir.rotation_difference(target)
-        hang = Matrix.Translation(shoulder) @ q.to_matrix().to_4x4() @ Matrix.Translation(-shoulder)
-        _transform(upper, hang)
-        _transform(fore, hang @ unbend)
-        elbow_h, wrist_h = hang @ elbow, hang @ (unbend @ wrist)
-        # The elbow's hinge, from this arm's own A-pose bend: an elbow flexes toward the biceps, so the side the
-        # forearm was bent to IS the upper arm's front. Carried by the hang (and by any re-seat, `_two_bone`), it
-        # is written into the file (`rl_elbow_hinge`) for the hold's IK and the gate to read, never re-derived.
-        fore_dir = (wrist - elbow).normalized()
-        perp = fore_dir - upper_dir * fore_dir.dot(upper_dir)
-        if measured and perp.length > math.sin(math.radians(HINGE_MIN_BEND_DEG)):
-            front0, front_src = perp.normalized(), "the A-pose bend"
+        acent = _face_centroids(arm)
+        along = (acent - np.array(shoulder)) @ np.array(axis)
+        front_h = None
+        if not measured_elbow:
+            # The cut every other caller keeps (zikit's `_figure`, the officers' `cut_figure`, a team not in
+            # MEASURED_ELBOW_TEAMS): ELBOW_FRAC along the shoulder->tip axis, both pieces hung by ONE rotation of that
+            # axis, so the A-pose's bend stays in the rest arm.
+            elbow = shoulder + axis * (length * ELBOW_FRAC)
+            wrist = shoulder + axis * (length * WRIST_FRAC)
+            upper_faces = {i for i, t in enumerate(along) if t < length * ELBOW_FRAC}
+            fore_faces = set(range(len(acent))) - upper_faces
+            upper = _piece(arm, f"{prefix}_upperarm{side}", "uniform", upper_faces)
+            fore = _piece(arm, f"{prefix}_forearm{side}", "uniform", fore_faces)
+            bpy.data.objects.remove(arm, do_unlink=True)
+            q = axis.rotation_difference(target)
+            hang = Matrix.Translation(shoulder) @ q.to_matrix().to_4x4() @ Matrix.Translation(-shoulder)
+            _transform(upper, hang)
+            _transform(fore, hang)
+            elbow_h, wrist_h = hang @ elbow, hang @ wrist
         else:
-            front0 = (Vector((1.0, 0.0, 0.0)) - upper_dir * upper_dir.x).normalized()
-            front_src = "+X (no measured bend)"
-        front_h = q @ front0
-        log(f"{prefix}: arm{side} elbow {'measured' if measured else 'FALLBACK'} at {frac:.2f} L "
-            f"({tuple(round(c, 3) for c in elbow)}), upper {(elbow - shoulder).length:.3f} m, fore "
-            f"{(wrist - elbow).length:.3f} m to the wrist; {bend:.1f} deg A-pose bend straightened (spread {spread * 1000:.0f} mm "
-            f"over {len(ELBOW_STARTS)} starts)")
+            # GH-1847 (MEASURED_ELBOW_TEAMS): cut at the arm's OWN elbow and straighten it there. One rigid rotation
+            # hung both pieces, so the A-pose's 21-25 degree bend stayed inside them, the rest arm was bent in whatever
+            # direction the A-pose had it, and rig.py's clips (written for a straight rest arm) bent it further from
+            # there: the spotter's "backward elbow". Here the forearm piece is turned about the elbow onto the upper
+            # arm's line (a hinge turn, the normal of the bend plane: no twist between the two pieces), then one hang
+            # takes both to ARM_HANG_DEG.
+            elbow, frac, bend, spread, measured = _arm_elbow(co, H, side, shoulder, tip, axis)
+            wrist = tip - (tip - elbow).normalized() * (length * (1.0 - WRIST_FRAC))
+            cut_at = (elbow - shoulder).dot(axis)
+            upper_faces = {i for i, t in enumerate(along) if t < cut_at}
+            fore_faces = set(range(len(acent))) - upper_faces
+            upper = _piece(arm, f"{prefix}_upperarm{side}", "uniform", upper_faces)
+            fore = _piece(arm, f"{prefix}_forearm{side}", "uniform", fore_faces)
+            bpy.data.objects.remove(arm, do_unlink=True)
+            upper_dir = (elbow - shoulder).normalized()
+            q_unbend = (wrist - elbow).normalized().rotation_difference(upper_dir)
+            unbend = Matrix.Translation(elbow) @ q_unbend.to_matrix().to_4x4() @ Matrix.Translation(-elbow)
+            q = upper_dir.rotation_difference(target)
+            hang = Matrix.Translation(shoulder) @ q.to_matrix().to_4x4() @ Matrix.Translation(-shoulder)
+            _transform(upper, hang)
+            _transform(fore, hang @ unbend)
+            elbow_h, wrist_h = hang @ elbow, hang @ (unbend @ wrist)
+            # The elbow's hinge, from this arm's own A-pose bend: an elbow flexes toward the biceps, so the side the
+            # forearm was bent to IS the upper arm's front. Carried by the hang (and by the re-seat,
+            # `_two_bone_hinged`), it is written into the file (`rl_elbow_hinge`) for the hold's IK and the gate to
+            # read, never re-derived.
+            fore_dir = (wrist - elbow).normalized()
+            perp = fore_dir - upper_dir * fore_dir.dot(upper_dir)
+            if measured and perp.length > math.sin(math.radians(HINGE_MIN_BEND_DEG)):
+                front0, front_src = perp.normalized(), "the A-pose bend"
+            else:
+                front0 = (Vector((1.0, 0.0, 0.0)) - upper_dir * upper_dir.x).normalized()
+                front_src = "+X (no measured bend)"
+            front_h = q @ front0
+            log(f"{prefix}: arm{side} elbow {'measured' if measured else 'FALLBACK'} at {frac:.2f} L "
+                f"({tuple(round(c, 3) for c in elbow)}), upper {(elbow - shoulder).length:.3f} m, fore "
+                f"{(wrist - elbow).length:.3f} m to the wrist; {bend:.1f} deg A-pose bend straightened (spread "
+                f"{spread * 1000:.0f} mm over {len(ELBOW_STARTS)} starts)")
+            log(f"{prefix}: arm{side} hinge front from {front_src}: {tuple(round(c, 3) for c in front_h)} once hung")
         parts[f"upperarm{side}"] = upper
         parts[f"forearm{side}"] = fore
         deltoid = kit.blob(f"{prefix}_deltoid{side}", tuple(shoulder), BLOB_R["deltoid"] * k, squash=(1.0, 1.0, 0.9))
@@ -555,9 +581,9 @@ def cut_figure(src, height, prefix, mat):
         _pin_uv(elbow_b, upper, mat)
         parts[f"deltoid{side}"] = deltoid
         parts[f"elbow{side}"] = elbow_b
-        joints["arm"][side] = {"shoulder": tuple(shoulder), "elbow": tuple(elbow_h), "wrist": tuple(wrist_h),
-                               "front": tuple(front_h)}
-        log(f"{prefix}: arm{side} hinge front from {front_src}: {tuple(round(c, 3) for c in front_h)} once hung")
+        joints["arm"][side] = {"shoulder": tuple(shoulder), "elbow": tuple(elbow_h), "wrist": tuple(wrist_h)}
+        if front_h is not None:
+            joints["arm"][side]["front"] = tuple(front_h)
         log(f"{prefix}: arm{side} A-pose {math.degrees(math.acos(abs(axis.z))):.1f} deg from vertical, "
             f"hung to {ARM_HANG_DEG}; shoulder z {shoulder.z:.3f} elbow z {elbow_h.z:.3f} wrist z {wrist_h.z:.3f}")
 
@@ -750,14 +776,20 @@ FIRE_POLE = (0.0, 0.5, -1.0)   # firing elbow: down and outboard
 SUPPORT_POLE = (0.4, -0.6, -1.0)  # support elbow: down, outboard, forward
 
 
-def _two_bone(S, E, W, T, pole, front=None):
+def _two_bone(S, E, W, T, pole):
     """Rigid transforms (upper, fore) taking the arm S-E-W so its wrist lands
-    on T (or as near as the arm reaches), elbow bent toward `pole`.
+    on T (or as near as the arm reaches), elbow bent toward `pole`. Returns
+    (m_upper, m_fore, E2, W2, shortfall): the crew importer imports it and
+    unpacks those five (`import_meshy_crew_team.py`); `tools/test_two_bone_arity.py`
+    holds every call site to it."""
+    return _two_bone_hinged(S, E, W, T, pole, None)[:5]
 
-    `front` (GH-1847): the upper arm's hinge front (`cut_figure`). The upper arm then ROLLS about its own line until
-    the front lies in the bend plane on the side the forearm flexes to, so the forearm's turn is a turn about the
-    elbow's own hinge; a shortest arc alone left the gunner's support elbow bending 50-65 degrees out of its plane.
-    Returns the front carried too (None without one)."""
+
+def _two_bone_hinged(S, E, W, T, pole, front):
+    """`_two_bone`, and with `front` (GH-1847, the upper arm's hinge front from `cut_figure`) the upper arm ROLLS about
+    its own line until the front lies in the bend plane on the side the forearm flexes to, so the forearm's turn is a
+    turn about the elbow's own hinge; a shortest arc alone left the gunner's support elbow bending 50-65 degrees out of
+    its plane. Returns (m_upper, m_fore, E2, W2, shortfall, front carried) -- the last None without a front."""
     a, b = (E - S).length, (W - E).length
     d_full = (T - S).length
     d = min(max(d_full, abs(a - b) + 1e-4), a + b - 1e-4)
@@ -846,7 +878,7 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
         S = Vector(a["shoulder"]) - Vector((0, 0, drop))
         E = Vector(a["elbow"]) - Vector((0, 0, drop))
         W = Vector(a["wrist"]) - Vector((0, 0, drop))
-        m_up, m_fore, E2, W2, short, front2 = _two_bone(S, E, W, target, pole, a.get("front"))
+        m_up, m_fore, E2, W2, short, front2 = _two_bone_hinged(S, E, W, target, pole, a.get("front"))
         if front2 is not None:
             a["front"] = tuple(front2)
         _transform(parts[f"upperarm{side}"], m_up)
@@ -892,7 +924,7 @@ def _place(parts, dx, dy):
 # teams
 # ---------------------------------------------------------------------------
 
-def _figure(src, height, mat, spec):
+def _figure(src, height, mat, spec, measured_elbow=False):
     """Parts + bones + forced binds for one TEAM_FIGURES spec, placed at its
     anchor, plus its corpse. Returns (parts, bones, forced, info) where info
     carries the standing eye height, the kneel drop and the hung wrists."""
@@ -900,7 +932,7 @@ def _figure(src, height, mat, spec):
     if spec.get("move_posture") == "standing":
         raise SystemExit(f"{prefix}: a D6 walker is not built here (neither B0b team has one)")
     forced = {}
-    parts, joints = cut_figure(src, height, prefix, mat)
+    parts, joints = cut_figure(src, height, prefix, mat, measured_elbow)
     info = {"joints": joints, "drop": 0.0, "eye_z": FACE_LO_F * height + 0.03}
     if spec["posture"] == "kneeling":
         kbones, eye_z, drop = _kneel(parts, joints, prefix)
@@ -1403,7 +1435,7 @@ def build_team(team_id):
     parts, bones, forced = [], [], {}
     infos = {}
     for spec in figures:
-        p, b, f, info = _figure(src, height, mat, spec)
+        p, b, f, info = _figure(src, height, mat, spec, measured_elbow=team_id in MEASURED_ELBOW_TEAMS)
         parts += p
         bones += b
         forced.update(f)
@@ -1411,12 +1443,14 @@ def build_team(team_id):
     bpy.data.objects.remove(src, do_unlink=True)
     # GH-1847: each upper arm's hinge front in the bind pose, glTF axes (x, z, -y), read by the motion pass's hold
     # (`motion/hold.ts`, `hingeFront`) and by the hinge gate.
-    bpy.context.scene["rl_elbow_hinge"] = {
+    hinge = {
         f"{prefix}_upperarm_{name}": [round(f[0], 6), round(f[2], 6), round(-f[1], 6)]
         for prefix, info in infos.items()
         for side, name in ((0, "L"), (1, "R"))
-        for f in (info["joints"]["arm"][side]["front"],)
+        for f in (info["joints"]["arm"][side].get("front"),) if f is not None
     }
+    if hinge:
+        bpy.context.scene["rl_elbow_hinge"] = hinge
 
     # Crew weapons -- kit geometry, positions from teams.py / rig.py.
     if team_id == "at_team":
