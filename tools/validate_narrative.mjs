@@ -867,6 +867,105 @@ export function challengeOverlayFailures(file, overlay, library, missions, opts 
   return out;
 }
 
+// --- region faction and doctrine (GH-1406) --------------------------------------------------------------------------------------
+// data/locales/<lang>/regions.json: each campaign region's `faction` and `doctrine` (data/campaign/world.json), which the region card shows as one
+// line. The same machinery as the unit overlay: the English template is GENERATED (`buildEnglishRegionText`, held to exact parity by
+// `englishRegionTextFailures`), and a translation carries `src`, the `sourceHash` of the English each text was read from.
+
+/** The caps a translated faction and doctrine are held to: the region card draws `<faction> · <doctrine>` on one line of the board's column. */
+export const MAX_REGION_FACTION = 32;
+export const MAX_REGION_DOCTRINE = 80;
+const REGION_FIELDS = ['faction', 'doctrine'];
+
+/** `world.json`'s regions as `[{ id, faction, doctrine }]`, in file order (a region without both texts has nothing the overlay can replace). */
+function regionTextOf(world) {
+  return (world?.regions ?? []).filter((r) => typeof r?.id === 'string' && typeof r?.faction === 'string' && typeof r?.doctrine === 'string');
+}
+
+/** The English region-text catalogue (`data/locales/en/regions.json`), GENERATED and never authored or fetched: per region, its faction and doctrine and `src`. */
+export function buildEnglishRegionText(world) {
+  const out = {};
+  for (const r of regionTextOf(world)) {
+    out[r.id] = { faction: r.faction, doctrine: r.doctrine, src: { faction: sourceHash(r.faction), doctrine: sourceHash(r.doctrine) } };
+  }
+  return out;
+}
+
+/** Checks `data/locales/en/regions.json` against world.json: an entry per region, every text and hash equal, nothing left over. */
+export function englishRegionTextFailures(file, catalogue, world) {
+  if (!isRecord(catalogue)) return [`${file}: is missing or is not a JSON object -- run \`pnpm locales:en -- --write\``];
+  const out = [];
+  const want = buildEnglishRegionText(world);
+  for (const id of Object.keys(catalogue)) if (!(id in want)) out.push(`${file}: has an entry for region "${id}", which is not in data/campaign/world.json (stale)`);
+  for (const [id, w] of Object.entries(want)) {
+    const have = catalogue[id];
+    if (!isRecord(have)) {
+      out.push(`${file}: no entry for region "${id}"`);
+      continue;
+    }
+    for (const f of REGION_FIELDS) {
+      if (have[f] !== w[f]) out.push(`${file}: region "${id}" ${f} ${have[f] === undefined ? 'is missing' : 'differs from world.json'}`);
+      if (have.src?.[f] !== w.src[f]) out.push(`${file}: region "${id}" src.${f} is ${have.src?.[f] === undefined ? 'missing' : 'not the hash of world.json'}`);
+    }
+    for (const k of Object.keys(have)) if (k !== 'src' && !REGION_FIELDS.includes(k)) out.push(`${file}: region "${id}" carries "${k}", which the overlay does not read`);
+  }
+  return out;
+}
+
+/**
+ * Cross-checks one region-text locale overlay (`data/locales/<lang>/regions.json`, `@lions/data`'s `RegionTextLocaleOverlay`) against world.json:
+ * every id must be a region, it may carry only `faction`, `doctrine` and `src`, each text a trimmed non-empty string within its cap (faction
+ * ${MAX_REGION_FACTION}, doctrine ${MAX_REGION_DOCTRINE}), and a translated text must carry the `sourceHash` of the English it was read from (lag when
+ * `opts.staged`, a failure otherwise). `applyRegionTextLocale` silently ignores an unknown id, so a typo would otherwise ship doing nothing.
+ */
+export function regionTextOverlayFailures(file, overlay, world, opts = {}) {
+  const out = [];
+  if (overlay === null || overlay === undefined) return out;
+  if (!isRecord(overlay)) return [`${file}: is not a JSON object`];
+  const lagOut = opts.staged === true && opts.lag ? opts.lag : out;
+  const regions = new Map(regionTextOf(world).map((r) => [r.id, r]));
+  const caps = { faction: MAX_REGION_FACTION, doctrine: MAX_REGION_DOCTRINE };
+  for (const [id, o] of Object.entries(overlay)) {
+    const r = regions.get(id);
+    if (r === undefined) {
+      out.push(`${file}: overlay names region "${id}", which is not in data/campaign/world.json`);
+      continue;
+    }
+    const at = `${file}: region "${id}"`;
+    if (!isRecord(o)) {
+      out.push(`${at} overlay is not an object`);
+      continue;
+    }
+    for (const [k, v] of Object.entries(o)) {
+      if (k === 'src') continue;
+      if (!REGION_FIELDS.includes(k)) out.push(`${at} overlay carries "${k}"; a region overlay may carry only faction, doctrine and src`);
+      else if (typeof v !== 'string' || v.trim() === '') out.push(`${at} overlay ${k} must be a non-empty string`);
+      else if (v !== v.trim()) out.push(`${at} overlay ${k} has leading or trailing space`);
+      else if (v.length > caps[k]) out.push(`${at} overlay ${k} is ${v.length} characters; a region ${k} is capped at ${caps[k]}`);
+    }
+    const srcAt = o.src;
+    if (srcAt !== undefined && !isRecord(srcAt)) {
+      out.push(`${at} overlay src is not an object`);
+      continue;
+    }
+    const src = srcAt ?? {};
+    for (const f of REGION_FIELDS) {
+      if (!isText(o[f])) continue;
+      const want = sourceHash(r[f]);
+      if (src[f] === undefined) lagOut.push(`${at} overlay translates ${f} but carries no src hash for it: copy src.${f} (${want}) from data/locales/en/regions.json`);
+      else if (typeof src[f] === 'string' && /^[0-9a-f]{8}$/.test(src[f]) && src[f] !== want) {
+        lagOut.push(`${at} overlay ${f} is stale: it was translated from English ${src[f]}, and the English is now ${want}; re-translate it, then set src.${f} to ${want}`);
+      }
+    }
+    for (const [k, h] of Object.entries(src)) {
+      if (!REGION_FIELDS.includes(k)) out.push(`${at} overlay src carries "${k}"; it may carry only faction and doctrine`);
+      else if (typeof o[k] !== 'string') out.push(`${at} overlay src names ${k}, which this entry does not translate`);
+      else if (typeof h !== 'string' || !/^[0-9a-f]{8}$/.test(h)) out.push(`${at} overlay src.${k} is not 8 lowercase hex characters`);
+    }
+  }
+  return out;
+}
+
 // --- place names (GH-1406) ----------------------------------------------------
 // data/locales/<lang>/places.json: the world's name, each region's, each town's and each map's. The same machinery as the unit overlay: the
 // English template is GENERATED (`buildEnglishPlaces`, held to exact parity by `englishPlaceFailures`), and a translation carries `src`, the

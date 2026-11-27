@@ -111,6 +111,31 @@ every locale until now.
 - Challenge text is DATA, like unit and mission text, so the pseudo-locale does not bracket it.
 - No language ships a `challenges.json` yet. A staged language without one is green and lags nothing; it plays every challenge text in English.
 
+## Region faction and doctrine: `regions.json` (GH-1406)
+
+`data/locales/<lang>/regions.json` translates the two texts a campaign region's card shows under its name: its FACTION ("Ashwar Front") and its
+DOCTRINE ("tunnels, IEDs, ambush, human terrain"), drawn as one line, `<faction> · <doctrine>` (`data/campaign/world.json`). The region's NAME is a
+place name and stays in `places.json`.
+
+```json
+{
+  "<region id>": { "faction": "…", "doctrine": "…", "src": { "faction": "<8 hex>", "doctrine": "<8 hex>" } }
+}
+```
+
+- **Every entry and both fields are optional**; a text the file does not carry shows the English. Only the displayed text is replaced, on a copy
+  (`@lions/data`'s `applyRegionTextLocale`, through `packages/app/src/region-text.ts`, applied where `main.ts` hands the campaign board its world):
+  ids, towns, missions and gates are untouched.
+- **`src` is the stale-translation guard**, exactly as for units: the first 8 hex characters of the SHA-256 of the CURRENT English text
+  (`sourceHash`). **`data/locales/en/regions.json` is generated** (`pnpm locales:en -- --write`, checked by `validate:data` for exact parity), so
+  editing a faction or a doctrine means regenerating it in the same commit. Copy it, translate the values, leave `src` alone.
+- `validate:data` (`regionTextOverlayFailures`, `tools/validate_narrative.mjs`) refuses an id that is not a region in `world.json`, any key but
+  `faction`, `doctrine` and `src`, a text that is empty or untrimmed, a faction over **32 characters** or a doctrine over **80** (the card draws the
+  one line in the board's column), a `src` for a text the entry does not translate, and a `src` that is not 8 lowercase hex characters. A translated
+  text with no `src`, or one that no longer matches the English, is **lag**: reported for a staged language, a failure for a shipped one.
+- Region text is DATA, like unit and mission text, so the pseudo-locale does not bracket it.
+- No language ships a `regions.json` yet. A staged language without one is green and lags nothing; it plays the card's line in English.
+
 ## Place names: `places.json` (GH-1406)
 
 `data/locales/<lang>/places.json` translates the names of PLACES: the campaign world, its regions and towns (`data/campaign/world.json`) and the

@@ -1020,6 +1020,44 @@ export function applyStructureLocale<T extends { id: string; name?: string }>(st
   return typeof name === 'string' && name !== '' ? { ...structure, name } : structure;
 }
 
+// --- region faction and doctrine locale overlay ------------------------------
+//
+// A campaign region's `faction` ("Ashwar Front") and `doctrine` ("tunnels, IEDs, ambush, human terrain") are DATA like a region's name, authored in
+// `en` in data/campaign/world.json, and the region card on the campaign board reads them as one line. A shipped translation is a separate optional
+// file, `data/locales/<lang>/regions.json` (`data/locales/README.md`), layered on at the point `@lions/app` hands the world to a screen
+// (`packages/app/src/region-text.ts`). It is never written into the world JSON: ids, towns, missions and gates are untouched, and only these two
+// texts are replaced, on a COPY. (The region's NAME is a place name: `places.json`.)
+
+/** One locale's region text, keyed by region id. A field the overlay does not carry keeps its `en` text. */
+export interface RegionTextLocaleOverlay {
+  [regionId: string]: { faction?: string; doctrine?: string; src?: { faction?: string; doctrine?: string } };
+}
+
+/** The part of a world the overlay reads: each region's id, faction and doctrine. */
+export interface RegionTextWorld {
+  regions: readonly { id: string; faction: string; doctrine: string }[];
+}
+
+/**
+ * A world with the overlay's faction and doctrine on its regions, as a copy sharing every untouched branch with the source. A null overlay, or one
+ * that replaces nothing in this world, returns `world` BY REFERENCE. Generic, so the raw JSON and the parsed world both come back as themselves.
+ * `Object.hasOwn`, so a region id like `constructor` can never reach the prototype.
+ */
+export function applyRegionTextLocale<W extends RegionTextWorld>(world: W, overlay: RegionTextLocaleOverlay | null): W {
+  if (overlay === null) return world;
+  let changed = false;
+  const regions = world.regions.map((region) => {
+    if (!Object.hasOwn(overlay, region.id)) return region;
+    const o = overlay[region.id];
+    const faction = typeof o?.faction === 'string' && o.faction !== '' && o.faction !== region.faction ? o.faction : undefined;
+    const doctrine = typeof o?.doctrine === 'string' && o.doctrine !== '' && o.doctrine !== region.doctrine ? o.doctrine : undefined;
+    if (faction === undefined && doctrine === undefined) return region;
+    changed = true;
+    return { ...region, ...(faction === undefined ? {} : { faction }), ...(doctrine === undefined ? {} : { doctrine }) };
+  });
+  return changed ? { ...world, regions } : world;
+}
+
 // --- place-name locale overlay -----------------------------------------------
 //
 // A map's `name` (the generated `mapManifest`, from data/maps/*.json) and the campaign world's names (data/campaign/world.json: the world,

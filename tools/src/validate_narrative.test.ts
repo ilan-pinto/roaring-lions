@@ -10,15 +10,18 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   buildEnglishChallenges,
+  buildEnglishRegionText,
   buildEnglishStructures,
   buildEnglishUnits,
   challengeOverlayFailures,
   commanderRankFailures,
   englishChallengeFailures,
+  englishRegionTextFailures,
   englishStructureFailures,
   englishUnitFailures,
   narrativeTextFailures,
   overlayFailures,
+  regionTextOverlayFailures,
   sourceHash,
   structureOverlayFailures,
   unitOverlayFailures,
@@ -658,6 +661,91 @@ describe('the English challenge catalogue (GH-1406)', () => {
     expect(englishChallengeFailures('en/challenges.json', { ...good(), challenges: { ...good().challenges, ghost: { label: 'x', blurb: 'y' } } }, library, missions).join('\n')).toContain('has challenges "ghost"');
     expect(englishChallengeFailures('en/challenges.json', good(), { amendments: [...library.amendments, { id: 'own', label: 'Dup', blurb: 'Dup.' }] }, missions).join('\n')).toContain('amendment "own" is declared twice');
     expect(englishChallengeFailures('en/challenges.json', null, library, missions)).toHaveLength(1);
+  });
+});
+
+describe('regionTextOverlayFailures (GH-1406)', () => {
+  const world = { regions: [{ id: 'marj', faction: 'Ashwar Front', doctrine: 'tunnels, IEDs' }, { id: 'sur', faction: 'Sarim Brigades', doctrine: 'rockets' }] };
+  const fine = { marj: { faction: 'Front Ashwar', doctrine: 'tunnels, EEI', src: { faction: h8('Ashwar Front'), doctrine: h8('tunnels, IEDs') } } };
+  const check = (o: unknown, opts?: object) => regionTextOverlayFailures('fr/regions.json', o, world, opts).join('\n');
+
+  it('passes a well-formed overlay, a partial one, an empty one and a null one', () => {
+    expect(check(fine)).toBe('');
+    expect(check({ marj: { faction: 'Front Ashwar', src: { faction: h8('Ashwar Front') } } })).toBe('');
+    expect(check({})).toBe('');
+    expect(check(null)).toBe('');
+  });
+  it('fails a region id that is not in world.json (a typo would otherwise ship doing nothing)', () => {
+    expect(check({ marj_: { faction: 'x' } })).toContain('names region "marj_", which is not in data/campaign/world.json');
+  });
+  it('fails a key the overlay does not read: a name belongs to places.json, a blurb is not shown', () => {
+    expect(check({ marj: { ...fine.marj, name: 'x' } })).toContain('carries "name"; a region overlay may carry only faction, doctrine and src');
+    expect(check({ marj: { ...fine.marj, blurb: 'x' } })).toContain('carries "blurb"');
+  });
+  it('fails an empty, padded, over-long or non-string text, and holds the caps exactly (faction 32, doctrine 80)', () => {
+    const one = (f: string, v: unknown) => check({ marj: { [f]: v } });
+    expect(one('faction', '')).toContain('must be a non-empty string');
+    expect(one('doctrine', 7)).toContain('must be a non-empty string');
+    expect(one('faction', ' x')).toContain('leading or trailing space');
+    expect(one('faction', 'x'.repeat(33))).toContain('is 33 characters; a region faction is capped at 32');
+    expect(one('faction', 'x'.repeat(32))).not.toContain('capped');
+    expect(one('doctrine', 'x'.repeat(81))).toContain('is 81 characters; a region doctrine is capped at 80');
+    expect(one('doctrine', 'x'.repeat(80))).not.toContain('capped');
+  });
+  it('fails an entry and an overlay that are not objects', () => {
+    expect(check({ marj: 'x' })).toContain('overlay is not an object');
+    expect(check([])).toContain('is not a JSON object');
+  });
+  describe('the stale-translation guard', () => {
+    it('a translated text with no src hash, or the wrong one, is a failure for a shipped language, per field', () => {
+      expect(check({ marj: { faction: 'Front' } })).toContain(`carries no src hash for it: copy src.faction (${h8('Ashwar Front')})`);
+      const stale = check({ marj: { doctrine: 'EEI', src: { doctrine: h8('tunnels, IED') } } });
+      expect(stale).toContain('overlay doctrine is stale');
+      expect(stale).toContain(h8('tunnels, IEDs'));
+    });
+    it('the same faults are LAG for a staged language, collected and not failed', () => {
+      const lag: string[] = [];
+      expect(check({ marj: { faction: 'Front' } }, { staged: true, lag })).toBe('');
+      expect(lag).toHaveLength(1);
+      const stale: string[] = [];
+      expect(check({ marj: { faction: 'Front', src: { faction: '00000000' } } }, { staged: true, lag: stale })).toBe('');
+      expect(stale.join('\n')).toContain('is stale');
+    });
+    it('a malformed src, and a src for a text the entry does not translate, are failures even for a staged language', () => {
+      const staged = (src: unknown) => check({ marj: { faction: 'Front', src } }, { staged: true, lag: [] });
+      expect(staged({ faction: 'XYZ' })).toContain('not 8 lowercase hex characters');
+      expect(staged({ faction: h8('Ashwar Front'), doctrine: 'abcdef12' })).toContain('src names doctrine, which this entry does not translate');
+      expect(staged({ faction: h8('Ashwar Front'), name: 'abcdef12' })).toContain('src carries "name"');
+      expect(staged('x')).toContain('src is not an object');
+    });
+  });
+});
+
+describe('the English region-text catalogue (GH-1406)', () => {
+  const world = { regions: [{ id: 'b', faction: 'Bee', doctrine: 'buzz' }, { id: 'a', faction: 'Ay', doctrine: 'eh' }, { id: 'half', faction: 'Only a faction' }] };
+  const good = () => JSON.parse(JSON.stringify(buildEnglishRegionText(world))) as Record<string, Record<string, unknown>>;
+  it('lists regions in file order with both texts and their hashes, and skips a region with only one', () => {
+    expect(good()).toEqual({
+      b: { faction: 'Bee', doctrine: 'buzz', src: { faction: h8('Bee'), doctrine: h8('buzz') } },
+      a: { faction: 'Ay', doctrine: 'eh', src: { faction: h8('Ay'), doctrine: h8('eh') } },
+    });
+  });
+  it('passes itself, and fails on an edit to a text, a hash, an extra key, a missing and a stale entry', () => {
+    expect(englishRegionTextFailures('en/regions.json', good(), world)).toEqual([]);
+    const text = good();
+    text.b.doctrine = 'buzzing';
+    expect(englishRegionTextFailures('en/regions.json', text, world).join('\n')).toContain('region "b" doctrine differs from world.json');
+    const hash = good();
+    (hash.b.src as Record<string, string>).faction = '00000000';
+    expect(englishRegionTextFailures('en/regions.json', hash, world).join('\n')).toContain('region "b" src.faction is not the hash of world.json');
+    const extra = good();
+    extra.b.name = 'x';
+    expect(englishRegionTextFailures('en/regions.json', extra, world).join('\n')).toContain('region "b" carries "name"');
+    const gone = good();
+    delete gone.a;
+    expect(englishRegionTextFailures('en/regions.json', gone, world).join('\n')).toContain('no entry for region "a"');
+    expect(englishRegionTextFailures('en/regions.json', { ...good(), ghost: { faction: 'x' } }, world).join('\n')).toContain('region "ghost", which is not in data/campaign/world.json (stale)');
+    expect(englishRegionTextFailures('en/regions.json', null, world)).toHaveLength(1);
   });
 });
 

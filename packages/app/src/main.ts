@@ -416,6 +416,7 @@ import { loadUnitOverlay, localizedUnit, setUnitOverlay, unitName as textUnitNam
 import { loadPlaceOverlay, localizedWorld, mapName, setPlaceOverlay } from './place-text';
 import { loadStructureOverlay, localizedStructureNames, setStructureOverlay } from './structure-text';
 import { loadChallengeOverlay, setChallengeOverlay } from './challenge-text';
+import { loadRegionTextOverlay, localizedRegionText, setRegionTextOverlay } from './region-text';
 
 /** Deploy base ('/' locally, '/<repo>/' on GitHub Pages) — every asset URL
  *  is built from it so the same bundle works in both places. */
@@ -994,6 +995,8 @@ async function main(): Promise<void> {
   setStructureOverlay(await loadStructureOverlay(lang, BASE));
   // GH-1406: challenge and amendment labels and blurbs, from data/locales/<lang>/challenges.json, under the same skip rules.
   setChallengeOverlay(await loadChallengeOverlay(lang, BASE));
+  // GH-1406: each campaign region's faction and doctrine (the board's card line), from data/locales/<lang>/regions.json, under the same skip rules.
+  setRegionTextOverlay(await loadRegionTextOverlay(lang, BASE));
   applyLocale(document.documentElement, pseudoMode === PSEUDO_RTL ? PSEUDO_RTL : lang);
   sessionLang = sessionLangOverride(q.get('lang'), pseudoMode);
   // Dev-only: which keys a screen walk asked for and never got, without
@@ -1239,8 +1242,8 @@ async function main(): Promise<void> {
     if (req.signal.aborted) return () => undefined;
     const challengeBoard = await challengeBoardLoad;
     if (req.signal.aborted) return () => undefined;
-    // GH-1406: the one place the campaign board (flat and 3D) gets its translated world, region and town names.
-    const boardWorld = localizedWorld(parseWorld(world));
+    // GH-1406: the one place the campaign board (flat and 3D) gets its translated world, region and town names, and each region's faction and doctrine.
+    const boardWorld = localizedRegionText(localizedWorld(parseWorld(world)));
     const boardLedger = ledgerStore.readLedger();
     return showCampaign(host, {
       base: BASE,

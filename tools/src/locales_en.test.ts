@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyMissionLocale, type MissionLocaleOverlay } from '@lions/data';
 // @ts-expect-error: a plain .mjs module with no declarations, like the other validators the tools tests import.
-import { buildEnglishCatalogue, buildEnglishChallenges, buildEnglishPlaces, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishChallengeFailures, englishMissionText, englishPlaceFailures, englishStructureFailures, englishUnitFailures, overlayFailures, challengeOverlayFailures, placeOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
+import { buildEnglishCatalogue, buildEnglishChallenges, buildEnglishPlaces, buildEnglishRegionText, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishChallengeFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishStructureFailures, englishUnitFailures, overlayFailures, challengeOverlayFailures, placeOverlayFailures, regionTextOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
 
 const ROOT = join(__dirname, '..', '..');
 interface Say { speaker: string; text: string }
@@ -359,6 +359,44 @@ describe('the English challenge catalogue (GH-1406)', () => {
     const out = challengeOverlayFailures('fr/challenges.json', JSON.parse(text), library, edited) as string[];
     expect(out).toHaveLength(1);
     expect(out[0]).toContain('challenges.thin_wire.blurb is stale');
+  });
+});
+
+// Region faction and doctrine (GH-1406): `data/locales/en/regions.json` is generated from data/campaign/world.json, carries a hash per text, and a
+// copy of it is the fixture locale. The oracle reads the source file itself and compares by hand, plus literals for the three regions.
+describe('the English region-text catalogue (GH-1406)', () => {
+  const world = JSON.parse(readFileSync(join(ROOT, 'data/campaign/world.json'), 'utf8')) as { regions: { id: string; faction: string; doctrine: string }[] };
+  const text = readFileSync(join(ROOT, 'data/locales/en/regions.json'), 'utf8');
+  const c = JSON.parse(text) as Record<string, { faction: string; doctrine: string; src: Record<string, string> }>;
+  const h8 = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 8);
+
+  it('has an entry per campaign region with its faction, doctrine and a hash of each, equal to world.json (hand-compared, with literal census)', () => {
+    expect(world.regions.map((r) => r.id)).toEqual(['marj', 'sur', 'naharin']);
+    expect(Object.keys(c)).toEqual(['marj', 'sur', 'naharin']);
+    for (const r of world.regions) {
+      expect(c[r.id].faction, r.id).toBe(r.faction);
+      expect(c[r.id].doctrine, r.id).toBe(r.doctrine);
+      expect(c[r.id].src.faction, r.id).toBe(h8(r.faction));
+      expect(c[r.id].src.doctrine, r.id).toBe(h8(r.doctrine));
+      expect(Object.keys(c[r.id]).sort(), r.id).toEqual(['doctrine', 'faction', 'src']);
+    }
+    expect(c.marj.faction).toBe('Ashwar Front');
+    expect(c.sur.doctrine).toBe('rockets, ATGMs, standoff');
+    expect(c.naharin.faction).toBe('Rif Cells');
+  });
+  it('is byte-for-byte what the generator writes today, and checks clean', () => {
+    expect(text).toBe(JSON.stringify(buildEnglishRegionText(world), null, 2) + '\n');
+    expect(englishRegionTextFailures('en/regions.json', JSON.parse(text), world)).toEqual([]);
+  });
+  it('`pnpm locales:en` checks it: the generator names the file among those it found current', () => {
+    expect(execFileSync('node', [join(ROOT, 'tools/locales_en.mjs')], { cwd: ROOT, encoding: 'utf8' })).toContain('data/locales/en/regions.json');
+  });
+  it('a locale copied from it passes; one doctrine edited in world.json goes red', () => {
+    expect(regionTextOverlayFailures('fr/regions.json', JSON.parse(text), world)).toEqual([]);
+    const edited = { regions: world.regions.map((r) => (r.id === 'sur' ? { ...r, doctrine: `${r.doctrine}!` } : r)) };
+    const out = regionTextOverlayFailures('fr/regions.json', JSON.parse(text), edited) as string[];
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('region "sur" overlay doctrine is stale');
   });
 });
 
