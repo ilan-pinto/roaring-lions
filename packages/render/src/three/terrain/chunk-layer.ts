@@ -20,7 +20,7 @@
 import * as THREE from 'three';
 import { releaseAfterUpload } from '../array-release';
 import { freezeStatic } from '../static-matrix';
-import { chunkCount, chunkGridFor, chunkSourceOfTiled, chunksTouching, type ChunkGrid, type ChunkSource } from './chunks';
+import { chunkCount, chunkGridFor, chunkSourceOfTiled, chunksTouching, orderChunksByPriority, type ChunkGrid, type ChunkSource } from './chunks';
 import { srgbToLinearByte, type GeometryOptions } from './mesh';
 import type { TiledMeshData } from './tiled-mesh';
 import type { MeshData } from './types';
@@ -80,11 +80,27 @@ export class ChunkedMeshLayer {
     return this.meshes.filter((m): m is THREE.Mesh => m !== null);
   }
 
+  /** Chunks a collapse touched that have not been re-cut yet, in the order they will be (`advance`). Their old meshes are
+   *  still in the scene. Empty unless an update was paced (`perFrame`). */
+  private pending: number[] = [];
+
+  /** How many chunks are still waiting to be re-cut. */
+  get pendingCount(): number {
+    return this.pending.length;
+  }
+
   /**
-   * Brings the layer to `tiled`. `dirty` is the tiles a splice re-emitted since the last call, or
-   * null when everything may have changed (a full build). Returns the chunks it rebuilt.
+   * Brings the layer to `from`. `dirty` is the tiles a splice re-emitted since the last call, or null when everything may have
+   * changed (a full build, always cut at once). Returns the chunks it cut NOW.
+   *
+   * `opts.perFrame` paces a splice (GH-1819, cut C): at most that many touched chunks are cut now, in the order
+   * `orderChunksByPriority` gives (the chunks holding a `priority` tile, the collapsed footprint, first), and the rest wait in
+   * `pending`, to be cut by `advance`, one call a frame. A waiting chunk keeps its OLD mesh (already uploaded) until it is cut,
+   * so a collapse is exact in the chunk that holds the footprint on the frame it falls and at most `touched - 1` frames late in
+   * the others. A later update merges its chunks into the queue, and every chunk is cut from the LATEST source. Absent
+   * `perFrame`, everything touched is cut now.
    */
-  update(from: TiledMeshData | ChunkSource, dirty: Uint8Array | null): number {
+  update(from: TiledMeshData | ChunkSource, dirty: Uint8Array | null, opts: { priority?: Uint8Array | null; perFrame?: number } = {}): number {
     const source = 'cut' in from ? from : chunkSourceOfTiled(from, srgbToLinearByte);
     this.source = source;
     const tiled = source;
@@ -101,6 +117,7 @@ export class ChunkedMeshLayer {
     }
     if (dirty === null || !same || this.grid === null) {
       this.clear();
+      this.pending = [];
       this.grid = grid;
       this.built = { width: tiled.width, height: tiled.height };
       this.parent.add(this.container);
@@ -108,26 +125,41 @@ export class ChunkedMeshLayer {
       for (let c = 0; c < this.meshes.length; c++) this.meshes[c] = this.place(source.cut(grid, c), this.container, true);
       return this.meshes.length;
     }
-    const touched = chunksTouching(grid, dirty);
-    for (const c of touched) {
-      const old = this.meshes[c];
-      if (old !== null) {
-        this.container.remove(old);
-        old.geometry.dispose();
-      }
-      this.meshes[c] = this.place(source.cut(grid, c), this.container, true);
+    const ordered = orderChunksByPriority(grid, chunksTouching(grid, dirty), opts.priority ?? null);
+    const queue = [...ordered, ...this.pending.filter((c) => !ordered.includes(c))];
+    const now = Math.min(queue.length, opts.perFrame ?? Infinity);
+    for (const c of queue.slice(0, now)) this.cutChunk(source, grid, c);
+    this.pending = queue.slice(now);
+    return now;
+  }
+
+  /** Cuts the next `max` waiting chunks from the latest source (one call a frame). Returns how many it cut. */
+  advance(max = 1): number {
+    if (this.source === null || this.grid === null || this.pending.length === 0) return 0;
+    const now = Math.min(this.pending.length, max);
+    for (const c of this.pending.slice(0, now)) this.cutChunk(this.source, this.grid, c);
+    this.pending = this.pending.slice(now);
+    return now;
+  }
+
+  private cutChunk(source: ChunkSource, grid: ChunkGrid, c: number): void {
+    const old = this.meshes[c];
+    if (old !== null) {
+      this.container.remove(old);
+      old.geometry.dispose();
     }
-    return touched.length;
+    this.meshes[c] = this.place(source.cut(grid, c), this.container, true);
   }
 
   /**
-   * Cuts every chunk again from the build it was last cut from, as a splice that touched them all would. Needed after a
-   * lost graphics context comes back: three re-uploads every attribute from its `array`, and a chunk's arrays were dropped
-   * after their first upload (GH-1819, cut B), so the old chunk geometries cannot be uploaded again. A map left whole keeps
-   * its arrays and is left alone. Returns the chunks rebuilt.
+   * Cuts every chunk again from the build it was last cut from, as a splice that touched them all would, and forgets any that
+   * were waiting. Needed after a lost graphics context comes back: three re-uploads every attribute from its `array`, and a
+   * chunk's arrays were dropped after its first upload (GH-1819, cut B), so the old chunk geometries cannot be uploaded again
+   * (a waiting chunk's old mesh included). A map left whole keeps its arrays and is left alone. Returns the chunks rebuilt.
    */
   refresh(): number {
     if (this.source === null || this.grid === null) return 0;
+    this.pending = [];
     return this.update(this.source, new Uint8Array(this.source.width * this.source.height).fill(1));
   }
 
@@ -136,6 +168,7 @@ export class ChunkedMeshLayer {
     this.meshes = [];
     this.built = null;
     this.source = null;
+    this.pending = [];
   }
 
   private clear(): void {

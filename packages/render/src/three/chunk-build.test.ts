@@ -25,7 +25,7 @@ import { rendererOptionsFor } from '../../../app/src/renderer-options';
 import { FakeWebGL2RenderingContext, makeFakeGl } from './fake-gl';
 import { composeTerrainFrom, type ComposedTerrainBuild } from './ThreeRenderer';
 import { ChunkedMeshLayer, refreshOnContextRestore } from './terrain/chunk-layer';
-import { chunkCount, chunkGridFor, chunksTouching, sliceChunk, type ChunkGrid } from './terrain/chunks';
+import { chunkCount, chunkGridFor, chunksTouching, orderChunksByPriority, sliceChunk, type ChunkGrid } from './terrain/chunks';
 import { wholeBuilds, type TerrainBuildState } from './terrain/incremental';
 import { srgbToLinearByte, toGeometry } from './terrain/mesh';
 import type { MeshData } from './terrain/types';
@@ -141,8 +141,19 @@ describe('after a collapse, spliced from the previous one, the layer holds the c
       expect(current.rebuiltTiles, `${id} s${s}: it really spliced`).toBeGreaterThan(0);
       const touched = chunksTouching(grid, dirty);
       touchedSizes.push(touched.length);
-      expect(ground.update(current.state.groundSource, dirty), `${id} s${s}: the ground re-emitted the touched chunks`).toBe(touched.length);
-      scatter.update(current.state.scatterSource, dirty);
+      // Paced, as the renderer does it: ONE chunk now, the rest one a frame, the layers in step. A frame never cuts more than one.
+      const paced = { priority: current.changedTiles, perFrame: 1 };
+      const now = ground.update(current.state.groundSource, dirty, paced);
+      scatter.update(current.state.scatterSource, dirty, paced);
+      expect(now, `${id} s${s}: one chunk the frame it falls`).toBe(Math.min(1, touched.length));
+      expect(ground.pendingCount, `${id} s${s}: the rest wait`).toBe(touched.length - now);
+      let frames = now;
+      while (ground.pendingCount > 0) {
+        expect(ground.advance(1), `${id} s${s}: a frame cuts one chunk`).toBe(1);
+        expect(scatter.advance(1)).toBe(1);
+        frames++;
+      }
+      expect(frames, `${id} s${s}: as many frames as touched chunks`).toBe(touched.length);
       const oracle = wholeBuilds(r.build(null, 'whole').state);
       expect(layerDiff(ground, oracle.ground, grid), `${id} s${s}: ground`).toBeNull();
       expect(layerDiff(scatter, oracle.scatter, grid), `${id} s${s}: scatter`).toBeNull();
@@ -202,8 +213,10 @@ describe('the margin is held on the chunk path too (a relief map, where it matte
     const touched = chunksTouching(grid, current.dirtyTiles as Uint8Array);
     expect(touched.length, 'the collapse touches at least one chunk and not the whole map').toBeGreaterThan(0);
     expect(touched.length).toBeLessThan(chunkCount(grid));
-    ground.update(current.state.groundSource, current.dirtyTiles);
-    scatter.update(current.state.scatterSource, current.dirtyTiles);
+    ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 1 });
+    scatter.update(current.state.scatterSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 1 });
+    ground.advance(Infinity);
+    scatter.advance(Infinity);
     const oracle = wholeBuilds(r.build(null, 'whole').state);
     expect(layerDiff(ground, oracle.ground, grid), 'ground').toBeNull();
     expect(layerDiff(scatter, oracle.scatter, grid), 'scatter').toBeNull();
@@ -214,13 +227,118 @@ describe('the renderer asks for chunk sources on a chunked map and whole builds 
   it('rebuildTerrain passes `chunks` exactly when chunkGridFor says the ground is chunked', () => {
     const src = readFileSync(new URL('./ThreeRenderer.ts', import.meta.url), 'utf8');
     expect(src).toContain("chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'");
-    expect(src).toContain('this.groundLayer.update(build.state.groundSource, build.dirtyTiles)');
-    expect(src).toContain('this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles)');
+    expect(src).toContain('const paced = { priority: build.changedTiles, perFrame: 1 };');
+    expect(src).toContain('this.groundLayer.update(build.state.groundSource, build.dirtyTiles, paced)');
+    expect(src).toContain('this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles, paced)');
+    // a frame that did not rebuild cuts one waiting chunk, and a photograph waits for none
+    expect(src).toMatch(/\} else \{\s*\/\/ At most one chunk a frame[^\n]*\n\s*this\.advanceTerrainChunks\(\);/);
+    expect(src).toMatch(/private settleTerrainForPhoto\(\): void \{[\s\S]*?this\.drainTerrainChunks\(\)/);
     // and the layers' own grid for the ground is that same predicate
     const layer = readFileSync(new URL('./terrain/chunk-layer.ts', import.meta.url), 'utf8');
     expect(layer).toContain("chunkGridFor(w, h, 'ground')");
   });
 });
+
+/** milh_flats_l on 12-tile chunks (81 of them): find a structure whose collapse touches several chunks. */
+function straddling(): { r: Rig; structure: number; edge: number } {
+  const edge = 12;
+  const r = rig('milh_flats_l');
+  const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;
+  for (let s = 0; s < r.structureCount; s++) {
+    const probe = rig('milh_flats_l');
+    const before = probe.build(null, 'chunks');
+    probe.sim.debugDestroyStructure(s);
+    const after = probe.build(before.state, 'chunks');
+    const touched = chunksTouching(grid, after.dirtyTiles as Uint8Array);
+    if (touched.length >= 3) return { r, structure: s, edge };
+  }
+  throw new Error('no milh_flats_l collapse touches 3 chunks on 12-tile chunks');
+}
+
+describe('a collapse is paced: one chunk a frame, the collapsed footprint first, the old mesh until its turn', () => {
+  it('the footprint\'s chunk is cut first and the others keep their old bytes, then wait their turn, then equal a full build', () => {
+    const { r, structure, edge } = straddling();
+    const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;
+    const first = r.build(null, 'chunks');
+    const ground = layerOf(edge);
+    ground.update(first.state.groundSource, null);
+    const oldBytes = wholeBuilds(rig('milh_flats_l').build(null, 'whole').state).ground; // the build the layer holds, as slices
+    r.sim.debugDestroyStructure(structure);
+    const next = r.build(first.state, 'chunks');
+    const touched = chunksTouching(grid, next.dirtyTiles as Uint8Array);
+    const before = touched.map((c) => ground.meshAt(c));
+    const cutNow = ground.update(next.state.groundSource, next.dirtyTiles, { priority: next.changedTiles, perFrame: 1 });
+    expect(cutNow).toBe(1);
+    expect(ground.pendingCount).toBe(touched.length - 1);
+    // exactly one touched chunk was replaced, and it is one that holds a tile whose own inputs changed
+    const replaced = touched.filter((c, i) => ground.meshAt(c) !== before[i]);
+    expect(replaced).toHaveLength(1);
+    const changed = next.changedTiles as Uint8Array;
+    const holdsChanged = (c: number): boolean => {
+      for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) if (changed[y * r.width + x] !== 0 && chunksTouching(grid, singleTile(r.width, r.height, x, y))[0] === c) return true;
+      return false;
+    };
+    expect(holdsChanged(replaced[0]), 'the first chunk cut is one holding the collapsed footprint').toBe(true);
+    // the waiting chunks still hold the OLD geometry: the previous build's bytes, not garbage and not the new ones
+    for (const c of touched) {
+      if (c === replaced[0]) continue;
+      expect(chunkDiff(ground.meshAt(c), sliceChunk(oldBytes, grid, c, srgbToLinearByte)), `chunk ${c} still shows the old ground`).toBeNull();
+    }
+    while (ground.pendingCount > 0) ground.advance(1);
+    const oracle = wholeBuilds(r.build(null, 'whole').state);
+    expect(layerDiff(ground, oracle.ground, grid)).toBeNull();
+  }, 300_000);
+
+  it('a second collapse while chunks wait merges into the queue, and every chunk ends equal to a full build of the latest world', () => {
+    const { r, structure, edge } = straddling();
+    const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;
+    let current = r.build(null, 'chunks');
+    const ground = layerOf(edge);
+    ground.update(current.state.groundSource, null);
+    r.sim.debugDestroyStructure(structure);
+    current = r.build(current.state, 'chunks');
+    ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 1 });
+    const waiting = ground.pendingCount;
+    expect(waiting).toBeGreaterThan(0);
+    // a second structure falls before the first one's chunks are all cut: one whose own chunks are DISJOINT from the first's, so
+    // the queue must carry the first's waiting chunks across (a queue that forgot them would leave them stale, and the final
+    // comparison below would see it)
+    const touchedOf = (s: number): number[] => {
+      const probe = rig('milh_flats_l');
+      const b = probe.build(null, 'chunks');
+      probe.sim.debugDestroyStructure(s);
+      return chunksTouching(grid, probe.build(b.state, 'chunks').dirtyTiles as Uint8Array);
+    };
+    const firstChunks = new Set(touchedOf(structure));
+    let other = -1;
+    for (let s = 0; s < r.structureCount && other < 0; s++) if (s !== structure && touchedOf(s).every((c) => !firstChunks.has(c))) other = s;
+    expect(other, 'a structure whose collapse touches none of the first one\'s chunks').toBeGreaterThanOrEqual(0);
+    r.sim.debugDestroyStructure(other);
+    current = r.build(current.state, 'chunks');
+    ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 1 });
+    expect(ground.pendingCount, 'the first collapse\'s waiting chunks are still queued beside the second\'s').toBeGreaterThanOrEqual(waiting);
+    while (ground.pendingCount > 0) ground.advance(1);
+    const oracle = wholeBuilds(r.build(null, 'whole').state);
+    expect(layerDiff(ground, oracle.ground, grid)).toBeNull();
+  }, 300_000);
+
+  it('orderChunksByPriority: the chunks holding most priority tiles first, ties by index, the rest by index; no priority keeps the order', () => {
+    const grid = chunkGridFor(30, 30, 'ground', 10, 0) as ChunkGrid; // 3x3 chunks of 10x10
+    const mark = new Uint8Array(900);
+    mark[5 * 30 + 5] = 1; // chunk 0: one tile
+    for (let x = 20; x < 24; x++) mark[15 * 30 + x] = 1; // chunk 5 (x 20..29, y 10..19): four tiles
+    expect(orderChunksByPriority(grid, [0, 1, 2, 4, 5], mark)).toEqual([5, 0, 1, 2, 4]);
+    expect(orderChunksByPriority(grid, [4, 2, 1], null)).toEqual([4, 2, 1]);
+    expect(() => orderChunksByPriority(grid, [0], new Uint8Array(5))).toThrow('mask is 5 tiles');
+  });
+});
+
+/** A one-tile mask, to ask which chunk holds a tile. */
+function singleTile(w: number, h: number, x: number, y: number): Uint8Array {
+  const m = new Uint8Array(w * h);
+  m[y * w + x] = 1;
+  return m;
+}
 
 describe('a graphics context that comes back re-emits the chunks from the inputs of the last build', () => {
   function eventCanvas(): { canvas: HTMLCanvasElement; fire(type: string): void } {
@@ -247,6 +365,33 @@ describe('a graphics context that comes back re-emits the chunks from the inputs
     built = r.build(first.state, 'chunks');
     oracleBefore = wholeBuilds(r.build(null, 'whole').state);
   }, 120_000);
+
+  it('with chunks still WAITING from a paced collapse, a restore cuts every one at once from the latest source and forgets the queue', () => {
+    (globalThis as unknown as Record<string, unknown>).WebGL2RenderingContext = FakeWebGL2RenderingContext;
+    const { gl } = makeFakeGl();
+    const ec = eventCanvas();
+    const renderer = new THREE.WebGLRenderer({ canvas: ec.canvas, context: gl });
+    const { r: rr, structure, edge } = straddling();
+    const g = chunkGridFor(rr.width, rr.height, 'ground', edge, 0) as ChunkGrid;
+    let current = rr.build(null, 'chunks');
+    const scene = new THREE.Scene();
+    const ground = new ChunkedMeshLayer(scene, 'ground', new THREE.MeshBasicMaterial(), true, (d, o) => toGeometry(d, o), (w, h) => chunkGridFor(w, h, 'ground', edge, 0));
+    ground.update(current.state.groundSource, null);
+    const cam = new THREE.OrthographicCamera(-rr.width, rr.width, rr.height, -rr.height, -1000, 1000);
+    cam.position.set(rr.width / 2, 100, rr.height / 2);
+    cam.lookAt(rr.width / 2, 0, rr.height / 2);
+    renderer.render(scene, cam); // every chunk uploaded, so its arrays are gone
+    rr.sim.debugDestroyStructure(structure);
+    current = rr.build(current.state, 'chunks');
+    ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 1 });
+    expect(ground.pendingCount, 'chunks are waiting').toBeGreaterThan(0);
+    refreshOnContextRestore(ec.canvas, () => [ground]);
+    ec.fire('webglcontextlost');
+    ec.fire('webglcontextrestored');
+    expect(ground.pendingCount, 'the queue is forgotten: every chunk was cut').toBe(0);
+    expect(layerDiff(ground, wholeBuilds(rr.build(null, 'whole').state).ground, g), 'ground after the restore').toBeNull();
+    expect(() => renderer.render(scene, cam)).not.toThrow();
+  }, 300_000);
 
   it('after a loss and a restore the chunks are new geometries with the same bytes as a full build, drawn again, with the world changed in between', () => {
     (globalThis as unknown as Record<string, unknown>).WebGL2RenderingContext = FakeWebGL2RenderingContext;

@@ -136,6 +136,26 @@ export function chunksTouching(grid: ChunkGrid, tiles: Uint8Array): number[] {
   return out;
 }
 
+/**
+ * `touched` ordered for a paced re-emit (GH-1819, cut C): the chunks that hold a `priority` tile first, the most such tiles
+ * first (ties by chunk index), then the rest by chunk index. `priority` is the tiles whose own inputs CHANGED (a collapsed
+ * footprint), where `touched` is those widened by the splice margin: a chunk holding only margin differs from its old self by a
+ * smoothed edge a tile or two wide, so it can wait a frame; a chunk holding the footprint is what the player is looking at.
+ * Without a `priority` it is `touched` as given.
+ */
+export function orderChunksByPriority(grid: ChunkGrid, touched: readonly number[], priority: Uint8Array | null): number[] {
+  if (priority === null) return [...touched];
+  if (priority.length !== grid.width * grid.height) throw new Error(`orderChunksByPriority: mask is ${priority.length} tiles, map is ${grid.width * grid.height}`);
+  const weight = new Map<number, number>();
+  for (const c of touched) {
+    const { x0, y0, x1, y1 } = chunkTiles(grid, c);
+    let n = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (priority[y * grid.width + x] !== 0) n++;
+    weight.set(c, n);
+  }
+  return [...touched].sort((a, b) => (weight.get(b) ?? 0) - (weight.get(a) ?? 0) || a - b);
+}
+
 const ATTRIBUTES = [
   ['positions', 3],
   ['colors', 3],

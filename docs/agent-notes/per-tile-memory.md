@@ -127,7 +127,8 @@ straight from the tile emitter (`buildTileRect`, `tiled-mesh.ts`) over this buil
 
 **What it costs.** The whole-map build was also what made a collapse cheap: it copied every clean tile and re-emitted a few.
 Without it a touched chunk is re-emitted whole, ground and scatter, in proportion to its tiles (about 58 us a tile). Measured
-in Node, warm, one machine, per chunk (ms, ground and scatter together):
+in Node, warm, one machine, per chunk (ms, ground and scatter together; the version of this cut that re-emitted every touched
+chunk on the frame a structure fell, which the next section replaces):
 
 | map | the chunks, in order (the last row and column of an 80x80 are 16 tiles wide) | the shipped collapse measured |
 |---|---|---|
@@ -141,3 +142,37 @@ centre chunk, a full one; the collapse it was quoted beside happened to fall in 
 (633 to 538 ms at 96x96: nothing is sliced). The browser's frame time and the 4x-throttled case are not measured here: spread
 the touched chunks' re-emit over frames (a chunk stays one frame stale) only if the collapse frame is over about 50 ms on
 Metal, a behaviour change this cut does not make.
+
+### Pacing: one chunk a frame (review of PR 1862, measured on Metal)
+
+RL Mac measured the unpaced cut on Metal (M5 Pro, 1080p, high; the collapse frame, median of 3), against dev:
+
+| map, collapse | dev | unpaced cut C |
+|---|---:|---:|
+| milh_flats_l, a corner (4 chunks) | 47.7 ms | 126.5 ms |
+| milh_flats_l, one chunk | 25.7 ms | 34.7 ms |
+| rujm_sawda, a corner (4 chunks) | 44.6 ms | 104.4 ms |
+| rujm_sawda, one chunk | 22.9 ms | 34.2 ms |
+
+That is about 9 to 11 ms for one chunk and 15 to 20 ms for each further chunk. **The earlier claim that every shipped collapse touches
+one chunk was wrong:** on Rujm Sawda four structures (ids 38, 41, 51 and 52, at x 64-65, y 30-32) touch four chunks and 22
+touch two (a footprint reaches into a neighbour through the splice margin as well as across an edge); only milh_flats_l's
+collapses all stay in one chunk on the game's 32-tile grid.
+
+So a collapse now cuts **one chunk a frame** (`ChunkedMeshLayer.update(source, dirty, { priority, perFrame: 1 })`, then
+`advance(1)` once a frame in which nothing was rebuilt; the ground and the scatter take the same chunk in the same frame):
+
+- **What is on screen, and for how long (the choice).** The chunk that holds the collapsed footprint (a tile whose own inputs
+  changed: `changedTiles`, before the margin widened it) is cut on the frame the sim says the structure fell; the chunks that
+  hold only the margin, or a second part of a footprint that straddles an edge, wait their turn and keep their OLD mesh
+  (already uploaded, never garbage), one chunk a frame. The most a chunk waits is `touched - 1` frames: three at a four-chunk
+  corner, about 50 ms at 60 fps. Exact on the first frame for every touched chunk is not possible inside a 15 ms budget with
+  four chunks to cut, and the chunk the player is looking at is the one with the rubble in it. A chunk that waits shows the old
+  ground for those frames: a band a tile or two wide along the edge, or the second half of a footprint that straddles one.
+- **The queue.** A second collapse while chunks wait merges its chunks into the queue; every chunk is cut from the LATEST
+  source, so the final state is always a full build of the latest world. A photograph of the ground (the minimap) drains the
+  queue first. A restored graphics context cuts every chunk at once and forgets the queue (an old mesh whose arrays are gone
+  cannot be uploaded again).
+- **The gate is unchanged in what it compares:** after the queue has drained, every chunk equals the same chunk of a full
+  build, float for float (`chunk-build.test.ts`); the paced tests add that a frame cuts at most one chunk, that the first chunk
+  cut holds a changed tile, that the waiting ones still hold the previous build's bytes, and that a second collapse merges.

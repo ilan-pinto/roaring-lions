@@ -4966,6 +4966,9 @@ export class ThreeRenderer implements Renderer {
       // building or a first build, both of which change the picture; a
       // photograph nobody invalidated would outlive its own subject.
       this.invalidateGroundPhoto();
+    } else {
+      // At most one chunk a frame, and not in a frame that already cut one (a rebuild).
+      this.advanceTerrainChunks();
     }
     // The valley kit's LOD1 twins below zoom 0.6 (terrain/backdrop.ts): by zoom band, never by distance.
     this.backdrop?.setZoom(this.camera.zoom);
@@ -5842,6 +5845,19 @@ export class ThreeRenderer implements Renderer {
       this.terrainDirty = false;
       this.invalidateGroundPhoto();
     }
+    // A photograph is of the FINAL ground: the chunks a collapse left waiting are cut now, not a frame each.
+    if (this.drainTerrainChunks() > 0) this.invalidateGroundPhoto();
+  }
+
+  /** One waiting terrain chunk, ground and scatter together; see `rebuildTerrain`. Called once a frame with no rebuild. */
+  private advanceTerrainChunks(): void {
+    const cut = (this.groundLayer?.advance(1) ?? 0) + (this.scatterLayer?.advance(1) ?? 0);
+    if (cut > 0) this.invalidateGroundPhoto();
+  }
+
+  /** Every waiting terrain chunk, at once; returns how many were cut. */
+  private drainTerrainChunks(): number {
+    return (this.groundLayer?.advance(Infinity) ?? 0) + (this.scatterLayer?.advance(Infinity) ?? 0);
   }
 
   /**
@@ -16632,8 +16648,12 @@ export class ThreeRenderer implements Renderer {
       this.groundLayer = new ChunkedMeshLayer(this.scene, 'ground', this.groundMat, true, (data, opts) => toGeometry(data, opts));
       this.scatterLayer = new ChunkedMeshLayer(this.scene, 'scatter', this.terrainMat, true, (data, opts) => toGeometry(data, opts));
     }
-    this.groundLayer.update(build.state.groundSource, build.dirtyTiles);
-    this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles);
+    // A collapse on a chunked map cuts ONE touched chunk now (the one holding the collapsed footprint) and the rest one a frame
+    // (`advanceTerrainChunks`), so no frame pays for four chunks at a straddled corner (GH-1819, cut C; measured on Metal: about
+    // 15 to 20 ms a chunk). The ground and the scatter take the same chunk in the same frame: their queues are identical.
+    const paced = { priority: build.changedTiles, perFrame: 1 };
+    this.groundLayer.update(build.state.groundSource, build.dirtyTiles, paced);
+    this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles, paced);
     this.terrainMesh = this.groundLayer.root;
     this.scatterMesh = this.scatterLayer.root;
     // GH-943 P2 (T1): every ground mesh this update made carries the LEGACY `groundMat` (a full build, a collapse splice, a chunk
@@ -17217,6 +17237,9 @@ export interface ComposedTerrainBuild {
    *  build. What lets the chunked layers rebuild only the chunks that hold one
    *  (`terrain/chunk-layer.ts`). */
   readonly dirtyTiles: Uint8Array | null;
+  /** The tiles whose OWN inputs changed (a collapsed footprint), before the splice margin widened them into `dirtyTiles`; null for
+   *  a full build. What orders a paced re-emit: the chunks holding these are cut first (`ChunkedMeshLayer.update`). */
+  readonly changedTiles: Uint8Array | null;
 }
 
 /**
@@ -17372,5 +17395,6 @@ export function composeTerrainFrom(
     state: terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
     rebuiltTiles,
     dirtyTiles,
+    changedTiles: prev !== null && changed !== null ? changed : null,
   };
 }
