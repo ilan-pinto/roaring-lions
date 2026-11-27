@@ -123,10 +123,17 @@ export const PIXEL_RATIO_CAP = 2;
  * draw in it is a full-screen quad in the pass's own private scene.
  */
 /**
- * GH-1705 A1: the AO composite's fragment shader. `tDiffuse` is the denoised AO (three's own name, which the base pass binds every
- * frame), `tScene` the scene colour. The AO is weighted by the scene's alpha, the share of the opaque surface still visible through the
- * FX drawn over it: 1 where no FX is (today's multiply exactly), 0 under an opaque fireball (no AO on its face). The alpha written is
- * 1: nothing downstream is meant to see the transmittance.
+ * GH-1705 A1: the AO composite's fragment shader. It writes only the FACTOR, `mix(1, ao, intensity * a)`; the multiply onto the scene
+ * colour stays the stock fixed-function blend (`DstColor * src`, `createAoCompositeMaterial`) on the base pass's copy of it.
+ *
+ * `tDiffuse` is the denoised AO (three's own name, which the base pass binds every frame); `tScene` is the scene colour, read only for
+ * its alpha, the share of the opaque surface still visible through the FX drawn over it. Where no FX is, `a` is exactly 1 and the
+ * factor is the stock shader's `mix(vec3(1.), ao, intensity)` to the bit, so a frame with no FX is byte-identical to before.
+ *
+ * Why the multiply stays in the blend unit, and why `texelFetch`: measured on SwiftShader (the CI backend), 1280x720, FX hidden, a
+ * composite that sampled the scene with `texture2D(tScene, vUv)` and multiplied in the shader moved 48 px by one level against the
+ * stock blend (the interpolated `vUv` lands a hair off texel centres, and the filter mixes neighbours in); `texelFetch` cut that to 4 px,
+ * and keeping the multiply in the blend unit to 0. Metal read 0 for all three.
  */
 export const AO_COMPOSITE_FRAGMENT = /* glsl */ `
 uniform float intensity;
@@ -134,13 +141,17 @@ uniform sampler2D tDiffuse;
 uniform sampler2D tScene;
 varying vec2 vUv;
 void main() {
-  vec4 scene = texture2D(tScene, vUv);
+  float a = texelFetch(tScene, ivec2(gl_FragCoord.xy), 0).a;
   vec3 ao = texture2D(tDiffuse, vUv).rgb;
-  gl_FragColor = vec4(scene.rgb * mix(vec3(1.0), ao, intensity * scene.a), 1.0);
+  gl_FragColor = vec4(mix(vec3(1.0), ao, intensity * a), 1.0);
 }
 `;
 
-/** The composite material: the stock blend shader's uniforms and vertex stage, `AO_COMPOSITE_FRAGMENT`, and NO blending (it writes the result whole). */
+/**
+ * The composite material: the stock blend shader's uniforms (plus `tScene`) and vertex stage, `AO_COMPOSITE_FRAGMENT`, and the stock
+ * colour blend, `DstColor * src`, so the multiply is the one the stock pass made. The alpha factors are `(ONE, ZERO)`: the shader's
+ * alpha 1 is written whole, and nothing downstream sees the transmittance.
+ */
 export function createAoCompositeMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: 'rl-ao-composite',
@@ -151,9 +162,16 @@ export function createAoCompositeMaterial(): THREE.ShaderMaterial {
     },
     vertexShader: GTAOBlendShader.vertexShader,
     fragmentShader: AO_COMPOSITE_FRAGMENT,
+    transparent: true,
     depthTest: false,
     depthWrite: false,
-    blending: THREE.NoBlending,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.ZeroFactor,
+    blendEquationAlpha: THREE.AddEquation,
+    blendSrcAlpha: THREE.OneFactor,
+    blendDstAlpha: THREE.ZeroFactor,
   });
 }
 

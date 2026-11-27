@@ -13,8 +13,8 @@
  * the Metal readback in the PR (canvas alpha 255 on all pixels with a smoke puff in frame, all three presets).
  *
  * Falsify (run red, then put back): drop `gl_FragColor.a = 1.0;` from the vignette fold (every preset row goes red); drop the
- * composite swap from `WorldGTAOPass`'s constructor, leaving three's stock blend material (the first AO row goes red); write
- * `scene.a` out of the composite as its alpha (the second goes red).
+ * composite swap from `WorldGTAOPass`'s constructor, leaving three's stock blend material (the first AO row goes red); set the
+ * composite's `blendSrcAlpha` back to `DstAlphaFactor` (the first goes red); weight by `intensity` alone (the second goes red).
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
@@ -82,19 +82,24 @@ describe('GH-1705 A1: the output pass writes alpha 1 last, on every preset', () 
 });
 
 describe('GH-1705 A1: the AO composite weights by the scene alpha and writes alpha 1', () => {
-  it('createAoPass composites through AO_COMPOSITE_FRAGMENT, unblended', () => {
+  it('createAoPass composites through AO_COMPOSITE_FRAGMENT, with the stock colour multiply and alpha written whole', () => {
     const pass = createAoPass(new THREE.Scene(), new THREE.OrthographicCamera(), 800, 600) as GTAOPass;
     expect(pass.output).toBe(GTAOPass.OUTPUT.Default);
-    expect(pass.blendMaterial.fragmentShader).toBe(AO_COMPOSITE_FRAGMENT);
-    expect(pass.blendMaterial.blending).toBe(THREE.NoBlending);
+    const m = pass.blendMaterial;
+    expect(m.fragmentShader).toBe(AO_COMPOSITE_FRAGMENT);
+    // Colour: the stock pass's own fixed-function multiply, DstColor * src (so a frame with no FX is byte-identical, measured on
+    // SwiftShader). Alpha: (ONE, ZERO), so the shader's 1 lands whole. Literals, not read off three's stock material.
+    expect([m.blending, m.blendEquation, m.blendSrc, m.blendDst]).toEqual([THREE.CustomBlending, THREE.AddEquation, THREE.DstColorFactor, THREE.ZeroFactor]);
+    expect([m.blendEquationAlpha, m.blendSrcAlpha, m.blendDstAlpha]).toEqual([THREE.AddEquation, THREE.OneFactor, THREE.ZeroFactor]);
     // The base pass binds these two by name every frame; `tScene` is bound by `WorldGTAOPass.render`.
-    expect(Object.keys(pass.blendMaterial.uniforms).sort()).toEqual(['intensity', 'tDiffuse', 'tScene']);
+    expect(Object.keys(m.uniforms).sort()).toEqual(['intensity', 'tDiffuse', 'tScene']);
     pass.dispose();
   });
 
-  it('its fragment mixes the AO in by intensity * scene alpha, and its last write is alpha 1', () => {
+  it('its fragment reads the scene alpha texel-exact, mixes the AO in by intensity * alpha, and writes alpha 1 last', () => {
     const statements = mainStatements(AO_COMPOSITE_FRAGMENT);
-    expect(statements.at(-1)).toBe('gl_FragColor = vec4(scene.rgb * mix(vec3(1.0), ao, intensity * scene.a), 1.0)');
+    expect(statements).toContain('float a = texelFetch(tScene, ivec2(gl_FragCoord.xy), 0).a');
+    expect(statements.at(-1)).toBe('gl_FragColor = vec4(mix(vec3(1.0), ao, intensity * a), 1.0)');
     expect(lastAlphaWrite(AO_COMPOSITE_FRAGMENT, 'gl_FragColor')).toBe(statements.at(-1));
   });
 });
