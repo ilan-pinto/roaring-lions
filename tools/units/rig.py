@@ -991,7 +991,10 @@ def gait_pose(gait, phase, leg_reach_m=None):
         "hip_r": thigh_r * 0.5,
         "arm_l": -gait["arm_free"] * math.sin(phase),
         "arm_r": gait["arm_weapon"] * math.sin(phase),
-        "elbow_l": gait["elbow"] * max(0.0, ELBOW_PHASE_SIGN * math.sin(phase)),
+        # GH-1846: NEGATIVE, so the free forearm flexes forward with the forward swing. `key()` rotates about the WORLD
+        # lateral axis, where a positive angle swings a hanging limb backward (`arm_l` is -A_ARM_FREE * sin for the
+        # same reason): the old positive sign bent the elbow BEHIND the upper arm, 13-25 deg on the shipped crews.
+        "elbow_l": -gait["elbow"] * max(0.0, ELBOW_PHASE_SIGN * math.sin(phase)),
         "hip_twist": gait["hip_twist"] * math.sin(phase),
         "shoulder_twist": shoulder_twist,
         "head_counter": -HEAD_COUNTER_FRAC * shoulder_twist,
@@ -1058,7 +1061,12 @@ def _check_gait_identity_at_reference():
                                   + _settle_bump(phase, HEEL_R, SETTLE_WIDTH, SETTLE_AMP))) < 1e-12, phase
         assert abs(p["arm_l"] + A_ARM_FREE * s) < 1e-12, phase
         assert abs(p["arm_r"] - A_ARM_WEAPON * s) < 1e-12, phase
-        assert abs(p["elbow_l"] - ELBOW_FREE_AMP * max(0.0, ELBOW_PHASE_SIGN * s)) < 1e-12, phase
+        # GH-1846: the free forearm FLEXES (a negative world-Y rotation, the way `arm_l` swings it forward) and only
+        # while the upper arm is forward; it never bends behind the upper arm. Checked by sign first, independent of
+        # the constants, then by formula.
+        assert p["elbow_l"] <= 0.0, (phase, p["elbow_l"])
+        assert p["elbow_l"] * p["arm_l"] >= 0.0, (phase, p["elbow_l"], p["arm_l"])
+        assert abs(p["elbow_l"] + ELBOW_FREE_AMP * max(0.0, ELBOW_PHASE_SIGN * s)) < 1e-12, phase
         assert abs(p["hip_twist"] - HIP_TWIST_AMP * s) < 1e-12, phase
         assert abs(p["shoulder_twist"] + SHOULDER_TWIST_AMP * s) < 1e-12, phase
         assert abs(p["head_counter"] + HEAD_COUNTER_FRAC * p["shoulder_twist"]) < 1e-12, phase
