@@ -14,8 +14,11 @@
 // unbundled (`optimizeDeps.exclude`), or the optimiser would bundle it past this transform and move the URL's base.
 //
 // If a version bump changes the shape, the transform THROWS: Rapier is never served half-rewritten, and never silently
-// back on the literal.
+// back on the literal. It also THROWS when the shipped `.wasm` is not byte for byte the inlined binary, so a green build
+// is itself the proof that no physics moved (the check runs in every dev and build transform, not only in the spec).
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { Plugin } from 'vite';
 
 export const RAPIER_PACKAGE = '@dimforge/rapier3d-deterministic-compat';
@@ -27,11 +30,18 @@ const RAPIER_ENTRY = /[\\/]@dimforge[\\/]rapier3d-deterministic-compat[\\/]dist[
 /** The inlined argument: `<ident>.toByteArray("<base64 of a wasm binary>").buffer`. `AGFzbQ` is base64 for `\0asm`. */
 export const INLINED_WASM = /[A-Za-z_$][\w$]*\.toByteArray\("(AGFzbQ[A-Za-z0-9+/=]*)"\)\.buffer/g;
 
-/** `code` with the inlined WASM replaced by a URL to the shipped file. Throws unless there is exactly one. */
-export function rewriteRapierWasm(code: string): string {
+/**
+ * `code` with the inlined WASM replaced by a URL to the shipped file. Throws unless there is exactly one literal, and
+ * unless `shipped` (the bytes of the `.wasm` beside the module) is exactly the binary that literal decodes to.
+ */
+export function rewriteRapierWasm(code: string, shipped: Uint8Array): string {
   const hits = [...code.matchAll(INLINED_WASM)];
   if (hits.length !== 1) {
     throw new Error(`${RAPIER_PACKAGE}: expected exactly one inlined WASM literal in dist/rapier.mjs, found ${hits.length} (did the package change?)`);
+  }
+  const inlined = Buffer.from(hits[0]?.[1] ?? '', 'base64');
+  if (!inlined.equals(Buffer.from(shipped.buffer, shipped.byteOffset, shipped.byteLength))) {
+    throw new Error(`${RAPIER_PACKAGE}: dist/${RAPIER_WASM_FILE} (${shipped.byteLength} bytes) is not the inlined binary (${inlined.length} bytes); refusing to swap them`);
   }
   return code.replace(INLINED_WASM, `new URL(${JSON.stringify(`./${RAPIER_WASM_FILE}`)}, import.meta.url)`);
 }
@@ -46,7 +56,8 @@ export function rapierWasmPlugin(): Plugin {
     enforce: 'pre',
     transform(code, id) {
       if (!isRapierEntry(id)) return null;
-      return { code: rewriteRapierWasm(code), map: null };
+      const file = id.split('?')[0] ?? id;
+      return { code: rewriteRapierWasm(code, readFileSync(path.join(path.dirname(file), RAPIER_WASM_FILE))), map: null };
     },
   };
 }

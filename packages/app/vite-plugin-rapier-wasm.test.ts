@@ -11,7 +11,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isRapierEntry, rewriteRapierWasm } from './vite-plugin-rapier-wasm';
+import { isRapierEntry, rapierWasmPlugin, rewriteRapierWasm } from './vite-plugin-rapier-wasm';
 
 // The render package's own dependency, through its symlink (the package's `exports` hides `package.json`).
 const ENTRY = realpathSync(fileURLToPath(new URL('../render/node_modules/@dimforge/rapier3d-deterministic-compat/dist/rapier.mjs', import.meta.url)));
@@ -32,7 +32,7 @@ describe('GH-1874: Rapier fetches its WASM; the page keeps no base64 copy', () =
 
   it('the served module has no inlined WASM, fetches the file beside it, and is a fraction of the size', () => {
     expect(isRapierEntry(ENTRY)).toBe(true);
-    const out = rewriteRapierWasm(source);
+    const out = rewriteRapierWasm(source, readFileSync(WASM));
     expect(out).not.toMatch(/AGFzbQ/);
     expect(out).toContain('new URL("./rapier_wasm3d_bg.wasm", import.meta.url)');
     expect(source.length).toBeGreaterThan(4_000_000);
@@ -40,9 +40,29 @@ describe('GH-1874: Rapier fetches its WASM; the page keeps no base64 copy', () =
   });
 
   it('a package whose shape moved is refused, never served half-rewritten', () => {
-    expect(() => rewriteRapierWasm('export const x = 1;')).toThrow(/found 0/);
+    const bytes = Buffer.from('AGFzbQEAAAA=', 'base64');
+    expect(() => rewriteRapierWasm('export const x = 1;', bytes)).toThrow(/found 0/);
     const one = 'a.toByteArray("AGFzbQEAAAA=").buffer';
-    expect(() => rewriteRapierWasm(`${one};${one}`)).toThrow(/found 2/);
+    expect(() => rewriteRapierWasm(`${one};${one}`, bytes)).toThrow(/found 2/);
+    expect(rewriteRapierWasm(one, bytes)).toContain('new URL(');
+  });
+
+  it('a shipped .wasm that is not the inlined binary is refused at transform time (so a green build proves the bytes)', () => {
+    const file = readFileSync(WASM);
+    const wrong = Buffer.from(file);
+    wrong[wrong.length - 1] ^= 1;
+    expect(() => rewriteRapierWasm(source, wrong)).toThrow(/is not the inlined binary/);
+    expect(() => rewriteRapierWasm(source, file.subarray(0, file.length - 1))).toThrow(/is not the inlined binary/);
+  });
+
+  it('the plugin hook itself rewrites the real module, runs before the others, and leaves every other module alone', () => {
+    const plugin = rapierWasmPlugin();
+    expect(plugin.enforce).toBe('pre');
+    const hook = plugin.transform as (code: string, id: string) => { code: string } | null;
+    const out = hook.call({}, source, `${ENTRY}?v=1`);
+    expect(out?.code).toContain('new URL("./rapier_wasm3d_bg.wasm", import.meta.url)');
+    expect(out?.code).not.toMatch(/AGFzbQ/);
+    expect(hook.call({}, 'export const a = 1;', '/x/node_modules/three/build/three.module.js')).toBeNull();
   });
 
   it('the app registers the plugin and serves Rapier unbundled in dev (or the transform never sees it)', () => {
