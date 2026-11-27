@@ -2078,14 +2078,14 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
         // The WORLD view only: the HUD strip (top 48 px) and the minimap (from x 1170) are out. The one-run probe's
         // `aftermath` and `relief` readings were all minimap pixels, so a whole-frame check could pass on the minimap.
         region: { x: 0, y: 48, w: 1170, h: 852 },
-        // PENDING (`baseline.test.ts`): infinite floors, so this check FAILS and prints its reading until three CI
-        // readings are written into `MEASURED` and the floors become a third of the smallest.
-        minDiffPixels: Number.POSITIVE_INFINITY,
-        minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
+        minDiffPixels: 880,
+        minMeanAbsChannelDelta: 0.0763,
         rationale:
-          'GH-1400 G-visual: hiding the soft-particle depth fade (`soft-depth`: both legacy consumers back on their shipped ' +
-          'programs) must move the world view where six smoke fields stand on the ground. PENDING its first three CI ' +
-          'readings; the floors will be a third of the smallest. Falsified (on CI only) by forcing the fade to 1.',
+          'GH-1873 (GH-1400 G-visual): hiding the soft-particle depth fade (`soft-depth`: both legacy consumers back on their shipped ' +
+          'programs) moves the world view by 2641 px / 0.2290 where six smoke fields stand on the ground, on all three CI readings, ' +
+          'bit-identical (ci.yml run 46055616289 attempts 1 and 2, run 46059436724 attempt 2; linux-x64-swiftshader, 1400x900, ' +
+          'targetTick 300). Floors a third of that, rounded down (880, 0.0763). WATCHED GOING RED: `rlSoftFade` forced to return 1.0 ' +
+          '(soft particles still on, the fade dead), a pushed run on the GH-1873 PR, since reverted.',
       },
     ],
     rationale:
