@@ -31,9 +31,6 @@ export interface StructureTypeJson {
    *  its albedo (0..0.25). Lifts a face the scene sun never reaches without
    *  touching the sun or the shared lights (the T-wall, #643). */
   wall_self_lit?: number;
-  /** Presentation only (GH-1704): how far up its roof deck the top occupied floor of a multi-floor mesh building stands, as a share (0..1,
-   *  exclusive). Absent: (floors - 1) / floors. The sim never reads it. */
-  garrison_floor_share?: number;
   /** ROE cost when the player levels it (GDD §6). */
   roe_penalty?: number;
   /** Which side this structure builds units for, if any. See `producesFor`
@@ -240,8 +237,6 @@ export interface StructureType {
   wallTone?: string;
   /** Presentation only. See StructureTypeJson.wall_self_lit. */
   wallSelfLit?: number;
-  /** Presentation only. See StructureTypeJson.garrison_floor_share. */
-  garrisonFloorShare?: number;
 }
 
 /** GH-707: a parsed `aid` block, Q16.16 squared radii and whole ticks, fixed at load. */
@@ -478,7 +473,6 @@ export function structureTypeFromJson(json: StructureTypeJson, ticksPerSecond: n
     gate: gateFromJson(json, ticksPerSecond),
     ...(json.wall_tone !== undefined ? { wallTone: json.wall_tone } : {}),
     ...(json.wall_self_lit !== undefined ? { wallSelfLit: json.wall_self_lit } : {}),
-    ...(json.garrison_floor_share !== undefined ? { garrisonFloorShare: json.garrison_floor_share } : {}),
   };
 }
 

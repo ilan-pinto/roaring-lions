@@ -76,7 +76,7 @@ interface Private {
 const W = 16;
 const TEAM = 'demo_squad';
 
-async function setUp(side: number, floors = 1, floorShare?: number) {
+async function setUp(side: number, floors = 1, typeId = 'house') {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const type: UnitTypeJson = {
     id: TEAM,
@@ -85,12 +85,12 @@ async function setUp(side: number, floors = 1, floorShare?: number) {
     mobility: { speed_tiles_s: 0.9 },
     sensors: { optics: 1, sight_tiles: 9, signature: 0.6 },
   };
-  const house = sim.addStructureType({ id: 'house', hp_per_tile: 200, height_px: 22, color: 'limestone.3', garrison_slots: 4, floors, ...(floorShare === undefined ? {} : { garrison_floor_share: floorShare }) });
+  const house = sim.addStructureType({ id: typeId, hp_per_tile: 200, height_px: 22, color: 'limestone.3', garrison_slots: 4, floors });
   const s = sim.addStructure(house, [5 * W + 5, 5 * W + 6, 6 * W + 5, 6 * W + 6]);
   const id = sim.spawn(sim.addUnitType(type), side, fx.from(6), fx.from(6));
   sim.state.garrisonedIn[id] = s;
   sim.structures.occupants[s] = 1;
-  const renderer = new ThreeRenderer(sim, OPTS);
+  const renderer = new ThreeRenderer(sim, typeId === 'hall' ? { ...OPTS, garrisonFloorShares: { hall: 0.3 } } : OPTS);
   const priv = renderer as unknown as Private;
   const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${TEAM}.glb`));
   priv.meshUnitTemplates.set(TEAM, [buildMeshUnitTemplate(gltf, 'kdf', `${TEAM}.glb`, TEXTURED_INFANTRY_TYPES.has(TEAM))]);
@@ -98,7 +98,7 @@ async function setUp(side: number, floors = 1, floorShare?: number) {
   root.scale.setScalar(MESH_SCALE);
   const base = new THREE.MeshStandardMaterial();
   root.add(new THREE.Mesh(new THREE.BoxGeometry(6, 6, 6).translate(0, 3, 0), base));
-  priv.buildingMeshIdleTemplates.set('house', { root, materials: [base], geometries: [] });
+  priv.buildingMeshIdleTemplates.set(typeId, { root, materials: [base], geometries: [] });
   renderer.snapshot();
   renderer.snapshot();
   priv.updateBuildingMeshes();
@@ -173,11 +173,11 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
     expect(two.yCut).toBeGreaterThan(one.yCut);
   }, 120_000);
 
-  // GH-1704: a structure's `garrison_floor_share` reaches the fallback. Falsify: stop passing `type.garrisonFloorShare` to `topFloorLevel` in
+  // GH-1704: a structure's `garrison_floor_share` reaches the fallback. Falsify: stop passing the share to `topFloorLevel` in
   // `topFloorOf` and this row goes red (the figure stays at half the deck).
-  it('an authored garrison_floor_share moves the fallback floor, and the figure with it', async () => {
+  it('an authored garrison_floor_share (the hall\'s 0.3, handed in as the app does) moves the fallback floor, and the figure with it', async () => {
     const even = await rows(2);
-    const { priv, frames } = await setUp(0, 2, 0.3);
+    const { priv, frames } = await setUp(0, 2, 'hall');
     const p = frames(30);
     expect(priv.cutVolumes.length).toBe(1);
     expect(even.figureY).toBeCloseTo(1.0, 1); // the fixture's deck is 2 t up: (floors - 1) / floors of it

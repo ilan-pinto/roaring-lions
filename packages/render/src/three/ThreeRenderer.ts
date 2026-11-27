@@ -12806,7 +12806,9 @@ export class ThreeRenderer implements Renderer {
     const known = this.topFloorByStructure.get(s);
     if (known !== undefined && known.root === root) return known;
     const { chunks, tri } = this.worldGeometryOf(root);
-    const lv = topFloorLevel(chunks, tri, root.position.y, floors, type.garrisonFloorShare);
+    const shares = this.opts.garrisonFloorShares;
+    const share = shares !== undefined && Object.hasOwn(shares, type.id) ? shares[type.id] : undefined;
+    const lv = topFloorLevel(chunks, tri, root.position.y, floors, share);
     const e = { root, floor: lv.floor, kept: keptWallAbove(lv.floor, lv.ceiling), modelled: lv.modelled };
     this.topFloorByStructure.set(s, e);
     return e;
