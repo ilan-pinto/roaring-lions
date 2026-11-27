@@ -100,6 +100,31 @@ describe('GH-1573: a hold station per man', () => {
     }
   }, 120_000);
 
+  it("a man's own row is read by bone side, and agrees with his derivation, on either shoot side", async () => {
+    let men = 0;
+    for (const id of fusedTeams()) {
+      const rig = await rigOf(id);
+      const rh = rlHands(rig)!;
+      for (const p of Object.keys(rh.weapons).slice(1)) {
+        const wf = weaponFrameOf(rig, p)!;
+        // Today's derivation, written back as the importer writes a row: grip on hand_L, support on hand_R.
+        const d = stationsFor(rig, rh, p, wf, 'L');
+        const written = { ...rh, figure_stations: { [p]: { grip: { ...d.grip, bone_side: 'L' as const }, support: { ...d.support, bone_side: 'R' as const } } } };
+        for (const side of ['L', 'R'] as const) {
+          const a = stationsFor(rig, written, p, wf, side), b = stationsFor(rig, rh, p, wf, side);
+          expect([a.grip.t, a.support.t], `${id} ${p} ${side}`).toEqual([b.grip.t, b.support.t]);
+          const h = describeHands(rig, p, side)!;
+          for (const st of [h.fire, h.support]) {
+            const off = compose(invert(rig.restWorld.get(st.hand)!), st.rest);
+            expect(mm(off), `${id} ${p} ${side} ${st.side}`).toBeLessThanOrEqual(AT_MM);
+          }
+          men++;
+        }
+      }
+    }
+    expect(men).toBeGreaterThanOrEqual(2 * 6);
+  }, 120_000);
+
   it("the shipped clips: each man's firing fist from his own sculpted grip, per clip (pending rows pinned to today)", async () => {
     const lines: string[] = [];
     const seen = new Set<string>();

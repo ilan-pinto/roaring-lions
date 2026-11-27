@@ -55,7 +55,7 @@ export interface HandRig {
   readonly fists: ReadonlyMap<Node, Node>;
 }
 
-type StationRow = { readonly R: number[][]; readonly t: number[]; readonly ref: number[] };
+type StationRow = { readonly R: number[][]; readonly t: number[]; readonly ref: number[]; readonly bone_side?: 'L' | 'R' };
 
 export interface RlHandsExtras {
   /** `'meshy'`: the hands are the figure's own sculpted fists, fused to its weapon (import_meshy_skinned_team.py). */
@@ -167,7 +167,9 @@ export function stationsFor(
   rig: Rig, rh: RlHandsExtras, prefix: string, wf: WeaponFrame, shootSide: 'L' | 'R'
 ): { readonly grip: StationRow; readonly support: StationRow } {
   const own = rh.figure_stations?.[prefix];
-  if (own) return own;
+  // The importer writes `grip` on the rig's hand_L and `support` on hand_R (`bone_side`); a man who shoots from hand_R
+  // closes his firing fist on the hand_R row.
+  if (own) return (own.grip.bone_side ?? 'L') === shootSide ? own : { grip: own.support, support: own.grip };
   if (rh.source !== 'meshy' || Object.keys(rh.weapons)[0] === prefix) return rh.stations;
   const support = shootSide === 'L' ? 'R' : 'L';
   const at = (side: 'L' | 'R'): StationRow => {
