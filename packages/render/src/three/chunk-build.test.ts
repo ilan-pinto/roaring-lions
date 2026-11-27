@@ -368,6 +368,63 @@ describe('a collapse is paced: one chunk a frame, the collapsed footprint first,
     expect(layerDiff(ground, oracle.ground, grid)).toBeNull();
   }, 600_000);
 
+  it('a second collapse whose OWN footprint lies in a chunk still waiting from the first: that chunk is cut from the LATEST source', () => {
+    const { r, structure, edge } = straddling();
+    const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;
+    let current = r.build(null, 'chunks');
+    const ground = layerOf(edge);
+    ground.update(current.state.groundSource, null);
+    const touchedOf = (s: number): number[] => {
+      const probe = rig('milh_flats_l');
+      const b = probe.build(null, 'chunks');
+      probe.sim.debugDestroyStructure(s);
+      return chunksTouching(grid, probe.build(b.state, 'chunks').dirtyTiles as Uint8Array);
+    };
+    /** the chunks holding a tile whose OWN inputs the collapse changed (not the splice margin: a margin-only chunk's bytes are the same under either source) */
+    const ownChunksOf = (s: number): number[] => {
+      const probe = rig('milh_flats_l');
+      const b = probe.build(null, 'chunks');
+      probe.sim.debugDestroyStructure(s);
+      return chunksTouching(grid, probe.build(b.state, 'chunks').changedTiles as Uint8Array);
+    };
+    const first = touchedOf(structure);
+    const firstCut = first.filter((c) => c === ownChunksOf(structure)[0] || false);
+    r.sim.debugDestroyStructure(structure);
+    current = r.build(current.state, 'chunks');
+    const before = first.map((c) => ground.meshAt(c));
+    ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 1 });
+    const waiting = first.filter((c, i) => ground.meshAt(c) === before[i]);
+    expect(waiting.length, 'the first collapse leaves chunks waiting').toBeGreaterThan(0);
+    expect(firstCut.length).toBeGreaterThan(0);
+    /** Whether collapsing `s` (after `structure` has gone) changes the BYTES of a chunk in `waiting`: a margin chunk, or a low wall, reads the same under either source. */
+    const changesAWaitingChunk = (s: number): boolean => {
+      const probe = rig('milh_flats_l');
+      const b0 = probe.build(null, 'chunks');
+      probe.sim.debugDestroyStructure(structure);
+      const b1 = probe.build(b0.state, 'chunks');
+      probe.sim.debugDestroyStructure(s);
+      const b2 = probe.build(b1.state, 'chunks');
+      return waiting.some((c) => {
+        const x = b1.state.groundSource.cut(grid, c);
+        const y = b2.state.groundSource.cut(grid, c);
+        if (x === null || y === null) return x !== y;
+        return x.positions.length !== y.positions.length || x.positions.some((v, i) => v !== y.positions[i]) || x.colors.some((v, i) => v !== y.colors[i]);
+      });
+    };
+    let other = -1;
+    for (let s = 0; s < r.structureCount && other < 0; s++) if (s !== structure && changesAWaitingChunk(s)) other = s;
+    expect(other, 'a second structure whose collapse changes the bytes of a chunk the first one left waiting').toBeGreaterThanOrEqual(0);
+    r.sim.debugDestroyStructure(other);
+    current = r.build(current.state, 'chunks');
+    // a frame whose budget was spent (perFrame 0: what a photograph's rebuild leaves the next one) queues the second collapse's
+    // chunks without cutting one, so the changed chunk is cut LATER, by advance, from whatever source the layer then holds. With
+    // a cut now it would be cut from the source passed in and the layer's own source would never matter.
+    expect(ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 0 })).toBe(0);
+    while (ground.pendingCount > 0) ground.advance(1);
+    const oracle = wholeBuilds(r.build(null, 'whole').state);
+    expect(layerDiff(ground, oracle.ground, grid), 'a chunk that waited holds the second collapse too').toBeNull();
+  }, 600_000);
+
   it('advance(1) cuts exactly one chunk, advance(0) none, advance() the default of one, and advance with nothing waiting none', () => {
     const { r, structure, edge } = straddling();
     const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;

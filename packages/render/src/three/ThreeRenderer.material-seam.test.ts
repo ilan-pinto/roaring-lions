@@ -451,9 +451,10 @@ describe('no frame cuts more than one terrain chunk per layer, by any path (GH-1
 
   type Wider = Private & { scatterLayer: unknown; terrainDirty: boolean };
 
-  async function corner(): Promise<{ r: ThreeRenderer; priv: Wider; sim: Sim }> {
+  async function corner(farHut = false): Promise<{ r: ThreeRenderer; priv: Wider; sim: Sim }> {
     seam.kit = stubKit();
     const { r, priv, sim } = build(80, undefined, CORNER);
+    if (farHut) sim.addStructure(0, [5 * 80 + 5]); // structure 1, in a chunk of its own (type 0 is `build`'s hut)
     await r.init(HOST);
     r.frame(1, 0);
     return { r, priv: priv as Wider, sim };
@@ -476,6 +477,30 @@ describe('no frame cuts more than one terrain chunk per layer, by any path (GH-1
     expect(layer.pendingCount).toBe(0);
     // the pin is not vacuous: the queue really took several frames, one chunk each
     expect(seen.filter((c) => c === 1).length).toBeGreaterThanOrEqual(3);
+    r.dispose();
+  });
+
+  it('a photograph that settles a collapse, then a SECOND collapse before the next frame: the interval cuts one chunk per layer, not two', async () => {
+    const { r, priv, sim } = await corner(true);
+    const layer = priv.groundLayer as NonNullable<Private['groundLayer']>;
+    sim.debugDestroyStructure(0);
+    r.applyStructureDestroyed(0);
+    const n = counting(priv, () => priv.scatterLayer, () => {
+      // the minimap's photograph settles the first collapse (a rebuild: the interval's one cut) ...
+      try { r.captureGroundAlbedo(64); } catch { /* the stand-in has no render target */ }
+      // ... and a second structure falls before the frame comes: its rebuild is in `frame()`, with the budget already spent
+      sim.debugDestroyStructure(1);
+      r.applyStructureDestroyed(1);
+      r.frame(1, 0);
+    });
+    expect(n.ground, 'ground chunks cut between the previous frame and this one').toBe(1);
+    expect(n.scatter, 'scatter chunks cut between the previous frame and this one').toBe(1);
+    // nothing is lost: the second collapse's chunk is queued and cut a frame later
+    for (let f = 0; f < 8 && layer.pendingCount > 0; f++) {
+      const m = counting(priv, () => priv.scatterLayer, () => r.frame(1, 0));
+      expect(m.ground).toBeLessThanOrEqual(1);
+    }
+    expect(layer.pendingCount).toBe(0);
     r.dispose();
   });
 
