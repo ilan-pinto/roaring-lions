@@ -12800,12 +12800,13 @@ export class ThreeRenderer implements Renderer {
    * the unchanged `keptWallOf`. Memoised per clone, like the rim.
    */
   private topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number; modelled: boolean } {
-    const floors = this.sim.structureTypes[this.sim.structures.typeIdx[s]].floors;
+    const type = this.sim.structureTypes[this.sim.structures.typeIdx[s]];
+    const floors = type.floors;
     if (floors <= 1) return { floor: 0, kept: this.keptWallOf(s, root), modelled: true };
     const known = this.topFloorByStructure.get(s);
     if (known !== undefined && known.root === root) return known;
     const { chunks, tri } = this.worldGeometryOf(root);
-    const lv = topFloorLevel(chunks, tri, root.position.y, floors);
+    const lv = topFloorLevel(chunks, tri, root.position.y, floors, type.garrisonFloorShare);
     const e = { root, floor: lv.floor, kept: keptWallAbove(lv.floor, lv.ceiling), modelled: lv.modelled };
     this.topFloorByStructure.set(s, e);
     return e;
