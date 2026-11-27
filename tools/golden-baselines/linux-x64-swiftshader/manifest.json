@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "a56bbb31023b3231f242a6be33332371fe2ec6de",
-  "blessedAt": "2026-11-27T08:20:07.619Z",
-  "reason": "PR 1566 (GH-1400): soft particles on at high and ragdolls on, by the lead's rulings of 18 and 26 Nov; high frames with flipbook smoke or band-2 dust move to the depth-faded soft particles",
+  "commit": "dd3ffc3b67236f1fc8797f0fb4e13f601b3fdc25",
+  "blessedAt": "2026-11-27T13:14:17.013Z",
+  "reason": "PR 1856 (GH-1705 A1): FX write their transmittance into the scene alpha and the AO composite weights itself by it, so ambient occlusion no longer prints onto smoke and dust in front of it; high frames with vehicle dust and exhaust move (vehicle, kitted, graded, fogged); no-FX frames read 0",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "d764afd2ebbd1a77e6c8481600e953f6835285cc9e2fc3ea323b3fc19c58eeea"
+      "sha256": "447f1b755fb4dc8cbbb7edf93afb99624f23025775326b5a99c0cce6bec5dd4f"
     },
     "vehicle": {
       "tick": 140,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b75dfba7795742ba360e240d55df935eb7ca48c72a366e416cd1e9504a05d135"
+      "sha256": "b11d6dc8ce1a38da080b9d04b99edac942c4a4cb7d36a64b3d77d590f43165b7"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9a33338de7de45c7b00ea5bd90b740fa625208598d2c8f872b26dd34acd1cc74"
+      "sha256": "bd2289248306ae7b940f46f007546b481266ff1e650a20a65f23ba890ea63379"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "af7b557c9d50d52b478a4e2338a3b3763d8f808109cb1196c280fb0e6aff822f"
+      "sha256": "1170a4de2ab76e533df016e8f74e815dadd87dea8689ca72bc8cebd1673dabf0"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f116545494fb8f40edde95468d40abe2467c8b54a90d48763d6d17336a507114"
+      "sha256": "2793e4f01036eda613d8cdf2f9b2b45ef288fdabd28bc975717c3d5cfe50a0ad"
     },
     "relief": {
       "tick": 500,
