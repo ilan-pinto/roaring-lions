@@ -11,6 +11,10 @@ on:
     # main is production (each push deploys); dev is where every PR lands (lead, 17 Nov 2026).
     branches: [main, dev]
   pull_request:
+  # The dev nightly (dev-nightly.yml) dispatches this whole suite on dev each night; its verdict goes to GH-1378. A
+  # dispatched dev run shares the `dev-push` concurrency group below, so a newer dev push supersedes it (the verdict
+  # then says so): only dev's tip needs a full run. `version` stays main-push only.
+  workflow_dispatch: {}
 
 # Least privilege by default: a job that needs more (the release bump, the
 # bless PR, the nightly's issue) declares its own block.

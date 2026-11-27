@@ -1,0 +1,116 @@
+// tools/ci/dev-nightly.mjs and its two workflows: the dev nightly runs the full ci.yml suite on dev and posts one verdict
+// line to GH-1378 (the lead, 27 Nov 2026). Every input is a literal; the workflows are read as text.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { BRANCH, CI_WORKFLOW, VERDICT_ISSUE, failingJobs, minutesBetween, unchangedLine, verdictLine } from '../../ci/dev-nightly.mjs';
+
+const SHA = '65c810fe6aaaabbbbccccddddeeeeffff0000111';
+const URL_ = 'https://github.com/ilan-pinto/roaring-lions/actions/runs/1';
+const run = (conclusion: string | null, jobs: { name: string; conclusion: string | null }[]) => ({
+  sha: SHA,
+  createdAt: '2026-11-28T05:41:10Z',
+  updatedAt: '2026-11-28T06:38:40Z',
+  conclusion,
+  url: URL_,
+  jobs,
+});
+
+describe('the constants', () => {
+  it('post to GH-1378, dispatch ci.yml, on dev', () => {
+    expect(VERDICT_ISSUE).toBe(1378);
+    expect(CI_WORKFLOW).toBe('ci.yml');
+    expect(BRANCH).toBe('dev');
+  });
+});
+
+describe('minutesBetween and failingJobs', () => {
+  it('rounds to whole minutes and never goes below zero', () => {
+    expect(minutesBetween('2026-11-28T05:41:10Z', '2026-11-28T06:38:40Z')).toBe(58);
+    expect(minutesBetween('2026-11-28T06:00:00Z', '2026-11-28T05:00:00Z')).toBe(0);
+    expect(minutesBetween('garbage', '2026-11-28T05:00:00Z')).toBe(0);
+  });
+  it('counts failed, cancelled, timed-out and unfinished jobs; never success or skipped', () => {
+    expect(
+      failingJobs([
+        { name: 'gates', conclusion: 'success' },
+        { name: 'version', conclusion: 'skipped' },
+        { name: 'visual', conclusion: 'failure' },
+        { name: 'determinism (windows-latest)', conclusion: 'timed_out' },
+        { name: 'memory', conclusion: 'cancelled' },
+        { name: 'changes', conclusion: null },
+      ])
+    ).toEqual(['changes (unfinished)', 'determinism (windows-latest) (timed_out)', 'memory (cancelled)', 'visual (failure)']);
+  });
+});
+
+describe('verdictLine', () => {
+  it('PASS counts the jobs that ran, not the skipped ones, and keeps the session check\'s shape', () => {
+    expect(verdictLine(run('success', [{ name: 'gates', conclusion: 'success' }, { name: 'visual', conclusion: 'success' }, { name: 'version', conclusion: 'skipped' }]))).toBe(
+      `Daily dev check 65c810fe6 (2026-11-28 UTC): PASS, 2/2 jobs (58 min): ${URL_}`
+    );
+  });
+  it('FAIL names each job that did not succeed', () => {
+    expect(verdictLine(run('failure', [{ name: 'gates', conclusion: 'success' }, { name: 'visual-scenes (1)', conclusion: 'failure' }]))).toBe(
+      `Daily dev check 65c810fe6 (2026-11-28 UTC): FAIL: visual-scenes (1) (failure); the others PASS: ${URL_}`
+    );
+  });
+  it('a run a newer push cancelled is SUPERSEDED, never a pass', () => {
+    expect(verdictLine(run('cancelled', [{ name: 'gates', conclusion: 'cancelled' }]))).toMatch(/: SUPERSEDED: /);
+  });
+  it('a run that says success while a job failed is still a FAIL', () => {
+    expect(verdictLine(run('success', [{ name: 'gates', conclusion: 'failure' }]))).toMatch(/: FAIL: the run says success but gates \(failure\)/);
+  });
+  it('a failed run with no failing job listed names how the run ended', () => {
+    expect(verdictLine(run('startup_failure', []))).toMatch(/: FAIL: the run ended startup_failure; /);
+  });
+});
+
+describe('unchangedLine', () => {
+  it('names the tip, the day and the last PASS', () => {
+    expect(unchangedLine(SHA, '2026-11-29', '2026-11-28', URL_)).toBe(
+      `Daily dev check 65c810fe6 (2026-11-29 UTC): unchanged since 65c810fe6, last PASS 2026-11-28: ${URL_}`
+    );
+  });
+});
+
+const wf = (name: string) => {
+  const text = readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), 'utf8');
+  return text.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+};
+
+describe('dev-nightly.yml', () => {
+  const code = wf('dev-nightly.yml');
+  it('runs nightly on a schedule, and by hand', () => {
+    expect(code).toMatch(/^on:\n {2}schedule:\n {4}- cron: '41 5 \* \* \*'\n {2}workflow_dispatch: \{\}\n/m);
+  });
+  it('holds only what dispatching and one comment need, and no secret', () => {
+    expect(code.match(/^permissions:\n((?: {2}.*\n)+)/m)?.[1]).toBe('  contents: read\n  actions: write\n  issues: write\n');
+    expect(code).not.toMatch(/secrets\./);
+    expect(code).toContain('run: node tools/ci/dev-nightly.mjs dispatch');
+    expect(code).not.toMatch(/\b(pnpm|npm|npx|yarn)\b/);
+  });
+});
+
+describe('dev-nightly-verdict.yml', () => {
+  const code = wf('dev-nightly-verdict.yml');
+  it('wakes when a ci run completes, and acts only on a dispatched run on dev', () => {
+    expect(code).toMatch(/^on:\n {2}workflow_run:\n {4}workflows: \[ci\]\n {4}types: \[completed\]\n/m);
+    expect(code).toContain("if: github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'dev'");
+  });
+  it('reads, comments, and keeps the run id out of the run block', () => {
+    expect(code.match(/^permissions:\n((?: {2}.*\n)+)/m)?.[1]).toBe('  contents: read\n  actions: read\n  issues: write\n');
+    expect(code).toContain('RUN_ID: ${{ github.event.workflow_run.id }}');
+    expect(code).toContain('run: node tools/ci/dev-nightly.mjs verdict --run="$RUN_ID"');
+    expect(code).not.toMatch(/secrets\./);
+  });
+});
+
+describe('ci.yml', () => {
+  it('can be dispatched (the nightly starts it), and keeps its push and PR triggers', () => {
+    const code = wf('ci.yml');
+    expect(code).toMatch(/^on:\n {2}push:\n {4}branches: \[main, dev\]\n {2}pull_request:\n {2}workflow_dispatch: \{\}\n/m);
+  });
+  it('is named ci, the name the verdict workflow listens for', () => {
+    expect(wf('ci.yml')).toMatch(/^name: ci$/m);
+  });
+});
