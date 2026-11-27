@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "2fd3c930f8087c9d81ca27ed63363ff7d4c7256c",
-  "blessedAt": "2026-11-26T15:19:00.000Z",
-  "reason": "PR 1746 (GH-1780): the minimap ground photograph is retaken at the frozen tick, at one foliage-sway phase with the tunnel x-ray hidden, so tick-0 and tick-300 minimaps no longer depend on the last-framed tick; open-ground, aftermath, rubble, ragdoll, relief and the 5 px tick-0 scenarios move to the pinned photograph. CI bless run 45837419814 at 2fd3c930f, byte-identical across 3 captures; lead OK 26 Nov.",
+  "commit": "a56bbb31023b3231f242a6be33332371fe2ec6de",
+  "blessedAt": "2026-11-27T08:20:07.619Z",
+  "reason": "PR 1566 (GH-1400): soft particles on at high and ragdolls on, by the lead's rulings of 18 and 26 Nov; high frames with flipbook smoke or band-2 dust move to the depth-faded soft particles",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "0eada8d2eb5dc829dd3ecc900fed610192d440704aaa85933d7ef8009269b82e"
+      "sha256": "b75dfba7795742ba360e240d55df935eb7ca48c72a366e416cd1e9504a05d135"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "fc7829b51b6ab0730d9e155513f06910b28c13b548623c152d53c1b9b005e3c1"
+      "sha256": "9a33338de7de45c7b00ea5bd90b740fa625208598d2c8f872b26dd34acd1cc74"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d906d2d30339394a4f7c8bffa123ace5124fd2eb51bd35cd8b3be20f54f32637"
+      "sha256": "af7b557c9d50d52b478a4e2338a3b3763d8f808109cb1196c280fb0e6aff822f"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "576c960cfd151ae967fdffdbc54b7849fc646c1ae3026c99c491fab88fb48405"
+      "sha256": "f116545494fb8f40edde95468d40abe2467c8b54a90d48763d6d17336a507114"
     },
     "relief": {
       "tick": 500,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "c227349d00ec409569156fec2c73411c2772e9858d824ffdf3c5535f096d1144"
+      "sha256": "725a1996b4f7268e1e2547987d24cc81d7f22b2173e1bc49815db3a1f1bde7b5"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "1b88055b5855607b4a8c4ea287e9ef24a162a27d06768a4d06421471209d33d9"
+      "sha256": "5a3547e5ef11f3a157563dc29926747e69d3a9c2acdfa351447340c040412610"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "0a1f21302c0ba46d7a186a93582bc177b2383eab7ae5b9e73de2859405a00983"
+      "sha256": "3560d4d1e419ea03db6f29af71bde02add9ffe86fa52d0108259ba3dfbfd7789"
     }
   }
 }
