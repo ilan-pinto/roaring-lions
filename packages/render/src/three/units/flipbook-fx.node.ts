@@ -12,7 +12,9 @@
  * **The fragment**: the rotation, the billow and both frames (`flipbookCoverOps`), then BOTH atlases sampled at both frames,
  * UNCONDITIONALLY, before anything selects (`.toVar()` makes each tap a statement in uniform control flow: the legacy shader samples
  * inside `if (vType < 0.5)` on a varying, after a divergent discard, which WGSL rejects), then the type picked by a `select` and the
- * fire, smoke, dirt and spark colours (`flipbookShadeOps`). The two discards are the `maskNode`.
+ * fire, smoke, dirt and spark colours (`flipbookShadeOps`). The two discards are the `maskNode`. The twin carries no shading term of
+ * its own: every one, GH-1705's soot-less fire included, is the shared `flipbookShadeOps` the legacy GLSL is pinned against, so a
+ * second copy here would apply it twice.
  *
  * **The clock** is the legacy record's `uTime` (the FRAME clock `FlipbookFx.step` writes, so hit-stop freezes it), re-read every
  * render; the twin invents none. A zero-time repaint moves nothing.
@@ -221,6 +223,8 @@ export function createNodeFlipbookMaterial(
   const vType = TSL.varying(type);
   const vSeed = TSL.varying(TSL.attribute('aSeed', 'float'));
   const vAge = TSL.varying(age);
+  // `aTint` is two things by pass: on SMOKE it is dust (> 0) or oil (< 0); on FIRE it is one flag, 1 for a layer authored
+  // `soot_tail: false` (GH-1705 D1), which `flipbookShadeOps` reads to fade that instance as it cools instead of turning it to soot.
   const vTint = TSL.varying(TSL.attribute('aTint', 'float'));
   const vWhite = TSL.varying(TSL.attribute('aWhite', 'float'));
   // GH-1197: the per-instance alpha multiplier (`aAlpha`, 1 unless a recipe authors `alpha`), the legacy shader's `vAlpha`.

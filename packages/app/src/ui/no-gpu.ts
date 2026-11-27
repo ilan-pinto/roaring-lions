@@ -47,7 +47,7 @@
 // a browser setting the player may not have been able to reach the first time.
 import { t } from '../i18n/t';
 import type { Disposer } from '../shell/router';
-import { playerHost } from '../shell/player-host';
+import { isDesktopPage, playerHost } from '../shell/player-host';
 import { isDialogOpen } from './confirm';
 import { mountNotice, type NoticeHandle } from './notice-card';
 
@@ -130,12 +130,15 @@ export function watchNoGpu(deps: NoGpuDeps): Disposer {
     storeDismissed(win);
     close();
   };
+  // GH-1750: the packaged desktop build has no browser to open settings in, so it gets its own two sentences: the app by name, and the
+  // system's graphics settings and driver instead of the browser's. The web build keeps today's words.
+  const desktop = isDesktopPage(deps.env);
   card = mountNotice(win, {
     scrimClass: 'rl-boot-scrim rl-no-gpu',
     idBase: 'rl-no-gpu',
     title: t('noGpu.title'),
-    body: t('noGpu.body'),
-    next: t('noGpu.next'),
+    body: desktop ? t('noGpu.desktopBody') : t('noGpu.body'),
+    next: desktop ? t('noGpu.desktopNext') : t('noGpu.next'),
     onEscape: answer,
     buttons: [{ className: 'rl-btn rl-no-gpu__keep', label: t('noGpu.keep'), onClick: answer }],
   });

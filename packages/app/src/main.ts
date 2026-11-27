@@ -87,7 +87,6 @@ import {
   audioManifest,
   vfxEmitters,
   menuDiorama,
-  structures as structureCatalogue,
   type BranchPick,
   type KitLevel,
   type MapJson,
@@ -415,6 +414,10 @@ import { pseudo, pseudoRtl } from './i18n/pseudo';
 import { KillCauseTracker, causeText, parseKillCause, type KillCause } from './kill-cause';
 import { loadUnitOverlay, localizedUnit, setUnitOverlay, unitName as textUnitName } from './unit-text';
 import { loadPlaceOverlay, localizedWorld, mapName, setPlaceOverlay } from './place-text';
+import { loadStructureOverlay, localizedStructureNames, setStructureOverlay } from './structure-text';
+import { loadChallengeOverlay, setChallengeOverlay } from './challenge-text';
+import { loadRegionTextOverlay, localizedRegionText, setRegionTextOverlay } from './region-text';
+import { loadCommanderOverlay, localizedCommander, setCommanderOverlay } from './commander-text';
 
 /** Deploy base ('/' locally, '/<repo>/' on GitHub Pages) — every asset URL
  *  is built from it so the same bundle works in both places. */
@@ -989,6 +992,14 @@ async function main(): Promise<void> {
   setUnitOverlay(await loadUnitOverlay(lang, BASE));
   // GH-1406: map names and the campaign world's names (world, regions, towns), from data/locales/<lang>/places.json, under the same skip rules.
   setPlaceOverlay(await loadPlaceOverlay(lang, BASE));
+  // GH-1406: structure type names, from data/locales/<lang>/structures.json, under the same skip rules.
+  setStructureOverlay(await loadStructureOverlay(lang, BASE));
+  // GH-1406: challenge and amendment labels and blurbs, from data/locales/<lang>/challenges.json, under the same skip rules.
+  setChallengeOverlay(await loadChallengeOverlay(lang, BASE));
+  // GH-1406: each campaign region's faction and doctrine (the board's card line), from data/locales/<lang>/regions.json, under the same skip rules.
+  setRegionTextOverlay(await loadRegionTextOverlay(lang, BASE));
+  // GH-1406: the commander file's rank titles, promotion lines and villain lines, from data/locales/<lang>/commander.json, under the same skip rules.
+  setCommanderOverlay(await loadCommanderOverlay(lang, BASE));
   applyLocale(document.documentElement, pseudoMode === PSEUDO_RTL ? PSEUDO_RTL : lang);
   sessionLang = sessionLangOverride(q.get('lang'), pseudoMode);
   // Dev-only: which keys a screen walk asked for and never got, without
@@ -1234,8 +1245,8 @@ async function main(): Promise<void> {
     if (req.signal.aborted) return () => undefined;
     const challengeBoard = await challengeBoardLoad;
     if (req.signal.aborted) return () => undefined;
-    // GH-1406: the one place the campaign board (flat and 3D) gets its translated world, region and town names.
-    const boardWorld = localizedWorld(parseWorld(world));
+    // GH-1406: the one place the campaign board (flat and 3D) gets its translated world, region and town names, and each region's faction and doctrine.
+    const boardWorld = localizedRegionText(localizedWorld(parseWorld(world)));
     const boardLedger = ledgerStore.readLedger();
     return showCampaign(host, {
       base: BASE,
@@ -1243,7 +1254,7 @@ async function main(): Promise<void> {
       countries: parseCountries(countries),
       ledger: boardLedger,
       ...(challengeBoard === null ? {} : { townMark: challengeBoard.challengeTownMark(boardWorld, boardLedger) }),
-      commander: parseCommander(commander),
+      commander: localizedCommander(parseCommander(commander)),
       missionOf: (id) => (missionManifest as Record<string, MissionSummary | undefined>)[id],
       portraitUrl: commanderPortraitUrl,
       // So a click on the 3D board's ground changes screen without reloading
@@ -2276,7 +2287,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // but, like `phase`, not modelled on `@lions/sim`'s `MissionJson` -- nothing
   // in the sim reads either field -- so it is read off the raw JSON here
   // rather than widening that type for a lookup only `app` makes.
-  const commanderData = parseCommander(commander);
+  const commanderData = localizedCommander(parseCommander(commander));
   const worldData = parseWorld(world);
   const missionTown = (mission as { town?: string } | undefined)?.town;
   const enemyRegion = regionForTown(worldData, missionTown);
@@ -3210,7 +3221,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // marked ground and the attached units, every one DERIVED from what the
   // mission already declares (ruling L-3). A sandbox has no mission and keeps
   // the plain screen.
-  const briefPlaces = placeNamesFor(map, structureCatalogue as Readonly<Record<string, { name: string } | undefined>>);
+  const briefPlaces = placeNamesFor(map, localizedStructureNames());
   const field: FieldOrder | undefined = resolvedMission
     ? (() => {
         const m = resolvedMission;
@@ -4129,10 +4140,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // surface is inert everywhere at once.
   // GH-345: names for the places Conduct deductions mention -- a flagged
   // zone's structure ("Clinic"), a destroyed structure's catalogue name.
-  const placeNames: PlaceNames = placeNamesFor(
-    map,
-    structureCatalogue as Readonly<Record<string, { name: string } | undefined>>
-  );
+  const placeNames: PlaceNames = placeNamesFor(map, localizedStructureNames());
   let hudShown: ReadonlySet<HudElement> = spectating ? rk().SPECTATOR_SHOWN : hudVisibility(null, null, (mission ?? null) as MissionHudJson | null);
   const isShown = (el: HudElement): boolean => hudShown.has(el);
 

@@ -1,13 +1,14 @@
 // GH-1406 part 2: `data/locales/en/missions.json` is the GENERATED English template. These checks prove it can neither miss a string nor
 // keep a stale one, and that it is not an overlay the game fetches. The oracle reads the mission files itself and compares by hand; it
 // does not call the builder to decide what the file should say.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyMissionLocale, type MissionLocaleOverlay } from '@lions/data';
 // @ts-expect-error: a plain .mjs module with no declarations, like the other validators the tools tests import.
-import { buildEnglishCatalogue, buildEnglishPlaces, buildEnglishUnits, englishCatalogueFailures, englishMissionText, englishPlaceFailures, englishUnitFailures, overlayFailures, placeOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
+import { buildEnglishCatalogue, buildEnglishChallenges, buildEnglishCommander, buildEnglishPlaces, buildEnglishRegionText, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishChallengeFailures, englishCommanderFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishStructureFailures, englishUnitFailures, overlayFailures, challengeOverlayFailures, commanderOverlayFailures, placeOverlayFailures, regionTextOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
 
 const ROOT = join(__dirname, '..', '..');
 interface Say { speaker: string; text: string }
@@ -259,6 +260,192 @@ describe('the English unit catalogue (GH-1406 part 5)', () => {
     const out = unitOverlayFailures('fr/units.json', JSON.parse(unitText), edited) as string[];
     expect(out).toHaveLength(1);
     expect(out[0]).toContain(`unit "${withBlurb.id}" overlay blurb is stale`);
+  });
+});
+
+// Structure names (GH-1406): `data/locales/en/structures.json` is generated from data/structures.json, carries a hash per name, and a copy of it is the
+// fixture locale. The oracle reads the source file itself and compares by hand, plus literals for the three names it must hold.
+describe('the English structure catalogue (GH-1406)', () => {
+  const source = JSON.parse(readFileSync(join(ROOT, 'data/structures.json'), 'utf8')) as { types: Record<string, { id: string; name?: string }> };
+  const types = Object.values(source.types);
+  const text = readFileSync(join(ROOT, 'data/locales/en/structures.json'), 'utf8');
+  const c = JSON.parse(text) as Record<string, { name?: string; src: Record<string, string> }>;
+  const h8 = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 8);
+
+  it('has an entry for every structure type, equal to data/structures.json (hand-compared, with literal census)', () => {
+    expect(Object.keys(c).sort()).toEqual(types.map((t) => t.id).sort());
+    expect(types).toHaveLength(28);
+    for (const t of types) {
+      expect(c[t.id].name, t.id).toBe(t.name);
+      expect(c[t.id].src.name, t.id).toBe(h8(t.name as string));
+      expect(Object.keys(c[t.id]).sort(), t.id).toEqual(['name', 'src']);
+    }
+    expect(c.apartment.name).toBe('Apartment Block');
+    expect(c.camp.name).toBe('Field Camp');
+    expect(c.clinic.name).toBe('Clinic');
+  });
+  it('is byte-for-byte what the generator writes today, and checks clean', () => {
+    expect(text).toBe(JSON.stringify(buildEnglishStructures(types), null, 2) + '\n');
+    expect(englishStructureFailures('en/structures.json', JSON.parse(text), types)).toEqual([]);
+  });
+  it('`pnpm locales:en` checks it: the generator names the file among those it found current', () => {
+    const out = execFileSync('node', [join(ROOT, 'tools/locales_en.mjs')], { cwd: ROOT, encoding: 'utf8' });
+    expect(out).toContain('data/locales/en/structures.json');
+    expect(out).toContain('data/locales/en/places.json');
+  });
+  it('a locale copied from it passes; one name edited in data/structures.json goes red', () => {
+    const byId = new Map(types.map((t) => [t.id, t]));
+    expect(structureOverlayFailures('fr/structures.json', JSON.parse(text), byId)).toEqual([]);
+    const edited = new Map(byId);
+    edited.set('clinic', { id: 'clinic', name: 'Clinic!' });
+    const out = structureOverlayFailures('fr/structures.json', JSON.parse(text), edited) as string[];
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('structure "clinic" overlay name is stale');
+  });
+  it('the parity check fails on a missing file, a missing type, a stale type and a drifted name', () => {
+    expect(englishStructureFailures('en/structures.json', null, types)).toHaveLength(1);
+    const gone = JSON.parse(text);
+    delete gone.clinic;
+    expect(englishStructureFailures('en/structures.json', gone, types).join('\n')).toContain('no entry for structure "clinic"');
+    expect(englishStructureFailures('en/structures.json', { ...JSON.parse(text), ghost: { name: 'x', src: { name: h8('x') } } }, types).join('\n')).toContain('"ghost"');
+    expect(englishStructureFailures('en/structures.json', JSON.parse(text), types.map((t) => (t.id === 'camp' ? { ...t, name: 'Camp' } : t))).join('\n')).toContain('structure "camp" name differs');
+  });
+});
+
+// Challenge and amendment text (GH-1406): `data/locales/en/challenges.json` is generated from data/challenges/*.json, carries a hash per text, and a copy
+// of it is the fixture locale. The oracle reads the source files itself and compares by hand, plus literal censuses.
+describe('the English challenge catalogue (GH-1406)', () => {
+  const dir = join(ROOT, 'data/challenges');
+  const library = JSON.parse(readFileSync(join(dir, 'amendments.json'), 'utf8')) as { amendments: { id: string; label: string; blurb: string }[] };
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'amendments.json').sort();
+  const missionFiles = files.map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as { mission: string; own?: { id: string; label: string; blurb: string }[]; challenge: { id: string; label: string; blurb: string } });
+  const text = readFileSync(join(ROOT, 'data/locales/en/challenges.json'), 'utf8');
+  const c = JSON.parse(text) as { amendments: Record<string, { label: string; blurb: string }>; challenges: Record<string, { label: string; blurb: string }>; src: Record<string, string> };
+  const h8 = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 8);
+  const ownOf = missionFiles.flatMap((m) => m.own ?? []);
+
+  it('has every library amendment, every mission-own amendment and every named challenge, equal to its file (hand-compared, with literal census)', () => {
+    expect(library.amendments).toHaveLength(5);
+    expect(ownOf.map((a) => a.id)).toEqual(['recon_no_drone', 'breach_no_jeep']);
+    expect(missionFiles).toHaveLength(6);
+    expect(Object.keys(c.amendments).sort()).toEqual([...library.amendments, ...ownOf].map((a) => a.id).sort());
+    expect(Object.keys(c.challenges).sort()).toEqual(missionFiles.map((m) => m.challenge.id).sort());
+    for (const a of [...library.amendments, ...ownOf]) {
+      expect(c.amendments[a.id].label, a.id).toBe(a.label);
+      expect(c.amendments[a.id].blurb, a.id).toBe(a.blurb);
+      expect(c.src[`amendments.${a.id}.label`], a.id).toBe(h8(a.label));
+      expect(c.src[`amendments.${a.id}.blurb`], a.id).toBe(h8(a.blurb));
+    }
+    for (const m of missionFiles) {
+      expect(c.challenges[m.challenge.id].label, m.challenge.id).toBe(m.challenge.label);
+      expect(c.challenges[m.challenge.id].blurb, m.challenge.id).toBe(m.challenge.blurb);
+      expect(c.src[`challenges.${m.challenge.id}.label`], m.challenge.id).toBe(h8(m.challenge.label));
+      expect(c.src[`challenges.${m.challenge.id}.blurb`], m.challenge.id).toBe(h8(m.challenge.blurb));
+    }
+    expect(Object.keys(c.src)).toHaveLength(26); // 7 amendments + 6 challenges, a label and a blurb each
+    expect(c.challenges.thin_wire.label).toBe('Thin Wire');
+    expect(c.amendments.no_medic.label).toBe('Medics stay back');
+  });
+  it('is byte-for-byte what the generator writes today, and checks clean', () => {
+    expect(text).toBe(JSON.stringify(buildEnglishChallenges(library, missionFiles), null, 2) + '\n');
+    expect(englishChallengeFailures('en/challenges.json', JSON.parse(text), library, missionFiles)).toEqual([]);
+  });
+  it('`pnpm locales:en` checks it: the generator names the file among those it found current', () => {
+    expect(execFileSync('node', [join(ROOT, 'tools/locales_en.mjs')], { cwd: ROOT, encoding: 'utf8' })).toContain('data/locales/en/challenges.json');
+  });
+  it('a locale copied from it passes; one blurb edited in a challenge file goes red', () => {
+    expect(challengeOverlayFailures('fr/challenges.json', JSON.parse(text), library, missionFiles)).toEqual([]);
+    const edited = missionFiles.map((m) => (m.challenge.id === 'thin_wire' ? { ...m, challenge: { ...m.challenge, blurb: `${m.challenge.blurb}!` } } : m));
+    const out = challengeOverlayFailures('fr/challenges.json', JSON.parse(text), library, edited) as string[];
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('challenges.thin_wire.blurb is stale');
+  });
+});
+
+// Commander text (GH-1406): `data/locales/en/commander.json` is generated from data/campaign/commander.json, carries a hash per text, and a copy of it is
+// the fixture locale. The oracle reads the source file itself and compares by hand, plus literal censuses.
+describe('the English commander catalogue (GH-1406)', () => {
+  const commander = JSON.parse(readFileSync(join(ROOT, 'data/campaign/commander.json'), 'utf8')) as {
+    ranks: { rank: string; stars: number; promotion_line?: { text: string } }[];
+    villains: Record<string, { lines?: Record<string, string> }>;
+  };
+  const text = readFileSync(join(ROOT, 'data/locales/en/commander.json'), 'utf8');
+  const c = JSON.parse(text) as { ranks: Record<string, { rank: string; promotion_line?: string }>; villains: Record<string, Record<string, string>>; src: Record<string, string> };
+  const h8 = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 8);
+
+  it('has every rank by its stars and every villain with lines, equal to commander.json (hand-compared, with literal census)', () => {
+    expect(commander.ranks.map((r) => r.stars)).toEqual([2, 3, 4, 5]);
+    expect(Object.keys(c.ranks)).toEqual(['2', '3', '4', '5']);
+    expect(Object.keys(c.villains)).toEqual(['marj', 'sur', 'naharin']);
+    for (const r of commander.ranks) {
+      expect(c.ranks[String(r.stars)].rank, String(r.stars)).toBe(r.rank);
+      expect(c.src[`ranks.${r.stars}.rank`]).toBe(h8(r.rank));
+      expect(c.ranks[String(r.stars)].promotion_line, String(r.stars)).toBe(r.promotion_line?.text);
+      if (r.promotion_line !== undefined) expect(c.src[`ranks.${r.stars}.promotion_line`]).toBe(h8(r.promotion_line.text));
+    }
+    for (const [id, v] of Object.entries(commander.villains)) {
+      for (const [state, line] of Object.entries(v.lines ?? {})) {
+        expect(c.villains[id][state], `${id}.${state}`).toBe(line);
+        expect(c.src[`villains.${id}.${state}`]).toBe(h8(line));
+      }
+    }
+    // 4 titles + 3 promotion lines + 9 villain lines
+    expect(Object.keys(c.src)).toHaveLength(16);
+    expect(c.ranks['2'].rank).toBe('Captain');
+    expect(c.ranks['2'].promotion_line).toBeUndefined();
+    expect(c.villains.sur.killed).toBe('Off the crest, with the basin still in front of him.');
+  });
+  it('is byte-for-byte what the generator writes today, and checks clean', () => {
+    expect(text).toBe(JSON.stringify(buildEnglishCommander(commander), null, 2) + '\n');
+    expect(englishCommanderFailures('en/commander.json', JSON.parse(text), commander)).toEqual([]);
+  });
+  it('`pnpm locales:en` checks it: the generator names the file among those it found current', () => {
+    expect(execFileSync('node', [join(ROOT, 'tools/locales_en.mjs')], { cwd: ROOT, encoding: 'utf8' })).toContain('data/locales/en/commander.json');
+  });
+  it('a locale copied from it passes; one villain line edited in commander.json goes red', () => {
+    expect(commanderOverlayFailures('fr/commander.json', JSON.parse(text), commander)).toEqual([]);
+    const edited = { ...commander, villains: { ...commander.villains, sur: { ...commander.villains.sur, lines: { ...commander.villains.sur.lines, killed: 'Edited.' } } } };
+    const out = commanderOverlayFailures('fr/commander.json', JSON.parse(text), edited) as string[];
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('villains.sur.killed is stale');
+  });
+});
+
+// Region faction and doctrine (GH-1406): `data/locales/en/regions.json` is generated from data/campaign/world.json, carries a hash per text, and a
+// copy of it is the fixture locale. The oracle reads the source file itself and compares by hand, plus literals for the three regions.
+describe('the English region-text catalogue (GH-1406)', () => {
+  const world = JSON.parse(readFileSync(join(ROOT, 'data/campaign/world.json'), 'utf8')) as { regions: { id: string; faction: string; doctrine: string }[] };
+  const text = readFileSync(join(ROOT, 'data/locales/en/regions.json'), 'utf8');
+  const c = JSON.parse(text) as Record<string, { faction: string; doctrine: string; src: Record<string, string> }>;
+  const h8 = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 8);
+
+  it('has an entry per campaign region with its faction, doctrine and a hash of each, equal to world.json (hand-compared, with literal census)', () => {
+    expect(world.regions.map((r) => r.id)).toEqual(['marj', 'sur', 'naharin']);
+    expect(Object.keys(c)).toEqual(['marj', 'sur', 'naharin']);
+    for (const r of world.regions) {
+      expect(c[r.id].faction, r.id).toBe(r.faction);
+      expect(c[r.id].doctrine, r.id).toBe(r.doctrine);
+      expect(c[r.id].src.faction, r.id).toBe(h8(r.faction));
+      expect(c[r.id].src.doctrine, r.id).toBe(h8(r.doctrine));
+      expect(Object.keys(c[r.id]).sort(), r.id).toEqual(['doctrine', 'faction', 'src']);
+    }
+    expect(c.marj.faction).toBe('Ashwar Front');
+    expect(c.sur.doctrine).toBe('rockets, ATGMs, standoff');
+    expect(c.naharin.faction).toBe('Rif Cells');
+  });
+  it('is byte-for-byte what the generator writes today, and checks clean', () => {
+    expect(text).toBe(JSON.stringify(buildEnglishRegionText(world), null, 2) + '\n');
+    expect(englishRegionTextFailures('en/regions.json', JSON.parse(text), world)).toEqual([]);
+  });
+  it('`pnpm locales:en` checks it: the generator names the file among those it found current', () => {
+    expect(execFileSync('node', [join(ROOT, 'tools/locales_en.mjs')], { cwd: ROOT, encoding: 'utf8' })).toContain('data/locales/en/regions.json');
+  });
+  it('a locale copied from it passes; one doctrine edited in world.json goes red', () => {
+    expect(regionTextOverlayFailures('fr/regions.json', JSON.parse(text), world)).toEqual([]);
+    const edited = { regions: world.regions.map((r) => (r.id === 'sur' ? { ...r, doctrine: `${r.doctrine}!` } : r)) };
+    const out = regionTextOverlayFailures('fr/regions.json', JSON.parse(text), edited) as string[];
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('region "sur" overlay doctrine is stale');
   });
 });
 

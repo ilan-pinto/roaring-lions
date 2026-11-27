@@ -289,6 +289,8 @@ export {
   type ChallengeWin,
   type MissionChallengeJson,
 } from './challenges';
+// GH-1406: the challenge text overlay, from its own module for the same reason (it holds no catalogue).
+export { applyAmendmentLocale, applyChallengeLocale, type ChallengeLocaleOverlay } from './challenge-locale';
 // The coin rules' index and the ledger key, from their own module so @lions/economy (on the entry chunk) never pulls
 // the catalogue's JSON in (the posture-ids.ts arrangement).
 export { CHALLENGE_LEDGER_KEY, challengeMissionIds, hasChallenge } from './challenge-ids';
@@ -991,6 +993,142 @@ export function applyUnitLocale<T extends { id: string; name?: string; blurb?: s
     ...(o.name === undefined ? {} : { name: o.name }),
     ...(o.blurb === undefined || unit.blurb === undefined ? {} : { blurb: o.blurb }),
   };
+}
+
+// --- structure-name locale overlay -------------------------------------------
+//
+// A structure type's `name` (`data/structures.json`: "Sandbag Wall", "Field Clinic", "Forward Camp") is DATA like a unit's, authored in `en`.
+// A shipped translation is a separate optional file, `data/locales/<lang>/structures.json` (`data/locales/README.md`), layered on at the point
+// `@lions/app` REGISTERS a structure type with the sim (`map-sim.ts`) and hands the catalogue to a screen (`structure-text.ts`). It is never
+// written into `structures`: the net content digest hashes `structures` (names included), so two players in different languages would
+// otherwise disagree about the content and be refused a room. The sim reads a structure type's `name` for display only; it never folds it
+// into the hash, so a translated copy changes no replay.
+
+/** One locale's structure names, keyed by structure type id. A type the overlay does not carry keeps its `en` name. */
+export interface StructureLocaleOverlay {
+  [structureId: string]: { name?: string; src?: { name?: string } };
+}
+
+/**
+ * Overlays a locale's name onto a structure type's JSON. No entry for the type, or a null overlay (`en`, or a locale nothing ships a file
+ * for), returns `structure` BY REFERENCE, unchanged. Generic, so a caller holding `@lions/sim`'s own structure type gets one back with no
+ * cast. `Object.hasOwn`, so an id like `constructor` can never reach the prototype.
+ */
+export function applyStructureLocale<T extends { id: string; name?: string }>(structure: T, overlay: StructureLocaleOverlay | null): T {
+  if (overlay === null || !Object.hasOwn(overlay, structure.id)) return structure;
+  const name = overlay[structure.id]?.name;
+  return typeof name === 'string' && name !== '' ? { ...structure, name } : structure;
+}
+
+// --- commander text locale overlay -------------------------------------------
+//
+// The commander file's TEXT -- each rank's title ("Captain"), the line a promotion speaks, and the three lines a villain's card shows -- is DATA like a
+// mission's text, authored in `en` in data/campaign/commander.json. A shipped translation is a separate optional file,
+// `data/locales/<lang>/commander.json` (`data/locales/README.md`), layered on at the point `@lions/app` parses the file for a screen
+// (`packages/app/src/commander-text.ts`). It is never written into the JSON: ranks are identified by their stars, villains by their region id, and
+// neither the people's names (proper nouns) nor a portrait, a gate or a speaker is touched. A COPY is made only when something is replaced.
+
+/** One locale's commander text. Every entry and field is optional: a text the overlay does not carry keeps its `en` text. */
+export interface CommanderLocaleOverlay {
+  /** By the rank's star count (`"2"` to `"5"`): the title and the line spoken on the promotion. */
+  ranks?: Readonly<Record<string, { rank?: string; promotion_line?: string }>>;
+  /** By region id: the villain card's three lines. */
+  villains?: Readonly<Record<string, { at_large?: string; captured?: string; killed?: string }>>;
+  /** The stale-translation hashes, by path (`ranks.<stars>.rank`, `ranks.<stars>.promotion_line`, `villains.<id>.<state>`). Never read at runtime. */
+  src?: Readonly<Record<string, string>>;
+}
+
+/** The part of the parsed commander file the overlay reads (`@lions/app`'s `CommanderData` satisfies it). */
+export interface CommanderTextData {
+  ranks: readonly { stars: number; rank: string; promotionLine?: { speaker: string; text: string } }[];
+  villains?: Readonly<Record<string, { lines?: { at_large: string; captured: string; killed: string } }>>;
+}
+
+const VILLAIN_STATES = ['at_large', 'captured', 'killed'] as const;
+const textIn = (table: Readonly<Record<string, object>> | undefined, id: string, key: string): string | undefined => {
+  if (table === undefined || !Object.hasOwn(table, id)) return undefined;
+  const v = (table[id] as Record<string, unknown>)[key];
+  return typeof v === 'string' && v !== '' ? v : undefined;
+};
+
+/**
+ * The commander data with the overlay's rank titles, promotion lines and villain lines on top, as a copy sharing every untouched branch with the
+ * source. A null overlay, or one that replaces nothing in this data, returns `commander` BY REFERENCE. Generic, so a caller holding `@lions/app`'s own
+ * `CommanderData` gets one back with no cast. `Object.hasOwn`, so an id like `constructor` can never reach the prototype.
+ */
+export function applyCommanderLocale<C extends CommanderTextData>(commander: C, overlay: CommanderLocaleOverlay | null): C {
+  if (overlay === null) return commander;
+  let ranksChanged = false;
+  const ranks = commander.ranks.map((r) => {
+    const rank = textIn(overlay.ranks, String(r.stars), 'rank');
+    const line = r.promotionLine === undefined ? undefined : textIn(overlay.ranks, String(r.stars), 'promotion_line');
+    if ((rank === undefined || rank === r.rank) && (line === undefined || line === r.promotionLine?.text)) return r;
+    ranksChanged = true;
+    return {
+      ...r,
+      ...(rank === undefined ? {} : { rank }),
+      ...(line === undefined || r.promotionLine === undefined ? {} : { promotionLine: { ...r.promotionLine, text: line } }),
+    };
+  });
+  let villains = commander.villains;
+  if (commander.villains !== undefined) {
+    const out: Record<string, { lines?: { at_large: string; captured: string; killed: string } }> = {};
+    let villainsChanged = false;
+    for (const [id, v] of Object.entries(commander.villains)) {
+      const lines = v.lines;
+      const replaced = lines === undefined ? {} : Object.fromEntries(VILLAIN_STATES.flatMap((state) => {
+        const t = textIn(overlay.villains, id, state);
+        return t === undefined || t === lines[state] ? [] : [[state, t] as const];
+      }));
+      if (lines === undefined || Object.keys(replaced).length === 0) {
+        out[id] = v;
+        continue;
+      }
+      villainsChanged = true;
+      out[id] = { ...v, lines: { ...lines, ...replaced } };
+    }
+    if (villainsChanged) villains = out;
+  }
+  if (!ranksChanged && villains === commander.villains) return commander;
+  return { ...commander, ...(ranksChanged ? { ranks } : {}), ...(villains === commander.villains ? {} : { villains }) };
+}
+
+// --- region faction and doctrine locale overlay ------------------------------
+//
+// A campaign region's `faction` ("Ashwar Front") and `doctrine` ("tunnels, IEDs, ambush, human terrain") are DATA like a region's name, authored in
+// `en` in data/campaign/world.json, and the region card on the campaign board reads them as one line. A shipped translation is a separate optional
+// file, `data/locales/<lang>/regions.json` (`data/locales/README.md`), layered on at the point `@lions/app` hands the world to a screen
+// (`packages/app/src/region-text.ts`). It is never written into the world JSON: ids, towns, missions and gates are untouched, and only these two
+// texts are replaced, on a COPY. (The region's NAME is a place name: `places.json`.)
+
+/** One locale's region text, keyed by region id. A field the overlay does not carry keeps its `en` text. */
+export interface RegionTextLocaleOverlay {
+  [regionId: string]: { faction?: string; doctrine?: string; src?: { faction?: string; doctrine?: string } };
+}
+
+/** The part of a world the overlay reads: each region's id, faction and doctrine. */
+export interface RegionTextWorld {
+  regions: readonly { id: string; faction: string; doctrine: string }[];
+}
+
+/**
+ * A world with the overlay's faction and doctrine on its regions, as a copy sharing every untouched branch with the source. A null overlay, or one
+ * that replaces nothing in this world, returns `world` BY REFERENCE. Generic, so the raw JSON and the parsed world both come back as themselves.
+ * `Object.hasOwn`, so a region id like `constructor` can never reach the prototype.
+ */
+export function applyRegionTextLocale<W extends RegionTextWorld>(world: W, overlay: RegionTextLocaleOverlay | null): W {
+  if (overlay === null) return world;
+  let changed = false;
+  const regions = world.regions.map((region) => {
+    if (!Object.hasOwn(overlay, region.id)) return region;
+    const o = overlay[region.id];
+    const faction = typeof o?.faction === 'string' && o.faction !== '' && o.faction !== region.faction ? o.faction : undefined;
+    const doctrine = typeof o?.doctrine === 'string' && o.doctrine !== '' && o.doctrine !== region.doctrine ? o.doctrine : undefined;
+    if (faction === undefined && doctrine === undefined) return region;
+    changed = true;
+    return { ...region, ...(faction === undefined ? {} : { faction }), ...(doctrine === undefined ? {} : { doctrine }) };
+  });
+  return changed ? { ...world, regions } : world;
 }
 
 // --- place-name locale overlay -----------------------------------------------

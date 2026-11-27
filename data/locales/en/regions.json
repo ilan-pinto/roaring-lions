@@ -1,0 +1,26 @@
+{
+  "marj": {
+    "faction": "Ashwar Front",
+    "doctrine": "tunnels, IEDs, ambush, human terrain",
+    "src": {
+      "faction": "11fd0cdf",
+      "doctrine": "af5fb224"
+    }
+  },
+  "sur": {
+    "faction": "Sarim Brigades",
+    "doctrine": "rockets, ATGMs, standoff",
+    "src": {
+      "faction": "cae622fb",
+      "doctrine": "eb259d10"
+    }
+  },
+  "naharin": {
+    "faction": "Rif Cells",
+    "doctrine": "technicals, raids, smuggling, mobility",
+    "src": {
+      "faction": "049645c5",
+      "doctrine": "861c6a71"
+    }
+  }
+}

@@ -228,7 +228,7 @@ describe('main.ts hands the screens localized places (source guard; main.ts cann
   });
   it('the menu and the campaign board are each given a localized world, once, where main.ts hands it over', () => {
     expect(main).toMatch(/showMenu\(host, \{[^]*?world: localizedWorld\(worldData\),/);
-    expect(main).toMatch(/const boardWorld = localizedWorld\(parseWorld\(world\)\);/);
+    expect(main).toMatch(/const boardWorld = localizedRegionText\(localizedWorld\(parseWorld\(world\)\)\);/); // the region text (GH-1406) wraps the place names
     expect(main.match(/localizedWorld\(/g)).toHaveLength(2);
   });
   it('the three places main.ts draws a map name read it through mapName, and none reads the map JSON name directly', () => {

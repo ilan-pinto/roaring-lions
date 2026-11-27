@@ -202,6 +202,44 @@ describe('watchNoGpu: when it shows', () => {
   });
 });
 
+// GH-1750: the packaged desktop build has no browser to open settings in. Literal wording, never read back from en.json.
+const desktopEnv: NoGpuEnv = { prod: true, hostname: 'roaring-lions.local', protocol: 'app:', query: new URLSearchParams() };
+
+describe('watchNoGpu: the desktop build gets desktop wording, the web build keeps its own (GH-1750)', () => {
+  it('the desktop shell names the app and points to the system graphics settings and driver, never a browser', () => {
+    const stop = watchNoGpu({ env: desktopEnv, renderer: () => SWIFT });
+    const text = card()?.textContent ?? '';
+    expect(card()?.querySelector('h2')?.textContent).toBe('The game will be very slow');
+    expect(text).toContain('Roaring Lions is drawing without graphics acceleration');
+    expect(text).toContain('update your graphics driver');
+    expect(text).toContain("your system's graphics settings");
+    expect(text).not.toMatch(/browser/i);
+    expect(text).not.toContain('Use hardware acceleration');
+    stop();
+  });
+
+  it('the web build keeps today\'s words, on a real host and under ?gpunotice alike', () => {
+    const web = watchNoGpu({ env: prodEnv, renderer: () => SWIFT });
+    expect(card()?.textContent).toContain('Your browser is drawing without graphics acceleration');
+    expect(card()?.textContent).toContain('open your browser settings, turn on "Use hardware acceleration", then restart the browser');
+    expect(card()?.textContent).not.toContain('Roaring Lions is drawing');
+    web();
+    document.body.replaceChildren();
+    const dev = watchNoGpu({ env: { prod: false, hostname: 'localhost', query: new URLSearchParams('gpunotice') }, renderer: () => SWIFT });
+    expect(card()?.textContent).toContain('Your browser is drawing without graphics acceleration');
+    dev();
+  });
+
+  it('only the desktop ORIGIN counts: a page on app: with another host, or the desktop host over http, is the web build', () => {
+    for (const env of [{ ...desktopEnv, hostname: 'other.local' }, { ...desktopEnv, protocol: 'https:' }]) {
+      document.body.replaceChildren();
+      const stop = watchNoGpu({ env: { ...env, query: new URLSearchParams('gpunotice') }, renderer: () => SWIFT });
+      expect(card()?.textContent).toContain('Your browser is drawing');
+      stop();
+    }
+  });
+});
+
 describe('watchNoGpu: dismissal', () => {
   it('"Carry on anyway" closes it and remembers for the session', () => {
     const stop = watchNoGpu({ env: prodEnv, renderer: () => SWIFT });
