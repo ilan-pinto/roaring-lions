@@ -895,6 +895,8 @@ describe('BASELINES layerChecks', () => {
       // 5 runs), so "floor is a third of the signal" is checked against the
       // weakest reading rather than the flattering one.
       vehicle: {
+        // GH-1837: ci.yml run 46001159799 attempts 1-2 and run 46021568530, linux-x64-swiftshader, world view, bit-identical.
+        'soft-depth': { px: 1, mean: 0.0007 },
         // GH-943 P2 (T5), 8 Nov 2026: ci.yml `visual` runs 42456785749 and 42473526531 (SwiftShader), bit-identical.
         'selection-ring': { px: 4104, mean: 0.1775 },
         // GH-943 P3 (T5) Step A, 9 Nov 2026: ci.yml run 42584225531 attempts 1-3 (SwiftShader), bit-identical.
@@ -922,6 +924,8 @@ describe('BASELINES layerChecks', () => {
       // (`KIT_K8` in `baseline.ts`). `units` carries `vehicle`'s own floor and
       // is checked against THIS frame's reading, which the kit only raises.
       kitted: {
+        // GH-1837: ci.yml run 46001159799 attempts 1-2 and run 46021568530, linux-x64-swiftshader, world view, bit-identical.
+        'soft-depth': { px: 0, mean: 0.0007 },
         units: { px: 37565, mean: 3.7734 },
         kit: { px: 6460, mean: 0.4278 },
         'unit-surface': { px: 40, mean: 0.0258 },
@@ -933,6 +937,8 @@ describe('BASELINES layerChecks', () => {
       },
       // L2 (GH-943), 2 Nov 2026: relief-read-signal.ts --scenario=graded --layers=grade,units,environment, 3 fresh-page runs, bit-identical.
       graded: {
+        // GH-1837: ci.yml run 46001159799 attempts 1-2 and run 46021568530, linux-x64-swiftshader, world view, bit-identical.
+        'soft-depth': { px: 1, mean: 0.0010 },
         grade: { px: 186, mean: 5.0668 },
         units: { px: 50100, mean: 1.8734 },
         environment: { px: 192, mean: 0.3496 },
@@ -970,8 +976,7 @@ describe('BASELINES layerChecks', () => {
      *  floors are INFINITE, so they fail until the first three CI readings are written into `MEASURED` and the floors
      *  are derived from them --
      *  never a check that passes on nothing. Listed by hand: leaving this list is a deliberate edit. */
-    // GH-1837: the soft-particle check on the four dust-and-exhaust frames, until three CI readings are recorded.
-    const PENDING = new Set<string>(['vehicle/soft-depth', 'kitted/soft-depth', 'fogged/soft-depth', 'graded/soft-depth']);
+    const PENDING = new Set<string>();
     for (const [id, spec] of Object.entries(BASELINES)) {
       for (const check of spec.layerChecks ?? []) {
         // GH-943 P1 (T5): a `zero` check has no floor to derive from a signal; it has its own test below.
@@ -1032,7 +1037,7 @@ describe('the `fogged` scenario (look uplift L1, GH-943)', () => {
   it('holds the shroud, the haze and the vehicles it is named for, and the environment on them', () => {
     const layers = (BASELINES.fogged.layerChecks ?? []).filter((c) => c.kind !== 'zero').map((c) => c.layer).sort();
     // GH-943 P3 (T5) Step A: `outline` left this scenario (144 px < 200 on all three CI readings).
-    expect(layers).toEqual(['environment', 'fog', 'haze', 'soft-depth', 'units']);
+    expect(layers).toEqual(['environment', 'fog', 'haze', 'units']);
   });
 
   it('every gated scenario that holds a unit, building or prop votes the environment', () => {
