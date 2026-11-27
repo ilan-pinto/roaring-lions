@@ -32,7 +32,7 @@ export const RAGDOLL_PRESETS_LIVE: boolean = true;
  * 24 Grad landings, 528 live billows, readPixels-synced, 3 ABBA runs a side): +0.2 ms median, +0.7 ms p95 against the
  * 2 ms bar. HOLD FOR LEAD: the ruling also asks for a gated scenario with a CI floor, still owed.
  */
-export const SOFT_PARTICLES_PRESET_LIVE: boolean = true;
+export const SOFT_PARTICLES_PRESET_LIVE: boolean = false;
 
 export type PresetTier = 'low' | 'medium' | 'high';
 
