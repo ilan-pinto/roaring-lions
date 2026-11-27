@@ -14,6 +14,8 @@
     { "name": "sim-guard:approved", "color": "e99695", "description": "sim-guard reviewed this sim change (invariants, determinism, golden hash)" },
     { "name": "factory:on-train", "color": "0052cc", "description": "Factory S7: riding a declared-stack merge train" },
     { "name": "factory:blocked", "color": "b60205", "description": "Factory: blocked; a comment names the blocker" },
+    { "name": "status:in-progress", "color": "fbca04", "description": "Being worked, or merged to dev and waiting for the next promotion to main" },
+    { "name": "status:done", "color": "0e8a16", "description": "Merged to main (released)" },
     { "name": "risk:R0-docs", "color": "ededed", "description": "Risk class R0: docs, locales, release notes" },
     { "name": "risk:R1-app", "color": "c2e0c6", "description": "Risk class R1: packages/app and the UI" },
     { "name": "risk:R2-render", "color": "bfdadc", "description": "Risk class R2: packages/render; a moved frame goes to the bless station" },
