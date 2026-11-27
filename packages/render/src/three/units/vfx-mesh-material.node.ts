@@ -14,6 +14,7 @@
  * Presentation only. Nothing here is read by the sim.
  */
 import type * as WEBGPU from 'three/webgpu';
+import { applyTransmittanceBlend } from '../fx-transmittance-blend';
 import { finishFxTwin, type FxTwinDeps, type HasUniforms } from './fx.node';
 
 export const NODE_VFX_MESH_NAME = 'rl-node-material-fx-mesh';
@@ -24,6 +25,8 @@ export function createNodeVfxMeshMaterial(deps: FxTwinDeps<null>, legacy: HasUni
   if (rec === undefined) throw new Error('node vfx-mesh twin: the legacy material has no uColor uniform');
   const uColor = TSL.uniform(rec.value);
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.colorNode = TSL.vec3(uColor) as never;
   finishFxTwin(m, NODE_VFX_MESH_NAME, { uColor });
   return m;

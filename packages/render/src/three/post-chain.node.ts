@@ -152,11 +152,9 @@ export function createNodePostChain(
   const vignette = new NodeOutputVignette(TSL, deps.outputMaths.vignette);
   colour = TSL.renderOutput(colour, THREE.ACESFilmicToneMapping, THREE.SRGBColorSpace);
   {
-    const encoded = colour as unknown as { rgb: TslNode; a: TslNode };
-    const rgb = grade.dither(vignette.apply(grade.lookup(encoded.rgb)));
-    // GH-1705 A1: alpha 1 on every preset, as the legacy output pass (`vignette-pass.ts`). `medium` and `low` run no AO stage to
-    // consume the FX transmittance; this canvas is `alpha: false`, but SMAA and any readback still see what is written here.
-    colour = TSL.vec4(rgb as never, TSL.float(1) as never) as unknown as TslNode;
+    const encoded = colour as unknown as { rgb: TslNode };
+    // `vignette.output`: alpha 1 on every preset (GH-1705 A1), the twin of the legacy fold's last line.
+    colour = vignette.output(grade.dither(vignette.apply(grade.lookup(encoded.rgb))));
   }
   names.push('OutputPass');
 

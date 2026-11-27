@@ -25,6 +25,7 @@
  */
 import type * as THREE from 'three';
 import type * as WEBGPU from 'three/webgpu';
+import { applyTransmittanceBlend } from '../fx-transmittance-blend';
 import { tslOps, type N, type Tsl } from '../fog-pass.node';
 import type { Ops } from '../fog-ops';
 import type { softParticleOps } from './fx';
@@ -135,6 +136,8 @@ export function createNodeParticleMaterial(deps: FxTwinDeps<ParticleMaths>, lega
   }
 
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.colorNode = (hotCore ? aColor.mul(maths.sparksGain) : aColor) as never;
   m.opacityNode = alpha as never;
   // The hard circle cutout: the fragment is discarded outside the unit disc.
@@ -159,6 +162,8 @@ export function createNodeTracerMaterial(deps: FxTwinDeps<null>, legacy: HasUnif
   const aColor = TSL.attribute('aColor', 'vec3');
   const aAlpha = TSL.attribute('aAlpha', 'float');
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.colorNode = aColor.mul(uHdr) as never;
   m.opacityNode = aAlpha as never;
   finishFxTwin(m, NODE_TRACER_NAME, { uHdr });

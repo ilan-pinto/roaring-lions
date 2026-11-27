@@ -18,25 +18,17 @@
  * Ground marks (decals, zone bands, trails), overlays, rings and unit bodies do NOT call this: they keep alpha 1, so AO still
  * darkens them exactly as before.
  *
- * Both backends: a node twin copies these fields from its legacy material (`copyRenderState`, `RENDER_STATE_KEYS`).
+ * Both backends, one helper: the blend itself is `applyTransmittanceBlend` (`fx-transmittance-blend.ts`, import-free), which every
+ * node twin calls with the injected `three/webgpu` constants; adoption's `copyRenderState` is the fallback.
  */
 import * as THREE from 'three';
+import { applyTransmittanceBlend, type FxAlphaKind } from './fx-transmittance-blend';
 
-export type FxAlphaKind = 'translucent' | 'additive';
+export type { FxAlphaKind } from './fx-transmittance-blend';
 
-/**
- * Sets `material`'s blend to today's colour factors (three's non-premultiplied `NormalBlending` for `translucent`, `AdditiveBlending`
- * for `additive`) with the alpha factors above. Returns the material, for use inside a constructor expression.
- */
+/** The legacy entry: `applyTransmittanceBlend` with `THREE`'s constants. Returns the material, for use inside a constructor expression. */
 export function writeTransmittance<M extends THREE.Material>(material: M, kind: FxAlphaKind): M {
-  material.blending = THREE.CustomBlending;
-  material.blendEquation = THREE.AddEquation;
-  material.blendEquationAlpha = THREE.AddEquation;
-  material.blendSrc = THREE.SrcAlphaFactor;
-  material.blendDst = kind === 'translucent' ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor;
-  material.blendSrcAlpha = THREE.ZeroFactor;
-  material.blendDstAlpha = kind === 'translucent' ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor;
-  return material;
+  return applyTransmittanceBlend(material, kind, THREE);
 }
 
 /**

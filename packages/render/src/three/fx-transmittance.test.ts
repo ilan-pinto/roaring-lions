@@ -26,7 +26,8 @@ import { RainBatch } from './units/rain-batch';
 import { BeamBatch } from './units/beam-batch';
 import { BlastRingPool } from './units/blast-ring';
 import { SupportAircraftManager } from './units/support-aircraft';
-import { adoptFx } from './units/fx-twin-test-kit';
+import { adoptFx, maths, webgpuModules } from './units/fx-twin-test-kit';
+import { fxTwinFactories } from './units/fx-twins.node';
 
 type Rgba = readonly [number, number, number, number];
 
@@ -125,6 +126,34 @@ describe('GH-1705 A1: the FX write transmittance and keep their colour', () => {
     expect(transmittanceKindOf(plain)).toBeNull();
     expect(blend(plain, SURFACE, [0.9, 0.6, 0.2, 0.4])[3]).toBeCloseTo(1, 12);
     expect(transmittanceKindOf(writeTransmittance(new THREE.MeshBasicMaterial(), 'additive'))).toBe('additive');
+  });
+});
+
+describe('GH-1705 A1: every FX node twin factory calls the shared helper itself (no adoption to fall back on)', () => {
+  // Each twin built straight from its factory (`fxTwinFactories`, the kit the node backend uses), NOT through adoption: adoption's
+  // `copyRenderState` would hand the twin the legacy blend and hide a twin that forgot its own call.
+  const SLOT_OF: Readonly<Record<string, keyof ReturnType<typeof fxTwinFactories>>> = {
+    'particle (depth-tested)': 'particle',
+    'particle (hot core, above)': 'particle',
+    tracer: 'tracer',
+    'vfx mesh': 'vfxMesh',
+    'smoke plume': 'rimFade',
+    'collapse shroud': 'rimFade',
+    'smoke screen': 'smokeScreen',
+    'flipbook smoke': 'flipbook',
+    'flipbook fire': 'flipbook',
+    beam: 'beam',
+  };
+  const direct = FX.filter(([name]) => name in SLOT_OF);
+  it('covers every shader-built FX material that has a twin', () => {
+    expect(direct.map(([n]) => n).sort()).toEqual(Object.keys(SLOT_OF).sort());
+  });
+  it.each(direct)('%s', async (name, m, kind) => {
+    const { W, TSL } = await webgpuModules();
+    const slots = fxTwinFactories({ W, TSL, maths });
+    const twin = (slots[SLOT_OF[name]] as (legacy: THREE.Material) => THREE.Material)(m);
+    expect(twin).not.toBe(m);
+    expect(transmittanceKindOf(twin)).toBe(kind);
   });
 });
 

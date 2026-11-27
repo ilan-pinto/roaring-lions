@@ -33,6 +33,7 @@
  */
 import type * as THREE from 'three';
 import type * as WEBGPU from 'three/webgpu';
+import { applyTransmittanceBlend } from '../fx-transmittance-blend';
 import { tslOps, type N } from '../fog-pass.node';
 import type { Ops } from '../fog-ops';
 import type { flipbookAliveOps, flipbookCoverOps, flipbookMotionOps, flipbookShadeOps, Tap4 } from './flipbook-fx';
@@ -296,6 +297,8 @@ export function createNodeFlipbookMaterial(
   })();
 
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.vertexNode = vertex as never;
   m.colorNode = fragment as never;
   m.maskNode = keptOf(fragment) as never;
