@@ -79,10 +79,11 @@ export default defineConfig({
         // GH-943 P3 (T1): the same for the two import-free twin-side modules (`twin-identity.ts`, `material-names.ts`): the legacy
         // clone sites and the node census and twins both read them, and hoisted into ThreeRenderer they make the node backend load
         // the legacy composer (the bundle census caught exactly that). A chunk of their own imports nothing.
+        // GH-1705 A1: `fx-transmittance-blend.ts` joins them for the same reason (the legacy FX and every FX twin call it; import-free).
         codeSplitting: {
           groups: [
             { name: 'simplex-noise', test: /three[\\/]examples[\\/]jsm[\\/]math[\\/]SimplexNoise\.js$/ },
-            { name: 'twin-seam', test: /packages[\\/]render[\\/]src[\\/]three[\\/](twin-identity|material-names)\.ts$/ },
+            { name: 'twin-seam', test: /packages[\\/]render[\\/]src[\\/]three[\\/](twin-identity|material-names|fx-transmittance-blend)\.ts$/ },
           ],
         },
       },
