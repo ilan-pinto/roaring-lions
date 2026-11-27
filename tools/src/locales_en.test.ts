@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyMissionLocale, type MissionLocaleOverlay } from '@lions/data';
 // @ts-expect-error: a plain .mjs module with no declarations, like the other validators the tools tests import.
-import { buildEnglishCatalogue, buildEnglishPlaces, buildEnglishRegionText, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishStructureFailures, englishUnitFailures, overlayFailures, placeOverlayFailures, regionTextOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
+import { buildEnglishCatalogue, buildEnglishChallenges, buildEnglishPlaces, buildEnglishRegionText, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishChallengeFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishStructureFailures, englishUnitFailures, overlayFailures, challengeOverlayFailures, placeOverlayFailures, regionTextOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
 
 const ROOT = join(__dirname, '..', '..');
 interface Say { speaker: string; text: string }
@@ -309,6 +309,56 @@ describe('the English structure catalogue (GH-1406)', () => {
     expect(englishStructureFailures('en/structures.json', gone, types).join('\n')).toContain('no entry for structure "clinic"');
     expect(englishStructureFailures('en/structures.json', { ...JSON.parse(text), ghost: { name: 'x', src: { name: h8('x') } } }, types).join('\n')).toContain('"ghost"');
     expect(englishStructureFailures('en/structures.json', JSON.parse(text), types.map((t) => (t.id === 'camp' ? { ...t, name: 'Camp' } : t))).join('\n')).toContain('structure "camp" name differs');
+  });
+});
+
+// Challenge and amendment text (GH-1406): `data/locales/en/challenges.json` is generated from data/challenges/*.json, carries a hash per text, and a copy
+// of it is the fixture locale. The oracle reads the source files itself and compares by hand, plus literal censuses.
+describe('the English challenge catalogue (GH-1406)', () => {
+  const dir = join(ROOT, 'data/challenges');
+  const library = JSON.parse(readFileSync(join(dir, 'amendments.json'), 'utf8')) as { amendments: { id: string; label: string; blurb: string }[] };
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'amendments.json').sort();
+  const missionFiles = files.map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as { mission: string; own?: { id: string; label: string; blurb: string }[]; challenge: { id: string; label: string; blurb: string } });
+  const text = readFileSync(join(ROOT, 'data/locales/en/challenges.json'), 'utf8');
+  const c = JSON.parse(text) as { amendments: Record<string, { label: string; blurb: string }>; challenges: Record<string, { label: string; blurb: string }>; src: Record<string, string> };
+  const h8 = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 8);
+  const ownOf = missionFiles.flatMap((m) => m.own ?? []);
+
+  it('has every library amendment, every mission-own amendment and every named challenge, equal to its file (hand-compared, with literal census)', () => {
+    expect(library.amendments).toHaveLength(5);
+    expect(ownOf.map((a) => a.id)).toEqual(['recon_no_drone', 'breach_no_jeep']);
+    expect(missionFiles).toHaveLength(6);
+    expect(Object.keys(c.amendments).sort()).toEqual([...library.amendments, ...ownOf].map((a) => a.id).sort());
+    expect(Object.keys(c.challenges).sort()).toEqual(missionFiles.map((m) => m.challenge.id).sort());
+    for (const a of [...library.amendments, ...ownOf]) {
+      expect(c.amendments[a.id].label, a.id).toBe(a.label);
+      expect(c.amendments[a.id].blurb, a.id).toBe(a.blurb);
+      expect(c.src[`amendments.${a.id}.label`], a.id).toBe(h8(a.label));
+      expect(c.src[`amendments.${a.id}.blurb`], a.id).toBe(h8(a.blurb));
+    }
+    for (const m of missionFiles) {
+      expect(c.challenges[m.challenge.id].label, m.challenge.id).toBe(m.challenge.label);
+      expect(c.challenges[m.challenge.id].blurb, m.challenge.id).toBe(m.challenge.blurb);
+      expect(c.src[`challenges.${m.challenge.id}.label`], m.challenge.id).toBe(h8(m.challenge.label));
+      expect(c.src[`challenges.${m.challenge.id}.blurb`], m.challenge.id).toBe(h8(m.challenge.blurb));
+    }
+    expect(Object.keys(c.src)).toHaveLength(26); // 7 amendments + 6 challenges, a label and a blurb each
+    expect(c.challenges.thin_wire.label).toBe('Thin Wire');
+    expect(c.amendments.no_medic.label).toBe('Medics stay back');
+  });
+  it('is byte-for-byte what the generator writes today, and checks clean', () => {
+    expect(text).toBe(JSON.stringify(buildEnglishChallenges(library, missionFiles), null, 2) + '\n');
+    expect(englishChallengeFailures('en/challenges.json', JSON.parse(text), library, missionFiles)).toEqual([]);
+  });
+  it('`pnpm locales:en` checks it: the generator names the file among those it found current', () => {
+    expect(execFileSync('node', [join(ROOT, 'tools/locales_en.mjs')], { cwd: ROOT, encoding: 'utf8' })).toContain('data/locales/en/challenges.json');
+  });
+  it('a locale copied from it passes; one blurb edited in a challenge file goes red', () => {
+    expect(challengeOverlayFailures('fr/challenges.json', JSON.parse(text), library, missionFiles)).toEqual([]);
+    const edited = missionFiles.map((m) => (m.challenge.id === 'thin_wire' ? { ...m, challenge: { ...m.challenge, blurb: `${m.challenge.blurb}!` } } : m));
+    const out = challengeOverlayFailures('fr/challenges.json', JSON.parse(text), library, edited) as string[];
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('challenges.thin_wire.blurb is stale');
   });
 });
 

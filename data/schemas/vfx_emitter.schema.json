@@ -433,6 +433,10 @@
           "maximum": 1,
           "description": "smoke only: 0 soot, 1 dust."
         },
+        "soot_tail": {
+          "type": "boolean",
+          "description": "fire only (GH-1705): false fades each instance out as it cools instead of turning it to soot. The fire pass draws over the depth-tested smoke, so a small fire's soot phase reads as a black disc on white HE smoke. Absent is the full curve (fire, ember, soot)."
+        },
         "oil": {
           "type": "number",
           "exclusiveMinimum": 0,

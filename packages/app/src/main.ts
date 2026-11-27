@@ -415,6 +415,7 @@ import { KillCauseTracker, causeText, parseKillCause, type KillCause } from './k
 import { loadUnitOverlay, localizedUnit, setUnitOverlay, unitName as textUnitName } from './unit-text';
 import { loadPlaceOverlay, localizedWorld, mapName, setPlaceOverlay } from './place-text';
 import { loadStructureOverlay, localizedStructureNames, setStructureOverlay } from './structure-text';
+import { loadChallengeOverlay, setChallengeOverlay } from './challenge-text';
 import { loadRegionTextOverlay, localizedRegionText, setRegionTextOverlay } from './region-text';
 
 /** Deploy base ('/' locally, '/<repo>/' on GitHub Pages) — every asset URL
@@ -992,6 +993,8 @@ async function main(): Promise<void> {
   setPlaceOverlay(await loadPlaceOverlay(lang, BASE));
   // GH-1406: structure type names, from data/locales/<lang>/structures.json, under the same skip rules.
   setStructureOverlay(await loadStructureOverlay(lang, BASE));
+  // GH-1406: challenge and amendment labels and blurbs, from data/locales/<lang>/challenges.json, under the same skip rules.
+  setChallengeOverlay(await loadChallengeOverlay(lang, BASE));
   // GH-1406: each campaign region's faction and doctrine (the board's card line), from data/locales/<lang>/regions.json, under the same skip rules.
   setRegionTextOverlay(await loadRegionTextOverlay(lang, BASE));
   applyLocale(document.documentElement, pseudoMode === PSEUDO_RTL ? PSEUDO_RTL : lang);
