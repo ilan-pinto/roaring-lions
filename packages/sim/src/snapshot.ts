@@ -813,6 +813,13 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     if (civFire[i] > 1) throw new SnapshotRefused(`entity ${i}: civilian-fire flag ${civFire[i]} is not 0 or 1`);
     if (civFire[i] === 1 && self.civFireLive !== true) throw new SnapshotRefused(`entity ${i}: civilian-fire flag set with civFireLive false`);
   }
+  // GH-66 S1: the wheeled-barrier column is 0 or 1, and a set tile needs the fold on (`addStructure` writes both together): a 1 with
+  // `barrierLive` false would stop vehicles while hash() ignored it, so two peers could part unseen.
+  const barrierWheel = self.barrierWheel as Uint8Array;
+  for (let t = 0; t < barrierWheel.length; t++) {
+    if (barrierWheel[t] > 1) throw new SnapshotRefused(`tile ${t}: barrier column ${barrierWheel[t]} is not 0 or 1`);
+    if (barrierWheel[t] === 1 && self.barrierLive !== true) throw new SnapshotRefused(`tile ${t}: barrier column set with barrierLive false`);
+  }
 
   // ---- the tail: bounded by a fixed cap and by what is left of the input.
   const tailLen = r.u32();

@@ -277,6 +277,31 @@ describe('a snapshot carries the column and the gate', () => {
   });
 });
 
+describe('a snapshot with a barrier column the fold would hide is refused (the civFire precedent)', () => {
+  function twin(): { source: Sim; target: Sim } {
+    const { sim: source } = sealedWith(JERSEY);
+    const { sim: target } = sealedWith(JERSEY);
+    return { source, target };
+  }
+
+  it('a tile set while barrierLive is false: two peers could part unseen, so the restore refuses', () => {
+    const { source, target } = twin();
+    (internals(source) as { barrierLive: boolean }).barrierLive = false;
+    expect(() => restoreSim(target, encodeSim(source))).toThrow(/barrier column set with barrierLive false/);
+  });
+
+  it('a column value outside 0..1 is refused', () => {
+    const { source, target } = twin();
+    (internals(source).barrierWheel as Uint8Array)[3] = 2;
+    expect(() => restoreSim(target, encodeSim(source))).toThrow(/is not 0 or 1/);
+  });
+
+  it('an honest snapshot of the same world restores', () => {
+    const { source, target } = twin();
+    expect(() => restoreSim(target, encodeSim(source))).not.toThrow();
+  });
+});
+
 describe('the barrier block is refused where it makes no sense, by name', () => {
   const bad = (patch: Partial<StructureTypeJson>): (() => unknown) => () => structureTypeFromJson({ ...JERSEY, ...patch }, TICKS_PER_SECOND);
 

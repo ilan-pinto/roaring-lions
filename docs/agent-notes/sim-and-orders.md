@@ -1155,5 +1155,20 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   every mission save made before this build is refused as `older_version`, a mission saved or paused earlier restarts. The
   two shipped fixtures in `tools/src/fixtures/old-mission-saves/` were re-made at this build and read byte for byte the same
   `hashAtSave` and `after` hashes as the epoch-3 pair: the evidence that no shipped mission's play moved.
+- **Known gaps, found by the sim-guard read (none reachable while no shipped type is wheeled):**
+  1. The AI breach rule cannot see a wheeled barrier (`selectBreachTarget` and `rayCrossesLowStructure` read `blocked`), so a
+     vehicle stopped by a line of `j` tiles with no gap never cuts it. The fix is per domain: count `barrierWheel` tiles only when
+     the unit's domain is vehicle, or infantry would cut barriers they can walk over. Design section 2.1 expects the breach scan to
+     find the barrier, so this is owed before a map places one (S5 at the latest).
+  2. `resist` is not read where a weapon is judged able to hurt a structure (`STRUCT_DAMAGE[w.cls] === 0` in the breach fire loop
+     and the two target filters): a barrier with `resist: { small_arms: 0 }` and a unit with only small arms stuck at it fires
+     zero-damage rounds for ever. Test the product of the table and the type's `resist`.
+  3. A first wheeled barrier staked mid-mission makes a snapshot unrestorable on a target set up fresh ("boulders differ"): the
+     restore path must perform the split itself (S3).
+  4. `exitTile` takes the first tile with `blocked === 0`, so a camp ringed by wheeled barriers can place a vehicle on a tile
+     vehicles cannot enter. Boulders already do this.
+  `restoreSim` refuses a `barrierWheel` value above 1 and a set tile with `barrierLive` false (the `civFire` precedent). The JSON
+  schema cannot state `per_tile`-required, no-gate and `low_profile`-when-wheeled: only `structureTypeFromJson` refuses them, at
+  registration.
 - **Not in S1:** the per-map structure count (Q9, refuse over 200), the foot cost, wire/berm/rubble, `buildable` and the
   line drag, the `demolish` relabel, `blade_s`.
