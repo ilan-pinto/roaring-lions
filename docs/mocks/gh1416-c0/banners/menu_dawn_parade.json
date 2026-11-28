@@ -1,0 +1,78 @@
+{
+  "id": "menu_dawn_parade",
+  "map": "beit_sahwan_outskirts",
+  "camera": {
+    "at": [
+      28,
+      22
+    ],
+    "zoom_at_1080p": 1.5
+  },
+  "units": [
+    {
+      "unit": "mbt_lavi",
+      "at": [
+        23,
+        21
+      ],
+      "facing_deg": 90
+    },
+    {
+      "unit": "mbt_lavi",
+      "at": [
+        26,
+        21
+      ],
+      "facing_deg": 90
+    },
+    {
+      "unit": "apc_eitan",
+      "at": [
+        29,
+        21
+      ],
+      "facing_deg": 90
+    },
+    {
+      "unit": "apc_eitan",
+      "at": [
+        32,
+        21
+      ],
+      "facing_deg": 90
+    },
+    {
+      "unit": "inf_squad",
+      "at": [
+        24,
+        22
+      ],
+      "facing_deg": 90
+    },
+    {
+      "unit": "inf_squad",
+      "at": [
+        27,
+        22
+      ],
+      "facing_deg": 90
+    },
+    {
+      "unit": "inf_squad",
+      "at": [
+        30,
+        22
+      ],
+      "facing_deg": 90
+    },
+    {
+      "unit": "inf_squad",
+      "at": [
+        33,
+        22
+      ],
+      "facing_deg": 90
+    }
+  ],
+  "plate": "ui/menu_host_plate_dawn_parade.jpg"
+}

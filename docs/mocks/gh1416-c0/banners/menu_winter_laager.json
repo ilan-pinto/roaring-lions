@@ -1,0 +1,78 @@
+{
+  "id": "menu_winter_laager",
+  "map": "ein_qasab",
+  "camera": {
+    "at": [
+      33,
+      23
+    ],
+    "zoom_at_1080p": 1.6
+  },
+  "units": [
+    {
+      "unit": "mbt_lavi",
+      "at": [
+        31,
+        20
+      ],
+      "facing_deg": 0
+    },
+    {
+      "unit": "mbt_lavi",
+      "at": [
+        35,
+        20
+      ],
+      "facing_deg": 0
+    },
+    {
+      "unit": "mbt_lavi",
+      "at": [
+        31,
+        26
+      ],
+      "facing_deg": 180
+    },
+    {
+      "unit": "mbt_lavi",
+      "at": [
+        35,
+        26
+      ],
+      "facing_deg": 180
+    },
+    {
+      "unit": "apc_eitan",
+      "at": [
+        30,
+        23
+      ],
+      "facing_deg": 270
+    },
+    {
+      "unit": "apc_eitan",
+      "at": [
+        37,
+        23
+      ],
+      "facing_deg": 90
+    },
+    {
+      "unit": "inf_squad",
+      "at": [
+        33,
+        23
+      ],
+      "facing_deg": 0
+    },
+    {
+      "unit": "inf_squad",
+      "at": [
+        33,
+        24
+      ],
+      "facing_deg": 0
+    }
+  ],
+  "plate": "ui/menu_host_plate_winter_laager.jpg"
+}
