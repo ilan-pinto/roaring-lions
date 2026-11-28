@@ -1104,3 +1104,56 @@ crowd and a `reinforce` trigger, and `setCivFire` refuses anything not a living 
 - Hash: `civFire` folds behind `civFireLive` (marker 'CF'). `CIV_FIRE_WORLD_PIN` is the one replay that sees it
   (`civ-fire-world.test-helper.ts`, also the census world `fires on civilians (600)`). Two snapshot rows
   appended; `restoreSim` refuses a flag outside 0..1 and a set flag with the fold off. Epoch 3.
+
+## Barriers (GH-66 S1, 28 Nov 2026)
+
+The design is `docs/design/barriers.md` (PR 1860) and the lead's ruling of 28 Nov on GH-66 (every recommendation accepted).
+S1 is the sim groundwork: the `barrier` block, the vehicle-only column, the Jersey barrier as a structure. Nothing else of
+GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5).
+
+- **The block.** `barrier: { blocks: "all" | "wheeled", resist: { <weapon class>: 0..2 } }` on a structure type
+  (`structure.schema.json`, parsed by `barrierFromJson` in `structures.ts`). Refused by name: a barrier that is not `per_tile`
+  or is a gate, a `wheeled` barrier that is not `low_profile`, a `resist` class that is not a weapon class, a multiplier
+  outside 0..2. `WEAPON_CLASS_NAMES` (structures.ts) is the sim's `WEAPON_CLASS` in index order; a test pins the two together.
+- **`barrierWheel`** (a `Uint8Array`, one per tile) is set while a live `blocks: "wheeled"` structure stands and cleared by
+  `destroyStructure` and `removeStructure`. It is NEVER written into `blocked`, so the foot mask and every foot field stay
+  untouched, and the vehicle mask is `blocked | boulder | barrierWheel` (`syncVehicleTile`). It is state, not authored
+  terrain like `boulder`: a collapse flips it.
+- **Hash.** Folded behind `barrierLive` (marker `0x42520066`, 'BR'), set by the first wheeled `addStructure`. No world that
+  raises none folds a word, so no golden, versus, net or economy pin moves. Two snapshot rows appended (`barrierWheel`,
+  `barrierLive`), so the snapshot witness's byte pin moved (the schema digest covers every row; 303144036 to 3851689548, read
+  off a run with the rows cut) and `snapshot.test.ts`'s last-column walk lands on `barrierWheel` now. The golden HASHES in
+  `determinism.test.ts` are unchanged.
+- **The vehicle-domain switch.** `hasBoulders` now means "the vehicle mask is its own array". `splitVehicleMask` (the first
+  boulder, or the first wheeled barrier) does the work once. Mid-mission it also moves every living vehicle that follows a
+  field onto the vehicle field of the same goal, in ascending entity id, BEFORE the tiles are written, so the exact incremental
+  repair that follows brings that field to the new mask. A vehicle left on the foot field it set off on drives straight at the
+  wall instead of routing round it (the test leaves one gap to see it). The snapshot header carries `hasBoulders` and a target
+  built to another answer refuses: **a first wheeled barrier staked mid-mission (S3) makes the source 1 and a rebuilt target 0,
+  so S3 must settle how a rejoin sets the target up**. Authored barriers (S1) are raised in set-up, on both sides.
+- **Readers of "a structure tile".** Several read `blocked[t] !== 0` before `structureOfTile`. `losRay` (a sight line across a
+  wheeled tile costs the same concealment step a fence does, and never occludes) and `parapetCover` (directional cover) now
+  also read `barrierWheel` behind `barrierLive`. Deliberately NOT changed: `selectBreachTarget` and `rayCrossesLowStructure`
+  (the AI breach scan: foot crosses a wheeled barrier, so nothing on foot needs to breach it, and an AI vehicle does not
+  cut one yet), `footprintSeals` (foot mask only), and the called-strike splash (no weapon class to scale).
+- **`resist`** multiplies at one place, the projectile hit on a structure (`resolveProjectile`), after `STRUCT_DAMAGE`. Null
+  for a type that names none, so the line a shipped type runs is the line it ran. A class at 0 still LETS a unit pick the
+  structure as a target (the two `STRUCT_DAMAGE[w.cls] === 0` filters read the table, not the type): wasted fire, not a bug,
+  and left for the slice that gives a barrier something to be shot at.
+- **The Jersey barrier is STAGED, not in the catalogue.** Its type (`jersey_barrier`, symbol `j`: `blocks: wheeled`, 300 hp a
+  tile, `low_profile`, `standing_cover` 2, `resist` small_arms 0 and hmg 0.2) is `docs/design/barriers-staged/jersey_barrier.json`,
+  held by `tools/src/barrier_staged.test.ts`. A structure type needs, in the same commit, its `buildings/` GLB and wreck (the
+  lead approved a wreck of at most 200 triangles; the prop GLB, `props/jersey_barrier.glb`, 101 triangles, is the only art
+  now) with their `.blend` source, a `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English name:
+  `mesh_roster`, `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them (found
+  by adding it). Blender is not on every machine; it moves into `data/structures.json` with its art (the pattern of
+  `docs/campaign/special_units/`). Until then NO shipped type is wheeled, so the sim path is exercised by tests that author their
+  own type. `parseMap`'s legend (`structureLegend`) already reads a wheeled symbol as unblocked, because `applyTerrain` only ever
+  sets `blocked` true and never takes it back: a blocked legend would be a foot wall that outlives the collapse. The versus-modes
+  validator's `FOOT_OPEN` reads wheeled symbols from the catalogue for the same reason (`wheeledBarrierSymbols`).
+- **Epoch 4.** The two rows moved the snapshot schema digest, so `SIM_EPOCH` is 4 (the rule in `sim-epoch.ts`, as E1 and E6):
+  every mission save made before this build is refused as `older_version`, a mission saved or paused earlier restarts. The
+  two shipped fixtures in `tools/src/fixtures/old-mission-saves/` were re-made at this build and read byte for byte the same
+  `hashAtSave` and `after` hashes as the epoch-3 pair: the evidence that no shipped mission's play moved.
+- **Not in S1:** the per-map structure count (Q9, refuse over 200), the foot cost, wire/berm/rubble, `buildable` and the
+  line drag, the `demolish` relabel, `blade_s`.

@@ -1,0 +1,306 @@
+// GH-66 S1 (barriers as a structure variant, docs/design/barriers.md sections 1.1, 2.1, 2.3 and 4).
+//
+// A barrier is a `per_tile` structure carrying a `barrier` block. `blocks: "wheeled"` writes the new hashed `barrierWheel`
+// column instead of `blocked`, so foot crosses and wheels and tracks do not; `resist` multiplies a weapon class's damage
+// ON TOP of STRUCT_DAMAGE. Every oracle here is a literal (a tile index, a position, a damage ratio), none read back from
+// the code under test. Each rule has a one-line mutation that turns one of these red; they are in the commit message.
+import { describe, expect, it } from 'vitest';
+import { fx } from './fixed';
+import { Sim, TICKS_PER_SECOND, type SimEvent, type UnitTypeJson } from './sim';
+import { internals, encodeSim, restoreSim } from './snapshot';
+import { structureTypeFromJson, WEAPON_CLASS_NAMES, type StructureTypeJson } from './structures';
+import { WEAPON_CLASS } from './sim';
+
+/** A Jersey barrier as the catalogue has it: wheeled, low, per tile, shrugging small arms off. */
+const JERSEY: StructureTypeJson = {
+  id: 'jersey',
+  hp_per_tile: 300,
+  rubble_cover: 1,
+  per_tile: true,
+  low_profile: true,
+  standing_cover: 2,
+  barrier: { blocks: 'wheeled', resist: { small_arms: 0, hmg: 0.2 } },
+};
+/** The same shape with `blocks: "all"`: what a fence is, plus a resist. */
+const FENCE_R = (resist?: Record<string, number>): StructureTypeJson => ({
+  id: 'fence_r',
+  hp_per_tile: 200,
+  rubble_cover: 1,
+  per_tile: true,
+  low_profile: true,
+  standing_cover: 1,
+  barrier: { blocks: 'all', ...(resist === undefined ? {} : { resist }) },
+});
+
+const FOOT: UnitTypeJson = {
+  id: 'b_foot',
+  role: 'infantry',
+  hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } },
+  mobility: { speed_tiles_s: 1.6 },
+  sensors: { optics: 1, sight_tiles: 10, signature: 0.6 },
+  weapons: [],
+};
+const TRUCK: UnitTypeJson = {
+  id: 'b_truck',
+  role: 'apc',
+  hull: { hp: 800, armor: { front: 30, side: 30, rear: 30 } },
+  mobility: { speed_tiles_s: 1.6, wheeled: true },
+  sensors: { optics: 1, sight_tiles: 10, signature: 0.8 },
+  weapons: [],
+};
+const RPG: UnitTypeJson = {
+  id: 'b_rpg',
+  role: 'infantry',
+  hull: { hp: 300, armor: { front: 10, side: 10, rear: 10 } },
+  mobility: { speed_tiles_s: 1.4 },
+  sensors: { optics: 1, sight_tiles: 10, signature: 0.7 },
+  weapons: [
+    { id: 'rpg7', type: 'rpg', range_tiles: 5, effective_range_tiles: 4, accuracy: 0.5, penetration: 500, damage: 300, suppression: 40, rof_per_min: 4, can_target: ['ground', 'structure'] },
+  ],
+};
+
+const W = 32;
+const H = 16;
+
+function run(sim: Sim, ticks: number): SimEvent[] {
+  const out: SimEvent[] = [];
+  for (let i = 0; i < ticks; i++) out.push(...sim.tick());
+  return out;
+}
+
+/** A line of one-tile barriers right across the map at x = 16: no way round it. */
+function sealedWith(spec: StructureTypeJson): { sim: Sim; walls: number[]; type: number } {
+  const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+  const type = sim.addStructureType(spec);
+  const walls: number[] = [];
+  for (let y = 0; y < H; y++) walls.push(sim.addStructure(type, [y * W + 16]));
+  return { sim, walls, type };
+}
+
+describe('a wheeled barrier: foot crosses, wheels do not', () => {
+  it('writes the vehicle column and never the foot mask', () => {
+    const { sim } = sealedWith(JERSEY);
+    const t = 8 * W + 16;
+    expect(sim.blocked[t]).toBe(0);
+    expect(sim.blockedVehicle[t]).toBe(1);
+    expect(sim.blockedVehicle[8 * W + 15]).toBe(0);
+    expect(sim.blockedVehicle).not.toBe(sim.blocked); // its own array from the first wheeled tile
+  });
+
+  it('a rifleman walks through the line and a truck is stopped by it', () => {
+    const { sim } = sealedWith(JERSEY);
+    const foot = sim.addUnitType(FOOT);
+    const truck = sim.addUnitType(TRUCK);
+    const f = sim.spawn(foot, 0, fx.from(13.5), fx.from(8.5));
+    const v = sim.spawn(truck, 0, fx.from(13.5), fx.from(4.5));
+    sim.queueCommand({ kind: 'move', ids: [f], x: fx.from(28.5), y: fx.from(8.5) });
+    sim.queueCommand({ kind: 'move', ids: [v], x: fx.from(28.5), y: fx.from(4.5) });
+    run(sim, 30 * TICKS_PER_SECOND);
+    expect(fx.toNumber(sim.state.posX[f])).toBeGreaterThan(27);
+    expect(fx.toNumber(sim.state.posX[v])).toBeLessThan(16.5);
+  });
+
+  it('a barrier that blocks "all" is the wall it always was: foot is stopped too', () => {
+    const { sim } = sealedWith(FENCE_R());
+    const foot = sim.addUnitType(FOOT);
+    const f = sim.spawn(foot, 0, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'move', ids: [f], x: fx.from(28.5), y: fx.from(8.5) });
+    run(sim, 30 * TICKS_PER_SECOND);
+    expect(fx.toNumber(sim.state.posX[f])).toBeLessThan(16.5);
+    expect(sim.blockedVehicle).toBe(sim.blocked); // no vehicle wall: the masks are still one array
+  });
+
+  it('its collapse clears only its own column, and a truck then drives through the gap', () => {
+    const { sim, walls } = sealedWith(JERSEY);
+    const truck = sim.addUnitType(TRUCK);
+    const v = sim.spawn(truck, 0, fx.from(13.5), fx.from(8.5));
+    sim.debugDestroyStructure(walls[8]);
+    expect(sim.blocked[8 * W + 16]).toBe(0);
+    expect(sim.blockedVehicle[8 * W + 16]).toBe(0);
+    expect(sim.blockedVehicle[7 * W + 16]).toBe(1); // its neighbours still stand
+    sim.queueCommand({ kind: 'move', ids: [v], x: fx.from(28.5), y: fx.from(8.5) });
+    run(sim, 30 * TICKS_PER_SECOND);
+    expect(fx.toNumber(sim.state.posX[v])).toBeGreaterThan(27);
+  });
+
+  it('a cancelled stake (removeStructure) takes the column away too, and leaves the foot mask alone', () => {
+    const { sim, walls } = sealedWith(JERSEY);
+    sim.removeStructure(walls[3]);
+    expect(sim.blockedVehicle[3 * W + 16]).toBe(0);
+    expect(sim.blocked[3 * W + 16]).toBe(0);
+    expect(sim.blockedVehicle[2 * W + 16]).toBe(1);
+    expect(sim.structureAt(16, 3)).toBe(-1);
+  });
+
+  it('a boulder under the tile keeps the vehicle mask closed after the barrier falls', () => {
+    const { sim, walls } = sealedWith(JERSEY);
+    sim.setBoulder(16, 8, true);
+    sim.debugDestroyStructure(walls[8]);
+    expect(sim.blockedVehicle[8 * W + 16]).toBe(1);
+  });
+});
+
+describe('the first wheeled barrier staked mid-mission moves a following vehicle onto a vehicle field', () => {
+  it('a truck already on its way across an open map finds the one gap in a line raised after it set off', () => {
+    const sim = new Sim({ seed: 12, width: W, height: H, capacity: 32 });
+    const type = sim.addStructureType(JERSEY);
+    const truck = sim.addUnitType(TRUCK);
+    const v = sim.spawn(truck, 0, fx.from(2.5), fx.from(2.5));
+    sim.queueCommand({ kind: 'move', ids: [v], x: fx.from(28.5), y: fx.from(2.5) });
+    run(sim, 10); // set off on a FOOT field: there are no boulders, so the vehicle domain collapses onto foot
+    expect(sim.blockedVehicle).toBe(sim.blocked);
+    for (let y = 0; y < H - 1; y++) sim.addStructure(type, [y * W + 16]); // every row but the last: one gap, 13 tiles away
+    expect(sim.blockedVehicle).not.toBe(sim.blocked);
+    run(sim, 60 * TICKS_PER_SECOND);
+    // on the foot field it left on, the line is open and it drives straight at the wall and stops there; on a vehicle field
+    // it routes down to the gap and through it
+    expect(fx.toNumber(sim.state.posX[v])).toBeGreaterThan(27);
+  });
+});
+
+describe('resist multiplies on top of STRUCT_DAMAGE', () => {
+  /** The first `structureHit` an RPG gunner's breach draws against a one-tile-thick line of `spec`. */
+  function firstHit(spec: StructureTypeJson): number {
+    const { sim } = sealedWith(spec);
+    const rpg = sim.addUnitType(RPG);
+    const u = sim.spawn(rpg, 1, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(8.5) });
+    for (let i = 0; i < 90 * TICKS_PER_SECOND; i++) {
+      for (const e of sim.tick()) if (e.kind === 'structureHit') return e.damage;
+    }
+    return -1;
+  }
+
+  it('a type with no resist takes the damage the table gives', () => {
+    expect(firstHit(FENCE_R())).toBe(Math.floor((300 * 65536 * 45875) / 65536)); // 300 x rpg 0.7, in Q16.16
+  });
+
+  it('rpg 0.5 takes half of it, to the unit of account, and rpg 0 takes none at all', () => {
+    const base = firstHit(FENCE_R());
+    expect(firstHit(FENCE_R({ rpg: 0.5 }))).toBe(Math.floor(base / 2));
+    expect(firstHit(FENCE_R({ rpg: 0 }))).toBe(-1); // never a structureHit: nothing to break
+  });
+
+  it('a class the type does not name is unchanged (he resist leaves an rpg round alone)', () => {
+    expect(firstHit(FENCE_R({ he: 0 }))).toBe(firstHit(FENCE_R()));
+  });
+});
+
+describe('what a wheeled barrier does to sight and cover (it is low, and never occludes)', () => {
+  function rays(spec: StructureTypeJson): { across: number; open: number; cover: number } {
+    const sim = new Sim({ seed: 13, width: W, height: H, capacity: 8 });
+    const type = sim.addStructureType(spec);
+    sim.addStructure(type, [8 * W + 16]);
+    const self = internals(sim) as unknown as {
+      losRay(x0: number, y0: number, x1: number, y1: number): number;
+      parapetCover(tx: number, ty: number, px: number, py: number): number;
+    };
+    // a shooter at x = 20, a target at x = 12, the barrier tile between them on row 8; and the same two on the open row 4
+    return {
+      across: self.losRay.call(sim, 20, 8, 12, 8),
+      open: self.losRay.call(sim, 20, 4, 12, 4),
+      // a target in the tile beside the barrier, the shooter on the far side of it
+      cover: self.parapetCover.call(sim, fx.from(15.5), fx.from(8.5), fx.from(20.5), fx.from(8.5)),
+    };
+  }
+
+  it('a sight line across the tile is clear but costs the concealment step a fence costs, and it gives directional cover', () => {
+    const j = rays(JERSEY);
+    const f = rays(FENCE_R());
+    expect(j.open).toBe(0);
+    expect(j.across).toBe(1);
+    expect(j.across).toBe(f.across); // the same step a fence's tile costs
+    expect(j.cover).toBe(2); // standing_cover 2
+    expect(f.cover).toBe(1);
+  });
+});
+
+describe('the deferred fold: nothing moves for a world with no wheeled barrier', () => {
+  function plain(withType: boolean): Sim {
+    const sim = new Sim({ seed: 14, width: W, height: H, capacity: 8 });
+    if (withType) sim.addStructureType(JERSEY); // registered, never raised: every world registers the whole catalogue
+    const t = sim.addStructureType(FENCE_R());
+    sim.addStructure(t, [3 * W + 3]);
+    run(sim, 20);
+    return sim;
+  }
+
+  it('registering a wheeled type without raising one moves no hash', () => {
+    expect(plain(true).hash()).toBe(plain(false).hash());
+  });
+
+  it('forcing the gate on is what moves a world that has none (the gate is what keeps it still)', () => {
+    const a = plain(false);
+    const b = plain(false);
+    (internals(b) as { barrierLive: boolean }).barrierLive = true;
+    expect(b.hash()).not.toBe(a.hash());
+  });
+
+  it('once a wheeled barrier stands, its column is in the hash: one tile flipped, a different digest', () => {
+    const { sim: a } = sealedWith(JERSEY);
+    const { sim: b } = sealedWith(JERSEY);
+    expect(a.hash()).toBe(b.hash());
+    (internals(b).barrierWheel as Uint8Array)[1 * W + 1] = 1; // a tile nothing else would tell the two worlds apart by
+    expect(b.hash()).not.toBe(a.hash());
+  });
+
+  it('a stake-and-collapse replay diverges from one that did not collapse, on the barrier alone', () => {
+    const { sim: a, walls } = sealedWith(JERSEY);
+    const { sim: b } = sealedWith(JERSEY);
+    a.debugDestroyStructure(walls[5]);
+    (internals(b).stAlive as Uint8Array)[walls[5]] = 0; // the rows that fold anyway now agree...
+    (internals(b).stHp as Int32Array)[walls[5]] = 0;
+    (internals(b).structureOfTile as Int32Array)[5 * W + 16] = (internals(a).structureOfTile as Int32Array)[5 * W + 16];
+    // ...so what is left to tell them apart is the column, which `a` cleared and `b` did not
+    expect((internals(a).barrierWheel as Uint8Array)[5 * W + 16]).toBe(0);
+    expect((internals(b).barrierWheel as Uint8Array)[5 * W + 16]).toBe(1);
+    expect(a.hash()).not.toBe(b.hash());
+  });
+});
+
+describe('a snapshot carries the column and the gate', () => {
+  it('a world with a collapsed barrier restores into a fresh identical set-up with the same hash and the same column', () => {
+    const { sim: a, walls } = sealedWith(JERSEY);
+    const foot = a.addUnitType(FOOT);
+    a.spawn(foot, 0, fx.from(5.5), fx.from(5.5));
+    a.debugDestroyStructure(walls[4]);
+    run(a, 40);
+    const bytes = encodeSim(a);
+    const { sim: b } = sealedWith(JERSEY);
+    b.addUnitType(FOOT);
+    restoreSim(b, bytes);
+    expect(b.hash()).toBe(a.hash());
+    expect(Array.from(internals(b).barrierWheel as Uint8Array)).toEqual(Array.from(internals(a).barrierWheel as Uint8Array));
+    expect((internals(b).barrierWheel as Uint8Array)[4 * W + 16]).toBe(0);
+    expect((internals(b).barrierWheel as Uint8Array)[5 * W + 16]).toBe(1);
+    expect((internals(b) as { barrierLive: boolean }).barrierLive).toBe(true);
+  });
+});
+
+describe('the barrier block is refused where it makes no sense, by name', () => {
+  const bad = (patch: Partial<StructureTypeJson>): (() => unknown) => () => structureTypeFromJson({ ...JERSEY, ...patch }, TICKS_PER_SECOND);
+
+  it('needs per_tile, refuses a gate, and refuses a wheeled barrier that is not low', () => {
+    expect(bad({ per_tile: false })).toThrow(/must be per_tile/);
+    expect(bad({ gate: { open_radius_tiles: 2 } })).toThrow(/a gate is not a barrier/);
+    expect(bad({ low_profile: false })).toThrow(/wheeled barrier must be low_profile/);
+  });
+
+  it('refuses a blocks value other than all or wheeled, a class that is not a weapon class, and a multiplier outside 0..2', () => {
+    expect(bad({ barrier: { blocks: 'foot' } })).toThrow(/expected "all" or "wheeled"/);
+    expect(bad({ barrier: { blocks: 'wheeled', resist: { cannon: 0.5 } } })).toThrow(/"cannon", which is not a weapon class/);
+    expect(bad({ barrier: { blocks: 'wheeled', resist: { he: 2.5 } } })).toThrow(/expected 0\.\.2/);
+    expect(bad({ barrier: { blocks: 'wheeled', resist: { he: -0.1 } } })).toThrow(/expected 0\.\.2/);
+  });
+
+  it('a type with no barrier block parses as it always did', () => {
+    const t = structureTypeFromJson({ id: 'plain', hp_per_tile: 100 }, TICKS_PER_SECOND);
+    expect(t.barrierWheeled).toBe(false);
+    expect(t.resist).toBeNull();
+  });
+
+  it('WEAPON_CLASS_NAMES is the sim\'s own WEAPON_CLASS, in index order', () => {
+    const byIndex = Object.entries(WEAPON_CLASS).sort((x, y) => x[1] - y[1]).map(([name]) => name);
+    expect([...WEAPON_CLASS_NAMES]).toEqual(byIndex);
+  });
+});
