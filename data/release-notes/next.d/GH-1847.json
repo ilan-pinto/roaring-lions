@@ -1,5 +1,7 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["The Spike AT Team's elbows bend the right way: the spotter's arms no longer kink backward, and the gunner's support arm bends naturally on the launcher."]
+  "fixes": [
+    "The Spike AT Team's gunner fires from his right shoulder with the sight at his eye, and carries the Spike there; both men's elbows bend the right way."
+  ]
 }

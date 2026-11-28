@@ -47,12 +47,12 @@ import { carry, type Pose, type RestVertex, type Rig } from './rig';
 import { turnOf } from './contact';
 import { describeHands, MAX_AXIS_ERROR_DEG, rlHands, weaponFrameOf, wristReading, type HandRig, type HandStation, type WristReading } from './hands';
 
-/** `spike` (spike-walk, 6 Oct): the at_team gunner's Spike. Unlike the
- *  other two tubes it is not re-seated by formula -- its command-launch unit
- *  sits at the REAR, in front of the eye, where the importer measured it
- *  (`import_meshy_kdf_team._shoulder_launcher`) -- so its aim is the rest
- *  seat carried with the head, its grips are the rest hands carried with the
- *  weapon, and the hold owns its carry too (`SPIKE_CARRY_REAR`). */
+/** `spike` (spike-walk, 6 Oct; GH-1847): the at_team gunner's Spike. Unlike the
+ *  other two tubes it is not re-seated by formula: the importer seats it ON the
+ *  right shoulder, its side-mounted CLU at the eye
+ *  (`import_meshy_kdf_team._shoulder_launcher`, `_seat_spike`), so its aim is
+ *  that seat carried with the torso, its grips are the rest hands carried with
+ *  the weapon, and the hold owns its shouldered carry too (`SPIKE_CARRY`). */
 export type WeaponKind = 'rifle' | 'rpg' | 'manpad' | 'spike';
 
 /** Where the hands close, as fractions of the weapon's length from the butt
@@ -95,34 +95,30 @@ export const CARRY_ELEVATION_DEG: Record<WeaponKind, number> = {
   spike: -15,
 };
 /**
- * The Spike's carry in \`idle\`/\`move\` (and the start of a kneel drop): at
- * the chest, in front, both hands on it, muzzle CARRY_ELEVATION_DEG.spike
- * down and SPIKE_CARRY_YAW_IN across the body -- carried, not aimed. Low and
- * in front because the command-launch unit is the REAR of this tube:
- * shouldered and pitched up like the RPG's carry, it would sit in his upper
- * back. Its rear end sits SPIKE_CARRY_REAR from the tube-side shoulder joint
- * (forward, up) and SPIKE_CARRY_IN inboard of the rest seat's own lateral.
+ * The Spike's carry in `idle`/`move` (and the start of a kneel drop), GH-1847 (the lead, 28 Nov: launched from the
+ * shoulder, not held in the hand): ON THE SHOULDER. The importer seats the tube on the right shoulder
+ * (`import_meshy_kdf_team.SPIKE_REAR_BEHIND`, `SPIKE_SIDE`), so the aim is that seat carried with the torso; the carry
+ * is the same seat turned muzzle-up by SPIKE_CARRY.pitch (and muzzle-out by SPIKE_CARRY.yaw) about the shoulder contact
+ * (SPIKE_CARRY.contact from the tube-side shoulder joint: forward, up), slid SPIKE_CARRY.slide along the tube, lifted
+ * SPIKE_CARRY.lift and moved SPIKE_CARRY.out away from the head, all carried with the torso. Both hands stay on the
+ * grips (carried with the weapon).
  *
- * Searched on the shipped figure (spike-walk, 6 Oct), against the two gates
- * that hold every launcher (launcher_clearance, launcher_arms): the first cut
- * (0.14 forward, level across, 20 down) put 145 Spike samples inside him and
- * 258 arm vertices (limit 148); 0.25 forward cleared the tube but not the
- * arms (236), and the support arm reaching across his chest to the handle is
- * what costs -- turning the muzzle 30 across and the tube 8 cm inboard brings
- * the handle to it: 0 samples inside, arms 146 (idle) / 135 (move), level
- * with the aim seat's own 150. Further forward, the hands leave the grips.
+ * The carry this replaces held the tube low in front of the chest (muzzle 15 down, 22 across), because the old seat had
+ * the whole tube ahead of the face: pitched up there, its rear unit went into his upper back.
  *
- * GH-1847 re-searched it: the rebuilt figure's arms are straight at rest (each forearm turned onto its upper arm at
- * the measured elbow), so the forearms are longer and no longer angled off the chest by the A-pose's baked bend, and
- * at the old carry (0.34 forward, 30 across) mid-forearm went into the plate carrier: idle 166 arm vertices inside
- * (forearm L 15, R 18, at 0.06-0.14 m from the elbow), over the 148 ceiling. A 27-point grid (forward 0.34/0.37/0.40,
- * inboard 0.04/0.08/0.12, across 22/30/38) and a 27-point one round the winner (+-0.01, +-0.01, +-2): 0.37 forward
- * and 22 across, inboard unchanged, reads idle 144 / move 127 / fire 99 / moveFire 77, no tube sample inside, grip
- * gaps 0; its neighbours read idle 143-158 (the count is noisy by about 5, and no point had a wide margin).
+ * Searched on the rebuilt figure against launcher_clearance (tube samples inside the gunner) and launcher_arms (arm
+ * vertices inside him, ceilings 148 / 150 / 148 / 148). On the left shoulder (the lead's mock): carried with the
+ * shoulder joint alone, the walk's lean put the CLU and handle into his chest (move 29-176); carried with the torso,
+ * pitch -8..8 read 0 and 14 / 20 read 6-8 / 16-26 (the CLU, 4 cm ahead of his face, swings back into it as the muzzle
+ * rises), so 8 is the steepest clean carry. On the right shoulder (this figure's right side is not its left mirrored;
+ * read with the aim then carried with the torso, which the kneel transitions blend to):
+ * out 0 read idle / move 2 / 4 and kneelIn / kneelOut 7, the tube's inner edge on the trapezius; out 0.01 read 0 / 0 and
+ * 2 / 2; out 0.02 reads 0 in every clip; 0.03 the same tube, the arms deeper (idle 145 / move 135). On the shipped
+ * build (the aim on the shoulder, the torso upright, the head on the CLU, the handle at HANDLE_REACH_USE 0.90) out 0.02
+ * reads 0 in every clip and the arms idle 133 / move 115 / fire 107 / moveFire 107; out 0 reads idle / move 2 / 4 and
+ * kneelIn / kneelOut 7.
  */
-export const SPIKE_CARRY_REAR: readonly [number, number] = [0.37, 0.06];
-export const SPIKE_CARRY_IN = 0.08;
-export const SPIKE_CARRY_YAW_IN = 22;
+export const SPIKE_CARRY = { pitch: 8, yaw: 0, contact: [-0.04, 0.21] as const, slide: 0, lift: 0, out: 0.02 };
 /** Torso: forward lean and blade (shooting shoulder back), degrees. */
 export const AIM_TORSO: Record<WeaponKind, { lean: number; blade: number }> = {
   rifle: { lean: 12, blade: 20 },
@@ -193,7 +189,7 @@ export interface HoldFigure {
   readonly eye: V3;
   readonly eyeJoint: Node;
   /** 'L' or 'R': the rig.py side of the arm on the trigger -- the
-   *  anatomical right, except a Spike, held on the left where it was seated. */
+   *  anatomical right; a Spike, on the forearm the importer seated it on (`spikeRight`). */
   readonly shootSide: 'L' | 'R';
   /** A Spike only: the rest hand points, which the importer solved onto its
    *  pistol grip and handle -- the grips, carried with the weapon. */
@@ -226,6 +222,9 @@ export interface HoldFigure {
    * shortest arcs left the gunner's support elbow bending 50-65 degrees out of its plane in every clip.
    */
   readonly hingeFront?: { readonly shoot: V3; readonly support: V3 };
+  /** A Spike only: seated on the anatomical RIGHT shoulder (GH-1847, the lead's ruling of 28 Nov), its tube on the
+   *  right forearm; before, on the left (`holdSide` -1). Read off the rig: the forearm that carries the weapon. */
+  readonly spikeRight?: boolean;
 }
 
 /** The importer's elbow hinges (`rl_elbow_hinge`, GH-1847): upper-arm joint name -> its bind-pose front. */
@@ -235,7 +234,7 @@ export function rlElbowHinge(rig: Rig): Readonly<Record<string, V3>> | undefined
 }
 
 /** +1 when the weapon is held on the anatomical right (+Z), -1 on the left. */
-export const holdSide = (h: HoldFigure): 1 | -1 => (h.kind === 'spike' ? -1 : 1);
+export const holdSide = (h: HoldFigure): 1 | -1 => (h.kind === 'spike' && !h.spikeRight ? -1 : 1);
 
 function pca(points: V3[]): { c: V3; axis: V3 } {
   const n = points.length;
@@ -271,9 +270,14 @@ export function handPoint(rig: Rig, verts: RestVertex[], forearm: Node): V3 {
 }
 
 export function describeHold(rig: Rig, verts: RestVertex[], prefix: string, kind: WeaponKind): HoldFigure {
-  const fromJoint = rig.node(`${prefix}_forearm_R`);
-  const w = verts.filter((v) => v.joint === fromJoint && v.role === 'weapon').map((v) => v.p);
-  if (w.length < 30) throw new Error(`motion: ${prefix} has ${w.length} weapon vertices on forearm_R`);
+  // A Spike rides whichever forearm the importer bound it to (GH-1847: `forearm_L`, the anatomical right, since the
+  // lead's ruling of 28 Nov); every other weapon rides `forearm_R`.
+  const weaponOn = (side: 'L' | 'R'): V3[] =>
+    verts.filter((v) => v.joint === rig.node(`${prefix}_forearm_${side}`) && v.role === 'weapon').map((v) => v.p);
+  const carrier: 'L' | 'R' = kind === 'spike' && weaponOn('L').length > weaponOn('R').length ? 'L' : 'R';
+  const fromJoint = rig.node(`${prefix}_forearm_${carrier}`);
+  const w = weaponOn(carrier);
+  if (w.length < 30) throw new Error(`motion: ${prefix} has ${w.length} weapon vertices on forearm_${carrier}`);
   const { c, axis: a0 } = pca(w);
   const axis = a0[0] < 0 ? scale(a0, -1) : a0;
   const proj = w.map((p) => dot(sub(p, c), axis));
@@ -283,9 +287,9 @@ export function describeHold(rig: Rig, verts: RestVertex[], prefix: string, kind
   const zL = rig.restWorld.get(rig.node(`${prefix}_upperarm_L`))!.t[2];
   const zR = rig.restWorld.get(rig.node(`${prefix}_upperarm_R`))!.t[2];
   const right = zL > zR ? 'L' : 'R';
-  // A Spike stays on the shoulder the importer seated it on: the tube rides
-  // `forearm_R` (the anatomical left), whose hand closes on its pistol grip.
-  const shootSide = kind === 'spike' ? (right === 'L' ? 'R' : 'L') : right;
+  // A Spike stays on the shoulder the importer seated it on: the tube rides its carrier forearm, whose hand closes on
+  // its pistol grip (the anatomical right since GH-1847; the left before).
+  const shootSide = kind === 'spike' ? carrier : right;
   const support = shootSide === 'L' ? 'R' : 'L';
   const head = rig.node(`${prefix}_head`);
   const face = verts.filter((v) => v.joint === head && v.role === 'face');
@@ -323,7 +327,7 @@ export function describeHold(rig: Rig, verts: RestVertex[], prefix: string, kind
     eye,
     eyeJoint: head,
     shootSide,
-    ...(kind === 'spike' ? { restGrips: { shoot: handShoot, support: handSupport } } : {}),
+    ...(kind === 'spike' ? { restGrips: { shoot: handShoot, support: handSupport }, spikeRight: carrier === right } : {}),
     ...(kind === 'spike' ? hingeFrontOf(rig, prefix, shootSide, support) : {}),
   };
 }
@@ -537,6 +541,17 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
     lostHeading = wrapPi(heading(rig.worldOf(spine, pose).r) - heading(up0));
     setWorldRot(rig, pose, spine, up0);
   }
+  if (h.kind === 'spike' && st.aim > 0) {
+    // GH-1847: a Spike gunner fires from an upright torso, walking (moveFire) or kneeling: the aim rides his shoulder,
+    // and the walk's forward lean carried the shoulder top 5 cm ahead of the shoulder joint, so the pistol grip drew the
+    // firing arm out straight. The clip's pitch and roll above the belt go, by `aim`; its heading (the walk's twist)
+    // stays.
+    const rootN = rig.node(`${p}_root`);
+    const up0 = qmul(qmul(rig.worldOf(rootN, pose).r, qconj(rig.restWorld.get(rootN)!.r)), rig.restWorld.get(spine)!.r);
+    const cur = rig.worldOf(spine, pose).r;
+    const d = qmul(cur, qconj(up0));
+    setWorldRot(rig, pose, spine, qslerp(cur, qmul(qnorm([0, d[1], 0, d[3]]), up0), st.aim));
+  }
   // Lean: the head toward +X is a rotation about -Z. Blade: the shooting
   // (+Z) shoulder back is a rotation about +Y by a negative angle.
   rotateWorld(rig, pose, spine, qmul(qaxis([0, 0, 1], -deg(lean)), qaxis([0, 1, 0], -side * deg(blade))));
@@ -546,6 +561,19 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
   if (lostHeading !== 0) rotateWorld(rig, pose, rig.node(`${p}_neck`), qaxis([0, 1, 0], lostHeading));
 
   const W = (n: Node) => rig.worldOf(n, pose);
+  if (h.kind === 'spike' && st.aim > 0) {
+    // GH-1847: a Spike gunner's head stays on his sight. The aim rides the shoulder (below), so the neck and head give
+    // back the torso's pitch and roll, keeping only the clip's heading: the eye then sits at the CLU as it does at rest,
+    // however the walk or the kneel leans him. Blended by `aim`.
+    for (const part of ['neck', 'head'] as const) {
+      const n = rig.node(`${p}_${part}`);
+      const cur = W(n).r;
+      const rest = rig.restWorld.get(n)!.r;
+      const d = qmul(cur, qconj(rest));
+      const heading = qnorm([0, d[1], 0, d[3]]);
+      setWorldRot(rig, pose, n, qslerp(cur, qmul(heading, rest), st.aim));
+    }
+  }
   const shoulder = W(rig.node(`${p}_upperarm_${h.shootSide}`)).t;
   const eye0 = carry(rig, W, h.eyeJoint, h.eye);
 
@@ -554,10 +582,28 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
     if (h.kind === 'spike') {
       // Aimed: the rest seat, carried with the eye -- the CLU in front of it,
       // the bore beside the cheek, level. Carried: low in front, muzzle down.
-      if (aim) return { butt: add(eye0, sub(h.butt, h.eye)), dir: h.axis };
-      const outboard = h.butt[2] - h.eye[2] - side * SPIKE_CARRY_IN;
-      const dir = weaponDir(CARRY_ELEVATION_DEG.spike, SPIKE_CARRY_YAW_IN, side);
-      return { butt: [shoulder[0] + SPIKE_CARRY_REAR[0], shoulder[1] + SPIKE_CARRY_REAR[1], eye0[2] + outboard], dir };
+      // Aimed: the importer's seat, level, riding the shoulder (the contact point follows the torso; the tube does not
+      // tip with it); the torso is upright and the head brought to the CLU above. GH-1847: carried with the torso,
+      // the tube tipped down by the torso's lean (fire -9..-6.5, moveFire -19..-16, kneel -13..-9 deg on the census);
+      // carried with the eye, the head's lean drew the grip out of the firing hand's reach (moveFire and kneel 3.3 cm
+      // short, the arm locked straight) and its bob dropped the tube into the shoulder top.
+      if (aim) {
+        const moved = compose(W(spine), invert(rig.restWorld.get(spine)!));
+        const sh0 = rig.restWorld.get(rig.node(`${p}_upperarm_${h.shootSide}`))!.t;
+        const contact0: V3 = [sh0[0] + SPIKE_CARRY.contact[0], sh0[1] + SPIKE_CARRY.contact[1], h.butt[2]];
+        const at = add(h.butt, sub(apply(moved, contact0), contact0));
+        return { butt: at, dir: h.axis };
+      }
+      // Carried: the rest seat turned muzzle-up about the shoulder contact, which follows the shoulder joint.
+      const sh0 = rig.restWorld.get(rig.node(`${p}_upperarm_${h.shootSide}`))!.t;
+      const pivot0: V3 = [sh0[0] + SPIKE_CARRY.contact[0], sh0[1] + SPIKE_CARRY.contact[1], h.butt[2]];
+      const rc = qmul(qaxis([0, 1, 0], deg(-side * SPIKE_CARRY.yaw)), qaxis([0, 0, 1], deg(SPIKE_CARRY.pitch)));
+      const turned = add(pivot0, qrot(rc, sub(h.butt, pivot0)));
+      const at0 = add(add(turned, scale(qrot(rc, h.axis), SPIKE_CARRY.slide)), [0, SPIKE_CARRY.lift, side * SPIKE_CARRY.out]);
+      // ... and carried with the torso, as a tube lying on the shoulder is: the clip's lean and sway turn it too.
+      const moved = compose(W(spine), invert(rig.restWorld.get(spine)!));
+      const r = qmul(moved.r, rc);
+      return { butt: apply(moved, at0), dir: qrot(r, h.axis), r };
     }
     if (h.kind === 'rifle') {
       if (aim) {

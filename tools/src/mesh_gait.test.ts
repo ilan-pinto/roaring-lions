@@ -1786,11 +1786,18 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
  * beside the cheek, kept exactly: the bore is level, but the cloud carries
  * the command-launch unit, pistol grip and handle, which tilt its principal
  * axis to -2.51 (fire, moveFire and kneel alike, to 0.0002). Carried, the
- * hold turns that axis onto CARRY_ELEVATION_DEG.spike: -15.00 on every sample
- * of idle and move.
+ * hold turned that axis onto CARRY_ELEVATION_DEG.spike: -15.00 on every sample
+ * of idle and move. GH-1847 (the lead, 28 Nov): the Spike lies on the right
+ * shoulder and the carry is that seat turned 8 deg muzzle-up about the shoulder
+ * top, carried with the torso (hold.ts `SPIKE_CARRY`), so it rides the idle's
+ * own sway: the cloud reads 2.98 there (8 up, less the cloud's own tilt and the
+ * idle's lean). Aimed, the bore is still level, riding the shoulder; the cloud
+ * now carries the side CLU and the grip and handle of the right shoulder, which
+ * tilt it to -4.99 (fire, moveFire and kneel alike). Carried with the torso, the
+ * aim had read -9..-6.5 / -19..-16 / -13..-9: this pin is what caught it.
  */
-const AIM_SPIKE_DEG = -2.51;
-const SPIKE_CARRY_DEG = -15;
+const AIM_SPIKE_DEG = -4.99;
+const SPIKE_CARRY_DEG = 2.98;
 
 /**
  * GH-826 step 2: the Rifle Squad's carbine is the reshaped `kdf_carbine` part (raked pistol grip, guard, magazine), and
@@ -2070,9 +2077,9 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   // the motion pass only aims them. Read 2026-10-05: 37.91 and 78.54.
   'rpg_team.glb rpg_fire_weapon': 37.91,
   'manpad_team.glb mpd_fire_weapon': 78.54,
-  // spike-walk (6 Oct): the Spike's `idle` is the hold's chest carry, 15 deg
-  // muzzle-down (hold.ts's CARRY_ELEVATION_DEG.spike). Before, -0.8 on the
-  // forearm: the gunner knelt with it shouldered in every clip, idle included.
+  // spike-walk (6 Oct): the Spike's `idle` was the hold's chest carry, 15 deg
+  // muzzle-down; since GH-1847 it is shouldered, 8 deg up (SPIKE_CARRY_DEG above).
+  // Before spike-walk, -0.8 on the forearm: the gunner knelt with it shouldered in every clip.
   'at_team.glb at_fire_weapon': SPIKE_CARRY_DEG,
   // Pitch 0 as before; the pistol grip and support handle hang under the
   // front half of a short fat tube and tilt its cloud's axis 5.2 deg down.

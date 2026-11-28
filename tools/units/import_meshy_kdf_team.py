@@ -92,12 +92,13 @@ says what colour it is. `weapon`/`metal`/`charge` are the kit parts.
 
   at_team     at_fire STANDING at (0.24, -0.30) (spike-walk, 6 Oct; he
               knelt in every clip until then, `move` included), the Spike on
-              his forearm_R, seated ON his +y shoulder beside the head at
-              cheek height with a pistol grip and support handle and both
+              his forearm_L, seated ON his right (-y) shoulder beside the head
+              (GH-1847; the left until then), its side CLU at his eye, with a
+              pistol grip and support handle and both
               arms re-seated on them (`_shoulder_launcher`, at a drop of 0),
               NOT at `rig._at_extras`' centre-line anchor, which on this
               figure ran through his head. That seat is the AIM; the motion
-              pass carries the Spike low in `idle`/`move` and kneels him on
+              pass carries it on the shoulder in `idle`/`move` and kneels him on
               the sim's brace (`tools/src/meshes/motion/hold.ts`, kind
               'spike'). at_spot standing at (-0.32, 0.34) with
               `kit.binoculars` on his head at this figure's measured eye
@@ -726,8 +727,9 @@ def _kneel(parts, joints, prefix):
 # rig._at_extras' anchor, which is the KIT figure's centre line -- so on this
 # figure the tube ran straight through the gunner's neck and head, rear cap
 # out behind his back and muzzle out past his face (the lead's screenshot,
-# 2026-10-01). It now rests ON the +y shoulder, the side whose forearm the
-# tube is bound to (`forearm_R`, side 1), BESIDE the head:
+# 2026-10-01). It now rests ON the SPIKE_SIDE shoulder (since GH-1847 the -y,
+# anatomical right one: side 0, `forearm_L`; before, +y, side 1), the side whose
+# forearm the tube is bound to, BESIDE the head:
 #
 #   * axis at cheek height, `CHEEK_F` of the standing figure, dropped by the
 #     kneel; raised only if the shoulder under it would otherwise cut it;
@@ -737,8 +739,8 @@ def _kneel(parts, joints, prefix):
 #     in front of the face, its eyepiece face at `EYE_F` height and
 #     `SIGHT_STANDOFF` ahead of the face, so the eye sits behind it;
 #   * a pistol grip under the tube `GRIP_FWD` ahead of the shoulder, and the
-#     firing arm (side 1) re-seated on it; a handle hanging from the sight
-#     unit's inboard edge, and the other arm (side 0) re-seated on that. The
+#     firing arm (the tube's side) re-seated on it; a handle hanging from the sight
+#     unit's inboard edge, and the other arm re-seated on that. The
 #     handle is as long as it must be for that arm to reach its foot: this
 #     remesh's arm is 0.45 m shoulder ring to fingertips, too short to reach
 #     the tube itself across the chest.
@@ -755,6 +757,8 @@ EYE_F = 0.935                  # eye height, fraction of standing H
 TUBE_RADIUS = 0.085            # kit.launcher's default, which this tube uses
 TUBE_LENGTH = 1.16             # rig._at_extras / teams.at_team
 TUBE_GAP = 0.02                # air between the tube and the head
+SPIKE_UNDER_DEPTH = 0.154      # the recovered Spike's lowest point below its bore (the rear housing, 0-0.05 of its
+                               # length: bore band centre z 1.611, underside 1.457 as shipped at 65526e65d)
 GRIP_FWD = 0.20                # pistol grip, ahead of the shoulder along +x
 TUBE_FWD = 0.20                # tube anchor ahead of the figure's centre, and
                                # a WINDOW, not a free number. Outboard on +y,
@@ -771,7 +775,11 @@ SIGHT_SIZE = (0.14, 0.13, 0.10)  # x deep, y wide (tube to in front of the eye),
 SIGHT_STANDOFF = 0.04          # eyepiece face ahead of the face's front
 GRIP_SIZE = (0.045, 0.035, 0.10)
 HANDLE_W = (0.045, 0.035)      # support handle section; its length is solved
-REACH_USE = 0.97               # of the arm's shoulder->wrist length
+HANDLE_REACH_USE = 0.90        # GH-1847: the support handle's foot where the arm reaches at this fraction of its length,
+                               # so the elbow bends. At 0.97 (the old REACH_USE) the right-shoulder seat's support (left) arm
+                               # locked straight (flex 3-4 deg in the bind, idle and move) and closed 1.0 cm short; at
+                               # 0.85 it bent 54-97 deg but crossed into his chest (arms inside: idle 147 / fire 144,
+                               # ceilings 148 / 150); 0.90 bends it 32-82 deg, arms 133 / 115 / 107 / 107
 FIRE_POLE = (0.0, 0.5, -1.0)   # firing elbow: down and outboard
 SUPPORT_POLE = (0.4, -0.6, -1.0)  # support elbow: down, outboard, forward
 
@@ -832,48 +840,55 @@ def _band_max(parts, names, axis, lo, hi, band_axis, pick):
 
 
 def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
-    """Seat the Spike on the gunner's +y shoulder beside his head and re-seat
+    """Seat the Spike on the gunner's SPIKE_SIDE shoulder beside his head and re-seat
     both hands on it (kneeling parts at the origin). Edits `kbones`' two arm
     pairs in place; returns the launcher's own placement (origin frame)."""
     H = joints["H"]
+    tube_side, support_side = SPIKE_SIDE, 1 - SPIKE_SIDE
+    out = 1.0 if tube_side == 1 else -1.0    # +y for side 1, -y for side 0: away from the head on the tube's side
     upper_body = ("cranium", "face", "neck", "torso", "deltoid0", "deltoid1")
     axis_z = CHEEK_F * H - drop
     eye_z = EYE_F * H - drop
-    # Lateral: the widest +y of anything above the shoulders in the tube's band.
+    # Lateral: the widest point, on the tube's side, of anything above the shoulders in the tube's band.
     y_wide = _band_max(parts, ("cranium", "face", "neck", "torso"), 1,
-                       axis_z - TUBE_RADIUS - TUBE_GAP, axis_z + TUBE_RADIUS + TUBE_GAP, 2, np.max)
-    tube_y = y_wide + TUBE_RADIUS + TUBE_GAP
+                       axis_z - TUBE_RADIUS - TUBE_GAP, axis_z + TUBE_RADIUS + TUBE_GAP, 2,
+                       np.max if out > 0 else np.min)
+    tube_y = y_wide + out * (TUBE_RADIUS + TUBE_GAP)
     # Vertical: whatever is under the tube's own footprint must clear it.
+    # GH-1847: the recovered Spike hangs SPIKE_UNDER_DEPTH below its bore (its rear housing), not TUBE_RADIUS, and since
+    # it lies ON the shoulder (`SPIKE_REAR_BEHIND`) the shoulder top is under it.
     under = _band_max(parts, upper_body, 2, tube_y - TUBE_RADIUS, tube_y + TUBE_RADIUS, 1, np.max)
     lifted = 0.0
-    if under is not None and under + TUBE_RADIUS + TUBE_GAP > axis_z:
-        lifted = under + TUBE_RADIUS + TUBE_GAP - axis_z
+    if under is not None and under + SPIKE_UNDER_DEPTH + TUBE_GAP > axis_z:
+        lifted = under + SPIKE_UNDER_DEPTH + TUBE_GAP - axis_z
         axis_z += lifted
     face_front = _band_max(parts, ("face", "cranium"), 0, eye_z - 0.06, eye_z + 0.06, 2, np.max)
 
-    sh1 = Vector(joints["arm"][1]["shoulder"]) - Vector((0, 0, drop))
+    sh1 = Vector(joints["arm"][tube_side]["shoulder"]) - Vector((0, 0, drop))
     sight_c = Vector((face_front + SIGHT_STANDOFF + SIGHT_SIZE[0] / 2.0,
-                      tube_y - TUBE_RADIUS - SIGHT_SIZE[1] / 2.0 + 0.01,
+                      tube_y - out * (TUBE_RADIUS + SIGHT_SIZE[1] / 2.0 - 0.01),
                       eye_z))
     grip_c = Vector((sh1.x + GRIP_FWD, tube_y, axis_z - TUBE_RADIUS - GRIP_SIZE[2] / 2.0 + 0.01))
     # Support handle: under the sight unit's inboard edge, down to where the
-    # support arm's wrist reaches at `REACH_USE` of its length.
-    a0 = joints["arm"][0]
+    # support arm's wrist reaches at `HANDLE_REACH_USE` of its length.
+    a0 = joints["arm"][support_side]
     S0 = Vector(a0["shoulder"]) - Vector((0, 0, drop))
     reach0 = (Vector(a0["elbow"]) - Vector(a0["shoulder"])).length + (Vector(a0["wrist"]) - Vector(a0["elbow"])).length
     hx = sight_c.x
-    hy = sight_c.y - SIGHT_SIZE[1] / 2.0 + HANDLE_W[1] / 2.0
+    hy = sight_c.y - out * (SIGHT_SIZE[1] / 2.0 - HANDLE_W[1] / 2.0)
     top = sight_c.z - SIGHT_SIZE[2] / 2.0 + 0.01
     flat2 = (hx - S0.x) ** 2 + (hy - S0.y) ** 2
-    foot = S0.z + math.sqrt(max(0.0, (REACH_USE * reach0) ** 2 - flat2)) + 0.02
+    foot = S0.z + math.sqrt(max(0.0, (HANDLE_REACH_USE * reach0) ** 2 - flat2)) + 0.02
     foot = min(foot, top - 0.08)
     handle_size = (HANDLE_W[0], HANDLE_W[1], top - foot)
     handle_c = Vector((hx, hy, (top + foot) / 2.0))
 
     names = {0: "L", 1: "R"}
     reseat = {}
-    for side, target, pole in ((1, grip_c - Vector((0, 0, 0.02)), FIRE_POLE),
-                               (0, Vector((hx, hy, foot + 0.02)), SUPPORT_POLE)):
+    # the poles were authored for the +y shoulder: mirrored across the figure's midline for the other
+    mirror = lambda v: (v[0], v[1] * out, v[2])
+    for side, target, pole in ((tube_side, grip_c - Vector((0, 0, 0.02)), mirror(FIRE_POLE)),
+                               (support_side, Vector((hx, hy, foot + 0.02)), mirror(SUPPORT_POLE))):
         a = joints["arm"][side]
         S = Vector(a["shoulder"]) - Vector((0, 0, drop))
         E = Vector(a["elbow"]) - Vector((0, 0, drop))
@@ -893,8 +908,9 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
     log(f"{prefix}: Spike axis z {axis_z:.3f} (cheek {CHEEK_F} H, lifted {lifted:.3f} for the shoulder), "
         f"y {tube_y:+.3f} = widest head/neck/torso in band {y_wide:+.3f} + r {TUBE_RADIUS} + gap {TUBE_GAP}; "
         f"sight eyepiece x {sight_c.x - SIGHT_SIZE[0] / 2.0:.3f} ahead of face {face_front:.3f} at eye z {eye_z:.3f}; "
-        f"firing wrist short of grip by {reseat[1] * 100:.1f} cm, support wrist short of handle by {reseat[0] * 100:.1f} cm")
-    return {"at": (TUBE_FWD, tube_y, axis_z),
+        f"firing wrist (side {tube_side}) short of grip by {reseat[tube_side] * 100:.1f} cm, "
+        f"support wrist short of handle by {reseat[support_side] * 100:.1f} cm")
+    return {"at": (TUBE_FWD, tube_y, axis_z), "shoulder": tuple(sh1),
             "boxes": (("sight", SIGHT_SIZE, tuple(sight_c)), ("grip", GRIP_SIZE, tuple(grip_c)),
                       ("handle", handle_size, tuple(handle_c)))}
 
@@ -1214,24 +1230,65 @@ def _spike_part(team_id, src, mat):
     return part
 
 
+# GH-1847 (the lead, 28 Nov: "spike rockets are being launched from the shoulder and not by holding in the hand"):
+# the Spike's rear end sits SPIKE_REAR_BEHIND behind the gunner's tube-side shoulder joint, so the tube lies ON the
+# shoulder and runs back past it. Before, its rear face was the sight's eyepiece face (4 cm ahead of his face): the
+# whole tube 17 cm ahead of the shoulder joint, its underside clear of the shoulder top, held up by the hands. The
+# command-launch unit is the procedural `sight` box `_shoulder_launcher` places beside the tube at the eye (on the real
+# Spike the CLU rides the tube's side, its eyepiece at the gunner's eye); the pistol grip and the support handle were
+# already keyed to the shoulder and to that box, so they do not move.
+SPIKE_REAR_BEHIND = 0.20
+# GH-1847 (the lead, 28 Nov): the RIGHT shoulder, as the rest of the roster -- the right hand on the pistol grip, the
+# left across to the CLU's handle. rig.py names the -y side (the figure faces +x, so -y is his anatomical right) "L":
+# side 0, `forearm_L`. Before, the Spike rode +y (side 1, `forearm_R`): his left shoulder, a left-handed launch.
+SPIKE_SIDE = 0
+SPIKE_FOREARM = {0: "L", 1: "R"}[SPIKE_SIDE]
+
+
+def _olive_uv(part, mat):
+    """The UV of the Spike face whose texel is the median luminance of its olive-hued faces (green at least red, above
+    blue), read off the atlas: the CLU box takes the launcher's own paint, not a rim or a lens texel."""
+    img = next(n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"
+               and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links))
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, img.channels)
+    cents, uvs = _face_uv_table(part)
+    rgb = np.array([px[min(h - 1, max(0, int(v * h))), min(w - 1, max(0, int(u * w))), :3] for u, v in uvs])
+    olive = np.where((rgb[:, 1] >= rgb[:, 0] * 0.9) & (rgb[:, 1] > rgb[:, 2]))[0]
+    if len(olive) == 0:
+        raise SystemExit("at_team: no olive Spike face to colour the CLU from")
+    lum = rgb[olive] @ np.array([0.2126, 0.7152, 0.0722])
+    i = olive[np.argsort(lum)[len(lum) // 2]]
+    return uvs[i], rgb[i]
+
+
 def _seat_spike(part, seat, fx, fy, mat):
     import import_meshy_crew_team as crew
     boxes = {n: (size, c) for n, size, c in seat["boxes"]}
-    sight_size, sight_c = boxes["sight"]
     ax, ay, az = seat["at"]
-    rear_x = fx + sight_c[0] - sight_size[0] / 2.0
+    rear_x = fx + seat["shoulder"][0] - SPIKE_REAR_BEHIND
     _transform(part, Matrix.Translation((rear_x, fy + ay, az)))
     part.name = part.data.name = "at_tube"
     part["rl_role"] = "weapon"
     co = _coords(part)
     out = [part]
-    for n in ("grip", "handle"):
+    crew._TEX["material"] = mat
+    clu_uv, clu_rgb = _olive_uv(part, mat)
+    for n in ("sight", "grip", "handle"):
         size, c = boxes[n]
         ob = kit.box(f"at_tube_{n}", size, (fx + c[0], fy + c[1], c[2]), "weapon")
-        crew._TEX["material"] = mat
-        crew._borrow_uv(ob, part, near=(fx + c[0], fy + c[1], c[2] + size[2] / 2.0))
+        if n == "sight":
+            crew._borrow_uv(ob, part)
+            for loop in ob.data.uv_layers.active.data:
+                loop.uv = clu_uv
+        else:
+            crew._borrow_uv(ob, part, near=(fx + c[0], fy + c[1], c[2] + size[2] / 2.0))
         out.append(ob)
-    log(f"at_team: Meshy Spike rear face x {rear_x:.3f} (the procedural sight's eyepiece face), bore "
+    sight_size, sight_c = boxes["sight"]
+    log(f"at_team: CLU box {sight_size} at ({fx + sight_c[0]:.3f}, {fy + sight_c[1]:+.3f}, {sight_c[2]:.3f}), "
+        f"eyepiece face x {fx + sight_c[0] - sight_size[0] / 2.0:.3f}, paint sRGB {np.round(np.array(clu_rgb) * 255).astype(int).tolist()}")
+    log(f"at_team: Meshy Spike rear x {rear_x:.3f} ({SPIKE_REAR_BEHIND} behind the shoulder joint x "
+        f"{fx + seat['shoulder'][0]:.3f}), bore "
         f"y {fy + ay:+.3f} z {az:.3f}; x {co[:, 0].min():+.3f}..{co[:, 0].max():+.3f} "
         f"y {co[:, 1].min():+.3f}..{co[:, 1].max():+.3f} z {co[:, 2].min():+.3f}..{co[:, 2].max():+.3f}, "
         f"{len(part.data.polygons)} tris")
@@ -1454,7 +1511,7 @@ def build_team(team_id):
 
     # Crew weapons -- kit geometry, positions from teams.py / rig.py.
     if team_id == "at_team":
-        # The Spike rests on at_fire's +y shoulder beside his head, placed by
+        # The Spike rests on at_fire's right (SPIKE_SIDE) shoulder beside his head, placed by
         # `_shoulder_launcher` from this figure's own measured head, neck and
         # shoulders (see the comment above it) -- not on his centre line,
         # where rig._at_extras' kit anchor ran it through his head. Level,
@@ -1473,7 +1530,7 @@ def build_team(team_id):
         spot_spec = next(s for s in figures if s["prefix"] == "at_spot")
         spot = infos["at_spot"]
         binos = _chest_binoculars("at_binos", spot["parts"], spot_spec["x"], spot_spec["y"], spot["eye_z"], mat)
-        forced.update({ob: "at_fire_forearm_R" for ob in tube})
+        forced.update({ob: f"at_fire_forearm_{SPIKE_FOREARM}" for ob in tube})
         forced.update({ob: "at_spot_spine" for ob in binos})
         parts += tube + binos
         log(f"at_team: tube axis ({fx + ax:.3f}, {fy + ay:.3f}, {az:.3f}) beside the standing gunner's head")
@@ -1501,7 +1558,7 @@ def build_team(team_id):
     else:
         raise SystemExit(f"no crew weapon rule for {team_id}")
 
-    want = {f"{s['prefix']}_forearm_R" for s in figures if s["weapon"] == "launcher"}
+    want = {f"{s['prefix']}_forearm_{SPIKE_FOREARM}" for s in figures if s["weapon"] == "launcher"}
     if want - set(forced.values()):
         raise SystemExit(f"{team_id}: launcher declared but not bound: {want - set(forced.values())}")
 

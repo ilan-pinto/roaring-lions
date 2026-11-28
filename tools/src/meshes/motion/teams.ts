@@ -169,6 +169,10 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
       { prefix: 'at_spot', kneels: true },
     ],
     hold: true, kneel: true, formation: false, squad: true, stride: true, ground: true, speedTiles: 0.7,
+    // GH-1847: the Spike lies on the gunner's shoulder, its CLU 4 cm ahead of his face, so the huddle's extra 10 degrees
+    // of neck put his face into the CLU (9 tube samples inside him in `pinned`); with the neck held to the spine, as the
+    // Rifle Squad's is, none.
+    pinnedFold: { neck: 0 },
   },
   // GH-707 P2: the Nemala Medic Team. Two bodies of one figure, each with a kit
   // carbine (low ready, aimed, and SLUNG in `carry`/`treat`: `rescue.ts`); drawn
