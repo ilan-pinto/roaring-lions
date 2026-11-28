@@ -143,24 +143,36 @@ describe('the census agrees with the inventory it is checked against', () => {
 });
 
 describe('the per-tile slope', () => {
-  it('lands where GH-1816 measured it: 5.65 to 6.0 KiB a tile of ArrayBuffers, 48x48 to 96x96', () => {
+  it('a chunked map keeps no per-tile geometry: the renderer holds LESS on a 96x96 than on the 48x48 control once uploaded', () => {
     const a = read('milh_flats');
     const b = read('milh_flats_l');
-    const slope = (b.renderer + b.sim - a.renderer - a.sim) / (b.tiles - a.tiles) / 1024;
-    // GH-1816's browser slope also holds what a headless build does not build (the fog grids, the grass field of a
-    // green map, the sim's flow-field pool in play); this reads about 5.4. The window is the evidence they agree.
-    expect(slope).toBeGreaterThan(4.5);
-    expect(slope).toBeLessThan(6.5);
+    // GH-1816 read 5.65 to 6.0 KiB a tile before cuts B and C (5.45 here, as the layout then stood: the whole-map build kept
+    // for splices, plus the chunk copies of it). Now the chunked maps hold the control map, the masks and the surface, and
+    // the 48x48, which is one mesh over its build, holds its ground: the slope is below zero.
+    const slope = (b.uploaded.renderer + b.sim - a.uploaded.renderer - a.sim) / (b.tiles - a.tiles);
+    expect(slope).toBeLessThan(600);
+    expect(b.uploaded.renderer).toBeLessThan(a.uploaded.renderer);
+  }, 120_000);
+
+  it('no whole-map ground or scatter build is held on a chunked map, built or uploaded; the 48x48 still holds its own', () => {
+    for (const id of MAPS) {
+      const r = read(id);
+      const whole = (r.owners['ground, whole-map build kept for splices'] ?? 0) + (r.owners['scatter, whole-map build kept for splices'] ?? 0);
+      if (id === 'milh_flats') expect(whole, id).toBeGreaterThan(0);
+      else expect(whole, id).toBe(0);
+    }
   }, 120_000);
 });
 
 /** Today's readings at 96x96 AFTER the first upload (what a booted game holds), bytes a tile, plus 2%. A cut lowers its own
  *  line in the commit that makes it. The chunk geometry lines are 0: three has uploaded those arrays and `array-release.ts`
- *  dropped them (GH-1819, cut B); 1,596 and 700 B a tile before it. */
+ *  dropped them (GH-1819, cut B); 1,596 and 700 B a tile before it. The whole-map build lines are 0: a chunked map holds no
+ *  whole-map build, a collapse or a restored context re-emits the chunks it needs from the inputs (cut C); 1,604 and 508 B a
+ *  tile before it. */
 const CEILING_BYTES_PER_TILE: Readonly<Record<string, number>> = {
-  'ground, whole-map build kept for splices': 1640,
+  'ground, whole-map build kept for splices': 0,
   'ground, chunk geometry in the scene': 0,
-  'scatter, whole-map build kept for splices': 520,
+  'scatter, whole-map build kept for splices': 0,
   'scatter, chunk geometry in the scene': 0,
   'control map (two RGBA8 layers)': 525,
   'terrain state, the rest (surface, masks, decor placements)': 26,
@@ -173,7 +185,8 @@ describe('the ceilings: no owner grows a per-tile array unnoticed', () => {
       // An owner the census cannot find reads 0 and would pass any ceiling: a regex in OWNERS that stopped matching
       // (a renamed field) must fail here, not move its bytes into "everything else". Read AS BUILT, where every owner
       // holds bytes (after the upload the chunk lines are legitimately 0).
-      expect(r.owners[owner] ?? 0, `${owner}: the census found no bytes`).toBeGreaterThan(0);
+      // On SOME map: the whole-map lines are 0 on a chunked map by design and read on the 48x48, which holds its build.
+      expect(Math.max(...MAPS.map((m) => read(m).owners[owner] ?? 0)), `${owner}: the census found no bytes on any map`).toBeGreaterThan(0);
       expect((r.uploaded.owners[owner] ?? 0) / r.tiles, owner).toBeLessThanOrEqual(ceiling);
     }
   }, 120_000);
@@ -197,12 +210,13 @@ describe('what is not named does not grow per tile either', () => {
     expect(((b.uploaded.owners[ELSE] ?? 0) - (a.uploaded.owners[ELSE] ?? 0)) / (b.tiles - a.tiles)).toBeLessThan(130);
   }, 120_000);
 
-  it('the renderer as a whole grows under 2,600 B a tile once uploaded, 48x48 to 96x96 (2,518 today; 5,579 as built)', () => {
+  it('the renderer as a whole grows under 600 B a tile once uploaded, 48x48 to 96x96 (-299 today; 5,579 before cuts B and C)', () => {
     const a = read('milh_flats');
     const b = read('milh_flats_l');
-    expect((b.uploaded.renderer - a.uploaded.renderer) / (b.tiles - a.tiles)).toBeLessThan(2600);
-    // As built, before the first upload, the chunk copies are still in the heap: the cut is what upload does.
-    expect((b.renderer - a.renderer) / (b.tiles - a.tiles)).toBeGreaterThan(5000);
+    expect((b.uploaded.renderer - a.uploaded.renderer) / (b.tiles - a.tiles)).toBeLessThan(600);
+    // As built, before the first upload, the chunk copies are still in the heap (and gone once three has them): the cut is
+    // what upload does, and the build holds nothing whole-map besides.
+    expect((b.renderer - a.renderer) / (b.tiles - a.tiles)).toBeGreaterThan(2000);
   }, 120_000);
 
   it('the sim\'s own per-tile arrays are under 40 B a tile (22 today): the sim side is not where the memory is', () => {
