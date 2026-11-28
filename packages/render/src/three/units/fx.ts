@@ -632,6 +632,45 @@ export interface ParticleInstanceBuffers {
    *  `Uint8Array` because it is uploaded straight into a
    *  `THREE.InstancedBufferAttribute` the shader reads as `float`. */
   softs: Float32Array;
+  /** GH-1705 A1 review: a smoke puff's shape, 4 per instance (`puffShape`: rotation cos, sin, and the 2- and 3-lobe amplitudes);
+   *  all 0 for every non-`smoke_puff` sprite, which leaves its fill exactly as before. `createParticleMaterial`'s `aShape`. */
+  shapes: Float32Array;
+}
+
+/** One 32-bit integer hash step (a lowbias32 variant): `puffShape`'s source of per-particle variety, from the particle's seed. */
+function hashU32(x: number): number {
+  x = (x ^ (x >>> 16)) >>> 0;
+  x = Math.imul(x, 0x7feb352d) >>> 0;
+  x = (x ^ (x >>> 15)) >>> 0;
+  x = Math.imul(x, 0x846ca68b) >>> 0;
+  return (x ^ (x >>> 16)) >>> 0;
+}
+const unit = (seed: number, k: number): number => hashU32((Math.imul(seed, 4) + k) >>> 0) / 4294967296;
+
+/** The 2- and 3-lobe amplitude range of a smoke puff's edge (`puffShape`): each lobe pulls the edge in by up to this share. */
+export const PUFF_LOBE_AMPLITUDE: readonly [number, number] = [0.08, 0.3];
+/** A smoke puff's seeded alpha factor range: overlapping young puffs no longer sum into a clean disc (the core of "round"). */
+export const PUFF_ALPHA_RANGE: readonly [number, number] = [0.7, 1.0];
+
+/**
+ * GH-1705 A1 review (the lead's "smoke shading should not be round", 28 Nov): a `smoke_puff`'s shape and alpha factor, from the
+ * particle's SEED (`ParticleSystem`'s spawn serial: stable for its life, deterministic, never `Math.random` or a clock). The feather
+ * was purely radial, so every puff was a perfect disc, and A1's AO weight (`fx-transmittance.ts`) shows the disc's outline on the
+ * ground. Each puff now gets its own rotation and two lobe amplitudes (`softParticleOps` pulls its edge IN along 2- and 3-fold lobes,
+ * so it never reaches past the disc cut), and an alpha factor in `PUFF_ALPHA_RANGE`. Computed here, on the CPU, so both backends read
+ * the same numbers. Presentation only.
+ */
+export function puffShape(seed: number): { readonly c: number; readonly s: number; readonly amp2: number; readonly amp3: number; readonly alpha: number } {
+  const phi = unit(seed, 0) * 2 * Math.PI;
+  const [lo, hi] = PUFF_LOBE_AMPLITUDE;
+  const [a0, a1] = PUFF_ALPHA_RANGE;
+  return {
+    c: Math.cos(phi),
+    s: Math.sin(phi),
+    amp2: lo + (hi - lo) * unit(seed, 1),
+    amp3: lo + (hi - lo) * unit(seed, 2),
+    alpha: a0 + (a1 - a0) * unit(seed, 3),
+  };
 }
 
 /**
@@ -697,7 +736,7 @@ export function writeParticleInstances(
 ): number {
   const capacity = out.alphas.length;
   let count = 0;
-  const visit = (x: number, y: number, color: string, alpha: number, radius: number, soft: boolean): void => {
+  const visit = (x: number, y: number, color: string, alpha: number, radius: number, soft: boolean, seed: number): void => {
     if (count >= capacity) return;
     const [r, g, b] = cachedHexToLinear(color);
     const liftY = groundWorldY(elevation, mapWidth, mapHeight, x, y) + Math.max(PARTICLE_LIFT_PX, radius) * WORLD_Y_PER_LIFT_PIXEL;
@@ -707,9 +746,23 @@ export function writeParticleInstances(
     out.colors[count * 3] = r;
     out.colors[count * 3 + 1] = g;
     out.colors[count * 3 + 2] = b;
-    out.alphas[count] = alpha;
     out.scales[count] = radius;
     out.softs[count] = soft ? 1 : 0;
+    // GH-1705 A1 review: a smoke puff's seeded shape and alpha (`puffShape`); every other sprite keeps a zero shape and its alpha.
+    if (soft) {
+      const sh = puffShape(seed);
+      out.alphas[count] = alpha * sh.alpha;
+      out.shapes[count * 4] = sh.c;
+      out.shapes[count * 4 + 1] = sh.s;
+      out.shapes[count * 4 + 2] = sh.amp2;
+      out.shapes[count * 4 + 3] = sh.amp3;
+    } else {
+      out.alphas[count] = alpha;
+      out.shapes[count * 4] = 0;
+      out.shapes[count * 4 + 1] = 0;
+      out.shapes[count * 4 + 2] = 0;
+      out.shapes[count * 4 + 3] = 0;
+    }
     count++;
   };
   particles.forEachLive(layerIdx, visit);
@@ -1165,12 +1218,34 @@ export function writeShellInstances(
  */
 export function softParticleOps<T>(
   o: Ops<T>,
-  i: { readonly localX: T; readonly localY: T; readonly alpha: T; readonly soft: T },
+  i: {
+    readonly localX: T;
+    readonly localY: T;
+    readonly alpha: T;
+    readonly soft: T;
+    /** GH-1705 A1 review: the puff's shape (`puffShape`): rotation cos, sin, and the 2- and 3-lobe amplitudes; 0s for a hard sprite. */
+    readonly shapeC: T;
+    readonly shapeS: T;
+    readonly amp2: T;
+    readonly amp3: T;
+  },
   hotCore: boolean
 ): { readonly r2: T; readonly alpha: T } {
   const r2 = o.add(o.mul(i.localX, i.localX), o.mul(i.localY, i.localY));
   const d = o.length2(i.localX, i.localY);
-  const feather = o.sub(o.lit(1), o.smoothstep(o.lit(SOFT_PARTICLE_CORE), o.lit(1), d));
+  // GH-1705 A1 review: the edge pulled IN along seeded 2- and 3-fold lobes, so a puff is an irregular blob, not a disc. With the
+  // puff's local coords rotated by its seed (u, v), cos 2t = (u^2 - v^2) / r^2 and cos 3t = u (4u^2 - 3r^2) / r^3; the feather reads
+  // the distance scaled by 1 + amp2 (1 + cos 2t) / 2 + amp3 (1 + cos 3t) / 2 >= 1, so it never reaches past the disc cut. A hard
+  // sprite's amplitudes are 0: the scale is exactly 1 and its fill is unchanged.
+  const u = o.add(o.mul(i.localX, i.shapeC), o.mul(i.localY, i.shapeS));
+  const v = o.sub(o.mul(i.localY, i.shapeC), o.mul(i.localX, i.shapeS));
+  const eps = o.lit(1e-6);
+  const cos2 = o.div(o.sub(o.mul(u, u), o.mul(v, v)), o.add(r2, eps));
+  const cos3 = o.div(o.mul(u, o.sub(o.mul(o.lit(4), o.mul(u, u)), o.mul(o.lit(3), r2))), o.add(o.mul(r2, d), eps));
+  const half = o.lit(0.5);
+  const lobes = o.add(o.mul(i.amp2, o.mul(half, o.add(o.lit(1), cos2))), o.mul(i.amp3, o.mul(half, o.add(o.lit(1), cos3))));
+  const dShaped = o.mul(d, o.add(o.lit(1), lobes));
+  const feather = o.sub(o.lit(1), o.smoothstep(o.lit(SOFT_PARTICLE_CORE), o.lit(1), dShaped));
   const base = hotCore ? o.lit(1) : i.alpha;
   return { r2, alpha: o.mul(base, o.mix(o.lit(1), feather, i.soft)) };
 }
@@ -1338,15 +1413,18 @@ export function createParticleMaterial(depthTest: boolean, hotCore: boolean): TH
       attribute vec3 aColor;
       attribute float aAlpha;
       attribute float aSoft;
+      attribute vec4 aShape;
       varying vec2 vLocal;
       varying vec3 vColor;
       varying float vAlpha;
       varying float vSoft;
+      varying vec4 vShape;
       void main() {
         vLocal = aLocal;
         vColor = aColor;
         vAlpha = aAlpha;
         vSoft = aSoft;
+        vShape = aShape;
         vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
       }
@@ -1356,6 +1434,7 @@ export function createParticleMaterial(depthTest: boolean, hotCore: boolean): TH
       varying vec3 vColor;
       varying float vAlpha;
       varying float vSoft;
+      varying vec4 vShape;
       void main() {
         // Hard-edged circle cutout -- matches Pixi's g.circle().fill(),
         // itself a flat fill with no soft falloff, rather than inventing
@@ -1371,7 +1450,14 @@ export function createParticleMaterial(depthTest: boolean, hotCore: boolean): TH
         // at all. See this function's own doc comment for the measured
         // failure that made a shape fix necessary.
         float d = length(vLocal);
-        float feather = 1.0 - smoothstep(${SOFT_PARTICLE_CORE.toFixed(2)}, 1.0, d);
+        // GH-1705 A1 review: the seeded lobes, exactly as \`softParticleOps\` (a hard sprite's vShape is 0: the scale is 1).
+        float r2 = dot(vLocal, vLocal);
+        float pu = vLocal.x * vShape.x + vLocal.y * vShape.y;
+        float pv = vLocal.y * vShape.x - vLocal.x * vShape.y;
+        float cos2 = (pu * pu - pv * pv) / (r2 + 1e-6);
+        float cos3 = pu * (4.0 * pu * pu - 3.0 * r2) / (r2 * d + 1e-6);
+        float dShaped = d * (1.0 + vShape.z * 0.5 * (1.0 + cos2) + vShape.w * 0.5 * (1.0 + cos3));
+        float feather = 1.0 - smoothstep(${SOFT_PARTICLE_CORE.toFixed(2)}, 1.0, dShaped);
         float a = ${hotCore ? '1.0' : 'vAlpha'} * mix(1.0, feather, vSoft);
         // hotCore: alpha pinned to 1.0 (an opaque overwrite; see this
         // function's doc comment) and colour times the sparks gain. No shipped
@@ -1465,6 +1551,8 @@ export class ParticleInstancer {
    *  particle, 0 for every other sprite. See that function's own `aSoft`
    *  section. */
   private readonly softAttr: THREE.InstancedBufferAttribute;
+  /** GH-1705 A1 review: `aShape`, a smoke puff's seeded shape (`puffShape`). */
+  private readonly shapeAttr: THREE.InstancedBufferAttribute;
   private readonly scratchPositions: Float32Array;
   private readonly scratchScales: Float32Array;
   private readonly scratchMatrix = new THREE.Matrix4();
@@ -1518,9 +1606,11 @@ export class ParticleInstancer {
     this.colorAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     this.alphaAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     this.softAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
+    this.shapeAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
     geometry.setAttribute('aColor', this.colorAttr);
     geometry.setAttribute('aAlpha', this.alphaAttr);
     geometry.setAttribute('aSoft', this.softAttr);
+    geometry.setAttribute('aShape', this.shapeAttr);
 
     const material = createParticleMaterial(depthTest, additive);
     this.shippedShaders = { vertexShader: material.vertexShader, fragmentShader: material.fragmentShader };
@@ -1576,6 +1666,7 @@ export class ParticleInstancer {
       alphas: this.alphaAttr.array as Float32Array,
       scales: this.scratchScales,
       softs: this.softAttr.array as Float32Array,
+      shapes: this.shapeAttr.array as Float32Array,
     });
     for (let i = 0; i < count; i++) {
       this.scratchMatrix.makeScale(this.scratchScales[i], this.scratchScales[i], this.scratchScales[i]);
@@ -1591,6 +1682,7 @@ export class ParticleInstancer {
     this.colorAttr.needsUpdate = true;
     this.alphaAttr.needsUpdate = true;
     this.softAttr.needsUpdate = true;
+    this.shapeAttr.needsUpdate = true;
     const sizes = this.sizeAttr;
     if (sizes !== null) {
       const out = sizes.array as Float32Array;

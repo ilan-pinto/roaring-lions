@@ -115,7 +115,13 @@ export function createNodeParticleMaterial(deps: FxTwinDeps<ParticleMaths>, lega
   const aColor = TSL.attribute('aColor', 'vec3');
   const aAlpha = TSL.attribute('aAlpha', 'float');
   const aSoft = TSL.attribute('aSoft', 'float');
-  const cov = maths.softOps(o, { localX: aLocal.x, localY: aLocal.y, alpha: aAlpha, soft: aSoft }, hotCore);
+  // GH-1705 A1 review: a smoke puff's seeded shape (`puffShape`, `fx.ts`), the same instance attribute the legacy material reads.
+  const aShape = TSL.attribute('aShape', 'vec4') as unknown as { x: N; y: N; z: N; w: N };
+  const cov = maths.softOps(
+    o,
+    { localX: aLocal.x, localY: aLocal.y, alpha: aAlpha, soft: aSoft, shapeC: aShape.x, shapeS: aShape.y, amp2: aShape.z, amp3: aShape.w },
+    hotCore
+  );
 
   // GH-1227 slice 4: the depth fade, on the depth-tested NORMAL tier only and only when the legacy record carries `uSoftDepth` (that is,
   // `ParticleInstancer.setSoftDepth` ran, which only `quality.softParticles` does). The hot core pins its alpha to 1 and the above tiers

@@ -12,6 +12,8 @@ export interface ParticleSpec {
   speed_tiles_s?: Range;
   cone_deg?: number;
   inherit_velocity?: number;
+  /** GH-1705 A1 review: spawn offset, up to this many tiles per axis, from the spawn serial's hash (`ParticleSystem`). 0/absent: none. */
+  spawn_jitter_tiles?: number;
   direction_offset_deg?: number;
   gravity_tiles_s2?: number;
   drag?: number;
