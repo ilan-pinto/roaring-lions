@@ -16,9 +16,23 @@ import { versusModes, versusRules } from '@lions/data';
 
 type Rect = readonly [number, number, number, number];
 
-/** `reservedTiles` for a room of `factions` on `map` (a parsed map): the one call every caller that models a room makes, so none of them forgets it. A room of two factions is the economy room. */
-export function roomReserved(map: { id: string; width: number; height: number; zones: Readonly<Record<string, readonly number[]>> }, factions: readonly [string, string]): ReadonlySet<number> {
-  return reservedTiles(map.id, map.width, map.height, map.zones, factions[0] !== factions[1]);
+/**
+ * The rooms that keep the SPAWN TABLE's own offsets and are not laid out in the assembly (the lead's ruling on PR 1893: "Yes, exempt it"). On `tel_marum` the
+ * assembly lays Sarim's 26-unit force out in a compressed row set where the table spread it down the lane, and KDF v Sarim there went from fair (21/27 and 25/23 at
+ * 48 seeds) to 44/4 and 4/44, KDF 91.7% in both spawn orders. A lobby cell must not ship at 92%, so the cell keeps the table until Sarim's `tel_marum` table is
+ * re-authored for the assembly (GH-1900); `tools/src/start_layout_s4.test.ts` holds the demotion check: when the assembly reads fair there, the entry fails and is deleted.
+ * Keyed by map; the cell is a room of two different factions (either spawn order).
+ */
+export const TABLE_LAYOUT_EXEMPT: Readonly<Record<string, 'kdf_v_sarim'>> = { tel_marum: 'kdf_v_sarim' };
+
+/**
+ * What a room of `factions` on `map` (a parsed map) lays its ends out against: `reservedTiles` for it, or `null` for a room that keeps the table's offsets
+ * (`TABLE_LAYOUT_EXEMPT`). The one call every caller that models a room makes, so none of them forgets it. A room of two factions is the economy room.
+ */
+export function roomReserved(map: { id: string; width: number; height: number; zones: Readonly<Record<string, readonly number[]>> }, factions: readonly [string, string]): ReadonlySet<number> | null {
+  const economy = factions[0] !== factions[1];
+  if (economy && Object.hasOwn(TABLE_LAYOUT_EXEMPT, map.id)) return null;
+  return reservedTiles(map.id, map.width, map.height, map.zones, economy);
 }
 
 /** Every tile (y * width + x) a unit of a versus end must not start on, on `mapId`, from its rules file and its mode file. `zones` is the map's named rectangles. */

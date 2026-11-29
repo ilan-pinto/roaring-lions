@@ -22,7 +22,10 @@ import { frontOf } from '../../packages/app/src/start-force-layout';
 import { sidesOfFactions, validateConfig, type Faction, type MatchConfig } from '@lions/net';
 import type { Sim } from '@lions/sim';
 import { buildMatchWorld } from '../../packages/app/src/net/match-world';
-import { reservedTiles } from '../../packages/app/src/net/versus-reserved';
+import { TABLE_LAYOUT_EXEMPT, reservedTiles, roomReserved } from '../../packages/app/src/net/versus-reserved';
+import { layoutOf, play, seedOf, world as probeWorld } from './backtest/versus-probe';
+import { versusSpawns } from '../../packages/app/src/net/versus-force';
+import type { MapId } from '@lions/data';
 
 /** The move ratchet for a versus end, tiles from the table's own offset (measured 16.5 on tel_marum kdf/sarim, plus one). */
 const MAX_VERSUS_MOVE_TILES = 17.5;
@@ -52,6 +55,9 @@ function endOf(start: Start, side: number, anchors: { friendly: readonly number[
   return d(anchors.friendly) <= d(anchors.hostile) ? 'friendly' : 'hostile';
 }
 
+/** The cell the lead exempted from the assembly (PR 1893): a room of two factions on a `TABLE_LAYOUT_EXEMPT` map. */
+const isTableCell = (map: string, arrangement: readonly [Faction, Faction]): boolean => arrangement[0] !== arrangement[1] && Object.hasOwn(TABLE_LAYOUT_EXEMPT, map);
+
 describe('versus cells: each end stands in the assembly layout (GH-1360 S4)', () => {
   const cells = versusCells();
   it('there are 13 cells', () => {
@@ -59,6 +65,26 @@ describe('versus cells: each end stands in the assembly layout (GH-1360 S4)', ()
   });
   for (const c of cells) {
     const name = `${c.map} ${c.arrangement.join('/')}`;
+    if (isTableCell(c.map, c.arrangement)) {
+      it(`${name}: keeps the spawn table's own offsets (TABLE_LAYOUT_EXEMPT), exactly what a spawn with no layout stands, and not the assembly`, () => {
+        const room = versusStart(c.map, c.arrangement).sim;
+        const anchors = versusAnchors(parseMap(maps[c.map as keyof typeof maps]));
+        const spawn = (reserved: ReadonlySet<number> | null) => {
+          const w = probeWorld(c.map as MapId, 424242);
+          const { factions, ends } = layoutOf(c.arrangement);
+          versusSpawns(w.sim, w.typeOf, anchors, factions, ends, [undefined, undefined], reserved);
+          return w.sim;
+        };
+        const at = (sim: Sim): number[][] => Array.from({ length: sim.entityCount }, (_, i) => [sim.state.posX[i], sim.state.posY[i], sim.state.facing[i]]);
+        const table = at(spawn(null));
+        const assembly = at(spawn(reservedTiles(c.map, 48, 48, parseMap(maps[c.map as keyof typeof maps]).zones, true)));
+        const mine = at(room);
+        expect(mine.length).toBe(table.length);
+        expect(mine).toEqual(table);
+        expect(mine.filter((p, i) => p[0] !== assembly[i][0] || p[1] !== assembly[i][1]).length, 'the exemption changes nothing: the assembly stands the same bodies').toBeGreaterThan(10);
+      });
+      continue;
+    }
     it(`${name}: 0 overlapping pairs, each end faces the other, the rows run vehicles then infantry, ids are the tables'`, () => {
       const st = versusStart(c.map, c.arrangement);
       const sim = st.sim;
@@ -190,6 +216,7 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
   });
   const ROOMS: readonly (readonly [string, readonly [Faction, Faction]])[] = versusCells().map((c) => [c.map, c.arrangement] as const);
   it.each(ROOMS)("%s %s: no ground body of the room's world starts on a reserved tile (its camps, and its modes' grounds or its income zones)", (id, factions) => {
+    if (isTableCell(id, factions)) return; // keeps the table's offsets (TABLE_LAYOUT_EXEMPT), which the validate_versus_* tests hold to the camps
     const w = buildMatchWorld(roomConfig(id, factions));
     const json = maps[id as keyof typeof maps];
     const reserved = reservedTiles(id, w.sim.width, w.sim.height, parseMap(json).zones, factions[0] !== factions[1]);
@@ -200,7 +227,7 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
   });
   it("an economy room's ground bodies start on none of the rules file's income zones, read straight from the file and the map (no reservedTiles in the oracle)", () => {
     let zonesChecked = 0;
-    for (const c of versusCells().filter((x) => x.arrangement[0] !== x.arrangement[1])) {
+    for (const c of versusCells().filter((x) => x.arrangement[0] !== x.arrangement[1] && !isTableCell(x.map, x.arrangement))) {
       const w = buildMatchWorld(roomConfig(c.map, c.arrangement));
       const zones = parseMap(maps[c.map as keyof typeof maps]).zones;
       const rules = versusRules[c.map];
@@ -214,6 +241,49 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
         }
       }
     }
-    expect(zonesChecked).toBeGreaterThanOrEqual(30);
+    expect(zonesChecked).toBeGreaterThanOrEqual(15); // wadi_tarfan and wadi_tarfan_l, both orders (tel_marum is exempt)
   });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The exemption's demotion check (the lead's ruling on PR 1893). tel_marum KDF v Sarim keeps the spawn table because the assembly made it 91.7% KDF in both spawn
+// orders (44/4 and 4/44 at 48 seeds; fair at the base). The exemption stays only while the assembly STILL reads unfair there: when Sarim's tel_marum table is
+// re-authored for the assembly (GH-1900) and this reads fair, the test below fails and the entry in `TABLE_LAYOUT_EXEMPT` is deleted.
+// ---------------------------------------------------------------------------------------------------------------------
+describe('the tel_marum KDF v Sarim exemption (PR 1893)', () => {
+  const SEEDS = 24;
+  /** KDF's share of the decided games over SEEDS seeds, with the ends laid out in the assembly even on an exempt map. */
+  function kdfShareUnderAssembly(map: MapId, arrangement: readonly [Faction, Faction]): number {
+    const json = maps[map];
+    const parsed = parseMap(json);
+    const assembly = reservedTiles(map, parsed.width, parsed.height, parsed.zones, true);
+    let kdf = 0;
+    let decided = 0;
+    for (let n = 0; n < SEEDS; n++) {
+      const g = play(map, arrangement as never, seedOf(n), { reserved: assembly });
+      if (g.winner === null) continue;
+      decided++;
+      if (arrangement[g.winner] === 'kdf') kdf++;
+    }
+    return kdf / decided;
+  }
+  it('the room keeps the table only for the exempt cell: tel_marum kdf/sarim either order, nothing else', () => {
+    const tel = parseMap(maps.tel_marum);
+    expect(roomReserved(tel, ['kdf', 'sarim'])).toBeNull();
+    expect(roomReserved(tel, ['sarim', 'kdf'])).toBeNull();
+    expect(roomReserved(tel, ['kdf', 'kdf'])).not.toBeNull();
+    const wadi = parseMap(maps.wadi_tarfan);
+    expect(roomReserved(wadi, ['kdf', 'sarim'])).not.toBeNull();
+    expect(Object.keys(TABLE_LAYOUT_EXEMPT)).toEqual(['tel_marum']);
+  });
+  it('under the assembly the cell still reads unfair in BOTH spawn orders (KDF at least 65% of 24 seeds): when it reads fair, delete the exemption and re-pin', () => {
+    for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
+      expect(kdfShareUnderAssembly('tel_marum', arrangement), `tel_marum ${arrangement.join('/')} under the assembly: now fair -- delete tel_marum from TABLE_LAYOUT_EXEMPT`).toBeGreaterThanOrEqual(0.65);
+    }
+  }, 600_000);
+  it('the check CAN read fair: wadi_tarfan KDF v Sarim under the same assembly is below 65%', () => {
+    for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
+      expect(kdfShareUnderAssembly('wadi_tarfan', arrangement), `wadi_tarfan ${arrangement.join('/')}`).toBeLessThan(0.65);
+    }
+  }, 600_000);
 });

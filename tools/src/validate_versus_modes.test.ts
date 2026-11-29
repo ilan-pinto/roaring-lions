@@ -178,15 +178,15 @@ describe('the shipped win-mode files', () => {
     for (const { doc } of shipped) for (const mode of ['flag', 'points'] as const) expect(underAUnit(doc.map, ['kdf', 'kdf'], mode), `${doc.map} ${mode}`).toEqual([]);
   });
 
-  it('GH-976 P4, GH-1360 S4: in every KDF-v-Sarim arrangement a mode file can be offered in, no ground has a unit under it (S4 retired the three Sarim atgm_cell exemptions)', () => {
+  it('GH-976 P4, GH-1360 S4: in every KDF-v-Sarim arrangement a mode file can be offered in, the only ground under a unit is the one on the exempt tel_marum cell (an exemption that stops being true must be deleted)', () => {
     const found: string[] = [];
     for (const map of FACTION_MATCHUP_MAPS) for (const arr of ARRANGEMENTS.slice(1)) for (const mode of ['flag', 'points'] as const) found.push(...underAUnit(map, arr, mode));
-    // None of these cells is offered (`WIN_MODE_FAIR_FACTION_CELLS` is empty). Before GH-1360 S4 three Sarim `atgm_cell`s stood on a ground at tick 0
-    // (tel_marum's friendly flag in the KDF-host room, and a bluff_near ground on wadi_tarfan in both orders), so a Sarim raid there began with its hold
-    // running. Each end now stands in the assembly layout with every mode's grounds and the camps CLOSED to it (`versus-reserved.ts`), so the list is
-    // empty: an exemption that stops being true is deleted, and this one has. A ground that gains a unit again goes red here, in the mirror above, and in
-    // `validate_versus_rules.test.ts`'s camp check.
-    expect(found).toEqual([]);
+    // None of these cells is offered (`WIN_MODE_FAIR_FACTION_CELLS` is empty). Before GH-1360 S4 three Sarim `atgm_cell`s stood on a ground at tick 0 (tel_marum's friendly
+    // flag in the KDF-host room, and a bluff_near ground on wadi_tarfan in both orders), so a Sarim raid there began with its hold running. Each end now stands in the assembly
+    // layout with every mode's grounds and the camps CLOSED to it (`versus-reserved.ts`), which retired the two wadi_tarfan entries. The tel_marum one is back because that cell
+    // keeps the spawn table's own offsets (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893: the assembly made it 91.7% KDF); it goes, with the exemption, when Sarim's
+    // tel_marum table is re-authored for the assembly (GH-1900).
+    expect(found).toEqual(['tel_marum kdf/sarim flag friendly flag atgm_cell']);
   });
 
   it('the three camp maps\' camps are point-symmetric about the map centre, forward of the seat, and read where they stand', () => {

@@ -451,8 +451,8 @@ describe('the economy runtime (N3 Task 3)', () => {
     // wadi_tarfan re-pinned for GH-884 (7 Nov 2026): route A's vents moved one tile (hostile (25,32) -> (25,33), friendly (22,15) -> (22,14)), and route geometry is hashed. Was -1264532616. Nothing in the sim moved; with the two points put back by hand the old value reads back.
     // Was -848995620 (tel_marum) before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
     // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was tel_marum 1589467868, wadi_tarfan -1432633581.
-    // Re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were tel_marum -83029956, wadi_tarfan -1439991388.
-    const VERSUS_ECONOMY_PINS =[['tel_marum', 157313725], ['wadi_tarfan', -849905244]] as const;
+    // Re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were tel_marum -83029956, wadi_tarfan -1439991388. tel_marum KDF v Sarim is then EXEMPT from the assembly (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893: the assembly made the cell 91.7% KDF), so its pin is the base's again, 1589467868, byte for byte: the evidence that the exempt room spawns exactly what it did before S4.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', 1589467868], ['wadi_tarfan', -849905244]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);

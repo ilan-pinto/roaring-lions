@@ -262,6 +262,9 @@ export type SeatTable = 'room' | 'default';
 
 export interface PlayOptions {
   capTicks?: number;
+  /** SEAM for the exemption's demotion check (`TABLE_LAYOUT_EXEMPT`): the ground the ends are laid out against, overriding `roomReserved`. A set lays the cell out in the
+   *  assembly even where the room keeps the table; `null` keeps the table. Absent: the room's own. */
+  reserved?: ReadonlySet<number> | null;
   /** CONTROL ONLY: cut the force at this END (0 friendly, 1 hostile; in a
    *  mirror the same number as its side) to one infantry squad (its first
    *  infantry-role unit, `loneSurvivorOf`) before the first tick. In an economy game that end's camp is destroyed at tick 0 as well,
@@ -434,7 +437,7 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
   const roomCap = matchCapTicks(mapId);
   const { sim, typeOf, map } = world(mapId, seed, humanHeldOf(opts.rules ?? 'room', mapId, arrangement, seed));
   const { sideOfEnd, factions, ends } = layoutOf(arrangement);
-  const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends, [undefined, undefined], roomReserved(map, factions));
+  const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends, [undefined, undefined], opts.reserved !== undefined ? opts.reserved : roomReserved(map, factions));
   if (opts.cutSide !== undefined) {
     const placed = force.bySide[sideOfEnd[opts.cutSide]];
     const keep = loneSurvivorOf(placed, (id) => roleOfType(sim, id));

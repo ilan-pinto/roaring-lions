@@ -179,7 +179,7 @@ export const sidesOf = (arm: Arm): [0 | 1, 0 | 1] => (arm === 'normal' ? [0, 1] 
  * this IS `versusSpawns` (pinned in the test against the mirror pins).
  * Returns entity ids by CAMP.
  */
-export function spawnCamps(sim: Sim, typeOf: Map<string, number>, anchors: SandboxAnchors, factionsByCamp: readonly [Faction, Faction], arm: Arm, reserved?: ReadonlySet<number>): [number[], number[]] {
+export function spawnCamps(sim: Sim, typeOf: Map<string, number>, anchors: SandboxAnchors, factionsByCamp: readonly [Faction, Faction], arm: Arm, reserved?: ReadonlySet<number> | null): [number[], number[]] {
   const place = placeOnOpen(sim, typeOf);
   const [ax, ay] = anchors.friendly;
   const [bx, by] = anchors.hostile;
@@ -190,8 +190,10 @@ export function spawnCamps(sim: Sim, typeOf: Map<string, number>, anchors: Sandb
   for (const [id, dx, dy] of versusForceOf(factionsByCamp[0])) camps[0].push(place(id, sideA, ax + dx, ay + dy, faceA));
   for (const [id, dx, dy] of versusForceOf(factionsByCamp[1])) camps[1].push(place(id, sideB, bx - dx, by - dy, faceB));
   // GH-1360 S4: each camp stands in the assembly layout facing the other camp, as `versusSpawns` lays its ends out (camp A at the friendly end).
-  layOutForce(sim, camps[0], frontOf(anchors.friendly, anchors.hostile), reserved);
-  layOutForce(sim, camps[1], frontOf(anchors.hostile, anchors.friendly), reserved);
+  if (reserved !== null) {
+    layOutForce(sim, camps[0], frontOf(anchors.friendly, anchors.hostile), reserved);
+    layOutForce(sim, camps[1], frontOf(anchors.hostile, anchors.friendly), reserved);
+  }
   return camps;
 }
 
