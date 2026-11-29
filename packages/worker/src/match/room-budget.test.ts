@@ -116,7 +116,7 @@ describe('admitRoom', () => {
 
   it('stores a count and nothing else: one row, no code, no player, no address', async () => {
     const d = db();
-    (await admitRoom({ ACCOUNTS: d }, 'friend', NOW)).ok;
+    await admitRoom({ ACCOUNTS: d }, 'friend', NOW);
     expect(d.raw.prepare('SELECT scope, key, n FROM rate_day').all()).toEqual([{ scope: 'rooms', key: 'all', n: 1 }]);
   });
 });
