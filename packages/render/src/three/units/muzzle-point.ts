@@ -92,3 +92,31 @@ export function muzzleWorld(
 export function headingOf(direction: THREE.Vector3): number {
   return Math.atan2(direction.z, direction.x);
 }
+
+/**
+ * GH-1820, the lead's verdict of 29 Nov ("move the flash light and particles to the barrel tip"): the heights every layer of
+ * one shot reads off the ONE muzzle origin, so the round, the flipbook, the modelled flash, the light and the particles cannot
+ * disagree about where the gun ends. `worldY` is the muzzle's world height and `groundY` the drawn ground under it.
+ *
+ * `raised` is true only when the origin is a MEASURED barrel tip (a mesh vehicle with a `turret_pivot`, `muzzleTip` found).
+ * Every other origin (a crew-served weapon's fire point, the infantry fallback at ground height, an unmeasured turret) keeps
+ * today's layers exactly: particles on the ground and the light `flashHeight` above it.
+ *
+ * - `aboveGroundWu`: how far the muzzle stands above the ground (never negative). The round's lift is derived from it.
+ * - `particleLiftWu`: the height a muzzle particle is drawn above the ground for its whole life: the tip's, when raised.
+ * - `lightBaseY`: the Y handed to `FlashLightManager.spawn`, which adds `flashHeight`; so the light sits AT the tip when raised.
+ */
+export interface MuzzleHeights {
+  aboveGroundWu: number;
+  particleLiftWu: number;
+  lightBaseY: number;
+}
+
+export function muzzleHeights(worldY: number, groundY: number, raised: boolean, flashHeight: number): MuzzleHeights {
+  const aboveGroundWu = Math.max(0, worldY - groundY);
+  return {
+    aboveGroundWu,
+    particleLiftWu: raised ? aboveGroundWu : 0,
+    lightBaseY: raised ? worldY - flashHeight : groundY,
+  };
+}

@@ -95,6 +95,8 @@ interface PendingEmission {
   velX: number;
   velY: number;
   speedScale: number;
+  /** GH-1820: the height above the ground every particle of this emission is drawn at (`ParticleSystem.spawn`'s `liftWu`). */
+  liftWu: number;
   /** Total particles this emission owes, computed once at spawn() time --
    *  the same `pick(count) * (0.5 + magnitude*0.9)` burst has always used. */
   total: number;
@@ -136,6 +138,10 @@ export class ParticleSystem {
    *  solid (`isSoftParticleSprite`). Read back through `forEachLive` and
    *  used by the three.js backend's particle material. */
   private readonly soft: Uint8Array;
+  /** GH-1820: how far above the ground under it this particle is drawn, world units, fixed at spawn (0: on the ground, as
+   *  every particle was). A muzzle particle from a measured barrel tip carries the tip's height, so the flash's sparks and
+   *  smoke start where the round does and not on the ground beneath the gun. Read back through `forEachLive`. */
+  private readonly lift: Float64Array;
   /** Resolved hex colours per particle, one ramp step per frame of life. */
   private readonly colors: string[][] = [];
   private readonly alphaCurve: (number[] | undefined)[] = [];
@@ -164,6 +170,7 @@ export class ParticleSystem {
     this.simDated = new Uint8Array(capacity);
     this.layerIdx = new Uint8Array(capacity);
     this.soft = new Uint8Array(capacity);
+    this.lift = new Float64Array(capacity);
     this.colors.length = capacity;
     this.alphaCurve.length = capacity;
     this.sizeCurve.length = capacity;
@@ -214,6 +221,9 @@ export class ParticleSystem {
    * AFTER the speed is drawn, so the random stream is unchanged: rotor wash
    * flings a wider ring the stronger it is (GH-984 N3). Every other caller
    * omits it.
+   *
+   * `liftWu` (default 0) is the height above the ground, in world units, at which every particle of this call is drawn for
+   * its whole life (GH-1820: a muzzle on a measured barrel tip). It changes no motion and draws nothing from `rand`.
    */
   spawn(
     spec: ParticleSpec,
@@ -226,7 +236,8 @@ export class ParticleSystem {
     velX = 0,
     velY = 0,
     det?: SpawnDeterminism,
-    speedScale = 1
+    speedScale = 1,
+    liftWu = 0
   ): void {
     const rand = det?.rand ?? Math.random;
     const ageSec = det?.ageSec ?? 0;
@@ -249,18 +260,18 @@ export class ParticleSystem {
       for (let j = 0; j < n; j++) {
         const a = ageSec - (emitOverMs * j) / n / 1000;
         if (a < 0) continue;
-        this.spawnOne(spec, x, y, dirRad, coneRad, scale, resolved, priority, layerIdx, velX, velY, rand, a, true, speedScale);
+        this.spawnOne(spec, x, y, dirRad, coneRad, scale, resolved, priority, layerIdx, velX, velY, rand, a, true, speedScale, liftWu);
       }
       return;
     }
 
-    this.spawnOne(spec, x, y, dirRad, coneRad, scale, resolved, priority, layerIdx, velX, velY, rand, ageSec, dated, speedScale);
+    this.spawnOne(spec, x, y, dirRad, coneRad, scale, resolved, priority, layerIdx, velX, velY, rand, ageSec, dated, speedScale, liftWu);
 
     if (emitOverMs <= 0 || n <= 1) {
       // Burst path, byte-for-byte the loop this always was: same per-particle
       // work (spawnOne), same order, same count.
       for (let k = 1; k < n; k++) {
-        this.spawnOne(spec, x, y, dirRad, coneRad, scale, resolved, priority, layerIdx, velX, velY, rand, ageSec, dated, speedScale);
+        this.spawnOne(spec, x, y, dirRad, coneRad, scale, resolved, priority, layerIdx, velX, velY, rand, ageSec, dated, speedScale, liftWu);
       }
       return;
     }
@@ -278,6 +289,7 @@ export class ParticleSystem {
       velX,
       velY,
       speedScale,
+      liftWu,
       total: n,
       spawned: 1,
       elapsedMs: 0,
@@ -304,7 +316,8 @@ export class ParticleSystem {
     rand: () => number = Math.random,
     ageSec = 0,
     dated = false,
-    speedScale = 1
+    speedScale = 1,
+    liftWu = 0
   ): void {
     const i = this.freeSlot(priority);
     if (i < 0) return;
@@ -324,6 +337,7 @@ export class ParticleSystem {
     this.priority[i] = priority;
     this.layerIdx[i] = layerIdx;
     this.soft[i] = isSoftParticleSprite(spec.sprite) ? 1 : 0;
+    this.lift[i] = liftWu;
     this.alive[i] = 1;
     this.simDated[i] = dated ? 1 : 0;
     this.colors[i] = resolved;
@@ -389,7 +403,7 @@ export class ParticleSystem {
       const t = Math.min(1, e.elapsedMs / e.durationMs);
       const due = Math.min(e.total, Math.round(t * e.total));
       while (e.spawned < due) {
-        this.spawnOne(e.spec, e.x, e.y, e.dirRad, e.coneRad, e.scale, e.resolved, e.priority, e.layerIdx, e.velX, e.velY, undefined, 0, false, e.speedScale);
+        this.spawnOne(e.spec, e.x, e.y, e.dirRad, e.coneRad, e.scale, e.resolved, e.priority, e.layerIdx, e.velX, e.velY, undefined, 0, false, e.speedScale, e.liftWu);
         e.spawned++;
       }
       if (e.spawned >= e.total) this.pending.splice(p, 1);
@@ -420,10 +434,11 @@ export class ParticleSystem {
    * The trailing `soft` argument is `isSoftParticleSprite(spec.sprite)`,
    * latched at spawn -- a sixth flat argument rather than a widened options
    * object for exactly the no-allocation reason the paragraph above gives.
+   * The seventh, `lift`, is the particle's height above the ground (world units, `spawn`'s `liftWu`; GH-1820).
    */
   forEachLive(
     layerIdx: number,
-    cb: (x: number, y: number, color: string, alpha: number, radius: number, soft: boolean) => void
+    cb: (x: number, y: number, color: string, alpha: number, radius: number, soft: boolean, lift: number) => void
   ): void {
     for (let i = 0; i < this.capacity; i++) {
       if (this.alive[i] === 0 || this.layerIdx[i] !== layerIdx) continue;
@@ -433,7 +448,7 @@ export class ParticleSystem {
       const sizeMul = sampleLerp(this.sizeCurve[i], t, 1);
       const r = this.size[i] * sizeMul;
       if (r <= 0 || alpha <= 0) continue;
-      cb(this.x[i], this.y[i], color, alpha, r, this.soft[i] === 1);
+      cb(this.x[i], this.y[i], color, alpha, r, this.soft[i] === 1, this.lift[i]);
     }
   }
 }

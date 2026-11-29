@@ -209,7 +209,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { captureComposerView } from './capture-view';
 import { AsyncPhotoMemo } from './readback';
-import { FlashLightManager } from './flash-light';
+import { FlashLightManager, FLASH_HEIGHT } from './flash-light';
 import { SupportAircraftManager } from './units/support-aircraft';
 import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
@@ -240,7 +240,7 @@ import {
   type SupportAirPlan,
 } from './support-air';
 import { MuzzleFlashManager, MUZZLE_FLASH_DEFAULT_DURATION_MS } from './units/muzzle-flash';
-import { headingOf, muzzleWorld } from './units/muzzle-point';
+import { headingOf, muzzleHeights, muzzleWorld } from './units/muzzle-point';
 import {
   ExplosionBurstManager,
   EXPLOSION_BURST_CAPACITY,
@@ -7501,6 +7501,8 @@ export class ThreeRenderer implements Renderer {
     // lines below it already populate; the fallback branch reads the exact
     // same `groundWorldY` every particle in this file already anchors to.
     let mzZ: number;
+    // GH-1820: true only for a MEASURED barrel tip (below); `muzzleHeights` then raises the light and the particles to it.
+    let muzzleRaised = false;
     if (meshTurretPivot) {
       // Anchor at the mesh vehicle's own turret pivot -- its REAL, per-entity
       // world position (position/rotation set by the last `updateVehicleMeshes`
@@ -7522,6 +7524,7 @@ export class ThreeRenderer implements Renderer {
         mzY = this.scratchMuzzleWorld.z;
         mzZ = this.scratchMuzzleWorld.y;
         facingRad = headingOf(this.scratchMuzzleDir);
+        muzzleRaised = true;
       } else {
         // No measurable turret geometry (a hand-built template): the old estimate, the pivot plus a flat extension.
         meshTurretPivot.getWorldPosition(this.scratchMuzzleWorld);
@@ -7548,9 +7551,12 @@ export class ThreeRenderer implements Renderer {
     // the ground (the no-turret fallback branch) gives 0 and the round is the object it always was. A turret whose tip could not
     // be measured (the `muzzleTip === null` branch above, a hand-built template) puts `mzZ` at its pivot's height, so that
     // round leaves at the pivot's height too: not 0.
-    const muzzleAboveGroundWu = mzZ - groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
+    // GH-1820 (lead, 29 Nov): `muzzleAt` is the ONE origin every layer of this shot reads its height from -- the round (here),
+    // the light, the flipbook (its ground ring), the modelled flash and the particles (below). Do not resample per layer.
+    const muzzleGroundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
+    const muzzleAt = muzzleHeights(mzZ, muzzleGroundY, muzzleRaised, FLASH_HEIGHT);
     const muzzleLiftOver = (kind: ShellKind): number =>
-      Math.max(0, muzzleAboveGroundWu / WORLD_Y_PER_LIFT_PIXEL - SHELL_PROFILES[kind].baseLiftPx);
+      Math.max(0, muzzleAt.aboveGroundWu / WORLD_Y_PER_LIFT_PIXEL - SHELL_PROFILES[kind].baseLiftPx);
     // Unit polish (14 Oct): the two crew-served teams' own hooks, which the
     // squad path above cannot give a team on one shared `prop` bone -- the
     // Kornet's backblast out of its tube's rear, and the mortar's baseplate
@@ -7682,10 +7688,10 @@ export class ThreeRenderer implements Renderer {
     // Muzzle-flash/blast light (`./flash-light.ts`'s own top comment) -- a
     // no-op when this emitter declares no `light` (`FlashLightManager.spawn`
     // itself no-ops on a missing/zero `decay_ms`, which an absent `light`
-    // object also produces via the `?.` below). Ground height is resampled
-    // here rather than reusing `mzZ` above: the mesh-turret branch sets
-    // `mzZ` to the turret pivot's own world height, but a flash sits
-    // `FLASH_HEIGHT` above the GROUND regardless of which branch fired it.
+    // object also produces via the `?.` below). GH-1820 (lead, 29 Nov): a
+    // measured barrel tip puts the light AT the tip (`muzzleAt.lightBaseY`,
+    // which `spawn` lifts by `FLASH_HEIGHT`); every other origin keeps it
+    // `FLASH_HEIGHT` above the ground under the muzzle, as before.
     // `light.color` -- a palette key such as `vfx.fire` -- is now read,
     // resolved through the same `overlayColor` every other palette-key
     // consumer in this file already uses, falling back to `vfx.fire`'s own
@@ -7695,7 +7701,7 @@ export class ThreeRenderer implements Renderer {
       this.flashLights.spawn(
         mzX,
         mzY,
-        groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY),
+        muzzleAt.lightBaseY,
         light,
         this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK)
       );
@@ -7718,8 +7724,7 @@ export class ThreeRenderer implements Renderer {
     // flat fallback below) and therefore no recipe.
     const muzzleRecipe = this.flipbookRecipeOf(emitter);
     if (muzzleShown && !this.quiet && muzzleRecipe) {
-      const gh = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
-      this.flipbook.spawnRecipe(muzzleRecipe, mzX, mzZ, mzY, power, facingRad, gh);
+      this.flipbook.spawnRecipe(muzzleRecipe, mzX, mzZ, mzY, power, facingRad, muzzleGroundY);
     }
     if (muzzleShown && emitter && this.particleSystem) {
       const dirTurns = facingRad / (Math.PI * 2);
@@ -7756,7 +7761,9 @@ export class ThreeRenderer implements Renderer {
         // has to happen per layer, not once for the whole emitter the way
         // `fxLayer` used to be hoisted above this loop.
         const fxLayer = fxLayerIndex(emitter.layer, layer.additive ?? false);
-        this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer);
+        // GH-1820 (lead, 29 Nov): drawn at the barrel tip's height for its whole life when the tip is measured, not on the
+        // ground under it (which read as a bright ball low on the hull front).
+        this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, muzzleAt.particleLiftWu);
       }
     } else if (muzzleShown && !airLaunch) {
       // No emitter authored for this weapon class yet: the flat-colour
@@ -7764,15 +7771,16 @@ export class ThreeRenderer implements Renderer {
       // reproduced through the SAME ParticleSystem pool real emitters use
       // rather than a second FX mechanism -- see spawnFlatFx's own doc
       // comment.
+      const lift = muzzleAt.particleLiftWu;
       if (type.isSoft) {
-        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 5, 7);
+        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 5, 7, lift);
       } else {
-        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 14, 4);
-        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 10, 8);
+        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 14, 4, lift);
+        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 10, 8, lift);
         // Polish VR-09: the smoke was `#6B6355`, the one off-palette colour in
         // this file. `limestone.7` is the nearest entry a world colour may use
         // (CIEDE2000 5.81); `karst.3` is nearer (3.32) but terrain-only.
-        this.spawnFlatFx(mzX, mzY, this.overlayColor(MUZZLE_SMOKE_KEY), 7, 18);
+        this.spawnFlatFx(mzX, mzY, this.overlayColor(MUZZLE_SMOKE_KEY), 7, 18, lift);
       }
     }
   }
@@ -8127,7 +8135,7 @@ export class ThreeRenderer implements Renderer {
    * on `FX_LAYER_BELOW`, matching Pixi's `puffs` -- they draw on `fxG` (the
    * below layer) unconditionally, never `fxAboveG`.
    */
-  private spawnFlatFx(x: number, y: number, color: string, radiusPx: number, lifetimeFrames: number): void {
+  private spawnFlatFx(x: number, y: number, color: string, radiusPx: number, lifetimeFrames: number, liftWu = 0): void {
     if (!this.particleSystem) return;
     const spec: ParticleSpec = {
       count: 1,
@@ -8137,7 +8145,7 @@ export class ThreeRenderer implements Renderer {
       alpha_over_life: [0.85, 0],
       color_over_life: [color],
     };
-    this.particleSystem.spawn(spec, x, y, 0, FLAT_FX_MAGNITUDE, 0, FX_LAYER_BELOW);
+    this.particleSystem.spawn(spec, x, y, 0, FLAT_FX_MAGNITUDE, 0, FX_LAYER_BELOW, 0, 0, undefined, 1, liftWu);
   }
 
   /** The emitter a moving vehicle trails, by name (GH-871 P4: the rain swaps it; `theme-identity.test.ts` pins it). */
