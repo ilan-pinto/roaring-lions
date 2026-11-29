@@ -183,6 +183,7 @@ import { FACTION_MATCHUP_MAPS, VERSUS_FAIR_MAPS, matchCapTicks, seatRules, sides
 import { standMapStructures } from '../../../packages/app/src/map-sim';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { versusForceOf, versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { outcomeOf, productionOf, unitCost, type MatchResult, type OutcomeProduction } from '../../../packages/app/src/net/outcome';
 import { versusRoster } from '../../../packages/app/src/net/versus-roster';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
@@ -433,7 +434,7 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
   const roomCap = matchCapTicks(mapId);
   const { sim, typeOf, map } = world(mapId, seed, humanHeldOf(opts.rules ?? 'room', mapId, arrangement, seed));
   const { sideOfEnd, factions, ends } = layoutOf(arrangement);
-  const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends);
+  const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends, [undefined, undefined], roomReserved(map, factions));
   if (opts.cutSide !== undefined) {
     const placed = force.bySide[sideOfEnd[opts.cutSide]];
     const keep = loneSurvivorOf(placed, (id) => roleOfType(sim, id));

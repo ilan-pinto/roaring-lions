@@ -63,7 +63,7 @@ describe('the Sarim Free play force (GH-1381)', () => {
     }
   });
 
-  it('stands the player at the friendly anchor and the KDF at the hostile one, no two bodies on a tile, out of contact', () => {
+  it('stands the player at the friendly anchor and the KDF at the hostile one, no two ground bodies on a tile', () => {
     for (const mapId of ids) {
       const { sim, typeOf, anchors } = world(mapId);
       sarimSandboxSpawns(sim, typeOf, anchors, { civ: false });
@@ -91,18 +91,36 @@ describe('the Sarim Free play force (GH-1381)', () => {
       const d = (c: number[], p: readonly number[]): number => Math.hypot(c[0] / c[2] - p[0], c[1] / c[2] - p[1]);
       expect(d(centroid[0], anchors.friendly) < d(centroid[0], anchors.hostile), `${mapId}: Sarim at the friendly end`).toBe(true);
       expect(d(centroid[1], anchors.hostile) < d(centroid[1], anchors.friendly), `${mapId}: KDF at the hostile end`).toBe(true);
-      // The closest pair across the line, in tiles: never inside 7 on any listed map (measured minimum 7.07, beit_sahwan_4), so neither side opens
-      // the game already in a firefight it did not choose. Was 10 (measured 10.0, umm_zeitoun_4) until GH-1360 S4: each force now stands in the assembly
-      // layout, whose front rank is the force's centre moved forward by half its depth, so the two front ranks start up to 3 tiles nearer. Only
-      // beit_sahwan_4, whose anchors are 16 tiles apart, falls under 10 (next: ein_qasab_3 at 11.18); the lead may want it wider.
-      let gap = Infinity;
-      for (let i = 0; i < sim.entityCount; i++) {
-        for (let j = 0; j < sim.entityCount; j++) {
-          if (st.side[i] !== 0 || st.side[j] !== 1) continue;
-          gap = Math.min(gap, Math.hypot((st.posX[i] - st.posX[j]) / 65536, (st.posY[i] - st.posY[j]) / 65536));
-        }
-      }
-      expect(gap, mapId).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  // "Out of contact" is a property of play, not of a tile count: the old test held the closest cross-side pair to 10 tiles (7 after GH-1360 S4 moved the front
+  // ranks nearer), a ratchet on a proxy. What the player meets is whether anyone shoots before an order is given, so that is what is held: with every unit idle,
+  // no `fire` event in the first IDLE_TICKS (600, 30 s). It is the SAME property on the merge base and on the layout: 16 maps fail it today (19 at the base),
+  // 15 of them on tick 1 or 5, and that is pre-existing (GH-1895), so they are NAMED, each with a demotion check below.
+  const IDLE_TICKS = 600;
+  /** The maps whose first idle shot comes inside IDLE_TICKS (GH-1895). When a map stops, its demotion check fails: delete the entry. */
+  const FIRES_EARLY: readonly string[] = [
+    'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'khan_rafid_3', 'deir_amun', 'deir_amun_2', 'deir_amun_3', 'jurf_nadi_4',
+    'bir_tarsha_3', 'bir_tarsha_4', 'mina_sahil_2', 'qasr_liwan', 'qasr_liwan_5', 'umm_zeitoun_3', 'umm_zeitoun_4', 'wadi_halam_basin',
+  ];
+  /** The tick of the first `fire` event over IDLE_TICKS idle ticks, or -1. */
+  function firstIdleShot(mapId: MapId): number {
+    const { sim, typeOf, anchors } = world(mapId);
+    sarimSandboxSpawns(sim, typeOf, anchors, { civ: false });
+    for (let t = 0; t < IDLE_TICKS; t++) {
+      if (sim.tick().some((e) => e.kind === 'fire')) return sim.tickCount;
+    }
+    return -1;
+  }
+  it(`no shot is fired in the first ${IDLE_TICKS} idle ticks on any listed map but the named ${FIRES_EARLY.length} (GH-1895)`, () => {
+    const fired = ids.filter((mapId) => firstIdleShot(mapId) >= 0);
+    expect(fired.filter((m) => !FIRES_EARLY.includes(m)), 'a map that opens in a firefight and is not on the named list').toEqual([]);
+  });
+  it('every named early-fire map still fires early (the demotion check: when one stops, delete its entry)', () => {
+    for (const mapId of FIRES_EARLY as readonly MapId[]) {
+      expect(ids, `${mapId} is a listed map`).toContain(mapId);
+      expect(firstIdleShot(mapId), `${mapId}: no shot inside ${IDLE_TICKS} idle ticks any more -- delete it from FIRES_EARLY`).toBeGreaterThanOrEqual(0);
     }
   });
 

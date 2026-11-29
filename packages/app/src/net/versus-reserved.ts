@@ -6,12 +6,20 @@
  * it is told which tiles to keep clear, for EVERY mode a map's files carry (the room does not know at spawn which one is played, and
  * a mirror room offers them all).
  *
- * `reservedTiles` returns tile indices (`y * width + x`): the rules file's two economy camps and, unless `economy` (a KDF-v-Sarim room with no win
- * mode, which plays none), the mode file's camps, flag grounds and scoring (points) grounds. Pure data, no sim.
+ * `reservedTiles` returns tile indices (`y * width + x`): the rules file's two camps and, for a win-mode room, the mode file's camps, flag grounds and
+ * scoring (points) grounds; for an `economy` room (KDF v Sarim, no win mode, which plays none) the rules file's INCOME zones instead. A unit standing
+ * on an income zone at tick 0 holds it from the first tick and is paid for it, so who opens holding income would otherwise depend on where the layout
+ * dropped units rather than on the map (the review of PR 1893: the Sarim end's income fell 20 to 0 a minute on `wadi_tarfan` and rose 60 to 80 on
+ * `tel_marum` under the first cut of this slice). Pure data, no sim.
  */
 import { versusModes, versusRules } from '@lions/data';
 
 type Rect = readonly [number, number, number, number];
+
+/** `reservedTiles` for a room of `factions` on `map` (a parsed map): the one call every caller that models a room makes, so none of them forgets it. A room of two factions is the economy room. */
+export function roomReserved(map: { id: string; width: number; height: number; zones: Readonly<Record<string, readonly number[]>> }, factions: readonly [string, string]): ReadonlySet<number> {
+  return reservedTiles(map.id, map.width, map.height, map.zones, factions[0] !== factions[1]);
+}
 
 /** Every tile (y * width + x) a unit of a versus end must not start on, on `mapId`, from its rules file and its mode file. `zones` is the map's named rectangles. */
 export function reservedTiles(mapId: string, width: number, height: number, zones: Readonly<Record<string, readonly number[]>>, economy = false): ReadonlySet<number> {
@@ -21,8 +29,13 @@ export function reservedTiles(mapId: string, width: number, height: number, zone
   };
   const rules = (versusRules as Readonly<Record<string, (typeof versusRules)[string] | undefined>>)[mapId];
   if (rules !== undefined) for (const end of ['friendly', 'hostile'] as const) add(rules.ends[end].camp.at, rules.ends[end].camp.size);
-  // An ECONOMY room (KDF v Sarim, no win mode) plays no win mode: its income zones are the same ground as a points mode's, and the first tick's holders there are
-  // part of how it opens (`tools/src/net/view.test.ts` reads the Sarim end holding its own bluff), so only its camps are kept clear.
+  // An ECONOMY room plays no win mode: its scoring ground is the rules file's income zones, kept clear for the same reason a points mode's are.
+  if (economy && rules !== undefined) {
+    for (const z of rules.income_zones ?? []) {
+      const r = zones[z.zone];
+      if (r !== undefined) add([r[0], r[1]], [r[2], r[3]]);
+    }
+  }
   const modes = economy ? undefined : (versusModes as Readonly<Record<string, (typeof versusModes)[string] | undefined>>)[mapId];
   if (modes !== undefined) {
     for (const end of ['friendly', 'hostile'] as const) {

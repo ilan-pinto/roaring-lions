@@ -20,13 +20,15 @@ const APPENDED = ['mbt_lavi_camo', 'spg_long_range', 'ugv_recon_dog', 'at_nlos_t
 const MATCHED_TYPES = 39;
 // Was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
 // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else: tel_marum was 2673683950, beit 701662394, the brigade camo world 546336247.
-const TEL_MATCHED_PIN = 1799587932;
+// Re-pinned in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Was 1799587932.
+const TEL_MATCHED_PIN = 3872557148;
 const BEIT_MATCHED_PIN = 981645109;
 // Was 422407671 (the first build of this PR). Moved by the review fix that turns the slots into each seat's own
 // frame (`slotTile`) with the two shallower rows: tel_marum's enemy lies along -y, so the camo Lavi now stands behind
 // its seat (26,47) instead of out on its flank. The matched pins beside it did not move.
 // Was 3730337271 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-const BRIGADE_CAMO_PIN = 331835105;
+// Re-pinned in the same review of PR 1893 (see TEL_MATCHED_PIN). Was 331835105.
+const BRIGADE_CAMO_PIN = 197813985;
 
 type Kit = 'matched' | 'brigade';
 interface SeatOpts { kit?: Kit; unlocks?: string[]; kind?: 'human' | 'bot' }

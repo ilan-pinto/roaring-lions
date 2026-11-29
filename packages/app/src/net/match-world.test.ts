@@ -42,7 +42,8 @@ describe('buildMatchWorld', () => {
     // beit re-pinned 28 Oct 2026 for its seat 0 at (4,22) (GH-560 Task 7B): the spawn moved and nothing else. Was 823410040 (here and in the two kit pins below).
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 1075203618 (beit) and 682632360 (tel).
     // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-    for (const [map, pin] of [['beit_sahwan_outskirts', 981645109], ['tel_marum', 1799587932]] as const) {
+    // tel_marum re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Was 1799587932; beit did not move.
+    for (const [map, pin] of [['beit_sahwan_outskirts', 981645109], ['tel_marum', 3872557148]] as const) {
       const w = buildMatchWorld(config(map, ['kdf', 'kdf'], 20260727));
       for (let i = 0; i < 200; i++) w.sim.tick();
       expect(w.sim.hash()).toBe(pin);
@@ -288,7 +289,7 @@ describe("a matched room, and a brigade room with equal claims, build today's by
   // Re-pinned for GH-884 (5 Nov 2026), see the first describe's note: the apsStockLive fold. Was 1075203618 (beit) and 682632360 (tel).
   // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
   // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was 701662394 (beit) and 2673683950 (tel).
-  const PINS = [['beit_sahwan_outskirts', 981645109], ['tel_marum', 1799587932]] as const;
+  const PINS = [['beit_sahwan_outskirts', 981645109], ['tel_marum', 3872557148]] as const;
   const SEED = 20260727;
 
   it("kit 'matched' with empty tiers: the pins, and the roster registered once", () => {
@@ -450,7 +451,8 @@ describe('the economy runtime (N3 Task 3)', () => {
     // wadi_tarfan re-pinned for GH-884 (7 Nov 2026): route A's vents moved one tile (hostile (25,32) -> (25,33), friendly (22,15) -> (22,14)), and route geometry is hashed. Was -1264532616. Nothing in the sim moved; with the two points put back by hand the old value reads back.
     // Was -848995620 (tel_marum) before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
     // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was tel_marum 1589467868, wadi_tarfan -1432633581.
-    const VERSUS_ECONOMY_PINS =[['tel_marum', -83029956], ['wadi_tarfan', -1439991388]] as const;
+    // Re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were tel_marum -83029956, wadi_tarfan -1439991388.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', 157313725], ['wadi_tarfan', -849905244]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);

@@ -19,6 +19,7 @@ import {
 } from './versus-probe';
 import { PER_SEED_SCHEMA, parsePerSeed, type PerSeedFile } from './per-seed';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 
 // Every test that plays FULL games carries this instead of vitest's 5 s
@@ -336,10 +337,12 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // Re-read for GH-1360 S4 (each end stands in the assembly layout): seeds seedOf(0) = 1000 and seedOf(1) = 8919 play the SAME game under both tables, and the
     // first of seeds 0-23 where they differ is seedOf(2) = 16838: side 0 by annihilation at 2580 ticks under the room's table, at 1400 under the single-player
     // one. Was seedOf(0) = 1000 (side 1 at 3240 / 2920).
+    // Re-read in the review of PR 1893 (`play` now spawns with the room's reserved ground, as `buildMatchWorld` does): seedOf(2) = 16838 is still the first that differs
+    // (seeds 0 and 1 play the same game), side 0 by annihilation at 1980 ticks under the room's table, at 2160 under the single-player one. Were 2580 / 1400.
     const seed = seedOf(2);
     expect(seed).toBe(16838);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 2580 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 1400 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1980 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 2160 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
@@ -560,7 +563,7 @@ describe('the formation arm (GH-859 P1a, spec 8.7)', () => {
   function orderedForce(formation: Parameters<typeof order>[3]) {
     const { sim, typeOf, map } = world('beit_sahwan_outskirts', 1000);
     const { sideOfEnd, factions, ends } = layoutOf(['kdf', 'kdf']);
-    const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends);
+    const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends, [undefined, undefined], roomReserved(map, factions));
     const queued: Command[] = [];
     sim.queueCommand = ((q) => (c: Command) => { queued.push(c); q(c); })(sim.queueCommand.bind(sim));
     order(sim, (side) => force.bySide[side], sideOfEnd, formation);

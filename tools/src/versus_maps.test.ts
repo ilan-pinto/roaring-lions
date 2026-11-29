@@ -46,6 +46,7 @@ import { Sim } from '../../packages/sim/src/sim';
 import { standMapStructures } from '../../packages/app/src/map-sim';
 import { sandboxAnchors } from '../../packages/app/src/sandbox-anchors';
 import { versusForceOf, versusSpawns } from '../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../packages/app/src/net/versus-reserved';
 
 const VERSUS_MAPS = ['wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l'] as const;
 
@@ -183,9 +184,9 @@ describe.each(VERSUS_MAPS)('versus map %s', (id) => {
   // force stands on both ends as each other's half-turn twin (a layout that favoured an end would be unfair by construction), every body is the
   // table's type, on open ground of its own mask, and no two bodies of an end share a tile.
   it.each(PAIRINGS)('spawns %s against %s on the map, each end laid out facing the other, and the mirror pairing a half-turn twin', (f0, f1) => {
-    const { sim, typeOf } = world(id);
+    const { sim, typeOf, map: parsed } = world(id);
     const anchors = sandboxAnchors(json);
-    const force = versusSpawns(sim, typeOf, anchors, [f0, f1]);
+    const force = versusSpawns(sim, typeOf, anchors, [f0, f1], undefined, [undefined, undefined], roomReserved(parsed, [f0, f1]));
     const tileOf = (e: number): Pt => [sim.state.posX[e] / 65536 - 0.5, sim.state.posY[e] / 65536 - 0.5];
     const wrong: string[] = [];
     for (const side of [0, 1] as const) {

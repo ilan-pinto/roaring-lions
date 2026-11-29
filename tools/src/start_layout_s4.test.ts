@@ -11,7 +11,7 @@
 //   player's force faces the opposition.
 import { describe, expect, it } from 'vitest';
 import { maps } from '@lions/data/content';
-import { parseMap } from '@lions/data';
+import { parseMap, versusRules } from '@lions/data';
 import { startFaceOf, type StartFront } from '@lions/sim';
 import { entriesOf, freePlayStart, overlaps, versusCells, versusStart, type Start } from './backtest/spacing-census';
 import { versusAnchors } from '../../packages/app/src/net/versus-seats';
@@ -19,7 +19,10 @@ import { sandboxAnchors } from '../../packages/app/src/sandbox-anchors';
 import { versusForceOf } from '../../packages/app/src/net/versus-force';
 import { SANDBOX_KDF } from '../../packages/app/src/sandbox-force';
 import { frontOf } from '../../packages/app/src/start-force-layout';
-import type { Faction } from '@lions/net';
+import { sidesOfFactions, validateConfig, type Faction, type MatchConfig } from '@lions/net';
+import type { Sim } from '@lions/sim';
+import { buildMatchWorld } from '../../packages/app/src/net/match-world';
+import { reservedTiles } from '../../packages/app/src/net/versus-reserved';
 
 /** The move ratchet for a versus end, tiles from the table's own offset (measured 16.5 on tel_marum kdf/sarim, plus one). */
 const MAX_VERSUS_MOVE_TILES = 17.5;
@@ -142,4 +145,75 @@ describe('free play: the player force stands in the assembly layout, facing the 
       for (let k = 0; k < SANDBOX_KDF.length; k++) expect(sim.state.facing[k], `${m}: entity ${k} facing`).toBe(face);
     });
   }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The room's REAL spawn (`buildMatchWorld`), which is what two machines build. The review of PR 1893 found that the probe, the twin test and `spawnCamps` had
+// each been spawning WITHOUT the reserved ground `buildMatchWorld` passes, so every fairness claim was about a world no room builds: on milh_flats the room's
+// two ends were not half-turn twins (all 30 bodies off, side 1 about 2 tiles from its twin, the ifv and dozer slots swapped) while the probe's were.
+// ---------------------------------------------------------------------------------------------------------------------
+function roomConfig(map: string, factions: readonly [Faction, Faction], seed = 1234): MatchConfig {
+  const sides = sidesOfFactions([factions[0], factions[1]]);
+  const seat = (s: 0 | 1) => ({ seat: s, side: sides[s], faction: factions[s], kit: 'matched', tiers: {}, unlocks: [], player: `p${s}`, callsign: `c${s}`, kind: 'human' });
+  const c = validateConfig({ matchId: 'M', code: 'ABCDEF', seed, map, mode: 'versus', seats: [seat(0), seat(1)], pace: { kind: 'realtime' }, hashEveryTicks: 20, bufferTicks: 2, build: 'b', dataDigest: 0 });
+  if (c === null) throw new Error('bad room fixture');
+  return c;
+}
+
+/** Every living ground body of `side`, in id (spawn) order, as [tx, ty, facing, type id]. */
+function groundOf(sim: Sim, side: number): [number, number, number, string][] {
+  const out: [number, number, number, string][] = [];
+  for (let i = 0; i < sim.entityCount; i++) {
+    const t = sim.unitTypes[sim.state.typeIdx[i]];
+    if (sim.state.alive[i] !== 1 || sim.state.side[i] !== side || t.isAir) continue;
+    out.push([sim.state.posX[i] >> 16, sim.state.posY[i] >> 16, sim.state.facing[i], t.id]);
+  }
+  return out;
+}
+
+describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)", () => {
+  const SYMMETRIC = ['wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l'] as const;
+  it.each(SYMMETRIC)("%s: the mirror room's two ends are exact half-turn twins, body for body, and face opposite ways", (id) => {
+    const w = buildMatchWorld(roomConfig(id, ['kdf', 'kdf']));
+    const a = groundOf(w.sim, 0);
+    const b = groundOf(w.sim, 1);
+    expect(a.length).toBeGreaterThan(10);
+    expect(b.length).toBe(a.length);
+    const W = w.sim.width;
+    const H = w.sim.height;
+    const off = a.flatMap(([x, y, , type], k) => {
+      const [bx, by, , btype] = b[k];
+      return bx === W - 1 - x && by === H - 1 - y && btype === type ? [] : [`#${k} ${type} at ${x},${y} wants its twin at ${W - 1 - x},${H - 1 - y}, side 1 stands ${btype} at ${bx},${by}`];
+    });
+    expect(off).toEqual([]);
+    for (let k = 0; k < a.length; k++) expect(Math.abs(a[k][2] - b[k][2]), `#${k} facing`).toBe(32768);
+  });
+  const ROOMS: readonly (readonly [string, readonly [Faction, Faction]])[] = versusCells().map((c) => [c.map, c.arrangement] as const);
+  it.each(ROOMS)("%s %s: no ground body of the room's world starts on a reserved tile (its camps, and its modes' grounds or its income zones)", (id, factions) => {
+    const w = buildMatchWorld(roomConfig(id, factions));
+    const json = maps[id as keyof typeof maps];
+    const reserved = reservedTiles(id, w.sim.width, w.sim.height, parseMap(json).zones, factions[0] !== factions[1]);
+    expect(reserved.size).toBeGreaterThan(0);
+    const on: string[] = [];
+    for (const side of [0, 1]) for (const [x, y, , type] of groundOf(w.sim, side)) if (reserved.has(y * w.sim.width + x)) on.push(`side ${side} ${type} at ${x},${y}`);
+    expect(on).toEqual([]);
+  });
+  it("an economy room's ground bodies start on none of the rules file's income zones, read straight from the file and the map (no reservedTiles in the oracle)", () => {
+    let zonesChecked = 0;
+    for (const c of versusCells().filter((x) => x.arrangement[0] !== x.arrangement[1])) {
+      const w = buildMatchWorld(roomConfig(c.map, c.arrangement));
+      const zones = parseMap(maps[c.map as keyof typeof maps]).zones;
+      const rules = versusRules[c.map];
+      for (const z of rules.income_zones ?? []) {
+        const [x0, y0, zw, zh] = zones[z.zone];
+        zonesChecked++;
+        for (const side of [0, 1]) {
+          for (const [x, y, , type] of groundOf(w.sim, side)) {
+            expect(x >= x0 && x < x0 + zw && y >= y0 && y < y0 + zh, `${c.map} ${c.arrangement.join('/')}: side ${side} ${type} at ${x},${y} stands on income zone ${z.zone}`).toBe(false);
+          }
+        }
+      }
+    }
+    expect(zonesChecked).toBeGreaterThanOrEqual(30);
+  });
 });

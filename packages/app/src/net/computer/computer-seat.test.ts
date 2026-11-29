@@ -103,11 +103,8 @@ describe('a match against the computer seat runs to a result with no network at 
     expect(run.computerOrders).toBeGreaterThan(0);
   }, 300_000);
 
-  it('a passive human on milh_flats (the worst cell) is found: the match reaches a result inside 20 sim-minutes, seeds 1001, 1002 and 1004', () => {
-    // Seeds 1001, 1002 and 1004 since GH-1360 S4 (each end stands in the assembly layout, so milh_flats' opening moved): seed 1003 now ends with the human's drone and Peten
-    // alive over two Lavis and a D9 that never kill them (no result by 8,000 ticks, none by 24,000), the other seven of 1001-1008 end by annihilation in 3,080 to 5,460 ticks.
-    // Reported on GH-1360, not chased (design D12). Was seeds 1001-1003.
-    for (const seed of [1001, 1002, 1004]) {
+  it('a passive human on milh_flats (the worst cell) is found: the match reaches a result inside 20 sim-minutes, seeds 1001-1003', () => {
+    for (const seed of [1001, 1002, 1003]) {
       const run = play({ ...REQ, map: 'milh_flats', seed }, { maxTicks: 24_000 });
       expect(run.result, `seed ${seed}: no result after ${run.ticks} ticks`).not.toBeNull();
     }

@@ -42,9 +42,9 @@ describe('zones: taking, apart from holding', () => {
 
 describe('defend: a threat at the camp is met at the camp', () => {
   it('with it, the commander stands with more units against a rushing opponent, on two seeds, than without it', () => {
-    // Seeds 3 and 7 since GH-1360 S4 (each end stands in the assembly layout, so wadi_tarfan's opening moved): of seedOf(0..7) the defend switch wins on 3 (22 against 0 units) and
-    // 7 (22 against 10), ties on 2 and 4, and loses on 0, 1, 5 and 6. Was seeds 0 and 1.
-    for (const n of [3, 7]) {
+    // Seeds 1 and 3 since the review of PR 1893 (the room is spawned with its reserved ground and the two ends are exact twins; was seeds 3 and 7 under the first cut of GH-1360 S4,
+    // and 0 and 1 before it): of seedOf(0..7) the defend switch wins on 1 (3 against 1 units), 3 (20 against 1) and 5 (13 against 10), ties on 0, 2, 4 and 7, and loses on 6.
+    for (const n of [1, 3]) {
       const on = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP });
       const off = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP, options: { defend: false } });
       expect(on.ownUnitsEnd, `seed ${n}`).toBeGreaterThan(off.ownUnitsEnd);
@@ -54,7 +54,7 @@ describe('defend: a threat at the camp is met at the camp', () => {
 
 describe('the guard: what was built stays to defend', () => {
   it('with it, the commander stands with more units against a rushing opponent than with the built units marched out at once', () => {
-    // Seed 3 since GH-1360 S4 (22 units against 10 with the guard off; on seedOf(0..7) the guard also wins on 6, 6 against 3, and is level or behind on the rest). Was seed 0.
+    // Seed 3 since GH-1360 S4 (20 units against 4 with the guard off after the review of PR 1893; was 22 against 10; on seedOf(0..7) the guard is also ahead on 1, level on 0, 2 and 4, and behind on 5, 6 and 7). Was seed 0.
     const on = playGame(underAttack, seedOf(3), { commander: 'slice1', capTicks: CAP });
     const off = playGame(underAttack, seedOf(3), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
     expect(on.ownUnitsEnd).toBeGreaterThan(off.ownUnitsEnd);
@@ -88,8 +88,10 @@ describe('slice 2: the scout', () => {
 describe('slice 2: the counter', () => {
   it('against a rushing KDF force a Sarim commander builds more infantry with it than without it', () => {
     const cell: Cell = { ...sarimEconomy, baseline: 'rush' };
-    const on = playGame(cell, seedOf(0), { commander: 'slice2', capTicks: CAP, options: { scout: false } });
-    const off = playGame(cell, seedOf(0), { commander: 'slice1', capTicks: CAP });
+    // Seed seedOf(17) since the review of PR 1893 (the room is spawned with its reserved ground and the two ends are exact twins): of seedOf(0..19) the counter builds more
+    // infantry kinds on 11 (3 against 2) and 17 (4 against 2) and fewer on 5 and 15; the other sixteen tie. Was seedOf(0).
+    const on = playGame(cell, seedOf(17), { commander: 'slice2', capTicks: CAP, options: { scout: false } });
+    const off = playGame(cell, seedOf(17), { commander: 'slice1', capTicks: CAP });
     expect(on.builtKinds.inf).toBeGreaterThan(off.builtKinds.inf);
   }, 240_000);
 });

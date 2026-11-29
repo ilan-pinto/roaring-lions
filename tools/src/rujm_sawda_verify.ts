@@ -37,6 +37,7 @@ import { builtShare } from '../../packages/app/src/ambience';
 import { standMapStructures } from '../../packages/app/src/map-sim';
 import { sandboxAnchors } from '../../packages/app/src/sandbox-anchors';
 import { versusForceOf, versusSpawns } from '../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../packages/app/src/net/versus-reserved';
 import { versusRulesFailures } from '../validate_versus_rules.mjs';
 
 export const SIZE = 80;
@@ -287,7 +288,7 @@ export function verifyRujmSawda(json: MapJson, rules: VersusRulesJson): Report {
     // every formation tile is open to wheels and off the camps, and (below) that the mirror pairing's two ends are each other's half-turn twin.
     for (const [f0, f1] of PAIRINGS) {
       const w = world(json);
-      const force = versusSpawns(w.sim, w.typeOf, anchors, [f0, f1]);
+      const force = versusSpawns(w.sim, w.typeOf, anchors, [f0, f1], undefined, [undefined, undefined], roomReserved(w.map, [f0, f1]));
       const tileOf = (e: number): Pt => [w.sim.state.posX[e] / 65536 - 0.5, w.sim.state.posY[e] / 65536 - 0.5];
       if (f0 === f1) {
         force.bySide[0].forEach((e, i) => {

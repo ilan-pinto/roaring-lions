@@ -628,7 +628,7 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
   // The flag block these games read is `flagBlockOf(file, false)`; if that ever returns the staged flag_setup, both go red.
   const FLAG_V1_GAME_PIN = {
     // Re-read for GH-1360 S4 (each end stands in the assembly layout): the two seats of a symmetric map are now exact half-turn twins, so the plan's two raids arrive
-    // together and the game ends `mutual` (both flags held at once) at the same tick on every seed of wadi_tarfan. Was { hash 140936277, digest 1985883999, side 1 by
+    // together and the game ends `mutual` (both flags held at once) at the same tick on THIS seed (35000); it is not every seed (the review of PR 1893 read wadi_tarfan seedOf(3) ending with side 1 by the objective at 1240). Was { hash 140936277, digest 1985883999, side 1 by
     // the objective at 1240 } (wadi_tarfan) and { hash 2495921269, digest 896909483, side 0 by the objective at 1360 } (rujm_sawda).
     wadi_tarfan: { probe: { hash: 2336348381, digest: 1067411934 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
     rujm_sawda: { probe: { hash: 3105118665, digest: 2518077222 }, result: { winner: null, by: 'mutual', ticks: 1400 } },

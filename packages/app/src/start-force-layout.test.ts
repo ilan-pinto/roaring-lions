@@ -49,27 +49,45 @@ describe('layOutForce (GH-1360 S4)', () => {
     sim.tick();
     expect(() => layOutForce(sim, ids, 'E')).toThrow(/only before the first tick/);
   });
-  it('a reserved tile is closed to the slots and the free spot, and the masks come back byte for byte', () => {
+  /** A write to the sim's own mask throws: invariant 4, nothing outside the sim mutates sim state. */
+  function readOnlyMasks(sim: Sim): void {
+    const guard = (a: Uint8Array): Uint8Array => new Proxy(a, { set: () => { throw new Error('the layout wrote a sim mask'); } });
+    const foot = guard(sim.blocked);
+    Object.defineProperty(sim, 'blocked', { value: foot });
+    Object.defineProperty(sim, 'blockedVehicle', { value: sim.blockedVehicle === sim.blocked ? foot : guard(sim.blockedVehicle) });
+  }
+  it('a reserved tile is kept clear of the slots and the free spot, and the sim\'s masks are never written (invariant 4)', () => {
     const open = crowded();
     layOutForce(open.sim, open.ids, 'E');
     const tiles = new Set(open.ids.map((i) => (open.sim.state.posY[i] >> 16) * W + (open.sim.state.posX[i] >> 16)));
     const { sim, ids } = crowded();
-    const before = [...sim.blocked];
-    const beforeV = [...sim.blockedVehicle];
+    readOnlyMasks(sim);
     layOutForce(sim, ids, 'E', tiles);
     for (const i of ids) expect(tiles.has((sim.state.posY[i] >> 16) * W + (sim.state.posX[i] >> 16)), `body ${i} stands on a reserved tile`).toBe(false);
-    expect([...sim.blocked]).toEqual(before);
-    expect([...sim.blockedVehicle]).toEqual(beforeV);
+    expect(new Set(ids.map((i) => `${sim.state.posX[i] >> 16},${sim.state.posY[i] >> 16}`)).size).toBe(ids.length);
   });
-  it('the masks come back even when a reserved tile was already blocked, and when the layout throws', () => {
+  it('a reserved tile that is already blocked changes nothing, and a ticked sim refuses without a mask write', () => {
     const { sim, ids } = crowded();
     sim.setBlocked(12, 20, true);
     const before = [...sim.blocked];
-    layOutForce(sim, ids, 'E', new Set([20 * W + 12, 20 * W + 13]));
+    layOutForce(sim, ids, 'E', new Set([20 * W + 12]));
     expect([...sim.blocked]).toEqual(before);
+    readOnlyMasks(sim);
     sim.tick();
-    expect(() => layOutForce(sim, ids, 'E', new Set([20 * W + 14]))).toThrow();
-    expect([...sim.blocked]).toEqual(before);
+    expect(() => layOutForce(sim, ids, 'E', new Set([20 * W + 14]))).toThrow(/only before the first tick/);
+  });
+  it('the ring walk breaks its ties in the force\'s own frame: a force and its half-turn twin move to half-turn twin tiles', () => {
+    // Two squads on one reserved tile on a map symmetric under a half-turn about (19.5, 19.5), facing E on one side and W on the other.
+    const run = (x: number, y: number, front: 'E' | 'W'): [number, number][] => {
+      const sim = new Sim({ seed: 1, width: W, height: H, capacity: 8 });
+      const squad = sim.addUnitType(SQUAD);
+      const ids = [sim.spawn(squad, 0, fx.from(x + 0.5), fx.from(y + 0.5)), sim.spawn(squad, 0, fx.from(x + 0.5), fx.from(y + 0.5))];
+      layOutForce(sim, ids, front, new Set([y * W + x]));
+      return ids.map((i) => [sim.state.posX[i] / 65536 - 0.5, sim.state.posY[i] / 65536 - 0.5]);
+    };
+    const east = run(10, 17, 'E');
+    const west = run(W - 1 - 10, H - 1 - 17, 'W');
+    expect(west).toEqual(east.map(([x, y]) => [W - 1 - x, H - 1 - y]));
   });
 });
 
@@ -113,12 +131,15 @@ describe('reservedTiles (GH-1360 S4)', () => {
     expect(tiles.size).toBeGreaterThanOrEqual(8);
     expect(reservedTiles('khan_rafid', 48, 48, {}).size).toBe(0);
   });
-  it('an economy room (KDF v Sarim, no win mode) keeps only its economy camps clear: it plays no mode, and its income zones are the same ground as a points mode', () => {
-    const mirror = reservedTiles('wadi_tarfan', 48, 48, {});
-    const economy = reservedTiles('wadi_tarfan', 48, 48, {}, true);
-    expect(economy.size).toBeGreaterThan(0);
-    expect(economy.size).toBeLessThan(mirror.size);
-    for (const t of economy) expect(mirror.has(t), `economy tile ${t} is in the mirror set`).toBe(true);
+  it('an economy room (KDF v Sarim, no win mode) keeps its two camps and its INCOME zones clear, and none of the mode grounds it does not play', () => {
+    const zones = { centre_ford: [20, 20, 3, 3], ne_ford: [30, 4, 2, 2], bluff_near_0: [0, 0, 2, 2] };
+    const economy = reservedTiles('wadi_tarfan', 48, 48, zones, true);
+    const camps = reservedTiles('wadi_tarfan', 48, 48, {}, true);
+    // The camps are in, the income zones the file names and the map carries are in (one tile of each is enough to fail a set that drops them), and nothing else is.
+    expect(camps.size).toBe(8);
+    for (const t of camps) expect(economy.has(t)).toBe(true);
+    for (const [x, y] of [[20, 20], [22, 22], [30, 4], [0, 0], [1, 1]]) expect(economy.has(y * 48 + x), `income zone tile ${x},${y}`).toBe(true);
+    expect(economy.size).toBe(8 + 9 + 4 + 4);
   });
   it('clips to the map, and reads a points ground from the map when the file only names it', () => {
     expect(reservedTiles('wadi_tarfan', 48, 48, {}).size).toBeGreaterThan(0);

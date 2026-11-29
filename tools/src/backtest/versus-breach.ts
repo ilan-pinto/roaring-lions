@@ -68,6 +68,7 @@ import { hostileFacing } from '../../../packages/app/src/sandbox-facing';
 import { placeOnOpen } from '../../../packages/app/src/sandbox-place';
 import { frontOf, layOutForce } from '../../../packages/app/src/start-force-layout';
 import { versusForceOf } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
 import { forcesOf, outcomeOf, type MatchResult } from '../../../packages/app/src/net/outcome';
 import { CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, ORDER_EVERY_TICKS, SEEDS_DEFAULT, centroid, seedOf, world, type Finish } from './versus-probe';
@@ -178,7 +179,7 @@ export const sidesOf = (arm: Arm): [0 | 1, 0 | 1] => (arm === 'normal' ? [0, 1] 
  * this IS `versusSpawns` (pinned in the test against the mirror pins).
  * Returns entity ids by CAMP.
  */
-export function spawnCamps(sim: Sim, typeOf: Map<string, number>, anchors: SandboxAnchors, factionsByCamp: readonly [Faction, Faction], arm: Arm): [number[], number[]] {
+export function spawnCamps(sim: Sim, typeOf: Map<string, number>, anchors: SandboxAnchors, factionsByCamp: readonly [Faction, Faction], arm: Arm, reserved?: ReadonlySet<number>): [number[], number[]] {
   const place = placeOnOpen(sim, typeOf);
   const [ax, ay] = anchors.friendly;
   const [bx, by] = anchors.hostile;
@@ -189,8 +190,8 @@ export function spawnCamps(sim: Sim, typeOf: Map<string, number>, anchors: Sandb
   for (const [id, dx, dy] of versusForceOf(factionsByCamp[0])) camps[0].push(place(id, sideA, ax + dx, ay + dy, faceA));
   for (const [id, dx, dy] of versusForceOf(factionsByCamp[1])) camps[1].push(place(id, sideB, bx - dx, by - dy, faceB));
   // GH-1360 S4: each camp stands in the assembly layout facing the other camp, as `versusSpawns` lays its ends out (camp A at the friendly end).
-  layOutForce(sim, camps[0], frontOf(anchors.friendly, anchors.hostile));
-  layOutForce(sim, camps[1], frontOf(anchors.hostile, anchors.friendly));
+  layOutForce(sim, camps[0], frontOf(anchors.friendly, anchors.hostile), reserved);
+  layOutForce(sim, camps[1], frontOf(anchors.hostile, anchors.friendly), reserved);
   return camps;
 }
 
@@ -216,7 +217,7 @@ export function playCamps(mapId: MapId, factionsByCamp: readonly [Faction, Facti
   const capTicks = opts.capTicks ?? CAP_TICKS_DEFAULT;
   const roomCap = matchCapTicks(mapId);
   const { sim, typeOf, map } = world(mapId, seed, opts.humanHeld);
-  const camps = spawnCamps(sim, typeOf, versusAnchors(map), factionsByCamp, arm);
+  const camps = spawnCamps(sim, typeOf, versusAnchors(map), factionsByCamp, arm, roomReserved(map, factionsByCamp));
   const sideOf = sidesOf(arm);
   const counter = new Counter(sim, opts.breach);
   const finish = (o: MatchResult): CampGame => {
@@ -266,7 +267,7 @@ export const sameGame = (x: CampGame, y: CampGame): boolean =>
 export function garrisonControl(mapId: MapId = 'wadi_tarfan', breach: BreachFn = isBreach, ticks = 1600): Activity {
   const { sim, typeOf, map } = world(mapId, seedOf(0));
   const anchors = versusAnchors(map);
-  const camps = spawnCamps(sim, typeOf, anchors, ['kdf', 'kdf'], 'normal');
+  const camps = spawnCamps(sim, typeOf, anchors, ['kdf', 'kdf'], 'normal', roomReserved(map, ['kdf', 'kdf']));
   const [ax, ay] = anchors.hostile;
   let best = -1;
   let bestD = Infinity;
@@ -303,7 +304,7 @@ export function pinWindow(mapId: MapId, how: 'helper' | 'room', breach: BreachFn
   let sim: Sim;
   if (how === 'helper') {
     const w = world(mapId, PIN_SEED);
-    spawnCamps(w.sim, w.typeOf, versusAnchors(w.map), ['kdf', 'kdf'], 'normal');
+    spawnCamps(w.sim, w.typeOf, versusAnchors(w.map), ['kdf', 'kdf'], 'normal', roomReserved(w.map, ['kdf', 'kdf']));
     sim = w.sim;
   } else {
     sim = buildMatchWorld(mirrorConfig(mapId, PIN_SEED)).sim;
