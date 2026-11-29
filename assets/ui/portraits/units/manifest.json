@@ -48,12 +48,12 @@
       "file": "at_team.png",
       "extent": [
         174,
-        158
+        168
       ],
       "lead": {
         "file": "lead/at_team.png",
         "extent": [
-          114,
+          96,
           174
         ]
       }

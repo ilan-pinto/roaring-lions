@@ -147,6 +147,8 @@ export const RADIUS_BY_TYPE: Readonly<Record<string, number>> = {
   // 0.51 since spike-walk (6 Oct), the gunner standing with it carried across his chest.
   // GH-1847 (29 Nov 2026): at_team 0.51 -> 0.45, from a fresh `tools/src/perf/unit-footprints.ts` run: the Spike rides
   // his right shoulder along his heading (footprint 0.384 tile, x1.15 = 0.442, the foot class's 0.45 over it).
+  // Seat B the same day (the Spike slid 0.40 m back onto the shoulder, the spotter's carbine slung): footprint 0.336 tile,
+  // x1.15 = 0.386, still the foot class's 0.45.
   // GH-826 unit 1 (13 Nov 2026): demo_squad 0.45 -> 0.46, from a fresh `tools/src/perf/unit-footprints.ts` run on the skinned
   // Meshy body (footprint 0.397 tile, x1.15 = 0.457).
   // GH-826 unit "Yahalom" (17 Nov 2026): yahalom_squad 0.57 -> 0.45, from a fresh `tools/src/perf/unit-footprints.ts` run on

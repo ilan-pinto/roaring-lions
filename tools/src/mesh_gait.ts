@@ -2510,6 +2510,87 @@ export function measureHold(path: string, clip: string, prefix: string): HoldRea
 }
 
 
+/**
+ * Each of `prefix`'s fists against a part that is not his `_weapon`: the at_team spotter's raised binoculars and his
+ * slung carbine (GH-1847). The fist is `measureHold`'s hand, the centroid of the outermost tenth of the vertices a
+ * forearm owns, and the part is every vertex of `roles` that `joint` dominantly owns; per side, the WORST instant's
+ * distance from the fist to the part's nearest vertex. Throws on an empty part or hand: an empty reading is a silent
+ * pass.
+ */
+export function measureFistsOnPart(
+  path: string, clip: string, prefix: string, joint: string, roles: readonly string[]
+): { L: number; R: number; instants: number } {
+  const glb = readGlb(path);
+  const nodes = glb.json.nodes ?? [];
+  const meshes = glb.json.meshes ?? [];
+  const names = nodes.map((n) => n.name ?? '');
+  const { tracks, start, end } = readClip(glb, clip);
+  type Pick = { pos: Accessor; joints: Accessor; weights: Accessor; skin: { joints: number[] }; ibm: Accessor | null; idx: Map<string, number[]>; tris: [number, number, number][] };
+  const picks: Pick[] = [];
+  const roleSet = new Set(roles);
+  nodes.forEach((n) => {
+    if (n.mesh === undefined || n.skin === undefined) return;
+    const mesh = meshes[n.mesh];
+    const role = ((n as { extras?: { rl_role?: string } }).extras?.rl_role ?? mesh.name ?? '') as string;
+    const skin = glb.json.skins![n.skin];
+    for (const prim of mesh.primitives) {
+      const pick: Pick = {
+        pos: readAccessor(glb, prim.attributes.POSITION), joints: readAccessor(glb, prim.attributes.JOINTS_0),
+        weights: readAccessor(glb, prim.attributes.WEIGHTS_0), skin,
+        ibm: skin.inverseBindMatrices === undefined ? null : readAccessor(glb, skin.inverseBindMatrices), idx: new Map(), tris: [],
+      };
+      for (let i = 0; i < pick.pos.count; i++) {
+        let b = 0;
+        for (let k = 1; k < 4; k++) if (pick.weights.data[i * 4 + k] > pick.weights.data[i * 4 + b]) b = k;
+        const jn = names[skin.joints[pick.joints.data[i * 4 + b]]];
+        let key: string | null = null;
+        if (roleSet.has(role) && jn === joint) key = 'part';
+        else if (role !== 'metal' && role !== 'weapon' && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
+        if (!key) continue;
+        if (!pick.idx.has(key)) pick.idx.set(key, []);
+        pick.idx.get(key)!.push(i);
+      }
+      const own = new Set(pick.idx.get('part') ?? []);
+      if (own.size && prim.indices !== undefined) {
+        const ix = readAccessor(glb, prim.indices).data;
+        for (let k = 0; k + 2 < ix.length; k += 3) if (own.has(ix[k]) && own.has(ix[k + 1]) && own.has(ix[k + 2])) pick.tris.push([ix[k], ix[k + 1], ix[k + 2]]);
+      }
+      if (pick.idx.size) picks.push(pick);
+    }
+  });
+  const out = { L: 0, R: 0, instants: 0 };
+  for (let s = 0; s < SAMPLES_HOLD; s++) {
+    const t = start + ((end - start) * s) / Math.max(1, SAMPLES_HOLD - 1);
+    const worlds = nodeWorlds(glb, tracks, t);
+    const pts = new Map<string, [number, number, number][]>();
+    const faces: [V3t, V3t, V3t][] = [];
+    for (const p of picks) {
+      const mats = computeSkinMats(p.skin, worlds, p.ibm);
+      for (const [k, idx] of p.idx) {
+        if (!pts.has(k)) pts.set(k, []);
+        for (const i of idx) pts.get(k)!.push(skinPoint(p.pos, p.joints, p.weights, i, mats));
+      }
+      for (const t of p.tris) faces.push([skinPoint(p.pos, p.joints, p.weights, t[0], mats), skinPoint(p.pos, p.joints, p.weights, t[1], mats), skinPoint(p.pos, p.joints, p.weights, t[2], mats)]);
+    }
+    if (faces.length < 16) throw new Error(`${path}: ${clip}: ${faces.length} ${roles.join('/')} triangles ride ${joint}`);
+    out.instants++;
+    for (const side of ['L', 'R'] as const) {
+      const jn = `${prefix}_forearm_${side}`;
+      const hp = pts.get(jn) ?? [];
+      if (hp.length < 8) throw new Error(`${path}: ${jn} owns ${hp.length} hand vertices`);
+      const m = worlds[names.indexOf(jn)];
+      const d = hp.map((q) => Math.hypot(q[0] - m[12], q[1] - m[13], q[2] - m[14]));
+      const cut = [...d].sort((a, b) => a - b)[Math.floor(d.length * 0.9)];
+      const far = hp.filter((_, i) => d[i] >= cut);
+      const c = [0, 1, 2].map((k) => far.reduce((a, q) => a + q[k], 0) / far.length);
+      let best = Infinity;
+      for (const [a, b, cc] of faces) best = Math.min(best, pointTriDist(c as V3t, a, b, cc));
+      out[side] = Math.max(out[side], best);
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The grip, per clip (GH-826 step 2). The review's `gripan.py`, ported, and independent of the motion pass: it reads the
 // posed vertices of the hand bones and the weapon cloud out of the bytes, and shares no arithmetic with `hold.ts`.

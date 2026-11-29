@@ -49,18 +49,16 @@ const HAND_GAP_MAX_M = 0.1;
 /** Eye above the bore on an aimed clip, metres. */
 const EYE_ABOVE_BORE: readonly [number, number] = [0.02, 0.12];
 /**
- * The Spike has no cheek weld: its command-launch unit sits BESIDE the tube
- * at the eye (GH-1847, 29 Nov 2026: the tube on the right shoulder), and the
- * bore rides 0.062 m higher than the 6 Oct seat's to clear the shoulder top
- * under it, so the eye reads below the cloud's long axis -- -0.104 m in fire
- * and moveFire, -0.105 kneeling, on every sample. The band was [-0.1, 0.0]
- * round the 6 Oct seat's -0.048 (the unit on top of the tube's rear, the
- * tube held in front of him); re-centred on this seat at the same 0.1 width.
- * Falsified both ways: that hand-held seat (2582241a2's at_team.glb) reads
- * -0.048 and fails the top; this seat with the bore 5 cm higher
- * (SPIKE_UNDER_DEPTH 0.204) reads -0.150 / -0.151 and fails the bottom.
+ * The Spike has no cheek weld: its command-launch unit sits BESIDE the tube at the eye. GH-1847 seat B (the lead,
+ * 29 Nov 2026: "the spike should be placed on the shoulder of the soldier"): the tube lies ON the right shoulder, its
+ * canister resting on the plate carrier 9 cm behind the joint, the bore at chin height, so the eye reads ABOVE the
+ * cloud's long axis -- +0.051 m in fire, moveFire and kneel, on every sample. The band was [-0.14, -0.06] round the
+ * 29 Nov morning seat's -0.104 (the bore lifted clear of the shoulder top); re-centred on this one at the same 0.1 width.
+ * Falsified both ways: that seat (573a9aa48's at_team.glb) reads -0.104 and fails the bottom; this one with the bore
+ * 6 cm lower (`SPIKE_REST_GAP` 0.005 -> -0.055 in the importer, a one-line mutation, reverted) reads +0.106 / +0.105
+ * and fails the top.
  */
-const EYE_AT_SPIKE: readonly [number, number] = [-0.14, -0.06];
+const EYE_AT_SPIKE: readonly [number, number] = [0.0, 0.1];
 
 /**
  * A reading that fails for a REAL defect, named with its reading and a demotion (it must still fail, or the entry goes).

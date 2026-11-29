@@ -42,6 +42,7 @@ import { NodeIO, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { applyHold } from './motion/apply-hold';
 import { applyKneel } from './motion/kneel';
+import { applySpotter } from './motion/spotter';
 import { applyPinned, needsPinned } from './motion/pinned';
 import { applyWork } from './motion/work';
 import { applyRescue } from './motion/rescue';
@@ -90,6 +91,8 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   if (spec.kneel) lines.push(...applyKneel(doc, id, spec, holds[0]?.ctx ?? []));
   if (spec.rescue) lines.push(...applyRescue(doc, id, spec, holds[0]?.ctx ?? []));
   if (needsPinned(doc)) lines.push(...applyPinned(doc, id));
+  // After the kneel and the pinned clip: it reads their bodies and replaces the spotter's arms.
+  if (spec.spotter) lines.push(...applySpotter(doc, id, spec.spotter));
   if (spec.work) lines.push(...applyWork(doc, id, spec.work, spec.workShows));
   if (spec.crewFire && needsPinned(doc)) lines.push(...applyCrewPinned(doc, id));
   // The 60 mm crew's own clips, over everything above (`motion/mortar-crew.ts`): last, it replaces idle, fire, move,
@@ -145,6 +148,9 @@ async function main(): Promise<void> {
       console.log(`MOTION ${id}`);
       continue;
     }
+    // A spotter's arms and glasses (`motion/spotter.ts`) are solved over the kneel the pinned clip is built from: a pinned-only
+    // re-run would rebuild pinned from his raised kneel. Re-run the whole pass for such a team.
+    if (step === 'pinned' && spec.spotter) throw new Error(`motion: ${id} has a spotter step; --step=pinned would build pinned from his raised kneel -- run the whole pass`);
     if (step === 'pinned' && !needsPinned(doc)) {
       console.log(`MOTION ${id}: no down/wreck pair, no pinned clip`);
       continue;

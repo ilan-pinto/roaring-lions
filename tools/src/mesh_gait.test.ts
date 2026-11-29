@@ -1794,10 +1794,12 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
  * idle's lean). Aimed, the bore is still level, riding the shoulder; the cloud
  * now carries the side CLU and the grip and handle of the right shoulder, which
  * tilt it to -4.99 (fire, moveFire and kneel alike). Carried with the torso, the
- * aim had read -9..-6.5 / -19..-16 / -13..-9: this pin is what caught it.
+ * aim had read -9..-6.5 / -19..-16 / -13..-9: this pin is what caught it. Seat B (the lead, 29 Nov: the Spike slid
+ * 0.40 m back to rest on the shoulder by its own underside, the CLU 0.04 wider) moves the cloud's centre back past the
+ * grip and handle: aimed it reads -6.14 (was -5.02 on 573a9aa48), carried 1.85 (was 2.98); re-pinned on the new bytes.
  */
-const AIM_SPIKE_DEG = -4.99;
-const SPIKE_CARRY_DEG = 2.98;
+const AIM_SPIKE_DEG = -6.14;
+const SPIKE_CARRY_DEG = 1.85;
 
 /**
  * GH-826 step 2: the Rifle Squad's carbine is the reshaped `kdf_carbine` part (raked pistol grip, guard, magazine), and
@@ -1859,8 +1861,8 @@ const WEAPON_RIGS: readonly {
   { file: 'manpad_team.glb', role: 'weapon', joint: /_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 35 },
   // One armed figure: `at_fire` holds the Spike (spike-walk, 6 Oct: on its
   // own weapon bone, carried low in idle/move and aimed level -- the
-  // importer's seat -- in fire, moveFire and the kneel); `at_spot` holds
-  // binoculars bound to his HEAD.
+  // importer's seat -- in fire, moveFire and the kneel); `at_spot`'s carbine
+  // (GH-1847) rides `at_spot_sling`, slung, never aimed: `mesh_spotter.test.ts`.
   { file: 'at_team.glb', role: 'weapon', joint: /^at_fire_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: AIM_SPIKE_DEG },
   // Not `moveFire`: the gunner walks on his D6 standing walker, and the
   // tube rides the kneeling body that walker stands in for -- scaled out of

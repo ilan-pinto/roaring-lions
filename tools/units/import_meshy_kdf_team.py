@@ -133,6 +133,7 @@ After this: `pnpm motion:meshes -- --id=<team>`, `pnpm gait:meshes -- --id=<team
 `pnpm encode:meshes`, `pnpm validate:meshes`. No `mathutils.noise` anywhere in this file.
 """
 import glob
+import json
 import math
 import os
 import sys
@@ -757,8 +758,16 @@ EYE_F = 0.935                  # eye height, fraction of standing H
 TUBE_RADIUS = 0.085            # kit.launcher's default, which this tube uses
 TUBE_LENGTH = 1.16             # rig._at_extras / teams.at_team
 TUBE_GAP = 0.02                # air between the tube and the head
-SPIKE_UNDER_DEPTH = 0.154      # the recovered Spike's lowest point below its bore (the rear housing, 0-0.05 of its
-                               # length: bore band centre z 1.611, underside 1.457 as shipped at 65526e65d)
+# GH-1847 seat B (the lead, 29 Nov 2026: "the spike should be placed on the shoulder of the soldier"; approved from the
+# mock sheets the same day): the tube moves SPIKE_OUTBOARD further out than the head clearance needs, onto the
+# shoulder, and comes DOWN until its own underside rests on it. The bore is solved, not placed: on a SPIKE_REST_CELL grid
+# over the upper body (head, neck, torso, deltoids), the lowest bore at which every cell under the Spike's real
+# underside clears the body's top there by SPIKE_REST_GAP (`_rest_bore`). On this figure the canister lies on the
+# plate carrier's shoulder 9 cm behind the joint and the bore comes out at chin height; before, the band formula
+# (the widest head band plus the rear housing's full depth plus 2 cm of air) floated it 13 cm higher, 19 mm off him.
+SPIKE_OUTBOARD = 0.04
+SPIKE_REST_GAP = 0.005
+SPIKE_REST_CELL = 0.01
 GRIP_FWD = 0.20                # pistol grip, ahead of the shoulder along +x
 TUBE_FWD = 0.20                # tube anchor ahead of the figure's centre, and
                                # a WINDOW, not a free number. Outboard on +y,
@@ -772,10 +781,11 @@ TUBE_FWD = 0.20                # tube anchor ahead of the figure's centre, and
                                # 0.20 is 0 on both, every clip, measured on the
                                # exported GLB 2026-10-01.
 SIGHT_SIZE = (0.14, 0.13, 0.10)  # x deep, y wide (tube to in front of the eye), z tall
-SIGHT_STANDOFF = 0.04          # eyepiece face ahead of the face's front
+SIGHT_STANDOFF = 0.06          # eyepiece face ahead of the face's front. GH-1847 seat B (the lead, 29 Nov): 0.04 put 4
+                               # tube samples in his face in the kneel once the bore came down to the shoulder; 0.06, 0
 GRIP_SIZE = (0.045, 0.035, 0.10)
 HANDLE_W = (0.045, 0.035)      # support handle section; its length is solved
-HANDLE_REACH_USE = 0.97        # GH-1847: the support handle's foot where the arm reaches at this fraction of its length.
+HANDLE_REACH_USE = 0.99        # GH-1847 seat B (29 Nov): 0.97 -> 0.99 with the bore lowered (idle arms 152 -> 142). GH-1847: the support handle's foot where the arm reaches at this fraction of its length.
                                # With the WRIST on the foot, 0.97 locked the right-shoulder seat's support (left) arm
                                # straight (flex 3-4 deg) and 0.90 bent it, but left the fist 5 cm off the handle. With the
                                # FIST on it (FIST_ITER below) the wrist stops short and the elbow bends at any of these;
@@ -842,6 +852,56 @@ def _band_max(parts, names, axis, lo, hi, band_axis, pick):
     return pick(np.array(vals)) if vals else None
 
 
+#: The Spike's surface samples in its own frame (rear face x 0, the bore on the X axis), set by `build_team` once the
+#: part is loaded: `_shoulder_launcher` rests the tube on the shoulder by its real underside (GH-1847 seat B).
+_SPIKE_REST = None
+
+
+def _tri_samples(ob, n):
+    """Points on every triangle of `ob` (barycentric, `n` steps a side), (k, 3)."""
+    me = ob.data
+    me.calc_loop_triangles()
+    co = _coords(ob)
+    tri = np.array([t.vertices[:] for t in me.loop_triangles], dtype=np.int64).reshape(-1, 3)
+    a, b, c = co[tri[:, 0]], co[tri[:, 1]], co[tri[:, 2]]
+    out = []
+    for u in range(n + 1):
+        for v in range(n + 1 - u):
+            w = n - u - v
+            out.append((a * u + b * v + c * w) / n)
+    return np.vstack(out)
+
+
+def _rest_bore(parts, names, spike, rear_x, tube_y):
+    """GH-1847 seat B: the lowest bore z at which the Spike, its rear face at `rear_x` and its bore at `tube_y`, clears
+    the top of `names` by SPIKE_REST_GAP in every SPIKE_REST_CELL grid cell they share. Returns (bore z, (x, y, body
+    top) of the tightest cell)."""
+    c = SPIKE_REST_CELL
+    body = np.vstack([_tri_samples(parts[n], 6) for n in names])
+    tube = spike + np.array((rear_x, tube_y, 0.0))
+
+    def cells(P):
+        return list(zip(np.floor(P[:, 0] / c).astype(np.int64).tolist(), np.floor(P[:, 1] / c).astype(np.int64).tolist()))
+    kb, kt = cells(body), cells(tube)
+    top = {}
+    for k, z in zip(kb, body[:, 2].tolist()):
+        if z > top.get(k, -9.0):
+            top[k] = z
+    under = {}
+    for k, z in zip(kt, tube[:, 2].tolist()):
+        if z < under.get(k, 9.0):
+            under[k] = z
+    best, at = None, None
+    for k, u in under.items():
+        if k in top:
+            need = top[k] - u + SPIKE_REST_GAP
+            if best is None or need > best:
+                best, at = need, k
+    if best is None:
+        raise SystemExit("at_team: the Spike's footprint meets no body cell -- nothing to rest on")
+    return best, ((at[0] + 0.5) * c, (at[1] + 0.5) * c, top[at])
+
+
 def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
     """Seat the Spike on the gunner's SPIKE_SIDE shoulder beside his head and re-seat
     both hands on it (kneeling parts at the origin). Edits `kbones`' two arm
@@ -856,20 +916,27 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
     y_wide = _band_max(parts, ("cranium", "face", "neck", "torso"), 1,
                        axis_z - TUBE_RADIUS - TUBE_GAP, axis_z + TUBE_RADIUS + TUBE_GAP, 2,
                        np.max if out > 0 else np.min)
-    tube_y = y_wide + out * (TUBE_RADIUS + TUBE_GAP)
-    # Vertical: whatever is under the tube's own footprint must clear it.
-    # GH-1847: the recovered Spike hangs SPIKE_UNDER_DEPTH below its bore (its rear housing), not TUBE_RADIUS, and since
-    # it lies ON the shoulder (`SPIKE_REAR_BEHIND`) the shoulder top is under it.
-    under = _band_max(parts, upper_body, 2, tube_y - TUBE_RADIUS, tube_y + TUBE_RADIUS, 1, np.max)
-    lifted = 0.0
-    if under is not None and under + SPIKE_UNDER_DEPTH + TUBE_GAP > axis_z:
-        lifted = under + SPIKE_UNDER_DEPTH + TUBE_GAP - axis_z
-        axis_z += lifted
+    tube_y = y_wide + out * (TUBE_RADIUS + TUBE_GAP + SPIKE_OUTBOARD)
+    sh1 = Vector(joints["arm"][tube_side]["shoulder"]) - Vector((0, 0, drop))
+    lifted, rest = 0.0, None
+    if _SPIKE_REST is not None:
+        # GH-1847 seat B: the Spike's own underside rests on the shoulder (`_rest_bore`).
+        z0 = axis_z
+        axis_z, rest = _rest_bore(parts, upper_body, _SPIKE_REST, sh1.x - SPIKE_REAR_BEHIND, tube_y)
+        lifted = axis_z - z0
+    else:
+        # The procedural tube: whatever is under its own footprint must clear it.
+        under = _band_max(parts, upper_body, 2, tube_y - TUBE_RADIUS, tube_y + TUBE_RADIUS, 1, np.max)
+        if under is not None and under + TUBE_RADIUS + TUBE_GAP > axis_z:
+            lifted = under + TUBE_RADIUS + TUBE_GAP - axis_z
+            axis_z += lifted
     face_front = _band_max(parts, ("face", "cranium"), 0, eye_z - 0.06, eye_z + 0.06, 2, np.max)
 
-    sh1 = Vector(joints["arm"][tube_side]["shoulder"]) - Vector((0, 0, drop))
-    sight_c = Vector((face_front + SIGHT_STANDOFF + SIGHT_SIZE[0] / 2.0,
-                      tube_y - out * (TUBE_RADIUS + SIGHT_SIZE[1] / 2.0 - 0.01),
+    # The CLU keeps its inboard (eyepiece) face where it was, in front of the eye: SPIKE_OUTBOARD wider.
+    sight_size = (SIGHT_SIZE[0], SIGHT_SIZE[1] + SPIKE_OUTBOARD, SIGHT_SIZE[2])
+    sight_in = tube_y - out * (TUBE_RADIUS + SPIKE_OUTBOARD + SIGHT_SIZE[1] - 0.01)
+    sight_c = Vector((face_front + SIGHT_STANDOFF + sight_size[0] / 2.0,
+                      sight_in + out * sight_size[1] / 2.0,
                       eye_z))
     grip_c = Vector((sh1.x + GRIP_FWD, tube_y, axis_z - TUBE_RADIUS - GRIP_SIZE[2] / 2.0 + 0.01))
     # Support handle: under the sight unit's inboard edge, down to where the
@@ -878,7 +945,7 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
     S0 = Vector(a0["shoulder"]) - Vector((0, 0, drop))
     reach0 = (Vector(a0["elbow"]) - Vector(a0["shoulder"])).length + (Vector(a0["wrist"]) - Vector(a0["elbow"])).length
     hx = sight_c.x
-    hy = sight_c.y - out * (SIGHT_SIZE[1] / 2.0 - HANDLE_W[1] / 2.0)
+    hy = sight_c.y - out * (sight_size[1] / 2.0 - HANDLE_W[1] / 2.0)
     top = sight_c.z - SIGHT_SIZE[2] / 2.0 + 0.01
     flat2 = (hx - S0.x) ** 2 + (hy - S0.y) ** 2
     foot = S0.z + math.sqrt(max(0.0, (HANDLE_REACH_USE * reach0) ** 2 - flat2)) + 0.02
@@ -924,13 +991,18 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
             elif bn == f"forearm_{names[side]}":
                 kbones[i] = (bn, parent, tuple(E2), tuple(W2))
         reseat[side] = short
+    if rest is not None:
+        log(f"{prefix}: Spike rests on the shoulder: bore z {axis_z:.3f} ({lifted:+.3f} from cheek {CHEEK_F} H), "
+            f"tightest cell x {rest[0] - sh1.x:+.3f} from the shoulder joint, y {rest[1]:+.3f}, body top {rest[2]:.3f}, "
+            f"gap {SPIKE_REST_GAP}")
     log(f"{prefix}: Spike axis z {axis_z:.3f} (cheek {CHEEK_F} H, lifted {lifted:.3f} for the shoulder), "
-        f"y {tube_y:+.3f} = widest head/neck/torso in band {y_wide:+.3f} + r {TUBE_RADIUS} + gap {TUBE_GAP}; "
-        f"sight eyepiece x {sight_c.x - SIGHT_SIZE[0] / 2.0:.3f} ahead of face {face_front:.3f} at eye z {eye_z:.3f}; "
+        f"y {tube_y:+.3f} = widest head/neck/torso in band {y_wide:+.3f} + r {TUBE_RADIUS} + gap {TUBE_GAP} "
+        f"+ outboard {SPIKE_OUTBOARD}; "
+        f"sight eyepiece x {sight_c.x - sight_size[0] / 2.0:.3f} ahead of face {face_front:.3f} at eye z {eye_z:.3f}; "
         f"firing wrist (side {tube_side}) short of grip by {reseat[tube_side] * 100:.1f} cm, "
         f"support fist off the handle by {reseat[support_side] * 100:.1f} cm")
     return {"at": (TUBE_FWD, tube_y, axis_z), "shoulder": tuple(sh1),
-            "boxes": (("sight", SIGHT_SIZE, tuple(sight_c)), ("grip", GRIP_SIZE, tuple(grip_c)),
+            "boxes": (("sight", sight_size, tuple(sight_c)), ("grip", GRIP_SIZE, tuple(grip_c)),
                       ("handle", handle_size, tuple(handle_c)))}
 
 
@@ -1211,7 +1283,9 @@ def _spike_source_present(name):
     return True
 
 
-def _spike_part(team_id, src, mat):
+def _spike_part(team_id, src, mat, carbine=None):
+    """The Spike, and the team's atlas: the figure's bake, the Spike's, and (GH-1847, the spotter's carbine, when
+    `carbine` is its (object, image)) the carbine's, side by side, one 1024 px slot each, ONE material."""
     import import_meshy_crew_team as crew
     name = SPIKE_PART[team_id]
     if _spike_source_present(name):
@@ -1221,16 +1295,21 @@ def _spike_part(team_id, src, mat):
         part, img = _recovered_spike(team_id, name)
     fig_img = next(n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"
                    and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links))
-    W, H = 2 * TEXTURE_PX, TEXTURE_PX
+    slots = [fig_img, img] + ([carbine[1]] if carbine is not None else [])
+    n = len(slots)
+    W, H = n * TEXTURE_PX, TEXTURE_PX
     left = crew._scaled_pixels(fig_img, TEXTURE_PX, TEXTURE_PX)
-    right = crew._scaled_pixels(img, TEXTURE_PX, TEXTURE_PX)
-    if right.shape[2] != left.shape[2]:
-        pad = np.ones((TEXTURE_PX, TEXTURE_PX, left.shape[2]), dtype=np.float32)
-        k = min(left.shape[2], right.shape[2])
-        pad[..., :k] = right[..., :k]
-        right = pad
+    tiles = [left]
+    for im in slots[1:]:
+        tile = crew._scaled_pixels(im, TEXTURE_PX, TEXTURE_PX)
+        if tile.shape[2] != left.shape[2]:
+            pad = np.ones((TEXTURE_PX, TEXTURE_PX, left.shape[2]), dtype=np.float32)
+            k = min(left.shape[2], tile.shape[2])
+            pad[..., :k] = tile[..., :k]
+            tile = pad
+        tiles.append(tile)
     atlas = bpy.data.images.new("atlas_color", W, H, alpha=(left.shape[2] == 4))
-    atlas.pixels = np.concatenate([left, right], axis=1).ravel().tolist()
+    atlas.pixels = np.concatenate(tiles, axis=1).ravel().tolist()
     atlas.update()
     for node in mat.node_tree.nodes:
         if node.type == "TEX_IMAGE" and node.image is fig_img:
@@ -1238,14 +1317,27 @@ def _spike_part(team_id, src, mat):
     old = fig_img.name
     fig_img.name = "figure_color"
     atlas.name = old
-    crew._remap_u(src, 0.0, 0.5)
-    crew._remap_u(part, 0.5, 1.0)
+    global FIGURE_U_HI
+    FIGURE_U_HI = 1.0 / n
+    crew._remap_u(src, 0.0, 1.0 / n)
+    crew._remap_u(part, 1.0 / n, 2.0 / n)
     part.data.materials.clear()
     part.data.materials.append(mat)
-    for stale in (fig_img, img):
-        if stale.users == 0:
-            bpy.data.images.remove(stale)
-    log(f"{team_id}: atlas {W}x{H} -- figure bake left, {name} right")
+    stale = [fig_img, img]
+    if carbine is not None:
+        cob, cimg = carbine
+        cmats = [m for m in cob.data.materials if m is not None]
+        crew._remap_u(cob, 2.0 / n, 1.0)
+        cob.data.materials.clear()
+        cob.data.materials.append(mat)
+        for m in cmats:
+            if m.users == 0:
+                bpy.data.materials.remove(m)
+        stale.append(cimg)
+    for im in stale:
+        if im.users == 0:
+            bpy.data.images.remove(im)
+    log(f"{team_id}: atlas {W}x{H} -- figure bake, then {name}" + (", then kdf_carbine" if carbine is not None else ""))
     return part
 
 
@@ -1256,7 +1348,10 @@ def _spike_part(team_id, src, mat):
 # command-launch unit is the procedural `sight` box `_shoulder_launcher` places beside the tube at the eye (on the real
 # Spike the CLU rides the tube's side, its eyepiece at the gunner's eye); the pistol grip and the support handle were
 # already keyed to the shoulder and to that box, so they do not move.
-SPIKE_REAR_BEHIND = 0.20
+SPIKE_REAR_BEHIND = 0.60
+# GH-1847 seat B (the lead, 29 Nov): 0.20 -> 0.60, the Spike slid back so its canister, not the rear housing (which
+# hangs 0.15 m under the bore against the canister's 0.09), lies on the shoulder top; it runs 0.60 m behind the
+# joint and 0.60 ahead of it.
 # GH-1847 (the lead, 28 Nov): the RIGHT shoulder, as the rest of the roster -- the right hand on the pistol grip, the
 # left across to the CLU's handle. rig.py names the -y side (the figure faces +x, so -y is his anatomical right) "L":
 # side 0, `forearm_L`. Before, the Spike rode +y (side 1, `forearm_R`): his left shoulder, a left-handed launch.
@@ -1331,6 +1426,130 @@ def _seat_spike(part, seat, fx, fy, mat):
 # GH-1706 shipped them as a graft onto the old GLB (tools/src/meshes/binoculars-graft.ts) because the Spike's Meshy
 # remesh is lost; since GH-1847 this importer builds the file again (the Spike recovered from the shipped GLB,
 # `_recovered_spike`), and these same numbers give the same glasses to 0.2 mm.
+# GH-1847 (the lead, 29 Nov 2026, from the mock sheets: "the second soldier should hold a gun or a rifle and watch with
+# the binoculars"): the spotter carries the KDF carbine (`art/parts/kdf_carbine`, 380 tris, its own bake in the team
+# atlas's third slot) SLUNG muzzle-down across his front, its pistol grip by his right hip where his right fist closes on
+# it in idle and move. It rides a bone of its own, `at_spot_sling`, whose head is the grip: the motion pass swings it
+# about that point, as a sling lets a carbine swing, wherever a stride or the kneel's raised thigh would cut it
+# (`motion/spotter.ts`). The frame is the approved mock's: butt to muzzle along CARBINE_AXIS (forward, his left, up),
+# its top toward his chest; then moved straight forward until every vertex clears his torso, hips and thighs by
+# CARBINE_GAP.
+SPOT_CARBINE = {"at_team": "at_spot"}
+CARBINE_GLB = os.path.join(REPO, "art", "parts", "kdf_carbine", "kdf_carbine.glb")
+CARBINE_STATIONS = os.path.join(REPO, "art", "parts", "kdf_carbine", "stations.json")
+CARBINE_AXIS = (0.12, 0.42, -0.9)
+CARBINE_TOP = (-1.0, 0.0, 0.15)
+CARBINE_GRIP_AT = (-0.11, 1.02)   # the pistol grip: across from his centre line (his right is -y), and its height
+CARBINE_GAP = 0.015
+# The part file's own bake is BLACK (a flat 1024 x 1024 JPEG: `export_kdf_carbine_part.py` exported a generated image,
+# which the exporter regenerates black, the bug `_recovered_spike` names), so the carbine's colour is taken where that
+# script cut it from: the right half of the Rifle Squad atlas at its BASE_REV, the revision the part's UVs index.
+CARBINE_BAKE = ("13f667ff", "art/meshes/inf_squad.glb")
+
+
+def _carbine_part():
+    """kdf_carbine as shipped, in its own frame (butt at -X, its top +Z), with its bake: (object, image)."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=CARBINE_GLB)
+    new = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in new if o.type == "MESH"]
+    if len(meshes) != 1:
+        raise SystemExit(f"kdf_carbine: expected one mesh, got {[o.name for o in new]}")
+    ob = meshes[0]
+    for o in new:
+        if o is not ob:
+            bpy.data.objects.remove(o, do_unlink=True)
+    ob.parent = None
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    mat = ob.data.materials[0]
+    black = next(n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE")
+    ob.name = ob.data.name = "at_carbine"
+    ob["rl_role"] = "weapon"
+    img = _carbine_bake()
+    bpy.data.images.remove(black)
+    log(f"kdf_carbine: {len(ob.data.polygons)} tris, bake {tuple(img.size)} from {CARBINE_BAKE[1]}@{CARBINE_BAKE[0]} "
+        f"(the part file's own is black)")
+    return ob, img
+
+
+def _carbine_bake():
+    """The carbine's bake: the right half of CARBINE_BAKE's atlas, as a FILE image (through a lossless PNG, as the
+    recovered Spike's: a copy of a GENERATED image comes back black)."""
+    import subprocess
+    import tempfile
+    rev, rel = CARBINE_BAKE
+    glb = subprocess.run(["/usr/bin/git", "-C", REPO, "show", f"{rev}:{rel}"], capture_output=True, check=True).stdout
+    n = int.from_bytes(glb[12:16], "little")
+    j = json.loads(glb[20:20 + n])
+    bin0 = 20 + n + 8
+    if len(j["images"]) != 1:
+        raise SystemExit(f"kdf_carbine: {rel}@{rev} carries {len(j['images'])} images, expected the one atlas")
+    bv = j["bufferViews"][j["images"][0]["bufferView"]]
+    tmpd = tempfile.mkdtemp(prefix="carbine-bake-")
+    tmp = os.path.join(tmpd, "atlas.jpg")
+    with open(tmp, "wb") as fh:
+        fh.write(glb[bin0 + bv.get("byteOffset", 0):bin0 + bv.get("byteOffset", 0) + bv["byteLength"]])
+    atlas = bpy.data.images.load(tmp)
+    w, h = atlas.size
+    if (w, h) != (2 * TEXTURE_PX, TEXTURE_PX):
+        raise SystemExit(f"kdf_carbine: {rel}@{rev} atlas {w}x{h}, expected {2 * TEXTURE_PX}x{TEXTURE_PX}")
+    ch = atlas.channels
+    px = np.array(atlas.pixels[:], dtype=np.float32).reshape(h, w, ch)[:, w // 2:, :]
+    if float(px[..., :3].std()) < 0.02:
+        raise SystemExit(f"kdf_carbine: the right half of {rel}@{rev} is flat -- no bake to take")
+    crop = bpy.data.images.new("carbine_crop", w // 2, h, alpha=(ch == 4))
+    crop.pixels = np.ascontiguousarray(px).ravel().tolist()
+    half = os.path.join(tmpd, "carbine_half.png")
+    crop.filepath_raw = half
+    crop.file_format = "PNG"
+    crop.save()
+    bpy.data.images.remove(crop)
+    bpy.data.images.remove(atlas)
+    img = bpy.data.images.load(half)
+    img.name = "part_color_kdf_carbine"
+    return img
+
+
+def _sling_carbine(ob, parts, x, y):
+    """Lay the carbine slung on the spotter (placed at x, y). Returns (object, sling pivot = the grip, axis)."""
+    from mathutils.bvhtree import BVHTree
+    with open(CARBINE_STATIONS) as fh:
+        grip_part = Vector(json.load(fh)["stations"]["grip"]["point"])
+    X = Vector(CARBINE_AXIS).normalized()
+    top = Vector(CARBINE_TOP)
+    Z = (top - X * top.dot(X)).normalized()
+    Y = Z.cross(X)
+    R = Matrix((X, Y, Z)).transposed()
+    want = Vector((x, y + CARBINE_GRIP_AT[0], CARBINE_GRIP_AT[1]))
+    M = Matrix.Translation(want - R @ grip_part) @ R.to_4x4()
+    _transform(ob, M)
+    body = [parts[n] for n in parts if not n.startswith(("upperarm", "forearm", "elbow", "deltoid", "calf", "knee"))]
+    verts, polys = [], []
+    for b in body:
+        base = len(verts)
+        verts += [tuple(v.co) for v in b.data.vertices]
+        polys += [tuple(base + i for i in p.vertices) for p in b.data.polygons]
+    bvh = BVHTree.FromPolygons(verts, polys)
+    need = -9.0
+    for v in ob.data.vertices:
+        hit = bvh.ray_cast(Vector((x + 2.0, v.co.y, v.co.z)), Vector((-1.0, 0.0, 0.0)))
+        if hit[0] is not None:
+            need = max(need, hit[0].x + CARBINE_GAP - v.co.x)
+    if need <= -9.0:
+        raise SystemExit("at_spot: no body surface behind the carbine")
+    _transform(ob, Matrix.Translation((need, 0.0, 0.0)))
+    pivot = Vector(M @ grip_part) + Vector((need, 0.0, 0.0))
+    co = _coords(ob)
+    log(f"at_spot: carbine slung, grip at ({pivot.x:.3f}, {pivot.y:+.3f}, {pivot.z:.3f}) after {need:+.3f} forward "
+        f"to clear {sorted(n for n in parts if parts[n] in body)} by {CARBINE_GAP}; "
+        f"x {co[:, 0].min():+.3f}..{co[:, 0].max():+.3f} y {co[:, 1].min():+.3f}..{co[:, 1].max():+.3f} "
+        f"z {co[:, 2].min():.3f}..{co[:, 2].max():.3f}")
+    return ob, np.array(tuple(pivot)), np.array(tuple(X))
+
+
 BINO_DROP = 0.30       # barrel centre below the eye, m
 BINO_R = 0.034         # barrel radius, m (8-sided)
 BINO_LEN = 0.16        # barrel length, m, along their axis: barrels hang down
@@ -1346,7 +1565,9 @@ COLLAR_OFF = 0.07      # ... this far either side of his centre line, m
 STRAP_LIFT = 0.001     # the band's back face off the collar surface, m
 LUG_DOWN = 0.012       # the lug: this far below the barrel's top, on its outer side, m
 STRAP_DARK_LUM = 0.12  # a plate-carrier texel is "black" below this luminance (sRGB-encoded)
-ATLAS_MARGIN_PX = 32   # a strap texel keeps this far from every edge of the figure's half of the atlas, px
+ATLAS_MARGIN_PX = 32   # a strap texel keeps this far from every edge of the figure's slot of the atlas, px
+#: The figure's slot of the atlas ends at this u (`_spike_part` sets it: 0.5 for figure + Spike, 1/3 with the carbine).
+FIGURE_U_HI = 0.5
 HELMET_CROWN = 0.08    # the helmet crown: cranium faces within this of the cranium top, m
 HELMET_DARK_Q = 0.2    # the luminance quantile of the crown's olive texels the binoculars take (the darker olive)
 
@@ -1397,8 +1618,8 @@ def _dark_uv(torso, mat, front_of):
         rgb = px[min(h - 1, max(0, int(v * h))), min(w - 1, max(0, int(u * w))), :3]
         lum = float(rgb @ np.array([0.2126, 0.7152, 0.0722]))
         mu, mv = ATLAS_MARGIN_PX / w, ATLAS_MARGIN_PX / h
-        # The figure owns the LEFT half of the figure+Spike atlas; an edge texel bleeds in the other half at distant mips.
-        if lum < STRAP_DARK_LUM and mu <= u <= 0.5 - mu and mv <= v <= 1 - mv:
+        # The figure owns the atlas's first slot (u below FIGURE_U_HI); an edge texel bleeds into the next at distant mips.
+        if lum < STRAP_DARK_LUM and mu <= u <= FIGURE_U_HI - mu and mv <= v <= 1 - mv:
             dark.append((lum, i, rgb))
     if not dark:
         raise SystemExit("at_spot: no dark plate-carrier texel for the strap")
@@ -1506,7 +1727,10 @@ def build_team(team_id):
     assert_script_owns(rig.TEAM_MESH_OWNER, team_id, "TEAM_MESH_OWNER", __file__, REPO)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     src, height, mat = _load_figure(team_id)
-    spike = _spike_part(team_id, src, mat) if team_id in SPIKE_PART else None
+    carbine = _carbine_part() if team_id in SPOT_CARBINE else None
+    spike = _spike_part(team_id, src, mat, carbine) if team_id in SPIKE_PART else None
+    global _SPIKE_REST
+    _SPIKE_REST = _tri_samples(spike, 12) if spike is not None else None
     figures = rig.TEAM_FIGURES[team_id]
     parts, bones, forced = [], [], {}
     infos = {}
@@ -1550,8 +1774,24 @@ def build_team(team_id):
         spot = infos["at_spot"]
         binos = _chest_binoculars("at_binos", spot["parts"], spot_spec["x"], spot_spec["y"], spot["eye_z"], mat)
         forced.update({ob: f"at_fire_forearm_{SPIKE_FOREARM}" for ob in tube})
-        forced.update({ob: "at_spot_spine" for ob in binos})
-        parts += tube + binos
+        # GH-1847 (the lead, 29 Nov): the glasses and their strap on bones of their own, so the motion pass can raise
+        # the glasses to his eyes (`motion/spotter.ts`) and fold the strap away while they are up; at rest both are
+        # exactly where they hung on the spine.
+        glasses = [ob for ob in binos if "_strap" not in ob.name]
+        strap = [ob for ob in binos if "_strap" in ob.name]
+        if len(strap) != 2 or not glasses:
+            raise SystemExit(f"at_team: expected the glasses and two strap bands, got {[ob.name for ob in binos]}")
+        gc = np.concatenate([_coords(ob) for ob in glasses]).mean(axis=0)
+        sc = np.concatenate([_coords(ob) for ob in strap])
+        collar = sc[sc[:, 2] >= sc[:, 2].max() - 0.01].mean(axis=0)
+        bones.append(("at_spot_binos", "at_spot_spine", tuple(gc), tuple(gc + np.array((0.0, 0.0, 0.1)))))
+        bones.append(("at_spot_strap", "at_spot_spine", tuple(collar), tuple(collar + np.array((0.0, 0.0, 0.1)))))
+        forced.update({ob: "at_spot_binos" for ob in glasses})
+        forced.update({ob: "at_spot_strap" for ob in strap})
+        sling, pivot, axis = _sling_carbine(carbine[0], spot["parts"], spot_spec["x"], spot_spec["y"])
+        bones.append(("at_spot_sling", "at_spot_spine", tuple(pivot), tuple(pivot + axis * 0.1)))
+        forced[sling] = "at_spot_sling"
+        parts += tube + binos + [sling]
         log(f"at_team: tube axis ({fx + ax:.3f}, {fy + ay:.3f}, {az:.3f}) beside the standing gunner's head")
     elif team_id == "demo_squad":
         charge = kit.demo_charge("demo_charge", (0.76, -0.16, 0.0))
@@ -1599,7 +1839,8 @@ def build_team(team_id):
     stray = [o.name for o in bpy.data.objects if o is not arm_obj and o not in merged.values()]
     if stray:
         raise SystemExit(f"{team_id}: objects in the scene that are neither the rig nor a role mesh: {stray}")
-    _prepare_texture(mat, cap=(2 * TEXTURE_PX, TEXTURE_PX) if spike is not None else (TEXTURE_PX, TEXTURE_PX))
+    slots = (2 + (team_id in SPOT_CARBINE)) if spike is not None else 1
+    _prepare_texture(mat, cap=(slots * TEXTURE_PX, TEXTURE_PX))
     path = os.path.join(OUT_DIR, f"{team_id}.glb")
     export_glb_textured(arm_obj, path)
     blend_out = os.environ.get("KDF_BLEND_OUT")

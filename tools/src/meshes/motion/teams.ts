@@ -10,6 +10,7 @@
  */
 import type { WeaponKind } from './hold';
 import type { RescueSpec } from './rescue';
+import type { SpotterSpec } from './spotter';
 
 export const MOTION_VERSION = 1;
 
@@ -55,6 +56,8 @@ export interface MotionTeam {
    *  moveFire. Every rigged team (ground-debt, 6 Oct; the nine #414 grounded
    *  and the thirteen it recorded as debt), gated in `mesh_gait.test.ts`. */
   readonly ground: boolean;
+  /** A spotter with a slung carbine and binoculars of his own (`motion/spotter.ts`): at_team's, GH-1847. */
+  readonly spotter?: SpotterSpec;
   /** Figures that PUMP in the `work` clip (`motion/work.ts`), built from `kneel`. */
   readonly work?: readonly string[];
   /** Bones drawn in `work` ALONE (a prop on the ground the crew works at): scale 1 in `work`; every other clip must
@@ -173,6 +176,8 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     // of neck put his face into the CLU (9 tube samples inside him in `pinned`); with the neck held to the spine, as the
     // Rifle Squad's is, none.
     pinnedFold: { neck: 0 },
+    // GH-1847 (the lead, 29 Nov): the spotter's slung carbine and his binoculars (`motion/spotter.ts`).
+    spotter: { prefix: 'at_spot', raised: ['fire', 'moveFire', 'kneel'], grip: ['idle', 'move'], right: 'L', eyeY: 1.664 },
   },
   // GH-707 P2: the Nemala Medic Team. Two bodies of one figure, each with a kit
   // carbine (low ready, aimed, and SLUNG in `carry`/`treat`: `rescue.ts`); drawn
