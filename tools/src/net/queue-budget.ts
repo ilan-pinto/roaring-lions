@@ -87,7 +87,7 @@ export function runQueueModel(queuers: number, opts: ModelOptions = {}, windowMs
   const storage = new FakeStorage();
   const rand = lcg(0x5eed + queuers);
   const arrivals: Entry[] = Array.from({ length: queuers }, (_, i) => ({ id: i, rating: 1000 + Math.floor(rand() * 1000), joinedAt: Math.floor((i * windowMs) / queuers) }));
-  let waiting: Entry[] = [];   // sorted by rating, in memory only
+  const waiting: Entry[] = [];   // sorted by rating, in memory only
   let pairings = 0;
   let alarms = 0;
   let doRequests = 0;
@@ -136,18 +136,16 @@ export function runQueueModel(queuers: number, opts: ModelOptions = {}, windowMs
   };
 
   const events: { at: number; kind: 'join' | 'alarm'; entry?: Entry }[] = arrivals.map((entry) => ({ at: entry.joinedAt, kind: 'join', entry }));
-  let alarmPending = -1;
   for (let i = 0; i < events.length || storage.alarmAt !== null; ) {
     // The next thing that happens: the next arrival, or the alarm, whichever is first.
     const nextJoin = i < events.length ? events[i].at : Infinity;
     const alarm = storage.alarmAt ?? Infinity;
     if (Math.min(nextJoin, alarm) > horizonMs) break;
     if (alarm < nextJoin) {
-      alarmPending = alarm;
       void storage.deleteAlarm();      // an alarm that has fired is spent; not a write the design pays for
       storage.rowsWritten--;
       doRequests += 1;
-      settle(alarmPending);
+      settle(alarm);
     } else {
       const e = events[i++].entry as Entry;
       let at = waiting.findIndex((w) => w.rating > e.rating);
