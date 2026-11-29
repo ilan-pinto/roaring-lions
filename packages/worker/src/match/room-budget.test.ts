@@ -5,7 +5,7 @@ import { openTestD1 } from '../test-d1';
 import { ACCOUNTS_MIGRATIONS } from '../account/test-kit';
 import { DAY_MS } from '../rate-day';
 import { handleMatch } from './routes';
-import { admitRoom, ROOM_BUDGET_KEY, ROOM_BUDGET_SCOPE, ROOM_DAY_CAP_DEFAULT, ROOM_DAY_PUBLIC_CAP_DEFAULT, roomCaps, secondsToReset } from './room-budget';
+import { admitRoom, refundRoom, ROOM_BUDGET_KEY, ROOM_BUDGET_SCOPE, ROOM_BUDGET_TIMEOUT_MS, ROOM_DAY_CAP_DEFAULT, ROOM_DAY_IP_CAP_DEFAULT, ROOM_DAY_PUBLIC_CAP_DEFAULT, ROOM_IP_SCOPE, roomCaps, secondsToReset } from './room-budget';
 
 const NOW = 1_790_000_000_000;
 const ORIGIN = 'https://roaring-lions.pint12.workers.dev';
@@ -14,14 +14,15 @@ const countOf = (d: ReturnType<typeof db>): number => (d.raw.prepare('SELECT n F
 
 describe('the caps', () => {
   it('default to 38 rooms and 30 public, and a bad value is the default, never zero', () => {
-    expect(roomCaps({})).toEqual({ cap: ROOM_DAY_CAP_DEFAULT, publicCap: ROOM_DAY_PUBLIC_CAP_DEFAULT });
+    expect(roomCaps({})).toEqual({ cap: ROOM_DAY_CAP_DEFAULT, publicCap: ROOM_DAY_PUBLIC_CAP_DEFAULT, ipCap: ROOM_DAY_IP_CAP_DEFAULT });
+    expect(ROOM_DAY_IP_CAP_DEFAULT).toBe(10);
     expect([ROOM_DAY_CAP_DEFAULT, ROOM_DAY_PUBLIC_CAP_DEFAULT]).toEqual([38, 30]);
     for (const bad of ['', '0', '-3', '2.5', 'abc', '1e3', '9999999', ' 4']) expect(roomCaps({ ROOM_DAY_CAP: bad }).cap, bad).toBe(38);
-    expect(roomCaps({ ROOM_DAY_CAP: '12', ROOM_DAY_PUBLIC_CAP: '5' })).toEqual({ cap: 12, publicCap: 5 });
+    expect(roomCaps({ ROOM_DAY_CAP: '12', ROOM_DAY_PUBLIC_CAP: '5' })).toEqual({ cap: 12, publicCap: 5, ipCap: 10 });
   });
   it('never let the public cap pass the total', () => {
-    expect(roomCaps({ ROOM_DAY_CAP: '10', ROOM_DAY_PUBLIC_CAP: '30' })).toEqual({ cap: 10, publicCap: 10 });
-    expect(roomCaps({ ROOM_DAY_CAP: '4' })).toEqual({ cap: 4, publicCap: 4 });
+    expect(roomCaps({ ROOM_DAY_CAP: '10', ROOM_DAY_PUBLIC_CAP: '30' })).toEqual({ cap: 10, publicCap: 10, ipCap: 10 });
+    expect(roomCaps({ ROOM_DAY_CAP: '4' })).toEqual({ cap: 4, publicCap: 4, ipCap: 10 });
   });
 });
 
@@ -29,10 +30,10 @@ describe('admitRoom', () => {
   it('admits rooms up to the cap and refuses the next: with a cap of 2, the third fails, and a refusal counts nothing', async () => {
     const d = db();
     const env = { ACCOUNTS: d, ROOM_DAY_CAP: '2' };
-    expect(await admitRoom(env, 'friend', NOW)).toBe(true);
-    expect(await admitRoom(env, 'friend', NOW)).toBe(true);
-    expect(await admitRoom(env, 'friend', NOW)).toBe(false);
-    expect(await admitRoom(env, 'friend', NOW)).toBe(false);
+    expect((await admitRoom(env, 'friend', NOW)).ok).toBe(true);
+    expect((await admitRoom(env, 'friend', NOW)).ok).toBe(true);
+    expect((await admitRoom(env, 'friend', NOW)).ok).toBe(false);
+    expect((await admitRoom(env, 'friend', NOW)).ok).toBe(false);
     expect(countOf(d)).toBe(2);
   });
 
@@ -40,7 +41,7 @@ describe('admitRoom', () => {
     const d = db();
     const env = { ACCOUNTS: d, ROOM_DAY_CAP: '5', ROOM_DAY_PUBLIC_CAP: '3' };
     const seen: string[] = [];
-    for (const kind of ['public', 'public', 'public', 'public', 'friend', 'public', 'friend', 'friend'] as const) seen.push(`${kind}:${await admitRoom(env, kind, NOW)}`);
+    for (const kind of ['public', 'public', 'public', 'public', 'friend', 'public', 'friend', 'friend'] as const) seen.push(`${kind}:${(await admitRoom(env, kind, NOW)).ok}`);
     expect(seen).toEqual(['public:true', 'public:true', 'public:true', 'public:false', 'friend:true', 'public:false', 'friend:true', 'friend:false']);
     expect(countOf(d)).toBe(5);
   });
@@ -49,25 +50,73 @@ describe('admitRoom', () => {
     const d = db();
     const env = { ACCOUNTS: d, ROOM_DAY_CAP: '1' };
     const lastSecond = (Math.floor(NOW / DAY_MS) + 1) * DAY_MS - 1000;
-    expect(await admitRoom(env, 'friend', lastSecond)).toBe(true);
-    expect(await admitRoom(env, 'friend', lastSecond + 500)).toBe(false);
+    expect((await admitRoom(env, 'friend', lastSecond)).ok).toBe(true);
+    expect((await admitRoom(env, 'friend', lastSecond + 500)).ok).toBe(false);
     expect(secondsToReset(lastSecond)).toBe(1);
-    expect(await admitRoom(env, 'friend', lastSecond + 1000)).toBe(true);
+    expect((await admitRoom(env, 'friend', lastSecond + 1000)).ok).toBe(true);
     expect(secondsToReset(lastSecond + 1000)).toBe(86_400);
   });
 
   it('fails open: with no accounts database, or a failing one, the room is admitted and the fault is logged', async () => {
-    expect(await admitRoom({}, 'friend', NOW)).toBe(true);
+    expect((await admitRoom({}, 'friend', NOW)).ok).toBe(true);
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const broken = { prepare: () => { throw new Error('d1 down'); } } as unknown as D1Like;
-    expect(await admitRoom({ ACCOUNTS: broken, ROOM_DAY_CAP: '1' }, 'friend', NOW)).toBe(true);
+    expect((await admitRoom({ ACCOUNTS: broken, ROOM_DAY_CAP: '1' }, 'friend', NOW)).ok).toBe(true);
     expect(spy).toHaveBeenCalledOnce();
     spy.mockRestore();
   });
 
+  it('gives one address a few rooms a day, so one client cannot spend the day: the third from one IP is refused while another IP is admitted, and a refusal counts nothing at the total', async () => {
+    const d = db();
+    const env = { ACCOUNTS: d, TICKET_SECRET: 'secret', ROOM_DAY_CAP: '10', ROOM_DAY_IP_CAP: '2' };
+    expect([(await admitRoom(env, 'friend', NOW, '203.0.113.9')).ok, (await admitRoom(env, 'friend', NOW, '203.0.113.9')).ok, (await admitRoom(env, 'friend', NOW, '203.0.113.9')).ok]).toEqual([true, true, false]);
+    expect(countOf(d)).toBe(2);
+    expect((await admitRoom(env, 'friend', NOW, '198.51.100.7')).ok).toBe(true);
+    expect(countOf(d)).toBe(3);
+  });
+
+  it('keeps no address: the per-IP row is keyed by a hash, and the raw IP is in no row', async () => {
+    const d = db();
+    await admitRoom({ ACCOUNTS: d, TICKET_SECRET: 'secret' }, 'friend', NOW, '203.0.113.9');
+    const rows = d.raw.prepare('SELECT scope, key, n FROM rate_day ORDER BY scope').all() as { scope: string; key: string; n: number }[];
+    expect(rows.map((r) => r.scope)).toEqual([ROOM_BUDGET_SCOPE, ROOM_IP_SCOPE]);
+    expect(JSON.stringify(rows)).not.toContain('203.0.113.9');
+    expect(rows[1].key).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+
+  it('gives a place back when a created room is never made, and never goes below zero', async () => {
+    const d = db();
+    const env = { ACCOUNTS: d, TICKET_SECRET: 'secret', ROOM_DAY_CAP: '1' };
+    const t = await admitRoom(env, 'friend', NOW, '203.0.113.9');
+    expect(t.ok).toBe(true);
+    expect((await admitRoom(env, 'friend', NOW, '198.51.100.7')).ok).toBe(false);
+    await refundRoom(env, t.ticket, NOW);
+    expect(countOf(d)).toBe(0);
+    expect((await admitRoom(env, 'friend', NOW, '198.51.100.7')).ok).toBe(true);
+    await refundRoom(env, t.ticket, NOW);
+    await refundRoom(env, t.ticket, NOW);
+    expect(countOf(d)).toBe(0);
+  });
+
+  it('gives up on a count that hangs and admits the room, after the timeout and not before', async () => {
+    vi.useFakeTimers();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const hung = { prepare: () => ({ bind: () => ({ first: () => new Promise(() => undefined), run: () => new Promise(() => undefined) }) }) } as unknown as D1Like;
+    let got: boolean | null = null;
+    const p = admitRoom({ ACCOUNTS: hung, ROOM_DAY_CAP: '1' }, 'friend', NOW).then((r) => { got = r.ok; });
+    await vi.advanceTimersByTimeAsync(ROOM_BUDGET_TIMEOUT_MS - 1);
+    expect(got).toBeNull();
+    await vi.advanceTimersByTimeAsync(2);
+    await p;
+    expect(got).toBe(true);
+    expect(spy).toHaveBeenCalledOnce();
+    spy.mockRestore();
+    vi.useRealTimers();
+  });
+
   it('stores a count and nothing else: one row, no code, no player, no address', async () => {
     const d = db();
-    await admitRoom({ ACCOUNTS: d }, 'friend', NOW);
+    (await admitRoom({ ACCOUNTS: d }, 'friend', NOW)).ok;
     expect(d.raw.prepare('SELECT scope, key, n FROM rate_day').all()).toEqual([{ scope: 'rooms', key: 'all', n: 1 }]);
   });
 });
@@ -92,6 +141,26 @@ describe('POST /api/match with the breaker', () => {
     expect(Number(res.headers.get('retry-after'))).toBe(secondsToReset(NOW));
     expect(w.created).toHaveLength(2);
     expect(countOf(w.d)).toBe(2);
+  });
+
+  it('one address makes only a few rooms a day: with an IP cap of 2 the third create from it is a 503 and the day\'s total is untouched by it', async () => {
+    const w = world('10');
+    (w.env as { ROOM_DAY_IP_CAP?: string }).ROOM_DAY_IP_CAP = '2';
+    expect([(await handleMatch(post(versus), w.env, NOW)).status, (await handleMatch(post(versus), w.env, NOW)).status, (await handleMatch(post(versus), w.env, NOW)).status]).toEqual([201, 201, 503]);
+    expect(w.created).toHaveLength(2);
+    expect(countOf(w.d)).toBe(2);
+  });
+
+  it('a room the relay fails to make gives its place back, and so does a create that finds no free code', async () => {
+    const d = db();
+    let mode: 'fail' | 'taken' = 'fail';
+    const rooms = { idFromName: (n: string) => n, get: () => ({ fetch: async () => new Response('', { status: mode === 'fail' ? 500 : 409 }) }) };
+    const env = { DB: {} as Env['DB'], ASSETS: { fetch: async () => new Response('') }, TICKET_SECRET: 'secret', ROOMS: rooms, ACCOUNTS: d, ROOM_DAY_CAP: '3' } as unknown as Env;
+    expect((await handleMatch(post(versus), env, NOW)).status).toBe(502);
+    expect(countOf(d)).toBe(0);
+    mode = 'taken';
+    expect((await handleMatch(post(versus), env, NOW)).status).toBe(503);
+    expect(countOf(d)).toBe(0);
   });
 
   it('counts a versus room only once it is going to be made: a refused request and a sandbox room count nothing', async () => {

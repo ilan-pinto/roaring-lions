@@ -8,7 +8,7 @@
  *  second would trip a six-a-minute limit on the upgrade (R20). The upgrade
  *  has its own, WS_LIMIT, at 60 a minute (#559 M-1). The snapshot has its own too, SNAP_LIMIT,
  *  at 12 a minute (snapshot S3, Ruling 12). */
-import { admitRoom, secondsToReset } from './room-budget';
+import { admitRoom, refundRoom, secondsToReset } from './room-budget';
 import type { DurableObjectNamespaceLike, Env, RateLimiter } from '../d1';
 import { originAllowed } from '../origin';
 import { readCapped } from '../read-capped';
@@ -143,7 +143,8 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     const botModel = kind === 'bot' && member === null && declared.model !== null ? declared.model : null;
     // GH-687 P0: after every check that can refuse the request, so a refused one counts nothing: a day's versus rooms are counted and the cap is a 503, before a code is minted or a Durable Object reached. A sandbox
     // room is no contest and, as the limit above, is not counted. Every room a person makes is a friend room until a matchmaker mints public ones.
-    if (mode === 'versus' && !(await admitRoom(env, 'friend', now))) return new Response('rooms are full for today', { status: 503, headers: { 'retry-after': String(secondsToReset(now)) } });
+    const counted = mode === 'versus' ? await admitRoom(env, 'friend', now, req.headers.get('cf-connecting-ip') ?? undefined) : null;
+    if (counted !== null && !counted.ok) return new Response('rooms are full for today', { status: 503, headers: { 'retry-after': String(secondsToReset(now)) } });
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       const c = mintCode();
       // GH-1797: the room's instance id, independent of the code; the room keeps it and every ticket for it carries it.
@@ -152,10 +153,14 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
         method: 'POST', body: JSON.stringify({ code: c, matchId: c, inst, map, build, mode, player, callsign, matchup, kind, pace, kit, tiers, ...picks, specials, member, ...(botModel === null ? {} : { botModel }), ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }), ...(fieldWorks.on === true ? { fieldWorks: true } : {}) }),
       }));
       if (res.status === 409) continue;   // that code is taken
-      if (!res.ok) return new Response('room', { status: 502 });
+      if (!res.ok) {
+        if (counted !== null) await refundRoom(env, counted.ticket, now);   // GH-687 P0: a room that was never made gives its place back
+        return new Response('room', { status: 502 });
+      }
       const ticket = await signTicket(secret, { matchId: c, inst, seat: 0, player, exp: now + TICKET_MS });
       return Response.json({ code: c, seat: 0, ticket }, { status: 201, ...(seated?.setCookie ? { headers: { 'set-cookie': seated.setCookie } } : {}) });
     }
+    if (counted !== null) await refundRoom(env, counted.ticket, now);
     return new Response('no free code', { status: 503 });
   }
 

@@ -8,17 +8,24 @@
  * simultaneous creates cannot both take the last place. The day is the UTC day. Nothing but a count is stored: no code, no
  * player, no address.
  *
- * Fails OPEN, as the record breaker does: with no accounts database bound, or a failing one, a room is admitted and the fault
- * is logged. A budget that took the game down with its own database would cost more than it saves.
+ * Fails OPEN, as the record breaker does: with no accounts database bound, a failing one, or one slower than the timeout, a room is admitted and
+ * the fault is logged. A budget that took the game down with its own database would cost more than it saves.
  *
  * The caps are `vars` (`ROOM_DAY_CAP`, `ROOM_DAY_PUBLIC_CAP`): a bad or missing value is the default, never zero.
  */
-import { bump, DAY_MS, dayOf } from '../rate-day';
+import { bump, DAY_MS, dayOf, ipKey, ipSecret } from '../rate-day';
 import type { Env } from '../d1';
 
 /** The counter's place in `rate_day`. */
 export const ROOM_BUDGET_SCOPE = 'rooms';
 export const ROOM_BUDGET_KEY = 'all';
+
+/** The counter one address has: a day's rooms from one IP (hashed with a daily key, never stored as an address). */
+export const ROOM_IP_SCOPE = 'rooms-ip';
+/** An address may make this many versus rooms a day (default), so one client cannot spend the whole day's budget. */
+export const ROOM_DAY_IP_CAP_DEFAULT = 10;
+/** The longest the count may take before the room is admitted anyway, ms. */
+export const ROOM_BUDGET_TIMEOUT_MS = 800;
 
 /** About 38 busy matches fit Free's row budget a day (spec §3.1); public rooms stop at 30 of them. */
 export const ROOM_DAY_CAP_DEFAULT = 38;
@@ -33,23 +40,66 @@ const wholeOr = (v: string | undefined, dflt: number): number => {
 };
 
 /** The caps in force. The public cap is never above the total. */
-export function roomCaps(env: Pick<Env, 'ROOM_DAY_CAP' | 'ROOM_DAY_PUBLIC_CAP'>): { cap: number; publicCap: number } {
+export function roomCaps(env: Pick<Env, 'ROOM_DAY_CAP' | 'ROOM_DAY_PUBLIC_CAP' | 'ROOM_DAY_IP_CAP'>): { cap: number; publicCap: number; ipCap: number } {
   const cap = wholeOr(env.ROOM_DAY_CAP, ROOM_DAY_CAP_DEFAULT);
-  return { cap, publicCap: Math.min(wholeOr(env.ROOM_DAY_PUBLIC_CAP, ROOM_DAY_PUBLIC_CAP_DEFAULT), cap) };
+  return { cap, publicCap: Math.min(wholeOr(env.ROOM_DAY_PUBLIC_CAP, ROOM_DAY_PUBLIC_CAP_DEFAULT), cap), ipCap: wholeOr(env.ROOM_DAY_IP_CAP, ROOM_DAY_IP_CAP_DEFAULT) };
 }
 
 /** Seconds to the next 00:00 UTC, for `Retry-After`. */
 export const secondsToReset = (now: number): number => Math.max(1, Math.ceil(((dayOf(now) + 1) * DAY_MS - now) / 1000));
 
-/** Counts one room against today and answers whether it may be made. A refused room counts nothing. */
-export async function admitRoom(env: Pick<Env, 'ACCOUNTS' | 'ROOM_DAY_CAP' | 'ROOM_DAY_PUBLIC_CAP'>, kind: RoomKind, now: number): Promise<boolean> {
+type BudgetEnv = Pick<Env, 'ACCOUNTS' | 'ROOM_DAY_CAP' | 'ROOM_DAY_PUBLIC_CAP' | 'ROOM_DAY_IP_CAP' | 'TICKET_SECRET' | 'STATS_PASSWORD'>;
+
+/** What a counted room holds, so a failed create can give its place back. */
+export interface RoomTicket { ip: string | null }
+
+/**
+ * Counts one room against today and answers whether it may be made, and what to give back if the create then fails.
+ * Two counts, the address's first (so one client cannot spend the day's places) then the day's total; a refused room counts
+ * nothing at the total. The whole thing gives up after `ROOM_BUDGET_TIMEOUT_MS` and admits (a slow database never holds a create).
+ */
+export async function admitRoom(env: BudgetEnv, kind: RoomKind, now: number, ip?: string): Promise<{ ok: boolean; ticket: RoomTicket }> {
+  const none: RoomTicket = { ip: null };
   const db = env.ACCOUNTS;
-  if (db === undefined) return true;
-  const { cap, publicCap } = roomCaps(env);
+  if (db === undefined) return { ok: true, ticket: none };
+  const { cap, publicCap, ipCap } = roomCaps(env);
+  const work = (async (): Promise<{ ok: boolean; ticket: RoomTicket }> => {
+    let held: string | null = null;
+    const secret = ipSecret(env);
+    if (secret !== null && ip !== undefined && ip !== '') {
+      held = await ipKey(secret, ip, now);
+      if (!(await bump(db, ROOM_IP_SCOPE, held, now, ipCap))) return { ok: false, ticket: none };
+    }
+    if (await bump(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now, kind === 'public' ? publicCap : cap)) return { ok: true, ticket: { ip: held } };
+    if (held !== null) await giveBack(db, ROOM_IP_SCOPE, held, now);
+    return { ok: false, ticket: none };
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<{ ok: boolean; ticket: RoomTicket }>((resolve) => { timer = setTimeout(() => { console.error('room budget: count timed out, room admitted'); resolve({ ok: true, ticket: none }); }, ROOM_BUDGET_TIMEOUT_MS); });
   try {
-    return await bump(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now, kind === 'public' ? publicCap : cap);
+    return await Promise.race([work, timeout]);
   } catch (e) {
     console.error('room budget: count failed, room admitted', e instanceof Error ? e.message : String(e));
-    return true;
+    return { ok: true, ticket: none };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const GIVE_BACK_SQL = 'UPDATE rate_day SET n = n - 1 WHERE scope = ?1 AND key = ?2 AND day = ?3 AND n > 0';
+async function giveBack(db: NonNullable<Env['ACCOUNTS']>, scope: string, key: string, now: number): Promise<void> {
+  await db.prepare(GIVE_BACK_SQL).bind(scope, key, dayOf(now)).run();
+}
+
+/** A create that failed after its room was counted (the relay answered an error, or every code was taken) gives both places back.
+ *  Best effort: a failing database loses at most one place and says so. */
+export async function refundRoom(env: Pick<Env, 'ACCOUNTS'>, t: RoomTicket, now: number): Promise<void> {
+  const db = env.ACCOUNTS;
+  if (db === undefined) return;
+  try {
+    await giveBack(db, ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, now);
+    if (t.ip !== null) await giveBack(db, ROOM_IP_SCOPE, t.ip, now);
+  } catch (e) {
+    console.error('room budget: refund failed', e instanceof Error ? e.message : String(e));
   }
 }
