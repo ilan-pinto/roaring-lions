@@ -49,13 +49,18 @@ const HAND_GAP_MAX_M = 0.1;
 /** Eye above the bore on an aimed clip, metres. */
 const EYE_ABOVE_BORE: readonly [number, number] = [0.02, 0.12];
 /**
- * The Spike (spike-walk, 6 Oct) has no cheek weld: its command-launch unit
- * sits on top of the REAR of the tube, in front of the eye, so the cloud's
- * long axis runs above the bore and the eye reads just BELOW it -- -0.047 m
- * on every sample of fire, moveFire and kneel, the importer's own seat. The
- * chest carry it walks with puts that axis 0.25-0.26 m under the eye.
+ * The Spike has no cheek weld: its command-launch unit sits BESIDE the tube
+ * at the eye (GH-1847, 29 Nov 2026: the tube on the right shoulder), and the
+ * bore rides 0.062 m higher than the 6 Oct seat's to clear the shoulder top
+ * under it, so the eye reads below the cloud's long axis -- -0.104 m in fire
+ * and moveFire, -0.105 kneeling, on every sample. The band was [-0.1, 0.0]
+ * round the 6 Oct seat's -0.048 (the unit on top of the tube's rear, the
+ * tube held in front of him); re-centred on this seat at the same 0.1 width.
+ * Falsified both ways: that hand-held seat (2582241a2's at_team.glb) reads
+ * -0.048 and fails the top; this seat with the bore 5 cm higher
+ * (SPIKE_UNDER_DEPTH 0.204) reads -0.150 / -0.151 and fails the bottom.
  */
-const EYE_AT_SPIKE: readonly [number, number] = [-0.1, 0.0];
+const EYE_AT_SPIKE: readonly [number, number] = [-0.14, -0.06];
 
 /**
  * A reading that fails for a REAL defect, named with its reading and a demotion (it must still fail, or the entry goes).

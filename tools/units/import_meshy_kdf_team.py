@@ -775,11 +775,14 @@ SIGHT_SIZE = (0.14, 0.13, 0.10)  # x deep, y wide (tube to in front of the eye),
 SIGHT_STANDOFF = 0.04          # eyepiece face ahead of the face's front
 GRIP_SIZE = (0.045, 0.035, 0.10)
 HANDLE_W = (0.045, 0.035)      # support handle section; its length is solved
-HANDLE_REACH_USE = 0.90        # GH-1847: the support handle's foot where the arm reaches at this fraction of its length,
-                               # so the elbow bends. At 0.97 (the old REACH_USE) the right-shoulder seat's support (left) arm
-                               # locked straight (flex 3-4 deg in the bind, idle and move) and closed 1.0 cm short; at
-                               # 0.85 it bent 54-97 deg but crossed into his chest (arms inside: idle 147 / fire 144,
-                               # ceilings 148 / 150); 0.90 bends it 32-82 deg, arms 133 / 115 / 107 / 107
+HANDLE_REACH_USE = 0.97        # GH-1847: the support handle's foot where the arm reaches at this fraction of its length.
+                               # With the WRIST on the foot, 0.97 locked the right-shoulder seat's support (left) arm
+                               # straight (flex 3-4 deg) and 0.90 bent it, but left the fist 5 cm off the handle. With the
+                               # FIST on it (FIST_ITER below) the wrist stops short and the elbow bends at any of these;
+                               # arms inside idle / fire / move / moveFire (ceilings 148 / 150 / 148 / 148): 0.90 152 / 127
+                               # / 133 / 133, 0.93 149 / 128 / 113 / 113, 0.96 138 / 114 / 118 / 118, 0.97 129 / 109 / 118
+                               # / 118 (support elbow 73-107 deg), 0.99 122 / 111 / 118 / 118, 1.00 125 / 111 / 112 / 112
+FIST_ITER = 8                  # re-aims of the support wrist until its fist sits on the handle (converges in 3-4)
 FIRE_POLE = (0.0, 0.5, -1.0)   # firing elbow: down and outboard
 SUPPORT_POLE = (0.4, -0.6, -1.0)  # support elbow: down, outboard, forward
 
@@ -894,6 +897,22 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
         E = Vector(a["elbow"]) - Vector((0, 0, drop))
         W = Vector(a["wrist"]) - Vector((0, 0, drop))
         m_up, m_fore, E2, W2, short, front2 = _two_bone_hinged(S, E, W, target, pole, a.get("front"))
+        if side == support_side:
+            # GH-1847 (CI on 5c7115400): the FIST closes on the handle, not the wrist. Reaching across the chest, the
+            # wrist on the handle's foot left the glove 5 cm past the handle toward the tube (centroid of the forearm's
+            # outer tenth, as mesh_hold.test.ts reads it: 0.100-0.102 m to the nearest weapon vertex, limit 0.1). The
+            # wrist is re-aimed until that centroid lands on the handle's axis at the target height.
+            co = _coords(parts[f"forearm{side}"])
+            dE = np.linalg.norm(co - np.array(tuple(E)), axis=1)
+            fist0 = Vector(tuple(co[dE >= np.sort(dE)[int(len(dE) * 0.9)]].mean(axis=0)))
+            aim = target.copy()
+            for _ in range(FIST_ITER):
+                miss = target - m_fore @ fist0
+                if miss.length < 1e-4:
+                    break
+                aim = aim + miss
+                m_up, m_fore, E2, W2, short, front2 = _two_bone_hinged(S, E, W, aim, pole, a.get("front"))
+            short = (target - m_fore @ fist0).length
         if front2 is not None:
             a["front"] = tuple(front2)
         _transform(parts[f"upperarm{side}"], m_up)
@@ -909,7 +928,7 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
         f"y {tube_y:+.3f} = widest head/neck/torso in band {y_wide:+.3f} + r {TUBE_RADIUS} + gap {TUBE_GAP}; "
         f"sight eyepiece x {sight_c.x - SIGHT_SIZE[0] / 2.0:.3f} ahead of face {face_front:.3f} at eye z {eye_z:.3f}; "
         f"firing wrist (side {tube_side}) short of grip by {reseat[tube_side] * 100:.1f} cm, "
-        f"support wrist short of handle by {reseat[support_side] * 100:.1f} cm")
+        f"support fist off the handle by {reseat[support_side] * 100:.1f} cm")
     return {"at": (TUBE_FWD, tube_y, axis_z), "shoulder": tuple(sh1),
             "boxes": (("sight", SIGHT_SIZE, tuple(sight_c)), ("grip", GRIP_SIZE, tuple(grip_c)),
                       ("handle", handle_size, tuple(handle_c)))}
