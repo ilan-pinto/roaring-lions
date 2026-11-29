@@ -33,12 +33,13 @@
  * own row in `render-order.ts` documents for its particle sibling.
  */
 import * as THREE from 'three';
+import { writeTransmittance } from '../fx-transmittance';
 
 /** The legacy name the node twin table and the census key this material by (`material-names.ts`); the node twin's test pins them equal. */
 export const VFX_MESH_MATERIAL_NAME = 'rl-fx-mesh';
 
 export function createVfxMeshMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  return writeTransmittance(new THREE.ShaderMaterial({
     // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
     name: VFX_MESH_MATERIAL_NAME,
     uniforms: {
@@ -65,6 +66,6 @@ export function createVfxMeshMaterial(): THREE.ShaderMaterial {
     depthTest: false,
     depthWrite: false,
     side: THREE.FrontSide,
-    blending: THREE.NormalBlending,
-  });
+    // NormalBlending's colour factors; GH-1705 A1: alpha 1 here writes a transmittance of 0, so the AO composite leaves it alone.
+  }), 'translucent');
 }
