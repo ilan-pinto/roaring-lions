@@ -460,33 +460,14 @@ const GH1361_GLINT =
   '1400x900, quality high. Hiding `glint` writes the shared gain to 0 (a flag `stepSunGlint` consults every frame): the HDR point on a ' +
   'lined-up barrel and its bloom halo fall away. Floors are a third of the smallest run, rounded down. ';
 
-/**
- * GH-1837: the gated soft-particle check (the lead's rulings of 18 and 26 Nov), on the gated frames that hold dust and exhaust FX
- * at `high`, where soft particles are on (`SOFT_PARTICLES_PRESET_LIVE`). Hiding `soft-depth` puts both legacy consumers (the
- * flipbook's smoke pass and the band-2 dust tier) back on their shipped programs, so the frame must move where dust meets the
- * ground. The WORLD view only: the HUD strip (top 48 px) and the minimap (from x 1170) are out, so a minimap change cannot pass it.
- *
- * WHAT IT CATCHES, plainly: soft particles switched off at `high` (no snapshot: hiding the layer then moves 0.0000). NOT subtler
- * regressions (a fade too wide, too narrow, inverted or on the wrong tier): these frames barely put dust on the ground, so the
- * signal and the floors are small. GH-1873 is the real witness, a gated frame with smoke on the ground.
- *
- * Readings (three, bit-identical): ci.yml run 46001159799 attempts 1 and 2 and run 46021568530, linux-x64-swiftshader, 1400x900,
- * targetTick 140. Floors are a third of the reading, rounded down; every footprint is under SUB_THRESHOLD_PX, so the pixel floor is
- * 0 and the magnitude floor carries it. `fogged` read 1 px / 0.0002 and carries no check (the factory manager's ruling: gate
- * `graded`, `vehicle` and `kitted`, drop any frame that reads 0.0000 on any of the three).
+/*
+ * GH-1837's `soft-depth` layer checks on `vehicle`, `kitted` and `graded` (PR 1870) are RETIRED by the lead's ruling of
+ * 29 Nov 2026 (GH-1705 A1, PR 1856). On dev they read 1 px / 0.0007, 0 px / 0.0007 and 1 px / 0.0010. A1's FX alpha plus the
+ * lobed smoke_puff (4701976c4) cut that to 0 px / 0.0002, 1 px / 0.0003 and 0 px / 0.0002 (ci.yml run 46164837155 attempt 2,
+ * linux-x64-swiftshader), under the floors of 0.0002 / 0.0002 / 0.0003. A signal of 0.0002 is not worth gating. The soft-particle
+ * witness is GH-1873's `soft-smoke` frame (PR 1878: 2641 px / 0.2290 on three CI readings). Until it lands, no soft-particle check
+ * is gated.
  */
-function softDepthCheck(minMeanAbsChannelDelta: number, reading: string): LayerCheckSpec {
-  return {
-    layer: 'soft-depth',
-    region: { x: 0, y: 48, w: 1170, h: 852 },
-    minDiffPixels: 0,
-    minMeanAbsChannelDelta,
-    rationale:
-      `GH-1837: hiding the soft-particle depth fade (\`soft-depth\`) moves the world view by ${reading} on all three CI readings. ` +
-      `Floor a third of that, rounded down (0 px, ${minMeanAbsChannelDelta}). Catches soft particles switched off at high, not subtler ` +
-      'regressions (GH-1873). WATCHED GOING RED: `SOFT_PARTICLES_PRESET_LIVE = false`, a pushed run on PR 1870, since reverted.',
-  };
-}
 
 const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
   quiet: {
@@ -1278,7 +1259,6 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           '1400x900, targetTick 140). Floors are a third of the smallest, rounded down (102, 0.0047). `fogged` read 144 px / 0.0068 (< 200 px) and carries no check. ' +
           'WATCHED GOING RED: forcing the legacy `uOutlineWidth` uniform to 0 (a pushed run, ci.yml 42611764482, commit a11abd304, since reverted) reads 0 px / 0.0000 here, under both floors: FAIL.',
       },
-      softDepthCheck(0.0002, '1 px / 0.0007'),
     ],
     rationale:
       'whole frame, mesh vehicles plus continuous dust/exhaust FX. 40 px / 0.004 since GH-803 ' +
@@ -1399,7 +1379,6 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           '1400x900, targetTick 140). Floors are a third of the smallest, rounded down (102, 0.0047). `fogged` read 144 px / 0.0068 (< 200 px) and carries no check. ' +
           'WATCHED GOING RED: forcing the legacy `uOutlineWidth` uniform to 0 (a pushed run, ci.yml 42611764482, commit a11abd304, since reverted) reads 0 px / 0.0000 here, under both floors: FAIL.',
       },
-      softDepthCheck(0.0002, '0 px / 0.0007'),
     ],
     rationale:
       "whole frame, `vehicle`'s mesh vehicles carrying the sandbox ladder's kit. 40 px / 0.004 since " +
@@ -1527,7 +1506,6 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           '1400x900, targetTick 140). Floors are a third of the smallest, rounded down (102, 0.0041). `fogged` read 144 px / 0.0068 (< 200 px) and carries no check. ' +
           'WATCHED GOING RED: forcing the legacy `uOutlineWidth` uniform to 0 (a pushed run, ci.yml 42611764482, commit a11abd304, since reverted) reads 0 px / 0.0000 here, under both floors: FAIL.',
       },
-      softDepthCheck(0.0003, '1 px / 0.0010'),
     ],
     rationale:
       'whole frame: `vehicle`\'s mesh vehicles under the dusk preset and the dusk grade. 40 px / 0.004, `vehicle`\'s ' +
