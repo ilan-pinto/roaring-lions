@@ -82,13 +82,11 @@ const IDLE_SQL = 'SELECT id, id_hash, last_seen_day FROM member WHERE last_seen_
  *  failing record) still have a member row, with its `id` and `last_seen_day` (`seen`). */
 interface Idle { due: Due[]; present: Map<string, { id: string; seen: number }> }
 
-/** The five expiry deletes (ONE batch), then the idle members, oldest first, each tombstoned before it is queued (a restore re-applies
- *  the tombstone). A member whose tombstone could not be written is not queued: it waits for the next run.
- *
- *  GH-1530: when the failing record is not empty, the SAME select also reads which recorded members still exist (`UNION ALL` over
- *  `id_hash IN (...)`: at most `DUE_MEMBERS_MAX` hashes plus the two binds, under D1's 100), so a record entry whose member is gone can
- *  leave the record at no extra D1 statement. */
-async function expireAndFindIdle(db: D1Like, now: number, kv: KVLike, fail: (err: unknown) => void, recorded: readonly string[] = []): Promise<Idle> {
+/** The five expiry deletes as ONE batch: sessions, sign-in challenges, pending identities, the 30-day request log and the day counters
+ *  (`rate_day`, which holds "credits earned today": the privacy page promises it is deleted after two days). Every statement is an
+ *  idempotent DELETE of what is already past its time. GH-1417: `cron.ts` runs it on BOTH cron passes, so a promised delete never waits a
+ *  second day. */
+export async function accountExpiry(db: D1Like, now: number): Promise<void> {
   const expiry = [
     db.prepare('DELETE FROM session WHERE expires_at <= ?1 OR absolute_at <= ?1').bind(now),
     db.prepare('DELETE FROM auth_challenge WHERE expires_at <= ?1').bind(now),
@@ -98,6 +96,16 @@ async function expireAndFindIdle(db: D1Like, now: number, kv: KVLike, fail: (err
   ];
   if (expiry.length !== EXPIRY_STATEMENTS) throw new Error('EXPIRY_STATEMENTS is stale');
   await db.batch(expiry);
+}
+
+/** The five expiry deletes (ONE batch), then the idle members, oldest first, each tombstoned before it is queued (a restore re-applies
+ *  the tombstone). A member whose tombstone could not be written is not queued: it waits for the next run.
+ *
+ *  GH-1530: when the failing record is not empty, the SAME select also reads which recorded members still exist (`UNION ALL` over
+ *  `id_hash IN (...)`: at most `DUE_MEMBERS_MAX` hashes plus the two binds, under D1's 100), so a record entry whose member is gone can
+ *  leave the record at no extra D1 statement. */
+async function expireAndFindIdle(db: D1Like, now: number, kv: KVLike, fail: (err: unknown) => void, recorded: readonly string[] = []): Promise<Idle> {
+  await accountExpiry(db, now);
   const cutoff = dayOf(now) - MEMBER_IDLE_DAYS - 1;
   const sql = recorded.length === 0
     ? IDLE_SQL

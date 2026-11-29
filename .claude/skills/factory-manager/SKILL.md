@@ -96,6 +96,13 @@ Rules: PR into dev using the template; every new check ships with a red-first fa
 `verifying` → `in-review` → `approved` (→ `on-train`); `factory:blocked` at any point, with a comment naming the
 blocker.
 
+**Issue status** (the lead's rule, 27 Nov) runs alongside the factory state, on the slice issue:
+- `status:in-progress` goes on an issue being worked, and stays there after its PR merges into `dev`. A `dev` merge
+  closes nothing. The queue never offers a slice that carries it, or `status:done`.
+- `status:done`, with the issue closed, only once the change reaches `main`. `factory-promote-status.yml` does it on
+  every push to `main`, for each issue a PR body closes (`Closes GH-NNN`). It lists, and never guesses at, a PR with no
+  closing line: flip those by hand from the run summary. So every PR body carries `Closes GH-NNN` for its slice.
+
 | Risk | Paths | Reviewer and gate |
 |---|---|---|
 | R0 docs | docs, locales, release notes | fresh reviewer |

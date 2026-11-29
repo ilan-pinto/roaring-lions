@@ -9,6 +9,7 @@ import { FakeWebGL2RenderingContext, fakeCanvas, makeFakeGl } from './fake-gl';
 import { attributeBytes, isReleased, releaseAfterUpload } from './array-release';
 import { composeTerrainFrom, type ComposedTerrainBuild } from './ThreeRenderer';
 import { ChunkedMeshLayer, refreshOnContextRestore } from './terrain/chunk-layer';
+import { wholeBuilds } from './terrain/incremental';
 import { toGeometry } from './terrain/mesh';
 import { buildInventory } from './memory-inventory';
 
@@ -112,7 +113,7 @@ describe('a chunked terrain layer', () => {
   it('drops every chunk\'s arrays at the first render, draws the same triangles, and the inventory keeps its bytes', () => {
     const scene = new THREE.Scene();
     const layer = new ChunkedMeshLayer(scene, 'ground', new THREE.MeshBasicMaterial(), true, (d, o) => toGeometry(d, o));
-    layer.update(build.state.ground, null);
+    layer.update(build.state.groundSource, null);
     expect(width * height).toBe(6400);
     expect(layer.meshCount).toBeGreaterThan(1);
     const attrs = rows(layer);
@@ -138,18 +139,18 @@ describe('a chunked terrain layer', () => {
     const small = layerOf('milh_flats');
     const scene = new THREE.Scene();
     const layer = new ChunkedMeshLayer(scene, 'ground', new THREE.MeshBasicMaterial(), true, (d, o) => toGeometry(d, o));
-    layer.update(small.build.state.ground, null);
+    layer.update(small.build.state.groundSource, null);
     const mesh = scene.children.find((c): c is THREE.Mesh => c instanceof THREE.Mesh) as THREE.Mesh;
     const r = renderer();
     r.render(scene, new THREE.OrthographicCamera(-50, 50, 50, -50, -1000, 1000));
     expect((mesh.geometry.attributes.position as THREE.BufferAttribute).array).not.toBeNull();
-    expect(small.build.state.ground.mesh.positions.length).toBeGreaterThan(0);
+    expect(wholeBuilds(small.build.state).ground.mesh.positions.length).toBeGreaterThan(0);
   }, 60_000);
 
   it('a splice after the release still works: a rebuilt chunk is a new geometry, released in its turn', () => {
     const scene = new THREE.Scene();
     const layer = new ChunkedMeshLayer(scene, 'ground', new THREE.MeshBasicMaterial(), true, (d, o) => toGeometry(d, o));
-    layer.update(build.state.ground, null);
+    layer.update(build.state.groundSource, null);
     const r = renderer();
     const cam = new THREE.OrthographicCamera(-width, width, height, -height, -1000, 1000);
     cam.position.set(width / 2, 100, height / 2);
@@ -157,7 +158,7 @@ describe('a chunked terrain layer', () => {
     r.render(scene, cam);
     const dirty = new Uint8Array(width * height);
     dirty[10 * width + 10] = 1;
-    expect(layer.update(build.state.ground, dirty)).toBe(1);
+    expect(layer.update(build.state.groundSource, dirty)).toBe(1);
     const fresh = rows(layer).filter((a) => !isReleased(a));
     expect(fresh.length).toBeGreaterThan(4);
     expect(fresh.every((a) => a.array !== null)).toBe(true);
@@ -199,7 +200,7 @@ describe('a lost graphics context that comes back (GH-1819, review of cut B)', (
     const r = new THREE.WebGLRenderer({ canvas: ec.canvas, context: gl });
     const scene = new THREE.Scene();
     const layer = new ChunkedMeshLayer(scene, 'ground', new THREE.MeshBasicMaterial(), true, (d, o) => toGeometry(d, o));
-    layer.update(build.state.ground, null);
+    layer.update(build.state.groundSource, null);
     const off = wire ? refreshOnContextRestore(ec.canvas, () => [layer, null]) : () => {};
     const cam = new THREE.OrthographicCamera(-width, width, height, -height, -1000, 1000);
     cam.position.set(width / 2, 100, height / 2);
@@ -260,7 +261,7 @@ describe('a lost graphics context that comes back (GH-1819, review of cut B)', (
     const tones = rendererOptionsFor(parsed, { colorVision: 'default', quality: 'high' } as never, '/').terrainTones;
     const small = composeTerrainFrom(null, sim, parsed.decor, parsed.elevation, () => true, tones, paletteColor, paletteColor('shadow.1'), null, false);
     const layer = new ChunkedMeshLayer(new THREE.Scene(), 'ground', new THREE.MeshBasicMaterial(), true, (d, o) => toGeometry(d, o));
-    layer.update(small.state.ground, null);
+    layer.update(small.state.groundSource, null);
     expect(layer.refresh()).toBe(0);
   }, 60_000);
 });

@@ -1,6 +1,10 @@
 /**
  * GH-1432: one `scheduled()` run stays under the Workers Free plan's 50 D1 queries per invocation, whatever the backlogs.
  *
+ * GH-1417 (lead, 27 Nov): a run is one of TWO passes, by the parity of the UTC day (`cron.ts`). Every test below that is not about the retention
+ * pass runs the MAIN pass (even days), the work `scheduled()` did daily before the split, so its pinned numbers did not move; the
+ * retention pass (odd days: the privacy trim) is metered on its own in the last block, and each pass is held strictly under 50.
+ *
  * COUNTED PER STATEMENT, ON PURPOSE: a stricter budget than the platform's. Cloudflare's D1 limits page
  * (https://developers.cloudflare.com/d1/platform/limits/, "Queries per Worker invocation") counts a `db.batch()` call as ONE query, not
  * one per statement (the PM's reading of the page, PR 1518). This meter nevertheless charges every statement of a batch as a query, and
@@ -18,8 +22,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
 import worker from './index';
+import { passOf, runCronPass } from './cron';
 import { PURGE_BATCH_SLICE, PURGE_BATCH_SLICES, PURGE_PLAYER_SLICE, PURGE_PLAYER_SLICES } from './ingest';
-import { PURGE_EXPIRED_BATCHES, PURGE_EXPIRED_SLICE, PURGE_EXPIRED_STATEMENTS, RETENTION_MS } from './feedback-triage';
+import { PURGE_EXPIRED_BATCHES, PURGE_EXPIRED_SLICE, PURGE_EXPIRED_STATEMENTS, PURGE_PRIVACY_BATCHES, PURGE_PRIVACY_STATEMENTS, RETENTION_MS } from './feedback-triage';
 import { ACCOUNT_CRON_STATEMENTS, MEMBER_IDLE_DAYS, SWEEP_MEMBERS_PER_RUN } from './account/sweep';
 import { DUE_MEMBERS_MAX } from './account/delete';
 import { accountHarness } from './account/test-kit';
@@ -88,14 +93,14 @@ async function world(seeds: Seeds, race = false) {
     members: count(acc, 'member'),
   });
   const tombs = async (prefix: string) => (await h.kv.list({ prefix })).keys.length;
-  return { env, meter, left, kv: h.kv, tombs, acc };
+  return { env, meter, left, kv: h.kv, tombs, acc, tel };
 }
 
 async function run(w: Awaited<ReturnType<typeof world>>): Promise<number> {
   w.meter.n = 0;
   w.meter.calls = 0;
   w.meter.log = [];
-  await worker.scheduled(undefined, w.env);
+  await runCronPass(w.env, Date.now(), 'main');
   expect(w.meter.over, w.meter.log.join('\n')).toBe(0);
   return w.meter.n;
 }
@@ -116,7 +121,7 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
   it('the meter is not blind: a run with the limit lowered under its cost throws, and the throw is recorded', async () => {
     const w = await world(WORST);
     w.meter.n = LIMIT - 5; // as if 45 queries were already spent in this invocation
-    await expect(worker.scheduled(undefined, w.env)).rejects.toThrow(/past the 50 allowed/);
+    await expect(runCronPass(w.env, Date.now(), 'main')).rejects.toThrow(/past the 50 allowed/);
     expect(w.meter.over).toBeGreaterThan(0);
   });
 
@@ -195,7 +200,7 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
       w.meter.n = 0;
       w.meter.calls = 0;
       w.meter.log = [];
-      const threw = await worker.scheduled(undefined, w.env).then(() => false, () => true);
+      const threw = await runCronPass(w.env, Date.now(), 'main').then(() => false, () => true);
       expect(w.meter.over, w.meter.log.join('\n')).toBe(0);
       runs.push({ n: w.meter.n, live: live(), shared: shared(w.meter.log), alone: alone(w.meter.log), union: union(w.meter.log), threw });
     };
@@ -240,5 +245,164 @@ describe('one scheduled() run stays under 50 D1 queries with worst-case backlogs
     // Accounts: expiry batch 5, idle select 1, admin views 1 = 7. A tombstone listing of nothing, and no one due, cost no D1 query.
     expect(await run(w), w.meter.log.join('\n')).toBe(20);
     expect(w.meter.calls).toBe(12);
+  });
+});
+
+describe('GH-1417: each pass is metered on its own and stays strictly under 50; every delete the privacy page promises daily runs on both', () => {
+  const ODD = 20_001 * DAY + 3_600_000; // dayOf 20001: odd
+  const EVEN = ODD + DAY;
+  const NONE: Seeds = { feedback: 0, eventBatches: 0, legacyEvents: 0, players: 0, idleMembers: 0, deadTombstones: 0, liveTombstones: 0 };
+  /** `count` expired privacy requests with no contact and a free-text first line: nothing for the main pass, all of it for the trim. */
+  const seedPrivacy = (tel: DatabaseSync, count: number) => {
+    const ins = tel.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, contact, note, context, updated_at) VALUES (?1, 1, 'b', 'privacy', 'privacy', 'free ' || ?2, NULL, 'n', '{}', 1)`);
+    tel.exec('BEGIN');
+    for (let i = 0; i < count; i++) ins.run(OLD, i);
+    tel.exec('COMMIT');
+  };
+  const reset = (w: Awaited<ReturnType<typeof world>>, spent = 0) => {
+    w.meter.n = spent;
+    w.meter.calls = 0;
+    w.meter.over = 0;
+    w.meter.log = [];
+  };
+  /** What a pass costs against this world's backlogs, measured once on a throwaway copy (the seeds are the worst each pass can face). */
+  const costOf = async (pass: 'main' | 'retention', seeds: Seeds, privacy = 0): Promise<number> => {
+    const w = await world(seeds);
+    seedPrivacy(w.tel, privacy);
+    reset(w);
+    await runCronPass(w.env, NOW, pass);
+    expect(w.meter.over, w.meter.log.join('\n')).toBe(0);
+    return w.meter.n;
+  };
+
+  it('the static worst case of each pass: the main pass is the old 49; the retention pass is the daily set plus the trim; both strictly under the limit', () => {
+    // The daily set (run on both passes): feedback purge 6, events 4, players 7, rate_day 1, the accounts expiry batch 5, admin views 1.
+    const daily = PURGE_EXPIRED_BATCHES * PURGE_EXPIRED_STATEMENTS + (PURGE_BATCH_SLICES + 1) + (2 + 2 * PURGE_PLAYER_SLICES + 1) + 1 + 5 + 1;
+    const trim = PURGE_PRIVACY_BATCHES * PURGE_PRIVACY_STATEMENTS;
+    const main = PURGE_EXPIRED_BATCHES * PURGE_EXPIRED_STATEMENTS + (PURGE_BATCH_SLICES + 1) + (2 + 2 * PURGE_PLAYER_SLICES + 1) + 3 + 1 + ACCOUNT_CRON_STATEMENTS;
+    expect(daily).toBe(24);
+    expect(trim).toBe(2);
+    expect(main).toBe(49);
+    expect(daily + trim + 1).toBe(27); // + PR 1502's report delete, one statement a run, once it lands
+    expect(daily + trim + 1).toBeLessThan(LIMIT);
+    expect(main).toBeLessThan(LIMIT);
+  });
+
+  it('which pass a day runs: odd UTC days the retention pass, even days the main pass, the whole day long', () => {
+    expect(passOf(ODD)).toBe('retention');
+    expect(passOf(EVEN)).toBe('main');
+    expect(passOf(ODD - 3_600_000)).toBe('retention'); // 00:00 UTC of the odd day
+    expect(passOf(ODD + 20 * 3_600_000)).toBe('retention'); // 23:00 UTC of the same day
+    expect(passOf(20_002 * DAY - 1)).toBe('retention'); // the last millisecond of the odd day 20001
+    expect(passOf(20_002 * DAY)).toBe('main'); // the first of the even day 20002
+    expect(passOf(EVEN)).toBe('main');
+    expect(passOf(0)).toBe('main'); // day 0
+  });
+
+  it('a pass at 50 is allowed and a pass at 51 fails, for each pass: its own measured cost lands exactly on the limit, one more throws', async () => {
+    for (const [pass, seeds, privacy] of [['main', WORST, 0], ['retention', NONE, 1200]] as const) {
+      const cost = await costOf(pass, seeds, privacy);
+      expect(cost, pass).toBeLessThan(LIMIT);
+      const exact = await world(seeds);
+      seedPrivacy(exact.tel, privacy);
+      reset(exact, LIMIT - cost); // the pass's last statement is the 50th: allowed
+      await runCronPass(exact.env, NOW, pass);
+      expect(exact.meter.n, `${pass} at 50`).toBe(LIMIT);
+      expect(exact.meter.over, `${pass} at 50`).toBe(0);
+      const over = await world(seeds);
+      seedPrivacy(over.tel, privacy);
+      reset(over, LIMIT - cost + 1); // one statement more: the 51st throws
+      await expect(runCronPass(over.env, NOW, pass), `${pass} at 51`).rejects.toThrow(/past the 50 allowed/);
+      expect(over.meter.over, `${pass} at 51`).toBeGreaterThan(0);
+    }
+  });
+
+  it('the retention pass against a backlog of 1,200 privacy requests: the trim is two statements, then one, and the backlog drains; the pass stays under 50', async () => {
+    const w = await world(NONE);
+    seedPrivacy(w.tel, 1200);
+    const trims = () => w.meter.log.filter((l) => /UPDATE feedback SET contact = NULL, player = NULL/.test(l)).length;
+    reset(w);
+    await runCronPass(w.env, NOW, 'retention');
+    expect(w.meter.over, w.meter.log.join('\n')).toBe(0);
+    expect(trims(), w.meter.log.join('\n')).toBe(PURGE_PRIVACY_BATCHES); // 1,200 > 2 x 500: both batches run
+    expect(w.meter.n).toBeLessThan(LIMIT);
+    const left = () => (w.tel.prepare("SELECT COUNT(*) AS n FROM feedback WHERE text <> 'Request'").get() as { n: number }).n;
+    expect(left()).toBe(200);
+    reset(w);
+    await runCronPass(w.env, NOW, 'retention');
+    expect(left()).toBe(0);
+    expect(trims()).toBe(1); // the 200 left: one statement, under a full slice, so the loop stops
+    reset(w);
+    await runCronPass(w.env, NOW, 'retention');
+    expect(trims()).toBe(1); // a clean table: one statement that selects nothing
+  });
+
+  it('scheduled() runs the pass the clock picks: the trim only on an odd day, the desync and snapshot sweeps only on an even day', async () => {
+    for (const day of [ODD, EVEN]) {
+      const w = await world({ ...NONE, feedback: 3 });
+      w.tel.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, contact, note, context, updated_at) VALUES (?1, 1, 'b', 'privacy', 'privacy', 'Request: deletion' || char(10) || 'name', 'c', 'n', '{}', 1)`).run(OLD);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(day);
+        reset(w);
+        await worker.scheduled(undefined, w.env);
+      } finally {
+        vi.useRealTimers();
+      }
+      const privacy = w.tel.prepare("SELECT text, contact, note FROM feedback WHERE category = 'privacy'").get() as { text: string; contact: string | null; note: string | null };
+      const count = (table: string) => (w.tel.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+      expect(count('feedback_picture'), `${day === ODD ? 'odd' : 'even'} day: the feedback purge is in the daily set`).toBe(0);
+      if (day === ODD) {
+        expect(privacy, 'odd day').toEqual({ text: 'Request: deletion', contact: null, note: null });
+        expect(count('match_desync'), 'odd day: the desync sweep did not run').toBe(1);
+        expect(count('match_snap_mismatch'), 'odd day: the snapshot sweep did not run').toBe(1);
+      } else {
+        expect(privacy.text, 'even day: the trim did not run').toBe('Request: deletion\nname');
+        expect(count('match_desync'), 'even day: the desync sweep ran').toBe(0);
+        expect(count('match_snap_mismatch'), 'even day: the snapshot sweep ran').toBe(0);
+      }
+      expect(w.meter.n).toBeLessThan(LIMIT);
+    }
+  });
+
+  // The public /privacy page (`privacy-page.ts`) promises these on a daily schedule. A pass that skipped one would let a row outlive its
+  // promise by a day (a day counter or the daily IP hash, "deleted after two days", would live about three), so each runs on BOTH day kinds.
+  // The meter logs a statement's first 60 characters, and a batch by its first statement only, so each pattern names what the log shows.
+  const PROMISED: { promise: string; sql: RegExp; min: number }[] = [
+    { promise: 'the daily IP hash: deleted after two days (rate_day, telemetry side)', sql: /DELETE FROM rate_day WHERE day < \? RETURNING scope/, min: 1 },
+    { promise: 'sessions end 30 days after last use, 180 days at most, the 30-day request log, and "credits earned today": the accounts expiry batch', sql: /batch\(5\) DELETE FROM session WHERE expires_at/, min: 1 },
+    { promise: 'the ID clean-up, daily: its raw events', sql: /DELETE FROM event_batch WHERE id IN/, min: 1 },
+    { promise: 'the ID clean-up, daily: the summary kept for an ID, and its account', sql: /batch\(2\) DELETE FROM accounts WHERE player IN/, min: 1 },
+    { promise: 'the ID clean-up, daily: an orphaned account summary', sql: /DELETE FROM accounts WHERE t < \?1 AND player NOT IN/, min: 1 },
+    { promise: 'the log of views, 180 days', sql: /DELETE FROM admin_action WHERE action = 'view'/, min: 1 },
+    { promise: 'feedback pictures, replays and contacts, 180 days', sql: /batch\(3\) DELETE FROM feedback_picture/, min: 1 },
+  ];
+  for (const { promise, sql, min } of PROMISED) {
+    it(`runs on BOTH day kinds, red if either skips it: ${promise}`, async () => {
+      for (const pass of ['main', 'retention'] as const) {
+        const w = await world(NONE);
+        reset(w);
+        await runCronPass(w.env, NOW, pass);
+        const hits = w.meter.log.filter((l) => sql.test(l)).length;
+        expect(hits, `${pass} pass: ${w.meter.log.join('\n')}`).toBeGreaterThanOrEqual(min);
+      }
+    });
+  }
+
+  it('a day counter is gone the day after it is two days old, on BOTH day kinds, in BOTH databases (the IP hash and "credits earned today")', async () => {
+    for (const pass of ['main', 'retention'] as const) {
+      const w = await world(NONE);
+      const today = dayOf(NOW);
+      for (const db of [w.tel, w.acc]) {
+        db.prepare("INSERT INTO rate_day VALUES ('s', 'young', ?1, 1)").run(today - 1);
+        db.prepare("INSERT INTO rate_day VALUES ('s', 'old', ?1, 1)").run(today - 2);
+      }
+      reset(w);
+      await runCronPass(w.env, NOW, pass);
+      for (const [name, db] of [['telemetry', w.tel], ['accounts', w.acc]] as const) {
+        const keys = (db.prepare('SELECT key FROM rate_day ORDER BY key').all() as { key: string }[]).map((r) => r.key);
+        expect(keys, `${pass} pass, ${name}: the two-day-old counter goes, yesterday's stays`).toEqual(['young']);
+      }
+    }
   });
 });

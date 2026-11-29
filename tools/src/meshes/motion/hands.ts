@@ -55,14 +55,19 @@ export interface HandRig {
   readonly fists: ReadonlyMap<Node, Node>;
 }
 
-interface RlHandsExtras {
+type StationRow = { readonly R: number[][]; readonly t: number[]; readonly ref: number[]; readonly bone_side?: 'L' | 'R' };
+
+export interface RlHandsExtras {
   /** `'meshy'`: the hands are the figure's own sculpted fists, fused to its weapon (import_meshy_skinned_team.py). */
   readonly source?: string;
+  /** The stations as the importer first wrote them: measured on ONE man, the first figure of `weapons` (GH-1573). */
   readonly stations: {
-    readonly grip: { readonly R: number[][]; readonly t: number[]; readonly ref: number[] };
-    readonly support: { readonly R: number[][]; readonly t: number[]; readonly ref: number[] };
+    readonly grip: StationRow;
+    readonly support: StationRow;
     readonly finger?: { readonly trigger_deg: number; readonly pivot: number[]; readonly axis: number[] };
   };
+  /** Each man's own stations, by figure prefix (GH-1573): written by the importer for every figure since that fix. */
+  readonly figure_stations?: Record<string, { readonly grip: StationRow; readonly support: StationRow }>;
   readonly weapons: Record<string, { readonly origin: number[]; readonly q: number[]; readonly root: { readonly t: number[]; readonly r: number[] } }>;
   readonly part: { readonly butt_x: number; readonly triangles: number };
   /** A fused figure's own aimed butt pocket, metres forward of, above and in from the shoulder joint (`hold.ts`, `HoldFigure.pocket`). */
@@ -141,12 +146,46 @@ function restPoleOf(rig: Rig, upper: Node, fore: Node, hand: Node): V3 {
   return norm(off);
 }
 
+/** A rotation as three rows (the importer's `R`). */
+function rowsOf(q: Q): number[][] {
+  const c = [qrot(q, [1, 0, 0]), qrot(q, [0, 1, 0]), qrot(q, [0, 0, 1])];
+  return [0, 1, 2].map((i) => [c[0][i], c[1][i], c[2][i]]);
+}
+
+/**
+ * The stations one man's hands close on (GH-1573). A fused (Meshy) figure's fists are sculpted on HIS OWN carbine, so
+ * his station is where the sculpt put his hand: `weaponRest^-1 . handRest`, the importer's own formula
+ * (`_stamp_extras`). The importer used to measure it on the first figure only and the hold gave that one station to
+ * every man, so each man after the first held his gun at the first man's girth (yah_b 17.8 mm, demo_b 21.4 mm off).
+ *
+ * In order: the man's own row (`figure_stations`, the importer writes one for every figure since this fix); the shared
+ * row, for the man it was measured on (the first figure of `weapons`, as the importer's loop wrote it: his bytes do not
+ * move); otherwise, for a fused figure, his own, from his rest pose. A kit-built figure (`hands-pass.ts`) keeps the
+ * shared row: its hands are the same part on every man.
+ */
+export function stationsFor(
+  rig: Rig, rh: RlHandsExtras, prefix: string, wf: WeaponFrame, shootSide: 'L' | 'R'
+): { readonly grip: StationRow; readonly support: StationRow } {
+  const own = rh.figure_stations?.[prefix];
+  // The importer writes `grip` on the rig's hand_L and `support` on hand_R (`bone_side`); a man who shoots from hand_R
+  // closes his firing fist on the hand_R row.
+  if (own) return (own.grip.bone_side ?? 'L') === shootSide ? own : { grip: own.support, support: own.grip };
+  if (rh.source !== 'meshy' || Object.keys(rh.weapons)[0] === prefix) return rh.stations;
+  const support = shootSide === 'L' ? 'R' : 'L';
+  const at = (side: 'L' | 'R'): StationRow => {
+    const st = compose(invert(wf.xf), rig.restWorld.get(rig.node(`${prefix}_hand_${side}`))!);
+    return { R: rowsOf(st.r), t: [st.t[0], st.t[1], st.t[2]], ref: [0, 0, 0] };
+  };
+  return { grip: at(shootSide), support: at(support) };
+}
+
 export function describeHands(rig: Rig, prefix: string, shootSide: 'L' | 'R'): HandRig | undefined {
   const rh = rlHands(rig);
   const wf = weaponFrameOf(rig, prefix);
   if (!rh || !wf) return undefined;
   const support = shootSide === 'L' ? 'R' : 'L';
   const fused = rh.source === 'meshy';
+  const stations = stationsFor(rig, rh, prefix, wf, shootSide);
   const mk = (side: 'L' | 'R', st: { R: number[][]; t: number[]; ref: number[] }, channel: V3, parts: readonly string[], finger: FingerSpec | null): HandStation => {
     const station: Xf = { t: st.t as unknown as V3, r: qfromRows(st.R), s: 1 };
     const upper = rig.node(`${prefix}_upperarm_${side}`), fore = rig.node(`${prefix}_forearm_${side}`), hand = rig.node(`${prefix}_hand_${side}`);
@@ -161,8 +200,8 @@ export function describeHands(rig: Rig, prefix: string, shootSide: 'L' | 'R'): H
     };
   };
   const fg = rh.stations.finger;
-  const fire = mk(shootSide, rh.stations.grip, GRIP_CHANNEL, ['inf_grip_R', 'inf_grip_R_index'], fg ? { part: 'inf_grip_R_index', pivot: fg.pivot, axis: fg.axis, deg: fg.trigger_deg } : null);
-  const sup = mk(support, rh.stations.support, SUPPORT_CHANNEL, ['inf_support_L'], null);
+  const fire = mk(shootSide, stations.grip, GRIP_CHANNEL, ['inf_grip_R', 'inf_grip_R_index'], fg ? { part: 'inf_grip_R_index', pivot: fg.pivot, axis: fg.axis, deg: fg.trigger_deg } : null);
+  const sup = mk(support, stations.support, SUPPORT_CHANNEL, ['inf_support_L'], null);
   const fingerName = `${prefix}_finger_${shootSide}`;
   const fists = new Map<Node, Node>();
   for (const s of ['L', 'R'] as const) if (rig.has(`${prefix}_fist_${s}`)) fists.set(rig.node(`${prefix}_hand_${s}`), rig.node(`${prefix}_fist_${s}`));

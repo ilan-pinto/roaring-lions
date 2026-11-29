@@ -62,6 +62,15 @@
 		"bindings": [
 			{
 				"name": "ROOMS",
+				"class_name": "MatchRoom",
+				// GH-1397: every room from the cut on is the relay's (wrangler.relay.jsonc).
+				"script_name": "roaring-lions-relay"
+			},
+			// GH-1397 (D-R4): the game Worker's own class, kept as the ROOMS_NEW=0
+			// rollback lever's target and otherwise idle. Keep net-v1 below and the
+			// MatchRoom export in index.ts while this binding exists.
+			{
+				"name": "ROOMS_LEGACY",
 				"class_name": "MatchRoom"
 			}
 		]

@@ -1,21 +1,16 @@
 import type { Env } from './d1';
-import { handleIngest, purgeEvents, purgePlayers } from './ingest';
-import { purgeRateDays } from './rate-day';
+import { handleIngest } from './ingest';
 import { withSecurityHeaders } from './security-headers';
 import { handleStats } from './stats';
 import { handleFeedback } from './feedback-ingest';
 import { handleCrash } from './crash-ingest';
-import { purgeExpired } from './feedback-triage';
 import { handleArenaResults, isArenaPath } from './arena-results';
 import { handlePrivacy } from './privacy-page';
 import { handlePrivacyRequest, PRIVACY_REQUEST_PATH } from './privacy-request';
 import { handleSecurityTxt } from './security-txt';
 import { accountDepsFor, handleAccount, type WaitUntilCtx } from './account/routes';
-import { accountCron } from './account/sweep';
-import { sweepAdminViews } from './admin/view-sweep';
 import { handleMatch } from './match/routes';
-import { purgeDesyncs } from './match/desync-log';
-import { purgeSnapMismatches } from './match/snap-mismatch-log';
+import { passOf, runCronPass } from './cron';
 
 /** N0: the one Durable Object class; wrangler.jsonc's `net-v1` migration names it. */
 export { MatchRoom } from './match/match-room';
@@ -44,18 +39,13 @@ export default {
   },
   /** The daily Cron Trigger (wrangler.jsonc `triggers.crons`): GH-464's
    *  180-day purge of feedback pictures, replays and contacts, N1b's of
-   *  desync evidence (M-6) and of snapshot mismatch rows (snapshot S3), #559 M-3's of raw events, and the day counters, and GH-695's 180-day sweep of admin `view` rows. Each runs whatever the other does -- a missing
-   *  table on one side must not keep the other's data -- and a failure still
-   *  fails the run. */
+   *  desync evidence (M-6) and of snapshot mismatch rows (snapshot S3), #559 M-3's of raw events, and the day counters, and GH-695's 180-day sweep of admin `view` rows,
+   *  the account sweeps and tombstone reconcile (GH-1075), and the 180-day trim of private privacy requests (GH-1417). The work is split
+   *  into two passes on alternate UTC days to stay under the Free plan's 50 D1 queries an invocation (`cron.ts`): an odd day runs the
+   *  retention pass, an even day the main one. Within a pass each sweep runs whatever the other does -- a missing table on one side
+   *  must not keep the other's data -- and a failure still fails the run. */
   async scheduled(_controller: unknown, env: Env): Promise<void> {
     const now = Date.now();
-    // GH-1432: the sweep and the reconciler share ONE member delete batch (a delete is 19 statements), and the reconciler's scan runs
-    // even if the sweep fails. Every share of the 50 D1 queries an invocation may make is pinned by `cron-budget.test.ts`. A member
-    // whose delete keeps failing is isolated by `accountCron`'s fallback (GH-1530), whose runs reject here while it is recorded, so it is seen.
-    const accountDb = env.ACCOUNTS;
-    const tombs = env.ACCOUNT_TOMBSTONES;
-    const accounts = accountDb !== undefined && tombs !== undefined ? [accountCron(accountDb, now, tombs), sweepAdminViews(accountDb, now)] : [];
-    const runs = await Promise.allSettled([purgeExpired(env, now), purgeDesyncs(env.DB, now), purgeSnapMismatches(env.DB, now), purgeEvents(env.DB, now), purgePlayers(env.DB, now), purgeRateDays(env.DB, now), ...accounts]);
-    for (const r of runs) if (r.status === 'rejected') throw r.reason;
+    await runCronPass(env, now, passOf(now));
   },
 };
