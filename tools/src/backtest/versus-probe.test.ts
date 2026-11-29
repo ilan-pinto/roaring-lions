@@ -333,10 +333,13 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // Re-read for GH-945 (Wadi Tarfan seats (10,10)/(37,37), every tunnel route at capacity 3): of seeds 0-39 the first
     // where the tables differ is seedOf(0) = 1000: side 1 by annihilation at 3240 under the room's table, at 2920
     // under the single-player one. Was seedOf(1) = 8919 (side 0 at 2520 / 2060).
-    const seed = seedOf(0);
-    expect(seed).toBe(1000);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 3240 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 2920 });
+    // Re-read for GH-1360 S4 (each end stands in the assembly layout): seeds seedOf(0) = 1000 and seedOf(1) = 8919 play the SAME game under both tables, and the
+    // first of seeds 0-23 where they differ is seedOf(2) = 16838: side 0 by annihilation at 2580 ticks under the room's table, at 1400 under the single-player
+    // one. Was seedOf(0) = 1000 (side 1 at 3240 / 2920).
+    const seed = seedOf(2);
+    expect(seed).toBe(16838);
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 2580 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 1400 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 

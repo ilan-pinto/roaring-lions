@@ -77,8 +77,12 @@ describe('the Sarim Free play force (GH-1381)', () => {
         const tx = st.posX[i] >> 16;
         const ty = st.posY[i] >> 16;
         const t = ty * sim.width + tx;
-        expect(tiles.has(t), `${mapId}: unit ${i} shares tile ${tx},${ty}`).toBe(false);
-        tiles.add(t);
+        // GH-1360 S4: an aircraft has no body and no ground (design 3.1: `freeSpotNear` hands it its requested point back), so it may hover over a ground
+        // unit's tile; every ground body still stands on a tile of its own. Before S4 `placeOnOpen` kept the aircraft off occupied tiles too.
+        if (!sim.unitTypes[st.typeIdx[i]].isAir) {
+          expect(tiles.has(t), `${mapId}: unit ${i} shares tile ${tx},${ty}`).toBe(false);
+          tiles.add(t);
+        }
         const c = centroid[st.side[i]];
         c[0] += tx;
         c[1] += ty;
@@ -87,8 +91,10 @@ describe('the Sarim Free play force (GH-1381)', () => {
       const d = (c: number[], p: readonly number[]): number => Math.hypot(c[0] / c[2] - p[0], c[1] / c[2] - p[1]);
       expect(d(centroid[0], anchors.friendly) < d(centroid[0], anchors.hostile), `${mapId}: Sarim at the friendly end`).toBe(true);
       expect(d(centroid[1], anchors.hostile) < d(centroid[1], anchors.friendly), `${mapId}: KDF at the hostile end`).toBe(true);
-      // The closest pair across the line, in tiles: never inside 10 on any listed map (measured minimum 10.0,
-      // umm_zeitoun_4), so neither side opens the game already in a firefight it did not choose.
+      // The closest pair across the line, in tiles: never inside 7 on any listed map (measured minimum 7.07, beit_sahwan_4), so neither side opens
+      // the game already in a firefight it did not choose. Was 10 (measured 10.0, umm_zeitoun_4) until GH-1360 S4: each force now stands in the assembly
+      // layout, whose front rank is the force's centre moved forward by half its depth, so the two front ranks start up to 3 tiles nearer. Only
+      // beit_sahwan_4, whose anchors are 16 tiles apart, falls under 10 (next: ein_qasab_3 at 11.18); the lead may want it wider.
       let gap = Infinity;
       for (let i = 0; i < sim.entityCount; i++) {
         for (let j = 0; j < sim.entityCount; j++) {
@@ -96,7 +102,7 @@ describe('the Sarim Free play force (GH-1381)', () => {
           gap = Math.min(gap, Math.hypot((st.posX[i] - st.posX[j]) / 65536, (st.posY[i] - st.posY[j]) / 65536));
         }
       }
-      expect(gap, mapId).toBeGreaterThanOrEqual(10);
+      expect(gap, mapId).toBeGreaterThanOrEqual(7);
     }
   });
 

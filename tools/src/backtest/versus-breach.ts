@@ -66,6 +66,7 @@ import type { SandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { hostileFacing } from '../../../packages/app/src/sandbox-facing';
 import { placeOnOpen } from '../../../packages/app/src/sandbox-place';
+import { frontOf, layOutForce } from '../../../packages/app/src/start-force-layout';
 import { versusForceOf } from '../../../packages/app/src/net/versus-force';
 import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
 import { forcesOf, outcomeOf, type MatchResult } from '../../../packages/app/src/net/outcome';
@@ -187,6 +188,9 @@ export function spawnCamps(sim: Sim, typeOf: Map<string, number>, anchors: Sandb
   const camps: [number[], number[]] = [[], []];
   for (const [id, dx, dy] of versusForceOf(factionsByCamp[0])) camps[0].push(place(id, sideA, ax + dx, ay + dy, faceA));
   for (const [id, dx, dy] of versusForceOf(factionsByCamp[1])) camps[1].push(place(id, sideB, bx - dx, by - dy, faceB));
+  // GH-1360 S4: each camp stands in the assembly layout facing the other camp, as `versusSpawns` lays its ends out (camp A at the friendly end).
+  layOutForce(sim, camps[0], frontOf(anchors.friendly, anchors.hostile));
+  layOutForce(sim, camps[1], frontOf(anchors.hostile, anchors.friendly));
   return camps;
 }
 

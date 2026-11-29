@@ -81,9 +81,11 @@ describe('the stall detectors', () => {
 });
 
 describe('the idle-unit detector counts what the seat could order', () => {
-  it("a man down is a casualty, not an idle unit: tel_marum mirror, seed 40595, seat 1 against rush: one order, then a fight it lost, and no 60 s of idle silence", () => {
+  it("a man down is a casualty, not an idle unit: tel_marum mirror, seed 64352, seat 1 against rush: one order, then a fight it lost, and no 60 s of idle silence", () => {
     // Found by the first full run: the detector counted downed (wounded) men as idle and read 1460 idle-silent ticks in a game whose seat had no unit left to order.
-    const r = playGame(cell({ commanderSeat: 1, baseline: 'rush' }), 40595);
+    // Seed 64352 (seedOf(8)) since GH-1360 S4 (each end stands in the assembly layout): on 40595 the seat now issues 15 orders and wins; of 40595 and seedOf(0..11) only 64352
+    // plays one order, then a lost fight (8919, 24757, 48514, 80190 and 88109 lose too, with 2 to 6 orders).
+    const r = playGame(cell({ commanderSeat: 1, baseline: 'rush' }), 64352);
     expect(r.commanderOrders).toBe(1);
     expect(r.winner).toBe('baseline');
     expect(r.maxIdleSilentTicks).toBe(100);

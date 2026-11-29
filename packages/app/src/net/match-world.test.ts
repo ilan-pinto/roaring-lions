@@ -42,7 +42,7 @@ describe('buildMatchWorld', () => {
     // beit re-pinned 28 Oct 2026 for its seat 0 at (4,22) (GH-560 Task 7B): the spawn moved and nothing else. Was 823410040 (here and in the two kit pins below).
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 1075203618 (beit) and 682632360 (tel).
     // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-    for (const [map, pin] of [['beit_sahwan_outskirts', 701662394], ['tel_marum', 2673683950]] as const) {
+    for (const [map, pin] of [['beit_sahwan_outskirts', 981645109], ['tel_marum', 1799587932]] as const) {
       const w = buildMatchWorld(config(map, ['kdf', 'kdf'], 20260727));
       for (let i = 0; i < 200; i++) w.sim.tick();
       expect(w.sim.hash()).toBe(pin);
@@ -287,7 +287,8 @@ describe("a matched room, and a brigade room with equal claims, build today's by
   // beit re-pinned 28 Oct 2026 for its seat 0 at (4,22) (GH-560 Task 7B). Was 823410040.
   // Re-pinned for GH-884 (5 Nov 2026), see the first describe's note: the apsStockLive fold. Was 1075203618 (beit) and 682632360 (tel).
   // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-  const PINS = [['beit_sahwan_outskirts', 701662394], ['tel_marum', 2673683950]] as const;
+  // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was 701662394 (beit) and 2673683950 (tel).
+  const PINS = [['beit_sahwan_outskirts', 981645109], ['tel_marum', 1799587932]] as const;
   const SEED = 20260727;
 
   it("kit 'matched' with empty tiers: the pins, and the roster registered once", () => {
@@ -448,7 +449,8 @@ describe('the economy runtime (N3 Task 3)', () => {
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so the KDF host's room turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was -1979138290 (tel_marum) and -1823744084 (wadi_tarfan).
     // wadi_tarfan re-pinned for GH-884 (7 Nov 2026): route A's vents moved one tile (hostile (25,32) -> (25,33), friendly (22,15) -> (22,14)), and route geometry is hashed. Was -1264532616. Nothing in the sim moved; with the two points put back by hand the old value reads back.
     // Was -848995620 (tel_marum) before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-    const VERSUS_ECONOMY_PINS =[['tel_marum', 1589467868], ['wadi_tarfan', -1432633581]] as const;
+    // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was tel_marum 1589467868, wadi_tarfan -1432633581.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', -83029956], ['wadi_tarfan', -1439991388]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);
@@ -568,7 +570,7 @@ describe('buildMatchWorld: the flag set-up (GH-976 v2 WP4)', () => {
     expect(rowsOf(w).map((o) => [o.id, o.seconds, o.ground_only])).toEqual([['raid_flag_0', 30, undefined], ['raid_flag_1', 30, undefined]]);
     // LITERALS, read from the unmodified base (WP3's head, bec54b9e8, in its own worktree) before this PR's wiring existed, seed 1234, 600 ticks of matchTick.
     // The game-level witness is FLAG_V1_GAME_PIN (tools/src/backtest/versus-modes.test.ts), read at tick 1000.
-    for (const [map, hash, digest] of [['wadi_tarfan', 883726690, 1894957395], ['rujm_sawda', 2708009709, 4064746163]] as const) {
+    for (const [map, hash, digest] of [['wadi_tarfan', 4094286178, 1894957395], ['rujm_sawda', 3676500717, 4064746163]] as const) {
       const v1 = buildMatchWorld(flagRoom(map, false));
       for (let i = 0; i < 600; i++) matchTick(v1);
       expect([v1.sim.hash(), v1.runtime?.digest()], map).toEqual([hash, digest]);

@@ -43,6 +43,7 @@ import { sandboxSpawns } from '../../../packages/app/src/sandbox-spawn';
 import { sandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { reservedTiles } from '../../../packages/app/src/net/versus-reserved';
 import { layoutOf, world as versusWorld } from './versus-probe';
 
 // ---------------------------------------------------------------------------------------------
@@ -369,7 +370,8 @@ export function freePlayStart(mapId: string, seed = 424242): Start {
 export function versusStart(mapId: string, arrangement: readonly [Faction, Faction], seed = 424242): Start {
   const w = versusWorld(mapId as MapId, seed);
   const { factions, ends } = layoutOf(arrangement);
-  versusSpawns(w.sim, w.typeOf, versusAnchors(w.map), factions, ends);
+  // GH-1360 S4: the room's own call, with the ground its camps and win modes keep clear (`buildMatchWorld` passes the same set).
+  versusSpawns(w.sim, w.typeOf, versusAnchors(w.map), factions, ends, [undefined, undefined], reservedTiles(mapId, w.map.width, w.map.height, w.map.zones, arrangement[0] !== arrangement[1]));
   return { name: `${mapId} ${arrangement[0]}/${arrangement[1]}`, group: 'versus', sim: w.sim, garrisonIds: new Set() };
 }
 

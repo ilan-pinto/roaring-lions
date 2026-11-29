@@ -8,6 +8,7 @@ import type { SandboxAnchors } from '../sandbox-anchors';
 import { versusAnchors } from './versus-seats';
 import { upgradePrepass, type UpgradePrepass } from '../upgrade-prepass';
 import { factionsBySide, versusSpawns } from './versus-force';
+import { reservedTiles } from './versus-reserved';
 import { versusRoster } from './versus-roster';
 import { seatSpecials, spawnSpecials, STORE_SPECIAL_IDS } from './versus-specials';
 import { unitCost } from './outcome';
@@ -182,7 +183,7 @@ export function buildMatchWorld(config: MatchConfig): MatchWorld {
   const anchors = versusAnchors(mapJson);
   // GH-1389: a computer level's stated force handicap is the seat's own `withhold`, read here and nowhere else: the sim
   // only ever sees the units that were spawned. No seat carries one outside an offline match against a level.
-  const { bySide } = versusSpawns(sim, typeOfBySide, anchors, factions, endOfSide, [seats[0]?.withhold, seats[1]?.withhold]);
+  const { bySide } = versusSpawns(sim, typeOfBySide, anchors, factions, endOfSide, [seats[0]?.withhold, seats[1]?.withhold], reservedTiles(config.map, map.width, map.height, mapJson.zones ?? {}, economy));
   // The runtime comes AFTER both forces, so every entity id a mirror room
   // spawned, and so every mirror byte, is what it was; a mirror builds none.
   // GH-976: a win-mode room (never an economy room, `economyRoom`) plays a goals-only runtime instead.

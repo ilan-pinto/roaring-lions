@@ -52,11 +52,13 @@ describe('a 256 room builds the world it always built', () => {
     // route state are hashed, the runtime digest is not). Was 886210996 (kdf/kdf) and 2315748974 (kdf/sarim); the digests did not move.
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 181436852 (wadi kdf/kdf), 1484097134 (wadi kdf/sarim) and 3335901607 (tel kdf/sarim); the digests did not move.
     // wadi_tarfan kdf/sarim re-pinned for GH-884 (7 Nov 2026): route A's vents moved one tile and route geometry is hashed (the world hash moved, the runtime digest did not). Was 2779631274. With the two points put back by hand the old value reads back.
+    // All three world hashes re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps kept clear): the spawn moved and nothing else, the
+    // digests did not. Were wadi_tarfan 2929583402 (kdf/kdf) and 1531252083 (kdf/sarim), tel_marum kdf/sarim 2233126073.
     const pins: [string, ['kdf' | 'sarim', 'kdf' | 'sarim'], number, number][] = [
-      ['wadi_tarfan', ['kdf', 'kdf'], 2929583402, 0],
-      ['wadi_tarfan', ['kdf', 'sarim'], 1531252083, 3577900654],
+      ['wadi_tarfan', ['kdf', 'kdf'], 2988762410, 0],
+      ['wadi_tarfan', ['kdf', 'sarim'], 862268787, 3577900654],
       // tel_marum kdf/sarim hash was 4290301113 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-      ['tel_marum', ['kdf', 'sarim'], 2233126073, 733838646],
+      ['tel_marum', ['kdf', 'sarim'], 1470892520, 733838646],
     ];
     for (const [map, f, hash, digest] of pins) {
       const w = buildMatchWorld(config(map, f));

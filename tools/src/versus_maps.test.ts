@@ -178,26 +178,38 @@ describe.each(VERSUS_MAPS)('versus map %s', (id) => {
     }
   });
 
-  it.each(PAIRINGS)('spawns %s against %s on the map, where the formation says, mirrored', (f0, f1) => {
+  // GH-1360 S4: a force spawned on either seat no longer stands on its table's offsets (`versusSpawns` lays each end out in the assembly, facing the
+  // other end), so "lands exactly where its formation says" is retired. What fairness needs is kept and re-derived: in the mirror pairing the SAME
+  // force stands on both ends as each other's half-turn twin (a layout that favoured an end would be unfair by construction), every body is the
+  // table's type, on open ground of its own mask, and no two bodies of an end share a tile.
+  it.each(PAIRINGS)('spawns %s against %s on the map, each end laid out facing the other, and the mirror pairing a half-turn twin', (f0, f1) => {
     const { sim, typeOf } = world(id);
     const anchors = sandboxAnchors(json);
     const force = versusSpawns(sim, typeOf, anchors, [f0, f1]);
     const tileOf = (e: number): Pt => [sim.state.posX[e] / 65536 - 0.5, sim.state.posY[e] / 65536 - 0.5];
     const wrong: string[] = [];
     for (const side of [0, 1] as const) {
-      const [ax, ay] = side === 0 ? anchors.friendly : anchors.hostile;
-      const sgn = side === 0 ? 1 : -1;
-      versusForceOf(side === 0 ? f0 : f1).forEach(([uid, dx, dy], i) => {
-        const want: Pt = [ax + sgn * dx, ay + sgn * dy];
-        const got = tileOf(force.bySide[side][i]);
-        if (got[0] !== want[0] || got[1] !== want[1]) wrong.push(`side ${side} ${uid} #${i}: wanted ${want} got ${got}`);
+      const seen = new Set<string>();
+      versusForceOf(side === 0 ? f0 : f1).forEach(([uid], i) => {
+        const e = force.bySide[side][i];
+        const got = tileOf(e);
+        const t = sim.unitTypes[sim.state.typeIdx[e]];
+        if (t.id !== uid) wrong.push(`side ${side} #${i}: wanted ${uid} got ${t.id}`);
+        const mask = t.moveDomain === 1 ? sim.blockedVehicle : sim.blocked;
+        if (got[0] < 0 || got[1] < 0 || got[0] >= sim.width || got[1] >= sim.height || mask[got[1] * sim.width + got[0]] !== 0) wrong.push(`side ${side} ${uid} #${i}: off the map or on a closed tile ${got}`);
+        if (seen.has(got.join(','))) wrong.push(`side ${side} ${uid} #${i}: a second body on tile ${got}`);
+        seen.add(got.join(','));
       });
     }
-    // Every unit on its own formation tile: none off the map, none pushed
-    // aside by rock or a wall, so the two forces are each other's mirror.
     expect(wrong).toEqual([]);
     if (f0 === f1) {
-      force.bySide[0].forEach((e, i) => expect(mirror(tileOf(e)), `#${i}`).toEqual([...tileOf(force.bySide[1][i])]));
+      const off: string[] = [];
+      force.bySide[0].forEach((e, i) => {
+        const twin = mirror(tileOf(e));
+        const got = tileOf(force.bySide[1][i]);
+        if (twin[0] !== got[0] || twin[1] !== got[1]) off.push(`#${i} ${sim.unitTypes[sim.state.typeIdx[e]].id}: side 0 at ${tileOf(e)} wants its twin at ${twin}, side 1 stands at ${got}`);
+      });
+      expect(off, "the mirror ends are not each other's half-turn twin").toEqual([]);
     }
   });
 });
