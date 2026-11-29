@@ -162,7 +162,7 @@ import { roadBands } from './terrain/ground-maths';
 
 /** Every mark this pool draws. Order fixes `DECAL_KIND_INDEX` -- see that
  *  constant's own doc comment for why the order itself is load-bearing. */
-export type DecalKind = 'crater' | 'scorch' | 'oil' | 'rubble' | 'tread' | 'tyre' | 'churn' | 'scuff';
+export type DecalKind = 'crater' | 'scorch' | 'oil' | 'rubble' | 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta';
 
 /**
  * `DecalKind` as a small integer, written into the `aDecal` vertex
@@ -186,6 +186,8 @@ export const DECAL_KIND_INDEX: Readonly<Record<DecalKind, number>> = {
   churn: 6,
   // GH-1207: the single round scrape a tracked hull leaves where it pivots on the spot. Appended, so no index moved.
   scuff: 7,
+  // GH-1892: the blanket of earth a crater throws (`crater-shape.ts`), laid under it. Appended, so no index moved.
+  ejecta: 8,
 };
 
 /** `tread`/`tyre` (R-15's 180 s fade), `churn` (GH-984 N2, `CHURN_FADE_SEC`) and `scuff` (GH-1207,
@@ -545,6 +547,9 @@ export interface DecalStamp {
   readonly facingRad: number;
   readonly seed: number;
   readonly simMs: number;
+  /** GH-1892: an `ejecta` stamp's fan, 0 (a ring) to 1 (all downrange). The pool writes it into
+   *  `aDecal.w` in place of `halfLength`, which this kind's look never reads. Ignored on every other kind. */
+  readonly fan?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -585,7 +590,8 @@ export const DECAL_PALETTE_ORDER: readonly (keyof DecalPalette)[] = [
 
 /** Spec §5's approved opacities, per kind (the lead's numbers -- do not
  *  tune here). */
-export const CRATER_BOWL_ALPHA = 0.4;
+/** GH-1892 (option A, the lead, 29 Nov): a deeper bowl, 0.4 -> 0.5. */
+export const CRATER_BOWL_ALPHA = 0.5;
 export const CRATER_LIP_ALPHA = 0.25;
 export const OIL_ALPHA = 0.55;
 export const RUBBLE_ALPHA = 0.6;
@@ -600,15 +606,42 @@ export const SCORCH_ALPHA = 0.45;
 export const SCORCH_EDGE_INNER = 0.55;
 
 // Shape constants -- spec §5 formulas, in offset units (r = 1 at the rim).
-/** Crater rim wobble: `r' = r(1 + A sin(3θ + 2π seed))`. */
-export const CRATER_WOBBLE = 0.04;
-export const CRATER_LOBES = 3;
+/**
+ * GH-1892: the crater's outline is never a circle. `craterRadiusOps` wobbles it by four harmonics,
+ * `r' = r (1 + sum_k A_k sin(n_k θ + 2π fract(K_k seed)))`, each with its own seeded phase, so no two
+ * craters share an outline (the shipped single 3-lobe 0.04 wobble read as a stamped coin). The sum of
+ * the amplitudes, 0.135, is the most the rim moves in or out. The stretch along the line of fire is the
+ * decal's own placement (`crater-shape.ts`), not this.
+ */
+export const CRATER_OUTLINE_LOBES: readonly number[] = [2, 3, 5, 7];
+export const CRATER_OUTLINE_AMPS: readonly number[] = [0.06, 0.045, 0.02, 0.01];
+export const CRATER_OUTLINE_PHASE_K: readonly number[] = [1, 7.31, 13.17, 29.73];
 export const CRATER_BOWL_EDGE0 = 0.72;
 export const CRATER_BOWL_EDGE1 = 0.8;
 export const CRATER_LIP_IN0 = 0.76;
 export const CRATER_LIP_IN1 = 0.84;
 export const CRATER_LIP_OUT0 = 0.92;
 export const CRATER_LIP_OUT1 = 1.0;
+/**
+ * GH-1892: the ejecta blanket, in its own offset units (the stamp is `EJECTA_RADII` = 2 crater radii, so
+ * the crater's rim is at 0.5). Soil lands thickest at the lip and thins to nothing at the blanket's reach;
+ * a fan (`aDecal.w`, 0..1) pulls the uprange reach in to `1 - EJECTA_FAN_PULL` and dims the uprange half,
+ * keeping the side spray. Raked by two sets of rays so it reads as thrown clods, not a stain. It takes
+ * `tread`'s colour (dust on a dry map, mud under rain), like `churn`, and never fades.
+ */
+export const EJECTA_ALPHA = 0.5;
+export const EJECTA_IN0 = 0.42;
+export const EJECTA_IN1 = 0.56;
+/** Where the thinning starts, as a share of the reach. */
+export const EJECTA_THIN = 0.55;
+export const EJECTA_FAN_PULL = 0.5;
+export const EJECTA_FAN_DIM = 0.8;
+export const EJECTA_RAYS_A = 11;
+export const EJECTA_RAYS_B = 17;
+export const EJECTA_RAY_BASE = 0.35;
+/** The rays' product is cut to clods between these two values. */
+export const EJECTA_RAY_CUT0 = 0.08;
+export const EJECTA_RAY_CUT1 = 0.5;
 /** Oil edge wobble: `r' = r(1 + A sin(2θ + 2π seed))`. */
 export const OIL_WOBBLE = 0.1;
 export const OIL_LOBES = 2;
@@ -806,7 +839,7 @@ export function craterHeight(s: number, t: number, seed: number, bowlDepth: numb
 
 /** GH-943 P3 (T7): `craterHeight`, written once against `Ops<T>` (`craterHeight` is it on numbers; the node twin, a graph). */
 export function craterHeightOps<T>(o: Ops<T>, s: T, t: T, seed: T, bowlDepth: T, rimHeight: T): T {
-  const rw = wobbledRadiusOps(o, s, t, seed, CRATER_WOBBLE, CRATER_LOBES);
+  const rw = craterRadiusOps(o, s, t, seed);
   const x = o.div(rw, o.lit(CRATER_LIP_IN1));
   const bowl = o.mul(o.sub(o.lit(0), bowlDepth), o.max(o.sub(o.lit(1), o.mul(x, x)), o.lit(0)));
   const rimC = (CRATER_LIP_IN1 + CRATER_LIP_OUT0) / 2;
@@ -991,6 +1024,51 @@ function wobbledRadiusOps<T>(o: Ops<T>, s: T, t: T, seed: T, amp: number, lobes:
   return o.mul(r, o.add(o.lit(1), o.mul(o.lit(amp), o.sin(o.add(o.mul(o.lit(lobes), theta), o.mul(o.lit(2 * Math.PI), seed))))));
 }
 
+/** GH-1892: the crater's irregular radius, `CRATER_OUTLINE_*` (see there). θ is 0 at the centre, as in `wobbledRadiusOps`. */
+export function craterRadiusOps<T>(o: Ops<T>, s: T, t: T, seed: T): T {
+  const r = o.length2(s, t);
+  const theta = o.selectLt(o.lit(0), r, o.atan2(t, s), o.lit(0));
+  let w = o.lit(1);
+  for (let k = 0; k < CRATER_OUTLINE_LOBES.length; k++) {
+    const phase = o.mul(o.lit(2 * Math.PI), o.fract(o.mul(o.lit(CRATER_OUTLINE_PHASE_K[k]), seed)));
+    w = o.add(w, o.mul(o.lit(CRATER_OUTLINE_AMPS[k]), o.sin(o.add(o.mul(o.lit(CRATER_OUTLINE_LOBES[k]), theta), phase))));
+  }
+  return o.mul(r, w);
+}
+
+/** `craterRadiusOps` on numbers. */
+export function craterRadius(s: number, t: number, seed: number): number {
+  return craterRadiusOps(NUMBER_OPS, s, t, seed);
+}
+
+/**
+ * GH-1892: the ejecta blanket's opacity at `(s, t)` of an `ejecta` stamp (`EJECTA_*`), with `fan` its
+ * `aDecal.w`. `s` runs downrange.
+ */
+export function ejectaAlphaOps<T>(o: Ops<T>, s: T, t: T, seed: T, fan: T): T {
+  const one = o.lit(1);
+  const L = (n: number): T => o.lit(n);
+  const r = o.length2(s, t);
+  const rw = craterRadiusOps(o, s, t, seed);
+  const theta = o.selectLt(L(0), r, o.atan2(t, s), L(0));
+  const c = o.selectLt(L(0), r, o.div(s, o.max(r, L(1e-6))), L(1));
+  const f = o.clamp01(fan);
+  const reach = o.sub(one, o.mul(o.mul(f, L(EJECTA_FAN_PULL)), o.sub(one, o.smoothstep(L(-0.5), L(0.8), c))));
+  const inner = o.smoothstep(L(EJECTA_IN0), L(EJECTA_IN1), rw);
+  const outer = o.sub(one, o.smoothstep(o.mul(L(EJECTA_THIN), reach), reach, rw));
+  const side = o.sub(one, o.mul(o.mul(f, L(EJECTA_FAN_DIM)), o.sub(one, o.smoothstep(L(-0.3), L(0.7), c))));
+  const ph = o.mul(L(2 * Math.PI), seed);
+  const ra = o.add(L(0.5), o.mul(L(0.5), o.sin(o.add(o.mul(L(EJECTA_RAYS_A), theta), ph))));
+  const rb = o.add(L(0.5), o.mul(L(0.5), o.sin(o.sub(o.mul(L(EJECTA_RAYS_B), theta), o.mul(L(3), ph)))));
+  const rays = o.add(L(EJECTA_RAY_BASE), o.mul(L(1 - EJECTA_RAY_BASE), o.smoothstep(L(EJECTA_RAY_CUT0), L(EJECTA_RAY_CUT1), o.mul(ra, rb))));
+  return o.mul(o.mul(o.mul(o.mul(L(EJECTA_ALPHA), inner), outer), side), rays);
+}
+
+/** `ejectaAlphaOps` on numbers. */
+export function ejectaAlpha(s: number, t: number, seed: number, fan: number): number {
+  return ejectaAlphaOps(NUMBER_OPS, s, t, seed, fan);
+}
+
 /** 1 where the decoded kind index `kind` is `index`, else 0 (the kind is an integer carried in a float). */
 function kindIs<T>(o: Ops<T>, kind: T, index: number): T {
   return o.selectLt(o.abs(o.sub(kind, o.lit(index))), o.lit(0.5), o.lit(1), o.lit(0));
@@ -1011,7 +1089,8 @@ export function decalKindOps<T>(o: Ops<T>, raw: T): T {
  * fragment of a `kind` decal at offset `(s, t)` in `[-1, 1]^2`, with the
  * stamp's `seed` in `[0, 1)`, its age in SIM seconds (`uNowSec - aDecal.z`;
  * negative between a stamp's date and the frame that presents it, clamped),
- * and its `halfLength` in tiles (tread/tyre only: it turns `s` into tiles
+ * and its `halfLength` in tiles (tread/tyre only: it turns `s` into tiles; on an `ejecta` stamp the
+ * same slot carries the stamp's `fan` instead, GH-1892
  * along the print, so the feather and the cleat period are in tiles
  * whatever the stamp's length).
  *
@@ -1057,7 +1136,7 @@ export function decalAlphaOps<T>(
   const age = o.max(ageSec, L(0));
 
   // crater
-  const rwCrater = wobbledRadiusOps(o, s, t, seed, CRATER_WOBBLE, CRATER_LOBES);
+  const rwCrater = craterRadiusOps(o, s, t, seed);
   const bowl = o.mul(L(CRATER_BOWL_ALPHA), inv(o.smoothstep(L(CRATER_BOWL_EDGE0), L(CRATER_BOWL_EDGE1), rwCrater)));
   const lip = o.mul(
     o.mul(L(CRATER_LIP_ALPHA), o.smoothstep(L(CRATER_LIP_IN0), L(CRATER_LIP_IN1), rwCrater)),
@@ -1126,18 +1205,22 @@ export function decalAlphaOps<T>(
   const scuffFade = o.clamp01(o.sub(one, o.div(age, L(SCUFF_FADE_SEC))));
   const scuffA = o.mul(o.mul(L(SCUFF_ALPHA), inv(o.smoothstep(L(SCUFF_EDGE_INNER), one, o.length2(s, t)))), scuffFade);
 
+  // ejecta (GH-1892): the blanket; `halfLength` carries its fan on this kind (`DecalPool.stamp`)
+  const ejectaA = ejectaAlphaOps(o, s, t, seed, halfLength);
+
   // the kind's own
   const isTrack = o.add(isTread, kindIs(o, kind, DECAL_KIND_INDEX.tyre));
-  const sel = (crater: T, scorch: T, oil: T, rubble: T, track: T, churn: T, scuff: T, none: T): T =>
+  const sel = (crater: T, scorch: T, oil: T, rubble: T, track: T, churn: T, scuff: T, ejecta: T, none: T): T =>
     pick(o, kindIs(o, kind, DECAL_KIND_INDEX.crater), crater,
       pick(o, kindIs(o, kind, DECAL_KIND_INDEX.scorch), scorch,
         pick(o, kindIs(o, kind, DECAL_KIND_INDEX.oil), oil,
           pick(o, kindIs(o, kind, DECAL_KIND_INDEX.rubble), rubble,
             pick(o, isTrack, track,
               pick(o, kindIs(o, kind, DECAL_KIND_INDEX.churn), churn,
-                pick(o, kindIs(o, kind, DECAL_KIND_INDEX.scuff), scuff, none)))))));
+                pick(o, kindIs(o, kind, DECAL_KIND_INDEX.scuff), scuff,
+                  pick(o, kindIs(o, kind, DECAL_KIND_INDEX.ejecta), ejecta, none))))))));
   return {
-    alpha: sel(craterA, scorchA, oilA, rubbleA, trackA, churnA, scuffA, L(0)),
-    colour: sel(craterC, L(COLOUR_SCORCH), L(COLOUR_OIL), rubbleC, trackC, L(COLOUR_TREAD), L(COLOUR_TREAD), L(0)),
+    alpha: sel(craterA, scorchA, oilA, rubbleA, trackA, churnA, scuffA, ejectaA, L(0)),
+    colour: sel(craterC, L(COLOUR_SCORCH), L(COLOUR_OIL), rubbleC, trackC, L(COLOUR_TREAD), L(COLOUR_TREAD), L(COLOUR_TREAD), L(0)),
   };
 }

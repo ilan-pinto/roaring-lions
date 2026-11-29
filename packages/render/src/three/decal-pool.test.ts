@@ -279,7 +279,7 @@ describe('decalAlpha -- spec §5, kind by kind', () => {
   // the constants symbolically, so a retuned constant would pass them all.
   it('pins the approved opacities and the 180 s fade (spec §5, D6)', () => {
     expect([CRATER_BOWL_ALPHA, CRATER_LIP_ALPHA, OIL_ALPHA, RUBBLE_ALPHA, TRACK_ALPHA, SCORCH_ALPHA]).toEqual([
-      0.4, 0.25, 0.55, 0.6, 0.35, 0.45,
+      0.5, 0.25, 0.55, 0.6, 0.35, 0.45, // GH-1892 (option A, the lead, 29 Nov): the bowl 0.4 -> 0.5
     ]);
     expect(SCORCH_EDGE_INNER).toBe(0.55);
     expect(TRACK_FADE_SEC).toBe(180);
@@ -291,7 +291,7 @@ describe('decalAlpha -- spec §5, kind by kind', () => {
     expect(scorchRadiusTiles(1)).toBe(1.6); // unchanged (spec §5, "Scorch")
   });
   it('draws a crater as a dark bowl inside a pale lip', () => {
-    expect(decalAlpha('crater', 0, 0, 0, 0, 1)).toEqual({ alpha: 0.4, colour: 0 });
+    expect(decalAlpha('crater', 0, 0, 0, 0, 1)).toEqual({ alpha: 0.5, colour: 0 });
     const lip = decalAlpha('crater', 0.88, 0, 0, 0, 1);
     expect(lip.colour).toBe(1);
     expect(lip.alpha).toBeGreaterThan(0.2);
@@ -434,7 +434,7 @@ describe('churn (GH-984 N2): turned earth where a hull pivots or digs in', () =>
   it('is the sixth kind, in the fading pool, in the tread colour, with its approved opacity and a 120 s linear fade', () => {
     expect(DECAL_KIND_INDEX.churn).toBe(6);
     expect(DECAL_KIND_INDEX.scuff).toBe(7);
-    expect(Object.values(DECAL_KIND_INDEX).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(Object.values(DECAL_KIND_INDEX).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     expect(isFadingKind('churn')).toBe(true);
     expect(isFadingKind('crater')).toBe(false);
     expect(CHURN_ALPHA).toBe(0.5);
