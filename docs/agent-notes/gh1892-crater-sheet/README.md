@@ -2,7 +2,7 @@
 
 `crater-sheet.png` is a CPU raster of the decal pool's own maths (`decalAlpha`, `craterHeight`, `ejectaAlpha`), not a GPU
 capture. It shows play zoom (zoom 1 at DPR 2) on flat open ground (`#C8B494`), with no terrain texture, AO or shadow, and
-the rim relief lit by one Lambert sun. Regenerate it with `tsx tools/src/crater-sheet.ts --out=<dir>`, run from `tools/`.
+the rim relief lit by one Lambert sun. The sheet was drawn with the bowl at 0.5; it ships at the approved 0.4 (the CI `props` witness), so the shipped bowl is a little lighter than drawn. Regenerate it with `tsx tools/src/crater-sheet.ts --out=<dir>`, run from `tools/`.
 That writes the panels and `panels.json`; the composite and its labels were assembled with PIL.
 
 ## Sizes per class

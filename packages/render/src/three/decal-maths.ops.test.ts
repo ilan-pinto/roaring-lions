@@ -61,9 +61,9 @@ const craterRw = (s: number, t: number, seed: number): number => {
 function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, age: number, hl: number): { alpha: number; colour: number } {
   switch (kind) {
     case 'crater': {
-      // GH-1892: the irregular outline and the deeper bowl (0.5)
+      // GH-1892: the irregular outline (the bowl keeps its 0.4)
       const rw = craterRw(s, t, seed);
-      const bowl = 0.5 * (1 - ss(0.72, 0.8, rw));
+      const bowl = 0.4 * (1 - ss(0.72, 0.8, rw));
       const lip = 0.25 * ss(0.76, 0.84, rw) * (1 - ss(0.92, 1.0, rw));
       return lip > bowl ? { alpha: lip, colour: 1 } : { alpha: bowl, colour: 0 };
     }

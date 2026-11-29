@@ -590,8 +590,9 @@ export const DECAL_PALETTE_ORDER: readonly (keyof DecalPalette)[] = [
 
 /** Spec §5's approved opacities, per kind (the lead's numbers -- do not
  *  tune here). */
-/** GH-1892 (option A, the lead, 29 Nov): a deeper bowl, 0.4 -> 0.5. */
-export const CRATER_BOWL_ALPHA = 0.5;
+/** GH-1892 keeps the approved 0.4: its deeper bowl is the relief (`CRATER_RIM_BOWL_DEPTH`). A darker 0.5 was tried and
+ *  dropped, because it took the aftermath `props` witness (the wrecked car's shadow across a showcase crater) under its floor. */
+export const CRATER_BOWL_ALPHA = 0.4;
 export const CRATER_LIP_ALPHA = 0.25;
 export const OIL_ALPHA = 0.55;
 export const RUBBLE_ALPHA = 0.6;

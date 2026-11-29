@@ -80,14 +80,14 @@ const DECAL_PINS: Record<'dry' | 'wet', { defines: unknown; vertex: string; frag
     defines: {},
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
     // GH-1892: the crater's four-harmonic outline and the ejecta kind (the legacy program changed on purpose).
-    fragment: '820fc29993e979024e1c0d960acd8f65157836e4bb575d249c0a200a6992d173:10912',
+    fragment: '2b900ced0b5f276fad5ee57765ba14cfdd3d0eca6a19ea0f91175ddcd837c2c3:10912',
     uniforms: '81bca1376fb849126953aa7cbda35fbb75d32748844a716d5b7f15d8498e9815:434',
   },
   wet: {
     defines: { DECAL_WET: '' },
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
     // GH-1892, as dry.
-    fragment: '2eb3d574481e063dbb10ea37e0b117b130c4a35a9dc2b913badef994498cc641:11418',
+    fragment: 'bc6ee1453d411130330237c0f345e2eaea9afdc3cd49dd39670c919d0680493c:11418',
     uniforms: 'f0f060f71c4635e07dc369ce3e9088bfc0183b0756bdb88524629bf8a5136f24:457',
   },
 };
