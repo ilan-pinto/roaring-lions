@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["The desktop app's slow-graphics warning now points to your system's graphics settings, not browser settings."]
-}
