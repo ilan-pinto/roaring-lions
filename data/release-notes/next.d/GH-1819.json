@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["The largest maps use up to about 38 MiB less memory in the default graphics mode."]
-}

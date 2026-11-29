@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT, bundleWorker } from './worker-bundle';
-import { RELAY_MAIN, ROOM_CLASS, cutConfig, declaresSqliteClass, doBinding, readCfg, type WranglerCfg } from './wrangler-cfg';
+import { RELAY_MAIN, ROOM_CLASS, cutConfig, declaresSqliteClass, doBinding, readCfg, uncutConfig, type WranglerCfg } from './wrangler-cfg';
 
 /** Secrets the room reads: a pin cannot see a secret, so it is named here (design §6.2, the parity smoke). */
 export const RELAY_SECRETS = ['TICKET_SECRET'] as const;
@@ -147,6 +147,16 @@ describe('GH-1397 T2: the game config (F1, F4)', () => {
     expect(gameRoomsProblems(cut, relay)).toEqual([]);
     expect(doBinding(cut, 'ROOMS')).toEqual({ name: 'ROOMS', class_name: 'MatchRoom', script_name: 'roaring-lions-relay' });
     expect(doBinding(cut, 'ROOMS_LEGACY')).toEqual({ name: 'ROOMS_LEGACY', class_name: 'MatchRoom' });
+  });
+  it('uncutConfig and cutConfig round-trip from either shape (GH-1782: the committed config may carry the cut)', () => {
+    const today = uncutConfig(game);
+    expect(doBinding(today, 'ROOMS')).toEqual({ name: 'ROOMS', class_name: 'MatchRoom' });
+    expect(doBinding(today, 'ROOMS_LEGACY')).toBeUndefined();
+    expect(gameRoomsProblems(today, relay)).toEqual([]);
+    const cut = cutConfig(today, 'roaring-lions-relay');
+    expect(cutConfig(cut, 'roaring-lions-relay')).toEqual(cut);   // cutting a cut is the same cut, never a second ROOMS_LEGACY
+    expect(uncutConfig(cut)).toEqual(today);
+    expect((cut.durable_objects?.bindings ?? []).filter((b) => b.name === 'ROOMS_LEGACY')).toHaveLength(1);
   });
   it('index.ts still exports MatchRoom (F4)', () => {
     expect(indexExportProblems(indexSource)).toEqual([]);

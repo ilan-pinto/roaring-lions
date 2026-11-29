@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Muzzle flashes and tracer rounds now start at the end of the gun barrel on tanks, APCs, IFVs and technicals, not from the middle of the vehicle."]
+}

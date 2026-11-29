@@ -44,6 +44,10 @@ import {
   writeTracerInstances,
   tracerIndexBuffer,
   SOFT_PARTICLE_CORE,
+  puffShape,
+  softParticleOps,
+  PUFF_ALPHA_RANGE,
+  PUFF_LOBE_AMPLITUDE,
   SHELL_LIFT_PX,
   SHELL_WIDTH_PX,
   SHELL_TAIL_ALPHA,
@@ -75,6 +79,7 @@ function buffers(capacity: number): ParticleInstanceBuffers {
     alphas: new Float32Array(capacity),
     scales: new Float32Array(capacity),
     softs: new Float32Array(capacity),
+    shapes: new Float32Array(capacity * 4),
   };
 }
 
@@ -1021,6 +1026,112 @@ describe('per-kind streak width', () => {
  * own `aSoft` section has the measured account of the artefact this fixes
  * (the collapse dust reading as two flat tan discs with a lighter rim).
  */
+/**
+ * GH-1705 A1 review (the lead's "smoke shading should not be round", 28 Nov): a smoke_puff is an irregular blob, seeded per particle.
+ * The radial feather made every puff a perfect disc, and A1's AO weight showed the disc on the ground.
+ *
+ * Falsify (run red, then put back): seed `puffShape` from the instance slot instead of the particle's seed (`seed` -> `count` in
+ * `writeParticleInstances`: the "survives a repack" row goes red); drop the lobes from `softParticleOps` (`dShaped` -> `d`: the
+ * "not radial" row goes red); drop the alpha factor (`alpha * sh.alpha` -> `alpha`: the alpha row goes red); let the lobes push the
+ * edge OUT (`1 + lobes` -> `1 - lobes`: the "never past the plain feather" row goes red).
+ */
+describe('smoke_puff shape (GH-1705 A1 review: not round)', () => {
+  const NUMBER = {
+    lit: (v: number) => v, add: (a: number, b: number) => a + b, sub: (a: number, b: number) => a - b, mul: (a: number, b: number) => a * b,
+    div: (a: number, b: number) => a / b, length2: (x: number, y: number) => Math.hypot(x, y),
+    smoothstep: (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); },
+    mix: (a: number, b: number, t: number) => a + (b - a) * t,
+  } as unknown as Parameters<typeof softParticleOps<number>>[0];
+  const alphaAt = (r: number, ang: number, shape: { c: number; s: number; amp2: number; amp3: number }) =>
+    softParticleOps(NUMBER, { localX: r * Math.cos(ang), localY: r * Math.sin(ang), alpha: 1, soft: 1, shapeC: shape.c, shapeS: shape.s, amp2: shape.amp2, amp3: shape.amp3 }, false).alpha;
+
+  it('puffShape is a pure function of the seed, inside its ranges, and different from seed to seed', () => {
+    expect(puffShape(41)).toEqual(puffShape(41));
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 200; seed++) {
+      const p = puffShape(seed);
+      expect(Math.hypot(p.c, p.s)).toBeCloseTo(1, 9);
+      for (const a of [p.amp2, p.amp3]) {
+        expect(a).toBeGreaterThanOrEqual(PUFF_LOBE_AMPLITUDE[0]);
+        expect(a).toBeLessThanOrEqual(PUFF_LOBE_AMPLITUDE[1]);
+      }
+      expect(p.alpha).toBeGreaterThanOrEqual(PUFF_ALPHA_RANGE[0]);
+      expect(p.alpha).toBeLessThanOrEqual(PUFF_ALPHA_RANGE[1]);
+      seen.add(`${p.c.toFixed(3)},${p.amp2.toFixed(3)},${p.alpha.toFixed(3)}`);
+    }
+    expect(seen.size).toBe(200);
+  });
+
+  it('a shaped puff is not radial: at one radius its alpha varies by angle; a zero shape is the old radial feather', () => {
+    const shape = puffShape(7);
+    const ring = Array.from({ length: 24 }, (_, k) => alphaAt(0.6, (k / 24) * 2 * Math.PI, shape));
+    expect(Math.max(...ring) - Math.min(...ring)).toBeGreaterThan(0.1);
+    const flat = Array.from({ length: 24 }, (_, k) => alphaAt(0.6, (k / 24) * 2 * Math.PI, { c: 1, s: 0, amp2: 0, amp3: 0 }));
+    expect(Math.max(...flat) - Math.min(...flat)).toBeLessThan(1e-12);
+  });
+
+  it('the lobes only pull the edge in: a shaped puff never reaches past the plain radial feather', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const shape = puffShape(seed);
+      for (const r of [0.2, 0.5, 0.8, 0.99]) for (let k = 0; k < 16; k++) {
+        const ang = (k / 16) * 2 * Math.PI;
+        expect(alphaAt(r, ang, shape)).toBeLessThanOrEqual(alphaAt(r, ang, { c: 1, s: 0, amp2: 0, amp3: 0 }) + 1e-12);
+      }
+    }
+  });
+
+  it('a soft puff gets its seeded shape and an alpha in the seeded range; a hard sprite keeps a zero shape and its own alpha', () => {
+    const ps = new ParticleSystem(8, () => '#FFFFFF');
+    ps.spawn(makeSpec({ sprite: 'shard', alpha_over_life: [0.5, 0.5] }), 1, 1, 0, 1, 5, 0);
+    ps.spawn(makeSpec({ sprite: 'smoke_puff', alpha_over_life: [0.5, 0.5] }), 2, 2, 0, 1, 5, 0);
+    const out = buffers(8);
+    expect(writeParticleInstances(ps, 0, null, 0, 0, out)).toBe(2);
+    const soft = out.softs[0] === 1 ? 0 : 1;
+    const hard = 1 - soft;
+    expect([...out.shapes.slice(hard * 4, hard * 4 + 4)]).toEqual([0, 0, 0, 0]);
+    expect(out.alphas[hard]).toBeCloseTo(0.5, 6);
+    expect(out.shapes[soft * 4 + 2]).toBeGreaterThan(0);
+    expect(out.alphas[soft]).toBeGreaterThanOrEqual(0.5 * PUFF_ALPHA_RANGE[0] - 1e-6);
+    expect(out.alphas[soft]).toBeLessThanOrEqual(0.5 * PUFF_ALPHA_RANGE[1] + 1e-6);
+    expect(out.alphas[soft]).not.toBeCloseTo(0.5, 6);
+  });
+
+  it('spawn_jitter_tiles spreads spawns within its bound, the same way every run; absent, every particle starts on the origin', () => {
+    // Falsify: drop the jitter in ParticleSystem.spawnOne (the spread reads 0); or seed it from a global counter or Math.random (the
+    // two runs, same draws, differ: what `ThreeRenderer.rotor-wash-clock.test.ts` also catches).
+    const positions = (jitter: number | undefined): Array<[number, number]> => {
+      let draws = 12345;
+      const ps = new ParticleSystem(32, () => '#FFFFFF');
+      ps.spawn(makeSpec({ sprite: 'smoke_puff', count: 12, speed_tiles_s: [0.5, 2], cone_deg: 360, ...(jitter === undefined ? {} : { spawn_jitter_tiles: jitter }) }), 10, 10, 0, 1, 5, 0, 0, 0, { rand: () => (draws = (draws * 16807) % 2147483647) / 2147483647, ageSec: 0 });
+      const out: Array<[number, number]> = [];
+      ps.forEachLive(0, (x, y) => out.push([x, y]));
+      return out;
+    };
+    const a = positions(0.5);
+    expect(a.length).toBeGreaterThanOrEqual(8);
+    expect(positions(0.5)).toEqual(a);
+    for (const [x, y] of a) {
+      expect(Math.abs(x - 10)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(y - 10)).toBeLessThanOrEqual(0.5);
+    }
+    expect(Math.max(...a.map(([x]) => x)) - Math.min(...a.map(([x]) => x))).toBeGreaterThan(0.3);
+    for (const [x, y] of positions(undefined)) expect([x, y]).toEqual([10, 10]);
+  });
+
+  it("a puff keeps its shape for its whole life: it survives the instancer repacking when an earlier particle dies", () => {
+    const ps = new ParticleSystem(8, () => '#FFFFFF');
+    ps.spawn(makeSpec({ sprite: 'smoke_puff', lifetime_ms: 100 }), 1, 1, 0, 1, 5, 0);
+    ps.spawn(makeSpec({ sprite: 'smoke_puff', lifetime_ms: 5000 }), 2, 2, 0, 1, 5, 0);
+    const before = buffers(8);
+    expect(writeParticleInstances(ps, 0, null, 0, 0, before)).toBe(2);
+    const longLived = [...before.shapes.slice(4, 8)];
+    ps.step(0.5); // the first puff dies; the long-lived one is now instance 0
+    const after = buffers(8);
+    expect(writeParticleInstances(ps, 0, null, 0, 0, after)).toBe(1);
+    expect([...after.shapes.slice(0, 4)]).toEqual(longLived);
+  });
+});
+
 describe('particle soft edge (aSoft)', () => {
   it('writeParticleInstances marks a smoke_puff instance soft and a shard not', () => {
     const ps = new ParticleSystem(8, () => '#FFFFFF');
@@ -1077,7 +1188,7 @@ describe('particle soft edge (aSoft)', () => {
     // this repo keeps finding.
     expect(m.fragmentShader).toMatch(/float a = \S+ \* mix\(1\.0, feather, vSoft\);/);
     expect(m.fragmentShader).toMatch(
-      new RegExp(`float feather = 1\\.0 - smoothstep\\(${SOFT_PARTICLE_CORE.toFixed(2)}, 1\\.0, d\\);`)
+      new RegExp(`float feather = 1\\.0 - smoothstep\\(${SOFT_PARTICLE_CORE.toFixed(2)}, 1\\.0, dShaped\\);`)
     );
   });
 
