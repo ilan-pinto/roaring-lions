@@ -25,6 +25,7 @@
  */
 import type * as THREE from 'three';
 import type * as WEBGPU from 'three/webgpu';
+import { applyTransmittanceBlend } from '../fx-transmittance-blend';
 import { tslOps, type N, type Tsl } from '../fog-pass.node';
 import type { Ops } from '../fog-ops';
 import type { softParticleOps } from './fx';
@@ -114,7 +115,13 @@ export function createNodeParticleMaterial(deps: FxTwinDeps<ParticleMaths>, lega
   const aColor = TSL.attribute('aColor', 'vec3');
   const aAlpha = TSL.attribute('aAlpha', 'float');
   const aSoft = TSL.attribute('aSoft', 'float');
-  const cov = maths.softOps(o, { localX: aLocal.x, localY: aLocal.y, alpha: aAlpha, soft: aSoft }, hotCore);
+  // GH-1705 A1 review: a smoke puff's seeded shape (`puffShape`, `fx.ts`), the same instance attribute the legacy material reads.
+  const aShape = TSL.attribute('aShape', 'vec4') as unknown as { x: N; y: N; z: N; w: N };
+  const cov = maths.softOps(
+    o,
+    { localX: aLocal.x, localY: aLocal.y, alpha: aAlpha, soft: aSoft, shapeC: aShape.x, shapeS: aShape.y, amp2: aShape.z, amp3: aShape.w },
+    hotCore
+  );
 
   // GH-1227 slice 4: the depth fade, on the depth-tested NORMAL tier only and only when the legacy record carries `uSoftDepth` (that is,
   // `ParticleInstancer.setSoftDepth` ran, which only `quality.softParticles` does). The hot core pins its alpha to 1 and the above tiers
@@ -135,6 +142,8 @@ export function createNodeParticleMaterial(deps: FxTwinDeps<ParticleMaths>, lega
   }
 
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.colorNode = (hotCore ? aColor.mul(maths.sparksGain) : aColor) as never;
   m.opacityNode = alpha as never;
   // The hard circle cutout: the fragment is discarded outside the unit disc.
@@ -159,6 +168,8 @@ export function createNodeTracerMaterial(deps: FxTwinDeps<null>, legacy: HasUnif
   const aColor = TSL.attribute('aColor', 'vec3');
   const aAlpha = TSL.attribute('aAlpha', 'float');
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.colorNode = aColor.mul(uHdr) as never;
   m.opacityNode = aAlpha as never;
   finishFxTwin(m, NODE_TRACER_NAME, { uHdr });

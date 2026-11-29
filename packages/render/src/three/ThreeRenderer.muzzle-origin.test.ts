@@ -207,7 +207,7 @@ describe('the muzzle recipe starts at the barrel end (GH-1820)', () => {
     // Every muzzle particle, on every draw layer, at the tip and drawn at the tip's height above the ground.
     const seen: number[][] = [];
     for (let layer = 0; layer < 4; layer++) {
-      p.particleSystem?.forEachLive(layer, (x, y, _c, _a, _r, _s, lift) => seen.push([x, y, lift]));
+      p.particleSystem?.forEachLive(layer, (x, y, _c, _a, _r, _s, _seed, lift) => seen.push([x, y, lift]));
     }
     expect(seen.length, 'the main gun must throw muzzle particles (no flash mesh is loaded here)').toBeGreaterThan(5);
     for (const [x, y, lift] of seen) {

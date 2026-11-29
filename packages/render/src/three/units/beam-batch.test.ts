@@ -8,6 +8,7 @@
  * it go red; the list is in the commit message.
  */
 import * as THREE from 'three';
+import { transmittanceKindOf } from '../fx-transmittance';
 import { describe, expect, it } from 'vitest';
 import { dimetricCamera } from '../camera';
 import { hexToLinear } from '../terrain/shared';
@@ -217,7 +218,8 @@ describe('the material', () => {
     expect(m.transparent).toBe(true);
     expect(m.depthTest).toBe(true);
     expect(m.depthWrite).toBe(false);
-    expect(m.blending).toBe(THREE.NormalBlending);
+    // Normal blending's colour factors, with the alpha writing transmittance (GH-1705 A1; the factors are `fx-transmittance.test.ts`'s).
+    expect(transmittanceKindOf(m)).toBe('translucent');
     expect(b.mesh.renderOrder).toBe(2);
     expect(b.mesh.castShadow).toBe(false);
     expect(b.mesh.frustumCulled).toBe(false);

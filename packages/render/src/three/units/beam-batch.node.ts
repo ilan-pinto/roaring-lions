@@ -17,6 +17,7 @@
  * Presentation only. Nothing here is read by the sim.
  */
 import type * as WEBGPU from 'three/webgpu';
+import { applyTransmittanceBlend } from '../fx-transmittance-blend';
 import { tslOps, type N } from '../fog-pass.node';
 import type { Ops } from '../fog-ops';
 import type { beamShapeOps } from './beam-batch';
@@ -37,6 +38,8 @@ export function createNodeBeamMaterial(deps: FxTwinDeps<BeamMaths>): WEBGPU.Mesh
   const aShape = TSL.attribute('aShape', 'vec3');
   const shape = maths.shapeOps(o, { alpha: aAlpha, shapeX: aShape.x, shapeY: aShape.y, kind: aShape.z });
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.colorNode = aColor as never;
   m.opacityNode = shape.alpha as never;
   finishFxTwin(m, NODE_BEAM_NAME, {});

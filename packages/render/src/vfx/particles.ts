@@ -115,6 +115,27 @@ interface PendingEmission {
  * nothing per particle per frame. When the pool is full the lowest-priority
  * live particle is recycled, which is what budget_priority is for.
  */
+/** A lowbias32 integer hash step. */
+function mix32(x: number): number {
+  x = (x ^ (x >>> 16)) >>> 0;
+  x = Math.imul(x, 0x7feb352d) >>> 0;
+  x = (x ^ (x >>> 15)) >>> 0;
+  x = Math.imul(x, 0x846ca68b) >>> 0;
+  return (x ^ (x >>> 16)) >>> 0;
+}
+
+/** GH-1705 A1 review: a particle's seed from its own drawn spawn values (`ParticleSystem.seed`), quantised to 1e-6 before hashing. */
+export function instanceSeed(vx: number, vy: number, life: number, size: number): number {
+  let h = 0x811c9dc5;
+  for (const v of [vx, vy, life, size]) h = mix32((h ^ (Math.round(v * 1e6) | 0)) >>> 0);
+  return h;
+}
+
+/** A unit value in [0, 1) from a seed and a lane `k` (`spawn_jitter_tiles`). */
+function seedUnit(seed: number, k: number): number {
+  return mix32((seed + Math.imul(k + 1, 0x9e3779b9)) >>> 0) / 4294967296;
+}
+
 export class ParticleSystem {
   private readonly x: Float64Array;
   private readonly y: Float64Array;
@@ -142,6 +163,11 @@ export class ParticleSystem {
    *  every particle was). A muzzle particle from a measured barrel tip carries the tip's height, so the flash's sparks and
    *  smoke start where the round does and not on the ground beneath the gun. Read back through `forEachLive`. */
   private readonly lift: Float64Array;
+  /** GH-1705 A1 review (the lead's "smoke shading should not be round"): a per-particle SEED, a hash of the particle's own spawn
+   *  state (`instanceSeed`: its velocity, lifetime and size, already drawn). Stable for its whole life (a slot never moves), no new
+   *  random draw (no other particle's values move), and as history-independent as the spawn itself: a sim-dated spawn (rotor wash,
+   *  exhaust) gets the same seed whatever the frame history. The renderer turns it into a puff's shape and alpha (`puffShape`). */
+  private readonly seed: Uint32Array;
   /** Resolved hex colours per particle, one ramp step per frame of life. */
   private readonly colors: string[][] = [];
   private readonly alphaCurve: (number[] | undefined)[] = [];
@@ -171,6 +197,7 @@ export class ParticleSystem {
     this.layerIdx = new Uint8Array(capacity);
     this.soft = new Uint8Array(capacity);
     this.lift = new Float64Array(capacity);
+    this.seed = new Uint32Array(capacity);
     this.colors.length = capacity;
     this.alphaCurve.length = capacity;
     this.sizeCurve.length = capacity;
@@ -338,6 +365,15 @@ export class ParticleSystem {
     this.layerIdx[i] = layerIdx;
     this.soft[i] = isSoftParticleSprite(spec.sprite) ? 1 : 0;
     this.lift[i] = liftWu;
+    const seed = instanceSeed(this.vx[i]!, this.vy[i]!, this.life[i]!, this.size[i]!);
+    this.seed[i] = seed;
+    // GH-1705 A1 review: an authored spawn jitter, from the particle's seed (no new draw): it starts up to `spawn_jitter_tiles` from the
+    // origin on each axis. Absent or 0 leaves x and y exactly as before.
+    const jitter = spec.spawn_jitter_tiles ?? 0;
+    if (jitter > 0) {
+      this.x[i] = this.x[i]! + (seedUnit(seed, 0) * 2 - 1) * jitter;
+      this.y[i] = this.y[i]! + (seedUnit(seed, 1) * 2 - 1) * jitter;
+    }
     this.alive[i] = 1;
     this.simDated[i] = dated ? 1 : 0;
     this.colors[i] = resolved;
@@ -434,11 +470,11 @@ export class ParticleSystem {
    * The trailing `soft` argument is `isSoftParticleSprite(spec.sprite)`,
    * latched at spawn -- a sixth flat argument rather than a widened options
    * object for exactly the no-allocation reason the paragraph above gives.
-   * The seventh, `lift`, is the particle's height above the ground (world units, `spawn`'s `liftWu`; GH-1820).
+   * The eighth, `lift`, is the particle's height above the ground (world units, `spawn`'s `liftWu`; GH-1820).
    */
   forEachLive(
     layerIdx: number,
-    cb: (x: number, y: number, color: string, alpha: number, radius: number, soft: boolean, lift: number) => void
+    cb: (x: number, y: number, color: string, alpha: number, radius: number, soft: boolean, seed: number, lift: number) => void
   ): void {
     for (let i = 0; i < this.capacity; i++) {
       if (this.alive[i] === 0 || this.layerIdx[i] !== layerIdx) continue;
@@ -448,7 +484,7 @@ export class ParticleSystem {
       const sizeMul = sampleLerp(this.sizeCurve[i], t, 1);
       const r = this.size[i] * sizeMul;
       if (r <= 0 || alpha <= 0) continue;
-      cb(this.x[i], this.y[i], color, alpha, r, this.soft[i] === 1, this.lift[i]);
+      cb(this.x[i], this.y[i], color, alpha, r, this.soft[i] === 1, this.seed[i]!, this.lift[i]);
     }
   }
 }
