@@ -69,6 +69,13 @@ describe('ci.yml concurrency', () => {
     expect(evaluate(b.cancel, push('main', '777'))).toBe(false);
   });
 
+  it('the dev nightly\'s dispatched run shares the dev-push group, so a newer dev push supersedes it', () => {
+    if (!b) throw new Error('no concurrency block');
+    const nightly: Ctx = { event_name: 'workflow_dispatch', ref: 'refs/heads/dev', run_id: '1010', event: {} };
+    expect(evaluate(b.group, nightly)).toBe('ci-dev-push');
+    expect(evaluate(b.cancel, nightly)).toBe(true);
+  });
+
   it('any other push keeps a group of its own per run and is never cancelled', () => {
     if (!b) throw new Error('no concurrency block');
     expect(evaluate(b.group, push('claude/some-branch', '888'))).toBe('ci-888');

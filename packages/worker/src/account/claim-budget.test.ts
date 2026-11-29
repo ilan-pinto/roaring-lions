@@ -213,4 +213,22 @@ describe('one claim stays under 50 D1 queries per invocation, the worst case ove
     expect(w.meter.over).toBe(0);
     expect(w.meter.calls, w.meter.log.join('\n')).toBe(SETTLE_WORST);
   });
+
+  // GH-1752 gap 3: the no-stored-campaign claim was pinned only on a session already seen today (40, both flag states); on
+  // its first request of the day `readSession` adds the session refresh, the path the 23 Nov review found unpinned (49 of 50
+  // while C6 stood alone). Pinned at its reading on dev after C10, flag closed and open, so a query added to it shows here.
+  it('GH-1752: no stored campaign, on a session first used today, two lost batches, the third lands: pinned, flag closed and open', async () => {
+    for (const open of [false, true]) {
+      const w = await world0({ fails: CAS_TRIES - 1, stored: false, newDay: true, open });
+      const r = await w.claim(1);
+      expect(r.status, w.meter.log.join('\n')).toBe(200);
+      // Not vacuous: the batch was lost twice, the device's campaign became the active one, and the session was refreshed.
+      expect(w.raced()).toBe(CAS_TRIES - 1);
+      expect(((await r.json()) as { campaign: { serverId: string } }).campaign.serverId).toBe('campaign');
+      expect(w.meter.log.some((l) => /UPDATE session SET expires_at/.test(l)), w.meter.log.join('\n')).toBe(true);
+      expect(w.meter.over).toBe(0);
+      expect(w.meter.calls, w.meter.log.join('\n')).toBeLessThanOrEqual(LIMIT - HEADROOM);
+      expect({ open, calls: w.meter.calls }, w.meter.log.join('\n')).toEqual({ open, calls: 41 });
+    }
+  });
 });

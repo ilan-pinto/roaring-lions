@@ -203,7 +203,7 @@ The lead's standing rules. They bind every agent and every subagent.
 
 ## Current milestone
 
-The live programme ledger is `docs/HANDOVER.md`: read it for the current stage, milestones and gates.
+`docs/HANDOVER.md` points to where the programme state lives now: the code factory design and its rulings, the factory-manager skill, the issue labels and queue, the station playbooks, and the release-notes flow.
 
 ---
 
@@ -365,7 +365,7 @@ Full record: `visual-gate.md`.
 Full record: `mesh-units.md`.
 
 - Measure what a level loads with `pnpm perf:load`; don't recite it.
-- **Infantry pipeline, and its order is load-bearing:** `tools/units/kit.py` → `tools/units/rig.py` → `tools/export_mesh_team.py` → `art/meshes/<id>.glb` → `pnpm hands:meshes` (a team in `HANDS_TEAMS`: the Rifle Squad so far) → `pnpm motion:meshes` → `pnpm gait:meshes` → `pnpm encode:meshes` → `assets/meshes/`. All three passes are mandatory, and any other order ships a stale stride. The motion pass refuses a file it has already been through (`extras.rl_motion`), and a `HANDS_TEAMS` file the hands pass has not been through; re-run either from `--from=<rev>`. Where the team carries an upgrade kit, `tools/units/export_infantry_kit.py` and `pnpm kit:meshes -- --teams` sit between the gait and encode passes (see `mesh-units.md`, "Infantry hands").
+- **Infantry pipeline, and its order is load-bearing:** `tools/units/kit.py` → `tools/units/rig.py` → `tools/export_mesh_team.py` → `art/meshes/<id>.glb` → `pnpm hands:meshes` (a team in `HANDS_TEAMS`: the Rifle Squad so far) → `pnpm motion:meshes` → `pnpm gait:meshes` → `pnpm elbow:meshes` (GH-1846: the 13 grafted teams) → `pnpm encode:meshes` → `assets/meshes/`. All three passes are mandatory, and any other order ships a stale stride. The motion pass refuses a file it has already been through (`extras.rl_motion`), and a `HANDS_TEAMS` file the hands pass has not been through; re-run either from `--from=<rev>`. Where the team carries an upgrade kit, `tools/units/export_infantry_kit.py` and `pnpm kit:meshes -- --teams` sit between the gait and encode passes (see `mesh-units.md`, "Infantry hands").
 - Bones and clips are authored in code, never hand-posed. Binding is rigid, one part to one bone, with no weight painting, for every kit-built figure; the exception is a Meshy figure (GH-746, the `inf_squad` f1 pilot), skinned with smooth weights to the existing skeleton at most 4 influences each, and it too is never hand-posed. If a kit-built joint tears the answer is rounder geometry or another bone, never weights. Adding a part to `kit.py` makes `rig.py`'s `PART_BONE` stale, and it raises. Extend it; never silence it.
 - Nothing a living team draws may be under the ground. `tools/src/mesh_gait.test.ts` is tree-wide. It takes the below-ground census, gates gait and facing per file and per FIGURE, and checks the declared `rl_gait` against a fresh measurement of the same bytes. A named exemption carries a demotion assertion: when it fails, delete the exemption. Every armed walker ships a `moveFire` clip.
 - A mesh with no `rl_gait` plays at exactly 1. The gait clamp (`GAIT_TIME_SCALE_MAX` 4) is a backstop, and a clamp doing real work is a defect to report.

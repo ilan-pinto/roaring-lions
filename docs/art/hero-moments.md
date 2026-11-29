@@ -82,8 +82,12 @@ what the world costs while idle (a loaded WASM and an empty world should cost no
 **Readability.** A ragdoll that lands face down in a team colour must stay legible as a casualty and not as a live unit: check
 the wounded and down read (`wounded-read.ts`) in all four team variants; and a ragdoll must not hide a living unit behind it.
 
-**Capture.** C1 (below): `?sandbox=<map>&ragdoll` (the sandbox forces 16), a 155 impact among a rifle section, then an RPG on a
-squad, one frame at impact, +250 ms, +1 s, at rest; zoom 1 and zoom 2.5 close up; `high` only.
+**Capture.** C1 (below): `blast:capture`'s hero subjects `c1_ragdoll_155_*` and `c1_ragdoll_rpg_*` on `tel_marum` under
+`&ragdoll` (the sandbox forces 16). A ragdoll is offered only when a whole unit dies, never for one man of a squad, so each
+subject fires on a disarmed rifle section (`inf_squad`) until the section's own `destroyed`: one 155 at 6.5 tiles, and three
+RPG-7 teams at 2 tiles (one RPG at 4 tiles killed on 1 seed of 5). Frames at the kill tick (the killing round coming down),
++250 ms, +1 s, and at rest (+5 s); zoom 1 and zoom 2.5 close up; `high` and `medium`. The world is pinned to an absolute
+sim tick (PR 1832), so two runs stage the same kill on the same tick.
 
 ---
 
@@ -397,7 +401,7 @@ pass is the "before" frames and the references only.
 
 | # | Moment | Instrument | Scenario and camera | Frames | Presets |
 |---|---|---|---|---|---|
-| C1 | Ragdolls and soft smoke | sandbox `&ragdoll`; `perf:fx --ragdoll-ab` for cost (the flag is on the PR 1566 branch, not on `dev`) | a 155 and an RPG on a rifle section, zoom 1 and 2.5 | impact, +250 ms, +1 s, rest | high, medium |
+| C1 | Ragdolls and soft smoke | `blast:capture --only=c1_ragdoll_155_z1,...` under sandbox `&ragdoll` (on `dev`); `perf:fx --ragdoll-ab` for cost | a disarmed rifle section killed by a 155 (6.5 tiles) and by three RPG-7 teams (2 tiles), zoom 1 and 2.5 | the kill tick, +250 ms, +1 s, rest (+5 s) | high, medium |
 | C2 | Dusk and dawn tracer, muzzle light | `dusk-read-captures.ts`, `aa-tracer-capture.ts` | MG team, rifle section and a tank duel, 6 to 8 tiles | 0, +60, +150 ms of a burst | high, medium |
 | C3 | Brew-up | `wreck-captures.ts`, `vehicle-damage-captures.ts` | Lavi killed at the rear deck and at the front, 3 tiles | +0, 0.5, 1.5, 4, 10 s | high, medium |
 | C4 | 155 impact | `blast:capture` (`howitzer_155`) | a limestone map and a basalt map, zoom 1 and 2.5 | +0.1, 0.26, 0.52, 1, 3, 8 s | high |

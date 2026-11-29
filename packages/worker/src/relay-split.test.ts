@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { REPO_ROOT, bundleWorker, type WorkerBundle } from './worker-bundle';
-import { RELAY_MAIN, ROOM_CLASS, cutConfig, readCfg, type WranglerCfg } from './wrangler-cfg';
+import { RELAY_MAIN, ROOM_CLASS, cutConfig, readCfg, uncutConfig, type WranglerCfg } from './wrangler-cfg';
 
 const SECRET = 'relay-split-test-secret';
 const BUILD = 'b-relay-split';
@@ -195,7 +195,7 @@ describe('GH-1397 T3: two Workers under Miniflare', () => {
     for (const shape of ['today', 'cut+ROOMS_NEW=0'] as const) {
       const registry = scratch('rl-relay-reg-');
       const relay = await start(relayWorker(SECRET), registry);
-      const cfg = shape === 'today' ? gameCfg : cutConfig(gameCfg, RELAY_NAME);
+      const cfg = shape === 'today' ? uncutConfig(gameCfg) : cutConfig(gameCfg, RELAY_NAME);
       const vars: Record<string, string> = shape === 'today' ? {} : { ROOMS_NEW: '0' };
       let game = await start(gameWorker(cfg, vars), registry);
       const { code, host, guest, config } = await openMatch(game);

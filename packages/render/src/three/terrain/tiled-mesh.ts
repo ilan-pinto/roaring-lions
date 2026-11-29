@@ -55,7 +55,7 @@ export interface TiledMeshData {
   readonly indexStart: Uint32Array;
 }
 
-type AttributeName = 'positions' | 'colors' | 'normals' | 'wallAlbedo' | 'groundUv';
+export type AttributeName = 'positions' | 'colors' | 'normals' | 'wallAlbedo' | 'groundUv';
 
 /** Every per-vertex array a terrain `MeshData` can carry, with its item
  *  size. */
@@ -115,6 +115,38 @@ export function buildTiledMesh(
     if (values) mesh[name] = Float32Array.from(values);
   }
   return { mesh, width, height, vertexStart, indexStart };
+}
+
+/**
+ * The tiles of the rectangle `[x0, x1) x [y0, y1)`, row-major, emitted through `emit` into ONE mesh whose indices count from
+ * its own first vertex -- the geometry of a chunk, built straight from the emitter instead of cut out of a whole-map build
+ * (GH-1819, cut C). It is byte-for-byte what `sliceChunk` (`chunks.ts`) cuts out of `buildTiledMesh`: the same tiles in the
+ * same order through the same emitter, each tile's indices pushed relative to the vertices already in the sink, and a tile
+ * reading nothing a neighbour wrote (this file's top comment). `mapColor` is applied to every colour component as
+ * `sliceChunk` applies it, to the float32 the whole-map build would have stored (`Math.fround`), so the two agree to the
+ * bit. Null when no tile draws anything.
+ */
+export function buildTileRect(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  optional: readonly AttributeName[],
+  emit: TileEmitter,
+  mapColor?: (c: number) => number
+): MeshData | null {
+  const sink = emptySink(optional);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) emit(sink, x, y);
+  if (sink.indices.length === 0) return null;
+  const colors = new Float32Array(sink.colors.length);
+  if (mapColor === undefined) for (let k = 0; k < colors.length; k++) colors[k] = sink.colors[k];
+  else for (let k = 0; k < colors.length; k++) colors[k] = mapColor(Math.fround(sink.colors[k]));
+  const mesh: MeshData = { positions: Float32Array.from(sink.positions), colors, indices: Uint32Array.from(sink.indices) };
+  for (const name of optional) {
+    const values = sink[name];
+    if (values) mesh[name] = Float32Array.from(values);
+  }
+  return mesh;
 }
 
 /**

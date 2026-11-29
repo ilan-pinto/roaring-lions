@@ -83,6 +83,10 @@ function slabHeights(positions: ArrayLike<number>, index: ArrayLike<number> | nu
 export const GARRISON_FLOOR_INSET_TILES = 0.2;
 export const GARRISON_FLOOR_THICKNESS_TILES = 0.06;
 
+/** A standing rifleman's height, tiles (`building-fit.ts`: "the 0.56 rifleman"; the Sarim rifles and the militia cell measure 0.57 in their GLBs).
+ *  The floor a garrison stands on must leave this much under the deck above it (`tools/src/cut_rim_floors.test.ts`). */
+export const GARRISON_FIGURE_HEIGHT_TILES = 0.56;
+
 /** Slab heights this close are one slab (its underside and its upper face), tiles. */
 export const SLAB_CLUSTER_GAP_TILES = 0.2;
 
@@ -93,8 +97,13 @@ export const SLAB_CLUSTER_GAP_TILES = 0.2;
  * models fewer (the apartment ships only its roof deck) falls back to `(floors-1)/floors` of the lowest roof-ish surface.
  * `modelled` is false on that fallback: the mesh has no slab at `floor`, so the renderer draws a floor cap there.
  * `ceiling` is the next slab's underside above that floor (`Infinity`: none), so the rim can stay under it. One floor: `{0, lowest slab}`.
+ *
+ * `floorShare` (GH-1704, the structure's `garrison_floor_share`, presentation only) replaces `(floors-1)/floors` on the fallback ONLY: the top floor
+ * stands that share of the way up the roof deck (or the highest vertex). It exists for the mesh whose deck is too low for an even split to leave a
+ * figure's head under it (the hall). A mesh that models the floor ignores it: the drawn slab is the truth. It is a share, not a height, so a plot's
+ * vertical fit moves floor and deck together.
  */
-export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number, floors: number): { floor: number; ceiling: number; modelled: boolean } {
+export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number, floors: number, floorShare?: number): { floor: number; ceiling: number; modelled: boolean } {
   const { heights, top } = slabHeights(positions, index, baseY);
   const slabs: { bottom: number; top: number }[] = [];
   for (const h of heights) {
@@ -111,7 +120,8 @@ export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<num
     floor = interior[floors - 2].top;
   } else {
     const roof = slabs.length > 0 ? slabs[slabs.length - 1].bottom : top;
-    floor = ((floors - 1) / floors) * (Number.isFinite(roof) && roof > 0 ? roof : top);
+    const share = floorShare !== undefined && floorShare > 0 && floorShare < 1 ? floorShare : (floors - 1) / floors;
+    floor = share * (Number.isFinite(roof) && roof > 0 ? roof : top);
   }
   const above = slabs.find((s) => s.bottom > floor + SLAB_CLUSTER_GAP_TILES);
   return { floor, ceiling: above !== undefined ? above.bottom : Infinity, modelled };

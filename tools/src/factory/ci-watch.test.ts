@@ -77,11 +77,44 @@ describe('classifyRun', () => {
   it('does not call a run red from a real job failure runner-cancelled', () => {
     const failed: WatchRun = { ...cancelledRun, conclusion: 'failure' };
     const jobs: WatchJob[] = [
+      { name: 'gates-test (2)', conclusion: 'failure' },
       { name: 'gates', conclusion: 'failure' },
       { name: 'determinism-macos', conclusion: 'cancelled' },
     ];
     expect(classifyRun(failed, jobs, NOW).kind).toBe('healthy');
-    expect(classifyRun(failed, [{ name: 'gates', conclusion: 'timed_out' }, { name: 'm', conclusion: 'cancelled' }], NOW).kind).toBe('healthy');
+    expect(classifyRun(failed, [{ name: 'gates-playtest', conclusion: 'timed_out' }, { name: 'm', conclusion: 'cancelled' }], NOW).kind).toBe('healthy');
+  });
+
+  it('sees a lost runner in a visual scene shard through the visual aggregate it fails', () => {
+    const failed: WatchRun = { ...cancelledRun, conclusion: 'failure' };
+    const jobs: WatchJob[] = [
+      { name: 'visual-scenes (1)', conclusion: 'success' },
+      { name: 'visual-scenes (2)', conclusion: 'cancelled' },
+      { name: 'visual', conclusion: 'failure' },
+      { name: 'gates', conclusion: 'success' },
+    ];
+    expect(classifyRun(failed, jobs, NOW)).toEqual({ kind: 'runner-cancelled', detail: 'no job failed, but 1 was cancelled: "visual-scenes (2)"' });
+  });
+
+  it('sees a lost runner in a gates slice through the aggregate failure it causes (PR 1767)', () => {
+    const failed: WatchRun = { ...cancelledRun, conclusion: 'failure' };
+    const jobs: WatchJob[] = [
+      { name: 'gates-static', conclusion: 'success' },
+      { name: 'gates-test (3)', conclusion: 'cancelled' },
+      { name: 'gates', conclusion: 'failure' },
+    ];
+    const v = classifyRun(failed, jobs, NOW);
+    expect(v.kind).toBe('runner-cancelled');
+    expect(v.detail).toBe('no job failed, but 1 was cancelled: "gates-test (3)"');
+  });
+
+  it('the aggregate list names exactly the jobs in ci.yml that only aggregate', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { AGGREGATE_JOBS } = await import('../../factory/ci-watch.mjs');
+    const yml = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const aggregates = [...yml.matchAll(/\n {2}([a-z][a-z0-9-]*):\n(?:(?! {2}[a-z]).*\n)*? {4}if: always\(\)\n(?:(?! {2}[a-z]).*\n)*? {8}run: node tools\/ci\/[a-z]+-aggregate\.mjs check/g)].map((m) => m[1]);
+    expect(aggregates).toEqual(['gates', 'visual']);
+    expect(AGGREGATE_JOBS).toEqual(aggregates);
   });
 
   it('ignores main and a superseded run whatever their state', () => {
@@ -107,16 +140,17 @@ describe('planComments', () => {
     expect(plan[0]?.body).toContain('only comments; it never cancels or re-runs (Q14)');
   });
 
-  it('gives a runner-cancelled run exactly one comment, on the board issue when it has no pull request', () => {
-    const plan = planComments([entry(cancelledRun, cancelledJobs)], {}, NOW, { boardIssue: 55 });
+  it('targets a run with no pull request at the summary, and never at an issue', () => {
+    const plan = planComments([entry(cancelledRun, cancelledJobs)], {}, NOW);
     expect(plan).toHaveLength(1);
-    expect(plan[0]?.target).toEqual({ kind: 'issue', number: 55 });
+    expect(plan[0]?.target).toEqual({ kind: 'summary' });
     expect(plan[0]?.marker).toBe('<!-- factory-ci-watch:run=202:kind=runner-cancelled -->');
   });
 
-  it('falls back to the summary with no pull request and no board issue', () => {
-    const plan = planComments([entry(cancelledRun, cancelledJobs)], {}, NOW);
-    expect(plan.map((c) => c.target)).toEqual([{ kind: 'summary' }]);
+  it('never targets an issue, whatever options it is handed', () => {
+    const plan = planComments([entry(cancelledRun, cancelledJobs), entry(stuckRun, stuckJobs)], {}, NOW, { boardIssue: 55 } as never);
+    expect(plan.map((c) => c.target.kind).filter((k) => k !== 'pr' && k !== 'summary')).toEqual([]);
+    expect(plan.map((c) => c.target.kind)).toEqual(['summary', 'pr']);
   });
 
   it('gives a healthy run, a main run and a superseded run no comment', () => {
@@ -138,7 +172,6 @@ describe('planComments', () => {
 
   it('keys targets', () => {
     expect(targetKey({ kind: 'pr', number: 7 })).toBe('pr:7');
-    expect(targetKey({ kind: 'issue', number: 55 })).toBe('issue:55');
     expect(targetKey({ kind: 'summary' })).toBe('summary');
   });
 });

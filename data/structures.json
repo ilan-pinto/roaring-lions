@@ -83,6 +83,7 @@
       "hp_per_tile": 900,
       "garrison_slots": 3,
       "floors": 2,
+      "garrison_floor_share": 0.3,
       "rubble_cover": 2,
       "height_px": 22,
       "color": "limestone.1",

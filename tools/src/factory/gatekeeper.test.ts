@@ -3,7 +3,7 @@
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  APP_LOGIN, APPROVED, SIM_GUARD, appJwt, approvedShaFrom, checksVerdict, commitBody, commitHeadline, decide, labelAppliedBy,
+  APP_LOGIN, APPROVED, SIM_GUARD, appJwt, approvedShaFrom, checkRunOf, checksVerdict, commitBody, commitHeadline, decide, labelAppliedBy,
   mergeMutation, parseApprovers, type CheckRun, type GateEvent, type Pr, type Who,
 } from '../../factory/gatekeeper.mjs';
 
@@ -20,6 +20,8 @@ const EDITED: GateEvent = { action: 'edited', sender: 'lead', sha: SHA };
 const WHO: Who = { approvers: ['lead'], simGuardBy: 'lead', approvedSha: SHA };
 
 const run = (name: string, conclusion: string | null = 'success', status = 'completed'): CheckRun => ({ name, status, conclusion });
+/** The gatekeeper's own run as the API reports it: a GitHub Actions job, so the app is `github-actions`. */
+const own = (conclusion: string | null = 'success', status = 'completed', name = 'gatekeeper'): CheckRun => ({ name, status, conclusion, app: 'github-actions' });
 const GREEN_RUNS: CheckRun[] = [
   run('gates'), run('memory'), run('visual'), run('determinism (ubuntu-latest)'),
   run('determinism (macos-latest)'), run('determinism (windows-latest)'), run('lint'),
@@ -63,6 +65,47 @@ describe('checksVerdict', () => {
   });
   it('refuses a required run that was skipped', () => {
     expect(checksVerdict(swap('gates', run('gates', 'skipped'))).reasons).toEqual(['gates did not succeed (skipped).']);
+  });
+  it("ignores the gatekeeper's own in-progress run", () => {
+    expect(checksVerdict([...GREEN_RUNS, own(null, 'in_progress')])).toEqual({ ok: true, reasons: [] });
+  });
+  it("ignores the gatekeeper's own failed runs", () => {
+    expect(checksVerdict([...GREEN_RUNS, own('failure'), own('failure'), own(null, 'in_progress')])).toEqual({ ok: true, reasons: [] });
+  });
+  it('still refuses a red visual beside a green gatekeeper, and a CI job merely named like it', () => {
+    expect(checksVerdict([...swap('visual', run('visual', 'failure')), own()])).toEqual({ ok: false, reasons: ['visual failed.'] });
+    expect(checksVerdict([...GREEN_RUNS, run('gatekeeper-foo', 'failure')]).reasons).toEqual(['gatekeeper-foo failed.']);
+  });
+  it('refuses a head that carries only gatekeeper runs (skipping them must not make an empty set pass)', () => {
+    const v = checksVerdict([own(), own(null, 'in_progress')]);
+    expect(v.ok).toBe(false);
+    expect(v.reasons).toContain('gates is missing.');
+  });
+  // GH-1813: the skip is the gatekeeper's OWN run, matched by its exact name and its app, never by name alone.
+  it("counts a case or whitespace variant of the gatekeeper's name, even from the Actions app", () => {
+    expect(checksVerdict([...GREEN_RUNS, own(null, 'in_progress', 'Gatekeeper')]).reasons).toEqual(['Gatekeeper is still running.']);
+    expect(checksVerdict([...GREEN_RUNS, own('failure', 'completed', ' gatekeeper')]).reasons).toEqual([' gatekeeper failed.']);
+    expect(checksVerdict([...GREEN_RUNS, own('failure', 'completed', 'gatekeeper ')]).reasons).toEqual(['gatekeeper  failed.']);
+    expect(checksVerdict([...GREEN_RUNS, own('failure', 'completed', 'GATEKEEPER')]).reasons).toEqual(['GATEKEEPER failed.']);
+  });
+  it("counts a check named exactly 'gatekeeper' from another app, red or still running", () => {
+    const other = (conclusion: string | null, status = 'completed'): CheckRun => ({ name: 'gatekeeper', status, conclusion, app: 'some-other-app' });
+    expect(checksVerdict([...GREEN_RUNS, other('failure')]).reasons).toEqual(['gatekeeper failed.']);
+    expect(checksVerdict([...GREEN_RUNS, other(null, 'in_progress')]).reasons).toEqual(['gatekeeper is still running.']);
+    expect(checksVerdict([...GREEN_RUNS, other('success')])).toEqual({ ok: true, reasons: [] });   // counted, and green
+  });
+  it("counts a 'gatekeeper' run the API gave no app for, and a commit status of that name (fail closed)", () => {
+    expect(checksVerdict([...GREEN_RUNS, run('gatekeeper', 'failure')]).reasons).toEqual(['gatekeeper failed.']);
+    expect(checksVerdict([...GREEN_RUNS, { name: 'gatekeeper', status: 'in_progress', conclusion: null, app: null }]).reasons).toEqual(['gatekeeper is still running.']);
+  });
+  it("reads the app from a run as the API returns it, and skips only the Actions app's gatekeeper", () => {
+    const api = (app: { slug?: string } | null, name = 'gatekeeper', conclusion: string | null = 'failure') => checkRunOf({ name, status: 'completed', conclusion, app });
+    expect(api({ slug: 'github-actions' })).toEqual({ name: 'gatekeeper', status: 'completed', conclusion: 'failure', app: 'github-actions' });
+    expect(api(null).app).toBeNull();
+    expect(checksVerdict([...GREEN_RUNS, api({ slug: 'github-actions' })])).toEqual({ ok: true, reasons: [] });
+    expect(checksVerdict([...GREEN_RUNS, api({ slug: 'another-app' })]).reasons).toEqual(['gatekeeper failed.']);
+    // The dry-run payload may carry the API's own shape (`app: { slug }`): the verdict reads it the same way.
+    expect(checksVerdict([...GREEN_RUNS, { name: 'gatekeeper', status: 'in_progress', conclusion: null, app: { slug: 'github-actions' } }])).toEqual({ ok: true, reasons: [] });
   });
   it('refuses zero check runs (an empty list must not pass)', () => {
     const v = checksVerdict([]);

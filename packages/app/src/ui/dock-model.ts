@@ -299,6 +299,22 @@ export function tileState(
 }
 
 /**
+ * The feed note for a build the runtime's pre-check (`canBuild`) refused after
+ * the lock and the cap had their say (error-states K-10). A purse short of the
+ * price names both numbers; anything else (the mission has ended, a named camp
+ * fell between the tile's paint and the click) is worded without blaming
+ * logistics, because the purse was not what refused it. Built from the same
+ * `logistics` the tile's `affordable` reads, so the note and the dimmed tile
+ * cannot disagree. `name` arrives already escaped.
+ */
+export function refusedBuildNote(unit: DockUnit, view: Pick<DockView, 'logistics'>, name: string): string {
+  if (view.logistics < unit.logistics) {
+    return t('dock.note.cannotAfford', { name, cost: unit.logistics, have: view.logistics });
+  }
+  return t('dock.note.notAccepted', { name });
+}
+
+/**
  * The capped tile's full line, with the numbers (Q6). At the cap it is "A unit
  * must fall first."; with room left but not enough for THIS unit (11/12 and a
  * 2-population Eitan) it names what the unit needs. A view that says capped

@@ -20,7 +20,7 @@ already is, so `main` must be green before it moves again. This is the whole rul
    The workflow reads the run with `gh api .../ci.yml/runs?branch=main&event=push&per_page=1`. A promotion PR opened with `GITHUB_TOKEN` has no `ci` run
    of its own (the body says so), so this line, and the dev line above it, are the only CI evidence on the PR.
 2. **The share of red runs on `main`**: `npx tsx tools/src/ci/main-red-share.ts [--days=7]` prints one line (red of finished `ci` push runs, target under
-   3%). Paste it into the weekly ledger line in `docs/HANDOVER.md`. It reads `gh api`, writes nothing and gates nothing.
+   3%). Quote it on the promotion PR and hand it to the factory manager for the weekly metrics (the ledger line in `docs/HANDOVER.md` is retired, GH-1823). It reads `gh api`, writes nothing and gates nothing.
 
 ## Production deploy steps
 

@@ -54,6 +54,19 @@ describe('nextSlices', () => {
     expect(r.skipped.map((s) => s.number)).toEqual([1, 2, 3]);
   });
 
+  it('is not offered again once started (status:in-progress) or shipped (status:done): the lead\'s status rule, 27 Nov', () => {
+    const r = nextSlices([
+      issue(6, [READY, 'status:in-progress', 'lane:A', 'risk:R1-app']),
+      issue(7, [READY, 'status:done', 'lane:A', 'risk:R1-app']),
+      issue(8, [READY, 'lane:A', 'risk:R1-app']),
+    ]);
+    expect(r.byLane.A?.map((s) => s.number)).toEqual([8]);
+    expect(r.skipped).toEqual([
+      { number: 6, reason: 'carries status:in-progress' },
+      { number: 7, reason: 'carries status:done' },
+    ]);
+  });
+
   it('lists a slice with no risk label as needs triage, never as eligible', () => {
     const r = nextSlices([issue(8, [READY, 'lane:A']), issue(6, [READY, 'lane:B', 'prio:p0'])]);
     expect(r.needsTriage).toEqual([6, 8]);

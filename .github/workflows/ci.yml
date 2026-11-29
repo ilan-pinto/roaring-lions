@@ -11,6 +11,10 @@ on:
     # main is production (each push deploys); dev is where every PR lands (lead, 17 Nov 2026).
     branches: [main, dev]
   pull_request:
+  # The dev nightly (dev-nightly.yml) dispatches this whole suite on dev each night; its verdict goes to GH-1378. A
+  # dispatched dev run shares the `dev-push` concurrency group below, so a newer dev push supersedes it (the verdict
+  # then says so): only dev's tip needs a full run. `version` stays main-push only.
+  workflow_dispatch: {}
 
 # Least privilege by default: a job that needs more (the release bump, the
 # bless PR, the nightly's issue) declares its own block.
@@ -30,10 +34,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
 
 jobs:
-  gates:
+  # `gates` was ONE job of 91 min (run 45558010457, 25 Nov: pnpm test 40.8, pnpm playtest 25.1, validate:meshes 12.7,
+  # snapshot:witness 3.2, pnpm balance 3.1, audio 2.3, lint 0.9, typecheck 1.3, setup+pip+install ~1.5, the rest under 1 each).
+  # It is now six parallel slices and an aggregate. The aggregate keeps the name `gates` because that name is a REQUIRED status
+  # check in the `dev` ruleset, and `version` needs it. Runner-minutes go UP (every slice pays its own checkout, install and
+  # cache restore, ~3.5 min), wall time goes DOWN to the longest slice (playtest, ~29 min). Every slice that needs Node runs
+  # the same setup steps verbatim; there is no composite action, so the pinned SHAs stay greppable here.
+  # Pinned by tools/src/ci/gates-aggregate.test.ts (the `needs` list) and tools/src/ci/job-timeouts.test.ts (floors).
+  gates-static:
     runs-on: ubuntu-latest
-    # last 20 runs 43-81 min (median 61); 1.6x the slowest
-    timeout-minutes: 130
+    # slowest ~13 min (setup 3.5, lint 0.9, typecheck 1.3, validators, build, bundle, twin check); floor 17, ~1.5x
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -52,7 +63,8 @@ jobs:
       - run: pnpm audit --prod --audit-level=high
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      # No `pnpm test` here: the gates-test shards run every test file (PR 1767 review; on the first run this
+      # duplicate ran into the job's 20-minute timeout).
       - run: pnpm validate:data
       # `pnpm validate:assets` (the sprite-sheet gate) and `crop_unit_icons.py
       # --check` (the cropped sprite icons) stood here. Both were retired with
@@ -74,6 +86,100 @@ jobs:
       # lists what a commercial build would leave out and removes nothing); this
       # is its unit test, fixtures as literals, so the rule cannot drift unseen.
       - run: python3 tools/test_commercial_asset_cut.py
+      # Level load time, step 4: `art/meshes/` is the uncompressed source of
+      # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
+      # Every other mesh gate reads the source, so a shipped file that is
+      # stale or missing is invisible to all of them and shows up only as art
+      # that silently does not draw. `--check` writes nothing; it compares a
+      # content hash of each source against `assets/meshes/manifest.json` and
+      # fails naming the files, in both directions.
+      - run: pnpm encode:meshes -- --check
+      # Phase G (docs/superpowers/specs/2026-08-26-three-renderer-design.md):
+      # tools/validate_mesh_assets.py renders every mesh headlessly
+      # (tools/render_mesh_gate.py, inside this Blender) at the locked dimetric
+      # angle and runs the palette/framing/fill/silhouette-IoU checks
+      # validate_assets.py defines -- the only art gate since the sprite
+      # sheets were retired (WP-A3.3).
+      # Version pinned to match the Blender.app used for local dev (CLAUDE.md,
+      # "Blender 5.2.0 LTS"), same reasoning render_rig.py's rig-lock comment
+      # gives for every other CI-vs-local mismatch risk in this pipeline.
+      # The archive is cached (key = exact version + checksum, so a version bump
+      # is a new key) and the download retries, then falls back to two mirrors of
+      # the same file. Every path ends in the same SHA-256 check, so a cached or
+      # mirrored file that is not byte-identical is rejected. 14 Nov: three PRs
+      # red on `curl: (22) ... 403` from download.blender.org, no code at fault.
+      - run: pnpm validate:ui
+      - run: pnpm build
+      # GH-943 P0: three.core shared, three/webgpu lazy, main chunk clean and under its ceiling.
+      - run: pnpm --filter @lions/tools webgpu:bundle
+      # GH-943 P1: the same-PR rule. A PR that changes a legacy GLSL file whose node twin exists (TWINS, tools/webgpu_ratchet.mjs) must
+      # change the twin too. The checker diffs against merge-base(base tip, HEAD), NOT the base tip: main may have moved a twin file after the
+      # branch was cut, and a tip diff would charge that to every older branch. A merge-base needs history on both sides, so deepen until found.
+      - name: Twin check (same-PR rule)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=100 origin "${{ github.base_ref }}"
+          git fetch --no-tags --deepen=100 origin HEAD || true
+          for i in 1 2 3 4 5 6; do
+            git merge-base FETCH_HEAD HEAD >/dev/null 2>&1 && break
+            git fetch --no-tags --deepen=400 origin "${{ github.base_ref }}"
+            git fetch --no-tags --deepen=400 origin HEAD || true
+          done
+          pnpm --filter @lions/tools exec tsx src/ci/twin-check.ts --base=FETCH_HEAD
+
+  # `pnpm test`, split by vitest's own --shard over the file list. N is the length of the matrix list below (and nothing
+  # else: the shard spec reads `strategy.job-total`). To compare N=3/4/6, change only that list and compare the slowest
+  # `gates-test` leg's duration in the run summary (runner-minutes = sum of the legs; wall = the slowest leg).
+  # Each leg writes the number of test FILES it ran (the JSON reporter's `testResults`, one entry per file) to
+  # shard-<k>-of-<N>.count, fails itself on zero, and uploads it: the aggregate re-checks every count, so a leg that
+  # quietly ran nothing cannot be hidden by the matrix reporting success.
+  gates-test:
+    name: gates-test (${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    # slowest leg ~16 min (setup 3.5 + ~10 min of tests, uneven shards); floor 20, ~1.5x
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.5.4 pillow==12.3.0
+      - run: pnpm install --frozen-lockfile
+      - name: Test shard
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=vitest-shard.json
+      - name: Count the test files this shard ran
+        run: node tools/ci/gates-aggregate.mjs count --json=vitest-shard.json --shard=${{ matrix.shard }} --total=${{ strategy.job-total }} --out=shard-${{ matrix.shard }}-of-${{ strategy.job-total }}.count
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gates-test-count-${{ matrix.shard }}
+          path: shard-${{ matrix.shard }}-of-${{ strategy.job-total }}.count
+          if-no-files-found: error
+
+  gates-meshes:
+    runs-on: ubuntu-latest
+    # slowest ~17 min (setup 3.5, validate:meshes 12.7 with Blender from cache); floor 22, ~1.6x
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.5.4 pillow==12.3.0
+      - run: pnpm install --frozen-lockfile
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
       # Every other mesh gate reads the source, so a shipped file that is
@@ -140,14 +246,44 @@ jobs:
           sudo tar -xf "$ARCHIVE" -C /opt/blender --strip-components=1
           echo "/opt/blender" >> "$GITHUB_PATH"
       - run: pnpm validate:meshes
-      - run: pnpm validate:ui
+
+  gates-audio:
+    runs-on: ubuntu-latest
+    # A healthy run is ~6 min (setup 3.5, ffmpeg 0.5, validate:audio 1.2, Playwright + audio:mix 0.6). The slowest seen is a slow
+    # Ubuntu mirror (26 Nov, PR 1815): ffmpeg alone took 9 min and the job hit its old 12 and was cancelled, which turned `gates`
+    # red and stopped every merge. Measured floor 14 (job-timeouts.test.ts); 20 is the hang guard over it.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.5.4 pillow==12.3.0
+      - run: pnpm install --frozen-lockfile
       # Polish pass F, A11: the audio gate decodes every ambience bed (both
       # encodings) and measures its loop length, channels, true peak,
       # loudness as heard and seam, and re-measures the theme's true peak --
       # all through ffmpeg/ffprobe, which ubuntu-latest does not ship. Without
       # this step every one of those checks is a named skip on CI.
+      # Bounded and retried (26 Nov: a slow mirror made this step 9 min and cancelled the job). apt retries a failed fetch itself
+      # (Acquire::Retries) and gives up on a stalled one (http Timeout); a failed try is retried once after repairing any
+      # half-configured package. `-q`, not `-qq`, so the "Fetched N MB in T s" line says whether a slow run was the mirror.
       - name: Install ffmpeg (audio gate)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        timeout-minutes: 11
+        run: |
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30"
+          for i in 1 2; do
+            sudo apt-get update -q $APT_OPTS && sudo apt-get install -y -q --no-install-recommends $APT_OPTS ffmpeg && exit 0
+            echo "ffmpeg install failed (try $i of 2); repairing and retrying in 15 s"
+            sudo dpkg --configure -a || true
+            sleep 15
+          done
+          exit 1
       - run: pnpm validate:audio
       # AU-4's rendered mix check (tools/src/audio/mix-check.ts): scripted
       # scenes through the shipped mixer in a headless Chromium's
@@ -179,6 +315,23 @@ jobs:
           done
           exit 1
       - run: pnpm audio:mix
+
+  gates-sim:
+    runs-on: ubuntu-latest
+    # slowest ~13 min (setup 3.5, balance 3.1, snapshot:witness 3.2, perf:units + six validate_balance.py under 1 each); floor 17, ~1.5x
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.5.4 pillow==12.3.0
+      - run: pnpm install --frozen-lockfile
       - run: python tools/validate_balance.py --units data/units
       - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382
       # Brigade economy Task 5: the same cost-curve check, run again against every
@@ -196,16 +349,6 @@ jobs:
       - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=1
       - run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=2
       - run: pnpm balance
-      # Headless mission playtests (tools/src/backtest/playtest.ts): each Beit Sahwan/
-      # Wadi Halam mission must be winnable by a sensible scripted plan inside its time
-      # budget. This was a manual `npx tsx` script, wired into neither `pnpm test` nor
-      # CI, and it crashed on every mission from Beit Sahwan II onward for days after
-      # d46b926 landed -- fixed at b604032, but nothing caught the break itself because
-      # nothing ran this gate (CLAUDE.md's "Known scaling debts"). No sim/browser/GPU
-      # involved and it finishes in ~3s, so -- unlike the golden-diff gate in its own
-      # workflow -- it costs nothing to run on every push rather than being gated
-      # behind a schedule or a label.
-      - run: pnpm playtest
       # The full snapshot witness (tools/src/net/snapshot-witness.ts, net sim snapshot S1): restore a
       # fresh world from a snapshot at ~25 cut ticks of every versus world and demand the same
       # hash, the same canonical encoding and the same runtime data 1,200 ticks on; the coverage
@@ -218,23 +361,56 @@ jobs:
       # 65/150/300/400 units -- see that file's Node-CLI section for what this does and
       # does not cover (render cost stays a manual browser gate).
       - run: pnpm perf:units
-      - run: pnpm build
-      # GH-943 P0: three.core shared, three/webgpu lazy, main chunk clean and under its ceiling.
-      - run: pnpm --filter @lions/tools webgpu:bundle
-      # GH-943 P1: the same-PR rule. A PR that changes a legacy GLSL file whose node twin exists (TWINS, tools/webgpu_ratchet.mjs) must
-      # change the twin too. The checker diffs against merge-base(base tip, HEAD), NOT the base tip: main may have moved a twin file after the
-      # branch was cut, and a tip diff would charge that to every older branch. A merge-base needs history on both sides, so deepen until found.
-      - name: Twin check (same-PR rule)
-        if: github.event_name == 'pull_request'
-        run: |
-          git fetch --no-tags --depth=100 origin "${{ github.base_ref }}"
-          git fetch --no-tags --deepen=100 origin HEAD || true
-          for i in 1 2 3 4 5 6; do
-            git merge-base FETCH_HEAD HEAD >/dev/null 2>&1 && break
-            git fetch --no-tags --deepen=400 origin "${{ github.base_ref }}"
-            git fetch --no-tags --deepen=400 origin HEAD || true
-          done
-          pnpm --filter @lions/tools exec tsx src/ci/twin-check.ts --base=FETCH_HEAD
+
+  # Its own slice: at ~25 min it is the longest single step and the critical path of the whole run.
+  gates-playtest:
+    runs-on: ubuntu-latest
+    # slowest ~29 min (setup 3 without Python, playtest 25.1); floor 37, ~1.5x
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Headless mission playtests (tools/src/backtest/playtest.ts): each Beit Sahwan/
+      # Wadi Halam mission must be winnable by a sensible scripted plan inside its time
+      # budget. This was a manual `npx tsx` script, wired into neither `pnpm test` nor
+      # CI, and it crashed on every mission from Beit Sahwan II onward for days after
+      # d46b926 landed -- fixed at b604032, but nothing caught the break itself because
+      # nothing ran this gate (CLAUDE.md's "Known scaling debts"). No sim/browser/GPU
+      # involved and it finishes in ~3s, so -- unlike the golden-diff gate in its own
+      # workflow -- it costs nothing to run on every push rather than being gated
+      # behind a schedule or a label.
+      - run: pnpm playtest
+
+  # The REQUIRED check. Its name is a ruleset literal: do not rename it. It fails unless every slice succeeded
+  # (a skipped, cancelled or failed slice is red) and every test shard reports a non-zero file count
+  # (tools/ci/gates-aggregate.mjs, tested by tools/src/ci/gates-aggregate.test.ts, whose pin also holds this `needs` list).
+  gates:
+    needs: [gates-static, gates-test, gates-meshes, gates-audio, gates-sim, gates-playtest]
+    if: always()
+    runs-on: ubuntu-latest
+    # under 1 min of work; floor 2, 2.5x
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ci
+      # continue-on-error: with no artifact (every leg died early) the aggregate itself must say so, red.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: gates-test-count-*
+          merge-multiple: true
+          path: shard-counts
+      - name: Aggregate
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node tools/ci/gates-aggregate.mjs check --counts-dir=shard-counts
+
 
   # The visual regression gate: three.js against a committed three.js baseline
   # (tools/src/ci/three-baseline-gate.ts). Its own job rather than a step in
@@ -256,10 +432,20 @@ jobs:
   # can all change what is on screen without touching packages/render, and a
   # path list that has to enumerate them is a list that goes stale silently --
   # the SPRITE_MAP failure mode this repo already knows.
-  visual:
+  # The visual gate, split (25 Nov): one 63-min job (run 45558010457: golden-baseline 19.2, ui:routes 21.5, ui:shots 19,
+  # net:engines 1.5, setup ~1.5) is now parallel slices behind the `visual` aggregate below. Each scene shard captures its
+  # group of tools/ci/visual-shards.json under the SAME job definition (one matrix: same runner image, Playwright, port,
+  # viewport and freeze), and diffs it against the same committed baseline. The bless workflow is untouched: it still
+  # captures every scenario, three runs byte-identical.
+  visual-scenes:
     runs-on: ubuntu-latest
-    # last 20 runs 40-93 min (median 56); 1.5x the slowest
-    timeout-minutes: 140
+    # golden-baseline 19.2 / 2 shards ~9.6 + gate start-up and screens ~1 + setup ~1.5 on run 45558010457; at the slowest healthy
+    # run's scale (93/63) ~17; floor 22 (job-timeouts.test.ts)
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -286,12 +472,12 @@ jobs:
       # Three engines, not one: `net:engines` below boots the battlefield in
       # Firefox and WebKit too. The cache key changed with the set, so a cache
       # holding Chromium alone is never restored over a three-engine install.
-      - name: Install Playwright Chromium, Firefox and WebKit
+      - name: Install Playwright Chromium
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |
           for i in 1 2 3; do
-            pnpm --filter @lions/tools exec playwright install --with-deps chromium firefox webkit && exit 0
+            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
             echo "playwright install failed (try $i of 3); retrying in 30 s"
             sleep 30
           done
@@ -332,10 +518,18 @@ jobs:
       # it was doing nothing and you did not see it" is the same failure as the
       # gate not telling you.
       - name: three-vs-three against the committed baseline
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
         run: |
+          # The group first, on its own: an empty --scenario would run EVERY scenario, so a bad shard plan stops here.
+          group=$(node tools/ci/visual-aggregate.mjs group --shard="$SHARD" --total="$TOTAL") || exit 2
+          echo "shard $SHARD/$TOTAL: $group"
+          mkdir -p visual-records
           set +e
-          pnpm golden-baseline -- --port=5175 --out-dir=visual-baseline-output
-          code=$?
+          pnpm golden-baseline -- --port=5175 --out-dir=visual-baseline-output --scenario="$group" 2>&1 | tee golden-baseline.log
+          code=${PIPESTATUS[0]}
+          node tools/ci/visual-aggregate.mjs record --log=golden-baseline.log --exit="$code" --shard="$SHARD" --total="$TOTAL" --out="visual-records/shard-$SHARD-of-$TOTAL.json"
           if [ "$code" = "3" ]; then
             echo "::warning title=No visual baseline for this runner::This gate compared NOTHING. Run the visual-baseline-bless workflow to create a baseline for this runner."
             {
@@ -354,6 +548,76 @@ jobs:
             exit 0
           fi
           exit $code
+      - name: Upload the shard record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-record-${{ matrix.shard }}
+          path: visual-records
+          if-no-files-found: ignore
+          retention-days: 3
+      # Uploaded on failure AND on success: the diff image is what a triager
+      # actually needs, and `combat` is captured but never gated, so its frame
+      # is only ever reachable here.
+      #
+      # It does not VOTE, and since 2026-09-24 it cannot fail the job: the
+      # repository went private and its artifact storage quota filled, so the
+      # upload failed on all four merges that day while the golden gate and
+      # the route walk above had both passed -- and a red `visual` skipped the
+      # `version` job, so no release was cut. The two steps above are the
+      # checks; this one is a convenience. Kept three days, not fourteen, to
+      # stay inside the private-repository quota: a triager reads a failed
+      # run's diff the day it fails.
+      - name: Upload captures and diffs
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-baseline-output-${{ matrix.shard }}
+          path: visual-baseline-output
+          if-no-files-found: ignore
+          retention-days: 3
+
+  visual-engines:
+    runs-on: ubuntu-latest
+    # measured 8.6 on its first run (45665337206; the one-job estimate was ~5); floor 12 (job-timeouts.test.ts)
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # Three engines, not one: `net:engines` below boots the battlefield in
+      # Firefox and WebKit too. The cache key changed with the set, so a cache
+      # holding Chromium alone is never restored over a three-engine install.
+      - name: Install Playwright Chromium, Firefox and WebKit
+        # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
+        # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        run: |
+          for i in 1 2 3; do
+            pnpm --filter @lions/tools exec playwright install --with-deps chromium firefox webkit && exit 0
+            echo "playwright install failed (try $i of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
       # Network design §12: Chromium, Firefox and WebKit boot one sandbox, get
       # one order script at the same ticks, and must report one
       # `__lions.sim.hash()` at tick 600 -- the first determinism reading that
@@ -380,13 +644,53 @@ jobs:
       # `--require` turns an engine that stops booting into a named red, not a
       # quiet warning. (xvfb-run comes with the `--with-deps` install above.)
       #
-      # Runs after a failed golden gate too (a red picture must not hide the
-      # cross-engine reading); not on cancel. The timeout is a hang guard: the
+      # Its own job since the 25 Nov split, so a red picture cannot hide the
+      # cross-engine reading. The timeout is a hang guard: the
       # tool's own per-engine guards should fire first, naming the engine.
       - name: three engines, one hash (network design §12)
-        if: ${{ success() || failure() }}
         timeout-minutes: 15
         run: xvfb-run -a pnpm net:engines -- --port=5183 --firefox-headed --require=chromium,firefox,webkit
+
+  visual-routes:
+    runs-on: ubuntu-latest
+    # ui:routes 21.5 + setup ~1.5: ~23, the visual critical path; at 93/63 ~34; floor 43
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # Three engines, not one: `net:engines` below boots the battlefield in
+      # Firefox and WebKit too. The cache key changed with the set, so a cache
+      # holding Chromium alone is never restored over a three-engine install.
+      - name: Install Playwright Chromium
+        # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
+        # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        run: |
+          for i in 1 2 3; do
+            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            echo "playwright install failed (try $i of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
       # I9 (final review). The branch's headline claim -- a battlefield can be
       # LEFT cleanly, in one JS realm, with no page reload -- is proved by
       # exactly one instrument, and until this it ran only when somebody
@@ -428,8 +732,61 @@ jobs:
       # Runs even when a step above failed (a red three-engine check above
       # must not hide whether the realm walk still passes); not on cancel.
       - name: one realm, no reload -- the router's own walk
-        if: ${{ success() || failure() }}
         run: pnpm ui:routes
+
+  # REPORT ONLY: every step is continue-on-error, and `visual` does not wait for this job.
+  visual-shots:
+    # REPORT-ONLY JOB, so EVERY step is `continue-on-error` (setup included), never the job: a job-level `continue-on-error` can still
+    # leave this job's check run `failure` in the Checks API, and the gatekeeper reads check runs and needs every one green. An install or
+    # checkout flake here would otherwise block every PR. tools/src/ci/report-only-steps.test.ts pins it.
+    runs-on: ubuntu-latest
+    # ui:shots 19 + the locale pass + index and uploads ~1 + setup ~1.5: ~22; at 93/63 ~31; floor 39. 75, not 60, so the step
+    # timeouts (Playwright 10 + 25 + 25 + index 5 + diagnosis summary 3 = 68) still fit inside the job's own.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        continue-on-error: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        continue-on-error: true
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        continue-on-error: true
+      # Key the browser cache by Ubuntu release as well as runner.os (which is only
+      # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
+      # restored onto 26.04, `playwright install` found the directory and fetched
+      # nothing, and the 24.04 WebKit (libicu74) died on 26.04 (libicu78). Chromium is
+      # a generic build, so only the WebKit and Firefox jobs strictly need this; all
+      # five caches carry it for consistency. (`env.ImageOS` is not visible to the
+      # env context, hence the os-release read.)
+      - name: Runner Ubuntu release (Playwright cache key)
+        id: osrel
+        continue-on-error: true
+        run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # Three engines, not one: `net:engines` below boots the battlefield in
+      # Firefox and WebKit too. The cache key changed with the set, so a cache
+      # holding Chromium alone is never restored over a three-engine install.
+      - name: Install Playwright Chromium
+        # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
+        # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          for i in 1 2 3; do
+            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            echo "playwright install failed (try $i of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
       # GH-1409: every shell screen at 1400x900, as a build artifact, so the pictures a reviewer reads are from THIS commit and not from
       # October. ONE resolution on CI: measured on SwiftShader, a single resolution's walk takes about 15 minutes (13:27 to 13:42 on the
       # first run that got through the menu), so the tool's three resolutions would need about 45 and could not fit `timeout-minutes: 25`.
@@ -441,7 +798,17 @@ jobs:
         if: ${{ success() || failure() }}
         continue-on-error: true
         timeout-minutes: 25
-        run: pnpm ui:shots -- --port=5176 --res=1400x900 --out=ui-shots-output
+        run: pnpm ui:shots -- --port=5176 --res=1400x900 --out=ui-shots-output --diag=${{ github.workspace }}/ui-shots-diag
+      # PR 1815: since the visual split the walk above stops at 12 or 14 of its 34 captures, because battlefield pages boot slower and
+      # slower as it goes (a warm Vite cache was tried first and changed nothing). `--diag` records, with a timestamp on each line, what
+      # could be accumulating: pages and contexts open, CPU per Chromium process type, JS heap per page, load average, free memory, the
+      # busiest processes, page crashes, console errors, each navigation and its load, and the dev server's own output
+      # (tools/src/ui-review/shots-diag.ts). This prints it into the run summary; the upload below keeps the raw files. REPORT-ONLY.
+      - name: Summarise the ui:shots diagnosis (report-only)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        run: pnpm --silent --filter @lions/tools exec tsx src/ui-review/shots-diag.ts --summary=${{ github.workspace }}/ui-shots-diag >> "$GITHUB_STEP_SUMMARY"
       # GH-1406/GH-1407, the lead's ruling D9 on PR 1474: the same walk once per shipped locale but en (`--lang=all`), with the overflow
       # probe reported per locale, into ui-shots-output/locales/<id>/ (uploaded with the captures below). REPORT-ONLY, like the step above.
       # With no locale shipped it prints one line and exits 0 before a port or a browser is touched (`shot-locales.ts`). Each locale is
@@ -451,27 +818,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 25
         run: pnpm ui:shots -- --lang=all --port=5176 --res=1400x900 --out=ui-shots-output/locales
-      # Uploaded on failure AND on success: the diff image is what a triager
-      # actually needs, and `combat` is captured but never gated, so its frame
-      # is only ever reachable here.
-      #
-      # It does not VOTE, and since 2026-09-24 it cannot fail the job: the
-      # repository went private and its artifact storage quota filled, so the
-      # upload failed on all four merges that day while the golden gate and
-      # the route walk above had both passed -- and a red `visual` skipped the
-      # `version` job, so no release was cut. The two steps above are the
-      # checks; this one is a convenience. Kept three days, not fourteen, to
-      # stay inside the private-repository quota: a triager reads a failed
-      # run's diff the day it fails.
-      - name: Upload captures and diffs
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: visual-baseline-output
-          path: visual-baseline-output
-          if-no-files-found: ignore
-          retention-days: 3
       # GH-1409 (b): the contact sheet. `tools/ci/ui-shots-index.mjs` writes ONE page (thumbnails embedded, each linking to its full-size PNG by relative
       # path) into the capture directory, so the `ui-shots` zip is browsable once unzipped, and prints a count table into this run's summary. The copy
       # uploaded below with `archive: false` is a single file GitHub opens in the browser straight from the run page, with no download; its full-size
@@ -505,6 +851,40 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
           compression-level: 0
+      - name: Upload the ui:shots diagnosis (report-only)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-shots-diag
+          path: ui-shots-diag
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # The check the gatekeeper requires BY NAME (REQUIRED_RUNS): do not rename it. It fails unless every slice succeeded
+  # and every scene shard ran exactly its group and compared at least one scenario (tools/ci/visual-aggregate.mjs,
+  # tested by tools/src/ci/visual-aggregate.test.ts, whose pin also holds this `needs` list).
+  visual:
+    needs: [visual-scenes, visual-engines, visual-routes]
+    if: always()
+    runs-on: ubuntu-latest
+    # under 1 min of work; floor 2, 2.5x
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ci
+      # continue-on-error: with no artifact (every shard died early) the aggregate itself must say so, red.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: visual-record-*
+          merge-multiple: true
+          path: visual-records
+      - name: Aggregate
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node tools/ci/visual-aggregate.mjs check --records-dir=visual-records
 
   # GH-943 WebGPU-primary migration, P0: the node backends' capture arms. They gate on FRAME CONTENT and nothing else (the lead, 7 Nov).
   #

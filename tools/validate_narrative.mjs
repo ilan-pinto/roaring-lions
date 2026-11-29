@@ -619,6 +619,504 @@ export function englishUnitFailures(file, catalogue, units) {
   return out;
 }
 
+// --- structure names (GH-1406) ------------------------------------------------
+// data/locales/<lang>/structures.json: one `name` per structure type id, with the `src` hash of the English it was translated from. The same
+// machinery as the unit overlay: the English template is GENERATED (`buildEnglishStructures`, held to exact parity by
+// `englishStructureFailures`), and a stale or missing hash is lag for a staged language and a failure for a shipped one.
+
+/** The cap on a translated structure name: the event feed, the held-structures readout and the invoice draw it on one line. */
+export const MAX_STRUCTURE_NAME = 48;
+
+/** `data/structures.json`'s `types` as a list of `{ id, name }` (a type without a `name` is not a name the overlay can replace). */
+function structureNamesOf(structures) {
+  return [...structures].filter((st) => typeof st?.id === 'string' && typeof st?.name === 'string').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * The English structure-name catalogue (`data/locales/en/structures.json`), GENERATED from `data/structures.json` and never authored or
+ * fetched: per type id (sorted), its `name` and `src`, the hash of that name.
+ */
+export function buildEnglishStructures(structures) {
+  const out = {};
+  for (const st of structureNamesOf(structures)) out[st.id] = { name: st.name, src: { name: sourceHash(st.name) } };
+  return out;
+}
+
+/** Checks `data/locales/en/structures.json` against the catalogue it was generated from: an entry per type, every name and hash equal, nothing left over. */
+export function englishStructureFailures(file, catalogue, structures) {
+  if (!isRecord(catalogue)) return [`${file}: is missing or is not a JSON object -- run \`pnpm locales:en -- --write\``];
+  const out = [];
+  const want = buildEnglishStructures(structures);
+  for (const id of Object.keys(catalogue)) if (!(id in want)) out.push(`${file}: has an entry for "${id}", which is not a structure type in data/structures.json (stale)`);
+  for (const [id, w] of Object.entries(want)) {
+    const have = catalogue[id];
+    if (!isRecord(have)) {
+      out.push(`${file}: no entry for structure "${id}"`);
+      continue;
+    }
+    if (have.name !== w.name) out.push(`${file}: structure "${id}" name ${have.name === undefined ? 'is missing' : 'differs from data/structures.json'}`);
+    if (have.src?.name !== w.src.name) out.push(`${file}: structure "${id}" src.name is ${have.src?.name === undefined ? 'missing' : 'not the hash of the structure file'}`);
+    for (const k of Object.keys(have)) if (k !== 'name' && k !== 'src') out.push(`${file}: structure "${id}" carries "${k}", which the overlay does not read`);
+  }
+  return out;
+}
+
+/**
+ * Cross-checks one structure-name locale overlay (`data/locales/<lang>/structures.json`, `@lions/data`'s `StructureLocaleOverlay`) against
+ * the real catalogue: every id it names must be a structure type in data/structures.json, it may carry only `name` and the `src` hash
+ * block, the name must be a trimmed non-empty string of at most ${MAX_STRUCTURE_NAME} characters, and a translated name must carry
+ * `src.name`, the `sourceHash` of the English it was read from. A stale or missing hash is lag when `opts.staged` and a failure otherwise.
+ * `applyStructureLocale` silently no-ops an unknown id at runtime, so a translator's typo would otherwise ship invisibly. `structures` is a
+ * Map from type id to its JSON.
+ */
+export function structureOverlayFailures(file, overlay, structures, opts = {}) {
+  const out = [];
+  const lagOut = opts.staged === true && opts.lag ? opts.lag : out;
+  if (overlay !== undefined && overlay !== null && !isRecord(overlay)) return [`${file}: is not a JSON object`];
+  for (const [id, o] of Object.entries(overlay ?? {})) {
+    const st = structures.get(id);
+    if (st === undefined) {
+      out.push(`${file}: overlay names structure "${id}", which is not a type in data/structures.json`);
+      continue;
+    }
+    const at = `${file}: structure "${id}"`;
+    if (!isRecord(o)) {
+      out.push(`${at} overlay is not an object`);
+      continue;
+    }
+    for (const [k, v] of Object.entries(o)) {
+      if (k === 'src') continue;
+      if (k !== 'name') out.push(`${at} overlay carries "${k}"; a structure overlay may carry only name and src`);
+      else if (typeof v !== 'string' || v.trim() === '') out.push(`${at} overlay name must be a non-empty string`);
+      else if (v !== v.trim()) out.push(`${at} overlay name has leading or trailing space`);
+      else if (v.length > MAX_STRUCTURE_NAME) out.push(`${at} overlay name is ${v.length} characters; a structure name is capped at ${MAX_STRUCTURE_NAME}`);
+      else if (typeof st.name !== 'string') out.push(`${at} overlay translates name, which the structure does not have`);
+    }
+    const srcAt = o.src;
+    if (srcAt !== undefined && !isRecord(srcAt)) {
+      out.push(`${at} overlay src is not an object`);
+      continue;
+    }
+    const src = srcAt ?? {};
+    if (isText(o.name) && typeof st.name === 'string') {
+      const want = sourceHash(st.name);
+      if (src.name === undefined) lagOut.push(`${at} overlay translates name but carries no src hash for it: copy src.name (${want}) from data/locales/en/structures.json`);
+      else if (src.name !== want) lagOut.push(`${at} overlay name is stale: it was translated from English ${src.name}, and the English is now ${want}; re-translate it, then set src.name to ${want}`);
+    }
+    for (const [k, h] of Object.entries(src)) {
+      if (k !== 'name') out.push(`${at} overlay src carries "${k}"; it may carry only name`);
+      else if (typeof o.name !== 'string') out.push(`${at} overlay src names name, which this entry does not translate`);
+      else if (typeof h !== 'string' || !/^[0-9a-f]{8}$/.test(h)) out.push(`${at} overlay src.name is not 8 lowercase hex characters`);
+    }
+  }
+  return out;
+}
+
+// --- challenge and amendment text (GH-1406) ----------------------------------------------------------------------------------
+// data/locales/<lang>/challenges.json: the label and blurb of each amendment (the library's and every mission's own) and of each mission's
+// named challenge. The same machinery as the unit overlay: the English template is GENERATED (`buildEnglishChallenges`, held to exact parity
+// by `englishChallengeFailures`), and a translation carries `src`, the `sourceHash` of the English each text was read from.
+
+/** The caps `amendments.schema.json` and `challenge.schema.json` hold the SOURCE text to, held on a translation too: the deploy panel draws both. */
+export const MAX_CHALLENGE_LABEL = 32;
+export const MAX_CHALLENGE_BLURB = 160;
+const CHALLENGE_TABLES = ['amendments', 'challenges'];
+const CHALLENGE_FIELDS = ['label', 'blurb'];
+
+/**
+ * The English text by id: `amendments` (the library's, in file order, then each mission's `own` in mission order) and `challenges` (in mission
+ * order), plus `duplicates`, every id that appears twice in one table (a second one would shadow the first in the overlay, so it is a failure).
+ * `library` is amendments.json's parsed JSON, `missions` the per-mission challenge files' parsed JSON, in mission order.
+ */
+function challengeTextOf(library, missions) {
+  const amendments = new Map();
+  const challenges = new Map();
+  const duplicates = [];
+  const take = (table, noun, id, e) => {
+    if (typeof id !== 'string') return;
+    if (table.has(id)) duplicates.push(`${noun} "${id}"`);
+    else table.set(id, { label: e.label, blurb: e.blurb });
+  };
+  for (const a of library?.amendments ?? []) take(amendments, 'amendment', a.id, a);
+  for (const m of missions ?? []) {
+    for (const a of m?.own ?? []) take(amendments, 'amendment', a.id, a);
+    if (m?.challenge) take(challenges, 'challenge', m.challenge.id, m.challenge);
+  }
+  return { amendments, challenges, duplicates };
+}
+
+/**
+ * The English challenge-text catalogue (`data/locales/en/challenges.json`), GENERATED and never authored or fetched: `amendments` and
+ * `challenges`, each id's `label` and `blurb`, then `src`, the hash of each text by `<table>.<id>.<field>`.
+ */
+export function buildEnglishChallenges(library, missions) {
+  const t = challengeTextOf(library, missions);
+  const out = { amendments: {}, challenges: {}, src: {} };
+  for (const table of CHALLENGE_TABLES) {
+    for (const [id, e] of t[table]) {
+      const entry = {};
+      for (const f of CHALLENGE_FIELDS) {
+        if (typeof e[f] !== 'string') continue;
+        entry[f] = e[f];
+        out.src[`${table}.${id}.${f}`] = sourceHash(e[f]);
+      }
+      out[table][id] = entry;
+    }
+  }
+  return out;
+}
+
+/** Checks `data/locales/en/challenges.json` against the files it was generated from: every id, text and hash equal, nothing left over, no id twice. */
+export function englishChallengeFailures(file, catalogue, library, missions) {
+  if (!isRecord(catalogue)) return [`${file}: is missing or is not a JSON object -- run \`pnpm locales:en -- --write\``];
+  const out = [];
+  const t = challengeTextOf(library, missions);
+  for (const d of t.duplicates) out.push(`${file}: ${d} is declared twice in data/challenges; a translation could not tell them apart`);
+  const want = buildEnglishChallenges(library, missions);
+  for (const k of Object.keys(catalogue)) if (k !== 'src' && !CHALLENGE_TABLES.includes(k)) out.push(`${file}: carries "${k}", which the overlay does not read`);
+  const home = { amendments: 'data/challenges/amendments.json or a mission\'s own', challenges: 'data/challenges' };
+  for (const table of CHALLENGE_TABLES) {
+    const have = isRecord(catalogue[table]) ? catalogue[table] : {};
+    if (!isRecord(catalogue[table])) out.push(`${file}: ${table} is missing or is not an object`);
+    for (const id of Object.keys(have)) if (!(id in want[table])) out.push(`${file}: has ${table} "${id}", which is not in ${home[table]} (stale)`);
+    for (const [id, w] of Object.entries(want[table])) {
+      const h = have[id];
+      if (!isRecord(h)) {
+        out.push(`${file}: no entry for ${table} "${id}"`);
+        continue;
+      }
+      for (const f of CHALLENGE_FIELDS) if (h[f] !== w[f]) out.push(`${file}: ${table} "${id}" ${f} ${h[f] === undefined ? 'is missing' : 'differs from the data file'}`);
+      for (const k of Object.keys(h)) if (!CHALLENGE_FIELDS.includes(k)) out.push(`${file}: ${table} "${id}" carries "${k}", which the overlay does not read`);
+    }
+  }
+  const haveSrc = isRecord(catalogue.src) ? catalogue.src : {};
+  for (const k of Object.keys(haveSrc)) if (!(k in want.src)) out.push(`${file}: src has "${k}", which names nothing (stale)`);
+  for (const [k, h] of Object.entries(want.src)) {
+    if (haveSrc[k] === undefined) out.push(`${file}: src.${k} is missing`);
+    else if (haveSrc[k] !== h) out.push(`${file}: src.${k} is not the hash of its English text`);
+  }
+  return out;
+}
+
+/**
+ * Cross-checks one challenge-text locale overlay (`data/locales/<lang>/challenges.json`, `@lions/data`'s `ChallengeLocaleOverlay`) against the
+ * catalogue. `applyAmendmentLocale` and `applyChallengeLocale` silently ignore an id they do not know, so a translator's typo would otherwise
+ * ship invisibly. Failures: a key the overlay does not read; an amendment or challenge id that is not in data/challenges; a field other than
+ * label and blurb; a text that is not a non-empty trimmed string or is over its cap (label ${MAX_CHALLENGE_LABEL}, blurb ${MAX_CHALLENGE_BLURB}); a
+ * `src` key that names no translated text or is not 8 lowercase hex characters. Lag (collected in `opts.lag` for a STAGED language, a failure
+ * for a shipped one): a translated text with no `src` hash, or one that no longer equals the hash of the CURRENT English.
+ */
+export function challengeOverlayFailures(file, overlay, library, missions, opts = {}) {
+  const out = [];
+  if (overlay === null || overlay === undefined) return out;
+  if (!isRecord(overlay)) return [`${file}: is not a JSON object`];
+  const lagOut = opts.staged === true && opts.lag ? opts.lag : out;
+  const english = challengeTextOf(library, missions);
+  const caps = { label: MAX_CHALLENGE_LABEL, blurb: MAX_CHALLENGE_BLURB };
+  const here = new Map(); // `<table>.<id>.<field>` -> the translated text
+  for (const key of Object.keys(overlay)) if (key !== 'src' && !CHALLENGE_TABLES.includes(key)) out.push(`${file}: overlay carries "${key}"; a challenge overlay may carry only amendments, challenges and src`);
+  for (const table of CHALLENGE_TABLES) {
+    const entries = overlay[table];
+    if (entries === undefined) continue;
+    if (!isRecord(entries)) {
+      out.push(`${file}: ${table} is not an object`);
+      continue;
+    }
+    for (const [id, e] of Object.entries(entries)) {
+      const source = english[table].get(id);
+      if (source === undefined) {
+        out.push(`${file}: overlay names ${table} "${id}", which is not in data/challenges`);
+        continue;
+      }
+      if (!isRecord(e)) {
+        out.push(`${file}: ${table}.${id} is not an object`);
+        continue;
+      }
+      for (const [f, v] of Object.entries(e)) {
+        const path = `${table}.${id}.${f}`;
+        if (!CHALLENGE_FIELDS.includes(f)) out.push(`${file}: ${table}.${id} carries "${f}"; a challenge overlay may carry only label and blurb`);
+        else if (typeof v !== 'string' || v.trim() === '') out.push(`${file}: ${path} must be a non-empty string`);
+        else if (v !== v.trim()) out.push(`${file}: ${path} has leading or trailing space`);
+        else if (v.length > caps[f]) out.push(`${file}: ${path} is ${v.length} characters; a ${f} is capped at ${caps[f]}`);
+        else if (typeof source[f] !== 'string') out.push(`${file}: ${path} translates a ${f} the source does not have`);
+        else here.set(path, v);
+      }
+    }
+  }
+  const englishOf = (path) => {
+    const [table, id, f] = [path.slice(0, path.indexOf('.')), path.slice(path.indexOf('.') + 1, path.lastIndexOf('.')), path.slice(path.lastIndexOf('.') + 1)];
+    return english[table].get(id)[f];
+  };
+  const srcAt = overlay.src;
+  if (srcAt !== undefined && !isRecord(srcAt)) {
+    out.push(`${file}: overlay src is not an object`);
+    return out;
+  }
+  const src = srcAt ?? {};
+  for (const path of here.keys()) {
+    const want = sourceHash(englishOf(path));
+    if (src[path] === undefined) lagOut.push(`${file}: overlay translates ${path} but carries no src hash for it: copy src.${path} (${want}) from data/locales/en/challenges.json`);
+    else if (typeof src[path] === 'string' && /^[0-9a-f]{8}$/.test(src[path]) && src[path] !== want) {
+      lagOut.push(`${file}: overlay ${path} is stale: it was translated from English ${src[path]}, and the English is now ${want}; re-translate it, then set src.${path} to ${want}`);
+    }
+  }
+  for (const [k, h] of Object.entries(src)) {
+    if (!here.has(k)) out.push(`${file}: overlay src names ${k}, which this file does not translate`);
+    else if (typeof h !== 'string' || !/^[0-9a-f]{8}$/.test(h)) out.push(`${file}: overlay src.${k} is not 8 lowercase hex characters`);
+  }
+  return out;
+}
+
+// --- commander text (GH-1406) -----------------------------------------------------------------------------------------------------
+// data/locales/<lang>/commander.json: each rank's title and promotion line (identified by its star count) and each villain's three card lines
+// (identified by region id), from data/campaign/commander.json. The English template is GENERATED (`buildEnglishCommander`, held to exact parity by
+// `englishCommanderFailures`), and a translation carries `src`, the `sourceHash` of the English each text was read from. People's and villains' NAMES
+// are proper nouns and are not in it.
+
+/** The cap on a translated rank title (the HUD's commander line and the debrief's promotion row draw it on one line). */
+export const MAX_COMMANDER_RANK = 32;
+/** The cap on a translated promotion or villain line: the story-voice ceiling every spoken line is held to (`MAX_DISPATCH`). */
+export const MAX_COMMANDER_LINE = 240;
+const VILLAIN_STATES = ['at_large', 'captured', 'killed'];
+
+/** `{ ranks: Map<stars, { rank, promotion_line? }>, villains: Map<id, { state: line }>, duplicates }` from commander.json's raw JSON. */
+function commanderTextOf(commander) {
+  const ranks = new Map();
+  const duplicates = [];
+  for (const r of commander?.ranks ?? []) {
+    if (typeof r?.stars !== 'number') continue;
+    const key = String(r.stars);
+    if (ranks.has(key)) duplicates.push(`rank with ${key} stars`);
+    else ranks.set(key, { rank: r.rank, ...(typeof r.promotion_line?.text === 'string' ? { promotion_line: r.promotion_line.text } : {}) });
+  }
+  const villains = new Map();
+  for (const [id, v] of Object.entries(commander?.villains ?? {})) {
+    if (!isRecord(v?.lines)) continue;
+    const lines = {};
+    for (const state of VILLAIN_STATES) if (typeof v.lines[state] === 'string') lines[state] = v.lines[state];
+    villains.set(id, lines);
+  }
+  return { ranks, villains, duplicates };
+}
+
+/** The flat paths of every text in `t`, as `[path, text]`: `ranks.<stars>.<field>` and `villains.<id>.<state>`. */
+function commanderPaths(t) {
+  const out = [];
+  for (const [stars, e] of t.ranks) for (const f of ['rank', 'promotion_line']) if (typeof e[f] === 'string') out.push([`ranks.${stars}.${f}`, e[f]]);
+  for (const [id, lines] of t.villains) for (const state of VILLAIN_STATES) if (typeof lines[state] === 'string') out.push([`villains.${id}.${state}`, lines[state]]);
+  return out;
+}
+
+/**
+ * The English commander-text catalogue (`data/locales/en/commander.json`), GENERATED and never authored or fetched: `ranks` (by stars) and
+ * `villains` (by region id, in file order), then `src`, the hash of each text by path.
+ */
+export function buildEnglishCommander(commander) {
+  const t = commanderTextOf(commander);
+  const out = { ranks: {}, villains: {}, src: {} };
+  for (const [stars, e] of t.ranks) out.ranks[stars] = { ...e };
+  for (const [id, lines] of t.villains) out.villains[id] = { ...lines };
+  for (const [path, text] of commanderPaths(t)) out.src[path] = sourceHash(text);
+  return out;
+}
+
+/** Checks `data/locales/en/commander.json` against commander.json: every text and hash equal, nothing left over, no two ranks with the same stars. */
+export function englishCommanderFailures(file, catalogue, commander) {
+  if (!isRecord(catalogue)) return [`${file}: is missing or is not a JSON object -- run \`pnpm locales:en -- --write\``];
+  const out = [];
+  const t = commanderTextOf(commander);
+  for (const d of t.duplicates) out.push(`${file}: a ${d} is declared twice in data/campaign/commander.json; a translation could not tell them apart`);
+  const want = buildEnglishCommander(commander);
+  for (const k of Object.keys(catalogue)) if (k !== 'src' && k !== 'ranks' && k !== 'villains') out.push(`${file}: carries "${k}", which the overlay does not read`);
+  for (const table of ['ranks', 'villains']) {
+    const have = isRecord(catalogue[table]) ? catalogue[table] : {};
+    if (!isRecord(catalogue[table])) out.push(`${file}: ${table} is missing or is not an object`);
+    for (const id of Object.keys(have)) if (!(id in want[table])) out.push(`${file}: has ${table} "${id}", which is not in data/campaign/commander.json (stale)`);
+    for (const [id, w] of Object.entries(want[table])) {
+      const h = have[id];
+      if (!isRecord(h)) {
+        out.push(`${file}: no entry for ${table} "${id}"`);
+        continue;
+      }
+      for (const [f, text] of Object.entries(w)) if (h[f] !== text) out.push(`${file}: ${table} "${id}" ${f} ${h[f] === undefined ? 'is missing' : 'differs from commander.json'}`);
+      for (const k of Object.keys(h)) if (!(k in w)) out.push(`${file}: ${table} "${id}" carries "${k}", which the overlay does not read`);
+    }
+  }
+  const haveSrc = isRecord(catalogue.src) ? catalogue.src : {};
+  for (const k of Object.keys(haveSrc)) if (!(k in want.src)) out.push(`${file}: src has "${k}", which names nothing (stale)`);
+  for (const [k, h] of Object.entries(want.src)) {
+    if (haveSrc[k] === undefined) out.push(`${file}: src.${k} is missing`);
+    else if (haveSrc[k] !== h) out.push(`${file}: src.${k} is not the hash of its English text`);
+  }
+  return out;
+}
+
+/**
+ * Cross-checks one commander-text locale overlay (`data/locales/<lang>/commander.json`, `@lions/data`'s `CommanderLocaleOverlay`) against
+ * commander.json. `applyCommanderLocale` silently ignores an id it does not know, so a typo would otherwise ship invisibly. Failures: a key the overlay
+ * does not read; a rank (by stars) or a villain (by region id) that is not in commander.json; a field other than `rank` and `promotion_line` (ranks) or
+ * `at_large`, `captured` and `killed` (villains); a `promotion_line` for a rank with none; a text that is not a non-empty trimmed string or is over its
+ * cap (a rank ${MAX_COMMANDER_RANK}, a line ${MAX_COMMANDER_LINE}); a `src` key that names no translated text or is not 8 lowercase hex characters.
+ * Lag (collected in `opts.lag` for a STAGED language, a failure for a shipped one): a translated text with no `src`, or a stale one.
+ */
+export function commanderOverlayFailures(file, overlay, commander, opts = {}) {
+  const out = [];
+  if (overlay === null || overlay === undefined) return out;
+  if (!isRecord(overlay)) return [`${file}: is not a JSON object`];
+  const lagOut = opts.staged === true && opts.lag ? opts.lag : out;
+  const english = commanderTextOf(commander);
+  const englishAt = new Map(commanderPaths(english));
+  const here = new Set();
+  for (const key of Object.keys(overlay)) if (key !== 'src' && key !== 'ranks' && key !== 'villains') out.push(`${file}: overlay carries "${key}"; a commander overlay may carry only ranks, villains and src`);
+  const fields = { ranks: ['rank', 'promotion_line'], villains: VILLAIN_STATES };
+  const noun = { ranks: 'rank', villains: 'villain' };
+  for (const table of ['ranks', 'villains']) {
+    const entries = overlay[table];
+    if (entries === undefined) continue;
+    if (!isRecord(entries)) {
+      out.push(`${file}: ${table} is not an object`);
+      continue;
+    }
+    for (const [id, e] of Object.entries(entries)) {
+      if (!english[table].has(id)) {
+        out.push(`${file}: overlay names ${noun[table]} "${id}", which is not in data/campaign/commander.json`);
+        continue;
+      }
+      if (!isRecord(e)) {
+        out.push(`${file}: ${table}.${id} is not an object`);
+        continue;
+      }
+      for (const [f, v] of Object.entries(e)) {
+        const path = `${table}.${id}.${f}`;
+        const cap = f === 'rank' ? MAX_COMMANDER_RANK : MAX_COMMANDER_LINE;
+        if (!fields[table].includes(f)) out.push(`${file}: ${table}.${id} carries "${f}"; a ${noun[table]} overlay may carry only ${fields[table].join(', ')}`);
+        else if (!englishAt.has(path)) out.push(`${file}: ${path} translates a text the source does not have`);
+        else if (typeof v !== 'string' || v.trim() === '') out.push(`${file}: ${path} must be a non-empty string`);
+        else if (v !== v.trim()) out.push(`${file}: ${path} has leading or trailing space`);
+        else if (v.length > cap) out.push(`${file}: ${path} is ${v.length} characters; a ${f === 'rank' ? 'rank' : 'line'} is capped at ${cap}`);
+        else here.add(path);
+      }
+    }
+  }
+  const srcAt = overlay.src;
+  if (srcAt !== undefined && !isRecord(srcAt)) {
+    out.push(`${file}: overlay src is not an object`);
+    return out;
+  }
+  const src = srcAt ?? {};
+  for (const path of here) {
+    const want = sourceHash(englishAt.get(path));
+    if (src[path] === undefined) lagOut.push(`${file}: overlay translates ${path} but carries no src hash for it: copy src.${path} (${want}) from data/locales/en/commander.json`);
+    else if (typeof src[path] === 'string' && /^[0-9a-f]{8}$/.test(src[path]) && src[path] !== want) {
+      lagOut.push(`${file}: overlay ${path} is stale: it was translated from English ${src[path]}, and the English is now ${want}; re-translate it, then set src.${path} to ${want}`);
+    }
+  }
+  for (const [k, h] of Object.entries(src)) {
+    if (!here.has(k)) out.push(`${file}: overlay src names ${k}, which this file does not translate`);
+    else if (typeof h !== 'string' || !/^[0-9a-f]{8}$/.test(h)) out.push(`${file}: overlay src.${k} is not 8 lowercase hex characters`);
+  }
+  return out;
+}
+
+// --- region faction and doctrine (GH-1406) --------------------------------------------------------------------------------------
+// data/locales/<lang>/regions.json: each campaign region's `faction` and `doctrine` (data/campaign/world.json), which the region card shows as one
+// line. The same machinery as the unit overlay: the English template is GENERATED (`buildEnglishRegionText`, held to exact parity by
+// `englishRegionTextFailures`), and a translation carries `src`, the `sourceHash` of the English each text was read from.
+
+/** The caps a translated faction and doctrine are held to: the region card draws `<faction> · <doctrine>` on one line of the board's column. */
+export const MAX_REGION_FACTION = 32;
+export const MAX_REGION_DOCTRINE = 80;
+const REGION_FIELDS = ['faction', 'doctrine'];
+
+/** `world.json`'s regions as `[{ id, faction, doctrine }]`, in file order (a region without both texts has nothing the overlay can replace). */
+function regionTextOf(world) {
+  return (world?.regions ?? []).filter((r) => typeof r?.id === 'string' && typeof r?.faction === 'string' && typeof r?.doctrine === 'string');
+}
+
+/** The English region-text catalogue (`data/locales/en/regions.json`), GENERATED and never authored or fetched: per region, its faction and doctrine and `src`. */
+export function buildEnglishRegionText(world) {
+  const out = {};
+  for (const r of regionTextOf(world)) {
+    out[r.id] = { faction: r.faction, doctrine: r.doctrine, src: { faction: sourceHash(r.faction), doctrine: sourceHash(r.doctrine) } };
+  }
+  return out;
+}
+
+/** Checks `data/locales/en/regions.json` against world.json: an entry per region, every text and hash equal, nothing left over. */
+export function englishRegionTextFailures(file, catalogue, world) {
+  if (!isRecord(catalogue)) return [`${file}: is missing or is not a JSON object -- run \`pnpm locales:en -- --write\``];
+  const out = [];
+  const want = buildEnglishRegionText(world);
+  for (const id of Object.keys(catalogue)) if (!(id in want)) out.push(`${file}: has an entry for region "${id}", which is not in data/campaign/world.json (stale)`);
+  for (const [id, w] of Object.entries(want)) {
+    const have = catalogue[id];
+    if (!isRecord(have)) {
+      out.push(`${file}: no entry for region "${id}"`);
+      continue;
+    }
+    for (const f of REGION_FIELDS) {
+      if (have[f] !== w[f]) out.push(`${file}: region "${id}" ${f} ${have[f] === undefined ? 'is missing' : 'differs from world.json'}`);
+      if (have.src?.[f] !== w.src[f]) out.push(`${file}: region "${id}" src.${f} is ${have.src?.[f] === undefined ? 'missing' : 'not the hash of world.json'}`);
+    }
+    for (const k of Object.keys(have)) if (k !== 'src' && !REGION_FIELDS.includes(k)) out.push(`${file}: region "${id}" carries "${k}", which the overlay does not read`);
+  }
+  return out;
+}
+
+/**
+ * Cross-checks one region-text locale overlay (`data/locales/<lang>/regions.json`, `@lions/data`'s `RegionTextLocaleOverlay`) against world.json:
+ * every id must be a region, it may carry only `faction`, `doctrine` and `src`, each text a trimmed non-empty string within its cap (faction
+ * ${MAX_REGION_FACTION}, doctrine ${MAX_REGION_DOCTRINE}), and a translated text must carry the `sourceHash` of the English it was read from (lag when
+ * `opts.staged`, a failure otherwise). `applyRegionTextLocale` silently ignores an unknown id, so a typo would otherwise ship doing nothing.
+ */
+export function regionTextOverlayFailures(file, overlay, world, opts = {}) {
+  const out = [];
+  if (overlay === null || overlay === undefined) return out;
+  if (!isRecord(overlay)) return [`${file}: is not a JSON object`];
+  const lagOut = opts.staged === true && opts.lag ? opts.lag : out;
+  const regions = new Map(regionTextOf(world).map((r) => [r.id, r]));
+  const caps = { faction: MAX_REGION_FACTION, doctrine: MAX_REGION_DOCTRINE };
+  for (const [id, o] of Object.entries(overlay)) {
+    const r = regions.get(id);
+    if (r === undefined) {
+      out.push(`${file}: overlay names region "${id}", which is not in data/campaign/world.json`);
+      continue;
+    }
+    const at = `${file}: region "${id}"`;
+    if (!isRecord(o)) {
+      out.push(`${at} overlay is not an object`);
+      continue;
+    }
+    for (const [k, v] of Object.entries(o)) {
+      if (k === 'src') continue;
+      if (!REGION_FIELDS.includes(k)) out.push(`${at} overlay carries "${k}"; a region overlay may carry only faction, doctrine and src`);
+      else if (typeof v !== 'string' || v.trim() === '') out.push(`${at} overlay ${k} must be a non-empty string`);
+      else if (v !== v.trim()) out.push(`${at} overlay ${k} has leading or trailing space`);
+      else if (v.length > caps[k]) out.push(`${at} overlay ${k} is ${v.length} characters; a region ${k} is capped at ${caps[k]}`);
+    }
+    const srcAt = o.src;
+    if (srcAt !== undefined && !isRecord(srcAt)) {
+      out.push(`${at} overlay src is not an object`);
+      continue;
+    }
+    const src = srcAt ?? {};
+    for (const f of REGION_FIELDS) {
+      if (!isText(o[f])) continue;
+      const want = sourceHash(r[f]);
+      if (src[f] === undefined) lagOut.push(`${at} overlay translates ${f} but carries no src hash for it: copy src.${f} (${want}) from data/locales/en/regions.json`);
+      else if (typeof src[f] === 'string' && /^[0-9a-f]{8}$/.test(src[f]) && src[f] !== want) {
+        lagOut.push(`${at} overlay ${f} is stale: it was translated from English ${src[f]}, and the English is now ${want}; re-translate it, then set src.${f} to ${want}`);
+      }
+    }
+    for (const [k, h] of Object.entries(src)) {
+      if (!REGION_FIELDS.includes(k)) out.push(`${at} overlay src carries "${k}"; it may carry only faction and doctrine`);
+      else if (typeof o[k] !== 'string') out.push(`${at} overlay src names ${k}, which this entry does not translate`);
+      else if (typeof h !== 'string' || !/^[0-9a-f]{8}$/.test(h)) out.push(`${at} overlay src.${k} is not 8 lowercase hex characters`);
+    }
+  }
+  return out;
+}
+
 // --- place names (GH-1406) ----------------------------------------------------
 // data/locales/<lang>/places.json: the world's name, each region's, each town's and each map's. The same machinery as the unit overlay: the
 // English template is GENERATED (`buildEnglishPlaces`, held to exact parity by `englishPlaceFailures`), and a translation carries `src`, the

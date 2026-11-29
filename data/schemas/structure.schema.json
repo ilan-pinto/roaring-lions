@@ -74,6 +74,12 @@
             "pattern": "^[a-z]+\\.[0-9]+$",
             "description": "Presentation only: the palette step (band.index) a mesh building's wall role draws exactly, instead of the lit step of the slice `color` starts. For a wall whose wanted tone is its band's lightest step, which no `color` key can draw."
           },
+          "garrison_floor_share": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 1,
+            "description": "Presentation only (GH-1704): how far up its roof deck the TOP occupied floor of a multi-floor mesh building stands, as a share of the deck's height (of the highest vertex when the mesh has no deck). Absent: (floors - 1) / floors. Only for a mesh that does not model its own interior floor (it is ignored where it does), and only where an even split would leave a garrison figure's head through the deck: the hall. The sim never reads it; the eye lift is `floors - 1` levels whatever is drawn."
+          },
           "wall_self_lit": {
             "type": "number",
             "minimum": 0,

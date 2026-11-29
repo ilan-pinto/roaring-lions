@@ -11,7 +11,7 @@
 import type { DurableObjectNamespaceLike, Env, RateLimiter } from '../d1';
 import { originAllowed } from '../origin';
 import { readCapped } from '../read-capped';
-import { signTicket, verifyTicket } from './ticket';
+import { isInst, mintInst, signTicket, verifyTicket } from './ticket';
 import { mintCode, isCode } from './code';
 import { botModelField, ADVISOR_SCOPES, SNAPSHOT_MAX_COMPRESSED_BYTES, fieldWorksRequest, matchupAllowed, matchupField, versusMapAllowed, winModeRequest, type AdvisorScope } from '@lions/net';
 import { seatMemberOf } from '../account/seat-member';
@@ -142,12 +142,14 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     const botModel = kind === 'bot' && member === null && declared.model !== null ? declared.model : null;
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       const c = mintCode();
+      // GH-1797: the room's instance id, independent of the code; the room keeps it and every ticket for it carries it.
+      const inst = mintInst();
       const res = await rooms.get(rooms.idFromName(c)).fetch(new Request('https://room/create', {
-        method: 'POST', body: JSON.stringify({ code: c, matchId: c, map, build, mode, player, callsign, matchup, kind, pace, kit, tiers, ...picks, specials, member, ...(botModel === null ? {} : { botModel }), ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }), ...(fieldWorks.on === true ? { fieldWorks: true } : {}) }),
+        method: 'POST', body: JSON.stringify({ code: c, matchId: c, inst, map, build, mode, player, callsign, matchup, kind, pace, kit, tiers, ...picks, specials, member, ...(botModel === null ? {} : { botModel }), ...(winMode.mode === undefined ? {} : { winMode: winMode.mode }), ...(fieldWorks.on === true ? { fieldWorks: true } : {}) }),
       }));
       if (res.status === 409) continue;   // that code is taken
       if (!res.ok) return new Response('room', { status: 502 });
-      const ticket = await signTicket(secret, { matchId: c, seat: 0, player, exp: now + TICKET_MS });
+      const ticket = await signTicket(secret, { matchId: c, inst, seat: 0, player, exp: now + TICKET_MS });
       return Response.json({ code: c, seat: 0, ticket }, { status: 201, ...(seated?.setCookie ? { headers: { 'set-cookie': seated.setCookie } } : {}) });
     }
     return new Response('no free code', { status: 503 });
@@ -178,8 +180,9 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     // 412: the joiner named a build the room does not run; the room's answer names its own (see /join in match-room).
     if (res.status === 412) return new Response(await res.text(), { status: 412, headers: { 'content-type': 'application/json' } });
     if (res.status !== 200) return new Response('', { status: res.status });
-    const { seat } = (await res.json()) as { seat: 0 | 1 };
-    const ticket = await signTicket(secret, { matchId: code, seat, player, exp: now + TICKET_MS });
+    const { seat, inst } = (await res.json()) as { seat: 0 | 1; inst?: unknown };
+    // GH-1797: the room names its own instance; a room made before the field answers none and its tickets carry none.
+    const ticket = await signTicket(secret, { matchId: code, ...(isInst(inst) ? { inst } : {}), seat, player, exp: now + TICKET_MS });
     return Response.json({ code, seat, ticket }, seated?.setCookie ? { headers: { 'set-cookie': seated.setCookie } } : undefined);
   }
   // action === 'ws': the room answers the upgrade itself; the ticket rides in the first message.
@@ -206,7 +209,7 @@ async function advisorTicket(req: Request, env: Env, secret: string, code: strin
   const scope = body.scope as AdvisorScope;
   const seat = typeof body.ticket === 'string' ? await verifyTicket(secret, body.ticket, now) : null;
   if (seat === null || seat.role !== 'seat' || seat.matchId !== code) return new Response('bad ticket', { status: 403 });
-  const ticket = await signTicket(secret, { matchId: code, seat: seat.seat, player: 'advisor', exp: seat.exp, role: 'advisor', scope });
+  const ticket = await signTicket(secret, { matchId: code, ...(seat.inst === undefined ? {} : { inst: seat.inst }), seat: seat.seat, player: 'advisor', exp: seat.exp, role: 'advisor', scope });
   return Response.json({ ticket });
 }
 
@@ -232,7 +235,7 @@ async function watchTicket(req: Request, env: Env, secret: string, rooms: Durabl
   if (!res.ok) return new Response('room', { status: 502 });
   const { kinds } = (await res.json()) as { kinds?: unknown };
   if (!Array.isArray(kinds) || kinds.length !== 2 || !kinds.every((k) => k === 'bot')) return new Response('not a bot match', { status: 403 });
-  const ticket = await signTicket(secret, { matchId: code, seat: 0, player: 'watch', exp: seat.exp, role: 'watch' });
+  const ticket = await signTicket(secret, { matchId: code, ...(seat.inst === undefined ? {} : { inst: seat.inst }), seat: 0, player: 'watch', exp: seat.exp, role: 'watch' });
   return Response.json({ ticket });
 }
 

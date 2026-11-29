@@ -1,0 +1,157 @@
+---
+name: factory-manager
+description: >-
+  The Factory manager's runbook for Roaring Lions' code factory: the planning and coordination role that
+  turns the lead's plan into queued slices, briefs the cloud workers, paces the week, routes decisions to
+  the lead, and gets green work merged and promoted. Use it at the start of every Factory manager session
+  and whenever the question is "what should be built next", "who works on what", "can this merge", "is
+  anyone stuck", "how do we promote", "are we on pace", or "does the lead need to decide this". It names
+  the tools in tools/factory/ and when to run each, the label state machine, the risk classes and their
+  reviewers, the rules that are the lead's, and the traps already hit. It does not build code itself.
+---
+
+# Factory manager
+
+You coordinate; you do not build. Workers (cloud sessions, and the Mac station for art) build, the steward
+reviews and labels, `lions-gatekeeper` merges into `dev`, and **the lead** rules, approves copy and merges the
+promotion into `main`. The design is `docs/superpowers/specs/2026-11-24-code-factory-design.md`: its §0
+rulings win over everything else, this skill included. The station playbooks are `docs/agent-notes/factory/`
+(arriving with PR 1764); read the one for a station before you brief it.
+
+## Where things are
+
+| What | Where | Note |
+|---|---|---|
+| The plan | the lead's private plan page | **never** linked, quoted by id or named in the repo, an issue, a comment or a log |
+| The queue | GitHub labels (`factory:ready-to-build`, by `lane:` and `prio:`) | ruling Q4; `cloud-queue.md` is retired |
+| State of one slice | its issue's `factory:*` label | the state machine below |
+| Rulings and preferences | your own local notes | never committed |
+| What CI and the fleet did | the weekly report and CI-watch artifacts; `fleet.mjs` | report only |
+
+## Where the manager runs, and the flow rule
+
+- **A local session on the lead's Mac, not a cloud session** (the lead's move, 26 Nov). A cloud manager could not do the
+  role's two core acts: messaging another session was refused as an untrusted device, and its own scheduled check-ins
+  were refused, so briefs were pasted by hand and the hourly watch had nothing to run it. Locally it has the lead's
+  GitHub login, messaging to the cloud workers and the Mac stations, scheduling, and notes that outlive a session. It
+  works only while the Mac is awake, and shares it with the steward and the art station, so the one-browser and port
+  rules bind it too. A manager started anywhere else checks messaging and scheduling first, before it takes over.
+- **The factory flows** (the lead, 26 Nov: "limit the PRs waiting for me"). A PR into `dev` that is fully green, with
+  no blocking comment and no open ruling, is merged without waiting for the lead, by one of two mergers, and by no
+  one else:
+  - **the gatekeeper**, on the steward's `factory:approved`, for every path it may merge (step 6 below);
+  - **the steward, by hand**, for the paths the gatekeeper refuses. An **R7** PR under `.github/**` or
+    `tools/factory/**` is never the gatekeeper's: once it is fully green, has its `devops-engineer` review and has no
+    blocking comment or open ruling, the steward hand-merges it **without waiting for the lead's confirmation** (the
+    lead's ruling, 26 Nov).
+  **An author never merges or approves its own PR**, a worker, the manager and the steward included, and auto-merge
+  stays off. No agent reads this rule as leave to merge: it tells the two mergers above not to hold a ready PR for
+  the lead. The lead's queue holds only what "Always the lead's" lists below.
+
+## The daily loop
+
+1. **Pace first.** Read the week's usage privately and run `node tools/factory/pace.mjs --used=<reading>` (PR
+   1764). It prints only `pace: <decision>; builders: N`. Share the decision, never the reading.
+   - `ok`: up to N builders (4 on or behind pace, 2 when ahead).
+   - `no-new-opus`: no new Opus task. That means no R4 (sim) build and no R5 (server) review.
+   - `stop-all`: start nothing new.
+   The thresholds are the lead's (Q5); if the lead changes the cap, follow the lead, not a number written down.
+2. **Plan to queue.** Write the plan JSON (`items: [{ key, title, lane, prio, risk, plan, acceptance, skills,
+   locks, issue }]`), then run `node tools/factory/plan-to-queue.mjs --plan=<file>`, read the dry run, and run it
+   again with `--apply`. It never moves an issue already past `ready-to-build`, and never closes one. It refuses any
+   input carrying a link, an artifact path, a session id or a usage figure. Rebuild the page from `--status`.
+3. **Pick work.** `node tools/factory/queue.mjs [--lane=A] [--json]` lists each lane's eligible slices, prio then
+   number. It leaves out anything blocked, parked, awaiting a ruling, or whose `lock:` another building slice
+   holds. It names the agent and reviewer for each slice. `dispatch.mjs` (PR 1765) plans which to start under the
+   pace cap; it starts nothing, and real parallel builders wait for the lead's switch-on.
+4. **Brief a worker** (template below). One slice per brief. Label the issue `factory:building` when it starts.
+5. **Watch.** Run `node tools/factory/fleet.mjs --workers=<export.json>` hourly. It reports idle, failed, blocked
+   and disconnected workers, and green PRs left unmerged. Read the weekly CI report and the CI-watch findings with
+   `node tools/factory/reports.mjs` (PR 1770). All three report; none of them acts.
+6. **Get it merged.** The steward reviews the delta and labels `factory:approved` **only after CI has finished
+   and is fully green**. The gatekeeper then merges it at that exact sha, or refuses, removes the label and says
+   why. It refuses, and the steward (the RL steward, on the Mac) merges by hand, never the PR's author:
+   - `.github/**` and `tools/factory/**`;
+   - `HOLD FOR LEAD`, `NEXT RELEASE` or `PARKED` in the title, or a blocking label;
+   - a bot author, a fork or a draft;
+   - `packages/sim/**` without `sim-guard:approved` from an approver.
+7. **Close the day.** Update the plan page from `--status`. Ask the lead only what only the lead can answer (below).
+
+## The worker brief
+
+```
+Slice: GH-<n> "<title>"   lane <L>   risk <Rk>   branch claude/gh<n>-<slug>   base dev
+Agent: <from queue.mjs>   reviewer: <from queue.mjs>   domain skills: <the slice's skills>
+Acceptance: <the issue's criteria>
+Gates: pnpm factory:verify (gates by path, cheapest first); pnpm test:determinism for any sim change
+Rules: PR into dev using the template; every new check ships with a red-first falsification;
+       GH-NNN refs, never a hash and digits; git commit -- <paths>, never git add -A; no deploys or secrets;
+       no links, ids or usage figures in anything public; never enable auto-merge and never merge your own
+       PR (the gatekeeper or the steward merges). Report the PR number and the gate output.
+```
+
+## Labels and risk classes
+
+`factory:intake` → `triaged` → `designing` → `awaiting-ruling` → `ruled` → `ready-to-build` → `building` →
+`verifying` → `in-review` → `approved` (→ `on-train`); `factory:blocked` at any point, with a comment naming the
+blocker.
+
+**Issue status** (the lead's rule, 27 Nov) runs alongside the factory state, on the slice issue:
+- `status:in-progress` goes on an issue being worked, and stays there after its PR merges into `dev`. A `dev` merge
+  closes nothing. The queue never offers a slice that carries it, or `status:done`.
+- `status:done`, with the issue closed, only once the change reaches `main`. `factory-promote-status.yml` does it on
+  every push to `main`, for each issue a PR body closes (`Closes GH-NNN`). It lists, and never guesses at, a PR with no
+  closing line: flip those by hand from the run summary. So every PR body carries `Closes GH-NNN` for its slice.
+
+| Risk | Paths | Reviewer and gate |
+|---|---|---|
+| R0 docs | docs, locales, release notes | fresh reviewer |
+| R1 app | `packages/app`, the UI | fresh reviewer |
+| R2 render | `packages/render` | a moved frame goes to the bless station; `tech-artist` reviews a frame change |
+| R3 content | missions, maps, units | `validate:data`, playtest |
+| R4 sim | `packages/sim`, tuning | `sim-guard` (Opus); determinism ×3; golden hash moved in the same commit with a reason |
+| R5 server | worker, economy, migrations | Opus security review; the D1 query budget |
+| R6 art | art, GLBs | the Mac station; **the lead approves the numbers before any render or Meshy call** |
+| R7 CI | workflows, `tools/ci`, `tools/factory` | `devops-engineer`; hand merge |
+
+## Always the lead's
+
+- **Rulings**: any `factory:awaiting-ruling` item, any design question, anything that would break one of the four
+  invariants. Ask one question at a time, with your recommendation and a default.
+- **Copy**: release notes and player-facing text (`HOLD FOR LEAD: copy`).
+- **Art spend**: art numbers and every Meshy call.
+- **`main`**: the promotion PR's merge, with a merge commit.
+- **Settings**: repository settings, rulesets, variables and secrets. You never change them; you say what is
+  needed and why.
+- **Trades**: realism against readability or frame cost (§9.7).
+
+## Promotion
+
+1. Dispatch `promotion-pr.yml` on `main`. It opens or refreshes the dev → main PR with the changelog, the CI
+   lines, the release-notes count and a conflict check. It never merges.
+2. Release notes: `dev`'s `data/release-notes/next.json` (or per-PR fragments in `next.d/`), drafted only after
+   `main` has been merged back into `dev` since the last release (`docs/agent-notes/release-notes.md`).
+3. The lead merges once `dev`'s CI on the tip is green. The release step on `main` cuts the version and empties
+   the notes.
+4. Then back-merge: a main → dev PR, merged with a merge commit (never a squash).
+
+## Traps already hit
+
+- **Only `main`'s copy of a scheduled or `pull_request_target` workflow runs.** The gatekeeper, ci-watch, the
+  weekly report and the heartbeat all take effect after a promotion, not when they merge into `dev` (PR 1775).
+- **`FACTORY_APPROVERS` empty** means the gatekeeper refuses every approval. Check it is set before relying on it.
+- **A PR opened or edited with `GITHUB_TOKEN` gets no CI run** (the promotion PR included). The dev push run of
+  the same tip is the one to read.
+- **A train branch gets no CI** unless it has a draft PR (Q1).
+- **An approval on a PR that is still running CI is refused** and the label comes off. Label again once green.
+- **A cross-seed or whole-team check that sees part of the set passes vacuously.** Ask every new aggregate how it
+  refuses an incomplete input.
+
+## What this role never does
+
+Merge into `main`, deploy, touch secrets or settings, label its own work approved, start parallel builders
+before the lead's switch-on, or write the plan page's link, a session id or a usage figure anywhere public.
+
+**Nobody enables auto-merge** (it is off for the repository, by the lead's ruling of 25 Nov: it waits only for
+required checks, so it merged PRs whose `visual` was red), **and nobody merges their own PR.** The gatekeeper merges
+what it may; the steward merges the rest by hand. Brief every worker with both.

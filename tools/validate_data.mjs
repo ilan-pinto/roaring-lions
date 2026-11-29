@@ -87,11 +87,19 @@ import {
 import {
   commanderRankFailures,
   narrativeTextFailures,
+  challengeOverlayFailures,
   englishCatalogueFailures,
   englishUnitFailures,
+  englishChallengeFailures,
+  englishCommanderFailures,
   englishPlaceFailures,
+  commanderOverlayFailures,
+  englishRegionTextFailures,
+  regionTextOverlayFailures,
+  englishStructureFailures,
   overlayFailures,
   placeOverlayFailures,
+  structureOverlayFailures,
   unitOverlayFailures,
   removeTriggerFailures,
   triggerLabelFailures,
@@ -1239,6 +1247,101 @@ const garrisonableSymbols = new Set(
   }
   if (!existsSync(join(ROOT, 'data/locales/en/units.json'))) {
     failures.push(...englishUnitFailures('data/locales/en/units.json', null, []));
+  }
+}
+
+// --- structure-name locale overlays (GH-1406) --------------------------------
+// data/locales/<lang>/structures.json: one `name` per structure type id, every id a real type, every name a trimmed string of at most 48
+// characters, every translated name carrying the hash of the English it was translated from (`structureOverlayFailures`; a stale or missing
+// hash is LAG for a staged language and a failure for a shipped one). `en` is the GENERATED template, held to exact parity. A language with
+// no structures.json simply plays its structure names in English.
+{
+  const typesById = new Map(Object.values(structureCatalogue?.types ?? {}).filter((st) => typeof st?.id === 'string').map((st) => [st.id, st]));
+  for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+    if (!file.endsWith('structures.json')) continue;
+    const overlay = loadJson(file);
+    if (!overlay) continue;
+    const lang = basename(dirname(file));
+    failures.push(...structureOverlayFailures(rel(file), overlay, typesById, stagingOf(lang)));
+    if (lang === 'en') failures.push(...englishStructureFailures(rel(file), overlay, [...typesById.values()]));
+    checked += 1;
+  }
+  if (!existsSync(join(ROOT, 'data/locales/en/structures.json'))) {
+    failures.push(...englishStructureFailures('data/locales/en/structures.json', null, []));
+  }
+}
+
+// --- challenge and amendment text locale overlays (GH-1406) -------------------
+// data/locales/<lang>/challenges.json: the label and blurb of each amendment (the library's and every mission's own) and of each mission's named
+// challenge. Every id a real one, every text a trimmed string within its schema cap (32 and 160), every translated text carrying the hash of the
+// English it was translated from (`challengeOverlayFailures`; a stale or missing hash is LAG for a staged language and a failure for a shipped
+// one). `en` is the GENERATED template, held to exact parity. A language with no challenges.json plays its challenge text in English.
+{
+  const library = loadJson(join(ROOT, 'data/challenges/amendments.json'));
+  const challengeMissions = jsonFilesIn(join(ROOT, 'data/challenges'))
+    .filter((f) => !f.endsWith('amendments.json'))
+    .sort()
+    .map((f) => loadJson(f))
+    .filter((m) => m !== null && m !== undefined);
+  if (library) {
+    for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+      if (!file.endsWith('challenges.json')) continue;
+      const overlay = loadJson(file);
+      if (!overlay) continue;
+      const lang = basename(dirname(file));
+      failures.push(...challengeOverlayFailures(rel(file), overlay, library, challengeMissions, stagingOf(lang)));
+      if (lang === 'en') failures.push(...englishChallengeFailures(rel(file), overlay, library, challengeMissions));
+      checked += 1;
+    }
+    if (!existsSync(join(ROOT, 'data/locales/en/challenges.json'))) {
+      failures.push(...englishChallengeFailures('data/locales/en/challenges.json', null, library, []));
+    }
+  }
+}
+
+// --- commander text locale overlays (GH-1406) --------------------------------
+// data/locales/<lang>/commander.json: each rank's title and promotion line (by star count) and each villain's three card lines (by region id),
+// from data/campaign/commander.json. Every key a real one, every text a trimmed string within its cap (a rank 32, a line 240), every translated text
+// carrying the hash of the English it was translated from (`commanderOverlayFailures`; a stale or missing hash is LAG for a staged language and a
+// failure for a shipped one). `en` is the GENERATED template, held to exact parity. A language with no commander.json plays the text in English.
+{
+  const commanderJson = loadJson(join(ROOT, 'data/campaign/commander.json'));
+  if (commanderJson) {
+    for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+      if (!file.endsWith('commander.json')) continue;
+      const overlay = loadJson(file);
+      if (!overlay) continue;
+      const lang = basename(dirname(file));
+      failures.push(...commanderOverlayFailures(rel(file), overlay, commanderJson, stagingOf(lang)));
+      if (lang === 'en') failures.push(...englishCommanderFailures(rel(file), overlay, commanderJson));
+      checked += 1;
+    }
+    if (!existsSync(join(ROOT, 'data/locales/en/commander.json'))) {
+      failures.push(...englishCommanderFailures('data/locales/en/commander.json', null, commanderJson));
+    }
+  }
+}
+
+// --- region faction and doctrine locale overlays (GH-1406) --------------------
+// data/locales/<lang>/regions.json: each campaign region's faction and doctrine (data/campaign/world.json), the card's one line. Every id a real
+// region, every text a trimmed string within its cap (32 and 80), every translated text carrying the hash of the English it was translated from
+// (`regionTextOverlayFailures`; a stale or missing hash is LAG for a staged language and a failure for a shipped one). `en` is the GENERATED
+// template, held to exact parity. A language with no regions.json plays the card's line in English.
+{
+  const campaignWorld = loadJson(join(ROOT, 'data/campaign/world.json'));
+  if (campaignWorld) {
+    for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+      if (!file.endsWith('regions.json')) continue;
+      const overlay = loadJson(file);
+      if (!overlay) continue;
+      const lang = basename(dirname(file));
+      failures.push(...regionTextOverlayFailures(rel(file), overlay, campaignWorld, stagingOf(lang)));
+      if (lang === 'en') failures.push(...englishRegionTextFailures(rel(file), overlay, campaignWorld));
+      checked += 1;
+    }
+    if (!existsSync(join(ROOT, 'data/locales/en/regions.json'))) {
+      failures.push(...englishRegionTextFailures('data/locales/en/regions.json', null, campaignWorld));
+    }
   }
 }
 

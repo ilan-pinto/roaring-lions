@@ -505,7 +505,7 @@ describe('what a click does', () => {
     expect(r.rt.sent).toEqual([]);
     expect(r.notes).toHaveLength(1);
     expect(r.notes[0]).toMatchObject({ tone: 'mute' });
-    expect(r.notes[0].html).toContain('insufficient logistics');
+    expect(r.notes[0].html).toContain('the order was not accepted');
     expect(bought).toEqual([]);
     expect(denied).toBe(1);
   });
@@ -555,11 +555,30 @@ describe('what a click does', () => {
     expect(r.notes[0].html).not.toContain('requires');
   });
 
+  // Error-states K-10: the refusal used to say "insufficient logistics" for
+  // every refusal, a purse with plenty in it included. A short purse now names
+  // both numbers; any other refusal does not blame logistics.
+  it('names the price and the purse when logistics is what refused the build', () => {
+    const r = rig([dockUnit()], fakeRuntime({ buildOk: false, logistics: 150 }));
+    r.tile('inf_squad').click();
+    expect(r.rt.sent).toEqual([]);
+    expect(r.notes).toHaveLength(1);
+    expect(r.notes[0].tone).toBe('mute');
+    expect(r.notes[0].html).toContain('it costs 292 logistics and you have 150');
+  });
+
+  it('does not blame logistics for a refusal the purse could cover', () => {
+    const r = rig([dockUnit()], fakeRuntime({ buildOk: false, logistics: 292 }));
+    r.tile('inf_squad').click();
+    expect(r.notes[0].html).not.toContain('logistics');
+    expect(r.notes[0].html).toContain('the order was not accepted');
+  });
+
   it('explains a refused build rather than doing nothing', () => {
     const r = rig([dockUnit()], fakeRuntime({ buildOk: false }));
     r.tile('inf_squad').click();
     expect(r.notes[0].tone).toBe('mute');
-    expect(r.notes[0].html).toContain('insufficient logistics');
+    expect(r.notes[0].html).toContain('the order was not accepted');
   });
 
   // Shell upgrade Phase 3, Task 10. A dock note is `hud.note` HTML, and a
@@ -1222,7 +1241,7 @@ describe('population in the dock', () => {
       const r = rig([dockUnit()], fakeRuntime({ buildOk: false }), undefined, { onDeny });
       r.tile('inf_squad').click();
       expect(onDeny).toHaveBeenCalledTimes(1);
-      expect(r.notes[0].html).toContain('insufficient logistics');
+      expect(r.notes[0].html).toContain('the order was not accepted');
     });
 
     it('never plays for an accepted build', () => {

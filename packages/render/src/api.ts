@@ -608,6 +608,13 @@ export interface RendererOptions {
    */
   buildingFit?: BuildingFit;
   /**
+   * GH-1704: a structure type's authored `garrison_floor_share` (`data/structures.json`), keyed by type id: where the garrison roof cut
+   * stands the top floor of a multi-floor mesh that models none, as a share of its roof deck. Absent, or a type absent from it:
+   * `(floors - 1) / floors`. Presentation only. The app builds it from the data (`garrisonFloorSharesOf`), because `@lions/render` does not
+   * import `@lions/data` and `@lions/sim` does not carry the field.
+   */
+  garrisonFloorShares?: Readonly<Record<string, number>>;
+  /**
    * Each unit type's bought kit tiers by track (`armour`, `sensors`,
    * `firepower`), keyed by type id -- GH-238, kitted vehicles. A mesh
    * vehicle's template keeps the `kit_*` parts its tiers own and merges them
@@ -886,6 +893,13 @@ export interface Renderer {
   captureGroundAlbedoAsync?(sizePx: number): Promise<ImageData | null>;
   /** GH-943 P1 (T8): resolves when no ground photograph is in flight (the visual gate awaits it before redrawing the minimap). */
   groundPhotoSettled?(): Promise<void>;
+  /**
+   * GH-1780: drops the memoised ground photograph, so the NEXT `captureGroundAlbedo` photographs the scene as it stands now. The
+   * visual gate's HUD settle calls it at the frozen tick, before the minimap's last redraw: the memo is otherwise whichever
+   * photograph an earlier invalidation (a late ground texture, a rebuild) happened to retake, and two captures of one commit kept
+   * two different ones. Nothing in the game calls it.
+   */
+  retakeGroundPhoto?(): void;
 
   /**
    * The world as the player sees it, for a feedback note's picture (GH-464):

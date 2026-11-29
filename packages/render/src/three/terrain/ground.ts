@@ -259,7 +259,7 @@ export function spliceGround(
   return spliceTiledMesh(prev, dirty, groundTileEmitter(input, tones, background, surface));
 }
 
-const GROUND_ATTRIBUTES = ['normals', 'wallAlbedo', 'groundUv'] as const;
+export const GROUND_ATTRIBUTES = ['normals', 'wallAlbedo', 'groundUv'] as const;
 
 /**
  * One ground tile: its top (a flat terrace quad, or a smooth patch) and the
@@ -267,7 +267,7 @@ const GROUND_ATTRIBUTES = ['normals', 'wallAlbedo', 'groundUv'] as const;
  * ran per tile, unchanged, lifted into an emitter so the same code serves the
  * full build and a splice.
  */
-function groundTileEmitter(
+export function groundTileEmitter(
   input: TerrainInput,
   tones: TerrainTones,
   background: string,

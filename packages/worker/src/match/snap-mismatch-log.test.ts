@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { openTestD1 } from '../test-d1';
 import { SNAP_MISMATCH_BUDGET, SNAP_MISMATCH_PER_ROOM, purgeSnapMismatches, writeSnapMismatch, type SnapMismatchRecord } from './snap-mismatch-log';
-import worker from '../index';
+import { runCronPass } from '../cron';
 import type { Env } from '../d1';
 
 const NOW = 1_790_000_000_000;
@@ -63,7 +63,7 @@ describe('purgeSnapMismatches', () => {
     await writeSnapMismatch(db, rec({ code: 'OLDOLD', createdAt: Date.now() - RETENTION - DAY }));
     await writeSnapMismatch(db, rec({ code: 'FRESHH', createdAt: Date.now() - DAY }));
     const env = { DB: db, ASSETS: { fetch: async () => new Response('') } } as unknown as Env;
-    await worker.scheduled(null, env);
+    await runCronPass(env, Date.now(), 'main');
     expect(codes(db)).toEqual(['FRESHH']);
   });
 });

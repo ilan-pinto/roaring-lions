@@ -1975,7 +1975,21 @@ The ledger gets the smallest margin because it does not move run to run.
 | | mission | 154 | 1,015 | 2,511 | | | | |
 | `darwin-arm64-metal` (local only) | menu | 68 | 266 | 1,743 | +30% (measured <= +16.4%) | +2% | 50 | 0 |
 | | board | 26 | 159 | 662 | | | | |
-| | mission | 153 | 1,015 | 2,880 | | | | |
+| | mission, map up to 48x48 | 153 | 1,015 | 2,880 | | | | |
+| | mission, map above 48x48, up to 128x128 | 512 | 1,015 | 2,880 | | | | |
+
+**The darwin mission JS ceiling is split by map size** (GH-1818, the lead's
+ruling of 26 Nov 2026 on GH-1816). GH-1816 measured mission JS growing about
+6.05 KiB a tile from map-sized arrays (Metal: 48x48 129.7-132.5, 80x80
+153.8-157.2, 96x96 170.7-174.0 MiB), so one 153 MiB ceiling failed every large
+versus map. The class is the map's tile count (width x height, from the walk's
+`sim` reading, never a map id). 48x48 and below keep 153. Above that, up to
+128x128, the ceiling is 512 MiB: the lead's number, not a measured x1.25, set
+for 128x128 maps the measured line puts at ~214 MiB (extrapolated). It is a
+crash guard there, not a regression alarm: a 96x96 map would have to grow
+~340 MiB to fail it. A map above 128x128 has no class and fails; a mission
+whose size was not read is held to 153. Linux is one ceiling: CI walks no
+large map.
 
 The JS column is measured with inline source maps stripped (below; CI n=3,
 Metal n=3); GPU, process and bitmaps were re-derived at the three savings

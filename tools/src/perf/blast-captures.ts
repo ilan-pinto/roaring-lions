@@ -6,6 +6,7 @@
  *
  *   pnpm blast:capture -- --label=before
  *   pnpm blast:capture -- --label=after --only=mbt_lavi
+ *   pnpm blast:capture -- --label=before --only=mbt_lavi --toggles-only --pin   (GH-1785: stage at an absolute tick)
  *
  * R-L is why this file exists at all: the golden visual gate is structurally
  * blind to this package. `VEHICLE_SCENARIO` parks the sandbox force at tick
@@ -78,6 +79,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  HERO_PIN_TICK,
+  conditionsLine,
+  parseCaptureConditions,
+  pinLine,
+  pinTickScript,
+  videoSeed,
+  type CaptureConditions,
+  type PinResult,
+} from './hero-capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
 import { claimPort } from '../ui-review/port';
@@ -127,6 +138,10 @@ export function sampleLadder(windowMs: number, everyMs: number): number[] {
 /** The ten-second ladder every subject is photographed on. 51 rungs. */
 export const SAMPLE_MS: readonly number[] = sampleLadder(SAMPLE_WINDOW_MS, SAMPLE_EVERY_MS);
 
+/** `mbt_lavi`'s ladder: `SAMPLE_MS` with one more rung, 100 ms, where its `bloom` toggle is read (GH-1785). Every other
+ *  rung, and so every other layer's toggle rung, is today's. */
+export const LAVI_LADDER_MS: readonly number[] = [0, 100, ...SAMPLE_MS.slice(1)];
+
 /**
  * `collapse` (polish VR-22) levels a BUILDING through `Sim.debugDestroyStructure`
  * and starts its ladder on the tick that drains the `structureDestroyed`
@@ -136,7 +151,7 @@ export const SAMPLE_MS: readonly number[] = sampleLadder(SAMPLE_WINDOW_MS, SAMPL
  * weapon: a spotter that could fire would put its own muzzle lights in the pool
  * the collapse is being measured in.
  */
-export type BlastMode = 'kill' | 'impact' | 'collapse' | 'strike' | 'fire' | 'aps' | 'smoke' | 'charge' | 'kamikaze';
+export type BlastMode = 'kill' | 'impact' | 'collapse' | 'strike' | 'fire' | 'aps' | 'smoke' | 'charge' | 'kamikaze' | 'volley';
 
 /*
  * GH-85 adds four modes, one per effect trigger the renderer now dispatches
@@ -332,6 +347,52 @@ export interface BlastSubject {
    *  it, so the trigger is refused and the run fails (`lavi_fire`, Task 7
    *  fix round 1). */
   readonly targetSurvives?: boolean;
+  // ---- The hero-moment fields (`HERO_SUBJECTS`, docs/art/hero-moments.md "Capture requests"). No subject in
+  // ---- `BLAST_SUBJECTS` carries any of them, so the default run reads none of them.
+  /** The capture request this subject answers (`C1`..`C4`), for the manifest. */
+  readonly hero?: string;
+  /** `impact` only: centre the camera on the tile the round actually lands on (the shell's own target, read off
+   *  the renderer), not the bait's tile. A 0.45-accuracy howitzer does not land where it was aimed. */
+  readonly followImpact?: boolean;
+  /** Before this subject is spawned, take every living unit (either side) within this many tiles of its tile off
+   *  the field (`removeFromPlay`, no wreck), so nothing the sandbox placed fires into, or stands in, the frame --
+   *  and every side-1 unit ANYWHERE on the map, because identification is per side and an anti-armour gun ranks a
+   *  disarmed hull as far off (`ANTI_ARMOR_SOFT_RANK_SQ`, sim.ts): any armed hostile the side has identified then
+   *  takes the 120's attention. Measured: on the sandbox the C3 shooter fired its gun ONCE in 1200 ticks; headless,
+   *  on an empty map, the same duel killed from the rear at tick 149 and from the front at tick 282. */
+  readonly clearTiles?: number;
+  /** `volley` only: which side of the target the shooter stands, `standoffTiles` off. A spawned body faces east
+   *  (facing 0), so `west` puts the shooter on its REAR arc and `east` on its FRONT. Default `west`. */
+  readonly shooterFrom?: 'west' | 'east';
+  /** `volley` only: what rung zero is. `destroyed`: the tick the target's own `destroyed` event lands (a kill
+   *  delivered by fire, not by `debugKill`). `landed`: the frame the shooter's first round comes down. `killed`:
+   *  `destroyed`, then that tick's own frame is presented -- the frame the KILLING round comes down. For C1: a ragdoll is offered only when
+   *  a unit dies (`ThreeRenderer`'s mesh-death fork), never for one man of a squad, so "a body goes down" is the
+   *  whole rifle section's `destroyed`, and rung zero is the round that does it. */
+  readonly until?: 'destroyed' | 'landed' | 'killed';
+  /** `volley` only: how many shooters of `shooterId`, stacked north-south one tile apart and centred on the
+   *  subject's row (`volleyShooterTiles`). Absent means one. */
+  readonly shooters?: number;
+  /** `volley` with `until: 'destroyed'`: the arc the KILLING penetration must have struck (the sim's own
+   *  `impact` event). Anything else refuses the subject rather than photographing the wrong kill. */
+  readonly wantArc?: 'front' | 'side' | 'rear';
+  /** A side-0 eye on the target, DISARMED, parked at this offset (tiles) from the subject's tile. The renderer draws
+   *  a hostile only while its side sees it now, and a shooter at the edge of its own sight can fire on a target it
+   *  identified earlier while the target itself is not drawn. Measured on C1's 155: the `spg_long_range` (sight 7,
+   *  optics 0.9) at 6.5 tiles fired on the rifle section, which was alive, on its tile and holding a mesh at the
+   *  landing, and drew in no frame. `recon_zikit` sees 14 tiles; parked 11 off it is out of a zoom-2.5 frame. */
+  readonly spotter?: { readonly typeId: string; readonly at: readonly [number, number] };
+}
+
+/** A `volley` subject's shooter tiles: `shooters` (default 1) of them, `standoffTiles` off the subject on the side
+ *  `shooterFrom` names (default west), stacked one tile apart north-south and centred on its row. Computed here,
+ *  outside the page, and handed in, so the headless kill test stages exactly what the capture stages. */
+export function volleyShooterTiles(
+  s: Pick<BlastSubject, 'x' | 'y' | 'standoffTiles' | 'shooterFrom' | 'shooters'>
+): [number, number][] {
+  const n = s.shooters ?? 1;
+  const x = s.x + (s.standoffTiles ?? 6) * (s.shooterFrom === 'east' ? 1 : -1);
+  return Array.from({ length: n }, (_, k): [number, number] => [x, s.y + k - (n - 1) / 2]);
 }
 
 /** Where a subject's camera is centred: `cameraAt`, else the blast tile. */
@@ -396,10 +457,18 @@ export const BLOOM_COOLED_CEILING: LayerCeiling = {
 export const BLAST_SUBJECTS: readonly BlastSubject[] = [
   {
     id: 'mbt_lavi',
+    typeId: 'mbt_lavi',
     mode: 'kill',
     x: 6,
     y: 3,
-    why: 'the roster\'s largest vehicle -- the biggest silhouette a blast has to cover',
+    ladderMs: LAVI_LADDER_MS,
+    toggleAtMs: { bloom: 100 },
+    why:
+      "the roster's largest vehicle -- the biggest silhouette a blast has to cover. Its `bloom` is read at 100 ms, not " +
+      "the layer's 200, because the Lavi's bloom core ends before 200 ms, as measured (GH-1785): three runs pinned to one " +
+      'sim tick (`--pin`, M5 Pro Metal, 26 Nov) read 1138, 1360 and 1076 px at the 200 ms rung (FX age about 135 ms), under ' +
+      'the 1770 floor every time, and 62235 px / 23.8798 at 100 ms (FX age 35.3 ms) on all three. Unpinned it flipped ' +
+      'between 1049 and 46083 px: two staged ticks, two scenes. The floor is unchanged',
   },
   {
     id: 'apc_eitan',
@@ -865,6 +934,203 @@ export const BLAST_SUBJECTS: readonly BlastSubject[] = [
   // with it; the `decals` and `blast-light` floors stand on the mesh subjects,
   // which already carried them (see `LAYER_FLOORS`).
 ];
+
+// ---------------------------------------------------------------------------
+// The hero-moment "before" subjects (docs/art/hero-moments.md, "Capture requests", C1, C3 and C4; C2 is
+// `aa-tracer-capture.ts --burst`). NONE is in `BLAST_SUBJECTS`: the default run never boots one, and they are
+// reached only by `--only=<id>` (or `--only=hero`, every one of them). None votes on a layer (`toggles: false`):
+// they are pictures for the lead's "wow / not yet / no", not witnesses, and no floor was derived from them.
+// Each is isolated on a page of its own and clears the ground around its tile first (`clearTiles`), so nothing
+// the sandbox placed stands in, or fires into, the frame.
+//
+//   pnpm blast:capture -- --label=before --only=hero --viewport=1440x900 --dpr=2 --crop=full --quality=high
+//
+// ---------------------------------------------------------------------------
+
+/** C4's rungs: +0.1, 0.26, 0.52, 1, 3 and 8 s after the 155 lands. */
+export const C4_LADDER_MS: readonly number[] = [100, 260, 520, 1000, 3000, 8000];
+/** C3's rungs: +0, 0.5, 1.5, 4 and 10 s after the kill. */
+export const C3_LADDER_MS: readonly number[] = [0, 500, 1500, 4000, 10000];
+/** C1's rungs: impact, +250 ms, +1 s and "rest". Rest is 5 s: a ragdoll takes over `HANDOFF_MS` (200) after the
+ *  death and freezes after at most `MAX_STEPS` (240) physics steps at 3 a tick, 4 s (`three/physics/`), so by
+ *  5 s every incident has frozen whatever it did. */
+export const C1_LADDER_MS: readonly number[] = [0, 250, 1000, 5000];
+
+const C4_MAPS = [
+  // levant-terrain, game-mapping.md: "Karst and terra rossa are right" (tel_marum, highland, Upper Galilee).
+  { key: 'limestone', map: 'tel_marum', x: 26, y: 29 },
+  // levant-terrain, game-mapping.md: "Stone field walls and basalt boulders fit" (jebel_matar, wetland; its theme
+  // always rains, so these frames carry rain). The impact is three tiles west of a basalt boulder pair at x 32-33.
+  { key: 'basalt', map: 'jebel_matar', x: 30, y: 40 },
+  // levant-terrain, game-mapping.md: "The biggest single mismatch. 'Sawda' means black, yet the map draws cream
+  // limestone and orange sand" (rujm_sawda, the Harrat al-Sham). The skill's basalt country by name, drawn as
+  // limestone today (gap G1): the before frame of that gap, between two boulder fields.
+  { key: 'harra', map: 'rujm_sawda', x: 26, y: 5 },
+] as const;
+
+export const HERO_SUBJECTS: readonly BlastSubject[] = [
+  ...C4_MAPS.flatMap((m) =>
+    [1, 2.5].map(
+      (z): BlastSubject => ({
+        id: `c4_155_${m.key}_z${z}`,
+        hero: 'C4',
+        typeId: 'spg_long_range',
+        mode: 'impact',
+        map: m.map,
+        x: m.x,
+        y: m.y,
+        standoffTiles: 6.5,
+        baitId: 'digger_crew',
+        followImpact: true,
+        clearTiles: 14,
+        ladderZoom: z,
+        isolate: true,
+        toggles: false,
+        ladderMs: C4_LADDER_MS,
+        why:
+          `C4: a \`howitzer_155\` round (\`spg_long_range\`, 6.5 tiles west, outside its 6-tile minimum and inside ` +
+          `its 7-tile sight) landing on open ground on \`${m.map}\` (${m.key}), the camera on the tile it really lands on`,
+      })
+    )
+  ),
+  ...(['rear', 'front'] as const).map(
+    (arc): BlastSubject => ({
+      id: `c3_brewup_${arc}`,
+      hero: 'C3',
+      typeId: 'mbt_lavi',
+      shooterId: 'mbt_lavi',
+      mode: 'volley',
+      until: 'destroyed',
+      wantArc: arc,
+      shooterFrom: arc === 'rear' ? 'west' : 'east',
+      // tel_marum's open hollow, not the parade band: a DISARMED hull is not worth a gun round while a known
+      // hostile structure is in reach (sim.ts, GH-976), and the parade band has houses 14 tiles south, so there the
+      // 120 went into the village and only the coax hit the hull (measured: 2 gun rounds and 75 coax in 1200 ticks).
+      // No `#` or `m` tile lies within 15 tiles of this one.
+      map: 'tel_marum',
+      x: 22,
+      y: 30,
+      standoffTiles: 3,
+      clearTiles: 14,
+      isolate: true,
+      handTick: true,
+      simClock: true,
+      toggles: false,
+      ladderMs: C3_LADDER_MS,
+      why:
+        `C3: a disarmed Lavi killed by another Lavi's \`gun_120\` from 3 tiles on its ${arc.toUpperCase()} arc -- the ` +
+        "kill is the sim's own `destroyed`, never `debugKill`, and the killing round's arc is checked against the " +
+        "sim's `impact` event (the sim's arcs are front, side and rear: \"rear deck\" is the rear arc). Advanced on the " +
+        'SIM clock, a tick and a 50 ms frame per 50 ms, as a running game does',
+    })
+  ),
+  // C1: the rifle section (`inf_squad`, 400 hp, 3 men) is the TARGET, disarmed, and the subject is the round that
+  // KILLS it (`until: 'killed'`): a ragdoll is offered only for a unit's death, and the first "before" set showed a
+  // section that took one 155 and one RPG and stood there wounded, so no body ever went down. The geometry is the
+  // one a headless sweep found that kills on every seed inside `TRIGGER_TICK_CAP` (blast-hero-subjects.test.ts):
+  // one 155 at 6.5 tiles (two rounds, 488-888 ticks over 12 seeds); one RPG-7 at 4 tiles killed on 1 seed of 5 --
+  // the section fell back hurt and the rockets stopped landing -- and three at 2 tiles killed on 12 of 12.
+  ...[1, 2.5].flatMap((z): BlastSubject[] => [
+    {
+      id: `c1_ragdoll_155_z${z}`,
+      hero: 'C1',
+      typeId: 'inf_squad',
+      shooterId: 'spg_long_range',
+      mode: 'volley',
+      until: 'killed',
+      // tel_marum's open hollow, as C3: off the parade band, whose y=4 put the map's dark edge in a zoom-1 frame.
+      map: 'tel_marum',
+      x: 22,
+      y: 30,
+      spotter: { typeId: 'recon_zikit', at: [0, 11] },
+      standoffTiles: 6.5,
+      clearTiles: 14,
+      flags: ['ragdoll'],
+      ladderZoom: z,
+      isolate: true,
+      handTick: true,
+      simClock: true,
+      toggles: false,
+      ladderMs: C1_LADDER_MS,
+      why:
+        'C1: `howitzer_155` rounds (`spg_long_range`, 6.5 tiles west) on a disarmed rifle section (`inf_squad`) under ' +
+        '`&ragdoll` (the sandbox showcase flag, which raises the ragdoll cap to 16; every preset ships 0); rung zero ' +
+        "is the frame the round that destroys the section comes down. Stepped on the SIM clock, as a running game " +
+        'does: a ragdoll takes over a death on the sim clock',
+    },
+    {
+      id: `c1_ragdoll_rpg_z${z}`,
+      hero: 'C1',
+      typeId: 'inf_squad',
+      shooterId: 'rpg_team',
+      shooters: 3,
+      mode: 'volley',
+      until: 'killed',
+      map: 'tel_marum',
+      x: 22,
+      y: 30,
+      spotter: { typeId: 'recon_zikit', at: [0, 11] },
+      standoffTiles: 2,
+      clearTiles: 14,
+      flags: ['ragdoll'],
+      ladderZoom: z,
+      isolate: true,
+      handTick: true,
+      simClock: true,
+      toggles: false,
+      ladderMs: C1_LADDER_MS,
+      why:
+        'C1: three RPG-7 teams (`rpg_team`, 2 tiles west, inside the 5-tile range) on a disarmed rifle section under ' +
+        '`&ragdoll`; rung zero is the frame the rocket that destroys the section comes down, stepped on the sim clock',
+    },
+  ]),
+];
+
+/** Every subject `--only` can name: today's set, then the hero-moment set. */
+export const ALL_SUBJECTS: readonly BlastSubject[] = [...BLAST_SUBJECTS, ...HERO_SUBJECTS];
+
+/**
+ * Whether a page group is staged at the absolute `HERO_PIN_TICK` (PR 1832's pin): every group holding a hero subject,
+ * and, under the opt-in `--pin`, every group. Without `--pin` a group of today's subjects is never pinned, so a default
+ * run takes exactly the path it always took. `--pin` exists for GH-1785: `mbt_lavi`'s bloom reading flipped between
+ * two scenes at the same FX age, and a pinned run is how to tell whether the staged tick was the cause.
+ */
+export function pinsGroup(subjects: readonly BlastSubject[], pinAll: boolean): boolean {
+  return pinAll || subjects.some((s) => s.hero !== undefined);
+}
+
+/** The unit types a pinned group fetches before the freeze (a body of each, 20 ticks, inside one `step(20)`): the
+ *  pinned subjects' own, their shooters', baits' and spotters'. Empty for a group that is not pinned. */
+export function warmTypesFor(subjects: readonly BlastSubject[], pinAll: boolean): string[] {
+  if (!pinsGroup(subjects, pinAll)) return [];
+  return [
+    ...new Set(
+      subjects
+        .filter((s) => pinAll || s.hero !== undefined)
+        .flatMap((s) => [s.typeId ?? s.id, s.shooterId, s.baitId, s.spotter?.typeId])
+    ),
+  ].filter((t): t is string => t !== undefined);
+}
+
+/** `--pin` read off the command line. It takes NO value: `--pin=1`, `--pin=true` or `--pin=false` is refused rather than
+ *  read as absent, because a bare `has('pin')` would run such a command UNPINNED and say nothing (PR 1834 review). */
+export function parsePinFlag(argv: readonly string[]): boolean {
+  const valued = argv.find((a) => a.startsWith('--pin='));
+  if (valued !== undefined) throw new Error(`${valued}: --pin takes no value; write --pin to pin, or leave it out`);
+  return argv.includes('--pin');
+}
+
+/** `--only=` resolved: absent is today's set; `hero` (alone or in a list) adds every hero-moment subject. */
+export function selectSubjects(only: string): BlastSubject[] {
+  const ids = only === '' ? [] : only.split(',').map((x) => x.trim()).filter((x) => x.length > 0);
+  if (ids.length === 0) return [...BLAST_SUBJECTS];
+  for (const id of ids) {
+    if (id !== 'hero' && !ALL_SUBJECTS.some((x) => x.id === id)) {
+      throw new Error(`--only=${id} names no subject (have: hero, ${ALL_SUBJECTS.map((x) => x.id).join(', ')})`);
+    }
+  }
+  return ALL_SUBJECTS.filter((x) => ids.includes(x.id) || (ids.includes('hero') && x.hero !== undefined));
+}
 
 /** One photograph, and every condition it was taken under. */
 export interface SheetCell {
@@ -1343,7 +1609,11 @@ export function readingAccepted(voted: boolean, clearsFloor: boolean): boolean {
  *  answered there, and a run on 2026-10-14 measured another session's tree
  *  and read zeros. */
 const PORT = 5181;
-const VIEWPORT = { width: 1400, height: 900 } as const;
+/** Today's photographing viewport. `--viewport=`, `--dpr=` and `--quality=` (`capture-conditions.ts`) override it
+ *  for a hero-moment capture; absent, every page is the one this harness has always booted. Set once, in `main`. */
+export const DEFAULT_VIEWPORT = { width: 1400, height: 900 } as const;
+let COND: CaptureConditions = { viewport: DEFAULT_VIEWPORT, dpr: 1, quality: null };
+let VIEWPORT: { readonly width: number; readonly height: number } = DEFAULT_VIEWPORT;
 /** The establishing still, then the ladder. The lead's figure for the ladder
  *  is 2.5, which is the top of `main.ts`'s own 0.35-2.5 camera clamp. */
 const ESTABLISH_ZOOM = 1.0;
@@ -1356,7 +1626,19 @@ const MIN_ZOOM = 0.35;
 /** The crop the ladder rungs are taken at, centred on the blast. Same shape
  *  and lift as `death-captures.ts`: a 1400x900 frame of one detonation is
  *  mostly empty desert. */
-const CLOSE_CROP = { width: 600, height: 400 } as const;
+export const DEFAULT_CLOSE_CROP = { width: 600, height: 400 } as const;
+let CLOSE_CROP: { readonly width: number; readonly height: number } = DEFAULT_CLOSE_CROP;
+/** `--crop=full` photographs each ladder rung as the whole viewport (the hero-moment frames are judged at 1:1 at
+ *  play zoom, not as a 600x400 close crop); `--crop=<w>x<h>` names another size. Absent is today's crop. */
+export function parseCrop(raw: string, viewport: { readonly width: number; readonly height: number }): { width: number; height: number } {
+  if (raw === '') return { ...DEFAULT_CLOSE_CROP };
+  if (raw === 'full') return { width: viewport.width, height: viewport.height };
+  const m = /^(\d{2,5})x(\d{2,5})$/.exec(raw);
+  if (m === null) throw new Error(`--crop=${raw}: write full or <width>x<height>`);
+  const c = { width: Number(m[1]), height: Number(m[2]) };
+  if (c.width > viewport.width || c.height > viewport.height) throw new Error(`--crop=${raw} is larger than the ${viewport.width}x${viewport.height} viewport`);
+  return c;
+}
 const CLOSE_CROP_LIFT_PX = 50;
 /** One pumped frame. Below `FRAME_DT_CEILING_MS` (100) by a wide margin, so
  *  the raw and clamped frame clocks agree on every rung this harness drives
@@ -1373,6 +1655,90 @@ export function toggleRungFor(layer: string, ladder: readonly number[], subject?
   const want = subject?.toggleAtMs?.[layer] ?? (LAYER_FLOORS as Record<string, LayerFloor>)[layer]?.toggleAtMs ?? 0;
   return ladder.find((m) => m >= want) ?? ladder[ladder.length - 1];
 }
+/**
+ * GH-1785: the ages (ms) an edge scan reads one layer at: its rung, and one `stepMs` either side where the frame loop can still reach (a read
+ * point must be LATER than `ageMs`, the clock the kill already carries; time does not run backwards). The rung itself is always kept, even when
+ * the loop is already past it, because that is the ordinary reading and it is recorded with its real age. A step of 0 is the scan off.
+ */
+export function edgeScanAges(rungMs: number, stepMs: number, ageMs: number): number[] {
+  if (!(stepMs > 0)) return [rungMs];
+  const out: number[] = [];
+  if (rungMs - stepMs > ageMs) out.push(rungMs - stepMs);
+  out.push(rungMs);
+  if (rungMs + stepMs > ageMs) out.push(rungMs + stepMs);
+  return out;
+}
+
+/** One read point of an edge scan: the age, and which layers are read there (and whether that age is the layer's real rung). */
+export interface EdgeScanPoint {
+  readonly ms: number;
+  readonly layers: readonly { layer: string; primary: boolean }[];
+}
+
+/** Every layer's scan ages merged into one ascending schedule, so the page's clock is advanced once through all of them. */
+export function edgeScanSchedule(rungByLayer: ReadonlyMap<string, number>, stepMs: number, ageMs: number): EdgeScanPoint[] {
+  const byMs = new Map<number, { layer: string; primary: boolean }[]>();
+  for (const [layer, rung] of rungByLayer) {
+    for (const ms of edgeScanAges(rung, stepMs, ageMs)) {
+      const bucket = byMs.get(ms) ?? [];
+      bucket.push({ layer, primary: ms === rung });
+      byMs.set(ms, bucket);
+    }
+  }
+  return [...byMs.entries()].sort((a, b) => a[0] - b[0]).map(([ms, layers]) => ({ ms, layers }));
+}
+
+/**
+ * Stamps the readings a rung just produced (those from index `from` on) with where and when they were taken. A reading at an age other than
+ * the layer's own rung is a SCAN reading: it becomes `ok` and says so, because a neighbour is information and must not be able to fail a run.
+ * The layer's own rung keeps its verdict and its note exactly.
+ */
+export function annotateReadings(
+  readings: LayerReading[],
+  from: number,
+  ctx: { rungMs: number; primaryRungMs: number; fxAgeMs: number; hitStopMs: number; stepJumpMs: number }
+): void {
+  for (let i = from; i < readings.length; i++) {
+    const r = readings[i];
+    r.rungMs = ctx.rungMs;
+    r.fxAgeMs = ctx.fxAgeMs;
+    r.hitStopMs = ctx.hitStopMs;
+    r.stepJumpMs = ctx.stepJumpMs;
+    if (ctx.rungMs !== ctx.primaryRungMs) {
+      const offset = ctx.rungMs - ctx.primaryRungMs;
+      r.scan = true;
+      r.ok = true;
+      r.note = `edge scan ${offset > 0 ? '+' : ''}${offset} ms, not judged: ${r.note}`;
+    }
+  }
+}
+
+/** One line a (subject, layer) that was read at more than one age: each age with the FX age it really carried, then the max/min spread of the
+ *  pixel counts. A cliff edge (the GH-1785 shape) shows as a large spread inside one run. No verdict. */
+export function edgeSpreadLines(readings: readonly LayerReading[]): string[] {
+  const groups = new Map<string, LayerReading[]>();
+  for (const r of readings) {
+    if (r.rungMs === undefined) continue;
+    const key = `${r.subject} / ${r.layer}`;
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  const out: string[] = [];
+  for (const [key, rs] of groups) {
+    if (rs.length < 2) continue;
+    const sorted = [...rs].sort((a, b) => (a.rungMs ?? 0) - (b.rungMs ?? 0));
+    const px = sorted.map((r) => r.diffPixels);
+    const max = Math.max(...px);
+    const min = Math.min(...px);
+    const spread = max === 0 ? '1.0x' : min === 0 ? 'inf' : `${(max / min).toFixed(1)}x`;
+    out.push(
+      `edge scan, ${key}: ` +
+        sorted.map((r) => `${r.rungMs} ms (FX ${(r.fxAgeMs ?? Number.NaN).toFixed(1)}): ${r.diffPixels} px`).join('; ') +
+        `; spread ${spread}`
+    );
+  }
+  return out;
+}
+
 /** R-M. Derived from `LAYER_FLOORS` rather than written twice, so a layer
  *  toggled but unfloored -- or floored but never toggled -- is not
  *  expressible. `setDebugLayerVisible` throws on an unknown name BY DESIGN
@@ -1616,6 +1982,7 @@ interface LionsWindow {
       unitTypes: { id: string }[];
       spawn(typeIdx: number, side: number, x: number, y: number): number;
       tick(): unknown[];
+      hash(): number;
       debugKill(id: number): void;
       debugDisableFirepower(id: number): void;
       removeFromPlay(id: number): void;
@@ -1628,7 +1995,7 @@ interface LionsWindow {
   };
 }
 
-interface LayerReading {
+export interface LayerReading {
   subject: string;
   layer: string;
   available: boolean;
@@ -1644,6 +2011,14 @@ interface LayerReading {
    *  itself. */
   ok: boolean;
   note: string;
+  /** GH-1785: the rung this reading was taken at (the ladder's, or an edge-scan age), the FX age and the hit-stop the renderer REALLY
+   *  carried then (read off it, never recomputed), and the page's latched `step(1)` jump. Diagnostics only: nothing judges them. */
+  rungMs?: number;
+  fxAgeMs?: number;
+  hitStopMs?: number;
+  stepJumpMs?: number;
+  /** GH-1785: a neighbour of the rung read by `--edge-scan`. Informational: it is `ok` by construction and never fails a run. */
+  scan?: true;
 }
 
 /** One pumped frame of a probed subject. Everything here is READ off the
@@ -1685,7 +2060,7 @@ function groupKey(s: BlastSubject): string {
 async function main(): Promise<void> {
   const { chromium } = await import('playwright');
   const { ensureDevServer, stopDevServer, readUnmaskedRenderer } = await import('../golden-diff/browser');
-  const { FREEZE_FRAME_LOOP_SCRIPT, REPAINT_SCRIPT, layerToggleScript } = await import(
+  const { FREEZE_FRAME_LOOP_SCRIPT, REPAINT_SCRIPT, layerToggleScript, hideHudExceptCanvas } = await import(
     '../golden-diff/capture-protocol'
   );
   const { computeDiff } = await import('../golden-diff/diff');
@@ -1695,6 +2070,9 @@ async function main(): Promise<void> {
     throw new Error('--label=before|after is required: the sheet is a comparison or it is nothing');
   }
   if (arg('port', '') === '5173') throw new Error("refusing --port=5173: that is the convention for a human's own dev server");
+  COND = parseCaptureConditions(process.argv.slice(2), { viewport: DEFAULT_VIEWPORT });
+  VIEWPORT = COND.viewport;
+  CLOSE_CROP = parseCrop(arg('crop', ''), VIEWPORT);
   const port = await claimPort('blast-captures', 'BLAST_CAPTURE_PORT', PORT);
   const outRoot = path.resolve(REPO_ROOT, arg('out', path.join('.superpowers', 'art-captures', 'blast')));
   const out = path.join(outRoot, label);
@@ -1702,13 +2080,7 @@ async function main(): Promise<void> {
   // A COMMA LIST, not one name. The floors below are calibrated by running the
   // same three comparison subjects several times, and spelling that as three
   // separate runs would boot three dev servers to answer one question.
-  const onlyIds = only ? only.split(',').map((s) => s.trim()).filter((s) => s.length > 0) : [];
-  const wanted = onlyIds.length > 0 ? BLAST_SUBJECTS.filter((s) => onlyIds.includes(s.id)) : BLAST_SUBJECTS;
-  for (const id of onlyIds) {
-    if (!BLAST_SUBJECTS.some((s) => s.id === id)) {
-      throw new Error(`--only=${id} names no subject (have: ${BLAST_SUBJECTS.map((s) => s.id).join(', ')})`);
-    }
-  }
+  const wanted = selectSubjects(only);
   // Calibration and falsification mode. Drives each subject to the toggle rung
   // and runs the A/B there, photographing no ladder at all. It exists because a
   // floor is a third of a signal measured several times, and because falsifying
@@ -1727,6 +2099,14 @@ async function main(): Promise<void> {
   // frame lands slightly differently. Hence three runs and a floor at a third
   // of the smallest, rather than one run and a tight band.
   const togglesOnly = has('toggles-only');
+  // GH-1785: `--edge-scan[=<ms>]` (toggles-only; default off) reads each layer at its rung AND one step either side, so a reading that sits on the
+  // edge of an effect's above-threshold life shows as a spread inside ONE run. Bare `--edge-scan` is 32 ms (two pumped frames). The neighbours are
+  // informational, never judged.
+  const edgeScanMs = has('edge-scan') ? 32 : Number(arg('edge-scan', '0'));
+  if (!Number.isFinite(edgeScanMs) || edgeScanMs < 0) throw new Error(`--edge-scan must be a non-negative number of milliseconds`);
+  if (edgeScanMs > 0 && !togglesOnly) throw new Error(`--edge-scan reads layer toggles only, so it needs --toggles-only`);
+  // `--pin`: stage EVERY group at `HERO_PIN_TICK`, not only the hero ones (`pinsGroup`). Opt-in; absent, nothing changes.
+  const pinAll = parsePinFlag(process.argv.slice(2));
   // The settle's CEILING (see `SETTLE_TIMEOUT_MS`). The settle itself waits
   // for steady frames, and this only bounds how long it may wait.
   const settleMs = Number(arg('settle-ms', String(SETTLE_TIMEOUT_MS)));
@@ -1764,8 +2144,8 @@ async function main(): Promise<void> {
       const map = subjects[0].map ?? DEFAULT_MAP;
       const flags = subjects[0].flags ?? [];
       console.log(`\n=== group ${++groupIndex}/${groups.size}: ${key} (${subjects.map((s) => s.id).join(', ')})`);
-      const page = await browser.newPage({ viewport: { ...SETTLE_VIEWPORT }, deviceScaleFactor: 1 });
-      await page.addInitScript(musicOffInitScript());
+      const page = await browser.newPage({ viewport: { ...SETTLE_VIEWPORT }, deviceScaleFactor: COND.dpr });
+      await page.addInitScript(musicOffInitScript({}, videoSeed(COND)));
       page.setDefaultTimeout(STEP_TIMEOUT_MS);
       page.on('pageerror', (err) => console.log('  page error:', err.message));
       // `&renderer=three` explicitly, never by omission: `renderer-choice.ts`
@@ -1777,6 +2157,43 @@ async function main(): Promise<void> {
       });
       await page.waitForFunction(() => typeof (window as unknown as { __lions?: unknown }).__lions !== 'undefined');
       await page.evaluate(() => document.fonts.ready);
+      // A hero group fetches every type its subjects use NOW, while the page's own loop still runs, the tracer's
+      // warm-up (`aa-tracer-capture.ts`). A type off the sandbox roster (the 155, the RPG team, the spotter) has no
+      // template until `main.ts`'s 1 Hz roster check sees one alive and loads it -- and that check runs inside the
+      // app's own tick, which the hand ticks after the pin never go through. Measured: the 155 tube spawned after
+      // the pin had no template at all and ran out the whole `MESH_WAIT_MS`. So one body of each is put on the field
+      // in the map's corner and taken off again (`removeFromPlay`), then the harness waits for the templates -- all
+      // before the pin, so the pin's hash says whether the world it leaves behind is the same in every run.
+      const heroTypes = warmTypesFor(subjects, pinAll);
+      if (heroTypes.length > 0) {
+        // Spawned, stepped EXACTLY 20 ticks through the app's own `step` (so its 1 Hz roster check lands on one of
+        // them and starts each load), and taken off, in ONE synchronous call: a body whose life is a fixed number of
+        // ticks leaves the same state behind in every run. Measured: kept alive until its template landed (wall
+        // time), the C1 groups' pin hash differed between runs while C3's and C4's agreed.
+        await page.evaluate(
+          ([ids, fixed]) => {
+            const L = (window as unknown as LionsWindow).__lions;
+            const warm = ids.map((id, k) => L.sim.spawn(L.sim.unitTypes.findIndex((t) => t.id === id), 0, (1 + k) * fixed, 1 * fixed));
+            L.step(20);
+            for (const id of warm) if (L.sim.state.alive[id] === 1) L.sim.removeFromPlay(id);
+          },
+          [heroTypes, FIXED] as const
+        );
+        await page.waitForFunction(
+          (ids) => {
+            const r = (window as unknown as LionsWindow).__lions.renderer as unknown as {
+              meshUnitTemplates: Map<string, unknown>;
+              vehicleMeshTemplates: Map<string, unknown>;
+              coldUnitTypes: Set<string>;
+              warmUnitMesh(id: string): void;
+            };
+            for (const id of ids) r.warmUnitMesh(id);
+            return ids.every((id) => (r.meshUnitTemplates.has(id) || r.vehicleMeshTemplates.has(id)) && !r.coldUnitTypes.has(id));
+          },
+          heroTypes,
+          { timeout: MESH_WAIT_MS, polling: 250 }
+        );
+      }
       // THE SETTLE RUNS BEFORE THE FREEZE, AND AT A SMALL VIEWPORT. Both
       // invert what `capture()` does (`browser.ts`), both deliberately, and
       // the reason is one measured number.
@@ -1836,6 +2253,9 @@ async function main(): Promise<void> {
         [VIEWPORT.width, VIEWPORT.height] as const
       );
       await page.evaluate(() => (window as unknown as LionsWindow).__lions.renderer.frame(1, 0));
+      // A hero subject is a picture of the world for the lead, so the HUD (top bar, panels, minimap) is taken off
+      // the page, as `vehicle-damage-captures.ts` does. Today's subjects keep the page they were calibrated on.
+      if (subjects.some((x) => x.hero !== undefined)) await page.evaluate(hideHudExceptCanvas);
 
       // `VIEW_DIRECTION * CAMERA_DISTANCE` (`camera.ts`'s `updateDimetricCamera`),
       // read off a frame with nothing shaking rather than re-derived from the
@@ -1917,8 +2337,47 @@ async function main(): Promise<void> {
       // The bait is NOT: a hostile on the field from tick zero would be shot at
       // (and would walk into) every other subject's frame for the whole run --
       // `death-captures.ts` learned the same lesson about its killer.
+      // A hero group is staged at an absolute tick (`HERO_PIN_TICK`), so two runs stage the same world: the page's
+      // own loop ticked on wall time until the freeze, and the C1-C4 "before" set staged one tick apart run to run.
+      const pinned = pinsGroup(subjects, pinAll);
+      if (pinned) {
+        const pin = (await page.evaluate(pinTickScript(HERO_PIN_TICK))) as PinResult;
+        const line = `${key}: ${pinLine(pin, HERO_PIN_TICK)}`;
+        console.log(`  ${line}`);
+        notes.push(line);
+        if (!pin.ok) {
+          skipped.push(key);
+          await page.close();
+          continue;
+        }
+      }
       const placed = await spawnSubjects(page, subjects);
-      await waitForMeshes(page, placed, notes);
+      if (pinned) {
+        // EXACTLY ONE hand tick after the spawns, then the mesh wait on zero-time frames. A body spawned between ticks
+        // draws nothing until the sim has ticked once with it in the world: measured, a wait on zero-time frames alone
+        // ran out its whole `MESH_WAIT_MS` on every hero subject. One tick is a fixed count, so the world stays the
+        // same in every run; the wait that follows moves no clock however long the GLBs take.
+        await page.evaluate(() => {
+          const L = (window as unknown as LionsWindow).__lions;
+          const events = L.sim.tick();
+          L.renderer.snapshot();
+          L.renderer.onEvents(events);
+          L.renderer.frame(1, 0);
+        });
+      }
+      await waitForMeshes(page, placed, notes, !pinned);
+      if (pinned) {
+        // The mesh wait moved no clock: the trigger starts one tick after the pin. The hash is read again AFTER the
+        // spawns, so it witnesses the staged subjects as well as the world.
+        const at = await page.evaluate(() => {
+          const L = (window as unknown as LionsWindow).__lions;
+          return { tick: L.sim.tickCount, hash: L.sim.hash() >>> 0 };
+        });
+        if (at.tick !== HERO_PIN_TICK + 1) throw new Error(`${key}: the mesh wait moved the sim to tick ${at.tick}, off the pin at ${HERO_PIN_TICK} + 1`);
+        const line = `${key}: staged at tick ${at.tick}, state hash ${at.hash.toString(16).padStart(8, '0')}`;
+        console.log(`  ${line}`);
+        notes.push(line);
+      }
 
       for (const p of placed) {
         console.log(`${label}: ${p.subject.id} (${p.subject.mode}) at [${p.subject.x}, ${p.subject.y}]`);
@@ -1929,8 +2388,13 @@ async function main(): Promise<void> {
               `${p.cleared ?? 0} hostile(s) within ${COLLAPSE_CLEAR_TILES} tiles taken off the field first`
           );
         }
+        // A hero subject is framed BEFORE its trigger, at its own ladder zoom: a ragdoll claims only a death that
+        // is in view (`three/physics/ragdoll-system.ts`), and the camera must be where the frame will be taken.
+        if (p.subject.hero !== undefined) await frameAt(page, ...cameraTileOf(p.subject), p.subject.ladderZoom ?? LADDER_ZOOM);
         const trigger =
-          p.subject.mode === 'kill'
+          p.subject.mode === 'volley'
+            ? await triggerVolley(page, p, notes)
+            : p.subject.mode === 'kill'
             ? await triggerKill(page, p, stepJumpMs)
             : p.subject.mode === 'collapse'
               ? await triggerCollapse(page, p)
@@ -1955,7 +2419,13 @@ async function main(): Promise<void> {
         const lastRung = Math.max(...rungFor.values());
         const probeOut: ProbeSample[] = [];
         let ageMs = trigger.ageMs;
-        for (const ms of ladder) {
+        // GH-1785: with `--edge-scan` the read points are each layer's rung and its two neighbours (merged, ascending); otherwise the ladder, as before.
+        const scanSchedule =
+          edgeScanMs > 0
+            ? edgeScanSchedule(new Map([...rungFor].filter(([l]) => subjectRunsLayer(p.subject, l))), edgeScanMs, trigger.ageMs)
+            : null;
+        const steps: readonly number[] = scanSchedule === null ? ladder : scanSchedule.map((e) => e.ms);
+        for (const ms of steps) {
           if (ms > ageMs && p.subject.simClock === true) {
             await advanceTicks(page, ms - ageMs);
             ageMs = ms;
@@ -1969,21 +2439,37 @@ async function main(): Promise<void> {
             probeOut.push(...samples);
             ageMs = ms;
           }
-          const due = LAYERS.filter((l) => rungFor.get(l) === ms && subjectRunsLayer(p.subject, l));
+          const due =
+            scanSchedule === null
+              ? LAYERS.filter((l) => rungFor.get(l) === ms && subjectRunsLayer(p.subject, l))
+              : (scanSchedule.find((e) => e.ms === ms)?.layers.map((l) => l.layer) ?? []);
           if (togglesOnly) {
             if (due.length > 0) {
               const rect = await frameCrop(page, p.subject);
-              await runLayerToggles(page, p.subject, due, label, out, rect, layerReadings, {
-                REPAINT_SCRIPT,
-                layerToggleScript,
-                computeDiff,
-              });
+              // GH-1785: what the renderer REALLY carried at this read (its FX age and the hit-stop left), recorded beside every reading.
+              const fx = await readFxState(page, trigger.fxBaseMs);
+              // Read per primary rung, so each layer's own rung keeps its verdict and a neighbour is marked as one.
+              const byPrimary = new Map<number, string[]>();
+              for (const l of due) {
+                const primary = rungFor.get(l) ?? ms;
+                byPrimary.set(primary, [...(byPrimary.get(primary) ?? []), l]);
+              }
+              for (const [primaryRungMs, layersAtPrimary] of byPrimary) {
+                const from = layerReadings.length;
+                await runLayerToggles(page, p.subject, layersAtPrimary, label, out, rect, layerReadings, {
+                  REPAINT_SCRIPT,
+                  layerToggleScript,
+                  computeDiff,
+                });
+                annotateReadings(layerReadings, from, { rungMs: ms, primaryRungMs, fxAgeMs: fx.fxAgeMs, hitStopMs: fx.hitStopMs, stepJumpMs });
+              }
             }
-            if (ms >= lastRung) break;
+            if (scanSchedule === null && ms >= lastRung) break;
             continue;
           }
           const fxAgeMs = await readFxAge(page, trigger.fxBaseMs);
-          const rect = await shoot(page, p.subject, ms, ageMs, fxAgeMs, label, out, cells);
+          const framed = trigger.cameraAt === undefined ? p.subject : { ...p.subject, cameraAt: trigger.cameraAt };
+          const rect = await shoot(page, framed, ms, ageMs, fxAgeMs, label, out, cells);
           if (due.length > 0) {
             await runLayerToggles(page, p.subject, due, label, out, rect, layerReadings, {
               REPAINT_SCRIPT,
@@ -1997,12 +2483,17 @@ async function main(): Promise<void> {
       await page.close();
     }
 
+    for (const line of edgeSpreadLines(layerReadings)) {
+      console.log(line);
+      notes.push(line);
+    }
     writeIndex(out, label, cells, notes, layerReadings, probes, {
       gl,
       stepJumpMs: firstStepJumpMs,
       port,
       togglesOnly,
       settleMs,
+      subjects: wanted.some((x) => x.hero !== undefined) ? wanted : BLAST_SUBJECTS,
     });
   } finally {
     await browser.close();
@@ -2021,6 +2512,10 @@ async function main(): Promise<void> {
     console.error(`\n${targetKilledRefusals.length} subject(s) refused, their round killed a target that must survive: ${targetKilledRefusals.join(', ')}`);
     process.exitCode = 1;
   }
+  if (arcRefusals.length > 0) {
+    console.error(`\n${arcRefusals.length} subject(s) refused, their killing round struck the wrong arc: ${arcRefusals.join(', ')}`);
+    process.exitCode = 1;
+  }
   const failed = layerReadings.filter((r) => r.ok === false);
   if (failed.length > 0) {
     console.error(
@@ -2033,6 +2528,8 @@ async function main(): Promise<void> {
 
 /** `targetSurvives` subjects whose round killed its target (see the field). */
 const targetKilledRefusals: string[] = [];
+/** `wantArc` subjects whose killing round struck another arc (see the field). */
+const arcRefusals: string[] = [];
 
 /** True when a `targetSurvives` subject's trigger line (`fire ... target
  *  KILLED`, printed by the `fire` trigger) says its round killed the target. */
@@ -2055,6 +2552,8 @@ export interface Placed {
   wait?: { id: number; vehicle: boolean | null }[];
   /** GH-85 modes: the decoy that fetched the hostile's mesh, out of sight. */
   decoy?: number;
+  /** `volley` only: every shooter (`BlastSubject.shooters`); `shooter` is the first. */
+  shooters?: number[];
 }
 
 export async function spawnSubjects(
@@ -2078,12 +2577,45 @@ export async function spawnSubjects(
         cleared?: number;
         wait?: { id: number; vehicle: boolean | null }[];
         decoy?: number;
+        shooters?: number[];
       }[] = [];
       for (const row of rows) {
         const typeId = row.typeId ?? row.id;
         const idx = L.sim.unitTypes.findIndex((t) => t.id === typeId);
         if (idx < 0) throw new Error(`no unit type "${typeId}" in this build`);
-        if (row.mode === 'kill') {
+        // Hero subjects only (`clearTiles`): nothing the sandbox placed near the subject's tile stays.
+        if (row.clearTiles !== undefined) {
+          for (let e = 0; e < L.sim.entityCount; e++) {
+            if (L.sim.state.alive[e] !== 1) continue;
+            const ex = L.sim.state.posX[e] / fixed - row.x;
+            const ey = L.sim.state.posY[e] / fixed - row.y;
+            if (L.sim.state.side[e] === 1 || ex * ex + ey * ey <= row.clearTiles * row.clearTiles) L.sim.removeFromPlay(e);
+          }
+        }
+        let spotter = -1;
+        if (row.spotter !== undefined) {
+          const si = L.sim.unitTypes.findIndex((t) => t.id === row.spotter?.typeId);
+          if (si < 0) throw new Error(`no unit type "${String(row.spotter.typeId)}" in this build`);
+          spotter = L.sim.spawn(si, 0, (row.x + row.spotter.at[0]) * fixed, (row.y + row.spotter.at[1]) * fixed);
+          L.sim.debugDisableFirepower(spotter);
+        }
+        const eye = spotter >= 0 ? [{ id: spotter, vehicle: null }] : [];
+        if (row.mode === 'volley') {
+          // The shooter(s) now, at `volleyShooterTiles` (computed outside the page, `row.volleyTiles`); the target only
+          // in the trigger, its mesh fetched by a decoy 30 tiles east, out of sight (the GH-85 pattern below).
+          const shooterIdx = L.sim.unitTypes.findIndex((t) => t.id === row.shooterId);
+          if (shooterIdx < 0) throw new Error(`no unit type "${String(row.shooterId)}" in this build`);
+          const shooters = row.volleyTiles.map((t) => L.sim.spawn(shooterIdx, 0, t[0] * fixed, t[1] * fixed));
+          const decoy = L.sim.spawn(idx, 1, (row.x + 30) * fixed, row.y * fixed);
+          out.push({
+            subject: row,
+            entity: -1,
+            shooter: shooters[0],
+            shooters,
+            wait: [...shooters.map((id) => ({ id, vehicle: null })), { id: decoy, vehicle: null }, ...eye],
+            decoy,
+          });
+        } else if (row.mode === 'kill') {
           out.push({ subject: row, entity: L.sim.spawn(idx, 0, row.x * fixed, row.y * fixed), shooter: -1 });
         } else if (row.mode === 'kamikaze') {
           // GH-85. A munition picks its own target -- the nearest enemy its
@@ -2164,16 +2696,19 @@ export async function spawnSubjects(
           });
         } else {
           const standoff = row.standoffTiles ?? 6;
-          out.push({
-            subject: row,
-            entity: -1,
-            shooter: L.sim.spawn(idx, 0, (row.x - standoff) * fixed, row.y * fixed),
-          });
+          const tube = L.sim.spawn(idx, 0, (row.x - standoff) * fixed, row.y * fixed);
+          // A hero subject's tube may be a vehicle (the 155 is an SPG): wait on either mesh path. Today's
+          // impact subjects keep the infantry-only wait they always had.
+          out.push(
+            row.hero === undefined
+              ? { subject: row, entity: -1, shooter: tube }
+              : { subject: row, entity: -1, shooter: tube, wait: [{ id: tube, vehicle: null }, ...eye] }
+          );
         }
       }
       return out;
     },
-    [wanted, FIXED, COLLAPSE_CLEAR_TILES] as const
+    [wanted.map((w) => ({ ...w, volleyTiles: w.mode === 'volley' ? volleyShooterTiles(w) : [] })), FIXED, COLLAPSE_CLEAR_TILES] as const
   );
 }
 
@@ -2181,7 +2716,14 @@ export async function spawnSubjects(
  *  `vehicleMeshEntities`; the mortar team is a rigged infantry rig and lands
  *  in `meshUnitEntities` with its clips bound. Steps ticks while it waits,
  *  which is safe precisely because no hostile is on the field yet. */
-export async function waitForMeshes(page: import('playwright').Page, placed: readonly Placed[], notes: string[]): Promise<void> {
+export async function waitForMeshes(
+  page: import('playwright').Page,
+  placed: readonly Placed[],
+  notes: string[],
+  /** `false` for a pinned (hero) group: wait on zero-time frames and move no clock, so the trigger starts at the
+   *  pinned tick however long the GLBs take. Today's subjects keep the 20-tick steps they were calibrated on. */
+  tick = true
+): Promise<void> {
   // Every subject is on the mesh path since the `&nomesh` subject was retired
   // (WP-A3.3), so every placed body is waited for.
   const meshy = placed;
@@ -2191,9 +2733,13 @@ export async function waitForMeshes(page: import('playwright').Page, placed: rea
   let first = true;
   for (;;) {
     const missing = await page.evaluate(
-      ([rows, tick]) => {
+      ([rows, stepNow, presentNow]) => {
         const L = (window as unknown as LionsWindow).__lions;
-        if (tick) L.step(20);
+        if (stepNow) L.step(20);
+        if (presentNow) {
+          L.renderer.snapshot();
+          L.renderer.frame(1, 0);
+        }
         return rows
           .filter((r) => {
             // `null`: either path will do -- a kamikaze subject's bodies are
@@ -2205,7 +2751,7 @@ export async function waitForMeshes(page: import('playwright').Page, placed: rea
           })
           .map((r) => r.id);
       },
-      [want, !first] as const
+      [want, !first && tick, !first && !tick] as const
     );
     first = false;
     if (missing.length === 0) return;
@@ -2223,6 +2769,8 @@ interface Trigger {
   /** `smokeClockMs` at the instant of the trigger, so every rung's REAL FX age
    *  can be read back rather than accumulated -- see `handTick`. */
   fxBaseMs: number;
+  /** Where the ladder's camera centres instead of the subject's own tile (`followImpact`). */
+  cameraAt?: readonly [number, number];
 }
 
 /**
@@ -2352,15 +2900,27 @@ export async function triggerImpact(
   p: Placed,
   notes: string[]
 ): Promise<Trigger | null> {
+  // A hero subject gets its round up by HAND (a tick, the snapshot, the events, and one 50 ms frame), never through
+  // `step(1)`: `step(1)` presents a frame of the latched wall-clock `lastFrameMs` (15.2-17.2 ms measured on the C4
+  // "before" set, run to run), so every frame-clock age after it differed between runs. Today's impact subjects keep
+  // `step(1)`, exactly as their floors were calibrated.
+  const byHand = p.subject.hero !== undefined;
   const fired = await page.evaluate(
-    ([shooter, baitId, bx, by, fixed, cap]) => {
+    ([shooter, baitId, bx, by, fixed, cap, hand, tickMs]) => {
       const L = (window as unknown as LionsWindow).__lions;
       const idx = L.sim.unitTypes.findIndex((t) => t.id === baitId);
       if (idx < 0) throw new Error(`no unit type "${baitId}" in this build`);
       const bait = L.sim.spawn(idx, 1, bx * fixed, by * fixed);
       let ticks = 0;
       while (L.renderer.shells.length === 0 && ticks < cap) {
-        L.step(1);
+        if (hand) {
+          const events = L.sim.tick();
+          L.renderer.snapshot();
+          L.renderer.onEvents(events);
+          L.renderer.frame(1, tickMs);
+        } else {
+          L.step(1);
+        }
         ticks++;
       }
       const shell = L.renderer.shells[0];
@@ -2369,12 +2929,13 @@ export async function triggerImpact(
       // bomb lands on empty ground, which is what the sheet is about.
       L.sim.removeFromPlay(bait);
       return {
+        bait,
         ticks,
         shooterAlive: L.sim.state.alive[shooter] === 1,
         shell: shell === undefined ? null : { kind: shell.kind, tx: shell.tx, ty: shell.ty, duration: shell.duration },
       };
     },
-    [p.shooter, p.subject.baitId ?? 'digger_crew', p.subject.x, p.subject.y, FIXED, FIRE_TICK_CAP] as const
+    [p.shooter, p.subject.baitId ?? 'digger_crew', p.subject.x, p.subject.y, FIXED, FIRE_TICK_CAP, byHand, TICK_FRAME_MS] as const
   );
   if (fired.shell === null) {
     notes.push(
@@ -2387,28 +2948,156 @@ export async function triggerImpact(
     `  ${p.subject.id}: a ${fired.shell.kind} is up after ${fired.ticks} ticks, ` +
       `impacting [${fired.shell.tx.toFixed(2)}, ${fired.shell.ty.toFixed(2)}] in ${fired.shell.duration.toFixed(2)} s`
   );
+  // A `simClock` subject flies its round on the SIM clock too -- a tick and a 50 ms frame at a time -- so the
+  // sim resolves the round as it comes down, as a running game does (C1: a ragdoll is a death the sim delivers).
+  // Today's impact subjects pump frames alone, exactly as they always have.
+  const lockstep = p.subject.simClock === true;
   const landed = await page.evaluate(
-    ([step, cap]) => {
+    ([step, cap, inStep, tickMs]) => {
       const L = (window as unknown as LionsWindow).__lions;
+      const r = L.renderer;
       let frames = 0;
-      while (L.renderer.shells.length > 0 && frames < cap) {
-        L.renderer.frame(1, step);
+      while (r.shells.length > 0 && frames < cap) {
+        if (inStep) {
+          const events = L.sim.tick();
+          r.snapshot();
+          r.onEvents(events);
+          r.frame(1, tickMs);
+        } else {
+          r.frame(1, step);
+        }
         frames++;
       }
-      return { frames, stillUp: L.renderer.shells.length, fx: L.renderer.smokeClockMs };
+      return { frames, stillUp: r.shells.length, fx: r.smokeClockMs };
     },
-    [FRAME_MS, FLIGHT_FRAME_CAP] as const
+    [FRAME_MS, FLIGHT_FRAME_CAP, lockstep, TICK_FRAME_MS] as const
   );
   if (landed.stillUp > 0) {
     notes.push(`${p.subject.id} (impact): the round was still in the air after ${FLIGHT_FRAME_CAP} frames -- subject skipped`);
     return null;
   }
-  console.log(`  ${p.subject.id}: landed after ${landed.frames} pumped frames (${landed.frames * FRAME_MS} ms of flight)`);
+  const flightMs = landed.frames * (lockstep ? TICK_FRAME_MS : FRAME_MS);
+  console.log(`  ${p.subject.id}: landed after ${landed.frames} pumped frames (${flightMs} ms of flight)`);
+  if (p.subject.followImpact === true) {
+    notes.push(
+      `${p.subject.id}: aimed at [${p.subject.x}, ${p.subject.y}], landed at [${fired.shell.tx.toFixed(2)}, ` +
+        `${fired.shell.ty.toFixed(2)}] after ${flightMs} ms of flight${lockstep ? ' (sim-clock lockstep, a tick per 50 ms frame)' : ''}; ` +
+        'the camera follows the landing'
+    );
+    return { ageMs: 0, fxBaseMs: landed.fx, cameraAt: [fired.shell.tx, fired.shell.ty] };
+  }
   return { ageMs: 0, fxBaseMs: landed.fx };
 }
 
+/**
+ * A hero subject's `volley` (C1's RPG, C3's brew-up): the target is spawned now, on side 1 and DISARMED
+ * (`debugDisableFirepower`), and the sim is driven by hand, a tick and three frames at a time, until its event:
+ *
+ * - `until: 'destroyed'`: the tick the target's own `destroyed` lands -- the shooter's rounds kill it, nothing
+ *   else does. Stops BEFORE presenting that tick's frame, so rung zero is a true zero (`handTick`'s reasoning).
+ *   The arc of the last PENETRATING `impact` on the target is the killing round's, and it must be `wantArc`, or
+ *   the subject is refused: a "rear" kill photographed through the front would be a lie with a caption.
+ * - `until: 'landed'`: the shooter's first `fire`, then frames (and ticks, in step) until no bolt or missile is
+ *   left in the air, so rung zero is the frame the round comes down.
+ *
+ * NO NAMED FUNCTION EXPRESSIONS in the evaluate body (see `spawnSubjects`).
+ */
+export async function triggerVolley(page: import('playwright').Page, p: Placed, notes: string[]): Promise<Trigger | null> {
+  const result = await page.evaluate(
+    ([row, shooterIds, decoy, fixed, cap, frameMs]) => {
+      const L = (window as unknown as LionsWindow).__lions;
+      const r = L.renderer as unknown as LionsWindow['__lions']['renderer'] & { missileFx?: { missiles: unknown[] } };
+      if (decoy >= 0) L.sim.removeFromPlay(decoy);
+      const typeId = row.typeId ?? row.id;
+      const target = L.sim.spawn(L.sim.unitTypes.findIndex((t) => t.id === typeId), 1, row.x * fixed, row.y * fixed);
+      L.sim.debugDisableFirepower(target);
+      let ticks = 0;
+      let found = '';
+      let lastArc = '';
+      let penetrations = 0;
+      let fired = false;
+      let frames = 0;
+      let shots = 0;
+      let bounced = 0;
+      let casualties = 0;
+      const byWeapon: Record<string, number> = {};
+      while (ticks < cap && found === '') {
+        const events = L.sim.tick() as {
+          kind: string;
+          tick: number;
+          shooter?: number;
+          target?: number;
+          entity?: number;
+          arc?: string;
+          penetrated?: boolean;
+          weaponId?: string;
+        }[];
+        ticks++;
+        r.snapshot();
+        r.onEvents(events);
+        for (const e of events) {
+          if (e.kind === 'fire' && e.shooter !== undefined && shooterIds.includes(e.shooter)) {
+            shots++;
+            byWeapon[String(e.weaponId)] = (byWeapon[String(e.weaponId)] ?? 0) + 1;
+          }
+          if (e.kind === 'impact' && e.target === target && e.penetrated !== true) bounced++;
+          if (e.kind === 'impact' && e.target === target && e.penetrated === true) {
+            lastArc = String(e.arc);
+            penetrations++;
+          }
+          if ((e.kind === 'manKilled' || e.kind === 'woundedDown') && e.entity !== undefined) casualties++;
+        }
+        if (row.until === 'destroyed' || row.until === 'killed') {
+          const det = events.find((e) => e.kind === 'destroyed' && e.entity === target);
+          if (det) {
+            found = `destroyed on tick ${det.tick} after ${penetrations} penetration(s), killing arc ${lastArc || 'none'}`;
+            if (row.until === 'killed') {
+              // The kill tick's own frame: the killing round resolved on this tick, so this is the frame it comes
+              // down. Not "until nothing is in the air": with three launchers the other two rockets kept that wait
+              // going to its cap, a second past the kill (measured, rung zero 21 frames late on the RPG subject).
+              r.frame(1, frameMs * 3);
+              found += `, ${shots} shot(s), ${casualties} man down event(s) before it; rung zero is the kill tick's own frame`;
+            }
+            break;
+          }
+          r.frame(1, frameMs * 3);
+          continue;
+        }
+        if (!fired && events.some((e) => e.kind === 'fire' && e.shooter !== undefined && shooterIds.includes(e.shooter))) fired = true;
+        for (let f = 0; f < 3; f++) {
+          r.frame(1, frameMs);
+          if (fired) frames++;
+          const up = r.bolts.length + (r.missileFx?.missiles.length ?? 0);
+          if (fired && up === 0) {
+            found = `first round down ${frames} frame(s) of ${frameMs} ms after the fire tick, target ${L.sim.state.alive[target] === 1 ? 'alive' : 'destroyed'}, ${casualties} man down event(s) so far`;
+            break;
+          }
+        }
+      }
+      const diag = `${shots} shot(s) fired ${JSON.stringify(byWeapon)}, hp ${(L.sim.state as unknown as { hp: Int32Array }).hp[target] / fixed}, ${penetrations} penetration(s), ${bounced} non-penetrating hit(s) (last arc ${lastArc || 'none'}), target alive ${L.sim.state.alive[target] === 1}`;
+      return { found, ticks, lastArc, fx: r.smokeClockMs, diag };
+    },
+    [p.subject, p.shooters ?? [p.shooter], p.decoy ?? -1, FIXED, TRIGGER_TICK_CAP, 50 / 3] as const
+  );
+  if (result.found === '') {
+    notes.push(`${p.subject.id} (volley): no ${p.subject.until} in ${result.ticks} ticks (${result.diag}) -- subject skipped`);
+    return null;
+  }
+  if (p.subject.wantArc !== undefined && result.lastArc !== p.subject.wantArc) {
+    const line = `${p.subject.id}: ${result.found} -- wanted the ${p.subject.wantArc} arc; refused`;
+    console.error(`  ${line}`);
+    notes.push(line);
+    arcRefusals.push(p.subject.id);
+    return null;
+  }
+  const line = `${p.subject.id}: ${result.found} after ${result.ticks} hand ticks`;
+  console.log(`  ${line}`);
+  notes.push(line);
+  return { ageMs: 0, fxBaseMs: result.fx };
+}
+
 /** Ticks the GH-85 triggers allow while they wait for their event. 60 s. */
-const TRIGGER_TICK_CAP = 1200;
+export const TRIGGER_TICK_CAP = 1200;
 /** One sim tick, as a frame: the 50 ms a 20 Hz tick covers. */
 const TICK_FRAME_MS = 50;
 
@@ -2683,6 +3372,16 @@ async function readFxAge(page: import('playwright').Page, fxBaseMs: number): Pro
   return Math.round((now - fxBaseMs) * 100) / 100;
 }
 
+/** GH-1785: the FX age AND the hit-stop the renderer still owes, read together off it (`readFxAge` plus `hitStop.remainingMs`). A read, never a
+ *  recomputation: the question GH-1785 asks is what age the bloom reading was REALLY taken at. */
+async function readFxState(page: import('playwright').Page, fxBaseMs: number): Promise<{ fxAgeMs: number; hitStopMs: number }> {
+  const r = await page.evaluate(() => {
+    const rr = (window as unknown as LionsWindow).__lions.renderer;
+    return { now: rr.smokeClockMs, hitStop: rr.hitStop.remainingMs };
+  });
+  return { fxAgeMs: Math.round((r.now - fxBaseMs) * 100) / 100, hitStopMs: Math.round(r.hitStop * 100) / 100 };
+}
+
 interface Rect {
   x: number;
   y: number;
@@ -2947,7 +3646,7 @@ function writeIndex(
   notes: readonly string[],
   layers: readonly LayerReading[],
   probes: Readonly<Record<string, readonly ProbeSample[]>>,
-  conditions: { gl: string; stepJumpMs: number; port: number; togglesOnly: boolean; settleMs: number }
+  conditions: { gl: string; stepJumpMs: number; port: number; togglesOnly: boolean; settleMs: number; subjects: readonly BlastSubject[] }
 ): void {
   const machine = `${process.platform}-${process.arch}, node ${process.version}`;
   const condLines = [
@@ -2960,7 +3659,8 @@ function writeIndex(
     ``,
     `- machine: ${machine}`,
     `- GL backend: ${mdSafe(conditions.gl)}`,
-    `- viewport: ${VIEWPORT.width}x${VIEWPORT.height}, deviceScaleFactor 1, headless chromium`,
+    `- viewport: ${VIEWPORT.width}x${VIEWPORT.height}, deviceScaleFactor ${COND.dpr}, headless chromium`,
+    ...(COND.quality === null ? [] : [`- render preset: \`${COND.quality}\`, seeded through \`musicOffInitScript\` (${conditionsLine(COND)})`]),
     `- map: \`beit_sahwan_outskirts\` sandbox, \`&renderer=three\`, dev server on :${conditions.port}`,
     `- zooms: ${ESTABLISH_ZOOM} establishing still (full frame), ${LADDER_ZOOM} ladder`,
     `  (${CLOSE_CROP.width}x${CLOSE_CROP.height} crop, lifted ${CLOSE_CROP_LIFT_PX} px)`,
@@ -2981,13 +3681,14 @@ function writeIndex(
     `produces a zero delta, and a check that passed on zero would read a deleted`,
     `layer as a healthy one. Floors are a third of the measured signal.`,
     ``,
-    `| subject | layer | available | votes | verdict | diff px | mean abs channel delta | note |`,
-    `|---|---|---|---|---|---|---|---|`,
+    `| subject | layer | available | votes | verdict | diff px | mean abs channel delta | rung (ms) | FX age (ms) | hit-stop left (ms) | step jump (ms) | note |`,
+    `|---|---|---|---|---|---|---|---|---|---|---|---|`,
     ...layers.map(
       (l) =>
         `| \`${l.subject}\` | \`${l.layer}\` | ${l.available ? 'yes' : 'no'} | ` +
         `${l.voted ? 'yes' : 'abstains'} | ${l.ok ? 'PASS' : 'FAIL'} | ` +
-        `${l.diffPixels} | ${l.meanAbsChannelDelta.toFixed(4)} | ${l.note} |`
+        `${l.diffPixels} | ${l.meanAbsChannelDelta.toFixed(4)} | ` +
+        `${l.rungMs ?? ''} | ${l.fxAgeMs?.toFixed(2) ?? ''} | ${l.hitStopMs?.toFixed(2) ?? ''} | ${l.stepJumpMs?.toFixed(2) ?? ''} | ${l.note} |`
     ),
     ``,
     `Floors in force:`,
@@ -3034,9 +3735,10 @@ function writeIndex(
           machine,
           gl: conditions.gl,
           viewport: VIEWPORT,
-          deviceScaleFactor: 1,
+          deviceScaleFactor: COND.dpr,
+          ...(COND.quality === null ? {} : { quality: COND.quality }),
           map: DEFAULT_MAP,
-          maps: [...new Set(BLAST_SUBJECTS.map((s) => s.map ?? DEFAULT_MAP))],
+          maps: [...new Set(conditions.subjects.map((s) => s.map ?? DEFAULT_MAP))],
           renderer: 'three',
           port: conditions.port,
           establishZoom: ESTABLISH_ZOOM,
@@ -3051,7 +3753,7 @@ function writeIndex(
           settleSteadyMaxFrameMs: SETTLE_STEADY_MAX_FRAME_MS,
           sampleMs: SAMPLE_MS,
         },
-        subjects: BLAST_SUBJECTS,
+        subjects: conditions.subjects,
         floors: LAYER_FLOORS,
         cells,
         layers,

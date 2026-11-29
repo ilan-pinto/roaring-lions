@@ -769,16 +769,16 @@ describe('accountCron: the fallback state reads its two keys apart (PR 1540 revi
 
 describe('the cron wiring', () => {
   it('scheduled sweeps and reconciles when both bindings exist, and skips them when one is missing', async () => {
-    const { default: worker } = await import('../index');
+    const { runCronPass } = await import('../cron');
     const h = accountHarness({ now: NOW });
     await member(h, 'old', CUTOFF);
     await member(h, 'gone', dayOf(NOW));
     await h.kv.put('tomb:hashgone', JSON.stringify({ deletedAt: 1, lastSeenDay: dayOf(NOW) }));
     const { ACCOUNT_TOMBSTONES: _kv, ...unbound } = h.env;
     void _kv;
-    await worker.scheduled(undefined, unbound);
+    await runCronPass(unbound, Date.now(), 'main');
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(2);
-    await worker.scheduled(undefined, h.env);
+    await runCronPass(h.env, Date.now(), 'main');
     expect(await n(h.db, 'SELECT 1 FROM member')).toBe(0);
   });
 });

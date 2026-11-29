@@ -30,7 +30,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | Q | Topic | Ruling | Fable's advice |
 |---|---|---|---|
 | 1 | Merge train (S7) | **Declared stacks only (`train:<name>`), at most 4 PRs, as a trial; review after three trains.** Each train runs CI through a draft PR. No grouping of unrelated PRs | same |
-| 2 | Event-driven steward (S6) | **Yes, fail-closed.** It auto-merges on green + APPROVE unless the title, a label or a path matches the exclusion list: `HOLD FOR LEAD` (title or label), bless bot PRs, `data/arena/results.json`, the promotion PR, `.github/workflows/**` | same |
+| 2 | Event-driven steward (S6) | **Yes, fail-closed.** It merges on green + APPROVE (the gatekeeper merges directly; auto-merge is off, see "Step 2: merge on green" below) unless the title, a label or a path matches the exclusion list: `HOLD FOR LEAD` (title or label), bless bot PRs, `data/arena/results.json`, the promotion PR, `.github/workflows/**` | same |
 | 3 | Default on deadline (S3) | **Docs and UI copy and layout only, after at least 48 h.** Every defaulted item is listed on the promotion PR for veto | same |
 | 4 | Queue on GitHub (S0) | **Yes: labels are the queue.** `cloud-queue.md` is retired; the PM ledger stays local for rulings and preferences | same |
 | 5 | Pacing (S0) | **Opus stops at 5 points ahead of pace; all new tasks stop at 90% of the week.** The source is Q17 | same |
@@ -38,14 +38,14 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 | 7 | Parallel builders (§6) | **4 builders, auto-lowered by the governor.** The lead chose this over Fable's advice; the governor and the stuck-CI metric are the guard | 2, across slices only, until 3 plans are measured |
 | 8 | Release notes (S9) | **Per-PR fragments plus the verify check, switched on after the current promotion (PR 1747) lands.** One supervised promotion compares the fold with a hand draft | same |
 | 9 | Overseers (§7) | **`fleet-supervisor` now, hourly, obeying the pace hold; `devops-engineer` weekly CI report; `factory-auditor` deferred** until receipts and a usage source exist | same |
-| 10 | Dashboard (§8.2) | **Use and improve the lead's existing plan page** (the execution-plan artifact the PM rebuilds daily), not a new page. It already carries an executive board, the weekly usage reading and token tables by lane, so the factory gets **a "Code factory" section added to the PM's daily rebuild**: the five GitHub-derived metrics first (green-to-merge wait, CI hours per merged PR, the lead's ruling queue, main red share, stuck runs), then the rest as each gets a baseline. An edit made outside the rebuild would be overwritten the next morning. GitHub stays the source of truth. The page is shared by link, so it carries no secrets | a daily board-issue comment first |
+| 10 | Dashboard (§8.2) | **Use and improve the lead's existing plan page** (the execution-plan artifact the PM rebuilds daily), not a new page. It already carries an executive board, the weekly usage reading and token tables by lane, so the factory gets **a "Code factory" section added to the PM's daily rebuild**: the five GitHub-derived metrics first (green-to-merge wait, CI hours per merged PR, the lead's ruling queue, main red share, stuck runs), then the rest as each gets a baseline. An edit made outside the rebuild would be overwritten the next morning. GitHub stays the source of truth. The page is shared by link, so it carries no secrets | a daily Actions summary first. 25 Nov: no public board issue; reports go to Actions summaries and artifacts, read by the PM into the private page |
 | 11 | Studio roster (§9) | **Refresh `render-vfx`, `blender-art`, `content-validator` and `playtest`, add the agent-file check, and add `backend-engineer`, `release-manager` and `tech-artist`.** The rest wait for receipts. *`tech-artist` added by the lead on 24 Nov, after re-anchoring it on realism and the wow (§9.7); it starts with the hero-moment list and captures* | refresh plus `backend-engineer` and `release-manager` |
 | 12 | Producer skill | **Commit it after the lead's review, scrubbed as public text**: no session or artifact ids, budgets or personal preferences, and short | same |
 | 13 | Phase locks (§9.4) | **Deferred until the Steam demo (GH-1418) has a date** | same |
 | 14 | CI watchdog (§7.1) | **A scheduled GitHub Action (no tokens), never a cloud session.** It cancels after 20–30 min with no step finishing and re-runs failed jobs once. **Never on `main`**, whose run carries the release step | same |
 | 15 | Readability gate (§9.7) | **A trade always comes to the lead. The scorecard is report-only until its noise floors are measured**, per the repo's floors-from-measured-runs rule. *Re-anchored by the lead on 24 Nov: technical art's goal is realism and a wow effect; readability and the preset's cost budget are its guard rails, and the lead's wow review is its truth signal (§9.7)* | same |
 | 16 | Learning loop (§8.5) | **Post-mortems as issue comments, freely. A playbook line lands only by reviewed PR, with at most ~20 lines per station** | same |
-| 17 | Usage source (new) | **The PM reads usage each day (`get_usage` or by hand) and posts it to the board issue; scripts read that post.** The token metrics are built around a daily reading. The PM's plan page already records such readings by hand, so this formalises an existing habit | same |
+| 17 | Usage source (new) | **The PM reads usage each day (`get_usage` or by hand), PRIVATELY, and passes it to `tools/factory/pace.mjs`; the reading is never posted to a public issue or written to the repo, and only the decision (`ok`, `no-new-opus`, `stop-all`) and the builder cap may be shared.** The repository and its issues are public, so the usage figure stays on the PM's private plan page, which already records such readings by hand. *Amended 25 Nov 2026: this replaces "posts it to a public issue; scripts read that post"; token metrics built on a posted reading wait for a private source* | same |
 | 18 | Unattended rights (new) | **Q1, Q2 and Q14 are one grant with one exclusion list. Before any of it is built, verify what the steward's GitHub credential can do, and require CI checks on `dev`'s branch protection**, so a steward bug cannot merge red | same |
 | 19 | Who runs technical art (new, 24 Nov) | **Split by hardware, one owner.** The `tech-artist` agent (Opus for judgement and review, Sonnet for scripts) runs on the cloud worker "RL cloud — probes", renamed "RL cloud — tech art and probes". It owns the hero-moment list, realism briefs, review of every R6 and frame-moving R2 change, the realism checks and the budget numbers. Hero-moment captures, look-dev and Blender run on the Mac station at its request, batched into the one Mac slot by the PM. Meshy still needs the lead's typed go. `render-vfx` and `blender-art` build, and do not judge their own output; `perf-analyst` owns the cost side of each trade. **The lead gives the wow verdict and rules on trades**; the producer owns the schedule and the Mac queue | — |
 
@@ -53,7 +53,7 @@ Also: `playtest.md` carries 2 stale references, on top of the three stale agents
 
 | Step | What | Rulings |
 |---|---|---|
-| P0 | **Prerequisites**: verify the steward's credential; require checks on `dev`; the PM's daily usage post | Q17, Q18 |
+| P0 | **Prerequisites**: verify the steward's credential; require checks on `dev`; the PM's daily private usage reading, passed to `pace.mjs` | Q17, Q18 |
 | 1 | `factory:*` labels, issue form, PR template; the queue moves to labels | Q4 (F0) |
 | 2 | The event-driven steward with the fail-closed exclusion list, plus the heartbeat | Q2 (F2) |
 | 3 | Refresh the four stale agents; the agent-file check (with its falsification); add `backend-engineer`, `release-manager` and `tech-artist` on "RL cloud — tech art and probes" (Q19; its first output: the ranked hero-moment list and the first wow captures, batched on the Mac); `pnpm release:align` | Q11 (F10, part of F11 and F13) |
@@ -100,6 +100,8 @@ An issue whose key has left the plan is reported as `dropped` and left alone; th
 **Privacy.** The repository is public and the plan page is private. An issue carries "the PM's plan page" as its source
 with no link. An input containing `claude.ai`, an artifact path, a session id, a usage percentage or a token figure is
 refused, by `validatePlan` and again when the body is built. No issue, comment, file or log may carry any of them.
+The pacing governor follows the same rule: the PM passes the usage reading to `pace.mjs` privately, and only its decision
+and builder cap (`pace: ok; builders: 4`) may be shared in an Actions summary.
 
 #### Step 2: merge on green (lions-gatekeeper)
 
@@ -124,7 +126,7 @@ fork, a bot author, a HOLD FOR LEAD, NEXT RELEASE or PARKED title, a blocking la
 than 3000 files, or a change under `.github/workflows/`, `.github/factory-labels.json`, `tools/factory/gatekeeper.mjs` or
 `data/arena/results.json`. **Any change under `packages/sim/` is excluded unless the PR also carries `sim-guard:approved`**
 (sim-guard reviewed it: invariants, determinism, golden hash). New commits, a draft conversion, an unlabel or a newly
-applicable exclusion switch off any auto-merge that had been armed (new commits and a draft also remove the label).
+applicable exclusion stops the merge (new commits and a draft also remove the label); auto-merge is never armed (see the ruling below).
 
 The approval and the sim-guard label count only when applied by someone in the `FACTORY_APPROVERS` repository variable
 (comma-separated logins; it fails closed when empty, so nobody may approve until it is set). While agents act as the lead,
@@ -137,9 +139,14 @@ The app key is confined: `STEWARD_APP_PRIVATE_KEY` appears in exactly one job, w
 
 Recommendation to the lead: also add `memory` to the `dev` ruleset's required checks, as a second lock behind the gatekeeper.
 
-The lead's two settings: the repository variable `STEWARD_APP_ID` with the secret `STEWARD_APP_PRIVATE_KEY` (the app's PEM;
-both empty means "gatekeeper not configured: no action"), and Settings → General → "Allow auto-merge". The app needs
-Contents and Pull requests write permissions and must be installed on this repository.
+The lead's settings: the repository variable `STEWARD_APP_ID` with the secret `STEWARD_APP_PRIVATE_KEY` (the app's PEM;
+both empty means "gatekeeper not configured: no action"), and `FACTORY_APPROVERS`. The app needs Contents and Pull
+requests write permissions and must be installed on this repository.
+
+**Auto-merge is off, and stays off** (the lead, 25 Nov 2026): Settings → General → "Allow auto-merge" is unchecked.
+GitHub's auto-merge waits only for the ruleset's required checks, so it merged PRs with a red `visual`; the gatekeeper
+merges directly and needs none of it. **No agent enables auto-merge on any PR, and no agent merges its own PR.** A PR
+the gatekeeper excludes is merged by hand by the steward (the RL steward, on the Mac), never by its author.
 
 ---
 
@@ -341,12 +348,16 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
   preferences. Everything that drives work moves to labels and issue comments (P9).
 - **WIP limits** per lane and per station: at most 1 slice in build per cloud worker, 3 Mac subagents, 1 Metal or
   Blender job, 1 bless in flight (that last one is already a protocol in HANDOVER §7).
-- **The pacing governor** (P7): one script, `tools/factory/pace.ts`. It reads the reset time (Wednesday 11:00Z) and
-  the usage so far, and prints `ahead`, `on pace` or `behind` against a straight line to the reset. The cloud keepalive
-  refuses to brief a new Opus task while the reading is `ahead` by more than N points (N is the lead's number,
-  default 5). This is arithmetic, not judgement, so it can run on a schedule.
-- **Metrics** (§8) are written once a day to the factory dashboard and a pinned "factory board" issue, and the plan
-  artifact reads from there.
+- **The pacing governor** (P7): one script, `tools/factory/pace.mjs`. It reads the reset time (Wednesday 11:00Z) and
+  the usage so far, which the PM passes privately as `--used` (never posted, never written to a file, never printed),
+  and prints ONLY the decision and the builder cap, for example `pace: no-new-opus; builders: 1`. The decision compares
+  the usage with a straight line to the reset: `stop-all` at 90% or more of the week, `no-new-opus` when usage is more
+  than 5 points ahead of that line (both the lead's numbers, Q5), otherwise `ok`. The builder cap (Q7: 4, auto-lowered)
+  is 4 when on or behind pace, 2 when ahead but under the Opus limit, 1 when Opus is held, 0 when stopped; the lowering
+  steps are a default the lead has not ruled on. The cloud keepalive refuses to brief a new Opus task on `no-new-opus`.
+  This is arithmetic, not judgement, so it can run on a schedule; only the decision may leave the PM's machine.
+- **Metrics** (§8) go to the Actions run summaries and artifacts (no public board issue, the lead's ruling of 25 Nov),
+  and the PM reads them into the private plan page once a day.
 
 ### S1 Intake: owned by the PM (triage), with a Haiku triage agent
 
@@ -383,7 +394,7 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
 
 ### S3 Ruling: owned by the lead, brokered by the PM
 
-- **Batching** (P5): the PM collects open questions into **one ruling card a day** on the factory board issue: each
+- **Batching** (P5): the PM collects open questions into **one ruling card a day** in the PM's private plan page: each
   question with its recommended default and a deadline. A question with no answer by its deadline takes its default
   **only** where the lead has said in advance that the class may (for example R0 and R1 copy questions). R4, R5 and R6
   questions never default.
@@ -528,6 +539,12 @@ factory:intake → factory:triaged → factory:designing → factory:awaiting-ru
 side states: factory:blocked (names its blocker in a comment), factory:parked (existing `parked`)
 ```
 
+- **Issue status, alongside the state** (the lead's rule, 27 Nov 2026): `status:in-progress` on an issue being worked
+  and on one whose PR is merged to `dev` but not on `main`; `status:done`, with the issue closed, only once the change
+  reaches `main`. A `dev` merge closes nothing. `factory-promote-status.yml` (`tools/factory/promote-status.mjs`) flips
+  it on every push to `main`, for each issue a PR body closes (`Closes GH-NNN`), and lists any PR with no closing line
+  for a flip by hand. The queue skips a slice that carries either status.
+
 - Exactly one `factory:` label per issue or PR is the rule. `factory-labels.yml` is a create-and-update sync of the label
   set from `.github/factory-labels.json`; enforcing a single state label (and commenting when a station moves an item, so
   the issue timeline **is** the audit trail) is not built.
@@ -573,6 +590,11 @@ builds. What makes them unsafe today is the **shared working tree** (P6) and **h
 |---|---|---|---|---|
 | **Across lanes** | a slice (one issue, one PR) | an ephemeral cloud builder session per slice (`create_session` from `origin/dev`), or a lane worker | its own container and clone, so it cannot race on the git index | the pacing governor's WIP number, default 4 builders |
 | **Inside a slice** | a plan task in the current wave | sub-agents of the slice's builder (the Agent tool with `isolation: worktree`, or a `Workflow` fan-out when the lead has opted into one) | one git worktree per task | 3 on the Mac (today's rule), 4 in a cloud builder |
+
+The dispatcher exists (`tools/factory/dispatch.mjs`, step 10) and is **off by default**. `planDispatch` only plans: it
+picks up to the pace cap minus the open `factory:building` issues, round-robin across lanes, never two slices that share a
+`lock:*` (nor one whose lock a building issue holds), and R6 slices only on the Mac, one at a time. It starts nothing
+in either mode (no `child_process`, no session spawn); switching real builders on is the lead's decision.
 
 The slice's builder integrates its own tasks. It merges each task branch into the slice branch in wave order, runs
 `factory:verify` once on the result, and opens **one** PR. CI cost stays one run per slice, and the merge train (S7)
@@ -647,7 +669,7 @@ nothing notices a run that hangs short of them or never starts.
 
 | Trigger | What it does |
 |---|---|
-| Daily, and on any red `ci` run on `dev` or `main` | Root-causes the red: a flake, a real break, the runner, a cache miss or a quota. It posts the cause on the PR or on the factory board, with the run link and the failing step |
+| Daily, and on any red `ci` run on `dev` or `main` | Root-causes the red: a flake, a real break, the runner, a cache miss or a quota. It posts the cause on the PR, or in the Actions summary and the `ci-watch.md` artifact (read by the PM into the private page), with the run link and the failing step |
 | An SLO breach from the dashboard (§8.3) | Investigates that SLO: the steward heartbeat, a run near its timeout, the artifact quota, a bimodal scenario |
 | Weekly | A **CI health report**: per-job and per-step p50 and p90 durations, the critical path, the flaky-test list (the same sha with different outcomes), cache hit rates (Playwright, Blender), timeout headroom, Actions minutes, artifact storage |
 
@@ -740,13 +762,13 @@ Sonnet, with Haiku sub-agents for the counting.
 | The steward's heartbeat | its heartbeat comment (§S6) | under 2 h old |
 | Environment trouble | the worker's last events: a proxy refusal, a full disk, a missing tool | none repeated |
 
-**What it may do on its own** (each action is logged on the factory board):
+**What it may do on its own** (each action is logged in the PM's private plan page):
 1. Send the worker a resume message ("continue from where you left off; your slice is GH-NNN").
 2. Re-brief an idle worker with the next slice from the GitHub queue (S0). This replaces the PM's keepalive loop.
 3. Move an orphaned slice to `factory:blocked` with the reason, or back to `factory:ready-to-build` for another
    builder.
 
-**What it only escalates** (a push notification to the lead and a line on the board): a worker that stays
+**What it only escalates** (a push notification to the lead and a line on the private plan page): a worker that stays
 `failed` or `disconnected` after two resumes; a `blocked` worker whose question needs the lead; any environment
 change (network, credentials, setup script), which needs the user's own approval anyway; archiving a session
 (proposed, never done unasked); a model fallback on an Opus-only task (R4, R5).
@@ -811,7 +833,7 @@ flowchart LR
     E["sessions + heartbeats"] --> C
     C["collector<br/>scheduled, hourly<br/>tools/factory/collect.ts"] --> S[("dashboard data<br/>artifact database")]
     S --> V["factory dashboard<br/>(claude.ai artifact)"]
-    S --> F["factory board issue<br/>daily comment"]
+    S --> F["Actions summary + artifact<br/>(read by the PM)"]
     S --> AL{"SLO check"}
     AL -- "breach" --> N["push notification to the lead<br/>+ issue comment<br/>+ devops-engineer brief"]
 ```
@@ -820,8 +842,7 @@ flowchart LR
   recomputes everything from GitHub, so a lost hour loses nothing. GitHub stays the source of truth, and the store is
   a cache.
 - **The store and view** is a private claude.ai dashboard artifact with its own small database. It is shareable with
-  the lead and nothing else. The daily board-issue comment mirrors the headline numbers, so the record also lives in
-  the repo's history.
+  the lead and nothing else. The Actions summaries and artifacts (7 days) carry the raw reports; the PM reads them into the private page.
 
 ### 8.3 Metrics, SLOs and alerts
 
@@ -897,7 +918,7 @@ into a list of seven shapes that every new check is held against. The factory ge
 3. **A mechanical fix beats a playbook line.** Each playbook line carries the escape that caused it and the date. The
    `factory-auditor` prunes it once a mechanical check covers it, or after 60 days with no repeat. That keeps the
    playbooks short, and their token cost visible.
-4. **A weekly retro** goes on the factory board, after the usage reset, written by the `factory-auditor` from the
+4. **A weekly retro** goes to the PM's private plan page, after the usage reset, written by the `factory-auditor` from the
    receipts. It lists each station's yield and escape rate against last week, the top three escapes, what changed
    because of them, and whether last week's changes moved the numbers. A change that did not move its number is
    reverted or rethought, never kept on faith.
@@ -1249,7 +1270,7 @@ touches that work:
 
 | Phase | Delivers | Fixes | Size |
 |---|---|---|---|
-| F0 | `factory:*` labels, `risk:*` labels, the issue form, a PR template (receipt, risk class, `Closes GH-NNN`, falsification, release-notes fragment or `Release-notes: none`), the factory board issue | P9, P10 | 0.5 day, no code |
+| F0 | `factory:*` labels, `risk:*` labels, the issue form, a PR template (receipt, risk class, `Closes GH-NNN`, falsification, release-notes fragment or `Release-notes: none`), the Actions summary and artifact reports (no public board issue) | P9, P10 | 0.5 day, no code |
 | F1 | `tools/factory/gate-matrix.json` + `pnpm factory:verify` + its tests and falsification | P6, the casebook rule | 1–1.5 days |
 | F2 | the event-driven steward: subscribe on open, merge on green+approve, the heartbeat task, the idle page | P3, P8 | 1 day (session config and a brief, almost no repo code) |
 | F3 | the merge train: `tools/factory/train.ts` (compose, push, bisect), the exclusion rules, tests | P1 | 2 days |
@@ -1258,7 +1279,7 @@ touches that work:
 | F6 | the pacing governor (`tools/factory/pace.ts`) | P7 | 0.5 day |
 | F7 | **parallel build**: touch sets in the plan template, the scheduler (`tools/factory/schedule.ts`: conflict graph, `lock:*` labels, WIP cap), ephemeral builder sessions, release-notes fragments (a schema change) | P6, wall clock | 2–3 days |
 | F8 | **the three overseers** (with the `devops-engineer`'s CI watchdog, `tools/factory/ci-watch.ts`): `.claude/agents/devops-engineer.md`, `.claude/agents/factory-auditor.md` and `fleet-supervisor` (`tools/factory/fleet.ts` plus its cloud scheduled task, replacing the PM's keepalive and idle-worker loops), the first CI health and token reports, and the ownership table of §7.4 | P1, P2, P7 | 1 day, then one report each a week |
-| F9 | **observability**: the receipt schema, the collector, the dashboard artifact, the SLO alerts, the board issue | §8 | 1.5–2 days |
+| F9 | **observability**: the receipt schema, the collector, the dashboard artifact, the SLO alerts, the Actions summary and artifact reports (no public board issue) | §8 | 1.5–2 days |
 | F10 | **studio wave 0**: refresh `render-vfx`, `blender-art` and `content-validator`; the agent-file check (a named `pnpm` script must exist) with its falsification | stale agents | 0.5–1 day |
 | F11 | **studio wave 1**: `backend-engineer`, `audio-designer`, `tech-artist`, `ux-designer`, `qa-engineer`, the `producer` skill; the issue form's "lead discipline" and "crew" fields; the unit and mission crew templates | §9 gaps | 2 days |
 | F12 | **studio wave 2**: the eight roles of §9.5's wave 2, each only if wave 1's receipts show agents pay | §9 gaps | 2 days |

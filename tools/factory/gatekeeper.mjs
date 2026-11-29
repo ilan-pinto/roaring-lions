@@ -46,6 +46,18 @@ const SIM_PREFIX = 'packages/sim/';
 const REQUIRED_RUNS = ['gates', 'memory', 'visual', 'determinism (ubuntu-latest)'];
 const SKIPPABLE_RUNS = ['determinism (macos-latest)', 'determinism (windows-latest)'];
 const GREEN = ['success', 'skipped', 'neutral'];
+/** The gatekeeper's own job name AND the app that reports it: GitHub Actions runs the job, so its check runs carry the app
+ *  slug `github-actions`. Its own runs are ignored when it reads CI, and only a run that matches BOTH (the exact name,
+ *  case and spaces included, and that app) is skipped: a check named the same by another app, a commit status, or a run
+ *  the API reported no app for is CI like any other and counts (GH-1813). */
+const OWN_CHECK = 'gatekeeper';
+const OWN_APP = 'github-actions';
+/** The app slug of a check run, whether it came normalised (`app: 'slug'`) or as the API returns it (`app: { slug }`); null when unknown. */
+const appOf = (r) => (typeof r.app === 'string' ? r.app : (r.app && typeof r.app.slug === 'string' ? r.app.slug : null));
+/** Is this run the gatekeeper's own? Exact name and exactly the Actions app, never one alone. */
+const isOwnRun = (r) => r.name === OWN_CHECK && appOf(r) === OWN_APP;
+/** A check run as the API returns it, in the one shape `checksVerdict` reads (the app's slug kept, null if the API gave none). */
+export const checkRunOf = (r) => ({ name: r.name, status: r.status, conclusion: r.conclusion, app: r.app?.slug ?? null });
 const PROTECTED_PATHS = ['data/arena/results.json'];
 // Risk class R7: every workflow, label list and issue form, and every factory tool.
 const PROTECTED_PREFIXES = ['.github/', 'tools/factory/'];
@@ -90,7 +102,12 @@ function exclusionsOf(pr, files) {
 export function checksVerdict(runs, strictSim = false) {
   const reasons = [];
   if (runs.length === 0) reasons.push('There are no check runs on the head commit yet.');
+  // The gatekeeper's own job is not CI: its check runs sit on the PR head, so its own in-progress run and its earlier
+  // refused or failed runs must not block it. Only a run with the exact name AND the Actions app is skipped (`isOwnRun`);
+  // any other name ('gatekeeper-foo', 'Gatekeeper', ' gatekeeper'), another app's run of the same name, a status and a run
+  // with no app all still count.
   for (const r of runs) {
+    if (isOwnRun(r)) continue;
     if (r.status !== 'completed') reasons.push(`${r.name} is still running.`);
     else if (!GREEN.includes(r.conclusion ?? '')) reasons.push(`${r.name} ${r.conclusion === 'failure' ? 'failed' : `ended as ${r.conclusion}`}.`);
   }
@@ -272,7 +289,7 @@ async function checkRunsOf(repo, sha, token) {
   const out = [];
   for (let page = 1; page <= 30; page++) {
     const res = await api('GET', `/repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`, token);
-    for (const r of res.check_runs) out.push({ name: r.name, status: r.status, conclusion: r.conclusion });
+    for (const r of res.check_runs) out.push(checkRunOf(r));
     if (res.check_runs.length < 100) break;
   }
   const st = await api('GET', `/repos/${repo}/commits/${sha}/status`, token);
