@@ -11,7 +11,7 @@
 // a PNG plus the camera/tick state the capture was taken at.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { chromium, type Browser, type Page } from 'playwright';
 import { BOOT_SETTLE_SCRIPT, FREEZE_FRAME_LOOP_SCRIPT, INSIGNIA_READY_SCRIPT, insigniaReadyRefusal, NODE_REPAINT_SCRIPT, bootFreezeRefusal, bootFreezeScriptFor } from './capture-protocol';
@@ -67,7 +67,13 @@ async function waitForServer(port: number, timeoutMs: number): Promise<void> {
  *  the ambiguous case where the safe move is to leave it alone. Returns the child
  *  process to tear down at the end, or `null` if an existing server was reused
  *  (and therefore must not be touched). */
-export async function ensureDevServer(port: number, repoRoot: string, tag: string): Promise<ChildProcess | null> {
+export async function ensureDevServer(
+  port: number,
+  repoRoot: string,
+  tag: string,
+  /** Also write the server's output to this file as it arrives (`ui:shots --diag`); otherwise it is printed only on a failed start. */
+  logPath?: string
+): Promise<ChildProcess | null> {
   if (await isServerUp(port)) {
     console.log(`[${tag}] reusing dev server already listening on :${port} (not managed, will not be killed)`);
     return null;
@@ -84,8 +90,17 @@ export async function ensureDevServer(port: number, repoRoot: string, tag: strin
     detached: true,
   });
   let out = '';
-  child.stdout?.on('data', (d: Buffer) => (out += d.toString()));
-  child.stderr?.on('data', (d: Buffer) => (out += d.toString()));
+  const tee = (d: Buffer) => {
+    out += d.toString();
+    if (logPath === undefined) return;
+    try {
+      appendFileSync(logPath, d);
+    } catch {
+      // a diagnostic log, never a reason to fail the server
+    }
+  };
+  child.stdout?.on('data', tee);
+  child.stderr?.on('data', tee);
   try {
     await waitForServer(port, 30_000);
   } catch (err) {

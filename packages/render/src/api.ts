@@ -608,6 +608,13 @@ export interface RendererOptions {
    */
   buildingFit?: BuildingFit;
   /**
+   * GH-1704: a structure type's authored `garrison_floor_share` (`data/structures.json`), keyed by type id: where the garrison roof cut
+   * stands the top floor of a multi-floor mesh that models none, as a share of its roof deck. Absent, or a type absent from it:
+   * `(floors - 1) / floors`. Presentation only. The app builds it from the data (`garrisonFloorSharesOf`), because `@lions/render` does not
+   * import `@lions/data` and `@lions/sim` does not carry the field.
+   */
+  garrisonFloorShares?: Readonly<Record<string, number>>;
+  /**
    * Each unit type's bought kit tiers by track (`armour`, `sensors`,
    * `firepower`), keyed by type id -- GH-238, kitted vehicles. A mesh
    * vehicle's template keeps the `kit_*` parts its tiers own and merges them

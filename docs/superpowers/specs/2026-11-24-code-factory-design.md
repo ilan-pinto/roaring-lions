@@ -539,6 +539,12 @@ factory:intake → factory:triaged → factory:designing → factory:awaiting-ru
 side states: factory:blocked (names its blocker in a comment), factory:parked (existing `parked`)
 ```
 
+- **Issue status, alongside the state** (the lead's rule, 27 Nov 2026): `status:in-progress` on an issue being worked
+  and on one whose PR is merged to `dev` but not on `main`; `status:done`, with the issue closed, only once the change
+  reaches `main`. A `dev` merge closes nothing. `factory-promote-status.yml` (`tools/factory/promote-status.mjs`) flips
+  it on every push to `main`, for each issue a PR body closes (`Closes GH-NNN`), and lists any PR with no closing line
+  for a flip by hand. The queue skips a slice that carries either status.
+
 - Exactly one `factory:` label per issue or PR is the rule. `factory-labels.yml` is a create-and-update sync of the label
   set from `.github/factory-labels.json`; enforcing a single state label (and commenting when a station moves an item, so
   the issue timeline **is** the audit trail) is not built.

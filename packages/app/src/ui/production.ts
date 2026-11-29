@@ -33,6 +33,7 @@ import {
   linesShown,
   rallyMarks as rallyMarksFor,
   RALLY_FLASH_MS,
+  refusedBuildNote,
   tileState,
   worksTileState,
   type WorksTileState,
@@ -505,7 +506,7 @@ export class ReinforcementDock {
         this.opts.onBought?.(unit.id);
         this.opts.note(t('dock.note.building', { name, ...this.deployWhere(line) }), 'info');
       } else {
-        this.opts.note(t('dock.note.cannotBuild', { name }), 'mute');
+        this.opts.note(refusedBuildNote(unit, this.opts.runtime, name), 'mute');
         this.opts.onDeny?.();
       }
       el.blur(); // keep the keyboard on the battlefield

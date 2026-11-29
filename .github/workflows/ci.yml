@@ -11,6 +11,10 @@ on:
     # main is production (each push deploys); dev is where every PR lands (lead, 17 Nov 2026).
     branches: [main, dev]
   pull_request:
+  # The dev nightly (dev-nightly.yml) dispatches this whole suite on dev each night; its verdict goes to GH-1378. A
+  # dispatched dev run shares the `dev-push` concurrency group below, so a newer dev push supersedes it (the verdict
+  # then says so): only dev's tip needs a full run. `version` stays main-push only.
+  workflow_dispatch: {}
 
 # Least privilege by default: a job that needs more (the release bump, the
 # bless PR, the nightly's issue) declares its own block.
@@ -736,8 +740,9 @@ jobs:
     # leave this job's check run `failure` in the Checks API, and the gatekeeper reads check runs and needs every one green. An install or
     # checkout flake here would otherwise block every PR. tools/src/ci/report-only-steps.test.ts pins it.
     runs-on: ubuntu-latest
-    # ui:shots 19 + the locale pass + index and uploads ~1 + setup ~1.5: ~22; at 93/63 ~31; floor 39
-    timeout-minutes: 60
+    # ui:shots 19 + the locale pass + index and uploads ~1 + setup ~1.5: ~22; at 93/63 ~31; floor 39. 75, not 60, so the step
+    # timeouts (Playwright 10 + 25 + 25 + index 5 + diagnosis summary 3 = 68) still fit inside the job's own.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         continue-on-error: true
@@ -793,7 +798,17 @@ jobs:
         if: ${{ success() || failure() }}
         continue-on-error: true
         timeout-minutes: 25
-        run: pnpm ui:shots -- --port=5176 --res=1400x900 --out=ui-shots-output
+        run: pnpm ui:shots -- --port=5176 --res=1400x900 --out=ui-shots-output --diag=${{ github.workspace }}/ui-shots-diag
+      # PR 1815: since the visual split the walk above stops at 12 or 14 of its 34 captures, because battlefield pages boot slower and
+      # slower as it goes (a warm Vite cache was tried first and changed nothing). `--diag` records, with a timestamp on each line, what
+      # could be accumulating: pages and contexts open, CPU per Chromium process type, JS heap per page, load average, free memory, the
+      # busiest processes, page crashes, console errors, each navigation and its load, and the dev server's own output
+      # (tools/src/ui-review/shots-diag.ts). This prints it into the run summary; the upload below keeps the raw files. REPORT-ONLY.
+      - name: Summarise the ui:shots diagnosis (report-only)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        run: pnpm --silent --filter @lions/tools exec tsx src/ui-review/shots-diag.ts --summary=${{ github.workspace }}/ui-shots-diag >> "$GITHUB_STEP_SUMMARY"
       # GH-1406/GH-1407, the lead's ruling D9 on PR 1474: the same walk once per shipped locale but en (`--lang=all`), with the overflow
       # probe reported per locale, into ui-shots-output/locales/<id>/ (uploaded with the captures below). REPORT-ONLY, like the step above.
       # With no locale shipped it prints one line and exits 0 before a port or a browser is touched (`shot-locales.ts`). Each locale is
@@ -836,6 +851,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
           compression-level: 0
+      - name: Upload the ui:shots diagnosis (report-only)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-shots-diag
+          path: ui-shots-diag
+          if-no-files-found: ignore
+          retention-days: 3
 
   # The check the gatekeeper requires BY NAME (REQUIRED_RUNS): do not rename it. It fails unless every slice succeeded
   # and every scene shard ran exactly its group and compared at least one scenario (tools/ci/visual-aggregate.mjs,

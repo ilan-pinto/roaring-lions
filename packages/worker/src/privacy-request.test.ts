@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import worker from './index';
 import { handleFeedback } from './feedback-ingest';
-import { setFeedbackOpen, feedbackDetail, applyFeedbackAction, purgeExpired } from './feedback-triage';
+import { setFeedbackOpen, feedbackDetail, applyFeedbackAction, purgeExpired, purgePrivacyRequests } from './feedback-triage';
 import { handleStats } from './stats';
 import { FEEDBACK_HTML } from './feedback-page';
 import { renderPrivacy, privacyValues, PRIVACY_CONTACT, PRIVACY_MIN_AGE } from './privacy-page';
@@ -127,7 +127,7 @@ describe('privacy requests have their own daily bucket (L3)', () => {
   });
 });
 
-describe('the 180-day purge trims a privacy request to its type (L1)', () => {
+describe('the 180-day retention pass trims a privacy request to its type (L1; GH-1417: its own pass, on odd UTC days)', () => {
   const DAY_MS = 86_400_000;
   const seed = () => {
     const h = setup();
@@ -144,6 +144,7 @@ describe('the 180-day purge trims a privacy request to its type (L1)', () => {
     return h;
   };
   const rows = (h: ReturnType<typeof setup>) => h.db.raw.prepare('SELECT id, text, contact, note FROM feedback ORDER BY id').all();
+  /** Both passes have run, in either order. */
   const TRIMMED = [
     { id: 1, text: 'Request: deletion', contact: null, note: null },
     { id: 2, text: 'Request', contact: null, note: null },
@@ -152,38 +153,94 @@ describe('the 180-day purge trims a privacy request to its type (L1)', () => {
     { id: 5, text: 'Request: export\nAccount: Noa\n\nMy file, please.', contact: 'dana on Discord', note: 'called her' },
     { id: 6, text: 'Request: deletion\nof the old map', contact: null, note: 'called her' },
   ];
+  /** Only the retention pass has run. */
+  const RETENTION_ONLY = [
+    { id: 1, text: 'Request: deletion', contact: null, note: null },
+    { id: 2, text: 'Request', contact: null, note: null },
+    { id: 3, text: 'Request: access\nAccount: Dana', contact: 'dana on Discord', note: 'called her' },
+    { id: 4, text: 'more tanks', contact: 'dana on Discord', note: 'called her' },
+    { id: 5, text: 'Request: export\nAccount: Noa\n\nMy file, please.', contact: 'dana on Discord', note: 'called her' },
+    { id: 6, text: 'Request: deletion\nof the old map', contact: 'dana on Discord', note: 'called her' },
+  ];
 
   it('keeps "Request: deletion" and nothing else at 181 days; leaves one at 179 days, a fresh one and an ordinary note alone', async () => {
     const h = seed();
-    // Rows 1 and 2 (trimmed), 4 and 6 (the ordinary purge): four rows, counted by the ONE update the batch already ran.
-    expect(await purgeExpired(h.env, NOW)).toBe(4);
-    expect(rows(h)).toEqual(TRIMMED);
+    expect(await purgePrivacyRequests(h.env, NOW)).toBe(2); // rows 1 and 2: the two privacy requests past 180 days
+    expect(rows(h)).toEqual(RETENTION_ONLY);
   });
 
   it('is idempotent: a second run matches no row and changes nothing, the "Request" fallback included', async () => {
     const h = seed();
-    await purgeExpired(h.env, NOW);
-    expect(await purgeExpired(h.env, NOW)).toBe(0);
-    expect(rows(h)).toEqual(TRIMMED);
+    await purgePrivacyRequests(h.env, NOW);
+    expect(await purgePrivacyRequests(h.env, NOW)).toBe(0);
+    expect(rows(h)).toEqual(RETENTION_ONLY);
   });
 
-  it('trims a request the purge slice no longer reaches: contact already gone, note and full text still there', async () => {
+  it('the main pass does not trim: it clears contacts and ids, and leaves a privacy request\'s note and text for the retention pass', async () => {
+    const h = seed();
+    expect(await purgeExpired(h.env, NOW)).toBe(4); // rows 1, 2, 4 and 6 hold a contact past 180 days
+    expect(rows(h)).toEqual([
+      { id: 1, text: 'Request: deletion\nAccount: Dana #1234\n\nPlease delete me.', contact: null, note: 'called her' },
+      { id: 2, text: 'my own free text with a name', contact: null, note: 'called her' },
+      { id: 3, text: 'Request: access\nAccount: Dana', contact: 'dana on Discord', note: 'called her' },
+      { id: 4, text: 'more tanks', contact: null, note: 'called her' },
+      { id: 5, text: 'Request: export\nAccount: Noa\n\nMy file, please.', contact: 'dana on Discord', note: 'called her' },
+      { id: 6, text: 'Request: deletion\nof the old map', contact: null, note: 'called her' },
+    ]);
+  });
+
+  it('the two passes end in the same rows in either order, and neither misses nor re-trims what the other did', async () => {
+    const a = seed();
+    await purgeExpired(a.env, NOW);
+    await purgePrivacyRequests(a.env, NOW);
+    const b = seed();
+    await purgePrivacyRequests(b.env, NOW);
+    await purgeExpired(b.env, NOW);
+    expect(rows(a)).toEqual(TRIMMED);
+    expect(rows(b)).toEqual(TRIMMED);
+    // and a second round of both, in the other order, changes nothing
+    expect(await purgePrivacyRequests(a.env, NOW)).toBe(0);
+    expect(await purgeExpired(a.env, NOW)).toBe(0);
+    expect(await purgeExpired(b.env, NOW)).toBe(0);
+    expect(await purgePrivacyRequests(b.env, NOW)).toBe(0);
+    expect(rows(a)).toEqual(TRIMMED);
+    expect(rows(b)).toEqual(TRIMMED);
+  });
+
+  it('trims a request that has NO contact (the field is optional): note and full text still there, and only the trim reaches it', async () => {
     const h = setup();
     const old = NOW - 181 * DAY_MS;
-    // No contact, no ids, no attachments: nothing the ordinary purge looks for, so only the trim's own slice can reach it.
+    // No contact, no ids, no attachments: nothing the main pass looks for, so only the retention pass can reach it.
     h.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, contact, note, context, updated_at) VALUES (?, ?, '0.0.0', 'privacy', 'privacy', ?, NULL, 'called her back', '{}', ?)`)
       .run(old, old, 'Request: correction\nAccount: Dana\n\nMy name is spelt wrong.', old);
-    expect(await purgeExpired(h.env, NOW)).toBe(1);
+    expect(await purgeExpired(h.env, NOW)).toBe(0); // the main pass finds nothing to do
+    expect(rows(h)).toEqual([{ id: 1, text: 'Request: correction\nAccount: Dana\n\nMy name is spelt wrong.', contact: null, note: 'called her back' }]);
+    expect(await purgePrivacyRequests(h.env, NOW)).toBe(1);
     expect(rows(h)).toEqual([{ id: 1, text: 'Request: correction', contact: null, note: null }]);
   });
 
-  it('rides inside the purge batch: still three statements in one batch (lead 23 Nov, option (a))', async () => {
-    const h = seed();
-    const sizes: number[] = [];
-    const DB = { ...h.db, batch: (ss: Parameters<typeof h.db.batch>[0]) => { sizes.push(ss.length); return h.db.batch(ss); } };
-    await purgeExpired({ ...h.env, DB }, NOW);
-    expect(sizes).toEqual([3]);
-    expect(rows(h)).toEqual(TRIMMED);
+  it('is one statement a batch and never starves: 600 free-text requests past 180 days drain in order, 500 then 100, each trimmed row leaving the slice', async () => {
+    const h = setup();
+    const old = NOW - 181 * DAY_MS;
+    h.db.raw.exec('BEGIN');
+    const ins = h.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, contact, note, context, updated_at) VALUES (?, ?, '0.0.0', 'privacy', 'privacy', 'free text ' || ?, NULL, 'n', '{}', ?)`);
+    for (let i = 0; i < 600; i++) ins.run(old, old, i, old);
+    h.db.raw.exec('COMMIT');
+    let statements = 0;
+    const inner = h.db;
+    const DB = {
+      ...inner,
+      prepare: (sql: string) => {
+        let cur = inner.prepare(sql);
+        const w = { bind: (...v: unknown[]) => { cur = cur.bind(...v); return w; }, run: () => { statements++; return cur.run(); } };
+        return w as unknown as ReturnType<typeof inner.prepare>;
+      },
+      batch: inner.batch,
+    };
+    expect(await purgePrivacyRequests({ ...h.env, DB }, NOW)).toBe(600);
+    expect(statements).toBe(2); // 500 then the 100: two statements, no more
+    expect(h.db.raw.prepare("SELECT COUNT(*) AS n FROM feedback WHERE text = 'Request' AND note IS NULL").get()).toEqual({ n: 600 });
+    expect(await purgePrivacyRequests(h.env, NOW)).toBe(0);
   });
 });
 

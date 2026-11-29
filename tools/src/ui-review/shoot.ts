@@ -123,6 +123,9 @@ import { garageSeedScript } from './garage-seed';
 import { assertOutcomeStillPresent, OutcomeMomentDismissedError } from './outcome-guard';
 import { claimPort } from './port';
 import { musicOffInitScript } from './music-off';
+import { bootBattlefield, makeSkipState } from './boot-battlefield';
+import { defeatSkipLabel, reportIsUp, waitForOutcome } from './outcome-wait';
+import { DEV_SERVER_LOG, parseDiagFlag, startDiag, type Diag } from './shots-diag';
 import { carriesLocaleQuery, overflowReport, planLocales, withLocaleQuery, type LocalePass } from './shot-locales';
 import { LOCALES } from '../../../packages/app/src/i18n/locales';
 
@@ -174,6 +177,17 @@ if (ONLY !== '' && ONLY !== 'garage') {
 // `path.resolve(REPO_ROOT, p)` leaves an absolute --out untouched, same as
 // three-baseline-gate.ts's outDir.
 const OUT = path.resolve(REPO_ROOT, arg('out', '.superpowers/ui-shots'));
+// `--diag=<dir>` (PR 1815, `./shots-diag.ts`): record a timestamped trace of the walk and the dev server's output into <dir>. Off by
+// default, and then nothing below changes. A malformed flag refuses, exit 2, before a server or a browser starts.
+const DIAG_FLAG = parseDiagFlag(argv, REPO_ROOT);
+if ('problem' in DIAG_FLAG) {
+  console.error(`[${TAG}] ${DIAG_FLAG.problem}`);
+  process.exit(2);
+}
+const DIAG_DIR = DIAG_FLAG.dir;
+if (DIAG_DIR !== null) fs.mkdirSync(DIAG_DIR, { recursive: true });
+/** The recorder, once the browser is up; null without `--diag`. */
+let DIAG: Diag | null = null;
 const RESOLUTIONS = arg('res', '1400x900,1920x1080,2560x1440')
   .split(',')
   .map((s) => {
@@ -195,7 +209,8 @@ interface LionsWindow extends Window {
   __lions?: {
     sim: {
       queueCommand(c: unknown): void;
-      tick: number;
+      /** The sim's tick counter. (`tick()` is the method that advances it.) */
+      tickCount: number;
       debugKill(id: number): void;
       /** Q16.16 amount; the sim's own test/sandbox hook (GH-262's 28-pinned). */
       debugSuppress(id: number, amount: number): void;
@@ -257,6 +272,9 @@ async function overflows(page: Page): Promise<string[]> {
   });
 }
 
+/** A state the walk could not take and goes on without (GH-1830): logged, and written into the --diag trace so its summary lists it. A skip is evidence of a slow boot, not a failure: the run's exit code does not change. */
+const skipState = makeSkipState(() => DIAG);
+
 /** True when the PNG was written; false when the screenshot failed (recorded in `SHOTS`). Callers that check the page AFTER the shot ask this first. */
 async function shot(page: Page, dir: string, name: string, opts: { fullPage?: boolean } = {}): Promise<boolean> {
   await page.waitForTimeout(400);
@@ -267,6 +285,7 @@ async function shot(page: Page, dir: string, name: string, opts: { fullPage?: bo
     console.log(`  ${name}  [SCREENSHOT FAILED] ${SHOTS.failed[SHOTS.failed.length - 1].reason}`);
     return false;
   }
+  DIAG?.shot(name);
   const over = await overflows(page);
   console.log(`  ${name}${over.length > 0 ? `  [overflow x${over.length}]` : ''}`);
   for (const line of over) console.log(`      ! ${line}`);
@@ -500,15 +519,9 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // its markers -- no mission needed. A timeout here is evidence of a slow
   // boot, not a defect in what this state exists to show, so it is logged and
   // skipped rather than failing the whole run.
-  await page.goto(url('/free-play/beit_sahwan_outskirts'), { waitUntil: 'load' });
-  const reachedLions = await page
-    .waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
-      timeout: 60000,
-    })
-    .then(() => true)
-    .catch(() => false);
+  const reachedLions = await bootBattlefield(page, url('/free-play/beit_sahwan_outskirts'), '07c-hud-card-kitted', skipState);
   if (!reachedLions) {
-    console.log(`  07c skipped: window.__lions did not appear within 60 s`);
+    // skipState has already logged and recorded it.
   } else {
     // Selected, not merely centred on: the state is named for the HUD's own
     // selection card (the kit mark it draws, `ui/kit-sign.ts`), which only
@@ -536,15 +549,9 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // same context/page: `&kit` REPLACES the prepass with the ladder
   // regardless of the seeded localStorage account, so the seed already on
   // this page is harmless. Same timeout-is-not-a-defect treatment as 07c.
-  await page.goto(url('/free-play/beit_sahwan_outskirts?kit'), { waitUntil: 'load' });
-  const reachedLionsKit = await page
-    .waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
-      timeout: 60000,
-    })
-    .then(() => true)
-    .catch(() => false);
+  const reachedLionsKit = await bootBattlefield(page, url('/free-play/beit_sahwan_outskirts?kit'), '07d-hud-chips-kitted and 07e-hud-card-kit-sign', skipState);
   if (!reachedLionsKit) {
-    console.log(`  07d/07e skipped: window.__lions did not appear within 60 s`);
+    // skipState has already logged and recorded it.
   } else {
     const selectedAllOwn = await page.evaluate(() => {
       const L = (window as LionsWindow).__lions;
@@ -583,11 +590,15 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // dock-bearing mission `routes-check.ts`'s K4 leg drives. Same
   // timeout-is-not-a-defect treatment: a deploy gate that never clears is
   // logged and skipped, never a thrown failure.
-  await page.goto(url('/mission/beit_sahwan_2_foothold'), { waitUntil: 'load' });
+  const dockLoadProblem = await page
+    .goto(url('/mission/beit_sahwan_2_foothold'), { waitUntil: 'load' })
+    .then(() => null)
+    .catch((e: unknown) => String(e instanceof Error ? e.message : e).split('\n')[0].slice(0, 160));
+  if (dockLoadProblem !== null) console.log(`  26-dock-kitted: the page did not finish loading (${dockLoadProblem}); waiting for the deploy gate anyway`);
   const deployedForDock = await dismissDeployGate(page, `${TAG} 26`)
     .then(() => true)
     .catch((e: unknown) => {
-      console.log(`  26 skipped: the deploy gate never cleared (${String(e)})`);
+      skipState('26-dock-kitted', `the deploy gate never cleared (${String(e instanceof Error ? e.message : e).split('\n')[0].slice(0, 160)})${dockLoadProblem === null ? '' : `; page.goto: ${dockLoadProblem}`}`);
       return false;
     });
   if (deployedForDock) {
@@ -604,15 +615,9 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // (`cursor.ts:114-119`) and the injected `data:` URI is the only artifact
   // that stands in for it. Boots the same sandbox `07c`/`07d` above use, for
   // a battlefield frame behind the grid rather than a blank page.
-  await page.goto(url('/free-play/beit_sahwan_outskirts'), { waitUntil: 'load' });
-  const reachedLionsForCursors = await page
-    .waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
-      timeout: 60000,
-    })
-    .then(() => true)
-    .catch(() => false);
+  const reachedLionsForCursors = await bootBattlefield(page, url('/free-play/beit_sahwan_outskirts'), '27-cursor-sheet', skipState);
   if (!reachedLionsForCursors) {
-    console.log('  27 skipped: window.__lions did not appear within 60 s');
+    // skipState has already logged and recorded it.
   } else {
     await page.evaluate(() => (window as LionsWindow).__lions?.step(40));
     await settle(page, 700);
@@ -730,15 +735,9 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   // that turns suppression into `pinned`. Re-applied before each capture:
   // suppression really decays between round trips (~5 s to `UNPIN_AT`).
   // Same timeout-is-not-a-defect treatment as 07c.
-  await page.goto(url('/free-play/beit_sahwan_outskirts'), { waitUntil: 'load' });
-  const reachedLionsForPin = await page
-    .waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
-      timeout: 60000,
-    })
-    .then(() => true)
-    .catch(() => false);
+  const reachedLionsForPin = await bootBattlefield(page, url('/free-play/beit_sahwan_outskirts'), '28-pinned-card and 28-pinned-chips', skipState);
   if (!reachedLionsForPin) {
-    console.log('  28 skipped: window.__lions did not appear within 60 s');
+    // skipState has already logged and recorded it.
   } else {
     await settle(page, 700);
     const pinIds = await page.evaluate(() => {
@@ -778,7 +777,7 @@ async function garageStates(browser: Browser, res: { width: number; height: numb
   await ctx.close();
 }
 
-const devServer = await ensureDevServer(PORT, REPO_ROOT, TAG);
+const devServer = await ensureDevServer(PORT, REPO_ROOT, TAG, DIAG_DIR === null ? undefined : path.join(DIAG_DIR, DEV_SERVER_LOG));
 let browser: Browser | null = null;
 try {
   // Fix round 2, part C: real hardware GPU by default, not SwiftShader
@@ -814,6 +813,7 @@ try {
     args: gpuLaunchArgs(gpu),
   });
   console.log(`[${TAG}] renderer: ${await readUnmaskedRenderer(browser)}`);
+  if (DIAG_DIR !== null) DIAG = await startDiag(browser, DIAG_DIR, TAG);
   // One walk per locale pass, each at every resolution. The plain run, and a
   // pseudo one, is a single pass into <out>/<WxH>/ as it always was.
   const walks = PASSES.flatMap((pass) => RESOLUTIONS.map((res) => ({ pass, res })));
@@ -1179,64 +1179,74 @@ try {
     // without the skip the `.rl-aar` wait below times out, which is how
     // this line was found. This wait runs on the REAL, unfrozen rAF: see the
     // freeze comment right below for why that matters.
-    await page.waitForSelector('.rl-outcome[data-outcome="defeat"]', { timeout: 15000 });
-    // Fix round 2: `page.screenshot()` ALONE was measured taking 4.7-6.9s
-    // here -- longer than the moment's fixed 2600ms hold
-    // (`OUTCOME_HOLD_MS`) -- because the live mission scene keeps rendering
-    // through SwiftShader while Playwright's screenshot pipeline waits its
-    // turn on the same render thread. `OutcomeMomentDismissedError` fired in
-    // 6 of 7 runs, 3 of them at low load, so this was not a load artifact.
-    // `frame-freeze.ts` stubs `window.requestAnimationFrame` so `main.ts`'s
-    // `loop()` cannot re-arm itself, stopping the app from submitting new
-    // frames so the imminent screenshot composites the already-painted
-    // canvas instead of racing a continuous one.
-    //
-    // This is NOT `FREEZE_FRAME_LOOP_STATEMENTS` (the golden gate's own
-    // ONE-WAY freeze, `golden-diff/capture-protocol.ts`) applied the same
-    // way: that one is safe to run before `waitForSelector` there because
-    // the golden gate never calls another Playwright locator wait
-    // afterwards. Here it broke `waitForSelector` itself -- Playwright's own
-    // actionability polling needs a real animation frame too, and hung for
-    // the full 15s timeout even though `.count()` on the same page confirmed
-    // the element already existed (see frame-freeze.ts's header for the
-    // measurement). So this freezes only AFTER `waitForSelector` above has
-    // already confirmed presence on the real rAF, and restores immediately
-    // after the screenshot below, before `.rl-outcome__skip`'s click and the
-    // `.rl-aar` wait that follows needs Playwright's own
-    // polling working again.
-    await page.evaluate(FREEZE_FOR_SCREENSHOT_SCRIPT);
-    let defeatShot = await shot(page, dir, '25-outcome-defeat');
-    await page.evaluate(RESTORE_AFTER_SCREENSHOT_SCRIPT);
-    // Fix round 1 (Task 6 review): `shot()` alone never checked that the
-    // moment was STILL the thing on screen by the time its pixels were
-    // rasterised. Under load, a real run captured this PNG after the
-    // moment's 2600ms hold had already elapsed and `showEndScreen` had
-    // already replaced it -- `outcome-guard.ts`'s header carries the full
-    // account. `outcomeMoment` has no intermediate "dismissing" state to
-    // check separately (its own header: `dismiss()` removes the node
-    // SYNCHRONOUSLY, unlike `titleCard`'s fade) -- presence is the whole
-    // check, and its absence here means the PNG just taken is mislabelled.
-    // `.count()` is a plain, non-waiting query, so it is unaffected by
-    // whether the loop is frozen or restored at the point it runs.
-    // GH-1409: only a PNG that was actually taken can be mislabelled. After a failed capture the moment's own 2600 ms hold may have
-    // elapsed while the screenshot waited, so its absence is not a defect to throw on; the skip is clicked only if it is still there.
-    if (defeatShot) {
-      defeatShot = !outcomeDismissed(
-        (await page.locator('.rl-outcome[data-outcome="defeat"]').count()) > 0,
-        '25-outcome-defeat',
-        dir
-      );
+    // 20 s, not 15 (GH-1830). CLAUDE.md: SwiftShader is slow, and a tool that clicks off a LIVE page needs about
+    // 20 s of headroom; this wait is on the live mission page for the same reason. At 15 s it ended the walk
+    // after all 34 earlier captures in two of five CI runs (PR 1831 attempt 1, PR 1815 attempt 2).
+    // GH-1830: a missing defeat moment is a skipped state with the page's own reading in the --diag trace, not a thrown timeout that ends the walk.
+    // The moment holds 2.6 s and a stalled page can look after it has gone: CI's reading was no `.rl-outcome`, `.rl-aar` up, `runtime.result`
+    // defeat. Then only 25-outcome-defeat is lost (`defeatSkipLabel`), and the debrief it hands over to is taken below.
+    const defeatWait = await waitForOutcome(page, '.rl-outcome[data-outcome="defeat"]', defeatSkipLabel, 20000, skipState);
+    if (defeatWait.seen) {
+      // Fix round 2: `page.screenshot()` ALONE was measured taking 4.7-6.9s
+      // here -- longer than the moment's fixed 2600ms hold
+      // (`OUTCOME_HOLD_MS`) -- because the live mission scene keeps rendering
+      // through SwiftShader while Playwright's screenshot pipeline waits its
+      // turn on the same render thread. `OutcomeMomentDismissedError` fired in
+      // 6 of 7 runs, 3 of them at low load, so this was not a load artifact.
+      // `frame-freeze.ts` stubs `window.requestAnimationFrame` so `main.ts`'s
+      // `loop()` cannot re-arm itself, stopping the app from submitting new
+      // frames so the imminent screenshot composites the already-painted
+      // canvas instead of racing a continuous one.
+      //
+      // This is NOT `FREEZE_FRAME_LOOP_STATEMENTS` (the golden gate's own
+      // ONE-WAY freeze, `golden-diff/capture-protocol.ts`) applied the same
+      // way: that one is safe to run before `waitForSelector` there because
+      // the golden gate never calls another Playwright locator wait
+      // afterwards. Here it broke `waitForSelector` itself -- Playwright's own
+      // actionability polling needs a real animation frame too, and hung for
+      // the full 15s timeout even though `.count()` on the same page confirmed
+      // the element already existed (see frame-freeze.ts's header for the
+      // measurement). So this freezes only AFTER `waitForSelector` above has
+      // already confirmed presence on the real rAF, and restores immediately
+      // after the screenshot below, before `.rl-outcome__skip`'s click and the
+      // `.rl-aar` wait that follows needs Playwright's own
+      // polling working again.
+      await page.evaluate(FREEZE_FOR_SCREENSHOT_SCRIPT);
+      let defeatShot = await shot(page, dir, '25-outcome-defeat');
+      await page.evaluate(RESTORE_AFTER_SCREENSHOT_SCRIPT);
+      // Fix round 1 (Task 6 review): `shot()` alone never checked that the
+      // moment was STILL the thing on screen by the time its pixels were
+      // rasterised. Under load, a real run captured this PNG after the
+      // moment's 2600ms hold had already elapsed and `showEndScreen` had
+      // already replaced it -- `outcome-guard.ts`'s header carries the full
+      // account. `outcomeMoment` has no intermediate "dismissing" state to
+      // check separately (its own header: `dismiss()` removes the node
+      // SYNCHRONOUSLY, unlike `titleCard`'s fade) -- presence is the whole
+      // check, and its absence here means the PNG just taken is mislabelled.
+      // `.count()` is a plain, non-waiting query, so it is unaffected by
+      // whether the loop is frozen or restored at the point it runs.
+      // GH-1409: only a PNG that was actually taken can be mislabelled. After a failed capture the moment's own 2600 ms hold may have
+      // elapsed while the screenshot waited, so its absence is not a defect to throw on; the skip is clicked only if it is still there.
+      if (defeatShot) {
+        defeatShot = !outcomeDismissed(
+          (await page.locator('.rl-outcome[data-outcome="defeat"]').count()) > 0,
+          '25-outcome-defeat',
+          dir
+        );
+      }
+      // A taken, still-present moment is clicked as before. After a lost one, presence and click are ONE page-context step: a count() followed
+      // by page.click() can lose the race with the moment's own dismissal and wait out Playwright's timeout (CodeRabbit, GH-1409).
+      if (defeatShot) await page.click('.rl-outcome__skip');
+      else await page.evaluate(() => (document.querySelector('.rl-outcome__skip') as HTMLElement | null)?.click());
+      // GH-417 (L-7): the moment hands over straight to the after-action
+      // report, which absorbed the old end panel -- so `16-end-defeat` and
+      // `17-debrief` are one screen now. The name `17-debrief` is kept for the
+      // shot-to-shot comparisons the audit reads; `16-end-defeat` is gone.
+      // 20 s, not 15 (GH-1830): the sibling of the defeat wait above, on the same live mission page under SwiftShader.
+      if ((await waitForOutcome(page, '.rl-aar', '17-debrief', 20000, skipState)).seen) await shot(page, dir, '17-debrief');
+    } else if (reportIsUp(defeatWait.state)) {
+      await shot(page, dir, '17-debrief');
     }
-    // A taken, still-present moment is clicked as before. After a lost one, presence and click are ONE page-context step: a count() followed
-    // by page.click() can lose the race with the moment's own dismissal and wait out Playwright's timeout (CodeRabbit, GH-1409).
-    if (defeatShot) await page.click('.rl-outcome__skip');
-    else await page.evaluate(() => (document.querySelector('.rl-outcome__skip') as HTMLElement | null)?.click());
-    // GH-417 (L-7): the moment hands over straight to the after-action
-    // report, which absorbed the old end panel -- so `16-end-defeat` and
-    // `17-debrief` are one screen now. The name `17-debrief` is kept for the
-    // shot-to-shot comparisons the audit reads; `16-end-defeat` is gone.
-    await page.waitForSelector('.rl-aar', { timeout: 15000 });
-    await shot(page, dir, '17-debrief');
 
     await ctx.close();
 
@@ -1362,6 +1372,7 @@ try {
     }
   }
 } finally {
+  await DIAG?.stop();
   if (browser) await browser.close();
   stopDevServer(devServer, TAG);
 }

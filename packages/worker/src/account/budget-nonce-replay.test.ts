@@ -22,7 +22,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import type { D1Like, D1Stmt } from '../d1';
 import { metered, newMeter, type Meter } from '../test-d1-meter';
 import { budgetedOp } from './budget';
-import { creditWrite, readBrigade } from './credit';
+import { creditWrite, MIGRATE_NONCE, readBrigade } from './credit';
 import { handleAccount } from './routes';
 import { accountHarness, ctxFor, seedWalletMember } from './test-kit';
 
@@ -179,5 +179,65 @@ describe('budgetedOp: a replayed grant nonce is a lost race, retried (GH-1680 C3
     expect(attempts).toBe(1);
     expect(errors).toHaveBeenCalledTimes(1);
     expect(await h.db.prepare("SELECT balance, revision FROM brigade_state WHERE member_id = 'm1'").first()).toEqual({ balance: 5, revision: 1 });
+  });
+});
+
+// GH-1752 gap 2 (GH-1680 C6): the `migrated` branch in `budgetedOp`. `readOrSeed` refuses a migrated member BEFORE any batch
+// (credit-migrate.ts), so every route test answering 409 `migrated` takes that path and none reached this one: dropping the
+// branch left all 788 worker account tests green. This is the window between them: the seed was planned on a read that saw
+// no row and no migrate row, and by its batch a migrate row stands while the member still has no brigade row. The seed's
+// own `migrate` row then trips the journal's UNIQUE with no revision moved, and the answer is 409 `migrated`, never the 500.
+describe('budgetedOp: a seed whose migrate row was beaten to the journal answers 409 migrated (GH-1680 C6, GH-1752)', () => {
+  it('a member with no row whose journal gained its migrate row after the seed was planned: 409 migrated, one try, nothing written', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    const meter = newMeter();
+    const db = metered(h.env.ACCOUNTS, meter, { limit: LIMIT, by: 'calls' });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let attempts = 0;
+    const out = await budgetedOp(ctxFor({ ...h.env, ACCOUNTS: db }, T0), { memberId: 'm1', opId: op(50), kind: 'test' }, async () => {
+      attempts++;
+      // The seed is planned: no row, and (until the line below) no migrate row.
+      expect(await readBrigade(db, 'm1')).toBeNull();
+      // A migrate row lands for the member, and no brigade row with it (the migrated member whose row is gone).
+      await h.db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'migrate', 0, '{}', 'earlier', 'migrate')").run();
+      const state = { balance: 0, earned_total: 0, paid: {}, campaign_paid: {}, unlocks: [], upgrades: {}, picks: {}, legacy: {} };
+      const entry = { kind: 'migrate' as const, delta: 0, detail: { via: 'lazy' }, opId: op(50), nonce: MIGRATE_NONCE, at: T0 };
+      return { statements: creditWrite(db, { memberId: 'm1', row: null }, state, [entry], T0), status: 200, response: { ok: true } };
+    });
+    expect(out).toEqual({ status: 409, body: { error: 'migrated' } });
+    expect(attempts).toBe(1);
+    expect(errors).not.toHaveBeenCalled();
+    // Nothing of the seed stands: no row, one migrate row (the earlier one), and no stored answer for the op.
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM brigade_state WHERE member_id = 'm1'").first()).toEqual({ n: 0 });
+    expect((await h.db.prepare("SELECT op_id FROM credit_journal WHERE member_id = 'm1'").all()).results).toEqual([{ op_id: 'earlier' }]);
+    // The issue's bound is 48 of the platform's 50; the reading is pinned exactly, so a new query on this path shows here.
+    expect(meter.over).toBe(0);
+    expect(meter.calls, meter.log.join('\n')).toBeLessThanOrEqual(48);
+    expect(meter.calls, meter.log.join('\n')).toBe(12);
+  });
+
+  // The branch's two guards, each held by its answer and not only by the meter: a nonce replay with nothing moved is the
+  // 500 bug unless BOTH the member has no row AND its journal holds the migrate row.
+  it.each([
+    { name: 'a member WITH a row whose journal holds the migrate row', row: true, journal: 'migrate' },
+    { name: 'a member with no row whose journal holds no migrate row (another nonce replayed)', row: false, journal: 'n-1' },
+  ])('$name: a nonce replay with nothing moved is still 500, never 409 migrated', async ({ row, journal }) => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    if (row) {
+      await h.db
+        .prepare("INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', 0, 0, '{}', '{}', '[]', '{}', '{}', '{}', 1, 1)")
+        .run();
+    }
+    await h.db.prepare("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', 1, 'grant', 0, '{}', 'earlier', ?1)").bind(journal).run();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = await budgetedOp(ctxFor(h.env, T0), { memberId: 'm1', opId: op(60), kind: 'test' }, async () => {
+      const before = await readBrigade(h.db, 'm1');
+      const state = { balance: 0, earned_total: 0, paid: {}, campaign_paid: {}, unlocks: [], upgrades: {}, picks: {}, legacy: {} };
+      const entry = { kind: 'grant' as const, delta: 0, detail: {}, opId: op(60), nonce: journal, at: T0 };
+      return { statements: creditWrite(h.db, before ?? { memberId: 'm1', row: null }, state, [entry], T0), status: 200, response: { ok: true } };
+    });
+    expect(out).toEqual({ status: 500, body: { error: 'server' } });
   });
 });
