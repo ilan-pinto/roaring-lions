@@ -73,6 +73,11 @@ export interface Env {
    *  relay (`tools/src/net/local-relay.ts`), never in `wrangler.jsonc` and never as a secret: without it the
    *  route answers 404 and the Worker cannot be watched. */
   ARENA_WATCH?: string;
+  /** GH-687 P0: the most rooms a UTC day (friend rooms included; default 38), and the count past which a PUBLIC room is refused first (default 30). Whole numbers as text, like every `vars` value; a bad one is the default. */
+  /** GH-687 P0: the pepper of `pidOf` (the anonymous player id the server may keep). A secret of its own, never `TICKET_SECRET`. Unset: no pid is made. */
+  RATING_PEPPER?: string;
+  ROOM_DAY_CAP?: string;
+  ROOM_DAY_PUBLIC_CAP?: string;
   /** GH-1075 A1: the accounts database. Unbound answers 503 on every /api/account/* path. */
   ACCOUNTS?: D1Like;
   /** GH-1075: deletion tombstones (90 days). */

@@ -8,6 +8,7 @@
  *  second would trip a six-a-minute limit on the upgrade (R20). The upgrade
  *  has its own, WS_LIMIT, at 60 a minute (#559 M-1). The snapshot has its own too, SNAP_LIMIT,
  *  at 12 a minute (snapshot S3, Ruling 12). */
+import { admitRoom, secondsToReset } from './room-budget';
 import type { DurableObjectNamespaceLike, Env, RateLimiter } from '../d1';
 import { originAllowed } from '../origin';
 import { readCapped } from '../read-capped';
@@ -140,6 +141,9 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     const seated = await seatMemberOf(req, env, now);
     const member = seated?.member ?? null;
     const botModel = kind === 'bot' && member === null && declared.model !== null ? declared.model : null;
+    // GH-687 P0: after every check that can refuse the request, so a refused one counts nothing: a day's versus rooms are counted and the cap is a 503, before a code is minted or a Durable Object reached. A sandbox
+    // room is no contest and, as the limit above, is not counted. Every room a person makes is a friend room until a matchmaker mints public ones.
+    if (mode === 'versus' && !(await admitRoom(env, 'friend', now))) return new Response('rooms are full for today', { status: 503, headers: { 'retry-after': String(secondsToReset(now)) } });
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       const c = mintCode();
       // GH-1797: the room's instance id, independent of the code; the room keeps it and every ticket for it carries it.
