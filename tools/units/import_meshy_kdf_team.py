@@ -1444,7 +1444,7 @@ CARBINE_GAP = 0.015
 # The part file's own bake is BLACK (a flat 1024 x 1024 JPEG: `export_kdf_carbine_part.py` exported a generated image,
 # which the exporter regenerates black, the bug `_recovered_spike` names), so the carbine's colour is taken where that
 # script cut it from: the right half of the Rifle Squad atlas at its BASE_REV, the revision the part's UVs index.
-CARBINE_BAKE = ("13f667ff", "art/meshes/inf_squad.glb")
+CARBINE_BAKE = ("13f667ff41bcea9c382e357a13afb96d6151b752", "art/meshes/inf_squad.glb")
 
 
 def _carbine_part():
@@ -1470,7 +1470,7 @@ def _carbine_part():
     ob["rl_role"] = "weapon"
     img = _carbine_bake()
     bpy.data.images.remove(black)
-    log(f"kdf_carbine: {len(ob.data.polygons)} tris, bake {tuple(img.size)} from {CARBINE_BAKE[1]}@{CARBINE_BAKE[0]} "
+    log(f"kdf_carbine: {len(ob.data.polygons)} tris, bake {tuple(img.size)} from {CARBINE_BAKE[1]}@{CARBINE_BAKE[0][:9]} "
         f"(the part file's own is black)")
     return ob, img
 
@@ -1481,7 +1481,7 @@ def _carbine_bake():
     import subprocess
     import tempfile
     rev, rel = CARBINE_BAKE
-    glb = subprocess.run(["/usr/bin/git", "-C", REPO, "show", f"{rev}:{rel}"], capture_output=True, check=True).stdout
+    glb = subprocess.run(["git", "-C", REPO, "show", f"{rev}:{rel}"], check=True, capture_output=True).stdout
     n = int.from_bytes(glb[12:16], "little")
     j = json.loads(glb[20:20 + n])
     bin0 = 20 + n + 8

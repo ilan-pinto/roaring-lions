@@ -28,13 +28,13 @@ const AT_EYES_MAX_M = 0.15;
 /** ...and hung on his chest. Read 0.342. */
 const ON_CHEST_MIN_M = 0.25;
 /** His arm vertices inside his own head, neck or torso (`measureArmInBody`), per clip: what the bytes read on 29 Nov,
- *  rounded up to the next 10 (119 / 151 / 135 raised, 167 / 186 with the fist on the grip, 199 / 174 through the
+ *  rounded up to the next 10, moveFire its reading + 5 (119 / 151 / 135 raised, 167 / 186 with the fist on the grip, 199 / 174 through the
  *  transitions, 156 pinned). DISCLOSURE: his arms hanging, before the carbine, read 156 (159 in move and moveFire); the
  *  raised clips are under that, the grip and the transitions are deeper (167-199): the fist comes across his front to
  *  the grip, and through the raise each fist travels from it, or from his side, to the glasses. These hold the line
  *  where it is; they do not claim "no deeper than before". */
 const SPOT_ARMS: Readonly<Record<(typeof LIVING)[number], number>> = {
-  idle: 170, move: 190, fire: 120, moveFire: 160, kneel: 140, kneelIn: 200, kneelOut: 180, pinned: 160,
+  idle: 170, move: 190, fire: 120, moveFire: 156, kneel: 140, kneelIn: 200, kneelOut: 180, pinned: 160,
 };
 
 const notArm = (n: string): boolean => n.startsWith(`${P}_`) && !/death|arm|binos|strap|sling/.test(n);
@@ -102,7 +102,10 @@ describe("at_team's spotter: the glasses at his eyes, the carbine slung (GH-1847
   }
   // mutation: the carbine's swing forced to 0 (`qaxis(sw.k, deg(sw.theta))` -> `qaxis(sw.k, 0)`) -> red in move,
   // moveFire, kneelIn, kneelOut and pinned (the stride's thighs, the knee going down, the huddle). The kneel itself
-  // stays green unswung: the step's leg capsules are fatter than the mesh, and it swings the carbine 29 deg there anyway
+  // stays green unswung: the step's leg capsules are fatter than the mesh, and it swings the carbine 29 deg there anyway.
+  // The kneel's own failing case: the swing turned the other way (`qaxis(sw.k, deg(sw.theta))` -> `qaxis(sw.k,
+  // -deg(sw.theta))`), back into the raised thigh -> 6 carbine samples inside him in the kneel, red (and 873-1,461 in
+  // move, moveFire, the transitions and pinned)
   for (const clip of LIVING) {
     it(`${clip}: the carbine stays out of him and the glasses out of his head and body`, () => {
       const carbine = measureMountedPartInBody(FILE, clip, { roles: ['weapon'], joint: `${P}_sling`, bodyJoint: notArm, samples: 13 });
@@ -114,7 +117,10 @@ describe("at_team's spotter: the glasses at his eyes, the carbine slung (GH-1847
       expect(glasses.worstInside, 'glasses samples inside him').toBe(0);
     }, 60_000);
   }
-  // mutation: the elbow poles turned inward (`who === 'right' ? -1.0 : 1.0` -> `? 1.0 : -1.0`) -> red in all but pinned
+  // mutation: the elbow poles turned inward (`who === 'right' ? -1.0 : 1.0` -> `? 1.0 : -1.0`) -> red in all but pinned.
+  // Pinned keeps the huddle's own arms (the step solves no fist there), so the poles cannot reach it; its failing case
+  // is the glasses raised in the huddle (`if (spec.raised.includes(name))` -> `... || name === 'pinned'`) -> 182, red.
+  // (The grip solve run in pinned, and `liftArm`'s axis turned to x, both stayed green: the row is not claimed for them.)
   for (const clip of LIVING) {
     it(`${clip}: his arm vertices inside his head, neck or torso <= ${SPOT_ARMS[clip]}`, () => {
       const r = measureArmInBody(FILE, clip, P);
