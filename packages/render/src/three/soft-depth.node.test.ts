@@ -55,6 +55,10 @@ const PRESETS: readonly Preset[] = ['high', 'medium', 'low'];
  * (the pipeline's output node, then SMAA's input when there is one) compiled by three's `WGSLNodeBuilder`, `canonical`, with the
  * real fog stage and identity AO and bloom stages (so high and medium compile alike): the fog reads the scene pass depth, so a
  * depth binding that moved would move this. Taken by running this file's `chainWgsl` in a worktree of origin/main.
+ *
+ * GH-1705 A1 moved `wgsl` on purpose, and by one line: the output pass now writes alpha 1 (`post-chain.node.ts`, step 5) instead of
+ * passing the scene alpha through. Reverting that line alone gives back the earlier literals (high/medium `bbb391153ec46a00`,
+ * low `0c0368fa44a10c05`), so nothing else in the chain moved.
  */
 const MAIN = Object.freeze({
   depthType: 1020,
@@ -65,7 +69,7 @@ const MAIN = Object.freeze({
     medium: ['RenderPass', 'FogOfWarPass', 'OutputPass', 'SMAAPass'],
     low: ['RenderPass', 'FogOfWarPass', 'OutputPass'],
   } as Record<Preset, string[]>,
-  wgsl: { high: 'bbb391153ec46a00', medium: 'bbb391153ec46a00', low: '0c0368fa44a10c05' } as Record<Preset, string>,
+  wgsl: { high: '8a22ab8f5988d870', medium: '8a22ab8f5988d870', low: 'b70f26b9c5807475' } as Record<Preset, string>,
 });
 /** `FloatType`: with `DepthStencilFormat`, three's WebGPU backend's `depth32float-stencil8`. */
 const FLOAT_TYPE = 1015;

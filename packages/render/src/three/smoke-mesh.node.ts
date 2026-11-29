@@ -23,6 +23,7 @@
  * Presentation only. Nothing here is read by the sim.
  */
 import type * as WEBGPU from 'three/webgpu';
+import { applyTransmittanceBlend } from './fx-transmittance-blend';
 import { tslOps, type N } from './fog-pass.node';
 import type { Ops } from './fog-ops';
 import type { smokeScreenCoverOps, smokeScreenPuffOps, smokeScreenShadeOps } from './smoke-mesh';
@@ -114,6 +115,8 @@ export function createNodeSmokeScreenMaterial(deps: FxTwinDeps<SmokeScreenMaths>
   })();
 
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.vertexNode = vertex as never;
   m.colorNode = fragment as never;
   m.maskNode = keptOf(fragment) as never;

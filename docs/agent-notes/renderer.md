@@ -100,7 +100,16 @@ yours; each one records what the next phase inherits.
   WorldGTAOPass (half resolution) → bloom (quarter resolution) → OutputPass →
   SMAAPass`; AO, bloom and SMAA are present or not by preset. The corner vignette is
   not a pass: it is the last statement of `OutputPass`'s shader (`vignette-pass.ts`, GH-829),
-  pixel-identical to the pass it replaced only because it rounds through half float first. Fog of war is
+  pixel-identical to the pass it replaced only because it rounds through half float first.
+  **The scene alpha is the FX transmittance (GH-1705 A1).** The translucent FX (particles, tracers, flipbooks,
+  smoke plume and screen, collapse shroud, fireball meshes, rain, beam, normal blast rings) blend their alpha as
+  `(ZERO, ONE_MINUS_SRC_ALPHA)` and the additive ones (additive blast rings, the support-aircraft glow) as
+  `(ZERO, ONE)`, with today's colour factors, through `writeTransmittance` (`fx-transmittance.ts`). The AO
+  composite (`AO_COMPOSITE_FRAGMENT`, and the node twin's one term) multiplies by `mix(1, ao, intensity * a)`, so
+  a fireball no longer carries the ground's contact shadow, and writes alpha 1. The output pass writes alpha 1 on
+  every preset, because `medium` and `low` have no AO pass and the legacy canvas is `alpha: true`. The ground
+  photograph forces its alpha bytes to 255 (`opaqueAlpha`). A ground mark, overlay, ring or unit body never
+  calls `writeTransmittance`: it keeps alpha 1, and AO darkens it as before. Fog of war is
   `shroud-texture.ts` + `fog-pass.ts` — a depth-reading post pass, not
   geometry. A muzzle flash is a pooled `PointLight` (`flash-light.ts`),
   not a ramp-index shift. `applyPalettePipeline`, `paletteColorNoConvert`, the
