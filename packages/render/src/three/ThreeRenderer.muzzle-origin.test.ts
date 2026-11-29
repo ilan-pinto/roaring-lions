@@ -14,6 +14,7 @@ import type { FlipbookFx } from './units/flipbook-fx';
 import type { EmitterSpec } from '../vfx/emitters';
 import type { ParticleSystem } from '../vfx/particles';
 import { groundWorldY } from './ground-height';
+import { FLASH_HEIGHT } from './flash-light';
 import { buildVehicleMeshTemplate, type VehicleMeshEntity, type VehicleMeshTemplate } from './units/mesh-vehicle';
 import { parseGlbHeadless } from './units/headless-gltf';
 import fireApfsds from '../../../../data/vfx/fire_apfsds.json';
@@ -173,11 +174,12 @@ describe('the muzzle recipe starts at the barrel end (GH-1820)', () => {
     r.dispose();
   });
 
-  // The lead's verdict of 29 Nov: no bright ball left at the hull front or on the ground. Every layer of the shot -- the round,
-  // the flipbook, the light and each muzzle particle -- must start at the ONE tip. The expected tip comes from the pivot matrix
-  // and the LITERAL `LAVI_TIP`, never from the code under test. Red-first (each run, then restored): particles spawned with no
-  // lift (the old ground-level draw), the light handed the ground under the muzzle, the light's base off by FLASH_HEIGHT twice,
-  // and a constructed 0.3-tile offset on the particles' x.
+  // The lead's verdicts of 29 Nov: no bright ball left at the hull front or on the ground, and the light kept low so its glow on
+  // the ground stays. Every layer of the shot -- the round, the flipbook, the light and each muzzle particle -- starts at the ONE
+  // tip's x/y; the round, flipbook and particles at its height, the light FLASH_HEIGHT over the ground under it. The expected tip
+  // comes from the pivot matrix and the LITERAL `LAVI_TIP`, never from the code under test. Red-first, each run and restored
+  // (listed in the commit messages): particles spawned with no lift (the old ground-level draw), a constructed 0.3-tile offset on
+  // the particles' x, the light lifted to the tip, and the light's x/y left at the turret pivot.
   it('every layer starts at the one tip: round, flipbook, light and each particle (lead, 29 Nov)', async () => {
     const { sim, r, p, tank, enemy } = await lavi();
     const pivot = p.vehicleMeshEntities.get(tank)?.turretPivot as THREE.Object3D;
@@ -198,16 +200,16 @@ describe('the muzzle recipe starts at the barrel end (GH-1820)', () => {
     expect(flips[0][0]).toBeCloseTo(tip.x, 2);
     expect(flips[0][1]).toBeCloseTo(tip.y, 2);
     expect(flips[0][2]).toBeCloseTo(tip.z, 2);
-    // The light: AT the tip, not FLASH_HEIGHT over the ground beneath it.
+    // The light: at the tip's x/y, FLASH_HEIGHT over the ground beneath it (the lead's "keep it", 29 Nov: the glow stays).
     const light = p.flashLights.active[p.flashLights.active.length - 1];
     expect(light, 'fire_apfsds declares a light').toBeTruthy();
     expect(light.x).toBeCloseTo(tip.x, 2);
-    expect(light.y).toBeCloseTo(tip.y, 2);
+    expect(light.y).toBeCloseTo(ground + FLASH_HEIGHT, 2);
     expect(light.z).toBeCloseTo(tip.z, 2);
     // Every muzzle particle, on every draw layer, at the tip and drawn at the tip's height above the ground.
     const seen: number[][] = [];
     for (let layer = 0; layer < 4; layer++) {
-      p.particleSystem?.forEachLive(layer, (x, y, _c, _a, _r, _s, lift) => seen.push([x, y, lift]));
+      p.particleSystem?.forEachLive(layer, (x, y, _c, _a, _r, _s, _seed, lift) => seen.push([x, y, lift]));
     }
     expect(seen.length, 'the main gun must throw muzzle particles (no flash mesh is loaded here)').toBeGreaterThan(5);
     for (const [x, y, lift] of seen) {

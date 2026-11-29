@@ -147,23 +147,23 @@ describe('muzzleWorld carries the tip and the heading through the pivot', () => 
 });
 
 describe('muzzleHeights: the heights every layer of one shot reads off the muzzle (GH-1820, lead 29 Nov)', () => {
-  // Literal oracles: a muzzle 0.9 world units up over ground at 0.25, FLASH_HEIGHT 0.6.
-  it('a measured barrel tip raises the particles to the tip and puts the light AT the tip', () => {
-    const h = muzzleHeights(1.15, 0.25, true, 0.6);
+  // Literal oracles: a muzzle 0.9 world units up over ground at 0.25.
+  it('a measured barrel tip raises the particles to the tip, and the light stays low over the ground under it', () => {
+    const h = muzzleHeights(1.15, 0.25, true);
     expect(h.aboveGroundWu).toBeCloseTo(0.9, 9);
     expect(h.particleLiftWu).toBeCloseTo(0.9, 9);
-    // FlashLightManager.spawn adds FLASH_HEIGHT to this: 0.55 + 0.6 = 1.15, the tip's own height.
-    expect(h.lightBaseY).toBeCloseTo(0.55, 9);
+    // The lead's "keep it" (29 Nov): FlashLightManager.spawn adds FLASH_HEIGHT to the GROUND, 0.25 + 0.6, not to the tip.
+    expect(h.lightBaseY).toBeCloseTo(0.25, 9);
   });
 
   it('any other origin keeps today: particles on the ground, the light FLASH_HEIGHT above it', () => {
-    const h = muzzleHeights(0.65, 0.25, false, 0.6);
+    const h = muzzleHeights(0.65, 0.25, false);
     expect(h.aboveGroundWu).toBeCloseTo(0.4, 9);
     expect(h.particleLiftWu).toBe(0);
     expect(h.lightBaseY).toBeCloseTo(0.25, 9);
   });
 
   it('a muzzle below its own ground sample never sinks a particle', () => {
-    expect(muzzleHeights(0.2, 0.25, true, 0.6).particleLiftWu).toBe(0);
+    expect(muzzleHeights(0.2, 0.25, true).particleLiftWu).toBe(0);
   });
 });

@@ -210,7 +210,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { captureComposerView } from './capture-view';
 import { AsyncPhotoMemo } from './readback';
-import { FlashLightManager, FLASH_HEIGHT } from './flash-light';
+import { FlashLightManager } from './flash-light';
 import { SupportAircraftManager } from './units/support-aircraft';
 import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
@@ -7560,7 +7560,7 @@ export class ThreeRenderer implements Renderer {
     // GH-1820 (lead, 29 Nov): `muzzleAt` is the ONE origin every layer of this shot reads its height from -- the round (here),
     // the light, the flipbook (its ground ring), the modelled flash and the particles (below). Do not resample per layer.
     const muzzleGroundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
-    const muzzleAt = muzzleHeights(mzZ, muzzleGroundY, muzzleRaised, FLASH_HEIGHT);
+    const muzzleAt = muzzleHeights(mzZ, muzzleGroundY, muzzleRaised);
     const muzzleLiftOver = (kind: ShellKind): number =>
       Math.max(0, muzzleAt.aboveGroundWu / WORLD_Y_PER_LIFT_PIXEL - SHELL_PROFILES[kind].baseLiftPx);
     // Unit polish (14 Oct): the two crew-served teams' own hooks, which the
@@ -7694,10 +7694,10 @@ export class ThreeRenderer implements Renderer {
     // Muzzle-flash/blast light (`./flash-light.ts`'s own top comment) -- a
     // no-op when this emitter declares no `light` (`FlashLightManager.spawn`
     // itself no-ops on a missing/zero `decay_ms`, which an absent `light`
-    // object also produces via the `?.` below). GH-1820 (lead, 29 Nov): a
-    // measured barrel tip puts the light AT the tip (`muzzleAt.lightBaseY`,
-    // which `spawn` lifts by `FLASH_HEIGHT`); every other origin keeps it
-    // `FLASH_HEIGHT` above the ground under the muzzle, as before.
+    // object also produces via the `?.` below). GH-1820 (lead, 29 Nov, "keep
+    // it"): the light stands at the muzzle's x/y -- the barrel tip's, for a
+    // measured tip -- and `FLASH_HEIGHT` above the GROUND under it
+    // (`muzzleAt.lightBaseY`), so its glow on the ground stays.
     // `light.color` -- a palette key such as `vfx.fire` -- is now read,
     // resolved through the same `overlayColor` every other palette-key
     // consumer in this file already uses, falling back to `vfx.fire`'s own
