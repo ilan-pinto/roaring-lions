@@ -159,15 +159,15 @@ export class ParticleSystem {
    *  solid (`isSoftParticleSprite`). Read back through `forEachLive` and
    *  used by the three.js backend's particle material. */
   private readonly soft: Uint8Array;
+  /** GH-1820: how far above the ground under it this particle is drawn, world units, fixed at spawn (0: on the ground, as
+   *  every particle was). A muzzle particle from a measured barrel tip carries the tip's height, so the flash's sparks and
+   *  smoke start where the round does and not on the ground beneath the gun. Read back through `forEachLive`. */
+  private readonly lift: Float64Array;
   /** GH-1705 A1 review (the lead's "smoke shading should not be round"): a per-particle SEED, a hash of the particle's own spawn
    *  state (`instanceSeed`: its velocity, lifetime and size, already drawn). Stable for its whole life (a slot never moves), no new
    *  random draw (no other particle's values move), and as history-independent as the spawn itself: a sim-dated spawn (rotor wash,
    *  exhaust) gets the same seed whatever the frame history. The renderer turns it into a puff's shape and alpha (`puffShape`). */
   private readonly seed: Uint32Array;
-  /** GH-1820: how far above the ground under it this particle is drawn, world units, fixed at spawn (0: on the ground, as
-   *  every particle was). A muzzle particle from a measured barrel tip carries the tip's height, so the flash's sparks and
-   *  smoke start where the round does and not on the ground beneath the gun. Read back through `forEachLive`. */
-  private readonly lift: Float64Array;
   /** Resolved hex colours per particle, one ramp step per frame of life. */
   private readonly colors: string[][] = [];
   private readonly alphaCurve: (number[] | undefined)[] = [];
@@ -196,8 +196,8 @@ export class ParticleSystem {
     this.simDated = new Uint8Array(capacity);
     this.layerIdx = new Uint8Array(capacity);
     this.soft = new Uint8Array(capacity);
-    this.seed = new Uint32Array(capacity);
     this.lift = new Float64Array(capacity);
+    this.seed = new Uint32Array(capacity);
     this.colors.length = capacity;
     this.alphaCurve.length = capacity;
     this.sizeCurve.length = capacity;
@@ -364,6 +364,7 @@ export class ParticleSystem {
     this.priority[i] = priority;
     this.layerIdx[i] = layerIdx;
     this.soft[i] = isSoftParticleSprite(spec.sprite) ? 1 : 0;
+    this.lift[i] = liftWu;
     const seed = instanceSeed(this.vx[i]!, this.vy[i]!, this.life[i]!, this.size[i]!);
     this.seed[i] = seed;
     // GH-1705 A1 review: an authored spawn jitter, from the particle's seed (no new draw): it starts up to `spawn_jitter_tiles` from the
@@ -373,7 +374,6 @@ export class ParticleSystem {
       this.x[i] = this.x[i]! + (seedUnit(seed, 0) * 2 - 1) * jitter;
       this.y[i] = this.y[i]! + (seedUnit(seed, 1) * 2 - 1) * jitter;
     }
-    this.lift[i] = liftWu;
     this.alive[i] = 1;
     this.simDated[i] = dated ? 1 : 0;
     this.colors[i] = resolved;
@@ -484,7 +484,7 @@ export class ParticleSystem {
       const sizeMul = sampleLerp(this.sizeCurve[i], t, 1);
       const r = this.size[i] * sizeMul;
       if (r <= 0 || alpha <= 0) continue;
-      cb(this.x[i], this.y[i], color, alpha, r, this.soft[i] === 1, this.seed[i]!, this.lift[i]!);
+      cb(this.x[i], this.y[i], color, alpha, r, this.soft[i] === 1, this.seed[i]!, this.lift[i]);
     }
   }
 }
