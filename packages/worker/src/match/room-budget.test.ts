@@ -145,7 +145,7 @@ describe('POST /api/match with the breaker', () => {
 
   it('one address makes only a few rooms a day: with an IP cap of 2 the third create from it is a 503 and the day\'s total is untouched by it', async () => {
     const w = world('10');
-    (w.env as { ROOM_DAY_IP_CAP?: string }).ROOM_DAY_IP_CAP = '2';
+    Object.assign(w.env, { ROOM_DAY_IP_CAP: '2' });
     expect([(await handleMatch(post(versus), w.env, NOW)).status, (await handleMatch(post(versus), w.env, NOW)).status, (await handleMatch(post(versus), w.env, NOW)).status]).toEqual([201, 201, 503]);
     expect(w.created).toHaveLength(2);
     expect(countOf(w.d)).toBe(2);
