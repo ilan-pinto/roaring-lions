@@ -1,6 +1,0 @@
-{
-  "$comment": "Draft copy for the lead (HOLD FOR LEAD: copy). Field-works rooms only.",
-  "units": [],
-  "rules": [],
-  "fixes": ["In a field-works match, raising and cancelling works over and over no longer ends the match; once no room is left, the order is refused and refunded."]
-}
