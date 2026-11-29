@@ -122,7 +122,8 @@ export function layOutForce(sim: Sim, ids: readonly number[], front: StartFront,
     for (let r = 1; r <= START_FREE_SPOT_REACH; r++) {
       for (const [tx, ty] of ringTiles(cx, cy, r, front)) {
         if (tx < 0 || ty < 0 || tx >= w || ty >= h || mask[ty * w + tx] !== 0 || taken.has(ty * w + tx) || isReserved(tx, ty)) continue;
-        if (hulls.some(([hx, hy, reach2]) => (hx - tx - 0.5) ** 2 + (hy - ty - 0.5) ** 2 < reach2)) continue;
+        // Squares by multiplication, never `**`: this runs on every lockstep client, and `**` is only approximately specified.
+        if (hulls.some(([hx, hy, reach2]) => { const dx = hx - tx - 0.5; const dy = hy - ty - 0.5; return dx * dx + dy * dy < reach2; })) continue;
         const px = ((tx << 16) + 32768) as Fx;
         const py = ((ty << 16) + 32768) as Fx;
         const back = sim.freeSpotNear(px, py, typeIdx, 0, 0, faceFront, skipIds);

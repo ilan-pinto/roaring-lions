@@ -252,21 +252,24 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
 // ---------------------------------------------------------------------------------------------------------------------
 describe('the tel_marum KDF v Sarim exemption (PR 1893)', () => {
   const SEEDS = 24;
-  /** KDF's share of the decided games over SEEDS seeds, with the ends laid out in the assembly even on an exempt map. */
-  function kdfShareUnderAssembly(map: MapId, arrangement: readonly [Faction, Faction]): number {
-    const json = maps[map];
-    const parsed = parseMap(json);
-    const assembly = reservedTiles(map, parsed.width, parsed.height, parsed.zones, true);
+  /** The D12 fairness band (60/40): the exemption stays while the assembly reads outside it. */
+  const BAND = 0.6;
+  /** KDF's share of the decided games over SEEDS seeds, with the ends laid out as `reserved` says: `reservedTiles` is the assembly, even on an exempt map; `null` the table. */
+  function kdfShare(map: MapId, arrangement: readonly [Faction, Faction], reserved: ReadonlySet<number> | null): number {
     let kdf = 0;
     let decided = 0;
     for (let n = 0; n < SEEDS; n++) {
-      const g = play(map, arrangement as never, seedOf(n), { reserved: assembly });
+      const g = play(map, arrangement as never, seedOf(n), { reserved });
       if (g.winner === null) continue;
       decided++;
       if (arrangement[g.winner] === 'kdf') kdf++;
     }
     return kdf / decided;
   }
+  const assemblyOf = (map: MapId): ReadonlySet<number> => {
+    const parsed = parseMap(maps[map]);
+    return reservedTiles(map, parsed.width, parsed.height, parsed.zones, true);
+  };
   it('the room keeps the table only for the exempt cell: tel_marum kdf/sarim either order, nothing else', () => {
     const tel = parseMap(maps.tel_marum);
     expect(roomReserved(tel, ['kdf', 'sarim'])).toBeNull();
@@ -276,14 +279,14 @@ describe('the tel_marum KDF v Sarim exemption (PR 1893)', () => {
     expect(roomReserved(wadi, ['kdf', 'sarim'])).not.toBeNull();
     expect(Object.keys(TABLE_LAYOUT_EXEMPT)).toEqual(['tel_marum']);
   });
-  it('under the assembly the cell still reads unfair in BOTH spawn orders (KDF at least 65% of 24 seeds): when it reads fair, delete the exemption and re-pin', () => {
+  it(`under the assembly the cell still reads outside the 60/40 band in BOTH spawn orders (KDF at least ${BAND * 100}% of ${SEEDS} seeds): when it reads fair, delete the exemption and re-pin`, () => {
     for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
-      expect(kdfShareUnderAssembly('tel_marum', arrangement), `tel_marum ${arrangement.join('/')} under the assembly: now fair -- delete tel_marum from TABLE_LAYOUT_EXEMPT`).toBeGreaterThanOrEqual(0.65);
+      expect(kdfShare('tel_marum', arrangement, assemblyOf('tel_marum')), `tel_marum ${arrangement.join('/')} under the assembly: now fair -- delete tel_marum from TABLE_LAYOUT_EXEMPT`).toBeGreaterThanOrEqual(BAND);
     }
   }, 600_000);
-  it('the check CAN read fair: wadi_tarfan KDF v Sarim under the same assembly is below 65%', () => {
+  it(`the check CAN read fair: the same cell on the spawn table (what the room plays) is inside the band in both orders (KDF below ${BAND * 100}%)`, () => {
     for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
-      expect(kdfShareUnderAssembly('wadi_tarfan', arrangement), `wadi_tarfan ${arrangement.join('/')}`).toBeLessThan(0.65);
+      expect(kdfShare('tel_marum', arrangement, null), `tel_marum ${arrangement.join('/')} on the table`).toBeLessThan(BAND);
     }
   }, 600_000);
 });
