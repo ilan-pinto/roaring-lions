@@ -329,15 +329,15 @@ import {
   type ShakeState,
   type HitStopState,
 } from './blast-shake';
-import { buildGroundTiled, groundAlbedoSlotsUsed, spliceGround } from './terrain/ground';
+import { buildGroundTiled, GROUND_ATTRIBUTES, groundAlbedoSlotsUsed, groundTileEmitter, spliceGround } from './terrain/ground';
 import { ChunkedMeshLayer, refreshOnContextRestore } from './terrain/chunk-layer';
-import { chunkGridFor } from './terrain/chunks';
+import { chunkGridFor, chunkSourceOfEmitter, chunkSourceOfTiled } from './terrain/chunks';
 import { decalBaseTone, makeDecalGroundSource, type DecalGroundSource } from './terrain/decal-ground-tone';
 import { buildSkirt, disposeSkirt, setSkirtAlbedo, type SkirtMesh } from './terrain/skirt';
 import { buildBackdrop, disposeBackdrop, disposeBackdropKit, BACKDROP_OFFMAP_SEEN, type Backdrop, type LoadedBackdropKit } from './terrain/backdrop';
 import { readBackdropKit } from './terrain/backdrop-load';
-import { buildScatterTiled, spliceScatter } from './terrain/scatter';
-import { changedTerrainTiles, spliceMask, terrainBuildState, type TerrainBuildState } from './terrain/incremental';
+import { buildScatterTiled, scatterTileEmitter, spliceScatter } from './terrain/scatter';
+import { changedTerrainTiles, spliceMask, terrainBuildState, wholeBuilds, type TerrainBuildState } from './terrain/incremental';
 import type { TiledMeshData } from './terrain/tiled-mesh';
 import { buildBuildings, type StructureFootprint } from './terrain/buildings';
 import {
@@ -354,6 +354,7 @@ import {
   macroTexture,
   GROUND_ALBEDOS,
   GROUND_SLOTS,
+  srgbToLinearByte,
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
@@ -1565,6 +1566,9 @@ export class ThreeRenderer implements Renderer {
    *  or less, a group of chunk meshes above that. */
   private terrainMesh: THREE.Object3D | null = null;
   private unwatchContextRestore: () => void = () => {};
+  /** A terrain chunk was cut since the last frame's terrain step (by a rebuild a photograph forced, between frames): the next frame
+   *  cuts none, so the interval holds at most one chunk per layer whichever path asked (GH-1819, cut C). */
+  private terrainChunkSpent = false;
   private groundLayer: ChunkedMeshLayer | null = null;
   private scatterLayer: ChunkedMeshLayer | null = null;
   /** The grain -- flecks, blades, bushes, cover rubble, knolls, ridges,
@@ -4965,7 +4969,11 @@ export class ThreeRenderer implements Renderer {
       // building or a first build, both of which change the picture; a
       // photograph nobody invalidated would outlive its own subject.
       this.invalidateGroundPhoto();
+    } else if (!this.terrainChunkSpent) {
+      // At most one chunk a frame, and not in a frame that already cut one (a rebuild, or a photograph's, since the last frame).
+      this.advanceTerrainChunks();
     }
+    this.terrainChunkSpent = false;
     // The valley kit's LOD1 twins below zoom 0.6 (terrain/backdrop.ts): by zoom band, never by distance.
     this.backdrop?.setZoom(this.camera.zoom);
     // GH-1167 S5: the grass field's LOD band (zoom alone, with hysteresis), its width floor's camera state and the layer flag.
@@ -5849,7 +5857,23 @@ export class ThreeRenderer implements Renderer {
       this.rebuildTerrain();
       this.terrainDirty = false;
       this.invalidateGroundPhoto();
+      // The rebuild may have cut a chunk between two frames: the next frame's budget is spent (`terrainChunkSpent`).
+      this.terrainChunkSpent = true;
     }
+  }
+
+  /**
+   * One waiting terrain chunk, ground and scatter together; see `rebuildTerrain`. Called once a frame with no rebuild. A chunk cut
+   * here is a new mesh carrying the LEGACY ground material, exactly as one cut in `rebuildTerrain` is, so on a node boot it is queued
+   * for adoption (`flushNodeAdoption`, at the top of this frame's render): without it chunks 2 to N of a straddled collapse would
+   * draw the stock material until the next rebuild. A no-op on a legacy boot (`queueNodeAdoption` says so itself). The minimap's
+   * photograph does NOT drain the queue: it shows what the scene draws, and a cut invalidates it, so the next capture shows the cut.
+   */
+  private advanceTerrainChunks(): void {
+    const cut = (this.groundLayer?.advance(1) ?? 0) + (this.scatterLayer?.advance(1) ?? 0);
+    if (cut === 0) return;
+    this.invalidateGroundPhoto();
+    if (this.terrainMesh !== null) this.queueNodeAdoption(this.terrainMesh);
   }
 
   /**
@@ -16520,7 +16544,9 @@ export class ThreeRenderer implements Renderer {
       this.opts.background,
       this.drawnCrown(),
       this.opts.weather === 'rain',
-      grassTones === null
+      grassTones === null,
+      // A chunked map holds no whole-map ground or scatter build (GH-1819, cut C); a map of 48x48 or less is one mesh over it.
+      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'
     );
     const composed = build.composed;
     this.terrainState = build.state;
@@ -16641,8 +16667,12 @@ export class ThreeRenderer implements Renderer {
       this.groundLayer = new ChunkedMeshLayer(this.scene, 'ground', this.groundMat, true, (data, opts) => toGeometry(data, opts));
       this.scatterLayer = new ChunkedMeshLayer(this.scene, 'scatter', this.terrainMat, true, (data, opts) => toGeometry(data, opts));
     }
-    this.groundLayer.update(build.state.ground, build.dirtyTiles);
-    this.scatterLayer.update(build.state.scatter, build.dirtyTiles);
+    // A collapse on a chunked map cuts ONE touched chunk now (the one holding the collapsed footprint) and the rest one a frame
+    // (`advanceTerrainChunks`), so no frame pays for four chunks at a straddled corner (GH-1819, cut C; measured on Metal: about
+    // 15 to 20 ms a chunk). The ground and the scatter take the same chunk in the same frame: their queues are identical.
+    const paced = { priority: build.changedTiles, perFrame: this.terrainChunkSpent ? 0 : 1 };
+    this.groundLayer.update(build.state.groundSource, build.dirtyTiles, paced);
+    this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles, paced);
     this.terrainMesh = this.groundLayer.root;
     this.scatterMesh = this.scatterLayer.root;
     // GH-943 P2 (T1): every ground mesh this update made carries the LEGACY `groundMat` (a full build, a collapse splice, a chunk
@@ -17211,6 +17241,9 @@ export function composeTerrain(
   return composeTerrainFrom(null, sim, decor, elevation, hasArt, tones, resolveColor, background).composed;
 }
 
+/** `composed.ground` and `composed.scatter` of a chunk-source build: no whole-map mesh exists to hand back. */
+const NO_MESH: MeshData = { positions: new Float32Array(0), colors: new Float32Array(0), indices: new Uint32Array(0) };
+
 /** `composeTerrainFrom`'s result: the composed layers, the state the next
  *  rebuild splices against, and how many ground tiles this one re-emitted
  *  (`width * height` for a full build) -- reported, so a capture can tell a
@@ -17223,6 +17256,9 @@ export interface ComposedTerrainBuild {
    *  build. What lets the chunked layers rebuild only the chunks that hold one
    *  (`terrain/chunk-layer.ts`). */
   readonly dirtyTiles: Uint8Array | null;
+  /** The tiles whose OWN inputs changed (a collapsed footprint), before the splice margin widened them into `dirtyTiles`; null for
+   *  a full build. What orders a paced re-emit: the chunks holding these are cut first (`ChunkedMeshLayer.update`). */
+  readonly changedTiles: Uint8Array | null;
 }
 
 /**
@@ -17263,7 +17299,15 @@ export function composeTerrainFrom(
   wet: boolean = false,
   /** GH-1167 S5: the scatter's sward strokes (`ScatterOptions.swardMarks`); `false` on a node boot that draws the 3D grass field. A
    *  `prev` built with the other value is not spliced from: the build is full. */
-  swardMarks: boolean = true
+  swardMarks: boolean = true,
+  /**
+   * GH-1819, cut C. `'whole'` (the default, and every map of 48x48 or less): build the whole-map ground and scatter and keep
+   * them, so a collapse can splice them (`state.ground`). `'chunks'` (a CHUNKED map): hold NO whole-map build; the chunk
+   * layers cut each chunk straight from the tile emitters over this build's own inputs (`state.groundSource`), and a collapse
+   * or a restored graphics context re-emits the chunks it touched from those inputs. `composed.ground` and `composed.scatter`
+   * are then empty (the renderer reads the layers' sources). The chunk bytes are the same either way (`chunk-build.test.ts`).
+   */
+  retain: 'whole' | 'chunks' = 'whole'
 ): ComposedTerrainBuild {
   const input: TerrainInput = {
     width: sim.width,
@@ -17299,27 +17343,45 @@ export function composeTerrainFrom(
   // own from the same `input`.
   const surface = buildTerrainSurface(input);
   const changed = prev === null || prev.swardMarks !== swardMarks ? null : changedTerrainTiles(prev, input, surface);
-  let groundTiled: TiledMeshData;
-  let scatterTiled: TiledMeshData;
+  let groundTiled: TiledMeshData | null = null;
+  let scatterTiled: TiledMeshData | null = null;
   let decorTiled: TiledDecorPlacements;
   let rebuiltTiles: number;
   let dirtyTiles: Uint8Array | null = null;
+  // A chunk-source build reads its inputs again later (a collapse re-emits a chunk, a restored context re-emits them all), so
+  // it reads COPIES of the two arrays the world writes in place: `sim.cover`, and a draw mask that is fresh per build anyway.
+  // The whole-map build reads them once, now.
+  const frozen = retain === 'chunks' ? { blocked: input.blocked.slice(), cover: input.cover.slice() } : undefined;
+  const sourceInput: TerrainInput = frozen === undefined ? input : { ...input, blocked: frozen.blocked, cover: frozen.cover };
   if (prev !== null && changed !== null) {
     const dirty = spliceMask(changed, input.width, input.height);
     dirtyTiles = dirty;
     rebuiltTiles = 0;
     for (let t = 0; t < dirty.length; t++) rebuiltTiles += dirty[t];
-    groundTiled = rebuiltTiles === 0 ? prev.ground : spliceGround(prev.ground, dirty, input, tones, background, surface);
-    scatterTiled = rebuiltTiles === 0 ? prev.scatter : spliceScatter(prev.scatter, dirty, input, tones, background, surface, { swardMarks });
+    if (retain === 'whole') {
+      const was = wholeBuilds(prev);
+      groundTiled = rebuiltTiles === 0 ? was.ground : spliceGround(was.ground, dirty, input, tones, background, surface);
+      scatterTiled = rebuiltTiles === 0 ? was.scatter : spliceScatter(was.scatter, dirty, input, tones, background, surface, { swardMarks });
+    }
     decorTiled = spliceDecor(prev.decorPlacements, changed, input, surface);
   } else {
-    groundTiled = buildGroundTiled(input, tones, background, surface);
-    scatterTiled = buildScatterTiled(input, tones, background, surface, { swardMarks });
+    if (retain === 'whole') {
+      groundTiled = buildGroundTiled(input, tones, background, surface);
+      scatterTiled = buildScatterTiled(input, tones, background, surface, { swardMarks });
+    }
     decorTiled = buildDecorPlacements(input, SCATTER_DENSITY, surface);
     rebuiltTiles = input.width * input.height;
   }
-  const ground = groundTiled.mesh;
-  const scatter = scatterTiled.mesh;
+  const groundSource =
+    groundTiled !== null
+      ? chunkSourceOfTiled(groundTiled, srgbToLinearByte)
+      : chunkSourceOfEmitter(input.width, input.height, GROUND_ATTRIBUTES, groundTileEmitter(sourceInput, tones, background, surface), srgbToLinearByte);
+  const scatterSource =
+    scatterTiled !== null
+      ? chunkSourceOfTiled(scatterTiled, srgbToLinearByte)
+      : chunkSourceOfEmitter(input.width, input.height, [], scatterTileEmitter(sourceInput, tones, background, surface, { swardMarks }), srgbToLinearByte);
+  const ground = groundTiled?.mesh ?? NO_MESH;
+  const scatter = scatterTiled?.mesh ?? NO_MESH;
   // Grove tiles draw real tree meshes from `decor-place.ts`'s `tree` family,
   // in the decor batch (ground Task 7). `buildGroves` is not called; ground
   // plan 2, Task 7 retired the empty `groves` layer this used to return and
@@ -17349,8 +17411,9 @@ export function composeTerrainFrom(
       decorPlacements: decorTiled.placements,
       propPlacements: propPlacements(input),
     },
-    state: terrainBuildState(input, surface, groundTiled, scatterTiled, decorTiled, swardMarks),
+    state: terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
     rebuiltTiles,
     dirtyTiles,
+    changedTiles: prev !== null && changed !== null ? changed : null,
   };
 }

@@ -1,6 +1,6 @@
 /** GH-695 D14.2: the daily cron sweeps `view` rows older than 180 days and nothing else. */
 import { describe, expect, it } from 'vitest';
-import worker from '../index';
+import { runCronPass } from '../cron';
 import { accountHarness } from '../account/test-kit';
 import type { Env } from '../d1';
 import { sweepAdminViews } from './view-sweep';
@@ -39,7 +39,7 @@ describe('sweepAdminViews', () => {
     const realNow = Date.now;
     Date.now = () => NOW;
     try {
-      await worker.scheduled(null, h.env as unknown as Env);
+      await runCronPass(h.env as unknown as Env, Date.now(), 'main');
     } finally {
       Date.now = realNow;
     }

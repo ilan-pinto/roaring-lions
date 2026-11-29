@@ -400,8 +400,9 @@ export async function handleFeedbackApi(req: Request, env: Env, url: URL, now: n
 
 /** Retention (spec §7, D15; GH-1410): 180 days after receipt the picture, the replay,
  *  the contact and the ids that tie the note to a person (player, session, tester) go;
- *  the note and context stay. A `privacy` request is trimmed further (GH-1417 L1): to its request type alone, with no contact.
- *  Run daily by the Cron Trigger in wrangler.jsonc. Returns rows purged. */
+ *  the note and context stay. A `privacy` request is trimmed further (GH-1417 L1) by its OWN pass, `purgePrivacyRequests`: to its
+ *  request type alone, with no contact.
+ *  Run daily by the Cron Trigger in wrangler.jsonc, on even UTC days (`cron.ts`). Returns rows purged. */
 export { RETENTION_MS } from './retention';
 /** Notes a slice, and slices a run: still 1,000 notes a day, twice the 500 a day feedback ingest admits (`feedback-ingest.ts`). */
 export const PURGE_EXPIRED_SLICE = 500;
@@ -410,44 +411,58 @@ export const PURGE_EXPIRED_BATCHES = 2;
  *  the Free plan's 50 per invocation PER STATEMENT on purpose, as a stricter budget (see `account/sweep.ts`), so a run costs at most
  *  `maxBatches` times three: a few big slices, never many small ones.
  *  Every statement names the same oldest-first slice of expired rows, and the batch is one transaction: the attachments go first
- *  while the note still matches the slice, the note's own columns last, and that last statement's change count is the slice size
- *  (plus the privacy requests it trims, GH-1417 L1). */
-/** GH-1417 L1: the four request types the /privacy/request form writes as a request's first line. */
-const TYPES = "'Request: access','Request: export','Request: deletion','Request: correction'";
-/** A privacy request's first line, kept when it is one of the four types; anything else becomes 'Request'. */
-const FIRST_LINE = 'substr(text, 1, instr(text || char(10), char(10)) - 1)';
+ *  while the note still matches the slice, the note's own columns last, and that last statement's change count is the slice size. */
 export const PURGE_EXPIRED_STATEMENTS = 3;
 export async function purgeExpired(env: Env, now: number, batch = PURGE_EXPIRED_SLICE, maxBatches = PURGE_EXPIRED_BATCHES): Promise<number> {
   let purged = 0;
   const slice = `SELECT id FROM feedback WHERE received_at < ?1
        AND (shot_bytes IS NOT NULL OR replay_bytes IS NOT NULL OR contact IS NOT NULL
             OR player IS NOT NULL OR session IS NOT NULL OR tester IS NOT NULL) ORDER BY id LIMIT ?2`;
-  // GH-1417 L1, folded into the third statement (lead 23 Nov, option (a)): no statement is added to the batch. `s` is the slice
-  // above, unchanged; `t` is the privacy trim's own oldest-first slice, chosen as if the slice's update had already run (a row of
-  // `s` has lost its contact by then, so its contact does not select it), and a row already trimmed (contact and note gone, text
-  // one of the four types or 'Request') never matches again. A row outside `t` keeps its note and text, and a row outside `s` keeps
-  // its byte counts, so a note that is not a privacy request is updated exactly as before.
-  const update = `WITH s AS (${slice}),
-       t AS (SELECT id FROM feedback WHERE category = 'privacy' AND received_at < ?1
-         AND ((contact IS NOT NULL AND id NOT IN (SELECT id FROM s)) OR note IS NOT NULL OR text NOT IN (${TYPES}, 'Request'))
-         ORDER BY id LIMIT ?2)
-     UPDATE feedback SET
-       shot_bytes = CASE WHEN id IN (SELECT id FROM s) THEN NULL ELSE shot_bytes END,
-       replay_bytes = CASE WHEN id IN (SELECT id FROM s) THEN NULL ELSE replay_bytes END,
-       contact = NULL, player = NULL, session = NULL, tester = NULL,
-       note = CASE WHEN id IN (SELECT id FROM t) THEN NULL ELSE note END,
-       text = CASE WHEN id IN (SELECT id FROM t) THEN (CASE WHEN ${FIRST_LINE} IN (${TYPES}) THEN ${FIRST_LINE} ELSE 'Request' END) ELSE text END
-     WHERE id IN (SELECT id FROM s) OR id IN (SELECT id FROM t)`;
   for (let i = 0; i < maxBatches; i++) {
     const out = await env.DB.batch([
       env.DB.prepare(`DELETE FROM feedback_picture WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
       env.DB.prepare(`DELETE FROM feedback_replay WHERE feedback_id IN (${slice})`).bind(now - RETENTION_MS, batch),
-      env.DB.prepare(update).bind(now - RETENTION_MS, batch),
+      env.DB.prepare(`UPDATE feedback SET shot_bytes = NULL, replay_bytes = NULL, contact = NULL, player = NULL, session = NULL, tester = NULL WHERE id IN (${slice})`).bind(now - RETENTION_MS, batch),
     ]);
     // D1's batch result carries `meta.changes`; the node:sqlite test double's `run()` result carries `changes`.
-    // It counts the slice and the trimmed privacy rows together (a row in both once); with no privacy row it is the slice size.
     const last = out[2] as { meta?: { changes?: number }; changes?: number | bigint } | undefined;
     const n = Number(last?.meta?.changes ?? last?.changes ?? 0);
+    purged += n;
+    if (n < batch) break;
+  }
+  return purged;
+}
+
+/** GH-1417 L1: the four request types the /privacy/request form writes as a request's first line. */
+const TYPES = "'Request: access','Request: export','Request: deletion','Request: correction'";
+/** A privacy request's first line, kept when it is one of the four types; anything else becomes 'Request'. */
+const FIRST_LINE = 'substr(text, 1, instr(text || char(10), char(10)) - 1)';
+/** The retention pass's slice: privacy requests a run trims, and a run's batches. A privacy request is bounded by its own daily
+ *  bucket of 30 (`feedback-ingest.ts`), so one slice of 500 clears many days of them; two batches keep the pass at two statements. */
+export const PURGE_PRIVACY_SLICE = 500;
+export const PURGE_PRIVACY_BATCHES = 2;
+/** One statement a batch; the whole pass costs at most `PURGE_PRIVACY_BATCHES` times this (`cron-budget.test.ts` pins it). */
+export const PURGE_PRIVACY_STATEMENTS = 1;
+/**
+ * GH-1417 L1, as the retention pass (lead, 27 Nov): at 180 days a privacy request is cut down to its request type. Contact, the ids,
+ * the note and the rest of the text go; the first line stays when it is one of the four types, and anything else becomes 'Request'.
+ *
+ * IDEMPOTENT, AND INDEPENDENT OF THE MAIN PASS: a row is selected only while it still holds something to remove (a contact or an id,
+ * a note, or a text that is neither a type nor 'Request'), and the statement leaves it holding none of those, so a second run, or a run
+ * after the main pass has already cleared the contact, selects nothing it has done. Oldest first, so a backlog drains in order, and a
+ * trimmed row never occupies a slice again.
+ */
+export async function purgePrivacyRequests(env: Env, now: number, batch = PURGE_PRIVACY_SLICE, maxBatches = PURGE_PRIVACY_BATCHES): Promise<number> {
+  let purged = 0;
+  const slice = `SELECT id FROM feedback WHERE category = 'privacy' AND received_at < ?1
+       AND (contact IS NOT NULL OR player IS NOT NULL OR session IS NOT NULL OR tester IS NOT NULL OR note IS NOT NULL
+            OR text NOT IN (${TYPES}, 'Request')) ORDER BY id LIMIT ?2`;
+  const update = `UPDATE feedback SET contact = NULL, player = NULL, session = NULL, tester = NULL, note = NULL,
+       text = CASE WHEN ${FIRST_LINE} IN (${TYPES}) THEN ${FIRST_LINE} ELSE 'Request' END
+     WHERE id IN (${slice})`;
+  for (let i = 0; i < maxBatches; i++) {
+    const r = (await env.DB.prepare(update).bind(now - RETENTION_MS, batch).run()) as { meta?: { changes?: number }; changes?: number | bigint };
+    const n = Number(r?.meta?.changes ?? r?.changes ?? 0);
     purged += n;
     if (n < batch) break;
   }
