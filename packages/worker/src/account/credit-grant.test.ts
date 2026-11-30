@@ -213,13 +213,13 @@ describe('victory credits: what is paid (GH-1680 C3, flag open)', () => {
     expect(out.credits).toEqual({ granted: 220, balance: 220 });
   });
 
-  it('Q2: the day cap stops at 11,176 granted, records only what it paid, and the next UTC day pays the rest', async () => {
-    // Was 9242: dev's content (Jurf Nadi, Mina Sahil, Khan Rafid IV; `stores.ts`) moved the campaign's pay to 11,176.
-    expect(CAMPAIGN_CREDITS).toBe(11176);
+  it('Q2: the day cap stops at 11,160 granted, records only what it paid, and the next UTC day pays the rest', async () => {
+    // Was 9242: dev's content (Jurf Nadi, Mina Sahil, Khan Rafid IV; `stores.ts`) moved the campaign's pay to 11,176, and GH-1907 (an unordered enemy no longer cuts walls) to 11,160.
+    expect(CAMPAIGN_CREDITS).toBe(11160);
     const { s, cookie } = await opened();
-    await s.h.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('acct-credits', 'm1', ?1, 11126)").bind(Math.floor(T0 / DAY)).run();
+    await s.h.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('acct-credits', 'm1', ?1, 11110)").bind(Math.floor(T0 / DAY)).run();
     expect((await play(s, cookie, 1, { credit: FULL1 })).credits).toEqual({ granted: 50, balance: 50 });
-    expect(await dayCount(s)).toBe(11176);
+    expect(await dayCount(s)).toBe(11160);
     expect(JSON.parse(String(((await journal(s))[0] as { detail: string }).detail))).toEqual({ missionId: M1, value: 220, scope: 'campaign', capped: 170 });
     expect(JSON.parse((await brigade(s))?.campaign_paid ?? '')).toEqual({ [M1]: 50 });
     // Spent for today: the same run pays nothing more.

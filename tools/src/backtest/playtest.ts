@@ -563,7 +563,10 @@ void eq3;
 // GH-1438 (the earnability follow-up): the winning plans now also earn three secondaries they never went for, `take_the_coast_road` (II), `take_the_water_point` (III) and, for Bir Tarsha, `take_the_roof` (II): 30/30 at Standard for the first two, and the roof on 29 of 30 Standard seeds (seed 4 misses), 30/30
 // at Easier and at Harder. None carries, so no ladder pin moves.
 const ql1 = run('qasr_liwan_1_recon', QASR_LIWAN_PLANS.qasr_liwan_1_recon, {}, 'victory', 'qasr_liwan_1_recon', 3);
-passiveAcrossSeeds('qasr_liwan_1_recon', 'qasr_liwan_1_recon (no orders)', 'withdrawn');
+// GH-1907: this control read `withdrawn` (the 12-minute clock) while the enemy's unordered militia cut the walls round the civilian's yard from tick 1: its shots set the
+// civilian walking and `walk_one_out` (300 s) COMPLETED at tick 5,427 with nobody ordered, a free primary for a player who does nothing. With no wall cut the civilian
+// stays where it is, the 300 s deadline passes and the mission is lost at 5.0 min by that objective: `defeat` on 30/30 seeds. The winning plan is unchanged (1.2 -> 1.1 min).
+passiveAcrossSeeds('qasr_liwan_1_recon', 'qasr_liwan_1_recon (no orders)', 'defeat');
 const qlLed1 = { ...ql1 };
 const ql2 = run('qasr_liwan_2_foothold', QASR_LIWAN_PLANS.qasr_liwan_2_foothold, qlLed1, 'victory', 'qasr_liwan_2_foothold');
 passiveAcrossSeeds('qasr_liwan_2_foothold', 'qasr_liwan_2_foothold (no orders)', 'defeat', qlLed1);

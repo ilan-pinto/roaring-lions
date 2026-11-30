@@ -64,11 +64,12 @@ describe('the counter', () => {
     expect(g.ticks[1]).toBeGreaterThan(0); // B2: a counter that sees no breach reads 0 here
     expect(g.breachHp[1]).toBeGreaterThan(0);
   });
-  it('in a game, side 0 reads 0 in both arms; side 1 breaches on milh_flats', { timeout: FULL_GAMES_TIMEOUT_MS }, () => {
+  it('in a game, side 0 reads 0 in both arms, and so does side 1 on milh_flats (GH-1907: side 1 used to breach here, from units nobody had ordered)', { timeout: FULL_GAMES_TIMEOUT_MS }, () => {
     const games: CampGame[] = [];
     for (const n of [0, 2]) for (const arm of ['normal', 'swapped'] as const) games.push(playCamps('milh_flats', ['kdf', 'kdf'], seedOf(n), arm));
     for (const g of games) expect(g.activity.ticks[0]).toBe(0);
-    expect(games.some((g) => g.activity.ticks[1] > 0)).toBe(true);
+    // The counter itself is still seen to count: the constructed case above reads side 1's cut wall (B1, B2).
+    for (const g of games) expect(g.activity.ticks[1]).toBe(0);
   });
 });
 
