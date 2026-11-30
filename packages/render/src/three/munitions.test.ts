@@ -127,7 +127,7 @@ describe("the Te'o 155 anchor, the design's 155 table (literals)", () => {
 
   it('fireball 1.2, crater 0.96, scorch 1.44', () => {
     expect(munitionFireballTiles(row, m.splash)).toBeCloseTo(1.2, 9);
-    expect(munitionCraterTiles(row, m.splash)).toBeCloseTo(0.96, 9);
+    expect(munitionCraterTiles(row)).toBeCloseTo(0.96, 9);
     expect(munitionScorchTiles(row, m.splash)).toBeCloseTo(1.44, 9);
   });
 
@@ -191,10 +191,10 @@ describe("the Te'o 155 anchor, the design's 155 table (literals)", () => {
 describe('the Grad shares the heavy class (the lead, 9 Nov), at its own splash', () => {
   const m = { cls: 'heavy_artillery', splash: 3 } as const;
   const row = munitionRow(m.cls);
-  it('fireball 1.5, crater 1.2, scorch 1.8, light radius 7.5, rings 3.0 / 4.8', () => {
+  it('fireball 1.5, crater the class mean 0.96 (GH-1892: one size per class), scorch 1.8, light radius 7.5, rings 3.0 / 4.8', () => {
     expect(munitionOf(weapon('grad_122'))).toEqual({ cls: 'heavy_artillery', splash: 3 });
     expect(munitionFireballTiles(row, 3)).toBeCloseTo(1.5, 9);
-    expect(munitionCraterTiles(row, 3)).toBeCloseTo(1.2, 9);
+    expect(munitionCraterTiles(row)).toBeCloseTo(0.96, 9);
     expect(munitionScorchTiles(row, 3)).toBeCloseTo(1.8, 9);
     expect(munitionLightSpec(row, 3)?.radius_tiles).toBeCloseTo(7.5, 9);
     expect(ringSpecFor(m)!.outerK * 3).toBeCloseTo(4.8, 9);

@@ -7,7 +7,7 @@
  *
  *  - inner shock ring = S exactly (the sim's damage reach, `1 - d/S` falloff);
  *  - outer pressure wave = `outer_k x S`, faint, and NOT damage;
- *  - fireball radius `f x S`, crater `c x S`, scorch `s x S`, light radius
+ *  - fireball radius `f x S`, crater `c x reference_splash_tiles` (GH-1892: per class), scorch `s x S`, light radius
  *    `radius_per_splash x S`, debris counts by `(S / reference)^2`.
  *
  * `S` is never copied into the table: the caller reads it off the weapon the
@@ -44,6 +44,8 @@ export interface MunitionClassRow {
   fireball_f?: number;
   nominal_fireball_tiles?: number;
   crater_c?: number;
+  /** GH-1892: each impact's crater radius is the class's own times a uniform factor in `1 +- crater_spread`. */
+  crater_spread?: number;
   scorch_s?: number;
   reference_splash_tiles: number;
   /** GH-1197 P4: the hole a round of this class cuts in a building (section 3a). */
@@ -180,9 +182,14 @@ export function munitionFireballTiles(row: MunitionClassRow, splash: number): nu
   return row.nominal_fireball_tiles ?? 0;
 }
 
-/** Crater radius, tiles: `c x S`. 0 when the class has no `c`. */
-export function munitionCraterTiles(row: MunitionClassRow, splash: number): number {
-  return row.crater_c !== undefined && splash > 0 ? row.crater_c * splash : 0;
+/**
+ * The class's MEAN crater radius, tiles: `c x reference_splash_tiles`. GH-1892 (the lead, 29 Nov): one size
+ * per munition class, never per weapon, map or unit, so the order (a bigger charge, a bigger crater) is a
+ * property of the table alone; `crater-shape.ts` varies each impact around it by `crater_spread`.
+ * 0 when the class has no `c`.
+ */
+export function munitionCraterTiles(row: MunitionClassRow): number {
+  return row.crater_c !== undefined ? row.crater_c * row.reference_splash_tiles : 0;
 }
 
 /** Scorch radius, tiles: `s x S`. 0 when the class has no `s`. */

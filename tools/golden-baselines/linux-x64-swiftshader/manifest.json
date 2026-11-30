@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "a461f50157623ce7a4af6ba60239ba16d9796550",
-  "blessedAt": "2026-11-30T09:55:14.525Z",
-  "reason": "GH-1847 (PR 1876, the lead approved the final look 30 Nov): the Spike AT team re-seated (tube forward on the shoulder, seat B), both figures' shoulders re-cut, the spotter armed with a slung carbine and raised binoculars, and the team kneeling to fire. CI on a461f5015: kitted 566 px/0.0502, vehicle 559/0.0495, graded 514/0.0299, fogged 106/0.0049 (the beit_sahwan sandbox-force frames at tick 140); force-free scenes 0 px; all self-checks pass. Merged with dev's bless at f562fb3a3: GH-1912 (PR 1913, the lead approved the stones 30 Nov): terrain clods thrown by a ground impact are seeded irregular rocks, never the box slab; masonry keeps the slab. CI on f562fb3a3: rubble 1,480 px/0.0843 (its settled chunks' rock shapes now roughened); every other scene 0 px; all self-checks pass.",
+  "commit": "a891f42395dfcb7edd05fad85e150d63c19c23a2",
+  "blessedAt": "2026-11-30T18:15:22.777Z",
+  "reason": "GH-1892 craters: aftermath crater showcase (PR 1903 at a891f4239, CI run 46457097397: aftermath 11,684 px / 0.7138, all self-checks pass; head contains PR 1876 and PR 1913)",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "36b6b3945a8f5de45f5abfc6dde2df9ec232baddebe80d9f6a645f4adad01e8d"
+      "sha256": "852a25ee153c106281dae5e85261f4f1284826684c2266dad8b48f48a850b6ea"
     },
     "rubble": {
       "tick": 300,

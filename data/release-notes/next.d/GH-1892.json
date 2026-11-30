@@ -1,0 +1,9 @@
+{
+  "units": [],
+  "rules": [
+    "Craters now vary in size and shape: a bomb leaves a far bigger crater than a shell, and every crater throws a ring of earth.",
+    "A round that arrives low leaves a long crater with its earth thrown forward; a steep hit leaves a rounder one.",
+    "A rocket or missile that misses into open ground now leaves a crater."
+  ],
+  "fixes": []
+}
