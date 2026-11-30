@@ -614,7 +614,9 @@ passiveAcrossSeeds('bir_tarsha_5_subterranean', 'bir_tarsha_5_subterranean (no o
 const jn1 = run('jurf_nadi_1_recon', JURF_NADI_PLANS.jurf_nadi_1_recon, {}, 'victory', 'jurf_nadi_1_recon', 3);
 passiveAcrossSeeds('jurf_nadi_1_recon', 'jurf_nadi_1_recon (no orders)', 'defeat');
 const jnLed1 = { ...jn1 };
-const jn2 = run('jurf_nadi_2_foothold', JURF_NADI_PLANS.jurf_nadi_2_foothold, jnLed1, 'victory', 'jurf_nadi_2_foothold');
+// GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): on the chain seed the plan now wins with ONE star (ROE 79 -> 74), not two. The deeper dress seats the plan's mixed opening group one row
+// further back; the fight then plays out differently (diagnosis on GH-1360) and the third objective, `take_the_orchard_edge`, stays at `a`. Drift the lead accepted ("Accept it"), not a plan fix.
+const jn2 = run('jurf_nadi_2_foothold', JURF_NADI_PLANS.jurf_nadi_2_foothold, jnLed1, 'victory', 'jurf_nadi_2_foothold', 1);
 passiveAcrossSeeds('jurf_nadi_2_foothold', 'jurf_nadi_2_foothold (no orders)', 'defeat', jnLed1);
 const jnLed2 = { ...jnLed1, ...jn2 };
 const jn3 = run('jurf_nadi_3_clearance', JURF_NADI_PLANS.jurf_nadi_3_clearance, jnLed2, 'victory', 'jurf_nadi_3_clearance');
@@ -4174,7 +4176,11 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // Was 9242. The credit ladder is over 47 missions now (was 39). Nothing older moved; the towns do not share a ledger on the ladder (each starts on `{}`), so the two sums add.
 // Khan Rafid IV (the fourth Khan Rafid mission, 22 Nov 2026, PR 1733): +180 (IV pays 180 on seed 424242, 2 stars, Conduct 100, the jeep plan); no other mission
 // reads its ledger. With all three (the merge of dev into PR 1737): 11176 over 48 missions, read off the printed ladder of a full playtest on the merged tree. Was 10996.
-const LADDER_CREDITS = 11176;
+// GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): 11176 -> 11224, +48, read off the printed per-mission credits of a full playtest on the branch against origin/dev, seed 424242: the deeper dress
+// moves who comes home and what the ledger carries, in nine missions and no more: wadi_halam_1 +10 (180 -> 190), wadi_halam_3 +20 (170 -> 190), bir_tarsha_4 -10 (305 -> 295), jurf_nadi_2 -4 (174 -> 170,
+// one star fewer), jurf_nadi_4 -10 (205 -> 195), mina_sahil_3 +10 (275 -> 285), qarn_hadid_3 -8 (237 -> 229), umm_zeitoun_3 +10 (280 -> 290), umm_zeitoun_4 +30 (225 -> 255). Was 11176. PR 1845 moves this pin
+// too: whichever of the two lands second re-pins it. `CAMPAIGN_CREDITS` (packages/economy, the server's day cap) is NOT moved with it.
+const LADDER_CREDITS = 11224;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4214,7 +4220,8 @@ for (const missionId of missionOrder) ladderStars += missionStars.get(missionId)
 // Bir Tarsha IV (GH-1438, part 3) adds 2 stars: 90 -> 92. Was 90.
 // Jurf Nadi I, II, III and IV (GH-1438) add 9 stars (3, 2, 2, 2) and Mina Sahil adds 10 (3, 2, 3, 2): 92 -> 111. Was 92. I and III of Mina Sahil reach three on their carrying secondaries; Jurf Nadi I reaches three on its crew.
 // Khan Rafid IV adds 2 stars (no `carries`, so the mission caps at two): 111 -> 113, read off the printed star ladder of the merged tree. Was 111.
-const LADDER_STARS = 113;
+// GH-1360 S5b: 113 -> 112, -1: `jurf_nadi_2_foothold` wins with one star on the chain seed (above). Was 113.
+const LADDER_STARS = 112;
 console.log(`star ladder: ${ladderStars} over ${missionOrder.length} missions`);
 if (ladderStars !== LADDER_STARS) {
   console.error(`star ladder: FAILED — expected ${LADDER_STARS}, got ${ladderStars}`);

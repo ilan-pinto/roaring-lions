@@ -627,8 +627,10 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
   // minute long here, so the state is read at tick 1,000, inside the game, not at the plan's tick 2,400 (no game reaches it).
   // The flag block these games read is `flagBlockOf(file, false)`; if that ever returns the staged flag_setup, both go red.
   const FLAG_V1_GAME_PIN = {
-    wadi_tarfan: { probe: { hash: 140936277, digest: 1985883999 }, result: { winner: 1, by: 'objective', ticks: 1240 } },
-    rujm_sawda: { probe: { hash: 2495921269, digest: 896909483 }, result: { winner: 0, by: 'objective', ticks: 1360 } },
+    // Re-read for GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): both games' plain mixed group orders dress one row deeper, so the world hash at tick 1000 moves and the runtime digest
+    // does not. With the constant put back to 1 the hashes read 140936277 (wadi_tarfan) and 2495921269 (rujm_sawda) again (watched).
+    wadi_tarfan: { probe: { hash: 526880516, digest: 1985883999 }, result: { winner: 1, by: 'objective', ticks: 1240 } },
+    rujm_sawda: { probe: { hash: 478238696, digest: 896909483 }, result: { winner: 0, by: 'objective', ticks: 1360 } },
   } as const;
   it.each(['wadi_tarfan', 'rujm_sawda'] as const)('%s: the hash and runtime digest at tick 1000, and the full game\'s winner, finish and length', (map) => {
     const g = playMode(map, 'flag', seedOf(35000), { probeAt: 1000 });

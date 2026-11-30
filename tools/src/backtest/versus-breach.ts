@@ -253,13 +253,18 @@ export const sameGame = (x: CampGame, y: CampGame): boolean =>
 // The garrison control (for B1): side 0 shells a building side 1 holds
 // ---------------------------------------------------------------------------
 
+/** How long the garrison control runs. 3200 since GH-1360 S5b: at 1600 side 0 had shelled the held building for 20 ticks on origin/dev (a thin margin) and for none at all once a mixed
+ *  group order dressed one row deeper (VEHICLE_TO_INFANTRY_GAP 2), because side 0 marches onto the building at tick 600 and arrives later; "the control engaged at all" then read 0. At 3200
+ *  it shells for 300 ticks on the head (and side 1's breach count is unchanged). */
+export const GARRISON_CONTROL_TICKS = 3200;
+
 /**
  * Side 1's infantry garrisons the garrisonable building nearest its own
  * anchor and holds; side 0 attack-moves onto it. Side 0 then shoots a
  * structure -- through `selectStructureTarget`, never a breach -- so a counter
  * that reads that as a breach reads side 0 above zero.
  */
-export function garrisonControl(mapId: MapId = 'wadi_tarfan', breach: BreachFn = isBreach, ticks = 1600): Activity {
+export function garrisonControl(mapId: MapId = 'wadi_tarfan', breach: BreachFn = isBreach, ticks = GARRISON_CONTROL_TICKS): Activity {
   const { sim, typeOf, map } = world(mapId, seedOf(0));
   const anchors = versusAnchors(map);
   const camps = spawnCamps(sim, typeOf, anchors, ['kdf', 'kdf'], 'normal');

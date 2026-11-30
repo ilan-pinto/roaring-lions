@@ -53,6 +53,7 @@ describe('the normal arm is the room', () => {
 
 describe('the counter', () => {
   it('side 0 shelling a held building is not a breach; side 1 cutting walls on its way is (B1, B2)', { timeout: FULL_GAMES_TIMEOUT_MS }, () => {
+    // Over GARRISON_CONTROL_TICKS (3200, was 1600: side 0 reaches the building later under the deeper infantry dress, GH-1360 S5b); on origin/dev side 0 had shelled it for only 20 ticks at 1600.
     const g = garrisonControl();
     expect(g.ticks[0]).toBe(0); // B1: counting garrisonable structures too reads > 0 here
     expect(g.structureFire[0]).toBeGreaterThan(0); // the control engaged at all

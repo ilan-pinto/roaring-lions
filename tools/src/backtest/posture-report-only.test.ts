@@ -38,7 +38,7 @@ describe('report-only posture cells (GH-1761)', () => {
     for (const e of POSTURE_REPORT_ONLY) {
       const v = postureVerdict(cell(e.plan, e.variant, e.check, undefined, e.seeds));
       expect(v.red, `${e.plan} [${e.variant}] ${e.check}`).toBe(true);
-      expect(v.line).toMatch(/FAILED — stale exemption: .*delete its entry .*GH-1761/);
+      expect(v.line).toMatch(/FAILED — stale exemption: .*delete its entry .*GH-(1761|1360)/);
     }
     // A literal one too, so the sweep above cannot pass on a list it rewrote.
     expect(postureVerdict(cell('wadi_halam_1_fords', 'harder', 'all-seeds', undefined, 30)).red).toBe(true);
@@ -48,6 +48,46 @@ describe('report-only posture cells (GH-1761)', () => {
     const v = postureVerdict(cell('wadi_halam_1_fords', 'harder', 'all-seeds', undefined, 8));
     expect(v.red).toBe(false);
     expect(v.line).toMatch(/passes on 8 seeds; .* judged at 30 \(report only\)/);
+  });
+
+  // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2; the lead, "Accept it"): four plans now lose one or two pinned Standard seeds, so Standard reads 29/30 (28/30) against the posture
+  // ladder's 8/8 at Easier and Harder: the monotone check (Easier >= Standard >= Harder) reads Standard < Harder across two sample sizes. Five cells, literals, judged at the CI ladder's 8 seeds.
+  const S5B_CELLS: readonly (readonly [string, string])[] = [
+    ['bir_tarsha_2_foothold', 'easier'],
+    ['bir_tarsha_2_foothold', 'easier+relief'],
+    ['bir_tarsha_4_clearance', 'easier'],
+    ['mina_sahil_3_clearance', 'easier'],
+    ['mina_sahil_3_clearance', 'easier+relief'],
+  ];
+  it('GH-1360 S5b: the five monotone cells Standard\'s allowance moves are report-only, naming GH-1360 and the lead\'s "Accept it"', () => {
+    for (const [plan, variant] of S5B_CELLS) {
+      const v = postureVerdict(cell(plan, variant, 'monotone', `${plan} [${variant}]: FAILED — win rate is not monotone: Easier 8/8, Standard 29/30, Harder 8/8`, 8));
+      expect(v.red, `${plan} [${variant}]`).toBe(false);
+      expect(v.line).toContain('report-only (GH-1360');
+      expect(v.line).toContain('Accept it');
+      expect(v.line).toContain('recorded Easier 8/8, Standard 29/30, Harder 8/8');
+    }
+  });
+  it('GH-1360 S5b: their neighbours stay red (the other reading, the other check, another plan), and a pass at 8 seeds is judged stale', () => {
+    for (const [plan, variant, check] of [
+      ['bir_tarsha_2_foothold', 'harder', 'all-seeds'],
+      ['bir_tarsha_2_foothold', 'easier', 'all-seeds'],
+      ['bir_tarsha_4_clearance', 'harder', 'monotone'],
+      ['mina_sahil_3_clearance', 'harder', 'monotone'],
+      ['jurf_nadi_2_foothold', 'harder', 'all-seeds'],
+    ] as const) {
+      const f = `${plan} [${variant}]: FAILED — x`;
+      expect(postureVerdict(cell(plan, variant, check, f, 8)).red, `${plan} [${variant}] ${check}`).toBe(true);
+    }
+    for (const [plan, variant] of S5B_CELLS) {
+      const v = postureVerdict(cell(plan, variant, 'monotone', undefined, 8));
+      expect(v.red, `${plan} [${variant}] a pass at its measured depth`).toBe(true);
+      expect(v.line).toMatch(/stale exemption/);
+    }
+  });
+  it('GH-1360 S5b: wadi_halam_1_fords [harder] keeps its entry and records the S5b head\'s 8-seed reading beside the nightly\'s', () => {
+    const e = POSTURE_REPORT_ONLY.find((x) => x.plan === 'wadi_halam_1_fords' && x.variant === 'harder' && x.check === 'all-seeds');
+    expect(e?.measured).toBe('29/30, missed 18 (defeat); S5b head at 8 seeds 7/8, missed 7 (defeat)');
   });
 
   it('an entry the ladder never judged is a stale exemption; with every cell judged there is none', () => {
@@ -66,7 +106,7 @@ describe('report-only posture cells (GH-1761)', () => {
       expect(Object.keys(missions)).toContain(e.plan);
       expect(readings).toContain(e.variant);
       if (e.check === 'monotone') expect(e.variant).toMatch(/^easier/); // monotone is judged once per Easier reading
-      expect(e.seeds).toBe(30);
+      expect(e.seeds).toBe(e.issue === undefined ? 30 : 8); // GH-1761's are measured at the nightly's 30; GH-1360 S5b's at the CI ladder's 8
       const k = judgedCell(e.plan, e.variant, e.check);
       expect(keys.has(k), k).toBe(false);
       keys.add(k);

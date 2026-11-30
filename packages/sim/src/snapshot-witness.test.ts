@@ -471,7 +471,10 @@ describe('snapshot format pin', () => {
     // `civFireLive` scalar), encoded even when nothing is flagged. With those two rows cut from snapshot-schema.ts the
     // same run reads 2772551002 again (watched), so the move is exactly the new rows. 303144036 is read off a fresh run.
     // The golden hash did not move: nothing folds the column until a shooter is flagged.
-    expect(h >>> 0).toBe(303144036);
+    // Was 303144036. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the 1000-tick world's plain mixed group orders seat their infantry one row further back, so positions at tick 500
+    // differ (the golden flat hash moves with them, 1258746094 to 1814294766). With the constant put back to 1 the same run reads 303144036 again (watched), so the move is exactly
+    // the gap and no schema row. 2084818194 is read off a fresh run.
+    expect(h >>> 0).toBe(2084818194);
   });
 });
 

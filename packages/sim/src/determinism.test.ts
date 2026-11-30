@@ -298,7 +298,11 @@ describe('determinism (1000-tick replay)', () => {
     // 2026-10-25: Vehicle avoidance (GH-421 Stage 2): two per-unit columns, sepWait and sepLast, join
     // the hash. No behaviour moved (no unit in this replay declares a footprint): with their hashArray
     // lines removed, the replay reads the old value exactly. Was 3719067886.
-    expect(a.hash()).toBe(1258746094);
+    //
+    // 2026-11-29: GH-1360 S5b (design D10): VEHICLE_TO_INFANTRY_GAP 1 -> 2, so a plain group order that mixes vehicles and infantry seats its first infantry rank two rows behind the
+    // last vehicle rank (it was one). The design table expected the flat and relief replays to be blind to it; they are not, because they issue plain mixed move orders and every infantry
+    // slot behind a vehicle rank moves one row back. Nothing else changed: with the constant put back to 1 this replay reads 1258746094 again (watched), so the move is exactly the gap. Was 1258746094.
+    expect(a.hash()).toBe(1814294766);
   });
 
   it('the replay actually exercises halt to fire', () => {
@@ -621,13 +625,18 @@ describe('determinism over relief (900-tick replay round a hill)', () => {
     // totals 92 - shift), and a bounce that could have come through restarts the regen delay. This replay puts
     // guns on armour, which the flat replay never does (as GH-570 found), so only it moves; flat 1258746094 and
     // orders 2559269335 are unchanged. Was 1070599391.
-    expect(relief(RELIEF_SEED, RELIEF_TICKS, true).sim.hash()).toBe(1483138559);
+    //
+    // 2026-11-29: GH-1360 S5b (design D10): VEHICLE_TO_INFANTRY_GAP 1 -> 2, so a plain group order that mixes vehicles and infantry seats its first infantry rank two rows behind the
+    // last vehicle rank (it was one). The design table expected the flat and relief replays to be blind to it; they are not, because they issue plain mixed move orders and every infantry
+    // slot behind a vehicle rank moves one row back. Nothing else changed: with the constant put back to 1 this replay reads 1483138559 again (watched), so the move is exactly the gap. Was 1483138559.
+    expect(relief(RELIEF_SEED, RELIEF_TICKS, true).sim.hash()).toBe(1991697919);
   });
 
   it("N2: the explicit single-player table is today's rule on all three golden replays", () => {
     // LITERALS, as the pins above: an oracle that imports its expectation cannot fail.
-    expect(run(RUN_SEED, 1000, false, undefined, undefined, [true, false]).hash()).toBe(1258746094);
-    expect(relief(RELIEF_SEED, RELIEF_TICKS, true, [true, false]).sim.hash()).toBe(1483138559);
+    // (flat and relief re-pinned for GH-1360 S5b: the infantry gap; the orders replay is unmoved)
+    expect(run(RUN_SEED, 1000, false, undefined, undefined, [true, false]).hash()).toBe(1814294766);
+    expect(relief(RELIEF_SEED, RELIEF_TICKS, true, [true, false]).sim.hash()).toBe(1991697919);
     expect(orders(ORDERS_SEED, [true, false]).sim.hash()).toBe(2559269335);
   });
 
@@ -1862,7 +1871,9 @@ function setupWorld(seed: number): { hash: number; ready: string[]; bells: numbe
 // structures (blocked tiles, repaired flow fields, owned structures that fold the FW block), a garrison, the kit columns (kitLeft,
 // kitPlaced, stKit) and the second marker 0x53550977 to the folded block, and the post-bell fight now runs over a changed map.
 // 3355883270 is read off the first run with the kit in. Every other pin is unmoved.
-const SETUP_WORLD_PIN = 3355883270;
+// Was 3355883270. GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the world's plain mixed group orders seat their infantry one row further back; with the constant put back to 1
+// the world reads 3355883270 again (watched), so the move is exactly the gap. 1879947014 is read off a fresh run.
+const SETUP_WORLD_PIN = 1879947014;
 
 describe('determinism of a set-up world (600-tick replay, GH-976)', () => {
   it('two runs from the seed agree, and the run rings the early bell at 140 and fights only after it', () => {
