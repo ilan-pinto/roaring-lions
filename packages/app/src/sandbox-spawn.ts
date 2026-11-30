@@ -70,7 +70,8 @@ export function sandboxSpawns(
   }
   // GH-1360 S4: the player's force stands in the assembly layout facing the opposition, as a mission's starting force does. The table keeps its
   // membership and order (ids, RNG streams and the mesh roster are unchanged); only positions and facings move, before the first tick.
-  layOutForce(sim, force.player, frontOf(anchors.friendly, anchors.hostile));
+  // `&layout=table` (dev; the visual gate's captures pass it) keeps the table's offsets: no layout, byte for byte what this drew before S4.
+  if (extras.layout !== 'table') layOutForce(sim, force.player, frontOf(anchors.friendly, anchors.hostile));
   // The opposition keeps `placeOnOpen` (design 3.2: its bands are content, not an assembly). Measured, and not shipped: a free-spot de-overlap of the
   // opposition, and sliding its band in from a map edge, each leave or add pairs (the free spot sees a foot team as a point until S5c).
   // Civilians go LAST, on side 2, so their ids are one unbroken run whatever
