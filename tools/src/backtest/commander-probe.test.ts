@@ -72,7 +72,9 @@ describe('the stall detectors', () => {
   it('the shipped commander on a mirror cell issues its first order at its first decision (tick 100), wins the passive baseline, and never stalls with an idle unit', () => {
     // Seed 16838 (seedOf(2)) since the review of PR 1893 (the room's world is now spawned with its reserved ground, and the two ends are exact twins): on 1000 the baseline
     // wins (by the cap), and of 1000-1002 and seedOf(0..11) the commander wins by annihilation on 16838, 32676, 56433, 72271 and 80190, with 16838 the first. Was 1000.
-    const r = playGame(cell(), 16838);
+    // Seed 56433 (seedOf(7)) since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2 re-tosses the fights): of 1000-1002 and seedOf(0..11) the commander wins by annihilation on 56433, 80190 and 88109, with 56433 the first
+    // (16838 now reads a baseline win by annihilation). Was 16838.
+    const r = playGame(cell(), 56433);
     expect(r.status).toBe('played');
     expect(r.firstOrderTick).toBe(100);
     expect(r.winner).toBe('commander');
@@ -97,7 +99,7 @@ describe('the idle-unit detector counts what the seat could order', () => {
 
 describe('the table', () => {
   it('groups by cell, counts stalls and outcomes, and words an unsupported cell without playing it', () => {
-    const played = playGame(cell(), 16838); // a game the commander wins (see the stall-detector test above)
+    const played = playGame(cell(), 56433); // a game the commander wins (see the stall-detector test above)
     const unsupported = { ...played, seed: 1001, status: 'unsupported' as const, note: 'no valid config' };
     const rows = rowsOf([played, unsupported]);
     expect(rows).toHaveLength(1);
