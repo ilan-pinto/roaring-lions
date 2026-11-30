@@ -27,6 +27,7 @@ rulings win over everything else, this skill included. The station playbooks are
 | State of one slice | its issue's `factory:*` label | the state machine below |
 | Rulings and preferences | your own local notes | never committed |
 | What CI and the fleet did | the weekly report and CI-watch artifacts; `fleet.mjs` | report only |
+| The lead's board | a private GitHub Project, a view of the labels | `factory-project-sync.yml` copies labels onto its Status; nobody edits Status by hand |
 
 ## Where the manager runs, and the flow rule
 
@@ -133,13 +134,24 @@ blocker.
    `main` has been merged back into `dev` since the last release (`docs/agent-notes/release-notes.md`).
 3. The lead merges once `dev`'s CI on the tip is green. The release step on `main` cuts the version and empties
    the notes.
-4. Then back-merge: a main → dev PR, merged with a merge commit (never a squash).
+4. Then back-merge: a main → dev PR, merged with a merge commit (never a squash). The release commit on `main`
+   carries the CI skip marker, so it has no push run, and neither has a pull request whose head it is: dev's
+   required checks would never report (PR 1881, GH-1883). The release step therefore dispatches `ci.yml` on `main`
+   itself, right after it pushes (a `workflow_dispatch` run is not skipped by the marker); that run's checks attach
+   to `main`'s tip, the back-merge PR's head. Open the PR once the run is listed
+   (`gh run list --workflow ci.yml --branch main --event workflow_dispatch`) and merge when it is green. If the
+   release job shows a warning on its "Dispatch ci" step, or no such run exists, dispatch by hand:
+   `gh workflow run ci.yml --ref main`. Fallback, only if that is refused: open the PR from a branch cut from
+   `dev` with `main` merged in as a fresh merge commit (it gets a pull request run); its commit message must never
+   contain the literal skip marker, not even quoted, or it skips CI again.
 
 ## Traps already hit
 
 - **Only `main`'s copy of a scheduled or `pull_request_target` workflow runs.** The gatekeeper, ci-watch, the
   weekly report and the heartbeat all take effect after a promotion, not when they merge into `dev` (PR 1775).
 - **`FACTORY_APPROVERS` empty** means the gatekeeper refuses every approval. Check it is set before relying on it.
+- **A commit message holding the literal CI skip marker anywhere, even quoted, skips CI** for a push or a PR whose head
+  it is (a `workflow_dispatch` run is exempt). Never paste the release commit's subject into a message.
 - **A PR opened or edited with `GITHUB_TOKEN` gets no CI run** (the promotion PR included). The dev push run of
   the same tip is the one to read.
 - **A train branch gets no CI** unless it has a draft PR (Q1).

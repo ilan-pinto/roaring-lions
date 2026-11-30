@@ -90,7 +90,7 @@ async function setUp(side: number, floors = 1, typeId = 'house') {
   const id = sim.spawn(sim.addUnitType(type), side, fx.from(6), fx.from(6));
   sim.state.garrisonedIn[id] = s;
   sim.structures.occupants[s] = 1;
-  const renderer = new ThreeRenderer(sim, typeId === 'hall' ? { ...OPTS, garrisonFloorShares: { hall: 0.3 } } : OPTS);
+  const renderer = new ThreeRenderer(sim, typeId === 'hall' ? { ...OPTS, garrisonFloorShares: { hall: 0.25 } } : OPTS);
   const priv = renderer as unknown as Private;
   const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${TEAM}.glb`));
   priv.meshUnitTemplates.set(TEAM, [buildMeshUnitTemplate(gltf, 'kdf', `${TEAM}.glb`, TEXTURED_INFANTRY_TYPES.has(TEAM))]);
@@ -175,13 +175,13 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
 
   // GH-1704: a structure's `garrison_floor_share` reaches the fallback. Falsify: stop passing the share to `topFloorLevel` in
   // `topFloorOf` and this row goes red (the figure stays at half the deck).
-  it('an authored garrison_floor_share (the hall\'s 0.3, handed in as the app does) moves the fallback floor, and the figure with it', async () => {
+  it('an authored garrison_floor_share (the hall\'s 0.25, handed in as the app does) moves the fallback floor, and the figure with it', async () => {
     const even = await rows(2);
     const { priv, frames } = await setUp(0, 2, 'hall');
     const p = frames(30);
     expect(priv.cutVolumes.length).toBe(1);
     expect(even.figureY).toBeCloseTo(1.0, 1); // the fixture's deck is 2 t up: (floors - 1) / floors of it
-    expect(p.y).toBeCloseTo(0.6, 1); // 0.3 of it
+    expect(p.y).toBeCloseTo(0.5, 1); // 0.25 of it
   }, 120_000);
 
   // GH-1704 (the 21 Nov review's gaps). Falsify: delete `this.garrisonStationLift.clear()` from `placeGarrisonStations` and the first row goes red;

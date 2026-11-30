@@ -2051,7 +2051,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** GH-1381: the side this Free play commands (`&side=`): the KDF, the default, everywhere else. The player is seat 0 and
    *  side 0 on either side; only which force stands where changes (`sandbox-sarim.ts`). The extras follow the side
    *  (`sideFlags`) and the room (`roomFlags`), in `bootFlags`, which prints what each dropped. */
-  const { side: playSide, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
+  const { side: playSide, layout: startLayout, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
   // Nothing is mounted yet, so a chunk that will not load throws a `ChunkLoadError` to the router's error card, as the versus kit's does.
   const sarim: typeof SandboxSarim | null = playSide === 'sarim' ? await sandboxSarim() : null;
   if (req.signal.aborted) return () => undefined;
@@ -2745,13 +2745,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     sandboxForce = { player: versusWorld.bySide[me], civilians: [] };
   } else if (sarim !== null) {
     // GH-1381: the versus Sarim force at the friendly anchor against the versus KDF force at the hostile one.
-    sandboxForce = sarim.sarimSandboxSpawns(sim, typeOf, anchors, { civ: wantCiv });
+    sandboxForce = sarim.sarimSandboxSpawns(sim, typeOf, anchors, { civ: wantCiv, layout: startLayout });
   } else {
     sandboxForce = sandboxSpawns(sim, typeOf, anchors, {
       tunnel: wantTunnel,
       sur: wantSur,
       civ: wantCiv,
       works: wantWorks,
+      layout: startLayout,
     });
   }
 

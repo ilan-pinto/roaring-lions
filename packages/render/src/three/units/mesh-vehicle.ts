@@ -65,6 +65,7 @@ import { isMeshClipName, MESH_SCALE } from './mesh-anim';
 import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import { HULL_RENDER_ORDER, TURRET_RENDER_ORDER } from './render-order';
 import { applyVehicleKit, type VehicleKitTiers } from './vehicle-kit';
+import { measureMuzzleTip } from './muzzle-point';
 
 /** The pivot node's own name, per the contract: "The turret pivot is a node
  *  named `turret_pivot` carrying `extras.rl_pivot = "turret"` on that node
@@ -200,6 +201,12 @@ export interface VehicleMeshTemplate {
    *  that is not an error: it simply means this vehicle's turret facing is
    *  never read. */
   readonly hasTurretPivot: boolean;
+  /**
+   * GH-1820: the barrel's end in the turret pivot's local frame (metres, +X forward), measured once from the turret meshes
+   * after any bought kit has merged in (`units/muzzle-point.ts`); `null` when there is no pivot or nothing to measure.
+   * Optional so a hand-built template in a test reads as "not measured".
+   */
+  readonly muzzleTip?: THREE.Vector3 | null;
   /** True when this vehicle's GLB carries a `rotor_pivot` node -- every
    *  ground vehicle legitimately has none; `heli_peten` is the first with
    *  one. See `ROTOR_PIVOT_NODE_NAME`'s own doc comment. */
@@ -465,6 +472,7 @@ export function buildVehicleMeshTemplate(
     geometries,
     hasWreck: clips.has('wreck'),
     hasTurretPivot: pivotNode !== null,
+    muzzleTip: pivotNode !== null ? measureMuzzleTip(pivotNode) : null,
     hasRotorPivot: rotorPivotNode !== null,
     runningGear: parseRunningGear(root.userData, vehicleId),
   };
@@ -584,6 +592,11 @@ export interface VehicleMeshEntity extends ClipPlayer {
    * hull, snapping it to the origin the instant a single shell fires.
    */
   readonly turretPivotBase: THREE.Vector3 | null;
+  /**
+   * GH-1820: the template's measured barrel end, in `turretPivot`'s local frame (metres), shared by reference across clones.
+   * `null` exactly when the pivot is, or when the template could not measure one.
+   */
+  readonly muzzleTip: THREE.Vector3 | null;
   /** THIS clone's own `rotor_pivot` node, same cloning reasoning as
    *  `turretPivot` above. Spun at a constant rate by
    *  `ThreeRenderer.updateVehicleMeshes` -- unlike the turret, a rotor
@@ -687,6 +700,7 @@ export function instantiateVehicleMesh(
     fades: new Map(),
     turretPivot,
     turretPivotBase,
+    muzzleTip: turretPivot ? (template.muzzleTip ?? null) : null,
     rotorPivot,
     deathRoot,
     liveTop,

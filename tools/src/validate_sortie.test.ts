@@ -1,0 +1,126 @@
+// GH-57 S1: the fixed-wing and sortie rules `validate:data` holds a unit file to (`tools/validate_sortie.mjs`), and the unit schema's
+// new fields (`mobility.flight`, `sortie`, a weapon's `magazine`). The jet below is the draft in `docs/design/f35-strike.md` section 2.3:
+// no shipped unit declares any of this yet, so these fixtures are the only content the rules see, and each rule has a file that breaks it.
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import AjvModule from 'ajv/dist/2020.js';
+import { describe, expect, it } from 'vitest';
+import { sortieFailures } from '../validate_sortie.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const read = (f: string): object => JSON.parse(readFileSync(join(ROOT, 'data', 'schemas', f), 'utf8')) as object;
+const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
+const ajv = new (Ajv2020 as unknown as new (o: object) => {
+  addSchema: (s: object) => unknown;
+  compile: (s: object) => (d: unknown) => boolean;
+})({ allErrors: true, strict: false });
+ajv.addSchema(read('common.schema.json'));
+const validateUnit = ajv.compile(read('unit.schema.json'));
+
+type Json = Record<string, unknown>;
+/** The design's draft F-35I (id `jet_adir`), minus the upgrade tracks and the unlock, which the schema does not need here. */
+const jet = (): Json => ({
+  id: 'jet_adir', name: 'F-35I Adir', faction: 'kdf', role: 'gunship', voice: 'air',
+  cost: { logistics: 440, build_time_s: 55, population: 3 },
+  hull: { hp: 600, armor: { front: 24, side: 18, rear: 14 }, crew: 1, suppression_resistance: 0.8 },
+  mobility: { speed_tiles_s: 5.5, turn_rate_deg_s: 90, domain: 'air', flight: 'fixed_wing' },
+  sensors: { optics: 1.8, sight_tiles: 16, thermal: true, signature: 0.22, firing_signature_mult: 6 },
+  weapons: [{ id: 'gbu_stick', type: 'he', range_tiles: 8, effective_range_tiles: 7, accuracy: 0.9, penetration: 250, damage: 450, splash_tiles: 1.6,
+    rof_per_min: 60, magazine: 2, suppression: 120, can_target: ['ground', 'structure'], collateral_risk: 0.75 }],
+  sortie: { rearm_s: 40, egress_tiles: 10 },
+});
+const withMobility = (patch: Json): Json => ({ ...jet(), mobility: { ...(jet().mobility as Json), ...patch } });
+const withoutKey = (o: Json, k: string): Json => {
+  const rest = { ...o };
+  delete rest[k];
+  return rest;
+};
+
+describe('the unit schema accepts the draft F-35I and holds its new fields to their shapes (GH-57 S1)', () => {
+  it('accepts the draft jet: flight, sortie and a weapon magazine', () => {
+    expect(validateUnit(jet())).toBe(true);
+  });
+  it('accepts a unit with none of them (every shipped unit)', () => {
+    const plain = withoutKey(withoutKey(jet(), 'sortie'), 'weapons');
+    expect(validateUnit({ ...plain, mobility: { speed_tiles_s: 3, domain: 'air' }, weapons: [] })).toBe(true);
+  });
+  it('refuses a flight that is neither rotary nor fixed_wing', () => {
+    expect(validateUnit(withMobility({ flight: 'vtol' }))).toBe(false);
+    expect(validateUnit(withMobility({ flight: 'rotary' }))).toBe(true);
+  });
+  it('refuses a sortie with no rearm time, a zero or runaway one, a negative egress, an unknown key, or a non-object', () => {
+    expect(validateUnit({ ...jet(), sortie: { egress_tiles: 10 } })).toBe(false);
+    expect(validateUnit({ ...jet(), sortie: { rearm_s: 0 } })).toBe(false);
+    expect(validateUnit({ ...jet(), sortie: { rearm_s: 601 } })).toBe(false);
+    expect(validateUnit({ ...jet(), sortie: { rearm_s: 40, egress_tiles: -1 } })).toBe(false);
+    expect(validateUnit({ ...jet(), sortie: { rearm_s: 40, rearm: true } })).toBe(false);
+    expect(validateUnit({ ...jet(), sortie: 40 })).toBe(false);
+    expect(validateUnit({ ...jet(), sortie: { rearm_s: 40 } })).toBe(true);
+  });
+  it('refuses a weapon magazine that is zero or not a whole number', () => {
+    const w = (magazine: number): Json => ({ ...jet(), weapons: [{ ...(jet().weapons as Json[])[0], magazine }] });
+    expect(validateUnit(w(0))).toBe(false);
+    expect(validateUnit(w(1.5))).toBe(false);
+    expect(validateUnit(w(1))).toBe(true);
+  });
+});
+
+describe('sortieFailures: each rule has a file that breaks it, and the draft jet breaks none', () => {
+  it('the draft F-35I passes', () => {
+    expect(sortieFailures(jet(), 'jet.json')).toEqual([]);
+  });
+  it('R1: fixed_wing on a ground unit', () => {
+    const f = sortieFailures(withMobility({ domain: 'ground' }), 'jet.json');
+    expect(f.some((m) => /not "mobility.domain": "air"/.test(m) && /fixed_wing/.test(m))).toBe(true);
+  });
+  it('R2: fixed_wing with no authored turn rate, or a zero one', () => {
+    const noRate = { ...jet(), mobility: { speed_tiles_s: 5.5, domain: 'air', flight: 'fixed_wing' } };
+    expect(sortieFailures(noRate, 'jet.json').some((m) => /turn_rate_deg_s/.test(m))).toBe(true);
+    expect(sortieFailures(withMobility({ turn_rate_deg_s: 0 }), 'jet.json').some((m) => /turn_rate_deg_s/.test(m))).toBe(true);
+  });
+  it('R3: a fixed-wing weapon that can target air, wherever it sits in the list', () => {
+    const w = (jet().weapons as Json[])[0];
+    const f = sortieFailures({ ...jet(), weapons: [w, { ...w, id: 'aam', can_target: ['air'] }] }, 'jet.json');
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatch(/weapons\[1\] "aam" can target "air"/);
+  });
+  it('R4: fixed_wing with seats, or that halts to fire', () => {
+    expect(sortieFailures({ ...jet(), hull: { ...(jet().hull as Json), transport_slots: 4 }, sortie: undefined }, 'jet.json').some((m) => /transport_slots/.test(m))).toBe(true);
+    expect(sortieFailures(withMobility({ halts_to_fire: true }), 'jet.json').some((m) => /halts_to_fire/.test(m))).toBe(true);
+  });
+  it('R5: a sortie on a ground unit', () => {
+    const ground = { ...jet(), mobility: { speed_tiles_s: 1, domain: 'ground' } };
+    expect(sortieFailures(ground, 'jet.json').some((m) => /"sortie" block and is not .*air/.test(m))).toBe(true);
+  });
+  it('R6: a sortie with no weapon that has a magazine', () => {
+    const w = withoutKey((jet().weapons as Json[])[0], 'magazine');
+    expect(sortieFailures({ ...jet(), weapons: [w] }, 'jet.json').some((m) => /nothing to rearm/.test(m))).toBe(true);
+    expect(sortieFailures({ ...jet(), weapons: [] }, 'jet.json').some((m) => /nothing to rearm/.test(m))).toBe(true);
+  });
+  it('R7: a sortie on a carrier, a kamikaze or a swarm', () => {
+    const rotary = { ...jet(), mobility: { speed_tiles_s: 3, domain: 'air' } };
+    expect(sortieFailures({ ...rotary, hull: { ...(jet().hull as Json), transport_slots: 6 } }, 'heli.json').some((m) => /seat path/.test(m))).toBe(true);
+    expect(sortieFailures({ ...rotary, abilities: ['kamikaze'] }, 'drone.json').some((m) => /never comes home/.test(m))).toBe(true);
+    expect(sortieFailures({ ...rotary, swarm: { count: 12, member_hp: 5, spread_tiles: 2, hit_mult: 0.1 } }, 'swarm.json').some((m) => /never comes home/.test(m))).toBe(true);
+  });
+  it('a rotary unit with no sortie is not touched, and a rotary one WITH a sortie is allowed (a helicopter can fly sorties)', () => {
+    const rotary = { ...jet(), mobility: { speed_tiles_s: 3, turn_rate_deg_s: 100, domain: 'air' } };
+    expect(sortieFailures(withoutKey(rotary, 'sortie'), 'heli.json')).toEqual([]);
+    expect(sortieFailures(rotary, 'heli.json')).toEqual([]);
+    expect(sortieFailures(null, 'x.json')).toEqual([]);
+  });
+  it('every shipped unit passes, and none declares the new fields yet (this test goes red when the first one lands: add its rows then)', () => {
+    let seen = 0;
+    for (const dir of ['data/units/kdf', 'data/units/enemy', 'data/units']) {
+      for (const f of readdirSync(join(ROOT, dir)).filter((x) => x.endsWith('.json'))) {
+        const u = JSON.parse(readFileSync(join(ROOT, dir, f), 'utf8')) as Json;
+        seen++;
+        expect(sortieFailures(u, f), f).toEqual([]);
+        expect((u.mobility as Json | undefined)?.flight, `${f} flight`).toBeUndefined();
+        expect(u.sortie, `${f} sortie`).toBeUndefined();
+      }
+    }
+    expect(seen).toBeGreaterThan(40);
+  });
+});
