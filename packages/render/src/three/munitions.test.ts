@@ -157,7 +157,9 @@ describe("the Te'o 155 anchor, the design's 155 table (literals)", () => {
       ['smoke', 20],
     ]);
     expect(recipeCount(recipe)).toBe(33);
-    expect(flipbookFireRadius(recipe[0].scale.base, 200, FIREBALL_DURATION_MS)).toBeCloseTo(1.2, 6);
+    // GH-1918: the fireball lives 0.6x (420 ms, not FIREBALL_DURATION_MS 700) and is rescaled to keep this anchor.
+    expect(recipe[0].duration_ms).toEqual([0.6 * FIREBALL_DURATION_MS, 0.6 * FIREBALL_DURATION_MS]);
+    expect(flipbookFireRadius(recipe[0].scale.base, 200, recipe[0].duration_ms[0])).toBeCloseTo(1.2, 6);
     // The lobes come to rest 2.0 t out (the fire billow's drag is 4/s).
     expect(recipe[1].velocity.radial[0] / 4).toBeCloseTo(2.0, 9);
   });

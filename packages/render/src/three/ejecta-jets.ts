@@ -39,10 +39,19 @@ export const JET_HEADING_JITTER = 0.7;
  *  downrange jet is up to `1 + FAN_REACH` as fast (physics §4.6: several times the mass downrange). */
 export const FAN_CLOSE = 0.45;
 export const FAN_REACH = 0.35;
-/** A jet billow's scale is `puff_tiles * (a + b f^2)` at speed fraction f: the root thin, the tip full. */
-export const JET_TAPER: readonly [number, number] = [0.35, 0.85];
-/** A jet billow's alpha at its root (f = 0), rising to 1 at the tip. */
-export const JET_ROOT_ALPHA = 0.5;
+/** A jet billow's scale runs from `puff_tiles * JET_TAPER[0]` at the root to `* JET_TAPER[1]` at the tip: a thick branch tapering
+ *  to a point (the lead, 30 Nov: "make each branch thicker"). The streak does the rest: a thin, fast tip billow is drawn several
+ *  sizes long, a wide, slow root billow short. (Graettinger's buried charges carry their biggest lumps at the finger tips; the
+ *  drawn thickness reads the dense curtain at the base instead, a stated craft choice.) */
+export const JET_TAPER: readonly [number, number] = [1.6, 0.45];
+/** A jet billow's alpha at its root, rising to 1 at the tip. */
+export const JET_ROOT_ALPHA = 0.85;
+/** The SECOND wave's billows are this share of the first's size: lower and wider, not fatter. */
+export const SECOND_WAVE_SCALE = 0.8;
+/** The base-surge billows trail this share of the way back to the crater (`stretch_s` < 0): a ring of radial dust streaks. */
+export const SURGE_TRAIL = -0.35;
+/** A base-surge billow's outward speed, as a share of its ring's reach: a rough edge, not a perfect circle. */
+export const SURGE_SPREAD: readonly [number, number] = [0.75, 1];
 /** A jet billow's dirt tint: how far it stays the dark soil tone through its life (the flipbook's DIRT ramp). */
 export const JET_DIRT_TINT = 0.85;
 /** When a class throws jets, its round BODY (the dust column, the HE smoke; never the low skirt) keeps this share of its billows
@@ -61,11 +70,11 @@ export const FIREBALL_LIFE = 0.6;
 export const JET_STRETCH_S = 0.2;
 /** A fire lobe trails this share of the way back to the blast (`stretch_s` < 0): the lobes and the soot they turn to are spikes
  *  that hold their shape as they slow, not round blobs. */
-export const LOBE_TRAIL = -0.8;
+export const LOBE_TRAIL = -0.5;
 /** The lobes of a class with jets: at least this many, thrown evenly round (`ring`), at least this fast (tiles/s, before drag). */
 export const LOBE_MIN_COUNT = 5;
 export const LOBE_MIN_RADIAL = 3.5;
-/** A jet billow lives this share of its flight: gone before it lands, so the star stays crisp. */
+/** A jet's billows live this share of its TIP's flight: the tip is gone before it lands, so the star stays crisp. */
 export const JET_LIFE_OF_FLIGHT = 0.75;
 
 /** The fraction of a jet's line at which its sheath puffs come to rest. */
@@ -83,6 +92,11 @@ export interface JetsRow {
   /** A jet billow's scale, tiles (the flipbook's `scale`). */
   puff_tiles: number;
   sheath: { puffs: number; scale_tiles: number; life_ms: [number, number]; alpha: number };
+  /** The SECOND wave (the lead, 30 Nov: "create a secondary wave bursting as well"): `count_share` as many jets, between the first
+   *  wave's, `apex_share` as tall, launched lower and `delay_ms` later. */
+  secondary?: { count_share: number; apex_share: number; elevation_deg: [number, number]; delay_ms: [number, number] };
+  /** The base surge: a low ring of dust billows rolling out along the ground to `reach_tiles`, `delay_ms` after the burst. */
+  surge?: { billows: number; reach_tiles: number; scale_tiles: number; life_ms: [number, number]; delay_ms: number; alpha: number };
 }
 
 export interface EjectaJet {
@@ -94,6 +108,10 @@ export interface EjectaJet {
   readonly apexTiles: number;
   /** Horizontal distance from the crater to the tip at its apex, tiles. */
   readonly reachAtApexTiles: number;
+  /** 0 the first wave, 1 the second. */
+  readonly wave: 0 | 1;
+  /** Launched this long after the burst. */
+  readonly delayMs: number;
 }
 
 /** A small deterministic stream from one seed (mulberry32): presentation only, never the sim. */
@@ -141,14 +159,71 @@ export function ejectaJets(
     const share = JET_SPEED_RANGE[0] + (JET_SPEED_RANGE[1] - JET_SPEED_RANGE[0]) * rnd();
     // `vMax / sin(elev)`: the fastest jet at its own elevation tops out at exactly `apex_tiles`.
     const speed = ((vMax / Math.sin(elev)) * share * (1 + FAN_REACH * fan * Math.max(0, Math.cos(rel)))) / (1 + FAN_REACH * fan);
-    const vy = speed * Math.sin(elev);
-    const tApex = vy / JET_GRAVITY;
+    out.push(jetOf(facingRad + rel, elev, speed, 0, 0));
+  }
+  // The second wave draws from the same stream AFTER the first, so adding it moved no first-wave jet.
+  const w2 = j.secondary;
+  if (w2 !== undefined) {
+    const m = Math.max(1, Math.round(n * w2.count_share));
+    const vMax2 = Math.sqrt(2 * JET_GRAVITY * j.apex_tiles * w2.apex_share);
+    for (let k = 0; k < m; k++) {
+      // Between the first wave's slots (the half-slot offset), jittered, fanned like the first.
+      let rel = turn + (2 * Math.PI * (k + 0.5 + JET_HEADING_JITTER * (rnd() - 0.5))) / m;
+      rel = Math.atan2(Math.sin(rel), Math.cos(rel)) * (1 - FAN_CLOSE * fan);
+      const elev = ((w2.elevation_deg[0] + (w2.elevation_deg[1] - w2.elevation_deg[0]) * rnd()) * Math.PI) / 180;
+      const share = JET_SPEED_RANGE[0] + (JET_SPEED_RANGE[1] - JET_SPEED_RANGE[0]) * rnd();
+      const speed = ((vMax2 / Math.sin(elev)) * share * (1 + FAN_REACH * fan * Math.max(0, Math.cos(rel)))) / (1 + FAN_REACH * fan);
+      const delay = w2.delay_ms[0] + (w2.delay_ms[1] - w2.delay_ms[0]) * rnd();
+      out.push(jetOf(facingRad + rel, elev, speed, 1, delay));
+    }
+  }
+  return out;
+}
+
+function jetOf(headingRad: number, elevationRad: number, speed: number, wave: 0 | 1, delayMs: number): EjectaJet {
+  const vy = speed * Math.sin(elevationRad);
+  const tApex = vy / JET_GRAVITY;
+  return {
+    headingRad,
+    elevationRad,
+    speed,
+    apexTiles: (vy * vy) / (2 * JET_GRAVITY),
+    reachAtApexTiles: speed * Math.cos(elevationRad) * tApex,
+    wave,
+    delayMs,
+  };
+}
+
+/**
+ * The base surge of one impact: a low ring of dust billows rolling out along the ground to the row's `surge.reach_tiles`, seeded
+ * from the impact like its jets (its own stream, so it moves no jet). None for a class without a `surge`.
+ */
+export function ejectaSurgeSpawns(
+  impact: Pick<CraterImpact, 'cls' | 'x' | 'y' | 'salt'>,
+  row: Pick<MunitionClassRow, 'jets'>,
+  x: number,
+  groundY: number,
+  z: number
+): FlipbookSpawn[] {
+  const s = row.jets?.surge;
+  if (s === undefined) return [];
+  const rnd = stream(jetSeed(impact) ^ 0x5e9e);
+  const turn = rnd() * 2 * Math.PI;
+  const out: FlipbookSpawn[] = [];
+  for (let k = 0; k < s.billows; k++) {
+    const a = turn + (2 * Math.PI * (k + JET_HEADING_JITTER * (rnd() - 0.5))) / s.billows;
+    // A smoke billow comes to rest at `v / drag`: launched at `reach * drag`, scaled by its spread, it stops on the ring.
+    const v = s.reach_tiles * SMOKE_DRAG * (SURGE_SPREAD[0] + (SURGE_SPREAD[1] - SURGE_SPREAD[0]) * rnd());
     out.push({
-      headingRad: facingRad + rel,
-      elevationRad: elev,
-      speed,
-      apexTiles: (vy * vy) / (2 * JET_GRAVITY),
-      reachAtApexTiles: speed * Math.cos(elev) * tApex,
+      x, y: groundY, z,
+      vx: Math.cos(a) * v, vy: 0.05, vz: Math.sin(a) * v,
+      delayMs: s.delay_ms,
+      durationMs: s.life_ms[0] + (s.life_ms[1] - s.life_ms[0]) * rnd(),
+      scale: s.scale_tiles,
+      type: FLIP_SMOKE,
+      tint: 1,
+      alpha: s.alpha / FLIPBOOK_SMOKE_ALPHA,
+      stretch: SURGE_TRAIL,
     });
   }
   return out;
@@ -168,23 +243,27 @@ export function ejectaJetSpawns(jets: readonly EjectaJet[], row: Pick<MunitionCl
     const h = jet.speed * Math.cos(jet.elevationRad);
     const v = jet.speed * Math.sin(jet.elevationRad);
     const flightMs = ((2 * v) / JET_GRAVITY) * 1000;
+    const size = jet.wave === 0 ? 1 : SECOND_WAVE_SCALE;
     for (let p = 0; p < j.puffs; p++) {
-      const f = PUFF_SPEED_FROM + ((1 - PUFF_SPEED_FROM) * p) / Math.max(1, j.puffs - 1);
+      const along = p / Math.max(1, j.puffs - 1);
+      const f = PUFF_SPEED_FROM + (1 - PUFF_SPEED_FROM) * along;
       out.push({
         x, y: groundY, z,
         vx: cx * h * f, vy: v * f, vz: cz * h * f,
-        delayMs: 0,
-        durationMs: Math.max(250, JET_LIFE_OF_FLIGHT * flightMs * f),
-        // A finger tapers: thin and thin-spread at its root, the biggest lumps at its tip (physics §4.6).
-        scale: j.puff_tiles * (JET_TAPER[0] + JET_TAPER[1] * f * f),
-        alpha: JET_ROOT_ALPHA + (1 - JET_ROOT_ALPHA) * f,
+        delayMs: jet.delayMs,
+        // The whole branch lives as long as its tip: its slow root billows settle at the crater as its wide base.
+        durationMs: Math.max(250, JET_LIFE_OF_FLIGHT * flightMs),
+        // A branch: thick at its root, tapering to a point at its tip.
+        scale: j.puff_tiles * size * (JET_TAPER[0] + (JET_TAPER[1] - JET_TAPER[0]) * along),
+        alpha: JET_ROOT_ALPHA + (1 - JET_ROOT_ALPHA) * along,
         type: FLIP_DIRT,
         tint: JET_DIRT_TINT,
         stretch: JET_STRETCH_S,
       });
     }
     const s = j.sheath;
-    for (let p = 0; p < s.puffs; p++) {
+    // Only the first wave carries a sheath: the second is low and short-lived, and the surge is its dust.
+    for (let p = 0; p < (jet.wave === 0 ? s.puffs : 0); p++) {
       const g = SHEATH_AT[Math.min(p, SHEATH_AT.length - 1)];
       // At rest at fraction g of the line to the tip's apex: a smoke billow travels `v / drag`.
       const restH = g * jet.reachAtApexTiles;
@@ -209,16 +288,31 @@ export function ejectaJetSpawns(jets: readonly EjectaJet[], row: Pick<MunitionCl
  * (the jets are its clods); its fireball cools and fades instead of leaving a round soot ball (`soot_tail: false`); its lobes, and
  * the soot they turn to, leave as streaks (`stretch_s`); its round smoke and dust column keep `BODY_COUNT` of their billows at
  * `BODY_SCALE`, `BODY_DELAY_MS` later and at `BODY_ALPHA` of their density, trailing (`BODY_TRAIL`). The low skirt (`at_ground`)
- * stays. The fireball lives `fireballLife` of its authored life (`FIREBALL_LIFE`; the class row passes 1, its 1.2 t at 200 ms being
- * an approved anchor). Pure.
+ * stays. The fireball lives `fireballLife` of its authored life (`FIREBALL_LIFE`) at the same size at `FIREBALL_ANCHOR_MS`, so the
+ * 155's approved 1.2 t at 200 ms holds. Pure.
  */
+/** A fire billow's drawn size factor at life fraction `t` (the flipbook's fire model, `flipbookMotionOps`). */
+function fireSizeAt(t: number): number {
+  return 0.6 + 0.6 * (1 - Math.pow(1 - Math.min(t * 4, 1), 3)) + 0.5 * t;
+}
+/** The moment a shortened fireball keeps its size at (GH-1197's fireball anchor: the 155's 1.2 t at 200 ms). */
+export const FIREBALL_ANCHOR_MS = 200;
+
 export function jetsBody(layers: readonly FlipbookLayerSpec[], fireballLife = FIREBALL_LIFE): FlipbookLayerSpec[] {
   const out: FlipbookLayerSpec[] = [];
   for (const l of layers) {
     if (l.type === 'dirt') continue;
     if (l.type === 'fire') {
       if (l.scale_from !== 'fireball') {
-        out.push({ ...l, soot_tail: false, duration_ms: [l.duration_ms[0] * fireballLife, l.duration_ms[1] * fireballLife] });
+        // Shorter, and rescaled so it is the same size at FIREBALL_ANCHOR_MS: it fades sooner, it does not shrink.
+        const d0 = l.duration_ms[0];
+        const k = fireSizeAt(FIREBALL_ANCHOR_MS / d0) / fireSizeAt(FIREBALL_ANCHOR_MS / (d0 * fireballLife));
+        out.push({
+          ...l,
+          soot_tail: false,
+          duration_ms: [l.duration_ms[0] * fireballLife, l.duration_ms[1] * fireballLife],
+          scale: { ...l.scale, base: l.scale.base * k, ...(l.scale.per_power !== undefined ? { per_power: l.scale.per_power * k } : {}) },
+        });
         continue;
       }
       const v = l.velocity;

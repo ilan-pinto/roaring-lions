@@ -767,7 +767,7 @@ import { computeFog, isFogVisible, type FogInput } from './fog';
 import { ShroudTexture } from './shroud-texture';
 import { hazeRadiance, hazeReferenceLevel, hazeAmountOps, HAZE_FORWARD } from './haze';
 import { FlipbookFx, flipbookSupersedes } from './units/flipbook-fx';
-import { ejectaJets, ejectaJetSpawns, jetsBody } from './ejecta-jets';
+import { ejectaJets, ejectaJetSpawns, ejectaSurgeSpawns, jetsBody } from './ejecta-jets';
 import { NodeSoftDepthCopy, SoftDepthSnapshot } from './soft-depth';
 import { FogOfWarPass } from './fog-pass';
 import { FOG_OFFMAP_FADE_TILES, FogUniforms, type FogPassLike } from './fog-spec';
@@ -14756,6 +14756,7 @@ export class ThreeRenderer implements Renderer {
       const groundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, impact.x, impact.y);
       const jets = ejectaJets(impact, row, c.facingRad, shape.fan);
       for (const o of ejectaJetSpawns(jets, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
+      for (const o of ejectaSurgeSpawns(impact, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
     }
   }
 

@@ -148,6 +148,32 @@
                 "life_ms": { "$ref": "#/$defs/ms_range" },
                 "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.45, "description": "Absolute density; held under the smoke screen's (explosion-physics rule 6)." }
               }
+            },
+            "secondary": {
+              "description": "The second, lower and wider wave of jets, launched a little after the first.",
+              "type": "object",
+              "required": ["count_share", "apex_share", "elevation_deg", "delay_ms"],
+              "additionalProperties": false,
+              "properties": {
+                "count_share": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
+                "apex_share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+                "elevation_deg": { "type": "array", "items": { "type": "number", "minimum": 10, "maximum": 85 }, "minItems": 2, "maxItems": 2 },
+                "delay_ms": { "$ref": "#/$defs/ms_range" }
+              }
+            },
+            "surge": {
+              "description": "The base surge: a low ring of dust rolling out along the ground.",
+              "type": "object",
+              "required": ["billows", "reach_tiles", "scale_tiles", "life_ms", "delay_ms", "alpha"],
+              "additionalProperties": false,
+              "properties": {
+                "billows": { "type": "integer", "minimum": 1, "maximum": 48 },
+                "reach_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },
+                "scale_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 3 },
+                "life_ms": { "$ref": "#/$defs/ms_range" },
+                "delay_ms": { "type": "number", "minimum": 0, "maximum": 2000 },
+                "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.45, "description": "Absolute density; held under the smoke screen's (explosion-physics rule 6)." }
+              }
             }
           }
         },

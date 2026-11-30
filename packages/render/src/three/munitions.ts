@@ -360,7 +360,7 @@ export function classBlastRecipe(row: MunitionClassRow, splash: number): Flipboo
     });
   }
   // GH-1918: a class that throws ejecta jets throws its clods AS the jets, and its body relaxes after them (`jetsBody`).
-  return row.jets ? jetsBody(layers, 1) : layers;
+  return row.jets ? jetsBody(layers) : layers;
 }
 
 /** Instances a recipe spawns at full detail. */

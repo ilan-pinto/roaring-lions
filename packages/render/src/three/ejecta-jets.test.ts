@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { FlipbookLayerSpec } from '../vfx/emitters';
-import { ejectaJets, ejectaJetSpawns, jetsBody, type EjectaJet } from './ejecta-jets';
+import { ejectaJets, ejectaJetSpawns, ejectaSurgeSpawns, jetsBody, type EjectaJet } from './ejecta-jets';
 import { munitionRow, type MunitionClassId } from './munitions';
 import { FLIP_DIRT, FLIP_SMOKE, FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
 
@@ -17,6 +17,8 @@ const W: ReadonlyArray<[MunitionClassId, number]> = [
 ];
 const impact = (cls: MunitionClassId, salt: number, x = 24.25, y = 41.5) => ({ cls, x, y, salt });
 const tallest = (j: readonly EjectaJet[]): number => Math.max(...j.map((q) => q.apexTiles));
+const first = (j: readonly EjectaJet[]): EjectaJet[] => j.filter((q) => q.wave === 0);
+const second = (j: readonly EjectaJet[]): EjectaJet[] => j.filter((q) => q.wave === 1);
 
 describe('seeded per impact', () => {
   it('the same impact throws the same star, jet for jet', () => {
@@ -56,7 +58,7 @@ describe('count and height scale with the charge (the cube-root rule)', () => {
     let n = 0;
     let top = 0;
     for (let s = 0; s < 64; s++) {
-      const j = ejectaJets(impact(cls, s), row);
+      const j = first(ejectaJets(impact(cls, s), row));
       n += j.length;
       top = Math.max(top, tallest(j));
     }
@@ -75,18 +77,20 @@ describe('count and height scale with the charge (the cube-root rule)', () => {
     expect(stats[stats.length - 1]!.meanCount).toBeGreaterThan(stats[0]!.meanCount + 3);
     for (const [cls] of W) {
       for (let s = 0; s < 64; s++) {
-        const n = ejectaJets(impact(cls, s), munitionRow(cls)).length;
+        const n = first(ejectaJets(impact(cls, s), munitionRow(cls))).length;
         expect(n, `${cls} ${s}`).toBeGreaterThanOrEqual(8);
         expect(n, `${cls} ${s}`).toBeLessThanOrEqual(16);
       }
     }
   });
 
-  it('every jet launches between 50 and 70 degrees, and its apex is its own ballistics under the flipbook\'s 9.8 t/s^2', () => {
+  it('every first-wave jet launches between 50 and 70 degrees, and every apex is its own ballistics under 9.8 t/s^2', () => {
     for (const [cls] of W) {
       for (const q of ejectaJets(impact(cls, 3), munitionRow(cls))) {
-        expect((q.elevationRad * 180) / Math.PI).toBeGreaterThanOrEqual(50);
-        expect((q.elevationRad * 180) / Math.PI).toBeLessThanOrEqual(70);
+        if (q.wave === 0) {
+          expect((q.elevationRad * 180) / Math.PI).toBeGreaterThanOrEqual(50);
+          expect((q.elevationRad * 180) / Math.PI).toBeLessThanOrEqual(70);
+        }
         const vy = q.speed * Math.sin(q.elevationRad);
         expect(q.apexTiles).toBeCloseTo((vy * vy) / (2 * 9.8), 9);
       }
@@ -97,7 +101,7 @@ describe('count and height scale with the charge (the cube-root rule)', () => {
 describe('the shape: a star, a fan for a shallow round', () => {
   it('a steep round spreads its jets round the whole circle: no half-turn is empty', () => {
     for (let s = 0; s < 32; s++) {
-      const j = ejectaJets(impact('heavy_artillery', s), munitionRow('heavy_artillery'), 0, 0);
+      const j = first(ejectaJets(impact('heavy_artillery', s), munitionRow('heavy_artillery'), 0, 0));
       const sorted = j.map((q) => ((q.headingRad % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).sort((a, b) => a - b);
       let gap = 2 * Math.PI - sorted[sorted.length - 1]! + sorted[0]!;
       for (let i = 1; i < sorted.length; i++) gap = Math.max(gap, sorted[i]! - sorted[i - 1]!);
@@ -109,7 +113,7 @@ describe('the shape: a star, a fan for a shallow round', () => {
     let down = 0;
     let up = 0;
     for (let s = 0; s < 32; s++) {
-      for (const q of ejectaJets(impact('direct_he', s), munitionRow('direct_he'), 0, 1)) {
+      for (const q of first(ejectaJets(impact('direct_he', s), munitionRow('direct_he'), 0, 1))) {
         if (Math.cos(q.headingRad) > 0) down++;
         else up++;
       }
@@ -117,18 +121,92 @@ describe('the shape: a star, a fan for a shallow round', () => {
     expect(down).toBeGreaterThan(2 * up);
   });
 
-  it('each jet is a tapering string of streaked dirt (thin at the root, the lumps at the tip) and a thin dust sheath', () => {
+  it('each jet is a branch of streaked dirt, thick at its root and tapering to a point (the lead, 30 Nov), and a thin dust sheath', () => {
     const row = munitionRow('heavy_artillery');
-    const [jet] = ejectaJets(impact('heavy_artillery', 11), row);
+    const [jet] = first(ejectaJets(impact('heavy_artillery', 11), row));
     const out = ejectaJetSpawns([jet!], row, 24, 0.5, 41);
     const dirt = out.filter((o) => o.type === FLIP_DIRT);
     const sheath = out.filter((o) => o.type === FLIP_SMOKE);
     expect(dirt.length).toBe(6);
     expect(sheath.length).toBe(3);
-    for (let i = 1; i < dirt.length; i++) expect(dirt[i]!.scale, 'tapers out to the tip').toBeGreaterThan(dirt[i - 1]!.scale);
+    for (let i = 1; i < dirt.length; i++) expect(dirt[i]!.scale, 'tapers toward the tip').toBeLessThan(dirt[i - 1]!.scale);
+    // The root is 1.6 x the row's 0.32 t billow, the tip 0.45 x: wider at the base than the old 0.35 x root by 4.6x.
+    expect(dirt[0]!.scale).toBeCloseTo(0.32 * 1.6, 12);
+    expect(dirt[dirt.length - 1]!.scale).toBeCloseTo(0.32 * 0.45, 12);
     for (const d of dirt) expect(d.stretch ?? 0, 'streaked along its flight').toBeGreaterThan(0);
     // The sheath's absolute density stays under the 0.45 blast-dust cap (explosion-physics rule 6).
     for (const s of sheath) expect((s.alpha ?? 1) * FLIPBOOK_SMOKE_ALPHA).toBeLessThanOrEqual(0.45);
+  });
+});
+
+describe('the second wave (the lead, 30 Nov: "create a secondary wave bursting as well")', () => {
+  it('as many jets as the first, between them, 0.35 as tall, lower (28-42 deg), 150-300 ms later', () => {
+    for (const [cls] of W) {
+      const row = munitionRow(cls);
+      for (let s = 0; s < 16; s++) {
+        const all = ejectaJets(impact(cls, s), row);
+        const a = first(all);
+        const b = second(all);
+        expect(b.length, `${cls} ${s}`).toBe(a.length);
+        for (const q of b) {
+          expect(q.delayMs).toBeGreaterThanOrEqual(150);
+          expect(q.delayMs).toBeLessThanOrEqual(300);
+          expect((q.elevationRad * 180) / Math.PI).toBeGreaterThanOrEqual(28);
+          expect((q.elevationRad * 180) / Math.PI).toBeLessThanOrEqual(42);
+          expect(q.apexTiles).toBeLessThanOrEqual(0.35 * row.jets!.apex_tiles + 1e-9);
+        }
+        for (const q of a) expect(q.delayMs).toBe(0);
+      }
+    }
+  });
+
+  it('adding it moved no first-wave jet: the same stream, drawn first', () => {
+    const row = munitionRow('heavy_artillery');
+    const bare = { jets: { ...row.jets!, secondary: undefined } };
+    for (let s = 0; s < 8; s++) expect(first(ejectaJets(impact('heavy_artillery', s), row))).toEqual(ejectaJets(impact('heavy_artillery', s), bare));
+  });
+
+  it('its billows launch with their jet\'s delay, 0.8 the size, and carry no sheath', () => {
+    const row = munitionRow('heavy_artillery');
+    const [jet] = second(ejectaJets(impact('heavy_artillery', 11), row));
+    const out = ejectaJetSpawns([jet!], row, 24, 0.5, 41);
+    expect(out.every((o) => o.type === FLIP_DIRT)).toBe(true);
+    expect(out.every((o) => o.delayMs === jet!.delayMs)).toBe(true);
+    expect(out[0]!.scale).toBeCloseTo(0.32 * 0.8 * 1.6, 12);
+  });
+});
+
+describe('the base surge: a low dust ring rolling outward', () => {
+  it('reaches 1.1 W^(1/3) tiles within 5%, its billows coming to rest between 0.75 and 1 of that, on the ground', () => {
+    for (const [cls, w] of W) {
+      const row = munitionRow(cls);
+      const reach = row.jets!.surge!.reach_tiles;
+      expect(reach / (1.1 * Math.cbrt(w)), cls).toBeGreaterThan(0.95);
+      expect(reach / (1.1 * Math.cbrt(w)), cls).toBeLessThan(1.05);
+      const out = ejectaSurgeSpawns(impact(cls, 5), row, 24, 0.5, 41);
+      expect(out.length, cls).toBe(row.jets!.surge!.billows);
+      for (const o of out) {
+        const rest = Math.hypot(o.vx ?? 0, o.vz ?? 0) / 1.2;
+        expect(rest).toBeGreaterThanOrEqual(0.75 * reach - 1e-9);
+        expect(rest).toBeLessThanOrEqual(reach + 1e-9);
+        expect(o.vy).toBeLessThan(0.1);
+        expect(o.type).toBe(FLIP_SMOKE);
+        expect((o.alpha ?? 1) * FLIPBOOK_SMOKE_ALPHA).toBeLessThanOrEqual(0.45);
+      }
+    }
+  });
+
+  it('is seeded per impact, and a heavier charge rolls out farther with more billows', () => {
+    const row = munitionRow('mortar');
+    expect(ejectaSurgeSpawns(impact('mortar', 9), row, 0, 0, 0)).toEqual(ejectaSurgeSpawns(impact('mortar', 9), row, 0, 0, 0));
+    expect(ejectaSurgeSpawns(impact('mortar', 10), row, 0, 0, 0)).not.toEqual(ejectaSurgeSpawns(impact('mortar', 9), row, 0, 0, 0));
+    for (let i = 1; i < W.length; i++) {
+      const a = munitionRow(W[i - 1]![0]).jets!.surge!;
+      const b = munitionRow(W[i]![0]).jets!.surge!;
+      expect(b.reach_tiles).toBeGreaterThan(a.reach_tiles);
+      expect(b.billows).toBeGreaterThan(a.billows);
+    }
+    expect(ejectaSurgeSpawns(impact('grenade', 1), munitionRow('grenade'), 0, 0, 0)).toEqual([]);
   });
 });
 
@@ -147,6 +225,10 @@ describe('the body relaxes after the jets (jetsBody)', () => {
     expect(out[0]!.soot_tail).toBe(false);
     expect(out[0]!.duration_ms).toEqual([420, 420]);
     expect(jetsBody(recipe, 1)[0]!.duration_ms).toEqual([700, 700]);
+    // ...at the same size at 200 ms: fire size 0.6 + 0.6 grow + 0.5 t, full-grown (4t >= 1) at both t = 200/700 and 200/420.
+    const k = (1.2 + 0.5 * (200 / 700)) / (1.2 + 0.5 * (200 / 420));
+    expect(out[0]!.scale.base).toBeCloseTo(0.8 * k, 12);
+    expect(out[0]!.scale.per_power).toBeCloseTo(1.4 * k, 12);
   });
 
   it('throws at least 5 lobes evenly round at 3.5 t/s or more, as trails (spikes), not blobs', () => {
