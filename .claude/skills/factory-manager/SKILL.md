@@ -69,7 +69,10 @@ rulings win over everything else, this skill included. The station playbooks are
 5. **Watch.** Run `node tools/factory/fleet.mjs --workers=<export.json>` hourly. It reports idle, failed, blocked
    and disconnected workers, and green PRs left unmerged. Read the weekly CI report and the CI-watch findings with
    `node tools/factory/reports.mjs` (PR 1770). All three report; none of them acts.
-6. **Get it merged.** The steward reviews the delta and labels `factory:approved` **only after CI has finished
+6. **Get it merged.** On art-related work (art, render, effects data, unit motion, sim movement), `pnpm factory:verify`
+   prints `reviews advised: physics-reviewer`: the steward asks it for an advisory realism review beside the usual
+   reviewer. Its gameplay fixes come to the lead as trades; it never blocks a merge.
+   The steward reviews the delta and labels `factory:approved` **only after CI has finished
    and is fully green**. The gatekeeper then merges it at that exact sha, or refuses, removes the label and says
    why. It refuses, and the steward (the RL steward, on the Mac) merges by hand, never the PR's author:
    - `.github/**` and `tools/factory/**`;
