@@ -166,22 +166,43 @@ describe('proveUntouched', () => {
 });
 
 describe('the shipped at_team files', () => {
-  it('art/meshes: no metal; 276 vertices rigid on at_spot_spine (weight 1, no other influence), glasses then strap', async () => {
-    // mutation: `joints[i * 4] = spine` -> `spine + 2` in `graft`, run to the tree: red here (restored)
+  it('art/meshes: no metal; the glasses (68 tris) and the strap (24) rigid on their own bones on the spine (weight 1, no other influence)', async () => {
+    // GH-1847: the shipped file is the importer's again (import_meshy_kdf_team.py builds the same glasses,
+    // `_chest_binoculars`). Since 29 Nov (the lead: the spotter raises them to his eyes) the glasses ride `at_spot_binos`
+    // and the strap `at_spot_strap`, both children of his spine whose rest is where the pieces hung on it, so each piece
+    // is found by its joint; at rest they are where the graft put them, and the extents below still hold.
+    // mutation: the importer's `forced.update({ob: "at_spot_binos" ...})` -> "at_spot_spine", re-imported: red here
+    // (glasses 0 of 68 triangles; the motion pass refuses that file too: "0 vertices on at_spot_binos")
     const doc = await read('art/meshes/at_team.glb');
     const nodes = doc.getRoot().listNodes();
     expect(nodes.some((n) => n.getName() === 'metal')).toBe(false);
     const uniform = nodes.find((n) => n.getName() === 'uniform')!;
-    const spine = uniform.getSkin()!.listJoints().findIndex((j) => j.getName() === 'at_spot_spine');
+    const joints = uniform.getSkin()!.listJoints();
+    const jBinos = joints.findIndex((j) => j.getName() === 'at_spot_binos');
+    const jStrap = joints.findIndex((j) => j.getName() === 'at_spot_strap');
+    expect(jBinos).toBeGreaterThanOrEqual(0);
+    expect(jStrap).toBeGreaterThanOrEqual(0);
+    for (const j of [jBinos, jStrap]) expect(joints[j].getParentNode()?.getName()).toBe('at_spot_spine');
     const prim = uniform.getMesh()!.listPrimitives()[0];
     const pos = prim.getAttribute('POSITION')!.getArray()!;
     const jt = prim.getAttribute('JOINTS_0')!.getArray()!;
     const wt = prim.getAttribute('WEIGHTS_0')!.getArray()!;
     const uv = prim.getAttribute('TEXCOORD_0')!.getArray()!;
+    const idx = prim.getIndices()!.getArray()!;
     const n = pos.length / 3;
-    const tail = Array.from({ length: 276 }, (_, i) => n - 276 + i);
-    expect(tail.every((v) => jt[v * 4] === spine && wt[v * 4] === 1 && wt[v * 4 + 1] === 0 && wt[v * 4 + 2] === 0 && wt[v * 4 + 3] === 0)).toBe(true);
-    const glasses = tail.slice(0, 204), strap = tail.slice(204);
+    const on = (j: number): number[] => Array.from({ length: n }, (_, v) => v).filter((v) => jt[v * 4] === j);
+    const glasses = on(jBinos);
+    const strap = on(jStrap);
+    const tris = (vs: number[]): number => {
+      const s = new Set(vs);
+      let k = 0;
+      for (let i = 0; i < idx.length; i += 3) if (s.has(idx[i]) && s.has(idx[i + 1]) && s.has(idx[i + 2])) k++;
+      return k;
+    };
+    expect(tris(glasses), 'glasses').toBe(68);
+    expect(tris(strap), 'strap').toBe(24);
+    const tail = [...glasses, ...strap];
+    expect(tail.every((v) => wt[v * 4] === 1 && wt[v * 4 + 1] === 0 && wt[v * 4 + 2] === 0 && wt[v * 4 + 3] === 0)).toBe(true);
     const box = (vs: number[]) => extent(new Float32Array(vs.flatMap((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]])));
     const g = box(glasses);
     // Depth and height as built on 26 Nov 2026 (the graft's log): the pair leans 25 degrees and rests 5 mm off the
@@ -197,10 +218,11 @@ describe('the shipped at_team files', () => {
     const same = (vs: number[]) => vs.every((v) => uv[v * 2] === uv[vs[0] * 2] && uv[v * 2 + 1] === uv[vs[0] * 2 + 1]);
     expect(same(glasses) && same(strap)).toBe(true);
     expect(uv[glasses[0] * 2] === uv[strap[0] * 2] && uv[glasses[0] * 2 + 1] === uv[strap[0] * 2 + 1]).toBe(false);
-    expect(uv[glasses[0] * 2]).toBeLessThan(0.5); // the figure's half of the figure+Spike atlas
-    // the strap texel at least ATLAS_MARGIN_PX (32 of 2048 across, 32 of 1024 down) inside the figure's half
-    expect(uv[strap[0] * 2]).toBeGreaterThanOrEqual(32 / 2048);
-    expect(uv[strap[0] * 2]).toBeLessThanOrEqual(0.5 - 32 / 2048);
+    // the figure's slot of the figure + Spike + carbine atlas (GH-1847: 3072 x 1024, a third each)
+    expect(uv[glasses[0] * 2]).toBeLessThan(1 / 3);
+    // the strap texel at least ATLAS_MARGIN_PX (32 of 3072 across, 32 of 1024 down) inside the figure's slot
+    expect(uv[strap[0] * 2]).toBeGreaterThanOrEqual(32 / 3072);
+    expect(uv[strap[0] * 2]).toBeLessThanOrEqual(1 / 3 - 32 / 3072);
     expect(uv[strap[0] * 2 + 1]).toBeGreaterThanOrEqual(32 / 1024);
     expect(uv[strap[0] * 2 + 1]).toBeLessThanOrEqual(1 - 32 / 1024);
     // These extents are a RATCHET of this build, not a fit check: a reseat re-derives them from the graft's log.
