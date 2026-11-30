@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://roaringlions.dev/schemas/vfx_munitions.schema.json",
   "title": "VFX munition classes (GH-1197)",
-  "description": "data/vfx/munitions.json: how big a weapon's blast is DRAWN. A weapon's reach S is read from its own JSON (splash_tiles, or submunitions.splash_tiles), never copied here, so the two can never disagree. The inner shock ring is S exactly (the damage reach); the outer pressure wave is outer_k x S and is not damage. Fireball f x S, crater c x S, scorch s x S, light radius radius_per_splash x S (or a nominal radius_tiles), debris counts scale with (S / reference_splash_tiles)^2. PRESENTATION ONLY: the sim reads none of it. Colours are palette keys; raw hex is rejected.",
+  "description": "data/vfx/munitions.json: how big a weapon's blast is DRAWN. A weapon's reach S is read from its own JSON (splash_tiles, or submunitions.splash_tiles), never copied here, so the two can never disagree. The inner shock ring is S exactly (the damage reach); the outer pressure wave is outer_k x S and is not damage. Fireball f x S, crater c x reference_splash_tiles (per class, GH-1892), scorch s x S, light radius radius_per_splash x S (or a nominal radius_tiles), debris counts scale with (S / reference_splash_tiles)^2. PRESENTATION ONLY: the sim reads none of it. Colours are palette keys; raw hex is rejected.",
   "type": "object",
   "required": ["classes", "weapons", "support", "charge"],
   "additionalProperties": false,
@@ -56,7 +56,8 @@
         },
         "fireball_f": { "type": "number", "exclusiveMinimum": 0, "description": "Fireball radius = f x S, at 200 ms." },
         "nominal_fireball_tiles": { "type": "number", "exclusiveMinimum": 0, "description": "For a class with no f: a nominal fireball radius, tiles." },
-        "crater_c": { "type": "number", "exclusiveMinimum": 0 },
+        "crater_c": { "type": "number", "exclusiveMinimum": 0, "description": "GH-1892: the class's mean crater radius is c x reference_splash_tiles (one size per class, never per weapon)." },
+        "crater_spread": { "type": "number", "minimum": 0, "maximum": 0.5, "description": "GH-1892: each impact's crater radius is the class mean times a factor in 1 +- crater_spread. Presentation only." },
         "scorch_s": { "type": "number", "exclusiveMinimum": 0 },
         "reference_splash_tiles": { "type": "number", "exclusiveMinimum": 0, "description": "The S the debris and lobe numbers are authored at." },
         "ring": {

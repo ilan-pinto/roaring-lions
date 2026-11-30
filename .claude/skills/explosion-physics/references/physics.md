@@ -21,7 +21,7 @@ Conventions used throughout:
 2. [The shock wave](#2-the-shock-wave)
 3. [The fireball](#3-the-fireball)
 4. [Fragments and debris](#4-fragments-and-debris)
-5. [Craters](#5-craters)
+5. [Craters](#5-craters) (5.5: shape against angle and fuze)
 6. [Dust and smoke](#6-dust-and-smoke)
 7. [Building response](#7-building-response)
 8. [Sources](#sources)
@@ -490,6 +490,68 @@ shallower ones, and cube-root scaling holds less well there; an exponent between
 better for larger craters in strong materials [S45]. Rough multipliers on the dry-soil diameter for game
 purposes: wet clay ×1.2-1.3, sand ×1.0, rock ×0.5-0.7 [estimate].
 
+### 5.5 Shape: impact angle, velocity and fuze (GH-1892)
+
+**A shell's crater is made by its charge, not its speed.** A 155 mm round arrives at a few hundred m/s
+with about 6.9 kg of TNT equivalent; the charge, not the projectile's kinetic energy, digs the hole
+[derived: ½ m v² for a 43 kg shell at 300-800 m/s is 2-14 MJ, about 0.4-3 kg of TNT, delivered over
+milliseconds into a column, not as a point blast]. So a fuze-quick shell crater is close to the surface
+formula (§5.1), whatever the angle, and nearly round. Planetary oblique-impact physics (a projectile
+whose speed IS its energy) is the wrong model for HE rounds; it is quoted below only because it is the
+literature that measures shape against angle.
+
+**What artillery crater analysis records** (US Army FM 6-121 / FM 3-09.12 Appendix B, *Crater
+analysis*; quoted via search, the page was not reachable from this session) [S48]:
+- **Fuze quick, low angle of fall** (gun fire): "the detonation ... causes an inner crater. The fuze
+  continues along the line of flight, creating a fuze furrow." The analyst stakes the crater centre and
+  the furrow to read the line of fire. The **spray of fragments** scars the ground to the sides and front
+  ("side spray"), not behind.
+- **Shape against angle of fall:** "If the angle of impact is small or moderate, the crater generally is
+  pear-shaped. The crater usually is wider than it is long. If the angle of impact is larger, the crater
+  generally is oval with the least diameter in the direction of flight." So the **bowl itself is not long
+  along the line of fire**; what is long is the bowl plus its furrow and its downrange spray.
+- **Mortar (high angle):** a near-round crater; "the turf at the forward edge (the direction away from
+  the hostile mortar) is undercut"; splinter grooves radiate from the burst, and their rearward ends lie
+  on a line perpendicular to the line of fire. Direction is read from the main axis, the splinter
+  grooves or the fuze tunnel; "judging the direction ... increases in difficulty with an increase in
+  angle of impact", and "least reliable directions are from deep craters".
+- **Fuze delay:** the round penetrates or ricochets before it functions. A buried burst leaves a
+  "mine action" crater with no furrow (no direction can be read from it), deeper and larger than a
+  surface burst (§5.2: up to about 2.5x the diameter for a penetrating bomb). At low angles a delay round
+  ricochets: one secondary account of the Finnish 1936 regulations gives "may ricochet" at 15-25° and
+  "will ricochet" below 15° [S49; forum post citing a manual, treat as unverified].
+- "Because of terrain irregularities and soil conditions, typical shell crater patterns are the
+  exception, not the rule" [S48]. Irregular outlines are the norm.
+
+**Oblique impacts (planetary, hypervelocity)** [S50, secondary accounts of Gault & Wedekind 1978,
+*Proc. Lunar Planet. Sci. Conf.* 9, 3843-3875]:
+- the crater **outline stays round down to about 15°** from the horizontal and becomes elliptical below it;
+- the **ejecta goes asymmetric first**: concentrated downrange from about 30-45°, with an uprange
+  **"forbidden zone"** with no ejecta below about 15-25°, and a **butterfly** (two side lobes) below
+  about 10°.
+So the ejecta pattern shows the arrival direction long before the bowl does.
+
+**Angles of fall the game's rounds arrive at** [estimate; no single source opened]: a mortar
+high-angle only, about 45-85° at the muzzle and steeper at the fall; howitzer and rocket artillery
+about 30-60° at usual ranges; an aircraft bomb 60-80° in a level or dive release; a ribbon-stabilised
+bomblet nearly vertical; a direct-fire round or an RPG a few degrees.
+
+**Where the game exaggerates (GH-1892)**, all presentation only:
+- **Elongation.** The game stretches the whole mark along the line of fire for a low, fast round (up to
+  1.75:1 at a grazing hit, round above about 55°). That reads the crater plus its furrow and spray as one
+  elongated scar. The bowl alone is pear-shaped and wider than long in the manuals, and an
+  outline stays round down to about 15° in the impact literature: **the elongation is a stylisation,
+  exaggerated by about 1.5x in aspect over the bowl's own.**
+- **The downrange fan.** The ejecta is thrown downrange as a fan below about 50° and is a full ring
+  above it. That is the hypervelocity pattern (asymmetric from 30-45°, forbidden zone below 15-25°) at
+  a gentler threshold, plus the manuals' side and front spray. It is directionally right and **stronger
+  than an HE shell's real asymmetry**.
+- **Size.** Every class is drawn 3-5x its `0.8 W^(1/3)` diameter (the table in GH-1892), against the
+  30% spread real craters show (§5.1). The per-impact spread the game draws (±15-25% by class) is inside
+  that real spread.
+- **The ejecta blanket** is drawn to 2 crater radii, which is the physics (§5.3), at the exaggerated
+  radius.
+
 ---
 
 ## 6. Dust and smoke
@@ -776,6 +838,17 @@ So the dense, view-blocking part of a collapse cloud lasts **seconds to a minute
   spreads (Crowl & Louvar tables) via https://ejournal.undip.ac.id/index.php/reaktor/article/downloadSuppFile/82563/24814
 - [S47] DTIC wall-debris test report (sheetrock at 1.7 psi, 70 mph at 3 ft), via search:
   https://apps.dtic.mil/sti/pdfs/ADA014957.pdf
+- [S48] US Army FM 6-121 Appendix B and FM 3-09.12 Appendix B, *Crater Analysis and Reporting*
+  (quoted via search; not reachable this session):
+  https://www.globalsecurity.org/military/library/policy/army/fm/6-121/fm612_9.htm ,
+  https://www.globalsecurity.org/military/library/policy/army/fm/3-09-12/appb.htm ; FM 7-90 Appendix D
+  (mortar crater analysis): https://www.globalsecurity.org/military/library/policy/army/fm/7-90/Appd.htm
+- [S49] Forum account of the Finnish 1936 artillery regulations on ricochet (unverified, secondary):
+  https://community.battlefront.com/topic/29593-ricochet-he-fire/page/2/
+- [S50] Oblique impact, secondary accounts of Gault & Wedekind (1978): EPSC2010-74
+  https://meetingorganizer.copernicus.org/EPSC2010/EPSC2010-74.pdf ; the azimuthal distribution of
+  ejecta from oblique impacts into sand, https://arxiv.org/html/2404.16677v2 ; Herrick & Forsberg-Taylor
+  (MAPS) https://journals.uair.arizona.edu/index.php/maps/article/download/14879/14850
 - Not opened (403 or not reachable this session, cited for orientation only): UFC 3-340-02
   https://www.wbdg.org/dod/ufc/ufc-3-340-02 ; Karlos & Solomos, JRC EUR 26456 (2013)
   https://publications.jrc.ec.europa.eu/repository/handle/JRC87200 ; Kinney & Graham, *Explosive Shocks in

@@ -250,9 +250,9 @@ export const STRIKE_SCORCH_FLAT_TILES = 2.4;
 /** ...capped to this where the ground under it is not flat (the decal pool's
  *  full-power size, whose sag over a crest is measured; CLAUDE.md, F-23). */
 export const STRIKE_SCORCH_RELIEF_TILES = 1.6;
-export const STRIKE_CRATER_TILES = 1.4;
 export const BARRAGE_SCORCH_TILES = 1.2;
-export const BARRAGE_CRATER_TILES = 0.6;
+// GH-1892: the strike's and the barrage round's craters (1.4 and 0.6 tiles) are their classes' now
+// (`munitions.json`: air_strike 1.8, mortar 0.5, each varied per impact).
 /** Detonation strengths (`impactPower` units). */
 export const BARRAGE_IMPACT_POWER = 0.8;
 export const AIR_STRIKE_IMPACT_POWER = 1.5;
