@@ -117,8 +117,24 @@ export const CARRY_ELEVATION_DEG: Record<WeaponKind, number> = {
  * build (the aim on the shoulder, the torso upright, the head on the CLU, the handle at HANDLE_REACH_USE 0.90) out 0.02
  * reads 0 in every clip and the arms idle 133 / move 115 / fire 107 / moveFire 107; out 0 reads idle / move 2 / 4 and
  * kneelIn / kneelOut 7.
+ *
+ * GH-1847 shoulder re-cut (30 Nov): the joint `contact` is measured from moved from the middle of the upper arm (x
+ * +0.021, up 1.257 in the importer's frame) to the humeral head (x -0.079, up 1.428), so `contact` [-0.04, 0.21] ->
+ * [0.06, 0.039]: the same pivot, in the same place.
  */
-export const SPIKE_CARRY = { pitch: 8, yaw: 0, contact: [-0.04, 0.21] as const, slide: 0, lift: 0, out: 0.02 };
+/**
+ * The Spike gunner's support elbow pole (his left arm on the CLU's handle; z is multiplied by the hold's side), GH-1847
+ * shoulder re-cut (30 Nov). The formula grips' [0.1, -1, -0.35] was set on the mid-biceps joint, whose upper arm was
+ * 0.15 m with the rest of it on the torso. On the humeral head the arm is 0.27 m and it reaches across to the handle near
+ * his midline, so an elbow hung down drove the whole upper arm into his chest (arm vertices inside him idle / move /
+ * fire / moveFire / kneel / kneelIn / kneelOut 186 / 126 / 112 / 112 / 104 / 172 / 172; ceilings 148 / 148 / 150 /
+ * 148). Swept with the hands on (0.036-0.040 m throughout): x 0.1 / 0.4 / 0.6 / 0.8 read idle 186 / 97 / 56 / 41; at x
+ * 0.6, z -0.1 / -0.35 / -0.6 read 132 / 56 / 36, y -0.7 / -1 / -1.4 read 35 / 56 / 127; protraction (PROTRACTION_TUBE
+ * 0.7) 0 / 1.2 / 1.8 read 210 / 38 / 32 at x 0.6, so it stays. [0.6, -1, -0.6] reads 36 / 35 / 35 / 35 / 24 / 32 / 32:
+ * the elbow forward and out, under the handle.
+ */
+export const SPIKE_SUPPORT_POLE: V3 = [0.6, -1, -0.6];
+export const SPIKE_CARRY = { pitch: 8, yaw: 0, contact: [0.06, 0.039] as const, slide: 0, lift: 0, out: 0.02 };
 /** Torso: forward lean and blade (shooting shoulder back), degrees. */
 export const AIM_TORSO: Record<WeaponKind, { lean: number; blade: number }> = {
   rifle: { lean: 12, blade: 20 },
@@ -769,7 +785,7 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
       rig.node(`${p}_forearm_${sup}`),
       h.handSupport,
       carried(h.restGrips.support),
-      [0.1, -1, -0.35 * side],
+      [SPIKE_SUPPORT_POLE[0], SPIKE_SUPPORT_POLE[1], SPIKE_SUPPORT_POLE[2] * side],
       h.hingeFront !== undefined,
       h.hingeFront?.support
     );

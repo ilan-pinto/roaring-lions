@@ -81,6 +81,13 @@ covers the wedge. The kneeling figure is the same parts re-arranged rigidly
 onto a kneel (see `_kneel`), every angle solved from the figure's own segment
 lengths.
 
+at_team (MEASURED_ELBOW_TEAMS) is not cut that way: its remesh is not an
+A-pose (the upper arms hang against the carrier, the forearms come forward),
+so the ring above is the middle of its upper arm. Since the GH-1847 shoulder
+re-cut (30 Nov 2026) each of its arms is measured as two segments on the
+surface's own cross-sections, the shoulder joint at the humeral head (0.80 H),
+and cut by capsule (`_bent_arm`, BENT_ELBOW_Y).
+
 ## Roles
 
 `boot` below the boot top; `face` the forward strip of the head between 0.88
@@ -177,22 +184,43 @@ BLOB_R = {"deltoid": kit.R_UPPERARM * 1.35, "elbow": kit.R_FOREARM * 1.25,
           "knee": kit.R_KNEE * 1.2, "hip": kit.R_THIGH * 1.1}
 ELBOW_FRAC = 0.42              # shoulder ring -> fingertips: the fallback when the measured elbow is refused
 WRIST_FRAC = 0.82
-# GH-1847: the elbow MEASURED on each arm (`_arm_elbow`). Centroids of overlapping |y| windows (ELBOW_WINDOW wide,
-# every ELBOW_STEP) from the arm root to the hand, the hand's outer ELBOW_HAND_F * H left out; the path is split into two
-# straight lines where the summed squared residual is least, the split searched only in ELBOW_SEARCH of the
-# shoulder->tip length (an elbow is never at the shoulder or the hand: unconstrained, the deltoid's own turn won on
-# arm1), and the elbow is the window centroid at the split. A 2,000-tri remesh's windows are noisy, so the fit runs
-# from ELBOW_STARTS start offsets and the elbow is the per-axis MEDIAN. On at_team: arm0 0.34 L (bent 21.1 deg in the
-# A-pose, spread 25 mm), arm1 0.37 L (bent 25.4 deg, spread 64 mm: its bend is shallower and less defined). A median outside ELBOW_FRAC_OK
-# is refused for ELBOW_FRAC, logged.
-ELBOW_WINDOW = 0.02
-ELBOW_STEP = 0.005
-ELBOW_HAND_F = 0.045
-ELBOW_STARTS = tuple(0.002 * i for i in range(10))
-ELBOW_SEARCH = (0.25, 0.60)
-ELBOW_FRAC_OK = (0.30, 0.48)
-HINGE_MIN_BEND_DEG = 5.0       # under this A-pose bend the hinge front is +X (the hung arm's forward), not measured
-# The teams whose arms are cut at the MEASURED elbow and straightened (GH-1847). Opt-in: zikit's `_figure` and the
+# GH-1847 shoulder re-cut (the lead, 30 Nov 2026, on the spotter's close-up: "Fix it first"). This remesh is NOT an
+# A-pose: his upper arms hang against the carrier (one outline with it down to the armpit, z 1.24) and his forearms come
+# forward to open hands at chest height. `_arm_axis`'s root ring (|y| 0.19-0.24 above 0.62 H) is therefore the MIDDLE of
+# the upper arm: it put the shoulder joint at 0.71 H, its "elbow" (a split of the ring->fingertip line) on the forearm,
+# an upper arm of 0.15 m with the rest of it left on the torso, and the arm swinging from mid-biceps. For
+# MEASURED_ELBOW_TEAMS each arm is measured as the two segments it is (`_bent_arm`), on cross-sections of the surface:
+#   elbow     the olecranon: the lowest BENT_ELBOW_BAND of the arm outboard of BENT_ELBOW_Y between BENT_ELBOW_Z_F H
+#             and BENT_ELBOW_Z_HI_F H (below that band are the hip pouches), behind the hand; the joint centre is
+#             BENT_ELBOW_UP above that band's centroid;
+#   shoulder  the humeral head's centre: BENT_HEAD_BELOW under the shoulder's own top, BENT_R_ARM inside the upper arm's
+#             outer surface at that height, at the body's mid-depth there (the three are solved together: a fixed point);
+#   wrist     on the forearm's principal axis (BENT_FORE_FROM ahead of the elbow to the wrist) at the first x-slice whose
+#             height jumps BENT_WRIST_JUMP times the slice before it (the hand and its thumb);
+#   tip       `_arm_axis`'s (the outer 5 cm of the hand).
+# On at_team: shoulder (-0.079, -0.162, 1.428) / (-0.081, +0.172, 1.424), 0.80 H, under a shoulder top of 0.83 H (an
+# adult man: about 0.82 H); upper arm 0.27 m (0.15 H; a man's is about 0.19 H, Meshy's is short and it is CUT, not
+# stretched); forearm 0.25-0.26 m to the wrist (0.14-0.15 H; a man's 0.146 H); the source's elbow bend 84-87 deg.
+# A face is the arm's within BENT_R_UPPER of shoulder-elbow, outboard of the arm's inner wall (BENT_R_INNER inside its
+# axis) and under BENT_CAP_UP above the joint, or within BENT_R_FORE of elbow-wrist, or within BENT_R_HAND of wrist-tip
+# (the tip carried BENT_TIP_PAST further), or past the wrist's plane and within BENT_R_PALM of wrist-tip (the open hand:
+# its thumb and spread fingers); upper and fore part at the plane through the elbow that bisects its bend. Measured by
+# straightening and hanging the pieces: at a forearm radius of 0.065 the sleeve's cuff (0.065-0.086 off its axis) and, at
+# BENT_R_HAND alone, the thumbs stayed on the torso, 33-38 faces floating at chest height once the arms hung.
+BENT_ELBOW_Y = 0.23
+BENT_ELBOW_Z_F, BENT_ELBOW_Z_HI_F = 0.60, 0.72
+BENT_ELBOW_BAND = 0.02
+BENT_ELBOW_UP = 0.04
+BENT_HEAD_BELOW = 0.045
+BENT_R_ARM = 0.055             # the upper arm's radius at the armpit slice (|y| 0.19-0.30 at x -0.04)
+BENT_ARM_Y = 0.20              # outboard of the carrier's side wall
+BENT_FORE_FROM = 0.04
+BENT_WRIST_JUMP = 1.3
+BENT_R_UPPER, BENT_R_INNER, BENT_CAP_UP = 0.09, 0.045, 0.055
+BENT_R_FORE, BENT_R_HAND, BENT_R_PALM, BENT_TIP_PAST = 0.09, 0.08, 0.15, 0.05
+DELTOID_RISE, DELTOID_PAD = 0.02, 0.005
+HINGE_MIN_BEND_DEG = 5.0       # under this source bend the hinge front is +X (the hung arm's forward), not measured
+# The teams whose arms are cut as two measured segments and straightened (GH-1847). Opt-in: zikit's `_figure` and the
 # officers' `cut_figure` call into this file and keep the fixed ELBOW_FRAC cut until someone means them to change.
 MEASURED_ELBOW_TEAMS = frozenset({"at_team"})
 ARM_HANG_DEG = 10.0            # from vertical, outward, once hung
@@ -313,55 +341,85 @@ def _arm_axis(co, height, side):
     return shoulder, tip, axis, w_arm
 
 
-def _arm_elbow(co, height, side, shoulder, tip, axis):
-    """The arm's own elbow (see ELBOW_WINDOW). Returns (elbow, fraction of shoulder->tip along the axis, A-pose bend in
-    degrees, spread of the per-start elbows in m, measured?)."""
+def _tri_array(ob):
+    """(vertex coordinates, (k, 3) triangle indices) of `ob`."""
+    me = ob.data
+    me.calc_loop_triangles()
+    tri = np.array([t.vertices[:] for t in me.loop_triangles], dtype=np.int64).reshape(-1, 3)
+    return _coords(ob), tri
+
+
+def _slice(co, tri, axis, c):
+    """The points where the surface crosses the plane `axis` = c (one per crossing edge of every triangle)."""
+    P = co[tri]
+    d = P[:, :, axis] - c
+    out = []
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        m = (d[:, a] < 0) != (d[:, b] < 0)
+        s = (d[m, a] / (d[m, a] - d[m, b]))[:, None]
+        out.append(P[m, a] + (P[m, b] - P[m, a]) * s)
+    return np.vstack(out)
+
+
+def _pca_axis(P):
+    c = P.mean(axis=0)
+    _u, _s, vt = np.linalg.svd(P - c)
+    return c, vt[0]
+
+
+def _bent_arm(co, tri, height, side):
+    """The two-segment arm (see BENT_ELBOW_Y): (shoulder, elbow, wrist, tip, shoulder top) as Vectors and a float."""
+    H = height
     sgn = -1.0 if side == 0 else 1.0
     y = co[:, 1] * sgn
-    above = co[:, 2] > 0.5 * height
-    ymax = float(y[above].max())
-    sh, ax = np.array(shoulder), np.array(axis)
-    length = (tip - shoulder).length
+    _sh, tip, _ax, _w = _arm_axis(co, H, side)
+    tip = np.array(tuple(tip))
+    arm = (y > BENT_ELBOW_Y) & (co[:, 2] > BENT_ELBOW_Z_F * H) & (co[:, 2] < BENT_ELBOW_Z_HI_F * H) & (co[:, 0] < tip[0] * 0.5)
+    if arm.sum() < 8:
+        raise SystemExit(f"arm{side}: {int(arm.sum())} points under the elbow -- not this remesh's bent arm?")
+    zmin = co[arm, 2].min()
+    elbow = co[arm & (co[:, 2] < zmin + BENT_ELBOW_BAND)].mean(axis=0) + np.array((0.0, 0.0, BENT_ELBOW_UP))
 
-    def line(Q):
-        c0 = Q.mean(axis=0)
-        _u, _s, vt = np.linalg.svd(Q - c0)
-        d = vt[0]
-        r = (Q - c0) - np.outer((Q - c0) @ d, d)
-        return float((r ** 2).sum())
-    picks = []
-    for off in ELBOW_STARTS:
-        P = []
-        for lo in np.arange(abs(shoulder.y) + off, ymax - ELBOW_HAND_F * height - ELBOW_WINDOW, ELBOW_STEP):
-            band = above & (y >= lo) & (y < lo + ELBOW_WINDOW)
-            if band.sum() >= 3:
-                P.append(co[band].mean(axis=0))
-        P = np.array(P)
-        if len(P) < 6:
-            continue
-        frac = ((P - sh) @ ax) / length
-        best = None
-        for k in range(2, len(P) - 2):
-            if not ELBOW_SEARCH[0] <= frac[k] <= ELBOW_SEARCH[1]:
-                continue
-            e = line(np.vstack([sh, P[:k + 1]])) + line(P[k:])
-            if best is None or e < best[0]:
-                best = (e, k)
-        if best is not None:
-            picks.append(P[best[1]])
-    if not picks:
-        log(f"arm{side}: no elbow split found: cutting at ELBOW_FRAC {ELBOW_FRAC}")
-        return shoulder + axis * (length * ELBOW_FRAC), ELBOW_FRAC, 0.0, 0.0, False
-    picks = np.array(picks)
-    elbow = Vector(np.median(picks, axis=0))
-    spread = float(np.ptp(picks, axis=0).max())
-    frac = (elbow - shoulder).dot(axis) / length
-    up, fore = (elbow - shoulder).normalized(), (tip - elbow).normalized()
-    bend = math.degrees(math.acos(max(-1.0, min(1.0, up.dot(fore)))))
-    if not ELBOW_FRAC_OK[0] <= frac <= ELBOW_FRAC_OK[1]:
-        log(f"arm{side}: measured elbow at {frac:.2f} L is outside {ELBOW_FRAC_OK}: refused, cutting at ELBOW_FRAC {ELBOW_FRAC}")
-        return shoulder + axis * (length * ELBOW_FRAC), ELBOW_FRAC, 0.0, spread, False
-    return elbow, frac, bend, spread, True
+    z = 0.80 * H
+    for _ in range(20):
+        p = _slice(co, tri, 2, z)
+        p = p[(p[:, 0] < elbow[0] + 0.02) & (p[:, 1] * sgn > 0.1)]
+        sy = (p[:, 1] * sgn).max() - BENT_R_ARM
+        d = p[np.abs(p[:, 1] * sgn - sy) < 0.02]
+        sx = (d[:, 0].min() + d[:, 0].max()) / 2.0
+        q = _slice(co, tri, 1, sgn * sy)
+        q = q[(np.abs(q[:, 0] - sx) < 0.04) & (q[:, 2] > 0.67 * H) & (q[:, 2] < 0.86 * H)]
+        top = float(q[:, 2].max())
+        if abs(top - BENT_HEAD_BELOW - z) < 1e-5:
+            break
+        z = top - BENT_HEAD_BELOW
+    else:
+        raise SystemExit(f"arm{side}: the shoulder joint did not settle")
+    shoulder = np.array((sx, sgn * sy, z))
+
+    xs, ext = [], []
+    for x in np.arange(elbow[0] + BENT_FORE_FROM, tip[0], 0.01):
+        p = _slice(co, tri, 0, x)
+        p = p[(p[:, 1] * sgn > BENT_ARM_Y) & (p[:, 2] > 0.55 * H)]
+        xs.append(x)
+        ext.append(p[:, 2].max() - p[:, 2].min() if len(p) >= 3 else None)
+    wx = next((xs[i] for i in range(1, len(xs)) if ext[i] is not None and ext[i - 1] is not None
+               and ext[i] > BENT_WRIST_JUMP * ext[i - 1]), None)
+    if wx is None:
+        raise SystemExit(f"arm{side}: no wrist found along the forearm (slice heights {ext})")
+    F = co[(y > BENT_ARM_Y) & (co[:, 0] > elbow[0] + BENT_FORE_FROM) & (co[:, 0] < wx) & (co[:, 2] > 0.55 * H)]
+    cf, f = _pca_axis(F)
+    if f[0] < 0:
+        f = -f
+    wrist = cf + f * ((wx - cf[0]) / f[0])
+    return Vector(shoulder), Vector(elbow), Vector(wrist), Vector(tip), top
+
+
+def _seg_dist(P, a, b):
+    a, b = np.array(tuple(a)), np.array(tuple(b))
+    ab = b - a
+    t = np.clip(((P - a) @ ab) / (ab @ ab), 0.0, 1.0)
+    return np.linalg.norm(P - (a + t[:, None] * ab), axis=1)
 
 
 def _keep_only(ob, keep_idx):
@@ -452,6 +510,34 @@ def cut_figure(src, height, prefix, mat, measured_elbow=False):
     w_arm = axes[0][3]
     log(f"{prefix}: crotch {zc:.3f} arm-root |y| {w_arm:.3f} knee {z_knee:.3f} neck {z_neck:.3f} chin {z_chin:.3f}")
 
+    bent, bent_of = {}, np.full(len(cent), "", dtype=object)
+    if measured_elbow:
+        # GH-1847 shoulder re-cut (see BENT_ELBOW_Y): each arm as its two measured segments, classified by capsule.
+        co_t, tri_t = _tri_array(src)
+        for side in (0, 1):
+            S, E, W, T, top = _bent_arm(co_t, tri_t, H, side)
+            bent[side] = (S, E, W, T, top)
+            sgn = -1.0 if side == 0 else 1.0
+            u, f, h = (E - S).normalized(), (W - E).normalized(), (T - W).normalized()
+            ys = Vector((0.0, sgn, 0.0))
+            m = np.array(tuple((ys - u * ys.dot(u)).normalized()))
+            n = np.array(tuple((f + u).normalized()))
+            inner = ((cent - np.array(tuple(S))) @ m) > -BENT_R_INNER
+            upper = (_seg_dist(cent, S, E) < BENT_R_UPPER) & inner & (cent[:, 2] < S.z + BENT_CAP_UP)
+            dH = _seg_dist(cent, W, T + h * BENT_TIP_PAST)
+            palm = (((cent - np.array(tuple(W))) @ np.array(tuple(f))) > -0.02) & (dH < BENT_R_PALM)
+            fore = (_seg_dist(cent, E, W) < BENT_R_FORE) | (dH < BENT_R_HAND) | palm
+            arm = (upper | fore) & (cent[:, 2] > 0.55 * H) & (cent[:, 1] * sgn > 0.1) & (bent_of == "")
+            past = ((cent - np.array(tuple(E))) @ n) > 0
+            bent_of[arm & ~past] = f"upperarm{side}"
+            bent_of[arm & past] = f"forearm{side}"
+            log(f"{prefix}: arm{side} two segments: shoulder {tuple(round(c, 3) for c in S)} ({S.z / H:.3f} H, "
+                f"under its top {top:.3f} = {top / H:.3f} H), elbow {tuple(round(c, 3) for c in E)}, wrist "
+                f"{tuple(round(c, 3) for c in W)}; upper {(E - S).length:.3f} m ({(E - S).length / H:.3f} H), fore "
+                f"{(W - E).length:.3f} m ({(W - E).length / H:.3f} H) to the wrist, bend "
+                f"{math.degrees(math.acos(max(-1.0, min(1.0, (-u).dot(f))))):.1f} deg; "
+                f"{int((arm & ~past).sum())} + {int((arm & past).sum())} faces")
+
     def arm_side(p):
         for side in (0, 1):
             shoulder, _tip, axis, _w = axes[side]
@@ -471,8 +557,10 @@ def cut_figure(src, height, prefix, mat, measured_elbow=False):
         classes.setdefault((name, role), set()).add(i)
 
     for i, (x, y, z) in enumerate(cent):
-        side = arm_side((x, y, z))
-        if side is not None:
+        side = None if measured_elbow else arm_side((x, y, z))
+        if bent_of[i]:
+            put(i, bent_of[i], "uniform")
+        elif side is not None:
             put(i, f"arm{side}", "uniform")
         elif z > z_chin:
             if x > x_head + 0.02 and FACE_LO_F * H < z < FACE_HI_F * H and abs(y) < FACE_HALF_W:
@@ -497,8 +585,9 @@ def cut_figure(src, height, prefix, mat, measured_elbow=False):
     parts = {}
     for (name, role), faces in classes.items():
         parts[name] = _piece(src, f"{prefix}_{name}", role, faces)
+    arms_need = ("upperarm0", "upperarm1", "forearm0", "forearm1") if measured_elbow else ("arm0", "arm1")
     for need in ("face", "cranium", "neck", "torso", "hips", "thigh0", "thigh1", "calf0", "calf1",
-                 "boot0", "boot1", "arm0", "arm1"):
+                 "boot0", "boot1") + arms_need:
         if need not in parts:
             raise SystemExit(f"{prefix}: the cut produced no {need!r} part")
 
@@ -511,18 +600,18 @@ def cut_figure(src, height, prefix, mat, measured_elbow=False):
 
     k = H / kit.FIGURE_H
     for side in (0, 1):
-        arm = parts.pop(f"arm{side}")
-        shoulder, tip, axis, _w = axes[side]
-        length = (tip - shoulder).length
         sgn = -1.0 if side == 0 else 1.0
         target = Vector((0.0, sgn * math.sin(math.radians(ARM_HANG_DEG)), -math.cos(math.radians(ARM_HANG_DEG))))
-        acent = _face_centroids(arm)
-        along = (acent - np.array(shoulder)) @ np.array(axis)
         front_h = None
         if not measured_elbow:
             # The cut every other caller keeps (zikit's `_figure`, the officers' `cut_figure`, a team not in
             # MEASURED_ELBOW_TEAMS): ELBOW_FRAC along the shoulder->tip axis, both pieces hung by ONE rotation of that
             # axis, so the A-pose's bend stays in the rest arm.
+            arm = parts.pop(f"arm{side}")
+            shoulder, tip, axis, _w = axes[side]
+            length = (tip - shoulder).length
+            acent = _face_centroids(arm)
+            along = (acent - np.array(shoulder)) @ np.array(axis)
             elbow = shoulder + axis * (length * ELBOW_FRAC)
             wrist = shoulder + axis * (length * WRIST_FRAC)
             upper_faces = {i for i, t in enumerate(along) if t < length * ELBOW_FRAC}
@@ -535,21 +624,14 @@ def cut_figure(src, height, prefix, mat, measured_elbow=False):
             _transform(upper, hang)
             _transform(fore, hang)
             elbow_h, wrist_h = hang @ elbow, hang @ wrist
+            pose_note = f"A-pose {math.degrees(math.acos(abs(axis.z))):.1f} deg from vertical"
         else:
-            # GH-1847 (MEASURED_ELBOW_TEAMS): cut at the arm's OWN elbow and straighten it there. One rigid rotation
-            # hung both pieces, so the A-pose's 21-25 degree bend stayed inside them, the rest arm was bent in whatever
-            # direction the A-pose had it, and rig.py's clips (written for a straight rest arm) bent it further from
-            # there: the spotter's "backward elbow". Here the forearm piece is turned about the elbow onto the upper
-            # arm's line (a hinge turn, the normal of the bend plane: no twist between the two pieces), then one hang
-            # takes both to ARM_HANG_DEG.
-            elbow, frac, bend, spread, measured = _arm_elbow(co, H, side, shoulder, tip, axis)
-            wrist = tip - (tip - elbow).normalized() * (length * (1.0 - WRIST_FRAC))
-            cut_at = (elbow - shoulder).dot(axis)
-            upper_faces = {i for i, t in enumerate(along) if t < cut_at}
-            fore_faces = set(range(len(acent))) - upper_faces
-            upper = _piece(arm, f"{prefix}_upperarm{side}", "uniform", upper_faces)
-            fore = _piece(arm, f"{prefix}_forearm{side}", "uniform", fore_faces)
-            bpy.data.objects.remove(arm, do_unlink=True)
+            # GH-1847 (MEASURED_ELBOW_TEAMS): the two measured segments (`_bent_arm`, cut above), straightened at the
+            # elbow: the forearm piece is turned about the elbow onto the upper arm's line (a hinge turn, the normal of
+            # the bend plane: no twist between the two pieces), then one hang about the shoulder joint takes both to
+            # ARM_HANG_DEG. rig.py's clips are written for a straight rest arm.
+            shoulder, elbow, wrist, _tip, _top = bent[side]
+            upper, fore = parts[f"upperarm{side}"], parts[f"forearm{side}"]
             upper_dir = (elbow - shoulder).normalized()
             q_unbend = (wrist - elbow).normalized().rotation_difference(upper_dir)
             unbend = Matrix.Translation(elbow) @ q_unbend.to_matrix().to_4x4() @ Matrix.Translation(-elbow)
@@ -558,26 +640,32 @@ def cut_figure(src, height, prefix, mat, measured_elbow=False):
             _transform(upper, hang)
             _transform(fore, hang @ unbend)
             elbow_h, wrist_h = hang @ elbow, hang @ (unbend @ wrist)
-            # The elbow's hinge, from this arm's own A-pose bend: an elbow flexes toward the biceps, so the side the
-            # forearm was bent to IS the upper arm's front. Carried by the hang (and by the re-seat,
+            # The elbow's hinge, from this arm's own bend in the source: an elbow flexes toward the biceps, so the side
+            # the forearm was bent to IS the upper arm's front. Carried by the hang (and by the re-seat,
             # `_two_bone_hinged`), it is written into the file (`rl_elbow_hinge`) for the hold's IK and the gate to
             # read, never re-derived.
             fore_dir = (wrist - elbow).normalized()
             perp = fore_dir - upper_dir * fore_dir.dot(upper_dir)
-            if measured and perp.length > math.sin(math.radians(HINGE_MIN_BEND_DEG)):
-                front0, front_src = perp.normalized(), "the A-pose bend"
+            if perp.length > math.sin(math.radians(HINGE_MIN_BEND_DEG)):
+                front0, front_src = perp.normalized(), "the source's bend"
             else:
                 front0 = (Vector((1.0, 0.0, 0.0)) - upper_dir * upper_dir.x).normalized()
                 front_src = "+X (no measured bend)"
             front_h = q @ front0
-            log(f"{prefix}: arm{side} elbow {'measured' if measured else 'FALLBACK'} at {frac:.2f} L "
-                f"({tuple(round(c, 3) for c in elbow)}), upper {(elbow - shoulder).length:.3f} m, fore "
-                f"{(wrist - elbow).length:.3f} m to the wrist; {bend:.1f} deg A-pose bend straightened (spread "
-                f"{spread * 1000:.0f} mm over {len(ELBOW_STARTS)} starts)")
             log(f"{prefix}: arm{side} hinge front from {front_src}: {tuple(round(c, 3) for c in front_h)} once hung")
+            pose_note = f"upper arm {math.degrees(math.acos(abs(upper_dir.z))):.1f} deg from vertical in the source"
         parts[f"upperarm{side}"] = upper
         parts[f"forearm{side}"] = fore
-        deltoid = kit.blob(f"{prefix}_deltoid{side}", tuple(shoulder), BLOB_R["deltoid"] * k, squash=(1.0, 1.0, 0.9))
+        r_delt, squash_z = BLOB_R["deltoid"] * k, 0.9
+        if measured_elbow:
+            # GH-1847 shoulder re-cut: at the humeral head the blob fills the joint's own section (BENT_R_ARM, plus
+            # DELTOID_PAD), not the old wedge between the armpit ring and the torso, and it rises only DELTOID_RISE over
+            # the joint: the shoulder's top is the upper arm's own cap now, which turns with the arm. At BLOB_R it stood
+            # 2.5 cm proud of that top (lifting seat B's Spike 1.4 cm); at its section with the top 5 mm under the
+            # cap's, it stood proud of the AIMING arm's cap, which turns 3 cm back, and still lifted the Spike 0.9 cm.
+            r_delt = BENT_R_ARM + DELTOID_PAD
+            squash_z = DELTOID_RISE / r_delt
+        deltoid = kit.blob(f"{prefix}_deltoid{side}", tuple(shoulder), r_delt, squash=(1.0, 1.0, squash_z))
         elbow_b = kit.blob(f"{prefix}_elbow{side}", tuple(elbow_h), BLOB_R["elbow"] * k)
         _pin_uv(deltoid, parts["torso"], mat)
         _pin_uv(elbow_b, upper, mat)
@@ -586,7 +674,7 @@ def cut_figure(src, height, prefix, mat, measured_elbow=False):
         joints["arm"][side] = {"shoulder": tuple(shoulder), "elbow": tuple(elbow_h), "wrist": tuple(wrist_h)}
         if front_h is not None:
             joints["arm"][side]["front"] = tuple(front_h)
-        log(f"{prefix}: arm{side} A-pose {math.degrees(math.acos(abs(axis.z))):.1f} deg from vertical, "
+        log(f"{prefix}: arm{side} {pose_note}, "
             f"hung to {ARM_HANG_DEG}; shoulder z {shoulder.z:.3f} elbow z {elbow_h.z:.3f} wrist z {wrist_h.z:.3f}")
 
     for side in (0, 1):
@@ -761,14 +849,18 @@ TUBE_GAP = 0.02                # air between the tube and the head
 # GH-1847 seat B (the lead, 29 Nov 2026: "the spike should be placed on the shoulder of the soldier"; approved from the
 # mock sheets the same day): the tube moves SPIKE_OUTBOARD further out than the head clearance needs, onto the
 # shoulder, and comes DOWN until its own underside rests on it. The bore is solved, not placed: on a SPIKE_REST_CELL grid
-# over the upper body (head, neck, torso, deltoids), the lowest bore at which every cell under the Spike's real
+# over the upper body (head, neck, torso, deltoids, and since the shoulder re-cut the tube-side upper arm as it aims), the lowest bore at which every cell under the Spike's real
 # underside clears the body's top there by SPIKE_REST_GAP (`_rest_bore`). On this figure the canister lies on the
-# plate carrier's shoulder 9 cm behind the joint and the bore comes out at chin height; before, the band formula
+# plate carrier's shoulder 9 cm behind the joint and the bore comes out at chin height (since the shoulder re-cut: on
+# the aiming arm's own cap, its deltoid, 5.6 cm behind the joint at the humeral head, the bore 1.548 against seat B's
+# 1.545, the cap being the same surface the carrier's shoulder was before the cut moved it to the arm); before, the band formula
 # (the widest head band plus the rear housing's full depth plus 2 cm of air) floated it 13 cm higher, 19 mm off him.
 SPIKE_OUTBOARD = 0.04
 SPIKE_REST_GAP = 0.005
 SPIKE_REST_CELL = 0.01
-GRIP_FWD = 0.20                # pistol grip, ahead of the shoulder along +x
+REST_ITER = 12
+GRIP_FWD = 0.30                # pistol grip, ahead of the shoulder along +x. GH-1847 shoulder re-cut: 0.20 -> 0.30 with
+                               # the joint 0.100 further back, so the grip stays at seat B's x +0.221 (origin frame)
 TUBE_FWD = 0.20                # tube anchor ahead of the figure's centre, and
                                # a WINDOW, not a free number. Outboard on +y,
                                # the rear venturi meets at_spot's torso and
@@ -785,14 +877,23 @@ SIGHT_STANDOFF = 0.06          # eyepiece face ahead of the face's front. GH-184
                                # tube samples in his face in the kneel once the bore came down to the shoulder; 0.06, 0
 GRIP_SIZE = (0.045, 0.035, 0.10)
 HANDLE_W = (0.045, 0.035)      # support handle section; its length is solved
-HANDLE_REACH_USE = 0.99        # GH-1847 seat B (29 Nov): 0.97 -> 0.99 with the bore lowered (idle arms 152 -> 142). GH-1847: the support handle's foot where the arm reaches at this fraction of its length.
-                               # With the WRIST on the foot, 0.97 locked the right-shoulder seat's support (left) arm
+HANDLE_FOOT_F = 0.8169         # GH-1847 shoulder re-cut (30 Nov): the support handle's foot, fraction of standing H
+                               # (1.454 m: seat B's, as the lead approved it). It WAS solved where the support arm
+                               # reached at HANDLE_REACH_USE 0.99 of its length from the shoulder joint, and that rule
+                               # read the mid-biceps joint (z 1.260, an arm of 0.382 m); on the humeral head (z 1.424,
+                               # 0.518 m) it ran past the sight and the handle shrank to its 0.08 m floor. The handle
+                               # is seat B's geometry, kept; the fist still closes on it (FIST_ITER).
+                               # The retired rule's history: HANDLE_REACH_USE 0.97 -> 0.99 at seat B (29 Nov, idle arms
+                               # 152 -> 142). With the WRIST on the foot, 0.97 locked the right-shoulder seat's support (left) arm
                                # straight (flex 3-4 deg) and 0.90 bent it, but left the fist 5 cm off the handle. With the
                                # FIST on it (FIST_ITER below) the wrist stops short and the elbow bends at any of these;
                                # arms inside idle / fire / move / moveFire (ceilings 148 / 150 / 148 / 148): 0.90 152 / 127
                                # / 133 / 133, 0.93 149 / 128 / 113 / 113, 0.96 138 / 114 / 118 / 118, 0.97 129 / 109 / 118
                                # / 118 (support elbow 73-107 deg), 0.99 122 / 111 / 118 / 118, 1.00 125 / 111 / 112 / 112
-FIST_ITER = 8                  # re-aims of the support wrist until its fist sits on the handle (converges in 3-4)
+FIST_ITER = 60                 # re-aims of the support wrist until its fist sits on the handle
+FIST_STEP = 0.5                # ...each by this share of the miss. GH-1847 shoulder re-cut: at the full miss (FIST_ITER 8,
+                               # converging in 3-4 on the mid-biceps arm) the true arm, its fist 0.42 m past the elbow and
+                               # the handle 0.39 m from the shoulder, flipped between two elbows and stayed 4.5 cm off
 FIRE_POLE = (0.0, 0.5, -1.0)   # firing elbow: down and outboard
 SUPPORT_POLE = (0.4, -0.6, -1.0)  # support elbow: down, outboard, forward
 
@@ -872,12 +973,12 @@ def _tri_samples(ob, n):
     return np.vstack(out)
 
 
-def _rest_bore(parts, names, spike, rear_x, tube_y):
+def _rest_bore(parts, names, spike, rear_x, tube_y, extra=None):
     """GH-1847 seat B: the lowest bore z at which the Spike, its rear face at `rear_x` and its bore at `tube_y`, clears
-    the top of `names` by SPIKE_REST_GAP in every SPIKE_REST_CELL grid cell they share. Returns (bore z, (x, y, body
-    top) of the tightest cell)."""
+    the top of `names` (and the points `extra`) by SPIKE_REST_GAP in every SPIKE_REST_CELL grid cell they share. Returns
+    (bore z, (x, y, body top) of the tightest cell)."""
     c = SPIKE_REST_CELL
-    body = np.vstack([_tri_samples(parts[n], 6) for n in names])
+    body = np.vstack([_tri_samples(parts[n], 6) for n in names] + ([extra] if extra is not None else []))
     tube = spike + np.array((rear_x, tube_y, 0.0))
 
     def cells(P):
@@ -921,8 +1022,27 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
     lifted, rest = 0.0, None
     if _SPIKE_REST is not None:
         # GH-1847 seat B: the Spike's own underside rests on the shoulder (`_rest_bore`).
+        # GH-1847 shoulder re-cut (30 Nov): the shoulder's top is the upper arm's own cap now (the humeral head is its
+        # joint), so the canister rests on the tube-side upper arm AS IT AIMS: a fixed point of the rest and the firing
+        # arm's re-seat onto the grip (which hangs off the bore), from the hung arm. Converges in REST_ITER.
         z0 = axis_z
-        axis_z, rest = _rest_bore(parts, upper_body, _SPIKE_REST, sh1.x - SPIKE_REAR_BEHIND, tube_y)
+        a1 = joints["arm"][tube_side]
+        S1, E1, W1 = (Vector(a1[k]) - Vector((0, 0, drop)) for k in ("shoulder", "elbow", "wrist"))
+        arm_pts = _tri_samples(parts[f"upperarm{tube_side}"], 6)
+        extra, prev = arm_pts, None
+        for it in range(REST_ITER):
+            axis_z, rest = _rest_bore(parts, upper_body, _SPIKE_REST, sh1.x - SPIKE_REAR_BEHIND, tube_y, extra)
+            if prev is not None and abs(axis_z - prev) < 1e-5:
+                break
+            prev = axis_z
+            grip_t = Vector((sh1.x + GRIP_FWD, tube_y, axis_z - TUBE_RADIUS - GRIP_SIZE[2] / 2.0 + 0.01 - 0.02))
+            m_up, _m_fore, _E2, _W2, _short, _front2 = _two_bone_hinged(
+                S1, E1, W1, grip_t, (FIRE_POLE[0], FIRE_POLE[1] * out, FIRE_POLE[2]), a1.get("front"))
+            M = np.array(m_up)
+            extra = arm_pts @ M[:3, :3].T + M[:3, 3]
+        else:
+            raise SystemExit(f"{prefix}: the Spike's rest on the aiming arm did not settle in {REST_ITER}")
+        log(f"{prefix}: the rest on the aiming tube-side arm settled in {it + 1} passes")
         lifted = axis_z - z0
     else:
         # The procedural tube: whatever is under its own footprint must clear it.
@@ -939,17 +1059,13 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
                       sight_in + out * sight_size[1] / 2.0,
                       eye_z))
     grip_c = Vector((sh1.x + GRIP_FWD, tube_y, axis_z - TUBE_RADIUS - GRIP_SIZE[2] / 2.0 + 0.01))
-    # Support handle: under the sight unit's inboard edge, down to where the
-    # support arm's wrist reaches at `HANDLE_REACH_USE` of its length.
-    a0 = joints["arm"][support_side]
-    S0 = Vector(a0["shoulder"]) - Vector((0, 0, drop))
-    reach0 = (Vector(a0["elbow"]) - Vector(a0["shoulder"])).length + (Vector(a0["wrist"]) - Vector(a0["elbow"])).length
+    # Support handle: under the sight unit's inboard edge, down to HANDLE_FOOT_F.
     hx = sight_c.x
     hy = sight_c.y - out * (sight_size[1] / 2.0 - HANDLE_W[1] / 2.0)
     top = sight_c.z - SIGHT_SIZE[2] / 2.0 + 0.01
-    flat2 = (hx - S0.x) ** 2 + (hy - S0.y) ** 2
-    foot = S0.z + math.sqrt(max(0.0, (HANDLE_REACH_USE * reach0) ** 2 - flat2)) + 0.02
-    foot = min(foot, top - 0.08)
+    foot = HANDLE_FOOT_F * H - drop
+    if foot > top - 0.08:
+        raise SystemExit(f"{prefix}: the support handle's foot {foot:.3f} leaves it under 0.08 m (top {top:.3f})")
     handle_size = (HANDLE_W[0], HANDLE_W[1], top - foot)
     handle_c = Vector((hx, hy, (top + foot) / 2.0))
 
@@ -977,7 +1093,7 @@ def _shoulder_launcher(parts, joints, kbones, eye_z_unused, drop, prefix):
                 miss = target - m_fore @ fist0
                 if miss.length < 1e-4:
                     break
-                aim = aim + miss
+                aim = aim + miss * FIST_STEP
                 m_up, m_fore, E2, W2, short, front2 = _two_bone_hinged(S, E, W, aim, pole, a.get("front"))
             short = (target - m_fore @ fist0).length
         if front2 is not None:
@@ -1348,10 +1464,11 @@ def _spike_part(team_id, src, mat, carbine=None):
 # command-launch unit is the procedural `sight` box `_shoulder_launcher` places beside the tube at the eye (on the real
 # Spike the CLU rides the tube's side, its eyepiece at the gunner's eye); the pistol grip and the support handle were
 # already keyed to the shoulder and to that box, so they do not move.
-SPIKE_REAR_BEHIND = 0.60
+SPIKE_REAR_BEHIND = 0.50
 # GH-1847 seat B (the lead, 29 Nov): 0.20 -> 0.60, the Spike slid back so its canister, not the rear housing (which
-# hangs 0.15 m under the bore against the canister's 0.09), lies on the shoulder top; it runs 0.60 m behind the
-# joint and 0.60 ahead of it.
+# hangs 0.15 m under the bore against the canister's 0.09), lies on the shoulder top. GH-1847 shoulder re-cut (30 Nov):
+# 0.60 -> 0.50, because the joint it is measured from moved 0.100 back (x +0.021, the middle of the upper arm, to
+# -0.079, the humeral head): the rear face stays at seat B's x -0.579 (origin frame), 0.50 m behind the joint now.
 # GH-1847 (the lead, 28 Nov): the RIGHT shoulder, as the rest of the roster -- the right hand on the pistol grip, the
 # left across to the CLU's handle. rig.py names the -y side (the figure faces +x, so -y is his anatomical right) "L":
 # side 0, `forearm_L`. Before, the Spike rode +y (side 1, `forearm_R`): his left shoulder, a left-handed launch.

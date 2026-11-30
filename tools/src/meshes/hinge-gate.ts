@@ -84,3 +84,35 @@ export function readHinges(doc: Document): HingeReading[] {
   }
   return out;
 }
+
+export interface ElbowAngle {
+  readonly upper: string;
+  readonly clip: string;
+  /** The elbow's INNER angle between the upper arm and the forearm bones, deg: 180 is a straight arm. */
+  readonly minDeg: number;
+  readonly maxDeg: number;
+}
+
+/** GH-1847 shoulder re-cut: each named arm's inner elbow angle over `clip`, `SAMPLES` + 1 instants (the bones' own +Y
+ *  axes, shoulder to elbow and elbow to wrist, as `readHinges` reads the flex). */
+export function readElbowAngle(doc: Document, upperName: string, clip: string): ElbowAngle {
+  const root = doc.getRoot();
+  const nodes = root.listNodes();
+  const up = nodes.find((x) => x.getName() === upperName);
+  const fore = nodes.find((x) => x.getName() === upperName.replace('_upperarm_', '_forearm_'));
+  const anim = root.listAnimations().find((a) => a.getName() === clip);
+  if (!up || !fore || !anim) throw new Error(`elbow angle: ${upperName}, its forearm or clip ${clip} is not in the file`);
+  const samplers = samplersOf(anim);
+  const times = anim.listSamplers().flatMap((s) => Array.from(s.getInput()?.getArray() ?? []));
+  const t0 = Math.min(...times), t1 = Math.max(...times);
+  let lo = Infinity, hi = -Infinity;
+  for (let k = 0; k <= SAMPLES; k++) {
+    const t = t0 + ((t1 - t0) * k) / SAMPLES;
+    const u = qrot(worldRot(up, samplers, t), [0, 1, 0]);
+    const f = qrot(worldRot(fore, samplers, t), [0, 1, 0]);
+    const inner = 180 - angle(u, f);
+    lo = Math.min(lo, inner);
+    hi = Math.max(hi, inner);
+  }
+  return { upper: upperName, clip, minDeg: lo, maxDeg: hi };
+}

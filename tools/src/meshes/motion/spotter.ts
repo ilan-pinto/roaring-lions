@@ -11,9 +11,14 @@
  *
  *  - **The glasses.** Raised, they ride his HEAD: the eyepieces `SPOT_EYEPIECE_AHEAD` ahead of his face's front at
  *    `eyeY`, the barrels along the head's forward, solved once at rest and carried by the head's turn. Each fist closes
- *    on one barrel, `SPOT_FIST_OFF` off its axis, where its own arm reaches: of the stations `SPOT_FIST_ALONG` x
- *    `SPOT_FIST_ROUND` (under the barrel round to its outer side), the one nearest that shoulder over the clip (this
- *    remesh's arms reach 0.47 / 0.49 m to the fist, and the raised glasses are 0.49-0.50 m from either shoulder).
+ *    on one barrel, `SPOT_FIST_OFF` off its axis: of the stations `SPOT_FIST_ALONG` (the front half, toward the
+ *    objectives) x `SPOT_FIST_ROUND` (under the barrel round to its outer side), the one FARTHEST from that shoulder
+ *    over the clip that the arm still reaches at `SPOT_REACH_USE` of its length. The elbow's angle is the cosine law's
+ *    (upper arm 0.27 m, elbow to fist 0.42, shoulder to the fist on the glasses at his eyes), and the glasses are 0.13 m
+ *    long, so where on them the fist closes moves it only a little; the farthest reachable station is the most open of
+ *    these (GH-1847 shoulder re-cut, 30 Nov, the elbows' inner angle in fire / moveFire / kneel: the front ends' outer
+ *    sides, the pick, 45-53 deg; the eyepiece ends' 47-53; straight under the barrels 40-47; a man's elbows with
+ *    binoculars at his eyes are about 55-65).
  *    The arm is solved for the fist's own centroid (the forearm's outer tenth, as the hand gates read it), not for a
  *    point short of it. Through kneelIn / kneelOut the glasses travel between the chest and the eyes on the gunner's own
  *    aim timing (`transitionAim`, GH-1877's formula-hands path), and each fist travels with them from where it was.
@@ -52,9 +57,12 @@ export interface SpotterSpec {
 export const SPOT_EYEPIECE_AHEAD = 0;
 /** The fist's centroid this far off its barrel's axis (the barrel's radius is 0.034). */
 export const SPOT_FIST_OFF = 0.04;
-/** Where along its barrel a fist may close (fractions of the glasses' half-length, + toward the eyepieces), and round
- *  it, degrees from straight under it toward its outer side. */
-export const SPOT_FIST_ALONG = [-0.8, -0.4, 0, 0.4, 0.8] as const;
+/** Where along its barrel a fist may close (fractions of the glasses' half-length, + toward the eyepieces: the front
+ *  half only, see above), and round it, degrees from straight under it toward its outer side. */
+export const SPOT_FIST_ALONG = [-0.8, -0.4, 0] as const;
+/** A station is reachable when, in every raised frame, it is no farther from the shoulder than this share of the
+ *  arm's own length (shoulder to elbow plus elbow to fist, at rest). */
+export const SPOT_REACH_USE = 0.97;
 export const SPOT_FIST_ROUND = [0, 30, 60, 90] as const;
 export const SPOT_RAISE_BOW = 0.08;
 export const STRAP_FOLD = 0.3;
@@ -99,6 +107,11 @@ export function applySpotter(doc: Document, id: string, spec: SpotterSpec): stri
   const arm = (side: 'L' | 'R') => ({ up: N(`upperarm_${side}`), fo: N(`forearm_${side}`) });
   const arms = { right: arm(spec.right), left: arm(left) };
   const fist = { right: fistRest(rig, verts, arms.right.fo), left: fistRest(rig, verts, arms.left.fo) };
+  const reachOf = (who: 'right' | 'left'): number => {
+    const S = rig.restWorld.get(arms[who].up)!.t, E = rig.restWorld.get(arms[who].fo)!.t;
+    return len(sub(E, S)) + len(sub(fist[who], E));
+  };
+  const reach = { right: reachOf('right'), left: reachOf('left') };
 
   // --- the glasses at rest: centre, barrel axis (toward the eyepieces, up), half-length, the two barrels' centres
   const glass = verts.filter((v) => v.joint === binos).map((v) => v.p);
@@ -126,10 +139,16 @@ export function applySpotter(doc: Document, id: string, spec: SpotterSpec): stri
   // the barrels in the glasses' own frame
   const barrelLocal = { right: apply(invert(binosRest), barrelRest.right), left: apply(invert(binosRest), barrelRest.left) };
   const axGlass = qrot(qconj(binosRest.r), ax);
+  // Each fist closes on the barrel on ITS side as the glasses are RAISED (glTF +Z, his right). Keyed by the barrels'
+  // sides as they hang on his chest, the raise's turn swapped them and the forearms crossed under his chin, each fist
+  // on the far barrel (GH-1847 shoulder re-cut, 30 Nov; the shipped 29 Nov file did it too: right fist at the left
+  // barrel's outer edge, read in Blender).
+  const zRaised = (k: 'right' | 'left'): number => apply(raisedRest, barrelLocal[k])[2];
+  const own: Record<'right' | 'left', 'right' | 'left'> = zRaised('right') >= zRaised('left') ? { right: 'right', left: 'left' } : { right: 'left', left: 'right' };
   /** A fist's target on its barrel, glasses at world `g`: station [along, round]. */
   const fistOn = (g: Xf, who: 'right' | 'left', st: readonly [number, number]): V3 => {
     const axisW = qrot(g.r, axGlass);
-    const c = apply(g, barrelLocal[who]);
+    const c = apply(g, barrelLocal[own[who]]);
     const outW0 = sub(c, g.t);
     const outW = norm(sub(outW0, scale(axisW, dot(outW0, axisW))));
     const downW = norm(sub([0, -1, 0], scale(axisW, -axisW[1])));
@@ -168,7 +187,7 @@ export function applySpotter(doc: Document, id: string, spec: SpotterSpec): stri
   lines.push(
     `spotter ${p}: glasses ${glass.length} verts, half-length ${ext.toFixed(3)} m, raised eyepieces at ` +
       `(${eye.map((x) => x.toFixed(3)).join(', ')}); carbine ${carb.length} verts, butt at (${butt.map((x) => x.toFixed(3)).join(', ')}); ` +
-      `leg capsules r ${caps.map((c) => c.r.toFixed(3)).join('/')}`
+      `leg capsules r ${caps.map((c) => c.r.toFixed(3)).join('/')}; right fist on the ${own.right === 'right' ? 'barrel that hangs on his right' : 'barrel that hangs on his left (the raise turns them)'}; arms reach ${reach.right.toFixed(3)} / ${reach.left.toFixed(3)} m to the fist`
   );
 
   for (const anim of doc.getRoot().listAnimations()) {
@@ -241,8 +260,8 @@ export function applySpotter(doc: Document, id: string, spec: SpotterSpec): stri
     }
     if (!Number.isFinite(bestWorst)) throw new Error(`${id}: ${name}: no swing up to ${SLING_MAX_DEG} deg clears the carbine off his legs and the ground`);
 
-    // each fist's station on its barrel: the one nearest its shoulder, summed over the clip's raised frames (the glasses
-    // as they will be drawn: the chest-to-eyes blend of each frame)
+    // each fist's station on its barrel: the one farthest from its shoulder, summed over the clip's raised frames (the
+    // glasses as they will be drawn: the chest-to-eyes blend of each frame), that the arm reaches in every one of them
     const glassAt = (pose: Pose, t: number): Xf => {
       const w = raiseOf(t);
       const chestW = compose(rig.worldOf(spine, pose), rig.rest.get(binos)!);
@@ -251,15 +270,18 @@ export function applySpotter(doc: Document, id: string, spec: SpotterSpec): stri
     };
     const station = new Map<'right' | 'left', readonly [number, number]>();
     for (const who of ['right', 'left'] as const) {
-      let best: readonly [number, number] = [0, 0], bestD = Infinity;
+      let best: readonly [number, number] | undefined, bestD = -Infinity;
       for (const a of SPOT_FIST_ALONG) for (const r of SPOT_FIST_ROUND) {
-        let d = 0;
+        let d = 0, far = 0;
         for (const [i, t] of times.entries()) {
           if (raiseOf(t) <= 0) continue;
-          d += len(sub(fistOn(glassAt(poses[i], t), who, [a, r]), rig.worldOf(arms[who].up, poses[i]).t));
+          const di = len(sub(fistOn(glassAt(poses[i], t), who, [a, r]), rig.worldOf(arms[who].up, poses[i]).t));
+          d += di;
+          far = Math.max(far, di);
         }
-        if (d < bestD - 1e-9) { bestD = d; best = [a, r]; }
+        if (far <= SPOT_REACH_USE * reach[who] && d > bestD + 1e-9) { bestD = d; best = [a, r]; }
       }
+      if (!best) throw new Error(`${id}: ${name}: no station on the glasses' front half within ${SPOT_REACH_USE} of the ${who} arm's ${reach[who].toFixed(3)} m`);
       station.set(who, best);
     }
     const out = new Map<string, number[]>();

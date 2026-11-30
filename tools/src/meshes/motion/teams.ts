@@ -177,7 +177,7 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     // Rifle Squad's is, none.
     pinnedFold: { neck: 0 },
     // GH-1847 (the lead, 29 Nov): the spotter's slung carbine and his binoculars (`motion/spotter.ts`).
-    spotter: { prefix: 'at_spot', raised: ['fire', 'moveFire', 'kneel'], grip: ['idle', 'move'], right: 'L', eyeY: 1.664 },
+    spotter: { prefix: 'at_spot', raised: ['fire', 'moveFire', 'kneel'], grip: ['idle', 'move', 'pinned'], right: 'L', eyeY: 1.664 },
   },
   // GH-707 P2: the Nemala Medic Team. Two bodies of one figure, each with a kit
   // carbine (low ready, aimed, and SLUNG in `carry`/`treat`: `rescue.ts`); drawn

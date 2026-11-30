@@ -34,8 +34,10 @@ const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 const GUNNERS: readonly (readonly [string, string, Readonly<Record<string, number>>])[] = [
   // `moveFire` (2026-10-05) takes its `move` ceiling: the same walking torso,
   // with `fire`'s arms held against its lean. Read on the new bytes: at_team
-  // 148, rpg 229, manpad 200.
-  ['at_team.glb', 'at_fire', { idle: 148, fire: 150, move: 148, moveFire: 148 }],
+  // 148, rpg 229, manpad 200. GH-1847 shoulder re-cut (30 Nov): at_team's arms cut at the humeral head and the support
+  // elbow forward under the CLU's handle (hold.ts `SPIKE_SUPPORT_POLE`) read idle / fire / move / moveFire 39 / 39 /
+  // 34 / 39 (seat B's file: 138 / 121 / 131 / 121); the ceilings come DOWN to 40, a ratchet.
+  ['at_team.glb', 'at_fire', { idle: 40, fire: 40, move: 40, moveFire: 40 }],
   ['rpg_team.glb', 'rpg_fire', { idle: 223, fire: 223, move: 281, moveFire: 281 }],
   ['manpad_team.glb', 'mpd_fire', { idle: 196, fire: 196, move: 207, moveFire: 207 }],
   // The kneeling gunner and his tube are scaled out of `move` (D6 walker).
