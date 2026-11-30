@@ -20,7 +20,7 @@ Conventions used throughout:
 1. [Scaling laws](#1-scaling-laws)
 2. [The shock wave](#2-the-shock-wave)
 3. [The fireball](#3-the-fireball)
-4. [Fragments and debris](#4-fragments-and-debris) (4.6: the first two seconds, jets and rays)
+4. [Fragments and debris](#4-fragments-and-debris) (4.6: the first two seconds, jets and rays; 4.7: the curtain landing and the base surge)
 5. [Craters](#5-craters) (5.5: shape against angle and fuze)
 6. [Dust and smoke](#6-dust-and-smoke)
 7. [Building response](#7-building-response)
@@ -498,6 +498,51 @@ from the centre, landing as rays; a low thick skirt within two crater radii; a d
 then let the fine dust relax into the softer drifting cloud of §6. Count, length and height scale with
 `W^(1/3)` like everything else; jet count is the one free choice [estimate].
 
+### 4.7 The second phase: the curtain landing, the base surge, a second wave (GH-1918)
+
+What follows the jets, about 0.1-3 s after a ground burst, and how a dust ring along the ground arises.
+
+- **The curtain lands from the inside out.** In 0.45 kg buried-charge tests (crater about 2 m across)
+  coarse ejecta landed over about 3 s, starting at the jet's base and moving outward; then a dilute dust
+  cloud "hovered over the site" and left no deposit [S51 §3.1.1, §4.1]. Where poorly sorted fingers
+  landed, small fine-grained density currents spread SIDEWAYS from each finger's axis: local to each ray,
+  not a full ring [S51].
+- **A full base-surge ring needs the column to fall back.** In buried-charge experiments a radial,
+  fine-grained current runs outward only when the jet collapses back into the crater (deeper scaled
+  depths, or a charge fired through an existing crater) [S60 §2, Fig. 1; S61]. In nuclear shallow bursts
+  the surge comes from the falling "tailback" of the column dragging air and dust outward along the
+  ground; dry sandy ground particularly favours it, and "throwout crater formation is apparently always
+  accompanied by a base surge" [S62 §2.96-2.97]. Underwater surges (BAKER, WAHOO) are water-driven and
+  much larger [S62 §2.73, §2.84]: do not use them for HE in soil.
+- **Measured HE surges (buried, large):**
+  - Pre-Schooner II, 94.6 t TNT at 21.7 m in rhyolite, crater radius 29 m: crosswind surge radius 294 m
+    corrected to a neutral atmosphere (640 m as observed); an unstable, hot atmosphere can make it "as
+    much as a factor of two larger"; the representative height 128 m (the report also gives 323 m: it
+    contradicts itself) [S63 §7.3.1, §7.4.1, Table 3.2]. That is about **10 crater radii** neutral, 22 as
+    observed [derived].
+  - Dugout, five 20 t charges in a row: surge radius about 320 m reached in about 43 s (an average front
+    of 7.4 m/s [derived]); it rose to 350 m over about 8 min, buoyantly [S64 ch. 6, pp. 105-110].
+  - Sedan (nuclear): the surge dust reached about twice the range of the ballistic debris [S65 §3.6].
+- **Scaling.** At a constant scaled depth the surge's radius goes as `W^0.3` and its height as `W^0.2`,
+  corrected for the lapse rate [S63 §7.4.1; S64 p. 105]: close to the cube-root rule.
+- **A second, lower ejecta wave is NOT sourced for HE.** The buried charges leave a "subtle second rim"
+  as a deposit, untimed [S51 §3.1.1, §3.2.1]; buried HE has a late-venting gas sphere [S65 §4.2]; impact
+  tests disagree on whether late ejection angles rise toward 60 deg or fall toward 30 deg [via search,
+  uncertain].
+- **Not found:** a measured surge for a contact or surface HE burst; early HE surge front speeds; the
+  Teapot ESS and Jangle reports themselves.
+
+**For VFX** [estimate; extrapolated over about four orders of magnitude]:
+- A surface-detonating shell should show dust puffs where its rays land and a lingering, hovering cloud.
+  A strong rolling ring is physically a BURIED-charge effect; GH-1918 draws a faint one anyway (the lead's
+  "secondary wave bursting", 30 Nov), at 1.1 W^(1/3) tiles = 3.3 W^(1/3) m, which is about 0.8x the
+  ~10-crater-radius neutral surge (10 x 0.4 W^(1/3) m = 4 W^(1/3) m) [derived]: realistic in reach,
+  stylised in kind.
+- The second, lower wave of jets in GH-1918 is a stated stylisation with no HE source.
+- A surge front takes seconds, not milliseconds: about 10 s to full extent at 10 kg if it follows Dugout's
+  gravity-current timing (`t ∝ sqrt(R)`) [derived], so a game surge compressed to 2-5 s is about 0.3x real
+  time.
+
 ---
 
 ## 5. Craters
@@ -916,6 +961,19 @@ So the dense, view-blocking part of a collapse cloud lasts **seconds to a minute
 - [S57] Holsapple, K. A. IMPACTS! arXiv:2203.07476 (read: §3.2 μ table; eq. 13 mass faster than v).
 - [S58] Schäfer et al., EGU2011-9377 (MEMIN): water in sandstone and early ejecta speed (read).
 - [S59] Wikipedia, "Oxygen balance" (TNT −74%) (via search).
+- [S60] Graettinger, A. H. et al. (2015). Facies distribution of ejecta in analog tephra rings from experiments
+  with single and multiple subsurface explosions. https://inrs.ca/wp-content/uploads/2020/09/Graettinger-et-al-facies-distribution-2015-web.pdf
+  (read: §2, Fig. 1; the collapse-driven radial current).
+- [S61] Valentine, G. A. et al., EGU2015-1896. https://meetingorganizer.copernicus.org/EGU2015/EGU2015-1896.pdf (read).
+- [S62] Glasstone, S. & Dolan, P. J. (1977), ch. II (§2.73, §2.84 underwater surges; §2.91, §2.93 the
+  sequence; §2.96-2.97 base surge from shallow bursts). https://www.atomicarchive.com/resources/documents/effects/glasstone-dolan/chapter2.html
+- [S63] Project Pre-Schooner II, PNE-507 (§7.3.1, §7.4.1, Table 3.2, Fig. 7.14; read by OCR).
+  https://www.osti.gov/servlets/purl/4465366
+- [S64] Project Dugout, PNE-600F, ch. 6, pp. 105-110 (read by OCR; Fig. 6.5's plotted values unreadable).
+  https://digital.library.unt.edu/ark:/67531/metadc714930/m2/1/high_res_d/metadc714930.pdf
+- [S65] Project Sedan, PNE-217P (§3.6 p. 27; §4.2 p. 30; read by OCR). https://www.osti.gov/servlets/purl/4715158
+- [S66] Moore, J. G. (1967). Base surge in recent volcanic eruptions (via search).
+  https://www.usgs.gov/publications/base-surge-recent-volcanic-eruptions
 - Not opened (403 or not reachable this session, cited for orientation only): UFC 3-340-02
   https://www.wbdg.org/dod/ufc/ufc-3-340-02 ; Karlos & Solomos, JRC EUR 26456 (2013)
   https://publications.jrc.ec.europa.eu/repository/handle/JRC87200 ; Kinney & Graham, *Explosive Shocks in
