@@ -73,7 +73,7 @@ import { symlinkProblems } from './ci/release-notes-md.mjs';
 import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
-import { garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
+import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import {
@@ -1073,6 +1073,8 @@ const garrisonableSymbols = new Set(
     failures.push(...productionFailures(mi, map, structureCatalogue, enemyUnitsById, rel(file)));
     // B2: a garrison stance on a unit without the ability is silently refused at runtime.
     failures.push(...garrisonStanceFailures(mi, unitsById, rel(file)));
+    // GH-1907: a breach stance is for a ground unit of enemy.garrison only.
+    failures.push(...breachStanceFailures(mi, unitsById, rel(file)));
     // GH-1438 E13 (b): no ground side-0 unit starts within 4.5 tiles of a civilian, a muster marker or a gate
     // centre. This is the AUTHORED spread; the laid-out reading is tools/src/validate_force_to_gate.test.ts.
     failures.push(...authoredForceToGateFailures(mi, map, structureCatalogue?.types, unitsById, rel(file)));
