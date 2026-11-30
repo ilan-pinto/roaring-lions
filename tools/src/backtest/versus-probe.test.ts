@@ -333,10 +333,14 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // Re-read for GH-945 (Wadi Tarfan seats (10,10)/(37,37), every tunnel route at capacity 3): of seeds 0-39 the first
     // where the tables differ is seedOf(0) = 1000: side 1 by annihilation at 3240 under the room's table, at 2920
     // under the single-player one. Was seedOf(1) = 8919 (side 0 at 2520 / 2060).
+    // Re-read for GH-1807 (the plain group order's origin is the tile that holds the members' mean position, with an end-symmetric
+    // tie rule, instead of the mean of floored tiles divided with truncation): seedOf(0) is still the first of 40 where the tables
+    // differ, the room's table plays the same game (side 1 by annihilation at 3240), and the single-player table's game moved from
+    // 2920 to 2980 ticks (the same winner). Only this literal moved.
     const seed = seedOf(0);
     expect(seed).toBe(1000);
     expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 3240 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 2920 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 2980 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
