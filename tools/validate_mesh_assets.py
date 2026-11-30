@@ -2484,6 +2484,87 @@ def glove_contrast_failures(reading, name, sleeve_floor=GLOVE_MIN_DE, tone=None)
     return failures
 
 
+#: GH-1905: a texel whose sRGB R + G + B is under this is near-black. The darkest authored swatch on a shipped part, the
+#: launcher's bore black, is (8, 8, 9) = 25; the inf_grenadier weapon that shipped black read 0 on every vertex.
+BLACK_TEXEL_SUM = 6
+#: GH-1905: a textured part with this share of its vertices or more on near-black texels drew as a flat black
+#: cut-out (inf_grenadier's carbine and launchers, 22 Oct to 30 Nov 2026): its bake was lost, not authored dark.
+BLACK_PART_SHARE = 0.90
+
+
+def black_texel_reading(path, js=None, bin_=None):
+    """[(part, vertices, share of them on near-black texels)] for every primitive whose material carries a
+    `baseColorTexture`, sampled at each vertex's own UV in THAT material's image (not `images[0]`), with the
+    validator's UV convention (no v flip, clipped). A textured primitive that cannot be read (no TEXCOORD set, Draco)
+    reads share None, which the check refuses: nothing here may pass by being skipped."""
+    import io
+    import numpy as np
+    from PIL import Image
+    if js is None:
+        js, bin_ = _read_glb_chunks(path)
+    decoded = {}
+
+    def image(i):
+        if i not in decoded:
+            bv = js["bufferViews"][js["images"][i]["bufferView"]]
+            raw = bin_[bv.get("byteOffset", 0):bv.get("byteOffset", 0) + bv["byteLength"]]
+            decoded[i] = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB")).astype(np.int32)
+        return decoded[i]
+    out = []
+    mats = js.get("materials") or []
+    for mesh in js.get("meshes") or []:
+        for k, prim in enumerate(mesh.get("primitives") or []):
+            if "material" not in prim:
+                continue
+            tex = (mats[prim["material"]].get("pbrMetallicRoughness") or {}).get("baseColorTexture")
+            if tex is None:
+                continue
+            name = f"{mesh.get('name') or '?'}[{k}]"
+            attr = f"TEXCOORD_{tex.get('texCoord', 0)}"
+            if attr not in prim["attributes"] or "KHR_draco_mesh_compression" in (prim.get("extensions") or {}):
+                out.append((name, 0, None))
+                continue
+            img = image(js["textures"][tex["index"]]["source"])
+            h, w = img.shape[0], img.shape[1]
+            uv = _glb_accessor(js, bin_, prim["attributes"][attr]).astype(float)
+            px = np.clip((uv[:, 0] * w).astype(int), 0, w - 1)
+            py = np.clip((uv[:, 1] * h).astype(int), 0, h - 1)
+            black = img[py, px].sum(1) < BLACK_TEXEL_SUM
+            out.append((name, len(uv), float(black.mean()) if len(uv) else None))
+    return out
+
+
+def check_black_texels(roots):
+    """GH-1905: refuse a textured part whose vertices sit on near-black texels (>= BLACK_PART_SHARE of them on
+    R + G + B < BLACK_TEXEL_SUM), every GLB under `roots`, recursively. Returns (failures, lines); a run that reads
+    no textured part at all is itself a failure."""
+    failures, files, parts, worst = [], 0, 0, (0.0, None)
+    for root in roots:
+        for path in sorted(glob.glob(os.path.join(root, "**", "*.glb"), recursive=True)):
+            reading = black_texel_reading(path)
+            if not reading:
+                continue
+            files += 1
+            name = os.path.relpath(path, REPO)
+            for part, n, share in reading:
+                parts += 1
+                if share is None:
+                    failures.append(f"{name}: textured part {part} could not be read for black texels (no UV set "
+                                    f"or Draco): GH-1905's check reads the source GLBs")
+                    continue
+                if share > worst[0]:
+                    worst = (share, f"{name} {part}")
+                if share >= BLACK_PART_SHARE:
+                    failures.append(f"{name}: part {part} has {share:.0%} of its {n} vertices on near-black texels "
+                                    f"(R+G+B < {BLACK_TEXEL_SUM}; refused at {BLACK_PART_SHARE:.0%}): its bake was "
+                                    f"lost and it draws as a flat black cut-out (GH-1905)")
+    if parts == 0:
+        failures.append(f"black texels: no textured part read under {', '.join(roots)} -- the check saw nothing")
+    lines = [f"{parts} textured part(s) in {files} GLB(s); worst {worst[0]:.0%} on near-black texels"
+             + (f" ({worst[1]})" if worst[1] else "")]
+    return failures, lines
+
+
 def check_glove_contrast(teams_root):
     """Every rigged team GLB that carries `rl_hands` (the hands pass has been through it) holds the glove's contrast.
     Returns (failures, lines). A team the pass has not reached is not read: it has no glove of its own to read."""
@@ -3432,6 +3513,10 @@ def main():
         print(f"  glove contrast: {len(glove_lines)} team(s) carrying rl_hands, from the GLB bytes --")
         for line in glove_lines:
             print(f"    {line}")
+        black_failures, black_lines = check_black_texels(
+            [os.path.join(REPO, "art", "meshes"), os.path.join(REPO, "art", "parts")])
+        failures.extend(black_failures)
+        print(f"  black texels (GH-1905): {black_lines[0]}")
 
         decor_root = os.path.join(REPO, "art", "meshes", "decor")
         decor_failures, textured_decor = check_decor_meshes(decor_root)
