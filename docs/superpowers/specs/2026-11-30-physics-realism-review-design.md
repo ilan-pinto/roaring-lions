@@ -1,6 +1,6 @@
 # Physics and motion realism review (design)
 
-**Status:** design for the lead's ruling. Nothing here is built yet.
+**Status:** ruled by the lead, 30 Nov 2026: P3 as set below, and the defaults for P1, P2, P4 and P5. Step 1 (§6) is being built.
 **Asked by:** the lead, 30 Nov 2026: "a physics review to confirm that the movement, explosion and unit physics and
 motion are realistic; it should suggest steps to bring them close to reality."
 **Parent:** the code factory design (`2026-11-24-code-factory-design.md`), §9.7 "Technical art: realism and the wow,
@@ -8,7 +8,7 @@ inside readability and the frame budget". Its §0 rulings win over this document
 
 ---
 
-## 0. What the lead rules on (the defaults are in bold)
+## 0. The lead's rulings (30 Nov 2026; the ruled option is in bold)
 
 | # | Question | Options | Default |
 |---|---|---|---|
