@@ -38,8 +38,8 @@ import type * as WEBGPU from 'three/webgpu';
 import { applyTransmittanceBlend } from '../fx-transmittance-blend';
 import { tslOps, type N } from '../fog-pass.node';
 import type { Ops } from '../fog-ops';
-import type { flipbookAliveOps, flipbookCoverOps, flipbookMotionOps, flipbookShadeOps, Tap4 } from './flipbook-fx';
-import type { V3s, vfxBillboardOps } from './vfx-noise';
+import type { flipbookAliveOps, flipbookCoverOps, flipbookMotionOps, flipbookShadeOps, flipbookStreakOps, Tap4 } from './flipbook-fx';
+import type { V3s } from './vfx-noise';
 import type { softParticleFadeOps } from '../soft-depth';
 import { finishFxTwin, type FxTsl, type FxTwinBound, type FxTwinDeps, type HasUniforms, type NX } from './fx.node';
 
@@ -49,7 +49,8 @@ export interface FlipbookMaths {
   readonly aliveOps: typeof flipbookAliveOps;
   readonly coverOps: typeof flipbookCoverOps;
   readonly shadeOps: typeof flipbookShadeOps;
-  readonly billboardOps: typeof vfxBillboardOps;
+  /** GH-1918: the billboard (`aStretch` 0), or a streak along the billow's velocity. */
+  readonly streakOps: typeof flipbookStreakOps;
   /** GH-1227: the soft-particle fade (`soft-depth.ts`), read only when the legacy smoke record carries `uSoftDepth`. */
   readonly softOps: typeof softParticleFadeOps;
 }
@@ -211,7 +212,11 @@ export function createNodeFlipbookMaterial(
   const { right, up } = viewRows(V);
   const c = TSL.positionGeometry;
   // The mock's quad and lift; uQuadScale stays the record's (1) so a capture can still resize the quad without a rebuild.
-  const world = maths.billboardOps(o, { x: p.x, y: p.y, z: p.z }, right, up, { x: c.x, y: c.y }, p.size, uQuadScale, 0.32);
+  const aStretch = TSL.attribute('aStretch', 'float');
+  const world = maths.streakOps(o, {
+    type, age, vel: { x: aVel.x, y: aVel.y, z: aVel.z }, origin: { x: aOrigin.x, y: aOrigin.y, z: aOrigin.z }, stretch: aStretch,
+    centre: { x: p.x, y: p.y, z: p.z }, size: p.size, quad: uQuadScale, right, up, c: { x: c.x, y: c.y }, lift: 0.32,
+  });
   const clip = TSL.cameraProjectionMatrix.mul(V).mul(TSL.vec4(world.x, world.y, world.z, 1));
   const alive = maths.aliveOps(o, t, type, uFirePass);
   const vertex = TSL.select((alive as NX).greaterThan(0.5), clip, TSL.vec4(2, 2, 2, 1));

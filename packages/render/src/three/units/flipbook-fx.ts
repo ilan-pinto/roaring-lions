@@ -148,6 +148,10 @@ const FLIP_TYPE: Readonly<Record<FlipbookLayerSpec['type'], number>> = Object.fr
   spark: FLIP_SPARK,
 });
 
+/** GH-1918: a streak is at most this many billow sizes longer than the billow (`flipbookStreakOps`, the VERT's twin). */
+export const STREAK_MAX = 6;
+const STREAK_MAX_GLSL = STREAK_MAX.toFixed(1);
+
 const VERT = /* glsl */ `
   attribute vec3 aOrigin;
   attribute vec3 aVel;
@@ -156,6 +160,7 @@ const VERT = /* glsl */ `
   attribute float aTint;
   attribute float aWhite;
   attribute float aAlpha;
+  attribute float aStretch;
   uniform float uTime;
   uniform float uFirePass;
   uniform float uQuadScale;
@@ -198,9 +203,32 @@ const VERT = /* glsl */ `
     vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
     vec2 c = position.xy;
+    // GH-1918: a STREAK lays its quad along a vector on screen, 1 + min(length / size, STREAK_MAX) long, its head on the billow and
+    // its tail behind: aStretch > 0 is seconds of travel at its current velocity (a motion streak); aStretch < 0 is that share of
+    // the way back to where it was launched (a trail that holds its shape as it slows). aStretch 0, every other billow, keeps the
+    // billboard below.
+    vec3 ax = right;
+    vec3 ay = up;
+    vec3 tail = vec3(0.0);
+    if (aStretch != 0.0) {
+      vec3 vNow;
+      if (type < 0.5) vNow = aVel * exp(-age * 4.0) + vec3(0.0, 0.45, 0.0);
+      else if (type < 1.5) vNow = aVel * exp(-age * 1.2) + vec3(0.10, 0.22, 0.04);
+      else if (type < 2.5) vNow = aVel + vec3(0.0, -9.8 * age, 0.0);
+      else vNow = aVel + vec3(0.0, -6.4 * age, 0.0);
+      vec3 w = aStretch > 0.0 ? vNow * aStretch : (p - aOrigin) * (-aStretch);
+      vec2 sv = vec2(dot(w, right), dot(w, up));
+      float sp = length(sv);
+      vec2 d = sp > 1e-4 ? sv / sp : vec2(1.0, 0.0);
+      float k = 1.0 + min(sp / max(size, 1e-4), ${STREAK_MAX_GLSL});
+      vec3 along = right * d.x + up * d.y;
+      ax = along * k;
+      ay = up * d.x - right * d.y;
+      tail = along * (-0.5 * (k - 1.0));
+    }
     // The mock's quad and lift; uQuadScale stays a uniform (1) so a
     // capture can still resize the quad without a rebuild.
-    vec3 world = p + (right * c.x + up * c.y) * size * uQuadScale + up * size * 0.32;
+    vec3 world = p + (ax * c.x + ay * c.y + tail) * size * uQuadScale + up * size * 0.32;
     vUv = c * 2.0;
     vT = t;
     vType = type;
@@ -358,7 +386,8 @@ const FRAG = /* glsl */ `
       float late = mix(0.40, 0.62, oil);
       alpha = density * mix(uSmokeAlpha, 0.97, oil) * smoothstep(0.0, 0.06, vT) * (1.0 - smoothstep(late, 1.0, vT));
     } else {
-      col = mix(uDirtDark, uDirt, smoothstep(0.0, 0.6, vT)) * uLight * shade;
+      // GH-1918: a DIRT billow reads its tint as how long it stays dark (a jet's soil); 0, every other dirt, is the shipped ramp.
+      col = mix(uDirtDark, uDirt, smoothstep(0.0, 0.6, vT) * (1.0 - vTint)) * uLight * shade;
       alpha = density * 0.95 * (1.0 - smoothstep(0.45, 1.0, vT));
     }
     gl_FragColor = vec4(col, alpha * vAlpha);
@@ -471,6 +500,68 @@ export function flipbookAliveOps<T>(o: Ops<T>, t: T, type: T, firePass: T): T {
   const isFire = o.selectLt(type, L(0.5), L(1), o.selectLt(L(2.5), type, L(1), L(0)));
   const inPass = o.sub(L(1), o.abs(o.sub(isFire, o.step(L(0.5), firePass))));
   return o.mul(o.mul(o.step(L(0), t), o.step(t, L(1))), inPass);
+}
+
+/** The streak's inputs (GH-1918): the motion model's inputs, the billow's centre and size, the view rows and the quad corner. */
+export interface FlipbookStreakIn<T> {
+  readonly type: T;
+  readonly age: T;
+  readonly vel: V3<T>;
+  /** The launch point (`aOrigin`), for a trail (`stretch` < 0). */
+  readonly origin: V3<T>;
+  readonly stretch: T;
+  readonly centre: V3<T>;
+  readonly size: T;
+  readonly quad: T;
+  readonly right: V3<T>;
+  readonly up: V3<T>;
+  readonly c: V2<T>;
+  readonly lift: number;
+}
+
+/**
+ * GH-1918: the billow's world corner, the legacy VERT's `world`. A billow with `stretch` 0 is the plain billboard (`right * c.x +
+ * up * c.y`, lifted). Any other lays its quad along a screen vector, `1 + min(|vector| / size, STREAK_MAX)` long, with its head on
+ * the billow and its tail behind: `stretch` > 0 seconds of travel at its current velocity (a motion streak), `stretch` < 0 that
+ * share of the way back to its launch point (a trail). Branch-free: every path is computed, and the stretch selects.
+ */
+export function flipbookStreakOps<T>(o: Ops<T>, i: FlipbookStreakIn<T>): V3<T> {
+  const L = (n: number): T => o.lit(n);
+  const { age, vel, right, up, c } = i;
+  // The instantaneous velocity of each motion model (the derivative of `flipbookMotionOps`'s position).
+  const fd = o.exp(o.mul(o.sub(L(0), age), L(4)));
+  const sd = o.exp(o.mul(o.sub(L(0), age), L(1.2)));
+  const pick = (f: T, s: T, d: T, sp: T): T => o.selectLt(i.type, L(0.5), f, o.selectLt(i.type, L(1.5), s, o.selectLt(i.type, L(2.5), d, sp)));
+  const vx = pick(o.mul(vel.x, fd), o.add(o.mul(vel.x, sd), L(0.1)), vel.x, vel.x);
+  const vy = pick(o.add(o.mul(vel.y, fd), L(0.45)), o.add(o.mul(vel.y, sd), L(0.22)), o.sub(vel.y, o.mul(L(9.8), age)), o.sub(vel.y, o.mul(L(6.4), age)));
+  const vz = pick(o.mul(vel.z, fd), o.add(o.mul(vel.z, sd), L(0.04)), vel.z, vel.z);
+  // > 0: seconds of travel at the current velocity; < 0: that share of the way back to the launch point.
+  const motion = o.selectLt(L(0), i.stretch, L(1), L(0));
+  const back = o.mul(o.sub(L(0), i.stretch), o.sub(L(1), motion));
+  const fwd = o.mul(i.stretch, motion);
+  const wx = o.add(o.mul(vx, fwd), o.mul(o.sub(i.centre.x, i.origin.x), back));
+  const wy = o.add(o.mul(vy, fwd), o.mul(o.sub(i.centre.y, i.origin.y), back));
+  const wz = o.add(o.mul(vz, fwd), o.mul(o.sub(i.centre.z, i.origin.z), back));
+  const sx = o.add(o.add(o.mul(wx, right.x), o.mul(wy, right.y)), o.mul(wz, right.z));
+  const sy = o.add(o.add(o.mul(wx, up.x), o.mul(wy, up.y)), o.mul(wz, up.z));
+  const sp = o.sqrt(o.add(o.mul(sx, sx), o.mul(sy, sy)));
+  const moving = o.selectLt(L(1e-4), sp, L(1), L(0));
+  const spSafe = o.max(sp, L(1e-4));
+  // Standing still it falls back to the billboard's own axes (right, up).
+  const dx = o.add(o.mul(o.div(sx, spSafe), moving), o.sub(L(1), moving));
+  const dy = o.mul(o.div(sy, spSafe), moving);
+  const k = o.add(L(1), o.min(o.div(sp, o.max(i.size, L(1e-4))), L(STREAK_MAX)));
+  const streak = o.selectLt(L(0), o.abs(i.stretch), L(1), L(0));
+  const k1 = o.mul(i.size, i.quad);
+  const lift = o.mul(i.size, L(i.lift));
+  const axis = (cen: T, r: T, u: T): T => {
+    const plain = o.add(o.mul(r, c.x), o.mul(u, c.y));
+    const along = o.add(o.mul(r, dx), o.mul(u, dy));
+    const across = o.sub(o.mul(u, dx), o.mul(r, dy));
+    const streaked = o.add(o.add(o.mul(o.mul(along, k), c.x), o.mul(across, c.y)), o.mul(along, o.mul(L(-0.5), o.sub(k, L(1)))));
+    return o.add(o.add(cen, o.mul(o.mix(plain, streaked, streak), k1)), o.mul(u, lift));
+  };
+  return { x: axis(i.centre.x, right.x, up.x), y: axis(i.centre.y, right.y, up.y), z: axis(i.centre.z, right.z, up.z) };
 }
 
 /** `uFireFit` / `uSmokeFit` (zoom, gain, k0, k1) and `uFireNoise` / `uSmokeNoise` (freq, disp, amp), as scalars. */
@@ -654,7 +745,7 @@ export function flipbookShadeOps<T>(o: Ops<T>, i: FlipbookShadeIn<T>): { col: T;
   const smokeAlpha = o.mul(o.mul(o.mul(density, o.mix(i.smokeAlpha, L(0.97), oil)), ss(0, 0.06, t)), o.sub(L(1), o.smoothstep(late, L(1), t)));
 
   // DIRT: the ground's dust tones, lit.
-  const dirtCol = o.mul(o.mul(o.mix(c.dirtDark, c.dirt, ss(0, 0.6, t)), i.light), shade);
+  const dirtCol = o.mul(o.mul(o.mix(c.dirtDark, c.dirt, o.mul(ss(0, 0.6, t), o.sub(L(1), i.tint))), i.light), shade);
   const dirtAlpha = o.mul(o.mul(density, L(0.95)), o.sub(L(1), ss(0.45, 1, t)));
 
   const byType = (f: T, sm: T, d: T): T => o.selectLt(i.type, L(0.5), f, o.selectLt(i.type, L(1.5), sm, d));
@@ -709,6 +800,9 @@ export interface FlipbookSpawn {
   white?: number;
   /** 0..1, a multiplier on the drawn alpha (GH-1197). Absent is 1. */
   alpha?: number;
+  /** GH-1918 (`flipbookStreakOps`): > 0 seconds of travel streaked along its velocity; < 0 that share of the way back to its launch
+   *  point, a trail. Absent is 0, the billboard. */
+  stretch?: number;
 }
 
 /** A `FLIPBOOK_FIT` entry as the shader's two uniform vectors: the atlas fit, and the billow noise. */
@@ -768,6 +862,8 @@ export class FlipbookFx {
   private readonly fireMaterial: THREE.ShaderMaterial;
   /** GH-1197: per-instance alpha multiplier, 1 for every recipe that does not author `alpha`. */
   private readonly alphaMul: THREE.InstancedBufferAttribute;
+  /** GH-1918: seconds of travel a billow is streaked along its own velocity; 0 (every billow but a streak) is the billboard. */
+  private readonly stretch: THREE.InstancedBufferAttribute;
   private head = 0;
   private written = 0;
   private timeMs = 0;
@@ -804,7 +900,8 @@ export class FlipbookFx {
     this.tint = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     this.white = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     this.alphaMul = new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1);
-    for (const a of [this.origin, this.vel, this.params, this.seed, this.tint, this.white, this.alphaMul]) a.setUsage(THREE.DynamicDrawUsage);
+    this.stretch = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
+    for (const a of [this.origin, this.vel, this.params, this.seed, this.tint, this.white, this.alphaMul, this.stretch]) a.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('aOrigin', this.origin);
     geometry.setAttribute('aVel', this.vel);
     geometry.setAttribute('aParams', this.params);
@@ -812,6 +909,7 @@ export class FlipbookFx {
     geometry.setAttribute('aTint', this.tint);
     geometry.setAttribute('aWhite', this.white);
     geometry.setAttribute('aAlpha', this.alphaMul);
+    geometry.setAttribute('aStretch', this.stretch);
     geometry.instanceCount = 0;
     const uniforms = (firePass: number): Record<string, THREE.IUniform> => ({
       uTime: { value: 0 },
@@ -1034,7 +1132,7 @@ export class FlipbookFx {
 
   /** One instance. */
   spawn(o: FlipbookSpawn): void {
-    this.push(o.x, o.y, o.z, o.vx ?? 0, o.vy ?? 0, o.vz ?? 0, o.delayMs ?? 0, o.durationMs, o.scale, o.type, o.tint ?? 0, o.white ?? 0, o.alpha ?? 1);
+    this.push(o.x, o.y, o.z, o.vx ?? 0, o.vy ?? 0, o.vz ?? 0, o.delayMs ?? 0, o.durationMs, o.scale, o.type, o.tint ?? 0, o.white ?? 0, o.alpha ?? 1, o.stretch ?? 0);
   }
 
   private syncVisible(): void {
@@ -1056,7 +1154,7 @@ export class FlipbookFx {
   private push(
     x: number, y: number, z: number,
     vx: number, vy: number, vz: number,
-    delayMs: number, durMs: number, scale: number, type: number, tint = 0, white = 0, alpha = 1
+    delayMs: number, durMs: number, scale: number, type: number, tint = 0, white = 0, alpha = 1, stretch = 0
   ): void {
     const i = this.head;
     this.head = (this.head + 1) % this.capacity;
@@ -1072,8 +1170,9 @@ export class FlipbookFx {
     (this.tint.array as Float32Array)[i] = tint;
     (this.white.array as Float32Array)[i] = white;
     (this.alphaMul.array as Float32Array)[i] = alpha;
+    (this.stretch.array as Float32Array)[i] = stretch;
     // Upload only the touched slot.
-    for (const [attr, size] of [[this.origin, 3], [this.vel, 3], [this.params, 4], [this.seed, 1], [this.tint, 1], [this.white, 1], [this.alphaMul, 1]] as const) {
+    for (const [attr, size] of [[this.origin, 3], [this.vel, 3], [this.params, 4], [this.seed, 1], [this.tint, 1], [this.white, 1], [this.alphaMul, 1], [this.stretch, 1]] as const) {
       attr.addUpdateRange(i * size, size);
       attr.needsUpdate = true;
     }
@@ -1136,7 +1235,8 @@ export class FlipbookFx {
           L.delay_ms[0] + L.delay_ms[1] * k, between(L.duration_ms), scale, type,
           // FIRE reads the tint as one flag: 1 is soot-less (`soot_tail: false`). SMOKE reads it as dust, or oil below 0.
           type === FLIP_FIRE ? (L.soot_tail === false ? 1 : 0) : L.oil ? -L.oil : (L.tint ?? 0), L.white ?? 0,
-          L.alpha ?? 1
+          L.alpha ?? 1,
+          L.stretch_s ?? 0
         );
         n++;
       }

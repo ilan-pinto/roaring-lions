@@ -25,6 +25,7 @@
  */
 import table from '../../../../data/vfx/munitions.json';
 import type { FlipbookLayerSpec } from '../vfx/emitters';
+import { jetsBody, type JetsRow } from './ejecta-jets';
 import { FLIPBOOK_FIT, FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
 
 export type MunitionClassId = 'grenade' | 'mortar' | 'direct_he' | 'heavy_artillery' | 'air_strike' | 'demolition' | 'blade';
@@ -56,6 +57,8 @@ export interface MunitionClassRow {
   dust?: { column_tiles: number; billows?: number; life_ms: [number, number]; alpha?: number };
   skirt?: { billows: number; radius_tiles: [number, number]; life_ms: [number, number]; alpha: number };
   flipbook_cap?: number;
+  /** GH-1918: the first second's radial ejecta jets (`ejecta-jets.ts`); a class without one throws none. */
+  jets?: JetsRow;
   light?: { color: string; intensity: number; radius_per_splash?: number; radius_tiles?: number; decay_ms: number };
   shake: { amplitude_px: number; duration_ms: number; falloff_tiles?: number };
   hit_stop_ms: number;
@@ -356,7 +359,8 @@ export function classBlastRecipe(row: MunitionClassRow, splash: number): Flipboo
       alpha: skirt.alpha / FLIPBOOK_SMOKE_ALPHA,
     });
   }
-  return layers;
+  // GH-1918: a class that throws ejecta jets throws its clods AS the jets, and its body relaxes after them (`jetsBody`).
+  return row.jets ? jetsBody(layers, 1) : layers;
 }
 
 /** Instances a recipe spawns at full detail. */

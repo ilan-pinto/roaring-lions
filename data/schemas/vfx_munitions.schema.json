@@ -127,6 +127,30 @@
             "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
           }
         },
+        "jets": {
+          "description": "GH-1918: the first second of a ground burst as thin radial jets of soil (a star from above), seeded per impact. Presentation only.",
+          "type": "object",
+          "required": ["count", "apex_tiles", "elevation_deg", "puffs", "puff_tiles", "sheath"],
+          "additionalProperties": false,
+          "properties": {
+            "count": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 32 }, "minItems": 2, "maxItems": 2 },
+            "apex_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 20 },
+            "elevation_deg": { "type": "array", "items": { "type": "number", "minimum": 10, "maximum": 85 }, "minItems": 2, "maxItems": 2 },
+            "puffs": { "type": "integer", "minimum": 1, "maximum": 16 },
+            "puff_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
+            "sheath": {
+              "type": "object",
+              "required": ["puffs", "scale_tiles", "life_ms", "alpha"],
+              "additionalProperties": false,
+              "properties": {
+                "puffs": { "type": "integer", "minimum": 0, "maximum": 3 },
+                "scale_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 3 },
+                "life_ms": { "$ref": "#/$defs/ms_range" },
+                "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.45, "description": "Absolute density; held under the smoke screen's (explosion-physics rule 6)." }
+              }
+            }
+          }
+        },
         "flipbook_cap": { "type": "integer", "minimum": 1, "maximum": 256, "description": "At most this many flipbook billows a blast; the dirt gives way first." },
         "light": {
           "type": "object",

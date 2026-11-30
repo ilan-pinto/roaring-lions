@@ -277,8 +277,10 @@ describe('ThreeRenderer flipbook wiring (D5, D6)', () => {
     const { r, p, calls } = wired(true);
     const sprites = spyLayers(p);
     p.spawnShellImpactFx({ kind: 'mortar', tx: 12.5, ty: 12.5 });
-    // Was 22. Dirt 12 -> 16 and smoke 6 -> 9 (the lead, 23 Oct, Q6).
-    expect(spawned(p.flipbook)).toBe(29);
+    // Was 22. Dirt 12 -> 16 and smoke 6 -> 9 (the lead, 23 Oct, Q6): 29. GH-1918 (the mortar class throws ejecta jets): the recipe
+    // keeps its fireball (1), its lobes at least 5, and half its 9 smoke billows (5), drops its 16 dirt -- 11 -- and the crater adds
+    // this impact's jets, 8 of them (seeded by the impact) of 5 dirt billows and 3 sheath billows each: 11 + 64 = 75.
+    expect(spawned(p.flipbook)).toBe(75);
     expect(calls.burst + calls.plume).toBe(0);
     expect(sprites).toEqual(['shard']);
     r.dispose();
