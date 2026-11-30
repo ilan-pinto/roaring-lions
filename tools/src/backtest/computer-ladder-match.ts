@@ -23,6 +23,7 @@ import { FogTracker } from '../../../packages/app/src/net/computer/fog-tracker';
 import { OrderDesk } from '../../../packages/app/src/net/computer/order-desk';
 import { sideView, type SideView } from '../../../packages/app/src/net/computer/view';
 import { passive, rush, REALTIME_EVERY_TICKS } from '../../../packages/app/src/net/computer/policy';
+import { OPEN_COMPUTER_CELLS } from '../../../packages/app/src/net/computer/open-cells';
 
 /** The three player plans the ladder plays each level against (GH-1389). */
 export const PLAN_IDS = ['passive', 'rush', 'sensible'] as const;
@@ -98,6 +99,26 @@ export interface LadderCell extends LadderCellMode { map: string }
 
 const isDefaultMode = (c: Partial<LadderCellMode>): boolean => (c.matchup ?? 'mirror') === 'mirror' && (c.winMode ?? null) === null;
 
+/**
+ * GH-1391 row 7: an ECONOMY cell is the skirmish economy in annihilation -- the human's pairing puts the two seats on different
+ * factions and no win mode is named (`economyRoom`). Its world holds a purse a side and the map's income zones; the mirror and
+ * every win-mode cell hold neither.
+ */
+export function isEconomyCell(c: Partial<LadderCellMode>): boolean {
+  if ((c.winMode ?? null) !== null) return false;
+  const f = factionsOfMatchup(c.matchup ?? 'mirror');
+  return f[0] !== f[1];
+}
+
+/** Every open economy cell: each ground and pairing `OPEN_COMPUTER_CELLS` lists with annihilation among its modes, off the mirror. */
+export function economyCells(): LadderCell[] {
+  const out: LadderCell[] = [];
+  for (const o of OPEN_COMPUTER_CELLS) {
+    if (o.matchup !== 'mirror' && o.winModes.includes(null)) out.push({ map: o.map, matchup: o.matchup, winMode: null });
+  }
+  return out;
+}
+
 export interface MatchRun {
   map: string;
   /** Present only off the default cell (mirror, annihilation), so a default run's record is the one it always was. */
@@ -109,7 +130,13 @@ export interface MatchRun {
   verdict: MatchVerdict;
   by: string;
   ticks: number;
+  /** GH-1391 row 7: present only in an ECONOMY cell, what the armed world really held at tick 0 -- each side's purse and the
+   *  income zones the rules file stands. A default or win-mode run's record is the one it always was. */
+  economy?: EconomyLive;
 }
+
+/** The economy a cell's world stood, read off its runtime before a tick ran. */
+export interface EconomyLive { purse: readonly [number, number]; zones: number }
 
 /** The faction the computer seat plays in a cell: the other side of the human's pairing. */
 export function computerFactionOf(mode: Pick<LadderCellMode, 'matchup'>): ComputerFaction {
@@ -132,7 +159,11 @@ export function ladderRequest(map: string, level: ComputerLevelId | null, seed: 
  * them; else `--maps=a,b` plays the default cell on those maps; else the default cell on every open versus map
  * (`VERSUS_FAIR_MAPS`), which is the ladder as it always ran. Both at once is refused.
  */
-export function ladderCells(opts: { maps?: string; cells?: string }): LadderCell[] {
+export function ladderCells(opts: { maps?: string; cells?: string; economy?: boolean }): LadderCell[] {
+  if (opts.economy === true) {
+    if (opts.maps !== undefined || opts.cells !== undefined) throw new Error('computer ladder: give --economy, --maps or --cells, only one');
+    return economyCells();
+  }
   if (opts.maps !== undefined && opts.cells !== undefined) throw new Error('computer ladder: give --maps or --cells, not both');
   if (opts.cells === undefined) return (opts.maps ?? VERSUS_FAIR_MAPS.join(',')).split(',').filter(Boolean).map((map) => ({ map, ...DEFAULT_CELL_MODE }));
   return opts.cells.split(',').filter(Boolean).map((spec) => {
@@ -150,6 +181,7 @@ export function playMatch(map: string, level: ComputerLevelId | null, plan: Plan
   const req = ladderRequest(map, level, seed, mode);
   const { transport, config } = offlineMatch(req);
   const world = buildMatchWorld(config);
+  const economy = isEconomyCell(mode) ? economyLive(world, map, mode) : undefined;
   transport.attach(world);
   const player = new PlanSeat(world, config.seats[HUMAN_SEAT].side, PLANS[plan]);
   const cap = matchCapTicksOf(config);
@@ -175,7 +207,22 @@ export function playMatch(map: string, level: ComputerLevelId | null, plan: Plan
     by = String(d.result.by);
     if (d.result.kind !== 'draw' && 'side' in d.result) verdict = d.result.side === computerSide ? 'computer' : 'player';
   }
-  return { map, ...(isDefaultMode(mode) ? {} : { matchup: mode.matchup, winMode: mode.winMode }), level, plan, seed, verdict, by, ticks: world.sim.tickCount };
+  return { map, ...(isDefaultMode(mode) ? {} : { matchup: mode.matchup, winMode: mode.winMode }), level, plan, seed, verdict, by, ticks: world.sim.tickCount, ...(economy === undefined ? {} : { economy }) };
+}
+
+/**
+ * What an economy cell's world holds before its first tick: each side's purse and the income zones. A cell that was asked to be an
+ * economy and stands none of it (no runtime, an empty purse, no zone) would be graded as one while it is a mirror under another
+ * name, so it is refused here, loudly, and never reaches a tally.
+ */
+export function economyLive(world: Pick<MatchWorld, 'runtime'>, map: string, mode: LadderCellMode): EconomyLive {
+  const rt = world.runtime;
+  if (rt === null) throw new Error(`computer ladder: ${cellKey({ map, ...mode })} is an economy cell and its world stands no economy runtime`);
+  const purse = [rt.logisticsOf(0), rt.logisticsOf(1)] as const;
+  const zones = rt.incomeZones.length;
+  if (purse[0] <= 0 || purse[1] <= 0) throw new Error(`computer ladder: ${cellKey({ map, ...mode })}: an empty purse (${purse[0]}, ${purse[1]}) at tick 0`);
+  if (zones === 0) throw new Error(`computer ladder: ${cellKey({ map, ...mode })}: no income zone stands`);
+  return { purse, zones };
 }
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', '..');

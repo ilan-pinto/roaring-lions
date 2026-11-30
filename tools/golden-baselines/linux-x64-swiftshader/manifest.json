@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "eace718fb472641644190a609d3c46947943a896",
-  "blessedAt": "2026-11-29T12:25:34.888Z",
-  "reason": "GH-1705 A1 + puff fix (PR 1856, lead-approved 28 Nov): FX write transmittance into scene alpha and AO weights by it; smoke_puff drawn as lobed, noise-broken blobs with seeded per-puff alpha, rotor_wash spawns jittered. CI on eace718fb: vehicle 153 px/0.0202, kitted 156/0.0205, graded 581/0.0355, fogged 41/0.0050; unmoved scenes 0 px.",
+  "commit": "880927f8cb950e08b25f089ecbca8e25b83c17d4",
+  "blessedAt": "2026-11-29T16:57:57.748Z",
+  "reason": "GH-1820 (PR 1821, hero moment passed by the lead 29 Nov): a vehicle's round, flash mesh, flipbook and particles start at its measured barrel tip; the flash LIGHT moves to the tip's x/y at FLASH_HEIGHT over the ground (lead's ruling, the ground glow kept). CI on 880927f8c: aftermath 11 px/0.7279, rubble 11 px/0.8097, from an off-frame autocannon's flash lights shifting 0.08 tile; every other scene 0 or under threshold.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "725a1996b4f7268e1e2547987d24cc81d7f22b2173e1bc49815db3a1f1bde7b5"
+      "sha256": "36b6b3945a8f5de45f5abfc6dde2df9ec232baddebe80d9f6a645f4adad01e8d"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "5a3547e5ef11f3a157563dc29926747e69d3a9c2acdfa351447340c040412610"
+      "sha256": "29b54f85a517ba681047e18ee39f5353867422cfd1286a36aeb4a9c5ae1d50c0"
     },
     "ragdoll": {
       "tick": 300,

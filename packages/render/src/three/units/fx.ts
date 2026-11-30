@@ -736,10 +736,11 @@ export function writeParticleInstances(
 ): number {
   const capacity = out.alphas.length;
   let count = 0;
-  const visit = (x: number, y: number, color: string, alpha: number, radius: number, soft: boolean, seed: number): void => {
+  const visit = (x: number, y: number, color: string, alpha: number, radius: number, soft: boolean, seed: number, lift: number): void => {
     if (count >= capacity) return;
     const [r, g, b] = cachedHexToLinear(color);
-    const liftY = groundWorldY(elevation, mapWidth, mapHeight, x, y) + Math.max(PARTICLE_LIFT_PX, radius) * WORLD_Y_PER_LIFT_PIXEL;
+    // GH-1820: `lift` is the particle's own height above the ground (0 for all but a measured barrel tip's muzzle particles).
+    const liftY = groundWorldY(elevation, mapWidth, mapHeight, x, y) + lift + Math.max(PARTICLE_LIFT_PX, radius) * WORLD_Y_PER_LIFT_PIXEL;
     out.positions[count * 3] = x;
     out.positions[count * 3 + 1] = liftY;
     out.positions[count * 3 + 2] = y;
