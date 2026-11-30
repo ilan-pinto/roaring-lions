@@ -187,8 +187,8 @@ export function spawnCamps(sim: Sim, typeOf: Map<string, number>, anchors: Sandb
   const faceB = hostileFacing(ax, ay, bx, by);
   const [sideA, sideB] = sidesOf(arm);
   const camps: [number[], number[]] = [[], []];
-  for (const [id, dx, dy] of versusForceOf(factionsByCamp[0])) camps[0].push(place(id, sideA, ax + dx, ay + dy, faceA));
-  for (const [id, dx, dy] of versusForceOf(factionsByCamp[1])) camps[1].push(place(id, sideB, bx - dx, by - dy, faceB));
+  for (const [id, dx, dy] of versusForceOf(factionsByCamp[0], undefined, anchors)) camps[0].push(place(id, sideA, ax + dx, ay + dy, faceA));
+  for (const [id, dx, dy] of versusForceOf(factionsByCamp[1], undefined, anchors)) camps[1].push(place(id, sideB, bx - dx, by - dy, faceB));
   // GH-1360 S4: each camp stands in the assembly layout facing the other camp, as `versusSpawns` lays its ends out (camp A at the friendly end).
   if (reserved !== null) {
     layOutForce(sim, camps[0], frontOf(anchors.friendly, anchors.hostile), reserved);

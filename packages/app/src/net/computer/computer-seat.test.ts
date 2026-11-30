@@ -280,16 +280,19 @@ describe('invariant 4: the seat reads the public view and writes nothing', () =>
 describe('the label', () => {
   it('the computer is named by the catalogue everywhere a seat is named, and the lobby copy claims no more than the script does', () => {
     const c = offlineConfig({ ...REQ, computerName: en['versus.cpu.callsign'] });
-    expect(c.seats[1].callsign).toBe('Basic computer');
+    expect(c.seats[1].callsign).toBe('Computer commander');
     expect(c.seats[1].kind).toBe('bot');
     expect(c.seats[0].kind).toBe('human');
     for (const k of ['versus.cpu.callsign', 'versus.cpu.failed', 'versus.cpu.lead', 'versus.cpu.note', 'versus.cpu.start'] as const) {
       expect(typeof en[k], k).toBe('string');
     }
-    // It says "basic" in both the button and the seat's name, and describes only what the commander does (GH-1390, lead ruling of 20 Nov): it builds where the
-    // room has an economy, defends its ground and holds income zones. It no longer says "builds nothing", which was the bare `rush` seat's description.
-    expect(en['versus.cpu.start']).toMatch(/basic/i);
-    expect(en['versus.cpu.callsign']).toMatch(/basic/i);
+    // GH-1391 row 1 (the lead's ruling of 28 Nov: the seat's name and description change with the commander; the wording is DRAFT, HOLD FOR LEAD: copy):
+    // the name and the button call it a commander, and the note describes only what the commander does: it builds where the room has an economy, defends its
+    // ground and holds income zones. It never says "builds nothing" (the bare `rush` seat) and no longer calls itself "basic".
+    expect(en['versus.cpu.start']).toMatch(/commander/i);
+    expect(en['versus.cpu.callsign']).toMatch(/commander/i);
+    expect(en['versus.cpu.lead']).toMatch(/commander/i);
+    for (const k of ['versus.cpu.callsign', 'versus.cpu.lead', 'versus.cpu.note', 'versus.cpu.start'] as const) expect(en[k], k).not.toMatch(/basic/i);
     expect(en['versus.cpu.note']).toMatch(/builds units where the room has an economy, defends its ground and holds income zones/);
     expect(en['versus.cpu.note']).not.toMatch(/builds nothing/);
     expect(en['versus.cpu.note']).not.toMatch(/smart|strong|expert|clever|learns|adapts|hard|challeng/i);
@@ -299,5 +302,39 @@ describe('the label', () => {
     const c = offlineConfig(REQ);
     expect([c.mode, c.pace.kind, c.winMode, c.seats[0].kit, c.seats[1].kit, c.seats[0].seat]).toEqual(['versus', 'realtime', undefined, 'matched', 'matched', 0]);
     expect(c.seats.map((s) => s.faction)).toEqual(['kdf', 'kdf']);
+  });
+});
+
+// GH-1391 row 1 (the lead's ruling of 28 Nov): the lobby's computer seat IS the slice 1 commander, and the bare script seat is gone from that path.
+describe('the lobby seat is the slice 1 commander (GH-1391 row 1)', () => {
+  /** The source with its comments removed, so a word in a comment is not a use. */
+  const strip = (t: string): string => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
+  it('what the lobby arms is a commander seat, not a script: armOfflineMatch(request) hands the match a ComputerSeat that carries a commander', async () => {
+    const { armOfflineMatch } = await import('../offline-match');
+    const { takeOffline } = await import('../offline-slot');
+    armOfflineMatch(REQ);
+    const armed = takeOffline();
+    expect(armed).not.toBeNull();
+    const transport = armed?.transport as OfflineMatchTransport;
+    expect(transport.computer.kind).toBe('commander');
+  });
+
+  it('the old seat is gone from the lobby path: a bare script is built only when a caller names one, and the lobby names none', () => {
+    expect(offlineMatch(REQ).computer.kind).toBe('commander');
+    expect(offlineMatch(REQ, { policy: rush as never }).computer.kind).toBe('script');
+    const src = strip(readFileSync(join(__dirname, '..', 'offline-match.ts'), 'utf8'));
+    expect(src, 'offline-match.ts must not import the bare script').not.toMatch(/import[^;]*\brush\b/);
+    expect(src).not.toMatch(/policy:\s*rush/);
+    const main = strip(readFileSync(join(__dirname, '..', '..', 'main.ts'), 'utf8'));
+    const call = main.slice(main.indexOf('armOfflineMatch({'), main.indexOf('armOfflineMatch({') + 400);
+    expect(call.length).toBeGreaterThan(100);
+    expect(call).not.toMatch(/\bpolicy\b|\bcommander\b|\brush\b/);
+  });
+
+  it('slices 2 to 4 stay opt-in and OFF: the lobby builds the commander with no options at all', () => {
+    const src = strip(readFileSync(join(__dirname, '..', 'offline-match.ts'), 'utf8'));
+    expect(src).toMatch(/createCommander\(\)/);
+    expect(src).not.toMatch(/createCommander\(\{/);
+    for (const opt of ['scout', 'counter', 'retreat', 'mass']) expect(src, opt).not.toMatch(new RegExp(`\\b${opt}\\s*:`));
   });
 });
