@@ -343,8 +343,8 @@ describe('the mortar half shares at its own power (G0 #14)', () => {
     expect(mortarStop).toBeGreaterThan(0);
     expect(mortarStop).toBeLessThan(70);
     expect(priv.flashLights.liveCount).toBe(1);
-    // Crater and scorch.
-    expect(priv.decalsPersistent.liveCount).toBe(2);
+    // Crater (with its ejecta blanket, GH-1892) and scorch.
+    expect(priv.decalsPersistent.liveCount).toBe(3);
     renderer.dispose();
   });
 
@@ -848,12 +848,15 @@ describe('the ground remembers (spec §3.3)', () => {
     expect(spy.mock.calls.find(([s]) => s.kind === 'oil')?.[0].halfLength).toBe(OIL_RADIUS_TILES);
     r.dispose();
   });
-  it('leaves a crater where a mortar bomb lands, sized by its power', () => {
+  it('leaves a crater where a mortar bomb lands, sized by its class (GH-1892: mortar 0.5 +- 20%)', () => {
     const { r, priv } = harness();
     const spy = vi.spyOn(priv, 'stampGroundDecal');
     landShell(r, 'mortar', 12, 12);
     const crater = spy.mock.calls.find(([s]) => s.kind === 'crater')?.[0];
-    expect(crater?.halfLength).toBeCloseTo(0.45, 9);
+    const r0 = Math.sqrt((crater?.halfLength ?? 0) * (crater?.halfWidth ?? 0));
+    expect(r0).toBeGreaterThanOrEqual(0.4 - 1e-9);
+    expect(r0).toBeLessThanOrEqual(0.6 + 1e-9);
+    expect(spy.mock.calls.filter(([s]) => s.kind === 'ejecta')).toHaveLength(1);
     r.dispose();
   });
   it("spills rubble over a collapsed structure's footprint (R-12)", () => {

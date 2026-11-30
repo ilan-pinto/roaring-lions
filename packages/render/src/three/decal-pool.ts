@@ -114,7 +114,20 @@ import {
   CRATER_LIP_IN1,
   CRATER_LIP_OUT0,
   CRATER_LIP_OUT1,
-  CRATER_LOBES,
+  CRATER_OUTLINE_AMPS,
+  CRATER_OUTLINE_LOBES,
+  CRATER_OUTLINE_PHASE_K,
+  EJECTA_ALPHA,
+  EJECTA_FAN_DIM,
+  EJECTA_FAN_PULL,
+  EJECTA_IN0,
+  EJECTA_IN1,
+  EJECTA_RAY_BASE,
+  EJECTA_RAY_CUT0,
+  EJECTA_RAY_CUT1,
+  EJECTA_RAYS_A,
+  EJECTA_RAYS_B,
+  EJECTA_THIN,
   CHURN_ALPHA,
   CHURN_EDGE_INNER,
   CHURN_FADE_SEC,
@@ -126,7 +139,6 @@ import {
   CRATER_WATER_ALPHA,
   CRATER_WATER_EDGE,
   CRATER_WATER_LEVEL,
-  CRATER_WOBBLE,
   COLOUR_CRATER_BOWL,
   COLOUR_CRATER_LIP,
   COLOUR_OIL,
@@ -361,7 +373,8 @@ export class DecalPool {
       decalArray[vBase] = kindIndex;
       decalArray[vBase + 1] = s.seed;
       decalArray[vBase + 2] = ageBaseSec;
-      decalArray[vBase + 3] = s.halfLength;
+      // GH-1892: an ejecta stamp's look needs no world scale; the slot carries its fan.
+      decalArray[vBase + 3] = s.kind === 'ejecta' ? (s.fan ?? 0) : s.halfLength;
     }
     markSlot(this.decalAttr, slot, n * n);
 
@@ -388,8 +401,9 @@ export class DecalPool {
 /** Defilade Task 5: the crater rim's relief. Bowl depth and rim
  *  height in units of the crater's own radius, and an overall gain (0 is
  *  today's flat decal). */
-export const CRATER_RIM_BOWL_DEPTH = 0.25;
-export const CRATER_RIM_HEIGHT = 0.12;
+/** GH-1892 (option A): a deeper bowl (0.25 -> 0.4) and a higher raised lip (0.12 -> 0.18). */
+export const CRATER_RIM_BOWL_DEPTH = 0.4;
+export const CRATER_RIM_HEIGHT = 0.18;
 export const CRATER_RIM_GAIN = 1;
 
 /** F-23: pull the decal toward the camera in depth only, so the linear
@@ -482,11 +496,38 @@ const DECAL_FRAGMENT_SHADER_DRY = /* glsl */ `
     return r * (1.0 + amp * sin(lobes * theta + ${f(2 * Math.PI)} * seed));
   }
 
+  // GH-1892: craterRadiusOps (decal-maths.ts), transcribed -- the crater's four-harmonic outline.
+  float craterRadius(vec2 st, float seed) {
+    float r = length(st);
+    float theta = r > 0.0 ? atan(st.y, st.x) : 0.0;
+    float w = 1.0;
+${CRATER_OUTLINE_LOBES.map((n, k) => `    w += ${f(CRATER_OUTLINE_AMPS[k])} * sin(${f(n)} * theta + ${f(2 * Math.PI)} * fract(${f(CRATER_OUTLINE_PHASE_K[k])} * seed));`).join('\n')}
+    return r * w;
+  }
+
+  // GH-1892: ejectaAlphaOps (decal-maths.ts), transcribed -- the blanket of thrown earth.
+  float ejectaAlpha(vec2 st, float seed, float fan) {
+    float r = length(st);
+    float rw = craterRadius(st, seed);
+    float theta = r > 0.0 ? atan(st.y, st.x) : 0.0;
+    float c = r > 0.0 ? st.x / max(r, 0.000001) : 1.0;
+    float fa = clamp(fan, 0.0, 1.0);
+    float reach = 1.0 - fa * ${f(EJECTA_FAN_PULL)} * (1.0 - smoothstep(-0.5, 0.8, c));
+    float inner = smoothstep(${f(EJECTA_IN0)}, ${f(EJECTA_IN1)}, rw);
+    float outer = 1.0 - smoothstep(${f(EJECTA_THIN)} * reach, reach, rw);
+    float side = 1.0 - fa * ${f(EJECTA_FAN_DIM)} * (1.0 - smoothstep(-0.3, 0.7, c));
+    float ph = ${f(2 * Math.PI)} * seed;
+    float ra = 0.5 + 0.5 * sin(${f(EJECTA_RAYS_A)} * theta + ph);
+    float rb = 0.5 + 0.5 * sin(${f(EJECTA_RAYS_B)} * theta - 3.0 * ph);
+    float rays = ${f(EJECTA_RAY_BASE)} + ${f(1 - EJECTA_RAY_BASE)} * smoothstep(${f(EJECTA_RAY_CUT0)}, ${f(EJECTA_RAY_CUT1)}, ra * rb);
+    return ${f(EJECTA_ALPHA)} * inner * outer * side * rays;
+  }
+
   // Defilade Task 5: the crater's height, in units of its own
   // radius, over (s, t): a parabolic bowl inside the lip and a raised rim
   // that peaks where the lip albedo does. uRimShape = (bowl depth, rim height).
   float craterHeight(vec2 st, float seed) {
-    float rw = wobbledRadius(st, seed, ${f(CRATER_WOBBLE)}, ${f(CRATER_LOBES)});
+    float rw = craterRadius(st, seed);
     float x = rw / ${f(CRATER_LIP_IN1)};
     float bowl = -uRimShape.x * max(1.0 - x * x, 0.0);
     float rimC = ${f((CRATER_LIP_IN1 + CRATER_LIP_OUT0) / 2)};
@@ -531,7 +572,7 @@ const DECAL_FRAGMENT_SHADER_DRY = /* glsl */ `
     int ci = 0;
 
     if (kind == ${DECAL_KIND_INDEX.crater}) {
-      float rw = wobbledRadius(vOffset, seed, ${f(CRATER_WOBBLE)}, ${f(CRATER_LOBES)});
+      float rw = craterRadius(vOffset, seed);
       float bowl = ${f(CRATER_BOWL_ALPHA)} * (1.0 - smoothstep(${f(CRATER_BOWL_EDGE0)}, ${f(CRATER_BOWL_EDGE1)}, rw));
       float lip = ${f(CRATER_LIP_ALPHA)}
         * smoothstep(${f(CRATER_LIP_IN0)}, ${f(CRATER_LIP_IN1)}, rw)
@@ -587,6 +628,10 @@ const DECAL_FRAGMENT_SHADER_DRY = /* glsl */ `
       // GH-1207: the single round scrape a tracked hull leaves where it pivots on the spot.
       float scuffFade = clamp(1.0 - max(ageSec, 0.0) / ${f(SCUFF_FADE_SEC)}, 0.0, 1.0);
       a = ${f(SCUFF_ALPHA)} * (1.0 - smoothstep(${f(SCUFF_EDGE_INNER)}, 1.0, length(vOffset))) * scuffFade;
+      ci = ${COLOUR_TREAD};
+    } else if (kind == ${DECAL_KIND_INDEX.ejecta}) {
+      // GH-1892: the blanket; halfLength's slot carries the fan on this kind.
+      a = ejectaAlpha(vOffset, seed, halfLength);
       ci = ${COLOUR_TREAD};
     }
 

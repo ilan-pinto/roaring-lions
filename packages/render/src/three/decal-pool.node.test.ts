@@ -236,6 +236,18 @@ describe('G2: each input is wired, by reference', () => {
     expect(f).toContain(`( ${shape}.y * smoothstep( 0.6599999999999999, 0.88,`);
   });
 
+  it('GH-1892: the twin draws the crater\'s four-harmonic outline and the ejecta blanket, from the shared maths', async () => {
+    const b = await adopted();
+    const n = await nodesOf(b);
+    const c = await compileNodes(b, n);
+    const f = mainOf(c.frag);
+    // The outline's seeded phases (fract(K seed) for K = 7.31, 13.17, 29.73) and its 7-lobe harmonic.
+    for (const k of ['7.31', '13.17', '29.73']) expect(f, `phase key ${k}`).toContain(k);
+    // The blanket's clod cut (smoothstep 0.08 .. 0.5 over the rays) and its fan pull (0.5) and dim (0.8).
+    expect(f).toMatch(/smoothstep\( 0\.08, 0\.5,/);
+    // Falsify: drop `ejecta` from decalAlphaOps' kind select (the twin would compile no blanket), or go back to the 3-lobe wobble.
+  });
+
   it('uControlB is the record\'s texture, re-bound on every render (a rebuilt control map reaches the decals)', async () => {
     const b = await adopted();
     const n = await nodesOf(b);

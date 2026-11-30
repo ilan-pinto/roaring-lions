@@ -177,7 +177,10 @@ describe("the Te'o 155 lands as its class (GH-1197 P1)", () => {
     expect(p.shakeState.live.some((s) => s.amplitudePx === 4 && s.falloffTiles === 12)).toBe(true);
     const crater = stamps.mock.calls.find(([s]) => s.kind === 'crater')?.[0];
     const scorch = stamps.mock.calls.find(([s]) => s.kind === 'scorch')?.[0];
-    expect(crater?.halfLength).toBeCloseTo(0.96, 3);
+    // GH-1892: the class's crater, 0.96 +- 25% (area-equivalent radius; the stretch keeps the area)
+    const r0 = Math.sqrt((crater?.halfLength ?? 0) * (crater?.halfWidth ?? 0));
+    expect(r0).toBeGreaterThanOrEqual(0.72 - 1e-9);
+    expect(r0).toBeLessThanOrEqual(1.2 + 1e-9);
     expect(scorch?.halfLength).toBeCloseTo(1.44, 3);
     r.dispose();
   });
@@ -218,13 +221,16 @@ describe('the ring colours reach the vertex buffer LINEAR (CLAUDE.md: hexToLinea
 });
 
 describe('a mortar keeps its look and gains its ring', () => {
-  it("mortar_82: today's hit-stop and crater, plus a 2.0 / 2.5 ring", () => {
+  it("mortar_82: today's hit-stop, its class's crater (GH-1892), plus a 2.0 / 2.5 ring", () => {
     const { r, p, shooter, target } = world('enemy/mortar_crew.json', 't_mortar');
     const stamps = vi.spyOn(p, 'stampGroundDecal');
     r.onEvents([fireEvent(shooter, target, 'mortar_82')]);
     landAll(r, p);
     expect(p.hitStop.remainingMs).toBeGreaterThan(0);
-    expect(stamps.mock.calls.find(([s]) => s.kind === 'crater')?.[0].halfLength).toBeCloseTo(0.45, 9);
+    const crater = stamps.mock.calls.find(([s]) => s.kind === 'crater')?.[0];
+    const r0 = Math.sqrt((crater?.halfLength ?? 0) * (crater?.halfWidth ?? 0));
+    expect(r0).toBeGreaterThanOrEqual(0.4 - 1e-9);
+    expect(r0).toBeLessThanOrEqual(0.6 + 1e-9);
     const rings = p.blastRings.liveRings();
     expect(rings).toHaveLength(1);
     expect(rings[0].spec.splash).toBeCloseTo(2, 4);

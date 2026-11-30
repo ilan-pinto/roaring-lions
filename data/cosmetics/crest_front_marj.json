@@ -1,0 +1,9 @@
+{
+  "id": "crest_front_marj",
+  "kind": "crest",
+  "label": "shelf.item.crest_front_marj.name",
+  "blurb": "shelf.item.crest_front_marj.blurb",
+  "art": [
+    "front-marj"
+  ]
+}
