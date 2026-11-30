@@ -150,6 +150,12 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     // (`sandboxSideOf`): a mission is always the KDF's, and a room's sides come from its config.
     blurb: 'kdf | sarim — the side you command in Free play (GH-1381; default kdf): sarim fields the versus Sarim force against the versus KDF force; a mission or a room ignores it',
   },
+  {
+    name: 'layout',
+    // GH-1360 S4. A value param like `side`, not a SANDBOX_FLAGS boolean: a dev instrument, not a Free play extra, so the picker does not offer it.
+    // Free play only (`sandboxLayoutOf`): a mission starts as its own file says, and a room's world is the config both machines share.
+    blurb: 'assembly | table — dev: where a Free play force stands at the start (GH-1360 S4; default assembly, the layout a mission uses): table keeps the spawn tables\' own offsets, which is what the visual gate\'s captures pass so their frames do not depend on the start layout; a mission or a room ignores it',
+  },
   { name: 'net', blurb: 'new | <room code> — N0: run this sandbox in a two-seat lockstep room (both seats order the KDF force)' },
   { name: 'seat', blurb: '0 | 1 — written by the app after ?net=new; informational' },
   { name: 'callsign', blurb: '<name> — the lobby name a room shows for this seat' },
@@ -332,6 +338,23 @@ export function sandboxSideOf(params: URLSearchParams, freePlay: boolean): { val
   if (!freePlay) return { value: 'kdf', warning: `&side=${raw} is ignored: only Free play picks a side` };
   if (raw === 'kdf' || raw === 'sarim') return { value: raw };
   return { value: 'kdf', warning: `&side=${raw} is not a side (kdf | sarim); playing the KDF` };
+}
+
+/** GH-1360 S4: where a Free play force stands at the start. `assembly` is the default (`startLayout`, as a mission's starting force does); `table` keeps
+ *  the spawn tables' own offsets, byte for byte what Free play drew before S4. */
+export type SandboxLayout = 'assembly' | 'table';
+
+/**
+ * Which start layout a boot uses (GH-1360 S4), from `&layout=`. Absent or `assembly` is the default. Free play only: a mission is placed by its own
+ * file and a room's world comes from the config both machines share, so anywhere else the value is ignored and said so, as an unknown one is. A dev
+ * instrument that never changes how a real mission scores: a mission never reads it.
+ */
+export function sandboxLayoutOf(params: URLSearchParams, freePlay: boolean): { value: SandboxLayout; warning?: string } {
+  const raw = params.get('layout');
+  if (raw === null) return { value: 'assembly' };
+  if (!freePlay) return { value: 'assembly', warning: `&layout=${raw} is ignored: only Free play picks a start layout` };
+  if (raw === 'assembly' || raw === 'table') return { value: raw };
+  return { value: 'assembly', warning: `&layout=${raw} is not a layout (assembly | table); using the assembly` };
 }
 
 /** The extras a side can take (GH-1381): every flag for the KDF, and none marked `kdfOnly` for
