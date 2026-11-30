@@ -93,12 +93,13 @@ function runStep(w: { clone: string; bin: string; calls: string }, ghExit = 0): 
     encoding: 'utf8',
     env: { ...process.env, PATH: `${w.bin}:${process.env.PATH}`, GH_CALLS: w.calls, GH_EXIT: String(ghExit), GIT_TERMINAL_PROMPT: '0' },
   });
-  let ghCalls: string[] = [];
-  try {
-    ghCalls = readFileSync(w.calls, 'utf8').split('\n').filter((l) => l.length > 0);
-  } catch {
-    ghCalls = [];
-  }
+  const ghCalls = ((): string[] => {
+    try {
+      return readFileSync(w.calls, 'utf8').split('\n').filter((l) => l.length > 0);
+    } catch {
+      return []; // gh was never called: the stub writes the file on its first call
+    }
+  })();
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, ghCalls };
 }
 
