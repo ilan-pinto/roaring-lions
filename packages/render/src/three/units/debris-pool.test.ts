@@ -13,6 +13,7 @@ import {
   DEBRIS_SHAPES,
   DebrisPool,
   debrisGeometry,
+  roughenRock,
   debrisVertexHook,
   triangleCount,
 } from './debris-pool';
@@ -170,5 +171,47 @@ describe('the flight hook', () => {
     expect(out).toContain('float g = 9.8000;');
     expect(out).toContain('- 90000.0) / 1500.0');
     expect(out).toContain('0.5 * 0.3400 * size');
+  });
+});
+
+// GH-1912 (the lead, 30 Nov: "the shards look like blocks that should look like stone"). Red-first, each run and restored
+// (listed in the commit message): terrain allowed to draw the slab again; the rock jitter removed (a regular solid).
+describe('stones, not crates (GH-1912)', () => {
+  it('a landing on open ground never draws the box slab; masonry still does', () => {
+    const pool = new DebrisPool({ pool: 60, shadows: false });
+    expect(pool.spawn(plans(12), grey(12), undefined, 'terrain')).toBe(12);
+    const [slab, block, shard] = pool.meshes;
+    expect(slab.count, 'no terrain piece is a box').toBe(0);
+    expect(block.count).toBeGreaterThan(0);
+    expect(shard.count).toBeGreaterThan(0);
+    expect(pool.spawn(plans(6, 20, 20), grey(6))).toBe(6);
+    expect(slab.count, 'masonry (the default) keeps the slab').toBeGreaterThan(0);
+    pool.dispose();
+  });
+
+  it('a full rock mesh falls back to the other rock, never to the slab', () => {
+    const pool = new DebrisPool({ pool: 6, shadows: false });
+    // 2 slots a shape: four terrain pieces fill both rocks; a fifth has nowhere to go and is dropped.
+    expect(pool.spawn(plans(5), grey(5), undefined, 'terrain')).toBe(4);
+    expect(pool.meshes[0].count).toBe(0);
+    pool.dispose();
+  });
+
+  it('the two rock shapes are irregular and the same in every build', () => {
+    for (const shape of ['block', 'shard'] as const) {
+      const a = Array.from(debrisGeometry(shape).getAttribute('position').array as Float32Array);
+      const b = Array.from(debrisGeometry(shape).getAttribute('position').array as Float32Array);
+      expect(a, `${shape} is deterministic`).toEqual(b);
+      // Distance of each corner from the centre, before the footprint fit: a regular solid has one; a stone has many.
+      const g = roughenRock(shape === 'block' ? new THREE.IcosahedronGeometry(0.5, 0) : new THREE.OctahedronGeometry(0.5, 0), 1);
+      const p = g.getAttribute('position');
+      const radii = new Set<number>();
+      for (let i = 0; i < p.count; i++) radii.add(Math.round(Math.hypot(p.getX(i), p.getY(i), p.getZ(i)) * 1000));
+      expect(radii.size, `${shape}: corners at several distances, not one`).toBeGreaterThanOrEqual(4);
+      // Faces stay closed: a corner shared by several faces moves once, so the distinct positions do not multiply.
+      const corners = new Set<string>();
+      for (let i = 0; i < p.count; i++) corners.add(`${p.getX(i).toFixed(5)},${p.getY(i).toFixed(5)},${p.getZ(i).toFixed(5)}`);
+      expect(corners.size).toBe(shape === 'block' ? 12 : 6);
+    }
   });
 });

@@ -228,6 +228,13 @@
           "maximum": 1,
           "default": 0
         },
+        "spawn_jitter_tiles": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 0,
+          "description": "GH-1705 A1 review: each particle starts up to this far (tiles, per axis) from the emitter's origin, from a hash of its spawn serial (deterministic). 0 spawns every particle on the origin, as before. Rotor wash sets it so its young puffs do not stack into one round core."
+        },
         "gravity_tiles_s2": {
           "type": "number",
           "default": 0

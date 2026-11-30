@@ -394,7 +394,7 @@ the written test in that spec (§2) and its guards (§7).
 
 ## 10. Deferred
 
-Explicitly out of scope for v1.0, listed so they are not accidentally designed for: multiplayer, map editor UI, naval units, air superiority layer, dynamic campaign, mod loader beyond JSON content, localisation beyond English and Hebrew.
+Explicitly out of scope for v1.0, listed so they are not accidentally designed for: multiplayer, map editor UI, naval units, an air-superiority layer (air-to-air combat, interception, fighter patrols and airspace control), dynamic campaign, mod loader beyond JSON content, localisation beyond English and Hebrew. Strike aircraft that attack ground and structure targets are in scope: the F-35 (GH-57, the lead's ruling of 27 Nov 2026) is one, carries no air-to-air weapon, and no unit may be designed to win the air.
 
 The sim's determinism and command-based input mean multiplayer remains cheap to add later. That is the only deferred item the architecture actively protects.
 

@@ -23,7 +23,9 @@ const feather = (d: number): number => {
 };
 
 describe('the particle coverage on numbers (literals)', () => {
-  const at = (lx: number, ly: number, alpha: number, soft: number, hot: boolean) => softParticleOps(NUMBER_OPS, { localX: lx, localY: ly, alpha, soft }, hot);
+  // A zero shape (`puffShape`'s amplitudes 0): the feather is the plain radial one these literals were written for.
+  const at = (lx: number, ly: number, alpha: number, soft: number, hot: boolean) =>
+    softParticleOps(NUMBER_OPS, { localX: lx, localY: ly, alpha, soft, shapeC: 1, shapeS: 0, amp2: 0, amp3: 0 }, hot);
 
   it('the feather is flat to |local| 0.15, 0.5 of the way across at the midpoint of the ramp, and 0 at the rim', () => {
     expect(at(0.15, 0, 0.8, 1, false).alpha).toBeCloseTo(0.8, 12);

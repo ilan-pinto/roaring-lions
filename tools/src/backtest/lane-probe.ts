@@ -24,6 +24,7 @@ import { maps } from '@lions/data/content';
 import { matchCapTicks } from '@lions/net';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { outcomeOf, unitCost } from '../../../packages/app/src/net/outcome';
 import { CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, ORDER_EVERY_TICKS, centroid, humanHeldOf, layoutOf, seedOf, world, type Arrangement } from './versus-probe';
 
@@ -113,7 +114,7 @@ export function playLane(mapId: MapId, seed: number, cell: LaneCell, lanes: read
   const { sim, typeOf, map } = world(mapId, seed, humanHeldOf('room', mapId, arr, seed));
   const { sideOfEnd, factions, ends } = layoutOf(arr);
   const anchors = versusAnchors(map);
-  const force = versusSpawns(sim, typeOf, anchors, factions, ends);
+  const force = versusSpawns(sim, typeOf, anchors, factions, ends, [undefined, undefined], roomReserved(map, factions));
   const roomCap = matchCapTicks(mapId);
   const splitSide = sideOfEnd[cell.splitEnd];
   const blobSide = sideOfEnd[cell.splitEnd === 0 ? 1 : 0];

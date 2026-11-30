@@ -63,7 +63,7 @@ describe('the Sarim Free play force (GH-1381)', () => {
     }
   });
 
-  it('stands the player at the friendly anchor and the KDF at the hostile one, no two bodies on a tile, out of contact', () => {
+  it('stands the player at the friendly anchor and the KDF at the hostile one, no two ground bodies on a tile', () => {
     for (const mapId of ids) {
       const { sim, typeOf, anchors } = world(mapId);
       sarimSandboxSpawns(sim, typeOf, anchors, { civ: false });
@@ -77,8 +77,12 @@ describe('the Sarim Free play force (GH-1381)', () => {
         const tx = st.posX[i] >> 16;
         const ty = st.posY[i] >> 16;
         const t = ty * sim.width + tx;
-        expect(tiles.has(t), `${mapId}: unit ${i} shares tile ${tx},${ty}`).toBe(false);
-        tiles.add(t);
+        // GH-1360 S4: an aircraft has no body and no ground (design 3.1: `freeSpotNear` hands it its requested point back), so it may hover over a ground
+        // unit's tile; every ground body still stands on a tile of its own. Before S4 `placeOnOpen` kept the aircraft off occupied tiles too.
+        if (!sim.unitTypes[st.typeIdx[i]].isAir) {
+          expect(tiles.has(t), `${mapId}: unit ${i} shares tile ${tx},${ty}`).toBe(false);
+          tiles.add(t);
+        }
         const c = centroid[st.side[i]];
         c[0] += tx;
         c[1] += ty;
@@ -87,19 +91,42 @@ describe('the Sarim Free play force (GH-1381)', () => {
       const d = (c: number[], p: readonly number[]): number => Math.hypot(c[0] / c[2] - p[0], c[1] / c[2] - p[1]);
       expect(d(centroid[0], anchors.friendly) < d(centroid[0], anchors.hostile), `${mapId}: Sarim at the friendly end`).toBe(true);
       expect(d(centroid[1], anchors.hostile) < d(centroid[1], anchors.friendly), `${mapId}: KDF at the hostile end`).toBe(true);
-      // The closest pair across the line, in tiles: never inside 10 on any listed map (measured minimum 10.0,
-      // umm_zeitoun_4), so neither side opens the game already in a firefight it did not choose.
-      let gap = Infinity;
-      for (let i = 0; i < sim.entityCount; i++) {
-        for (let j = 0; j < sim.entityCount; j++) {
-          if (st.side[i] !== 0 || st.side[j] !== 1) continue;
-          gap = Math.min(gap, Math.hypot((st.posX[i] - st.posX[j]) / 65536, (st.posY[i] - st.posY[j]) / 65536));
-        }
-      }
-      expect(gap, mapId).toBeGreaterThanOrEqual(10);
     }
   });
 
+  // "Out of contact" is a property of play, not of a tile count (the old test held the closest cross-side pair to 10 tiles, a ratchet on a proxy). What the player meets is
+  // whether anyone is SHOT AT before an order is given, so that is what is held: with every unit idle, no round fired at a UNIT in the first IDLE_TICKS (600, 30 s).
+  // (GH-1895.) It is NOT "no fire event": on 15 of these maps the KDF opposition cuts a wall it spawned beside from tick 1, the single-player breach rule applied to an
+  // idle, goal-less unit (GH-1907, a sim question), and a test that counted those rounds read an opening firefight that never happens. The one map where units really met
+  // was `beit_sahwan_4`: its heuristic anchors stood the forces 16 tiles apart (a `gun_truck` against the Lavi at tick 15), now a measured seat (`SANDBOX_SEATS`).
+  const IDLE_TICKS = 600;
+  /** Rounds fired over IDLE_TICKS idle ticks, at a unit (`target >= 0`) and at a structure. */
+  function idleFire(mapId: MapId): { atUnits: number; atStructures: number; firstAtUnit: number } {
+    const { sim, typeOf, anchors } = world(mapId);
+    sarimSandboxSpawns(sim, typeOf, anchors, { civ: false });
+    let atUnits = 0;
+    let atStructures = 0;
+    let firstAtUnit = -1;
+    for (let t = 0; t < IDLE_TICKS; t++) {
+      for (const e of sim.tick()) {
+        if (e.kind !== 'fire') continue;
+        if (e.target >= 0) {
+          atUnits++;
+          if (firstAtUnit < 0) firstAtUnit = sim.tickCount;
+        } else atStructures++;
+      }
+    }
+    return { atUnits, atStructures, firstAtUnit };
+  }
+  it(`no round is fired at a unit in the first ${IDLE_TICKS} idle ticks on any listed map (GH-1895)`, () => {
+    const hit = ids.map((mapId) => ({ mapId, ...idleFire(mapId) })).filter((r) => r.atUnits > 0);
+    expect(hit.map((r) => `${r.mapId}: ${r.atUnits} rounds at units from tick ${r.firstAtUnit}`), 'a map that opens in a firefight').toEqual([]);
+  }, 120_000);
+  it('the detector sees fire: the opposition still cuts walls on beit_sahwan_2 (GH-1907; when the sim stops it, delete this control)', () => {
+    const r = idleFire('beit_sahwan_2');
+    expect(r.atStructures, 'rounds at structures').toBeGreaterThan(100);
+    expect(r.atUnits).toBe(0);
+  });
   it('garrisons nobody (the roof cutaway precondition the KDF force pins too)', () => {
     for (const mapId of ids) {
       const { sim, typeOf, anchors } = world(mapId);
