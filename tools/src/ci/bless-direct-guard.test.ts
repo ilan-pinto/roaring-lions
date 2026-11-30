@@ -3,7 +3,7 @@
 // refuses when `direct` is set and the actor is not the repository owner, placed before any checkout, capture or
 // commit. Line based, like job-timeouts.test.ts: the workflow is plain block YAML.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -167,6 +167,9 @@ describe('the bless commit step, run for real against a local remote (GH-1780)',
       sh(dir, `git init -q --bare remote.git && git clone -q remote.git work 2>/dev/null; cd work && git -c ${id} -c user.email=t@t checkout -q -b dev && mkdir -p tools/golden-baselines/env && printf dev > tools/golden-baselines/env/a.png && git add . && git -c ${id} -c user.email=t@t commit -q -m dev && git push -q origin dev && git checkout -q -b feature && printf branch > tools/golden-baselines/env/a.png && git -c ${id} -c user.email=t@t commit -q -am branch`);
       const work = join(dir, 'work');
       writeFileSync(join(work, 'tools/golden-baselines/env/a.png'), 'captured');
+      // GH-1927: the dispatched ref carries the scoped-write script the step parks and runs (it ships with the workflow).
+      mkdirSync(join(work, 'tools/ci'), { recursive: true });
+      copyFileSync(new URL('../../ci/bless-scoped.mjs', import.meta.url).pathname, join(work, 'tools/ci/bless-scoped.mjs'));
       writeFileSync(join(dir, 'stub.sh'), 'gh() { echo https://example.invalid/pull/1; }\nsource "$STUBDIR/script.sh"\n');
       writeFileSync(join(dir, 'script.sh'), script);
       const r = spawnSync('bash', [join(dir, 'stub.sh')], {
