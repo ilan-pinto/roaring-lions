@@ -425,7 +425,7 @@ describe('formation on arrival', () => {
     settle(sim, 40);
     const first = ids.map((id) => tileOf(sim, id));
     expect(new Set(first).size).toBe(ids.length);
-    // Fourteen units is three ranks deep, so the settled group's own
+    // Fourteen units is four rows deep (the tanks, a 2-row gap since GH-1360 S5b, then two infantry ranks), so the settled group's own
     // centroid still quantises to the same approach axis as the spawn line
     // did — the second order re-derives the identical grid, and the only
     // thing that can move a unit off its tile is the reservation scan.
@@ -434,12 +434,12 @@ describe('formation on arrival', () => {
     expect(ids.map((id) => tileOf(sim, id))).toEqual(first);
     // And every one of them is still inside the grid rather than out on the
     // overflow ring: within MAX_LATERAL of the clicked column, on the clicked
-    // row or the two behind it.
+    // row or the three behind it (the infantry on the rows 2 and 3 behind; 1 and 2 before S5b).
     for (const t of first) {
       const [x, y] = t.split(',').map(Number);
       expect(x - 12 <= MAX_LATERAL && 12 - x <= MAX_LATERAL).toBe(true);
       expect(y).toBeGreaterThanOrEqual(12);
-      expect(y).toBeLessThanOrEqual(14);
+      expect(y).toBeLessThanOrEqual(15);
     }
   });
 

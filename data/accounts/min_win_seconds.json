@@ -24,8 +24,8 @@
     "bir_tarsha_5_subterranean": 24,
     "jurf_nadi_1_recon": 39,
     "jurf_nadi_2_foothold": 80,
-    "jurf_nadi_3_clearance": 55,
-    "jurf_nadi_4_subterranean": 49,
+    "jurf_nadi_3_clearance": 52,
+    "jurf_nadi_4_subterranean": 48,
     "mina_sahil_1_buildup": 66,
     "mina_sahil_2_clearance": 37,
     "mina_sahil_3_clearance": 55,
@@ -39,7 +39,7 @@
     "umm_zeitoun_1_recon": 12,
     "umm_zeitoun_2_buildup": 61,
     "umm_zeitoun_3_clearance": 16,
-    "umm_zeitoun_4_clearance": 44,
+    "umm_zeitoun_4_clearance": 40,
     "ein_qasab_1_recon": 19,
     "ein_qasab_2_foothold": 97,
     "ein_qasab_3_buildup": 78,
@@ -47,6 +47,6 @@
     "wadi_halam_2_laager": 98,
     "wadi_halam_3_counterraid": 80,
     "wadi_halam_4_village": 46,
-    "wadi_halam_5_depot": 77
+    "wadi_halam_5_depot": 76
   }
 }

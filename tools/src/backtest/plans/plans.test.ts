@@ -200,7 +200,8 @@ describe('the shared plans: Ein Qasab', () => {
     }
     expect(lines).toEqual([
       'ein_qasab_1_recon: VICTORY in 1.3 min, ROE 100, stars 3, credits 250',
-      'ein_qasab_2_foothold: VICTORY in 6.7 min, ROE 95, stars 3, credits 255',
+      // 6.8 min since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: the plan's mixed group orders dress one row deeper, so a leg of Ein Qasab II takes a tenth of a minute longer); ROE, stars and credits are unchanged. Was 6.7.
+      'ein_qasab_2_foothold: VICTORY in 6.8 min, ROE 95, stars 3, credits 255',
       'ein_qasab_3_buildup: VICTORY in 7.0 min, ROE 80, stars 2, credits 160',
     ]);
     // What Ein Qasab III reads: I leaves the reed cell (its carrying secondary) and the causeway RPG team (the drone's

@@ -167,9 +167,16 @@ export interface PostureExemption {
   seeds: number;
   /** What the nightly read, verbatim, so the entry can be checked against a log. */
   measured: string;
+  /** The tracking issue, when it is not GH-1761's (GH-1360 S5b's entries: measured at the CI ladder's 8 seeds, not the nightly's 30). */
+  issue?: string;
+  /** The ruling, when it is not `RULING` (GH-1360 S5b: the lead, "Accept it"). */
+  ruling?: string;
 }
 
 const RULING = 'lead, 25 Nov 2026';
+/** GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the lead accepted the drift on the diagnosis posted on GH-1360. */
+const S5B_ISSUE = 'GH-1360';
+const S5B_RULING = 'lead, 30 Nov 2026, "Accept it"';
 /** Every entry: ruling `RULING`, tracked in `POSTURE_REPORT_ONLY_ISSUE`. Act IV (v0.135.0): Jurf Nadi, Mina Sahil. */
 export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   // Act IV (v0.135.0), Jurf Nadi III: misses seeds 8 and 9 at Easier with and without the relief, 20 at Harder.
@@ -185,8 +192,19 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   { plan: 'bir_tarsha_4_clearance', variant: 'easier+relief', check: 'all-seeds', seeds: 30, measured: '29/30, missed 23 (defeat)' },
   { plan: 'bir_tarsha_4_clearance', variant: 'easier+relief', check: 'monotone', seeds: 30, measured: 'Easier 29/30, Standard 30/30, Harder 30/30' },
   // Wadi Halam I and Qasr Liwan IV, Harder.
-  { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 18 (defeat)' },
+  // GH-1360 S5b: the CI ladder (8 seeds) on the S5b head prints 7/8, missed seed 7, beside the nightly's 29/30 on the base: pinned as printed.
+  { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 18 (defeat); S5b head at 8 seeds 7/8, missed 7 (defeat)' },
   { plan: 'qasr_liwan_4_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 21 (defeat)' },
+  // GH-1360 S5b: Standard reads 29/30 for these three plans (`sweep-rate-bound.ts`), so Easier 8/8 >= Standard 29/30 >= Harder 8/8 fails across the two sample sizes. Measured at the CI ladder's 8 seeds.
+  ...(
+    [
+      ['bir_tarsha_2_foothold', 'easier'],
+      ['bir_tarsha_2_foothold', 'easier+relief'],
+      ['bir_tarsha_4_clearance', 'easier'],
+      ['mina_sahil_3_clearance', 'easier'],
+      ['mina_sahil_3_clearance', 'easier+relief'],
+    ] as const
+  ).map(([plan, variant]): PostureExemption => ({ plan, variant, check: 'monotone', seeds: 8, measured: 'Easier 8/8, Standard 29/30, Harder 8/8', issue: S5B_ISSUE, ruling: S5B_RULING })),
 ];
 
 const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;
@@ -215,16 +233,16 @@ export function postureVerdict(
   const where = `${cell.plan} [${cell.variant}] ${cell.check}`;
   if (cell.failure !== undefined) {
     if (e === undefined) return { red: true, line: cell.failure };
-    return { red: false, line: `${cell.failure} -- report-only (${POSTURE_REPORT_ONLY_ISSUE}, ${RULING}; recorded ${e.measured})` };
+    return { red: false, line: `${cell.failure} -- report-only (${e.issue ?? POSTURE_REPORT_ONLY_ISSUE}, ${e.ruling ?? RULING}; recorded ${e.measured})` };
   }
   if (e === undefined) return { red: false };
   if (cell.seeds >= e.seeds) {
     return {
       red: true,
-      line: `${where}: FAILED — stale exemption: it passes on all ${cell.seeds} seeds; delete its entry from POSTURE_REPORT_ONLY (posture-ladder.ts, ${POSTURE_REPORT_ONLY_ISSUE})`,
+      line: `${where}: FAILED — stale exemption: it passes on all ${cell.seeds} seeds; delete its entry from POSTURE_REPORT_ONLY (posture-ladder.ts, ${e.issue ?? POSTURE_REPORT_ONLY_ISSUE})`,
     };
   }
-  return { red: false, line: `${where}: passes on ${cell.seeds} seeds; its report-only entry (${POSTURE_REPORT_ONLY_ISSUE}) is judged at ${e.seeds} (report only)` };
+  return { red: false, line: `${where}: passes on ${cell.seeds} seeds; its report-only entry (${e.issue ?? POSTURE_REPORT_ONLY_ISSUE}) is judged at ${e.seeds} (report only)` };
 }
 
 /** Entries naming a cell the run never judged (a renamed plan, a dropped reading): each is a FAILED line. */

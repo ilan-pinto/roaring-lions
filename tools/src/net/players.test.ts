@@ -243,7 +243,8 @@ describe('the controls, on the local relay (the arena\'s pace 60 and cap 12,000)
       // 0-11, rush won from both seats on 0, 1, 7, 9 and 10 (history: under the HP model of
       // GH-560 only 7 does, and 0 at pace 60). (Was 3 until seat 0
       // moved to (24,46) on 2026-10-22.)
-      const game = await play(players, { seed: 32676, capTicks: CAP, roundTicks: PACE, timeoutMs: 150_000 });
+      // Seed 56433 (seedOf(7)) since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): of seedOf(0..11) at pace 60 cap 12000 rush wins from both seats on 56433 (both by annihilation, ticks 2440 and 4700) and 80190 (both by annihilation); 32676 now loses seat 0. Was 32676.
+      const game = await play(players, { seed: 56433, capTicks: CAP, roundTicks: PACE, timeoutMs: 150_000 });
       expect(game.result.kind).toBe('won');
       if (game.result.kind !== 'won') return;
       expect(game.result.side).toBe(rushSeat);

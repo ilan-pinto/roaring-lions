@@ -339,10 +339,12 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // one. Was seedOf(0) = 1000 (side 1 at 3240 / 2920).
     // Re-read in the review of PR 1893 (`play` now spawns with the room's reserved ground, as `buildMatchWorld` does): seedOf(2) = 16838 is still the first that differs
     // (seeds 0 and 1 play the same game), side 0 by annihilation at 1980 ticks under the room's table, at 2160 under the single-player one. Were 2580 / 1400.
-    const seed = seedOf(2);
-    expect(seed).toBe(16838);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1980 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 2160 });
+    // Re-read for GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: a mixed group order dresses one row deeper): seedOf(0) = 1000 is the first seed again that plays two DIFFERENT games under the two tables
+    // (the same winner, side 1 by annihilation, at 2900 ticks under the room's table and at 3020 under the single-player one); seedOf(2) = 16838 now plays the same game under both (2180). Were seedOf(2): 1980 / 2160.
+    const seed = seedOf(0);
+    expect(seed).toBe(1000);
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 2900 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3020 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 

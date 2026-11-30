@@ -184,7 +184,7 @@ describe('item states', () => {
   it('G1: a bought-only unit priced past one campaign of pay stays on the shelf', () => {
     // Qasr Liwan (2026-11-15) lifted one campaign's pay to 8,115, past the gunship's 8,000 (Bir Tarsha took it to 9,242, past the first ghost price of 9,000; Jurf Nadi took it to 10,026, past the second, 10,000), so the gunship is no longer the
     // case this spec exists for; a ghost unit priced above one campaign is. The gunship's own lines below still hold.
-    // (Mina Sahil took it to 10,212, past the ghost's 10,000; Jurf Nadi and Mina Sahil together to 10,996, so the ghost is 12,000; with Khan Rafid IV it is 11,176.)
+    // (Mina Sahil took it to 10,212, past the ghost's 10,000; Jurf Nadi and Mina Sahil together to 10,996, so the ghost is 12,000; with Khan Rafid IV it is 11,176; GH-1360 S5b moved it to 11,224.)
     const GHOST_PRICE = 12000;
     expect(GHOST_PRICE).toBeGreaterThan(CAMPAIGN_CREDITS);
     const ghost: StoreUnit = { id: 'ghost_unit', name: 'Ghost', unlock: { price: GHOST_PRICE } };
@@ -354,7 +354,7 @@ describe('G1 can fail: an item play cannot reach goes off sale (GH-1385)', () =>
   });
   it('reachableByPlay is the predicate itself: an open gate, and each way to be unreachable', () => {
     expect(reachableByPlay({ roeMin: 90, starsMin: 44, price: 4250 })).toBe(true);
-    expect(reachableByPlay({ price: 12000 })).toBe(true); // past one campaign of pay (11,176), still finite
+    expect(reachableByPlay({ price: 12000 })).toBe(true); // past one campaign of pay (11,224), still finite
     expect(reachableByPlay({ roeMin: 101 })).toBe(false);
     expect(reachableByPlay({ starsMin: 145 })).toBe(false); // Was 130 over 129 stars (144 over 48 missions)
     expect(reachableByPlay({ price: -1 })).toBe(false);
