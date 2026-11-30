@@ -37,7 +37,19 @@ function stepRun(yml: string, name: string): string {
   return body.join('\n');
 }
 
-const STEP = stepRun(ci, 'Twin check (same-PR rule)');
+/** The whole text of the step called `name`: its `- name:` line down to the next line at or above its indent. */
+function stepBlock(yml: string, name: string): string {
+  const lines = yml.split('\n');
+  const at = lines.findIndex((l) => l.trim() === `- name: ${name}`);
+  if (at < 0) throw new Error(`no step named "${name}"`);
+  const indent = lines[at].length - lines[at].trimStart().length;
+  let end = at + 1;
+  while (end < lines.length && (lines[end].trim() === '' || lines[end].length - lines[end].trimStart().length > indent)) end++;
+  return lines.slice(at, end).join('\n');
+}
+
+const STEP_NAME = 'Twin check (same-PR rule)';
+const STEP = stepRun(ci, STEP_NAME);
 
 interface World {
   /** The shallow clone the step runs in (HEAD = the PR's merge commit, depth 1). */
@@ -104,20 +116,20 @@ function world(opts: { prTouchesLegacy?: boolean; devAfter?: number; unrelatedBa
 }
 
 /** Runs the step as ci.yml has it, then twin-check on the base the step handed it. */
-function runStep(w: World): { stepCode: number; stderr: string; check?: { code: number; out: string[] } } {
+function runStep(w: World): { stepCode: number; stderr: string; args?: string[]; check?: { code: number; out: string[] } } {
   const out = path.join(w.bin, 'args.txt');
-  const script = STEP.replaceAll('${{ github.base_ref }}', 'dev');
-  const r = spawnSync('bash', ['-e', '-c', script], {
+  const r = spawnSync('bash', ['-e', '-c', STEP], {
     cwd: w.clone,
     encoding: 'utf8',
     env: { ...process.env, PATH: `${w.bin}:${process.env.PATH}`, STUB_OUT: out, BASE_REF: 'dev', GIT_TERMINAL_PROMPT: '0' },
   });
   if (r.status !== 0) return { stepCode: r.status ?? -1, stderr: `${r.stdout}${r.stderr}` };
-  const base = readFileSync(out, 'utf8').split('\n').find((a) => a.startsWith('--base='));
+  const args = readFileSync(out, 'utf8').split('\n').filter((a) => a.length > 0);
+  const base = args.find((a) => a.startsWith('--base='));
   if (base === undefined) throw new Error('the step never called twin-check with --base');
   const lines: string[] = [];
   const code = runTwinCheck([base], { ...realIo, root: w.clone, log: (l) => lines.push(l), err: (l) => lines.push(l) });
-  return { stepCode: 0, stderr: r.stderr, check: { code, out: lines } };
+  return { stepCode: 0, stderr: r.stderr, args, check: { code, out: lines } };
 }
 
 describe('the twin-check step of ci.yml (GH-1882)', () => {
@@ -125,11 +137,22 @@ describe('the twin-check step of ci.yml (GH-1882)', () => {
     expect(STEP).toContain('twin-check.ts');
   });
 
+  it('keeps expressions out of the script: no `${{` in the run block, and the base ref arrives through the step\'s env', () => {
+    // The script above runs as written, so an expression left in it would not be expanded here and would pass unseen: it is refused outright.
+    expect(STEP).not.toContain('${{');
+    const block = stepBlock(ci, STEP_NAME);
+    const env = block.slice(block.indexOf('env:'), block.indexOf('run: |'));
+    expect(env).toMatch(/^\s+BASE_REF: \$\{\{ github\.base_ref \}\}\s*$/m);
+    expect(block.indexOf('env:')).toBeGreaterThan(-1);
+  });
+
   it('does NOT charge a PR for a legacy-file change made on dev after it was cut (main lags dev)', () => {
     const r = runStep(world());
     expect(r.stepCode, r.stderr).toBe(0);
     expect(r.check?.out.join('\n')).toContain('1 changed file(s)'); // other.txt, the PR's own
     expect(r.check?.code).toBe(0);
+    // The exact call: the tools package's tsx runs twin-check on the named base, and nothing follows it.
+    expect(r.args).toEqual(['--filter', '@lions/tools', 'exec', 'tsx', 'src/ci/twin-check.ts', '--base=origin/dev']);
   });
 
   it('still FAILS a PR that changes the legacy file without its twin', () => {
