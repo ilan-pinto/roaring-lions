@@ -250,7 +250,7 @@ jobs:
           # dev's own. Then name the scenarios from what the commit will actually change against dev, not from what the capture changed against the ref.
           apply_scoped() {
             mkdir -p tools/golden-baselines
-            node "$TOOLS/bless-scoped.mjs" --stash="$STASH" --target=tools/golden-baselines --changes-file="$CHANGES_FILE" --scenario="${SCENARIO:-}"
+            node "$TOOLS/bless-scoped.mjs" --stash="$STASH" --target=tools/golden-baselines --changes-file="$CHANGES_FILE" --named="${SCENARIO:-}"
             git add -- tools/golden-baselines
             CHANGES="$(git diff --cached --name-status -- tools/golden-baselines)"
             CHANGED_SCENARIOS="$(git diff --cached --name-only -- tools/golden-baselines | grep -E '\.png$' | xargs -r -n1 basename | sed 's/\.png$//' | sort -u | paste -sd, - || true)"

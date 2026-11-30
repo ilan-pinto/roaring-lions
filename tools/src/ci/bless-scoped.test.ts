@@ -136,7 +136,7 @@ describe('the CLI', () => {
     const target = tree({ [`${ENV}/aftermath.png`]: 'o', [`${ENV}/rubble.png`]: 'dev', [`${ENV}/manifest.json`]: man({ commit: 'd', blessedAt: 'T0', reason: 'dr' }, { aftermath: 'ao', rubble: 'rd' }) });
     const changes = tree({ 'c.txt': ` M tools/golden-baselines/${ENV}/aftermath.png\n M tools/golden-baselines/${ENV}/manifest.json\n` });
     const c = quiet();
-    expect(main([`--stash=${stash}`, `--target=${target}`, `--changes-file=${path.join(changes, 'c.txt')}`, '--scenario=aftermath'], c.io)).toBe(0);
+    expect(main([`--stash=${stash}`, `--target=${target}`, `--changes-file=${path.join(changes, 'c.txt')}`, '--named=aftermath'], c.io)).toBe(0);
     expect(c.lines.some((l) => l.startsWith('::warning title=Bless scoped::') && l.includes('rubble.png'))).toBe(true);
     expect(c.lines.some((l) => l.startsWith('bless-scoped: wrote 1 picture(s)'))).toBe(true);
   });

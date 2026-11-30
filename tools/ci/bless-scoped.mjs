@@ -168,11 +168,11 @@ function parseArgs(argv) {
   return out;
 }
 
-/** CLI: `node bless-scoped.mjs --stash=<dir> --target=<dir> --changes-file=<file> [--scenario=<csv>]`. Prints workflow commands; exit 1 on a usage error. */
+/** CLI: `node bless-scoped.mjs --stash=<dir> --target=<dir> --changes-file=<file> [--named=<csv>]`. Prints workflow commands; exit 1 on a usage error. */
 export function main(argv, io = { log: (l) => console.log(l), err: (l) => console.error(l) }) {
   const a = parseArgs(argv);
   if (!a.stash || !a.target || !a['changes-file']) {
-    io.err('usage: bless-scoped.mjs --stash=<dir> --target=<dir> --changes-file=<file> [--scenario=<csv>]');
+    io.err('usage: bless-scoped.mjs --stash=<dir> --target=<dir> --changes-file=<file> [--named=<csv>]');
     return 1;
   }
   const changed = changedPaths(readFileSync(a['changes-file'], 'utf8'));
@@ -180,7 +180,7 @@ export function main(argv, io = { log: (l) => console.log(l), err: (l) => consol
     io.err('bless-scoped: the changes file names no path under tools/golden-baselines: a bless with nothing changed is refused here, never silently widened to the whole directory');
     return 1;
   }
-  const r = applyScopedBless({ stash: a.stash, target: a.target, changed, scenario: a.scenario });
+  const r = applyScopedBless({ stash: a.stash, target: a.target, changed, scenario: a.named });
   for (const w of r.warnings) io.log(`::warning title=Bless scoped::${w}`);
   for (const n of r.notices) io.log(`::notice title=Bless scoped::${n}`);
   io.log(`bless-scoped: wrote ${r.written.length} picture(s) (${r.written.join(', ') || 'none'}) and ${r.manifests.length} manifest(s) onto dev's tip; every other baseline file is dev's own`);
