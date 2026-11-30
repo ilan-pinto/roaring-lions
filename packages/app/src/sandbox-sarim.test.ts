@@ -94,36 +94,39 @@ describe('the Sarim Free play force (GH-1381)', () => {
     }
   });
 
-  // "Out of contact" is a property of play, not of a tile count: the old test held the closest cross-side pair to 10 tiles (7 after GH-1360 S4 moved the front
-  // ranks nearer), a ratchet on a proxy. What the player meets is whether anyone shoots before an order is given, so that is what is held: with every unit idle,
-  // no `fire` event in the first IDLE_TICKS (600, 30 s). It is the SAME property on the merge base and on the layout: 16 maps fail it today (19 at the base),
-  // 15 of them on tick 1 or 5, and that is pre-existing (GH-1895), so they are NAMED, each with a demotion check below.
+  // "Out of contact" is a property of play, not of a tile count (the old test held the closest cross-side pair to 10 tiles, a ratchet on a proxy). What the player meets is
+  // whether anyone is SHOT AT before an order is given, so that is what is held: with every unit idle, no round fired at a UNIT in the first IDLE_TICKS (600, 30 s).
+  // (GH-1895.) It is NOT "no fire event": on 15 of these maps the KDF opposition cuts a wall it spawned beside from tick 1, the single-player breach rule applied to an
+  // idle, goal-less unit (GH-1907, a sim question), and a test that counted those rounds read an opening firefight that never happens. The one map where units really met
+  // was `beit_sahwan_4`: its heuristic anchors stood the forces 16 tiles apart (a `gun_truck` against the Lavi at tick 15), now a measured seat (`SANDBOX_SEATS`).
   const IDLE_TICKS = 600;
-  /** The maps whose first idle shot comes inside IDLE_TICKS (GH-1895). When a map stops, its demotion check fails: delete the entry. */
-  const FIRES_EARLY: readonly string[] = [
-    'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'khan_rafid_3', 'deir_amun', 'deir_amun_2', 'deir_amun_3', 'jurf_nadi_4',
-    'bir_tarsha_3', 'bir_tarsha_4', 'mina_sahil_2', 'qasr_liwan', 'qasr_liwan_5', 'umm_zeitoun_3', 'umm_zeitoun_4', 'wadi_halam_basin',
-  ];
-  /** The tick of the first `fire` event over IDLE_TICKS idle ticks, or -1. */
-  function firstIdleShot(mapId: MapId): number {
+  /** Rounds fired over IDLE_TICKS idle ticks, at a unit (`target >= 0`) and at a structure. */
+  function idleFire(mapId: MapId): { atUnits: number; atStructures: number; firstAtUnit: number } {
     const { sim, typeOf, anchors } = world(mapId);
     sarimSandboxSpawns(sim, typeOf, anchors, { civ: false });
+    let atUnits = 0;
+    let atStructures = 0;
+    let firstAtUnit = -1;
     for (let t = 0; t < IDLE_TICKS; t++) {
-      if (sim.tick().some((e) => e.kind === 'fire')) return sim.tickCount;
+      for (const e of sim.tick()) {
+        if (e.kind !== 'fire') continue;
+        if (e.target >= 0) {
+          atUnits++;
+          if (firstAtUnit < 0) firstAtUnit = sim.tickCount;
+        } else atStructures++;
+      }
     }
-    return -1;
+    return { atUnits, atStructures, firstAtUnit };
   }
-  it(`no shot is fired in the first ${IDLE_TICKS} idle ticks on any listed map but the named ${FIRES_EARLY.length} (GH-1895)`, () => {
-    const fired = ids.filter((mapId) => firstIdleShot(mapId) >= 0);
-    expect(fired.filter((m) => !FIRES_EARLY.includes(m)), 'a map that opens in a firefight and is not on the named list').toEqual([]);
+  it(`no round is fired at a unit in the first ${IDLE_TICKS} idle ticks on any listed map (GH-1895)`, () => {
+    const hit = ids.map((mapId) => ({ mapId, ...idleFire(mapId) })).filter((r) => r.atUnits > 0);
+    expect(hit.map((r) => `${r.mapId}: ${r.atUnits} rounds at units from tick ${r.firstAtUnit}`), 'a map that opens in a firefight').toEqual([]);
+  }, 120_000);
+  it('the detector sees fire: the opposition still cuts walls on beit_sahwan_2 (GH-1907; when the sim stops it, delete this control)', () => {
+    const r = idleFire('beit_sahwan_2');
+    expect(r.atStructures, 'rounds at structures').toBeGreaterThan(100);
+    expect(r.atUnits).toBe(0);
   });
-  it('every named early-fire map still fires early (the demotion check: when one stops, delete its entry)', () => {
-    for (const mapId of FIRES_EARLY as readonly MapId[]) {
-      expect(ids, `${mapId} is a listed map`).toContain(mapId);
-      expect(firstIdleShot(mapId), `${mapId}: no shot inside ${IDLE_TICKS} idle ticks any more -- delete it from FIRES_EARLY`).toBeGreaterThanOrEqual(0);
-    }
-  });
-
   it('garrisons nobody (the roof cutaway precondition the KDF force pins too)', () => {
     for (const mapId of ids) {
       const { sim, typeOf, anchors } = world(mapId);
