@@ -28,6 +28,13 @@
 # workflow from". NOTE: until a promotion carries this file to `main`, a
 # dispatch on `main` still runs main's older copy, which targets `main`.
 #
+# What it writes onto `dev` (GH-1927): ONLY the scenarios it blessed. The capture is taken on the dispatched ref, which may be behind `dev`'s baselines
+# (another PR blessed on `dev` since this one last merged it). The old step copied the ref's whole baseline directory over `dev`'s tip and so put
+# every picture that other bless changed back to the old one; `tools/ci/bless-scoped.mjs` now writes only the PNGs the capture changed against the ref
+# (plus any named in `scenario`), merges only their entries and the header (commit, blessedAt, reason) into `dev`'s manifest, and leaves every other file
+# exactly as `dev` has it, on the review branch and on `direct: true` alike. It warns, and does not refuse, when the ref is behind `dev` on a picture
+# outside that set. Tested by tools/src/ci/bless-commit-step.test.ts, which runs this step against a fixture where `dev` has a newer `rubble.png`.
+#
 # Two jobs this workflow does that a local `pnpm golden-baseline:bless` cannot:
 #
 #   1. It is where `linux-x64-swiftshader` -- the environment CI actually judges
@@ -218,10 +225,6 @@ jobs:
           echo "Baseline files being committed:"
           echo "$CHANGES"
 
-          # Scenarios that changed: the per-environment directory holds one
-          # PNG per scenario, so name them from the file paths.
-          CHANGED_SCENARIOS="$(echo "$CHANGES" | awk '{print $NF}' | grep -E '\.png$' | xargs -n1 basename | sed 's/\.png$//' | sort -u | paste -sd, - || true)"
-          [ -n "$CHANGED_SCENARIOS" ] || CHANGED_SCENARIOS="(none named: manifest only)"
           ARTIFACTS_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}#artifacts"
 
           # The captured PNGs are the only thing worth keeping out of this
@@ -229,8 +232,30 @@ jobs:
           # moves HEAD to dev and the workflow may have been dispatched on any
           # ref but main -- as it was for the first Linux bless, which ran on
           # `feat/three-renderer` because main still held the broken code.
+          # The changed-file list (against the DISPATCHED ref) and the scoped-write
+          # script are parked with them: HEAD moves to dev, which may be behind this
+          # ref's copy of the script, and the list is what names the blessed set.
           STASH="$(mktemp -d)"
           cp -R tools/golden-baselines/. "$STASH/"
+          CHANGES_FILE="$(mktemp)"
+          echo "$CHANGES" > "$CHANGES_FILE"
+          TOOLS="$(mktemp -d)"
+          if [ ! -f tools/ci/bless-scoped.mjs ]; then
+            echo "::error title=Scoped write missing::tools/ci/bless-scoped.mjs is not on this ref. Merge dev into the branch (GH-1927): without it the bless would copy the whole baseline directory over dev."
+            exit 1
+          fi
+          cp tools/ci/bless-scoped.mjs "$TOOLS/"
+
+          # GH-1927: write ONLY the blessed scenarios onto dev's tip (their PNGs, their manifest entries and the header); every other baseline file stays
+          # dev's own. Then name the scenarios from what the commit will actually change against dev, not from what the capture changed against the ref.
+          apply_scoped() {
+            mkdir -p tools/golden-baselines
+            node "$TOOLS/bless-scoped.mjs" --stash="$STASH" --target=tools/golden-baselines --changes-file="$CHANGES_FILE" --scenario="${SCENARIO:-}"
+            git add -- tools/golden-baselines
+            CHANGES="$(git diff --cached --name-status -- tools/golden-baselines)"
+            CHANGED_SCENARIOS="$(git diff --cached --name-only -- tools/golden-baselines | grep -E '\.png$' | xargs -r -n1 basename | sed 's/\.png$//' | sort -u | paste -sd, - || true)"
+            [ -n "$CHANGED_SCENARIOS" ] || CHANGED_SCENARIOS="(none named: manifest only)"
+          }
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -256,9 +281,7 @@ jobs:
             for attempt in 1 2 3; do
               git fetch origin dev
               git checkout -f -B dev origin/dev
-              mkdir -p tools/golden-baselines
-              cp -R "$STASH/." tools/golden-baselines/
-              git add -- tools/golden-baselines
+              apply_scoped
               if git diff --cached --quiet; then
                 echo "::notice title=Baseline unchanged::Already on dev byte for byte."
                 exit 0
@@ -289,9 +312,7 @@ jobs:
           BRANCH="visual-bless/${GITHUB_RUN_ID}"
           git fetch origin dev
           git checkout -f -B "$BRANCH" origin/dev
-          mkdir -p tools/golden-baselines
-          cp -R "$STASH/." tools/golden-baselines/
-          git add -- tools/golden-baselines
+          apply_scoped
           if git diff --cached --quiet; then
             echo "::notice title=Baseline unchanged::Already on dev byte for byte."
             exit 0
@@ -305,7 +326,7 @@ jobs:
             echo ""
             echo "**Reason:** $REASON"
             echo ""
-            echo "**Scenarios changed:** $CHANGED_SCENARIOS"
+            echo "**Scenarios changed:** $CHANGED_SCENARIOS (only the blessed scenarios are written onto dev; every other baseline file is dev's own, GH-1927)"
             echo ""
             echo "**Captures:** ${ARTIFACTS_URL} (artifact \`visual-baseline-bless-captures\`, kept 14 days). Look at the pictures before merging: once merged they are the reference the gate judges against."
             echo ""
