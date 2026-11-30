@@ -2495,7 +2495,8 @@ BLACK_PART_SHARE = 0.90
 def black_texel_reading(path, js=None, bin_=None):
     """[(part, vertices, share of them on near-black texels)] for every primitive whose material carries a
     `baseColorTexture`, sampled at each vertex's own UV in THAT material's image (not `images[0]`), with the
-    validator's UV convention (no v flip, clipped). A textured primitive that cannot be read (no TEXCOORD set, Draco)
+    validator's UV convention (no v flip, clipped). A skinned primitive is read whole AND once per weapon bone its
+    vertices are dominated by (`<mesh>[k]@<prefix>_weapon`), so each hand weapon of a merged `weapon` mesh is a part. A textured primitive that cannot be read (no TEXCOORD set, Draco)
     reads share None, which the check refuses: nothing here may pass by being skipped."""
     import io
     import numpy as np
@@ -2512,7 +2513,15 @@ def black_texel_reading(path, js=None, bin_=None):
         return decoded[i]
     out = []
     mats = js.get("materials") or []
-    for mesh in js.get("meshes") or []:
+    nodes = js.get("nodes") or []
+    # the joint names of each skinned mesh's skin (its first skinned node's), so a primitive's vertices can be grouped by
+    # their WEAPON bone: the importers merge every hand weapon of a team into one `weapon` primitive, and one black
+    # weapon of three read as that one part is a third of it, far under the share (GH-1905, the review, 30 Nov)
+    skin_names = {}
+    for n in nodes:
+        if "mesh" in n and "skin" in n and n["mesh"] not in skin_names:
+            skin_names[n["mesh"]] = [nodes[j].get("name", "") for j in js["skins"][n["skin"]]["joints"]]
+    for mi, mesh in enumerate(js.get("meshes") or []):
         for k, prim in enumerate(mesh.get("primitives") or []):
             if "material" not in prim:
                 continue
@@ -2530,7 +2539,18 @@ def black_texel_reading(path, js=None, bin_=None):
             px = np.clip((uv[:, 0] * w).astype(int), 0, w - 1)
             py = np.clip((uv[:, 1] * h).astype(int), 0, h - 1)
             black = img[py, px].sum(1) < BLACK_TEXEL_SUM
-            out.append((name, len(uv), float(black.mean()) if len(uv) else None))
+            groups = [(name, np.ones(len(uv), dtype=bool))]
+            attrs = prim["attributes"]
+            if mi in skin_names and "JOINTS_0" in attrs and "WEIGHTS_0" in attrs:
+                jj = _glb_accessor(js, bin_, attrs["JOINTS_0"]).astype(int)
+                ww = _glb_accessor(js, bin_, attrs["WEIGHTS_0"]).astype(float)
+                dom = np.array(skin_names[mi], dtype=object)[jj[np.arange(len(jj)), ww.argmax(1)]]
+                weapon = np.array([str(d).endswith("_weapon") for d in dom], dtype=bool)
+                for bone in sorted({str(d) for d in dom[weapon]}):
+                    groups.append((f"{name}@{bone}", dom == bone))
+            for gname, mask in groups:
+                n = int(mask.sum())
+                out.append((gname, n, float(black[mask].mean()) if n else None))
     return out
 
 

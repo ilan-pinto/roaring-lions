@@ -10,6 +10,8 @@ because both weapon-part exporters lost their generated image (tools/units/part_
 
 Inputs, each built in BYTES and read back through the same reader the gate uses:
   1. the shipped inf_grenadier.glb, its atlas swapped for an all-black one        -> red (and the file itself green)
+  1b. the same file with only the leader's carbine tile black (one weapon of three) -> red on gre1_weapon alone
+      (read as the one merged `weapon` primitive it is 33%: each weapon bone is its own part, the review of 30 Nov)
   2. a synthetic part, 100 vertices on 100 distinct texels, k of them black:
        k = 89 -> green, k = 90 -> red (the share edge)
   3. the same part with every texel (2, 2, 2), R+G+B 6 -> green; (2, 2, 1), 5 -> red (the near-black edge)
@@ -24,6 +26,7 @@ Falsified on the implementation (one-line mutations of validate_mesh_assets.py, 
   - the material's image -> `image(0)`: case 4 both ways, red here;
   - `out.append((name, 0, None))` -> `continue`: case 5 green, red here;
   - the `parts == 0` failure deleted: case 6 green, red here.
+  - the weapon-bone grouping off (`endswith("_weapon")` -> `endswith("_weaponX")`): case 1b green, red here.
 And on the tree before this branch's re-export: today's inf_grenadier.glb weapon 100% (2,422 vertices), and the three
 part files (grenade_launcher, kdf_carbine, its pre_gh826 copy) 100% each, all refused; the next-worst part in
 art/meshes and art/parts reads 26% (house_lod1 trim).
@@ -138,6 +141,26 @@ def main():
         f = run(d)
         expect(any("weapon" in x for x in f) and any("uniform" in x for x in f),
                f"1. inf_grenadier.glb, atlas black: weapon and uniform refused ({len(f)} failure(s))")
+
+        # 1b. one weapon of three black: the leader's carbine tile (the atlas's middle third, which only gre1_weapon
+        # samples) painted black. The importer merges every hand weapon into ONE `weapon` primitive, so read as one part
+        # this is the carbine's share of the merged mesh, far under 90%: the check groups vertices by their weapon bone.
+        d, p = case("one_weapon")
+        js, bin_ = v._read_glb_chunks(GRENADIER)
+        js = json.loads(json.dumps(js))
+        im = js["images"][0]
+        bv = js["bufferViews"][im["bufferView"]]
+        atlas = np.asarray(Image.open(io.BytesIO(bin_[bv.get("byteOffset", 0):bv.get("byteOffset", 0) + bv["byteLength"]]))
+                           .convert("RGB")).copy()
+        w = atlas.shape[1]
+        atlas[:, w // 3:2 * w // 3] = 0
+        nbv, bin_ = append_view(js, bin_, png(atlas))
+        js["images"][0] = {"bufferView": nbv, "mimeType": "image/png"}
+        write_glb(p, js, bin_)
+        f = run(d)
+        expect(any("gre1_weapon" in x for x in f) and not any("gre0_weapon" in x or "gre2_weapon" in x for x in f),
+               f"1b. inf_grenadier.glb, the leader's carbine tile black: gre1_weapon refused, the launchers not "
+               f"({len(f)} failure(s))")
 
         # 2. the share edge
         for k, red in ((89, False), (90, True)):
