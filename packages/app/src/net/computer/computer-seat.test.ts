@@ -103,24 +103,11 @@ describe('a match against the computer seat runs to a result with no network at 
     expect(run.computerOrders).toBeGreaterThan(0);
   }, 300_000);
 
-  /** The milh_flats seed whose match never ends (GH-1896): a computer force with no anti-air cannot finish a human whose last unit is a `heli_peten`. */
-  const NAMED_STALL_SEED = 1001;
-  it('a passive human on milh_flats (the worst cell) is found: the match reaches a result inside 20 sim-minutes, seeds 1002 and 1003 (1001 is the named stall below)', () => {
-    // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moves the opening, and seed 1001 then ends with only the human's `heli_peten` alive over a computer force that cannot shoot
-    // aircraft (seeds 1001 to 1008: 1001 and 1007 never end, 1005 and 1008 end late, with only the Peten left). Not S5b's fault -- the spawn change exposes a real gap, GH-1896, a
-    // design call for the lead -- so the seed is KEPT, not swapped, and pinned as a stall below. Was seeds 1001-1003, all with a result.
-    for (const seed of [1002, 1003]) {
+  it('a passive human on milh_flats (the worst cell) is found: the match reaches a result inside 20 sim-minutes, seeds 1001-1003', () => {
+    for (const seed of [1001, 1002, 1003]) {
       const run = play({ ...REQ, map: 'milh_flats', seed }, { maxTicks: 24_000 });
       expect(run.result, `seed ${seed}: no result after ${run.ticks} ticks`).not.toBeNull();
     }
-  }, 600_000);
-  it(`the named stall (GH-1896): seed ${NAMED_STALL_SEED} on milh_flats reaches NO result in 24,000 ticks, the human's last unit an aircraft; when it does, delete the pin and restore the seed to the test above`, () => {
-    const run = play({ ...REQ, map: 'milh_flats', seed: NAMED_STALL_SEED }, { maxTicks: 24_000 });
-    expect(run.result, `seed ${NAMED_STALL_SEED} now reaches a result (tick ${run.ticks}): the stall is gone -- delete this pin`).toBeNull();
-    const sim = run.world.sim;
-    const left: string[] = [];
-    for (let i = 0; i < sim.entityCount; i++) if (sim.state.alive[i] === 1 && sim.state.side[i] === 0) left.push(sim.unitTypes[sim.state.typeIdx[i]].id);
-    expect(left, 'the human side is down to its aircraft').toEqual(['heli_peten']);
   }, 600_000);
 
   it('the opening: no order before the first decision at tick 100, then the script commits what is idle at home', () => {
