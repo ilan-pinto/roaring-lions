@@ -103,6 +103,9 @@ import { SOFT_PARTICLE_GLSL, type SoftDepthSource } from '../soft-depth';
 export { VFX_BILLOW, VFX_FBM, VFX_HASH, VFX_SHADE, vfxBillboardOps, vfxBillowOps, vfxFbmOps, vfxFrameUvOps, vfxHashOps, vfxSunShadeOps, vfxValueNoiseOps } from './vfx-noise';
 
 export const FLIPBOOK_CAPACITY = 2048;
+/** WebGPU's guaranteed `maxVertexBuffers`: the flipbook geometry must not carry more attributes than this (GH-1918: a 9th
+ *  failed every node-path flipbook pipeline). */
+export const FLIPBOOK_VERTEX_BUFFERS = 8;
 export const FLIP_FIRE = 0;
 export const FLIP_SMOKE = 1;
 export const FLIP_DIRT = 2;
@@ -159,8 +162,9 @@ const VERT = /* glsl */ `
   attribute float aSeed;
   attribute float aTint;
   attribute float aWhite;
-  attribute float aAlpha;
-  attribute float aStretch;
+  // GH-1918: x the per-instance alpha multiplier (GH-1197), y the streak (aStretch). One vec2, because WebGPU allows 8 vertex
+  // buffers a pipeline and the flipbook already used 8 (FLIPBOOK_VERTEX_BUFFERS).
+  attribute vec2 aAlphaStretch;
   uniform float uTime;
   uniform float uFirePass;
   uniform float uQuadScale;
@@ -207,6 +211,7 @@ const VERT = /* glsl */ `
     // its tail behind: aStretch > 0 is seconds of travel at its current velocity (a motion streak); aStretch < 0 is that share of
     // the way back to where it was launched (a trail that holds its shape as it slows). aStretch 0, every other billow, keeps the
     // billboard below.
+    float aStretch = aAlphaStretch.y;
     vec3 ax = right;
     vec3 ay = up;
     vec3 tail = vec3(0.0);
@@ -236,7 +241,7 @@ const VERT = /* glsl */ `
     vAge = age;
     vTint = aTint;
     vWhite = aWhite;
-    vAlpha = aAlpha;
+    vAlpha = aAlphaStretch.x;
     gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   }
 `;
@@ -861,9 +866,9 @@ export class FlipbookFx {
   private readonly smokeMaterial: THREE.ShaderMaterial;
   private readonly fireMaterial: THREE.ShaderMaterial;
   /** GH-1197: per-instance alpha multiplier, 1 for every recipe that does not author `alpha`. */
-  private readonly alphaMul: THREE.InstancedBufferAttribute;
-  /** GH-1918: seconds of travel a billow is streaked along its own velocity; 0 (every billow but a streak) is the billboard. */
-  private readonly stretch: THREE.InstancedBufferAttribute;
+  /** x: the per-instance alpha multiplier (GH-1197); y (GH-1918): the streak, `FlipbookSpawn.stretch`, 0 the billboard. One vec2
+   *  attribute, not two floats: WebGPU allows `FLIPBOOK_VERTEX_BUFFERS` vertex buffers a pipeline. */
+  private readonly alphaStretch: THREE.InstancedBufferAttribute;
   private head = 0;
   private written = 0;
   private timeMs = 0;
@@ -899,17 +904,17 @@ export class FlipbookFx {
     this.seed = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     this.tint = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     this.white = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
-    this.alphaMul = new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1);
-    this.stretch = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
-    for (const a of [this.origin, this.vel, this.params, this.seed, this.tint, this.white, this.alphaMul, this.stretch]) a.setUsage(THREE.DynamicDrawUsage);
+    const as = new Float32Array(capacity * 2);
+    for (let k = 0; k < capacity; k++) as[k * 2] = 1;
+    this.alphaStretch = new THREE.InstancedBufferAttribute(as, 2);
+    for (const a of [this.origin, this.vel, this.params, this.seed, this.tint, this.white, this.alphaStretch]) a.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('aOrigin', this.origin);
     geometry.setAttribute('aVel', this.vel);
     geometry.setAttribute('aParams', this.params);
     geometry.setAttribute('aSeed', this.seed);
     geometry.setAttribute('aTint', this.tint);
     geometry.setAttribute('aWhite', this.white);
-    geometry.setAttribute('aAlpha', this.alphaMul);
-    geometry.setAttribute('aStretch', this.stretch);
+    geometry.setAttribute('aAlphaStretch', this.alphaStretch);
     geometry.instanceCount = 0;
     const uniforms = (firePass: number): Record<string, THREE.IUniform> => ({
       uTime: { value: 0 },
@@ -1169,10 +1174,10 @@ export class FlipbookFx {
     (this.seed.array as Float32Array)[i] = this.rand();
     (this.tint.array as Float32Array)[i] = tint;
     (this.white.array as Float32Array)[i] = white;
-    (this.alphaMul.array as Float32Array)[i] = alpha;
-    (this.stretch.array as Float32Array)[i] = stretch;
+    (this.alphaStretch.array as Float32Array)[i * 2] = alpha;
+    (this.alphaStretch.array as Float32Array)[i * 2 + 1] = stretch;
     // Upload only the touched slot.
-    for (const [attr, size] of [[this.origin, 3], [this.vel, 3], [this.params, 4], [this.seed, 1], [this.tint, 1], [this.white, 1], [this.alphaMul, 1], [this.stretch, 1]] as const) {
+    for (const [attr, size] of [[this.origin, 3], [this.vel, 3], [this.params, 4], [this.seed, 1], [this.tint, 1], [this.white, 1], [this.alphaStretch, 2]] as const) {
       attr.addUpdateRange(i * size, size);
       attr.needsUpdate = true;
     }

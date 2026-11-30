@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { NUMBER_OPS as numOps } from '../fog-ops';
-import { flipbookStreakOps, STREAK_MAX } from './flipbook-fx';
+import { FLIPBOOK_VERTEX_BUFFERS, FlipbookFx, flipbookStreakOps, STREAK_MAX } from './flipbook-fx';
 import { vfxBillboardOps } from './vfx-noise';
 
 const right = { x: 1, y: 0, z: 0 };
@@ -60,5 +60,18 @@ describe('the streak (GH-1918)', () => {
     expect(STREAK_MAX).toBe(6);
     const far = corner(-0.5, 0, { stretch: -1, origin: { x: -90, y: 2, z: 5 } });
     expect(far.x).toBeCloseTo(6.75, 12);
+  });
+});
+
+describe('the flipbook fits a WebGPU pipeline (GH-1918)', () => {
+  it('its geometry carries at most FLIPBOOK_VERTEX_BUFFERS (8) vertex attributes, the streak packed beside the alpha', () => {
+    // A 9th attribute (aStretch on its own) made every node-path flipbook pipeline fail: "Vertex buffer count (9) exceeds the
+    // maximum number of vertex buffers (8)" (the webgpu backend arm on CI).
+    const fx = new FlipbookFx(4);
+    const names = Object.keys(fx.mesh.geometry.attributes);
+    expect(names.length, names.join(',')).toBeLessThanOrEqual(8);
+    expect(FLIPBOOK_VERTEX_BUFFERS).toBe(8);
+    expect(names).toContain('aAlphaStretch');
+    fx.dispose();
   });
 });

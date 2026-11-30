@@ -212,7 +212,9 @@ export function createNodeFlipbookMaterial(
   const { right, up } = viewRows(V);
   const c = TSL.positionGeometry;
   // The mock's quad and lift; uQuadScale stays the record's (1) so a capture can still resize the quad without a rebuild.
-  const aStretch = TSL.attribute('aStretch', 'float');
+  // GH-1918: alpha (x) and the streak (y) share one vec2 attribute: WebGPU allows 8 vertex buffers a pipeline.
+  const aAlphaStretch = TSL.attribute('aAlphaStretch', 'vec2');
+  const aStretch = aAlphaStretch.y;
   const world = maths.streakOps(o, {
     type, age, vel: { x: aVel.x, y: aVel.y, z: aVel.z }, origin: { x: aOrigin.x, y: aOrigin.y, z: aOrigin.z }, stretch: aStretch,
     centre: { x: p.x, y: p.y, z: p.z }, size: p.size, quad: uQuadScale, right, up, c: { x: c.x, y: c.y }, lift: 0.32,
@@ -232,8 +234,8 @@ export function createNodeFlipbookMaterial(
   // `soot_tail: false` (GH-1705 D1), which `flipbookShadeOps` reads to fade that instance as it cools instead of turning it to soot.
   const vTint = TSL.varying(TSL.attribute('aTint', 'float'));
   const vWhite = TSL.varying(TSL.attribute('aWhite', 'float'));
-  // GH-1197: the per-instance alpha multiplier (`aAlpha`, 1 unless a recipe authors `alpha`), the legacy shader's `vAlpha`.
-  const vAlpha = TSL.varying(TSL.attribute('aAlpha', 'float'));
+  // GH-1197: the per-instance alpha multiplier (`aAlphaStretch.x`, 1 unless a recipe authors `alpha`), the legacy shader's `vAlpha`.
+  const vAlpha = TSL.varying(aAlphaStretch.x);
 
   // ---- the fragment ----
   const fit = (key: string) => {

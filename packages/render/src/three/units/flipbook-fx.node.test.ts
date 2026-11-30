@@ -297,7 +297,7 @@ describe('G3: each input is wired to its legacy record (the graph\'s own inputs,
     const b = boundOf(twin);
     for (const key of ['uTime', 'uQuadScale', 'uFirePass']) expect(c.uniforms.has(b[key]), key).toBe(true);
     expect(seen.alive?.[2], 'aliveOps reads uFirePass').toBe(b.uFirePass);
-    for (const a of ['aOrigin', 'aVel', 'aParams', 'aSeed', 'aTint', 'aWhite', 'aStretch']) expect(c.vertex, a).toContain(a);
+    for (const a of ['aOrigin', 'aVel', 'aParams', 'aSeed', 'aTint', 'aWhite', 'aAlphaStretch']) expect(c.vertex, a).toContain(a);
     // The motion model reads the attribute components it is handed: aParams.z the scale, aParams.w the type.
     expect(split(seen.motion?.scale).components).toBe('z');
     expect(split(seen.motion?.type).components).toBe('w');
