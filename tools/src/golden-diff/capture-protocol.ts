@@ -841,13 +841,17 @@ function baseUrl(port = 5173): string {
   return `http://localhost:${port}`;
 }
 
-/** The lead's ruling of 18 Nov 2026 (PR 1586): field works are ON by default in every KDF Free play, which draws
+/** The gate's captures opt out of the free-play defaults TWICE over. `layout=table` (GH-1360 S4, the lead's decision on PR 1893): the sandbox's force stands in the
+ *  assembly layout by default now, which moves it into frames framed to hold no unit (an APC at aftermath's edge, the force firing through open-ground), so the captures
+ *  keep the spawn tables' own offsets and the gate's frames stay independent of the start layout (`sandbox-help.ts`, `sandboxLayoutOf`).
+ *
+ *  The lead's ruling of 18 Nov 2026 (PR 1586): field works are ON by default in every KDF Free play, which draws
  *  the production dock over the canvas and spawns a demolition squad at the friendly anchor. A capture is not a
  *  player: every free-play boot the visual gate photographs opts out with this, so its frame stays the frame it
  *  was before that default (`packages/app/src/sandbox-help.ts`, `freePlayDefault`). A mission ignores it, so only
  *  a sandbox scenario carries it. `free-play-opt-out.test.ts` pins every scenario URL and the URL the
  *  menu-host register's vote opens (`screens-check.ts`'s `gotoMenuHostMission`) against the app's own boot pipeline. */
-export const CAPTURE_FREE_PLAY_OPT_OUT = 'works=0';
+export const CAPTURE_FREE_PLAY_OPT_OUT = 'works=0&layout=table';
 
 /** A free-play path a gated capture boots, opted out of the free-play defaults (`CAPTURE_FREE_PLAY_OPT_OUT`):
  *  the menu-scene-host register's sandbox (`screens-check.ts`). Relative, no leading slash. */

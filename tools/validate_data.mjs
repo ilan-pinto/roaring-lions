@@ -74,6 +74,7 @@ import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
+import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import {
   buildableOwnerFailures,
@@ -428,6 +429,8 @@ const garrisonableSymbols = new Set(
     }
     // G4: indirect fire on a unit that can garrison must hold fire inside.
     if (u) failures.push(...garrisonWeaponFailures(u, rel(file)));
+    // GH-57 S1: fixed-wing flight and sortie blocks, which the schema cannot hold to the rest of the file.
+    if (u) failures.push(...sortieFailures(u, rel(file)));
     // A carrier that cannot carry is a contradiction the schema cannot see.
     // The sim, the input layer and the unit plate all support transport, so a
     // vehicle whose whole role is carrying infantry but which declares no

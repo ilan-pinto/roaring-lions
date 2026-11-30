@@ -136,6 +136,16 @@ export const HANDS_READY_TORSO = { lean: 0, blade: 28 };
 /** A rest carry's ready stance is the sculpt's own: nothing added. Its aim blades less than the modelled hands' 38:
  *  the sculpt's arms reach the shouldered carbine from a squarer stance, and at 38 the rifle pointed away from the
  *  store camera and the support arm crossed the face. The hold still adds blade (BLADE_EXTRAS) where a hand cannot reach. */
+/**
+ * The weapon's turn at aim fraction `aim`, from the ready frame `ra` to the aim frame `rb` (GH-1877). Modelled hands: the
+ * frames slerped (GH-826). Otherwise the pre-1 Nov turn: the bore lerped between `da` and `db` and the roll re-derived
+ * from world up.
+ */
+export function weaponTurn(hands: boolean, ra: Q, rb: Q, da: V3, db: V3, aim: number, axis: V3, up: V3): Q {
+  if (hands) return qnorm(qslerp(ra, rb, aim));
+  return qmul(qbasis(norm(lerp3(da, db, aim)), [0, 1, 0]), qconj(qbasis(axis, up)));
+}
+
 export const REST_CARRY_TORSO = { lean: 0, blade: 0 };
 export const REST_CARRY_AIM_TORSO = { lean: 10, blade: 18 };
 export const HANDS_AIM_TORSO = { lean: 12, blade: 38 };
@@ -541,7 +551,10 @@ function solveHoldOnce(rig: Rig, pose: Pose, h: HoldFigure, weapon: Node, st: Ho
   // the weapon's turn: from its rest frame to the placement. A rest carry keeps the sculpt's own roll at aim 0 (the
   // carried frame itself), where the formula re-derives the roll from world up.
   const rOf = (p: { dir: V3; r?: Q }): Q => p.r ?? qmul(qbasis(p.dir, [0, 1, 0]), qconj(qbasis(h.axis, h.up)));
-  const r = qnorm(qslerp(rOf(a), rOf(b), st.aim));
+  // GH-1877 (the lead's ruling, 28 Nov): the frame slerp came with the rest carry (GH-826, 0dc1e5c0c) and is kept for modelled
+  // hands; a figure without them turns as it did before 1 Nov (the bore lerped, the roll re-derived from world up), which
+  // is what every such team ships. The two agree at aim 0 and 1, so only a part-aimed frame (a kneel transition) tells.
+  const r = weaponTurn(h.hands !== undefined, rOf(a), rOf(b), a.dir, b.dir, st.aim, h.axis, h.up);
   const dir = norm(qrot(r, h.axis));
   // The weapon bone's rest world is `weaponRest(h)` (at the rest butt, no
   // rotation), so posing its WORLD at (butt, r) maps every rest vertex v to

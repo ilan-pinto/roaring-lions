@@ -54,6 +54,22 @@ export const KNEEL_AIM_LEAN = 6;
  * saves it costs a third of its contact. Measured on inf_squad: 0 degrees, 20.5% contact; -16, 27.5%.
  */
 export const KNEEL_TRANSITION_BLADE_DEG = -16;
+
+/**
+ * GH-1877 (the lead's ruling, 28 Nov): the two transition terms 592ebbb19 brought in for modelled hands (GH-826) apply to
+ * modelled hands only, as the lean already does. A team without modelled hands keeps the pre-1 Nov path, which is what the
+ * shipped GLBs of those teams carry (the census on GH-1877), so no shipped file moves.
+ */
+/** The blade give-back through a transition, degrees, at aim fraction `a`: modelled hands only. */
+export function transitionBladeDeg(hands: boolean, a: number): number {
+  return hands ? KNEEL_TRANSITION_BLADE_DEG * 4 * a * (1 - a) : 0;
+}
+
+/** The weapon's aim fraction at clip fraction `u`. Modelled hands: the GH-826 timing; everyone else: the pre-1 Nov one. */
+export function transitionAim(clip: 'kneelIn' | 'kneelOut', hands: boolean, u: number): number {
+  if (clip === 'kneelIn') return hands ? smoothstep((u - 0.2) / 0.8) : smoothstep((u - 0.3) / 0.7);
+  return hands ? 1 - smoothstep(u / 0.85) : 1 - smoothstep(u / 0.5);
+}
 /** ...and a kneeler holds this many degrees less blade than a man standing (the same reach, from a lower, closer seat). */
 export const KNEEL_BLADE_DEG = 0;
 /**
@@ -366,7 +382,7 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
     return p;
   };
   let wristWorst = 0;
-  const finish = (p: Pose, aim: number, kneelOf: (k: Kneeler) => number): number => {
+  const finish = (p: Pose, aimOf: (k: Kneeler) => number, kneelOf: (k: Kneeler) => number): number => {
     let worst = 0;
     for (const k of kneelers) {
       if (k.hold) {
@@ -375,8 +391,8 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
         const lean = STANDING_AIM_LEAN + (kneelLean - STANDING_AIM_LEAN) * kneelOf(k);
         // A MANPAD has no hold-carry to blend from (see apply-hold.ts): it
         // aims through the whole drop and rise.
-        const a = k.hold.hold.kind === 'manpad' ? 1 : aim;
-        const hf = holdFrame(rig, p, k.hold, a, lean, true, KNEEL_TRANSITION_BLADE_DEG * 4 * a * (1 - a) + KNEEL_BLADE_DEG * kneelOf(k));
+        const a = k.hold.hold.kind === 'manpad' ? 1 : aimOf(k);
+        const hf = holdFrame(rig, p, k.hold, a, lean, true, transitionBladeDeg(k.hold.hold.hands !== undefined, a) + KNEEL_BLADE_DEG * kneelOf(k));
         worst = Math.max(worst, hf.gap);
         wristWorst = Math.max(wristWorst, hf.wristOver);
       } else {
@@ -421,7 +437,7 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
   const loopPoses = loopTimes.map((t, fi) => {
     const p = kneelingRaw(t0 + t);
     setHoldDt(fi === 0 ? null : 1 / KNEEL_FPS);
-    worst = Math.max(worst, finish(p, 1, () => 1));
+    worst = Math.max(worst, finish(p, () => 1, () => 1));
     return p;
   });
   setHoldDt(null);
@@ -459,13 +475,14 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
     if (n === k.back.thigh || n === k.back.shin || n === k.back.foot) return 1 - smoothstep(u / 0.75);
     return 1 - smoothstep(u / 0.7); // the hips first
   };
-  const plan: [string, (n: Node, u: number) => number, (u: number) => number][] = [
-    // The weapon's travel between the low ready and the aim takes most of the clip: shorter, and an arm that follows it turns
-    // 20 to 36 degrees between two 120 Hz keys, which is a snap on screen even when each frame is a good solution.
-    ['kneelIn', stageIn, (u) => smoothstep((u - 0.2) / 0.8)],
-    ['kneelOut', stageOut, (u) => 1 - smoothstep(u / 0.85)],
+  // For modelled hands the weapon's travel between the low ready and the aim takes most of the clip: shorter, and an arm that
+  // follows it turns 20 to 36 degrees between two 120 Hz keys, which is a snap on screen even when each frame is a good
+  // solution. Other teams keep the pre-1 Nov timing (`transitionAim`, GH-1877).
+  const plan: ['kneelIn' | 'kneelOut', (n: Node, u: number) => number][] = [
+    ['kneelIn', stageIn],
+    ['kneelOut', stageOut],
   ];
-  for (const [name, stage, aimAt] of plan) {
+  for (const [name, stage] of plan) {
     // A drop starts from the arms `idle` ended with and a rise from the arms the kneel ended with, so the arms go from one to
     // the other through the swings in between instead of arriving at the far one in a frame.
     for (const k of kneelers) {
@@ -480,7 +497,7 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
       const u = t / KNEEL_TRANSITION_S;
       const p = lerpPose(S, K, animated, (n) => stage(n, u));
       for (const k of kneelers) groundFigure(rig, p, k);
-      w = Math.max(w, finish(p, aimAt(u), (k) => stage(rig.node(`${k.prefix}_root`), u)));
+      w = Math.max(w, finish(p, (k) => transitionAim(name, k.hold?.hold.hands !== undefined, u), (k) => stage(rig.node(`${k.prefix}_root`), u)));
       return p;
     });
     setHoldDt(null);

@@ -11,6 +11,7 @@ import { formations } from '@lions/data';
 import { humanHeldOf, layoutOf, order, seedOf, world } from './versus-probe';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 
 const ONE = 65536;
 const MAPS = ['wadi_tarfan', 'milh_flats'] as const;
@@ -37,7 +38,7 @@ function readTwinsOf(mapId: (typeof MAPS)[number], seed: number): Twin {
   const arr = ['kdf', 'kdf'] as const;
   const { sim, typeOf, map } = world(mapId, seed, humanHeldOf('room', mapId, arr, seed));
   const { sideOfEnd, factions, ends } = layoutOf(arr);
-  const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends);
+  const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends, [undefined, undefined], roomReserved(map, factions));
   const west = force.bySide[0];
   const east = force.bySide[1];
   // The starting tiles, read before the order is processed (a tick moves the units).

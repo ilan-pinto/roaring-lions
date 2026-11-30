@@ -4,6 +4,7 @@ import { SANDBOX_KDF, type SandboxPlacement } from '../sandbox-force';
 import type { SandboxAnchors } from '../sandbox-anchors';
 import { hostileFacing } from '../sandbox-facing';
 import { placeOnOpen } from '../sandbox-place';
+import { frontOf, layOutForce } from '../start-force-layout';
 
 export interface VersusForce {
   bySide: [number[], number[]];
@@ -120,7 +121,9 @@ export function versusUnitTypes(factions: readonly [Faction, Faction], specials:
  *  `typeOf` is one id -> type map for both sides (the headless probes, and
  *  every room before per-seat kit), or one per SIDE (`buildMatchWorld`), so
  *  each side spawns the types its own kit registered. `withhold`, by SIDE, is each side's stated force handicap
- *  (GH-1389): absent on both, as in every room but an offline match against a computer level. */
+ *  (GH-1389): absent on both, as in every room but an offline match against a computer level. `reserved` (GH-1360 S4) is the ground the layout
+ *  keeps clear (`versus-reserved.ts`: a room's camps and win-mode grounds); absent, as in the probes' bare worlds, nothing is. `null` (`roomReserved` for a
+ *  `TABLE_LAYOUT_EXEMPT` room) is "no layout at all": the bodies stay on the table's own offsets. */
 export function versusSpawns(
   sim: Sim,
   typeOf: Map<string, number> | readonly [Map<string, number>, Map<string, number>],
@@ -128,6 +131,7 @@ export function versusSpawns(
   factions: readonly [Faction, Faction] = ['kdf', 'kdf'],
   ends: readonly [SpawnEnd, SpawnEnd] = ['friendly', 'hostile'],
   withhold: readonly [Withhold | undefined, Withhold | undefined] = [undefined, undefined],
+  reserved?: ReadonlySet<number> | null,
 ): VersusForce {
   if (ends[0] === ends[1]) throw new Error(`versusSpawns: the two sides need two ends, got ${ends[0]} twice`);
   const typeOfBySide = typeOf instanceof Map ? [typeOf, typeOf] as const : typeOf;
@@ -142,6 +146,12 @@ export function versusSpawns(
   const bySide: [number[], number[]] = [[], []];
   for (const [id, dx, dy] of versusForceOf(factions[atFriendly], withhold[atFriendly])) bySide[atFriendly].push(placeF(id, atFriendly, ax + dx, ay + dy, faceA));
   for (const [id, dx, dy] of versusForceOf(factions[atHostile], withhold[atHostile])) bySide[atHostile].push(placeH(id, atHostile, bx - dx, by - dy, faceB));
+  // GH-1360 S4: each end's force stands in the assembly layout facing the other end's anchor, as a mission's starting force does. The tables keep
+  // their membership and order, so entity ids and every per-entity RNG stream are what they were; only positions and facings move, before tick 0.
+  if (reserved !== null) {
+    layOutForce(sim, bySide[atFriendly], frontOf(anchors.friendly, anchors.hostile), reserved);
+    layOutForce(sim, bySide[atHostile], frontOf(anchors.hostile, anchors.friendly), reserved);
+  }
   return { bySide };
 }
 

@@ -30,6 +30,7 @@
  * the one the last build used, or the map's size or flatness differs, there
  * is nothing to diff against and the caller does a full build.
  */
+import type { ChunkSource } from './chunks';
 import type { TiledDecorPlacements } from './decor-place';
 import type { TerrainSurface } from './surface';
 import type { TiledMeshData } from './tiled-mesh';
@@ -55,8 +56,15 @@ export interface TerrainBuildState {
   readonly blocked: Uint8Array;
   readonly cover: Uint8Array;
   readonly surface: TerrainSurface;
-  readonly ground: TiledMeshData;
-  readonly scatter: TiledMeshData;
+  /** The whole-map ground build, kept so a collapse can splice it. NULL on a CHUNKED map (GH-1819, cut C): there nothing
+   *  whole-map is held at all, and `groundSource` re-emits a touched chunk from the inputs instead. */
+  readonly ground: TiledMeshData | null;
+  readonly scatter: TiledMeshData | null;
+  /** Where the chunked layers cut a chunk of the ground and scatter from: over `ground` and `scatter` when they are held, an
+   *  emitter closing over this build's own inputs when they are not. A re-cut chunk equals a slice of a full build either way
+   *  (`chunk-build.test.ts`). */
+  readonly groundSource: ChunkSource;
+  readonly scatterSource: ChunkSource;
   /** The decor placed from it, per source tile (`decor-place.ts`), spliced
    *  the same way with its own wider margin, `DECOR_SPLICE_RADIUS_TILES`. */
   readonly decorPlacements: TiledDecorPlacements;
@@ -67,10 +75,13 @@ export interface TerrainBuildState {
 export function terrainBuildState(
   input: TerrainInput,
   surface: TerrainSurface,
-  ground: TiledMeshData,
-  scatter: TiledMeshData,
+  ground: { tiled: TiledMeshData | null; source: ChunkSource },
+  scatter: { tiled: TiledMeshData | null; source: ChunkSource },
   decorPlacements: TiledDecorPlacements,
-  swardMarks: boolean = true
+  swardMarks: boolean = true,
+  /** The copies of `blocked` and `cover` the diff compares against. A chunk-source build passes the very arrays its emitters
+   *  were given (`composeTerrainFrom` freezes them), so a later re-cut reads what this build saw, never the sim's live array. */
+  frozen?: { blocked: Uint8Array; cover: Uint8Array }
 ): TerrainBuildState {
   return {
     swardMarks,
@@ -78,13 +89,22 @@ export function terrainBuildState(
     height: input.height,
     decor: input.decor,
     elevation: input.elevation,
-    blocked: input.blocked.slice(),
-    cover: input.cover.slice(),
+    blocked: frozen?.blocked ?? input.blocked.slice(),
+    cover: frozen?.cover ?? input.cover.slice(),
     surface,
-    ground,
-    scatter,
+    ground: ground.tiled,
+    scatter: scatter.tiled,
+    groundSource: ground.source,
+    scatterSource: scatter.source,
     decorPlacements,
   };
+}
+
+/** The whole-map ground and scatter builds of a state built with `retain: 'whole'`; throws on a chunk-source state. For the
+ *  specs and the splice, which compare whole builds. */
+export function wholeBuilds(s: Pick<TerrainBuildState, 'ground' | 'scatter'>): { ground: TiledMeshData; scatter: TiledMeshData } {
+  if (s.ground === null || s.scatter === null) throw new Error('this terrain state holds no whole-map build (it was built with retain: "chunks")');
+  return { ground: s.ground, scatter: s.scatter };
 }
 
 /**

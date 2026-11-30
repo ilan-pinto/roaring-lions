@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Rifle fire now uses real recorded gunshots instead of synthesised ones."]
+}

@@ -536,6 +536,11 @@ export function goldenPlan(end: number): Plan {
   return { Ts: Array.from(set).sort((a, b) => a - b), horizon: 300, tailFrom, end };
 }
 
+/** `plan` with more cuts after its own and a longer run: the late cuts are in `Ts` (ascending, none equal to the tail), `end` moves out so each can run its horizon. */
+function lateCuts(plan: Plan, late: readonly number[], end: number): Plan {
+  return { ...plan, Ts: [...plan.Ts, ...late], end };
+}
+
 const MIRROR_SEEDS = [1000, 8919] as const;
 const MIRROR_END = 24000;
 /** The stress world is the slow one: 256 entities, run to 6,000 ticks only. */
@@ -684,8 +689,13 @@ export function worldSpecs(): WorldSpec[] {
   });
   out.push({
     id: 'field works tel_marum kdf/kdf 1000',
-    // Cuts every 25 ticks through the first works (staked at 1, built in 20-40 s) and on into the fight.
-    plan: goldenPlan(1500),
+    // Cuts every 50 ticks through the first works (staked at 1, built in 20-40 s) and on into the fight, then four late cuts (GH-1360 S4): the room's two ends now start in the assembly layout,
+    // and the first unit to target a structure (`curStructure`, the other side's works) does so only at ticks 2959-2978 and 3529-3600 (92 frames in two bursts), where it did from tick 1322
+    // for 1,348 frames when the ends stood on the tables' offsets. The census is read at each cut and at the world's end: with cuts only to 1500 (and the world ending there) no cut of any
+    // witness world held the column moved, and it read "curStructure never moved in any witness world". These cuts land inside the bursts (2960, 2970, 3550, 3580), and each runs its
+    // 300 ticks, so the world now ends at 3880. (A cut set that falls between the bursts, 2900, 3000, 3500, 3650, also reads it moved, because a slot keeps its last target after the
+    // unit stops: these are sufficient, not minimal.)
+    plan: lateCuts(goldenPlan(1500), [2960, 2970, 3550, 3580], 3880),
     build: () => fieldWorksWorld('tel_marum', 1000),
     // A works-only runtime runs no production, so it delivers no unit and queues no rally order after a tick: no frame of it ends
     // with a queued command (the CLI checks that this stays true).

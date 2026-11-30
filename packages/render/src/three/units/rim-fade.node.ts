@@ -26,6 +26,7 @@
  */
 import type * as THREE from 'three';
 import type * as WEBGPU from 'three/webgpu';
+import { applyTransmittanceBlend } from '../fx-transmittance-blend';
 import { tslOps, type N } from '../fog-pass.node';
 import type { Ops } from '../fog-ops';
 import type { COLLAPSE_SHROUD_SHADE_BREAKS } from './collapse-shroud';
@@ -100,6 +101,8 @@ export function createNodeRimFadeMaterial(deps: FxTwinDeps<RimFadeMaths>, legacy
   }
 
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.colorNode = TSL.vec3(colour) as never;
   m.opacityNode = a.alpha as never;
   // `a <= 0` is discarded, as the legacy shader's `discard`.

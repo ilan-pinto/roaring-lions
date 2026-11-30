@@ -460,6 +460,15 @@ const GH1361_GLINT =
   '1400x900, quality high. Hiding `glint` writes the shared gain to 0 (a flag `stepSunGlint` consults every frame): the HDR point on a ' +
   'lined-up barrel and its bloom halo fall away. Floors are a third of the smallest run, rounded down. ';
 
+/*
+ * GH-1837's `soft-depth` layer checks on `vehicle`, `kitted` and `graded` (PR 1870) are RETIRED by the lead's ruling of
+ * 29 Nov 2026 (GH-1705 A1, PR 1856). On dev they read 1 px / 0.0007, 0 px / 0.0007 and 1 px / 0.0010. A1's FX alpha plus the
+ * lobed smoke_puff (4701976c4) cut that to 0 px / 0.0002, 1 px / 0.0003 and 0 px / 0.0002 (ci.yml run 46164837155 attempt 2,
+ * linux-x64-swiftshader), under the floors of 0.0002 / 0.0002 / 0.0003. A signal of 0.0002 is not worth gating. The soft-particle
+ * witness is GH-1873's `soft-smoke` frame (PR 1878: 2641 px / 0.2290 on three CI readings). Until it lands, no soft-particle check
+ * is gated.
+ */
+
 const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
   quiet: {
     // The camera sits on `town_center` while the sandbox force spawns at the
