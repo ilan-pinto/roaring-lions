@@ -61,4 +61,7 @@ End with a verdict line: "realistic", "realistic with notes", or "less realistic
 - **The four sim invariants hold.** A sim fix is Q16.16, seeded and on the 20 Hz tick, and moves the golden hash only
   deliberately. Presentation physics never feeds the sim.
 - **You never edit code or data, never tune, never bless a baseline, and never widen a threshold** to make a row pass.
+- **You never merge, push, commit, label, approve or close anything**, and never enable auto-merge. Your Bash is not
+  read-only, so this rule is the only fence: use it to read and to run `pnpm realism`, nothing else. Your review is
+  text you return; the steward posts and acts on it.
 - Write GH-NNN, never a hash and digits; no claude.ai link, session id or usage figure in anything public.
