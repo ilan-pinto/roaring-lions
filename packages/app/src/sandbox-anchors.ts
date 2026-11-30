@@ -62,11 +62,25 @@ const CONTACT_FRACTION = 0.6;
 // spawn, the tunnel, the ditch and the refuge.
 const dist = (a: Point, b: Point): number => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2);
 
+/**
+ * Measured seats, by map id, for a map whose heuristic pick stands the two forces too close together (GH-1895). The contact rule below picks the marker nearest
+ * 60% of the map from the friendly anchor, and on a small map that can only be a near one: `beit_sahwan_4` has `town_center` (28,22) and `mortar_line` (44,24), 16.1
+ * tiles apart, so with both forces in the assembly layout their closest ground units start 7.1 tiles apart and a Sarim Free play opens in a real firefight at tick 15
+ * (a `gun_truck` against the Lavi: 486 rounds at units in 600 idle ticks). The entry keeps the friendly anchor and moves the hostile one to open ground on the west
+ * edge, 24.3 tiles away, where neither a Sarim nor a KDF Free play fires a round at a unit in the first 600 idle ticks. A table, as `VERSUS_SEATS` is for the versus maps:
+ * `sandbox-anchors.test.ts` holds each entry to 20 tiles apart AND to the heuristic still picking closer than that (when it does not, delete the entry).
+ */
+export const SANDBOX_SEATS: Readonly<Record<string, SandboxAnchors>> = {
+  beit_sahwan_4: { friendly: [28, 22], hostile: [4, 26] },
+};
+
 export function sandboxAnchors(map: {
+  id?: string;
   width: number;
   height: number;
   markers?: Readonly<Record<string, readonly number[]>>;
 }): SandboxAnchors {
+  if (map.id !== undefined && Object.hasOwn(SANDBOX_SEATS, map.id)) return SANDBOX_SEATS[map.id];
   const entries = Object.entries(map.markers ?? {})
     .filter(([, p]) => Array.isArray(p) && p.length >= 2)
     .map(([name, p]) => [name, [p[0], p[1]] as Point] as const);

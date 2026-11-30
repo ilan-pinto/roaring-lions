@@ -14055,7 +14055,8 @@ export class ThreeRenderer implements Renderer {
       const c = k - t.clods;
       colors.push(isClod ? clod : c % 4 === 3 ? charred : chunks[c % 2]);
     }
-    return pool.spawn(plans, colors);
+    // GH-1912: open ground throws stones and soil, never the masonry slab.
+    return pool.spawn(plans, colors, undefined, 'terrain');
   }
 
   /** The ground's own palette tone at (x, y), tiles: the tile tone the terrain builder drew there. */

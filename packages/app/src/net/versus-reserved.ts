@@ -17,13 +17,13 @@ import { versusModes, versusRules } from '@lions/data';
 type Rect = readonly [number, number, number, number];
 
 /**
- * The rooms that keep the SPAWN TABLE's own offsets and are not laid out in the assembly (the lead's ruling on PR 1893: "Yes, exempt it"). On `tel_marum` the
- * assembly lays Sarim's 26-unit force out in a compressed row set where the table spread it down the lane, and KDF v Sarim there went from fair (21/27 and 25/23 at
- * 48 seeds) to 44/4 and 4/44, KDF 91.7% in both spawn orders. A lobby cell must not ship at 92%, so the cell keeps the table until Sarim's `tel_marum` table is
- * re-authored for the assembly (GH-1900); `tools/src/start_layout_s4.test.ts` holds the demotion check: when the assembly reads fair there, the entry fails and is deleted.
- * Keyed by map; the cell is a room of two different factions (either spawn order).
+ * The rooms that keep the SPAWN TABLE's own offsets and are not laid out in the assembly: EMPTY since GH-1900. `tel_marum` KDF v Sarim was the one (the lead's ruling
+ * on PR 1893: under the assembly Sarim's generic table put the cell at 44/4 and 4/44, KDF 91.7%, so the room kept the table); it is out now that Sarim has a
+ * `tel_marum` table written for the assembly (`VERSUS_SARIM_TEL_MARUM`, which reads KDF 56.3% / 56.3% at 48 seeds). The mechanism stays, and `roomReserved`'s `null`
+ * with it (`&layout=table` uses the same `null`, GH-1360 S4): a cell that cannot be made fair under the assembly is added here, with a named issue, and
+ * `start_layout_s4.test.ts` asks that this stays empty only while every KDF v Sarim cell reads inside the 60/40 band.
  */
-export const TABLE_LAYOUT_EXEMPT: Readonly<Record<string, 'kdf_v_sarim'>> = { tel_marum: 'kdf_v_sarim' };
+export const TABLE_LAYOUT_EXEMPT: Readonly<Record<string, 'kdf_v_sarim'>> = {};
 
 /**
  * What a room of `factions` on `map` (a parsed map) lays its ends out against: `reservedTiles` for it, or `null` for a room that keeps the table's offsets
