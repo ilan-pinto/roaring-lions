@@ -287,8 +287,10 @@ describe('every landing with a reach throws its class debris (GH-1197 P2, coordi
     // The test map's open tone is limestone.3 (#C8B494): clods limestone.2, chunks limestone.4 / .5, charred gunmetal.2.
     const lin = (key: string): number[] => hexToLinear(paletteHex(key));
     const seen = new Set<string>();
-    for (let shape = 0; shape < 3; shape++) {
-      for (let i = 0; i < 18; i++) {
+    // GH-1912: open ground throws stones, so the 54 pieces fill the two rock shapes (27 each) and never the box slab (shape 0).
+    expect(p.debris!.meshes[0].count, 'no terrain piece is the masonry slab').toBe(0);
+    for (let shape = 1; shape < 3; shape++) {
+      for (let i = 0; i < 27; i++) {
         const c = p.debris!.slot(shape, i).color;
         const hit = ['limestone.2', 'limestone.4', 'limestone.5', 'gunmetal.2'].find((k) =>
           lin(k).every((v, j) => Math.abs(v - [c.r, c.g, c.b][j]) < 1e-6)
