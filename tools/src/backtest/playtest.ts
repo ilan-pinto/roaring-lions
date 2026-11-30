@@ -4179,7 +4179,7 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): 11176 -> 11224, +48, read off the printed per-mission credits of a full playtest on the branch against origin/dev, seed 424242: the deeper dress
 // moves who comes home and what the ledger carries, in nine missions and no more: wadi_halam_1 +10 (180 -> 190), wadi_halam_3 +20 (170 -> 190), bir_tarsha_4 -10 (305 -> 295), jurf_nadi_2 -4 (174 -> 170,
 // one star fewer), jurf_nadi_4 -10 (205 -> 195), mina_sahil_3 +10 (275 -> 285), qarn_hadid_3 -8 (237 -> 229), umm_zeitoun_3 +10 (280 -> 290), umm_zeitoun_4 +30 (225 -> 255). Was 11176. PR 1845 moves this pin
-// too: whichever of the two lands second re-pins it. `CAMPAIGN_CREDITS` (packages/economy, the server's day cap) is NOT moved with it.
+// too: whichever of the two lands second re-pins it. `CAMPAIGN_CREDITS` (packages/economy, the server's day cap on campaign credits) moves with it, 11176 -> 11224: `tools/src/campaign_credits.test.ts` ties the two.
 const LADDER_CREDITS = 11224;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
