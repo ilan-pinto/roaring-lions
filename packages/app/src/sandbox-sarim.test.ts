@@ -99,6 +99,9 @@ describe('the Sarim Free play force (GH-1381)', () => {
   // no `fire` event in the first IDLE_TICKS (600, 30 s). It is the SAME property on the merge base and on the layout: 16 maps fail it today (19 at the base),
   // 15 of them on tick 1 or 5, and that is pre-existing (GH-1895), so they are NAMED, each with a demotion check below.
   const IDLE_TICKS = 600;
+  /** A time budget, not a property: the walk is 55 maps x 600 ticks. Measured 3.8 s on a quiet 4-core box and 6.1-6.8 s with six copies sharing it (the CI shard, which
+   *  failed vitest's 5 s default at 9e2af4238); 30 s is about 4.5 times the contended read. */
+  const IDLE_WALK_TIMEOUT_MS = 30_000;
   /** The maps whose first idle shot comes inside IDLE_TICKS (GH-1895). When a map stops, its demotion check fails: delete the entry. */
   const FIRES_EARLY: readonly string[] = [
     'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'khan_rafid_3', 'deir_amun', 'deir_amun_2', 'deir_amun_3', 'jurf_nadi_4',
@@ -116,7 +119,7 @@ describe('the Sarim Free play force (GH-1381)', () => {
   it(`no shot is fired in the first ${IDLE_TICKS} idle ticks on any listed map but the named ${FIRES_EARLY.length} (GH-1895)`, () => {
     const fired = ids.filter((mapId) => firstIdleShot(mapId) >= 0);
     expect(fired.filter((m) => !FIRES_EARLY.includes(m)), 'a map that opens in a firefight and is not on the named list').toEqual([]);
-  });
+  }, IDLE_WALK_TIMEOUT_MS);
   it('every named early-fire map still fires early (the demotion check: when one stops, delete its entry)', () => {
     for (const mapId of FIRES_EARLY as readonly MapId[]) {
       expect(ids, `${mapId} is a listed map`).toContain(mapId);
