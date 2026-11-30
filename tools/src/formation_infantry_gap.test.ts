@@ -27,8 +27,9 @@ interface Hull {
   centre: number;
 }
 
-const hulls: Hull[] = Object.values(units as unknown as Record<string, { id: string; mobility?: { domain?: string; footprint?: { half_length_tiles: number; half_width_tiles: number; centre_along_tiles?: number } } }>)
-  .filter((u) => u.mobility?.footprint !== undefined && u.mobility.domain !== 'air')
+const hulls: Hull[] = Object.values(units as unknown as Record<string, { id: string; mobility?: { footprint?: { half_length_tiles: number; half_width_tiles: number; centre_along_tiles?: number } } }>)
+  // A footprint is a ground hull's (an aircraft has none, so no air filter is needed: the sim's own air flag, `mobility.domain`, is authored on no unit file).
+  .filter((u) => u.mobility?.footprint !== undefined)
   .map((u) => ({ id: u.id, halfLen: u.mobility!.footprint!.half_length_tiles, halfWid: u.mobility!.footprint!.half_width_tiles, centre: u.mobility!.footprint!.centre_along_tiles ?? 0 }))
   .filter((h) => h.halfLen > h.halfWid);
 

@@ -11,6 +11,7 @@ import {
 import { play, seedOf, world } from './versus-probe';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 
 // CPU-bound sim runs, several full games a test; see versus-probe.test.ts.
 const FULL_GAMES_TIMEOUT_MS = 30_000;
@@ -25,15 +26,19 @@ describe('the normal arm is the room', () => {
     // Re-pinned 25 Oct 2026 for GH-421 Stage 2 (vehicle avoidance): the columns sepWait and sepLast join the hash and nothing else moved (with their hashArray lines removed the old values read back). Was 1732930723 (beit helper), 4047666552 (beit room), 792859212 (tel, both).
     // Re-pinned 28 Oct 2026 for beit's seat 0 at (4,22) (GH-560 Task 7B): the spawn moved and nothing else. Was 695551139 (helper) and 823410040 (room).
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 4158212441 (beit helper), 1075203618 (beit room), 682632360 (tel, both).
-    expect(pinWindow('beit_sahwan_outskirts', 'helper').hash).toBe(3497186305);
+    expect(pinWindow('beit_sahwan_outskirts', 'helper').hash).toBe(918580220);
     // beit's room pin re-pinned 24 Oct 2026 for its seat 1 at (40,23) (GH-561). Was 3227696674.
-    expect(pinWindow('beit_sahwan_outskirts', 'room').hash).toBe(701662394);
+    expect(pinWindow('beit_sahwan_outskirts', 'room').hash).toBe(981645109);
     // tel_marum re-pinned 2026-10-22 for its versus seat 0 at (24,46). Was 1260439781.
     // Re-pinned 24 Oct 2026 for its seat 0 at (27,45) (GH-774). Was 280818962.
     // tel_marum re-pinned for its seat 1 at (29,17) (GH-421 Stage 2 rebalance): the spawn moved. Was 52130380.
     // Was 2541694446 (helper and room) before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-    expect(pinWindow('tel_marum', 'helper').hash).toBe(2673683950);
-    expect(pinWindow('tel_marum', 'room').hash).toBe(2673683950);
+    // Re-pinned for GH-1360 S4: each end stands in the assembly layout, and the ROOM also keeps its camps and win-mode grounds clear, so tel_marum's helper (1645840476)
+    // and room (1799587932) differ; beit's helper is 918580220 (was 3497186305), its room 981645109 (was 701662394). The spawn moved and nothing else.
+    // Re-pinned again in the review of PR 1893: `spawnCamps` now keeps the room's reserved ground clear (`roomReserved`) as the room does, and the layout no longer writes the
+    // sim's masks, so the helper and the room spawn the same bodies and read the SAME hash. Were helper 1645840476, room 1799587932.
+    expect(pinWindow('tel_marum', 'helper').hash).toBe(3872557148);
+    expect(pinWindow('tel_marum', 'room').hash).toBe(3872557148);
     for (const map of ['beit_sahwan_outskirts', 'tel_marum'] as const) {
       for (const how of ['helper', 'room'] as const) expect(pinWindow(map, how).activity.ticks).toEqual([0, 0]);
     }
@@ -84,9 +89,9 @@ describe('the swap', () => {
       for (const fac of pairingsOn(map)) {
         pairings++;
         const shipped = world(map, seedOf(0));
-        const bySide = versusSpawns(shipped.sim, shipped.typeOf, versusAnchors(shipped.map), fac).bySide;
+        const bySide = versusSpawns(shipped.sim, shipped.typeOf, versusAnchors(shipped.map), fac, undefined, [undefined, undefined], roomReserved(shipped.map, fac)).bySide;
         const mine = world(map, seedOf(0));
-        const camps = spawnCamps(mine.sim, mine.typeOf, versusAnchors(mine.map), fac, 'normal');
+        const camps = spawnCamps(mine.sim, mine.typeOf, versusAnchors(mine.map), fac, 'normal', roomReserved(mine.map, fac));
         expect(camps).toEqual(bySide);
         expect(mine.sim.entityCount).toBe(shipped.sim.entityCount);
         const read = (sim: typeof mine.sim) => Array.from({ length: sim.entityCount }, (_, i) => [
@@ -100,7 +105,7 @@ describe('the swap', () => {
   it('moves only the side labels: same tiles, same ids, camp A first', () => {
     const tiles = (arm: 'normal' | 'swapped') => {
       const { sim, typeOf, map } = world('milh_flats', seedOf(0));
-      const camps = spawnCamps(sim, typeOf, versusAnchors(map), ['kdf', 'sarim'], arm);
+      const camps = spawnCamps(sim, typeOf, versusAnchors(map), ['kdf', 'sarim'], arm, roomReserved(map, ['kdf', 'sarim']));
       return { camps, at: camps.flat().map((i) => [sim.state.posX[i], sim.state.posY[i], sim.state.facing[i]]), side: camps.map((c) => c.map((i) => sim.state.side[i])) };
     };
     const a = tiles('normal');

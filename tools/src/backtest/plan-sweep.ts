@@ -266,18 +266,22 @@ export async function drainPlanSweeps(
   let held = 0;
   for (const label of labels) {
     const missed: string[] = [];
+    const missedSeeds: number[] = [];
     let slowest = 0;
     for (const seed of seeds) {
       const r = bySeed.get(seed)?.find((x) => x.label === label);
       if (!r) {
         missed.push(`${seed} (${failedSeeds.get(seed) ?? 'no run'})`);
+        missedSeeds.push(seed);
         continue;
       }
-      if (r.result !== 'victory') missed.push(`${seed} (${outcomeName(r.result, r.stuck).toLowerCase()})`);
-      else slowest = Math.max(slowest, r.minutes);
+      if (r.result !== 'victory') {
+        missed.push(`${seed} (${outcomeName(r.result, r.stuck).toLowerCase()})`);
+        missedSeeds.push(seed);
+      } else slowest = Math.max(slowest, r.minutes);
     }
-    // GH-1360 S5b: four plans are held to a miss ALLOWANCE (sweep-rate-bound.ts), every other plan to every seed.
-    const verdict = sweepVerdict(label, missed.length, seeds.length);
+    // GH-1360 S5b: four plans are held to a PINNED SET of lost seeds (sweep-rate-bound.ts), every other plan to every seed.
+    const verdict = sweepVerdict(label, missedSeeds, seeds);
     if (missed.length === 0) held++;
     if (!verdict.ok) process.exitCode = 1;
     console.log(
@@ -291,14 +295,16 @@ export async function drainPlanSweeps(
   for (const g of gates424242) {
     let open = 0;
     let closed = 0;
+    const late: number[] = [];
     for (const seed of seeds) {
       const rec = seed === seeds[0] ? g : replies.get(seed)?.gates.find((x) => x.gate === g.gate);
       if (rec?.open) open++;
+      else late.push(seed);
       if (rec?.closed) closed++;
     }
     console.log(`gate ${g.gate} across seeds: OPEN on time on ${open}/${seeds.length}, CLOSED until then on ${closed}/${seeds.length}`);
-    // GH-1360 S5b: `apc_kipod` may open one mission late on one seed (sweep-rate-bound.ts); every other gate, on every seed.
-    const gv = gateVerdict(g.gate, open, closed, seeds.length);
+    // GH-1360 S5b: `apc_kipod` opens one mission late on its pinned seed (sweep-rate-bound.ts); every other gate, on every seed.
+    const gv = gateVerdict(g.gate, late, closed, seeds);
     if (!gv.ok) {
       console.error(gv.failure);
       process.exitCode = 1;

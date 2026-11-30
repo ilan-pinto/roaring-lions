@@ -58,16 +58,5 @@ describe('credit_bounds.json (GH-1680 C2)', () => {
     expect(CAMPAIGN_CREDITS).toBe(11224); // GH-1360 S5b: was 11176, +48 with the ladder
     expect(sum).toBeGreaterThanOrEqual(CAMPAIGN_CREDITS);
   });
-
-  // GH-1360 S5b (the lead, via the manager): the server's day cap on campaign credits must cover what the ladder can legitimately pay, and never sit above it. `CAMPAIGN_CREDITS`
-  // (packages/economy) was a hand-kept mirror of the playtest's `LADDER_CREDITS` with nothing tying them, so a ladder that moved by +48 left a legitimate player 48 credits short at
-  // the top. The ladder pin is read as TEXT (the playtest is a CLI that cannot be imported), as `roar-earn.test.ts` reads `LADDER_STARS`.
-  it('CAMPAIGN_CREDITS is exactly the playtest ladder\'s pin: a cap below the ladder shorts a legitimate player, one above it is loosened past what the ladder pays', () => {
-    const text = readFileSync(new URL('./backtest/playtest.ts', import.meta.url), 'utf8');
-    const m = /^const LADDER_CREDITS = (\d+);/m.exec(text);
-    expect(m, 'LADDER_CREDITS is pinned in playtest.ts').not.toBeNull();
-    const ladder = Number(m?.[1]);
-    expect(ladder).toBe(11224);
-    expect(CAMPAIGN_CREDITS).toBe(ladder);
-  });
+  // GH-1360 S5b: the tie between CAMPAIGN_CREDITS and the playtest's LADDER_CREDITS is `tools/src/campaign_credits.test.ts` (GH-330); it went red when the ladder moved and CI caught it.
 });
