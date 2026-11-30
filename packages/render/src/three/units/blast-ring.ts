@@ -24,6 +24,7 @@
  * freezes it, and it is a one-shot burst, not world state. Presentation only.
  */
 import * as THREE from 'three';
+import { writeTransmittance } from '../fx-transmittance';
 import type { RingSpec } from '../munitions';
 import { hexToLinear } from '../terrain/shared';
 import { HDR_GAINS } from './hdr-gains';
@@ -147,6 +148,8 @@ class BandMesh {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+    // Today's colour factors for `blending`; the alpha writes transmittance, and an additive band adds none (GH-1705 A1).
+    writeTransmittance(material, blending === THREE.AdditiveBlending ? 'additive' : 'translucent');
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.name = name;
     this.mesh.frustumCulled = false;

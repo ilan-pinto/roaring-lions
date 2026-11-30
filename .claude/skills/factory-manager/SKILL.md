@@ -27,6 +27,7 @@ rulings win over everything else, this skill included. The station playbooks are
 | State of one slice | its issue's `factory:*` label | the state machine below |
 | Rulings and preferences | your own local notes | never committed |
 | What CI and the fleet did | the weekly report and CI-watch artifacts; `fleet.mjs` | report only |
+| The lead's board | a private GitHub Project, a view of the labels | `factory-project-sync.yml` copies labels onto its Status; nobody edits Status by hand |
 
 ## Where the manager runs, and the flow rule
 

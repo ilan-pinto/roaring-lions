@@ -193,6 +193,7 @@ import { MATERIAL_MATHS } from './material-maths';
 import type { UnportedHook } from './backend/unported';
 import { setImageReleaseEnabled } from './units/gltf-loader';
 import { freezeSceneRoot, freezeStatic } from './static-matrix';
+import { opaqueAlpha } from './fx-transmittance';
 import { AO_RESOLUTION_SCALE, createAoPass, createPostChain, PIXEL_RATIO_CAP, type PostChain, type PostChainLike } from './post-chain';
 import type { OutputVignetteLike, OutputGradeLike, GradeApplyOptionsLike } from './post-chain-shared';
 import { resolveGrade, type GradeJson } from './grade-maths';
@@ -240,6 +241,7 @@ import {
   type SupportAirPlan,
 } from './support-air';
 import { MuzzleFlashManager, MUZZLE_FLASH_DEFAULT_DURATION_MS } from './units/muzzle-flash';
+import { headingOf, muzzleHeights, muzzleWorld } from './units/muzzle-point';
 import {
   ExplosionBurstManager,
   EXPLOSION_BURST_CAPACITY,
@@ -2096,6 +2098,8 @@ export class ThreeRenderer implements Renderer {
    *  world position (`getWorldPosition`) does not allocate a `THREE.Vector3`
    *  per shot. */
   private readonly scratchMuzzleWorld = new THREE.Vector3();
+  /** GH-1820: the barrel's world heading at the fire frame, beside `scratchMuzzleWorld`. */
+  private readonly scratchMuzzleDir = new THREE.Vector3();
   /** Owns the pooled, modelled muzzle-flash mesh
    *  (`art/meshes/vfx/muzzle_flash.glb`) -- `units/muzzle-flash.ts`'s own
    *  top comment has the full account. Constructed eagerly (like
@@ -6124,6 +6128,9 @@ export class ThreeRenderer implements Renderer {
 
       const pixels = new Uint8Array(size * size * 4);
       this.renderer.readRenderTargetPixels(encoded, 0, 0, size, size, pixels);
+      // GH-1705 A1: the FX write their transmittance into the scene alpha and this `OutputPass` passes it through; the minimap
+      // draws the photo with its alpha, so a smoke puff would land as a see-through hole. The ground is opaque.
+      opaqueAlpha(pixels);
       // The rows are bottom-up here (GL's origin) and the app flips them --
       // `minimap.ts`'s `flipRows`, which is pure and has the two tests this
       // method cannot have.
@@ -6303,6 +6310,8 @@ export class ThreeRenderer implements Renderer {
       }
       const raw = await pending;
       if (raw === null || this.disposed) return null;
+      // GH-1705 A1: as the legacy path (`photographGround`), the ground is opaque whatever the FX wrote into the alpha.
+      opaqueAlpha(raw.data);
       return new ImageData(new Uint8ClampedArray(raw.data.buffer), raw.width, raw.height);
     } catch (err) {
       console.warn('[lions] ground albedo capture failed; the minimap keeps its painted terrain:', err);
@@ -7481,7 +7490,7 @@ export class ThreeRenderer implements Renderer {
     // backend.
     const meshVehicle = this.vehicleMeshEntities.get(e.shooter);
     const meshTurretPivot = meshVehicle?.turretPivot ?? null;
-    const facingRad = meshTurretPivot
+    let facingRad = meshTurretPivot
       ? this.turretFacing[e.shooter] * Math.PI * 2
       : fx.toNumber(st.facing[e.shooter]) * Math.PI * 2;
     const firePts = this.meshUnitTemplates.get(type.id)?.[0]?.fire;
@@ -7498,6 +7507,8 @@ export class ThreeRenderer implements Renderer {
     // lines below it already populate; the fallback branch reads the exact
     // same `groundWorldY` every particle in this file already anchors to.
     let mzZ: number;
+    // GH-1820: true only for a MEASURED barrel tip (below); `muzzleHeights` then raises the light and the particles to it.
+    let muzzleRaised = false;
     if (meshTurretPivot) {
       // Anchor at the mesh vehicle's own turret pivot -- its REAL, per-entity
       // world position (position/rotation set by the last `updateVehicleMeshes`
@@ -7509,10 +7520,24 @@ export class ThreeRenderer implements Renderer {
       // unit type whose mesh actually carries a `turret_pivot` node; that
       // guess remains the fallback for every billboard-turret and no-turret
       // type, unchanged.
-      meshTurretPivot.getWorldPosition(this.scratchMuzzleWorld);
-      mzX = this.scratchMuzzleWorld.x + Math.cos(facingRad) * MESH_TURRET_MUZZLE_TILES;
-      mzY = this.scratchMuzzleWorld.z + Math.sin(facingRad) * MESH_TURRET_MUZZLE_TILES;
-      mzZ = this.scratchMuzzleWorld.y;
+      const muzzleTip = meshVehicle?.muzzleTip ?? null;
+      if (muzzleTip !== null) {
+        // GH-1820: the barrel's own end, measured from the mesh (`units/muzzle-point.ts`), carried through the pivot's world
+        // matrix as it stands this frame: it follows the turret's yaw, the hull's yaw, pitch and roll and the kick. The flash,
+        // its flipbook, its light and the round all start here, and the heading is the barrel's, not the logged turret angle.
+        muzzleWorld(meshTurretPivot, muzzleTip, this.scratchMuzzleWorld, this.scratchMuzzleDir);
+        mzX = this.scratchMuzzleWorld.x;
+        mzY = this.scratchMuzzleWorld.z;
+        mzZ = this.scratchMuzzleWorld.y;
+        facingRad = headingOf(this.scratchMuzzleDir);
+        muzzleRaised = true;
+      } else {
+        // No measurable turret geometry (a hand-built template): the old estimate, the pivot plus a flat extension.
+        meshTurretPivot.getWorldPosition(this.scratchMuzzleWorld);
+        mzX = this.scratchMuzzleWorld.x + Math.cos(facingRad) * MESH_TURRET_MUZZLE_TILES;
+        mzY = this.scratchMuzzleWorld.z + Math.sin(facingRad) * MESH_TURRET_MUZZLE_TILES;
+        mzZ = this.scratchMuzzleWorld.y;
+      }
     } else if (firePts?.muzzle) {
       // Unit polish (14 Oct): a crew-served weapon's real muzzle, measured on
       // its own mesh (`units/fire-points.ts`) -- the Kornet's tube mouth, the
@@ -7526,6 +7551,18 @@ export class ThreeRenderer implements Renderer {
       mzY = this.curY[e.shooter] + Math.sin(facingRad) * barrelLen;
       mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
     }
+    // GH-1820: how far above its kind's base lift the round leaves the muzzle, in lift pixels. `mzZ` is the muzzle's real world
+    // height; the round's own height is relative to the ground under it (the draw side samples ground at both ends every frame),
+    // so what is passed is the HEIGHT ABOVE GROUND, not an absolute Y, which keeps the terrace argument below intact. A muzzle on
+    // the ground (the no-turret fallback branch) gives 0 and the round is the object it always was. A turret whose tip could not
+    // be measured (the `muzzleTip === null` branch above, a hand-built template) puts `mzZ` at its pivot's height, so that
+    // round leaves at the pivot's height too: not 0.
+    // GH-1820 (lead, 29 Nov): `muzzleAt` is the ONE origin every layer of this shot reads its height from -- the round (here),
+    // the light, the flipbook (its ground ring), the modelled flash and the particles (below). Do not resample per layer.
+    const muzzleGroundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
+    const muzzleAt = muzzleHeights(mzZ, muzzleGroundY, muzzleRaised);
+    const muzzleLiftOver = (kind: ShellKind): number =>
+      Math.max(0, muzzleAt.aboveGroundWu / WORLD_Y_PER_LIFT_PIXEL - SHELL_PROFILES[kind].baseLiftPx);
     // Unit polish (14 Oct): the two crew-served teams' own hooks, which the
     // squad path above cannot give a team on one shared `prop` bone -- the
     // Kornet's backblast out of its tube's rear, and the mortar's baseplate
@@ -7586,7 +7623,7 @@ export class ThreeRenderer implements Renderer {
         // Machine-gun and rifle fire: a burst of short streaks, each its own
         // travelling round, staggered inside the weapon's own cooldown --
         // `units/shells.ts`'s `spawnBurst`. Never a full-span line.
-        const burst = spawnBurst(mzX, mzY, tx, ty, st.side[e.shooter], shellKind, e.shooter * 7919 + e.tick, e.willHit);
+        const burst = spawnBurst(mzX, mzY, tx, ty, st.side[e.shooter], shellKind, e.shooter * 7919 + e.tick, e.willHit, muzzleLiftOver(shellKind));
         for (const b of burst) {
           if (tagStrike) {
             b.shooter = e.shooter;
@@ -7596,7 +7633,7 @@ export class ThreeRenderer implements Renderer {
         }
         flightS = burst.length > 0 ? burst[0].duration : null;
       } else {
-        const shell = spawnShell(mzX, mzY, tx, ty, st.side[e.shooter], shellKind);
+        const shell = spawnShell(mzX, mzY, tx, ty, st.side[e.shooter], shellKind, muzzleLiftOver(shellKind));
         // GH-1197: the round's munition class and reach, carried to its landing. Absent for a weapon
         // with no reach, which lands exactly as before.
         const munition = weaponMunition(wp);
@@ -7657,10 +7694,10 @@ export class ThreeRenderer implements Renderer {
     // Muzzle-flash/blast light (`./flash-light.ts`'s own top comment) -- a
     // no-op when this emitter declares no `light` (`FlashLightManager.spawn`
     // itself no-ops on a missing/zero `decay_ms`, which an absent `light`
-    // object also produces via the `?.` below). Ground height is resampled
-    // here rather than reusing `mzZ` above: the mesh-turret branch sets
-    // `mzZ` to the turret pivot's own world height, but a flash sits
-    // `FLASH_HEIGHT` above the GROUND regardless of which branch fired it.
+    // object also produces via the `?.` below). GH-1820 (lead, 29 Nov, "keep
+    // it"): the light stands at the muzzle's x/y -- the barrel tip's, for a
+    // measured tip -- and `FLASH_HEIGHT` above the GROUND under it
+    // (`muzzleAt.lightBaseY`), so its glow on the ground stays.
     // `light.color` -- a palette key such as `vfx.fire` -- is now read,
     // resolved through the same `overlayColor` every other palette-key
     // consumer in this file already uses, falling back to `vfx.fire`'s own
@@ -7670,7 +7707,7 @@ export class ThreeRenderer implements Renderer {
       this.flashLights.spawn(
         mzX,
         mzY,
-        groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY),
+        muzzleAt.lightBaseY,
         light,
         this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK)
       );
@@ -7693,8 +7730,7 @@ export class ThreeRenderer implements Renderer {
     // flat fallback below) and therefore no recipe.
     const muzzleRecipe = this.flipbookRecipeOf(emitter);
     if (muzzleShown && !this.quiet && muzzleRecipe) {
-      const gh = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
-      this.flipbook.spawnRecipe(muzzleRecipe, mzX, mzZ, mzY, power, facingRad, gh);
+      this.flipbook.spawnRecipe(muzzleRecipe, mzX, mzZ, mzY, power, facingRad, muzzleGroundY);
     }
     if (muzzleShown && emitter && this.particleSystem) {
       const dirTurns = facingRad / (Math.PI * 2);
@@ -7731,7 +7767,9 @@ export class ThreeRenderer implements Renderer {
         // has to happen per layer, not once for the whole emitter the way
         // `fxLayer` used to be hoisted above this loop.
         const fxLayer = fxLayerIndex(emitter.layer, layer.additive ?? false);
-        this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer);
+        // GH-1820 (lead, 29 Nov): drawn at the barrel tip's height for its whole life when the tip is measured, not on the
+        // ground under it (which read as a bright ball low on the hull front).
+        this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, muzzleAt.particleLiftWu);
       }
     } else if (muzzleShown && !airLaunch) {
       // No emitter authored for this weapon class yet: the flat-colour
@@ -7739,15 +7777,16 @@ export class ThreeRenderer implements Renderer {
       // reproduced through the SAME ParticleSystem pool real emitters use
       // rather than a second FX mechanism -- see spawnFlatFx's own doc
       // comment.
+      const lift = muzzleAt.particleLiftWu;
       if (type.isSoft) {
-        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 5, 7);
+        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 5, 7, lift);
       } else {
-        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 14, 4);
-        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 10, 8);
+        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 14, 4, lift);
+        this.spawnFlatFx(mzX, mzY, this.opts.flashColor, 10, 8, lift);
         // Polish VR-09: the smoke was `#6B6355`, the one off-palette colour in
         // this file. `limestone.7` is the nearest entry a world colour may use
         // (CIEDE2000 5.81); `karst.3` is nearer (3.32) but terrain-only.
-        this.spawnFlatFx(mzX, mzY, this.overlayColor(MUZZLE_SMOKE_KEY), 7, 18);
+        this.spawnFlatFx(mzX, mzY, this.overlayColor(MUZZLE_SMOKE_KEY), 7, 18, lift);
       }
     }
   }
@@ -8102,7 +8141,7 @@ export class ThreeRenderer implements Renderer {
    * on `FX_LAYER_BELOW`, matching Pixi's `puffs` -- they draw on `fxG` (the
    * below layer) unconditionally, never `fxAboveG`.
    */
-  private spawnFlatFx(x: number, y: number, color: string, radiusPx: number, lifetimeFrames: number): void {
+  private spawnFlatFx(x: number, y: number, color: string, radiusPx: number, lifetimeFrames: number, liftWu = 0): void {
     if (!this.particleSystem) return;
     const spec: ParticleSpec = {
       count: 1,
@@ -8112,7 +8151,7 @@ export class ThreeRenderer implements Renderer {
       alpha_over_life: [0.85, 0],
       color_over_life: [color],
     };
-    this.particleSystem.spawn(spec, x, y, 0, FLAT_FX_MAGNITUDE, 0, FX_LAYER_BELOW);
+    this.particleSystem.spawn(spec, x, y, 0, FLAT_FX_MAGNITUDE, 0, FX_LAYER_BELOW, 0, 0, undefined, 1, liftWu);
   }
 
   /** The emitter a moving vehicle trails, by name (GH-871 P4: the rain swaps it; `theme-identity.test.ts` pins it). */
