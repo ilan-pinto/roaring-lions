@@ -49,20 +49,70 @@ export const DEBRIS_SHAPE_TRIANGLES: Readonly<Record<DebrisShape, number>> = { s
 export const DEBRIS_ROUGHNESS = 0.92;
 export const DEBRIS_PROGRAM_KEY = 'rl-debris';
 
+/**
+ * GH-1912 (the lead, 30 Nov: "the shards look like blocks that should look like stone"): what a piece is made of. A landing
+ * on open ground throws TERRAIN (stones and clods of soil): only the two rock shapes, never the box slab, which read as a
+ * crate on the ground. A hit on a building and a collapse throw MASONRY: the slab (a brick or a block of wall) as well.
+ */
+export type DebrisMaterial = 'terrain' | 'masonry';
+/** The shapes (indices into `DEBRIS_SHAPES`) each material draws from, round-robin. */
+export const DEBRIS_SHAPES_FOR: Readonly<Record<DebrisMaterial, readonly number[]>> = {
+  terrain: [1, 2],
+  masonry: [0, 1, 2],
+};
+
+/** GH-1912: the fixed seed of each rock shape's irregularity, so the geometry is the same in every build and on every machine. */
+export const DEBRIS_ROCK_SEED: Readonly<Record<Exclude<DebrisShape, 'slab'>, number>> = { block: 0x5a17, shard: 0x2b9d };
+/** How far a rock vertex moves along its own direction from the centre, as a factor of its radius: [min, max]. */
+export const DEBRIS_ROCK_JITTER: readonly [number, number] = [0.72, 1.12];
+
+function hash32(a: number, b: number): number {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  h = Math.imul(h, 0x297a2d39);
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+/**
+ * GH-1912: a regular solid made into a stone. Each distinct vertex position (the solids are non-indexed, so a corner is
+ * repeated once per face) moves along its own direction by a factor in `DEBRIS_ROCK_JITTER` from a hash of the seed and the
+ * corner, so faces stay closed and the stone has no two equal sides. Pure arithmetic: no `Math.random`, the same everywhere.
+ */
+export function roughenRock(g: THREE.BufferGeometry, seed: number): THREE.BufferGeometry {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  const [lo, hi] = DEBRIS_ROCK_JITTER;
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const key = Math.round(v.x * 997) * 73856093 ^ Math.round(v.y * 997) * 19349663 ^ Math.round(v.z * 997) * 83492791;
+    v.multiplyScalar(lo + (hi - lo) * hash32(seed, key));
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+  g.computeVertexNormals();
+  return g;
+}
+
 /** A shape at unit size: its largest extent 1, its height `DEBRIS_REST_HEIGHT_FRACTION`, resting on its thin axis. */
 export function debrisGeometry(shape: DebrisShape): THREE.BufferGeometry {
   const h = DEBRIS_REST_HEIGHT_FRACTION;
   let g: THREE.BufferGeometry;
   if (shape === 'slab') {
     g = new THREE.BoxGeometry(1, h, 0.62);
-  } else if (shape === 'block') {
-    g = new THREE.IcosahedronGeometry(0.5, 0);
+  } else {
+    // GH-1912: both rock shapes are roughened, then fitted to the same footprints they had as regular solids.
+    g = roughenRock(shape === 'block' ? new THREE.IcosahedronGeometry(0.5, 0) : new THREE.OctahedronGeometry(0.5, 0), DEBRIS_ROCK_SEED[shape]);
     g.computeBoundingBox();
     const b = g.boundingBox!;
-    g.scale(1 / (b.max.x - b.min.x), h / (b.max.y - b.min.y), 0.8 / (b.max.z - b.min.z));
-  } else {
-    g = new THREE.OctahedronGeometry(0.5, 0);
-    g.scale(1, h, 0.45);
+    const depth = shape === 'block' ? 0.8 : 0.45;
+    g.scale(1 / (b.max.x - b.min.x), h / (b.max.y - b.min.y), depth / (b.max.z - b.min.z));
+    g.computeBoundingBox();
+    const c = g.boundingBox!.getCenter(new THREE.Vector3());
+    g.translate(-c.x, -c.y, -c.z);
+    g.computeVertexNormals();
   }
   g.computeBoundingBox();
   g.computeBoundingSphere();
@@ -256,18 +306,19 @@ export class DebrisPool {
    * Throws `plans` with their LINEAR colours, at the current frame and sim clocks. Returns how many were placed:
    * a piece with no free slot (every slot of every shape still live) is dropped, never a live one stolen.
    */
-  spawn(plans: readonly DebrisPlan[], colors: readonly THREE.Color[], simSpawnMs?: number): number {
+  spawn(plans: readonly DebrisPlan[], colors: readonly THREE.Color[], simSpawnMs?: number, material: DebrisMaterial = 'masonry'): number {
     if (this.shapes.length === 0) return 0;
+    const allowed = DEBRIS_SHAPES_FOR[material];
     // `simSpawnMs` dates the pieces (their fade) on the sim clock; absent, now. A showcase dates its rubble 0.
     const sim = simSpawnMs ?? this.clocks.uDebSimMs.value;
     const now = this.clocks.uDebTime.value;
     let placed = 0;
     for (let k = 0; k < plans.length; k++) {
-      const shapeStart = this.next;
-      this.next = (this.next + 1) % this.shapes.length;
+      const shapeStart = this.next % allowed.length;
+      this.next = (this.next + 1) % (allowed.length * this.shapes.length);
       let done = false;
-      for (let tries = 0; tries < this.shapes.length && !done; tries++) {
-        const s = this.shapes[(shapeStart + tries) % this.shapes.length];
+      for (let tries = 0; tries < allowed.length && !done; tries++) {
+        const s = this.shapes[allowed[(shapeStart + tries) % allowed.length]];
         const slot = this.freeSlot(s, sim);
         if (slot < 0) continue;
         this.write(s, slot, plans[k], colors[k] ?? colors[0], now, sim);

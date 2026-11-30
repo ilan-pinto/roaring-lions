@@ -1310,8 +1310,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       # contents to push the bump and the tag, to publish the GitHub release (GH-1622) and to push the cut/vX tag
-      # (lead, 19 Nov). Nothing broader.
+      # (lead, 19 Nov); actions to dispatch ci on the release commit (GH-1883). Nothing broader.
       contents: write
+      actions: write
     steps:
       # The whole history and every tag: the rule reads the range since the
       # last release, which a shallow clone cannot see.
@@ -1396,6 +1397,33 @@ jobs:
           git tag -a "v${NEXT}" -m "v${NEXT}"
           git push origin HEAD:main
           git push origin "refs/tags/v${NEXT}"
+
+      # GH-1883: the release commit carries the skip marker, so it gets no push run and neither does a pull request whose head
+      # it is: the main -> dev back-merge PR could never report dev's required checks (PR 1881, 29 Nov: blocked, rebuilt by hand
+      # as PR 1890). A workflow_dispatch run is not skipped by the marker, and GITHUB_TOKEN may start one, so this step runs the
+      # whole suite on main right here; its checks attach to main's tip, which is the back-merge PR's head. Cost: one full ci run
+      # per promotion in Actions minutes; no Workers Builds minute (a dispatch is not a push, and the release commit stays
+      # skip-marked). The dispatched run does not run `version` again (`github.event_name == 'push'`). Right after the push and
+      # before the release publication, so a failed publication cannot skip it; continue-on-error, so a refused dispatch costs
+      # the dispatch only (by hand: `gh workflow run ci.yml --ref main`, the factory-manager skill's Promotion section). Skipped
+      # when main has already moved past the release commit: that later push has a run of its own.
+      # Pinned and run by tools/src/ci/release-dispatch.test.ts.
+      - name: Dispatch ci on the release commit (the back-merge PR head)
+        if: steps.decide.outputs.next != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          main="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "${main}" != "${sha}" ]; then
+            echo "::notice title=CI not dispatched::main moved on to ${main:0:8} after the release commit ${sha:0:8}; main's newest push has its own run."
+            exit 0
+          fi
+          gh workflow run ci.yml --ref main
+          echo "::notice title=CI dispatched::ci is running on main at the release commit ${sha:0:8}; the back-merge PR's required checks report from that run."
 
       # GH-1622: the GitHub release for the tag just pushed, its body rendered from the v<NEXT>.json the bump commit
       # wrote (tools/ci/release-notes-md.mjs: a heading per non-empty section, or "No player-facing changes"). The
