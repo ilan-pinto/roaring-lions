@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "27f4f15635ea0fb8af019b9792ba89fa42aa1d3a",
-  "blessedAt": "2026-11-30T14:01:57.102Z",
-  "reason": "GH-1873 (PR 1878, the lead: 'Land it', 30 Nov): the first baseline for the gated soft-smoke scenario (smoke billows on ground and rocks; soft-depth moved 2,881 px / 0.2443 against its floor of 880 / 0.0763). Re-run on 27f4f1563 with dev (PR 1913's stones) merged in, so rubble stays dev's.",
+  "commit": "a461f50157623ce7a4af6ba60239ba16d9796550",
+  "blessedAt": "2026-11-30T09:55:14.525Z",
+  "reason": "GH-1847 (PR 1876, the lead approved the final look 30 Nov): the Spike AT team re-seated (tube forward on the shoulder, seat B), both figures' shoulders re-cut, the spotter armed with a slung carbine and raised binoculars, and the team kneeling to fire. CI on a461f5015: kitted 566 px/0.0502, vehicle 559/0.0495, graded 514/0.0299, fogged 106/0.0049 (the beit_sahwan sandbox-force frames at tick 140); force-free scenes 0 px; all self-checks pass. Merged with dev's bless at f562fb3a3: GH-1912 (PR 1913, the lead approved the stones 30 Nov): terrain clods thrown by a ground impact are seeded irregular rocks, never the box slab; masonry keeps the slab. CI on f562fb3a3: rubble 1,480 px/0.0843 (its settled chunks' rock shapes now roughened); every other scene 0 px; all self-checks pass.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "915ca2280732d3f976dcfc216453a479447c8faf7b8d7950b7af48fe347b5540"
+      "sha256": "2ca14e133c18b192b2c4b093ea596c188e0830b819c2a8b8f838003417353fc3"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "55df444e9d319c152921231f18491fb9d1d9244bfdb16069e662b53f7fc15d35"
+      "sha256": "f31a2d608b38ad0c2e70dd0a3f13ee3a860ec7030ccb82990323be0d01448dfe"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "c729f105ff28afa4f0303bac2c8bbc77091de90f7d67a0cf0145adbf5807a396"
+      "sha256": "fad46f67c7a951b40141e29bf048dcf338cfa0bb1cd0277e2e403654cdad9be4"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "8d81fd2b6f7972dd772d12174b700073b265da538c424ff3e6123f414d35096b"
+      "sha256": "e2d54f694890d4d21800f989b148d045cdac4b407387ac6200143ca8e04ab2aa"
     },
     "relief": {
       "tick": 500,

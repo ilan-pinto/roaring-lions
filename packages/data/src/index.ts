@@ -31,6 +31,24 @@ import rujmSawdaModes from '../../../data/versus/modes/rujm_sawda.json';
 import telMarumModes from '../../../data/versus/modes/tel_marum.json';
 import wadiTarfanLModes from '../../../data/versus/modes/wadi_tarfan_l.json';
 import wadiTarfanModes from '../../../data/versus/modes/wadi_tarfan.json';
+// GH-1416 C1: the first shelf's cosmetics (data/cosmetics/, in sorted directory order) and the shelf that sells them.
+import cosmetic_badge_company_tabs from '../../../data/cosmetics/badge_company_tabs.json';
+import cosmetic_badge_crew_nameplates from '../../../data/cosmetics/badge_crew_nameplates.json';
+import cosmetic_badge_tape_marj from '../../../data/cosmetics/badge_tape_marj.json';
+import cosmetic_badge_tape_naharin from '../../../data/cosmetics/badge_tape_naharin.json';
+import cosmetic_badge_tape_sur from '../../../data/cosmetics/badge_tape_sur.json';
+import cosmetic_banner_dawn_parade from '../../../data/cosmetics/banner_dawn_parade.json';
+import cosmetic_banner_winter_laager from '../../../data/cosmetics/banner_winter_laager.json';
+import cosmetic_crest_ariim_roundel from '../../../data/cosmetics/crest_ariim_roundel.json';
+import cosmetic_crest_ariim_shield from '../../../data/cosmetics/crest_ariim_shield.json';
+import cosmetic_crest_ariim_tab from '../../../data/cosmetics/crest_ariim_tab.json';
+import cosmetic_crest_front_marj from '../../../data/cosmetics/crest_front_marj.json';
+import cosmetic_crest_front_naharin from '../../../data/cosmetics/crest_front_naharin.json';
+import cosmetic_crest_front_sur from '../../../data/cosmetics/crest_front_sur.json';
+import cosmetic_frame_rope from '../../../data/cosmetics/frame_rope.json';
+import cosmetic_frame_steel from '../../../data/cosmetics/frame_steel.json';
+import cosmetic_frame_wreath from '../../../data/cosmetics/frame_wreath.json';
+import storeShelfData from '../../../data/store/shelf.json';
 // GH-859 P1a: the combat formations, registered in sorted directory order.
 import formationAmbush from '../../../data/formations/ambush.json';
 import formationAttack from '../../../data/formations/attack.json';
@@ -388,6 +406,32 @@ export const versusModes: Readonly<Record<string, VersusModeFileJson>> = {
   wadi_tarfan: wadiTarfanModes as unknown as VersusModeFileJson,
   wadi_tarfan_l: wadiTarfanLModes as unknown as VersusModeFileJson,
 };
+
+/** The first shelf's cosmetics (GH-1416 C1): data/cosmetics/*.json against cosmetic.schema.json, in sorted file order. Read by nobody yet:
+ *  the shelf's UI, the avatar ladder and the badge surfaces land in C3 to C6, behind the closed PURCHASES_OPEN flag. A cosmetic carries no number the
+ *  sim reads (guard C1), and nothing in the sim, the renderer or the net package may import this (guards C2 and C9). Hand-kept, so
+ *  index.test.ts pins it to the directory. */
+export const cosmetics = [
+  cosmetic_badge_company_tabs,
+  cosmetic_badge_crew_nameplates,
+  cosmetic_badge_tape_marj,
+  cosmetic_badge_tape_naharin,
+  cosmetic_badge_tape_sur,
+  cosmetic_banner_dawn_parade,
+  cosmetic_banner_winter_laager,
+  cosmetic_crest_ariim_roundel,
+  cosmetic_crest_ariim_shield,
+  cosmetic_crest_ariim_tab,
+  cosmetic_crest_front_marj,
+  cosmetic_crest_front_naharin,
+  cosmetic_crest_front_sur,
+  cosmetic_frame_rope,
+  cosmetic_frame_steel,
+  cosmetic_frame_wreath,
+] as const;
+
+/** What the Stores sell (data/store/shelf.json against store_item.schema.json): a band and a `cosmetic:<id>` grant per item, never a price. */
+export const storeShelf = storeShelfData;
 
 /** Combat formations (GH-859 P1a): data/formations/*.json against formation.schema.json, in
  *  sorted directory order. Hand-kept, so `index.test.ts` pins it to the directory: an

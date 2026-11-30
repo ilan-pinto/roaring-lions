@@ -29,7 +29,7 @@ export class OfflineMatchTransport implements MatchTransport, OfflineHandle {
   private pending: Stamped[] = [];
   private closed = false;
 
-  constructor(private readonly computer: ComputerSeat) {}
+  constructor(readonly computer: ComputerSeat) {}
 
   attach(world: MatchWorld): void {
     this.computer.attach(world);
