@@ -41,7 +41,7 @@ describe('zones: taking, apart from holding', () => {
 });
 
 describe('defend: a threat at the camp is met at the camp', () => {
-  it('with it, the commander stands with more units against a rushing opponent, on two seeds, than without it', () => {
+  it('with it, the commander stands with more units against a rushing opponent than without it, on SOME seeds (9 and 12; it also ties on 9 of 20 and loses on 7: GH-1391, GH-1921)', () => {
     // Seeds 1 and 3 since the review of PR 1893 (the room is spawned with its reserved ground and the two ends are exact twins; was seeds 3 and 7 under the first cut of GH-1360 S4,
     // and 0 and 1 before it): of seedOf(0..7) the defend switch wins on 1 (3 against 1 units), 3 (20 against 1) and 5 (13 against 10), ties on 0, 2, 4 and 7, and loses on 6.
     // Seeds 9 and 12 since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: the rush opponent's opening group dresses one row deeper and the fights re-toss): of seedOf(0..19) the defend switch now wins on 8 (12 against 9),
@@ -55,9 +55,9 @@ describe('defend: a threat at the camp is met at the camp', () => {
 });
 
 describe('the guard: what was built stays to defend', () => {
-  it('with it, the commander stands with more units against a rushing opponent than with the built units marched out at once', () => {
+  it('with it, the commander stands with more units against a rushing opponent than with the built units marched out at once, on SOME seed (8; it is ahead on 3 of 20, level on 6 and behind on 11: GH-1391, GH-1921)', () => {
     // Seed 3 since GH-1360 S4 (20 units against 4 with the guard off after the review of PR 1893; was 22 against 10; on seedOf(0..7) the guard is also ahead on 1, level on 0, 2 and 4, and behind on 5, 6 and 7). Was seed 0.
-    // Seed 8 since GH-1360 S5b (12 units against 4 with the guard off; seed 3 now reads 4 against 28): of seedOf(0..19) the guard is ahead on 6 (7 against 2), 8 (12 against 4) and 18 (31 against 24), level on 0, 2, 10, 13, 17 and others, and behind on 1, 3, 9, 11, 12, 19.
+    // Seed 8 since GH-1360 S5b (12 units against 4 with the guard off; seed 3 now reads 4 against 28): of seedOf(0..19) the guard is ahead on 6 (7 against 2), 8 (12 against 4) and 18 (31 against 24), level on 0, 2, 10, 13, 16 and 17, and behind on 1, 3, 4, 5, 7, 9, 11, 12, 14, 15 and 19.
     const on = playGame(underAttack, seedOf(8), { commander: 'slice1', capTicks: CAP });
     const off = playGame(underAttack, seedOf(8), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
     expect(on.ownUnitsEnd).toBeGreaterThan(off.ownUnitsEnd);

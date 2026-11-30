@@ -281,9 +281,10 @@ describe('the tel_marum KDF v Sarim exemption (PR 1893)', () => {
   });
   it(`under the assembly the cell still reads outside the 60/40 band in BOTH spawn orders (KDF at least ${BAND * 100}% of ${SEEDS} seeds): when it reads fair, delete the exemption and re-pin`, () => {
     for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
-      expect(kdfShare('tel_marum', arrangement, assemblyOf('tel_marum')), `tel_marum ${arrangement.join('/')} under the assembly: now fair -- delete tel_marum from TABLE_LAYOUT_EXEMPT`).toBeGreaterThanOrEqual(BAND);
+      // 48 seeds since GH-1360 S5b, like the fair-read control below: the removal check reads the same sample as the bar (and 91.7% at 48 seeds, 44/4 and 4/44, is where it was measured).
+      expect(kdfShare('tel_marum', arrangement, assemblyOf('tel_marum'), 48), `tel_marum ${arrangement.join('/')} under the assembly: now fair -- delete tel_marum from TABLE_LAYOUT_EXEMPT`).toBeGreaterThanOrEqual(BAND);
     }
-  }, 600_000);
+  }, 1_200_000);
   // 48 seeds since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): on the first 24 the table's kdf/sarim order reads 16 of 24 (66.7%), a small-sample swing; over the 48 seeds of the fairness bar the room reads
   // 50.0% (kdf/sarim) and 54.2% (sarim/kdf), inside the band (`pnpm versus:probe`, seeds 0-47). The sample the BAR uses is the sample this check must use.
   it(`the check CAN read fair: the same cell on the spawn table (what the room plays) is inside the band in both orders at the bar's 48 seeds (KDF below ${BAND * 100}%)`, () => {

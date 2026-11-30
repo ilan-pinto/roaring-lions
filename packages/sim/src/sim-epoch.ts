@@ -25,8 +25,9 @@
 // epoch as well. Epoch 3, fingerprint 4288273075: fires on civilians (GH-1438 E6) ADDED `CIV_FIRE_WORLD_PIN` and appended
 // two sim snapshot rows (`civFire`, `civFireLive`), so, as at epoch 2, the snapshot schema digest already refuses every older
 // save and the epoch moves with it; no existing pin moved.
-// Epoch 4, fingerprint 2242439159: GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved every golden pin whose world issues a plain mixed group order (the determinism golden, the economy and
-// formation world pins, the snapshot witness's replays): a deliberate change to what a recorded order does, so a save made under epoch 3 would resume to a different game.
+// Epoch 4, fingerprint 2242439159: GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved the golden pins whose world issues a plain mixed group order: the flat hash (1258746094 to 1814294766),
+// the relief hash (1483138559 to 1991697919), SETUP_WORLD_PIN (3355883270 to 1879947014) and the snapshot witness's tick-500 read (303144036 to 2084818194); ECONOMY_PIN (904873885) and
+// FORMATION_WORLD_PIN (1398138626) did not move. A deliberate change to what a recorded order does, so a save made under epoch 3 would resume to a different game.
 export const SIM_EPOCH_RECORD = { epoch: 4, fingerprint: 2242439159 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
