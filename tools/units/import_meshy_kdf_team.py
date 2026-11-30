@@ -1464,11 +1464,15 @@ def _spike_part(team_id, src, mat, carbine=None):
 # command-launch unit is the procedural `sight` box `_shoulder_launcher` places beside the tube at the eye (on the real
 # Spike the CLU rides the tube's side, its eyepiece at the gunner's eye); the pistol grip and the support handle were
 # already keyed to the shoulder and to that box, so they do not move.
-SPIKE_REAR_BEHIND = 0.50
+SPIKE_REAR_BEHIND = 0.35
 # GH-1847 seat B (the lead, 29 Nov): 0.20 -> 0.60, the Spike slid back so its canister, not the rear housing (which
 # hangs 0.15 m under the bore against the canister's 0.09), lies on the shoulder top. GH-1847 shoulder re-cut (30 Nov):
 # 0.60 -> 0.50, because the joint it is measured from moved 0.100 back (x +0.021, the middle of the upper arm, to
 # -0.079, the humeral head): the rear face stays at seat B's x -0.579 (origin frame), 0.50 m behind the joint now.
+# GH-1847 forward seat (the lead, 30 Nov, at play zoom: "here its too backward"; of two mocked seats, "B, further
+# forward"): 0.50 -> 0.35, about 30% of the tube behind the joint and 70% ahead. Measured, rear behind -> bore: 0.50 ->
+# 1.548, 0.45 -> 1.566, 0.40 -> 1.615, 0.35 -> 1.618, 0.30 -> 1.620: forward of about 0.45 the rear housing, not the
+# canister, rests on his shoulder (`_rest_bore` still solves it), and the tube rides at cheek height beside his head.
 # GH-1847 (the lead, 28 Nov): the RIGHT shoulder, as the rest of the roster -- the right hand on the pistol grip, the
 # left across to the CLU's handle. rig.py names the -y side (the figure faces +x, so -y is his anatomical right) "L":
 # side 0, `forearm_L`. Before, the Spike rode +y (side 1, `forearm_R`): his left shoulder, a left-handed launch.

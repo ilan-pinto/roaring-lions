@@ -130,10 +130,14 @@ export const CARRY_ELEVATION_DEG: Record<WeaponKind, number> = {
  * fire / moveFire / kneel / kneelIn / kneelOut 186 / 126 / 112 / 112 / 104 / 172 / 172; ceilings 148 / 148 / 150 /
  * 148). Swept with the hands on (0.036-0.040 m throughout): x 0.1 / 0.4 / 0.6 / 0.8 read idle 186 / 97 / 56 / 41; at x
  * 0.6, z -0.1 / -0.35 / -0.6 read 132 / 56 / 36, y -0.7 / -1 / -1.4 read 35 / 56 / 127; protraction (PROTRACTION_TUBE
- * 0.7) 0 / 1.2 / 1.8 read 210 / 38 / 32 at x 0.6, so it stays. [0.6, -1, -0.6] reads 36 / 35 / 35 / 35 / 24 / 32 / 32:
- * the elbow forward and out, under the handle.
+ * 0.7) 0 / 1.2 / 1.8 read 210 / 38 / 32 at x 0.6, so it stays. [0.6, -1, -0.6] read 36 / 35 / 35 / 35 / 24 / 32 / 32:
+ * the elbow forward and out, under the handle. The forward seat (the lead, 30 Nov: SPIKE_REAR_BEHIND 0.35, the bore 7 cm
+ * higher, so the handle's top too) took idle to 42 there; re-swept on it, idle / move / fire / moveFire / kneel /
+ * kneelIn / kneelOut: [0.6, -1, -0.8] 32 / 28 / 30 / 32 / 30 / 25 / 25, [0.8, -1, -0.6] 36 / 31 / 24 / 32 / 24 / 24 / 24,
+ * [0.6, -0.7, -0.6] 31 / 28 / 27 / 31 / 27 / 27 / 27, [0.5, -1, -0.6] 45 / ..., [0.7, -0.8, -0.7] 29 / 28 / 27 / 31 / 27
+ * / 27 / 27 (the hands 0.035-0.038 m throughout): the elbow a little further forward, out and up.
  */
-export const SPIKE_SUPPORT_POLE: V3 = [0.6, -1, -0.6];
+export const SPIKE_SUPPORT_POLE: V3 = [0.7, -0.8, -0.7];
 export const SPIKE_CARRY = { pitch: 8, yaw: 0, contact: [0.06, 0.039] as const, slide: 0, lift: 0, out: 0.02 };
 /** Torso: forward lean and blade (shooting shoulder back), degrees. */
 export const AIM_TORSO: Record<WeaponKind, { lean: number; blade: number }> = {

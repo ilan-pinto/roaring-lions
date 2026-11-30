@@ -1798,10 +1798,13 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
  * 0.40 m back to rest on the shoulder by its own underside, the CLU 0.04 wider) moves the cloud's centre back past the
  * grip and handle: aimed it reads -6.14 (was -5.02 on 573a9aa48), carried 1.85 (was 2.98); re-pinned on the new bytes.
  * The shoulder re-cut (30 Nov: the joint at the humeral head, the support handle kept at seat B's foot, the rest solved
- * on the aiming arm's own cap, the bore 3 mm higher): aimed -6.19, carried 1.81; re-pinned.
+ * on the aiming arm's own cap, the bore 3 mm higher): aimed -6.19, carried 1.81; re-pinned. The forward seat (the lead,
+ * 30 Nov, "B, further forward": the Spike 0.15 m forward, SPIKE_REAR_BEHIND 0.35, its rear housing on the shoulder and
+ * the bore 7 cm higher) brings the cloud's centre forward past the grip and handle, whose drop under the bore now tilts
+ * its axis further nose-down: aimed -6.59, carried 1.41; re-pinned. The bore itself is level as before.
  */
-const AIM_SPIKE_DEG = -6.19;
-const SPIKE_CARRY_DEG = 1.81;
+const AIM_SPIKE_DEG = -6.59;
+const SPIKE_CARRY_DEG = 1.41;
 
 /**
  * GH-826 step 2: the Rifle Squad's carbine is the reshaped `kdf_carbine` part (raked pistol grip, guard, magazine), and

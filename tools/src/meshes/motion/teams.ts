@@ -58,6 +58,8 @@ export interface MotionTeam {
   readonly ground: boolean;
   /** A spotter with a slung carbine and binoculars of his own (`motion/spotter.ts`): at_team's, GH-1847. */
   readonly spotter?: SpotterSpec;
+  /** GH-1847: `fire` is rebuilt as the finished `kneel` (`motion/fire-kneels.ts`); a bracer fires from the knee. */
+  readonly fireKneels?: boolean;
   /** Figures that PUMP in the `work` clip (`motion/work.ts`), built from `kneel`. */
   readonly work?: readonly string[];
   /** Bones drawn in `work` ALONE (a prop on the ground the crew works at): scale 1 in `work`; every other clip must
@@ -176,6 +178,8 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     // of neck put his face into the CLU (9 tube samples inside him in `pinned`); with the neck held to the spine, as the
     // Rifle Squad's is, none.
     pinnedFold: { neck: 0 },
+    // GH-1847 (the lead, 30 Nov: "the soldier should kneel when shooting"): `fire` is the finished kneel, both men down.
+    fireKneels: true,
     // GH-1847 (the lead, 29 Nov): the spotter's slung carbine and his binoculars (`motion/spotter.ts`).
     spotter: { prefix: 'at_spot', raised: ['fire', 'moveFire', 'kneel'], grip: ['idle', 'move', 'pinned'], right: 'L', eyeY: 1.664 },
   },

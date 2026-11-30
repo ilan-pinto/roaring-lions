@@ -20,7 +20,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { nodeWorlds, readGlb } from './mesh_gait';
+import { measureHipHeight, nodeWorlds, readGlb } from './mesh_gait';
 
 const FILE = fileURLToPath(new URL('../../art/meshes/at_team.glb', import.meta.url));
 const FIGURE_H = 1.78;
@@ -58,4 +58,22 @@ describe("at_team's shoulders at the humeral head (GH-1847)", () => {
       });
     }
   }
+});
+
+/**
+ * GH-1847 (the lead, 30 Nov: "the soldier should kneel when shooting"): at_team's `fire` is the finished kneel
+ * (`motion/fire-kneels.ts`), both men down, the gunner aimed and the spotter's glasses up. Read as each man's median hip
+ * height against his own thigh (a rigid bone): kneeling 1.30 thighs in `fire` (as in `kneel`), standing 2.54. Falsified:
+ * 2af1e2142's file (the standing `fire`) reads 2.54, red for both men; `fireKneels` off (teams.ts) the same.
+ */
+const KNEEL_HIP_MAX_THIGHS = 1.5;
+describe("at_team fires from the knee (GH-1847)", () => {
+  it(`fire: both men's hips under ${KNEEL_HIP_MAX_THIGHS} thighs`, () => {
+    const r = measureHipHeight(FILE, 'fire');
+    expect(r.map((f) => f.figure).sort()).toEqual(['at_fire', 'at_spot']);
+    for (const f of r) {
+      expect(f.hiddenInClip, f.figure).toBe(false);
+      expect(f.hipMedianM / f.thighM, `${f.figure} hip / thigh in fire`).toBeLessThan(KNEEL_HIP_MAX_THIGHS);
+    }
+  });
 });

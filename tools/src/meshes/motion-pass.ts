@@ -43,6 +43,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { applyHold } from './motion/apply-hold';
 import { applyKneel } from './motion/kneel';
 import { applySpotter } from './motion/spotter';
+import { applyFireKneels } from './motion/fire-kneels';
 import { applyPinned, needsPinned } from './motion/pinned';
 import { applyWork } from './motion/work';
 import { applyRescue } from './motion/rescue';
@@ -93,6 +94,8 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   if (needsPinned(doc)) lines.push(...applyPinned(doc, id));
   // After the kneel and the pinned clip: it reads their bodies and replaces the spotter's arms.
   if (spec.spotter) lines.push(...applySpotter(doc, id, spec.spotter));
+  // After everything that writes `kneel`: `fire` becomes that kneel (`motion/fire-kneels.ts`).
+  if (spec.fireKneels) lines.push(...applyFireKneels(doc, id));
   if (spec.work) lines.push(...applyWork(doc, id, spec.work, spec.workShows));
   if (spec.crewFire && needsPinned(doc)) lines.push(...applyCrewPinned(doc, id));
   // The 60 mm crew's own clips, over everything above (`motion/mortar-crew.ts`): last, it replaces idle, fire, move,
