@@ -1035,3 +1035,26 @@ no exemption.
 **Tests.** `gate-art.test.ts` (the layer on a fixture tree: angles, mirror, outward sign per type, rest composition, the frozen
 matrix, the sim clock, no allocation, no sim write, the missing-node report) and `ThreeRenderer.gate-art.test.ts` (the real
 `frame()`: clone stood up, template untouched, fallback to the proxy, wreck static).
+
+## Meshy's AI identifier in the shipped GLBs (GH-1422, 30 Nov 2026)
+
+Meshy's terms (19 Sep 2026, §2.4) ask that the machine-readable AI identifier survive. The raw
+download's `asset.generator` is that identifier; Blender and gltf-transform both overwrite it, so it
+rides in `asset.extras.rl_source_generator` (list) and `asset.extras.rl_meshy_tasks`.
+
+- **Source of record:** `art/meshy/source-generators.json`, one entry per Meshy-origin GLB in the
+  register (`docs/ASSET_PROVENANCE.md`). `python3 tools/meshy_identifier.py --update --raw-root <dir>`
+  adds missing entries and fills generators from raw downloads. It never overwrites, and its
+  resolution from register prose is a PROPOSAL: a person checks each entry and sets `verified: true`.
+- **Writer:** `pnpm identify:meshes` stamps every verified, complete entry into the JSON chunk of
+  `art/meshes/<f>` AND `assets/meshes/<f>`, copies the BIN chunk byte for byte (it throws if not),
+  prints the per-file proof, and updates that file's sha in `assets/meshes/manifest.json`, so
+  `encode:meshes --check` stays green. `-- --check` changes nothing and exits 1 on anything missing.
+- **Order:** gltf-transform keeps `asset.extras` (encode, kit, hands, motion, gait, elbow, wreck,
+  damage). A Blender re-export does NOT: run `pnpm identify:meshes` after any re-export of a Meshy file.
+- **Gate:** `tools/src/meshy_identifier.test.ts` (in `pnpm test`): the manifest's keys equal the
+  register's Meshy-origin set; a verified entry's twins carry exactly its stamp; a pending entry
+  carries none; the pending count is a ratchet (151 on 30 Nov 2026, lower it, never raise it). Ten
+  one-line mutations, each red (PR for GH-1422).
+- **State on 30 Nov 2026:** 151 pending. The raw downloads live on the Mac and the art backup, not in
+  the cloud checkout; 71 entries have no resolvable source and carry a `todo` quoting the row.

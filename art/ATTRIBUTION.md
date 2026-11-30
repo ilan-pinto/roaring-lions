@@ -66,6 +66,9 @@ section 7 (Meshy).
 ## Open
 
 Ownership is closed (GH-933, 15 Nov 2026): no question to Meshy is pending and no
-regeneration is needed for rights. One follow-up stays open, the Terms §2.4
-AI-identifier question, in `docs/ASSET_PROVENANCE.md`, "Meshy terms of 19 Sep
-2026, and the §2.4 AI-identifier census".
+regeneration is needed for rights. The Terms §2.4 AI identifier (the raw
+`asset.generator`) is carried as `asset.extras.rl_source_generator` (GH-1422):
+`pnpm identify:meshes`, gated by `tools/src/meshy_identifier.test.ts`. Stamping
+the shipped files waits on the verified manifest `art/meshy/source-generators.json`;
+see `docs/ASSET_PROVENANCE.md`, "Meshy terms of 19 Sep 2026, and the §2.4
+AI-identifier census".
