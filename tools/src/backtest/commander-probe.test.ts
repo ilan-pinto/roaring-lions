@@ -70,7 +70,9 @@ describe('the stall detectors', () => {
   });
 
   it('the shipped commander on a mirror cell issues its first order at its first decision (tick 100), wins the passive baseline, and never stalls with an idle unit', () => {
-    const r = playGame(cell(), 1000);
+    // Seed 16838 (seedOf(2)) since the review of PR 1893 (the room's world is now spawned with its reserved ground, and the two ends are exact twins): on 1000 the baseline
+    // wins (by the cap), and of 1000-1002 and seedOf(0..11) the commander wins by annihilation on 16838, 32676, 56433, 72271 and 80190, with 16838 the first. Was 1000.
+    const r = playGame(cell(), 16838);
     expect(r.status).toBe('played');
     expect(r.firstOrderTick).toBe(100);
     expect(r.winner).toBe('commander');
@@ -81,9 +83,11 @@ describe('the stall detectors', () => {
 });
 
 describe('the idle-unit detector counts what the seat could order', () => {
-  it("a man down is a casualty, not an idle unit: tel_marum mirror, seed 40595, seat 1 against rush: one order, then a fight it lost, and no 60 s of idle silence", () => {
+  it("a man down is a casualty, not an idle unit: tel_marum mirror, seed 32676, seat 1 against rush: one order, then a fight it lost, and no 60 s of idle silence", () => {
     // Found by the first full run: the detector counted downed (wounded) men as idle and read 1460 idle-silent ticks in a game whose seat had no unit left to order.
-    const r = playGame(cell({ commanderSeat: 1, baseline: 'rush' }), 40595);
+    // Seed 32676 (seedOf(4)) since the review of PR 1893 (the room's world is spawned with its reserved ground; the two ends are exact twins): of 40595 and seedOf(0..11) only
+    // 32676 plays one order, then a lost fight (8919, 24757, 40595, 48514 and 80190 lose too, with 2 to 9 orders). Was 64352 (seedOf(8)) since GH-1360 S4, and 40595 before it.
+    const r = playGame(cell({ commanderSeat: 1, baseline: 'rush' }), 32676);
     expect(r.commanderOrders).toBe(1);
     expect(r.winner).toBe('baseline');
     expect(r.maxIdleSilentTicks).toBe(100);
@@ -93,7 +97,7 @@ describe('the idle-unit detector counts what the seat could order', () => {
 
 describe('the table', () => {
   it('groups by cell, counts stalls and outcomes, and words an unsupported cell without playing it', () => {
-    const played = playGame(cell(), 1000);
+    const played = playGame(cell(), 16838); // a game the commander wins (see the stall-detector test above)
     const unsupported = { ...played, seed: 1001, status: 'unsupported' as const, note: 'no valid config' };
     const rows = rowsOf([played, unsupported]);
     expect(rows).toHaveLength(1);

@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Earth thrown up by shells now lands as rough stones and clods instead of neat blocks; walls hit by shells still drop broken masonry."]
+}

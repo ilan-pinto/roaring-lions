@@ -6,7 +6,7 @@
   "arch": "x64",
   "commit": "a461f50157623ce7a4af6ba60239ba16d9796550",
   "blessedAt": "2026-11-30T09:55:14.525Z",
-  "reason": "GH-1847 (PR 1876, the lead approved the final look 30 Nov): the Spike AT team re-seated (tube forward on the shoulder, seat B), both figures' shoulders re-cut, the spotter armed with a slung carbine and raised binoculars, and the team kneeling to fire. CI on a461f5015: kitted 566 px/0.0502, vehicle 559/0.0495, graded 514/0.0299, fogged 106/0.0049 (the beit_sahwan sandbox-force frames at tick 140); force-free scenes 0 px; all self-checks pass.",
+  "reason": "GH-1847 (PR 1876, the lead approved the final look 30 Nov): the Spike AT team re-seated (tube forward on the shoulder, seat B), both figures' shoulders re-cut, the spotter armed with a slung carbine and raised binoculars, and the team kneeling to fire. CI on a461f5015: kitted 566 px/0.0502, vehicle 559/0.0495, graded 514/0.0299, fogged 106/0.0049 (the beit_sahwan sandbox-force frames at tick 140); force-free scenes 0 px; all self-checks pass. Merged with dev's bless at f562fb3a3: GH-1912 (PR 1913, the lead approved the stones 30 Nov): terrain clods thrown by a ground impact are seeded irregular rocks, never the box slab; masonry keeps the slab. CI on f562fb3a3: rubble 1,480 px/0.0843 (its settled chunks' rock shapes now roughened); every other scene 0 px; all self-checks pass.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "29b54f85a517ba681047e18ee39f5353867422cfd1286a36aeb4a9c5ae1d50c0"
+      "sha256": "d2c1b98e356fe2822afa7dccc2d56728fb006cbd1b07f83bb3ca251173408a40"
     },
     "ragdoll": {
       "tick": 300,
