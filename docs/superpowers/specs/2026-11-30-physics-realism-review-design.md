@@ -14,9 +14,9 @@ inside readability and the frame budget". Its §0 rulings win over this document
 |---|---|---|---|
 | P1 | Does the reviewer's verdict block a merge? | block / **advise** | **advise**: findings are comments and candidate slices, never a gate. A blocking gate needs calibrated floors first (the repo's floors-from-measured-runs rule), and realism has none yet |
 | P2 | Which model runs the reviewer? | **Opus** / Sonnet | **Opus**: the work is judgement (is this real), and it runs only on the paths in §3, so it is rare |
-| P3 | How often does the audit run? | **weekly** / daily / per promotion | **weekly, Monday 05:23 UTC**, plus once after each promotion, because the shipped numbers move only through merges |
+| P3 | When does the review run? | weekly / daily / per promotion / **on art-related work** | **Ruled by the lead, 30 Nov: on any art-related work.** No calendar: a review runs on every PR that does art-related or motion work (§3.2), and the ranked audit runs after such work merges into `dev` (§3.3) |
 | P4 | Who rules on a fix that changes gameplay? | **the lead, as a trade** | **the lead**, per §9.7: a faster pivot or a bigger blast changes balance, so the reviewer only proposes it |
-| P5 | Build order | **audit first, then the PR review, then new realism rows** | **audit first**: it shows the gaps before any process changes |
+| P5 | Build order | **the PR review first, then the audit after merges, then new realism rows** | **the PR review first**: with P3 the review is event-driven, so the routing that finds art-related work comes first |
 
 ---
 
@@ -88,14 +88,36 @@ A new agent file, `.claude/agents/physics-reviewer.md` (P2: Opus). It opens the 
 pace, blast radius in the sim) are proposals only: the lead rules on each as a trade (P4), and `balance-analyst` with
 `sim-guard` builds it.
 
-### 3.2 The weekly realism audit (P3)
+### 3.2 What counts as art-related work, and the review on its PR (P3)
 
-A scheduled task, like the work-in-progress review, run as a fresh session each time. It is read only: it never
-comments, labels, files issues or edits.
+A PR is **art-related work** when it touches any of these paths. This is the trigger, and it is wider than the
+motion scope in §3.1, because the lead ruled "any art-related work":
 
-1. Run `pnpm realism` on `dev`'s tip, and diff it with last week's report (kept as an Actions artifact, or recomputed
-   from the commit the last audit names).
-2. Read the three skills' ranked-gap sections, and the PRs merged since the last audit that touched the §3.1 paths.
+| Kind | Paths |
+|---|---|
+| Art (R6) | `art/**`, `tools/units/**`, `tools/vehicles/**`, `tools/backdrop/**`, `assets/meshes/**` |
+| Render and effects (R2) | `packages/render/**` |
+| Effects data | `data/vfx/**` |
+| Motion data and sim movement | the §3.1 rows: `data/units/**`, `stepMovement` in `packages/sim/src/sim.ts`, `flowfield.ts`, `formation-*.ts`, the movement constants in `tuning.ts` |
+
+On such a PR the steward asks `physics-reviewer` for a review, beside the existing reviewer: `tech-artist` for a
+frame change or an art change, `sim-guard` for a sim change. It is advice (P1). It reviews only what the PR changes
+against the skills. For a PR that moves no physical quantity (a texture, a UI colour, a shader cleanup) it writes one
+line, "no physical quantity changed", and stops, so it stays cheap.
+
+**The routing lives in one place:** a `review` list per path in `tools/factory/gate-matrix.json`, next to its
+`skills` map. `verify.mjs` prints "physics review advised" for a touched path, the steward reads that line, and the
+factory-manager skill says so. There is no new label and no new gate.
+
+### 3.3 The ranked audit, after art-related work merges (P3)
+
+This runs as a scheduled task, a fresh session each time. It checks twice a day whether any art-related PR (§3.2)
+merged into `dev` since the last audit, and **does nothing when none did**. That keeps the lead's "on art-related work"
+without a GitHub-side trigger. It is read only: it never comments, labels, files issues or edits.
+
+1. Run `pnpm realism` on `dev`'s tip, and diff it with the last audit's report. The report names its commit, so the
+   older one can be recomputed.
+2. Read the three skills' ranked-gap sections, and the art-related PRs merged since the last audit.
 3. Write the report:
    - **what moved:** rows that went in or out of range, and the PR that moved each;
    - **the top 5 least realistic things now**, ranked by visible impact first (the skills' own ranking), each with the
@@ -103,13 +125,6 @@ comments, labels, files issues or edits.
    - **which gaps need the lead** (every gameplay fix, P4), stated as one decision each.
 4. Hand the candidate slices to the factory manager, as plan items for `plan-to-queue.mjs` (key, title, lane, risk,
    acceptance), so nothing reaches the queue without the manager. Notify the lead only for the P4 decisions.
-
-### 3.3 The PR-time review (after the audit has run for two weeks)
-
-When a PR touches a §3.1 path, the steward asks `physics-reviewer` for a review, beside the existing reviewer
-(`tech-artist` for a frame change, `sim-guard` for a sim change). It is advice (P1). The routing lives in one place:
-a `review` list per path in `tools/factory/gate-matrix.json`, next to its `skills` map. `verify.mjs` then prints
-"physics review advised" for a touched path, and the steward reads that line. No new label and no new gate.
 
 ### 3.4 More realism rows (after the PR review)
 
@@ -135,15 +150,16 @@ skills say reads most:
 
 ## 5. Cost
 
-- **The audit:** one session a week, plus one after each promotion. About 10 minutes, mostly `pnpm realism` and
-  reading.
-- **The PR review:** one Opus review per PR touching a §3.1 path, roughly 3 to 8 a week at the current rate.
+- **The PR review:** one Opus review per art-related PR (§3.2). Most art PRs move no physical quantity and get the
+  one-line answer. A full review is roughly 3 to 8 a week at the current rate.
+- **The audit:** a check twice a day that does nothing when no art-related PR merged; otherwise one session of about
+  10 minutes, mostly `pnpm realism` and reading.
 - **No new CI job, gate or secret.**
 
 ## 6. Build order (P5)
 
 | Step | What | Risk | Done when |
 |---|---|---|---|
-| 1 | The `physics-reviewer` agent file, and the weekly audit as a scheduled task | R0 (agent file) | the first audit names the top 5 gaps with steps, and the lead has the P4 decisions |
-| 2 | The PR-time review: `review` routing in `gate-matrix.json`, `verify.mjs` prints it, a line in the factory-manager skill | R7 | a PR touching `data/units/` shows "physics review advised", tested red-first |
+| 1 | The `physics-reviewer` agent file; `review` routing in `gate-matrix.json` for the §3.2 paths; `verify.mjs` prints "physics review advised"; a line in the factory-manager skill | R7 | a PR touching `art/`, `data/vfx/` or `data/units/` shows "physics review advised", and a PR touching none does not, tested red-first |
+| 2 | The ranked audit as a scheduled task that runs only after art-related merges (§3.3) | none in the repo (a scheduled task) | the first audit after an art-related merge names the top 5 gaps with steps, and the lead has the P4 decisions |
 | 3 | The §3.4 rows, one slice each | R7 (tools) | each row reads in or out of range on `dev`, with its falsification |
