@@ -20,7 +20,7 @@
  */
 import type { IntOps, Ops } from '../fog-ops';
 import { CUT_FLOATS_PER_VOLUME, CUT_VOLUME_CAP, cutawayOps } from './building-cutaway';
-import { HOLE_CAP, HOLE_CRACK_ALPHA, HOLE_DEPTH_TILES, HOLE_SPALL_ALPHA, HOLE_SPALL_TOWARD_CRACK } from './building-holes';
+import { HOLE_CAP, HOLE_CRACK_ALPHA, HOLE_DEPTH_TILES, HOLE_FACE_COS, HOLE_SIDE_DEPTH_TILES, HOLE_SPALL_ALPHA, HOLE_SPALL_TOWARD_CRACK } from './building-holes';
 import { holeLayersOps, holeReachOps } from './building-holes-shapes';
 
 type V3<T> = readonly [T, T, T];
@@ -55,6 +55,9 @@ export interface BuildingFragmentInput<T> {
   readonly p: V3<T>;
   /** 1 on a front face, 0 on a back face (`gl_FrontFacing`). */
   readonly front: T;
+  /** The fragment's unit FACE normal in world space, from its position's derivatives (the legacy `rlFn`); its sign is free.
+   *  GH-1947: a hole marks only the fragments facing along its axis (`HOLE_FACE_COS`). */
+  readonly n: V3<T>;
   /** The base colour after the map (`diffuseColor.rgb` at `#include <map_fragment>`). */
   readonly base: V3<T>;
   /** Null when the clone carries no `rl-cut`. */
@@ -118,9 +121,11 @@ export function cutVolumesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<
  * Every live hole (`rlHoleApply`): `cut` 1 where any hole with index under `n` holds the fragment inside its opening, and the
  * running tint `(rgb, a)` over the holes in order, as the GLSL's `rlHoleTint`. Within a hole the layers write in the GLSL's
  * order: crack, rebar and pit (alpha 0.9, where it beats the running alpha), the lip (alpha 1, always), the spall (0.85, where it
- * beats), the soot (its own alpha, where it beats). A fragment past the hole's reach, or off its plane, is skipped.
+ * beats), the soot (its own alpha, where it beats). A fragment past the hole's reach, or off its plane, is skipped; one whose face
+ * `n` turns past `HOLE_FACE_COS` from the axis takes none of the marks, and is cut only within `HOLE_SIDE_DEPTH_TILES` of the plane
+ * (GH-1947: the roof behind a breach near the top of the wall).
  */
-export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, h: HolesInput<T>): { readonly cut: T; readonly tint: V4<T> } {
+export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n: V3<T>, h: HolesInput<T>): { readonly cut: T; readonly tint: V4<T> } {
   if (h.c.length !== HOLE_CAP || h.a.length !== HOLE_CAP || h.s.length !== HOLE_CAP || h.k.length !== HOLE_CAP) {
     throw new Error(`holesOps: ${h.c.length}/${h.a.length}/${h.s.length}/${h.k.length} hole rows, not ${HOLE_CAP}`);
   }
@@ -160,19 +165,22 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, h
         };
         const seed = o.floor(o.add(av[3], o.lit(0.5)));
         const L = holeLayersOps(o, io, flow, { x, y, hw, hh, shape: sv[1], soot: sv[2], spall: sv[3], crackCount: kv[0], crackReach: kv[1], rebar: kv[2], seed });
-        // `if (rho < rr) discard;`
-        const cut = o.max(st[0] as T, L.cut);
+        // `bool onFace = abs(dot(rlFn, a)) >= HOLE_FACE_COS;`
+        const face = o.sub(one, lt(o, o.abs(dot3(o, n, axis)), o.lit(HOLE_FACE_COS)));
+        // `if (gone && (onFace || abs(ax) < HOLE_SIDE_DEPTH_TILES)) discard;`
+        const cut = o.max(st[0] as T, o.mul(L.cut, o.max(face, lt(o, o.abs(ax), o.lit(HOLE_SIDE_DEPTH_TILES)))));
+        // `if (!onFace) continue;`: every mark below is gated by the face.
         // Cracks, the rebar cross and the pits: the crack colour at 0.9, where it beats the running alpha.
         const mark = o.max(o.max(L.crack, L.rebar), L.pit);
-        set(o.mul(mark, lt(o, tint[3], o.lit(HOLE_CRACK_ALPHA))), h.crack, o.lit(HOLE_CRACK_ALPHA));
+        set(o.mul(face, o.mul(mark, lt(o, tint[3], o.lit(HOLE_CRACK_ALPHA)))), h.crack, o.lit(HOLE_CRACK_ALPHA));
         // The lip, always.
-        set(L.lip, h.lip, one);
+        set(o.mul(face, L.lip), h.lip, one);
         // The spall ring: the lip's colour toward the crack's, 0.85, where it beats the running alpha.
         const spallRgb: V3<T> = [o.mix(h.lip[0], h.crack[0], o.lit(HOLE_SPALL_TOWARD_CRACK)), o.mix(h.lip[1], h.crack[1], o.lit(HOLE_SPALL_TOWARD_CRACK)), o.mix(h.lip[2], h.crack[2], o.lit(HOLE_SPALL_TOWARD_CRACK))];
-        set(o.mul(L.spall, lt(o, tint[3], o.lit(HOLE_SPALL_ALPHA))), spallRgb, o.lit(HOLE_SPALL_ALPHA));
+        set(o.mul(face, o.mul(L.spall, lt(o, tint[3], o.lit(HOLE_SPALL_ALPHA)))), spallRgb, o.lit(HOLE_SPALL_ALPHA));
         // The soot: `gunmetal.3` toward `shadow.1` at the core, where it beats the running alpha.
         const sootRgb: V3<T> = [o.mix(h.halo[0], h.crack[0], L.core), o.mix(h.halo[1], h.crack[1], L.core), o.mix(h.halo[2], h.crack[2], L.core)];
-        set(lt(o, tint[3], L.soot), sootRgb, L.soot);
+        set(o.mul(face, lt(o, tint[3], L.soot)), sootRgb, L.soot);
         return [cut, tint[0], tint[1], tint[2], tint[3]];
       });
     });
@@ -192,7 +200,7 @@ export function buildingFragmentOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, 
     rgb = pick3(o, f.front, pick3(o, c.section, f.cut.cap, rgb), f.cut.interior);
   }
   if (f.holes !== null) {
-    const h = holesOps(o, io, flow, f.p, f.holes);
+    const h = holesOps(o, io, flow, f.p, f.n, f.holes);
     gone = o.max(gone, h.cut);
     // `if (!gl_FrontFacing) interior; else mix(diffuse, tint.rgb, tint.a);`
     const edged: V3<T> = [o.mix(rgb[0], h.tint[0], h.tint[3]), o.mix(rgb[1], h.tint[1], h.tint[3]), o.mix(rgb[2], h.tint[2], h.tint[3])];

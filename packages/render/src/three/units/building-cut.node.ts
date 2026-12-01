@@ -89,6 +89,10 @@ interface BuildingTsl extends Tsl {
   readonly positionWorld: N;
   readonly faceDirection: N;
   readonly materialColor: N;
+  dFdx(a: N): N;
+  dFdy(a: N): N;
+  cross(a: N, b: N): N;
+  normalize(a: N): N;
 }
 
 /**
@@ -203,7 +207,10 @@ export function createNodeBuildingMaterial(deps: BuildingTwinDeps, legacy: THREE
   // the very node the colour was gated by.
   const flow = tslFlow(T);
   const res = T.Fn(() => {
-    const f = maths.fragmentOps(o, io, flow, { p: [wp.x, wp.y, wp.z], front, base: [base.x, base.y, base.z], cut, holes });
+    // GH-1947: the face normal (the legacy `rlFn`), made a variable HERE, before any `If`: WGSL takes derivatives only in uniform
+    // control flow, and an expression first used inside a hole's branch would be emitted there.
+    const fn = T.normalize(T.cross(T.dFdx(wp), T.dFdy(wp))).toVar();
+    const f = maths.fragmentOps(o, io, flow, { p: [wp.x, wp.y, wp.z], front, n: [fn.x, fn.y, fn.z], base: [base.x, base.y, base.z], cut, holes });
     return T.vec4(f.rgb[0], f.rgb[1], f.rgb[2], f.keep);
   })();
   bound.keep = res.w;

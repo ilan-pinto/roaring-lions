@@ -96,7 +96,10 @@ interface OracleCut {
 }
 
 /** `rlHoleApply`, then `HOLES_COLOUR_GLSL`: null where it discards. The GLSL's text, statement for statement, on numbers. */
-function glslHoles(p: V3, h: OracleHoles): { tint: [number, number, number, number] } | null {
+/** The east wall's face normal: every grid point but the roof walk below lies on a face turned along the holes' +x axis. */
+const EAST: V3 = [1, 0, 0];
+
+function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number, number, number] } | null {
   let tint: [number, number, number, number] = [0, 0, 0, 0];
   const mix3 = (x: V3, y: V3, t: number): V3 => [x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t];
   for (let i = 0; i < 6; i++) {
@@ -164,7 +167,9 @@ function glslHoles(p: V3, h: OracleHoles): { tint: [number, number, number, numb
       const dye = Math.abs(y) - hh;
       od = Math.hypot(Math.max(dxe, 0), Math.max(dye, 0));
     }
-    if (gone) return null;
+    const onFace = Math.abs(n[0] * a[0] + n[1] * a[1] + n[2] * a[2]) >= 0.5;
+    if (gone && (onFace || Math.abs(ax) < 0.1)) return null;
+    if (!onFace) continue;
     od = Math.max(od, 0);
     let mark = 0;
     for (let k = 0; k < 6; k++) {
@@ -236,9 +241,9 @@ function glslCut(p: V3, c: OracleCut): { section: boolean } | null {
 
 /** The whole legacy fragment of a clone holed and/or cut: main() runs `rlCutApply(); rlHoleApply();`, then at map_fragment the
  *  CUT splice and then the HOLES splice. Null where it discards. */
-function glslFragment(p: V3, front: boolean, base: V3, cut: OracleCut | null, holes: OracleHoles | null): V3 | null {
+function glslFragment(p: V3, front: boolean, base: V3, cut: OracleCut | null, holes: OracleHoles | null, n: V3 = EAST): V3 | null {
   const c = cut === null ? { section: false } : glslCut(p, cut);
-  const h = holes === null ? { tint: [0, 0, 0, 0] as [number, number, number, number] } : glslHoles(p, holes);
+  const h = holes === null ? { tint: [0, 0, 0, 0] as [number, number, number, number] } : glslHoles(p, holes, n);
   if (c === null || h === null) return null;
   let rgb: V3 = [...base];
   if (cut !== null) {
@@ -280,8 +285,8 @@ const HOLES: OracleHoles = {
 };
 const BASE: V3 = [0.7, 0.62, 0.5];
 
-const ops = (p: V3, front: boolean, cut: OracleCut | null, holes: OracleHoles | null) => {
-  const f: BuildingFragmentInput<number> = { p, front: front ? 1 : 0, base: BASE, cut, holes };
+const ops = (p: V3, front: boolean, cut: OracleCut | null, holes: OracleHoles | null, n: V3 = EAST) => {
+  const f: BuildingFragmentInput<number> = { p, front: front ? 1 : 0, n, base: BASE, cut, holes };
   return buildingFragmentOps(NUMBER_OPS, NUMBER_INT_OPS, NUMBER_FLOW, f);
 };
 
@@ -402,6 +407,38 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
     });
     expect(lip, 'the grid finds a lip fragment').toBeDefined();
     expect(ops(lip as V3, true, null, HOLES).rgb).toEqual(HOLES.lip);
+  });
+
+  it('GH-1947: a roof above a wall breach takes none of its marks, and the opening still cuts whatever the face', () => {
+    // A flat roof 0.02 t over the coursed breach's top (hole 1: 0.6 + 0.3), walked through the breach's whole depth either side of
+    // the wall. On RL Old Mac's tank crop its stair-step cracks' upright strokes drew three bands across a roof just like this.
+    const UP: V3 = [0, 1, 0];
+    let markedAsWall = 0;
+    let markedAsRoof = 0;
+    for (let x = 6.45; x <= 7.55; x += 0.01) {
+      for (let z = 5.9; z <= 6.9; z += 0.01) {
+        const p: V3 = [x, 0.92, z];
+        for (const [n, add] of [[EAST, () => markedAsWall++], [UP, () => markedAsRoof++]] as const) {
+          const want = glslFragment(p, true, BASE, null, HOLES, n);
+          const got = ops(p, true, null, HOLES, n);
+          expect(got.keep).toBe(want === null ? 0 : 1);
+          if (want === null) continue;
+          got.rgb.forEach((c, i) => expect(c).toBeCloseTo(want[i] as number, 12));
+          if (want.some((c, i) => c !== BASE[i])) add();
+        }
+      }
+    }
+    // Read as the wall's own face (the old test), the walk is marked: the roof is inside the breach's reach.
+    expect(markedAsWall).toBeGreaterThan(100);
+    expect(markedAsRoof).toBe(0);
+    // The opening is not a mark: its centre discards on a face of any turn.
+    for (const n of [EAST, UP, [0, 0, 1] as V3]) expect(ops([7, 1.2, 5.5], true, null, HOLES, n).keep).toBe(0);
+    // But a face turned off the axis is cut only through the wall's 0.1 t: 0.05 t in it goes, 0.3 t behind it (the roof slab or a
+    // floor behind a breach near the top of the wall) stays, unmarked; on a face along the axis 0.3 t behind still goes.
+    expect(ops([6.95, 1.2, 5.5], true, null, HOLES, UP).keep).toBe(0);
+    expect(ops([6.7, 1.2, 5.5], true, null, HOLES, UP).keep).toBe(1);
+    expect(ops([6.7, 1.2, 5.5], true, null, HOLES, UP).rgb).toEqual(BASE);
+    expect(ops([6.7, 1.2, 5.5], true, null, HOLES, EAST).keep).toBe(0);
   });
 });
 
@@ -697,13 +734,15 @@ describe('G6: no trigger, no change (literals from the base)', () => {
     const cm = cutMaskHook(dep.vertexShader, dep.fragmentShader);
     const cn = cutMaskHook(nor.vertexShader, nor.fragmentShader);
     const hm = maskHook(dep.vertexShader, dep.fragmentShader, [HOLES_MASK_TERM, CUT_MASK_TERM]);
+    // GH-1947 (the roof bands on RL Old Mac's tank crop): the four holes FRAGMENT programs moved, on purpose, by the face gate
+    // (`rlFn`, `HOLE_FACE_COS`, `HOLE_SIDE_DEPTH_TILES`); every vertex program and both cut programs are unchanged.
     expect([sha(c.vertex), sha(c.fragment)]).toEqual(['a491ed32c0d86939', '682bafdb1160be02']);
-    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', '6a49729e75158888']);
-    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', '96198455b064ac6b']);
-    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', '3fa4be03f1cae7b0']);
+    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', 'eacc83c0a43807b8']);
+    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', '189529e017eecf81']);
+    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', '5cde3c90fbeca0f0']);
     expect([sha(cm.vertex), sha(cm.fragment)]).toEqual(['b8d81dc534a98db5', '64c6d08ad774cbf5']);
     expect([sha(cn.vertex), sha(cn.fragment)]).toEqual(['fb88b6d8e2fd43e6', 'ff1c4db3f6c29c6f']);
-    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', 'fb4b427d218039ed']);
+    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', '0d3ffb631c2a6125']);
   });
 
   it('an uncut, unholed band material is adopted by nothing and compiles to the node program it compiled to before', async () => {

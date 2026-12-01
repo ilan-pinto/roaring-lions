@@ -11,10 +11,13 @@
  * own material (the template's, or the band's scar clone) cloned, `DoubleSide`, with an `onBeforeCompile` hook that:
  *
  * - **discards** every fragment inside a hole's opening (its shape: ragged, coursed, cut, bay; never a `pitted` hole's),
- *   axial distance under `HOLE_DEPTH_TILES`, so the near wall is cut and never the far one;
+ *   axial distance under `HOLE_DEPTH_TILES`, so the near wall is cut and never the far one; a face turned off the axis (a roof
+ *   slab, a floor) only within `HOLE_SIDE_DEPTH_TILES`, the wall's thickness;
  * - paints the **marks** on what is left: thin `shadow.1` cracks (wedges, or stair-steps on a coursed hole), pits, a rebar
  *   cross, a 0.03 t lip one ramp key darker than the wall, a darker broken spall ring and a radial soot halo (`gunmetal.3`
- *   toward `shadow.1` at the core, not shifted up: a fire's pattern, not a blast's);
+ *   toward `shadow.1` at the core, not shifted up: a fire's pattern, not a blast's), on the hole's OWN face only: a fragment
+ *   whose face (its world position's derivatives) turns past `HOLE_FACE_COS` from the axis takes no mark (the roof behind a
+ *   wall breach);
  * - shades **back faces** -- the far walls, floor and roof seen through the hole -- as interior: the wall ramp's
  *   darkest key, 0.6 toward `gunmetal.2`.
  *
@@ -52,6 +55,8 @@ import {
   HOLE_EDGE_BASE,
   HOLE_EDGE_CELLS,
   HOLE_EDGE_OCTAVES,
+  HOLE_FACE_COS,
+  HOLE_SIDE_DEPTH_TILES,
   HOLE_LIP_TILES,
   HOLE_PIT_R_MIN,
   HOLE_PIT_R_SPAN,
@@ -130,6 +135,7 @@ float rlHoleNoise(float theta, int seed, int salt) {
 }
 void rlHoleApply() {
   rlHoleTint = vec4(0.0);
+  vec3 rlFn = normalize(cross(dFdx(vRlHoleW), dFdy(vRlHoleW)));
   for (int i = 0; i < ${HOLE_CAP}; i++) {
     if (i >= uRlHoleN) break;
     vec3 c = uRlHoleC[i].xyz;
@@ -193,7 +199,9 @@ void rlHoleApply() {
       float dye = abs(y) - hh;
       od = length(vec2(max(dxe, 0.0), max(dye, 0.0)));
     }
-    if (gone) discard;
+    bool onFace = abs(dot(rlFn, a)) >= ${f(HOLE_FACE_COS)};
+    if (gone && (onFace || abs(ax) < ${f(HOLE_SIDE_DEPTH_TILES)})) discard;
+    if (!onFace) continue;
     od = max(od, 0.0);
     float mark = 0.0;
     for (int k = 0; k < ${HOLE_CRACKS}; k++) {

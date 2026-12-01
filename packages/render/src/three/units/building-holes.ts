@@ -25,6 +25,14 @@ export const HOLE_GROW_FACTOR = 1.25;
 export const HOLE_MAX_GROWTH = 1.6;
 /** How far along its axis a hole cuts, either side of its centre: the near wall, never the far one. */
 export const HOLE_DEPTH_TILES = 0.6;
+/** GH-1947: a hole's MARKS (cracks, rebar, pits, lip, spall, soot) sit on its own face only. A fragment whose face turns more than
+ *  60 deg from the hole's axis (the roof behind a wall breach, a wall beside a roof bite) still loses what is inside the opening,
+ *  but takes none of its marks: tested on the wall's plane, a stair-step crack's upright stroke drew a band across the roof. */
+export const HOLE_FACE_COS = 0.5;
+/** GH-1947: how deep a hole's opening cuts a face turned past `HOLE_FACE_COS` from its axis: a masonry wall's thickness (0.3 m), so
+ *  the reveal through the wall goes and the roof slab or a floor behind a breach near the top of the wall stays. A face along the
+ *  axis is still cut through the whole `HOLE_DEPTH_TILES`. */
+export const HOLE_SIDE_DEPTH_TILES = 0.1;
 
 export type HoleShape = 'pitted' | 'ragged' | 'coursed' | 'cut' | 'bay';
 /** The shape ids the shader reads (`uRlHoleS.y`). */
