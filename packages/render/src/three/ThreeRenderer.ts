@@ -767,6 +767,7 @@ import { computeFog, isFogVisible, type FogInput } from './fog';
 import { ShroudTexture } from './shroud-texture';
 import { hazeRadiance, hazeReferenceLevel, hazeAmountOps, HAZE_FORWARD } from './haze';
 import { FlipbookFx, flipbookSupersedes } from './units/flipbook-fx';
+import { ejectaJets, ejectaJetSpawns, ejectaSurgeSpawns, jetsBody } from './ejecta-jets';
 import { NodeSoftDepthCopy, SoftDepthSnapshot } from './soft-depth';
 import { FogOfWarPass } from './fog-pass';
 import { FOG_OFFMAP_FADE_TILES, FogUniforms, type FogPassLike } from './fog-spec';
@@ -7950,7 +7951,7 @@ export class ThreeRenderer implements Renderer {
     // GH-1197: the call's two-part ring and its debris.
     this.spawnReachFx(ring, tx, ty);
     const yawTurns = tileHash(Math.floor(tx), Math.floor(ty));
-    this.spawnCollapseFx(emitterId, tx, ty, power, yawTurns);
+    this.spawnCollapseFx(emitterId, tx, ty, power, yawTurns, 0, ring !== null && munitionRow(ring.cls).jets !== undefined);
     const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, tx, ty);
     const light = blastLightSpec(em, power);
     if (light) {
@@ -8070,7 +8071,7 @@ export class ThreeRenderer implements Renderer {
    * climbing past it as the fireball fades -- an emergent sequencing from
    * each effect's own envelope shape, not an explicit spawn-time delay.
    */
-  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0): boolean {
+  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false): boolean {
     if (!this.particleSystem) return false;
     const em = this.emitterLibrary.byName(id);
     if (!em) return false;
@@ -8080,7 +8081,9 @@ export class ThreeRenderer implements Renderer {
     // flipbook once the atlases are in; the shards stay. One with none --
     // `structure_collapse`, `tunnel_collapse`, `demolition_blast` -- runs the
     // loop below exactly as before.
-    const recipe = this.flipbookRecipeOf(em);
+    const full = this.flipbookRecipeOf(em);
+    // GH-1918: a landing that throws ejecta jets reshapes the recipe's body around them (`jetsBody`).
+    const recipe = full && jetsShape ? jetsBody(full) : full;
     if (recipe && !this.quiet) {
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, bx, by);
       // `liftWu` (GH-709, an airburst) raises the whole recipe; 0 for every
@@ -13780,7 +13783,8 @@ export class ThreeRenderer implements Renderer {
     // the two lists are ever merged.
     if (power <= 0) return;
     const yawTurns = tileHash(Math.floor(tx), Math.floor(ty));
-    this.spawnCollapseFx(SHELL_IMPACT_EMITTER_ID, tx, ty, power, yawTurns);
+    const jetsCls = munition?.cls ?? SHELL_KIND_CRATER_CLASS[kind];
+    this.spawnCollapseFx(SHELL_IMPACT_EMITTER_ID, tx, ty, power, yawTurns, 0, munitionRow(jetsCls).jets !== undefined);
     // R-Q/G0 #14: the mortar/Grad half of the blast, at the ROUND's own
     // power (0.3 mortar, 0.45 rocket) rather than a kill's. Same four calls
     // as the vehicle-kill branch and the same silent no-ops when the emitter
@@ -14748,6 +14752,13 @@ export class ThreeRenderer implements Renderer {
     this.stampGroundDecal({ kind: 'ejecta', x: e.x, z: e.z, halfLength: e.halfLength, halfWidth: e.halfWidth, facingRad: e.facingRad, seed: e.seed, simMs, fan: shape.fan });
     const c = shape.crater;
     this.stampGroundDecal({ kind: 'crater', x: c.x, z: c.z, halfLength: c.halfLength, halfWidth: c.halfWidth, facingRad: c.facingRad, seed: c.seed, simMs });
+    // GH-1918: the first second's radial jets, from the same impact data as the crater, so a replay throws the same star.
+    if (row.jets !== undefined && this.flipbook.ready && !this.quiet) {
+      const groundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, impact.x, impact.y);
+      const jets = ejectaJets(impact, row, c.facingRad, shape.fan);
+      for (const o of ejectaJetSpawns(jets, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
+      for (const o of ejectaSurgeSpawns(impact, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
+    }
   }
 
   private persistentStamp(kind: DecalKind, x: number, z: number, r: number): DecalStamp {

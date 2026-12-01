@@ -795,6 +795,10 @@ describe('BASELINES layerChecks', () => {
     // relief/scatter +1%; both `ground-albedo` crops). The sun's Y component
     // did not change, so lit ground did not change.
     const MEASURED: Record<string, Record<string, { px: number; mean: number }>> = {
+      'soft-smoke': {
+        // GH-1873: ci.yml run 46055616289 attempts 1-2 and run 46059436724 attempt 2, linux-x64-swiftshader, world view, bit-identical.
+        'soft-depth': { px: 2641, mean: 0.229 },
+      },
       quiet: {
         // L1 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=environment, 3 fresh-page runs, bit-identical.
         environment: { px: 69, mean: 0.8959 },
