@@ -720,22 +720,27 @@ describe('a layer alpha multiplier (GH-1197: the dust ceilings)', () => {
     { type: 'smoke', count: 1, delay_ms: [0, 0], duration_ms: [1000, 1000], scale: { base: 1 }, velocity: { radial: [0, 0], up: [0, 0] }, ...extra },
   ];
 
-  it('lands in its instance slot of aAlpha; a layer without one writes 1, also over a reused slot', () => {
+  // GH-1918: the alpha shares one vec2 attribute with the streak (`aAlphaStretch`: x alpha, y stretch), so slot k's alpha is
+  // element 2k (WebGPU allows 8 vertex buffers a pipeline).
+  const alphaOf = (fx: FlipbookFx, k: number): number => (fx.mesh.geometry.getAttribute('aAlphaStretch').array as Float32Array)[k * 2]!;
+
+  it('lands in its instance slot of aAlphaStretch.x; a layer without one writes 1, also over a reused slot', () => {
     const ring = ready(2);
     ring.spawnRecipe(smokeLayer({ alpha: 0.41 }), 0, 0, 0, 1);
-    const a = ring.mesh.geometry.getAttribute('aAlpha').array as Float32Array;
-    expect(a[0]).toBe(1);
-    expect(a[1]).toBeCloseTo(0.41, 6);
+    expect(alphaOf(ring, 0)).toBe(1);
+    expect(alphaOf(ring, 1)).toBeCloseTo(0.41, 6);
     ring.spawnRecipe(smokeLayer({}), 0, 0, 0, 1);
-    expect(a[1]).toBe(1);
+    expect(alphaOf(ring, 1)).toBe(1);
     const direct = ready();
     direct.spawn({ x: 0, y: 0, z: 0, durationMs: 1000, scale: 1, type: FLIP_SMOKE, alpha: 0.5 });
-    expect((direct.mesh.geometry.getAttribute('aAlpha').array as Float32Array)[0]).toBeCloseTo(0.5, 6);
+    expect(alphaOf(direct, 0)).toBeCloseTo(0.5, 6);
   });
 
-  it('starts every slot at 1, so a recipe that authors none draws exactly as before', () => {
+  it('starts every slot at alpha 1 and stretch 0, so a recipe that authors neither draws exactly as before', () => {
     const fx = new FlipbookFx(8);
-    expect(Array.from(fx.mesh.geometry.getAttribute('aAlpha').array as Float32Array)).toEqual(new Array(8).fill(1));
+    const a = Array.from(fx.mesh.geometry.getAttribute('aAlphaStretch').array as Float32Array);
+    expect(a.filter((_, i) => i % 2 === 0)).toEqual(new Array(8).fill(1));
+    expect(a.filter((_, i) => i % 2 === 1)).toEqual(new Array(8).fill(0));
     fx.dispose();
   });
 
