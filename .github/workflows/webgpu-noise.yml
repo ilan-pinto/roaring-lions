@@ -24,7 +24,7 @@
 # only and report-only, except that it REFUSES (exit 2) a grass-on arm that drew 0 grass calls, so it cannot pass vacuously.
 #
 # GH-1226 S7: `probe: height-blend` runs the height-blend probe (`tools/src/perf/webgpu-height-blend-probe.ts`) with SwiftShader: the G arm on
-# qarn_hadid with the blend on against off (one fresh page per mode) at z0.5, z1 and z2.5, `stats().perPass` calls and triangles each way, and on the
+# qarn_hadid with the blend on against off (one fresh page per mode, figures 0: n300 took over 90 min on SwiftShader and the deltas were 0 at both) at z0.5, z1 and z2.5, `stats().perPass` calls and triangles each way, and on the
 # flat beit_sahwan_outskirts the changed pixels between a record-on and a record-off boot. COUNTS only and report-only, except that it REFUSES (exit 2) an
 # on arm with no record or whose field is still the 1x1 placeholder. `falsify: no-bake` boots the on page and puts the placeholder back: the run MUST exit 2.
 name: webgpu-noise
@@ -283,7 +283,7 @@ jobs:
           set +e
           extra=()
           if [ -n "$FALSIFY" ]; then extra=("--falsify=$FALSIFY"); fi
-          pnpm --filter @lions/tools exec tsx src/perf/webgpu-height-blend-probe.ts --port=5198 --out-dir="$GITHUB_WORKSPACE/height-blend-probe" "${extra[@]}" 2>&1 | tee height-blend-probe.log
+          pnpm --filter @lions/tools exec tsx src/perf/webgpu-height-blend-probe.ts --port=5198 --counts=0 --out-dir="$GITHUB_WORKSPACE/height-blend-probe" "${extra[@]}" 2>&1 | tee height-blend-probe.log
           code=${PIPESTATUS[0]}
           {
             echo "### webgpu height-blend probe (SwiftShader, counts only): exit \`$code\` (0 read, 2 refused)"

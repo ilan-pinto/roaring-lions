@@ -2213,18 +2213,28 @@ const HEIGHT_BLEND_LEGACY_ZERO: LayerCheckSpec = {
 
 /**
  * GH-1226 S7, NODE arms (`webgl2`, `webgpu`): hiding `height-blend` must MOVE the frame on the two scenarios that frame rock (about 23-31% of the frame, the
- * census). FIRST CI FLOORS: no CI reading of this layer exists yet, so the floors ship INFINITE (the `PENDING` precedent of `rubble` and `ragdoll`: a check that
- * fails until its first readings are written, never one that passes on nothing) and are re-set, in this PR, to a third of the smallest of three CI readings
- * (`baseline.test.ts`'s `MEASURED`). Bless from CI numbers only. Falsified by tones equal to the base (amplitudes 0): hiding the layer then moves 0.
+ * census). Each scenario has its own floor, a third of the smallest CI reading of it, rounded down (`baseline.test.ts`'s `MEASURED` holds the readings).
+ * ci.yml run on PR 1943, linux-x64-swiftshader, `visual-backends` webgl2 and webgpu arms, hiding the layer with the parity hide held for every other reading:
+ *   relief    webgl2 23572 px / 1.1214, webgpu 23581 px / 1.1200;
+ *   aftermath webgl2 153879 px / 8.4454, webgpu 153643 px / 8.4311.
+ * Bless from CI numbers only. Falsified by tones equal to the base (amplitudes 0): hiding the layer then moves 0.
  */
-const HEIGHT_BLEND_NODE_FLOOR: LayerCheckSpec = {
-  arms: ['webgl2', 'webgpu'],
-  layer: HEIGHT_BLEND_LAYER,
-  minMeanAbsChannelDelta: Number.POSITIVE_INFINITY,
-  minDiffPixels: Number.POSITIVE_INFINITY,
-  rationale:
-    'NODE arms only, FIRST CI FLOORS PENDING (infinite until three CI readings are written): the node ground tints slopes, crests and hollows toward pale limestone ' +
-    'and loess, so on a frame that is a quarter rock, hiding the layer must move many pixels. Falsified by tones equal to the base (amplitudes 0): it then moves 0.',
+const HEIGHT_BLEND_NODE_FLOORS: Readonly<Record<string, { px: number; mean: number }>> = {
+  relief: { px: 7857, mean: 0.37 },
+  aftermath: { px: 51214, mean: 2.81 },
+};
+const heightBlendNodeFloor = (id: string): LayerCheckSpec => {
+  const f = HEIGHT_BLEND_NODE_FLOORS[id];
+  if (f === undefined) throw new Error(`no height-blend node floor for scenario ${id}`);
+  return {
+    arms: ['webgl2', 'webgpu'],
+    layer: HEIGHT_BLEND_LAYER,
+    minMeanAbsChannelDelta: f.mean,
+    minDiffPixels: f.px,
+    rationale:
+      'NODE arms only: the node ground tints slopes, crests and hollows toward pale limestone and loess, so on a frame that is a quarter rock, hiding the layer ' +
+      'must move many pixels. Floors are a third of the smallest CI reading. Falsified by tones equal to the base (amplitudes 0): it then moves 0.',
+  };
 };
 
 /**
@@ -2248,7 +2258,7 @@ function appendedChecks(id: string, spec: BaselineSpec): readonly LayerCheckSpec
   if (!isGated(spec)) return [];
   const out: LayerCheckSpec[] = [];
   if (BLOOM_ZERO_SCENARIOS.includes(id)) out.push(BLOOM_ZERO_CHECK);
-  if (HEIGHT_BLEND_ROCK_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_LEGACY_ZERO, HEIGHT_BLEND_NODE_FLOOR);
+  if (HEIGHT_BLEND_ROCK_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_LEGACY_ZERO, heightBlendNodeFloor(id));
   if (HEIGHT_BLEND_FLAT_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_NODE_ZERO);
   return out;
 }

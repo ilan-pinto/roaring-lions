@@ -847,6 +847,8 @@ describe('BASELINES layerChecks', () => {
         macro: { px: 0, mean: 0.8773 },
       },
       relief: {
+        // GH-1226 S7 (see the note above `ragdoll`): the smaller of the two node readings.
+        'height-blend': { px: 23572, mean: 1.12 },
         // L1: as above.
         environment: { px: 12848, mean: 1.2654 },
         // Ground plan 2, Task 9, 2026-09-28: 4 px is sub-threshold -- the far
@@ -880,6 +882,7 @@ describe('BASELINES layerChecks', () => {
       // `baseline.ts`); Task 17's <1% spread was the force's animating units
       // and live fight, now out of frame.
       aftermath: {
+        'height-blend': { px: 153643, mean: 8.4311 },
         decals: { px: 124019, mean: 6.2238 },
         roads: { px: 1453, mean: 0.4848 },
         // 3 px is under SUB_THRESHOLD_PX -- the pixel floor is 0 below.
@@ -960,6 +963,8 @@ describe('BASELINES layerChecks', () => {
       ragdoll: {
         ragdolls: { px: 3254, mean: 0.1654 },
       },
+      // GH-1226 S7: PR 1943's ci.yml `visual-backends` webgl2 and webgpu arms, linux-x64-swiftshader: the SMALLEST of the node readings (webgpu: relief 23581 / 1.1200 is
+      // beaten by webgl2's 23572 px; webgl2 aftermath 153879 / 8.4454 by webgpu's 8.4311 / 153643). The legacy and node ZERO checks have no floor to derive.
     };
     /** Below this many pixels a count is not a measurement you can take a
      *  third of, and `LayerCheckSpec` says so: `minDiffPixels` "is
@@ -976,8 +981,7 @@ describe('BASELINES layerChecks', () => {
      *  floors are INFINITE, so they fail until the first three CI readings are written into `MEASURED` and the floors
      *  are derived from them --
      *  never a check that passes on nothing. Listed by hand: leaving this list is a deliberate edit. */
-    // GH-1226 S7: the node arms' height-blend floors ship infinite until their first CI readings (`HEIGHT_BLEND_NODE_FLOOR`); the legacy and node ZERO checks on the same layer have no floor to derive.
-    const PENDING = new Set<string>(['relief/height-blend', 'aftermath/height-blend']);
+    const PENDING = new Set<string>([]);
     for (const [id, spec] of Object.entries(BASELINES)) {
       for (const check of spec.layerChecks ?? []) {
         // GH-943 P1 (T5): a `zero` check has no floor to derive from a signal; it has its own test below.
@@ -1390,12 +1394,21 @@ describe('the height-blend layer checks (GH-1226 S7)', () => {
     expect(evaluateLayerCheck(summary({ meanAbsChannelDelta: 0.0001 }), check).ok).toBe(false);
   });
 
-  it('the node FLOOR check fails a layer that moves nothing, today and after any floor is set (G7, node floor: tones equal to the base)', () => {
+  it('the node FLOOR checks fail a layer that moves nothing and pass the CI readings (G7, node floor: tones equal to the base moves 0)', () => {
+    // Literals: the smaller CI reading per scenario (see `MEASURED`) and the floors a third below it.
+    const read = { relief: { diffPixels: 23572, meanAbsChannelDelta: 1.12 }, aftermath: { diffPixels: 153643, meanAbsChannelDelta: 8.4311 } };
+    const floor = { relief: { px: 7857, mean: 0.37 }, aftermath: { px: 51214, mean: 2.81 } };
     for (const id of rock) {
-      const check = on(id, 'webgpu')[0];
-      expect(evaluateLayerCheck(summary({}), check).ok, id).toBe(false);
-      // While the floors are pending (infinite) it fails whatever it read: never a check that passes on nothing.
-      expect(evaluateLayerCheck(summary({ diffPixels: 1e9, meanAbsChannelDelta: 255 }), check).ok, id).toBe(false);
+      for (const arm of ['webgl2', 'webgpu'] as const) {
+        const check = on(id, arm)[0];
+        expect(check.minDiffPixels, `${id} ${arm}`).toBe(floor[id as 'relief' | 'aftermath'].px);
+        expect(check.minMeanAbsChannelDelta, `${id} ${arm}`).toBe(floor[id as 'relief' | 'aftermath'].mean);
+        expect(evaluateLayerCheck(summary({}), check).ok, `${id} ${arm}: nothing moved`).toBe(false);
+        expect(evaluateLayerCheck(summary(read[id as 'relief' | 'aftermath']), check).ok, `${id} ${arm}: the CI reading`).toBe(true);
+        // Just under a floor on either metric fails it: it cannot be satisfied by one metric alone.
+        expect(evaluateLayerCheck(summary({ diffPixels: floor[id as 'relief' | 'aftermath'].px - 1, meanAbsChannelDelta: 255 }), check).ok, `${id} ${arm}: pixels under`).toBe(false);
+        expect(evaluateLayerCheck(summary({ diffPixels: 1e9, meanAbsChannelDelta: floor[id as 'relief' | 'aftermath'].mean - 0.01 }), check).ok, `${id} ${arm}: mean under`).toBe(false);
+      }
     }
   });
 
