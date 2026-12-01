@@ -142,3 +142,66 @@ describe('export carries both columns (GH-1416 C3b)', () => {
     expect(body.tables.profile?.[0]).toMatchObject({ frame: 'frame_rope' });
   });
 });
+
+describe('the unit badge a member chose (GH-1416 C4b)', () => {
+  const badgeOf = async (h: H): Promise<string | null> =>
+    ((await h.db.prepare("SELECT badge FROM profile WHERE member_id = 'm1'").first<{ badge: string | null }>()) as { badge: string | null }).badge;
+  const meBadge = async (h: H, ck: string): Promise<unknown> => ((await h.call('GET', '/api/account/me', { cookie: ck })).json() as Promise<Record<string, unknown>>).then((j) => j.badge);
+
+  it('a member who owns nothing has no badge: me omits the key, and PATCH refuses every badge', async () => {
+    const h = accountHarness({ now: T0 });
+    const ck = await seed(h);
+    expect(await meBadge(h, ck)).toBeUndefined();
+    for (const [n, art] of [[20, 'tab-alef'], [21, 'plate-ari'], [22, 'tape-sur']] as const) {
+      const res = await patch(h, ck, { op_id: op(n), badge: art });
+      expect([art, res.status, await res.json()]).toEqual([art, 400, { error: 'badge' }]);
+    }
+    expect(await badgeOf(h)).toBeNull();
+  });
+
+  it('refuses what is not a badge before any read: an unknown art, a cosmetic id, a crest id, a number', async () => {
+    const h = accountHarness({ now: T0 });
+    const ck = await seed(h, '["badge_company_tabs","badge_tape_sur"]');
+    for (const [n, bad] of [[23, 'tab-nope'], [24, 'badge_company_tabs'], [25, 'crest-front-sur'], [26, 42], [27, '']] as const) {
+      const res = await patch(h, ck, { op_id: op(n), badge: bad });
+      expect([n, res.status, await res.json()]).toEqual([n, 400, { error: 'badge' }]);
+    }
+  });
+
+  it('owning the SET unlocks each of its art ids and no other set\'s; the choice is stored, shown by me and the PATCH answer, and kept across a name change', async () => {
+    const h = accountHarness({ now: T0 });
+    const ck = await seed(h, '["badge_company_tabs"]');
+    const bad = await patch(h, ck, { op_id: op(28), badge: 'tape-sur' });
+    expect([bad.status, await bad.json()]).toEqual([400, { error: 'badge' }]);
+    for (const [n, art] of [[29, 'tab-alef'], [30, 'tab-bet'], [31, 'tab-gimel']] as const) {
+      const res = await patch(h, ck, { op_id: op(n), badge: art });
+      expect([art, res.status, (await res.json() as { badge?: string }).badge]).toEqual([art, 200, art]);
+    }
+    expect(await badgeOf(h)).toBe('tab-gimel');
+    expect(await meBadge(h, ck)).toBe('tab-gimel');
+    expect((await patch(h, ck, { op_id: op(32), displayName: 'Bravo' })).status).toBe(200);
+    expect(await badgeOf(h)).toBe('tab-gimel');
+    const cleared = await patch(h, ck, { op_id: op(33), badge: null });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).not.toHaveProperty('badge');
+    expect(await badgeOf(h)).toBeNull();
+  });
+
+  it('a stored badge shows only while its cosmetic is owned, and the choice survives a revoke', async () => {
+    const h = accountHarness({ now: T0 });
+    const ck = await seed(h, '["badge_tape_sur"]');
+    await h.db.prepare("UPDATE profile SET badge = 'tape-sur' WHERE member_id = 'm1'").run();
+    expect(await meBadge(h, ck)).toBe('tape-sur');
+    await h.db.prepare("UPDATE wallet SET cosmetics = '[]' WHERE member_id = 'm1'").run();
+    expect(await meBadge(h, ck)).toBeUndefined();
+    expect(await badgeOf(h)).toBe('tape-sur');
+  });
+
+  it('a badge alone is a whole request, and the export carries the column', async () => {
+    const h = accountHarness({ now: T0 });
+    const ck = await seed(h, '["badge_crew_nameplates"]');
+    expect((await patch(h, ck, { op_id: op(34), badge: 'plate-sahar' })).status).toBe(200);
+    const body = (await (await h.call('GET', '/api/account/export', { cookie: ck })).json()) as { tables: Record<string, Record<string, unknown>[]> };
+    expect(body.tables.profile?.[0]).toMatchObject({ badge: 'plate-sahar' });
+  });
+});
