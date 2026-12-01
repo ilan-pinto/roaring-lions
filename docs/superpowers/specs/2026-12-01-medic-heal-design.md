@@ -29,7 +29,7 @@ even says so (`hud.card.chip.medic`, "Medic: healing", `works-model.ts` `auraChi
 
 So the medic heals today. The lead did not see it. The design question is therefore not "add a heal" but "why is the
 heal that ships unusable, and what is the smallest change that makes both the heal and the rescue something a player
-finds and uses". Section 1 measures the first half; sections 2 to 7 answer the second.
+finds and uses". Section 0.1 measures the first half; sections 1 to 9 answer the second.
 
 ### 0.1 Measured: what the shipped heal does
 
