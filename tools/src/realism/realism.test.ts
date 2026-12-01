@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ANCHORS,
   CLASS_ROWS,
+  COLUMN_RANGE_ROWS,
   MANUAL_SKILLS,
   FOOT_ROLES,
   MUNITIONS_TABLE_HEADER,
@@ -104,6 +105,30 @@ describe('explosion rows, literal fixture', () => {
   });
 });
 
+describe('the dense-column range, literal fixture', () => {
+  const md = ['| Item | W (kg TNT) | Fireball D (m) | Dense column (m) [est.] |', '|---|---|---|---|', '| 155 mm M107 | 6.86 | 6.1 / 6.5 | 19 |', '| M67 grenade | 0.24 | 2.0 / 2.1 | 6 |'].join('\n');
+  const table = tableAfter(md, MUNITIONS_TABLE_HEADER);
+  const classes = (col155: number): Record<string, MunitionClass> => ({ heavy_artillery: { dust: { column_tiles: col155 } }, grenade: { dust: { column_tiles: 0.8 } } });
+  const dust = (rows: ReturnType<typeof explosionRows>, cls: string) => rows.find((r) => r.subject === `munitions.json ${cls}` && r.check === 'dense dust column height');
+
+  it('the range applies to its own row only, and the band widens it like any other', () => {
+    const rows = explosionRows(table, classes(4), 3, { '155 mm M107': [10, 30] });
+    expect(dust(rows, 'heavy_artillery')).toMatchObject({ game: 12, real: [10, 30], status: 'in-range' });
+    expect(dust(rows, 'heavy_artillery')?.note).toContain('in range from 7.5 m');
+    expect(dust(rows, 'grenade')).toMatchObject({ real: [6, 6], status: 'out-of-range' });
+    expect(dust(explosionRows(table, classes(2.4), 3, { '155 mm M107': [10, 30] }), 'heavy_artillery')?.status).toBe('out-of-range');
+  });
+
+  it('with no range read, the row keeps the [est.] point and reads out of range', () => {
+    expect(dust(explosionRows(table, classes(4), 3), 'heavy_artillery')).toMatchObject({ game: 12, real: [19, 19], status: 'out-of-range' });
+  });
+
+  it('the anchor is one exact pattern, across the line break the skill wraps it with', () => {
+    expect(anchor('for a 155, the fast central fraction\nreaches roughly 10-30 m within 1-2 s and falls back', ANCHORS.dense_column_155_m)).toEqual([10, 30]);
+    expect(anchor('for a 155 the column reaches 10-30 m', ANCHORS.dense_column_155_m)).toBeNull();
+  });
+});
+
 describe('vehicle and infantry rows, literal fixture', () => {
   const skill = [
     '- **Acceleration:** an MBT does 0–32 km/h in 7–9 s, about 1.2 m/s², or 0.4 tiles/s².',
@@ -164,6 +189,8 @@ describe('the shipped skills and data', () => {
     expect(anchor(vskill, ANCHORS.accel_tiles_s2)).toEqual([0.4]);
     expect(anchor(iskill, ANCHORS.march_m_s)).toEqual([1.35]);
     expect(anchor(iskill, ANCHORS.sprint_30m_s)).toEqual([6.2, 8.2]);
+    expect(anchor(read('.claude/skills/explosion-physics/references/physics.md'), ANCHORS.dense_column_155_m)).toEqual([10, 30]);
+    for (const row of Object.values(COLUMN_RANGE_ROWS)) expect(table?.rows.some((r) => r[0] === row), row).toBe(true);
   });
 
   it('every class in munitions.json is named in CLASS_ROWS, and every named row is in the table', () => {
