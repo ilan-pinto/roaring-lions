@@ -82,7 +82,8 @@
 //    before the freeze and again after it. A range without a sample size
 //    beside it is an anecdote.
 
-import { backendTerm, type BackendKind } from './backend';
+import { backendTerm, type BackendKind, type GpuArm } from './backend';
+import { HEIGHT_BLEND_LAYER } from './height-blend-gate';
 import type { DiffSummary, Region } from './diff';
 
 /**
@@ -108,6 +109,10 @@ export interface LayerCheckSpec {
    *  defined to be absent in the framing (bloom on a scene with no HDR, the repaint control), and for the parity job's zero band.
    *  A `zero` check ignores `minMeanAbsChannelDelta` / `minDiffPixels` (set them to 0, so a reader sees there is no floor). */
   kind?: 'floor' | 'zero';
+  /** GH-1226 S7: the arms this check runs on. Absent means every arm (today's behaviour for every existing check). A layer that exists on one renderer
+   *  only (the node ground's height blend: a no-op on legacy) needs a different question per arm: `legacy` must move nothing, a node arm must move the frame,
+   *  and the two never share a check. `checksForArm` is the one reader. */
+  arms?: readonly GpuArm[];
   /** A `DEBUG_LAYERS` name (`packages/render/src/three/debug-layers.ts`). An
    *  unknown one THROWS in the page rather than reading as a dead layer. */
   layer: string;
@@ -2184,12 +2189,91 @@ const BLOOM_ZERO_CHECK: LayerCheckSpec = {
  */
 const BLOOM_ZERO_SCENARIOS: readonly string[] = ['quiet', 'open-ground', 'vehicle', 'kitted', 'fogged', 'graded'];
 
+/** The scenarios the node ground's height blend can be seen in: highland ground, rock in the frame (census 23-31% at the play zoom, design 2.4 / section 1.4). */
+export const HEIGHT_BLEND_ROCK_SCENARIOS: readonly string[] = ['relief', 'aftermath'];
+/** The scenario with no height and no slope at all: the stage contributes 0 there. */
+export const HEIGHT_BLEND_FLAT_SCENARIOS: readonly string[] = ['quiet'];
+
+/**
+ * GH-1226 S7 (design 2026-11-12 section 6, gate G7), LEGACY arm: hiding `height-blend` moves NOTHING. The layer is a no-op on the legacy renderer (no record,
+ * `setHeightBlendVisible` returns 0), and the legacy program is pinned unchanged by L2; this is the same fact on the pixels, from the existing baselines with no
+ * bless. Sound only where the zero-time repaint control reads exactly 0: neither scenario declares a `repaintControl` override, so each is held to the global 0.
+ * Falsified by reading `amp` (or anything of the height blend) in the legacy ground GLSL: the legacy frame then moves with the layer.
+ */
+const HEIGHT_BLEND_LEGACY_ZERO: LayerCheckSpec = {
+  kind: 'zero',
+  arms: ['legacy'],
+  layer: HEIGHT_BLEND_LAYER,
+  minMeanAbsChannelDelta: 0,
+  minDiffPixels: 0,
+  rationale:
+    'ZERO check (no floor), LEGACY arm only: the height blend is a node-ground effect, so on the shipping renderer hiding its layer must move exactly nothing. ' +
+    'Pinned beside L2 (the legacy ground program equals main\'s): this is the same claim on the pixels. Falsified by reading `amp` in the legacy ground GLSL.',
+};
+
+/**
+ * GH-1226 S7, NODE arms (`webgl2`, `webgpu`): hiding `height-blend` must MOVE the frame on the two scenarios that frame rock (about 23-31% of the frame, the
+ * census). Each scenario has its own floor, a third of the smallest CI reading of it, rounded down (`baseline.test.ts`'s `MEASURED` holds the readings).
+ * ci.yml run on PR 1943, linux-x64-swiftshader, `visual-backends` webgl2 and webgpu arms, hiding the layer with the parity hide held for every other reading:
+ *   relief    webgl2 23572 px / 1.1214, webgpu 23581 px / 1.1200;
+ *   aftermath webgl2 153879 px / 8.4454, webgpu 153643 px / 8.4311.
+ * Bless from CI numbers only. Falsified by tones equal to the base (amplitudes 0): hiding the layer then moves 0.
+ */
+const HEIGHT_BLEND_NODE_FLOORS: Readonly<Record<string, { px: number; mean: number }>> = {
+  relief: { px: 7857, mean: 0.37 },
+  aftermath: { px: 51214, mean: 2.81 },
+};
+const heightBlendNodeFloor = (id: string): LayerCheckSpec => {
+  const f = HEIGHT_BLEND_NODE_FLOORS[id];
+  if (f === undefined) throw new Error(`no height-blend node floor for scenario ${id}`);
+  return {
+    arms: ['webgl2', 'webgpu'],
+    layer: HEIGHT_BLEND_LAYER,
+    minMeanAbsChannelDelta: f.mean,
+    minDiffPixels: f.px,
+    rationale:
+      'NODE arms only: the node ground tints slopes, crests and hollows toward pale limestone and loess, so on a frame that is a quarter rock, hiding the layer ' +
+      'must move many pixels. Floors are a third of the smallest CI reading. Falsified by tones equal to the base (amplitudes 0): it then moves 0.',
+  };
+};
+
+/**
+ * GH-1226 S7, NODE arms: hiding `height-blend` moves NOTHING on the flat scenario. The stage adds exactly 0 where there is no height and no slope (the field's
+ * flat bytes are R 0, G 128; the identity is a bit-equality in G1), so this reads only what the compiler did to the rest of the program. Falsified by the texture
+ * edge without its `eRaw` factor (the flat identity breaks).
+ */
+const HEIGHT_BLEND_NODE_ZERO: LayerCheckSpec = {
+  kind: 'zero',
+  arms: ['webgl2', 'webgpu'],
+  layer: HEIGHT_BLEND_LAYER,
+  minMeanAbsChannelDelta: 0,
+  minDiffPixels: 0,
+  rationale:
+    'ZERO check (no floor), NODE arms only: on flat ground (no height, no slope) the blend stage contributes exactly 0, so hiding its layer moves exactly nothing. ' +
+    'Falsified by the texture edge without the `eRaw` factor.',
+};
+
+/** The checks a scenario carries beyond its declared ones: the bloom zero check (GH-943 P1) and the three height-blend checks (GH-1226 S7), each on its own scenarios. */
+function appendedChecks(id: string, spec: BaselineSpec): readonly LayerCheckSpec[] {
+  if (!isGated(spec)) return [];
+  const out: LayerCheckSpec[] = [];
+  if (BLOOM_ZERO_SCENARIOS.includes(id)) out.push(BLOOM_ZERO_CHECK);
+  if (HEIGHT_BLEND_ROCK_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_LEGACY_ZERO, heightBlendNodeFloor(id));
+  if (HEIGHT_BLEND_FLAT_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_NODE_ZERO);
+  return out;
+}
+
 export const BASELINES: Readonly<Record<string, BaselineSpec>> = Object.fromEntries(
-  Object.entries(BASELINES_DECLARED).map(([id, spec]) => [
-    id,
-    BLOOM_ZERO_SCENARIOS.includes(id) && isGated(spec) ? { ...spec, layerChecks: [...(spec.layerChecks ?? []), BLOOM_ZERO_CHECK] } : spec,
-  ])
+  Object.entries(BASELINES_DECLARED).map(([id, spec]) => {
+    const extra = appendedChecks(id, spec);
+    return [id, extra.length === 0 ? spec : { ...spec, layerChecks: [...(spec.layerChecks ?? []), ...extra] }];
+  })
 );
+
+/** The checks of `spec` that run on `arm`: those with no `arms` field (every arm) and those that name it. */
+export function checksForArm(spec: BaselineSpec, arm: GpuArm): readonly LayerCheckSpec[] {
+  return (spec.layerChecks ?? []).filter((c) => c.arms === undefined || c.arms.includes(arm));
+}
 
 /** `gated` defaults to true so a new entry has to opt OUT of the gate rather
  *  than opt in -- the direction that fails loudly when someone forgets. */
