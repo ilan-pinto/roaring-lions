@@ -232,10 +232,8 @@ import {
 import { tileBaseToneHex } from './terrain/ground';
 import {
   AIR_STRIKE_IMPACT_POWER,
-  BARRAGE_CRATER_TILES,
   BARRAGE_IMPACT_POWER,
   BARRAGE_SCORCH_TILES,
-  STRIKE_CRATER_TILES,
   strikeScorchRadius,
   supportAirKind,
   type SupportAirPlan,
@@ -261,20 +259,19 @@ import { CollapseShroudManager, COLLAPSE_SHROUD_SWAP_DELAY_MS } from './units/co
 import { scorchRadiusTiles } from './scorch-decals';
 import {
   ClusterBurstGrouper,
-  BOMBLET_CRATER_RADIUS_TILES,
   BOMBLET_SCORCH_RADIUS_TILES,
   CLUSTER_BURST_LIFT_PX,
   CLUSTER_BURST_POWER,
   clusterCarrierToRetire,
 } from './units/cluster-burst';
 import { decalShowcase, ragdollShowcaseSite, showcaseAnchor, showcaseSites } from './decal-showcase';
+import { ARRIVAL_ELEVATION_DEG, craterShape, firePointSalt, travelBearing, type CraterImpact } from './crater-shape';
 import {
   DecalPool,
   createDecalMaterial,
   setDecalLights,
   decalPaletteKeysFor,
   CRATER_RIM_GAIN,
-  craterRadiusTiles,
   isFadingKind,
   presentationSimMs,
   rubbleRadiusTiles,
@@ -308,7 +305,6 @@ import {
 import {
   classBlastRecipe,
   drawsClassBlast,
-  munitionCraterTiles,
   munitionForSupport,
   munitionForWeapon,
   munitionRow,
@@ -320,6 +316,7 @@ import {
   supportKindForProfile,
   ringSpecFor,
   type Munition,
+  type MunitionClassId,
 } from './munitions';
 import {
   initShakeState,
@@ -770,6 +767,7 @@ import { computeFog, isFogVisible, type FogInput } from './fog';
 import { ShroudTexture } from './shroud-texture';
 import { hazeRadiance, hazeReferenceLevel, hazeAmountOps, HAZE_FORWARD } from './haze';
 import { FlipbookFx, flipbookSupersedes } from './units/flipbook-fx';
+import { ejectaJets, ejectaJetSpawns, ejectaSurgeSpawns, jetsBody } from './ejecta-jets';
 import { NodeSoftDepthCopy, SoftDepthSnapshot } from './soft-depth';
 import { FogOfWarPass } from './fog-pass';
 import { FOG_OFFMAP_FADE_TILES, FogUniforms, type FogPassLike } from './fog-spec';
@@ -1245,6 +1243,24 @@ const MAX_RANGE_HOOP_ALPHA = 0.22;
  * coordinate so a crater and the scorch stamped over it never share a
  * wobble. Presentation only -- nothing here reaches the sim.
  */
+/** GH-1892: the class a shell kind's crater falls back to when its round carries no munition. */
+const SHELL_KIND_CRATER_CLASS: Readonly<Record<ShellKind, MunitionClassId>> = {
+  mortar: 'mortar',
+  rocket: 'heavy_artillery',
+  grenade: 'grenade',
+  bolt: 'direct_he',
+  rifle: 'direct_he',
+  mg: 'direct_he',
+};
+
+/** GH-1892: how steeply a shell kind arrives (`crater-shape.ts`): an arcing kind by its flight, a flat one direct. */
+function shellArrivalDeg(kind: ShellKind): number {
+  if (!SHELL_PROFILES[kind].indirect) return ARRIVAL_ELEVATION_DEG.direct;
+  if (kind === 'mortar') return ARRIVAL_ELEVATION_DEG.mortar;
+  if (kind === 'grenade') return ARRIVAL_ELEVATION_DEG.grenade;
+  return ARRIVAL_ELEVATION_DEG.rocket;
+}
+
 function decalSeed(kind: DecalKind, x: number, z: number): number {
   return tileHash(Math.floor(8 * x), Math.floor(8 * z) + 977 * DECAL_KIND_INDEX[kind]);
 }
@@ -6883,16 +6899,21 @@ export class ThreeRenderer implements Renderer {
         const by = fx.toNumber(e.y);
         this.spawnFlatFx(bx, by, this.opts.nearMissColor, 5, 10);
         this.flinchNear(bx, by);
-        // The crater first, then the dark scorch over it (a mortar landing's own
-        // pairing): two stamps a bomblet, so a 12-bomblet round spends 24 slots.
-        this.stampGroundDecal(this.persistentStamp('crater', bx, by, BOMBLET_CRATER_RADIUS_TILES));
-        this.stampGroundDecal(this.persistentStamp('scorch', bx, by, BOMBLET_SCORCH_RADIUS_TILES));
-        // GH-1197: each bomblet's ring at the bomblets' own splash (grenade class, inner ring only).
+        let bm: Munition | null = null;
         if (e.by >= 0 && e.by < this.sim.state.typeIdx.length) {
           const bw = this.sim.unitTypes[this.sim.state.typeIdx[e.by]].weapons.find((w) => w.id === e.weaponId);
-          const bm = weaponMunition(bw);
-          this.spawnReachFx(bm, bx, by);
+          bm = weaponMunition(bw);
         }
+        // The crater (its blanket under it) first, then the dark scorch over it (a mortar landing's own
+        // pairing): three stamps a bomblet, so a 12-bomblet round spends 36 slots. GH-1892: the bomblet's
+        // class sizes it, falling near vertical, seeded by the tick and the bomblet's index.
+        this.stampCrater({
+          cls: bm?.cls ?? 'grenade', x: bx, y: by, bearingRad: null,
+          elevationDeg: ARRIVAL_ELEVATION_DEG.bomblet, salt: e.tick * 64 + e.index,
+        });
+        this.stampGroundDecal(this.persistentStamp('scorch', bx, by, BOMBLET_SCORCH_RADIUS_TILES));
+        // GH-1197: each bomblet's ring at the bomblets' own splash (grenade class, inner ring only).
+        if (bm !== null) this.spawnReachFx(bm, bx, by);
         // The last bomblet of the round completes its group: the carrier
         // shell opens in the air over the centroid. The sim emits no centre.
         const centre = this.clusterBursts.push({ by: e.by, x: bx, y: by, index: e.index, count: e.count });
@@ -7879,13 +7900,13 @@ export class ThreeRenderer implements Renderer {
     // (`FIRE_SUPPORT`, read, never copied): the barrage round 1.0 inner / 1.25 outer, the strike 2.0 / 3.2.
     if (e.profile === FS_MORTAR_BARRAGE) {
       const ring = munitionForSupport('mortar_barrage', fx.toNumber(FIRE_SUPPORT[FS_MORTAR_BARRAGE].splash));
-      this.spawnSupportImpact(BARRAGE_IMPACT_EMITTER_ID, sx, sy, BARRAGE_IMPACT_POWER, BARRAGE_CRATER_TILES, BARRAGE_SCORCH_TILES, ring);
+      this.spawnSupportImpact(BARRAGE_IMPACT_EMITTER_ID, sx, sy, BARRAGE_IMPACT_POWER, ARRIVAL_ELEVATION_DEG.mortar, e.tick, BARRAGE_SCORCH_TILES, ring);
       this.cutSupportHoles(ring, sx, sy, e.tick);
       return;
     }
     const scorch = strikeScorchRadius(this.retained.elevationLevels, this.sim.width, this.sim.height, sx, sy);
     const ring = munitionForSupport('air_strike', fx.toNumber(FIRE_SUPPORT[FS_AIR_STRIKE].splash));
-    this.spawnSupportImpact(AIR_STRIKE_IMPACT_EMITTER_ID, sx, sy, AIR_STRIKE_IMPACT_POWER, STRIKE_CRATER_TILES, scorch, ring);
+    this.spawnSupportImpact(AIR_STRIKE_IMPACT_EMITTER_ID, sx, sy, AIR_STRIKE_IMPACT_POWER, ARRIVAL_ELEVATION_DEG.bomb, e.tick, scorch, ring);
     this.cutSupportHoles(ring, sx, sy, e.tick);
   }
 
@@ -7912,11 +7933,13 @@ export class ThreeRenderer implements Renderer {
     tx: number,
     ty: number,
     power: number,
-    craterTiles: number,
+    arrivalDeg: number,
+    tick: number,
     scorchTiles: number,
     ring: Munition | null
   ): void {
-    this.stampGroundDecal(this.persistentStamp('crater', tx, ty, craterTiles));
+    // GH-1892: the call's own class sizes the crater (the barrage round a mortar's, the strike a bomb's).
+    if (ring !== null) this.stampCrater({ cls: ring.cls, x: tx, y: ty, bearingRad: null, elevationDeg: arrivalDeg, salt: tick });
     this.stampGroundDecal(this.persistentStamp('scorch', tx, ty, scorchTiles));
     if (this.quiet) {
       // GH-1197 P2: a catch-up places the call's debris at rest, like the marks; the ring is a burst and is not drawn.
@@ -7928,7 +7951,7 @@ export class ThreeRenderer implements Renderer {
     // GH-1197: the call's two-part ring and its debris.
     this.spawnReachFx(ring, tx, ty);
     const yawTurns = tileHash(Math.floor(tx), Math.floor(ty));
-    this.spawnCollapseFx(emitterId, tx, ty, power, yawTurns);
+    this.spawnCollapseFx(emitterId, tx, ty, power, yawTurns, 0, ring !== null && munitionRow(ring.cls).jets !== undefined);
     const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, tx, ty);
     const light = blastLightSpec(em, power);
     if (light) {
@@ -8048,7 +8071,7 @@ export class ThreeRenderer implements Renderer {
    * climbing past it as the fireball fades -- an emergent sequencing from
    * each effect's own envelope shape, not an explicit spawn-time delay.
    */
-  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0): boolean {
+  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false): boolean {
     if (!this.particleSystem) return false;
     const em = this.emitterLibrary.byName(id);
     if (!em) return false;
@@ -8058,7 +8081,9 @@ export class ThreeRenderer implements Renderer {
     // flipbook once the atlases are in; the shards stay. One with none --
     // `structure_collapse`, `tunnel_collapse`, `demolition_blast` -- runs the
     // loop below exactly as before.
-    const recipe = this.flipbookRecipeOf(em);
+    const full = this.flipbookRecipeOf(em);
+    // GH-1918: a landing that throws ejecta jets reshapes the recipe's body around them (`jetsBody`).
+    const recipe = full && jetsShape ? jetsBody(full) : full;
     if (recipe && !this.quiet) {
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, bx, by);
       // `liftWu` (GH-709, an airburst) raises the whole recipe; 0 for every
@@ -13692,7 +13717,7 @@ export class ThreeRenderer implements Renderer {
    * top of the burst rather than instead of it.
    */
   private spawnShellImpactFx(s: ShellModel): void {
-    this.spawnShellLandingAt(s.kind, s.tx, s.ty, s.munition);
+    this.spawnShellLandingAt(s.kind, s.tx, s.ty, s.munition, travelBearing(s.sx, s.sy, s.tx, s.ty), firePointSalt(s.sx, s.sy));
   }
 
   /**
@@ -13733,14 +13758,21 @@ export class ThreeRenderer implements Renderer {
 
   /** A shell of `kind` landing at (tx, ty): the body `spawnShellImpactFx` always
    *  had, lifted out so a barrage round (F-Q8) lands through the same code. */
-  private spawnShellLandingAt(kind: ShellKind, tx: number, ty: number, munition?: Munition): void {
+  private spawnShellLandingAt(
+    kind: ShellKind,
+    tx: number,
+    ty: number,
+    munition?: Munition,
+    bearingRad: number | null = null,
+    salt = 0
+  ): void {
     const power = SHELL_PROFILES[kind].impactPower;
     // GH-1197: the two-part ring of a round with a reach, whatever its look.
     if (power > 0) this.spawnReachFx(munition, tx, ty);
     // GH-1197 Phase 1: a class that draws its own row (heavy artillery: the 155 and the Grad) lands as that
     // row, sized by the round's splash; every other round lands exactly as before.
     if (munition !== undefined && power > 0 && drawsClassBlast(munition)) {
-      this.spawnClassBlast(munition, kind, tx, ty);
+      this.spawnClassBlast(munition, kind, tx, ty, bearingRad, salt);
       return;
     }
     // The one gate on this whole method, unchanged: `impactPower` is 0 for
@@ -13751,7 +13783,8 @@ export class ThreeRenderer implements Renderer {
     // the two lists are ever merged.
     if (power <= 0) return;
     const yawTurns = tileHash(Math.floor(tx), Math.floor(ty));
-    this.spawnCollapseFx(SHELL_IMPACT_EMITTER_ID, tx, ty, power, yawTurns);
+    const jetsCls = munition?.cls ?? SHELL_KIND_CRATER_CLASS[kind];
+    this.spawnCollapseFx(SHELL_IMPACT_EMITTER_ID, tx, ty, power, yawTurns, 0, munitionRow(jetsCls).jets !== undefined);
     // R-Q/G0 #14: the mortar/Grad half of the blast, at the ROUND's own
     // power (0.3 mortar, 0.45 rocket) rather than a kill's. Same four calls
     // as the vehicle-kill branch and the same silent no-ops when the emitter
@@ -13775,9 +13808,12 @@ export class ThreeRenderer implements Renderer {
     }
     this.shakeState = pushShake(this.shakeState, blastShake(em, power), tx, ty);
     this.hitStop = requestHitStop(this.hitStop, blastHitStopMs(em, power));
-    // The crater first, then the scorch over it: both persistent, both at
-    // the ROUND's own power (R-13's `0.15 + power` for the crater).
-    this.stampGroundDecal(this.persistentStamp('crater', tx, ty, craterRadiusTiles(power)));
+    // The crater first, then the scorch over it: both persistent. GH-1892: the crater is the round's
+    // CLASS's (`munitions.json`), shaped by its own arrival; the scorch stays at the round's power.
+    this.stampCrater({
+      cls: munition?.cls ?? SHELL_KIND_CRATER_CLASS[kind], x: tx, y: ty, bearingRad,
+      elevationDeg: shellArrivalDeg(kind), salt,
+    });
     this.stampGroundDecal(this.persistentStamp('scorch', tx, ty, scorchRadiusTiles(power)));
   }
 
@@ -14055,7 +14091,8 @@ export class ThreeRenderer implements Renderer {
       const c = k - t.clods;
       colors.push(isClod ? clod : c % 4 === 3 ? charred : chunks[c % 2]);
     }
-    return pool.spawn(plans, colors);
+    // GH-1912: open ground throws stones and soil, never the masonry slab.
+    return pool.spawn(plans, colors, undefined, 'terrain');
   }
 
   /** The ground's own palette tone at (x, y), tiles: the tile tone the terrain builder drew there. */
@@ -14067,7 +14104,7 @@ export class ThreeRenderer implements Renderer {
     return tileBaseToneHex(src.input, src.tones, tz * src.input.width + tx, src.background);
   }
 
-  private spawnClassBlast(m: Munition, kind: ShellKind, tx: number, ty: number): void {
+  private spawnClassBlast(m: Munition, kind: ShellKind, tx: number, ty: number, bearingRad: number | null, salt: number): void {
     const row = munitionRow(m.cls);
     const yawTurns = tileHash(Math.floor(tx), Math.floor(ty));
     const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, tx, ty);
@@ -14098,7 +14135,7 @@ export class ThreeRenderer implements Renderer {
     }
     this.shakeState = pushShake(this.shakeState, munitionShake(row), tx, ty);
     this.hitStop = requestHitStop(this.hitStop, munitionHitStopMs(row));
-    this.stampGroundDecal(this.persistentStamp('crater', tx, ty, munitionCraterTiles(row, m.splash)));
+    this.stampCrater({ cls: m.cls, x: tx, y: ty, bearingRad, elevationDeg: shellArrivalDeg(kind), salt });
     this.stampGroundDecal(this.persistentStamp('scorch', tx, ty, munitionScorchTiles(row, m.splash)));
   }
 
@@ -14110,7 +14147,10 @@ export class ThreeRenderer implements Renderer {
    * `scale` rather than x `impactPower` (P-4), and there is no hit-stop and no
    * crater: a kill already owns the blast. A miss marks the ground.
    */
-  private spawnMissileImpactFx(l: Pick<MissileLanding, 'x' | 'y' | 'headingTurns' | 'power' | 'scale' | 'miss' | 'munition' | 'atStructure'>): void {
+  private spawnMissileImpactFx(
+    l: Pick<MissileLanding, 'x' | 'y' | 'headingTurns' | 'power' | 'scale' | 'miss' | 'munition' | 'atStructure'> &
+      Partial<Pick<MissileLanding, 'variant'>>
+  ): void {
     // GH-1197: a landing with a reach (a missile with a splash, a kamikaze's warhead, a swarm's bomblet)
     // draws its two-part ring; an intercept carries no munition and bursts in the air with none.
     // A round fired at a building throws masonry from its hit face instead (P3); a miss still marks the ground.
@@ -14138,7 +14178,18 @@ export class ThreeRenderer implements Renderer {
     const light = blastLightSpec(em, l.scale);
     if (light) this.flashLights.spawn(l.x, l.y, worldY, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
     this.shakeState = pushShake(this.shakeState, blastShake(em, l.scale), l.x, l.y);
-    if (l.miss) this.stampGroundDecal(this.persistentStamp('scorch', l.x, l.y, scorchRadiusTiles(MISS_SCORCH_POWER)));
+    if (l.miss) {
+      // GH-1892: a round that misses into the ground leaves its class's crater, long along its heading
+      // for a direct-fire round and near round for a top-attack dive. A hit leaves none (it burst on
+      // its target).
+      if (l.munition !== undefined) {
+        this.stampCrater({
+          cls: l.munition.cls, x: l.x, y: l.y, bearingRad: l.headingTurns * 2 * Math.PI,
+          elevationDeg: l.variant === 'top_attack' ? ARRIVAL_ELEVATION_DEG.topAttack : ARRIVAL_ELEVATION_DEG.direct, salt: 0,
+        });
+      }
+      this.stampGroundDecal(this.persistentStamp('scorch', l.x, l.y, scorchRadiusTiles(MISS_SCORCH_POWER)));
+    }
   }
 
   /**
@@ -14687,6 +14738,29 @@ export class ThreeRenderer implements Renderer {
   /** A round persistent mark of radius `r` tiles at `(x, z)`, dated this
    *  tick. Facing 0: every persistent kind is radially symmetric but for
    *  its seeded wobble, which the seed already turns. */
+  /**
+   * GH-1892: one impact's crater, through `stampGroundDecal` like every mark: its ejecta blanket first,
+   * then the crater over it, both shaped by `craterShape` from the impact's own data. A class with no
+   * `crater_c` leaves none.
+   */
+  private stampCrater(impact: CraterImpact): void {
+    const row = munitionRow(impact.cls);
+    if (row.crater_c === undefined) return;
+    const shape = craterShape(impact, row);
+    const simMs = stampSimMs(this.sim.tickCount);
+    const e = shape.ejecta;
+    this.stampGroundDecal({ kind: 'ejecta', x: e.x, z: e.z, halfLength: e.halfLength, halfWidth: e.halfWidth, facingRad: e.facingRad, seed: e.seed, simMs, fan: shape.fan });
+    const c = shape.crater;
+    this.stampGroundDecal({ kind: 'crater', x: c.x, z: c.z, halfLength: c.halfLength, halfWidth: c.halfWidth, facingRad: c.facingRad, seed: c.seed, simMs });
+    // GH-1918: the first second's radial jets, from the same impact data as the crater, so a replay throws the same star.
+    if (row.jets !== undefined && this.flipbook.ready && !this.quiet) {
+      const groundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, impact.x, impact.y);
+      const jets = ejectaJets(impact, row, c.facingRad, shape.fan);
+      for (const o of ejectaJetSpawns(jets, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
+      for (const o of ejectaSurgeSpawns(impact, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
+    }
+  }
+
   private persistentStamp(kind: DecalKind, x: number, z: number, r: number): DecalStamp {
     return {
       kind,

@@ -20,8 +20,8 @@ Conventions used throughout:
 1. [Scaling laws](#1-scaling-laws)
 2. [The shock wave](#2-the-shock-wave)
 3. [The fireball](#3-the-fireball)
-4. [Fragments and debris](#4-fragments-and-debris)
-5. [Craters](#5-craters)
+4. [Fragments and debris](#4-fragments-and-debris) (4.6: the first two seconds, jets and rays; 4.7: the curtain landing and the base surge)
+5. [Craters](#5-craters) (5.5: shape against angle and fuze)
 6. [Dust and smoke](#6-dust-and-smoke)
 7. [Building response](#7-building-response)
 8. [Sources](#sources)
@@ -422,8 +422,9 @@ Soil thrown from a crater flies ballistically:
 range = v^2 · sin(2θ) / g          apex = v^2 · sin^2(θ) / (2g)          flight = 2 v sin θ / g
 ```
 
-Launch angles cluster around **45°** in the cratering literature [estimate: commonly cited value; I did
-not find it stated in an accessible source this session]. Launch speed falls steeply with launch
+Launch angles cluster around **45°**: it is the standard assumption of Housen & Holsapple's ejecta model
+[S53, via search], and impacts into sand measure about **50°** [S53, via search]. The angle is not
+constant: it falls with distance from the centre, then rises again near the rim [S54, via search]. Launch speed falls steeply with launch
 position: in gravity-regime scaling,
 
 ```
@@ -447,6 +448,100 @@ So the bulk of the soil lands within a metre or two, while a small fast fraction
 forms a column a few tens of metres high and scatters clods tens of metres out. Caveat: craters this small
 are partly in the strength regime, where velocities do not scale with `sqrt(gR)` [S17]; treat the table
 as the shape, not the exact numbers [estimate].
+
+### 4.6 The first two seconds: fingers, rays and the curtain (GH-1918)
+
+What a ground burst looks like before the dust rounds off. No source films a surface-laid charge or a
+shell landing in soil at high speed; the best explosion data is shallow **buried** charges [S51], and the
+rest is impact cratering used as an **analogue**, marked so.
+
+- **It breaks into fingers.** Buried charges of 0.15-0.45 kg at about 0.5 m, filmed at 300 fps: the
+  blast "initially produced a rounded dome that expanded to form discrete fingers having high particle
+  concentration" [S51 §3.1.1]. The jet is an upside-down trapezoid: material falls from its base while
+  its top still expands. The biggest lumps ride the finger tips, and the fingers land as **rays** running
+  out from the rim, about 10-20 cm apart at the rim of a 1.7 m crater [S51 §3.1, §4.1].
+  - That is about **27-53 rays** round that rim (π × 1.7 m / 0.1-0.2 m) [derived]: many thin fingers, not
+    six fat ones. A game cannot draw 40 at play zoom; 8-16 visible jets is a readable proxy [estimate].
+- **Why rays form (analogue).** A flat, even bed throws a smooth curtain with no rays; a bumpy surface
+  focuses the ejecta into rays, their number set by how many surface hollows the edge crosses [S52]
+  (lunar Kepler has 8 prominent rays). Coarse grains under the surface push ejecta along preferred paths,
+  so the curtain turns filamentary and lopsided [S55]. Buried charges in sand throw "spikes" up to about
+  30% faster than the main front [S56, via search]. So rough, stony ground makes the spikiest bursts
+  [estimate].
+- **The curtain is a cone opening upward,** about 45-50° from the horizontal, a little steeper near the
+  centre (§4.5) [S53, S54, via search]: a crown seen from the side, a star seen from above.
+- **Speed falls steeply with launch radius** (§4.5): `v ∝ (x/R)^(-1/μ)` with μ ≈ 0.4 in dry sand and
+  soil and 0.55 in wet soil and rock [S57 §3.2], so `k = 1/μ` is about 2.5 dry and 1.8 wet [derived].
+  - Material launched at half the crater radius leaves about **5.7× faster** than the rim's in dry sand
+    and 3.5× in wet soil, and climbs about 32× and 12× higher [derived].
+  - Only about **12%** of the mass is that fast (mass faster than v ∝ v^(-3μ) [S57 eq. 13]) [derived].
+  - So a thin, fast, high core rises over a heavy, low skirt, and wet ground gives a less extreme spike
+    [derived]. Water in the target can raise early ejecta speed by up to 50% [S58, hypervelocity analogue].
+- **A dark puff first.** The blast shows a black gas cloud from the explosive before the dense jet of
+  debris [S51 §3.2]. TNT is oxygen-short (oxygen balance −74%), so it leaves carbon soot [S59, via
+  search].
+- **Timing** [derived, ballistic, no drag]:
+  - bulk landing within 2 crater radii (about 1.5 m for a 155) is down in about **0.5 s**;
+  - a clod thrown 10 m up is aloft 2.9 s, 20 m up 4.0 s;
+  - the buried charges' coarse fallout took about 3 s, then a dilute dust cloud hovered [S51 §3.2].
+  - For a 155: about **2-3 s of jet phase** before the lingering cloud [derived; the buried-charge
+    craters match the 1.7-2.4 m live-fire 155 craters of S15].
+- **Angle of fall.** A low-angle round throws forward and to the sides in an arrow pointing back at the
+  gun [S48]. Low-speed impacts into sand throw up to **8×** more mass downrange than uprange, and at 20°
+  almost none uprange [S50]. A steep mortar bomb throws a near-even ring (§5.5).
+- **What is NOT sourced:** a count of visible jets, or a jet or column height measured on a real shell;
+  when the jets give way to a rounded cloud in a true surface burst; dry dust against wet clumps; and the
+  dust's colour beyond §6.4.
+
+**For VFX:** draw the first second as a crown of thin radial jets from the crater, fastest and highest
+from the centre, landing as rays; a low thick skirt within two crater radii; a dark puff at the core;
+then let the fine dust relax into the softer drifting cloud of §6. Count, length and height scale with
+`W^(1/3)` like everything else; jet count is the one free choice [estimate].
+
+### 4.7 The second phase: the curtain landing, the base surge, a second wave (GH-1918)
+
+What follows the jets, about 0.1-3 s after a ground burst, and how a dust ring along the ground arises.
+
+- **The curtain lands from the inside out.** In 0.45 kg buried-charge tests (crater about 2 m across)
+  coarse ejecta landed over about 3 s, starting at the jet's base and moving outward; then a dilute dust
+  cloud "hovered over the site" and left no deposit [S51 §3.1.1, §4.1]. Where poorly sorted fingers
+  landed, small fine-grained density currents spread SIDEWAYS from each finger's axis: local to each ray,
+  not a full ring [S51].
+- **A full base-surge ring needs the column to fall back.** In buried-charge experiments a radial,
+  fine-grained current runs outward only when the jet collapses back into the crater (deeper scaled
+  depths, or a charge fired through an existing crater) [S60 §2, Fig. 1; S61]. In nuclear shallow bursts
+  the surge comes from the falling "tailback" of the column dragging air and dust outward along the
+  ground; dry sandy ground particularly favours it, and "throwout crater formation is apparently always
+  accompanied by a base surge" [S62 §2.96-2.97]. Underwater surges (BAKER, WAHOO) are water-driven and
+  much larger [S62 §2.73, §2.84]: do not use them for HE in soil.
+- **Measured HE surges (buried, large):**
+  - Pre-Schooner II, 94.6 t TNT at 21.7 m in rhyolite, crater radius 29 m: crosswind surge radius 294 m
+    corrected to a neutral atmosphere (640 m as observed); an unstable, hot atmosphere can make it "as
+    much as a factor of two larger"; the representative height 128 m (the report also gives 323 m: it
+    contradicts itself) [S63 §7.3.1, §7.4.1, Table 3.2]. That is about **10 crater radii** neutral, 22 as
+    observed [derived].
+  - Dugout, five 20 t charges in a row: surge radius about 320 m reached in about 43 s (an average front
+    of 7.4 m/s [derived]); it rose to 350 m over about 8 min, buoyantly [S64 ch. 6, pp. 105-110].
+  - Sedan (nuclear): the surge dust reached about twice the range of the ballistic debris [S65 §3.6].
+- **Scaling.** At a constant scaled depth the surge's radius goes as `W^0.3` and its height as `W^0.2`,
+  corrected for the lapse rate [S63 §7.4.1; S64 p. 105]: close to the cube-root rule.
+- **A second, lower ejecta wave is NOT sourced for HE.** The buried charges leave a "subtle second rim"
+  as a deposit, untimed [S51 §3.1.1, §3.2.1]; buried HE has a late-venting gas sphere [S65 §4.2]; impact
+  tests disagree on whether late ejection angles rise toward 60 deg or fall toward 30 deg [via search,
+  uncertain].
+- **Not found:** a measured surge for a contact or surface HE burst; early HE surge front speeds; the
+  Teapot ESS and Jangle reports themselves.
+
+**For VFX** [estimate; extrapolated over about four orders of magnitude]:
+- A surface-detonating shell should show dust puffs where its rays land and a lingering, hovering cloud.
+  A strong rolling ring is physically a BURIED-charge effect; GH-1918 draws a faint one anyway (the lead's
+  "secondary wave bursting", 30 Nov), at 1.1 W^(1/3) tiles = 3.3 W^(1/3) m, which is about 0.8x the
+  ~10-crater-radius neutral surge (10 x 0.4 W^(1/3) m = 4 W^(1/3) m) [derived]: realistic in reach,
+  stylised in kind.
+- The second, lower wave of jets in GH-1918 is a stated stylisation with no HE source.
+- A surge front takes seconds, not milliseconds: about 10 s to full extent at 10 kg if it follows Dugout's
+  gravity-current timing (`t ∝ sqrt(R)`) [derived], so a game surge compressed to 2-5 s is about 0.3x real
+  time.
 
 ---
 
@@ -489,6 +584,68 @@ Wet, cohesive soil gives larger craters than dry loose soil [S15]. Rock and froz
 shallower ones, and cube-root scaling holds less well there; an exponent between 1/4 and 1/3 can fit
 better for larger craters in strong materials [S45]. Rough multipliers on the dry-soil diameter for game
 purposes: wet clay ×1.2-1.3, sand ×1.0, rock ×0.5-0.7 [estimate].
+
+### 5.5 Shape: impact angle, velocity and fuze (GH-1892)
+
+**A shell's crater is made by its charge, not its speed.** A 155 mm round arrives at a few hundred m/s
+with about 6.9 kg of TNT equivalent; the charge, not the projectile's kinetic energy, digs the hole
+[derived: ½ m v² for a 43 kg shell at 300-800 m/s is 2-14 MJ, about 0.4-3 kg of TNT, delivered over
+milliseconds into a column, not as a point blast]. So a fuze-quick shell crater is close to the surface
+formula (§5.1), whatever the angle, and nearly round. Planetary oblique-impact physics (a projectile
+whose speed IS its energy) is the wrong model for HE rounds; it is quoted below only because it is the
+literature that measures shape against angle.
+
+**What artillery crater analysis records** (US Army FM 6-121 / FM 3-09.12 Appendix B, *Crater
+analysis*; quoted via search, the page was not reachable from this session) [S48]:
+- **Fuze quick, low angle of fall** (gun fire): "the detonation ... causes an inner crater. The fuze
+  continues along the line of flight, creating a fuze furrow." The analyst stakes the crater centre and
+  the furrow to read the line of fire. The **spray of fragments** scars the ground to the sides and front
+  ("side spray"), not behind.
+- **Shape against angle of fall:** "If the angle of impact is small or moderate, the crater generally is
+  pear-shaped. The crater usually is wider than it is long. If the angle of impact is larger, the crater
+  generally is oval with the least diameter in the direction of flight." So the **bowl itself is not long
+  along the line of fire**; what is long is the bowl plus its furrow and its downrange spray.
+- **Mortar (high angle):** a near-round crater; "the turf at the forward edge (the direction away from
+  the hostile mortar) is undercut"; splinter grooves radiate from the burst, and their rearward ends lie
+  on a line perpendicular to the line of fire. Direction is read from the main axis, the splinter
+  grooves or the fuze tunnel; "judging the direction ... increases in difficulty with an increase in
+  angle of impact", and "least reliable directions are from deep craters".
+- **Fuze delay:** the round penetrates or ricochets before it functions. A buried burst leaves a
+  "mine action" crater with no furrow (no direction can be read from it), deeper and larger than a
+  surface burst (§5.2: up to about 2.5x the diameter for a penetrating bomb). At low angles a delay round
+  ricochets: one secondary account of the Finnish 1936 regulations gives "may ricochet" at 15-25° and
+  "will ricochet" below 15° [S49; forum post citing a manual, treat as unverified].
+- "Because of terrain irregularities and soil conditions, typical shell crater patterns are the
+  exception, not the rule" [S48]. Irregular outlines are the norm.
+
+**Oblique impacts (planetary, hypervelocity)** [S50, secondary accounts of Gault & Wedekind 1978,
+*Proc. Lunar Planet. Sci. Conf.* 9, 3843-3875]:
+- the crater **outline stays round down to about 15°** from the horizontal and becomes elliptical below it;
+- the **ejecta goes asymmetric first**: concentrated downrange from about 30-45°, with an uprange
+  **"forbidden zone"** with no ejecta below about 15-25°, and a **butterfly** (two side lobes) below
+  about 10°.
+So the ejecta pattern shows the arrival direction long before the bowl does.
+
+**Angles of fall the game's rounds arrive at** [estimate; no single source opened]: a mortar
+high-angle only, about 45-85° at the muzzle and steeper at the fall; howitzer and rocket artillery
+about 30-60° at usual ranges; an aircraft bomb 60-80° in a level or dive release; a ribbon-stabilised
+bomblet nearly vertical; a direct-fire round or an RPG a few degrees.
+
+**Where the game exaggerates (GH-1892)**, all presentation only:
+- **Elongation.** The game stretches the whole mark along the line of fire for a low, fast round (up to
+  1.75:1 at a grazing hit, round above about 55°). That reads the crater plus its furrow and spray as one
+  elongated scar. The bowl alone is pear-shaped and wider than long in the manuals, and an
+  outline stays round down to about 15° in the impact literature: **the elongation is a stylisation,
+  exaggerated by about 1.5x in aspect over the bowl's own.**
+- **The downrange fan.** The ejecta is thrown downrange as a fan below about 50° and is a full ring
+  above it. That is the hypervelocity pattern (asymmetric from 30-45°, forbidden zone below 15-25°) at
+  a gentler threshold, plus the manuals' side and front spray. It is directionally right and **stronger
+  than an HE shell's real asymmetry**.
+- **Size.** Every class is drawn 3-5x its `0.8 W^(1/3)` diameter (the table in GH-1892), against the
+  30% spread real craters show (§5.1). The per-impact spread the game draws (±15-25% by class) is inside
+  that real spread.
+- **The ejecta blanket** is drawn to 2 crater radii, which is the physics (§5.3), at the exaggerated
+  radius.
 
 ---
 
@@ -776,6 +933,47 @@ So the dense, view-blocking part of a collapse cloud lasts **seconds to a minute
   spreads (Crowl & Louvar tables) via https://ejournal.undip.ac.id/index.php/reaktor/article/downloadSuppFile/82563/24814
 - [S47] DTIC wall-debris test report (sheetrock at 1.7 psi, 70 mph at 3 ft), via search:
   https://apps.dtic.mil/sti/pdfs/ADA014957.pdf
+- [S48] US Army FM 6-121 Appendix B and FM 3-09.12 Appendix B, *Crater Analysis and Reporting*
+  (quoted via search; not reachable this session):
+  https://www.globalsecurity.org/military/library/policy/army/fm/6-121/fm612_9.htm ,
+  https://www.globalsecurity.org/military/library/policy/army/fm/3-09-12/appb.htm ; FM 7-90 Appendix D
+  (mortar crater analysis): https://www.globalsecurity.org/military/library/policy/army/fm/7-90/Appd.htm
+- [S49] Forum account of the Finnish 1936 artillery regulations on ricochet (unverified, secondary):
+  https://community.battlefront.com/topic/29593-ricochet-he-fire/page/2/
+- [S50] Oblique impact, secondary accounts of Gault & Wedekind (1978): EPSC2010-74
+  https://meetingorganizer.copernicus.org/EPSC2010/EPSC2010-74.pdf ; the azimuthal distribution of
+  ejecta from oblique impacts into sand, https://arxiv.org/html/2404.16677v2 ; Herrick & Forsberg-Taylor
+  (MAPS) https://journals.uair.arizona.edu/index.php/maps/article/download/14879/14850
+- [S51] Graettinger, A. H., Valentine, G. A., Sonder, I., Ross, P.-S., White, J. D. L. & Taddeucci, J.
+  (2014). Maar-diatreme geometry and deposits: subsurface blast experiments with variable explosion depth.
+  *Geochemistry, Geophysics, Geosystems* 15. https://inrs.ca/wp-content/uploads/2020/09/Graettinger-et-al-variable-depth-2014-web.pdf
+  (read: §3.1.1 dome to fingers; §3.2 black gas cloud, fallout about 3 s; §4.1 rays and tip clasts).
+- [S52] Sabuwala, T., Butcher, C., Gioia, G. & Chakraborty, P. (2018). Ray systems in granular cratering.
+  *Phys. Rev. Lett.* 120, 264501 (read: Figs 1, 3; rays from surface bumps, none on a flat bed).
+- [S53] Housen & Holsapple (2011), *Icarus* 211, ejecta model with a 45° launch, as used in
+  https://arxiv.org/abs/2205.06607 ; about 50° in sand (Anderson et al. 2003; Cintala et al. 1999), as
+  cited in https://arxiv.org/abs/1209.2210 (via search).
+- [S54] Cintala, M. J., Berthoud, L. & Hörz, F. (1999). Ejection-velocity distributions from impacts into
+  coarse-grained sand. *Meteoritics & Planetary Science* 34 (abstract, via search).
+- [S55] Wright, Argueta & Losert (2025). arXiv:2507.11691 (read: abstract, §3; coarse grains steer ejecta).
+- [S56] Kyner, Dharmasena, Williams, Deshpande & Wadley, buried charges in sand: spikes ahead of the front
+  (via search).
+- [S57] Holsapple, K. A. IMPACTS! arXiv:2203.07476 (read: §3.2 μ table; eq. 13 mass faster than v).
+- [S58] Schäfer et al., EGU2011-9377 (MEMIN): water in sandstone and early ejecta speed (read).
+- [S59] Wikipedia, "Oxygen balance" (TNT −74%) (via search).
+- [S60] Graettinger, A. H. et al. (2015). Facies distribution of ejecta in analog tephra rings from experiments
+  with single and multiple subsurface explosions. https://inrs.ca/wp-content/uploads/2020/09/Graettinger-et-al-facies-distribution-2015-web.pdf
+  (read: §2, Fig. 1; the collapse-driven radial current).
+- [S61] Valentine, G. A. et al., EGU2015-1896. https://meetingorganizer.copernicus.org/EGU2015/EGU2015-1896.pdf (read).
+- [S62] Glasstone, S. & Dolan, P. J. (1977), ch. II (§2.73, §2.84 underwater surges; §2.91, §2.93 the
+  sequence; §2.96-2.97 base surge from shallow bursts). https://www.atomicarchive.com/resources/documents/effects/glasstone-dolan/chapter2.html
+- [S63] Project Pre-Schooner II, PNE-507 (§7.3.1, §7.4.1, Table 3.2, Fig. 7.14; read by OCR).
+  https://www.osti.gov/servlets/purl/4465366
+- [S64] Project Dugout, PNE-600F, ch. 6, pp. 105-110 (read by OCR; Fig. 6.5's plotted values unreadable).
+  https://digital.library.unt.edu/ark:/67531/metadc714930/m2/1/high_res_d/metadc714930.pdf
+- [S65] Project Sedan, PNE-217P (§3.6 p. 27; §4.2 p. 30; read by OCR). https://www.osti.gov/servlets/purl/4715158
+- [S66] Moore, J. G. (1967). Base surge in recent volcanic eruptions (via search).
+  https://www.usgs.gov/publications/base-surge-recent-volcanic-eruptions
 - Not opened (403 or not reachable this session, cited for orientation only): UFC 3-340-02
   https://www.wbdg.org/dod/ufc/ufc-3-340-02 ; Karlos & Solomos, JRC EUR 26456 (2013)
   https://publications.jrc.ec.europa.eu/repository/handle/JRC87200 ; Kinney & Graham, *Explosive Shocks in

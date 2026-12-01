@@ -177,19 +177,23 @@ describe("the Te'o 155 lands as its class (GH-1197 P1)", () => {
     expect(p.shakeState.live.some((s) => s.amplitudePx === 4 && s.falloffTiles === 12)).toBe(true);
     const crater = stamps.mock.calls.find(([s]) => s.kind === 'crater')?.[0];
     const scorch = stamps.mock.calls.find(([s]) => s.kind === 'scorch')?.[0];
-    expect(crater?.halfLength).toBeCloseTo(0.96, 3);
+    // GH-1892: the class's crater, 0.96 +- 25% (area-equivalent radius; the stretch keeps the area)
+    const r0 = Math.sqrt((crater?.halfLength ?? 0) * (crater?.halfWidth ?? 0));
+    expect(r0).toBeGreaterThanOrEqual(0.72 - 1e-9);
+    expect(r0).toBeLessThanOrEqual(1.2 + 1e-9);
     expect(scorch?.halfLength).toBeCloseTo(1.44, 3);
     r.dispose();
   });
 
-  it('spawns the class recipe, 76 billows, once the flipbook can draw', () => {
+  it('spawns the class recipe, 33 billows, once the flipbook can draw', () => {
     const { r, p, shooter, target } = world('kdf/spg_long_range.json', 't_spg');
     p.flipbook.setAtlases(new THREE.Texture(), new THREE.Texture());
     const spawn = vi.spyOn(p.flipbook, 'spawnRecipe');
     r.onEvents([fireEvent(shooter, target, 'howitzer_155')]);
     landAll(r, p);
     const counts = spawn.mock.calls.map(([layers]) => layers.reduce((n, l) => n + l.count, 0));
-    expect(counts).toContain(76);
+    // GH-1918: 76 before; the class's jets replace its 36 dirt and halve its 14-billow column: 1 + 5 + 7 + 20.
+    expect(counts).toContain(33);
     r.dispose();
   });
 });
@@ -218,13 +222,16 @@ describe('the ring colours reach the vertex buffer LINEAR (CLAUDE.md: hexToLinea
 });
 
 describe('a mortar keeps its look and gains its ring', () => {
-  it("mortar_82: today's hit-stop and crater, plus a 2.0 / 2.5 ring", () => {
+  it("mortar_82: today's hit-stop, its class's crater (GH-1892), plus a 2.0 / 2.5 ring", () => {
     const { r, p, shooter, target } = world('enemy/mortar_crew.json', 't_mortar');
     const stamps = vi.spyOn(p, 'stampGroundDecal');
     r.onEvents([fireEvent(shooter, target, 'mortar_82')]);
     landAll(r, p);
     expect(p.hitStop.remainingMs).toBeGreaterThan(0);
-    expect(stamps.mock.calls.find(([s]) => s.kind === 'crater')?.[0].halfLength).toBeCloseTo(0.45, 9);
+    const crater = stamps.mock.calls.find(([s]) => s.kind === 'crater')?.[0];
+    const r0 = Math.sqrt((crater?.halfLength ?? 0) * (crater?.halfWidth ?? 0));
+    expect(r0).toBeGreaterThanOrEqual(0.4 - 1e-9);
+    expect(r0).toBeLessThanOrEqual(0.6 + 1e-9);
     const rings = p.blastRings.liveRings();
     expect(rings).toHaveLength(1);
     expect(rings[0].spec.splash).toBeCloseTo(2, 4);
@@ -287,8 +294,10 @@ describe('every landing with a reach throws its class debris (GH-1197 P2, coordi
     // The test map's open tone is limestone.3 (#C8B494): clods limestone.2, chunks limestone.4 / .5, charred gunmetal.2.
     const lin = (key: string): number[] => hexToLinear(paletteHex(key));
     const seen = new Set<string>();
-    for (let shape = 0; shape < 3; shape++) {
-      for (let i = 0; i < 18; i++) {
+    // GH-1912: open ground throws stones, so the 54 pieces fill the two rock shapes (27 each) and never the box slab (shape 0).
+    expect(p.debris!.meshes[0].count, 'no terrain piece is the masonry slab').toBe(0);
+    for (let shape = 1; shape < 3; shape++) {
+      for (let i = 0; i < 27; i++) {
         const c = p.debris!.slot(shape, i).color;
         const hit = ['limestone.2', 'limestone.4', 'limestone.5', 'gunmetal.2'].find((k) =>
           lin(k).every((v, j) => Math.abs(v - [c.r, c.g, c.b][j]) < 1e-6)

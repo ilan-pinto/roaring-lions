@@ -85,6 +85,9 @@ export class ComputerSeat {
   /** Decisions taken, for the tests and the console. */
   decisions = 0;
 
+  /** Which seat this is: the commander (what the lobby offers, GH-1391 row 1) or a bare script (`rush`, the arena's control). For the tests and the console. */
+  get kind(): 'commander' | 'script' { return this.o.commander === undefined ? 'script' : 'commander'; }
+
   constructor(private readonly o: ComputerSeatOptions) {
     if (o.policy !== undefined && o.commander !== undefined) throw new Error('computer seat: give a policy or a commander, not both');
     this.policy = o.policy ?? (rush as SyncPolicy);

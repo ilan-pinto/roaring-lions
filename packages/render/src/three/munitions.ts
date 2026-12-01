@@ -7,7 +7,7 @@
  *
  *  - inner shock ring = S exactly (the sim's damage reach, `1 - d/S` falloff);
  *  - outer pressure wave = `outer_k x S`, faint, and NOT damage;
- *  - fireball radius `f x S`, crater `c x S`, scorch `s x S`, light radius
+ *  - fireball radius `f x S`, crater `c x reference_splash_tiles` (GH-1892: per class), scorch `s x S`, light radius
  *    `radius_per_splash x S`, debris counts by `(S / reference)^2`.
  *
  * `S` is never copied into the table: the caller reads it off the weapon the
@@ -25,6 +25,7 @@
  */
 import table from '../../../../data/vfx/munitions.json';
 import type { FlipbookLayerSpec } from '../vfx/emitters';
+import { jetsBody, type JetsRow } from './ejecta-jets';
 import { FLIPBOOK_FIT, FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
 
 export type MunitionClassId = 'grenade' | 'mortar' | 'direct_he' | 'heavy_artillery' | 'air_strike' | 'demolition' | 'blade';
@@ -44,6 +45,8 @@ export interface MunitionClassRow {
   fireball_f?: number;
   nominal_fireball_tiles?: number;
   crater_c?: number;
+  /** GH-1892: each impact's crater radius is the class's own times a uniform factor in `1 +- crater_spread`. */
+  crater_spread?: number;
   scorch_s?: number;
   reference_splash_tiles: number;
   /** GH-1197 P4: the hole a round of this class cuts in a building (section 3a). */
@@ -54,6 +57,8 @@ export interface MunitionClassRow {
   dust?: { column_tiles: number; billows?: number; life_ms: [number, number]; alpha?: number };
   skirt?: { billows: number; radius_tiles: [number, number]; life_ms: [number, number]; alpha: number };
   flipbook_cap?: number;
+  /** GH-1918: the first second's radial ejecta jets (`ejecta-jets.ts`); a class without one throws none. */
+  jets?: JetsRow;
   light?: { color: string; intensity: number; radius_per_splash?: number; radius_tiles?: number; decay_ms: number };
   shake: { amplitude_px: number; duration_ms: number; falloff_tiles?: number };
   hit_stop_ms: number;
@@ -180,9 +185,14 @@ export function munitionFireballTiles(row: MunitionClassRow, splash: number): nu
   return row.nominal_fireball_tiles ?? 0;
 }
 
-/** Crater radius, tiles: `c x S`. 0 when the class has no `c`. */
-export function munitionCraterTiles(row: MunitionClassRow, splash: number): number {
-  return row.crater_c !== undefined && splash > 0 ? row.crater_c * splash : 0;
+/**
+ * The class's MEAN crater radius, tiles: `c x reference_splash_tiles`. GH-1892 (the lead, 29 Nov): one size
+ * per munition class, never per weapon, map or unit, so the order (a bigger charge, a bigger crater) is a
+ * property of the table alone; `crater-shape.ts` varies each impact around it by `crater_spread`.
+ * 0 when the class has no `c`.
+ */
+export function munitionCraterTiles(row: MunitionClassRow): number {
+  return row.crater_c !== undefined ? row.crater_c * row.reference_splash_tiles : 0;
 }
 
 /** Scorch radius, tiles: `s x S`. 0 when the class has no `s`. */
@@ -349,7 +359,8 @@ export function classBlastRecipe(row: MunitionClassRow, splash: number): Flipboo
       alpha: skirt.alpha / FLIPBOOK_SMOKE_ALPHA,
     });
   }
-  return layers;
+  // GH-1918: a class that throws ejecta jets throws its clods AS the jets, and its body relaxes after them (`jetsBody`).
+  return row.jets ? jetsBody(layers) : layers;
 }
 
 /** Instances a recipe spawns at full detail. */

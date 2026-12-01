@@ -61,7 +61,7 @@ For other munitions use the calibration table in `references/munitions-table.md`
 | Flash | < 1 ms | 2–3 frames, white-hot core at 0.3–0.5 of the fireball radius | physics |
 | Fireball | 0–5 ms to full size, visible 0.1–0.4 s | grow over 3–5 frames with strong ease-out, yellow-orange darkening under soot | physics |
 | Shock | crosses the damage radius in ~10 ms, invisible | a ring over 4–5+ frames (GH-1197 uses 260 ms), shown as lifted dust | **radius physical, time readable** |
-| Ejecta | 0.1–2 s up, 1–3 s to land | real time is fine | physics: mostly steep, bulk lands close |
+| Ejecta | 0.1–2 s up, 1–3 s to land; jet phase about 2–3 s for a 155 | real time is fine | physics: thin radial jets (fingers) in a 45–50° cone, fastest from the centre, over a low skirt that lands within 2 crater radii (`physics.md` §4.6) |
 | Dust | dense seconds to a minute, haze for minutes | 5–10 s in game, drifting downwind | height physical, life compressed |
 | Leftovers | permanent | crater, scorch about the fireball footprint, scattered clods | prefer contrast to size |
 
@@ -73,9 +73,10 @@ The fire-and-pressure part of any explosion is over in about a third of a second
 2. **Sizes from physics, durations from craft.** Never slow a fireball's growth to seconds or grow it past physics to make it "big"; make it read with brightness, debris and dust instead.
 3. **Size things with the cube root.** If one weapon must look "much bigger" than another, check the charge ratio first. A 17x charge only earns 2.6x radii; the rest of the impression comes from a taller dust column, more debris, a longer light pulse and a heavier shake.
 4. **The danger reach of real weapons is set by fragments, not blast.** Fragments fly at about 1 km/s for a 155, too fast to draw. The game compresses this to the splash. Do not draw fragments as visible streaks for shells; draw ejecta (soil, stones) instead.
-5. **Craters are small in reality.** A 155 makes a crater about 1.5 m across. If it must read, add contrast (a dark rim and a scorch) before you add size. Note when a design exaggerates it (GH-1197 draws it at about 3.5–4x).
+5. **Craters are small in reality.** A 155 makes a crater about 1.5 m across. If it must read, add contrast (a dark rim and a scorch) before you add size. Note when a design exaggerates it (GH-1197 draws it at about 3.5–4x). **Shape** (`references/physics.md` §5.5, GH-1892): an HE crater is dug by its charge, not its speed, so a fuze-quick bowl is nearly round at any angle (pear-shaped and wider than long at low angle, by the crater-analysis manuals); what shows the line of fire is the furrow and the downrange spray. The game's elongated low-angle crater and its ejecta fan are a stated stylisation of that.
 6. **Dust is not cover.** Unless the sim treats it as cover, keep blast dust visibly thinner than the smoke screen (GH-1197 caps it at 0.45 density after 0.6 s, against the smoke screen's 0.72), or players will read it as concealment.
 7. **Keep the fight visible.** The lead's standing rule: effects must not hide the action. Cap chunk size, settled rubble height and dust density, and say what the cap is.
+8. **A burst is spiky before it is round.** The first second is a crown of thin radial jets (a star from above), not round billows; round dust comes after, as the fines relax into the drifting cloud (`physics.md` §4.6). Jet count has no source: 8–16 visible jets is a readable proxy for the dozens of real fingers. After the jets the curtain lands from the inside out; a rolling base-surge ring is a buried-charge effect reaching about 10 crater radii (`physics.md` §4.7), so a surface burst's ring should stay faint.
 
 ## Buildings
 

@@ -48,3 +48,18 @@ nothing, `remove` triggers are silent, and `validate:data` refuses a shipped
 non-`remove` trigger without one.
 
 ---
+
+## A cosmetic (GH-1416, the first shelf; closed behind `PURCHASES_OPEN`)
+
+JSON in `data/cosmetics/<id>.json` against `cosmetic.schema.json`, registered in `@lions/data`'s `cosmetics` (`index.test.ts` pins the array to the
+directory), and one item in `data/store/shelf.json` against `store_item.schema.json` whose id is the cosmetic it grants (`cosmetic:<id>`), then the id in
+`data/store/shipped.lock`. Design and the guards C1 to C10: `docs/superpowers/specs/2026-11-15-cosmetics-shelf-design.md` (the lead's rulings of 27 and
+28 Nov win: shelf items take PAID coins only; 16 items; team colours are never sold; the SVGs are public).
+- The schema is closed (`additionalProperties: false`, `kind` one of crest, frame, badge, banner) and shares no property name with `unit.schema.json`
+  beyond `id`, `label`, `blurb` and `art`; `tools/src/validate_cosmetics.test.ts` holds both, with the mutation that turns each red. A price is a BAND, never
+  a number (the coin price is the shelf UI's, a later slice). A grant is only `cosmetic:<id>`: there is no credits, stars, mission or chance branch.
+- `label` and `blurb` are en.json keys (`shelf.item.<id>.name`, `.blurb`); the names are placeholders until the narrative designer drafts them (D-C4).
+- A kind's art is checked by the slice that lands it, not by C1: a crest's SVG and preset (C3), a badge SVG (C4), a banner's diorama variant (C5).
+- `shipped.lock` is append-only and sorted. It already holds all 16 ids, because an id is internal (a name is an en.json key and can still change; an id
+  cannot once a member may own it). The validator refuses an id that is in the lock and no longer a cosmetic or a shelf item.
+
