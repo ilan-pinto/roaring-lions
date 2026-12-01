@@ -314,7 +314,7 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
           jointAmp: opts.joints ? recUni('uHeightBlendAJ', () => record.aJ ?? 0) : o.lit(0),
           hollowAmp: recUni('uHeightBlendAH', () => record.aH),
           soften: recUni('uHeightBlendKH', () => record.kH),
-          amp: recUni('uHeightBlendAmp', () => record.amp),
+          amp: recUni('uHeightBlendAmp', () => 0), // G7 MUTATION (node floor): the blend never draws
         },
         opts
       );

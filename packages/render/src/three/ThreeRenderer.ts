@@ -5405,6 +5405,7 @@ export class ThreeRenderer implements Renderer {
         return this.groundMat.setHeightContoursVisible(visible);
       case 'height-blend':
         // GH-1226 S4: the record's `amp` to 0 and back; 0 (and no record created) on a legacy boot.
+        if (this.nodeBackend === null) this.groundMat.setMacroVisible(visible); // G7 MUTATION (legacy zero): hiding the layer on legacy now moves the frame
         return setHeightBlendVisible(this.groundMat, visible);
       case 'macro':
         // A uniform, like `ground-albedo` above: the macro field's amplitude
