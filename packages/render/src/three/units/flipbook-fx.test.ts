@@ -284,7 +284,7 @@ function mockShell(fx: FlipbookFx, r: Rand, x: number, h: number, z: number, pow
   }
   for (let k = 0; k < 9; k++) {
     const a = r() * Math.PI * 2;
-    fx.spawn({ x, y: h, z, vx: Math.cos(a) * 0.6, vy: 0.3 + r() * 0.3, vz: Math.sin(a) * 0.6, delayMs: 150 + 80 * k, durationMs: 4000 + 2000 * r(), scale: 1.1 + 0.4 * r(), type: FLIP_SMOKE, tint: 0.4, white: 0.85 });
+    fx.spawn({ x, y: h, z, vx: Math.cos(a) * 0.6, vy: 0.3 + r() * 0.3, vz: Math.sin(a) * 0.6, delayMs: 150 + 80 * k, durationMs: 4000 + 2000 * r(), scale: 1.1 + 0.4 * r(), type: FLIP_SMOKE, tint: 0.8 }); // GH-1962: grey-brown dust, no white (the photos, RL Old Mac)
   }
 }
 
@@ -304,7 +304,7 @@ function mockMissileImpact(fx: FlipbookFx, r: Rand, x: number, h: number, z: num
   }
   for (let k = 0; k < 6; k++) {
     const a = r() * Math.PI * 2;
-    fx.spawn({ x, y: h, z, vx: Math.cos(a) * 0.6, vy: 0.3 + r() * 0.3, vz: Math.sin(a) * 0.6, delayMs: 150 + 80 * k, durationMs: 3500 + 1500 * r(), scale: 0.7 + 0.4 * r(), type: FLIP_SMOKE, tint: 0.4 });
+    fx.spawn({ x, y: h, z, vx: Math.cos(a) * 0.6, vy: 0.3 + r() * 0.3, vz: Math.sin(a) * 0.6, delayMs: 150 + 80 * k, durationMs: 3500 + 1500 * r(), scale: 0.7 + 0.4 * r(), type: FLIP_SMOKE, tint: 0.8 }); // GH-1962: as shell_impact
   }
 }
 
@@ -608,15 +608,15 @@ describe('white HE smoke', () => {
     fx.dispose();
   });
 
-  it('the HE recipes (shell, barrage, air strike) turn white at 0.85 with tint 0.4; missile and kill do not', () => {
+  it('the HE recipes (shell, barrage, air strike) are grey-brown dust (tint 0.8, no white, GH-1962: the photos show fresh bursts grey-brown); missile and kill have no white either', () => {
     const smokeOf = (file: string): FlipbookLayerSpec[] =>
       (JSON.parse(readFileSync(path.join(VFX_DIR, file), 'utf8')) as { flipbook: FlipbookLayerSpec[] }).flipbook.filter((l) => l.type === 'smoke');
     for (const f of ['shell_impact.json', 'barrage_impact.json', 'air_strike_impact.json']) {
       const layers = smokeOf(f);
       expect(layers.length, f).toBeGreaterThan(0);
       for (const l of layers) {
-        expect(l.white, f).toBe(0.85);
-        expect(l.tint, f).toBe(0.4);
+        expect(l.white, f).toBeUndefined();
+        expect(l.tint, f).toBe(0.8);
       }
     }
     for (const f of ['missile_impact.json', 'catastrophic_kill.json']) {
