@@ -108,7 +108,16 @@ export const ANCHORS = {
   accel_tiles_s2: /^- \*\*Acceleration:\*\* .*?, or (\d+(?:\.\d+)?) tiles\/s²\.$/m,
   march_m_s: /^- Road-march pace: .*?, about (\d+(?:\.\d+)?) m\/s while moving/m,
   sprint_30m_s: /^- A 30 m sprint takes (\d+(?:\.\d+)?) s unloaded and (\d+(?:\.\d+)?) s with /m,
+  /** explosion-physics/references/physics.md §4.5, the one dense-column RANGE the skill states (for the 155 alone). */
+  dense_column_155_m: /for a 155, the fast central fraction\s+reaches roughly (\d+)-(\d+) m within 1-2 s/,
 } as const;
+
+/**
+ * The table row each stated dense-column range belongs to. The skill states a range for the 155 only; every other row
+ * keeps its [est.] point. A range is never scaled onto another class here: that would set the scope of a lead ruling
+ * (GH-1962), so a new range enters the skill as a strict `a / b` cell or a new anchor, never as arithmetic in this tool.
+ */
+export const COLUMN_RANGE_ROWS = { dense_column_155_m: '155 mm M107' } as const;
 
 // --- explosions: munitions-table.md §2 against data/vfx/munitions.json ------------------------------------------------------
 
@@ -132,7 +141,7 @@ export interface MunitionClass {
   dust?: { column_tiles?: number } | null;
 }
 
-export function explosionRows(table: Table | null, classes: Readonly<Record<string, MunitionClass>>, tileM: number | null): Row[] {
+export function explosionRows(table: Table | null, classes: Readonly<Record<string, MunitionClass>>, tileM: number | null, columnRanges: Readonly<Record<string, readonly [number, number]>> = {}): Row[] {
   const out: Row[] = [];
   const skill = 'explosion-physics';
   for (const [cls, c] of Object.entries(classes)) {
@@ -159,7 +168,13 @@ export function explosionRows(table: Table | null, classes: Readonly<Record<stri
     const dcGame = typeof c.dust?.column_tiles === 'number' && tileM !== null ? c.dust.column_tiles * tileM : null;
     if ('reason' in dc) out.push({ skill, check: 'dense dust column height', subject, game: dcGame, real: null, unit: 'm', source, status: 'manual', note: dc.reason });
     else if (dcGame === null) out.push({ skill, check: 'dense dust column height', subject, game: null, real: dc.value, unit: 'm', source, status: 'not-in-data' });
-    else out.push({ skill, check: 'dense dust column height', subject, game: dcGame, real: dc.value, unit: 'm', source, status: verdict(dcGame, dc.value), note: 'the skill marks the column [est.]' });
+    else {
+      const range = columnRanges[rowName];
+      if (range) {
+        const note = `the skill's range for the first 1-2 s (physics.md §4.5), not the [est.] point ${fmt(dc.value[0])} m; in range from ${fmt(range[0] * (1 - TOLERANCE))} m with the tool's band`;
+        out.push({ skill, check: 'dense dust column height', subject, game: dcGame, real: range, unit: 'm', source: `${source}; physics.md §4.5`, status: verdict(dcGame, range), note });
+      } else out.push({ skill, check: 'dense dust column height', subject, game: dcGame, real: dc.value, unit: 'm', source, status: verdict(dcGame, dc.value), note: 'the skill marks the column [est.]' });
+    }
   }
   return out;
 }

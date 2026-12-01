@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ANCHORS, MANUAL_SKILLS, MUNITIONS_TABLE_HEADER, anchor, applyExceptions, explosionRows, formatRealism, infantryRows, recordProblems, registerProblems, rulingsOf, tableAfter, vehicleRows, type MunitionClass, type Register, type UnitDoc } from './realism';
+import { ANCHORS, COLUMN_RANGE_ROWS, MANUAL_SKILLS, MUNITIONS_TABLE_HEADER, anchor, applyExceptions, explosionRows, formatRealism, infantryRows, recordProblems, registerProblems, rulingsOf, tableAfter, vehicleRows, type MunitionClass, type Register, type UnitDoc } from './realism';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -42,8 +42,15 @@ function main(argv: string[]): void {
   const tileM = tile ? tile[0] : null;
   const munitions = JSON.parse(read('data/vfx/munitions.json')) as { classes: Record<string, MunitionClass> };
   const all = units();
+  const physics = read('.claude/skills/explosion-physics/references/physics.md');
+  const columnRanges: Record<string, readonly [number, number]> = {};
+  for (const [key, row] of Object.entries(COLUMN_RANGE_ROWS)) {
+    const r = anchor(physics, ANCHORS[key as keyof typeof COLUMN_RANGE_ROWS]);
+    if (r && r.length === 2) columnRanges[row] = [r[0], r[1]];
+    else console.error(`realism: the ${key} range was not found in explosion-physics/references/physics.md; its row keeps the [est.] point`);
+  }
   const rows = [
-    ...explosionRows(tableAfter(read('.claude/skills/explosion-physics/references/munitions-table.md'), MUNITIONS_TABLE_HEADER), munitions.classes, tileM),
+    ...explosionRows(tableAfter(read('.claude/skills/explosion-physics/references/munitions-table.md'), MUNITIONS_TABLE_HEADER), munitions.classes, tileM, columnRanges),
     ...vehicleRows(vehicleSkill, all, tileM),
     ...infantryRows(read('.claude/skills/infantry-movement/SKILL.md'), all, tileM),
     ...MANUAL_SKILLS,
