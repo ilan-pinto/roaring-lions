@@ -2,7 +2,7 @@
  * GH-1962 follow-up: the pure parts of `dust-coverage.ts` (the caps, the verdicts, the age rule, the self-check). Every oracle is a literal.
  */
 import { describe, expect, it } from 'vitest';
-import { AGES_MS, CAPS, FALSIFIED_CEILING_PCT, ageRefusal, capVerdict, framesToAge, pctOf, selfCheckFailures } from './dust-coverage';
+import { AGES_MS, CAPS, FALSIFIED_CEILING_PCT, ageRefusal, capVerdict, pctOf, readingLine, selfCheckFailures, type Reading } from './dust-coverage';
 
 describe('the caps are the design\'s (section 4): an air strike at most 6% at 1 s and 2% at 4 s', () => {
   it('literals', () => {
@@ -39,18 +39,27 @@ describe('pctOf', () => {
 });
 
 describe('the age rule: the FX clock is read, not assumed', () => {
-  it('framesToAge', () => {
-    expect(framesToAge(0, 1000)).toBe(63); // ceil(1000 / 16)
-    expect(framesToAge(992, 1000)).toBe(1);
-    expect(framesToAge(1000, 1000)).toBe(0);
-    expect(framesToAge(1500, 1000)).toBe(0);
-  });
   it('a reading before its rung, or more than a frame and a bit past it, is refused', () => {
     expect(ageRefusal(1000, 1008)).toBeNull();
     expect(ageRefusal(1000, 1000)).toBeNull();
     expect(ageRefusal(1000, 1040)).toBeNull();
     expect(ageRefusal(1000, 999)).toMatch(/before the 1000 ms rung/);
     expect(ageRefusal(1000, 1041)).toMatch(/past the 1000 ms rung/);
+  });
+});
+
+describe('readingLine', () => {
+  const base: Reading = { subject: 'air_strike', ageMs: 4000, actualAgeMs: 4008, fire: true, over: 28_000, any: 40_000, pct: 2.16, width: 1440, height: 900, verdict: 'OVER' };
+  it('a capped, judged row names its cap and verdict', () => {
+    expect(readingLine(base)).toContain('(cap 2%: OVER)');
+  });
+  it('the smoke-only row at the same age is not judged and prints no cap', () => {
+    const line = readingLine({ ...base, fire: false, verdict: 'no cap' });
+    expect(line).not.toContain('cap');
+    expect(line).toContain('smoke    ');
+  });
+  it('an age with no cap prints none', () => {
+    expect(readingLine({ ...base, ageMs: 2000, verdict: 'no cap' })).not.toContain('(cap');
   });
 });
 

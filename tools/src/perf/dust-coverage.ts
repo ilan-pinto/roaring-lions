@@ -12,9 +12,8 @@
  * and at each age two readings: the smoke and dirt alone, and with the fireball layer. Only the strike has a cap; the barrage is a reading.
  *
  * Self-checks, because a gate that cannot fail is worse than none (exit 1 when one fails): the target must read 0 over the clean scene before
- * any call, and with `air_strike_impact` unregistered (what an emitter missing from `vfxEmitters` does) a strike must read under
- * `FALSIFIED_CEILING_PCT` at 1 s. Every cap reading is then a REPORT: it prints OVER or under and exits 0, because whether a map or a class is
- * opened is the lead's call, and the first numbers come from a machine (RL Old Mac, Metal) this file cannot run on.
+ * any call, and with every flipbook spawn stubbed a strike must read under `FALSIFIED_CEILING_PCT` at 1 s. Every cap reading is then a REPORT: it prints OVER or under and exits 0, because whether a map or a class is
+ * opened is the lead's call. Run on RL Old Mac (Metal, M3 Pro), 9 times over 3 trees: the dev air strike reads 6.91% at 2 s and 2.23% at 4 s, so dev itself is over the 4 s cap.
  *
  * Legacy WebGL only (`photographDustCoverage` answers null on a node boot, and the run says so and exits 2). 155 round: not staged (a howitzer
  * shot needs its own staging), so its 3% cap is not read here.
@@ -39,7 +38,9 @@ export const AGES_MS: readonly number[] = [1000, 2000, 4000, 8000];
 export const AGE_TOLERANCE_MS = 40;
 /** The frame step used to age the FX. */
 export const FRAME_MS = 16;
-/** A strike with its emitter unregistered must read under this share of the screen at 1 s, or the gate could not have seen the dust. */
+/** A bound on the frames one rung may take (an 8 s rung is 500 frames; the hit-stop adds a few). */
+export const MAX_AGE_FRAMES = 2000;
+/** A strike that spawns no dust (every flipbook spawn stubbed) must read under this share of the screen at 1 s, or the gate could not have seen the dust. */
 export const FALSIFIED_CEILING_PCT = 0.05;
 
 export type Subject = 'air_strike' | 'mortar_barrage';
@@ -85,11 +86,6 @@ export function pctOf(over: number, width: number, height: number): number {
   return Math.round((10000 * over) / (width * height)) / 100;
 }
 
-/** How many `FRAME_MS` frames take an FX clock from `currentMs` to at least `targetMs`; 0 when it is already there. */
-export function framesToAge(currentMs: number, targetMs: number, frameMs = FRAME_MS): number {
-  return currentMs >= targetMs ? 0 : Math.ceil((targetMs - currentMs) / frameMs);
-}
-
 /** Refuses a reading taken at an age that is not the one asked for: the FX clock must be within `AGE_TOLERANCE_MS` above the target. */
 export function ageRefusal(targetMs: number, actualMs: number): string | null {
   if (actualMs < targetMs) return `read at ${actualMs} ms, before the ${targetMs} ms rung`;
@@ -104,7 +100,7 @@ export function selfCheckFailures(clean: { over: number; any: number } | null, f
   else if (clean.any !== 0) out.push(`the clean scene reads ${clean.any} px of dust before any call: the target is not clear, so no reading below can be trusted`);
   if (falsified === null) out.push('the falsified strike was never photographed: the gate was not shown to fail');
   else if (falsified.pct >= FALSIFIED_CEILING_PCT) {
-    out.push(`with air_strike_impact unregistered a strike still reads ${falsified.pct}% at 1 s (ceiling ${FALSIFIED_CEILING_PCT}%): the gate could not have seen the dust`);
+    out.push(`with every flipbook spawn stubbed a strike still reads ${falsified.pct}% at 1 s (ceiling ${FALSIFIED_CEILING_PCT}%): the gate could not have seen the dust`);
   }
   return out;
 }
@@ -115,7 +111,7 @@ export function readingLine(r: Reading): string {
   return (
     `  ${r.subject.padEnd(14)} ${String(r.ageMs).padStart(5)} ms (read ${r.actualAgeMs.toFixed(0)}) ${r.fire ? 'smoke+fire' : 'smoke    '} ` +
     `${String(r.over).padStart(8)} px over 0.3 = ${r.pct.toFixed(2)}%` +
-    (cap === undefined ? '' : ` (cap ${cap.maxPct}%: ${r.verdict})`)
+    (cap === undefined || r.verdict === 'no cap' ? '' : ` (cap ${cap.maxPct}%: ${r.verdict})`)
   );
 }
 
@@ -252,17 +248,21 @@ async function main(): Promise<void> {
       return false;
     };
     const clock = async (): Promise<number> => page.evaluate(() => (window as unknown as LionsWindow).__lions.renderer.smokeClockMs);
-    /** Ages the frame clock to `target` ms past `base` with no sim tick, then returns the age it reached. */
+    /**
+     * Ages the frame clock to AT LEAST `target` ms past `base` with no sim tick, and returns the age it reached. It reads the clock after
+     * every frame rather than counting frames: a strike's 60 ms hit-stop swallows the first frames' time without moving `smokeClockMs`, so
+     * a computed count lands one or two frames short (the first run read 976 ms against a 1000 ms rung).
+     */
     const ageTo = async (base: number, target: number): Promise<number> => {
-      const now = (await clock()) - base;
-      const n = framesToAge(now, target);
-      if (n > 0) {
-        await page.evaluate(([k, dt]) => {
+      const age = (await page.evaluate(
+        ([b, t, dt, cap]) => {
           const r = (window as unknown as LionsWindow).__lions.renderer;
-          for (let i = 0; i < k; i++) r.frame(1, dt);
-        }, [n, FRAME_MS] as const);
-      }
-      return Math.round(((await clock()) - base) * 100) / 100;
+          for (let i = 0; i < cap && r.smokeClockMs - b < t; i++) r.frame(1, dt);
+          return r.smokeClockMs - b;
+        },
+        [base, target, FRAME_MS, MAX_AGE_FRAMES] as const
+      )) as number;
+      return Math.round(age * 100) / 100;
     };
     const ladder = async (subject: Subject, base: number, into: Reading[]): Promise<void> => {
       for (const ageMs of AGES_MS) {
@@ -300,12 +300,15 @@ async function main(): Promise<void> {
     if (!(await stepUntilRings(200))) throw new Error('air strike: the detonation never threw its shock ring');
     await ladder('air_strike', await clock(), readings);
 
-    // --- self-check 2: the strike with its emitter unregistered ---
+    // --- self-check 2: a strike that spawns no dust ---
+    // Not just `air_strike_impact` unregistered: `spawnSupportImpact` stamps the crater BEFORE it asks for the emitter, and the crater
+    // throws the class's ejecta jets and base surge into the same flipbook (GH-1918), so an unregistered emitter alone still reads ~6%.
+    // Every flipbook spawn is stubbed instead, so the strike is a real call that draws no dust of any kind.
     await stepTo(s0 + 600);
     await page.evaluate(`(() => {
-      const lib = window.__lions.renderer.emitterLibrary;
-      const real = lib.byName.bind(lib);
-      lib.byName = function (id) { return id === 'air_strike_impact' ? null : real(id); };
+      const fb = window.__lions.renderer.flipbook;
+      fb.spawn = function () { return 0; };
+      fb.spawnRecipe = function () { return 0; };
     })()`);
     const f0 = await call('air_strike');
     await stepTo(f0 + 56);
@@ -314,12 +317,12 @@ async function main(): Promise<void> {
     await ageTo(fbase, 1000);
     const fal = await photograph(true);
     const falPct = fal === null ? null : pctOf(fal.over, fal.width, fal.height);
-    console.log(`falsified strike (air_strike_impact unregistered) at 1 s: ${falPct === null ? 'null' : `${fal?.over} px = ${falPct}%`}`);
+    console.log(`falsified strike (every flipbook spawn stubbed) at 1 s: ${falPct === null ? 'null' : `${fal?.over} px = ${falPct}%`}`);
 
     const failures = selfCheckFailures({ over: clean.over, any: clean.any }, falPct === null ? null : { pct: falPct });
     for (const f of failures) console.error(`SELF-CHECK FAILED: ${f}`);
     if (failures.length > 0) exit = 1;
-    else console.log('self-check: the clean scene reads 0 and the unregistered strike reads under its ceiling (the gate can fail)');
+    else console.log('self-check: the clean scene reads 0 and the stubbed strike reads under its ceiling (the gate can fail)');
 
     const over = readings.filter((r) => r.fire && r.verdict === 'OVER');
     console.log(over.length === 0 ? 'caps: every capped reading is under (report only)' : `caps: ${over.length} capped reading(s) OVER (report only; exit stays 0)`);
