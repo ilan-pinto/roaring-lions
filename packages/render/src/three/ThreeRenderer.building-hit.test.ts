@@ -118,11 +118,21 @@ function hit(shooterId: number, house: number, tick = 5): SimEvent {
   return { kind: 'structureHit', tick, structure: house, by: shooterId, damage: fx.from(100), hpLeft: fx.from(1000) } as SimEvent;
 }
 
+
+/** GH-1930: a direct round's breach (hole, dust, bricks) or ground blast waits for its bolt to land on the frame clock
+ *  (the lead: "tie to arrival"), so a test steps frames until every bolt in flight has landed. */
+function landBolts(r: ThreeRenderer): void {
+  const bolts = (): unknown[] => (r as unknown as { bolts: unknown[] }).bolts;
+  for (let i = 0; i < 400 && bolts().length > 0; i++) r.frame(1, 50);
+  expect(bolts()).toHaveLength(0);
+}
+
 describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197 P3)', () => {
   it("an unmapped direct round on the house's east face: direct_he's 12 + 8 pieces, no centroid puff", () => {
     const { r, p, shooter: s, house } = world(TANK);
     const puff = vi.spyOn(p, 'spawnFlatFx');
     r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    landBolts(r);
     expect(p.debris!.liveCount).toBe(20);
     expect(centroidPuffs(puff)).toBe(0);
     expect(p.pendingStructShots).toHaveLength(0);
@@ -132,6 +142,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
   it('throws them back toward the shooter: mean velocity . (shooter - centre) > 0, every piece from the east face', () => {
     const { r, p, shooter: s, house } = world(TANK);
     r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    landBolts(r);
     const toShooter = [27.5 - 21, 20.5 - 21];
     let dot = 0;
     let n = 0;
@@ -156,6 +167,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
   it("in the house's own ramp: limestone.3, .4, .5 and a quarter gunmetal.2", () => {
     const { r, p, shooter: s, house } = world(TANK);
     r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    landBolts(r);
     const allowed = ['limestone.3', 'limestone.4', 'limestone.5', 'gunmetal.2'];
     const seen = new Set<string>();
     for (let shape = 0; shape < 3; shape++) {
@@ -174,6 +186,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
     const { r, p, shooter: s, house } = world(TANK);
     const dust = vi.spyOn(p.particleSystem!, 'spawn');
     r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    landBolts(r);
     const atFace = dust.mock.calls.filter((c) => Math.abs((c[1] as number) - 22.05) < 1e-4);
     expect(atFace.length).toBeGreaterThan(0);
     expect(dust.mock.calls.some((c) => c[1] === 21 && c[2] === 21)).toBe(false);
@@ -184,6 +197,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
     const { r, p, shooter: s, house } = world(RIFLES);
     const puff = vi.spyOn(p, 'spawnFlatFx');
     r.onEvents([fireAt(s, house, 'rifles'), hit(s, house)]);
+    landBolts(r);
     expect(centroidPuffs(puff)).toBe(1);
     expect(p.debris!.liveCount).toBe(0);
     r.dispose();
@@ -201,6 +215,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
   it('two rounds on one tick throw one burst (at most one a building per 4 ticks)', () => {
     const { r, p, shooter: s, house } = world(TANK);
     r.onEvents([fireAt(s, house, 'cannon_30'), fireAt(s, house, 'cannon_30'), hit(s, house), hit(s, house)]);
+    landBolts(r);
     expect(p.debris!.liveCount).toBe(20);
     r.dispose();
   });
@@ -212,6 +227,7 @@ describe('a hostile hit in versus fog draws nothing (versus-leaks style)', () =>
     if (reveal) p.fog[20 * W + 21] = 2;
     const puff = vi.spyOn(p, 'spawnFlatFx');
     r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    landBolts(r);
     const n = p.debris!.liveCount + centroidPuffs(puff);
     r.dispose();
     return n;
@@ -265,6 +281,7 @@ describe('a tank round on a building breaches it: 4 pieces back off the hit face
   it('10 pieces: 4 from the east (hit) face thrown back toward the shooter, 6 from the west face thrown away from it', () => {
     const { r, p, shooter: s, house } = world(LAVI);
     r.onEvents([fireAt(s, house, 'gun_120'), hit(s, house)]);
+    landBolts(r);
     const all = pieces(p);
     expect(all).toHaveLength(10);
     const back = all.filter((q) => q.towardShooter > 0);
@@ -323,6 +340,55 @@ describe('a tank round that lands on the ground makes its class blast and crater
     r.onEvents([nearMiss(s, 'cannon_30', 12.5, 14.5)]);
     expect(blast).not.toHaveBeenCalled();
     expect(flat).toHaveBeenCalledTimes(1);
+    r.dispose();
+  });
+});
+
+describe('the blast waits for the round: a tank hit lands with its bolt, on the frame clock (GH-1930, the lead: "tie to arrival")', () => {
+  interface Late {
+    bolts: Array<{ tx: number; ty: number; onLand?: () => void }>;
+    spawnClassBlast(...args: unknown[]): void;
+    spawnBuildingHitFx(...args: unknown[]): number;
+  }
+
+  it('a house hit: no bricks, dust or hole until the bolt reaches the wall; then all 10 pieces', () => {
+    const { r, p, shooter: s, house } = world(LAVI);
+    const late = p as unknown as Late;
+    const burst = vi.spyOn(late, 'spawnBuildingHitFx');
+    r.onEvents([fireAt(s, house, 'gun_120'), hit(s, house)]);
+    // The round is in flight: one bolt, carrying the hit.
+    expect(late.bolts).toHaveLength(1);
+    expect(late.bolts[0]!.onLand).toBeTypeOf('function');
+    expect(burst).not.toHaveBeenCalled();
+    expect(p.debris!.liveCount).toBe(0);
+    expect((p as unknown as { buildingHoles: Map<number, unknown> }).buildingHoles.has(house)).toBe(false);
+    landBolts(r);
+    expect(burst).toHaveBeenCalledTimes(1);
+    expect(p.debris!.liveCount).toBe(10);
+    r.dispose();
+  });
+
+  it('a ground miss: no blast until the bolt lands, and the bolt is turned to land where the sim says the round came down', () => {
+    const { sim, r, p, shooter: s } = world(LAVI);
+    const late = p as unknown as Late;
+    // A target to miss: a unit 6 tiles west of the tank.
+    const t = sim.addUnitType(RIFLES);
+    const target = sim.spawn(t, 0, fx.from(21.5), fx.from(20.5));
+    r.snapshot();
+    r.snapshot();
+    const blast = vi.spyOn(late, 'spawnClassBlast');
+    const fire = {
+      kind: 'fire', tick: 9, shooter: s, target, weaponId: 'gun_120', pHit: 0, roll: 0, willHit: false,
+      breakdown: { accuracy: 0, rangeFalloff: 0, coverMod: 0, motionMod: 0, stanceMod: 0 },
+    } as unknown as SimEvent;
+    const miss = { kind: 'nearMiss', tick: 9, shooter: s, weaponId: 'gun_120', x: fx.from(20.25), y: fx.from(22.75) } as SimEvent;
+    r.onEvents([fire, miss]);
+    expect(late.bolts).toHaveLength(1);
+    expect([late.bolts[0]!.tx, late.bolts[0]!.ty]).toEqual([20.25, 22.75]);
+    expect(blast).not.toHaveBeenCalled();
+    landBolts(r);
+    expect(blast).toHaveBeenCalledTimes(1);
+    expect(blast.mock.calls[0]!.slice(2, 4)).toEqual([20.25, 22.75]);
     r.dispose();
   });
 });
