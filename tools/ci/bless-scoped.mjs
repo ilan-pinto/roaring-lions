@@ -20,7 +20,7 @@
 //
 // Node built-ins only, so the workflow step needs no `pnpm install` for it. Tested by tools/src/ci/bless-scoped.test.ts, and by running the real step
 // in tools/src/ci/bless-commit-step.test.ts.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -183,10 +183,26 @@ export function main(argv, io = { log: (l) => console.log(l), err: (l) => consol
   const r = applyScopedBless({ stash: a.stash, target: a.target, changed, scenario: a.named });
   for (const w of r.warnings) io.log(`::warning title=Bless scoped::${w}`);
   for (const n of r.notices) io.log(`::notice title=Bless scoped::${n}`);
+  // The capture changed paths, yet nothing was written (no picture, no manifest, no whole environment): the changed set matched no environment directory. A bless
+  // that wrote nothing must not read as success, or the step would go on to say "unchanged" about a capture it never applied.
+  if (r.written.length === 0 && r.manifests.length === 0 && r.wroteWhole.length === 0) {
+    io.err(`bless-scoped: the changes file names ${changed.length} path(s) (${changed.slice(0, 5).join(', ')}) but the scoped write wrote nothing: none of them is a picture or a manifest in an environment directory`);
+    return 1;
+  }
   io.log(`bless-scoped: wrote ${r.written.length} picture(s) (${r.written.join(', ') || 'none'}) and ${r.manifests.length} manifest(s) onto dev's tip; every other baseline file is dev's own`);
   return 0;
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+/** True when this file is the process's entry point. `realpathSync` on both sides: Node resolves symlinks for `import.meta.url` but `argv[1]` keeps the path it was given, so on macOS (/var -> /private/var) a plain comparison was never equal and `main` never ran. */
+function isEntryPoint() {
+  if (process.argv[1] === undefined) return false;
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(path.resolve(process.argv[1]));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = main(process.argv.slice(2));
 }
