@@ -30,6 +30,9 @@
 // Epoch 3, fingerprint 2225913766: the rescue rejoin is SWITCHED ON (GH-1946 slice 1b, `EVAC_REJOIN_TICKS` 200). No golden pin moved (`pnpm test:determinism`
 // x3 reads the same literals) and no snapshot row was added, so by this file's rule the epoch stays; but a mission save made mid-delivery on an older
 // build resumes on this one with the man held rather than evacuated, so the lead may want epoch 4: his call, flagged in the PR.
-export const SIM_EPOCH_RECORD = { epoch: 3, fingerprint: 2225913766 } as const;
+// Epoch 3, fingerprint 2154188614: the medic TEND job (GH-1946 slice 2a) ADDED `tuning.ts` exports (MED_TENDING, MED_TENDING_ORDERED, TEND_*) and the `tend`
+// command kind, and moved no pin and no snapshot row (a command row is queue state, encoded only when queued), with the job's data OFF: no shipped medic
+// declares `rescue.tend_radius_tiles`, so no world runs it. Only the fingerprint follows the tuning list.
+export const SIM_EPOCH_RECORD = { epoch: 3, fingerprint: 2154188614 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
