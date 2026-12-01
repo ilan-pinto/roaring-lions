@@ -16,7 +16,7 @@
 
 export const TOLERANCE = 0.25;
 
-export type Status = 'in-range' | 'out-of-range' | 'compressed' | 'not-in-data' | 'manual';
+export type Status = 'in-range' | 'out-of-range' | 'compressed' | 'not-in-data' | 'manual' | 'exception';
 
 export interface Row {
   skill: string;
@@ -271,17 +271,193 @@ export const MANUAL_SKILLS: readonly Row[] = [
   { skill: 'rts-art-direction', check: 'PBR albedo, roughness and metalness bands', subject: 'units/unit-surface.ts (code)', game: null, real: null, unit: '', source: 'references/materials-and-lighting.md', status: 'manual', note: 'the shipped values are renderer code, not data; the tech-artist reviews them' },
 ];
 
+// --- the exceptions register (tools/src/realism/exceptions.json) -----------------------------------------------------------
+//
+// A lead ruling that set a shipped number away from the physics on purpose. An exception matches ONE row exactly (skill,
+// check and subject, never the check alone), and only while the row ships the RULED value, which the register pins as a
+// literal: when the number moves, the ruling no longer covers it and the row reads as before, with a note. An exception
+// never applies to a row already in range. A bound is a ruled cap that no row measures: it is printed, never applied.
+
+/** Where a ruling is recorded: an issue comment, by its exact timestamp, and words that appear in it verbatim. */
+export interface RulingRecord {
+  issue: string;
+  comment_at: string;
+  excerpt: string;
+}
+
+/**
+ * A ruling's provenance. `summary` is the register's own words, never presented as the lead's. `records` point at the
+ * comments that record it (`recordProblems` checks each excerpt verbatim). `quote` is the lead's own words, present only
+ * when they appear verbatim in `file`, a file in this repository (the specs check it).
+ */
+export interface Ruling {
+  issue: string;
+  by: string;
+  date: string;
+  summary: string;
+  records: RulingRecord[];
+  quote?: { text: string; file: string };
+}
+
+export interface Exception {
+  id: string;
+  skill: string;
+  check: string;
+  subject: string;
+  ruled: { value: number; unit: string; as_shipped: string };
+  ruling: Ruling;
+  reason: string;
+  /** Why the row does not exist yet; absent once it does. */
+  awaits?: string;
+}
+
+export interface Bound {
+  id: string;
+  ruling: Ruling;
+  text: string;
+  source: { file: string; quote: string };
+}
+
+export interface Register {
+  exceptions: Exception[];
+  bounds: Bound[];
+}
+
+/** How close a shipped number must be to the ruled one: a float's rounding, nothing a person could ship. */
+export const RULED_EPSILON = 1e-6;
+
+const ISSUE_RE = /^GH-\d+$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const STAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+const nonEmpty = (x: unknown): x is string => typeof x === 'string' && x.trim() !== '';
+
+/** Every problem with the register, one line each; empty means fit to use. Pure. */
+export function registerProblems(reg: unknown): string[] {
+  const p: string[] = [];
+  if (!reg || typeof reg !== 'object') return ['the register is not an object'];
+  const r = reg as Partial<Register>;
+  if (!Array.isArray(r.exceptions)) p.push('"exceptions" must be an array');
+  if (!Array.isArray(r.bounds)) p.push('"bounds" must be an array');
+  if (p.length) return p;
+  const ruling = (where: string, x: Ruling | undefined) => {
+    if (!x || !ISSUE_RE.test(x.issue ?? '')) p.push(`${where}: ruling.issue must be GH-NNN`);
+    if (!x || !DATE_RE.test(x.date ?? '')) p.push(`${where}: ruling.date must be YYYY-MM-DD`);
+    if (!x || !nonEmpty(x.by) || !nonEmpty(x.summary)) p.push(`${where}: ruling.by and ruling.summary must say who ruled and what`);
+    if (!x || !Array.isArray(x.records) || x.records.length === 0) p.push(`${where}: ruling.records must point at where the ruling is recorded`);
+    else
+      for (const [j, rec] of x.records.entries())
+        if (!ISSUE_RE.test(rec?.issue ?? '') || !STAMP_RE.test(rec?.comment_at ?? '') || !nonEmpty(rec?.excerpt))
+          p.push(`${where}: ruling.records[${j}] needs issue GH-NNN, comment_at YYYY-MM-DDTHH:MM:SSZ and a non-empty excerpt`);
+    if (x && 'quote' in x && (!x.quote || !nonEmpty(x.quote.text) || !nonEmpty(x.quote.file)))
+      p.push(`${where}: ruling.quote, when present, must give the lead's words and the file they appear in`);
+  };
+  const ids = new Set<string>();
+  const keys = new Set<string>();
+  for (const [i, e] of (r.exceptions as Exception[]).entries()) {
+    const where = `exceptions[${i}]`;
+    if (!nonEmpty(e?.id)) p.push(`${where}: id must be named`);
+    else if (ids.has(e.id)) p.push(`${where}: id "${e.id}" is used twice`);
+    else ids.add(e.id);
+    if (!nonEmpty(e?.skill) || !nonEmpty(e?.check) || !nonEmpty(e?.subject)) p.push(`${where}: skill, check and subject must all be named (an exception matches one row, never a check alone)`);
+    const key = `${e?.skill}|${e?.check}|${e?.subject}`;
+    if (keys.has(key)) p.push(`${where}: a second exception for the same row`);
+    keys.add(key);
+    if (!e?.ruled || typeof e.ruled.value !== 'number' || !Number.isFinite(e.ruled.value) || !nonEmpty(e.ruled.unit) || !nonEmpty(e.ruled.as_shipped)) p.push(`${where}: ruled must pin the value, its unit and what ships`);
+    ruling(where, e?.ruling);
+    if (!nonEmpty(e?.reason)) p.push(`${where}: reason must say why the ruling left physics`);
+    if (e && 'awaits' in e && !nonEmpty(e.awaits)) p.push(`${where}: awaits, when present, must say what the row waits for`);
+  }
+  for (const [i, b] of (r.bounds as Bound[]).entries()) {
+    const where = `bounds[${i}]`;
+    if (!nonEmpty(b?.id)) p.push(`${where}: id must be named`);
+    else if (ids.has(b.id)) p.push(`${where}: id "${b.id}" is used twice`);
+    else ids.add(b.id);
+    ruling(where, b?.ruling);
+    if (!nonEmpty(b?.text)) p.push(`${where}: text must state the cap`);
+    if (!b?.source || !nonEmpty(b.source.file) || !nonEmpty(b.source.quote)) p.push(`${where}: source must name the file and a quote from it`);
+  }
+  return p;
+}
+
+/** Every ruling in the register, with where it sits, for the provenance checks. */
+export const rulingsOf = (reg: Register): { id: string; ruling: Ruling }[] => [...reg.exceptions, ...reg.bounds].map((e) => ({ id: e.id, ruling: e.ruling }));
+
+/**
+ * Every record whose comment cannot be found, or whose excerpt is not in that comment verbatim. `comments` maps an issue
+ * (GH-NNN) to its comments as the REST API returns them; an issue missing from the map is a problem, not a pass. Pure.
+ */
+export function recordProblems(reg: Register, comments: ReadonlyMap<string, readonly { created_at: string; body: string | null }[]>): string[] {
+  const p: string[] = [];
+  for (const { id, ruling } of rulingsOf(reg))
+    for (const rec of ruling.records) {
+      const list = comments.get(rec.issue);
+      if (!list) {
+        p.push(`${id}: ${rec.issue}'s comments were not read`);
+        continue;
+      }
+      const c = list.find((x) => x.created_at === rec.comment_at);
+      if (!c) p.push(`${id}: ${rec.issue} has no comment at ${rec.comment_at}`);
+      else if (!(c.body ?? '').includes(rec.excerpt)) p.push(`${id}: the ${rec.issue} comment at ${rec.comment_at} does not contain "${rec.excerpt}"`);
+    }
+  return p;
+}
+
+/**
+ * Every quote of the lead's words that its cited file does not contain verbatim, and every bound whose cap text is not in
+ * its source file. `readFile` returns a repository file's text, or null when there is none. Pure.
+ */
+export function quoteProblems(reg: Register, readFile: (path: string) => string | null): string[] {
+  const p: string[] = [];
+  for (const { id, ruling } of rulingsOf(reg)) {
+    if (!ruling.quote) continue;
+    const text = readFile(ruling.quote.file);
+    if (text === null) p.push(`${id}: ruling.quote cites ${ruling.quote.file}, which does not exist`);
+    else if (!text.includes(ruling.quote.text)) p.push(`${id}: ${ruling.quote.file} does not contain the lead's quote "${ruling.quote.text}"`);
+  }
+  for (const b of reg.bounds) {
+    const text = readFile(b.source.file);
+    if (text === null) p.push(`${b.id}: source cites ${b.source.file}, which does not exist`);
+    else if (!text.includes(b.source.quote)) p.push(`${b.id}: ${b.source.file} does not contain "${b.source.quote}"`);
+  }
+  return p;
+}
+
+const sameRow = (r: Row, e: Exception) => r.skill === e.skill && r.check === e.check && r.subject === e.subject;
+
+/**
+ * The rows with the register applied. A row an exception matches, still shipping the ruled value and not in range, reads
+ * `exception`; a moved value or an in-range row keeps its status and gains a note. `unmatched` is every exception no row
+ * matched, so a caller can tell a waiting entry from a stale one. Pure.
+ */
+export function applyExceptions(rows: readonly Row[], exceptions: readonly Exception[]): { rows: Row[]; unmatched: Exception[] } {
+  const used = new Set<Exception>();
+  const out = rows.map((r) => {
+    const e = exceptions.find((x) => sameRow(r, x));
+    if (!e) return r;
+    used.add(e);
+    const add = (note: string) => (r.note ? `${r.note}; ${note}` : note);
+    if (r.game === null || r.unit !== e.ruled.unit || Math.abs(r.game - e.ruled.value) > RULED_EPSILON) {
+      return { ...r, note: add(`${e.id} lapsed: ruled at ${fmt(e.ruled.value)} ${e.ruled.unit}, ships ${r.game === null ? 'nothing' : `${fmt(r.game)} ${r.unit}`}`) };
+    }
+    if (r.status !== 'out-of-range') return { ...r, note: add(`${e.id} not applied: the row reads ${r.status}`) };
+    return { ...r, status: 'exception' as const, note: add(`${e.id}, ruled ${e.ruling.date} (${e.ruling.issue}): ${e.reason}`) };
+  });
+  return { rows: out, unmatched: exceptions.filter((e) => !used.has(e)) };
+}
+
 // --- the report ---------------------------------------------------------------------------------------------------------
 
 const fmt = (x: number) => (Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(2).replace(/\.?0+$/, ''));
 const band = (r: readonly [number, number] | null) => (r === null ? '—' : r[0] === r[1] ? fmt(r[0]) : `${fmt(r[0])}–${fmt(r[1])}`);
 
-export function formatRealism(rows: readonly Row[]): string {
+export function formatRealism(rows: readonly Row[], register: { awaiting?: readonly Exception[]; bounds?: readonly Bound[] } = {}): string {
   const count = (s: Status) => rows.filter((r) => r.status === s).length;
+  const awaiting = register.awaiting ?? [];
+  const bounds = register.bounds ?? [];
   const lines = [
     '# Realism checks (REPORT ONLY)',
     '',
-    `${rows.length} rows: ${count('in-range')} in range, ${count('out-of-range')} out of range, ${count('compressed')} compressed by design, ${count('not-in-data')} not in data, ${count('manual')} manual.`,
+    `${rows.length} rows: ${count('in-range')} in range, ${count('out-of-range')} out of range, ${count('exception')} by ruling, ${count('compressed')} compressed by design, ${count('not-in-data')} not in data, ${count('manual')} manual.`,
     `In range means within the skill's value widened by ±${TOLERANCE * 100}%: this tool's own band, uncalibrated (the skills state no tolerance). Nothing here is a gate, and nothing edits data.`,
     '',
     '| Skill | Check | Subject | Game | Skill value | Ratio | Status | Source | Note |',
@@ -291,5 +467,13 @@ export function formatRealism(rows: readonly Row[]): string {
       return `| ${r.skill} | ${r.check} | ${r.subject} | ${r.game === null ? '—' : `${fmt(r.game)} ${r.unit}`.trim()} | ${r.real === null ? '—' : `${band(r.real)} ${r.unit}`.trim()} | ${q === null ? '—' : `${q.toFixed(2)}x`} | ${r.status} | ${r.source} | ${r.note ?? ''} |`;
     }),
   ];
+  if (awaiting.length) {
+    lines.push('', '## Rulings waiting for their row', '');
+    for (const e of awaiting) lines.push(`- ${e.id} (${e.ruling.issue}, ruled ${e.ruling.date}): ${e.check}, ${e.subject}, ruled at ${fmt(e.ruled.value)} ${e.ruled.unit}. Waits for: ${e.awaits ?? 'nothing named'}.`);
+  }
+  if (bounds.length) {
+    lines.push('', '## Ruled bounds (no row measures them; a realism step may not break one)', '');
+    for (const b of bounds) lines.push(`- ${b.id} (${b.ruling.issue}, ruled ${b.ruling.date}): ${b.text}`);
+  }
   return `${lines.join('\n')}\n`;
 }

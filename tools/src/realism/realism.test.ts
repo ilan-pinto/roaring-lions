@@ -7,19 +7,29 @@ import { describe, expect, it } from 'vitest';
 import {
   ANCHORS,
   CLASS_ROWS,
+  MANUAL_SKILLS,
   FOOT_ROLES,
   MUNITIONS_TABLE_HEADER,
   UNIT_COLUMNS,
   anchor,
+  applyExceptions,
   cellOf,
   explosionRows,
+  formatRealism,
   infantryRows,
   numberCell,
+  quoteProblems,
+  recordProblems,
+  registerProblems,
   tableAfter,
   tableAfterEmptyFirst,
   vehicleRows,
   verdict,
+  type Exception,
   type MunitionClass,
+  type Register,
+  type Row,
+  type Ruling,
   type UnitDoc,
 } from './realism';
 
@@ -187,5 +197,170 @@ describe('the shipped skills and data', () => {
     const cli = read('tools/src/realism/cli.ts');
     expect([...cli.matchAll(/writeFileSync\(/g)].length).toBe(1);
     expect(cli).toContain('if (out) writeFileSync(out, text);');
+  });
+});
+
+// --- the exceptions register (exceptions.json) ---------------------------------------------------------------------------
+// Literal fixtures only: the oracle never reads the register or the data it judges.
+
+const RULING: Ruling = { issue: 'GH-1', by: 'the lead', date: '2026-12-01', summary: 'approved', records: [{ issue: 'GH-1', comment_at: '2026-12-01T07:26:17Z', excerpt: 'F2 sets the dust column' }] };
+const exc = (over: Partial<Exception> = {}): Exception => ({
+  id: 'X1',
+  skill: 'explosion-physics',
+  check: 'dense dust column height',
+  subject: 'munitions.json tank_gun',
+  ruled: { value: 5.4, unit: 'm', as_shipped: 'tank_gun dust.column_tiles 1.8' },
+  ruling: RULING,
+  reason: 'stacking',
+  ...over,
+});
+const row = (over: Partial<Row> = {}): Row => ({
+  skill: 'explosion-physics',
+  check: 'dense dust column height',
+  subject: 'munitions.json tank_gun',
+  game: 5.4,
+  real: [11, 11],
+  unit: 'm',
+  source: 'munitions-table.md',
+  status: 'out-of-range',
+  ...over,
+});
+
+describe('the exceptions register, literal fixture', () => {
+  it('a ruled row that still ships the ruled value reads exception, with its numbers kept', () => {
+    const { rows, unmatched } = applyExceptions([row()], [exc()]);
+    expect(rows[0].status).toBe('exception');
+    expect(rows[0].game).toBe(5.4);
+    expect(rows[0].real).toEqual([11, 11]);
+    expect(rows[0].note).toContain('X1, ruled 2026-12-01 (GH-1)');
+    expect(unmatched).toEqual([]);
+  });
+
+  it('the value is pinned: a moved number lapses the ruling and the row reads as before', () => {
+    for (const game of [5.5, 3.6, null]) {
+      const { rows } = applyExceptions([row({ game })], [exc()]);
+      expect(rows[0].status, String(game)).toBe('out-of-range');
+      expect(rows[0].note, String(game)).toContain('X1 lapsed: ruled at 5.4 m');
+    }
+    expect(applyExceptions([row({ unit: 'km' })], [exc()]).rows[0].status).toBe('out-of-range');
+  });
+
+  it('a match is the whole row: another subject, check or skill with the same value is untouched', () => {
+    const others = [row({ subject: 'munitions.json direct_he' }), row({ check: 'fireball radius' }), row({ skill: 'vehicle-movement' })];
+    const { rows, unmatched } = applyExceptions(others, [exc()]);
+    expect(rows.map((r) => r.status)).toEqual(['out-of-range', 'out-of-range', 'out-of-range']);
+    expect(rows.every((r) => r.note === undefined)).toBe(true);
+    expect(unmatched.map((e) => e.id)).toEqual(['X1']);
+  });
+
+  it('an exception never lands on a row that is not out of range', () => {
+    for (const status of ['in-range', 'compressed', 'manual'] as const) {
+      const { rows } = applyExceptions([row({ status })], [exc()]);
+      expect(rows[0].status, status).toBe(status);
+      expect(rows[0].note, status).toContain('X1 not applied');
+    }
+  });
+
+  it('the report counts ruled rows apart from in range, and lists waiting rulings and bounds', () => {
+    const text = formatRealism(applyExceptions([row(), row({ subject: 'b', status: 'in-range' })], [exc()]).rows, {
+      awaiting: [exc({ id: 'X2', awaits: 'its class' })],
+      bounds: [{ id: 'B1', ruling: RULING, text: 'dust alpha at most 0.55', source: { file: 'f', quote: 'q' } }],
+    });
+    expect(text).toContain('2 rows: 1 in range, 0 out of range, 1 by ruling,');
+    expect(text).toContain('| 5.4 m | 11 m | 0.49x | exception |');
+    expect(text).toContain('- X2 (GH-1, ruled 2026-12-01): dense dust column height, munitions.json tank_gun, ruled at 5.4 m. Waits for: its class.');
+    expect(text).toContain('- B1 (GH-1, ruled 2026-12-01): dust alpha at most 0.55');
+  });
+
+  it('a malformed register names each problem', () => {
+    const good: Register = { exceptions: [exc()], bounds: [{ id: 'B1', ruling: RULING, text: 't', source: { file: 'f', quote: 'q' } }] };
+    expect(registerProblems(good)).toEqual([]);
+    const bad = (e: Partial<Exception>) => registerProblems({ ...good, exceptions: [exc(e)] });
+    expect(bad({ subject: '' }).join()).toContain('never a check alone');
+    expect(bad({ ruled: { value: Number.NaN, unit: 'm', as_shipped: 'x' } }).join()).toContain('ruled must pin the value');
+    expect(bad({ ruling: { ...RULING, issue: '#1930' } }).join()).toContain('GH-NNN');
+    expect(bad({ ruling: { ...RULING, date: '1 Dec' } }).join()).toContain('YYYY-MM-DD');
+    expect(bad({ ruling: { ...RULING, summary: '' } }).join()).toContain('ruling.summary must say');
+    expect(bad({ ruling: { ...RULING, records: [] } }).join()).toContain('ruling.records must point');
+    expect(bad({ ruling: { ...RULING, records: [{ ...RULING.records[0], comment_at: '2026-12-01' }] } }).join()).toContain('records[0] needs');
+    expect(bad({ ruling: { ...RULING, records: [{ ...RULING.records[0], excerpt: '' }] } }).join()).toContain('records[0] needs');
+    expect(bad({ ruling: { ...RULING, quote: { text: '', file: 'f' } } }).join()).toContain('ruling.quote, when present');
+    expect(bad({ reason: ' ' }).join()).toContain('reason must say');
+    expect(bad({ awaits: '' }).join()).toContain('awaits, when present');
+    expect(registerProblems({ ...good, exceptions: [exc(), exc({ id: 'X2' })] }).join()).toContain('a second exception for the same row');
+    expect(registerProblems({ ...good, exceptions: [exc(), exc({ subject: 'other' })] }).join()).toContain('"X1" is used twice');
+    expect(registerProblems({ ...good, bounds: [{ ...good.bounds[0], source: { file: 'f', quote: '' } }] }).join()).toContain('source must name');
+    expect(registerProblems({ exceptions: [] })).toEqual(['"bounds" must be an array']);
+    expect(registerProblems(null)).toEqual(['the register is not an object']);
+  });
+});
+
+describe('ruling provenance, literal fixture', () => {
+  const reg = (ruling = RULING): Register => ({ exceptions: [exc({ ruling })], bounds: [{ id: 'B1', ruling: RULING, text: 't', source: { file: 'spec.md', quote: 'Hit dust peaks at alpha 0.55.' } }] });
+  const comments = new Map([['GH-1', [{ created_at: '2026-12-01T07:26:17Z', body: 'The lead ruling: F2 sets the dust column at 1.8 tiles.' }]]]);
+
+  it('a record is found by its exact comment and its excerpt verbatim', () => {
+    expect(recordProblems(reg(), comments)).toEqual([]);
+    expect(recordProblems(reg({ ...RULING, records: [{ ...RULING.records[0], excerpt: 'F2 sets the dust column at 2.4' }] }), comments)).toEqual(['X1: the GH-1 comment at 2026-12-01T07:26:17Z does not contain "F2 sets the dust column at 2.4"']);
+    expect(recordProblems(reg({ ...RULING, records: [{ ...RULING.records[0], comment_at: '2026-12-01T07:26:18Z' }] }), comments)).toEqual(['X1: GH-1 has no comment at 2026-12-01T07:26:18Z']);
+    expect(recordProblems(reg(), new Map())).toEqual(["X1: GH-1's comments were not read", "B1: GH-1's comments were not read"]);
+  });
+
+  it("a quote of the lead's words must be in its file verbatim, and so must a bound's cap", () => {
+    const files: Record<string, string> = { 'spec.md': 'Hit dust peaks at alpha 0.55. Approve as proposed.' };
+    const readFile = (f: string) => files[f] ?? null;
+    expect(quoteProblems(reg(), readFile)).toEqual([]);
+    expect(quoteProblems(reg({ ...RULING, quote: { text: 'Approve as proposed', file: 'spec.md' } }), readFile)).toEqual([]);
+    expect(quoteProblems(reg({ ...RULING, quote: { text: 'Approved as proposed', file: 'spec.md' } }), readFile)).toEqual(['X1: spec.md does not contain the lead\'s quote "Approved as proposed"']);
+    expect(quoteProblems(reg({ ...RULING, quote: { text: 'Approve as proposed', file: 'chat.md' } }), readFile)).toEqual(['X1: ruling.quote cites chat.md, which does not exist']);
+    expect(quoteProblems(reg(), () => 'Hit dust peaks at alpha 0.60.')).toEqual(['B1: spec.md does not contain "Hit dust peaks at alpha 0.55."']);
+  });
+});
+
+describe('the shipped register', () => {
+  const register = JSON.parse(read('tools/src/realism/exceptions.json')) as Register;
+  const munitions = JSON.parse(read('data/vfx/munitions.json')) as { classes: Record<string, MunitionClass> };
+  const vskill = read('.claude/skills/vehicle-movement/SKILL.md');
+  const units: UnitDoc[] = readdirSync(join(ROOT, 'data/units'), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .flatMap((d) => readdirSync(join(ROOT, 'data/units', d.name)).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(read(`data/units/${d.name}/${f}`)) as UnitDoc));
+  const rows: Row[] = [
+    ...explosionRows(tableAfter(read('.claude/skills/explosion-physics/references/munitions-table.md'), MUNITIONS_TABLE_HEADER), munitions.classes, 3),
+    ...vehicleRows(vskill, units, 3),
+    ...infantryRows(read('.claude/skills/infantry-movement/SKILL.md'), units, 3),
+    ...MANUAL_SKILLS,
+  ];
+  const applied = applyExceptions(rows, register.exceptions);
+
+  it('is well formed, and seeds GH-1930 F2 at 1.8 tiles (5.4 m)', () => {
+    expect(registerProblems(register)).toEqual([]);
+    const f2 = register.exceptions.find((e) => e.id === 'GH-1930 F2');
+    expect(f2?.ruled).toEqual({ value: 5.4, unit: 'm', as_shipped: 'tank_gun dust.column_tiles 1.8' });
+  });
+
+  it('every exception either matches a shipped row or says why none exists, never both', () => {
+    for (const e of register.exceptions) {
+      const matched = !applied.unmatched.includes(e);
+      if (e.awaits !== undefined) expect(matched, `${e.id}: its row now exists, so delete its "awaits"`).toBe(false);
+      else expect(matched, `${e.id}: no shipped row matches it, and it names nothing it waits for`).toBe(true);
+    }
+  });
+
+  it('every live exception reads as one: none has lapsed or landed on a row that is not out of range', () => {
+    for (const r of applied.rows) expect(r.note ?? '', r.subject).not.toMatch(/ lapsed: | not applied: /);
+    const live = register.exceptions.filter((e) => e.awaits === undefined).length;
+    expect(applied.rows.filter((r) => r.status === 'exception').length).toBe(live);
+  });
+
+  it("every quote of the lead and every bound's cap is in its cited file word for word", () => {
+    const readFile = (f: string) => {
+      try {
+        return read(f);
+      } catch {
+        return null;
+      }
+    };
+    expect(quoteProblems(register, readFile)).toEqual([]);
+    expect(register.bounds.length).toBeGreaterThan(0);
   });
 });
