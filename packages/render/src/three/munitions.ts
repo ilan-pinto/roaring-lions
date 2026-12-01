@@ -28,7 +28,7 @@ import type { FlipbookLayerSpec } from '../vfx/emitters';
 import { jetsBody, type JetsRow } from './ejecta-jets';
 import { FLIPBOOK_FIT, FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
 
-export type MunitionClassId = 'grenade' | 'mortar' | 'direct_he' | 'heavy_artillery' | 'air_strike' | 'demolition' | 'blade';
+export type MunitionClassId = 'grenade' | 'mortar' | 'direct_he' | 'heavy_artillery' | 'air_strike' | 'demolition' | 'blade' | 'tank_gun';
 
 export interface MunitionRingRow {
   inner_ms: number;
@@ -44,6 +44,12 @@ export interface MunitionClassRow {
   blast_from: 'class' | 'emitter';
   fireball_f?: number;
   nominal_fireball_tiles?: number;
+  /** GH-1930: for a weapon with no splash in the sim (the tank gun), the S its class blast is sized by; never a reach (no ring). */
+  nominal_splash_tiles?: number;
+  /** GH-1930: the class fireball's life, ms, when not `FIREBALL_DURATION_MS`. */
+  fireball_life_ms?: number;
+  /** GH-1930: a wall hit throws `back` pieces off the hit face and `away` pieces out through the far face. */
+  breach?: { back: number; away: number };
   crater_c?: number;
   /** GH-1892: each impact's crater radius is the class's own times a uniform factor in `1 +- crater_spread`. */
   crater_spread?: number;
@@ -164,7 +170,9 @@ export function munitionForWeapon(
 ): Munition | null {
   const cls = t.weapons[weaponId];
   if (cls === undefined) return null;
-  const splash = splashTiles > 0 ? splashTiles : submunitionSplashTiles > 0 ? submunitionSplashTiles : 0;
+  // GH-1930: a weapon the sim gives no splash (the tank gun) is sized by its class's nominal S: never drawn as a reach, since
+  // such a class has no ring (`ringSpecFor` returns null), and never read by the sim.
+  const splash = splashTiles > 0 ? splashTiles : submunitionSplashTiles > 0 ? submunitionSplashTiles : (t.classes[cls]?.nominal_splash_tiles ?? 0);
   return { cls, splash };
 }
 
@@ -275,8 +283,8 @@ export function flipbookSmokeRadius(scale: number, t: number): number {
 }
 
 /** The fire quad scale whose billow is `radiusTiles` across at `FIREBALL_MEASURE_MS`. */
-export function fireballScaleFor(radiusTiles: number): number {
-  return radiusTiles / flipbookFireRadius(1, FIREBALL_MEASURE_MS, FIREBALL_DURATION_MS);
+export function fireballScaleFor(radiusTiles: number, durationMs: number = FIREBALL_DURATION_MS): number {
+  return radiusTiles / flipbookFireRadius(1, FIREBALL_MEASURE_MS, durationMs);
 }
 
 /** How fast a smoke billow must leave to stand `heightTiles` up at `atS` seconds (drag and drift included). */
@@ -300,10 +308,12 @@ const SKIRT_SIZE_AT = 0.5;
  *  first to `flipbook_cap`. Spawned at power 0: every scale here is absolute. */
 export function classBlastRecipe(row: MunitionClassRow, splash: number): FlipbookLayerSpec[] {
   const ratio = splash / row.reference_splash_tiles;
+  // GH-1930: a small charge's fireball burns out sooner (its radius still measured at FIREBALL_MEASURE_MS).
+  const fireballMs = row.fireball_life_ms ?? FIREBALL_DURATION_MS;
   const layers: FlipbookLayerSpec[] = [
     {
-      type: 'fire', count: 1, delay_ms: [0, 0], duration_ms: [FIREBALL_DURATION_MS, FIREBALL_DURATION_MS],
-      scale: { base: fireballScaleFor(munitionFireballTiles(row, splash)) },
+      type: 'fire', count: 1, delay_ms: [0, 0], duration_ms: [fireballMs, fireballMs],
+      scale: { base: fireballScaleFor(munitionFireballTiles(row, splash), fireballMs) },
       velocity: { radial: [0, 0], up: [0.3, 0.3] },
     },
   ];
