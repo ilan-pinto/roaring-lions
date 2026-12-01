@@ -51,17 +51,17 @@ export interface Cap {
 }
 /**
  * The caps per subject. The GH-1197 design (section 4) said an air strike at most 6% of the screen at 1 s and 2% at 4 s. The lead ruled on
- * 1 Dec 2026 (GH-1962), after RL Old Mac's nine Metal runs of this tool showed dev itself reading 6.91% at 2 s and 2.23% at 4 s: "air
- * strike's limits be raised to match the photo". The air strike's caps are therefore the readings on PR 1965's head (the Mk 82 photo's
- * shape: a dark cauliflower on the surge, then the surge), rounded up a little: 7.7% at 2 s and 3.2% at 4 s. The 1 s cap stays at the
- * design's 6% until the fixed tool has read the 1 s rung (the first runs refused it); set it from that reading. Every other class keeps
- * its GH-1197 cap (a 155 round at most 3% at 1 s, not staged here).
+ * 1 Dec 2026 (GH-1962), after RL Old Mac's runs of this tool on Metal (M3 Pro) showed dev itself reading 7.46% at 1 s, 6.91% at 2 s and
+ * 2.23% at 4 s: "air strike's limits be raised to match the photo". The air strike's caps are the readings on PR 1965's head (the Mk 82
+ * photo's shape: a dark cauliflower on the surge, then the surge), 7.62% / 7.65% / 3.16% at 1, 2 and 4 s (identical across 3 runs, both
+ * self-checks passing, the 1 s rung read at 1008 ms), rounded up past run noise: 8.0% at 1 s, 8.0% at 2 s, 3.4% at 4 s. Every other class
+ * keeps its GH-1197 cap (a 155 round at most 3% at 1 s, not staged here).
  */
 export const CAPS: Readonly<Record<Subject, readonly Cap[]>> = {
   air_strike: [
-    { ageMs: 1000, maxPct: 6 },
-    { ageMs: 2000, maxPct: 7.7 },
-    { ageMs: 4000, maxPct: 3.2 },
+    { ageMs: 1000, maxPct: 8 },
+    { ageMs: 2000, maxPct: 8 },
+    { ageMs: 4000, maxPct: 3.4 },
   ],
   mortar_barrage: [],
 };
