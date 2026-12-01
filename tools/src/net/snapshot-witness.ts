@@ -57,7 +57,7 @@
 import { fileURLToPath } from 'node:url';
 import { fx, Sim, type MissionRuntime } from '@lions/sim';
 import { WOUND_ADMITTED } from '../../../packages/sim/src/tuning';
-import { doctrines, type MapId } from '@lions/data';
+import type { MapId } from '@lions/data';
 import { VERSUS_FAIR_MAPS, matchDigest, validateConfig, type Faction } from '@lions/net';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { runtimeRowsOf } from '../../../packages/sim/src/runtime-snapshot-schema';
@@ -203,7 +203,7 @@ export function economyWorld(map: MapId, arr: Arrangement, seed: number, tunnels
     if (!rt.setRally(0, fx.from(ax), fx.from(ay), side)) throw new Error(`snapshot witness: ${map} side ${side} refused a rally on its own anchor`);
   }
   const { sideOfEnd } = layoutOf(arr);
-  const menus = [doctrines[m.factions[0]].menu, doctrines[m.factions[1]].menu] as const;
+  const menus = [m.doctrineBySide[0].menu, m.doctrineBySide[1].menu] as const;
   const mixes = [forceMixOf(m.factions[0]), forceMixOf(m.factions[1])] as const;
   const plan = tunnels === undefined ? null : new TunnelPlan(m, tunnels);
   // The squad that lost a man stays home (out of the attack-move): it must be alive to take him back.
