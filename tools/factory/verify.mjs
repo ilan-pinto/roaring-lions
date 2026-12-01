@@ -122,6 +122,25 @@ export function skillsFor(paths, matrix) {
   return [...out.entries()].map(([skill, ps]) => ({ skill, paths: ps })).sort((a, b) => a.skill.localeCompare(b.skill));
 }
 
+/**
+ * The reviewers (.claude/agents/) the changed paths call for, each with its paths, sorted by name. Advisory, like the
+ * skills: the steward asks each named reviewer beside the usual one, and nothing here gates a merge (the physics review
+ * design, ruled by the lead on 30 Nov: P1 advise, P3 on any art-related work).
+ */
+export function reviewsFor(paths, matrix) {
+  const out = new Map();
+  for (const row of matrix.reviews ?? []) {
+    for (const path of paths) {
+      if (!globMatch(row.glob, path)) continue;
+      for (const reviewer of row.reviewers) {
+        if (!out.has(reviewer)) out.set(reviewer, []);
+        if (!out.get(reviewer).includes(path)) out.get(reviewer).push(path);
+      }
+    }
+  }
+  return [...out.entries()].map(([reviewer, ps]) => ({ reviewer, paths: ps })).sort((a, b) => a.reviewer.localeCompare(b.reviewer));
+}
+
 /** Every refusal and every dangling reference in the matrix, one line each. */
 export function matrixProblems(matrix, io) {
   const out = [];
@@ -142,6 +161,11 @@ export function matrixProblems(matrix, io) {
   for (const row of matrix.skills ?? []) {
     for (const skill of row.skills) {
       if (!io.exists(`.claude/skills/${skill}/SKILL.md`)) out.push(`skills row ${row.glob} names unknown skill ${skill}`);
+    }
+  }
+  for (const row of matrix.reviews ?? []) {
+    for (const reviewer of row.reviewers) {
+      if (!io.exists(`.claude/agents/${reviewer}.md`)) out.push(`reviews row ${row.glob} names unknown reviewer ${reviewer}`);
     }
   }
   return out;
@@ -239,6 +263,10 @@ function verifyBranch(argv, base, matrix) {
   for (const g of plan) console.log(`  [${String(g.cost).padStart(3)}] ${g.id} (${g.where}): ${g.cmd}  <- ${g.paths.length} path(s), e.g. ${g.paths[0]}`);
   const skills = skillsFor(paths, matrix);
   console.log(`  domain skills to open first: ${skills.length === 0 ? 'none' : skills.map((k) => `${k.skill} (${k.paths.length} path${k.paths.length === 1 ? '' : 's'})`).join(', ')}`);
+  const reviews = reviewsFor(paths, matrix);
+  if (reviews.length > 0) {
+    console.log(`  reviews advised: ${reviews.map((r) => `${r.reviewer} (${r.paths.length} path${r.paths.length === 1 ? '' : 's'})`).join(', ')}`);
+  }
   for (const [name, p] of problems) console.log(`  ${name}: ${p ?? 'ok'}`);
   const problemCount = problems.filter(([, p]) => p).length;
   if (argv.includes('--plan')) return problemCount > 0 ? 1 : 0;
