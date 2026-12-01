@@ -40,6 +40,7 @@ import {
   REPAINT_CONTROL_MAX_DIFF_PIXELS,
   REPAINT_CONTROL_MAX_MEAN_DELTA,
   capturePreconditionMismatches,
+  checksForArm,
   envKey,
   evaluateBaseline,
   evaluateLayerCheck,
@@ -48,6 +49,7 @@ import {
   isGated,
   specFor,
 } from './baseline';
+import type { GpuArm } from './backend';
 import { computeDiff, type DiffSummary } from './diff';
 import {
   CAPTURE_PRECONDITION_STATEMENTS,
@@ -974,7 +976,8 @@ describe('BASELINES layerChecks', () => {
      *  floors are INFINITE, so they fail until the first three CI readings are written into `MEASURED` and the floors
      *  are derived from them --
      *  never a check that passes on nothing. Listed by hand: leaving this list is a deliberate edit. */
-    const PENDING = new Set<string>();
+    // GH-1226 S7: the node arms' height-blend floors ship infinite until their first CI readings (`HEIGHT_BLEND_NODE_FLOOR`); the legacy and node ZERO checks on the same layer have no floor to derive.
+    const PENDING = new Set<string>(['relief/height-blend', 'aftermath/height-blend']);
     for (const [id, spec] of Object.entries(BASELINES)) {
       for (const check of spec.layerChecks ?? []) {
         // GH-943 P1 (T5): a `zero` check has no floor to derive from a signal; it has its own test below.
@@ -1334,3 +1337,72 @@ describe('the `bloom` zero check (GH-943 P1 T5)', () => {
     expect(evaluateLayerCheck(summary({ changedPixels: 1 }), check).ok).toBe(false);
   });
 });
+
+// GH-1226 S7 (design 2026-11-12 sections 6 and 7, gate G7): the height-blend layer checks, one question per arm. Every case is a literal.
+describe('the height-blend layer checks (GH-1226 S7)', () => {
+  const on = (id: string, arm: GpuArm) => checksForArm(BASELINES[id], arm).filter((c) => c.layer === 'height-blend');
+  const rock = ['relief', 'aftermath'];
+
+  it('LEGACY: relief and aftermath each carry exactly one height-blend check, a ZERO check; quiet carries none', () => {
+    for (const id of rock) {
+      const hits = on(id, 'legacy');
+      expect(hits.length, id).toBe(1);
+      expect(hits[0].kind, id).toBe('zero');
+    }
+    expect(on('quiet', 'legacy')).toEqual([]);
+  });
+
+  it('NODE arms (webgl2 and webgpu): relief and aftermath carry one FLOOR check each; quiet carries one ZERO check', () => {
+    for (const arm of ['webgl2', 'webgpu'] as const) {
+      for (const id of rock) {
+        const hits = on(id, arm);
+        expect(hits.length, `${id} ${arm}`).toBe(1);
+        expect(hits[0].kind ?? 'floor', `${id} ${arm}`).toBe('floor');
+      }
+      const flat = on('quiet', arm);
+      expect(flat.length, `quiet ${arm}`).toBe(1);
+      expect(flat[0].kind, `quiet ${arm}`).toBe('zero');
+    }
+  });
+
+  it('no other scenario carries a height-blend check, and a check with no `arms` field runs on every arm (every pre-existing check)', () => {
+    for (const id of Object.keys(BASELINES)) {
+      if (rock.includes(id) || id === 'quiet') continue;
+      expect((BASELINES[id].layerChecks ?? []).filter((c) => c.layer === 'height-blend'), id).toEqual([]);
+    }
+    const bloom = (BASELINES.quiet.layerChecks ?? []).find((c) => c.layer === 'bloom');
+    expect(bloom?.arms).toBeUndefined();
+    for (const arm of ['legacy', 'webgl2', 'webgpu'] as const) expect(checksForArm(BASELINES.quiet, arm).some((c) => c.layer === 'bloom'), arm).toBe(true);
+  });
+
+  it('checksForArm drops a check whose `arms` does not name the arm, and keeps the rest in order', () => {
+    const mk = (layer: string, arms?: readonly GpuArm[]) => ({ layer, minMeanAbsChannelDelta: 1, minDiffPixels: 1, rationale: 't', ...(arms === undefined ? {} : { arms }) });
+    const spec = { ...BASELINES.quiet, layerChecks: [mk('a'), mk('b', ['legacy']), mk('c', ['webgl2', 'webgpu']), mk('d', ['webgpu'])] };
+    expect(checksForArm(spec, 'legacy').map((c) => c.layer)).toEqual(['a', 'b']);
+    expect(checksForArm(spec, 'webgl2').map((c) => c.layer)).toEqual(['a', 'c']);
+    expect(checksForArm(spec, 'webgpu').map((c) => c.layer)).toEqual(['a', 'c', 'd']);
+  });
+
+  it('the legacy ZERO check fails on a single moved pixel and passes on none (G7, legacy arm)', () => {
+    const check = on('relief', 'legacy')[0];
+    expect(evaluateLayerCheck(summary({}), check).ok).toBe(true);
+    expect(evaluateLayerCheck(summary({ changedPixels: 1 }), check).ok).toBe(false);
+    expect(evaluateLayerCheck(summary({ meanAbsChannelDelta: 0.0001 }), check).ok).toBe(false);
+  });
+
+  it('the node FLOOR check fails a layer that moves nothing, today and after any floor is set (G7, node floor: tones equal to the base)', () => {
+    for (const id of rock) {
+      const check = on(id, 'webgpu')[0];
+      expect(evaluateLayerCheck(summary({}), check).ok, id).toBe(false);
+      // While the floors are pending (infinite) it fails whatever it read: never a check that passes on nothing.
+      expect(evaluateLayerCheck(summary({ diffPixels: 1e9, meanAbsChannelDelta: 255 }), check).ok, id).toBe(false);
+    }
+  });
+
+  it('the node ZERO check on quiet fails a layer that moves a pixel (G7, node zero: the texture edge without its eRaw factor)', () => {
+    const check = on('quiet', 'webgl2')[0];
+    expect(evaluateLayerCheck(summary({}), check).ok).toBe(true);
+    expect(evaluateLayerCheck(summary({ changedPixels: 3 }), check).ok).toBe(false);
+  });
+});
+
