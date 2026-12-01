@@ -64,7 +64,8 @@
     "radius_tiles": 8,
     "treat_s": 6,
     "drag_speed_mult": 0.5,
-    "carry_speed_mult": 0.75
+    "carry_speed_mult": 0.75,
+    "tend_radius_tiles": 8
   },
   "aura": {
     "area": [
