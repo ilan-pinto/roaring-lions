@@ -737,7 +737,7 @@ export const RAGDOLL_SCENARIO: Scenario = {
  *  `aftermath` / `relief`, every one of those pixels in the MINIMAP, not the world.
  *
  *  `aftermath`'s own map, camera, zoom and tick (no unit or live effect in frame, 0 px over 22 fresh-process captures), and
- *  NOT `&decals`, so `aftermath` does not move. At the capture tick, twelve `rocket` landings go down on a 4 x 3 lattice
+ *  NOT `&decals`, so `aftermath` does not move. At the capture tick, six `grenade` landings go down on a 3 x 2 lattice
  *  round the camera through `spawnShellLandingAt` (the body every landing runs), then 45 frames at a FIXED 16 ms age them
  *  720 ms of FX time, past the fireball, the blast light, the shake and the hit-stop, with the smoke billows still standing
  *  on the ground. The flipbook draws from a SEEDED stream, and no frame-clock time from the real loop is spent on it
@@ -752,7 +752,7 @@ export const RAGDOLL_SCENARIO: Scenario = {
 export const SOFT_SMOKE_SCENARIO: Scenario = {
   id: 'soft-smoke',
   description:
-    "aftermath's own map, camera, zoom and tick (qarn_hadid @ (34.5,32), zoom 2.2, tick 300), plus six rocket landings " +
+    "aftermath's own map, camera, zoom and tick (qarn_hadid @ (34.5,32), zoom 2.2, tick 300), plus six grenade landings " +
     'aged 720 ms at a fixed 16 ms frame: smoke billows standing on the ground, the soft-particle fade\'s witness (GH-1400).',
   sandboxMap: 'qarn_hadid',
   cameraTile: [34.5, 32],
@@ -764,7 +764,12 @@ export const SOFT_SMOKE_SCENARIO: Scenario = {
     commands: [
       '{ const r = window.__lions.renderer; ' +
         // GH-1873: six landings, not PR 1566's twelve. Twelve smoke fields cost CI's SwiftShader about 150 s of GPU time a capture.
-        "for (let i = 0; i < 6; i++) r.spawnShellLandingAt('rocket', 32 + (i % 3) * 2.5, 30.75 + Math.floor(i / 3) * 2.5); " +
+        // GH-1918 follow-up: `grenade` landings, not `rocket`. A rocket lands as `heavy_artillery`, which now throws ejecta jets
+        // and thins its round smoke (`jetsBody`), so at 720 ms the frame is jets in the air and the soft fade had almost nothing
+        // on the ground to fade (soft-depth 2,065 px / 0.0615 on Metal against 7,849 / 0.1955 with that class's jets removed).
+        // A grenade's class throws no jets, so its landing still stands the shell recipe's smoke fields on the ground (7,951 /
+        // 0.1915): the same witness, at the same cost. `soft-smoke.test.ts` refuses a class with jets here.
+        "for (let i = 0; i < 6; i++) r.spawnShellLandingAt('grenade', 32 + (i % 3) * 2.5, 30.75 + Math.floor(i / 3) * 2.5); " +
         'for (let i = 0; i < 45; i++) r.frame(1, 16); ' +
         // GH-1873: wait for the GPU HERE, with a 1x1 readback. `frame()` only queues the work; until PR 1746's HUD settle happened to
         // read pixels back, nothing waited for it, and `page.screenshot` was the first call to need a finished frame: it hit its 30 s

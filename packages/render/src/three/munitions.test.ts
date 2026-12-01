@@ -147,40 +147,40 @@ describe("the Te'o 155 anchor, the design's 155 table (literals)", () => {
     expect(spec.outerColor).toBe('dust.2');
   });
 
-  it('the recipe: one fireball of r 1.2 t at 200 ms, 5 lobes, 36 dirt, a 14-billow column, a 20-billow skirt: 76', () => {
+  it('the recipe: one fireball of r 1.2 t at 200 ms, 5 lobes, a 7-billow column, a 20-billow skirt: 33 (GH-1918: was 76)', () => {
     const recipe = classBlastRecipe(row, m.splash);
+    // GH-1918: the class throws ejecta jets, so its 36 dirt billows go (the jets are its clods) and its 14-billow column keeps half.
     expect(recipe.map((l) => [l.type, l.count])).toEqual([
       ['fire', 1],
       ['fire', 5],
-      ['dirt', 36],
-      ['smoke', 14],
+      ['smoke', 7],
       ['smoke', 20],
     ]);
-    expect(recipeCount(recipe)).toBe(76);
-    expect(flipbookFireRadius(recipe[0].scale.base, 200, FIREBALL_DURATION_MS)).toBeCloseTo(1.2, 6);
+    expect(recipeCount(recipe)).toBe(33);
+    // GH-1918: the fireball lives 0.6x (420 ms, not FIREBALL_DURATION_MS 700) and is rescaled to keep this anchor.
+    expect(recipe[0].duration_ms).toEqual([0.6 * FIREBALL_DURATION_MS, 0.6 * FIREBALL_DURATION_MS]);
+    expect(flipbookFireRadius(recipe[0].scale.base, 200, recipe[0].duration_ms[0])).toBeCloseTo(1.2, 6);
     // The lobes come to rest 2.0 t out (the fire billow's drag is 4/s).
     expect(recipe[1].velocity.radial[0] / 4).toBeCloseTo(2.0, 9);
   });
 
-  it('throws its dirt 2.4 t out with a 3.0 t apex', () => {
-    const dirt = classBlastRecipe(row, m.splash)[2];
-    const up = dirt.velocity.up[1];
-    expect((up * up) / (2 * 9.8)).toBeCloseTo(3.0, 6);
-    expect(dirt.velocity.radial[1] * ((2 * up) / 9.8)).toBeCloseTo(2.4, 6);
+  it('throws no round dirt clump: its clods are its ejecta jets, 3.8 t high (GH-1918)', () => {
+    expect(classBlastRecipe(row, m.splash).some((l) => l.type === 'dirt')).toBe(false);
+    expect(row.jets?.apex_tiles).toBe(3.8);
   });
 
-  it('keeps its dust under the design ceilings: column 0.45, skirt 0.35', () => {
+  it('keeps its dust under the design ceilings: column 0.27 (0.45 x 0.6, GH-1918), skirt 0.35', () => {
     const recipe = classBlastRecipe(row, m.splash);
-    expect((recipe[3].alpha ?? 1) * FLIPBOOK_SMOKE_ALPHA).toBeCloseTo(0.45, 9);
-    expect((recipe[4].alpha ?? 1) * FLIPBOOK_SMOKE_ALPHA).toBeCloseTo(0.35, 9);
+    expect((recipe[2].alpha ?? 1) * FLIPBOOK_SMOKE_ALPHA).toBeCloseTo(0.27, 9);
+    expect((recipe[3].alpha ?? 1) * FLIPBOOK_SMOKE_ALPHA).toBeCloseTo(0.35, 9);
   });
 
   it('stands its column 4.0 t high at 3 s, and keeps its skirt inside the outer wave', () => {
     const recipe = classBlastRecipe(row, m.splash);
-    const up = recipe[3].velocity.up[1];
+    const up = recipe[2].velocity.up[1];
     // flipbook-fx.ts's smoke: vel * (1 - exp(-1.2 age)) / 1.2 + 0.22 age.
     expect((up * (1 - Math.exp(-3.6))) / 1.2 + 0.22 * 3).toBeCloseTo(4.0, 6);
-    const skirt = recipe[4];
+    const skirt = recipe[3];
     const far = skirt.velocity.radial[1] / 1.2;
     const biggest = flipbookSmokeRadius(skirt.scale.base + (skirt.scale.rand ?? 0), 0.5);
     expect(far + biggest).toBeLessThanOrEqual(3.84 + 1e-9);
@@ -199,8 +199,8 @@ describe('the Grad shares the heavy class (the lead, 9 Nov), at its own splash',
     expect(munitionLightSpec(row, 3)?.radius_tiles).toBeCloseTo(7.5, 9);
     expect(ringSpecFor(m)!.outerK * 3).toBeCloseTo(4.8, 9);
   });
-  it('spends no more than the cap of 76 billows: the dirt gives way', () => {
-    expect(recipeCount(classBlastRecipe(row, 3))).toBe(76);
+  it('spends no more than the cap of 76 billows (GH-1918: 33, its jets taking the dirt\'s place)', () => {
+    expect(recipeCount(classBlastRecipe(row, 3))).toBe(33);
   });
 });
 
