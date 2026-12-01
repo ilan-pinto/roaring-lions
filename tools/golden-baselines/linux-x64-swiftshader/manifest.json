@@ -152,6 +152,20 @@
       },
       "region": null,
       "sha256": "3560d4d1e419ea03db6f29af71bde02add9ffe86fa52d0108259ba3dfbfd7789"
+    },
+    "soft-smoke": {
+      "tick": 300,
+      "camera": {
+        "x": 34.5,
+        "y": 32,
+        "zoom": 2.2
+      },
+      "rect": {
+        "w": 1400,
+        "h": 900
+      },
+      "region": null,
+      "sha256": "60e2a8d549775e8c95ad2aaeb1aa657d7b8f92c9af2b3ead7be6f34d37a04520"
     }
   }
 }
