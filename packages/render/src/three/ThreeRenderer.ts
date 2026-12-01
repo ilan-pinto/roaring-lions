@@ -217,7 +217,7 @@ import { DebrisPool } from './units/debris-pool';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
-import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, addHole, type Hole } from './units/building-holes';
+import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, addHole, holeExtent, holeSpecOf, type Hole, type HoleSpec } from './units/building-holes';
 import { BuildingHoleMaterials, type HoleColors } from './units/holed-material';
 import {
   BUILDING_HIT_DUST_EMITTER_ID,
@@ -13951,27 +13951,28 @@ export class ThreeRenderer implements Renderer {
     else this.cutWallHole(s, m, wall.x, wall.y, wall.z, wall.nx, wall.nz, tick);
   }
 
-  /** GH-1197 P4: a WALL hole of the munition's class radius at (x, y, z) on the face whose outward normal is (nx, nz),
-   *  moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
+  /** GH-1197 P4, GH-1947: a WALL breach of the munition's class (its row's shape and half-extents) at (x, y, z) on the face whose
+   *  outward normal is (nx, nz), moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
   private cutWallHole(s: number, m: Munition, x: number, y: number, z: number, nx: number, nz: number, tick: number): void {
     const root = this.holeRoot(s);
-    const radius = munitionRow(m.cls).hole?.radius_tiles;
-    if (root === null || radius === undefined) return;
+    const row = munitionRow(m.cls).hole;
+    if (root === null || row === undefined) return;
     const origin = new THREE.Vector3(x + nx * 2, y, z + nz * 2);
     const hit = this.surfaceAlong(root, origin, new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
     const c: [number, number, number] = hit ? [hit.x, hit.y, hit.z] : [x, y, z];
     const len = Math.hypot(nx, nz) || 1;
-    this.cutBuildingHole(s, root, c, [nx / len, 0, nz / len], radius, tick);
+    this.cutBuildingHole(s, root, c, [nx / len, 0, nz / len], holeSpecOf(row), tick);
   }
 
-  /** GH-1197 P4: a ROOF hole of the munition's class radius at a hashed point of the roof, inset so the cut stays off
+  /** GH-1197 P4, GH-1947: a ROOF breach of the munition's class at a hashed point of the roof, inset so the opening stays off
    *  the walls (or, with `at`, the roof point nearest it), on the roof surface the mesh draws there. */
   private cutRoofHole(s: number, m: Munition, tick: number, at?: { x: number; y: number }): void {
     const root = this.holeRoot(s);
-    const radius = munitionRow(m.cls).hole?.radius_tiles;
-    if (root === null || radius === undefined) return;
+    const row = munitionRow(m.cls).hole;
+    if (root === null || row === undefined) return;
+    const spec = holeSpecOf(row);
     const st = this.sim.structures;
-    const inset = radius + 0.15;
+    const inset = holeExtent(spec) + 0.15;
     const lane = (lo: number, hi: number, u: number): number => (hi - lo > 2 * inset ? lo + inset + (hi - lo - 2 * inset) * u : (lo + hi) / 2);
     const clampIn = (lo: number, hi: number, v: number): number => (hi - lo > 2 * inset ? Math.min(Math.max(v, lo + inset), hi - inset) : (lo + hi) / 2);
     const x0 = st.minX[s];
@@ -13982,7 +13983,7 @@ export class ThreeRenderer implements Renderer {
     const z = at ? clampIn(z0, z1, at.y) : lane(z0, z1, tileHash(s * 2 + 1, tick));
     const top = new THREE.Box3().setFromObject(root).max.y;
     const hit = this.surfaceAlong(root, new THREE.Vector3(x, top + 2, z), new THREE.Vector3(0, -1, 0), top + 4);
-    this.cutBuildingHole(s, root, [x, hit ? hit.y : top, z], [0, 1, 0], radius, tick);
+    this.cutBuildingHole(s, root, [x, hit ? hit.y : top, z], [0, 1, 0], spec, tick);
   }
 
   /** GH-1197 P4 (ruling Q1 d): a strike or a barrage round holes every building inside its splash -- its class is a roof
@@ -14000,21 +14001,21 @@ export class ThreeRenderer implements Renderer {
     }
   }
 
-  /** GH-1197 P4 (ruling Q1 c): a demolition charge against a wall cuts a door-height hole of its class radius there. */
+  /** GH-1197 P4 (ruling Q1 c), GH-1947: a demolition charge against a wall cuts a door-height cut of its class's half-height there. */
   private cutChargeHole(structure: number, thrower: number, px: number, py: number, tick: number): void {
     if (thrower < 0 || thrower >= this.sim.state.typeIdx.length) return;
     const m = typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition);
-    const radius = m === null ? undefined : munitionRow(m.cls).hole?.radius_tiles;
-    if (m === null || radius === undefined) return;
+    const row = m === null ? undefined : munitionRow(m.cls).hole;
+    if (m === null || row === undefined) return;
     const st = this.sim.structures;
     const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[thrower], this.curY[thrower]);
-    // Door height: the hole's foot on the ground.
-    this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + radius, z: py, nx: face.nx, nz: face.ny });
+    // Door height: the opening's foot on the ground.
+    this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + row.half_height_tiles, z: py, nx: face.nx, nz: face.ny });
   }
 
   /** GH-1197 P4: adds a hole to building `s` (minting its holed materials on the first) and puts them on its meshes. */
   private cutBuildingHole(
-    s: number, root: THREE.Object3D, c: [number, number, number], axis: [number, number, number], radius: number, tick: number
+    s: number, root: THREE.Object3D, c: [number, number, number], axis: [number, number, number], spec: HoleSpec, tick: number
   ): void {
     let entry = this.buildingHoles.get(s);
     if (entry === undefined) {
@@ -14022,8 +14023,10 @@ export class ThreeRenderer implements Renderer {
       entry = { holes: [], mats: new BuildingHoleMaterials(this.holeColorsFor(type.color)) };
       this.buildingHoles.set(s, entry);
     }
-    const seed = Math.floor(tileHash(s, tick + entry.holes.length * 7919) * HOLE_SEED_LIMIT);
-    entry.holes = addHole(entry.holes, { c, axis, radius, seed });
+    // Seeded from the hit's own data (the building, the tick, the count so far and where it landed), so no two breaches match.
+    const at = Math.round(c[0] * 37 + c[1] * 101 + c[2] * 53);
+    const seed = Math.floor(tileHash(s, tick + entry.holes.length * 7919 + at) * HOLE_SEED_LIMIT);
+    entry.holes = addHole(entry.holes, { c, axis, seed, spec });
     entry.mats.setHoles(entry.holes);
     this.applyBuildingHoles(s, root);
   }

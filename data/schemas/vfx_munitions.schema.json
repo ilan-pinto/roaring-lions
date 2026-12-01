@@ -10,7 +10,7 @@
     "description": { "type": "string" },
     "classes": {
       "type": "object",
-      "propertyNames": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun"] },
+      "propertyNames": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun", "missile_he", "vest"] },
       "additionalProperties": { "$ref": "#/$defs/class" }
     },
     "weapons": {
@@ -33,7 +33,7 @@
     }
   },
   "$defs": {
-    "class_id": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun"] },
+    "class_id": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun", "missile_he", "vest"] },
     "palette_ref": {
       "type": "string",
       "description": "Palette key, e.g. 'vfx.white_hot' or 'dust.2'. Raw hex is rejected.",
@@ -85,12 +85,29 @@
         },
         "hole": {
           "type": "object",
-          "description": "GH-1197 P4: the real hole a round of this class cuts in a building it was fired at (design section 3a): its radius on the wall or roof, tiles, and whether it punches a wall (direct fire, a charge) or a roof (indirect fire, a strike). A class with none cuts no hole.",
-          "required": ["radius_tiles", "axis"],
+          "description": "GH-1197 P4, GH-1947: what a round of this class leaves in a building it was fired at (design section 3a; explosion-physics section 7.6): an opening of a SHAPE and a half-width and half-height in the hole's own plane (x along the wall or roof, y up the wall), the broken ring round it, its cracks and its soot halo; on a wall (direct fire, a charge) or a roof (indirect fire, a strike). `pitted` cuts nothing through: a field of pits and its soot. A class with no hole leaves nothing.",
+          "required": ["axis", "shape", "half_width_tiles", "half_height_tiles", "soot_tiles", "cracks"],
           "additionalProperties": false,
           "properties": {
-            "radius_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-            "axis": { "enum": ["wall", "roof"] }
+            "axis": { "enum": ["wall", "roof"] },
+            "shape": {
+              "enum": ["pitted", "ragged", "coursed", "cut", "bay"],
+              "description": "pitted: no discard, 6-10 pits. ragged: a noisy ellipse. coursed: the edge quantised to brick courses (a tank round). cut: an axis-aligned rectangle (a placed charge). bay: a rectangle-ish bite, long axis along x (an air strike)."
+            },
+            "half_width_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The opening's half-extent along x. Growth scales both half-extents by one factor, capped at 1.6x." },
+            "half_height_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The opening's half-extent along y." },
+            "spall_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "A darker, broken ring from the opening's edge out to this radius. No discard." },
+            "soot_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.5, "description": "The radius of the soot halo (radial, centred on the hole, darker at the core; never biased up: the upward V is a fire pattern, not an explosion's)." },
+            "cracks": {
+              "type": "object",
+              "required": ["count", "reach"],
+              "additionalProperties": false,
+              "properties": {
+                "count": { "type": "integer", "minimum": 0, "maximum": 6 },
+                "reach": { "type": "number", "minimum": 0, "maximum": 3, "description": "Crack length, in multiples of the opening's larger half-extent." }
+              }
+            },
+            "rebar": { "type": "boolean", "description": "Two crossing dark lines through the centre, along x and y, out to spall_tiles (a reinforced slab)." }
           }
         },
         "lobes": {

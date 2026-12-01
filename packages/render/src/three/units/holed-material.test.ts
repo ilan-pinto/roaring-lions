@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { HOLE_CAP } from './building-holes';
+import { HOLE_CAP, HOLE_SHAPE_ID, addHole, holeSpecOf } from './building-holes';
+import { MUNITIONS } from '../munitions';
 import { BuildingHoleMaterials, HOLES_PARS_GLSL, HOLES_PROGRAM_KEY, holesShaderHook } from './holed-material';
 
 const colors = {
@@ -42,20 +43,29 @@ describe('BuildingHoleMaterials', () => {
 
   it('writes the holes into ONE uniform set the colour clones and the depth material share', () => {
     const mats = new BuildingHoleMaterials(colors);
-    mats.setHoles([{ c: [1, 2, 3], radius: 0.3, axis: [0, 0, 1], seed: 9, classRadius: 0.3 }]);
+    // The tank round's row (GH-1947): coursed, half-width 0.13 (C.w), half-height 0.21 (S.x), soot 0.62 (S.z), six cracks at 1.5 (K).
+    const row = MUNITIONS.classes.tank_gun!.hole!;
+    mats.setHoles(addHole([], { c: [1, 2, 3], axis: [0, 0, 1], seed: 9, spec: holeSpecOf(row) }));
     expect(mats.uniforms.uRlHoleN.value).toBe(1);
-    expect(mats.uniforms.uRlHoleC.value[0].toArray()).toEqual([1, 2, 3, 0.3]);
+    expect(mats.uniforms.uRlHoleC.value[0].toArray()).toEqual([1, 2, 3, 0.13]);
     expect(mats.uniforms.uRlHoleA.value[0].toArray()).toEqual([0, 0, 1, 9]);
+    expect(mats.uniforms.uRlHoleS.value[0].toArray()).toEqual([0.21, HOLE_SHAPE_ID.coursed, 0.62, 0]);
+    expect(mats.uniforms.uRlHoleK.value[0].toArray()).toEqual([6, 1.5, 0, 0]);
     expect(mats.uniforms.uRlHoleC.value).toHaveLength(HOLE_CAP);
+    expect(mats.uniforms.uRlHoleS.value).toHaveLength(HOLE_CAP);
+    expect(mats.uniforms.uRlHoleK.value).toHaveLength(HOLE_CAP);
     // The hook hands the SAME objects to a compiled program.
     const base = new THREE.MeshStandardMaterial();
     const holed = mats.materialFor(base);
     const shader = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
     holed.onBeforeCompile(shader as never, {} as never);
     expect(shader.uniforms.uRlHoleC).toBe(mats.uniforms.uRlHoleC);
+    expect(shader.uniforms.uRlHoleS).toBe(mats.uniforms.uRlHoleS);
+    expect(shader.uniforms.uRlHoleK).toBe(mats.uniforms.uRlHoleK);
     const depth = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: THREE.ShaderLib.depth.fragmentShader };
     mats.depth.onBeforeCompile(depth as never, {} as never);
     expect(depth.uniforms.uRlHoleC).toBe(mats.uniforms.uRlHoleC);
+    expect(depth.uniforms.uRlHoleK).toBe(mats.uniforms.uRlHoleK);
     expect(depth.fragmentShader).toContain('rlHoleApply();');
     expect(depth.fragmentShader).not.toContain('uRlInterior;\n  else');
     mats.dispose();
@@ -86,15 +96,16 @@ describe('the hook', () => {
   it('throws when three no longer holds a splice point, rather than compiling a building with no holes', () => {
     expect(() => holesShaderHook('void main() {}', THREE.ShaderLib.standard.fragmentShader, true)).toThrow(/project_vertex/);
   });
-  // PR 1221 review: the GLSL edge is the copy that DRAWS, so its lattice is pinned as text, line for line. The TS
-  // mirror's seam test (building-holes.test.ts) cannot see a change here; this can.
-  it('the GLSL edge noise is the periodic lattice the TypeScript mirror tests: pinned line for line', () => {
-    const start = HOLES_PARS_GLSL.indexOf('float rlHoleEdge(float theta, int seed) {');
+  // PR 1221 review: the GLSL noise is the copy that DRAWS, so its lattice is pinned as text, line for line. The TS mirror's seam
+  // test (building-holes.test.ts) cannot see a change here; this can. GH-1947: it takes a salt now (the edge, the soot streaks and the
+  // spall edge are three noises).
+  it('the GLSL noise is the periodic lattice the TypeScript mirror tests: pinned line for line', () => {
+    const start = HOLES_PARS_GLSL.indexOf('float rlHoleNoise(float theta, int seed, int salt) {');
     const end = HOLES_PARS_GLSL.indexOf('void rlHoleApply() {');
     expect(start).toBeGreaterThan(0);
     const body = HOLES_PARS_GLSL.slice(start, end).trim().split('\n').map((l) => l.trim());
     expect(body).toEqual([
-      'float rlHoleEdge(float theta, int seed) {',
+      'float rlHoleNoise(float theta, int seed, int salt) {',
       'float turn = fract(theta / 6.283185307179586);',
       'float sum = 0.0;',
       'float norm = 0.0;',
@@ -106,8 +117,8 @@ describe('the hook', () => {
       'int i1 = (i0 + 1) % cells;',
       'float fr = u - floor(u);',
       'float s = fr * fr * (3.0 - 2.0 * fr);',
-      'float a = rlHoleHash(i0, seed * 128 + o);',
-      'float b = rlHoleHash(i1, seed * 128 + o);',
+      'float a = rlHoleHash(i0, seed * 128 + salt + o);',
+      'float b = rlHoleHash(i1, seed * 128 + salt + o);',
       'sum += amp * mix(a, b, s);',
       'norm += amp;',
       'amp *= 0.5;',
@@ -117,12 +128,43 @@ describe('the hook', () => {
     ]);
   });
 
-  it('spells the module constants: the cap, the depth, the +-15% edge, 4 octaves, the lip and the halo', () => {
+  it('spells the module constants: the cap, the depth, the early-out, the ragged and bay edges, the lip', () => {
     expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleC[${HOLE_CAP}];`);
+    expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleS[${HOLE_CAP}];`);
+    expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleK[${HOLE_CAP}];`);
     expect(HOLES_PARS_GLSL).toContain('if (abs(ax) >= 0.6) continue;');
-    expect(HOLES_PARS_GLSL).toContain('r * (0.85 + 0.3 * rlHoleEdge(th, seed))');
+    expect(HOLES_PARS_GLSL).toContain('if (rhoT >= max(max(soot * 1.1, spall), ext * (1.6 + crackReach))) continue;');
+    expect(HOLES_PARS_GLSL).toContain('float n = 0.85 + 0.3 * edge;');
+    expect(HOLES_PARS_GLSL).toContain('float n = 0.93 + 0.14 * edge;');
+    expect(HOLES_PARS_GLSL).toContain('float r4 = sqrt(sqrt(u2 * u2 + v2 * v2));');
     expect(HOLES_PARS_GLSL).toContain('for (int o = 0; o < 4; o++)');
-    expect(HOLES_PARS_GLSL).toContain('if (o < 0.03) rlHoleTint = vec4(uRlLip, 1.0);');
-    expect(HOLES_PARS_GLSL).toContain('0.7 * (1.0 - ho / 0.15)');
+    expect(HOLES_PARS_GLSL).toContain('if (od < 0.03) rlHoleTint = vec4(uRlLip, 1.0);');
+  });
+
+  it('the coursed edge is quantised in the GLSL: rows of 0.08 t, snapped to 0.065 t, never under one step, jittered per row', () => {
+    expect(HOLES_PARS_GLSL).toContain('float j = floor(y / 0.08);');
+    expect(HOLES_PARS_GLSL).toContain('float wq = max(0.065 * floor(ell / 0.065 + 0.5 + jit), 0.065);');
+    expect(HOLES_PARS_GLSL).toContain('float jit = (rlHoleHash(jc, seed * 128 + 96) - 0.5) * 1.5;');
+    expect(HOLES_PARS_GLSL).toContain('gone = inRange && abs(x) < wq;');
+  });
+
+  it('the cut edge is straight in the GLSL: one jitter a side (hashed on the side, never on the other axis), square corners', () => {
+    expect(HOLES_PARS_GLSL).toContain('float hx = hw + 0.01 * rlHoleHash(x < 0.0 ? 0 : 1, seed * 128 + 100);');
+    expect(HOLES_PARS_GLSL).toContain('gone = dx < 0.0 && dy < 0.0;');
+  });
+
+  it('the pitted shape discards nothing in the GLSL: no `gone` assignment for shape 0, and 6 + floor(5 h) pits', () => {
+    expect(HOLES_PARS_GLSL).toContain('if (shape == 0) {');
+    expect(HOLES_PARS_GLSL).toContain('int pitN = 6 + int(floor(rlHoleHash(0, seed * 128 + 102) * 5.0));');
+    expect(HOLES_PARS_GLSL).toContain('bool gone = false;');
+    // The four shapes with an opening are the only ones that set `gone`.
+    const sets = HOLES_PARS_GLSL.split('\n').filter((l) => /\bgone = /.test(l) && !l.includes('bool gone'));
+    expect(sets).toHaveLength(4);
+  });
+
+  it('the soot is radial in the GLSL: a function of the radius and the angle noise, no y term, alpha 0.8, core toward shadow.1', () => {
+    expect(HOLES_PARS_GLSL).toContain('float fall = 1.0 - min(rhoT / max(soot, 0.000001), 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('float sootA = 0.8 * fall * (0.75 + 0.25 * rlHoleNoise(th, seed, 8));');
+    expect(HOLES_PARS_GLSL).toContain('rlHoleTint = vec4(mix(uRlHalo, uRlCrack, fall * fall), sootA);');
   });
 });

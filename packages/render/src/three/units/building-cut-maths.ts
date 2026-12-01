@@ -19,25 +19,9 @@
  * Import-free but for the constants and the `Ops` types. Presentation only: nothing here is read by the sim.
  */
 import type { IntOps, Ops } from '../fog-ops';
-import { tileHashOps } from '../../tile-hash';
 import { CUT_FLOATS_PER_VOLUME, CUT_VOLUME_CAP, cutawayOps } from './building-cutaway';
-import {
-  HOLE_CAP,
-  HOLE_CRACK_ALPHA,
-  HOLE_CRACK_LEN,
-  HOLE_CRACK_ROOT_RAD,
-  HOLE_CRACKS,
-  HOLE_DEPTH_TILES,
-  HOLE_EDGE_AMP,
-  HOLE_EDGE_BASE,
-  HOLE_EDGE_CELLS,
-  HOLE_EDGE_OCTAVES,
-  HOLE_HALO_ALPHA,
-  HOLE_HALO_TILES,
-  HOLE_LIP_TILES,
-  HOLE_SALT_CRACK_ANGLE,
-  HOLE_SALT_CRACK_LEN,
-} from './building-holes';
+import { HOLE_CAP, HOLE_CRACK_ALPHA, HOLE_DEPTH_TILES, HOLE_SPALL_ALPHA, HOLE_SPALL_TOWARD_CRACK } from './building-holes';
+import { holeLayersOps, holeReachOps } from './building-holes-shapes';
 
 type V3<T> = readonly [T, T, T];
 type V4<T> = readonly [T, T, T, T];
@@ -51,11 +35,14 @@ export interface CutInput<T> {
   readonly interior: V3<T>;
 }
 
-/** The holes' inputs: `HOLE_CAP` (centre + radius) and (axis + seed) pairs (`uRlHoleC`, `uRlHoleA`), the live count `uRlHoleN`,
- *  and the edge and interior colours. */
+/** The holes' inputs: `HOLE_CAP` of (centre + half-width) `uRlHoleC`, (axis + seed) `uRlHoleA`, (half-height, shape id, soot, spall)
+ *  `uRlHoleS` and (crack count, crack reach, rebar, 0) `uRlHoleK`, the live count `uRlHoleN`, and the edge and interior colours
+ *  (`halo` is the soot's rim colour, `gunmetal.3`; its core is `crack`, `shadow.1`). */
 export interface HolesInput<T> {
   readonly c: readonly V4<T>[];
   readonly a: readonly V4<T>[];
+  readonly s: readonly V4<T>[];
+  readonly k: readonly V4<T>[];
   readonly n: T;
   readonly lip: V3<T>;
   readonly halo: V3<T>;
@@ -83,8 +70,6 @@ export interface BuildingFragment<T> {
   readonly rgb: V3<T>;
 }
 
-const TAU = 6.283185307179586;
-const PI = 3.141592653589793;
 
 /**
  * The one control-flow construct the maths needs: run `body` over `state` where `cond` is 1, else keep `state`. `state` is a
@@ -129,43 +114,16 @@ export function cutVolumesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<
   return { cut: state[0] as T, section: state[1] as T };
 }
 
-/** `rlHoleHash(xi, yi)`: `tileHash`'s integer body, the top 24 bits as a float in [0, 1). `xi`, `yi` integer-valued floats. */
-function holeHashOps<T>(io: IntOps<T>, xi: T, yi: T): T {
-  return io.toFloat01(tileHashOps(io, xi, yi));
-}
-
-/** `rlHoleEdge(theta, seed)`: the periodic value-noise fbm in [0, 1]. `seed` an integer-valued float. */
-export function holeEdgeOps<T>(o: Ops<T>, io: IntOps<T>, theta: T, seed: T): T {
-  const turn = o.fract(o.div(theta, o.lit(TAU)));
-  let sum = o.lit(0);
-  let norm = 0;
-  let amp = 1;
-  for (let k = 0; k < HOLE_EDGE_OCTAVES; k++) {
-    const cells = HOLE_EDGE_CELLS << k;
-    const u = o.mul(turn, o.lit(cells));
-    const fl = o.floor(u);
-    // `int(floor(u)) % cells`: turn < 1, so floor(u) < cells already; `(i0 + 1) % cells` wraps the last cell to 0.
-    const i0 = fl;
-    const next = o.add(i0, o.lit(1));
-    const i1 = o.selectLt(next, o.lit(cells), next, o.lit(0));
-    const fr = o.sub(u, fl);
-    const s = o.mul(o.mul(fr, fr), o.sub(o.lit(3), o.mul(o.lit(2), fr)));
-    const row = o.add(o.mul(seed, o.lit(128)), o.lit(k));
-    const a = holeHashOps(io, i0, row);
-    const b = holeHashOps(io, i1, row);
-    sum = o.add(sum, o.mul(o.lit(amp), o.mix(a, b, s)));
-    norm += amp;
-    amp *= 0.5;
-  }
-  return o.div(sum, o.lit(norm));
-}
-
 /**
- * Every live hole (`rlHoleApply`): `cut` 1 where any hole with index under `n` holds the fragment inside its cylinder, and the
- * running edge tint `(rgb, a)` over the holes in order, as the GLSL's `rlHoleTint`.
+ * Every live hole (`rlHoleApply`): `cut` 1 where any hole with index under `n` holds the fragment inside its opening, and the
+ * running tint `(rgb, a)` over the holes in order, as the GLSL's `rlHoleTint`. Within a hole the layers write in the GLSL's
+ * order: crack, rebar and pit (alpha 0.9, where it beats the running alpha), the lip (alpha 1, always), the spall (0.85, where it
+ * beats), the soot (its own alpha, where it beats). A fragment past the hole's reach, or off its plane, is skipped.
  */
 export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, h: HolesInput<T>): { readonly cut: T; readonly tint: V4<T> } {
-  if (h.c.length !== HOLE_CAP || h.a.length !== HOLE_CAP) throw new Error(`holesOps: ${h.c.length} centres and ${h.a.length} axes, not ${HOLE_CAP}`);
+  if (h.c.length !== HOLE_CAP || h.a.length !== HOLE_CAP || h.s.length !== HOLE_CAP || h.k.length !== HOLE_CAP) {
+    throw new Error(`holesOps: ${h.c.length}/${h.a.length}/${h.s.length}/${h.k.length} hole rows, not ${HOLE_CAP}`);
+  }
   const zero = o.lit(0);
   const one = o.lit(1);
   // The running state: [cut, tint.r, tint.g, tint.b, tint.a].
@@ -173,18 +131,14 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, h
   for (let i = 0; i < HOLE_CAP; i++) {
     const cv = h.c[i];
     const av = h.a[i];
+    const sv = h.s[i];
+    const kv = h.k[i];
     const axis: V3<T> = [av[0], av[1], av[2]];
     const d: V3<T> = [o.sub(p[0], cv[0]), o.sub(p[1], cv[1]), o.sub(p[2], cv[2])];
     const ax = dot3(o, d, axis);
     // `if (i >= uRlHoleN) break;` and `if (abs(ax) >= HOLE_DEPTH_TILES) continue;`
     const live = o.mul(lt(o, o.lit(i), h.n), lt(o, o.abs(ax), o.lit(HOLE_DEPTH_TILES)));
-    state = flow.when(live, state, (st) => {
-      let tint: V4<T> = [st[1] as T, st[2] as T, st[3] as T, st[4] as T];
-      const set = (c: T, rgb: V3<T>, a: T): void => {
-        const next = pick3(o, c, rgb, [tint[0], tint[1], tint[2]]);
-        tint = [next[0], next[1], next[2], pick(o, c, a, tint[3])];
-      };
-      const seed = o.floor(o.add(av[3], o.lit(0.5)));
+    state = flow.when(live, state, (outer) => {
       const up = lt(o, o.lit(0.9), o.abs(axis[1]));
       const hlp: V3<T> = [pick(o, up, one, zero), pick(o, up, zero, one), zero];
       const tRaw = cross3(o, hlp, axis);
@@ -193,33 +147,34 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, h
       const b = cross3(o, axis, t);
       const x = dot3(o, d, t);
       const y = dot3(o, d, b);
-      const rho = o.length2(x, y);
-      const th = o.atan2(y, x);
-      const rr = o.mul(cv[3], o.add(o.lit(HOLE_EDGE_BASE), o.mul(o.lit(HOLE_EDGE_AMP), holeEdgeOps(o, io, th, seed))));
-      // `if (rho < rr) discard;`
-      const cut = o.max(st[0] as T, lt(o, rho, rr));
-      const out = o.sub(rho, rr);
-      const row = o.mul(seed, o.lit(128));
-      for (let k = 0; k < HOLE_CRACKS; k++) {
-        const ang = o.mul(holeHashOps(io, o.lit(k), o.add(row, o.lit(HOLE_SALT_CRACK_ANGLE))), o.lit(TAU));
-        const len = o.add(o.lit(HOLE_CRACK_LEN[0]), o.mul(o.lit(HOLE_CRACK_LEN[1] - HOLE_CRACK_LEN[0]), holeHashOps(io, o.lit(k), o.add(row, o.lit(HOLE_SALT_CRACK_LEN)))));
-        const s = o.div(out, len);
-        // GLSL `mod(abs(th - ang), TAU)`: x - TAU * floor(x / TAU); then folded to [0, PI].
-        const raw = o.abs(o.sub(th, ang));
-        const m = o.sub(raw, o.mul(o.lit(TAU), o.floor(o.div(raw, o.lit(TAU)))));
-        const dth = o.selectLt(o.lit(PI), m, o.sub(o.lit(TAU), m), m);
-        // `if (s > 1.0) continue;` then `if (dth < ROOT * (1 - s) && ALPHA > rlHoleTint.a)`.
-        const c = o.mul(o.sub(one, lt(o, one, s)), o.mul(lt(o, dth, o.mul(o.lit(HOLE_CRACK_ROOT_RAD), o.sub(one, s))), lt(o, tint[3], o.lit(HOLE_CRACK_ALPHA))));
-        set(c, h.crack, o.lit(HOLE_CRACK_ALPHA));
-      }
-      // `if (o < LIP) rlHoleTint = vec4(uRlLip, 1.0);`
-      set(lt(o, out, o.lit(HOLE_LIP_TILES)), h.lip, one);
-      // The halo: `ho in [0, HALO)`, alpha fading out, written only where it beats the running alpha.
-      const ho = o.sub(out, o.lit(HOLE_LIP_TILES));
-      const al = o.mul(o.lit(HOLE_HALO_ALPHA), o.sub(one, o.div(ho, o.lit(HOLE_HALO_TILES))));
-      const inHalo = o.mul(o.sub(one, lt(o, ho, zero)), lt(o, ho, o.lit(HOLE_HALO_TILES)));
-      set(o.mul(inHalo, lt(o, tint[3], al)), h.halo, al);
-      return [cut, tint[0], tint[1], tint[2], tint[3]];
+      const hw = cv[3];
+      const hh = sv[0];
+      const reach = holeReachOps(o, hw, hh, sv[2], sv[3], kv[1]);
+      // `if (length(vec2(x, y)) > reach) continue;`
+      const near = lt(o, o.length2(x, y), reach);
+      return flow.when(near, outer, (st) => {
+        let tint: V4<T> = [st[1] as T, st[2] as T, st[3] as T, st[4] as T];
+        const set = (c: T, rgb: V3<T>, a: T): void => {
+          const next = pick3(o, c, rgb, [tint[0], tint[1], tint[2]]);
+          tint = [next[0], next[1], next[2], pick(o, c, a, tint[3])];
+        };
+        const seed = o.floor(o.add(av[3], o.lit(0.5)));
+        const L = holeLayersOps(o, io, flow, { x, y, hw, hh, shape: sv[1], soot: sv[2], spall: sv[3], crackCount: kv[0], crackReach: kv[1], rebar: kv[2], seed });
+        // `if (rho < rr) discard;`
+        const cut = o.max(st[0] as T, L.cut);
+        // Cracks, the rebar cross and the pits: the crack colour at 0.9, where it beats the running alpha.
+        const mark = o.max(o.max(L.crack, L.rebar), L.pit);
+        set(o.mul(mark, lt(o, tint[3], o.lit(HOLE_CRACK_ALPHA))), h.crack, o.lit(HOLE_CRACK_ALPHA));
+        // The lip, always.
+        set(L.lip, h.lip, one);
+        // The spall ring: the lip's colour toward the crack's, 0.85, where it beats the running alpha.
+        const spallRgb: V3<T> = [o.mix(h.lip[0], h.crack[0], o.lit(HOLE_SPALL_TOWARD_CRACK)), o.mix(h.lip[1], h.crack[1], o.lit(HOLE_SPALL_TOWARD_CRACK)), o.mix(h.lip[2], h.crack[2], o.lit(HOLE_SPALL_TOWARD_CRACK))];
+        set(o.mul(L.spall, lt(o, tint[3], o.lit(HOLE_SPALL_ALPHA))), spallRgb, o.lit(HOLE_SPALL_ALPHA));
+        // The soot: `gunmetal.3` toward `shadow.1` at the core, where it beats the running alpha.
+        const sootRgb: V3<T> = [o.mix(h.halo[0], h.crack[0], L.core), o.mix(h.halo[1], h.crack[1], L.core), o.mix(h.halo[2], h.crack[2], L.core)];
+        set(lt(o, tint[3], L.soot), sootRgb, L.soot);
+        return [cut, tint[0], tint[1], tint[2], tint[3]];
+      });
     });
   }
   return { cut: state[0] as T, tint: [state[1] as T, state[2] as T, state[3] as T, state[4] as T] };

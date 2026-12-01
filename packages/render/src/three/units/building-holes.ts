@@ -1,24 +1,23 @@
 /**
- * GH-1197 P4: real holes in buildings -- the bookkeeping and the edge maths (design section 3a).
+ * GH-1197 P4, GH-1947: real breaches in buildings -- the bookkeeping and the constants (design section 3a; explosion-physics 7.6).
  *
- * A hole is a cylinder in WORLD space (a standing building is frozen in place, `freezeStatic`, so its world frame IS its
- * object frame scaled and moved once): a centre on the wall or roof, a radius, an axis (the facade's outward normal for
- * a wall hit, UP for a round that lands on the roof) and a depth along it. The building's own material clone discards
- * every fragment inside it (`holed-material.ts`); this module decides where the holes are and what their edge looks
- * like, and is the TypeScript mirror the GLSL is held to.
+ * A hole is a patch of WORLD space (a standing building is frozen in place, `freezeStatic`, so its world frame IS its
+ * object frame scaled and moved once): a centre on the wall or roof, a SHAPE, a half-width and half-height in its own plane
+ * (x along the wall or roof, y up the wall), an axis (the facade's outward normal for a wall hit, UP for a round that lands on
+ * the roof) and a depth along it. The building's own material clone discards every fragment inside the opening
+ * (`holed-material.ts`); `building-holes-shapes.ts` decides what each shape looks like, once, against `Ops<T>`.
  *
- * - **At most 6 holes a building** (`HOLE_CAP`). A hit within `HOLE_GROW_WITHIN` (1.2) of a hole's radius from its
- *   centre grows that hole by 25%, capped at 1.6x its class radius, instead of taking a slot; a seventh distinct hit
- *   grows the nearest hole. A battered building reads as more and bigger breaches, never a sieve.
- * - **The edge** is broken masonry, not a shape: the radius is `r x (0.85 + 0.30 x e(theta))` with `e` a hand-rolled
- *   value-noise fbm in [0, 1], 4 octaves, sampled ON THE CIRCLE so it wraps exactly at 2 pi, seeded by the hole. The
- *   lattice hash is `tileHash` (`../../tile-hash.ts`), the same integer hash the decal shader carries as `rlHash`.
- * - **Cracks:** six thin dark wedges a hole at hashed angles, 0.05-0.1 t out from the edge, +-2.6 degrees at the root
- *   tapering to a point.
+ * - **Shapes** (`HOLE_SHAPE_ID`): `pitted` (no discard: a field of 6-10 pits), `ragged` (a noisy ellipse), `coursed` (the edge
+ *   quantised to brick courses, a tank round), `cut` (an axis-aligned rectangle, a placed charge), `bay` (a rectangle-ish bite).
+ * - **At most 6 holes a building** (`HOLE_CAP`). A hit within `HOLE_GROW_WITHIN` (1.2) of a hole's larger half-extent from its
+ *   centre grows that hole by 25% (both half-extents, and its spall and soot, by one factor), capped at 1.6x its class
+ *   half-width, instead of taking a slot; a seventh distinct hit grows the nearest hole. A battered building reads as more
+ *   and bigger breaches, never a sieve.
+ * - **Soot, not char** (7.6): a radial halo centred on the hole, never shifted upward (the upward V is a fire pattern).
  *
  * Pure and three-free. Presentation only.
  */
-import { tileHash } from '../../tile-hash';
+import type { MunitionHoleRow } from '../munitions';
 
 export const HOLE_CAP = 6;
 export const HOLE_GROW_WITHIN = 1.2;
@@ -26,48 +25,136 @@ export const HOLE_GROW_FACTOR = 1.25;
 export const HOLE_MAX_GROWTH = 1.6;
 /** How far along its axis a hole cuts, either side of its centre: the near wall, never the far one. */
 export const HOLE_DEPTH_TILES = 0.6;
-/** The edge's swing: `0.85 + 0.30 e`, so +-15% of the radius. */
+
+export type HoleShape = 'pitted' | 'ragged' | 'coursed' | 'cut' | 'bay';
+/** The shape ids the shader reads (`uRlHoleS.y`). */
+export const HOLE_SHAPE_ID: Readonly<Record<HoleShape, number>> = { pitted: 0, ragged: 1, coursed: 2, cut: 3, bay: 4 };
+
+/** A `ragged` edge's swing: `0.85 + 0.30 e`, so +-15% of the half-extent. */
 export const HOLE_EDGE_BASE = 0.85;
 export const HOLE_EDGE_AMP = 0.3;
 export const HOLE_EDGE_OCTAVES = 4;
 /** Lattice cells around the circle at the first octave; each octave doubles them. */
 export const HOLE_EDGE_CELLS = 4;
+/** A `bay`'s edge is a superellipse with milder noise: `0.93 + 0.14 e`. */
+export const HOLE_BAY_BASE = 0.93;
+export const HOLE_BAY_AMP = 0.14;
+/** A `coursed` opening is rows this tall (about 0.24 m), each row's half-width snapped to this step: the half-offset of a masonry
+ *  unit about 0.13 t (0.4 m) long, so 0.065 t (0.2 m), and never under one step (a row is never closed inside the opening). */
+export const HOLE_COURSE_TILES = 0.08;
+export const HOLE_BRICK_STEP_TILES = 0.065;
+/** The per-row jitter, in steps: `(h - 0.5) x 1.5` before the snap, so a row lands a step either side of its ellipse. */
+export const HOLE_COURSE_JITTER = 1.5;
+/** A `cut` rectangle's sides each wander by up to this (straight, never ragged). */
+export const HOLE_CUT_JITTER_TILES = 0.01;
+/** The most cracks a hole carries (the shader's loop bound). */
 export const HOLE_CRACKS = 6;
-export const HOLE_CRACK_LEN: readonly [number, number] = [0.05, 0.1];
 export const HOLE_CRACK_ROOT_RAD = (2.6 * Math.PI) / 180;
 export const HOLE_CRACK_ALPHA = 0.9;
+/** A crack's length is `reach x extent x (0.5 + 0.5 h)`. */
+export const HOLE_CRACK_LEN_MIN = 0.5;
+/** A stair-step crack (a `coursed` hole's): its half-width, tiles. */
+export const HOLE_STAIR_HALF_WIDTH = 0.012;
 /** The broken wall's thickness: a band one ramp key darker, just outside the cut (mock v2). */
 export const HOLE_LIP_TILES = 0.03;
-/** The char halo beyond the lip, `gunmetal.3` at 0.7 at its inner edge, fading out. */
-export const HOLE_HALO_TILES = 0.15;
-export const HOLE_HALO_ALPHA = 0.7;
+/** Soot: `gunmetal.3` at the rim toward `shadow.1` at the core, alpha 0.8 at the centre falling to 0 at `soot_tiles`, with
+ *  faint radial streaks `0.75 + 0.25 n(theta)`. */
+export const HOLE_SOOT_ALPHA = 0.8;
+export const HOLE_SOOT_STREAK_BASE = 0.75;
+export const HOLE_SOOT_STREAK_AMP = 0.25;
+/** The spall ring: alpha, and its outer edge `spall x (0.7 + 0.3 n(theta))`; its colour is the lip toward the crack, this far. */
+export const HOLE_SPALL_ALPHA = 0.85;
+export const HOLE_SPALL_BASE = 0.7;
+export const HOLE_SPALL_AMP = 0.3;
+export const HOLE_SPALL_TOWARD_CRACK = 0.55;
+/** The rebar cross: each line's half-width, tiles. */
+export const HOLE_REBAR_HALF_WIDTH = 0.012;
+/** A `pitted` hole's pits: 6 + floor(5 h) of them (6-10), centred inside 0.75 of the soot radius, each `soot x (0.12 + 0.13 h)` in radius, so wholly inside it. */
+export const HOLE_PITS_MIN = 6;
+export const HOLE_PITS_SPAN = 5;
+export const HOLE_PITS_MAX = HOLE_PITS_MIN + HOLE_PITS_SPAN - 1;
+export const HOLE_PIT_REACH = 0.75;
+export const HOLE_PIT_R_MIN = 0.12;
+export const HOLE_PIT_R_SPAN = 0.13;
 /** The interior through a hole: the darkest key of the wall's ramp, this far toward `gunmetal.2`. */
 export const HOLE_INTERIOR_TOWARD_CHAR = 0.6;
 /** A hole's seed stays under this, so `seed x 128 + row` stays under 2^22, where `tileHash`'s double products are exact
  *  and match the GLSL's `uint` arithmetic bit for bit (`../../tile-hash.ts`). */
 export const HOLE_SEED_LIMIT = 4096;
-/** Hash rows: a hole's edge octaves, its crack angles and its crack lengths. */
+/** Hash rows (`seed x 128 + row`; a noise takes four, one a octave): the edge 0-3, the soot streaks 8-11, the spall edge 16-19,
+ *  then single rows. */
+export const HOLE_SALT_EDGE = 0;
+export const HOLE_SALT_STREAK = 8;
+export const HOLE_SALT_SPALL = 16;
 export const HOLE_SALT_CRACK_ANGLE = 64;
 export const HOLE_SALT_CRACK_LEN = 80;
+export const HOLE_SALT_COURSE = 96;
+export const HOLE_SALT_SIDE_X = 100;
+export const HOLE_SALT_SIDE_Y = 101;
+export const HOLE_SALT_PIT_N = 102;
+export const HOLE_SALT_PIT_ANGLE = 104;
+export const HOLE_SALT_PIT_RADIUS = 105;
+export const HOLE_SALT_PIT_SIZE = 106;
+
+/** A class's hole in tiles, as `munitions.json` authors it. */
+export interface HoleSpec {
+  readonly shape: HoleShape;
+  readonly hw: number;
+  readonly hh: number;
+  readonly spall: number;
+  readonly soot: number;
+  readonly crackCount: number;
+  readonly crackReach: number;
+  readonly rebar: boolean;
+}
+
+export function holeSpecOf(row: MunitionHoleRow): HoleSpec {
+  return {
+    shape: row.shape,
+    hw: row.half_width_tiles,
+    hh: row.half_height_tiles,
+    spall: row.spall_tiles ?? 0,
+    soot: row.soot_tiles,
+    crackCount: row.cracks.count,
+    crackReach: row.cracks.reach,
+    rebar: row.rebar === true,
+  };
+}
 
 export interface Hole {
   /** Centre, world. */
   readonly c: readonly [number, number, number];
-  readonly radius: number;
   /** Unit axis, world: the wall's outward normal, or up. */
   readonly axis: readonly [number, number, number];
-  /** Seeds the edge and the cracks; a non-negative integer under `HOLE_SEED_LIMIT`. */
+  /** Seeds the edge, the cracks and the pits; a non-negative integer under `HOLE_SEED_LIMIT`. */
   readonly seed: number;
-  /** The class radius it was cut at: growth caps at `HOLE_MAX_GROWTH` of this. */
-  readonly classRadius: number;
+  /** `HOLE_SHAPE_ID`. */
+  readonly shape: number;
+  /** The opening's half-extents, tiles (grown by hits). */
+  readonly hw: number;
+  readonly hh: number;
+  /** The broken ring's and the soot's radii, tiles (0 spall: none); they grow with the opening. */
+  readonly spall: number;
+  readonly soot: number;
+  readonly crackCount: number;
+  readonly crackReach: number;
+  /** 1 for the rebar cross. */
+  readonly rebar: number;
+  /** The class half-width it was cut at: growth caps at `HOLE_MAX_GROWTH` of this. */
+  readonly classHw: number;
 }
 
-/** A new hit: where, which way and how big (its class radius). */
+/** A new hit: where, which way, its seed and what its class leaves. */
 export interface HoleHit {
   readonly c: readonly [number, number, number];
   readonly axis: readonly [number, number, number];
-  readonly radius: number;
   readonly seed: number;
+  readonly spec: HoleSpec;
+}
+
+/** The hole's larger half-extent: what a crack's reach and the grow-within test are measured in. */
+export function holeExtent(h: { readonly hw: number; readonly hh: number }): number {
+  return Math.max(h.hw, h.hh);
 }
 
 function dist(a: readonly number[], b: readonly number[]): number {
@@ -75,11 +162,20 @@ function dist(a: readonly number[], b: readonly number[]): number {
 }
 
 function grown(h: Hole): Hole {
-  return { ...h, radius: Math.min(h.radius * HOLE_GROW_FACTOR, h.classRadius * HOLE_MAX_GROWTH) };
+  const k = Math.min(HOLE_GROW_FACTOR, (h.classHw * HOLE_MAX_GROWTH) / h.hw);
+  return { ...h, hw: h.hw * k, hh: h.hh * k, spall: h.spall * k, soot: h.soot * k };
+}
+
+function fresh(hit: HoleHit): Hole {
+  const s = hit.spec;
+  return {
+    c: hit.c, axis: hit.axis, seed: hit.seed, shape: HOLE_SHAPE_ID[s.shape], hw: s.hw, hh: s.hh, spall: s.spall, soot: s.soot,
+    crackCount: s.crackCount, crackReach: s.crackReach, rebar: s.rebar ? 1 : 0, classHw: s.hw,
+  };
 }
 
 /**
- * The holes after `hit`: the nearest hole within `HOLE_GROW_WITHIN` of its own radius grows; otherwise a new hole while
+ * The holes after `hit`: the nearest hole within `HOLE_GROW_WITHIN` of its own extent grows; otherwise a new hole while
  * there is a slot; otherwise the nearest grows. Pure: a new array, the old one untouched.
  */
 export function addHole(holes: readonly Hole[], hit: HoleHit): Hole[] {
@@ -93,56 +189,16 @@ export function addHole(holes: readonly Hole[], hit: HoleHit): Hole[] {
     }
   }
   const out = holes.slice();
-  if (nearest >= 0 && nearestD < HOLE_GROW_WITHIN * holes[nearest].radius) {
+  if (nearest >= 0 && nearestD < HOLE_GROW_WITHIN * holeExtent(holes[nearest])) {
     out[nearest] = grown(holes[nearest]);
     return out;
   }
   if (holes.length < HOLE_CAP) {
-    out.push({ c: hit.c, radius: hit.radius, axis: hit.axis, seed: hit.seed, classRadius: hit.radius });
+    out.push(fresh(hit));
     return out;
   }
   out[nearest] = grown(holes[nearest]);
   return out;
-}
-
-/** `tileHash` on a hole's lattice row: `row` picks the octave or the crack, `i` the cell. */
-export function holeHash(seed: number, row: number, i: number): number {
-  return tileHash(i, seed * 128 + row);
-}
-
-/** The edge noise e(theta) in [0, 1]: periodic value-noise fbm over `HOLE_EDGE_OCTAVES` octaves, exact at 2 pi. */
-export function holeEdgeNoise(theta: number, seed: number): number {
-  const turn = ((theta / (Math.PI * 2)) % 1 + 1) % 1;
-  let sum = 0;
-  let norm = 0;
-  let amp = 1;
-  for (let o = 0; o < HOLE_EDGE_OCTAVES; o++) {
-    const cells = HOLE_EDGE_CELLS << o;
-    const u = turn * cells;
-    const i0 = Math.floor(u) % cells;
-    const i1 = (i0 + 1) % cells;
-    const f = u - Math.floor(u);
-    const s = f * f * (3 - 2 * f);
-    const a = holeHash(seed, o, i0);
-    const b = holeHash(seed, o, i1);
-    sum += amp * (a + (b - a) * s);
-    norm += amp;
-    amp *= 0.5;
-  }
-  return sum / norm;
-}
-
-/** The cut's radius at `theta`: `r x (0.85 + 0.30 e)`. */
-export function holeEdgeRadius(radius: number, theta: number, seed: number): number {
-  return radius * (HOLE_EDGE_BASE + HOLE_EDGE_AMP * holeEdgeNoise(theta, seed));
-}
-
-/** Crack `k` of a hole: its angle and its length. */
-export function holeCrack(seed: number, k: number): { angle: number; length: number } {
-  return {
-    angle: holeHash(seed, HOLE_SALT_CRACK_ANGLE, k) * Math.PI * 2,
-    length: HOLE_CRACK_LEN[0] + (HOLE_CRACK_LEN[1] - HOLE_CRACK_LEN[0]) * holeHash(seed, HOLE_SALT_CRACK_LEN, k),
-  };
 }
 
 /** The tangent basis a hole measures theta in (the GLSL's `rlHoleBasis`): any unit `t` perpendicular to the axis, and
@@ -155,34 +211,4 @@ export function holeBasis(axis: readonly [number, number, number]): { t: [number
   t = [t[0] / tl, t[1] / tl, t[2] / tl];
   const b: [number, number, number] = [axis[1] * t[2] - axis[2] * t[1], axis[2] * t[0] - axis[0] * t[2], axis[0] * t[1] - axis[1] * t[0]];
   return { t, b };
-}
-
-/** What a fragment at world `p` is, against one hole: cut, or its edge treatment (`tint` 0 none). The GLSL's
- *  `rlHoleAt`, in TypeScript. */
-export function holeAt(h: Hole, p: readonly [number, number, number]): { cut: boolean; lip: boolean; crack: boolean; halo: number } {
-  const d = [p[0] - h.c[0], p[1] - h.c[1], p[2] - h.c[2]];
-  const ax = d[0] * h.axis[0] + d[1] * h.axis[1] + d[2] * h.axis[2];
-  const none = { cut: false, lip: false, crack: false, halo: 0 };
-  if (Math.abs(ax) >= HOLE_DEPTH_TILES) return none;
-  const { t, b } = holeBasis(h.axis);
-  const x = d[0] * t[0] + d[1] * t[1] + d[2] * t[2];
-  const y = d[0] * b[0] + d[1] * b[1] + d[2] * b[2];
-  const rho = Math.hypot(x, y);
-  const theta = Math.atan2(y, x);
-  const rr = holeEdgeRadius(h.radius, theta, h.seed);
-  if (rho < rr) return { ...none, cut: true };
-  const out = rho - rr;
-  let crack = false;
-  for (let k = 0; k < HOLE_CRACKS; k++) {
-    const c = holeCrack(h.seed, k);
-    const s = out / c.length;
-    if (s > 1) continue;
-    let dth = Math.abs(theta - c.angle) % (Math.PI * 2);
-    if (dth > Math.PI) dth = Math.PI * 2 - dth;
-    if (dth < HOLE_CRACK_ROOT_RAD * (1 - s)) crack = true;
-  }
-  const lip = out < HOLE_LIP_TILES;
-  const hOut = out - HOLE_LIP_TILES;
-  const halo = hOut >= 0 && hOut < HOLE_HALO_TILES ? HOLE_HALO_ALPHA * (1 - hOut / HOLE_HALO_TILES) : 0;
-  return { cut: false, lip, crack, halo };
 }

@@ -81,10 +81,11 @@ function unit(id: string, weapon: Record<string, unknown>): UnitTypeJson {
     weapons: [{ range_tiles: 30, effective_range_tiles: 20, accuracy: 0.8, damage: 300, suppression: 50, rof_per_min: 6, can_target: ['ground', 'structure'], ...weapon } as never],
   };
 }
-// GH-1930: an explosive direct round the munitions table does not map (so direct_he); `gun_120` now has its own
-// `tank_gun` class, with the same 0.30 wall hole (munitions.test.ts pins it).
+// GH-1930: an explosive direct round the munitions table does not map (so direct_he, the RPG's row); `gun_120` has its own
+// `tank_gun` class and `hellfire` its own `missile_he` (GH-1947), each with its own breach (munitions.test.ts pins the rows).
 const TANK = unit('t_tank', { id: 'cannon_30', type: 'autocannon', penetration: 120 });
 const MORTAR = unit('t_mortar', { id: 'mortar_82', type: 'mortar', penetration: 35, splash_tiles: 2.0, min_range_tiles: 4 });
+const LAVI = unit('t_lavi', { id: 'gun_120', type: 'apfsds', penetration: 700 });
 const SAPPER = unit('t_sapper', { id: 'charges', type: 'demolition', penetration: 200, splash_tiles: 1.2 });
 const RIFLES = unit('t_rifles', { id: 'rifles', type: 'small_arms', penetration: 8 });
 
@@ -201,14 +202,14 @@ describe('an unhit map mints no holed material (the quiet and relief argument, d
 });
 
 describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
-  it("a tank round on the east face: one 0.30 hole on the wall the mesh draws, facing east", () => {
+  it("an unmapped direct round on the east face: one RPG-row breach (0.07 half-extents, ragged) on the wall the mesh draws, facing east", () => {
     const { r, p, shooter, s } = world(TANK);
     r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
     landBolts(r);
     const entry = p.buildingHoles.get(s)!;
     expect(entry.holes).toHaveLength(1);
     const h = entry.holes[0];
-    expect(h.radius).toBeCloseTo(0.3, 9);
+    expect([h.hw, h.hh, h.shape, h.soot, h.spall]).toEqual([0.07, 0.07, 1, 0.25, 0.15]);
     expect(h.axis).toEqual([1, 0, 0]);
     // The box's east face is at x = 21 + 0.9 (1.8 t wide about the footprint centre): the raycast found it.
     expect(h.c[0]).toBeCloseTo(21.9, 4);
@@ -233,13 +234,16 @@ describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
     expect(lum(u.uRlInterior.value.toArray())).toBeLessThan(0.5 * lum(lin('limestone.3')));
     r.dispose();
   });
-  it('a second round at the same spot grows the hole; it never passes 1.6x (0.48)', () => {
+  it('a second round at the same spot grows the hole; it never passes 1.6x (0.112 of the RPG row\'s 0.07)', () => {
     const { r, p, shooter, s } = world(TANK);
     for (let k = 0; k < 12; k++) r.onEvents([fireAt(shooter, s, 'cannon_30', 5), hit(shooter, s, 5)]);
     landBolts(r);
     const holes = p.buildingHoles.get(s)!.holes;
     expect(holes.length).toBeLessThanOrEqual(6);
-    for (const h of holes) expect(h.radius).toBeLessThanOrEqual(0.48 + 1e-9);
+    for (const h of holes) {
+      expect(h.hw).toBeLessThanOrEqual(0.112 + 1e-9);
+      expect(h.hh).toBeLessThanOrEqual(0.112 + 1e-9);
+    }
     r.dispose();
   });
   it('keeps its holes across a band change: the holed clone of the scarred material', () => {
@@ -301,13 +305,13 @@ describe('holes are world state: cut during a catch-up, like the scars (ruling Q
 });
 
 describe('an indirect round fired at the building punches the roof (ruling Q1 b)', () => {
-  it('a mortar_82: a 0.25 roof hole, axis up, on the roof, inside the footprint; the centroid puff stays', () => {
+  it('a mortar_82: a 0.12 ragged roof hole, axis up, on the roof, inside the footprint; the centroid puff stays', () => {
     const { r, p, shooter, s } = world(MORTAR, [27.5, 20.5]);
     const puff = vi.spyOn(p, 'spawnFlatFx');
     r.onEvents([fireAt(shooter, s, 'mortar_82', 5)]);
     r.onEvents([hit(shooter, s, 45)]);
     const h = p.buildingHoles.get(s)!.holes[0];
-    expect(h.radius).toBeCloseTo(0.25, 9);
+    expect([h.hw, h.hh, h.shape, h.spall, h.soot]).toEqual([0.12, 0.12, 1, 0.25, 0.28]);
     expect(h.axis).toEqual([0, 1, 0]);
     expect(h.c[0]).toBeGreaterThan(20);
     expect(h.c[0]).toBeLessThan(22);
@@ -318,34 +322,78 @@ describe('an indirect round fired at the building punches the roof (ruling Q1 b)
   });
 });
 
-describe('a demolition charge cuts a 0.60 wall hole at door height (ruling Q1 c)', () => {
-  it('against the wall nearest the sapper', () => {
+describe('a demolition charge cuts a clean door cut at door height (ruling Q1 c, GH-1947)', () => {
+  it('against the wall nearest the sapper: a cut of 0.13 x 0.21, its foot on the ground', () => {
     const { r, p, shooter, s } = world(SAPPER, [22.8, 20.5]);
     r.onEvents([fireAt(shooter, s, 'charges', 5)]);
     r.onEvents([hit(shooter, s, 30)]);
     const h = p.buildingHoles.get(s)!.holes[0];
-    expect(h.radius).toBeCloseTo(0.6, 9);
+    expect([h.hw, h.hh, h.shape, h.soot]).toEqual([0.13, 0.21, 3, 0.3]);
     expect(h.axis).toEqual([1, 0, 0]);
-    expect(h.c[1]).toBeCloseTo(0.6, 4);
+    expect(h.c[1]).toBeCloseTo(0.21, 4);
     r.dispose();
   });
 });
 
 describe('the strike and the barrage punch the roofs inside their splash (ruling Q1 d)', () => {
-  it('the strike 0.80, the barrage round 0.25; a building outside the splash stays whole', () => {
+  it('the strike a 0.80 x 0.55 bay, the barrage round the mortar\'s 0.12; a building outside the splash stays whole', () => {
     const strike = world(RIFLES);
     strike.p.onStrike({ x: fx.from(21), y: fx.from(23.5), tick: 9, profile: 0 });
-    expect(strike.p.buildingHoles.get(strike.s)!.holes[0].radius).toBeCloseTo(0.8, 9);
+    expect(strike.p.buildingHoles.get(strike.s)!.holes[0].hw).toBeCloseTo(0.8, 9);
+    expect(strike.p.buildingHoles.get(strike.s)!.holes[0].hh).toBeCloseTo(0.55, 9);
+    expect(strike.p.buildingHoles.get(strike.s)!.holes[0].shape).toBe(4);
     expect(strike.p.buildingHoles.get(strike.s)!.holes[0].axis).toEqual([0, 1, 0]);
     strike.r.dispose();
     const barrage = world(RIFLES);
     barrage.p.onStrike({ x: fx.from(21), y: fx.from(22.5), tick: 9, profile: 1 });
-    expect(barrage.p.buildingHoles.get(barrage.s)!.holes[0].radius).toBeCloseTo(0.25, 9);
+    expect(barrage.p.buildingHoles.get(barrage.s)!.holes[0].hw).toBeCloseTo(0.12, 9);
     barrage.r.dispose();
     const far = world(RIFLES);
     far.p.onStrike({ x: fx.from(30), y: fx.from(30), tick: 9, profile: 0 });
     expect(far.p.buildingHoles.size).toBe(0);
     far.r.dispose();
+  });
+});
+
+describe('every class cuts ITS breach: the shape, the half-extents and the marks come from the row (GH-1947)', () => {
+  it('the tank gun: a coursed breach 0.13 x 0.21 with soot 0.62 and six stair-step cracks', () => {
+    const { r, p, shooter, s } = world(LAVI);
+    r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
+    landBolts(r);
+    const h = p.buildingHoles.get(s)!.holes[0];
+    expect([h.shape, h.hw, h.hh, h.soot, h.crackCount, h.crackReach]).toEqual([2, 0.13, 0.21, 0.62, 6, 1.5]);
+    expect(p.buildingHoles.get(s)!.mats.uniforms.uRlHoleS.value[0].toArray()).toEqual([0.21, 2, 0.62, 0]);
+    r.dispose();
+  });
+  it('the Hellfire and the kamikaze warhead: their own missile_he row, a ragged 0.2 x 0.2 with spall 0.3 and soot 0.4, bigger than the RPG\'s', () => {
+    const { r, p, s } = world(RIFLES);
+    // The class is what the table maps `hellfire` and `warhead` to (munitions.test.ts); the cut is the one the landing calls.
+    (p as unknown as { cutClassHole(s: number, m: unknown, tick: number, at: unknown): void }).cutClassHole(s, { cls: MUNITIONS.weapons.hellfire, splash: 0.8 }, 5, { x: 21.9, y: 1.2, z: 21, nx: 1, nz: 0 });
+    const h = p.buildingHoles.get(s)!.holes[0];
+    expect([h.shape, h.hw, h.hh, h.spall, h.soot]).toEqual([1, 0.2, 0.2, 0.3, 0.4]);
+    expect(h.hw).toBeGreaterThan(MUNITIONS.classes.direct_he!.hole!.half_width_tiles);
+    r.dispose();
+  });
+  it('a grenade records a PITTED hole (its pits and soot, no opening): shape 0, and the cut it draws discards nothing', () => {
+    const { r, p, s } = world(RIFLES);
+    (p as unknown as { cutClassHole(s: number, m: unknown, tick: number, at: unknown): void }).cutClassHole(s, { cls: 'grenade', splash: 1.2 }, 5, { x: 21.9, y: 1.2, z: 21, nx: 1, nz: 0 });
+    const h = p.buildingHoles.get(s)!.holes[0];
+    expect([h.shape, h.hw, h.hh, h.soot, h.crackCount]).toEqual([0, 0.06, 0.06, 0.15, 0]);
+    expect(h.axis).toEqual([1, 0, 0]);
+    r.dispose();
+  });
+  it('each hit is seeded from its own data: two breaches of one class on one tick, in different places, do not share a seed', () => {
+    const { r, p, shooter, s } = world(LAVI);
+    r.onEvents([fireAt(shooter, s, 'gun_120', 5), hit(shooter, s, 5)]);
+    landBolts(r);
+    const seeds = new Set<number>();
+    for (let k = 0; k < 6; k++) {
+      const priv = p as unknown as { cutClassHole(s: number, m: unknown, tick: number, at: unknown): void };
+      priv.cutClassHole(s, { cls: 'tank_gun', splash: 1 }, 5, { x: 21.9, y: 1.0 + k * 0.5, z: 20 + k * 0.3, nx: 1, nz: 0 });
+    }
+    for (const h of p.buildingHoles.get(s)!.holes) seeds.add(h.seed);
+    expect(seeds.size).toBeGreaterThanOrEqual(5);
+    r.dispose();
   });
 });
 

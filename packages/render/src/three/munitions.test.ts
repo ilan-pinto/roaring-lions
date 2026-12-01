@@ -343,12 +343,12 @@ describe("the tank gun's strike on a building or the ground (GH-1930, tech art's
     expect(ringSpecFor(m!)).toBeNull();
   });
 
-  it("fireball 0.62 t, crater mean 0.58 t (+-20%), scorch 0.87 t, wall hole r 0.30, the table's literals", () => {
+  it("fireball 0.62 t, crater mean 0.58 t (+-20%), scorch 0.87 t, its coursed breach (GH-1947), the table's literals", () => {
     expect(munitionFireballTiles(tank, m!.splash)).toBeCloseTo(0.62, 9);
     expect(munitionCraterTiles(tank)).toBeCloseTo(0.58, 9);
     expect(tank.crater_spread).toBe(0.2);
     expect(munitionScorchTiles(tank, m!.splash)).toBeCloseTo(0.87, 9);
-    expect(tank.hole).toEqual({ radius_tiles: 0.3, axis: 'wall' });
+    expect(tank.hole).toEqual({ axis: 'wall', shape: 'coursed', half_width_tiles: 0.13, half_height_tiles: 0.21, soot_tiles: 0.62, cracks: { count: 6, reach: 1.5 } });
     expect(tank.breach).toEqual({ back: 4, away: 6 });
   });
 
@@ -390,5 +390,81 @@ describe("the tank gun's strike on a building or the ground (GH-1930, tech art's
   it("keeps its dust thinner than the smoke screen and its column 1.8 t, under physics' 3.8 t (flag F2)", () => {
     expect(tank.dust).toEqual({ column_tiles: 1.8, billows: 8, life_ms: [4000, 6000], alpha: 0.4 });
     expect(tank.dust!.alpha!).toBeLessThan(0.72);
+  });
+});
+
+describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s numbers of 1 Dec 2026)', () => {
+  // One tile is 3 m. Every number is a LITERAL of the approved table, never read back from the code under test.
+  const T: Record<string, { axis: string; shape: string; hw: number; hh: number; spall?: number; soot: number; count: number; reach: number; rebar?: boolean }> = {
+    grenade: { axis: 'wall', shape: 'pitted', hw: 0.06, hh: 0.06, soot: 0.15, count: 0, reach: 0 },
+    direct_he: { axis: 'wall', shape: 'ragged', hw: 0.07, hh: 0.07, spall: 0.15, soot: 0.25, count: 4, reach: 1.5 },
+    missile_he: { axis: 'wall', shape: 'ragged', hw: 0.2, hh: 0.2, spall: 0.3, soot: 0.4, count: 5, reach: 1.5 },
+    tank_gun: { axis: 'wall', shape: 'coursed', hw: 0.13, hh: 0.21, soot: 0.62, count: 6, reach: 1.5 },
+    demolition: { axis: 'wall', shape: 'cut', hw: 0.13, hh: 0.21, soot: 0.3, count: 2, reach: 0.8 },
+    vest: { axis: 'wall', shape: 'pitted', hw: 0.1, hh: 0.1, soot: 0.35, count: 0, reach: 0 },
+    mortar: { axis: 'roof', shape: 'ragged', hw: 0.12, hh: 0.12, spall: 0.25, soot: 0.28, count: 4, reach: 1.5 },
+    heavy_artillery: { axis: 'roof', shape: 'ragged', hw: 0.2, hh: 0.2, spall: 0.33, soot: 0.5, count: 6, reach: 2.0, rebar: true },
+    air_strike: { axis: 'roof', shape: 'bay', hw: 0.8, hh: 0.55, soot: 0.8, count: 6, reach: 1.5 },
+  };
+  for (const [cls, want] of Object.entries(T)) {
+    it(`${cls}: ${want.axis}, ${want.shape}, ${want.hw} x ${want.hh}, soot ${want.soot}, ${want.count} cracks at ${want.reach}`, () => {
+      const hole = munitionRow(cls as MunitionClassId).hole;
+      expect(hole).toEqual({
+        axis: want.axis, shape: want.shape, half_width_tiles: want.hw, half_height_tiles: want.hh, ...(want.spall === undefined ? {} : { spall_tiles: want.spall }),
+        soot_tiles: want.soot, cracks: { count: want.count, reach: want.reach }, ...(want.rebar ? { rebar: true } : {}),
+      });
+    });
+  }
+  it('the blade has no hole, and no class still carries the retired `radius_tiles`', () => {
+    expect(munitionRow('blade').hole).toBeUndefined();
+    for (const [cls, row] of Object.entries(MUNITIONS.classes)) expect('radius_tiles' in (row.hole ?? {}), cls).toBe(false);
+    expect(Object.keys(MUNITIONS.classes).filter((c) => MUNITIONS.classes[c as MunitionClassId]!.hole !== undefined).sort()).toEqual(Object.keys(T).sort());
+  });
+  it('every hole is well formed: positive half-extents, soot beyond the opening where it has one, cracks within the shader\'s six', () => {
+    for (const [cls, row] of Object.entries(MUNITIONS.classes)) {
+      const h = row.hole;
+      if (h === undefined) continue;
+      expect(h.half_width_tiles, cls).toBeGreaterThan(0);
+      expect(h.half_height_tiles, cls).toBeGreaterThan(0);
+      expect(h.cracks.count, cls).toBeLessThanOrEqual(6);
+      expect(Number.isInteger(h.cracks.count), cls).toBe(true);
+      if (h.shape !== 'bay') expect(h.soot_tiles, cls).toBeGreaterThan(Math.max(h.half_width_tiles, h.half_height_tiles));
+      if (h.spall_tiles !== undefined) expect(h.spall_tiles, cls).toBeGreaterThan(Math.max(h.half_width_tiles, h.half_height_tiles) * 1.15);
+      if (h.shape === 'pitted') expect(h.spall_tiles, `${cls}: a pitted hole has no ring`).toBeUndefined();
+    }
+  });
+  it('the weapons map: the RPG is direct_he; the Hellfire and the kamikaze warhead are missile_he; the vest is vest; the charge is demolition', () => {
+    expect(MUNITIONS.weapons.rpg).toBe('direct_he');
+    expect(MUNITIONS.weapons.hellfire).toBe('missile_he');
+    expect(MUNITIONS.weapons.warhead).toBe('missile_he');
+    expect(MUNITIONS.weapons.vest).toBe('vest');
+    expect(MUNITIONS.weapons.charges).toBe('demolition');
+    expect(MUNITIONS.charge.placed_charge).toBe('demolition');
+    expect(MUNITIONS.weapons.gun_120).toBe('tank_gun');
+    expect(MUNITIONS.weapons.gl_40).toBe('grenade');
+  });
+  it('the new classes keep their parent\'s blast in EVERY channel, so the blast looks as it did: only the hole differs', () => {
+    const blast = (c: MunitionClassId): Record<string, unknown> => ({ ...munitionRow(c), hole: undefined });
+    expect(blast('missile_he')).toEqual(blast('direct_he'));
+    expect(blast('vest')).toEqual(blast('demolition'));
+    expect(munitionRow('missile_he').hole).not.toEqual(munitionRow('direct_he').hole);
+    expect(munitionRow('vest').hole).not.toEqual(munitionRow('demolition').hole);
+  });
+  it('missile_he is sized from its warhead by cube-root scaling of the field breach (7.6): hw about 0.2', () => {
+    // Field breach: 5 lb (2.27 kg) of C-4, a man-sized hole 1.27 x 0.76 m (7.6, S68 = FM 3-06.11 paras 7-1k and 8-9a(3)): mean half-extent
+    // sqrt(0.635 x 0.38) = 0.49 m = 0.164 t. The Hellfire (AGM-114): about 9 kg warhead, 4-6 kg of explosive; take 5 kg of
+    // HMX/RDX-class (RE about 1.5) = 7.5 kg TNT against 2.27 x 1.34 = 3.04 kg TNT: ratio 2.47, cube root 1.35: 0.164 x 1.35 = 0.22 t.
+    // A shaped charge spends part of its energy in a jet that makes a small entry rather than a wide breach (the RPG's under 20 cm),
+    // so the row takes 0.2, round (a jet's entry is) and ragged. The kamikaze warhead has no source of its own: same row.
+    const fieldMean = Math.sqrt((1.27 / 2) * (0.76 / 2)) / 3;
+    const ratio = (5 * 1.5) / (2.27 * 1.34);
+    const scaled = fieldMean * Math.cbrt(ratio);
+    expect(fieldMean).toBeCloseTo(0.164, 3);
+    expect(scaled).toBeGreaterThan(0.2);
+    expect(scaled).toBeLessThan(0.24);
+    const hole = munitionRow('missile_he').hole!;
+    expect(hole.half_width_tiles).toBeLessThanOrEqual(scaled);
+    expect(hole.half_width_tiles).toBeGreaterThan(0.85 * 0.2);
+    expect(hole.half_width_tiles).toBe(hole.half_height_tiles);
   });
 });

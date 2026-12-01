@@ -39,7 +39,7 @@ import {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The oracle: the legacy GLSL (`CUT_PARS_GLSL`, `CUT_COLOUR_GLSL`, `HOLES_PARS_GLSL`, `HOLES_COLOUR_GLSL`) on numbers, every constant a
 // LITERAL read off that text and `building-holes.ts`: 8 volumes, the 0.06 t section, the 0.25 t rim cells; 6 holes, depth 0.6, edge 0.85 + 0.30 e, 4 octaves
-// from 4 cells, 6 cracks of 0.05..0.10 t at 2.6 deg, alpha 0.9, the 0.03 t lip, the 0.15 t halo at 0.7, salts 64 and 80.
+// from 4 cells, cracks at 2.6 deg and alpha 0.9, the 0.03 t lip, the soot at 0.8, the spall at 0.85, the pit, course and side rows (GH-1947).
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 type V3 = [number, number, number];
@@ -51,7 +51,7 @@ function glslHash(xi: number, yi: number): number {
   return (h >>> 8) / 16777216;
 }
 
-function glslEdge(theta: number, seed: number): number {
+function glslNoise(theta: number, seed: number, salt: number): number {
   const t = theta / 6.283185307179586;
   const turn = t - Math.floor(t);
   let sum = 0;
@@ -64,8 +64,8 @@ function glslEdge(theta: number, seed: number): number {
     const i1 = (i0 + 1) % cells;
     const fr = u - Math.floor(u);
     const s = fr * fr * (3 - 2 * fr);
-    const a = glslHash(i0, seed * 128 + o);
-    const b = glslHash(i1, seed * 128 + o);
+    const a = glslHash(i0, seed * 128 + salt + o);
+    const b = glslHash(i1, seed * 128 + salt + o);
     sum += amp * (a + (b - a) * s);
     norm += amp;
     amp *= 0.5;
@@ -74,8 +74,14 @@ function glslEdge(theta: number, seed: number): number {
 }
 
 interface OracleHoles {
+  /** centre xyz + half-width */
   c: [number, number, number, number][];
+  /** axis xyz + seed */
   a: [number, number, number, number][];
+  /** half-height, shape id, soot, spall */
+  s: [number, number, number, number][];
+  /** crack count, crack reach, rebar, 0 */
+  k: [number, number, number, number][];
   n: number;
   lip: V3;
   halo: V3;
@@ -89,15 +95,22 @@ interface OracleCut {
   interior: V3;
 }
 
-/** `rlHoleApply`, then `HOLES_COLOUR_GLSL`: null where it discards. */
+/** `rlHoleApply`, then `HOLES_COLOUR_GLSL`: null where it discards. The GLSL's text, statement for statement, on numbers. */
 function glslHoles(p: V3, h: OracleHoles): { tint: [number, number, number, number] } | null {
   let tint: [number, number, number, number] = [0, 0, 0, 0];
+  const mix3 = (x: V3, y: V3, t: number): V3 => [x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t];
   for (let i = 0; i < 6; i++) {
     if (i >= h.n) break;
     const c = h.c[i];
-    const r = c[3];
+    const hw = c[3];
     const a = h.a[i];
     const seed = Math.trunc(a[3] + 0.5);
+    const hh = h.s[i][0];
+    const shape = Math.trunc(h.s[i][1] + 0.5);
+    const soot = h.s[i][2];
+    const spall = h.s[i][3];
+    const cracks = Math.trunc(h.k[i][0] + 0.5);
+    const crackReach = h.k[i][1];
     const d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
     const ax = d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
     if (Math.abs(ax) >= 0.6) continue;
@@ -108,27 +121,98 @@ function glslHoles(p: V3, h: OracleHoles): { tint: [number, number, number, numb
     const b = [a[1] * t[2] - a[2] * t[1], a[2] * t[0] - a[0] * t[2], a[0] * t[1] - a[1] * t[0]];
     const x = d[0] * t[0] + d[1] * t[1] + d[2] * t[2];
     const y = d[0] * b[0] + d[1] * b[1] + d[2] * b[2];
-    const rho = Math.hypot(x, y);
+    const ext = Math.max(hw, hh);
+    const rhoT = Math.hypot(x, y);
+    if (rhoT >= Math.max(Math.max(soot * 1.1, spall), ext * (1.6 + crackReach))) continue;
     const th = Math.atan2(y, x);
-    const rr = r * (0.85 + 0.3 * glslEdge(th, seed));
-    if (rho < rr) return null;
-    const o = rho - rr;
+    const u = x / hw;
+    const v = y / hh;
+    const rho = Math.hypot(u, v);
+    const rdir = rhoT / Math.max(rho, 0.000001);
+    const edge = glslNoise(th, seed, 0);
+    let gone = false;
+    let od = 1000;
+    if (shape === 1) {
+      const n = 0.85 + 0.3 * edge;
+      gone = rho < n;
+      od = (rho - n) * rdir;
+    } else if (shape === 4) {
+      const u2 = u * u;
+      const v2 = v * v;
+      const r4 = Math.sqrt(Math.sqrt(u2 * u2 + v2 * v2));
+      const n = 0.93 + 0.14 * edge;
+      gone = r4 < n;
+      od = (r4 - n) * rdir;
+    } else if (shape === 3) {
+      const hx = hw + 0.01 * glslHash(x < 0 ? 0 : 1, seed * 128 + 100);
+      const hy = hh + 0.01 * glslHash(y < 0 ? 0 : 1, seed * 128 + 101);
+      const dx = Math.abs(x) - hx;
+      const dy = Math.abs(y) - hy;
+      gone = dx < 0 && dy < 0;
+      od = Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
+    } else if (shape === 2) {
+      const j = Math.floor(y / 0.08);
+      const yc = (j + 0.5) * 0.08;
+      const inRange = Math.abs(yc) < hh;
+      const yn = yc / hh;
+      const ell = hw * Math.sqrt(Math.max(1 - yn * yn, 0));
+      const jc = Math.trunc(Math.min(Math.max(j, -15), 15)) + 16;
+      const jit = (glslHash(jc, seed * 128 + 96) - 0.5) * 1.5;
+      const wq = Math.max(0.065 * Math.floor(ell / 0.065 + 0.5 + jit), 0.065);
+      gone = inRange && Math.abs(x) < wq;
+      const dxe = inRange ? Math.abs(x) - wq : -1;
+      const dye = Math.abs(y) - hh;
+      od = Math.hypot(Math.max(dxe, 0), Math.max(dye, 0));
+    }
+    if (gone) return null;
+    od = Math.max(od, 0);
+    let mark = 0;
     for (let k = 0; k < 6; k++) {
-      const ang = glslHash(k, seed * 128 + 64) * 6.283185307179586;
-      const len = 0.05 + 0.05 * glslHash(k, seed * 128 + 80);
-      const s = o / len;
-      if (s > 1) continue;
-      const raw = Math.abs(th - ang);
-      let dth = raw - 6.283185307179586 * Math.floor(raw / 6.283185307179586);
-      if (dth > 3.141592653589793) dth = 6.283185307179586 - dth;
-      if (dth < ((2.6 * Math.PI) / 180) * (1 - s) && 0.9 > tint[3]) tint = [...h.crack, 0.9];
+      if (k >= cracks) break;
+      const lenH = glslHash(k, seed * 128 + 80);
+      const reachLen = crackReach * ext;
+      if (shape !== 2) {
+        const ang = glslHash(k, seed * 128 + 64) * 6.283185307179586;
+        const len = Math.max(reachLen * (0.5 + 0.5 * lenH), 0.0001);
+        const s = od / len;
+        const raw = Math.abs(th - ang);
+        let dth = raw - 6.283185307179586 * Math.floor(raw / 6.283185307179586);
+        if (dth > 3.141592653589793) dth = 6.283185307179586 - dth;
+        if (s <= 1 && dth < ((2.6 * Math.PI) / 180) * (1 - s)) mark = 1;
+      } else {
+        const sx = k % 2 === 0 ? 1 : -1;
+        const sy = Math.trunc((k % 4) / 2) === 0 ? 1 : -1;
+        const qx0 = (x - hw * sx) * sx;
+        const qy0 = (y - hh * sy) * sy;
+        const qx = k >= 4 ? qy0 : qx0;
+        const qy = k >= 4 ? qx0 : qy0;
+        const ls = Math.max(reachLen * 0.25 * (0.7 + 0.3 * lenH), 0.0001);
+        const ls2 = ls * 2;
+        const w = 0.012;
+        if (Math.abs(qy) < w && qx >= 0 && qx <= ls) mark = 1;
+        if (Math.abs(qx - ls) < w && qy >= 0 && qy <= ls) mark = 1;
+        if (Math.abs(qy - ls) < w && qx >= ls && qx <= ls2) mark = 1;
+        if (Math.abs(qx - ls2) < w && qy >= ls && qy <= ls2) mark = 1;
+      }
     }
-    if (o < 0.03) tint = [...h.lip, 1];
-    const ho = o - 0.03;
-    if (ho >= 0 && ho < 0.15) {
-      const al = 0.7 * (1 - ho / 0.15);
-      if (al > tint[3]) tint = [...h.halo, al];
+    if (h.k[i][2] > 0.5 && ((Math.abs(y) < 0.012 && Math.abs(x) < spall) || (Math.abs(x) < 0.012 && Math.abs(y) < spall))) mark = 1;
+    if (shape === 0) {
+      const pitN = 6 + Math.trunc(Math.floor(glslHash(0, seed * 128 + 102) * 5));
+      for (let k = 0; k < 10; k++) {
+        if (k >= pitN) break;
+        const pa = glslHash(k, seed * 128 + 104) * 6.283185307179586;
+        const pr = soot * 0.75 * Math.sqrt(glslHash(k, seed * 128 + 105));
+        const size = soot * (0.12 + 0.13 * glslHash(k, seed * 128 + 106));
+        if (Math.hypot(x - pr * Math.cos(pa), y - pr * Math.sin(pa)) < size) mark = 1;
+      }
     }
+    if (mark > 0.5 && tint[3] < 0.9) tint = [...h.crack, 0.9];
+    if (od < 0.03) tint = [...h.lip, 1];
+    const spallEdge = spall * (0.7 + 0.3 * glslNoise(th, seed, 16));
+    if (shape !== 0 && spall > 0 && rhoT < spallEdge && tint[3] < 0.85) tint = [...mix3(h.lip, h.crack, 0.55), 0.85];
+    const fall = 1 - Math.min(rhoT / Math.max(soot, 0.000001), 1);
+    const sootA = 0.8 * fall * (0.75 + 0.25 * glslNoise(th, seed, 8));
+    if (tint[3] < sootA) tint = [...mix3(h.halo, h.crack, fall * fall), sootA];
   }
   return { tint };
 }
@@ -181,10 +265,14 @@ const CUT: OracleCut = {
   cap: [0.9, 0.85, 0.8],
   interior: [0.1, 0.08, 0.07],
 };
+// Six holes on the east wall (x = 7, axis +x: the plane's x runs along -z and its y up), one of EVERY shape and a rebar cross, so the
+// grid walks the opening, the lip, the cracks, the pits, the spall ring and the soot of each, overlapped where the soots meet.
 const HOLES: OracleHoles = {
-  c: [[7, 1.2, 5.5, 0.3], [7, 0.6, 6.4, 0.35], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-  a: [[1, 0, 0, 37], [1, 0, 0, 1201], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-  n: 2,
+  c: [[7, 1.2, 5.5, 0.3], [7, 0.6, 6.4, 0.2], [7, 1.8, 6.5, 0.2], [7, 2.0, 5.0, 0.3], [7, 0.4, 5.2, 0.1], [7, 0.9, 6.9, 0.15]],
+  a: [[1, 0, 0, 37], [1, 0, 0, 1201], [1, 0, 0, 77], [1, 0, 0, 2030], [1, 0, 0, 5], [1, 0, 0, 912]],
+  s: [[0.3, 1, 0.55, 0.35], [0.3, 2, 0.6, 0], [0.25, 3, 0.4, 0], [0.2, 4, 0.45, 0], [0.1, 0, 0.35, 0], [0.15, 1, 0.4, 0.3]],
+  k: [[4, 1.5, 0, 0], [6, 1.5, 0, 0], [2, 0.8, 0, 0], [3, 1, 0, 0], [0, 0, 0, 0], [5, 2, 1, 0]],
+  n: 6,
   lip: [0.3, 0.28, 0.25],
   halo: [0.05, 0.05, 0.06],
   crack: [0.02, 0.02, 0.02],
@@ -238,6 +326,32 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
       expect(tinted).toBeGreaterThan(20);
     });
   }
+
+  it('the grid reaches every layer of every shape (a vacuous oracle passes everything): cracks, lip, spall, soot and pits are all drawn, and each hole discards', () => {
+    const alphas = { crack: 0, lip: 0, spall: 0, soot: 0 };
+    // A finer walk over the wall's holes alone.
+    for (let y = 0; y <= 2.4; y += 0.02) {
+      for (let z = 4.5; z <= 7.4; z += 0.02) {
+        const g = glslHoles([7, y, z], HOLES);
+        const o = ops([7, y, z], true, null, HOLES);
+        expect(o.keep, `keep at ${y},${z}`).toBe(g === null ? 0 : 1);
+        if (g === null) continue;
+        const a = g.tint[3];
+        if (a === 0.9) alphas.crack++;
+        else if (a === 1) alphas.lip++;
+        else if (a === 0.85) alphas.spall++;
+        else if (a > 0) alphas.soot++;
+        o.rgb.forEach((c, i) => expect(c, `rgb[${i}] at ${y},${z}`).toBeCloseTo(BASE[i] * (1 - a) + (g.tint[i] as number) * a, 9));
+      }
+    }
+    expect(alphas.crack, 'cracks, rebar and pits').toBeGreaterThan(150);
+    expect(alphas.lip).toBeGreaterThan(100);
+    expect(alphas.spall).toBeGreaterThan(100);
+    expect(alphas.soot).toBeGreaterThan(1000);
+    // Every shape's own opening: the six holes' centres are all discarded EXCEPT the pitted one's (it is a scar, not a hole).
+    const centres = HOLES.c.map((c) => ops([c[0], c[1], c[2]], true, null, HOLES).keep);
+    expect(centres).toEqual([0, 0, 0, 0, 1, 0]);
+  });
 
   it('the cut: above the cut height inside R is discarded, the 0.06 t band under it is the cap, outside R + W is untouched', () => {
     expect(ops([8, 0.5, 6], true, CUT, null).keep).toBe(0);
@@ -303,7 +417,12 @@ function legacy(opts: { cut: boolean; holes: boolean; map?: boolean; shared?: Cu
   const shared = opts.shared ?? createCutUniforms();
   const cut = opts.cut ? new BuildingCutMaterials(shared, { cap: col(CUT.cap), interior: col(CUT.interior) }) : null;
   const holes = opts.holes ? new BuildingHoleMaterials({ lip: col(HOLES.lip), halo: col(HOLES.halo), crack: col(HOLES.crack), interior: col(HOLES.interior) }) : null;
-  holes?.setHoles(HOLES.c.slice(0, HOLES.n).map((c, i) => ({ c: [c[0], c[1], c[2]], radius: c[3], axis: [HOLES.a[i][0], HOLES.a[i][1], HOLES.a[i][2]], seed: HOLES.a[i][3], classRadius: c[3] })));
+  holes?.setHoles(
+    HOLES.c.slice(0, HOLES.n).map((c, i) => ({
+      c: [c[0], c[1], c[2]], axis: [HOLES.a[i][0], HOLES.a[i][1], HOLES.a[i][2]], seed: HOLES.a[i][3], hw: c[3], hh: HOLES.s[i][0], shape: HOLES.s[i][1],
+      soot: HOLES.s[i][2], spall: HOLES.s[i][3], crackCount: HOLES.k[i][0], crackReach: HOLES.k[i][1], rebar: HOLES.k[i][2], classHw: c[3],
+    }))
+  );
   const material = buildingSkin(band, holes, cut) as THREE.MeshStandardMaterial;
   return { band, shared, cut, holes, material };
 }
@@ -400,7 +519,7 @@ describe('G2: the twin compiles on GLSL and WGSL, and every legacy uniform reach
       if (holes) names.push('uRlHoleN', 'uRlLip', 'uRlHalo', 'uRlCrack', 'uRlInterior');
       for (const n of names) expect(g.used.has(b[n]), `${n} is bound but the fragment never reads it`).toBe(true);
       if (holes) {
-        for (const k of ['uRlHoleC', 'uRlHoleA']) for (const [i, u] of (b[k] as unknown[]).entries()) expect(g.used.has(u), `${k}[${i}] never reaches the fragment`).toBe(true);
+        for (const k of ['uRlHoleC', 'uRlHoleA', 'uRlHoleS', 'uRlHoleK']) for (const [i, u] of (b[k] as unknown[]).entries()) expect(g.used.has(u), `${k}[${i}] never reaches the fragment`).toBe(true);
       }
     });
   }
@@ -415,13 +534,22 @@ describe('G2: the twin compiles on GLSL and WGSL, and every legacy uniform reach
     const t = await twinOf(legacy({ cut: true, holes: true }).material);
     const { frag } = await compileGlsl(meshOf(t));
     const main = frag.slice(frag.indexOf('void main()'));
-    // One atan per hole (its theta), and one length(vec2) per volume and per hole (each rho), each nested at least one block below
-    // main's own.
-    const atan = main.split('\n').filter((l) => /\batan\(/.test(l));
-    const rho = main.split('\n').filter((l) => /length\( vec2\(/.test(l));
-    expect(atan).toHaveLength(6);
-    expect(rho).toHaveLength(8 + 6);
-    for (const l of [...atan, ...rho]) expect(l.startsWith('\t\t'), `not inside a branch: ${l.trim().slice(0, 80)}`).toBe(true);
+    // GH-1947: a hole's body is two branches deep: the live branch (inside the count and the plane's depth) holds the basis and its
+    // reach test, and the `near` branch under it holds everything that costs (theta twice over, the shapes, the cracks, the pits).
+    // So: the eight volumes' lengths sit one block under main's own; the six reach tests do too; every `atan` (two a hole: the
+    // noise's `fract(atan / 2 pi)` and the cracks' own, six holes) and the shapes' lengths sit at least two deeper.
+    const lines = main.split('\n');
+    const depth = (l: string): number => l.length - l.trimStart().length;
+    const atan = lines.filter((l) => /\batan\(/.test(l));
+    const reach = lines.filter((l) => /^\t\tif \( \( length\( vec2\(/.test(l));
+    const volumes = lines.filter((l) => /^\t\tnodeVar\d+ = length\( vec2\( \( v_positionWorld\.x - buffer/.test(l));
+    expect(atan).toHaveLength(12);
+    expect(reach, 'one reach test a hole, each inside the live branch').toHaveLength(6);
+    expect(volumes).toHaveLength(8);
+    for (const l of atan) expect(depth(l), `an atan outside both branches: ${l.trim().slice(0, 80)}`).toBeGreaterThanOrEqual(4);
+    const shapeLengths = lines.filter((l) => /length\( vec2\( max\(/.test(l));
+    expect(shapeLengths.length).toBeGreaterThanOrEqual(12);
+    for (const l of shapeLengths) expect(depth(l), `a shape's length outside both branches: ${l.trim().slice(0, 80)}`).toBeGreaterThanOrEqual(4);
   });
 
   it('two cut buildings share ONE volume-block node, and two holed and cut buildings compile the SAME program text', async () => {
@@ -549,6 +677,10 @@ describe('G5: the seam and the census', () => {
 // (2886772e0) before this slice. LITERALS: sha256 prefixes printed there from the same calls. GH-1225 rim: the five FRAGMENTS that
 // carry the cut (the cut colour clone, holed+cut, the cut's depth and normal masks, the holed+cut mask) were re-printed for the ragged
 // top (the hash and `yc`); every vertex text and the holes-only programs are the base's, unchanged.
+// GH-1947 (the breach shapes): the four FRAGMENTS that carry the holes (holes colour clone, holed+cut, the holes' depth and the holed+cut
+// mask) were re-printed for the shapes, the soot, the spall and the pits (`HOLES_PARS_GLSL`: two more uniform arrays, `uRlHoleS` and
+// `uRlHoleK`; `rlHoleNoise` with a salt; the coursed, cut and bay openings). No vertex text moved, and nothing that carries no holes did:
+// the cut-only colour clone and the cut's depth and normal masks, and the uncut node program, are byte for byte the base's.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 16);
@@ -566,12 +698,12 @@ describe('G6: no trigger, no change (literals from the base)', () => {
     const cn = cutMaskHook(nor.vertexShader, nor.fragmentShader);
     const hm = maskHook(dep.vertexShader, dep.fragmentShader, [HOLES_MASK_TERM, CUT_MASK_TERM]);
     expect([sha(c.vertex), sha(c.fragment)]).toEqual(['a491ed32c0d86939', '682bafdb1160be02']);
-    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', '58694b70b6ce7aaf']);
-    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', '790414076bbb59a3']);
-    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', '0bba5c33e4f7d137']);
+    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', '6a49729e75158888']);
+    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', '96198455b064ac6b']);
+    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', '3fa4be03f1cae7b0']);
     expect([sha(cm.vertex), sha(cm.fragment)]).toEqual(['b8d81dc534a98db5', '64c6d08ad774cbf5']);
     expect([sha(cn.vertex), sha(cn.fragment)]).toEqual(['fb88b6d8e2fd43e6', 'ff1c4db3f6c29c6f']);
-    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', 'a32caa3774c4a18a']);
+    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', 'fb4b427d218039ed']);
   });
 
   it('an uncut, unholed band material is adopted by nothing and compiles to the node program it compiled to before', async () => {

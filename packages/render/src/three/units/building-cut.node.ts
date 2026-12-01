@@ -15,7 +15,7 @@
  *   drift and the node chunk never statically loads the ThreeRenderer chunk.
  * - **Uniforms:** the volume block is a `uniformArray` over the legacy record's `Float32Array`, BY REFERENCE (three copies it into its
  *   padded buffer every render), and ONE node per record, shared by every twin, so every cut building compiles the same program text.
- *   The count is re-read every render, so the minimap's forced 0 (`photographGround`) suspends the cut here too. The holes are twelve
+ *   The count is re-read every render, so the minimap's forced 0 (`photographGround`) suspends the cut here too. The holes are twenty-four
  *   named `vec4` uniforms over the legacy record's own vectors (not an array: a uniform buffer is named by its node id, which would
  *   give every holed building its own program text).
  * - **Shadow:** r186's shadow pass applies `maskShadowNode || maskNode` to the caster (`Renderer._getShadowNodes`), so this one
@@ -73,6 +73,8 @@ export interface BuildingTwinBound {
   readonly uRlCutInterior?: N;
   readonly uRlHoleC?: readonly N[];
   readonly uRlHoleA?: readonly N[];
+  readonly uRlHoleS?: readonly N[];
+  readonly uRlHoleK?: readonly N[];
   readonly uRlHoleN?: N;
   readonly uRlLip?: N;
   readonly uRlHalo?: N;
@@ -161,16 +163,20 @@ export function createNodeBuildingMaterial(deps: BuildingTwinDeps, legacy: THREE
     if (holesRec.uRlHoleC.value.length !== maths.holeCap) throw new Error(`node building twin: ${holesRec.uRlHoleC.value.length} hole centres, not ${maths.holeCap}`);
     const uRlHoleC = holesRec.uRlHoleC.value.map((vec) => T.uniform(vec));
     const uRlHoleA = holesRec.uRlHoleA.value.map((vec) => T.uniform(vec));
+    const uRlHoleS = holesRec.uRlHoleS.value.map((vec) => T.uniform(vec));
+    const uRlHoleK = holesRec.uRlHoleK.value.map((vec) => T.uniform(vec));
     const uRlHoleN = liveNumber(T, () => holesRec.uRlHoleN.value);
     const uRlLip = T.uniform(holesRec.uRlLip.value);
     const uRlHalo = T.uniform(holesRec.uRlHalo.value);
     const uRlCrack = T.uniform(holesRec.uRlCrack.value);
     const uRlInterior = T.uniform(holesRec.uRlInterior.value);
-    Object.assign(bound, { uRlHoleC, uRlHoleA, uRlHoleN, uRlLip, uRlHalo, uRlCrack, uRlInterior });
+    Object.assign(bound, { uRlHoleC, uRlHoleA, uRlHoleS, uRlHoleK, uRlHoleN, uRlLip, uRlHalo, uRlCrack, uRlInterior });
     const v4 = (u: N): [N, N, N, N] => [u.x, u.y, u.z, u.w];
     holes = {
       c: uRlHoleC.map(v4),
       a: uRlHoleA.map(v4),
+      s: uRlHoleS.map(v4),
+      k: uRlHoleK.map(v4),
       n: uRlHoleN,
       lip: rgb3(uRlLip),
       halo: rgb3(uRlHalo),
