@@ -204,12 +204,14 @@ describe('the Grad shares the heavy class (the lead, 9 Nov), at its own splash',
   });
 });
 
-describe('only heavy artillery draws its row in Phase 1 (the brief, coordinator ruling Q1)', () => {
+describe('only heavy artillery (and, since GH-1930, the tank gun) draws its row (the brief, coordinator ruling Q1)', () => {
   it('every other class keeps its emitter', () => {
     const drawn = Object.entries(MUNITIONS.classes)
       .filter(([, r]) => r?.blast_from === 'class')
-      .map(([c]) => c);
-    expect(drawn).toEqual(['heavy_artillery']);
+      .map(([c]) => c)
+      .sort();
+    // GH-1930: the tank gun's structure and ground strikes draw the `tank_gun` row (its sizing S is nominal, never a reach).
+    expect(drawn).toEqual(['heavy_artillery', 'tank_gun']);
     expect(drawsClassBlast(munitionOf(weapon('mortar_82'))!)).toBe(false);
     expect(drawsClassBlast(munitionOf(weapon('gl_40'))!)).toBe(false);
   });
@@ -322,5 +324,71 @@ describe('the ragdoll push per class (GH-1223)', () => {
     expect(h('mortar')).toBeGreaterThan(h('grenade'));
     expect(h('direct_he')).toBeGreaterThan(h('mortar'));
     expect(h('heavy_artillery')).toBeGreaterThan(h('direct_he'));
+  });
+});
+
+describe("the tank gun's strike on a building or the ground (GH-1930, tech art's table on the issue)", () => {
+  const tank = munitionRow('tank_gun');
+  const heavy = munitionRow('heavy_artillery');
+  const m = munitionForWeapon('gun_120', 0);
+
+  it('gun_120 maps to tank_gun, sized by a nominal S of 1.0 because the sim gives it no splash', () => {
+    expect(weapon('gun_120').splash_tiles ?? 0).toBe(0);
+    expect(m).toEqual({ cls: 'tank_gun', splash: 1.0 });
+    expect(drawsClassBlast(m!)).toBe(true);
+  });
+
+  it('draws no ring: nothing looks like a danger reach (explosion-physics rule 1)', () => {
+    expect(tank.ring).toBeUndefined();
+    expect(ringSpecFor(m!)).toBeNull();
+  });
+
+  it("fireball 0.62 t, crater mean 0.58 t (+-20%), scorch 0.87 t, wall hole r 0.30, the table's literals", () => {
+    expect(munitionFireballTiles(tank, m!.splash)).toBeCloseTo(0.62, 9);
+    expect(munitionCraterTiles(tank)).toBeCloseTo(0.58, 9);
+    expect(tank.crater_spread).toBe(0.2);
+    expect(munitionScorchTiles(tank, m!.splash)).toBeCloseTo(0.87, 9);
+    expect(tank.hole).toEqual({ radius_tiles: 0.3, axis: 'wall' });
+    expect(tank.breach).toEqual({ back: 4, away: 6 });
+  });
+
+  it('its fireball is measured at 200 ms on its own short life (build note B1)', () => {
+    const recipe = classBlastRecipe(tank, m!.splash);
+    const life = recipe[0]!.duration_ms[0];
+    // 360 ms authored, x0.6 for a class that throws jets (`jetsBody`): 216 ms, so it has faded by about 200 ms as the table
+    // asks, and is still alive at the 200 ms the radius is measured at.
+    expect(life).toBeCloseTo(216, 9);
+    expect(flipbookFireRadius(recipe[0]!.scale.base, 200, life)).toBeCloseTo(0.62, 6);
+    expect(life).toBeLessThan(FIREBALL_DURATION_MS);
+  });
+
+  it("is smaller than the 155 in every channel: fireball, crater's largest, scorch, debris, dust, cap, light, shake, push", () => {
+    expect(munitionFireballTiles(tank, 1.0)).toBeLessThan(munitionFireballTiles(heavy, 2.4));
+    // The tank's largest crater stays under the 155's smallest: 0.58 x 1.2 = 0.70 < 0.96 x 0.75 = 0.72.
+    expect(munitionCraterTiles(tank) * (1 + tank.crater_spread!)).toBeLessThan(munitionCraterTiles(heavy) * (1 - heavy.crater_spread!));
+    expect(munitionScorchTiles(tank, 1.0)).toBeLessThan(munitionScorchTiles(heavy, 2.4));
+    expect(tank.debris.clods).toBeLessThan(heavy.debris.clods);
+    expect(tank.debris.chunks).toBeLessThan(heavy.debris.chunks);
+    expect(tank.debris.throw_tiles).toBeLessThan(heavy.debris.throw_tiles);
+    expect(tank.dust!.column_tiles).toBeLessThan(heavy.dust!.column_tiles);
+    expect(tank.dust!.life_ms[1]).toBeLessThan(heavy.dust!.life_ms[1]);
+    expect(tank.dust!.alpha!).toBeLessThan(heavy.dust!.alpha!);
+    expect(tank.flipbook_cap!).toBeLessThan(heavy.flipbook_cap!);
+    expect(tank.jets!.apex_tiles).toBeLessThan(heavy.jets!.apex_tiles);
+    const tl = munitionLightSpec(tank, 1.0)!;
+    const hl = munitionLightSpec(heavy, 2.4)!;
+    expect(tl.intensity ?? 0).toBeLessThan(hl.intensity ?? 0);
+    expect(tl.radius_tiles ?? 0).toBeLessThan(hl.radius_tiles ?? 0);
+    expect(tl.decay_ms ?? 0).toBeLessThan(hl.decay_ms ?? 0);
+    // The shake is 0.6x the 155's, as the issue asks: 2.4 px of 4, falloff 7 t of 12.
+    expect(munitionShake(tank)!.amplitudePx).toBeCloseTo(0.6 * munitionShake(heavy)!.amplitudePx, 9);
+    expect(munitionShake(tank)!.durationMs).toBeLessThan(munitionShake(heavy)!.durationMs);
+    expect(munitionHitStopMs(tank)).toBe(0);
+    expect(tank.ragdoll_push!.horizontal_m_s).toBeLessThan(heavy.ragdoll_push!.horizontal_m_s);
+  });
+
+  it("keeps its dust thinner than the smoke screen and its column 1.8 t, under physics' 3.8 t (flag F2)", () => {
+    expect(tank.dust).toEqual({ column_tiles: 1.8, billows: 8, life_ms: [4000, 6000], alpha: 0.4 });
+    expect(tank.dust!.alpha!).toBeLessThan(0.72);
   });
 });

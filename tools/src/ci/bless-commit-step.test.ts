@@ -79,7 +79,7 @@ interface World {
  * origin/dev = the pictures the PR's branch was cut from, then a bless on dev that re-blessed `rubble` (and `vehicle` when `devAlsoVehicle`).
  * The PR branch is checked out in `clone` with the capture of `scenariosBlessed` laid over its work tree, as the capture step leaves it.
  */
-function world(opts: { blessed: string[]; devAlsoVehicle?: boolean; devAlsoQuiet?: boolean; headerOnly?: boolean } = { blessed: ['aftermath'] }): World {
+function world(opts: { blessed: string[]; devAlsoVehicle?: boolean; devAlsoQuiet?: boolean; headerOnly?: boolean; readmeOnly?: boolean } = { blessed: ['aftermath'] }): World {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'bless-step-'));
   const origin = path.join(dir, 'origin.git');
   gitOk(dir, 'init', '-q', '--bare', '-b', 'dev', origin);
@@ -87,6 +87,7 @@ function world(opts: { blessed: string[]; devAlsoVehicle?: boolean; devAlsoQuiet
   gitOk(dir, 'clone', '-q', origin, seed);
   gitOk(seed, 'checkout', '-q', '-b', 'dev');
   lay(seed, OLD, { commit: 'old', blessedAt: '2026-11-01T00:00:00.000Z', reason: 'first bless' });
+  writeFileSync(path.join(seed, 'tools/golden-baselines/README.md'), 'readme v1\n');
   gitOk(seed, 'add', '.');
   gitOk(seed, 'commit', '-q', '-m', 'dev: baselines at the point the PR was cut');
   gitOk(seed, 'push', '-q', 'origin', 'dev');
@@ -108,10 +109,11 @@ function world(opts: { blessed: string[]; devAlsoVehicle?: boolean; devAlsoQuiet
   gitOk(clone, 'add', 'tools/ci/bless-scoped.mjs');
   gitOk(clone, 'commit', '-q', '-m', 'pr: the workflow and its script');
   // The capture: the blessed scenarios re-rendered on the PR's code, and a new header, over the branch's committed baseline.
+  if (opts.readmeOnly === true) writeFileSync(path.join(clone, 'tools/golden-baselines/README.md'), 'readme v2\n');
   const captured = { ...OLD };
   for (const id of opts.blessed) captured[id as keyof typeof captured] = 'v2-pr';
-  if (opts.headerOnly !== true) for (const id of opts.blessed) writeFileSync(path.join(clone, ENV, `${id}.png`), png(id, 'v2-pr'));
-  writeFileSync(path.join(clone, ENV, 'manifest.json'), manifest(opts.headerOnly === true ? OLD : captured, { commit: 'prsha', blessedAt: '2026-11-30T12:00:00.000Z', reason: 'craters' }));
+  if (opts.headerOnly !== true && opts.readmeOnly !== true) for (const id of opts.blessed) writeFileSync(path.join(clone, ENV, `${id}.png`), png(id, 'v2-pr'));
+  if (opts.readmeOnly !== true) writeFileSync(path.join(clone, ENV, 'manifest.json'), manifest(opts.headerOnly === true ? OLD : captured, { commit: 'prsha', blessedAt: '2026-11-30T12:00:00.000Z', reason: 'craters' }));
 
   const bin = path.join(dir, 'bin');
   mkdirSync(bin);
@@ -150,7 +152,8 @@ function changedAgainstDev(w: World, ref: string): string[] {
 const blob = (w: World, ref: string, file: string): Buffer => Buffer.from(spawnSync('git', ['show', `${ref}:${file}`], { cwd: w.origin }).stdout);
 const manifestAt = (w: World, ref: string): Manifest => JSON.parse(blob(w, ref, `${ENV}/manifest.json`).toString('utf8')) as Manifest;
 
-describe('the commit step writes only what the bless blessed onto dev\'s tip (GH-1927)', () => {
+// Each case builds a git origin and runs the step with bash: ~0.3 s alone, past vitest's 5 s default when the whole directory runs on a loaded box (seen on the follow-up's first full run).
+describe('the commit step writes only what the bless blessed onto dev\'s tip (GH-1927)', { timeout: 60_000 }, () => {
   it('review branch: a bless of aftermath on a ref behind dev\'s rubble changes aftermath.png and the manifest, and nothing else', () => {
     const w = world({ blessed: ['aftermath'] });
     const r = runStep(w, { scenario: 'aftermath', direct: false });
@@ -224,6 +227,14 @@ describe('the commit step writes only what the bless blessed onto dev\'s tip (GH
     expect(manifestAt(w, 'visual-bless/42').reason).toBe('craters');
     expect(manifestAt(w, 'visual-bless/42').scenarios.rubble.sha256).toBe(sha(png('rubble', 'v2-dev')));
     expect(readFileSync(w.summary, 'utf8')).toMatch(/^Scenarios: \(none named: manifest only\)$/m);
+  });
+
+  it('fails the step when the capture changed paths but the scoped write wrote nothing (here only the README changed): no branch, no silent "unchanged"', () => {
+    const w = world({ blessed: ['aftermath'], readmeOnly: true });
+    const r = runStep(w, { scenario: '', direct: false });
+    expect(r.code, r.out).not.toBe(0);
+    expect(r.out).toContain('wrote nothing');
+    expect(git(w.origin, 'branch', '--list', 'visual-bless/42')).toBe('');
   });
 
   it('warns, and does not refuse, that the dispatched ref is behind dev on a picture outside the blessed set (GH-1927 option 3, as a notice)', () => {
