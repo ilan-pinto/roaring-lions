@@ -1,7 +1,23 @@
 # Real turret traverse in the sim (GH-1889): design
 
-Status: DESIGN only, HOLD FOR LEAD. This PR changes no code, no data and no pin. It is a docs file. The build is scheduled after
-Sunday's release (the lead's ruling, 1 Dec 2026), and every number in §3 is the lead's to approve before any of it starts.
+Status: DESIGN, RULED. This PR changes no code, no data and no pin. It is a docs file. The build is scheduled after Sunday's release
+(the lead's ruling, 1 Dec 2026).
+
+## 0. The ruling
+
+**The lead accepted all fourteen decisions in §9 as written** (December 2026, relayed by the factory manager): each decision stands at its
+recommendation, which was also its default. So, for the build:
+
+- D1 the direct-fire turret and mount types of §3 get a turret; the mortar and rocket carriers, aircraft, drones and infantry do not.
+- D2 the rates are §3's table: the Lavi 30 degrees a second (the one sourced figure), the rest the estimate column.
+- D3 the hull is unchanged (option H2). D4 the tolerance is 3 degrees, fixed. D5 the turret is stabilised (an absolute azimuth).
+- D6 a turret with no target stows toward the hull's facing. D7 slot 0 drives the turret, and the coax fires only inside the tolerance.
+- D8 no gate on an air target in v1, and the Remetz is gated at the start of a dwell only. D9 no special ambush rule; the Ashwar row is measured.
+- D10 no arcs in v1. D11 the T0 gate keeps the S4 bars as they are. D12 the field is `mobility.turret_traverse_deg_s`.
+- D13 a `balance` row that leaves its band is a STOP and a report, never a tuning edit in the slice. D14 the renderer's spring retires for a type with a rate.
+
+The numbers in §3 are therefore approved for T1 and T2. The reading in §5.2 is still what the lead sees before the `sim-guard:approved`
+label on the build.
 
 Refs: GH-1889 (the question, the probe PR 1901's findings, and the lead's ruling of 1 Dec: option C); GH-1820 and PR 1821 (the
 muzzle flash at the barrel tip that made the mismatch visible); the `vehicle-movement` skill (rule 3, gap 3, `dynamics.md` §2.5).
@@ -358,7 +374,7 @@ Constructed and run, in the build's commit messages:
 
 ## 9. Decisions for the lead
 
-Each has a recommendation and a default, which is what happens if the lead says nothing.
+Each has a recommendation and a default, which is what happens if the lead says nothing. **All fourteen were accepted as recommended (§0).**
 
 **D1. Which vehicles get a turret in v1.**
 Recommend: the direct-fire turret and mount types of §3 (`mbt_lavi`, `mbt_lavi_camo`, `ifv_namer`, `apc_eitan`, `apc_kipod`,
