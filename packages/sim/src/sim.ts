@@ -206,6 +206,8 @@ import {
   AIR_WANT_DEPART,
   AIR_WANT_UNLOAD_AT,
   MAX_EVAC_POINTS,
+  EVAC_REJOIN_TICKS,
+  ADMITTED_AT_FIELD,
   WOUND_MAX_RADIUS_TILES,
   WOUND_MAX_SECONDS,
   WOUND_NONE,
@@ -4940,6 +4942,9 @@ export class Sim {
     // within reach this tick -- after movement, like evacuation, and before it, so a carrier
     // standing on both a post and an evac point delivers to the post.
     this.stepAidPosts();
+    // GH-1946: men a medic delivered to the field (an evac point, a medevac) count their delay down and rejoin. BEFORE
+    // `stepEvacuation`, so the tick a man is handed off counts nothing and he rejoins EVAC_REJOIN_TICKS ticks later exactly.
+    this.stepRecovery();
     // GH-707 Task 4: a ground carrier on its side's evac point, after it moved and its riders
     // with it. Nothing without wound content.
     this.stepEvacuation();
@@ -10038,6 +10043,9 @@ export class Sim {
   private evacuateAboard(car: number): void {
     for (let i = 0; i < this.count; i++) {
       if (this.carriedBy[i] !== car || this.alive[i] === 0 || !this.horsDeCombat(i)) continue;
+      // GH-1946: one of the carrier's own side's squad men (`woundParent` >= 0: never a last man, an enemy or a civilian)
+      // is HELD at the field and then rejoins; everyone else leaves alive at once, as ever. Read BEFORE `forgetWounded`.
+      const rejoins = EVAC_REJOIN_TICKS > 0 && this.woundParent[i] >= 0 && this.side[i] === this.side[car] && this.side[i] !== 2;
       this.forgetWounded(i);
       // GH-859 P1a exit, DEFENSIVE (cannot fire): `seat` is the only writer of `carriedBy` and it already
       // forgets, and `applyMove` skips a carried unit, so a carried unit is never in a group.
@@ -10051,6 +10059,13 @@ export class Sim {
       this.removed[i] = 1;
       this.moving[i] = 0;
       this.fieldRef[i] = -1;
+      if (rejoins) {
+        // Where he stands (the carrier's tile when he was delivered) is where the squad choice measures from.
+        this.woundState[i] = WOUND_ADMITTED;
+        this.admittedAt[i] = ADMITTED_AT_FIELD;
+        this.woundTimer[i] = EVAC_REJOIN_TICKS;
+        continue;
+      }
       this.woundState[i] = WOUND_GONE;
       this.pendingEvents.push({ kind: 'woundEvacuated', tick: this.tickCount, entity: i, carrier: car, side: this.side[car] });
     }
@@ -10143,6 +10158,7 @@ export class Sim {
     for (let i = 0; i < n; i++) {
       if (this.woundState[i] !== WOUND_ADMITTED) continue;
       const s = this.admittedAt[i];
+      if (s < 0) continue; // GH-1946: held at the field, `stepRecovery`'s
       if (this.stAlive[s] === 0) {
         this.woundState[i] = WOUND_GONE;
         this.admittedAt[i] = -1;
@@ -10222,7 +10238,28 @@ export class Sim {
    * GONE either way; he never comes back on the board as an entity.
    */
   private dischargePatient(i: number, s: number): void {
-    const postSide = this.aidSideOf(s);
+    this.settleWounded(i, this.aidSideOf(s), this.stCx[s], this.stCy[s]);
+  }
+
+  /**
+   * GH-1946: the field's counterpart of `stepAidPosts`' countdown. Once a tick, after `stepEvacuation`: every man HELD at the
+   * field (ADMITTED with `admittedAt` ADMITTED_AT_FIELD) counts `woundTimer` down and at 0 is settled by the post's own rule
+   * (`settleWounded`), measured from where he was delivered (his position: nothing moves a man who is off the board).
+   * Nothing without wound content, and nothing while the rule is off (`EVAC_REJOIN_TICKS` 0 holds nobody).
+   */
+  private stepRecovery(): void {
+    if (!this.woundLive || EVAC_REJOIN_TICKS <= 0) return;
+    for (let i = 0; i < this.count; i++) {
+      if (this.woundState[i] !== WOUND_ADMITTED || this.admittedAt[i] !== ADMITTED_AT_FIELD) continue;
+      const t = this.woundTimer[i] - 1;
+      this.woundTimer[i] = t;
+      if (t <= 0) this.settleWounded(i, this.side[i], this.posX[i], this.posY[i]);
+    }
+  }
+
+  /** The end of a patient's treatment, wherever it was (`dischargePatient`'s body): `side` the side whose post (or whose
+   *  field delivery) it was, (x, y) where the squad choice measures from. */
+  private settleWounded(i: number, postSide: number, x: Fx, y: Fx): void {
     const side = this.side[i];
     this.woundState[i] = WOUND_GONE;
     this.admittedAt[i] = -1;
@@ -10236,7 +10273,7 @@ export class Sim {
         let bestD = 0;
         for (let q = 0; q < this.count; q++) {
           if (!this.canRejoin(q, side, ti)) continue;
-          const d = distSqFx(fx.sub(this.posX[q], this.stCx[s]), fx.sub(this.posY[q], this.stCy[s]));
+          const d = distSqFx(fx.sub(this.posX[q], x), fx.sub(this.posY[q], y));
           if (squad >= 0 && d >= bestD) continue;
           squad = q;
           bestD = d;

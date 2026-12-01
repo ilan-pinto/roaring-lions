@@ -25,6 +25,8 @@
 // epoch as well. Epoch 3, fingerprint 4288273075: fires on civilians (GH-1438 E6) ADDED `CIV_FIRE_WORLD_PIN` and appended
 // two sim snapshot rows (`civFire`, `civFireLive`), so, as at epoch 2, the snapshot schema digest already refuses every older
 // save and the epoch moves with it; no existing pin moved.
-export const SIM_EPOCH_RECORD = { epoch: 3, fingerprint: 4288273075 } as const;
+// Epoch 3, fingerprint 2339740055: the rescue rejoin (GH-1946 slice 1a) ADDED two `tuning.ts` exports, `EVAC_REJOIN_TICKS` (0: the rule off) and
+// `ADMITTED_AT_FIELD`, and moved no pin and no snapshot row, so only the fingerprint follows the tuning list. Switching the rule on is the next commit.
+export const SIM_EPOCH_RECORD = { epoch: 3, fingerprint: 2339740055 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
