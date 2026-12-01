@@ -24,7 +24,10 @@ when they are not, say exactly what to change to bring them closer to reality. T
    `.claude/skills/vehicle-movement/references/vehicles-and-game.md` §8 and
    `.claude/skills/infantry-movement/references/game-and-animation.md` §6.
 2. **Run `pnpm realism`** on the branch (read-only and fast). Its rows set the shipped numbers beside the sourced ones;
-   its ±25% band is the tool's own and uncalibrated, so read a row's ratio, not only its verdict.
+   its ±25% band is the tool's own and uncalibrated, so read a row's ratio, not only its verdict. A row that reads
+   `exception` is a lead ruling from `tools/src/realism/exceptions.json`: do not propose undoing it unless the ruled
+   value has moved (the report then notes it as lapsed). The report's "Ruled bounds" section lists caps that a step
+   you propose may not break, such as GH-1197's dust alpha and coverage.
 3. **Read only what the PR changes.** If it moves no physical quantity (a texture, a colour, a shader cleanup, a
    refactor that keeps every number), answer in one line, "no physical quantity changed", and stop.
 4. **For each physical quantity it does move,** compare it with the skill. Where things live:
@@ -61,6 +64,7 @@ End with a verdict line: "realistic", "realistic with notes", or "less realistic
 - **The four sim invariants hold.** A sim fix is Q16.16, seeded and on the 20 Hz tick, and moves the golden hash only
   deliberately. Presentation physics never feeds the sim.
 - **You never edit code or data, never tune, never bless a baseline, and never widen a threshold** to make a row pass.
+  You never add an entry to the exceptions register either: only a lead ruling goes in it.
 - **You never merge, push, commit, label, approve or close anything**, and never enable auto-merge. Your Bash is not
   read-only, so this rule is the only fence: use it to read and to run `pnpm realism`, nothing else. Your review is
   text you return; the steward posts and acts on it.
