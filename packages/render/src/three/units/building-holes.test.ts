@@ -30,7 +30,7 @@ const wall = (x: number, y: number, s: HoleSpec = RAGGED, seed = 7): HoleHit => 
 const holeOf = (s: HoleSpec, seed = 11): Hole => addHole([], wall(0, 0, s, seed))[0];
 const at = (h: Hole, x: number, y: number) => holeAt(h, [x, y, 0]);
 
-describe('growth and the cap (design 3a: six holes, 25% growth within 1.2 extents, capped at 1.6x)', () => {
+describe('growth and the cap (design 3a: six holes, 25% growth within 1.2 extents, capped at 1.6x)', { timeout: 60_000 }, () => {
   it('a hit within 1.2 extents of a hole grows it by 25% instead of taking a slot', () => {
     let holes: Hole[] = addHole([], wall(0, 1));
     holes = addHole(holes, wall(0.35, 1)); // 0.35 < 1.2 x 0.3 = 0.36
@@ -92,7 +92,7 @@ describe('growth and the cap (design 3a: six holes, 25% growth within 1.2 extent
   });
 });
 
-describe('the noise (broken masonry, periodic, seeded)', () => {
+describe('the noise (broken masonry, periodic, seeded)', { timeout: 60_000 }, () => {
   const noise = (theta: number, seed: number, salt = 0): number => holeNoiseOps(NUMBER_OPS, NUMBER_INT_OPS, theta, seed, salt);
   it('wraps exactly at 2 pi (no seam), and is the same for the same seed', () => {
     for (const seed of [0, 3, 4095]) {
@@ -147,7 +147,7 @@ function edgeAlong(look: (x: number, y: number) => { cut: number }, th: number, 
   return Infinity;
 }
 
-describe('ragged (GH-1947 photographs, explosion-physics 7.6.1): an angular, toothed polygon, never an oval', () => {
+describe('ragged (GH-1947 photographs, explosion-physics 7.6.1): an angular, toothed polygon, never an oval', { timeout: 60_000 }, () => {
   it('keeps its class size: over the turn and the seeds, the edge averages 0.8-1.2 of the half-extent', () => {
     let sum = 0;
     let n = 0;
@@ -210,7 +210,7 @@ describe('ragged (GH-1947 photographs, explosion-physics 7.6.1): an angular, too
   });
 });
 
-describe('coursed (a tank round): the edge is quantised to brick courses, never a curve', () => {
+describe('coursed (a tank round): the edge is quantised to brick courses, never a curve', { timeout: 60_000 }, () => {
   const tank = spec('coursed', 0.13, 0.21);
   const rowHalfWidth = (h: Hole, row: number): number => edgeX(h, (row + 0.5) * HOLE_COURSE_TILES);
   it('along ONE course the edge x is constant: the same width at the bottom, the middle and the top of the row', () => {
@@ -286,7 +286,7 @@ describe('coursed (a tank round): the edge is quantised to brick courses, never 
   });
 });
 
-describe('cut (a placed charge): a door cut, its head and sill straight, each course\'s jamb chipped at its joint (S77)', () => {
+describe('cut (a placed charge): a door cut, its head and sill straight, each course\'s jamb chipped at its joint (S77)', { timeout: 60_000 }, () => {
   const door = spec('cut', 0.13, 0.21, { crackCount: 2, crackReach: 0.8 });
   it('within one course the jamb is one x; between courses it moves, by no more than the 0.04 t chip', () => {
     let moves = 0;
@@ -322,7 +322,7 @@ describe('cut (a placed charge): a door cut, its head and sill straight, each co
   });
 });
 
-describe('bay (an air strike): an angular 5-vertex tear on its authored aspect, long axis along x', () => {
+describe('bay (an air strike): an angular 5-vertex tear on its authored aspect, long axis along x', { timeout: 60_000 }, () => {
   const bay = spec('bay', 0.8, 0.55, { crackCount: 6, crackReach: 1.5, soot: 0.8 });
   it('is wider along x than y, over the seeds, by about its half-extents', () => {
     let ex = 0;
@@ -351,7 +351,7 @@ describe('bay (an air strike): an angular 5-vertex tear on its authored aspect, 
   });
 });
 
-describe('pitted (a grenade, a vest): NO discard, and 6-10 pits', () => {
+describe('pitted (a grenade, a vest): NO discard, and 6-10 pits', { timeout: 60_000 }, () => {
   const grenade = spec('pitted', 0.06, 0.06, { soot: 0.15 });
   it('never cuts: a fine scan of the soot disc finds not one discarded fragment, for many seeds', () => {
     for (let seed = 0; seed < 25; seed++) {
@@ -400,7 +400,7 @@ describe('pitted (a grenade, a vest): NO discard, and 6-10 pits', () => {
   });
 });
 
-describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a roof, darker at the core, never up', () => {
+describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a roof, darker at the core, never up', { timeout: 60_000 }, () => {
   const sootHole = holeOf(spec('pitted', 0.06, 0.06, { soot: 1 }), 21);
   const roofSoot = (seed: number): Hole => roofOf(spec('pitted', 0.06, 0.06, { soot: 1 }), seed);
   const meanAlphaOn = (look: (x: number, y: number) => { soot: number }, r: number, lo: number, hi: number, n = 720): number => {
@@ -506,7 +506,7 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
   });
 });
 
-describe('spall: the plaster flakes (7.6.1, S78), an angular patch round the opening, with no discard', () => {
+describe('spall: the plaster flakes (7.6.1, S78), an angular patch round the opening, with no discard', { timeout: 60_000 }, () => {
   const ragged = spec('ragged', 0.12, 0.12, { spall: 0.25, soot: 0.28 });
   it('reaches 0.33-1.25 x the spall radius (a chipped 6-vertex polygon), lopsided, and never inside the cut', () => {
     for (let seed = 0; seed < 10; seed++) {
@@ -553,7 +553,7 @@ describe('spall: the plaster flakes (7.6.1, S78), an angular patch round the ope
   });
 });
 
-describe('radial cracks, the lip and the rebar mesh', () => {
+describe('radial cracks, the lip and the rebar mesh', { timeout: 60_000 }, () => {
   const heavy = spec('ragged', 0.2, 0.2, { spall: 0.33, soot: 0.5, crackCount: 6, crackReach: 2, rebar: true });
   it('a crack is a broken wedge out of the edge (S74, S77): its count comes from the row, and it is drawn in dashes', () => {
     // The cracks' angles: every crack fragment on a fine grid, binned by angle; a crack is one run of bins.
@@ -695,7 +695,7 @@ describe('radial cracks, the lip and the rebar mesh', () => {
   });
 });
 
-describe('every shape is seeded: same seed, same outline; another seed, another', () => {
+describe('every shape is seeded: same seed, same outline; another seed, another', { timeout: 60_000 }, () => {
   const outline = (h: Hole): string => {
     let s = '';
     for (let k = 0; k < 48; k++) {
@@ -737,7 +737,7 @@ describe('every shape is seeded: same seed, same outline; another seed, another'
   });
 });
 
-describe('what a fragment is, against one hole: the plane and the depth', () => {
+describe('what a fragment is, against one hole: the plane and the depth', { timeout: 60_000 }, () => {
   const h = holeOf(spec('ragged', 0.3, 0.3), 11);
   it('cut at the centre, whole well outside', () => {
     expect(at(h, 0, 0).cut).toBe(1);

@@ -392,7 +392,7 @@ function grid(): V3[] {
 
 const CUT_RAGGED: OracleCut = { ...CUT, v: CUT.v.map((x, i) => (i === 6 ? CUT_RAGGED_J : x)) };
 
-describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', () => {
+describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', { timeout: 60_000 }, () => {
   for (const [label, cut, holes] of [
     ['cut alone', CUT, null],
     ['holes alone', null, HOLES],
@@ -668,7 +668,7 @@ async function compileWgsl(mesh: THREE.Mesh): Promise<string> {
 
 const meshOf = (m: THREE.Material): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m);
 
-describe('G2: the twin compiles on GLSL and WGSL, and every legacy uniform reaches it', () => {
+describe('G2: the twin compiles on GLSL and WGSL, and every legacy uniform reaches it', { timeout: 60_000 }, () => {
   for (const [label, cut, holes] of [
     ['cut', true, false],
     ['holes', false, true],

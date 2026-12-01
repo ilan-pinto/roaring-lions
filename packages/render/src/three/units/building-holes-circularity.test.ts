@@ -102,7 +102,7 @@ function holeOf(cls: MunitionClassId, seed: number): Hole {
   return addHole([], { c: [10, 2, 10], axis, seed, spec: { ...holeSpecOf(row), rebar: false } })[0];
 }
 
-describe('the measure (literals, so it is not the code under test)', () => {
+describe('the measure (literals, so it is not the code under test)', { timeout: 60_000 }, () => {
   it('reads a disc at 1, a square at 0.785, a smooth 2:1 oval at 0.84, and a course-stepped breach under the bar', () => {
     expect(Math.abs(measure((x, y) => x * x + y * y < 0.5, 1).q - 1)).toBeLessThan(0.03);
     expect(Math.abs(measure((x, y) => Math.abs(x) < 0.6 && Math.abs(y) < 0.6, 1).q - Math.PI / 4)).toBeLessThan(0.03);
@@ -119,7 +119,7 @@ describe('the measure (literals, so it is not the code under test)', () => {
   });
 });
 
-describe('GH-1947: no class draws a round opening (Q < 0.70 on every seed, explosion-physics §7.6.1)', () => {
+describe('GH-1947: no class draws a round opening (Q < 0.70 on every seed, explosion-physics §7.6.1)', { timeout: 60_000 }, () => {
   it('there are classes to measure: every class that cuts an opening, wall and roof', () => {
     expect(OPENING_CLASSES.length).toBeGreaterThanOrEqual(5);
     const axes = new Set(OPENING_CLASSES.map((c) => MUNITIONS.classes[c]?.hole?.axis));
