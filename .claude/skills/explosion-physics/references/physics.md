@@ -23,7 +23,7 @@ Conventions used throughout:
 4. [Fragments and debris](#4-fragments-and-debris) (4.6: the first two seconds, jets and rays; 4.7: the curtain landing and the base surge)
 5. [Craters](#5-craters) (5.5: shape against angle and fuze)
 6. [Dust and smoke](#6-dust-and-smoke)
-7. [Building response](#7-building-response)
+7. [Building response](#7-building-response) (7.6: the shape of a breach and its heat marks)
 8. [Sources](#sources)
 
 ---
@@ -832,6 +832,90 @@ So the dense, view-blocking part of a collapse cloud lasts **seconds to a minute
 
 ---
 
+### 7.6 The shape of a breach and its heat marks (GH-1947)
+
+What a hit leaves in a wall or roof. The lead, 1 Dec 2026: "the damage should not be round. It should be the physics of
+the blast." Sourced where marked; the edge shapes are partly inferred from failure modes (marked).
+
+**Unreinforced masonry (brick, block, stone):**
+- **Charge against size.** The breaching formula is `P = R^3 K C`: P lb TNT, R the breaching radius in ft (for a contact
+  charge, R = the wall thickness [via search]), K the material factor (good masonry, block or rock 0.88 at or under
+  0.3 m and 0.48 from 0.3 to 0.9 m; dense concrete or first-class masonry 1.14), C the tamping factor (1.0-3.6) [S67]. A
+  0.3 m brick wall then takes about 1.8 lb TNT, for a hole about 2R = 0.6 m across [derived; the hole width an estimate].
+- **Field sizes** (unreinforced concrete, C4): 2 lb a mousehole (24 x 30 in), 5 lb a man-sized hole (50 x 30 in), 7 lb
+  two men, 10 lb a vehicle [S68 para 7-1k, 8-9a(3)]. **A breach is taller than wide or wide than tall, never a disc.**
+- **The edge follows the joints.** Masonry breaks mostly into whole bricks [S11]; a blast fails a wall out of plane with
+  bricks leaving whole [S69, via search]; stair-step cracking through the joints is masonry's shear mode [via search,
+  seismic literature]. So a toothed edge along the courses, with stair-step cracks running one to two hole radii out,
+  is the consistent picture [estimate].
+- **Weak and strong spots.** Aim 6-12 in from the side or bottom of a window; corners are reinforced and harder to
+  penetrate [S68 Table 7-10]. Lintels: nothing found.
+
+**Reinforced concrete** (300 mm slab, TNT in contact) [S70, Table 3]:
+
+| Charge | Damage | Front crater | Rear spall |
+|---|---|---|---|
+| 1.0 kg | medium spall | 45 cm | 77 cm |
+| 1.6 kg | severe spall | 67 cm | 78 cm |
+| 2.2 kg | perforation | 75 cm | 99 cm |
+| 5.0 kg | perforation | 108 cm | 109 cm |
+
+- **The far face is wider:** about 1.7x the front crater near the threshold, falling to about 1x at heavy overmatch
+  [derived]. Scaled thickness `T / W^(1/3)` about 0.30 m/kg^(1/3) for medium spall, 0.26 severe, 0.23 or less to perforate
+  [derived].
+- **The look:** a cone-shaped front crater; radial and circumferential cracks round both the crater and the spall; a
+  cross-shaped crack along the central rebar lines on the rear face; rebar pulled out, bent, sometimes broken [S70].
+- **Gun fire leaves the bars:** a "jail window" of bars about 3/4 in thick at 6-8 in; a 120 mm HEAT round does not cut
+  them all, a 105 mm HEP round cuts them and leaves a 20 in hole; a 45-degree impact shrinks a tank-round hole by about
+  a third [S68 para 7-10b, 7-11d].
+
+**Roofs and indirect fire:**
+- Indirect fire lands on roofs and upper storeys [S68 7-12a]. A 60 mm bomb is about 1-2 lb TNT; an 81 mm on delay
+  penetrates light roofs; a 120 mm is about 10 lb and penetrates deep [S68 7-9].
+- **155 mm:** penetrates up to 38 in of brick or 28 in of reinforced concrete; five rounds breach 1.5 m in a 1 m wall.
+  **A superquick fuze blows the rubble into the building; a delay fuze blows it out into the street** [S68 7-12c].
+  A delay fuze perforates the roof and bursts inside [S71].
+- A grenade bursting on a floor sends fragments and spall to the floor below; wooden floors suffer most [S68 7-8].
+- Tile-roof hole sizes and fragment patterns: not found.
+
+**Shaped charges (RPG, HEAT) on masonry** [S68 7-5a(1), 7-5d]:
+- The hole is "often too small to use as a loophole" (under 8 in); spall is limited, and only people in line with the
+  impact are hurt; heavy stone usually shows a surface crater only.
+- Brick takes 3-5 AT4 or Carl Gustaf rounds to breach; one tank HEAT round normally makes a breach (50 x 30 in) in all
+  but the thickest masonry, and demolishes brick veneer.
+- **So a light HEAT round leaves a small entry and a NARROW spall cone, not a wide breach.**
+
+**Placed charges cut clean:** a silhouette charge "makes entry hole to exact specifications"; a picket charge gave a hole
+about 4 ft wide and 8 ft high in unreinforced concrete: the hole follows the charge's shape [S68 ch. 8].
+
+**Heat:**
+- A 100 t TNT burst radiated 3.8-6.6% of its energy as heat, its pulse peaking near 20 ms, the fireball falling to about
+  2,500 K [S72, via search].
+- Visible charring of wood needs about 10-15 cal/cm^2, and very short pulses do less per unit energy [S4 §7.31, §7.38].
+- At 5% thermal yield from a point source [derived]: a 155 mm (6.9 kg TNT) gives about 2.7 cal/cm^2 at 1 m and 0.3 at
+  3 m; a 500 lb bomb (about 110 kg) about 5 cal/cm^2 at 3 m. All are under the charring threshold.
+- **So the marks are SOOT and dust, not burns.** Char or blistered paint needs a secondary fire or fuel [estimate].
+- Explosions leave soot even on distant surfaces [S73, via search]. The upward V of soot is a FIRE pattern, not an
+  explosion's [via search]. A radial soot halo centred on the seat, darker for TNT, smudged upward only where something
+  keeps burning, is the consistent picture [estimate]. The fireball glows 0.1-0.4 s (§3.2), with no lasting glow.
+
+**Not found:** the UFC 3-340-02 spall and breach curves (front matter only), McVay's thresholds (DTIC 403), the Remennikov
+breach equation (abstract only), RPG-7 masonry data, the NFPA 921 explosion chapter, and any blast source for soot
+rising above a hole.
+
+**For VFX** [estimate unless marked]:
+- **Grenade:** no hole in brick or block (fragments do not penetrate, [S68]); pitting and a soot halo about 0.5-1 m.
+- **RPG (HEAT):** an entry under 20 cm [S68]; a far-face spall a narrow cone about 2x the entry; stone, a surface crater
+  only [S68].
+- **Tank HE (120 mm):** about 1.3 x 0.75 m in brick [S68: 50 x 30 in]; bars left across it in concrete [S68]; about a
+  third smaller at 45 degrees [S68].
+- **155 mm on a roof:** a hole about 1 m; a far-face (ceiling) spall 1.3-1.7x the entry; radial and rebar-cross cracks
+  [from S70]; superquick throws debris in, delay out [S68].
+- **Bomb:** no sourced hole size; a whole bay down is plausible.
+- **Placed charge:** a clean, charge-shaped outline [S68]; about 0.6 m per 0.3 m of brick [derived].
+- **Every masonry edge:** toothed along the courses, with stair-step cracks one to two radii out.
+- **Every heat mark:** soot, not char, and no lasting glow.
+
 ## Sources
 
 - [S1] Price, M. A. (2005). *Effects of Cylindrical Charge Geometry and Secondary Combustion Reactions on
@@ -974,6 +1058,18 @@ So the dense, view-blocking part of a collapse cloud lasts **seconds to a minute
 - [S65] Project Sedan, PNE-217P (§3.6 p. 27; §4.2 p. 30; read by OCR). https://www.osti.gov/servlets/purl/4715158
 - [S66] Moore, J. G. (1967). Base surge in recent volcanic eruptions (via search).
   https://www.usgs.gov/publications/base-surge-recent-volcanic-eruptions
+- [S67] US Army breaching formula `P = R^3 K C`, Table 5-5 and Fig. 5-8 (as reproduced in a Ranger Handbook copy):
+  https://studfile.net/preview/1715212/page:10/
+- [S68] US Army FM 3-06.11, *Combined Arms Operations in Urban Terrain*, ch. 7 and 8 (paras 7-1k, 7-5, 7-8, 7-9, 7-10b,
+  7-11d, 7-12, Table 7-10, 8-9): https://www.theblackvault.com/documents/fm/fm30611/ch7.pdf ,
+  https://www.theblackvault.com/documents/fm/fm30611/ch8.pdf
+- [S69] Masonry wall blast failure modes (via search): https://clok.uclan.ac.uk/48559/1/computation-11-00165.pdf
+- [S70] Contact explosions on 300 mm reinforced concrete slabs, *Scientific Reports* (2024), Table 3:
+  https://doi.org/10.1038/s41598-024-74774-x (read via PMC11514225)
+- [S71] US Navy (1944), perforation of bombs and projectiles in shore installations, para 4:
+  https://www.ibiblio.org/hyperwar/NHC/NewPDFs/USN/USN%20Manuals%20and%20Reports/USN.Perf.Bombs.Project.v.Shore.Installations.1944-05-09.pdf
+- [S72] Thermal radiation from a 100-ton TNT burst (abstract, via search): https://www.osti.gov/biblio/4786722
+- [S73] "Bomb (Explosion) Investigations", encyclopedia.com (via search).
 - Not opened (403 or not reachable this session, cited for orientation only): UFC 3-340-02
   https://www.wbdg.org/dod/ufc/ufc-3-340-02 ; Karlos & Solomos, JRC EUR 26456 (2013)
   https://publications.jrc.ec.europa.eu/repository/handle/JRC87200 ; Kinney & Graham, *Explosive Shocks in
