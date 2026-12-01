@@ -122,7 +122,8 @@
             "column_tiles": { "type": "number", "exclusiveMinimum": 0 },
             "billows": { "type": "integer", "minimum": 1, "maximum": 64 },
             "life_ms": { "$ref": "#/$defs/ms_range" },
-            "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+            "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "spread": { "type": "number", "minimum": 0, "maximum": 1, "description": "GH-1962: an emitter class's smoke billows leave sideways at up to this fraction of the top rise speed (a broad cauliflower, not a pillar). Absent or 0: the emitter's own sideways speed." }
           }
         },
         "skirt": {
@@ -147,6 +148,15 @@
             "elevation_deg": { "type": "array", "items": { "type": "number", "minimum": 10, "maximum": 85 }, "minItems": 2, "maxItems": 2 },
             "puffs": { "type": "integer", "minimum": 1, "maximum": 16 },
             "puff_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
+            "body": {
+              "description": "GH-1962: this class's smoke body over its jets: its density (absolute, replacing the shared 0.6) and how far each billow trails back along its rise (negative, replacing the shared -0.6). Absent: the shared body.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.6 },
+                "trail": { "type": "number", "minimum": -0.6, "exclusiveMaximum": 0 }
+              }
+            },
             "sheath": {
               "type": "object",
               "required": ["puffs", "scale_tiles", "life_ms", "alpha"],

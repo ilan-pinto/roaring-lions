@@ -317,6 +317,7 @@ import {
   SUPPORT_PROFILE,
   supportKindForProfile,
   ringSpecFor,
+  withClassColumn,
   type Munition,
   type MunitionClassId,
 } from './munitions';
@@ -2303,6 +2304,8 @@ export class ThreeRenderer implements Renderer {
   private debris: DebrisPool | null = null;
   /** GH-1197: a class blast's flipbook recipe, built once per (class, splash). */
   private readonly classRecipes = new Map<string, FlipbookLayerSpec[]>();
+  /** GH-1962: an emitter's flipbook recipe with a class's own column rise (`withClassColumn`), keyed `emitter:class`. */
+  private readonly classColumnRecipes = new Map<string, readonly FlipbookLayerSpec[]>();
   /** GH-1197: the munition each `swarmBatchList` entry dives with (null: none), rebuilt beside it. */
   private swarmMunitions: (Munition | null)[] = [];
   /** The ground's world Y at (x, z) tiles, for the blast rings; one closure, not one a frame. */
@@ -7999,7 +8002,7 @@ export class ThreeRenderer implements Renderer {
     // GH-1197: the call's two-part ring and its debris.
     this.spawnReachFx(ring, tx, ty);
     const yawTurns = tileHash(Math.floor(tx), Math.floor(ty));
-    this.spawnCollapseFx(emitterId, tx, ty, power, yawTurns, 0, ring !== null && munitionRow(ring.cls).jets !== undefined);
+    this.spawnCollapseFx(emitterId, tx, ty, power, yawTurns, 0, ring !== null && munitionRow(ring.cls).jets !== undefined, ring?.cls ?? null);
     const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, tx, ty);
     const light = blastLightSpec(em, power);
     if (light) {
@@ -8119,7 +8122,7 @@ export class ThreeRenderer implements Renderer {
    * climbing past it as the fireball fades -- an emergent sequencing from
    * each effect's own envelope shape, not an explicit spawn-time delay.
    */
-  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false): boolean {
+  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false, munitionCls: MunitionClassId | null = null): boolean {
     if (!this.particleSystem) return false;
     const em = this.emitterLibrary.byName(id);
     if (!em) return false;
@@ -8129,9 +8132,9 @@ export class ThreeRenderer implements Renderer {
     // flipbook once the atlases are in; the shards stay. One with none --
     // `structure_collapse`, `tunnel_collapse`, `demolition_blast` -- runs the
     // loop below exactly as before.
-    const full = this.flipbookRecipeOf(em);
+    const full = this.classColumnRecipe(id, this.flipbookRecipeOf(em), munitionCls);
     // GH-1918: a landing that throws ejecta jets reshapes the recipe's body around them (`jetsBody`).
-    const recipe = full && jetsShape ? jetsBody(full) : full;
+    const recipe = full && jetsShape ? jetsBody(full, undefined, munitionCls !== null ? munitionRow(munitionCls).jets?.body : undefined) : full;
     if (recipe && !this.quiet) {
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, bx, by);
       // `liftWu` (GH-709, an airburst) raises the whole recipe; 0 for every
@@ -8165,6 +8168,18 @@ export class ThreeRenderer implements Renderer {
       this.particleSystem.spawn(layer, bx, by, 0.25, 1, prio, fxLayer);
     }
     return true;
+  }
+
+  /** GH-1962: `recipe` with the class's own column rise (`withClassColumn`), cached per `emitter:class`; the recipe itself when either is null. */
+  private classColumnRecipe(emitterId: string, recipe: readonly FlipbookLayerSpec[] | null, cls: MunitionClassId | null): readonly FlipbookLayerSpec[] | null {
+    if (recipe === null || cls === null) return recipe;
+    const key = `${emitterId}:${cls}`;
+    let out = this.classColumnRecipes.get(key);
+    if (out === undefined) {
+      out = withClassColumn(recipe, munitionRow(cls));
+      this.classColumnRecipes.set(key, out);
+    }
+    return out;
   }
 
   /**
@@ -13833,7 +13848,7 @@ export class ThreeRenderer implements Renderer {
     if (power <= 0) return;
     const yawTurns = tileHash(Math.floor(tx), Math.floor(ty));
     const jetsCls = munition?.cls ?? SHELL_KIND_CRATER_CLASS[kind];
-    this.spawnCollapseFx(SHELL_IMPACT_EMITTER_ID, tx, ty, power, yawTurns, 0, munitionRow(jetsCls).jets !== undefined);
+    this.spawnCollapseFx(SHELL_IMPACT_EMITTER_ID, tx, ty, power, yawTurns, 0, munitionRow(jetsCls).jets !== undefined, jetsCls);
     // R-Q/G0 #14: the mortar/Grad half of the blast, at the ROUND's own
     // power (0.3 mortar, 0.45 rocket) rather than a kill's. Same four calls
     // as the vehicle-kill branch and the same silent no-ops when the emitter
@@ -14271,7 +14286,7 @@ export class ThreeRenderer implements Renderer {
     const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, l.x, l.y);
     // Defilade T4 (D6): `missile_impact`'s flipbook recipe replaces its
     // fireball and smoke once the atlases are in; the spall shards stay.
-    const recipe = this.flipbookRecipeOf(em);
+    const recipe = this.classColumnRecipe(MISSILE_IMPACT_EMITTER_ID, this.flipbookRecipeOf(em), l.munition?.cls ?? null);
     if (recipe && !this.quiet) {
       this.flipbook.spawnRecipe(recipe, l.x, worldY, l.y, l.power, l.headingTurns * Math.PI * 2);
     }

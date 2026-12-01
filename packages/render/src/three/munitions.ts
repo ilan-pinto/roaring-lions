@@ -60,7 +60,9 @@ export interface MunitionClassRow {
   ring?: MunitionRingRow;
   lobes?: { count: number; throw_tiles: number; scale_of_fireball: number };
   debris: { clods: number; chunks: number; throw_tiles: number; apex_tiles: number };
-  dust?: { column_tiles: number; billows?: number; life_ms: [number, number]; alpha?: number };
+  /** `spread` (GH-1962): an emitter class's smoke billows leave sideways at up to this fraction of the top rise speed, so a fresh burst is
+   *  a broad cauliflower rather than a pillar (0 keeps the emitter's own sideways speed). */
+  dust?: { column_tiles: number; billows?: number; life_ms: [number, number]; alpha?: number; spread?: number };
   skirt?: { billows: number; radius_tiles: [number, number]; life_ms: [number, number]; alpha: number };
   flipbook_cap?: number;
   /** GH-1918: the first second's radial ejecta jets (`ejecta-jets.ts`); a class without one throws none. */
@@ -295,6 +297,40 @@ function smokeUpFor(heightTiles: number, atS: number): number {
 
 /** The age the column's top is read at, seconds (the mock's 3 s frame). */
 const COLUMN_READ_S = 3;
+/**
+ * GH-1962: a class that draws its blast from an EMITTER (`blast_from: 'emitter'`: grenade, mortar, direct_he, air_strike) stands the
+ * emitter's smoke column at the class's own `dust.column_tiles`, read at the same 3 s as `classBlastRecipe`'s. The emitters
+ * (`shell_impact`, `missile_impact`, `barrage_impact`, `air_strike_impact`) are shared across classes and power, and all carry one
+ * rise (0.3 to 0.6 t/s), so before this every one of them drew the same ~1.2 t column whatever the class row said.
+ *
+ * It changes ONE field, the smoke layer's `velocity.up`: the top billow's speed, and the slowest at `EMITTER_COLUMN_SLOW_FRACTION`
+ * of it. The shipped emitters used 0.5; 0.25 lets the column stand on the ground with a stem rather than float as a ball (the
+ * tech-artist's read). Count, scale, alpha, tint, life, radial spread and delay are the emitter's own, so the DENSITY half of the
+ * GH-1197 caps (a fixed number of billows of a fixed size and alpha) is untouched: `munitions.test.ts` pins every other field
+ * equal. The COVERAGE half is NOT guaranteed by this: the same billows spread over a taller column overlap less, and a class that
+ * draws ejecta jets (`jetsBody`) trails each billow along its rise, so a faster rise is a longer quad. Coverage and fill are
+ * measured on the capture (GH-1962 PR comments), not assumed. A class with no `dust`, a recipe with no smoke
+ * layer, or a class that draws its own row (`heavy_artillery`) returns the recipe it was given.
+ */
+export const EMITTER_COLUMN_SLOW_FRACTION = 0.25;
+export function withClassColumn(recipe: readonly FlipbookLayerSpec[], row: MunitionClassRow): readonly FlipbookLayerSpec[] {
+  if (row.blast_from !== 'emitter' || row.dust === undefined) return recipe;
+  const top = smokeUpFor(row.dust.column_tiles, COLUMN_READ_S);
+  const spread = row.dust.spread;
+  return recipe.map((l) =>
+    l.type === 'smoke' && l.at_ground !== true
+      ? {
+          ...l,
+          velocity: {
+            ...l.velocity,
+            up: [EMITTER_COLUMN_SLOW_FRACTION * top, top] as [number, number],
+            ...(spread !== undefined && spread > 0 ? { radial: [EMITTER_COLUMN_SLOW_FRACTION * spread * top, spread * top] as [number, number] } : {}),
+          },
+        }
+      : l
+  );
+}
+
 /** Column billows: quad scale `base + rand`, a little radial spread, a soot-dust tint (the mock's 0.4 toward gunmetal). */
 const COLUMN_SCALE = { base: 1.1, rand: 1.2 } as const;
 const COLUMN_TINT = 0.6;
@@ -370,7 +406,7 @@ export function classBlastRecipe(row: MunitionClassRow, splash: number): Flipboo
     });
   }
   // GH-1918: a class that throws ejecta jets throws its clods AS the jets, and its body relaxes after them (`jetsBody`).
-  return row.jets ? jetsBody(layers) : layers;
+  return row.jets ? jetsBody(layers, undefined, row.jets.body) : layers;
 }
 
 /** Instances a recipe spawns at full detail. */
