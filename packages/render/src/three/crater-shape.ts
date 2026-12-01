@@ -111,6 +111,7 @@ const CLASS_INDEX: Readonly<Record<MunitionClassId, number>> = {
   air_strike: 5,
   demolition: 6,
   blade: 7,
+  tank_gun: 8,
 };
 
 function smoothstep(e0: number, e1: number, x: number): number {
