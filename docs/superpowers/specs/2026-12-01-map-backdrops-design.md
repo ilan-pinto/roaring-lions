@@ -1,6 +1,6 @@
 # Ground beyond every map's edge: slicing and decisions (GH-1402)
 
-Status: DESIGN ONLY, for the lead's ruling. No code, no art, no render, no Meshy call. Author: tech art.
+Status: **RULED 1 Dec 2026: the lead accepted D1 to D6 as recommended** (section 7). Design only: no code, no art, no render, no Meshy call here. Author: tech art.
 Issue: GH-1402 (epic, D7, "zoomed out, most maps end in a slab edge"). Depends on the backdrop kit work in GH-161.
 Skills read: `levant-terrain`, `rts-art-direction`. Notes read: `docs/agent-notes/terrain-rendering.md` ("The valley backdrop").
 Numbers are tagged **measured** (read from the repo today), **derived** (arithmetic on measured values) or **estimate** (not measured; a Mac run settles it).
@@ -54,22 +54,26 @@ The check is geometric, so zoom does not matter: a point that hides no map groun
 
 ## 6. Slices (each 1 to 5 days; every check ships red first; every frame-moving slice goes to the bless path from CI numbers, after the lead has seen the picture)
 
-| # | Slice | Days | Needs |
-|---|---|---|---|
-| S0 | Region table: one line per map (region, kit, valley axis, or a named reason). Docs plus the census test | 1 | the lead's D4 |
-| S1 | `backdrop:layout`: registry, `--kit`, `--check`, safe `--write`, 80 and 96 grammar, theme floor tones | 3 to 4 | none |
-| S2 | Lozenge test per kit and per map; census adds atlas and floor to the memory figure | 2 | S1 |
-| S3 | **Batch A, kit K1:** `ein_qasab`, `wadi_halam_2/3/5/basin`, `tile_green` | 2 | S1, S2; Mac mock frames |
-| S4 | **Batch B, kit K1:** the 11 highland maps (includes `umm_zeitoun_4`, the store frame, and `tel_marum`, a gated map). Mock first, then the block per map | 3 to 4 | S3 |
-| S5 | **Kit K2 "plain"** spec, then Blender build, export, `validate:meshes` and registry entry | 8 to 10 (estimate; K1 is the only precedent) | D2, D3 |
-| S6 | **Batch C, kit K2:** the coastal arid maps | 3 | S5 |
-| S7 | **Large maps** (`rujm_sawda`, `milh_flats_l`, `wadi_tarfan_l`): placed-triangle cap, `perf:memory` and the frame bench on the Mac | 3 | S4 or S6 |
-| S8 | **Kit K3 "escarpment"** (desert wadi, basalt recolour), then its maps | 8 to 10 + 2 | D1 |
-| S9 | Close-out: the named-reason list, release note, the done check from the issue | 1 | all |
+Stations: **cloud** is a cloud builder (code, tests, data, docs); **Old Mac** is RL Old Mac (Blender kit work, the D6 mock frames and the Metal measurements, which need a GPU).
+
+| # | Slice | Days | Station | Needs |
+|---|---|---|---|---|
+| S0 | Region table: one line per map (region, kit, valley axis, or a named reason). Docs plus the census test | 1 | cloud | none (D4 ruled) |
+| S1 | `backdrop:layout`: registry, `--kit`, `--check`, safe `--write`, 80 and 96 grammar, theme floor tones | 3 to 4 | cloud | none |
+| S2 | Lozenge test per kit and per map; census adds atlas and floor to the memory figure | 2 | cloud | S1 |
+| S3 | **Batch A, kit K1:** `ein_qasab`, `wadi_halam_2/3/5/basin`, `tile_green` (cloud writes the blocks; Old Mac takes the D6 mock frames) | 2 | cloud, then Old Mac for the frames | S1, S2 |
+| S4 | **Batch B, kit K1:** the 11 highland maps (includes `umm_zeitoun_4`, the store frame, and `tel_marum`, a gated map). Mock first (Old Mac), then the block per map (cloud) | 3 to 4 | Old Mac (mock), then cloud | S3 |
+| S5 | **Kit K2 "plain"**: spec, Blender build, export, `validate:meshes`, registry entry. Code-built like K1, 1024 px atlas, no Meshy | 8 to 10 (estimate) | Old Mac (Blender); the registry entry is cloud | S1 |
+| S6 | **Batch C, kit K2:** the coastal arid maps, after the K2 mock | 3 | Old Mac (mock), then cloud | S5 |
+| S7 | **Large maps** (`rujm_sawda`, `milh_flats_l`, `wadi_tarfan_l`): thin far-side pieces to hold the placed cap (D5), then `perf:memory` and the frame bench | 3 | cloud (blocks, thinning), Old Mac (the Metal runs) | S4 or S6 |
+| S8 | **Kit K3 "escarpment"** (desert wadi, basalt recolour), then its maps. Built only after K2's batch has been seen by the lead (D2) | 8 to 10 + 2 | Old Mac (Blender), then cloud | S6 seen |
+| S9 | Close-out: the named-reason list, release note, the done check from the issue | 1 | cloud | all |
 
 Order of maps, by value per day: **K1 batches first** (16 maps for about 9 days, no new art, and the highland batch holds the store frame), then K2 for the Marj group (the most numerous arid cluster), then the large maps, then K3.
 
 ## 7. Decisions for the lead (each with my recommendation and a default that applies if no answer comes)
+
+**Ruling, 1 Dec 2026: the lead accepted D1 to D6 as recommended.** Where a recommendation and a default differ below, the recommendation applies: D2 builds K2 now (K3 only after K2's batch is seen), D4 gives blocks to every map and a named reason only for a map the lead later says is not shown, and D6's mock frames are taken before each batch.
 
 - **D1. Is a kit per region right, or one valley kit everywhere?** *Recommend:* per region. One green valley over a desert breaks `levant-terrain`'s rules and reads as a second art register (GH-1401). *Default:* K1 for green, wetland and highland; K2 and K3 stay unbuilt until D2 is answered, and arid maps keep the skirt.
 - **D2. Art for new kits: two kits, K2 "plain" and K3 "escarpment".** Numbers per kit (estimate): about 19 pieces with LOD1 twins, 60k to 120k triangles in the file (the placed cap of 250k stays), one 1024 px atlas of 5.3 MiB, 8 to 10 days of Blender work, no Meshy. *Recommend:* build K2 now and K3 after K2's batch is seen. *Default:* **no Meshy, no spend**; K2 only, code-built in Blender like K1.
