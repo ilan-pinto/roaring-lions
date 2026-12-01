@@ -222,6 +222,7 @@ import { BuildingHoleMaterials, type HoleColors } from './units/holed-material';
 import {
   BUILDING_HIT_DUST_EMITTER_ID,
   HIT_BURST_MIN_TICKS,
+  breachFarPoint,
   HIT_EJECTA_SPREAD_RAD,
   HIT_HEIGHT_FRACTION,
   HIT_STANDOFF_TILES,
@@ -508,6 +509,7 @@ import {
   WRECK_SMOULDER_INTERVAL_MS,
   WRECK_SMOULDER_SALT,
   WRECK_SMOULDER_SECONDS,
+  claimLandingBolt,
   claimStrikeBolt,
   demolitionResolveTick,
   findPendingCharge,
@@ -6887,7 +6889,7 @@ export class ThreeRenderer implements Renderer {
         const ny = fx.toNumber(e.y);
         // GH-85: a demolition charge that missed its mark still goes off where
         // it landed -- the sim says exactly where, and that is this event.
-        if (!this.detonateChargeAt(e.shooter, e.weaponId, nx, ny)) {
+        if (!this.detonateChargeAt(e.shooter, e.weaponId, nx, ny) && !this.directRoundLands(e, nx, ny)) {
           this.spawnFlatFx(nx, ny, this.opts.nearMissColor, 7, 14);
         }
         this.flinchNear(nx, ny);
@@ -7665,6 +7667,12 @@ export class ThreeRenderer implements Renderer {
         if (tagStrike) {
           shell.shooter = e.shooter;
           shell.target = e.target;
+        }
+        // GH-1930: a single direct round, hit or miss, remembers who fired it (and at which building), so a structure hit
+        // or a ground miss can ride it to its landing (`claimLandingBolt`).
+        if (isDirectFireShell(shellKind)) {
+          shell.latchShooter = e.shooter;
+          if (atStruct) shell.structure = e.structure as number;
         }
         flightS = shell.duration;
         // GH-709 (E3): a cluster carrier opens in the air, it does not land.
@@ -13658,9 +13666,10 @@ export class ThreeRenderer implements Renderer {
     // GH-85: a round carrying an `impact` outcome throws it on the frame it
     // lands, the same read-before-step rule as the arcing rounds above.
     for (const s of this.bolts) {
-      if (s.strike !== undefined && shellHasLanded(s, dtSeconds)) {
-        this.spawnArmourStrikeFx(s.tx, s.ty, strikeHeadingTurns(s), s.strike.penetrated, s.strike.magnitude);
-      }
+      if (!shellHasLanded(s, dtSeconds)) continue;
+      if (s.strike !== undefined) this.spawnArmourStrikeFx(s.tx, s.ty, strikeHeadingTurns(s), s.strike.penetrated, s.strike.magnitude);
+      // GH-1930: a tank round's breach or ground blast, waiting for the round (the lead, 1 Dec: "tie to arrival").
+      s.onLand?.();
     }
     this.bolts = stepShells(this.bolts, dtSeconds);
     // GH-941: a hostile direct round (bolt, rifle, mg) is the hostile TEAM colour (red, and the player's
@@ -13874,17 +13883,30 @@ export class ThreeRenderer implements Renderer {
     // GH-1197 P4: the hole is world state, like the scars: cut whatever the fog, the catch-up or the burst limit. Wall
     // or roof is the class row's `hole.axis` (munitions.json): a direct round's classes punch walls, an indirect one's
     // roofs, as data.
-    {
+    const cut = (): void => {
       const at = this.structHitPoint(structure, by, tick);
       this.cutClassHole(structure, shot.munition, tick, { x: at.face.x, y: at.hitY, z: at.face.y, nx: at.face.nx, nz: at.face.ny });
-    }
+    };
     // An indirect hit adds nothing else at the building (P3 ruling Q2): the caller draws today's puff.
-    if (shot.indirect === true) return false;
-    if (this.quiet) return true;
-    if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return true;
-    if (tick - (this.structHitBurstTick.get(structure) ?? -1e9) < HIT_BURST_MIN_TICKS) return true;
-    this.structHitBurstTick.set(structure, tick);
-    this.spawnBuildingHitFx(structure, by, shot.munition, tick);
+    if (shot.indirect === true) {
+      cut();
+      return false;
+    }
+    const land = (): void => {
+      cut();
+      if (this.quiet) return;
+      if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return;
+      if (tick - (this.structHitBurstTick.get(structure) ?? -1e9) < HIT_BURST_MIN_TICKS) return;
+      this.structHitBurstTick.set(structure, tick);
+      this.spawnBuildingHitFx(structure, by, shot.munition, tick);
+    };
+    // GH-1930 (the lead, 1 Dec: "tie to arrival"): a direct round's hole, dust and bricks wait for the bolt to reach the
+    // wall, on the frame clock (`shellHasLanded`). With no bolt in flight (a catch-up, a round never drawn) they come now,
+    // as before: the hole is world state and is always cut.
+    // A catch-up (`quiet`) draws no burst and steps no flight it can wait on: the hole is cut now, as before.
+    const bolt = this.quiet ? -1 : claimLandingBolt(this.bolts, by, structure);
+    if (bolt >= 0) this.bolts[bolt].onLand = land;
+    else land();
     return true;
   }
 
@@ -14076,11 +14098,61 @@ export class ThreeRenderer implements Renderer {
     const colors: THREE.Color[] = [];
     // A per-hit salt, so two hits on one face do not throw the identical spray; still a function of sim data.
     const salt = (tick % 4096) * 64;
-    for (let k = 0; k < n; k++) {
+    // GH-1930: a class with a `breach` row (the tank gun) throws `back` pieces off the hit face and `away` pieces out
+    // through the far face, the hit point mirrored through the centroid, along the inward normal (explosion-physics
+    // section 7.3: a front face spalls back, a breach drives bricks through). Every other class: all `n` back (ruling Q3).
+    const breach = row.breach;
+    const back = breach ? breach.back : n;
+    const away = breach ? breach.away : 0;
+    for (let k = 0; k < back; k++) {
       plans.push(planDebris(px, hitY, py, salt + k, k < t.clods, t, this.ringHeightAt, { dirRad, spreadRad: HIT_EJECTA_SPREAD_RAD }));
       colors.push(ringColorLinear(paletteHex(masonryKeyFor(keys, k))));
     }
+    if (away > 0) {
+      const st = this.sim.structures;
+      const cx = fx.toNumber(st.cx[structure]);
+      const cz = fx.toNumber(st.cy[structure]);
+      const far = breachFarPoint(px, py, cx, cz);
+      for (let k = 0; k < away; k++) {
+        plans.push(planDebris(far.x, hitY, far.z, salt + back + k, false, t, this.ringHeightAt, { dirRad: dirRad + Math.PI, spreadRad: HIT_EJECTA_SPREAD_RAD }));
+        colors.push(ringColorLinear(paletteHex(masonryKeyFor(keys, back + k))));
+      }
+    }
     return pool.spawn(plans, colors);
+  }
+
+  /**
+   * GH-1930: a direct-fire round with no splash of its own whose class is sized by a nominal S (the tank gun's
+   * `tank_gun`), landing on the ground where the sim's `nearMiss` puts it: its class blast (fireball, dust, the GH-1918
+   * ejecta star), its crater and scorch (GH-1892), its clods, its light and shake. No ring: the class has none, so
+   * nothing looks like a danger reach. True when it drew; false leaves the caller's flat flash. An armour hit never
+   * comes here (`routeArmourStrike` keeps it), and a building hit goes through `takeStructShot`.
+   */
+  private directRoundLands(e: Extract<SimEvent, { kind: 'nearMiss' }>, x: number, y: number): boolean {
+    if (e.shooter < 0 || e.shooter >= this.sim.state.typeIdx.length) return false;
+    const wp = this.sim.unitTypes[this.sim.state.typeIdx[e.shooter]].weapons.find((w) => w.id === e.weaponId);
+    if (wp === undefined || !isDirectFireShell(shellKindFor(wp.cls))) return false;
+    const m = weaponMunition(wp);
+    if (m === null || !drawsClassBlast(m) || munitionRow(m.cls).nominal_splash_tiles === undefined) return false;
+    const sx = this.curX[e.shooter] ?? x;
+    const sy = this.curY[e.shooter] ?? y;
+    const bearing = travelBearing(sx, sy, x, y);
+    // A salt from the event itself (its tick and shooter), so a replay throws the same crater and star.
+    const salt = ((e.tick % 4096) * 64 + (e.shooter % 64)) | 0;
+    const land = (): void => {
+      this.spawnReachFx(m, x, y);
+      this.spawnClassBlast(m, 'bolt', x, y, bearing, salt);
+    };
+    // GH-1930 (the lead, 1 Dec: "tie to arrival"): the blast waits for the bolt, which is turned to land where the sim says
+    // the round came down, so the tracer ends in the crater. With no bolt in flight it comes now.
+    const k = claimLandingBolt(this.bolts, e.shooter, null);
+    if (k >= 0) {
+      const b = this.bolts[k];
+      b.tx = x;
+      b.ty = y;
+      b.onLand = land;
+    } else land();
+    return true;
   }
 
   /** GH-1197 P2: the debris of one landing into the pool. Returns how many pieces were placed. */
