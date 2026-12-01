@@ -413,11 +413,11 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
   };
   const onWall = (h: Hole) => (x: number, y: number) => at(h, x, y);
   const onRoof = (h: Hole) => (x: number, y: number) => atRoof(h, x, y);
-  it('alpha falls with radius along every ray, at most 0.7, and none past 1.8x the soot radius', () => {
+  it('alpha falls with radius along every ray, at most 0.9, and none past 2.5x the soot radius', () => {
     for (let k = 0; k < 24; k++) {
       const th = (k / 24) * Math.PI * 2;
       let prev = Infinity;
-      for (let r = 0.01; r <= 2.0001; r += 0.05) {
+      for (let r = 0.01; r <= 2.6001; r += 0.05) {
         const a = at(sootHole, r * Math.cos(th), r * Math.sin(th)).soot;
         expect(a).toBeLessThanOrEqual(prev + 1e-12);
         prev = a;
@@ -425,9 +425,9 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
     }
     let peak = 0;
     for (let k = 0; k < 72; k++) peak = Math.max(peak, at(sootHole, 0.001 * Math.cos((k / 72) * Math.PI * 2), 0.001 * Math.sin((k / 72) * Math.PI * 2)).soot);
-    expect(peak).toBeGreaterThan(0.45);
-    expect(peak).toBeLessThanOrEqual(0.7);
-    for (let k = 0; k < 24; k++) expect(at(sootHole, 1.81 * Math.cos(k), 1.81 * Math.sin(k)).soot).toBe(0);
+    expect(peak).toBeGreaterThan(0.6);
+    expect(peak).toBeLessThanOrEqual(0.9);
+    for (let k = 0; k < 24; k++) expect(at(sootHole, 2.51 * Math.cos(k), 2.51 * Math.sin(k)).soot).toBe(0);
   });
   it('is a lopsided fan, not a ring: on every seed the strongest quadrant at r 0.4 is at least twice the weakest', () => {
     for (let seed = 0; seed < 20; seed++) {
@@ -462,13 +462,13 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
     for (const w of wins) expect(w).toBeGreaterThanOrEqual(5);
     expect(Math.abs(a - b) / ((a + b) / 2)).toBeLessThan(0.25);
   });
-  it('is wide where it runs: on a wall, soot reaches 1.6-1.8x the soot radius below, and stops at 1x straight above', () => {
+  it('is wide where it runs: on a wall, soot reaches 2.2-2.5x the soot radius below, and stops at 1x straight above', () => {
     for (let seed = 0; seed < 12; seed++) {
       const h = holeOf(spec('pitted', 0.06, 0.06, { soot: 0.5 }), seed * 13 + 1);
       expect(at(h, 0, 0.49).soot, `seed ${seed}`).toBeGreaterThan(0);
       expect(at(h, 0, 0.51).soot, `seed ${seed}`).toBe(0);
-      expect(at(h, 0, -0.75).soot, `seed ${seed}`).toBeGreaterThan(0);
-      expect(at(h, 0, -0.91).soot, `seed ${seed}`).toBe(0);
+      expect(at(h, 0, -1.1).soot, `seed ${seed}`).toBeGreaterThan(0);
+      expect(at(h, 0, -1.26).soot, `seed ${seed}`).toBe(0);
     }
   });
   it('the core is darker: core 1 at the centre, 0 at the rim, falling with radius', () => {
@@ -492,12 +492,12 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
     expect(hi / lo).toBeGreaterThan(4.5);
     expect(hi / lo).toBeLessThan(7.5);
   });
-  it('a tank round\'s soot: 0.62 straight up the wall, and its fan down to about 1.1 below', () => {
+  it('a tank round\'s soot: 0.62 straight up the wall, and its fan down to about 1.4-1.55 below', () => {
     const h = holeOf(spec('coursed', 0.13, 0.21, { soot: 0.62 }), 1);
     expect(at(h, 0, 0.6).soot).toBeGreaterThan(0);
     expect(at(h, 0, 0.65).soot).toBe(0);
-    expect(at(h, 0, -0.9).soot).toBeGreaterThan(0);
-    expect(at(h, 0, -1.13).soot).toBe(0);
+    expect(at(h, 0, -1.35).soot).toBeGreaterThan(0);
+    expect(at(h, 0, -1.56).soot).toBe(0);
   });
 });
 
@@ -626,7 +626,7 @@ describe('radial cracks, the lip and the rebar mesh', () => {
           expect(depth, `${x},${y}`).toBeLessThanOrEqual(0.75 * 0.2 + 0.01);
           // Bent: off its straight line by more than half a bar.
           const off = (c: number): number => Math.abs(c - Math.round(c / 0.07) * 0.07);
-          if (Math.min(off(x), off(y)) > 0.015) bent++;
+          if (Math.min(off(x), off(y)) > 0.02) bent++;
         } else if (inOpening) {
           expect(l.cut).toBe(1);
         }

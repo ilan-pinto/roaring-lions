@@ -72,6 +72,7 @@ import {
   HOLE_REBAR_HALF_WIDTH,
   HOLE_REBAR_KEEP,
   HOLE_REBAR_SPACING_TILES,
+  HOLE_REBAR_STUB_FLOOR_TILES,
   HOLE_REBAR_STUB_MIN,
   HOLE_REBAR_STUB_SPAN,
   HOLE_REBAR_TOWARD_CRACK,
@@ -280,12 +281,12 @@ void rlHoleApply() {
     int icx = int(clamp(ixb, -30.0, 30.0)) + 32;
     float bendX = ${f(HOLE_REBAR_BEND)} * (rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_BEND_X}) - 0.5) * (inDist * inDist);
     bool onX = abs(x - bendX - ixb * ${f(HOLE_REBAR_SPACING_TILES)}) < ${f(HOLE_REBAR_HALF_WIDTH)} && rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_X}) < ${f(HOLE_REBAR_KEEP)};
-    float lenX = ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_LEN_X}));
+    float lenX = max(ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_LEN_X})), ${f(HOLE_REBAR_STUB_FLOOR_TILES)});
     float iyb = floor(y / ${f(HOLE_REBAR_SPACING_TILES)} + 0.5);
     int icy = int(clamp(iyb, -30.0, 30.0)) + 32;
     float bendY = ${f(HOLE_REBAR_BEND)} * (rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_BEND_Y}) - 0.5) * (inDist * inDist);
     bool onY = abs(y - bendY - iyb * ${f(HOLE_REBAR_SPACING_TILES)}) < ${f(HOLE_REBAR_HALF_WIDTH)} && rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_Y}) < ${f(HOLE_REBAR_KEEP)};
-    float lenY = ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_LEN_Y}));
+    float lenY = max(ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_LEN_Y})), ${f(HOLE_REBAR_STUB_FLOOR_TILES)});
     bool rebarOn = uRlHoleK[i].z > 0.5;
     bool stub = rebarOn && gone && ((onX && inDist < lenX) || (onY && inDist < lenY));
     bool onFace = abs(dot(rlFn, a)) >= ${f(HOLE_FACE_COS)};

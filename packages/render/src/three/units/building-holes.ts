@@ -96,6 +96,8 @@ export const HOLE_REBAR_SPACING_TILES = 0.07;
 export const HOLE_REBAR_KEEP = 0.45;
 export const HOLE_REBAR_STUB_MIN = 0.15;
 export const HOLE_REBAR_STUB_SPAN = 0.6;
+/** ...and never shorter than this (0.18 m): a mortar's small hole still shows its bars at zoom 4 (RL Old Mac's crops). */
+export const HOLE_REBAR_STUB_FLOOR_TILES = 0.06;
 export const HOLE_REBAR_BEND = 4;
 /** A bar's tone: the lip toward the crack, this far (steel against the dark interior: it must read, S76). */
 export const HOLE_REBAR_TOWARD_CRACK = 0.35;
@@ -108,7 +110,7 @@ export const HOLE_RUBBLE_KEEP = 0.55;
  *  radial fall, `c = max(0, cos(th - phi))`, and it reaches `soot x (1 + REACH c)`: a wide, soft fan. On a WALL `phi` points
  *  DOWN the wall, within `WALL_SPREAD` (S75: the stain runs down); on a roof it is hashed. */
 export const HOLE_SOOT_FAN_BASE = 0.25;
-export const HOLE_SOOT_FAN_REACH = 0.8;
+export const HOLE_SOOT_FAN_REACH = 1.5;
 export const HOLE_SOOT_WALL_SPREAD = 1.2;
 /** The most cracks a hole carries (the shader's loop bound). */
 export const HOLE_CRACKS = 6;
@@ -127,14 +129,14 @@ export const HOLE_STAIR_HALF_WIDTH = 0.012;
 export const HOLE_LIP_TILES = 0.03;
 /** Soot: `gunmetal.3` at the rim toward `shadow.1` at the core, alpha 0.8 at the centre falling to 0 at `soot_tiles`, with
  *  faint radial streaks `0.75 + 0.25 n(theta)`. */
-export const HOLE_SOOT_ALPHA = 0.7;
+export const HOLE_SOOT_ALPHA = 0.9;
 export const HOLE_SOOT_STREAK_BASE = 0.75;
 export const HOLE_SOOT_STREAK_AMP = 0.25;
 /** The spall (its outline is `HOLE_SPALL_N` below): alpha. Its colour is the SCAR, one ramp step LIGHTER than the wall
  *  (fresh stone and concrete under the plaster, S74, S78): a light crater round the entry. */
 export const HOLE_SPALL_ALPHA = 0.85;
-/** A bar's half-width, tiles (about 9 cm drawn: a bar and its rust, readable at zoom 4). */
-export const HOLE_REBAR_HALF_WIDTH = 0.015;
+/** A bar's half-width, tiles (about 12 cm drawn: a bar, its rust and its shadow, readable at zoom 4). */
+export const HOLE_REBAR_HALF_WIDTH = 0.02;
 /** A `pitted` hole's pits: 6 + floor(5 h) of them (6-10), centred inside 0.75 of the soot radius, each `soot x (0.12 + 0.13 h)` in radius, so wholly inside it. */
 export const HOLE_PITS_MIN = 6;
 export const HOLE_PITS_SPAN = 5;

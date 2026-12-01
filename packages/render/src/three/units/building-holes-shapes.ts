@@ -55,6 +55,7 @@ import {
   HOLE_REBAR_HALF_WIDTH,
   HOLE_REBAR_KEEP,
   HOLE_REBAR_SPACING_TILES,
+  HOLE_REBAR_STUB_FLOOR_TILES,
   HOLE_REBAR_STUB_MIN,
   HOLE_REBAR_STUB_SPAN,
   HOLE_RUBBLE_CELL_TILES,
@@ -393,7 +394,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     const ic = o.add(o.clamp(i, -30, 30), o.lit(32));
     const bend = o.mul(o.mul(o.lit(HOLE_REBAR_BEND), o.sub(hash(ic, saltBend), o.lit(0.5))), o.mul(inDist, inDist));
     const on = o.mul(lt(o, o.abs(o.sub(o.sub(c, bend), o.mul(i, spacing))), wr), lt(o, hash(ic, saltKeep), o.lit(HOLE_REBAR_KEEP)));
-    const len = o.mul(ext, o.add(o.lit(HOLE_REBAR_STUB_MIN), o.mul(o.lit(HOLE_REBAR_STUB_SPAN), hash(ic, saltLen))));
+    const len = o.max(o.mul(ext, o.add(o.lit(HOLE_REBAR_STUB_MIN), o.mul(o.lit(HOLE_REBAR_STUB_SPAN), hash(ic, saltLen)))), o.lit(HOLE_REBAR_STUB_FLOOR_TILES));
     return [on, o.mul(on, lt(o, inDist, len))];
   };
   const bx = bar(x, HOLE_SALT_REBAR_X, HOLE_SALT_REBAR_LEN_X, HOLE_SALT_REBAR_BEND_X);
@@ -415,7 +416,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     });
   }
 
-  // Soot (S74, S75): alpha 0.7 falling to 0, faint streaks, a lopsided fan that also reaches 1.8x further its way: down a
+  // Soot (S74, S75): alpha 0.9 falling to 0, faint streaks, a lopsided fan that also reaches 2.5x further its way: down a
   // wall (within +-0.6 rad), toward a hashed direction on a roof; core darker.
   const fanH = hash(zero, HOLE_SALT_FAN);
   const fanAt = pick(o, q.roof, o.mul(fanH, o.lit(TAU)), o.add(o.lit(-PI / 2), o.mul(o.sub(fanH, o.lit(0.5)), o.lit(HOLE_SOOT_WALL_SPREAD))));
