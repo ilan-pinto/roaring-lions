@@ -209,6 +209,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { captureComposerView } from './capture-view';
+import { readDustCoverage, DUST_ALPHA_THRESHOLD, DUST_PHOTO_LAYER, type DustCoverage } from './dust-alpha';
 import { AsyncPhotoMemo } from './readback';
 import { FlashLightManager } from './flash-light';
 import { SupportAircraftManager } from './units/support-aircraft';
@@ -5975,6 +5976,45 @@ export class ThreeRenderer implements Renderer {
    * owns the order and is tested with a fake composer. Nothing is hidden for
    * it: the picture is what the player is looking at, minus the DOM.
    */
+  photographDustCoverage(opts: { fire?: boolean; threshold?: number } = {}): DustCoverage | null {
+    if (this.disposed || this.glRenderer === null) return null;
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const w = Math.max(1, Math.round(size.x));
+    const h = Math.max(1, Math.round(size.y));
+    const meshes = opts.fire === true ? [this.flipbook.mesh, this.flipbook.fireMesh] : [this.flipbook.mesh];
+    const camera = this.threeCamera();
+    // An 8-bit target is enough: the line is alpha 0.3, and the byte's step is 0.004.
+    const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType });
+    const wasTarget = this.renderer.getRenderTarget();
+    const wasClear = this.renderer.getClearColor(new THREE.Color());
+    const wasClearAlpha = this.renderer.getClearAlpha();
+    const cameraMask = camera.layers.mask;
+    const meshMasks = meshes.map((m) => m.layers.mask);
+    try {
+      // ONLY these meshes draw: they move to a layer the camera is switched to, and everything else stays on layer 0. Nothing is
+      // reparented, hidden or re-ordered, so the flipbook draws exactly as in the frame (its own soft-depth fade included).
+      camera.layers.set(DUST_PHOTO_LAYER);
+      for (const m of meshes) m.layers.set(DUST_PHOTO_LAYER);
+      this.renderer.setRenderTarget(target);
+      // Alpha 1: the FX materials write transmittance (dstA x (1 - srcA)) over a cleared target, so what remains is the share still visible.
+      this.renderer.setClearColor(0x000000, 1);
+      this.renderer.clear();
+      this.renderer.render(this.scene, camera);
+      const pixels = new Uint8Array(w * h * 4);
+      this.renderer.readRenderTargetPixels(target, 0, 0, w, h, pixels);
+      return readDustCoverage(pixels, w, h, opts.threshold ?? DUST_ALPHA_THRESHOLD);
+    } catch (err) {
+      console.warn('[lions] dust coverage photograph failed:', err);
+      return null;
+    } finally {
+      camera.layers.mask = cameraMask;
+      meshes.forEach((m, i) => (m.layers.mask = meshMasks[i] ?? 1));
+      this.renderer.setRenderTarget(wasTarget);
+      this.renderer.setClearColor(wasClear, wasClearAlpha);
+      target.dispose();
+    }
+  }
+
   captureView(maxWidth: number): ImageData | null {
     if (this.disposed || this.post === null || this.glRenderer === null) return null;
     const copy = new ShaderPass(CopyShader);
