@@ -13911,7 +13911,9 @@ export class ThreeRenderer implements Renderer {
     const px = face.x + face.nx * HIT_STANDOFF_TILES;
     const py = face.y + face.ny * HIT_STANDOFF_TILES;
     const type = this.sim.structureTypes[st.typeIdx[structure]];
-    const height = this.buildingMeshBounds.get(type.id)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL;
+    // GH-1947: the DRAWN height (the template's bounds times its fit). The template's own bounds put a fitted house's hits
+    // over its roof, where the wall raycast found nothing and the breach was cut in the air.
+    const height = this.drawnBuildingSize(structure)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL;
     const frac = HIT_HEIGHT_FRACTION[0] + (HIT_HEIGHT_FRACTION[1] - HIT_HEIGHT_FRACTION[0]) * tileHash(tick, structure);
     const groundY = this.ringHeightAt(px, py);
     return { face, px, py, groundY, hitY: groundY + height * frac, type };

@@ -109,6 +109,7 @@ interface Priv {
   buildingMeshWreckTemplates: Map<string, BuildingMeshTemplate>;
   buildingMeshIdleEntities: Map<number, THREE.Object3D>;
   buildingMeshLod1Entities: Map<number, THREE.Object3D>;
+  buildingMeshBounds: Map<string, THREE.Vector3>;
   buildingHoles: Map<number, { holes: Hole[]; mats: BuildingHoleMaterials }>;
   buildingCuts: Map<number, { root: THREE.Object3D; mats: BuildingCutMaterials }>;
   cutUniforms: CutUniforms | null;
@@ -122,7 +123,21 @@ interface Priv {
   scene: THREE.Scene;
 }
 
-function world(type: UnitTypeJson, at: [number, number] = [27.5, 20.5]) {
+/** A house modelled bigger than its 2x2 plot, as the shipped GLBs are: a 4 x 4 x 4 tile template (walls 3.6 t wide under a
+ *  4 t roof slab), which the default `stretch` fit draws at half size: walls to x = 21.9, roof top at 2.0. */
+function oversizeTemplate(): { template: BuildingMeshTemplate; base: THREE.MeshStandardMaterial } {
+  const root = new THREE.Group();
+  root.scale.setScalar(MESH_SCALE);
+  const base = new THREE.MeshStandardMaterial({ color: 0xc8b494, roughness: 0.8 });
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(10.8, 11.1, 10.8).translate(0, 5.55, 0), base);
+  walls.name = 'walls';
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(12, 0.9, 12).translate(0, 11.55, 0), base);
+  roof.name = 'roof';
+  root.add(walls, roof);
+  return { template: { root, materials: [base], geometries: [] }, base };
+}
+
+function world(type: UnitTypeJson, at: [number, number] = [27.5, 20.5], make = template) {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const t = sim.addUnitType(type);
   const shooter = sim.spawn(t, 1, fx.from(at[0]), fx.from(at[1]));
@@ -132,9 +147,12 @@ function world(type: UnitTypeJson, at: [number, number] = [27.5, 20.5]) {
   r.snapshot();
   r.snapshot();
   const p = r as unknown as Priv;
-  const tpl = template();
+  const tpl = make();
   p.buildingMeshIdleTemplates.set('house', tpl.template);
-  p.buildingMeshWreckTemplates.set('house', template().template);
+  p.buildingMeshWreckTemplates.set('house', make().template);
+  // The loader measures a template's bounds as it loads it (`buildingMeshBounds`), and the fit reads them: the oversize house
+  // is measured, so it is drawn fitted, as the shipped houses are.
+  if (make !== template) p.buildingMeshBounds.set('house', new THREE.Box3().setFromObject(tpl.template.root).getSize(new THREE.Vector3()));
   p.updateBuildingMeshes();
   return { sim, r, p, shooter, s, base: tpl.base };
 }
@@ -394,6 +412,26 @@ describe('every class cuts ITS breach: the shape, the half-extents and the marks
     for (const h of p.buildingHoles.get(s)!.holes) seeds.add(h.seed);
     expect(seeds.size).toBeGreaterThanOrEqual(5);
     r.dispose();
+  });
+});
+
+describe('a wall breach lands on the wall the player sees, on a fitted house too (GH-1947, RL Old Mac crops)', () => {
+  it('the hit height is a share of the DRAWN height: every hole is on the 21.9 wall and under the 2.0 roof top, never in the air', () => {
+    const ys: number[] = [];
+    for (let tick = 1; tick <= 16; tick++) {
+      const { r, p, shooter, s } = world(TANK, [27.5, 20.5], oversizeTemplate);
+      r.onEvents([fireAt(shooter, s, 'cannon_30', tick), hit(shooter, s, tick)]);
+      landBolts(r);
+      const h = p.buildingHoles.get(s)!.holes[0];
+      // On the template's 4 t height, half these ticks hit above the drawn roof: the raycast missed and the hole fell back
+      // to the footprint edge (x = 22) in the air.
+      expect(h.c[0]).toBeCloseTo(21.9, 4);
+      expect(h.c[1]).toBeLessThan(1.85);
+      ys.push(h.c[1]);
+      r.dispose();
+    }
+    // The ticks reach the upper half of the 0.3-0.8 band, where the template height put every hit over the roof.
+    expect(Math.max(...ys)).toBeGreaterThan(1.2);
   });
 });
 
