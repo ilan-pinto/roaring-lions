@@ -404,7 +404,8 @@ describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s
     vest: { axis: 'wall', shape: 'pitted', hw: 0.1, hh: 0.1, soot: 0.35, count: 0, reach: 0 },
     mortar: { axis: 'roof', shape: 'ragged', hw: 0.12, hh: 0.12, spall: 0.25, soot: 0.28, count: 4, reach: 1.5 },
     heavy_artillery: { axis: 'roof', shape: 'ragged', hw: 0.2, hh: 0.2, spall: 0.33, soot: 0.5, count: 6, reach: 2.0, rebar: true },
-    air_strike: { axis: 'roof', shape: 'bay', hw: 0.8, hh: 0.55, soot: 0.8, count: 6, reach: 1.5 },
+    // The table said soot 0.8; it is measured from the centre, so 0.8 hid inside the 0.8 x 0.55 bite: 1.2 shows a 0.4 t band (review).
+    air_strike: { axis: 'roof', shape: 'bay', hw: 0.8, hh: 0.55, soot: 1.2, count: 6, reach: 1.5 },
   };
   for (const [cls, want] of Object.entries(T)) {
     it(`${cls}: ${want.axis}, ${want.shape}, ${want.hw} x ${want.hh}, soot ${want.soot}, ${want.count} cracks at ${want.reach}`, () => {
@@ -428,7 +429,8 @@ describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s
       expect(h.half_height_tiles, cls).toBeGreaterThan(0);
       expect(h.cracks.count, cls).toBeLessThanOrEqual(6);
       expect(Number.isInteger(h.cracks.count), cls).toBe(true);
-      if (h.shape !== 'bay') expect(h.soot_tiles, cls).toBeGreaterThan(Math.max(h.half_width_tiles, h.half_height_tiles));
+      // Soot is measured from the hole's centre: a radius inside the opening draws none (the bay's 0.8 did, GH-1947 review).
+      expect(h.soot_tiles, cls).toBeGreaterThan(Math.max(h.half_width_tiles, h.half_height_tiles));
       if (h.spall_tiles !== undefined) expect(h.spall_tiles, cls).toBeGreaterThan(Math.max(h.half_width_tiles, h.half_height_tiles) * 1.15);
       if (h.shape === 'pitted') expect(h.spall_tiles, `${cls}: a pitted hole has no ring`).toBeUndefined();
     }
