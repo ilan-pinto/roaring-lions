@@ -8122,12 +8122,7 @@ export class ThreeRenderer implements Renderer {
     return true;
   }
 
-  /**
-   * Defilade T4: the emitter's `flipbook` recipe when the flipbook can draw
-   * it (both atlases bound), else null -- and null is the caller's cue to run
-   * the pre-flipbook path, so an atlas still in flight (or one that failed)
-   * never leaves an event drawing nothing.
-   */
+  /** GH-1962: `recipe` with the class's own column rise (`withClassColumn`), cached per `emitter:class`; the recipe itself when either is null. */
   private classColumnRecipe(emitterId: string, recipe: readonly FlipbookLayerSpec[] | null, cls: MunitionClassId | null): readonly FlipbookLayerSpec[] | null {
     if (recipe === null || cls === null) return recipe;
     const key = `${emitterId}:${cls}`;
@@ -8139,6 +8134,12 @@ export class ThreeRenderer implements Renderer {
     return out;
   }
 
+  /**
+   * Defilade T4: the emitter's `flipbook` recipe when the flipbook can draw
+   * it (both atlases bound), else null -- and null is the caller's cue to run
+   * the pre-flipbook path, so an atlas still in flight (or one that failed)
+   * never leaves an event drawing nothing.
+   */
   private flipbookRecipeOf(em: EmitterSpec | null | undefined): readonly FlipbookLayerSpec[] | null {
     const recipe = em?.flipbook;
     return recipe && recipe.length > 0 && this.flipbook.ready ? recipe : null;
