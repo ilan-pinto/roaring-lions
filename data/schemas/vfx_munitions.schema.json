@@ -10,7 +10,7 @@
     "description": { "type": "string" },
     "classes": {
       "type": "object",
-      "propertyNames": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade"] },
+      "propertyNames": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun"] },
       "additionalProperties": { "$ref": "#/$defs/class" }
     },
     "weapons": {
@@ -33,7 +33,7 @@
     }
   },
   "$defs": {
-    "class_id": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade"] },
+    "class_id": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun"] },
     "palette_ref": {
       "type": "string",
       "description": "Palette key, e.g. 'vfx.white_hot' or 'dust.2'. Raw hex is rejected.",
@@ -56,6 +56,15 @@
         },
         "fireball_f": { "type": "number", "exclusiveMinimum": 0, "description": "Fireball radius = f x S, at 200 ms." },
         "nominal_fireball_tiles": { "type": "number", "exclusiveMinimum": 0, "description": "For a class with no f: a nominal fireball radius, tiles." },
+        "nominal_splash_tiles": { "type": "number", "exclusiveMinimum": 0, "description": "GH-1930: for a weapon the sim gives no splash, the S its class blast is SIZED by (fireball, debris, scorch). Never a reach: a class with this has no ring." },
+        "fireball_life_ms": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000, "description": "GH-1930: the class fireball's life, ms, when it is not the default 700 (a small charge burns out sooner); its radius is still measured at 200 ms." },
+        "breach": {
+          "description": "GH-1930: a round that strikes a wall throws `back` pieces back off the hit face and `away` pieces out through the far face (explosion-physics section 7.3).",
+          "type": "object",
+          "required": ["back", "away"],
+          "additionalProperties": false,
+          "properties": { "back": { "type": "integer", "minimum": 0, "maximum": 32 }, "away": { "type": "integer", "minimum": 0, "maximum": 32 } }
+        },
         "crater_c": { "type": "number", "exclusiveMinimum": 0, "description": "GH-1892: the class's mean crater radius is c x reference_splash_tiles (one size per class, never per weapon)." },
         "crater_spread": { "type": "number", "minimum": 0, "maximum": 0.5, "description": "GH-1892: each impact's crater radius is the class mean times a factor in 1 +- crater_spread. Presentation only." },
         "scorch_s": { "type": "number", "exclusiveMinimum": 0 },
@@ -113,7 +122,8 @@
             "column_tiles": { "type": "number", "exclusiveMinimum": 0 },
             "billows": { "type": "integer", "minimum": 1, "maximum": 64 },
             "life_ms": { "$ref": "#/$defs/ms_range" },
-            "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+            "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "spread": { "type": "number", "minimum": 0, "maximum": 1, "description": "GH-1962: an emitter class's smoke billows leave sideways at up to this fraction of the top rise speed (a broad cauliflower, not a pillar). Absent or 0: the emitter's own sideways speed." }
           }
         },
         "skirt": {
@@ -138,6 +148,15 @@
             "elevation_deg": { "type": "array", "items": { "type": "number", "minimum": 10, "maximum": 85 }, "minItems": 2, "maxItems": 2 },
             "puffs": { "type": "integer", "minimum": 1, "maximum": 16 },
             "puff_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
+            "body": {
+              "description": "GH-1962: this class's smoke body over its jets: its density (absolute, replacing the shared 0.6) and how far each billow trails back along its rise (negative, replacing the shared -0.6). Absent: the shared body.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.6 },
+                "trail": { "type": "number", "minimum": -0.6, "exclusiveMaximum": 0 }
+              }
+            },
             "sheath": {
               "type": "object",
               "required": ["puffs", "scale_tiles", "life_ms", "alpha"],
@@ -217,8 +236,12 @@
         {
           "if": { "properties": { "blast_from": { "const": "class" } } },
           "then": {
-            "required": ["fireball_f", "crater_c", "scorch_s", "ring", "dust", "light"],
-            "properties": { "shake": { "required": ["amplitude_px", "duration_ms", "falloff_tiles"] } }
+            "required": ["crater_c", "scorch_s", "dust", "light"],
+            "properties": { "shake": { "required": ["amplitude_px", "duration_ms", "falloff_tiles"] } },
+            "oneOf": [
+              { "description": "A round with a reach: sized by its splash, and its ring draws that reach.", "required": ["fireball_f", "ring"], "not": { "required": ["nominal_splash_tiles"] } },
+              { "description": "GH-1930: a round the sim gives no splash (the tank gun): sized by a nominal S, and NO ring, so nothing looks like a danger reach (explosion-physics rule 1).", "required": ["nominal_splash_tiles", "nominal_fireball_tiles"], "not": { "anyOf": [{ "required": ["ring"] }, { "required": ["fireball_f"] }] } }
+            ]
           }
         }
       ]

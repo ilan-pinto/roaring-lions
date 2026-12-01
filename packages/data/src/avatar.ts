@@ -8,6 +8,12 @@ import presetsJson from '../../../data/avatars/presets.json';
 import frameRope from '../../../data/cosmetics/frame_rope.json';
 import frameSteel from '../../../data/cosmetics/frame_steel.json';
 import frameWreath from '../../../data/cosmetics/frame_wreath.json';
+// GH-1416 C4b: the five unit-badge cosmetics, for the badge a member chose (an ART id, as the shelf names it) and the cosmetic that unlocks it.
+import badgeCompanyTabs from '../../../data/cosmetics/badge_company_tabs.json';
+import badgeCrewNameplates from '../../../data/cosmetics/badge_crew_nameplates.json';
+import badgeTapeMarj from '../../../data/cosmetics/badge_tape_marj.json';
+import badgeTapeNaharin from '../../../data/cosmetics/badge_tape_naharin.json';
+import badgeTapeSur from '../../../data/cosmetics/badge_tape_sur.json';
 
 export interface CrestPreset { readonly id: string; readonly family: 'crest'; readonly label: string }
 export interface UnitPreset { readonly id: string; readonly family: 'unit'; readonly side: 'kdf' | 'sarim'; readonly unit: string; readonly label: string }
@@ -54,6 +60,11 @@ export const avatarFrames: Readonly<Record<string, string>> = Object.fromEntries
   [frameRope, frameSteel, frameWreath].map((c) => [c.id, c.art[0] as string]),
 );
 
+/** The unit badges, by the art id a member chooses: art id to the cosmetic that unlocks it (a set unlocks all of its art). */
+export const unitBadges: Readonly<Record<string, string>> = Object.fromEntries(
+  [badgeCompanyTabs, badgeCrewNameplates, badgeTapeMarj, badgeTapeNaharin, badgeTapeSur].flatMap((c) => c.art.map((a) => [a, c.id] as const)),
+);
+
 /** The cosmetic ids a member owns, as `me` will carry them (GH-1416 C3b). */
 export type OwnedCosmetics = readonly string[] | ReadonlySet<string>;
 const owns = (owned: OwnedCosmetics | undefined, id: string | null): boolean =>
@@ -94,4 +105,10 @@ export function resolveAvatar(input: AvatarInput): AvatarView {
   const frame = token === undefined ? {} : { frame: token };
   if (typeof input.uploadRev === 'number') return { kind: 'upload', rev: input.uploadRev, fallback, ...frame };
   return { kind: 'preset', id: fallback, chosen: chosen !== null, ...frame };
+}
+
+/** The badge a member sees on their unit icons: the chosen art id, only while they own the cosmetic that unlocks it; null otherwise (GH-1416 C4b). */
+export function resolveBadge(art: string | null | undefined, owned: OwnedCosmetics | undefined): string | null {
+  if (typeof art !== 'string' || !Object.hasOwn(unitBadges, art)) return null;
+  return owns(owned, unitBadges[art] ?? null) ? art : null;
 }

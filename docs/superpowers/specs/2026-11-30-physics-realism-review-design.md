@@ -156,7 +156,15 @@ skills say reads most:
   finding.
 - **Gameplay beats realism until the lead rules** (P4). Speed is compressed by design, and the skills say so; the
   reviewer reads speed as "compressed", never as "wrong".
-- **No threshold is widened to make a row pass.** A row is fixed in the data, or left out of range and reported.
+- **No threshold is widened to make a row pass.** A row is fixed in the data, or left out of range and reported, or,
+  where the lead ruled a number away from physics on purpose, recorded in the realism exceptions register
+  (`tools/src/realism/exceptions.json`, added 1 Dec 2026). An entry names the row exactly, the ruling and its date, the
+  reason, and the ruled value as a literal. The row reads `exception` while it ships that value, and the ruling lapses
+  when the value moves. Only the lead's rulings go in; nobody adds an entry to clear a row. Provenance is checked: the
+  `summary` is the register's own words, each record's excerpt must appear verbatim in the issue comment it cites
+  (`pnpm realism -- --check-records`, which needs `gh`), and a quote of the lead's own words is kept only where a
+  repository file holds it verbatim (the specs check it). Its `bounds` list holds
+  ruled caps that no row measures (GH-1197's "keep the fight visible"), which a realism step may not break.
 
 ## 5. Cost
 

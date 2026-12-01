@@ -886,6 +886,14 @@ export interface Renderer {
    */
   captureGroundAlbedo?(sizePx: number): ImageData | null;
   /**
+   * GH-1962 follow-up: how much of the view the blast dust covers, read from the dust layers' own alpha (a render target holding only the
+   * flipbook, whose transmittance alpha is the dust's coverage), never inferred from a shown and a hidden picture. `fire` adds the fireball
+   * layer (the default is the smoke and dirt alone); `threshold` is the alpha a pixel must exceed to count (the GH-1197 caps' 0.3). Legacy
+   * WebGL only: null on a node boot, before `init`, or when the readback fails. A MEASUREMENT for tools (`pnpm dust:coverage`): nothing in
+   * the game calls it, and nothing it reads goes back to the sim.
+   */
+  photographDustCoverage?(opts?: { fire?: boolean; threshold?: number }): import('./three/dust-alpha').DustCoverage | null;
+  /**
    * GH-943 P1 (T8): `captureGroundAlbedo`, awaited -- the briefing's call. The node backends' photograph is ASYNC (a WebGPU
    * readback is), so the synchronous method answers null there until the memo has filled; this resolves with the photograph.
    * Same pixel layout (rows BOTTOM-UP), same null on anything it cannot do. Resolves null if the ground changed while it flew.
