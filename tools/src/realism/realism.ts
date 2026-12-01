@@ -277,13 +277,34 @@ export const MANUAL_SKILLS: readonly Row[] = [
 // literal: when the number moves, the ruling no longer covers it and the row reads as before, with a note. An exception
 // never applies to a row already in range. A bound is a ruled cap that no row measures: it is printed, never applied.
 
+/** Where a ruling is recorded: an issue comment, by its exact timestamp, and words that appear in it verbatim. */
+export interface RulingRecord {
+  issue: string;
+  comment_at: string;
+  excerpt: string;
+}
+
+/**
+ * A ruling's provenance. `summary` is the register's own words, never presented as the lead's. `records` point at the
+ * comments that record it (`recordProblems` checks each excerpt verbatim). `quote` is the lead's own words, present only
+ * when they appear verbatim in `file`, a file in this repository (the specs check it).
+ */
+export interface Ruling {
+  issue: string;
+  by: string;
+  date: string;
+  summary: string;
+  records: RulingRecord[];
+  quote?: { text: string; file: string };
+}
+
 export interface Exception {
   id: string;
   skill: string;
   check: string;
   subject: string;
   ruled: { value: number; unit: string; as_shipped: string };
-  ruling: { issue: string; by: string; date: string; quote: string };
+  ruling: Ruling;
   reason: string;
   /** Why the row does not exist yet; absent once it does. */
   awaits?: string;
@@ -291,7 +312,7 @@ export interface Exception {
 
 export interface Bound {
   id: string;
-  ruling: { issue: string; by: string; date: string; quote: string };
+  ruling: Ruling;
   text: string;
   source: { file: string; quote: string };
 }
@@ -306,6 +327,7 @@ export const RULED_EPSILON = 1e-6;
 
 const ISSUE_RE = /^GH-\d+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const STAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const nonEmpty = (x: unknown): x is string => typeof x === 'string' && x.trim() !== '';
 
 /** Every problem with the register, one line each; empty means fit to use. Pure. */
@@ -316,10 +338,17 @@ export function registerProblems(reg: unknown): string[] {
   if (!Array.isArray(r.exceptions)) p.push('"exceptions" must be an array');
   if (!Array.isArray(r.bounds)) p.push('"bounds" must be an array');
   if (p.length) return p;
-  const ruling = (where: string, x: Exception['ruling'] | undefined) => {
+  const ruling = (where: string, x: Ruling | undefined) => {
     if (!x || !ISSUE_RE.test(x.issue ?? '')) p.push(`${where}: ruling.issue must be GH-NNN`);
     if (!x || !DATE_RE.test(x.date ?? '')) p.push(`${where}: ruling.date must be YYYY-MM-DD`);
-    if (!x || !nonEmpty(x.by) || !nonEmpty(x.quote)) p.push(`${where}: ruling.by and ruling.quote must say who ruled and what`);
+    if (!x || !nonEmpty(x.by) || !nonEmpty(x.summary)) p.push(`${where}: ruling.by and ruling.summary must say who ruled and what`);
+    if (!x || !Array.isArray(x.records) || x.records.length === 0) p.push(`${where}: ruling.records must point at where the ruling is recorded`);
+    else
+      for (const [j, rec] of x.records.entries())
+        if (!ISSUE_RE.test(rec?.issue ?? '') || !STAMP_RE.test(rec?.comment_at ?? '') || !nonEmpty(rec?.excerpt))
+          p.push(`${where}: ruling.records[${j}] needs issue GH-NNN, comment_at YYYY-MM-DDTHH:MM:SSZ and a non-empty excerpt`);
+    if (x && 'quote' in x && (!x.quote || !nonEmpty(x.quote.text) || !nonEmpty(x.quote.file)))
+      p.push(`${where}: ruling.quote, when present, must give the lead's words and the file they appear in`);
   };
   const ids = new Set<string>();
   const keys = new Set<string>();
@@ -345,6 +374,49 @@ export function registerProblems(reg: unknown): string[] {
     ruling(where, b?.ruling);
     if (!nonEmpty(b?.text)) p.push(`${where}: text must state the cap`);
     if (!b?.source || !nonEmpty(b.source.file) || !nonEmpty(b.source.quote)) p.push(`${where}: source must name the file and a quote from it`);
+  }
+  return p;
+}
+
+/** Every ruling in the register, with where it sits, for the provenance checks. */
+export const rulingsOf = (reg: Register): { id: string; ruling: Ruling }[] => [...reg.exceptions, ...reg.bounds].map((e) => ({ id: e.id, ruling: e.ruling }));
+
+/**
+ * Every record whose comment cannot be found, or whose excerpt is not in that comment verbatim. `comments` maps an issue
+ * (GH-NNN) to its comments as the REST API returns them; an issue missing from the map is a problem, not a pass. Pure.
+ */
+export function recordProblems(reg: Register, comments: ReadonlyMap<string, readonly { created_at: string; body: string | null }[]>): string[] {
+  const p: string[] = [];
+  for (const { id, ruling } of rulingsOf(reg))
+    for (const rec of ruling.records) {
+      const list = comments.get(rec.issue);
+      if (!list) {
+        p.push(`${id}: ${rec.issue}'s comments were not read`);
+        continue;
+      }
+      const c = list.find((x) => x.created_at === rec.comment_at);
+      if (!c) p.push(`${id}: ${rec.issue} has no comment at ${rec.comment_at}`);
+      else if (!(c.body ?? '').includes(rec.excerpt)) p.push(`${id}: the ${rec.issue} comment at ${rec.comment_at} does not contain "${rec.excerpt}"`);
+    }
+  return p;
+}
+
+/**
+ * Every quote of the lead's words that its cited file does not contain verbatim, and every bound whose cap text is not in
+ * its source file. `readFile` returns a repository file's text, or null when there is none. Pure.
+ */
+export function quoteProblems(reg: Register, readFile: (path: string) => string | null): string[] {
+  const p: string[] = [];
+  for (const { id, ruling } of rulingsOf(reg)) {
+    if (!ruling.quote) continue;
+    const text = readFile(ruling.quote.file);
+    if (text === null) p.push(`${id}: ruling.quote cites ${ruling.quote.file}, which does not exist`);
+    else if (!text.includes(ruling.quote.text)) p.push(`${id}: ${ruling.quote.file} does not contain the lead's quote "${ruling.quote.text}"`);
+  }
+  for (const b of reg.bounds) {
+    const text = readFile(b.source.file);
+    if (text === null) p.push(`${b.id}: source cites ${b.source.file}, which does not exist`);
+    else if (!text.includes(b.source.quote)) p.push(`${b.id}: ${b.source.file} does not contain "${b.source.quote}"`);
   }
   return p;
 }

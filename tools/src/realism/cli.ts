@@ -1,9 +1,12 @@
 // `pnpm realism [-- --out=<file.md>]`: the realism checks over the shipped data (realism.ts), with the lead's rulings in
 // exceptions.json applied. REPORT ONLY: it exits 0 whatever it reads, 1 only when it cannot read its inputs (a register
 // that fails `registerProblems` included), and it writes nothing but --out.
+// `pnpm realism -- --check-records` instead reads each cited issue's comments through `gh api` (read only) and checks
+// that every ruling's record exists with its excerpt verbatim; it exits 1 on any miss. It needs `gh`, so it is not in CI.
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ANCHORS, MANUAL_SKILLS, MUNITIONS_TABLE_HEADER, anchor, applyExceptions, explosionRows, formatRealism, infantryRows, registerProblems, tableAfter, vehicleRows, type MunitionClass, type Register, type UnitDoc } from './realism';
+import { ANCHORS, MANUAL_SKILLS, MUNITIONS_TABLE_HEADER, anchor, applyExceptions, explosionRows, formatRealism, infantryRows, recordProblems, registerProblems, rulingsOf, tableAfter, vehicleRows, type MunitionClass, type Register, type UnitDoc } from './realism';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -15,6 +18,21 @@ function units(): UnitDoc[] {
     for (const f of readdirSync(join(ROOT, 'data/units', side.name))) if (f.endsWith('.json')) out.push(JSON.parse(read(`data/units/${side.name}/${f}`)) as UnitDoc);
   }
   return out;
+}
+
+function checkRecords(register: Register): void {
+  const issues = [...new Set(rulingsOf(register).flatMap((r) => r.ruling.records.map((x) => x.issue)))];
+  const comments = new Map<string, { created_at: string; body: string | null }[]>();
+  for (const issue of issues) {
+    const n = issue.slice('GH-'.length);
+    const pages = JSON.parse(execFileSync('gh', ['api', '--paginate', '--slurp', `repos/ilan-pinto/roaring-lions/issues/${n}/comments`], { encoding: 'utf8', maxBuffer: 64 << 20 })) as { created_at: string; body: string | null }[][];
+    comments.set(issue, pages.flat());
+  }
+  const problems = recordProblems(register, comments);
+  for (const p of problems) console.error(`realism: record: ${p}`);
+  const total = register.exceptions.length + register.bounds.length;
+  console.log(`realism: ${problems.length === 0 ? 'every record found verbatim' : `${problems.length} record problem(s)`} (${total} rulings, ${issues.length} issues read)`);
+  if (problems.length) process.exit(1);
 }
 
 function main(argv: string[]): void {
@@ -33,6 +51,7 @@ function main(argv: string[]): void {
   const register = JSON.parse(read('tools/src/realism/exceptions.json')) as unknown;
   const problems = registerProblems(register);
   if (problems.length) throw new Error(`tools/src/realism/exceptions.json:\n  ${problems.join('\n  ')}`);
+  if (argv.includes('--check-records')) return checkRecords(register as Register);
   const { exceptions, bounds } = register as Register;
   const applied = applyExceptions(rows, exceptions);
   const text = formatRealism(applied.rows, { awaiting: applied.unmatched, bounds });

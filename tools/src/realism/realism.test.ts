@@ -18,6 +18,8 @@ import {
   formatRealism,
   infantryRows,
   numberCell,
+  quoteProblems,
+  recordProblems,
   registerProblems,
   tableAfter,
   tableAfterEmptyFirst,
@@ -27,6 +29,7 @@ import {
   type MunitionClass,
   type Register,
   type Row,
+  type Ruling,
   type UnitDoc,
 } from './realism';
 
@@ -200,7 +203,7 @@ describe('the shipped skills and data', () => {
 // --- the exceptions register (exceptions.json) ---------------------------------------------------------------------------
 // Literal fixtures only: the oracle never reads the register or the data it judges.
 
-const RULING = { issue: 'GH-1', by: 'the lead', date: '2026-12-01', quote: 'approved' };
+const RULING: Ruling = { issue: 'GH-1', by: 'the lead', date: '2026-12-01', summary: 'approved', records: [{ issue: 'GH-1', comment_at: '2026-12-01T07:26:17Z', excerpt: 'F2 sets the dust column' }] };
 const exc = (over: Partial<Exception> = {}): Exception => ({
   id: 'X1',
   skill: 'explosion-physics',
@@ -277,6 +280,11 @@ describe('the exceptions register, literal fixture', () => {
     expect(bad({ ruled: { value: Number.NaN, unit: 'm', as_shipped: 'x' } }).join()).toContain('ruled must pin the value');
     expect(bad({ ruling: { ...RULING, issue: '#1930' } }).join()).toContain('GH-NNN');
     expect(bad({ ruling: { ...RULING, date: '1 Dec' } }).join()).toContain('YYYY-MM-DD');
+    expect(bad({ ruling: { ...RULING, summary: '' } }).join()).toContain('ruling.summary must say');
+    expect(bad({ ruling: { ...RULING, records: [] } }).join()).toContain('ruling.records must point');
+    expect(bad({ ruling: { ...RULING, records: [{ ...RULING.records[0], comment_at: '2026-12-01' }] } }).join()).toContain('records[0] needs');
+    expect(bad({ ruling: { ...RULING, records: [{ ...RULING.records[0], excerpt: '' }] } }).join()).toContain('records[0] needs');
+    expect(bad({ ruling: { ...RULING, quote: { text: '', file: 'f' } } }).join()).toContain('ruling.quote, when present');
     expect(bad({ reason: ' ' }).join()).toContain('reason must say');
     expect(bad({ awaits: '' }).join()).toContain('awaits, when present');
     expect(registerProblems({ ...good, exceptions: [exc(), exc({ id: 'X2' })] }).join()).toContain('a second exception for the same row');
@@ -284,6 +292,28 @@ describe('the exceptions register, literal fixture', () => {
     expect(registerProblems({ ...good, bounds: [{ ...good.bounds[0], source: { file: 'f', quote: '' } }] }).join()).toContain('source must name');
     expect(registerProblems({ exceptions: [] })).toEqual(['"bounds" must be an array']);
     expect(registerProblems(null)).toEqual(['the register is not an object']);
+  });
+});
+
+describe('ruling provenance, literal fixture', () => {
+  const reg = (ruling = RULING): Register => ({ exceptions: [exc({ ruling })], bounds: [{ id: 'B1', ruling: RULING, text: 't', source: { file: 'spec.md', quote: 'Hit dust peaks at alpha 0.55.' } }] });
+  const comments = new Map([['GH-1', [{ created_at: '2026-12-01T07:26:17Z', body: 'The lead ruling: F2 sets the dust column at 1.8 tiles.' }]]]);
+
+  it('a record is found by its exact comment and its excerpt verbatim', () => {
+    expect(recordProblems(reg(), comments)).toEqual([]);
+    expect(recordProblems(reg({ ...RULING, records: [{ ...RULING.records[0], excerpt: 'F2 sets the dust column at 2.4' }] }), comments)).toEqual(['X1: the GH-1 comment at 2026-12-01T07:26:17Z does not contain "F2 sets the dust column at 2.4"']);
+    expect(recordProblems(reg({ ...RULING, records: [{ ...RULING.records[0], comment_at: '2026-12-01T07:26:18Z' }] }), comments)).toEqual(['X1: GH-1 has no comment at 2026-12-01T07:26:18Z']);
+    expect(recordProblems(reg(), new Map())).toEqual(["X1: GH-1's comments were not read", "B1: GH-1's comments were not read"]);
+  });
+
+  it("a quote of the lead's words must be in its file verbatim, and so must a bound's cap", () => {
+    const files: Record<string, string> = { 'spec.md': 'Hit dust peaks at alpha 0.55. Approve as proposed.' };
+    const readFile = (f: string) => files[f] ?? null;
+    expect(quoteProblems(reg(), readFile)).toEqual([]);
+    expect(quoteProblems(reg({ ...RULING, quote: { text: 'Approve as proposed', file: 'spec.md' } }), readFile)).toEqual([]);
+    expect(quoteProblems(reg({ ...RULING, quote: { text: 'Approved as proposed', file: 'spec.md' } }), readFile)).toEqual(['X1: spec.md does not contain the lead\'s quote "Approved as proposed"']);
+    expect(quoteProblems(reg({ ...RULING, quote: { text: 'Approve as proposed', file: 'chat.md' } }), readFile)).toEqual(['X1: ruling.quote cites chat.md, which does not exist']);
+    expect(quoteProblems(reg(), () => 'Hit dust peaks at alpha 0.60.')).toEqual(['B1: spec.md does not contain "Hit dust peaks at alpha 0.55."']);
   });
 });
 
@@ -322,7 +352,15 @@ describe('the shipped register', () => {
     expect(applied.rows.filter((r) => r.status === 'exception').length).toBe(live);
   });
 
-  it("every bound quotes its source file word for word", () => {
-    for (const b of register.bounds) expect(read(b.source.file), b.id).toContain(b.source.quote);
+  it("every quote of the lead and every bound's cap is in its cited file word for word", () => {
+    const readFile = (f: string) => {
+      try {
+        return read(f);
+      } catch {
+        return null;
+      }
+    };
+    expect(quoteProblems(register, readFile)).toEqual([]);
+    expect(register.bounds.length).toBeGreaterThan(0);
   });
 });

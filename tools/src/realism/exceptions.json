@@ -1,5 +1,5 @@
 {
-  "$comment": "The realism exceptions register (GH-1930 F2 is its first entry). `pnpm realism` reads it. Each exception is a lead ruling that set a shipped number away from the physics on purpose. It matches one realism row exactly (skill, check, subject). While the row ships the ruled value, the row prints as `exception`, with its numbers still shown. When the value moves, the exception lapses and the row reads as before. `awaits` names why the row does not exist yet, and the tests fail once it does. Each bound is a ruled cap that a realism step may not break; no row measures it. Seed only with rulings the lead made; never add an entry to clear a row.",
+  "$comment": "The realism exceptions register (GH-1930 F2 is its first entry). `pnpm realism` reads it. Each exception is a lead ruling that set a shipped number away from the physics on purpose. It matches one realism row exactly (skill, check, subject). While the row ships the ruled value, the row prints as `exception`, with its numbers still shown. When the value moves, the exception lapses and the row reads as before. `awaits` names why the row does not exist yet, and the tests fail once it does. Each bound is a ruled cap that a realism step may not break; no row measures it. Provenance: `summary` is the register's own words, never presented as the lead's. Each `records` entry points at the issue comment that records the ruling, and its `excerpt` must appear word for word in that comment (`pnpm realism -- --check-records`). A `quote` is the lead's own words, kept only when they appear word for word in the cited repository file (the specs check it); with no such file there is no quote. Seed only with rulings the lead made; never add an entry to clear a row.",
   "exceptions": [
     {
       "id": "GH-1930 F2",
@@ -7,7 +7,16 @@
       "check": "dense dust column height",
       "subject": "munitions.json tank_gun",
       "ruled": { "value": 5.4, "unit": "m", "as_shipped": "tank_gun dust.column_tiles 1.8" },
-      "ruling": { "issue": "GH-1930", "by": "the lead", "date": "2026-12-01", "quote": "the numbers table is approved as proposed ... F2 sets the dust column at 1.8 tiles" },
+      "ruling": {
+        "issue": "GH-1930",
+        "by": "the lead",
+        "date": "2026-12-01",
+        "summary": "The lead approved tech art's tank-hit numbers table as proposed, answering the factory manager on 1 Dec. Flag F2 in that table sets the tank_gun dust column at 1.8 tiles.",
+        "records": [
+          { "issue": "GH-1930", "comment_at": "2026-12-01T07:26:17Z", "excerpt": "F2 sets the dust column at 1.8 tiles" },
+          { "issue": "GH-1930", "comment_at": "2026-11-30T19:50:41Z", "excerpt": "**F2. The dust column.** I propose 1.8 t, not 2.4 t, because of the stacking of several tanks." }
+        ]
+      },
       "reason": "0.47x of the dense column (about 11 m), by tech art's judgement: four tanks firing would stack dust over the fight (explosion-physics rule 7), and it stays thinner than the smoke screen (rule 6).",
       "awaits": "the tank_gun class is not in data/vfx/munitions.json yet; it lands with GH-1930's PR, which also names its CLASS_ROWS row"
     }
@@ -15,19 +24,46 @@
   "bounds": [
     {
       "id": "GH-1197 keep the fight visible: dust",
-      "ruling": { "issue": "GH-1197", "by": "the lead", "date": "2026-11-09", "quote": "approved the revised numbers in PR 1198; P1-P5 signed off as built (12 Nov)" },
+      "ruling": {
+        "issue": "GH-1197",
+        "by": "the lead",
+        "date": "2026-11-09",
+        "summary": "The lead approved the revised GH-1197 numbers on 9 Nov, the design's caps under \"Keeping the fight visible\" among them. Phases 1 to 5 were signed off as built on 12 Nov.",
+        "records": [
+          { "issue": "GH-1197", "comment_at": "2026-11-09T19:20:40Z", "excerpt": "approved the revised numbers in PR 1198" },
+          { "issue": "GH-1197", "comment_at": "2026-11-12T11:32:01Z", "excerpt": "P1–P5 are signed off as built." }
+        ]
+      },
       "text": "Hit dust peaks at alpha 0.55; the outer wave and its skirt stay at or under 0.35; after 0.6 s every presentation dust stays at or under 0.45, under the smoke screen's 0.72. Dust is not cover in the sim, so it must never read as concealment.",
       "source": { "file": "docs/superpowers/specs/2026-11-09-explosion-scale-and-building-physics-design.md", "quote": "Hit dust peaks at alpha 0.55." }
     },
     {
       "id": "GH-1197 keep the fight visible: dust coverage",
-      "ruling": { "issue": "GH-1197", "by": "the lead", "date": "2026-11-09", "quote": "approved the revised numbers in PR 1198; P1-P5 signed off as built (12 Nov)" },
+      "ruling": {
+        "issue": "GH-1197",
+        "by": "the lead",
+        "date": "2026-11-09",
+        "summary": "The lead approved the revised GH-1197 numbers on 9 Nov, the design's caps under \"Keeping the fight visible\" among them. Phases 1 to 5 were signed off as built on 12 Nov.",
+        "records": [
+          { "issue": "GH-1197", "comment_at": "2026-11-09T19:20:40Z", "excerpt": "approved the revised numbers in PR 1198" },
+          { "issue": "GH-1197", "comment_at": "2026-11-12T11:32:01Z", "excerpt": "P1–P5 are signed off as built." }
+        ]
+      },
       "text": "Dust over alpha 0.3, per event, at zoom 1 (1440x900): an air strike covers at most 6% of the screen at 1 s and 2% at 4 s; a 155 round at most 3% at 1 s.",
       "source": { "file": "docs/superpowers/specs/2026-11-09-explosion-scale-and-building-physics-design.md", "quote": "an air strike ≤ 6% of the screen at" }
     },
     {
       "id": "GH-1197 keep the fight visible: debris",
-      "ruling": { "issue": "GH-1197", "by": "the lead", "date": "2026-11-09", "quote": "approved the revised numbers in PR 1198; P1-P5 signed off as built (12 Nov)" },
+      "ruling": {
+        "issue": "GH-1197",
+        "by": "the lead",
+        "date": "2026-11-09",
+        "summary": "The lead approved the revised GH-1197 numbers on 9 Nov, the design's caps under \"Keeping the fight visible\" among them. Phases 1 to 5 were signed off as built on 12 Nov.",
+        "records": [
+          { "issue": "GH-1197", "comment_at": "2026-11-09T19:20:40Z", "excerpt": "approved the revised numbers in PR 1198" },
+          { "issue": "GH-1197", "comment_at": "2026-11-12T11:32:01Z", "excerpt": "P1–P5 are signed off as built." }
+        ]
+      },
       "text": "No chunk is bigger than 0.35 t, and settled rubble stands no higher than 0.12 t, below an infantryman's knee.",
       "source": { "file": "docs/superpowers/specs/2026-11-09-explosion-scale-and-building-physics-design.md", "quote": "No chunk is bigger than 0.35 t" }
     }
