@@ -17,8 +17,7 @@
           { "issue": "GH-1930", "comment_at": "2026-11-30T19:50:41Z", "excerpt": "**F2. The dust column.** I propose 1.8 t, not 2.4 t, because of the stacking of several tanks." }
         ]
       },
-      "reason": "0.47x of the dense column (about 11 m), by tech art's judgement: four tanks firing would stack dust over the fight (explosion-physics rule 7), and it stays thinner than the smoke screen (rule 6).",
-      "awaits": "the tank_gun class is not in data/vfx/munitions.json yet; it lands with GH-1930's PR, which also names its CLASS_ROWS row"
+      "reason": "0.47x of the dense column (about 11 m), by tech art's judgement: four tanks firing would stack dust over the fight (explosion-physics rule 7), and it stays thinner than the smoke screen (rule 6)."
     }
   ],
   "bounds": [
