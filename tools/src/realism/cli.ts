@@ -1,8 +1,9 @@
-// `pnpm realism [-- --out=<file.md>]`: the realism checks over the shipped data (realism.ts). REPORT ONLY: it exits 0
-// whatever it reads, 1 only when it cannot read its inputs, and it writes nothing but --out.
+// `pnpm realism [-- --out=<file.md>]`: the realism checks over the shipped data (realism.ts), with the lead's rulings in
+// exceptions.json applied. REPORT ONLY: it exits 0 whatever it reads, 1 only when it cannot read its inputs (a register
+// that fails `registerProblems` included), and it writes nothing but --out.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ANCHORS, MANUAL_SKILLS, MUNITIONS_TABLE_HEADER, anchor, explosionRows, formatRealism, infantryRows, tableAfter, vehicleRows, type MunitionClass, type UnitDoc } from './realism';
+import { ANCHORS, MANUAL_SKILLS, MUNITIONS_TABLE_HEADER, anchor, applyExceptions, explosionRows, formatRealism, infantryRows, registerProblems, tableAfter, vehicleRows, type MunitionClass, type Register, type UnitDoc } from './realism';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -29,7 +30,12 @@ function main(argv: string[]): void {
     ...infantryRows(read('.claude/skills/infantry-movement/SKILL.md'), all, tileM),
     ...MANUAL_SKILLS,
   ];
-  const text = formatRealism(rows);
+  const register = JSON.parse(read('tools/src/realism/exceptions.json')) as unknown;
+  const problems = registerProblems(register);
+  if (problems.length) throw new Error(`tools/src/realism/exceptions.json:\n  ${problems.join('\n  ')}`);
+  const { exceptions, bounds } = register as Register;
+  const applied = applyExceptions(rows, exceptions);
+  const text = formatRealism(applied.rows, { awaiting: applied.unmatched, bounds });
   process.stdout.write(text);
   if (tileM === null) console.error('realism: the "1 tile = N m" line was not found in vehicle-movement/SKILL.md; every converted row is manual');
   if (out) writeFileSync(out, text);
