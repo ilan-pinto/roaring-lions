@@ -66,7 +66,7 @@ function git(cwd: string, ...a: string[]): string {
  * main (m1) <- dev (m1, then `devCommits` ...) <- the PR branch, cut from dev BEFORE the dev-only legacy change. `refs/pull/1/merge` is
  * the PR merged into dev's tip. After it, dev moves on by `devAfter` empty commits. The origin's HEAD is main, as GitHub's default branch.
  */
-function world(opts: { prTouchesLegacy?: boolean; devAfter?: number; unrelatedBase?: boolean } = {}): World {
+function world(opts: { prTouchesLegacy?: boolean; devAfter?: number; unrelatedBase?: boolean; staleMerge?: boolean } = {}): World {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'twin-step-'));
   const w = path.join(dir, 'work');
   mkdirSync(w);
@@ -87,6 +87,7 @@ function world(opts: { prTouchesLegacy?: boolean; devAfter?: number; unrelatedBa
   git(w, 'checkout', '-q', '-b', 'merge');
   git(w, 'merge', '-q', '--no-ff', '-m', 'merge pr into dev', 'pr');
   git(w, 'update-ref', 'refs/pull/1/merge', 'HEAD');
+  git(w, 'update-ref', 'refs/pull/1/head', 'pr'); // GitHub keeps the PR's own head under refs/pull/<n>/head
   git(w, 'checkout', '-q', 'dev');
   if (opts.unrelatedBase === true) {
     git(w, 'checkout', '-q', '--orphan', 'dev2');
@@ -108,6 +109,18 @@ function world(opts: { prTouchesLegacy?: boolean; devAfter?: number; unrelatedBa
   git(clone, 'remote', 'add', 'origin', `file://${origin}`);
   git(clone, 'fetch', '-q', '--no-tags', '--depth=1', 'origin', '+refs/pull/1/merge:refs/remotes/pull/1/merge');
   git(clone, 'checkout', '-q', '--detach', 'refs/remotes/pull/1/merge');
+  if (opts.staleMerge === true) {
+    // GH-1939: the run's merge commit is no longer the PR's merge ref. dev moves on, GitHub recomputes refs/pull/1/merge onto a NEW merge commit, and the commit this run
+    // checked out stays on the server as an unreachable object whose parents it will not walk. Here the server serves only reachable shas, which is the same refusal.
+    git(w, 'checkout', '-q', 'dev');
+    git(w, 'commit', '-q', '--allow-empty', '-m', 'd2: dev moves on after the run began');
+    git(w, 'checkout', '-q', '-b', 'merge2');
+    git(w, 'merge', '-q', '--no-ff', '--allow-unrelated-histories', '-m', 'merge pr into the newer dev', 'pr');
+    git(w, 'push', '-q', '--force', origin, 'merge2:refs/pull/1/merge', 'dev:refs/heads/dev');
+    git(origin, 'update-ref', '-d', 'refs/heads/merge'); // the old merge commit is on no ref now
+    git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'false');
+    git(origin, 'config', 'uploadpack.allowReachableSHA1InWant', 'true');
+  }
   const bin = path.join(dir, 'bin');
   mkdirSync(bin);
   writeFileSync(path.join(bin, 'pnpm'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$STUB_OUT"\n');
@@ -121,7 +134,7 @@ function runStep(w: World): { stepCode: number; stderr: string; args?: string[];
   const r = spawnSync('bash', ['-e', '-c', STEP], {
     cwd: w.clone,
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${w.bin}:${process.env.PATH}`, STUB_OUT: out, BASE_REF: 'dev', GIT_TERMINAL_PROMPT: '0' },
+    env: { ...process.env, PATH: `${w.bin}:${process.env.PATH}`, STUB_OUT: out, BASE_REF: 'dev', PR_NUMBER: '1', GIT_TERMINAL_PROMPT: '0' },
   });
   if (r.status !== 0) return { stepCode: r.status ?? -1, stderr: `${r.stdout}${r.stderr}` };
   const args = readFileSync(out, 'utf8').split('\n').filter((a) => a.length > 0);
@@ -143,6 +156,7 @@ describe('the twin-check step of ci.yml (GH-1882)', () => {
     const block = stepBlock(ci, STEP_NAME);
     const env = block.slice(block.indexOf('env:'), block.indexOf('run: |'));
     expect(env).toMatch(/^\s+BASE_REF: \$\{\{ github\.base_ref \}\}\s*$/m);
+    expect(env).toMatch(/^\s+PR_NUMBER: \$\{\{ github\.event\.pull_request\.number \}\}\s*$/m);
     expect(block.indexOf('env:')).toBeGreaterThan(-1);
   });
 
@@ -171,6 +185,31 @@ describe('the twin-check step of ci.yml (GH-1882)', () => {
 
   it('fails the STEP with a message that names the missing merge-base when there is none', () => {
     const r = runStep(world({ unrelatedBase: true }));
+    expect(r.stepCode).not.toBe(0);
+    expect(r.stderr).toContain('merge-base');
+  });
+
+  // GH-1939: a re-run (or a run whose merge ref GitHub recomputed) keeps a merge sha the server will not deepen: it stays shallow with no parents and no merge-base is ever found.
+  // The step falls back to the PR's own head through refs/pull/<n>/head, and diffs THAT against the base's merge-base: the same question, what did this PR change.
+  it('GH-1939: a STALE merge commit (unreachable, no parents served) still finds the base through the PR head, and diffs only the PR\'s own change', () => {
+    const w = world({ staleMerge: true });
+    // The fixture is the failure: the checked-out commit has no parents, so the base cannot be reached from it.
+    expect(spawnSync('git', ['rev-list', '--parents', '-n1', 'HEAD'], { cwd: w.clone, encoding: 'utf8' }).stdout.trim().split(' ')).toHaveLength(1);
+    const r = runStep(w);
+    expect(r.stepCode, r.stderr).toBe(0);
+    expect(r.check?.out.join('\n')).toContain('1 changed file(s)'); // other.txt, the PR's own: dev's legacy-file edit is not charged to it
+    expect(r.check?.code).toBe(0);
+  });
+
+  it('GH-1939: the fallback still FAILS a PR that changes the legacy file without its twin', () => {
+    const r = runStep(world({ staleMerge: true, prTouchesLegacy: true }));
+    expect(r.stepCode, r.stderr).toBe(0);
+    expect(r.check?.out.join('\n')).toContain('VIOLATION');
+    expect(r.check?.code).toBe(1);
+  });
+
+  it('GH-1939: the refusal stays when there is no merge-base at all, on the merge commit AND on the PR head', () => {
+    const r = runStep(world({ staleMerge: true, unrelatedBase: true }));
     expect(r.stepCode).not.toBe(0);
     expect(r.stderr).toContain('merge-base');
   });
