@@ -287,6 +287,27 @@ function smokeUpFor(heightTiles: number, atS: number): number {
 
 /** The age the column's top is read at, seconds (the mock's 3 s frame). */
 const COLUMN_READ_S = 3;
+/**
+ * GH-1962: a class that draws its blast from an EMITTER (`blast_from: 'emitter'`: grenade, mortar, direct_he, air_strike) stands the
+ * emitter's smoke column at the class's own `dust.column_tiles`, read at the same 3 s as `classBlastRecipe`'s. The emitters
+ * (`shell_impact`, `missile_impact`, `barrage_impact`, `air_strike_impact`) are shared across classes and power, and all carry one
+ * rise (0.3 to 0.6 t/s), so before this every one of them drew the same ~1.2 t column whatever the class row said.
+ *
+ * It changes ONE field, the smoke layer's `velocity.up` (the top billow's speed, with the slowest at the same fraction of it that
+ * the shipped emitters use, 0.5). Count, scale, alpha, tint, life, radial spread and delay are the emitter's own, so the
+ * GH-1197 density and coverage caps (a fixed number of billows of a fixed size and alpha, now spread over a taller column) are
+ * untouched by construction: `munitions.test.ts` pins every other field equal. A class with no `dust`, a recipe with no smoke
+ * layer, or a class that draws its own row (`heavy_artillery`) returns the recipe it was given.
+ */
+export const EMITTER_COLUMN_SLOW_FRACTION = 0.5;
+export function withClassColumn(recipe: readonly FlipbookLayerSpec[], row: MunitionClassRow): readonly FlipbookLayerSpec[] {
+  if (row.blast_from !== 'emitter' || row.dust === undefined) return recipe;
+  const top = smokeUpFor(row.dust.column_tiles, COLUMN_READ_S);
+  return recipe.map((l) =>
+    l.type === 'smoke' ? { ...l, velocity: { ...l.velocity, up: [EMITTER_COLUMN_SLOW_FRACTION * top, top] as [number, number] } } : l
+  );
+}
+
 /** Column billows: quad scale `base + rand`, a little radial spread, a soot-dust tint (the mock's 0.4 toward gunmetal). */
 const COLUMN_SCALE = { base: 1.1, rand: 1.2 } as const;
 const COLUMN_TINT = 0.6;

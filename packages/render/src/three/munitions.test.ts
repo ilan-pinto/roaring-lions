@@ -34,6 +34,7 @@ import {
   supportKindForProfile,
   recipeCount,
   ringSpecFor,
+  withClassColumn,
   type MunitionClassId,
   type MunitionsTable,
 } from './munitions';
@@ -322,5 +323,69 @@ describe('the ragdoll push per class (GH-1223)', () => {
     expect(h('mortar')).toBeGreaterThan(h('grenade'));
     expect(h('direct_he')).toBeGreaterThan(h('mortar'));
     expect(h('heavy_artillery')).toBeGreaterThan(h('direct_he'));
+  });
+});
+
+// GH-1962: the emitter classes stand their smoke column at the class's own figure, with every cap-bearing field untouched.
+describe('the emitter classes stand their dust column at the table figure (GH-1962)', () => {
+  const emitterRecipe = (id: string) =>
+    (JSON.parse(readFileSync(new URL(`../../../../data/vfx/${id}.json`, import.meta.url), 'utf8')) as { flipbook: import('../vfx/emitters').FlipbookLayerSpec[] }).flipbook;
+  // flipbook-fx.ts's smoke: vel * (1 - exp(-1.2 age)) / 1.2 + 0.22 age, read at 3 s. Spelled out here, not imported.
+  const topAt3s = (up: number) => (up * (1 - Math.exp(-1.2 * 3))) / 1.2 + 0.22 * 3;
+  const smokeOf = (r: readonly import('../vfx/emitters').FlipbookLayerSpec[]) => r.filter((l) => l.type === 'smoke');
+
+  // The approved figures, as literals (lead, 1 Dec 2026: "raise the heights toward the real values"): tiles of 3 m.
+  const FIGURES: ReadonlyArray<readonly [MunitionClassId, number, readonly string[]]> = [
+    ['grenade', 1.6, ['missile_impact']],
+    ['mortar', 2.0, ['shell_impact', 'barrage_impact']],
+    ['direct_he', 3.0, ['shell_impact', 'missile_impact']],
+    ['air_strike', 11.5, ['air_strike_impact']],
+  ];
+
+  it.each(FIGURES)('%s: the table says %d t, and each emitter that draws it tops out there at 3 s', (cls, tiles, emitters) => {
+    const row = munitionRow(cls);
+    expect(row.dust?.column_tiles).toBe(tiles);
+    for (const id of emitters) {
+      const drawn = withClassColumn(emitterRecipe(id), row);
+      const smoke = smokeOf(drawn);
+      expect(smoke.length, `${id} has a smoke layer`).toBeGreaterThan(0);
+      for (const l of smoke) expect(topAt3s(l.velocity.up[1])).toBeCloseTo(tiles, 6);
+    }
+  });
+
+  it.each(FIGURES)('%s changes nothing but the smoke layer\'s rise: count, scale, alpha, tint, life, spread and delay are the emitter\'s own (the GH-1197 caps)', (cls, _t, emitters) => {
+    const row = munitionRow(cls);
+    for (const id of emitters) {
+      const base = emitterRecipe(id);
+      const drawn = withClassColumn(base, row);
+      expect(drawn.length).toBe(base.length);
+      drawn.forEach((l, i) => {
+        const sansUp = (v: typeof l.velocity) => ({ ...v, up: 0 });
+        expect({ ...l, velocity: sansUp(l.velocity) }).toEqual({ ...base[i], velocity: sansUp(base[i].velocity) });
+        if (l.type !== 'smoke') expect(l.velocity.up).toEqual(base[i].velocity.up);
+      });
+    }
+  });
+
+  it('a shared emitter draws a different column for each class that uses it (shell_impact: mortar 2.0 t, direct_he 3.0 t)', () => {
+    const base = emitterRecipe('shell_impact');
+    const m = smokeOf(withClassColumn(base, munitionRow('mortar')))[0].velocity.up[1];
+    const d = smokeOf(withClassColumn(base, munitionRow('direct_he')))[0].velocity.up[1];
+    expect(d).toBeGreaterThan(m);
+    expect(topAt3s(m)).toBeCloseTo(2.0, 6);
+    expect(topAt3s(d)).toBeCloseTo(3.0, 6);
+  });
+
+  it('the heights rise with the class, like the real ones: grenade < mortar < direct_he < air_strike', () => {
+    const tops = FIGURES.map(([cls]) => munitionRow(cls).dust!.column_tiles);
+    expect([...tops].sort((a, b) => a - b)).toEqual(tops);
+  });
+
+  it('the heavy class draws its own row and is returned as it came; so is a recipe with no smoke layer and a row with no dust', () => {
+    const base = emitterRecipe('shell_impact');
+    expect(withClassColumn(base, munitionRow('heavy_artillery'))).toBe(base);
+    const noSmoke = base.filter((l) => l.type !== 'smoke');
+    expect(withClassColumn(noSmoke, munitionRow('mortar'))).toEqual(noSmoke);
+    expect(withClassColumn(base, munitionRow('blade'))).toBe(base);
   });
 });
