@@ -7,6 +7,10 @@ recommendation and a default that applies if the lead does not rule.
 The lead's ruling (1 Dec): "both", meaning a heal AND a visible rescue. His complaint: "in all the games that I played,
 I was not able to cure or use the medic squads in order to heal units."
 
+A second ruling the same day (the lead, 1 Dec): **a rescued man rejoins his squad even without an aid post.** That is
+section 10, decisions D13 to D20. RL Old Mac's play report (GH-1946, comment of 1 Dec) is the evidence for the rescue half
+and is cited where it bears.
+
 Read with the GH-707 spec, `docs/superpowers/specs/2026-10-22-wounded-rescue-design.md` (its section 0 rulings win,
 and nothing here overrules them), and the infantry-movement skill (scale: 1 tile is 3 m; a rifle squad is 3 figures and
 kneels in 0.2 s; its speed and kneel values are backtest-set and not to be changed here).
@@ -76,6 +80,21 @@ code, the likely causes, in order of weight:
 
 If the walk shows the player never SEES a wounded man, causes 1 to 4 matter less and the rescue half (decisions D9 to
 D11) carries the ruling. The decisions are written so the two halves can be taken separately.
+
+### 0.3 Where the play report and the probe disagree
+
+RL Old Mac's report says "Nothing heals a damaged squad's hit points except the Medic Station and Aid Post field works."
+Section 0.1 says a standing medic within 2.5 tiles does, 50% to full in 25 s. Both can be true: the report played
+`beit_sahwan_breach` three times and `jurf_nadi_2_foothold` once and does not say a medic was ever parked beside a damaged
+squad that had been unhit for 10 s, which is the only case where the aura fires (and the medic in those games was out
+rescuing, so `moving` or off with the wounded). **I have not seen the aura fire in the UI, and the report did not look for
+it.** Before D2 and D3 are decided on the probe's numbers, ask the walk to do one thing: park a medic beside a hurt squad in
+a quiet moment, select the squad, and read whether the card prints "Medic: healing" and the bar fills. If it does not, the
+probe is measuring a world the UI does not reach, and that is a bug to find before any design.
+
+The report's other findings are used below: the wounded man hidden under his squad (D9), the card with no rescue line
+(section 5), "Wounded Soldier" printed as "broken" (D9), the evac point drawn nowhere (D9), and, for section 10, that a
+man delivered at `wounded_evac` leaves alive and his squad stays at 1 of 3.
 
 ---
 
@@ -305,6 +324,16 @@ nearest own medic; (b) the medic card's idle line and rewritten blurb (above); (
 ring on the squad's card when it has a man down. *Default: (b) only, which is data and a card line; (a), (c), (d) wait for
 the lead's walk.* These land with the rescue half of "both" even if the lead declines D2, D3 and D5.
 
+The play report's follow-ups fold in as further parts of D9, each presentation or UI and none a sim change except (e):
+(e) a man who falls ON his squad's tile is hidden by it and cannot be picked (the pick returns the squad inside 40 px):
+offset him by half a tile from the squad's centroid on `fallMan`'s spawn (a sim position change, hashed once wound
+content is live, so it belongs with the section 10 pin move, not before); (f) the card prints live "treating" and
+"carrying" statuses beside "moving"; (g) the evac point is drawn on the field as a map feature (a lead call: the
+standing rule is no status marks in the world, and a fixed landmark is not a status, but he should say); (h) a wounded
+man is never labelled "broken" in the HUD or the top bar; (i) the hover panel over a casualty with a medic selected
+says rescue, not fire; (j) strip the placeholder subtitles marked "Unverified by ear" in `data/audio.json` (the report
+counts four). *Default: (f), (h), (i), (j) with D9(b); (e) and (g) wait for the lead.*
+
 **D10. Enemy wounded.** Today an idle medic never goes to an enemy wounded without an order (GH-707 D2) and Conduct
 pays +2 each for enemy wounded admitted. Recommend unchanged. *Default: unchanged.*
 
@@ -330,11 +359,114 @@ all at once.*
   numbers.
 - **H3. Switch on.** `rescue.tend` on `inf_medic_squad` (and D2's `stationary` change if ruled), the rewritten blurb,
   every moved pin re-pinned with its reason in the commit body. Versus rooms follow D11.
-- **H4. The rescue-visibility pack (D9 a, c, d)** whenever the lead rules, independent of H1 to H3.
+- **H4. The rescue-visibility pack (D9 a, c, d, f to j)** whenever the lead rules, independent of H1 to H3.
+- **H5. Rescued men rejoin (section 10, D13 to D20).** R4, sim-guard: engine with `EVAC_REJOIN_TICKS` 0 and no pin moved, then
+  the switch-on commit with the measurements. Independent of H1 to H3 (it touches `evacuateAboard`, not `stepMedics`), so
+  it can land first, and it is the half of "both" the lead can see soonest.
 
 Every new check ships with its falsifying input, run (CLAUDE.md): a mutation that drops the `tendLive` gate must move a
 pin; one that tends a patient inside its delay must fail the "no heal inside the delay" test; one that prefers the
 highest-hp patient must fail the priority test; one that lets a formation member tend must fail D8's.
+
+## 10. Rescued men rejoin their squad (the lead's ruling, 1 Dec)
+
+**Today.** A man delivered to a `wounded_evac` point, or by an air medevac lifting off, goes through `evacuateAboard`:
+`alive` 0, `removed` 1, `woundState` GONE, a `woundEvacuated` event, nothing else. His squad never gets him back (the
+report's Q4: it stayed at 1 of 3). Only an aid post returns him: `admitAboard` (ADMITTED, a `woundTimer` of the post's
+`treat_s` 20, halved to 10 s when a medic had stabilised him), then `dischargePatient`, which sends him to his parent if
+that squad is alive and short of men, else the nearest same-type squad of his side below full (measured from the post, ties
+to the lowest id), else he leaves alive; `rejoinSquad` then gives `figuresUp + 1`, `scarredShare` of one share of hp, and
+`scars + 1` (all in `sim.ts`; `wounds.ts` for the share). The medic delivers to the NEAREST of an aid post, an evac point or
+a carrier (`deliveryTarget`), so on a map with both the man may go either way (Jurf Nadi, in the report).
+
+**The ruling, as a single mechanism.** `evacuateAboard` (the ground evac point and the lifting air carrier both end
+there) becomes the same hand-off as `admitAboard` with a different timer and no structure: the man is taken off the board
+as now, held for a delay, and returned by the existing `dischargePatient` logic. No new rejoin code: the squad choice,
+`canRejoin`, `rejoinSquad` and the `woundRejoined` event are reused.
+
+**D13. When does he return?** (a) the moment he is delivered; (b) after a delay. Recommend (b), **20 s** (200 ticks,
+`EVAC_REJOIN_TICKS` in `tuning.ts`), the aid post's full `treat_s`: a man delivered to the marker waits twice as long as one
+a medic stabilised and delivered to a post (10 s). Why not (a): an instant return makes every delivery a free regeneration
+of a man and the aid post pointless (it would only be slower); and 20 s is short enough that the mission rarely resolves
+inside it. The timer reuses `woundTimer`; the holding state is a new `woundState` value (WOUND_RECOVERING, 5, after
+GONE's 4) or `admittedAt` with a sentinel below -1 for "at a point, not a structure", the build's choice. *Default: (b),
+20 s.* A man still recovering when the mission resolves does NOT rejoin and counts as evacuated (the debrief prints it
+as today); this is the aid post's own rule for a man still under treatment.
+
+**D14. With or without scars?** With. `rejoinSquad` is the one function and it applies `scarredShare(share, scars)` and
+`scars + 1`, the GH-707 Q9 ruling ("weaker each time", mission-scoped). Without scars the marker would strictly beat the
+post and the scar model would only bind at a building. *Default: with scars, unchanged numbers.*
+
+**D15. His squad is gone, or full.** The rule is `dischargePatient`'s, measured from the delivery point (the evac marker's
+position, or the lifting carrier's) instead of a post's centre: his parent if alive and short; else the nearest same-type
+friendly squad below full (ties to the lowest id); else he is evacuated (`woundEvacuated`, no roster entry, as today).
+A **last man** (`woundParent` -1, GH-707 ruling 5), a man downed in place (a civilian), an **enemy** wounded and a
+**civilian** wounded do not rejoin: they are not squad men, and they keep today's immediate `woundEvacuated` at delivery
+(so Conduct's +2 and +3, the evacuate-before civilians' count and the `counts_rescued` objectives, which read
+`woundEvacuated`, are byte-for-byte untouched). Recommend as stated, plus one retry: if no squad can take him when the
+timer ends, he waits and is re-offered every 20 ticks (1 s) until one can or the mission resolves, rather than being
+dropped at the instant the parent happened to be full. *Default: the post's rule exactly (no retry; evacuated at once).*
+The retry is the one clause that adds state; take it only if the lead wants no man lost to a timing accident.
+
+**D16. A loaned squad's man; does he go back to the lender?** The sim has no loan concept: `onLoan` is the mission
+runtime's, a pure function of the ledger and spawn ids, and the roster write (`checkEnd`) skips loaned bodies. A man belongs
+to no roster entry (men are pooled and the debrief prints "N evacuated"), so there is nothing to return to a lender: he
+rejoins a squad, and a loaned squad goes back as it is at the end. The one leak the post rule has today and this makes more
+likely: a man of an OWNED squad whose parent is dead can rejoin a LOANED squad (the nearest same-type below full), whose
+extra man then leaves with the lender. Recommend **no change**: giving the sim a loan flag would put a campaign concept in
+the deterministic core, against invariant 4's direction of travel, for an edge that costs a man in a mission the player is
+already losing a squad in. A mission-runtime-side fix (the rejoin choice reads `onLoan`) is possible later if play shows
+it. *Default: no special case.* The `rescuedBack` service-record credit keeps going to the man's ORIGINAL squad, as
+`woundRejoined` already does (`mission.ts`).
+
+**D17. Versus fairness.** Only the KDF has a rescue unit, and side 0 is always the KDF in an economy room (LD1). Checked in
+the shipped data: none of the five versus maps (`milh_flats_l`, `rujm_sawda`, `tel_marum`, `wadi_tarfan`, `wadi_tarfan_l`)
+carries a `wounded_evac` marker (46 campaign and Free-play maps do), and a room's camp is already an aid post
+(`versus_aid`: admit and rejoin, GH-707). So **no room's rescue behaviour changes** from this ruling: a KDF man goes to the
+camp and rejoins as he does today. What must be tested, not assumed: a test that builds each versus map and asserts
+`evacCount` is 0 (so a future marker added to a versus map is caught); and the Free-play sandbox runtime, which receives
+its map's markers, is checked once for whether it declares the point (the report did not play Free play). There is no
+fairness delta to measure unless a versus map is given a marker, which would need the 54-cell protocol first. The same
+holds for the campaign: it is one-sided by design (the player's medic; the enemy rescues nobody, GH-707 Q11).
+
+**D18. The hash, and who pays.** The change lives inside `evacuateAboard`, which only runs behind `woundLive` (set by
+registering a type with a `wounds` block), so a world with no wound content never reaches it and its hash, every versus
+pin without a rescue, `pnpm balance` and the determinism goldens do not move on that account. The honest edge: shipped
+worlds DO have wound content (every infantry unit, campaign and rooms), so switching the rule on moves any world in which
+a medic delivers a squad's man to a marker or a medevac lifts one. Stage it like every other deferred fold:
+- **Engine commit, rule off.** `EVAC_REJOIN_TICKS = 0` means today's behaviour exactly (the early return in
+  `evacuateAboard`); the new state value, the timer branch and the reuse of `dischargePatient` are tested with a test-only
+  constant. No pin moves. The new `woundState` value is hashed already (the column is in the `woundLive` fold); a new
+  column is needed only if the holding point cannot ride in `admittedAt`, and a new column moves the snapshot schema
+  digest and so the `SIM_EPOCH` (the lead's call, as with GH-1907 and barriers).
+- **Switch-on commit.** `EVAC_REJOIN_TICKS = 200` (D13), every moved pin re-pinned with its reason in the commit body:
+  `pnpm test:determinism` three times, the campaign playtest (`pnpm playtest`: a medic that delivers to a marker now
+  restores a man, so timings, grades and `LADDER_CREDITS` may move; each is measured and reported first), `pnpm balance`
+  (the section 5.7 tables field no medic, so byte-identical, and that is asserted), and the versus pins (unmoved by D17).
+- **Presentation and counts in the same commit:** `mission-log.ts` counts a rejoined man as rescued rather than
+  evacuated, the debrief line follows, `data/release-notes` says it in player words ("A medic who carries a wounded man to
+  the evacuation point now gets him back to his squad"), and the stale comment in `mission.ts` ("No shipped map declares
+  one", near line 3057: 46 do) is corrected.
+
+**D19. The medic's delivery choice.** Today the medic carries to the NEAREST of a post, a carrier or an evac point. With the
+marker now returning men, a post is slower only by the post's own travel and faster to heal (10 s against 20 s) and also
+heals the squad's aura; recommend the pick stay "nearest" (no change to `deliveryTarget`), because a rule that prefers a
+post would walk a man across a map on a hunch. *Default: unchanged.*
+
+**D20. The visible half.** Because the man now comes back, the squad's regained figure is the one unmistakable cue the
+lead can see: `squad-rig` already shows `figuresUp` (a man appears), and the existing `woundRejoined` event can raise a
+feed line ("A man is back with {squad}") and the card line "{n} men, {m} rescued". Recommend both, with the same
+rate limit as "Man down". *Default: the feed line, rate-limited; the card line comes with D9(b).*
+
+**Tests this section needs, each with the input that fails it** (the CLAUDE.md rule): a man delivered at a marker with the
+constant at 0 is evacuated as today (red if the branch ignores the constant); at 200 he is off the board for 200 ticks and
+the squad then reads `figuresUp + 1` and `scars + 1` (red if scars are skipped); a dead parent sends him to the nearest
+same-type squad below full, none below full evacuates him (red if the rule picks an enemy squad or a different type); an
+enemy and a civilian wounded at the marker evacuate at once and Conduct still pays (red if they are held); a world with no
+wound content hashes identical with and without the code (the `woundLive` gate; red if the branch runs un-gated); the
+five versus maps have `evacCount` 0.
+
+---
 
 ## Appendix A: the probe (throwaway; sim only)
 
