@@ -4,11 +4,12 @@
 import { describe, expect, it } from 'vitest';
 import { AGES_MS, CAPS, FALSIFIED_CEILING_PCT, ageRefusal, capVerdict, pctOf, readingLine, selfCheckFailures, type Reading } from './dust-coverage';
 
-describe('the caps are the design\'s (section 4): an air strike at most 6% at 1 s and 2% at 4 s', () => {
+describe('the air strike\'s caps: the 1 s design cap (6%), and the lead\'s raised 2 s and 4 s caps (1 Dec 2026, GH-1962: "raised to match the photo")', () => {
   it('literals', () => {
     expect(CAPS.air_strike).toEqual([
       { ageMs: 1000, maxPct: 6 },
-      { ageMs: 4000, maxPct: 2 },
+      { ageMs: 2000, maxPct: 7.7 },
+      { ageMs: 4000, maxPct: 3.2 },
     ]);
     expect(CAPS.mortar_barrage).toEqual([]);
   });
@@ -21,11 +22,15 @@ describe('capVerdict', () => {
   it('at the cap is under, strictly above is OVER', () => {
     expect(capVerdict('air_strike', 1000, 6)).toBe('under');
     expect(capVerdict('air_strike', 1000, 6.01)).toBe('OVER');
-    expect(capVerdict('air_strike', 4000, 2)).toBe('under');
-    expect(capVerdict('air_strike', 4000, 2.35)).toBe('OVER');
+    expect(capVerdict('air_strike', 2000, 7.7)).toBe('under');
+    expect(capVerdict('air_strike', 2000, 7.71)).toBe('OVER');
+    expect(capVerdict('air_strike', 4000, 3.2)).toBe('under');
+    expect(capVerdict('air_strike', 4000, 3.21)).toBe('OVER');
+    // Dev's own reading (RL Old Mac, Metal): 2.23% at 4 s is under the raised cap, where it was over the design's 2%.
+    expect(capVerdict('air_strike', 4000, 2.23)).toBe('under');
   });
   it('an age with no cap, or a subject with none, is "no cap"', () => {
-    expect(capVerdict('air_strike', 2000, 99)).toBe('no cap');
+    expect(capVerdict('air_strike', 8000, 99)).toBe('no cap');
     expect(capVerdict('mortar_barrage', 1000, 99)).toBe('no cap');
   });
 });
@@ -49,9 +54,9 @@ describe('the age rule: the FX clock is read, not assumed', () => {
 });
 
 describe('readingLine', () => {
-  const base: Reading = { subject: 'air_strike', ageMs: 4000, actualAgeMs: 4008, fire: true, over: 28_000, any: 40_000, pct: 2.16, width: 1440, height: 900, verdict: 'OVER' };
+  const base: Reading = { subject: 'air_strike', ageMs: 4000, actualAgeMs: 4008, fire: true, over: 41_000, any: 60_000, pct: 3.16, width: 1440, height: 900, verdict: 'under' };
   it('a capped, judged row names its cap and verdict', () => {
-    expect(readingLine(base)).toContain('(cap 2%: OVER)');
+    expect(readingLine(base)).toContain('(cap 3.2%: under)');
   });
   it('the smoke-only row at the same age is not judged and prints no cap', () => {
     const line = readingLine({ ...base, fire: false, verdict: 'no cap' });
@@ -59,7 +64,7 @@ describe('readingLine', () => {
     expect(line).toContain('smoke    ');
   });
   it('an age with no cap prints none', () => {
-    expect(readingLine({ ...base, ageMs: 2000, verdict: 'no cap' })).not.toContain('(cap');
+    expect(readingLine({ ...base, ageMs: 8000, verdict: 'no cap' })).not.toContain('(cap');
   });
 });
 

@@ -2,7 +2,7 @@
  * GH-1962 follow-up: the dust COVERAGE gate, REPORT-ONLY. `pnpm dust:coverage -- [--out=<dir>] [--port=<n>] [--gpu=metal|swiftshader]`.
  *
  * The GH-1197 "keep the fight visible" caps are stated as dust coverage over alpha 0.3 per event, at zoom 1 on a 1440x900 screen: an air
- * strike at most 6% at 1 s and 2% at 4 s, a 155 round at most 3% at 1 s (design 2026-11-09, section 4). `pnpm blast:capture` could only INFER
+ * strike at most 6% at 1 s and 2% at 4 s, a 155 round at most 3% at 1 s (design 2026-11-09, section 4; the air strike's 2 s and 4 s caps were raised by the lead, see `CAPS`). `pnpm blast:capture` could only INFER
  * that, from a shown and a hidden picture of the whole frame, which reads grey-brown dust on tan ground as "no change" wherever the two are
  * close and cannot be trusted at dusk. This reads the dust's OWN alpha: `Renderer.photographDustCoverage` draws only the flipbook into a render
  * target whose alpha starts at 1 and counts the pixels the dust covers by more than 0.3 (`dust-alpha.ts`).
@@ -49,11 +49,19 @@ export interface Cap {
   readonly ageMs: number;
   readonly maxPct: number;
 }
-/** The GH-1197 caps, per subject (design section 4: "an air strike <= 6% of the screen at 1 s and <= 2% at 4 s"). */
+/**
+ * The caps per subject. The GH-1197 design (section 4) said an air strike at most 6% of the screen at 1 s and 2% at 4 s. The lead ruled on
+ * 1 Dec 2026 (GH-1962), after RL Old Mac's nine Metal runs of this tool showed dev itself reading 6.91% at 2 s and 2.23% at 4 s: "air
+ * strike's limits be raised to match the photo". The air strike's caps are therefore the readings on PR 1965's head (the Mk 82 photo's
+ * shape: a dark cauliflower on the surge, then the surge), rounded up a little: 7.7% at 2 s and 3.2% at 4 s. The 1 s cap stays at the
+ * design's 6% until the fixed tool has read the 1 s rung (the first runs refused it); set it from that reading. Every other class keeps
+ * its GH-1197 cap (a 155 round at most 3% at 1 s, not staged here).
+ */
 export const CAPS: Readonly<Record<Subject, readonly Cap[]>> = {
   air_strike: [
     { ageMs: 1000, maxPct: 6 },
-    { ageMs: 4000, maxPct: 2 },
+    { ageMs: 2000, maxPct: 7.7 },
+    { ageMs: 4000, maxPct: 3.2 },
   ],
   mortar_barrage: [],
 };
