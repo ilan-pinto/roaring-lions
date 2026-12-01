@@ -48,6 +48,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import import_meshy_crew_team as crew  # noqa: E402  (its helpers: _coords, _body_centreline)
 import kdf_carbine_grip as grip  # noqa: E402  (GH-826 F4: the reshape stage)
+import part_image  # noqa: E402  (GH-1905: the image that survives into the GLB)
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 DEFAULT_OUT = os.path.join(REPO, "art", "parts", "kdf_carbine")
@@ -131,25 +132,31 @@ def main():
     w, h = atlas.size
     px = np.array(atlas.pixels[:], dtype=np.float32).reshape(h, w, atlas.channels)
     half = px[:, w // 2:, :]
-    img = bpy.data.images.new("kdf_carbine_color", w // 2, h, alpha=False)
     rgba = np.ones((h, w // 2, 4), dtype=np.float32)
     rgba[..., :3] = half[..., :3]
-    img.pixels = rgba.ravel().tolist()
-    img.update()
-    img.colorspace_settings.name = "sRGB"
+    # GH-1905: through part_image, which sets the colourspace BEFORE the pixels, saves a PNG and packs it (this
+    # script used to set it after them, which regenerated the image black and left nothing to pack).
+    img = part_image.swatch_image("kdf_carbine_color", rgba, "kdf_carbine")
     tex.image = img
-    img.pack()
     if do_reshape:
         _reshape(weapon, px_half=half)
     blend = os.path.join(out_dir, "kdf_carbine.blend")
-    bpy.ops.wm.save_as_mainfile(filepath=blend)
     bpy.ops.object.select_all(action="DESELECT")
     weapon.select_set(True)
     bpy.context.view_layer.objects.active = weapon
     glb = os.path.join(out_dir, "kdf_carbine.glb")
-    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=True,
+    # GH-1905: written beside the target, re-read, and kept only if its base-colour image is not black.
+    tmp_glb = os.path.join(out_dir, ".kdf_carbine.tmp.glb")
+    bpy.ops.export_scene.gltf(filepath=tmp_glb, export_format="GLB", use_selection=True,
                               export_image_format="JPEG", export_jpeg_quality=90,
                               export_materials="EXPORT", export_apply=True)
+    try:
+        part_image.refuse_black_glb(tmp_glb, "kdf_carbine")
+    except SystemExit:
+        os.remove(tmp_glb)
+        raise
+    os.replace(tmp_glb, glb)
+    bpy.ops.wm.save_as_mainfile(filepath=blend)
     print(f"[kdf_carbine] wrote {glb} ({os.path.getsize(glb)} bytes) and {blend}")
     if STATIONS is not None:
         sj = os.path.join(out_dir, "stations.json")
