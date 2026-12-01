@@ -24,15 +24,18 @@
 // plays byte for byte as before, so the epoch stays 2 and only the fingerprint follows the pin list. A moved pin would bump the
 // epoch as well. Epoch 3, fingerprint 4288273075: fires on civilians (GH-1438 E6) ADDED `CIV_FIRE_WORLD_PIN` and appended
 // two sim snapshot rows (`civFire`, `civFireLive`), so, as at epoch 2, the snapshot schema digest already refuses every older
-// save and the epoch moves with it; no existing pin moved.
-// Epoch 3, fingerprint 2339740055: the rescue rejoin (GH-1946 slice 1a) ADDED two `tuning.ts` exports, `EVAC_REJOIN_TICKS` (0: the rule off) and
-// `ADMITTED_AT_FIELD`, and moved no pin and no snapshot row, so only the fingerprint follows the tuning list. Switching the rule on is the next commit.
-// Epoch 3, fingerprint 2225913766: the rescue rejoin is SWITCHED ON (GH-1946 slice 1b, `EVAC_REJOIN_TICKS` 200). No golden pin moved (`pnpm test:determinism`
-// x3 reads the same literals) and no snapshot row was added, so by this file's rule the epoch stays; but a mission save made mid-delivery on an older
-// build resumes on this one with the man held rather than evacuated, so the lead may want epoch 4: his call, flagged in the PR.
-// Epoch 3, fingerprint 2154188614: the medic TEND job (GH-1946 slice 2a) ADDED `tuning.ts` exports (MED_TENDING, MED_TENDING_ORDERED, TEND_*) and the `tend`
-// command kind, and moved no pin and no snapshot row (a command row is queue state, encoded only when queued), with the job's data OFF: no shipped medic
-// declares `rescue.tend_radius_tiles`, so no world runs it. Only the fingerprint follows the tuning list.
-export const SIM_EPOCH_RECORD = { epoch: 3, fingerprint: 2154188614 } as const;
+// save and the epoch moves with it; no existing pin moved. Epoch 4, fingerprint 4288273075 (unchanged): barriers (GH-66 S1)
+// appended two sim snapshot rows (`barrierWheel`, `barrierLive`), so, as at epochs 2 and 3, the snapshot schema digest already refuses
+// every older save and the epoch moves with it. No pin moved and none was added (the fold is behind `barrierLive`, which no shipped
+// world sets), so the fingerprint stays: the two shipped mission saves in tools/src/fixtures/old-mission-saves were re-made at this build
+// and read the SAME hashes as the epoch-3 pair, which is the proof that the slice changes no shipped mission's play.
+// Epoch 4, fingerprint 2225913766: the rescue rejoin (GH-1946 slice 1) ADDED two `tuning.ts` exports, `EVAC_REJOIN_TICKS` (200: a rescued squad man rejoins 20 s
+// after delivery) and `ADMITTED_AT_FIELD`, and moved no golden pin and no snapshot row, so by this file's rule the epoch stays at barriers' 4 and only the
+// fingerprint follows the tuning list. A mission save made mid-delivery on an older build resumes with the man held rather than evacuated, so the lead may
+// want epoch 5: his call, flagged in the PR.
+// Epoch 4, fingerprint 2154188614: the medic TEND job (GH-1946 slice 2a) ADDED `tuning.ts` exports (MED_TENDING, MED_TENDING_ORDERED, TEND_*) and the `tend` command
+// kind, and moved no pin and no snapshot row (a command row is queue state, encoded only when queued), with the job's data OFF: no shipped medic declares
+// `rescue.tend_radius_tiles`, so no world runs it. Only the fingerprint follows the tuning list.
+export const SIM_EPOCH_RECORD = { epoch: 4, fingerprint: 2154188614 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

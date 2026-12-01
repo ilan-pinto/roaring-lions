@@ -130,6 +130,19 @@
   --panel-frame: var(--rl-gunmetal-3);
   /* Avatars and the profile cards (GH-1075 P5-P7). */
   --avatar-ring: var(--panel-frame);
+  /* GH-1416 C3a: the three crest frames (a ring inside the roundel, drawn by `.rl-avatar[data-frame]`). Ramp colours only; a frame is a look on the
+     member's own screens and never a team colour. */
+  --frame-steel-hi: var(--rl-gunmetal-0);
+  --frame-steel-mid: var(--rl-gunmetal-2);
+  --frame-steel-lo: var(--rl-gunmetal-3);
+  --frame-wreath-a: var(--rl-olive-0);
+  --frame-wreath-b: var(--rl-olive-2);
+  --frame-wreath-c: var(--rl-olive-1);
+  --frame-wreath-d: var(--rl-olive-3);
+  --frame-rope-a: var(--rl-dust-0);
+  --frame-rope-b: var(--rl-dust-3);
+  --frame-rope-c: var(--rl-dust-1);
+  --frame-rope-d: var(--rl-dust-5);
   --avatar-ring-selected: var(--accent);
   --danger-frame: var(--bad);
   --panel-rule: color-mix(in srgb, var(--rl-gunmetal-3) 70%, transparent);
@@ -4804,6 +4817,33 @@ body[data-outcome-beat] .rl-aar {
   background: var(--panel-bg-solid);
   border: 1px solid var(--avatar-ring); /* px-ok */
   color: var(--ink-dim);
+}
+/* GH-1416 C3a: a crest frame, a ring just inside the roundel. One `data-frame` token on `.rl-avatar` (set by `avatarElement` from `AvatarView.frame`, which
+   `resolveAvatar` gives only to a member who owns the frame), styled here with semantic tokens and no image. The ring is a mask over a gradient, so it scales
+   with the roundel at every size; the crest beneath is never covered beyond the ring's own width. */
+.rl-avatar {
+  position: relative;
+}
+.rl-avatar[data-frame]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  --frame-w: 9%;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--frame-w)), black calc(100% - var(--frame-w) + 1%));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--frame-w)), black calc(100% - var(--frame-w) + 1%));
+}
+.rl-avatar[data-frame='steel']::after {
+  background: linear-gradient(135deg, var(--frame-steel-hi), var(--frame-steel-mid) 45%, var(--frame-steel-hi) 55%, var(--frame-steel-lo));
+}
+.rl-avatar[data-frame='wreath']::after {
+  --frame-w: 13%;
+  background: repeating-conic-gradient(from 8deg, var(--frame-wreath-a) 0 11deg, var(--frame-wreath-b) 11deg 20deg, var(--frame-wreath-c) 20deg 29deg, var(--frame-wreath-d) 29deg 36deg);
+}
+.rl-avatar[data-frame='rope']::after {
+  --frame-w: 11%;
+  background: repeating-conic-gradient(var(--frame-rope-a) 0 6deg, var(--frame-rope-b) 6deg 9deg, var(--frame-rope-c) 9deg 15deg, var(--frame-rope-d) 15deg 18deg);
 }
 .rl-profile__avatar .rl-avatar {
   width: 7rem;
