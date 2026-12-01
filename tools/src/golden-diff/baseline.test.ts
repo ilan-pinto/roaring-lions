@@ -40,6 +40,7 @@ import {
   REPAINT_CONTROL_MAX_DIFF_PIXELS,
   REPAINT_CONTROL_MAX_MEAN_DELTA,
   capturePreconditionMismatches,
+  checksForArm,
   envKey,
   evaluateBaseline,
   evaluateLayerCheck,
@@ -48,6 +49,7 @@ import {
   isGated,
   specFor,
 } from './baseline';
+import type { GpuArm } from './backend';
 import { computeDiff, type DiffSummary } from './diff';
 import {
   CAPTURE_PRECONDITION_STATEMENTS,
@@ -845,6 +847,8 @@ describe('BASELINES layerChecks', () => {
         macro: { px: 0, mean: 0.8773 },
       },
       relief: {
+        // GH-1226 S7 (see the note above `ragdoll`): the smaller of the two node readings.
+        'height-blend': { px: 23572, mean: 1.12 },
         // L1: as above.
         environment: { px: 12848, mean: 1.2654 },
         // Ground plan 2, Task 9, 2026-09-28: 4 px is sub-threshold -- the far
@@ -878,6 +882,7 @@ describe('BASELINES layerChecks', () => {
       // `baseline.ts`); Task 17's <1% spread was the force's animating units
       // and live fight, now out of frame.
       aftermath: {
+        'height-blend': { px: 153643, mean: 8.4311 },
         decals: { px: 124019, mean: 6.2238 },
         roads: { px: 1453, mean: 0.4848 },
         // 3 px is under SUB_THRESHOLD_PX -- the pixel floor is 0 below.
@@ -958,6 +963,8 @@ describe('BASELINES layerChecks', () => {
       ragdoll: {
         ragdolls: { px: 3254, mean: 0.1654 },
       },
+      // GH-1226 S7: PR 1943's ci.yml `visual-backends` webgl2 and webgpu arms, linux-x64-swiftshader: the SMALLEST of the node readings (webgpu: relief 23581 / 1.1200 is
+      // beaten by webgl2's 23572 px; webgl2 aftermath 153879 / 8.4454 by webgpu's 8.4311 / 153643). The legacy and node ZERO checks have no floor to derive.
     };
     /** Below this many pixels a count is not a measurement you can take a
      *  third of, and `LayerCheckSpec` says so: `minDiffPixels` "is
@@ -974,7 +981,7 @@ describe('BASELINES layerChecks', () => {
      *  floors are INFINITE, so they fail until the first three CI readings are written into `MEASURED` and the floors
      *  are derived from them --
      *  never a check that passes on nothing. Listed by hand: leaving this list is a deliberate edit. */
-    const PENDING = new Set<string>();
+    const PENDING = new Set<string>([]);
     for (const [id, spec] of Object.entries(BASELINES)) {
       for (const check of spec.layerChecks ?? []) {
         // GH-943 P1 (T5): a `zero` check has no floor to derive from a signal; it has its own test below.
@@ -1334,3 +1341,81 @@ describe('the `bloom` zero check (GH-943 P1 T5)', () => {
     expect(evaluateLayerCheck(summary({ changedPixels: 1 }), check).ok).toBe(false);
   });
 });
+
+// GH-1226 S7 (design 2026-11-12 sections 6 and 7, gate G7): the height-blend layer checks, one question per arm. Every case is a literal.
+describe('the height-blend layer checks (GH-1226 S7)', () => {
+  const on = (id: string, arm: GpuArm) => checksForArm(BASELINES[id], arm).filter((c) => c.layer === 'height-blend');
+  const rock = ['relief', 'aftermath'];
+
+  it('LEGACY: relief and aftermath each carry exactly one height-blend check, a ZERO check; quiet carries none', () => {
+    for (const id of rock) {
+      const hits = on(id, 'legacy');
+      expect(hits.length, id).toBe(1);
+      expect(hits[0].kind, id).toBe('zero');
+    }
+    expect(on('quiet', 'legacy')).toEqual([]);
+  });
+
+  it('NODE arms (webgl2 and webgpu): relief and aftermath carry one FLOOR check each; quiet carries one ZERO check', () => {
+    for (const arm of ['webgl2', 'webgpu'] as const) {
+      for (const id of rock) {
+        const hits = on(id, arm);
+        expect(hits.length, `${id} ${arm}`).toBe(1);
+        expect(hits[0].kind ?? 'floor', `${id} ${arm}`).toBe('floor');
+      }
+      const flat = on('quiet', arm);
+      expect(flat.length, `quiet ${arm}`).toBe(1);
+      expect(flat[0].kind, `quiet ${arm}`).toBe('zero');
+    }
+  });
+
+  it('no other scenario carries a height-blend check, and a check with no `arms` field runs on every arm (every pre-existing check)', () => {
+    for (const id of Object.keys(BASELINES)) {
+      if (rock.includes(id) || id === 'quiet') continue;
+      expect((BASELINES[id].layerChecks ?? []).filter((c) => c.layer === 'height-blend'), id).toEqual([]);
+    }
+    const bloom = (BASELINES.quiet.layerChecks ?? []).find((c) => c.layer === 'bloom');
+    expect(bloom?.arms).toBeUndefined();
+    for (const arm of ['legacy', 'webgl2', 'webgpu'] as const) expect(checksForArm(BASELINES.quiet, arm).some((c) => c.layer === 'bloom'), arm).toBe(true);
+  });
+
+  it('checksForArm drops a check whose `arms` does not name the arm, and keeps the rest in order', () => {
+    const mk = (layer: string, arms?: readonly GpuArm[]) => ({ layer, minMeanAbsChannelDelta: 1, minDiffPixels: 1, rationale: 't', ...(arms === undefined ? {} : { arms }) });
+    const spec = { ...BASELINES.quiet, layerChecks: [mk('a'), mk('b', ['legacy']), mk('c', ['webgl2', 'webgpu']), mk('d', ['webgpu'])] };
+    expect(checksForArm(spec, 'legacy').map((c) => c.layer)).toEqual(['a', 'b']);
+    expect(checksForArm(spec, 'webgl2').map((c) => c.layer)).toEqual(['a', 'c']);
+    expect(checksForArm(spec, 'webgpu').map((c) => c.layer)).toEqual(['a', 'c', 'd']);
+  });
+
+  it('the legacy ZERO check fails on a single moved pixel and passes on none (G7, legacy arm)', () => {
+    const check = on('relief', 'legacy')[0];
+    expect(evaluateLayerCheck(summary({}), check).ok).toBe(true);
+    expect(evaluateLayerCheck(summary({ changedPixels: 1 }), check).ok).toBe(false);
+    expect(evaluateLayerCheck(summary({ meanAbsChannelDelta: 0.0001 }), check).ok).toBe(false);
+  });
+
+  it('the node FLOOR checks fail a layer that moves nothing and pass the CI readings (G7, node floor: tones equal to the base moves 0)', () => {
+    // Literals: the smaller CI reading per scenario (see `MEASURED`) and the floors a third below it.
+    const read = { relief: { diffPixels: 23572, meanAbsChannelDelta: 1.12 }, aftermath: { diffPixels: 153643, meanAbsChannelDelta: 8.4311 } };
+    const floor = { relief: { px: 7857, mean: 0.37 }, aftermath: { px: 51214, mean: 2.81 } };
+    for (const id of rock) {
+      for (const arm of ['webgl2', 'webgpu'] as const) {
+        const check = on(id, arm)[0];
+        expect(check.minDiffPixels, `${id} ${arm}`).toBe(floor[id as 'relief' | 'aftermath'].px);
+        expect(check.minMeanAbsChannelDelta, `${id} ${arm}`).toBe(floor[id as 'relief' | 'aftermath'].mean);
+        expect(evaluateLayerCheck(summary({}), check).ok, `${id} ${arm}: nothing moved`).toBe(false);
+        expect(evaluateLayerCheck(summary(read[id as 'relief' | 'aftermath']), check).ok, `${id} ${arm}: the CI reading`).toBe(true);
+        // Just under a floor on either metric fails it: it cannot be satisfied by one metric alone.
+        expect(evaluateLayerCheck(summary({ diffPixels: floor[id as 'relief' | 'aftermath'].px - 1, meanAbsChannelDelta: 255 }), check).ok, `${id} ${arm}: pixels under`).toBe(false);
+        expect(evaluateLayerCheck(summary({ diffPixels: 1e9, meanAbsChannelDelta: floor[id as 'relief' | 'aftermath'].mean - 0.01 }), check).ok, `${id} ${arm}: mean under`).toBe(false);
+      }
+    }
+  });
+
+  it('the node ZERO check on quiet fails a layer that moves a pixel (G7, node zero: the texture edge without its eRaw factor)', () => {
+    const check = on('quiet', 'webgl2')[0];
+    expect(evaluateLayerCheck(summary({}), check).ok).toBe(true);
+    expect(evaluateLayerCheck(summary({ changedPixels: 3 }), check).ok).toBe(false);
+  });
+});
+

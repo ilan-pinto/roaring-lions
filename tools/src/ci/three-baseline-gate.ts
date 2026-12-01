@@ -127,6 +127,7 @@ import {
   type Scenario,
 } from '../golden-diff/capture-protocol';
 import { computeDiff, formatSummary } from '../golden-diff/diff';
+import { HEIGHT_BLEND_HIDDEN_CONDITION, HEIGHT_BLEND_LAYER, HEIGHT_BLEND_PARITY_SCENARIOS, heightBlendHiddenLine, heightBlendStep, holdsHeightBlendHidden } from '../golden-diff/height-blend-gate';
 import {
   EXIT_DIFF,
   EXIT_NO_BASELINE,
@@ -135,6 +136,7 @@ import {
   REPAINT_CONTROL_MAX_DIFF_PIXELS,
   REPAINT_CONTROL_MAX_MEAN_DELTA,
   capturePreconditionMismatches,
+  checksForArm,
   envKey,
   evaluateBaseline,
   evaluateLayerCheck,
@@ -333,7 +335,8 @@ async function runSelfChecks(
   outDir: string,
   arm: GpuArm
 ): Promise<SelfCheckResult> {
-  const checks = spec.layerChecks ?? [];
+  // GH-1226 S7: a check may name the arms it runs on (`LayerCheckSpec.arms`); the rest are asked on every arm, as before.
+  const checks = checksForArm(spec, arm);
   if (checks.length === 0) return { ok: true, checks: 0, lines: [], failures: [] };
 
   const dir = path.join(outDir, scenario.id);
@@ -343,11 +346,20 @@ async function runSelfChecks(
 
   // The control. `REPAINT_SCRIPT` advances no tick and hands `frame()` zero
   // milliseconds, so this is the same picture drawn twice.
+  // GH-1226 S7, the PARITY HIDE (`golden-diff/height-blend-gate.ts`): a node arm on a highland parity scenario holds `height-blend` hidden for every reading but
+  // its own checks, so the parity deltas (legacy against node) are not shifted by a node-only albedo change. The control is then measured against the capture
+  // as it is with the layer hidden, the way the legacy-matched arm's control is measured against its settled capture.
+  let heightBlendHeldRef: string | null = null;
+  if (holdsHeightBlendHidden(arm, scenario.id)) {
+    await page.evaluate(layerToggleScript(HEIGHT_BLEND_LAYER, false, arm, scriptOpts));
+    heightBlendHeldRef = path.join(dir, 'current-height-blend-hidden.png');
+    await rephotograph(page, repaintScriptFor(arm), heightBlendHeldRef, captured.rect);
+  }
   const shownPng = path.join(dir, 'layer-shown.png');
   await rephotograph(page, repaintScriptFor(arm), shownPng, captured.rect);
   // The legacy-matched arm settles its census once more and re-photographs, so the control (and every toggle below, which re-runs the
   // census) is measured against the same state: see `matchNodeSettleScript`. Other arms compare against the capture itself.
-  let controlRef = capturedPng;
+  let controlRef = heightBlendHeldRef ?? capturedPng;
   let settleNote = '';
   if (scriptOpts.matchNodeRoot !== undefined) {
     controlRef = path.join(dir, 'current-matched.png');
@@ -374,6 +386,8 @@ async function runSelfChecks(
   const controlOk =
     control.diffPixels <= controlMaxPixels && control.meanAbsChannelDelta <= controlMaxMean;
   if (settleNote !== '') lines.push(settleNote);
+  const heldLine = heightBlendHiddenLine(arm, scenario.id);
+  if (heldLine !== null) lines.push(heldLine);
   lines.push(
     `repaint-control: a zero-time repaint moved ${control.diffPixels} px / ` +
       `${control.meanAbsChannelDelta.toFixed(4)} (budget <=${controlMaxPixels} px / ` +
@@ -400,8 +414,16 @@ async function runSelfChecks(
       shownRef = path.join(dir, `layer-${check.layer}-held-shown.png`);
       await rephotograph(page, repaintScriptFor(arm), shownRef, captured.rect);
     }
+    // GH-1226 S7: the height-blend checks' own question is asked with the layer SHOWN (it is hidden for everything else on a parity scenario), and it is hidden again after.
+    const ownHeightBlend = heightBlendStep(arm, scenario.id, check.layer) === 'own';
+    if (ownHeightBlend) {
+      await page.evaluate(layerToggleScript(HEIGHT_BLEND_LAYER, true, arm, scriptOpts));
+      shownRef = path.join(dir, `layer-${check.layer}-own-shown.png`);
+      await rephotograph(page, repaintScriptFor(arm), shownRef, captured.rect);
+    }
     await rephotograph(page, layerToggleScript(check.layer, false, arm, scriptOpts), hiddenPng, captured.rect);
     const shownAgain = await page.evaluate(layerToggleScript(check.layer, true, arm, scriptOpts));
+    if (ownHeightBlend) await page.evaluate(layerToggleScript(HEIGHT_BLEND_LAYER, false, arm, scriptOpts));
     for (const layer of [...held].reverse()) await page.evaluate(layerToggleScript(layer, true, arm, scriptOpts));
     const objects = (JSON.parse(shownAgain as string) as { objects: number }).objects;
     const summary = computeDiff(shownRef, hiddenPng, {
@@ -538,7 +560,8 @@ async function main(): Promise<void> {
         `[${TAG}] capture environment: ${key}\n` +
         `[${TAG}]   platform=${process.platform} arch=${process.arch} viewport=${CAPTURE_VIEWPORT.width}x${CAPTURE_VIEWPORT.height}\n` +
         `[${TAG}]   unmaskedRenderer="${unmaskedRenderer}"\n` +
-        `[${TAG}]   baselines: ${envDir}`
+        `[${TAG}]   baselines: ${envDir}\n` +
+        `[${TAG}]   ${arm === 'legacy' ? 'height-blend: n/a on the legacy arm (a no-op layer)' : `${HEIGHT_BLEND_HIDDEN_CONDITION} on ${HEIGHT_BLEND_PARITY_SCENARIOS.join(', ')} (parity readings), shown for its own checks`}`
     );
 
     // NO BASELINE HERE YET. Never a silent pass: a baseline captured through a
