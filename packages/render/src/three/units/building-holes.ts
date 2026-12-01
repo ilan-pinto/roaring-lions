@@ -80,20 +80,45 @@ export const HOLE_STEP_MIN_COURSES = 1.5;
 /** The early-out's reach past the opening, in half-extents, before the cracks: the longest stretched shard vertex is
  *  1.65 x sqrt(1.8) = 2.2 half-extents out, so 2.4 never clips an opening. */
 export const HOLE_REACH_EXT = 2.4;
+/** A wall hole whose ray misses the wall is put on the drawn mesh's face, its opening at least this far under the mesh's top
+ *  (the parapet and roof slab stay whole). */
+export const HOLE_SNAP_HEAD_TILES = 0.1;
+/** ...and the wall is looked for at that height and up to five 0.15 t steps lower (past a window or a door). */
+export const HOLE_SNAP_TRIES = 6;
+export const HOLE_SNAP_STEP_TILES = 0.15;
 export const HOLE_SPALL_N = 6;
 export const HOLE_SPALL_R_MIN = 0.55;
 export const HOLE_SPALL_R_SPAN = 0.7;
-/** GH-1947 photographs (§7.6.1, S76): a reinforced slab keeps its bars across the opening and its spall, on the slab's two
- *  axes, one bar every 0.07 t (about 20 cm), each surviving with this chance (the rest cut or blown out). */
+/** GH-1947 photographs (§7.6.1, S76): a reinforced slab keeps SOME of its bars, on the slab's two axes, one every 0.07 t
+ *  (about 20 cm): 45% survive. Inside the opening a bar is a STUB from the edge, broken off 0.15-0.75 extents in, and bent as it
+ *  goes (its line moves `BEND (h - 0.5) d^2` at depth `d` into the hole: it droops). Across the spall it lies straight. */
 export const HOLE_REBAR_SPACING_TILES = 0.07;
-export const HOLE_REBAR_KEEP = 0.6;
-/** GH-1947 photographs (§7.6.1, S74, S75): soot is a lopsided FAN, not a ring: its alpha is `BASE + (1 - BASE) max(0, cos(th -
- *  phi))` of the radial fall, `phi` hashed per hit. */
+export const HOLE_REBAR_KEEP = 0.45;
+export const HOLE_REBAR_STUB_MIN = 0.15;
+export const HOLE_REBAR_STUB_SPAN = 0.6;
+export const HOLE_REBAR_BEND = 4;
+/** A bar's tone: the lip toward the crack, this far (steel against the dark interior: it must read, S76). */
+export const HOLE_REBAR_TOWARD_CRACK = 0.35;
+/** S77: rubble heaped on a breach's sill. A `coursed` opening keeps a band 0.06 t tall above its lowest course's foot, in
+ *  0.025 t chunks, 55% of them (hashed): half the scar's tone, half the lip's. */
+export const HOLE_RUBBLE_TILES = 0.06;
+export const HOLE_RUBBLE_CELL_TILES = 0.025;
+export const HOLE_RUBBLE_KEEP = 0.55;
+/** GH-1947 photographs (§7.6.1, S74, S75): soot is a lopsided FAN, not a ring: its alpha is `BASE + (1 - BASE) c` of the
+ *  radial fall, `c = max(0, cos(th - phi))`, and it reaches `soot x (1 + REACH c)`: a wide, soft fan. On a WALL `phi` points
+ *  DOWN the wall, within `WALL_SPREAD` (S75: the stain runs down); on a roof it is hashed. */
 export const HOLE_SOOT_FAN_BASE = 0.25;
+export const HOLE_SOOT_FAN_REACH = 0.8;
+export const HOLE_SOOT_WALL_SPREAD = 1.2;
 /** The most cracks a hole carries (the shader's loop bound). */
 export const HOLE_CRACKS = 6;
 export const HOLE_CRACK_ROOT_RAD = (2.6 * Math.PI) / 180;
 export const HOLE_CRACK_ALPHA = 0.9;
+/** RL Old Mac's crops against the photographs (S74, S77): a crack line is lighter than the pits and bars (alpha 0.5), and
+ *  BROKEN: cut into 0.025 t cells along its length, 60% of them drawn (hashed per crack and cell). */
+export const HOLE_CRACK_LINE_ALPHA = 0.5;
+export const HOLE_CRACK_DASH_TILES = 0.025;
+export const HOLE_CRACK_DASH_KEEP = 0.6;
 /** A crack's length is `reach x extent x (0.5 + 0.5 h)`. */
 export const HOLE_CRACK_LEN_MIN = 0.5;
 /** A stair-step crack (a `coursed` hole's): its half-width, tiles. */
@@ -102,14 +127,14 @@ export const HOLE_STAIR_HALF_WIDTH = 0.012;
 export const HOLE_LIP_TILES = 0.03;
 /** Soot: `gunmetal.3` at the rim toward `shadow.1` at the core, alpha 0.8 at the centre falling to 0 at `soot_tiles`, with
  *  faint radial streaks `0.75 + 0.25 n(theta)`. */
-export const HOLE_SOOT_ALPHA = 0.8;
+export const HOLE_SOOT_ALPHA = 0.7;
 export const HOLE_SOOT_STREAK_BASE = 0.75;
 export const HOLE_SOOT_STREAK_AMP = 0.25;
-/** The spall (its outline is `HOLE_SPALL_N` below): alpha; its colour is the lip toward the crack, this far. */
+/** The spall (its outline is `HOLE_SPALL_N` below): alpha. Its colour is the SCAR, one ramp step LIGHTER than the wall
+ *  (fresh stone and concrete under the plaster, S74, S78): a light crater round the entry. */
 export const HOLE_SPALL_ALPHA = 0.85;
-export const HOLE_SPALL_TOWARD_CRACK = 0.55;
-/** The rebar cross: each line's half-width, tiles. */
-export const HOLE_REBAR_HALF_WIDTH = 0.012;
+/** A bar's half-width, tiles (about 9 cm drawn: a bar and its rust, readable at zoom 4). */
+export const HOLE_REBAR_HALF_WIDTH = 0.015;
 /** A `pitted` hole's pits: 6 + floor(5 h) of them (6-10), centred inside 0.75 of the soot radius, each `soot x (0.12 + 0.13 h)` in radius, so wholly inside it. */
 export const HOLE_PITS_MIN = 6;
 export const HOLE_PITS_SPAN = 5;
@@ -142,6 +167,13 @@ export const HOLE_SALT_SPALL_POLY = 34;
 export const HOLE_SALT_SPALL_TURN = 35;
 export const HOLE_SALT_FAN = 36;
 export const HOLE_SALT_TOOTH = 37;
+export const HOLE_SALT_DASH = 38;
+export const HOLE_SALT_RUBBLE = 42;
+export const HOLE_SALT_RUBBLE_TONE = 43;
+export const HOLE_SALT_REBAR_LEN_X = 44;
+export const HOLE_SALT_REBAR_LEN_Y = 45;
+export const HOLE_SALT_REBAR_BEND_X = 46;
+export const HOLE_SALT_REBAR_BEND_Y = 47;
 export const HOLE_SALT_REBAR_X = 40;
 export const HOLE_SALT_REBAR_Y = 41;
 export const HOLE_SALT_CHIP_L = 108;

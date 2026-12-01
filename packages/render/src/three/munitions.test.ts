@@ -348,7 +348,7 @@ describe("the tank gun's strike on a building or the ground (GH-1930, tech art's
     expect(munitionCraterTiles(tank)).toBeCloseTo(0.58, 9);
     expect(tank.crater_spread).toBe(0.2);
     expect(munitionScorchTiles(tank, m!.splash)).toBeCloseTo(0.87, 9);
-    expect(tank.hole).toEqual({ axis: 'wall', shape: 'coursed', half_width_tiles: 0.13, half_height_tiles: 0.21, soot_tiles: 0.62, cracks: { count: 6, reach: 1.5 } });
+    expect(tank.hole).toEqual({ axis: 'wall', shape: 'coursed', half_width_tiles: 0.13, half_height_tiles: 0.21, soot_tiles: 0.62, cracks: { count: 4, reach: 0.8 } });
     expect(tank.breach).toEqual({ back: 4, away: 6 });
   });
 
@@ -397,13 +397,14 @@ describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s
   // One tile is 3 m. Every number is a LITERAL of the approved table, never read back from the code under test.
   const T: Record<string, { axis: string; shape: string; hw: number; hh: number; spall?: number; soot: number; count: number; reach: number; rebar?: boolean }> = {
     grenade: { axis: 'wall', shape: 'pitted', hw: 0.06, hh: 0.06, soot: 0.15, count: 0, reach: 0 },
-    direct_he: { axis: 'wall', shape: 'ragged', hw: 0.07, hh: 0.07, spall: 0.15, soot: 0.25, count: 4, reach: 1.5 },
-    missile_he: { axis: 'wall', shape: 'ragged', hw: 0.2, hh: 0.2, spall: 0.3, soot: 0.4, count: 5, reach: 1.5 },
-    tank_gun: { axis: 'wall', shape: 'coursed', hw: 0.13, hh: 0.21, soot: 0.62, count: 6, reach: 1.5 },
+    // RL Old Mac's review against the photographs (S74, S77): a light crater 2-3x the RPG's entry, and little cracking on masonry.
+    direct_he: { axis: 'wall', shape: 'ragged', hw: 0.07, hh: 0.07, spall: 0.2, soot: 0.25, count: 2, reach: 0.6 },
+    missile_he: { axis: 'wall', shape: 'ragged', hw: 0.2, hh: 0.2, spall: 0.3, soot: 0.4, count: 3, reach: 0.6 },
+    tank_gun: { axis: 'wall', shape: 'coursed', hw: 0.13, hh: 0.21, soot: 0.62, count: 4, reach: 0.8 },
     demolition: { axis: 'wall', shape: 'cut', hw: 0.13, hh: 0.21, soot: 0.3, count: 2, reach: 0.8 },
     vest: { axis: 'wall', shape: 'pitted', hw: 0.1, hh: 0.1, soot: 0.35, count: 0, reach: 0 },
     // GH-1947 photographs (explosion-physics 7.6.1, S76): a reinforced roof slab keeps its bars, so every roof row carries the mesh.
-    mortar: { axis: 'roof', shape: 'ragged', hw: 0.12, hh: 0.12, spall: 0.25, soot: 0.28, count: 4, reach: 1.5, rebar: true },
+    mortar: { axis: 'roof', shape: 'ragged', hw: 0.12, hh: 0.12, spall: 0.4, soot: 0.28, count: 4, reach: 1.5, rebar: true },
     heavy_artillery: { axis: 'roof', shape: 'ragged', hw: 0.2, hh: 0.2, spall: 0.33, soot: 0.5, count: 6, reach: 2.0, rebar: true },
     // The table said soot 0.8; it is measured from the centre, so 0.8 hid inside the 0.8 x 0.55 bite: 1.2 shows a 0.4 t band (review).
     air_strike: { axis: 'roof', shape: 'bay', hw: 0.8, hh: 0.55, soot: 1.2, count: 6, reach: 1.5, rebar: true },

@@ -33,6 +33,8 @@ import {
   HOLE_BRICK_STEP_TILES,
   HOLE_COURSE_JITTER,
   HOLE_COURSE_TILES,
+  HOLE_CRACK_DASH_KEEP,
+  HOLE_CRACK_DASH_TILES,
   HOLE_CRACK_LEN_MIN,
   HOLE_CRACK_ROOT_RAD,
   HOLE_CRACKS,
@@ -49,14 +51,21 @@ import {
   HOLE_PITS_MIN,
   HOLE_PITS_SPAN,
   HOLE_REACH_EXT,
+  HOLE_REBAR_BEND,
   HOLE_REBAR_HALF_WIDTH,
   HOLE_REBAR_KEEP,
   HOLE_REBAR_SPACING_TILES,
+  HOLE_REBAR_STUB_MIN,
+  HOLE_REBAR_STUB_SPAN,
+  HOLE_RUBBLE_CELL_TILES,
+  HOLE_RUBBLE_KEEP,
+  HOLE_RUBBLE_TILES,
   HOLE_SALT_CHIP_L,
   HOLE_SALT_CHIP_R,
   HOLE_SALT_COURSE,
   HOLE_SALT_CRACK_ANGLE,
   HOLE_SALT_CRACK_LEN,
+  HOLE_SALT_DASH,
   HOLE_SALT_FAN,
   HOLE_SALT_PIT_ANGLE,
   HOLE_SALT_PIT_N,
@@ -64,8 +73,14 @@ import {
   HOLE_SALT_PIT_SIZE,
   HOLE_SALT_POLY,
   HOLE_SALT_POLY_TURN,
+  HOLE_SALT_REBAR_BEND_X,
+  HOLE_SALT_REBAR_BEND_Y,
+  HOLE_SALT_REBAR_LEN_X,
+  HOLE_SALT_REBAR_LEN_Y,
   HOLE_SALT_REBAR_X,
   HOLE_SALT_REBAR_Y,
+  HOLE_SALT_RUBBLE,
+  HOLE_SALT_RUBBLE_TONE,
   HOLE_SALT_SIDE_Y,
   HOLE_SALT_SPALL_POLY,
   HOLE_SALT_SPALL_TURN,
@@ -76,8 +91,10 @@ import {
   HOLE_SHARD_STRETCH,
   HOLE_SOOT_ALPHA,
   HOLE_SOOT_FAN_BASE,
+  HOLE_SOOT_FAN_REACH,
   HOLE_SOOT_STREAK_AMP,
   HOLE_SOOT_STREAK_BASE,
+  HOLE_SOOT_WALL_SPREAD,
   HOLE_SALT_TOOTH,
   HOLE_SPALL_N,
   HOLE_SPALL_R_MIN,
@@ -200,8 +217,12 @@ export interface HoleLayers<T> {
   readonly lip: T;
   /** A crack (a wedge, or a stair-step line on a `coursed` hole). */
   readonly crack: T;
-  /** A kept bar of the mesh, across the opening or the spall. */
+  /** A kept bar: a bent stub inside the opening, or a straight bar across the spall. */
   readonly rebar: T;
+  /** A chunk of rubble heaped on a `coursed` breach's sill (kept, not discarded). */
+  readonly rubble: T;
+  /** 1 where that chunk takes the lip's tone, 0 the scar's. */
+  readonly rubbleDark: T;
   /** A pit of a `pitted` hole. */
   readonly pit: T;
   /** The broken spall ring. */
@@ -220,7 +241,7 @@ export function holePitCountOps<T>(o: Ops<T>, io: IntOps<T>, seed: T): T {
 /** The reach beyond which a hole marks nothing (the shader's early-out): soot and pits, the spall, the opening and its cracks. */
 export function holeReachOps<T>(o: Ops<T>, hw: T, hh: T, soot: T, spall: T, crackReach: T): T {
   const ext = o.max(hw, hh);
-  return o.max(o.max(o.mul(soot, o.lit(1.1)), spall), o.mul(ext, o.add(o.lit(HOLE_REACH_EXT), crackReach)));
+  return o.max(o.max(o.mul(soot, o.lit(1.1 * (1 + HOLE_SOOT_FAN_REACH))), spall), o.mul(ext, o.add(o.lit(HOLE_REACH_EXT), crackReach)));
 }
 
 export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q: HoleParams<T>): HoleLayers<T> {
@@ -304,6 +325,17 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const hasOpening = not(o, isShape(o, shape, 0));
   const isCoursed = isShape(o, shape, 2);
   const ext = o.max(hw, hh);
+  // How far inside the opening (0 outside it): what a bar stub is measured in.
+  const inDist = o.max(o.sub(zero, st[1] as T), zero);
+
+  // The rubble on a coursed breach's sill (S77): from its lowest course's foot, 0.06 t of 0.025 t chunks, 55% kept.
+  const sill = o.mul(o.add(o.floor(o.sub(o.sub(zero, o.div(hh, course)), o.lit(0.5))), one), course);
+  const ry = o.sub(y, sill);
+  const rcx = o.add(o.clamp(o.floor(o.div(x, o.lit(HOLE_RUBBLE_CELL_TILES))), -31, 31), o.lit(32));
+  const rcy = o.clamp(o.floor(o.div(ry, o.lit(HOLE_RUBBLE_CELL_TILES))), 0, 7);
+  const rcell = o.add(rcx, o.mul(rcy, o.lit(64)));
+  const rubble = o.mul(o.mul(isCoursed, gone), o.mul(lt(o, ry, o.lit(HOLE_RUBBLE_TILES)), lt(o, hash(rcell, HOLE_SALT_RUBBLE), o.lit(HOLE_RUBBLE_KEEP))));
+  const rubbleDark = lt(o, hash(rcell, HOLE_SALT_RUBBLE_TONE), o.lit(0.5));
 
   // The lip: the broken wall's thickness, just outside the opening.
   const lip = o.mul(open, lt(o, out, o.lit(HOLE_LIP_TILES)));
@@ -314,6 +346,8 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     const active = lt(o, o.lit(k), q.crackCount);
     const lenH = hash(o.lit(k), HOLE_SALT_CRACK_LEN);
     const reachLen = o.mul(q.crackReach, ext);
+    // Broken (S74, S77): the crack is drawn in 60% of its 0.025 t cells along its length.
+    const dash = lt(o, hash(o.add(o.clamp(o.floor(o.div(out, o.lit(HOLE_CRACK_DASH_TILES))), 0, 63), o.lit(64 * k)), HOLE_SALT_DASH), o.lit(HOLE_CRACK_DASH_KEEP));
     crack = flow.when(o.mul(active, not(o, isCoursed)), crack, ([c]) => {
       const ang = o.mul(hash(o.lit(k), HOLE_SALT_CRACK_ANGLE), o.lit(TAU));
       const len = o.max(o.mul(reachLen, o.add(o.lit(HOLE_CRACK_LEN_MIN), o.mul(o.lit(1 - HOLE_CRACK_LEN_MIN), lenH))), o.lit(1e-4));
@@ -323,7 +357,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
       const m = o.sub(raw, o.mul(o.lit(TAU), o.floor(o.div(raw, o.lit(TAU)))));
       const dth = o.selectLt(o.lit(PI), m, o.sub(o.lit(TAU), m), m);
       const hit = o.mul(not(o, lt(o, one, s)), lt(o, dth, o.mul(o.lit(HOLE_CRACK_ROOT_RAD), o.sub(one, s))));
-      return [o.max(c as T, o.mul(hit, open))];
+      return [o.max(c as T, o.mul(o.mul(hit, open), dash))];
     });
     crack = flow.when(o.mul(active, isCoursed), crack, ([c]) => {
       // Corner k % 4 of the opening; the last two start vertical (axes swapped). Out of the corner `q` runs along the stair:
@@ -341,7 +375,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
       const v0 = o.mul(lt(o, o.abs(o.sub(qx, ls)), w), between(o, qy, zero, ls));
       const h1 = o.mul(lt(o, o.abs(o.sub(qy, ls)), w), between(o, qx, ls, ls2));
       const v1 = o.mul(lt(o, o.abs(o.sub(qx, ls2)), w), between(o, qy, ls, ls2));
-      return [o.max(c as T, o.mul(o.max(o.max(h0, v0), o.max(h1, v1)), open))];
+      return [o.max(c as T, o.mul(o.mul(o.max(o.max(h0, v0), o.max(h1, v1)), open), dash))];
     });
   }
 
@@ -350,16 +384,23 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const inSpall = o.mul(lt(o, zero, spall), lt(o, rhoT, spallEdge));
   const spallF = o.mul(o.mul(hasOpening, open), inSpall);
 
-  // The rebar mesh (S76): bars on the plane's two axes, one every 0.07 t, 60% kept, across the opening and the spall.
+  // The bars (S76): one every 0.07 t on the plane's two axes, 45% kept. Inside the opening a bar is a stub from the edge,
+  // broken 0.15-0.75 extents in and bent as it goes (it droops); across the spall it lies straight.
   const wr = o.lit(HOLE_REBAR_HALF_WIDTH);
   const spacing = o.lit(HOLE_REBAR_SPACING_TILES);
-  const bar = (c: T, salt: number): T => {
+  const bar = (c: T, saltKeep: number, saltLen: number, saltBend: number): readonly [T, T] => {
     const i = o.floor(o.add(o.div(c, spacing), o.lit(0.5)));
-    const kept = lt(o, hash(o.add(o.clamp(i, -30, 30), o.lit(32)), salt), o.lit(HOLE_REBAR_KEEP));
-    return o.mul(lt(o, o.abs(o.sub(c, o.mul(i, spacing))), wr), kept);
+    const ic = o.add(o.clamp(i, -30, 30), o.lit(32));
+    const bend = o.mul(o.mul(o.lit(HOLE_REBAR_BEND), o.sub(hash(ic, saltBend), o.lit(0.5))), o.mul(inDist, inDist));
+    const on = o.mul(lt(o, o.abs(o.sub(o.sub(c, bend), o.mul(i, spacing))), wr), lt(o, hash(ic, saltKeep), o.lit(HOLE_REBAR_KEEP)));
+    const len = o.mul(ext, o.add(o.lit(HOLE_REBAR_STUB_MIN), o.mul(o.lit(HOLE_REBAR_STUB_SPAN), hash(ic, saltLen))));
+    return [on, o.mul(on, lt(o, inDist, len))];
   };
-  const onBar = o.mul(lt(o, o.lit(0.5), q.rebar), o.max(bar(x, HOLE_SALT_REBAR_X), bar(y, HOLE_SALT_REBAR_Y)));
-  const rebar = o.mul(onBar, o.max(gone, inSpall));
+  const bx = bar(x, HOLE_SALT_REBAR_X, HOLE_SALT_REBAR_LEN_X, HOLE_SALT_REBAR_BEND_X);
+  const by = bar(y, HOLE_SALT_REBAR_Y, HOLE_SALT_REBAR_LEN_Y, HOLE_SALT_REBAR_BEND_Y);
+  const rebarOn = lt(o, o.lit(0.5), q.rebar);
+  const stub = o.mul(o.mul(rebarOn, gone), o.max(bx[1], by[1]));
+  const rebar = o.max(stub, o.mul(o.mul(rebarOn, o.mul(inSpall, open)), o.max(bx[0], by[0])));
 
   // The pits of a `pitted` hole: 6-10, each a small disc, scattered inside the soot radius.
   const pitN = holePitCountOps(o, io, seed);
@@ -374,20 +415,27 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     });
   }
 
-  // Soot: alpha 0.8 falling to 0 at the soot radius, faint streaks, a lopsided fan toward a hashed direction (S74, S75); core darker.
-  const s = o.min(o.div(rhoT, o.max(soot, o.lit(1e-6))), one);
+  // Soot (S74, S75): alpha 0.7 falling to 0, faint streaks, a lopsided fan that also reaches 1.8x further its way: down a
+  // wall (within +-0.6 rad), toward a hashed direction on a roof; core darker.
+  const fanH = hash(zero, HOLE_SALT_FAN);
+  const fanAt = pick(o, q.roof, o.mul(fanH, o.lit(TAU)), o.add(o.lit(-PI / 2), o.mul(o.sub(fanH, o.lit(0.5)), o.lit(HOLE_SOOT_WALL_SPREAD))));
+  const fc = o.max(o.cos(o.sub(th, fanAt)), zero);
+  const fan = o.add(o.lit(HOLE_SOOT_FAN_BASE), o.mul(o.lit(1 - HOLE_SOOT_FAN_BASE), fc));
+  const reachS = o.mul(soot, o.add(one, o.mul(o.lit(HOLE_SOOT_FAN_REACH), fc)));
+  const s = o.min(o.div(rhoT, o.max(reachS, o.lit(1e-6))), one);
   const streak = o.add(o.lit(HOLE_SOOT_STREAK_BASE), o.mul(o.lit(HOLE_SOOT_STREAK_AMP), holeNoiseOps(o, io, th, seed, HOLE_SALT_STREAK)));
-  const fanAt = o.mul(hash(zero, HOLE_SALT_FAN), o.lit(TAU));
-  const fan = o.add(o.lit(HOLE_SOOT_FAN_BASE), o.mul(o.lit(1 - HOLE_SOOT_FAN_BASE), o.max(o.cos(o.sub(th, fanAt)), zero)));
   const fall = o.sub(one, s);
   return {
-    cut: o.mul(gone, not(o, onBar)),
+    cut: o.mul(o.mul(gone, not(o, stub)), not(o, rubble)),
     lip,
     crack: crack[0] as T,
     rebar,
+    rubble,
+    rubbleDark,
     pit: pit[0] as T,
     spall: spallF,
-    soot: o.mul(o.mul(o.mul(o.lit(HOLE_SOOT_ALPHA), fall), streak), fan),
+    // A soft fan (S75): the alpha fades as sqrt(fall), so the stain carries down the wall; the core stays fall^2.
+    soot: o.mul(o.mul(o.mul(o.lit(HOLE_SOOT_ALPHA), o.sqrt(fall)), streak), fan),
     core: o.mul(fall, fall),
   };
 }
@@ -399,7 +447,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
 /** What a fragment at world `p` is against one hole: `inDepth` false when it is past `HOLE_DEPTH_TILES` of the plane (nothing
  *  is cut or drawn), else the layers. The GLSL's `rlHoleApply` for one hole, on numbers. */
 export function holeAt(h: Hole, p: readonly [number, number, number]): HoleLayers<number> & { readonly inDepth: boolean } {
-  const none: HoleLayers<number> = { cut: 0, lip: 0, crack: 0, rebar: 0, pit: 0, spall: 0, soot: 0, core: 0 };
+  const none: HoleLayers<number> = { cut: 0, lip: 0, crack: 0, rebar: 0, rubble: 0, rubbleDark: 0, pit: 0, spall: 0, soot: 0, core: 0 };
   const d = [p[0] - h.c[0], p[1] - h.c[1], p[2] - h.c[2]];
   const ax = d[0] * h.axis[0] + d[1] * h.axis[1] + d[2] * h.axis[2];
   if (Math.abs(ax) >= HOLE_DEPTH_TILES) return { ...none, inDepth: false };

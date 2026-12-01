@@ -20,7 +20,7 @@
  */
 import type { IntOps, Ops } from '../fog-ops';
 import { CUT_FLOATS_PER_VOLUME, CUT_VOLUME_CAP, cutawayOps } from './building-cutaway';
-import { HOLE_CAP, HOLE_CRACK_ALPHA, HOLE_DEPTH_TILES, HOLE_FACE_COS, HOLE_SIDE_DEPTH_TILES, HOLE_SPALL_ALPHA, HOLE_SPALL_TOWARD_CRACK } from './building-holes';
+import { HOLE_CAP, HOLE_CRACK_ALPHA, HOLE_CRACK_LINE_ALPHA, HOLE_DEPTH_TILES, HOLE_FACE_COS, HOLE_REBAR_TOWARD_CRACK, HOLE_SIDE_DEPTH_TILES, HOLE_SPALL_ALPHA } from './building-holes';
 import { holeLayersOps, holeReachOps } from './building-holes-shapes';
 
 type V3<T> = readonly [T, T, T];
@@ -45,6 +45,8 @@ export interface HolesInput<T> {
   readonly k: readonly V4<T>[];
   readonly n: T;
   readonly lip: V3<T>;
+  /** One ramp step LIGHTER than the wall: the spall crater and half the rubble (GH-1947, RL Old Mac's review). */
+  readonly scar: V3<T>;
   readonly halo: V3<T>;
   readonly crack: V3<T>;
   readonly interior: V3<T>;
@@ -170,14 +172,19 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n
         // `if (gone && (onFace || abs(ax) < HOLE_SIDE_DEPTH_TILES)) discard;`
         const cut = o.max(st[0] as T, o.mul(L.cut, o.max(face, lt(o, o.abs(ax), o.lit(HOLE_SIDE_DEPTH_TILES)))));
         // `if (!onFace) continue;`: every mark below is gated by the face.
-        // Cracks, the rebar cross and the pits: the crack colour at 0.9, where it beats the running alpha.
-        const mark = o.max(o.max(L.crack, L.rebar), L.pit);
-        set(o.mul(face, o.mul(mark, lt(o, tint[3], o.lit(HOLE_CRACK_ALPHA)))), h.crack, o.lit(HOLE_CRACK_ALPHA));
+        // The crack lines: the crack colour at 0.5 (lighter than a pit), where it beats the running alpha.
+        set(o.mul(face, o.mul(L.crack, lt(o, tint[3], o.lit(HOLE_CRACK_LINE_ALPHA)))), h.crack, o.lit(HOLE_CRACK_LINE_ALPHA));
+        // The pits: the crack colour at 0.9, where it beats.
+        set(o.mul(face, o.mul(L.pit, lt(o, tint[3], o.lit(HOLE_CRACK_ALPHA)))), h.crack, o.lit(HOLE_CRACK_ALPHA));
         // The lip, always.
         set(o.mul(face, L.lip), h.lip, one);
-        // The spall ring: the lip's colour toward the crack's, 0.85, where it beats the running alpha.
-        const spallRgb: V3<T> = [o.mix(h.lip[0], h.crack[0], o.lit(HOLE_SPALL_TOWARD_CRACK)), o.mix(h.lip[1], h.crack[1], o.lit(HOLE_SPALL_TOWARD_CRACK)), o.mix(h.lip[2], h.crack[2], o.lit(HOLE_SPALL_TOWARD_CRACK))];
-        set(o.mul(face, o.mul(L.spall, lt(o, tint[3], o.lit(HOLE_SPALL_ALPHA)))), spallRgb, o.lit(HOLE_SPALL_ALPHA));
+        // The spall crater: the LIGHT scar, 0.85, where it beats.
+        set(o.mul(face, o.mul(L.spall, lt(o, tint[3], o.lit(HOLE_SPALL_ALPHA)))), h.scar, o.lit(HOLE_SPALL_ALPHA));
+        // The bars: steel, the lip toward the crack, always.
+        const barRgb: V3<T> = [o.mix(h.lip[0], h.crack[0], o.lit(HOLE_REBAR_TOWARD_CRACK)), o.mix(h.lip[1], h.crack[1], o.lit(HOLE_REBAR_TOWARD_CRACK)), o.mix(h.lip[2], h.crack[2], o.lit(HOLE_REBAR_TOWARD_CRACK))];
+        set(o.mul(face, L.rebar), barRgb, one);
+        // The rubble on the sill: the lip's tone or the scar's, always.
+        set(o.mul(face, L.rubble), pick3(o, L.rubbleDark, h.lip, h.scar), one);
         // The soot: `gunmetal.3` toward `shadow.1` at the core, where it beats the running alpha.
         const sootRgb: V3<T> = [o.mix(h.halo[0], h.crack[0], L.core), o.mix(h.halo[1], h.crack[1], L.core), o.mix(h.halo[2], h.crack[2], L.core)];
         set(o.mul(face, lt(o, tint[3], L.soot)), sootRgb, L.soot);

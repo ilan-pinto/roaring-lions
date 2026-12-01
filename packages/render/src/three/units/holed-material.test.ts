@@ -10,6 +10,7 @@ import { BuildingHoleMaterials, HOLES_PARS_GLSL, HOLES_PROGRAM_KEY, holesShaderH
 
 const colors = {
   lip: new THREE.Color(0.5, 0.4, 0.3),
+  scar: new THREE.Color(0.8, 0.75, 0.65),
   halo: new THREE.Color(0.1, 0.1, 0.1),
   crack: new THREE.Color(0.01, 0.01, 0.01),
   interior: new THREE.Color(0.02, 0.02, 0.03),
@@ -50,7 +51,7 @@ describe('BuildingHoleMaterials', () => {
     expect(mats.uniforms.uRlHoleC.value[0].toArray()).toEqual([1, 2, 3, 0.13]);
     expect(mats.uniforms.uRlHoleA.value[0].toArray()).toEqual([0, 0, 1, 9]);
     expect(mats.uniforms.uRlHoleS.value[0].toArray()).toEqual([0.21, HOLE_SHAPE_ID.coursed, 0.62, 0]);
-    expect(mats.uniforms.uRlHoleK.value[0].toArray()).toEqual([6, 1.5, 0, 0]);
+    expect(mats.uniforms.uRlHoleK.value[0].toArray()).toEqual([4, 0.8, 0, 0]);
     expect(mats.uniforms.uRlHoleC.value).toHaveLength(HOLE_CAP);
     expect(mats.uniforms.uRlHoleS.value).toHaveLength(HOLE_CAP);
     expect(mats.uniforms.uRlHoleK.value).toHaveLength(HOLE_CAP);
@@ -133,7 +134,7 @@ describe('the hook', () => {
     expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleS[${HOLE_CAP}];`);
     expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleK[${HOLE_CAP}];`);
     expect(HOLES_PARS_GLSL).toContain('if (abs(ax) >= 0.6) continue;');
-    expect(HOLES_PARS_GLSL).toContain('if (rhoT >= max(max(soot * 1.1, spall), ext * (2.4 + crackReach))) continue;');
+    expect(HOLES_PARS_GLSL).toContain('if (rhoT >= max(max(soot * 1.9800000000000002, spall), ext * (2.4 + crackReach))) continue;');
     // GH-1947, the photographs (explosion-physics 7.6.1): the shard (7 vertices, 0.55-1.65, stretched to 1.8, stepped from 0.12 t on a
     // wall and slid up to half a block a course), the bay (5, 0.65-1.5), 24 teeth of 0.3, the straight chords between vertices.
     expect(HOLES_PARS_GLSL).toContain('vec2 pa = rlHolePoly(x + slide, yq, hw, hh, mu, mv, seed, 7.0, 0.55, 1.1);');
@@ -163,11 +164,21 @@ describe('the hook', () => {
     expect(HOLES_PARS_GLSL).toContain('gone = dx < 0.0 && dy < 0.0;');
   });
 
-  it('the rebar mesh in the GLSL (S76): bars every 0.07 t on both axes, 60% kept, a kept bar never discarded', () => {
+  it('the bars in the GLSL (S76): one every 0.07 t, 45% kept, stubs broken 0.15-0.75 extents in and bent; a kept stub never discarded', () => {
     expect(HOLES_PARS_GLSL).toContain('float ixb = floor(x / 0.07 + 0.5);');
-    expect(HOLES_PARS_GLSL).toContain('bool onBar = uRlHoleK[i].z > 0.5 && (barX || barY);');
-    expect(HOLES_PARS_GLSL).toContain('if (gone && !onBar && (onFace || abs(ax) < 0.1)) discard;');
-    expect(HOLES_PARS_GLSL).toContain('if (onBar && (gone || inSpall)) mark = 1.0;');
+    expect(HOLES_PARS_GLSL).toContain('bool stub = rebarOn && gone && ((onX && inDist < lenX) || (onY && inDist < lenY));');
+    expect(HOLES_PARS_GLSL).toContain('float lenX = ext * (0.15 + 0.6 * rlHoleHash(icx, seed * 128 + 44));');
+    expect(HOLES_PARS_GLSL).toContain('float bendX = 4.0 * (rlHoleHash(icx, seed * 128 + 46) - 0.5) * (inDist * inDist);');
+    expect(HOLES_PARS_GLSL).toContain('if (gone && !stub && !rubble && (onFace || abs(ax) < 0.1)) discard;');
+    expect(HOLES_PARS_GLSL).toContain('if (bar) rlHoleTint = vec4(mix(uRlLip, uRlCrack, 0.35), 1.0);');
+  });
+
+  it('the crack lines, the scar and the rubble in the GLSL (RL Old Mac\'s review): broken at 0.5, a light crater, the sill heap', () => {
+    expect(HOLES_PARS_GLSL).toContain('bool dash = rlHoleHash(int(clamp(floor(od / 0.025), 0.0, 63.0)) + 64 * k, seed * 128 + 38) < 0.6;');
+    expect(HOLES_PARS_GLSL).toContain('if (crackMark > 0.5 && rlHoleTint.a < 0.5) rlHoleTint = vec4(uRlCrack, 0.5);');
+    expect(HOLES_PARS_GLSL).toContain('rlHoleTint = vec4(uRlScar, 0.85);');
+    expect(HOLES_PARS_GLSL).toContain('bool rubble = shape == 2 && gone && ry < 0.06 && rlHoleHash(rcell, seed * 128 + 42) < 0.55;');
+    expect(HOLES_PARS_GLSL).toContain('uniform vec3 uRlScar;');
   });
 
   it('the pitted shape discards nothing in the GLSL: no `gone` assignment for shape 0, and 6 + floor(5 h) pits', () => {
@@ -179,10 +190,11 @@ describe('the hook', () => {
     expect(sets).toHaveLength(4);
   });
 
-  it('the soot in the GLSL: the radius, the angle noise and a seeded fan (S74, S75), no y term, alpha 0.8, core toward shadow.1', () => {
-    expect(HOLES_PARS_GLSL).toContain('float fall = 1.0 - min(rhoT / max(soot, 0.000001), 1.0);');
-    expect(HOLES_PARS_GLSL).toContain('float fan = 0.25 + 0.75 * max(cos(th - rlHoleHash(0, seed * 128 + 36) * 6.283185307179586), 0.0);');
-    expect(HOLES_PARS_GLSL).toContain('float sootA = 0.8 * fall * (0.75 + 0.25 * rlHoleNoise(th, seed, 8)) * fan;');
+  it('the soot in the GLSL: a fan (S74, S75) DOWN a wall within +-0.6 rad, hashed on a roof, reaching 1.8x its way, alpha 0.7, core toward shadow.1', () => {
+    expect(HOLES_PARS_GLSL).toContain('float fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * 1.2;');
+    expect(HOLES_PARS_GLSL).toContain('float reachS = soot * (1.0 + 0.8 * fc);');
+    expect(HOLES_PARS_GLSL).toContain('float fall = 1.0 - min(rhoT / max(reachS, 0.000001), 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('float sootA = 0.7 * sqrt(fall) * (0.75 + 0.25 * rlHoleNoise(th, seed, 8)) * fan;');
     expect(HOLES_PARS_GLSL).toContain('rlHoleTint = vec4(mix(uRlHalo, uRlCrack, fall * fall), sootA);');
   });
 });

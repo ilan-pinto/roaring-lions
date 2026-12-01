@@ -227,7 +227,7 @@ describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
     const entry = p.buildingHoles.get(s)!;
     expect(entry.holes).toHaveLength(1);
     const h = entry.holes[0];
-    expect([h.hw, h.hh, h.shape, h.soot, h.spall]).toEqual([0.07, 0.07, 1, 0.25, 0.15]);
+    expect([h.hw, h.hh, h.shape, h.soot, h.spall]).toEqual([0.07, 0.07, 1, 0.25, 0.2]);
     expect(h.axis).toEqual([1, 0, 0]);
     // The box's east face is at x = 21 + 0.9 (1.8 t wide about the footprint centre): the raycast found it.
     expect(h.c[0]).toBeCloseTo(21.9, 4);
@@ -240,7 +240,7 @@ describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
     }
     r.dispose();
   });
-  it("its edge is the wall's ramp and its interior dark: lip limestone.4, halo gunmetal.3, interior under half the wall", () => {
+  it("its edge is the wall's ramp and its interior dark: lip limestone.4, scar limestone.2, halo gunmetal.3, interior under half the wall", () => {
     const { r, p, shooter, s } = world(TANK);
     r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
     landBolts(r);
@@ -248,6 +248,8 @@ describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
     const lin = (key: string): number[] => hexToLinear(paletteHex(key));
     expect(u.uRlLip.value.toArray().map((v, i) => Math.abs(v - lin('limestone.4')[i]) < 1e-6)).toEqual([true, true, true]);
     expect(u.uRlHalo.value.toArray().map((v, i) => Math.abs(v - lin('gunmetal.3')[i]) < 1e-6)).toEqual([true, true, true]);
+    // GH-1947, RL Old Mac's review against S74: the spall crater is LIGHT, one step up the wall's own ramp (limestone.2).
+    expect(u.uRlScar.value.toArray().map((v, i) => Math.abs(v - lin('limestone.2')[i]) < 1e-6)).toEqual([true, true, true]);
     const lum = (c: number[]): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     expect(lum(u.uRlInterior.value.toArray())).toBeLessThan(0.5 * lum(lin('limestone.3')));
     r.dispose();
@@ -329,7 +331,7 @@ describe('an indirect round fired at the building punches the roof (ruling Q1 b)
     r.onEvents([fireAt(shooter, s, 'mortar_82', 5)]);
     r.onEvents([hit(shooter, s, 45)]);
     const h = p.buildingHoles.get(s)!.holes[0];
-    expect([h.hw, h.hh, h.shape, h.spall, h.soot]).toEqual([0.12, 0.12, 1, 0.25, 0.28]);
+    expect([h.hw, h.hh, h.shape, h.spall, h.soot]).toEqual([0.12, 0.12, 1, 0.4, 0.28]);
     expect(h.axis).toEqual([0, 1, 0]);
     expect(h.c[0]).toBeGreaterThan(20);
     expect(h.c[0]).toBeLessThan(22);
@@ -374,12 +376,12 @@ describe('the strike and the barrage punch the roofs inside their splash (ruling
 });
 
 describe('every class cuts ITS breach: the shape, the half-extents and the marks come from the row (GH-1947)', () => {
-  it('the tank gun: a coursed breach 0.13 x 0.21 with soot 0.62 and six stair-step cracks', () => {
+  it('the tank gun: a coursed breach 0.13 x 0.21 with soot 0.62 and four short stair-step cracks (RL Old Mac\'s review)', () => {
     const { r, p, shooter, s } = world(LAVI);
     r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
     landBolts(r);
     const h = p.buildingHoles.get(s)!.holes[0];
-    expect([h.shape, h.hw, h.hh, h.soot, h.crackCount, h.crackReach]).toEqual([2, 0.13, 0.21, 0.62, 6, 1.5]);
+    expect([h.shape, h.hw, h.hh, h.soot, h.crackCount, h.crackReach]).toEqual([2, 0.13, 0.21, 0.62, 4, 0.8]);
     expect(p.buildingHoles.get(s)!.mats.uniforms.uRlHoleS.value[0].toArray()).toEqual([0.21, 2, 0.62, 0]);
     r.dispose();
   });
@@ -432,6 +434,17 @@ describe('a wall breach lands on the wall the player sees, on a fitted house too
     }
     // The ticks reach the upper half of the 0.3-0.8 band, where the template height put every hit over the roof.
     expect(Math.max(...ys)).toBeGreaterThan(1.2);
+  });
+  it('a ray that misses the wall (a window, a door, a set-back storey) puts the hole on the drawn face, under the top (RL Old Mac\'s tank crop)', () => {
+    const { r, p, s: st } = world(TANK, [27.5, 20.5], oversizeTemplate);
+    const cut = (r as unknown as { cutWallHole(s: number, m: { cls: string; splash: number }, x: number, y: number, z: number, nx: number, nz: number, tick: number): void });
+    // Aimed over the drawn roof (2.0): the ray finds nothing. The footprint's face is x = 22; the drawn wall is at 21.9.
+    cut.cutWallHole(st, { cls: 'direct_he', splash: 0 }, 22, 2.6, 21, 1, 0, 5);
+    const h = p.buildingHoles.get(st)!.holes[0];
+    expect(h.c[0]).toBeCloseTo(22 - 0.1, 3);
+    expect(h.c[1]).toBeLessThanOrEqual(2.0 - 0.07 - 0.1 + 1e-6);
+    expect(h.axis).toEqual([1, 0, 0]);
+    r.dispose();
   });
 });
 

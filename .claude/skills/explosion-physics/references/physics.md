@@ -943,8 +943,6 @@ are observations, not measurements, so they carry no precision beyond the words.
   - a single straight crack runs on from one corner across the ceiling (not a radial burst).
 - **A roof hit at the edge bites the parapet** [S75]: the roof edge breaks over a length, with a jagged notch along the
   top, not a round cut.
-- **A light roof fails bay by bay** [S79]: the panes go whole within the frame, so the opening follows the structural
-  grid.
 
 **Around the opening:**
 - **Plaster spalls in big flat flakes** [S78, S74]. Irregular, angular patches of lighter exposed stone or aggregate,
@@ -961,6 +959,16 @@ are observations, not measurements, so they carry no precision beyond the words.
 - **Dust is pale and even** [S80]. Inside a house hit by a rocket, a uniform pale dust coats every horizontal surface
   and object, with angular plaster chunks on the floor.
 
+**Read again against the photographs after the first reshaped crops** (RL Old Mac's sheets, 1 Dec):
+- **A small round's entry sits in a LIGHT crater** two to three times its size, fresh stone or concrete under the paint or
+  plaster, with stains running down the wall below [S74]. A dark notch alone barely reads.
+- **Masonry shows little or no cracking past the opening** [S74, S77]. Long straight black lines are wrong: what cracks
+  there is short, thin, broken and light.
+- **Rubble heaps on a breach's sill** [S77].
+- **The bars are few, bent, broken at the hole's edge, some hanging** [S76]: not a regular grid, which reads as a cage.
+- **Soot runs DOWN a wall in a wide, soft fan** [S75], not a tight patch.
+- [S79] is a glazed atrium roof, not a slab: it is no reference for a slab hole.
+
 **For VFX, the shape rules these give** [estimate, from the photographs]:
 - No opening is round. Every opening's outline is made of straight runs and corners. On a wall it steps by course, on a
   slab it is an angular polygon with at least one re-entrant notch, and it is longer one way than the other.
@@ -970,8 +978,13 @@ are observations, not measurements, so they carry no precision beyond the words.
     and the notched slab hole about 0.5-0.65].
   - So the bar is **Q < 0.70 for every class, over seeds**: less compact than a square or any smooth oval up to about
     3:1.
-- **A reinforced slab keeps its bars** across the opening, on the slab's two axes [S76].
-- **Soot is a lopsided fan** with streaks [S74, S75], not a centred ring.
+- **A reinforced slab keeps SOME bars** [S76]: about 45% of them, one every 20 cm, each a stub from the edge, broken off and
+  bent as it droops; straight across the spall.
+- **Soot is a lopsided fan** with streaks [S74, S75], not a centred ring: on a wall it runs down and reaches about 1.8x its
+  radius that way [S75]; on a roof its direction is the hit's.
+- **The spall is the light crater** (one ramp step lighter than the wall) [S74]; an RPG's is about 3x its entry.
+- **Cracks are short, broken and light** on masonry [S74, S77]: under one extent past the edge, in dashes, at half alpha.
+- **A breach heaps rubble on its sill** [S77].
 - **Plaster loss is an angular flake field** larger than the hole [S78, S74], held to the same Q < 0.70; pocks are irregular [S74].
 
 ## Sources
@@ -1142,8 +1155,8 @@ are observations, not measurements, so they carry no precision beyond the words.
   - [S78] A plastered stone building in Beirut, 1980s war damage (Elgaard, CC BY-SA 3.0): bullet holes and large flat
     plaster flakes.
     https://commons.wikimedia.org/wiki/File:BeirutWarBuilding.jpg
-  - [S79] A mall roof in Kiryat Shmona hit by a Katyusha (2006; David Lisbona, CC BY 2.0): the panes lost whole within the
-    frame.
+  - [S79] A mall roof in Kiryat Shmona hit by a Katyusha (2006; David Lisbona, CC BY 2.0): a GLAZED atrium, the panes lost
+    whole within the frame. Not a slab: dropped as a slab reference (RL Old Mac's review).
     https://commons.wikimedia.org/wiki/File:Roof_of_mall_damaged_by_Katyusha_(218530594).jpg
   - [S80] A room in Sderot hit by a Qassam (Oren Rosenfeld, CC BY 2.0): pale, even dust over everything, angular plaster
     chunks.

@@ -217,7 +217,7 @@ import { DebrisPool } from './units/debris-pool';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
-import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, addHole, holeExtent, holeSpecOf, type Hole, type HoleSpec } from './units/building-holes';
+import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, HOLE_SNAP_HEAD_TILES, HOLE_SNAP_STEP_TILES, HOLE_SNAP_TRIES, addHole, holeExtent, holeSpecOf, type Hole, type HoleSpec } from './units/building-holes';
 import { BuildingHoleMaterials, type HoleColors } from './units/holed-material';
 import {
   BUILDING_HIT_DUST_EMITTER_ID,
@@ -13961,7 +13961,27 @@ export class ThreeRenderer implements Renderer {
     if (root === null || row === undefined) return;
     const origin = new THREE.Vector3(x + nx * 2, y, z + nz * 2);
     const hit = this.surfaceAlong(root, origin, new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
-    const c: [number, number, number] = hit ? [hit.x, hit.y, hit.z] : [x, y, z];
+    // GH-1947 (RL Old Mac's tank crop, c ON the footprint face): a ray that misses the wall (through a window or a door, or past
+    // a set-back storey) puts the hole on the DRAWN mesh's face on that side, and under its top, never on the footprint edge.
+    let c: [number, number, number];
+    if (hit) c = [hit.x, hit.y, hit.z];
+    else {
+      // The height under the drawn top, then the wall found there or a little lower (past a window or a door); the box face
+      // on that side only when no ray finds it (the box can be an eave's, not the wall's).
+      const box = new THREE.Box3().setFromObject(root);
+      const yMax = Math.max(box.min.y, box.max.y - row.half_height_tiles - HOLE_SNAP_HEAD_TILES);
+      const yc = Math.min(Math.max(y, box.min.y + row.half_height_tiles), yMax);
+      c = [nx > 0 ? box.max.x : nx < 0 ? box.min.x : x, yc, nz > 0 ? box.max.z : nz < 0 ? box.min.z : z];
+      for (let k = 0; k < HOLE_SNAP_TRIES; k++) {
+        const yy = yc - k * HOLE_SNAP_STEP_TILES;
+        if (yy < box.min.y) break;
+        const found = this.surfaceAlong(root, new THREE.Vector3(x + nx * 2, yy, z + nz * 2), new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
+        if (found) {
+          c = [nx !== 0 ? found.x : x, yc, nz !== 0 ? found.z : z];
+          break;
+        }
+      }
+    }
     const len = Math.hypot(nx, nz) || 1;
     this.cutBuildingHole(s, root, c, [nx / len, 0, nz / len], holeSpecOf(row), tick);
   }
@@ -14045,6 +14065,8 @@ export class ThreeRenderer implements Renderer {
     const interior = ringColorLinear(paletteHex(rampStep(colorKey, 99))).lerp(ringColorLinear(paletteHex('gunmetal.2')), HOLE_INTERIOR_TOWARD_CHAR);
     return {
       lip: ringColorLinear(paletteHex(rampStep(colorKey, 1))),
+      // GH-1947 (RL Old Mac's review against S74): the spall crater and the rubble are fresh stone, one step LIGHTER.
+      scar: ringColorLinear(paletteHex(rampStep(colorKey, -1))),
       halo: ringColorLinear(paletteHex('gunmetal.3')),
       crack: ringColorLinear(paletteHex('shadow.1')),
       interior,

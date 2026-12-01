@@ -82,7 +82,11 @@ function measure(inside: (x: number, y: number) => boolean, r: number): { q: num
 /** A hole's opening as an `inside(x, y)` in its own plane. */
 function openingOf(h: Hole): (x: number, y: number) => boolean {
   const { t, b } = holeBasis(h.axis);
-  return (x, y) => holeAt(h, [h.c[0] + x * t[0] + y * b[0], h.c[1] + x * t[1] + y * b[1], h.c[2] + x * t[2] + y * b[2]]).cut > 0.5;
+  return (x, y) => {
+    const l = holeAt(h, [h.c[0] + x * t[0] + y * b[0], h.c[1] + x * t[1] + y * b[1], h.c[2] + x * t[2] + y * b[2]]);
+    // The sill's rubble (a tank's breach) is inside the outline: it lies IN the opening.
+    return l.cut > 0.5 || l.rubble > 0.5;
+  };
 }
 
 /** Every class row that cuts an opening (a `pitted` hole cuts none), at its authored axis. */

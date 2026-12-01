@@ -77,6 +77,7 @@ export interface BuildingTwinBound {
   readonly uRlHoleK?: readonly N[];
   readonly uRlHoleN?: N;
   readonly uRlLip?: N;
+  readonly uRlScar?: N;
   readonly uRlHalo?: N;
   readonly uRlCrack?: N;
   readonly uRlInterior?: N;
@@ -171,10 +172,11 @@ export function createNodeBuildingMaterial(deps: BuildingTwinDeps, legacy: THREE
     const uRlHoleK = holesRec.uRlHoleK.value.map((vec) => T.uniform(vec));
     const uRlHoleN = liveNumber(T, () => holesRec.uRlHoleN.value);
     const uRlLip = T.uniform(holesRec.uRlLip.value);
+    const uRlScar = T.uniform(holesRec.uRlScar.value);
     const uRlHalo = T.uniform(holesRec.uRlHalo.value);
     const uRlCrack = T.uniform(holesRec.uRlCrack.value);
     const uRlInterior = T.uniform(holesRec.uRlInterior.value);
-    Object.assign(bound, { uRlHoleC, uRlHoleA, uRlHoleS, uRlHoleK, uRlHoleN, uRlLip, uRlHalo, uRlCrack, uRlInterior });
+    Object.assign(bound, { uRlHoleC, uRlHoleA, uRlHoleS, uRlHoleK, uRlHoleN, uRlLip, uRlScar, uRlHalo, uRlCrack, uRlInterior });
     const v4 = (u: N): [N, N, N, N] => [u.x, u.y, u.z, u.w];
     holes = {
       c: uRlHoleC.map(v4),
@@ -183,6 +185,7 @@ export function createNodeBuildingMaterial(deps: BuildingTwinDeps, legacy: THREE
       k: uRlHoleK.map(v4),
       n: uRlHoleN,
       lip: rgb3(uRlLip),
+      scar: rgb3(uRlScar),
       halo: rgb3(uRlHalo),
       crack: rgb3(uRlCrack),
       interior: rgb3(uRlInterior),

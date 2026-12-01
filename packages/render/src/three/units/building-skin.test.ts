@@ -20,7 +20,7 @@ const c = (r: number): THREE.Color => new THREE.Color(r, r, r);
 describe('buildingSkin (L7: one twin, one hook)', () => {
   it('a holed and cut building shows both effects and the full model', () => {
     const band = new THREE.MeshStandardMaterial();
-    const holes = new BuildingHoleMaterials({ lip: c(0.5), halo: c(0.3), crack: c(0.1), interior: c(0.05) });
+    const holes = new BuildingHoleMaterials({ lip: c(0.5), scar: c(0.8), halo: c(0.3), crack: c(0.1), interior: c(0.05) });
     const cut = new BuildingCutMaterials(createCutUniforms(), { cap: c(0.8), interior: c(0.02) });
     const m = buildingSkin(band, holes, cut);
     expect(cut.owns(m)).toBe(true);
@@ -67,7 +67,7 @@ function discards(fragment: string): string[] {
 describe('buildingMask (one mask for holes and cut)', () => {
   it('a fragment in a hole OR the cut is discarded in depth, AO and colour alike', () => {
     const band = new THREE.MeshStandardMaterial();
-    const holes = new BuildingHoleMaterials({ lip: c(0.5), halo: c(0.3), crack: c(0.1), interior: c(0.05) });
+    const holes = new BuildingHoleMaterials({ lip: c(0.5), scar: c(0.8), halo: c(0.3), crack: c(0.1), interior: c(0.05) });
     const shared = createCutUniforms();
     const cut = new BuildingCutMaterials(shared, { cap: c(0.8), interior: c(0.02) });
     const sharedMask = createCutMaskMaterials(shared);
@@ -101,7 +101,7 @@ describe('buildingMask (one mask for holes and cut)', () => {
   });
 
   it('off the joint path nothing moves: cut alone takes the shared slice-2 pair, holes alone the P4 depth and no AO mask', () => {
-    const holes = new BuildingHoleMaterials({ lip: c(0.5), halo: c(0.3), crack: c(0.1), interior: c(0.05) });
+    const holes = new BuildingHoleMaterials({ lip: c(0.5), scar: c(0.8), halo: c(0.3), crack: c(0.1), interior: c(0.05) });
     const shared = createCutUniforms();
     const cut = new BuildingCutMaterials(shared, { cap: c(0.8), interior: c(0.02) });
     const sharedMask = createCutMaskMaterials(shared);

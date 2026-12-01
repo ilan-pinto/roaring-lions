@@ -126,13 +126,15 @@ describe('the noise (broken masonry, periodic, seeded)', () => {
 });
 
 /** The first x along `+x` from the centre at height `y` where the fragment is no longer cut (the edge), or Infinity. */
+/** Inside the opening: cut, or the sill's rubble lying in it (a tank's breach). */
+const opened = (l: { cut: number; rubble: number }): boolean => l.cut === 1 || l.rubble === 1;
 function edgeX(h: Hole, y: number, limit = 1.2): number {
-  for (let x = 0; x < limit; x += 0.0005) if (at(h, x, y).cut === 0) return x;
+  for (let x = 0; x < limit; x += 0.0005) if (!opened(at(h, x, y))) return x;
   return Infinity;
 }
 /** The first y up from the centre at x where the fragment is no longer cut. */
 function edgeY(h: Hole, x: number, limit = 1.2): number {
-  for (let y = 0; y < limit; y += 0.0005) if (at(h, x, y).cut === 0) return y;
+  for (let y = 0; y < limit; y += 0.0005) if (!opened(at(h, x, y))) return y;
   return Infinity;
 }
 
@@ -398,80 +400,88 @@ describe('pitted (a grenade, a vest): NO discard, and 6-10 pits', () => {
   });
 });
 
-describe('soot: a lopsided fan (7.6.1, S74, S75), darker at the core, its direction seeded and NOT biased upward (7.6)', () => {
+describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a roof, darker at the core, never up', () => {
   const sootHole = holeOf(spec('pitted', 0.06, 0.06, { soot: 1 }), 21);
-  const meanAlphaOn = (h: Hole, r: number, lo: number, hi: number, n = 720): number => {
+  const roofSoot = (seed: number): Hole => roofOf(spec('pitted', 0.06, 0.06, { soot: 1 }), seed);
+  const meanAlphaOn = (look: (x: number, y: number) => { soot: number }, r: number, lo: number, hi: number, n = 720): number => {
     let sum = 0;
     for (let i = 0; i < n; i++) {
       const th = lo + ((hi - lo) * (i + 0.5)) / n;
-      sum += at(h, r * Math.cos(th), r * Math.sin(th)).soot;
+      sum += look(r * Math.cos(th), r * Math.sin(th)).soot;
     }
     return sum / n;
   };
-  it('alpha falls with radius along every ray, from 0.8 at the centre to 0 at soot_tiles', () => {
+  const onWall = (h: Hole) => (x: number, y: number) => at(h, x, y);
+  const onRoof = (h: Hole) => (x: number, y: number) => atRoof(h, x, y);
+  it('alpha falls with radius along every ray, at most 0.7, and none past 1.8x the soot radius', () => {
     for (let k = 0; k < 24; k++) {
       const th = (k / 24) * Math.PI * 2;
       let prev = Infinity;
-      // (r = 0 has no angle: it reads the streak at theta 0, so a ray starts just off the centre.)
-      for (let r = 0.01; r <= 1.0001; r += 0.05) {
+      for (let r = 0.01; r <= 2.0001; r += 0.05) {
         const a = at(sootHole, r * Math.cos(th), r * Math.sin(th)).soot;
         expect(a).toBeLessThanOrEqual(prev + 1e-12);
         prev = a;
       }
     }
-    // Near the centre, the strongest direction reads the fan's full 0.8 x the streak.
     let peak = 0;
     for (let k = 0; k < 72; k++) peak = Math.max(peak, at(sootHole, 0.001 * Math.cos((k / 72) * Math.PI * 2), 0.001 * Math.sin((k / 72) * Math.PI * 2)).soot);
-    expect(peak).toBeGreaterThan(0.55);
-    expect(peak).toBeLessThanOrEqual(0.8);
-    expect(at(sootHole, 1.0, 0).soot).toBe(0);
-    expect(at(sootHole, 2.0, 0.3).soot).toBe(0);
+    expect(peak).toBeGreaterThan(0.45);
+    expect(peak).toBeLessThanOrEqual(0.7);
+    for (let k = 0; k < 24; k++) expect(at(sootHole, 1.81 * Math.cos(k), 1.81 * Math.sin(k)).soot).toBe(0);
   });
   it('is a lopsided fan, not a ring: on every seed the strongest quadrant at r 0.4 is at least twice the weakest', () => {
     for (let seed = 0; seed < 20; seed++) {
-      const h = holeOf(spec('pitted', 0.06, 0.06, { soot: 1 }), seed * 97);
-      const q = [0, 1, 2, 3].map((k) => meanAlphaOn(h, 0.4, (k * Math.PI) / 2, ((k + 1) * Math.PI) / 2, 90));
+      const h = roofSoot(seed * 97);
+      const q = [0, 1, 2, 3].map((k) => meanAlphaOn(onRoof(h), 0.4, (k * Math.PI) / 2, ((k + 1) * Math.PI) / 2, 90));
       expect(Math.max(...q) / Math.min(...q), `seed ${seed}`).toBeGreaterThan(2);
     }
   });
-  it('the fan\'s direction is the seed\'s: over 40 seeds every quadrant is the strongest at least 5 times', () => {
-    const wins = [0, 0, 0, 0];
-    for (let seed = 0; seed < 40; seed++) {
-      const h = holeOf(spec('pitted', 0.06, 0.06, { soot: 1 }), seed * 97 + 5);
-      const q = [0, 1, 2, 3].map((k) => meanAlphaOn(h, 0.4, (k * Math.PI) / 2, ((k + 1) * Math.PI) / 2, 90));
-      wins[q.indexOf(Math.max(...q))]++;
-    }
-    for (const w of wins) expect(w).toBeGreaterThanOrEqual(5);
-  });
-  it('is NOT shifted up: over 200 seeds the mean alpha above the centre equals the mean below, within 10%', () => {
+  it('on a wall it runs DOWN (S75): over 40 seeds the lower half carries at least 2.5x the upper, and it is never shifted up', () => {
     let up = 0;
     let down = 0;
-    for (let seed = 0; seed < 200; seed++) {
+    for (let seed = 0; seed < 40; seed++) {
       const h = holeOf(spec('pitted', 0.06, 0.06, { soot: 1 }), seed * 61 + 3);
-      for (const r of [0.15, 0.3, 0.5, 0.7]) {
-        up += meanAlphaOn(h, r, 0, Math.PI, 90);
-        down += meanAlphaOn(h, r, Math.PI, 2 * Math.PI, 90);
+      for (const r of [0.3, 0.6, 0.9]) {
+        up += meanAlphaOn(onWall(h), r, 0, Math.PI, 90);
+        down += meanAlphaOn(onWall(h), r, Math.PI, 2 * Math.PI, 90);
       }
     }
-    expect(Math.abs(up - down) / ((up + down) / 2)).toBeLessThan(0.1);
-    // The oracle bites: a centre shifted up by 0.15 t would read well over 4% (here, for the same sample).
-    const shifted = holeOf(spec('pitted', 0.06, 0.06, { soot: 1 }), 3);
-    let su = 0;
-    let sd = 0;
-    for (let i = 0; i < 360; i++) {
-      const th = (i / 360) * Math.PI * 2;
-      const a = at(shifted, 0.5 * Math.cos(th), 0.15 + 0.5 * Math.sin(th)).soot;
-      if (Math.sin(th) >= 0) su += a;
-      else sd += a;
+    expect(down / up).toBeGreaterThan(2.5);
+  });
+  it('on a roof its direction is the seed\'s: over 40 seeds every quadrant is the strongest at least 5 times, and no side wins on average', () => {
+    const wins = [0, 0, 0, 0];
+    let a = 0;
+    let b = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      const h = roofSoot(seed * 97 + 5);
+      const q = [0, 1, 2, 3].map((k) => meanAlphaOn(onRoof(h), 0.4, (k * Math.PI) / 2, ((k + 1) * Math.PI) / 2, 90));
+      wins[q.indexOf(Math.max(...q))]++;
+      a += q[0] + q[1];
+      b += q[2] + q[3];
     }
-    expect(Math.abs(su - sd) / ((su + sd) / 2)).toBeGreaterThan(0.1);
+    for (const w of wins) expect(w).toBeGreaterThanOrEqual(5);
+    expect(Math.abs(a - b) / ((a + b) / 2)).toBeLessThan(0.25);
+  });
+  it('is wide where it runs: on a wall, soot reaches 1.6-1.8x the soot radius below, and stops at 1x straight above', () => {
+    for (let seed = 0; seed < 12; seed++) {
+      const h = holeOf(spec('pitted', 0.06, 0.06, { soot: 0.5 }), seed * 13 + 1);
+      expect(at(h, 0, 0.49).soot, `seed ${seed}`).toBeGreaterThan(0);
+      expect(at(h, 0, 0.51).soot, `seed ${seed}`).toBe(0);
+      expect(at(h, 0, -0.75).soot, `seed ${seed}`).toBeGreaterThan(0);
+      expect(at(h, 0, -0.91).soot, `seed ${seed}`).toBe(0);
+    }
   });
   it('the core is darker: core 1 at the centre, 0 at the rim, falling with radius', () => {
-    expect(at(sootHole, 0, 0).core).toBe(1);
-    expect(at(sootHole, 0.5, 0).core).toBeCloseTo(0.25, 6);
-    expect(at(sootHole, 1, 0).core).toBe(0);
+    expect(at(sootHole, 0, 0.0001).core).toBeCloseTo(1, 3);
+    let prev = Infinity;
+    for (let r = 0; r <= 1.0; r += 0.05) {
+      const c = at(sootHole, 0, -r).core;
+      expect(c).toBeLessThanOrEqual(prev + 1e-12);
+      prev = c;
+    }
+    expect(at(sootHole, 0, 1.01).core).toBe(0);
   });
-  it('the fan and its streaks: along one radius the alpha runs from the fan\'s 0.25 floor (times the streaks) up to 4-5.4x that', () => {
+  it('the fan and its streaks: along one radius the alpha runs from its weakest side to 4.5-7.5x that', () => {
     const vals: number[] = [];
     for (let k = 0; k < 90; k++) {
       const th = (k / 90) * Math.PI * 2;
@@ -479,15 +489,15 @@ describe('soot: a lopsided fan (7.6.1, S74, S75), darker at the core, its direct
     }
     const lo = Math.min(...vals);
     const hi = Math.max(...vals);
-    expect(hi / lo).toBeGreaterThan(3.5);
-    expect(hi / lo).toBeLessThan(5.5);
+    expect(hi / lo).toBeGreaterThan(4.5);
+    expect(hi / lo).toBeLessThan(7.5);
   });
-  it('reaches the class soot_tiles: a tank round draws soot out to 0.62 and none at 0.65', () => {
+  it('a tank round\'s soot: 0.62 straight up the wall, and its fan down to about 1.1 below', () => {
     const h = holeOf(spec('coursed', 0.13, 0.21, { soot: 0.62 }), 1);
-    expect(at(h, 0.6, 0).soot).toBeGreaterThan(0);
     expect(at(h, 0, 0.6).soot).toBeGreaterThan(0);
-    expect(at(h, 0.65, 0).soot).toBe(0);
-    expect(at(h, 0, -0.65).soot).toBe(0);
+    expect(at(h, 0, 0.65).soot).toBe(0);
+    expect(at(h, 0, -0.9).soot).toBeGreaterThan(0);
+    expect(at(h, 0, -1.13).soot).toBe(0);
   });
 });
 
@@ -540,39 +550,39 @@ describe('spall: the plaster flakes (7.6.1, S78), an angular patch round the ope
 
 describe('radial cracks, the lip and the rebar mesh', () => {
   const heavy = spec('ragged', 0.2, 0.2, { spall: 0.33, soot: 0.5, crackCount: 6, crackReach: 2, rebar: true });
-  it('a crack is a wedge that tapers to a point out of the edge: its count and its reach come from the row', () => {
-    // Count the angular runs of crack coverage on a ring just outside the lip.
-    const ring = (h: Hole, out: number): number => {
-      let runs = 0;
-      let prev = 0;
-      for (let k = 0; k <= 3600; k++) {
-        const th = (k / 3600) * Math.PI * 2;
-        // The edge radius along th, found by scanning, then `out` beyond it.
-        let e = 0;
-        for (let r = 0.05; r < 1; r += 0.002) if (at(h, r * Math.cos(th), r * Math.sin(th)).cut === 0) {
-          e = r;
-          break;
-        }
-        const rr = e + out;
-        const c = at(h, rr * Math.cos(th), rr * Math.sin(th)).crack;
-        if (c === 1 && prev === 0) runs++;
-        prev = c;
+  it('a crack is a broken wedge out of the edge (S74, S77): its count comes from the row, and it is drawn in dashes', () => {
+    // The cracks' angles: every crack fragment on a fine grid, binned by angle; a crack is one run of bins.
+    const runsOf = (h: Hole): { runs: number; gaps: number } => {
+      const bins = new Array<number>(360).fill(0);
+      const radial = new Map<number, number[]>();
+      for (let x = -0.5; x <= 0.5; x += 0.002) for (let y = -0.5; y <= 0.5; y += 0.002) {
+        if (at(h, x, y).crack !== 1) continue;
+        const bin = Math.floor(((Math.atan2(y, x) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 180));
+        bins[bin] = 1;
+        const rs = radial.get(bin) ?? [];
+        rs.push(Math.hypot(x, y));
+        radial.set(bin, rs);
       }
-      return runs;
+      let runs = 0;
+      for (let i = 0; i < 360; i++) if (bins[i] === 1 && bins[(i + 359) % 360] === 0) runs++;
+      // A dash gap: along a crack's own bin, marked radii that skip more than 0.02 t.
+      let gaps = 0;
+      for (const rs of radial.values()) {
+        rs.sort((p, q) => p - q);
+        for (let i = 1; i < rs.length; i++) if (rs[i] - rs[i - 1] > 0.02) gaps++;
+      }
+      return { runs, gaps };
     };
-    let four = 0;
+    let gaps = 0;
     for (let seed = 1; seed < 9; seed++) {
-      const h = holeOf(spec('ragged', 0.07, 0.07, { crackCount: 4, crackReach: 1.5 }), seed * 53);
-      const runs = ring(h, 0.004);
-      expect(runs).toBeLessThanOrEqual(4);
-      expect(runs).toBeGreaterThanOrEqual(2);
-      if (runs === 4) four++;
+      const r = runsOf(holeOf(spec('ragged', 0.07, 0.07, { crackCount: 4, crackReach: 3 }), seed * 53));
+      expect(r.runs, `seed ${seed}`).toBeLessThanOrEqual(4);
+      expect(r.runs, `seed ${seed}`).toBeGreaterThanOrEqual(1);
+      gaps += r.gaps;
     }
-    expect(four, 'most seeds show all four cracks').toBeGreaterThanOrEqual(5);
-    // Six at reach 2.0 on the 155; none when the row says 0.
-    expect(ring(holeOf(spec('ragged', 0.07, 0.07, { crackCount: 0, crackReach: 1.5 }), 3), 0.004)).toBe(0);
-    // (Bars off: the scan from the centre would stop at the first kept bar, not the edge.)
-    expect(ring(holeOf({ ...heavy, rebar: false }, 3), 0.004)).toBeGreaterThanOrEqual(4);
+    expect(gaps, 'the cracks are broken into dashes').toBeGreaterThan(8);
+    // None when the row says 0.
+    expect(runsOf(holeOf(spec('ragged', 0.07, 0.07, { crackCount: 0, crackReach: 3 }), 3)).runs).toBe(0);
   });
   it('a crack is no longer than reach x the larger half-extent (0.4 t for the 155: 2.0 x 0.2), and nothing is marked past it', () => {
     for (let seed = 0; seed < 6; seed++) {
@@ -594,39 +604,77 @@ describe('radial cracks, the lip and the rebar mesh', () => {
       expect(p(edge - 0.01).lip, `theta ${th}`).toBe(0);
     }
   });
-  it('the rebar mesh (S76): bars every 0.07 t on both axes, about 60% kept, across the opening and the spall, a kept bar never cut', () => {
+  it('the bars (S76): stubs from the opening\'s edge, broken 0.15-0.75 extents in and bent; about 45% kept; a kept stub never cut', () => {
     const roofHeavy = { ...heavy, spall: 0.33 };
-    const h = roofOf(roofHeavy, 6);
-    const bare = roofOf({ ...roofHeavy, rebar: false }, 6);
-    let barsInOpening = 0;
-    for (let x = -0.4; x <= 0.4; x += 0.003) for (let y = -0.4; y <= 0.4; y += 0.003) {
-      const l = atRoof(h, x, y);
-      if (l.rebar === 1) {
-        // On a bar line, inside the opening or the spall.
-        const onLine = (c: number): boolean => Math.abs(c - Math.round(c / 0.07) * 0.07) < 0.012;
-        expect(onLine(x) || onLine(y), `${x},${y}`).toBe(true);
-        expect(l.cut).toBe(0);
-        if (atRoof(bare, x, y).cut === 1) barsInOpening++;
-      } else if (atRoof(bare, x, y).cut === 1) {
-        // Off the bars, the opening is the bare opening.
-        expect(l.cut).toBe(1);
+    let stubs = 0;
+    let bent = 0;
+    for (let seed = 0; seed < 4; seed++) {
+      const h = roofOf(roofHeavy, seed * 17 + 6);
+      const bare = roofOf({ ...roofHeavy, rebar: false }, seed * 17 + 6);
+      for (let x = -0.45; x <= 0.45; x += 0.003) for (let y = -0.45; y <= 0.45; y += 0.003) {
+        const l = atRoof(h, x, y);
+        const inOpening = atRoof(bare, x, y).cut === 1;
+        if (l.rebar === 1) {
+          expect(l.cut).toBe(0);
+          // (The centre point itself has no direction: its depth reads 0 there, a single fragment.)
+          if (!inOpening || Math.hypot(x, y) < 0.005) continue;
+          stubs++;
+          // A stub: no deeper into the opening, along its ray, than 0.75 of the 0.2 extent (and the scan's step).
+          const th = Math.atan2(y, x);
+          let depth = 0;
+          while (atRoof(bare, (Math.hypot(x, y) + depth) * Math.cos(th), (Math.hypot(x, y) + depth) * Math.sin(th)).cut === 1) depth += 0.002;
+          expect(depth, `${x},${y}`).toBeLessThanOrEqual(0.75 * 0.2 + 0.01);
+          // Bent: off its straight line by more than half a bar.
+          const off = (c: number): number => Math.abs(c - Math.round(c / 0.07) * 0.07);
+          if (Math.min(off(x), off(y)) > 0.015) bent++;
+        } else if (inOpening) {
+          expect(l.cut).toBe(1);
+        }
       }
     }
-    expect(barsInOpening, 'bars are left across the opening').toBeGreaterThan(20);
-    // About 60% of the bar lines survive, over many lines and seeds.
+    expect(stubs, 'stubs are left in the opening').toBeGreaterThan(30);
+    expect(bent, 'some stubs bend away from their line').toBeGreaterThan(3);
+    // About 45% of the bar lines survive, over many lines and seeds (straight across the spall).
     let kept = 0;
     let lines = 0;
     for (let seed = 0; seed < 10; seed++) {
-      const m = roofOf(spec('ragged', 0.9, 0.9, { rebar: true }), seed * 11 + 1);
-      for (let i = -10; i <= 10; i++) {
+      const m = roofOf(spec('ragged', 0.05, 0.05, { rebar: true, spall: 0.9 }), seed * 11 + 1);
+      for (let i = -9; i <= 9; i++) {
+        if (Math.abs(i) < 2) continue;
         lines++;
-        if (atRoof(m, i * 0.07, 0.013).rebar === 1 || atRoof(m, i * 0.07, -0.013).rebar === 1) kept++;
+        if (atRoof(m, i * 0.07, 0.016).rebar === 1 || atRoof(m, i * 0.07, -0.016).rebar === 1 || atRoof(m, i * 0.07, 0.03).rebar === 1) kept++;
       }
     }
-    expect(kept / lines).toBeGreaterThan(0.4);
-    expect(kept / lines).toBeLessThan(0.8);
+    expect(kept / lines).toBeGreaterThan(0.25);
+    expect(kept / lines).toBeLessThan(0.65);
     // None where the row says no rebar.
+    const bare = roofOf({ ...roofHeavy, rebar: false }, 6);
     for (let x = -0.4; x <= 0.4; x += 0.01) for (let y = -0.4; y <= 0.4; y += 0.01) expect(atRoof(bare, x, y).rebar).toBe(0);
+  });
+  it('a tank breach keeps rubble on its sill (S77): 0.06 t of chunks above its lowest course\'s foot, kept, about half', () => {
+    let rubble = 0;
+    let cells = 0;
+    for (let seed = 0; seed < 8; seed++) {
+      const h = holeOf(spec('coursed', 0.13, 0.21), seed * 5 + 1);
+      for (let x = -0.3; x <= 0.3; x += 0.004) for (let y = -0.3; y <= 0.3; y += 0.004) {
+        const l = at(h, x, y);
+        if (l.rubble === 1) {
+          rubble++;
+          expect(l.cut).toBe(0);
+          // On the sill: the lowest course's foot is -0.24 for a 0.21 half-height in 0.08 courses.
+          expect(y).toBeGreaterThanOrEqual(-0.24 - 1e-9);
+          expect(y).toBeLessThan(-0.24 + 0.06);
+        }
+        if (y >= -0.24 && y < -0.18 && (l.cut === 1 || l.rubble === 1)) cells++;
+      }
+    }
+    expect(rubble / cells).toBeGreaterThan(0.35);
+    expect(rubble / cells).toBeLessThan(0.75);
+    // Only a coursed breach heaps rubble.
+    for (const shape of ['ragged', 'cut', 'bay'] as const) {
+      const h = holeOf(spec(shape, 0.13, 0.21), 3);
+      for (let x = -0.3; x <= 0.3; x += 0.01) for (let y = -0.3; y <= 0.3; y += 0.01) expect(at(h, x, y).rubble).toBe(0);
+    }
   });
 });
 
