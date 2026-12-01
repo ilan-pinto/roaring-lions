@@ -6,7 +6,7 @@
 // What every start must show:
 // - versus: 0 overlapping pairs in all 13 cells; each end faces the other end's anchor; the class rows run vehicles, then
 //   infantry, then the rear rank, along the front (so a force laid out in the wrong order is caught); entity ids are
-//   what the tables spawn; no body moved more than 17 tiles from its table offset (the measured 16.5, plus one);
+//   what the tables spawn; no body moved more than 19 tiles from its table offset (the measured 18.7, plus one);
 // - free play: 0 overlapping pairs on every map but four named exemptions (below), each with its demotion check; the
 //   player's force faces the opposition.
 import { describe, expect, it } from 'vitest';
@@ -16,19 +16,37 @@ import { startFaceOf, type StartFront } from '@lions/sim';
 import { entriesOf, freePlayStart, overlaps, versusCells, versusStart, type Start } from './backtest/spacing-census';
 import { versusAnchors } from '../../packages/app/src/net/versus-seats';
 import { sandboxAnchors } from '../../packages/app/src/sandbox-anchors';
-import { versusForceOf } from '../../packages/app/src/net/versus-force';
+import { VERSUS_SARIM, VERSUS_SARIM_TEL_MARUM, versusForceOf } from '../../packages/app/src/net/versus-force';
 import { SANDBOX_KDF } from '../../packages/app/src/sandbox-force';
 import { frontOf } from '../../packages/app/src/start-force-layout';
 import { sidesOfFactions, validateConfig, type Faction, type MatchConfig } from '@lions/net';
 import type { Sim } from '@lions/sim';
 import { buildMatchWorld } from '../../packages/app/src/net/match-world';
 import { TABLE_LAYOUT_EXEMPT, reservedTiles, roomReserved } from '../../packages/app/src/net/versus-reserved';
-import { layoutOf, play, seedOf, world as probeWorld } from './backtest/versus-probe';
-import { versusSpawns } from '../../packages/app/src/net/versus-force';
+import { play, seedOf } from './backtest/versus-probe';
 import type { MapId } from '@lions/data';
 
-/** The move ratchet for a versus end, tiles from the table's own offset (measured 16.5 on tel_marum kdf/sarim, plus one). */
-const MAX_VERSUS_MOVE_TILES = 17.5;
+/** The groups of table indices whose offsets link within 6 tiles (single link): the assemblies `startLayout` forms from a table's own positions. */
+function assembliesOf(offsets: readonly (readonly [number, number])[]): number[][] {
+  const seen = new Set<number>();
+  const groups: number[][] = [];
+  for (let i = 0; i < offsets.length; i++) {
+    if (seen.has(i)) continue;
+    const g = [i];
+    seen.add(i);
+    for (let q = 0; q < g.length; q++) {
+      for (let j = 0; j < offsets.length; j++) {
+        if (seen.has(j)) continue;
+        if (Math.hypot(offsets[g[q]][0] - offsets[j][0], offsets[g[q]][1] - offsets[j][1]) <= 6) { seen.add(j); g.push(j); }
+      }
+    }
+    groups.push(g);
+  }
+  return groups;
+}
+
+/** The move ratchet for a versus end, tiles from the table's own offset (measured 18.7 on tel_marum kdf/sarim with its own table, GH-1900, plus one; 16.5 before). */
+const MAX_VERSUS_MOVE_TILES = 19.5;
 
 const FACING_OF: Record<StartFront, [number, number]> = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] };
 
@@ -55,8 +73,6 @@ function endOf(start: Start, side: number, anchors: { friendly: readonly number[
   return d(anchors.friendly) <= d(anchors.hostile) ? 'friendly' : 'hostile';
 }
 
-/** The cell the lead exempted from the assembly (PR 1893): a room of two factions on a `TABLE_LAYOUT_EXEMPT` map. */
-const isTableCell = (map: string, arrangement: readonly [Faction, Faction]): boolean => arrangement[0] !== arrangement[1] && Object.hasOwn(TABLE_LAYOUT_EXEMPT, map);
 
 describe('versus cells: each end stands in the assembly layout (GH-1360 S4)', () => {
   const cells = versusCells();
@@ -65,26 +81,6 @@ describe('versus cells: each end stands in the assembly layout (GH-1360 S4)', ()
   });
   for (const c of cells) {
     const name = `${c.map} ${c.arrangement.join('/')}`;
-    if (isTableCell(c.map, c.arrangement)) {
-      it(`${name}: keeps the spawn table's own offsets (TABLE_LAYOUT_EXEMPT), exactly what a spawn with no layout stands, and not the assembly`, () => {
-        const room = versusStart(c.map, c.arrangement).sim;
-        const anchors = versusAnchors(parseMap(maps[c.map as keyof typeof maps]));
-        const spawn = (reserved: ReadonlySet<number> | null) => {
-          const w = probeWorld(c.map as MapId, 424242);
-          const { factions, ends } = layoutOf(c.arrangement);
-          versusSpawns(w.sim, w.typeOf, anchors, factions, ends, [undefined, undefined], reserved);
-          return w.sim;
-        };
-        const at = (sim: Sim): number[][] => Array.from({ length: sim.entityCount }, (_, i) => [sim.state.posX[i], sim.state.posY[i], sim.state.facing[i]]);
-        const table = at(spawn(null));
-        const assembly = at(spawn(reservedTiles(c.map, 48, 48, parseMap(maps[c.map as keyof typeof maps]).zones, true)));
-        const mine = at(room);
-        expect(mine.length).toBe(table.length);
-        expect(mine).toEqual(table);
-        expect(mine.filter((p, i) => p[0] !== assembly[i][0] || p[1] !== assembly[i][1]).length, 'the exemption changes nothing: the assembly stands the same bodies').toBeGreaterThan(10);
-      });
-      continue;
-    }
     it(`${name}: 0 overlapping pairs, each end faces the other, the rows run vehicles then infantry, ids are the tables'`, () => {
       const st = versusStart(c.map, c.arrangement);
       const sim = st.sim;
@@ -112,12 +108,22 @@ describe('versus cells: each end stands in the assembly layout (GH-1360 S4)', ()
         // Rows: along the front, the hulls (armour, light vehicle, recon) stand ahead of every infantry team that has a row behind them.
         const [fxv, fyv] = FACING_OF[front];
         const ahead = (e: { tx: number; ty: number }): number => e.tx * fxv + e.ty * fyv;
-        const hulls = mine.filter((e) => e.kind === 'vehicle' && e.cls !== 'aircraft');
-        const feet = mine.filter((e) => e.kind === 'foot' && (e.cls === 'infantry' || e.cls === 'none'));
-        if (hulls.length > 0 && feet.length > 0) {
-          const hullMean = hulls.reduce((s, e) => s + ahead(e), 0) / hulls.length;
-          const footMean = feet.reduce((s, e) => s + ahead(e), 0) / feet.length;
-          expect(hullMean, `${name}: side ${side} hulls (mean ${hullMean.toFixed(1)}) stand ahead of infantry (mean ${footMean.toFixed(1)}) along ${front}`).toBeGreaterThan(footMean);
+        // GH-1900: a force of several assemblies (the tel_marum Sarim table keeps three front clusters and a rear one) is judged per assembly: the table's offsets, linked
+        // within 6 tiles (the layout's own rule), name the bodies of each, and the rows are held inside each. Entity ids run friendly end first, each in table order.
+        const endIdx = end === 'friendly' ? 0 : 1;
+        const table = versusForceOf(fac[endIdx], undefined, anchors);
+        const base = endIdx === 0 ? 0 : tableTypes[0].length;
+        for (const members of assembliesOf(table.map(([, dx, dy]) => [dx, dy] as const))) {
+          const group = mine.filter((b) => members.some((k) => b.id === base + k));
+          const hulls = group.filter((b) => b.kind === 'vehicle' && b.cls !== 'aircraft');
+          const feet = group.filter((b) => b.kind === 'foot' && (b.cls === 'infantry' || b.cls === 'none'));
+          if (hulls.length > 0 && feet.length > 0) {
+            // The forwardmost hull is ahead of the forwardmost infantry team: an assembly seats vehicles first, but a row of six light vehicles overflows its width and the
+            // rest stand in the rank behind (GH-1900, the tel_marum Sarim rear cluster), so a MEAN would read the template's overflow as a wrong order. A reversed layout fails this.
+            const hullFront = Math.max(...hulls.map(ahead));
+            const footFront = Math.max(...feet.map(ahead));
+            expect(hullFront, `${name}: side ${side} the front hull (${hullFront.toFixed(1)}) stands ahead of the front infantry team (${footFront.toFixed(1)}) along ${front}`).toBeGreaterThan(footFront);
+          }
         }
         // The two ends face opposite ways.
       }
@@ -132,7 +138,7 @@ describe('versus cells: each end stands in the assembly layout (GH-1360 S4)', ()
       let worst = 0;
       for (let e = 0; e < 2; e++) {
         const a = e === 0 ? anchors.friendly : anchors.hostile;
-        for (const [, dx, dy] of versusForceOf(c.arrangement[e] as Faction)) {
+        for (const [, dx, dy] of versusForceOf(c.arrangement[e] as Faction, undefined, anchors)) {
           const id = k++;
           const tx = a[0] + (e === 0 ? dx : -dx);
           const ty = a[1] + (e === 0 ? dy : -dy);
@@ -216,7 +222,6 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
   });
   const ROOMS: readonly (readonly [string, readonly [Faction, Faction]])[] = versusCells().map((c) => [c.map, c.arrangement] as const);
   it.each(ROOMS)("%s %s: no ground body of the room's world starts on a reserved tile (its camps, and its modes' grounds or its income zones)", (id, factions) => {
-    if (isTableCell(id, factions)) return; // keeps the table's offsets (TABLE_LAYOUT_EXEMPT), which the validate_versus_* tests hold to the camps
     const w = buildMatchWorld(roomConfig(id, factions));
     const json = maps[id as keyof typeof maps];
     const reserved = reservedTiles(id, w.sim.width, w.sim.height, parseMap(json).zones, factions[0] !== factions[1]);
@@ -227,7 +232,7 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
   });
   it("an economy room's ground bodies start on none of the rules file's income zones, read straight from the file and the map (no reservedTiles in the oracle)", () => {
     let zonesChecked = 0;
-    for (const c of versusCells().filter((x) => x.arrangement[0] !== x.arrangement[1] && !isTableCell(x.map, x.arrangement))) {
+    for (const c of versusCells().filter((x) => x.arrangement[0] !== x.arrangement[1])) {
       const w = buildMatchWorld(roomConfig(c.map, c.arrangement));
       const zones = parseMap(maps[c.map as keyof typeof maps]).zones;
       const rules = versusRules[c.map];
@@ -246,47 +251,66 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The exemption's demotion check (the lead's ruling on PR 1893). tel_marum KDF v Sarim keeps the spawn table because the assembly made it 91.7% KDF in both spawn
-// orders (44/4 and 4/44 at 48 seeds; fair at the base). The exemption stays only while the assembly STILL reads unfair there: when Sarim's tel_marum table is
-// re-authored for the assembly (GH-1900) and this reads fair, the test below fails and the entry in `TABLE_LAYOUT_EXEMPT` is deleted.
+// GH-1900: the exemption is gone. tel_marum KDF v Sarim read 44/4 and 4/44 (KDF 91.7%) under the assembly with the generic Sarim table, so PR 1893 kept that room
+// on the spawn table (`TABLE_LAYOUT_EXEMPT`). Sarim now has a tel_marum table written for the assembly (`VERSUS_SARIM_TEL_MARUM`), and the cell reads inside the D12
+// band (60/40) in both spawn orders: 52.1% / 54.2% KDF at seeds 0-47 and 58.3% / 43.7% at 48-95 (both ends laid out in the assembly, the real room's world).
+// The pins below hold that: the table is the generic one's membership and order, only the positions move, and the cell stays inside the band.
 // ---------------------------------------------------------------------------------------------------------------------
-describe('the tel_marum KDF v Sarim exemption (PR 1893)', () => {
+describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
   const SEEDS = 24;
-  /** The D12 fairness band (60/40): the exemption stays while the assembly reads outside it. */
+  /** The D12 fairness band (60/40): KDF's share of the decided games must be strictly inside it, both spawn orders. */
   const BAND = 0.6;
-  /** KDF's share of the decided games over SEEDS seeds, with the ends laid out as `reserved` says: `reservedTiles` is the assembly, even on an exempt map; `null` the table. */
-  function kdfShare(map: MapId, arrangement: readonly [Faction, Faction], reserved: ReadonlySet<number> | null): number {
+  function kdfShare(map: MapId, arrangement: readonly [Faction, Faction]): number {
     let kdf = 0;
     let decided = 0;
     for (let n = 0; n < SEEDS; n++) {
-      const g = play(map, arrangement as never, seedOf(n), { reserved });
+      const g = play(map, arrangement as never, seedOf(n));
       if (g.winner === null) continue;
       decided++;
       if (arrangement[g.winner] === 'kdf') kdf++;
     }
     return kdf / decided;
   }
-  const assemblyOf = (map: MapId): ReadonlySet<number> => {
-    const parsed = parseMap(maps[map]);
-    return reservedTiles(map, parsed.width, parsed.height, parsed.zones, true);
-  };
-  it('the room keeps the table only for the exempt cell: tel_marum kdf/sarim either order, nothing else', () => {
-    const tel = parseMap(maps.tel_marum);
-    expect(roomReserved(tel, ['kdf', 'sarim'])).toBeNull();
-    expect(roomReserved(tel, ['sarim', 'kdf'])).toBeNull();
-    expect(roomReserved(tel, ['kdf', 'kdf'])).not.toBeNull();
-    const wadi = parseMap(maps.wadi_tarfan);
-    expect(roomReserved(wadi, ['kdf', 'sarim'])).not.toBeNull();
-    expect(Object.keys(TABLE_LAYOUT_EXEMPT)).toEqual(['tel_marum']);
+  it('no room keeps the spawn table any more: TABLE_LAYOUT_EXEMPT is empty, and every KDF v Sarim room is laid out', () => {
+    expect(Object.keys(TABLE_LAYOUT_EXEMPT)).toEqual([]);
+    for (const id of ['tel_marum', 'wadi_tarfan', 'wadi_tarfan_l'] as const) {
+      const parsed = parseMap(maps[id]);
+      expect(roomReserved(parsed, ['kdf', 'sarim']), id).not.toBeNull();
+      expect(roomReserved(parsed, ['sarim', 'kdf']), id).not.toBeNull();
+    }
   });
-  it(`under the assembly the cell still reads outside the 60/40 band in BOTH spawn orders (KDF at least ${BAND * 100}% of ${SEEDS} seeds): when it reads fair, delete the exemption and re-pin`, () => {
+  it('Sarim\'s tel_marum table is the generic table\'s membership and order, with its own positions, and only the tel_marum seats read it', () => {
+    const tel = versusAnchors(parseMap(maps.tel_marum));
+    const own = versusForceOf('sarim', undefined, tel);
+    expect(own).toBe(VERSUS_SARIM_TEL_MARUM);
+    expect(own.map(([id]) => id)).toEqual(VERSUS_SARIM.map(([id]) => id));
+    expect(own.some((p, i) => p[1] !== VERSUS_SARIM[i][1] || p[2] !== VERSUS_SARIM[i][2])).toBe(true);
+    // The other versus maps, the sandbox's heuristic anchors and a withhold keep the generic table.
+    for (const id of ['wadi_tarfan', 'wadi_tarfan_l', 'milh_flats'] as const) expect(versusForceOf('sarim', undefined, versusAnchors(parseMap(maps[id]))), id).toBe(VERSUS_SARIM);
+    expect(versusForceOf('sarim')).toBe(VERSUS_SARIM);
+    expect(versusForceOf('sarim', { atgm_cell: 14 }, tel).filter(([id]) => id === 'atgm_cell')).toHaveLength(0);
+    expect(versusForceOf('kdf', undefined, tel)).toBe(versusForceOf('kdf'));
+  });
+  it(`the cell reads inside the ${BAND * 100}/${100 - BAND * 100} band in BOTH spawn orders at ${SEEDS} seeds (KDF share above ${100 - BAND * 100}% and below ${BAND * 100}%): when it does not, the table needs re-reading`, () => {
     for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
-      expect(kdfShare('tel_marum', arrangement, assemblyOf('tel_marum')), `tel_marum ${arrangement.join('/')} under the assembly: now fair -- delete tel_marum from TABLE_LAYOUT_EXEMPT`).toBeGreaterThanOrEqual(BAND);
+      const share = kdfShare('tel_marum', arrangement);
+      expect(share, `tel_marum ${arrangement.join('/')}`).toBeLessThan(BAND);
+      expect(share, `tel_marum ${arrangement.join('/')}`).toBeGreaterThan(1 - BAND);
     }
   }, 600_000);
-  it(`the check CAN read fair: the same cell on the spawn table (what the room plays) is inside the band in both orders (KDF below ${BAND * 100}%)`, () => {
+  it('the check CAN read unfair: the generic Sarim table on the same cell is outside the band (KDF at least 60% in both orders)', () => {
+    // The generic table, forced through the probe's seam (a copy of the seat entry has no per-map table): this is the world PR 1893 had to keep on the table.
+    const generic = { ...versusAnchors(parseMap(maps.tel_marum)) };
     for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
-      expect(kdfShare('tel_marum', arrangement, null), `tel_marum ${arrangement.join('/')} on the table`).toBeLessThan(BAND);
+      let kdf = 0;
+      let decided = 0;
+      for (let n = 0; n < SEEDS; n++) {
+        const g = play('tel_marum', arrangement as never, seedOf(n), { anchors: generic });
+        if (g.winner === null) continue;
+        decided++;
+        if (arrangement[g.winner] === 'kdf') kdf++;
+      }
+      expect(kdf / decided, `tel_marum ${arrangement.join('/')} on the generic table`).toBeGreaterThanOrEqual(BAND);
     }
   }, 600_000);
 });

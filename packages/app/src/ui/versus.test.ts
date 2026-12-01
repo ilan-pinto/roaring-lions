@@ -1643,11 +1643,12 @@ describe('members, guests and bots (GH-1075 A3, Task 3.7)', () => {
 describe('the computer seat in the lobby', () => {
   const cpuButton = (stage: ParentNode): HTMLButtonElement | null => stage.querySelector<HTMLButtonElement>('.rl-versus__cpu-start');
 
-  it('is offered when the build can arm one, labelled plainly as a basic opponent, with a note that says only what the script does', () => {
+  it('is offered when the build can arm one, labelled as a commander, with a note that says only what the commander does', () => {
     const stage = mountPick(deps({ playComputer: vi.fn().mockResolvedValue('OFFLINE') }));
     const b = cpuButton(stage);
     expect(b?.textContent).toBe(en['versus.cpu.start']);
-    expect(b?.textContent).toMatch(/basic/i);
+    expect(b?.textContent).toMatch(/commander/i);
+    expect(b?.textContent).not.toMatch(/basic/i);
     expect(describedBy(b!)).toBe(en['versus.cpu.note']);
     expect(missingKeys()).toEqual([]);
   });

@@ -1,7 +1,7 @@
 {
   "$comment": "The scenario groups of ci.yml's `visual-scenes` matrix, one group per shard, in shard order. Every scenario in tools/src/golden-diff/capture-protocol.ts's SCENARIOS is in exactly one group, and every group holds at least one gated scenario, so no shard can compare nothing by construction (both pinned by tools/src/ci/visual-aggregate.test.ts). The bless workflow does not read this file: it captures every scenario. To change N, change the groups AND the matrix list together; the pin holds them equal.",
   "groups": [
-    ["quiet", "vehicle", "fogged", "relief", "rubble", "dusk"],
+    ["quiet", "vehicle", "fogged", "relief", "rubble", "dusk", "soft-smoke"],
     ["open-ground", "kitted", "graded", "aftermath", "ragdoll", "combat"]
   ]
 }

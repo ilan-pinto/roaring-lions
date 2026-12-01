@@ -48,12 +48,21 @@ const hash32 = (x: number, y: number): number => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7 };
+const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7, ejecta: 8 };
+/** GH-1892: the crater's four-harmonic outline, literals (lobes 2 3 5 7, amplitudes 0.06 0.045 0.02 0.01, phase keys 1 7.31 13.17 29.73). */
+const craterRw = (s: number, t: number, seed: number): number => {
+  const r = Math.hypot(s, t);
+  const th = r > 0 ? Math.atan2(t, s) : 0;
+  const f = (x: number): number => x - Math.floor(x);
+  return r * (1 + 0.06 * Math.sin(2 * th + 2 * Math.PI * f(seed)) + 0.045 * Math.sin(3 * th + 2 * Math.PI * f(7.31 * seed))
+    + 0.02 * Math.sin(5 * th + 2 * Math.PI * f(13.17 * seed)) + 0.01 * Math.sin(7 * th + 2 * Math.PI * f(29.73 * seed)));
+};
 
 function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, age: number, hl: number): { alpha: number; colour: number } {
   switch (kind) {
     case 'crater': {
-      const rw = wob(s, t, seed, 0.04, 3);
+      // GH-1892: the irregular outline (the bowl keeps its 0.4)
+      const rw = craterRw(s, t, seed);
       const bowl = 0.4 * (1 - ss(0.72, 0.8, rw));
       const lip = 0.25 * ss(0.76, 0.84, rw) * (1 - ss(0.92, 1.0, rw));
       return lip > bowl ? { alpha: lip, colour: 1 } : { alpha: bowl, colour: 0 };
@@ -108,6 +117,22 @@ function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, a
       const fade = c01(1 - Math.max(age, 0) / 180);
       return { alpha: 0.4 * (1 - ss(0.55, 1, Math.hypot(s, t))) * fade, colour: 6 };
     }
+    case 'ejecta': {
+      // GH-1892, literals: the blanket; `hl` carries the fan on this kind.
+      const r = Math.hypot(s, t);
+      const rw = craterRw(s, t, seed);
+      const th = r > 0 ? Math.atan2(t, s) : 0;
+      const c = r > 0 ? s / Math.max(r, 1e-6) : 1;
+      const f = c01(hl);
+      const reach = 1 - f * 0.5 * (1 - ss(-0.5, 0.8, c));
+      const inner = ss(0.42, 0.56, rw);
+      const outer = 1 - ss(0.55 * reach, reach, rw);
+      const side = 1 - f * 0.8 * (1 - ss(-0.3, 0.7, c));
+      const ra = 0.5 + 0.5 * Math.sin(11 * th + 2 * Math.PI * seed);
+      const rb = 0.5 + 0.5 * Math.sin(17 * th - 3 * 2 * Math.PI * seed);
+      const rays = 0.35 + 0.65 * ss(0.08, 0.5, ra * rb);
+      return { alpha: 0.5 * inner * outer * side * rays, colour: 6 };
+    }
   }
 }
 
@@ -120,7 +145,7 @@ function lcg(seed: number): () => number {
   };
 }
 
-const KINDS: readonly DecalKind[] = ['crater', 'scorch', 'oil', 'rubble', 'tread', 'tyre', 'churn', 'scuff'];
+const KINDS: readonly DecalKind[] = ['crater', 'scorch', 'oil', 'rubble', 'tread', 'tyre', 'churn', 'scuff', 'ejecta'];
 
 describe('G1: the maths on numbers', () => {
   it('decalAlphaOps(NUMBER_OPS) equals the frozen pre-port decalAlpha on 500 seeded (kind, seed, age, offset) points', () => {
@@ -133,7 +158,7 @@ describe('G1: the maths on numbers', () => {
       const t = rnd() * 2.4 - 1.2;
       const seed = rnd();
       const age = rnd() * 260 - 20;
-      const hl = kind === 'rubble' ? 0.4 + rnd() * 1.6 : kind === 'tread' || kind === 'tyre' ? 0.29 : 0.3 + rnd();
+      const hl = kind === 'rubble' ? 0.4 + rnd() * 1.6 : kind === 'tread' || kind === 'tyre' ? 0.29 : kind === 'ejecta' ? rnd() : 0.3 + rnd();
       const want = frozenDecalAlpha(kind, s, t, seed, age, hl);
       const got = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX[kind], s, t, seed, age, hl);
       // The hash is read as its top 24 bits (the legacy material's rlHash), the frozen oracle as all 32: at most 2^-24 apart, so a

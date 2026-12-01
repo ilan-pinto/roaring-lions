@@ -182,6 +182,7 @@ import { maps } from '@lions/data/content';
 import { FACTION_MATCHUP_MAPS, VERSUS_FAIR_MAPS, matchCapTicks, seatRules, sidesOfFactions, validateConfig, type Faction, type MatchConfig, type SpawnEnd } from '@lions/net';
 import { standMapStructures } from '../../../packages/app/src/map-sim';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
+import type { SandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
 import { versusForceOf, versusSpawns } from '../../../packages/app/src/net/versus-force';
 import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { outcomeOf, productionOf, unitCost, type MatchResult, type OutcomeProduction } from '../../../packages/app/src/net/outcome';
@@ -265,6 +266,9 @@ export interface PlayOptions {
   /** SEAM for the exemption's demotion check (`TABLE_LAYOUT_EXEMPT`): the ground the ends are laid out against, overriding `roomReserved`. A set lays the cell out in the
    *  assembly even where the room keeps the table; `null` keeps the table. Absent: the room's own. */
   reserved?: ReadonlySet<number> | null;
+  /** CONTROL SEAM (GH-1900): the seats a game spawns on, overriding `versusAnchors(map)`. A COPY of a map's seat entry has none of that entry's per-map force tables
+   *  (`SARIM_BY_SEATS` is keyed by the entry object), so it plays the generic ones: the world a re-authored table is measured against. */
+  anchors?: SandboxAnchors;
   /** CONTROL ONLY: cut the force at this END (0 friendly, 1 hostile; in a
    *  mirror the same number as its side) to one infantry squad (its first
    *  infantry-role unit, `loneSurvivorOf`) before the first tick. In an economy game that end's camp is destroyed at tick 0 as well,
@@ -437,7 +441,7 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
   const roomCap = matchCapTicks(mapId);
   const { sim, typeOf, map } = world(mapId, seed, humanHeldOf(opts.rules ?? 'room', mapId, arrangement, seed));
   const { sideOfEnd, factions, ends } = layoutOf(arrangement);
-  const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends, [undefined, undefined], opts.reserved !== undefined ? opts.reserved : roomReserved(map, factions));
+  const force = versusSpawns(sim, typeOf, opts.anchors ?? versusAnchors(map), factions, ends, [undefined, undefined], opts.reserved !== undefined ? opts.reserved : roomReserved(map, factions));
   if (opts.cutSide !== undefined) {
     const placed = force.bySide[sideOfEnd[opts.cutSide]];
     const keep = loneSurvivorOf(placed, (id) => roleOfType(sim, id));

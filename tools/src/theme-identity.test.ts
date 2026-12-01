@@ -43,6 +43,11 @@
  * `init()` does it (`createFogPass()`, then
  * `applyHaze()`), and one `frame()` runs first so the terrain rebuild has run.
  *
+ * GH-1892 (craters) moved `scene` only, through `decalProgram`: the decal fragment shader
+ * gains the four-harmonic crater outline and the `ejecta` kind. `program` and `light` did not move.
+ *      arid, green and highland: d0dcdf713317. Was df00c776d85c.
+ *      wetland:                  579df10b2c7d. Was 16731a96467e.
+ *
  * Regenerate (only for a DELIBERATE change to a shipped theme's program or
  * light, and say so in the commit): `UPDATE_THEME_IDENTITY=1 pnpm vitest run
  * tools/src/theme-identity.test.ts`.

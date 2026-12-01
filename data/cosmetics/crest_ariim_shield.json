@@ -1,0 +1,9 @@
+{
+  "id": "crest_ariim_shield",
+  "kind": "crest",
+  "label": "shelf.item.crest_ariim_shield.name",
+  "blurb": "shelf.item.crest_ariim_shield.blurb",
+  "art": [
+    "ariim-shield"
+  ]
+}

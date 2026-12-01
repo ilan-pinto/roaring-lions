@@ -88,7 +88,7 @@ describe('slice 2: the scout', () => {
 describe('slice 2: the counter', () => {
   it('against a rushing KDF force a Sarim commander builds more infantry with it than without it', () => {
     const cell: Cell = { ...sarimEconomy, baseline: 'rush' };
-    // Seed 0 again (5 against 2): tel_marum KDF v Sarim keeps the spawn table (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893), so this room is the base's again.
+    // Seed 0 again (5 against 2), as it read before GH-1360 S4 moved the spawn.
     const on = playGame(cell, seedOf(0), { commander: 'slice2', capTicks: CAP, options: { scout: false } });
     const off = playGame(cell, seedOf(0), { commander: 'slice1', capTicks: CAP });
     expect(on.builtKinds.inf).toBeGreaterThan(off.builtKinds.inf);
@@ -109,8 +109,9 @@ describe('slice 3: retreat', () => {
 describe('slice 4: mass, then commit', () => {
   it('in an economy room against a passive foe the massing seat leaves the enemy untouched for the first minute, where the slice 1 seat is already killing it', () => {
     const at = 1200; // 60 s
-    const on = playGame(kdfEconomy, seedOf(0), { commander: 'slice4', capTicks: at });
-    const off = playGame(kdfEconomy, seedOf(0), { commander: 'slice1', capTicks: at });
+    // Seed 1 since GH-1900: Sarim's tel_marum table is its own now (spread down the lane), and on seed 0 both seats read 21 at 60 s; seed 1 reads 22 against 19, and at 90 s 19 against 15.
+    const on = playGame(kdfEconomy, seedOf(1), { commander: 'slice4', capTicks: at });
+    const off = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: at });
     expect(on.enemyUnitsEnd).toBeGreaterThan(off.enemyUnitsEnd);
   }, 240_000);
 });

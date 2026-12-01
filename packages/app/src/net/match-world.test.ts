@@ -86,20 +86,21 @@ describe('buildMatchWorld', () => {
     for (const map of ['tel_marum', 'wadi_tarfan']) {
       const cfg = config(map, ['sarim', 'kdf']);
       const w = buildMatchWorld(cfg);
+      const reach = map === 'tel_marum' ? 15 : 11;
       const near = (side: 0 | 1, [ax, ay]: readonly [number, number]) => w.bySide[side].every((i) =>
-        Math.max(Math.abs(w.sim.state.posX[i] / 65536 - ax), Math.abs(w.sim.state.posY[i] / 65536 - ay)) <= 11);
-      // Within the force's own spread of its anchor (offsets reach 9 tiles along the line, plus placeOnOpen's search).
+        Math.max(Math.abs(w.sim.state.posX[i] / 65536 - ax), Math.abs(w.sim.state.posY[i] / 65536 - ay)) <= reach);
+      // Within the force's own spread of its anchor (offsets reach 9 tiles along the line, plus placeOnOpen's search; the tel_marum Sarim table of GH-1900 reaches 13).
       expect(w.endOfSide).toEqual(['hostile', 'friendly']);
       expect(near(1, w.anchors.friendly), `${map}: Sarim side 1 on the friendly anchor`).toBe(true);
       expect(near(0, w.anchors.hostile), `${map}: KDF side 0 on the hostile anchor`).toBe(true);
-      // The force CENTRE, tighter than the spread: within 3 tiles of its end's anchor.
+      // The force CENTRE, tighter than the spread: within 3 tiles of its end's anchor (4 on tel_marum, whose Sarim table of GH-1900 keeps its rear cluster deep: measured 3.6).
       const centre = (side: 0 | 1) => {
         const ids = w.bySide[side];
         return [ids.reduce((a, i) => a + w.sim.state.posX[i], 0) / ids.length / 65536, ids.reduce((a, i) => a + w.sim.state.posY[i], 0) / ids.length / 65536];
       };
       const [fx, fy] = w.anchors.friendly;
       const [c1x, c1y] = centre(1);
-      expect(Math.max(Math.abs(c1x - fx), Math.abs(c1y - fy)), `${map}: Sarim centre`).toBeLessThanOrEqual(3);
+      expect(Math.max(Math.abs(c1x - fx), Math.abs(c1y - fy)), `${map}: Sarim centre`).toBeLessThanOrEqual(map === 'tel_marum' ? 4 : 3);
       // The host's camera (main.ts): its viewer side's end.
       expect(campOf(w.anchors, w.endOfSide[viewerSideOf(cfg, 0)])).toEqual(w.anchors.friendly);
       expect(campOf(w.anchors, w.endOfSide[viewerSideOf(cfg, 1)])).toEqual(w.anchors.hostile);
@@ -452,7 +453,8 @@ describe('the economy runtime (N3 Task 3)', () => {
     // Was -848995620 (tel_marum) before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
     // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was tel_marum 1589467868, wadi_tarfan -1432633581.
     // Re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were tel_marum -83029956, wadi_tarfan -1439991388. tel_marum KDF v Sarim is then EXEMPT from the assembly (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893: the assembly made the cell 91.7% KDF), so its pin is the base's again, 1589467868, byte for byte: the evidence that the exempt room spawns exactly what it did before S4.
-    const VERSUS_ECONOMY_PINS =[['tel_marum', 1589467868], ['wadi_tarfan', -849905244]] as const;
+    // Re-pinned for GH-1900: the exemption is gone and Sarim has its own tel_marum table (`VERSUS_SARIM_TEL_MARUM`), so tel_marum's spawn is the assembly layout of that table; wadi_tarfan did not move. Was tel_marum 1589467868.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', -156441548], ['wadi_tarfan', -849905244]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);

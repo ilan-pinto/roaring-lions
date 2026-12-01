@@ -1,6 +1,10 @@
 /**
  * GH-943 WebGPU P3 (T7): the NODE twin of the decal pools' material (`decal-pool.ts`, `createDecalMaterial`): every crater,
- * scorch, oil, rubble, tread, tyre and churn mark, and the crater rim, as one `NodeMaterial` both pools draw with.
+ * scorch, oil, rubble, tread, tyre, churn, scuff and ejecta mark, and the crater rim, as one `NodeMaterial` both pools draw with.
+ *
+ * GH-1892: the crater's four-harmonic outline (`craterRadiusOps`) and the `ejecta` blanket (`ejectaAlphaOps`, its fan in
+ * `aDecal.w`) reach this twin through the shared `decalAlphaOps` / `craterGradOps` it already builds, with no wiring of its own;
+ * `decal-pool.node.test.ts` pins both in the compiled program.
  *
  * What it mirrors, in the order of the legacy material's fragment:
  *   1. the vertex stage: `aOffset` (smooth), `aDecal` and `aGround` (FLAT, so the kind and seed are the exact values the pool
