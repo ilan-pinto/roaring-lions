@@ -100,6 +100,9 @@ export interface FlipbookLayerSpec {
   /** 0..1: a multiplier on every instance's drawn alpha (GH-1197: the dust skirt's 0.35 and the column's 0.45
    *  ceilings). Absent is 1, the shipped look. */
   alpha?: number;
+  /** GH-1918 (`flipbookStreakOps`): > 0 seconds of travel each instance is streaked along its velocity on screen; < 0 that share of
+   *  the way back to its launch point, a trail; absent is 0, a round billboard. Set by code (`ejecta-jets.ts`), not in data/vfx. */
+  stretch_s?: number;
 }
 
 /** One emitter, as authored in data/vfx/*.json. */
