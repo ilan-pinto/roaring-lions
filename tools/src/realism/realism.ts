@@ -315,7 +315,9 @@ export interface Bound {
   id: string;
   ruling: Ruling;
   text: string;
-  source: { file: string; quote: string };
+  /** The cap's words in a repository file, checked verbatim. Absent when the cap is stated only in its record, whose
+   *  excerpt must then carry the cap's numbers (checked by `--check-records`). */
+  source?: { file: string; quote: string };
 }
 
 export interface Register {
@@ -374,7 +376,8 @@ export function registerProblems(reg: unknown): string[] {
     else ids.add(b.id);
     ruling(where, b?.ruling);
     if (!nonEmpty(b?.text)) p.push(`${where}: text must state the cap`);
-    if (!b?.source || !nonEmpty(b.source.file) || !nonEmpty(b.source.quote)) p.push(`${where}: source must name the file and a quote from it`);
+    if (b && 'source' in b && (!b.source || !nonEmpty(b.source.file) || !nonEmpty(b.source.quote))) p.push(`${where}: source, when present, must name the file and a quote from it`);
+    if (b && !('source' in b) && !(b.ruling?.records ?? []).some((rec) => /\d/.test(rec?.excerpt ?? ''))) p.push(`${where}: with no source file, a record's excerpt must state the cap's numbers`);
   }
   return p;
 }
@@ -415,6 +418,7 @@ export function quoteProblems(reg: Register, readFile: (path: string) => string 
     else if (!text.includes(ruling.quote.text)) p.push(`${id}: ${ruling.quote.file} does not contain the lead's quote "${ruling.quote.text}"`);
   }
   for (const b of reg.bounds) {
+    if (!b.source) continue;
     const text = readFile(b.source.file);
     if (text === null) p.push(`${b.id}: source cites ${b.source.file}, which does not exist`);
     else if (!text.includes(b.source.quote)) p.push(`${b.id}: ${b.source.file} does not contain "${b.source.quote}"`);
