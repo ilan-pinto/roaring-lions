@@ -8086,7 +8086,7 @@ export class ThreeRenderer implements Renderer {
     // loop below exactly as before.
     const full = this.classColumnRecipe(id, this.flipbookRecipeOf(em), munitionCls);
     // GH-1918: a landing that throws ejecta jets reshapes the recipe's body around them (`jetsBody`).
-    const recipe = full && jetsShape ? jetsBody(full) : full;
+    const recipe = full && jetsShape ? jetsBody(full, undefined, munitionCls !== null ? munitionRow(munitionCls).jets?.body : undefined) : full;
     if (recipe && !this.quiet) {
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, bx, by);
       // `liftWu` (GH-709, an airburst) raises the whole recipe; 0 for every

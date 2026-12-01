@@ -54,7 +54,9 @@ export interface MunitionClassRow {
   ring?: MunitionRingRow;
   lobes?: { count: number; throw_tiles: number; scale_of_fireball: number };
   debris: { clods: number; chunks: number; throw_tiles: number; apex_tiles: number };
-  dust?: { column_tiles: number; billows?: number; life_ms: [number, number]; alpha?: number };
+  /** `spread` (GH-1962): an emitter class's smoke billows leave sideways at up to this fraction of the top rise speed, so a fresh burst is
+   *  a broad cauliflower rather than a pillar (0 keeps the emitter's own sideways speed). */
+  dust?: { column_tiles: number; billows?: number; life_ms: [number, number]; alpha?: number; spread?: number };
   skirt?: { billows: number; radius_tiles: [number, number]; life_ms: [number, number]; alpha: number };
   flipbook_cap?: number;
   /** GH-1918: the first second's radial ejecta jets (`ejecta-jets.ts`); a class without one throws none. */
@@ -306,8 +308,18 @@ export const EMITTER_COLUMN_SLOW_FRACTION = 0.25;
 export function withClassColumn(recipe: readonly FlipbookLayerSpec[], row: MunitionClassRow): readonly FlipbookLayerSpec[] {
   if (row.blast_from !== 'emitter' || row.dust === undefined) return recipe;
   const top = smokeUpFor(row.dust.column_tiles, COLUMN_READ_S);
+  const spread = row.dust.spread;
   return recipe.map((l) =>
-    l.type === 'smoke' ? { ...l, velocity: { ...l.velocity, up: [EMITTER_COLUMN_SLOW_FRACTION * top, top] as [number, number] } } : l
+    l.type === 'smoke'
+      ? {
+          ...l,
+          velocity: {
+            ...l.velocity,
+            up: [EMITTER_COLUMN_SLOW_FRACTION * top, top] as [number, number],
+            ...(spread !== undefined && spread > 0 ? { radial: [EMITTER_COLUMN_SLOW_FRACTION * spread * top, spread * top] as [number, number] } : {}),
+          },
+        }
+      : l
   );
 }
 
@@ -384,7 +396,7 @@ export function classBlastRecipe(row: MunitionClassRow, splash: number): Flipboo
     });
   }
   // GH-1918: a class that throws ejecta jets throws its clods AS the jets, and its body relaxes after them (`jetsBody`).
-  return row.jets ? jetsBody(layers) : layers;
+  return row.jets ? jetsBody(layers, undefined, row.jets.body) : layers;
 }
 
 /** Instances a recipe spawns at full detail. */

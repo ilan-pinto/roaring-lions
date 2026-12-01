@@ -39,6 +39,7 @@ import {
   type MunitionsTable,
 } from './munitions';
 import { FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
+import { jetsBody } from './ejecta-jets';
 
 const UNITS_DIR = new URL('../../../../data/units/', import.meta.url);
 
@@ -353,16 +354,16 @@ describe('the emitter classes stand their dust column at the table figure (GH-19
     }
   });
 
-  it.each(FIGURES)('%s changes nothing but the smoke layer\'s rise: count, scale, alpha, tint, life, spread and delay are the emitter\'s own (the GH-1197 caps)', (cls, _t, emitters) => {
+  it.each(FIGURES)('%s changes nothing but the smoke layer\'s rise: count, scale, alpha, tint, life and delay are the emitter\'s own (the GH-1197 caps)', (cls, _t, emitters) => {
     const row = munitionRow(cls);
     for (const id of emitters) {
       const base = emitterRecipe(id);
       const drawn = withClassColumn(base, row);
       expect(drawn.length).toBe(base.length);
       drawn.forEach((l, i) => {
-        const sansUp = (v: typeof l.velocity) => ({ ...v, up: 0 });
+        const sansUp = (v: typeof l.velocity) => ({ ...v, up: 0, radial: [0, 0] as [number, number] });
         expect({ ...l, velocity: sansUp(l.velocity) }).toEqual({ ...base[i], velocity: sansUp(base[i].velocity) });
-        if (l.type !== 'smoke') expect(l.velocity.up).toEqual(base[i].velocity.up);
+        if (l.type !== 'smoke') expect(l.velocity).toEqual(base[i].velocity);
       });
     }
   });
@@ -380,6 +381,42 @@ describe('the emitter classes stand their dust column at the table figure (GH-19
     for (const id of emitters) {
       for (const l of smokeOf(withClassColumn(emitterRecipe(id), munitionRow(cls)))) expect(l.velocity.up[0]).toBeCloseTo(0.25 * l.velocity.up[1], 9);
     }
+  });
+
+  it.each(FIGURES)('%s: the smoke billows leave sideways at up to half the top rise speed, a broad cauliflower (the Mk 82 and AT-4 photos, via RL Old Mac)', (cls, _t, emitters) => {
+    expect(munitionRow(cls).dust?.spread).toBe(0.5);
+    for (const id of emitters) {
+      for (const l of smokeOf(withClassColumn(emitterRecipe(id), munitionRow(cls)))) {
+        expect(l.velocity.radial[1]).toBeCloseTo(0.5 * l.velocity.up[1], 9);
+        expect(l.velocity.radial[0]).toBeCloseTo(0.25 * l.velocity.radial[1], 9);
+      }
+    }
+  });
+
+  it('a row with no spread keeps the emitter\'s own sideways speed', () => {
+    const base = emitterRecipe('shell_impact');
+    const row = { ...munitionRow('mortar'), dust: { column_tiles: 2.0, life_ms: [5000, 5000] as [number, number] } };
+    expect(smokeOf(withClassColumn(base, row))[0].velocity.radial).toEqual(smokeOf(base)[0].velocity.radial);
+  });
+
+  it('fresh bursts are grey-brown dust, not white HE smoke: tint 0.8 and no `white` on the four emitters (the photos, via RL Old Mac)', () => {
+    for (const id of ['shell_impact', 'missile_impact', 'barrage_impact', 'air_strike_impact']) {
+      for (const l of smokeOf(emitterRecipe(id))) {
+        expect(l.tint, id).toBe(0.8);
+        expect((l as { white?: number }).white, id).toBeUndefined();
+      }
+    }
+  });
+
+  it('only the air strike overrides the jets body (alpha 0.3, trail -0.3); the others keep the shared 0.6 and -0.6', () => {
+    expect(munitionRow('air_strike').jets?.body).toEqual({ alpha: 0.3, trail: -0.3 });
+    for (const cls of ['mortar', 'direct_he', 'heavy_artillery'] as const) expect(munitionRow(cls).jets?.body).toBeUndefined();
+    const shared = smokeOf(jetsBody(withClassColumn(emitterRecipe('air_strike_impact'), munitionRow('air_strike'))))[0];
+    const own = smokeOf(jetsBody(withClassColumn(emitterRecipe('air_strike_impact'), munitionRow('air_strike')), undefined, munitionRow('air_strike').jets?.body))[0];
+    expect(shared.stretch_s).toBe(-0.6);
+    expect(own.stretch_s).toBe(-0.3);
+    expect(own.alpha).toBeCloseTo(0.3, 9);
+    expect(shared.alpha).toBeCloseTo(0.6, 9);
   });
 
   it('the heights rise with the class, like the real ones: grenade < mortar < direct_he < air_strike', () => {
