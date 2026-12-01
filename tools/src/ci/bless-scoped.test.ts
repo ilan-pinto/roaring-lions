@@ -119,7 +119,7 @@ describe('applyScopedBless writes only the blessed set onto dev', () => {
   });
 });
 
-describe('the CLI as an entry point and its refusals (GH-1927 review follow-up)', () => {
+describe('the CLI as an entry point and its refusals (GH-1927 review follow-up)', { timeout: 60_000 }, () => {
   const REAL_DIR = path.dirname(new URL('../../ci/bless-scoped.mjs', import.meta.url).pathname);
   it('runs when invoked through a symlinked path (macOS /var -> /private/var): with no arguments it prints the usage and exits 1, it does not fall silent with 0', () => {
     const link = path.join(mkdtempSync(path.join(os.tmpdir(), 'bless-link-')), 'ci-link');

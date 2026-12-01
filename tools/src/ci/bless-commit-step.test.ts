@@ -152,7 +152,8 @@ function changedAgainstDev(w: World, ref: string): string[] {
 const blob = (w: World, ref: string, file: string): Buffer => Buffer.from(spawnSync('git', ['show', `${ref}:${file}`], { cwd: w.origin }).stdout);
 const manifestAt = (w: World, ref: string): Manifest => JSON.parse(blob(w, ref, `${ENV}/manifest.json`).toString('utf8')) as Manifest;
 
-describe('the commit step writes only what the bless blessed onto dev\'s tip (GH-1927)', () => {
+// Each case builds a git origin and runs the step with bash: ~0.3 s alone, past vitest's 5 s default when the whole directory runs on a loaded box (seen on the follow-up's first full run).
+describe('the commit step writes only what the bless blessed onto dev\'s tip (GH-1927)', { timeout: 60_000 }, () => {
   it('review branch: a bless of aftermath on a ref behind dev\'s rubble changes aftermath.png and the manifest, and nothing else', () => {
     const w = world({ blessed: ['aftermath'] });
     const r = runStep(w, { scenario: 'aftermath', direct: false });
