@@ -771,7 +771,7 @@ export function playEconomy(mapId: MapId, arrangement: Arrangement, seed: number
     // The control means nothing if a unit is left standing: then the end is not beaten anyway.
     if (livingOf(w.sim, side).length !== 0) throw new Error('versus probe: the wipe control left a unit standing');
   }
-  const menus = [doctrines[w.factions[0]].menu, doctrines[w.factions[1]].menu] as const;
+  const menus = [w.doctrineBySide[0].menu, w.doctrineBySide[1].menu] as const;
   const mixes = [forceMixOf(w.factions[0]), forceMixOf(w.factions[1])] as const;
   const builtBySide: [number, number] = [0, 0];
   const rescue: [number, number, number] = [0, 0, 0]; // KDF medic teams delivered, men admitted to the camp, men back in a squad
