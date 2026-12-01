@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { Sim, type UnitTypeJson } from './sim';
-import { encodeSim, restoreSim } from './snapshot';
+import { encodeSim, restoreSim, SnapshotRefused } from './snapshot';
 
 const GRACE = 1200;
 const GROUND: UnitTypeJson = {
@@ -115,5 +115,16 @@ describe('the hash and the snapshot', () => {
     run(b.sim, GRACE - 700);
     expect([a.sim.airOnlyLost(0), b.sim.airOnlyLost(0)]).toEqual([true, true]);
     expect(b.sim.hash()).toBe(a.sim.hash());
+  });
+
+  it('refuses a restore that would run a clock the target does not fold: a set clock into a world with the rule off', () => {
+    const a = world();
+    run(a.sim, 400);
+    const bytes = encodeSim(a.sim);
+    const off = world({ grace: 0 });
+    expect(() => restoreSim(off.sim, bytes)).toThrow(SnapshotRefused);
+    expect(() => restoreSim(off.sim, bytes)).toThrow(/aircraft-only clock set with the rule off/);
+    const on = world();
+    expect(() => restoreSim(on.sim, bytes)).not.toThrow();
   });
 });
