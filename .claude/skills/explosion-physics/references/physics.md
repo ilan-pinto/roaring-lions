@@ -980,7 +980,7 @@ are observations, not measurements, so they carry no precision beyond the words.
     3:1.
 - **A reinforced slab keeps SOME bars** [S76]: about 45% of them, one every 20 cm, each a stub from the edge, broken off and
   bent as it droops; straight across the spall.
-- **Soot is a lopsided fan** with streaks [S74, S75], not a centred ring: on a wall it runs down and reaches about 1.8x its
+- **Soot is a lopsided fan** with streaks [S74, S75], not a centred ring: on a wall it runs down and reaches about 2.5x its
   radius that way [S75]; on a roof its direction is the hit's.
 - **The spall is the light crater** (one ramp step lighter than the wall) [S74]; an RPG's is about 3x its entry.
 - **Cracks are short, broken and light** on masonry [S74, S77]: under one extent past the edge, in dashes, at half alpha.
