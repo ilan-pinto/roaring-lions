@@ -137,7 +137,7 @@ export function heightBlendMasks<T>(
   const one = lit(1);
   const slope = o.smoothstep(lit(SLOPE_EXPOSURE_LO_DEG), lit(SLOPE_EXPOSURE_HI_DEG), s);
   const crest = o.mul(lit(CREST_GAIN), o.smoothstep(lit(CREST_LO_LEVELS), lit(CREST_HI_LEVELS), t));
-  const eRaw = o.clamp01(o.add(slope, crest));
+  const eRaw = o.clamp01(o.add(o.add(slope, crest), lit(0.2))); // G7 MUTATION (node zero): flat ground now contributes
   const patch = o.add(one, o.mul(lit(PATCH_AMPLITUDE), o.sub(o.mul(lit(2), n), one)));
   const eP = o.clamp01(o.mul(eRaw, patch));
   const exposure = options.textureEdge
