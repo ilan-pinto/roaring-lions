@@ -12,6 +12,10 @@ in the E6 merge and this pair made in its place, by the script below with the bu
 missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's: E6 changes no shipped mission's play, only
 the snapshot's size (+265 bytes raw, the two rows).
 
+Remade at GH-1896 (sim epoch 4, the two air-only snapshot rows move the schema digest): the epoch-3 pair was refused as `older_version`, as
+the paragraph at the end foresees, so both were made again by the script below with the build string `E6 merge, PR 1652; remade at GH-1896
+(epoch 4)`. Both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's: the rule is off in every shipped mission.
+
 Made with this script, run with `npx tsx` from `tools/` of a worktree at the build named, as `<mission> 2400 <out.json> <build>`:
 
   import { writeFileSync } from 'node:fs';
