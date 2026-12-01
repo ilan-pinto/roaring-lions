@@ -78,6 +78,7 @@ describe('simIntentWorld.canTend is the sim\'s own gate', () => {
     hull: { hp: 200, armor: { front: 10, side: 10, rear: 10 }, figures: 2, transport_slots: 1, can_carry: ['wounded'], wounds: { wound_chance: 1, bleed_s: 60, type: 'to_w' } },
     mobility: { speed_tiles_s: 1 }, sensors: { optics: 1, sight_tiles: 8, signature: 0.6 }, weapons: [],
     rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75, tend_radius_tiles: 8 },
+    aura: { area: [{ radius: 2.5, affects: 'foot', heal_per_s: 0.02, heal_cap: 1.0, stationary: true }] }, // the loader requires the heal a tend job relies on
   };
   const W: UnitTypeJson = { id: 'to_w', role: 'wounded', hull: { hp: 30, armor: { front: 0, side: 0, rear: 0 }, can_embark: true }, mobility: { speed_tiles_s: 0.12 }, sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 } };
   const SQ: UnitTypeJson = { id: 'to_sq', name: 'S', role: 'infantry', hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } }, mobility: { speed_tiles_s: 0.9 }, sensors: { optics: 1, sight_tiles: 8, signature: 0.6 }, weapons: [] };
