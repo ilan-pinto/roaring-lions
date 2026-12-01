@@ -21,10 +21,10 @@ function world(o: { grace?: number; ground0?: number; air0?: number } = {}) {
   const ground = sim.addUnitType(GROUND);
   const air = sim.addUnitType(AIR);
   if ((o.grace ?? GRACE) > 0) sim.setAirOnlyRule(o.grace ?? GRACE);
-  const g0 = Array.from({ length: o.ground0 ?? 0 }, (_, i) => sim.spawn(ground, 0, fx.from(2.5 + i), fx.from(2.5)));
+  for (let i = 0; i < (o.ground0 ?? 0); i++) sim.spawn(ground, 0, fx.from(2.5 + i), fx.from(2.5));
   const a0 = Array.from({ length: o.air0 ?? 1 }, (_, i) => sim.spawn(air, 0, fx.from(2.5 + i), fx.from(8.5)));
   const e1 = sim.spawn(ground, 1, fx.from(29.5), fx.from(6.5));
-  return { sim, ground, air, g0, a0, e1 };
+  return { sim, ground, air, a0, e1 };
 }
 const run = (sim: Sim, n: number): void => { for (let i = 0; i < n; i++) sim.tick(); };
 
@@ -40,7 +40,7 @@ describe('the aircraft-only clock', () => {
   });
 
   it('a side that holds one ground unit never loses, however long the aircraft fly on', () => {
-    const { sim, g0 } = world({ ground0: 1 });
+    const { sim } = world({ ground0: 1 });
     run(sim, GRACE * 3);
     expect(sim.airOnlyLost(0)).toBe(false);
   });
