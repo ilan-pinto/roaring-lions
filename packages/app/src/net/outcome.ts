@@ -304,7 +304,9 @@ export function outcomeOf(sim: OutcomeSim, tick: number, costOf: (typeId: string
   // cancels the loss, the same on both seats). Off with the rule off (campaigns, every sim a room did
   // not switch on), so `airOnlyLost` is always false there.
   const wouldStand = SIDES.filter((side) => armedStanding(sim, side) || production?.canField(side) === true);
-  const standing = wouldStand.filter((side) => sim.airOnlyLost?.(side) !== true);
+  // The rule decides between two sides that would both stand; a side alone in `wouldStand` has already won the ordinary way (the other has nothing
+  // armed), and its own expired clock must not turn that into a draw on a hash tick that sees both facts at once.
+  const standing = wouldStand.length === 2 ? wouldStand.filter((side) => sim.airOnlyLost?.(side) !== true) : wouldStand;
   if (standing.length === 0) return { kind: 'draw', by: 'mutual' };
   // GH-976 `wipe: after_camp`: a lone survivor has not won yet -- the wiped side's camp stands until it is razed
   // (`goalOutcome` above is the win). The match runs on to the goal, a stalemate or the cap, where the armed side wins.

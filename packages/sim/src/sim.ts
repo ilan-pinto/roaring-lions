@@ -4891,6 +4891,8 @@ export class Sim {
       if (this.alive[i] === 0) continue;
       const s = this.side[i];
       if (s !== 0 && s !== 1) continue;
+      // A casualty is not a force: a stabilised man never bleeds out, so counting him as a ground unit would hold an aircraft-only side's clock off for ever.
+      if (this.woundState[i] !== WOUND_NONE || this.unitTypes[this.typeIdx[i]].isWounded) continue;
       if (this.unitTypes[this.typeIdx[i]].isAir) {
         if (s === 0) air0 = true; else air1 = true;
       } else if (s === 0) ground0 = true; else ground1 = true;

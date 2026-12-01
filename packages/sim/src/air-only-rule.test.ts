@@ -45,6 +45,23 @@ describe('the aircraft-only clock', () => {
     expect(sim.airOnlyLost(0)).toBe(false);
   });
 
+  it('a wounded man is a casualty, not a ground force: a stabilised one never bleeds out and must not hold the clock off (sim-guard Q3)', () => {
+    const WOUNDED: UnitTypeJson = {
+      id: 'ao_wounded', role: 'wounded', hull: { hp: 30, armor: { front: 0, side: 0, rear: 0 }, can_embark: true }, mobility: { speed_tiles_s: 0.12 },
+      sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 },
+    };
+    const { sim } = world();
+    const wt = sim.addUnitType(WOUNDED);
+    const man = sim.spawn(wt, 0, fx.from(4.5), fx.from(2.5));
+    sim.state.woundState[man] = 2;                                     // STABILISED (tuning.ts): STABILISED never bleeds, so he stays alive for ever
+    run(sim, GRACE - 1);
+    expect(sim.state.alive[man], 'he is still on the board, and the heli alone is the force').toBe(1);
+    expect(sim.airOnlyLost(0), 'one tick short').toBe(false);
+    run(sim, 2);
+    expect(sim.state.alive[man]).toBe(1);
+    expect(sim.airOnlyLost(0)).toBe(true);
+  });
+
   it('a ground unit fielded inside the window ends the clock; losing it again starts a fresh one', () => {
     const w = world();
     const { sim } = w;

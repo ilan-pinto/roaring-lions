@@ -38,6 +38,11 @@ describe('outcomeOf with the aircraft-only rule (the check)', () => {
     expect(outcomeOf(noMethod, 1300)).toEqual({ kind: 'ongoing' });
   });
 
+  it('the aircraft side wins when the other side has nothing armed left, even if its own clock has run out by the hash tick (sim-guard Q2)', () => {
+    // side 0: one armed heli, lost by the rule; side 1: its last armed unit has just died. Before this the pair read as a mutual draw.
+    expect(outcomeOf(fake([[0, 1, 1], [1, 0, 0]], [0]), 1300)).toEqual({ kind: 'won', side: 0, by: 'annihilation' });
+  });
+
   it('both sides lost to the rule on one tick is a mutual draw, and a side wiped the ordinary way is annihilation with no cause', () => {
     expect(outcomeOf(fake([[0, 1, 1], [1, 1, 1]], [0, 1]), 1300)).toEqual({ kind: 'draw', by: 'mutual' });
     expect(outcomeOf(fake([[0, 0, 0], [1, 1, 0]]), 1300)).toEqual({ kind: 'won', side: 1, by: 'annihilation' });
