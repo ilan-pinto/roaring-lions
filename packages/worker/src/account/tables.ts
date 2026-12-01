@@ -64,7 +64,7 @@ FROM brigade_state WHERE member_id = ?1`,
   },
   {
     table: 'profile', key: 'member_id', deleteSql: del('profile'),
-    exportSql: 'SELECT display_name, show_record, avatar, avatar_rev, frame, updated_at FROM profile WHERE member_id = ?1',
+    exportSql: 'SELECT display_name, show_record, avatar, avatar_rev, frame, badge, updated_at FROM profile WHERE member_id = ?1',
   },
   // A challenge lives five minutes and is never exported; member_id is nullable, so a row can have none.
   {
