@@ -231,6 +231,45 @@ describe('the tend order (GH-1946, D3)', () => {
   });
 });
 
+describe('an unreachable patient and a medic with no heal (GH-1946, review)', () => {
+  it('a patient behind a full wall is given up on ONCE: the medic goes idle and stays idle, not a 600-tick walk every 10 ticks for ever', () => {
+    const w = world();
+    for (let y = 0; y < 12; y++) {
+      w.sim.setBlocked(8, y, true);
+      w.sim.setBlocked(9, y, true);
+    }
+    const m = w.put(MEDIC, 0, 4.5, 5.5);
+    const s = w.put(SQUAD, 0, 11.5, 5.5);
+    setHp(w.sim, s, 200);
+    let starts = 0;
+    let prev = MED_IDLE;
+    let walking = 0;
+    for (let t = 0; t < 20 * 120; t++) {
+      w.sim.tick();
+      const st = w.sim.state.medState[m];
+      if (prev === MED_IDLE && st === MED_TENDING) starts++;
+      if (w.sim.state.moving[m] === 1) walking++;
+      prev = st;
+    }
+    expect(starts).toBe(1);
+    expect(w.sim.state.medState[m]).toBe(MED_IDLE);
+    expect(walking).toBeLessThanOrEqual(620); // one give-up window (TEND_WALK_GIVE_UP_TICKS 600) and nothing after it
+    // The memory ends with the problem: once that squad is healed (here: set), it is tendable again later.
+    setHp(w.sim, s, 400);
+    run(w.sim, 20);
+    expect(w.sim.state.medTarget[m]).toBe(-1);
+  });
+
+  it('the loader refuses a tend job with no aura that heals foot units to full: it would stand beside its patient for ever', () => {
+    const noAura: UnitTypeJson = { ...MEDIC, id: 'td_noaura', aura: undefined };
+    const weak: UnitTypeJson = { ...MEDIC, id: 'td_weak', aura: { area: [{ ...AURA.area[0], heal_cap: 0.7 }] } };
+    const slow: UnitTypeJson = { ...MEDIC, id: 'td_slow', aura: { area: [{ ...AURA.area[0], heal_per_s: 0.0001 }] } };
+    for (const bad of [noAura, weak, slow]) expect(() => new Sim({ seed: 1, width: 8, height: 8, capacity: 4 }).addUnitType(bad), bad.id).toThrow(/tend_radius_tiles needs an aura/);
+    expect(() => new Sim({ seed: 1, width: 8, height: 8, capacity: 4 }).addUnitType(MEDIC)).not.toThrow();
+    expect(() => new Sim({ seed: 1, width: 8, height: 8, capacity: 4 }).addUnitType(MEDIC_OFF)).not.toThrow(); // no job, no requirement
+  });
+});
+
 describe('a group member never tends of his own accord (GH-1946, D8)', () => {
   it('a medic in a combat formation group stays put; take him out and he goes', () => {
     const w = pair(200);

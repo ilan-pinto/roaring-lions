@@ -9,7 +9,7 @@ import { versusAnchors } from './versus-seats';
 import { upgradePrepass, type UpgradePrepass } from '../upgrade-prepass';
 import { factionsBySide, versusSpawns } from './versus-force';
 import { roomReserved } from './versus-reserved';
-import { versusRoster } from './versus-roster';
+import { versusRoster, withoutTend } from './versus-roster';
 import { seatSpecials, spawnSpecials, STORE_SPECIAL_IDS } from './versus-specials';
 import { unitCost } from './outcome';
 import { tunnelRouteOf } from './tunnel-route';
@@ -483,7 +483,8 @@ function appendedSpecials(roster: readonly RosterUnit[], specialsBySide: readonl
   const inRoster = new Set(roster.map((u) => u.id));
   const fielded = new Set([...specialsBySide[0], ...specialsBySide[1]]);
   const all = units as Readonly<Record<string, RosterUnit>>;
-  return STORE_SPECIAL_IDS.filter((id) => fielded.has(id) && !inRoster.has(id)).map((id) => all[id]);
+  // GH-1946 (D11): a Store special registers without the tend job too, so a held medic special could never run it in a room.
+  return STORE_SPECIAL_IDS.filter((id) => fielded.has(id) && !inRoster.has(id)).map((id) => withoutTend(all[id]));
 }
 
 /** Each SIDE's seat (index 0 is side 0), read by `side` and never by seat

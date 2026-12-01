@@ -1091,7 +1091,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
   const isKamikaze = abilities.includes('kamikaze');
   const armed = (json.weapons ?? []).length > 0;
   const stabiliseSq = woundRadiusSq(json.id, 'hull.stabilise_radius', json.hull.stabilise_radius ?? 0);
-  return {
+  const type: UnitType = {
     id: json.id,
     name: json.name ?? json.id,
     role: json.role ?? '',
@@ -1185,6 +1185,13 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
           },
     aura: unitAuraFromJson(json),
   };
+  // GH-1946: the tend job only walks a medic to a patient and stands it there; the HEAL is its aura. A medic that tends with no aura that heals a foot
+  // squad to full (heal_cap 1.0) would stand beside its patient forever (regen stops at the cap), so the loader refuses that data.
+  if (type.rescue !== null && type.rescue.tendRadiusSq > 0) {
+    const heals = (type.aura ?? []).some((e) => e.affects === AFFECTS_FOOT && e.healRate > REGEN_FRAC && e.healCap >= ONE);
+    if (!heals) throw new Error(`unit ${json.id}: rescue.tend_radius_tiles needs an aura that heals foot units to full (heal_per_s above field regen, heal_cap 1.0)`);
+  }
+  return type;
 }
 
 /** GH-707: `hull.figures`, an integer 1-8, absent 1. */
@@ -10489,6 +10496,9 @@ export class Sim {
             // GH-1946 (D3): nobody to rescue, so a damaged squad of his side within `tend_radius_tiles` gets him. Never a group member (D8),
             // and only every TEND_PICK_EVERY ticks, staggered by id.
             if (r.tendRadiusSq <= 0 || (this.fmLive && this.fmGroup[m] >= 0) || (this.tickCount + m) % TEND_PICK_EVERY !== 0) continue;
+            // A squad this medic gave up walking to is remembered (in his idle `medTarget`) and not picked again until it stops being tendable
+            // (healed, gone): an unreachable patient would otherwise be re-picked every 10 ticks, a 600-tick walk each time, for ever.
+            if (this.medTarget[m] >= 0 && !this.tendable(m, this.medTarget[m])) this.medTarget[m] = -1;
             const p = this.pickTend(m, r.tendRadiusSq);
             if (p < 0) continue;
             this.medTarget[m] = p;
@@ -10726,6 +10736,7 @@ export class Sim {
       if (this.tickCount - this.lastDamagedTick[p] < TEND_QUIET_TICKS) continue;
       const d = distSqFx(fx.sub(this.posX[p], mx), fx.sub(this.posY[p], my));
       if (d > radiusSq) continue;
+      if (p === this.medTarget[m]) continue; // the one he gave up on
       const ratio = fx.div(this.hp[p], this.tendCeiling(p));
       if (best >= 0 && (ratio > bestR || (ratio === bestR && d >= bestD))) continue;
       if (this.tendClaimedByOther(p, m)) continue;
@@ -10757,7 +10768,9 @@ export class Sim {
     if (d > TEND_STAND_SQ) {
       if (!ordered) {
         if (this.tickCount - this.lastDamagedTick[p] < TEND_QUIET_TICKS || ++this.medTimer[m] > TEND_WALK_GIVE_UP_TICKS) {
+          const gaveUp = this.tickCount - this.lastDamagedTick[p] >= TEND_QUIET_TICKS; // a walk that ran out, not a hit
           this.medicIdle(m);
+          if (gaveUp) this.medTarget[m] = p; // remembered: see stepMedics' idle branch
           return;
         }
       }
