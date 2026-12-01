@@ -16,10 +16,11 @@
  * a write, so the encode pass and the graft passes carry it (`tools/src/meshy_identifier.test.ts` pins that).
  *
  *   pnpm identify:meshes            stamp every complete manifest entry (both twins), and keep the encode manifest
+ *                                   and the picture-freshness ledger current (see `adoptionsFor`)
  *   pnpm identify:meshes -- --check report what is missing or stale, change nothing, exit 1 if anything is
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -129,6 +130,71 @@ const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 export const MANIFEST_PATH = path.join(REPO, 'art', 'meshy', 'source-generators.json');
 const ENCODE_MANIFEST = path.join(REPO, 'assets', 'meshes', 'manifest.json');
+const ADOPTED = path.join(REPO, 'assets', 'ui', 'art-freshness-adopted.json');
+/** The sentence the ledger's `_why` carries once `identify:meshes` has pinned a picture. */
+export const ADOPTION_WHY =
+  'GH-1422: `pnpm identify:meshes` writes Meshy\'s AI identifier into a GLB\'s JSON chunk only (the BIN chunk, every vertex, texture and clip, is proved byte-identical per file), so it re-pins each picture of that unit that was current against the old bytes.';
+
+/** One photograph of a GLB: a plate, kit plate, close-up or portrait, keyed as `art-freshness.test.ts` keys it. */
+export interface Picture {
+  readonly ledger: string;
+  readonly unit: string;
+  readonly recorded: string | undefined;
+}
+
+/** Every picture and the GLB hash it was made from, read from the same four sources as `art-freshness.test.ts`'s
+ *  `collectRecorded` (the plate and kit-plate manifests, the close-up manifest, the portrait masters). */
+export function readPictures(root: string = REPO): Picture[] {
+  const json = <T>(rel: string): T => JSON.parse(readFileSync(path.join(root, rel), 'utf8')) as T;
+  const out: Picture[] = [];
+  for (const [rel, prefix] of [
+    ['assets/ui/plates/units/manifest.json', 'plate'],
+    ['assets/ui/plates/units/kit/manifest.json', 'kit-plate'],
+  ] as const) {
+    for (const [id, e] of Object.entries(json<{ plates: Record<string, { glb_sha256?: string }> }>(rel).plates)) {
+      out.push({ ledger: `${prefix}:${id}`, unit: id, recorded: e.glb_sha256 });
+    }
+  }
+  const cu = json<{ closeups: Record<string, { unit: string; glb_sha256?: string }> }>('assets/ui/garage/closeups/manifest.json');
+  for (const [k, e] of Object.entries(cu.closeups)) out.push({ ledger: `closeup:${k}`, unit: e.unit, recorded: e.glb_sha256 });
+  for (const sub of ['', 'lead/']) {
+    const dir = path.join(root, 'art/portraits/masters', sub);
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+      const e = JSON.parse(readFileSync(path.join(dir, f), 'utf8')) as { unit: string; source_sha256?: string };
+      out.push({ ledger: `portrait:${e.unit}`, unit: e.unit, recorded: e.source_sha256 });
+    }
+  }
+  return out;
+}
+
+/** The unit a shipped twin is photographed as: `assets/meshes/vehicles/<u>.glb` or `assets/meshes/<u>.glb`, the two
+ *  paths `art-freshness.test.ts` hashes. Anything else (a building, a prop, a backdrop) is pictured by nobody. */
+export function pictureUnitOf(twin: string): string | null {
+  const m = /^assets\/meshes\/(?:vehicles\/)?([^/]+)\.glb$/.exec(twin);
+  return m ? m[1] : null;
+}
+
+/**
+ * The `art-freshness-adopted.json` entries a metadata-only stamp of `unit`'s shipped GLB earns: every picture of that
+ * unit that was CURRENT against the old bytes (made from them, or already adopted against them) is pinned to the new
+ * hash, because the stamp moved only the JSON chunk and the BIN chunk (every vertex, every texture, every clip) is
+ * byte-identical, which `main` proves per file before it writes. A picture that was already stale stays stale: the
+ * stamp never launders an older drift.
+ */
+export function adoptionsFor(
+  pictures: readonly Picture[],
+  unit: string,
+  oldHash: string,
+  newHash: string,
+  adopted: Readonly<Record<string, string>>
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of pictures) {
+    if (p.unit !== unit) continue;
+    if (p.recorded === oldHash || adopted[p.ledger] === oldHash) out[p.ledger] = newHash;
+  }
+  return out;
+}
 
 export function readManifest(file = MANIFEST_PATH): SourceManifest {
   return JSON.parse(readFileSync(file, 'utf8')) as SourceManifest;
@@ -143,6 +209,9 @@ function main(): number {
   const check = process.argv.includes('--check');
   const manifest = readManifest();
   const encode = JSON.parse(readFileSync(ENCODE_MANIFEST, 'utf8')) as { sources: Record<string, string> };
+  const ledger = JSON.parse(readFileSync(ADOPTED, 'utf8')) as { _why: string; entries: Record<string, string> };
+  const pictures = readPictures();
+  let adoptedCount = 0;
   let stamped = 0;
   let pending = 0;
   const problems: string[] = [];
@@ -173,6 +242,15 @@ function main(): number {
       writeFileSync(abs, after);
       stamped++;
       console.log(`${file.padEnd(58)} file ${sha(before).slice(0, 12)} -> ${sha(after).slice(0, 12)}  bin ${sha(tailBefore).slice(0, 12)} unchanged`);
+      const unit = pictureUnitOf(file);
+      if (unit !== null) {
+        const pins = adoptionsFor(pictures, unit, sha(before), sha(after), ledger.entries);
+        for (const [k, v] of Object.entries(pins)) {
+          ledger.entries[k] = v;
+          adoptedCount++;
+          console.log(`  ${k} adopted against the stamped bytes (metadata only)`);
+        }
+      }
       if (file === rel) {
         // The encode manifest keys a twin on its SOURCE's bytes; the twin was stamped the same way, so it stays current.
         const key = rel.replace(/^art\/meshes\//, '');
@@ -181,6 +259,11 @@ function main(): number {
     }
   }
   if (!check && stamped > 0) writeFileSync(ENCODE_MANIFEST, JSON.stringify(encode, null, 2) + '\n');
+  if (!check && adoptedCount > 0) {
+    const entries = Object.fromEntries(Object.entries(ledger.entries).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    const why = ledger._why.includes(ADOPTION_WHY) ? ledger._why : `${ledger._why} ${ADOPTION_WHY}`;
+    writeFileSync(ADOPTED, JSON.stringify({ ...ledger, _why: why, entries }, null, 2) + '\n');
+  }
   console.log(`identify:meshes: ${stamped} file(s) stamped, ${pending} manifest entr${pending === 1 ? 'y' : 'ies'} pending`);
   for (const p of problems) console.error(`identify:meshes: ${p}`);
   return problems.length ? 1 : 0;

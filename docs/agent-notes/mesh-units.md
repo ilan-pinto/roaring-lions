@@ -1049,7 +1049,10 @@ rides in `asset.extras.rl_source_generator` (list) and `asset.extras.rl_meshy_ta
 - **Writer:** `pnpm identify:meshes` stamps every verified, complete entry into the JSON chunk of
   `art/meshes/<f>` AND `assets/meshes/<f>`, copies the BIN chunk byte for byte (it throws if not),
   prints the per-file proof, and updates that file's sha in `assets/meshes/manifest.json`, so
-  `encode:meshes --check` stays green. `-- --check` changes nothing and exits 1 on anything missing.
+  `encode:meshes --check` stays green. It also keeps `art-freshness.test.ts` green: every plate, kit plate,
+  close-up and portrait of the stamped unit that was current against the old bytes is pinned to the new hash in
+  `assets/ui/art-freshness-adopted.json` (`adoptionsFor`); a picture that was already stale stays stale. Commit
+  that file with the GLBs. `-- --check` changes nothing and exits 1 on anything missing.
 - **Order:** gltf-transform keeps `asset.extras` (encode, kit, hands, motion, gait, elbow, wreck,
   damage). A Blender re-export does NOT: run `pnpm identify:meshes` after any re-export of a Meshy file.
 - **Gate:** `tools/src/meshy_identifier.test.ts` (in `pnpm test`): the manifest's keys equal the

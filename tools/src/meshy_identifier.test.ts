@@ -16,6 +16,9 @@ import { ALL_EXTENSIONS, KHRDracoMeshCompression } from '@gltf-transform/extensi
 import { draco } from '@gltf-transform/functions';
 import draco3d from 'draco3dgltf';
 import {
+  adoptionsFor,
+  pictureUnitOf,
+  readPictures,
   readManifest,
   readStamp,
   splitGlb,
@@ -77,7 +80,8 @@ describe('every complete entry is stamped, in both twins', () => {
     }
     expect(problems).toEqual([]);
   });
-  it('a pending entry carries no stamp (an unverified identifier is a claim nobody checked)', () => {
+  // Its own timeout: it reads both twins of every pending entry (about 300 GLBs); cold, that ran 9 s against vitest's 5 s default.
+  it('a pending entry carries no stamp (an unverified identifier is a claim nobody checked)', { timeout: 60_000 }, () => {
     const stamped = entries
       .filter(([, e]) => stampOf(e) === null)
       .flatMap(([f]) => [f, twinOf(f)])
@@ -155,3 +159,43 @@ function rebuild(json: Record<string, unknown>, tail: Buffer): Buffer {
   head.write('JSON', 16, 'ascii');
   return Buffer.concat([head, text, tail]);
 }
+
+describe('a stamp keeps the pictures of a stamped unit current (art-freshness.test.ts)', () => {
+  // Literal oracle: hashes written out, never computed by the code under test.
+  const OLD = 'a'.repeat(64);
+  const NEW = 'b'.repeat(64);
+  const OTHER = 'c'.repeat(64);
+  const pictures = [
+    { ledger: 'plate:at_team', unit: 'at_team', recorded: OLD }, // current against the old bytes: adopted
+    { ledger: 'portrait:at_team', unit: 'at_team', recorded: OTHER }, // already stale: never laundered
+    { ledger: 'closeup:at_team_armour', unit: 'at_team', recorded: OTHER }, // stale on record, adopted against OLD: re-pinned
+    { ledger: 'plate:mortar_team', unit: 'mortar_team', recorded: OLD }, // another unit: untouched
+    { ledger: 'kit-plate:at_team', unit: 'at_team', recorded: undefined }, // no hash recorded: stays failing
+  ];
+  const adopted = { 'closeup:at_team_armour': OLD };
+  it('pins exactly the pictures that were current before the stamp', () => {
+    // mutation: drop the `adopted[p.ledger] === oldHash` arm -> the close-up is missing; drop the recorded arm -> the plate is
+    expect(adoptionsFor(pictures, 'at_team', OLD, NEW, adopted)).toEqual({ 'plate:at_team': NEW, 'closeup:at_team_armour': NEW });
+  });
+  it('never adopts a picture that was already stale, or another unit', () => {
+    // mutation: `if (p.unit !== unit) continue` removed -> plate:mortar_team appears; the hash test inverted -> the portrait appears
+    const got = adoptionsFor(pictures, 'at_team', OLD, NEW, adopted);
+    expect(got['portrait:at_team']).toBeUndefined();
+    expect(got['kit-plate:at_team']).toBeUndefined();
+    expect(got['plate:mortar_team']).toBeUndefined();
+    expect(adoptionsFor(pictures, 'at_team', OTHER.replace('c', 'd'), NEW, adopted)).toEqual({});
+  });
+  it('maps a shipped twin to the unit art-freshness hashes it as, and nothing else', () => {
+    expect(pictureUnitOf('assets/meshes/at_team.glb')).toBe('at_team');
+    expect(pictureUnitOf('assets/meshes/vehicles/apc_eitan.glb')).toBe('apc_eitan');
+    expect(pictureUnitOf('assets/meshes/buildings/house.glb')).toBeNull();
+    expect(pictureUnitOf('art/meshes/at_team.glb')).toBeNull();
+  });
+  it('reads the same pictures art-freshness does: every adopted ledger entry names one of them', () => {
+    // mutation: drop the close-up source from readPictures -> every adopted closeup:* entry is named here
+    const ledgers = new Set(readPictures().map((p) => p.ledger));
+    expect(ledgers.size).toBeGreaterThan(100);
+    const adoptedFile = JSON.parse(readFileSync(path.join(REPO, 'assets/ui/art-freshness-adopted.json'), 'utf8')) as { entries: Record<string, string> };
+    expect(Object.keys(adoptedFile.entries).filter((k) => !ledgers.has(k))).toEqual([]);
+  });
+});
