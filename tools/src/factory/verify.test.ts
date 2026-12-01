@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MATRIX_PATH, addedPaths, baseProblem, emptyProblem, runGate, shellQuote, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem, skillsFor } from '../../factory/verify.mjs';
+import { MATRIX_PATH, addedPaths, baseProblem, emptyProblem, runGate, shellQuote, changedPaths, falsificationProblem, globMatch, matrixProblems, planGates, releaseNoteProblem, reviewsFor, skillsFor } from '../../factory/verify.mjs';
 import type { Matrix } from '../../factory/verify.mjs';
 
 const real = JSON.parse(readFileSync(MATRIX_PATH, 'utf8')) as Matrix;
@@ -219,5 +219,76 @@ describe('a path with shell syntax stays one literal argument', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('reviewsFor (the physics review design, ruled 30 Nov: an advisory review on any art-related work)', () => {
+  const m = {
+    gates: {},
+    rows: [],
+    reviews: [
+      { glob: 'art/**', reviewers: ['physics-reviewer'] },
+      { glob: 'data/vfx/**', reviewers: ['physics-reviewer'] },
+      { glob: 'packages/sim/src/formation-*.ts', reviewers: ['physics-reviewer'] },
+    ],
+  };
+
+  it('names each reviewer once, with every path that called for it', () => {
+    expect(reviewsFor(['art/meshes/x.glb', 'data/vfx/blast.json', 'packages/sim/src/formation-template.ts', 'docs/x.md'], m)).toEqual([
+      { reviewer: 'physics-reviewer', paths: ['art/meshes/x.glb', 'data/vfx/blast.json', 'packages/sim/src/formation-template.ts'] },
+    ]);
+  });
+
+  it('lists a path once when two rows both match it', () => {
+    const overlap = { gates: {}, rows: [], reviews: [{ glob: 'art/**', reviewers: ['physics-reviewer'] }, { glob: 'art/meshes/**', reviewers: ['physics-reviewer'] }] };
+    expect(reviewsFor(['art/meshes/x.glb'], overlap)).toEqual([{ reviewer: 'physics-reviewer', paths: ['art/meshes/x.glb'] }]);
+  });
+
+  it('names none for a change that touches no reviewed path, and copes with a matrix without reviews', () => {
+    expect(reviewsFor(['docs/x.md', 'packages/app/src/ui/menu.ts'], m)).toEqual([]);
+    expect(reviewsFor(['art/x.glb'], { gates: {}, rows: [] })).toEqual([]);
+  });
+
+  it('refuses a reviews row that names an agent which does not exist', () => {
+    const io = { rootScripts: [], toolsScripts: [], exists: (p: string) => p !== '.claude/agents/naval-reviewer.md' };
+    expect(matrixProblems({ gates: {}, rows: [], reviews: [{ glob: 'x/**', reviewers: ['naval-reviewer'] }] }, io)).toEqual([
+      'reviews row x/** names unknown reviewer naval-reviewer',
+    ]);
+  });
+});
+
+describe('the shipped matrix: the physics review routing', () => {
+  const matrix = JSON.parse(readFileSync(MATRIX_PATH, 'utf8')) as { gates: Record<string, never>; rows: never[]; reviews: { glob: string; reviewers: string[] }[] };
+  const advised = (p: string) => reviewsFor([p], matrix).map((r) => r.reviewer);
+
+  it('advises the physics review for every kind of art-related work the lead named, and for motion data and sim movement', () => {
+    for (const p of [
+      'art/meshes/mbt_lavi.glb',
+      'tools/units/rig.py',
+      'tools/vehicles/lavi_mark.py',
+      'tools/backdrop/kit.py',
+      'assets/meshes/mbt_lavi.glb',
+      'packages/render/src/three/vehicle-tracks.ts',
+      'data/vfx/munitions.json',
+      'data/units/ifv_namer.json',
+      'packages/sim/src/sim.ts',
+      'packages/sim/src/flowfield.ts',
+      'packages/sim/src/formation-template.ts',
+      'packages/sim/src/tuning.ts',
+    ]) {
+      expect(advised(p), p).toEqual(['physics-reviewer']);
+    }
+  });
+
+  it('advises nothing for work that is not art or motion', () => {
+    for (const p of ['docs/GDD.md', 'packages/app/src/ui/menu.ts', 'packages/worker/src/index.ts', 'data/missions/x.json', 'packages/sim/src/credits.ts']) {
+      expect(advised(p), p).toEqual([]);
+    }
+  });
+
+  it('every reviews row matches at least one tracked file (a row that can never fire is vacuous)', () => {
+    const root = new URL('../../../', import.meta.url);
+    const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+    expect(matrix.reviews.filter((row) => !tracked.some((f) => globMatch(row.glob, f))).map((row) => row.glob)).toEqual([]);
   });
 });
