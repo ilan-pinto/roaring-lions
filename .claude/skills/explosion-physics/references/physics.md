@@ -978,10 +978,13 @@ are observations, not measurements, so they carry no precision beyond the words.
     and the notched slab hole about 0.5-0.65].
   - So the bar is **Q < 0.70 for every class, over seeds**: less compact than a square or any smooth oval up to about
     3:1.
-- **A reinforced slab keeps SOME bars** [S76]: about 45% of them, one every 20 cm, DARK steel, thin, confined to the hole
-  and its broken rim: each a stub from the edge, broken off and bent as it droops. Never a light band across the crater.
-- **Soot is a lopsided fan** with streaks [S74, S75], not a centred ring: a DARK smear, near-black at its core, that reads
-  from a distance [S75] (30-50 grey levels on a lit limestone wall, not 10); on a wall it runs down and reaches about 2.5x its
+- **A reinforced slab keeps SOME bars** [S76]: about 45% of them, one every 20 cm, thin, confined to the hole and its
+  broken rim: each a stub from the edge, broken off, KINKED down into the hole; dark steel at the rim, rust against the dark
+  void. Never a light band across the crater.
+- **A roof hole is DARK** [S76]: the room below shows through, a dark floor with debris; the light spall is only its rim.
+- **Soot is a lopsided SMEAR** [S74, S75], not a centred ring and not a soft gradient: near-black at its core (the palette's
+  shadow.1; luma about 20 on a lit limestone wall of 80), with a defined, streaky edge, that reads from a distance [S75];
+  on a wall it runs down and reaches about 2.5x its
   radius that way [S75]; on a roof its direction is the hit's.
 - **The spall is the light crater** (one ramp step lighter than the wall) [S74]; an RPG's is about 3x its entry.
 - **Cracks are short, broken and light** on masonry [S74, S77]: under one extent past the edge, in dashes, at half alpha.

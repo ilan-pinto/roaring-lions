@@ -20,8 +20,24 @@
  */
 import type { IntOps, Ops } from '../fog-ops';
 import { CUT_FLOATS_PER_VOLUME, CUT_VOLUME_CAP, cutawayOps } from './building-cutaway';
-import { HOLE_CAP, HOLE_CRACK_ALPHA, HOLE_CRACK_LINE_ALPHA, HOLE_DEPTH_TILES, HOLE_FACE_COS, HOLE_REBAR_TOWARD_CRACK, HOLE_SIDE_DEPTH_TILES, HOLE_SPALL_ALPHA } from './building-holes';
-import { holeLayersOps, holeReachOps } from './building-holes-shapes';
+import {
+  HOLE_CAP,
+  HOLE_CRACK_ALPHA,
+  HOLE_CRACK_LINE_ALPHA,
+  HOLE_DEBRIS_CELL_TILES,
+  HOLE_DEBRIS_KEEP,
+  HOLE_DEBRIS_LIGHT,
+  HOLE_DEEP_TILES,
+  HOLE_DEPTH_TILES,
+  HOLE_FACE_COS,
+  HOLE_REBAR_IN_TOWARD_CRACK,
+  HOLE_REBAR_TOWARD_CRACK,
+  HOLE_SALT_DEBRIS,
+  HOLE_SIDE_DEPTH_TILES,
+  HOLE_SOOT_GATE,
+  HOLE_SPALL_ALPHA,
+} from './building-holes';
+import { holeHashOps, holeLayersOps, holeReachOps } from './building-holes-shapes';
 
 type V3<T> = readonly [T, T, T];
 type V4<T> = readonly [T, T, T, T];
@@ -91,6 +107,8 @@ export const NUMBER_FLOW: Flow<number> = {
 
 /** a < b as 0/1. */
 const lt = <T>(o: Ops<T>, a: T, b: T): T => o.selectLt(a, b, o.lit(1), o.lit(0));
+/** 1 - a. */
+const not1 = <T>(o: Ops<T>, a: T): T => o.sub(o.lit(1), a);
 /** c (0/1) ? x : y, exact (never a blend). */
 const pick = <T>(o: Ops<T>, c: T, x: T, y: T): T => o.selectLt(o.lit(0.5), c, x, y);
 const pick3 = <T>(o: Ops<T>, c: T, x: V3<T>, y: V3<T>): V3<T> => [pick(o, c, x[0], y[0]), pick(o, c, x[1], y[1]), pick(o, c, x[2], y[2])];
@@ -143,10 +161,13 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n
     const axis: V3<T> = [av[0], av[1], av[2]];
     const d: V3<T> = [o.sub(p[0], cv[0]), o.sub(p[1], cv[1]), o.sub(p[2], cv[2])];
     const ax = dot3(o, d, axis);
-    // `if (i >= uRlHoleN) break;` and `if (abs(ax) >= HOLE_DEPTH_TILES) continue;`
-    const live = o.mul(lt(o, o.lit(i), h.n), lt(o, o.abs(ax), o.lit(HOLE_DEPTH_TILES)));
+    // `bool deep = roof && ax <= -HOLE_DEPTH_TILES && ax > -HOLE_DEEP_TILES;`: a floor beneath a roof hole (its dark floor).
+    const upO = lt(o, o.lit(0.9), o.abs(axis[1]));
+    const deep = o.mul(o.mul(upO, not1(o, lt(o, o.lit(-HOLE_DEPTH_TILES), ax))), lt(o, o.lit(-HOLE_DEEP_TILES), ax));
+    // `if (i >= uRlHoleN) break;` and `if (abs(ax) >= HOLE_DEPTH_TILES && !deep) continue;`
+    const live = o.mul(lt(o, o.lit(i), h.n), o.max(lt(o, o.abs(ax), o.lit(HOLE_DEPTH_TILES)), deep));
     state = flow.when(live, state, (outer) => {
-      const up = lt(o, o.lit(0.9), o.abs(axis[1]));
+      const up = upO;
       const hlp: V3<T> = [pick(o, up, one, zero), pick(o, up, zero, one), zero];
       const tRaw = cross3(o, hlp, axis);
       const tl = o.sqrt(dot3(o, tRaw, tRaw));
@@ -170,24 +191,32 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n
         // `bool onFace = abs(dot(rlFn, a)) >= HOLE_FACE_COS;`
         const face = o.sub(one, lt(o, o.abs(dot3(o, n, axis)), o.lit(HOLE_FACE_COS)));
         // `if (gone && (onFace || abs(ax) < HOLE_SIDE_DEPTH_TILES)) discard;`
-        const cut = o.max(st[0] as T, o.mul(L.cut, o.max(face, lt(o, o.abs(ax), o.lit(HOLE_SIDE_DEPTH_TILES)))));
-        // `if (!onFace) continue;`: every mark below is gated by the face.
+        const cut = o.max(st[0] as T, o.mul(o.mul(L.cut, o.max(face, lt(o, o.abs(ax), o.lit(HOLE_SIDE_DEPTH_TILES)))), not1(o, deep)));
+        // A floor beneath a roof hole, inside its outline: the dark floor (interior, with lighter debris chunks), and no other mark.
+        const cellOf = (c: T): T => o.add(o.clamp(o.floor(o.div(c, o.lit(HOLE_DEBRIS_CELL_TILES))), -31, 31), o.lit(32));
+        const debrisH = holeHashOps(io, o.add(cellOf(x), o.mul(cellOf(y), o.lit(64))), o.add(o.mul(seed, o.lit(128)), o.lit(HOLE_SALT_DEBRIS)));
+        const light = lt(o, debrisH, o.lit(HOLE_DEBRIS_KEEP));
+        const debrisRgb: V3<T> = pick3(o, light, [o.mix(h.interior[0], h.lip[0], o.lit(HOLE_DEBRIS_LIGHT)), o.mix(h.interior[1], h.lip[1], o.lit(HOLE_DEBRIS_LIGHT)), o.mix(h.interior[2], h.lip[2], o.lit(HOLE_DEBRIS_LIGHT))], h.interior);
+        set(o.mul(o.mul(deep, face), o.max(L.cut, L.rebarIn)), debrisRgb, one);
+        // `if (!onFace || deep) continue;`: every mark below is gated by the face, and none is drawn on a floor beneath.
+        const mk = o.mul(face, not1(o, deep));
         // The crack lines: the crack colour at 0.5 (lighter than a pit), where it beats the running alpha.
-        set(o.mul(face, o.mul(L.crack, lt(o, tint[3], o.lit(HOLE_CRACK_LINE_ALPHA)))), h.crack, o.lit(HOLE_CRACK_LINE_ALPHA));
+        set(o.mul(mk, o.mul(L.crack, lt(o, tint[3], o.lit(HOLE_CRACK_LINE_ALPHA)))), h.crack, o.lit(HOLE_CRACK_LINE_ALPHA));
         // The pits: the crack colour at 0.9, where it beats.
-        set(o.mul(face, o.mul(L.pit, lt(o, tint[3], o.lit(HOLE_CRACK_ALPHA)))), h.crack, o.lit(HOLE_CRACK_ALPHA));
+        set(o.mul(mk, o.mul(L.pit, lt(o, tint[3], o.lit(HOLE_CRACK_ALPHA)))), h.crack, o.lit(HOLE_CRACK_ALPHA));
         // The lip, always.
-        set(o.mul(face, L.lip), h.lip, one);
+        set(o.mul(mk, L.lip), h.lip, one);
         // The spall crater: the LIGHT scar, 0.85, where it beats.
-        set(o.mul(face, o.mul(L.spall, lt(o, tint[3], o.lit(HOLE_SPALL_ALPHA)))), h.scar, o.lit(HOLE_SPALL_ALPHA));
-        // The bars: steel, the lip toward the crack, always.
-        const barRgb: V3<T> = [o.mix(h.lip[0], h.crack[0], o.lit(HOLE_REBAR_TOWARD_CRACK)), o.mix(h.lip[1], h.crack[1], o.lit(HOLE_REBAR_TOWARD_CRACK)), o.mix(h.lip[2], h.crack[2], o.lit(HOLE_REBAR_TOWARD_CRACK))];
-        set(o.mul(face, L.rebar), barRgb, one);
+        set(o.mul(mk, o.mul(L.spall, lt(o, tint[3], o.lit(HOLE_SPALL_ALPHA)))), h.scar, o.lit(HOLE_SPALL_ALPHA));
+        // The bars: dark steel at the rim, rust inside the (dark) opening, always.
+        const tone = (k: number): V3<T> => [o.mix(h.lip[0], h.crack[0], o.lit(k)), o.mix(h.lip[1], h.crack[1], o.lit(k)), o.mix(h.lip[2], h.crack[2], o.lit(k))];
+        const barRgb: V3<T> = pick3(o, L.rebarIn, tone(HOLE_REBAR_IN_TOWARD_CRACK), tone(HOLE_REBAR_TOWARD_CRACK));
+        set(o.mul(mk, L.rebar), barRgb, one);
         // The rubble on the sill: the lip's tone or the scar's, always.
-        set(o.mul(face, L.rubble), pick3(o, L.rubbleDark, h.lip, h.scar), one);
-        // The soot: `gunmetal.3` toward `shadow.1` at the core, where it beats the running alpha.
+        set(o.mul(mk, L.rubble), pick3(o, L.rubbleDark, h.lip, h.scar), one);
+        // The soot smear: `gunmetal.3` toward `shadow.1` at the core, only where no mark is (running alpha under 0.5).
         const sootRgb: V3<T> = [o.mix(h.halo[0], h.crack[0], L.core), o.mix(h.halo[1], h.crack[1], L.core), o.mix(h.halo[2], h.crack[2], L.core)];
-        set(o.mul(face, lt(o, tint[3], L.soot)), sootRgb, L.soot);
+        set(o.mul(mk, o.mul(lt(o, tint[3], o.lit(HOLE_SOOT_GATE)), lt(o, o.lit(0), L.soot))), sootRgb, L.soot);
         return [cut, tint[0], tint[1], tint[2], tint[3]];
       });
     });

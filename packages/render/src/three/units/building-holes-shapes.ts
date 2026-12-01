@@ -51,7 +51,8 @@ import {
   HOLE_PITS_MIN,
   HOLE_PITS_SPAN,
   HOLE_REACH_EXT,
-  HOLE_REBAR_BEND,
+  HOLE_REBAR_KINK,
+  HOLE_REBAR_KINK_AT,
   HOLE_REBAR_HALF_WIDTH,
   HOLE_REBAR_KEEP,
   HOLE_REBAR_RIM_TILES,
@@ -92,10 +93,15 @@ import {
   HOLE_SHARD_R_SPAN,
   HOLE_SHARD_STRETCH,
   HOLE_SOOT_ALPHA,
-  HOLE_SOOT_FAN_BASE,
+  HOLE_SOOT_CORE_GAIN,
+  HOLE_SOOT_EDGE_AMP,
+  HOLE_SOOT_EDGE_BASE,
+  HOLE_SOOT_EDGE_STREAK,
   HOLE_SOOT_FAN_REACH,
-  HOLE_SOOT_STREAK_AMP,
-  HOLE_SOOT_STREAK_BASE,
+  HOLE_SOOT_HOLD,
+  HOLE_SOOT_ROOF_REACH,
+  HOLE_SOOT_ROOF_UP,
+  HOLE_SOOT_UP,
   HOLE_SOOT_WALL_SPREAD,
   HOLE_SALT_TOOTH,
   HOLE_SPALL_N,
@@ -221,6 +227,8 @@ export interface HoleLayers<T> {
   readonly crack: T;
   /** A kept bar: a bent stub inside the opening, or a straight bar across the spall. */
   readonly rebar: T;
+  /** 1 where that bar is a stub inside the opening (the rust tone), 0 at the rim (the dark tone). */
+  readonly rebarIn: T;
   /** A chunk of rubble heaped on a `coursed` breach's sill (kept, not discarded). */
   readonly rubble: T;
   /** 1 where that chunk takes the lip's tone, 0 the scar's. */
@@ -243,7 +251,7 @@ export function holePitCountOps<T>(o: Ops<T>, io: IntOps<T>, seed: T): T {
 /** The reach beyond which a hole marks nothing (the shader's early-out): soot and pits, the spall, the opening and its cracks. */
 export function holeReachOps<T>(o: Ops<T>, hw: T, hh: T, soot: T, spall: T, crackReach: T): T {
   const ext = o.max(hw, hh);
-  return o.max(o.max(o.mul(soot, o.lit(1.1 * (1 + HOLE_SOOT_FAN_REACH))), spall), o.mul(ext, o.add(o.lit(HOLE_REACH_EXT), crackReach)));
+  return o.max(o.max(o.mul(soot, o.lit(1.1 * (HOLE_SOOT_UP + HOLE_SOOT_FAN_REACH))), spall), o.mul(ext, o.add(o.lit(HOLE_REACH_EXT), crackReach)));
 }
 
 export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q: HoleParams<T>): HoleLayers<T> {
@@ -393,7 +401,8 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const bar = (c: T, saltKeep: number, saltLen: number, saltBend: number): readonly [T, T] => {
     const i = o.floor(o.add(o.div(c, spacing), o.lit(0.5)));
     const ic = o.add(o.clamp(i, -30, 30), o.lit(32));
-    const bend = o.mul(o.mul(o.lit(HOLE_REBAR_BEND), o.sub(hash(ic, saltBend), o.lit(0.5))), o.mul(inDist, inDist));
+    // Straight for KINK_AT, then kinked off at up to KINK either way (it bends down into the hole).
+    const bend = o.mul(o.mul(o.lit(2 * HOLE_REBAR_KINK), o.sub(hash(ic, saltBend), o.lit(0.5))), o.max(o.sub(inDist, o.lit(HOLE_REBAR_KINK_AT)), zero));
     const on = o.mul(lt(o, o.abs(o.sub(o.sub(c, bend), o.mul(i, spacing))), wr), lt(o, hash(ic, saltKeep), o.lit(HOLE_REBAR_KEEP)));
     const len = o.max(o.mul(ext, o.add(o.lit(HOLE_REBAR_STUB_MIN), o.mul(o.lit(HOLE_REBAR_STUB_SPAN), hash(ic, saltLen)))), o.lit(HOLE_REBAR_STUB_FLOOR_TILES));
     return [on, o.mul(on, lt(o, inDist, len))];
@@ -418,29 +427,30 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     });
   }
 
-  // Soot (S74, S75): alpha 0.9 falling to 0, faint streaks, a lopsided fan that also reaches 2.5x further its way: down a
-  // wall (within +-0.6 rad), toward a hashed direction on a roof; core darker.
+  // Soot (S74, S75; RL Old Mac's last round): a near-black SMEAR with a defined, lobed edge, 0.5x its radius against its way and
+  // 2.5x along it: down a wall (within +-0.6 rad), toward a hashed direction on a roof. A near-constant fill, its colour going to
+  // `shadow.1` toward the hole.
   const fanH = hash(zero, HOLE_SALT_FAN);
   const fanAt = pick(o, q.roof, o.mul(fanH, o.lit(TAU)), o.add(o.lit(-PI / 2), o.mul(o.sub(fanH, o.lit(0.5)), o.lit(HOLE_SOOT_WALL_SPREAD))));
   const fc = o.max(o.cos(o.sub(th, fanAt)), zero);
-  const fan = o.add(o.lit(HOLE_SOOT_FAN_BASE), o.mul(o.lit(1 - HOLE_SOOT_FAN_BASE), fc));
-  const reachS = o.mul(soot, o.add(one, o.mul(o.lit(HOLE_SOOT_FAN_REACH), fc)));
-  const s = o.min(o.div(rhoT, o.max(reachS, o.lit(1e-6))), one);
-  const streak = o.add(o.lit(HOLE_SOOT_STREAK_BASE), o.mul(o.lit(HOLE_SOOT_STREAK_AMP), holeNoiseOps(o, io, th, seed, HOLE_SALT_STREAK)));
+  const reachS = o.mul(soot, o.add(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_UP), o.lit(HOLE_SOOT_UP)), o.mul(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_REACH), o.lit(HOLE_SOOT_FAN_REACH)), fc)));
+  const edgeN = o.add(o.add(o.lit(HOLE_SOOT_EDGE_BASE), o.mul(o.lit(HOLE_SOOT_EDGE_AMP), holeNoiseOps(o, io, th, seed, HOLE_SALT_STREAK))), o.mul(o.lit(HOLE_SOOT_EDGE_STREAK), holeNoiseOps(o, io, o.mul(th, o.lit(4)), seed, HOLE_SALT_STREAK)));
+  const edgeS = o.mul(reachS, edgeN);
+  const s = o.min(o.div(rhoT, o.max(edgeS, o.lit(1e-6))), one);
   const fall = o.sub(one, s);
+  const inSmear = lt(o, rhoT, edgeS);
   return {
     cut: o.mul(o.mul(gone, not(o, stub)), not(o, rubble)),
     lip,
     crack: crack[0] as T,
     rebar,
+    rebarIn: stub,
     rubble,
     rubbleDark,
     pit: pit[0] as T,
     spall: spallF,
-    // A dark smear (S75, RL Old Mac's review): the alpha fades as fall^(1/4), so the stain carries down the wall at strength,
-    // and the colour goes to `shadow.1` linearly with fall (a near-black core).
-    soot: o.mul(o.mul(o.mul(o.lit(HOLE_SOOT_ALPHA), o.sqrt(o.sqrt(fall))), streak), fan),
-    core: fall,
+    soot: o.mul(inSmear, o.mul(o.lit(HOLE_SOOT_ALPHA), o.add(o.lit(HOLE_SOOT_HOLD), o.mul(o.lit(1 - HOLE_SOOT_HOLD), fall)))),
+    core: o.min(o.mul(fall, o.lit(HOLE_SOOT_CORE_GAIN)), one),
   };
 }
 
@@ -451,7 +461,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
 /** What a fragment at world `p` is against one hole: `inDepth` false when it is past `HOLE_DEPTH_TILES` of the plane (nothing
  *  is cut or drawn), else the layers. The GLSL's `rlHoleApply` for one hole, on numbers. */
 export function holeAt(h: Hole, p: readonly [number, number, number]): HoleLayers<number> & { readonly inDepth: boolean } {
-  const none: HoleLayers<number> = { cut: 0, lip: 0, crack: 0, rebar: 0, rubble: 0, rubbleDark: 0, pit: 0, spall: 0, soot: 0, core: 0 };
+  const none: HoleLayers<number> = { cut: 0, lip: 0, crack: 0, rebar: 0, rebarIn: 0, rubble: 0, rubbleDark: 0, pit: 0, spall: 0, soot: 0, core: 0 };
   const d = [p[0] - h.c[0], p[1] - h.c[1], p[2] - h.c[2]];
   const ax = d[0] * h.axis[0] + d[1] * h.axis[1] + d[2] * h.axis[2];
   if (Math.abs(ax) >= HOLE_DEPTH_TILES) return { ...none, inDepth: false };

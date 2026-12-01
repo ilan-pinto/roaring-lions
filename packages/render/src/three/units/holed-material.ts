@@ -53,6 +53,10 @@ import {
   HOLE_CRACK_LINE_ALPHA,
   HOLE_CRACK_ROOT_RAD,
   HOLE_CRACKS,
+  HOLE_DEBRIS_CELL_TILES,
+  HOLE_DEBRIS_KEEP,
+  HOLE_DEBRIS_LIGHT,
+  HOLE_DEEP_TILES,
   HOLE_CUT_CHIP_TILES,
   HOLE_CUT_JITTER_TILES,
   HOLE_DEPTH_TILES,
@@ -68,7 +72,9 @@ import {
   HOLE_PITS_MIN,
   HOLE_PITS_SPAN,
   HOLE_REACH_EXT,
-  HOLE_REBAR_BEND,
+  HOLE_REBAR_IN_TOWARD_CRACK,
+  HOLE_REBAR_KINK,
+  HOLE_REBAR_KINK_AT,
   HOLE_REBAR_HALF_WIDTH,
   HOLE_REBAR_KEEP,
   HOLE_REBAR_RIM_TILES,
@@ -85,6 +91,7 @@ import {
   HOLE_SALT_COURSE,
   HOLE_SALT_CRACK_ANGLE,
   HOLE_SALT_CRACK_LEN,
+  HOLE_SALT_DEBRIS,
   HOLE_SALT_DASH,
   HOLE_SALT_FAN,
   HOLE_SALT_PIT_ANGLE,
@@ -111,10 +118,16 @@ import {
   HOLE_SHARD_R_SPAN,
   HOLE_SHARD_STRETCH,
   HOLE_SOOT_ALPHA,
-  HOLE_SOOT_FAN_BASE,
+  HOLE_SOOT_CORE_GAIN,
+  HOLE_SOOT_EDGE_AMP,
+  HOLE_SOOT_EDGE_BASE,
+  HOLE_SOOT_EDGE_STREAK,
+  HOLE_SOOT_GATE,
+  HOLE_SOOT_HOLD,
+  HOLE_SOOT_ROOF_REACH,
+  HOLE_SOOT_ROOF_UP,
+  HOLE_SOOT_UP,
   HOLE_SOOT_FAN_REACH,
-  HOLE_SOOT_STREAK_AMP,
-  HOLE_SOOT_STREAK_BASE,
   HOLE_SOOT_WALL_SPREAD,
   HOLE_SPALL_ALPHA,
   HOLE_SPALL_N,
@@ -217,7 +230,9 @@ void rlHoleApply() {
     float crackReach = uRlHoleK[i].y;
     vec3 d = vRlHoleW - c;
     float ax = dot(d, a);
-    if (abs(ax) >= ${f(HOLE_DEPTH_TILES)}) continue;
+    bool roof = abs(a.y) > 0.9;
+    bool deep = roof && ax <= ${f(-HOLE_DEPTH_TILES)} && ax > ${f(-HOLE_DEEP_TILES)};
+    if (abs(ax) >= ${f(HOLE_DEPTH_TILES)} && !deep) continue;
     vec3 hlp = abs(a.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
     vec3 t = normalize(cross(hlp, a));
     vec3 b = cross(a, t);
@@ -225,9 +240,8 @@ void rlHoleApply() {
     float y = dot(d, b);
     float ext = max(hw, hh);
     float rhoT = length(vec2(x, y));
-    if (rhoT >= max(max(soot * ${f(1.1 * (1 + HOLE_SOOT_FAN_REACH))}, spall), ext * (${f(HOLE_REACH_EXT)} + crackReach))) continue;
+    if (rhoT >= max(max(soot * ${f(1.1 * (HOLE_SOOT_UP + HOLE_SOOT_FAN_REACH))}, spall), ext * (${f(HOLE_REACH_EXT)} + crackReach))) continue;
     float th = atan(y, x);
-    bool roof = abs(a.y) > 0.9;
     bool gone = false;
     float od = ${f(HOLE_FAR)};
     if (shape == 1) {
@@ -280,18 +294,26 @@ void rlHoleApply() {
     bool rubbleDark = rlHoleHash(rcell, seed * 128 + ${HOLE_SALT_RUBBLE_TONE}) < 0.5;
     float ixb = floor(x / ${f(HOLE_REBAR_SPACING_TILES)} + 0.5);
     int icx = int(clamp(ixb, -30.0, 30.0)) + 32;
-    float bendX = ${f(HOLE_REBAR_BEND)} * (rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_BEND_X}) - 0.5) * (inDist * inDist);
+    float bendX = ${f(2 * HOLE_REBAR_KINK)} * (rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_BEND_X}) - 0.5) * max(inDist - ${f(HOLE_REBAR_KINK_AT)}, 0.0);
     bool onX = abs(x - bendX - ixb * ${f(HOLE_REBAR_SPACING_TILES)}) < ${f(HOLE_REBAR_HALF_WIDTH)} && rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_X}) < ${f(HOLE_REBAR_KEEP)};
     float lenX = max(ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_LEN_X})), ${f(HOLE_REBAR_STUB_FLOOR_TILES)});
     float iyb = floor(y / ${f(HOLE_REBAR_SPACING_TILES)} + 0.5);
     int icy = int(clamp(iyb, -30.0, 30.0)) + 32;
-    float bendY = ${f(HOLE_REBAR_BEND)} * (rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_BEND_Y}) - 0.5) * (inDist * inDist);
+    float bendY = ${f(2 * HOLE_REBAR_KINK)} * (rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_BEND_Y}) - 0.5) * max(inDist - ${f(HOLE_REBAR_KINK_AT)}, 0.0);
     bool onY = abs(y - bendY - iyb * ${f(HOLE_REBAR_SPACING_TILES)}) < ${f(HOLE_REBAR_HALF_WIDTH)} && rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_Y}) < ${f(HOLE_REBAR_KEEP)};
     float lenY = max(ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_LEN_Y})), ${f(HOLE_REBAR_STUB_FLOOR_TILES)});
     bool rebarOn = uRlHoleK[i].z > 0.5;
     bool stub = rebarOn && gone && ((onX && inDist < lenX) || (onY && inDist < lenY));
     bool onFace = abs(dot(rlFn, a)) >= ${f(HOLE_FACE_COS)};
-    if (gone && !stub && !rubble && (onFace || abs(ax) < ${f(HOLE_SIDE_DEPTH_TILES)})) discard;
+    if (gone && !stub && !rubble && !deep && (onFace || abs(ax) < ${f(HOLE_SIDE_DEPTH_TILES)})) discard;
+    if (deep) {
+      if (onFace && gone) {
+        int dcell = int(clamp(floor(x / ${f(HOLE_DEBRIS_CELL_TILES)}), -31.0, 31.0)) + 32 + 64 * (int(clamp(floor(y / ${f(HOLE_DEBRIS_CELL_TILES)}), -31.0, 31.0)) + 32);
+        bool light = rlHoleHash(dcell, seed * 128 + ${HOLE_SALT_DEBRIS}) < ${f(HOLE_DEBRIS_KEEP)};
+        rlHoleTint = vec4(light ? mix(uRlInterior, uRlLip, ${f(HOLE_DEBRIS_LIGHT)}) : uRlInterior, 1.0);
+      }
+      continue;
+    }
     if (!onFace) continue;
     od = max(od, 0.0);
     float spallEdge = spall * rlHolePolyEdge(th, seed, ${HOLE_SALT_SPALL_POLY}, ${HOLE_SALT_SPALL_TURN}, ${f(HOLE_SPALL_N)}, ${f(HOLE_SPALL_R_MIN)}, ${f(HOLE_SPALL_R_SPAN)}) * rlHoleTeeth(th, seed);
@@ -340,16 +362,16 @@ void rlHoleApply() {
     if (pitMark > 0.5 && rlHoleTint.a < ${f(HOLE_CRACK_ALPHA)}) rlHoleTint = vec4(uRlCrack, ${f(HOLE_CRACK_ALPHA)});
     if (!gone && od < ${f(HOLE_LIP_TILES)}) rlHoleTint = vec4(uRlLip, 1.0);
     if (shape != 0 && !gone && inSpall && rlHoleTint.a < ${f(HOLE_SPALL_ALPHA)}) rlHoleTint = vec4(uRlScar, ${f(HOLE_SPALL_ALPHA)});
-    if (bar) rlHoleTint = vec4(mix(uRlLip, uRlCrack, ${f(HOLE_REBAR_TOWARD_CRACK)}), 1.0);
+    if (bar) rlHoleTint = vec4(mix(uRlLip, uRlCrack, stub ? ${f(HOLE_REBAR_IN_TOWARD_CRACK)} : ${f(HOLE_REBAR_TOWARD_CRACK)}), 1.0);
     if (rubble) rlHoleTint = vec4(rubbleDark ? uRlLip : uRlScar, 1.0);
     float fanH = rlHoleHash(0, seed * 128 + ${HOLE_SALT_FAN});
     float fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * ${f(HOLE_SOOT_WALL_SPREAD)};
     float fc = max(cos(th - fanAt), 0.0);
-    float fan = ${f(HOLE_SOOT_FAN_BASE)} + ${f(1 - HOLE_SOOT_FAN_BASE)} * fc;
-    float reachS = soot * (1.0 + ${f(HOLE_SOOT_FAN_REACH)} * fc);
-    float fall = 1.0 - min(rhoT / max(reachS, 0.000001), 1.0);
-    float sootA = ${f(HOLE_SOOT_ALPHA)} * sqrt(sqrt(fall)) * (${f(HOLE_SOOT_STREAK_BASE)} + ${f(HOLE_SOOT_STREAK_AMP)} * rlHoleNoise(th, seed, ${HOLE_SALT_STREAK})) * fan;
-    if (rlHoleTint.a < sootA) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, fall), sootA);
+    float reachS = soot * ((roof ? ${f(HOLE_SOOT_ROOF_UP)} : ${f(HOLE_SOOT_UP)}) + (roof ? ${f(HOLE_SOOT_ROOF_REACH)} : ${f(HOLE_SOOT_FAN_REACH)}) * fc);
+    float edgeS = reachS * (${f(HOLE_SOOT_EDGE_BASE)} + ${f(HOLE_SOOT_EDGE_AMP)} * rlHoleNoise(th, seed, ${HOLE_SALT_STREAK}) + ${f(HOLE_SOOT_EDGE_STREAK)} * rlHoleNoise(th * 4.0, seed, ${HOLE_SALT_STREAK}));
+    float fall = 1.0 - min(rhoT / max(edgeS, 0.000001), 1.0);
+    float sootA = rhoT < edgeS ? ${f(HOLE_SOOT_ALPHA)} * (${f(HOLE_SOOT_HOLD)} + ${f(1 - HOLE_SOOT_HOLD)} * fall) : 0.0;
+    if (rlHoleTint.a < ${f(HOLE_SOOT_GATE)} && sootA > 0.0) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, min(fall * ${f(HOLE_SOOT_CORE_GAIN)}, 1.0)), sootA);
   }
 }
 `;

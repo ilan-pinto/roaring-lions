@@ -97,12 +97,24 @@ export const HOLE_REBAR_KEEP = 0.45;
 export const HOLE_REBAR_STUB_MIN = 0.15;
 export const HOLE_REBAR_STUB_SPAN = 0.6;
 /** ...and never shorter than this (0.18 m): a mortar's small hole still shows its bars at zoom 4 (RL Old Mac's crops). */
-export const HOLE_REBAR_STUB_FLOOR_TILES = 0.06;
-export const HOLE_REBAR_BEND = 8;
+export const HOLE_REBAR_STUB_FLOOR_TILES = 0.09;
+/** A stub runs straight `KINK_AT` into the opening, then kinks off at up to `KINK` (a slope; hashed per bar, either way): it
+ *  bends down into the hole (S76; RL Old Mac's last round). */
+export const HOLE_REBAR_KINK = 1.2;
+export const HOLE_REBAR_KINK_AT = 0.025;
 /** Outside the opening a bar shows only this far past the broken edge (S76: the bars are in the hole and at its rim). */
 export const HOLE_REBAR_RIM_TILES = 0.06;
 /** A bar's tone: the lip toward the crack, this far: DARK steel (S76; RL Old Mac's review: never a light band). */
 export const HOLE_REBAR_TOWARD_CRACK = 0.8;
+/** Inside the (dark) opening a stub is rust, the lip only this far toward the crack: a dark bar on a dark void would not show. */
+export const HOLE_REBAR_IN_TOWARD_CRACK = 0.5;
+/** A roof hole's dark floor (RL Old Mac's last round, S76: the hole is DARK): the building's own floors beneath the roof slab,
+ *  down to `DEEP` tiles under the hole and inside its outline, take the interior tone with lighter debris chunks (0.04 t cells,
+ *  35% of them the interior toward the lip by `DEBRIS_LIGHT`), never discarded. */
+export const HOLE_DEEP_TILES = 3;
+export const HOLE_DEBRIS_CELL_TILES = 0.04;
+export const HOLE_DEBRIS_KEEP = 0.35;
+export const HOLE_DEBRIS_LIGHT = 0.3;
 /** S77: rubble heaped on a breach's sill. A `coursed` opening keeps a band 0.06 t tall above its lowest course's foot, in
  *  0.025 t chunks, 55% of them (hashed): half the scar's tone, half the lip's. */
 export const HOLE_RUBBLE_TILES = 0.06;
@@ -111,9 +123,24 @@ export const HOLE_RUBBLE_KEEP = 0.55;
 /** GH-1947 photographs (§7.6.1, S74, S75): soot is a lopsided FAN, not a ring: its alpha is `BASE + (1 - BASE) c` of the
  *  radial fall, `c = max(0, cos(th - phi))`, and it reaches `soot x (1 + REACH c)`: a wide, soft fan. On a WALL `phi` points
  *  DOWN the wall, within `WALL_SPREAD` (S75: the stain runs down); on a roof it is hashed. */
-export const HOLE_SOOT_FAN_BASE = 0.25;
-export const HOLE_SOOT_FAN_REACH = 1.5;
 export const HOLE_SOOT_WALL_SPREAD = 1.2;
+/** RL Old Mac's last look round against S75: the stain is a SMEAR, near-black with a defined, irregular edge, not a gradient.
+ *  It reaches `soot x (UP + REACH c)` (0.5x against its direction, 2.5x along it), its edge lobed by the angular noise to
+ *  `EDGE_BASE + EDGE_AMP n` of that, its fill near-constant (`HOLD + (1 - HOLD) fall`) and its colour going to `shadow.1` as
+ *  `sqrt(fall)`. It paints only where no mark is (running alpha under `GATE`), so the crater, lip, bars and rubble stay. */
+export const HOLE_SOOT_UP = 0.5;
+export const HOLE_SOOT_FAN_REACH = 2;
+/** A roof's smear is a modest lopsided patch, 0.7-1.3x its radius: nothing runs downhill on a flat slab. */
+export const HOLE_SOOT_ROOF_UP = 0.7;
+export const HOLE_SOOT_ROOF_REACH = 0.6;
+/** The edge: `BASE + AMP n(th) + STREAK n(4 th)` of the reach, the second noise four times finer (the streaks and fingers). */
+export const HOLE_SOOT_EDGE_BASE = 0.45;
+export const HOLE_SOOT_EDGE_AMP = 0.35;
+export const HOLE_SOOT_EDGE_STREAK = 0.2;
+export const HOLE_SOOT_HOLD = 0.75;
+/** The colour reaches `shadow.1` by half way in: `min(CORE_GAIN fall, 1)` (a near-black core, luma under 20 on a lit wall). */
+export const HOLE_SOOT_CORE_GAIN = 2;
+export const HOLE_SOOT_GATE = 0.5;
 /** The most cracks a hole carries (the shader's loop bound). */
 export const HOLE_CRACKS = 6;
 export const HOLE_CRACK_ROOT_RAD = (2.6 * Math.PI) / 180;
@@ -178,6 +205,7 @@ export const HOLE_SALT_REBAR_LEN_X = 44;
 export const HOLE_SALT_REBAR_LEN_Y = 45;
 export const HOLE_SALT_REBAR_BEND_X = 46;
 export const HOLE_SALT_REBAR_BEND_Y = 47;
+export const HOLE_SALT_DEBRIS = 48;
 export const HOLE_SALT_REBAR_X = 40;
 export const HOLE_SALT_REBAR_Y = 41;
 export const HOLE_SALT_CHIP_L = 108;

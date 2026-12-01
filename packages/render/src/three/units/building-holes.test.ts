@@ -429,11 +429,11 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
     expect(peak).toBeLessThanOrEqual(1);
     for (let k = 0; k < 24; k++) expect(at(sootHole, 2.51 * Math.cos(k), 2.51 * Math.sin(k)).soot).toBe(0);
   });
-  it('is a lopsided fan, not a ring: on every seed the strongest quadrant at r 0.4 is at least twice the weakest', () => {
+  it('is a lopsided fan, not a ring: on every seed the strongest quadrant at r 0.6 is at least twice the weakest', () => {
     for (let seed = 0; seed < 20; seed++) {
       const h = roofSoot(seed * 97);
-      const q = [0, 1, 2, 3].map((k) => meanAlphaOn(onRoof(h), 0.4, (k * Math.PI) / 2, ((k + 1) * Math.PI) / 2, 90));
-      expect(Math.max(...q) / Math.min(...q), `seed ${seed}`).toBeGreaterThan(2);
+      const q = [0, 1, 2, 3].map((k) => meanAlphaOn(onRoof(h), 0.6, (k * Math.PI) / 2, ((k + 1) * Math.PI) / 2, 90));
+      expect(Math.max(...q), `seed ${seed}`).toBeGreaterThan(2 * Math.min(...q));
     }
   });
   it('on a wall it runs DOWN (S75): over 40 seeds the lower half carries at least 2.5x the upper, and it is never shifted up', () => {
@@ -462,12 +462,12 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
     for (const w of wins) expect(w).toBeGreaterThanOrEqual(5);
     expect(Math.abs(a - b) / ((a + b) / 2)).toBeLessThan(0.25);
   });
-  it('is wide where it runs: on a wall, soot reaches 2.2-2.5x the soot radius below, and stops at 1x straight above', () => {
+  it('is long where it runs: on a wall it reaches 0.9-2.5x the soot radius below, and at most 0.5x straight above', () => {
     for (let seed = 0; seed < 12; seed++) {
       const h = holeOf(spec('pitted', 0.06, 0.06, { soot: 0.5 }), seed * 13 + 1);
-      expect(at(h, 0, 0.49).soot, `seed ${seed}`).toBeGreaterThan(0);
-      expect(at(h, 0, 0.51).soot, `seed ${seed}`).toBe(0);
-      expect(at(h, 0, -1.1).soot, `seed ${seed}`).toBeGreaterThan(0);
+      expect(at(h, 0, 0.1).soot, `seed ${seed}`).toBeGreaterThan(0);
+      expect(at(h, 0, 0.26).soot, `seed ${seed}`).toBe(0);
+      expect(at(h, 0, -0.45).soot, `seed ${seed}`).toBeGreaterThan(0);
       expect(at(h, 0, -1.26).soot, `seed ${seed}`).toBe(0);
     }
   });
@@ -481,22 +481,27 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
     }
     expect(at(sootHole, 0, 1.01).core).toBe(0);
   });
-  it('the fan and its streaks: along one radius the alpha runs from its weakest side to 4-6.5x that', () => {
-    const vals: number[] = [];
-    for (let k = 0; k < 90; k++) {
-      const th = (k / 90) * Math.PI * 2;
-      vals.push(at(sootHole, 0.4 * Math.cos(th), 0.4 * Math.sin(th)).soot);
+  it('a SMEAR (S75): a near-constant fill to a sharp, lobed edge, not a gradient', () => {
+    for (let seed = 0; seed < 10; seed++) {
+      const h = holeOf(spec('pitted', 0.06, 0.06, { soot: 0.5 }), seed * 29 + 3);
+      const edges: number[] = [];
+      for (let k = 0; k < 120; k++) {
+        const th = -Math.PI / 2 + ((k - 60) / 60) * (Math.PI / 4);
+        let e = 0;
+        for (let r = 0.01; r < 1.3; r += 0.002) if (at(h, r * Math.cos(th), r * Math.sin(th)).soot === 0) { e = r; break; }
+        edges.push(e);
+        // Sharp: just inside the edge the fill is still at least 0.6; just past it, nothing.
+        expect(at(h, (e - 0.004) * Math.cos(th), (e - 0.004) * Math.sin(th)).soot, `seed ${seed}`).toBeGreaterThanOrEqual(0.6);
+      }
+      // Lobed: within 45 deg of down the edge's radius swings by at least 20%.
+      expect(Math.max(...edges) / Math.min(...edges), `seed ${seed}`).toBeGreaterThan(1.2);
     }
-    const lo = Math.min(...vals);
-    const hi = Math.max(...vals);
-    expect(hi / lo).toBeGreaterThan(4);
-    expect(hi / lo).toBeLessThan(6.5);
   });
-  it('a tank round\'s soot: 0.62 straight up the wall, and its fan down to about 1.4-1.55 below', () => {
+  it('a tank round\'s soot: under 0.31 straight up the wall, and its smear down to 0.6-1.55 below', () => {
     const h = holeOf(spec('coursed', 0.13, 0.21, { soot: 0.62 }), 1);
-    expect(at(h, 0, 0.6).soot).toBeGreaterThan(0);
-    expect(at(h, 0, 0.65).soot).toBe(0);
-    expect(at(h, 0, -1.35).soot).toBeGreaterThan(0);
+    expect(at(h, 0, 0.1).soot).toBeGreaterThan(0);
+    expect(at(h, 0, 0.32).soot).toBe(0);
+    expect(at(h, 0, -0.55).soot).toBeGreaterThan(0);
     expect(at(h, 0, -1.56).soot).toBe(0);
   });
 });

@@ -157,7 +157,9 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     const crackReach = h.k[i][1];
     const d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
     const ax = d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
-    if (Math.abs(ax) >= 0.6) continue;
+    const roof = Math.abs(a[1]) > 0.9;
+    const deep = roof && ax <= -0.6 && ax > -3;
+    if (Math.abs(ax) >= 0.6 && !deep) continue;
     const hlp = Math.abs(a[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
     let t = [hlp[1] * a[2] - hlp[2] * a[1], hlp[2] * a[0] - hlp[0] * a[2], hlp[0] * a[1] - hlp[1] * a[0]];
     const tl = Math.hypot(t[0], t[1], t[2]);
@@ -167,9 +169,8 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     const y = d[0] * b[0] + d[1] * b[1] + d[2] * b[2];
     const ext = Math.max(hw, hh);
     const rhoT = Math.hypot(x, y);
-    if (rhoT >= Math.max(Math.max(soot * (1.1 * 2.5), spall), ext * (2.4 + crackReach))) continue;
+    if (rhoT >= Math.max(Math.max(soot * (1.1 * (0.5 + 2)), spall), ext * (2.4 + crackReach))) continue;
     const th = Math.atan2(y, x);
-    const roof = Math.abs(a[1]) > 0.9;
     let gone = false;
     let od = 1000;
     if (shape === 1) {
@@ -222,18 +223,26 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     const rubbleDark = glslHash(rcell, seed * 128 + 43) < 0.5;
     const ixb = Math.floor(x / 0.07 + 0.5);
     const icx = Math.trunc(Math.min(Math.max(ixb, -30), 30)) + 32;
-    const bendX = 8 * (glslHash(icx, seed * 128 + 46) - 0.5) * (inDist * inDist);
+    const bendX = 2.4 * (glslHash(icx, seed * 128 + 46) - 0.5) * Math.max(inDist - 0.025, 0);
     const onX = Math.abs(x - bendX - ixb * 0.07) < 0.016 && glslHash(icx, seed * 128 + 40) < 0.45;
-    const lenX = Math.max(ext * (0.15 + 0.6 * glslHash(icx, seed * 128 + 44)), 0.06);
+    const lenX = Math.max(ext * (0.15 + 0.6 * glslHash(icx, seed * 128 + 44)), 0.09);
     const iyb = Math.floor(y / 0.07 + 0.5);
     const icy = Math.trunc(Math.min(Math.max(iyb, -30), 30)) + 32;
-    const bendY = 8 * (glslHash(icy, seed * 128 + 47) - 0.5) * (inDist * inDist);
+    const bendY = 2.4 * (glslHash(icy, seed * 128 + 47) - 0.5) * Math.max(inDist - 0.025, 0);
     const onY = Math.abs(y - bendY - iyb * 0.07) < 0.016 && glslHash(icy, seed * 128 + 41) < 0.45;
-    const lenY = Math.max(ext * (0.15 + 0.6 * glslHash(icy, seed * 128 + 45)), 0.06);
+    const lenY = Math.max(ext * (0.15 + 0.6 * glslHash(icy, seed * 128 + 45)), 0.09);
     const rebarOn = h.k[i][2] > 0.5;
     const stub = rebarOn && gone && ((onX && inDist < lenX) || (onY && inDist < lenY));
     const onFace = Math.abs(n[0] * a[0] + n[1] * a[1] + n[2] * a[2]) >= 0.5;
-    if (gone && !stub && !rubble && (onFace || Math.abs(ax) < 0.1)) return null;
+    if (gone && !stub && !rubble && !deep && (onFace || Math.abs(ax) < 0.1)) return null;
+    if (deep) {
+      if (onFace && gone) {
+        const dcell = Math.trunc(Math.min(Math.max(Math.floor(x / 0.04), -31), 31)) + 32 + 64 * (Math.trunc(Math.min(Math.max(Math.floor(y / 0.04), -31), 31)) + 32);
+        const light = glslHash(dcell, seed * 128 + 48) < 0.35;
+        tint = [...(light ? mix3(h.interior, h.lip, 0.3) : h.interior), 1];
+      }
+      continue;
+    }
     if (!onFace) continue;
     od = Math.max(od, 0);
     const spallEdge = spall * glslPolyEdge(th, seed, 34, 35, 6, 0.55, 0.7) * glslTeeth(th, seed);
@@ -282,16 +291,16 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     if (pitMark > 0.5 && tint[3] < 0.9) tint = [...h.crack, 0.9];
     if (!gone && od < 0.03) tint = [...h.lip, 1];
     if (shape !== 0 && !gone && inSpall && tint[3] < 0.85) tint = [...h.scar, 0.85];
-    if (bar) tint = [...mix3(h.lip, h.crack, 0.8), 1];
+    if (bar) tint = [...mix3(h.lip, h.crack, stub ? 0.5 : 0.8), 1];
     if (rubble) tint = [...(rubbleDark ? h.lip : h.scar), 1];
     const fanH = glslHash(0, seed * 128 + 36);
     const fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * 1.2;
     const fc = Math.max(Math.cos(th - fanAt), 0);
-    const fan = 0.25 + 0.75 * fc;
-    const reachS = soot * (1 + 1.5 * fc);
-    const fall = 1 - Math.min(rhoT / Math.max(reachS, 0.000001), 1);
-    const sootA = 1 * Math.sqrt(Math.sqrt(fall)) * (0.75 + 0.25 * glslNoise(th, seed, 8)) * fan;
-    if (tint[3] < sootA) tint = [...mix3(h.halo, h.crack, fall), sootA];
+    const reachS = soot * ((roof ? 0.7 : 0.5) + (roof ? 0.6 : 2) * fc);
+    const edgeS = reachS * (0.45 + 0.35 * glslNoise(th, seed, 8) + 0.2 * glslNoise(th * 4, seed, 8));
+    const fall = 1 - Math.min(rhoT / Math.max(edgeS, 0.000001), 1);
+    const sootA = rhoT < edgeS ? 1 * (0.75 + 0.25 * fall) : 0;
+    if (tint[3] < 0.5 && sootA > 0) tint = [...mix3(h.halo, h.crack, Math.min(fall * 2, 1)), sootA];
   }
   return { tint };
 }
@@ -482,6 +491,41 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
     });
     expect(lip, 'the grid finds a lip fragment').toBeDefined();
     expect(ops(lip as V3, true, null, HOLES).rgb).toEqual(HOLES.lip);
+  });
+
+  it('GH-1947 (RL Old Mac\'s last round, S76): a floor beneath a roof hole is DARK inside its outline, kept, and nothing else', () => {
+    const UP: V3 = [0, 1, 0];
+    // One live hole (n 1); the other five rows are the fixture's, past the count.
+    const ROOF: OracleHoles = { ...HOLES, n: 1, c: [[5, 2, 5, 0.3], ...HOLES.c.slice(1)], a: [[0, 1, 0, 37], ...HOLES.a.slice(1)], s: [[0.3, 1, 0.3, 0.3], ...HOLES.s.slice(1)], k: [[4, 1.5, 1, 0], ...HOLES.k.slice(1)] };
+    let dark = 0;
+    let untouched = 0;
+    for (let x = 4.4; x <= 5.6; x += 0.02) {
+      for (let z = 4.4; z <= 5.6; z += 0.02) {
+        // The floor between storeys, 0.65 under the roof hole (just past its 0.6 cut), and one 3.2 under (past the reach).
+        for (const [y, far] of [[2 - 0.65, false], [2 - 3.2, true]] as const) {
+          const p: V3 = [x, y, z];
+          const want = glslFragment(p, true, BASE, null, ROOF, UP);
+          const got = ops(p, true, null, ROOF, UP);
+          expect(got.keep, `${p.join(',')}`).toBe(want === null ? 0 : 1);
+          expect(got.keep).toBe(1);
+          got.rgb.forEach((c, i) => expect(c).toBeCloseTo((want as V3)[i], 12));
+          const isBase = got.rgb.every((c, i) => c === BASE[i]);
+          if (far) expect(isBase, 'past the dark floor\'s reach').toBe(true);
+          else if (isBase) untouched++;
+          else {
+            // The interior tone, or the interior toward the lip (a debris chunk): darker than the base.
+            const lum = (c: readonly number[]): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            expect(lum(got.rgb)).toBeLessThan(lum(BASE));
+            dark++;
+          }
+        }
+      }
+    }
+    expect(dark, 'the floor under the opening is dark').toBeGreaterThan(200);
+    expect(untouched, 'the floor outside the outline is untouched').toBeGreaterThan(500);
+    // A WALL hole never paints a floor beneath: the same point, the hole's axis +x, past its depth.
+    const wallHole: OracleHoles = { ...ROOF, a: [[1, 0, 0, 37], ...HOLES.a.slice(1)] };
+    expect(ops([5 - 0.65, 2, 5], true, null, wallHole, UP).rgb).toEqual(BASE);
   });
 
   it('GH-1947: a roof above a wall breach takes none of its marks, and the opening still cuts whatever the face', () => {
@@ -815,12 +859,12 @@ describe('G6: no trigger, no change (literals from the base)', () => {
     // Moved again, on purpose, by the photographs' shapes (the lead: "no round cuts"): polygons, teeth, the mesh, the fan.
     // And again by RL Old Mac's review: the scar, broken cracks, the sill rubble, bar stubs, the fan down a wall.
     expect([sha(c.vertex), sha(c.fragment)]).toEqual(['a491ed32c0d86939', '682bafdb1160be02']);
-    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', 'c63e407b37b15280']);
-    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', '0e7f4c5dddc2ac4d']);
-    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', '8c2fe7986750ac32']);
+    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', 'e914cfab1b2ae036']);
+    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', '83f72766b6f9ed8c']);
+    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', '709dee9c1e8a565d']);
     expect([sha(cm.vertex), sha(cm.fragment)]).toEqual(['b8d81dc534a98db5', '64c6d08ad774cbf5']);
     expect([sha(cn.vertex), sha(cn.fragment)]).toEqual(['fb88b6d8e2fd43e6', 'ff1c4db3f6c29c6f']);
-    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', 'b61cdbafe6d78eda']);
+    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', 'e958548c46d5f3fb']);
   });
 
   it('an uncut, unholed band material is adopted by nothing and compiles to the node program it compiled to before', async () => {
