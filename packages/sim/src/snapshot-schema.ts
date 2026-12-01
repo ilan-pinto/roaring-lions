@@ -418,6 +418,10 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // hash(): both state, read by selectTarget's second scan on every tick after.
   { name: 'civFire', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'civFireLive', cls: 'state', kind: SCALAR },
+  // GH-66 (S1, barriers), APPENDED. The vehicle-only barrier column (set while a live wheeled barrier stands, cleared on its
+  // collapse) and the flag that folds it into hash(): both state. `blockedVehicleMask` is derived from it and already a row.
+  { name: 'barrierWheel', cls: 'state', kind: typed('Uint8Array', 'cells') },
+  { name: 'barrierLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

@@ -185,14 +185,15 @@ describe("the Te'o 155 lands as its class (GH-1197 P1)", () => {
     r.dispose();
   });
 
-  it('spawns the class recipe, 76 billows, once the flipbook can draw', () => {
+  it('spawns the class recipe, 33 billows, once the flipbook can draw', () => {
     const { r, p, shooter, target } = world('kdf/spg_long_range.json', 't_spg');
     p.flipbook.setAtlases(new THREE.Texture(), new THREE.Texture());
     const spawn = vi.spyOn(p.flipbook, 'spawnRecipe');
     r.onEvents([fireEvent(shooter, target, 'howitzer_155')]);
     landAll(r, p);
     const counts = spawn.mock.calls.map(([layers]) => layers.reduce((n, l) => n + l.count, 0));
-    expect(counts).toContain(76);
+    // GH-1918: 76 before; the class's jets replace its 36 dirt and halve its 14-billow column: 1 + 5 + 7 + 20.
+    expect(counts).toContain(33);
     r.dispose();
   });
 });
