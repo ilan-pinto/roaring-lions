@@ -76,6 +76,10 @@ rulings win over everything else, this skill included. The station playbooks are
    - `HOLD FOR LEAD`, `NEXT RELEASE` or `PARKED` in the title, or a blocking label;
    - a bot author, a fork or a draft;
    - `packages/sim/**` without `sim-guard:approved` from an approver.
+
+   **Physics review, on art-related work.** When `pnpm factory:verify` prints `reviews advised: physics-reviewer` (art,
+   render, effects data, unit motion or sim movement changed), the steward also asks `physics-reviewer`, beside the
+   usual reviewer. It is advice: it never blocks a merge, and any gameplay fix it proposes goes to the lead as a trade.
 7. **Close the day.** Update the plan page from `--status`. Ask the lead only what only the lead can answer (below).
 
 ## The worker brief
