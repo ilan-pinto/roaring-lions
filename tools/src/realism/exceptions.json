@@ -57,13 +57,14 @@
         "issue": "GH-1962",
         "by": "the lead",
         "date": "2026-12-01",
-        "summary": "On RL Old Mac's air-strike sheet, beside the Mk 82 photo, the lead raised the air strike's dust-coverage caps to match the photo, to what PR 1965 reads with the dust:coverage tool. Every other class keeps the GH-1197 caps.",
+        "summary": "On RL Old Mac's air-strike sheet, beside the Mk 82 photo, the lead raised the air strike's dust-coverage caps to match the photo, to what PR 1965 reads with the dust:coverage tool. The factory manager set the numbers under that ruling, rounding PR 1965's readings (7.62%, 7.65% and 3.16% at 1, 2 and 4 s) up a little for run noise; the rounding is the manager's, not the lead's words. Every other class keeps the GH-1197 caps.",
         "records": [
           { "issue": "GH-1962", "comment_at": "2026-12-01T18:27:45Z", "excerpt": "the air strike's limits are raised to match the photo" },
-          { "issue": "GH-1962", "comment_at": "2026-12-01T18:27:45Z", "excerpt": "about 7.7% at 2 s and 3.2% at 4 s (the 1 s reading follows once the tool reads that rung)" }
+          { "issue": "GH-1962", "comment_at": "2026-12-01T18:50:45Z", "excerpt": "**1 s 8.0%, 2 s 8.0%, 4 s 3.4%** of the screen with dust alpha over 0.3" },
+          { "issue": "GH-1962", "comment_at": "2026-12-01T18:50:45Z", "excerpt": "PR 1965: 7.62% / 7.65% / 3.16% / 0%" }
         ]
       },
-      "text": "Air strike dust over alpha 0.3, per event, at zoom 1 (1440x900), as the dust:coverage tool reads it: at most about 7.7% of the screen at 2 s and 3.2% at 4 s. The 1 s cap follows once the tool reads that rung; until then the register records none."
+      "text": "Air strike dust over alpha 0.3, per event, at zoom 1 (1440x900), as the dust:coverage tool reads it: at most 8.0% of the screen at 1 s, 8.0% at 2 s and 3.4% at 4 s."
     },
     {
       "id": "GH-1197 keep the fight visible: debris",

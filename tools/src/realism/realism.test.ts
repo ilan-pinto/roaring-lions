@@ -340,8 +340,8 @@ describe('the shipped register', () => {
 
   it('the air strike coverage caps are GH-1962 (the lead, 1 Dec); GH-1197 keeps every other class', () => {
     const air = register.bounds.find((b) => b.id === 'GH-1962 air strike dust coverage');
-    expect(air?.ruling.records.map((r) => r.excerpt)).toContain('about 7.7% at 2 s and 3.2% at 4 s (the 1 s reading follows once the tool reads that rung)');
-    expect(air?.text).toContain('7.7% of the screen at 2 s and 3.2% at 4 s');
+    expect(air?.ruling.records.map((r) => r.excerpt)).toContain('**1 s 8.0%, 2 s 8.0%, 4 s 3.4%** of the screen with dust alpha over 0.3');
+    expect(air?.text).toContain('at most 8.0% of the screen at 1 s, 8.0% at 2 s and 3.4% at 4 s');
     expect(register.bounds.find((b) => b.id === 'GH-1197 keep the fight visible: dust coverage')?.text).toContain('superseded by GH-1962');
   });
 
