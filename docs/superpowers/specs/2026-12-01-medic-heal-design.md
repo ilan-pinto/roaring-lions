@@ -338,7 +338,7 @@ highest-hp patient must fail the priority test; one that lets a formation member
 
 ## Appendix A: the probe (throwaway; sim only)
 
-`tools/src/zzprobe/medic-heal.ts`, not committed. Builds a bare `Sim` (48 x 48, seed 7), registers `inf_squad`,
+`tools/src/zzprobe/medic-heal.ts`, not committed; the source is below so the table can be reproduced. Builds a bare `Sim` (48 x 48, seed 7), registers `inf_squad`,
 `inf_medic_squad` and `wounded_kdf`, spawns one squad at (20, 20) and a medic at (20 + d, 20), writes
 `sim.state.hp[squad]` to the starting fraction, optionally queues a `move` for the medic at tick 1 and a
 `debugSplash` of 60 hp at a stated second, ticks 2400 times and prints `hp / max` every 200 ticks. The seven rows of
@@ -346,3 +346,41 @@ section 0.1 are its output verbatim. It reads `units` and the sim only: no UI, n
 
 What this does NOT show: a squad that is shot at, a medic that is in a real formation, the card chip in the game, or
 the player's experience of any of it. The playtest agent's walk (GH-1946) is the other half of the evidence.
+
+```ts
+// run from tools/: npx tsx src/zzprobe/medic-heal.ts
+import { units } from '../../../packages/data/src/index';
+import { Sim } from '../../../packages/sim/src/sim';
+import { fx } from '../../../packages/sim/src/fixed';
+
+const U = units as Record<string, never>;
+function run(label: string, o: { medic: boolean; dist: number; startFrac: number; medicMoves?: boolean; hitAt?: number; secs: number }): void {
+  const sim = new Sim({ seed: 7, width: 48, height: 48, capacity: 16 });
+  const sq = sim.addUnitType(U['inf_squad']);
+  const md = sim.addUnitType(U['inf_medic_squad']);
+  sim.addUnitType(U['wounded_kdf']);
+  const a = sim.spawn(sq, 0, fx.from(20), fx.from(20));
+  const m = o.medic ? sim.spawn(md, 0, fx.from(20 + o.dist), fx.from(20)) : -1;
+  const hp = sim.state.hp;
+  const max = (U['inf_squad'] as { hull: { hp: number } }).hull.hp;
+  hp[a] = fx.from(max * o.startFrac);
+  const trace: string[] = [];
+  let full = -1;
+  for (let t = 1; t <= o.secs * 20; t++) {
+    if (o.medicMoves && m >= 0 && t === 1) sim.queueCommand({ kind: 'move', ids: [m], x: fx.from(40), y: fx.from(20) } as never);
+    sim.tick();
+    if (o.hitAt !== undefined && t === o.hitAt * 20) sim.debugSplash(fx.from(20), fx.from(20), fx.from(2), fx.from(60), 0, m, -1);
+    const f = hp[a] / 65536 / max;
+    if (t % 200 === 0) trace.push(`${t / 20}s ${(f * 100).toFixed(0)}%`);
+    if (full < 0 && f >= 0.999) full = t / 20;
+  }
+  console.log(`${label}: ${trace.join('  ')}${full > 0 ? `  FULL at ${full}s` : ''}`);
+}
+run('no medic, 50%', { medic: false, dist: 0, startFrac: 0.5, secs: 120 });
+run('medic 1 tile, standing, 50%', { medic: true, dist: 1, startFrac: 0.5, secs: 120 });
+run('medic 2.4 tiles, standing, 50%', { medic: true, dist: 2.4, startFrac: 0.5, secs: 120 });
+run('medic 2.6 tiles, standing, 50%', { medic: true, dist: 2.6, startFrac: 0.5, secs: 120 });
+run('medic 1 tile, marching away, 50%', { medic: true, dist: 1, startFrac: 0.5, medicMoves: true, secs: 120 });
+run('medic 1 tile, standing, 20%', { medic: true, dist: 1, startFrac: 0.2, secs: 120 });
+run('medic 1 tile, standing, 50%, hit at 30s', { medic: true, dist: 1, startFrac: 0.5, hitAt: 30, secs: 120 });
+```
