@@ -612,7 +612,7 @@ export const WOUND_GONE = 4;
  *  after a medic delivers him to an evacuation point (or an air medevac lifts him) before `dischargePatient`'s rule sends him
  *  back to a squad -- the aid post's full `treat_s` (20 s), twice the stabilised man's 10 s at a post. 0 is today's
  *  behaviour exactly: he leaves the fight alive (`woundEvacuated`) and nobody gets him back. */
-export const EVAC_REJOIN_TICKS = 0;
+export const EVAC_REJOIN_TICKS = 200;
 /** `admittedAt` of a man held at the field (GH-1946), not at a structure: an index below any structure's. */
 export const ADMITTED_AT_FIELD = -2;
 /** `medState`: what a medic is doing. */

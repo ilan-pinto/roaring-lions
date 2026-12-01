@@ -27,6 +27,9 @@
 // save and the epoch moves with it; no existing pin moved.
 // Epoch 3, fingerprint 2339740055: the rescue rejoin (GH-1946 slice 1a) ADDED two `tuning.ts` exports, `EVAC_REJOIN_TICKS` (0: the rule off) and
 // `ADMITTED_AT_FIELD`, and moved no pin and no snapshot row, so only the fingerprint follows the tuning list. Switching the rule on is the next commit.
-export const SIM_EPOCH_RECORD = { epoch: 3, fingerprint: 2339740055 } as const;
+// Epoch 3, fingerprint 2225913766: the rescue rejoin is SWITCHED ON (GH-1946 slice 1b, `EVAC_REJOIN_TICKS` 200). No golden pin moved (`pnpm test:determinism`
+// x3 reads the same literals) and no snapshot row was added, so by this file's rule the epoch stays; but a mission save made mid-delivery on an older
+// build resumes on this one with the man held rather than evacuated, so the lead may want epoch 4: his call, flagged in the PR.
+export const SIM_EPOCH_RECORD = { epoch: 3, fingerprint: 2225913766 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
