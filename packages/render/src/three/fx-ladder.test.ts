@@ -91,7 +91,8 @@ function blastLevel(em: EmitterSpec, power: number): Level {
  * `munitions.json` must be named here (the coverage case below), so a new class
  * cannot slip off the ladder unread.
  */
-const SHELL_RUNG: readonly MunitionClassId[] = ['grenade', 'mortar', 'direct_he', 'heavy_artillery', 'blade'];
+// GH-1930: the tank gun's structure and ground strike is a landing blast like a shell's: the shell rung.
+const SHELL_RUNG: readonly MunitionClassId[] = ['grenade', 'mortar', 'direct_he', 'heavy_artillery', 'blade', 'tank_gun'];
 const SUPPORT_RUNG: readonly MunitionClassId[] = ['air_strike'];
 const DEMOLITION_RUNG: readonly MunitionClassId[] = ['demolition'];
 

@@ -121,6 +121,7 @@ export const CLASS_ROWS: Readonly<Record<string, string | null>> = {
   air_strike: 'Mk 82', // §6: "If read as a Mk 82"
   demolition: null, // no row: a placed charge, not a munition of the table
   blade: null, // the D9's blade: no blast
+  tank_gun: '120 mm tank HE [est. W]', // GH-1930: the tank gun's multi-purpose HE round, sized as this row
 };
 
 export const MUNITIONS_TABLE_HEADER = 'Item | W (kg TNT) | Fireball D (m)';
