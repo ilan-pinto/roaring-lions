@@ -1,8 +1,5 @@
 {
   "units": [],
-  "rules": [
-    "A medic who carries a wounded man to the evacuation point now gets him back to his squad 20 seconds later, a little weaker each time.",
-    "A medic team with nothing to rescue now walks to the nearest damaged squad and stands beside it so it heals, or you can right-click a damaged squad to send it."
-  ],
+  "rules": ["A medic who carries a wounded man to the evacuation point now gets him back to his squad 20 seconds later, a little weaker each time."],
   "fixes": []
 }
