@@ -310,7 +310,7 @@ export function withClassColumn(recipe: readonly FlipbookLayerSpec[], row: Munit
   const top = smokeUpFor(row.dust.column_tiles, COLUMN_READ_S);
   const spread = row.dust.spread;
   return recipe.map((l) =>
-    l.type === 'smoke'
+    l.type === 'smoke' && l.at_ground !== true
       ? {
           ...l,
           velocity: {

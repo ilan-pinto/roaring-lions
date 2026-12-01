@@ -390,7 +390,7 @@ describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
   const cases: Case[] = [
     { name: 'shell_impact (mortar 0.3)', layers: shellLayers, args: [3, 1.5, -2, 0.3], oracle: (fx, r) => mockShell(fx, r, 3, 1.5, -2, 0.3) },
     { name: 'shell_impact (Grad 0.45)', layers: shellLayers, args: [3, 1.5, -2, 0.45], oracle: (fx, r) => mockShell(fx, r, 3, 1.5, -2, 0.45) },
-    { name: 'missile_impact', layers: missileImpact.flipbook as FlipbookLayerSpec[], args: [0, 0.4, 7, 0.5], oracle: (fx, r) => mockMissileImpact(fx, r, 0, 0.4, 7, 0.5) },
+    { name: 'missile_impact', layers: (missileImpact.flipbook as FlipbookLayerSpec[]).filter((l) => l.at_ground !== true), args: [0, 0.4, 7, 0.5], oracle: (fx, r) => mockMissileImpact(fx, r, 0, 0.4, 7, 0.5) },
     { name: 'catastrophic_kill', layers: catastrophicKill.flipbook as FlipbookLayerSpec[], args: [-4, 2, 1, 0.8], oracle: (fx, r) => mockKill(fx, r, -4, 2, 1, 0.8) },
     { name: 'fire_apfsds', layers: fireApfsds.flipbook as FlipbookLayerSpec[], args: [1, 1.2, 2, 1, 0.7, 0.3], oracle: (fx, r) => mockMuzzle(fx, r, 1, 1.2, 2, 0.7, 0.3, 1) },
     { name: 'fire_heat', layers: fireHeat.flipbook as FlipbookLayerSpec[], args: [1, 1.2, 2, 0.6, 2.5, 0.3], oracle: (fx, r) => mockMuzzle(fx, r, 1, 1.2, 2, 2.5, 0.3, 0.6) },
@@ -411,7 +411,7 @@ describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
     });
   }
 
-  it('shell recipe = 29 instances (4 fire, 16 dirt, 9 smoke), missile 22 (4/12/6), kill = 91 (17 fire, 38 smoke, 36 spark), muzzle = 10 (1/3/6)', () => {
+  it('shell recipe = 29 instances (4 fire, 16 dirt, 9 smoke), missile 22 (4/12/6) + 4 grounded smoke (GH-1962), kill = 91 (17 fire, 38 smoke, 36 spark), muzzle = 10 (1/3/6)', () => {
     // Was kill = 36 (10 fire, 26 smoke): the P2 recipe adds 7 fire (cook-off
     // 3 -> 10), 12 smoke (column 16 -> 24, ring 10 -> 14) and 36 sparks.
     const tallyOf = (layers: readonly FlipbookLayerSpec[]): number[] => {
@@ -422,7 +422,9 @@ describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
     };
     // Was [4, 6, 12]. Smoke 6 -> 9 and dirt 12 -> 16 (the lead, 23 Oct, Q6).
     expect(tallyOf(shellLayers)).toEqual([4, 9, 16, 0]);
-    expect(tallyOf(missileImpact.flipbook as FlipbookLayerSpec[])).toEqual([4, 6, 12, 0]);
+    // The mock's recipe, then the GH-1962 grounded cloud (4 smoke, `at_ground`) the photo gate added under it.
+    expect(tallyOf((missileImpact.flipbook as FlipbookLayerSpec[]).filter((l) => l.at_ground !== true))).toEqual([4, 6, 12, 0]);
+    expect(tallyOf(missileImpact.flipbook as FlipbookLayerSpec[])).toEqual([4, 10, 12, 0]);
     expect(tallyOf(catastrophicKill.flipbook as FlipbookLayerSpec[])).toEqual([17, 38, 0, 36]); // Was [23, 50, 0, 36]: option A trim (23 Oct).
     expect(tallyOf(fireApfsds.flipbook as FlipbookLayerSpec[])).toEqual([1, 3, 6, 0]);
     expect(tallyOf(fireHeat.flipbook as FlipbookLayerSpec[])).toEqual([1, 3, 6, 0]);
@@ -610,7 +612,7 @@ describe('white HE smoke', () => {
 
   it('the HE recipes (shell, barrage, air strike) are grey-brown dust (tint 0.8, no white, GH-1962: the photos show fresh bursts grey-brown); missile and kill have no white either', () => {
     const smokeOf = (file: string): FlipbookLayerSpec[] =>
-      (JSON.parse(readFileSync(path.join(VFX_DIR, file), 'utf8')) as { flipbook: FlipbookLayerSpec[] }).flipbook.filter((l) => l.type === 'smoke');
+      (JSON.parse(readFileSync(path.join(VFX_DIR, file), 'utf8')) as { flipbook: FlipbookLayerSpec[] }).flipbook.filter((l) => l.type === 'smoke' && l.at_ground !== true);
     for (const f of ['shell_impact.json', 'barrage_impact.json', 'air_strike_impact.json']) {
       const layers = smokeOf(f);
       expect(layers.length, f).toBeGreaterThan(0);

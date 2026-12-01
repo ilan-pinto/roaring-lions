@@ -333,7 +333,9 @@ describe('the emitter classes stand their dust column at the table figure (GH-19
     (JSON.parse(readFileSync(new URL(`../../../../data/vfx/${id}.json`, import.meta.url), 'utf8')) as { flipbook: import('../vfx/emitters').FlipbookLayerSpec[] }).flipbook;
   // flipbook-fx.ts's smoke: vel * (1 - exp(-1.2 age)) / 1.2 + 0.22 age, read at 3 s. Spelled out here, not imported.
   const topAt3s = (up: number) => (up * (1 - Math.exp(-1.2 * 3))) / 1.2 + 0.22 * 3;
-  const smokeOf = (r: readonly import('../vfx/emitters').FlipbookLayerSpec[]) => r.filter((l) => l.type === 'smoke');
+  // The COLUMN's smoke layers: a ground-hugging one (`at_ground`: the dense core, the grounded cloud) is not the column.
+  const smokeOf = (r: readonly import('../vfx/emitters').FlipbookLayerSpec[]) => r.filter((l) => l.type === 'smoke' && l.at_ground !== true);
+  const groundSmokeOf = (r: readonly import('../vfx/emitters').FlipbookLayerSpec[]) => r.filter((l) => l.type === 'smoke' && l.at_ground === true);
 
   // The approved figures, as literals (lead, 1 Dec 2026: "raise the heights toward the real values"): tiles of 3 m.
   const FIGURES: ReadonlyArray<readonly [MunitionClassId, number, readonly string[]]> = [
@@ -401,10 +403,8 @@ describe('the emitter classes stand their dust column at the table figure (GH-19
 
   it('fresh bursts are grey-brown dust, not white HE smoke: tint 0.8 and no `white` on the four emitters (the photos, via RL Old Mac)', () => {
     for (const id of ['shell_impact', 'missile_impact', 'barrage_impact', 'air_strike_impact']) {
-      for (const l of smokeOf(emitterRecipe(id))) {
-        expect(l.tint, id).toBe(0.8);
-        expect((l as { white?: number }).white, id).toBeUndefined();
-      }
+      for (const l of smokeOf(emitterRecipe(id))) expect(l.tint, id).toBe(0.8);
+      for (const l of emitterRecipe(id)) expect((l as { white?: number }).white, id).toBeUndefined();
     }
   });
 
@@ -417,6 +417,21 @@ describe('the emitter classes stand their dust column at the table figure (GH-19
     expect(own.stretch_s).toBe(-0.3);
     expect(own.alpha).toBeCloseTo(0.3, 9);
     expect(shared.alpha).toBeCloseTo(0.6, 9);
+  });
+
+  it('the air strike\'s dense dark core and the RPG\'s grounded cloud are ground-hugging smoke the column rule and the jets body leave alone (GH-1962, Old Mac\'s round 2)', () => {
+    const strike = emitterRecipe('air_strike_impact');
+    const core = groundSmokeOf(strike);
+    expect(core.length).toBe(1);
+    expect(core[0]).toMatchObject({ count: 6, tint: 0.35, duration_ms: [2500, 3500], velocity: { radial: [0.8, 2.0], up: [0.7, 2.9] } });
+    const missile = groundSmokeOf(emitterRecipe('missile_impact'));
+    expect(missile.length).toBe(1);
+    expect(missile[0]).toMatchObject({ count: 4, tint: 0.4, velocity: { up: [0.1, 0.5] } });
+    // Neither the class column nor the jets body touches a ground layer: it comes through as the very object it went in as.
+    for (const [cls, rec] of [['air_strike', strike], ['direct_he', emitterRecipe('missile_impact')]] as const) {
+      const through = jetsBody(withClassColumn(rec, munitionRow(cls)), undefined, munitionRow(cls).jets?.body);
+      for (const g of groundSmokeOf(rec)) expect(through.some((l) => l === g), `${cls} ground layer survives`).toBe(true);
+    }
   });
 
   it('the heights rise with the class, like the real ones: grenade < mortar < direct_he < air_strike', () => {
