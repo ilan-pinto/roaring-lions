@@ -447,8 +447,8 @@ export const layouts = [layoutAssembly] as const;
 export const assemblyLayout = layoutAssembly;
 
 // Avatar presets (GH-1075 P1): the catalogue, the frozen default pool, the shared default rule.
-export { avatarPresets, defaultAvatarPool, defaultAvatar, resolveAvatar, isAvatarPreset, fnv1a32, LAST_RESORT_AVATAR } from './avatar';
-export type { AvatarPreset, AvatarView, AvatarInput } from './avatar';
+export { avatarPresets, avatarFrames, defaultAvatarPool, defaultAvatar, resolveAvatar, isAvatarPreset, isShelfPreset, shelfCosmeticOf, shelfPresets, fnv1a32, LAST_RESORT_AVATAR } from './avatar';
+export type { AvatarPreset, AvatarView, AvatarInput, OwnedCosmetics, ShelfPreset } from './avatar';
 
 /** Colour grades (look uplift L2, GH-943): data/grades/*.json against grade.schema.json, in sorted
  *  directory order. Hand-kept, so `index.test.ts` pins it to the directory: an unregistered file
