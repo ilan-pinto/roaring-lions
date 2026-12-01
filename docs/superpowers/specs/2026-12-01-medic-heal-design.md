@@ -1,8 +1,14 @@
 # Medics heal damaged squads (design)
 
 GH-1946. Design only: nothing here is built. Lane C (sim) with a Lane A (UI) tail. Written against `origin/dev` at
-`36dff8876` (1 Dec 2026). **HOLD FOR LEAD**: every open point is a numbered decision in section 8, each with a
-recommendation and a default that applies if the lead does not rule.
+`36dff8876` (1 Dec 2026). Every open point is a numbered decision (D1 to D20: section 8 and section 10), each with a
+recommendation and a default.
+
+**RULED (the lead, 1 Dec 2026, on GH-1946): all twenty recommendations, D1 to D20, are accepted as written.** The defaults
+stand where a decision gave one. Builds follow as two R4 slices, one PR each: (1) the rejoin (section 10, staged behind
+`EVAC_REJOIN_TICKS = 0`, then switched on), (2) the TEND job and the `tend` order (sections 2 to 7, engine first with the
+data off, then switched on in the campaign). The rescue-visibility pack (D9) is PR 1950's. Versus stays closed to TEND
+(D11) until the 54-cell read.
 
 The lead's ruling (1 Dec): "both", meaning a heal AND a visible rescue. His complaint: "in all the games that I played,
 I was not able to cure or use the medic squads in order to heal units."
