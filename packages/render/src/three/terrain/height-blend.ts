@@ -141,7 +141,7 @@ export function heightBlendMasks<T>(
   const patch = o.add(one, o.mul(lit(PATCH_AMPLITUDE), o.sub(o.mul(lit(2), n), one)));
   const eP = o.clamp01(o.mul(eRaw, patch));
   const exposure = options.textureEdge
-    ? o.clamp01(o.add(eP, o.mul(o.mul(o.mul(o.mul(lit(TEXTURE_EDGE_GAIN), o.sub(lr, one)), lit(4)), eP), o.sub(one, eP))))
+    ? o.clamp01(o.add(eP, o.mul(o.mul(o.mul(lit(TEXTURE_EDGE_GAIN), o.sub(lr, one)), lit(4)), o.sub(one, eP)) /* G7 MUTATION (node zero): the edge term loses its eRaw/eP factor */))
     : eP;
   const joint = options.joints
     ? o.mul(exposure, o.sub(one, o.smoothstep(lit(JOINT_RATIO_LO), lit(JOINT_RATIO_HI), lr)))
