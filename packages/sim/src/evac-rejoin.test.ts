@@ -124,7 +124,10 @@ describe('a rescued man rejoins his squad 20 s after delivery (GH-1946)', () => 
     const evs = w.sim.tick();
     expect(of(evs, 'woundEvacuated')).toEqual([]);
     expect([w.sim.state.alive[man], w.sim.state.woundState[man], col(w.sim, 'admittedAt')[man]]).toEqual([0, 3, -2]);
-    for (let t = 0; t < REJOIN; t++) w.sim.tick();
+    // Exactly 200 ticks after the lift, as on the ground: 199 later he is still held, the 200th puts him back.
+    for (let t = 0; t < REJOIN - 1; t++) w.sim.tick();
+    expect([col(w.sim, 'figuresUp')[squad], w.sim.state.woundState[man]]).toEqual([3, 3]);
+    w.sim.tick();
     expect(col(w.sim, 'figuresUp')[squad]).toBe(4);
   });
 

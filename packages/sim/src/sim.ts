@@ -4899,6 +4899,10 @@ export class Sim {
       this.pendingEvents.push({ kind: 'setupBell', tick: this.tickCount });
       this.resnapBlockedGoals();
     }
+    // GH-1946: men a medic delivered to the field (an evac point, a medevac) count their delay down and rejoin. FIRST in the tick, before
+    // every path that hands a man off (a ground carrier's `stepEvacuation`, an air carrier's lift in `stepAirCarriers` or an unload order in
+    // `applyCommands`), so the tick he is handed off counts nothing on any path and he rejoins EVAC_REJOIN_TICKS ticks later exactly.
+    this.stepRecovery();
     this.applyCommands();
     // GH-1438 E1: directly after the commands and before anything reads `blocked` (digging, detection, movement,
     // the fields), so passability is fixed for the whole tick.
@@ -4942,9 +4946,6 @@ export class Sim {
     // within reach this tick -- after movement, like evacuation, and before it, so a carrier
     // standing on both a post and an evac point delivers to the post.
     this.stepAidPosts();
-    // GH-1946: men a medic delivered to the field (an evac point, a medevac) count their delay down and rejoin. BEFORE
-    // `stepEvacuation`, so the tick a man is handed off counts nothing and he rejoins EVAC_REJOIN_TICKS ticks later exactly.
-    this.stepRecovery();
     // GH-707 Task 4: a ground carrier on its side's evac point, after it moved and its riders
     // with it. Nothing without wound content.
     this.stepEvacuation();
