@@ -6,7 +6,7 @@
 // each other, and the ones where a field says something that is not true.
 
 import { describe, expect, it } from 'vitest';
-import { AIR_AIRBORNE, AIR_LANDED, AIR_LANDING, AIR_LIFTING, TICKS_PER_SECOND } from '@lions/sim';
+import { AIR_AIRBORNE, AIR_LANDED, AIR_LANDING, AIR_LIFTING, TICKS_PER_SECOND, WOUND_DOWN, WOUND_STABILISED } from '@lions/sim';
 import {
   beatDwellMs,
   clocklessObjectives,
@@ -256,6 +256,14 @@ describe('countSuppressed', () => {
       [1, 0, 0, 1],
     ]);
     expect(countSuppressed(s, 2)).toEqual({ pinned: 1, broken: 1 });
+  });
+
+  it('a man lying wounded is no one broken or pinned, whatever flags the sim holds on him (GH-1946)', () => {
+    const s = { ...force([[1, 0, 1, 1], [1, 0, 1, 1], [1, 0, 1, 1], [1, 0, 0, 1]]), woundState: [WOUND_DOWN, WOUND_STABILISED, 0, 0] };
+    expect(countSuppressed(s, 4)).toEqual({ pinned: 1, broken: 1 });
+    // the same force without the wound column reads as before: three broken, one pinned
+    const { woundState: _unused, ...plain } = s;
+    expect(countSuppressed(plain, 4)).toEqual({ pinned: 1, broken: 3 });
   });
 
   it('stops at entityCount rather than at array length', () => {

@@ -128,6 +128,7 @@ import { ambienceBedToPlay } from './ambience';
 import { installConfirmCue } from './ui/confirm-cue';
 import { CivFlightWatch, type CivObservation } from './ui/civ-flight';
 import { refugeJump, sayFlight } from './ui/refuge-ping';
+import { evacMarks, evacPoint } from './ui/evac-mark';
 import { INITIAL_PINNED_NOTE, pinnedOrderNote } from './ui/pinned-order';
 import { isPinned } from './ui/pinned';
 import { freePlayMapIds, showMenu, showCampaign, showSandbox } from './ui/menu';
@@ -2652,6 +2653,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    * nothing reaches into the runtime's private flight state (`evacuation.ts`,
    * `ui/civ-flight.ts`).
    */
+  /** GH-1946: side 0's evacuation point, for the field mark while a rescuer is selected. */
+  const evacSpot = evacPoint(map.markers);
   const refugeAt = mission
     ? refugePoint(mission, map.markers)
     : civRefuge
@@ -7879,7 +7882,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // F4 (R3): the camps' rally points, on demand only -- a row pinned, hovered
   // or focused, Set rally armed, or a few seconds after one is set. Null the
   // rest of the time, so no captured frame carries one.
-  renderer.rallyMarks = production?.rallyMarks(performance.now()) ?? null;
+  renderer.rallyMarks =
+    production?.rallyMarks(performance.now()) ??
+    // GH-1946: with an own medic or carrier of the wounded selected, the map's evacuation point is drawn, so the man being
+    // carried has somewhere on screen to go. On demand only, like the rally.
+    evacMarks(
+      evacSpot,
+      renderer.selection.flatMap((i) => {
+        if (sim.state.alive[i] !== 1 || !isOwnSide(sim.state.side[i], me)) return [];
+        const ty = sim.unitTypes[sim.state.typeIdx[i]];
+        if (ty.rescue === null && !(ty.canCarry?.includes('wounded') ?? false)) return [];
+        return [{ x: fx.toNumber(sim.state.posX[i]), y: fx.toNumber(sim.state.posY[i]) }];
+      })
+    );
 
   // Teach the hover, but only on a real change: `updateHover` runs every
   // frame, and an unchanged hover is not a new thing the player did.
