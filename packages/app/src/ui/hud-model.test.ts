@@ -262,7 +262,7 @@ describe('countSuppressed', () => {
     const s = { ...force([[1, 0, 1, 1], [1, 0, 1, 1], [1, 0, 1, 1], [1, 0, 0, 1]]), woundState: [WOUND_DOWN, WOUND_STABILISED, 0, 0] };
     expect(countSuppressed(s, 4)).toEqual({ pinned: 1, broken: 1 });
     // the same force without the wound column reads as before: three broken, one pinned
-    const { woundState: _unused, ...plain } = s;
+    const plain = { alive: s.alive, side: s.side, routed: s.routed, pinned: s.pinned };
     expect(countSuppressed(plain, 4)).toEqual({ pinned: 1, broken: 3 });
   });
 
