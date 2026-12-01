@@ -171,9 +171,17 @@ describe('buildMatchWorld with a pick (T1b, T2d): the sim saw only JSON', () => 
     expect(rt.logisticsOf(0)).toBe(1500 - 860);
   });
 
-  it('the outcome rule prices a side\'s cheapest armed unit at the doctrine\'s price', () => {
-    const w = buildMatchWorld(ECONOMY, ['kdf_armour', 'sarim_raid']);
-    expect(productionOf(w)).toBeDefined();
+  it('the outcome rule prices a side\'s cheapest armed unit at the doctrine\'s price, not the unit file\'s', () => {
+    // A stub runtime: one living, idle line and a purse of 150 on both sides. The Lavi's file price is 906, so only a doctrine that charges 100 can field one.
+    const rt = { productionLines: () => [{ alive: true, current: null, items: [] as string[] }], logisticsOf: () => 150, popCapped: () => false };
+    const world = (price: number): Parameters<typeof productionOf>[0] => {
+      const d = { ...resolvedDoctrineOf('kdf', null), menu: ['mbt_lavi'], prices: { mbt_lavi: price } };
+      return { runtime: rt, factions: ['kdf', 'kdf'], doctrineBySide: [d, d], winMode: null };
+    };
+    expect(productionOf(world(100))?.canField(0)).toBe(true);
+    expect(productionOf(world(100))?.canField(1)).toBe(true);
+    // The control that makes the line above the doctrine's: the same purse against the file's own price cannot field one.
+    expect(productionOf(world(906))?.canField(0)).toBe(false);
   });
 
   it('T2d: a doctrine room\'s sim.hash() at tick 0 is the unpicked room\'s, byte for byte', () => {

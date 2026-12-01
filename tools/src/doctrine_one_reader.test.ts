@@ -28,7 +28,7 @@ function sources(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-const files = ROOTS.flatMap((r) => sources(join(ROOT, r))).map((p) => relative(ROOT, p).replaceAll('\\', '/'));
+const files = [...ROOTS.flatMap((r) => sources(join(ROOT, r))), ...readdirSync(join(ROOT, 'tools')).filter((n) => n.endsWith('.mjs')).map((n) => join(ROOT, 'tools', n))].map((p) => relative(ROOT, p).replaceAll('\\', '/'));
 const isTest = (f: string): boolean => /\.test\.(ts|tsx)$/.test(f);
 
 /** The files allowed to INDEX the base record, each with why. A demotion assertion below fails when one stops reading it. */
@@ -37,23 +37,29 @@ const INDEXED_ALLOWED: Readonly<Record<string, string>> = {
   'packages/app/src/doctrine-prepass.test.ts': 'the one reader\'s test: its literal oracles read the base files',
   'tools/src/doctrine_balance.test.ts': 'the balance gate\'s own test resolves each pick against its base file, data and not a room',
 };
-/** The non-test files that IMPORT the base record by name, each with why: an alias (`const d = doctrines; d[x]`, `(doctrines as T)[x]`)
+/** The non-test files that MENTION the base record in code (an import, a namespace, a re-export), each with why: an alias (`const d = doctrines; d[x]`, `(doctrines as T)[x]`)
  *  is invisible to the indexed pattern, so the import is the thing counted. Every one reads a BASE file for a reason that is not a room's menu. */
 const IMPORTERS_ALLOWED: Readonly<Record<string, string>> = {
   'packages/app/src/doctrine-prepass.ts': 'the one reader',
   'packages/app/src/net/content-digest.ts': 'the shipped base files are in `Content` (the network hash of every room), as data and not as a side\'s menu',
   'packages/app/src/ui/stores-adds-view.ts': 'the Store lists the KDF base menu: a brigade shop, no room, no side',
   'tools/src/backtest/versus-probe.ts': 'the sweep harness lays an in-memory override over the base files before a world is built, and prints the start values; every read of a ROOM goes through the world',
+  'tools/validate_data.mjs': 'the data gate reads the base files to check them: data, no room',
+  'tools/validate_doctrine.mjs': 'the doctrine gate (P1-P10) reads the base files to check the picks against them: data, no room',
   'tools/src/large_map_verify.ts': 'a map-size verifier reads the base caps it is sizing a map against',
   'tools/src/rujm_sawda_verify.ts': 'a map verifier reads the base caps it is sizing a map against',
 };
-const IMPORT = new RegExp(`import\\s*\\{[^}]*\\b${WORD}\\b[^}]*\\}\\s*from\\s*'@lions/data(/content)?'`, 'g');
+/** Any mention of the identifier in CODE (comments stripped): a named import in either quote style, `import * as D` then `D.<it>`, a re-export, a cast, an alias. */
+const IMPORT = new RegExp(`\\b${WORD}\\b`, 'g');
 
 describe('T7: one reader of a doctrine file', () => {
   it('the scanner sees an indexed read, a dotted read, and ignores a comment (the controls)', () => {
     expect(hits(`const m = ${WORD}[faction].menu;`, INDEXED)).toBe(1);
     expect(hits(`import { a, ${WORD}, b } from '@lions/data';`, IMPORT)).toBe(1);
-    expect(hits(`import { a } from '@lions/data'; const x = (${WORD} as any)['kdf'];`, IMPORT)).toBe(0); // no import: nothing to alias
+    expect(hits(`import { a } from "@lions/data"; const x = (${WORD} as any)['kdf'];`, IMPORT)).toBe(1); // a cast, a double-quoted import
+    expect(hits(`import * as D from '@lions/data'; D.${WORD}.kdf.menu;`, IMPORT)).toBe(1); // a namespace import
+    expect(hits(`export { ${WORD} } from '@lions/data';`, IMPORT)).toBe(1); // a re-export
+    expect(hits(`// ${WORD} in a comment`, IMPORT)).toBe(0);
     expect(hits(`// a comment naming ${WORD}[faction]\n/* and ${WORD}[x] */ const a = 1;`, INDEXED)).toBe(0);
     expect(hits('', INDEXED)).toBe(0);
   });
@@ -75,7 +81,7 @@ describe('T7: one reader of a doctrine file', () => {
     for (const f of Object.keys(IMPORTERS_ALLOWED)) expect(hits(readFileSync(join(ROOT, f), 'utf8'), IMPORT), f).toBeGreaterThan(0);
   });
 
-  it('no non-test file imports the base record except the six named (an alias or a cast cannot hide a read)', () => {
+  it('no non-test file mentions the base record in code except the eight named (an alias or a cast cannot hide a read)', () => {
     const offenders = files.filter((f) => !isTest(f) && hits(readFileSync(join(ROOT, f), 'utf8'), IMPORT) > 0 && IMPORTERS_ALLOWED[f] === undefined);
     expect(offenders).toEqual([]);
   });
