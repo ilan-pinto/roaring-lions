@@ -603,12 +603,14 @@ describe('snapshot: fuzz', () => {
     }
     expect(columnWords.length).toBeGreaterThan(100);
     expect(view0.getUint32(columnWords[columnWords.length - 1], true)).toBe(
-      // the walk lands exactly on the last state column: `civFire` since GH-1438 E6 appended it (capacity long, 128, where
-      // the column before it, `stGateHold`, is 256: a walk that stops one column short reads 256 and fails here)
+      // the walk lands exactly on the last state column: `barrierWheel` since GH-66 S1 appended it (width * height long, 2304
+      // in this 48 x 48 world, where the column before it, `civFire`, is capacity long, 128: a walk that stops one column
+      // short reads 128 and fails here)
+      // (was `civFire` since GH-1438 E6 appended it, capacity long, 128, where the column before it, `stGateHold`, is 256)
       // (was `stKit`, read as 256, through GH-976 WP3's kit rows and GH-1438 E1's gate rows, whose last is also 256 long;
       // was `fmHomeY` since GH-859 P1b appended its fourteen, `fgMembers` since P1a appended the formation rows, `sepLast` since GH-421 appended its two, and
       // `prWeaponIdx` before that: each a typed column whose length word the walk must land on)
-      (props(a.sim).civFire as Uint8Array).length
+      (props(a.sim).barrierWheel as Uint8Array).length
     );
     // The tail: the last u32 that is the count of bytes after it, followed by '{'.
     let tailStart = -1;

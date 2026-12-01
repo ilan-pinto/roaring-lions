@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { FACTION_MATCHUP_MAPS, FLAG_SETUP_CAP_MINUTES as NET_FLAG_SETUP_CAP_MINUTES, FLAG_SETUP_MAPS, VERSUS_FAIR_MAPS, WIN_MODES as NET_WIN_MODES, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, economyRoom, validateConfig, winModeAllowed, winModeField, type MatchConfig } from '@lions/net';
 import { FLAG_SETUP_CAP_MINUTES, SETUP_BAND_TILES_48, SETUP_BAND_TILES_LARGE, SETUP_KIT, SETUP_SECONDS, STRUCTURE_SYMBOLS, TERRAIN_LEGEND, campYardZone, flagZone, parseMap, setupRegionOf, versusModeMissionOf, versusModes, versusRules, WIN_MODES, type MapJson, type VersusModeFileJson } from '@lions/data';
 import { maps } from '@lions/data/content';
-import { FOOT_OPEN, MODE_CAMP_REACH, OFFERED_MAPS, SETUP_BAND_TILES_48 as MJS_BAND_48, SETUP_BAND_TILES_LARGE as MJS_BAND_LARGE, SETUP_KIT as MJS_KIT, SETUP_SECONDS as MJS_SECONDS, WIN_MODES as MJS_WIN_MODES, setupRegion, versusModeFailures } from '../validate_versus_modes.mjs';
+import { FOOT_OPEN, MODE_CAMP_REACH, OFFERED_MAPS, SETUP_BAND_TILES_48 as MJS_BAND_48, SETUP_BAND_TILES_LARGE as MJS_BAND_LARGE, SETUP_KIT as MJS_KIT, SETUP_SECONDS as MJS_SECONDS, WIN_MODES as MJS_WIN_MODES, setupRegion, versusModeFailures, wheeledBarrierSymbols } from '../validate_versus_modes.mjs';
 import { CAMP_REACH, scanExit } from '../validate_versus_rules.mjs';
 import { LZ_SEARCH_TILES } from '../../packages/sim/src/tuning';
 import { SETUP_PLACEMENTS_PER_SIDE, fx } from '@lions/sim';
@@ -908,6 +908,11 @@ describe('GH-976 v2: flag_setup', () => {
     }
     for (const sym of Object.keys(TERRAIN_LEGEND)) expect(FOOT_OPEN.has(sym), `terrain ${sym}`).toBe(TERRAIN_LEGEND[sym].blocked === 0);
     for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(FOOT_OPEN.has(sym), `structure ${sym}`).toBe(false);
+  });
+
+  it('wheeledBarrierSymbols (GH-66 S1): only a wheeled barrier\'s symbol is walkable, read from the catalogue it is given', () => {
+    expect(wheeledBarrierSymbols({ jersey: { symbol: 'j', barrier: { blocks: 'wheeled' } }, fence: { symbol: 'f', barrier: { blocks: 'all' } }, hall: { symbol: 'h' } })).toEqual(['j']);
+    expect(wheeledBarrierSymbols({})).toEqual([]);
   });
 });
 
