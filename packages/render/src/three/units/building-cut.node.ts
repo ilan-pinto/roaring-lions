@@ -39,6 +39,7 @@ import { hookSegments } from '../material-names';
 import type { buildingFragmentOps, CutInput, Flow, HolesInput } from './building-cut-maths';
 import type { cutHookOf } from './cut-material';
 import type { holesHookOf } from './holed-material';
+import { VIEW_DIRECTION } from '../camera';
 
 /** The twin's shared maths and the legacy readers, INJECTED (`material-maths.ts`'s `building` slot). */
 export interface BuildingCutMaths {
@@ -213,7 +214,8 @@ export function createNodeBuildingMaterial(deps: BuildingTwinDeps, legacy: THREE
     // GH-1947: the face normal (the legacy `rlFn`), made a variable HERE, before any `If`: WGSL takes derivatives only in uniform
     // control flow, and an expression first used inside a hole's branch would be emitted there.
     const fn = T.normalize(T.cross(T.dFdx(wp), T.dFdy(wp))).toVar();
-    const f = maths.fragmentOps(o, io, flow, { p: [wp.x, wp.y, wp.z], front, n: [fn.x, fn.y, fn.z], base: [base.x, base.y, base.z], cut, holes });
+    const view: [N, N, N] = [T.float(VIEW_DIRECTION.x), T.float(VIEW_DIRECTION.y), T.float(VIEW_DIRECTION.z)];
+    const f = maths.fragmentOps(o, io, flow, { p: [wp.x, wp.y, wp.z], front, n: [fn.x, fn.y, fn.z], view, base: [base.x, base.y, base.z], cut, holes });
     return T.vec4(f.rgb[0], f.rgb[1], f.rgb[2], f.keep);
   })();
   bound.keep = res.w;

@@ -134,7 +134,7 @@ describe('the hook', () => {
     expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleS[${HOLE_CAP}];`);
     expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleK[${HOLE_CAP}];`);
     expect(HOLES_PARS_GLSL).toContain('if (abs(ax) >= 0.6 && !deep) continue;');
-    expect(HOLES_PARS_GLSL).toContain('bool deep = roof && ax <= -0.6 && ax > -3.0;');
+    expect(HOLES_PARS_GLSL).toContain('bool deep = roof && ax <= -0.1 && ax > -3.0;');
     expect(HOLES_PARS_GLSL).toContain('if (rhoT >= max(max(soot * 2.75, spall), ext * (2.4 + crackReach))) continue;');
     // GH-1947, the photographs (explosion-physics 7.6.1): the shard (7 vertices, 0.55-1.65, stretched to 1.8, stepped from 0.12 t on a
     // wall and slid up to half a block a course), the bay (5, 0.65-1.5), 24 teeth of 0.3, the straight chords between vertices.
@@ -169,10 +169,10 @@ describe('the hook', () => {
     expect(HOLES_PARS_GLSL).toContain('bool bar = stub || (rebarOn && !gone && od < 0.06 && (onX || onY));');
     expect(HOLES_PARS_GLSL).toContain('float ixb = floor(x / 0.07 + 0.5);');
     expect(HOLES_PARS_GLSL).toContain('bool stub = rebarOn && gone && ((onX && inDist < lenX) || (onY && inDist < lenY));');
-    expect(HOLES_PARS_GLSL).toContain('float lenX = max(ext * (0.15 + 0.6 * rlHoleHash(icx, seed * 128 + 44)), 0.09);');
-    expect(HOLES_PARS_GLSL).toContain('float bendX = 2.4 * (rlHoleHash(icx, seed * 128 + 46) - 0.5) * max(inDist - 0.025, 0.0);');
+    expect(HOLES_PARS_GLSL).toContain('float lenX = max(ext * (0.15 + 0.6 * rlHoleHash(icx, seed * 128 + 44)), 0.12);');
+    expect(HOLES_PARS_GLSL).toContain('float bendX = 4.0 * (rlHoleHash(icx, seed * 128 + 46) - 0.5) * max(inDist - 0.02, 0.0);');
     expect(HOLES_PARS_GLSL).toContain('if (gone && !stub && !rubble && !deep && (onFace || abs(ax) < 0.1)) discard;');
-    expect(HOLES_PARS_GLSL).toContain('if (bar) rlHoleTint = vec4(mix(uRlLip, uRlCrack, stub ? 0.5 : 0.8), 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('if (bar) rlHoleTint = vec4(mix(uRlLip, uRlCrack, stub ? 0.85 : 0.85), 1.0);');
   });
 
   it('the crack lines, the scar and the rubble in the GLSL (RL Old Mac\'s review): broken at 0.5, a light crater, the sill heap', () => {
@@ -198,6 +198,6 @@ describe('the hook', () => {
     expect(HOLES_PARS_GLSL).toContain('float edgeS = reachS * (0.45 + 0.35 * rlHoleNoise(th, seed, 8) + 0.2 * rlHoleNoise(th * 4.0, seed, 8));');
     expect(HOLES_PARS_GLSL).toContain('float sootA = rhoT < edgeS ? 1.0 * (0.75 + 0.25 * fall) : 0.0;');
     expect(HOLES_PARS_GLSL).toContain('if (rlHoleTint.a < 0.5 && sootA > 0.0) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, min(fall * 2.0, 1.0)), sootA);');
-    expect(HOLES_PARS_GLSL).toContain('rlHoleTint = vec4(light ? mix(uRlInterior, uRlLip, 0.3) : uRlInterior, 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('rlHoleTint = vec4(light ? mix(uRlCrack, uRlInterior, 0.5) : uRlCrack, 1.0);');
   });
 });

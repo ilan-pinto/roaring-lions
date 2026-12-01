@@ -77,6 +77,7 @@ import {
   HOLE_SALT_POLY,
   HOLE_SALT_POLY_TURN,
   HOLE_SALT_REBAR_BEND_X,
+  HOLE_SALT_ROOF_RIM,
   HOLE_SALT_REBAR_BEND_Y,
   HOLE_SALT_REBAR_LEN_X,
   HOLE_SALT_REBAR_LEN_Y,
@@ -105,6 +106,8 @@ import {
   HOLE_SOOT_WALL_SPREAD,
   HOLE_SALT_TOOTH,
   HOLE_SPALL_N,
+  HOLE_SPALL_ROOF_RIM_CELLS,
+  HOLE_SPALL_ROOF_RIM_TILES,
   HOLE_SPALL_R_MIN,
   HOLE_SPALL_R_SPAN,
   HOLE_STAIR_HALF_WIDTH,
@@ -391,7 +394,11 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
 
   // The spall: the plaster flakes, a 6-vertex polygon out to 0.55-1.25 x `spall` (S78), never over the opening.
   const spallEdge = o.mul(o.mul(spall, holePolyEdgeOps(o, io, th, seed, HOLE_SALT_SPALL_POLY, HOLE_SALT_SPALL_TURN, HOLE_SPALL_N, HOLE_SPALL_R_MIN, HOLE_SPALL_R_SPAN)), holeTeethOps(o, io, th, seed));
-  const inSpall = o.mul(lt(o, zero, spall), lt(o, rhoT, spallEdge));
+  // On a roof only a thin jagged rim past the opening's edge (the dark through-opening is the bulk of the hole).
+  const rimU = o.floor(o.mul(o.fract(o.div(th, o.lit(TAU))), o.lit(HOLE_SPALL_ROOF_RIM_CELLS)));
+  const rimCell = o.selectLt(rimU, o.lit(HOLE_SPALL_ROOF_RIM_CELLS), rimU, zero);
+  const roofRim = o.mul(o.lit(HOLE_SPALL_ROOF_RIM_TILES), o.add(o.lit(0.25), o.mul(o.lit(1.5), hash(rimCell, HOLE_SALT_ROOF_RIM))));
+  const inSpall = o.mul(lt(o, zero, spall), pick(o, q.roof, lt(o, out, roofRim), lt(o, rhoT, spallEdge)));
   const spallF = o.mul(o.mul(hasOpening, open), inSpall);
 
   // The bars (S76): one every 0.07 t on the plane's two axes, 45% kept. Inside the opening a bar is a stub from the edge,

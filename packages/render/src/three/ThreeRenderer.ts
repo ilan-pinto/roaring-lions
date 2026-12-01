@@ -14062,7 +14062,9 @@ export class ThreeRenderer implements Renderer {
   /** A holed building's edge and interior colours, from its type's palette key: the lip one ramp key darker, the
    *  halo `gunmetal.3`, the cracks `shadow.1`, the interior the ramp's darkest key 0.6 toward `gunmetal.2`. */
   private holeColorsFor(colorKey: string): HoleColors {
-    const interior = ringColorLinear(paletteHex(rampStep(colorKey, 99))).lerp(ringColorLinear(paletteHex('gunmetal.2')), HOLE_INTERIOR_TOWARD_CHAR);
+    // GH-1947 (RL Old Mac's final crop, S76): the room seen through a hole is DARK: shadow.1 (the house's floors seen through a
+    // roof hole are back faces, drawn in this colour, and lit by the sun the hole lets in).
+    const interior = ringColorLinear(paletteHex(rampStep(colorKey, 99))).lerp(ringColorLinear(paletteHex('shadow.1')), HOLE_INTERIOR_TOWARD_CHAR);
     return {
       lip: ringColorLinear(paletteHex(rampStep(colorKey, 1))),
       // GH-1947 (RL Old Mac's review against S74): the spall crater and the rubble are fresh stone, one step LIGHTER.

@@ -979,9 +979,11 @@ are observations, not measurements, so they carry no precision beyond the words.
   - So the bar is **Q < 0.70 for every class, over seeds**: less compact than a square or any smooth oval up to about
     3:1.
 - **A reinforced slab keeps SOME bars** [S76]: about 45% of them, one every 20 cm, thin, confined to the hole and its
-  broken rim: each a stub from the edge, broken off, KINKED down into the hole; dark steel at the rim, rust against the dark
-  void. Never a light band across the crater.
-- **A roof hole is DARK** [S76]: the room below shows through, a dark floor with debris; the light spall is only its rim.
+  broken rim: each a thin dark-steel stub from the edge, broken off, KINKED down into the hole. Never a light band across
+  the crater, never thick enough to fill the hole.
+- **A roof hole is DARK** [S76]: the room below shows through, near-black with debris (everything under the slab, seen
+  through the hole, is drawn so: its floors, its walls' inner faces, its back faces); the light spall is only a thin,
+  jagged rim of broken concrete.
 - **Soot is a lopsided SMEAR** [S74, S75], not a centred ring and not a soft gradient: near-black at its core (the palette's
   shadow.1; luma about 20 on a lit limestone wall of 80), with a defined, streaky edge, that reads from a distance [S75];
   on a wall it runs down and reaches about 2.5x its

@@ -252,6 +252,8 @@ describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
     expect(u.uRlScar.value.toArray().map((v, i) => Math.abs(v - lin('limestone.2')[i]) < 1e-6)).toEqual([true, true, true]);
     const lum = (c: number[]): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     expect(lum(u.uRlInterior.value.toArray())).toBeLessThan(0.5 * lum(lin('limestone.3')));
+    // ...and near-black (RL Old Mac's final crop): under a tenth of the wall, shadow.1 itself.
+    expect(lum(u.uRlInterior.value.toArray())).toBeLessThan(0.1 * lum(lin('limestone.3')));
     r.dispose();
   });
   it('a second round at the same spot grows the hole; it never passes 1.6x (0.112 of the RPG row\'s 0.07)', () => {

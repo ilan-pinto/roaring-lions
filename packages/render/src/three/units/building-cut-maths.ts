@@ -76,6 +76,9 @@ export interface BuildingFragmentInput<T> {
   /** The fragment's unit FACE normal in world space, from its position's derivatives (the legacy `rlFn`); its sign is free.
    *  GH-1947: a hole marks only the fragments facing along its axis (`HOLE_FACE_COS`). */
   readonly n: V3<T>;
+  /** The unit direction toward the (orthographic) camera, world: `VIEW_DIRECTION`. A floor beneath a roof hole is tested at the
+   *  point where its line of sight crosses the roof (GH-1947: the floor seen through the hole is not the one under it). */
+  readonly view: V3<T>;
   /** The base colour after the map (`diffuseColor.rgb` at `#include <map_fragment>`). */
   readonly base: V3<T>;
   /** Null when the clone carries no `rl-cut`. */
@@ -145,7 +148,7 @@ export function cutVolumesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<
  * `n` turns past `HOLE_FACE_COS` from the axis takes none of the marks, and is cut only within `HOLE_SIDE_DEPTH_TILES` of the plane
  * (GH-1947: the roof behind a breach near the top of the wall).
  */
-export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n: V3<T>, h: HolesInput<T>): { readonly cut: T; readonly tint: V4<T> } {
+export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n: V3<T>, view: V3<T>, h: HolesInput<T>): { readonly cut: T; readonly tint: V4<T> } {
   if (h.c.length !== HOLE_CAP || h.a.length !== HOLE_CAP || h.s.length !== HOLE_CAP || h.k.length !== HOLE_CAP) {
     throw new Error(`holesOps: ${h.c.length}/${h.a.length}/${h.s.length}/${h.k.length} hole rows, not ${HOLE_CAP}`);
   }
@@ -161,11 +164,15 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n
     const axis: V3<T> = [av[0], av[1], av[2]];
     const d: V3<T> = [o.sub(p[0], cv[0]), o.sub(p[1], cv[1]), o.sub(p[2], cv[2])];
     const ax = dot3(o, d, axis);
-    // `bool deep = roof && ax <= -HOLE_DEPTH_TILES && ax > -HOLE_DEEP_TILES;`: a floor beneath a roof hole (its dark floor).
+    // `bool deep = roof && ax <= -HOLE_SIDE_DEPTH_TILES && ax > -HOLE_DEEP_TILES;`: anything under a roof hole's slab (its dark inside).
     const upO = lt(o, o.lit(0.9), o.abs(axis[1]));
-    const deep = o.mul(o.mul(upO, not1(o, lt(o, o.lit(-HOLE_DEPTH_TILES), ax))), lt(o, o.lit(-HOLE_DEEP_TILES), ax));
+    const deep = o.mul(o.mul(upO, not1(o, lt(o, o.lit(-HOLE_SIDE_DEPTH_TILES), ax))), lt(o, o.lit(-HOLE_DEEP_TILES), ax));
     // `if (i >= uRlHoleN) break;` and `if (abs(ax) >= HOLE_DEPTH_TILES && !deep) continue;`
     const live = o.mul(lt(o, o.lit(i), h.n), o.max(lt(o, o.abs(ax), o.lit(HOLE_DEPTH_TILES)), deep));
+    // `vec3 dd = deep ? d - VIEW * (ax / max(dot(VIEW, a), 0.001)) : d;`: a floor beneath is measured where its line of sight
+    // to the camera crosses the hole's plane.
+    const slide = o.mul(deep, o.div(ax, o.max(dot3(o, view, axis), o.lit(0.001))));
+    const dd: V3<T> = [o.sub(d[0], o.mul(view[0], slide)), o.sub(d[1], o.mul(view[1], slide)), o.sub(d[2], o.mul(view[2], slide))];
     state = flow.when(live, state, (outer) => {
       const up = upO;
       const hlp: V3<T> = [pick(o, up, one, zero), pick(o, up, zero, one), zero];
@@ -173,8 +180,8 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n
       const tl = o.sqrt(dot3(o, tRaw, tRaw));
       const t: V3<T> = [o.div(tRaw[0], tl), o.div(tRaw[1], tl), o.div(tRaw[2], tl)];
       const b = cross3(o, axis, t);
-      const x = dot3(o, d, t);
-      const y = dot3(o, d, b);
+      const x = dot3(o, dd, t);
+      const y = dot3(o, dd, b);
       const hw = cv[3];
       const hh = sv[0];
       const reach = holeReachOps(o, hw, hh, sv[2], sv[3], kv[1]);
@@ -192,12 +199,13 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n
         const face = o.sub(one, lt(o, o.abs(dot3(o, n, axis)), o.lit(HOLE_FACE_COS)));
         // `if (gone && (onFace || abs(ax) < HOLE_SIDE_DEPTH_TILES)) discard;`
         const cut = o.max(st[0] as T, o.mul(o.mul(L.cut, o.max(face, lt(o, o.abs(ax), o.lit(HOLE_SIDE_DEPTH_TILES)))), not1(o, deep)));
-        // A floor beneath a roof hole, inside its outline: the dark floor (interior, with lighter debris chunks), and no other mark.
+        // Anything under a roof hole's slab, seen through its outline: the dark inside (shadow.1, with lighter debris chunks), on any
+        // face, and no other mark.
         const cellOf = (c: T): T => o.add(o.clamp(o.floor(o.div(c, o.lit(HOLE_DEBRIS_CELL_TILES))), -31, 31), o.lit(32));
         const debrisH = holeHashOps(io, o.add(cellOf(x), o.mul(cellOf(y), o.lit(64))), o.add(o.mul(seed, o.lit(128)), o.lit(HOLE_SALT_DEBRIS)));
         const light = lt(o, debrisH, o.lit(HOLE_DEBRIS_KEEP));
-        const debrisRgb: V3<T> = pick3(o, light, [o.mix(h.interior[0], h.lip[0], o.lit(HOLE_DEBRIS_LIGHT)), o.mix(h.interior[1], h.lip[1], o.lit(HOLE_DEBRIS_LIGHT)), o.mix(h.interior[2], h.lip[2], o.lit(HOLE_DEBRIS_LIGHT))], h.interior);
-        set(o.mul(o.mul(deep, face), o.max(L.cut, L.rebarIn)), debrisRgb, one);
+        const debrisRgb: V3<T> = pick3(o, light, [o.mix(h.crack[0], h.interior[0], o.lit(HOLE_DEBRIS_LIGHT)), o.mix(h.crack[1], h.interior[1], o.lit(HOLE_DEBRIS_LIGHT)), o.mix(h.crack[2], h.interior[2], o.lit(HOLE_DEBRIS_LIGHT))], h.crack);
+        set(o.mul(deep, o.max(L.cut, L.rebarIn)), debrisRgb, one);
         // `if (!onFace || deep) continue;`: every mark below is gated by the face, and none is drawn on a floor beneath.
         const mk = o.mul(face, not1(o, deep));
         // The crack lines: the crack colour at 0.5 (lighter than a pit), where it beats the running alpha.
@@ -236,7 +244,7 @@ export function buildingFragmentOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, 
     rgb = pick3(o, f.front, pick3(o, c.section, f.cut.cap, rgb), f.cut.interior);
   }
   if (f.holes !== null) {
-    const h = holesOps(o, io, flow, f.p, f.n, f.holes);
+    const h = holesOps(o, io, flow, f.p, f.n, f.view, f.holes);
     gone = o.max(gone, h.cut);
     // `if (!gl_FrontFacing) interior; else mix(diffuse, tint.rgb, tint.a);`
     const edged: V3<T> = [o.mix(rgb[0], h.tint[0], h.tint[3]), o.mix(rgb[1], h.tint[1], h.tint[3]), o.mix(rgb[2], h.tint[2], h.tint[3])];

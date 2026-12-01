@@ -86,6 +86,11 @@ export const HOLE_SNAP_HEAD_TILES = 0.1;
 /** ...and the wall is looked for at that height and up to five 0.15 t steps lower (past a window or a door). */
 export const HOLE_SNAP_TRIES = 6;
 export const HOLE_SNAP_STEP_TILES = 0.15;
+/** RL Old Mac's final crop of the 155 (S76): on a ROOF the light spall is only a thin, jagged rim round the opening, its width
+ *  stepped per sector (32 round the turn, each `RIM (0.25 + 1.5 h)`, 0.015-0.105 t) past the edge: broken concrete, never a smooth
+ *  band, so the dark through-opening is the bulk of the hole. */
+export const HOLE_SPALL_ROOF_RIM_TILES = 0.06;
+export const HOLE_SPALL_ROOF_RIM_CELLS = 32;
 export const HOLE_SPALL_N = 6;
 export const HOLE_SPALL_R_MIN = 0.55;
 export const HOLE_SPALL_R_SPAN = 0.7;
@@ -97,24 +102,26 @@ export const HOLE_REBAR_KEEP = 0.45;
 export const HOLE_REBAR_STUB_MIN = 0.15;
 export const HOLE_REBAR_STUB_SPAN = 0.6;
 /** ...and never shorter than this (0.18 m): a mortar's small hole still shows its bars at zoom 4 (RL Old Mac's crops). */
-export const HOLE_REBAR_STUB_FLOOR_TILES = 0.09;
+export const HOLE_REBAR_STUB_FLOOR_TILES = 0.12;
 /** A stub runs straight `KINK_AT` into the opening, then kinks off at up to `KINK` (a slope; hashed per bar, either way): it
  *  bends down into the hole (S76; RL Old Mac's last round). */
-export const HOLE_REBAR_KINK = 1.2;
-export const HOLE_REBAR_KINK_AT = 0.025;
+export const HOLE_REBAR_KINK = 2;
+export const HOLE_REBAR_KINK_AT = 0.02;
 /** Outside the opening a bar shows only this far past the broken edge (S76: the bars are in the hole and at its rim). */
 export const HOLE_REBAR_RIM_TILES = 0.06;
 /** A bar's tone: the lip toward the crack, this far: DARK steel (S76; RL Old Mac's review: never a light band). */
-export const HOLE_REBAR_TOWARD_CRACK = 0.8;
-/** Inside the (dark) opening a stub is rust, the lip only this far toward the crack: a dark bar on a dark void would not show. */
-export const HOLE_REBAR_IN_TOWARD_CRACK = 0.5;
-/** A roof hole's dark floor (RL Old Mac's last round, S76: the hole is DARK): the building's own floors beneath the roof slab,
- *  down to `DEEP` tiles under the hole and inside its outline, take the interior tone with lighter debris chunks (0.04 t cells,
- *  35% of them the interior toward the lip by `DEBRIS_LIGHT`), never discarded. */
+export const HOLE_REBAR_TOWARD_CRACK = 0.85;
+/** Inside the opening a stub is the same dark steel (RL Old Mac's final crop: a rust stub read tan against the patch). */
+export const HOLE_REBAR_IN_TOWARD_CRACK = 0.85;
+/** A roof hole's dark inside (RL Old Mac's last rounds, S76: the hole is DARK): everything of the building more than the slab's
+ *  thickness (`HOLE_SIDE_DEPTH_TILES`) under the roof plane, floors and the walls' inner faces alike, down to `DEEP` tiles,
+ *  where its line of sight to the camera crosses the hole's outline, take `shadow.1` (the crack colour: it stays dark under the sun the
+ *  hole lets in) with lighter debris chunks (0.04 t cells, 20% of them `shadow.1` toward the interior by `DEBRIS_LIGHT`), never
+ *  discarded. */
 export const HOLE_DEEP_TILES = 3;
 export const HOLE_DEBRIS_CELL_TILES = 0.04;
-export const HOLE_DEBRIS_KEEP = 0.35;
-export const HOLE_DEBRIS_LIGHT = 0.3;
+export const HOLE_DEBRIS_KEEP = 0.2;
+export const HOLE_DEBRIS_LIGHT = 0.5;
 /** S77: rubble heaped on a breach's sill. A `coursed` opening keeps a band 0.06 t tall above its lowest course's foot, in
  *  0.025 t chunks, 55% of them (hashed): half the scar's tone, half the lip's. */
 export const HOLE_RUBBLE_TILES = 0.06;
@@ -164,8 +171,8 @@ export const HOLE_SOOT_STREAK_AMP = 0.25;
 /** The spall (its outline is `HOLE_SPALL_N` below): alpha. Its colour is the SCAR, one ramp step LIGHTER than the wall
  *  (fresh stone and concrete under the plaster, S74, S78): a light crater round the entry. */
 export const HOLE_SPALL_ALPHA = 0.85;
-/** A bar's half-width, tiles (about 10 cm drawn: a thin dark bar and its rust, S76). */
-export const HOLE_REBAR_HALF_WIDTH = 0.016;
+/** A bar's half-width, tiles (about 6 cm drawn, 3-4 px at zoom 4: a thin line, S76; wider, the kept stubs filled half the hole). */
+export const HOLE_REBAR_HALF_WIDTH = 0.01;
 /** A `pitted` hole's pits: 6 + floor(5 h) of them (6-10), centred inside 0.75 of the soot radius, each `soot x (0.12 + 0.13 h)` in radius, so wholly inside it. */
 export const HOLE_PITS_MIN = 6;
 export const HOLE_PITS_SPAN = 5;
@@ -173,14 +180,17 @@ export const HOLE_PITS_MAX = HOLE_PITS_MIN + HOLE_PITS_SPAN - 1;
 export const HOLE_PIT_REACH = 0.75;
 export const HOLE_PIT_R_MIN = 0.12;
 export const HOLE_PIT_R_SPAN = 0.13;
-/** The interior through a hole: the darkest key of the wall's ramp, this far toward `gunmetal.2`. */
-export const HOLE_INTERIOR_TOWARD_CHAR = 0.6;
+/** The interior through a hole: the darkest key of the wall's ramp, this far toward `shadow.1` (a dark room, S76): all the way, since a
+ *  floor seen through a roof hole is often a BACK face (the house's floors face down) lit by the sun the hole lets in. */
+export const HOLE_INTERIOR_TOWARD_CHAR = 1;
 /** A hole's seed stays under this, so `seed x 128 + row` stays under 2^22, where `tileHash`'s double products are exact
  *  and match the GLSL's `uint` arithmetic bit for bit (`../../tile-hash.ts`). */
 export const HOLE_SEED_LIMIT = 4096;
 /** Hash rows (`seed x 128 + row`; a noise takes four, one a octave): the soot streaks 8-11, then single rows. (0-3 and 16-19
  *  were the retired noisy-ellipse edge and spall ring, before GH-1947's photographs.) */
 export const HOLE_SALT_STREAK = 8;
+/** The roof spall rim's width noise (rows 16-19). */
+export const HOLE_SALT_ROOF_RIM = 16;
 export const HOLE_SALT_CRACK_ANGLE = 64;
 export const HOLE_SALT_CRACK_LEN = 80;
 export const HOLE_SALT_COURSE = 96;
