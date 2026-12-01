@@ -101,7 +101,7 @@ describe('the hook', () => {
   // spall edge are three noises).
   it('the GLSL noise is the periodic lattice the TypeScript mirror tests: pinned line for line', () => {
     const start = HOLES_PARS_GLSL.indexOf('float rlHoleNoise(float theta, int seed, int salt) {');
-    const end = HOLES_PARS_GLSL.indexOf('void rlHoleApply() {');
+    const end = HOLES_PARS_GLSL.indexOf('float rlHolePolyEdge(');
     expect(start).toBeGreaterThan(0);
     const body = HOLES_PARS_GLSL.slice(start, end).trim().split('\n').map((l) => l.trim());
     expect(body).toEqual([
@@ -128,17 +128,25 @@ describe('the hook', () => {
     ]);
   });
 
-  it('spells the module constants: the cap, the depth, the early-out, the ragged and bay edges, the lip', () => {
+  it('spells the module constants: the cap, the depth, the early-out, the photographs\' polygons and teeth, the lip', () => {
     expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleC[${HOLE_CAP}];`);
     expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleS[${HOLE_CAP}];`);
     expect(HOLES_PARS_GLSL).toContain(`uniform vec4 uRlHoleK[${HOLE_CAP}];`);
     expect(HOLES_PARS_GLSL).toContain('if (abs(ax) >= 0.6) continue;');
-    expect(HOLES_PARS_GLSL).toContain('if (rhoT >= max(max(soot * 1.1, spall), ext * (1.6 + crackReach))) continue;');
-    expect(HOLES_PARS_GLSL).toContain('float n = 0.85 + 0.3 * edge;');
-    expect(HOLES_PARS_GLSL).toContain('float n = 0.93 + 0.14 * edge;');
-    expect(HOLES_PARS_GLSL).toContain('float r4 = sqrt(sqrt(u2 * u2 + v2 * v2));');
+    expect(HOLES_PARS_GLSL).toContain('if (rhoT >= max(max(soot * 1.1, spall), ext * (2.4 + crackReach))) continue;');
+    // GH-1947, the photographs (explosion-physics 7.6.1): the shard (7 vertices, 0.55-1.65, stretched to 1.8, stepped from 0.12 t on a
+    // wall and slid up to half a block a course), the bay (5, 0.65-1.5), 24 teeth of 0.3, the straight chords between vertices.
+    expect(HOLES_PARS_GLSL).toContain('vec2 pa = rlHolePoly(x + slide, yq, hw, hh, mu, mv, seed, 7.0, 0.55, 1.1);');
+    expect(HOLES_PARS_GLSL).toContain('float se = sqrt(1.0 + 0.8 * rlHoleHash(1, seed * 128 + 33));');
+    expect(HOLES_PARS_GLSL).toContain('bool stepped = !roof && 0.12 < hh;');
+    expect(HOLES_PARS_GLSL).toContain('float slide = stepped ? (rlHoleHash(jc, seed * 128 + 108) - 0.5) * 0.13 : 0.0;');
+    expect(HOLES_PARS_GLSL).toContain('vec2 pb = rlHolePoly(x, y, hw, hh, 1.0, 1.0, seed, 5.0, 0.8, 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('return 1.0 - 0.3 * rlHoleHash(int(cell), seed * 128 + 37);');
+    expect(HOLES_PARS_GLSL).toContain('float u = fract(theta / 6.283185307179586) * 24.0;');
+    expect(HOLES_PARS_GLSL).toContain('${f(HOLE_SPALL_R_SPAN)}) * rlHoleTeeth(th, seed);'.replace('${f(HOLE_SPALL_R_SPAN)}', '0.7'));
+    expect(HOLES_PARS_GLSL).toContain('return r0 * r1 * sin(d) / (r0 * sin(phi) + r1 * sin(d - phi));');
     expect(HOLES_PARS_GLSL).toContain('for (int o = 0; o < 4; o++)');
-    expect(HOLES_PARS_GLSL).toContain('if (od < 0.03) rlHoleTint = vec4(uRlLip, 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('if (!gone && od < 0.03) rlHoleTint = vec4(uRlLip, 1.0);');
   });
 
   it('the coursed edge is quantised in the GLSL: rows of 0.08 t, snapped to 0.065 t, never under one step, jittered per row', () => {
@@ -148,9 +156,18 @@ describe('the hook', () => {
     expect(HOLES_PARS_GLSL).toContain('gone = inRange && abs(x) < wq;');
   });
 
-  it('the cut edge is straight in the GLSL: one jitter a side (hashed on the side, never on the other axis), square corners', () => {
-    expect(HOLES_PARS_GLSL).toContain('float hx = hw + 0.01 * rlHoleHash(x < 0.0 ? 0 : 1, seed * 128 + 100);');
+  it('the cut in the GLSL: the head and sill one jitter each, each course\'s jamb chipped up to 0.04 t at its joint, square corners', () => {
+    expect(HOLES_PARS_GLSL).toContain('float chip = (rlHoleHash(jc, seed * 128 + (x < 0.0 ? 108 : 109)) - 0.5) * 0.08;');
+    expect(HOLES_PARS_GLSL).toContain('float hx = hw + chip;');
+    expect(HOLES_PARS_GLSL).toContain('float hy = hh + 0.01 * rlHoleHash(y < 0.0 ? 0 : 1, seed * 128 + 101);');
     expect(HOLES_PARS_GLSL).toContain('gone = dx < 0.0 && dy < 0.0;');
+  });
+
+  it('the rebar mesh in the GLSL (S76): bars every 0.07 t on both axes, 60% kept, a kept bar never discarded', () => {
+    expect(HOLES_PARS_GLSL).toContain('float ixb = floor(x / 0.07 + 0.5);');
+    expect(HOLES_PARS_GLSL).toContain('bool onBar = uRlHoleK[i].z > 0.5 && (barX || barY);');
+    expect(HOLES_PARS_GLSL).toContain('if (gone && !onBar && (onFace || abs(ax) < 0.1)) discard;');
+    expect(HOLES_PARS_GLSL).toContain('if (onBar && (gone || inSpall)) mark = 1.0;');
   });
 
   it('the pitted shape discards nothing in the GLSL: no `gone` assignment for shape 0, and 6 + floor(5 h) pits', () => {
@@ -162,9 +179,10 @@ describe('the hook', () => {
     expect(sets).toHaveLength(4);
   });
 
-  it('the soot is radial in the GLSL: a function of the radius and the angle noise, no y term, alpha 0.8, core toward shadow.1', () => {
+  it('the soot in the GLSL: the radius, the angle noise and a seeded fan (S74, S75), no y term, alpha 0.8, core toward shadow.1', () => {
     expect(HOLES_PARS_GLSL).toContain('float fall = 1.0 - min(rhoT / max(soot, 0.000001), 1.0);');
-    expect(HOLES_PARS_GLSL).toContain('float sootA = 0.8 * fall * (0.75 + 0.25 * rlHoleNoise(th, seed, 8));');
+    expect(HOLES_PARS_GLSL).toContain('float fan = 0.25 + 0.75 * max(cos(th - rlHoleHash(0, seed * 128 + 36) * 6.283185307179586), 0.0);');
+    expect(HOLES_PARS_GLSL).toContain('float sootA = 0.8 * fall * (0.75 + 0.25 * rlHoleNoise(th, seed, 8)) * fan;');
     expect(HOLES_PARS_GLSL).toContain('rlHoleTint = vec4(mix(uRlHalo, uRlCrack, fall * fall), sootA);');
   });
 });

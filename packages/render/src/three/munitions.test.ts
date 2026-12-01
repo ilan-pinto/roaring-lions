@@ -402,10 +402,11 @@ describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s
     tank_gun: { axis: 'wall', shape: 'coursed', hw: 0.13, hh: 0.21, soot: 0.62, count: 6, reach: 1.5 },
     demolition: { axis: 'wall', shape: 'cut', hw: 0.13, hh: 0.21, soot: 0.3, count: 2, reach: 0.8 },
     vest: { axis: 'wall', shape: 'pitted', hw: 0.1, hh: 0.1, soot: 0.35, count: 0, reach: 0 },
-    mortar: { axis: 'roof', shape: 'ragged', hw: 0.12, hh: 0.12, spall: 0.25, soot: 0.28, count: 4, reach: 1.5 },
+    // GH-1947 photographs (explosion-physics 7.6.1, S76): a reinforced roof slab keeps its bars, so every roof row carries the mesh.
+    mortar: { axis: 'roof', shape: 'ragged', hw: 0.12, hh: 0.12, spall: 0.25, soot: 0.28, count: 4, reach: 1.5, rebar: true },
     heavy_artillery: { axis: 'roof', shape: 'ragged', hw: 0.2, hh: 0.2, spall: 0.33, soot: 0.5, count: 6, reach: 2.0, rebar: true },
     // The table said soot 0.8; it is measured from the centre, so 0.8 hid inside the 0.8 x 0.55 bite: 1.2 shows a 0.4 t band (review).
-    air_strike: { axis: 'roof', shape: 'bay', hw: 0.8, hh: 0.55, soot: 1.2, count: 6, reach: 1.5 },
+    air_strike: { axis: 'roof', shape: 'bay', hw: 0.8, hh: 0.55, soot: 1.2, count: 6, reach: 1.5, rebar: true },
   };
   for (const [cls, want] of Object.entries(T)) {
     it(`${cls}: ${want.axis}, ${want.shape}, ${want.hw} x ${want.hh}, soot ${want.soot}, ${want.count} cracks at ${want.reach}`, () => {

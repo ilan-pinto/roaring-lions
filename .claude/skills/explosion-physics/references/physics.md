@@ -23,7 +23,7 @@ Conventions used throughout:
 4. [Fragments and debris](#4-fragments-and-debris) (4.6: the first two seconds, jets and rays; 4.7: the curtain landing and the base surge)
 5. [Craters](#5-craters) (5.5: shape against angle and fuze)
 6. [Dust and smoke](#6-dust-and-smoke)
-7. [Building response](#7-building-response) (7.6: the shape of a breach and its heat marks)
+7. [Building response](#7-building-response) (7.6: the shape of a breach and its heat marks; 7.6.1: what it looks like, from photographs)
 8. [Sources](#sources)
 
 ---
@@ -897,7 +897,8 @@ about 4 ft wide and 8 ft high in unreinforced concrete: the hole follows the cha
 - **So the marks are SOOT and dust, not burns.** Char or blistered paint needs a secondary fire or fuel [estimate].
 - Explosions leave soot even on distant surfaces [S73, via search]. The upward V of soot is a FIRE pattern, not an
   explosion's [via search]. A radial soot halo centred on the seat, darker for TNT, smudged upward only where something
-  keeps burning, is the consistent picture [estimate]. The fireball glows 0.1-0.4 s (§3.2), with no lasting glow.
+  keeps burning, was the first estimate; the photographs (§7.6.1) show a lopsided FAN with streaks instead. The
+  fireball glows 0.1-0.4 s (§3.2), with no lasting glow.
 
 **Not found:** the UFC 3-340-02 spall and breach curves (front matter only), McVay's thresholds (DTIC 403), the Remennikov
 breach equation (abstract only), RPG-7 masonry data, the NFPA 921 explosion chapter, and any blast source for soot
@@ -915,6 +916,63 @@ rising above a hole.
 - **Placed charge:** a clean, charge-shaped outline [S68]; about 0.6 m per 0.3 m of brick [derived].
 - **Every masonry edge:** toothed along the courses, with stair-step cracks one to two radii out.
 - **Every heat mark:** soot, not char, and no lasting glow.
+
+#### 7.6.1 What it looks like: photographs (GH-1947)
+
+The lead, 1 Dec 2026, on the first crops: "no round cuts, search for real photos on how it should look". Studied for
+SHAPE only, in the photographs listed below: [S74]-[S79], viewed on Wikimedia Commons. No image is copied, traced or
+shipped; only the URL and what it shows are recorded here. Each finding is tagged with the photos it was read from. They
+are observations, not measurements, so they carry no precision beyond the words.
+
+**The outline is never a disc.**
+- **Masonry breaks along its joints** [S77]. The opening in a brick wall is a STACK OF COURSES:
+  - each course ends at a different brick, so both sides step in or out by a half or whole unit per course;
+  - the sill is flat where a course held, with the rubble lying on it;
+  - the head is corbelled, each course above a little shorter, so it steps up like a rough arch.
+  - The opening is wider than tall.
+  - Block walls (the region's 20 x 40 cm hollow concrete block) step the same way, in bigger units [estimate, from the
+    same failure mode].
+- **Cast concrete breaks in angular shards** [S74, S76]:
+  - Through holes are irregular polygons, with straight runs and sharp corners, some of them re-entrant.
+  - A hole is wider one way than the other.
+  - On a facade, a spall crater's edge often runs straight along a formwork joint [S74]. On a slab, it runs along a crack
+    [S76].
+- **A roof slab tears as a lumpy polygon with a deep notch, its rebar across the hole** [S76]:
+  - the mesh spans the opening along the slab's two axes;
+  - some bars are bent down and hang, some with concrete lumps still on them;
+  - a single straight crack runs on from one corner across the ceiling (not a radial burst).
+- **A roof hit at the edge bites the parapet** [S75]: the roof edge breaks over a length, with a jagged notch along the
+  top, not a round cut.
+- **A light roof fails bay by bay** [S79]: the panes go whole within the frame, so the opening follows the structural
+  grid.
+
+**Around the opening:**
+- **Plaster spalls in big flat flakes** [S78, S74]. Irregular, angular patches of lighter exposed stone or aggregate,
+  much larger than the hole and lopsided, not a ring.
+- **Pocks** (fragments [S74, S75]; bullets [S78], the same look at this scale):
+  - a scatter of small dark marks, each irregular, dense near the hit and thinning out;
+  - the pocks are roughly round only at pit scale;
+  - on one side of a hit more than the other.
+- **Soot is a directional fan, not a ring** [S74, S75]:
+  - On a plastered house hit at the parapet [S75], a long dark smudge fans DOWN and to one side across the wall below
+    the hit, darkest at the hit and fading out.
+  - On a concrete facade [S74], an impact carries dark radial streaks fanning to one side.
+  - This corrects the "radial soot halo [estimate]" above: the photographs show a lopsided fan with streaks.
+- **Dust is pale and even** [S80]. Inside a house hit by a rocket, a uniform pale dust coats every horizontal surface
+  and object, with angular plaster chunks on the floor.
+
+**For VFX, the shape rules these give** [estimate, from the photographs]:
+- No opening is round. Every opening's outline is made of straight runs and corners. On a wall it steps by course, on a
+  slab it is an angular polygon with at least one re-entrant notch, and it is longer one way than the other.
+- **Circularity.**
+  - The test: the isoperimetric quotient `Q = 4 pi A / P^2` (a circle is 1, a square 0.785, a 2:1 ellipse 0.84).
+  - Every photographed opening reads well under a square [S74, S76, S77; estimate, by eye: the stepped brick breach
+    and the notched slab hole about 0.5-0.65].
+  - So the bar is **Q < 0.70 for every class, over seeds**: less compact than a square or any smooth oval up to about
+    3:1.
+- **A reinforced slab keeps its bars** across the opening, on the slab's two axes [S76].
+- **Soot is a lopsided fan** with streaks [S74, S75], not a centred ring.
+- **Plaster loss is an angular flake field** larger than the hole [S78, S74], held to the same Q < 0.70; pocks are irregular [S74].
 
 ## Sources
 
@@ -1070,6 +1128,26 @@ rising above a hole.
   https://www.ibiblio.org/hyperwar/NHC/NewPDFs/USN/USN%20Manuals%20and%20Reports/USN.Perf.Bombs.Project.v.Shore.Installations.1944-05-09.pdf
 - [S72] Thermal radiation from a 100-ton TNT burst (abstract, via search): https://www.osti.gov/biblio/4786722
 - [S73] "Bomb (Explosion) Investigations", encyclopedia.com (via search).
+- Photographs, viewed for shape only (§7.6.1); nothing copied or shipped:
+  - [S74] Holiday Inn, Beirut (Francisco Anzola, CC BY 2.0): a cast-concrete facade with heavy-calibre through holes, spall
+    craters, pocks and a streaked soot fan. https://commons.wikimedia.org/wiki/File:Holiday_Inn_Beirut_detail_(4694796782).jpg
+  - [S75] A plastered house in Kfar Vradim hit by a Katyusha at the parapet (2006; PikiWiki Israel, CC BY 2.5): the bitten
+    roof edge, a soot fan running down the wall, fragment pocks.
+    https://commons.wikimedia.org/wiki/File:113151_katyusha_hit_a_house_in_kfar-veradim_PikiWiki_Israel.jpg
+  - [S76] A concrete apartment ceiling holed by a shell, Mykolaiv (2022; National Police of Ukraine, CC BY 4.0), from below: a notched polygon, the rebar mesh
+    across it, hanging bars, a straight crack.
+    https://commons.wikimedia.org/wiki/File:Mykolaiv_after_Russian_shelling,_2022-07-12_(21).jpg
+  - [S77] A brick wall breached by a shell, Western Front (National Library of Scotland, no known restrictions): the
+    opening stepped course by course, a flat sill, a corbelled head. https://commons.wikimedia.org/wiki/File:It_just_missed_us_(4687962943).jpg
+  - [S78] A plastered stone building in Beirut, 1980s war damage (Elgaard, CC BY-SA 3.0): bullet holes and large flat
+    plaster flakes.
+    https://commons.wikimedia.org/wiki/File:BeirutWarBuilding.jpg
+  - [S79] A mall roof in Kiryat Shmona hit by a Katyusha (2006; David Lisbona, CC BY 2.0): the panes lost whole within the
+    frame.
+    https://commons.wikimedia.org/wiki/File:Roof_of_mall_damaged_by_Katyusha_(218530594).jpg
+  - [S80] A room in Sderot hit by a Qassam (Oren Rosenfeld, CC BY 2.0): pale, even dust over everything, angular plaster
+    chunks.
+    https://commons.wikimedia.org/wiki/File:A_house_in_sderot_hit_by_Qassam_rocket.jpg
 - Not opened (403 or not reachable this session, cited for orientation only): UFC 3-340-02
   https://www.wbdg.org/dod/ufc/ufc-3-340-02 ; Karlos & Solomos, JRC EUR 26456 (2013)
   https://publications.jrc.ec.europa.eu/repository/handle/JRC87200 ; Kinney & Graham, *Explosive Shocks in

@@ -7,15 +7,19 @@
  * Everything is in the hole's own plane, tiles: `x` along the wall or roof, `y` up the wall (or the roof's second axis).
  *
  * - `pitted` (a grenade, a vest): NO discard. 6-10 dark pits scattered inside the soot radius.
- * - `ragged` (an RPG, a Hellfire, a mortar, a 155): `rho < 0.85 + 0.30 e(theta)` on the ellipse `(x / hw, y / hh)`.
+ * GH-1947, the lead on the first crops: "no round cuts". From the photographs (explosion-physics §7.6.1), no opening is an oval;
+ * `building-holes-circularity.test.ts` holds every class under Q 0.70 on every seed.
+ * - `ragged` (an RPG, a Hellfire, a mortar, a 155): an angular 7-vertex polygon (`holePolyEdgeOps`), stretched along one axis;
+ *   on a wall stepped by course (each course takes the polygon's span at its own middle height).
  * - `coursed` (a tank round): rows `HOLE_COURSE_TILES` tall; each row's half-width is the ellipse's at that height, jittered per
  *   row, snapped to `HOLE_BRICK_STEP_TILES`: a toothed, stepped outline, and stair-step cracks from its corners.
- * - `cut` (a placed charge): an axis-aligned rectangle, each side straight, the corners square.
- * - `bay` (an air strike): a superellipse (a rectangle-ish bite), mild noise.
- * - **Soot** (every shape): radial about the centre out to `soot`, dark `gunmetal.3` toward `shadow.1` at the core, faint
- *   streaks from a seeded angular noise. NOT shifted up (explosion-physics 7.6: the upward V is a fire pattern).
- * - **Spall** (where `spall` > 0): a darker, broken band from the opening's edge out to `spall x (0.7 + 0.3 n(theta))`. No discard.
- * - **Rebar** (a reinforced slab): two crossing dark lines through the centre, out to the spall radius.
+ * - `cut` (a placed charge): a door-shaped cut, its head and sill straight, each course's jamb chipped at its own joint.
+ * - `bay` (an air strike): an angular 5-vertex polygon on its authored aspect.
+ * - **Soot** (every shape): out to `soot`, dark `gunmetal.3` toward `shadow.1` at the core, faint streaks from a seeded angular
+ *   noise, and a lopsided FAN (S74, S75): strongest toward a hashed direction. NOT shifted up (7.6: the upward V is a fire's).
+ * - **Spall** (where `spall` > 0): the plaster flakes, a toothed 6-vertex polygon out to 0.55-1.25 x `spall`. No discard.
+ * - **Rebar** (a reinforced slab): the mesh left across the opening and the spall, on the plane's two axes, one bar every
+ *   0.07 t, 60% of them kept (S76). A bar inside the opening is not discarded.
  *
  * Pure and three-free. Presentation only.
  */
@@ -23,18 +27,18 @@ import type { IntOps, Ops } from '../fog-ops';
 import { NUMBER_INT_OPS, NUMBER_OPS } from '../fog-ops';
 import { tileHashOps } from '../../tile-hash';
 import {
-  HOLE_BAY_AMP,
-  HOLE_BAY_BASE,
+  HOLE_BAY_N,
+  HOLE_BAY_R_MIN,
+  HOLE_BAY_R_SPAN,
   HOLE_BRICK_STEP_TILES,
   HOLE_COURSE_JITTER,
   HOLE_COURSE_TILES,
   HOLE_CRACK_LEN_MIN,
   HOLE_CRACK_ROOT_RAD,
   HOLE_CRACKS,
+  HOLE_CUT_CHIP_TILES,
   HOLE_CUT_JITTER_TILES,
   HOLE_DEPTH_TILES,
-  HOLE_EDGE_AMP,
-  HOLE_EDGE_BASE,
   HOLE_EDGE_CELLS,
   HOLE_EDGE_OCTAVES,
   HOLE_LIP_TILES,
@@ -44,25 +48,44 @@ import {
   HOLE_PITS_MAX,
   HOLE_PITS_MIN,
   HOLE_PITS_SPAN,
+  HOLE_REACH_EXT,
   HOLE_REBAR_HALF_WIDTH,
+  HOLE_REBAR_KEEP,
+  HOLE_REBAR_SPACING_TILES,
+  HOLE_SALT_CHIP_L,
+  HOLE_SALT_CHIP_R,
   HOLE_SALT_COURSE,
   HOLE_SALT_CRACK_ANGLE,
   HOLE_SALT_CRACK_LEN,
-  HOLE_SALT_EDGE,
+  HOLE_SALT_FAN,
   HOLE_SALT_PIT_ANGLE,
   HOLE_SALT_PIT_N,
   HOLE_SALT_PIT_RADIUS,
   HOLE_SALT_PIT_SIZE,
-  HOLE_SALT_SIDE_X,
+  HOLE_SALT_POLY,
+  HOLE_SALT_POLY_TURN,
+  HOLE_SALT_REBAR_X,
+  HOLE_SALT_REBAR_Y,
   HOLE_SALT_SIDE_Y,
-  HOLE_SALT_SPALL,
+  HOLE_SALT_SPALL_POLY,
+  HOLE_SALT_SPALL_TURN,
   HOLE_SALT_STREAK,
+  HOLE_SHARD_N,
+  HOLE_SHARD_R_MIN,
+  HOLE_SHARD_R_SPAN,
+  HOLE_SHARD_STRETCH,
   HOLE_SOOT_ALPHA,
+  HOLE_SOOT_FAN_BASE,
   HOLE_SOOT_STREAK_AMP,
   HOLE_SOOT_STREAK_BASE,
-  HOLE_SPALL_AMP,
-  HOLE_SPALL_BASE,
+  HOLE_SALT_TOOTH,
+  HOLE_SPALL_N,
+  HOLE_SPALL_R_MIN,
+  HOLE_SPALL_R_SPAN,
   HOLE_STAIR_HALF_WIDTH,
+  HOLE_STEP_MIN_COURSES,
+  HOLE_TEETH_CELLS,
+  HOLE_TOOTH_DEPTH,
   holeBasis,
   type Hole,
 } from './building-holes';
@@ -120,6 +143,38 @@ export function holeNoiseOps<T>(o: Ops<T>, io: IntOps<T>, theta: T, seed: T, sal
   return o.div(sum, o.lit(norm));
 }
 
+/**
+ * `rlHolePolyEdge(theta, seed, saltR, saltTurn, n, rMin, rSpan)`: the edge radius, at angle `theta` (radians, in the polygon's
+ * own frame), of an `n`-vertex polygon whose vertices sit at even turns from a hashed start (`saltTurn` row, column 0), vertex
+ * `k` at radius `rMin + rSpan h(k)` (`saltR` row), joined by straight chords: `r0 r1 sin(d) / (r0 sin(phi) + r1 sin(d - phi))`.
+ */
+export function holePolyEdgeOps<T>(o: Ops<T>, io: IntOps<T>, theta: T, seed: T, saltR: number, saltTurn: number, n: number, rMin: number, rSpan: number): T {
+  const row = o.mul(seed, o.lit(128));
+  const start = holeHashOps(io, o.lit(0), o.add(row, o.lit(saltTurn)));
+  const f = o.mul(o.fract(o.sub(o.div(theta, o.lit(TAU)), start)), o.lit(n));
+  const fl = o.floor(f);
+  // `fract` of a value a hair under 0 is exactly 1, so floor(f) can be n: vertex n is vertex 0.
+  const k0 = o.selectLt(fl, o.lit(n), fl, o.sub(fl, o.lit(n)));
+  const nx = o.add(k0, o.lit(1));
+  const k1 = o.selectLt(nx, o.lit(n), nx, o.lit(0));
+  const rowR = o.add(row, o.lit(saltR));
+  const r0 = o.add(o.lit(rMin), o.mul(o.lit(rSpan), holeHashOps(io, k0, rowR)));
+  const r1 = o.add(o.lit(rMin), o.mul(o.lit(rSpan), holeHashOps(io, k1, rowR)));
+  const d = TAU / n;
+  const phi = o.mul(o.sub(f, fl), o.lit(d));
+  const den = o.add(o.mul(r0, o.sin(phi)), o.mul(r1, o.sin(o.sub(o.lit(d), phi))));
+  return o.div(o.mul(o.mul(r0, r1), o.lit(Math.sin(d))), den);
+}
+
+/** `rlHoleTeeth(theta, seed)`: the edge chips, `1 - DEPTH h(sector)` over `HOLE_TEETH_CELLS` sectors of the turn. */
+export function holeTeethOps<T>(o: Ops<T>, io: IntOps<T>, theta: T, seed: T): T {
+  const u = o.mul(o.fract(o.div(theta, o.lit(TAU))), o.lit(HOLE_TEETH_CELLS));
+  const fl = o.floor(u);
+  const cell = o.selectLt(fl, o.lit(HOLE_TEETH_CELLS), fl, o.lit(0));
+  const h = holeHashOps(io, cell, o.add(o.mul(seed, o.lit(128)), o.lit(HOLE_SALT_TOOTH)));
+  return o.sub(o.lit(1), o.mul(o.lit(HOLE_TOOTH_DEPTH), h));
+}
+
 /** One hole's inputs: the fragment in the hole's plane and the hole's own numbers (`uRlHoleC.w`, `uRlHoleS`, `uRlHoleK`, the seed). */
 export interface HoleParams<T> {
   readonly x: T;
@@ -133,17 +188,19 @@ export interface HoleParams<T> {
   readonly crackReach: T;
   readonly rebar: T;
   readonly seed: T;
+  /** 1 for a roof hole (the axis up), 0 for a wall's: a wall's `ragged` opening steps by course. */
+  readonly roof: T;
 }
 
 /** What a fragment is, against one hole: every layer's coverage, 0 or 1 (`soot` an alpha, `core` 0..1). */
 export interface HoleLayers<T> {
-  /** Inside the opening: discarded. */
+  /** Inside the opening and not on a kept bar: discarded. */
   readonly cut: T;
   /** The 0.03 t band just outside the opening. */
   readonly lip: T;
   /** A crack (a wedge, or a stair-step line on a `coursed` hole). */
   readonly crack: T;
-  /** The rebar cross. */
+  /** A kept bar of the mesh, across the opening or the spall. */
   readonly rebar: T;
   /** A pit of a `pitted` hole. */
   readonly pit: T;
@@ -163,7 +220,7 @@ export function holePitCountOps<T>(o: Ops<T>, io: IntOps<T>, seed: T): T {
 /** The reach beyond which a hole marks nothing (the shader's early-out): soot and pits, the spall, the opening and its cracks. */
 export function holeReachOps<T>(o: Ops<T>, hw: T, hh: T, soot: T, spall: T, crackReach: T): T {
   const ext = o.max(hw, hh);
-  return o.max(o.max(o.mul(soot, o.lit(1.1)), spall), o.mul(ext, o.add(o.lit(1.6), crackReach)));
+  return o.max(o.max(o.mul(soot, o.lit(1.1)), spall), o.mul(ext, o.add(o.lit(HOLE_REACH_EXT), crackReach)));
 }
 
 export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q: HoleParams<T>): HoleLayers<T> {
@@ -175,33 +232,49 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const hash = (i: T, salt: number): T => holeHashOps(io, i, rowOf(salt));
   const rhoT = o.length2(x, y);
   const th = o.atan2(y, x);
-  const u = o.div(x, hw);
-  const v = o.div(y, hh);
-  const rho = o.length2(u, v);
-  // The opening's radius in this direction: `hypot(x, y) / hypot(x / hw, y / hh)`, so `(rho - n) x rdir` is a distance in tiles.
-  const rdir = o.div(rhoT, o.max(rho, o.lit(1e-6)));
-  const edge = holeNoiseOps(o, io, th, seed, HOLE_SALT_EDGE);
+  const course = o.lit(HOLE_COURSE_TILES);
+
+  // A polygon opening at (x, yy) on the half-extents `ax`, `ay` with frame multipliers `mu`, `mv`: [inside, out (tiles)].
+  const polyAt = (xx: T, yy: T, mu: T, mv: T, n: number, rMin: number, rSpan: number): readonly [T, T] => {
+    const u = o.mul(o.div(xx, hw), mu);
+    const v = o.mul(o.div(yy, hh), mv);
+    const rho = o.length2(u, v);
+    const tv = o.atan2(v, u);
+    const r = o.mul(holePolyEdgeOps(o, io, tv, seed, HOLE_SALT_POLY, HOLE_SALT_POLY_TURN, n, rMin, rSpan), holeTeethOps(o, io, tv, seed));
+    // `(rho - r)` in the frame, times tiles per frame unit along this ray.
+    return [lt(o, rho, r), o.mul(o.sub(rho, r), o.div(o.length2(xx, yy), o.max(rho, o.lit(1e-6))))];
+  };
 
   // The opening: the state is [cut, out]; each shape's body replaces it.
   let st: readonly T[] = [zero, o.lit(HOLE_FAR)];
-  // ragged: rho < 0.85 + 0.30 e
+  // ragged: the shard, stretched 1-1.6x at its area along a wall's horizontal or a roof's hashed axis, stepped by course on a wall
   st = flow.when(isShape(o, shape, 1), st, () => {
-    const n = o.add(o.lit(HOLE_EDGE_BASE), o.mul(o.lit(HOLE_EDGE_AMP), edge));
-    return [lt(o, rho, n), o.mul(o.sub(rho, n), rdir)];
+    const se = o.sqrt(o.add(one, o.mul(o.lit(HOLE_SHARD_STRETCH), hash(one, HOLE_SALT_POLY_TURN))));
+    const alongY = o.mul(q.roof, lt(o, hash(o.lit(2), HOLE_SALT_POLY_TURN), o.lit(0.5)));
+    const mu = pick(o, alongY, se, o.div(one, se));
+    const mv = pick(o, alongY, o.div(one, se), se);
+    // Stepped on a wall at least three courses tall; a roof, or a smaller wall hole, is the toothed polygon itself.
+    const stepped0 = o.mul(not(o, q.roof), lt(o, o.lit(HOLE_STEP_MIN_COURSES * HOLE_COURSE_TILES), hh));
+    const j = o.floor(o.div(y, course));
+    const yq = pick(o, stepped0, o.mul(o.add(j, o.lit(0.5)), course), y);
+    // Each course ends at its own block (S77): a stepped course slides by up to half a block, hashed per course.
+    const jc = o.add(o.clamp(j, -15, 15), o.lit(16));
+    const slide = o.mul(stepped0, o.mul(o.sub(hash(jc, HOLE_SALT_CHIP_L), o.lit(0.5)), o.lit(2 * HOLE_BRICK_STEP_TILES)));
+    const stepped = polyAt(o.add(x, slide), yq, mu, mv, HOLE_SHARD_N, HOLE_SHARD_R_MIN, HOLE_SHARD_R_SPAN);
+    const smooth = polyAt(x, y, mu, mv, HOLE_SHARD_N, HOLE_SHARD_R_MIN, HOLE_SHARD_R_SPAN);
+    return [stepped[0], smooth[1]];
   });
-  // bay: the superellipse (u^4 + v^4)^(1/4) < 0.93 + 0.14 e
+  // bay: a 6-vertex polygon on the authored aspect
   st = flow.when(isShape(o, shape, 4), st, () => {
-    const u2 = o.mul(u, u);
-    const v2 = o.mul(v, v);
-    const r4 = o.sqrt(o.sqrt(o.add(o.mul(u2, u2), o.mul(v2, v2))));
-    const n = o.add(o.lit(HOLE_BAY_BASE), o.mul(o.lit(HOLE_BAY_AMP), edge));
-    return [lt(o, r4, n), o.mul(o.sub(r4, n), rdir)];
+    const b = polyAt(x, y, one, one, HOLE_BAY_N, HOLE_BAY_R_MIN, HOLE_BAY_R_SPAN);
+    return [b[0], b[1]];
   });
-  // cut: a rectangle, each side straight (one jitter a side, never along it), square corners
+  // cut: the head and sill straight (one jitter each), each course's jamb chipped at its joint, left and right
   st = flow.when(isShape(o, shape, 3), st, () => {
-    const sx = o.step(zero, x);
     const sy = o.step(zero, y);
-    const hx = o.add(hw, o.mul(o.lit(HOLE_CUT_JITTER_TILES), hash(sx, HOLE_SALT_SIDE_X)));
+    const jc = o.add(o.clamp(o.floor(o.div(y, course)), -15, 15), o.lit(16));
+    const chip = (salt: number): T => o.mul(o.sub(hash(jc, salt), o.lit(0.5)), o.lit(2 * HOLE_CUT_CHIP_TILES));
+    const hx = o.add(hw, pick(o, lt(o, x, zero), chip(HOLE_SALT_CHIP_L), chip(HOLE_SALT_CHIP_R)));
     const hy = o.add(hh, o.mul(o.lit(HOLE_CUT_JITTER_TILES), hash(sy, HOLE_SALT_SIDE_Y)));
     const dx = o.sub(o.abs(x), hx);
     const dy = o.sub(o.abs(y), hy);
@@ -209,7 +282,6 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   });
   // coursed: rows of HOLE_COURSE_TILES, each row's half-width the ellipse's, jittered and snapped to the brick step
   st = flow.when(isShape(o, shape, 2), st, () => {
-    const course = o.lit(HOLE_COURSE_TILES);
     const step = o.lit(HOLE_BRICK_STEP_TILES);
     const j = o.floor(o.div(y, course));
     const yc = o.mul(o.add(j, o.lit(0.5)), course);
@@ -273,14 +345,21 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     });
   }
 
-  // The rebar cross: two lines through the centre out to the spall radius.
-  const wr = o.lit(HOLE_REBAR_HALF_WIDTH);
-  const along = o.max(o.mul(lt(o, o.abs(y), wr), lt(o, o.abs(x), spall)), o.mul(lt(o, o.abs(x), wr), lt(o, o.abs(y), spall)));
-  const rebar = o.mul(o.mul(lt(o, o.lit(0.5), q.rebar), open), along);
+  // The spall: the plaster flakes, a 6-vertex polygon out to 0.55-1.25 x `spall` (S78), never over the opening.
+  const spallEdge = o.mul(o.mul(spall, holePolyEdgeOps(o, io, th, seed, HOLE_SALT_SPALL_POLY, HOLE_SALT_SPALL_TURN, HOLE_SPALL_N, HOLE_SPALL_R_MIN, HOLE_SPALL_R_SPAN)), holeTeethOps(o, io, th, seed));
+  const inSpall = o.mul(lt(o, zero, spall), lt(o, rhoT, spallEdge));
+  const spallF = o.mul(o.mul(hasOpening, open), inSpall);
 
-  // The spall ring: out to `spall x (0.7 + 0.3 n(theta))`, never over the opening.
-  const spallEdge = o.mul(spall, o.add(o.lit(HOLE_SPALL_BASE), o.mul(o.lit(HOLE_SPALL_AMP), holeNoiseOps(o, io, th, seed, HOLE_SALT_SPALL))));
-  const spallF = o.mul(o.mul(hasOpening, open), o.mul(lt(o, zero, spall), lt(o, rhoT, spallEdge)));
+  // The rebar mesh (S76): bars on the plane's two axes, one every 0.07 t, 60% kept, across the opening and the spall.
+  const wr = o.lit(HOLE_REBAR_HALF_WIDTH);
+  const spacing = o.lit(HOLE_REBAR_SPACING_TILES);
+  const bar = (c: T, salt: number): T => {
+    const i = o.floor(o.add(o.div(c, spacing), o.lit(0.5)));
+    const kept = lt(o, hash(o.add(o.clamp(i, -30, 30), o.lit(32)), salt), o.lit(HOLE_REBAR_KEEP));
+    return o.mul(lt(o, o.abs(o.sub(c, o.mul(i, spacing))), wr), kept);
+  };
+  const onBar = o.mul(lt(o, o.lit(0.5), q.rebar), o.max(bar(x, HOLE_SALT_REBAR_X), bar(y, HOLE_SALT_REBAR_Y)));
+  const rebar = o.mul(onBar, o.max(gone, inSpall));
 
   // The pits of a `pitted` hole: 6-10, each a small disc, scattered inside the soot radius.
   const pitN = holePitCountOps(o, io, seed);
@@ -295,18 +374,20 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     });
   }
 
-  // Soot: radial about the centre, alpha 0.8 falling to 0 at the soot radius, faint streaks; core darker.
+  // Soot: alpha 0.8 falling to 0 at the soot radius, faint streaks, a lopsided fan toward a hashed direction (S74, S75); core darker.
   const s = o.min(o.div(rhoT, o.max(soot, o.lit(1e-6))), one);
   const streak = o.add(o.lit(HOLE_SOOT_STREAK_BASE), o.mul(o.lit(HOLE_SOOT_STREAK_AMP), holeNoiseOps(o, io, th, seed, HOLE_SALT_STREAK)));
+  const fanAt = o.mul(hash(zero, HOLE_SALT_FAN), o.lit(TAU));
+  const fan = o.add(o.lit(HOLE_SOOT_FAN_BASE), o.mul(o.lit(1 - HOLE_SOOT_FAN_BASE), o.max(o.cos(o.sub(th, fanAt)), zero)));
   const fall = o.sub(one, s);
   return {
-    cut: gone,
+    cut: o.mul(gone, not(o, onBar)),
     lip,
     crack: crack[0] as T,
     rebar,
     pit: pit[0] as T,
     spall: spallF,
-    soot: o.mul(o.mul(o.lit(HOLE_SOOT_ALPHA), fall), streak),
+    soot: o.mul(o.mul(o.mul(o.lit(HOLE_SOOT_ALPHA), fall), streak), fan),
     core: o.mul(fall, fall),
   };
 }
@@ -327,6 +408,7 @@ export function holeAt(h: Hole, p: readonly [number, number, number]): HoleLayer
   const y = d[0] * b[0] + d[1] * b[1] + d[2] * b[2];
   const layers = holeLayersOps(NUMBER_OPS, NUMBER_INT_OPS, NUMBER_FLOW, {
     x, y, hw: h.hw, hh: h.hh, shape: h.shape, soot: h.soot, spall: h.spall, crackCount: h.crackCount, crackReach: h.crackReach, rebar: h.rebar, seed: h.seed,
+    roof: Math.abs(h.axis[1]) > 0.9 ? 1 : 0,
   });
   return { ...layers, inDepth: true };
 }

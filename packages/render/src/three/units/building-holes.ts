@@ -7,8 +7,9 @@
  * the roof) and a depth along it. The building's own material clone discards every fragment inside the opening
  * (`holed-material.ts`); `building-holes-shapes.ts` decides what each shape looks like, once, against `Ops<T>`.
  *
- * - **Shapes** (`HOLE_SHAPE_ID`): `pitted` (no discard: a field of 6-10 pits), `ragged` (a noisy ellipse), `coursed` (the edge
- *   quantised to brick courses, a tank round), `cut` (an axis-aligned rectangle, a placed charge), `bay` (a rectangle-ish bite).
+ * - **Shapes** (`HOLE_SHAPE_ID`): `pitted` (no discard: a field of 6-10 pits), `ragged` (an angular, toothed polygon, stepped by
+ *   course on a wall), `coursed` (the edge quantised to brick courses, a tank round), `cut` (a door cut, its jambs chipped per
+ *   course, a placed charge), `bay` (an angular 5-vertex tear). GH-1947's photographs: no opening is round (Q < 0.70).
  * - **At most 6 holes a building** (`HOLE_CAP`). A hit within `HOLE_GROW_WITHIN` (1.2) of a hole's larger half-extent from its
  *   centre grows that hole by 25% (both half-extents, and its spall and soot, by one factor), capped at 1.6x its class
  *   half-width, instead of taking a slot; a seventh distinct hit grows the nearest hole. A battered building reads as more
@@ -38,23 +39,57 @@ export type HoleShape = 'pitted' | 'ragged' | 'coursed' | 'cut' | 'bay';
 /** The shape ids the shader reads (`uRlHoleS.y`). */
 export const HOLE_SHAPE_ID: Readonly<Record<HoleShape, number>> = { pitted: 0, ragged: 1, coursed: 2, cut: 3, bay: 4 };
 
-/** A `ragged` edge's swing: `0.85 + 0.30 e`, so +-15% of the half-extent. */
-export const HOLE_EDGE_BASE = 0.85;
-export const HOLE_EDGE_AMP = 0.3;
+/** The angular noise's octaves (the soot streaks). */
 export const HOLE_EDGE_OCTAVES = 4;
 /** Lattice cells around the circle at the first octave; each octave doubles them. */
 export const HOLE_EDGE_CELLS = 4;
-/** A `bay`'s edge is a superellipse with milder noise: `0.93 + 0.14 e`. */
-export const HOLE_BAY_BASE = 0.93;
-export const HOLE_BAY_AMP = 0.14;
 /** A `coursed` opening is rows this tall (about 0.24 m), each row's half-width snapped to this step: the half-offset of a masonry
  *  unit about 0.13 t (0.4 m) long, so 0.065 t (0.2 m), and never under one step (a row is never closed inside the opening). */
 export const HOLE_COURSE_TILES = 0.08;
 export const HOLE_BRICK_STEP_TILES = 0.065;
 /** The per-row jitter, in steps: `(h - 0.5) x 1.5` before the snap, so a row lands a step either side of its ellipse. */
 export const HOLE_COURSE_JITTER = 1.5;
-/** A `cut` rectangle's sides each wander by up to this (straight, never ragged). */
+/** A `cut` rectangle's head and sill each wander by up to this (straight, never ragged). */
 export const HOLE_CUT_JITTER_TILES = 0.01;
+/** GH-1947 photographs (explosion-physics §7.6.1, S77): a `cut`'s jambs break at the joints, so each course's end sits up to
+ *  this either side of the half-width (about 12 cm, a chipped block end), hashed per course and side. */
+export const HOLE_CUT_CHIP_TILES = 0.04;
+/**
+ * GH-1947 photographs (§7.6.1, S74, S76): an opening is an angular POLYGON, never an oval. Its vertices sit at even turns from
+ * a seeded start, each at its own hashed radius `R_MIN + R_SPAN h` of the half-extents, joined by straight edges, so a short
+ * vertex is a re-entrant notch.
+ * - `ragged` (an RPG, a Hellfire, a mortar, a 155): 7 vertices at 0.45-1.2, stretched 1-1.6x along one axis (a wall's
+ *   horizontal; a roof's x or y, hashed) at its area. On a WALL it is then stepped by course (S77): each course takes the
+ *   polygon's span at its own middle height, so the sides step and the head and sill are flat.
+ * - `bay` (an air strike): 5 vertices at 0.8-1.8, on its authored 0.80 x 0.55 aspect.
+ * - The spall: a 6-vertex polygon at 0.55-1.25 of `spall` (the plaster flakes, larger than the hole and lopsided, S78).
+ */
+export const HOLE_SHARD_N = 7;
+export const HOLE_SHARD_R_MIN = 0.55;
+export const HOLE_SHARD_R_SPAN = 1.1;
+export const HOLE_SHARD_STRETCH = 0.8;
+export const HOLE_BAY_N = 5;
+export const HOLE_BAY_R_MIN = 0.8;
+export const HOLE_BAY_R_SPAN = 1.0;
+/** S74, S76: the edge chips. The turn is cut into 20 sectors, each sector's radius taken down by up to 20% (hashed): a
+ *  radial notch at every sector boundary, so the edge is toothed, never a smooth chord. */
+export const HOLE_TEETH_CELLS = 24;
+export const HOLE_TOOTH_DEPTH = 0.3;
+/** A wall's `ragged` opening steps by course only from three courses tall: a smaller one (an RPG's) is the toothed polygon. */
+export const HOLE_STEP_MIN_COURSES = 1.5;
+/** The early-out's reach past the opening, in half-extents, before the cracks: the longest stretched shard vertex is
+ *  1.65 x sqrt(1.8) = 2.2 half-extents out, so 2.4 never clips an opening. */
+export const HOLE_REACH_EXT = 2.4;
+export const HOLE_SPALL_N = 6;
+export const HOLE_SPALL_R_MIN = 0.55;
+export const HOLE_SPALL_R_SPAN = 0.7;
+/** GH-1947 photographs (§7.6.1, S76): a reinforced slab keeps its bars across the opening and its spall, on the slab's two
+ *  axes, one bar every 0.07 t (about 20 cm), each surviving with this chance (the rest cut or blown out). */
+export const HOLE_REBAR_SPACING_TILES = 0.07;
+export const HOLE_REBAR_KEEP = 0.6;
+/** GH-1947 photographs (§7.6.1, S74, S75): soot is a lopsided FAN, not a ring: its alpha is `BASE + (1 - BASE) max(0, cos(th -
+ *  phi))` of the radial fall, `phi` hashed per hit. */
+export const HOLE_SOOT_FAN_BASE = 0.25;
 /** The most cracks a hole carries (the shader's loop bound). */
 export const HOLE_CRACKS = 6;
 export const HOLE_CRACK_ROOT_RAD = (2.6 * Math.PI) / 180;
@@ -70,10 +105,8 @@ export const HOLE_LIP_TILES = 0.03;
 export const HOLE_SOOT_ALPHA = 0.8;
 export const HOLE_SOOT_STREAK_BASE = 0.75;
 export const HOLE_SOOT_STREAK_AMP = 0.25;
-/** The spall ring: alpha, and its outer edge `spall x (0.7 + 0.3 n(theta))`; its colour is the lip toward the crack, this far. */
+/** The spall (its outline is `HOLE_SPALL_N` below): alpha; its colour is the lip toward the crack, this far. */
 export const HOLE_SPALL_ALPHA = 0.85;
-export const HOLE_SPALL_BASE = 0.7;
-export const HOLE_SPALL_AMP = 0.3;
 export const HOLE_SPALL_TOWARD_CRACK = 0.55;
 /** The rebar cross: each line's half-width, tiles. */
 export const HOLE_REBAR_HALF_WIDTH = 0.012;
@@ -89,20 +122,30 @@ export const HOLE_INTERIOR_TOWARD_CHAR = 0.6;
 /** A hole's seed stays under this, so `seed x 128 + row` stays under 2^22, where `tileHash`'s double products are exact
  *  and match the GLSL's `uint` arithmetic bit for bit (`../../tile-hash.ts`). */
 export const HOLE_SEED_LIMIT = 4096;
-/** Hash rows (`seed x 128 + row`; a noise takes four, one a octave): the edge 0-3, the soot streaks 8-11, the spall edge 16-19,
- *  then single rows. */
-export const HOLE_SALT_EDGE = 0;
+/** Hash rows (`seed x 128 + row`; a noise takes four, one a octave): the soot streaks 8-11, then single rows. (0-3 and 16-19
+ *  were the retired noisy-ellipse edge and spall ring, before GH-1947's photographs.) */
 export const HOLE_SALT_STREAK = 8;
-export const HOLE_SALT_SPALL = 16;
 export const HOLE_SALT_CRACK_ANGLE = 64;
 export const HOLE_SALT_CRACK_LEN = 80;
 export const HOLE_SALT_COURSE = 96;
-export const HOLE_SALT_SIDE_X = 100;
 export const HOLE_SALT_SIDE_Y = 101;
 export const HOLE_SALT_PIT_N = 102;
 export const HOLE_SALT_PIT_ANGLE = 104;
 export const HOLE_SALT_PIT_RADIUS = 105;
 export const HOLE_SALT_PIT_SIZE = 106;
+/** GH-1947 (the photographs): the shard and bay polygon's vertex radii (row), its start turn, stretch and stretch axis (row,
+ *  columns 0-2); the spall polygon's radii and its start turn; the soot fan's direction; the rebar survivors along x and y;
+ *  a `cut`'s chipped jambs, left and right. */
+export const HOLE_SALT_POLY = 32;
+export const HOLE_SALT_POLY_TURN = 33;
+export const HOLE_SALT_SPALL_POLY = 34;
+export const HOLE_SALT_SPALL_TURN = 35;
+export const HOLE_SALT_FAN = 36;
+export const HOLE_SALT_TOOTH = 37;
+export const HOLE_SALT_REBAR_X = 40;
+export const HOLE_SALT_REBAR_Y = 41;
+export const HOLE_SALT_CHIP_L = 108;
+export const HOLE_SALT_CHIP_R = 109;
 
 /** A class's hole in tiles, as `munitions.json` authors it. */
 export interface HoleSpec {

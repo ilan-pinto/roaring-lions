@@ -164,7 +164,7 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n
           tint = [next[0], next[1], next[2], pick(o, c, a, tint[3])];
         };
         const seed = o.floor(o.add(av[3], o.lit(0.5)));
-        const L = holeLayersOps(o, io, flow, { x, y, hw, hh, shape: sv[1], soot: sv[2], spall: sv[3], crackCount: kv[0], crackReach: kv[1], rebar: kv[2], seed });
+        const L = holeLayersOps(o, io, flow, { x, y, hw, hh, shape: sv[1], soot: sv[2], spall: sv[3], crackCount: kv[0], crackReach: kv[1], rebar: kv[2], seed, roof: up });
         // `bool onFace = abs(dot(rlFn, a)) >= HOLE_FACE_COS;`
         const face = o.sub(one, lt(o, o.abs(dot3(o, n, axis)), o.lit(HOLE_FACE_COS)));
         // `if (gone && (onFace || abs(ax) < HOLE_SIDE_DEPTH_TILES)) discard;`
