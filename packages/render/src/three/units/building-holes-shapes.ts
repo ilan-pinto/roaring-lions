@@ -54,6 +54,7 @@ import {
   HOLE_REBAR_BEND,
   HOLE_REBAR_HALF_WIDTH,
   HOLE_REBAR_KEEP,
+  HOLE_REBAR_RIM_TILES,
   HOLE_REBAR_SPACING_TILES,
   HOLE_REBAR_STUB_FLOOR_TILES,
   HOLE_REBAR_STUB_MIN,
@@ -386,7 +387,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const spallF = o.mul(o.mul(hasOpening, open), inSpall);
 
   // The bars (S76): one every 0.07 t on the plane's two axes, 45% kept. Inside the opening a bar is a stub from the edge,
-  // broken 0.15-0.75 extents in and bent as it goes (it droops); across the spall it lies straight.
+  // broken 0.15-0.75 extents in and bent as it goes (it droops); outside, only its end at the broken rim shows.
   const wr = o.lit(HOLE_REBAR_HALF_WIDTH);
   const spacing = o.lit(HOLE_REBAR_SPACING_TILES);
   const bar = (c: T, saltKeep: number, saltLen: number, saltBend: number): readonly [T, T] => {
@@ -401,7 +402,8 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const by = bar(y, HOLE_SALT_REBAR_Y, HOLE_SALT_REBAR_LEN_Y, HOLE_SALT_REBAR_BEND_Y);
   const rebarOn = lt(o, o.lit(0.5), q.rebar);
   const stub = o.mul(o.mul(rebarOn, gone), o.max(bx[1], by[1]));
-  const rebar = o.max(stub, o.mul(o.mul(rebarOn, o.mul(inSpall, open)), o.max(bx[0], by[0])));
+  // Outside the opening only at its rim (S76), never across the whole spall.
+  const rebar = o.max(stub, o.mul(o.mul(rebarOn, o.mul(lt(o, out, o.lit(HOLE_REBAR_RIM_TILES)), open)), o.max(bx[0], by[0])));
 
   // The pits of a `pitted` hole: 6-10, each a small disc, scattered inside the soot radius.
   const pitN = holePitCountOps(o, io, seed);
@@ -435,9 +437,10 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     rubbleDark,
     pit: pit[0] as T,
     spall: spallF,
-    // A soft fan (S75): the alpha fades as sqrt(fall), so the stain carries down the wall; the core stays fall^2.
-    soot: o.mul(o.mul(o.mul(o.lit(HOLE_SOOT_ALPHA), o.sqrt(fall)), streak), fan),
-    core: o.mul(fall, fall),
+    // A dark smear (S75, RL Old Mac's review): the alpha fades as fall^(1/4), so the stain carries down the wall at strength,
+    // and the colour goes to `shadow.1` linearly with fall (a near-black core).
+    soot: o.mul(o.mul(o.mul(o.lit(HOLE_SOOT_ALPHA), o.sqrt(o.sqrt(fall))), streak), fan),
+    core: fall,
   };
 }
 

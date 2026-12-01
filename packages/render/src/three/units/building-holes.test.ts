@@ -413,7 +413,7 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
   };
   const onWall = (h: Hole) => (x: number, y: number) => at(h, x, y);
   const onRoof = (h: Hole) => (x: number, y: number) => atRoof(h, x, y);
-  it('alpha falls with radius along every ray, at most 0.9, and none past 2.5x the soot radius', () => {
+  it('alpha falls with radius along every ray, at most 1, and none past 2.5x the soot radius', () => {
     for (let k = 0; k < 24; k++) {
       const th = (k / 24) * Math.PI * 2;
       let prev = Infinity;
@@ -425,8 +425,8 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
     }
     let peak = 0;
     for (let k = 0; k < 72; k++) peak = Math.max(peak, at(sootHole, 0.001 * Math.cos((k / 72) * Math.PI * 2), 0.001 * Math.sin((k / 72) * Math.PI * 2)).soot);
-    expect(peak).toBeGreaterThan(0.6);
-    expect(peak).toBeLessThanOrEqual(0.9);
+    expect(peak).toBeGreaterThan(0.7);
+    expect(peak).toBeLessThanOrEqual(1);
     for (let k = 0; k < 24; k++) expect(at(sootHole, 2.51 * Math.cos(k), 2.51 * Math.sin(k)).soot).toBe(0);
   });
   it('is a lopsided fan, not a ring: on every seed the strongest quadrant at r 0.4 is at least twice the weakest', () => {
@@ -481,7 +481,7 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
     }
     expect(at(sootHole, 0, 1.01).core).toBe(0);
   });
-  it('the fan and its streaks: along one radius the alpha runs from its weakest side to 4.5-7.5x that', () => {
+  it('the fan and its streaks: along one radius the alpha runs from its weakest side to 4-6.5x that', () => {
     const vals: number[] = [];
     for (let k = 0; k < 90; k++) {
       const th = (k / 90) * Math.PI * 2;
@@ -489,8 +489,8 @@ describe('soot (7.6.1, S74, S75): a wide, soft fan, DOWN a wall and hashed on a 
     }
     const lo = Math.min(...vals);
     const hi = Math.max(...vals);
-    expect(hi / lo).toBeGreaterThan(4.5);
-    expect(hi / lo).toBeLessThan(7.5);
+    expect(hi / lo).toBeGreaterThan(4);
+    expect(hi / lo).toBeLessThan(6.5);
   });
   it('a tank round\'s soot: 0.62 straight up the wall, and its fan down to about 1.4-1.55 below', () => {
     const h = holeOf(spec('coursed', 0.13, 0.21, { soot: 0.62 }), 1);
@@ -604,10 +604,11 @@ describe('radial cracks, the lip and the rebar mesh', () => {
       expect(p(edge - 0.01).lip, `theta ${th}`).toBe(0);
     }
   });
-  it('the bars (S76): stubs from the opening\'s edge, broken 0.15-0.75 extents in and bent; about 45% kept; a kept stub never cut', () => {
+  it('the bars (S76): stubs from the opening\'s edge, broken 0.15-0.75 extents in and bent; outside only at the rim; about 45% kept; never cut', () => {
     const roofHeavy = { ...heavy, spall: 0.33 };
     let stubs = 0;
     let bent = 0;
+    let rim = 0;
     for (let seed = 0; seed < 4; seed++) {
       const h = roofOf(roofHeavy, seed * 17 + 6);
       const bare = roofOf({ ...roofHeavy, rebar: false }, seed * 17 + 6);
@@ -616,6 +617,14 @@ describe('radial cracks, the lip and the rebar mesh', () => {
         const inOpening = atRoof(bare, x, y).cut === 1;
         if (l.rebar === 1) {
           expect(l.cut).toBe(0);
+          if (!inOpening) {
+            // Outside, only at the broken rim (S76): within 0.06 t of the opening's edge along its ray (and the scan's step).
+            let back = 0;
+            const th0 = Math.atan2(y, x);
+            while (back < 0.2 && atRoof(bare, (Math.hypot(x, y) - back) * Math.cos(th0), (Math.hypot(x, y) - back) * Math.sin(th0)).cut === 0) back += 0.002;
+            expect(back, `${x},${y}`).toBeLessThanOrEqual(0.06 + 0.01);
+            rim++;
+          }
           // (The centre point itself has no direction: its depth reads 0 there, a single fragment.)
           if (!inOpening || Math.hypot(x, y) < 0.005) continue;
           stubs++;
@@ -626,7 +635,7 @@ describe('radial cracks, the lip and the rebar mesh', () => {
           expect(depth, `${x},${y}`).toBeLessThanOrEqual(0.75 * 0.2 + 0.01);
           // Bent: off its straight line by more than half a bar.
           const off = (c: number): number => Math.abs(c - Math.round(c / 0.07) * 0.07);
-          if (Math.min(off(x), off(y)) > 0.02) bent++;
+          if (Math.min(off(x), off(y)) > 0.016) bent++;
         } else if (inOpening) {
           expect(l.cut).toBe(1);
         }
@@ -634,15 +643,18 @@ describe('radial cracks, the lip and the rebar mesh', () => {
     }
     expect(stubs, 'stubs are left in the opening').toBeGreaterThan(30);
     expect(bent, 'some stubs bend away from their line').toBeGreaterThan(3);
-    // About 45% of the bar lines survive, over many lines and seeds (straight across the spall).
+    expect(rim, 'bar ends show at the broken rim').toBeGreaterThan(5);
+    // About 45% of the bar lines survive: along each line inside a big opening, near its edge where a stub hardly bends.
     let kept = 0;
     let lines = 0;
     for (let seed = 0; seed < 10; seed++) {
-      const m = roofOf(spec('ragged', 0.05, 0.05, { rebar: true, spall: 0.9 }), seed * 11 + 1);
-      for (let i = -9; i <= 9; i++) {
-        if (Math.abs(i) < 2) continue;
+      const m = roofOf(spec('cut', 0.6, 0.6, { rebar: true }), seed * 11 + 1);
+      for (let i = -7; i <= 7; i++) {
         lines++;
-        if (atRoof(m, i * 0.07, 0.016).rebar === 1 || atRoof(m, i * 0.07, -0.016).rebar === 1 || atRoof(m, i * 0.07, 0.03).rebar === 1) kept++;
+        let on = false;
+        // Midway between the cross bars (7.5 and 8.5 spacings), so only this line's own bar can answer.
+        for (const y of [0.525, 0.595]) if (atRoof(m, i * 0.07, y).rebar === 1 || atRoof(m, i * 0.07, -y).rebar === 1) on = true;
+        if (on) kept++;
       }
     }
     expect(kept / lines).toBeGreaterThan(0.25);

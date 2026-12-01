@@ -71,6 +71,7 @@ import {
   HOLE_REBAR_BEND,
   HOLE_REBAR_HALF_WIDTH,
   HOLE_REBAR_KEEP,
+  HOLE_REBAR_RIM_TILES,
   HOLE_REBAR_SPACING_TILES,
   HOLE_REBAR_STUB_FLOOR_TILES,
   HOLE_REBAR_STUB_MIN,
@@ -295,7 +296,7 @@ void rlHoleApply() {
     od = max(od, 0.0);
     float spallEdge = spall * rlHolePolyEdge(th, seed, ${HOLE_SALT_SPALL_POLY}, ${HOLE_SALT_SPALL_TURN}, ${f(HOLE_SPALL_N)}, ${f(HOLE_SPALL_R_MIN)}, ${f(HOLE_SPALL_R_SPAN)}) * rlHoleTeeth(th, seed);
     bool inSpall = spall > 0.0 && rhoT < spallEdge;
-    bool bar = stub || (rebarOn && inSpall && !gone && (onX || onY));
+    bool bar = stub || (rebarOn && !gone && od < ${f(HOLE_REBAR_RIM_TILES)} && (onX || onY));
     float crackMark = 0.0;
     for (int k = 0; k < ${HOLE_CRACKS}; k++) {
       if (k >= cracks || gone) break;
@@ -347,8 +348,8 @@ void rlHoleApply() {
     float fan = ${f(HOLE_SOOT_FAN_BASE)} + ${f(1 - HOLE_SOOT_FAN_BASE)} * fc;
     float reachS = soot * (1.0 + ${f(HOLE_SOOT_FAN_REACH)} * fc);
     float fall = 1.0 - min(rhoT / max(reachS, 0.000001), 1.0);
-    float sootA = ${f(HOLE_SOOT_ALPHA)} * sqrt(fall) * (${f(HOLE_SOOT_STREAK_BASE)} + ${f(HOLE_SOOT_STREAK_AMP)} * rlHoleNoise(th, seed, ${HOLE_SALT_STREAK})) * fan;
-    if (rlHoleTint.a < sootA) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, fall * fall), sootA);
+    float sootA = ${f(HOLE_SOOT_ALPHA)} * sqrt(sqrt(fall)) * (${f(HOLE_SOOT_STREAK_BASE)} + ${f(HOLE_SOOT_STREAK_AMP)} * rlHoleNoise(th, seed, ${HOLE_SALT_STREAK})) * fan;
+    if (rlHoleTint.a < sootA) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, fall), sootA);
   }
 }
 `;
