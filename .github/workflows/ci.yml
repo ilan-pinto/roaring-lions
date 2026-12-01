@@ -118,12 +118,14 @@ jobs:
       # GH-1882: the base is the NAMED ref (origin/<base_ref>), never FETCH_HEAD. The step used to fetch `origin HEAD` last, which is the remote's
       # DEFAULT branch (main), so while main lags dev every PR was diffed against merge-base(main, HEAD) and charged for dev's twin changes.
       # The checkout is the PR's merge commit at depth 1, so its own history is deepened by its sha (not by `origin HEAD`). The step is run
-      # for real by tools/src/ci/twin-step.test.ts. On a pull_request GitHub runs THIS file as the PR's merge ref has it, so a PR that edits
+      # for real by tools/src/ci/twin-step.test.ts, including GH-1939's stale merge commit (a re-run keeps a merge sha whose parents the server will not walk: the
+      # step then falls back to the PR head, refs/pull/<n>/head, and checks it out). On a pull_request GitHub runs THIS file as the PR's merge ref has it, so a PR that edits
       # this step is checked by its own edit.
       - name: Twin check (same-PR rule)
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           base="origin/${BASE_REF}"
           head_sha="$(git rev-parse HEAD)"
@@ -136,8 +138,23 @@ jobs:
             git fetch --no-tags --deepen=400 origin "${head_sha}" || true
           done
           if [ "${found}" != 1 ] && git merge-base "${base}" HEAD >/dev/null 2>&1; then found=1; fi
+          # GH-1939: a re-run (or a run whose merge ref GitHub has since recomputed) keeps a merge sha the server no longer walks: the commit stays shallow with
+          # no parents and no merge-base is ever found, however often it is deepened. Fall back to the PR's OWN head, fetched by ref, and check that out:
+          # merge-base(base, PR head) names the same changes the merge commit would ("what did this PR change"), and twin-check diffs HEAD against it.
           if [ "${found}" != 1 ]; then
-            echo "::error::twin check: no merge-base between ${base} and HEAD (${head_sha}) after deepening 6 times; the checker cannot tell what this PR changed, so it refuses to pass"
+            echo "::warning::twin check: the run's merge commit ${head_sha} has no walkable parents (a stale merge ref, as on a re-run); falling back to the PR head refs/pull/${PR_NUMBER}/head"
+            pr_ref="refs/remotes/pull/${PR_NUMBER}/head"
+            git fetch --no-tags --depth=100 origin "+refs/pull/${PR_NUMBER}/head:${pr_ref}" || true
+            for i in 1 2 3 4 5 6; do
+              if git merge-base "${base}" "${pr_ref}" >/dev/null 2>&1; then found=1; break; fi
+              git fetch --no-tags --deepen=400 origin "+refs/heads/${BASE_REF}:refs/remotes/${base}"
+              git fetch --no-tags --deepen=400 origin "+refs/pull/${PR_NUMBER}/head:${pr_ref}" || true
+            done
+            if [ "${found}" != 1 ] && git merge-base "${base}" "${pr_ref}" >/dev/null 2>&1; then found=1; fi
+            if [ "${found}" = 1 ]; then git checkout -q --detach "${pr_ref}"; fi
+          fi
+          if [ "${found}" != 1 ]; then
+            echo "::error::twin check: no merge-base between ${base} and HEAD (${head_sha}), nor between ${base} and the PR head, after deepening 6 times each; the checker cannot tell what this PR changed, so it refuses to pass"
             exit 1
           fi
           pnpm --filter @lions/tools exec tsx src/ci/twin-check.ts --base="${base}"
