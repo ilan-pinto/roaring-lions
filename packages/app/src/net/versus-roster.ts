@@ -82,6 +82,7 @@ export function versusRoster(): readonly VersusRosterUnit[] {
 export function withoutTend(u: VersusRosterUnit): VersusRosterUnit {
   const r = (u as { rescue?: { tend_radius_tiles?: number } }).rescue;
   if (r === undefined || r.tend_radius_tiles === undefined) return u;
-  const { tend_radius_tiles: _closed, ...rest } = r;
+  const rest: Record<string, number> = { ...r } as Record<string, number>;
+  delete rest.tend_radius_tiles;
   return { ...u, rescue: rest } as VersusRosterUnit;
 }
