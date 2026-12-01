@@ -1104,3 +1104,25 @@ crowd and a `reinforce` trigger, and `setCivFire` refuses anything not a living 
 - Hash: `civFire` folds behind `civFireLive` (marker 'CF'). `CIV_FIRE_WORLD_PIN` is the one replay that sees it
   (`civ-fire-world.test-helper.ts`, also the census world `fires on civilians (600)`). Two snapshot rows
   appended; `restoreSim` refuses a flag outside 0..1 and a set flag with the fold off. Epoch 3.
+
+## The aircraft-only end rule (GH-1896)
+
+The lead's ruling of 30 Nov 2026: in a versus annihilation room (and so every computer-seat match) a side whose every living unit is an aircraft loses
+after a 60 s grace (1,200 ticks), unless it fields a ground unit again inside the window. Why: a computer force with nothing that can shoot an aircraft
+never ends a match against a lone `heli_peten`; the cap was the only way out (milh_flats seeds 1001 and 1007 on the GH-1360 S5b branch).
+
+- **The clock is the sim's, the check is the app's.** `Sim.setAirOnlyRule(1200)` (a room's config, set before the first tick by `buildMatchWorld` when
+  `config.winMode === undefined`; never by a mission) turns on `stepAirOnly`, the last step of a tick: per side, `airOnlySince` is the tick its living units
+  first were all aircraft (`UnitType.isAir`, the authored `mobility.domain`; at least one alive), -1 while it holds a ground unit or nothing. `airOnlyLost(side)`
+  is `tick - since >= grace`. `outcomeOf` (`packages/app/src/net/outcome.ts`) reads it: a lost side is not standing, so the other wins `by: 'annihilation'`
+  with an app-only `cause: 'air_only'` (the wire, the room and the A3 record keep `annihilation`; a new `by` would need a lock-step deploy). Both sides lost on one
+  tick is the mutual draw.
+- **Why the sim owns the clock.** A pure `outcomeOf` has no history, and an app-side tracker would restart on a snapshot rejoin, so the rejoining seat would
+  decide up to 60 s after the other and the match would void. The clock is state (`airOnlySince`, a snapshot-schema row, appended) and is folded into `hash()`
+  only while the rule is on (`airOnlyGrace > 0`), the deferred fold. **Every versus room therefore hashes differently from before**: the pinned versus-world
+  digests in `match-world.test.ts`, `room-capacity.test.ts` and `versus-specials.test.ts` moved, and only for that fold (with it disabled the old values read back).
+  The golden hash, every mission replay and every single-player pin did not move: no mission calls `setAirOnlyRule`, and `air-only-end.test.ts` pins that.
+- **Win-mode rooms** (flag, camp, points) never switch it on: a side with only aircraft can still play for the goal.
+- **Witnesses:** `air-only-rule.test.ts` (the clock), `AIR_ONLY_WORLD_PIN` in `determinism.test.ts`, the snapshot witness world `aircraft-only end rule`
+  (the one world in which `airOnlySince` moves), and `air-only-end.test.ts` (the check, the constructed stall, campaigns unchanged).
+

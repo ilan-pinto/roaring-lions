@@ -418,6 +418,10 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // hash(): both state, read by selectTarget's second scan on every tick after.
   { name: 'civFire', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'civFireLive', cls: 'state', kind: SCALAR },
+  // GH-1896 (the aircraft-only end rule), APPENDED. The grace is a room's config (set before the first tick, rebuilt by
+  // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
+  { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },
+  { name: 'airOnlySince', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

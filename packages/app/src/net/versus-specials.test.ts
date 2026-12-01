@@ -19,13 +19,15 @@ const APPENDED = ['mbt_lavi_camo', 'spg_long_range', 'ugv_recon_dog', 'at_nlos_t
 /** `match-world.test.ts`'s literals: the matched room's type count and its tel_marum pin (seed 20260727, 200 ticks). */
 const MATCHED_TYPES = 39;
 // Was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-const TEL_MATCHED_PIN = 2673683950;
-const BEIT_MATCHED_PIN = 701662394;
+// GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 2673683950 (tel) and 701662394 (beit).
+const TEL_MATCHED_PIN = 4125571125;
+const BEIT_MATCHED_PIN = 4191654093;
 // Was 422407671 (the first build of this PR). Moved by the review fix that turns the slots into each seat's own
 // frame (`slotTile`) with the two shallower rows: tel_marum's enemy lies along -y, so the camo Lavi now stands behind
 // its seat (26,47) instead of out on its flank. The matched pins beside it did not move.
 // Was 3730337271 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-const BRIGADE_CAMO_PIN = 546336247;
+// GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 546336247.
+const BRIGADE_CAMO_PIN = 3585363596;
 
 type Kit = 'matched' | 'brigade';
 interface SeatOpts { kit?: Kit; unlocks?: string[]; kind?: 'human' | 'bot' }

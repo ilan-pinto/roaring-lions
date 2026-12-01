@@ -53,10 +53,11 @@ describe('a 256 room builds the world it always built', () => {
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 181436852 (wadi kdf/kdf), 1484097134 (wadi kdf/sarim) and 3335901607 (tel kdf/sarim); the digests did not move.
     // wadi_tarfan kdf/sarim re-pinned for GH-884 (7 Nov 2026): route A's vents moved one tile and route geometry is hashed (the world hash moved, the runtime digest did not). Was 2779631274. With the two points put back by hand the old value reads back.
     const pins: [string, ['kdf' | 'sarim', 'kdf' | 'sarim'], number, number][] = [
-      ['wadi_tarfan', ['kdf', 'kdf'], 2929583402, 0],
-      ['wadi_tarfan', ['kdf', 'sarim'], 1531252083, 3577900654],
+      // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 2929583402, 1531252083 and 2233126073 (the second figure of each row, the runtime digest, did not move).
+      ['wadi_tarfan', ['kdf', 'kdf'], 950513377, 0],
+      ['wadi_tarfan', ['kdf', 'sarim'], 805469964, 3577900654],
       // tel_marum kdf/sarim hash was 4290301113 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-      ['tel_marum', ['kdf', 'sarim'], 2233126073, 733838646],
+      ['tel_marum', ['kdf', 'sarim'], 1510035118, 733838646],
     ];
     for (const [map, f, hash, digest] of pins) {
       const w = buildMatchWorld(config(map, f));

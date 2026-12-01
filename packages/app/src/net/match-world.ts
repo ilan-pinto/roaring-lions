@@ -79,6 +79,9 @@ export interface MatchWorld {
   } | null;
 }
 
+/** GH-1896: 60 s at 20 ticks a second, the aircraft-only end rule's grace (the lead's ruling of 30 Nov 2026). */
+export const AIR_ONLY_GRACE_TICKS = 1200;
+
 /**
  * The world a versus room plays, from its config alone -- the ONE place the
  * versus boot's sim-state writes live, so the browser (`bootBattlefield`) and
@@ -113,6 +116,9 @@ export function buildMatchWorld(config: MatchConfig): MatchWorld {
   const capacity = roomCapacity(config.map);
   const sim = new Sim({ seed: config.seed, width: map.width, height: map.height, capacity, humanHeld: seatRules(config).humanHeld });
   applyTerrain(map, sim);
+  // GH-1896 (the lead's ruling of 30 Nov 2026): an annihilation room ends a side that has had only aircraft alive for the grace. A win-mode room
+  // plays its goal and never switches this on; a mission is built elsewhere and never does either.
+  if (config.winMode === undefined) sim.setAirOnlyRule(AIR_ONLY_GRACE_TICKS);
   const structTypes = standMapStructures(sim, map, economy);
 
   // Positional: entry r IS the sim's route index, so assert it (see main.ts).
