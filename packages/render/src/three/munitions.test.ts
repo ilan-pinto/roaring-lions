@@ -426,7 +426,7 @@ describe('the emitter classes stand their dust column at the table figure (GH-19
     expect(core[0]).toMatchObject({ count: 6, tint: 0.35, duration_ms: [2500, 3500], velocity: { radial: [0.8, 2.0], up: [0.7, 2.9] } });
     const missile = groundSmokeOf(emitterRecipe('missile_impact'));
     expect(missile.length).toBe(1);
-    expect(missile[0]).toMatchObject({ count: 4, tint: 0.4, velocity: { up: [0.1, 0.5] } });
+    expect(missile[0]).toMatchObject({ count: 4, tint: 0.4, duration_ms: [3500, 4500], velocity: { up: [0.05, 0.3] } });
     // Neither the class column nor the jets body touches a ground layer: it comes through as the very object it went in as.
     for (const [cls, rec] of [['air_strike', strike], ['direct_he', emitterRecipe('missile_impact')]] as const) {
       const through = jetsBody(withClassColumn(rec, munitionRow(cls)), undefined, munitionRow(cls).jets?.body);
