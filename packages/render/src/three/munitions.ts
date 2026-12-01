@@ -293,13 +293,16 @@ const COLUMN_READ_S = 3;
  * (`shell_impact`, `missile_impact`, `barrage_impact`, `air_strike_impact`) are shared across classes and power, and all carry one
  * rise (0.3 to 0.6 t/s), so before this every one of them drew the same ~1.2 t column whatever the class row said.
  *
- * It changes ONE field, the smoke layer's `velocity.up` (the top billow's speed, with the slowest at the same fraction of it that
- * the shipped emitters use, 0.5). Count, scale, alpha, tint, life, radial spread and delay are the emitter's own, so the
- * GH-1197 density and coverage caps (a fixed number of billows of a fixed size and alpha, now spread over a taller column) are
- * untouched by construction: `munitions.test.ts` pins every other field equal. A class with no `dust`, a recipe with no smoke
+ * It changes ONE field, the smoke layer's `velocity.up`: the top billow's speed, and the slowest at `EMITTER_COLUMN_SLOW_FRACTION`
+ * of it. The shipped emitters used 0.5; 0.25 lets the column stand on the ground with a stem rather than float as a ball (the
+ * tech-artist's read). Count, scale, alpha, tint, life, radial spread and delay are the emitter's own, so the DENSITY half of the
+ * GH-1197 caps (a fixed number of billows of a fixed size and alpha) is untouched: `munitions.test.ts` pins every other field
+ * equal. The COVERAGE half is NOT guaranteed by this: the same billows spread over a taller column overlap less, and a class that
+ * draws ejecta jets (`jetsBody`) trails each billow along its rise, so a faster rise is a longer quad. Coverage and fill are
+ * measured on the capture (GH-1962 PR comments), not assumed. A class with no `dust`, a recipe with no smoke
  * layer, or a class that draws its own row (`heavy_artillery`) returns the recipe it was given.
  */
-export const EMITTER_COLUMN_SLOW_FRACTION = 0.5;
+export const EMITTER_COLUMN_SLOW_FRACTION = 0.25;
 export function withClassColumn(recipe: readonly FlipbookLayerSpec[], row: MunitionClassRow): readonly FlipbookLayerSpec[] {
   if (row.blast_from !== 'emitter' || row.dust === undefined) return recipe;
   const top = smokeUpFor(row.dust.column_tiles, COLUMN_READ_S);

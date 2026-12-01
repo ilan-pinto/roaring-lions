@@ -336,7 +336,7 @@ describe('the emitter classes stand their dust column at the table figure (GH-19
 
   // The approved figures, as literals (lead, 1 Dec 2026: "raise the heights toward the real values"): tiles of 3 m.
   const FIGURES: ReadonlyArray<readonly [MunitionClassId, number, readonly string[]]> = [
-    ['grenade', 1.6, ['missile_impact']],
+    ['grenade', 1.6, ['missile_impact', 'shell_impact']],
     ['mortar', 2.0, ['shell_impact', 'barrage_impact']],
     ['direct_he', 3.0, ['shell_impact', 'missile_impact']],
     ['air_strike', 11.5, ['air_strike_impact']],
@@ -374,6 +374,12 @@ describe('the emitter classes stand their dust column at the table figure (GH-19
     expect(d).toBeGreaterThan(m);
     expect(topAt3s(m)).toBeCloseTo(2.0, 6);
     expect(topAt3s(d)).toBeCloseTo(3.0, 6);
+  });
+
+  it.each(FIGURES)('%s: the slowest billow leaves at a quarter of the top billow\'s speed, so the column stands on the ground (tech-artist, GH-1962)', (cls, _t, emitters) => {
+    for (const id of emitters) {
+      for (const l of smokeOf(withClassColumn(emitterRecipe(id), munitionRow(cls)))) expect(l.velocity.up[0]).toBeCloseTo(0.25 * l.velocity.up[1], 9);
+    }
   });
 
   it('the heights rise with the class, like the real ones: grenade < mortar < direct_he < air_strike', () => {
