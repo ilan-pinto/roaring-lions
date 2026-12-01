@@ -411,7 +411,7 @@ describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
     });
   }
 
-  it('shell recipe = 29 instances (4 fire, 16 dirt, 9 smoke), missile 22 (4/12/6) + 4 grounded smoke (GH-1962), kill = 91 (17 fire, 38 smoke, 36 spark), muzzle = 10 (1/3/6)', () => {
+  it('shell recipe = 29 instances (4 fire, 16 dirt, 9 smoke), missile 22 (4/12/6) + 6 grounded smoke (GH-1962), kill = 91 (17 fire, 38 smoke, 36 spark), muzzle = 10 (1/3/6)', () => {
     // Was kill = 36 (10 fire, 26 smoke): the P2 recipe adds 7 fire (cook-off
     // 3 -> 10), 12 smoke (column 16 -> 24, ring 10 -> 14) and 36 sparks.
     const tallyOf = (layers: readonly FlipbookLayerSpec[]): number[] => {
@@ -422,9 +422,9 @@ describe('FlipbookFx recipes from data/vfx (Task 5)', () => {
     };
     // Was [4, 6, 12]. Smoke 6 -> 9 and dirt 12 -> 16 (the lead, 23 Oct, Q6).
     expect(tallyOf(shellLayers)).toEqual([4, 9, 16, 0]);
-    // The mock's recipe, then the GH-1962 grounded cloud (4 smoke, `at_ground`) the photo gate added under it.
+    // The mock's recipe, then the GH-1962 grounded cloud (6 smoke, `at_ground`) the photo gate added under it.
     expect(tallyOf((missileImpact.flipbook as FlipbookLayerSpec[]).filter((l) => l.at_ground !== true))).toEqual([4, 6, 12, 0]);
-    expect(tallyOf(missileImpact.flipbook as FlipbookLayerSpec[])).toEqual([4, 10, 12, 0]);
+    expect(tallyOf(missileImpact.flipbook as FlipbookLayerSpec[])).toEqual([4, 12, 12, 0]);
     expect(tallyOf(catastrophicKill.flipbook as FlipbookLayerSpec[])).toEqual([17, 38, 0, 36]); // Was [23, 50, 0, 36]: option A trim (23 Oct).
     expect(tallyOf(fireApfsds.flipbook as FlipbookLayerSpec[])).toEqual([1, 3, 6, 0]);
     expect(tallyOf(fireHeat.flipbook as FlipbookLayerSpec[])).toEqual([1, 3, 6, 0]);

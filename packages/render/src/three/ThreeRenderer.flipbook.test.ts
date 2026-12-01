@@ -309,7 +309,7 @@ describe('ThreeRenderer flipbook wiring (D5, D6)', () => {
     const { r, p, calls } = wired(true);
     const sprites = spyLayers(p);
     p.spawnMissileImpactFx(landing);
-    expect(spawned(p.flipbook)).toBe(26); // the mock's 22, plus GH-1962's 4 grounded smoke
+    expect(spawned(p.flipbook)).toBe(28); // the mock's 22, plus GH-1962's 6 grounded smoke
     expect(calls.burst).toBe(0);
     expect(sprites).toEqual(['shard']);
     r.dispose();
