@@ -23,7 +23,7 @@ import type { NodeDrawOptions } from './three/backend/node-draw-options';
 // so this file still reaches neither backend's library.
 import type { LightOverride, TimeOfDay } from './three/time-of-day';
 import type { GradeJson } from './three/grade-maths';
-import type { BackdropSpec } from './three/terrain/backdrop';
+import type { BackdropFloorTones, BackdropSpec } from './three/terrain/backdrop';
 // Three-free too (`three/units/building-fit.ts` imports nothing).
 import type { SupportAirPlan } from './three/support-air';
 import type { BuildingFit } from './three/units/building-fit';
@@ -33,7 +33,7 @@ import type { PropKind } from './three/terrain/prop-role';
 import type { KitTiers, KitTiersBySide } from './three/units/kit-template-key';
 
 export type { LightOverride, TimeOfDay } from './three/time-of-day';
-export type { BackdropSpec } from './three/terrain/backdrop';
+export type { BackdropFloorTones, BackdropSpec } from './three/terrain/backdrop';
 export type { BuildingFit } from './three/units/building-fit';
 
 /** How open ground is grained. Tones are data; mark shape is drawing code. */
@@ -173,6 +173,12 @@ export interface TerrainTones {
    * it, and a map with `ground_blend: false` is handed the theme without it. The legacy path never reads it (pin L3). Absent: today's ground.
    */
   heightBlend?: HeightBlendTones;
+  /**
+   * GH-1402 S1: the colour of the ground beyond the map's edge on a map with a `backdrop` block -- palette keys
+   * (`three/terrain/backdrop.ts`'s `BackdropFloorTones`), chosen per theme, never per map id. Absent: the pasture the lead
+   * approved on Wadi Halam IV (`PASTURE_FLOOR`), byte for byte. Presentation only; read by the three.js backdrop alone.
+   */
+  backdropFloor?: BackdropFloorTones;
 }
 
 /** `TerrainTones.heightBlend`: resolved hexes and the amplitudes (design 2026-11-12, section 2.2). `joint` and `aJ` are absent together: arid has no joints. */
