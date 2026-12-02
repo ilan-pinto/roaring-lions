@@ -62,6 +62,29 @@ describe('the aircraft-only clock', () => {
     expect(sim.airOnlyLost(0)).toBe(true);
   });
 
+  it('each half of the casualty test stands alone: a ground-role man in a wound state, and a wounded-role body with no wound state, are neither a force', () => {
+    const WOUNDED: UnitTypeJson = {
+      id: 'ao_wounded2', role: 'wounded', hull: { hp: 30, armor: { front: 0, side: 0, rear: 0 }, can_embark: true }, mobility: { speed_tiles_s: 0.12 },
+      sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 },
+    };
+    // half one: `woundState !== WOUND_NONE` alone. An ordinary rifleman (not a wounded-role type) carrying STABILISED holds no ground.
+    const a = world();
+    const rifleman = a.sim.spawn(a.ground, 0, fx.from(4.5), fx.from(2.5));
+    a.sim.state.woundState[rifleman] = 2;
+    run(a.sim, GRACE + 1);
+    expect(a.sim.airOnlyLost(0), 'the wound state alone excludes him').toBe(true);
+    // half two: `isWounded` alone. A wounded-role body whose wound state reads NONE (poked: a spawned one is DOWN) holds no ground.
+    const b = world();
+    const body = b.sim.spawn(b.sim.addUnitType(WOUNDED), 0, fx.from(4.5), fx.from(2.5));
+    b.sim.state.woundState[body] = 0;
+    run(b.sim, GRACE + 1);
+    expect(b.sim.airOnlyLost(0), 'the wounded role alone excludes him').toBe(true);
+    // and a plain rifleman with no wound state is a ground unit, so the clock never runs (the pair above is not vacuous)
+    const c = world({ ground0: 1 });
+    run(c.sim, GRACE + 1);
+    expect(c.sim.airOnlyLost(0)).toBe(false);
+  });
+
   it('a ground unit fielded inside the window ends the clock; losing it again starts a fresh one', () => {
     const w = world();
     const { sim } = w;
