@@ -14124,6 +14124,8 @@ export class ThreeRenderer implements Renderer {
       lip: ringColorLinear(paletteHex(rampStep(colorKey, 1))),
       // GH-1947 (RL Old Mac's review against S74): the spall crater and the rubble are fresh stone, one step LIGHTER.
       scar: ringColorLinear(paletteHex(rampStep(colorKey, -1))),
+      // GH-1971 (S81): a bar is rust, lit from above; its core is the crack's near-black.
+      rebar: ringColorLinear(paletteHex('terracotta.1')),
       halo: ringColorLinear(paletteHex('gunmetal.3')),
       crack: ringColorLinear(paletteHex('shadow.1')),
       interior,
