@@ -94,7 +94,7 @@ describe('the backdrop census (GH-1402 S0)', () => {
   ]);
   const good: Record<string, RegionRow> = {
     shipped: { region: 'Hula valley', source: 'skill', kit: K1, valley: 'ns' },
-    waiting: { region: 'Gaza coastal plain', source: 'skill', kit: 'plain_kit', valley: null, pending: 'S6 (K2 not built)' },
+    waiting: { region: 'Gaza coastal plain', source: 'skill', kit: 'coastal_plain_kit', valley: null, pending: 'S6 (K2 not built)' },
   };
 
   it('holds on a well-formed fixture', () => {
@@ -120,8 +120,8 @@ describe('the backdrop census (GH-1402 S0)', () => {
 
   it('refuses a block that disagrees with its row, or a shipped block still marked pending', () => {
     // mutation: compare `r.kit` with itself -> the first goes green
-    expect(censusProblems(blocks, { ...good, shipped: { ...good.shipped, kit: 'plain_kit' } })).toEqual([
-      'shipped: the block draws wadi_halam_kit, the row says plain_kit',
+    expect(censusProblems(blocks, { ...good, shipped: { ...good.shipped, kit: 'coastal_plain_kit' } })).toEqual([
+      'shipped: the block draws wadi_halam_kit, the row says coastal_plain_kit',
     ]);
     expect(censusProblems(blocks, { ...good, shipped: { ...good.shipped, valley: 'ew' } })).toEqual([
       "shipped: the block's valley is ns, the row says ew",
