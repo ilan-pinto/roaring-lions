@@ -156,6 +156,10 @@ export interface PointerView {
  */
 export const ORDER_PICK_RADIUS_TILES = 0.5;
 
+/** GH-1946: how near the ground under the pixel a casualty must lie to be picked over the squad standing on him: a tile and a half's worth of body, no more
+ *  than the order pick, so a click meant for ground beside him is still that ground. */
+export const WOUNDED_PICK_RADIUS_TILES = 0.7;
+
 /**
  * The enemy the pixel shows, or -1 (GH-420, R-13). One id for the hover, the
  * fire panel, the cursor and the click: the unit the renderer's own pick
@@ -181,13 +185,30 @@ function enemyAt(view: PointerView, sim: Sim, px: number, py: number): number {
  * says it is drawn. ANY side: a medic rescues the enemy's wounded too (D2).
  */
 function woundedAtPixel(view: PointerView, sim: Sim, px: number, py: number): number {
-  const hit = view.unitAtScreen(px, py, ORDER_PICK_RADIUS_TILES);
-  if (hit < 0 || hit >= sim.entityCount) return -1;
   const st = sim.state;
-  if (st.alive[hit] === 0 || st.carriedBy[hit] >= 0) return -1;
-  const down = st.woundState[hit] === WOUND_DOWN || st.woundState[hit] === WOUND_STABILISED;
-  if (!down && !sim.unitTypes[st.typeIdx[hit]].isWounded) return -1;
-  return view.isVisible(fx.toNumber(st.posX[hit]), fx.toNumber(st.posY[hit])) ? hit : -1;
+  const standing = (i: number): boolean => {
+    if (i < 0 || i >= sim.entityCount) return false;
+    if (st.alive[i] === 0 || st.carriedBy[i] >= 0) return false;
+    const down = st.woundState[i] === WOUND_DOWN || st.woundState[i] === WOUND_STABILISED;
+    if (!down && !sim.unitTypes[st.typeIdx[i]].isWounded) return false;
+    return view.isVisible(fx.toNumber(st.posX[i]), fx.toNumber(st.posY[i]));
+  };
+  const hit = view.unitAtScreen(px, py, ORDER_PICK_RADIUS_TILES);
+  if (standing(hit)) return hit;
+  // GH-1946: a man who fell where his squad stands lies UNDER it, and the renderer's pick names the squad (a tile's worth of bodies, one pick).
+  // So the ground under the pixel is asked as well: the nearest casualty within `WOUNDED_PICK_RADIUS_TILES` of it wins over whoever stands on him.
+  // A casualty is a small target on the ground, and the rescue rung that reads this needs a medic in the selection, so no other order moves.
+  const g = view.screenToWorld(px, py);
+  let best = -1;
+  let bestD = WOUNDED_PICK_RADIUS_TILES * WOUNDED_PICK_RADIUS_TILES;
+  for (let i = 0; i < sim.entityCount; i++) {
+    if (!standing(i)) continue;
+    const dx = fx.toNumber(st.posX[i]) - g.x;
+    const dy = fx.toNumber(st.posY[i]) - g.y;
+    const d = dx * dx + dy * dy;
+    if (d <= bestD) { best = i; bestD = d; }
+  }
+  return best;
 }
 
 /**

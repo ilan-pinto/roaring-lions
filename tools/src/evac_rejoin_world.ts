@@ -1,8 +1,8 @@
 // GH-1946 slice 1: the world `evac-rejoin.test.ts` (the rule on, EVAC_REJOIN_TICKS mocked to 200) and `evac-rejoin-off.test.ts`
 // (mocked to 0, today's behaviour: the control) both build. Test-only types; no shipped JSON is read.
 import { expect } from 'vitest';
-import { fx, type Fx } from './fixed';
-import { Sim, type SimEvent, type UnitTypeJson } from './sim';
+import { fx, type Fx } from '../../packages/sim/src/fixed';
+import { Sim, type SimEvent, type UnitTypeJson } from '../../packages/sim/src/sim';
 
 export const RIFLES: UnitTypeJson = {
   id: 'er_inf',

@@ -822,6 +822,16 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     if (barrierWheel[t] === 1 && self.barrierLive !== true) throw new SnapshotRefused(`tile ${t}: barrier column set with barrierLive false`);
   }
 
+  // GH-1896: each side's aircraft-only clock is -1 or a tick the match has reached, and a set clock needs the rule on in the world it lands
+  // in (the target's own `airOnlyGrace`, rebuilt by `buildMatchWorld`): a clock restored into a world with the rule off would run while hash()
+  // ignored it, so two peers could part unseen (the same reason as the civilian-fire flag above).
+  const airSince = self.airOnlySince as Int32Array;
+  for (let side = 0; side < airSince.length; side++) {
+    if (airSince[side] < -1) throw new SnapshotRefused(`side ${side}: aircraft-only clock ${airSince[side]} is below -1`);
+    if (airSince[side] > (self.tickCount as number)) throw new SnapshotRefused(`side ${side}: aircraft-only clock ${airSince[side]} is after tick ${self.tickCount as number}`);
+    if (airSince[side] >= 0 && (self.airOnlyGrace as number) === 0) throw new SnapshotRefused(`side ${side}: aircraft-only clock set with the rule off`);
+  }
+
   // ---- the tail: bounded by a fixed cap and by what is left of the input.
   const tailLen = r.u32();
   if (tailLen > MAX_TAIL_BYTES) throw new SnapshotRefused(`tail ${tailLen} bytes, the limit is ${MAX_TAIL_BYTES}`);

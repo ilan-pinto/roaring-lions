@@ -16,6 +16,7 @@ import {
   SIM_PROJ_SPEED_TILES_S,
   SIM_TICK_S,
   TOP_ATTACK_WEAPON_IDS,
+  claimLandingMissile,
   hash01,
   interceptMissiles,
   missileDurationS,
@@ -424,5 +425,37 @@ describe('stepping, landing and intercept', () => {
     for (let i = 0; i < MISSILE_CAPACITY + 3; i++) pushMissile(list, spawned({ tick: i }));
     expect(list).toHaveLength(MISSILE_CAPACITY);
     expect(list[0].seed).toBe(spawned({ tick: 3 }).seed);
+  });
+});
+
+describe('GH-1957: a structure hit claims its missile, the oldest in flight from that shooter at that building', () => {
+  it('claims in fire order, skips a claimed one, and never another shooter\'s round or another building\'s', () => {
+    const at = (shooter: number, structure: number | undefined, tick: number): MissileModel => {
+      const m = spawned({ shooter, target: -1, tick });
+      if (structure !== undefined) m.structure = structure;
+      return m;
+    };
+    // Index 0 is another shooter's, 1 another building's, 2 a round at no building; 3 and 4 the two in fire order.
+    const list = [at(7, 2, 90), at(3, 5, 95), at(3, undefined, 96), at(3, 2, 100), at(3, 2, 300)];
+    // Falsify (search from the newest end, as `claimLandingBolt` does): this reads 4.
+    expect(claimLandingMissile(list, 3, 2)).toBe(3);
+    list[3].onLand = () => undefined;
+    expect(claimLandingMissile(list, 3, 2)).toBe(4);
+    list[4].onLand = () => undefined;
+    expect(claimLandingMissile(list, 3, 2)).toBe(-1);
+    expect(claimLandingMissile(list, 3, 9)).toBe(-1);
+  });
+
+  it('a landing carries the claim, so the caller can run it after the impact', () => {
+    const m = spawned({ target: -1, simDistTiles: 1, tick: 0 });
+    let ran = 0;
+    m.onLand = () => {
+      ran++;
+    };
+    const landings = stepMissiles([m], 10, track(0, 0), [], 1e9);
+    expect(landings).toHaveLength(1);
+    // Falsify (the copy in stepMissiles dropped): the landing has no onLand.
+    landings[0].onLand?.();
+    expect(ran).toBe(1);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EVAC_REJOIN_TICKS } from './tuning';
-import { col, deliver, of, world } from './evac-rejoin.test-helper';
+import { col, deliver, of, world } from '../../../tools/src/evac_rejoin_world';
 
 // GH-1946 slice 1: the control for `evac-rejoin.test.ts`. EVAC_REJOIN_TICKS is mocked to 0, which is today's behaviour: a man a
 // medic delivers to an evacuation point leaves alive, nobody gets him back. If the rule ignored the constant this file is red.

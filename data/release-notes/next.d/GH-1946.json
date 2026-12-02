@@ -4,5 +4,10 @@
     "A medic who carries a wounded man to the evacuation point now gets him back to his squad 20 seconds later, a little weaker each time.",
     "A medic team with nothing to rescue now walks to the nearest damaged squad and stands beside it so it heals, or you can right-click a damaged squad to send it."
   ],
-  "fixes": []
+  "fixes": [
+    "A wounded man lying under his own squad can now be picked for rescue: right-click him and a selected medic goes for him.",
+    "Hovering a casualty with a medic selected says what the click does, and the medic hint teaches the right-click to rescue.",
+    "A wounded man is no longer counted or labelled as broken.",
+    "The map's evacuation point is drawn on the field while a medic or a carrier of the wounded is selected."
+  ]
 }

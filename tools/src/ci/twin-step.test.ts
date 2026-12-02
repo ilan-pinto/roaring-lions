@@ -145,7 +145,10 @@ function runStep(w: World): { stepCode: number; stderr: string; args?: string[];
   return { stepCode: 0, stderr: r.stderr, args, check: { code, out: lines } };
 }
 
-describe('the twin-check step of ci.yml (GH-1882)', () => {
+// GH-1974: every case but the first two builds throwaway repos and runs the step's git against them (the deepen loop fetches
+// 250 commits one deepening at a time). On a loaded runner that ran 5.37 s against vitest's 5 s default; on RL Mac, under load,
+// the deepen loop took 17.8 s, the two no-merge-base refusals 6.5 s and 7.0 s. 60 s is 3.4x the slowest run measured.
+describe('the twin-check step of ci.yml (GH-1882)', { timeout: 60_000 }, () => {
   it('reads the step out of the workflow, and it is the twin check', () => {
     expect(STEP).toContain('twin-check.ts');
   });

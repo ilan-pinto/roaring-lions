@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { Sim, type UnitTypeJson } from './sim';
-import { SQUAD, WOUNDED, RIFLES, col, hit, world } from './evac-rejoin.test-helper';
+import { SQUAD, WOUNDED, RIFLES, col, hit, world } from '../../../tools/src/evac_rejoin_world';
 
 // GH-1946 slice 2 (the medic heal design, D3 to D8): an idle medic with no wounded in reach walks to a damaged friendly foot squad and stands beside
 // it, so its (shipped) aura heals it. Test-only types; the data switch-on is a separate commit, so these mean the same either side of it.
@@ -253,11 +253,26 @@ describe('an unreachable patient and a medic with no heal (GH-1946, review)', ()
     }
     expect(starts).toBe(1);
     expect(w.sim.state.medState[m]).toBe(MED_IDLE);
+    // The give-up memory sits in the idle medic's `medTarget`; it must NOT keep the pair exempt from body separation (`sepExempt` reads medTarget):
+    // a squad the medic gave up on is an ordinary body again.
+    const exempt = (a: number, b: number): boolean => (w.sim as unknown as { sepExempt(i: number, j: number): boolean }).sepExempt(a, b);
+    expect(w.sim.state.medTarget[m]).toBe(s);
+    expect(exempt(m, s)).toBe(false);
+    expect(exempt(s, m)).toBe(false);
     expect(walking).toBeLessThanOrEqual(620); // one give-up window (TEND_WALK_GIVE_UP_TICKS 600) and nothing after it
     // The memory ends with the problem: once that squad is healed (here: set), it is tendable again later.
     setHp(w.sim, s, 400);
     run(w.sim, 20);
     expect(w.sim.state.medTarget[m]).toBe(-1);
+  });
+
+  it('while he is tending (walking or standing) the medic and his patient ARE exempt from separation: the control that makes the check above the gate\'s', () => {
+    const w = pair(200);
+    run(w.sim, 20);
+    expect(w.sim.state.medState[w.m]).toBe(MED_TENDING);
+    const exempt = (a: number, b: number): boolean => (w.sim as unknown as { sepExempt(i: number, j: number): boolean }).sepExempt(a, b);
+    expect(exempt(w.m, w.s)).toBe(true);
+    expect(exempt(w.s, w.m)).toBe(true);
   });
 
   it('the loader refuses a tend job with no aura that heals foot units to full: it would stand beside its patient for ever', () => {
