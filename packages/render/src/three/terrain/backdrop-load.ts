@@ -19,13 +19,19 @@
  * Positions arrive in metres and are scaled by `MESH_SCALE` here, so the kit is
  * in tiles from then on. Anchors and olives travel as JSON strings in node
  * extras, in the same GLB-local metres (x, up, z).
+ *
+ * ## Props (GH-1402)
+ *
+ * A kit may also carry PROP pieces (`isPropPiece`: any `bp_*`), each its own mesh node with no LOD1 twin, planted wherever a
+ * placed piece's `extras.rl_props` lists it: a JSON object of point lists, `{"bp_citrus": [[x, up, z], ...], ...}`, in the
+ * same metres. A prop the kit does not carry, or a list that is not of points, THROWS. Props are never required.
  */
 import * as THREE from 'three';
 import { MESH_SCALE } from '../units/mesh-anim';
 import { prepareTexturedMap } from '../world-materials';
 import type { KitGeometry, KitPieceSource, KitSource } from './backdrop-kit';
 import type { LoadedBackdropKit } from './backdrop';
-import { KIT_PIECES, OLIVE_PIECE, UNPLACED_PIECES, isKitPiece, isTexturedBackdropKit } from './textured-backdrop';
+import { KIT_PIECES, OLIVE_PIECE, UNPLACED_PIECES, isKitPiece, isPropPiece, isTexturedBackdropKit } from './textured-backdrop';
 
 interface PieceExtras {
   rl_textured?: unknown;
@@ -33,6 +39,27 @@ interface PieceExtras {
   rl_lod?: unknown;
   rl_anchors?: unknown;
   rl_olives?: unknown;
+  rl_props?: unknown;
+}
+
+/** GH-1402: a kit as read, with its prop meshes (in tiles, base at the origin, the kit's atlas), by prop piece name. */
+export interface LoadedBackdropKitWithProps extends LoadedBackdropKit {
+  readonly props: ReadonlyMap<string, THREE.BufferGeometry>;
+}
+
+type Point = readonly [number, number, number];
+
+/** `extras.rl_props`, parsed and checked: an object of point lists. Positions still in metres. */
+function parseProps(kitId: string, piece: string, raw: string): Map<string, readonly number[][]> {
+  const v = JSON.parse(raw) as unknown;
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) throw new Error(`backdrop kit "${kitId}": piece "${piece}" has rl_props that is not an object of point lists`);
+  const out = new Map<string, readonly number[][]>();
+  for (const [prop, list] of Object.entries(v as Record<string, unknown>)) {
+    const ok = Array.isArray(list) && list.every((p) => Array.isArray(p) && p.length === 3 && p.every((c) => typeof c === 'number' && Number.isFinite(c)));
+    if (!ok) throw new Error(`backdrop kit "${kitId}": piece "${piece}" has rl_props for "${prop}" that is not a list of [x, up, z] points`);
+    out.set(prop, list as number[][]);
+  }
+  return out;
 }
 
 function floats(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number): Float32Array {
@@ -51,7 +78,7 @@ const scale3 = (p: readonly number[]): [number, number, number] => [p[0] * MESH_
  * @param root the `gltf.scene` from the shared loader
  * @param kitId the map's `backdrop.kit`
  */
-export function readBackdropKit(root: THREE.Object3D, kitId: string): LoadedBackdropKit {
+export function readBackdropKit(root: THREE.Object3D, kitId: string): LoadedBackdropKitWithProps {
   try {
     return readBackdropKitUnguarded(root, kitId);
   } catch (err) {
@@ -74,7 +101,7 @@ function freeLoaderOwned(root: THREE.Object3D): void {
   });
 }
 
-function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBackdropKit {
+function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBackdropKitWithProps {
   if (!isTexturedBackdropKit(kitId)) {
     throw new Error(
       `backdrop kit "${kitId}" is not in TEXTURED_BACKDROP_KITS -- add it there (and to TEXTURED_BACKDROP_EXEMPT in tools/validate_mesh_assets.py) or drop the kit`
@@ -85,6 +112,7 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
   const lod1 = new Map<string, KitGeometry>();
   let map: THREE.Texture | null = null;
   let olive: THREE.BufferGeometry | null = null;
+  const propMeshes = new Map<string, THREE.BufferGeometry>();
   const toTiles = new THREE.Matrix4().makeScale(MESH_SCALE, MESH_SCALE, MESH_SCALE);
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -92,7 +120,10 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
     const ex = mesh.userData as PieceExtras;
     const name = typeof ex.rl_piece === 'string' ? ex.rl_piece : '(no rl_piece)';
     if (ex.rl_textured !== true) throw new Error(`backdrop kit "${kitId}": node "${mesh.name}" does not declare rl_textured`);
-    if (!isKitPiece(name)) throw new Error(`backdrop kit "${kitId}": node "${mesh.name}" names piece "${name}", outside the closed list`);
+    const isProp = isPropPiece(name);
+    if (!isKitPiece(name) && !isProp) throw new Error(`backdrop kit "${kitId}": node "${mesh.name}" names piece "${name}", outside the closed list`);
+    if (isProp && ex.rl_lod !== undefined) throw new Error(`backdrop kit "${kitId}": prop "${name}" has rl_lod ${String(ex.rl_lod)}: a prop ships no LOD1 twin`);
+    if (isProp && propMeshes.has(name)) throw new Error(`backdrop kit "${kitId}": piece "${name}" appears twice`);
     const isLod1 = ex.rl_lod === 1;
     if (ex.rl_lod !== undefined && !isLod1) throw new Error(`backdrop kit "${kitId}": node "${mesh.name}" has rl_lod ${String(ex.rl_lod)}, only 1 exists`);
     if ((isLod1 ? lod1 : pieces).has(name)) throw new Error(`backdrop kit "${kitId}": piece "${name}" appears twice`);
@@ -111,8 +142,14 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
       g.dispose();
       return;
     }
+    if (isProp) {
+      // Instanced like the olive: its geometry is kept, in tiles; a prop is not a piece a map places.
+      propMeshes.set(name, g);
+      return;
+    }
     const anchors = typeof ex.rl_anchors === 'string' ? (JSON.parse(ex.rl_anchors) as { name: string; p: number[] }[]) : [];
     const olives = typeof ex.rl_olives === 'string' ? (JSON.parse(ex.rl_olives) as number[][]) : [];
+    const props = typeof ex.rl_props === 'string' ? parseProps(kitId, name, ex.rl_props) : null;
     const src: KitPieceSource = {
       name,
       positions: floats(pos, 3),
@@ -121,6 +158,7 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
       index: idx.array as Uint16Array | Uint32Array,
       anchors: anchors.map((a) => ({ name: a.name, p: scale3(a.p) })),
       olives: olives.map(scale3),
+      ...(props === null ? {} : { props: new Map([...props].map(([k, list]): [string, readonly Point[]] => [k, list.map(scale3)])) }),
     };
     if (name === OLIVE_PIECE) olive = g;
     else g.dispose();
@@ -135,6 +173,12 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
   if (stray.length > 0) throw new Error(`backdrop kit "${kitId}" has an LOD1 with no LOD0: ${stray.join(', ')}`);
   for (const [name, twin] of lod1) pieces.set(name, { ...(pieces.get(name) as KitPieceSource), lod1: twin });
   if (map === null) throw new Error(`backdrop kit "${kitId}": no mesh nodes at all`);
+  // GH-1402: every prop a piece plants is one the kit carries.
+  for (const p of pieces.values()) {
+    for (const prop of p.props?.keys() ?? []) {
+      if (!propMeshes.has(prop)) throw new Error(`backdrop kit "${kitId}": piece "${p.name}" has rl_props naming "${prop}", which the kit does not carry`);
+    }
+  }
 
   // The loader's own geometries and materials are done with; the atlas lives on, shared by the kit mesh and the olives.
   root.traverse((o) => {
@@ -145,5 +189,5 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
     for (const m of mats) m.dispose();
   });
   const source: KitSource = { pieces };
-  return { source, map: prepareTexturedMap(map), olive };
+  return { source, map: prepareTexturedMap(map), olive, props: propMeshes };
 }

@@ -79,6 +79,16 @@ export const HOUSE_PIECE = 'bd_house';
 /** Pieces a map's list cannot name and that ship no LOD1 twin: both are planted by the runtime, not placed. */
 export const UNPLACED_PIECES: ReadonlySet<string> = new Set([OLIVE_PIECE, HOUSE_PIECE]);
 
+/**
+ * GH-1402: a kit's PROP pieces, the trees and hedges a kit plants beside K1's olive (the K2 plain kit's `bp_eucalyptus`,
+ * `bp_citrus`, `bp_sabra`). Any `bp_*` name: each is its own mesh node, unplaced (a map never lists one), with no LOD1 twin,
+ * planted wherever a placed piece's `extras.rl_props` lists it. Never required, so a kit without props (K1) loads as before.
+ * Their triangle caps are the art gate's (`tools/validate_mesh_assets.py`), not this list's.
+ */
+export function isPropPiece(name: string): boolean {
+  return /^bp_[a-z0-9_]+$/.test(name);
+}
+
 /** Whether a kit id is allowed to ship its own baked atlas. */
 export function isTexturedBackdropKit(kit: string): boolean {
   return TEXTURED_BACKDROP_KITS.has(kit);

@@ -86,7 +86,13 @@ export function readKitFixture(rel = KIT_GLB): KitSource & { json: GltfJson } {
     }
     const anchors = typeof node.extras?.rl_anchors === 'string' ? (JSON.parse(node.extras.rl_anchors) as { name: string; p: number[] }[]) : [];
     const olives = typeof node.extras?.rl_olives === 'string' ? (JSON.parse(node.extras.rl_olives) as number[][]) : [];
-    pieces.set(name, { name, ...geometry, anchors: anchors.map((a) => ({ name: a.name, p: sc(a.p) })), olives: olives.map(sc) });
+    // GH-1402: a prop node (`bp_*`) is instanced, not a piece; a piece's `rl_props` lists where its props stand.
+    if (typeof name === 'string' && name.startsWith('bp_')) continue;
+    const props = typeof node.extras?.rl_props === 'string' ? (JSON.parse(node.extras.rl_props) as Record<string, number[][]>) : null;
+    pieces.set(name, {
+      name, ...geometry, anchors: anchors.map((a) => ({ name: a.name, p: sc(a.p) })), olives: olives.map(sc),
+      ...(props === null ? {} : { props: new Map(Object.entries(props).map(([k, list]): [string, [number, number, number][]] => [k, list.map(sc)])) }),
+    });
   }
   for (const [name, twin] of lod1) pieces.set(name, { ...(pieces.get(name) as KitPieceSource), lod1: twin });
   return { pieces, json };
