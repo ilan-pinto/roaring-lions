@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "ac08d48bf4c40076e1085135367229a2c27723ec",
-  "blessedAt": "2026-12-01T09:53:59.516Z",
-  "reason": "soft-smoke witness lands grenades (PR 1949 at ac08d48, CI run 46608537208): soft-smoke 26,244 px / 1.3946, soft-depth self-check PASS 2862 px / 0.2417, repaint control PASS",
+  "commit": "5288d23d3643e7fc531778d1b1dcd41d962d8fcc",
+  "blessedAt": "2026-12-01T20:29:33.514Z",
+  "reason": "soft-smoke after GH-1962 (PR 1965): the blast dust is grey-brown, taller in step with the weapon, and the RPG and air strike gain a grounded cloud and a dense core; CI visual-scenes (1) read soft-smoke 61195 px / 3.5325 against the baseline, the one gated scenario that moved",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "aaed946896b8559034ba8ea70d62108ad6a206cd8057fd8d07140bb3545f23fb"
+      "sha256": "0801b3458b93e1ffaca74194e4bbb1d26474a67f966dab5986745a9847d15dec"
     }
   }
 }

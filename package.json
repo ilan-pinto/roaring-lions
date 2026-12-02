@@ -83,6 +83,7 @@
     "blast:capture": "pnpm --filter @lions/tools blast:capture",
     "smoke-outline:capture": "pnpm --filter @lions/tools smoke-outline:capture",
     "support:capture": "pnpm --filter @lions/tools support:capture",
+    "dust:coverage": "pnpm --filter @lions/tools dust:coverage",
     "atgm:capture": "pnpm --filter @lions/tools atgm:capture",
     "e6:capture": "pnpm --filter @lions/tools e6:capture",
     "tunnel:capture": "pnpm --filter @lions/tools tunnel:capture",

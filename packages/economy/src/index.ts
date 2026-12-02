@@ -1,4 +1,5 @@
 export * from './wallet';
+export * from './cosmetic-buy';
 export * from './brigade';
 export * from './sha256';
 export * from './world';
