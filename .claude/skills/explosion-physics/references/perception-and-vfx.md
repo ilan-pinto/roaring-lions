@@ -13,7 +13,8 @@ computed from `physics.md`; **[estimate]** my judgement.
 4. [Craft heuristics from game VFX (not physics)](#4-craft-heuristics-from-game-vfx-not-physics)
 5. [Where physics and craft disagree, and who wins](#5-where-physics-and-craft-disagree-and-who-wins)
 6. [A recipe that respects both](#6-a-recipe-that-respects-both)
-7. [Sources](#sources)
+7. [Reference photos of ground bursts](#7-reference-photos-of-ground-bursts)
+8. [Sources](#sources)
 
 ---
 
@@ -152,6 +153,47 @@ physics, timings are craft** [derived sizes; estimate timings].
    with drift downwind at the map's wind speed.
 6. **Leave behind:** a crater `D ≈ 0.8 · W^(1/3)` m, a scorch about the fireball's footprint, and
    scattered clods.
+
+---
+
+## 7. Reference photos of ground bursts
+
+Added with GH-1962 (the lead's standing rule of 1 Dec 2026: use real photos to fix a look). **Links and one-line descriptions only:
+nothing here is copied, downloaded, committed or fed to a tool.** Captions are US Government public-affairs captions on DVIDS and
+Air Force photo pages. **How these were read:** the captions below come from search results; the session's network policy refused
+the DVIDS and af.mil hosts, so the pages were NOT opened and the images were NOT seen. Each caption says WHAT the photo shows. None
+gives a height. Which of a set's neighbouring images carries the quoted caption was not checked.
+
+| Class | Photo (link) | What the caption says it shows |
+|---|---|---|
+| `heavy_artillery` (155 mm) | [1-37 FA rains down steel, Yakima Training Center, DVIDS 1037253 to 1037255](https://www.dvidshub.net/image/1037255/1-37-fa-rains-down-steel-yakima-training-center) (SSG Chris McCullough, 9 Oct 2013) | "A 155 mm round from a M777A2 howitzer cannon hits its target in the Impact Zone." |
+| `heavy_artillery` (155 mm) | [Artillery rounds land in the impact area, Dynamic Front 25, DVIDS 8761556](https://dvidshub.net/image/8761556/artillery-rounds-fired-during-live-fire-training-land-impact-area-during-exercise-dynamic-front-25) (Nov 2024) | M777A2 rounds landing in the impact area (the title says so). |
+| `direct_he` (shoulder-fired HEAT, as a stand-in for an RPG) | [108th MP Co. blasts into AT-4 training, DVIDS 191541 (to 191543)](https://dvidshub.net/image/191541/108th-military-police-co-blasts-into-4-training) (SPC Christopher Grammer, 50th PAD, 31 Jul 2009) | An AT-4 round "collides with its intended target and sends a cloud of dust into the air." An AT-4 is not an RPG-7; no RPG-7 impact photo with a caption was found (DVIDS's RPG-7 photos show the firing). |
+| `air_strike` (Mk 82) | [A 500-lb Mk 82 strikes its target at High Explosive Hill, Barry M. Goldwater Range, Luke AFB photo 2003201886](https://www.luke.af.mil/News/Photos/igphoto/2003201886/) (A-10, 303rd Fighter Squadron) | The impact "erupting like a small volcano." |
+
+**Heights and shapes read from the pages** (RL Old Mac, who opened and viewed them, 1 Dec 2026; relayed by the factory manager, not
+re-read here):
+
+| Photo | Reading |
+|---|---|
+| 155 mm, Yakima | A low, WIDE fresh burst about **12 m tall by 48 m wide**; grey-brown, not white. |
+| AT-4 (the RPG stand-in) | A grounded dark-grey cloud **8 to 12 m tall and as wide as tall**. |
+| Mk 82, first seconds | A broad cauliflower about as wide as tall, with a base surge about twice its width; a narrow pillar is only the late column. |
+| Barrage photos | A low band 20 to 40 m tall. |
+| Colour, every photo | Fresh bursts are grey-brown dust; white is a late, sun-lit column at most. |
+
+The AT-4 range is written as the `RPG-7` row's `Dense column (m)` cell in `munitions-table.md` (`8 / 12`; it was 11, an estimate), as
+a stand-in: an RPG-7's warhead is larger than an AT-4's. The 155's 12 m fresh height sits inside the 10 to 30 m band that PR 1964
+gives that row, so its cell is left to that PR.
+
+**Not cited, and why.** A mortar round's impact burst: the DVIDS captions found say mortarmen "observe the impact area" or take cover
+from the firing dust, not what the burst looks like, so none was cited (the searches: "120mm mortar round impact dust", "mortar
+rounds land downrange"). A grenade's burst: none searched.
+
+**What the photos support today.** Only the qualitative rule the skill already holds: a ground burst throws a visible dust cloud
+and, for a bomb, a tall eruption. No caption gives a height, so **no number in `munitions-table.md` (the `Dense column (m) [est.]`
+column) is changed by them**, and none was made a range. A person who can open the pages should read the heights off the
+photographs against the target or the tree line, and write them as a strict `a / b` cell.
 
 ---
 

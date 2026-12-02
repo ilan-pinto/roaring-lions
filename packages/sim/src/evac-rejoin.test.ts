@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fx } from './fixed';
 import { Sim, type SimEvent } from './sim';
-import { AMBULANCE, CIVILIAN, MEDEVAC, OTHER_SQUAD, RIFLES, SQUAD, col, deliver, hit, of, world } from './evac-rejoin.test-helper';
+import { AMBULANCE, CIVILIAN, MEDEVAC, OTHER_SQUAD, RIFLES, SQUAD, col, deliver, hit, of, world } from '../../../tools/src/evac_rejoin_world';
 
 // GH-1946 slice 1 (the lead, 1 Dec 2026): a rescued man rejoins his squad without an aid post. The rule is ON here:
 // EVAC_REJOIN_TICKS is mocked to 200 whatever the shipped constant is, so this file means the same before and after the

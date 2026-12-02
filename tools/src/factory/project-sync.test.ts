@@ -85,6 +85,11 @@ describe('the shipped config', () => {
   it('closes first, so a closed item can never read as in work', () => {
     expect(cfg.rules[0]).toEqual({ status: 'Done', closed: true });
   });
+  it('shows an issue merged to dev as Ready for release, before any in-work status (the lead, 2 Dec)', () => {
+    expect(statusFor({ state: 'open', labels: ['status:in-dev', 'factory:approved', 'status:in-progress'] }, cfg.rules)).toBe('Ready for release');
+    expect(statusFor({ state: 'closed', labels: ['status:in-dev'] }, cfg.rules)).toBe('Done');
+    expect(statusFor({ state: 'open', labels: ['status:done', 'status:in-dev'] }, cfg.rules)).toBe('Done');
+  });
   it('names only labels the factory defines', () => {
     const labels = new Set((JSON.parse(readFileSync(new URL('../../../.github/factory-labels.json', import.meta.url), 'utf8')) as { labels: { name: string }[] }).labels.map((l) => l.name));
     const named = cfg.rules.flatMap((r) => r.labels ?? []);

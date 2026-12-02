@@ -198,6 +198,13 @@ export interface ShellModel {
    *  renderer throws `armor_ricochet` or `armor_penetration` on the frame
    *  this round lands. `stepShells` copies it along with every other field. */
   strike?: { penetrated: boolean; magnitude: number };
+  /** GH-1930: who fired a single direct-fire round (a gun's bolt), hit or miss, and the building it was fired at, if any:
+   *  how a structure hit or a ground miss finds the round that carries it (`trigger-fx.ts`'s `claimLandingBolt`). */
+  latchShooter?: number;
+  structure?: number;
+  /** GH-1930: what this round sets off where it lands (a tank round's breach or ground blast), run on the frame it lands,
+   *  the `strike` rule, so the blast waits for the round. Presentation only; `stepShells` copies it along. */
+  onLand?: () => void;
   /** Ground distance (tiles) the smoke trail has been laid out to -- the
    *  `MissileModel.trailTiles` twin. Set only on a `rocket`, by
    *  `emitAlongShell` (`./missile-trail.ts`); `stepShells` copies it along

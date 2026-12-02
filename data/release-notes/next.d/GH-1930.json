@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": ["A tank round that hits a building now blasts a hole and throws bricks; one that lands on open ground leaves a crater and a burst of soil."],
+  "fixes": []
+}
