@@ -40,6 +40,8 @@ interface Outcome {
   sleeps: number[];
   /** Every deadline `timeout` was given, in seconds. */
   deadlines: number[];
+  /** Every `timeout` call's full argument list, as the step wrote it. */
+  timeoutCalls: string[];
   /** The mirror list after the step. */
   mirrors: string;
 }
@@ -65,8 +67,8 @@ function run(plan: readonly ('ok' | 'slow' | 'fail')[], opts: { noBinaries?: boo
   stub('sudo', 'exec "$@"');
   stub('dpkg', `echo "dpkg $*" >> "${log}"`);
   stub('sleep', `echo "sleep $1" >> "${log}"`);
-  // The real `timeout N cmd` runs cmd and answers 124 when N ran out; the apt-get stub says which happened by exiting 124 itself.
-  stub('timeout', `echo "timeout $1" >> "${log}"; shift; "$@"`);
+  // The real `timeout [-k K] N cmd` runs cmd and answers 124 when N ran out; the apt-get stub says which happened by exiting 124 itself.
+  stub('timeout', `echo "timeout $*" >> "${log}"; if [ "$1" = -k ]; then shift 2; fi; shift; "$@"`);
   stub(
     'apt-get',
     [
@@ -92,7 +94,11 @@ function run(plan: readonly ('ok' | 'slow' | 'fail')[], opts: { noBinaries?: boo
     out: `${r.stdout}${r.stderr}`,
     tries: lines.filter((l) => l.startsWith('install ')).length,
     sleeps: lines.filter((l) => l.startsWith('sleep ')).map((l) => Number(l.split(' ')[1])),
-    deadlines: lines.filter((l) => l.startsWith('timeout ')).map((l) => Number(l.split(' ')[1])),
+    deadlines: lines.filter((l) => l.startsWith('timeout ')).map((l) => {
+      const a = l.split(' ');
+      return Number(a[1] === '-k' ? a[3] : a[1]);
+    }),
+    timeoutCalls: lines.filter((l) => l.startsWith('timeout ')).map((l) => l.slice('timeout '.length)),
     mirrors: readFileSync(mirrors, 'utf8'),
   };
 }
@@ -105,14 +111,30 @@ describe('the ffmpeg install step survives a slow mirror (GH-1988)', { timeout: 
     expect(r.mirrors).toContain('us-west-2.ec2.archive.ubuntu.com');
   });
 
+  it('the deadline is on apt-get ITSELF, with a kill-after: killing a wrapper left apt-get holding the dpkg lock (PR 1993\'s own CI)', () => {
+    // PR 1993's first CI run: `timeout 200 sudo sh -c "apt-get ..."` killed sudo and the shell at 200 s, but apt-get (a grandchild)
+    // kept downloading and held /var/lib/dpkg/lock-frontend, so both retries failed on the lock. The deadline must reach apt-get.
+    const r = run(['slow', 'ok']);
+    expect(r.timeoutCalls.length).toBeGreaterThan(0);
+    // Falsify (the wrapper form): the command after timeout's options is sudo or sh, not apt-get.
+    for (const c of r.timeoutCalls) expect(c, c).toMatch(/^-k \d+ \d+ apt-get (update|install)\b/);
+    // And apt waits for a lock a dying holder still has, rather than failing at once.
+    expect(STEP.run).toMatch(/DPkg::Lock::Timeout=\d+/);
+  });
+
   it('every try is bounded: a crawl is cut off at its deadline, so the retries fit inside the step', () => {
     const r = run(['slow', 'slow', 'slow']);
-    expect(r.deadlines.length, 'every try runs under `timeout`').toBe(3);
+    expect(r.timeoutCalls.filter((c) => / apt-get install\b/.test(c)).length, 'every install try runs under `timeout`').toBe(3);
     // Falsify (the try unbounded, as on 1-2 Dec): no deadline, and the first crawl eats the step.
-    const worst = r.deadlines.reduce((a, b) => a + b, 0) + r.sleeps.reduce((a, b) => a + b, 0);
+    // Each deadline plus its kill-after grace, and the waits between tries.
+    const grace = r.timeoutCalls.reduce((a, c) => {
+      const w = c.split(' ');
+      return a + (w[0] === '-k' ? Number(w[1]) : 0);
+    }, 0);
+    const worst = r.deadlines.reduce((a, b) => a + b, 0) + grace + r.sleeps.reduce((a, b) => a + b, 0);
     expect(worst, 'three deadlines and the waits between them').toBeLessThan(STEP.timeoutMinutes * 60);
-    // A healthy install is ~30 s: each deadline gives it several times that.
-    for (const d of r.deadlines) expect(d).toBeGreaterThanOrEqual(150);
+    // A healthy install is ~30 s (an update ~1 s): each deadline gives it several times that.
+    for (const c of r.timeoutCalls) expect(Number(c.split(' ')[2]), c).toBeGreaterThanOrEqual(/ apt-get install\b/.test(c) ? 120 : 20);
   });
 
   it('a first try that crawls is cut off and the retry goes to ANOTHER mirror, after a backoff, and installs', () => {

@@ -304,8 +304,10 @@ jobs:
       # this step every one of those checks is a named skip on CI.
       # Bounded and retried. apt retries a FAILED fetch itself (Acquire::Retries) and drops a STALLED one (http Timeout), but a SLOW
       # mirror is neither: on 1-2 Dec (GH-1988, PRs 1961 and 1945) the runner's regional mirror served ffmpeg at 105 kB/s and the
-      # first try ran 10.5 min into the old 11-minute step limit. So each try has its own deadline (a healthy install is ~30 s),
-      # and a retry goes to ANOTHER mirror (the runner reads its mirror list from /etc/apt/apt-mirrors.txt, `mirror+file:`; apt
+      # first try ran 10.5 min into the old 11-minute step limit. So each apt-get call has its own deadline (a healthy update is ~1 s,
+      # an install ~30 s), ON apt-get itself with a kill-after: PR 1993's first CI run wrapped `sudo sh -c` instead, the signal killed
+      # the wrapper, and the orphaned apt-get held the dpkg lock through every retry. apt also waits for a lock a dying holder still
+      # has (DPkg::Lock::Timeout, inside each deadline). A retry goes to ANOTHER mirror (the runner reads its mirror list from /etc/apt/apt-mirrors.txt, `mirror+file:`; apt
       # falls back through it only on failure, never for speed) after a growing backoff. A half-configured package is repaired
       # between tries. The step then checks that ffmpeg AND ffprobe run, and fails loudly if they do not: the audio gate's
       # checks would otherwise each be a named skip. `-q`, not `-qq`, so "Fetched N MB in T s" says whether it was the mirror.
@@ -313,15 +315,15 @@ jobs:
       - name: Install ffmpeg (audio gate)
         timeout-minutes: 12
         run: |
-          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30"
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=60"
           MIRROR_LIST="${RL_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
           NEXT_MIRRORS=(http://archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/)
           TRIES=3
           for i in $(seq 1 $TRIES); do
-            if timeout 200 sudo sh -c "apt-get update -q $APT_OPTS && apt-get install -y -q --no-install-recommends $APT_OPTS ffmpeg"; then
+            if sudo timeout -k 10 30 apt-get update -q $APT_OPTS && sudo timeout -k 10 150 apt-get install -y -q --no-install-recommends $APT_OPTS ffmpeg; then
               break
             fi
-            echo "ffmpeg install failed or ran past its 200 s (try $i of $TRIES)"
+            echo "ffmpeg install failed or ran past its deadline (try $i of $TRIES)"
             sudo dpkg --configure -a || true
             if [ "$i" -lt "$TRIES" ]; then
               mirror="${NEXT_MIRRORS[$((i - 1))]}"
