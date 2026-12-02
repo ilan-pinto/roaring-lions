@@ -3052,8 +3052,8 @@ export class MissionRuntime {
     this.riseHold = new Int32Array(rises.count);
     this.risePaid = new Uint8Array(rises.count);
     this.riseHolder = new Int32Array(rises.count);
-    // GH-707 D4: a map marker named `wounded_evac` is side 0's evacuation point. No shipped
-    // map declares one, and the evac table is folded only once wounds are live.
+    // GH-707 D4: a map marker named `wounded_evac` is side 0's evacuation point. Any shipped
+    // map that carries one is a drop-off for a carrying medic (46 shipped maps do), and the evac table is folded only once wounds are live.
     if (this.ctx.markers['wounded_evac'] !== undefined) {
       const [ex, ey] = this.markerPos('wounded_evac');
       this.sim.addEvacPoint(0, ex, ey);
