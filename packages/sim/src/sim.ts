@@ -13908,8 +13908,9 @@ export class Sim {
     return (
       this.boardGoal[i] === j ||
       this.boardGoal[j] === i ||
-      this.medTarget[i] === j ||
-      this.medTarget[j] === i ||
+      // GH-1946 slice 2: a medic's `medTarget` is a pair exemption only while he is on the job; an IDLE medic's is the squad he gave up on.
+      (this.medTarget[i] === j && this.medState[i] !== MED_IDLE) ||
+      (this.medTarget[j] === i && this.medState[j] !== MED_IDLE) ||
       this.sepOff[i] === 1 ||
       this.sepOff[j] === 1
     );
