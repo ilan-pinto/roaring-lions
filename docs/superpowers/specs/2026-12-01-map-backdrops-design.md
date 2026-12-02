@@ -179,5 +179,5 @@ As built (GH-1402 S2, the registry side; the runtime's generic `rl_props` reader
 
 - `check_backdrop_meshes` (`tools/validate_mesh_assets.py`) reads every **built** row of `tools/backdrop/kits.json`: the kit's own closed piece list and caps, its `no_lod1` pieces and its `atlas_px`. `TEXTURED_BACKDROP_EXEMPT` is now the built textured kits, so the literal tables `BACKDROP_PIECES`, `BACKDROP_NO_LOD1` and `BACKDROP_ATLAS_PX` are gone. A piece is checked against **its** kit's list, never the union. An unbuilt row is not read, so a GLB arriving before its row says `built: true` fails as unlisted.
 - **Adding K2 is a registry edit:** set `built: true`, the GLB and shipped paths, `atlas_px` 1024, the 19 `bp_*` pieces with caps and `no_lod1`, then add the id to the runtime's `TEXTURED_BACKDROP_KITS` and `KIT_PIECES` and to the app's `BACKDROP_MESHES`. `backdrop_kits.test.ts` names any copy that is missed.
-- The registry name of K2 is still `plain_kit`; RL Old Mac's GLB is `coastal_plain_kit.glb`. The rename (registry, S0 region table, census) lands with the GLB, or earlier if the manager prefers.
+- K2's id is `coastal_plain_kit`, the name of RL Old Mac's GLB (renamed from `plain_kit` in the registry, the region table and the census on the S1 branch, 2 Dec 2026).
 
