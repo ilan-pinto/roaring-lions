@@ -59,6 +59,7 @@
     "webgpu:raf": "tsx src/perf/webgpu-raf-hypothesis.ts",
     "golden-baseline:bless": "tsx src/ci/three-baseline-gate.ts --bless",
     "encode:meshes": "tsx src/meshes/encode-meshes.ts",
+    "identify:meshes": "tsx src/meshes/meshy-identifier.ts",
     "wreck:meshes": "tsx src/meshes/wreck-pass.ts",
     "damage:meshes": "tsx src/meshes/damage-pass.ts",
     "kit:meshes": "tsx src/meshes/kit-pass.ts",
