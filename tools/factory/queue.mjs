@@ -25,8 +25,8 @@ export const ROUTING = {
 };
 
 // `status:in-progress` on a ready-to-build slice means someone has started it (the lead's status rule, 27 Nov): offering it
-// again would dispatch it twice. `status:done` means it already shipped.
-const BLOCKERS = ['factory:blocked', 'parked', 'factory:awaiting-ruling', 'status:in-progress', 'status:done'];
+// again would dispatch it twice. `status:in-dev` means it is merged to dev, and `status:done` that it already shipped.
+const BLOCKERS = ['factory:blocked', 'parked', 'factory:awaiting-ruling', 'status:in-progress', 'status:in-dev', 'status:done'];
 
 const labelsOf = (issue) => (issue.labels ?? []).map((l) => String(l));
 
