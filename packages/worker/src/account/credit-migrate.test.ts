@@ -159,15 +159,15 @@ describe('the lazy seed (GH-1680 C6)', () => {
     expect((await row(s))?.balance).toBe(400);
   });
 
-  // Was 18,484 over 60 grants (18,600): `CAMPAIGN_CREDITS` moved to 11,176 with dev's Act IV content, so the cap is 22,352
+  // Was 18,484 over 60 grants (18,600): `CAMPAIGN_CREDITS` moved to 11,176 with dev's Act IV content and to 11,188 with GH-1963, so the cap is 22,376
   // and the fixture is 75 grants, 23,250, to stay above it.
-  it('caps a migrate at MIGRATE_MAX, 22,352 (Q3)', async () => {
+  it('caps a migrate at MIGRATE_MAX, 22,376 (Q3)', async () => {
     const s = setup();
     const grants = Array.from({ length: 75 }, () => earned(M2, 310)); // 23,250, each at its ceiling
     const cookie = await member(s, brigadeOf({ balance: 23_250, earned_total: 23_250, grants }));
     expect((await put(s, cookie)).status).toBe(200);
-    expect((await row(s))?.balance).toBe(22_352);
-    expect((await migrates(s))[0]).toMatchObject({ delta: 22_352, detail: { capped: 898 } });
+    expect((await row(s))?.balance).toBe(22_376);
+    expect((await migrates(s))[0]).toMatchObject({ delta: 22_376, detail: { capped: 874 } });
     await mirrored(s, cookie, 'capped');
   });
 
