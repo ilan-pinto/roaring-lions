@@ -375,7 +375,7 @@ export function versusStart(mapId: string, arrangement: readonly [Faction, Facti
   return { name: `${mapId} ${arrangement[0]}/${arrangement[1]}`, group: 'versus', sim: w.sim, garrisonIds: new Set() };
 }
 
-/** The versus cells the lobby offers: every fair map as a mirror, and both spawn orders where a KDF-vs-Sarim pairing is allowed (13 cells). */
+/** The versus cells the lobby offers: every fair map as a mirror, and both spawn orders where a KDF-vs-Sarim pairing is allowed (14 cells since GH-2003: The Long Crest is the eighth fair map, a mirror only). */
 export function versusCells(): { map: string; arrangement: [Faction, Faction] }[] {
   const out: { map: string; arrangement: [Faction, Faction] }[] = [];
   for (const map of VERSUS_FAIR_MAPS) {

@@ -53,9 +53,9 @@ describe('credit_bounds.json (GH-1680 C2)', () => {
     expect(runtime.startingCount).toBe(creditBounds[id].force);
   });
 
-  it('the ceilings over the campaign sum to no less than the measured ladder (CAMPAIGN_CREDITS, 11,176)', () => {
+  it('the ceilings over the campaign sum to no less than the measured ladder (CAMPAIGN_CREDITS, 11,188)', () => {
     const sum = paying.reduce((n, id) => n + creditBounds[id].ceiling, 0);
-    expect(CAMPAIGN_CREDITS).toBe(11176);
+    expect(CAMPAIGN_CREDITS).toBe(11188);
     expect(sum).toBeGreaterThanOrEqual(CAMPAIGN_CREDITS);
   });
 });

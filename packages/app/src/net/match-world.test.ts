@@ -457,7 +457,8 @@ describe('the economy runtime (N3 Task 3)', () => {
     // Re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were tel_marum -83029956, wadi_tarfan -1439991388. tel_marum KDF v Sarim is then EXEMPT from the assembly (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893: the assembly made the cell 91.7% KDF), so its pin is the base's again, 1589467868, byte for byte: the evidence that the exempt room spawns exactly what it did before S4.
     // Re-pinned for GH-1900: the exemption is gone and Sarim has its own tel_marum table (`VERSUS_SARIM_TEL_MARUM`), so tel_marum's spawn is the assembly layout of that table; wadi_tarfan did not move. Was tel_marum 1589467868.
     // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was -156441548 (tel_marum) and -849905244 (wadi_tarfan).
-    const VERSUS_ECONOMY_PINS =[['tel_marum', 1199068857], ['wadi_tarfan', -1414091855]] as const;
+    // Re-pinned for GH-1963: the tel_marum Sarim table's rocket batteries stand 3 tiles forward (dx -10 to -7), so the spawn moved and nothing else; with the two rows put back the old value reads back (watched). Was tel_marum 1199068857.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', 947148473], ['wadi_tarfan', -1414091855]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);

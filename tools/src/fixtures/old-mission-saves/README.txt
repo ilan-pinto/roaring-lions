@@ -1,10 +1,13 @@
-gh1896.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1896 (the aircraft-only
-end rule; sim epoch 5), with the hashes of the same run carried on unbroken for
+gh1946-s1.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1946 slice 1 (the rescue
+rejoin; sim epoch 6), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-1896 appended two sim snapshot rows (`airOnlyGrace`, `airOnlySince`), which move the snapshot schema digest, so the epoch moved to
+History. GH-1946 slice 1 (the rescue rejoin) moved no snapshot row but changes what a delivery does, so the epoch moved to 6 and every epoch-5
+save is refused as `older_version` (a mission saved or paused before the change restarts). The gh1896 pair was retired and re-made here with
+the build string `GH-1946 slice 1, rescue rejoin`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (no
+shipped mission delivers a squad man to an evac point in these runs). The pair before that: GH-1896 appended two sim snapshot rows (`airOnlyGrace`, `airOnlySince`), which move the snapshot schema digest, so the epoch moved to
 5 and every epoch-4 save is refused as `older_version` (the same ruling as before: a mission saved or paused before the change restarts). The
 gh66-s1 pair was retired and re-made here with the build string `GH-1896, aircraft-only end rule`; both missions' `hashAtSave` and `after`
 hashes are byte for byte the retired pair's (no shipped mission switches the rule on). The pair before that, gh66-s1.<mission>.json, and the pair before this one, e6-merge.<mission>.json, was made on the E6 merge (PR 1652, sim epoch 3). GH-66 S1 appended

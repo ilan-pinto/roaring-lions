@@ -139,6 +139,13 @@ function transfer(sim: Sim, from: number, to: number, id: number): boolean {
 
 const carriedBy = (sim: Sim): Int32Array => (sim as unknown as { carriedBy: Int32Array }).carriedBy;
 const passengers = (sim: Sim): Int32Array => (sim as unknown as { passengers: Int32Array }).passengers;
+/** GH-1946: a man delivered to an evacuation point now REJOINS his squad 20 s later (`evac-rejoin.test.ts` owns that rule). The tests
+ *  below that are about the CARRY and the POINT (radius, side, medevac lift, who leaves) use a last man (`woundParent` -1), who is
+ *  not held and leaves alive at delivery exactly as every man did before, so they keep testing what they were written to test. */
+const lastMan = (sim: Sim, w: number): number => {
+  (sim as unknown as { woundParent: Int32Array }).woundParent[w] = -1;
+  return w;
+};
 
 const of = <K extends SimEvent['kind']>(evs: readonly SimEvent[], k: K): Extract<SimEvent, { kind: K }>[] =>
   evs.filter((e): e is Extract<SimEvent, { kind: K }> => e.kind === k);
@@ -296,7 +303,7 @@ describe('evacuation (GH-707 Task 4)', () => {
    *  (12.5, 5.5); the ambulance is driven to (gx, 5.5). Events of the whole run. */
   function drive(gx: number, evacSide = 0): { sim: Sim; w: number; amb: number; evs: SimEvent[] } {
     const { sim, put, down } = world();
-    const w = down(3.5, 6.5);
+    const w = lastMan(sim, down(3.5, 6.5));
     const amb = put(AMBULANCE, 0, 3.5, 5.5);
     expect(sim.embarkAtSpawn(amb, w)).toBe(true);
     sim.addEvacPoint(evacSide, fx.from(12.5), fx.from(5.5));
@@ -324,7 +331,7 @@ describe('evacuation (GH-707 Task 4)', () => {
 
   it('only the wounded leave: a rifle squad riding with him stays aboard', () => {
     const { sim, put, down } = world();
-    const w = down(3.5, 6.5);
+    const w = lastMan(sim, down(3.5, 6.5));
     const mixed = put(MIXED, 0, 3.5, 5.5);
     const rifle = put(RIFLES, 0, 3.5, 4.5);
     expect(sim.embarkAtSpawn(mixed, w)).toBe(true);
@@ -337,7 +344,7 @@ describe('evacuation (GH-707 Task 4)', () => {
 
   it('a medevac lifting off with a wounded aboard evacuates him, no evac point needed', () => {
     const { sim, put, down } = world();
-    const w = down(5.5, 6.5);
+    const w = lastMan(sim, down(5.5, 6.5));
     const heli = put(MEDEVAC, 0, 5.5, 5.5);
     sim.state.airState[heli] = 2; // AIR_LANDED
     expect(sim.embarkAtSpawn(heli, w)).toBe(true);
@@ -501,9 +508,13 @@ describe('the automatic rescue, end to end (GH-707 Task 5)', () => {
     expect(r.bleed[firstTreat + 119]).toBe(r.bleed[firstTreat - 1]);
     // Picked up the tick he was stabilised (CARRYING, 3), delivering (4) from the next.
     expect([r.states[firstTreat + 119], r.states[firstTreat + 120]]).toEqual([3, 4]);
-    const ev = of(r.evs, 'woundEvacuated');
-    expect(ev.map((e) => [e.entity, e.carrier, e.side])).toEqual([[r.w, r.medic, 0]]);
+    // GH-1946: a squad man delivered to the point is no longer evacuated at once: he is held 20 s (evac-rejoin.test.ts has the
+    // exact timing) and goes back to the squad that shed him, one man stronger and one scar the weaker.
+    expect(of(r.evs, 'woundEvacuated')).toEqual([]);
     expect(of(r.evs, 'destroyed').filter((e) => e.entity === r.w)).toEqual([]);
+    const parent = r.sim.state.woundParent[r.w];
+    expect(of(r.evs, 'woundRejoined').map((e) => [e.entity, e.squad])).toEqual([[r.w, parent]]);
+    expect([r.sim.state.figuresUp[parent], r.sim.state.scars[parent]]).toEqual([4, 1]);
     // Carry-over (b): out of play alive -- `removed`, the flag casualties_pct reads, not a death.
     expect([r.sim.state.alive[r.w], r.sim.state.removed[r.w], r.sim.state.woundState[r.w]]).toEqual([0, 1, 4]);
     // His job over, the medic is idle again and empty-handed, back at full speed.
@@ -650,7 +661,7 @@ describe('player orders and the medic (GH-707 Task 5)', () => {
   it('a move mid-carry: back to IDLE, the passenger kept; stopped again, he carries on delivering', () => {
     const wd = world();
     const medic = wd.put(DRAGGER, 0, 5.5, 5.5);
-    const w = downOf(wd, 0, 5.5, 6.5);
+    const w = lastMan(wd.sim, downOf(wd, 0, 5.5, 6.5));
     expect(wd.sim.embarkAtSpawn(medic, w)).toBe(true);
     wd.sim.tick();
     expect(wd.sim.state.medState[medic]).toBe(3);

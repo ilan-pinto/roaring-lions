@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FACTION_MATCHUP_MAPS, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, PAUSES_PER_SEAT, PAUSE_MS, FORFEIT_MS, winModesOffered, type WinMode } from '@lions/net';
+import { FACTION_MATCHUP_MAPS, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, PAUSES_PER_SEAT, PAUSE_MS, FORFEIT_MS, VERSUS_FAIR_MAPS, winModesOffered, type WinMode } from '@lions/net';
 import { maps as shippedMaps } from '@lions/data/content';
 
 const maps: Readonly<Record<string, { name: string; rows: readonly string[] }>> = shippedMaps;
@@ -58,7 +58,7 @@ describe('README: campaign numbers', () => {
     expect(m, 'the Held ground line').not.toBeNull();
     expect(WORD[(m?.[1] ?? '').toLowerCase()]).toBe(n);
   });
-  it('"55 listed maps" (was 48 before Khan Rafid IV listed its one, Jurf Nadi its two and Mina Sahil its four, 43 before Bir Tarsha listed its five) is the maps on disk minus the picker\'s unlisted ids', () => {
+  it('"56 listed maps" (GH-2003: The Long Crest; was 55; was 48 before Khan Rafid IV listed its one, Jurf Nadi its two and Mina Sahil its four, 43 before Bir Tarsha listed its five) is the maps on disk minus the picker\'s unlisted ids', () => {
     const src = readFileSync(join(ROOT, 'packages/app/src/ui/menu.ts'), 'utf8');
     const ids = /UNLISTED_MAP_IDS[^=]*=\s*new Set\(\[([^\]]*)\]\)/.exec(src)?.[1].match(/'([a-z0-9_]+)'/g) ?? [];
     expect(ids.length).toBeGreaterThan(0);
@@ -139,14 +139,16 @@ describe('README: versus', () => {
     return ids[0];
   };
   it('lists exactly the maps a room can be hosted on, with their size, pairing and mirror win modes', () => {
-    const offered = Object.keys(maps).filter((id) => (winModesOffered(id, 'mirror').length > 0) || FACTION_MATCHUP_MAPS.includes(id));
+    // GH-2003: every map a room can be hosted on (`VERSUS_FAIR_MAPS`), including one that offers no mode besides annihilation (The Long Crest), which the old filter on offered modes would have dropped.
+    const offered = [...VERSUS_FAIR_MAPS];
     expect(rows.map((r) => byName(r[0])).sort()).toEqual(offered.sort());
     for (const r of rows) {
       const id = byName(r[0]);
       const n = maps[id].rows.length;
       expect(r[1], id).toBe(`${n} x ${n}`);
       expect(r[2], id).toBe(FACTION_MATCHUP_MAPS.includes(id) ? 'yes' : 'no');
-      expect(r[3].split(', ').sort(), id).toEqual(winModesOffered(id, 'mirror').map((m) => LABEL[m]).sort());
+      const modes = winModesOffered(id, 'mirror').map((m) => LABEL[m]).sort();
+      expect(r[3].split(', ').sort(), id).toEqual(modes.length > 0 ? modes : ['none (annihilation only)']);
     }
   });
   it('"only Destroy the camp, on both Wadi Tarfan maps" is what a KDF-against-Sarim room is offered', () => {
@@ -170,8 +172,8 @@ describe('README: versus', () => {
     expect(README).toContain(`gone for ${FORFEIT_MS / 1000} seconds forfeits`);
     const big = Object.entries(MAP_CAP_MINUTES).filter(([, m]) => m !== MATCH_CAP_MINUTES_DEFAULT);
     expect(big.map(([, m]) => m)).toEqual(big.map(() => 35));
-    expect(README).toContain(`${MATCH_CAP_MINUTES_DEFAULT} minutes, 35 on Rujm Sawda and the two 96 x 96 maps`);
-    expect(big.map(([id]) => id).sort()).toEqual(['milh_flats_l', 'rujm_sawda', 'wadi_tarfan_l']);
+    expect(README).toContain(`${MATCH_CAP_MINUTES_DEFAULT} minutes, 35 on Rujm Sawda and the three 96 x 96 maps`);
+    expect(big.map(([id]) => id).sort()).toEqual(['long_crest', 'milh_flats_l', 'rujm_sawda', 'wadi_tarfan_l']); // GH-2003: The Long Crest is the third 96 x 96 map
   });
 });
 
