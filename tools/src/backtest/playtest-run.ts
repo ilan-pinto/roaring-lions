@@ -42,6 +42,7 @@ import {
 } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import { withReliefOnLoan } from '../../../packages/app/src/posture';
+import { enemyUnitInfo, type EnemyUnitJson } from '../../../packages/app/src/enemy-unit-info';
 import { runRowOf } from '../../../packages/app/src/challenge';
 import { reliefTriggerIndices } from '@lions/data';
 import { parsePosture } from './posture-ladder';
@@ -442,7 +443,9 @@ export function run(
     roadMask: roadMaskOf(map),
     tunnels: tunnelRoutes,
     ledger,
-    unitInfo: (u) => {
+    unitInfo: (u, side) => {
+      // GH-1387 S3: side 1 asks only on a mission whose Sarim keep a camp that buys; the app answers it the same way.
+      if (side === 1) return enemyUnitInfo((unitData as Record<string, EnemyUnitJson | undefined>)[u], resolvedMission.enemy?.faction);
       const d = (unitData as Record<
         string,
         | {

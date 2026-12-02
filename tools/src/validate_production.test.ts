@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { MAX_PRODUCTION_LINES as SIM_MAX } from '@lions/sim';
-import { MAX_PRODUCTION_LINES, productionFailures, productionRuleFailures } from '../validate_production.mjs';
+import { ENEMY_CAMP_MISSIONS, MAX_PRODUCTION_LINES, productionFailures, productionRuleFailures } from '../validate_production.mjs';
 
 const catalogue = {
   types: {
@@ -95,15 +95,33 @@ describe('productionFailures on fixtures', () => {
     expect(runW({ field_works: { fwd: 4 } }, noCamp)).toHaveLength(1);
     expect(runW({ field_works: { fwd: 3 } }, noCamp)).toEqual([]);
   });
-  it('refuses any enemy.production while D7 stands, naming D7 and R-F4-5', () => {
+  it('refuses enemy.production on any mission outside the S3 allow-list, naming D7 and R-F4-5', () => {
     const m = { id: 'fx_m', map: { file: 'm' }, structures: [camp1], enemy: { production: { menu: ['sarim_rifles'], rally: 'rally_a' } } };
     expect(productionRuleFailures(m, mapWith(), catalogue, enemyUnits, 'fx.json')).toEqual([]);
     const out = productionFailures(m, mapWith(), catalogue, enemyUnits, 'fx.json');
     expect(out).toHaveLength(1);
     expect(out[0]).toContain('D7');
     expect(out[0]).toContain('R-F4-5');
-    expect(out[0]).toContain('answers KDF only');
+    expect(out[0]).toContain('ENEMY_CAMP_MISSIONS');
     expect(productionFailures({ id: 'fx_m', map: { file: 'm' } }, mapWith(), catalogue, enemyUnits, 'fx.json')).toEqual([]);
+  });
+  it('accepts enemy.production on an allow-listed S3 mission (GH-1387, the lead lifted D7 for these on 2 Dec 2026)', () => {
+    // mutation: productionFailures ignores the allow-list -> the allow-listed fixture is refused as before
+    const m = { id: 'tel_marum_3_clearance', map: { file: 'm' }, structures: [camp1], enemy: { production: { menu: ['sarim_rifles'], rally: 'rally_a' } } };
+    expect(productionFailures(m, mapWith(), catalogue, enemyUnits, 'fx.json')).toEqual([]);
+    // ... and every other rule still applies to it: an intel unit on the menu is refused by name
+    const bad = productionFailures({ ...m, enemy: { production: { menu: ['spy'] } } }, mapWith(), catalogue, enemyUnits, 'fx.json');
+    expect(bad).toHaveLength(1);
+    expect(bad[0]).toContain('intel');
+  });
+  it('the allow-list is exactly the ruled S3 missions that ship a camp, and each carries enemy.production', () => {
+    // literal oracle: the lead's ruling of 2 Dec 2026 names tel_marum_3, qarn_hadid_3 and umm_zeitoun_3; this PR lands the first
+    expect([...ENEMY_CAMP_MISSIONS].sort()).toEqual(['tel_marum_3_clearance']);
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'missions');
+    for (const id of ENEMY_CAMP_MISSIONS) {
+      const m = JSON.parse(readFileSync(join(root, `${id}.json`), 'utf8')) as { enemy?: { production?: unknown } };
+      expect(m.enemy?.production, `${id} is allow-listed but carries no enemy.production`).toBeDefined();
+    }
   });
   it('pins the bound to the sim\'s', () => {
     expect(MAX_PRODUCTION_LINES).toBe(SIM_MAX);

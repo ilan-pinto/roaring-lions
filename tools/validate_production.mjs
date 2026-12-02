@@ -1,6 +1,6 @@
 // F4 (GH-183) Task 7: the cross-checks for `structures[].side` and `enemy.production`.
 //
-// Five rules (plus the D7 refusal of any enemy.production, productionFailures), each refusing BY NAME (mission id plus the offending value):
+// Five rules (plus the D7 refusal of enemy.production off the GH-1387 S3 allow-list, productionFailures), each refusing BY NAME (mission id plus the offending value):
 //   - a menu unit that is not an enemy unit (data/units/enemy/: no mirrored tech trees, GH-109);
 //   - a menu unit that costs intel (LD6 ask 2: side 1 has no intel purse);
 //   - a `rally` the mission's MAP does not declare as a marker;
@@ -119,18 +119,25 @@ export function productionRuleFailures(mission, map, catalogue, enemyUnits, file
 }
 
 /**
- * Everything `validate:data` runs: the five rules plus D7 / R-F4-5. `buildEnemyMenu` throws at
- * start() on any mission that carries `enemy.production`, because the shipped unitInfo (the app's,
- * and the playtest and harness lambdas) answers KDF only. The schema and the five rules accept it,
- * so without this refusal an authored `enemy.production` validates and then crashes the mission.
- * Remove this when N3's loader or an enemy-roster lookup lets unitInfo answer side 1.
+ * GH-1387 S3 (design 2026-11-16-purse-binding-design.md, section 7, D5): the missions whose Sarim keep a camp that buys.
+ * The lead's ruling of 2 Dec 2026 lifts D7 for `tel_marum_3_clearance`, `qarn_hadid_3_clearance` and
+ * `umm_zeitoun_3_clearance`, one mission per PR; a mission joins this list in the PR that ships its camp. Everywhere else
+ * the refusal below still holds. Pinned by validate_production.test.ts (exactly these, each carrying `enemy.production`).
+ */
+export const ENEMY_CAMP_MISSIONS = new Set(['tel_marum_3_clearance']);
+
+/**
+ * Everything `validate:data` runs: the five rules plus D7 / R-F4-5. Off the S3 allow-list, an authored
+ * `enemy.production` is refused: D7 stands there, and a runtime whose `unitInfo` answers KDF only would throw at
+ * start() (`buildEnemyMenu`). On the list, the app and the playtest harness answer side 1 from the enemy roster
+ * (GH-1387 S3), and the five rules still apply.
  */
 export function productionFailures(mission, map, catalogue, enemyUnits, file) {
   const out = productionRuleFailures(mission, map, catalogue, enemyUnits, file);
-  if (mission?.enemy?.production !== undefined) {
+  if (mission?.enemy?.production !== undefined && !ENEMY_CAMP_MISSIONS.has(mission?.id)) {
     const id = mission?.id ?? file;
     out.push(
-      `${file}: ${id} carries enemy.production, refused while D7 stands (R-F4-5): the shipped unitInfo answers KDF only; side 1 cannot build until N3's loader or an enemy-roster lookup`,
+      `${file}: ${id} carries enemy.production, refused while D7 stands (R-F4-5): only the missions in ENEMY_CAMP_MISSIONS (tools/validate_production.mjs, the lead's ruling of 2 Dec 2026, GH-1387 S3) may give side 1 a camp that buys`,
     );
   }
   return out;

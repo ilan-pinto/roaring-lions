@@ -4,6 +4,7 @@
 // JSON. The app owns the real-time loop: the sim ticks at a fixed 20 Hz from
 // an accumulator; the renderer interpolates between ticks (invariant 1).
 
+import { enemyUnitInfo, type EnemyUnitJson } from './enemy-unit-info';
 import { activeObjectiveZoneNames, incomeZonesFor, objectiveZonesFor } from './objective-zones';
 import { incomeViewOf, type IncomeView } from './ui/income-view';
 import { SupplyRouteDisplay } from './ui/supply-route-display';
@@ -3545,8 +3546,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         ledger: sentLedger,
         loaned: loanedForce,
         loanedReinforce,
-        unitInfo: (id) => {
+        unitInfo: (id, side) => {
           const u = (units as Record<string, (typeof units)[keyof typeof units] | undefined>)[id];
+          // GH-1387 S3: side 1 asks only on a mission whose Sarim keep a camp that buys (ENEMY_CAMP_MISSIONS).
+          if (side === 1) return enemyUnitInfo(u as EnemyUnitJson | undefined, resolvedMission.enemy?.faction);
           if (!u || u.faction !== 'kdf') return null;
           return {
             logistics: u.cost.logistics,

@@ -63,6 +63,22 @@ describe('the refusal refuses (C11)', () => {
     expect(proto.requestBuild('inf_squad', 0)).toBe(false);
     expect([real, count()]).toEqual([['build:inf_squad,0'], 1]);
   });
+  it("a side-1 call passes through, uncounted: the enemy camp's own buys are not the player's spend (GH-1387 S3)", () => {
+    // mutation: drop the side test -> the camp's requestBuild(unit, line, 1) is refused and counted, and the oracle runs against a silent camp
+    const real: string[] = [];
+    const proto = {
+      requestBuild: (...a: unknown[]) => (real.push(`build:${a.join(',')}`), true),
+      requestSupport: () => true,
+      requestConstruct: (...a: unknown[]) => (real.push(`works:${a.join(',')}`), true),
+    };
+    const count = installRefusal(proto, () => undefined);
+    expect(proto.requestBuild('sarim_rifles', 0, 1)).toBe(true);
+    expect(proto.requestConstruct('fwd', 3, 4, [], 1)).toBe(true);
+    expect(proto.requestBuild('inf_squad', 0, 0)).toBe(false);
+    expect(proto.requestBuild('inf_squad', 0)).toBe(false);
+    expect(proto.requestConstruct('fwd', 3, 4, [])).toBe(false);
+    expect([real, count()]).toEqual([['build:sarim_rifles,0,1', 'works:fwd,3,4,,1'], 3]);
+  });
   it('the refused set is every purse-taking method, field works included (literal list)', () => {
     expect([...SPEND_METHODS]).toEqual(['requestBuild', 'requestSupport', 'requestConstruct']);
   });

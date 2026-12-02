@@ -114,6 +114,11 @@ export function installRefusal(proto: object, onRefuse: (rt: object, method: str
       // A call `passThrough` claims is made for real and not counted: the passive controls order a build on purpose, to prove their own
       // premise (`passive-plans.ts` throws when its order is refused). Refusing those would stop the run; they are not a plan's spend.
       if (passThrough?.() === true) return real.apply(this, args);
+      // GH-1387 S3: a side-1 call is the enemy camp buying (`stepEnemyBuy` calls `requestBuild(unit, line, 1)`). It is not the player's
+      // spend: refusing it would silence the camp and run the oracle against a mission without one. `side` is the last parameter of
+      // `requestBuild(unitId, line?, side)` (index 2) and `requestConstruct(typeId, tx, ty, builders?, side)` (index 4); support has none.
+      const sideAt = name === 'requestBuild' ? 2 : name === 'requestConstruct' ? 4 : -1;
+      if (sideAt >= 0 && args[sideAt] === 1) return real.apply(this, args);
       refused++;
       onRefuse(this, name);
       return false;
