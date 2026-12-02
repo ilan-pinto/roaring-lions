@@ -1,7 +1,8 @@
 /**
- * GH-1402 (the K2 plain kit): a backdrop kit's PROPS. Beside K1's olives (`extras.rl_olives`, the one tree its terraces
- * plant), a kit may carry prop pieces (`bp_*`, each its own mesh node, unplaced and with no LOD1 twin) and plant them from
- * any placed piece's `extras.rl_props`: a JSON object, one list of GLB-local metre positions (x, up, z) per prop.
+ * GH-1402 (the K2 kit, `coastal_plain_kit`): a backdrop kit's PROPS. Beside K1's olives (`extras.rl_olives`, the one tree its
+ * terraces plant), a kit may carry prop pieces (each its own mesh node, unplaced and with no LOD1 twin) and plant them from any
+ * placed piece's `extras.rl_props`: a JSON object, one list of GLB-local metre positions (x, up, z) per prop. A prop is a piece
+ * some `rl_props` NAMES, not a name pattern: K2's terrain pieces are `bp_*` too (`bp_field_far_c`, `bp_outer_corner`).
  *
  * The fixture is the shipped K1 GLB, parsed as the loader parses it (glTF node extras arrive as `userData`), with three
  * prop nodes and an `rl_props` string added: so K1's own pieces, olives and checks run unchanged beside the props.
@@ -26,6 +27,8 @@ async function k1Scene(): Promise<THREE.Group> {
 
 /** Literal prop positions, in GLB metres: two eucalyptus, one citrus, no sabra. */
 const RL_PROPS = JSON.stringify({ bp_eucalyptus: [[3, 0, 6], [9, 0.3, 12]], bp_citrus: [[-6, 0, 3]], bp_sabra: [] });
+/** coastal_plain_kit.glb's bp_field_far_b, verbatim from the GLB's bytes (RL Old Mac, 2 Dec): the format the loader reads. */
+const K2_FIELD_FAR_B = '{"bp_citrus": [[-15.5, 0.0, 18.0], [-15.5, 0.0, 13.5], [-15.5, 0.0, 9.0], [-15.5, 0.0, 4.5], [-15.5, 0.0, -0.0], [-15.5, 0.0, -4.5], [-15.5, 0.15, -9.0], [-15.5, 0.0, -13.5]]}';
 
 /** K1 with three prop nodes (each a copy of the olive's mesh, on the kit's one material) and `rl_props` on bd_terrace_a. */
 async function withProps(props = RL_PROPS, names = ['bp_eucalyptus', 'bp_citrus', 'bp_sabra']): Promise<THREE.Group> {
@@ -73,12 +76,38 @@ describe('readBackdropKit reads a kit\'s props (GH-1402)', () => {
 
   it('refuses rl_props that name a prop the kit does not carry, or that is not a list of points', async () => {
     // Falsify (an unknown prop dropped silently): the kit loads with no tree where the layout asked for one.
-    await expect(withProps(JSON.stringify({ bp_palm: [[0, 0, 0]] })).then((s) => readBackdropKit(s, 'wadi_halam_kit'))).rejects.toThrow(/rl_props.*bp_palm/);
-    await expect(withProps(JSON.stringify({ bp_citrus: [[0, 0]] })).then((s) => readBackdropKit(s, 'wadi_halam_kit'))).rejects.toThrow(/rl_props.*bp_citrus/);
-    await expect(withProps(JSON.stringify([[0, 0, 0]])).then((s) => readBackdropKit(s, 'wadi_halam_kit'))).rejects.toThrow(/rl_props/);
+    await expect(withProps(JSON.stringify({ bp_palm: [[0, 0, 0]] }), []).then((s) => readBackdropKit(s, 'wadi_halam_kit'))).rejects.toThrow(/rl_props.*bp_palm/);
+    await expect(withProps(JSON.stringify({ bp_citrus: [[0, 0]] }), []).then((s) => readBackdropKit(s, 'wadi_halam_kit'))).rejects.toThrow(/rl_props.*bp_citrus/);
+    await expect(withProps(JSON.stringify([[0, 0, 0]]), []).then((s) => readBackdropKit(s, 'wadi_halam_kit'))).rejects.toThrow(/rl_props/);
   });
 
-  it('refuses a prop that ships an LOD1 twin, and a prop name outside bp_*', async () => {
+  it('reads coastal_plain_kit\'s own rl_props string, verbatim', async () => {
+    const kit = readBackdropKit(await withProps(K2_FIELD_FAR_B, ['bp_citrus']), 'wadi_halam_kit');
+    const citrus = (kit.source.pieces.get('bd_terrace_a') as KitPieceSource).props?.get('bp_citrus') ?? [];
+    expect(citrus.length).toBe(8);
+    expect(citrus[0]).toEqual([-15.5 / 3, 0, 18 / 3].map((v) => expect.closeTo(v, 9)));
+    expect(citrus[6][1]).toBeCloseTo(0.05, 9);
+    expect([...kit.props.keys()]).toEqual(['bp_citrus']);
+  });
+
+  it('refuses rl_props on an LOD1 twin: only the LOD0 node plants props (never silently ignored)', async () => {
+    const s = await withProps();
+    s.traverse((o) => {
+      if (o.userData.rl_piece === 'bd_terrace_b' && o.userData.rl_lod === 1) o.userData.rl_props = JSON.stringify({ bp_citrus: [[0, 0, 0]] });
+    });
+    // Falsify (rl_props read off an LOD1 too): the twin's citrus is planted as if the LOD0 node had listed it.
+    expect(() => readBackdropKit(s, 'wadi_halam_kit')).toThrow(/LOD1.*rl_props/);
+  });
+
+  it('a piece NO rl_props names is not a prop, whatever its name: K2\'s terrain pieces are bp_* too', async () => {
+    // Falsify (props by name pattern, as first built): bp_field_far_c is taken for a prop and the kit loads with a tree that
+    // is really a field. Here it is a piece, and K1's closed list refuses it.
+    await expect(withProps(JSON.stringify({ bp_citrus: [[0, 0, 0]] }), ['bp_citrus', 'bp_field_far_c']).then((s) => readBackdropKit(s, 'wadi_halam_kit'))).rejects.toThrow(/bp_field_far_c.*closed list/);
+    // A prop node with no rl_props anywhere is a piece too.
+    await expect(withProps(JSON.stringify({}), ['bp_house']).then((s) => readBackdropKit(s, 'wadi_halam_kit'))).rejects.toThrow(/bp_house.*closed list/);
+  });
+
+  it('refuses a prop that ships an LOD1 twin, and a node outside the closed list that no rl_props names', async () => {
     const lod = await withProps();
     lod.traverse((o) => {
       if (o.userData.rl_piece === 'bp_citrus') o.userData.rl_lod = 1;

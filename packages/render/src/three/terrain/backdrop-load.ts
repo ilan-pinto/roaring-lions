@@ -22,16 +22,18 @@
  *
  * ## Props (GH-1402)
  *
- * A kit may also carry PROP pieces (`isPropPiece`: any `bp_*`), each its own mesh node with no LOD1 twin, planted wherever a
- * placed piece's `extras.rl_props` lists it: a JSON object of point lists, `{"bp_citrus": [[x, up, z], ...], ...}`, in the
- * same metres. A prop the kit does not carry, or a list that is not of points, THROWS. Props are never required.
+ * A kit may also carry PROP pieces (K2 `coastal_plain_kit`'s `bp_eucalyptus`, `bp_citrus`, `bp_sabra`), each its own mesh node
+ * with no LOD1 twin, planted wherever a placed (LOD0) piece's `extras.rl_props` lists it: a JSON string of an object of point
+ * lists, `{"bp_citrus": [[x, up, z], ...], ...}`, in the same metres and convention as `rl_olives`. A prop is a piece some
+ * `rl_props` NAMES (not a name pattern: K2's terrain pieces are `bp_*` too); every other node is a piece and meets the closed
+ * list. A prop the kit does not carry, or a list that is not of points, THROWS. Props are never required.
  */
 import * as THREE from 'three';
 import { MESH_SCALE } from '../units/mesh-anim';
 import { prepareTexturedMap } from '../world-materials';
 import type { KitGeometry, KitPieceSource, KitSource } from './backdrop-kit';
 import type { LoadedBackdropKit } from './backdrop';
-import { KIT_PIECES, OLIVE_PIECE, UNPLACED_PIECES, isKitPiece, isPropPiece, isTexturedBackdropKit } from './textured-backdrop';
+import { KIT_PIECES, OLIVE_PIECE, UNPLACED_PIECES, isKitPiece, isTexturedBackdropKit } from './textured-backdrop';
 
 interface PieceExtras {
   rl_textured?: unknown;
@@ -108,6 +110,18 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
     );
   }
   root.updateMatrixWorld(true);
+  // GH-1402: the props are the pieces some LOD0 node's rl_props names; parsed once, here, before any node is classified.
+  const propsOf = new Map<THREE.Object3D, Map<string, readonly number[][]>>();
+  const named = new Set<string>();
+  root.traverse((o) => {
+    const ex = o.userData as PieceExtras;
+    if (!(o as THREE.Mesh).isMesh || typeof ex.rl_props !== 'string') return;
+    // rl_props rides the LOD0 node only (the twin plants nothing): on an LOD1 it is a mistake in the export, never ignored.
+    if (ex.rl_lod !== undefined) throw new Error(`backdrop kit "${kitId}": node "${o.name}" is an LOD1 twin and carries rl_props (only the LOD0 node plants props)`);
+    const parsed = parseProps(kitId, typeof ex.rl_piece === 'string' ? ex.rl_piece : o.name, ex.rl_props);
+    propsOf.set(o, parsed);
+    for (const k of parsed.keys()) named.add(k);
+  });
   const pieces = new Map<string, KitPieceSource>();
   const lod1 = new Map<string, KitGeometry>();
   let map: THREE.Texture | null = null;
@@ -120,7 +134,7 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
     const ex = mesh.userData as PieceExtras;
     const name = typeof ex.rl_piece === 'string' ? ex.rl_piece : '(no rl_piece)';
     if (ex.rl_textured !== true) throw new Error(`backdrop kit "${kitId}": node "${mesh.name}" does not declare rl_textured`);
-    const isProp = isPropPiece(name);
+    const isProp = named.has(name);
     if (!isKitPiece(name) && !isProp) throw new Error(`backdrop kit "${kitId}": node "${mesh.name}" names piece "${name}", outside the closed list`);
     if (isProp && ex.rl_lod !== undefined) throw new Error(`backdrop kit "${kitId}": prop "${name}" has rl_lod ${String(ex.rl_lod)}: a prop ships no LOD1 twin`);
     if (isProp && propMeshes.has(name)) throw new Error(`backdrop kit "${kitId}": piece "${name}" appears twice`);
@@ -149,7 +163,7 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
     }
     const anchors = typeof ex.rl_anchors === 'string' ? (JSON.parse(ex.rl_anchors) as { name: string; p: number[] }[]) : [];
     const olives = typeof ex.rl_olives === 'string' ? (JSON.parse(ex.rl_olives) as number[][]) : [];
-    const props = typeof ex.rl_props === 'string' ? parseProps(kitId, name, ex.rl_props) : null;
+    const props = propsOf.get(mesh) ?? null;
     const src: KitPieceSource = {
       name,
       positions: floats(pos, 3),
