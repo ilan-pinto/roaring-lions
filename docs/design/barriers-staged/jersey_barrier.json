@@ -1,0 +1,21 @@
+{
+  "id": "jersey_barrier",
+  "name": "Jersey Barrier",
+  "symbol": "j",
+  "hp_per_tile": 300,
+  "garrison_slots": 0,
+  "rubble_cover": 1,
+  "height_px": 5,
+  "color": "karst.1",
+  "roe_penalty": 0,
+  "per_tile": true,
+  "low_profile": true,
+  "standing_cover": 2,
+  "barrier": {
+    "blocks": "wheeled",
+    "resist": {
+      "small_arms": 0,
+      "hmg": 0.2
+    }
+  }
+}

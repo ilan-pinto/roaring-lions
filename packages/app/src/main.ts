@@ -5126,9 +5126,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     );
   /** An economy room's runtime (N3 Task 3): null in a mirror room and off a room. */
   const roomRt = economyRt;
-  /** The units an economy room's dock lists: the viewer faction's doctrine menu, in its
-   *  order (N3 Task 6). Null off an economy room. */
-  const roomMenu = roomRt !== null ? rk().roomDockMenu(versusFactions[me]) : null;
+  /** The units an economy room's dock lists: the viewer's side's resolved doctrine menu, in its
+   *  order (N3 Task 6; GH-1383 slice 2 reads it from the world). Null off an economy room. */
+  const roomMenu = roomRt !== null && versusWorld !== null ? rk().roomDockMenu(versusWorld.doctrineBySide[me]) : null;
+  /** The viewer side's FIELDED catalogue by id (GH-1383 slice 2): the dock tile's price is the one the runtime charges (`unitInfo`). */
+  const roomBook = roomRt !== null && versusWorld !== null ? new Map(versusWorld.catalogueBySide[me].map((u) => [u.id, u])) : null;
   /** Versus field works: the dock of a field-works room is its works group and purse alone, the seat's own side's. */
   const roomWorksDock: ProductionRuntime | null = roomWorksRt !== null ? rk().roomWorksDockRuntime(roomWorksRt, me) : null;
   const dockRt: ProductionRuntime | null =
@@ -5149,7 +5151,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         : dockRt === sandboxWorksRt
         ? Object.values(units).filter((u) => u.faction === 'kdf' && u.role !== 'wounded' && sandboxDockIds.has(u.id))
         : roomMenu !== null
-          ? roomMenu.map((id) => (units as Record<string, (typeof units)[keyof typeof units]>)[id])
+          ? roomMenu.map((id) => roomBook?.get(id) ?? (units as Record<string, (typeof units)[keyof typeof units]>)[id])
           // GH-707 P2: not the wounded -- the dock draws a tile for every unit it is handed, and a
           // casualty is no one's to build (it would read as a free "Wounded Soldier" at 0 logistics).
           : Object.values(units).filter((u) => u.faction === 'kdf' && u.role !== 'wounded')

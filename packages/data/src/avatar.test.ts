@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { avatarFrames, avatarPresets, defaultAvatar, defaultAvatarPool, fnv1a32, isAvatarPreset, isShelfPreset, resolveAvatar, shelfCosmeticOf, shelfPresets } from './avatar';
+import { avatarFrames, avatarPresets, defaultAvatar, defaultAvatarPool, fnv1a32, isAvatarPreset, isShelfPreset, resolveAvatar, resolveBadge, shelfCosmeticOf, shelfPresets, unitBadges } from './avatar';
 
 const en = JSON.parse(readFileSync(new URL('../../app/src/i18n/en.json', import.meta.url), 'utf8')) as Record<string, string>;
 
@@ -156,5 +156,27 @@ describe('the shelf crests and frames (GH-1416 C3a)', () => {
     }
     expect(resolveAvatar({ publicId, frame: 'crest_front_sur', owned: ['crest_front_sur'] })).not.toHaveProperty('frame'); // owned, but not a frame
     expect(resolveAvatar({ publicId, frame: null, owned: ['frame_rope'] })).not.toHaveProperty('frame');
+  });
+});
+
+describe('the unit badges (GH-1416 C4b)', () => {
+  // Written out: the nine art ids and the cosmetic that unlocks each (a set unlocks all of its art).
+  const BADGES: [string, string][] = [
+    ['tab-alef', 'badge_company_tabs'], ['tab-bet', 'badge_company_tabs'], ['tab-gimel', 'badge_company_tabs'],
+    ['plate-ari', 'badge_crew_nameplates'], ['plate-sahar', 'badge_crew_nameplates'], ['plate-set', 'badge_crew_nameplates'],
+    ['tape-marj', 'badge_tape_marj'], ['tape-sur', 'badge_tape_sur'], ['tape-naharin', 'badge_tape_naharin'],
+  ];
+  it('are nine, each named by the cosmetic that unlocks it', () => {
+    expect(Object.entries(unitBadges).sort()).toEqual([...BADGES].sort());
+  });
+  it('resolve only while the unlocking cosmetic is owned (an array or a Set), and never for an unknown art id', () => {
+    for (const [art, cosmetic] of BADGES) {
+      expect(resolveBadge(art, [cosmetic]), art).toBe(art);
+      expect(resolveBadge(art, new Set([cosmetic])), art).toBe(art);
+      expect(resolveBadge(art, []), art).toBeNull();
+      expect(resolveBadge(art, undefined), art).toBeNull();
+      expect(resolveBadge(art, ['badge_tape_naharin', 'frame_rope'].filter((c) => c !== cosmetic)), art).toBeNull();
+    }
+    for (const bad of [null, undefined, '', 'tab-nope', 'badge_company_tabs', '__proto__', 'constructor']) expect(resolveBadge(bad, ['badge_company_tabs']), String(bad)).toBeNull();
   });
 });

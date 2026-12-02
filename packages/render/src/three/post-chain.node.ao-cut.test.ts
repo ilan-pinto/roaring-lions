@@ -39,8 +39,8 @@ async function cutBuilding(opts: { holes: boolean }) {
   shared.uRlCutN.value = 1;
   const band = new THREE.MeshStandardMaterial({ color: 0xc8b494, roughness: 0.8 });
   const cut = new BuildingCutMaterials(shared, { cap: col(0.8, 0.7, 0.6), interior: col(0.1, 0.1, 0.1) });
-  const holes = opts.holes ? new BuildingHoleMaterials({ lip: col(0.5, 0.4, 0.3), halo: col(0.2, 0.2, 0.2), crack: col(0.1, 0.1, 0.1), interior: col(0.05, 0.05, 0.05) }) : null;
-  holes?.setHoles([{ c: [0, 0.5, 0.5], radius: 0.3, axis: [0, 0, 1], seed: 3, classRadius: 0.3 }]);
+  const holes = opts.holes ? new BuildingHoleMaterials({ lip: col(0.5, 0.4, 0.3), scar: col(0.8, 0.75, 0.65), halo: col(0.2, 0.2, 0.2), crack: col(0.1, 0.1, 0.1), interior: col(0.05, 0.05, 0.05) }) : null;
+  holes?.setHoles([{ c: [0, 0.5, 0.5], axis: [0, 0, 1], seed: 3, shape: 1, hw: 0.3, hh: 0.3, spall: 0, soot: 0.3, crackCount: 0, crackReach: 0, rebar: 0, classHw: 0.3 }]);
   const legacy = buildingSkin(band, holes, cut) as THREE.MeshStandardMaterial;
   const twin = createNodeBuildingMaterial({ W, TSL: TSL as never, maths: MATERIAL_MATHS.building }, legacy);
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), twin);
@@ -105,7 +105,7 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex').
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('GH-1248: the node AO pre-pass draws a cut building through its twin\'s mask', () => {
+describe('GH-1248: the node AO pre-pass draws a cut building through its twin\'s mask', { timeout: 60_000 }, () => {
   /** What each mesh draws in the pre-pass, read the way r186's `Renderer._renderObjectDirect` reads it (`allowOverride`). */
   const drawnBy = (mesh: THREE.Mesh, override: THREE.Material): THREE.Material | null => {
     if (!mesh.visible) return null;

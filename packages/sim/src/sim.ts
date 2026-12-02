@@ -1815,13 +1815,24 @@ export class Sim {
    *  renderer's decor layer can draw the field itself -- open ground on foot
    *  is exactly what read as a bare, walkable tile before T1-C drew one. */
   readonly boulder: Uint8Array;
-  /** `blocked | boulder`. While a map has no boulders this is the SAME ARRAY
-   *  as `blocked`, not a copy — which is what makes a boulder-free map cost
+  /** `blocked | boulder | barrierWheel`. While a map has no boulders and no wheeled barrier this is the SAME
+   *  ARRAY as `blocked`, not a copy — which is what makes a boulder-free map cost
    *  nothing at all, in memory or in fields. It stops being an alias the
-   *  first time `setBoulder` is called. */
+   *  first time `setBoulder` is called, or a wheeled barrier is raised (`splitVehicleMask`). */
   private blockedVehicleMask: Uint8Array;
-  /** False until a boulder actually arrives. Decided once, at map load. */
+  /** False until a boulder or a wheeled barrier actually arrives, and then true for good: "the vehicle mask is its own
+   *  array". Decided at map load, except for a wheeled barrier staked mid-mission (GH-66, S3), which flips it once. The
+   *  snapshot header carries it, and a target that was not set up to the same answer refuses the snapshot. */
   private hasBoulders = false;
+  /** GH-66 (S1): 1 on a tile where a live `barrier.blocks: "wheeled"` structure stands: passable on foot, a wall to wheels
+   *  and tracks. Set by `addStructure`, cleared when that structure collapses or is removed, and NEVER written into
+   *  `blocked`, so the foot mask and every foot field are untouched. It is state (a collapse flips it), unlike `boulder`,
+   *  which is authored and left out of the hash. Hashed behind `barrierLive`. */
+  private readonly barrierWheel: Uint8Array;
+  /** GH-66 (S1): true once a structure of a wheeled barrier type is raised (not when the type is registered: every world
+   *  registers the whole catalogue). hash() folds `barrierWheel` only while set (the deferred fold, field works' D1 shape),
+   *  so a world with no wheeled barrier hashes exactly as it did. Never cleared. */
+  private barrierLive = false;
   readonly cover: Uint8Array;
   /** Elevation level 0-9 per tile, row-major. Stored and hashed; line of sight
    *  reads it (E2) and, since T1-A, so does the flow field -- a climb costs
@@ -2635,6 +2646,7 @@ export class Sim {
     this.blocked = new Uint8Array(tiles);
     this.boulder = new Uint8Array(tiles);
     this.blockedVehicleMask = this.blocked;
+    this.barrierWheel = new Uint8Array(tiles);
     this.cover = new Uint8Array(tiles);
     this.elevation = new Uint8Array(tiles);
     this.openGrid = new Uint8Array(tiles);
@@ -3016,10 +3028,7 @@ export class Sim {
    */
   setBoulder(x: number, y: number, b: boolean): void {
     const t = y * this.width + x;
-    if (b && !this.hasBoulders) {
-      this.hasBoulders = true;
-      this.blockedVehicleMask = new Uint8Array(this.blocked);
-    }
+    if (b) this.splitVehicleMask();
     this.boulder[t] = b ? 1 : 0;
     this.syncVehicleTile(t);
     this.recomputeFields();
@@ -3041,10 +3050,34 @@ export class Sim {
     return this.fields.length;
   }
 
-  /** Re-derive one tile of the vehicle mask after `blocked` moved under it.
+  /** Re-derive one tile of the vehicle mask after `blocked`, `boulder` or `barrierWheel` moved under it.
    *  A no-op while the mask is still an alias, which is the common case. */
   private syncVehicleTile(t: number): void {
-    if (this.hasBoulders) this.blockedVehicleMask[t] = this.blocked[t] | this.boulder[t];
+    if (this.hasBoulders) this.blockedVehicleMask[t] = this.blocked[t] | this.boulder[t] | this.barrierWheel[t];
+  }
+
+  /**
+   * The vehicle mask stops being an alias of `blocked` and becomes an array of its own (a boulder, or a wheeled barrier,
+   * is about to be written). Idempotent: the first call does the work.
+   *
+   * Done at map load this costs nothing, since no unit follows a field yet. Mid-mission (the first wheeled berm a player
+   * stakes, GH-66 S3) a vehicle that is following a field is following a FOOT field, because `fieldFor` collapses the vehicle
+   * domain onto the foot domain while the masks are one array. Each such unit is moved onto the vehicle field for the same
+   * goal, in ascending entity id, before the mask changes, so the exact incremental repair that follows brings that field
+   * to the new mask: one field per goal, paid once, here. Foot fields are untouched.
+   */
+  private splitVehicleMask(): void {
+    if (this.hasBoulders) return;
+    this.hasBoulders = true;
+    this.blockedVehicleMask = new Uint8Array(this.blocked);
+    if (this.fields.length === 0) return;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0 || this.fieldRef[i] < 0 || this.domainOf(i) !== DOMAIN_VEHICLE) continue;
+      const key = this.fieldGoalKey[this.fieldRef[i]];
+      if (key < 0) continue;
+      const gx = key % this.width;
+      this.fieldRef[i] = this.fieldFor(gx, (key - gx) / this.width, DOMAIN_VEHICLE);
+    }
   }
 
   /** Terrain changed (building raised, removed or levelled): every cached flow
@@ -3203,6 +3236,10 @@ export class Sim {
     // fields describing a map that no longer exists (GH-913 L2 repairs them, so they must stay exact).
     const owner = opts?.owner ?? type.owner;
     if (owner !== -1 && owner !== 0 && owner !== 1) throw new Error(`structure owner ${owner}, expected -1, 0 or 1`);
+    // GH-66 (S1): a wheeled barrier writes `barrierWheel`, never `blocked`. The vehicle mask must be its own array before
+    // the first tile is written, so every vehicle-mask flip below is recorded against the array that holds it.
+    const wheeled = type.barrierWheeled;
+    if (wheeled) this.splitVehicleMask();
     const id = this.structureCount_++;
     const w = this.width;
     let minX = w;
@@ -3220,7 +3257,8 @@ export class Sim {
         this.structureOfTile[t] = id;
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
-        this.blocked[t] = 1;
+        if (wheeled) this.barrierWheel[t] = 1;
+        else this.blocked[t] = 1;
         this.syncVehicleTile(t);
         this.noteFlip(t, footWas, vehWas);
         if (tx < minX) minX = tx;
@@ -3250,6 +3288,7 @@ export class Sim {
       this.stGateTimer[id] = 0;
       this.stGateHold[id] = 0;
       if (type.gate !== null) this.gateLive = true;
+      if (wheeled) this.barrierLive = true;
       // Centroid of the footprint, tile centres.
       this.stCx[id] = fx.add(fx.div(fx.fromInt(sumX), fx.fromInt(tiles.length)), HALF);
       this.stCy[id] = fx.add(fx.div(fx.fromInt(sumY), fx.fromInt(tiles.length)), HALF);
@@ -3309,13 +3348,16 @@ export class Sim {
     this.stHp[s] = 0;
     this.stChargeTicks[s] = 0; // a cancelled site takes any charge on it along (E6 G1)
     this.stChargeBy[s] = -1;
+    const wheeledGone = this.structureTypes[this.stTypeIdx[s]].barrierWheeled;
     this.beginFlips(this.stTiles[s].length);
     let flipped = false;
     try {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
-        this.blocked[t] = 0;
+        // A wheeled barrier never wrote `blocked`: it takes only its own column away (GH-66 S1).
+        if (wheeledGone) this.barrierWheel[t] = 0;
+        else this.blocked[t] = 0;
         // A boulder under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
         this.noteFlip(t, footWas, vehWas);
@@ -7250,6 +7292,10 @@ export class Sim {
         } else if (st < 0 || (st !== sFrom && st !== sTo)) {
           rise = BLOCK_RISE;
         }
+      } else if (this.barrierLive && this.barrierWheel[t] !== 0) {
+        // GH-66 (S1): a wheeled barrier is not in `blocked`, so it never occludes (it is `low_profile` by construction,
+        // `barrierFromJson`), but a sight line across it costs the same step of concealment a fence does.
+        if (coverCount < 8) coverCount++;
       }
       if ((this.elevation[t] + rise) * total > lineH) return -1;
       if (this.cover[t] !== 0 && coverCount < 8) coverCount++;
@@ -9476,7 +9522,11 @@ export class Sim {
       if (this.stAlive[struct] === 1 && this.prWillHit[pr] === 1) {
         // Masonry has no facing and no penetration roll: how much a round
         // hurts a building is a property of the round (STRUCT_DAMAGE).
-        const dmg = fx.mul(this.prDamage[pr], STRUCT_DAMAGE[this.prCls[pr]]);
+        let dmg = fx.mul(this.prDamage[pr], STRUCT_DAMAGE[this.prCls[pr]]);
+        // GH-66 (S1): a barrier type's own multiplier, on top. Null for every type that names none, so the damage path
+        // of a world with no `resist` is the line above and nothing else.
+        const resist = this.structureTypes[this.stTypeIdx[struct]].resist;
+        if (resist !== null) dmg = fx.mul(dmg, resist[this.prCls[pr]]);
         this.damageStructure(struct, dmg, this.prShooter[pr]);
       } else {
         this.groundImpact(pr, this.prAimX[pr], this.prAimY[pr]);
@@ -10848,7 +10898,8 @@ export class Sim {
       const ny = uy + dy;
       if (nx < 0 || ny < 0 || nx >= this.width || ny >= this.height) continue;
       const t = ny * this.width + nx;
-      if (this.blocked[t] === 0) continue;
+      // GH-66 (S1): a wheeled barrier's tile is not in `blocked`, but it gives the same directional cover a sandbag wall does.
+      if (this.blocked[t] === 0 && !(this.barrierLive && this.barrierWheel[t] !== 0)) continue;
       const s = this.structureOfTile[t];
       if (s < 0 || this.stAlive[s] === 0) continue;
       const type = this.structureTypes[this.stTypeIdx[s]];
@@ -12679,14 +12730,17 @@ export class Sim {
     // A charge against a wall that fell some other way goes with it (E6 G1).
     this.stChargeTicks[s] = 0;
     this.stChargeBy[s] = -1;
-    const rubble = this.structureTypes[this.stTypeIdx[s]].rubbleCover;
+    const fallen = this.structureTypes[this.stTypeIdx[s]];
+    const rubble = fallen.rubbleCover;
     this.beginFlips(this.stTiles[s].length);
     let flipped = false;
     try {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
-        this.blocked[t] = 0;
+        // A wheeled barrier never wrote `blocked` (GH-66 S1); its collapse takes only its own column away.
+        if (fallen.barrierWheeled) this.barrierWheel[t] = 0;
+        else this.blocked[t] = 0;
         // A collapsed building leaves rubble a vehicle can cross; a boulder
         // under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
@@ -14340,6 +14394,13 @@ export class Sim {
       h = hashArray(h, this.stGateState);
       h = hashArray(h, this.stGateTimer);
       h = hashArray(h, this.stGateHold);
+    }
+    // GH-66 (S1): the wheeled-barrier column, the deferred fold (`gateLive`'s shape). Nothing, no marker and no length
+    // word, is folded before a wheeled barrier is raised, so no golden, versus, net or economy pin moves. The vehicle mask
+    // itself is derived (`blocked | boulder | barrierWheel`) and stays out of the hash, as it always has.
+    if (this.barrierLive) {
+      h = hashWord(h, 0x42520066); // 'BR' GH-66
+      h = hashArray(h, this.barrierWheel);
     }
     // GH-1438 E6: the civilian-fire flags, the deferred fold. Nothing before the first flag is set, so no golden,
     // versus, net or economy pin moves.
