@@ -26,6 +26,7 @@ import {
   tableAfterEmptyFirst,
   vehicleRows,
   verdict,
+  type Bound,
   type Exception,
   type MunitionClass,
   type Register,
@@ -316,7 +317,12 @@ describe('the exceptions register, literal fixture', () => {
     expect(bad({ awaits: '' }).join()).toContain('awaits, when present');
     expect(registerProblems({ ...good, exceptions: [exc(), exc({ id: 'X2' })] }).join()).toContain('a second exception for the same row');
     expect(registerProblems({ ...good, exceptions: [exc(), exc({ subject: 'other' })] }).join()).toContain('"X1" is used twice');
-    expect(registerProblems({ ...good, bounds: [{ ...good.bounds[0], source: { file: 'f', quote: '' } }] }).join()).toContain('source must name');
+    expect(registerProblems({ ...good, bounds: [{ ...good.bounds[0], source: { file: 'f', quote: '' } }] }).join()).toContain('source, when present, must name');
+    const noSource: Bound = { id: 'B2', ruling: { ...RULING, records: [{ ...RULING.records[0], excerpt: 'the limits are raised' }] }, text: 't' };
+    expect(registerProblems({ ...good, bounds: [noSource] }).join()).toContain("a record's excerpt must state the cap's numbers");
+    const withCap: Bound = { ...noSource, ruling: { ...RULING, records: [{ ...RULING.records[0], excerpt: 'about 7.7% at 2 s' }] } };
+    expect(registerProblems({ ...good, bounds: [withCap] })).toEqual([]);
+    expect(quoteProblems({ exceptions: [], bounds: [withCap] }, () => null)).toEqual([]);
     expect(registerProblems({ exceptions: [] })).toEqual(['"bounds" must be an array']);
     expect(registerProblems(null)).toEqual(['the register is not an object']);
   });
@@ -359,6 +365,13 @@ describe('the shipped register', () => {
   ];
   const applied = applyExceptions(rows, register.exceptions);
 
+  it('the air strike coverage caps are GH-1962 (the lead, 1 Dec); GH-1197 keeps every other class', () => {
+    const air = register.bounds.find((b) => b.id === 'GH-1962 air strike dust coverage');
+    expect(air?.ruling.records.map((r) => r.excerpt)).toContain('**1 s 8.0%, 2 s 8.0%, 4 s 3.4%** of the screen with dust alpha over 0.3');
+    expect(air?.text).toContain('at most 8.0% of the screen at 1 s, 8.0% at 2 s and 3.4% at 4 s');
+    expect(register.bounds.find((b) => b.id === 'GH-1197 keep the fight visible: dust coverage')?.text).toContain('superseded by GH-1962');
+  });
+
   it('is well formed, and seeds GH-1930 F2 at 1.8 tiles (5.4 m)', () => {
     expect(registerProblems(register)).toEqual([]);
     const f2 = register.exceptions.find((e) => e.id === 'GH-1930 F2');
@@ -388,6 +401,6 @@ describe('the shipped register', () => {
       }
     };
     expect(quoteProblems(register, readFile)).toEqual([]);
-    expect(register.bounds.length).toBeGreaterThan(0);
+    expect(register.bounds.filter((b) => b.source).length).toBeGreaterThan(0);
   });
 });
