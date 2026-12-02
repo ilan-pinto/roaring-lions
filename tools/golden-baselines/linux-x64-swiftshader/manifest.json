@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "5288d23d3643e7fc531778d1b1dcd41d962d8fcc",
-  "blessedAt": "2026-12-01T20:29:33.514Z",
-  "reason": "soft-smoke after GH-1962 (PR 1965): the blast dust is grey-brown, taller in step with the weapon, and the RPG and air strike gain a grounded cloud and a dense core; CI visual-scenes (1) read soft-smoke 61195 px / 3.5325 against the baseline, the one gated scenario that moved",
+  "commit": "0f9059bee6e4f884e5c57341dc39e6fbebffc231",
+  "blessedAt": "2026-12-02T16:11:19.758Z",
+  "reason": "GH-1963: tracked vehicles pivot at 38 to 40 deg/s and the Tel Marum rocket-forward spawn table, so hulls in the rubble and soft-smoke frames stand at new headings at the capture tick. Deterministic across two heads (0f9059bee, 2107421d3), CI run 46886473234.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d2c1b98e356fe2822afa7dccc2d56728fb006cbd1b07f83bb3ca251173408a40"
+      "sha256": "5a1758fb52466842969328622a27c9b34ef88cee54483c8051251f941729f474"
     },
     "ragdoll": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "0801b3458b93e1ffaca74194e4bbb1d26474a67f966dab5986745a9847d15dec"
+      "sha256": "0f9011e58c5f3da8b9531458fc9adef2a2fe73efc181c836493ce07c8436abd5"
     }
   }
 }
