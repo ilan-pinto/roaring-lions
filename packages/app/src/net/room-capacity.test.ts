@@ -57,11 +57,12 @@ describe('a 256 room builds the world it always built', () => {
     // Re-pinned again in the review of PR 1893: the layout now moves a body off reserved ground by a ring walk in the force's own frame instead of closing the sim's masks (so the
     // two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were wadi_tarfan kdf/sarim 862268787 and tel_marum kdf/sarim 1470892520; the digests did not move. tel_marum kdf/sarim is then EXEMPT from the assembly (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893), so its hash is the base's again, 2233126073.
     const pins: [string, ['kdf' | 'sarim', 'kdf' | 'sarim'], number, number][] = [
-      ['wadi_tarfan', ['kdf', 'kdf'], 2988762410, 0],
-      ['wadi_tarfan', ['kdf', 'sarim'], 3103468915, 3577900654],
+      // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 2988762410, 3103468915 and 2843871720 (the second figure of each row, the runtime digest, did not move).
+      ['wadi_tarfan', ['kdf', 'kdf'], 1200664289, 0],
+      ['wadi_tarfan', ['kdf', 'sarim'], 2235375372, 3577900654],
       // tel_marum kdf/sarim hash was 4290301113 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
       // Re-pinned for GH-1900: the exemption is gone and Sarim's tel_marum table is its own (`VERSUS_SARIM_TEL_MARUM`), so the spawn moved and the digest did not. Was 2233126073.
-      ['tel_marum', ['kdf', 'sarim'], 2843871720, 733838646],
+      ['tel_marum', ['kdf', 'sarim'], 3239887623, 733838646],
     ];
     for (const [map, f, hash, digest] of pins) {
       const w = buildMatchWorld(config(map, f));

@@ -18,6 +18,8 @@ import { censusUnported } from '../../../packages/render/src/three/backend/unpor
 import { resolveNodeDraw, type NodeDrawOptions } from '../../../packages/render/src/three/backend/node-draw-options';
 import type { ArmId } from './webgpu-refusals';
 import { TERRAIN_THEMES } from '../../../packages/app/src/terrain-themes';
+import { HEIGHT_BLEND_LAYER, readHeightBlendState, settleHeightBlendField, type HeightBlendMode, type HeightBlendReading, type HeightBlendState } from './webgpu-height-blend-lib';
+import { heightBlendPlaceholder } from '../../../packages/render/src/three/terrain/height-blend-record';
 import { GRASS_LAYER, GRASS_NAME_PREFIX, countGrassMeshes, settleField, type GrassMode, type GrassNodeLike, type GrassReading, type GrassState } from './webgpu-grass-lib';
 import { drawTypeOf, emptyByType, medianOrNull, type DrawObjectLike, type DrawType, type FullReason, type PerPass, type RenderPassId, type SubmitReading, type Uploads, type VariantId } from './webgpu-submit-probe-lib';
 
@@ -284,6 +286,8 @@ export interface ArmRun {
   views: ProbeView[];
   /** GH-1167 S6: the grass mode the page booted with and the visible grass meshes it then drew. */
   grass: GrassState;
+  /** GH-1226 S7: the height-blend mode the page booted with and what its ground then carried (record, placeholder or baked field, amp). */
+  heightBlend: HeightBlendState;
 }
 
 const GPU_OF: Record<ArmId, 'legacy' | 'webgl2' | 'webgpu'> = { L: 'legacy', F: 'webgl2', G: 'webgpu' };
@@ -325,6 +329,56 @@ async function applyGrassModeSettled(renderer: unknown, mode: GrassMode, depthWr
     }
   );
   return applyGrassMode(renderer, mode, depthWrite, singlePass);
+}
+
+/**
+ * GH-1226 S7: the node ground's height blend on a harness page. `hidden` (the default, every L-vs-G reading) and `off`: the harness's own
+ * arid tones carry no `heightBlend`, so no record is installed and the node graph is today's. `on` (the G-on-against-G-off column): the
+ * app's arid tones, which carry it, so a node boot installs the record (the bake swaps the baked field in once the lazy module lands).
+ * L never reads the tones for it (pin L3), so the mode is only ever `on` on a G arm.
+ */
+function heightBlendBootTones(mode: HeightBlendMode): { terrainTones?: ReturnType<typeof buildRendererOptions>['terrainTones'] } {
+  const base = buildRendererOptions().terrainTones;
+  if (mode === 'on') return { terrainTones: { ...base, heightBlend: TERRAIN_THEMES.arid.heightBlend } };
+  // hidden / off: the record must NOT exist, whatever the harness's tones grow later (`stateRefusals` then reports it if one does).
+  const without = { ...base };
+  delete without.heightBlend;
+  return { terrainTones: without };
+}
+
+interface GroundOwnerPage {
+  groundMat: { userData: Record<string, unknown> };
+  setDebugLayerVisible(name: string, visible: boolean): number;
+  frame?: (n: number, dt: number) => void;
+}
+
+/** What the page's ground carries now, read off the material the node twin reads (never the driver's own idea of it). */
+function heightBlendStateOf(renderer: unknown, mode: HeightBlendMode): HeightBlendState {
+  return readHeightBlendState((renderer as GroundOwnerPage).groundMat, mode);
+}
+
+/**
+ * The field arrives AFTER `init` (the module's dynamic import, then the bake on a frame), exactly as the grass field does (GH-1167 S8): an
+ * `on` page waits, 30 s at most, until the record's field is the baked one, THEN reports. `noBake` is the probe's falsification: it puts the
+ * 1x1 placeholder back after the wait, so the page draws the stage with the field never bound and the driver MUST refuse it.
+ */
+async function applyHeightBlendSettled(renderer: unknown, mode: HeightBlendMode, noBake = false): Promise<HeightBlendState> {
+  const r = renderer as GroundOwnerPage;
+  if (mode !== 'on') return heightBlendStateOf(renderer, mode);
+  r.setDebugLayerVisible(HEIGHT_BLEND_LAYER, true);
+  await settleHeightBlendField(
+    () => heightBlendStateOf(renderer, mode),
+    async () => {
+      r.frame?.(1, 0);
+      await new Promise((res) => setTimeout(res, 50));
+    },
+    600
+  );
+  if (noBake) {
+    const rec = r.groundMat.userData['rlHeightBlendRecord'] as { field: unknown } | undefined;
+    if (rec !== undefined) rec.field = heightBlendPlaceholder();
+  }
+  return heightBlendStateOf(renderer, mode);
 }
 
 interface MaterialWalk {
@@ -375,13 +429,17 @@ export async function runArm(o: {
   grassSinglePass?: boolean;
   /** GH-1167 S6: the zooms of the view probes (default z1 and z2.5; the grass column reads z1, z1.5 and z2.5 beside the z0.5 points). */
   viewZooms?: number[];
+  /** GH-1226 S7: the height-blend mode (default `hidden`: no record, today's node graph). */
+  heightBlend?: HeightBlendMode;
 }): Promise<ArmRun> {
   const legacyScene = o.legacyScene ?? 'matched';
   const capacity = Math.max(...o.counts) + 50;
   const { sim, map, typeOf } = buildWorld(capacity, o.mapId);
   // `environmentLight: false` on every arm: the L1 sky is a legacy PMREM the node backend does not draw until P1.
   const grassMode = o.grass ?? 'hidden';
-  const opts = { ...buildRendererOptions(), ...grassBootTones(grassMode), environmentLight: false, gpu: GPU_OF[o.arm], ...(o.nodeDraw !== undefined && o.arm !== 'L' ? { nodeDraw: o.nodeDraw } : {}) };
+  const hbMode = o.heightBlend ?? 'hidden';
+  if (hbMode === 'on' && o.arm === 'L') throw new Error('runArm: the height blend is node-only (pin L3): L has no on arm');
+  const opts = { ...buildRendererOptions(), ...grassBootTones(grassMode), ...heightBlendBootTones(hbMode), environmentLight: false, gpu: GPU_OF[o.arm], ...(o.nodeDraw !== undefined && o.arm !== 'L' ? { nodeDraw: o.nodeDraw } : {}) };
   const { ThreeRenderer } = await import('../../../packages/render/src/three/ThreeRenderer');
   const renderer = new ThreeRenderer(sim, opts);
   renderer.setDecor(map.decor);
@@ -393,6 +451,7 @@ export async function runArm(o: {
   await loadDecorAndProps(r, map);
   if ((o.grassDepthWrite === true || o.grassSinglePass === true) && grassMode === 'hidden') throw new Error('runArm: the grass material arms need a field (grass on or off), not hidden');
   const grass = await applyGrassModeSettled(renderer, grassMode, o.grassDepthWrite === true, o.grassSinglePass === true);
+  const heightBlend = await applyHeightBlendSettled(renderer, hbMode);
   const info = r.backendInfo();
   const anchors = computeAnchors(map);
   const spawner = createSpawner(sim as Sim, typeOf, anchors.friendly, anchors.hostile);
@@ -421,6 +480,7 @@ export async function runArm(o: {
     points,
     views,
     grass,
+    heightBlend,
   };
   renderer.dispose();
   host.remove();
@@ -485,11 +545,13 @@ const submitState = (): SubmitState => {
 const REFRESH_FULL = 2;
 
 /** One world on this page: the arm's ThreeRenderer, the all-mesh roster, decor and props, the camera on the line, z0.5. */
-export async function submitSetup(o: { mapId: keyof typeof maps; arm: ArmId; capacity: number; timestamps: boolean; nodeDraw?: NodeDrawOptions; grass?: GrassMode; noField?: boolean }): Promise<{ backendKind: string; adapter: string; rafSource: string; unported: number; drawSwitches: string; grass: GrassState }> {
+export async function submitSetup(o: { mapId: keyof typeof maps; arm: ArmId; capacity: number; timestamps: boolean; nodeDraw?: NodeDrawOptions; grass?: GrassMode; noField?: boolean; heightBlend?: HeightBlendMode; noBake?: boolean }): Promise<{ backendKind: string; adapter: string; rafSource: string; unported: number; drawSwitches: string; grass: GrassState; heightBlend: HeightBlendState }> {
   const { sim, map, typeOf } = buildWorld(o.capacity, o.mapId);
   const grassMode = o.grass ?? 'hidden';
+  const hbMode = o.heightBlend ?? 'hidden';
+  if (hbMode === 'on' && o.arm === 'L') throw new Error('submitSetup: the height blend is node-only (pin L3): L has no on arm');
   // `noField`: the probe's falsification (`--falsify=no-field`): the arid tones, so NO field is built, with the layer toggled as if there were.
-  const opts = { ...buildRendererOptions(), ...grassBootTones(o.noField === true ? 'hidden' : grassMode), environmentLight: false, gpu: GPU_OF[o.arm], ...(o.timestamps ? { timestamps: true } : {}), ...(o.nodeDraw !== undefined && o.arm !== 'L' ? { nodeDraw: o.nodeDraw } : {}) };
+  const opts = { ...buildRendererOptions(), ...grassBootTones(o.noField === true ? 'hidden' : grassMode), ...heightBlendBootTones(hbMode), environmentLight: false, gpu: GPU_OF[o.arm], ...(o.timestamps ? { timestamps: true } : {}), ...(o.nodeDraw !== undefined && o.arm !== 'L' ? { nodeDraw: o.nodeDraw } : {}) };
   const { ThreeRenderer } = await import('../../../packages/render/src/three/ThreeRenderer');
   const renderer = new ThreeRenderer(sim, opts);
   renderer.setDecor(map.decor);
@@ -500,6 +562,7 @@ export async function submitSetup(o: { mapId: keyof typeof maps; arm: ArmId; cap
   const r = renderer as unknown as SubmitRendererLike;
   await loadDecorAndProps(r, map);
   const grass = applyGrassMode(renderer, grassMode);
+  const heightBlend = await applyHeightBlendSettled(renderer, hbMode, o.noBake === true);
   const anchors = computeAnchors(map);
   const spawner = createSpawner(sim as Sim, typeOf, anchors.friendly, anchors.hostile);
   r.camera.x = (anchors.friendly[0] + anchors.hostile[0]) / 2;
@@ -511,7 +574,7 @@ export async function submitSetup(o: { mapId: keyof typeof maps; arm: ArmId; cap
   (window as unknown as Record<string, SubmitState>)[SUBMIT_KEY] = { r, sim: sim as Sim, spawner, arm: o.arm, host, unitRoots, boot: { refreshPolicy: draw.refreshPolicy, matrixWalk: draw.matrixWalk } };
   const info = r.backendInfo();
   const sw = (r as unknown as RendererLike).nodeBackend?.drawSwitches?.get();
-  return { backendKind: info.kind, adapter: info.adapter, rafSource: String(window.requestAnimationFrame), unported: r.unportedHooks().length, drawSwitches: sw === undefined ? 'n/a' : `refreshPolicy=${sw.refreshPolicy},matrixWalk=${sw.matrixWalk},uploads=${sw.uploads}`, grass };
+  return { backendKind: info.kind, adapter: info.adapter, rafSource: String(window.requestAnimationFrame), unported: r.unportedHooks().length, drawSwitches: sw === undefined ? 'n/a' : `refreshPolicy=${sw.refreshPolicy},matrixWalk=${sw.matrixWalk},uploads=${sw.uploads}`, grass, heightBlend };
 }
 
 /** Applies a variant (on = the toggle in force) and returns what it changed; `off` puts back exactly what `on` changed. */
@@ -1026,4 +1089,47 @@ export async function grassRead(o: { zoom: number; grass: 'on' | 'off'; n: numbe
   const grassMeshes = countGrassMeshes((r as unknown as { scene: GrassNodeLike }).scene);
   await r.whenGpuIdle();
   return { zoom: o.zoom, grass: o.grass, perPass: st.perPass, triangles: st.triangles, grassMeshes, layerChanged };
+}
+
+/**
+ * GH-1226 S7: one stats frame of the G arm at `zoom` and `n` figures, after the scene settles. The page was set up with
+ * `submitSetup({ heightBlend: 'on' | 'off' })`: the record is on the page or it is not, so one page reads one mode and the driver boots one
+ * page per mode (the bake lands on a boot; there is no layer toggle to lean on, `amp` 0 still binds the field). COUNTS ONLY.
+ */
+export async function heightBlendRead(o: { zoom: number; mode: 'on' | 'off'; n: number; warmFrames: number }): Promise<HeightBlendReading> {
+  const s = submitState();
+  const { r } = s;
+  const node = r.nodeBackend;
+  if (node === null) throw new Error('height-blend probe: this arm has no node backend (the blend is node-only)');
+  if (o.n > livingCount(s.sim)) {
+    spawnUpTo(s.sim, s.spawner, o.n);
+    r.snapshot();
+  }
+  r.camera.zoom = o.zoom;
+  const settled = await settleScene(s, o.warmFrames, () => r.whenGpuIdle());
+  if (!settled.ok) throw new Error(`height-blend probe: the scene did not settle in ${settled.frames} frames at z${o.zoom} n${o.n}`);
+  await tick();
+  r.frame(1, 0);
+  const st = node.stats();
+  if (st.perPass === undefined) throw new Error('height-blend probe: the node backend has no per-pass counter (an older tree)');
+  await r.whenGpuIdle();
+  return { zoom: o.zoom, mode: o.mode, perPass: st.perPass, triangles: st.triangles, state: heightBlendStateOf(r, o.mode) };
+}
+
+/** The canvas of the settled page as a PNG (base64), copied out in the render's own task, as the banding probe does (a WebGPU canvas screenshot reads black on Metal). */
+export async function heightBlendGrab(o: { zoom: number }): Promise<string> {
+  const s = submitState();
+  const { r } = s;
+  r.camera.zoom = o.zoom;
+  await new Promise<void>((res) => window.requestAnimationFrame(() => res()));
+  r.frame(1, 0);
+  const canvas = (r as unknown as { canvas: HTMLCanvasElement }).canvas;
+  const c = document.createElement('canvas');
+  c.width = canvas.width;
+  c.height = canvas.height;
+  const ctx = c.getContext('2d');
+  if (ctx === null) throw new Error('height-blend grab: no 2d context');
+  ctx.drawImage(canvas, 0, 0);
+  await r.whenGpuIdle();
+  return c.toDataURL('image/png').split(',')[1] ?? '';
 }

@@ -23,7 +23,7 @@ export type Forces = readonly [number, number];
 
 export type MatchOutcome =
   | { kind: 'ongoing' }
-  | { kind: 'won'; side: 0 | 1; by: 'annihilation' | 'surrender' | 'left' | 'forfeit' }
+  | { kind: 'won'; side: 0 | 1; by: 'annihilation' | 'surrender' | 'left' | 'forfeit'; cause?: 'air_only' }
   /** GH-976: the winner completed its win mode's goal (the enemy camp razed, the points target reached). */
   | { kind: 'won'; side: 0 | 1; by: 'objective'; mode: WinMode }
   /** Decided on surviving unit value (the lead's ruling, 2026-10-13): every
@@ -61,6 +61,9 @@ export interface OutcomeSim {
      *  which no crew can re-rig -- is permanent. */
     readonly mobilityKilled: ArrayLike<number>;
   };
+  /** GH-1896: whether `side` has had only aircraft alive for the whole grace (`Sim.airOnlyLost`; false with the rule off). Absent in a test
+   *  double that predates it: no side is lost that way. */
+  airOnlyLost?(side: 0 | 1): boolean;
   readonly unitTypes: readonly {
     readonly id: string;
     readonly weapons: readonly unknown[];
@@ -303,12 +306,20 @@ export function outcomeOf(sim: OutcomeSim, tick: number, costOf: (typeId: string
     const g = goalOutcome(goals);
     if (g !== null) return g;
   }
-  const standing = SIDES.filter((side) => armedStanding(sim, side) || production?.canField(side) === true);
+  // GH-1896 (the lead's ruling of 30 Nov 2026): a side whose every living unit has been an aircraft for the whole grace has lost, whatever its
+  // aircraft are armed with (a force with nothing that can shoot one cannot end the match otherwise; passengers in a carrier count as ground units;
+  // the clock is read only on hash ticks, so the grace is 1,200 to 1,219 ticks and a ground unit fielded between expiry and the next hash tick
+  // cancels the loss, the same on both seats). Off with the rule off (campaigns, every sim a room did
+  // not switch on), so `airOnlyLost` is always false there.
+  const wouldStand = SIDES.filter((side) => armedStanding(sim, side) || production?.canField(side) === true);
+  // The rule decides between two sides that would both stand; a side alone in `wouldStand` has already won the ordinary way (the other has nothing
+  // armed), and its own expired clock must not turn that into a draw on a hash tick that sees both facts at once.
+  const standing = wouldStand.length === 2 ? wouldStand.filter((side) => sim.airOnlyLost?.(side) !== true) : wouldStand;
   if (standing.length === 0) return { kind: 'draw', by: 'mutual' };
   // GH-976 `wipe: after_camp`: a lone survivor has not won yet -- the wiped side's camp stands until it is razed
   // (`goalOutcome` above is the win). The match runs on to the goal, a stalemate or the cap, where the armed side wins.
   const razeOn = standing.length === 1 && goals !== undefined && goals.mode === 'camp' && goals.campWipe === 'after_camp';
-  if (standing.length === 1 && !razeOn) return { kind: 'won', side: standing[0], by: 'annihilation' };
+  if (standing.length === 1 && !razeOn) return { kind: 'won', side: standing[0], by: 'annihilation', ...(wouldStand.length === 2 ? { cause: 'air_only' as const } : {}) };
   if (allImmobile(sim, production)) return razeOn ? armedWins(sim, standing[0], 'stalemate', costOf) : byForces(sim, 'stalemate', costOf);
   if (tick >= capTicks) {
     if (razeOn) return armedWins(sim, standing[0], 'time', costOf);

@@ -66,6 +66,7 @@ import { VW_TICKS, versusWorksAdvance, versusWorksDrive, versusWorksWorld } from
 import { WORKS_ORDER, padFor } from '../backtest/versus-works';
 import { GATE_WORLD_TICKS, gateWorld as simGateWorld } from '../../../packages/sim/src/gate-world.test-helper';
 import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../packages/sim/src/civ-fire-world.test-helper';
+import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -421,6 +422,16 @@ export function civFireWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
+ * The aircraft-only world (GH-1896): side 0's ground units fall at tick 100 (its clock starts), it fields one at 700 (the clock stops), that one
+ * falls at 900 (a fresh clock) and the grace runs out at 2,100. The only world in which `airOnlySince` moves (the rule is on in every versus room,
+ * but no witness match ever leaves a side with aircraft alone). The world is the sim package's own (`air-only-world.test-helper.ts`, which
+ * `AIR_ONLY_WORLD_PIN` and `air-only-rule.test.ts` also run).
+ */
+export function airOnlyWorld(): SnapWorld {
+  const w = simAirOnlyWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
  * The forward-camp world (GH-277 follow-on): an engineer raises a production work beside the authored camp, it completes at
  * tick 136 and opens a second production line at the tail of side 0's lines, and both lines take builds (one refused: a tank
  * is off the forward line's menu), a rally and a cancel. The only world in which a field work is staked, completed and
@@ -669,6 +680,14 @@ export function worldSpecs(): WorldSpec[] {
       if (!it.civFireLive) return 'the fires-on-civilians world stopped flagging a shooter: civFireLive is false at its end';
       return null;
     },
+  });
+  out.push({
+    id: `aircraft-only end rule (${AIR_ONLY_WORLD_TICKS})`,
+    // Before the fall (0, 99), the clock just started (101), mid-grace (400), the ground unit refielded (702), the second clock (902), and
+    // mid-grace again (1500, 2150, past the loss). The horizon is 150 so the last cut ends inside the run.
+    plan: { Ts: [0, 99, 101, 400, 702, 902, 1500, 2150], horizon: 150, tailFrom: 200, end: AIR_ONLY_WORLD_TICKS },
+    build: airOnlyWorld,
+    exercised: (a) => (a.sim.airOnlyLost(0) ? null : 'the aircraft-only world stopped losing: side 0 is not lost by the rule at its end'),
   });
   out.push({ id: `golden economy (${ECONOMY_TICKS})`, plan: goldenPlan(ECONOMY_TICKS), build: goldenEconomy });
   out.push({

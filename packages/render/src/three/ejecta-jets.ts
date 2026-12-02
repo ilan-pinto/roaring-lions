@@ -97,6 +97,9 @@ export interface JetsRow {
   secondary?: { count_share: number; apex_share: number; elevation_deg: [number, number]; delay_ms: [number, number] };
   /** The base surge: a low ring of dust billows rolling out along the ground to `reach_tiles`, `delay_ms` after the burst. */
   surge?: { billows: number; reach_tiles: number; scale_tiles: number; life_ms: [number, number]; delay_ms: number; alpha: number };
+  /** GH-1962: this class's smoke BODY (`jetsBody`): its density (`alpha`, absolute, replacing `BODY_ALPHA`) and how far each billow trails
+   *  back along its rise (`trail`, negative, replacing `BODY_TRAIL`). A class that omits it keeps the shipped body. */
+  body?: { alpha?: number; trail?: number };
 }
 
 export interface EjectaJet {
@@ -298,7 +301,7 @@ function fireSizeAt(t: number): number {
 /** The moment a shortened fireball keeps its size at (GH-1197's fireball anchor: the 155's 1.2 t at 200 ms). */
 export const FIREBALL_ANCHOR_MS = 200;
 
-export function jetsBody(layers: readonly FlipbookLayerSpec[], fireballLife = FIREBALL_LIFE): FlipbookLayerSpec[] {
+export function jetsBody(layers: readonly FlipbookLayerSpec[], fireballLife = FIREBALL_LIFE, body?: JetsRow['body']): FlipbookLayerSpec[] {
   const out: FlipbookLayerSpec[] = [];
   for (const l of layers) {
     if (l.type === 'dirt') continue;
@@ -335,8 +338,8 @@ export function jetsBody(layers: readonly FlipbookLayerSpec[], fireballLife = FI
           ...(l.scale.rand !== undefined ? { rand: l.scale.rand * BODY_SCALE } : {}),
         },
         delay_ms: [l.delay_ms[0] + BODY_DELAY_MS, l.delay_ms[1]],
-        alpha: (l.alpha ?? 1) * BODY_ALPHA,
-        stretch_s: BODY_TRAIL,
+        alpha: (l.alpha ?? 1) * (body?.alpha ?? BODY_ALPHA),
+        stretch_s: body?.trail ?? BODY_TRAIL,
       });
       continue;
     }

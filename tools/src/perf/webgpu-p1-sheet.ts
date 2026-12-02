@@ -43,6 +43,7 @@ import {
   type AbbaVerdictRow,
 } from './webgpu-p1-sheet-lib';
 import { grassCondition, hideGrassOnPage } from './webgpu-grass-lib';
+import { heightBlendCondition, hideHeightBlendOnPage } from './webgpu-height-blend-lib';
 
 const args = process.argv.slice(2);
 const arg = (n: string, d: string): string => (args.find((a) => a.startsWith(`--${n}=`)) ?? `--${n}=${d}`).slice(n.length + 3);
@@ -209,6 +210,7 @@ async function sheetArm(browser: Browser, arm: SheetArm, port: number): Promise<
   if (refusal !== null) refuse(`${arm}: ${refusal}`);
   // GH-1167 S6: the L-vs-G tools hide the 3D grass field (the grass cost is its own column).
   await hideGrassOnPage(page, `p1-sheet ${arm}`).catch((e: Error) => refuse(e.message));
+  await hideHeightBlendOnPage(page, `p1-sheet ${arm}`).catch((e: Error) => refuse(e.message));
   const info = (await page.evaluate(() => {
     const L = (window as unknown as { __lions: { renderer: { backendInfo(): { kind: string; adapter: string } } } }).__lions;
     return L.renderer.backendInfo();
@@ -464,7 +466,7 @@ const doc = [
   '',
   `ABBA conditions line: ${abbaNote}`,
   '',
-  `Sheet pages: ${grassCondition('hidden')} on every arm (the 3D grass field, GH-1167, is hidden from the L-vs-G comparison).`,
+  `Sheet pages: ${grassCondition('hidden')} on every arm (the 3D grass field, GH-1167, is hidden from the L-vs-G comparison); ${heightBlendCondition('hidden')} on every arm (the node ground's height blend, GH-1226).`,
 ];
 writeFileSync(path.join(OUT, 'p1-numbers.md'), doc.join('\n'));
 console.log('\n' + gates.map((g) => `${g.verdict}  ${g.item}  [${g.detail}]`).join('\n'));
