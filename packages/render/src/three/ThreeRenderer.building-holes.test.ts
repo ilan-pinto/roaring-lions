@@ -88,6 +88,9 @@ const MORTAR = unit('t_mortar', { id: 'mortar_82', type: 'mortar', penetration: 
 const LAVI = unit('t_lavi', { id: 'gun_120', type: 'apfsds', penetration: 700 });
 const SAPPER = unit('t_sapper', { id: 'charges', type: 'demolition', penetration: 200, splash_tiles: 1.2 });
 const RIFLES = unit('t_rifles', { id: 'rifles', type: 'small_arms', penetration: 8 });
+// GH-1957: two missile-kind rounds (`shellKindFor`: atgm, rpg, heat and he fly as missiles), the shipped weapon ids.
+const HELLFIRE = unit('t_heli', { id: 'hellfire', type: 'atgm', penetration: 900, damage: 420, splash_tiles: 0.8 });
+const RPG = unit('t_rpg', { id: 'rpg', type: 'rpg', penetration: 500, damage: 300, splash_tiles: 0.5 });
 
 const W = 40;
 
@@ -137,12 +140,12 @@ function oversizeTemplate(): { template: BuildingMeshTemplate; base: THREE.MeshS
   return { template: { root, materials: [base], geometries: [] }, base };
 }
 
-function world(type: UnitTypeJson, at: [number, number] = [27.5, 20.5], make = template) {
+function world(type: UnitTypeJson, at: [number, number] = [27.5, 20.5], make = template, owner?: number) {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const t = sim.addUnitType(type);
   const shooter = sim.spawn(t, 1, fx.from(at[0]), fx.from(at[1]));
   const house = sim.addStructureType({ id: 'house', hp_per_tile: 4000, height_px: 30, color: 'limestone.3' });
-  const s = sim.addStructure(house, [20 * W + 20, 20 * W + 21, 21 * W + 20, 21 * W + 21]);
+  const s = sim.addStructure(house, [20 * W + 20, 20 * W + 21, 21 * W + 20, 21 * W + 21], owner === undefined ? undefined : { owner });
   const r = new ThreeRenderer(sim, makeOpts());
   r.snapshot();
   r.snapshot();
@@ -518,6 +521,64 @@ describe('a holed building keeps its holes once a roof cut opens and closes (PR 
       expect(m.customDepthMaterial).toBe(entry.mats.depth);
       expect(m.userData.rlCutAo).toBeUndefined();
     }
+    r.dispose();
+  });
+});
+
+describe('GH-1957: a missile at a building cuts its class hole on the sim\'s own timing, when the drawn round lands', { timeout: 60_000 }, () => {
+  // The REAL sim fires and resolves (no hand-made events): it aims a structure shot at the footprint tile nearest the
+  // shooter (`fireAtStructure`), so the hit comes a flight to that tile after the fire. Shooter 11 tiles east of the
+  // house's near tiles; the house is owned by the other side, which is what the sim fires on.
+  for (const [label, type, hw] of [['the Hellfire (atgm)', HELLFIRE, 0.2], ['an RPG', RPG, 0.07]] as const) {
+    it(`${label}: every structure hit cuts one hole, never before the missile lands, and on its landing frame`, () => {
+      const { sim, r, p, s } = world(type, [32.5, 20.5], template, 0);
+      const flying = (): number => (p as unknown as { missileFx: { missiles: unknown[] } }).missileFx.missiles.length;
+      const holes = (): number => p.buildingHoles.get(s)?.holes.length ?? 0;
+      let hits = 0;
+      let landed = 0;
+      let hitTick = -1;
+      for (let k = 0; k < 420; k++) {
+        const events = sim.tick();
+        for (const e of events) if (e.kind === 'structureHit' && e.structure === s) {
+          hits++;
+          hitTick = e.tick;
+        }
+        r.onEvents(events);
+        const before = flying();
+        const holesBefore = holes();
+        r.frame(1, 50);
+        // Falsify (GH-1930's latch dropped, the hole cut on the hit): the hole comes with no missile landing.
+        if (holes() > holesBefore) {
+          expect(flying(), `a hole at tick ${sim.tickCount} with no missile landing`).toBeLessThan(before);
+          // The drawn round lands with the sim's hit: within two ticks of it.
+          // Falsify (the flight timed to the centroid): the missile holds for a later tick, and the hole comes late.
+          expect(sim.tickCount - hitTick, `the hole ${sim.tickCount - hitTick} ticks after the hit`).toBeLessThanOrEqual(2);
+        }
+        if (flying() < before) landed++;
+      }
+      // Two volleys resolved in the window: the sim fired and hit twice.
+      expect(hits).toBeGreaterThanOrEqual(2);
+      expect(landed).toBeGreaterThanOrEqual(hits);
+      // Falsify (the shot timed to the centroid, as before GH-1957): the hit comes before the match window, and no hole.
+      expect(holes(), `${hits} structure hits`).toBe(hits);
+      expect(p.buildingHoles.get(s)!.holes[0].hw).toBe(hw);
+      r.dispose();
+    });
+  }
+
+  it('a hit EARLIER than the renderer\'s flight estimate (a garrisoned shooter: the sim flies from its window) still cuts, on landing', () => {
+    // The house is neutral here, so the sim fires nothing of its own; its clock is ticked only so the missile can land.
+    const { sim, r, p, shooter, s } = world(HELLFIRE, [32.5, 20.5]);
+    r.onEvents([fireAt(shooter, s, 'hellfire', 5)]);
+    // The renderer flies this round 11 tiles (55 ticks); the hit comes one tick after the fire.
+    // Falsify (the match window from the flight estimate, as before GH-1957): no hole.
+    r.onEvents([hit(shooter, s, 6)]);
+    expect(p.buildingHoles.size).toBe(0);
+    for (let k = 0; k < 120; k++) {
+      r.onEvents(sim.tick());
+      r.frame(1, 50);
+    }
+    expect(p.buildingHoles.get(s)?.holes.length).toBe(1);
     r.dispose();
   });
 });
