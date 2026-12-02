@@ -1,0 +1,73 @@
+// The issue-status flip at a merge into dev (the lead, 2 Dec 2026). Literal fixtures; the expected plans are written out.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { planDevFlip } from '../../factory/dev-status.mjs';
+import type { IssueNow } from '../../factory/promote-status.mjs';
+
+const open = (number: number, labels: string[]): IssueNow => ({ number, state: 'open', labels });
+
+describe('planDevFlip', () => {
+  it('marks each open in-progress issue the body closes as in dev', () => {
+    const plan = planDevFlip({ number: 50, body: 'Closes GH-1. Fixes GH-2' }, new Map([[1, open(1, ['status:in-progress'])], [2, open(2, ['status:in-progress', 'risk:R7-ci'])]]));
+    expect(plan).toEqual({ flip: [{ issue: 1 }, { issue: 2 }], skipped: [] });
+  });
+
+  it('skips, and names, every issue it must not flip', () => {
+    const plan = planDevFlip(
+      { number: 60, body: 'Closes GH-3. Closes GH-4. Closes GH-5. Closes GH-6. Closes GH-7. Closes GH-8. Closes GH-60' },
+      new Map<number, IssueNow>([
+        [3, open(3, ['factory:in-review'])],
+        [4, open(4, ['status:in-dev'])],
+        [5, open(5, ['status:done', 'status:in-progress'])],
+        [6, { number: 6, state: 'closed', labels: ['status:in-progress'] }],
+        [8, { number: 8, state: 'open', labels: ['status:in-progress'], isPr: true }],
+      ])
+    );
+    expect(plan.flip).toEqual([]);
+    expect(plan.skipped).toEqual([
+      { issue: 3, why: 'not status:in-progress (label it by hand if it is done)' },
+      { issue: 4, why: 'already status:in-dev' },
+      { issue: 5, why: 'already status:done' },
+      { issue: 6, why: 'already closed' },
+      { issue: 7, why: 'not found' },
+      { issue: 8, why: 'is a pull request, not an issue' },
+    ]);
+  });
+
+  it('reads no claim from code, a negation or a title', () => {
+    const plan = planDevFlip({ number: 70, body: 'This does not close GH-9.\n```\nCloses GH-10\n```' }, new Map([[9, open(9, ['status:in-progress'])], [10, open(10, ['status:in-progress'])]]));
+    expect(plan).toEqual({ flip: [], skipped: [] });
+  });
+});
+
+describe('factory-dev-status.yml', () => {
+  const text = readFileSync(new URL('../../../.github/workflows/factory-dev-status.yml', import.meta.url), 'utf8');
+  const code = text.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+  it('runs when a PR into dev closes, and only for a merged PR from this repository', () => {
+    expect(code).toMatch(/^on:\n {2}pull_request:\n {4}types: \[closed\]\n {4}branches: \[dev\]\n/m);
+    expect(code).not.toContain('pull_request_target');
+    expect(code).toContain("if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository");
+  });
+  it('runs dev\'s reviewed code, never the PR head, and keeps no credentials', () => {
+    expect([...code.matchAll(/\n {10}ref: dev\n/g)].length).toBe(2);
+    expect(code).not.toMatch(/head\.sha|head\.ref|github\.head_ref/);
+    expect([...code.matchAll(/persist-credentials: false/g)].length).toBe(2);
+  });
+  it('holds only the permissions it needs, and no secret but the run token', () => {
+    const block = code.match(/^permissions:\n((?: {2}.*\n)+)/m)?.[1] ?? '';
+    expect(block).toBe('  contents: read\n  issues: write\n  pull-requests: read\n');
+    expect(code).not.toMatch(/secrets\./);
+  });
+  it('gives each flip its own group, and shares the milestone group with the weekly workflow', () => {
+    expect(code).toContain('group: factory-dev-status-${{ github.run_id }}');
+    expect(code).toContain('group: factory-weekly-milestone\n');
+    expect(code).toMatch(/milestone:\n {4}needs: flip\n/);
+  });
+  it('applies, installs nothing, has timeouts and keeps every expression out of the run lines', () => {
+    expect(code).toContain('run: node tools/factory/dev-status.mjs --pr="$PR" --apply');
+    expect(code).toContain('run: node tools/factory/weekly-milestone.mjs --apply');
+    for (const line of code.split('\n').filter((l) => l.trim().startsWith('run:'))) expect(line).not.toContain('${{');
+    expect(code).not.toMatch(/\b(pnpm|npm|npx|yarn)\b/);
+    expect([...code.matchAll(/timeout-minutes: 10/g)].length).toBe(2);
+  });
+});
