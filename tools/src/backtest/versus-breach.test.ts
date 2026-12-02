@@ -28,7 +28,8 @@ describe('the normal arm is the room', () => {
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 4158212441 (beit helper), 1075203618 (beit room), 682632360 (tel, both).
     expect(pinWindow('beit_sahwan_outskirts', 'helper').hash).toBe(918580220);
     // beit's room pin re-pinned 24 Oct 2026 for its seat 1 at (40,23) (GH-561). Was 3227696674.
-    expect(pinWindow('beit_sahwan_outskirts', 'room').hash).toBe(981645109);
+    // GH-1896: a room (annihilation) switches the aircraft-only end rule on and hash() folds it; the helper world never calls `setAirOnlyRule`, so only the room's pins moved. Was 981645109 (beit) and 3872557148 (tel, which equalled the helper's).
+    expect(pinWindow('beit_sahwan_outskirts', 'room').hash).toBe(1503236578);
     // tel_marum re-pinned 2026-10-22 for its versus seat 0 at (24,46). Was 1260439781.
     // Re-pinned 24 Oct 2026 for its seat 0 at (27,45) (GH-774). Was 280818962.
     // tel_marum re-pinned for its seat 1 at (29,17) (GH-421 Stage 2 rebalance): the spawn moved. Was 52130380.
@@ -38,7 +39,7 @@ describe('the normal arm is the room', () => {
     // Re-pinned again in the review of PR 1893: `spawnCamps` now keeps the room's reserved ground clear (`roomReserved`) as the room does, and the layout no longer writes the
     // sim's masks, so the helper and the room spawn the same bodies and read the SAME hash. Were helper 1645840476, room 1799587932.
     expect(pinWindow('tel_marum', 'helper').hash).toBe(3872557148);
-    expect(pinWindow('tel_marum', 'room').hash).toBe(3872557148);
+    expect(pinWindow('tel_marum', 'room').hash).toBe(3967566699);
     for (const map of ['beit_sahwan_outskirts', 'tel_marum'] as const) {
       for (const how of ['helper', 'room'] as const) expect(pinWindow(map, how).activity.ticks).toEqual([0, 0]);
     }
