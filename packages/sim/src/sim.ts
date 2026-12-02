@@ -13847,12 +13847,18 @@ export class Sim {
    * the tick it came out of a carrier (against every body). None of these can be a pair of participants until a
    * foot type declares a footprint: no shipped type with one can embark, none is a medic, and none is a casualty.
    */
+  /** GH-1946: is `m` a medic WORKING on `t` (any job but idle)? An idle medic's `medTarget` holds the squad it gave up on (the tend give-up memory),
+   *  which must not keep the pair exempt from separation: a squad he abandoned is an ordinary body again. */
+  private medWorksOn(m: number, t: number): boolean {
+    return this.medTarget[m] === t && this.medState[m] !== MED_IDLE;
+  }
+
   private sepExempt(i: number, j: number): boolean {
     return (
       this.boardGoal[i] === j ||
       this.boardGoal[j] === i ||
-      this.medTarget[i] === j ||
-      this.medTarget[j] === i ||
+      this.medWorksOn(i, j) ||
+      this.medWorksOn(j, i) ||
       this.sepOff[i] === 1 ||
       this.sepOff[j] === 1
     );
