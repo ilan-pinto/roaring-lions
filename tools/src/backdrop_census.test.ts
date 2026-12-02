@@ -15,8 +15,10 @@ import { describe, expect, it } from 'vitest';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 
-/** The kits a row may name: K1 ships; K2 and K3 are the ruled kits still to build (D2). */
-export const CENSUS_KITS: ReadonlySet<string> = new Set(['wadi_halam_kit', 'plain_kit', 'escarpment_kit']);
+/** The kits a row may name: the registry's (`tools/backdrop/kits.json`, GH-1402 S1). K1 ships; K2 and K3 are ruled (D2). */
+export const CENSUS_KITS: ReadonlySet<string> = new Set(
+  Object.keys((JSON.parse(readFileSync(path.join(REPO, 'tools/backdrop/kits.json'), 'utf8')) as { kits: Record<string, unknown> }).kits)
+);
 /** A reason is one line, short enough to read in a table cell. */
 export const REASON_MAX = 160;
 

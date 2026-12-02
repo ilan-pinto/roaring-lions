@@ -93,6 +93,14 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
     // `ground_blend: false` (Rujm Sawda) drops it (`terrainTonesFor`). Pinned against the render side's table by `height-blend-tones.test.ts`.
     heightBlend: { rock: paletteColor('karst.0'), hollow: paletteColor('limestone.4'), aR: 0.7, aH: 0.6, kH: 0.5 },
     decorColors: FOLIAGE_DECOR_COLORS,
+    // GH-1402 S1: the ground beyond the map's edge (no arid map carries a block yet: S6 and S8 bring them, after the D6
+    // mock). Loess and reg (limestone.3 to .6, materials-and-palette.md section 2) with darker dust in the swales, and
+    // the pasture's dust patches over it. Palette keys, resolved by the backdrop's own bake.
+    backdropFloor: {
+      ground: ['limestone.3', 'limestone.4', 'limestone.5', 'dust.3', 'limestone.6', 'dust.5'],
+      patch: ['dust.0', 'dust.1', 'dust.2', 'dust.3', 'dust.4', 'dust.5', 'dust.6'],
+      patchShare: 0.35,
+    },
   },
   green: {
     open: paletteColor('grass.2'),
@@ -230,6 +238,14 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
       sandKeep: 0,
     },
     macroHue: [paletteColor('karst.0'), paletteColor('terracotta.2')],
+    // GH-1402 S1: the ground beyond the map's edge (no highland map carries a block yet: S4, after the umm_zeitoun_4 mock,
+    // D6). Grey limestone and maquis (karst.1 and .2, scrub, olive) with terra rossa (terracotta.1 and .2, the dry and
+    // moist soil of materials-and-palette.md section 2) in the hollows: the Upper Galilee mosaic the ground blend uses.
+    backdropFloor: {
+      ground: ['karst.1', 'karst.2', 'scrub.0', 'olive.1', 'olive.2', 'scrub.1'],
+      patch: ['terracotta.1', 'terracotta.2'],
+      patchShare: 0.45,
+    },
   },
   // GH-871 P2: the wetland -- a Levantine valley in the early-spring flush,
   // rain and all (Free Play only). Spec 4.2 as revised by rev. 3: every value
