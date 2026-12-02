@@ -2,7 +2,7 @@
 // through the CI command (the commit message); these hold the decision logic the mutation goes through.
 import { describe, expect, it } from 'vitest';
 import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict, drawListDiff, type CensusBudget } from './draw-census';
-import { nameParticleTiers, readCensus } from './three-units';
+import { installSeededRandom, nameParticleTiers, readCensus, seededRandom } from './three-units';
 import type { BackendReport, CheckpointReport } from './three-units';
 
 const BUDGET: CensusBudget = {
@@ -195,6 +195,22 @@ describe('the census names the objects behind a disagreement (GH-2004)', () => {
       'frame-0 draw lists identical across 2 pages (empty scene and target 300, instance counts included)',
     ]);
     expect(censusDrawListsAgree([a], 300)).toEqual([]);
+  });
+
+  it('the bench seeds presentation randomness: the same seed is the same stream, reseed restarts it, restore puts it back', () => {
+    const original = (): number => 0.5;
+    const host = { random: original };
+    const seeded = installSeededRandom(7, host);
+    const first = [host.random(), host.random(), host.random()];
+    // Falsify (an unseeded stream, or one that ignores the seed): a fresh stream on the same seed reads differently.
+    const again = seededRandom(7);
+    expect(first).toEqual([again(), again(), again()]);
+    expect(first.every((v) => v >= 0 && v < 1)).toBe(true);
+    expect(seededRandom(8)()).not.toBe(first[0]);
+    seeded.reseed(7);
+    expect(host.random()).toBe(first[0]);
+    seeded.restore();
+    expect(host.random).toBe(original);
   });
 
   it('the bench names the four particle tiers by their field, and leaves a name the renderer gave alone', () => {

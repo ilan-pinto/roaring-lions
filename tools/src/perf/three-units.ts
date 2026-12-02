@@ -710,6 +710,43 @@ interface DrawnObject {
   parent?: DrawnObject | null;
 }
 
+/** GH-2004: the seed `runBackendCurve` gives the page's `Math.random` once every load has landed (reseeded per checkpoint as
+ *  this plus the target). Any fixed value does; changing it moves which particles are alive at the census, and the pinned
+ *  count may move with it by a call or two. */
+export const CENSUS_RANDOM_SEED = 0x2004;
+
+/** mulberry32: a 32-bit seeded generator in [0, 1). Plain integer maths, so it reproduces on every engine. */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * GH-2004: the census bench's staging fix. Presentation draws from `Math.random` (`vfx/particles.ts` rolls every particle's life
+ * from it, and three's uuids use it), so which particles are alive at the census frame varied by page, and an emptied soft
+ * tier took its draw and the soft-depth sentinel's with it: 3391 or 3393 on the same code. The bench replaces the page's
+ * `Math.random` with a seeded stream after every load has landed (so async loads cannot interleave their draws), reseeds it
+ * per checkpoint, and puts the original back. Bench-only: the renderer is unchanged and a player's FX stay random.
+ */
+export function installSeededRandom(seed: number, host: { random: () => number } = Math): { reseed(seed: number): void; restore(): void } {
+  const original = host.random;
+  host.random = seededRandom(seed);
+  return {
+    reseed: (s: number): void => {
+      host.random = seededRandom(s);
+    },
+    restore: (): void => {
+      host.random = original;
+    },
+  };
+}
+
 /** GH-2004: the renderer's four particle tiers, by their field names. Their meshes are unnamed in the renderer, so a draw key read
  *  `(unnamed)/Mesh xN ShaderMaterial`; the bench names any that has no name of its own, so the census says which tier. Bench-only:
  *  a mesh's `name` changes no draw. */
@@ -926,24 +963,31 @@ export async function runBackendCurve(
   renderer.camera.x = (anchors.friendly[0] + anchors.hostile[0]) / 2;
   renderer.camera.y = (anchors.friendly[1] + anchors.hostile[1]) / 2;
 
-  const dtMs = 1000 / 60;
-  renderer.snapshot();
-  for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
-  const emptyCensus = readCensus(renderer, CENSUS_FRAMES, dtMs);
-  const canvas = readCanvas(renderer, host);
+  // GH-2004: every load above has landed; from here the page's presentation randomness is a seeded stream.
+  const random = installSeededRandom(CENSUS_RANDOM_SEED);
+  try {
+    const dtMs = 1000 / 60;
+    renderer.snapshot();
+    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+    const emptyCensus = readCensus(renderer, CENSUS_FRAMES, dtMs);
+    const canvas = readCanvas(renderer, host);
 
-  const checkpoints: CheckpointReport[] = [];
-  for (const target of CHECKPOINTS) {
-    spawnUpTo(sim, spawner, target);
-    onProgress?.(`[${backend}] measuring at target=${target} living=${livingCount(sim)}...`);
-    const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames);
-    checkpoints.push(report);
+    const checkpoints: CheckpointReport[] = [];
+    for (const target of CHECKPOINTS) {
+      random.reseed(CENSUS_RANDOM_SEED + target);
+      spawnUpTo(sim, spawner, target);
+      onProgress?.(`[${backend}] measuring at target=${target} living=${livingCount(sim)}...`);
+      const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames);
+      checkpoints.push(report);
+    }
+
+    (renderer as unknown as { dispose(): void }).dispose();
+    host.remove();
+
+    return { backend, quality, canvas, emptyCensus, checkpoints };
+  } finally {
+    random.restore();
   }
-
-  (renderer as unknown as { dispose(): void }).dispose();
-  host.remove();
-
-  return { backend, quality, canvas, emptyCensus, checkpoints };
 }
 
 /** Convenience entry point for the browser console: dynamically import this
