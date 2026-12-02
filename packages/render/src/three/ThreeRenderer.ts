@@ -13206,7 +13206,9 @@ export class ThreeRenderer implements Renderer {
       const cx = (st.minX[s] + st.maxX[s] + 1) / 2;
       const cz = (st.minY[s] + st.maxY[s] + 1) / 2;
       const base = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz);
-      const height = this.buildingMeshBounds.get(type.id)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL;
+      // GH-1958: the DRAWN height (the template's bounds times its fit), as the hit point's (GH-1947): the template's own
+      // stood a fitted house's box about twice its roof, an invisible wall a thrown body stopped on.
+      const height = this.drawnBuildingSize(s)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL;
       out.push({
         centre: [cx * M, (base + height / 2) * M, cz * M],
         half: [((st.maxX[s] - st.minX[s] + 1) / 2) * M, (height / 2) * M, ((st.maxY[s] - st.minY[s] + 1) / 2) * M],
@@ -14861,7 +14863,7 @@ export class ThreeRenderer implements Renderer {
     const root = this.buildingMeshIdleEntities.get(s);
     const roofY = root !== undefined
       ? new THREE.Box3().setFromObject(root).max.y
-      : groundY + (this.buildingMeshBounds.get(type.id)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL);
+      : groundY + (this.drawnBuildingSize(s)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL);
     const tiles = (maxX - minX + 1) * (maxY - minY + 1);
     const chunks = planCollapseChunks(s, minX, minY, maxX, maxY, hitFrom, radius, collapseChunkCount(tiles, type.perTile));
     return pool.spawn(...this.collapsePlans(chunks, roofY, type.color, fly));
