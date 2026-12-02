@@ -2614,7 +2614,11 @@ export class ThreeRenderer implements Renderer {
   private readonly pendingCharges: PendingCharge[] = [];
   /** GH-1197 P3: explosive direct-fire rounds in flight at a building, matched to the `structureHit` that resolves
    *  them (the event names no weapon). The `pendingCharges` pattern. */
-  private readonly pendingStructShots: { shooter: number; structure: number; resolveTick: number; munition: Munition; indirect?: boolean }[] = [];
+  private readonly pendingStructShots: {
+    shooter: number; structure: number; resolveTick: number; munition: Munition; indirect?: boolean;
+    /** GH-1957: a missile-kind round's fire tick: its hit is matched on any tick from it on (`takeStructShot`). */
+    missileFireTick?: number;
+  }[] = [];
   /** GH-1197 P4: the real holes of each holed building, and its holed materials -- minted on its FIRST hole and never
    *  before, so an unhit map binds no new program, material or side. Clone-drawn buildings only (per-tile walls: P4b). */
   private readonly buildingHoles = new Map<number, { holes: Hole[]; mats: BuildingHoleMaterials }>();
@@ -7474,15 +7478,14 @@ export class ThreeRenderer implements Renderer {
     // GH-1197 P3: an explosive direct-fire round at a building is matched to the hit that resolves it, which throws
     // masonry from the hit face. Registered whatever the fog: the hit decides what is drawn.
     if (atStruct && wp !== undefined && HIT_FACE_CLASSES.has(cls)) {
-      const sx = fx.toNumber(st.posX[e.shooter]);
-      const sy = fx.toNumber(st.posY[e.shooter]);
-      const dist = Math.hypot(tx - sx, ty - sy);
       const direct = munitionRow('direct_he');
+      const missile = shellKind === 'missile';
       this.pendingStructShots.push({
         shooter: e.shooter,
         structure: e.structure as number,
-        resolveTick: shellKind === 'missile' ? missileResolveTick(cls, dist, e.tick) : e.tick,
+        resolveTick: missile ? missileResolveTick(cls, this.structAimDistance(e.structure as number, e.shooter), e.tick) : e.tick,
         munition: weaponMunition(wp) ?? { cls: 'direct_he', splash: direct.reference_splash_tiles },
+        ...(missile ? { missileFireTick: e.tick } : {}),
       });
       if (this.pendingStructShots.length > 64) this.pendingStructShots.shift();
     }
@@ -7667,9 +7670,14 @@ export class ThreeRenderer implements Renderer {
       // for a MOVING shooter or target: these are the renderer's
       // interpolated positions, not the sim's own at the fire tick.
       const targetAir = !atStruct && e.target >= 0 && this.sim.unitTypes[st.typeIdx[e.target]].isAir;
+      // GH-1957: at a building, the sim's own flight is to the footprint tile nearest the shooter, not the centroid
+      // the round is drawn toward: the flight (and the tick the missile holds for) is that one.
+      const simDistTiles = atStruct
+        ? this.structAimDistance(e.structure as number, e.shooter)
+        : Math.hypot(tx - this.curX[e.shooter], ty - this.curY[e.shooter]);
       const missile = this.missileFx.launch({
         sx: mzX, sy: mzY, tx, ty,
-        simDistTiles: Math.hypot(tx - this.curX[e.shooter], ty - this.curY[e.shooter]),
+        simDistTiles,
         side: st.side[e.shooter], cls, weaponId: e.weaponId,
         target: atStruct ? -1 : e.target, willHit: e.willHit,
         shooterAir: type.isAir, targetAir, tick: e.tick, shooter: e.shooter,
@@ -7678,9 +7686,12 @@ export class ThreeRenderer implements Renderer {
       // GH-1197: a missile with a reach (Hellfire, RPG) draws its ring where it lands.
       const missileMunition = weaponMunition(wp);
       if (missile !== null && missileMunition !== null) missile.munition = missileMunition;
-      if (missile !== null && atStruct) missile.atStructure = true;
+      if (missile !== null && atStruct) {
+        missile.atStructure = true;
+        missile.structure = e.structure as number;
+      }
       const mcls = missileClassOf(cls);
-      flightS = Math.hypot(tx - this.curX[e.shooter], ty - this.curY[e.shooter]) / SIM_PROJ_SPEED_TILES_S[mcls ?? 'atgm'];
+      flightS = simDistTiles / SIM_PROJ_SPEED_TILES_S[mcls ?? 'atgm'];
     } else if (shellKind !== null) {
       // GH-85: a hitting direct-fire round at a UNIT is tagged with who fired
       // it at whom, so the sim's `impact` outcome can ride it to the hull.
@@ -13729,7 +13740,11 @@ export class ThreeRenderer implements Renderer {
       this.sim.height,
       this.sim.tickCount
     );
-    for (const l of landings) this.spawnMissileImpactFx(l);
+    for (const l of landings) {
+      this.spawnMissileImpactFx(l);
+      // GH-1957: a building's hole and burst, waiting for the missile (GH-1930's "tie to arrival").
+      l.onLand?.();
+    }
   }
 
   /**
@@ -13915,8 +13930,12 @@ export class ThreeRenderer implements Renderer {
   private takeStructShot(by: number, structure: number, tick: number): boolean {
     const list = this.pendingStructShots;
     for (let i = list.length - 1; i >= 0; i--) if (list[i].resolveTick < tick - 40) list.splice(i, 1);
-    // An indirect round's flight is the renderer's estimate of the sim's: three ticks of slack.
-    const k = list.findIndex((p) => p.shooter === by && p.structure === structure && tick >= p.resolveTick - (p.indirect ? 3 : 1));
+    // An indirect round's flight is the renderer's estimate of the sim's: three ticks of slack. GH-1957: a missile's hit
+    // is matched on any tick from its fire on, the oldest first (the sim resolves a shooter's rounds in order): the sim
+    // flies it from the shooter's WINDOW when garrisoned (`eyePoint`), which the renderer does not know, and a window
+    // that opened late dropped every hit to the centroid puff, with no hole.
+    const k = list.findIndex((p) => p.shooter === by && p.structure === structure &&
+      (p.missileFireTick !== undefined ? tick >= p.missileFireTick : tick >= p.resolveTick - (p.indirect ? 3 : 1)));
     if (k < 0) return false;
     const shot = list[k];
     list.splice(k, 1);
@@ -13945,9 +13964,24 @@ export class ThreeRenderer implements Renderer {
     // as before: the hole is world state and is always cut.
     // A catch-up (`quiet`) draws no burst and steps no flight it can wait on: the hole is cut now, as before.
     const bolt = this.quiet ? -1 : claimLandingBolt(this.bolts, by, structure);
+    // GH-1957: a missile-kind round (Hellfire, RPG, a tank's HE) rides its drawn missile the same way.
+    const missile = this.quiet || bolt >= 0 ? null : this.missileFx.claimLanding(by, structure);
     if (bolt >= 0) this.bolts[bolt].onLand = land;
+    else if (missile !== null) missile.onLand = land;
     else land();
     return true;
+  }
+
+  /** GH-1957: how far the sim flies a round from `shooter` at `structure`: to the footprint tile centre nearest the
+   *  shooter (`fireAtStructure`'s aim, `nearestStructTile`), here the nearest within the footprint's box, so never
+   *  farther than the sim's. The shooter at its sim position, which is where the sim counts from. */
+  private structAimDistance(structure: number, shooter: number): number {
+    const st = this.sim.structures;
+    const sx = fx.toNumber(this.sim.state.posX[shooter]);
+    const sy = fx.toNumber(this.sim.state.posY[shooter]);
+    const ax = Math.min(Math.max(sx, st.minX[structure] + 0.5), st.maxX[structure] + 0.5);
+    const ay = Math.min(Math.max(sy, st.minY[structure] + 0.5), st.maxY[structure] + 0.5);
+    return Math.hypot(ax - sx, ay - sy);
   }
 
   /** GH-1197 P3/P4: where a round from `shooter` hits `structure` -- the face toward the shooter, 0.3-0.8 up the wall
