@@ -11,6 +11,7 @@ import { BuildingHoleMaterials, HOLES_PARS_GLSL, HOLES_PROGRAM_KEY, holesShaderH
 const colors = {
   lip: new THREE.Color(0.5, 0.4, 0.3),
   scar: new THREE.Color(0.8, 0.75, 0.65),
+  rebar: new THREE.Color(0.6, 0.3, 0.18),
   halo: new THREE.Color(0.1, 0.1, 0.1),
   crack: new THREE.Color(0.01, 0.01, 0.01),
   interior: new THREE.Color(0.02, 0.02, 0.03),
@@ -165,14 +166,21 @@ describe('the hook', () => {
     expect(HOLES_PARS_GLSL).toContain('gone = dx < 0.0 && dy < 0.0;');
   });
 
-  it('the bars in the GLSL (S76): one every 0.07 t, 45% kept, dark stubs broken 0.15-0.75 extents in and bent, shown outside only at the 0.06 t rim', () => {
+  it('the bars in the GLSL (S76, GH-1971): one every 0.07 t, 45% kept, stubs broken 0.3-1.0 extents in, kinked and HANGING, 0.3 of it on the camera\'s half, rust with a dark core, shown outside only at the 0.06 t rim', () => {
     expect(HOLES_PARS_GLSL).toContain('bool bar = stub || (rebarOn && !gone && od < 0.06 && (onX || onY));');
     expect(HOLES_PARS_GLSL).toContain('float ixb = floor(x / 0.07 + 0.5);');
     expect(HOLES_PARS_GLSL).toContain('bool stub = rebarOn && gone && ((onX && inDist < lenX) || (onY && inDist < lenY));');
-    expect(HOLES_PARS_GLSL).toContain('float lenX = max(ext * (0.15 + 0.6 * rlHoleHash(icx, seed * 128 + 44)), 0.12);');
-    expect(HOLES_PARS_GLSL).toContain('float bendX = 4.0 * (rlHoleHash(icx, seed * 128 + 46) - 0.5) * max(inDist - 0.02, 0.0);');
+    expect(HOLES_PARS_GLSL).toContain('float nearF = x * 1.2247448713915892 + y * 1.2247448713915892 > 0.0 ? 0.3 : 1.0;');
+    expect(HOLES_PARS_GLSL).toContain('float sag = max(inDist - 0.02, 0.0);');
+    expect(HOLES_PARS_GLSL).toContain('float lenX = max(ext * (0.3 + 0.7 * rlHoleHash(icx, seed * 128 + 44)), 0.12) * nearF;');
+    expect(HOLES_PARS_GLSL).toContain('float bendX = 4.0 * (rlHoleHash(icx, seed * 128 + 46) - 0.5) * sag;');
+    expect(HOLES_PARS_GLSL).toContain('float hangX = 0.9797958971132714 * (0.5 + 0.5 * rlHoleHash(icx, seed * 128 + 49)) * (sag * sag / lenX);');
+    expect(HOLES_PARS_GLSL).toContain('float dlX = abs(x - bendX - hangX - ixb * 0.07);');
+    expect(HOLES_PARS_GLSL).toContain('bool onX = dlX < 0.012 && keptX;');
+    expect(HOLES_PARS_GLSL).toContain('bool coreX = dlX < 0.006 && keptX;');
     expect(HOLES_PARS_GLSL).toContain('if (gone && !stub && !rubble && !deep && (onFace || abs(ax) < 0.1)) discard;');
-    expect(HOLES_PARS_GLSL).toContain('if (bar) rlHoleTint = vec4(mix(uRlLip, uRlCrack, stub ? 0.85 : 0.85), 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('if (bar) rlHoleTint = vec4((coreX || coreY) ? uRlCrack : uRlRebar, 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('uniform vec3 uRlRebar;');
   });
 
   it('the crack lines, the scar and the rubble in the GLSL (RL Old Mac\'s review): broken at 0.5, a light crater, the sill heap', () => {

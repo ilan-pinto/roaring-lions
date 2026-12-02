@@ -26,7 +26,7 @@
 // that the strip's inline clock and the big centred clock cannot derive the
 // same number twice, and so that "can this selection unload" is answered once.
 
-import { FIELD_FIX_TICKS, fx, type HitProjection, type Sim } from '@lions/sim';
+import { FIELD_FIX_TICKS, WOUND_DOWN, WOUND_STABILISED, fx, type HitProjection, type Sim } from '@lions/sim';
 import type { KitLevel } from '@lions/data';
 import { isOwnSide } from '@lions/render';
 import type { ResolvedCommander } from '../campaign';
@@ -2248,6 +2248,12 @@ export class Hud {
     return `<div class="rl-fire__click">${t('hud.fire.clickAdvances')}</div>`;
   }
 
+  /** GH-1946: is this man lying wounded (down, or stabilised and waiting)? */
+  private isDown(id: number): boolean {
+    const w = this.deps.sim.state.woundState[id];
+    return w === WOUND_DOWN || w === WOUND_STABILISED;
+  }
+
   private projectedFireHtml(): string {
     const sim = this.deps.sim;
     // Not named `t`: this class is the one place in the file that would
@@ -2256,6 +2262,12 @@ export class Hud {
     if (hoverId < 0 || sim.state.alive[hoverId] === 0) return '';
     const sel = this.deps.getSelection().filter((i) => sim.state.alive[i] === 1);
     if (sel.length === 0) return '';
+    // GH-1946: over a casualty a selected medic can reach, the click is a rescue, and the panel says so in place of the odds of a shot
+    // nobody is taking (the cursor is the one word for "this click rescues", `resolvePointer`'s rescue rung).
+    if (this.deps.hoverCursor?.() === 'rescue') {
+      const man = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
+      return `<div class="rl-label">${t('hud.rescue.heading', { target: escapeHtml(man) })}</div><div class="rl-fire__click">${t('hud.rescue.click')}</div>`;
+    }
 
     const MAX_ROWS = 6;
     const rows: string[] = [];
@@ -2696,7 +2708,7 @@ export class Hud {
         bucket: roleBucket(type),
         hp: fx.toNumber(st.hp[i]),
         hpMax: fx.toNumber(type.hp),
-        routed: st.routed[i] === 1,
+        routed: st.routed[i] === 1 && st.woundState[i] !== WOUND_DOWN && st.woundState[i] !== WOUND_STABILISED,
         pinned: st.pinned[i] === 1,
         moving: st.moving[i] === 1,
         suppression: fx.toNumber(st.suppression[i]),
@@ -2902,7 +2914,8 @@ export class Hud {
     // sim's own).
     const supp = fx.toNumber(st.suppression[id]);
     const pinned = st.pinned[id] === 1;
-    const routed = st.routed[id] === 1;
+    // GH-1946: a man lying wounded is not broken: the sim flags him routed, and the card must not say he is running.
+    const routed = st.routed[id] === 1 && !this.isDown(id);
     const band = combatBand(supp, pinned, routed);
     const damage = vehicleDamage(st.mobilityKilled[id] === 1, st.firepowerKilled[id] === 1, st.mobilityDamaged[id] === 1);
     const state = (cls: string, word: string, mark?: string, tip?: 'pinned'): string =>
