@@ -9,7 +9,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assembleKit, floorSurface, type BackdropPiece, type KitPieceSource, type KitSource } from './backdrop-kit';
@@ -50,7 +50,11 @@ async function withProps(props = RL_PROPS, names = ['bp_eucalyptus', 'bp_citrus'
   return s;
 }
 
+let withPropsSync: THREE.Group;
 describe('readBackdropKit reads a kit\'s props (GH-1402)', () => {
+  beforeAll(async () => {
+    withPropsSync = await withProps();
+  });
   it('reads each prop\'s mesh and every piece\'s rl_props, in tiles; the props ship no LOD1', async () => {
     const kit = readBackdropKit(await withProps(), 'wadi_halam_kit');
     // Falsify (props not read): the bp_* nodes throw as outside the closed list, or no props come back.
@@ -97,6 +101,24 @@ describe('readBackdropKit reads a kit\'s props (GH-1402)', () => {
     });
     // Falsify (rl_props read off an LOD1 too): the twin's citrus is planted as if the LOD0 node had listed it.
     expect(() => readBackdropKit(s, 'wadi_halam_kit')).toThrow(/LOD1.*rl_props/);
+  });
+
+  it('asserts each prop\'s base is at its origin once baked: a node moved off it, or a mesh lifted off its foot, throws', async () => {
+    // Instances are placed at each rl_props point, so the baked prop must stand on y = 0 with its origin under it; a node offset
+    // in the GLB would bake that offset in and plant every tree beside its spot.
+    const moved = await withProps();
+    moved.traverse((o) => {
+      if (o.userData.rl_piece === 'bp_citrus') o.position.set(6, 0, 0);
+    });
+    // Falsify (no assert): the citrus loads 2 tiles off every spot it is planted on.
+    expect(() => readBackdropKit(moved, 'wadi_halam_kit')).toThrow(/bp_citrus.*base.*origin/);
+    const lifted = await withProps();
+    lifted.traverse((o) => {
+      if (o.userData.rl_piece === 'bp_sabra') o.position.set(0, 1.5, 0);
+    });
+    expect(() => readBackdropKit(lifted, 'wadi_halam_kit')).toThrow(/bp_sabra.*base.*origin/);
+    // The fixture's own props (the olive's mesh, base at its origin) pass.
+    expect(() => readBackdropKit(withPropsSync, 'wadi_halam_kit')).not.toThrow();
   });
 
   it('a piece NO rl_props names is not a prop, whatever its name: K2\'s terrain pieces are bp_* too', async () => {
