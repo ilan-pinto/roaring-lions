@@ -54,7 +54,7 @@ describe('planFlip', () => {
       new Map([[1820, open(1820)]])
     );
     expect(plan).toEqual({
-      flip: [{ issue: 1820, prs: [1821], close: true, removeInProgress: true }],
+      flip: [{ issue: 1820, prs: [1821], close: true, removeInProgress: true, removeInDev: false }],
       unlinked: [
         { pr: 1854, titleRefs: [1819, 913] },
         { pr: 1855, titleRefs: [] },
@@ -70,12 +70,16 @@ describe('planFlip', () => {
         [2, open(2, ['factory:in-review'])],
       ])
     );
-    expect(plan.flip).toEqual([{ issue: 1, prs: [10], close: false, removeInProgress: true }]);
-    expect(plan.skipped).toEqual([{ issue: 2, why: 'not status:in-progress (flip by hand if it should be done)' }]);
+    expect(plan.flip).toEqual([{ issue: 1, prs: [10], close: false, removeInProgress: true, removeInDev: false }]);
+    expect(plan.skipped).toEqual([{ issue: 2, why: 'not status:in-progress or status:in-dev (flip by hand if it should be done)' }]);
+  });
+  it('flips an issue merged to dev (status:in-dev), removing that label', () => {
+    const plan = planFlip([{ number: 40, body: 'Closes GH-11' }], new Map<number, IssueNow>([[11, open(11, ['status:in-dev'])]]));
+    expect(plan.flip).toEqual([{ issue: 11, prs: [40], close: true, removeInProgress: false, removeInDev: true }]);
   });
   it('closes an issue labelled done but left open: "already done" means done AND closed', () => {
     const plan = planFlip([{ number: 30, body: 'Closes GH-9' }], new Map<number, IssueNow>([[9, { number: 9, state: 'open', labels: [DONE] }]]));
-    expect(plan.flip).toEqual([{ issue: 9, prs: [30], close: true, removeInProgress: false }]);
+    expect(plan.flip).toEqual([{ issue: 9, prs: [30], close: true, removeInProgress: false, removeInDev: false }]);
     expect(plan.skipped).toEqual([]);
   });
   it('gathers every PR that closes one issue, and skips done, missing, PR-numbered and self refs', () => {
@@ -90,7 +94,7 @@ describe('planFlip', () => {
         [8, { number: 8, state: 'open', labels: [], isPr: true }],
       ])
     );
-    expect(plan.flip).toEqual([{ issue: 5, prs: [20, 21], close: true, removeInProgress: true }]);
+    expect(plan.flip).toEqual([{ issue: 5, prs: [20, 21], close: true, removeInProgress: true, removeInDev: false }]);
     expect(plan.skipped).toEqual([
       { issue: 6, why: 'already done' },
       { issue: 7, why: 'not found' },
