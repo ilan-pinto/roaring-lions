@@ -15,6 +15,9 @@ const sha = (d: Uint8Array): string => createHash('sha256').update(d).digest('he
 const bake = (tones: BackdropFloorTones): Uint8Array => bakeFloor(tones, 7, -48, -48, 64 * T, 40 * T, T);
 
 describe('the backdrop floor bake', () => {
+  // Provenance of the hash: the floor loop of `buildBackdrop` as it stood at f6ea475ca (before this change), copied verbatim into a
+  // throwaway spec with these same inputs (seed 7, origin (-48, -48), 64 x 40 tiles at T = 4) and its Uint8Array hashed with sha256.
+  // The literal below is that output; nothing here recomputes it from the code under test.
   it("the pasture bakes the bytes it did before GH-1402 S1 (hash taken from the pre-change loop)", () => {
     expect(sha(bake(PASTURE_FLOOR))).toBe('c25147a444f0adb975554ee5fa621f6fc4cabf441eeaec4c917dfaab4c278090');
   });
