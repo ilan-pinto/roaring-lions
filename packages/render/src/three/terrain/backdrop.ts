@@ -172,6 +172,9 @@ export interface LoadedBackdropKit {
   readonly map: THREE.Texture;
   /** The olive piece's geometry, in tiles, base at the origin; null when the kit has none. */
   readonly olive: THREE.BufferGeometry | null;
+  /** GH-1402: each prop piece's geometry, in tiles, base at the origin (`backdrop-load.ts` asserts it); absent or empty for a kit
+   *  without props (K1). */
+  readonly props?: ReadonlyMap<string, THREE.BufferGeometry>;
 }
 
 export interface Backdrop {
@@ -186,6 +189,8 @@ export interface Backdrop {
     readonly trianglesLod1: number;
     readonly pieces: number;
     readonly olives: number;
+    /** GH-1402: prop instances, every type together. */
+    readonly props: number;
     readonly houses: number;
     readonly bakeMs: number;
     readonly assembleMs: number;
@@ -420,6 +425,39 @@ export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: R
     triangles += placed.olives.length * (kit.olive.index ? kit.olive.index.count / 3 : 0);
   }
 
+  // GH-1402: the props, ONE instanced draw per planted prop type, lit and faded like the olives (the one backdrop hook) and drawn
+  // at every zoom: a K2 eucalyptus is 18 m, not a three-pixel olive. Their geometry is the kit's, like the olive's.
+  let propCount = 0;
+  for (const [name, list] of placed.props) {
+    if (list.length === 0) continue;
+    const geo = kit.props?.get(name);
+    if (geo === undefined) throw new Error(`backdrop: the layout plants prop "${name}", which the loaded kit does not carry`);
+    const propMat = new THREE.MeshStandardMaterial({ map: kit.map, roughness: 1, metalness: 0, envMapIntensity: 0 });
+    fadeToBackground(propMat, w, h, M, background);
+    const inst = new THREE.InstancedMesh(geo, propMat, list.length);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const pos = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    for (let k = 0; k < list.length; k++) {
+      const o = list[k];
+      q.setFromAxisAngle(up, o.yaw);
+      m.compose(pos.set(o.x, o.y, o.z), q, sc.set(o.scale, o.scaleY, o.scale));
+      inst.setMatrixAt(k, m);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.name = `backdrop-prop-${name}`;
+    inst.renderOrder = WORLD_RENDER_ORDER;
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = false;
+    inst.userData.rlAoExempt = true;
+    group.add(inst);
+    propCount += list.length;
+    triangles += list.length * (geo.index ? geo.index.count / 3 : geo.getAttribute('position').count / 3);
+  }
+
   const extra = triangles - placed.triangles; // floor + olives
   const oliveTris = kit.olive?.index ? kit.olive.index.count / 3 : 0;
   return {
@@ -436,6 +474,7 @@ export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: R
       trianglesLod1: extra - (placed.olives.length - Math.ceil(placed.olives.length * OLIVE_SHARE_AT_MIN_ZOOM)) * oliveTris + placed.lod1.triangles,
       pieces: placed.pieces,
       olives: placed.olives.length,
+      props: propCount,
       houses: placed.houses.length,
       bakeMs,
       assembleMs,
@@ -544,4 +583,6 @@ export function disposeBackdrop(b: Backdrop): void {
 export function disposeBackdropKit(kit: LoadedBackdropKit): void {
   kit.map.dispose();
   kit.olive?.dispose();
+  // GH-1402: the props' geometry is the loader's too.
+  for (const g of kit.props?.values() ?? []) g.dispose();
 }

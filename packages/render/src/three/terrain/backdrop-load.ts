@@ -51,6 +51,9 @@ export interface LoadedBackdropKitWithProps extends LoadedBackdropKit {
 
 type Point = readonly [number, number, number];
 
+/** GH-1402: how far a baked prop's foot may sit off y = 0, and its footprint off the origin (tiles; 2 cm). */
+export const PROP_BASE_SLACK_TILES = 0.02 / 3;
+
 /** `extras.rl_props`, parsed and checked: an object of point lists. Positions still in metres. */
 function parseProps(kitId: string, piece: string, raw: string): Map<string, readonly number[][]> {
   const v = JSON.parse(raw) as unknown;
@@ -157,7 +160,18 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
       return;
     }
     if (isProp) {
-      // Instanced like the olive: its geometry is kept, in tiles; a prop is not a piece a map places.
+      // Instanced like the olive: its geometry is kept, in tiles; a prop is not a piece a map places. Each instance stands at an
+      // rl_props point, so the BAKED mesh must have its base at the origin: its foot on y = 0 and the origin inside its footprint.
+      // A node offset in the GLB, or a mesh lifted off its foot, would plant every one of them beside its spot.
+      g.computeBoundingBox();
+      const bb = g.boundingBox as THREE.Box3;
+      const slack = PROP_BASE_SLACK_TILES;
+      if (Math.abs(bb.min.y) > slack || bb.min.x > slack || bb.max.x < -slack || bb.min.z > slack || bb.max.z < -slack) {
+        throw new Error(
+          `backdrop kit "${kitId}": prop "${name}" does not have its base at its origin once baked (foot at y ${bb.min.y.toFixed(3)}, ` +
+            `x ${bb.min.x.toFixed(3)}..${bb.max.x.toFixed(3)}, z ${bb.min.z.toFixed(3)}..${bb.max.z.toFixed(3)} tiles)`
+        );
+      }
       propMeshes.set(name, g);
       return;
     }
