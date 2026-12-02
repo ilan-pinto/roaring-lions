@@ -471,11 +471,11 @@ describe('snapshot format pin', () => {
     // `civFireLive` scalar), encoded even when nothing is flagged. With those two rows cut from snapshot-schema.ts the
     // same run reads 2772551002 again (watched), so the move is exactly the new rows. 303144036 is read off a fresh run.
     // The golden hash did not move: nothing folds the column until a shooter is flagged.
-    // Was 303144036. GH-1896 (the aircraft-only end rule) appended one `config` row (airOnlyGrace, a scalar: never encoded, it moves only the schema digest) and one `state` row
+    // Was 3851689548 on dev (after GH-66 S1's two rows; 303144036 before them). GH-1896 (the aircraft-only end rule) then appended one `config` row (airOnlyGrace, a scalar: never encoded, it moves only the schema digest) and one `state` row
     // (airOnlySince, Int32Array x 2), encoded even when the rule is off. With those two rows cut from snapshot-schema.ts the same run
-    // reads 303144036 again (watched), so the move is exactly the new rows. 2996931131 is read off a fresh run. The golden hash did not
+    // reads 3851689548 again (watched), so the move is exactly the new rows. 636250187 is read off a fresh run. The golden hash did not
     // move: nothing folds the clocks until a room switches the rule on.
-    expect(h >>> 0).toBe(2996931131);
+    expect(h >>> 0).toBe(636250187);
   });
 });
 

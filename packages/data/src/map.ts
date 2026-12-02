@@ -359,9 +359,20 @@ export const THEME_SYMBOLS: Readonly<Record<string, TerrainTheme>> = { '~': 'wet
 const LEGEND: Record<string, TerrainCell> = {
   ...TERRAIN_LEGEND,
 };
-for (const sym of Object.keys(STRUCTURE_SYMBOLS)) {
-  LEGEND[sym] = { blocked: 1, boulder: 0, cover: 0, decor: DECOR.none };
+/**
+ * The legend cell of every structure symbol of `types` (the catalogue's `types`, or a test's own). A structure tile is blocked,
+ * except a wheeled barrier's (GH-66 S1, `barrier.blocks: "wheeled"`): that is a vehicle wall, not a foot wall. `applyTerrain` only
+ * ever sets `blocked` true and never takes it back, so a `blocked: 1` here would be a permanent foot wall under a Jersey barrier,
+ * one that outlived its collapse. The sim writes the vehicle-only `barrierWheel` column when the structure is raised.
+ */
+export function structureLegend(types: Readonly<Record<string, { symbol: string; barrier?: { blocks?: string } }>>): Record<string, TerrainCell> {
+  const out: Record<string, TerrainCell> = {};
+  for (const spec of Object.values(types)) {
+    out[spec.symbol] = { blocked: spec.barrier?.blocks === 'wheeled' ? 0 : 1, boulder: 0, cover: 0, decor: DECOR.none };
+  }
+  return out;
 }
+Object.assign(LEGEND, structureLegend(structureCatalogue.types as Record<string, { symbol: string; barrier?: { blocks?: string } }>));
 
 function parseBackdrop(json: MapJson): MapBackdrop | null {
   const b = json.backdrop;

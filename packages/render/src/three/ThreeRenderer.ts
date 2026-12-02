@@ -209,6 +209,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { captureComposerView } from './capture-view';
+import { readDustCoverage, DUST_ALPHA_THRESHOLD, DUST_PHOTO_LAYER, type DustCoverage } from './dust-alpha';
 import { AsyncPhotoMemo } from './readback';
 import { FlashLightManager } from './flash-light';
 import { SupportAircraftManager } from './units/support-aircraft';
@@ -217,11 +218,12 @@ import { DebrisPool } from './units/debris-pool';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
-import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, addHole, type Hole } from './units/building-holes';
+import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, HOLE_SNAP_HEAD_TILES, HOLE_SNAP_STEP_TILES, HOLE_SNAP_TRIES, addHole, holeExtent, holeSpecOf, type Hole, type HoleSpec } from './units/building-holes';
 import { BuildingHoleMaterials, type HoleColors } from './units/holed-material';
 import {
   BUILDING_HIT_DUST_EMITTER_ID,
   HIT_BURST_MIN_TICKS,
+  breachFarPoint,
   HIT_EJECTA_SPREAD_RAD,
   HIT_HEIGHT_FRACTION,
   HIT_STANDOFF_TILES,
@@ -315,6 +317,7 @@ import {
   SUPPORT_PROFILE,
   supportKindForProfile,
   ringSpecFor,
+  withClassColumn,
   type Munition,
   type MunitionClassId,
 } from './munitions';
@@ -507,6 +510,7 @@ import {
   WRECK_SMOULDER_INTERVAL_MS,
   WRECK_SMOULDER_SALT,
   WRECK_SMOULDER_SECONDS,
+  claimLandingBolt,
   claimStrikeBolt,
   demolitionResolveTick,
   findPendingCharge,
@@ -2300,6 +2304,8 @@ export class ThreeRenderer implements Renderer {
   private debris: DebrisPool | null = null;
   /** GH-1197: a class blast's flipbook recipe, built once per (class, splash). */
   private readonly classRecipes = new Map<string, FlipbookLayerSpec[]>();
+  /** GH-1962: an emitter's flipbook recipe with a class's own column rise (`withClassColumn`), keyed `emitter:class`. */
+  private readonly classColumnRecipes = new Map<string, readonly FlipbookLayerSpec[]>();
   /** GH-1197: the munition each `swarmBatchList` entry dives with (null: none), rebuilt beside it. */
   private swarmMunitions: (Munition | null)[] = [];
   /** The ground's world Y at (x, z) tiles, for the blast rings; one closure, not one a frame. */
@@ -5975,6 +5981,45 @@ export class ThreeRenderer implements Renderer {
    * owns the order and is tested with a fake composer. Nothing is hidden for
    * it: the picture is what the player is looking at, minus the DOM.
    */
+  photographDustCoverage(opts: { fire?: boolean; threshold?: number } = {}): DustCoverage | null {
+    if (this.disposed || this.glRenderer === null) return null;
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const w = Math.max(1, Math.round(size.x));
+    const h = Math.max(1, Math.round(size.y));
+    const meshes = opts.fire === true ? [this.flipbook.mesh, this.flipbook.fireMesh] : [this.flipbook.mesh];
+    const camera = this.threeCamera();
+    // An 8-bit target is enough: the line is alpha 0.3, and the byte's step is 0.004.
+    const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType });
+    const wasTarget = this.renderer.getRenderTarget();
+    const wasClear = this.renderer.getClearColor(new THREE.Color());
+    const wasClearAlpha = this.renderer.getClearAlpha();
+    const cameraMask = camera.layers.mask;
+    const meshMasks = meshes.map((m) => m.layers.mask);
+    try {
+      // ONLY these meshes draw: they move to a layer the camera is switched to, and everything else stays on layer 0. Nothing is
+      // reparented, hidden or re-ordered, so the flipbook draws exactly as in the frame (its own soft-depth fade included).
+      camera.layers.set(DUST_PHOTO_LAYER);
+      for (const m of meshes) m.layers.set(DUST_PHOTO_LAYER);
+      this.renderer.setRenderTarget(target);
+      // Alpha 1: the FX materials write transmittance (dstA x (1 - srcA)) over a cleared target, so what remains is the share still visible.
+      this.renderer.setClearColor(0x000000, 1);
+      this.renderer.clear();
+      this.renderer.render(this.scene, camera);
+      const pixels = new Uint8Array(w * h * 4);
+      this.renderer.readRenderTargetPixels(target, 0, 0, w, h, pixels);
+      return readDustCoverage(pixels, w, h, opts.threshold ?? DUST_ALPHA_THRESHOLD);
+    } catch (err) {
+      console.warn('[lions] dust coverage photograph failed:', err);
+      return null;
+    } finally {
+      camera.layers.mask = cameraMask;
+      meshes.forEach((m, i) => (m.layers.mask = meshMasks[i] ?? 1));
+      this.renderer.setRenderTarget(wasTarget);
+      this.renderer.setClearColor(wasClear, wasClearAlpha);
+      target.dispose();
+    }
+  }
+
   captureView(maxWidth: number): ImageData | null {
     if (this.disposed || this.post === null || this.glRenderer === null) return null;
     const copy = new ShaderPass(CopyShader);
@@ -6884,7 +6929,7 @@ export class ThreeRenderer implements Renderer {
         const ny = fx.toNumber(e.y);
         // GH-85: a demolition charge that missed its mark still goes off where
         // it landed -- the sim says exactly where, and that is this event.
-        if (!this.detonateChargeAt(e.shooter, e.weaponId, nx, ny)) {
+        if (!this.detonateChargeAt(e.shooter, e.weaponId, nx, ny) && !this.directRoundLands(e, nx, ny)) {
           this.spawnFlatFx(nx, ny, this.opts.nearMissColor, 7, 14);
         }
         this.flinchNear(nx, ny);
@@ -7663,6 +7708,12 @@ export class ThreeRenderer implements Renderer {
           shell.shooter = e.shooter;
           shell.target = e.target;
         }
+        // GH-1930: a single direct round, hit or miss, remembers who fired it (and at which building), so a structure hit
+        // or a ground miss can ride it to its landing (`claimLandingBolt`).
+        if (isDirectFireShell(shellKind)) {
+          shell.latchShooter = e.shooter;
+          if (atStruct) shell.structure = e.structure as number;
+        }
         flightS = shell.duration;
         // GH-709 (E3): a cluster carrier opens in the air, it does not land.
         if (wp?.submunitions != null) {
@@ -7951,7 +8002,7 @@ export class ThreeRenderer implements Renderer {
     // GH-1197: the call's two-part ring and its debris.
     this.spawnReachFx(ring, tx, ty);
     const yawTurns = tileHash(Math.floor(tx), Math.floor(ty));
-    this.spawnCollapseFx(emitterId, tx, ty, power, yawTurns, 0, ring !== null && munitionRow(ring.cls).jets !== undefined);
+    this.spawnCollapseFx(emitterId, tx, ty, power, yawTurns, 0, ring !== null && munitionRow(ring.cls).jets !== undefined, ring?.cls ?? null);
     const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, tx, ty);
     const light = blastLightSpec(em, power);
     if (light) {
@@ -8071,7 +8122,7 @@ export class ThreeRenderer implements Renderer {
    * climbing past it as the fireball fades -- an emergent sequencing from
    * each effect's own envelope shape, not an explicit spawn-time delay.
    */
-  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false): boolean {
+  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false, munitionCls: MunitionClassId | null = null): boolean {
     if (!this.particleSystem) return false;
     const em = this.emitterLibrary.byName(id);
     if (!em) return false;
@@ -8081,9 +8132,9 @@ export class ThreeRenderer implements Renderer {
     // flipbook once the atlases are in; the shards stay. One with none --
     // `structure_collapse`, `tunnel_collapse`, `demolition_blast` -- runs the
     // loop below exactly as before.
-    const full = this.flipbookRecipeOf(em);
+    const full = this.classColumnRecipe(id, this.flipbookRecipeOf(em), munitionCls);
     // GH-1918: a landing that throws ejecta jets reshapes the recipe's body around them (`jetsBody`).
-    const recipe = full && jetsShape ? jetsBody(full) : full;
+    const recipe = full && jetsShape ? jetsBody(full, undefined, munitionCls !== null ? munitionRow(munitionCls).jets?.body : undefined) : full;
     if (recipe && !this.quiet) {
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, bx, by);
       // `liftWu` (GH-709, an airburst) raises the whole recipe; 0 for every
@@ -8117,6 +8168,18 @@ export class ThreeRenderer implements Renderer {
       this.particleSystem.spawn(layer, bx, by, 0.25, 1, prio, fxLayer);
     }
     return true;
+  }
+
+  /** GH-1962: `recipe` with the class's own column rise (`withClassColumn`), cached per `emitter:class`; the recipe itself when either is null. */
+  private classColumnRecipe(emitterId: string, recipe: readonly FlipbookLayerSpec[] | null, cls: MunitionClassId | null): readonly FlipbookLayerSpec[] | null {
+    if (recipe === null || cls === null) return recipe;
+    const key = `${emitterId}:${cls}`;
+    let out = this.classColumnRecipes.get(key);
+    if (out === undefined) {
+      out = withClassColumn(recipe, munitionRow(cls));
+      this.classColumnRecipes.set(key, out);
+    }
+    return out;
   }
 
   /**
@@ -13643,9 +13706,10 @@ export class ThreeRenderer implements Renderer {
     // GH-85: a round carrying an `impact` outcome throws it on the frame it
     // lands, the same read-before-step rule as the arcing rounds above.
     for (const s of this.bolts) {
-      if (s.strike !== undefined && shellHasLanded(s, dtSeconds)) {
-        this.spawnArmourStrikeFx(s.tx, s.ty, strikeHeadingTurns(s), s.strike.penetrated, s.strike.magnitude);
-      }
+      if (!shellHasLanded(s, dtSeconds)) continue;
+      if (s.strike !== undefined) this.spawnArmourStrikeFx(s.tx, s.ty, strikeHeadingTurns(s), s.strike.penetrated, s.strike.magnitude);
+      // GH-1930: a tank round's breach or ground blast, waiting for the round (the lead, 1 Dec: "tie to arrival").
+      s.onLand?.();
     }
     this.bolts = stepShells(this.bolts, dtSeconds);
     // GH-941: a hostile direct round (bolt, rifle, mg) is the hostile TEAM colour (red, and the player's
@@ -13784,7 +13848,7 @@ export class ThreeRenderer implements Renderer {
     if (power <= 0) return;
     const yawTurns = tileHash(Math.floor(tx), Math.floor(ty));
     const jetsCls = munition?.cls ?? SHELL_KIND_CRATER_CLASS[kind];
-    this.spawnCollapseFx(SHELL_IMPACT_EMITTER_ID, tx, ty, power, yawTurns, 0, munitionRow(jetsCls).jets !== undefined);
+    this.spawnCollapseFx(SHELL_IMPACT_EMITTER_ID, tx, ty, power, yawTurns, 0, munitionRow(jetsCls).jets !== undefined, jetsCls);
     // R-Q/G0 #14: the mortar/Grad half of the blast, at the ROUND's own
     // power (0.3 mortar, 0.45 rocket) rather than a kill's. Same four calls
     // as the vehicle-kill branch and the same silent no-ops when the emitter
@@ -13859,17 +13923,30 @@ export class ThreeRenderer implements Renderer {
     // GH-1197 P4: the hole is world state, like the scars: cut whatever the fog, the catch-up or the burst limit. Wall
     // or roof is the class row's `hole.axis` (munitions.json): a direct round's classes punch walls, an indirect one's
     // roofs, as data.
-    {
+    const cut = (): void => {
       const at = this.structHitPoint(structure, by, tick);
       this.cutClassHole(structure, shot.munition, tick, { x: at.face.x, y: at.hitY, z: at.face.y, nx: at.face.nx, nz: at.face.ny });
-    }
+    };
     // An indirect hit adds nothing else at the building (P3 ruling Q2): the caller draws today's puff.
-    if (shot.indirect === true) return false;
-    if (this.quiet) return true;
-    if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return true;
-    if (tick - (this.structHitBurstTick.get(structure) ?? -1e9) < HIT_BURST_MIN_TICKS) return true;
-    this.structHitBurstTick.set(structure, tick);
-    this.spawnBuildingHitFx(structure, by, shot.munition, tick);
+    if (shot.indirect === true) {
+      cut();
+      return false;
+    }
+    const land = (): void => {
+      cut();
+      if (this.quiet) return;
+      if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return;
+      if (tick - (this.structHitBurstTick.get(structure) ?? -1e9) < HIT_BURST_MIN_TICKS) return;
+      this.structHitBurstTick.set(structure, tick);
+      this.spawnBuildingHitFx(structure, by, shot.munition, tick);
+    };
+    // GH-1930 (the lead, 1 Dec: "tie to arrival"): a direct round's hole, dust and bricks wait for the bolt to reach the
+    // wall, on the frame clock (`shellHasLanded`). With no bolt in flight (a catch-up, a round never drawn) they come now,
+    // as before: the hole is world state and is always cut.
+    // A catch-up (`quiet`) draws no burst and steps no flight it can wait on: the hole is cut now, as before.
+    const bolt = this.quiet ? -1 : claimLandingBolt(this.bolts, by, structure);
+    if (bolt >= 0) this.bolts[bolt].onLand = land;
+    else land();
     return true;
   }
 
@@ -13889,7 +13966,9 @@ export class ThreeRenderer implements Renderer {
     const px = face.x + face.nx * HIT_STANDOFF_TILES;
     const py = face.y + face.ny * HIT_STANDOFF_TILES;
     const type = this.sim.structureTypes[st.typeIdx[structure]];
-    const height = this.buildingMeshBounds.get(type.id)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL;
+    // GH-1947: the DRAWN height (the template's bounds times its fit). The template's own bounds put a fitted house's hits
+    // over its roof, where the wall raycast found nothing and the breach was cut in the air.
+    const height = this.drawnBuildingSize(structure)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL;
     const frac = HIT_HEIGHT_FRACTION[0] + (HIT_HEIGHT_FRACTION[1] - HIT_HEIGHT_FRACTION[0]) * tileHash(tick, structure);
     const groundY = this.ringHeightAt(px, py);
     return { face, px, py, groundY, hitY: groundY + height * frac, type };
@@ -13929,27 +14008,48 @@ export class ThreeRenderer implements Renderer {
     else this.cutWallHole(s, m, wall.x, wall.y, wall.z, wall.nx, wall.nz, tick);
   }
 
-  /** GH-1197 P4: a WALL hole of the munition's class radius at (x, y, z) on the face whose outward normal is (nx, nz),
-   *  moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
+  /** GH-1197 P4, GH-1947: a WALL breach of the munition's class (its row's shape and half-extents) at (x, y, z) on the face whose
+   *  outward normal is (nx, nz), moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
   private cutWallHole(s: number, m: Munition, x: number, y: number, z: number, nx: number, nz: number, tick: number): void {
     const root = this.holeRoot(s);
-    const radius = munitionRow(m.cls).hole?.radius_tiles;
-    if (root === null || radius === undefined) return;
+    const row = munitionRow(m.cls).hole;
+    if (root === null || row === undefined) return;
     const origin = new THREE.Vector3(x + nx * 2, y, z + nz * 2);
     const hit = this.surfaceAlong(root, origin, new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
-    const c: [number, number, number] = hit ? [hit.x, hit.y, hit.z] : [x, y, z];
+    // GH-1947 (RL Old Mac's tank crop, c ON the footprint face): a ray that misses the wall (through a window or a door, or past
+    // a set-back storey) puts the hole on the DRAWN mesh's face on that side, and under its top, never on the footprint edge.
+    let c: [number, number, number];
+    if (hit) c = [hit.x, hit.y, hit.z];
+    else {
+      // The height under the drawn top, then the wall found there or a little lower (past a window or a door); the box face
+      // on that side only when no ray finds it (the box can be an eave's, not the wall's).
+      const box = new THREE.Box3().setFromObject(root);
+      const yMax = Math.max(box.min.y, box.max.y - row.half_height_tiles - HOLE_SNAP_HEAD_TILES);
+      const yc = Math.min(Math.max(y, box.min.y + row.half_height_tiles), yMax);
+      c = [nx > 0 ? box.max.x : nx < 0 ? box.min.x : x, yc, nz > 0 ? box.max.z : nz < 0 ? box.min.z : z];
+      for (let k = 0; k < HOLE_SNAP_TRIES; k++) {
+        const yy = yc - k * HOLE_SNAP_STEP_TILES;
+        if (yy < box.min.y) break;
+        const found = this.surfaceAlong(root, new THREE.Vector3(x + nx * 2, yy, z + nz * 2), new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
+        if (found) {
+          c = [nx !== 0 ? found.x : x, yc, nz !== 0 ? found.z : z];
+          break;
+        }
+      }
+    }
     const len = Math.hypot(nx, nz) || 1;
-    this.cutBuildingHole(s, root, c, [nx / len, 0, nz / len], radius, tick);
+    this.cutBuildingHole(s, root, c, [nx / len, 0, nz / len], holeSpecOf(row), tick);
   }
 
-  /** GH-1197 P4: a ROOF hole of the munition's class radius at a hashed point of the roof, inset so the cut stays off
+  /** GH-1197 P4, GH-1947: a ROOF breach of the munition's class at a hashed point of the roof, inset so the opening stays off
    *  the walls (or, with `at`, the roof point nearest it), on the roof surface the mesh draws there. */
   private cutRoofHole(s: number, m: Munition, tick: number, at?: { x: number; y: number }): void {
     const root = this.holeRoot(s);
-    const radius = munitionRow(m.cls).hole?.radius_tiles;
-    if (root === null || radius === undefined) return;
+    const row = munitionRow(m.cls).hole;
+    if (root === null || row === undefined) return;
+    const spec = holeSpecOf(row);
     const st = this.sim.structures;
-    const inset = radius + 0.15;
+    const inset = holeExtent(spec) + 0.15;
     const lane = (lo: number, hi: number, u: number): number => (hi - lo > 2 * inset ? lo + inset + (hi - lo - 2 * inset) * u : (lo + hi) / 2);
     const clampIn = (lo: number, hi: number, v: number): number => (hi - lo > 2 * inset ? Math.min(Math.max(v, lo + inset), hi - inset) : (lo + hi) / 2);
     const x0 = st.minX[s];
@@ -13960,7 +14060,7 @@ export class ThreeRenderer implements Renderer {
     const z = at ? clampIn(z0, z1, at.y) : lane(z0, z1, tileHash(s * 2 + 1, tick));
     const top = new THREE.Box3().setFromObject(root).max.y;
     const hit = this.surfaceAlong(root, new THREE.Vector3(x, top + 2, z), new THREE.Vector3(0, -1, 0), top + 4);
-    this.cutBuildingHole(s, root, [x, hit ? hit.y : top, z], [0, 1, 0], radius, tick);
+    this.cutBuildingHole(s, root, [x, hit ? hit.y : top, z], [0, 1, 0], spec, tick);
   }
 
   /** GH-1197 P4 (ruling Q1 d): a strike or a barrage round holes every building inside its splash -- its class is a roof
@@ -13978,21 +14078,21 @@ export class ThreeRenderer implements Renderer {
     }
   }
 
-  /** GH-1197 P4 (ruling Q1 c): a demolition charge against a wall cuts a door-height hole of its class radius there. */
+  /** GH-1197 P4 (ruling Q1 c), GH-1947: a demolition charge against a wall cuts a door-height cut of its class's half-height there. */
   private cutChargeHole(structure: number, thrower: number, px: number, py: number, tick: number): void {
     if (thrower < 0 || thrower >= this.sim.state.typeIdx.length) return;
     const m = typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition);
-    const radius = m === null ? undefined : munitionRow(m.cls).hole?.radius_tiles;
-    if (m === null || radius === undefined) return;
+    const row = m === null ? undefined : munitionRow(m.cls).hole;
+    if (m === null || row === undefined) return;
     const st = this.sim.structures;
     const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[thrower], this.curY[thrower]);
-    // Door height: the hole's foot on the ground.
-    this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + radius, z: py, nx: face.nx, nz: face.ny });
+    // Door height: the opening's foot on the ground.
+    this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + row.half_height_tiles, z: py, nx: face.nx, nz: face.ny });
   }
 
   /** GH-1197 P4: adds a hole to building `s` (minting its holed materials on the first) and puts them on its meshes. */
   private cutBuildingHole(
-    s: number, root: THREE.Object3D, c: [number, number, number], axis: [number, number, number], radius: number, tick: number
+    s: number, root: THREE.Object3D, c: [number, number, number], axis: [number, number, number], spec: HoleSpec, tick: number
   ): void {
     let entry = this.buildingHoles.get(s);
     if (entry === undefined) {
@@ -14000,8 +14100,10 @@ export class ThreeRenderer implements Renderer {
       entry = { holes: [], mats: new BuildingHoleMaterials(this.holeColorsFor(type.color)) };
       this.buildingHoles.set(s, entry);
     }
-    const seed = Math.floor(tileHash(s, tick + entry.holes.length * 7919) * HOLE_SEED_LIMIT);
-    entry.holes = addHole(entry.holes, { c, axis, radius, seed });
+    // Seeded from the hit's own data (the building, the tick, the count so far and where it landed), so no two breaches match.
+    const at = Math.round(c[0] * 37 + c[1] * 101 + c[2] * 53);
+    const seed = Math.floor(tileHash(s, tick + entry.holes.length * 7919 + at) * HOLE_SEED_LIMIT);
+    entry.holes = addHole(entry.holes, { c, axis, seed, spec });
     entry.mats.setHoles(entry.holes);
     this.applyBuildingHoles(s, root);
   }
@@ -14015,9 +14117,13 @@ export class ThreeRenderer implements Renderer {
   /** A holed building's edge and interior colours, from its type's palette key: the lip one ramp key darker, the
    *  halo `gunmetal.3`, the cracks `shadow.1`, the interior the ramp's darkest key 0.6 toward `gunmetal.2`. */
   private holeColorsFor(colorKey: string): HoleColors {
-    const interior = ringColorLinear(paletteHex(rampStep(colorKey, 99))).lerp(ringColorLinear(paletteHex('gunmetal.2')), HOLE_INTERIOR_TOWARD_CHAR);
+    // GH-1947 (RL Old Mac's final crop, S76): the room seen through a hole is DARK: shadow.1 (the house's floors seen through a
+    // roof hole are back faces, drawn in this colour, and lit by the sun the hole lets in).
+    const interior = ringColorLinear(paletteHex(rampStep(colorKey, 99))).lerp(ringColorLinear(paletteHex('shadow.1')), HOLE_INTERIOR_TOWARD_CHAR);
     return {
       lip: ringColorLinear(paletteHex(rampStep(colorKey, 1))),
+      // GH-1947 (RL Old Mac's review against S74): the spall crater and the rubble are fresh stone, one step LIGHTER.
+      scar: ringColorLinear(paletteHex(rampStep(colorKey, -1))),
       halo: ringColorLinear(paletteHex('gunmetal.3')),
       crack: ringColorLinear(paletteHex('shadow.1')),
       interior,
@@ -14061,11 +14167,61 @@ export class ThreeRenderer implements Renderer {
     const colors: THREE.Color[] = [];
     // A per-hit salt, so two hits on one face do not throw the identical spray; still a function of sim data.
     const salt = (tick % 4096) * 64;
-    for (let k = 0; k < n; k++) {
+    // GH-1930: a class with a `breach` row (the tank gun) throws `back` pieces off the hit face and `away` pieces out
+    // through the far face, the hit point mirrored through the centroid, along the inward normal (explosion-physics
+    // section 7.3: a front face spalls back, a breach drives bricks through). Every other class: all `n` back (ruling Q3).
+    const breach = row.breach;
+    const back = breach ? breach.back : n;
+    const away = breach ? breach.away : 0;
+    for (let k = 0; k < back; k++) {
       plans.push(planDebris(px, hitY, py, salt + k, k < t.clods, t, this.ringHeightAt, { dirRad, spreadRad: HIT_EJECTA_SPREAD_RAD }));
       colors.push(ringColorLinear(paletteHex(masonryKeyFor(keys, k))));
     }
+    if (away > 0) {
+      const st = this.sim.structures;
+      const cx = fx.toNumber(st.cx[structure]);
+      const cz = fx.toNumber(st.cy[structure]);
+      const far = breachFarPoint(px, py, cx, cz);
+      for (let k = 0; k < away; k++) {
+        plans.push(planDebris(far.x, hitY, far.z, salt + back + k, false, t, this.ringHeightAt, { dirRad: dirRad + Math.PI, spreadRad: HIT_EJECTA_SPREAD_RAD }));
+        colors.push(ringColorLinear(paletteHex(masonryKeyFor(keys, back + k))));
+      }
+    }
     return pool.spawn(plans, colors);
+  }
+
+  /**
+   * GH-1930: a direct-fire round with no splash of its own whose class is sized by a nominal S (the tank gun's
+   * `tank_gun`), landing on the ground where the sim's `nearMiss` puts it: its class blast (fireball, dust, the GH-1918
+   * ejecta star), its crater and scorch (GH-1892), its clods, its light and shake. No ring: the class has none, so
+   * nothing looks like a danger reach. True when it drew; false leaves the caller's flat flash. An armour hit never
+   * comes here (`routeArmourStrike` keeps it), and a building hit goes through `takeStructShot`.
+   */
+  private directRoundLands(e: Extract<SimEvent, { kind: 'nearMiss' }>, x: number, y: number): boolean {
+    if (e.shooter < 0 || e.shooter >= this.sim.state.typeIdx.length) return false;
+    const wp = this.sim.unitTypes[this.sim.state.typeIdx[e.shooter]].weapons.find((w) => w.id === e.weaponId);
+    if (wp === undefined || !isDirectFireShell(shellKindFor(wp.cls))) return false;
+    const m = weaponMunition(wp);
+    if (m === null || !drawsClassBlast(m) || munitionRow(m.cls).nominal_splash_tiles === undefined) return false;
+    const sx = this.curX[e.shooter] ?? x;
+    const sy = this.curY[e.shooter] ?? y;
+    const bearing = travelBearing(sx, sy, x, y);
+    // A salt from the event itself (its tick and shooter), so a replay throws the same crater and star.
+    const salt = ((e.tick % 4096) * 64 + (e.shooter % 64)) | 0;
+    const land = (): void => {
+      this.spawnReachFx(m, x, y);
+      this.spawnClassBlast(m, 'bolt', x, y, bearing, salt);
+    };
+    // GH-1930 (the lead, 1 Dec: "tie to arrival"): the blast waits for the bolt, which is turned to land where the sim says
+    // the round came down, so the tracer ends in the crater. With no bolt in flight it comes now.
+    const k = claimLandingBolt(this.bolts, e.shooter, null);
+    if (k >= 0) {
+      const b = this.bolts[k];
+      b.tx = x;
+      b.ty = y;
+      b.onLand = land;
+    } else land();
+    return true;
   }
 
   /** GH-1197 P2: the debris of one landing into the pool. Returns how many pieces were placed. */
@@ -14159,7 +14315,7 @@ export class ThreeRenderer implements Renderer {
     const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, l.x, l.y);
     // Defilade T4 (D6): `missile_impact`'s flipbook recipe replaces its
     // fireball and smoke once the atlases are in; the spall shards stay.
-    const recipe = this.flipbookRecipeOf(em);
+    const recipe = this.classColumnRecipe(MISSILE_IMPACT_EMITTER_ID, this.flipbookRecipeOf(em), l.munition?.cls ?? null);
     if (recipe && !this.quiet) {
       this.flipbook.spawnRecipe(recipe, l.x, worldY, l.y, l.power, l.headingTurns * Math.PI * 2);
     }

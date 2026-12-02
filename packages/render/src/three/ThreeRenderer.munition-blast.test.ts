@@ -276,11 +276,11 @@ describe('a cluster round rings every bomblet, inner only', () => {
 });
 
 describe('a missile with a reach carries it to its landing', () => {
-  it('hellfire: the launched missile holds direct_he at 0.8', () => {
+  it('hellfire: the launched missile holds missile_he (GH-1947: direct_he\'s blast, its own breach) at 0.8', () => {
     const { r, p, shooter, target } = world('kdf/heli_peten.json', 't_heli');
     r.onEvents([fireEvent(shooter, target, 'hellfire')]);
     const m = p.missileFx.missiles[0];
-    expect(m?.munition).toEqual({ cls: 'direct_he', splash: expect.closeTo(0.8, 4) as unknown as number });
+    expect(m?.munition).toEqual({ cls: 'missile_he', splash: expect.closeTo(0.8, 4) as unknown as number });
     r.dispose();
   });
 });

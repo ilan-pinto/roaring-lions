@@ -418,6 +418,10 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // hash(): both state, read by selectTarget's second scan on every tick after.
   { name: 'civFire', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'civFireLive', cls: 'state', kind: SCALAR },
+  // GH-66 (S1, barriers), APPENDED. The vehicle-only barrier column (set while a live wheeled barrier stands, cleared on its
+  // collapse) and the flag that folds it into hash(): both state. `blockedVehicleMask` is derived from it and already a row.
+  { name: 'barrierWheel', cls: 'state', kind: typed('Uint8Array', 'cells') },
+  { name: 'barrierLive', cls: 'state', kind: SCALAR },
   // GH-1896 (the aircraft-only end rule), APPENDED. The grace is a room's config (set before the first tick, rebuilt by
   // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
   { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },

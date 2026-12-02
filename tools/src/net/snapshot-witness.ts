@@ -57,7 +57,7 @@
 import { fileURLToPath } from 'node:url';
 import { fx, Sim, type MissionRuntime } from '@lions/sim';
 import { WOUND_ADMITTED } from '../../../packages/sim/src/tuning';
-import { doctrines, type MapId } from '@lions/data';
+import type { MapId } from '@lions/data';
 import { VERSUS_FAIR_MAPS, matchDigest, validateConfig, type Faction } from '@lions/net';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { runtimeRowsOf } from '../../../packages/sim/src/runtime-snapshot-schema';
@@ -204,7 +204,7 @@ export function economyWorld(map: MapId, arr: Arrangement, seed: number, tunnels
     if (!rt.setRally(0, fx.from(ax), fx.from(ay), side)) throw new Error(`snapshot witness: ${map} side ${side} refused a rally on its own anchor`);
   }
   const { sideOfEnd } = layoutOf(arr);
-  const menus = [doctrines[m.factions[0]].menu, doctrines[m.factions[1]].menu] as const;
+  const menus = [m.doctrineBySide[0].menu, m.doctrineBySide[1].menu] as const;
   const mixes = [forceMixOf(m.factions[0]), forceMixOf(m.factions[1])] as const;
   const plan = tunnels === undefined ? null : new TunnelPlan(m, tunnels);
   // The squad that lost a man stays home (out of the attack-move): it must be alive to take him back.
@@ -1012,6 +1012,13 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
     'the compound gate (GH-1438 E1): set once, by addStructure, when a structure of a gate type is raised, so it holds its build value at every cut ' +
       '(the gate world raises its gate before tick 0; stGateState, stGateTimer and stGateHold DO move there). Its RESTORE is proved by the poisoned fork like ' +
       'every state row. Covered by a world that raises its first gate mid-match'
+  ),
+  ...rows(
+    'barrierWheel barrierLive',
+    'wheeled barriers (GH-66 S1): the column is set, and the gate with it, by addStructure when a structure of a wheeled barrier type is raised, and no type is shipped that is wheeled ' +
+      '(the Jersey barrier is staged until its art lands), so both hold their build values (0, false) at every cut of every witness world. Their RESTORE is proved by the poisoned fork like ' +
+      'every state row, and by the sim package\'s `barrier.test.ts` (a collapsed wheeled barrier restores to the same hash and the same column, and a column the fold would hide is refused). ' +
+      'Covered by a world that raises a wheeled barrier, which waits on the first shipped wheeled type (S5)'
   ),
   ...rows(
     'apsStockLive',
