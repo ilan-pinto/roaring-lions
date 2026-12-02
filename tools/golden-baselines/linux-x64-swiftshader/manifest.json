@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "0f9059bee6e4f884e5c57341dc39e6fbebffc231",
-  "blessedAt": "2026-12-02T16:11:19.758Z",
-  "reason": "GH-1963: tracked vehicles pivot at 38 to 40 deg/s and the Tel Marum rocket-forward spawn table, so hulls in the rubble and soft-smoke frames stand at new headings at the capture tick. Deterministic across two heads (0f9059bee, 2107421d3), CI run 46886473234.",
+  "commit": "9b327f9f2bd7c5ddd49d711bacaa9c6fe83956e7",
+  "blessedAt": "2026-12-02T23:03:37.074Z",
+  "reason": "GH-1907 merged with GH-1963 on dev: in qarn_hadid's KDF sandbox the idle atgm_cell no longer fires at wall (32,10) (its impact flash no longer evicts an on-screen muzzle light), and hulls stand at the slower pivot's headings. CI run 46981276881 at 9b327f9f2.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "852a25ee153c106281dae5e85261f4f1284826684c2266dad8b48f48a850b6ea"
+      "sha256": "ecffc5021063e2440c7df817c9d33301b0e01f66a4fb566ba26b8bb04c9df264"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "5a1758fb52466842969328622a27c9b34ef88cee54483c8051251f941729f474"
+      "sha256": "290e2141793cc96fe79901c04c92a2f2f2068e72692688824e2e8463f58f7a23"
     },
     "ragdoll": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "0f9011e58c5f3da8b9531458fc9adef2a2fe73efc181c836493ce07c8436abd5"
+      "sha256": "d2d37fbb2323bb01490cca5fa9bd68dbd70daa4cdd681c1a3769999aa5cb4ec7"
     }
   }
 }
