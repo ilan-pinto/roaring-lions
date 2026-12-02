@@ -8,7 +8,7 @@
  * copy anywhere, and must not grow one before its registry row says `built: true`.
  *
  * Falsification, run and watched (the commit message lists each): the wadi_halam_kit row removed from kits.json; a
- * cap changed in the registry; `built: false` on K1; `plain_kit` added to BACKDROP_MESHES; an atlas edge changed.
+ * cap changed in the registry; `built: false` on K1; `coastal_plain_kit` added to BACKDROP_MESHES; an atlas edge changed.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -153,7 +153,7 @@ describe('the shipped registry', () => {
     expect(kitProblems(kits, realCopies())).toEqual([]);
   });
   it('holds the three ruled kits, K1 built (D2)', () => {
-    expect(Object.keys(kits).sort()).toEqual(['escarpment_kit', 'plain_kit', 'wadi_halam_kit']);
+    expect(Object.keys(kits).sort()).toEqual(['coastal_plain_kit', 'escarpment_kit', 'wadi_halam_kit']);
     expect(Object.keys(kits).filter((k) => kits[k].built)).toEqual(['wadi_halam_kit']);
   });
 });
