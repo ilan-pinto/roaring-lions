@@ -333,10 +333,46 @@ describe('check_backdrop_meshes, rl_props (GH-1402 K2)', () => {
     expect(withProps('props-short', JSON.stringify({ bd_olive: [[1, 2]] }))).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
     expect(withProps('props-list', '[[1, 2, 3]]')).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
   });
+  it('fails an empty rl_props, an empty point list and a non-finite coordinate', () => {
+    // mutation: drop the non-empty and finite tests -> {} and NaN pass
+    expect(withProps('props-empty', '{}')).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+    expect(withProps('props-emptylist', JSON.stringify({ bd_olive: [] }))).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+    expect(withProps('props-nan', '{"bd_olive": [[NaN, 0, 0]]}')).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+    expect(withProps('props-inf', '{"bd_olive": [[Infinity, 0, 0]]}')).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+  });
   it("fails a prop key the kit does not carry (the loader would throw on it)", () => {
     // mutation: the key-membership loop dropped -> passes
     expect(withProps('props-key', JSON.stringify({ bp_eucalyptus: [[0, 0, 0]] }))).toEqual([
       "wadi_halam_kit.glb: piece 'bd_terrace_a' has rl_props 'bp_eucalyptus', which is not a piece of 'wadi_halam_kit'",
+    ]);
+  });
+});
+
+describe('check_backdrop_meshes refuses what the registry does not know (PR 1983 review)', () => {
+  /** An empty GLB: no materials, no meshes, no nodes. */
+  const emptyGlb = (): Buffer => pack({ json: { asset: { version: '2.0' }, scenes: [{ nodes: [] }], nodes: [] }, bin: Buffer.alloc(0) });
+  const runDir = (name: string, files: Record<string, Buffer>, kits?: KitTable): string[] => {
+    const dir = path.join(scratch, name);
+    mkdirSync(dir, { recursive: true });
+    for (const [f, b] of Object.entries(files)) writeFileSync(path.join(dir, `${f}.glb`), b);
+    const code = kits === undefined
+      ? 'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; print(json.dumps(v.check_backdrop_meshes(sys.argv[2])[0]))'
+      : 'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; k = {i: dict(r, no_lod1=set(r["no_lod1"])) for i, r in json.loads(sys.argv[3]).items()}; print(json.dumps(v.check_backdrop_meshes(sys.argv[2], kits=k)[0]))';
+    const out = execFileSync('python3', ['-c', code, path.join(REPO, 'tools'), dir, ...(kits === undefined ? [] : [JSON.stringify(kits)])], { encoding: 'utf8' });
+    return JSON.parse(out) as string[];
+  };
+  it('fails a stray GLB whose id is no built registry row, even one with no material and no mesh', () => {
+    // mutation: an unregistered id falls back to an empty piece list -> the empty stray GLB passes
+    const f = runDir('stray', { wadi_halam_kit: shipped, stray_scratch: emptyGlb() });
+    expect(f).toEqual([
+      "stray_scratch.glb: 'stray_scratch' is not a built kit in tools/backdrop/kits.json -- a backdrop GLB ships only under a built registry row",
+    ]);
+  });
+  it('fails a built untextured kit whose file is missing (not only a textured one)', () => {
+    // mutation: the missing-file check reads only the textured kits -> the untextured row with no file passes
+    const kits: KitTable = { wadi_halam_kit: K1_ROW, plain_untextured: { pieces: { bp_a: 10 }, no_lod1: [], atlas_px: 1024, textured: false } };
+    expect(runDir('untextured-missing', { wadi_halam_kit: shipped }, kits)).toEqual([
+      "plain_untextured.glb: 'plain_untextured' is a built kit in tools/backdrop/kits.json but art/meshes/backdrop/ has no such file",
     ]);
   });
 });

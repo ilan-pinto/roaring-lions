@@ -1649,14 +1649,16 @@ def check_backdrop_meshes(backdrop_root, kits=None):
     textured_names = []
     on_disk = {os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(backdrop_root, "*.glb"))}
     # A listed kit with no file is a map whose backdrop silently falls back to the skirt: not a pass.
-    for kit_id in sorted(textured_kits - on_disk):
-        failures.append(f"{kit_id}.glb: {kit_id!r} is in TEXTURED_BACKDROP_EXEMPT but art/meshes/backdrop/ has no such file")
+    for kit_id in sorted(set(kits) - on_disk):
+        if kit_id in textured_kits:
+            failures.append(f"{kit_id}.glb: {kit_id!r} is in TEXTURED_BACKDROP_EXEMPT but art/meshes/backdrop/ has no such file")
+        else:
+            failures.append(f"{kit_id}.glb: {kit_id!r} is a built kit in tools/backdrop/kits.json but art/meshes/backdrop/ has no such file")
     for path in sorted(glob.glob(os.path.join(backdrop_root, "*.glb"))):
         name = os.path.basename(path)
         kit_id = os.path.splitext(name)[0]
         exempt = kit_id in textured_kits
-        row = kits.get(kit_id, {"pieces": {}, "no_lod1": set(), "atlas_px": 0})
-        pieces_cap, no_lod1, atlas_px = row["pieces"], row["no_lod1"], row["atlas_px"]
+        atlas_px = kits[kit_id]["atlas_px"] if kit_id in kits else 0
         glb_json, binary = _read_glb_chunks(path)
         n_mat = len(glb_json.get("materials", []))
         n_img = len(glb_json.get("images", []))
@@ -1689,6 +1691,15 @@ def check_backdrop_meshes(backdrop_root, kits=None):
                 f"If this is deliberate, give it a built row in tools/backdrop/kits.json (and add it to "
                 f"TEXTURED_BACKDROP_KITS in packages/render/src/three/terrain/textured-backdrop.ts)"
             )
+        if kit_id not in kits:
+            # PR 1983 review: an id with no built row used to fall back to an empty piece list, so a stray GLB with no
+            # material and no mesh node passed. A backdrop GLB ships only under a built registry row.
+            failures.append(
+                f"{name}: {kit_id!r} is not a built kit in tools/backdrop/kits.json -- a backdrop GLB ships only under a built registry row"
+            )
+            continue
+        row = kits[kit_id]
+        pieces_cap, no_lod1 = row["pieces"], row["no_lod1"]
 
         accessors = glb_json.get("accessors", [])
         gltf_meshes = glb_json.get("meshes", [])
@@ -1755,9 +1766,11 @@ def check_backdrop_meshes(backdrop_root, kits=None):
                 # THIS kit: the loader throws on one the kit does not carry, so the gate names it first.
                 try:
                     val = json.loads(extras["rl_props"])
-                    ok = isinstance(val, dict) and all(
-                        isinstance(k, str) and isinstance(pts, list) and all(
-                            isinstance(q, list) and len(q) == 3 and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in q)
+                    # non-empty object, non-empty point lists, three FINITE numbers a point (json.loads takes NaN and Infinity)
+                    ok = isinstance(val, dict) and len(val) > 0 and all(
+                        isinstance(k, str) and isinstance(pts, list) and len(pts) > 0 and all(
+                            isinstance(q, list) and len(q) == 3 and all(
+                                isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in q)
                             for q in pts)
                         for k, pts in val.items())
                 except (TypeError, ValueError):
