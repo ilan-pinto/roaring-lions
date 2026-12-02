@@ -166,7 +166,8 @@ describe('the census names the objects behind a disagreement (GH-2004)', () => {
     const gl = {
       info,
       shadowMap: { render: (): void => draw({ name: 'hull', type: 'Mesh' }, { type: 'MeshDepthMaterial' }) },
-      renderBufferDirect(_c: unknown, _s: unknown, _g: unknown, _m: unknown, _o: unknown, _gr: unknown): void {
+      renderBufferDirect(...args: unknown[]): void {
+        void args;
         info.render.calls++;
       },
       getPixelRatio: (): number => 1,
