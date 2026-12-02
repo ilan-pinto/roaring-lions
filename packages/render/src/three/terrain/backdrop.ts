@@ -254,6 +254,11 @@ export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: R
   // The floor's lattice and the kit placed on it, in one call the tests also make: what they check is what is drawn.
   const { grid, placed } = placeKit(spec, kit.source, rim, w, h);
   const assembleMs = performance.now() - t0;
+  // GH-1402: every prop the layout plants must be one the loaded kit carries, checked BEFORE anything is built, so the throw leaves
+  // no geometry or material behind for nobody to dispose.
+  for (const [name, list] of placed.props) {
+    if (list.length > 0 && kit.props?.get(name) === undefined) throw new Error(`backdrop: the layout plants prop "${name}", which the loaded kit does not carry`);
+  }
   const { heights, x0, z0, nx, nz, M } = grid;
 
   // --- the floor mesh: the grid minus the map's own footprint ---------------
@@ -430,8 +435,7 @@ export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: R
   let propCount = 0;
   for (const [name, list] of placed.props) {
     if (list.length === 0) continue;
-    const geo = kit.props?.get(name);
-    if (geo === undefined) throw new Error(`backdrop: the layout plants prop "${name}", which the loaded kit does not carry`);
+    const geo = kit.props?.get(name) as THREE.BufferGeometry; // checked above, before anything was built
     const propMat = new THREE.MeshStandardMaterial({ map: kit.map, roughness: 1, metalness: 0, envMapIntensity: 0 });
     fadeToBackground(propMat, w, h, M, background);
     const inst = new THREE.InstancedMesh(geo, propMat, list.length);

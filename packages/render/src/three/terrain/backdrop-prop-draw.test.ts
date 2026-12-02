@@ -6,7 +6,7 @@
  * A kit with no props (K1) builds exactly the children it built before: `backdrop.test.ts` pins that list.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BACKDROP_HOOK_KEY } from '../material-names';
 import { isAoOccluder } from '../post-chain';
 import { BACKDROP_FADE_KEY, buildBackdrop, disposeBackdrop, disposeBackdropKit, placeKit, type BackdropSpec, type LoadedBackdropKit } from './backdrop';
@@ -107,6 +107,19 @@ describe('the props are drawn: one instanced draw per prop type (GH-1402)', () =
     expect([mesh('bp_eucalyptus')?.count, mesh('bp_citrus')?.count]).toEqual([3, 2]);
     b.setZoom(1);
     disposeBackdrop(plain);
+  });
+
+  it('a layout that plants a prop the kit lacks throws BEFORE anything is built, so nothing leaks', () => {
+    const lacking = { ...propped(), props: new Map([['bp_citrus', prop(1.2)]]) };
+    // Every geometry made inside the call gets its attributes set: on the throw, none may exist (nobody would dispose it).
+    const set = vi.spyOn(THREE.BufferGeometry.prototype, 'setAttribute');
+    try {
+      expect(() => buildBackdrop(SPEC, lacking, RIM, W, H, '#1a1a1a')).toThrow(/bp_eucalyptus.*does not carry/);
+      // Falsify (the check left after the floor, the kit and the olives are built): their attributes were already set.
+      expect(set).not.toHaveBeenCalled();
+    } finally {
+      set.mockRestore();
+    }
   });
 
   it('disposeBackdrop leaves the kit\'s prop geometry; disposeBackdropKit frees it', () => {
