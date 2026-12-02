@@ -43,7 +43,7 @@
       "hole": { "axis": "wall", "shape": "ragged", "half_width_tiles": 0.07, "half_height_tiles": 0.07, "spall_tiles": 0.2, "soot_tiles": 0.25, "cracks": { "count": 2, "reach": 0.6 } },
       "ring": { "inner_ms": 180, "outer_k": 1.25, "outer_end_ms": 330, "inner_color": "vfx.white_hot", "outer_color": "dust.2", "inner_additive": true, "edge": true },
       "debris": { "clods": 12, "chunks": 8, "throw_tiles": 1.6, "apex_tiles": 1.2 },
-      "dust": { "column_tiles": 1.2, "life_ms": [4000, 4000] },
+      "dust": { "column_tiles": 3.0, "life_ms": [4000, 4000], "spread": 0.5 },
       "jets": { "count": [9, 11], "apex_tiles": 2.1, "elevation_deg": [50, 70], "puffs": 5, "puff_tiles": 0.3, "sheath": { "puffs": 3, "scale_tiles": 0.45, "life_ms": [2500, 4000], "alpha": 0.3 }, "secondary": { "count_share": 1, "apex_share": 0.35, "elevation_deg": [28, 42], "delay_ms": [150, 300] }, "surge": { "billows": 12, "reach_tiles": 1.2, "scale_tiles": 0.47, "life_ms": [2000, 2800], "delay_ms": 250, "alpha": 0.3 } },
       "light": { "color": "vfx.fire", "intensity": 2.6, "radius_tiles": 3.5, "decay_ms": 200 },
       "shake": { "amplitude_px": 2, "duration_ms": 140 },
