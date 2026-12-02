@@ -218,7 +218,7 @@ import { DebrisPool } from './units/debris-pool';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
-import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, addHole, type Hole } from './units/building-holes';
+import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, HOLE_SNAP_HEAD_TILES, HOLE_SNAP_STEP_TILES, HOLE_SNAP_TRIES, addHole, holeExtent, holeSpecOf, type Hole, type HoleSpec } from './units/building-holes';
 import { BuildingHoleMaterials, type HoleColors } from './units/holed-material';
 import {
   BUILDING_HIT_DUST_EMITTER_ID,
@@ -13966,7 +13966,9 @@ export class ThreeRenderer implements Renderer {
     const px = face.x + face.nx * HIT_STANDOFF_TILES;
     const py = face.y + face.ny * HIT_STANDOFF_TILES;
     const type = this.sim.structureTypes[st.typeIdx[structure]];
-    const height = this.buildingMeshBounds.get(type.id)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL;
+    // GH-1947: the DRAWN height (the template's bounds times its fit). The template's own bounds put a fitted house's hits
+    // over its roof, where the wall raycast found nothing and the breach was cut in the air.
+    const height = this.drawnBuildingSize(structure)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL;
     const frac = HIT_HEIGHT_FRACTION[0] + (HIT_HEIGHT_FRACTION[1] - HIT_HEIGHT_FRACTION[0]) * tileHash(tick, structure);
     const groundY = this.ringHeightAt(px, py);
     return { face, px, py, groundY, hitY: groundY + height * frac, type };
@@ -14006,27 +14008,48 @@ export class ThreeRenderer implements Renderer {
     else this.cutWallHole(s, m, wall.x, wall.y, wall.z, wall.nx, wall.nz, tick);
   }
 
-  /** GH-1197 P4: a WALL hole of the munition's class radius at (x, y, z) on the face whose outward normal is (nx, nz),
-   *  moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
+  /** GH-1197 P4, GH-1947: a WALL breach of the munition's class (its row's shape and half-extents) at (x, y, z) on the face whose
+   *  outward normal is (nx, nz), moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
   private cutWallHole(s: number, m: Munition, x: number, y: number, z: number, nx: number, nz: number, tick: number): void {
     const root = this.holeRoot(s);
-    const radius = munitionRow(m.cls).hole?.radius_tiles;
-    if (root === null || radius === undefined) return;
+    const row = munitionRow(m.cls).hole;
+    if (root === null || row === undefined) return;
     const origin = new THREE.Vector3(x + nx * 2, y, z + nz * 2);
     const hit = this.surfaceAlong(root, origin, new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
-    const c: [number, number, number] = hit ? [hit.x, hit.y, hit.z] : [x, y, z];
+    // GH-1947 (RL Old Mac's tank crop, c ON the footprint face): a ray that misses the wall (through a window or a door, or past
+    // a set-back storey) puts the hole on the DRAWN mesh's face on that side, and under its top, never on the footprint edge.
+    let c: [number, number, number];
+    if (hit) c = [hit.x, hit.y, hit.z];
+    else {
+      // The height under the drawn top, then the wall found there or a little lower (past a window or a door); the box face
+      // on that side only when no ray finds it (the box can be an eave's, not the wall's).
+      const box = new THREE.Box3().setFromObject(root);
+      const yMax = Math.max(box.min.y, box.max.y - row.half_height_tiles - HOLE_SNAP_HEAD_TILES);
+      const yc = Math.min(Math.max(y, box.min.y + row.half_height_tiles), yMax);
+      c = [nx > 0 ? box.max.x : nx < 0 ? box.min.x : x, yc, nz > 0 ? box.max.z : nz < 0 ? box.min.z : z];
+      for (let k = 0; k < HOLE_SNAP_TRIES; k++) {
+        const yy = yc - k * HOLE_SNAP_STEP_TILES;
+        if (yy < box.min.y) break;
+        const found = this.surfaceAlong(root, new THREE.Vector3(x + nx * 2, yy, z + nz * 2), new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
+        if (found) {
+          c = [nx !== 0 ? found.x : x, yc, nz !== 0 ? found.z : z];
+          break;
+        }
+      }
+    }
     const len = Math.hypot(nx, nz) || 1;
-    this.cutBuildingHole(s, root, c, [nx / len, 0, nz / len], radius, tick);
+    this.cutBuildingHole(s, root, c, [nx / len, 0, nz / len], holeSpecOf(row), tick);
   }
 
-  /** GH-1197 P4: a ROOF hole of the munition's class radius at a hashed point of the roof, inset so the cut stays off
+  /** GH-1197 P4, GH-1947: a ROOF breach of the munition's class at a hashed point of the roof, inset so the opening stays off
    *  the walls (or, with `at`, the roof point nearest it), on the roof surface the mesh draws there. */
   private cutRoofHole(s: number, m: Munition, tick: number, at?: { x: number; y: number }): void {
     const root = this.holeRoot(s);
-    const radius = munitionRow(m.cls).hole?.radius_tiles;
-    if (root === null || radius === undefined) return;
+    const row = munitionRow(m.cls).hole;
+    if (root === null || row === undefined) return;
+    const spec = holeSpecOf(row);
     const st = this.sim.structures;
-    const inset = radius + 0.15;
+    const inset = holeExtent(spec) + 0.15;
     const lane = (lo: number, hi: number, u: number): number => (hi - lo > 2 * inset ? lo + inset + (hi - lo - 2 * inset) * u : (lo + hi) / 2);
     const clampIn = (lo: number, hi: number, v: number): number => (hi - lo > 2 * inset ? Math.min(Math.max(v, lo + inset), hi - inset) : (lo + hi) / 2);
     const x0 = st.minX[s];
@@ -14037,7 +14060,7 @@ export class ThreeRenderer implements Renderer {
     const z = at ? clampIn(z0, z1, at.y) : lane(z0, z1, tileHash(s * 2 + 1, tick));
     const top = new THREE.Box3().setFromObject(root).max.y;
     const hit = this.surfaceAlong(root, new THREE.Vector3(x, top + 2, z), new THREE.Vector3(0, -1, 0), top + 4);
-    this.cutBuildingHole(s, root, [x, hit ? hit.y : top, z], [0, 1, 0], radius, tick);
+    this.cutBuildingHole(s, root, [x, hit ? hit.y : top, z], [0, 1, 0], spec, tick);
   }
 
   /** GH-1197 P4 (ruling Q1 d): a strike or a barrage round holes every building inside its splash -- its class is a roof
@@ -14055,21 +14078,21 @@ export class ThreeRenderer implements Renderer {
     }
   }
 
-  /** GH-1197 P4 (ruling Q1 c): a demolition charge against a wall cuts a door-height hole of its class radius there. */
+  /** GH-1197 P4 (ruling Q1 c), GH-1947: a demolition charge against a wall cuts a door-height cut of its class's half-height there. */
   private cutChargeHole(structure: number, thrower: number, px: number, py: number, tick: number): void {
     if (thrower < 0 || thrower >= this.sim.state.typeIdx.length) return;
     const m = typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition);
-    const radius = m === null ? undefined : munitionRow(m.cls).hole?.radius_tiles;
-    if (m === null || radius === undefined) return;
+    const row = m === null ? undefined : munitionRow(m.cls).hole;
+    if (m === null || row === undefined) return;
     const st = this.sim.structures;
     const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[thrower], this.curY[thrower]);
-    // Door height: the hole's foot on the ground.
-    this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + radius, z: py, nx: face.nx, nz: face.ny });
+    // Door height: the opening's foot on the ground.
+    this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + row.half_height_tiles, z: py, nx: face.nx, nz: face.ny });
   }
 
   /** GH-1197 P4: adds a hole to building `s` (minting its holed materials on the first) and puts them on its meshes. */
   private cutBuildingHole(
-    s: number, root: THREE.Object3D, c: [number, number, number], axis: [number, number, number], radius: number, tick: number
+    s: number, root: THREE.Object3D, c: [number, number, number], axis: [number, number, number], spec: HoleSpec, tick: number
   ): void {
     let entry = this.buildingHoles.get(s);
     if (entry === undefined) {
@@ -14077,8 +14100,10 @@ export class ThreeRenderer implements Renderer {
       entry = { holes: [], mats: new BuildingHoleMaterials(this.holeColorsFor(type.color)) };
       this.buildingHoles.set(s, entry);
     }
-    const seed = Math.floor(tileHash(s, tick + entry.holes.length * 7919) * HOLE_SEED_LIMIT);
-    entry.holes = addHole(entry.holes, { c, axis, radius, seed });
+    // Seeded from the hit's own data (the building, the tick, the count so far and where it landed), so no two breaches match.
+    const at = Math.round(c[0] * 37 + c[1] * 101 + c[2] * 53);
+    const seed = Math.floor(tileHash(s, tick + entry.holes.length * 7919 + at) * HOLE_SEED_LIMIT);
+    entry.holes = addHole(entry.holes, { c, axis, seed, spec });
     entry.mats.setHoles(entry.holes);
     this.applyBuildingHoles(s, root);
   }
@@ -14092,9 +14117,13 @@ export class ThreeRenderer implements Renderer {
   /** A holed building's edge and interior colours, from its type's palette key: the lip one ramp key darker, the
    *  halo `gunmetal.3`, the cracks `shadow.1`, the interior the ramp's darkest key 0.6 toward `gunmetal.2`. */
   private holeColorsFor(colorKey: string): HoleColors {
-    const interior = ringColorLinear(paletteHex(rampStep(colorKey, 99))).lerp(ringColorLinear(paletteHex('gunmetal.2')), HOLE_INTERIOR_TOWARD_CHAR);
+    // GH-1947 (RL Old Mac's final crop, S76): the room seen through a hole is DARK: shadow.1 (the house's floors seen through a
+    // roof hole are back faces, drawn in this colour, and lit by the sun the hole lets in).
+    const interior = ringColorLinear(paletteHex(rampStep(colorKey, 99))).lerp(ringColorLinear(paletteHex('shadow.1')), HOLE_INTERIOR_TOWARD_CHAR);
     return {
       lip: ringColorLinear(paletteHex(rampStep(colorKey, 1))),
+      // GH-1947 (RL Old Mac's review against S74): the spall crater and the rubble are fresh stone, one step LIGHTER.
+      scar: ringColorLinear(paletteHex(rampStep(colorKey, -1))),
       halo: ringColorLinear(paletteHex('gunmetal.3')),
       crack: ringColorLinear(paletteHex('shadow.1')),
       interior,

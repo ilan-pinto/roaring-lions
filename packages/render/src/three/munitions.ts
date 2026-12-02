@@ -26,9 +26,10 @@
 import table from '../../../../data/vfx/munitions.json';
 import type { FlipbookLayerSpec } from '../vfx/emitters';
 import { jetsBody, type JetsRow } from './ejecta-jets';
+import type { HoleShape } from './units/building-holes';
 import { FLIPBOOK_FIT, FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
 
-export type MunitionClassId = 'grenade' | 'mortar' | 'direct_he' | 'heavy_artillery' | 'air_strike' | 'demolition' | 'blade' | 'tank_gun';
+export type MunitionClassId = 'grenade' | 'mortar' | 'direct_he' | 'heavy_artillery' | 'air_strike' | 'demolition' | 'blade' | 'tank_gun' | 'missile_he' | 'vest';
 
 export interface MunitionRingRow {
   inner_ms: number;
@@ -38,6 +39,18 @@ export interface MunitionRingRow {
   outer_color: string;
   inner_additive: boolean;
   edge: boolean;
+}
+
+/** GH-1947: what a round of a class leaves in a building (`vfx_munitions.schema.json`'s `hole`; explosion-physics 7.6). Tiles. */
+export interface MunitionHoleRow {
+  axis: 'wall' | 'roof';
+  shape: HoleShape;
+  half_width_tiles: number;
+  half_height_tiles: number;
+  spall_tiles?: number;
+  soot_tiles: number;
+  cracks: { count: number; reach: number };
+  rebar?: boolean;
 }
 
 export interface MunitionClassRow {
@@ -55,8 +68,8 @@ export interface MunitionClassRow {
   crater_spread?: number;
   scorch_s?: number;
   reference_splash_tiles: number;
-  /** GH-1197 P4: the hole a round of this class cuts in a building (section 3a). */
-  hole?: { radius_tiles: number; axis: 'wall' | 'roof' };
+  /** GH-1197 P4, GH-1947: the breach, spall, cracks and soot a round of this class leaves in a building (section 3a). */
+  hole?: MunitionHoleRow;
   ring?: MunitionRingRow;
   lobes?: { count: number; throw_tiles: number; scale_of_fireball: number };
   debris: { clods: number; chunks: number; throw_tiles: number; apex_tiles: number };

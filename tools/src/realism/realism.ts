@@ -131,6 +131,8 @@ export const CLASS_ROWS: Readonly<Record<string, string | null>> = {
   demolition: null, // no row: a placed charge, not a munition of the table
   blade: null, // the D9's blade: no blast
   tank_gun: '120 mm tank HE [est. W]', // GH-1930: the tank gun's multi-purpose HE round, sized as this row
+  missile_he: null, // GH-1947: the Hellfire and the kamikaze warhead; munitions-table.md has no Hellfire row
+  vest: null, // GH-1947: a suicide vest, split off `demolition`; no row in the table
 };
 
 export const MUNITIONS_TABLE_HEADER = 'Item | W (kg TNT) | Fireball D (m)';

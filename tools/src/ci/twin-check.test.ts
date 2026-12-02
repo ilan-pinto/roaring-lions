@@ -57,6 +57,8 @@ describe('twin-check (the same-PR rule)', () => {
       `${THREE}units/holed-material.ts`,
       `${THREE}units/building-cutaway.ts`,
       `${THREE}units/building-holes.ts`,
+      // GH-1947: the breach shapes and marks, the maths the twin runs (named here, as the rest of the recipe is).
+      `${THREE}units/building-holes-shapes.ts`,
       `${THREE}units/building-cut-maths.ts`,
       `${THREE}units/building-mask.ts`,
     ],
