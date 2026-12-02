@@ -41,10 +41,6 @@ const TONES: TerrainTones = {
 
 function makeOpts(): RendererOptions {
   return {
-    width: 800,
-    height: 600,
-    tileW: 64,
-    tileH: 32,
     background: '#14150F',
     teamColors: ['#C8B494', '#6E7449', '#8E9491'],
     hullColors: ['#8F9464', '#6E7449', '#4E5433'],
