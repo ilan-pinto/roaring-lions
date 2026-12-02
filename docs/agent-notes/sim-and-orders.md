@@ -581,6 +581,12 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   --seeds=192`) and `--tunnel-cell=<off|noAnswer|answer|turtle>` (one tunnel cell, no twin). Each flag takes a comma
   list of files merged by cell key; exit 0 all pass, 1 any TRIP, 3 a RERUN still unplayed, 2 the gate refused (a
   pairing fault: seeds, cells, seat table or cap differ, an arm that is not Attack, set B overlapping set A).
+- **The build arm (GH-1889 T0).** `pnpm s4:gate -- --arm=build --base-a=<old> --arm-a=<new> [--base-b .. --arm-b ..]`
+  judges two BUILDS of the sim on the same seeds, no formation in either file, with the same bars read per cell on the
+  leading end (decision D11). Every probe file now carries `build`, the commit id of the sim that played it
+  (`build-stamp.ts`; `<sha>+dirty` when `packages`, `data` or `tools/src/backtest` have uncommitted changes; `PROBE_BUILD`
+  overrides; the probe throws rather than guess). The arm refuses a file with no stamp (played before T0), two files of
+  one build, a side of more than one build, a set B of other builds than set A's, a formation, and `--end`.
 - **The verdict rule** (the lead's Q1, exact; integers only, a share is wins over ALL seeds, a draw is no one's):
   - (b) both ends in Attack, per cell, S = the arm's leading-end share (the end with more wins, end 0 on a tie), B =
     the same end's base share on the same seeds. S <= 55 PASS; 55 < S <= 65 at set A is RERUN (play set B, judge the
