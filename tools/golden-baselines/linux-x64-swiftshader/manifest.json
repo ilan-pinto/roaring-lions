@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "63e453b8f811ce2ebdbd65e77b5667c4007e9706",
-  "blessedAt": "2026-12-02T16:02:19.657Z",
-  "reason": "GH-1907: an idle atgm_cell no longer fires at a wall in qarn_hadid's KDF sandbox, so wall (32,10) stands (minimap), its impact flash no longer evicts an on-screen muzzle flash from the 8-light pool (aftermath, rubble), and the grenade billows' seeded stream is not advanced (soft-smoke). Traced by RL Mac and RL Old Mac on CI run 46898648473.",
+  "commit": "9b327f9f2bd7c5ddd49d711bacaa9c6fe83956e7",
+  "blessedAt": "2026-12-02T23:03:37.074Z",
+  "reason": "GH-1907 merged with GH-1963 on dev: in qarn_hadid's KDF sandbox the idle atgm_cell no longer fires at wall (32,10) (its impact flash no longer evicts an on-screen muzzle light), and hulls stand at the slower pivot's headings. CI run 46981276881 at 9b327f9f2.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "4f56af743079f8417b8893f6c133e56134607b969763f9bf1ad4e6dffadad1e8"
+      "sha256": "ecffc5021063e2440c7df817c9d33301b0e01f66a4fb566ba26b8bb04c9df264"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "4adca146905f6bbe960f3db5c2d78c1ea894aa12ffda430e4c5d6b46418fa730"
+      "sha256": "290e2141793cc96fe79901c04c92a2f2f2068e72692688824e2e8463f58f7a23"
     },
     "ragdoll": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "214a0cd6f51d7fa19e737edd386daac9550fa7d8bcd6e27b1053367fb14b396d"
+      "sha256": "d2d37fbb2323bb01490cca5fa9bd68dbd70daa4cdd681c1a3769999aa5cb4ec7"
     }
   }
 }
