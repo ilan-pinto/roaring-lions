@@ -342,6 +342,7 @@ describe('the shipped register', () => {
     const air = register.bounds.find((b) => b.id === 'GH-1962 air strike dust coverage');
     expect(air?.ruling.records.map((r) => r.excerpt)).toContain('**1 s 8.0%, 2 s 8.0%, 4 s 3.4%** of the screen with dust alpha over 0.3');
     expect(air?.text).toContain('at most 8.0% of the screen at 1 s, 8.0% at 2 s and 3.4% at 4 s');
+    expect(air?.ruling.records.map((r) => r.comment_at)).toContain('2026-12-02T09:13:44Z');
     expect(register.bounds.find((b) => b.id === 'GH-1197 keep the fight visible: dust coverage')?.text).toContain('superseded by GH-1962');
   });
 
