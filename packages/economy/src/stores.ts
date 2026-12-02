@@ -96,7 +96,8 @@ export function packBonusPercent(pack: CoinPack, base: CoinPack = COIN_PACKS[0])
 // Was 8927: Bir Tarsha IV (2026-11-17, GH-1438), +315 (IV 305 and V +10 on seed 424242); reasons beside `LADDER_CREDITS`.
 // Was 9242: Jurf Nadi (2026-11-22, GH-1438), +784 (225 + 174 + 180 + 205) and Mina Sahil I to IV (2026-11-22, GH-1438), +970 (I 275, II 210, III 275, IV 210 on seed 424242); reasons beside `LADDER_CREDITS`.
 // Was 10996: Khan Rafid IV (2026-11-22, PR 1733), +180 (IV 180 on seed 424242), 11176 over 48 missions, the printed ladder of a full playtest on the merged tree; reasons beside `LADDER_CREDITS`.
-export const CAMPAIGN_CREDITS = 11176;
+// Was 11176: GH-1963 (2026-12-02), tracked hulls pivot at 35 to 40 deg/s, +12 on seed 424242 (wadi_halam_5 190 -> 200 and its gate-open twin, bir_tarsha_2 169 -> 174, khan_rafid_3 255 -> 275, ein_qasab_3 150 -> 155 and others, Conduct bonuses that move with where the hulls come to rest); 11188 over 48 missions, the printed ladder of a full playtest on the branch; reasons beside `LADDER_CREDITS`.
+export const CAMPAIGN_CREDITS = 11188;
 /** The same ladder's mission count, for a mean pay a fresh account can quote
  *  before it has been paid for anything. */
 // Was 26: GH-912 (2026-10-31), the ladder is over 29 missions now (`pnpm playtest` prints "credit ladder: 7007 over 29
