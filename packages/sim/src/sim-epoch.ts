@@ -37,9 +37,9 @@
 // after a field delivery) and `ADMITTED_AT_FIELD`. It moved no golden pin and no snapshot row, but it changes what a world does (a man delivered to an evac point
 // is held and rejoined rather than removed), so a mission save made mid-delivery on an older build would resume into different play: the epoch moves with
 // it, on sim-guard's reading of this file's rule (the lead's call, flagged in the PR).
-// Epoch 6, fingerprint 0: the medic TEND job (GH-1946 slice 2a) ADDED `tuning.ts` exports (MED_TENDING, MED_TENDING_ORDERED, TEND_*) and the `tend` command
+// Epoch 6, fingerprint 925173812: the medic TEND job (GH-1946 slice 2a) ADDED `tuning.ts` exports (MED_TENDING, MED_TENDING_ORDERED, TEND_*) and the `tend` command
 // kind, and moved no pin and no snapshot row (a command row is queue state, encoded only when queued), with the job's data OFF: no shipped medic declares
 // `rescue.tend_radius_tiles`, so no world runs it. Only the fingerprint follows the tuning list; the epoch stays at the rejoin's 6.
-export const SIM_EPOCH_RECORD = { epoch: 6, fingerprint: 0 } as const;
+export const SIM_EPOCH_RECORD = { epoch: 6, fingerprint: 925173812 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
