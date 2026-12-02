@@ -121,6 +121,34 @@ export function drawListDiff(a: Readonly<Record<string, number>>, b: Readonly<Re
   return out;
 }
 
+/** GH-2004: when the count moves between the census frames of ONE page (PR 1992 read 3391, 3391, 3393), the objects that
+ *  moved it: each frame whose count differs from frame 1's, diffed against frame 1, for the empty scene and the target.
+ *  A report, never a verdict (`MAX_FRAME_SPREAD` is the gate on the movement); empty when no frame moved. */
+export function censusFrameDiffs(report: BackendReport, target: number): string[] {
+  const lines: string[] = [];
+  const cp = report.checkpoints.find((c) => c.target === target);
+  for (const [what, census] of [
+    ['empty scene', report.emptyCensus],
+    [`target ${target}`, cp?.census],
+  ] as const) {
+    if (census === undefined) continue;
+    for (let k = 1; k < census.calls.length; k++) {
+      if (census.calls[k] === census.calls[0]) continue;
+      const a = census.drawLists?.[0];
+      const b = census.drawLists?.[k];
+      if (a === undefined || b === undefined) {
+        lines.push(`${what}: frame ${k + 1} read ${census.calls[k]} against frame 1's ${census.calls[0]}, with no draw list to compare`);
+        continue;
+      }
+      const diff = drawListDiff(a, b);
+      lines.push(`${what}: frame ${k + 1} read ${census.calls[k]} against frame 1's ${census.calls[0]} (by object):`);
+      for (const d of diff.slice(0, 40)) lines.push(`  ${d}`);
+      if (diff.length > 40) lines.push(`  ... and ${diff.length - 40} more`);
+    }
+  }
+  return lines;
+}
+
 export function censusRepeatsAgree(reports: readonly BackendReport[], target: number): string[] | null {
   if (reports.length < 2) return null;
   const key = (r: BackendReport): string => {

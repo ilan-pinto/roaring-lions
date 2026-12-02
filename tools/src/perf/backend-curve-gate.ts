@@ -95,7 +95,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page, type Browser } from 'playwright';
 import { BENCH_QUALITIES, type BackendReport, type BenchOptions, type BenchQuality } from './three-units';
-import { CENSUS_BUDGET, censusRepeatsAgree, censusVerdict } from './draw-census';
+import { CENSUS_BUDGET, censusFrameDiffs, censusRepeatsAgree, censusVerdict } from './draw-census';
 import { conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPortOrAttach } from '../ui-review/port';
@@ -383,6 +383,12 @@ async function main(): Promise<number> {
               const word = verdict.kind === 'pass' ? 'PASS' : verdict.kind === 'over-budget' ? 'FAIL' : 'INSTRUMENT FAILURE';
               console.log(`\n[${TAG}] census gate (dpr ${dpr}, ${quality}): ${word}`);
               for (const line of verdict.lines) console.log(`  ${line}`);
+              // GH-2004: a count that moved between this page's frames names the object that moved it (a report).
+              const moved = censusFrameDiffs(run.report as BackendReport, CENSUS_BUDGET.target);
+              if (moved.length > 0) {
+                console.log(`  the count moved between frames (report only):`);
+                for (const line of moved) console.log(`    ${line}`);
+              }
               const code = verdict.kind === 'pass' ? 0 : verdict.kind === 'over-budget' ? 1 : 2;
               exit = Math.max(exit, code);
             }

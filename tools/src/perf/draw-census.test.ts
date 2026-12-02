@@ -1,7 +1,7 @@
 // The census gate's verdict (GH-1411), on literal reports. The gate's own falsification is a renderer mutation run
 // through the CI command (the commit message); these hold the decision logic the mutation goes through.
 import { describe, expect, it } from 'vitest';
-import { CENSUS_BUDGET, censusRepeatsAgree, censusVerdict, drawListDiff, type CensusBudget } from './draw-census';
+import { CENSUS_BUDGET, censusFrameDiffs, censusRepeatsAgree, censusVerdict, drawListDiff, type CensusBudget } from './draw-census';
 import { readCensus } from './three-units';
 import type { BackendReport, CheckpointReport } from './three-units';
 
@@ -157,6 +157,26 @@ describe('the census names the objects behind a disagreement (GH-2004)', () => {
     expect(lines.join('\n')).toContain('page 2 against page 1');
   });
 
+  it('a count that moves between frames of one page names the object that moved it, and is silent when none did', () => {
+    // PR 1992's shape: 3391, 3391, 3393 within one page.
+    const r = report([100, 100, 100], [3391, 3391, 3393]);
+    const base = { 'colour hull_lavi MeshStandardMaterial': 3291, 'colour post MeshBasicMaterial': 100 };
+    // Frame 2 has the same count with a different make-up, so comparing against the previous frame reads differently.
+    const swapped = { ...base, 'colour post MeshBasicMaterial': 99, 'colour tracer x1 MeshBasicMaterial': 1 };
+    r.checkpoints[1].census.drawLists = [base, swapped, { ...base, 'colour pivot-burst x2 MeshBasicMaterial': 2 }];
+    const lines = censusFrameDiffs(r, 300);
+    // Falsify (frames compared to the previous frame, or frame 2 compared too, or nothing printed): the wrong frame or no object.
+    expect(lines).toEqual([
+      "target 300: frame 3 read 3393 against frame 1's 3391 (by object):",
+      '  +2 colour pivot-burst x2 MeshBasicMaterial',
+    ]);
+    expect(censusFrameDiffs(report([100, 100, 100], [3100, 3100, 3100]), 300)).toEqual([]);
+    // A moved count with no lists still says so, rather than nothing.
+    expect(censusFrameDiffs(report([100, 101, 100], [3100, 3100, 3100]), 300)).toEqual([
+      "empty scene: frame 2 read 101 against frame 1's 100, with no draw list to compare",
+    ]);
+  });
+
   it('readCensus records frame 0\'s draws by pass, object and material, and counts the calls as before', () => {
     // A fake WebGLRenderer: every draw goes through `renderBufferDirect`, the shadow pass through `shadowMap.render`.
     const info = { autoReset: true, reset(): void { this.render.calls = 0; this.render.triangles = 0; }, render: { calls: 0, triangles: 0 } };
@@ -192,6 +212,13 @@ describe('the census names the objects behind a disagreement (GH-2004)', () => {
       'colour hull MeshStandardMaterial': 1,
       'colour unit-7/Mesh MeshStandardMaterial': 1,
       'colour pivot-burst x4 MeshBasicMaterial': 1,
+    });
+    // Every frame has its own list (falsify: one list shared across frames, or frame 0's only).
+    expect(c.drawLists?.length).toBe(3);
+    expect(c.drawLists?.[2]).toEqual({
+      'shadow hull MeshDepthMaterial': 1,
+      'colour hull MeshStandardMaterial': 1,
+      'colour unit-7/Mesh MeshStandardMaterial': 1,
     });
     // The wrapper is taken off afterwards, as the shadow one is.
     expect(Object.prototype.hasOwnProperty.call(gl, 'renderBufferDirect')).toBe(true);
