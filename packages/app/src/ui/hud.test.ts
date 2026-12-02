@@ -4008,6 +4008,14 @@ describe('projected fire wording (GH-345)', () => {
     sizeMod: fx.from(o.sizeMod ?? 1),
   });
 
+  it('GH-1946: over a casualty the cursor calls a rescue, the panel names the rescue and not a shot', () => {
+    const text = firePanel({ kind: 'noSolution' }, 'rescue');
+    expect(text).toContain('Rescue ·');
+    expect(text).toContain('send a medic to bring him in');
+    expect(text).not.toContain('Projected fire');
+    // the same hover under any other cursor is still the shot panel
+    expect(firePanel({ kind: 'unidentified' }, 'attack')).toContain('Projected fire');
+  });
   it('A: not identified says so and says what to do about it', () => {
     const text = firePanel({ kind: 'unidentified' });
     expect(text).toContain('Not identified · no firing solution');
