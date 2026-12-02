@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { Sim, type UnitTypeJson } from './sim';
-import { SQUAD, WOUNDED, RIFLES, col, hit, world } from './evac-rejoin.test-helper';
+import { SQUAD, WOUNDED, RIFLES, col, hit, world } from '../../../tools/src/evac_rejoin_world';
 
 // GH-1946 slice 2 (the medic heal design, D3 to D8): an idle medic with no wounded in reach walks to a damaged friendly foot squad and stands beside
 // it, so its (shipped) aura heals it. Test-only types; the data switch-on is a separate commit, so these mean the same either side of it.
