@@ -454,7 +454,8 @@ describe('the economy runtime (N3 Task 3)', () => {
     // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was tel_marum 1589467868, wadi_tarfan -1432633581.
     // Re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were tel_marum -83029956, wadi_tarfan -1439991388. tel_marum KDF v Sarim is then EXEMPT from the assembly (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893: the assembly made the cell 91.7% KDF), so its pin is the base's again, 1589467868, byte for byte: the evidence that the exempt room spawns exactly what it did before S4.
     // Re-pinned for GH-1900: the exemption is gone and Sarim has its own tel_marum table (`VERSUS_SARIM_TEL_MARUM`), so tel_marum's spawn is the assembly layout of that table; wadi_tarfan did not move. Was tel_marum 1589467868.
-    const VERSUS_ECONOMY_PINS =[['tel_marum', -156441548], ['wadi_tarfan', -849905244]] as const;
+    // Re-pinned for GH-1963: the tel_marum Sarim table's rocket batteries stand 3 tiles forward (dx -10 to -7), so the spawn moved and nothing else; with the two rows put back the old value reads back (watched). Was tel_marum -156441548.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', 161539124], ['wadi_tarfan', -849905244]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);

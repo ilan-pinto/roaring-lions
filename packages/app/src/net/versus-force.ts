@@ -83,6 +83,14 @@ export const VERSUS_SARIM: readonly SandboxPlacement[] = [
  * Read on the versus probe, `tel_marum` KDF v Sarim, both spawn orders, under the assembly: seeds 0-47 KDF 56.3% / 56.3% (inside 60/40), and over 96 seeds 58.3% /
  * 51.0%. The neighbours are not all inside (a tighter rear cluster, a wider one and a forward front line each read 64-69% one way), so this is a tuned point on
  * a sharp landscape, as `VERSUS_SEATS`' own notes say of the seats: a change to the map, to either force or to the sim's movement re-opens it.
+ *
+ * GH-1963 re-opened it: tracked vehicles now pivot at 38-40 deg/s (they were 45-85), which moved this cell to KDF-friendly 64.6-66.7% at 96 seeds (dev's own table
+ * pools to 63.0% / 51.0% at 192). About 100 tables of positions only (no unit tuned) were read at 96-192 seeds: the front clusters, the rear cluster, the rifles,
+ * the 4/6/4 and 6/2/6 Kornet splits and the trucks forward were all worse, a middle cluster at +-3 merged two assemblies (the layout test found overlaps), and
+ * the best valid move is the rocket batteries 3 tiles forward (dx -10 to -7, dy unchanged). Pooled over 384 games it reads KDF 60.7% / 53.9% (arrangement
+ * kdf/sarim, then sarim/kdf: seeds 0-191 57.3% / 50.5%, seeds 192-383 64.1% / 57.3%), so it is NOT inside 60/40 with margin on the KDF-friendly end: the lead's
+ * ruling of 2 Dec on GH-1963 ("ship it") accepts it and widens `start_layout_s4`'s bound for this cell. Rocket batteries at -8, -6 or -5, at dy +-3 or +-4, and
+ * the trucks one tile either way were equal or worse.
  */
 export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['sarim_rifles', 2, -12],
@@ -109,8 +117,8 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['gun_truck', -8, 2],
   ['gun_truck', -8, 3],
   ['gun_truck', -8, 4],
-  ['rocket_battery', -10, -2],
-  ['rocket_battery', -10, 2],
+  ['rocket_battery', -7, -2],
+  ['rocket_battery', -7, 2],
 ];
 
 /** Per-map force tables, keyed by the map's SEAT ENTRY itself (`VERSUS_SEATS`' own object, which `versusAnchors` hands back): the spawner knows its anchors, not
