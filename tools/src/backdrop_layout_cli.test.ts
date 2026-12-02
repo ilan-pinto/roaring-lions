@@ -78,9 +78,9 @@ describe('--write never loses a hand edit', () => {
 describe('the kit comes from the registry', () => {
   it('refuses a ruled kit that is not built, an unknown kit, and --force without --write (fast: before any layout)', () => {
     const p = copy('wh2_kits', readMap('wadi_halam_2'));
-    const k2 = cli('--file', p, '--kit', 'plain_kit');
+    const k2 = cli('--file', p, '--kit', 'coastal_plain_kit');
     expect(k2.code).toBe(2);
-    expect(k2.err).toMatch(/'plain_kit' \(K2 plain\) is ruled but not built yet/);
+    expect(k2.err).toMatch(/'coastal_plain_kit' \(K2 plain\) is ruled but not built yet/);
     expect(cli('--file', p, '--kit', 'no_such_kit').err).toMatch(/not in tools\/backdrop\/kits\.json/);
     expect(cli('--file', p, '--force').err).toMatch(/--force only means something with --write/);
   });
