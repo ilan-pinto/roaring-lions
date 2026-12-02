@@ -41,7 +41,7 @@ import type { Disposer } from '../shell/router';
 import { confirmDialog } from './confirm';
 import { leaveCopy } from './leave-copy';
 import { escapeHtml } from './escape-html';
-import { kitIconSignDecorHtml, kitIconSignHtml, kitPipsHtml, withKitSign, type KitSummary } from './kit-sign';
+import { kitIconSignDecorHtml, kitIconSignHtml, kitPipsHtml, withKitSign, type IconBranch, type KitSummary } from './kit-sign';
 import { flash, leave, titleCard } from './motion';
 import { markSvg } from './mark';
 import { fireState } from './fire-state';
@@ -271,9 +271,9 @@ function statusMarkHtml(mark: ChipMark, size: number): string {
  *  built here for an unkitted one too -- with the kit sign kept IMMEDIATELY
  *  after the art (theme.css sizes the chip's stars by the adjacent-sibling
  *  selector `.rl-chip__art + .rl-kit-icon`) and the pinned mark after it. */
-function chipArtHtml(artHtml: string, kit: KitLevel, mark: ChipMark | null): string {
-  if (mark === null) return withKitSign(artHtml, kit);
-  return `<span class="rl-kit-host">${artHtml}${kitIconSignHtml(kit)}${statusMarkHtml(mark, PIN_MARK_CHIP)}</span>`;
+function chipArtHtml(artHtml: string, kit: KitLevel, mark: ChipMark | null, branches?: readonly IconBranch[]): string {
+  if (mark === null) return withKitSign(artHtml, kit, branches);
+  return `<span class="rl-kit-host">${artHtml}${kitIconSignHtml(kit, branches)}${statusMarkHtml(mark, PIN_MARK_CHIP)}</span>`;
 }
 
 /** The attributes that name a strip control across `renderStrip`'s 4 Hz
@@ -2693,6 +2693,11 @@ export class Hud {
     return this.deps.kitLevelOf?.(typeId) ?? 0;
   }
 
+  /** The branches `deps.kitOf` reports for a type (GH-1384): what the kit sign splits its corner star for. Undefined with no dep or no branch, so the sign is today's. */
+  private kitBranches(typeId: string): readonly IconBranch[] | undefined {
+    return this.deps.kitOf?.(typeId)?.branches;
+  }
+
   // ------------------------------------------------------------------
   // Multi-select: one chip per unit type.
   // ------------------------------------------------------------------
@@ -2752,7 +2757,7 @@ export class Hud {
           // so the root is positioned only for a chip that has one -- every
           // other chip stays byte-identical to the one drawn before.
           `${c.loaned > 0 ? ' data-loan="1"' : ''}>` +
-          chipArtHtml(this.artHtml(c.typeId, c.bucket, 'rl-chip__art', CHIP_MARK, 'chip'), kit, c.mark) +
+          chipArtHtml(this.artHtml(c.typeId, c.bucket, 'rl-chip__art', CHIP_MARK, 'chip'), kit, c.mark, c.own ? this.kitBranches(c.typeId) : undefined) +
           `<div class="rl-chip__body">` +
           `<div class="rl-chip__top">` +
           // The name in its own span: `text-overflow`/wrapping does nothing
@@ -3082,7 +3087,7 @@ export class Hud {
       // The frame's summary level, beside the name's three-track pips (D2).
       // `kitPipsHtml` below already names the level to a screen reader, so
       // this copy is decorative only -- one announcement, not two.
-      kitIconSignDecorHtml(isOwnSide(st.side[id], this.viewer) ? this.kitLevel(type.id) : 0) +
+      kitIconSignDecorHtml(isOwnSide(st.side[id], this.viewer) ? this.kitLevel(type.id) : 0, isOwnSide(st.side[id], this.viewer) ? this.kitBranches(type.id) : undefined) +
       // GH-262, pass C2/C4: the status mark, bottom-left -- the one the
       // condition line below leads with.
       (cornerMark !== null ? statusMarkHtml(cornerMark, PIN_MARK_CARD) : '') +
