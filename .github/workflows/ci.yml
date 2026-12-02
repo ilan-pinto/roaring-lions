@@ -302,19 +302,40 @@ jobs:
       # loudness as heard and seam, and re-measures the theme's true peak --
       # all through ffmpeg/ffprobe, which ubuntu-latest does not ship. Without
       # this step every one of those checks is a named skip on CI.
-      # Bounded and retried (26 Nov: a slow mirror made this step 9 min and cancelled the job). apt retries a failed fetch itself
-      # (Acquire::Retries) and gives up on a stalled one (http Timeout); a failed try is retried once after repairing any
-      # half-configured package. `-q`, not `-qq`, so the "Fetched N MB in T s" line says whether a slow run was the mirror.
+      # Bounded and retried. apt retries a FAILED fetch itself (Acquire::Retries) and drops a STALLED one (http Timeout), but a SLOW
+      # mirror is neither: on 1-2 Dec (GH-1988, PRs 1961 and 1945) the runner's regional mirror served ffmpeg at 105 kB/s and the
+      # first try ran 10.5 min into the old 11-minute step limit. So each try has its own deadline (a healthy install is ~30 s),
+      # and a retry goes to ANOTHER mirror (the runner reads its mirror list from /etc/apt/apt-mirrors.txt, `mirror+file:`; apt
+      # falls back through it only on failure, never for speed) after a growing backoff. A half-configured package is repaired
+      # between tries. The step then checks that ffmpeg AND ffprobe run, and fails loudly if they do not: the audio gate's
+      # checks would otherwise each be a named skip. `-q`, not `-qq`, so "Fetched N MB in T s" says whether it was the mirror.
+      # Run for real, stubbed only at apt, by tools/src/ci/ffmpeg-step.test.ts.
       - name: Install ffmpeg (audio gate)
-        timeout-minutes: 11
+        timeout-minutes: 12
         run: |
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30"
-          for i in 1 2; do
-            sudo apt-get update -q $APT_OPTS && sudo apt-get install -y -q --no-install-recommends $APT_OPTS ffmpeg && exit 0
-            echo "ffmpeg install failed (try $i of 2); repairing and retrying in 15 s"
+          MIRROR_LIST="${RL_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
+          NEXT_MIRRORS=(http://archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/)
+          TRIES=3
+          for i in $(seq 1 $TRIES); do
+            if timeout 200 sudo sh -c "apt-get update -q $APT_OPTS && apt-get install -y -q --no-install-recommends $APT_OPTS ffmpeg"; then
+              break
+            fi
+            echo "ffmpeg install failed or ran past its 200 s (try $i of $TRIES)"
             sudo dpkg --configure -a || true
-            sleep 15
+            if [ "$i" -lt "$TRIES" ]; then
+              mirror="${NEXT_MIRRORS[$((i - 1))]}"
+              echo "switching the Ubuntu mirror to $mirror and retrying in $((15 * i)) s"
+              printf '%s\tpriority:1\n' "$mirror" | sudo tee "$MIRROR_LIST" > /dev/null
+              sleep $((15 * i))
+            fi
           done
+          if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null && ffmpeg -version > /dev/null && ffprobe -version > /dev/null; then
+            v="$(ffmpeg -version)"
+            echo "installed: ${v%%$'\n'*}"
+            exit 0
+          fi
+          echo "::error::ffmpeg and ffprobe are not both installed after $TRIES tries: the audio gate cannot measure anything"
           exit 1
       - run: pnpm validate:audio
       # AU-4's rendered mix check (tools/src/audio/mix-check.ts): scripted
