@@ -96,8 +96,9 @@ export function packBonusPercent(pack: CoinPack, base: CoinPack = COIN_PACKS[0])
 // Was 8927: Bir Tarsha IV (2026-11-17, GH-1438), +315 (IV 305 and V +10 on seed 424242); reasons beside `LADDER_CREDITS`.
 // Was 9242: Jurf Nadi (2026-11-22, GH-1438), +784 (225 + 174 + 180 + 205) and Mina Sahil I to IV (2026-11-22, GH-1438), +970 (I 275, II 210, III 275, IV 210 on seed 424242); reasons beside `LADDER_CREDITS`.
 // Was 10996: Khan Rafid IV (2026-11-22, PR 1733), +180 (IV 180 on seed 424242), 11176 over 48 missions, the printed ladder of a full playtest on the merged tree; reasons beside `LADDER_CREDITS`.
-// Was 11176: GH-1907 (2026-11-30), -16 (an unordered enemy no longer cuts walls: eleven missions' plan credits move by 5 to 40, itemised beside `LADDER_CREDITS`), 11160 over 48 missions.
-export const CAMPAIGN_CREDITS = 11160;
+// Was 11176: GH-1907 (2026-11-30, -16: an unordered enemy no longer cuts walls) and GH-1963 (2026-12-02, +12: tracked hulls pivot at 35 to 40 deg/s) together, merged on PR 1937: 11128 over 48 missions, the printed seed-424242 ladder of the merged branch (`PT_PLAN_SWEEP=0`); the two moves
+// share missions (Wadi Halam V, Bir Tarsha II, Khan Rafid III, Ein Qasab III), so the total is measured (summed: 11172), not summed; reasons beside `LADDER_CREDITS`.
+export const CAMPAIGN_CREDITS = 11128;
 /** The same ladder's mission count, for a mean pay a fresh account can quote
  *  before it has been paid for anything. */
 // Was 26: GH-912 (2026-10-31), the ladder is over 29 missions now (`pnpm playtest` prints "credit ladder: 7007 over 29

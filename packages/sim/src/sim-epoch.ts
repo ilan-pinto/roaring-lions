@@ -33,6 +33,15 @@
 // (`airOnlyGrace`, `airOnlySince`), so the snapshot schema digest refuses every older save and the epoch moves with it; and a versus
 // annihilation room now folds the rule's block into its hash, so every versus-world digest moved (a mid-mission save is a mission's, and no
 // mission switches the rule on: the golden pins and every mission replay did not move).
-export const SIM_EPOCH_RECORD = { epoch: 5, fingerprint: 4212545073 } as const;
+// Epoch 6, fingerprint 3492878112: the rescue rejoin (GH-1946 slice 1) ADDED two `tuning.ts` exports, `EVAC_REJOIN_TICKS` (200: a rescued squad man rejoins his squad 20 s
+// after a field delivery) and `ADMITTED_AT_FIELD`. It moved no golden pin and no snapshot row, but it changes what a world does (a man delivered to an evac point
+// is held and rejoined rather than removed), so a mission save made mid-delivery on an older build would resume into different play: the epoch moves with
+// it, on sim-guard's reading of this file's rule (the lead's call, flagged in the PR).
+// Epoch 7, fingerprint 3492878112 (unchanged): the unordered-enemy breach fix (GH-1907, PR 1937). An enemy that was never ordered no longer
+// cuts the neutral wall beside it (and an aircraft never does); a unit that should cut walls on purpose carries `stance: { kind: "breach" }`
+// (Bir Tarsha III's two atgm cells). No golden pin, `tuning.ts` export or snapshot row moved, so the fingerprint stays; but eleven playtest
+// missions change outcome, so a mission save made mid-mission on an older build would resume into different play, and the epoch moves with
+// it, as at epoch 6 (the lead's call, flagged in the PR).
+export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 3492878112 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

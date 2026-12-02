@@ -4177,12 +4177,13 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // Was 9242. The credit ladder is over 47 missions now (was 39). Nothing older moved; the towns do not share a ledger on the ladder (each starts on `{}`), so the two sums add.
 // Khan Rafid IV (the fourth Khan Rafid mission, 22 Nov 2026, PR 1733): +180 (IV pays 180 on seed 424242, 2 stars, Conduct 100, the jeep plan); no other mission
 // reads its ledger. With all three (the merge of dev into PR 1737): 11176 over 48 missions, read off the printed ladder of a full playtest on the merged tree. Was 10996.
-// 2026-11-30, GH-1907: 11176 -> 11160, -16, read off the printed per-mission credits of a full playtest on the branch. An enemy that was never ordered no longer cuts
-// the neutral wall beside it (and an aircraft never does), so the plans' fights through ex-defect openings change slightly in ROE, losses and time on 11 missions, seed
-// 424242: Beit Sahwan III 280 -> 269, Wadi Halam II 200 -> 190, Wadi Halam V 190 -> 180, Ein Qasab II 255 -> 250, Ein Qasab III 160 -> 150, Bir Tarsha II 169 -> 159,
-// Bir Tarsha IV 305 -> 295, Khan Rafid III 255 -> 265, Deir Amun II 247 -> 237, Umm Zeitoun III 280 -> 290, Umm Zeitoun IV 225 -> 265 (-16 net). Bir Tarsha III keeps its 195
-// because its two authored atgm cells now carry `stance: { kind: "breach" }` and cut the same six walls on purpose. Stars (113) and the intel count (61 of 65) did not move. Was 11176.
-const LADDER_CREDITS = 11160;
+// 2026-12-02, PR 1937 merging dev: GH-1907 (11176 -> 11160, -16) and GH-1963 (11176 -> 11188, +12) land together, 11128, read off the printed
+// ladder of a seed-424242 run on the merged branch (`PT_PLAN_SWEEP=0`). They share missions and interact: summed they would read 11172, measured it is 44 lower. Stars 113 and intel 61 of 65 did not move.
+// GH-1907: an enemy that was never ordered no longer cuts the neutral wall beside it (and an aircraft never does), so the plans' fights through
+// ex-defect openings change slightly in ROE, losses and time on 11 missions; Bir Tarsha III keeps its 195 because its two authored atgm cells
+// carry `stance: { kind: "breach" }` and cut the same six walls on purpose. GH-1963: tracked hulls pivot at 35 to 40 deg/s (the lead's ruling of
+// 1 Dec); the credit moves are Conduct bonuses that follow where the slower hulls come to rest. Stars (113) did not move. Was 11176.
+const LADDER_CREDITS = 11128;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
