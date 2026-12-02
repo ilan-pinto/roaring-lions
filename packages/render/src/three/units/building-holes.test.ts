@@ -609,7 +609,7 @@ describe('radial cracks, the lip and the rebar mesh', { timeout: 60_000 }, () =>
       expect(p(edge - 0.01).lip, `theta ${th}`).toBe(0);
     }
   });
-  it('the bars (S76): stubs from the opening\'s edge, broken 0.15-0.75 extents in and bent; outside only at the rim; about 45% kept; never cut', () => {
+  it('the bars (S76): stubs from the opening\'s edge, broken 0.3-1.0 extents in (GH-1971) and bent; outside only at the rim; about 45% kept; never cut', () => {
     const roofHeavy = { ...heavy, spall: 0.33 };
     let stubs = 0;
     let bent = 0;
@@ -633,11 +633,11 @@ describe('radial cracks, the lip and the rebar mesh', { timeout: 60_000 }, () =>
           // (The centre point itself has no direction: its depth reads 0 there, a single fragment.)
           if (!inOpening || Math.hypot(x, y) < 0.005) continue;
           stubs++;
-          // A stub: no deeper into the opening, along its ray, than 0.75 of the 0.2 extent (and the scan's step).
+          // A stub: no deeper into the opening, along its ray, than 1.0 of the 0.2 extent (GH-1971; and the scan's step).
           const th = Math.atan2(y, x);
           let depth = 0;
           while (atRoof(bare, (Math.hypot(x, y) + depth) * Math.cos(th), (Math.hypot(x, y) + depth) * Math.sin(th)).cut === 1) depth += 0.002;
-          expect(depth, `${x},${y}`).toBeLessThanOrEqual(0.75 * 0.2 + 0.01);
+          expect(depth, `${x},${y}`).toBeLessThanOrEqual(1.0 * 0.2 + 0.01);
           // Bent: off its straight line by more than half a bar.
           const off = (c: number): number => Math.abs(c - Math.round(c / 0.07) * 0.07);
           if (Math.min(off(x), off(y)) > 0.016) bent++;
@@ -778,5 +778,111 @@ describe('what a fragment is, against one hole: the plane and the depth', { time
         }
       }
     }
+  });
+});
+
+describe('GH-1971: the bars HANG into the void (S76) and read rust with a dark core (S81)', { timeout: 60_000 }, () => {
+  // The camera's view across a roof hole's plane, per unit of depth (literals from VIEW_DIRECTION (0.6124, 0.5, 0.6124): plane x
+  // is world z, plane y world x, so both 0.6124 / 0.5). A point z under the slab is SEEN 1.2247 z toward the camera's side.
+  const VIEW = 0.6124 / 0.5;
+  const heavy = spec('ragged', 0.2, 0.2, { spall: 0.33, soot: 0.5, crackCount: 6, crackReach: 2, rebar: true });
+  /** The stub fragments of seeds 0..n-1 in the opening, by half: `far` (away from the camera) or `near`. */
+  function stubs(n: number) {
+    const out: { far: boolean; x: number; y: number; depth: number; core: number; h: Hole }[] = [];
+    for (let seed = 0; seed < n; seed++) {
+      const h = roofOf(heavy, seed * 17 + 6);
+      const bare = roofOf({ ...heavy, rebar: false }, seed * 17 + 6);
+      for (let x = -0.4; x <= 0.4; x += 0.003) for (let y = -0.4; y <= 0.4; y += 0.003) {
+        const l = atRoof(h, x, y) as ReturnType<typeof atRoof> & { rebarCore?: number };
+        if (l.rebar !== 1 || atRoof(bare, x, y).cut !== 1 || Math.hypot(x, y) < 0.005) continue;
+        // How far in from the edge it reaches: out along its ray to the opening's edge (the S76 spec's measure).
+        const th = Math.atan2(y, x);
+        let depth = 0;
+        while (depth < 0.5 && atRoof(bare, (Math.hypot(x, y) + depth) * Math.cos(th), (Math.hypot(x, y) + depth) * Math.sin(th)).cut === 1) depth += 0.002;
+        out.push({ far: x * VIEW + y * VIEW < 0, x, y, depth, core: l.rebarCore ?? -1, h });
+      }
+    }
+    return out;
+  }
+
+  /** The least-squares quadratic coefficient of `c(d)` (literal normal equations, so not the code under test). */
+  function quadCoefficient(ds: number[], cs: number[]): number {
+    let s1 = 0, s2 = 0, s3 = 0, s4 = 0, t0 = 0, t1 = 0, t2 = 0;
+    const s0 = ds.length;
+    ds.forEach((d, k) => {
+      s1 += d; s2 += d * d; s3 += d ** 3; s4 += d ** 4; t0 += cs[k]; t1 += cs[k] * d; t2 += cs[k] * d * d;
+    });
+    const det = (m: number[][]): number =>
+      m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    return det([[s0, s1, t0], [s1, s2, t1], [s2, s3, t2]]) / det([[s0, s1, s2], [s1, s2, s3], [s2, s3, s4]]);
+  }
+
+  it('a bar on the far half CURVES as it goes in (a sag, quadratic in depth), where a kink alone is straight', () => {
+    // Follow each kept bar of the plane's x family in from the far edge of a big roof opening (the air strike's bay, and a big
+    // ragged), its centre at every 0.002 t of depth, and fit c(d) = a0 + a1 d + a2 d^2. The kink is LINEAR in depth (it adds to
+    // a1, either way); only the hang is quadratic: a2 = VIEW x HANG x h / len, 0.8-2.7 here, less where the edge is oblique or
+    // its teeth jog the depth. Per bar the fit is noisy; the median over every bar is the measure.
+    const a2: number[] = [];
+    for (const [shape, hw, hh] of [['bay', 0.8, 0.55], ['ragged', 0.6, 0.6]] as const) {
+      const big = spec(shape, hw, hh, { soot: 0.5, rebar: true });
+      for (let seed = 0; seed < 20; seed++) {
+        const h = roofOf(big, seed * 13 + 3);
+        const bare = roofOf({ ...big, rebar: false }, seed * 13 + 3);
+        for (let i = -6; i <= 2; i++) {
+          const x0 = i * 0.07;
+          let e = -1.6;
+          while (atRoof(bare, x0, e).cut !== 1 && e < 0) e += 0.0005;
+          if (atRoof(h, x0, e + 0.012).rebar !== 1) continue;
+          let c = x0;
+          const ds: number[] = [];
+          const cs: number[] = [];
+          for (let d = 0.012; d <= 0.14; d += 0.002) {
+            const y = e + d;
+            if (atRoof(h, c, y).rebar !== 1) {
+              let found = false;
+              for (let k = 1; k <= 8 && !found; k++) for (const sg of [-1, 1]) if (!found && atRoof(h, c + sg * k * 0.001, y).rebar === 1) {
+                c += sg * k * 0.001;
+                found = true;
+              }
+              if (!found) break;
+            }
+            let lo = c;
+            let hi = c;
+            while (atRoof(h, lo - 0.0005, y).rebar === 1 && c - lo < 0.06) lo -= 0.0005;
+            while (atRoof(h, hi + 0.0005, y).rebar === 1 && hi - c < 0.06) hi += 0.0005;
+            if (hi - lo > 0.03) continue; // a crossing bar
+            c = (lo + hi) / 2;
+            ds.push(d);
+            cs.push(c);
+          }
+          if (ds.length >= 20 && ds[ds.length - 1] >= 0.1) a2.push(quadCoefficient(ds, cs));
+        }
+      }
+    }
+    expect(a2.length, 'tracked bars').toBeGreaterThan(30);
+    const median = [...a2].sort((p, q) => p - q)[Math.floor(a2.length / 2)];
+    // Falsify (HOLE_REBAR_HANG 0, as before GH-1971): the median reads about -0.05 (0.6 with the hang).
+    expect(median, 'the median bar\'s sag').toBeGreaterThan(0.3);
+  });
+
+  it('a bar on the camera\'s half hangs under the slab out of sight: only its broken end shows, 0.3 of a far bar\'s reach', () => {
+    const all = stubs(10);
+    const near = all.filter((s) => !s.far);
+    const far = all.filter((s) => s.far);
+    expect(near.length).toBeGreaterThan(5);
+    // Falsify (the near half drawn like the far, as before): near bars reach 0.75 of the 0.2 extent.
+    const nearMax = Math.max(...near.map((s) => s.depth));
+    expect(nearMax, 'the deepest near-half bar fragment').toBeLessThanOrEqual(0.3 * 0.2 + 0.006);
+    expect(Math.max(...far.map((s) => s.depth)), 'a far bar reaches well past a near one').toBeGreaterThan(0.1);
+  });
+
+  it('a bar is rust with a dark core (S81): about half its fragments are core, the rest its rust edges', () => {
+    const all = stubs(4);
+    // Falsify (one tone, as before GH-1971): no core layer.
+    const core = all.filter((s) => s.core === 1).length;
+    const edge = all.filter((s) => s.core === 0).length;
+    expect(core + edge).toBe(all.length);
+    expect(core / all.length).toBeGreaterThan(0.3);
+    expect(core / all.length).toBeLessThan(0.7);
   });
 });

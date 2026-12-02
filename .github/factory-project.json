@@ -7,6 +7,7 @@
   "rules": [
     { "status": "Done", "closed": true },
     { "status": "Done", "labels": ["status:done"] },
+    { "status": "Ready for release", "labels": ["status:in-dev"] },
     { "status": "In review", "labels": ["factory:in-review", "factory:approved", "factory:on-train", "factory:verifying"] },
     { "status": "In progress", "labels": ["factory:building", "status:in-progress"] },
     { "status": "Ready", "labels": ["factory:ready-to-build", "factory:ruled"] },
