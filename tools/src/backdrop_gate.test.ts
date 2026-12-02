@@ -309,3 +309,34 @@ describe('check_backdrop_meshes, per kit (GH-1402 S2)', () => {
     expect(JSON.parse(out)).toEqual({ a: [['bd_house', 'bd_olive'], 2048] });
   });
 });
+
+describe('check_backdrop_meshes, rl_props (GH-1402 K2)', () => {
+  const withProps = (name: string, props: string): string[] => {
+    const g = parse(shipped);
+    const t = meshNodes(g).find((x) => x.extras.rl_piece === 'bd_terrace_a') as Record<string, unknown> & { extras: Record<string, unknown> };
+    t.extras.rl_props = props;
+    const dir = path.join(scratch, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'wadi_halam_kit.glb'), pack(g));
+    const out = execFileSync(
+      'python3',
+      ['-c', 'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; print(json.dumps(v.check_backdrop_meshes(sys.argv[2])[0]))', path.join(REPO, 'tools'), dir],
+      { encoding: 'utf8' }
+    );
+    return JSON.parse(out) as string[];
+  };
+  it('accepts a well-formed rl_props whose keys are pieces of the kit', () => {
+    expect(withProps('props-ok', JSON.stringify({ bd_olive: [[1, 2, 3], [4.5, 0, -1]] }))).toEqual([]);
+  });
+  it('fails a point that is not three numbers, and a list that is not an object of lists', () => {
+    // mutation: the point-length test dropped -> the two-number point passes
+    expect(withProps('props-short', JSON.stringify({ bd_olive: [[1, 2]] }))).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+    expect(withProps('props-list', '[[1, 2, 3]]')).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+  });
+  it("fails a prop key the kit does not carry (the loader would throw on it)", () => {
+    // mutation: the key-membership loop dropped -> passes
+    expect(withProps('props-key', JSON.stringify({ bp_eucalyptus: [[0, 0, 0]] }))).toEqual([
+      "wadi_halam_kit.glb: piece 'bd_terrace_a' has rl_props 'bp_eucalyptus', which is not a piece of 'wadi_halam_kit'",
+    ]);
+  });
+});

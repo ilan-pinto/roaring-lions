@@ -1635,8 +1635,8 @@ def check_backdrop_meshes(backdrop_root, kits=None):
          the minimum-zoom mesh) at no more than BACKDROP_LOD1_MAX of its
          LOD0's triangles: an LOD1 that is not smaller is a swap that costs
          the minimum-zoom frame what it was added to save.
-      4. The `rl_anchors` / `rl_olives` extras parse as JSON of the shape the
-         loader reads.
+      4. The `rl_anchors` / `rl_olives` / `rl_props` extras parse as JSON of the
+         shape the loader reads, and every `rl_props` key is a piece of the kit.
 
     `kits` is the registry's built kits (`load_backdrop_kits`); the tests pass their own table.
 
@@ -1749,6 +1749,25 @@ def check_backdrop_meshes(backdrop_root, kits=None):
                         ok = False
                     if not ok:
                         failures.append(f"{name}: piece {piece!r} has a malformed {key}")
+            if "rl_props" in extras:
+                # GH-1402 (K2): instanced props, {"<prop piece>": [[x, up, z], ...]} in GLB-local metres, the shape the
+                # runtime loader reads (packages/render/src/three/terrain/backdrop-load.ts). A key must be a piece of
+                # THIS kit: the loader throws on one the kit does not carry, so the gate names it first.
+                try:
+                    val = json.loads(extras["rl_props"])
+                    ok = isinstance(val, dict) and all(
+                        isinstance(k, str) and isinstance(pts, list) and all(
+                            isinstance(q, list) and len(q) == 3 and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in q)
+                            for q in pts)
+                        for k, pts in val.items())
+                except (TypeError, ValueError):
+                    ok = False
+                if not ok:
+                    failures.append(f"{name}: piece {piece!r} has a malformed rl_props")
+                else:
+                    for k in sorted(val):
+                        if k not in pieces_cap:
+                            failures.append(f"{name}: piece {piece!r} has rl_props {k!r}, which is not a piece of {kit_id!r}")
         for piece in sorted(set(pieces_cap) - set(seen)):
             failures.append(f"{name}: no mesh node for piece {piece!r} -- a map's piece list can name it")
         for piece, n in sorted(seen.items()):
