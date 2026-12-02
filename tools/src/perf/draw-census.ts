@@ -149,6 +149,35 @@ export function censusFrameDiffs(report: BackendReport, target: number): string[
   return lines;
 }
 
+/** GH-2004: the stricter reading of reproducibility. Every page's frame-0 draw list (instance counts included, so a pool that
+ *  holds 1298 particles on one page and 1311 on another differs) against page 1's, for the empty scene and the target. The
+ *  call count can agree while these differ: that is FX state that varies by page and has not yet crossed a draw. A report,
+ *  never a verdict. One line when they all agree; otherwise the first disagreeing page's diff. */
+export function censusDrawListsAgree(reports: readonly BackendReport[], target: number): string[] {
+  if (reports.length < 2) return [];
+  const lists = (r: BackendReport): readonly [string, Record<string, number> | undefined][] => [
+    ['empty scene', r.emptyCensus.drawList],
+    [`target ${target}`, r.checkpoints.find((c) => c.target === target)?.census.drawList],
+  ];
+  for (let i = 1; i < reports.length; i++) {
+    const base = lists(reports[0]);
+    const page = lists(reports[i]);
+    for (let k = 0; k < base.length; k++) {
+      const [what, a] = base[k];
+      const b = page[k][1];
+      if (a === undefined || b === undefined) return [`frame-0 draw lists: page ${i + 1} or page 1 has no list for the ${what}`];
+      const diff = drawListDiff(a, b);
+      if (diff.length === 0) continue;
+      return [
+        `frame-0 draw lists differ: page ${i + 1} against page 1, ${what} (${diff.length} line(s)):`,
+        ...diff.slice(0, 12).map((d) => `  ${d}`),
+        ...(diff.length > 12 ? [`  ... and ${diff.length - 12} more`] : []),
+      ];
+    }
+  }
+  return [`frame-0 draw lists identical across ${reports.length} pages (empty scene and target ${target}, instance counts included)`];
+}
+
 export function censusRepeatsAgree(reports: readonly BackendReport[], target: number): string[] | null {
   if (reports.length < 2) return null;
   const key = (r: BackendReport): string => {

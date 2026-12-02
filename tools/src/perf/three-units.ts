@@ -710,6 +710,29 @@ interface DrawnObject {
   parent?: DrawnObject | null;
 }
 
+/** GH-2004: the renderer's four particle tiers, by their field names. Their meshes are unnamed in the renderer, so a draw key read
+ *  `(unnamed)/Mesh xN ShaderMaterial`; the bench names any that has no name of its own, so the census says which tier. Bench-only:
+ *  a mesh's `name` changes no draw. */
+export const PARTICLE_TIER_FIELDS = [
+  'particleInstancerBelow',
+  'particleInstancerAbove',
+  'particleInstancerBelowAdditive',
+  'particleInstancerAboveAdditive',
+] as const;
+
+export function nameParticleTiers(renderer: Renderer): number {
+  const r = renderer as unknown as Partial<Record<(typeof PARTICLE_TIER_FIELDS)[number], { mesh?: { name: string } }>>;
+  let named = 0;
+  for (const field of PARTICLE_TIER_FIELDS) {
+    const mesh = r[field]?.mesh;
+    if (mesh !== undefined && mesh.name === '') {
+      mesh.name = field;
+      named++;
+    }
+  }
+  return named;
+}
+
 /** GH-2004: one draw's key: its pass, the object (or its nearest named ancestor and its own type), its instance count when
  *  instanced, and the material type. */
 export function drawKey(pass: 'shadow' | 'colour', object: DrawnObject, material: { type?: string } | null | undefined): string {
@@ -891,6 +914,9 @@ export async function runBackendCurve(
   onProgress?.(`[${backend}] init() quality=${quality}${censusOnly ? ' census-only' : ''}`);
   await renderer.init(host);
   renderer.useEmitters(vfxEmitters as EmitterSpec[], paletteColor);
+  if (nameParticleTiers(renderer) !== PARTICLE_TIER_FIELDS.length) {
+    onProgress?.(`[${backend}] note: not every particle tier was found to name (a renamed field); the census keys stay unnamed for it`);
+  }
 
   onProgress?.(`[${backend}] loading meshes (roster + map structures)...`);
   await loadAllMeshes(renderer, map);

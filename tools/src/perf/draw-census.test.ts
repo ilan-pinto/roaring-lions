@@ -1,8 +1,8 @@
 // The census gate's verdict (GH-1411), on literal reports. The gate's own falsification is a renderer mutation run
 // through the CI command (the commit message); these hold the decision logic the mutation goes through.
 import { describe, expect, it } from 'vitest';
-import { CENSUS_BUDGET, censusFrameDiffs, censusRepeatsAgree, censusVerdict, drawListDiff, type CensusBudget } from './draw-census';
-import { readCensus } from './three-units';
+import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict, drawListDiff, type CensusBudget } from './draw-census';
+import { nameParticleTiers, readCensus } from './three-units';
 import type { BackendReport, CheckpointReport } from './three-units';
 
 const BUDGET: CensusBudget = {
@@ -175,6 +175,39 @@ describe('the census names the objects behind a disagreement (GH-2004)', () => {
     expect(censusFrameDiffs(report([100, 101, 100], [3100, 3100, 3100]), 300)).toEqual([
       "empty scene: frame 2 read 101 against frame 1's 100, with no draw list to compare",
     ]);
+  });
+
+  it('the draw-list report sees FX state that differs by page even when the call counts agree', () => {
+    const a = report([100, 100, 100], [3100, 3100, 3100]);
+    const b = report([100, 100, 100], [3100, 3100, 3100]);
+    for (const r of [a, b]) r.emptyCensus.drawList = { 'colour post MeshBasicMaterial': 100 };
+    a.checkpoints[1].census.drawList = { 'colour particleInstancerBelow x1298 ShaderMaterial': 1, 'colour post MeshBasicMaterial': 100 };
+    b.checkpoints[1].census.drawList = { 'colour particleInstancerBelow x1311 ShaderMaterial': 1, 'colour post MeshBasicMaterial': 100 };
+    expect(censusRepeatsAgree([a, b], 300)).toBeNull();
+    // Falsify (the report compares call counts only, or skips the target): it reads identical.
+    expect(censusDrawListsAgree([a, b], 300)).toEqual([
+      'frame-0 draw lists differ: page 2 against page 1, target 300 (2 line(s)):',
+      '  -1 colour particleInstancerBelow x1298 ShaderMaterial',
+      '  +1 colour particleInstancerBelow x1311 ShaderMaterial',
+    ]);
+    b.checkpoints[1].census.drawList = { ...a.checkpoints[1].census.drawList };
+    expect(censusDrawListsAgree([a, b], 300)).toEqual([
+      'frame-0 draw lists identical across 2 pages (empty scene and target 300, instance counts included)',
+    ]);
+    expect(censusDrawListsAgree([a], 300)).toEqual([]);
+  });
+
+  it('the bench names the four particle tiers by their field, and leaves a name the renderer gave alone', () => {
+    const fake = {
+      particleInstancerBelow: { mesh: { name: '' } },
+      particleInstancerAbove: { mesh: { name: 'kept' } },
+      particleInstancerBelowAdditive: { mesh: { name: '' } },
+    };
+    // Falsify (names nothing, or overwrites a given name, or counts a missing tier): the count or a name is wrong.
+    expect(nameParticleTiers(fake as never)).toBe(2);
+    expect(fake.particleInstancerBelow.mesh.name).toBe('particleInstancerBelow');
+    expect(fake.particleInstancerAbove.mesh.name).toBe('kept');
+    expect(fake.particleInstancerBelowAdditive.mesh.name).toBe('particleInstancerBelowAdditive');
   });
 
   it('readCensus records frame 0\'s draws by pass, object and material, and counts the calls as before', () => {
