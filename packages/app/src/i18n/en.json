@@ -837,6 +837,7 @@
   "kit.level.1": "Kit I",
   "kit.level.2": "Kit II",
   "kit.level.3": "Kit III",
+  "kit.level.branch": "{level}, {branches}",
   "kit.pips.aria": "Kit: {tracks}",
   "kit.pips.track": "{track} {n} of {m}",
   "garage.chip.earned": "Earned",
