@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "5288d23d3643e7fc531778d1b1dcd41d962d8fcc",
-  "blessedAt": "2026-12-01T20:29:33.514Z",
-  "reason": "soft-smoke after GH-1962 (PR 1965): the blast dust is grey-brown, taller in step with the weapon, and the RPG and air strike gain a grounded cloud and a dense core; CI visual-scenes (1) read soft-smoke 61195 px / 3.5325 against the baseline, the one gated scenario that moved",
+  "commit": "63e453b8f811ce2ebdbd65e77b5667c4007e9706",
+  "blessedAt": "2026-12-02T16:02:19.657Z",
+  "reason": "GH-1907: an idle atgm_cell no longer fires at a wall in qarn_hadid's KDF sandbox, so wall (32,10) stands (minimap), its impact flash no longer evicts an on-screen muzzle flash from the 8-light pool (aftermath, rubble), and the grenade billows' seeded stream is not advanced (soft-smoke). Traced by RL Mac and RL Old Mac on CI run 46898648473.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "852a25ee153c106281dae5e85261f4f1284826684c2266dad8b48f48a850b6ea"
+      "sha256": "4f56af743079f8417b8893f6c133e56134607b969763f9bf1ad4e6dffadad1e8"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d2c1b98e356fe2822afa7dccc2d56728fb006cbd1b07f83bb3ca251173408a40"
+      "sha256": "4adca146905f6bbe960f3db5c2d78c1ea894aa12ffda430e4c5d6b46418fa730"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "3560d4d1e419ea03db6f29af71bde02add9ffe86fa52d0108259ba3dfbfd7789"
+      "sha256": "22c6bc043574186fa8ff6c50de5a83c76c7db3c478877fc850e8fa724aff176f"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "0801b3458b93e1ffaca74194e4bbb1d26474a67f966dab5986745a9847d15dec"
+      "sha256": "214a0cd6f51d7fa19e737edd386daac9550fa7d8bcd6e27b1053367fb14b396d"
     }
   }
 }
