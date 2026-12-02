@@ -390,7 +390,7 @@ export function endOfSeat(seat: Seat): SpawnEnd {
  *  `beit_sahwan_outskirts`' room seats are no longer the heuristic's: after
  *  PR #721 the mirror read west 38 / east 10 there, and its measured seats
  *  live in `VERSUS_SEATS` (packages/app/src/net/versus-seats.ts). */
-export const VERSUS_FAIR_MAPS: readonly string[] = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l'];
+export const VERSUS_FAIR_MAPS: readonly string[] = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l', 'long_crest'];
 
 // The large 80x80 map (GH-913 L8) joins as a MIRROR-ONLY map, the lead's ruling of 1 Nov: its mirror was
 // accepted at the shipped seat (12,12) on the 576-seed reading (west 52.3%), while its KDF-vs-Sarim cells
@@ -427,7 +427,7 @@ export const FACTION_MATCHUP_MAPS: readonly string[] = ['tel_marum', 'wadi_tarfa
  *  A TWIN of `cap_minutes` in data/versus/<map>.json, kept here because the Worker imports @lions/net and
  *  not @lions/data (it would pull every map into the bundle for one number).
  *  `tools/src/validate_versus_rules.test.ts` holds this table to every rules file, both ways. */
-export const MAP_CAP_MINUTES: Readonly<Record<string, number>> = { rujm_sawda: 35, wadi_tarfan_l: 35, milh_flats_l: 35 };
+export const MAP_CAP_MINUTES: Readonly<Record<string, number>> = { rujm_sawda: 35, wadi_tarfan_l: 35, milh_flats_l: 35, long_crest: 35 };
 
 /** GH-976 v2: the maps a FLAG room plays the set-up rules on: the four `WIN_MODE_FAIR_MAPS.flag` lists (the lead's rulings of
  *  12 Nov: relisted five, then milh_flats delisted; change both together). milh_flats keeps a staged

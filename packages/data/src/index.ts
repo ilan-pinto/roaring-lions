@@ -24,6 +24,7 @@ import telMarumVersus from '../../../data/versus/tel_marum.json';
 import wadiTarfanVersus from '../../../data/versus/wadi_tarfan.json';
 import wadiTarfanLVersus from '../../../data/versus/wadi_tarfan_l.json';
 import milhFlatsLVersus from '../../../data/versus/milh_flats_l.json';
+import longCrestVersus from '../../../data/versus/long_crest.json';
 import beitSahwanOutskirtsModes from '../../../data/versus/modes/beit_sahwan_outskirts.json';
 import milhFlatsLModes from '../../../data/versus/modes/milh_flats_l.json';
 import milhFlatsModes from '../../../data/versus/modes/milh_flats.json';
@@ -388,6 +389,7 @@ export {
  *  income zones. data/versus/*.json against versus_rules.schema.json. */
 export const versusRules: Readonly<Record<string, VersusRulesJson>> = {
   milh_flats_l: milhFlatsLVersus as unknown as VersusRulesJson,
+  long_crest: longCrestVersus as unknown as VersusRulesJson,
   rujm_sawda: rujmSawdaVersus as unknown as VersusRulesJson,
   tel_marum: telMarumVersus as unknown as VersusRulesJson,
   wadi_tarfan: wadiTarfanVersus as unknown as VersusRulesJson,
