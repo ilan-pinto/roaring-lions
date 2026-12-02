@@ -53,6 +53,7 @@ import { internals } from './snapshot';
 import { FWD_TICKS, forwardDrive, forwardWorld } from './runtime-forward-world.test-helper';
 import { GATE_WORLD_TICKS, gateWorld, runGateWorld } from './gate-world.test-helper';
 import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fire-world.test-helper';
+import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -1918,5 +1919,43 @@ describe('determinism of the versus works world (400-tick replay, works-only run
 
   it('the pinned hash', () => {
     expect(versusWorksReplay()).toBe(VERSUS_WORKS_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// AIR_ONLY_WORLD_PIN (GH-1896): a NEW pin, not a moved one. No other replay in this file switches the aircraft-only end rule on, so the deferred
+// `airOnlyGrace` block (the grace and the two clocks) is outside all of them; this is the replay that sees it. The world is
+// `air-only-world.test-helper.ts`'s, 2,400 ticks: side 0's ground units fall at tick 100 (the clock starts), it fields one at 700 (the clock stops),
+// that one falls at 900 (a fresh clock), and the grace runs out at tick 2,100. The test asserts WHEN, so a change that quietly moves the rule fails
+// here and not only on the number.
+
+function airOnlyWorldRun(): { hash: number; lostAt: number; lostAtFirstWindow: boolean } {
+  const w = airOnlyWorld();
+  let lostAt = -1;
+  let lostAtFirstWindow = false;
+  for (let t = 0; t < AIR_ONLY_WORLD_TICKS; t++) {
+    w.drive(t);
+    w.sim.tick();
+    if (lostAt < 0 && w.sim.airOnlyLost(0)) lostAt = w.sim.tickCount;
+    if (t === 100 + AIR_ONLY_GRACE + 20) lostAtFirstWindow = w.sim.airOnlyLost(0);
+  }
+  return { hash: w.sim.hash(), lostAt, lostAtFirstWindow };
+}
+
+// AIR_ONLY_WORLD_PIN: born 2026-12-01 (GH-1896), read from the first run. It moves when the rule, its clock or its fold changes; say why in the
+// commit that moves it. With the grace read as `>` for `>=` (the falsification) `lostAt` reads one tick later.
+const AIR_ONLY_WORLD_PIN = 1855180556;
+
+describe('determinism of an aircraft-only world (2,400-tick replay, GH-1896)', () => {
+  it('two runs from the seed agree, and the clock runs as the world says: not at the first window (it was stopped), lost at 900 + 1,200', () => {
+    const a = airOnlyWorldRun();
+    const b = airOnlyWorldRun();
+    expect(b.hash).toBe(a.hash);
+    expect(a.lostAtFirstWindow).toBe(false);
+    expect(a.lostAt).toBe(AIR_ONLY_REFALL_TICK + AIR_ONLY_GRACE);
+  });
+
+  it('the pinned hash', () => {
+    expect(airOnlyWorldRun().hash).toBe(AIR_ONLY_WORLD_PIN);
   });
 });

@@ -29,6 +29,10 @@
 // every older save and the epoch moves with it. No pin moved and none was added (the fold is behind `barrierLive`, which no shipped
 // world sets), so the fingerprint stays: the two shipped mission saves in tools/src/fixtures/old-mission-saves were re-made at this build
 // and read the SAME hashes as the epoch-3 pair, which is the proof that the slice changes no shipped mission's play.
-export const SIM_EPOCH_RECORD = { epoch: 4, fingerprint: 4288273075 } as const;
+// Epoch 5, fingerprint 4212545073: the aircraft-only end rule (GH-1896) ADDED `AIR_ONLY_WORLD_PIN` and appended two sim snapshot rows
+// (`airOnlyGrace`, `airOnlySince`), so the snapshot schema digest refuses every older save and the epoch moves with it; and a versus
+// annihilation room now folds the rule's block into its hash, so every versus-world digest moved (a mid-mission save is a mission's, and no
+// mission switches the rule on: the golden pins and every mission replay did not move).
+export const SIM_EPOCH_RECORD = { epoch: 5, fingerprint: 4212545073 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
