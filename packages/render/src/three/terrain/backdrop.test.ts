@@ -24,7 +24,6 @@ import {
   FADE_TO,
   AO_RING_TILES,
   placeKit,
-  PASTURE_FLOOR,
   type BackdropSpec,
   type LoadedBackdropKit,
 } from './backdrop';
@@ -225,20 +224,6 @@ describe('buildBackdrop', () => {
     expect(floorTexDisposed).toBe(true);
     expect(atlasDisposed).toBe(false);
     expect(oliveDisposed).toBe(false);
-  });
-});
-
-describe("the floor is the theme's (GH-1402 S1)", () => {
-  const floorBytes = (b: ReturnType<typeof buildBackdrop>): Uint8Array =>
-    (((b.group.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).map as THREE.DataTexture).image.data as Uint8Array;
-  it('draws the pasture when no floor is given, and the given floor when one is', () => {
-    const none = buildBackdrop(SPEC, loaded(), RIM, W, H, '#1a1a1a');
-    const pasture = buildBackdrop(SPEC, loaded(), RIM, W, H, '#1a1a1a', PASTURE_FLOOR);
-    const rossa = buildBackdrop(SPEC, loaded(), RIM, W, H, '#1a1a1a', { ground: ['karst.1', 'karst.2'], patch: ['terracotta.1', 'terracotta.2'], patchShare: 0.4 });
-    expect(floorBytes(none).length).toBeGreaterThan(0);
-    expect(Buffer.from(floorBytes(pasture)).equals(Buffer.from(floorBytes(none)))).toBe(true);
-    expect(Buffer.from(floorBytes(rossa)).equals(Buffer.from(floorBytes(none)))).toBe(false);
-    for (const b of [none, pasture, rossa]) disposeBackdrop(b);
   });
 });
 

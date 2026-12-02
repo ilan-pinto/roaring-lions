@@ -153,14 +153,14 @@ One line per shipped map, the source of record being `tools/backdrop/regions.jso
 | `wadi_tarfan` | a Negev or Arava desert wadi; the fords run diagonally, so no ns or ew valley | `escarpment_kit` | - | S8 (kit K3 'escarpment', built after K2's batch is seen, D2) |
 | `wadi_tarfan_l` | a Negev or Arava desert wadi; the fords run diagonally, so no ns or ew valley | `escarpment_kit` | - | S7 then S8 (96x96: kit K3, thinned to hold the placed cap, D5) |
 
-## 10. S1: the layout tool, the registry and the floor tones (2 Dec 2026)
+## 10. S1: the layout tool and the registry (2 Dec 2026)
 
 As built (GH-1402 S1):
 
 - **The registry** is `tools/backdrop/kits.json`: per kit its label, `built`, grammar axes, GLB and shipped paths, `textured`, atlas edge and the piece list with caps. K1 is built; K2 and K3 are rows with `built: false` and no paths. `tools/src/backdrop_kits.test.ts` pins every other copy against it (`TEXTURED_BACKDROP_KITS`, `KIT_PIECES`, `TEXTURED_BACKDROP_EXEMPT`, `BACKDROP_PIECES`, `BACKDROP_ATLAS_PX`, `BACKDROP_MESHES`, the GLB on disk), and the S0 census takes its kit names from it.
 - **`pnpm backdrop:layout`**: `--kit` (default: the block's kit, else the map's region-table row; the S0 table, not the theme, because the table already names a kit per map), `--valley`, `--check` (every committed block, or one map: the grammar's output, or HAND-EDITED and what differs; exit 1 if any differs), `--write` that refuses an existing block unless `--force`, and `--file` (the tests' copies). It refuses an unknown kit, a kit not built yet, a valley the kit has no grammar for, and a map side that is not a multiple of 16 tiles. `--check` today: `wadi_halam_4` is the grammar's output; `ein_qasab_3` (2 rows) and `jebel_matar` (1 row) are hand-edited.
 - **Sizes past 48.** The north side now carries one far wall per 16-tile slot past the head wall, terraces run on at the 8-tile pitch to the corner, scree sits at a 22-tile pitch, and crests follow every 16 tiles. On a 48 map the output is byte-identical (seeds 3, 7 and 11 compared; `wadi_halam_4`'s committed block still equals a fresh layout).
-- **Theme floor tones.** `TerrainTones.backdropFloor` (palette keys: a ground ladder, a patch ladder and its share), set next to `TERRAIN_THEMES`: highland is grey limestone and maquis with terra rossa patches, arid is loess and reg with dust. Green and wetland name none and draw the approved pasture byte for byte (pinned by hash). No map with a block changes a pixel.
+- **Theme floor tones** are split into their own PR (branch `claude/gh1402-s1-floor`): the floor bake lives in `terrain/backdrop.ts`, a ported area whose node twin must change in the same PR (`twin-check.ts`). The change is CPU-side, outside the GLSL, and the node path draws the same baked texture, so it needs the verified `outside-shader` exemption, which is a lead ruling.
 
 **The grammar on the large maps** (K1 `ns` grammar forced with `--kit=wadi_halam_kit --valley=ns`, in memory, nothing written; lozenge and triangles from `placeKit` and `lozengeIntrusions`, the lozenge test's own calls):
 
