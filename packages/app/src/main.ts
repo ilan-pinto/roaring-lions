@@ -5184,7 +5184,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             spriteIsIcon: portraitIcons.has(u.id),
             // The same one read the chips and the card make.
             kit: kitLevelOf(u.id),
-            // GH-1384: the branches the kit sign splits its corner star for (empty while BRANCHES_OPEN is false).
+            // GH-1384: the branches the kit sign splits its corner star for (empty while the branch switch is closed).
             kitBranches: kitByType.get(u.id)?.branches ?? [],
             tags: doctrineTags(bucket, abilities),
             blurb: 'blurb' in u ? localizedUnit(u as { id: string; blurb?: string }).blurb : undefined,

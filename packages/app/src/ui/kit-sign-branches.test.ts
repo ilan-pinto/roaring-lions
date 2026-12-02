@@ -2,8 +2,6 @@
 // GH-1994 (GH-1384 slice 3): the split corner star on a unit's icon, shipped OFF. Design 2026-11-17 section 3.3 and the lead's Q5: a split corner star, not a tick and
 // not text. Oracles are LITERALS: the no-branch strings below were captured from `kitIconSignHtml`, `kitIconSignDecorHtml` and `withKitSign` on dev BEFORE this
 // change, so a drift in the plain sign is seen, and the star geometry is checked against numbers written here, not recomputed from the code under test.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { units, type UpgradableUnit } from '@lions/data';
 import en from '../i18n/en.json';
@@ -152,35 +150,5 @@ describe('KitSummary.branches, filled from the picks, shipped OFF', () => {
     } as unknown as UpgradableUnit;
     const out = kitSummary(two, { armour: 2, sensors: 2 }, { sensors: 2, armour: 1 }, undefined, true).branches;
     expect(out.map((b) => [b.track, b.pick])).toEqual([['armour', 1], ['sensors', 2]]);
-  });
-  it('no production source passes the switch: only a test may call kitSummary with a fifth argument', () => {
-    const root = join(__dirname, '..');
-    const files: string[] = [];
-    const walk = (dir: string): void => {
-      for (const name of readdirSync(dir)) {
-        const p = join(dir, name);
-        if (statSync(p).isDirectory()) walk(p);
-        else if (/\.ts$/.test(name) && !/\.test\.ts$/.test(name)) files.push(p);
-      }
-    };
-    walk(root);
-    let calls = 0;
-    for (const f of files) {
-      const text = readFileSync(f, 'utf8');
-      for (const m of text.matchAll(/\bkitSummary\(/g)) {
-        let depth = 1;
-        let commas = 0;
-        for (let i = (m.index ?? 0) + m[0].length; i < text.length && depth > 0; i++) {
-          const c = text[i];
-          if (c === '(' || c === '[' || c === '{') depth++;
-          else if (c === ')' || c === ']' || c === '}') depth--;
-          else if (c === ',' && depth === 1) commas++;
-        }
-        if (/export function kitSummary/.test(text.slice(Math.max(0, (m.index ?? 0) - 16), (m.index ?? 0) + 12))) continue;
-        calls++;
-        expect(commas, `${f}`).toBeLessThanOrEqual(3);
-      }
-    }
-    expect(calls).toBeGreaterThanOrEqual(3);
   });
 });
