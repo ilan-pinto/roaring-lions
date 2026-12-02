@@ -1193,6 +1193,7 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   registration.
 - **Not in S1:** the per-map structure count (Q9, refuse over 200), the foot cost, wire/berm/rubble, `buildable` and the
   line drag, the `demolish` relabel, `blade_s`.
+
 ## The aircraft-only end rule (GH-1896)
 
 The lead's ruling of 30 Nov 2026: in a versus annihilation room (and so every computer-seat match) a side whose every living unit is an aircraft loses

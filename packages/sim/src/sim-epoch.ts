@@ -39,7 +39,7 @@
 // it, on sim-guard's reading of this file's rule (the lead's call, flagged in the PR).
 // Epoch 6, fingerprint 925173812: the medic TEND job (GH-1946 slice 2a) ADDED `tuning.ts` exports (MED_TENDING, MED_TENDING_ORDERED, TEND_*) and the `tend` command
 // kind, and moved no pin and no snapshot row (a command row is queue state, encoded only when queued), with the job's data OFF: no shipped medic declares
-// `rescue.tend_radius_tiles`, so no world runs it. Only the fingerprint follows the tuning list; the epoch stays at the rejoin's 6.
+// `rescue.tend_radius_tiles`, so no world runs it and no save restores differently. Only the fingerprint follows the tuning list; the epoch stays 6.
 export const SIM_EPOCH_RECORD = { epoch: 6, fingerprint: 925173812 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
