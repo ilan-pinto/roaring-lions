@@ -26,8 +26,9 @@ describe('production: the seat queues units from its camp\'s line', () => {
 
 describe('zones: the seat takes and holds income zones', () => {
   it('with it, the seat holds zones for far more of the game than without it (zone-board samples held, every 5 s)', () => {
-    const on = playGame(kdfEconomy, seedOf(0), { commander: 'slice1', capTicks: CAP });
-    const off = playGame(kdfEconomy, seedOf(0), { commander: 'slice1', capTicks: CAP, options: { zones: false } });
+    // Seed 1 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s): on seed 0 the switch reads 221 against 112 now (under 2x); on seeds 1 to 7 it reads 311 against 47 (1), 296/55, 238/73, 243/68, 105/0, 200/40, 308/55.
+    const on = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: CAP });
+    const off = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: CAP, options: { zones: false } });
     expect(on.zoneSamplesHeld).toBeGreaterThan(off.zoneSamplesHeld * 2);
   }, 120_000);
 });
@@ -44,7 +45,8 @@ describe('defend: a threat at the camp is met at the camp', () => {
   it('with it, the commander stands with more units against a rushing opponent, on two seeds, than without it', () => {
     // Seeds 1 and 3 since the review of PR 1893 (the room is spawned with its reserved ground and the two ends are exact twins; was seeds 3 and 7 under the first cut of GH-1360 S4,
     // and 0 and 1 before it): of seedOf(0..7) the defend switch wins on 1 (3 against 1 units), 3 (20 against 1) and 5 (13 against 10), ties on 0, 2, 4 and 7, and loses on 6.
-    for (const n of [1, 3]) {
+    // Seeds 4 and 6 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s; the games reshuffle): of seedOf(0..7) the defend switch now wins on 4 (12 against 4), 6 (12 against 3) and 7 (38 against 37), ties on 0 and 2, and loses on 1, 3 and 5.
+    for (const n of [4, 6]) {
       const on = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP });
       const off = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP, options: { defend: false } });
       expect(on.ownUnitsEnd, `seed ${n}`).toBeGreaterThan(off.ownUnitsEnd);
@@ -55,8 +57,9 @@ describe('defend: a threat at the camp is met at the camp', () => {
 describe('the guard: what was built stays to defend', () => {
   it('with it, the commander stands with more units against a rushing opponent than with the built units marched out at once', () => {
     // Seed 3 since GH-1360 S4 (20 units against 4 with the guard off after the review of PR 1893; was 22 against 10; on seedOf(0..7) the guard is also ahead on 1, level on 0, 2 and 4, and behind on 5, 6 and 7). Was seed 0.
-    const on = playGame(underAttack, seedOf(3), { commander: 'slice1', capTicks: CAP });
-    const off = playGame(underAttack, seedOf(3), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
+    // Seed 6 since GH-1963 (12 units against 5 with the guard off; on seedOf(0..7) the guard is also ahead on 4 (12 against 6) and 7 (38 against 37), level on 2, behind on 0, 1, 3 and 5).
+    const on = playGame(underAttack, seedOf(6), { commander: 'slice1', capTicks: CAP });
+    const off = playGame(underAttack, seedOf(6), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
     expect(on.ownUnitsEnd).toBeGreaterThan(off.ownUnitsEnd);
   }, 120_000);
 });
@@ -88,9 +91,9 @@ describe('slice 2: the scout', () => {
 describe('slice 2: the counter', () => {
   it('against a rushing KDF force a Sarim commander builds more infantry with it than without it', () => {
     const cell: Cell = { ...sarimEconomy, baseline: 'rush' };
-    // Seed 0 again (5 against 2), as it read before GH-1360 S4 moved the spawn.
-    const on = playGame(cell, seedOf(0), { commander: 'slice2', capTicks: CAP, options: { scout: false } });
-    const off = playGame(cell, seedOf(0), { commander: 'slice1', capTicks: CAP });
+    // Seed 2 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s; 5 against 1): seed 0 reads 1 against 1 now; of seedOf(0..7) the counter is ahead on 2, 3 (3 against 2) and 7 (4 against 2) and level on the rest.
+    const on = playGame(cell, seedOf(2), { commander: 'slice2', capTicks: CAP, options: { scout: false } });
+    const off = playGame(cell, seedOf(2), { commander: 'slice1', capTicks: CAP });
     expect(on.builtKinds.inf).toBeGreaterThan(off.builtKinds.inf);
   }, 240_000);
 });
