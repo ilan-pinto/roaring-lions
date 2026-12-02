@@ -4,7 +4,8 @@
 //
 // Run by `.github/workflows/factory-dev-status.yml` when a PR into dev is merged:
 //   1. the issues the PR's BODY closes (`Closes GH-NNN`, the PR template's line; the same reader as promote-status);
-//   2. each such open issue the factory marked status:in-progress gets status:in-dev and loses status:in-progress.
+//   2. each such open issue the factory marked status:in-progress gets status:in-dev and loses status:in-progress (an
+//      issue left with both by a partly failed run has the swap finished on a re-run).
 // An issue not in progress, already in dev, done, closed, missing or a PR is SKIPPED and listed, never guessed at.
 //
 //   node tools/factory/dev-status.mjs --pr=<n>            # dry run: print the plan, change nothing
@@ -30,11 +31,15 @@ export function planDevFlip(pr, issues) {
     else if (issue.isPr) skipped.push({ issue: n, why: 'is a pull request, not an issue' });
     else if (issue.state !== 'open') skipped.push({ issue: n, why: 'already closed' });
     else if (issue.labels.includes(DONE)) skipped.push({ issue: n, why: `already ${DONE}` });
-    else if (issue.labels.includes(IN_DEV)) skipped.push({ issue: n, why: `already ${IN_DEV}` });
+    // A re-run after a partial write (in-dev added, in-progress not yet removed) finishes the swap rather than skipping it.
+    else if (issue.labels.includes(IN_DEV)) {
+      if (issue.labels.includes(IN_PROGRESS)) flip.push({ issue: n, addInDev: false });
+      else skipped.push({ issue: n, why: `already ${IN_DEV}` });
+    }
     // The same safety rule as promote-status (steward review of PR 1865): a PR body edited after the merge can name only
     // an issue that was already in work.
     else if (!issue.labels.includes(IN_PROGRESS)) skipped.push({ issue: n, why: `not ${IN_PROGRESS} (label it by hand if it is done)` });
-    else flip.push({ issue: n });
+    else flip.push({ issue: n, addInDev: true });
   }
   return { flip, skipped };
 }
@@ -96,7 +101,7 @@ async function main(argv) {
     '',
     apply ? 'Applied.' : 'Dry run: nothing changed.',
     '',
-    ...plan.flip.map((f) => `- GH-${f.issue} -> ${IN_DEV} (ready for the next release)`),
+    ...plan.flip.map((f) => `- GH-${f.issue} -> ${IN_DEV} (ready for the next release)${f.addInDev ? '' : `: finishing an earlier run, removing ${IN_PROGRESS}`}`),
     ...plan.skipped.map((s) => `- GH-${s.issue} skipped: ${s.why}`),
     ...(plan.flip.length + plan.skipped.length === 0 ? ['The PR body closes no issue, so nothing was flipped.'] : []),
   ]);
@@ -104,7 +109,7 @@ async function main(argv) {
   const failed = [];
   for (const f of plan.flip) {
     try {
-      await github('POST', `/repos/${repo}/issues/${f.issue}/labels`, token, { labels: [IN_DEV] });
+      if (f.addInDev) await github('POST', `/repos/${repo}/issues/${f.issue}/labels`, token, { labels: [IN_DEV] });
       await github('DELETE', `/repos/${repo}/issues/${f.issue}/labels/${encodeURIComponent(IN_PROGRESS)}`, token);
     } catch (err) {
       failed.push(`GH-${f.issue}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);

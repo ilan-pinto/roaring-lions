@@ -16,6 +16,16 @@ describe('weekOf: Sunday to Saturday, Israel time', () => {
     expect(weekOf(Date.parse('2026-12-05T22:01:00Z')).title).toBe('Week of 2026-12-06'); // Sun 00:01 in Israel
     expect(weekOf(Date.parse('2026-07-04T21:30:00Z')).title).toBe('Week of 2026-07-05'); // Sun 00:30 in Israel (summer)
   });
+  it('holds across the March switch to summer time (Israel moves to UTC+3 on Friday 27 Mar 2026, 02:00)', () => {
+    expect(weekOf(Date.parse('2026-03-27T00:30:00Z')).title).toBe('Week of 2026-03-22'); // Fri 03:30, just after the switch
+    expect(weekOf(Date.parse('2026-03-28T20:30:00Z')).title).toBe('Week of 2026-03-22'); // Sat 23:30, UTC+3
+    expect(weekOf(Date.parse('2026-03-28T21:30:00Z')).title).toBe('Week of 2026-03-29'); // Sun 00:30, UTC+3 (00:30 Sat night in UTC+2)
+  });
+  it('holds across the October switch back to winter time (UTC+2 from Sunday 25 Oct 2026, 02:00)', () => {
+    expect(weekOf(Date.parse('2026-10-24T20:30:00Z')).title).toBe('Week of 2026-10-18'); // Sat 23:30, UTC+3
+    expect(weekOf(Date.parse('2026-10-24T21:30:00Z')).title).toBe('Week of 2026-10-25'); // Sun 00:30, UTC+3, the night of the switch
+    expect(weekOf(Date.parse('2026-10-25T00:30:00Z')).title).toBe('Week of 2026-10-25'); // Sun 02:30, UTC+2, after it
+  });
   it('the daily run at 03:17 UTC on a Sunday is in the new week', () => {
     expect(weekOf(Date.parse('2026-12-06T03:17:00Z')).title).toBe('Week of 2026-12-06');
   });

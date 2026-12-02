@@ -9,7 +9,7 @@ const open = (number: number, labels: string[]): IssueNow => ({ number, state: '
 describe('planDevFlip', () => {
   it('marks each open in-progress issue the body closes as in dev', () => {
     const plan = planDevFlip({ number: 50, body: 'Closes GH-1. Fixes GH-2' }, new Map([[1, open(1, ['status:in-progress'])], [2, open(2, ['status:in-progress', 'risk:R7-ci'])]]));
-    expect(plan).toEqual({ flip: [{ issue: 1 }, { issue: 2 }], skipped: [] });
+    expect(plan).toEqual({ flip: [{ issue: 1, addInDev: true }, { issue: 2, addInDev: true }], skipped: [] });
   });
 
   it('skips, and names, every issue it must not flip', () => {
@@ -32,6 +32,11 @@ describe('planDevFlip', () => {
       { issue: 7, why: 'not found' },
       { issue: 8, why: 'is a pull request, not an issue' },
     ]);
+  });
+
+  it('finishes a swap a failed run left half done (both labels): removes in-progress, adds nothing', () => {
+    const plan = planDevFlip({ number: 80, body: 'Closes GH-12' }, new Map([[12, open(12, ['status:in-dev', 'status:in-progress'])]]));
+    expect(plan).toEqual({ flip: [{ issue: 12, addInDev: false }], skipped: [] });
   });
 
   it('reads no claim from code, a negation or a title', () => {
