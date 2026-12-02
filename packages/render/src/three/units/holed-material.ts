@@ -72,8 +72,13 @@ import {
   HOLE_PITS_MIN,
   HOLE_PITS_SPAN,
   HOLE_REACH_EXT,
-  HOLE_REBAR_IN_TOWARD_CRACK,
+  HOLE_REBAR_CORE,
+  HOLE_REBAR_HANG,
+  HOLE_REBAR_HANG_MIN,
   HOLE_REBAR_KINK,
+  HOLE_REBAR_NEAR_LEN,
+  HOLE_REBAR_VIEW_X,
+  HOLE_REBAR_VIEW_Y,
   HOLE_REBAR_KINK_AT,
   HOLE_REBAR_HALF_WIDTH,
   HOLE_REBAR_KEEP,
@@ -82,7 +87,6 @@ import {
   HOLE_REBAR_STUB_FLOOR_TILES,
   HOLE_REBAR_STUB_MIN,
   HOLE_REBAR_STUB_SPAN,
-  HOLE_REBAR_TOWARD_CRACK,
   HOLE_RUBBLE_CELL_TILES,
   HOLE_RUBBLE_KEEP,
   HOLE_RUBBLE_TILES,
@@ -103,6 +107,8 @@ import {
   HOLE_SALT_REBAR_BEND_X,
   HOLE_SALT_ROOF_RIM,
   HOLE_SALT_REBAR_BEND_Y,
+  HOLE_SALT_REBAR_HANG_X,
+  HOLE_SALT_REBAR_HANG_Y,
   HOLE_SALT_REBAR_LEN_X,
   HOLE_SALT_REBAR_LEN_Y,
   HOLE_SALT_REBAR_X,
@@ -159,6 +165,7 @@ uniform vec4 uRlHoleK[${HOLE_CAP}];
 uniform int uRlHoleN;
 uniform vec3 uRlLip;
 uniform vec3 uRlScar;
+uniform vec3 uRlRebar;
 uniform vec3 uRlHalo;
 uniform vec3 uRlCrack;
 uniform vec3 uRlInterior;
@@ -297,16 +304,26 @@ void rlHoleApply() {
     int rcell = int(clamp(floor(x / ${f(HOLE_RUBBLE_CELL_TILES)}), -31.0, 31.0)) + 32 + 64 * int(clamp(floor(ry / ${f(HOLE_RUBBLE_CELL_TILES)}), 0.0, 7.0));
     bool rubble = shape == 2 && gone && ry < ${f(HOLE_RUBBLE_TILES)} && rlHoleHash(rcell, seed * 128 + ${HOLE_SALT_RUBBLE}) < ${f(HOLE_RUBBLE_KEEP)};
     bool rubbleDark = rlHoleHash(rcell, seed * 128 + ${HOLE_SALT_RUBBLE_TONE}) < 0.5;
+    float nearF = x * ${f(HOLE_REBAR_VIEW_X)} + y * ${f(HOLE_REBAR_VIEW_Y)} > 0.0 ? ${f(HOLE_REBAR_NEAR_LEN)} : 1.0;
+    float sag = max(inDist - ${f(HOLE_REBAR_KINK_AT)}, 0.0);
     float ixb = floor(x / ${f(HOLE_REBAR_SPACING_TILES)} + 0.5);
     int icx = int(clamp(ixb, -30.0, 30.0)) + 32;
-    float bendX = ${f(2 * HOLE_REBAR_KINK)} * (rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_BEND_X}) - 0.5) * max(inDist - ${f(HOLE_REBAR_KINK_AT)}, 0.0);
-    bool onX = abs(x - bendX - ixb * ${f(HOLE_REBAR_SPACING_TILES)}) < ${f(HOLE_REBAR_HALF_WIDTH)} && rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_X}) < ${f(HOLE_REBAR_KEEP)};
-    float lenX = max(ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_LEN_X})), ${f(HOLE_REBAR_STUB_FLOOR_TILES)});
+    float bendX = ${f(2 * HOLE_REBAR_KINK)} * (rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_BEND_X}) - 0.5) * sag;
+    float lenX = max(ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_LEN_X})), ${f(HOLE_REBAR_STUB_FLOOR_TILES)}) * nearF;
+    float hangX = ${f(HOLE_REBAR_VIEW_X * HOLE_REBAR_HANG)} * (${f(HOLE_REBAR_HANG_MIN)} + ${f(1 - HOLE_REBAR_HANG_MIN)} * rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_HANG_X})) * (sag * sag / lenX);
+    float dlX = abs(x - bendX - hangX - ixb * ${f(HOLE_REBAR_SPACING_TILES)});
+    bool keptX = rlHoleHash(icx, seed * 128 + ${HOLE_SALT_REBAR_X}) < ${f(HOLE_REBAR_KEEP)};
+    bool onX = dlX < ${f(HOLE_REBAR_HALF_WIDTH)} && keptX;
+    bool coreX = dlX < ${f(HOLE_REBAR_HALF_WIDTH * HOLE_REBAR_CORE)} && keptX;
     float iyb = floor(y / ${f(HOLE_REBAR_SPACING_TILES)} + 0.5);
     int icy = int(clamp(iyb, -30.0, 30.0)) + 32;
-    float bendY = ${f(2 * HOLE_REBAR_KINK)} * (rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_BEND_Y}) - 0.5) * max(inDist - ${f(HOLE_REBAR_KINK_AT)}, 0.0);
-    bool onY = abs(y - bendY - iyb * ${f(HOLE_REBAR_SPACING_TILES)}) < ${f(HOLE_REBAR_HALF_WIDTH)} && rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_Y}) < ${f(HOLE_REBAR_KEEP)};
-    float lenY = max(ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_LEN_Y})), ${f(HOLE_REBAR_STUB_FLOOR_TILES)});
+    float bendY = ${f(2 * HOLE_REBAR_KINK)} * (rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_BEND_Y}) - 0.5) * sag;
+    float lenY = max(ext * (${f(HOLE_REBAR_STUB_MIN)} + ${f(HOLE_REBAR_STUB_SPAN)} * rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_LEN_Y})), ${f(HOLE_REBAR_STUB_FLOOR_TILES)}) * nearF;
+    float hangY = ${f(HOLE_REBAR_VIEW_Y * HOLE_REBAR_HANG)} * (${f(HOLE_REBAR_HANG_MIN)} + ${f(1 - HOLE_REBAR_HANG_MIN)} * rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_HANG_Y})) * (sag * sag / lenY);
+    float dlY = abs(y - bendY - hangY - iyb * ${f(HOLE_REBAR_SPACING_TILES)});
+    bool keptY = rlHoleHash(icy, seed * 128 + ${HOLE_SALT_REBAR_Y}) < ${f(HOLE_REBAR_KEEP)};
+    bool onY = dlY < ${f(HOLE_REBAR_HALF_WIDTH)} && keptY;
+    bool coreY = dlY < ${f(HOLE_REBAR_HALF_WIDTH * HOLE_REBAR_CORE)} && keptY;
     bool rebarOn = uRlHoleK[i].z > 0.5;
     bool stub = rebarOn && gone && ((onX && inDist < lenX) || (onY && inDist < lenY));
     bool onFace = abs(dot(rlFn, a)) >= ${f(HOLE_FACE_COS)};
@@ -369,7 +386,7 @@ void rlHoleApply() {
     if (pitMark > 0.5 && rlHoleTint.a < ${f(HOLE_CRACK_ALPHA)}) rlHoleTint = vec4(uRlCrack, ${f(HOLE_CRACK_ALPHA)});
     if (!gone && od < ${f(HOLE_LIP_TILES)}) rlHoleTint = vec4(uRlLip, 1.0);
     if (shape != 0 && !gone && inSpall && rlHoleTint.a < ${f(HOLE_SPALL_ALPHA)}) rlHoleTint = vec4(uRlScar, ${f(HOLE_SPALL_ALPHA)});
-    if (bar) rlHoleTint = vec4(mix(uRlLip, uRlCrack, stub ? ${f(HOLE_REBAR_IN_TOWARD_CRACK)} : ${f(HOLE_REBAR_TOWARD_CRACK)}), 1.0);
+    if (bar) rlHoleTint = vec4((coreX || coreY) ? uRlCrack : uRlRebar, 1.0);
     if (rubble) rlHoleTint = vec4(rubbleDark ? uRlLip : uRlScar, 1.0);
     float fanH = rlHoleHash(0, seed * 128 + ${HOLE_SALT_FAN});
     float fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * ${f(HOLE_SOOT_WALL_SPREAD)};
@@ -417,6 +434,8 @@ export interface HoleColors {
   readonly lip: THREE.Color;
   /** One ramp step LIGHTER than the wall: the spall crater and the rubble (GH-1947). */
   readonly scar: THREE.Color;
+  /** GH-1971 (S81): a bar's rust (`terracotta.1`). */
+  readonly rebar: THREE.Color;
   readonly halo: THREE.Color;
   readonly crack: THREE.Color;
   readonly interior: THREE.Color;
@@ -430,6 +449,7 @@ export interface HoleUniforms {
   uRlHoleN: { value: number };
   uRlLip: { value: THREE.Color };
   uRlScar: { value: THREE.Color };
+  uRlRebar: { value: THREE.Color };
   uRlHalo: { value: THREE.Color };
   uRlCrack: { value: THREE.Color };
   uRlInterior: { value: THREE.Color };
@@ -476,6 +496,7 @@ export class BuildingHoleMaterials {
       uRlHoleN: { value: 0 },
       uRlLip: { value: colors.lip.clone() },
       uRlScar: { value: colors.scar.clone() },
+      uRlRebar: { value: colors.rebar.clone() },
       uRlHalo: { value: colors.halo.clone() },
       uRlCrack: { value: colors.crack.clone() },
       uRlInterior: { value: colors.interior.clone() },
