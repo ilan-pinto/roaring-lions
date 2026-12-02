@@ -630,6 +630,9 @@ export interface DrawCensus {
   /** Of `calls`, those submitted INSIDE `shadowMap.render` (the sun's depth pass), one per census frame. Read by
    *  wrapping that one method for the length of the census (`readCensus`), so the colour passes are the remainder. */
   shadowCalls: number[];
+  /** GH-2004: frame 0's draws, one key per pass, object and material (`drawKey`), counted. When two pages disagree the gate
+   *  prints the per-object diff of these (`censusRepeatsAgree`), which names the object a count alone cannot. */
+  drawList?: Record<string, number>;
 }
 
 /** What the canvas really was, read from the WebGLRenderer, not assumed from the host's CSS size. */
@@ -671,6 +674,8 @@ interface GlRendererLike {
   info: InfoLike;
   /** three's `WebGLShadowMap`: `render` is an own-property function, so a perf tool can wrap it. */
   shadowMap: { render: (...args: unknown[]) => unknown };
+  /** Every draw of every pass goes through this own-property function (`camera, scene, geometry, material, object, group`). */
+  renderBufferDirect: (...args: unknown[]) => unknown;
   getPixelRatio(): number;
   /** The canvas: its `width`/`height` are the drawing buffer, in device pixels. */
   domElement: { width: number; height: number; getContext(kind: 'webgl2'): WebGL2RenderingContext | null };
@@ -694,8 +699,30 @@ function readCanvas(renderer: Renderer, host: HTMLElement): CanvasConditions {
   };
 }
 
-/** `frames` frames, each counted on its own with the auto-reset off and put back after. */
-function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensus {
+interface DrawnObject {
+  name?: string;
+  type?: string;
+  isInstancedMesh?: boolean;
+  count?: number;
+  parent?: DrawnObject | null;
+}
+
+/** GH-2004: one draw's key: its pass, the object (or its nearest named ancestor and its own type), its instance count when
+ *  instanced, and the material type. */
+export function drawKey(pass: 'shadow' | 'colour', object: DrawnObject, material: { type?: string } | null | undefined): string {
+  let label = object.name ?? '';
+  if (label === '') {
+    let up = object.parent ?? null;
+    while (up !== null && (up.name ?? '') === '') up = up.parent ?? null;
+    label = `${up === null ? '(unnamed)' : up.name}/${object.type ?? '?'}`;
+  }
+  const inst = object.isInstancedMesh === true ? ` x${object.count ?? '?'}` : '';
+  return `${pass} ${label}${inst} ${material?.type ?? '?'}`;
+}
+
+/** `frames` frames, each counted on its own with the auto-reset off and put back after. Frame 0's draws are also listed by
+ *  object (`DrawCensus.drawList`, GH-2004). */
+export function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensus {
   const gl = glRendererOf(renderer);
   if (gl === null) throw new Error('three-units: no WebGLRenderer behind this renderer, so no draw census');
   const info = gl.info;
@@ -705,11 +732,24 @@ function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensu
   const sm = gl.shadowMap;
   const original = sm.render;
   let shadow = 0;
+  let inShadow = false;
   sm.render = function (this: unknown, ...args: unknown[]): unknown {
     const before = info.render.calls;
-    const out = original.apply(this, args);
-    shadow += info.render.calls - before;
-    return out;
+    inShadow = true;
+    try {
+      return original.apply(this, args);
+    } finally {
+      inShadow = false;
+      shadow += info.render.calls - before;
+    }
+  };
+  // GH-2004: frame 0's draw list, read at the one seam every draw passes through; wrapped for frame 0 only.
+  const originalDraw = gl.renderBufferDirect;
+  const drawList: Record<string, number> = {};
+  const listing = function (this: unknown, ...args: unknown[]): unknown {
+    const key = drawKey(inShadow ? 'shadow' : 'colour', (args[4] ?? {}) as DrawnObject, args[3] as { type?: string } | undefined);
+    drawList[key] = (drawList[key] ?? 0) + 1;
+    return originalDraw.apply(this, args);
   };
   try {
     for (let i = 0; i < frames; i++) {
@@ -717,7 +757,12 @@ function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensu
       info.autoReset = false;
       info.reset();
       shadow = 0;
-      renderer.frame(1, dtMs);
+      if (i === 0) gl.renderBufferDirect = listing;
+      try {
+        renderer.frame(1, dtMs);
+      } finally {
+        gl.renderBufferDirect = originalDraw;
+      }
       census.calls.push(info.render.calls);
       census.triangles.push(info.render.triangles);
       census.shadowCalls.push(shadow);
@@ -725,7 +770,9 @@ function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensu
     }
   } finally {
     sm.render = original;
+    gl.renderBufferDirect = originalDraw;
   }
+  census.drawList = drawList;
   return census;
 }
 

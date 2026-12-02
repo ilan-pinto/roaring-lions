@@ -1,7 +1,8 @@
 // The census gate's verdict (GH-1411), on literal reports. The gate's own falsification is a renderer mutation run
 // through the CI command (the commit message); these hold the decision logic the mutation goes through.
 import { describe, expect, it } from 'vitest';
-import { CENSUS_BUDGET, censusRepeatsAgree, censusVerdict, type CensusBudget } from './draw-census';
+import { CENSUS_BUDGET, censusRepeatsAgree, censusVerdict, drawListDiff, type CensusBudget } from './draw-census';
+import { readCensus } from './three-units';
 import type { BackendReport, CheckpointReport } from './three-units';
 
 const BUDGET: CensusBudget = {
@@ -131,5 +132,68 @@ describe('censusVerdict', () => {
     expect(CENSUS_BUDGET.shadowTolerance).toBeLessThanOrEqual(0.05);
     expect(CENSUS_BUDGET.tolerance).toBeLessThanOrEqual(0.1);
     expect(CENSUS_BUDGET.target).toBe(300);
+  });
+});
+
+// GH-2004: on PR 1992 the census read 3391 or 3393 from page to page (dev a flat 3393). The count alone cannot say which object
+// the 2 calls are, so frame 0 of every census carries its draw list (`readCensus`), and a disagreement prints the per-object diff.
+describe('the census names the objects behind a disagreement (GH-2004)', () => {
+  it('drawListDiff lists every key whose count differs, with its sign, and nothing that agrees', () => {
+    const a = { 'colour backdrop-kit MeshStandardMaterial': 1, 'colour ground-churn-burst x2 MeshBasicMaterial': 1, 'shadow hull_lavi MeshDepthMaterial': 4 };
+    const b = { 'colour backdrop-kit MeshStandardMaterial': 1, 'shadow hull_lavi MeshDepthMaterial': 4, 'colour muzzle-flash x1 SpriteMaterial': 2 };
+    // Falsify (the diff reports every key, or none): the agreeing keys show, or the two differing ones are missing.
+    expect(drawListDiff(a, b)).toEqual(['-1 colour ground-churn-burst x2 MeshBasicMaterial', '+2 colour muzzle-flash x1 SpriteMaterial']);
+    expect(drawListDiff(a, a)).toEqual([]);
+  });
+
+  it('a disagreement between pages prints the objects that differ at the target checkpoint', () => {
+    const a = report([100, 100, 100], [3100, 3100, 3100]);
+    const b = report([100, 100, 100], [3102, 3100, 3100]);
+    a.checkpoints[1].census.drawList = { 'colour hull_lavi MeshStandardMaterial': 3000, 'colour post MeshBasicMaterial': 100 };
+    b.checkpoints[1].census.drawList = { 'colour hull_lavi MeshStandardMaterial': 3000, 'colour post MeshBasicMaterial': 100, 'colour pivot-burst x4 MeshBasicMaterial': 2 };
+    const lines = censusRepeatsAgree([a, b], 300) ?? [];
+    // Falsify (the disagreement prints only the counts, as before GH-2004): the object is not named.
+    expect(lines.join('\n')).toContain('+2 colour pivot-burst x4 MeshBasicMaterial');
+    expect(lines.join('\n')).toContain('page 2 against page 1');
+  });
+
+  it('readCensus records frame 0\'s draws by pass, object and material, and counts the calls as before', () => {
+    // A fake WebGLRenderer: every draw goes through `renderBufferDirect`, the shadow pass through `shadowMap.render`.
+    const info = { autoReset: true, reset(): void { this.render.calls = 0; this.render.triangles = 0; }, render: { calls: 0, triangles: 0 } };
+    const draw = (object: { name: string; type: string; isInstancedMesh?: boolean; count?: number; parent?: unknown }, material: { type: string }): void => {
+      gl.renderBufferDirect({}, {}, {}, material, object, null);
+    };
+    const gl = {
+      info,
+      shadowMap: { render: (): void => draw({ name: 'hull', type: 'Mesh' }, { type: 'MeshDepthMaterial' }) },
+      renderBufferDirect(_c: unknown, _s: unknown, _g: unknown, _m: unknown, _o: unknown, _gr: unknown): void {
+        info.render.calls++;
+      },
+      getPixelRatio: (): number => 1,
+      domElement: { width: 1, height: 1, getContext: (): null => null },
+    };
+    let frame = 0;
+    const renderer = {
+      renderer: gl,
+      frame(): void {
+        gl.shadowMap.render();
+        draw({ name: 'hull', type: 'Mesh' }, { type: 'MeshStandardMaterial' });
+        draw({ name: '', type: 'Mesh', parent: { name: 'unit-7', type: 'Group' } }, { type: 'MeshStandardMaterial' });
+        if (frame++ === 0) draw({ name: 'pivot-burst', type: 'InstancedMesh', isInstancedMesh: true, count: 4 }, { type: 'MeshBasicMaterial' });
+      },
+    };
+    const c = readCensus(renderer as never, 3, 1000 / 60);
+    expect(c.calls).toEqual([4, 3, 3]);
+    expect(c.shadowCalls).toEqual([1, 1, 1]);
+    // Falsify (no list, or a list from the last frame): frame 0's burst is missing.
+    expect(c.drawList).toEqual({
+      'shadow hull MeshDepthMaterial': 1,
+      'colour hull MeshStandardMaterial': 1,
+      'colour unit-7/Mesh MeshStandardMaterial': 1,
+      'colour pivot-burst x4 MeshBasicMaterial': 1,
+    });
+    // The wrapper is taken off afterwards, as the shadow one is.
+    expect(Object.prototype.hasOwnProperty.call(gl, 'renderBufferDirect')).toBe(true);
+    expect(gl.renderBufferDirect.name).toBe('renderBufferDirect');
   });
 });

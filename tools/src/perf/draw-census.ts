@@ -110,6 +110,17 @@ function spread(c: DrawCensus): number {
  * a presentation that depends on wall time, load or anything outside the sim clock and the frame dt shows here, and a
  * gate on a count that is not reproducible is a gate on noise. Null when they agree; otherwise the lines to print.
  */
+/** GH-2004: the per-object difference between two draw lists, `+n key` / `-n key` (b against a), sorted by key; empty when
+ *  they agree. */
+export function drawListDiff(a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): string[] {
+  const out: string[] = [];
+  for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    const d = (b[key] ?? 0) - (a[key] ?? 0);
+    if (d !== 0) out.push(`${d > 0 ? '+' : '-'}${Math.abs(d)} ${key}`);
+  }
+  return out;
+}
+
 export function censusRepeatsAgree(reports: readonly BackendReport[], target: number): string[] | null {
   if (reports.length < 2) return null;
   const key = (r: BackendReport): string => {
@@ -121,7 +132,27 @@ export function censusRepeatsAgree(reports: readonly BackendReport[], target: nu
   };
   const keys = reports.map(key);
   if (keys.every((k) => k === keys[0])) return null;
-  return ['the census did not reproduce across pages of the same run (a defect to find, not a band to widen):', ...keys.map((k, i) => `  page ${i + 1}: ${k}`)];
+  const lines = ['the census did not reproduce across pages of the same run (a defect to find, not a band to widen):', ...keys.map((k, i) => `  page ${i + 1}: ${k}`)];
+  // GH-2004: name the objects. Frame 0's draw list of each disagreeing page against page 1's, empty scene and target.
+  const listAt = (r: BackendReport): Record<string, number> | undefined => r.checkpoints.find((c) => c.target === target)?.census.drawList;
+  for (let i = 1; i < reports.length; i++) {
+    if (keys[i] === keys[0]) continue;
+    for (const [what, a, b] of [
+      ['empty scene', reports[0].emptyCensus.drawList, reports[i].emptyCensus.drawList],
+      [`target ${target}`, listAt(reports[0]), listAt(reports[i])],
+    ] as const) {
+      if (a === undefined || b === undefined) {
+        lines.push(`  page ${i + 1} against page 1, ${what}: no draw list to compare`);
+        continue;
+      }
+      const diff = drawListDiff(a, b);
+      if (diff.length === 0) continue;
+      lines.push(`  page ${i + 1} against page 1, ${what} (frame 0, by object):`);
+      for (const d of diff.slice(0, 40)) lines.push(`    ${d}`);
+      if (diff.length > 40) lines.push(`    ... and ${diff.length - 40} more`);
+    }
+  }
+  return lines;
 }
 
 /** Pure: the verdict on one census-mode report. `pageErrors` are the page's `pageerror` and `console.error` lines. */
