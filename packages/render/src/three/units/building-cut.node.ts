@@ -15,7 +15,7 @@
  *   drift and the node chunk never statically loads the ThreeRenderer chunk.
  * - **Uniforms:** the volume block is a `uniformArray` over the legacy record's `Float32Array`, BY REFERENCE (three copies it into its
  *   padded buffer every render), and ONE node per record, shared by every twin, so every cut building compiles the same program text.
- *   The count is re-read every render, so the minimap's forced 0 (`photographGround`) suspends the cut here too. The holes are twelve
+ *   The count is re-read every render, so the minimap's forced 0 (`photographGround`) suspends the cut here too. The holes are twenty-four
  *   named `vec4` uniforms over the legacy record's own vectors (not an array: a uniform buffer is named by its node id, which would
  *   give every holed building its own program text).
  * - **Shadow:** r186's shadow pass applies `maskShadowNode || maskNode` to the caster (`Renderer._getShadowNodes`), so this one
@@ -39,6 +39,7 @@ import { hookSegments } from '../material-names';
 import type { buildingFragmentOps, CutInput, Flow, HolesInput } from './building-cut-maths';
 import type { cutHookOf } from './cut-material';
 import type { holesHookOf } from './holed-material';
+import { VIEW_DIRECTION } from '../camera';
 
 /** The twin's shared maths and the legacy readers, INJECTED (`material-maths.ts`'s `building` slot). */
 export interface BuildingCutMaths {
@@ -73,8 +74,12 @@ export interface BuildingTwinBound {
   readonly uRlCutInterior?: N;
   readonly uRlHoleC?: readonly N[];
   readonly uRlHoleA?: readonly N[];
+  readonly uRlHoleS?: readonly N[];
+  readonly uRlHoleK?: readonly N[];
   readonly uRlHoleN?: N;
   readonly uRlLip?: N;
+  readonly uRlScar?: N;
+  readonly uRlRebar?: N;
   readonly uRlHalo?: N;
   readonly uRlCrack?: N;
   readonly uRlInterior?: N;
@@ -87,6 +92,10 @@ interface BuildingTsl extends Tsl {
   readonly positionWorld: N;
   readonly faceDirection: N;
   readonly materialColor: N;
+  dFdx(a: N): N;
+  dFdy(a: N): N;
+  cross(a: N, b: N): N;
+  normalize(a: N): N;
 }
 
 /**
@@ -161,18 +170,26 @@ export function createNodeBuildingMaterial(deps: BuildingTwinDeps, legacy: THREE
     if (holesRec.uRlHoleC.value.length !== maths.holeCap) throw new Error(`node building twin: ${holesRec.uRlHoleC.value.length} hole centres, not ${maths.holeCap}`);
     const uRlHoleC = holesRec.uRlHoleC.value.map((vec) => T.uniform(vec));
     const uRlHoleA = holesRec.uRlHoleA.value.map((vec) => T.uniform(vec));
+    const uRlHoleS = holesRec.uRlHoleS.value.map((vec) => T.uniform(vec));
+    const uRlHoleK = holesRec.uRlHoleK.value.map((vec) => T.uniform(vec));
     const uRlHoleN = liveNumber(T, () => holesRec.uRlHoleN.value);
     const uRlLip = T.uniform(holesRec.uRlLip.value);
+    const uRlScar = T.uniform(holesRec.uRlScar.value);
+    const uRlRebar = T.uniform(holesRec.uRlRebar.value);
     const uRlHalo = T.uniform(holesRec.uRlHalo.value);
     const uRlCrack = T.uniform(holesRec.uRlCrack.value);
     const uRlInterior = T.uniform(holesRec.uRlInterior.value);
-    Object.assign(bound, { uRlHoleC, uRlHoleA, uRlHoleN, uRlLip, uRlHalo, uRlCrack, uRlInterior });
+    Object.assign(bound, { uRlHoleC, uRlHoleA, uRlHoleS, uRlHoleK, uRlHoleN, uRlLip, uRlScar, uRlRebar, uRlHalo, uRlCrack, uRlInterior });
     const v4 = (u: N): [N, N, N, N] => [u.x, u.y, u.z, u.w];
     holes = {
       c: uRlHoleC.map(v4),
       a: uRlHoleA.map(v4),
+      s: uRlHoleS.map(v4),
+      k: uRlHoleK.map(v4),
       n: uRlHoleN,
       lip: rgb3(uRlLip),
+      scar: rgb3(uRlScar),
+      rebar: rgb3(uRlRebar),
       halo: rgb3(uRlHalo),
       crack: rgb3(uRlCrack),
       interior: rgb3(uRlInterior),
@@ -197,7 +214,11 @@ export function createNodeBuildingMaterial(deps: BuildingTwinDeps, legacy: THREE
   // the very node the colour was gated by.
   const flow = tslFlow(T);
   const res = T.Fn(() => {
-    const f = maths.fragmentOps(o, io, flow, { p: [wp.x, wp.y, wp.z], front, base: [base.x, base.y, base.z], cut, holes });
+    // GH-1947: the face normal (the legacy `rlFn`), made a variable HERE, before any `If`: WGSL takes derivatives only in uniform
+    // control flow, and an expression first used inside a hole's branch would be emitted there.
+    const fn = T.normalize(T.cross(T.dFdx(wp), T.dFdy(wp))).toVar();
+    const view: [N, N, N] = [T.float(VIEW_DIRECTION.x), T.float(VIEW_DIRECTION.y), T.float(VIEW_DIRECTION.z)];
+    const f = maths.fragmentOps(o, io, flow, { p: [wp.x, wp.y, wp.z], front, n: [fn.x, fn.y, fn.z], view, base: [base.x, base.y, base.z], cut, holes });
     return T.vec4(f.rgb[0], f.rgb[1], f.rgb[2], f.keep);
   })();
   bound.keep = res.w;

@@ -2318,6 +2318,13 @@ export class Sim {
    *  fold), and the second scan never runs while it is false, so a world with no flagged placement runs exactly the
    *  code it ran before and moves no pin. Never cleared. */
   private civFireLive = false;
+  /** GH-1896 (the lead's ruling of 30 Nov 2026): the aircraft-only end rule's grace, in ticks; 0 is OFF, which every world is until a
+   *  versus annihilation room switches it on (`setAirOnlyRule`). A side whose every living unit is an aircraft (`UnitType.isAir`, the
+   *  authored `mobility.domain`) for this long has lost (`airOnlyLost`); a ground unit anywhere in the window resets it. Config, set once. */
+  private airOnlyGrace = 0;
+  /** GH-1896: per side, the tick its living units first were all aircraft (at least one alive), -1 while it holds a ground unit or has
+   *  none. Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
+  private readonly airOnlySince = new Int32Array(2).fill(-1);
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -4912,6 +4919,54 @@ export class Sim {
   }
 
   /**
+   * GH-1896: switches the aircraft-only end rule on for this world. `graceTicks` of 1,200 is the lead's 60 s. It is a room's config,
+   * set once before the first tick by `buildMatchWorld` for an annihilation versus room and never by a mission, so a campaign world
+   * keeps `airOnlyGrace` at 0 and runs exactly the code it ran before. Refuses a second call with another value and a call mid-match.
+   */
+  setAirOnlyRule(graceTicks: number): void {
+    if (!Number.isInteger(graceTicks) || graceTicks < 1) throw new Error(`setAirOnlyRule: grace ${graceTicks} is not a positive whole number of ticks`);
+    if (this.tickCount !== 0) throw new Error('setAirOnlyRule: the rule is a room\'s config, set before the first tick');
+    if (this.airOnlyGrace !== 0 && this.airOnlyGrace !== graceTicks) throw new Error('setAirOnlyRule: already set to another grace');
+    this.airOnlyGrace = graceTicks;
+  }
+
+  /** GH-1896: the grace in force, 0 while the rule is off. */
+  get airOnlyRule(): number {
+    return this.airOnlyGrace;
+  }
+
+  /**
+   * GH-1896: whether `side` has had only aircraft alive for the whole grace and so has lost by the aircraft-only rule. False with the rule
+   * off, for a side that holds (or has just fielded) a ground unit, and for a side with no unit at all (that is a wipe, and the existing
+   * rule reads it). Read-only, from hashed state.
+   */
+  airOnlyLost(side: 0 | 1): boolean {
+    if (this.airOnlyGrace === 0) return false;
+    const since = this.airOnlySince[side];
+    return since >= 0 && this.tickCount - since >= this.airOnlyGrace;
+  }
+
+  /** GH-1896: the aircraft-only clocks, run once a tick on the state the tick leaves. Two O(N) passes' worth in one loop, only while the rule is on. */
+  private stepAirOnly(): void {
+    let air0 = false;
+    let air1 = false;
+    let ground0 = false;
+    let ground1 = false;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0) continue;
+      const s = this.side[i];
+      if (s !== 0 && s !== 1) continue;
+      // A casualty is not a force: a stabilised man never bleeds out, so counting him as a ground unit would hold an aircraft-only side's clock off for ever.
+      if (this.woundState[i] !== WOUND_NONE || this.unitTypes[this.typeIdx[i]].isWounded) continue;
+      if (this.unitTypes[this.typeIdx[i]].isAir) {
+        if (s === 0) air0 = true; else air1 = true;
+      } else if (s === 0) ground0 = true; else ground1 = true;
+    }
+    this.airOnlySince[0] = air0 && !ground0 ? (this.airOnlySince[0] >= 0 ? this.airOnlySince[0] : this.tickCount) : -1;
+    this.airOnlySince[1] = air1 && !ground1 ? (this.airOnlySince[1] >= 0 ? this.airOnlySince[1] : this.tickCount) : -1;
+  }
+
+  /**
    * GH-1438 E6 (the lead's ruling D18, Option A, 18 Nov 2026): mark `id` as a shooter that fires on civilians when it has
    * no target of the fighting sides in reach. Called by `MissionRuntime.spawnPlacement` for a side-1 placement marked
    * `fires_on_civilians`, and by nothing else: it is authored content, never a command, so no `Command` carries it and
@@ -5031,6 +5086,8 @@ export class Sim {
     // site whose structure fell anywhere in this tick is freed before the next
     // tick's commands can name it.
     this.stepConstruction();
+    // GH-1896: last, on the state this tick leaves. Nothing while the rule is off.
+    if (this.airOnlyGrace > 0) this.stepAirOnly();
     this.tickCount++;
     const out = this.pendingEvents;
     this.pendingEvents = [];
@@ -14592,6 +14649,13 @@ export class Sim {
     if (this.civFireLive) {
       h = hashWord(h, 0x43460438); // 'CF' GH-1438
       h = hashArray(h, this.civFire);
+    }
+    // GH-1896: the aircraft-only clocks, the deferred fold: nothing (no marker, no length word) while the rule is off, so no golden,
+    // single-player, mission or witness pin moves; a versus annihilation room folds the grace and both clocks.
+    if (this.airOnlyGrace > 0) {
+      h = hashWord(h, 0x414f4c31); // 'AOL1' GH-1896
+      h = hashWord(h, this.airOnlyGrace);
+      h = hashArray(h, this.airOnlySince);
     }
     // Field works (#277), D1: the FW state block is folded only once `fwLive`
     // is set, and NOTHING at all is folded before that -- no marker, no length

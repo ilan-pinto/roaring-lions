@@ -149,7 +149,7 @@ two `.glb` "hits" a looser search shows are digit runs inside float data.
 
 | # | Item | What is missing | What would close it |
 |---|---|---|---|
-| 1 | **Meshy plan tier for commercial use.** **Closed 15 Nov 2026 (GH-933).** | Nothing for ownership: the lead confirmed on 15 Nov 2026 that the Meshy account was on a **paid plan for every generation, from about 29 Aug 2026 to now**. Under Meshy's Terms of Service (Last Updated 19 Sep 2026) §3.2, customers on a paid plan own their Customer Output, so commercial use and redistribution in a shipped binary are covered on the reading of §3.2 (not legal advice). The repository still holds the lead's word, not a plan name or receipts; `tools/src/meshy/pricing.ts` prices on the Pro rate and is a cost constant, not a record. The §2.4 AI-identifier check is recorded in "Meshy terms of 19 Sep 2026, and the §2.4 AI-identifier census" below | Closed. The `asset.generator` follow-up (below) is tracked in GH-1422, with the lead to decide |
+| 1 | **Meshy plan tier for commercial use.** **Closed 15 Nov 2026 (GH-933).** | Nothing for ownership: the lead confirmed on 15 Nov 2026 that the Meshy account was on a **paid plan for every generation, from about 29 Aug 2026 to now**. Under Meshy's Terms of Service (Last Updated 19 Sep 2026) §3.2, customers on a paid plan own their Customer Output, so commercial use and redistribution in a shipped binary are covered on the reading of §3.2 (not legal advice). The repository still holds the lead's word, not a plan name or receipts; `tools/src/meshy/pricing.ts` prices on the Pro rate and is a cost constant, not a record. The §2.4 AI-identifier check is recorded in "Meshy terms of 19 Sep 2026, and the §2.4 AI-identifier census" below | Closed. The `asset.generator` follow-up (below) is still open: the tooling and gate landed in GH-1422, and none of the 151 files is stamped yet |
 | 2 | **ElevenLabs commercial licence (D5).** | **Split on 25 Oct 2026.** *The sound effects are cleared:* the lead confirmed in chat that the ElevenLabs Sound Effects he supplied for GH-782 (26 files: the barrage, bomb, jet and whistle sets and the Peten rotor loop) were generated on a **paid** ElevenLabs plan. He did not name the tier, so the repository holds his word and no plan name or terms; each `source` in `data/audio.json` says so, and they are in the commercial manifest. *The five Hebrew voice lines (10 files) are still open:* declared `LicenseRef-owned`, but the plan and date of generation are unrecorded and the licence was never confirmed. The lead's confirmation covered the sound effects only and is not extended to the voices. `CONTRIBUTING.md` says a free-tier TTS output cannot be committed. Already on HANDOVER's "open for the lead" line | For the voices: plan name and date, with the same two answers as item 1 (commercial use of outputs; redistribution in a shipped binary); or delete the five variants (an empty `variants` list plays nothing). Until then a commercial build ships `validate_audio.py --commercial-manifest`'s output, which leaves the voices out (AU-10, "Audio, after polish pass F" above; 10 files now). For both: the tier, if the lead wants it on record |
 | 3 | **The main theme's generator.** | `holding_the_perimeter.mp3` is AI-generated from `docs/audio/main-theme-prompt.md` and declared CC-BY-4.0 with the credit "Ilan Pinto". Its two re-cuts, the mission's calm and battle beds (`holding_the_perimeter_{calm,battle}.{ogg,m4a}`, AU-7), are slices of it and carry the same question. A CC-BY grant covers only what the grantor owns, and that depends on the generator's terms, which are not recorded | The tool, the plan, the date, and whether it permits commercial use of the output |
 | 4 | **The two briefing videos.** | **REMOVED 2026-10-11 (the lead's request, to be replaced by videos he makes himself).** `assets/video/tel_marum_{2,3}_briefing.mp4` were deleted, with their `data/video.json` entries and the two `briefing_video` lines in `tel_marum_2_foothold.json` and `tel_marum_3_clearance.json`. They had no recorded origin (the commit said only that the lead cut them; the container's encoder tag read `Google`; each carried an AAC audio track). They stay in git history (commits b0177497 and 22f97611) | Nothing remains to establish for the files themselves. When the lead supplies his own videos, each needs its `data/video.json` entry recorded honestly (`docs/cinematics/README.md`); `pnpm validate:data -- --commercial` fails any entry not confirmed. `assets/video/` is empty and `data/video.json` has an empty `files` object |
@@ -331,6 +331,7 @@ one directory, `**` crosses directories).
 |---|---|---|---|---|---|---|
 | `art/ATTRIBUTION.md` | The credit to Meshy (CC BY 4.0) and the list of Meshy-origin asset groups (GH-933, 5 Nov 2026) | Written by hand | None | No (a credit, not an asset) | ARR, project original | GH-933, the lead's ruling of 5 Nov 2026 |
 | `art/meshy/ledger.jsonl` | Spend ledger: one line per submitted task (176 lines, 2026-09-30 to 2026-10-05) | Written by the CLI; holds the prompt of every text task | `pnpm meshy` (`tools/src/meshy/ledger.ts`) | Record of AI generation | ARR, project original | this is the prompt record; it starts on 2026-09-30 (item 9) |
+| `art/meshy/source-generators.json` | GH-1422 manifest: per Meshy-origin `art/meshes` GLB, its Meshy source tasks and each one's raw glTF `asset.generator` (151 entries, all pending on 30 Nov 2026) | The register rows below and the raw downloads | `tools/meshy_identifier.py` (proposes), a person (sets `verified`) | No (a record about AI output) | ARR, project original | `tools/src/meshy_identifier.test.ts` |
 | `art/meshy/**/task.json` | Meshy API task record: request, response, credits (176, one per ledger line) | Meshy's API response | Meshy CLI | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | `art/meshy/ledger.jsonl` |
 | `art/meshy/**/thumbnail.png` | Meshy preview thumbnail (176) | Downloaded with each task | Meshy CLI | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | `art/meshy/ledger.jsonl` |
 | `art/meshy/**/model.glb` | Meshy remesh sources the importers read (27) and the coin relief preview (1) | Downloaded remesh or preview output | Meshy CLI | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | each batch's section; the preview and refine downloads are not committed |
@@ -750,12 +751,20 @@ Whether a lost `asset.generator` string is a §2.4 breach is a reading of the cl
 "machine-readable metadata ... identifiers ... to identify that the Customer Output was
 generated by AI". `meshy-scene` is a tool name that happens to say so, and Blender or glTF-Transform
 re-exports a mesh into a new file; the clause is also written for the output as the Service
-delivered it. **Follow-up (not done in this PR, by instruction):** preserve it, for example by
-writing `asset.extras.generator_source = "meshy-scene"` (or the glTF `asset.copyright`, which
-already survives) in each importer script and carrying it through `encode-meshes.ts`, then
-pinning it in `tools/src/mesh_roster.test.ts`. The passes that drop it: the Blender import/export
-step in each exporter named above, and `encode-meshes.ts`. The lead should also decide whether to
-ask `support@meshy.ai` whether `asset.generator` is what §2.4 means.
+delivered it. **Still open (GH-1422): the tooling landed on 30 Nov 2026, no shipped file carries it yet.** The raw value is to be carried as
+`asset.extras.rl_source_generator` (a list, one per distinct raw generator of the file's Meshy
+sources) beside `asset.extras.rl_meshy_tasks`. `art/meshy/source-generators.json` records, per
+Meshy-origin GLB (this register's answer: the AI cell says Yes and names Meshy, 151 files), its source
+tasks and each one's raw `asset.generator`; `tools/meshy_identifier.py --update` proposes the entries
+and reads the generators from the raw downloads, and a person sets `"verified": true`. `pnpm
+identify:meshes` writes a verified entry into the JSON chunk of both twins (`art/meshes/` and
+`assets/meshes/`) and touches no other byte, so no Blender re-export is needed; gltf-transform keeps
+`asset.extras`, so encode and the graft passes carry it, and a Blender re-export drops it (re-run the
+stamp after one). `tools/src/meshy_identifier.test.ts` is the gate: a verified file without the value
+fails, a pending one may carry none, and the pending count is a ratchet. On 30 Nov 2026 all 151 are
+pending: the raw downloads are on the Mac and the art backup, and 71 rows name their sources only in
+prose. The lead should still decide whether to ask `support@meshy.ai` whether `asset.generator` is
+what §2.4 means.
 
 ---
 
@@ -2164,7 +2173,7 @@ so. The wreck ships as it did (47,860 tris, 945 KB Draco), `hall.glb` and
 | `JEEP_HULL` (downloaded model, no licence) | re-rendered the same day from `jeep_shoded.glb`, a supplied Meshy asset | nothing — verified |
 | `art/src/soldier_kolos.fbx` (Synty) | deleted (`38ea4a20` / `30b069c0`); never shipped | nothing — done |
 | `NAMER_HULL`, `NAMER_TURR` (Mutte, CC BY 3.0) | kept, the one permanent attribution (`credits-data.ts`, pinned); still live because the sprite sheet is rendered from the Mutte model while `ifv_namer.glb` is a Meshy Namer | optional: re-render from `ifv_namer.glb` (the TNK route), retiring the credit with the sheet |
-| the Meshy commercial tier | **Closed 15 Nov 2026 (GH-933):** "Commercial rights" above. The lead's word that the account was on a paid plan for every generation, read with Meshy's terms of 19 Sep 2026, §3.2. The repository holds that word, not a plan name or receipts | None for ownership. The §2.4 `asset.generator` follow-up is tracked in GH-1422 |
+| the Meshy commercial tier | **Closed 15 Nov 2026 (GH-933):** "Commercial rights" above. The lead's word that the account was on a paid plan for every generation, read with Meshy's terms of 19 Sep 2026, §3.2. The repository holds that word, not a plan name or receipts | None for ownership. The §2.4 `asset.generator` follow-up: tooling and gate landed in GH-1422; stamping waits on the verified manifest |
 | mesh provenance (outstanding item 1) | every Meshy mesh since September has its task ids here and its prompt in the ledger; the per-GLB `credit` gate is still open | recorded, not done here |
 
 ## WP-A3.1 batch B8 v2 — `ifv_namer` (GH-179), 2026-10-02
