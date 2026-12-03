@@ -138,6 +138,8 @@ interface Options {
   neighbour?: boolean;
   units?: readonly [number, number][];
   garrison?: { side: number; count: number } | null;
+  /** A per-tile fence on tile (2, 2), registered for instancing, to show a building-only switch leaves walls alone. */
+  fence?: boolean;
   /** A type id other than `house`: an explicit-list miss draws as clones whatever is registered. */
   typeId?: string;
   size?: number;
@@ -155,6 +157,8 @@ function arm(o: Options = {}) {
     : o.neighbour
       ? sim.addStructure(type, [5 * size + 8, 5 * size + 9, 6 * size + 8, 6 * size + 9])
       : -1;
+  const fenceType = o.fence ? sim.addStructureType({ id: 'fence', hp_per_tile: 80, height_px: 6, color: 'dust.3', per_tile: true }) : -1;
+  const fence = o.fence ? sim.addStructure(fenceType, [2 * size + 2]) : -1;
   const units = (o.units ?? []).map(([x, y]) => sim.spawn(rifles, 0, fx.from(x), fx.from(y)));
   const garrisoned: number[] = [];
   const g = o.garrison ?? null;
@@ -182,11 +186,16 @@ function arm(o: Options = {}) {
     expect(priv.structureInstances.setIdleLod1(typeId, twin, true)).toBe(true);
     priv.structureInstances.setWreckTemplate(typeId, wreck, STRUCTURE_CHUNK_TILES_BUILDING);
   }
+  if (o.fence) {
+    const fenceTpl = houseTemplate();
+    priv.buildingMeshIdleTemplates.set('fence', fenceTpl);
+    priv.structureInstances.setIdleTemplate('fence', fenceTpl);
+  }
   priv.updateBuildingMeshes();
   const frames = (n: number, dtMs = 10): void => {
     for (let i = 0; i < n; i++) priv.updateCutaway(1, dtMs);
   };
-  return { sim, s, s2, priv, renderer, units, garrisoned, frames, idle, wreck, twin, twinMaterial, typeId, rifles };
+  return { sim, s, s2, fence, priv, renderer, units, garrisoned, frames, idle, wreck, twin, twinMaterial, typeId, rifles };
 }
 
 function matrixOf(mesh: THREE.InstancedMesh, i: number): THREE.Matrix4 {
@@ -309,8 +318,28 @@ describe('GH-2030: a clone-drawn building draws instanced', () => {
     priv.updateBuildingMeshes();
     for (const x of [s, s2]) {
       expect(priv.buildingMeshIdleEntities.has(x), `clone ${x} survived the switch back`).toBe(false);
+      expect(priv.buildingMeshLod1Entities.has(x), `the twin of clone ${x} survived the switch back`).toBe(false);
       expect(priv.structureInstances.hasIdle(x)).toBe(true);
     }
+  });
+
+  it('the building switch draws houses as clones and leaves a wall run instanced, and back on restores both', () => {
+    const { renderer, priv, s, fence } = arm({ fence: true });
+    expect(priv.structureInstances.hasIdle(s)).toBe(true);
+    expect(priv.structureInstances.hasIdle(fence)).toBe(true);
+    renderer.debugBuildingInstancing(false);
+    priv.updateBuildingMeshes();
+    expect(priv.buildingMeshIdleEntities.has(s), 'the house is a clone, as on dev').toBe(true);
+    expect(priv.buildingMeshLod1Entities.has(s)).toBe(true);
+    expect(priv.structureInstances.hasIdle(s)).toBe(false);
+    expect(priv.structureInstances.hasIdle(fence), 'the wall stays instanced').toBe(true);
+    expect(priv.buildingMeshIdleEntities.has(fence)).toBe(false);
+    renderer.debugBuildingInstancing(true);
+    priv.updateBuildingMeshes();
+    expect(priv.buildingMeshIdleEntities.has(s)).toBe(false);
+    expect(priv.buildingMeshLod1Entities.has(s)).toBe(false);
+    expect(priv.structureInstances.hasIdle(s)).toBe(true);
+    expect(priv.structureInstances.hasIdle(fence)).toBe(true);
   });
 
   it('a type outside the explicit list is a clone however its template is registered', () => {

@@ -11965,19 +11965,45 @@ export class ThreeRenderer implements Renderer {
     this.instancedSettling.clear();
     // Either way the tiles change how they are drawn: the band each was drawn at no longer holds.
     for (const type of this.sim.structureTypes) if (type.perTile || isInstancedBuildingType(type.id)) this.forgetDamageBands(type.id);
-    if (!enabled) return;
-    // Back on: the clones the off arm stood up leave, or both would draw. A building held as a clone by a hole or a cut
-    // (`cloneForced`) is not one of them: it stays a clone, as it would have without the switch.
+    if (enabled) this.releaseInstancedClones(() => true);
+  }
+
+  /**
+   * GH-2030: the A/B switch for the clone-drawn BUILDINGS alone (`INSTANCED_BUILDING_TYPES`): off, a house, shed, concrete or
+   * pump house is a clone of its template again, exactly as it was drawn on dev before this change, while the compound wall
+   * and the other per-tile runs stay instanced; on, it is one instance of a per-type set. Debug only, like
+   * `debugPerTileInstancing`. `pnpm perf:building-census` counts the draw calls of the two arms.
+   */
+  debugBuildingInstancing(enabled: boolean): void {
+    for (const id of INSTANCED_BUILDING_TYPES) {
+      this.structureInstances.setTypeEnabled(id, enabled);
+      this.forgetDamageBands(id);
+    }
+    const st = this.sim.structures;
+    for (const s of [...this.instancedSettling.keys()]) {
+      if (isInstancedBuildingType(this.sim.structureTypes[st.typeIdx[s]].id)) this.instancedSettling.delete(s);
+    }
+    if (enabled) this.releaseInstancedClones((id) => isInstancedBuildingType(id));
+  }
+
+  /**
+   * Back on: the clones an off arm stood up leave, or both would draw. A building held as a clone by a hole or a cut
+   * (`cloneForced`) is not one of them: it stays a clone, as it would have without the switch. `ofType` picks the types.
+   */
+  private releaseInstancedClones(ofType: (typeId: string) => boolean): void {
     const st = this.sim.structures;
     for (const [s, root] of [...this.buildingMeshIdleEntities]) {
-      if (this.cloneForced.has(s) || !this.perTileInstanced(this.sim.structureTypes[st.typeIdx[s]])) continue;
+      const type = this.sim.structureTypes[st.typeIdx[s]];
+      if (!ofType(type.id) || this.cloneForced.has(s) || !this.perTileInstanced(type)) continue;
       this.scene.remove(root);
       this.buildingMeshIdleEntities.delete(s);
       this.dropBuildingHoles(s);
+      this.removeLod1Entity(s);
       this.buildingDamageBand.delete(s);
     }
     for (const [s, root] of [...this.buildingMeshWreckEntities]) {
-      if (!this.structureInstances.handlesWreck(this.sim.structureTypes[st.typeIdx[s]].id)) continue;
+      const type = this.sim.structureTypes[st.typeIdx[s]];
+      if (!ofType(type.id) || !this.structureInstances.handlesWreck(type.id)) continue;
       this.scene.remove(root);
       this.buildingMeshWreckEntities.delete(s);
       this.buildingMeshSettling.delete(s);

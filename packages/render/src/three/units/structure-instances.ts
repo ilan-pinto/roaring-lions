@@ -303,6 +303,8 @@ export class StructureInstances {
   private readonly wreckOf = new Map<number, Placed>();
   private hidden = false;
   private enabled = true;
+  /** Types switched off one by one (`setTypeEnabled`): they draw as clones while the rest stay instanced. */
+  private readonly disabledTypes = new Set<string>();
   /** Is the LOD1 twin drawn this frame (`setZoom`)? */
   private lodOn = false;
   /** The A/B switch (`ThreeRenderer.debugStructureLod1`): off, the twin is never drawn. A flag `setZoom`
@@ -317,12 +319,12 @@ export class StructureInstances {
 
   /** Does this type draw instanced (an idle template is registered for it)? */
   handles(typeId: string): boolean {
-    return this.enabled && this.types.get(typeId)?.idleParts != null;
+    return this.enabled && !this.disabledTypes.has(typeId) && this.types.get(typeId)?.idleParts != null;
   }
 
   /** Does this type's wreck draw instanced? */
   handlesWreck(typeId: string): boolean {
-    return this.enabled && this.types.get(typeId)?.wreckParts != null;
+    return this.enabled && !this.disabledTypes.has(typeId) && this.types.get(typeId)?.wreckParts != null;
   }
 
   /**
@@ -592,6 +594,30 @@ export class StructureInstances {
     }
     this.idleOf.clear();
     this.wreckOf.clear();
+  }
+
+  /**
+   * The A/B switch for ONE type (`ThreeRenderer.debugBuildingInstancing`): off, its sets are torn down and `handles` and
+   * `handlesWreck` answer false, so the next update stands its structures up as clones, the pre-GH-2030 path, while every
+   * other type stays instanced. The registered templates are kept, so switching back on needs no reload.
+   */
+  setTypeEnabled(typeId: string, on: boolean): void {
+    if (on) {
+      this.disabledTypes.delete(typeId);
+      return;
+    }
+    this.disabledTypes.add(typeId);
+    const sets = this.types.get(typeId);
+    if (!sets) return;
+    for (const list of sets.idle.values()) for (const set of list) set.dispose();
+    sets.idle.clear();
+    for (const list of sets.idleLod.values()) for (const set of list) set.dispose();
+    sets.idleLod.clear();
+    for (const list of sets.wreck.values()) for (const set of list) set.dispose();
+    sets.wreck.clear();
+    sets.ids.clear();
+    for (const [s, p] of this.idleOf) if (p.typeId === typeId) this.idleOf.delete(s);
+    for (const [s, p] of this.wreckOf) if (p.typeId === typeId) this.wreckOf.delete(s);
   }
 
   /** Tears down every standing tile and set of `typeId` (a template reload). */
