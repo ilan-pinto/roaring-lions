@@ -88,6 +88,8 @@ export function lod1Active(zoom: number, wasActive: boolean): boolean {
   return zoom < (wasActive ? STRUCTURE_LOD1_BELOW_ZOOM + STRUCTURE_LOD1_HYSTERESIS : STRUCTURE_LOD1_BELOW_ZOOM);
 }
 
+const EMPTY_IDS: ReadonlySet<number> = new Set();
+
 const roleOf = (mesh: THREE.Mesh): string => {
   const r = (mesh.userData as { rl_role?: unknown }).rl_role;
   return typeof r === 'string' && r.length > 0 ? r : mesh.name;
@@ -242,6 +244,12 @@ export const STRUCTURE_CHUNK_TILES = 16;
  *  triangles were ~0.1 ms (GH-974, `_coord/rujm-open-redo/attribution.md`). */
 export const STRUCTURE_CHUNK_TILES_LARGE = 32;
 
+/** GH-2030: the chunk edge of a clone-drawn BUILDING type (house, shed, concrete, pump house) on every map. A house is a
+ *  handful of primitives a few thousand triangles in all, so its cost is the call, not the triangle: one set per
+ *  (type, mesh, state) per 32-tile chunk is 9 chunks at most on 96x96, and 4 on a 48x48. Walls keep their own edge
+ *  (`structureChunkTilesFor`), so a wall's set keys, and with them the golden baselines, do not move. */
+export const STRUCTURE_CHUNK_TILES_BUILDING = 32;
+
 /** The chunk edge for a `width` x `height` map. A map at or under `CHUNKED_ABOVE_TILES` (every map before
  *  Rujm Sawda, 48x48) keeps 16, so its set keys, and with them the golden baselines, are byte-identical. */
 export function structureChunkTilesFor(width: number, height: number): number {
@@ -267,12 +275,17 @@ interface TypeSets {
   idle: Map<string, InstanceSet[]>;
   /** Wreck sets by chunk. */
   wreck: Map<string, InstanceSet[]>;
-  /** The LOD1 twin's parts, each with the full part whose material it is drawn with. */
-  lod: { readonly part: InstancePart; readonly full: InstancePart }[] | null;
+  /** The LOD1 twin's parts, each with the full part whose material it is drawn with, or `null` for a twin that
+   *  ships a material of its own (the house's 512 px bake: its UV0 maps into THAT bake, not the full mesh's). */
+  lod: { readonly part: InstancePart; readonly full: InstancePart | null }[] | null;
   /** The twin's geometries, owned here (the template that carried them is not kept). */
   lodGeometries: THREE.BufferGeometry[];
   /** The twin's sets by chunk, clean (state 0) standing tiles only: each an array parallel to `lod`. */
   idleLod: Map<string, InstanceSet[]>;
+  /** The structures standing instanced now, by index (`idleIds`). */
+  ids: Set<number>;
+  /** This type's chunk edge, when it is not the renderer's (`setIdleTemplate`'s `chunkTiles`). */
+  chunkTiles: number | null;
 }
 
 interface Placed {
@@ -312,17 +325,23 @@ export class StructureInstances {
     return this.enabled && this.types.get(typeId)?.wreckParts != null;
   }
 
-  /** Registers `typeId`'s standing template. */
-  setIdleTemplate(typeId: string, template: BuildingMeshTemplate): void {
+  /**
+   * Registers `typeId`'s standing template. `chunkTiles` is this type's own chunk edge (a clone-drawn building's is
+   * `STRUCTURE_CHUNK_TILES_BUILDING`); absent, the renderer's (`structureChunkTilesFor`), which is what a wall has always had.
+   */
+  setIdleTemplate(typeId: string, template: BuildingMeshTemplate, chunkTiles?: number): void {
     this.dropIdle(typeId);
     const sets = this.setsFor(typeId);
     sets.idleParts = partsOf(template);
+    sets.chunkTiles = chunkTiles ?? null;
   }
 
-  setWreckTemplate(typeId: string, template: BuildingMeshTemplate): void {
+  setWreckTemplate(typeId: string, template: BuildingMeshTemplate, chunkTiles?: number): void {
     this.dropWreck(typeId);
     const sets = this.setsFor(typeId);
     sets.wreckParts = partsOf(template);
+    // The wreck arrives after the standing template in the game (it loads later), so it must not reset an edge that one set.
+    if (chunkTiles !== undefined) sets.chunkTiles = chunkTiles;
   }
 
   /**
@@ -333,11 +352,22 @@ export class StructureInstances {
    * is not instanceable, so the caller can say so; the type then draws full art
    * at every zoom. Call after `setIdleTemplate`, which clears any earlier twin.
    */
-  setIdleLod1(typeId: string, template: BuildingMeshTemplate): boolean {
+  setIdleLod1(typeId: string, template: BuildingMeshTemplate, ownMaterial = false): boolean {
     const sets = this.types.get(typeId);
     if (!sets?.idleParts || !instanceableTemplate(template)) return false;
+    if (ownMaterial) {
+      // The house's twin ships its OWN 512 px bake and its UV0 maps into that bake, so drawing it with the full
+      // mesh's material would sample the wrong texture. It keeps its template's materials and geometries (the
+      // caller's, disposed with that template), so there is nothing to pair and nothing to own here.
+      const own = partsOf(template).map((part) => ({ part, full: null }));
+      if (own.length === 0) return false;
+      this.dropLod(sets);
+      sets.lod = own;
+      sets.lodGeometries = [];
+      return true;
+    }
     const full = sets.idleParts;
-    const pairs: { part: InstancePart; full: InstancePart }[] = [];
+    const pairs: { part: InstancePart; full: InstancePart | null }[] = [];
     // A ONE-mesh twin (the wall's roof and body joined, so a chunk-set costs one draw) has
     // no role of its own to pair on: it takes the full art's material when EVERY full part
     // carries the same one. A twin of several parts, or full parts of different materials,
@@ -399,10 +429,13 @@ export class StructureInstances {
   ): InstanceSet[] {
     const lod = sets.lod;
     if (!lod) return [];
-    const key = setKey(0, root, this.chunkTiles);
+    const key = setKey(0, root, this.edgeOf(sets));
     let list = sets.idleLod.get(key);
     if (!list) {
-      list = lod.map((p) => new InstanceSet(p.part, materialFor(p.full.mesh, 0), this.scene, CHUNK_FIRST_CAPACITY));
+      list = lod.map(
+        (p) =>
+          new InstanceSet(p.part, p.full === null ? (p.part.mesh.material as THREE.Material) : materialFor(p.full.mesh, 0), this.scene, CHUNK_FIRST_CAPACITY)
+      );
       sets.idleLod.set(key, list);
     }
     return list;
@@ -411,14 +444,27 @@ export class StructureInstances {
   private setsFor(typeId: string): TypeSets {
     let sets = this.types.get(typeId);
     if (!sets) {
-      sets = { idleParts: null, wreckParts: null, idle: new Map(), wreck: new Map(), lod: null, lodGeometries: [], idleLod: new Map() };
+      sets = {
+        idleParts: null, wreckParts: null, idle: new Map(), wreck: new Map(), lod: null, lodGeometries: [], idleLod: new Map(),
+        ids: new Set(), chunkTiles: null,
+      };
       this.types.set(typeId, sets);
     }
     return sets;
   }
 
+  /** A type's chunk edge (tiles a side): its own if `setIdleTemplate` gave one, else the renderer's. */
+  private edgeOf(sets: TypeSets): number {
+    return sets.chunkTiles ?? this.chunkTiles;
+  }
+
   hasIdle(s: number): boolean {
     return this.idleOf.has(s);
+  }
+
+  /** The structures of `typeId` standing instanced now (live: copy before changing the sets while walking it). */
+  idleIds(typeId: string): ReadonlySet<number> {
+    return this.types.get(typeId)?.ids ?? EMPTY_IDS;
   }
 
   hasWreck(s: number): boolean {
@@ -442,7 +488,7 @@ export class StructureInstances {
     materialFor: (mesh: THREE.Mesh, state: StateKey) => THREE.Material
   ): InstanceSet[] {
     const sets = this.setsFor(typeId);
-    const key = setKey(state, root, this.chunkTiles);
+    const key = setKey(state, root, this.edgeOf(sets));
     let list = sets.idle.get(key);
     if (!list) {
       const parts = sets.idleParts;
@@ -464,6 +510,7 @@ export class StructureInstances {
     for (const set of this.idleSets(typeId, 0, root, materialFor)) set.set(s, root);
     for (const set of this.lodSets(this.setsFor(typeId), root, materialFor)) set.set(s, root);
     this.idleOf.set(s, { typeId, root: root.clone(), yaw, state: 0 });
+    this.setsFor(typeId).ids.add(s);
   }
 
   /** Moves a standing tile to `state`'s set (a scar band). No-op if there. */
@@ -472,9 +519,9 @@ export class StructureInstances {
     if (!placed || placed.state === state) return;
     const sets = this.types.get(placed.typeId);
     if (!sets) return;
-    for (const set of sets.idle.get(setKey(placed.state, placed.root, this.chunkTiles)) ?? []) set.remove(s);
+    for (const set of sets.idle.get(setKey(placed.state, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
     // The twin holds clean tiles only: a scarred tile draws full art in its scar material.
-    if (placed.state === 0) for (const set of sets.idleLod.get(setKey(0, placed.root, this.chunkTiles)) ?? []) set.remove(s);
+    if (placed.state === 0) for (const set of sets.idleLod.get(setKey(0, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
     for (const set of this.idleSets(placed.typeId, state, placed.root, materialFor)) set.set(s, placed.root);
     if (state === 0) for (const set of this.lodSets(sets, placed.root, materialFor)) set.set(s, placed.root);
     placed.state = state;
@@ -484,16 +531,17 @@ export class StructureInstances {
     const placed = this.idleOf.get(s);
     if (!placed) return false;
     const sets = this.types.get(placed.typeId);
-    for (const set of sets?.idle.get(setKey(placed.state, placed.root, this.chunkTiles)) ?? []) set.remove(s);
-    if (placed.state === 0) for (const set of sets?.idleLod.get(setKey(0, placed.root, this.chunkTiles)) ?? []) set.remove(s);
+    for (const set of sets?.idle.get(setKey(placed.state, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
+    if (placed.state === 0) for (const set of sets?.idleLod.get(setKey(0, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
     this.idleOf.delete(s);
+    sets?.ids.delete(s);
     return true;
   }
 
   addWreck(s: number, typeId: string, root: THREE.Matrix4, yaw: number): void {
     const sets = this.setsFor(typeId);
     if (!sets.wreckParts) throw new Error(`StructureInstances: no wreck template for ${typeId}`);
-    const key = setKey(0, root, this.chunkTiles);
+    const key = setKey(0, root, this.edgeOf(sets));
     let list = sets.wreck.get(key);
     if (!list) {
       list = sets.wreckParts.map((p) => new InstanceSet(p, p.mesh.material as THREE.Material, this.scene, CHUNK_FIRST_CAPACITY));
@@ -509,13 +557,16 @@ export class StructureInstances {
     if (!placed) return;
     placed.root.copy(root);
     // A settle only scales the pile's height: x and z, and so its chunk, do not move.
-    for (const set of this.types.get(placed.typeId)?.wreck.get(setKey(0, root, this.chunkTiles)) ?? []) set.set(s, root);
+    const sets = this.types.get(placed.typeId);
+    if (!sets) return;
+    for (const set of sets.wreck.get(setKey(0, root, this.edgeOf(sets))) ?? []) set.set(s, root);
   }
 
   removeWreck(s: number): boolean {
     const placed = this.wreckOf.get(s);
     if (!placed) return false;
-    for (const set of this.types.get(placed.typeId)?.wreck.get(setKey(0, placed.root, this.chunkTiles)) ?? []) set.remove(s);
+    const sets = this.types.get(placed.typeId);
+    if (sets) for (const set of sets.wreck.get(setKey(0, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
     this.wreckOf.delete(s);
     return true;
   }
@@ -537,6 +588,7 @@ export class StructureInstances {
       sets.idleLod.clear();
       for (const list of sets.wreck.values()) for (const set of list) set.dispose();
       sets.wreck.clear();
+      sets.ids.clear();
     }
     this.idleOf.clear();
     this.wreckOf.clear();
@@ -550,6 +602,7 @@ export class StructureInstances {
     sets.idle.clear();
     this.dropLod(sets);
     for (const [s, p] of this.idleOf) if (p.typeId === typeId) this.idleOf.delete(s);
+    sets.ids.clear();
     sets.idleParts = null;
   }
 
