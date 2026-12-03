@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bf2-2816-70c9-9047-f408033b2976",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796302061414,
+    "started_at": 1796302061425,
+    "finished_at": 1796302109418,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf2-2816-70c9-9047-f408033b2976/output/model.glb?Expires=4949856000&Signature=FCKIOJd9DyuUZ1MZI6ydQpgacd7vy-MylP0LwTR~jIjsVs9GwxwzUY1Itg4zLgW~k3s~xh2Vfqe25-3y8JKyKSUY~bVlPEbcUvzmzsGGb0P3zB7BIdYhMaVT5zE-Mo3~k02DhUcS4ctHQrIjYTIuLBQpTlAvi8LTGeu56OtTmQwvu8qMM9Eteh47BwqzSDcF-Wa7hqF4H5V7M9JzTu9ZYIAtZiee4L2b6xE4dyksTApd9MWhjkf8xRJmkGFkqo0LYrbuDzen0Q-~6WKyrG-PCvPgOPlrVqiIebJ5jRcNmhoaciQ9G0pijcQXERVHPeQLXPvIwElpiFJ-NfMmd2PawQ__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf2-2816-70c9-9047-f408033b2976/output/preview.png?Expires=4949856000&Signature=PSSif2ewu9EeGhZVgO3z6NUidWEJLgJe2eDc5OwnYTjQgycoUPBbvqKVD8Sz2LL6ocaZDAr0yT1P4zW7S7GT0vrncjrrfsr4zTrbyW3~OK-whdQAkgI0k8cIMVhfSS8ZByZJbll8pTQrJJ0O-GatXdRyg5gp2BIOI~dRRF0ysJ4WN8tPzvoQNn3g~TRcwwWdHdc6AkUsmkyAwwACe2tTSXiCcRGW6r8kZ4ZQ2J8Tm3xGjzLGGNrr4bXUFVbJppFGl60kcYUC3Ble9sZDXUyli1UGRxtmQnw7xXoxCoM4QhEUTA~a0PuObc7NlbeuNwG7XCmfntoXLYwjeBXh23w45Q__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single grey karst limestone boulder, a squat block split by one deep vertical crack, height about half its width, rounded weathered edges, shallow solution grooves on top, no base plate, no ground, low poly",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 3841673890,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single grey karst limestone boulder, a squat block split by one deep vertical crack, height about half its width, rounded weathered edges, shallow solution grooves on top, no base plate, no ground, low poly",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 3841673890,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf2-2816-70c9-9047-f408033b2976/output/model.glb?Expires=4949856000&Signature=FCKIOJd9DyuUZ1MZI6ydQpgacd7vy-MylP0LwTR~jIjsVs9GwxwzUY1Itg4zLgW~k3s~xh2Vfqe25-3y8JKyKSUY~bVlPEbcUvzmzsGGb0P3zB7BIdYhMaVT5zE-Mo3~k02DhUcS4ctHQrIjYTIuLBQpTlAvi8LTGeu56OtTmQwvu8qMM9Eteh47BwqzSDcF-Wa7hqF4H5V7M9JzTu9ZYIAtZiee4L2b6xE4dyksTApd9MWhjkf8xRJmkGFkqo0LYrbuDzen0Q-~6WKyrG-PCvPgOPlrVqiIebJ5jRcNmhoaciQ9G0pijcQXERVHPeQLXPvIwElpiFJ-NfMmd2PawQ__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf2-2816-70c9-9047-f408033b2976/output/preview.png?Expires=4949856000&Signature=PSSif2ewu9EeGhZVgO3z6NUidWEJLgJe2eDc5OwnYTjQgycoUPBbvqKVD8Sz2LL6ocaZDAr0yT1P4zW7S7GT0vrncjrrfsr4zTrbyW3~OK-whdQAkgI0k8cIMVhfSS8ZByZJbll8pTQrJJ0O-GatXdRyg5gp2BIOI~dRRF0ysJ4WN8tPzvoQNn3g~TRcwwWdHdc6AkUsmkyAwwACe2tTSXiCcRGW6r8kZ4ZQ2J8Tm3xGjzLGGNrr4bXUFVbJppFGl60kcYUC3Ble9sZDXUyli1UGRxtmQnw7xXoxCoM4QhEUTA~a0PuObc7NlbeuNwG7XCmfntoXLYwjeBXh23w45Q__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/karst_1/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/karst_1/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:48:31.985Z"
+}

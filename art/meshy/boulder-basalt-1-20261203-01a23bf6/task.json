@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bf6-5060-730c-b989-f570f728fb5b",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796302329800,
+    "started_at": 1796302329811,
+    "finished_at": 1796302388818,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf6-5060-730c-b989-f570f728fb5b/output/model.glb?Expires=4949856000&Signature=TTt9r6yofxGUmijuoC-IqoVt4dPFlS~QdBdCfLs2z1HOh6thhlSOOnD8mmHtij7njVma3UKF5Pce~qaJIv6SBeCsWTjE~qz7dxa0w3iMawgMUbWty-~oantauOP8fcyKNeO4O~jrZeNvylxyKm6hCYX7YnrA~b8eVLcrQX1cMzuEjEl3MCN1~RukPrNXcX9HY~UMlw-WnIMj7GJft7CexBZ8VNwdELZCOi~Iwxu5oIAavNNsG-K5W91B~2DhnX8PPE1nzSHbc0i~E65UzkR5qyW4HUoP4bk3pnhsKVlLNuTByz-waXgJJmgnKxectD1ITt4VEjvocYVKNi0TuEfczQ__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf6-5060-730c-b989-f570f728fb5b/output/preview.png?Expires=4949856000&Signature=Nb6INPSqNd3VHnpOaNHzZDKcKNQMFbtZU9vhuSPXwwTu4ObaHMK4oCuw7kWjBlNoQoJgdTzTRil7tgA1dqdoSeVDti~L7E2AWyHxNYBcMUpMf7KQ4PBSWCU1Ez6bxwfQpoGm0rW6p7T8IQNxhlkKRa~qTb9M9wzI5U2ypO~mFQcUTS5bgsWLXlB2zzAyhIk5K4uuwSOh1yYwAgWcopE6OGmkWk66JtNYxKmoZ3fP3F3duy32Fl4-W9pkDEJn~eXiFX-uYUT6ba6mLsg7VoScdwjdyGd5qlNlaTMahiJB0lK5~5SsW5gH3Ya-u-SqeoZTZfgNwEiWdudGyxXgVNsbyw__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single dark basalt boulder, low and cobble-like, rounded and slightly vesicular, height about half its width, no base plate, no ground, low poly",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 2242373803,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single dark basalt boulder, low and cobble-like, rounded and slightly vesicular, height about half its width, no base plate, no ground, low poly",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 2242373803,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf6-5060-730c-b989-f570f728fb5b/output/model.glb?Expires=4949856000&Signature=TTt9r6yofxGUmijuoC-IqoVt4dPFlS~QdBdCfLs2z1HOh6thhlSOOnD8mmHtij7njVma3UKF5Pce~qaJIv6SBeCsWTjE~qz7dxa0w3iMawgMUbWty-~oantauOP8fcyKNeO4O~jrZeNvylxyKm6hCYX7YnrA~b8eVLcrQX1cMzuEjEl3MCN1~RukPrNXcX9HY~UMlw-WnIMj7GJft7CexBZ8VNwdELZCOi~Iwxu5oIAavNNsG-K5W91B~2DhnX8PPE1nzSHbc0i~E65UzkR5qyW4HUoP4bk3pnhsKVlLNuTByz-waXgJJmgnKxectD1ITt4VEjvocYVKNi0TuEfczQ__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf6-5060-730c-b989-f570f728fb5b/output/preview.png?Expires=4949856000&Signature=Nb6INPSqNd3VHnpOaNHzZDKcKNQMFbtZU9vhuSPXwwTu4ObaHMK4oCuw7kWjBlNoQoJgdTzTRil7tgA1dqdoSeVDti~L7E2AWyHxNYBcMUpMf7KQ4PBSWCU1Ez6bxwfQpoGm0rW6p7T8IQNxhlkKRa~qTb9M9wzI5U2ypO~mFQcUTS5bgsWLXlB2zzAyhIk5K4uuwSOh1yYwAgWcopE6OGmkWk66JtNYxKmoZ3fP3F3duy32Fl4-W9pkDEJn~eXiFX-uYUT6ba6mLsg7VoScdwjdyGd5qlNlaTMahiJB0lK5~5SsW5gH3Ya-u-SqeoZTZfgNwEiWdudGyxXgVNsbyw__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/basalt_1/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/basalt_1/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:53:11.417Z"
+}

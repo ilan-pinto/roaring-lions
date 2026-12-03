@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bec-45a8-70b9-803b-5bcc426916bd",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796301671596,
+    "started_at": 1796301671609,
+    "finished_at": 1796301708999,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bec-45a8-70b9-803b-5bcc426916bd/output/model.glb?Expires=4949856000&Signature=KkhlZMAu28-51r9QgTQHmkV53m954CCmI0fnC-t-MxmrUuEZHPOPsaJWjtpnXl-rDXWxRC-gBoPudLJ7bxtmWG5xHqRHBRHCR3i2BU1t7PtAEYir6qiGRuYyKiRIXtmGnsCqfm4jtHiKGtXDhvRnWUx4PyExzIrK1q0tprurdnFPtekY0FiLajgrhTjUGjOhKQ4wSN~WSnL1cNF83no1lKOuNux3SYLviQsWx0BGafNk-cZDtkQHp052DbInKJuTq4QyP66Abobuk5vSrv8xEA9-gP3m5fZgK~2T9X9SyHBVO9LfZZupg01b8olSWoUobAJvaZArDmoDj24N~Y-BeA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bec-45a8-70b9-803b-5bcc426916bd/output/preview.png?Expires=4949856000&Signature=O9fqu5SOfJ3sZN7aLYPw1E4tmF7~64FKiWzzsXUrJ~Ib61HcpakHSaWpeAHjTq6tfxONECvovn1QXsyPgzsQF9PTQh0sDI5H9iF4JbBrqydi~eh1hc7otFF4sfyDEci3zp~m7Z~yzTANMLaP6fjxKtEECjAFWTaWRUyCJd~109B-WA6v4VBRx0sdm4ztxsHJmxarA1cSJeSgLNqwQY2Qs8saNuusRu2XQncx2ajI5jq4nBSUpnhiHjsHFuunyr5JHBCueI8gWWghqRJrsBjeIkZvuEYjO0ky5xksyL2j~XSZZTJT97EW-l-v2gT3euPR7a5NkS3pTHXCEAkXWhSa6Q__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single weathered desert limestone boulder, smooth rounded nodular dome, wider than tall, flat underside, height about half its width, no base plate, no pedestal, no ground, low poly, a flattened dome",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 3888949109,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single weathered desert limestone boulder, smooth rounded nodular dome, wider than tall, flat underside, height about half its width, no base plate, no pedestal, no ground, low poly, a flattened dome",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 3888949109,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bec-45a8-70b9-803b-5bcc426916bd/output/model.glb?Expires=4949856000&Signature=KkhlZMAu28-51r9QgTQHmkV53m954CCmI0fnC-t-MxmrUuEZHPOPsaJWjtpnXl-rDXWxRC-gBoPudLJ7bxtmWG5xHqRHBRHCR3i2BU1t7PtAEYir6qiGRuYyKiRIXtmGnsCqfm4jtHiKGtXDhvRnWUx4PyExzIrK1q0tprurdnFPtekY0FiLajgrhTjUGjOhKQ4wSN~WSnL1cNF83no1lKOuNux3SYLviQsWx0BGafNk-cZDtkQHp052DbInKJuTq4QyP66Abobuk5vSrv8xEA9-gP3m5fZgK~2T9X9SyHBVO9LfZZupg01b8olSWoUobAJvaZArDmoDj24N~Y-BeA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bec-45a8-70b9-803b-5bcc426916bd/output/preview.png?Expires=4949856000&Signature=O9fqu5SOfJ3sZN7aLYPw1E4tmF7~64FKiWzzsXUrJ~Ib61HcpakHSaWpeAHjTq6tfxONECvovn1QXsyPgzsQF9PTQh0sDI5H9iF4JbBrqydi~eh1hc7otFF4sfyDEci3zp~m7Z~yzTANMLaP6fjxKtEECjAFWTaWRUyCJd~109B-WA6v4VBRx0sdm4ztxsHJmxarA1cSJeSgLNqwQY2Qs8saNuusRu2XQncx2ajI5jq4nBSUpnhiHjsHFuunyr5JHBCueI8gWWghqRJrsBjeIkZvuEYjO0ky5xksyL2j~XSZZTJT97EW-l-v2gT3euPR7a5NkS3pTHXCEAkXWhSa6Q__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/arid_0/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/arid_0/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:41:50.766Z"
+}

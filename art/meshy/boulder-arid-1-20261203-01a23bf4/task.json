@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bf4-535c-7324-a14d-dd17a7931132",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796302199158,
+    "started_at": 1796302199167,
+    "finished_at": 1796302239909,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf4-535c-7324-a14d-dd17a7931132/output/model.glb?Expires=4949856000&Signature=EcfzVW~tbtf0NBVS48WRsS5zvwabDWgelHzonddvN--MVN69q2PglKTD9Lg~cgVJAFwZPy0a9QcgIkbsbAnwKrns7VrD7gWaRyxvdXd7IqWnwpcKQgBhNfVw7GaDDuse80acv5RQ20zBdCH5TVSwwBAleC7T7jAxZK2QNx9qdnQZF2zwXsMy2cldFouRXshyeEShG9cLC8N5y~HdihfLxaXj6XAYqyo5p5fJlh3KosUWFihMP~YgneuDfeYd4Nc-MrxRwsQyHb0jd5ca9pDooK7-LHFe5sXIPkD5l85IbmalT83PacIrqEiJ3-tXjnzJM29WJOmp6n1mJi~DoIkA6w__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf4-535c-7324-a14d-dd17a7931132/output/preview.png?Expires=4949856000&Signature=TCoohptx~OlZ7S4-ezmknnaXU3DrK~ZUpfHIdvqvdHqXLbKUVXGnKtY3b9YKhbmF2cCSu1u3FUlIDgbMajWpvH2dfd4FqPsZuEDiZdHOf5phT6aHoMGb~BKWVG06kCznfms3tHoWS4DqUXCy0WgM-7MVkh9Ki8mBA4LL0xyM8gWbpOFR7PrykXpyqC7G67bWTq5-p3SvWUh8-iXHooea1y5OmcOAirw7F2jhpKshs4mYJhV5DzSqB-w-35GB7IlqlSzMDadm~Ha8nS4EYb1PlY0daGZyn2Zk4pFScn9~cSVGsapTxf5PqaOvPiqsTllgQdMw00kBHIsZOyUFYpotrw__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single weathered desert limestone boulder, a smooth rounded nodule, height a little over half its width, flat underside, softly lumpy surface, no base plate, no pedestal, no ground, low poly",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 2656649022,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single weathered desert limestone boulder, a smooth rounded nodule, height a little over half its width, flat underside, softly lumpy surface, no base plate, no pedestal, no ground, low poly",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 2656649022,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf4-535c-7324-a14d-dd17a7931132/output/model.glb?Expires=4949856000&Signature=EcfzVW~tbtf0NBVS48WRsS5zvwabDWgelHzonddvN--MVN69q2PglKTD9Lg~cgVJAFwZPy0a9QcgIkbsbAnwKrns7VrD7gWaRyxvdXd7IqWnwpcKQgBhNfVw7GaDDuse80acv5RQ20zBdCH5TVSwwBAleC7T7jAxZK2QNx9qdnQZF2zwXsMy2cldFouRXshyeEShG9cLC8N5y~HdihfLxaXj6XAYqyo5p5fJlh3KosUWFihMP~YgneuDfeYd4Nc-MrxRwsQyHb0jd5ca9pDooK7-LHFe5sXIPkD5l85IbmalT83PacIrqEiJ3-tXjnzJM29WJOmp6n1mJi~DoIkA6w__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf4-535c-7324-a14d-dd17a7931132/output/preview.png?Expires=4949856000&Signature=TCoohptx~OlZ7S4-ezmknnaXU3DrK~ZUpfHIdvqvdHqXLbKUVXGnKtY3b9YKhbmF2cCSu1u3FUlIDgbMajWpvH2dfd4FqPsZuEDiZdHOf5phT6aHoMGb~BKWVG06kCznfms3tHoWS4DqUXCy0WgM-7MVkh9Ki8mBA4LL0xyM8gWbpOFR7PrykXpyqC7G67bWTq5-p3SvWUh8-iXHooea1y5OmcOAirw7F2jhpKshs4mYJhV5DzSqB-w-35GB7IlqlSzMDadm~Ha8nS4EYb1PlY0daGZyn2Zk4pFScn9~cSVGsapTxf5PqaOvPiqsTllgQdMw00kBHIsZOyUFYpotrw__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/arid_1/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/arid_1/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:50:42.399Z"
+}

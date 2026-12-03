@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bf5-490c-71c1-b900-056f124915cf",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796302262138,
+    "started_at": 1796302262150,
+    "finished_at": 1796302308902,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf5-490c-71c1-b900-056f124915cf/output/model.glb?Expires=4949856000&Signature=SYtmNt3wshohtC84FxKrUXr21jsRCxyhPuNIaC5T4Ykjwi6brkx~MP1SENf-~9M-98Z23VVzVjG2hM3Bhv4qaledpYVhEfmWyfcm63-ljQEe8sksIfCEKH2XVlwhVGzdUbvxTidf8Kxz1rSb-CymZtqwNBHEb7KpnIY~4A79ZtEby6k1Wr2NkYDsE-HruSU9aiaQsEDkTiI5JkMvuWjC167TSXdvOVIyfgCd0TxBu41ekLS6S0D3cH7gtEBZ4XmbUqpCD6VPKVXOF4MNJqappd7ep-2QcdT8SUDZ~eKhTxVJDwGJcHZ~jc4BlmxR8R7JL6xT5byORhZSHuSNqQjhUg__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf5-490c-71c1-b900-056f124915cf/output/preview.png?Expires=4949856000&Signature=E61SB5vmoYH6w4PAkPVxXzA3M7LGL9oe4Oxl~MoEb3TDRV9fCLd77ezVfifQFHShgLOJmOMQquXYPIpEFFVmBoSOCxu6z9OHwDSrIkuCLQ7JQrATtSSAwbDko6xVjluU9~IQ5eK0Bdk6PsoYnoGkvQTg1UAiegwXLDjDYDFu0fbLzNfC4wNlXbUDQednQOlS8KTOl6Jet70dw6mmijvRq1l~OkVTt-YMlYrEFFz3dFtxTyQI3Q4pOvdu3zaUcM3DavtIyWK-woD6p6NSkqehx3JpMW5QnfX3AZJX8IfFmwmbRTksBCRu3bQMcGdsvRlsJxZlIP-S1VwPxAPjHn10lQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single weathered desert limestone boulder made of two smooth rounded lobes fused together, a low dome, height about half its width, flat underside, no base plate, no pedestal, no ground, low poly",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 347584670,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single weathered desert limestone boulder made of two smooth rounded lobes fused together, a low dome, height about half its width, flat underside, no base plate, no pedestal, no ground, low poly",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 347584670,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf5-490c-71c1-b900-056f124915cf/output/model.glb?Expires=4949856000&Signature=SYtmNt3wshohtC84FxKrUXr21jsRCxyhPuNIaC5T4Ykjwi6brkx~MP1SENf-~9M-98Z23VVzVjG2hM3Bhv4qaledpYVhEfmWyfcm63-ljQEe8sksIfCEKH2XVlwhVGzdUbvxTidf8Kxz1rSb-CymZtqwNBHEb7KpnIY~4A79ZtEby6k1Wr2NkYDsE-HruSU9aiaQsEDkTiI5JkMvuWjC167TSXdvOVIyfgCd0TxBu41ekLS6S0D3cH7gtEBZ4XmbUqpCD6VPKVXOF4MNJqappd7ep-2QcdT8SUDZ~eKhTxVJDwGJcHZ~jc4BlmxR8R7JL6xT5byORhZSHuSNqQjhUg__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf5-490c-71c1-b900-056f124915cf/output/preview.png?Expires=4949856000&Signature=E61SB5vmoYH6w4PAkPVxXzA3M7LGL9oe4Oxl~MoEb3TDRV9fCLd77ezVfifQFHShgLOJmOMQquXYPIpEFFVmBoSOCxu6z9OHwDSrIkuCLQ7JQrATtSSAwbDko6xVjluU9~IQ5eK0Bdk6PsoYnoGkvQTg1UAiegwXLDjDYDFu0fbLzNfC4wNlXbUDQednQOlS8KTOl6Jet70dw6mmijvRq1l~OkVTt-YMlYrEFFz3dFtxTyQI3Q4pOvdu3zaUcM3DavtIyWK-woD6p6NSkqehx3JpMW5QnfX3AZJX8IfFmwmbRTksBCRu3bQMcGdsvRlsJxZlIP-S1VwPxAPjHn10lQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/arid_2/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/arid_2/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:51:50.488Z"
+}

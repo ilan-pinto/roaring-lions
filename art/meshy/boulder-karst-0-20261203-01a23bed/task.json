@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bed-ba71-70b6-a757-ef8cdf30df0e",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796301766837,
+    "started_at": 1796301766844,
+    "finished_at": 1796301812679,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bed-ba71-70b6-a757-ef8cdf30df0e/output/model.glb?Expires=4949856000&Signature=IqH~e-wlNMFxtVl6g7Qzixt9zCkQwJgi12s-rT6pLHDH6AfTuLm~Ly-UCIu-ElE8pCe~xY6tewg3feTeSrcz03Gwx~piURRQzVmE7MBNPdAeSVnYeKbUsAXMzeD2zH77nO5G6RSd8JjC9cjSg18JSP-1z2kPalECDAYZbj09UAyioJ6WOEsSvu6M~OS9LKR69Ktd0-~vChDNbEAQJEUe587~q6UVEOPkQlUN5Bxdl4MuR~-PQUoSzv-KSd4lEDokeBxe3b8D6VTKsP78h4gOT78m~4Tph~leMXd8tj3iQrbnODl5~uxbWJvBheJG3Qdm~MIvX8rZEY~YyEEYUH7Gyg__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bed-ba71-70b6-a757-ef8cdf30df0e/output/preview.png?Expires=4949856000&Signature=m6pTeezdlrKO7SBqBPyH6UE73j3yJuPgGJ7sRRn~aVdN7DyUbhOVyJl6CEdzgm4XMSyL2BYSWDDr4BCfW-ynRaSkQO2ZSycfDQdYv5YY4kEVX2XqgFzjjahGmegSX-Ehp~kHK28OYuSleD2nWkJEFPX9OpUjZVgyR~emLI3hhvqCLXi2~bd4Gb2vEPE2udVdIjxV-zpI-KfcXlX3gDxEa7al9YEU9CiOsMl943q8jbCEJinYpC5KSc5oiUgaoQMC9r9UM~j7R0BBdfzJPdJxV61SJmRZhQQ8zkoLvQ6PZLf7-24u4HrvYeTGcNtxNFJfGxRlsWz~ohLOJ8SpTidiKA__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single grey karst limestone boulder, low slab-like block with rounded fluted edges and shallow solution grooves on top, wider than tall, flat top, no base plate, no ground, low poly, a long low slab",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 4034048394,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single grey karst limestone boulder, low slab-like block with rounded fluted edges and shallow solution grooves on top, wider than tall, flat top, no base plate, no ground, low poly, a long low slab",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 4034048394,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bed-ba71-70b6-a757-ef8cdf30df0e/output/model.glb?Expires=4949856000&Signature=IqH~e-wlNMFxtVl6g7Qzixt9zCkQwJgi12s-rT6pLHDH6AfTuLm~Ly-UCIu-ElE8pCe~xY6tewg3feTeSrcz03Gwx~piURRQzVmE7MBNPdAeSVnYeKbUsAXMzeD2zH77nO5G6RSd8JjC9cjSg18JSP-1z2kPalECDAYZbj09UAyioJ6WOEsSvu6M~OS9LKR69Ktd0-~vChDNbEAQJEUe587~q6UVEOPkQlUN5Bxdl4MuR~-PQUoSzv-KSd4lEDokeBxe3b8D6VTKsP78h4gOT78m~4Tph~leMXd8tj3iQrbnODl5~uxbWJvBheJG3Qdm~MIvX8rZEY~YyEEYUH7Gyg__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bed-ba71-70b6-a757-ef8cdf30df0e/output/preview.png?Expires=4949856000&Signature=m6pTeezdlrKO7SBqBPyH6UE73j3yJuPgGJ7sRRn~aVdN7DyUbhOVyJl6CEdzgm4XMSyL2BYSWDDr4BCfW-ynRaSkQO2ZSycfDQdYv5YY4kEVX2XqgFzjjahGmegSX-Ehp~kHK28OYuSleD2nWkJEFPX9OpUjZVgyR~emLI3hhvqCLXi2~bd4Gb2vEPE2udVdIjxV-zpI-KfcXlX3gDxEa7al9YEU9CiOsMl943q8jbCEJinYpC5KSc5oiUgaoQMC9r9UM~j7R0BBdfzJPdJxV61SJmRZhQQ8zkoLvQ6PZLf7-24u4HrvYeTGcNtxNFJfGxRlsWz~ohLOJ8SpTidiKA__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/karst_0/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/karst_0/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:43:35.767Z"
+}

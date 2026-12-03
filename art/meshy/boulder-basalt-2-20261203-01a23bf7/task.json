@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bf7-8143-718f-810e-3a1f06f7ca57",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796302407717,
+    "started_at": 1796302407740,
+    "finished_at": 1796302459077,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf7-8143-718f-810e-3a1f06f7ca57/output/model.glb?Expires=4949856000&Signature=glLdIT8II9vySruq5K3k5hbSGBEa3viwBoLuEldvueeVMJ3VDCmOE9q~UfXhtr6rmY5Xw9~LWsGWFV8uMeKzX9Nm22nPVNa~Mq4wSVU6AvL9H84FOLsYxMqLhHoEpX-dTPoz2dxF4ScC6Yo5NcJZbkcRcRKqVK3mkXCKhm-U3ejSvDW5zGDT8tApX4~mQZCnvgTEk9LKHt4M1vBPIQBzgS3YmiJhbweVdQUCiOW7X4OdV26Zit1BxfiPhZvAIKyJ9aMfUE1~mlS1xIfqzZjHzJTFIZzflxGu3aly-nTN~gMgxubjB~mRVNOgpuEtKukwkl6Lc9HVFqITUJ3TQ5SLrA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf7-8143-718f-810e-3a1f06f7ca57/output/preview.png?Expires=4949856000&Signature=qWqTYPFxTCehm~0evDHCM37CskAdwFUpTP6k3ddWby1iN6PEcowPu-VF~86kzScGjBpT4fTblmjZzrnFyqULMdZz1YrhH66YeQE45eXA9mNEAQvIiddZbNGaKqVkqO4gSy45Wh~qzkSKgJx7a7-6GCnGQTB-K5H4r-9P~9zHT6J3hvFI6vaUadXszlTSEzluu9S9j6MJAl4834tEq~7nJXZkWoxRTwus0XlcGAG157GIVSfZTwdWSzMqw6eASKfJ9QLAouP0LrKR66WtX6u50Ob2D9dMQQGbGUfvL6B-Aseu7ek3fKj6lC2oV8tn4ZZtvAryduywpHf64pm7WspgDQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single dark basalt boulder, a faceted sub-angular block with softened edges, wider than tall, height about half its width, slightly vesicular surface, no base plate, no ground, low poly",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 19109220,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single dark basalt boulder, a faceted sub-angular block with softened edges, wider than tall, height about half its width, slightly vesicular surface, no base plate, no ground, low poly",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 19109220,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf7-8143-718f-810e-3a1f06f7ca57/output/model.glb?Expires=4949856000&Signature=glLdIT8II9vySruq5K3k5hbSGBEa3viwBoLuEldvueeVMJ3VDCmOE9q~UfXhtr6rmY5Xw9~LWsGWFV8uMeKzX9Nm22nPVNa~Mq4wSVU6AvL9H84FOLsYxMqLhHoEpX-dTPoz2dxF4ScC6Yo5NcJZbkcRcRKqVK3mkXCKhm-U3ejSvDW5zGDT8tApX4~mQZCnvgTEk9LKHt4M1vBPIQBzgS3YmiJhbweVdQUCiOW7X4OdV26Zit1BxfiPhZvAIKyJ9aMfUE1~mlS1xIfqzZjHzJTFIZzflxGu3aly-nTN~gMgxubjB~mRVNOgpuEtKukwkl6Lc9HVFqITUJ3TQ5SLrA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf7-8143-718f-810e-3a1f06f7ca57/output/preview.png?Expires=4949856000&Signature=qWqTYPFxTCehm~0evDHCM37CskAdwFUpTP6k3ddWby1iN6PEcowPu-VF~86kzScGjBpT4fTblmjZzrnFyqULMdZz1YrhH66YeQE45eXA9mNEAQvIiddZbNGaKqVkqO4gSy45Wh~qzkSKgJx7a7-6GCnGQTB-K5H4r-9P~9zHT6J3hvFI6vaUadXszlTSEzluu9S9j6MJAl4834tEq~7nJXZkWoxRTwus0XlcGAG157GIVSfZTwdWSzMqw6eASKfJ9QLAouP0LrKR66WtX6u50Ob2D9dMQQGbGUfvL6B-Aseu7ek3fKj6lC2oV8tn4ZZtvAryduywpHf64pm7WspgDQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/basalt_2/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/basalt_2/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:54:20.624Z"
+}

@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bf3-4c0b-75b9-9d81-632f9b0d05d2",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796302132070,
+    "started_at": 1796302132078,
+    "finished_at": 1796302177973,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf3-4c0b-75b9-9d81-632f9b0d05d2/output/model.glb?Expires=4949856000&Signature=BksB5W7Xh-ICTKnTFP15K9-CUHp5~wbeWNXSy5Q1BWjtVWep7wT-6vDBtqKDwswx73btswrQB5rmy0Us2sxEeAWd3vmJpeoXqRy7wk43iafsYqa0DkJTHY5BRFLTrtO7~NyrzXtAghEQMn9pGa4P4zypdQvktwdILcJMu8Kvf0kiCz~whYnfuvC~K6~gpZVkGmGKR9oMOFGJ2auKrQ-9gkHWjl~W-Pv184mXMNzOg8f7K-YvoHZXiHK~RHQ3XmmEH5a6mJvasGNwv4h~-vX-SGRecumYlsCmGqIvmqIIZYxENeccErdQAL26Q2kbxetqowTHuEZnm78giAAzJNeltA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf3-4c0b-75b9-9d81-632f9b0d05d2/output/preview.png?Expires=4949856000&Signature=XiDeG6V~RCCREisQFpo4wG1LWBxdUu6FQcaGOlxV1V-auRlX4B2drADAC-jmMkNgLjkBu6o5JBkqgDHLrf-oNMU6TeZybbsWBhnTxovf~nd4wrCyrlzX~mZn1nQdS6ghSfvA8A7GvqrfJ8mpX92BgCe3GnoCEE-LqSpezW54RTLBzKUhorrNdSHcAccnGsBp70OaOhq-w1V5FMwB6EJ2ykOD08K4ZFuwjIWBV47n5xKgX9zVrxqOQbPz1blHxG~OwniTmPBS0oY7RARwkgDu6wNP4Bg8Guv8FsAxt11VOjD~iBxwN2aIWOgrz1~Eti6HivbB5DMxjQXmrBzzdGUJ0A__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single grey karst limestone boulder, low and rounded with deeply fluted sides, height a little under half its width, weathered pitted top, half buried look, no base plate, no ground, low poly",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 711015806,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single grey karst limestone boulder, low and rounded with deeply fluted sides, height a little under half its width, weathered pitted top, half buried look, no base plate, no ground, low poly",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 711015806,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf3-4c0b-75b9-9d81-632f9b0d05d2/output/model.glb?Expires=4949856000&Signature=BksB5W7Xh-ICTKnTFP15K9-CUHp5~wbeWNXSy5Q1BWjtVWep7wT-6vDBtqKDwswx73btswrQB5rmy0Us2sxEeAWd3vmJpeoXqRy7wk43iafsYqa0DkJTHY5BRFLTrtO7~NyrzXtAghEQMn9pGa4P4zypdQvktwdILcJMu8Kvf0kiCz~whYnfuvC~K6~gpZVkGmGKR9oMOFGJ2auKrQ-9gkHWjl~W-Pv184mXMNzOg8f7K-YvoHZXiHK~RHQ3XmmEH5a6mJvasGNwv4h~-vX-SGRecumYlsCmGqIvmqIIZYxENeccErdQAL26Q2kbxetqowTHuEZnm78giAAzJNeltA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf3-4c0b-75b9-9d81-632f9b0d05d2/output/preview.png?Expires=4949856000&Signature=XiDeG6V~RCCREisQFpo4wG1LWBxdUu6FQcaGOlxV1V-auRlX4B2drADAC-jmMkNgLjkBu6o5JBkqgDHLrf-oNMU6TeZybbsWBhnTxovf~nd4wrCyrlzX~mZn1nQdS6ghSfvA8A7GvqrfJ8mpX92BgCe3GnoCEE-LqSpezW54RTLBzKUhorrNdSHcAccnGsBp70OaOhq-w1V5FMwB6EJ2ykOD08K4ZFuwjIWBV47n5xKgX9zVrxqOQbPz1blHxG~OwniTmPBS0oY7RARwkgDu6wNP4Bg8Guv8FsAxt11VOjD~iBxwN2aIWOgrz1~Eti6HivbB5DMxjQXmrBzzdGUJ0A__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/karst_2/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/karst_2/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:49:40.584Z"
+}

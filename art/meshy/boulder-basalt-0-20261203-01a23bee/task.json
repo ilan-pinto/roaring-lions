@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bee-ec8d-7796-bc5d-b1f35bb7860d",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796301845854,
+    "started_at": 1796301845864,
+    "finished_at": 1796301886162,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bee-ec8d-7796-bc5d-b1f35bb7860d/output/model.glb?Expires=4949856000&Signature=IQ1wVGW0ITrtjRuN68ydVf9X28p-yZGAF1plVfJXE~XcJpH~luNPPKBReXeoPkNomxqXcPSLEyPlW-2i1RuGEBoeQunwWZafsTKv2lXsHTKDeQ7LAMgqd5yFOtsoXQq~pM8~RN81zMqPMjqBhl5MN-sV03qZ2Qh25gUuGe6WLcF4tYERm0Yvv5meoTfzWHx78BazBoYwiweKCvOFE1M2l3I8SUk1eN~ErSPNlWFt3N6R7VpPCxM1YwNUIvcoaEDLhLXYh9DE3jCH3rEg7035StNQScWmfQXDn3c2ACst57aoNoBXKuLRkOPQsOwDVRZAJUM3fksEBNhqiegVh44ZMA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bee-ec8d-7796-bc5d-b1f35bb7860d/output/preview.png?Expires=4949856000&Signature=RDDoKtyGhPiJ~6oLCK3Au6YG~Bu8wQcHTamsOMEsoADdLICYm81b65ttZPj063lOC8E4jImv0aBvZrDGJTqbfYyU6aizGPmy1T9AQn9HX~G~tkgrEe-AZx6TA9X2rE22mWNbFaP0lPSKudPHkdaVqHnEYlgUw40N8FYVnWnq8N9WNXkYFqrEKrYwaI1Jq6x1WY8uSZFRk5jC6w53CZOglMF7DNOp~ObrDR1gcqnLpZ7qAP99y9r~2RJSI1WnhEQeicrhIxooWWLG0Nu95pj0fp2osIVTSycjS5iln5rk2SViH-kfsLV7GRmy1WHc6ls6pIdWPGXUWw3txLGf0eQD7g__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single sub-rounded basalt boulder, blocky with softened corners, slightly vesicular surface, wider than tall, no base plate, no ground, low poly, a rounded block",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 2990468797,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single sub-rounded basalt boulder, blocky with softened corners, slightly vesicular surface, wider than tall, no base plate, no ground, low poly, a rounded block",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 2990468797,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bee-ec8d-7796-bc5d-b1f35bb7860d/output/model.glb?Expires=4949856000&Signature=IQ1wVGW0ITrtjRuN68ydVf9X28p-yZGAF1plVfJXE~XcJpH~luNPPKBReXeoPkNomxqXcPSLEyPlW-2i1RuGEBoeQunwWZafsTKv2lXsHTKDeQ7LAMgqd5yFOtsoXQq~pM8~RN81zMqPMjqBhl5MN-sV03qZ2Qh25gUuGe6WLcF4tYERm0Yvv5meoTfzWHx78BazBoYwiweKCvOFE1M2l3I8SUk1eN~ErSPNlWFt3N6R7VpPCxM1YwNUIvcoaEDLhLXYh9DE3jCH3rEg7035StNQScWmfQXDn3c2ACst57aoNoBXKuLRkOPQsOwDVRZAJUM3fksEBNhqiegVh44ZMA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bee-ec8d-7796-bc5d-b1f35bb7860d/output/preview.png?Expires=4949856000&Signature=RDDoKtyGhPiJ~6oLCK3Au6YG~Bu8wQcHTamsOMEsoADdLICYm81b65ttZPj063lOC8E4jImv0aBvZrDGJTqbfYyU6aizGPmy1T9AQn9HX~G~tkgrEe-AZx6TA9X2rE22mWNbFaP0lPSKudPHkdaVqHnEYlgUw40N8FYVnWnq8N9WNXkYFqrEKrYwaI1Jq6x1WY8uSZFRk5jC6w53CZOglMF7DNOp~ObrDR1gcqnLpZ7qAP99y9r~2RJSI1WnhEQeicrhIxooWWLG0Nu95pj0fp2osIVTSycjS5iln5rk2SViH-kfsLV7GRmy1WHc6ls6pIdWPGXUWw3txLGf0eQD7g__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/basalt_0/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/basalt_0/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:44:47.827Z"
+}

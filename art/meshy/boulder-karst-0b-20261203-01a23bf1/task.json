@@ -1,0 +1,53 @@
+{
+  "resource": "text-to-3d",
+  "task": {
+    "id": "01a23bf1-33a3-70de-b9ff-647159eb3c4f",
+    "type": "text-to-3d-preview",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796301994493,
+    "started_at": 1796301994503,
+    "finished_at": 1796302036399,
+    "expires_at": 0,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf1-33a3-70de-b9ff-647159eb3c4f/output/model.glb?Expires=4949856000&Signature=CbMOnu99kWa2k1nuie0SR-pkYqqcrR7us6H17-WRmNSf1Pt0OqVkxKpbMiJkYwzuxzYQmyUUg4EnMSzx9CLkb-MnQM42XfL0169ple~iDijZ54WyRZKi1IcZR6AD6EdR69H8aeQl5K79pwjRV1WvJcI0vQoodj6JwBUq1e64ZvtIzhSTuvitFGWk~GOP-5RdemOrIMMWN4Aept7GluE3Yi1dAXX1lwrXdwvqj3PB-oVwJAujIs02QKspCgVAlOZYv1oGHAwzMyVQdqmRObM7oKMTWjWeVlNK8Vi14F3VgTCGkMxH43sjtOSuu6n5ydxYdl5JPGLbiqqRpL-ZNTKZ3g__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "texture_urls": [],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf1-33a3-70de-b9ff-647159eb3c4f/output/preview.png?Expires=4949856000&Signature=MEJmqy~LWm~F3X4KzLk~eB1ldQLgjLonaJpHseK13Gepm1-dK-Ov0remedhzl9UpH0vPqRZlh8htiOyAmfCCcD5xkegv1bEbI4H600xt1Q529o02GRpsFBpbiRg9KY4CIyArPx9B1eRc6L52X~7-utFz0Q47PCqDsDShGPYbWouZ24Z9PuUPNU2A9RjWJO8CjU0Sw3kid06mSp78VJ4m2k4UI5z5i1cIVe4Nj5aexZEkppkXkvOhUYBdfdEYMNephaXmcNFsKemOi2XdQGmEtdIpZBaqradgBZVZxibq46eV1E~I9HdW38RpzyKxT4vC6HEGG-T-RQSSrVaA0-cNjQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "consumed_credits": 20,
+    "prompt": "a single grey karst limestone boulder, a squat rounded block, height about half its width, rounded edges, shallow solution grooves and small pits on its top, slightly domed top, no base plate, no ground, low poly",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "mode": "preview",
+    "model_type": "standard",
+    "seed": 870769863,
+    "input": {
+      "mode": "preview",
+      "prompt": "a single grey karst limestone boulder, a squat rounded block, height about half its width, rounded edges, shallow solution grooves and small pits on its top, slightly domed top, no base plate, no ground, low poly",
+      "should_remesh": true,
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 340,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 870769863,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf1-33a3-70de-b9ff-647159eb3c4f/output/model.glb?Expires=4949856000&Signature=CbMOnu99kWa2k1nuie0SR-pkYqqcrR7us6H17-WRmNSf1Pt0OqVkxKpbMiJkYwzuxzYQmyUUg4EnMSzx9CLkb-MnQM42XfL0169ple~iDijZ54WyRZKi1IcZR6AD6EdR69H8aeQl5K79pwjRV1WvJcI0vQoodj6JwBUq1e64ZvtIzhSTuvitFGWk~GOP-5RdemOrIMMWN4Aept7GluE3Yi1dAXX1lwrXdwvqj3PB-oVwJAujIs02QKspCgVAlOZYv1oGHAwzMyVQdqmRObM7oKMTWjWeVlNK8Vi14F3VgTCGkMxH43sjtOSuu6n5ydxYdl5JPGLbiqqRpL-ZNTKZ3g__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a23bf1-33a3-70de-b9ff-647159eb3c4f/output/preview.png?Expires=4949856000&Signature=MEJmqy~LWm~F3X4KzLk~eB1ldQLgjLonaJpHseK13Gepm1-dK-Ov0remedhzl9UpH0vPqRZlh8htiOyAmfCCcD5xkegv1bEbI4H600xt1Q529o02GRpsFBpbiRg9KY4CIyArPx9B1eRc6L52X~7-utFz0Q47PCqDsDShGPYbWouZ24Z9PuUPNU2A9RjWJO8CjU0Sw3kid06mSp78VJ4m2k4UI5z5i1cIVe4Nj5aexZEkppkXkvOhUYBdfdEYMNephaXmcNFsKemOi2XdQGmEtdIpZBaqradgBZVZxibq46eV1E~I9HdW38RpzyKxT4vC6HEGG-T-RQSSrVaA0-cNjQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": []
+    }
+  },
+  "saved_files": [
+    "/Users/ilpinto/rl-captures/gh2026/karst_0b/model.glb",
+    "/Users/ilpinto/rl-captures/gh2026/karst_0b/thumbnail.png"
+  ],
+  "skipped": [],
+  "downloaded_at": "2026-12-03T12:47:17.699Z"
+}
