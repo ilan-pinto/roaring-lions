@@ -51,7 +51,7 @@ export function columnLabel(variant: string): string {
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export function sheetHtml(map: string, frames: readonly Frame[], relDir: string): string {
+export function sheetHtml(map: string, frames: readonly Frame[], relDir: string, notes: readonly string[] = []): string {
   const mine = frames.filter((f) => f.map === map);
   const variants = variantOrder(mine.map((f) => f.variant));
   const tods = [...new Set(mine.map((f) => f.tod))];
@@ -72,11 +72,12 @@ export function sheetHtml(map: string, frames: readonly Frame[], relDir: string)
 body{font:14px/1.4 -apple-system,Helvetica,Arial,sans-serif;background:#1d1d1b;color:#ecebe4;margin:24px}
 h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px}
 table{border-collapse:collapse}th{font-weight:600;padding:4px 8px;text-align:center;vertical-align:bottom}
-th.rowh{writing-mode:vertical-rl;transform:rotate(180deg)}td{padding:4px}img{width:560px;display:block}
-td.missing{width:560px;height:315px;text-align:center;color:#999;border:1px dashed #555}
-.cond{color:#bdbbb2;font-size:12px}ul{margin:6px 0 0 18px;padding:0}a{color:#9fc6ff}
+th.rowh{writing-mode:vertical-rl;transform:rotate(180deg)}td{padding:4px}img{width:620px;display:block}
+td.missing{width:620px;height:388px;text-align:center;color:#999;border:1px dashed #555}
+.cond{color:#bdbbb2;font-size:12px}.note{margin:8px 0;padding:6px 10px;border-left:3px solid #e0b050;background:#2a2822;max-width:1700px}ul{margin:6px 0 0 18px;padding:0}a{color:#9fc6ff}
 </style></head><body><h1>GH-2013 low-sun slope shade &mdash; ${esc(map)}</h1>
 <div class="cond">${sample ? `${esc(sample.renderer)}, 1440x900 DPR 2, high, tick ${sample.tick}, HUD / minimap / overlays / fog hidden, music off.` : ''} Report only; a mock, not a ruling.</div>
+${notes.map((n) => `<div class="note">${esc(n)}</div>`).join('')}
 ${blocks}
 <h2>The four dawn reference photos (links only), lit:away read as mean linear luminance</h2><ul>${photos}</ul>
 <div class="cond">The game reads about 4:1 today. JPEG tone curves add contrast, so the photo ratios likely overstate the scene.</div>
@@ -92,7 +93,10 @@ async function main(): Promise<void> {
   const inDir = path.resolve(arg('in', ''));
   const outDir = path.resolve(arg('out', inDir));
   if (!fs.existsSync(inDir)) throw new Error(`--in=${inDir} does not exist`);
-  const frames: Frame[] = fs.readdirSync(inDir).filter((f) => f.endsWith('.json') && f !== 'shots.json').map((f) => JSON.parse(fs.readFileSync(path.join(inDir, f), 'utf8')) as Frame);
+  // --skip=<variant,...> leaves variants off the sheet (a check frame, say); --note=<text> (repeatable) is printed under the title.
+  const skip = new Set(arg('skip', '').split(',').map((v) => v.trim()).filter((v) => v.length > 0));
+  const notes = process.argv.filter((a) => a.startsWith('--note=')).map((a) => a.slice('--note='.length));
+  const frames: Frame[] = fs.readdirSync(inDir).filter((f) => f.endsWith('.json') && f !== 'shots.json').map((f) => JSON.parse(fs.readFileSync(path.join(inDir, f), 'utf8')) as Frame).filter((f) => !skip.has(f.variant));
   if (frames.length === 0) throw new Error(`no frame JSON in ${inDir}`);
   fs.mkdirSync(outDir, { recursive: true });
   const rel = path.relative(outDir, inDir).split(path.sep).join('/') || '.';
@@ -100,7 +104,7 @@ async function main(): Promise<void> {
   const written: string[] = [];
   for (const map of maps) {
     const file = path.join(outDir, `gh2013-${map}.html`);
-    fs.writeFileSync(file, sheetHtml(map, frames, rel));
+    fs.writeFileSync(file, sheetHtml(map, frames, rel, notes));
     written.push(file);
   }
   if (process.argv.includes('--png')) {
@@ -108,7 +112,7 @@ async function main(): Promise<void> {
     const browser = await chromium.launch({ headless: true });
     try {
       for (const html of written) {
-        const page = await browser.newPage({ viewport: { width: 1800, height: 1000 }, deviceScaleFactor: 1 });
+        const page = await browser.newPage({ viewport: { width: 2700, height: 1000 }, deviceScaleFactor: 1 });
         await page.goto(`file://${html}`, { waitUntil: 'load' });
         const png = html.replace(/\.html$/, '.png');
         await page.screenshot({ path: png, fullPage: true });
