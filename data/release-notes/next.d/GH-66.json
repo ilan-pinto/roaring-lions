@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["A mission you paused before this update starts over instead of resuming; the engine behind barriers changed the save format."]
-}
