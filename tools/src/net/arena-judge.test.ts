@@ -105,11 +105,12 @@ describe('--judge', () => {
   }, 120_000);
 
   it('NEVER changes a result (D7): the same games with a judge that favours the loser are record for record the same', async () => {
-    // Seed 4 (32676) at cap 2400: rush wins game 1 from seat 0 and game 2 from seat 1, so a judge that pushes an outcome
-    // in EITHER direction (toward seat 0, toward seat 1) changes a record here. Seed 4 since GH-1360 S4 (each end stands in the assembly layout): of seedOf(0..11) at pace 40 cap 2400
+    // Seed 7 (56433) at cap 2400: rush wins game 1 from seat 0 and game 2 from seat 1, so a judge that pushes an outcome
+    // in EITHER direction (toward seat 0, toward seat 1) changes a record here. Seed 7 since GH-2029 (the turret must face the target before it fires): of seedOf(0..11) at pace 40 cap 2400
+    // rush wins from both seats on seedOf(7) alone (was seed 4). Seed 4 since GH-1360 S4 (each end stands in the assembly layout): of seedOf(0..11) at pace 40 cap 2400
     // rush wins from both seats on 4 and 10 only. (Was seed 6 (48514). Was seed 7: the Spike's faster
     // reload, GH-982, made seat 0 win both games there; then seed 3, until tel_marum's friendly seat moved to (26,45), GH-990.)
-    const argv = ARGV.map((v, i) => (ARGV[i - 1] === '--first-seed' ? '4' : ARGV[i - 1] === '--cap-ticks' ? '2400' : v));
+    const argv = ARGV.map((v, i) => (ARGV[i - 1] === '--first-seed' ? '7' : ARGV[i - 1] === '--cap-ticks' ? '2400' : v));
     const plain = outDir();
     const judged = outDir();
     const a = await runArena([...argv, '--out', plain], quiet);

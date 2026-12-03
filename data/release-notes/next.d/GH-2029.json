@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": ["Tanks, armoured cars and other turreted vehicles now swing the turret onto a target before they fire, so a slow turret holds its shot until the gun is aimed."],
+  "fixes": []
+}

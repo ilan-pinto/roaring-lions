@@ -1,3 +1,5 @@
+// GH-2029: every hash pin in this file that fields a KDF or Sarim vehicle moved when the turret column joined hash() (a world that registers a type with `turret_traverse_deg_s` sets `turretLive`).
+// Watched: with the `turretLive` fold cut from hash() the same run reads the old value again, so the move is exactly the fold and nothing about play.
 /**
  * N2-P5, the per-seat unit types spike (ruling L2, 15 Oct), and what shipped
  * from it: can each SEAT of a versus room field its own kit -- side 1's KDF
@@ -199,7 +201,7 @@ describe('per-seat unit types with no sim code (N2-P5, ruling L2)', () => {
     // Re-pinned 25 Oct 2026 for GH-421 Stage 2 (vehicle avoidance): the columns sepWait and sepLast join the hash and nothing else moved (with their hashArray lines removed the old values read back). Was 1696120804.
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old value reads back (watched). Was 1311563748.
     // Was 2458018554 before GH-1360 S1 (placeOnOpen refuses occupied tiles; the sandbox-seat spawn on beit moved).
-    expect(run('beit_sahwan_outskirts', 200, 'base').sim.hash()).toBe(1202024034);
+    expect(run('beit_sahwan_outskirts', 200, 'base').sim.hash()).toBe(2370940945);
   });
 
   it("side 1's KDF units carry the patched HP and weapon; side 0's carry the base", () => {

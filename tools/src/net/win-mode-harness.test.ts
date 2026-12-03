@@ -399,12 +399,14 @@ describe('a points race played through the arena (GH-976 P2)', () => {
   };
 
   it('decides on the goal: the stub reaches the target against a passive seat from either seat, the record and the report say so', async () => {
+    // Seed 8919 (`--first-seed 1`) since GH-2029 (the turret must face the target before it fires): on seed 1000 (`--first-seed 0`) the stub's seat 0 game ran to the cap at 24,000 ticks,
+    // not to the target. Of first-seed 0..2 at pace 600 cap 24000 the stub reaches the target from both seats on 8919 (21,880 and 13,020 ticks) and 16838 (16,320 and 22,700), not on 1000.
     const out = mkdtempSync(join(tmpdir(), 'win-mode-arena-'));
     try {
       const lines: string[] = [];
       const games: GameRecord[] = [];
       const run = await runArena(
-        ['--a', 'cmd:stub', '--b', 'passive', '--seeds', '1', '--first-seed', '0', '--map', 'wadi_tarfan', '--mode=points', '--pace', '600', '--tick-ms', '1', '--cap-ticks', '24000', '--out', out],
+        ['--a', 'cmd:stub', '--b', 'passive', '--seeds', '1', '--first-seed', '1', '--map', 'wadi_tarfan', '--mode=points', '--pace', '600', '--tick-ms', '1', '--cap-ticks', '24000', '--out', out],
         {
           log: (l) => { lines.push(l); }, print: () => {},
           resolvePlayer: (spec, log) => (spec === 'cmd:stub' ? inProcess('cmd:stub', zoneStub, { log }) : resolvePlayer(spec, log)),

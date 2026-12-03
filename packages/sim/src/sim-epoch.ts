@@ -42,6 +42,15 @@
 // (Bir Tarsha III's two atgm cells). No golden pin, `tuning.ts` export or snapshot row moved, so the fingerprint stays; but eleven playtest
 // missions change outcome, so a mission save made mid-mission on an older build would resume into different play, and the epoch moves with
 // it, as at epoch 6 (the lead's call, flagged in the PR).
-export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 3492878112 } as const;
+// Epoch 8, fingerprint 1346460017: turret traverse T1+T2 (GH-2029, GH-1889 ruled option C). A turreted vehicle now slews a `turretFacing` column at its
+// own `turret_traverse_deg_s` and fires a direct weapon only once the gun is within `TURRET_FIRE_TOL` (3 degrees) of the bearing to that weapon's target,
+// so a hull that must turn to its target holds its shot for the swing: games play out differently, and a mission save made mid-mission on an older build
+// would resume into different play. It appended two sim snapshot rows (`turretFacing`, `turretLive`), encoded in every world, so the snapshot schema digest
+// refuses every older save and the epoch moves with it (as at epochs 2, 3, 4 and 5); it ADDED the `TURRET_FIRE_TOL` tuning export, which moves the
+// fingerprint; and it moved one pin, the 1000-tick snapshot-witness world at tick 500 (636250187 -> 972733541, exactly the two new rows). The golden hash and
+// every other pin in `packages/sim` did not move: the fold sits behind `turretLive`, which only a type carrying `turret_traverse_deg_s` sets, and no sim pin world registers one.
+// The room worlds that register the KDF roster (`packages/app/src/net`, the `tools/src` versus tests) did move, each re-pinned with its reason. The old-mission-saves fixture
+// pair was re-made at this build (`gh1907.*` removed, `gh2029.*` added, per the README script).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1346460017 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

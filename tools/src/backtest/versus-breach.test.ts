@@ -26,10 +26,11 @@ describe('the normal arm is the room', () => {
     // Re-pinned 25 Oct 2026 for GH-421 Stage 2 (vehicle avoidance): the columns sepWait and sepLast join the hash and nothing else moved (with their hashArray lines removed the old values read back). Was 1732930723 (beit helper), 4047666552 (beit room), 792859212 (tel, both).
     // Re-pinned 28 Oct 2026 for beit's seat 0 at (4,22) (GH-560 Task 7B): the spawn moved and nothing else. Was 695551139 (helper) and 823410040 (room).
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 4158212441 (beit helper), 1075203618 (beit room), 682632360 (tel, both).
-    expect(pinWindow('beit_sahwan_outskirts', 'helper').hash).toBe(918580220);
+    // GH-2029 (turret traverse, T1+T2): the `turretFacing` column joins the hash behind `turretLive` (a KDF roster registers turreted hulls) and nothing else moved; with that fold cut the old values read back (watched). Were 918580220 (beit helper), 1503236578 (beit room), 3872557148 (tel helper), 3967566699 (tel room).
+    expect(pinWindow('beit_sahwan_outskirts', 'helper').hash).toBe(1683610703);
     // beit's room pin re-pinned 24 Oct 2026 for its seat 1 at (40,23) (GH-561). Was 3227696674.
     // GH-1896: a room (annihilation) switches the aircraft-only end rule on and hash() folds it; the helper world never calls `setAirOnlyRule`, so only the room's pins moved. Was 981645109 (beit) and 3872557148 (tel, which equalled the helper's).
-    expect(pinWindow('beit_sahwan_outskirts', 'room').hash).toBe(1503236578);
+    expect(pinWindow('beit_sahwan_outskirts', 'room').hash).toBe(1392567953);
     // tel_marum re-pinned 2026-10-22 for its versus seat 0 at (24,46). Was 1260439781.
     // Re-pinned 24 Oct 2026 for its seat 0 at (27,45) (GH-774). Was 280818962.
     // tel_marum re-pinned for its seat 1 at (29,17) (GH-421 Stage 2 rebalance): the spawn moved. Was 52130380.
@@ -38,8 +39,8 @@ describe('the normal arm is the room', () => {
     // and room (1799587932) differ; beit's helper is 918580220 (was 3497186305), its room 981645109 (was 701662394). The spawn moved and nothing else.
     // Re-pinned again in the review of PR 1893: `spawnCamps` now keeps the room's reserved ground clear (`roomReserved`) as the room does, and the layout no longer writes the
     // sim's masks, so the helper and the room spawn the same bodies and read the SAME hash. Were helper 1645840476, room 1799587932.
-    expect(pinWindow('tel_marum', 'helper').hash).toBe(3872557148);
-    expect(pinWindow('tel_marum', 'room').hash).toBe(3967566699);
+    expect(pinWindow('tel_marum', 'helper').hash).toBe(3557321775);
+    expect(pinWindow('tel_marum', 'room').hash).toBe(1371322598);
     for (const map of ['beit_sahwan_outskirts', 'tel_marum'] as const) {
       for (const how of ['helper', 'room'] as const) expect(pinWindow(map, how).activity.ticks).toEqual([0, 0]);
     }

@@ -632,8 +632,9 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
     // the objective at 1240 } (wadi_tarfan) and { hash 2495921269, digest 896909483, side 0 by the objective at 1360 } (rujm_sawda).
     // Re-read for GH-1963 (tracked hulls pivot at 38-40 deg/s, they were 45-85): the state at tick 1000 moved (the raids' hulls turn slower), the game's result did not (still
     // `mutual` at 1240 and 1400). Were { hash 2336348381, digest 1067411934 } (wadi_tarfan) and { hash 3105118665, digest 2518077222 } (rujm_sawda); dev (the eight data files unchanged) reads the old values (watched).
-    wadi_tarfan: { probe: { hash: 3817437521, digest: 2869811842 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
-    rujm_sawda: { probe: { hash: 1014089146, digest: 1520287144 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
+    // Re-read for GH-2029 (turret traverse, T1+T2): the state at tick 1000 moved (a turret now swings onto its target before the gun fires, and `turretFacing` joins the hash); the result is read below. Were { hash 3817437521, digest 2869811842 } (wadi_tarfan) and { hash 1014089146, digest 1520287144 } (rujm_sawda).
+    wadi_tarfan: { probe: { hash: 3477462658, digest: 4097489695 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
+    rujm_sawda: { probe: { hash: 1069848795, digest: 1520287144 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
   } as const;
   it.each(['wadi_tarfan', 'rujm_sawda'] as const)('%s: the hash and runtime digest at tick 1000, and the full game\'s winner, finish and length', (map) => {
     const g = playMode(map, 'flag', seedOf(35000), { probeAt: 1000 });
@@ -689,7 +690,8 @@ describe('the flag arm plays the lobby\'s set-up room (flagSetupFor), and --flag
   it('the room is decided on the earlier of its cap and the bell + 12 minutes: a game nobody wins by the flag ends at tick 500 + 14,400, not at the 30-minute cap', () => {
     // wipeEnds:false (the experiment) lets the wiped seat play on, so nothing but the flag or the clock ends the game.
     // Seed seedOf(2) since GH-1360 S4: on seedOf(0) side 1 now takes the flag at tick 5580 (and seedOf(1) at 3080); seeds 2 to 6 reach the cap.
-    const g = playMode('wadi_tarfan', 'flag', seedOf(2), { flagSetup: true, wipeEnds: false });
+    // Seed seedOf(1) since GH-2029 (turret traverse): seedOf(2) now ends by the objective at 3740. Of seedOf(0..7) seeds 1, 3, 6 and 7 reach the cap at 14900; 0, 2, 4 and 5 end by the objective (5080, 3740, 3720, 3600).
+    const g = playMode('wadi_tarfan', 'flag', seedOf(1), { flagSetup: true, wipeEnds: false });
     expect(g).toMatchObject({ by: 'cap', ticks: 14900, bellTick: 500 });
   }, FULL_GAMES_TIMEOUT_MS);
 

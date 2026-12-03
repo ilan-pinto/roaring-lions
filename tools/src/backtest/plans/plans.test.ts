@@ -202,8 +202,10 @@ describe('the shared plans: Ein Qasab', () => {
       'ein_qasab_1_recon: VICTORY in 1.3 min, ROE 100, stars 3, credits 250',
       // GH-1907: an enemy that was never ordered no longer cuts the neutral walls beside it, so the fights through them cost a little more (ROE 95 -> 90 and 80 -> 70)
       // and Ein Qasab III's win comes a little sooner (7.0 -> 6.9 min); credits 255 -> 250 and 160 -> 150.
-      'ein_qasab_2_foothold: VICTORY in 6.7 min, ROE 90, stars 3, credits 250',
-      'ein_qasab_3_buildup: VICTORY in 6.9 min, ROE 70, stars 2, credits 150',
+      // GH-2029 (turret traverse): a turreted vehicle swings its gun before it fires, so the same fights go a little differently: II's ROE 90 -> 95 and credits 250 -> 245
+      // (still 3 stars, 6.7 -> 6.9 min); III's win comes sooner (6.9 -> 6.4 min), ROE 70 -> 75, credits 150 -> 155 (still 2 stars).
+      'ein_qasab_2_foothold: VICTORY in 6.9 min, ROE 95, stars 3, credits 245',
+      'ein_qasab_3_buildup: VICTORY in 6.4 min, ROE 75, stars 2, credits 155',
     ]);
     // What Ein Qasab III reads: I leaves the reed cell (its carrying secondary) and the causeway RPG team (the drone's
     // mark); II adds the saddle truck (its carrying secondary).

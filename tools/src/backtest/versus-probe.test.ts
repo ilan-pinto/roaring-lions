@@ -339,10 +339,11 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // one. Was seedOf(0) = 1000 (side 1 at 3240 / 2920).
     // Re-read in the review of PR 1893 (`play` now spawns with the room's reserved ground, as `buildMatchWorld` does): seedOf(2) = 16838 is still the first that differs
     // (seeds 0 and 1 play the same game), side 0 by annihilation at 1980 ticks under the room's table, at 2160 under the single-player one. Were 2580 / 1400.
+    // Re-read for GH-2029 (turret traverse): the same seed still plays two different games under the two tables; the room's table now ends at 2220 ticks (was 1980) and the single-player table at 2040 (was 2160).
     const seed = seedOf(2);
     expect(seed).toBe(16838);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1980 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 2160 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 2220 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 2040 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 

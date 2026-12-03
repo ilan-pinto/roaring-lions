@@ -1,3 +1,5 @@
+// GH-2029: every hash pin in this file that fields a KDF or Sarim vehicle moved when the turret column joined hash() (a world that registers a type with `turret_traverse_deg_s` sets `turretLive`).
+// Watched: with the `turretLive` fold cut from hash() the same run reads the old value again, so the move is exactly the fold and nothing about play.
 // GH-1102: every Store special a player owns joins that player's starting force in a
 // brigade room; a matched room is byte-identical; a bot seat and a Sarim seat field none;
 // no special stands in a wall. Oracles are LITERALS, never read from the code under test.
@@ -22,15 +24,15 @@ const MATCHED_TYPES = 39;
 // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else: tel_marum was 2673683950, beit 701662394, the brigade camo world 546336247.
 // Re-pinned in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Was 1799587932.
 // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 3872557148 (tel) and 981645109 (beit).
-const TEL_MATCHED_PIN = 3967566699;
-const BEIT_MATCHED_PIN = 1503236578;
+const TEL_MATCHED_PIN = 1371322598;
+const BEIT_MATCHED_PIN = 1392567953;
 // Was 422407671 (the first build of this PR). Moved by the review fix that turns the slots into each seat's own
 // frame (`slotTile`) with the two shallower rows: tel_marum's enemy lies along -y, so the camo Lavi now stands behind
 // its seat (26,47) instead of out on its flank. The matched pins beside it did not move.
 // Was 3730337271 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
 // Re-pinned in the same review of PR 1893 (see TEL_MATCHED_PIN). Was 331835105.
 // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 197813985.
-const BRIGADE_CAMO_PIN = 1913724766;
+const BRIGADE_CAMO_PIN = 98694132;
 
 type Kit = 'matched' | 'brigade';
 interface SeatOpts { kit?: Kit; unlocks?: string[]; kind?: 'human' | 'bot' }

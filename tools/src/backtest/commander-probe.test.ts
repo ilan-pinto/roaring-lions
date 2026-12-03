@@ -74,7 +74,9 @@ describe('the stall detectors', () => {
     // wins (by the cap), and of 1000-1002 and seedOf(0..11) the commander wins by annihilation on 16838, 32676, 56433, 72271 and 80190, with 16838 the first. Was 1000.
     // GH-1963: seed 40595 (seedOf(5)) since the tracked hulls pivot at 35 to 40 deg/s (the games reshuffle: on 16838 the baseline wins now); of 1000-1002 and seedOf(0..11) the commander wins by
     // annihilation on 40595, 56433, 80190 and 88109, with 40595 the first.
-    const r = playGame(cell(), 40595);
+    // GH-2029 (turret traverse): seed 1000 (seedOf(0)) since a turreted hull swings its gun before it fires (the games reshuffle: on 40595 the baseline wins now); of seedOf(0..23) the commander
+    // wins by annihilation on seedOf(0), 2, 6, 7, 8, 9, 10, 11, 16, 17, 18, 21, 22 and 23 (the first is 1000), with a first order at tick 100 and no idle stall on every one of them.
+    const r = playGame(cell(), 1000);
     expect(r.status).toBe('played');
     expect(r.firstOrderTick).toBe(100);
     expect(r.winner).toBe('commander');
@@ -101,7 +103,7 @@ describe('the idle-unit detector counts what the seat could order', () => {
 
 describe('the table', () => {
   it('groups by cell, counts stalls and outcomes, and words an unsupported cell without playing it', () => {
-    const played = playGame(cell(), 40595); // a game the commander wins (see the stall-detector test above)
+    const played = playGame(cell(), 1000); // a game the commander wins (see the stall-detector test above)
     const unsupported = { ...played, seed: 1001, status: 'unsupported' as const, note: 'no valid config' };
     const rows = rowsOf([played, unsupported]);
     expect(rows).toHaveLength(1);

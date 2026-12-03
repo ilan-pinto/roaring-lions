@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
 import type { UnitTypeJson } from '@lions/sim';
-import { argOf, engagement, manpadHover, manpadPass, quantile, sf2, summarise, type Tally } from './vehicle-health-probe';
+import { argOf, engagement, firstFire, manpadHover, manpadPass, quantile, sf2, summarise, type Tally } from './vehicle-health-probe';
 
 const U = units as unknown as Record<string, UnitTypeJson>;
 
@@ -137,4 +137,47 @@ describe('the instrument', () => {
     expect(argOf(['--seeds=20', '--tier=max'], 'seeds')).toBe('20');
     expect(argOf(['--seeds=20'], 'tier')).toBeUndefined();
   });
+});
+
+/**
+ * GH-2029 (S7, first fire by geometry): with turret traverse a Lavi's first shot waits for its gun to come round, so
+ * a flanked Lavi replies later by about (angle - 3 deg) / 30 deg/s. The literals are the spec's arithmetic, not values read back
+ * from the sim: a target 90 degrees off the gun is (90 - 3) / 30 = 2.9 s of swing; one 180 degrees off is (180 - 3) / 30 = 5.9 s.
+ *
+ * 12 seeds, READING (this branch): head-on 4.15 s both sides; flanked from the north the target first fires at 7.05 s
+ * (shooter 4.15 s); with the enemy 8.5 tiles behind it, 9.60 s (shooter 3.70 s). The same rows with `turret_traverse_deg_s`
+ * stripped from the Lavi read 0 s apart on every geometry: that control is asserted too, so the bounds below cannot hold
+ * on a roster that never had the field.
+ *
+ * Falsified (watched) by cutting `turretHolds`' gate from stepCombat's unit-target loop (the control and the head-on test stay green,
+ * the flank test goes red: 'expected 0 to be >= 2.5', a flanked Lavi replies at once), and by setting TURRET_FIRE_TOL to 5,460 (watched: the flank delay shrinks to 2.0 s, 'expected 2 to be >= 2.5').
+ */
+describe('vehicle-health probe: first fire by geometry (GH-2029, S7)', () => {
+  const stripped = (): Record<string, UnitTypeJson> => {
+    const lavi = U.mbt_lavi;
+    const { turret_traverse_deg_s: _drop, ...mobility } = lavi.mobility as UnitTypeJson['mobility'] & { turret_traverse_deg_s?: number };
+    void _drop;
+    return { ...U, mbt_lavi: { ...lavi, mobility } };
+  };
+
+  it('a roster with no turret field fires at once from every geometry: the control the rows below are read against', () => {
+    for (const g of ['head-on', 'flank', 'behind'] as const) {
+      const r = firstFire(stripped(), g, 12);
+      expect(r.targetFirst, g).toBe(r.shooterFirst);
+    }
+  }, 60_000);
+
+  it('head-on is unchanged: the turret starts laid on the hull, which faces the enemy', () => {
+    const r = firstFire(U, 'head-on', 12);
+    expect(r.targetFirst).toBe(r.shooterFirst);
+  }, 60_000);
+
+  it('a Lavi flanked from 90 degrees first replies about 2.9 s after the flanker, and one with the enemy behind it about 5.9 s after', () => {
+    const flank = firstFire(U, 'flank', 12);
+    expect(flank.targetFirst - flank.shooterFirst).toBeGreaterThanOrEqual(2.5);
+    expect(flank.targetFirst - flank.shooterFirst).toBeLessThanOrEqual(3.4);
+    const behind = firstFire(U, 'behind', 12);
+    expect(behind.targetFirst - behind.shooterFirst).toBeGreaterThanOrEqual(5.4);
+    expect(behind.targetFirst - behind.shooterFirst).toBeLessThanOrEqual(6.4);
+  }, 60_000);
 });

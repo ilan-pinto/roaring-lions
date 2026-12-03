@@ -1,3 +1,5 @@
+// GH-2029: every hash pin in this file that fields a KDF or Sarim vehicle moved when the turret column joined hash() (a world that registers a type with `turret_traverse_deg_s` sets `turretLive`).
+// Watched: with the `turretLive` fold cut from hash() the same run reads the old value again, so the move is exactly the fold and nothing about play.
 // GH-913 L3: a room's entity capacity is its map's (versus rules `capacity`, default 256).
 // `spawn` never reuses a dead slot, so capacity budgets everyone who ever enters the match.
 import { describe, expect, it } from 'vitest';
@@ -58,13 +60,13 @@ describe('a 256 room builds the world it always built', () => {
     // two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were wadi_tarfan kdf/sarim 862268787 and tel_marum kdf/sarim 1470892520; the digests did not move. tel_marum kdf/sarim is then EXEMPT from the assembly (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893), so its hash is the base's again, 2233126073.
     const pins: [string, ['kdf' | 'sarim', 'kdf' | 'sarim'], number, number][] = [
       // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 2988762410, 3103468915 and 2843871720 (the second figure of each row, the runtime digest, did not move).
-      ['wadi_tarfan', ['kdf', 'kdf'], 1200664289, 0],
-      ['wadi_tarfan', ['kdf', 'sarim'], 2235375372, 3577900654],
+      ['wadi_tarfan', ['kdf', 'kdf'], 2455962840, 0],
+      ['wadi_tarfan', ['kdf', 'sarim'], 2468242239, 3577900654],
       // tel_marum kdf/sarim hash was 4290301113 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
       // Re-pinned for GH-1900: the exemption is gone and Sarim's tel_marum table is its own (`VERSUS_SARIM_TEL_MARUM`), so the spawn moved and the digest did not. Was 2233126073.
       // Re-pinned for GH-1963: the tel_marum Sarim table's rocket batteries stand 3 tiles forward (dx -10 to -7): the spawn moved and the digest did not. With the two rows put back the old value reads back (watched). Was 3239887623.
       // Re-pinned for GH-2023: the tel_marum Sarim table's fourteen Kornet teams stand in two lines of seven (dx 3, dy -10..-4 and 4..10) in place of three clusters at dx 1: the spawn moved and the runtime digest did not. Was 2553856775.
-      ['tel_marum', ['kdf', 'sarim'], 3811230471, 733838646],
+      ['tel_marum', ['kdf', 'sarim'], 1458465130, 733838646],
     ];
     for (const [map, f, hash, digest] of pins) {
       const w = buildMatchWorld(config(map, f));
