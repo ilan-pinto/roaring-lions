@@ -27,7 +27,7 @@ Du führst ein Bataillon der Kedem Defence Forces im fiktiven Land Kedem, inspir
 
 **Deine Brigade.** Verdiene Credits in der Kampagne, rüste deine Einheiten auf und sieh sie dir in der Garage an. Brigade-Credits werden verdient und nie verkauft.
 
-**Über die Kampagne hinaus.** Geh im freien Spiel mit einer vollen Einsatztruppe über jede der 55 Karten. Spiele mit einem Raumcode gegen einen Freund, KDF gegen Sarim, oder spiele gegen den Computer.
+**Über die Kampagne hinaus.** Geh im freien Spiel mit einer vollen Einsatztruppe über jede der 56 Karten. Spiele mit einem Raumcode gegen einen Freund, KDF gegen Sarim, oder spiele gegen den Computer.
 
 **Nach deinen Wünschen.** Umbelegbare Tasten, Modi für Farbsehen, einstellbare Text- und Oberflächengröße, reduzierte Bewegung, drei Qualitätsstufen und ein Spielstand, den du mitten im Einsatz fortsetzen kannst.
 
@@ -40,7 +40,7 @@ Du führst ein Bataillon der Kedem Defence Forces im fiktiven Land Kedem, inspir
 - Feuerunterstützung mit Rauch, Mörsern, Drohnen und Präzisionsschlägen, dazu Besetzen, Tunnel, Verwundete und Zivilisten
 - Über 40 Einheitentypen, vom Schützentrupp bis zu Panzern und Hubschraubern
 - Eine bleibende Brigade mit Credits, Aufrüstungen und einer Garage
-- Freies Spiel auf 55 Karten, Freundesspiele mit Raumcode und ein Spiel gegen den Computer
+- Freies Spiel auf 56 Karten, Freundesspiele mit Raumcode und ein Spiel gegen den Computer
 - Barrierefreiheit: umbelegbare Tasten, Modi für Farbsehen, Textgröße, reduzierte Bewegung
 - Kostenlos spielbar, mit Roar-Münzen für neue Einheiten und Aufrüstungsstufen
 

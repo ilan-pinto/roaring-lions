@@ -206,6 +206,8 @@ import {
   AIR_WANT_DEPART,
   AIR_WANT_UNLOAD_AT,
   MAX_EVAC_POINTS,
+  EVAC_REJOIN_TICKS,
+  ADMITTED_AT_FIELD,
   WOUND_MAX_RADIUS_TILES,
   WOUND_MAX_SECONDS,
   WOUND_NONE,
@@ -2295,6 +2297,13 @@ export class Sim {
    *  fold), and the second scan never runs while it is false, so a world with no flagged placement runs exactly the
    *  code it ran before and moves no pin. Never cleared. */
   private civFireLive = false;
+  /** GH-1896 (the lead's ruling of 30 Nov 2026): the aircraft-only end rule's grace, in ticks; 0 is OFF, which every world is until a
+   *  versus annihilation room switches it on (`setAirOnlyRule`). A side whose every living unit is an aircraft (`UnitType.isAir`, the
+   *  authored `mobility.domain`) for this long has lost (`airOnlyLost`); a ground unit anywhere in the window resets it. Config, set once. */
+  private airOnlyGrace = 0;
+  /** GH-1896: per side, the tick its living units first were all aircraft (at least one alive), -1 while it holds a ground unit or has
+   *  none. Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
+  private readonly airOnlySince = new Int32Array(2).fill(-1);
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -4889,6 +4898,54 @@ export class Sim {
   }
 
   /**
+   * GH-1896: switches the aircraft-only end rule on for this world. `graceTicks` of 1,200 is the lead's 60 s. It is a room's config,
+   * set once before the first tick by `buildMatchWorld` for an annihilation versus room and never by a mission, so a campaign world
+   * keeps `airOnlyGrace` at 0 and runs exactly the code it ran before. Refuses a second call with another value and a call mid-match.
+   */
+  setAirOnlyRule(graceTicks: number): void {
+    if (!Number.isInteger(graceTicks) || graceTicks < 1) throw new Error(`setAirOnlyRule: grace ${graceTicks} is not a positive whole number of ticks`);
+    if (this.tickCount !== 0) throw new Error('setAirOnlyRule: the rule is a room\'s config, set before the first tick');
+    if (this.airOnlyGrace !== 0 && this.airOnlyGrace !== graceTicks) throw new Error('setAirOnlyRule: already set to another grace');
+    this.airOnlyGrace = graceTicks;
+  }
+
+  /** GH-1896: the grace in force, 0 while the rule is off. */
+  get airOnlyRule(): number {
+    return this.airOnlyGrace;
+  }
+
+  /**
+   * GH-1896: whether `side` has had only aircraft alive for the whole grace and so has lost by the aircraft-only rule. False with the rule
+   * off, for a side that holds (or has just fielded) a ground unit, and for a side with no unit at all (that is a wipe, and the existing
+   * rule reads it). Read-only, from hashed state.
+   */
+  airOnlyLost(side: 0 | 1): boolean {
+    if (this.airOnlyGrace === 0) return false;
+    const since = this.airOnlySince[side];
+    return since >= 0 && this.tickCount - since >= this.airOnlyGrace;
+  }
+
+  /** GH-1896: the aircraft-only clocks, run once a tick on the state the tick leaves. Two O(N) passes' worth in one loop, only while the rule is on. */
+  private stepAirOnly(): void {
+    let air0 = false;
+    let air1 = false;
+    let ground0 = false;
+    let ground1 = false;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0) continue;
+      const s = this.side[i];
+      if (s !== 0 && s !== 1) continue;
+      // A casualty is not a force: a stabilised man never bleeds out, so counting him as a ground unit would hold an aircraft-only side's clock off for ever.
+      if (this.woundState[i] !== WOUND_NONE || this.unitTypes[this.typeIdx[i]].isWounded) continue;
+      if (this.unitTypes[this.typeIdx[i]].isAir) {
+        if (s === 0) air0 = true; else air1 = true;
+      } else if (s === 0) ground0 = true; else ground1 = true;
+    }
+    this.airOnlySince[0] = air0 && !ground0 ? (this.airOnlySince[0] >= 0 ? this.airOnlySince[0] : this.tickCount) : -1;
+    this.airOnlySince[1] = air1 && !ground1 ? (this.airOnlySince[1] >= 0 ? this.airOnlySince[1] : this.tickCount) : -1;
+  }
+
+  /**
    * GH-1438 E6 (the lead's ruling D18, Option A, 18 Nov 2026): mark `id` as a shooter that fires on civilians when it has
    * no target of the fighting sides in reach. Called by `MissionRuntime.spawnPlacement` for a side-1 placement marked
    * `fires_on_civilians`, and by nothing else: it is authored content, never a command, so no `Command` carries it and
@@ -4939,6 +4996,10 @@ export class Sim {
       this.pendingEvents.push({ kind: 'setupBell', tick: this.tickCount });
       this.resnapBlockedGoals();
     }
+    // GH-1946: men a medic delivered to the field (an evac point, a medevac) count their delay down and rejoin. FIRST in the tick, before
+    // every path that hands a man off (a ground carrier's `stepEvacuation`, an air carrier's lift in `stepAirCarriers` or an unload order in
+    // `applyCommands`), so the tick he is handed off counts nothing on any path and he rejoins EVAC_REJOIN_TICKS ticks later exactly.
+    this.stepRecovery();
     this.applyCommands();
     // GH-1438 E1: directly after the commands and before anything reads `blocked` (digging, detection, movement,
     // the fields), so passability is fixed for the whole tick.
@@ -5004,6 +5065,8 @@ export class Sim {
     // site whose structure fell anywhere in this tick is freed before the next
     // tick's commands can name it.
     this.stepConstruction();
+    // GH-1896: last, on the state this tick leaves. Nothing while the rule is off.
+    if (this.airOnlyGrace > 0) this.stepAirOnly();
     this.tickCount++;
     const out = this.pendingEvents;
     this.pendingEvents = [];
@@ -10088,6 +10151,9 @@ export class Sim {
   private evacuateAboard(car: number): void {
     for (let i = 0; i < this.count; i++) {
       if (this.carriedBy[i] !== car || this.alive[i] === 0 || !this.horsDeCombat(i)) continue;
+      // GH-1946: one of the carrier's own side's squad men (`woundParent` >= 0: never a last man, an enemy or a civilian)
+      // is HELD at the field and then rejoins; everyone else leaves alive at once, as ever. Read BEFORE `forgetWounded`.
+      const rejoins = EVAC_REJOIN_TICKS > 0 && this.woundParent[i] >= 0 && this.side[i] === this.side[car] && this.side[i] !== 2;
       this.forgetWounded(i);
       // GH-859 P1a exit, DEFENSIVE (cannot fire): `seat` is the only writer of `carriedBy` and it already
       // forgets, and `applyMove` skips a carried unit, so a carried unit is never in a group.
@@ -10101,6 +10167,13 @@ export class Sim {
       this.removed[i] = 1;
       this.moving[i] = 0;
       this.fieldRef[i] = -1;
+      if (rejoins) {
+        // Where he stands (the carrier's tile when he was delivered) is where the squad choice measures from.
+        this.woundState[i] = WOUND_ADMITTED;
+        this.admittedAt[i] = ADMITTED_AT_FIELD;
+        this.woundTimer[i] = EVAC_REJOIN_TICKS;
+        continue;
+      }
       this.woundState[i] = WOUND_GONE;
       this.pendingEvents.push({ kind: 'woundEvacuated', tick: this.tickCount, entity: i, carrier: car, side: this.side[car] });
     }
@@ -10193,6 +10266,7 @@ export class Sim {
     for (let i = 0; i < n; i++) {
       if (this.woundState[i] !== WOUND_ADMITTED) continue;
       const s = this.admittedAt[i];
+      if (s < 0) continue; // GH-1946: held at the field, `stepRecovery`'s
       if (this.stAlive[s] === 0) {
         this.woundState[i] = WOUND_GONE;
         this.admittedAt[i] = -1;
@@ -10272,7 +10346,28 @@ export class Sim {
    * GONE either way; he never comes back on the board as an entity.
    */
   private dischargePatient(i: number, s: number): void {
-    const postSide = this.aidSideOf(s);
+    this.settleWounded(i, this.aidSideOf(s), this.stCx[s], this.stCy[s]);
+  }
+
+  /**
+   * GH-1946: the field's counterpart of `stepAidPosts`' countdown. Once a tick, after `stepEvacuation`: every man HELD at the
+   * field (ADMITTED with `admittedAt` ADMITTED_AT_FIELD) counts `woundTimer` down and at 0 is settled by the post's own rule
+   * (`settleWounded`), measured from where he was delivered (his position: nothing moves a man who is off the board).
+   * Nothing without wound content, and nothing while the rule is off (`EVAC_REJOIN_TICKS` 0 holds nobody).
+   */
+  private stepRecovery(): void {
+    if (!this.woundLive || EVAC_REJOIN_TICKS <= 0) return;
+    for (let i = 0; i < this.count; i++) {
+      if (this.woundState[i] !== WOUND_ADMITTED || this.admittedAt[i] !== ADMITTED_AT_FIELD) continue;
+      const t = this.woundTimer[i] - 1;
+      this.woundTimer[i] = t;
+      if (t <= 0) this.settleWounded(i, this.side[i], this.posX[i], this.posY[i]);
+    }
+  }
+
+  /** The end of a patient's treatment, wherever it was (`dischargePatient`'s body): `side` the side whose post (or whose
+   *  field delivery) it was, (x, y) where the squad choice measures from. */
+  private settleWounded(i: number, postSide: number, x: Fx, y: Fx): void {
     const side = this.side[i];
     this.woundState[i] = WOUND_GONE;
     this.admittedAt[i] = -1;
@@ -10286,7 +10381,7 @@ export class Sim {
         let bestD = 0;
         for (let q = 0; q < this.count; q++) {
           if (!this.canRejoin(q, side, ti)) continue;
-          const d = distSqFx(fx.sub(this.posX[q], this.stCx[s]), fx.sub(this.posY[q], this.stCy[s]));
+          const d = distSqFx(fx.sub(this.posX[q], x), fx.sub(this.posY[q], y));
           if (squad >= 0 && d >= bestD) continue;
           squad = q;
           bestD = d;
@@ -14407,6 +14502,13 @@ export class Sim {
     if (this.civFireLive) {
       h = hashWord(h, 0x43460438); // 'CF' GH-1438
       h = hashArray(h, this.civFire);
+    }
+    // GH-1896: the aircraft-only clocks, the deferred fold: nothing (no marker, no length word) while the rule is off, so no golden,
+    // single-player, mission or witness pin moves; a versus annihilation room folds the grace and both clocks.
+    if (this.airOnlyGrace > 0) {
+      h = hashWord(h, 0x414f4c31); // 'AOL1' GH-1896
+      h = hashWord(h, this.airOnlyGrace);
+      h = hashArray(h, this.airOnlySince);
     }
     // Field works (#277), D1: the FW state block is folded only once `fwLive`
     // is set, and NOTHING at all is folded before that -- no marker, no length

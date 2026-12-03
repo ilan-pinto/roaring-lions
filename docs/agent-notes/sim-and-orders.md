@@ -581,6 +581,12 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   --seeds=192`) and `--tunnel-cell=<off|noAnswer|answer|turtle>` (one tunnel cell, no twin). Each flag takes a comma
   list of files merged by cell key; exit 0 all pass, 1 any TRIP, 3 a RERUN still unplayed, 2 the gate refused (a
   pairing fault: seeds, cells, seat table or cap differ, an arm that is not Attack, set B overlapping set A).
+- **The build arm (GH-1889 T0).** `pnpm s4:gate -- --arm=build --base-a=<old> --arm-a=<new> [--base-b .. --arm-b ..]`
+  judges two BUILDS of the sim on the same seeds, no formation in either file, with the same bars read per cell on the
+  leading end (decision D11). Every probe file now carries `build`, the commit id of the sim that played it
+  (`build-stamp.ts`; `<sha>+dirty` when `packages`, `data` or `tools/src/backtest` have uncommitted changes; `PROBE_BUILD`
+  overrides; the probe throws rather than guess). The arm refuses a file with no stamp (played before T0), two files of
+  one build, a side of more than one build, a set B of other builds than set A's, a formation, and `--end`.
 - **The verdict rule** (the lead's Q1, exact; integers only, a share is wins over ALL seeds, a draw is no one's):
   - (b) both ends in Attack, per cell, S = the arm's leading-end share (the end with more wins, end 0 on a tie), B =
     the same end's base share on the same seeds. S <= 55 PASS; 55 < S <= 65 at set A is RERUN (play set B, judge the
@@ -1105,6 +1111,13 @@ crowd and a `reinforce` trigger, and `setCivFire` refuses anything not a living 
   (`civ-fire-world.test-helper.ts`, also the census world `fires on civilians (600)`). Two snapshot rows
   appended; `restoreSim` refuses a flag outside 0..1 and a set flag with the fold off. Epoch 3.
 
+## A rescued man rejoins his squad without an aid post (GH-1946 slice 1, the lead, 1 Dec 2026)
+
+Design `docs/superpowers/specs/2026-12-01-medic-heal-design.md` section 10 (D13 to D20 ruled as recommended). `evacuateAboard` (a ground carrier on an evac point; an air carrier lifting off or unloading) used to remove every wounded it carried (GONE, `woundEvacuated`). Now a man of the carrier's own side with `woundParent >= 0` (never an enemy, a civilian or a last man) is HELD at the field for `EVAC_REJOIN_TICKS` (200, 20 s): alive 0, removed 1, `woundState` ADMITTED, `admittedAt` `ADMITTED_AT_FIELD` (-2), `woundTimer` the delay. `stepRecovery` (FIRST in the tick, so no path counts on its hand-off tick: the rejoin is exactly 200 ticks later on the ground and in the air) counts it down and `settleWounded` (the old `dischargePatient` body, shared with the aid post) rejoins him: his parent if alive and short, else the nearest same-type same-side squad below full measured from where he was delivered (his own position: nothing moves an off-board man), else `woundEvacuated` with carrier -1. `rejoinSquad` is unchanged, so scars apply. No new column: `woundState`, `woundTimer` and `admittedAt` are already in the `woundLive` fold, and a world with no wound content never reaches the branch.
+- `stepAidPosts` skips `admittedAt < 0`; anything else that indexes a structure with `admittedAt` must do the same.
+- Staged: `evac-rejoin.test.ts` mocks the constant to 200 and `evac-rejoin-off.test.ts` to 0 (today's behaviour), so both mean the same on either side of the switch-on. No versus map declares `wounded_evac` (`tools/src/evac_point_versus.test.ts`), and a room's camp is already an aid post, so no room changes. A `&works` Free-play sandbox on a campaign map that declares the marker does get an evac point (its runtime is handed the map's markers), so a medic there rejoins men too.
+- The sim epoch stayed 3 (no pin, no schema row moved); only the fingerprint follows the tuning exports. sim-guard's reading is that it should be 4 (a save made mid-delivery resumes into different behaviour); the lead's call.
+
 ## Doctrine picks: the pre-pass (GH-1383 slice 2)
 
 Design `docs/superpowers/specs/2026-11-17-doctrines-design.md`. A room's menu, cap, purse and prices come from `MatchWorld.doctrineBySide`, built once by `packages/app/src/doctrine-prepass.ts` (`doctrinePrepass`, beside `upgrade-prepass.ts`) from `@lions/data`'s pure `resolveDoctrine`/`applyDoctrine`. **Read it there; never from the base `doctrines` record.** `tools/src/doctrine_one_reader.test.ts` (T7) counts the files that import that record (any code mention, eight files each with a reason; tools/*.mjs included) and refuses a seventh, aliases and casts included. `doctrine-prepass.ts` is the first half of `fielded(u) = applyUpgrades(applyDoctrine(u, doctrine), tiers)`: doctrine first, kit second.
@@ -1180,3 +1193,25 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   registration.
 - **Not in S1:** the per-map structure count (Q9, refuse over 200), the foot cost, wire/berm/rubble, `buildable` and the
   line drag, the `demolish` relabel, `blade_s`.
+## The aircraft-only end rule (GH-1896)
+
+The lead's ruling of 30 Nov 2026: in a versus annihilation room (and so every computer-seat match) a side whose every living unit is an aircraft loses
+after a 60 s grace (1,200 ticks), unless it fields a ground unit again inside the window. Why: a computer force with nothing that can shoot an aircraft
+never ends a match against a lone `heli_peten`; the cap was the only way out (milh_flats seeds 1001 and 1007 on the GH-1360 S5b branch).
+
+- **The clock is the sim's, the check is the app's.** `Sim.setAirOnlyRule(1200)` (a room's config, set before the first tick by `buildMatchWorld` when
+  `config.winMode === undefined`; never by a mission) turns on `stepAirOnly`, the last step of a tick: per side, `airOnlySince` is the tick its living units
+  first were all aircraft (`UnitType.isAir`, the authored `mobility.domain`; at least one alive), -1 while it holds a ground unit or nothing. `airOnlyLost(side)`
+  is `tick - since >= grace`. `outcomeOf` (`packages/app/src/net/outcome.ts`) reads it: a lost side is not standing, so the other wins `by: 'annihilation'`
+  with an app-only `cause: 'air_only'` (the wire, the room and the A3 record keep `annihilation`; a new `by` would need a lock-step deploy). Both sides lost on one
+  tick is the mutual draw.
+- **Why the sim owns the clock.** A pure `outcomeOf` has no history, and an app-side tracker would restart on a snapshot rejoin, so the rejoining seat would
+  decide up to 60 s after the other and the match would void. The clock is state (`airOnlySince`, a snapshot-schema row, appended) and is folded into `hash()`
+  only while the rule is on (`airOnlyGrace > 0`), the deferred fold. **Every versus room therefore hashes differently from before**: the pinned versus-world
+  digests in `match-world.test.ts`, `room-capacity.test.ts` and `versus-specials.test.ts` moved, and only for that fold (with it disabled the old values read back).
+  The golden hash, every mission replay and every single-player pin did not move: no mission calls `setAirOnlyRule`, and `air-only-end.test.ts` pins that.
+- **Win-mode rooms** (flag, camp, points) never switch it on: a side with only aircraft can still play for the goal.
+- **Witnesses:** `air-only-rule.test.ts` (the clock), `AIR_ONLY_WORLD_PIN` in `determinism.test.ts`, the snapshot witness world `aircraft-only end rule`
+  (the one world in which `airOnlySince` moves), and `air-only-end.test.ts` (the check, the constructed stall, campaigns unchanged).
+- **Reviewed (sim-guard, Opus), and what it left open.** (a) The grace is 1,200 to 1,219 ticks and not latched: `outcomeOf` reads it only on hash ticks, so a ground unit fielded between expiry and the next hash tick cancels the loss (the same on both seats). (b) Passengers inside a carrier aircraft count as ground units, and so does a wounded man on the field (finite: `bleed_s`); the air carriers are held out of versus (`VERSUS_HELD_UNITS`), so revisit when one opens. (c) **The rule removes a side even if its production could field a ground unit** (`production.canField`): an economy room where the enemy parks on the camp exit pauses the production clock, so a paid squad never spawns and the side loses at 1,200 ticks. That is the ruling's literal "fields a ground unit"; it is the lead's to rule on if it should count a queued build. (d) **No probe plays the rule**: `versus:probe`, `playCamps` and the helper worlds never call `setAirOnlyRule`, so a stall that is a probe reading ends at the cap there and at about 1,200 ticks in a room. (e) `restoreSim` refuses a clock that is below -1, after the match's tick, or set with the rule off in the target (a different non-zero grace cannot be seen: config rows are not encoded, only the hash fold of the grace catches it).
+

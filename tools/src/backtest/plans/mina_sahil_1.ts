@@ -90,7 +90,15 @@ export const ms1Plan: Plan = (sim, rt, ids, at) => {
           sim.queueCommand({ kind: 'move', ids: live(snip), ...M(37, 21.5) });
           last = new Map();
         }
-        if (s >= 40 && g.length === 0) { gunsDown = true; if (dbg) console.log(`guns down at ${s}`); }
+        if (s >= 40 && g.length === 0) {
+          gunsDown = true;
+          // The line is silent: the Lavi goes back to its station (38.5, 19.5). GH-1963: at 40 deg/s it comes to rest at (34.6, 19) after closing on the
+          // line, which puts a flagged city-edge house inside its reach, and on seed 17 its gun shells it every 13 s (-3 Conduct each, past the 12 the mission
+          // allows). From the station the same works are still in its reach and the house is not. (A retreat further east starves the razing on seeds 2, 20, 21: the
+          // Lavi's rounds are part of the line coming down.)
+          sim.queueCommand({ kind: 'move', ids: live(lavi), ...M(38.5, 19.5) });
+          if (dbg) console.log(`guns down at ${s}`);
+        }
       }
       if (gunsDown) {
         for (const b of [...live(blade), ...live(demo)]) {

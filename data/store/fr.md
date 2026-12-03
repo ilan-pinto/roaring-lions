@@ -27,7 +27,7 @@ Vous commandez un bataillon des Kedem Defence Forces dans le pays fictif de Kede
 
 **Votre brigade.** Gagnez des crédits dans la campagne, améliorez vos unités et examinez-les au garage. Les crédits de brigade se gagnent et ne se vendent jamais.
 
-**Au-delà de la campagne.** Parcourez n'importe laquelle des 55 cartes en partie libre avec une force complète. Affrontez un ami avec un code de salle, KDF contre Sarim, ou jouez contre l'ordinateur.
+**Au-delà de la campagne.** Parcourez n'importe laquelle des 56 cartes en partie libre avec une force complète. Affrontez un ami avec un code de salle, KDF contre Sarim, ou jouez contre l'ordinateur.
 
 **À régler comme vous voulez.** Touches reconfigurables, modes pour la vision des couleurs, taille du texte et de l'interface réglable, animations réduites, trois niveaux de qualité, et une sauvegarde que l'on peut reprendre en pleine mission.
 
@@ -40,7 +40,7 @@ Vous commandez un bataillon des Kedem Defence Forces dans le pays fictif de Kede
 - Appui-feu par fumée, mortier, drones et frappes de précision, occupation de bâtiments, tunnels, blessés et civils
 - Plus de 40 types d'unités, du groupe de fusiliers aux chars et aux hélicoptères
 - Une brigade qui dure, avec crédits, améliorations et garage
-- Partie libre sur 55 cartes, parties entre amis avec code de salle et partie contre l'ordinateur
+- Partie libre sur 56 cartes, parties entre amis avec code de salle et partie contre l'ordinateur
 - Accessibilité : touches reconfigurables, modes pour la vision des couleurs, taille du texte, animations réduites
 - Jouable gratuitement, avec des pièces Roar pour de nouvelles unités et des niveaux d'amélioration
 

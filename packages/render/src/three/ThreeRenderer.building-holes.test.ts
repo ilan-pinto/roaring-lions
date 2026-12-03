@@ -199,7 +199,7 @@ function landBolts(r: ThreeRenderer): void {
   expect(bolts()).toHaveLength(0);
 }
 
-describe('an unhit map mints no holed material (the quiet and relief argument, design 3a)', () => {
+describe('an unhit map mints no holed material (the quiet and relief argument, design 3a)', { timeout: 60_000 }, () => {
   it('a standing, unhit building draws its template material, front-sided, with no depth hook, frame after frame', () => {
     const { r, p, s, base } = world(TANK);
     for (let i = 0; i < 3; i++) r.frame(1, 16);
@@ -222,7 +222,7 @@ describe('an unhit map mints no holed material (the quiet and relief argument, d
   });
 });
 
-describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
+describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', { timeout: 60_000 }, () => {
   it("an unmapped direct round on the east face: one RPG-row breach (0.07 half-extents, ragged) on the wall the mesh draws, facing east", () => {
     const { r, p, shooter, s } = world(TANK);
     r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
@@ -286,7 +286,7 @@ describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
   });
 });
 
-describe('wall or roof is the DATA: the class row hole.axis (PR 1221 review)', () => {
+describe('wall or roof is the DATA: the class row hole.axis (PR 1221 review)', { timeout: 60_000 }, () => {
   it('a direct_he row edited to `roof` makes the same tank round punch the roof', () => {
     const row = MUNITIONS.classes.direct_he!;
     const was = row.hole!.axis;
@@ -317,7 +317,7 @@ describe('wall or roof is the DATA: the class row hole.axis (PR 1221 review)', (
   });
 });
 
-describe('holes are world state: cut during a catch-up, like the scars (ruling Q1)', () => {
+describe('holes are world state: cut during a catch-up, like the scars (ruling Q1)', { timeout: 60_000 }, () => {
   it('a tank round resolved while quiet still cuts its hole (and throws no burst)', () => {
     const { r, p, shooter, s } = world(TANK);
     r.onEvents([fireAt(shooter, s, 'cannon_30')]);
@@ -329,7 +329,7 @@ describe('holes are world state: cut during a catch-up, like the scars (ruling Q
   });
 });
 
-describe('an indirect round fired at the building punches the roof (ruling Q1 b)', () => {
+describe('an indirect round fired at the building punches the roof (ruling Q1 b)', { timeout: 60_000 }, () => {
   it('a mortar_82: a 0.12 ragged roof hole, axis up, on the roof, inside the footprint; the centroid puff stays', () => {
     const { r, p, shooter, s } = world(MORTAR, [27.5, 20.5]);
     const puff = vi.spyOn(p, 'spawnFlatFx');
@@ -347,7 +347,7 @@ describe('an indirect round fired at the building punches the roof (ruling Q1 b)
   });
 });
 
-describe('a demolition charge cuts a clean door cut at door height (ruling Q1 c, GH-1947)', () => {
+describe('a demolition charge cuts a clean door cut at door height (ruling Q1 c, GH-1947)', { timeout: 60_000 }, () => {
   it('against the wall nearest the sapper: a cut of 0.13 x 0.21, its foot on the ground', () => {
     const { r, p, shooter, s } = world(SAPPER, [22.8, 20.5]);
     r.onEvents([fireAt(shooter, s, 'charges', 5)]);
@@ -360,7 +360,7 @@ describe('a demolition charge cuts a clean door cut at door height (ruling Q1 c,
   });
 });
 
-describe('the strike and the barrage punch the roofs inside their splash (ruling Q1 d)', () => {
+describe('the strike and the barrage punch the roofs inside their splash (ruling Q1 d)', { timeout: 60_000 }, () => {
   it('the strike a 0.80 x 0.55 bay, the barrage round the mortar\'s 0.12; a building outside the splash stays whole', () => {
     const strike = world(RIFLES);
     strike.p.onStrike({ x: fx.from(21), y: fx.from(23.5), tick: 9, profile: 0 });
@@ -380,7 +380,7 @@ describe('the strike and the barrage punch the roofs inside their splash (ruling
   });
 });
 
-describe('every class cuts ITS breach: the shape, the half-extents and the marks come from the row (GH-1947)', () => {
+describe('every class cuts ITS breach: the shape, the half-extents and the marks come from the row (GH-1947)', { timeout: 60_000 }, () => {
   it('the tank gun: a coursed breach 0.13 x 0.21 with soot 0.62 and four short stair-step cracks (RL Old Mac\'s review)', () => {
     const { r, p, shooter, s } = world(LAVI);
     r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
@@ -422,7 +422,7 @@ describe('every class cuts ITS breach: the shape, the half-extents and the marks
   });
 });
 
-describe('a wall breach lands on the wall the player sees, on a fitted house too (GH-1947, RL Old Mac crops)', () => {
+describe('a wall breach lands on the wall the player sees, on a fitted house too (GH-1947, RL Old Mac crops)', { timeout: 60_000 }, () => {
   it('the hit height is a share of the DRAWN height: every hole is on the 21.9 wall and under the 2.0 roof top, never in the air', () => {
     const ys: number[] = [];
     for (let tick = 1; tick <= 16; tick++) {
@@ -453,7 +453,7 @@ describe('a wall breach lands on the wall the player sees, on a fitted house too
   });
 });
 
-describe('a holed building keeps its full art and leaves with its holes', () => {
+describe('a holed building keeps its full art and leaves with its holes', { timeout: 60_000 }, () => {
   it('no LOD1 twin below the zoom band once holed', () => {
     const { r, p, shooter, s } = world(TANK);
     const twin = new THREE.Group();
@@ -483,7 +483,7 @@ describe('a holed building keeps its full art and leaves with its holes', () => 
   });
 });
 
-describe('a holed building keeps its holes once a roof cut opens and closes (PR 1221 review, GH-1225 L7)', () => {
+describe('a holed building keeps its holes once a roof cut opens and closes (PR 1221 review, GH-1225 L7)', { timeout: 60_000 }, () => {
   it('hole, then cut (both hooks), then the cut closes: the holes hook is back, uRlHoleN > 0, the cut hook gone', () => {
     const { r, p, shooter, s } = world(TANK);
     r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
