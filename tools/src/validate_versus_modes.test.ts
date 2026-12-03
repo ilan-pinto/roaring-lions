@@ -86,7 +86,8 @@ describe('the shipped win-mode files', () => {
     expect(winModeAllowed('flag', 'milh_flats')).toBe(false); expect(winModeAllowed('points', 'milh_flats')).toBe(true); expect(winModeAllowed('flag', 'milh_flats_l')).toBe(true);   // milh_flats refused for the flag, still offered for what it keeps
     expect(FLAG_SETUP_MAPS).toEqual(WIN_MODE_FAIR_MAPS.flag);
     expect(WIN_MODE_FAIR_MAPS.camp).toEqual(['wadi_tarfan', 'milh_flats', 'wadi_tarfan_l']); // forward camps; milh_flats (15,39)/(31,7): 52.4%, 96.5% by the goal; wadi_tarfan (13,18)/(33,28) and wadi_tarfan_l (26,30)/(68,64) with wipe after_camp (GH-976, 5 Nov); the others stay out: see config.ts
-    expect([...VERSUS_FAIR_MAPS].sort()).toEqual([...SEVEN].sort());
+    // GH-2003: The Long Crest is the eighth offered map, mirror only (annihilation), with NO modes file: it is in no `WIN_MODE_FAIR_MAPS` list above, and the loop below reads only the seven.
+    expect([...VERSUS_FAIR_MAPS].sort()).toEqual([...SEVEN, 'long_crest'].sort());
     for (const map of SEVEN) for (const mode of ['points', 'flag'] as const) expect(versusModes[map].modes[mode], `${map} ${mode}`).toBeDefined();
     // ...and the KDF-v-Sarim cells: the camp on the two Wadi Tarfans from either host (GH-1381, read on 4000-4287 under GH-1378 Q11);
     // no points or flag cell (the one points cell that passed, on wadi_tarfan_l at 10 per 100, was a kill race and was removed).

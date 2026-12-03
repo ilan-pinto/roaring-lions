@@ -31,7 +31,7 @@ export const MATCHUP_MAPS = ['tel_marum', 'wadi_tarfan', 'wadi_tarfan_l'];
  *  VERSUS_FAIR_MAPS and not in its FACTION_MATCHUP_MAPS; tools/src/validate_versus_rules.test.ts pins
  *  that, and the `cap_minutes` twin table, for every entry. The large Milh Flats of GH-920 joined it at B7 (mirror
  *  only like its original: B4 read only the mirror cells, KDF v KDF 50.0% pooled over 480 seeds). */
-export const MIRROR_RULES_MAPS = ['rujm_sawda', 'milh_flats_l'];
+export const MIRROR_RULES_MAPS = ['rujm_sawda', 'milh_flats_l', 'long_crest'];
 
 /** Maps with a rules file that no room offers yet: in neither of @lions/net's VERSUS_FAIR_MAPS and
  *  FACTION_MATCHUP_MAPS. The large Wadi Tarfan of GH-920 waited here until B7 opened it (it moved into MATCHUP_MAPS: B4 read

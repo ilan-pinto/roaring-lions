@@ -104,9 +104,11 @@ describe('other kinds of game replay to the referee\'s state too', () => {
   it('a game DECIDED by the sim\'s result, well before the cap: the file ends at the deciding frame and the replay ends in the referee\'s state', async () => {
     const out = outDir();
     const ends = new Map<number, RefereeDigest>();
-    // Beit Sahwan outskirts, seed 3: rush annihilates passive at tick 2980 (seat 0) and 2820 (seat 1), under a cap of 9,000.
+    // Beit Sahwan outskirts, seed 2: rush annihilates passive at tick 5460 (seat 0) and 5160 (seat 1), under a cap of 9,000.
+    // Seed 2 since GH-1963 (tracked pivot 38-40 deg/s; was 3, annihilation at 2980 and 2820): on seed 3 the second game now reaches the cap. Of first-seed 0..15 at pace 100 cap 9000 rush
+    // wins from both seats on 2 and 15 (seat 0 / seat 1 deciding ticks 5460 / 5160 and 3760 / 5500); seed 2 is the first, and 8 loses seat 0 to the passive end.
     const build = currentBuild();
-    const r = await runArena(['--a', 'rush', '--b', 'passive', '--seeds', '1', '--first-seed', '3', '--map', 'beit_sahwan_outskirts', '--pace', '100', '--tick-ms', '1', '--cap-ticks', '9000', '--out', out], { ...quiet, onGameEnd: (e) => { ends.set(e.n, e.referee); } });
+    const r = await runArena(['--a', 'rush', '--b', 'passive', '--seeds', '1', '--first-seed', '2', '--map', 'beit_sahwan_outskirts', '--pace', '100', '--tick-ms', '1', '--cap-ticks', '9000', '--out', out], { ...quiet, onGameEnd: (e) => { ends.set(e.n, e.referee); } });
     expect(r.code).toBe(0);
     expect(r.games.map((g) => g.by)).toEqual(['annihilation', 'annihilation']);
     for (const [i, f] of framesFiles(out).entries()) {

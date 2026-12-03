@@ -4174,7 +4174,9 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // Was 9242. The credit ladder is over 47 missions now (was 39). Nothing older moved; the towns do not share a ledger on the ladder (each starts on `{}`), so the two sums add.
 // Khan Rafid IV (the fourth Khan Rafid mission, 22 Nov 2026, PR 1733): +180 (IV pays 180 on seed 424242, 2 stars, Conduct 100, the jeep plan); no other mission
 // reads its ledger. With all three (the merge of dev into PR 1737): 11176 over 48 missions, read off the printed ladder of a full playtest on the merged tree. Was 10996.
-const LADDER_CREDITS = 11176;
+// GH-1963 (2026-12-02): tracked hulls pivot at 35 to 40 deg/s (the lead's ruling of 1 Dec), 11176 -> 11188, +12 over 48 missions, read off the printed ladder of a full playtest on the branch. Every mission still wins on 30 of 30 seeds and the
+// star ladder is unchanged (113); the credit moves are Conduct bonuses (ROE +5 here and there, a few credits each) that follow where the slower hulls come to rest. Was 11176.
+const LADDER_CREDITS = 11188;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);

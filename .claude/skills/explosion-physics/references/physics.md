@@ -920,7 +920,7 @@ rising above a hole.
 #### 7.6.1 What it looks like: photographs (GH-1947)
 
 The lead, 1 Dec 2026, on the first crops: "no round cuts, search for real photos on how it should look". Studied for
-SHAPE only, in the photographs listed below: [S74]-[S79], viewed on Wikimedia Commons. No image is copied, traced or
+SHAPE only, in the photographs listed below: [S74]-[S81], viewed on Wikimedia Commons. No image is copied, traced or
 shipped; only the URL and what it shows are recorded here. Each finding is tagged with the photos it was read from. They
 are observations, not measurements, so they carry no precision beyond the words.
 
@@ -981,6 +981,14 @@ are observations, not measurements, so they carry no precision beyond the words.
 - **A reinforced slab keeps SOME bars** [S76]: about 45% of them, one every 20 cm, thin, confined to the hole and its
   broken rim: each a thin dark-steel stub from the edge, broken off, KINKED down into the hole. Never a light band across
   the crater, never thick enough to fill the hole.
+- **The bars HANG, and read rust with a dark core** (GH-1971) [S76, S81]:
+  - from below [S76], the bars droop and curl DOWN out of the slab's edge, the thin mesh in tangles, a few thicker bars
+    straighter; every bar silhouettes dark against the light coming through;
+  - from above in sun [S81], a broken bar is a RUST line: its lit top a lighter rust-tan, its own shade dark brown, in long
+    bends with an occasional sharp kink, each casting a hard shadow line as readable as the bar;
+  - so at play zoom, seen from above at 30 degrees: a bar from the FAR rim sags toward the camera (its depth seen as a
+    shift down the screen), a bar from the NEAR rim hangs under the slab out of sight (only its broken end shows), and the
+    tone is rust at the edges with a near-black core, which reads against the black void and the light rim alike.
 - **A roof hole is DARK** [S76]: the room below shows through, near-black with debris (everything under the slab, seen
   through the hole, is drawn so: its floors, its walls' inner faces, its back faces); the light spall is only a thin,
   jagged rim of broken concrete.
@@ -1167,6 +1175,10 @@ are observations, not measurements, so they carry no precision beyond the words.
   - [S80] A room in Sderot hit by a Qassam (Oren Rosenfeld, CC BY 2.0): pale, even dust over everything, angular plaster
     chunks.
     https://commons.wikimedia.org/wiki/File:A_house_in_sderot_hit_by_Qassam_rocket.jpg
+  - [S81] A broken concrete parking chock with its rebar exposed, Santa Fe (2017; Grendelkhan, CC BY-SA 3.0), from above in
+    hard sun: the broken bars splayed in long bends, one sharply kinked, rust-tan where lit and dark brown in their own shade,
+    each with a hard shadow line beside it (GH-1971: the bars' colour and light from above).
+    https://commons.wikimedia.org/wiki/File:Broken_concrete_parking_chock_with_exposed_rebar.jpg
 - Not opened (403 or not reachable this session, cited for orientation only): UFC 3-340-02
   https://www.wbdg.org/dod/ufc/ufc-3-340-02 ; Karlos & Solomos, JRC EUR 26456 (2013)
   https://publications.jrc.ec.europa.eu/repository/handle/JRC87200 ; Kinney & Graham, *Explosive Shocks in

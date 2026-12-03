@@ -51,8 +51,14 @@ import {
   HOLE_PITS_MIN,
   HOLE_PITS_SPAN,
   HOLE_REACH_EXT,
+  HOLE_REBAR_CORE,
+  HOLE_REBAR_HANG,
+  HOLE_REBAR_HANG_MIN,
   HOLE_REBAR_KINK,
   HOLE_REBAR_KINK_AT,
+  HOLE_REBAR_NEAR_LEN,
+  HOLE_REBAR_VIEW_X,
+  HOLE_REBAR_VIEW_Y,
   HOLE_REBAR_HALF_WIDTH,
   HOLE_REBAR_KEEP,
   HOLE_REBAR_RIM_TILES,
@@ -79,6 +85,8 @@ import {
   HOLE_SALT_REBAR_BEND_X,
   HOLE_SALT_ROOF_RIM,
   HOLE_SALT_REBAR_BEND_Y,
+  HOLE_SALT_REBAR_HANG_X,
+  HOLE_SALT_REBAR_HANG_Y,
   HOLE_SALT_REBAR_LEN_X,
   HOLE_SALT_REBAR_LEN_Y,
   HOLE_SALT_REBAR_X,
@@ -230,8 +238,10 @@ export interface HoleLayers<T> {
   readonly crack: T;
   /** A kept bar: a bent stub inside the opening, or a straight bar across the spall. */
   readonly rebar: T;
-  /** 1 where that bar is a stub inside the opening (the rust tone), 0 at the rim (the dark tone). */
+  /** 1 where that bar is a stub inside the opening, 0 at the rim. */
   readonly rebarIn: T;
+  /** GH-1971 (S81): 1 on a drawn bar's dark core (its inner `HOLE_REBAR_CORE` of width), 0 on its rust edges. */
+  readonly rebarCore: T;
   /** A chunk of rubble heaped on a `coursed` breach's sill (kept, not discarded). */
   readonly rubble: T;
   /** 1 where that chunk takes the lip's tone, 0 the scar's. */
@@ -402,24 +412,34 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const spallF = o.mul(o.mul(hasOpening, open), inSpall);
 
   // The bars (S76): one every 0.07 t on the plane's two axes, 45% kept. Inside the opening a bar is a stub from the edge,
-  // broken 0.15-0.75 extents in and bent as it goes (it droops); outside, only its end at the broken rim shows.
+  // broken 0.3-1.0 extents in, kinked, and HANGING (GH-1971): drawn where the camera sees it sag; outside, only its end at the
+  // broken rim shows. On the camera's half it hangs under the near slab and only its end shows.
   const wr = o.lit(HOLE_REBAR_HALF_WIDTH);
   const spacing = o.lit(HOLE_REBAR_SPACING_TILES);
-  const bar = (c: T, saltKeep: number, saltLen: number, saltBend: number): readonly [T, T] => {
+  const nearF = pick(o, lt(o, zero, o.add(o.mul(x, o.lit(HOLE_REBAR_VIEW_X)), o.mul(y, o.lit(HOLE_REBAR_VIEW_Y)))), o.lit(HOLE_REBAR_NEAR_LEN), one);
+  const sag = o.max(o.sub(inDist, o.lit(HOLE_REBAR_KINK_AT)), zero);
+  const bar = (c: T, saltKeep: number, saltLen: number, saltBend: number, saltHang: number, view: number): readonly [T, T, T] => {
     const i = o.floor(o.add(o.div(c, spacing), o.lit(0.5)));
     const ic = o.add(o.clamp(i, -30, 30), o.lit(32));
-    // Straight for KINK_AT, then kinked off at up to KINK either way (it bends down into the hole).
-    const bend = o.mul(o.mul(o.lit(2 * HOLE_REBAR_KINK), o.sub(hash(ic, saltBend), o.lit(0.5))), o.max(o.sub(inDist, o.lit(HOLE_REBAR_KINK_AT)), zero));
-    const on = o.mul(lt(o, o.abs(o.sub(o.sub(c, bend), o.mul(i, spacing))), wr), lt(o, hash(ic, saltKeep), o.lit(HOLE_REBAR_KEEP)));
-    const len = o.max(o.mul(ext, o.add(o.lit(HOLE_REBAR_STUB_MIN), o.mul(o.lit(HOLE_REBAR_STUB_SPAN), hash(ic, saltLen)))), o.lit(HOLE_REBAR_STUB_FLOOR_TILES));
-    return [on, o.mul(on, lt(o, inDist, len))];
+    // Straight for KINK_AT, then kinked off at up to KINK either way.
+    const bend = o.mul(o.mul(o.lit(2 * HOLE_REBAR_KINK), o.sub(hash(ic, saltBend), o.lit(0.5))), sag);
+    const len = o.mul(o.max(o.mul(ext, o.add(o.lit(HOLE_REBAR_STUB_MIN), o.mul(o.lit(HOLE_REBAR_STUB_SPAN), hash(ic, saltLen)))), o.lit(HOLE_REBAR_STUB_FLOOR_TILES)), nearF);
+    // The hang: depth HANG h sag^2 / len, seen VIEW x depth across the bar's line.
+    const hangH = o.add(o.lit(HOLE_REBAR_HANG_MIN), o.mul(o.lit(1 - HOLE_REBAR_HANG_MIN), hash(ic, saltHang)));
+    const hang = o.mul(o.mul(o.lit(view * HOLE_REBAR_HANG), hangH), o.div(o.mul(sag, sag), len));
+    const dl = o.abs(o.sub(o.sub(o.sub(c, bend), hang), o.mul(i, spacing)));
+    const kept = lt(o, hash(ic, saltKeep), o.lit(HOLE_REBAR_KEEP));
+    const on = o.mul(lt(o, dl, wr), kept);
+    return [on, o.mul(on, lt(o, inDist, len)), o.mul(lt(o, dl, o.mul(wr, o.lit(HOLE_REBAR_CORE))), kept)];
   };
-  const bx = bar(x, HOLE_SALT_REBAR_X, HOLE_SALT_REBAR_LEN_X, HOLE_SALT_REBAR_BEND_X);
-  const by = bar(y, HOLE_SALT_REBAR_Y, HOLE_SALT_REBAR_LEN_Y, HOLE_SALT_REBAR_BEND_Y);
+  const bx = bar(x, HOLE_SALT_REBAR_X, HOLE_SALT_REBAR_LEN_X, HOLE_SALT_REBAR_BEND_X, HOLE_SALT_REBAR_HANG_X, HOLE_REBAR_VIEW_X);
+  const by = bar(y, HOLE_SALT_REBAR_Y, HOLE_SALT_REBAR_LEN_Y, HOLE_SALT_REBAR_BEND_Y, HOLE_SALT_REBAR_HANG_Y, HOLE_REBAR_VIEW_Y);
   const rebarOn = lt(o, o.lit(0.5), q.rebar);
   const stub = o.mul(o.mul(rebarOn, gone), o.max(bx[1], by[1]));
   // Outside the opening only at its rim (S76), never across the whole spall.
   const rebar = o.max(stub, o.mul(o.mul(rebarOn, o.mul(lt(o, out, o.lit(HOLE_REBAR_RIM_TILES)), open)), o.max(bx[0], by[0])));
+  // GH-1971 (S81): the bar's dark core, inside a drawn bar.
+  const rebarCore = o.mul(rebar, o.max(bx[2], by[2]));
 
   // The pits of a `pitted` hole: 6-10, each a small disc, scattered inside the soot radius.
   const pitN = holePitCountOps(o, io, seed);
@@ -452,6 +472,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     crack: crack[0] as T,
     rebar,
     rebarIn: stub,
+    rebarCore,
     rubble,
     rubbleDark,
     pit: pit[0] as T,
@@ -468,7 +489,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
 /** What a fragment at world `p` is against one hole: `inDepth` false when it is past `HOLE_DEPTH_TILES` of the plane (nothing
  *  is cut or drawn), else the layers. The GLSL's `rlHoleApply` for one hole, on numbers. */
 export function holeAt(h: Hole, p: readonly [number, number, number]): HoleLayers<number> & { readonly inDepth: boolean } {
-  const none: HoleLayers<number> = { cut: 0, lip: 0, crack: 0, rebar: 0, rebarIn: 0, rubble: 0, rubbleDark: 0, pit: 0, spall: 0, soot: 0, core: 0 };
+  const none: HoleLayers<number> = { cut: 0, lip: 0, crack: 0, rebar: 0, rebarIn: 0, rebarCore: 0, rubble: 0, rubbleDark: 0, pit: 0, spall: 0, soot: 0, core: 0 };
   const d = [p[0] - h.c[0], p[1] - h.c[1], p[2] - h.c[2]];
   const ax = d[0] * h.axis[0] + d[1] * h.axis[1] + d[2] * h.axis[2];
   if (Math.abs(ax) >= HOLE_DEPTH_TILES) return { ...none, inDepth: false };

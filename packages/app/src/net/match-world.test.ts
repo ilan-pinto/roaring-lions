@@ -43,7 +43,8 @@ describe('buildMatchWorld', () => {
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 1075203618 (beit) and 682632360 (tel).
     // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
     // tel_marum re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Was 1799587932; beit did not move.
-    for (const [map, pin] of [['beit_sahwan_outskirts', 981645109], ['tel_marum', 3872557148]] as const) {
+    // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 981645109 (beit) and 3872557148 (tel).
+    for (const [map, pin] of [['beit_sahwan_outskirts', 1503236578], ['tel_marum', 3967566699]] as const) {
       const w = buildMatchWorld(config(map, ['kdf', 'kdf'], 20260727));
       for (let i = 0; i < 200; i++) w.sim.tick();
       expect(w.sim.hash()).toBe(pin);
@@ -290,7 +291,8 @@ describe("a matched room, and a brigade room with equal claims, build today's by
   // Re-pinned for GH-884 (5 Nov 2026), see the first describe's note: the apsStockLive fold. Was 1075203618 (beit) and 682632360 (tel).
   // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
   // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was 701662394 (beit) and 2673683950 (tel).
-  const PINS = [['beit_sahwan_outskirts', 981645109], ['tel_marum', 3872557148]] as const;
+  // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 981645109 (beit) and 3872557148 (tel), here and in the two kit pins below.
+  const PINS = [['beit_sahwan_outskirts', 1503236578], ['tel_marum', 3967566699]] as const;
   const SEED = 20260727;
 
   it("kit 'matched' with empty tiers: the pins, and the roster registered once", () => {
@@ -454,7 +456,9 @@ describe('the economy runtime (N3 Task 3)', () => {
     // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was tel_marum 1589467868, wadi_tarfan -1432633581.
     // Re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were tel_marum -83029956, wadi_tarfan -1439991388. tel_marum KDF v Sarim is then EXEMPT from the assembly (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893: the assembly made the cell 91.7% KDF), so its pin is the base's again, 1589467868, byte for byte: the evidence that the exempt room spawns exactly what it did before S4.
     // Re-pinned for GH-1900: the exemption is gone and Sarim has its own tel_marum table (`VERSUS_SARIM_TEL_MARUM`), so tel_marum's spawn is the assembly layout of that table; wadi_tarfan did not move. Was tel_marum 1589467868.
-    const VERSUS_ECONOMY_PINS =[['tel_marum', -156441548], ['wadi_tarfan', -849905244]] as const;
+    // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was -156441548 (tel_marum) and -849905244 (wadi_tarfan).
+    // Re-pinned for GH-1963: the tel_marum Sarim table's rocket batteries stand 3 tiles forward (dx -10 to -7), so the spawn moved and nothing else; with the two rows put back the old value reads back (watched). Was tel_marum 1199068857.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', 947148473], ['wadi_tarfan', -1414091855]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);

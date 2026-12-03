@@ -146,6 +146,13 @@
       "valley": null,
       "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
     },
+    "long_crest": {
+      "region": "Upper Galilee or the south Lebanon border hills: karst limestone over terra rossa, dry-stone terraces and a village on the saddle; the crest runs corner to corner, so no ns or ew valley",
+      "source": ".claude/skills/levant-terrain/references/regions.md sections 3a and 3b",
+      "kit": "wadi_halam_kit",
+      "valley": null,
+      "pending": "S7 then S8 (96x96: a highland kit with a terra rossa floor; opened for versus at GH-2003 with the skirt as drawn)"
+    },
     "marj_perimeter": {
       "region": "the Gaza perimeter zone and its border farmland",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
