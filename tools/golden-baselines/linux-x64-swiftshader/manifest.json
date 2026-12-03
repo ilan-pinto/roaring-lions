@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "5288d23d3643e7fc531778d1b1dcd41d962d8fcc",
-  "blessedAt": "2026-12-01T20:29:33.514Z",
-  "reason": "soft-smoke after GH-1962 (PR 1965): the blast dust is grey-brown, taller in step with the weapon, and the RPG and air strike gain a grounded cloud and a dense core; CI visual-scenes (1) read soft-smoke 61195 px / 3.5325 against the baseline, the one gated scenario that moved",
+  "commit": "212b7bbbd00dbaaf24f480c17dbadf729a007df8",
+  "blessedAt": "2026-12-03T03:00:27.128Z",
+  "reason": "GH-1907 on top of GH-2007's ground normals: in qarn_hadid's KDF sandbox the idle atgm_cell no longer fires at wall (32,10), so the wall stands on the minimap and its impact flash no longer evicts an on-screen muzzle light (frame-wide light, billows). CI run 47017902014 at 212b7bbbd.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7cca49465d0d5d70420604d6caec70867eb4427522af0fe220502a1ceeaccbae"
+      "sha256": "5e79879c9c30831051437578450aaeee7fcc86fa4975fbf1da537683335d8226"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "852a25ee153c106281dae5e85261f4f1284826684c2266dad8b48f48a850b6ea"
+      "sha256": "e79b14162a06feefa12fe545ffc2a816607f2b311a93c6204590152698c5549e"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d2c1b98e356fe2822afa7dccc2d56728fb006cbd1b07f83bb3ca251173408a40"
+      "sha256": "6f0a471de7e516c98ae83fc92fb6a582747a1166385e00b808d005040f9d9143"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "3560d4d1e419ea03db6f29af71bde02add9ffe86fa52d0108259ba3dfbfd7789"
+      "sha256": "8c8c29ad3c949a1477363c95012bae796d5a65869ad15d29e63ac75bae6dddfa"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "0801b3458b93e1ffaca74194e4bbb1d26474a67f966dab5986745a9847d15dec"
+      "sha256": "54d3eb41ab95ed4fe3fbebb683f8272acb7b60c9d6ea65cb814eb95f8d0e9a66"
     }
   }
 }

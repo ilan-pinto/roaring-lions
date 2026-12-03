@@ -31,7 +31,7 @@ You command a Kedem Defence Forces battalion in the fictional land of Kedem, ins
 
 **Your brigade.** Earn credits in the campaign, upgrade your units and look them over in the garage. Brigade credits are earned and never sold.
 
-**Beyond the campaign.** Walk any of the 55 maps in free play with a full task force. Play a friend with a room code, KDF against Sarim, or play the computer.
+**Beyond the campaign.** Walk any of the 56 maps in free play with a full task force. Play a friend with a room code, KDF against Sarim, or play the computer.
 
 **Yours to set up.** Remappable keys, colour-vision modes, adjustable text and interface size, reduced motion, three quality presets, and a save you can resume in the middle of a mission.
 
@@ -44,7 +44,7 @@ You command a Kedem Defence Forces battalion in the fictional land of Kedem, ins
 - Smoke, mortar, drone and precision fire support, garrisons, tunnels, wounded and civilians
 - More than 40 unit types, from rifle squads to tanks and helicopters
 - A persistent brigade with credits, upgrades and a garage
-- Free play on 55 maps, friend matches with a room code, and a match against the computer
+- Free play on 56 maps, friend matches with a room code, and a match against the computer
 - Accessibility options: remappable keys, colour-vision modes, text size, reduced motion
 - Free to play, with Roar coins for new units and upgrade tiers
 

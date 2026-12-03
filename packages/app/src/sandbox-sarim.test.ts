@@ -33,8 +33,8 @@ describe('the Sarim Free play force (GH-1381)', () => {
   const ids = freePlayMapIds() as MapId[];
 
   it('is built on every map the picker lists (the walk is not vacuous)', () => {
-    // Literal: the picker's count (sandbox-menu.test.ts pins the same 55; was 43 before the five Bir Tarsha maps).
-    expect(ids).toHaveLength(55); // Was 48 before Khan Rafid IV's map, the two Jurf Nadi maps and the four Mina Sahil maps
+    // Literal: the picker's count (sandbox-menu.test.ts pins the same 56 (GH-2003: The Long Crest); was 43 before the five Bir Tarsha maps).
+    expect(ids).toHaveLength(56); // Was 55 before The Long Crest (GH-2003); was 48 before Khan Rafid IV's map, the two Jurf Nadi maps and the four Mina Sahil maps
   });
 
   it('puts the versus Sarim force on side 0 and the versus KDF force on side 1, on every listed map', () => {
@@ -101,9 +101,15 @@ describe('the Sarim Free play force (GH-1381)', () => {
   // was `beit_sahwan_4`: its heuristic anchors stood the forces 16 tiles apart (a `gun_truck` against the Lavi at tick 15), now a measured seat (`SANDBOX_SEATS`).
   const IDLE_TICKS = 600;
   /** Rounds fired over IDLE_TICKS idle ticks, at a unit (`target >= 0`) and at a structure. */
-  function idleFire(mapId: MapId): { atUnits: number; atStructures: number; firstAtUnit: number } {
+  function idleFire(mapId: MapId, orderOpposition = false): { atUnits: number; atStructures: number; firstAtUnit: number } {
     const { sim, typeOf, anchors } = world(mapId);
     sarimSandboxSpawns(sim, typeOf, anchors, { civ: false });
+    if (orderOpposition) {
+      // The detector's control: the same world with side 1 ORDERED at the friendly end, so rounds really are fired at units.
+      const ids1: number[] = [];
+      for (let id = 0; id < sim.entityCount; id++) if (sim.state.side[id] === 1 && sim.state.alive[id] === 1) ids1.push(id);
+      sim.queueCommand({ kind: 'attackMove', ids: ids1, x: anchors.friendly[0] * 65536 + 32768, y: anchors.friendly[1] * 65536 + 32768 });
+    }
     let atUnits = 0;
     let atStructures = 0;
     let firstAtUnit = -1;
@@ -122,10 +128,14 @@ describe('the Sarim Free play force (GH-1381)', () => {
     const hit = ids.map((mapId) => ({ mapId, ...idleFire(mapId) })).filter((r) => r.atUnits > 0);
     expect(hit.map((r) => `${r.mapId}: ${r.atUnits} rounds at units from tick ${r.firstAtUnit}`), 'a map that opens in a firefight').toEqual([]);
   }, 120_000);
-  it('the detector sees fire: the opposition still cuts walls on beit_sahwan_2 (GH-1907; when the sim stops it, delete this control)', () => {
+  it('GH-1907: an idle opposition no longer cuts the walls it spawned beside (it did, from tick 1, on 15 of these maps)', () => {
     const r = idleFire('beit_sahwan_2');
-    expect(r.atStructures, 'rounds at structures').toBeGreaterThan(100);
+    expect(r.atStructures, 'rounds at structures').toBe(0);
     expect(r.atUnits).toBe(0);
+  });
+  it('the detector sees fire: the same world with the opposition ordered forward fires at units (a detector that cannot see fire proves nothing)', () => {
+    const r = idleFire('beit_sahwan_2', true);
+    expect(r.atUnits, 'rounds at units').toBeGreaterThan(0);
   });
   it('garrisons nobody (the roof cutaway precondition the KDF force pins too)', () => {
     for (const mapId of ids) {

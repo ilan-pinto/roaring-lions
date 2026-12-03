@@ -49,6 +49,7 @@ const failures = (r: { file: string; doc: Rules }[]): string[] =>
 describe('the shipped versus rules', () => {
   it('pass the schema and every rule', () => {
     expect(shipped.map((s) => s.file)).toEqual([
+      'data/versus/long_crest.json', // GH-2003: the list grew by one map
       'data/versus/milh_flats_l.json',
       'data/versus/rujm_sawda.json',
       'data/versus/tel_marum.json',
@@ -63,7 +64,7 @@ describe('the shipped versus rules', () => {
     const validate = ajv.compile(JSON.parse(readFileSync(join(ROOT, 'data/schemas/versus_rules.schema.json'), 'utf8')) as object);
     for (const s of shipped) expect(validate(s.doc), JSON.stringify(validate.errors)).toBe(true);
   });
-  it('GH-913 L3: the schema takes a capacity of 256..1024 and refuses the rest; only rujm_sawda, wadi_tarfan_l and milh_flats_l declare one (512)', () => {
+  it('GH-913 L3: the schema takes a capacity of 256..1024 and refuses the rest; only rujm_sawda, wadi_tarfan_l, milh_flats_l and long_crest declare one (512)', () => {
     const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
     const ajv = new (Ajv2020 as unknown as new (o: object) => {
       compile: (s: object) => ((d: unknown) => boolean) & { errors?: unknown };
@@ -73,7 +74,7 @@ describe('the shipped versus rules', () => {
     for (const ok of [256, 512, 1024]) expect(validate(doc(ok)), String(ok)).toBe(true);
     for (const bad of [255, 1025, 0, 300.5, '512', null]) expect(validate(doc(bad)), String(bad)).toBe(false);
     const declared = Object.fromEntries(shipped.map((s) => [s.doc.map, (s.doc as { capacity?: number }).capacity]));
-    expect(declared).toEqual({ milh_flats_l: 512, rujm_sawda: 512, tel_marum: undefined, wadi_tarfan: undefined, wadi_tarfan_l: 512 }); // Was no wadi_tarfan_l or milh_flats_l (GH-920 B3)
+    expect(declared).toEqual({ long_crest: 512, milh_flats_l: 512, rujm_sawda: 512, tel_marum: undefined, wadi_tarfan: undefined, wadi_tarfan_l: 512 }); // Was no wadi_tarfan_l or milh_flats_l (GH-920 B3); long_crest joined at GH-2003
   });
   it('GH-859 (5 Nov): the schema takes `formations_closed_in` as a unique list of mirror, placed, economy and refuses the rest; only tel_marum declares it (economy)', () => {
     const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
@@ -85,7 +86,7 @@ describe('the shipped versus rules', () => {
     for (const ok of [[], ['economy'], ['mirror', 'placed'], ['mirror', 'placed', 'economy']]) expect(validate(doc(ok)), JSON.stringify(ok)).toBe(true);
     for (const bad of [['bogus'], ['economy', 'economy'], 'economy', true, [1], null]) expect(validate(doc(bad)), JSON.stringify(bad)).toBe(false);
     const declared = Object.fromEntries(shipped.map((s) => [s.doc.map, (s.doc as { formations_closed_in?: string[] }).formations_closed_in]));
-    expect(declared).toEqual({ milh_flats_l: undefined, rujm_sawda: undefined, tel_marum: ['economy'], wadi_tarfan: undefined, wadi_tarfan_l: undefined });
+    expect(declared).toEqual({ long_crest: undefined, milh_flats_l: undefined, rujm_sawda: undefined, tel_marum: ['economy'], wadi_tarfan: undefined, wadi_tarfan_l: undefined });
   });
   it('the validator\'s anchors are versusAnchors\' answer for both matchup maps', () => {
     expect(CAMP_REACH).toBe(6);
@@ -100,7 +101,7 @@ describe('the shipped versus rules', () => {
   it('MIRROR_RULES_MAPS are rules files for maps offered for the mirror only: fair, never a faction-matchup map', () => {
     // GH-913 L8: rujm_sawda is opened for KDF v KDF and Sarim v Sarim. This is red the moment a map is
     // moved into FACTION_MATCHUP_MAPS without its rules file being reclassified, or dropped from the fair list.
-    expect(MIRROR_RULES_MAPS).toEqual(['rujm_sawda', 'milh_flats_l']); // Was ['rujm_sawda']: Milh Flats (large) joined it at GH-920 B7
+    expect(MIRROR_RULES_MAPS).toEqual(['rujm_sawda', 'milh_flats_l', 'long_crest']); // Was ['rujm_sawda']: Milh Flats (large) joined it at GH-920 B7, The Long Crest at GH-2003 (mirror only)
     for (const id of MIRROR_RULES_MAPS) {
       expect(FACTION_MATCHUP_MAPS, id).not.toContain(id);
       expect(VERSUS_FAIR_MAPS, id).toContain(id);
@@ -126,7 +127,7 @@ describe('the shipped versus rules', () => {
       expect(where, doc.map).toHaveLength(1);
     }
   });
-  it('GH-913 L8: the schema takes a cap_minutes of 25..60 and refuses the rest; only rujm_sawda, wadi_tarfan_l and milh_flats_l declare one (35)', () => {
+  it('GH-913 L8: the schema takes a cap_minutes of 25..60 and refuses the rest; only rujm_sawda, wadi_tarfan_l, milh_flats_l and long_crest declare one (35)', () => {
     const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
     const ajv = new (Ajv2020 as unknown as new (o: object) => {
       compile: (s: object) => ((d: unknown) => boolean) & { errors?: unknown };
@@ -136,7 +137,7 @@ describe('the shipped versus rules', () => {
     for (const ok of [25, 35, 60]) expect(validate(doc(ok)), String(ok)).toBe(true);
     for (const bad of [24, 0, -1, 61, 35.5, '35', null]) expect(validate(doc(bad)), String(bad)).toBe(false);
     const declared = Object.fromEntries(shipped.map((s) => [s.doc.map, s.doc.cap_minutes]));
-    expect(declared).toEqual({ milh_flats_l: 35, rujm_sawda: 35, tel_marum: undefined, wadi_tarfan: undefined, wadi_tarfan_l: 35 }); // Was no wadi_tarfan_l or milh_flats_l (GH-920 B3)
+    expect(declared).toEqual({ long_crest: 35, milh_flats_l: 35, rujm_sawda: 35, tel_marum: undefined, wadi_tarfan: undefined, wadi_tarfan_l: 35 }); // Was no wadi_tarfan_l or milh_flats_l (GH-920 B3); long_crest joined at GH-2003
   });
   it('GH-913 L8: @lions/net\'s MAP_CAP_MINUTES twin is every rules file\'s cap_minutes, both ways', () => {
     // The Worker imports @lions/net and not @lions/data, so it reads the twin. A rules file that says 35 while
@@ -188,7 +189,7 @@ describe('versusRulesFailures, one mutation at a time', () => {
   });
   it('GH-976: a camp exit is an open ring tile; on a point-symmetric map the two exits are point mirrors', () => {
     // Every shipped point-symmetric map authors both exits; each (friendly + hostile) sums to (W-1, H-1).
-    const SUMS = { milh_flats_l: [95, 95], rujm_sawda: [79, 79], wadi_tarfan: [47, 47], wadi_tarfan_l: [95, 95] } as const;
+    const SUMS = { long_crest: [95, 95], milh_flats_l: [95, 95], rujm_sawda: [79, 79], wadi_tarfan: [47, 47], wadi_tarfan_l: [95, 95] } as const;
     for (const [map, sum] of Object.entries(SUMS)) {
       const doc = shipped.find((x) => x.doc.map === map)!.doc;
       const f = doc.ends.friendly.camp.exit!;
@@ -200,6 +201,12 @@ describe('versusRulesFailures, one mutation at a time', () => {
       expect(failures(nudged).some((m) => /not point mirrors/.test(m)), `${map} nudged`).toBe(true);
       const derived = rulesFor(map); // no exit at all: the NW scan gives (f) and (h - 3), which are not mirrors
       delete derived[0].doc.ends.hostile.camp.exit;
+      if (map === 'long_crest') {
+        // GH-2003: its hostile camp is at (80,80) with the authored exit (79,79), which IS the tile the NW scan derives, so deleting the exit changes nothing and this input
+        // cannot go red here. What it holds instead: the derivation still lands on the mirror of (16,16), and breaks (a failure appears) if the derived tile ever moves.
+        expect(failures(derived), `${map} derived`).toEqual([]);
+        continue;
+      }
       expect(failures(derived).some((m) => /not point mirrors/.test(m)), `${map} derived`).toBe(true);
     }
     const inside = rulesFor('wadi_tarfan');
