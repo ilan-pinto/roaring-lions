@@ -31,7 +31,7 @@ A kit is **geometry plus an atlas, and the atlas is the expensive part**. A reco
 ## 3. What `backdrop:layout` needs to work beyond Wadi Halam
 
 1. **A kit registry, one table.** Kit id, grammar, piece list with triangle caps, textured or not, GLB path. Today four files each carry a copy; a pinning test fails when one disagrees (red-first: remove one entry, watch it go red).
-2. **`--kit=<id>`** (default: the map's own block, else the theme's kit from the registry) in place of the constant, and **`--check`**, which prints whether a map's committed block equals a fresh layout. **`--write` refuses a map that already has a block** unless `--force`, so a hand edit is never silently lost (today's behaviour is the opposite).
+2. **`--kit=<id>`** (default: the map's own block, else the kit its row in the S0 region table names; as built in S1, section 10: the table already names a kit per map, and a theme default would be wrong for the arid maps split between K2 and K3) in place of the constant, and **`--check`**, which prints whether a map's committed block equals a fresh layout. **`--write` refuses a map that already has a block** unless `--force`, so a hand edit is never silently lost (today's behaviour is the opposite).
 3. **A grammar per kit.** `ns` stays. The schema allows `ew` and there is no grammar; add none until a map needs it (the lozenge test shows when). K2 needs its own slot grammar (low pieces; a far horizon, not walls).
 4. **Sizes other than 48.** The grammar cuts each side into 16-tile slots, which divides 80 and 96, but the head wall (32 tiles) and the corner pieces are written for 48. S1 runs the grammar on `rujm_sawda` and the two 96x96 maps and reads the result before anything is blessed.
 5. **A theme-keyed floor tone.** The floor is "plain pasture" from palette keys fixed in `backdrop.ts`. Highland needs a terra rossa floor and the arid kits a dust one: a per-theme ramp table next to `TERRAIN_THEMES`, never keyed on a map id. Presentation only.
@@ -94,53 +94,53 @@ One line per shipped map, the source of record being `tools/backdrop/regions.jso
 
 | map | region | kit | valley | pending |
 |---|---|---|---|---|
-| `beit_sahwan_2` | northern Gaza coastal plain, kurkar ridges | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `beit_sahwan_3` | Gaza City-like old town on the coastal plain | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `beit_sahwan_4` | Gaza City-like dense quarter on the coastal plain | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `beit_sahwan_outskirts` | northern Gaza coastal plain (Beit Hanoun, Beit Lahia) | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `bir_tarsha` | the Marj's southern end at the border: the southern Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `bir_tarsha_2` | the Marj's southern end at the border: the southern Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `bir_tarsha_3` | the Marj's southern end at the border: the southern Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `bir_tarsha_4` | the Marj's southern end at the border: the southern Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `bir_tarsha_5` | the Marj's southern end at the border: the southern Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `deir_amun` | Deir al-Balah and the Wadi Gaza bend | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `deir_amun_2` | the Wadi Gaza's incised banks and kurkar bluffs | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `deir_amun_3` | the Wadi Gaza's incised banks and kurkar bluffs | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `beit_sahwan_2` | northern Gaza coastal plain, kurkar ridges | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `beit_sahwan_3` | Gaza City-like old town on the coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `beit_sahwan_4` | Gaza City-like dense quarter on the coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `beit_sahwan_outskirts` | northern Gaza coastal plain (Beit Hanoun, Beit Lahia) | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `bir_tarsha` | the Marj's southern end at the border: the southern Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `bir_tarsha_2` | the Marj's southern end at the border: the southern Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `bir_tarsha_3` | the Marj's southern end at the border: the southern Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `bir_tarsha_4` | the Marj's southern end at the border: the southern Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `bir_tarsha_5` | the Marj's southern end at the border: the southern Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `deir_amun` | Deir al-Balah and the Wadi Gaza bend | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `deir_amun_2` | the Wadi Gaza's incised banks and kurkar bluffs | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `deir_amun_3` | the Wadi Gaza's incised banks and kurkar bluffs | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
 | `ein_qasab` | Hula valley and Agamon, winter | `wadi_halam_kit` | ns | S3, batch A (kit K1) |
 | `ein_qasab_3` | Hula valley and Agamon, winter | `wadi_halam_kit` | ns | shipped |
 | `jebel_matar` | Naftali ridge or western Golan hill farm, winter rain | `wadi_halam_kit` | ns | shipped |
-| `jurf_nadi` | the camp quarter north of Beit Sahwan: the northern Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `jurf_nadi_4` | the camp quarter north of Beit Sahwan: the northern Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `khan_rafid` | Khan Yunis and Rafah, the southern coastal plain | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `khan_rafid_2` | Khan Yunis and Rafah, the southern coastal plain | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `khan_rafid_3` | Khan Yunis and Rafah, the southern coastal plain | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `khan_rafid_4` | Khan Yunis and Rafah, the southern coastal plain | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `marj_perimeter` | the Gaza perimeter zone and its border farmland | `plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `jurf_nadi` | the camp quarter north of Beit Sahwan: the northern Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `jurf_nadi_4` | the camp quarter north of Beit Sahwan: the northern Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `khan_rafid` | Khan Yunis and Rafah, the southern coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `khan_rafid_2` | Khan Yunis and Rafah, the southern coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `khan_rafid_3` | Khan Yunis and Rafah, the southern coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `khan_rafid_4` | Khan Yunis and Rafah, the southern coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
+| `marj_perimeter` | the Gaza perimeter zone and its border farmland | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
 | `milh_flats` | Tel Malhata / Arad basin loess plain, or an Arava and Dead Sea sabkha: both under a scarp | `escarpment_kit` | - | S8 (kit K3, sabkha floor tone) |
 | `milh_flats_l` | Tel Malhata / Arad basin loess plain, or an Arava and Dead Sea sabkha: both under a scarp | `escarpment_kit` | - | S7 then S8 (96x96: kit K3, thinned, D5) |
-| `mina_sahil` | Qasr Liwan's harbour district: the Gaza coast | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `mina_sahil_2` | Qasr Liwan's harbour district: the Gaza coast | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `mina_sahil_3` | Qasr Liwan's harbour district: the Gaza coast | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `mina_sahil_4` | Qasr Liwan's harbour district: the Gaza coast | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `mina_sahil` | Qasr Liwan's harbour district: the Gaza coast | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `mina_sahil_2` | Qasr Liwan's harbour district: the Gaza coast | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `mina_sahil_3` | Qasr Liwan's harbour district: the Gaza coast | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `mina_sahil_4` | Qasr Liwan's harbour district: the Gaza coast | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
 | `qarn_hadid` | the Litani gorge and the Beaufort ridge | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `qarn_hadid_2` | the Litani gorge and the Beaufort ridge | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `qarn_hadid_3` | a Jabal Amel terraced village | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
-| `qasr_liwan` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `qasr_liwan_2` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `qasr_liwan_3` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `qasr_liwan_4` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
-| `qasr_liwan_5` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `qasr_liwan` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `qasr_liwan_2` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `qasr_liwan_3` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `qasr_liwan_4` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
+| `qasr_liwan_5` | the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
 | `rujm_sawda` | Harrat al-Sham, the Jordanian Black Desert (basalt) | `escarpment_kit` | - | S7 then S8 (80x80: kit K3 with a basalt recolour, thinned, D5) |
 | `tel_marum` | Upper Galilee and the south Lebanon border massif | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `tel_marum_1` | Upper Galilee and the south Lebanon border massif | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `tel_marum_2` | Upper Galilee and the south Lebanon border massif | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `tel_marum_3` | Hermon foothills (the high massif) | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `tile_green` | none: a ground-texture study (green theme) | `wadi_halam_kit` | ns | S3, batch A (kit K1), tile maps last (D4) |
-| `tile_knoll` | none: a ground-texture study (arid theme) | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
-| `tile_orchard` | none: a ground-texture study (arid theme) | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
-| `tile_road` | none: a ground-texture study (arid theme) | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
-| `tile_scrub` | none: a ground-texture study (arid theme) | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
-| `tutorial_ground` | the Marj coastal plain (the tutorial is a Beit Sahwan mission) | `plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
+| `tile_knoll` | none: a ground-texture study (arid theme) | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
+| `tile_orchard` | none: a ground-texture study (arid theme) | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
+| `tile_road` | none: a ground-texture study (arid theme) | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
+| `tile_scrub` | none: a ground-texture study (arid theme) | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
+| `tutorial_ground` | the Marj coastal plain (the tutorial is a Beit Sahwan mission) | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
 | `umm_zeitoun` | olive-terrace basins of Upper Galilee and south Lebanon | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `umm_zeitoun_2` | olive-terrace basins of Upper Galilee and south Lebanon | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `umm_zeitoun_3` | olive-terrace basins of Upper Galilee and south Lebanon | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
@@ -152,3 +152,24 @@ One line per shipped map, the source of record being `tools/backdrop/regions.jso
 | `wadi_halam_basin` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | S3, batch A (kit K1) |
 | `wadi_tarfan` | a Negev or Arava desert wadi; the fords run diagonally, so no ns or ew valley | `escarpment_kit` | - | S8 (kit K3 'escarpment', built after K2's batch is seen, D2) |
 | `wadi_tarfan_l` | a Negev or Arava desert wadi; the fords run diagonally, so no ns or ew valley | `escarpment_kit` | - | S7 then S8 (96x96: kit K3, thinned to hold the placed cap, D5) |
+
+## 10. S1: the layout tool and the registry (2 Dec 2026)
+
+As built (GH-1402 S1):
+
+- **The registry** is `tools/backdrop/kits.json`: per kit its label, `built`, grammar axes, GLB and shipped paths, `textured`, atlas edge and the piece list with caps. K1 is built; K2 and K3 are rows with `built: false` and no paths. `tools/src/backdrop_kits.test.ts` pins every other copy against it (`TEXTURED_BACKDROP_KITS`, `KIT_PIECES`, `TEXTURED_BACKDROP_EXEMPT`, `BACKDROP_PIECES`, `BACKDROP_ATLAS_PX`, `BACKDROP_MESHES`, the GLB on disk), and the S0 census takes its kit names from it.
+- **`pnpm backdrop:layout`**: `--kit` (default: the block's kit, else the map's region-table row; the S0 table, not the theme, because the table already names a kit per map), `--valley`, `--check` (every committed block, or one map: the grammar's output, or HAND-EDITED and what differs; exit 1 if any differs), `--write` that refuses an existing block unless `--force`, and `--file` (the tests' copies). It refuses an unknown kit, a kit not built yet, a valley the kit has no grammar for, and a map side that is not a multiple of 16 tiles. `--check` today: `wadi_halam_4` is the grammar's output; `ein_qasab_3` (2 rows) and `jebel_matar` (1 row) are hand-edited.
+- **Sizes past 48.** The north side now carries one far wall per 16-tile slot past the head wall, terraces run on at the 8-tile pitch to the corner, scree sits at a 22-tile pitch, and crests follow every 16 tiles. On a 48 map the output is byte-identical (seeds 3, 7 and 11 compared; `wadi_halam_4`'s committed block still equals a fresh layout).
+- **Theme floor tones** (their own PR, held for a lead ruling on the twin rule). `TerrainTones.backdropFloor` holds palette keys: a ground ladder, a patch ladder and its share, set next to `TERRAIN_THEMES`. Highland is grey limestone and maquis with terra rossa patches; arid is loess and reg with dust. Green and wetland name none and draw the approved pasture byte for byte (pinned by hash), so no map with a block changes a pixel. The bake is CPU-side in `terrain/backdrop.ts`, outside its GLSL, and the node path draws the same texture, so `twin-check.ts` needs the verified `outside-shader` exemption for it.
+
+**The grammar on the large maps** (K1 `ns` grammar forced with `--kit=wadi_halam_kit --valley=ns`, in memory, nothing written; lozenge and triangles from `placeKit` and `lozengeIntrusions`, the lozenge test's own calls):
+
+| Map | Size | Pieces | Placed triangles (full / LOD1) | Lozenge intrusions (full / LOD1) |
+|---|---|---|---|---|
+| `wadi_halam_4` (reference) | 48 | 46 | 170,056 / 60,166 | 0 / 0 |
+| `rujm_sawda` | 80 | 68 | 248,812 / 88,190 | 47 / 10, worst 0.25 tile, all on the near sides (east 39, south 8) |
+| `milh_flats_l` | 96 | 80 | 289,172 / 102,554 | 0 / 0 |
+| `wadi_tarfan_l` | 96 | 80 | 289,144 / 102,526 | 0 / 0 |
+
+Readings: the 96 maps are 16% over the 250k placed cap, as section 5 predicted, and need the D5 thinning (S7). Rujm Sawda sits 0.5% under the cap, and its near slopes cross the lozenge by up to a quarter tile where its rim stands high (the east and south edges run at levels 1 to 4, mean 2.5, against a map mean of 1.9). Nothing here is blessed or written: all three maps are K3 escarpment maps in the region table (S7, then S8), and their blocks come from K3's own grammar.
+

@@ -8,7 +8,7 @@ import { sidesOfFactions, validateConfig, type MatchConfig } from '@lions/net';
 import { buildMatchWorld } from '../../packages/app/src/net/match-world';
 import { missionWorld } from './mission-harness';
 
-const VERSUS_MAPS = ['milh_flats_l', 'rujm_sawda', 'tel_marum', 'wadi_tarfan', 'wadi_tarfan_l'] as const;
+const VERSUS_MAPS = ['long_crest', 'milh_flats_l', 'rujm_sawda', 'tel_marum', 'wadi_tarfan', 'wadi_tarfan_l'] as const; // GH-2003: The Long Crest joined at its opening (PR 2009)
 const evacCount = (sim: object): number => (sim as unknown as { evacCount: number }).evacCount;
 
 function config(map: string, factions: ['kdf' | 'sarim', 'kdf' | 'sarim']): MatchConfig {
@@ -20,7 +20,7 @@ function config(map: string, factions: ['kdf' | 'sarim', 'kdf' | 'sarim']): Matc
 }
 
 describe('no versus map has an evacuation point (D17)', () => {
-  it('the five versus maps are exactly the five rules files (the list below is not stale)', () => {
+  it('the six versus maps are exactly the six rules files (the list below is not stale)', () => {
     expect(Object.keys(versusRules).sort()).toEqual([...VERSUS_MAPS]);
   });
 

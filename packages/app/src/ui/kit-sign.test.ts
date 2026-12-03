@@ -84,6 +84,7 @@ describe('kitSummary', () => {
       hpKit: 60, // tier 2's cumulative patch, not 28 + 60
       spent: 385, // 115 + 175 + 95
       total: 1655,
+      branches: [], // GH-1384: none owned (and none shown while BRANCHES_OPEN is false)
     });
   });
 

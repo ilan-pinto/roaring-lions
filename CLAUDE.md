@@ -73,7 +73,7 @@ pnpm kit:capture      # in-game kitted-vehicle sheets, the `kit` toggle reading,
 pnpm validate:ui      # no colour literals AND no bare chrome strings in UI source
 pnpm store:threats   # the Stores "Hurt by" table (threat-table.json); regenerate after a roster or tuning change
 pnpm ui:routes        # drive the shell: one JS realm, two missions, no reload (CI only, ~130 s there: never run it locally)
-pnpm backdrop:layout -- --map=<id> [--write]   # a map's `backdrop` piece list from the slot grammar (Wadi Halam only)
+pnpm backdrop:layout -- --map=<id> [--kit=] [--write [--force]] | --check   # a map's `backdrop` block from the slot grammar; kits from tools/backdrop/kits.json; --write refuses an existing block
 pnpm backdrop:test    # the kit build tools' unit tests (numpy only, ~2 min; not in CI)
 pnpm balance          # headless battle sim, prints win rates
 pnpm versus:probe     # report-only: who wins a versus map when both seats attack-move (west/east, KDF/Sarim); the bar for opening a map (GH-561)

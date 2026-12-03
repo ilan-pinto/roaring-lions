@@ -4,7 +4,7 @@
 // census's (`spacing-census.ts`): hulls are their GH-421 capsules, foot teams the spec's circles, a pair counts past 0.02 tile.
 //
 // What every start must show:
-// - versus: 0 overlapping pairs in all 13 cells; each end faces the other end's anchor; the class rows run vehicles, then
+// - versus: 0 overlapping pairs in all 14 cells; each end faces the other end's anchor; the class rows run vehicles, then
 //   infantry, then the rear rank, along the front (so a force laid out in the wrong order is caught); entity ids are
 //   what the tables spawn; no body moved more than 19 tiles from its table offset (the measured 18.7, plus one);
 // - free play: 0 overlapping pairs on every map but four named exemptions (below), each with its demotion check; the
@@ -76,8 +76,8 @@ function endOf(start: Start, side: number, anchors: { friendly: readonly number[
 
 describe('versus cells: each end stands in the assembly layout (GH-1360 S4)', () => {
   const cells = versusCells();
-  it('there are 13 cells', () => {
-    expect(cells).toHaveLength(13);
+  it('there are 14 cells', () => {
+    expect(cells).toHaveLength(14); // GH-2003: The Long Crest's mirror (was 13)
   });
   for (const c of cells) {
     const name = `${c.map} ${c.arrangement.join('/')}`;

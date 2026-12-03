@@ -1,0 +1,58 @@
+{
+  "$comment": "GH-1402 S1: the one table of backdrop kits (docs/superpowers/specs/2026-12-01-map-backdrops-design.md, section 3 item 1). `pnpm backdrop:layout` reads it; tools/src/backdrop_kits.test.ts pins every other copy against it (TEXTURED_BACKDROP_KITS and KIT_PIECES in packages/render/src/three/terrain/textured-backdrop.ts, TEXTURED_BACKDROP_EXEMPT, BACKDROP_PIECES and BACKDROP_ATLAS_PX in tools/validate_mesh_assets.py, BACKDROP_MESHES in packages/app/src/mesh-catalogue.ts) and the census (backdrop_census.test.ts) takes its kit names from here. A kit with `built: false` is ruled (D2) but has no GLB: the layout tool refuses it. `grammar`: the valley axes the slot grammar can lay out for it. `pieces`: the closed piece list with each piece's triangle cap.",
+  "kits": {
+    "wadi_halam_kit": {
+      "label": "K1 valley",
+      "built": true,
+      "grammar": [
+        "ns"
+      ],
+      "glb": "art/meshes/backdrop/wadi_halam_kit.glb",
+      "shipped": "backdrop/wadi_halam_kit.glb",
+      "textured": true,
+      "atlas_px": 2048,
+      "pieces": {
+        "bd_wall_far_a": 8000,
+        "bd_wall_far_b": 8000,
+        "bd_wall_far_c": 8000,
+        "bd_wall_corner": 10000,
+        "bd_head_wall": 12000,
+        "bd_taper": 6000,
+        "bd_outer_corner": 6000,
+        "bd_crest_a": 2500,
+        "bd_crest_b": 2500,
+        "bd_slope_near_a": 5000,
+        "bd_slope_near_b": 5000,
+        "bd_slope_corner": 6000,
+        "bd_terrace_a": 2500,
+        "bd_terrace_b": 2500,
+        "bd_terrace_end": 1500,
+        "bd_scree_a": 1000,
+        "bd_scree_b": 1000,
+        "bd_scree_c": 1000,
+        "bd_olive": 64,
+        "bd_house": 16
+      }
+    },
+    "coastal_plain_kit": {
+      "label": "K2 plain",
+      "built": false,
+      "grammar": [],
+      "glb": null,
+      "shipped": null,
+      "textured": true,
+      "atlas_px": 1024,
+      "pieces": {}
+    },
+    "escarpment_kit": {
+      "label": "K3 escarpment",
+      "built": false,
+      "grammar": [],
+      "glb": null,
+      "shipped": null,
+      "textured": true,
+      "atlas_px": 1024,
+      "pieces": {}
+    }
+  }
+}

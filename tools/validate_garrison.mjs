@@ -44,3 +44,28 @@ export function garrisonStanceFailures(mission, unitsById, file) {
   walk(mission);
   return out;
 }
+
+/** GH-1907: the `breach` stance (an enemy placement ordered to cut the neutral wall in reach, from the first tick) is for a GROUND unit
+ *  of the authored enemy garrison and nowhere else. The schema's placement definition is shared by the starting force, the civilians, the
+ *  reinforcements and the passengers, none of which may take it (the runtime throws on a side-0 placement, and a `reinforce` throws mid-mission
+ *  after the body has spawned), and an aircraft never breaches (the sim returns before it looks), so a breach stance on one would do nothing. */
+export function breachStanceFailures(mission, unitsById, file) {
+  const out = [];
+  const garrison = new Set(Array.isArray(mission?.enemy?.garrison) ? mission.enemy.garrison : []);
+  const walk = (node) => {
+    if (Array.isArray(node)) {
+      for (const v of node) walk(v);
+    } else if (node && typeof node === 'object') {
+      if (typeof node.unit === 'string' && node.stance?.kind === 'breach') {
+        if (!garrison.has(node)) {
+          out.push(`${file}: "${node.unit}" has a breach stance outside enemy.garrison -- it is for the authored enemy only (a side-0 placement throws at runtime)`);
+        } else if (unitsById.get(node.unit)?.mobility?.domain === 'air') {
+          out.push(`${file}: "${node.unit}" has a breach stance and is an aircraft -- an aircraft never breaches, so the stance does nothing`);
+        }
+      }
+      for (const v of Object.values(node)) walk(v);
+    }
+  };
+  walk(mission);
+  return out;
+}
