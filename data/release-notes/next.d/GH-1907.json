@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["The enemy in Free play no longer demolishes the walls round its own camp at the start, and helicopters no longer shoot at walls."]
+}
