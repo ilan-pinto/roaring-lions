@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "212b7bbbd00dbaaf24f480c17dbadf729a007df8",
-  "blessedAt": "2026-12-03T03:00:27.128Z",
-  "reason": "GH-1907 on top of GH-2007's ground normals: in qarn_hadid's KDF sandbox the idle atgm_cell no longer fires at wall (32,10), so the wall stands on the minimap and its impact flash no longer evicts an on-screen muzzle light (frame-wide light, billows). CI run 47017902014 at 212b7bbbd.",
+  "commit": "6948c2691754ea2c31a017cdd4b9ca746b32de48",
+  "blessedAt": "2026-12-03T21:32:52.812Z",
+  "reason": "GH-2002: same-frame co-located muzzle flashes fuse into one light and eviction prefers off-screen lights, so the off-screen sandbox force no longer displaces the showcase's lights in the qarn_hadid frames. CI run 47199736511 at the dev-merged head 6948c2691.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "e79b14162a06feefa12fe545ffc2a816607f2b311a93c6204590152698c5549e"
+      "sha256": "b1bea9ade1dee3dce0d929016d28f490d4b42fdedba194e2306c93063235aa6f"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "6f0a471de7e516c98ae83fc92fb6a582747a1166385e00b808d005040f9d9143"
+      "sha256": "8563025013e922c4d2865d9f363ab29b375bcf4944007b5cb83de49395d16966"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "8c8c29ad3c949a1477363c95012bae796d5a65869ad15d29e63ac75bae6dddfa"
+      "sha256": "a8b41a5513bf4ef580844d3e6496e13ec384911c506ca0b887ec318616fbed68"
     },
     "soft-smoke": {
       "tick": 300,
