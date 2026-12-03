@@ -1,5 +1,5 @@
 {
-  "$comment": "GH-1402 S1: the one table of backdrop kits (docs/superpowers/specs/2026-12-01-map-backdrops-design.md, section 3 item 1). `pnpm backdrop:layout` reads it; tools/src/backdrop_kits.test.ts pins every other copy against it (TEXTURED_BACKDROP_KITS and KIT_PIECES in packages/render/src/three/terrain/textured-backdrop.ts, TEXTURED_BACKDROP_EXEMPT, BACKDROP_PIECES and BACKDROP_ATLAS_PX in tools/validate_mesh_assets.py, BACKDROP_MESHES in packages/app/src/mesh-catalogue.ts) and the census (backdrop_census.test.ts) takes its kit names from here. A kit with `built: false` is ruled (D2) but has no GLB: the layout tool refuses it. `grammar`: the valley axes the slot grammar can lay out for it. `pieces`: the closed piece list with each piece's triangle cap.",
+  "$comment": "GH-1402 S1: the one table of backdrop kits (docs/superpowers/specs/2026-12-01-map-backdrops-design.md, section 3 item 1). `pnpm backdrop:layout` reads it; tools/src/backdrop_kits.test.ts pins every other copy against it (TEXTURED_BACKDROP_KITS and KIT_PIECES in packages/render/src/three/terrain/textured-backdrop.ts, TEXTURED_BACKDROP_EXEMPT, BACKDROP_PIECES and BACKDROP_ATLAS_PX in tools/validate_mesh_assets.py, BACKDROP_MESHES in packages/app/src/mesh-catalogue.ts) and the census (backdrop_census.test.ts) takes its kit names from here. A kit with `built: false` is ruled (D2) but has no GLB: the layout tool refuses it. `grammar`: the valley axes the slot grammar can lay out for it. `pieces`: the closed piece list with each piece's triangle cap; `no_lod1`: the pieces that ship no LOD1 twin. `pnpm validate:meshes` (check_backdrop_meshes) reads every built kit's row from here: its pieces, caps, LOD1 rule and atlas edge, and TEXTURED_BACKDROP_EXEMPT is the built textured kits (GH-1402 S2).",
   "kits": {
     "wadi_halam_kit": {
       "label": "K1 valley",
@@ -11,6 +11,10 @@
       "shipped": "backdrop/wadi_halam_kit.glb",
       "textured": true,
       "atlas_px": 2048,
+      "no_lod1": [
+        "bd_olive",
+        "bd_house"
+      ],
       "pieces": {
         "bd_wall_far_a": 8000,
         "bd_wall_far_b": 8000,
@@ -42,6 +46,7 @@
       "shipped": null,
       "textured": true,
       "atlas_px": 1024,
+      "no_lod1": [],
       "pieces": {}
     },
     "escarpment_kit": {
@@ -52,6 +57,7 @@
       "shipped": null,
       "textured": true,
       "atlas_px": 1024,
+      "no_lod1": [],
       "pieces": {}
     }
   }

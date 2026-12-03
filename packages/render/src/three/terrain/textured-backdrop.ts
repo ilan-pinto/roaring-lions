@@ -27,9 +27,10 @@
  *     basename is not in `TEXTURED_BACKDROP_KITS` that ships a texture fails
  *     `pnpm validate:meshes`, and a listed kit that lost its texture fails too.
  *
- * `TEXTURED_BACKDROP_EXEMPT` and `BACKDROP_PIECES` in
- * `tools/validate_mesh_assets.py` are the other half of both;
- * `textured-backdrop.test.ts` parses that Python and fails if they drift.
+ * The other half of both is the kit registry, `tools/backdrop/kits.json`
+ * (GH-1402 S2): `pnpm validate:meshes` reads each built kit's piece list, caps,
+ * LOD1 rule and atlas edge from it, and `textured-backdrop.test.ts` and
+ * `tools/src/backdrop_kits.test.ts` fail if this file drifts from it.
  *
  * ## Colour space
  *
@@ -41,13 +42,13 @@
 
 /** The kits whose GLBs may ship their own baked atlas. The id is the GLB's
  *  basename and joins with a map's `backdrop.kit`. Must stay in step with
- *  `TEXTURED_BACKDROP_EXEMPT` in `tools/validate_mesh_assets.py`. */
+ *  the registry's built textured kits (`tools/backdrop/kits.json`). */
 export const TEXTURED_BACKDROP_KITS: ReadonlySet<string> = new Set(['wadi_halam_kit']);
 
 /**
  * The closed list of piece names a kit node may carry in `extras.rl_piece`,
  * and the triangle cap of each (`PIECE_CAPS` in `tools/backdrop/pieces.py`).
- * Must stay in step with `BACKDROP_PIECES` in `tools/validate_mesh_assets.py`.
+ * Must stay in step with the union of the registry's built kits' `pieces`.
  */
 export const KIT_PIECES: Readonly<Record<string, number>> = {
   bd_wall_far_a: 8000,
