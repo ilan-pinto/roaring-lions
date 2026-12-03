@@ -42,6 +42,9 @@
 // (Bir Tarsha III's two atgm cells). No golden pin, `tuning.ts` export or snapshot row moved, so the fingerprint stays; but eleven playtest
 // missions change outcome, so a mission save made mid-mission on an older build would resume into different play, and the epoch moves with
 // it, as at epoch 6 (the lead's call, flagged in the PR).
-export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 3492878112 } as const;
+// Epoch 7, fingerprint 2957470791: the idle-wall pin world (GH-2008, test only) ADDED `IDLE_WALL_WORLD_PIN` and moved none, and no
+// snapshot row or `tuning.ts` export changed: every world plays byte for byte as before, so, as with `VERSUS_WORKS_WORLD_PIN` at epoch 2,
+// the epoch stays 7 and only the fingerprint follows the pin list.
+export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 2957470791 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
