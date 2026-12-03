@@ -51,6 +51,13 @@
  * ships no material: it is drawn with the FULL template's own material for the
  * same role, and its UV0 samples that bake (`tools/buildings/author_wall_lod1.py`).
  *
+ * Clone-built buildings (GH-2030). The same machinery also draws the buildings of `INSTANCED_BUILDING_TYPES`
+ * (`instanced-buildings.ts`: house, shanty, warehouse, apartment, clinic, concrete, hall, camp, relay, pump house):
+ * a 32-tile chunk edge per type (`setIdleTemplate`'s `chunkTiles`), a twin that keeps its own material
+ * (`setIdleLod1(.., ownMaterial)`, `full: null`), and a per-type off switch (`setTypeEnabled`) for the A/B. A building that
+ * needs a per-object material (a roof cutaway, a wall hole) leaves its set for a clone and comes back: the renderer's
+ * `promoteToClone` / `demoteToInstance`, which `removeIdle` / `addIdle` serve.
+ *
  * Presentation only: nothing here reads or writes sim state.
  */
 import * as THREE from 'three';
