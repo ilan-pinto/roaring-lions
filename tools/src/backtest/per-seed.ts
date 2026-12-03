@@ -42,7 +42,16 @@ export interface PerSeedFile {
    *  loose end orders its aircraft with a separate attack-move. A one-end file without it was played with the aircraft
    *  inside the one combined order, a different comparator, and the gate refuses to pair it. */
   formation: { id: string; ends: [boolean, boolean]; looseAir?: 'separate' } | null;
+  /** The commit id of the sim that played the file (`build-stamp.ts`, GH-1889 T0), `<sha>+dirty` when its tree had
+   *  uncommitted changes. Absent on a file played before T0: the formation arm of the gate does not read it, and the
+   *  build arm refuses a file without it. */
+  build?: string;
   cells: PerSeedCell[];
+}
+
+/** The file one probe invocation writes: the played-game fields, the formation arm, the cells, and the build stamp. */
+export function perSeedFileOf(f: Omit<PerSeedFile, 'schema' | 'build'>, build: string): PerSeedFile {
+  return { schema: PER_SEED_SCHEMA, ...f, build };
 }
 
 const FINISHES: readonly string[] = ['annihilation', 'mutual', 'stalemate', 'cap'];
@@ -69,6 +78,7 @@ export function parsePerSeed(raw: unknown, where: string): { file: PerSeedFile; 
       else if (f.looseAir !== undefined) bad('formation.looseAir is neither absent nor "separate"');
     } else bad('formation is neither null nor {id, ends: [boolean, boolean]}');
   }
+  if (raw.build !== undefined && (typeof raw.build !== 'string' || raw.build.trim() === '')) bad('build is neither absent nor a non-empty string');
   const cells: PerSeedCell[] = [];
   if (!Array.isArray(raw.cells)) bad('cells is not an array');
   else {
@@ -92,7 +102,7 @@ export function parsePerSeed(raw: unknown, where: string): { file: PerSeedFile; 
   return {
     file: faults.length > 0 ? empty : {
       schema: PER_SEED_SCHEMA, seedFrom: raw.seedFrom as number, seeds: raw.seeds as number, rules: raw.rules as 'room' | 'default',
-      capSeconds: raw.capSeconds as number, formation, cells,
+      capSeconds: raw.capSeconds as number, formation, ...(typeof raw.build === 'string' ? { build: raw.build } : {}), cells,
     },
     faults,
   };

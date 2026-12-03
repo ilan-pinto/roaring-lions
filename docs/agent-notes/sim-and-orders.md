@@ -581,6 +581,12 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   --seeds=192`) and `--tunnel-cell=<off|noAnswer|answer|turtle>` (one tunnel cell, no twin). Each flag takes a comma
   list of files merged by cell key; exit 0 all pass, 1 any TRIP, 3 a RERUN still unplayed, 2 the gate refused (a
   pairing fault: seeds, cells, seat table or cap differ, an arm that is not Attack, set B overlapping set A).
+- **The build arm (GH-1889 T0).** `pnpm s4:gate -- --arm=build --base-a=<old> --arm-a=<new> [--base-b .. --arm-b ..]`
+  judges two BUILDS of the sim on the same seeds, no formation in either file, with the same bars read per cell on the
+  leading end (decision D11). Every probe file now carries `build`, the commit id of the sim that played it
+  (`build-stamp.ts`; `<sha>+dirty` when `packages`, `data` or `tools/src/backtest` have uncommitted changes; `PROBE_BUILD`
+  overrides; the probe throws rather than guess). The arm refuses a file with no stamp (played before T0), two files of
+  one build, a side of more than one build, a set B of other builds than set A's, a formation, and `--end`.
 - **The verdict rule** (the lead's Q1, exact; integers only, a share is wins over ALL seeds, a draw is no one's):
   - (b) both ends in Attack, per cell, S = the arm's leading-end share (the end with more wins, end 0 on a tie), B =
     the same end's base share on the same seeds. S <= 55 PASS; 55 < S <= 65 at set A is RERUN (play set B, judge the
@@ -1104,6 +1110,13 @@ crowd and a `reinforce` trigger, and `setCivFire` refuses anything not a living 
 - Hash: `civFire` folds behind `civFireLive` (marker 'CF'). `CIV_FIRE_WORLD_PIN` is the one replay that sees it
   (`civ-fire-world.test-helper.ts`, also the census world `fires on civilians (600)`). Two snapshot rows
   appended; `restoreSim` refuses a flag outside 0..1 and a set flag with the fold off. Epoch 3.
+
+## A rescued man rejoins his squad without an aid post (GH-1946 slice 1, the lead, 1 Dec 2026)
+
+Design `docs/superpowers/specs/2026-12-01-medic-heal-design.md` section 10 (D13 to D20 ruled as recommended). `evacuateAboard` (a ground carrier on an evac point; an air carrier lifting off or unloading) used to remove every wounded it carried (GONE, `woundEvacuated`). Now a man of the carrier's own side with `woundParent >= 0` (never an enemy, a civilian or a last man) is HELD at the field for `EVAC_REJOIN_TICKS` (200, 20 s): alive 0, removed 1, `woundState` ADMITTED, `admittedAt` `ADMITTED_AT_FIELD` (-2), `woundTimer` the delay. `stepRecovery` (FIRST in the tick, so no path counts on its hand-off tick: the rejoin is exactly 200 ticks later on the ground and in the air) counts it down and `settleWounded` (the old `dischargePatient` body, shared with the aid post) rejoins him: his parent if alive and short, else the nearest same-type same-side squad below full measured from where he was delivered (his own position: nothing moves an off-board man), else `woundEvacuated` with carrier -1. `rejoinSquad` is unchanged, so scars apply. No new column: `woundState`, `woundTimer` and `admittedAt` are already in the `woundLive` fold, and a world with no wound content never reaches the branch.
+- `stepAidPosts` skips `admittedAt < 0`; anything else that indexes a structure with `admittedAt` must do the same.
+- Staged: `evac-rejoin.test.ts` mocks the constant to 200 and `evac-rejoin-off.test.ts` to 0 (today's behaviour), so both mean the same on either side of the switch-on. No versus map declares `wounded_evac` (`tools/src/evac_point_versus.test.ts`), and a room's camp is already an aid post, so no room changes. A `&works` Free-play sandbox on a campaign map that declares the marker does get an evac point (its runtime is handed the map's markers), so a medic there rejoins men too.
+- The sim epoch stayed 3 (no pin, no schema row moved); only the fingerprint follows the tuning exports. sim-guard's reading is that it should be 4 (a save made mid-delivery resumes into different behaviour); the lead's call.
 
 ## Doctrine picks: the pre-pass (GH-1383 slice 2)
 

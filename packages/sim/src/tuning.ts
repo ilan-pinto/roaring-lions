@@ -608,6 +608,13 @@ export const WOUND_DOWN = 1;
 export const WOUND_STABILISED = 2;
 export const WOUND_ADMITTED = 3;
 export const WOUND_GONE = 4;
+/** GH-1946 (the lead, 1 Dec 2026: a rescued man rejoins his squad without an aid post): ticks a friendly squad man waits
+ *  after a medic delivers him to an evacuation point (or an air medevac lifts him) before `dischargePatient`'s rule sends him
+ *  back to a squad -- the aid post's full `treat_s` (20 s), twice the stabilised man's 10 s at a post. 0 is today's
+ *  behaviour exactly: he leaves the fight alive (`woundEvacuated`) and nobody gets him back. */
+export const EVAC_REJOIN_TICKS = 200;
+/** `admittedAt` of a man held at the field (GH-1946), not at a structure: an index below any structure's. */
+export const ADMITTED_AT_FIELD = -2;
 /** `medState`: what a medic is doing. */
 export const MED_IDLE = 0;
 export const MED_TO_WOUNDED = 1;

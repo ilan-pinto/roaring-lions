@@ -14,7 +14,7 @@
 // drawn by `brigade.ts`'s bay plate); the three track heads are the approved
 // hand-drawn emblems in `assets/ui/kit/` (`kit-emblems.ts`), and the old
 // built-in track glyphs that backed them up are deleted.
-import { applyUpgrades, kitCounts, kitLevel, readPath, type BranchPicks, type KitLevel, type UpgradableUnit } from '@lions/data';
+import { applyUpgrades, BRANCHES_OPEN, isBranchedTier, kitCounts, kitLevel, readPath, type BranchPick, type BranchPicks, type KitLevel, type UpgradableUnit } from '@lions/data';
 import { t } from '../i18n/t';
 import { escapeHtml } from './escape-html';
 
@@ -92,16 +92,61 @@ export function kitSignAspect(level: 1 | 2 | 3): number {
   return (level * STAR_W + (level - 1) * STAR_GAP) / STAR_H;
 }
 
+/** One branched track the unit owns at its last tier (GH-1384, design 2026-11-17 section 3.3): which branch, and its `en.json` KEY (`garage.branch.<unit>.<id>`).
+ *  `KitSummary.branches` is a list, one entry per branched track, sorted by track, empty when none or while `BRANCHES_OPEN` is false. */
+export interface IconBranch {
+  readonly track: string;
+  readonly pick: BranchPick;
+  readonly label: string;
+}
+
+/** The star's twelve vertices (tip, notch, tip ... clockwise from the top), the same figure `starOfDavidPath` closes into one path. */
+function starVertices(cx: number, cy: number, r: number): [number, number][] {
+  const pts: [number, number][] = [];
+  for (let k = 0; k < 12; k++) {
+    const rad = k % 2 === 0 ? r : r / Math.sqrt(3);
+    const a = ((-90 + 30 * k) * Math.PI) / 180;
+    pts.push([cx + rad * Math.cos(a), cy + rad * Math.sin(a)]);
+  }
+  return pts;
+}
+
+/** The outline's stroke, in svg units: 1 unit is 0.8 px at the sign's 8 px size and 1 px at the chip's 10 px, so the outlined half survives rasterisation. */
+const SPLIT_STROKE = 1;
+
+/**
+ * The CORNER star drawn SPLIT (the lead's Q5): the star's vertical axis runs through its top and bottom tips, so each half is a clean polygon of the star's own
+ * vertices (no clip path, no id, nothing a hidden subtree could break). Branch 1 is solid on the LEFT and branch 2 on the RIGHT; the other half is outlined in the
+ * same `currentColor` (`--kit` steel), scaled about the star's centre by the stroke's own half-width so the outline's outer edge lands on the star's outer edge.
+ * SHAPE carries the branch, never colour, so every colour-vision setting draws the same two shapes.
+ */
+function splitStarBody(cx: number, cy: number, r: number, pick: BranchPick): string {
+  const n = (v: number): string => String(Math.round(v * 1000) / 1000);
+  const d = (pts: [number, number][]): string => `M${pts.map((p) => `${n(p[0])} ${n(p[1])}`).join(' L')} Z`;
+  const v = starVertices(cx, cy, r);
+  const right = v.slice(0, 7); // top tip, clockwise down the right side, to the bottom tip
+  const left = [...v.slice(6), v[0] as [number, number]]; // bottom tip, up the left side, to the top tip
+  const solid = pick === 1 ? left : right;
+  const hollow = pick === 1 ? right : left;
+  const k = (r - SPLIT_STROKE / 2) / r;
+  const inset = hollow.map((p): [number, number] => [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k]);
+  return (
+    `<path d="${d(solid)}" fill="currentColor"/>` +
+    `<path d="${d(inset)}" fill="none" stroke="currentColor" stroke-width="${SPLIT_STROKE}" stroke-linejoin="miter"/>`
+  );
+}
+
 /** `level` steel Stars of David in a row, the svg exactly as wide as the row
  *  and one star tall. Anchored top-right by `.rl-kit-icon`, so the corner
  *  star holds still and the row grows leftward as the count grows. */
-function kitStarsSvg(level: 1 | 2 | 3, heightPx: number): string {
+function kitStarsSvg(level: 1 | 2 | 3, heightPx: number, split?: BranchPick): string {
   const w = level * STAR_W + (level - 1) * STAR_GAP;
   const n = (v: number): string => String(Math.round(v * 1000) / 1000);
   let body = '';
   for (let i = 0; i < level; i++) {
     const cx = w - STAR_W / 2 - i * (STAR_W + STAR_GAP);
-    body += `<path d="${starOfDavidPath(cx, STAR_R, STAR_R)}" fill="currentColor"/>`;
+    // The corner star (i = 0, the one that holds still) is the one drawn split, and only when a branch is owned.
+    body += i === 0 && split !== undefined ? splitStarBody(cx, STAR_R, STAR_R, split) : `<path d="${starOfDavidPath(cx, STAR_R, STAR_R)}" fill="currentColor"/>`;
   }
   return (
     `<svg width="${n(heightPx * kitSignAspect(level))}" height="${heightPx}" viewBox="0 0 ${n(w)} ${STAR_H}" ` +
@@ -124,12 +169,14 @@ function kitStarsSvg(level: 1 | 2 | 3, heightPx: number): string {
  *  argument at the chip's own call site would have silently drawn it at the
  *  16 px the lead rejected there, where a selector cannot be forgotten per
  *  call site. */
-export function kitIconSignHtml(level: KitLevel): string {
+export function kitIconSignHtml(level: KitLevel, branches?: readonly IconBranch[]): string {
   if (level === 0) return '';
+  const first = branches?.[0];
+  // GH-1384: with no branch the markup is the markup this function always drew, byte for byte; a branch adds `data-branch` and the split corner star.
   return (
-    `<span class="rl-kit-icon rl-kit-mark" data-kit="${level}" role="img" ` +
-    `aria-label="${escapeHtml(kitLevelLabel(level))}">` +
-    kitStarsSvg(level, KIT_ICON_SIGN.small.px) +
+    `<span class="rl-kit-icon rl-kit-mark" data-kit="${level}"${first === undefined ? '' : ` data-branch="${first.pick}"`} role="img" ` +
+    `aria-label="${escapeHtml(branches === undefined || branches.length === 0 ? kitLevelLabel(level) : kitBranchLabel(level, branches))}">` +
+    kitStarsSvg(level, KIT_ICON_SIGN.small.px, first?.pick) +
     `</span>`
   );
 }
@@ -140,11 +187,12 @@ export function kitIconSignHtml(level: KitLevel): string {
  *  the level is announced exactly once per surface rather than twice. The
  *  chip and the dock tile keep `kitIconSignHtml`: neither draws pips, so the
  *  sign is that surface's only announcement. */
-export function kitIconSignDecorHtml(level: KitLevel): string {
+export function kitIconSignDecorHtml(level: KitLevel, branches?: readonly Omit<IconBranch, 'label'>[]): string {
   if (level === 0) return '';
+  const first = branches?.[0];
   return (
-    `<span class="rl-kit-icon rl-kit-mark" data-kit="${level}" aria-hidden="true">` +
-    kitStarsSvg(level, KIT_ICON_SIGN.small.px) +
+    `<span class="rl-kit-icon rl-kit-mark" data-kit="${level}"${first === undefined ? '' : ` data-branch="${first.pick}"`} aria-hidden="true">` +
+    kitStarsSvg(level, KIT_ICON_SIGN.small.px, first?.pick) +
     `</span>`
   );
 }
@@ -155,8 +203,8 @@ export function kitIconSignDecorHtml(level: KitLevel): string {
  *  icon comes first, immediately before the sign, on purpose: `theme.css`'s
  *  chip-size rule is an adjacent-sibling selector (`.rl-chip__art +
  *  .rl-kit-icon`) that depends on that exact order. */
-export function withKitSign(iconHtml: string, level: KitLevel): string {
-  return level === 0 ? iconHtml : `<span class="rl-kit-host">${iconHtml}${kitIconSignHtml(level)}</span>`;
+export function withKitSign(iconHtml: string, level: KitLevel, branches?: readonly IconBranch[]): string {
+  return level === 0 ? iconHtml : `<span class="rl-kit-host">${iconHtml}${kitIconSignHtml(level, branches)}</span>`;
 }
 
 export interface TrackPip {
@@ -176,6 +224,8 @@ export interface KitSummary {
    *  and the price of all of them. */
   readonly spent: number;
   readonly total: number;
+  /** GH-1384: one entry per branched track owned at its last tier, sorted by track, EMPTY when none, and empty for every account while `BRANCHES_OPEN` is false. */
+  readonly branches: readonly IconBranch[];
 }
 
 function clampTier(v: number | undefined, len: number): number {
@@ -202,7 +252,9 @@ export function kitSummary(
   /** GH-1384: the branch owned per branched track (required: the hp a branched armour tier buys
    *  depends on it). */
   picks: BranchPicks,
-  earned: Readonly<Record<string, number>> = owned
+  earned: Readonly<Record<string, number>> = owned,
+  /** The branch switch (`BRANCHES_OPEN`). Production callers never pass it (`kit-sign-branches.test.ts`); closed, no account has a branch to show. */
+  open: boolean = BRANCHES_OPEN
 ): KitSummary {
   const tracks = unit.upgrades ?? {};
   let spent = 0;
@@ -225,7 +277,23 @@ export function kitSummary(
     hpKit: hpKitOf(unit, owned, picks),
     spent,
     total,
+    branches: open ? branchesOf(unit, owned, picks) : [],
   };
+}
+
+/** The branches owned: each track whose LAST tier is branched, fully owned, with a pick of 1 or 2; sorted by track. */
+function branchesOf(unit: UpgradableUnit, owned: Readonly<Record<string, number>>, picks: BranchPicks): IconBranch[] {
+  const out: IconBranch[] = [];
+  for (const track of Object.keys(unit.upgrades ?? {}).sort()) {
+    const tiers = unit.upgrades?.[track]?.tiers ?? [];
+    const last = tiers[tiers.length - 1];
+    const pick = picks[track];
+    if (last === undefined || !isBranchedTier(last) || clampTier(owned[track], tiers.length) < tiers.length) continue;
+    if (pick !== 1 && pick !== 2) continue;
+    const branch = last.branches[pick - 1];
+    if (branch !== undefined) out.push({ track, pick, label: branch.label });
+  }
+  return out;
 }
 
 /** Three columns of 0.375rem squares, tier 1 at the bottom (the stylesheet's
@@ -247,4 +315,9 @@ export function kitPipsHtml(pips: readonly TrackPip[]): string {
 
 export function kitLevelLabel(level: 1 | 2 | 3): string {
   return t(`kit.level.${level}`);
+}
+
+/** The icon's accessible name with a branch owned: "{level}, {branches}", every owned branch named (a second one is named here even though the one corner star shows the first). */
+export function kitBranchLabel(level: 1 | 2 | 3, branches: readonly IconBranch[]): string {
+  return t('kit.level.branch', { level: kitLevelLabel(level), branches: branches.map((b) => t(b.label)).join(', ') });
 }

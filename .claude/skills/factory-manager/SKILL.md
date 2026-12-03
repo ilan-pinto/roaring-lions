@@ -101,12 +101,22 @@ Rules: PR into dev using the template; every new check ships with a red-first fa
 `verifying` → `in-review` → `approved` (→ `on-train`); `factory:blocked` at any point, with a comment naming the
 blocker.
 
-**Issue status** (the lead's rule, 27 Nov) runs alongside the factory state, on the slice issue:
-- `status:in-progress` goes on an issue being worked, and stays there after its PR merges into `dev`. A `dev` merge
-  closes nothing. The queue never offers a slice that carries it, or `status:done`.
+**Issue status** (the lead's rules, 27 Nov and 2 Dec) runs alongside the factory state, on the slice issue:
+- `status:in-progress` goes on an issue being worked.
+- `status:in-dev` replaces it when the issue's PR merges into `dev` (`factory-dev-status.yml`): done for its week, and
+  "Ready for release" on the lead's board. A `dev` merge closes nothing. The queue never offers a slice that carries
+  `status:in-progress`, `status:in-dev` or `status:done`.
 - `status:done`, with the issue closed, only once the change reaches `main`. `factory-promote-status.yml` does it on
   every push to `main`, for each issue a PR body closes (`Closes GH-NNN`). It lists, and never guesses at, a PR with no
-  closing line: flip those by hand from the run summary. So every PR body carries `Closes GH-NNN` for its slice.
+  closing line: flip those by hand from the run summary. So every PR body carries `Closes GH-NNN` for its slice: both
+  flips read that line.
+
+**The weekly milestone** (the lead, 2 Dec): the factory week runs Sunday to Saturday, Israel time, as the milestone
+`Week of YYYY-MM-DD`. `factory-weekly-milestone.yml` runs daily at 03:17 UTC and after every `dev` merge. It puts every
+active issue, and every `status:in-dev` issue, that has no milestone into the current week. On Sunday it carries
+unfinished issues over from last week and closes last week. A `status:in-dev` issue stays in the week it finished.
+Issues with any other milestone are never touched. Never set or move a `Week of` milestone by hand: the next run would
+redo it.
 
 | Risk | Paths | Reviewer and gate |
 |---|---|---|

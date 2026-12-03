@@ -30,8 +30,6 @@ import {
   HOLE_DEEP_TILES,
   HOLE_DEPTH_TILES,
   HOLE_FACE_COS,
-  HOLE_REBAR_IN_TOWARD_CRACK,
-  HOLE_REBAR_TOWARD_CRACK,
   HOLE_SALT_DEBRIS,
   HOLE_SIDE_DEPTH_TILES,
   HOLE_SOOT_GATE,
@@ -63,6 +61,8 @@ export interface HolesInput<T> {
   readonly lip: V3<T>;
   /** One ramp step LIGHTER than the wall: the spall crater and half the rubble (GH-1947, RL Old Mac's review). */
   readonly scar: V3<T>;
+  /** GH-1971 (S81): a bar's rust (`terracotta.1`); its core is `crack`. */
+  readonly rebar: V3<T>;
   readonly halo: V3<T>;
   readonly crack: V3<T>;
   readonly interior: V3<T>;
@@ -216,10 +216,8 @@ export function holesOps<T>(o: Ops<T>, io: IntOps<T>, flow: Flow<T>, p: V3<T>, n
         set(o.mul(mk, L.lip), h.lip, one);
         // The spall crater: the LIGHT scar, 0.85, where it beats.
         set(o.mul(mk, o.mul(L.spall, lt(o, tint[3], o.lit(HOLE_SPALL_ALPHA)))), h.scar, o.lit(HOLE_SPALL_ALPHA));
-        // The bars: dark steel at the rim, rust inside the (dark) opening, always.
-        const tone = (k: number): V3<T> => [o.mix(h.lip[0], h.crack[0], o.lit(k)), o.mix(h.lip[1], h.crack[1], o.lit(k)), o.mix(h.lip[2], h.crack[2], o.lit(k))];
-        const barRgb: V3<T> = pick3(o, L.rebarIn, tone(HOLE_REBAR_IN_TOWARD_CRACK), tone(HOLE_REBAR_TOWARD_CRACK));
-        set(o.mul(mk, L.rebar), barRgb, one);
+        // The bars (GH-1971, S81): rust at the edges, the crack's near-black at the core, always.
+        set(o.mul(mk, L.rebar), pick3(o, L.rebarCore, h.crack, h.rebar), one);
         // The rubble on the sill: the lip's tone or the scar's, always.
         set(o.mul(mk, L.rubble), pick3(o, L.rubbleDark, h.lip, h.scar), one);
         // The soot smear: `gunmetal.3` toward `shadow.1` at the core, only where no mark is (running alpha under 0.5).

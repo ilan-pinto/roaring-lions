@@ -190,7 +190,8 @@ import { versusRoster } from '../../../packages/app/src/net/versus-roster';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { modeMain } from './versus-modes';
 import { worksMain } from './versus-works';
-import { PER_SEED_SCHEMA, type PerSeedCell, type PerSeedFile } from './per-seed';
+import { perSeedFileOf, type PerSeedCell } from './per-seed';
+import { buildStamp } from './build-stamp';
 
 /** 20 Hz, like the sim. */
 const TICKS_PER_SECOND = 20;
@@ -1495,8 +1496,7 @@ function rowsOf(games: readonly Played[], from: number): PerSeedCell['rows'] {
 
 function writePerSeed(r: ReportArgs, cells: PerSeedCell[]): void {
   if (r.perSeed === undefined) return;
-  const file: PerSeedFile = {
-    schema: PER_SEED_SCHEMA,
+  const file = perSeedFileOf({
     seedFrom: r.seedFrom,
     seeds: r.seeds,
     rules: r.rules,
@@ -1508,7 +1508,7 @@ function writePerSeed(r: ReportArgs, cells: PerSeedCell[]): void {
       ...(r.formation.ends[0] !== r.formation.ends[1] ? { looseAir: 'separate' as const } : {}),
     },
     cells,
-  };
+  }, buildStamp());
   writeFileSync(r.perSeed, `${JSON.stringify(file)}\n`);
   console.log(`per-seed file: ${r.perSeed} (${cells.length} cell(s), ${cells.reduce((s, c) => s + c.rows.length, 0)} games)`);
 }
