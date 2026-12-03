@@ -86,6 +86,35 @@ export function reliefTintRampOps<T>(o: Ops<T>, levels: T, median: T, amp: T): {
 }
 
 /**
+ * GH-2013 MOCK (throwaway branch `claude/gh2013-mock`, never merged): the low-sun shade on ground TOPS. One multiplier on the albedo,
+ * `m = 1 - K * w(el) * smoothstep(LO, HI, away)`, where `away` is the horizontal part of the EXAGGERATED lighting normal that points
+ * away from the sun (sin of the away tilt; 0 on the lit side and on flat ground) and `w(el) = 1 - smoothstep(25, 50, sunElevationDeg)`.
+ * `K` comes from the sandbox's `&lowsun=<K>`; 0 is today's frame to the bit (`m` is exactly 1.0). By day (`w` 0) it is 1.0 too.
+ * Written once against `Ops<T>`: the legacy GLSL block is generated from the constants, the node twin runs these.
+ */
+export const LOW_SUN_AWAY_LO = 0.05;
+export const LOW_SUN_AWAY_HI = 0.35;
+export const LOW_SUN_EL_LO_DEG = 25;
+export const LOW_SUN_EL_HI_DEG = 50;
+
+/** `w(el)`: 1 below 25 degrees of sun elevation, 0 above 50, smoothstep between; the per-mission scalar. `null` (day's literal) is 0. */
+export function lowSunWeight(elevationDeg: number | null): number {
+  if (elevationDeg === null) return 0;
+  const t = Math.min(1, Math.max(0, (elevationDeg - LOW_SUN_EL_LO_DEG) / (LOW_SUN_EL_HI_DEG - LOW_SUN_EL_LO_DEG)));
+  return 1 - t * t * (3 - 2 * t);
+}
+
+/** `away`: how far the lighting normal `(nx, nz)` leans AWAY from the sun, whose unit horizontal to-sun direction is `(sx, sz)`. */
+export function lowSunAwayOps<T>(o: Ops<T>, nx: T, nz: T, sx: T, sz: T): T {
+  return o.max(o.lit(0), o.sub(o.lit(0), o.add(o.mul(nx, sx), o.mul(nz, sz))));
+}
+
+/** The multiplier: `kw` is `K * w(el)`, so `kw` 0 reads exactly 1. */
+export function lowSunMultiplierOps<T>(o: Ops<T>, away: T, kw: T): T {
+  return o.sub(o.lit(1), o.mul(kw, o.smoothstep(o.lit(LOW_SUN_AWAY_LO), o.lit(LOW_SUN_AWAY_HI), away)));
+}
+
+/**
  * The lighting normal for a ground normal `n` (world space, unit length):
  * tilt -> max(tilt, min(atan(gain * tan(tilt)), maxTilt)), azimuth kept.
  * `n.y <= 0` (a wall, or a back face) and `n` with no horizontal part come
@@ -135,6 +164,8 @@ uniform float uReliefContour;
 uniform float uReliefTint;
 uniform float uReliefMedianY;
 uniform float uReliefLevelY;
+uniform float uLowSunKW;
+uniform vec2 uLowSunDir;
 varying float vRlWorldY;
 varying vec3 vRlWorldN;
 vec3 rlExaggerate(vec3 n, float gain) {
@@ -163,5 +194,12 @@ export const RELIEF_ALBEDO_GLSL = /* glsl */ `
   float rlT = clamp((rlH - rlMed) / ${f(RELIEF_TINT_SPAN_LEVELS)}, -1.0, 1.0);
   vec3 rlEnd = rlT < 0.0 ? ${v3(RELIEF_TINT_LOW)} : ${v3(RELIEF_TINT_HIGH)};
   vec3 rlTint = mix(vec3(1.0), rlEnd, abs(rlT) * uReliefTint);
-  diffuseColor.rgb *= mix(vec3(1.0), rlTint * rlLine, rlTop); }
+  diffuseColor.rgb *= mix(vec3(1.0), rlTint * rlLine, rlTop);
+  // GH-2013 MOCK: the low-sun shade (see \`lowSunMultiplierOps\`). uLowSunKW 0 multiplies by exactly 1.0.
+  vec3 rlLN = normalize(vRlWorldN);
+  if (!gl_FrontFacing) rlLN = -rlLN;
+  rlLN = rlExaggerate(rlLN, uReliefSlopeGain);
+  float rlAway = max(0.0, -dot(rlLN.xz, uLowSunDir));
+  float rlLowSun = 1.0 - uLowSunKW * smoothstep(${f(LOW_SUN_AWAY_LO)}, ${f(LOW_SUN_AWAY_HI)}, rlAway);
+  diffuseColor.rgb *= mix(1.0, rlLowSun, rlTop); }
 `;

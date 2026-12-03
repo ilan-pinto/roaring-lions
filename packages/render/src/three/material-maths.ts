@@ -19,6 +19,8 @@ import {
   RELIEF_TINT_HIGH,
   RELIEF_TINT_LOW,
   contourFactorOps,
+  lowSunAwayOps,
+  lowSunMultiplierOps,
   reliefTiltOps,
   reliefTintRampOps,
 } from './terrain/relief-read';
@@ -88,6 +90,8 @@ export const MATERIAL_MATHS: MaterialMaths = {
       tilt: reliefTiltOps,
       contour: contourFactorOps,
       tintRamp: reliefTintRampOps,
+      lowSunAway: lowSunAwayOps,
+      lowSunMultiplier: lowSunMultiplierOps,
       maxTiltRad: RELIEF_SLOPE_MAX_TILT_RAD,
       contourStrength: RELIEF_CONTOUR_STRENGTH,
       contourWidthPx: RELIEF_CONTOUR_WIDTH_PX,

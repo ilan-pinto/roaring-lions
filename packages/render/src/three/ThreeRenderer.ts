@@ -176,6 +176,7 @@ import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
 import { fitShadowBox, type ShadowFitMode, type ShadowFitResult } from './shadow-fit';
 import { WORLD_PER_LEVEL as SHADOW_WORLD_PER_LEVEL } from './terrain/shared';
+import { lowSunWeight } from './terrain/relief-read';
 import {
   BOUNCE_KEY,
   resolveTimeOfDay,
@@ -3843,6 +3844,12 @@ export class ThreeRenderer implements Renderer {
       ? new EnvironmentRegistry(this.timeOfDay, (key) => this.overlayColor(key))
       : null;
     this.resolvedLights = this.environment === null ? overridden : withEnvironmentFill(overridden, this.timeOfDay);
+    // GH-2013 MOCK: the low-sun shade's K * w(el) and the sun's horizontal to-sun direction (K 0 is today's frame to the bit).
+    this.groundMat.setLowSun(
+      (opts.lowSun ?? 0) * lowSunWeight(this.lightPreset.elevationDeg),
+      this.resolvedLights.direction.x,
+      this.resolvedLights.direction.z
+    );
     const baseShadowMap = (opts.quality ?? QUALITY_PRESETS.high).shadowMapSize;
     this.sceneLights = createSceneLights(
       sim.width,

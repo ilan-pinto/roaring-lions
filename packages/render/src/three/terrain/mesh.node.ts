@@ -48,6 +48,8 @@ import type {
   RELIEF_TINT_HIGH,
   RELIEF_TINT_LOW,
   contourFactorOps,
+  lowSunAwayOps,
+  lowSunMultiplierOps,
   reliefTiltOps,
   reliefTintRampOps,
 } from './relief-read';
@@ -79,6 +81,8 @@ export interface GroundMaths {
     readonly tilt: typeof reliefTiltOps;
     readonly contour: typeof contourFactorOps;
     readonly tintRamp: typeof reliefTintRampOps;
+    readonly lowSunAway: typeof lowSunAwayOps;
+    readonly lowSunMultiplier: typeof lowSunMultiplierOps;
     readonly maxTiltRad: typeof RELIEF_SLOPE_MAX_TILT_RAD;
     readonly contourStrength: typeof RELIEF_CONTOUR_STRENGTH;
     readonly contourWidthPx: typeof RELIEF_CONTOUR_WIDTH_PX;
@@ -216,6 +220,9 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
   const tintAmp = uni('uReliefTint');
   const medianY = uni('uReliefMedianY');
   const levelY = uni('uReliefLevelY');
+  // GH-2013 MOCK: K * w(el) and the unit horizontal to-sun direction (`setLowSun`); 0 is today's graph value, exactly 1.
+  const lowSunKW = uni('uLowSunKW');
+  const lowSunDir = uni('uLowSunDir');
   const relief = maths.relief;
 
   // GH-1226 S4: the height blend. With NO record on the owner nothing below is created, and the graph is today's, node for node (pin N1).
@@ -357,7 +364,15 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
     const high = TSL.vec3(...relief.tintHigh);
     const end = TSL.select(ramp.t.lessThan(0), low, high);
     const tint = TSL.mix(ones, end, ramp.k);
-    const reliefTerm = TSL.mix(ones, tint.mul(line), blend.top);
+    // GH-2013 MOCK: the low-sun shade, from the EXAGGERATED lighting normal (the same tilt `lightNormal` below applies), tops only.
+    const ln = TSL.normalWorldGeometry.mul(TSL.faceDirection);
+    const lh = TSL.length(TSL.vec2(ln.x, ln.z));
+    const ltilt = relief.tilt(o, lh, ln.y, slopeGain, o.lit(relief.maxTiltRad));
+    const lnx = TSL.select(ln.y.greaterThan(0), TSL.select(lh.lessThan(1e-6), ln.x, ln.x.mul(ltilt.s)), ln.x);
+    const lnz = TSL.select(ln.y.greaterThan(0), TSL.select(lh.lessThan(1e-6), ln.z, ln.z.mul(ltilt.s)), ln.z);
+    const lowAway = relief.lowSunAway(o, lnx, lnz, lowSunDir.x, lowSunDir.y);
+    const lowSun = relief.lowSunMultiplier(o, lowAway, lowSunKW);
+    const reliefTerm = TSL.mix(ones, tint.mul(line), blend.top).mul(TSL.mix(TSL.float(1), lowSun, blend.top));
     return TSL.vec4(blend.colour.mul(reliefTerm), 1);
   })();
 

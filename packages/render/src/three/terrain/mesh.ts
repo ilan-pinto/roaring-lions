@@ -1419,6 +1419,9 @@ function groundUniforms(): Record<string, THREE.IUniform> {
   u.uReliefTint = { value: 1 };
   u.uReliefMedianY = { value: 0 };
   u.uReliefLevelY = { value: WORLD_PER_LEVEL };
+  // GH-2013 MOCK: K * w(el) (0 is today's frame to the bit) and the unit horizontal to-sun direction.
+  u.uLowSunKW = { value: 0 };
+  u.uLowSunDir = { value: new THREE.Vector2(0, 0) };
   return u;
 }
 
@@ -1697,6 +1700,13 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
     this.uniforms.uReliefTint.value = stash[1];
     this.contourStash = null;
     return 1;
+  }
+
+  /** GH-2013 MOCK: the low-sun shade's `K * w(el)` and the sun's unit horizontal direction (`relief-read.ts`). `k` 0 is today's frame. */
+  setLowSun(kw: number, dirX: number, dirZ: number): void {
+    this.uniforms.uLowSunKW.value = kw;
+    const len = Math.hypot(dirX, dirZ) || 1;
+    (this.uniforms.uLowSunDir.value as THREE.Vector2).set(dirX / len, dirZ / len);
   }
 
   /** The tint's reference: the map's median open-ground level, in levels. */

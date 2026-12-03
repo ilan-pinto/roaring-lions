@@ -315,6 +315,7 @@ import { sandboxHelp, unknownParams } from './sandbox-help';
 import { bootFlags } from './boot-flags';
 import { withSoftParticles } from './soft-flag';
 import { withAntiTile } from './antitile-flag';
+import { withLowSun } from './lowsun-flag';
 import { withTerrain2 } from './terrain2-flag';
 // GH-1500 follow-up (lead ruling 16 Nov 2026): the versus and chat code loads on demand. `./versus-kit` (a dynamic import, below) holds the
 // room's transport, lobby wiring, snapshot, chat, advisor, scoreboard and end screen; this file takes ONLY its types. What stays static is
@@ -2830,7 +2831,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   );
   if (softChoice.warning) console.warn(`[lions] ${softChoice.warning}`);
   // SPIKE (22 Nov 2026): `&antitile`, sandbox only, the hex-tiled ground for this boot. Absent hands back the same object.
-  const antiTileChoice = withAntiTile(softChoice.options, params, mission === undefined);
+  // GH-2013 MOCK: `&lowsun=<K>`, sandbox only, the low-sun shade on ground tops. Absent hands back the same object.
+  const lowSunChoice = withLowSun(softChoice.options, params, mission === undefined);
+  if (lowSunChoice.warning) console.warn(`[lions] ${lowSunChoice.warning}`);
+  const antiTileChoice = withAntiTile(lowSunChoice.options, params, mission === undefined);
   if (antiTileChoice.warning) console.warn(`[lions] ${antiTileChoice.warning}`);
   // terrain2, the CC0 ground with height: ON by default on arid and green maps at high and medium (lead ruling 22 Nov 2026,
   // `TERRAIN2_DEFAULT_ON`); `&terrain2=0` is the A/B switch on any boot, a bare `&terrain2` forces it on in a sandbox.

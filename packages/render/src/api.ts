@@ -457,6 +457,12 @@ export interface RendererOptions {
    */
   antiTile?: boolean;
   /**
+   * GH-2013 MOCK (throwaway branch `claude/gh2013-mock`, never merged): the low-sun shade on the ground's tops, `K` of
+   * `m = 1 - K * w(el) * smoothstep(0.05, 0.35, away)` (`three/terrain/relief-read.ts`). Set ONLY by the sandbox flag `&lowsun=<K>`.
+   * Absent or 0 is today's frame, to the bit. Presentation only. Three-only, both backends.
+   */
+  lowSun?: number;
+  /**
    * SPIKE (`&terrain2`, 22 Nov 2026): the CC0 ground with real height, the height-aware blend and the dry-soil open material
    * (`three/terrain/terrain2.ts`), plus the hex tiling. Set ONLY by the app's sandbox flag; absent is today's ground program,
    * byte for byte. Presentation only. Three-only.

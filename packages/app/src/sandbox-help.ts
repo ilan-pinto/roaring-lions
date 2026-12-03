@@ -221,6 +221,11 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: 'dawn | day | dusk | night — the sandbox’s light; a mission uses its own',
   },
   {
+    name: 'lowsun',
+    // GH-2013 MOCK (throwaway branch): a value flag like `tod`, sandbox only (`lowsun-flag.ts`); a mission never reads it.
+    blurb: '<K 0..1> — the low-sun shade on ground tops at dawn and dusk (GH-2013 mock; 0 is today’s look, bit for bit)',
+  },
+  {
     name: 'engines',
     // GH-35. A value flag like `tod`, not a SANDBOX_FLAGS boolean: `a | b`
     // picks which engine-loop candidate EVERY vehicle plays, so the lead can
