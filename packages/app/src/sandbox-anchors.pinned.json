@@ -389,6 +389,16 @@
       20
     ]
   },
+  "long_crest": {
+    "friendly": [
+      20,
+      20
+    ],
+    "hostile": [
+      75,
+      75
+    ]
+  },
   "wadi_tarfan": {
     "friendly": [
       10,

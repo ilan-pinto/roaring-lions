@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "9b327f9f2bd7c5ddd49d711bacaa9c6fe83956e7",
-  "blessedAt": "2026-12-02T23:03:37.074Z",
-  "reason": "GH-1907 merged with GH-1963 on dev: in qarn_hadid's KDF sandbox the idle atgm_cell no longer fires at wall (32,10) (its impact flash no longer evicts an on-screen muzzle light), and hulls stand at the slower pivot's headings. CI run 46981276881 at 9b327f9f2.",
+  "commit": "819bf5560702b835ddc1c87073a39350cf594759",
+  "blessedAt": "2026-12-02T23:35:29.942Z",
+  "reason": "GH-2007: the ground's lighting normals come from a 5x5 pre-smoothed level field (PR 2012), so diagonal staircases no longer light as dimples; shade only, no height or geometry change. RL Old Mac's Metal A/B; tech-artist MERGE. CI run 46987279503 at 819bf5560.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7cca49465d0d5d70420604d6caec70867eb4427522af0fe220502a1ceeaccbae"
+      "sha256": "5e79879c9c30831051437578450aaeee7fcc86fa4975fbf1da537683335d8226"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "ecffc5021063e2440c7df817c9d33301b0e01f66a4fb566ba26b8bb04c9df264"
+      "sha256": "9956bb8bfcbb9d19b1970d4a1954da6946d429810a2b7e5f7f5be67409f22432"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "290e2141793cc96fe79901c04c92a2f2f2068e72692688824e2e8463f58f7a23"
+      "sha256": "5461bd695f223197ba7e35795c4ae595b45065dc911e553478ba9c0c13b08c0e"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "22c6bc043574186fa8ff6c50de5a83c76c7db3c478877fc850e8fa724aff176f"
+      "sha256": "85ee031582c85344e5f039177e7a918011daeef6dc081b300ffcc4be1e40a7c6"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d2d37fbb2323bb01490cca5fa9bd68dbd70daa4cdd681c1a3769999aa5cb4ec7"
+      "sha256": "fe7052f28deac2ebd8464e1f3c957cda7902aca8df325acf3dab5eff64e164da"
     }
   }
 }

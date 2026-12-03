@@ -71,9 +71,11 @@ const MAY_NAME_THE_SWITCH = new Set([
   'packages/worker/src/account/routes.ts',
   // GH-1680 C9, the branch-open settle: `settleRow` defaults its `open` to the switch, so a row is settled only once it opens.
   'packages/worker/src/account/credit.ts',
+  // GH-1994, the icon's split corner star: `kitSummary` defaults its `open` to the switch, so no account has a branch to show until it opens.
+  'packages/app/src/ui/kit-sign.ts',
 ]);
 /** The most arguments a production call may pass: one fewer than the signature, so `open` is always the default. */
-const MAX_ARGS: Record<string, number> = { applyUpgrades: 3, tierPatch: 2, parseStartInputs: 1, replayStartPicks: 1, roomClaim: 2, seatKitPicksOf: 3, parseCreditAsk: 1, settleRow: 1, branchesOneWay: 1 };
+const MAX_ARGS: Record<string, number> = { applyUpgrades: 3, tierPatch: 2, kitSummary: 4, parseStartInputs: 1, replayStartPicks: 1, roomClaim: 2, seatKitPicksOf: 3, parseCreditAsk: 1, settleRow: 1, branchesOneWay: 1 };
 
 describe('the branch switch reaches production through its default (GH-1384)', () => {
   it('no production call passes `open`', () => {

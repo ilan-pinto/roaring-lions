@@ -64,6 +64,7 @@ import milhFlats from '../../../data/maps/milh_flats.json';
 import wadiTarfan from '../../../data/maps/wadi_tarfan.json';
 import wadiTarfanL from '../../../data/maps/wadi_tarfan_l.json';
 import milhFlatsL from '../../../data/maps/milh_flats_l.json';
+import longCrest from '../../../data/maps/long_crest.json';
 // The large 80x80 network map (GH-913 L4, 2026-11-01): point-symmetric, seats named as above.
 // Registered so free play can walk it; no room offers it until L5's fairness runs and the lead.
 import rujmSawda from '../../../data/maps/rujm_sawda.json';
@@ -168,6 +169,7 @@ export const maps = {
   marj_perimeter: marjPerimeter,
   milh_flats: milhFlats,
   milh_flats_l: milhFlatsL,
+  long_crest: longCrest,
   qarn_hadid: qarnHadid,
   qarn_hadid_2: qarnHadid2Map,
   qarn_hadid_3: qarnHadid3Map,

@@ -7,17 +7,17 @@ import { BASELINES, STALL_TICKS, cellsOf, commanderFaction, configOf, playGame, 
 const cell = (o: Partial<Cell> = {}): Cell => ({ map: 'tel_marum', matchup: 'mirror', winMode: null, commanderSeat: 0, baseline: 'passive', ...o });
 
 describe('the open cells', () => {
-  it('are 124 (map x matchup x win mode x commander seat x baseline), by pairing and mode as the lobby tables list them today', () => {
+  it('are 128 (map x matchup x win mode x commander seat x baseline), by pairing and mode as the lobby tables list them today', () => {
     const cells = cellsOf();
-    expect(cells.length).toBe(124);
+    expect(cells.length).toBe(128); // 124 before GH-2003: The Long Crest's mirror annihilation (x 2 commander seats x 2 baselines) is four more
     const by: Record<string, number> = {};
     for (const c of cells) by[`${c.matchup}/${c.winMode ?? 'annihilation'}`] = (by[`${c.matchup}/${c.winMode ?? 'annihilation'}`] ?? 0) + 1;
     // Each is 2 seats x 2 baselines per (map, matchup, mode). Re-pin on purpose when VERSUS_FAIR_MAPS, FACTION_MATCHUP_MAPS or the win-mode tables change.
     expect(by).toEqual({
-      'mirror/annihilation': 28, 'mirror/points': 28, 'mirror/camp': 12, 'mirror/flag': 16,
+      'mirror/annihilation': 32, 'mirror/points': 28, 'mirror/camp': 12, 'mirror/flag': 16,
       'kdf/annihilation': 12, 'sarim/annihilation': 12, 'kdf/camp': 8, 'sarim/camp': 8,
     });
-    expect(new Set(cells.map((c) => c.map)).size).toBe(7);
+    expect(new Set(cells.map((c) => c.map)).size).toBe(8); // GH-2003: The Long Crest (was 7)
     expect(new Set(cells.map((c) => c.baseline))).toEqual(new Set(BASELINES));
   });
 
