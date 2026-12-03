@@ -110,6 +110,74 @@ function spread(c: DrawCensus): number {
  * a presentation that depends on wall time, load or anything outside the sim clock and the frame dt shows here, and a
  * gate on a count that is not reproducible is a gate on noise. Null when they agree; otherwise the lines to print.
  */
+/** GH-2004: the per-object difference between two draw lists, `+n key` / `-n key` (b against a), sorted by key; empty when
+ *  they agree. */
+export function drawListDiff(a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): string[] {
+  const out: string[] = [];
+  for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    const d = (b[key] ?? 0) - (a[key] ?? 0);
+    if (d !== 0) out.push(`${d > 0 ? '+' : '-'}${Math.abs(d)} ${key}`);
+  }
+  return out;
+}
+
+/** GH-2004: when the count moves between the census frames of ONE page (PR 1992 read 3391, 3391, 3393), the objects that
+ *  moved it: each frame whose count differs from frame 1's, diffed against frame 1, for the empty scene and the target.
+ *  A report, never a verdict (`MAX_FRAME_SPREAD` is the gate on the movement); empty when no frame moved. */
+export function censusFrameDiffs(report: BackendReport, target: number): string[] {
+  const lines: string[] = [];
+  const cp = report.checkpoints.find((c) => c.target === target);
+  for (const [what, census] of [
+    ['empty scene', report.emptyCensus],
+    [`target ${target}`, cp?.census],
+  ] as const) {
+    if (census === undefined) continue;
+    for (let k = 1; k < census.calls.length; k++) {
+      if (census.calls[k] === census.calls[0]) continue;
+      const a = census.drawLists?.[0];
+      const b = census.drawLists?.[k];
+      if (a === undefined || b === undefined) {
+        lines.push(`${what}: frame ${k + 1} read ${census.calls[k]} against frame 1's ${census.calls[0]}, with no draw list to compare`);
+        continue;
+      }
+      const diff = drawListDiff(a, b);
+      lines.push(`${what}: frame ${k + 1} read ${census.calls[k]} against frame 1's ${census.calls[0]} (by object):`);
+      for (const d of diff.slice(0, 40)) lines.push(`  ${d}`);
+      if (diff.length > 40) lines.push(`  ... and ${diff.length - 40} more`);
+    }
+  }
+  return lines;
+}
+
+/** GH-2004: the stricter reading of reproducibility. Every page's frame-0 draw list (instance counts included, so a pool that
+ *  holds 1298 particles on one page and 1311 on another differs) against page 1's, for the empty scene and the target. The
+ *  call count can agree while these differ: that is FX state that varies by page and has not yet crossed a draw. A report,
+ *  never a verdict. One line when they all agree; otherwise the first disagreeing page's diff. */
+export function censusDrawListsAgree(reports: readonly BackendReport[], target: number): string[] {
+  if (reports.length < 2) return [];
+  const lists = (r: BackendReport): readonly [string, Record<string, number> | undefined][] => [
+    ['empty scene', r.emptyCensus.drawList],
+    [`target ${target}`, r.checkpoints.find((c) => c.target === target)?.census.drawList],
+  ];
+  for (let i = 1; i < reports.length; i++) {
+    const base = lists(reports[0]);
+    const page = lists(reports[i]);
+    for (let k = 0; k < base.length; k++) {
+      const [what, a] = base[k];
+      const b = page[k][1];
+      if (a === undefined || b === undefined) return [`frame-0 draw lists: page ${i + 1} or page 1 has no list for the ${what}`];
+      const diff = drawListDiff(a, b);
+      if (diff.length === 0) continue;
+      return [
+        `frame-0 draw lists differ: page ${i + 1} against page 1, ${what} (${diff.length} line(s)):`,
+        ...diff.slice(0, 12).map((d) => `  ${d}`),
+        ...(diff.length > 12 ? [`  ... and ${diff.length - 12} more`] : []),
+      ];
+    }
+  }
+  return [`frame-0 draw lists identical across ${reports.length} pages (empty scene and target ${target}, instance counts included)`];
+}
+
 export function censusRepeatsAgree(reports: readonly BackendReport[], target: number): string[] | null {
   if (reports.length < 2) return null;
   const key = (r: BackendReport): string => {
@@ -121,7 +189,27 @@ export function censusRepeatsAgree(reports: readonly BackendReport[], target: nu
   };
   const keys = reports.map(key);
   if (keys.every((k) => k === keys[0])) return null;
-  return ['the census did not reproduce across pages of the same run (a defect to find, not a band to widen):', ...keys.map((k, i) => `  page ${i + 1}: ${k}`)];
+  const lines = ['the census did not reproduce across pages of the same run (a defect to find, not a band to widen):', ...keys.map((k, i) => `  page ${i + 1}: ${k}`)];
+  // GH-2004: name the objects. Frame 0's draw list of each disagreeing page against page 1's, empty scene and target.
+  const listAt = (r: BackendReport): Record<string, number> | undefined => r.checkpoints.find((c) => c.target === target)?.census.drawList;
+  for (let i = 1; i < reports.length; i++) {
+    if (keys[i] === keys[0]) continue;
+    for (const [what, a, b] of [
+      ['empty scene', reports[0].emptyCensus.drawList, reports[i].emptyCensus.drawList],
+      [`target ${target}`, listAt(reports[0]), listAt(reports[i])],
+    ] as const) {
+      if (a === undefined || b === undefined) {
+        lines.push(`  page ${i + 1} against page 1, ${what}: no draw list to compare`);
+        continue;
+      }
+      const diff = drawListDiff(a, b);
+      if (diff.length === 0) continue;
+      lines.push(`  page ${i + 1} against page 1, ${what} (frame 0, by object):`);
+      for (const d of diff.slice(0, 40)) lines.push(`    ${d}`);
+      if (diff.length > 40) lines.push(`    ... and ${diff.length - 40} more`);
+    }
+  }
+  return lines;
 }
 
 /** Pure: the verdict on one census-mode report. `pageErrors` are the page's `pageerror` and `console.error` lines. */

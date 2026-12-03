@@ -8560,10 +8560,18 @@ export class Sim {
    * garrison nor walk around, cuts through it. Four conditions, and each one is
    * carrying weight:
    *
-   * - it is going somewhere (`moving` with a live field). A defender holding
-   *   his own compound has no goal and so never fires on his own fence — there
-   *   is no notion of who owns a structure for him to appeal to, and this is
-   *   what stands in for it.
+   * - it is going somewhere (`moving` with a live field), or it is an attack-mover
+   *   that has arrived where it was sent (see "standing still" below). A defender
+   *   holding his own compound has no goal and so never fires on his own fence —
+   *   there is no notion of who owns a structure for him to appeal to, and this is
+   *   what stands in for it. GH-1907: until 30 Nov 2026 the code did not do this.
+   *   `moving` and the detour test spared only a unit that HAD a flow field, and
+   *   every other unit fell through to the scan, so a unit nobody ever ordered
+   *   (Free play's opposition, any placement with no stance) cut the neutral wall
+   *   within 2.5 tiles of it at tick 1. It now returns at once for a unit that is
+   *   neither moving nor holding an attack-move.
+   * - it is not an aircraft. A helicopter or a drone does not walk, so no wall is
+   *   in its way; it hovering a tile from a fence cut that fence with its chain gun.
    * - going through would actually help. The flow field already knows the true
    *   cost of walking to the goal around every wall on the map; compare it to
    *   the straight line and the surplus is the detour the terrain imposes.
@@ -8588,6 +8596,12 @@ export class Sim {
     // to appeal to. Breaching on our side is a decision, and there is a
     // `demolish` order to make it with.
     if (this.humanHeldBySide[this.side[i]] === 1) return -1;
+    // GH-1907: an aircraft never breaches (it flies over what a walker must cut through), and a unit that is neither on the move nor
+    // holding an attack-move has no goal and cuts nothing. `attackMove` stays set after an attack-move arrives (stepSweep reads it
+    // for exactly that), which is how an attacker "sent to a blind face" is told from a unit nobody ever ordered; a plain `move`
+    // that has arrived has done what it was sent to do and is idle.
+    if (this.unitTypes[this.typeIdx[i]].isAir) return -1;
+    if (this.moving[i] === 0 && this.attackMove[i] === 0) return -1;
     const w = this.width;
     const ux = this.posX[i] >> 16;
     const uy = this.posY[i] >> 16;
@@ -8608,12 +8622,20 @@ export class Sim {
         const hi = dx < dy ? dy : dx;
         const straight = COST_DIAG * lo + COST_ORTH * (hi - lo);
         if (field.costAt(myTile) <= straight + BREACH_DETOUR_SLACK) return -1;
+      } else if (this.attackMove[i] === 0 && ux === gx && uy === gy) {
+        // GH-1907: no direction out of the tile because it IS the goal tile. A plain move standing on its goal has arrived (its
+        // `moving` flag can outlive the arrival by a tick or more, and a unit halted here to fire keeps it): it is idle, and cuts
+        // nothing. An attack-move on its goal tile is the attacker "sent to a blind face" below. A tile with no direction out that
+        // is NOT the goal is a goal the field cannot reach, which is the case the breach exists for.
+        return -1;
       }
     }
-    // Standing still is not a reason to stop. A unit that has arrived where it
-    // was sent has no field left to consult, and an attacker sent to a blind
-    // face is standing in front of it precisely because somebody wants it
-    // opened. This is the half that makes the wall a battle rather than a
+    // Standing still is not a reason to stop, for a unit that HAS a goal. An
+    // attack-mover that has arrived where it was sent has no field left to
+    // consult, and an attacker sent to a blind face is standing in front of it
+    // precisely because somebody wants it opened. (GH-1907: this half is for an
+    // attack-move only; a unit that was never ordered, or whose plain move is
+    // done, returned above.) This is the half that makes the wall a battle rather than a
     // boundary: routed to a goal, the field always finds the long way round, so
     // an assault that only ever reacts to being stuck never cuts anything.
 
