@@ -256,20 +256,22 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
 // band (60/40) in both spawn orders: 52.1% / 54.2% KDF at seeds 0-47 and 58.3% / 43.7% at 48-95 (both ends laid out in the assembly, the real room's world).
 // The pins below hold that: the table is the generic one's membership and order, only the positions move, and the cell stays inside the band.
 //
-// GH-1963 (tracked pivot 38-40 deg/s, the lead's ruling of 2 Dec: "ship it"): the slower hulls moved this cell KDF-friendly. About 100 tables of positions (no
-// unit tuned) could not put both orders inside 60/40 with margin; the best valid one (rocket batteries 3 tiles forward) pools to KDF 60.7% (kdf/sarim) / 53.9%
-// (sarim/kdf) over 384 games per order (seeds 0-191: 57.3% / 50.5%; seeds 192-383: 64.1% / 57.3%). THE BOUND IS WIDENED for this cell on purpose, to
-// (BAND_LOW, BAND_HIGH) = (0.40, 0.62), and it is read over 192 seeds per order (seedOf(0..191)), not 24: a 24-seed block of the same table reads 75% / 62.5%
-// (a block's noise is about +-10 points), so a band that small cannot hold a table that sits at 60. WHAT IT MEASURES: one fixed 192-seed block per order, not the
-// 384-game pool; the dev table (rockets at dx -10) reads above 0.62 on it (see the commit's falsification). It is a regression bound, not a fairness proof.
+// GH-1963 (tracked pivot 38-40 deg/s, the lead's ruling of 2 Dec: "ship it"): the slower hulls moved this cell KDF-friendly. About 100 tables of positions could not put both
+// orders inside 60/40 with margin; the best valid one (rocket batteries 3 tiles forward) pooled to KDF 60.7% (kdf/sarim) / 53.9% (sarim/kdf) over 384 games per order, and
+// THE BOUND WAS WIDENED for this cell, to (0.40, 0.62), read over 192 seeds per order (seedOf(0..191)).
+//
+// GH-2023 (the lead's ruling of 3 Dec: "ship, re-tune later") re-authored the table: the fourteen Kornet teams stand in two lines of seven (dx 3, dy -10..-4 and 4..10)
+// in place of three clusters of 5, 4 and 5 at dx 1. THE BOUND IS BACK TO (0.40, 0.60) for this block: the new table reads KDF 54.2% (kdf/sarim) / 53.1% (sarim/kdf) on
+// seedOf(0..191). This block was NOT held out (the previous table was tuned on it): the held-out reads, with their own falsification, are in `tel_marum_heldout.test.ts`
+// (seeds 73000 and up, placed and economy cells, 288 a cell). This one is a regression bound over a fixed block, not a fairness proof.
 // ---------------------------------------------------------------------------------------------------------------------
 describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
   const SEEDS = 24;
   /** The D12 fairness band (60/40): used by the generic-table check below, which reads far outside it. */
   const BAND = 0.6;
-  /** GH-1963: the band for the re-authored table's own cell, widened by the lead's ruling of 2 Dec (see the header), and the block it is read over. */
+  /** GH-2023: the band for the re-authored table's own cell is the D12 band again (the 2 Dec widening to 0.62 is retired; see the header), read over a fixed block. */
   const BAND_LOW = 0.4;
-  const BAND_HIGH = 0.62;
+  const BAND_HIGH = 0.6;
   const TABLE_SEEDS = 192;
   function kdfShare(map: MapId, arrangement: readonly [Faction, Faction], seeds: number = SEEDS): number {
     let kdf = 0;
@@ -302,7 +304,7 @@ describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
     expect(versusForceOf('sarim', { atgm_cell: 14 }, tel).filter(([id]) => id === 'atgm_cell')).toHaveLength(0);
     expect(versusForceOf('kdf', undefined, tel)).toBe(versusForceOf('kdf'));
   });
-  it(`the cell reads inside ${BAND_LOW * 100}-${BAND_HIGH * 100}% KDF in BOTH spawn orders at ${TABLE_SEEDS} seeds (GH-1963's widened bound, the lead's ruling of 2 Dec): when it does not, the table needs re-reading`, () => {
+  it(`the cell reads inside ${BAND_LOW * 100}-${BAND_HIGH * 100}% KDF in BOTH spawn orders at ${TABLE_SEEDS} seeds (the D12 band again, GH-2023): when it does not, the table needs re-reading`, () => {
     for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
       const share = kdfShare('tel_marum', arrangement, TABLE_SEEDS);
       expect(share, `tel_marum ${arrangement.join('/')}`).toBeLessThan(BAND_HIGH);

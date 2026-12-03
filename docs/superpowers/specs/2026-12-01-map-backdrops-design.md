@@ -173,3 +173,11 @@ As built (GH-1402 S1):
 
 Readings: the 96 maps are 16% over the 250k placed cap, as section 5 predicted, and need the D5 thinning (S7). Rujm Sawda sits 0.5% under the cap, and its near slopes cross the lozenge by up to a quarter tile where its rim stands high (the east and south edges run at levels 1 to 4, mean 2.5, against a map mean of 1.9). Nothing here is blessed or written: all three maps are K3 escarpment maps in the region table (S7, then S8), and their blocks come from K3's own grammar.
 
+## 11. S2, the gate half: per-kit `validate:meshes` from the registry (2 Dec 2026)
+
+As built (GH-1402 S2, the registry side; the runtime's generic `rl_props` reader is RL Mac's, branch `claude/gh1402-rl-props`):
+
+- `check_backdrop_meshes` (`tools/validate_mesh_assets.py`) reads every **built** row of `tools/backdrop/kits.json`: the kit's own closed piece list and caps, its `no_lod1` pieces and its `atlas_px`. `TEXTURED_BACKDROP_EXEMPT` is now the built textured kits, so the literal tables `BACKDROP_PIECES`, `BACKDROP_NO_LOD1` and `BACKDROP_ATLAS_PX` are gone. A piece is checked against **its** kit's list, never the union. An unbuilt row is not read, so a GLB arriving before its row says `built: true` fails as unlisted.
+- **Adding K2 is a registry edit:** set `built: true`, the GLB and shipped paths, `atlas_px` 1024, the 19 `bp_*` pieces with caps and `no_lod1`, then add the id to the runtime's `TEXTURED_BACKDROP_KITS` and `KIT_PIECES` and to the app's `BACKDROP_MESHES`. `backdrop_kits.test.ts` names any copy that is missed.
+- K2's id is `coastal_plain_kit`, the name of RL Old Mac's GLB (renamed from `plain_kit` in the registry, the region table and the census on the S1 branch, 2 Dec 2026).
+

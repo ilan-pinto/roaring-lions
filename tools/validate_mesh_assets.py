@@ -1209,56 +1209,43 @@ def check_campaign_meshes(campaign_root, world_path):
 
 # The backdrop kits allowed to ship their own baked atlas -- the backdrop
 # counterpart of TEXTURED_MESH_EXEMPT, TEXTURED_DECOR_EXEMPT and
-# TEXTURED_CAMPAIGN_EXEMPT above, kept in step with TEXTURED_BACKDROP_KITS in
-# packages/render/src/three/terrain/textured-backdrop.ts (pinned by
-# textured-backdrop.test.ts, which parses this set).
+# TEXTURED_CAMPAIGN_EXEMPT above. Since GH-1402 S2 every per-kit fact comes from
+# ONE table, the kit registry `tools/backdrop/kits.json`: a kit's closed piece
+# list with each piece's triangle cap, the pieces that ship no LOD1 twin, and its
+# atlas edge (K1 2048, kit-spec section 1b; K2 1024, D2). Only a row with
+# `built: true` is read: a ruled kit with no GLB yet is not checked, and its file
+# arriving under an unbuilt row fails as unlisted. The registry is pinned against
+# the runtime's TEXTURED_BACKDROP_KITS and KIT_PIECES
+# (packages/render/src/three/terrain/textured-backdrop.ts) by
+# tools/src/backdrop_kits.test.ts, and against PIECE_CAPS (tools/backdrop/
+# export_kit.py, from pieces.py) by textured-backdrop.test.ts.
 #
-# ONE kit, for the reason the ditch and the Sahar Basin have: the palette path
-# indexes one flat albedo by ROLE and SLOPE, and a valley wall's subject is
-# colour that varies at a constant normal -- pale scree streaks down one
-# scrub-green face, strata banding a cliff, olive rows on a flat tread. The
+# Why a kit ships an atlas at all, the reason the ditch and the Sahar Basin have:
+# the palette path indexes one flat albedo by ROLE and SLOPE, and a valley wall's
+# subject is colour that varies at a constant normal -- pale scree streaks down
+# one scrub-green face, strata banding a cliff, olive rows on a flat tread. The
 # atlas is baked from `data/palette.json` keys only (base colour and ambient
 # occlusion, no directional light), so the palette stays the source of every
-# authored colour; what this gate cannot do is check the rendered texels
-# against it, and it says so on the passing path.
+# authored colour; what this gate cannot do is check the rendered texels against
+# it, and it says so on the passing path.
 #
 # Everything else that lands in art/meshes/backdrop/ still fails on a material,
 # image or texture it is not listed for.
-TEXTURED_BACKDROP_EXEMPT = {"wadi_halam_kit"}
+BACKDROP_REGISTRY = os.path.join(REPO, "tools", "backdrop", "kits.json")
 
-# The closed piece list a backdrop kit's mesh nodes may name in
-# `extras.rl_piece`, with each piece's triangle cap: `PIECE_CAPS` in
-# tools/backdrop/export_kit.py (from pieces.py) and `KIT_PIECES` in
-# packages/render/src/three/terrain/textured-backdrop.ts, pinned against both
-# by textured-backdrop.test.ts, which parses this dict.
-BACKDROP_PIECES = {
-    "bd_wall_far_a": 8000,
-    "bd_wall_far_b": 8000,
-    "bd_wall_far_c": 8000,
-    "bd_wall_corner": 10000,
-    "bd_head_wall": 12000,
-    "bd_taper": 6000,
-    "bd_outer_corner": 6000,
-    "bd_crest_a": 2500,
-    "bd_crest_b": 2500,
-    "bd_slope_near_a": 5000,
-    "bd_slope_near_b": 5000,
-    "bd_slope_corner": 6000,
-    "bd_terrace_a": 2500,
-    "bd_terrace_b": 2500,
-    "bd_terrace_end": 1500,
-    "bd_scree_a": 1000,
-    "bd_scree_b": 1000,
-    "bd_scree_c": 1000,
-    "bd_olive": 64,
-    "bd_house": 16,
-}
 
-# Pieces with no LOD1 twin: the instanced olive and the placeholder hamlet house (baked into the kit mesh at runtime).
-BACKDROP_NO_LOD1 = ("bd_olive", "bd_house")
+def load_backdrop_kits(path=BACKDROP_REGISTRY):
+    """The built kits of the registry: {kit: {"pieces": {name: cap}, "no_lod1": set, "atlas_px": int, "textured": bool}}."""
+    with open(path) as fh:
+        rows = json.load(fh)["kits"]
+    return {
+        kit: {"pieces": dict(row["pieces"]), "no_lod1": set(row["no_lod1"]), "atlas_px": int(row["atlas_px"]), "textured": bool(row["textured"])}
+        for kit, row in rows.items() if row.get("built") is True
+    }
 
-# The atlas edge, in pixels: 2048 (kit-spec section 1b, the lead's ruling of 26 Oct 2026).
-BACKDROP_ATLAS_PX = 2048
+
+BACKDROP_KITS = load_backdrop_kits()
+TEXTURED_BACKDROP_EXEMPT = {kit for kit, row in BACKDROP_KITS.items() if row["textured"]}
 
 # An LOD1 twin may carry at most this share of its LOD0's triangles (kit-spec section 3).
 BACKDROP_LOD1_MAX = 0.40
@@ -1623,7 +1610,7 @@ def _kit_uvs(js, bin_):
     return seen
 
 
-def check_backdrop_meshes(backdrop_root):
+def check_backdrop_meshes(backdrop_root, kits=None):
     """Every `art/meshes/backdrop/*.glb` against the backdrop-kit contract, read
     straight out of the raw GLB bytes -- never rendered (see
     `render_mesh_gate.py`'s docstring, "Backdrop kits").
@@ -1631,38 +1618,47 @@ def check_backdrop_meshes(backdrop_root):
     Checked, and each one has a silent failure on the other side of it:
 
       1. A kit in TEXTURED_BACKDROP_EXEMPT ships EXACTLY one
-         material/image/texture, and the image is a 2048 x 2048 JPEG. None means
+         material/image/texture, and the image is a square JPEG of ITS
+         registry row's `atlas_px` (K1 2048, K2 1024). None means
          the atlas was lost and the valley draws untextured white; two means a
          roughness or normal map survived an export that must drop them; any
          other size changes the texel density every piece was packed for.
          A kit NOT in the list that ships any material, image or texture fails:
          the exemption is a list, not a free pass.
-      2. Every mesh node declares `rl_textured` and an `rl_piece` inside
-         BACKDROP_PIECES, once each, and the file carries every piece: the
+      2. Every mesh node declares `rl_textured` and an `rl_piece` inside ITS
+         kit's closed piece list (never another kit's), once each, and the file carries every piece: the
          renderer places pieces BY NAME from a map's list, so a missing piece
          is a map that cannot be drawn, and an unlisted one is dead weight.
       3. Every piece is at or under its own triangle cap, and has a position,
          a normal and a UV set (the atlas is addressed by the UVs).
-         Every piece but the olive and the house ships ONE LOD1 twin (`extras.rl_lod` 1,
+         Every piece but its kit's `no_lod1` ones ships ONE LOD1 twin (`extras.rl_lod` 1,
          the minimum-zoom mesh) at no more than BACKDROP_LOD1_MAX of its
          LOD0's triangles: an LOD1 that is not smaller is a swap that costs
          the minimum-zoom frame what it was added to save.
-      4. The `rl_anchors` / `rl_olives` extras parse as JSON of the shape the
-         loader reads.
+      4. The `rl_anchors` / `rl_olives` / `rl_props` extras parse as JSON of the
+         shape the loader reads, and every `rl_props` key is a piece of the kit.
+
+    `kits` is the registry's built kits (`load_backdrop_kits`); the tests pass their own table.
 
     Returns (failures, textured_names) so the caller can name the exempt files
     on the PASSING path, the same shape `check_campaign_meshes` returns.
     """
+    kits = BACKDROP_KITS if kits is None else kits
+    textured_kits = {kit for kit, row in kits.items() if row["textured"]}
     failures = []
     textured_names = []
     on_disk = {os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(backdrop_root, "*.glb"))}
     # A listed kit with no file is a map whose backdrop silently falls back to the skirt: not a pass.
-    for kit_id in sorted(TEXTURED_BACKDROP_EXEMPT - on_disk):
-        failures.append(f"{kit_id}.glb: {kit_id!r} is in TEXTURED_BACKDROP_EXEMPT but art/meshes/backdrop/ has no such file")
+    for kit_id in sorted(set(kits) - on_disk):
+        if kit_id in textured_kits:
+            failures.append(f"{kit_id}.glb: {kit_id!r} is in TEXTURED_BACKDROP_EXEMPT but art/meshes/backdrop/ has no such file")
+        else:
+            failures.append(f"{kit_id}.glb: {kit_id!r} is a built kit in tools/backdrop/kits.json but art/meshes/backdrop/ has no such file")
     for path in sorted(glob.glob(os.path.join(backdrop_root, "*.glb"))):
         name = os.path.basename(path)
         kit_id = os.path.splitext(name)[0]
-        exempt = kit_id in TEXTURED_BACKDROP_EXEMPT
+        exempt = kit_id in textured_kits
+        atlas_px = kits[kit_id]["atlas_px"] if kit_id in kits else 0
         glb_json, binary = _read_glb_chunks(path)
         n_mat = len(glb_json.get("materials", []))
         n_img = len(glb_json.get("images", []))
@@ -1683,18 +1679,27 @@ def check_backdrop_meshes(backdrop_root):
                 if view is not None and img.get("mimeType") == "image/jpeg":
                     off = view.get("byteOffset", 0)
                     size = _jpeg_size(binary[off:off + view["byteLength"]])
-                if size != (BACKDROP_ATLAS_PX, BACKDROP_ATLAS_PX):
+                if size != (atlas_px, atlas_px):
                     failures.append(
                         f"{name}: the atlas is {size or 'not an embedded JPEG'}, expected a "
-                        f"{BACKDROP_ATLAS_PX}x{BACKDROP_ATLAS_PX} JPEG"
+                        f"{atlas_px}x{atlas_px} JPEG (its row in tools/backdrop/kits.json)"
                     )
         elif n_mat or n_img or n_tex:
             failures.append(
                 f"{name}: carries {n_mat} material(s), {n_img} image(s), {n_tex} texture(s) but "
-                f"{kit_id!r} is not in TEXTURED_BACKDROP_EXEMPT {sorted(TEXTURED_BACKDROP_EXEMPT)}. "
-                f"If this is deliberate, add it there (and to TEXTURED_BACKDROP_KITS in "
-                f"packages/render/src/three/terrain/textured-backdrop.ts)"
+                f"{kit_id!r} is not in TEXTURED_BACKDROP_EXEMPT {sorted(textured_kits)}. "
+                f"If this is deliberate, give it a built row in tools/backdrop/kits.json (and add it to "
+                f"TEXTURED_BACKDROP_KITS in packages/render/src/three/terrain/textured-backdrop.ts)"
             )
+        if kit_id not in kits:
+            # PR 1983 review: an id with no built row used to fall back to an empty piece list, so a stray GLB with no
+            # material and no mesh node passed. A backdrop GLB ships only under a built registry row.
+            failures.append(
+                f"{name}: {kit_id!r} is not a built kit in tools/backdrop/kits.json -- a backdrop GLB ships only under a built registry row"
+            )
+            continue
+        row = kits[kit_id]
+        pieces_cap, no_lod1 = row["pieces"], row["no_lod1"]
 
         accessors = glb_json.get("accessors", [])
         gltf_meshes = glb_json.get("meshes", [])
@@ -1714,13 +1719,13 @@ def check_backdrop_meshes(backdrop_root):
             elif not exempt:
                 failures.append(
                     f"{name}: mesh node {node_name!r} declares rl_textured but {kit_id!r} is not in "
-                    f"TEXTURED_BACKDROP_EXEMPT {sorted(TEXTURED_BACKDROP_EXEMPT)}"
+                    f"TEXTURED_BACKDROP_EXEMPT {sorted(textured_kits)}"
                 )
             piece = extras.get("rl_piece")
-            if piece not in BACKDROP_PIECES:
+            if piece not in pieces_cap:
                 failures.append(
                     f"{name}: mesh node {node_name!r} has rl_piece {piece!r}, outside the closed "
-                    f"piece list {sorted(BACKDROP_PIECES)}"
+                    f"piece list of {kit_id!r} {sorted(pieces_cap)}"
                 )
                 continue
             lod = extras.get("rl_lod")
@@ -1741,8 +1746,8 @@ def check_backdrop_meshes(backdrop_root):
                 count = accessors[idx]["count"] if idx is not None else accessors[attrs["POSITION"]]["count"]
                 tris += count // 3
             tris_of[(piece, lod)] = tris
-            if lod is None and tris > BACKDROP_PIECES[piece]:
-                failures.append(f"{name}: piece {piece!r} has {tris} triangles, over its cap of {BACKDROP_PIECES[piece]}")
+            if lod is None and tris > pieces_cap[piece]:
+                failures.append(f"{name}: piece {piece!r} has {tris} triangles, over its cap of {pieces_cap[piece]}")
             for key in ("rl_anchors", "rl_olives"):
                 if key in extras:
                     try:
@@ -1755,18 +1760,39 @@ def check_backdrop_meshes(backdrop_root):
                         ok = False
                     if not ok:
                         failures.append(f"{name}: piece {piece!r} has a malformed {key}")
-        for piece in sorted(set(BACKDROP_PIECES) - set(seen)):
+            if "rl_props" in extras:
+                # GH-1402 (K2): instanced props, {"<prop piece>": [[x, up, z], ...]} in GLB-local metres, the shape the
+                # runtime loader reads (packages/render/src/three/terrain/backdrop-load.ts). A key must be a piece of
+                # THIS kit: the loader throws on one the kit does not carry, so the gate names it first.
+                try:
+                    val = json.loads(extras["rl_props"])
+                    # non-empty object, non-empty point lists, three FINITE numbers a point (json.loads takes NaN and Infinity)
+                    ok = isinstance(val, dict) and len(val) > 0 and all(
+                        isinstance(k, str) and isinstance(pts, list) and len(pts) > 0 and all(
+                            isinstance(q, list) and len(q) == 3 and all(
+                                isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in q)
+                            for q in pts)
+                        for k, pts in val.items())
+                except (TypeError, ValueError):
+                    ok = False
+                if not ok:
+                    failures.append(f"{name}: piece {piece!r} has a malformed rl_props")
+                else:
+                    for k in sorted(val):
+                        if k not in pieces_cap:
+                            failures.append(f"{name}: piece {piece!r} has rl_props {k!r}, which is not a piece of {kit_id!r}")
+        for piece in sorted(set(pieces_cap) - set(seen)):
             failures.append(f"{name}: no mesh node for piece {piece!r} -- a map's piece list can name it")
         for piece, n in sorted(seen.items()):
             if n > 1:
                 failures.append(f"{name}: piece {piece!r} appears {n} times")
-        for piece in sorted(p for p in BACKDROP_PIECES if p not in BACKDROP_NO_LOD1 and p in seen and p not in seen_lod1):
+        for piece in sorted(p for p in pieces_cap if p not in no_lod1 and p in seen and p not in seen_lod1):
             failures.append(f"{name}: piece {piece!r} has no LOD1 twin (rl_lod 1) -- the minimum-zoom mesh the renderer swaps in")
         for piece, n in sorted(seen_lod1.items()):
             if n > 1:
                 failures.append(f"{name}: piece {piece!r} has {n} LOD1 twins")
-            if piece in BACKDROP_NO_LOD1:
-                failures.append(f"{name}: the {piece[3:]} has no LOD1 ({BACKDROP_PIECES[piece]} triangles)")
+            if piece in no_lod1:
+                failures.append(f"{name}: the {piece[3:]} has no LOD1 ({pieces_cap[piece]} triangles)")
             elif piece not in seen:
                 failures.append(f"{name}: an LOD1 twin of {piece!r} with no main mesh")
             elif tris_of.get((piece, 1), 0) > BACKDROP_LOD1_MAX * tris_of.get((piece, None), 0):
