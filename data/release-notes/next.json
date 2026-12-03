@@ -16,6 +16,7 @@
     "Tanks, carriers, bulldozers and self-propelled guns now turn on the spot more slowly, as real tracked vehicles do.",
     "On the Tel Marum Versus map, Sarim's rocket batteries now start closer to the front line.",
     "The broken bars in a roof breach now hang down into the hole, rust-coloured with a dark core.",
+    "The Long Crest, a large 96 by 96 highland map, is now open for KDF against KDF matches in Versus and for Free Play.",
     "A mission you saved or paused before this update starts over instead of resuming."
   ],
   "fixes": [
@@ -24,11 +25,13 @@
     "The Spike AT Team's gunner shoulders the Spike and kneels to fire; his spotter carries a slung carbine and kneels beside him, binoculars up.",
     "Rifle fire now uses real recorded gunshots instead of synthesised ones.",
     "The Chomet Grenadier Squad's launchers and carbine are no longer drawn flat black: they show their gunmetal, polymer and brass.",
+    "The enemy in Free play no longer demolishes the walls round its own camp at the start, and helicopters no longer shoot at walls.",
     "Earth thrown up by shells now lands as rough stones and clods instead of neat blocks; walls hit by shells still drop broken masonry.",
     "A wounded man lying under his own squad can now be picked for rescue: right-click him and a selected medic goes for him.",
     "Hovering a casualty with a medic selected says what the click does, and the medic hint teaches the right-click to rescue.",
     "A wounded man is no longer counted or labelled as broken.",
     "The map's evacuation point is drawn on the field while a medic or a carrier of the wounded is selected.",
-    "Guided missiles, RPGs and drone warheads that hit a building now blow a hole in it as they land, instead of only throwing up dust."
+    "Guided missiles, RPGs and drone warheads that hit a building now blow a hole in it as they land, instead of only throwing up dust.",
+    "At dawn and dusk, sloped ground no longer shows rows of dark round dimples along diagonal slopes."
   ]
 }
