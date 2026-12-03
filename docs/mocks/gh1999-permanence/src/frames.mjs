@@ -1,3 +1,4 @@
+/* global process, URL, document, getComputedStyle, console */
 // GH-1999 (docs and frames only): the permanence line on the real Stores card, for the lead. A record, not a build step.
 //
 //   WT=<worktree> PW=<dir holding node_modules/playwright> node --experimental-strip-types frames.mjs
