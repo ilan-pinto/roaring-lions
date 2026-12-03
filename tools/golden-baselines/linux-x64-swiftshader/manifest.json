@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "819bf5560702b835ddc1c87073a39350cf594759",
-  "blessedAt": "2026-12-02T23:35:29.942Z",
-  "reason": "GH-2007: the ground's lighting normals come from a 5x5 pre-smoothed level field (PR 2012), so diagonal staircases no longer light as dimples; shade only, no height or geometry change. RL Old Mac's Metal A/B; tech-artist MERGE. CI run 46987279503 at 819bf5560.",
+  "commit": "212b7bbbd00dbaaf24f480c17dbadf729a007df8",
+  "blessedAt": "2026-12-03T03:00:27.128Z",
+  "reason": "GH-1907 on top of GH-2007's ground normals: in qarn_hadid's KDF sandbox the idle atgm_cell no longer fires at wall (32,10), so the wall stands on the minimap and its impact flash no longer evicts an on-screen muzzle light (frame-wide light, billows). CI run 47017902014 at 212b7bbbd.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9956bb8bfcbb9d19b1970d4a1954da6946d429810a2b7e5f7f5be67409f22432"
+      "sha256": "e79b14162a06feefa12fe545ffc2a816607f2b311a93c6204590152698c5549e"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "5461bd695f223197ba7e35795c4ae595b45065dc911e553478ba9c0c13b08c0e"
+      "sha256": "6f0a471de7e516c98ae83fc92fb6a582747a1166385e00b808d005040f9d9143"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "85ee031582c85344e5f039177e7a918011daeef6dc081b300ffcc4be1e40a7c6"
+      "sha256": "8c8c29ad3c949a1477363c95012bae796d5a65869ad15d29e63ac75bae6dddfa"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "fe7052f28deac2ebd8464e1f3c957cda7902aca8df325acf3dab5eff64e164da"
+      "sha256": "54d3eb41ab95ed4fe3fbebb683f8272acb7b60c9d6ea65cb814eb95f8d0e9a66"
     }
   }
 }
