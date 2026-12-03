@@ -12,10 +12,12 @@
  * per flash would recompile every material on the first shot of a fight.
  * Idle lights sit at intensity 0.
  *
- * GH-2002: a squad's volley is one flash, not eight. Flashes spawned in the
- * same frame at one point, with one colour, radius, decay and tag, are summed
- * into a single light (`spawn`), because eight identical lights at one point
- * ARE one light eight times as bright, and they filled the pool: every other
+ * GH-2002: flashes at ONE point are one light. Flashes spawned in the
+ * same frame within `FLASH_MERGE_TILES` of each other, with one colour, radius,
+ * decay and tag, are summed into a single light (`spawn`), because eight
+ * identical lights at one point ARE one light eight times as bright. A squad's
+ * barrels are spread by its figure spacing, so a squad is NOT one light: the
+ * merge catches coincident flashes only. Identical flashes filled the pool: every other
  * flash, off screen ones included, then evicted one of them and relit an
  * unrelated frame. Overflow now evicts a light whose reach lies wholly outside
  * the camera's frustum before it evicts the oldest, and an off-screen flash

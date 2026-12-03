@@ -60,10 +60,10 @@ describe('FlashLightManager (point-light pool)', () => {
     expect(xs[0]).toBe(1); // x=0 (the oldest) was evicted
   });
 
-  // GH-2002: a squad's volley is one light, and an eviction knows what the camera sees.
+  // GH-2002: flashes at one point are one light, and an eviction knows what the camera sees.
   describe('merging and eviction (GH-2002)', () => {
     const volley = { intensity: 1.2, radius_tiles: 1, decay_ms: 90 }; // a muzzle flash: peak 14.4, as in the captures
-    /** A box over x in [0, 10] and the ground plane's y in [0, 10], z in [-100, 100]: a light 1 tile wide sits in or out. */
+    /** A box over x in [0, 10] and height y in [0, 10], z in [-100, 100]: a flash's light sits at y = groundY + FLASH_HEIGHT, inside it, so a light 1 tile wide is in or out by its x. */
     const box = (): THREE.Frustum => new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(0, 10, 10, 0, -100, 100));
     const sumAt = (m: FlashLightManager): number => m.lights.reduce((n, l) => n + l.intensity, 0);
 
@@ -97,6 +97,12 @@ describe('FlashLightManager (point-light pool)', () => {
       m.step(10);
       m.spawn(5, 5, 0, volley, '#FFB43C'); // the next frame: the first light has aged, so this is its own
       expect(m.liveCount).toBe(8);
+    });
+
+    it('a squad spread 0.5 tiles apart (a figure spacing) stays eight lights: the tolerance does not fuse barrels', () => {
+      const m = new FlashLightManager();
+      for (let i = 0; i < FLASH_CAPACITY; i++) m.spawn(2 + i * 0.5, 5, 0, volley, '#FFB43C');
+      expect(m.liveCount).toBe(FLASH_CAPACITY);
     });
 
     it('an off-screen flash added to a full pool of one volley moves no on-screen light (the GH-2002 witness)', () => {
