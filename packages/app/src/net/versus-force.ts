@@ -76,39 +76,40 @@ export const VERSUS_SARIM: readonly SandboxPlacement[] = [
  *
  * Why it is not the generic table: the assembly seats a group by CLASS rows (vehicles first) around the centroid of each cluster of bodies within 6 tiles of
  * one another (`startLayout`'s assemblies). The generic table is one 19-tile Kornet wall over a gun-truck screen: ONE cluster, so the assembly stood the trucks
- * in front and the Kornet teams 8 tiles behind them, a doctrine the wrong way round, and KDF won 44/4 and 4/44 at 48 seeds. Here the 14 Kornet teams are three
- * front clusters (5, 4 and 5 teams, at dy -13..-9, -2..2 and 9..13, each more than 6 tiles from the next so they stay three assemblies), the two rifle sections on
- * the outer clusters, and the trucks, MANPADS and rocket batteries one compact rear cluster 9 tiles behind the front (dx -8 and -10 against 1 and 2).
+ * in front and the Kornet teams 8 tiles behind them, a doctrine the wrong way round, and KDF won 44/4 and 4/44 at 48 seeds. Here the Kornet teams are front
+ * clusters and the trucks, MANPADS and rocket batteries one compact rear cluster 8 tiles behind the front, so each class stands where its doctrine wants it.
  *
- * Read on the versus probe, `tel_marum` KDF v Sarim, both spawn orders, under the assembly: seeds 0-47 KDF 56.3% / 56.3% (inside 60/40), and over 96 seeds 58.3% /
- * 51.0%. The neighbours are not all inside (a tighter rear cluster, a wider one and a forward front line each read 64-69% one way), so this is a tuned point on
- * a sharp landscape, as `VERSUS_SEATS`' own notes say of the seats: a change to the map, to either force or to the sim's movement re-opens it.
- *
- * GH-1963 re-opened it: tracked vehicles now pivot at 38-40 deg/s (they were 45-85), which moved this cell to KDF-friendly 64.6-66.7% at 96 seeds (dev's own table
- * pools to 63.0% / 51.0% at 192). About 100 tables of positions only (no unit tuned) were read at 96-192 seeds: the front clusters, the rear cluster, the rifles,
- * the 4/6/4 and 6/2/6 Kornet splits and the trucks forward were all worse, a middle cluster at +-3 merged two assemblies (the layout test found overlaps), and
- * the best valid move is the rocket batteries 3 tiles forward (dx -10 to -7, dy unchanged). Pooled over 384 games it reads KDF 60.7% / 53.9% (arrangement
- * kdf/sarim, then sarim/kdf: seeds 0-191 57.3% / 50.5%, seeds 192-383 64.1% / 57.3%), so it is NOT inside 60/40 with margin on the KDF-friendly end: the lead's
- * ruling of 2 Dec on GH-1963 ("ship it") accepts it and widens `start_layout_s4`'s bound for this cell. Rocket batteries at -8, -6 or -5, at dy +-3 or +-4, and
- * the trucks one tile either way were equal or worse.
+ * GH-2023 (the lead's ruling of 3 Dec on GH-1963, "ship, re-tune later"): the fourteen Kornet teams stand in TWO lines of seven (dx 3, dy -10..-4 and 4..10, the
+ * lines 8 tiles apart so they stay two assemblies) where GH-1900 had three clusters of 5, 4 and 5 at dx 1; the two rifle sections stay on the outer ends (dx 2,
+ * dy +-12), and the rear cluster and the rocket batteries are GH-1963's, unmoved. The previous table, after GH-1963's slower tracked pivot, read KDF 67.7% on the
+ * placed kdf/sarim cell over seedOf(73000..73287), outside 60/40. About 90 tables of positions (no unit tuned) were read on tuning blocks (seedOf(2000..), seedOf(3000..)
+ * and seedOf(4000..), 96 to 192 games a cell): moves of the old structure (front, rear, rocket and rifle positions, a sideways shift, the trucks forward, back or on the
+ * flanks) and 48 random variants of it, 96 seeds a cell, none read below 60% on its worse placed cell (the best was a rocket move at 60.4%); a four-cluster front read
+ * 72-98% KDF and a single-cluster front 31-89%; the two-line structure was the first to move it. Its distance matters: the same two lines at dx 4 read KDF 33.3% on the
+ * placed sarim/kdf cell and 29.2% on the economy one, at dx 2 56.3% on the worse placed cell of one block and 64.6% on another's, and with the rocket batteries at
+ * dx -5 78.1% on the placed kdf/sarim cell. The table here (dx 3), read once on the held-out block seedOf(73000..73287), 288 games a cell, KDF's share of the decided
+ * games: placed kdf/sarim 55.6%, placed sarim/kdf 46.2%, economy kdf/sarim 43.8%, economy sarim/kdf 47.6%; on a second fresh block, seedOf(74000..74287): 56.3%, 49.7%,
+ * 46.2% and 44.8%. Every offered cell is inside 60/40 on both, so the bound is the D12 band again (`start_layout_s4.test.ts`; the held-out reads are
+ * `tel_marum_heldout.test.ts`). It is still a tuned point on a sharp landscape, as `VERSUS_SEATS`' own notes say of the seats: a change to the map, to either force or to
+ * the sim's movement re-opens it.
  */
 export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['sarim_rifles', 2, -12],
   ['sarim_rifles', 2, 12],
-  ['atgm_cell', 1, -13],
-  ['atgm_cell', 1, -12],
-  ['atgm_cell', 1, -11],
-  ['atgm_cell', 1, -10],
-  ['atgm_cell', 1, -9],
-  ['atgm_cell', 1, -2],
-  ['atgm_cell', 1, -1],
-  ['atgm_cell', 1, 1],
-  ['atgm_cell', 1, 2],
-  ['atgm_cell', 1, 9],
-  ['atgm_cell', 1, 10],
-  ['atgm_cell', 1, 11],
-  ['atgm_cell', 1, 12],
-  ['atgm_cell', 1, 13],
+  ['atgm_cell', 3, -10],
+  ['atgm_cell', 3, -9],
+  ['atgm_cell', 3, -8],
+  ['atgm_cell', 3, -7],
+  ['atgm_cell', 3, -6],
+  ['atgm_cell', 3, -5],
+  ['atgm_cell', 3, -4],
+  ['atgm_cell', 3, 4],
+  ['atgm_cell', 3, 5],
+  ['atgm_cell', 3, 6],
+  ['atgm_cell', 3, 7],
+  ['atgm_cell', 3, 8],
+  ['atgm_cell', 3, 9],
+  ['atgm_cell', 3, 10],
   ['gun_truck', -8, -4],
   ['manpad_team', -8, -3],
   ['gun_truck', -8, -2],
