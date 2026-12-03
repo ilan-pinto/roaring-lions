@@ -343,7 +343,7 @@ marked observed, from the code, or unverified with the run that would settle it 
    **Staging 29 Nov: the second half observed** (the game Worker deployed with `ROOMS` on the relay and `ROOMS_LEGACY` on its own class; with `ROOMS_NEW=0` a new
    room did not reach the relay). `transferred_classes` was not exercised (unverified; the design does not use it).
 5. Workers Builds supports per-project deploy commands and build watch paths on a monorepo.
-   **Staging 29 Nov: not answered.** Workers Builds was out of build minutes, so both Workers were deployed by hand; unverified.
+   **Staging 29 Nov: not answered.** The staging run used `wrangler` by hand, and the production game deploy was by hand too (Workers Builds was out of build minutes); unverified.
 6. **Staging 29 Nov: not answered.** The Free plan's limits (one invocation's 50 D1 queries, 100,000 requests a day, the Durable Object duration allowance) apply per Worker invocation
    or per account as before; the relay's own D1 writes now run in the object's invocation, not in a Worker invocation (a mild gain for the cron budget of GH-1432).
 

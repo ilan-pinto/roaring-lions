@@ -93,8 +93,8 @@ subpath, `@lions/data/branches-open`, never through `@lions/data`'s index, which
 content JSON into the relay's closure.
 
 Workers Builds' wildcard semantics (`*` across `/`) and the exclude field are a platform fact still **unverified**
-(design §12 fact 5): the 29 Nov run deployed both Workers by hand, because Workers Builds was out of build minutes,
-so nothing in it exercised a watch path.
+(design §12 fact 5): the 29 Nov staging run deployed with `wrangler` by hand, and the production game deploy was
+also by hand because Workers Builds was out of build minutes, so nothing in that run exercised a watch path.
 
 ## 4. The staging run on throwaway D1 databases (P1, §8.4, D-R7)
 
