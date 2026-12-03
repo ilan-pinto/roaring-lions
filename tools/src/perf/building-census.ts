@@ -96,7 +96,12 @@ try {
             if (at) {
               rr.camera.x = Number(at[1]);
               rr.camera.y = Number(at[2]);
-            } else if (!L.goto(marker)) throw new Error(`marker ${marker} not on this map`);
+            } else if (!L.goto(marker)) {
+              // Not every map names a `centre` marker: the middle of the grid is the same view.
+              if (marker !== 'centre') throw new Error(`marker ${marker} not on this map`);
+              rr.camera.x = rr.sim.width / 2;
+              rr.camera.y = rr.sim.height / 2;
+            }
             rr.camera.zoom = zoom;
             const info = rr.renderer.info;
             const read = (): { calls: number; tris: number } => {
