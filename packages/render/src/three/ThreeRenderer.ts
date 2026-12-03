@@ -16524,7 +16524,7 @@ export class ThreeRenderer implements Renderer {
       this.backdrop = null;
     }
     try {
-      this.backdrop = buildBackdrop(spec, this.backdropKit, rim, w, h, this.opts.background);
+      this.backdrop = buildBackdrop(spec, this.backdropKit, rim, w, h, this.opts.background, this.opts.terrainTones.backdropFloor);
     } catch (err) {
       // A bad placement list (an id the kit does not have, a Y scale out of range) is data, and data must not stop
       // the terrain from building: say so, and keep today's skirt.

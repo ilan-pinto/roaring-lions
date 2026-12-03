@@ -168,8 +168,9 @@ jobs:
   gates-test:
     name: gates-test (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    # slowest leg ~16 min (setup 3.5 + ~10 min of tests, uneven shards); floor 20, ~1.5x
-    timeout-minutes: 25
+    # slowest leg ~16 min (setup 3.5 + ~10 min of tests, uneven shards); floor 20, ~1.5x. 40 since GH-2032: a belt over the
+    # gates-heldout split below, so the next heavy file costs minutes, not a cancelled leg (shard 2 hit 25 at 24 min of tests).
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -186,8 +187,10 @@ jobs:
           python-version: '3.12'
       - run: pip install numpy==2.5.4 pillow==12.3.0
       - run: pnpm install --frozen-lockfile
+      # GH-2032: the held-out versus gate (1,152 games, ~15 min) runs in its own job, gates-heldout, not in a shard.
+      # tools/src/ci/gates-aggregate.test.ts pins every --exclude here to a job that runs that file.
       - name: Test shard
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=vitest-shard.json
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} --exclude tools/src/tel_marum_heldout.test.ts --reporter=default --reporter=json --outputFile.json=vitest-shard.json
       - name: Count the test files this shard ran
         run: node tools/ci/gates-aggregate.mjs count --json=vitest-shard.json --shard=${{ matrix.shard }} --total=${{ strategy.job-total }} --out=shard-${{ matrix.shard }}-of-${{ strategy.job-total }}.count
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -195,6 +198,25 @@ jobs:
           name: gates-test-count-${{ matrix.shard }}
           path: shard-${{ matrix.shard }}-of-${{ strategy.job-total }}.count
           if-no-files-found: error
+
+  # GH-2032: Tel Marum's held-out versus gate (GH-2023, PR 2025): 288 held-out seeds x 2 spawn orders x placed and economy,
+  # 1,152 headless games, ~15 min. In a test shard it pushed that leg past its cap and read as a hang (vitest prints a file
+  # only when it finishes), so it runs here, in parallel with the shards, and still gates every PR through `gates`.
+  # vitest exits 1 on "No test files found", so a renamed file fails here rather than passing on nothing.
+  gates-heldout:
+    runs-on: ubuntu-latest
+    # ~15 min of games + ~3 min setup; floor 18, ~1.4x
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tel Marum held-out gate
+        run: pnpm exec vitest run tools/src/tel_marum_heldout.test.ts --reporter=default
 
   gates-meshes:
     runs-on: ubuntu-latest
@@ -445,7 +467,7 @@ jobs:
   # (a skipped, cancelled or failed slice is red) and every test shard reports a non-zero file count
   # (tools/ci/gates-aggregate.mjs, tested by tools/src/ci/gates-aggregate.test.ts, whose pin also holds this `needs` list).
   gates:
-    needs: [gates-static, gates-test, gates-meshes, gates-audio, gates-sim, gates-playtest]
+    needs: [gates-static, gates-test, gates-heldout, gates-meshes, gates-audio, gates-sim, gates-playtest]
     if: always()
     runs-on: ubuntu-latest
     # under 1 min of work; floor 2, 2.5x

@@ -90,8 +90,9 @@ describe('slice 2: the scout', () => {
 
 describe('slice 2: the counter', () => {
   it('against a rushing KDF force a Sarim commander builds more infantry with it than without it', () => {
-    const cell: Cell = { ...sarimEconomy, baseline: 'rush' };
-    // Seed 2 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s; 5 against 1): seed 0 reads 1 against 1 now; of seedOf(0..7) the counter is ahead on 2, 3 (3 against 2) and 7 (4 against 2) and level on the rest.
+    // Wadi Tarfan since GH-2023 (Sarim's tel_marum Kornet teams stand in two lines of seven): on Tel Marum the counter is now LEVEL on every one of seedOf(0..11) (1 against 1 or 2 against 2), so that cell no longer shows what the switch does. On Wadi Tarfan, which the change did not touch, it is ahead on 11 of seedOf(0..11) (seed 2: 5 against 2) and level on seed 9.
+    const cell: Cell = { map: 'wadi_tarfan', matchup: 'sarim', winMode: null, commanderSeat: 0, baseline: 'rush' };
+    // Seed 2 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s; 5 against 1 on Tel Marum): seed 0 read 1 against 1 then; of seedOf(0..7) the counter was ahead on 2, 3 (3 against 2) and 7 (4 against 2) and level on the rest.
     const on = playGame(cell, seedOf(2), { commander: 'slice2', capTicks: CAP, options: { scout: false } });
     const off = playGame(cell, seedOf(2), { commander: 'slice1', capTicks: CAP });
     expect(on.builtKinds.inf).toBeGreaterThan(off.builtKinds.inf);
