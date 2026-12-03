@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { FlashLightManager, FLASH_CAPACITY, FLASH_INTENSITY_SCALE, FLASH_HEIGHT } from './flash-light';
+import { FlashLightManager, FLASH_CAPACITY, FLASH_INTENSITY_SCALE, FLASH_HEIGHT, FLASH_MERGE_MAX, FLASH_MERGE_TILES } from './flash-light';
 
 const spec = { intensity: 3.5, radius_tiles: 7, decay_ms: 500 };
 
@@ -58,5 +58,117 @@ describe('FlashLightManager (point-light pool)', () => {
     m.step(250);
     const xs = m.lights.map((l) => l.position.x).sort((a, b) => a - b);
     expect(xs[0]).toBe(1); // x=0 (the oldest) was evicted
+  });
+
+  // GH-2002: a squad's volley is one light, and an eviction knows what the camera sees.
+  describe('merging and eviction (GH-2002)', () => {
+    const volley = { intensity: 1.2, radius_tiles: 1, decay_ms: 90 }; // a muzzle flash: peak 14.4, as in the captures
+    /** A box over x in [0, 10] and the ground plane's y in [0, 10], z in [-100, 100]: a light 1 tile wide sits in or out. */
+    const box = (): THREE.Frustum => new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().makeOrthographic(0, 10, 10, 0, -100, 100));
+    const sumAt = (m: FlashLightManager): number => m.lights.reduce((n, l) => n + l.intensity, 0);
+
+    it('one squad volley (eight same-frame flashes at one point) is ONE light of the summed peak', () => {
+      const m = new FlashLightManager();
+      for (let i = 0; i < FLASH_CAPACITY; i++) m.spawn(24.39, 32.5, 0, volley, '#FFB43C');
+      expect(m.liveCount).toBe(1);
+      m.step(45); // midlife: sin(pi/2) = 1
+      expect(m.lights[0].intensity).toBeCloseTo(FLASH_CAPACITY * 1.2 * FLASH_INTENSITY_SCALE, 6);
+      expect(m.lights.slice(1).every((l) => l.intensity === 0)).toBe(true);
+    });
+
+    it('the merged peak is capped at FLASH_MERGE_MAX flashes: a bigger volley is the same light, the extras are dropped', () => {
+      const m = new FlashLightManager();
+      for (let i = 0; i < 30; i++) m.spawn(5, 5, 0, volley, '#FFB43C');
+      expect(m.liveCount).toBe(1);
+      m.step(45);
+      expect(m.lights[0].intensity).toBeCloseTo(FLASH_MERGE_MAX * 1.2 * FLASH_INTENSITY_SCALE, 6);
+    });
+
+    it('flashes that differ in frame, place, tag, colour, radius, decay or peak stay separate lights', () => {
+      const m = new FlashLightManager();
+      m.spawn(5, 5, 0, volley, '#FFB43C');
+      m.spawn(5 + FLASH_MERGE_TILES * 1.01, 5, 0, volley, '#FFB43C'); // a hair too far
+      m.spawn(5, 5, 0, volley, '#FFB43C', 'support-blast'); // another tag
+      m.spawn(5, 5, 0, volley, '#FF0000'); // another colour
+      m.spawn(5, 5, 0, { ...volley, radius_tiles: 2 }, '#FFB43C');
+      m.spawn(5, 5, 0, { ...volley, decay_ms: 120 }, '#FFB43C');
+      m.spawn(5, 5, 0, { ...volley, intensity: 2 }, '#FFB43C');
+      expect(m.liveCount).toBe(7);
+      m.step(10);
+      m.spawn(5, 5, 0, volley, '#FFB43C'); // the next frame: the first light has aged, so this is its own
+      expect(m.liveCount).toBe(8);
+    });
+
+    it('an off-screen flash added to a full pool of one volley moves no on-screen light (the GH-2002 witness)', () => {
+      const lightAt4 = (extra: boolean): { at4: number; total: number } => {
+        const m = new FlashLightManager();
+        m.setView(box);
+        for (let i = 0; i < FLASH_CAPACITY; i++) m.spawn(4, 4, 0, volley, '#FFB43C');
+        if (extra) m.spawn(60, 40, 0, { intensity: 4.5, radius_tiles: 3, decay_ms: 420 }, '#FFB43C');
+        m.step(16.7);
+        return { at4: m.lights.find((l) => l.position.x === 4)?.intensity ?? 0, total: sumAt(m) };
+      };
+      const without = lightAt4(false);
+      const withExtra = lightAt4(true);
+      expect(without.at4).toBeGreaterThan(0);
+      expect(withExtra.at4).toBe(without.at4); // the on-screen light is exactly what it was
+      expect(withExtra.total).toBeGreaterThan(without.total); // and the off-screen flash is in the pool, there being room
+    });
+
+    it('a full pool evicts a light outside the frustum before the oldest, and the oldest on-screen one otherwise', () => {
+      const m = new FlashLightManager();
+      m.setView(box);
+      const one = { intensity: 1, radius_tiles: 1, decay_ms: 500 };
+      m.spawn(1, 5, 0, one, '#FFB43C'); // the oldest, on screen
+      m.spawn(50, 5, 0, one, '#FFB43C'); // off screen
+      for (let i = 2; i < FLASH_CAPACITY; i++) m.spawn(1 + i, 5, 0, one, '#FFB43C');
+      expect(m.liveCount).toBe(FLASH_CAPACITY);
+      m.spawn(9, 9, 0, one, '#FFB43C'); // on screen: evicts the off-screen light, not the oldest
+      m.step(250);
+      const xs = m.lights.map((l) => l.position.x);
+      expect(xs).not.toContain(50);
+      expect(xs).toContain(1);
+      expect(m.liveCount).toBe(FLASH_CAPACITY);
+      m.spawn(8.5, 9, 0, one, '#FFB43C'); // all on screen now: the oldest (x = 1) goes, as before
+      m.step(1);
+      expect(m.lights.map((l) => l.position.x)).not.toContain(1);
+    });
+
+    it('an off-screen flash that finds the pool full of on-screen lights is not admitted', () => {
+      const m = new FlashLightManager();
+      m.setView(box);
+      const one = { intensity: 1, radius_tiles: 1, decay_ms: 500 };
+      for (let i = 0; i < FLASH_CAPACITY; i++) m.spawn(1 + i, 5, 0, one, '#FFB43C');
+      m.spawn(50, 5, 0, one, '#FFB43C');
+      m.step(250);
+      const xs = m.lights.map((l) => l.position.x).sort((a, b) => a - b);
+      expect(xs).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    });
+
+    it('a flash whose reach overlaps the frustum counts as on screen (the sphere, not the point)', () => {
+      const m = new FlashLightManager();
+      m.setView(box);
+      const wide = { intensity: 1, radius_tiles: 4, decay_ms: 500 };
+      m.spawn(13, 5, 0, wide, '#FFB43C'); // 3 tiles past the edge, reach 4: it lights the screen's edge
+      for (let i = 1; i < FLASH_CAPACITY; i++) m.spawn(1 + i, 5, 0, { ...wide, radius_tiles: 1 }, '#FFB43C');
+      m.spawn(9, 9, 0, { ...wide, radius_tiles: 1 }, '#FFB43C'); // nothing is outside: the oldest, the wide one, goes
+      m.step(1);
+      expect(m.lights.map((l) => l.position.x)).not.toContain(13);
+    });
+
+    it('asks for the view at most once a step, and only when the pool is full', () => {
+      const m = new FlashLightManager();
+      let asked = 0;
+      m.setView(() => { asked++; return box(); });
+      const one = { intensity: 1, radius_tiles: 1, decay_ms: 500 };
+      for (let i = 0; i < FLASH_CAPACITY; i++) m.spawn(1 + i, 5, 0, one, '#FFB43C');
+      expect(asked).toBe(0);
+      m.spawn(9, 9, 0, one, '#FFB43C');
+      m.spawn(9.5, 9, 0, one, '#FFB43C');
+      expect(asked).toBe(1);
+      m.step(1);
+      m.spawn(9, 8, 0, one, '#FFB43C');
+      expect(asked).toBe(2);
+    });
   });
 });
