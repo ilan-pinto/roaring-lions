@@ -47,12 +47,16 @@ export const OPEN_COMPUTER_CELLS: readonly OpenComputerCells[] = [
 ];
 
 /**
- * The CLOSED cells, with the probe's reading. EMPTY since the lead's ruling of 20 Nov 2026 (GH-1390): the six skirmish-economy annihilation cells were closed on
+ * The CLOSED cells, with the probe's reading. EMPTY from the lead's ruling of 20 Nov 2026 (GH-1390) to GH-2003, which lists The Long Crest's one cell as unread (the probe has not played it). Before that: the six skirmish-economy annihilation cells were closed on
  * the idle-unit stall counting a unit held at home, and the lead ruled that a guard at home is not a stall. Re-read on the away-from-home stall, none of the six
  * had one in 48 games (`docs/net/computer-seat-cells.md`). The mechanism stays: a cell this table does not list as open is closed, so a new ground or mode is
  * refused until the probe has read it.
  */
-export const CLOSED_COMPUTER_CELLS: readonly ClosedComputerCell[] = [];
+export const CLOSED_COMPUTER_CELLS: readonly ClosedComputerCell[] = [
+  // GH-2003: The Long Crest opened for the mirror (annihilation only) with no commander read. A cell the probe has not read is closed, and this one says so by name: re-read it
+  // with `pnpm commander:probe -- --open-cells` and move it to OPEN_COMPUTER_CELLS when the seat plays through all of its games.
+  { map: 'long_crest', matchup: 'mirror', winMode: null, why: 'opened for the mirror at GH-2003 with no commander probe read; closed until `pnpm commander:probe -- --open-cells` has read it' },
+];
 
 /** Every cell a room can play: the fair grounds, the pairings each allows, annihilation and the modes read fair for the ground and pairing. */
 export function allComputerCells(): ComputerCell[] {

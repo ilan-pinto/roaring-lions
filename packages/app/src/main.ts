@@ -128,6 +128,7 @@ import { ambienceBedToPlay } from './ambience';
 import { installConfirmCue } from './ui/confirm-cue';
 import { CivFlightWatch, type CivObservation } from './ui/civ-flight';
 import { refugeJump, sayFlight } from './ui/refuge-ping';
+import { evacMarks, evacPoint } from './ui/evac-mark';
 import { INITIAL_PINNED_NOTE, pinnedOrderNote } from './ui/pinned-order';
 import { isPinned } from './ui/pinned';
 import { freePlayMapIds, showMenu, showCampaign, showSandbox } from './ui/menu';
@@ -2051,7 +2052,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** GH-1381: the side this Free play commands (`&side=`): the KDF, the default, everywhere else. The player is seat 0 and
    *  side 0 on either side; only which force stands where changes (`sandbox-sarim.ts`). The extras follow the side
    *  (`sideFlags`) and the room (`roomFlags`), in `bootFlags`, which prints what each dropped. */
-  const { side: playSide, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
+  const { side: playSide, layout: startLayout, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
   // Nothing is mounted yet, so a chunk that will not load throws a `ChunkLoadError` to the router's error card, as the versus kit's does.
   const sarim: typeof SandboxSarim | null = playSide === 'sarim' ? await sandboxSarim() : null;
   if (req.signal.aborted) return () => undefined;
@@ -2652,6 +2653,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    * nothing reaches into the runtime's private flight state (`evacuation.ts`,
    * `ui/civ-flight.ts`).
    */
+  /** GH-1946: side 0's evacuation point, for the field mark while a rescuer is selected. */
+  const evacSpot = evacPoint(map.markers);
   const refugeAt = mission
     ? refugePoint(mission, map.markers)
     : civRefuge
@@ -2745,13 +2748,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     sandboxForce = { player: versusWorld.bySide[me], civilians: [] };
   } else if (sarim !== null) {
     // GH-1381: the versus Sarim force at the friendly anchor against the versus KDF force at the hostile one.
-    sandboxForce = sarim.sarimSandboxSpawns(sim, typeOf, anchors, { civ: wantCiv });
+    sandboxForce = sarim.sarimSandboxSpawns(sim, typeOf, anchors, { civ: wantCiv, layout: startLayout });
   } else {
     sandboxForce = sandboxSpawns(sim, typeOf, anchors, {
       tunnel: wantTunnel,
       sur: wantSur,
       civ: wantCiv,
       works: wantWorks,
+      layout: startLayout,
     });
   }
 
@@ -5122,9 +5126,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     );
   /** An economy room's runtime (N3 Task 3): null in a mirror room and off a room. */
   const roomRt = economyRt;
-  /** The units an economy room's dock lists: the viewer faction's doctrine menu, in its
-   *  order (N3 Task 6). Null off an economy room. */
-  const roomMenu = roomRt !== null ? rk().roomDockMenu(versusFactions[me]) : null;
+  /** The units an economy room's dock lists: the viewer's side's resolved doctrine menu, in its
+   *  order (N3 Task 6; GH-1383 slice 2 reads it from the world). Null off an economy room. */
+  const roomMenu = roomRt !== null && versusWorld !== null ? rk().roomDockMenu(versusWorld.doctrineBySide[me]) : null;
+  /** The viewer side's FIELDED catalogue by id (GH-1383 slice 2): the dock tile's price is the one the runtime charges (`unitInfo`). */
+  const roomBook = roomRt !== null && versusWorld !== null ? new Map(versusWorld.catalogueBySide[me].map((u) => [u.id, u])) : null;
   /** Versus field works: the dock of a field-works room is its works group and purse alone, the seat's own side's. */
   const roomWorksDock: ProductionRuntime | null = roomWorksRt !== null ? rk().roomWorksDockRuntime(roomWorksRt, me) : null;
   const dockRt: ProductionRuntime | null =
@@ -5145,7 +5151,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         : dockRt === sandboxWorksRt
         ? Object.values(units).filter((u) => u.faction === 'kdf' && u.role !== 'wounded' && sandboxDockIds.has(u.id))
         : roomMenu !== null
-          ? roomMenu.map((id) => (units as Record<string, (typeof units)[keyof typeof units]>)[id])
+          ? roomMenu.map((id) => roomBook?.get(id) ?? (units as Record<string, (typeof units)[keyof typeof units]>)[id])
           // GH-707 P2: not the wounded -- the dock draws a tile for every unit it is handed, and a
           // casualty is no one's to build (it would read as a free "Wounded Soldier" at 0 logistics).
           : Object.values(units).filter((u) => u.faction === 'kdf' && u.role !== 'wounded')
@@ -5178,6 +5184,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             spriteIsIcon: portraitIcons.has(u.id),
             // The same one read the chips and the card make.
             kit: kitLevelOf(u.id),
+            // GH-1384: the branches the kit sign splits its corner star for (empty while the branch switch is closed).
+            kitBranches: kitByType.get(u.id)?.branches ?? [],
             tags: doctrineTags(bucket, abilities),
             blurb: 'blurb' in u ? localizedUnit(u as { id: string; blurb?: string }).blurb : undefined,
             // What it takes of the population cap (schema default 1, a drone 0) --
@@ -7878,7 +7886,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // F4 (R3): the camps' rally points, on demand only -- a row pinned, hovered
   // or focused, Set rally armed, or a few seconds after one is set. Null the
   // rest of the time, so no captured frame carries one.
-  renderer.rallyMarks = production?.rallyMarks(performance.now()) ?? null;
+  renderer.rallyMarks =
+    production?.rallyMarks(performance.now()) ??
+    // GH-1946: with an own medic or carrier of the wounded selected, the map's evacuation point is drawn, so the man being
+    // carried has somewhere on screen to go. On demand only, like the rally.
+    evacMarks(
+      evacSpot,
+      renderer.selection.flatMap((i) => {
+        if (sim.state.alive[i] !== 1 || !isOwnSide(sim.state.side[i], me)) return [];
+        const ty = sim.unitTypes[sim.state.typeIdx[i]];
+        if (ty.rescue === null && !(ty.canCarry?.includes('wounded') ?? false)) return [];
+        return [{ x: fx.toNumber(sim.state.posX[i]), y: fx.toNumber(sim.state.posY[i]) }];
+      })
+    );
 
   // Teach the hover, but only on a real change: `updateHover` runs every
   // frame, and an unchanged hover is not a new thing the player did.

@@ -52,6 +52,7 @@ import {
   pushMissile,
   stepMissiles,
   interceptMissiles,
+  claimLandingMissile,
   missileGroundDist,
   missilePointAt,
   missileProgress,
@@ -325,6 +326,13 @@ export class MissileFx {
     if (m === null) return null;
     pushMissile(this.missiles, m);
     return m;
+  }
+
+  /** GH-1957: the missile in flight that a `structureHit` by `shooter` on `structure` resolves, or null
+   *  (`claimLandingMissile`). The caller hangs the hit's effects on its `onLand`. */
+  claimLanding(shooter: number, structure: number): MissileModel | null {
+    const i = claimLandingMissile(this.missiles, shooter, structure);
+    return i < 0 ? null : this.missiles[i];
   }
 
   /**

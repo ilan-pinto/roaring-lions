@@ -13,7 +13,8 @@
 // `--base` at line level and honours the exemption only when no changed line (old side or new side) lies inside a GLSL template literal
 // (`/* glsl */` backtick strings) or, for an exemption that declares one (`Exemption.span`), its shader-building span (flipbook-fx.ts:
 // `const SOFT_ANCHORS` .. `export const FLIPBOOK_SHADERS`). It fails CLOSED: with `--files` (no base to diff), a file with no GLSL
-// literal, a declared span whose markers cannot be found, or any touched shader line, the same-PR rule applies in full.
+// literal and no declared span, a declared span whose markers cannot be found, or any touched shader line, the same-PR rule applies
+// in full. A file whose whole program is built in TS strings (terrain/backdrop.ts, GH-1402) has no literal and is marked by its span.
 //
 // The base is resolved to `git merge-base <ref> HEAD` first. Diffing HEAD against the base TIP is wrong the moment the base moves a twin file
 // after the branch was cut: every older branch then "changes" that file and fails. If no merge-base is reachable (a history too shallow to
@@ -58,6 +59,10 @@ export interface Exemption {
  *  the shell GEOMETRY (merge, weld, `aExpand`), which both paths draw. */
 export const SILHOUETTE_SPAN: ShaderSpan = { from: /^export const SILHOUETTE_OUTLINE_PX\b/, to: /^const mergedGeometryCache\b/ };
 
+/** terrain/backdrop.ts builds its whole program in TS (GH-1402): the fade's record key and uniforms, `backdropFadeOps` (the maths its
+ *  node twin runs) and `fadeToBackground`'s `onBeforeCompile` splice, all between these two declarations. It has no glsl literal. */
+export const BACKDROP_SPAN: ShaderSpan = { from: /^export const BACKDROP_FADE_KEY\b/, to: /^export function disposeBackdrop\b/ };
+
 const UPLOAD_REASON ="buffer-upload calls for the node path's drawn-prefix uploads (GH-1152); no shader line; the node twins build from the record";
 
 export const EXEMPTIONS: readonly Exemption[] = [
@@ -76,6 +81,13 @@ export const EXEMPTIONS: readonly Exemption[] = [
     reason: 'geometry built for the shell (weld, merge); no shader line; the node twin reads the same geometry (lead ruling 25 Nov, GH-1788)',
     scope: 'outside-shader',
     span: SILHOUETTE_SPAN,
+  },
+  // GH-1402 (the factory manager's ruling, 2 Dec, for the lead): the same verified scope, with a span and no glsl literal.
+  {
+    file: 'packages/render/src/three/terrain/backdrop.ts',
+    reason: 'meshes built for the backdrop (the K2 kit props instanced beside the olives, GH-1402); no shader line; the node twin twins every backdrop material through the one fade hook',
+    scope: 'outside-shader',
+    span: BACKDROP_SPAN,
   },
 ];
 
@@ -100,7 +112,8 @@ export function shaderLines(src: string, span?: ShaderSpan): Set<number> | null 
     for (let k = i; k <= Math.min(j, lines.length - 1); k++) out.add(k + 1);
     i = j;
   }
-  if (literals === 0) return null;
+  // No literal and no span: nothing marks the program, so fail closed. A declared span marks it alone (GH-1402).
+  if (literals === 0 && span === undefined) return null;
   if (span === undefined) return out;
   const a = lines.findIndex((l) => span.from.test(l));
   const b = lines.findIndex((l) => span.to.test(l));

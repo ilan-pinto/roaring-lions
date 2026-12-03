@@ -206,6 +206,8 @@ import {
   AIR_WANT_DEPART,
   AIR_WANT_UNLOAD_AT,
   MAX_EVAC_POINTS,
+  EVAC_REJOIN_TICKS,
+  ADMITTED_AT_FIELD,
   WOUND_MAX_RADIUS_TILES,
   WOUND_MAX_SECONDS,
   WOUND_NONE,
@@ -1815,13 +1817,24 @@ export class Sim {
    *  renderer's decor layer can draw the field itself -- open ground on foot
    *  is exactly what read as a bare, walkable tile before T1-C drew one. */
   readonly boulder: Uint8Array;
-  /** `blocked | boulder`. While a map has no boulders this is the SAME ARRAY
-   *  as `blocked`, not a copy — which is what makes a boulder-free map cost
+  /** `blocked | boulder | barrierWheel`. While a map has no boulders and no wheeled barrier this is the SAME
+   *  ARRAY as `blocked`, not a copy — which is what makes a boulder-free map cost
    *  nothing at all, in memory or in fields. It stops being an alias the
-   *  first time `setBoulder` is called. */
+   *  first time `setBoulder` is called, or a wheeled barrier is raised (`splitVehicleMask`). */
   private blockedVehicleMask: Uint8Array;
-  /** False until a boulder actually arrives. Decided once, at map load. */
+  /** False until a boulder or a wheeled barrier actually arrives, and then true for good: "the vehicle mask is its own
+   *  array". Decided at map load, except for a wheeled barrier staked mid-mission (GH-66, S3), which flips it once. The
+   *  snapshot header carries it, and a target that was not set up to the same answer refuses the snapshot. */
   private hasBoulders = false;
+  /** GH-66 (S1): 1 on a tile where a live `barrier.blocks: "wheeled"` structure stands: passable on foot, a wall to wheels
+   *  and tracks. Set by `addStructure`, cleared when that structure collapses or is removed, and NEVER written into
+   *  `blocked`, so the foot mask and every foot field are untouched. It is state (a collapse flips it), unlike `boulder`,
+   *  which is authored and left out of the hash. Hashed behind `barrierLive`. */
+  private readonly barrierWheel: Uint8Array;
+  /** GH-66 (S1): true once a structure of a wheeled barrier type is raised (not when the type is registered: every world
+   *  registers the whole catalogue). hash() folds `barrierWheel` only while set (the deferred fold, field works' D1 shape),
+   *  so a world with no wheeled barrier hashes exactly as it did. Never cleared. */
+  private barrierLive = false;
   readonly cover: Uint8Array;
   /** Elevation level 0-9 per tile, row-major. Stored and hashed; line of sight
    *  reads it (E2) and, since T1-A, so does the flow field -- a climb costs
@@ -2284,6 +2297,13 @@ export class Sim {
    *  fold), and the second scan never runs while it is false, so a world with no flagged placement runs exactly the
    *  code it ran before and moves no pin. Never cleared. */
   private civFireLive = false;
+  /** GH-1896 (the lead's ruling of 30 Nov 2026): the aircraft-only end rule's grace, in ticks; 0 is OFF, which every world is until a
+   *  versus annihilation room switches it on (`setAirOnlyRule`). A side whose every living unit is an aircraft (`UnitType.isAir`, the
+   *  authored `mobility.domain`) for this long has lost (`airOnlyLost`); a ground unit anywhere in the window resets it. Config, set once. */
+  private airOnlyGrace = 0;
+  /** GH-1896: per side, the tick its living units first were all aircraft (at least one alive), -1 while it holds a ground unit or has
+   *  none. Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
+  private readonly airOnlySince = new Int32Array(2).fill(-1);
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -2635,6 +2655,7 @@ export class Sim {
     this.blocked = new Uint8Array(tiles);
     this.boulder = new Uint8Array(tiles);
     this.blockedVehicleMask = this.blocked;
+    this.barrierWheel = new Uint8Array(tiles);
     this.cover = new Uint8Array(tiles);
     this.elevation = new Uint8Array(tiles);
     this.openGrid = new Uint8Array(tiles);
@@ -3016,10 +3037,7 @@ export class Sim {
    */
   setBoulder(x: number, y: number, b: boolean): void {
     const t = y * this.width + x;
-    if (b && !this.hasBoulders) {
-      this.hasBoulders = true;
-      this.blockedVehicleMask = new Uint8Array(this.blocked);
-    }
+    if (b) this.splitVehicleMask();
     this.boulder[t] = b ? 1 : 0;
     this.syncVehicleTile(t);
     this.recomputeFields();
@@ -3041,10 +3059,34 @@ export class Sim {
     return this.fields.length;
   }
 
-  /** Re-derive one tile of the vehicle mask after `blocked` moved under it.
+  /** Re-derive one tile of the vehicle mask after `blocked`, `boulder` or `barrierWheel` moved under it.
    *  A no-op while the mask is still an alias, which is the common case. */
   private syncVehicleTile(t: number): void {
-    if (this.hasBoulders) this.blockedVehicleMask[t] = this.blocked[t] | this.boulder[t];
+    if (this.hasBoulders) this.blockedVehicleMask[t] = this.blocked[t] | this.boulder[t] | this.barrierWheel[t];
+  }
+
+  /**
+   * The vehicle mask stops being an alias of `blocked` and becomes an array of its own (a boulder, or a wheeled barrier,
+   * is about to be written). Idempotent: the first call does the work.
+   *
+   * Done at map load this costs nothing, since no unit follows a field yet. Mid-mission (the first wheeled berm a player
+   * stakes, GH-66 S3) a vehicle that is following a field is following a FOOT field, because `fieldFor` collapses the vehicle
+   * domain onto the foot domain while the masks are one array. Each such unit is moved onto the vehicle field for the same
+   * goal, in ascending entity id, before the mask changes, so the exact incremental repair that follows brings that field
+   * to the new mask: one field per goal, paid once, here. Foot fields are untouched.
+   */
+  private splitVehicleMask(): void {
+    if (this.hasBoulders) return;
+    this.hasBoulders = true;
+    this.blockedVehicleMask = new Uint8Array(this.blocked);
+    if (this.fields.length === 0) return;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0 || this.fieldRef[i] < 0 || this.domainOf(i) !== DOMAIN_VEHICLE) continue;
+      const key = this.fieldGoalKey[this.fieldRef[i]];
+      if (key < 0) continue;
+      const gx = key % this.width;
+      this.fieldRef[i] = this.fieldFor(gx, (key - gx) / this.width, DOMAIN_VEHICLE);
+    }
   }
 
   /** Terrain changed (building raised, removed or levelled): every cached flow
@@ -3203,6 +3245,10 @@ export class Sim {
     // fields describing a map that no longer exists (GH-913 L2 repairs them, so they must stay exact).
     const owner = opts?.owner ?? type.owner;
     if (owner !== -1 && owner !== 0 && owner !== 1) throw new Error(`structure owner ${owner}, expected -1, 0 or 1`);
+    // GH-66 (S1): a wheeled barrier writes `barrierWheel`, never `blocked`. The vehicle mask must be its own array before
+    // the first tile is written, so every vehicle-mask flip below is recorded against the array that holds it.
+    const wheeled = type.barrierWheeled;
+    if (wheeled) this.splitVehicleMask();
     const id = this.structureCount_++;
     const w = this.width;
     let minX = w;
@@ -3220,7 +3266,8 @@ export class Sim {
         this.structureOfTile[t] = id;
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
-        this.blocked[t] = 1;
+        if (wheeled) this.barrierWheel[t] = 1;
+        else this.blocked[t] = 1;
         this.syncVehicleTile(t);
         this.noteFlip(t, footWas, vehWas);
         if (tx < minX) minX = tx;
@@ -3250,6 +3297,7 @@ export class Sim {
       this.stGateTimer[id] = 0;
       this.stGateHold[id] = 0;
       if (type.gate !== null) this.gateLive = true;
+      if (wheeled) this.barrierLive = true;
       // Centroid of the footprint, tile centres.
       this.stCx[id] = fx.add(fx.div(fx.fromInt(sumX), fx.fromInt(tiles.length)), HALF);
       this.stCy[id] = fx.add(fx.div(fx.fromInt(sumY), fx.fromInt(tiles.length)), HALF);
@@ -3309,13 +3357,16 @@ export class Sim {
     this.stHp[s] = 0;
     this.stChargeTicks[s] = 0; // a cancelled site takes any charge on it along (E6 G1)
     this.stChargeBy[s] = -1;
+    const wheeledGone = this.structureTypes[this.stTypeIdx[s]].barrierWheeled;
     this.beginFlips(this.stTiles[s].length);
     let flipped = false;
     try {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
-        this.blocked[t] = 0;
+        // A wheeled barrier never wrote `blocked`: it takes only its own column away (GH-66 S1).
+        if (wheeledGone) this.barrierWheel[t] = 0;
+        else this.blocked[t] = 0;
         // A boulder under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
         this.noteFlip(t, footWas, vehWas);
@@ -4847,6 +4898,54 @@ export class Sim {
   }
 
   /**
+   * GH-1896: switches the aircraft-only end rule on for this world. `graceTicks` of 1,200 is the lead's 60 s. It is a room's config,
+   * set once before the first tick by `buildMatchWorld` for an annihilation versus room and never by a mission, so a campaign world
+   * keeps `airOnlyGrace` at 0 and runs exactly the code it ran before. Refuses a second call with another value and a call mid-match.
+   */
+  setAirOnlyRule(graceTicks: number): void {
+    if (!Number.isInteger(graceTicks) || graceTicks < 1) throw new Error(`setAirOnlyRule: grace ${graceTicks} is not a positive whole number of ticks`);
+    if (this.tickCount !== 0) throw new Error('setAirOnlyRule: the rule is a room\'s config, set before the first tick');
+    if (this.airOnlyGrace !== 0 && this.airOnlyGrace !== graceTicks) throw new Error('setAirOnlyRule: already set to another grace');
+    this.airOnlyGrace = graceTicks;
+  }
+
+  /** GH-1896: the grace in force, 0 while the rule is off. */
+  get airOnlyRule(): number {
+    return this.airOnlyGrace;
+  }
+
+  /**
+   * GH-1896: whether `side` has had only aircraft alive for the whole grace and so has lost by the aircraft-only rule. False with the rule
+   * off, for a side that holds (or has just fielded) a ground unit, and for a side with no unit at all (that is a wipe, and the existing
+   * rule reads it). Read-only, from hashed state.
+   */
+  airOnlyLost(side: 0 | 1): boolean {
+    if (this.airOnlyGrace === 0) return false;
+    const since = this.airOnlySince[side];
+    return since >= 0 && this.tickCount - since >= this.airOnlyGrace;
+  }
+
+  /** GH-1896: the aircraft-only clocks, run once a tick on the state the tick leaves. Two O(N) passes' worth in one loop, only while the rule is on. */
+  private stepAirOnly(): void {
+    let air0 = false;
+    let air1 = false;
+    let ground0 = false;
+    let ground1 = false;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0) continue;
+      const s = this.side[i];
+      if (s !== 0 && s !== 1) continue;
+      // A casualty is not a force: a stabilised man never bleeds out, so counting him as a ground unit would hold an aircraft-only side's clock off for ever.
+      if (this.woundState[i] !== WOUND_NONE || this.unitTypes[this.typeIdx[i]].isWounded) continue;
+      if (this.unitTypes[this.typeIdx[i]].isAir) {
+        if (s === 0) air0 = true; else air1 = true;
+      } else if (s === 0) ground0 = true; else ground1 = true;
+    }
+    this.airOnlySince[0] = air0 && !ground0 ? (this.airOnlySince[0] >= 0 ? this.airOnlySince[0] : this.tickCount) : -1;
+    this.airOnlySince[1] = air1 && !ground1 ? (this.airOnlySince[1] >= 0 ? this.airOnlySince[1] : this.tickCount) : -1;
+  }
+
+  /**
    * GH-1438 E6 (the lead's ruling D18, Option A, 18 Nov 2026): mark `id` as a shooter that fires on civilians when it has
    * no target of the fighting sides in reach. Called by `MissionRuntime.spawnPlacement` for a side-1 placement marked
    * `fires_on_civilians`, and by nothing else: it is authored content, never a command, so no `Command` carries it and
@@ -4897,6 +4996,10 @@ export class Sim {
       this.pendingEvents.push({ kind: 'setupBell', tick: this.tickCount });
       this.resnapBlockedGoals();
     }
+    // GH-1946: men a medic delivered to the field (an evac point, a medevac) count their delay down and rejoin. FIRST in the tick, before
+    // every path that hands a man off (a ground carrier's `stepEvacuation`, an air carrier's lift in `stepAirCarriers` or an unload order in
+    // `applyCommands`), so the tick he is handed off counts nothing on any path and he rejoins EVAC_REJOIN_TICKS ticks later exactly.
+    this.stepRecovery();
     this.applyCommands();
     // GH-1438 E1: directly after the commands and before anything reads `blocked` (digging, detection, movement,
     // the fields), so passability is fixed for the whole tick.
@@ -4962,6 +5065,8 @@ export class Sim {
     // site whose structure fell anywhere in this tick is freed before the next
     // tick's commands can name it.
     this.stepConstruction();
+    // GH-1896: last, on the state this tick leaves. Nothing while the rule is off.
+    if (this.airOnlyGrace > 0) this.stepAirOnly();
     this.tickCount++;
     const out = this.pendingEvents;
     this.pendingEvents = [];
@@ -7250,6 +7355,10 @@ export class Sim {
         } else if (st < 0 || (st !== sFrom && st !== sTo)) {
           rise = BLOCK_RISE;
         }
+      } else if (this.barrierLive && this.barrierWheel[t] !== 0) {
+        // GH-66 (S1): a wheeled barrier is not in `blocked`, so it never occludes (it is `low_profile` by construction,
+        // `barrierFromJson`), but a sight line across it costs the same step of concealment a fence does.
+        if (coverCount < 8) coverCount++;
       }
       if ((this.elevation[t] + rise) * total > lineH) return -1;
       if (this.cover[t] !== 0 && coverCount < 8) coverCount++;
@@ -8451,10 +8560,18 @@ export class Sim {
    * garrison nor walk around, cuts through it. Four conditions, and each one is
    * carrying weight:
    *
-   * - it is going somewhere (`moving` with a live field). A defender holding
-   *   his own compound has no goal and so never fires on his own fence — there
-   *   is no notion of who owns a structure for him to appeal to, and this is
-   *   what stands in for it.
+   * - it is going somewhere (`moving` with a live field), or it is an attack-mover
+   *   that has arrived where it was sent (see "standing still" below). A defender
+   *   holding his own compound has no goal and so never fires on his own fence —
+   *   there is no notion of who owns a structure for him to appeal to, and this is
+   *   what stands in for it. GH-1907: until 30 Nov 2026 the code did not do this.
+   *   `moving` and the detour test spared only a unit that HAD a flow field, and
+   *   every other unit fell through to the scan, so a unit nobody ever ordered
+   *   (Free play's opposition, any placement with no stance) cut the neutral wall
+   *   within 2.5 tiles of it at tick 1. It now returns at once for a unit that is
+   *   neither moving nor holding an attack-move.
+   * - it is not an aircraft. A helicopter or a drone does not walk, so no wall is
+   *   in its way; it hovering a tile from a fence cut that fence with its chain gun.
    * - going through would actually help. The flow field already knows the true
    *   cost of walking to the goal around every wall on the map; compare it to
    *   the straight line and the surplus is the detour the terrain imposes.
@@ -8479,6 +8596,12 @@ export class Sim {
     // to appeal to. Breaching on our side is a decision, and there is a
     // `demolish` order to make it with.
     if (this.humanHeldBySide[this.side[i]] === 1) return -1;
+    // GH-1907: an aircraft never breaches (it flies over what a walker must cut through), and a unit that is neither on the move nor
+    // holding an attack-move has no goal and cuts nothing. `attackMove` stays set after an attack-move arrives (stepSweep reads it
+    // for exactly that), which is how an attacker "sent to a blind face" is told from a unit nobody ever ordered; a plain `move`
+    // that has arrived has done what it was sent to do and is idle.
+    if (this.unitTypes[this.typeIdx[i]].isAir) return -1;
+    if (this.moving[i] === 0 && this.attackMove[i] === 0) return -1;
     const w = this.width;
     const ux = this.posX[i] >> 16;
     const uy = this.posY[i] >> 16;
@@ -8499,12 +8622,20 @@ export class Sim {
         const hi = dx < dy ? dy : dx;
         const straight = COST_DIAG * lo + COST_ORTH * (hi - lo);
         if (field.costAt(myTile) <= straight + BREACH_DETOUR_SLACK) return -1;
+      } else if (this.attackMove[i] === 0 && ux === gx && uy === gy) {
+        // GH-1907: no direction out of the tile because it IS the goal tile. A plain move standing on its goal has arrived (its
+        // `moving` flag can outlive the arrival by a tick or more, and a unit halted here to fire keeps it): it is idle, and cuts
+        // nothing. An attack-move on its goal tile is the attacker "sent to a blind face" below. A tile with no direction out that
+        // is NOT the goal is a goal the field cannot reach, which is the case the breach exists for.
+        return -1;
       }
     }
-    // Standing still is not a reason to stop. A unit that has arrived where it
-    // was sent has no field left to consult, and an attacker sent to a blind
-    // face is standing in front of it precisely because somebody wants it
-    // opened. This is the half that makes the wall a battle rather than a
+    // Standing still is not a reason to stop, for a unit that HAS a goal. An
+    // attack-mover that has arrived where it was sent has no field left to
+    // consult, and an attacker sent to a blind face is standing in front of it
+    // precisely because somebody wants it opened. (GH-1907: this half is for an
+    // attack-move only; a unit that was never ordered, or whose plain move is
+    // done, returned above.) This is the half that makes the wall a battle rather than a
     // boundary: routed to a goal, the field always finds the long way round, so
     // an assault that only ever reacts to being stuck never cuts anything.
 
@@ -9476,7 +9607,11 @@ export class Sim {
       if (this.stAlive[struct] === 1 && this.prWillHit[pr] === 1) {
         // Masonry has no facing and no penetration roll: how much a round
         // hurts a building is a property of the round (STRUCT_DAMAGE).
-        const dmg = fx.mul(this.prDamage[pr], STRUCT_DAMAGE[this.prCls[pr]]);
+        let dmg = fx.mul(this.prDamage[pr], STRUCT_DAMAGE[this.prCls[pr]]);
+        // GH-66 (S1): a barrier type's own multiplier, on top. Null for every type that names none, so the damage path
+        // of a world with no `resist` is the line above and nothing else.
+        const resist = this.structureTypes[this.stTypeIdx[struct]].resist;
+        if (resist !== null) dmg = fx.mul(dmg, resist[this.prCls[pr]]);
         this.damageStructure(struct, dmg, this.prShooter[pr]);
       } else {
         this.groundImpact(pr, this.prAimX[pr], this.prAimY[pr]);
@@ -10038,6 +10173,9 @@ export class Sim {
   private evacuateAboard(car: number): void {
     for (let i = 0; i < this.count; i++) {
       if (this.carriedBy[i] !== car || this.alive[i] === 0 || !this.horsDeCombat(i)) continue;
+      // GH-1946: one of the carrier's own side's squad men (`woundParent` >= 0: never a last man, an enemy or a civilian)
+      // is HELD at the field and then rejoins; everyone else leaves alive at once, as ever. Read BEFORE `forgetWounded`.
+      const rejoins = EVAC_REJOIN_TICKS > 0 && this.woundParent[i] >= 0 && this.side[i] === this.side[car] && this.side[i] !== 2;
       this.forgetWounded(i);
       // GH-859 P1a exit, DEFENSIVE (cannot fire): `seat` is the only writer of `carriedBy` and it already
       // forgets, and `applyMove` skips a carried unit, so a carried unit is never in a group.
@@ -10051,6 +10189,13 @@ export class Sim {
       this.removed[i] = 1;
       this.moving[i] = 0;
       this.fieldRef[i] = -1;
+      if (rejoins) {
+        // Where he stands (the carrier's tile when he was delivered) is where the squad choice measures from.
+        this.woundState[i] = WOUND_ADMITTED;
+        this.admittedAt[i] = ADMITTED_AT_FIELD;
+        this.woundTimer[i] = EVAC_REJOIN_TICKS;
+        continue;
+      }
       this.woundState[i] = WOUND_GONE;
       this.pendingEvents.push({ kind: 'woundEvacuated', tick: this.tickCount, entity: i, carrier: car, side: this.side[car] });
     }
@@ -10143,6 +10288,7 @@ export class Sim {
     for (let i = 0; i < n; i++) {
       if (this.woundState[i] !== WOUND_ADMITTED) continue;
       const s = this.admittedAt[i];
+      if (s < 0) continue; // GH-1946: held at the field, `stepRecovery`'s
       if (this.stAlive[s] === 0) {
         this.woundState[i] = WOUND_GONE;
         this.admittedAt[i] = -1;
@@ -10222,7 +10368,28 @@ export class Sim {
    * GONE either way; he never comes back on the board as an entity.
    */
   private dischargePatient(i: number, s: number): void {
-    const postSide = this.aidSideOf(s);
+    this.settleWounded(i, this.aidSideOf(s), this.stCx[s], this.stCy[s]);
+  }
+
+  /**
+   * GH-1946: the field's counterpart of `stepAidPosts`' countdown. Once a tick, after `stepEvacuation`: every man HELD at the
+   * field (ADMITTED with `admittedAt` ADMITTED_AT_FIELD) counts `woundTimer` down and at 0 is settled by the post's own rule
+   * (`settleWounded`), measured from where he was delivered (his position: nothing moves a man who is off the board).
+   * Nothing without wound content, and nothing while the rule is off (`EVAC_REJOIN_TICKS` 0 holds nobody).
+   */
+  private stepRecovery(): void {
+    if (!this.woundLive || EVAC_REJOIN_TICKS <= 0) return;
+    for (let i = 0; i < this.count; i++) {
+      if (this.woundState[i] !== WOUND_ADMITTED || this.admittedAt[i] !== ADMITTED_AT_FIELD) continue;
+      const t = this.woundTimer[i] - 1;
+      this.woundTimer[i] = t;
+      if (t <= 0) this.settleWounded(i, this.side[i], this.posX[i], this.posY[i]);
+    }
+  }
+
+  /** The end of a patient's treatment, wherever it was (`dischargePatient`'s body): `side` the side whose post (or whose
+   *  field delivery) it was, (x, y) where the squad choice measures from. */
+  private settleWounded(i: number, postSide: number, x: Fx, y: Fx): void {
     const side = this.side[i];
     this.woundState[i] = WOUND_GONE;
     this.admittedAt[i] = -1;
@@ -10236,7 +10403,7 @@ export class Sim {
         let bestD = 0;
         for (let q = 0; q < this.count; q++) {
           if (!this.canRejoin(q, side, ti)) continue;
-          const d = distSqFx(fx.sub(this.posX[q], this.stCx[s]), fx.sub(this.posY[q], this.stCy[s]));
+          const d = distSqFx(fx.sub(this.posX[q], x), fx.sub(this.posY[q], y));
           if (squad >= 0 && d >= bestD) continue;
           squad = q;
           bestD = d;
@@ -10848,7 +11015,8 @@ export class Sim {
       const ny = uy + dy;
       if (nx < 0 || ny < 0 || nx >= this.width || ny >= this.height) continue;
       const t = ny * this.width + nx;
-      if (this.blocked[t] === 0) continue;
+      // GH-66 (S1): a wheeled barrier's tile is not in `blocked`, but it gives the same directional cover a sandbag wall does.
+      if (this.blocked[t] === 0 && !(this.barrierLive && this.barrierWheel[t] !== 0)) continue;
       const s = this.structureOfTile[t];
       if (s < 0 || this.stAlive[s] === 0) continue;
       const type = this.structureTypes[this.stTypeIdx[s]];
@@ -12679,14 +12847,17 @@ export class Sim {
     // A charge against a wall that fell some other way goes with it (E6 G1).
     this.stChargeTicks[s] = 0;
     this.stChargeBy[s] = -1;
-    const rubble = this.structureTypes[this.stTypeIdx[s]].rubbleCover;
+    const fallen = this.structureTypes[this.stTypeIdx[s]];
+    const rubble = fallen.rubbleCover;
     this.beginFlips(this.stTiles[s].length);
     let flipped = false;
     try {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
-        this.blocked[t] = 0;
+        // A wheeled barrier never wrote `blocked` (GH-66 S1); its collapse takes only its own column away.
+        if (fallen.barrierWheeled) this.barrierWheel[t] = 0;
+        else this.blocked[t] = 0;
         // A collapsed building leaves rubble a vehicle can cross; a boulder
         // under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
@@ -14341,11 +14512,25 @@ export class Sim {
       h = hashArray(h, this.stGateTimer);
       h = hashArray(h, this.stGateHold);
     }
+    // GH-66 (S1): the wheeled-barrier column, the deferred fold (`gateLive`'s shape). Nothing, no marker and no length
+    // word, is folded before a wheeled barrier is raised, so no golden, versus, net or economy pin moves. The vehicle mask
+    // itself is derived (`blocked | boulder | barrierWheel`) and stays out of the hash, as it always has.
+    if (this.barrierLive) {
+      h = hashWord(h, 0x42520066); // 'BR' GH-66
+      h = hashArray(h, this.barrierWheel);
+    }
     // GH-1438 E6: the civilian-fire flags, the deferred fold. Nothing before the first flag is set, so no golden,
     // versus, net or economy pin moves.
     if (this.civFireLive) {
       h = hashWord(h, 0x43460438); // 'CF' GH-1438
       h = hashArray(h, this.civFire);
+    }
+    // GH-1896: the aircraft-only clocks, the deferred fold: nothing (no marker, no length word) while the rule is off, so no golden,
+    // single-player, mission or witness pin moves; a versus annihilation room folds the grace and both clocks.
+    if (this.airOnlyGrace > 0) {
+      h = hashWord(h, 0x414f4c31); // 'AOL1' GH-1896
+      h = hashWord(h, this.airOnlyGrace);
+      h = hashArray(h, this.airOnlySince);
     }
     // Field works (#277), D1: the FW state block is folded only once `fwLive`
     // is set, and NOTHING at all is folded before that -- no marker, no length

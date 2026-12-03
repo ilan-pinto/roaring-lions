@@ -34,7 +34,7 @@ function roomDock(w: MatchWorld, cfg: MatchConfig, seat: 0 | 1): { dock: Reinfor
   const host = document.createElement('div');
   document.body.appendChild(host);
   const sent: Command[] = [];
-  const list: DockUnit[] = roomDockMenu(w.factions[me]).map((id) => ({
+  const list: DockUnit[] = roomDockMenu(w.doctrineBySide[me]).map((id) => ({
     id,
     name: byId[id].name,
     logistics: byId[id].cost.logistics,

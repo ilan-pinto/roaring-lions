@@ -100,7 +100,16 @@ yours; each one records what the next phase inherits.
   WorldGTAOPass (half resolution) → bloom (quarter resolution) → OutputPass →
   SMAAPass`; AO, bloom and SMAA are present or not by preset. The corner vignette is
   not a pass: it is the last statement of `OutputPass`'s shader (`vignette-pass.ts`, GH-829),
-  pixel-identical to the pass it replaced only because it rounds through half float first. Fog of war is
+  pixel-identical to the pass it replaced only because it rounds through half float first.
+  **The scene alpha is the FX transmittance (GH-1705 A1).** The translucent FX (particles, tracers, flipbooks,
+  smoke plume and screen, collapse shroud, fireball meshes, rain, beam, normal blast rings) blend their alpha as
+  `(ZERO, ONE_MINUS_SRC_ALPHA)` and the additive ones (additive blast rings, the support-aircraft glow) as
+  `(ZERO, ONE)`, with today's colour factors, through `writeTransmittance` (`fx-transmittance.ts`). The AO
+  composite (`AO_COMPOSITE_FRAGMENT`, and the node twin's one term) multiplies by `mix(1, ao, intensity * a)`, so
+  a fireball no longer carries the ground's contact shadow, and writes alpha 1. The output pass writes alpha 1 on
+  every preset, because `medium` and `low` have no AO pass and the legacy canvas is `alpha: true`. The ground
+  photograph forces its alpha bytes to 255 (`opaqueAlpha`). A ground mark, overlay, ring or unit body never
+  calls `writeTransmittance`: it keeps alpha 1, and AO darkens it as before. Fog of war is
   `shroud-texture.ts` + `fog-pass.ts` — a depth-reading post pass, not
   geometry. A muzzle flash is a pooled `PointLight` (`flash-light.ts`),
   not a ramp-index shift. `applyPalettePipeline`, `paletteColorNoConvert`, the
@@ -809,6 +818,19 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   and there is no twin. The depth material is a `customDepthMaterial`, which the census never walks, so `rl-holes-depth` is
   NOT listed. On node a holed building draws its band material without the hook: whole (no cut, lip, cracks, halo or
   interior), but still `DoubleSide` (the clone's side), and its shadow is uncut.
+- **The breach, not a disc (GH-1947, the lead, 1 Dec 2026: "the damage should not be round. It should be the physics of the
+  blast"; explosion-physics 7.6).** A class's `hole` row (`munitions.json`) is now `shape` (`pitted`, `ragged`, `coursed`,
+  `cut`, `bay`), `half_width_tiles` and `half_height_tiles` (replacing `radius_tiles`; growth scales both by one factor, capped
+  at 1.6x the class half-width), `spall_tiles`, `cracks {count, reach}` (reach in multiples of the larger half-extent),
+  `soot_tiles` and `rebar`. ONE mechanism: `units/building-holes-shapes.ts` writes the shapes and every mark once against
+  `Ops<T>` (the TSL twin runs it on nodes, `holeAt` on numbers, and `HOLES_PARS_GLSL` is its text, held to it by the number
+  oracle in `building-cut.node.test.ts` and the line pins in `holed-material.test.ts`). Per-hole uniforms: `uRlHoleC` (centre,
+  half-width), `uRlHoleA` (axis, seed), `uRlHoleS` (half-height, shape id, soot, spall), `uRlHoleK` (crack count, reach, rebar).
+  `pitted` NEVER discards (6-10 pits inside the soot radius: a grenade and a vest scar a wall, they do not hole it); `coursed`
+  quantises each 0.08 t row's half-width to 0.065 t (a tank round's toothed edge, stair-step cracks); `cut` is a rectangle with
+  straight sides; `bay` a superellipse. Soot replaces the char halo: radial, centred, never shifted up (the upward V is a fire
+  pattern), `gunmetal.3` toward `shadow.1` at the core. The Hellfire and the kamikaze warhead are `missile_he`, the vest is
+  `vest` (each their parent's blast channel for channel, another hole). A hole past its reach (`holeReachOps`) is skipped.
 - **Why world space, not object space** (the coordinator's ruling on PR 1221): a standing building never moves or rotates
   at runtime (placed once and frozen, `freezeStatic`; its facing is gated), so its world frame is its object frame; world
   space also keeps a hole round under the non-uniform `buildingFitFor` scale. Anything that moves a standing root must

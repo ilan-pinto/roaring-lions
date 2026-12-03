@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { FACTION_MATCHUP_MAPS, FLAG_SETUP_CAP_MINUTES as NET_FLAG_SETUP_CAP_MINUTES, FLAG_SETUP_MAPS, VERSUS_FAIR_MAPS, WIN_MODES as NET_WIN_MODES, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, economyRoom, validateConfig, winModeAllowed, winModeField, type MatchConfig } from '@lions/net';
 import { FLAG_SETUP_CAP_MINUTES, SETUP_BAND_TILES_48, SETUP_BAND_TILES_LARGE, SETUP_KIT, SETUP_SECONDS, STRUCTURE_SYMBOLS, TERRAIN_LEGEND, campYardZone, flagZone, parseMap, setupRegionOf, versusModeMissionOf, versusModes, versusRules, WIN_MODES, type MapJson, type VersusModeFileJson } from '@lions/data';
 import { maps } from '@lions/data/content';
-import { FOOT_OPEN, MODE_CAMP_REACH, OFFERED_MAPS, SETUP_BAND_TILES_48 as MJS_BAND_48, SETUP_BAND_TILES_LARGE as MJS_BAND_LARGE, SETUP_KIT as MJS_KIT, SETUP_SECONDS as MJS_SECONDS, WIN_MODES as MJS_WIN_MODES, setupRegion, versusModeFailures } from '../validate_versus_modes.mjs';
+import { FOOT_OPEN, MODE_CAMP_REACH, OFFERED_MAPS, SETUP_BAND_TILES_48 as MJS_BAND_48, SETUP_BAND_TILES_LARGE as MJS_BAND_LARGE, SETUP_KIT as MJS_KIT, SETUP_SECONDS as MJS_SECONDS, WIN_MODES as MJS_WIN_MODES, setupRegion, versusModeFailures, wheeledBarrierSymbols } from '../validate_versus_modes.mjs';
 import { CAMP_REACH, scanExit } from '../validate_versus_rules.mjs';
 import { LZ_SEARCH_TILES } from '../../packages/sim/src/tuning';
 import { SETUP_PLACEMENTS_PER_SIDE, fx } from '@lions/sim';
@@ -86,7 +86,8 @@ describe('the shipped win-mode files', () => {
     expect(winModeAllowed('flag', 'milh_flats')).toBe(false); expect(winModeAllowed('points', 'milh_flats')).toBe(true); expect(winModeAllowed('flag', 'milh_flats_l')).toBe(true);   // milh_flats refused for the flag, still offered for what it keeps
     expect(FLAG_SETUP_MAPS).toEqual(WIN_MODE_FAIR_MAPS.flag);
     expect(WIN_MODE_FAIR_MAPS.camp).toEqual(['wadi_tarfan', 'milh_flats', 'wadi_tarfan_l']); // forward camps; milh_flats (15,39)/(31,7): 52.4%, 96.5% by the goal; wadi_tarfan (13,18)/(33,28) and wadi_tarfan_l (26,30)/(68,64) with wipe after_camp (GH-976, 5 Nov); the others stay out: see config.ts
-    expect([...VERSUS_FAIR_MAPS].sort()).toEqual([...SEVEN].sort());
+    // GH-2003: The Long Crest is the eighth offered map, mirror only (annihilation), with NO modes file: it is in no `WIN_MODE_FAIR_MAPS` list above, and the loop below reads only the seven.
+    expect([...VERSUS_FAIR_MAPS].sort()).toEqual([...SEVEN, 'long_crest'].sort());
     for (const map of SEVEN) for (const mode of ['points', 'flag'] as const) expect(versusModes[map].modes[mode], `${map} ${mode}`).toBeDefined();
     // ...and the KDF-v-Sarim cells: the camp on the two Wadi Tarfans from either host (GH-1381, read on 4000-4287 under GH-1378 Q11);
     // no points or flag cell (the one points cell that passed, on wadi_tarfan_l at 10 per 100, was a kill race and was removed).
@@ -178,12 +179,32 @@ describe('the shipped win-mode files', () => {
     for (const { doc } of shipped) for (const mode of ['flag', 'points'] as const) expect(underAUnit(doc.map, ['kdf', 'kdf'], mode), `${doc.map} ${mode}`).toEqual([]);
   });
 
-  it('GH-976 P4: in every KDF-v-Sarim arrangement a mode file can be offered in, the grounds under a unit are exactly the known three, each a Sarim atgm_cell (an exemption that stops being true must be deleted)', () => {
+  it('GH-976 P4, GH-1360 S4, GH-1900: in every KDF-v-Sarim arrangement a mode file can be offered in, the only grounds under a unit are the tel_marum ones listed (none of these cells is offered)', () => {
     const found: string[] = [];
     for (const map of FACTION_MATCHUP_MAPS) for (const arr of ARRANGEMENTS.slice(1)) for (const mode of ['flag', 'points'] as const) found.push(...underAUnit(map, arr, mode));
-    // None of these cells is offered (`WIN_MODE_FAIR_FACTION_CELLS` is empty); the first explains tel_marum's flag row in the PR: a
-    // Sarim atgm_cell stands on the friendly flag ground in the KDF-host room, so a Sarim raid there begins with its hold running.
-    expect(found).toEqual(['tel_marum kdf/sarim flag friendly flag atgm_cell', 'wadi_tarfan kdf/sarim points bluff_near_1 atgm_cell', 'wadi_tarfan sarim/kdf points bluff_near_0 atgm_cell']);
+    // None of these cells is offered (`WIN_MODE_FAIR_FACTION_CELLS` is empty). Before GH-1360 S4 three Sarim `atgm_cell`s stood on a ground at tick 0 (tel_marum's friendly
+    // flag in the KDF-host room, and a bluff_near ground on wadi_tarfan in both orders), so a Sarim raid there began with its hold running. Each end now stands in the assembly
+    // layout, which retired the two wadi_tarfan entries. A room of two factions is an ECONOMY room: `reservedTiles` keeps its camps and income zones clear and plays no win
+    // mode, so a flag or points ground is not reserved there, and on tel_marum (whose assemblies are the largest and the nearest the middle) the layout and the GH-1900 table
+    // leave fourteen units on one (twelve before GH-2023; its two lines of seven Kornet teams put one more `atgm_cell` on `approach_s` in the KDF-host room and one on `valley_s`
+    // in the Sarim-host room, in cells that are not offered, and the 60/40 reading it was tuned to is on the placed and economy cells). That is a list, not a licence: the day a
+    // tel_marum win-mode cell is offered, this is the work (reserve the mode's grounds in an economy room and re-read the 60/40 band), and the count is not to go up again.
+    expect(found).toEqual([
+      'tel_marum kdf/sarim flag friendly flag atgm_cell',
+      'tel_marum kdf/sarim flag friendly flag atgm_cell',
+      'tel_marum kdf/sarim flag friendly flag sarim_rifles',
+      'tel_marum kdf/sarim flag hostile flag dozer_d9',
+      'tel_marum kdf/sarim flag hostile flag ifv_namer',
+      'tel_marum kdf/sarim points approach_s atgm_cell',
+      'tel_marum kdf/sarim points approach_s atgm_cell',
+      'tel_marum kdf/sarim points approach_s atgm_cell',
+      'tel_marum kdf/sarim points valley_s dozer_d9',
+      'tel_marum sarim/kdf flag hostile flag gun_truck',
+      'tel_marum sarim/kdf points valley_s gun_truck',
+      'tel_marum sarim/kdf points valley_s gun_truck',
+      'tel_marum sarim/kdf points valley_s gun_truck',
+      'tel_marum sarim/kdf points valley_s atgm_cell',
+    ]);
   });
 
   it('the three camp maps\' camps are point-symmetric about the map centre, forward of the seat, and read where they stand', () => {
@@ -891,6 +912,11 @@ describe('GH-976 v2: flag_setup', () => {
     }
     for (const sym of Object.keys(TERRAIN_LEGEND)) expect(FOOT_OPEN.has(sym), `terrain ${sym}`).toBe(TERRAIN_LEGEND[sym].blocked === 0);
     for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(FOOT_OPEN.has(sym), `structure ${sym}`).toBe(false);
+  });
+
+  it('wheeledBarrierSymbols (GH-66 S1): only a wheeled barrier\'s symbol is walkable, read from the catalogue it is given', () => {
+    expect(wheeledBarrierSymbols({ jersey: { symbol: 'j', barrier: { blocks: 'wheeled' } }, fence: { symbol: 'f', barrier: { blocks: 'all' } }, hall: { symbol: 'h' } })).toEqual(['j']);
+    expect(wheeledBarrierSymbols({})).toEqual([]);
   });
 });
 

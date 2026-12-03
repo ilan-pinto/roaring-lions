@@ -1,0 +1,65 @@
+# The issue-status flip at a merge into dev (the lead, 2 Dec 2026). When a PR into dev is merged,
+# tools/factory/dev-status.mjs reads the issues its body closes ("Closes GH-NNN") and gives each open, in-progress one
+# status:in-dev in place of status:in-progress: done for its week, ready for the next release. Nothing is closed: only
+# the promotion to main closes an issue (factory-promote-status.yml). Then the weekly milestone is brought in step
+# (tools/factory/weekly-milestone.mjs), so the issue sits in its week the day it merged.
+# A pull_request event runs this file from the merge on dev, so it works before the next promotion. It checks out dev
+# itself (reviewed, merged code), never the PR head, and runs only for a merged PR from this repository.
+# Tested by tools/src/factory/dev-status.test.ts. Node built-ins only, so no `pnpm install`.
+
+name: factory-dev-status
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [dev]
+
+# Issue labels and milestones; reading PRs. Nothing else.
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  flip:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A group per run: every merge gets its own flip, so none is dropped behind a pending one.
+    concurrency:
+      group: factory-dev-status-${{ github.run_id }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Mark the issues this merge closes as in dev
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: node tools/factory/dev-status.mjs --pr="$PR" --apply
+  milestone:
+    needs: flip
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Shared with factory-weekly-milestone.yml, so two runs never create the same week twice. The plan reads the whole
+    # repo, so a newer run replacing a pending one loses nothing.
+    concurrency:
+      group: factory-weekly-milestone
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Bring the weekly milestone in step
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/factory/weekly-milestone.mjs --apply

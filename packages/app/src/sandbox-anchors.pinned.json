@@ -35,8 +35,8 @@
       22
     ],
     "hostile": [
-      44,
-      24
+      4,
+      26
     ]
   },
   "khan_rafid": {
@@ -387,6 +387,16 @@
     "hostile": [
       75,
       20
+    ]
+  },
+  "long_crest": {
+    "friendly": [
+      20,
+      20
+    ],
+    "hostile": [
+      75,
+      75
     ]
   },
   "wadi_tarfan": {

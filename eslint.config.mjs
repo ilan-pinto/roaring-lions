@@ -3,7 +3,7 @@ import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import globals from 'globals';
 import { PORTED_FILES, portedFilesBlocks } from './tools/webgpu_ratchet.mjs';
-import { ROAR_FENCE, RENDER_DEP_SELECTOR, RATCHET_BASE } from './tools/webgpu_fences.mjs';
+import { ROAR_FENCE, COSMETICS_FENCE, RENDER_DEP_SELECTOR, RATCHET_BASE } from './tools/webgpu_fences.mjs';
 import { physicsFencePlugin } from './tools/physics_fence.mjs';
 
 const ECON_MSG = '@lions/economy imports @lions/sim and @lions/data only (GH-1075 A0, CLAUDE.md dependency direction).';
@@ -230,6 +230,7 @@ export default defineConfig(
       'packages/sim/src/snapshot-witness-worlds.test-helper.ts',
       'packages/sim/src/gate-world.test-helper.ts',
       'packages/sim/src/civ-fire-world.test-helper.ts',
+      'packages/sim/src/air-only-world.test-helper.ts',
     ],
     rules: {
       'no-restricted-globals': 'off',
@@ -307,7 +308,7 @@ export default defineConfig(
   {
     files: ['packages/worker/src/match/**/*.ts'],
     ignores: ['**/*.test.ts'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [ROAR_FENCE] }] },
+    rules: { 'no-restricted-imports': ['error', { patterns: [ROAR_FENCE, ...COSMETICS_FENCE] }] },
   },
   {
     files: ['packages/worker/src/**/*.ts'],
@@ -401,6 +402,7 @@ export default defineConfig(
               message: 'Only packages/render/src/three/** may import three.js, subpaths included.',
             },
             ROAR_FENCE,
+            ...COSMETICS_FENCE,
           ],
         },
       ],
@@ -411,12 +413,18 @@ export default defineConfig(
   // options, because a later block REPLACES an earlier one's `no-restricted-imports`.)
   {
     files: ['packages/render/src/three/**/*.ts', 'packages/sim/src/**/*.ts', 'packages/net/src/**/*.ts'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [ROAR_FENCE] }] },
+    rules: { 'no-restricted-imports': ['error', { patterns: [ROAR_FENCE, ...COSMETICS_FENCE] }] },
   },
   {
     files: ['packages/app/src/net/**/*.ts'],
     ignores: ['**/*.test.ts'],
-    rules: { 'no-restricted-imports': ['error', { ...APP_RESTRICTED, patterns: [...APP_RESTRICTED.patterns, ROAR_FENCE] }] },
+    rules: { 'no-restricted-imports': ['error', { ...APP_RESTRICTED, patterns: [...APP_RESTRICTED.patterns, ROAR_FENCE, ...COSMETICS_FENCE] }] },
+  },
+  // GH-1416 (guard C2): the mission start is where a unit type is registered and a mission handed to the sim, so a cosmetic may not be
+  // imported there either. The rest of packages/app may (the shelf, the avatar ladder and the badge surfaces are app UI).
+  {
+    files: ['packages/app/src/mission-start.ts'],
+    rules: { 'no-restricted-imports': ['error', { ...APP_RESTRICTED, patterns: [...APP_RESTRICTED.patterns, ...COSMETICS_FENCE] }] },
   },
   // GH-1223: presentation-only physics. Rapier only under packages/render/src/three/physics/, that folder only through
   // ThreeRenderer.ts. Its own rule, so no later `no-restricted-imports` block can replace it, and it sees `import()`.

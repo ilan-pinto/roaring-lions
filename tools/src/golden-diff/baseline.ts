@@ -82,7 +82,8 @@
 //    before the freeze and again after it. A range without a sample size
 //    beside it is an anecdote.
 
-import { backendTerm, type BackendKind } from './backend';
+import { backendTerm, type BackendKind, type GpuArm } from './backend';
+import { HEIGHT_BLEND_LAYER } from './height-blend-gate';
 import type { DiffSummary, Region } from './diff';
 
 /**
@@ -108,6 +109,10 @@ export interface LayerCheckSpec {
    *  defined to be absent in the framing (bloom on a scene with no HDR, the repaint control), and for the parity job's zero band.
    *  A `zero` check ignores `minMeanAbsChannelDelta` / `minDiffPixels` (set them to 0, so a reader sees there is no floor). */
   kind?: 'floor' | 'zero';
+  /** GH-1226 S7: the arms this check runs on. Absent means every arm (today's behaviour for every existing check). A layer that exists on one renderer
+   *  only (the node ground's height blend: a no-op on legacy) needs a different question per arm: `legacy` must move nothing, a node arm must move the frame,
+   *  and the two never share a check. `checksForArm` is the one reader. */
+  arms?: readonly GpuArm[];
   /** A `DEBUG_LAYERS` name (`packages/render/src/three/debug-layers.ts`). An
    *  unknown one THROWS in the page rather than reading as a dead layer. */
   layer: string;
@@ -460,33 +465,14 @@ const GH1361_GLINT =
   '1400x900, quality high. Hiding `glint` writes the shared gain to 0 (a flag `stepSunGlint` consults every frame): the HDR point on a ' +
   'lined-up barrel and its bloom halo fall away. Floors are a third of the smallest run, rounded down. ';
 
-/**
- * GH-1837: the gated soft-particle check (the lead's rulings of 18 and 26 Nov), on the gated frames that hold dust and exhaust FX
- * at `high`, where soft particles are on (`SOFT_PARTICLES_PRESET_LIVE`). Hiding `soft-depth` puts both legacy consumers (the
- * flipbook's smoke pass and the band-2 dust tier) back on their shipped programs, so the frame must move where dust meets the
- * ground. The WORLD view only: the HUD strip (top 48 px) and the minimap (from x 1170) are out, so a minimap change cannot pass it.
- *
- * WHAT IT CATCHES, plainly: soft particles switched off at `high` (no snapshot: hiding the layer then moves 0.0000). NOT subtler
- * regressions (a fade too wide, too narrow, inverted or on the wrong tier): these frames barely put dust on the ground, so the
- * signal and the floors are small. GH-1873 is the real witness, a gated frame with smoke on the ground.
- *
- * Readings (three, bit-identical): ci.yml run 46001159799 attempts 1 and 2 and run 46021568530, linux-x64-swiftshader, 1400x900,
- * targetTick 140. Floors are a third of the reading, rounded down; every footprint is under SUB_THRESHOLD_PX, so the pixel floor is
- * 0 and the magnitude floor carries it. `fogged` read 1 px / 0.0002 and carries no check (the factory manager's ruling: gate
- * `graded`, `vehicle` and `kitted`, drop any frame that reads 0.0000 on any of the three).
+/*
+ * GH-1837's `soft-depth` layer checks on `vehicle`, `kitted` and `graded` (PR 1870) are RETIRED by the lead's ruling of
+ * 29 Nov 2026 (GH-1705 A1, PR 1856). On dev they read 1 px / 0.0007, 0 px / 0.0007 and 1 px / 0.0010. A1's FX alpha plus the
+ * lobed smoke_puff (4701976c4) cut that to 0 px / 0.0002, 1 px / 0.0003 and 0 px / 0.0002 (ci.yml run 46164837155 attempt 2,
+ * linux-x64-swiftshader), under the floors of 0.0002 / 0.0002 / 0.0003. A signal of 0.0002 is not worth gating. The soft-particle
+ * witness is GH-1873's `soft-smoke` frame (PR 1878: 2641 px / 0.2290 on three CI readings). Until it lands, no soft-particle check
+ * is gated.
  */
-function softDepthCheck(minMeanAbsChannelDelta: number, reading: string): LayerCheckSpec {
-  return {
-    layer: 'soft-depth',
-    region: { x: 0, y: 48, w: 1170, h: 852 },
-    minDiffPixels: 0,
-    minMeanAbsChannelDelta,
-    rationale:
-      `GH-1837: hiding the soft-particle depth fade (\`soft-depth\`) moves the world view by ${reading} on all three CI readings. ` +
-      `Floor a third of that, rounded down (0 px, ${minMeanAbsChannelDelta}). Catches soft particles switched off at high, not subtler ` +
-      'regressions (GH-1873). WATCHED GOING RED: `SOFT_PARTICLES_PRESET_LIVE = false`, a pushed run on PR 1870, since reverted.',
-  };
-}
 
 const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
   quiet: {
@@ -1278,7 +1264,6 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           '1400x900, targetTick 140). Floors are a third of the smallest, rounded down (102, 0.0047). `fogged` read 144 px / 0.0068 (< 200 px) and carries no check. ' +
           'WATCHED GOING RED: forcing the legacy `uOutlineWidth` uniform to 0 (a pushed run, ci.yml 42611764482, commit a11abd304, since reverted) reads 0 px / 0.0000 here, under both floors: FAIL.',
       },
-      softDepthCheck(0.0002, '1 px / 0.0007'),
     ],
     rationale:
       'whole frame, mesh vehicles plus continuous dust/exhaust FX. 40 px / 0.004 since GH-803 ' +
@@ -1399,7 +1384,6 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           '1400x900, targetTick 140). Floors are a third of the smallest, rounded down (102, 0.0047). `fogged` read 144 px / 0.0068 (< 200 px) and carries no check. ' +
           'WATCHED GOING RED: forcing the legacy `uOutlineWidth` uniform to 0 (a pushed run, ci.yml 42611764482, commit a11abd304, since reverted) reads 0 px / 0.0000 here, under both floors: FAIL.',
       },
-      softDepthCheck(0.0002, '0 px / 0.0007'),
     ],
     rationale:
       "whole frame, `vehicle`'s mesh vehicles carrying the sandbox ladder's kit. 40 px / 0.004 since " +
@@ -1527,7 +1511,6 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           '1400x900, targetTick 140). Floors are a third of the smallest, rounded down (102, 0.0041). `fogged` read 144 px / 0.0068 (< 200 px) and carries no check. ' +
           'WATCHED GOING RED: forcing the legacy `uOutlineWidth` uniform to 0 (a pushed run, ci.yml 42611764482, commit a11abd304, since reverted) reads 0 px / 0.0000 here, under both floors: FAIL.',
       },
-      softDepthCheck(0.0003, '1 px / 0.0010'),
     ],
     rationale:
       'whole frame: `vehicle`\'s mesh vehicles under the dusk preset and the dusk grade. 40 px / 0.004, `vehicle`\'s ' +
@@ -2091,6 +2074,39 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       'moves it per process. Ceilings carried from aftermath; NO baseline yet: the first comes from CI at the ' +
       'post-merge bless, after the lead has seen it (GH-1223).',
   },
+  'soft-smoke': {
+    // GH-1400, `SOFT_SMOKE_SCENARIO`: the soft-particle G-visual witness. No baseline exists in ANY environment: it ships
+    // in the change that adds it, and the first comes from CI and the post-merge bless after the lead has seen it. CI's
+    // `visual` job is red until then (the `fogged`, `aftermath`, `rubble` and `ragdoll` precedent). Do not bless from the
+    // branch.
+    //
+    // 40 px / 0.004 is `aftermath`'s own ceiling, carried over: the same map, camera, zoom and tick, plus a smoke field
+    // aged on a FIXED frame. Re-derive it from the first CI readings, as GH-803 did; if two captures of one commit
+    // disagree past it, that is a finding about the smoke field's clock, not a number to widen.
+    region: null,
+    maxDiffPixels: 40,
+    maxMeanAbsChannelDelta: 0.004,
+    layerChecks: [
+      {
+        layer: 'soft-depth',
+        // The WORLD view only: the HUD strip (top 48 px) and the minimap (from x 1170) are out. The one-run probe's
+        // `aftermath` and `relief` readings were all minimap pixels, so a whole-frame check could pass on the minimap.
+        region: { x: 0, y: 48, w: 1170, h: 852 },
+        minDiffPixels: 880,
+        minMeanAbsChannelDelta: 0.0763,
+        rationale:
+          'GH-1873 (GH-1400 G-visual): hiding the soft-particle depth fade (`soft-depth`: both legacy consumers back on their shipped ' +
+          'programs) moves the world view by 2641 px / 0.2290 where six smoke fields stand on the ground, on all three CI readings, ' +
+          'bit-identical (ci.yml run 46055616289 attempts 1 and 2, run 46059436724 attempt 2; linux-x64-swiftshader, 1400x900, ' +
+          'targetTick 300). Floors a third of that, rounded down (880, 0.0763). WATCHED GOING RED: `rlSoftFade` forced to return 1.0 ' +
+          '(soft particles still on, the fade dead), a pushed run on the GH-1873 PR, since reverted.',
+      },
+    ],
+    rationale:
+      "whole frame, aftermath's qarn_hadid framing @ (34.5,32), zoom 2.2, tick 300, plus six rocket landings aged 720 ms " +
+      'on a fixed 16 ms frame: smoke billows on the ground, the soft-particle fade\'s witness (GH-1400). Ceilings carried ' +
+      'from aftermath; NO baseline yet: the first comes from CI at the post-merge bless, after the lead has seen it.',
+  },
   dusk: {
     // NOT GATED, deliberately and from birth (spec §3.6: "`dusk` is a
     // report-only capture"), the same way `combat` is NOT GATED as a finding
@@ -2173,12 +2189,91 @@ const BLOOM_ZERO_CHECK: LayerCheckSpec = {
  */
 const BLOOM_ZERO_SCENARIOS: readonly string[] = ['quiet', 'open-ground', 'vehicle', 'kitted', 'fogged', 'graded'];
 
+/** The scenarios the node ground's height blend can be seen in: highland ground, rock in the frame (census 23-31% at the play zoom, design 2.4 / section 1.4). */
+export const HEIGHT_BLEND_ROCK_SCENARIOS: readonly string[] = ['relief', 'aftermath'];
+/** The scenario with no height and no slope at all: the stage contributes 0 there. */
+export const HEIGHT_BLEND_FLAT_SCENARIOS: readonly string[] = ['quiet'];
+
+/**
+ * GH-1226 S7 (design 2026-11-12 section 6, gate G7), LEGACY arm: hiding `height-blend` moves NOTHING. The layer is a no-op on the legacy renderer (no record,
+ * `setHeightBlendVisible` returns 0), and the legacy program is pinned unchanged by L2; this is the same fact on the pixels, from the existing baselines with no
+ * bless. Sound only where the zero-time repaint control reads exactly 0: neither scenario declares a `repaintControl` override, so each is held to the global 0.
+ * Falsified by reading `amp` (or anything of the height blend) in the legacy ground GLSL: the legacy frame then moves with the layer.
+ */
+const HEIGHT_BLEND_LEGACY_ZERO: LayerCheckSpec = {
+  kind: 'zero',
+  arms: ['legacy'],
+  layer: HEIGHT_BLEND_LAYER,
+  minMeanAbsChannelDelta: 0,
+  minDiffPixels: 0,
+  rationale:
+    'ZERO check (no floor), LEGACY arm only: the height blend is a node-ground effect, so on the shipping renderer hiding its layer must move exactly nothing. ' +
+    'Pinned beside L2 (the legacy ground program equals main\'s): this is the same claim on the pixels. Falsified by reading `amp` in the legacy ground GLSL.',
+};
+
+/**
+ * GH-1226 S7, NODE arms (`webgl2`, `webgpu`): hiding `height-blend` must MOVE the frame on the two scenarios that frame rock (about 23-31% of the frame, the
+ * census). Each scenario has its own floor, a third of the smallest CI reading of it, rounded down (`baseline.test.ts`'s `MEASURED` holds the readings).
+ * ci.yml run on PR 1943, linux-x64-swiftshader, `visual-backends` webgl2 and webgpu arms, hiding the layer with the parity hide held for every other reading:
+ *   relief    webgl2 23572 px / 1.1214, webgpu 23581 px / 1.1200;
+ *   aftermath webgl2 153879 px / 8.4454, webgpu 153643 px / 8.4311.
+ * Bless from CI numbers only. Falsified by tones equal to the base (amplitudes 0): hiding the layer then moves 0.
+ */
+const HEIGHT_BLEND_NODE_FLOORS: Readonly<Record<string, { px: number; mean: number }>> = {
+  relief: { px: 7857, mean: 0.37 },
+  aftermath: { px: 51214, mean: 2.81 },
+};
+const heightBlendNodeFloor = (id: string): LayerCheckSpec => {
+  const f = HEIGHT_BLEND_NODE_FLOORS[id];
+  if (f === undefined) throw new Error(`no height-blend node floor for scenario ${id}`);
+  return {
+    arms: ['webgl2', 'webgpu'],
+    layer: HEIGHT_BLEND_LAYER,
+    minMeanAbsChannelDelta: f.mean,
+    minDiffPixels: f.px,
+    rationale:
+      'NODE arms only: the node ground tints slopes, crests and hollows toward pale limestone and loess, so on a frame that is a quarter rock, hiding the layer ' +
+      'must move many pixels. Floors are a third of the smallest CI reading. Falsified by tones equal to the base (amplitudes 0): it then moves 0.',
+  };
+};
+
+/**
+ * GH-1226 S7, NODE arms: hiding `height-blend` moves NOTHING on the flat scenario. The stage adds exactly 0 where there is no height and no slope (the field's
+ * flat bytes are R 0, G 128; the identity is a bit-equality in G1), so this reads only what the compiler did to the rest of the program. Falsified by the texture
+ * edge without its `eRaw` factor (the flat identity breaks).
+ */
+const HEIGHT_BLEND_NODE_ZERO: LayerCheckSpec = {
+  kind: 'zero',
+  arms: ['webgl2', 'webgpu'],
+  layer: HEIGHT_BLEND_LAYER,
+  minMeanAbsChannelDelta: 0,
+  minDiffPixels: 0,
+  rationale:
+    'ZERO check (no floor), NODE arms only: on flat ground (no height, no slope) the blend stage contributes exactly 0, so hiding its layer moves exactly nothing. ' +
+    'Falsified by the texture edge without the `eRaw` factor.',
+};
+
+/** The checks a scenario carries beyond its declared ones: the bloom zero check (GH-943 P1) and the three height-blend checks (GH-1226 S7), each on its own scenarios. */
+function appendedChecks(id: string, spec: BaselineSpec): readonly LayerCheckSpec[] {
+  if (!isGated(spec)) return [];
+  const out: LayerCheckSpec[] = [];
+  if (BLOOM_ZERO_SCENARIOS.includes(id)) out.push(BLOOM_ZERO_CHECK);
+  if (HEIGHT_BLEND_ROCK_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_LEGACY_ZERO, heightBlendNodeFloor(id));
+  if (HEIGHT_BLEND_FLAT_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_NODE_ZERO);
+  return out;
+}
+
 export const BASELINES: Readonly<Record<string, BaselineSpec>> = Object.fromEntries(
-  Object.entries(BASELINES_DECLARED).map(([id, spec]) => [
-    id,
-    BLOOM_ZERO_SCENARIOS.includes(id) && isGated(spec) ? { ...spec, layerChecks: [...(spec.layerChecks ?? []), BLOOM_ZERO_CHECK] } : spec,
-  ])
+  Object.entries(BASELINES_DECLARED).map(([id, spec]) => {
+    const extra = appendedChecks(id, spec);
+    return [id, extra.length === 0 ? spec : { ...spec, layerChecks: [...(spec.layerChecks ?? []), ...extra] }];
+  })
 );
+
+/** The checks of `spec` that run on `arm`: those with no `arms` field (every arm) and those that name it. */
+export function checksForArm(spec: BaselineSpec, arm: GpuArm): readonly LayerCheckSpec[] {
+  return (spec.layerChecks ?? []).filter((c) => c.arms === undefined || c.arms.includes(arm));
+}
 
 /** `gated` defaults to true so a new entry has to opt OUT of the gate rather
  *  than opt in -- the direction that fails loudly when someone forgets. */

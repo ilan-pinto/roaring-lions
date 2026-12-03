@@ -59,11 +59,13 @@ describe('nextSlices', () => {
       issue(6, [READY, 'status:in-progress', 'lane:A', 'risk:R1-app']),
       issue(7, [READY, 'status:done', 'lane:A', 'risk:R1-app']),
       issue(8, [READY, 'lane:A', 'risk:R1-app']),
+      issue(9, [READY, 'status:in-dev', 'lane:A', 'risk:R1-app']),
     ]);
     expect(r.byLane.A?.map((s) => s.number)).toEqual([8]);
     expect(r.skipped).toEqual([
       { number: 6, reason: 'carries status:in-progress' },
       { number: 7, reason: 'carries status:done' },
+      { number: 9, reason: 'carries status:in-dev' },
     ]);
   });
 

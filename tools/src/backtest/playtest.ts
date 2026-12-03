@@ -563,7 +563,10 @@ void eq3;
 // GH-1438 (the earnability follow-up): the winning plans now also earn three secondaries they never went for, `take_the_coast_road` (II), `take_the_water_point` (III) and, for Bir Tarsha, `take_the_roof` (II): 30/30 at Standard for the first two, and the roof on 29 of 30 Standard seeds (seed 4 misses), 30/30
 // at Easier and at Harder. None carries, so no ladder pin moves.
 const ql1 = run('qasr_liwan_1_recon', QASR_LIWAN_PLANS.qasr_liwan_1_recon, {}, 'victory', 'qasr_liwan_1_recon', 3);
-passiveAcrossSeeds('qasr_liwan_1_recon', 'qasr_liwan_1_recon (no orders)', 'withdrawn');
+// GH-1907: this control read `withdrawn` (the 12-minute clock) while the enemy's unordered militia cut the walls round the civilian's yard from tick 1: its shots set the
+// civilian walking and `walk_one_out` (300 s) COMPLETED at tick 5,427 with nobody ordered, a free primary for a player who does nothing. With no wall cut the civilian
+// stays where it is, the 300 s deadline passes and the mission is lost at 5.0 min by that objective: `defeat` on 30/30 seeds. The winning plan is unchanged (1.2 -> 1.1 min).
+passiveAcrossSeeds('qasr_liwan_1_recon', 'qasr_liwan_1_recon (no orders)', 'defeat');
 const qlLed1 = { ...ql1 };
 const ql2 = run('qasr_liwan_2_foothold', QASR_LIWAN_PLANS.qasr_liwan_2_foothold, qlLed1, 'victory', 'qasr_liwan_2_foothold');
 passiveAcrossSeeds('qasr_liwan_2_foothold', 'qasr_liwan_2_foothold (no orders)', 'defeat', qlLed1);
@@ -4174,7 +4177,13 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // Was 9242. The credit ladder is over 47 missions now (was 39). Nothing older moved; the towns do not share a ledger on the ladder (each starts on `{}`), so the two sums add.
 // Khan Rafid IV (the fourth Khan Rafid mission, 22 Nov 2026, PR 1733): +180 (IV pays 180 on seed 424242, 2 stars, Conduct 100, the jeep plan); no other mission
 // reads its ledger. With all three (the merge of dev into PR 1737): 11176 over 48 missions, read off the printed ladder of a full playtest on the merged tree. Was 10996.
-const LADDER_CREDITS = 11176;
+// 2026-12-02, PR 1937 merging dev: GH-1907 (11176 -> 11160, -16) and GH-1963 (11176 -> 11188, +12) land together, 11128, read off the printed
+// ladder of a seed-424242 run on the merged branch (`PT_PLAN_SWEEP=0`). They share missions and interact: summed they would read 11172, measured it is 44 lower. Stars 113 and intel 61 of 65 did not move.
+// GH-1907: an enemy that was never ordered no longer cuts the neutral wall beside it (and an aircraft never does), so the plans' fights through
+// ex-defect openings change slightly in ROE, losses and time on 11 missions; Bir Tarsha III keeps its 195 because its two authored atgm cells
+// carry `stance: { kind: "breach" }` and cut the same six walls on purpose. GH-1963: tracked hulls pivot at 35 to 40 deg/s (the lead's ruling of
+// 1 Dec); the credit moves are Conduct bonuses that follow where the slower hulls come to rest. Stars (113) did not move. Was 11176.
+const LADDER_CREDITS = 11128;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);

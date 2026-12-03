@@ -42,6 +42,7 @@ import { builtShare } from '../../packages/app/src/ambience';
 import { standMapStructures } from '../../packages/app/src/map-sim';
 import { sandboxAnchors } from '../../packages/app/src/sandbox-anchors';
 import { versusForceOf, versusSpawns } from '../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../packages/app/src/net/versus-reserved';
 import { versusRulesFailures } from '../validate_versus_rules.mjs';
 import { contourWander, fatStairs } from './relief_census';
 import { measureVersus, type VersusVisibilitySpec } from './map_visibility';
@@ -340,20 +341,12 @@ export function verifyLargeMap(json: MapJson, rules: VersusRulesJson, spec: Larg
     }
   }
   for (const [f0, f1] of PAIRINGS) {
-    // The real placer, on a fresh world per pairing: every unit lands on its formation tile.
+    // The real placer, on a fresh world per pairing: the mirror pairing's two ends are each other's half-turn twin.
+    // GH-1360 S4: `versusSpawns` lays each end out in the assembly, so a unit no longer stands on its formation tile; what stays checkable, and is checked above, is that
+    // every formation tile is open to wheels and off the camps, and (below) that the mirror pairing's two ends are each other's half-turn twin.
     const w = world(json);
-    const force = versusSpawns(w.sim, w.typeOf, anchors, [f0, f1]);
+    const force = versusSpawns(w.sim, w.typeOf, anchors, [f0, f1], undefined, [undefined, undefined], roomReserved(w.map, [f0, f1]));
     const tileOf = (e: number): Pt => [w.sim.state.posX[e] / 65536 - 0.5, w.sim.state.posY[e] / 65536 - 0.5];
-    let moved = 0;
-    for (const side of [0, 1] as const) {
-      const [ax, ay] = side === 0 ? seat0 : seat1;
-      const sgn = side === 0 ? 1 : -1;
-      versusForceOf(side === 0 ? f0 : f1).forEach(([, dx, dy], i) => {
-        const got = tileOf(force.bySide[side][i]);
-        if (got[0] !== ax + sgn * dx || got[1] !== ay + sgn * dy) moved++;
-      });
-    }
-    if (moved > 0) fail(`spawns: ${f0}/${f1}: ${moved} units were not placed on their formation tile`);
     if (f0 === f1) {
       force.bySide[0].forEach((e, i) => {
         const m = mirror(tileOf(e));
@@ -586,7 +579,7 @@ export const SPECS: Readonly<Record<string, () => LargeMapSpec>> = {
       { name: 'centre', zone: 'centre_ford' },
     ],
   }),
-  // GH-1802 (M2 of GH-974). The Long Crest, STAGED (docs/campaign/staged_maps/long_crest): one highland crest between the seats
+  // GH-1802 (M2 of GH-974). The Long Crest, OFFERED since GH-2003 (read from the data registry like any shipped map; mirror only): one highland crest between the seats
   // with three wheeled doors (the saddle village and two notches), so the cut has three crossings. `saddle_gate` stands beside
   // `centre` on the seam, so both are alone. The hamlets are income zones (farm_*), so the 92% scoring cap binds them.
   long_crest: () => ({
@@ -599,7 +592,6 @@ export const SPECS: Readonly<Record<string, () => LargeMapSpec>> = {
     triangles: { window: 48, control: 'milh_flats' },
     coverShare: [0.1, 0.14],
     lone: ['centre', 'saddle_gate'],
-    unoffered: true,
     crossings: [
       { name: 'saddle', marker: 'saddle_gate', radius: 6 },
       { name: 'notch_0', marker: 'notch_0' },
@@ -638,7 +630,7 @@ export async function verifyVersusVisibility(json: MapJson, rules: VersusRulesJs
 }
 
 /** The maps a large-map spec reads from docs/campaign/staged_maps instead of the data registry: authored, measured, NOT offered. */
-const STAGED_IDS: ReadonlySet<string> = new Set(['milh_flats_l_redo', 'rujm_sawda_redo', 'wadi_tarfan_l_redo', 'long_crest', 'market_town']);
+const STAGED_IDS: ReadonlySet<string> = new Set(['milh_flats_l_redo', 'rujm_sawda_redo', 'wadi_tarfan_l_redo', 'market_town']);
 
 /** A STAGED large map (see STAGED_IDS): its map and rules as the generator wrote them, read from disk, never from `@lions/data`. */
 export function staged(id: string): { json: MapJson; rules: VersusRulesJson; spec: LargeMapSpec } {

@@ -240,3 +240,139 @@ describe('check_backdrop_meshes', () => {
     expect(mention(r, /malformed rl_anchors/)).toBe(true);
   });
 });
+
+/**
+ * GH-1402 S2: the gate is per kit, from the kit registry (`tools/backdrop/kits.json`). A second kit with its own
+ * closed piece list and a 1024 atlas is a registry row, not code. Each case hands the real function a kit table
+ * written out here (literal oracle) and the shipped K1 bytes, under K1's name or a second kit's.
+ */
+type KitTable = Record<string, { pieces: Record<string, number>; no_lod1: string[]; atlas_px: number; textured: boolean }>;
+const K1_PIECES = JSON.parse(readFileSync(path.join(REPO, 'tools', 'backdrop', 'kits.json'), 'utf8')).kits.wadi_halam_kit.pieces as Record<string, number>;
+const K1_ROW = { pieces: K1_PIECES, no_lod1: ['bd_olive', 'bd_house'], atlas_px: 2048, textured: true };
+const K2_ROW = { pieces: { bp_field_far_a: 8000, bp_eucalyptus: 64 }, no_lod1: ['bp_eucalyptus'], atlas_px: 1024, textured: true };
+
+/** Writes the shipped K1 bytes under each of `files` in a fresh directory and runs the gate with `kits`. */
+function gateKits(name: string, files: string[], kits: KitTable): string[] {
+  const dir = path.join(scratch, name);
+  mkdirSync(dir, { recursive: true });
+  for (const f of files) writeFileSync(path.join(dir, `${f}.glb`), shipped);
+  const out = execFileSync(
+    'python3',
+    [
+      '-c',
+      'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; ' +
+        'k = {i: dict(r, no_lod1=set(r["no_lod1"])) for i, r in json.loads(sys.argv[3]).items()}; ' +
+        'print(json.dumps(v.check_backdrop_meshes(sys.argv[2], kits=k)[0]))',
+      path.join(REPO, 'tools'),
+      dir,
+      JSON.stringify(kits),
+    ],
+    { encoding: 'utf8' }
+  );
+  return JSON.parse(out) as string[];
+}
+
+describe('check_backdrop_meshes, per kit (GH-1402 S2)', () => {
+  it('passes K1 beside a registered second kit, and holds the second kit to ITS list and atlas', () => {
+    // mutation: the piece check reads the union of the kits -> the K1 pieces in the K2 file pass; the atlas check
+    // reads one global edge -> the 2048 atlas in the K2 file passes
+    const f = gateKits('two-kits', ['wadi_halam_kit', 'coastal_plain_kit'], { wadi_halam_kit: K1_ROW, coastal_plain_kit: K2_ROW });
+    expect(f.filter((x) => x.startsWith('wadi_halam_kit.glb'))).toEqual([]);
+    expect(f.some((x) => /^coastal_plain_kit\.glb: mesh node .* outside the closed piece list of 'coastal_plain_kit'/.test(x))).toBe(true);
+    expect(f.some((x) => /^coastal_plain_kit\.glb: the atlas is \(2048, 2048\), expected a 1024x1024 JPEG/.test(x))).toBe(true);
+    expect(f).toContain("coastal_plain_kit.glb: no mesh node for piece 'bp_field_far_a' -- a map's piece list can name it");
+  });
+
+  it("names a registered kit whose file is missing, by the registry's own name", () => {
+    const f = gateKits('k2-missing', ['wadi_halam_kit'], { wadi_halam_kit: K1_ROW, coastal_plain_kit: K2_ROW });
+    expect(f).toEqual(["coastal_plain_kit.glb: 'coastal_plain_kit' is in TEXTURED_BACKDROP_EXEMPT but art/meshes/backdrop/ has no such file"]);
+  });
+
+  it("reads each kit's own LOD1 rule", () => {
+    // mutation: the no-LOD1 test reads a global tuple -> the olive and house pass with an empty no_lod1
+    const f = gateKits('no-lod1', ['wadi_halam_kit'], { wadi_halam_kit: { ...K1_ROW, no_lod1: [] } });
+    expect(f).toEqual(expect.arrayContaining([
+      "wadi_halam_kit.glb: piece 'bd_house' has no LOD1 twin (rl_lod 1) -- the minimum-zoom mesh the renderer swaps in",
+      "wadi_halam_kit.glb: piece 'bd_olive' has no LOD1 twin (rl_lod 1) -- the minimum-zoom mesh the renderer swaps in",
+    ]));
+  });
+
+  it('loads only built rows from the registry, with their LOD1 rule and atlas edge', () => {
+    // mutation: load_backdrop_kits drops the `built` test -> the unbuilt rows load
+    const reg = path.join(scratch, 'kits.json');
+    writeFileSync(reg, JSON.stringify({ kits: { a: { ...K1_ROW, built: true }, b: { ...K2_ROW, built: false } } }));
+    const out = execFileSync(
+      'python3',
+      ['-c', 'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; k = v.load_backdrop_kits(sys.argv[2]); print(json.dumps({i: [sorted(r["no_lod1"]), r["atlas_px"]] for i, r in k.items()}))', path.join(REPO, 'tools'), reg],
+      { encoding: 'utf8' }
+    );
+    expect(JSON.parse(out)).toEqual({ a: [['bd_house', 'bd_olive'], 2048] });
+  });
+});
+
+describe('check_backdrop_meshes, rl_props (GH-1402 K2)', () => {
+  const withProps = (name: string, props: string): string[] => {
+    const g = parse(shipped);
+    const t = meshNodes(g).find((x) => x.extras.rl_piece === 'bd_terrace_a') as Record<string, unknown> & { extras: Record<string, unknown> };
+    t.extras.rl_props = props;
+    const dir = path.join(scratch, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'wadi_halam_kit.glb'), pack(g));
+    const out = execFileSync(
+      'python3',
+      ['-c', 'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; print(json.dumps(v.check_backdrop_meshes(sys.argv[2])[0]))', path.join(REPO, 'tools'), dir],
+      { encoding: 'utf8' }
+    );
+    return JSON.parse(out) as string[];
+  };
+  it('accepts a well-formed rl_props whose keys are pieces of the kit', () => {
+    expect(withProps('props-ok', JSON.stringify({ bd_olive: [[1, 2, 3], [4.5, 0, -1]] }))).toEqual([]);
+  });
+  it('fails a point that is not three numbers, and a list that is not an object of lists', () => {
+    // mutation: the point-length test dropped -> the two-number point passes
+    expect(withProps('props-short', JSON.stringify({ bd_olive: [[1, 2]] }))).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+    expect(withProps('props-list', '[[1, 2, 3]]')).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+  });
+  it('fails an empty rl_props, an empty point list and a non-finite coordinate', () => {
+    // mutation: drop the non-empty and finite tests -> {} and NaN pass
+    expect(withProps('props-empty', '{}')).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+    expect(withProps('props-emptylist', JSON.stringify({ bd_olive: [] }))).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+    expect(withProps('props-nan', '{"bd_olive": [[NaN, 0, 0]]}')).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+    expect(withProps('props-inf', '{"bd_olive": [[Infinity, 0, 0]]}')).toContain("wadi_halam_kit.glb: piece 'bd_terrace_a' has a malformed rl_props");
+  });
+  it("fails a prop key the kit does not carry (the loader would throw on it)", () => {
+    // mutation: the key-membership loop dropped -> passes
+    expect(withProps('props-key', JSON.stringify({ bp_eucalyptus: [[0, 0, 0]] }))).toEqual([
+      "wadi_halam_kit.glb: piece 'bd_terrace_a' has rl_props 'bp_eucalyptus', which is not a piece of 'wadi_halam_kit'",
+    ]);
+  });
+});
+
+describe('check_backdrop_meshes refuses what the registry does not know (PR 1983 review)', () => {
+  /** An empty GLB: no materials, no meshes, no nodes. */
+  const emptyGlb = (): Buffer => pack({ json: { asset: { version: '2.0' }, scenes: [{ nodes: [] }], nodes: [] }, bin: Buffer.alloc(0) });
+  const runDir = (name: string, files: Record<string, Buffer>, kits?: KitTable): string[] => {
+    const dir = path.join(scratch, name);
+    mkdirSync(dir, { recursive: true });
+    for (const [f, b] of Object.entries(files)) writeFileSync(path.join(dir, `${f}.glb`), b);
+    const code = kits === undefined
+      ? 'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; print(json.dumps(v.check_backdrop_meshes(sys.argv[2])[0]))'
+      : 'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; k = {i: dict(r, no_lod1=set(r["no_lod1"])) for i, r in json.loads(sys.argv[3]).items()}; print(json.dumps(v.check_backdrop_meshes(sys.argv[2], kits=k)[0]))';
+    const out = execFileSync('python3', ['-c', code, path.join(REPO, 'tools'), dir, ...(kits === undefined ? [] : [JSON.stringify(kits)])], { encoding: 'utf8' });
+    return JSON.parse(out) as string[];
+  };
+  it('fails a stray GLB whose id is no built registry row, even one with no material and no mesh', () => {
+    // mutation: an unregistered id falls back to an empty piece list -> the empty stray GLB passes
+    const f = runDir('stray', { wadi_halam_kit: shipped, stray_scratch: emptyGlb() });
+    expect(f).toEqual([
+      "stray_scratch.glb: 'stray_scratch' is not a built kit in tools/backdrop/kits.json -- a backdrop GLB ships only under a built registry row",
+    ]);
+  });
+  it('fails a built untextured kit whose file is missing (not only a textured one)', () => {
+    // mutation: the missing-file check reads only the textured kits -> the untextured row with no file passes
+    const kits: KitTable = { wadi_halam_kit: K1_ROW, plain_untextured: { pieces: { bp_a: 10 }, no_lod1: [], atlas_px: 1024, textured: false } };
+    expect(runDir('untextured-missing', { wadi_halam_kit: shipped }, kits)).toEqual([
+      "plain_untextured.glb: 'plain_untextured' is a built kit in tools/backdrop/kits.json but art/meshes/backdrop/ has no such file",
+    ]);
+  });
+});

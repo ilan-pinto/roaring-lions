@@ -221,7 +221,13 @@ describe('the controls, on the local relay (the arena\'s pace 60 and cap 12,000)
       const players: [ArenaPlayer, ArenaPlayer] = rushSeat === 0
         ? [inProcess('rush', rush, { log: () => {} }), inProcess('passive', passive, { log: () => {} })]
         : [inProcess('passive', passive, { log: () => {} }), inProcess('rush', rush, { log: () => {} })];
-      // Seed 1000 (seedOf(0)) since GH-1360 S1 (the placer refuses an occupied tile; tel_marum's spawn moved and rush lost seat 0 on 72271; seedOf(0), (2) and (10) win both seats at pace 40, and 1000 holds at pace 60 cap 12000). Was 72271 (seedOf(9)); was 8919 (seedOf(1)) until GH-884 (the Lavi's APS holds a finite stock, mbt_lavi reserve 9, 5 Nov 2026), after which passive
+      // Seed 191056 (seedOf(24)) since GH-1963 (tracked pivot 38-40 deg/s: the games reshuffled, and passive now holds a seat on 32676): of
+      // seedOf(0..39) at pace 60 cap 12000 rush wins from BOTH seats on 24 alone (seat 0 at annihilation tick 2540, seat 1 on forces at the cap), against four of seedOf(0..15) on
+      // dev (4, 7, 9 and 10). The same shift reads at pace 40 cap 6000 (rush wins both seats on 1 of seedOf(0..15), against 8 of 16 on dev): rush finishes fewer games from both
+      // seats, which the lead's ruling of 2 Dec accepts with the rate.
+      // Was seed 32676 (seedOf(4)) since GH-1360 S4 (each versus end stands in the assembly layout, with its room's camps kept clear, so tel_marum's spawn moved and rush lost seat 1 on 1000;
+      // of seedOf(0..11) at pace 60 cap 12000 rush wins from both seats on 8919 (seedOf(1)), 32676 (seedOf(4)) and 80190 (seedOf(10)); seedOf(4) wins both by annihilation, ticks 4260 and 2400).
+      // Was seed 1000 (seedOf(0)) since GH-1360 S1 (the placer refuses an occupied tile; tel_marum's spawn moved and rush lost seat 0 on 72271; seedOf(0), (2) and (10) win both seats at pace 40, and 1000 holds at pace 60 cap 12000). Was 72271 (seedOf(9)); was 8919 (seedOf(1)) until GH-884 (the Lavi's APS holds a finite stock, mbt_lavi reserve 9, 5 Nov 2026), after which passive
       // beat rush on seat 0 on 8919 (of seedOf(0..11) at pace 40 cap 6000 on tel_marum, rush wins from both seats on 72271 alone; seat 1 at annihilation tick 2720, seat 0 on forces at the cap).
       // Before that: seed 8919; was 1000 (seedOf(0)) until tel_marum's friendly seat moved to (26,45) (GH-990, 3 Nov 2026), after which rush
       // lost seat 0 on 1000 (of seedOf(0..11) rush wins from both seats on 8919 and 72271 only, at pace 40 cap 6000 and at pace 60 cap 12000). Was 56433 (seedOf(7)) until GH-982 (the Spike reloads in 12 s and engages aircraft,
@@ -241,7 +247,7 @@ describe('the controls, on the local relay (the arena\'s pace 60 and cap 12,000)
       // 0-11, rush won from both seats on 0, 1, 7, 9 and 10 (history: under the HP model of
       // GH-560 only 7 does, and 0 at pace 60). (Was 3 until seat 0
       // moved to (24,46) on 2026-10-22.)
-      const game = await play(players, { seed: 1000, capTicks: CAP, roundTicks: PACE, timeoutMs: 150_000 });
+      const game = await play(players, { seed: 191056, capTicks: CAP, roundTicks: PACE, timeoutMs: 150_000 });
       expect(game.result.kind).toBe('won');
       if (game.result.kind !== 'won') return;
       expect(game.result.side).toBe(rushSeat);

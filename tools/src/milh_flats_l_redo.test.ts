@@ -154,21 +154,25 @@ describe('the map is a plan: Milh Flats (large), redone', () => {
 });
 
 describe('the wadis: a scree bed two levels down, and a ford at the end of each', () => {
-  it('the bed is 264 scree tiles at level 0 (132 a wadi), every other scree tile is a corner boulder field at level 2', () => {
+  it('the bed is 264 scree tiles at level 0 (132 a wadi), every other scree tile is a corner boulder field or the town\'s ring, at level 2', () => {
     let bed = 0;
     let corner = 0;
+    let ring = 0;
+    const inTown = (x: number, y: number): boolean => x >= 36 && x < 60 && y >= 36 && y < 60;
     for (let y = 0; y < 96; y++) {
       for (let x = 0; x < 96; x++) {
         if (rowsOf[y][x] !== 'b') continue;
         if (levelOf(x, y) === 0) bed++;
         else {
           expect(levelOf(x, y), `${x},${y}`).toBe(2);
-          corner++;
+          if (inTown(x, y)) ring++;
+          else corner++;
         }
       }
     }
     expect(bed).toBe(264); // 4 wide x (28 diagonal rows + 9 straight rows) - the ford's 16, twice; by a Python count
     expect(corner).toBe(440);
+    expect(ring).toBe(44); // GH-2017: the ring's 40 belt tiles and 4 foot gates are boulders now, not a ditch
     expect(WADI.width * (WADI.diagEnd + 1 + (WADI.bedEnd - WADI.diagEnd)) - 16).toBe(132);
   });
 
@@ -211,19 +215,47 @@ describe('the wadis: a scree bed two levels down, and a ford at the end of each'
 
 describe('Bir Milh: a walled enclosure with two gates', () => {
   it('its ring is closed to wheels but for TWO four-tile gates (north and south); the east and west walls and both belts are unbroken', () => {
-    // north belt y = 36 and south belt y = 59: ditch from x = 36..45 and 50..59, the gate at x = 46..49
+    // north belt y = 36 and south belt y = 59: boulders from x = 36..45 and 50..59, the gate at x = 46..49. GH-2017: a LITERAL `b`,
+    // not the generator's RING, so a ring turned back into a ditch (or anything else) is red here
     for (const y of [36, 59]) {
       for (let x = 36; x < 60; x++) {
         if (x >= 46 && x <= 49) expect('.r', `gate ${x},${y}`).toContain(rowsOf[y][x]);
-        else expect(rowsOf[y][x], `${x},${y}`).toBe('d');
+        else expect(rowsOf[y][x], `${x},${y}`).toBe('b');
       }
     }
-    // east and west walls, x = 36 and x = 59, y = 37..58: wall, or a ditch where the east-west street meets it (a FOOT gate)
+    // east and west walls, x = 36 and x = 59, y = 37..58: wall, or boulders where the east-west street meets it (a FOOT gate)
     for (const x of [36, 59]) {
-      for (let y = 37; y < 59; y++) expect('=d', `${x},${y}`).toContain(rowsOf[y][x]);
-      expect([rowsOf[47][x], rowsOf[48][x]]).toEqual(['d', 'd']);
+      for (let y = 37; y < 59; y++) expect('=b', `${x},${y}`).toContain(rowsOf[y][x]);
+      expect([rowsOf[47][x], rowsOf[48][x]]).toEqual(['b', 'b']);
     }
-    expect(rowsOf.join('').split('d').length - 1).toBe(44); // 40 on the two belts + 4 foot gates
+    // 40 on the two belts + 4 foot gates, and the redo carries no ditch at all (it was 44 `d`: 36 calls and 190k triangles at the centre)
+    expect(rowsOf.join('').split('b').length - 1).toBe(264 + 440 + 44);
+    expect(rowsOf.join('')).not.toContain('d');
+  });
+
+  it('GH-2017: the ring as a ditch and as boulders is the same map to the sim (`b` and `d` are one mask: blocked, boulder and cover read byte for byte the same)', () => {
+    const ring = (x: number, y: number): boolean => (y === 36 || y === 59) && x >= 36 && x < 60 && !(x >= 46 && x <= 49) || ((x === 36 || x === 59) && (y === 47 || y === 48));
+    const asDitch = clone();
+    let swapped = 0;
+    for (let y = 0; y < 96; y++) {
+      for (let x = 0; x < 96; x++) {
+        if (ring(x, y)) {
+          expect(rowsOf[y][x], `${x},${y}`).toBe('b');
+          setRow(asDitch.rows as string[], x, y, 'd');
+          swapped++;
+        }
+      }
+    }
+    expect(swapped).toBe(44);
+    const boulders = parseMap(large);
+    const ditch = parseMap(asDitch);
+    expect(Buffer.from(boulders.blocked).equals(Buffer.from(ditch.blocked))).toBe(true);
+    expect(Buffer.from(boulders.boulder).equals(Buffer.from(ditch.boulder))).toBe(true);
+    expect(Buffer.from(boulders.cover).equals(Buffer.from(ditch.cover))).toBe(true);
+    // RED: the same compare, with one of the 44 turned to open ground instead, must see it (the compare can fail)
+    const hole = clone();
+    setRow(hole.rows as string[], 40, 36, '.');
+    expect(Buffer.from(parseMap(hole).boulder).equals(Buffer.from(ditch.boulder))).toBe(false);
   });
 
   it('the streets are four tiles wide: the north gate\'s street runs clear from the gate to the court, its road one tile', () => {
@@ -391,7 +423,7 @@ describe('STAGED, not offered: the shipped Milh Flats (large) is still the first
     const flat = (shipped.rows as string[]).join('');
     // the first build: ten buildings, no town ring, no wadi bed (scree on level 0)
     expect(parseMap(shipped).structures.filter((st) => st.type !== 'wall').length).toBe(10);
-    expect(flat.split('d').length - 1).toBeLessThan(44);
+    expect(flat.split('d').length - 1).toBe(14); // the first build's ditch; the redo's ring is boulders (GH-2017), so it has none
     let bed = 0;
     for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) if (flat[y * 96 + x] === 'b' && (shipped.elevation as string[])[y][x] === '0') bed++;
     expect(bed).toBe(0);

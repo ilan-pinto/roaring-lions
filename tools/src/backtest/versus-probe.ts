@@ -182,13 +182,16 @@ import { maps } from '@lions/data/content';
 import { FACTION_MATCHUP_MAPS, VERSUS_FAIR_MAPS, matchCapTicks, seatRules, sidesOfFactions, validateConfig, type Faction, type MatchConfig, type SpawnEnd } from '@lions/net';
 import { standMapStructures } from '../../../packages/app/src/map-sim';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
+import type { SandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
 import { versusForceOf, versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { outcomeOf, productionOf, unitCost, type MatchResult, type OutcomeProduction } from '../../../packages/app/src/net/outcome';
 import { versusRoster } from '../../../packages/app/src/net/versus-roster';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { modeMain } from './versus-modes';
 import { worksMain } from './versus-works';
-import { PER_SEED_SCHEMA, type PerSeedCell, type PerSeedFile } from './per-seed';
+import { perSeedFileOf, type PerSeedCell } from './per-seed';
+import { buildStamp } from './build-stamp';
 
 /** 20 Hz, like the sim. */
 const TICKS_PER_SECOND = 20;
@@ -261,6 +264,12 @@ export type SeatTable = 'room' | 'default';
 
 export interface PlayOptions {
   capTicks?: number;
+  /** SEAM for the exemption's demotion check (`TABLE_LAYOUT_EXEMPT`): the ground the ends are laid out against, overriding `roomReserved`. A set lays the cell out in the
+   *  assembly even where the room keeps the table; `null` keeps the table. Absent: the room's own. */
+  reserved?: ReadonlySet<number> | null;
+  /** CONTROL SEAM (GH-1900): the seats a game spawns on, overriding `versusAnchors(map)`. A COPY of a map's seat entry has none of that entry's per-map force tables
+   *  (`SARIM_BY_SEATS` is keyed by the entry object), so it plays the generic ones: the world a re-authored table is measured against. */
+  anchors?: SandboxAnchors;
   /** CONTROL ONLY: cut the force at this END (0 friendly, 1 hostile; in a
    *  mirror the same number as its side) to one infantry squad (its first
    *  infantry-role unit, `loneSurvivorOf`) before the first tick. In an economy game that end's camp is destroyed at tick 0 as well,
@@ -433,7 +442,7 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
   const roomCap = matchCapTicks(mapId);
   const { sim, typeOf, map } = world(mapId, seed, humanHeldOf(opts.rules ?? 'room', mapId, arrangement, seed));
   const { sideOfEnd, factions, ends } = layoutOf(arrangement);
-  const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends);
+  const force = versusSpawns(sim, typeOf, opts.anchors ?? versusAnchors(map), factions, ends, [undefined, undefined], opts.reserved !== undefined ? opts.reserved : roomReserved(map, factions));
   if (opts.cutSide !== undefined) {
     const placed = force.bySide[sideOfEnd[opts.cutSide]];
     const keep = loneSurvivorOf(placed, (id) => roleOfType(sim, id));
@@ -763,7 +772,7 @@ export function playEconomy(mapId: MapId, arrangement: Arrangement, seed: number
     // The control means nothing if a unit is left standing: then the end is not beaten anyway.
     if (livingOf(w.sim, side).length !== 0) throw new Error('versus probe: the wipe control left a unit standing');
   }
-  const menus = [doctrines[w.factions[0]].menu, doctrines[w.factions[1]].menu] as const;
+  const menus = [w.doctrineBySide[0].menu, w.doctrineBySide[1].menu] as const;
   const mixes = [forceMixOf(w.factions[0]), forceMixOf(w.factions[1])] as const;
   const builtBySide: [number, number] = [0, 0];
   const rescue: [number, number, number] = [0, 0, 0]; // KDF medic teams delivered, men admitted to the camp, men back in a squad
@@ -1487,8 +1496,7 @@ function rowsOf(games: readonly Played[], from: number): PerSeedCell['rows'] {
 
 function writePerSeed(r: ReportArgs, cells: PerSeedCell[]): void {
   if (r.perSeed === undefined) return;
-  const file: PerSeedFile = {
-    schema: PER_SEED_SCHEMA,
+  const file = perSeedFileOf({
     seedFrom: r.seedFrom,
     seeds: r.seeds,
     rules: r.rules,
@@ -1500,7 +1508,7 @@ function writePerSeed(r: ReportArgs, cells: PerSeedCell[]): void {
       ...(r.formation.ends[0] !== r.formation.ends[1] ? { looseAir: 'separate' as const } : {}),
     },
     cells,
-  };
+  }, buildStamp());
   writeFileSync(r.perSeed, `${JSON.stringify(file)}\n`);
   console.log(`per-seed file: ${r.perSeed} (${cells.length} cell(s), ${cells.reduce((s, c) => s + c.rows.length, 0)} games)`);
 }

@@ -2,8 +2,10 @@ import type { Faction, MatchConfig, SpawnEnd } from '@lions/net';
 import type { Sim } from '@lions/sim';
 import { SANDBOX_KDF, type SandboxPlacement } from '../sandbox-force';
 import type { SandboxAnchors } from '../sandbox-anchors';
+import { VERSUS_SEATS } from './versus-seats';
 import { hostileFacing } from '../sandbox-facing';
 import { placeOnOpen } from '../sandbox-place';
+import { frontOf, layOutForce } from '../start-force-layout';
 
 export interface VersusForce {
   bySide: [number[], number[]];
@@ -67,6 +69,63 @@ export const VERSUS_SARIM: readonly SandboxPlacement[] = [
   ['rocket_battery', -4, 5],
 ];
 
+/**
+ * Sarim's force on `tel_marum`, re-authored for the assembly layout (GH-1900, the exemption's follow-up; PR 1893 had to keep that map's KDF v Sarim room on the
+ * table). The membership and the ORDER are `VERSUS_SARIM`'s, entity for entity, so ids, per-entity RNG streams and the mesh roster do not move; only the offsets
+ * do, and they read as the generic table's do (dx toward the enemy, dy along the line).
+ *
+ * Why it is not the generic table: the assembly seats a group by CLASS rows (vehicles first) around the centroid of each cluster of bodies within 6 tiles of
+ * one another (`startLayout`'s assemblies). The generic table is one 19-tile Kornet wall over a gun-truck screen: ONE cluster, so the assembly stood the trucks
+ * in front and the Kornet teams 8 tiles behind them, a doctrine the wrong way round, and KDF won 44/4 and 4/44 at 48 seeds. Here the Kornet teams are front
+ * clusters and the trucks, MANPADS and rocket batteries one compact rear cluster 8 tiles behind the front, so each class stands where its doctrine wants it.
+ *
+ * GH-2023 (the lead's ruling of 3 Dec on GH-1963, "ship, re-tune later"): the fourteen Kornet teams stand in TWO lines of seven (dx 3, dy -10..-4 and 4..10, the
+ * lines 8 tiles apart so they stay two assemblies) where GH-1900 had three clusters of 5, 4 and 5 at dx 1; the two rifle sections stay on the outer ends (dx 2,
+ * dy +-12), and the rear cluster and the rocket batteries are GH-1963's, unmoved. The previous table, after GH-1963's slower tracked pivot, read KDF 67.7% on the
+ * placed kdf/sarim cell over seedOf(73000..73287), outside 60/40. About 90 tables of positions (no unit tuned) were read on tuning blocks (seedOf(2000..), seedOf(3000..)
+ * and seedOf(4000..), 96 to 192 games a cell): moves of the old structure (front, rear, rocket and rifle positions, a sideways shift, the trucks forward, back or on the
+ * flanks) and 48 random variants of it, 96 seeds a cell, none read below 60% on its worse placed cell (the best was a rocket move at 60.4%); a four-cluster front read
+ * 72-98% KDF and a single-cluster front 31-89%; the two-line structure was the first to move it. Its distance matters: the same two lines at dx 4 read KDF 33.3% on the
+ * placed sarim/kdf cell and 29.2% on the economy one, at dx 2 56.3% on the worse placed cell of one block and 64.6% on another's, and with the rocket batteries at
+ * dx -5 78.1% on the placed kdf/sarim cell. The table here (dx 3), read once on the held-out block seedOf(73000..73287), 288 games a cell, KDF's share of the decided
+ * games: placed kdf/sarim 55.6%, placed sarim/kdf 46.2%, economy kdf/sarim 43.8%, economy sarim/kdf 47.6%; on a second fresh block, seedOf(74000..74287): 56.3%, 49.7%,
+ * 46.2% and 44.8%. Every offered cell is inside 60/40 on both, so the bound is the D12 band again (`start_layout_s4.test.ts`; the held-out reads are
+ * `tel_marum_heldout.test.ts`). It is still a tuned point on a sharp landscape, as `VERSUS_SEATS`' own notes say of the seats: a change to the map, to either force or to
+ * the sim's movement re-opens it.
+ */
+export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
+  ['sarim_rifles', 2, -12],
+  ['sarim_rifles', 2, 12],
+  ['atgm_cell', 3, -10],
+  ['atgm_cell', 3, -9],
+  ['atgm_cell', 3, -8],
+  ['atgm_cell', 3, -7],
+  ['atgm_cell', 3, -6],
+  ['atgm_cell', 3, -5],
+  ['atgm_cell', 3, -4],
+  ['atgm_cell', 3, 4],
+  ['atgm_cell', 3, 5],
+  ['atgm_cell', 3, 6],
+  ['atgm_cell', 3, 7],
+  ['atgm_cell', 3, 8],
+  ['atgm_cell', 3, 9],
+  ['atgm_cell', 3, 10],
+  ['gun_truck', -8, -4],
+  ['manpad_team', -8, -3],
+  ['gun_truck', -8, -2],
+  ['manpad_team', -8, -1],
+  ['gun_truck', -8, 1],
+  ['gun_truck', -8, 2],
+  ['gun_truck', -8, 3],
+  ['gun_truck', -8, 4],
+  ['rocket_battery', -7, -2],
+  ['rocket_battery', -7, 2],
+];
+
+/** Per-map force tables, keyed by the map's SEAT ENTRY itself (`VERSUS_SEATS`' own object, which `versusAnchors` hands back): the spawner knows its anchors, not
+ *  the map's name, and keying here means no caller has to pass the table (the probes that forgot the reserved ground once described a world no room builds). */
+const SARIM_BY_SEATS: ReadonlyMap<SandboxAnchors, readonly SandboxPlacement[]> = new Map([[VERSUS_SEATS.tel_marum, VERSUS_SARIM_TEL_MARUM]]);
+
 /** A seat's force handicap (GH-1389, `SeatConfig.withhold`): unit type id -> how many of its placements stay home. */
 export type Withhold = Readonly<Record<string, number>>;
 
@@ -76,8 +135,8 @@ export type Withhold = Readonly<Record<string, number>>;
  * force fields leaves none of that type, and a type the force does not field leaves nothing out. Absent, or empty, it is
  * the very array, so a room with no level spawns what it always did.
  */
-export function versusForceOf(faction: Faction, withhold?: Withhold): readonly SandboxPlacement[] {
-  const force = faction === 'sarim' ? VERSUS_SARIM : VERSUS_KDF;
+export function versusForceOf(faction: Faction, withhold?: Withhold, anchors?: SandboxAnchors): readonly SandboxPlacement[] {
+  const force = faction === 'sarim' ? (anchors === undefined ? undefined : SARIM_BY_SEATS.get(anchors)) ?? VERSUS_SARIM : VERSUS_KDF;
   if (withhold === undefined || Object.keys(withhold).length === 0) return force;
   const left = new Map(Object.entries(withhold));
   const out: SandboxPlacement[] = [];
@@ -120,7 +179,9 @@ export function versusUnitTypes(factions: readonly [Faction, Faction], specials:
  *  `typeOf` is one id -> type map for both sides (the headless probes, and
  *  every room before per-seat kit), or one per SIDE (`buildMatchWorld`), so
  *  each side spawns the types its own kit registered. `withhold`, by SIDE, is each side's stated force handicap
- *  (GH-1389): absent on both, as in every room but an offline match against a computer level. */
+ *  (GH-1389): absent on both, as in every room but an offline match against a computer level. `reserved` (GH-1360 S4) is the ground the layout
+ *  keeps clear (`versus-reserved.ts`: a room's camps and win-mode grounds); absent, as in the probes' bare worlds, nothing is. `null` (`roomReserved` for a
+ *  `TABLE_LAYOUT_EXEMPT` room) is "no layout at all": the bodies stay on the table's own offsets. */
 export function versusSpawns(
   sim: Sim,
   typeOf: Map<string, number> | readonly [Map<string, number>, Map<string, number>],
@@ -128,6 +189,7 @@ export function versusSpawns(
   factions: readonly [Faction, Faction] = ['kdf', 'kdf'],
   ends: readonly [SpawnEnd, SpawnEnd] = ['friendly', 'hostile'],
   withhold: readonly [Withhold | undefined, Withhold | undefined] = [undefined, undefined],
+  reserved?: ReadonlySet<number> | null,
 ): VersusForce {
   if (ends[0] === ends[1]) throw new Error(`versusSpawns: the two sides need two ends, got ${ends[0]} twice`);
   const typeOfBySide = typeOf instanceof Map ? [typeOf, typeOf] as const : typeOf;
@@ -140,8 +202,14 @@ export function versusSpawns(
   const faceA = hostileFacing(bx, by, ax, ay); // the friendly end looks at the hostile one
   const faceB = hostileFacing(ax, ay, bx, by); // the hostile end looks back
   const bySide: [number[], number[]] = [[], []];
-  for (const [id, dx, dy] of versusForceOf(factions[atFriendly], withhold[atFriendly])) bySide[atFriendly].push(placeF(id, atFriendly, ax + dx, ay + dy, faceA));
-  for (const [id, dx, dy] of versusForceOf(factions[atHostile], withhold[atHostile])) bySide[atHostile].push(placeH(id, atHostile, bx - dx, by - dy, faceB));
+  for (const [id, dx, dy] of versusForceOf(factions[atFriendly], withhold[atFriendly], anchors)) bySide[atFriendly].push(placeF(id, atFriendly, ax + dx, ay + dy, faceA));
+  for (const [id, dx, dy] of versusForceOf(factions[atHostile], withhold[atHostile], anchors)) bySide[atHostile].push(placeH(id, atHostile, bx - dx, by - dy, faceB));
+  // GH-1360 S4: each end's force stands in the assembly layout facing the other end's anchor, as a mission's starting force does. The tables keep
+  // their membership and order, so entity ids and every per-entity RNG stream are what they were; only positions and facings move, before tick 0.
+  if (reserved !== null) {
+    layOutForce(sim, bySide[atFriendly], frontOf(anchors.friendly, anchors.hostile), reserved);
+    layOutForce(sim, bySide[atHostile], frontOf(anchors.hostile, anchors.friendly), reserved);
+  }
   return { bySide };
 }
 

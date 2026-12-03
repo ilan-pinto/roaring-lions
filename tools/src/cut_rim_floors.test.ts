@@ -23,6 +23,9 @@ import { nodeWorlds, readAccessor, readGlb, MESH_UNITS_PER_TILE } from './mesh_g
 import { GARRISON_FIGURE_HEIGHT_TILES, topFloorLevel } from '../../packages/render/src/three/units/cut-rim';
 
 const ROOT = resolve(__dirname, '../..');
+/** The tallest garrisoned helmet, tiles: the lead's ruling of 28 Nov 2026 on GH-1704 (0.037 t of clearance at the hall's 0.25, a 0.003 t clip at the
+ *  old 0.3). PROVISIONAL until the figure-height-from-GLB follow-up measures it from the figures' own files; the ruling's number, not a measurement here. */
+const TALLEST_HELMET_TILES = 0.623;
 interface StructureJson { floors?: number; per_tile?: boolean; garrison_floor_share?: number }
 const types = JSON.parse(readFileSync(resolve(ROOT, 'data/structures.json'), 'utf8')).types as Record<string, StructureJson>;
 
@@ -70,7 +73,7 @@ const PINS: Record<string, [boolean, number, number]> = {
   apartment: [false, 4.32, 6.48],
   warehouse: [false, 0.64, 1.28],
   concrete: [false, 0.66, 1.32],
-  hall: [false, 0.26, 0.88],
+  hall: [false, 0.22, 0.88],
   clinic: [false, 0.64, 1.28],
   camp: [false, 0.65, Infinity],
 };
@@ -99,6 +102,15 @@ describe('the top floor of every shipped multi-floor building (GH-1704)', () => 
       if (!Number.isFinite(r.ceiling)) continue;
       expect(r.ceiling - r.floor, `${r.id}: ${(r.ceiling - r.floor).toFixed(2)} t between floor and ceiling`).toBeGreaterThanOrEqual(GARRISON_FIGURE_HEIGHT_TILES);
     }
+  });
+  it('the hall: the tallest garrisoned helmet clears the deck at 0.25 (the lead\'s ruling of 28 Nov, GH-1704), and would clip at the old 0.3', () => {
+    const hall = rows.find((r) => r.id === 'hall');
+    expect(hall).toBeDefined();
+    if (hall === undefined) return;
+    const clearance = (floor: number): number => hall.ceiling - floor - TALLEST_HELMET_TILES;
+    expect(clearance(hall.floor), 'the shipped share').toBeGreaterThan(0.03);
+    expect(clearance(hall.floor), 'the shipped share').toBeCloseTo(0.037, 2);
+    expect(clearance(0.3 * hall.ceiling), 'the old 0.3 of the same deck').toBeLessThan(0);
   });
   it('an authored floor share is only ever on a multi-floor type, and only where the mesh does NOT model the floor (the authored value would be ignored)', () => {
     for (const [id, t] of Object.entries(types)) {

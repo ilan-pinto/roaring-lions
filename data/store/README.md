@@ -1,4 +1,6 @@
-# data/store/: the Steam store page copy
+# data/store/: the Steam store page copy, and the in-game shelf (GH-1416)
+
+Two different things live here. The `<lang>.md` files below are the Steam page copy. `shelf.json` and `shipped.lock` are the first cosmetics shelf's catalogue (GH-1416 C1, `store_item.schema.json`, `tools/validate_cosmetics.mjs`): what the in-game Stores would sell, each item a band and a `cosmetic:<id>` grant and never a price, and the append-only list of ids a catalogue may never drop. Both are behind the closed `PURCHASES_OPEN` flag: nothing is on sale. The cosmetics themselves are `data/cosmetics/*.json`.
 
 **DRAFT. HOLD FOR LEAD: store copy is the lead's call.** Nothing here is published, and nothing reads these files at runtime.
 

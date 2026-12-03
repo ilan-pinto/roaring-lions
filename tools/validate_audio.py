@@ -123,6 +123,24 @@ ALLOWED_LICENSES = {
     "CC-BY-4.0": True,
 }
 
+# GH-1904: license terms that may never ship, whatever any allow-list says. NonCommercial forbids the commercial build (the game
+# sells cosmetics), NoDerivatives forbids the trim, normalise and transcode every clip goes through, ShareAlike would bind the game
+# itself, and Freesound's Sampling+ is non-commercial in part. Openverse's `license_type=commercial,modification` filter still
+# returned BY-SA and Sampling+ rows (29 Nov 2026), so this is checked on the string itself, as a second line behind the allow-list.
+FORBIDDEN_LICENSE_TOKENS = {"NC", "ND", "SA"}
+
+
+def forbidden_license_term(lic):
+    """The forbidden term a license string carries ('NC', 'ND', 'SA' or 'Sampling+'), or None."""
+    s = str(lic or "")
+    if "sampling" in s.lower():
+        return "Sampling+"
+    for tok in re.split(r"[^A-Za-z0-9+]+", s.upper()):
+        if tok in FORBIDDEN_LICENSE_TOKENS:
+            return tok
+    return None
+
+
 KNOWN_EVENTS = {
     "fire", "penetration", "ricochet", "near_miss", "aps_intercept", "destroyed",
     # GH-782: fire support. `strike` is the sim's own event (a round landing);
@@ -942,7 +960,10 @@ def check_licensed_file(entry, failures, max_bytes, roles=("file", "alt"), licen
     under the ceiling. `entry` is one manifest object carrying `file`."""
     f = entry.get("file")
     lic = entry.get("license")
-    if lic not in licenses:
+    term = forbidden_license_term(lic)
+    if term is not None:
+        failures.append(f"{f}: license '{lic}' carries the forbidden term {term} (no NC, ND, SA or Sampling+; GH-1904)")
+    elif lic not in licenses:
         failures.append(
             f"{f}: license '{lic}' is not redistribution-safe "
             f"(allowed: {', '.join(sorted(licenses))})"

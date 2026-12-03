@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://roaringlions.dev/schemas/vfx_munitions.schema.json",
   "title": "VFX munition classes (GH-1197)",
-  "description": "data/vfx/munitions.json: how big a weapon's blast is DRAWN. A weapon's reach S is read from its own JSON (splash_tiles, or submunitions.splash_tiles), never copied here, so the two can never disagree. The inner shock ring is S exactly (the damage reach); the outer pressure wave is outer_k x S and is not damage. Fireball f x S, crater c x S, scorch s x S, light radius radius_per_splash x S (or a nominal radius_tiles), debris counts scale with (S / reference_splash_tiles)^2. PRESENTATION ONLY: the sim reads none of it. Colours are palette keys; raw hex is rejected.",
+  "description": "data/vfx/munitions.json: how big a weapon's blast is DRAWN. A weapon's reach S is read from its own JSON (splash_tiles, or submunitions.splash_tiles), never copied here, so the two can never disagree. The inner shock ring is S exactly (the damage reach); the outer pressure wave is outer_k x S and is not damage. Fireball f x S, crater c x reference_splash_tiles (per class, GH-1892), scorch s x S, light radius radius_per_splash x S (or a nominal radius_tiles), debris counts scale with (S / reference_splash_tiles)^2. PRESENTATION ONLY: the sim reads none of it. Colours are palette keys; raw hex is rejected.",
   "type": "object",
   "required": ["classes", "weapons", "support", "charge"],
   "additionalProperties": false,
@@ -10,7 +10,7 @@
     "description": { "type": "string" },
     "classes": {
       "type": "object",
-      "propertyNames": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade"] },
+      "propertyNames": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun", "missile_he", "vest"] },
       "additionalProperties": { "$ref": "#/$defs/class" }
     },
     "weapons": {
@@ -33,7 +33,7 @@
     }
   },
   "$defs": {
-    "class_id": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade"] },
+    "class_id": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun", "missile_he", "vest"] },
     "palette_ref": {
       "type": "string",
       "description": "Palette key, e.g. 'vfx.white_hot' or 'dust.2'. Raw hex is rejected.",
@@ -56,7 +56,17 @@
         },
         "fireball_f": { "type": "number", "exclusiveMinimum": 0, "description": "Fireball radius = f x S, at 200 ms." },
         "nominal_fireball_tiles": { "type": "number", "exclusiveMinimum": 0, "description": "For a class with no f: a nominal fireball radius, tiles." },
-        "crater_c": { "type": "number", "exclusiveMinimum": 0 },
+        "nominal_splash_tiles": { "type": "number", "exclusiveMinimum": 0, "description": "GH-1930: for a weapon the sim gives no splash, the S its class blast is SIZED by (fireball, debris, scorch). Never a reach: a class with this has no ring." },
+        "fireball_life_ms": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000, "description": "GH-1930: the class fireball's life, ms, when it is not the default 700 (a small charge burns out sooner); its radius is still measured at 200 ms." },
+        "breach": {
+          "description": "GH-1930: a round that strikes a wall throws `back` pieces back off the hit face and `away` pieces out through the far face (explosion-physics section 7.3).",
+          "type": "object",
+          "required": ["back", "away"],
+          "additionalProperties": false,
+          "properties": { "back": { "type": "integer", "minimum": 0, "maximum": 32 }, "away": { "type": "integer", "minimum": 0, "maximum": 32 } }
+        },
+        "crater_c": { "type": "number", "exclusiveMinimum": 0, "description": "GH-1892: the class's mean crater radius is c x reference_splash_tiles (one size per class, never per weapon)." },
+        "crater_spread": { "type": "number", "minimum": 0, "maximum": 0.5, "description": "GH-1892: each impact's crater radius is the class mean times a factor in 1 +- crater_spread. Presentation only." },
         "scorch_s": { "type": "number", "exclusiveMinimum": 0 },
         "reference_splash_tiles": { "type": "number", "exclusiveMinimum": 0, "description": "The S the debris and lobe numbers are authored at." },
         "ring": {
@@ -75,12 +85,29 @@
         },
         "hole": {
           "type": "object",
-          "description": "GH-1197 P4: the real hole a round of this class cuts in a building it was fired at (design section 3a): its radius on the wall or roof, tiles, and whether it punches a wall (direct fire, a charge) or a roof (indirect fire, a strike). A class with none cuts no hole.",
-          "required": ["radius_tiles", "axis"],
+          "description": "GH-1197 P4, GH-1947: what a round of this class leaves in a building it was fired at (design section 3a; explosion-physics section 7.6): an opening of a SHAPE and a half-width and half-height in the hole's own plane (x along the wall or roof, y up the wall), the broken ring round it, its cracks and its soot halo; on a wall (direct fire, a charge) or a roof (indirect fire, a strike). `pitted` cuts nothing through: a field of pits and its soot. A class with no hole leaves nothing.",
+          "required": ["axis", "shape", "half_width_tiles", "half_height_tiles", "soot_tiles", "cracks"],
           "additionalProperties": false,
           "properties": {
-            "radius_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-            "axis": { "enum": ["wall", "roof"] }
+            "axis": { "enum": ["wall", "roof"] },
+            "shape": {
+              "enum": ["pitted", "ragged", "coursed", "cut", "bay"],
+              "description": "pitted: no discard, 6-10 pits. ragged: a noisy ellipse. coursed: the edge quantised to brick courses (a tank round). cut: an axis-aligned rectangle (a placed charge). bay: a rectangle-ish bite, long axis along x (an air strike)."
+            },
+            "half_width_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The opening's half-extent along x. Growth scales both half-extents by one factor, capped at 1.6x." },
+            "half_height_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The opening's half-extent along y." },
+            "spall_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "A darker, broken ring from the opening's edge out to this radius. No discard." },
+            "soot_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.5, "description": "The radius of the soot halo (radial, centred on the hole, darker at the core; never biased up: the upward V is a fire pattern, not an explosion's)." },
+            "cracks": {
+              "type": "object",
+              "required": ["count", "reach"],
+              "additionalProperties": false,
+              "properties": {
+                "count": { "type": "integer", "minimum": 0, "maximum": 6 },
+                "reach": { "type": "number", "minimum": 0, "maximum": 3, "description": "Crack length, in multiples of the opening's larger half-extent." }
+              }
+            },
+            "rebar": { "type": "boolean", "description": "Two crossing dark lines through the centre, along x and y, out to spall_tiles (a reinforced slab)." }
           }
         },
         "lobes": {
@@ -112,7 +139,8 @@
             "column_tiles": { "type": "number", "exclusiveMinimum": 0 },
             "billows": { "type": "integer", "minimum": 1, "maximum": 64 },
             "life_ms": { "$ref": "#/$defs/ms_range" },
-            "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+            "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "spread": { "type": "number", "minimum": 0, "maximum": 1, "description": "GH-1962: an emitter class's smoke billows leave sideways at up to this fraction of the top rise speed (a broad cauliflower, not a pillar). Absent or 0: the emitter's own sideways speed." }
           }
         },
         "skirt": {
@@ -124,6 +152,65 @@
             "radius_tiles": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 2, "maxItems": 2 },
             "life_ms": { "$ref": "#/$defs/ms_range" },
             "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+          }
+        },
+        "jets": {
+          "description": "GH-1918: the first second of a ground burst as thin radial jets of soil (a star from above), seeded per impact. Presentation only.",
+          "type": "object",
+          "required": ["count", "apex_tiles", "elevation_deg", "puffs", "puff_tiles", "sheath"],
+          "additionalProperties": false,
+          "properties": {
+            "count": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 32 }, "minItems": 2, "maxItems": 2 },
+            "apex_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 20 },
+            "elevation_deg": { "type": "array", "items": { "type": "number", "minimum": 10, "maximum": 85 }, "minItems": 2, "maxItems": 2 },
+            "puffs": { "type": "integer", "minimum": 1, "maximum": 16 },
+            "puff_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
+            "body": {
+              "description": "GH-1962: this class's smoke body over its jets: its density (absolute, replacing the shared 0.6) and how far each billow trails back along its rise (negative, replacing the shared -0.6). Absent: the shared body.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.6 },
+                "trail": { "type": "number", "minimum": -0.6, "exclusiveMaximum": 0 }
+              }
+            },
+            "sheath": {
+              "type": "object",
+              "required": ["puffs", "scale_tiles", "life_ms", "alpha"],
+              "additionalProperties": false,
+              "properties": {
+                "puffs": { "type": "integer", "minimum": 0, "maximum": 3 },
+                "scale_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 3 },
+                "life_ms": { "$ref": "#/$defs/ms_range" },
+                "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.45, "description": "Absolute density; held under the smoke screen's (explosion-physics rule 6)." }
+              }
+            },
+            "secondary": {
+              "description": "The second, lower and wider wave of jets, launched a little after the first.",
+              "type": "object",
+              "required": ["count_share", "apex_share", "elevation_deg", "delay_ms"],
+              "additionalProperties": false,
+              "properties": {
+                "count_share": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
+                "apex_share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+                "elevation_deg": { "type": "array", "items": { "type": "number", "minimum": 10, "maximum": 85 }, "minItems": 2, "maxItems": 2 },
+                "delay_ms": { "$ref": "#/$defs/ms_range" }
+              }
+            },
+            "surge": {
+              "description": "The base surge: a low ring of dust rolling out along the ground.",
+              "type": "object",
+              "required": ["billows", "reach_tiles", "scale_tiles", "life_ms", "delay_ms", "alpha"],
+              "additionalProperties": false,
+              "properties": {
+                "billows": { "type": "integer", "minimum": 1, "maximum": 48 },
+                "reach_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },
+                "scale_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 3 },
+                "life_ms": { "$ref": "#/$defs/ms_range" },
+                "delay_ms": { "type": "number", "minimum": 0, "maximum": 2000 },
+                "alpha": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.45, "description": "Absolute density; held under the smoke screen's (explosion-physics rule 6)." }
+              }
+            }
           }
         },
         "flipbook_cap": { "type": "integer", "minimum": 1, "maximum": 256, "description": "At most this many flipbook billows a blast; the dirt gives way first." },
@@ -166,8 +253,12 @@
         {
           "if": { "properties": { "blast_from": { "const": "class" } } },
           "then": {
-            "required": ["fireball_f", "crater_c", "scorch_s", "ring", "dust", "light"],
-            "properties": { "shake": { "required": ["amplitude_px", "duration_ms", "falloff_tiles"] } }
+            "required": ["crater_c", "scorch_s", "dust", "light"],
+            "properties": { "shake": { "required": ["amplitude_px", "duration_ms", "falloff_tiles"] } },
+            "oneOf": [
+              { "description": "A round with a reach: sized by its splash, and its ring draws that reach.", "required": ["fireball_f", "ring"], "not": { "required": ["nominal_splash_tiles"] } },
+              { "description": "GH-1930: a round the sim gives no splash (the tank gun): sized by a nominal S, and NO ring, so nothing looks like a danger reach (explosion-physics rule 1).", "required": ["nominal_splash_tiles", "nominal_fireball_tiles"], "not": { "anyOf": [{ "required": ["ring"] }, { "required": ["fireball_f"] }] } }
+            ]
           }
         }
       ]

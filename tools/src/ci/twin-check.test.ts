@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { TWINS } from '../../webgpu_ratchet.mjs';
-import { EXEMPTIONS, FLIPBOOK_SPAN, SILHOUETTE_SPAN, hunksOutsideShader, realIo, runTwinCheck, shaderLines, twinRows, twinVerdict, type ShaderSpan, type TwinIo } from './twin-check';
+import { BACKDROP_SPAN, EXEMPTIONS, FLIPBOOK_SPAN, SILHOUETTE_SPAN, hunksOutsideShader, realIo, runTwinCheck, shaderLines, twinRows, twinVerdict, type ShaderSpan, type TwinIo } from './twin-check';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FOG = 'packages/render/src/three/fog-pass.ts';
@@ -57,6 +57,8 @@ describe('twin-check (the same-PR rule)', () => {
       `${THREE}units/holed-material.ts`,
       `${THREE}units/building-cutaway.ts`,
       `${THREE}units/building-holes.ts`,
+      // GH-1947: the breach shapes and marks, the maths the twin runs (named here, as the rest of the recipe is).
+      `${THREE}units/building-holes-shapes.ts`,
       `${THREE}units/building-cut-maths.ts`,
       `${THREE}units/building-mask.ts`,
     ],
@@ -117,7 +119,7 @@ describe('twin-check exemption (change verified outside the shader program)', ()
     expect(hunksOutsideShader('@@ -8 +10 @@\n', SRC, SHIFTED, FLIPBOOK_SPAN)).toBe(true); // lifecycle on both sides is honoured
   });
   it('is the shipped entry, and verdicts follow the verification', () => {
-    expect(EXEMPTIONS.map((e) => e.file)).toEqual([FX, 'packages/render/src/three/units/fx.ts', 'packages/render/src/three/units/overlays.ts', 'packages/render/src/three/units/silhouette.ts']);
+    expect(EXEMPTIONS.map((e) => e.file)).toEqual([FX, 'packages/render/src/three/units/fx.ts', 'packages/render/src/three/units/overlays.ts', 'packages/render/src/three/units/silhouette.ts', 'packages/render/src/three/terrain/backdrop.ts']);
     const rows = [{ legacy: FX, twin: FX_NODE }];
     expect(twinVerdict([FX], rows, () => true, () => true).violations).toEqual([]);
     expect(twinVerdict([FX], rows, () => true, () => false).violations).toHaveLength(1);
@@ -273,5 +275,88 @@ describe('twin-check diffs against the merge-base, not the base tip', () => {
     git('checkout', '-q', '--orphan', 'island');
     git('commit', '-q', '--allow-empty', '-m', 'unrelated history');
     expect(run(root).code).toBe(2);
+  });
+});
+
+// GH-1402 (the factory manager's ruling, for the lead): backdrop.ts takes the verified scope, so the K2 kit's props can be
+// instanced beside the olives without a node-twin edit. It has NO glsl literal: its whole shader program is one block, the fade's
+// record, `backdropFadeOps` (the maths its node twin runs) and the `onBeforeCompile` splice, so the span alone marks it, and a file
+// with no literal and no span still fails closed. Every probe line is found by text in the shipped file.
+const REAL_BACKDROP = 'packages/render/src/three/terrain/backdrop.ts';
+const REAL_BACKDROP_NODE = 'packages/render/src/three/terrain/backdrop.node.ts';
+describe('twin-check exemption for terrain/backdrop.ts (GH-1402)', () => {
+  const src = real(REAL_BACKDROP);
+  const at = (needle: string): string => {
+    const n = lineOf(src, needle);
+    return `@@ -${n} +${n} @@\n`;
+  };
+  it('is routed with its span, the span is found in the shipped file, and it is the file\'s only shader program', () => {
+    expect(EXEMPTIONS.find((e) => e.file === REAL_BACKDROP)?.span).toBe(BACKDROP_SPAN);
+    expect(EXEMPTIONS.find((e) => e.file === REAL_BACKDROP)?.reason).toMatch(/GH-1402/);
+    expect(TWINS[REAL_BACKDROP as keyof typeof TWINS]).toBe(REAL_BACKDROP_NODE);
+    // No glsl literal: without its span the file is refused whole (fail closed), with it only the span is shader.
+    expect(shaderLines(src)).toBeNull();
+    const lines = shaderLines(src, BACKDROP_SPAN);
+    expect(lines).not.toBeNull();
+    for (const needle of ['onBeforeCompile', 'vertexShader', 'fragmentShader', 'gl_FragColor', 'customProgramCacheKey']) {
+      const all = src.split('\n').flatMap((l, i) => (l.includes(needle) ? [i + 1] : []));
+      expect(all.length, needle).toBeGreaterThan(0);
+      for (const n of all) expect(lines?.has(n), `${needle} at line ${n} lies in the span`).toBe(true);
+    }
+  });
+  it('an edit to the shader splice, the fade record or the twin\'s maths violates', () => {
+    expect(hunksOutsideShader(at('gl_FragColor.rgb = mix(gl_FragColor.rgb, uBdBg, bdF);'), src, src, BACKDROP_SPAN)).toBe(false);
+    expect(hunksOutsideShader(at("'#include <dithering_fragment>',"), src, src, BACKDROP_SPAN)).toBe(false);
+    expect(hunksOutsideShader(at('fade: { value: new THREE.Vector2(M * FADE_FROM, M * FADE_TO) },'), src, src, BACKDROP_SPAN)).toBe(false);
+    expect(hunksOutsideShader(at('export function backdropFadeOps'), src, src, BACKDROP_SPAN)).toBe(false);
+    expect(hunksOutsideShader(at('mat.customProgramCacheKey = () => BACKDROP_HOOK_KEY;'), src, src, BACKDROP_SPAN)).toBe(false);
+  });
+  it('an edit to the meshes it builds (the olives\' instancing, the kit mesh) passes', () => {
+    expect(hunksOutsideShader(at("inst.name = 'backdrop-olives';"), src, src, BACKDROP_SPAN)).toBe(true);
+    expect(hunksOutsideShader(at("kitMesh.name = 'backdrop-kit';"), src, src, BACKDROP_SPAN)).toBe(true);
+  });
+  it('the same verified change in an UNEXEMPTED twinned file is still refused', () => {
+    const rows = [{ legacy: REAL_BACKDROP, twin: REAL_BACKDROP_NODE }, { legacy: FOG, twin: FOG_NODE }];
+    const v = twinVerdict([REAL_BACKDROP, FOG], rows, () => true, () => true);
+    expect(v.exempted.map((x) => x.split(':')[0])).toEqual([REAL_BACKDROP]);
+    expect(v.violations).toHaveLength(1);
+    expect(v.violations[0]).toContain(FOG);
+  });
+
+  // The check itself, end to end: a git repository holding the shipped backdrop.ts and its twin, a branch that edits one line.
+  function repo(): { root: string; git: (...a: string[]) => string } {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'twin-check-backdrop-'));
+    const git = (...a: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: root, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    mkdirSync(path.join(root, 'packages/render/src/three/terrain'), { recursive: true });
+    writeFileSync(path.join(root, REAL_BACKDROP), src);
+    writeFileSync(path.join(root, REAL_BACKDROP_NODE), real(REAL_BACKDROP_NODE));
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('checkout', '-q', '-b', 'pr');
+    return { root, git };
+  }
+  const editLine = (root: string, git: (...a: string[]) => string, needle: string, to: string): { code: number; out: string } => {
+    const lines = src.split('\n');
+    const i = lines.findIndex((l) => l.includes(needle));
+    expect(i, needle).toBeGreaterThanOrEqual(0);
+    lines[i] = lines[i].replace(needle, to);
+    writeFileSync(path.join(root, REAL_BACKDROP), lines.join('\n'));
+    git('commit', '-q', '-am', 'branch edits backdrop.ts only');
+    const out: string[] = [];
+    const code = runTwinCheck(['--base=main'], { ...realIo, root, log: (l) => out.push(l), err: (l) => out.push(l) });
+    return { code, out: out.join('\n') };
+  };
+  it('runTwinCheck: a branch that edits only a mesh line of backdrop.ts passes, exempt', () => {
+    const { root, git } = repo();
+    const r = editLine(root, git, "inst.name = 'backdrop-olives';", "inst.name = 'backdrop-olives'; // a mesh line");
+    expect(r.out).toContain('exempt (change verified outside the shader program)');
+    expect(r.code).toBe(0);
+  });
+  it('runTwinCheck: a branch that edits only a shader line of backdrop.ts FAILS', () => {
+    const { root, git } = repo();
+    const r = editLine(root, git, 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uBdBg, bdF);', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uBdBg, bdF * 0.5);');
+    expect(r.out).toContain('VIOLATION');
+    expect(r.code).toBe(1);
   });
 });

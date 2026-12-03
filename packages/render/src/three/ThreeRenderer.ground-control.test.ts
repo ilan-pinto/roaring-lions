@@ -204,9 +204,9 @@ describe('a collapse re-makes only the terrain around its footprint', () => {
     r.frame(1, 0);
     const { tiles, texels, full } = r.debugTerrainRebuild();
     expect(full).toBe(false);
-    // One tile reopened on a flat 16x16 map: its 5x5 splice square, and its
-    // own 8x8 texels plus a 4-texel margin all round.
-    expect(tiles).toBe(25);
+    // One tile reopened on a flat 16x16 map: its 9x9 splice square (radius 4, GH-2007: the light normal reads 2 + 2 tiles; it was 5x5 at radius 2), and its
+    // own 8x8 texels plus a 4-texel margin all round (the control map's own margin, unchanged).
+    expect(tiles).toBe(81);
     expect(texels).toBe(16 * 16);
     expect(builds.control).toBe(1);
     r.dispose();

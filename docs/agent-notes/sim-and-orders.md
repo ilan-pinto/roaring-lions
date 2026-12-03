@@ -581,6 +581,12 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   --seeds=192`) and `--tunnel-cell=<off|noAnswer|answer|turtle>` (one tunnel cell, no twin). Each flag takes a comma
   list of files merged by cell key; exit 0 all pass, 1 any TRIP, 3 a RERUN still unplayed, 2 the gate refused (a
   pairing fault: seeds, cells, seat table or cap differ, an arm that is not Attack, set B overlapping set A).
+- **The build arm (GH-1889 T0).** `pnpm s4:gate -- --arm=build --base-a=<old> --arm-a=<new> [--base-b .. --arm-b ..]`
+  judges two BUILDS of the sim on the same seeds, no formation in either file, with the same bars read per cell on the
+  leading end (decision D11). Every probe file now carries `build`, the commit id of the sim that played it
+  (`build-stamp.ts`; `<sha>+dirty` when `packages`, `data` or `tools/src/backtest` have uncommitted changes; `PROBE_BUILD`
+  overrides; the probe throws rather than guess). The arm refuses a file with no stamp (played before T0), two files of
+  one build, a side of more than one build, a set B of other builds than set A's, a formation, and `--end`.
 - **The verdict rule** (the lead's Q1, exact; integers only, a share is wins over ALL seeds, a draw is no one's):
   - (b) both ends in Attack, per cell, S = the arm's leading-end share (the end with more wins, end 0 on a tie), B =
     the same end's base share on the same seeds. S <= 55 PASS; 55 < S <= 65 at set A is RERUN (play set B, judge the
@@ -1104,3 +1110,108 @@ crowd and a `reinforce` trigger, and `setCivFire` refuses anything not a living 
 - Hash: `civFire` folds behind `civFireLive` (marker 'CF'). `CIV_FIRE_WORLD_PIN` is the one replay that sees it
   (`civ-fire-world.test-helper.ts`, also the census world `fires on civilians (600)`). Two snapshot rows
   appended; `restoreSim` refuses a flag outside 0..1 and a set flag with the fold off. Epoch 3.
+
+## A rescued man rejoins his squad without an aid post (GH-1946 slice 1, the lead, 1 Dec 2026)
+
+Design `docs/superpowers/specs/2026-12-01-medic-heal-design.md` section 10 (D13 to D20 ruled as recommended). `evacuateAboard` (a ground carrier on an evac point; an air carrier lifting off or unloading) used to remove every wounded it carried (GONE, `woundEvacuated`). Now a man of the carrier's own side with `woundParent >= 0` (never an enemy, a civilian or a last man) is HELD at the field for `EVAC_REJOIN_TICKS` (200, 20 s): alive 0, removed 1, `woundState` ADMITTED, `admittedAt` `ADMITTED_AT_FIELD` (-2), `woundTimer` the delay. `stepRecovery` (FIRST in the tick, so no path counts on its hand-off tick: the rejoin is exactly 200 ticks later on the ground and in the air) counts it down and `settleWounded` (the old `dischargePatient` body, shared with the aid post) rejoins him: his parent if alive and short, else the nearest same-type same-side squad below full measured from where he was delivered (his own position: nothing moves an off-board man), else `woundEvacuated` with carrier -1. `rejoinSquad` is unchanged, so scars apply. No new column: `woundState`, `woundTimer` and `admittedAt` are already in the `woundLive` fold, and a world with no wound content never reaches the branch.
+- `stepAidPosts` skips `admittedAt < 0`; anything else that indexes a structure with `admittedAt` must do the same.
+- Staged: `evac-rejoin.test.ts` mocks the constant to 200 and `evac-rejoin-off.test.ts` to 0 (today's behaviour), so both mean the same on either side of the switch-on. No versus map declares `wounded_evac` (`tools/src/evac_point_versus.test.ts`), and a room's camp is already an aid post, so no room changes. A `&works` Free-play sandbox on a campaign map that declares the marker does get an evac point (its runtime is handed the map's markers), so a medic there rejoins men too.
+- The sim epoch stayed 3 (no pin, no schema row moved); only the fingerprint follows the tuning exports. sim-guard's reading is that it should be 4 (a save made mid-delivery resumes into different behaviour); the lead's call.
+
+## Doctrine picks: the pre-pass (GH-1383 slice 2)
+
+Design `docs/superpowers/specs/2026-11-17-doctrines-design.md`. A room's menu, cap, purse and prices come from `MatchWorld.doctrineBySide`, built once by `packages/app/src/doctrine-prepass.ts` (`doctrinePrepass`, beside `upgrade-prepass.ts`) from `@lions/data`'s pure `resolveDoctrine`/`applyDoctrine`. **Read it there; never from the base `doctrines` record.** `tools/src/doctrine_one_reader.test.ts` (T7) counts the files that import that record (any code mention, eight files each with a reason; tools/*.mjs included) and refuses a seventh, aliases and casts included. `doctrine-prepass.ts` is the first half of `fielded(u) = applyUpgrades(applyDoctrine(u, doctrine), tiers)`: doctrine first, kit second.
+- `MatchWorld.catalogueBySide` is the roster as each SIDE fields it (its doctrine's `cost.logistics`); `matchUnitInfo(w)` is the one `versusUnitInfo` over it, read by the runtime, the computer's view and the refusal reason alike. `registered` (both doctrines applied) is what the sim registers. A unit no op names is the roster's own object; with no pick `registered` and both catalogues ARE the roster, and the menus are the base's own arrays (T2).
+- The sim never learns a doctrine exists: `tools/src/doctrine_sim_blind.test.ts` (T1a) finds no `doctrine` token in `packages/sim/src` outside the three comment lines there are, and `doctrine-prepass.test.ts` (T1b) shows a picked world and a hand-edited literal-JSON world hash and digest equal over 600 ticks of purchases. `cost.logistics` is read by the runtime, never by `hash()`.
+- UNREACHABLE: no config carries a pick (`SeatConfig.doctrine` is slice 3's) and `DOCTRINES_OPEN` does not exist yet, so `buildMatchWorld(config, picks = NO_PICKS)`'s second argument is the tests' seam. A pick outside a KDF-v-Sarim economy room throws.
+- Known blind spots, disclosed: the tick-0 `sim.hash()` equality (T2d) cannot see a `cost.population` write (the hash does not read it; T1b and the catalogue test do); `unitCost` in `outcome.ts` (a unit's VALUE in the score) still reads the unit's own JSON, a doctrine price only moves what a side can AFFORD (`productionOf`'s `priceOf`); the dock's tile prices in `main.ts` now read the viewer side's `catalogueBySide` (`roomBook`) but that inline list has no test of its own (slice 4's UI work should give it one); `roomDockMenu` lists every id on the resolved menu while `versusUnitInfo` answers null for an id outside `versusRoster()` (`economyView` skips it, the dock does not), so a pick that `menu_add`s a held unit would draw a tile the runtime refuses (P-rules in `validate:data` should refuse that pick in slice 3).
+
+## Barriers (GH-66 S1, 28 Nov 2026)
+
+The design is `docs/design/barriers.md` (PR 1860) and the lead's ruling of 28 Nov on GH-66 (every recommendation accepted).
+S1 is the sim groundwork: the `barrier` block, the vehicle-only column, the Jersey barrier as a structure. Nothing else of
+GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5).
+
+- **The block.** `barrier: { blocks: "all" | "wheeled", resist: { <weapon class>: 0..2 } }` on a structure type
+  (`structure.schema.json`, parsed by `barrierFromJson` in `structures.ts`). Refused by name: a barrier that is not `per_tile`
+  or is a gate, a `wheeled` barrier that is not `low_profile`, a `resist` class that is not a weapon class, a multiplier
+  outside 0..2. `WEAPON_CLASS_NAMES` (structures.ts) is the sim's `WEAPON_CLASS` in index order; a test pins the two together.
+- **`barrierWheel`** (a `Uint8Array`, one per tile) is set while a live `blocks: "wheeled"` structure stands and cleared by
+  `destroyStructure` and `removeStructure`. It is NEVER written into `blocked`, so the foot mask and every foot field stay
+  untouched, and the vehicle mask is `blocked | boulder | barrierWheel` (`syncVehicleTile`). It is state, not authored
+  terrain like `boulder`: a collapse flips it.
+- **Hash.** Folded behind `barrierLive` (marker `0x42520066`, 'BR'), set by the first wheeled `addStructure`. No world that
+  raises none folds a word, so no golden, versus, net or economy pin moves. Two snapshot rows appended (`barrierWheel`,
+  `barrierLive`), so the snapshot witness's byte pin moved (the schema digest covers every row; 303144036 to 3851689548, read
+  off a run with the rows cut) and `snapshot.test.ts`'s last-column walk lands on `barrierWheel` now. The golden HASHES in
+  `determinism.test.ts` are unchanged.
+- **The vehicle-domain switch.** `hasBoulders` now means "the vehicle mask is its own array". `splitVehicleMask` (the first
+  boulder, or the first wheeled barrier) does the work once. Mid-mission it also moves every living vehicle that follows a
+  field onto the vehicle field of the same goal, in ascending entity id, BEFORE the tiles are written, so the exact incremental
+  repair that follows brings that field to the new mask. A vehicle left on the foot field it set off on drives straight at the
+  wall instead of routing round it (the test leaves one gap to see it). The snapshot header carries `hasBoulders` and a target
+  built to another answer refuses: **a first wheeled barrier staked mid-mission (S3) makes the source 1 and a rebuilt target 0,
+  so S3 must settle how a rejoin sets the target up**. Authored barriers (S1) are raised in set-up, on both sides.
+- **Readers of "a structure tile".** Several read `blocked[t] !== 0` before `structureOfTile`. `losRay` (a sight line across a
+  wheeled tile costs the same concealment step a fence does, and never occludes) and `parapetCover` (directional cover) now
+  also read `barrierWheel` behind `barrierLive`. Deliberately NOT changed: `selectBreachTarget` and `rayCrossesLowStructure`
+  (the AI breach scan: foot crosses a wheeled barrier, so nothing on foot needs to breach it, and an AI vehicle does not
+  cut one yet), `footprintSeals` (foot mask only), and the called-strike splash (no weapon class to scale).
+- **`resist`** multiplies at one place, the projectile hit on a structure (`resolveProjectile`), after `STRUCT_DAMAGE`. Null
+  for a type that names none, so the line a shipped type runs is the line it ran. A class at 0 still LETS a unit pick the
+  structure as a target (the two `STRUCT_DAMAGE[w.cls] === 0` filters read the table, not the type): wasted fire, not a bug,
+  and left for the slice that gives a barrier something to be shot at.
+- **The Jersey barrier is STAGED, not in the catalogue.** Its type (`jersey_barrier`, symbol `j`: `blocks: wheeled`, 300 hp a
+  tile, `low_profile`, `standing_cover` 2, `resist` small_arms 0 and hmg 0.2) is `docs/design/barriers-staged/jersey_barrier.json`,
+  held by `tools/src/barrier_staged.test.ts`. A structure type needs, in the same commit, its `buildings/` GLB and wreck (the
+  lead approved a wreck of at most 200 triangles; the prop GLB, `props/jersey_barrier.glb`, 101 triangles, is the only art
+  now) with their `.blend` source, a `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English name:
+  `mesh_roster`, `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them (found
+  by adding it). Blender is not on every machine; it moves into `data/structures.json` with its art (the pattern of
+  `docs/campaign/special_units/`). Until then NO shipped type is wheeled, so the sim path is exercised by tests that author their
+  own type. `parseMap`'s legend (`structureLegend`) already reads a wheeled symbol as unblocked, because `applyTerrain` only ever
+  sets `blocked` true and never takes it back: a blocked legend would be a foot wall that outlives the collapse. The versus-modes
+  validator's `FOOT_OPEN` reads wheeled symbols from the catalogue for the same reason (`wheeledBarrierSymbols`).
+- **Epoch 4.** The two rows moved the snapshot schema digest, so `SIM_EPOCH` is 4 (the rule in `sim-epoch.ts`, as E1 and E6):
+  every mission save made before this build is refused as `older_version`, a mission saved or paused earlier restarts. The
+  two shipped fixtures in `tools/src/fixtures/old-mission-saves/` were re-made at this build and read byte for byte the same
+  `hashAtSave` and `after` hashes as the epoch-3 pair: the evidence that no shipped mission's play moved.
+- **Known gaps, found by the sim-guard read (none reachable while no shipped type is wheeled):**
+  1. The AI breach rule cannot see a wheeled barrier (`selectBreachTarget` and `rayCrossesLowStructure` read `blocked`), so a
+     vehicle stopped by a line of `j` tiles with no gap never cuts it. The fix is per domain: count `barrierWheel` tiles only when
+     the unit's domain is vehicle, or infantry would cut barriers they can walk over. Design section 2.1 expects the breach scan to
+     find the barrier, so this is owed before a map places one (S5 at the latest).
+  2. `resist` is not read where a weapon is judged able to hurt a structure (`STRUCT_DAMAGE[w.cls] === 0` in the breach fire loop
+     and the two target filters): a barrier with `resist: { small_arms: 0 }` and a unit with only small arms stuck at it fires
+     zero-damage rounds for ever. Test the product of the table and the type's `resist`.
+  3. A first wheeled barrier staked mid-mission makes a snapshot unrestorable on a target set up fresh ("boulders differ"): the
+     restore path must perform the split itself (S3).
+  4. `exitTile` takes the first tile with `blocked === 0`, so a camp ringed by wheeled barriers can place a vehicle on a tile
+     vehicles cannot enter. Boulders already do this.
+  `restoreSim` refuses a `barrierWheel` value above 1 and a set tile with `barrierLive` false (the `civFire` precedent). The JSON
+  schema cannot state `per_tile`-required, no-gate and `low_profile`-when-wheeled: only `structureTypeFromJson` refuses them, at
+  registration.
+- **Not in S1:** the per-map structure count (Q9, refuse over 200), the foot cost, wire/berm/rubble, `buildable` and the
+  line drag, the `demolish` relabel, `blade_s`.
+## The aircraft-only end rule (GH-1896)
+
+The lead's ruling of 30 Nov 2026: in a versus annihilation room (and so every computer-seat match) a side whose every living unit is an aircraft loses
+after a 60 s grace (1,200 ticks), unless it fields a ground unit again inside the window. Why: a computer force with nothing that can shoot an aircraft
+never ends a match against a lone `heli_peten`; the cap was the only way out (milh_flats seeds 1001 and 1007 on the GH-1360 S5b branch).
+
+- **The clock is the sim's, the check is the app's.** `Sim.setAirOnlyRule(1200)` (a room's config, set before the first tick by `buildMatchWorld` when
+  `config.winMode === undefined`; never by a mission) turns on `stepAirOnly`, the last step of a tick: per side, `airOnlySince` is the tick its living units
+  first were all aircraft (`UnitType.isAir`, the authored `mobility.domain`; at least one alive), -1 while it holds a ground unit or nothing. `airOnlyLost(side)`
+  is `tick - since >= grace`. `outcomeOf` (`packages/app/src/net/outcome.ts`) reads it: a lost side is not standing, so the other wins `by: 'annihilation'`
+  with an app-only `cause: 'air_only'` (the wire, the room and the A3 record keep `annihilation`; a new `by` would need a lock-step deploy). Both sides lost on one
+  tick is the mutual draw.
+- **Why the sim owns the clock.** A pure `outcomeOf` has no history, and an app-side tracker would restart on a snapshot rejoin, so the rejoining seat would
+  decide up to 60 s after the other and the match would void. The clock is state (`airOnlySince`, a snapshot-schema row, appended) and is folded into `hash()`
+  only while the rule is on (`airOnlyGrace > 0`), the deferred fold. **Every versus room therefore hashes differently from before**: the pinned versus-world
+  digests in `match-world.test.ts`, `room-capacity.test.ts` and `versus-specials.test.ts` moved, and only for that fold (with it disabled the old values read back).
+  The golden hash, every mission replay and every single-player pin did not move: no mission calls `setAirOnlyRule`, and `air-only-end.test.ts` pins that.
+- **Win-mode rooms** (flag, camp, points) never switch it on: a side with only aircraft can still play for the goal.
+- **Witnesses:** `air-only-rule.test.ts` (the clock), `AIR_ONLY_WORLD_PIN` in `determinism.test.ts`, the snapshot witness world `aircraft-only end rule`
+  (the one world in which `airOnlySince` moves), and `air-only-end.test.ts` (the check, the constructed stall, campaigns unchanged).
+- **Reviewed (sim-guard, Opus), and what it left open.** (a) The grace is 1,200 to 1,219 ticks and not latched: `outcomeOf` reads it only on hash ticks, so a ground unit fielded between expiry and the next hash tick cancels the loss (the same on both seats). (b) Passengers inside a carrier aircraft count as ground units, and so does a wounded man on the field (finite: `bleed_s`); the air carriers are held out of versus (`VERSUS_HELD_UNITS`), so revisit when one opens. (c) **The rule removes a side even if its production could field a ground unit** (`production.canField`): an economy room where the enemy parks on the camp exit pauses the production clock, so a paid squad never spawns and the side loses at 1,200 ticks. That is the ruling's literal "fields a ground unit"; it is the lead's to rule on if it should count a queued build. (d) **No probe plays the rule**: `versus:probe`, `playCamps` and the helper worlds never call `setAirOnlyRule`, so a stall that is a probe reading ends at the cap there and at about 1,200 ticks in a room. (e) `restoreSim` refuses a clock that is below -1, after the match's tick, or set with the rule off in the target (a different non-zero grace cannot be seen: config rows are not encoded, only the hash fold of the grace catches it).
+

@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "a56bbb31023b3231f242a6be33332371fe2ec6de",
-  "blessedAt": "2026-11-27T08:20:07.619Z",
-  "reason": "PR 1566 (GH-1400): soft particles on at high and ragdolls on, by the lead's rulings of 18 and 26 Nov; high frames with flipbook smoke or band-2 dust move to the depth-faded soft particles",
+  "commit": "212b7bbbd00dbaaf24f480c17dbadf729a007df8",
+  "blessedAt": "2026-12-03T03:00:27.128Z",
+  "reason": "GH-1907 on top of GH-2007's ground normals: in qarn_hadid's KDF sandbox the idle atgm_cell no longer fires at wall (32,10), so the wall stands on the minimap and its impact flash no longer evicts an on-screen muzzle light (frame-wide light, billows). CI run 47017902014 at 212b7bbbd.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b75dfba7795742ba360e240d55df935eb7ca48c72a366e416cd1e9504a05d135"
+      "sha256": "2ca14e133c18b192b2c4b093ea596c188e0830b819c2a8b8f838003417353fc3"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9a33338de7de45c7b00ea5bd90b740fa625208598d2c8f872b26dd34acd1cc74"
+      "sha256": "f31a2d608b38ad0c2e70dd0a3f13ee3a860ec7030ccb82990323be0d01448dfe"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "af7b557c9d50d52b478a4e2338a3b3763d8f808109cb1196c280fb0e6aff822f"
+      "sha256": "fad46f67c7a951b40141e29bf048dcf338cfa0bb1cd0277e2e403654cdad9be4"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f116545494fb8f40edde95468d40abe2467c8b54a90d48763d6d17336a507114"
+      "sha256": "e2d54f694890d4d21800f989b148d045cdac4b407387ac6200143ca8e04ab2aa"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7cca49465d0d5d70420604d6caec70867eb4427522af0fe220502a1ceeaccbae"
+      "sha256": "5e79879c9c30831051437578450aaeee7fcc86fa4975fbf1da537683335d8226"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "725a1996b4f7268e1e2547987d24cc81d7f22b2173e1bc49815db3a1f1bde7b5"
+      "sha256": "e79b14162a06feefa12fe545ffc2a816607f2b311a93c6204590152698c5549e"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "5a3547e5ef11f3a157563dc29926747e69d3a9c2acdfa351447340c040412610"
+      "sha256": "6f0a471de7e516c98ae83fc92fb6a582747a1166385e00b808d005040f9d9143"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,21 @@
         "h": 900
       },
       "region": null,
-      "sha256": "3560d4d1e419ea03db6f29af71bde02add9ffe86fa52d0108259ba3dfbfd7789"
+      "sha256": "8c8c29ad3c949a1477363c95012bae796d5a65869ad15d29e63ac75bae6dddfa"
+    },
+    "soft-smoke": {
+      "tick": 300,
+      "camera": {
+        "x": 34.5,
+        "y": 32,
+        "zoom": 2.2
+      },
+      "rect": {
+        "w": 1400,
+        "h": 900
+      },
+      "region": null,
+      "sha256": "54d3eb41ab95ed4fe3fbebb683f8272acb7b60c9d6ea65cb814eb95f8d0e9a66"
     }
   }
 }

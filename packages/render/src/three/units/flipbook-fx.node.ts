@@ -35,10 +35,11 @@
  */
 import type * as THREE from 'three';
 import type * as WEBGPU from 'three/webgpu';
+import { applyTransmittanceBlend } from '../fx-transmittance-blend';
 import { tslOps, type N } from '../fog-pass.node';
 import type { Ops } from '../fog-ops';
-import type { flipbookAliveOps, flipbookCoverOps, flipbookMotionOps, flipbookShadeOps, Tap4 } from './flipbook-fx';
-import type { V3s, vfxBillboardOps } from './vfx-noise';
+import type { flipbookAliveOps, flipbookCoverOps, flipbookMotionOps, flipbookShadeOps, flipbookStreakOps, Tap4 } from './flipbook-fx';
+import type { V3s } from './vfx-noise';
 import type { softParticleFadeOps } from '../soft-depth';
 import { finishFxTwin, type FxTsl, type FxTwinBound, type FxTwinDeps, type HasUniforms, type NX } from './fx.node';
 
@@ -48,7 +49,8 @@ export interface FlipbookMaths {
   readonly aliveOps: typeof flipbookAliveOps;
   readonly coverOps: typeof flipbookCoverOps;
   readonly shadeOps: typeof flipbookShadeOps;
-  readonly billboardOps: typeof vfxBillboardOps;
+  /** GH-1918: the billboard (`aStretch` 0), or a streak along the billow's velocity. */
+  readonly streakOps: typeof flipbookStreakOps;
   /** GH-1227: the soft-particle fade (`soft-depth.ts`), read only when the legacy smoke record carries `uSoftDepth`. */
   readonly softOps: typeof softParticleFadeOps;
 }
@@ -210,7 +212,13 @@ export function createNodeFlipbookMaterial(
   const { right, up } = viewRows(V);
   const c = TSL.positionGeometry;
   // The mock's quad and lift; uQuadScale stays the record's (1) so a capture can still resize the quad without a rebuild.
-  const world = maths.billboardOps(o, { x: p.x, y: p.y, z: p.z }, right, up, { x: c.x, y: c.y }, p.size, uQuadScale, 0.32);
+  // GH-1918: alpha (x) and the streak (y) share one vec2 attribute: WebGPU allows 8 vertex buffers a pipeline.
+  const aAlphaStretch = TSL.attribute('aAlphaStretch', 'vec2');
+  const aStretch = aAlphaStretch.y;
+  const world = maths.streakOps(o, {
+    type, age, vel: { x: aVel.x, y: aVel.y, z: aVel.z }, origin: { x: aOrigin.x, y: aOrigin.y, z: aOrigin.z }, stretch: aStretch,
+    centre: { x: p.x, y: p.y, z: p.z }, size: p.size, quad: uQuadScale, right, up, c: { x: c.x, y: c.y }, lift: 0.32,
+  });
   const clip = TSL.cameraProjectionMatrix.mul(V).mul(TSL.vec4(world.x, world.y, world.z, 1));
   const alive = maths.aliveOps(o, t, type, uFirePass);
   const vertex = TSL.select((alive as NX).greaterThan(0.5), clip, TSL.vec4(2, 2, 2, 1));
@@ -226,8 +234,8 @@ export function createNodeFlipbookMaterial(
   // `soot_tail: false` (GH-1705 D1), which `flipbookShadeOps` reads to fade that instance as it cools instead of turning it to soot.
   const vTint = TSL.varying(TSL.attribute('aTint', 'float'));
   const vWhite = TSL.varying(TSL.attribute('aWhite', 'float'));
-  // GH-1197: the per-instance alpha multiplier (`aAlpha`, 1 unless a recipe authors `alpha`), the legacy shader's `vAlpha`.
-  const vAlpha = TSL.varying(TSL.attribute('aAlpha', 'float'));
+  // GH-1197: the per-instance alpha multiplier (`aAlphaStretch.x`, 1 unless a recipe authors `alpha`), the legacy shader's `vAlpha`.
+  const vAlpha = TSL.varying(aAlphaStretch.x);
 
   // ---- the fragment ----
   const fit = (key: string) => {
@@ -300,6 +308,8 @@ export function createNodeFlipbookMaterial(
   })();
 
   const m = new W.MeshBasicNodeMaterial();
+  // GH-1705 A1: the legacy material's blend, from the one shared helper: the alpha writes transmittance.
+  applyTransmittanceBlend(m, 'translucent', W);
   m.vertexNode = vertex as never;
   m.colorNode = fragment as never;
   m.maskNode = keptOf(fragment) as never;
