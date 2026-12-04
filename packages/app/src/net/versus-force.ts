@@ -207,8 +207,8 @@ export function versusSpawns(
   // GH-1360 S4: each end's force stands in the assembly layout facing the other end's anchor, as a mission's starting force does. The tables keep
   // their membership and order, so entity ids and every per-entity RNG stream are what they were; only positions and facings move, before tick 0.
   if (reserved !== null) {
-    layOutForce(sim, bySide[atFriendly], frontOf(anchors.friendly, anchors.hostile), reserved);
-    layOutForce(sim, bySide[atHostile], frontOf(anchors.hostile, anchors.friendly), reserved);
+    layOutForce(sim, bySide[atFriendly], anchors.fronts?.friendly ?? frontOf(anchors.friendly, anchors.hostile), reserved);
+    layOutForce(sim, bySide[atHostile], anchors.fronts?.hostile ?? frontOf(anchors.hostile, anchors.friendly), reserved);
   }
   return { bySide };
 }

@@ -23,6 +23,8 @@ export interface SandboxAnchors {
   friendly: Point;
   /** Where the opposition sits — at contact range, not the far edge. */
   hostile: Point;
+  /** GH-2031: the front each end deploys facing, when the map authors one (`start_fronts`); absent derives it from the two anchors. */
+  fronts?: { friendly: 'N' | 'E' | 'S' | 'W'; hostile: 'N' | 'E' | 'S' | 'W' };
 }
 
 /** The two seats of a versus map, by marker name: seat 0 is side 0's start

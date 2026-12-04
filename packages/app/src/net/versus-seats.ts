@@ -142,6 +142,8 @@ export const VERSUS_SEATS: Readonly<Record<string, SandboxAnchors>> = {
 /** Where a versus room's two seats stand on `map`: seat 0 on `friendly`,
  *  seat 1 on `hostile`. The measured table first, by the map's own `id`, then
  *  the map's named seats or the sandbox heuristic (`sandboxAnchors`). */
-export function versusAnchors(map: { id: string } & Parameters<typeof sandboxAnchors>[0]): SandboxAnchors {
-  return Object.hasOwn(VERSUS_SEATS, map.id) ? VERSUS_SEATS[map.id] : sandboxAnchors(map);
+export function versusAnchors(map: { id: string; startFronts?: SandboxAnchors['fronts'] } & Parameters<typeof sandboxAnchors>[0]): SandboxAnchors {
+  const seats = Object.hasOwn(VERSUS_SEATS, map.id) ? VERSUS_SEATS[map.id] : sandboxAnchors(map);
+  // GH-2031: a map that authors its deployment fronts carries them with the seats; one that does not returns the very object it always did.
+  return map.startFronts === undefined ? seats : { ...seats, fronts: map.startFronts };
 }
