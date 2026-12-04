@@ -42,10 +42,13 @@
 // (Bir Tarsha III's two atgm cells). No golden pin, `tuning.ts` export or snapshot row moved, so the fingerprint stays; but eleven playtest
 // missions change outcome, so a mission save made mid-mission on an older build would resume into different play, and the epoch moves with
 // it, as at epoch 6 (the lead's call, flagged in the PR).
-// Epoch 7, fingerprint 925173812: the medic TEND job (GH-1946 slice 2a) ADDED `tuning.ts` exports (MED_TENDING, MED_TENDING_ORDERED, TEND_*) and the `tend`
+// Epoch 7, fingerprint 2957470791: the idle-wall pin world (GH-2008, test only) ADDED `IDLE_WALL_WORLD_PIN` and moved none, and no
+// snapshot row or `tuning.ts` export changed: every world plays byte for byte as before, so, as with `VERSUS_WORKS_WORLD_PIN` at epoch 2,
+// the epoch stays 7 and only the fingerprint follows the pin list.
+// Epoch 7, fingerprint 151106129: the medic TEND job (GH-1946 slice 2a) ADDED `tuning.ts` exports (MED_TENDING, MED_TENDING_ORDERED, TEND_*) and the `tend`
 // command kind, and moved no pin and no snapshot row (a command row is queue state, encoded only when queued), with the job's data OFF: no shipped medic
 // declares `rescue.tend_radius_tiles`, so no world runs it and no save restores differently. The fingerprint is a hash of the golden pins and of every
-// non-function export of `tuning.ts` by value, so six new exports move it (3492878112 -> 925173812); the epoch stays at dev's 7.
-export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 925173812 } as const;
+// non-function export of `tuning.ts` by value, so six new exports move it (2957470791 -> 151106129, after dev's idle-wall pin world GH-2008 and PR 2024); the epoch stays at dev's 7.
+export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 151106129 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
