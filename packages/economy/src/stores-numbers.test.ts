@@ -19,8 +19,8 @@ describe('meanPay: what a mission pays on average', () => {
     expect(meanPay({ a: 1, b: 2 })).toBe(2); // 1.5 rounds up
   });
 
-  it('is the ladder\'s mean (11,128 over 48 missions = 232, rounded; 11,188 = 233 before GH-1907 merged; 10,392 over 44 before Jurf Nadi; 9,422 over 40 before Mina Sahil) when the record has no whole positive pay', () => {
-    for (const paid of [undefined, {}, { a: 0 }, { a: 1.5 }, { a: -3 }] as (Record<string, number> | undefined)[]) expect(meanPay(paid), JSON.stringify(paid)).toBe(232);
+  it('is the ladder\'s mean (10,803 over 48 missions = 225, rounded; 11,128 = 232 before GH-1387; 11,188 = 233 before GH-1907 merged; 10,392 over 44 before Jurf Nadi; 9,422 over 40 before Mina Sahil) when the record has no whole positive pay', () => {
+    for (const paid of [undefined, {}, { a: 0 }, { a: 1.5 }, { a: -3 }] as (Record<string, number> | undefined)[]) expect(meanPay(paid), JSON.stringify(paid)).toBe(225);
   });
 });
 

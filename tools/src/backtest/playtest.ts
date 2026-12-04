@@ -1832,6 +1832,12 @@ run(
 // Measured (this session): DEFEAT at 5.00 min.
 passiveAcrossSeeds('tel_marum_3_clearance', 'tel_marum_3_clearance (passive control)', 'defeat');
 
+// GH-1387 (D-4, the lead's acceptance): the PURSE binds Tel Marum III, as a standing check. The sensible plan with the whole loaned
+// force committed and every spend refused (`installRefusal`, on the run's runtime) must LOSE on every sweep seed: a loss of either kind
+// (`lost`: wiped, or out of time with the hold unfinished). Not a passive control: it attacks, and it is the spend plan below to the
+// order. If the purse ever stops binding (the mission changes, the loan thickens), this goes red and says which seeds won without it.
+passiveAcrossSeeds('tel_marum_3_clearance', 'tel_marum_3_clearance (no-spend plan)', 'lost', {}, SWEEP_SEEDS, 'nospend_tel_marum_3');
+
 // Captured (not part of the shipped Tel Marum patch) so Umm Zeitoun -- the
 // next town in the same region -- can thread the ledger the way the app
 // actually does: one persistent campaign ledger, not a per-mission `{}`. Only
@@ -4183,7 +4189,10 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // ex-defect openings change slightly in ROE, losses and time on 11 missions; Bir Tarsha III keeps its 195 because its two authored atgm cells
 // carry `stance: { kind: "breach" }` and cut the same six walls on purpose. GH-1963: tracked hulls pivot at 35 to 40 deg/s (the lead's ruling of
 // 1 Dec); the credit moves are Conduct bonuses that follow where the slower hulls come to rest. Stars (113) did not move. Was 11176.
-const LADDER_CREDITS = 11128;
+// 2026-12-04, GH-1387 (Tel Marum III, the purse trial): 11128 -> 10803 (-325), read off the printed ladder of a seed-424242 run. Tel Marum III's own
+// run now reads credits 133 (ROE 88, two stars, seven starting units, the relay not cut) and the chain after it moves with the roster it hands on (mortars
+// and an Eitan, few foot). Stars 113 -> 112 (the mission graded three before). Was 11128.
+const LADDER_CREDITS = 10803;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4223,7 +4232,8 @@ for (const missionId of missionOrder) ladderStars += missionStars.get(missionId)
 // Bir Tarsha IV (GH-1438, part 3) adds 2 stars: 90 -> 92. Was 90.
 // Jurf Nadi I, II, III and IV (GH-1438) add 9 stars (3, 2, 2, 2) and Mina Sahil adds 10 (3, 2, 3, 2): 92 -> 111. Was 92. I and III of Mina Sahil reach three on their carrying secondaries; Jurf Nadi I reaches three on its crew.
 // Khan Rafid IV adds 2 stars (no `carries`, so the mission caps at two): 111 -> 113, read off the printed star ladder of the merged tree. Was 111.
-const LADDER_STARS = 113;
+// 2026-12-04, GH-1387: 112, Tel Marum III's third star (the relay in the defile) is not taken by the purse plan. Was 113.
+const LADDER_STARS = 112;
 console.log(`star ladder: ${ladderStars} over ${missionOrder.length} missions`);
 if (ladderStars !== LADDER_STARS) {
   console.error(`star ladder: FAILED — expected ${LADDER_STARS}, got ${ladderStars}`);

@@ -25,7 +25,7 @@ import { ROOT } from '../../map_visibility';
 import { missionCredits, run, runLog, tapMissionEvents } from '../playtest-run';
 import { firstLightPlan } from './beit_sahwan';
 import { EIN_QASAB_CHAIN, EIN_QASAB_PLANS, eq1Plan, eq2Plan, eq3Plan, eqSensible } from './ein_qasab';
-import { telMarum3ArmourPlan, telMarum3FootPlan, telMarum3Plan } from './tel_marum';
+import { telMarum3ArmourPlan, telMarum3FootPlan, telMarum3NoSpendPlan, telMarum3Plan } from './tel_marum';
 import {
   WADI_HALAM_CHAIN,
   WADI_HALAM_PLANS,
@@ -53,6 +53,8 @@ describe('the shared plans: source', () => {
     });
     expect(src).toMatch(/run\(\s*'beit_sahwan_breach',\s*firstLightPlan\b/);
     expect(src).toMatch(/run\(\s*'tel_marum_3_clearance',\s*telMarum3Plan\b/);
+    // GH-1387 D-4: the standing no-spend check, on every sweep seed, expecting a loss.
+    expect(src).toMatch(/passiveAcrossSeeds\('tel_marum_3_clearance', '[^']*no-spend[^']*', 'lost', \{\}, SWEEP_SEEDS, 'nospend_tel_marum_3'\)/);
     expect(src).toMatch(/from '\.\/plans\/wadi_halam'/);
   });
 
@@ -88,54 +90,75 @@ describe('the shared plans: source', () => {
   });
 });
 
-/** What a plan orders: every `queueCommand`, in the order the runner would issue it (by tick, then registration). */
-function commandsOf(...plans: Plan[]): string[] {
+/** What a plan orders up to `until` seconds: every `queueCommand`, in the order the runner would issue it (by tick, then registration). */
+function commandsOf(until: number, ...plans: Plan[]): { orders: string[]; builds: string[] } {
   const ID: Record<string, number[]> = {
-    mbt_lavi: [1, 2], ifv_namer: [3], apc_eitan: [4, 5], inf_squad: [6, 7], at_team: [8], mortar_team: [9],
+    apc_eitan: [4, 5], inf_squad: [6, 7], at_team: [8], mortar_team: [9], recon_drone: [10], inf_medic_squad: [11], heli_yanshuf: [12],
   };
   const timed = new Map<number, (() => void)[]>();
-  const out: string[] = [];
+  const orders: string[] = [];
+  const builds: string[] = [];
   let now = -1;
   const sim = {
+    state: { posY: new Array<number>(32).fill(44 * 65536) },
     queueCommand: (c: { kind: string; ids: number[]; x: number; y: number }) =>
-      out.push(`${now} ${c.kind} [${c.ids.join(',')}] ${fx.toNumber(c.x)},${fx.toNumber(c.y)}`),
+      orders.push(`${now} ${c.kind} [${c.ids.join(',')}] ${fx.toNumber(c.x)},${fx.toNumber(c.y)}`),
   } as unknown as Sim;
+  const rt = {
+    requestBuild: (u: string) => (builds.push(`${now} ${u}`), true),
+    requestSupport: () => true,
+    requestConstruct: () => true,
+  } as unknown as MissionRuntime;
   const ids = (t: string): number[] => ID[t] ?? [];
   const at = (t: number, fn: () => void): void => void (timed.get(t)?.push(fn) ?? timed.set(t, [fn]));
-  for (const p of plans) p(sim, {} as MissionRuntime, ids, at);
-  for (const t of [...timed.keys()].sort((a, b) => a - b)) {
+  for (const p of plans) p(sim, rt, ids, at);
+  for (const t of [...timed.keys()].filter((k) => k <= until).sort((a, b) => a - b)) {
     now = t;
     for (const fn of timed.get(t) ?? []) fn();
   }
-  return out;
+  return { orders, builds };
 }
 
-describe('the shared plans: Tel Marum III halves', () => {
+describe('the shared plans: Tel Marum III (the purse trial, GH-1387)', () => {
   // Literals, not read back from the plans (an oracle that imported its answer could not fail).
-  const COLUMN_2 = '2 move [1,2,3,4,5] 28,19';
-  const MORTAR_2 = '2 move [9] 26,19';
-  const FOOT_2 = '2 attackMove [6,7,8] 10,14';
-  const LATER = [
-    '40 attackMove [1,2] 33,16',
-    '62 move [1,2] 33,11',
-    '80 move [4,5] 33,14',
-    '100 move [4,5] 28,6',
-    '115 move [4,5] 29,36',
-  ];
+  const ARMOUR_2 = ['2 move [4,5] 28,19', '2 move [9] 30,19', '2 move [10] 33,16'];
+  const FOOT_2 = ['2 move [6,7,8] 26,19', '2 move [11] 27,20'];
 
-  it('telMarum3Plan issues the commands in the order it always has: column, foot, mortar at tick 2', () => {
-    expect(commandsOf(telMarum3Plan)).toEqual([COLUMN_2, FOOT_2, MORTAR_2, ...LATER]);
+  it('the spend plan stages the column, then the foot, at tick 2, and buys infantry, a mortar, an Eitan in rotation', () => {
+    const { orders, builds } = commandsOf(6, telMarum3Plan);
+    expect(orders).toEqual([...ARMOUR_2, ...FOOT_2]);
+    // One purchase a 2 s tick, each taken when the build is accepted.
+    expect(builds).toEqual(['2 inf_squad', '4 mortar_team', '6 apc_eitan']);
   });
 
-  it("the armour half is what saddle-price composes: column, then mortar, and no foot", () => {
-    expect(commandsOf(telMarum3ArmourPlan)).toEqual([COLUMN_2, MORTAR_2, ...LATER]);
+  it('the armour half is what saddle-price composes: the column and the mortar, no foot and no purchase', () => {
+    const { orders, builds } = commandsOf(2, telMarum3ArmourPlan);
+    expect(orders).toEqual(ARMOUR_2);
+    expect(builds).toEqual([]);
+    expect(commandsOf(2, telMarum3FootPlan).orders).toEqual(FOOT_2);
   });
 
-  it('the armour half and the foot half together are the whole plan, command for command', () => {
-    const whole = commandsOf(telMarum3Plan);
-    const parts = commandsOf(telMarum3ArmourPlan, telMarum3FootPlan);
-    expect([...parts].sort()).toEqual([...whole].sort());
-    expect(commandsOf(telMarum3FootPlan)).toEqual([FOOT_2]);
+  it('the no-spend arm gives the spend plan\'s orders, to the order, and every purchase is refused', () => {
+    const spend = commandsOf(840, telMarum3Plan);
+    // `requestBuild` on the stand-in is replaced by the refusal on the runtime INSTANCE: the same plan asks, and is told no.
+    const noSpend = commandsOf(29, telMarum3NoSpendPlan);
+    expect(noSpend.orders).toEqual(spend.orders.filter((o) => Number(o.split(' ')[0]) <= 29));
+    expect(noSpend.builds).toEqual([]);
+    expect(spend.builds.length).toBeGreaterThan(0);
+  });
+
+  it('the no-spend arm checks at 30 s that its refusal refused something, and throws if it did not', () => {
+    const arm = (): ((() => void)[]) => {
+      const timed = new Map<number, (() => void)[]>();
+      const rt = { requestBuild: () => true, requestSupport: () => true, requestConstruct: () => true } as unknown as MissionRuntime;
+      telMarum3NoSpendPlan({ state: { posY: [] }, queueCommand: () => {} } as unknown as Sim, rt, () => [], (t, fn) => void (timed.get(t)?.push(fn) ?? timed.set(t, [fn])));
+      return timed.get(30) ?? [];
+    };
+    // Whole tick 30 (the buy asked for at 30 s, then the guard): the buy was refused, so the guard is quiet.
+    expect(() => arm().forEach((fn) => fn())).not.toThrow();
+    // The guard alone, with nothing asked and so nothing refused: it fires. (A refusal that refused nothing is the mutation it catches.)
+    const only = arm();
+    expect(() => only[only.length - 1]()).toThrow(/refused no spend/);
   });
 });
 

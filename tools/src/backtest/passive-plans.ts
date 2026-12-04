@@ -4,8 +4,11 @@
 // A mission whose clock is a survive-until must still be LOST by him: a passive plan that wins is a station that
 // turned the endure clock into a walkover (spec §9, the endure-clock band).
 import type { Plan } from './playtest-run';
+import { telMarum3NoSpendPlan } from './plans/tel_marum';
 
-export type ControlPlan = 'none' | 'medic';
+/** 'nospend_tel_marum_3' (GH-1387): not a passive player. It is the sensible Tel Marum III plan, the whole loaned force committed, with
+ *  every spend refused (`plans/tel_marum.ts`); it must LOSE, because the purse is what that mission asks for. */
+export type ControlPlan = 'none' | 'medic' | 'nospend_tel_marum_3';
 
 /** The open 2x2 pad nearest the centroid of side 0's living units, by the sim's own `placementReason`. */
 function nearestPad(sim: Parameters<Plan>[0], type: number): [number, number] | null {
@@ -47,5 +50,6 @@ const medicOnly: Plan = (sim, rt, ids, at) => {
 };
 
 export function controlPlan(kind: ControlPlan | undefined): Plan {
+  if (kind === 'nospend_tel_marum_3') return telMarum3NoSpendPlan;
   return kind === 'medic' ? medicOnly : () => {};
 }
