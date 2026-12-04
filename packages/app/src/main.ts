@@ -1550,15 +1550,6 @@ async function main(): Promise<void> {
         store: versusStore,
         // Seat tickets are per TAB (R-B6): the battlefield's reload rejoins with it.
         session: safeStorageLike(() => window.sessionStorage),
-        // The local account's bought kit goes into the create/join BODY and
-        // nowhere else (per-seat kit): this is the one read of the account on
-        // a room path. The world is built from the room's config, never from it.
-        tiers: () => accountState().ownedTiers,
-        // GH-1384: the branch picks, from the SAME view as the tiers; `roomClaim` sends them only beside the tiers,
-        // never into a matched create, and only while branching is open.
-        picks: () => accountState().ownedPicks,
-        // GH-1102: the Store specials the account owns, by the same path and the same rule.
-        specials: () => kit.ownedStoreSpecials(accountState().boughtUnits),
         ...(signal ? { signal } : {}),
       });
     },
@@ -2907,7 +2898,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? withWoundedTypes(missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), woundsOf)
     : versusRoom
       // A versus room fields its two factions' forces and nothing else.
-      ? withWoundedTypes(rk().versusUnitTypes(versusFactions, versusWorld?.specialsBySide), woundsOf)
+      ? withWoundedTypes(rk().versusUnitTypes(versusFactions), woundsOf)
       : sarim !== null
         ? withWoundedTypes(sarim.sarimSandboxUnitTypes({ civ: wantCiv }), woundsOf)
         : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), woundsOf);

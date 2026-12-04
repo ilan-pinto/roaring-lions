@@ -6,7 +6,6 @@
 import { AMBUSH_RADIUS_MAX, FIRE_SUPPORT, MAX_PATROL_WAYPOINTS, FIRE_SUPPORT_KINDS, MAX_LINE_QUEUE, MAX_PRODUCTION_LINES, type Command } from '@lions/sim';
 import { isFactionPair, validateConfig, winModeField, type Faction, type MatchConfig, type Seat, type WinMode } from './config';
 import type { Frame, Stamped } from './frames';
-import { SPECIALS_MAX } from './specials';
 import { botModelField, type BotModel } from './bot-model';
 import { ADVISOR_SCOPES, cleanAdvisorMsg, type AdvisorMsg, type AdvisorScope } from './advisor';
 
@@ -62,15 +61,11 @@ type MissingCommandKind = Exclude<Command['kind'], (typeof COMMAND_KINDS)[number
 const COMMAND_KINDS_COMPLETE: [MissingCommandKind] extends [never] ? true : { missingFromCOMMAND_KINDS: MissingCommandKind } = true;
 void COMMAND_KINDS_COMPLETE;
 
-/** `specials` (GH-1102): the Store specials this seat brings, as the room cleaned its claim
- *  (`seatSpecialsField`), refused ones included so the lobby can list them
- *  (`VERSUS_REFUSED_SPECIALS`). Named only in a brigade versus room, and `[]` for a bot or a
- *  Sarim seat there; absent everywhere else, which is every room before it. */
 /** A member seat's label, in the lobby only (GH-1075 A3, §0.14): never in `MatchConfig`. `record` is present only when
  *  that member shows it. */
 export interface SeatMember { name: string; publicId: string; record?: { won: number; lost: number; drawn: number } }
 /** `member`, `kind` and `botModel` are lobby-only labels (A3); `kind` absent reads human. */
-export interface SeatState { seat: Seat; callsign: string; connected: boolean; ready: boolean; specials?: string[]; member?: SeatMember; kind?: 'human' | 'bot'; botModel?: BotModel }
+export interface SeatState { seat: Seat; callsign: string; connected: boolean; ready: boolean; member?: SeatMember; kind?: 'human' | 'bot'; botModel?: BotModel }
 
 export type ClientMsg =
   /** `from` (snapshot S3, D6): the first frame tick this client lacks; the
@@ -99,7 +94,7 @@ export const ERROR_CODES = ['bad_message', 'bad_ticket', 'build_mismatch', 'full
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** A room's kit rule, as the lobby names it (`SeatConfig['kit']`). */
-export type LobbyKit = 'matched' | 'brigade';
+export type LobbyKit = 'matched';
 
 /** `round`: a paced room is waiting for a bot seat's `done` (N4a). */
 export type StallReason = 'behind' | 'gone' | 'round';
@@ -120,8 +115,7 @@ export type EndedReason = (typeof ENDED_REASONS)[number];
 export type ServerMsg =
   /** `factions`, by seat: what the host picked (KDF vs Sarim, or the mirror).
    *  Absent from a room made before it existed, which is the mirror.
-   *  `kit`: the room's kit rule (per-seat kit); the room names it only when it
-   *  is `brigade`, so absent is `matched`, which every older room was.
+   *  `kit` (GH-2045): only ever `matched` now; the room names none, and a message that names another is refused.
    *  `winMode` (GH-976 P2): the win mode the host picked; the room names it only when there is one, so absent is
    *  annihilation, which every older room was.
    *  `fieldWorks` (versus field works, the lead's ruling 18 Nov 2026): the host opened the room with field works on; named
@@ -417,8 +411,7 @@ function isFrame(v: unknown): v is Frame {
 function isSeatState(v: unknown): v is SeatState {
   if (typeof v !== 'object' || v === null) return false;
   const s = v as Record<string, unknown>;
-  return isSeat(s.seat) && isStr(s.callsign) && typeof s.connected === 'boolean' && typeof s.ready === 'boolean' &&
-    (s.specials === undefined || (Array.isArray(s.specials) && s.specials.length <= SPECIALS_MAX && s.specials.every(isStr)));
+  return isSeat(s.seat) && isStr(s.callsign) && typeof s.connected === 'boolean' && typeof s.ready === 'boolean';
 }
 
 const PUBLIC_ID_RE = /^[0-9A-HJKMNP-TV-Z]{8}$/;
@@ -438,7 +431,9 @@ function cleanSeatMember(v: unknown): SeatMember | null {
 }
 /** A lobby seat as the client keeps it: the A3 labels are each dropped when malformed, so a bad label never loses the lobby. */
 function cleanLobbySeat(s: SeatState): SeatState {
+  // GH-2045: a `specials` list (the retired brigade lobby line) is dropped, whatever a room sends.
   const { member, kind, botModel, ...rest } = s as SeatState & Record<string, unknown>;
+  delete rest.specials;
   const m = cleanSeatMember(member);
   const b = botModel === undefined ? null : botModelField(botModel);
   return { ...rest, ...(m !== null ? { member: m } : {}), ...(kind === 'human' || kind === 'bot' ? { kind } : {}), ...(b !== null && b.ok && b.model !== null ? { botModel: b.model } : {}) } as SeatState;
@@ -473,7 +468,7 @@ export function parseServerMsg(raw: string): ServerMsg | null {
       const c = m.config === null || m.config === undefined ? null : validateConfig(m.config);
       if (c === null && m.config !== null && m.config !== undefined) return null;
       if (m.factions !== undefined && !isFactionPair(m.factions)) return null;
-      if (m.kit !== undefined && m.kit !== 'matched' && m.kit !== 'brigade') return null;
+      if (m.kit !== undefined && m.kit !== 'matched') return null;
       if (m.winMode !== undefined && winModeField(m.winMode) === undefined) return null;
       const winMode = winModeField(m.winMode);
       if (m.fieldWorks !== undefined && m.fieldWorks !== true) return null;
