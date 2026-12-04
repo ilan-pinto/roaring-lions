@@ -133,7 +133,14 @@ export const eq3Plan: Plan = (sim, rt, ids, at) => {
     sim.queueCommand({ kind: 'move', ids: demo, ...M(24, 26) });
     sim.queueCommand({ kind: 'attackMove', ids: jeep, ...M(11, 41) });
   });
-  for (let s = 45; s < 330; s += 15)
+  // GH-2029 (turret traverse): from 90 s, not 45 s. The engineers walked up through the causeway head into the 90 s fire of the ZU-23
+  // truck and the riflemen the armour had not yet killed (Harder, seed 2: dead at 123 s), and the armour's guns, which slew now,
+  // were still shelling the stock when the plan sent them up the north road, so the stock stood at 330 s. Held at (24,26) until the
+  // head is quiet they live to burn it. Measured on the Standard sweep (wins, slowest) and the Harder eight: 45 s 30/30 and 7/8;
+  // 60 s 29/30 (seed 3 stuck at the 14 min limit) and 8/8; 75 s 29/30 and 8/8; 90 s 30/30 (7.9 min) and 8/8; 100 s 30/30 and 8/8;
+  // 105 s 30/30 and 8/8; 120 s 29/30 and 8/8. 90 s, inside the 90-105 s run of passes, leaves seed 424242's credits where they were
+  // before the turret change (150).
+  for (let s = 90; s < 330; s += 15)
     at(s, () => {
       const st = sim.structureAt(20, 13);
       if (st >= 0) sim.queueCommand({ kind: 'demolish', ids: demo, structure: st });

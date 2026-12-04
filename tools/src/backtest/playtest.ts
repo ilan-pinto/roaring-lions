@@ -908,7 +908,10 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
     at(when, () => {
       if (rt.objectiveStatus('take_the_shaft_head') !== 'active' || rt.objectiveStatus('bring_it_down') !== 'complete') return;
       if (rt.objectiveStatus('get_them_out') === 'active') return;
-      const force = living(sim, new Set(drone));
+      // GH-2029 (turret traverse): the plain mission now runs 6.5 min, not 2.7, so this order is reached while the `(bought)` run's
+      // Zikit is parked at (28,30) by the probe; a recon vehicle is not sent into the shaft with the assault. It stays out, as the
+      // drone does (the Zikit stays a target for anything that comes to it, nothing here makes it safe).
+      const force = living(sim, new Set([...drone, ...ids('recon_zikit')]));
       const c = pic.nearest(26, 9, SHAFT);
       sim.queueCommand({ kind: 'attackMove', ids: force, ...(c ? M(c.x, c.y) : M(26, 9)) });
     });
@@ -1773,6 +1776,12 @@ run(
     // moved by one, the pickets' streams re-rolled) seed 22 lost the rifles, then the party, then the Lavi there. Measured on
     // the 30 sweep seeds for the Lavi's stand: (36,19) 29/30, (30,24) 29, (28,21) 30, (32,20) 30, (33,22) 30, (35,21) 30, (34,22) 30.
     at(104, () => sim.queueCommand({ kind: 'attackMove', ids: [...tank], ...M(34, 22) }));
+    // GH-2029 (turret traverse): the Lavi's gun slews at 30 deg/s and holds its shot for every swing between pickets, so alone on the
+    // bank it left the Kornet cell at (37,20) alive for two reloads on seed 10 (three hits on the Lavi, the bank never read clear, the
+    // party sent at the 250 s fall-back and shot at the cache: `burn_the_ammo_point` failed at 300 s). The Eitans (a 60 deg/s gun each)
+    // come up with it to (26,24) on the terrace below the bank, so a second and third gun share the pickets. The stand was never the
+    // lever (six stands: 28-29/30 each); this is 30/30 on the sweep, 30/30 with the Lavi's order at 94 s and at 114 s, Easier and Harder 8/8.
+    at(104, () => sim.queueCommand({ kind: 'attackMove', ids: [...armour], ...M(26, 24) }));
     at(104, () => sim.queueCommand({ kind: 'move', ids: [...foot], ...M(21, 27) }));
     // Up the gully, one level below its banks, to the cache at its head.
     // GH-421 (vehicle separation): seed 8 sent the party at 130 s with a rifle picket coming down to
@@ -3101,7 +3110,11 @@ boughtProbe(
   (sim, at, mine) =>
     at(120, () => {
       const m = mine();
-      if (m.length > 0) sim.queueCommand({ kind: 'move', ids: m, ...M(28, 30) });
+      // GH-2029 (turret traverse): the plain mission now runs 6.5 min (2.7 before), so a technical with a DShK reaches (24.9,22) and
+      // killed the Zikit at (28,30) at 261 s, eight tiles off (with the shaft-head order no longer dragging it north, the plan above).
+      // The west side of the south keeps dying: (28,36) and (24,38) lose it as well. (32,36), east of the road and fourteen tiles
+      // from that stand, keeps it on seeds 424242 and 1-5 (as do (36,34) and (30,38)).
+      if (m.length > 0) sim.queueCommand({ kind: 'move', ids: m, ...M(32, 36) });
     })
 );
 // The Gunship is built on the first tick (50 s) and joins the `raze` approach: an

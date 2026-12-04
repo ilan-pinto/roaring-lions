@@ -203,9 +203,11 @@ describe('the shared plans: Ein Qasab', () => {
       // GH-1907: an enemy that was never ordered no longer cuts the neutral walls beside it, so the fights through them cost a little more (ROE 95 -> 90 and 80 -> 70)
       // and Ein Qasab III's win comes a little sooner (7.0 -> 6.9 min); credits 255 -> 250 and 160 -> 150.
       // GH-2029 (turret traverse): a turreted vehicle swings its gun before it fires, so the same fights go a little differently: II's ROE 90 -> 95 and credits 250 -> 245
-      // (still 3 stars, 6.7 -> 6.9 min); III's win comes sooner (6.9 -> 6.4 min), ROE 70 -> 75, credits 150 -> 155 (still 2 stars).
+      // (still 3 stars, 6.7 -> 6.9 min). III, with the turret rule alone, read 6.4 min, ROE 75, credits 155; the plan now holds its engineers at the
+      // stock yard until 90 s (not 45 s: the head's fire reached them first, and Harder seed 2 lost the burn), which reads 6.8 min, ROE 70, credits
+      // 150 (still 2 stars): ROE and credits as they were before the turret rule, the win 6.9 -> 6.8 min.
       'ein_qasab_2_foothold: VICTORY in 6.9 min, ROE 95, stars 3, credits 245',
-      'ein_qasab_3_buildup: VICTORY in 6.4 min, ROE 75, stars 2, credits 155',
+      'ein_qasab_3_buildup: VICTORY in 6.8 min, ROE 70, stars 2, credits 150',
     ]);
     // What Ein Qasab III reads: I leaves the reed cell (its carrying secondary) and the causeway RPG team (the drone's
     // mark); II adds the saddle truck (its carrying secondary).

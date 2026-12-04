@@ -81,6 +81,8 @@ export const bt4Plan: Plan = (sim, rt, ids, at) => {
   const mid = (st: number) => ({ x: (S.minX[st] + S.maxX[st] + 1) / 2, y: (S.minY[st] + S.maxY[st] + 1) / 2 });
   const dist2 = (i: number, st: number) => (px(i) - mid(st).x) ** 2 + (py(i) - mid(st).y) ** 2;
   const tunnelOrdered = new Set<number>();
+  const parked = new Set<number>();
+  const PARK = [[21.5, 22.5], [21.5, 24.5], [19.5, 22.5], [19.5, 24.5]];
   // The sniper keeps nine tiles from any garrison (a cell in a firing position reaches seven) and only follows the line as the blades clear them.
   const sniperSpot = (x: number): number => {
     let sx = x;
@@ -114,8 +116,15 @@ export const bt4Plan: Plan = (sim, rt, ids, at) => {
       if (s % 3 === 0 && !anyTarget) {
         if (stageX >= 29 && westBar.length === 0) {
           // only the missile team behind the wall is left: look at it through the boulder gap from the south
-          sim.queueCommand({ kind: 'move', ids: live(lavis).slice(0, 1), ...M(31, 28.5) });
-          sim.queueCommand({ kind: 'move', ids: live(lavis).slice(1), ...M(30, 27.5) });
+          // GH-2029: a hull's gun now slews at 30 degrees a second and fires only inside three degrees of the bearing, so a Lavi comes to the gap along the road from the west
+          // (hull and gun already pointing east, a third of the swing a drive in from the north needs) and the missile team behind the wall is not left a free first shot.
+          // A Lavi whose running gear is gone stays where it is and fires from there; the two places go to the Lavis that can still drive.
+          const drivers = live(lavis).filter((l) => sim.state.mobilityKilled[l] === 0);
+          for (const [k, l] of drivers.entries()) {
+            const [gx, gy] = k === 0 ? [31, 28.5] : [30, 27.5];
+            const there = px(l) > 25.5 && Math.abs(py(l) - gy) < 1.2;
+            sim.queueCommand({ kind: 'move', ids: [l], ...(there ? M(gx, gy) : M(26.5, gy)) });
+          }
           sim.queueCommand({ kind: 'move', ids: live(snip), ...M(sniperSpot(29.5), 28.5) });
           sim.queueCommand({ kind: 'move', ids: live(namers).slice(0, 1), ...M(28, 25.5) });
           sim.queueCommand({ kind: 'move', ids: live(namers).slice(1), ...M(27, 24.5) });
@@ -158,7 +167,14 @@ export const bt4Plan: Plan = (sim, rt, ids, at) => {
         const limit = bar.length === 0 ? 99 : westBar.length === 0 && eastK.length > 0 ? 33 : 26;
         const cand = works.filter((w) => S.alive[w] === 1 && (banned.get(`${b}:${w}`) ?? 0) <= s && ![...claimed.entries()].some(([k, v]) => v === w && k !== b && sim.state.alive[k] === 1 && S.alive[v] === 1) && S.minX[w] <= limit);
         cand.sort((a, c) => dist2(b, a) - dist2(b, c));
-        if (cand.length > 0) { claimed.set(b, cand[0]); claimedAt.set(b, s); sim.queueCommand({ kind: 'demolish', ids: [b], structure: cand[0] }); }
+        if (cand.length > 0) { parked.delete(b); claimed.set(b, cand[0]); claimedAt.set(b, s); sim.queueCommand({ kind: 'demolish', ids: [b], structure: cand[0] }); }
+        // GH-2029: a blade with nothing left it may take while the barrier stands is parked west, clear of the gap the Lavis look through (a D9 left on its last cleared work at (30.5,28.5)
+        // filled the Lavi's one firing spot for the rest of the mission on Easier seed 3). Only a blade standing within six tiles of the gap, once per idle spell.
+        else if (bar.length > 0 && cur !== undefined && S.alive[cur] === 0 && !parked.has(b) && Math.hypot(px(b) - 31, py(b) - 28.5) < 6) {
+          parked.add(b);
+          const [qx, qy] = PARK[blades.indexOf(b) % PARK.length];
+          sim.queueCommand({ kind: 'move', ids: [b], ...M(qx, qy) });
+        }
       }
     }
     if (leeDead && !through && works.every((w) => S.alive[w] === 0)) {

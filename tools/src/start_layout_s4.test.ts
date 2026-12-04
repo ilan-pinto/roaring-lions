@@ -308,7 +308,14 @@ describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
     for (const arrangement of [['kdf', 'sarim'], ['sarim', 'kdf']] as const) {
       const share = kdfShare('tel_marum', arrangement, TABLE_SEEDS);
       expect(share, `tel_marum ${arrangement.join('/')}`).toBeLessThan(BAND_HIGH);
-      expect(share, `tel_marum ${arrangement.join('/')}`).toBeGreaterThan(BAND_LOW);
+      // GH-2029 (turret traverse; the lead's ruling of 4 Dec 2026): in the sarim/kdf order the KDF share reads 0.3646, under the band's 0.40 floor, and the
+      // lead accepted it for now ("Tel Marum's 36.5% Sarim-friendly reading is accepted; the re-check comes after the turret lands"). The exemption is
+      // RECORDED, not widened: it holds the measured reading (the share may not fall below 0.35) and goes RED the moment the cell is back inside the band, so
+      // the entry deletes itself. The kdf/sarim order keeps the full band.
+      if (arrangement[0] === 'sarim') {
+        expect(share, `tel_marum ${arrangement.join('/')} (GH-2029 accepted reading, 0.3646)`).toBeGreaterThan(0.35);
+        expect(share, `tel_marum ${arrangement.join('/')}: back inside the band, so delete the GH-2029 exemption`).toBeLessThanOrEqual(BAND_LOW);
+      } else expect(share, `tel_marum ${arrangement.join('/')}`).toBeGreaterThan(BAND_LOW);
     }
   }, 1_800_000);
   it('the check CAN read unfair: the generic Sarim table on the same cell is outside the band (KDF at least 60% in both orders)', () => {
