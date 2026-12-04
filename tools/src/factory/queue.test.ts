@@ -91,7 +91,7 @@ describe('nextSlices', () => {
     expect(route('risk:R3-content')).toEqual(['mission-author, then playtest', null, null]);
     expect(route('risk:R4-sim')).toEqual(['general-purpose', 'sim-guard', 'needs sim-guard:approved before merge']);
     expect(route('risk:R5-server')).toEqual(['backend-engineer', 'Opus security review', null]);
-    expect(route('risk:R6-art')).toEqual(['blender-art', 'tech-artist', 'Mac station only']);
+    expect(route('risk:R6-art')).toEqual(['blender-art', 'tech-artist, then art-inspector', 'Mac station only; needs art-inspector:approved']);
     expect(route('risk:R7-ci')).toEqual(['general-purpose', 'devops-engineer', null]);
   });
 
