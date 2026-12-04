@@ -93,6 +93,8 @@ export interface MapJson {
   ground_blend?: boolean;
   /** PROTOTYPE: valley walls beyond the edge. Presentation only. */
   backdrop?: MapBackdropJson;
+  /** GH-2031: the front each versus end deploys facing. Absent means the derived front. */
+  start_fronts?: { friendly: string; hostile: string };
   /** The wind this map blows (GH-984 N1). Presentation only; every field is optional and an absent one
    *  takes the theme's default (`TERRAIN_WIND`, app). */
   wind?: MapWindJson;
@@ -215,6 +217,8 @@ export interface ParsedMap {
   /** The map's valley backdrop, or null. Presentation only -- read by the
    *  app and the renderer, never given to Sim. */
   backdrop?: MapBackdrop | null;
+  /** GH-2031: the authored versus fronts, present only when the map declares them. Never given to Sim. */
+  startFronts?: { friendly: 'N' | 'E' | 'S' | 'W'; hostile: 'N' | 'E' | 'S' | 'W' };
   /** The map's own wind, or null (the theme's default). Presentation only -- never given to Sim. */
   wind?: MapWind | null;
   id: string;
@@ -398,6 +402,16 @@ function parseBackdrop(json: MapJson): MapBackdrop | null {
   return { valley: b.valley as 'ns' | 'ew', crest: b.crest, seed: b.seed, kit: b.kit, pieces };
 }
 
+const TWIN_FRONT: Readonly<Record<string, string>> = { N: 'S', S: 'N', E: 'W', W: 'E' };
+function parseStartFronts(json: MapJson): ParsedMap['startFronts'] {
+  const f = json.start_fronts;
+  if (f === undefined) return undefined;
+  if (TWIN_FRONT[f.friendly] === undefined || TWIN_FRONT[f.hostile] === undefined || TWIN_FRONT[f.friendly] !== f.hostile) {
+    throw new Error(`map ${json.id}: start_fronts must be a half-turn twin pair (N with S, E with W), got ${f.friendly} and ${f.hostile}`);
+  }
+  return { friendly: f.friendly as 'N', hostile: f.hostile as 'S' };
+}
+
 function parseWind(json: MapJson): MapWind | null {
   const w = json.wind;
   if (!w) return null;
@@ -556,7 +570,7 @@ export function parseMap(json: MapJson): ParsedMap {
       structures.push({ type: typeId, tiles });
     }
   }
-  return { id: json.id, width, height, terrain: terrain as TerrainTheme, grove: grove as GroveSpecies | null, groundBlend: json.ground_blend !== false, backdrop: parseBackdrop(json), wind: parseWind(json), blocked, boulder, boulderCount, cover, decor, elevation, markers, zones, structures, tunnels };
+  return { id: json.id, width, height, terrain: terrain as TerrainTheme, grove: grove as GroveSpecies | null, groundBlend: json.ground_blend !== false, backdrop: parseBackdrop(json), wind: parseWind(json), ...(json.start_fronts === undefined ? {} : { startFronts: parseStartFronts(json) }), blocked, boulder, boulderCount, cover, decor, elevation, markers, zones, structures, tunnels };
 }
 
 /**
