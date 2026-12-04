@@ -69,10 +69,11 @@ before build.
 
 | # | Slice | Why | Who |
 |---|---|---|---|
+| A0 | Art inspector station (lead, 4 Dec): an independent role that keeps the roster consistent. Owns a one-page art standard in numbers, a reference set the lead has passed, and a ledger row per asset; reviews every art PR, audits the roster weekly, and never builds. First task: a baseline audit of the v0.136.0 roster | Nobody owns "does this asset belong to the same game"; it is the standing owner of bar (d) | factory manager sets up the station |
 | A1 | Value gate: units against ground at default zoom, per theme, as a `validate:meshes` or capture check with a constructed failing input | Units are small and low-contrast; the team's own art gap 1 | tech-artist specs, render-vfx builds |
 | A2 | One look. Pick ONE direction from a mock sheet: (i) re-bake trees, rocks and props to the vehicles' fidelity, or (ii) de-light and flatten the Meshy bakes toward the palette. Then apply across the roster | Art gap 2; the mixed look is the main "asset flip" tell | tech-artist mock, lead picks, blender-art builds |
 | A3 | Team mark redesign: the flat blue patch reads as pasted on. Mock two alternatives on the Lavi and one carrier | Seen on every vehicle | tech-artist, blender-art |
-| A4 | Hero asset rework, in-house (no human artist is available; lead, 4 Dec): the five named characters' portraits and the six most-seen vehicles (Lavi, Namer, Eitan, Kipod, Shoded jeep, one technical). For each, list the visible AI tells from a close crop (waxy skin, mushy cloth and webbing, melted small parts, baked-in light), then fix them in Blender code: de-light the bake, rebuild the mushy parts as modelled geometry, re-author materials to the sourced PBR values, re-render the portrait. Reference photos first; crops to the lead before any build | The store page cannot say "human-finished", so the art has to pass on coherence and care alone | tech-artist lists tells and reviews; blender-art builds after C2 |
+| A4 | Hero asset rework, in-house (no human artist is available; lead, 4 Dec): the five named characters' portraits and the six most-seen vehicles (Lavi, Namer, Eitan, Kipod, Shoded jeep, one technical). For each, list the visible AI tells from a close crop (waxy skin, mushy cloth and webbing, melted small parts, baked-in light), then fix them. Meshy stays the source of the art (the lead pays for it for this purpose): first try a re-generation or re-texture from a better input image and one shared style reference, within a credit budget the lead approves; then finish in Blender code: de-light the bake, rebuild the mushy parts as modelled geometry, re-author materials to the sourced PBR values, re-render the portrait. Reference photos first; crops to the lead before any build | The store page cannot say "human-finished", so the art has to pass on coherence and care alone | tech-artist lists tells and reviews; blender-art builds after C2 |
 | A5 | Play-zoom readability: default zoom, figure scale, and a cap on cloud-shadow darkness (Tel Marum free play is near-black under shadow) | First-frame impression | render-vfx |
 | A6 | Menu backdrop and campaign board: the menu plate is a flat tan field; the board is a small diorama in an empty page. Re-stage both from in-game hero frames | The first two screens undersell the game | render-vfx, tech-artist |
 | A7 | Overlay discipline: fewer fan and cone lines at rest; show on selection or hover | Battlefield is dominated by overlay lines in wide shots | render-vfx |
@@ -207,15 +208,17 @@ One at a time, in this order:
 | A2a look mock | GH-2049 | B7 human balance | GH-2063 |
 | A2b look build (ruling) | GH-2050 | B8 ranked (parked) | GH-1399 |
 | A3 team mark mock | GH-2051 | C1 live cadence | GH-2064 |
-| A4 human hero art (ruling) | GH-2052 | C2a draw-call design | GH-2065 |
+| A4 hero rework (credits) | GH-2052 | C2a draw-call design | GH-2065 |
 | A5 play-zoom readability | GH-2053 | C2b draw-call build | GH-2066 |
 | A6 menu and board | GH-2054 | C3 shadow pass | GH-2067 |
 | A7 overlays | GH-2055 | C4 distance LOD | GH-2068 |
 | A8 ground life | GH-2056 | C5 pixel cost | GH-2069 |
 | A9 hero sheet | GH-2057 | C6 building instancing | GH-2017 |
 | D1a theme provenance | GH-2071 | C7 hardware sweep | GH-1412 |
-| D1b human anchors (ruling) | GH-2072 | C8 memory budget | GH-2070 |
+| D1b in-engine anchors, music | GH-2072 | C8 memory budget | GH-2070 |
 | D2a ambience, voice lines | GH-2073 | D4 theme drafts | GH-2076 |
-| D2b human barks (ruling) | GH-2074 | D5a tutorial pick bug | GH-2077 |
+| D2b barks (source choice) | GH-2074 | D5a tutorial pick bug | GH-2077 |
 | D3 writing pass | GH-2075 | D5b first 15 minutes | GH-2078 |
 | D6a desktop build | GH-2079 | D6b disclosure, README | GH-2080 |
+| D0 honest disclosure | GH-2082 | Art inspector baseline audit | GH-2083 |
+| Art standard (after A2a) | GH-2084 | | |
