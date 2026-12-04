@@ -2115,6 +2115,9 @@ export class ThreeRenderer implements Renderer {
    * two entry points; see their own doc comments in `flash-light.ts`.
    */
   private readonly flashLights = new FlashLightManager();
+  /** GH-2002: scratch for the flash pool's eviction test (the camera's frustum), reused so a full pool allocates nothing per step. */
+  private readonly flashFrustum = new THREE.Frustum();
+  private readonly flashViewProj = new THREE.Matrix4();
   /** Reused across `onFire` calls so reading a mesh vehicle's turret-pivot
    *  world position (`getWorldPosition`) does not allocate a `THREE.Vector3`
    *  per shot. */
@@ -3880,6 +3883,12 @@ export class ThreeRenderer implements Renderer {
     // scene's only MOVING lights; the sun and sky above are the standing
     // ones.
     this.flashLights.addTo(this.scene);
+    // GH-2002: an eviction prefers a light the camera cannot see. Read lazily (only when the pool is full), once a step.
+    this.flashLights.setView(() => {
+      const cam = this.threeCamera();
+      cam.updateMatrixWorld();
+      return this.flashFrustum.setFromProjectionMatrix(this.flashViewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    });
     // GH-748: the fire-support aircraft. GH-1197: the blast rings (the strike's
     // since GH-748, every landing with a reach since GH-1197). Both always in
     // the scene and drawing nothing until a call or a landing. Ring colours are
