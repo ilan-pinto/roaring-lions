@@ -134,7 +134,7 @@
       "type": "evacuate_before",
       "primary": true,
       "target": "compound",
-      "count": 2,
+      "count": 3,
       "seconds": 270,
       "text": "Get two families inside the wire before the ring closes",
       "say": {

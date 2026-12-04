@@ -145,7 +145,7 @@ describe('passive probe: on the real sim', () => {
 
   // Section 10.2's E11 test, on the shipped mission: a crowd standing INSIDE its own refuge zone counts itself in on
   // the first evaluation (N44), so the passive player wins, and the gated harness exits 1. The fixture moves the
-  // north-west village (3 bodies; the primary needs 2) to (24.5, 24.5), inside `compound` [18,17,13,13]; the shipped
+  // north-west village (3 bodies; the primary needs 3, GH-2029) to (24.5, 24.5), inside `compound` [18,17,13,13]; the shipped
   // placement is put back whatever happens.
   it('reads a crowd placed inside its refuge as WINS, and exits 1 under --gate', () => {
     const g = (missions.beit_sahwan_breach as unknown as { civilians: { groups: { at: number[] }[] } }).civilians.groups[0];
