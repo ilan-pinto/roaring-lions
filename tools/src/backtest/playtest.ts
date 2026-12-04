@@ -4196,7 +4196,11 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // ex-defect openings change slightly in ROE, losses and time on 11 missions; Bir Tarsha III keeps its 195 because its two authored atgm cells
 // carry `stance: { kind: "breach" }` and cut the same six walls on purpose. GH-1963: tracked hulls pivot at 35 to 40 deg/s (the lead's ruling of
 // 1 Dec); the credit moves are Conduct bonuses that follow where the slower hulls come to rest. Stars (113) did not move. Was 11176.
-const LADDER_CREDITS = 11128;
+// 2026-12-04, GH-2029 (turret traverse, the lead's ruling of 4 Dec): 11128 -> 11191, +63, read off the printed ladder of a full playtest on the branch, with the plans re-tuned
+// for the turret rule (the sim change alone read 11158). Per mission on seed 424242 (was -> now): Beit Sahwan III 280 -> 269, Wadi Halam I 180 -> 190, III 170 -> 160, V 180 -> 210, Ein Qasab II 250 -> 245,
+// Bir Tarsha II 159 -> 174, IV 295 -> 305, Jurf Nadi II 174 -> 154, III 180 -> 185, IV 205 -> 195, Mina Sahil II 210 -> 234, III 275 -> 285, Deir Amun III 250 -> 255, Qarn Hadid III 229 -> 239; the other 34 pay what
+// they paid. Stars (113) and every win are unmoved. Every plan wins 30 of 30 on the standard sweep. ROSTER_MAX moves 31 -> 30 on its own line (Qasr Liwan V brings one fewer survivor home, no plan of that town was touched).
+const LADDER_CREDITS = 11191;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4409,7 +4413,8 @@ for (const [label, got, want] of [
 // credit is 259 as before, because its medic comes home and pays for the sniper. Seeds 100-129 still win 30 of 30 there.
 // 2026-11-15, GH-1438 (Qasr Liwan, the maps re-laid distinct on the lead's ruling, GH-1452): 30 -> 31. Was 30. Qasr Liwan V's chain carries 31 out
 // (it bought squads and lost none); the cap is 150, margin 4.8x. Main reads 26 (Umm Zeitoun IV, GH-1360 S3b); the maximum is now Qasr Liwan V's 31 either way.
-const ROSTER_MAX = 31;
+// GH-2029 (2026-12-04): 31 -> 30 at Qasr Liwan V on the turret rule, see the note beside `LADDER_CREDITS`.
+const ROSTER_MAX = 30;
 console.log(`roster maximum: ${rosterMax} at ${rosterMaxMissionId}`);
 if (rosterMax !== ROSTER_MAX) {
   console.error(`roster maximum: FAILED — expected ${ROSTER_MAX}, got ${rosterMax} at ${rosterMaxMissionId}`);
