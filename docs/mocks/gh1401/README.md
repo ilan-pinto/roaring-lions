@@ -68,14 +68,21 @@ The mock's stand-ins are procedural, so they add no texture memory. Measuring th
 - **The building beside a prop** (M0 and the chosen set, zoom 3): shot after the pick.
 - **Turntables:** none; the design asks for none here.
 
-## Reference photographs (the lead's standing rule: links and one line, nothing downloaded or copied)
+## Reference photographs against the M steps (the lead's standing rule: links only, nothing downloaded or copied)
 
-**Status: not studied by this station either.** The lines are from page captions and text, as in PR 2000 section 5. Open each page before the pick.
+RL Mac opened each page in a browser on 4 Dec and looked at the photograph. Nothing was saved. The yardstick is the `levant-terrain` and `rts-art-direction` skills. Three of PR 2000's five links did not serve a photo, so each has a stand-in page on the same subject, named in the row.
 
-| Region (map) | Page | What the caption or text says |
+| Photo (map it speaks to) | What it shows | Closest step, and why |
 |---|---|---|
-| Rooftop dressing, Bethlehem | https://scalar.usc.edu/nehvectors/how-to-see-palestine/media/roofscape-detail | a typical roofscape: water tanks and satellite dishes |
-| Weathered tank, south Lebanon village (`umm_zeitoun_4`) | https://thepublicsource.org/after-image/infrastructure-resistance-lebanon | a large cylindrical water tank with peeling paint behind a rough concrete wall |
-| Concrete road blocks (`beit_sahwan_outskirts`) | https://www.ochaopt.org/sites/default/files/Factsheet%20Booklet_Movement_and_Access.pdf | a roadblock is usually a series of one-cubic-metre concrete blocks |
-| Basalt houses, south Golan (`wadi_halam_basin`) | https://commons.wikimedia.org/wiki/Category:Former_populated_places_in_the_Golan_Heights | former Golan villages, built mostly of basalt |
-| Solar water heaters on roofs | https://en.wikipedia.org/wiki/Solar_power_in_Israel | rooftop heaters on about 90% of Israeli homes; none in the prop kit today |
+| **Weathered village reservoir**, south Lebanon (`umm_zeitoun_4`): https://thepublicsource.org/after-image/infrastructure-resistance-lebanon | A large concrete reservoir with peeling whitewash, grey rain streaks running down from the rim, and dark damp and dirt at the foot. Behind it, a rough concrete wall with grime at its base. | **Prop wear: M1, plus M2's foot.** M1's concrete stand-in has the rain streaks and speckle. M2 adds the dark band at the foot. This is a village reservoir, not a rooftop tank, so it rates the concrete role, not the tank prop. |
+| **Concrete roadblock**, West Bank (`beit_sahwan_outskirts`). Stand-in: https://commons.wikimedia.org/wiki/File:Road_Block_Sarif_and_Al%27jab%27a.jpg | A yellow steel gate between stacked cube blocks, plus broken barrier pieces painted red and white. The blocks are chipped and dusty, not stained. Behind: pale, broken limestone ledges on terraced hills with sparse grey-olive scrub. | **Prop wear: M1** (speckle and chipping on the blocks). **Rock: M2.** The hill rock is pale and broken into ledges, with no regular bands. M2's faint cracks are nearer than M3's stripes. **Tree contrast:** the scrub is low and dusty, close to today's flat ramp, so M3's extra leaf contrast is not called for here. |
+| **Basalt pavement and dry-stone wall**, Golan (`wadi_halam_basin`). Stand-in: https://commons.wikimedia.org/wiki/File:Basalt_flowing_at_Golan_1.jpg | Mid-grey basalt slabs, not black, with fine wavy flow lines that follow each slab's own shape. Red-brown soil in the joints, pale lichen, and a basalt boulder wall behind. | **Rock strata: between M2 and M3.** Real basalt is layered, so M2 alone under-reads it. But the real lines are thin, irregular and run with each rock. M3's bands are one width and horizontal on every rock, and they darken the stone towards black, which this photo does not support. If the lead wants strata, the target is M2 plus a finer, per-rock version of M3's layering, not M3 as shot. |
+| **Rooftop water tanks**, Jenin. Stand-in: https://commons.wikimedia.org/wiki/File:Roof_water_cistern_in_Jenin,_West_Bank_019_-_Aug_2011.jpg | Black ribbed plastic tanks on a yellow-painted steel-angle stand, beside rebar stubs and a TV aerial on a whitewashed parapet with a patched crack. | **Prop wear: M1 for the tank, unchanged.** The tank is matte moulded plastic: dark, clean and unrusted. M1 barely touches our dark tank, and that is right. The wear here is on the stand and the parapet, not the tank. |
+| **Solar water heaters**, Jerusalem roof: https://en.wikipedia.org/wiki/Solar_power_in_Israel (the photo in "Solar water heaters") | White enamel boilers on black steel stands, tilted glass collectors in aluminium frames, black hoses, a dusty flat roof. | **No step: a missing prop.** The kit has no heater, so no register shows one. When one is built, it is a light, clean M1 metal role, not rust. The section's text says over 90% of Israeli homes use solar hot water. |
+
+**What the five say together.** Props: **M1** matches every photo; the wear is chips, dust and rain streaks, not heavy grime. Decor: the photos argue for **M2**. Real rock is layered in places, but not in M3's uniform stripes, and nothing photographed is as dark as M3 draws it. M3 stays an upper bound, as read above. **Tree contrast:** no photo shows trees close enough to judge, only dusty low scrub in the roadblock frame, so tree contrast does not separate M2 from M3 here.
+
+Links that did not serve a photo, and were not opened again:
+- **The Bethlehem roofscape page** (https://scalar.usc.edu/nehvectors/how-to-see-palestine/media/roofscape-detail) answered 503 twice.
+- **The OCHA factsheet** (https://www.ochaopt.org/sites/default/files/Factsheet%20Booklet_Movement_and_Access.pdf) is a PDF. The browser offered it as a download, which was not accepted.
+- **The Commons category** (https://commons.wikimedia.org/wiki/Category:Former_populated_places_in_the_Golan_Heights) does not exist (404).
