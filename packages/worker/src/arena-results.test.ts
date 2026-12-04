@@ -53,7 +53,7 @@ describe('G9: public, cacheable, no D1, no cookie', () => {
     expect(res.headers.get('etag')).toBe(`"${doc.digest}"`);
   });
   it('through the Worker: security headers, PAGE_CSP with no script, a throwing DB is never called', async () => {
-    // The bundled data is null until P4, so drive the same handler the route calls with a document.
+    // The route as the Worker serves it, with whatever data is bundled; the handler tests above use a fixture.
     const html = await worker.fetch(req('/arena-results'), env());
     expect(html.status).toBe(200);
     // PAGE_CSP, minus its inline-script allowance: nothing else differs.
@@ -89,8 +89,8 @@ describe('G9: public, cacheable, no D1, no cookie', () => {
 
 describe('empty state: nothing published yet', () => {
   it('the page says so honestly, 200, no D1', async () => {
-    const res = await worker.fetch(req('/arena-results'), env());
-    // Holds while data/arena/results.json does not exist; the tripwire below covers the day it does.
+    const res = handleArenaResults(req('/arena-results'), {}, null);
+    // The handler with no document: what the page says before a first publication, or after a revert (D-P9).
     const text = await res.text();
     expect(res.status).toBe(200);
     expect(text).toContain('No results published yet.');
@@ -103,9 +103,39 @@ describe('empty state: nothing published yet', () => {
   });
   it('tripwire: once data/arena/results.json exists, the Worker must bundle it (arena-data.ts)', () => {
     if (existsSync(ROOT + 'data/arena/results.json')) {
-      expect(ARENA_RESULTS, 'P4: edit packages/worker/src/arena-data.ts to import the file. Then ALSO convert the two empty-state Worker tests above to the handleArenaResults(..., null) form (they assume the bundled data is null), and add a Worker-level test (worker.fetch) of a data-bearing page.').not.toBeNull();
+      expect(ARENA_RESULTS, 'P4: edit packages/worker/src/arena-data.ts to import the file (the first publication did; a revert PR sets it back to null).').not.toBeNull();
     }
     else expect(ARENA_RESULTS).toBeNull();
+  });
+});
+
+describe('P4: the first publication, through the Worker', () => {
+  const published = ARENA_RESULTS;
+  it('bundles data/arena/results.json byte for byte: the digest the page serves is the committed one', async () => {
+    expect(published).not.toBeNull();
+    if (published === null) return;
+    const onDisk = JSON.parse(readFileSync(ROOT + 'data/arena/results.json', 'utf8')) as ArenaResults;
+    expect(published.digest).toBe(onDisk.digest);
+    const { digest, ...body } = onDisk as unknown as Record<string, unknown>;
+    expect(digestOf(body)).toBe(digest);
+  });
+  it('the page and the JSON are served, public, cacheable, with no cookie and no D1', async () => {
+    if (published === null) return;
+    const page = await worker.fetch(req('/arena-results'), env());
+    expect(page.status).toBe(200);
+    expect(page.headers.get('etag')).toBe(`"${published.digest}"`);
+    expect(page.headers.get('cache-control')).toBe('public, max-age=300, s-maxage=3600');
+    expect(page.headers.get('set-cookie')).toBeNull();
+    const text = await page.text();
+    expect(text).not.toContain('No results published yet.');
+    expect(text).toMatch(/Scripted: rush/);
+    expect(text).not.toMatch(/<script|\son\w+=|href=|src=/i);
+    const json = await worker.fetch(req('/arena-results.json'), env());
+    expect(json.status).toBe(200);
+    expect(((await json.json()) as ArenaResults).digest).toBe(published.digest);
+  });
+  it('the kill switch still answers 404 on the real data', async () => {
+    expect((await worker.fetch(req('/arena-results'), env({ ARENA_RESULTS_HIDDEN: '1' }))).status).toBe(404);
   });
 });
 
