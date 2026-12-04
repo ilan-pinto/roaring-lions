@@ -290,20 +290,71 @@ describe('the flat identity: the stage adds exactly 0 (bit equality with the sta
   });
 });
 
-describe('the approved palette keys (decisions 3 and 4)', () => {
-  it('highland: karst.1 at 0.75, terracotta.1 joints at 0.6, terracotta.1 hollows at 0.45, softening 0.4', () => {
+describe('the approved palette keys (decisions 3 and 4, tuned 4 Dec 2026: GH-1226)', () => {
+  it('highland: karst.1 at 0.90, terracotta.1 joints at 0.6, terracotta.1 hollows at 0.25, softening 0.4, the default slope band', () => {
     const h = HEIGHT_BLEND_THEMES.highland;
-    expect([h.rock.key, h.rock.amplitude]).toEqual(['karst.1', 0.75]);
+    expect([h.rock.key, h.rock.amplitude]).toEqual(['karst.1', 0.9]);
     expect([h.joint?.key, h.joint?.amplitude]).toEqual(['terracotta.1', 0.6]);
-    expect([h.hollow.key, h.hollow.amplitude, h.soften]).toEqual(['terracotta.1', 0.45, 0.4]);
+    expect([h.hollow.key, h.hollow.amplitude, h.soften]).toEqual(['terracotta.1', 0.25, 0.4]);
+    expect(h.slope, 'highland has no band of its own: it reads the default 10 to 22').toBeUndefined();
   });
-  it('arid: karst.0 at 0.7, no joints, loess limestone.4 hollows at 0.6, softening 0.5', () => {
+  it('arid: karst.1 at 0.7 (was karst.0, chalk), no joints, loess limestone.4 hollows at 0.6, softening 0.5, the 8 to 26 degree slope band', () => {
     const a = HEIGHT_BLEND_THEMES.arid;
-    expect([a.rock.key, a.rock.amplitude]).toEqual(['karst.0', 0.7]);
+    expect([a.rock.key, a.rock.amplitude]).toEqual(['karst.1', 0.7]);
     expect(a.joint).toBeUndefined();
     expect([a.hollow.key, a.hollow.amplitude, a.soften]).toEqual(['limestone.4', 0.6, 0.5]);
+    expect(a.slope).toEqual({ loDeg: 8, hiDeg: 26 });
   });
   it('wetland and green have no entry (v1)', () => {
     expect(Object.keys(HEIGHT_BLEND_THEMES).sort()).toEqual(['arid', 'highland']);
+  });
+});
+
+describe('the per-theme slope band (GH-1226 tuning): smoothstep(lo, hi, degrees), hand-computed at nine angles', () => {
+  // Literals worked by hand: t = (x - lo) / (hi - lo), smoothstep = t x t x (3 - 2t).
+  const ANGLES = [6, 8, 10, 12, 14, 16, 19, 22, 26] as const;
+  /** smoothstep(8, 26, x), t = (x - 8) / 18, t x t x (3 - 2t), as exact fractions: 0, 0, 25/729 (0.034), 92/729 (0.126), 7/27 (0.259), 304/729 (0.417), 484/729 (0.664), 637/729 (0.874), 1. */
+  const ARID = [0, 0, 25 / 729, 92 / 729, 7 / 27, 304 / 729, 484 / 729, 637 / 729, 1];
+  /** smoothstep(10, 22, x), t = (x - 10) / 12: 0, 0, 0, 2/27 (0.074), 7/27 (0.259), 1/2, 27/32 (0.844), 1, 1. */
+  const HIGHLAND = [0, 0, 0, 2 / 27, 7 / 27, 0.5, 27 / 32, 1, 1];
+  const arid = { textureEdge: true, joints: false, slope: { loDeg: 8, hiDeg: 26 } };
+  it.each(ANGLES.map((deg, i) => [deg, ARID[i] as number] as const))('arid band: %i degrees is exposure %f', (deg, want) => {
+    expect(heightBlendMasks(o, deg, 0, 0.5, 1, arid).eRaw).toBeCloseTo(want, 9);
+  });
+  it.each(ANGLES.map((deg, i) => [deg, HIGHLAND[i] as number] as const))('the default band (highland) is unchanged: %i degrees is exposure %f', (deg, want) => {
+    expect(masks(deg, 0).eRaw).toBeCloseTo(want, 9);
+    expect(heightBlendMasks(o, deg, 0, 0.5, 1, { textureEdge: true, joints: true }).eRaw).toBeCloseTo(want, 9);
+    // The theme's own table: highland names no band, so the stage reads the default.
+    expect(heightBlendMasks(o, deg, 0, 0.5, 1, { textureEdge: true, joints: true, ...(HEIGHT_BLEND_THEMES.highland.slope ? { slope: HEIGHT_BLEND_THEMES.highland.slope } : {}) }).eRaw).toBeCloseTo(want, 9);
+  });
+  it('the arid table entry drives the maths: the band the theme carries gives the arid column, the default gives the highland one', () => {
+    const band = HEIGHT_BLEND_THEMES.arid.slope;
+    expect(band).toBeDefined();
+    const at19 = heightBlendMasks(o, 19, 0, 0.5, 1, { textureEdge: true, joints: false, ...(band ? { slope: band } : {}) }).eRaw;
+    expect(at19).toBeCloseTo(484 / 729, 9);
+    expect(at19).not.toBeCloseTo(0.84375, 2);
+  });
+  it('the wider band changes the exposure only: the hollow slope cut (8 to 16) and the crest are the same under it', () => {
+    const w = (deg: number, t: number) => heightBlendMasks(o, deg, t, 0.5, 1, arid);
+    expect(w(12, -0.4).hollow).toBeCloseTo(masks(12, -0.4).hollow * (1 - w(12, -0.4).exposure) / (1 - masks(12, -0.4).exposure), 9);
+    expect(w(0, 0.3).eRaw).toBeCloseTo(0.3, 12);
+    const flat = heightBlendMasks(o, 0, -0.4, 0.5, 1, arid);
+    expect(flat.hollow).toBe(1);
+  });
+  it('refuses a band whose edges are not ascending (a reversed smoothstep is undefined in WGSL)', () => {
+    expect(() => heightBlendMasks(o, 12, 0, 0.5, 1, { textureEdge: true, joints: false, slope: { loDeg: 26, hiDeg: 8 } })).toThrow(/loDeg < hiDeg/);
+    expect(() => heightBlendMasks(o, 12, 0, 0.5, 1, { textureEdge: true, joints: false, slope: { loDeg: 10, hiDeg: 10 } })).toThrow(/loDeg < hiDeg/);
+  });
+  it('heightBlendTone takes the band too: at 19 degrees (R 19/64) the arid band moves the tone less than the default does', () => {
+    const f = field((19 / 64) * 255, 128, 255);
+    const k = knobs({ amp: [1], rockAmp: [1] });
+    const base = [0.5, 0.4, 0.3];
+    const def = heightBlendTone(VEC, base, f, [1], k);
+    const wide = heightBlendTone(VEC, base, f, [1], k, { loDeg: 8, hiDeg: 26 });
+    // Patch n = 1 scales the exposure by 1.5 and clamps: compare through the exposure the masks give, mixed toward the rock tone at aR 1.
+    const eDef = Math.min(1, 0.84375 * 1.5);
+    const eWide = Math.min(1, (484 / 729) * 1.5);
+    close(def, base.map((b, i) => b + ((ROCK[i] as number) - b) * eDef), 6);
+    close(wide, base.map((b, i) => b + ((ROCK[i] as number) - b) * eWide), 6);
   });
 });

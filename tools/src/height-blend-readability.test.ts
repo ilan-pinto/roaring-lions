@@ -52,13 +52,18 @@ interface Composite { readonly name: string; readonly hex: string; readonly repl
 /** The design's section 2.3 table, as literals. Highland open today is dust.5 (#806032), arid open today limestone.3 (#C8B494). */
 const HIGHLAND_OPEN = '#806032';
 const ARID_OPEN = '#C8B494';
-const HIGHLAND_ROCK = '#A29887';
+/** The 4 Dec 2026 tuning (GH-1226): highland rock karst.1 at 0.90 (was #A29887 at 0.75), hollow terracotta.1 at 0.25 (was #8F5931 at 0.45),
+ *  arid rock karst.1 at 0.70 (was #CDC4B3, karst.0). Literals, worked by hand from `data/palette.json` (a linear-light mix, rounded). */
+const HIGHLAND_ROCK = '#A7A192';
+const HIGHLAND_HOLLOW = '#885C32';
+const ARID_ROCK = '#B4AA97';
 const COMPOSITES: readonly Composite[] = [
   { name: 'highland exposed rock', hex: HIGHLAND_ROCK, replaces: HIGHLAND_OPEN, passes: true },
   { name: 'highland joint (0.6)', hex: '#A37B6A', replaces: HIGHLAND_ROCK, passes: true },
   { name: 'highland joint at 0.8 (REJECTED)', hex: '#A16853', replaces: HIGHLAND_ROCK, passes: false },
-  { name: 'highland hollow', hex: '#8F5931', replaces: HIGHLAND_OPEN, passes: true },
-  { name: 'arid exposed rock', hex: '#CDC4B3', replaces: ARID_OPEN, passes: true },
+  // The highland hollow's printed hex is NOT in this table: #885C32 rounds to 0.9950x the luminance of the #806032 it fills, 0.004% under the
+  // 0.5% tolerance, while the unrounded mix the shader draws is 0.9979x (the unrounded test below asserts it). See the hollow test below.
+  { name: 'arid exposed rock', hex: ARID_ROCK, replaces: ARID_OPEN, passes: true },
   { name: 'arid loess hollow', hex: '#BFA98A', replaces: ARID_OPEN, passes: true },
 ];
 
@@ -70,18 +75,18 @@ describe('the height blend leaves the KDF uniform readable (GH-1226 G2)', () => 
     });
   }
 
-  it('the instrument reads the design table: ratios 0.81 / 1.96 / 1.41 / 0.81 / 3.42 / 2.54 and dE2000 15.6 / 19.3 / 24.9 / 23.0 / 29.5 / 24.1', () => {
+  it('the instrument reads the tuned table (4 Dec 2026): ratios 0.81 / 2.20 / 1.41 / 0.81 / 2.50 / 2.54 and dE2000 15.6 / 20.9 / 24.9 / 20.0 / 23.3 / 24.1', () => {
     expect(ratio(HIGHLAND_OPEN)).toBeCloseTo(0.81, 2);
-    expect(ratio('#A29887')).toBeCloseTo(1.96, 2);
+    expect(ratio(HIGHLAND_ROCK)).toBeCloseTo(2.2, 2);
     expect(ratio('#A37B6A')).toBeCloseTo(1.41, 2);
-    expect(ratio('#8F5931')).toBeCloseTo(0.81, 2);
-    expect(ratio('#CDC4B3')).toBeCloseTo(3.42, 2);
+    expect(ratio(HIGHLAND_HOLLOW)).toBeCloseTo(0.81, 2);
+    expect(ratio(ARID_ROCK)).toBeCloseTo(2.5, 2);
     expect(ratio('#BFA98A')).toBeCloseTo(2.54, 2);
     expect(de(HIGHLAND_OPEN)).toBeCloseTo(15.6, 1);
-    expect(de('#A29887')).toBeCloseTo(19.3, 1);
+    expect(de(HIGHLAND_ROCK)).toBeCloseTo(20.9, 1);
     expect(de('#A37B6A')).toBeCloseTo(24.9, 1);
-    expect(de('#8F5931')).toBeCloseTo(23.0, 1);
-    expect(de('#CDC4B3')).toBeCloseTo(29.5, 1);
+    expect(de(HIGHLAND_HOLLOW)).toBeCloseTo(20.0, 1);
+    expect(de(ARID_ROCK)).toBeCloseTo(23.3, 1);
     expect(de('#BFA98A')).toBeCloseTo(24.1, 1);
   });
 
@@ -126,9 +131,9 @@ describe('the height blend leaves the KDF uniform readable (GH-1226 G2)', () => 
     // The ground each theme draws today (the ramps' own entries; `levant`'s open tones are dust.5 and limestone.3).
     expect(keyHex('dust.5').toUpperCase()).toBe(HIGHLAND_OPEN);
     expect(keyHex('limestone.3').toUpperCase()).toBe(ARID_OPEN);
-    expect(mix(HIGHLAND_OPEN, keyHex(h.rock.key), h.rock.amplitude)).toBe('#A29887');
-    expect(mix(HIGHLAND_OPEN, keyHex(h.hollow.key), h.hollow.amplitude)).toBe('#8F5931');
-    expect(mix(ARID_OPEN, keyHex(a.rock.key), a.rock.amplitude)).toBe('#CDC4B3');
+    expect(mix(HIGHLAND_OPEN, keyHex(h.rock.key), h.rock.amplitude)).toBe(HIGHLAND_ROCK);
+    expect(mix(HIGHLAND_OPEN, keyHex(h.hollow.key), h.hollow.amplitude)).toBe(HIGHLAND_HOLLOW);
+    expect(mix(ARID_OPEN, keyHex(a.rock.key), a.rock.amplitude)).toBe(ARID_ROCK);
     expect(mix(ARID_OPEN, keyHex(a.hollow.key), a.hollow.amplitude)).toBe('#BFA98A');
     // The design's joint #A37B6A is the joint tone mixed at 0.6 over PURE karst.1 ...
     expect(mix(keyHex('karst.1'), keyHex(h.joint!.key), h.joint!.amplitude)).toBe('#A37B6A');
@@ -172,9 +177,9 @@ describe('the height blend leaves the KDF uniform readable (GH-1226 G2)', () => 
       const v = verdictLin(c, rep);
       expect(v.ok, `${name}: ${v.why.join('; ')}`).toBe(true);
     }
-    // The hollow is 0.4% darker than the ground it fills: it passes ONLY through the tolerance.
-    expect(YL(hollow) / YL(hOpen)).toBeCloseTo(0.9964, 3);
-    expect(YL(hollow) / Y(KDF_UNIFORM_HEX)).toBeCloseTo(0.8065, 3);
+    // The hollow (terracotta.1 at 0.25) is 0.2% darker than the ground it fills (it was 0.4% at 0.45): it passes ONLY through the tolerance.
+    expect(YL(hollow) / YL(hOpen)).toBeCloseTo(0.9979, 3);
+    expect(YL(hollow) / Y(KDF_UNIFORM_HEX)).toBeCloseTo(0.8079, 3);
     expect(verdictLin(hollow, hOpen, 0).ok).toBe(false);
     // ... and the joint is 1.42x unrounded (1.41x as the printed hex).
     expect(YL(joint) / Y(KDF_UNIFORM_HEX)).toBeCloseTo(1.42, 2);
@@ -184,5 +189,66 @@ describe('the height blend leaves the KDF uniform readable (GH-1226 G2)', () => 
     const open = linearHex(HIGHLAND_OPEN);
     const darker = open.map((v) => v * 0.97) as unknown as Lin;
     expect(verdictLin(darker, open).ok).toBe(false);
+  });
+
+  // -- The 4 Dec 2026 tuning (GH-1226): the rule run on a THEME'S OWN keys, so a key change is judged where it is made ------------------
+
+  const palette = JSON.parse(readFileSync(fileURLToPath(new URL('../../data/palette.json', import.meta.url)), 'utf8')) as {
+    ramps: Record<string, { colors: string[] }>;
+  };
+  const linKey = (key: string): Lin => {
+    const [ramp, idx] = key.split('.');
+    const hex = palette.ramps[ramp as string]?.colors[Number(idx)];
+    if (!hex) throw new Error(`palette key ${key} does not resolve`);
+    return linearHex(hex);
+  };
+  const mixLin = (a: Lin, b: Lin, t: number): Lin => [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * t) as unknown as Lin;
+  type ThemeKeys = typeof HEIGHT_BLEND_THEMES.highland;
+  /** Every composite a theme draws, each against the ground it replaces: rock and hollow over the open ground, the joint (the joint KEY
+   *  mixed at aJ over the rock KEY, which is what the stage lays in) over the rock composite. */
+  function themeVerdicts(theme: ThemeKeys, open: Lin): Array<{ name: string; ok: boolean; why: string[] }> {
+    const rock = mixLin(open, linKey(theme.rock.key), theme.rock.amplitude);
+    const rows = [
+      { name: 'rock', ...verdictLin(rock, open) },
+      { name: 'hollow', ...verdictLin(mixLin(open, linKey(theme.hollow.key), theme.hollow.amplitude), open) },
+    ];
+    if (theme.joint !== undefined) rows.push({ name: 'joint', ...verdictLin(mixLin(linKey(theme.rock.key), linKey(theme.joint.key), theme.joint.amplitude), rock) });
+    return rows;
+  }
+
+  it('the tuned themes, run from their keys, pass the rule on every composite (rock, hollow, and the highland joint)', () => {
+    for (const [theme, open] of [[HEIGHT_BLEND_THEMES.highland, linKey('dust.5')], [HEIGHT_BLEND_THEMES.arid, linKey('limestone.3')]] as const) {
+      const rows = themeVerdicts(theme, open);
+      expect(rows.map((r) => r.name), 'non-vacuous: the rows exist').toEqual(theme.joint === undefined ? ['rock', 'hollow'] : ['rock', 'hollow', 'joint']);
+      for (const r of rows) expect(r.ok, `${theme.rock.key} ${r.name}: ${r.why.join('; ')}`).toBe(true);
+    }
+  });
+
+  it('the three NEW composites by literal hex: highland rock #A7A192, highland hollow #885C32, arid rock #B4AA97 (dE2000 >= 15.6 and >= 1.3x, or no darker than the ground)', () => {
+    expect(de(HIGHLAND_ROCK)).toBeGreaterThanOrEqual(MIN_DE2000);
+    expect(ratio(HIGHLAND_ROCK)).toBeGreaterThanOrEqual(MIN_LUMINANCE_RATIO);
+    expect(de(ARID_ROCK)).toBeGreaterThanOrEqual(MIN_DE2000);
+    expect(ratio(ARID_ROCK)).toBeGreaterThanOrEqual(MIN_LUMINANCE_RATIO);
+    // The hollow replaces ground already under 1.3x (0.81x), so the rule is "not darker than it": the printed hex is within the 0.5% tolerance.
+    expect(de(HIGHLAND_HOLLOW)).toBeGreaterThanOrEqual(MIN_DE2000);
+    expect(ratio(HIGHLAND_HOLLOW)).toBeLessThan(MIN_LUMINANCE_RATIO);
+    expect(ratio(HIGHLAND_OPEN)).toBeLessThan(MIN_LUMINANCE_RATIO);
+    // The printed hex is 0.9950x the ground (8-bit rounding of a 0.9979x mix), 0.004% under the 0.5% tolerance, so the hex alone is judged
+    // on the ground's own scale, not by `verdict`: the unrounded test above holds the rule on the real mix, to the digit.
+    expect(Y(HIGHLAND_HOLLOW) / Y(HIGHLAND_OPEN)).toBeGreaterThan(0.994);
+    expect(Y(HIGHLAND_HOLLOW) / Y(HIGHLAND_OPEN)).toBeLessThan(1);
+  });
+
+  it('REFUSES karst.2 as the highland rock KEY, and the JOINT row fails on the LUMINANCE clause: mix(karst.2, terracotta.1, 0.6) is 1.06x olive.1 over a rock composite at 1.38x', () => {
+    const mutated: ThemeKeys = { ...HEIGHT_BLEND_THEMES.highland, rock: { key: 'karst.2', amplitude: HEIGHT_BLEND_THEMES.highland.rock.amplitude } };
+    const rows = themeVerdicts(mutated, linKey('dust.5'));
+    const by = Object.fromEntries(rows.map((r) => [r.name, r]));
+    expect(by.hollow?.ok).toBe(true);
+    expect(by.joint?.ok, 'the joint clause fails').toBe(false);
+    expect(by.joint?.why.join(';')).toMatch(/luminance 1\.06x < 1\.3x/);
+    // The darker rock also falls under the dE2000 floor (14.7): the key is refused twice, and the joint's luminance is the clause the spec names.
+    expect(by.rock?.why.join(';')).toMatch(/dE2000 14\.\d+ < 15\.6/);
+    // ... and the shipped key passes it, so the red above is the key and not the instrument.
+    expect(themeVerdicts(HEIGHT_BLEND_THEMES.highland, linKey('dust.5')).find((r) => r.name === 'joint')?.ok).toBe(true);
   });
 });
