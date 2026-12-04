@@ -697,7 +697,8 @@ import {
   type BuildingMeshTemplate,
 } from './units/mesh-building';
 import { wallSurfaceForBuilding } from './units/building-mesh-role';
-import { StructureInstances, instanceableTemplate, lod1Active, structureChunkTilesFor } from './units/structure-instances';
+import { StructureInstances, STRUCTURE_CHUNK_TILES_BUILDING, instanceableTemplate, lod1Active, structureChunkTilesFor } from './units/structure-instances';
+import { INSTANCED_BUILDING_TYPES, isInstancedBuildingType } from './units/instanced-buildings';
 import {
   applyBuildingDamageBand,
   buildingDamageBand,
@@ -2949,6 +2950,16 @@ export class ThreeRenderer implements Renderer {
   /** A wreck mid grow-in on the instanced path: its placement and clock. The
    *  clone path keeps these on `buildingMeshSettling`'s roots. */
   private readonly instancedSettling = new Map<number, { t: number; spec: InstanceRootSpec }>();
+  /**
+   * GH-2030: the instanced-type buildings that stand as a CLONE for now, because something needs a per-object material
+   * hook an instance cannot carry (the roof cutaway's cut material, a hole in a wall). `promoteToClone` adds,
+   * `demoteToInstance` removes; a holed building is never demoted (a hole is world state). Presentation only.
+   */
+  private readonly cloneForced = new Set<number>();
+  /** The buildings a garrison cut holds as clones, rebuilt with the garrison triggers (`collectGarrisonCutTriggers`). */
+  private garrisonCutNeeds = new Set<number>();
+  /** The buildings the cutaway reaches THIS frame (a selected unit near, a volume over): not demoted while there. */
+  private readonly cutNeedsFrame = new Set<number>();
   /**
    * Damage states (GH-31, A3.2 remainder; `units/building-damage.ts` is the
    * whole table). `buildingScars` is the per-TYPE memo of scarred material
@@ -8774,12 +8785,12 @@ export class ThreeRenderer implements Renderer {
     let n = 0;
     for (const b of heldBuildings(this.sim, this.snapshottedCount)) {
       if (!heldShown(this.sim, b, this.fogViewer, this.fogVisibleAt)) continue;
-      const root = this.buildingMeshIdleEntities.get(b.s);
+      const at = this.standingPositionOf(b.s);
       const spot = this.bannerSpots.get(this.sim.structureTypes[this.sim.structures.typeIdx[b.s]].id);
-      if (!root || !spot) continue;
+      if (!at || !spot) continue;
       const slot = entries[n] ?? { s: -1, matrix: new THREE.Matrix4(), hex: '' };
       slot.s = b.s;
-      bannerMatrix(spot, root.position, this.buildingFitFor(b.s), slot.matrix);
+      bannerMatrix(spot, at, this.buildingFitFor(b.s), slot.matrix);
       slot.hex = colors[colorSlot(b.holder, this.viewer)];
       entries[n++] = slot;
     }
@@ -9966,8 +9977,14 @@ export class ThreeRenderer implements Renderer {
     // GH-974: a per-tile type with no construction mesh draws instanced, if its
     // template can (every mesh at the root's own frame). The tiles are stood up
     // by the next `updateBuildingMeshes`.
-    if (structureType.perTile && !constructionUrl && instanceableTemplate(idleTemplate)) {
-      this.structureInstances.setIdleTemplate(structureId, idleTemplate);
+    // GH-2030: and a clone-drawn building of the explicit list (`INSTANCED_BUILDING_TYPES`) draws instanced the same way,
+    // in 32-tile chunks on every map. Its twin keeps its own bake (`cloneLod1`); a gate or a construction type never does.
+    const drawsInstanced = (structureType.perTile || isInstancedBuildingType(structureId)) && !constructionUrl && structureType.gate === null;
+    if (drawsInstanced && instanceableTemplate(idleTemplate)) {
+      this.structureInstances.setIdleTemplate(structureId, idleTemplate, structureType.perTile ? undefined : STRUCTURE_CHUNK_TILES_BUILDING);
+      if (cloneLod1 && !this.structureInstances.setIdleLod1(structureId, cloneLod1, true)) {
+        console.error(`loadBuildingMesh: ${structureId} LOD1 twin ${lod1Url} is not instanceable; its clones keep it, its instances draw full art at every zoom`);
+      }
       if (lod1Template) {
         if (!this.structureInstances.setIdleLod1(structureId, lod1Template)) {
           console.error(`loadBuildingMesh: ${structureId} LOD1 twin ${lod1Url} does not pair with its standing mesh by rl_role; drawing full art at every zoom`);
@@ -10114,8 +10131,13 @@ export class ThreeRenderer implements Renderer {
       disposeBuildingMeshTemplate(previousWreck);
     }
     this.buildingMeshWreckTemplates.set(structureId, wreckTemplate);
-    if (structureType.perTile && instanceableTemplate(wreckTemplate)) {
-      this.structureInstances.setWreckTemplate(structureId, wreckTemplate);
+    if (
+      (structureType.perTile || isInstancedBuildingType(structureId)) &&
+      !this.buildingMeshConstructionTemplates.has(structureId) &&
+      structureType.gate === null &&
+      instanceableTemplate(wreckTemplate)
+    ) {
+      this.structureInstances.setWreckTemplate(structureId, wreckTemplate, structureType.perTile ? undefined : STRUCTURE_CHUNK_TILES_BUILDING);
     }
     if (hasColdTextures(wreckTemplate.root)) this.coldWreckTypes.add(structureId);
     else this.coldWreckTypes.delete(structureId);
@@ -11942,19 +11964,46 @@ export class ThreeRenderer implements Renderer {
     this.structureInstances.setEnabled(enabled);
     this.instancedSettling.clear();
     // Either way the tiles change how they are drawn: the band each was drawn at no longer holds.
-    for (const type of this.sim.structureTypes) if (type.perTile) this.forgetDamageBands(type.id);
-    if (!enabled) return;
-    // Back on: the clones the off arm stood up leave, or both would draw.
+    for (const type of this.sim.structureTypes) if (type.perTile || isInstancedBuildingType(type.id)) this.forgetDamageBands(type.id);
+    if (enabled) this.releaseInstancedClones(() => true);
+  }
+
+  /**
+   * GH-2030: the A/B switch for the clone-drawn BUILDINGS alone (`INSTANCED_BUILDING_TYPES`): off, a house, shed, concrete or
+   * pump house is a clone of its template again, exactly as it was drawn on dev before this change, while the compound wall
+   * and the other per-tile runs stay instanced; on, it is one instance of a per-type set. Debug only, like
+   * `debugPerTileInstancing`. `pnpm perf:building-census` counts the draw calls of the two arms.
+   */
+  debugBuildingInstancing(enabled: boolean): void {
+    for (const id of INSTANCED_BUILDING_TYPES) {
+      this.structureInstances.setTypeEnabled(id, enabled);
+      this.forgetDamageBands(id);
+    }
+    const st = this.sim.structures;
+    for (const s of [...this.instancedSettling.keys()]) {
+      if (isInstancedBuildingType(this.sim.structureTypes[st.typeIdx[s]].id)) this.instancedSettling.delete(s);
+    }
+    if (enabled) this.releaseInstancedClones((id) => isInstancedBuildingType(id));
+  }
+
+  /**
+   * Back on: the clones an off arm stood up leave, or both would draw. A building held as a clone by a hole or a cut
+   * (`cloneForced`) is not one of them: it stays a clone, as it would have without the switch. `ofType` picks the types.
+   */
+  private releaseInstancedClones(ofType: (typeId: string) => boolean): void {
     const st = this.sim.structures;
     for (const [s, root] of [...this.buildingMeshIdleEntities]) {
-      if (!this.perTileInstanced(this.sim.structureTypes[st.typeIdx[s]])) continue;
+      const type = this.sim.structureTypes[st.typeIdx[s]];
+      if (!ofType(type.id) || this.cloneForced.has(s) || !this.perTileInstanced(type)) continue;
       this.scene.remove(root);
       this.buildingMeshIdleEntities.delete(s);
       this.dropBuildingHoles(s);
+      this.removeLod1Entity(s);
       this.buildingDamageBand.delete(s);
     }
     for (const [s, root] of [...this.buildingMeshWreckEntities]) {
-      if (!this.structureInstances.handlesWreck(this.sim.structureTypes[st.typeIdx[s]].id)) continue;
+      const type = this.sim.structureTypes[st.typeIdx[s]];
+      if (!ofType(type.id) || !this.structureInstances.handlesWreck(type.id)) continue;
       this.scene.remove(root);
       this.buildingMeshWreckEntities.delete(s);
       this.buildingMeshSettling.delete(s);
@@ -12299,51 +12348,14 @@ export class ThreeRenderer implements Renderer {
       // and no wreck of one: a cancelled stake leaves nothing (the sim pushes
       // no event), a destroyed one leaves its rubble decal and dust.
       if (!alive && constructionTemplate !== undefined && st.progress[s] < ONE) continue;
-      const instanced = this.perTileInstanced(type);
+      const instanced = this.standsInstanced(s, type);
       if (alive) {
         // GH-1438 E2: an instanced (perTile) building is never bound to `GateArtLayer`, so a perTile gate would not swing.
         // No gate type is perTile (`compound_gate` is `per_tile: false`); a perTile gate needs the binding here first.
         if (instanced) {
-          if (!this.structureInstances.hasIdle(s)) {
-            const spec = this.instanceRootSpec(s, idleTemplate, elevation);
-            this.structureInstances.addIdle(
-              s,
-              type.id,
-              instanceRootMatrix(spec, 1, INSTANCE_SCRATCH),
-              spec.yaw,
-              this.scarMaterialFor(type.id)
-            );
-            this.refreshBuildingDamage(s);
-          }
+          if (!this.structureInstances.hasIdle(s)) this.standUpBuildingInstance(s, type, idleTemplate, elevation);
         } else if (!this.buildingMeshIdleEntities.has(s)) {
-          const root = instantiateBuildingMesh(idleTemplate);
-          const { fx: cx, fy: cy } = footprintCentre(this.sim, s);
-          const worldY = groundWorldY(elevation, this.sim.width, this.sim.height, cx, cy);
-          root.position.set(cx, worldY, cy);
-          if (type.perTile) root.rotation.y = this.perTileYaw(s);
-          const fitIdle = this.buildingFitFor(s);
-          root.scale.multiply(new THREE.Vector3(fitIdle.sx, fitIdle.sy, fitIdle.sz));
-          this.buildingMeshIdleEntities.set(s, root);
-          // GH-1438 E2: a gate's two leaf nodes, looked up once, here. (The wreck clone is never bound: it stays static.)
-          if (type.gate !== null) this.gateArt.bind(s, type.id, root);
-          // A standing building never moves: placed once, frozen once, except a gate's two leaf nodes, which
-          // `GateArtLayer` turns and re-composes by hand (`updateMatrix`) on their own clone.
-          this.scene.add(freezeStatic(root));
-          // GH-974: the twin, the same placement, hidden until `stepLod1` shows it below the zoom band.
-          const lodTemplate = this.buildingMeshLod1Templates.get(type.id);
-          if (lodTemplate) {
-            const twin = lodTemplate.root.clone(true);
-            twin.position.copy(root.position);
-            twin.quaternion.copy(root.quaternion);
-            twin.scale.copy(root.scale);
-            twin.visible = false;
-            this.buildingMeshLod1Entities.set(s, twin);
-            this.scene.add(freezeStatic(twin));
-          }
-          // A clone stood up already damaged (a type whose mesh landed after
-          // the first hit) draws its band from the first frame, not from
-          // the next `structureHit`.
-          this.refreshBuildingDamage(s);
+          this.standUpBuildingClone(s, type, idleTemplate, elevation);
         }
         // A structure that somehow re-gains `alive` after being wrecked is
         // not a real case today (structures never heal), but tearing down a
@@ -12395,6 +12407,7 @@ export class ThreeRenderer implements Renderer {
           this.buildingMeshIdleEntities.delete(s);
           this.dropBuildingHoles(s);
           this.removeLod1Entity(s);
+          this.cloneForced.delete(s);
         }
         this.buildingDamageBand.delete(s);
         // The hand-off: a building that died BURNING keeps its fire on the
@@ -12407,7 +12420,7 @@ export class ThreeRenderer implements Renderer {
         if (!this.structureInstances.hasWreck(s)) {
           // The instanced wreck: the same placement, facing and fit as the
           // clone's, starting squashed and grown in by `stepBuildingMeshSettle`.
-          const spec = this.instanceRootSpec(s, wreckTemplate, elevation);
+          const spec = this.instanceRootSpec(s, wreckTemplate, elevation, type);
           this.structureInstances.addWreck(
             s,
             type.id,
@@ -12441,6 +12454,106 @@ export class ThreeRenderer implements Renderer {
     this.structureInstances.setZoom(this.camera.zoom);
     this.structureInstances.flush();
     this.stepLod1(this.camera.zoom);
+  }
+
+  /** Stands structure `s` up as one instance of its type's sets (the placement a clone's root would have). */
+  private standUpBuildingInstance(
+    s: number,
+    type: { readonly id: string; readonly perTile: boolean },
+    idleTemplate: BuildingMeshTemplate,
+    elevation: ThreeRenderer['retained']['elevation']
+  ): void {
+    const spec = this.instanceRootSpec(s, idleTemplate, elevation, type);
+    this.structureInstances.addIdle(s, type.id, instanceRootMatrix(spec, 1, INSTANCE_SCRATCH), spec.yaw, this.scarMaterialFor(type.id));
+    this.refreshBuildingDamage(s);
+  }
+
+  /** Stands structure `s` up as a clone of its type's template: the path every non-instanced building takes. */
+  private standUpBuildingClone(
+    s: number,
+    type: { readonly id: string; readonly perTile: boolean; readonly gate: unknown },
+    idleTemplate: BuildingMeshTemplate,
+    elevation: ThreeRenderer['retained']['elevation']
+  ): THREE.Object3D {
+    const root = instantiateBuildingMesh(idleTemplate);
+    const { fx: cx, fy: cy } = footprintCentre(this.sim, s);
+    const worldY = groundWorldY(elevation, this.sim.width, this.sim.height, cx, cy);
+    root.position.set(cx, worldY, cy);
+    if (type.perTile) root.rotation.y = this.perTileYaw(s);
+    const fitIdle = this.buildingFitFor(s);
+    root.scale.multiply(new THREE.Vector3(fitIdle.sx, fitIdle.sy, fitIdle.sz));
+    this.buildingMeshIdleEntities.set(s, root);
+    // GH-1438 E2: a gate's two leaf nodes, looked up once, here. (The wreck clone is never bound: it stays static.)
+    if (type.gate !== null) this.gateArt.bind(s, type.id, root);
+    // A standing building never moves: placed once, frozen once, except a gate's two leaf nodes, which
+    // `GateArtLayer` turns and re-composes by hand (`updateMatrix`) on their own clone.
+    this.scene.add(freezeStatic(root));
+    // GH-974: the twin, the same placement, hidden until `stepLod1` shows it below the zoom band.
+    const lodTemplate = this.buildingMeshLod1Templates.get(type.id);
+    if (lodTemplate) {
+      const twin = lodTemplate.root.clone(true);
+      twin.position.copy(root.position);
+      twin.quaternion.copy(root.quaternion);
+      twin.scale.copy(root.scale);
+      twin.visible = false;
+      this.buildingMeshLod1Entities.set(s, twin);
+      this.scene.add(freezeStatic(twin));
+    }
+    // A clone stood up already damaged (a type whose mesh landed after
+    // the first hit) draws its band from the first frame, not from
+    // the next `structureHit`.
+    this.refreshBuildingDamage(s);
+    return root;
+  }
+
+  /**
+   * GH-2030: structure `s`'s standing clone, standing it up as a clone first if it is an instance. What a per-object
+   * material hook needs (a hole, the roof cutaway): an `InstancedMesh` shares ONE material per set. The building stays a
+   * clone until `demoteToInstance` lets it go, which a holed one never is. Undefined when `s` is drawn as neither.
+   */
+  private promoteToClone(s: number): THREE.Object3D | undefined {
+    const existing = this.buildingMeshIdleEntities.get(s);
+    if (existing !== undefined) return existing;
+    if (!this.structureInstances.hasIdle(s)) return undefined;
+    const st = this.sim.structures;
+    const type = this.sim.structureTypes[st.typeIdx[s]];
+    const template = this.buildingMeshIdleTemplates.get(type.id);
+    if (template === undefined || st.alive[s] !== 1) return undefined;
+    this.structureInstances.removeIdle(s);
+    this.cloneForced.add(s);
+    // The band the instance was drawn at does not hold for the clone: let `refreshBuildingDamage` scar it afresh.
+    this.buildingDamageBand.delete(s);
+    // This can run after the frame's `updateBuildingMeshes` (the cutaway does): upload the emptied slot now, and pick the
+    // clone's twin or full art now, so no frame draws the building twice, not at all, or in the wrong art.
+    this.structureInstances.flush();
+    const root = this.standUpBuildingClone(s, type, template, this.retained.elevation);
+    this.stepLod1(this.camera.zoom);
+    return root;
+  }
+
+  /**
+   * GH-2030: the inverse of `promoteToClone`, once nothing needs the clone: a holed building is world state and keeps it
+   * for good, a cut one waits for its cut to close. Returns whether it went back to an instance.
+   */
+  private demoteToInstance(s: number): boolean {
+    if (!this.cloneForced.has(s) || this.buildingHoles.has(s) || this.buildingCuts.has(s)) return false;
+    const st = this.sim.structures;
+    const type = this.sim.structureTypes[st.typeIdx[s]];
+    const template = this.buildingMeshIdleTemplates.get(type.id);
+    const root = this.buildingMeshIdleEntities.get(s);
+    if (template === undefined || root === undefined || st.alive[s] !== 1) return false;
+    if (!(this.perTileInstanced(type) && this.structureInstances.handles(type.id))) return false;
+    this.scene.remove(root);
+    this.buildingMeshIdleEntities.delete(s);
+    this.removeLod1Entity(s);
+    this.buildingRoofY.delete(s);
+    this.keptWallByStructure.delete(s);
+    this.topFloorByStructure.delete(s);
+    this.cloneForced.delete(s);
+    this.buildingDamageBand.delete(s);
+    this.standUpBuildingInstance(s, type, template, this.retained.elevation);
+    this.structureInstances.flush();
+    return true;
   }
 
   /** Removes the LOD1 clone of structure `s`, if it has one (its geometry belongs to the template). */
@@ -12478,7 +12591,12 @@ export class ThreeRenderer implements Renderer {
    * cannot carry, so a buildable per-tile work keeps the clone path.
    */
   private perTileInstanced(type: { readonly id: string; readonly perTile: boolean }): boolean {
-    return type.perTile && !this.buildingMeshConstructionTemplates.has(type.id) && this.structureInstances.handles(type.id);
+    return (type.perTile || isInstancedBuildingType(type.id)) && !this.buildingMeshConstructionTemplates.has(type.id) && this.structureInstances.handles(type.id);
+  }
+
+  /** GH-2030: does structure `s` stand as an instance now: its type draws instanced and nothing has promoted it to a clone? */
+  private standsInstanced(s: number, type: { readonly id: string; readonly perTile: boolean }): boolean {
+    return this.perTileInstanced(type) && !this.cloneForced.has(s);
   }
 
   /** Forgets the damage band of every structure of `typeId`, so the next `refreshBuildingDamage` redraws it. */
@@ -12487,6 +12605,16 @@ export class ThreeRenderer implements Renderer {
     for (const s of [...this.buildingDamageBand.keys()]) {
       if (this.sim.structureTypes[st.typeIdx[s]].id === typeId) this.buildingDamageBand.delete(s);
     }
+  }
+
+  /** Where structure `s`'s standing root is, clone or instance: its clone's own position, else the placement an instance
+   *  was given (a building's root is at its footprint centre, on the ground there). Undefined when it stands as neither. */
+  private standingPositionOf(s: number): THREE.Vector3 | undefined {
+    const root = this.buildingMeshIdleEntities.get(s);
+    if (root !== undefined) return root.position;
+    if (!this.structureInstances.hasIdle(s)) return undefined;
+    const { fx: cx, fy: cy } = footprintCentre(this.sim, s);
+    return STANDING_AT.set(cx, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cy), cy);
   }
 
   /** Does structure `s` stand as a mesh, cloned or instanced? */
@@ -12511,19 +12639,23 @@ export class ThreeRenderer implements Renderer {
   private instanceRootSpec(
     s: number,
     template: BuildingMeshTemplate,
-    elevation: ThreeRenderer['retained']['elevation']
+    elevation: ThreeRenderer['retained']['elevation'],
+    type: { readonly perTile: boolean }
   ): InstanceRootSpec {
     const { fx: cx, fy: cy } = footprintCentre(this.sim, s);
     const fit = this.buildingFitFor(s);
     const base = template.root.scale;
+    // The clone path writes `rotation.y` only for a per-tile run and otherwise keeps the template root's own rotation: a
+    // building's instance takes that rotation whole (`base`), so a root the GLB turned is turned the same way.
     return {
       x: cx,
       y: groundWorldY(elevation, this.sim.width, this.sim.height, cx, cy),
       z: cy,
-      yaw: this.perTileYaw(s),
+      yaw: type.perTile ? this.perTileYaw(s) : template.root.rotation.y,
       sx: base.x * fit.sx,
       sy: base.y * fit.sy,
       sz: base.z * fit.sz,
+      quat: type.perTile ? undefined : template.root.quaternion,
     };
   }
 
@@ -12725,7 +12857,9 @@ export class ThreeRenderer implements Renderer {
   private updateCutaway(alpha: number, dtMs: number): void {
     const triggers = this.cutTriggers;
     triggers.length = 0;
-    if (this.buildingMeshIdleEntities.size > 0) {
+    this.cutNeedsFrame.clear();
+    // GH-2030: an instanced building is promoted to a clone where the cutaway reaches it, so it counts among the standing clones.
+    if (this.buildingMeshIdleEntities.size > 0 || this.instancedBuildingIds().length > 0) {
       for (const t of this.collectGarrisonCutTriggers()) triggers.push(t);
       if (this.selection.length > 0) this.collectCutTriggers(alpha, triggers);
     }
@@ -12733,6 +12867,7 @@ export class ThreeRenderer implements Renderer {
       this.garrisonStationAt.clear();
       this.garrisonStationLift.clear();
       this.syncGarrisonFloors(new Set());
+      this.demoteIdleClones();
       return;
     }
     this.cutaway.step(triggers, this.frameDtMs(dtMs));
@@ -12741,6 +12876,7 @@ export class ThreeRenderer implements Renderer {
     if (vols.length > 0 && this.cutMask === null) this.cutMask = createCutMaskMaterials(this.cutUniforms!);
     if (this.cutUniforms !== null) this.cutUniforms.uRlCutN.value = writeCutVolumes(vols, this.cutUniforms.uRlCutV.value);
     const st = this.sim.structures;
+    if (vols.length > 0) this.promoteReachedByVolumes(vols);
     let changed = false;
     for (const [s, root] of this.buildingMeshIdleEntities) {
       let reached = false;
@@ -12748,6 +12884,7 @@ export class ThreeRenderer implements Renderer {
         for (const v of vols) {
           if (footprintDistance(st.minX[s], st.minY[s], st.maxX[s], st.maxY[s], v.cx, v.cz) < v.r + v.w) {
             reached = true;
+            this.cutNeedsFrame.add(s);
             break;
           }
         }
@@ -12772,8 +12909,51 @@ export class ThreeRenderer implements Renderer {
         changed = true;
       }
     }
+    this.demoteIdleClones();
     if (changed) this.stepLod1(this.camera.zoom);
     this.placeGarrisonStations();
+  }
+
+  /** The reusable list of the structures standing instanced from the clone-drawn building types (a snapshot: promoting
+   *  one changes the sets it was read from). */
+  private instancedBuildingIds(): number[] {
+    const out = this.instancedIdsScratch;
+    out.length = 0;
+    for (const typeId of INSTANCED_BUILDING_TYPES) for (const s of this.structureInstances.idleIds(typeId)) out.push(s);
+    return out;
+  }
+  private readonly instancedIdsScratch: number[] = [];
+
+  /** GH-2030: promotes every instanced building a cut volume reaches, so the cut loop below finds it among the clones. */
+  private promoteReachedByVolumes(vols: readonly { readonly cx: number; readonly cz: number; readonly r: number; readonly w: number }[]): void {
+    const st = this.sim.structures;
+    for (const s of this.instancedBuildingIds()) {
+      if (st.alive[s] !== 1) continue;
+      for (const v of vols) {
+        if (footprintDistance(st.minX[s], st.minY[s], st.maxX[s], st.maxY[s], v.cx, v.cz) >= v.r + v.w) continue;
+        if (this.promoteToClone(s) !== undefined) this.cutNeedsFrame.add(s);
+        break;
+      }
+    }
+  }
+
+  /** GH-2030: promotes every instanced building within `reach` tiles of (x, z): what a selected unit's cut will open. */
+  private promoteNearCut(x: number, z: number, reach: number, ids: readonly number[]): void {
+    const ss = this.sim.structures;
+    for (const s of ids) {
+      if (ss.alive[s] !== 1 || !this.structureInstances.hasIdle(s)) continue;
+      if (footprintDistance(ss.minX[s], ss.minY[s], ss.maxX[s], ss.maxY[s], x, z) >= reach) continue;
+      if (this.promoteToClone(s) !== undefined) this.cutNeedsFrame.add(s);
+    }
+  }
+
+  /** GH-2030: every promoted building nothing needs any more goes back to an instance (a holed or still-cut one stays). */
+  private demoteIdleClones(): void {
+    if (this.cloneForced.size === 0) return;
+    for (const s of [...this.cloneForced]) {
+      if (this.cutNeedsFrame.has(s) || this.garrisonCutNeeds.has(s)) continue;
+      this.demoteToInstance(s);
+    }
   }
 
   /**
@@ -12787,13 +12967,15 @@ export class ThreeRenderer implements Renderer {
     if (key.tick === this.sim.tickCount && key.fog === this.fog && key.clones === this.buildingMeshIdleEntities.size) {
       return this.garrisonCutTriggers;
     }
-    this.garrisonCutKeyState = { tick: this.sim.tickCount, fog: this.fog, clones: this.buildingMeshIdleEntities.size };
     const out: CutTrigger[] = [];
+    const needs = new Set<number>();
     const ss = this.sim.structures;
     for (const b of heldBuildings(this.sim, this.snapshottedCount)) {
       if (!heldShown(this.sim, b, this.fogViewer, this.fogVisibleAt)) continue;
-      const root = this.buildingMeshIdleEntities.get(b.s);
+      // GH-2030: a shown garrison cuts its building, so an instanced one is a clone for as long as it is held and shown.
+      const root = this.promoteToClone(b.s);
       if (root === undefined) continue;
+      needs.add(b.s);
       const cx = (ss.minX[b.s] + ss.maxX[b.s] + 1) / 2;
       const cz = (ss.minY[b.s] + ss.maxY[b.s] + 1) / 2;
       const top = this.topFloorOf(b.s, root);
@@ -12804,6 +12986,9 @@ export class ThreeRenderer implements Renderer {
       out.push({ key: garrisonCutKey(b.s), r, garrison: true, x: cx, z: cz, yCut, yTop, focusDist2: 0 });
     }
     this.garrisonCutTriggers = out;
+    this.garrisonCutNeeds = needs;
+    // The key is read back AFTER the promotions above, which change the clone count.
+    this.garrisonCutKeyState = { tick: this.sim.tickCount, fog: this.fog, clones: this.buildingMeshIdleEntities.size };
     return out;
   }
 
@@ -12900,12 +13085,15 @@ export class ThreeRenderer implements Renderer {
     const ss = this.sim.structures;
     const n = this.snapshottedCount;
     const reach = CUT_SELECT_RADIUS_TILES + CUT_BAND_TILES;
+    const instanced = this.instancedBuildingIds();
     for (const i of this.selection) {
       if (i >= n || st.alive[i] !== 1 || st.tunnelIn[i] >= 0) continue;
       const x = this.prevX[i] + (this.curX[i] - this.prevX[i]) * alpha;
       const z = this.prevY[i] + (this.curY[i] - this.prevY[i]) * alpha;
       if (!isOwnSide(st.side[i], this.fogViewer) && !this.isVisible(x, z)) continue;
       const ground = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z);
+      // GH-2030: the buildings in reach stand as clones from here, so the walk below sees them.
+      if (instanced.length > 0) this.promoteNearCut(x, z, reach, instanced);
       // The rim is the LOWEST kept wall among the buildings in reach, so no reached building keeps a slab standing.
       let kept = CUT_RIM_WALL_TILES;
       let near = false;
@@ -14012,10 +14200,10 @@ export class ThreeRenderer implements Renderer {
 
   /** GH-1197 P4: a building's clone-drawn root, or null (per-tile walls, instanced or not, take no holes: P4b). */
   private holeRoot(s: number): THREE.Object3D | null {
-    const root = this.buildingMeshIdleEntities.get(s);
-    if (root === undefined || this.sim.structures.alive[s] !== 1) return null;
+    if (this.sim.structures.alive[s] !== 1) return null;
     if (this.sim.structureTypes[this.sim.structures.typeIdx[s]].perTile) return null;
-    return root;
+    // GH-2030: an instanced building takes its hole as a clone, and keeps the clone for good (a hole is world state).
+    return this.promoteToClone(s) ?? null;
   }
 
   /** The first point of `root`'s meshes along a ray, or null. Raycast against the frozen clone, so a hole sits on the
@@ -17308,6 +17496,8 @@ interface InstanceRootSpec {
   readonly sx: number;
   readonly sy: number;
   readonly sz: number;
+  /** A non-per-tile building's template root rotation, whole; absent, the facing is `yaw` about Y alone. */
+  readonly quat?: THREE.Quaternion;
 }
 
 const ROOT_POS = new THREE.Vector3();
@@ -17315,11 +17505,13 @@ const ROOT_QUAT = new THREE.Quaternion();
 const ROOT_SCALE = new THREE.Vector3();
 const ROOT_AXIS_Y = new THREE.Vector3(0, 1, 0);
 const INSTANCE_SCRATCH = new THREE.Matrix4();
+const STANDING_AT = new THREE.Vector3();
 
 /** The matrix a clone's root would have for `spec`, with `heightFactor` on Y. */
 function instanceRootMatrix(spec: InstanceRootSpec, heightFactor: number, out: THREE.Matrix4): THREE.Matrix4 {
   ROOT_POS.set(spec.x, spec.y, spec.z);
-  ROOT_QUAT.setFromAxisAngle(ROOT_AXIS_Y, spec.yaw);
+  if (spec.quat !== undefined) ROOT_QUAT.copy(spec.quat);
+  else ROOT_QUAT.setFromAxisAngle(ROOT_AXIS_Y, spec.yaw);
   ROOT_SCALE.set(spec.sx, spec.sy * heightFactor, spec.sz);
   return out.compose(ROOT_POS, ROOT_QUAT, ROOT_SCALE);
 }
