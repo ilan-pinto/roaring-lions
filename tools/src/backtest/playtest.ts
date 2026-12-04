@@ -908,7 +908,10 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
     at(when, () => {
       if (rt.objectiveStatus('take_the_shaft_head') !== 'active' || rt.objectiveStatus('bring_it_down') !== 'complete') return;
       if (rt.objectiveStatus('get_them_out') === 'active') return;
-      const force = living(sim, new Set(drone));
+      // GH-2029 (turret traverse): the plain mission now runs 6.5 min, not 2.7, so this order is reached while the `(bought)` run's
+      // Zikit is parked at (28,30) by the probe; a recon vehicle is not sent into the shaft with the assault. It stays out, as the
+      // drone does (the Zikit stays a target for anything that comes to it, nothing here makes it safe).
+      const force = living(sim, new Set([...drone, ...ids('recon_zikit')]));
       const c = pic.nearest(26, 9, SHAFT);
       sim.queueCommand({ kind: 'attackMove', ids: force, ...(c ? M(c.x, c.y) : M(26, 9)) });
     });
@@ -1773,6 +1776,12 @@ run(
     // moved by one, the pickets' streams re-rolled) seed 22 lost the rifles, then the party, then the Lavi there. Measured on
     // the 30 sweep seeds for the Lavi's stand: (36,19) 29/30, (30,24) 29, (28,21) 30, (32,20) 30, (33,22) 30, (35,21) 30, (34,22) 30.
     at(104, () => sim.queueCommand({ kind: 'attackMove', ids: [...tank], ...M(34, 22) }));
+    // GH-2029 (turret traverse): the Lavi's gun slews at 30 deg/s and holds its shot for every swing between pickets, so alone on the
+    // bank it left the Kornet cell at (37,20) alive for two reloads on seed 10 (three hits on the Lavi, the bank never read clear, the
+    // party sent at the 250 s fall-back and shot at the cache: `burn_the_ammo_point` failed at 300 s). The Eitans (a 60 deg/s gun each)
+    // come up with it to (26,24) on the terrace below the bank, so a second and third gun share the pickets. The stand was never the
+    // lever (six stands: 28-29/30 each); this is 30/30 on the sweep, 30/30 with the Lavi's order at 94 s and at 114 s, Easier and Harder 8/8.
+    at(104, () => sim.queueCommand({ kind: 'attackMove', ids: [...armour], ...M(26, 24) }));
     at(104, () => sim.queueCommand({ kind: 'move', ids: [...foot], ...M(21, 27) }));
     // Up the gully, one level below its banks, to the cache at its head.
     // GH-421 (vehicle separation): seed 8 sent the party at 130 s with a rifle picket coming down to
@@ -3101,7 +3110,11 @@ boughtProbe(
   (sim, at, mine) =>
     at(120, () => {
       const m = mine();
-      if (m.length > 0) sim.queueCommand({ kind: 'move', ids: m, ...M(28, 30) });
+      // GH-2029 (turret traverse): the plain mission now runs 6.5 min (2.7 before), so a technical with a DShK reaches (24.9,22) and
+      // killed the Zikit at (28,30) at 261 s, eight tiles off (with the shaft-head order no longer dragging it north, the plan above).
+      // The west side of the south keeps dying: (28,36) and (24,38) lose it as well. (32,36), east of the road and fourteen tiles
+      // from that stand, keeps it on seeds 424242 and 1-5 (as do (36,34) and (30,38)).
+      if (m.length > 0) sim.queueCommand({ kind: 'move', ids: m, ...M(32, 36) });
     })
 );
 // The Gunship is built on the first tick (50 s) and joins the `raze` approach: an
@@ -4183,7 +4196,11 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // ex-defect openings change slightly in ROE, losses and time on 11 missions; Bir Tarsha III keeps its 195 because its two authored atgm cells
 // carry `stance: { kind: "breach" }` and cut the same six walls on purpose. GH-1963: tracked hulls pivot at 35 to 40 deg/s (the lead's ruling of
 // 1 Dec); the credit moves are Conduct bonuses that follow where the slower hulls come to rest. Stars (113) did not move. Was 11176.
-const LADDER_CREDITS = 11128;
+// 2026-12-04, GH-2029 (turret traverse, the lead's ruling of 4 Dec): 11128 -> 11191, +63, read off the printed ladder of a full playtest on the branch, with the plans re-tuned
+// for the turret rule (the sim change alone read 11158). Per mission on seed 424242 (was -> now): Beit Sahwan III 280 -> 269, Wadi Halam I 180 -> 190, III 170 -> 160, V 180 -> 210, Ein Qasab II 250 -> 245,
+// Bir Tarsha II 159 -> 174, IV 295 -> 305, Jurf Nadi II 174 -> 154, III 180 -> 185, IV 205 -> 195, Mina Sahil II 210 -> 234, III 275 -> 285, Deir Amun III 250 -> 255, Qarn Hadid III 229 -> 239; the other 34 pay what
+// they paid. Stars (113) and every win are unmoved. Every plan wins 30 of 30 on the standard sweep. ROSTER_MAX moves 31 -> 30 on its own line (Qasr Liwan V brings one fewer survivor home, no plan of that town was touched).
+const LADDER_CREDITS = 11191;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4396,7 +4413,8 @@ for (const [label, got, want] of [
 // credit is 259 as before, because its medic comes home and pays for the sniper. Seeds 100-129 still win 30 of 30 there.
 // 2026-11-15, GH-1438 (Qasr Liwan, the maps re-laid distinct on the lead's ruling, GH-1452): 30 -> 31. Was 30. Qasr Liwan V's chain carries 31 out
 // (it bought squads and lost none); the cap is 150, margin 4.8x. Main reads 26 (Umm Zeitoun IV, GH-1360 S3b); the maximum is now Qasr Liwan V's 31 either way.
-const ROSTER_MAX = 31;
+// GH-2029 (2026-12-04): 31 -> 30 at Qasr Liwan V on the turret rule, see the note beside `LADDER_CREDITS`.
+const ROSTER_MAX = 30;
 console.log(`roster maximum: ${rosterMax} at ${rosterMaxMissionId}`);
 if (rosterMax !== ROSTER_MAX) {
   console.error(`roster maximum: FAILED — expected ${ROSTER_MAX}, got ${rosterMax} at ${rosterMaxMissionId}`);

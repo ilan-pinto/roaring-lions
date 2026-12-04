@@ -406,7 +406,11 @@ describe('GH-1144: the --max-tier switch', () => {
     expect(max.out.some((l) => l.includes('su probes at MAX TIER'))).toBe(true);
     const camoRows = (o: string[]) => o.filter((l) => /^\S+\s+\S+\s+mbt_lavi_camo\s/.test(l));
     expect(camoRows(plain.out).length).toBeGreaterThan(0);
-    expect(camoRows(max.out), 'the probe-1 camo rows are the same with and without the switch: it was ignored').not.toEqual(camoRows(plain.out));
+    // GH-2029 (turret traverse): the camo Lavi's max-tier edge used to show in the probe-1 `firing` rows (a quieter shot); now the gun swings onto the observer first, so it is found
+    // before it fires and those rows read the same with and without the switch. The switch is read off the rows it still moves: the grenadier's margins (probe 5) and the NLOS rows.
+    const grenadierRows = (o: string[]) => o.filter((l) => /^(inf_grenadier|at_nlos_team|rocket_battery|atgm_cell)\s/.test(l) && !/mbt_lavi_camo/.test(l));
+    expect(grenadierRows(plain.out).length).toBeGreaterThan(0);
+    expect(grenadierRows(max.out), 'the grenadier and NLOS rows are the same with and without the switch: it was ignored').not.toEqual(grenadierRows(plain.out));
     expect(plain.fails).toEqual([]);
     expect(max.fails).toEqual([]);
   }, 120_000);

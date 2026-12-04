@@ -1,3 +1,5 @@
+// Re-seeded for GH-2029 (turret traverse T1+T2: a turreted hull holds its shot until the gun faces the target, so the games play out differently): of seedOf(0..11) at pace 40 cap 6000 on tel_marum
+// rush wins from both seats on seedOf(0) = 1000 and seedOf(7) = 56433 alone (seedOf(1) = 8919 and seedOf(4) = 32676 no longer do). `--first-seed 0`. Was seedOf(1) = 8919.
 // Re-seeded for GH-1360 S4 (each end stands in the assembly layout, with its room's camps kept clear): of seedOf(0..11) at pace 40 cap 6000 on tel_marum rush wins from both
 // seats on seedOf(1) = 8919, seedOf(4) = 32676 and seedOf(10) = 80190 (the same three at pace 60 cap 12000); seedOf(4) wins both by annihilation. `--first-seed 4`. Was seedOf(0) = 1000.
 // Re-seeded 2026-11-15 for GH-1360 S1 (the placer refuses an occupied tile, so tel_marum's spawn moved): on 72271 rush lost seat 0; of seedOf(0..11) at pace 40 cap 6000
@@ -61,7 +63,7 @@ describe('pnpm arena', () => {
   it('plays a seed twice with the seats swapped, writes two records and scores rush 1.0 on this seed', async () => {
     const out = outDir();
     const printed: string[] = [];
-    const r = await runArena(['--a', 'rush', '--b', 'passive', '--seeds', '1', '--first-seed', '1', '--map', 'tel_marum', '--pace', '40', '--tick-ms', '1', '--cap-ticks', '6000', '--out', out], { ...quiet, print: (l) => { printed.push(l); } });
+    const r = await runArena(['--a', 'rush', '--b', 'passive', '--seeds', '1', '--first-seed', '0', '--map', 'tel_marum', '--pace', '40', '--tick-ms', '1', '--cap-ticks', '6000', '--out', out], { ...quiet, print: (l) => { printed.push(l); } });
     expect(r.code).toBe(0);
     // A over B, one-sided: printed with or without --gate, and without --gate never a verdict.
     expect(printed).toContain('  rush over passive: n=2  score=1.000  p=0.2500 (one-sided exact binomial, draws half)');
@@ -77,8 +79,9 @@ describe('pnpm arena', () => {
     // Game 1 has A on seat 0; game 2 has B there. Same seed, same map.
     expect(records[0].players).toEqual(['rush', 'passive']);
     expect(records[1].players).toEqual(['passive', 'rush']);
-    // Seed 8919 (seedOf(1)) since GH-1963 (tracked pivot 38-40 deg/s; was 32676, seedOf(4), where passive now holds seat 1): of first-seed 0..15 at pace 40 cap 6000 on tel_marum rush wins from both seats on 1 alone.
-    expect(records.map((g) => g.seed)).toEqual([8919, 8919]);
+    // Seed 1000 (seedOf(0)) since GH-2029 (the turret must face the target: a hull that has to slew before it fires changes who wins; was 8919, seedOf(1), where passive now holds both seats):
+    // of seedOf(0..11) at pace 40 cap 6000 on tel_marum rush wins from both seats on seedOf(0) = 1000 and seedOf(7) = 56433 (read off a 12-seed, 24-game run). Seed 8919 since GH-1963 (tracked pivot 38-40 deg/s; was 32676, seedOf(4)).
+    expect(records.map((g) => g.seed)).toEqual([1000, 1000]);
     expect(records.map((g) => g.factions)).toEqual([['kdf', 'kdf'], ['kdf', 'kdf']]);
     for (const g of records) {
       expect(g.outcome).not.toBe('void');
@@ -242,7 +245,7 @@ describe('pnpm arena', () => {
   it('--gate judges rush over passive and exits 3 on FAIL: one seed is two games, p 0.25 at best', async () => {
     const out = outDir();
     const printed: string[] = [];
-    const r = await runArena(['--a', 'rush', '--b', 'passive', '--seeds', '1', '--first-seed', '1', '--map', 'tel_marum', '--pace', '40', '--tick-ms', '1', '--cap-ticks', '6000', '--gate', '--out', out], { log: () => {}, print: (l) => { printed.push(l); } });
+    const r = await runArena(['--a', 'rush', '--b', 'passive', '--seeds', '1', '--first-seed', '0', '--map', 'tel_marum', '--pace', '40', '--tick-ms', '1', '--cap-ticks', '6000', '--gate', '--out', out], { log: () => {}, print: (l) => { printed.push(l); } });
     expect(r.code).toBe(3);
     expect(r.gate).toMatchObject({ n: 2, score: 1, p: 0.25, pass: false });
     expect(printed).toContain('gate: FAIL  rush over passive  n=2  score=1.000  p=0.2500');

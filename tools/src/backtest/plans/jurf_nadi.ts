@@ -107,8 +107,10 @@ export const jn2Plan: Plan = (sim, rt, ids, at) => {
       const mine: number[] = [];
       for (let i = 0; i < sim.entityCount; i++) if (sim.state.side[i] === 0 && sim.state.alive[i] === 1 && !sim.unitTypes[sim.state.typeIdx[i]].isAir) mine.push(i);
       if (mine.some((i) => inZone(i) && sim.unitTypes[sim.state.typeIdx[i]].id !== 'jeep_shoded')) return;
+      // GH-2029: the hull's gun now slews before it fires, and going in with the first rifles (about 205 s) cost one more of its rounds on the technical in the
+      // quarter (ROE 79 to 74, one star): it stays on the ring road until 215 s, measured over the 30 seeds (T = 190 and 240 each lose seeds).
       // The hull goes in with the rifles: nothing in the lane can hurt it, and its rounds on the ring road land outside the quarter.
-      sim.queueCommand({ kind: 'move', ids: aliveOf(sim, [...shepherds, ...seen, ...lavi]), ...M(31.5, 35.5) });
+      sim.queueCommand({ kind: 'move', ids: aliveOf(sim, [...shepherds, ...seen, ...(s < 215 ? [] : lavi)]), ...M(31.5, 35.5) });
     });
   if (process.env.JN_DBG)
     for (const t of [20, 40, 60, 90, 120, 140, 160, 180, 200, 220, 250, 300, 400, 500])
@@ -203,6 +205,16 @@ export const jn3Plan: Plan = (sim, rt, ids, at) => {
       const short = aliveOf(sim, [...squads, ...ids('inf_squad'), ...ids('breach_team'), ...ids('inf_medic_squad')]).filter((i) => Math.hypot(posOf(sim, i).x - 18.5, posOf(sim, i).y - 13.5) > 2.5);
       if (short.length > 0) sim.queueCommand({ kind: 'attackMove', ids: short, ...M(18.5, 13.5) });
     });
+  // GH-2029: `keep_the_lane` allows ten. Once the workshop is down the hull no longer has a job in the lane, and its gun, slow to lay on the second push's cells,
+  // lands rounds on the lane's houses (seed 22 on a ledger the new jn2 hands on: three, fifteen lost). One billed round after the workshop and it stands off east.
+  let roeAtWorkshop = -1;
+  let stoodOff = false;
+  for (let s = 20; s < 700; s += 2)
+    at(s, () => {
+      if (rt.objectiveStatus('bring_the_workshop_down') !== 'complete' || stoodOff) return;
+      if (roeAtWorkshop < 0) roeAtWorkshop = rt.roeScore;
+      if (rt.roeScore <= roeAtWorkshop - 5) { stoodOff = true; sim.queueCommand({ kind: 'move', ids: aliveOf(sim, lavi), ...M(29.5, 5.5) }); }
+    });
   if (process.env.JN_DBG)
     for (const t of [20, 40, 60, 90, 120, 140, 160, 180, 200, 220, 250, 300, 400])
       at(t, () => console.log(`DBG3 t=${t} sq=${rt.objectiveStatus('take_the_square')} wk=${rt.objectiveStatus('bring_the_workshop_down')} lane=${rt.objectiveStatus('keep_the_lane')} chief=${rt.objectiveStatus('the_charge_chief')} works=${works.map(([x, y]) => (sim.structureAt(x, y) >= 0 ? 1 : 0)).join('')} ${dbgRows(sim, [0, 1])}`));
@@ -252,7 +264,7 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
     sim.queueCommand({ kind: 'move', ids: aliveOf(sim, yah.slice(2)), ...M(28.5, 38.5) });
     sim.queueCommand({ kind: 'attackMove', ids: foot(), ...M(27.5, 37.5) });
     // The hull works the yard's south from the road's east side: the missile team and the tube are inside its reach there and nothing of the hamlet is.
-    sim.queueCommand({ kind: 'move', ids: aliveOf(sim, lavi), ...M(32.5, 32.5) });
+    sim.queueCommand({ kind: 'move', ids: aliveOf(sim, lavi), ...M(31.5, 31.5) });
     sim.queueCommand({ kind: 'move', ids: aliveOf(sim, [...d9, ...demo]), ...M(26.5, 40.5) });
     sim.queueCommand({ kind: 'move', ids: aliveOf(sim, sniper), ...M(33.5, 37.5) });
   });
@@ -319,13 +331,28 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
     sim.queueCommand({ kind: 'attackMove', ids: foot(), ...M(20.5, 7.5) });
   });
   // The camp's squads are bought one at a time and sent to the spoil field's east end: every ten seconds the ones still short of the push are sent on after it.
-  for (let s = 103; s < 340; s += 10)
+  // The hull is sent to the lane's end once, as soon as the south routes are down (GH-2029: it used to be re-sent every ten seconds from 103 s, which would
+  // undo the named targets below).
+  let leeHeld = false;
+  let roeAtHold = 100;
+  for (let s = 43; s < 340; s += 10)
     at(s, () => {
       if (!gone(2) || (gone(0) && gone(1))) return;
       const [gx, gy] = gone(1) ? [20.5, 7.5] : [21.5, 13.5];
-      sim.queueCommand({ kind: 'attackMove', ids: aliveOf(sim, lavi), ...M(22.5, 20.5) });
+      if (!leeHeld) { sim.queueCommand({ kind: 'attackMove', ids: aliveOf(sim, lavi), ...M(22.5, 20.5) }); roeAtHold = rt.roeScore; }
+      leeHeld = true;
       const late = foot().filter((i) => Math.hypot(posOf(sim, i).x - gx, posOf(sim, i).y - gy) > 7);
       if (late.length > 0) sim.queueCommand({ kind: 'attackMove', ids: late, ...M(gx, gy) });
+    });
+  // GH-2029: the hull's gun is put on the hamlet's cells by name, one at a time, as soon as the sim lets it focus them.
+  const leeList = (): number[] => [...lee, stock.b, stock.a1, stock.a2].filter((i) => i >= 0 && sim.state.alive[i] === 1);
+  for (let s = 43; s < 340; s += 3)
+    at(s, () => {
+      if (!leeHeld || !gone(2) || (gone(1) && gone(0))) return;
+      // A named round on a cell beside the hamlet's houses is billed to the hamlet (`keep_the_hamlet` allows ten): one billed round and the hull stops naming targets.
+      if (rt.roeScore <= roeAtHold - 5) return;
+      const tgt = leeList().find((i) => aliveOf(sim, lavi).some((l) => sim.canFocus(l, i)));
+      if (tgt !== undefined) sim.queueCommand({ kind: 'attack', ids: aliveOf(sim, lavi), target: tgt });
     });
   // Every five seconds each engineer still alive (the camp's arrive one at a time) is walked to the vent of the next route and, once there, told to charge it.
   const ordered = new Set<string>();

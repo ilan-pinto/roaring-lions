@@ -30,6 +30,7 @@
     "footprint": { "half_length_tiles": 1.2, "half_width_tiles": 0.62 },
     "speed_tiles_s": 1.7,
     "turn_rate_deg_s": 95,
+    "turret_traverse_deg_s": 60,
     "gear": "wheels"
   },
   "sensors": {

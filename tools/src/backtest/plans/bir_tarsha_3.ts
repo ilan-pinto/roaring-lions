@@ -101,8 +101,21 @@ export const bt3Plan: Plan = (sim, _rt, ids, at) => {
     });
 
   // Only if nothing comes: the force goes and gets the nearest guard or missile team standing in the open.
-  const hunt = () => phase === 5 && (live(snip).length === 0 ? nowS - since > 20 : nowS - since > 120);
+  // GH-2029: a hull's gun and a squad alike must SEE the man, and a block's walls can stand between the stop point and a cell that fell back behind it (seed 5: a cell at
+  // (30.8,18.8) south of the west block, the force stood north of the block for 400 s and never saw it). So a stop point where the force has stood 20 s (over the whole hunt of that target) unable to focus the target, and short of its six-and-a-half-tile stand-off (a clamp kept it out) or already swung once,
+  // is swung round the target: the next bearing on a fixed fan, each at six tiles, never inside the two firing positions' reach.
+  // A loss at the stage (a missile team that came out and shot from fourteen tiles: seed 10) ends the wait: the hunt starts at once.
+  let staged = -1;
+  const hunt = () => {
+    if (phase !== 5) return false;
+    if (staged < 0) staged = live(force()).length;
+    return live(snip).length === 0 ? nowS - since > 20 : nowS - since > 120 || force().length < staged;
+  };
   let aim = -1;
+  let stall = 0;
+  let b00 = 0; // the bearing, target to force, when the target was first taken
+  const STALL = 5; // hunt ticks (4 s each) unable to focus before the stop point is swung
+  const FAN = [0, 50, -50, 100, -100, 150, -150, 180];
   for (let s = 24; s < 600; s += 4)
     at(s, () => {
       if (!hunt()) return;
@@ -119,16 +132,41 @@ export const bt3Plan: Plan = (sim, _rt, ids, at) => {
       const t = foes[0];
       const p = at2(t);
       const d = dist(t) || 1;
-      const px = cx + ((p.x - cx) / d) * Math.max(0, d - 6.5);
+      if (t !== aim) { stall = 0; b00 = Math.atan2(cy - p.y, cx - p.x); }
+      // Only a force that has stopped and cannot see the target counts (a column on its way, or one in a firefight it can focus, is not stalled); the count is never reset by sight,
+      // because contact flickers on a cell behind a wall and a reset on every flicker would hide the stall (seed 5).
+      else if (fs.every((i) => sim.state.moving[i] === 0) && (d > 7.2 || stall >= STALL) && ![...fs, ...live(bait)].some((i) => sim.canFocus(i, t))) stall++;
+      const reach = (x: number, y: number) => POSTS.some((c) => Math.hypot(x - c[0], y - c[1]) < 7.6);
+      let px = cx + ((p.x - cx) / d) * Math.max(0, d - 6.5);
       let py = cy + ((p.y - cy) / d) * Math.max(0, d - 6.5);
-      // Never stop inside the reach of the two firing positions on the lane.
-      while (py > 2 && POSTS.some((c) => Math.hypot(px - c[0], py - c[1]) < 7.6)) py -= 0.5;
-      if (t !== aim || s % 16 === 0) {
+      let sx = cx + ((p.x - cx) / d) * Math.max(0, d - 11);
+      let sy = cy + ((p.y - cy) / d) * Math.max(0, d - 11);
+      const swing = Math.floor(stall / STALL) % FAN.length;
+      if (swing > 0) {
+        // Round the target: the bearing from the target to where the force first stood, turned by the next fan angle that leaves the stop point outside the two firing positions' reach,
+        // six tiles out (the sniper at nine).
+        for (let j = 0; j < FAN.length; j++) {
+          const b0 = b00 + (FAN[(swing + j) % FAN.length] * Math.PI) / 180;
+          const qx = Math.min(46, Math.max(2, p.x + Math.cos(b0) * 6));
+          const qy = Math.min(46, Math.max(2, p.y + Math.sin(b0) * 6));
+          if (reach(qx, qy)) continue;
+          px = qx;
+          py = qy;
+          sx = Math.min(46, Math.max(2, p.x + Math.cos(b0) * 9));
+          sy = Math.min(46, Math.max(2, p.y + Math.sin(b0) * 9));
+          break;
+        }
+      }
+      // Never stop inside the reach of the two firing positions on the lane, unless the target itself stands at one (a cell that fled to a post: nothing else will ever reach it) and the
+      // force has stood 40 s unable to focus it.
+      const atPost = POSTS.some((c) => Math.hypot(p.x - c[0], p.y - c[1]) < 3) && stall >= 2 * STALL;
+      if (!atPost) {
+        while (py > 2 && reach(px, py)) py -= 0.5;
+        while (sy > 2 && reach(sx, sy)) sy -= 0.5;
+      }
+      if (t !== aim || s % 16 === 0 || (stall > 0 && stall % STALL === 0)) {
         aim = t;
         sim.queueCommand({ kind: 'attackMove', ids: force(), ...M(px, py) });
-        const sx = cx + ((p.x - cx) / d) * Math.max(0, d - 11);
-        let sy = cy + ((p.y - cy) / d) * Math.max(0, d - 11);
-        while (sy > 2 && POSTS.some((c) => Math.hypot(sx - c[0], sy - c[1]) < 7.6)) sy -= 0.5;
         sim.queueCommand({ kind: 'move', ids: live(snip), ...M(sx, sy) });
       }
     });

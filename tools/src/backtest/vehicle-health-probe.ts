@@ -1,5 +1,5 @@
 // How an armoured vehicle dies under the HP model (GH-560). REPORT-ONLY.
-// Run: pnpm vehicle-health:probe -- [--seeds=200] [--tier=max] [--only=s1,s2,s3,s4,s5,s6]
+// Run: pnpm vehicle-health:probe -- [--seeds=200] [--tier=max] [--only=s1,s2,s3,s4,s5,s6,s7]
 //   (or npx tsx tools/src/backtest/vehicle-health-probe.ts)
 //
 // What it measures, per scenario: how often a hard hull dies, what its health bar showed on the
@@ -115,6 +115,57 @@ function aliveCount(sim: Sim, side: number): number {
   let n = 0;
   for (let i = 0; i < sim.entityCount; i++) if (sim.state.alive[i] === 1 && sim.state.side[i] === side) n++;
   return n;
+}
+
+// --- S7 (GH-2029): first fire by geometry --------------------------------------
+// With turret traverse (GH-1889) a turreted hull holds its shot until the gun faces the target, so WHEN a Lavi first
+// fires depends on where the enemy came from. The Lavi under test ("the target") stands at (30.5, 10.5) facing west, the
+// opposing Lavi ("the shooter") is placed by `geometry`, and each side's first `fire` event is read, as the median tick in
+// seconds over `seeds` seeds. Spec: 2026-12-01-turret-traverse-design.md section 3 (baseline) and 5.2.3.
+export type Geometry = 'head-on' | 'flank' | 'behind';
+export interface FirstFire {
+  runs: number;
+  /** Median seconds to the target Lavi's first `fire`; NaN when it never fired in any run. */
+  targetFirst: number;
+  /** Median seconds to the shooter Lavi's first `fire`. */
+  shooterFirst: number;
+}
+
+const median = (xs: number[]): number => {
+  if (xs.length === 0) return Number.NaN;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[s.length >> 1];
+};
+
+export function firstFire(U: Roster, geometry: Geometry, seeds: number, capS = 30): FirstFire {
+  const target: number[] = [];
+  const shooter: number[] = [];
+  for (let s = 0; s < seeds; s++) {
+    const sim = new Sim({ seed: 70000 + s * 13, width: 40, height: 20, capacity: 16 });
+    const lavi = sim.addUnitType(U.mbt_lavi);
+    const a = sim.spawn(lavi, 0, fx.from(30.5), fx.from(10.5), WEST);
+    // head-on 9 tiles west, facing east; flank 9 tiles north, facing south; behind 8.5 tiles east, facing west.
+    const b =
+      geometry === 'head-on' ? sim.spawn(lavi, 1, fx.from(21.5), fx.from(10.5), EAST)
+      : geometry === 'flank' ? sim.spawn(lavi, 1, fx.from(30.5), fx.from(1.5), 16384)
+      : sim.spawn(lavi, 1, fx.from(39), fx.from(10.5), WEST);
+    let ta = -1;
+    let tb = -1;
+    for (let k = 0; k < capS * TICKS_PER_SECOND && (ta < 0 || tb < 0); k++) {
+      for (const e of sim.tick()) {
+        if (e.kind !== 'fire') continue;
+        if (e.shooter === a && ta < 0) ta = k + 1;
+        if (e.shooter === b && tb < 0) tb = k + 1;
+      }
+    }
+    if (ta >= 0) target.push(ta / TICKS_PER_SECOND);
+    if (tb >= 0) shooter.push(tb / TICKS_PER_SECOND);
+  }
+  return { runs: seeds, targetFirst: median(target), shooterFirst: median(shooter) };
+}
+
+export function formatFirstFire(name: string, r: FirstFire): string {
+  return `${name.padEnd(40)} target first fire ${r.targetFirst.toFixed(2)} s | shooter first fire ${r.shooterFirst.toFixed(2)} s | n ${r.runs}`;
 }
 
 // --- S1: a Lavi under a single engagement, by shooter set -----------------------
@@ -530,6 +581,12 @@ export function runAll(argv: string[], log: (line: string) => void): void {
     for (const heli of ['heli_peten', 'heli_yanshuf'])
       for (const n of [1, 2, 3])
         row6(`${heli.slice(5)} v ${n} manpad`, manpadHover(U, heli, n, 30, seeds), manpadPass(U, heli, n, seeds));
+  }
+  if (want('s7')) {
+    // GH-2029: the flanked Lavi's first reply is later by about (angle - 3 deg) / rate; head-on is unchanged.
+    log(formatFirstFire('lavi vs lavi head-on @9', firstFire(U, 'head-on', seeds)));
+    log(formatFirstFire('lavi flanked from 9 north', firstFire(U, 'flank', seeds)));
+    log(formatFirstFire('lavi, enemy 8.5 behind', firstFire(U, 'behind', seeds)));
   }
   if (want('s3')) {
     // Standoff (Sarim), GDD 5.7 extended: ATGM cells at 8.5 tiles, three missiles each. Open-ground context only:

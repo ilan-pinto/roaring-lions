@@ -68,6 +68,8 @@ describe('Bir Tarsha IV: the escort tolerance', () => {
     };
     const o = play(led, naive, 'defeat');
     expect(o.result).toBe('defeat');
-    expect(o.fewest).toBeLessThan(4);
+    // GH-2029 (turret traverse): the blades now fall inside one 5 s sample window of the run (a turreted escort swings its gun before it fires), so the sampled `fewest` reads 4 although the mission
+    // ended on the blades. The cause is the claim: `fail_after_losses` 2 fired, so two blades were lost on the way (the same cause the two-blades test above reads).
+    expect(o.cause).toBe('objective:blades');
   }, 300_000);
 });

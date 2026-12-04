@@ -1,10 +1,18 @@
-gh1907.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1907 (the unordered-enemy
-breach fix, PR 1937; sim epoch 7), with the hashes of the same run carried on unbroken for
+gh2029.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-2029 (turret traverse
+T1+T2; sim epoch 8), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-1907 (PR 1937: an enemy that was never ordered no longer cuts the neutral wall beside it, and an aircraft never does)
+History. GH-2029 (turret traverse: a turreted vehicle's gun slews at its own rate and a direct weapon waits until it faces the target)
+appended two sim snapshot rows (`turretFacing`, `turretLive`), so the epoch moved to 8 and every epoch-7 save is refused as
+`older_version` (a mission saved or paused before the change restarts). The gh1907 pair was retired and re-made here with the build
+string `GH-2029, turret traverse`. BOTH missions' runtime digests held (Beit Sahwan II 2993030723 and 868847867, Wadi Halam I 2189127896 and
+4259112444: the mission's objective state is the same) and BOTH missions' SIM hashes moved (Beit Sahwan II `hashAtSave.sim` 1432107847 -> 799607705,
+`after.sim` 3946593661 -> 1242123719; Wadi Halam I 3751705699 -> 3839086470 and 4072788484 -> 435832387), which is the new `turretFacing` block joining
+hash() in a world that fields a turreted KDF vehicle, plus whatever the swing changes in those first 2,400 ticks. The snapshot grew by about 1 KB raw
+(the column, capacity long, and the scalar).
+The pair before that: GH-1907 (PR 1937: an enemy that was never ordered no longer cuts the neutral wall beside it, and an aircraft never does)
 moved no snapshot row, but eleven playtest missions change outcome, so the epoch moved to 7 and every epoch-6 save is refused as
 `older_version`. The gh1946-s1 pair was retired and re-made here with the build string `GH-1907, unordered-enemy breach fix`.
 Wadi Halam I's `hashAtSave` and `after` hashes are byte for byte the retired pair's. Beit Sahwan II's SIM hashes moved

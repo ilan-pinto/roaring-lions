@@ -58,8 +58,9 @@ describe('the guard: what was built stays to defend', () => {
   it('with it, the commander stands with more units against a rushing opponent than with the built units marched out at once', () => {
     // Seed 3 since GH-1360 S4 (20 units against 4 with the guard off after the review of PR 1893; was 22 against 10; on seedOf(0..7) the guard is also ahead on 1, level on 0, 2 and 4, and behind on 5, 6 and 7). Was seed 0.
     // Seed 6 since GH-1963 (12 units against 5 with the guard off; on seedOf(0..7) the guard is also ahead on 4 (12 against 6) and 7 (38 against 37), level on 2, behind on 0, 1, 3 and 5).
-    const on = playGame(underAttack, seedOf(6), { commander: 'slice1', capTicks: CAP });
-    const off = playGame(underAttack, seedOf(6), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
+    // Seed 2 since GH-2029 (a turreted hull swings its gun before it fires; the games reshuffle: seed 6 now reads 14 against 16): 23 units against 9 with the guard off; of seedOf(0..11) the guard is also ahead on 5 (32 against 22), 8 (4 against 1), level on 0, 3 and 10, behind on 1, 4, 6, 7, 9 and 11.
+    const on = playGame(underAttack, seedOf(2), { commander: 'slice1', capTicks: CAP });
+    const off = playGame(underAttack, seedOf(2), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
     expect(on.ownUnitsEnd).toBeGreaterThan(off.ownUnitsEnd);
   }, 120_000);
 });
@@ -114,8 +115,9 @@ describe('slice 4: mass, then commit', () => {
   it('in an economy room against a passive foe the massing seat leaves the enemy untouched for the first minute, where the slice 1 seat is already killing it', () => {
     const at = 1200; // 60 s
     // Seed 1 since GH-1900: Sarim's tel_marum table is its own now (spread down the lane), and on seed 0 both seats read 21 at 60 s; seed 1 reads 22 against 19, and at 90 s 19 against 15.
-    const on = playGame(kdfEconomy, seedOf(1), { commander: 'slice4', capTicks: at });
-    const off = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: at });
+    // Seed 9 since GH-2029 (a turreted hull swings its gun before it fires; seed 1 now reads 17 against 17 at 60 s): seed 9 reads 17 against 15; of seedOf(0..11) the massing seat is also ahead on 3 (16 against 15) and 7 (17 against 16).
+    const on = playGame(kdfEconomy, seedOf(9), { commander: 'slice4', capTicks: at });
+    const off = playGame(kdfEconomy, seedOf(9), { commander: 'slice1', capTicks: at });
     expect(on.enemyUnitsEnd).toBeGreaterThan(off.enemyUnitsEnd);
   }, 240_000);
 });

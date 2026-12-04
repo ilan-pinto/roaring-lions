@@ -169,12 +169,17 @@ const hunters = (at0: number): Plan => (sim, rt, ids, at) => {
 };
 
 describe('the world: the unchanged plan on the thirty sweep seeds', () => {
-  it('still wins every one at the dev times, with the dev stars, Conduct and credits, and the commander stands alive at the post at 30, 60 and 100 s', { timeout: 280_000 }, () => {
+  // GH-2029 (turret traverse): the plan's engineers now wait on their start tile until the two charge squads have spent themselves, then stage at (10.5,22.5) before the first charge
+  // (plans/bir_tarsha_5.ts), because a vest on the one Yahalom team ends the mission (seed 10). That is a deliberate change of the PLAN, not of the commander's retreat, so the wins moved from
+  // the old 97 to 103 s to 101 to 117 s. Stars (3), Conduct (100) and credits (245 or 255) did not move. The sniper, idle at the corral in the old plan, also takes the cell buried at (19.5,16.5)
+  // from (11.5,18.5): it lies four tiles from the second route's vent, and with the squads and the Lavi gone east (the 45 s hunters, seed 27) it shot the engineers dead there. The headroom test below holds the slowest one to the clock minus 120 s.
+  it('still wins every one, with three stars, Conduct 100 and the dev credits, in the times the GH-2029 plan takes, and the commander stands alive at the post at 30, 60 and 100 s', { timeout: 280_000 }, () => {
     const [mx, my] = mapJson.markers['commander_post'];
     for (const seed of SWEEP_SEEDS) {
       const r = play(shipped, seed);
       expect([r.result, r.stars, r.roe], `seed ${seed}`).toEqual(['victory', 3, 100]);
-      expect([97, 99, 101, 103], `seed ${seed} won in ${r.seconds} s`).toContain(r.seconds);
+      expect([101, 103, 105, 107, 111, 113, 115, 117], `seed ${seed} won in ${r.seconds} s`).toContain(r.seconds);
+      expect(r.seconds, `seed ${seed}: the 390 s clock keeps 120 s of headroom`).toBeLessThanOrEqual(390 - 120);
       expect([245, 255], `seed ${seed} credits`).toContain(r.credits);
       for (const t of [30, 60]) {
         const c = r.seen[t];

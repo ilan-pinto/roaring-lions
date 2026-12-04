@@ -24,6 +24,14 @@ export const firstLightPlan: Plan = (sim, _rt, ids, at) => {
     sim.queueCommand({ kind: 'move', ids: shepherds, ...M(20, 21) });
     sim.queueCommand({ kind: 'move', ids: armour, ...M(20, 26) });
   });
+  // GH-2029 (turret traverse): the Eitan's gun slews at 60 deg/s now and holds its shot for the swing, so the riflemen who work up to
+  // the east wall lived long enough to suppress the medic team as it carried its first man to the rear: pinned at (24, 25) it never
+  // reached the evacuation point and was shot there (seed 424242: treated 1, carried out 0, medic dead at 90 s). Back from the villages,
+  // the Eitan attack-moves to (25,24), inside the yard, at 50 s instead of idling at (20, 26) on its far side, so its gun is already
+  // on the east and the wall's attackers die before the medic's delivery. A first cut sent it to the east wall (27,24): it carried
+  // the medic out but lost Harder seed 3. (25,24) reads, on the Standard sweep, 30/30 with the medic carrying someone out on 19 seeds
+  // (10 before the move); Harder 8/8; (26,24) at 49 and 51 s, (26,23) and (28,24) read 30/30 and 8/8 too.
+  at(50, () => sim.queueCommand({ kind: 'attackMove', ids: armour, ...M(25, 24) }));
 };
 
 // Beit Sahwan I's challenge, Whole Picture (GH-1395 slice 2, C6/C7): no drone (`recon_no_drone`), and the ATGM pair

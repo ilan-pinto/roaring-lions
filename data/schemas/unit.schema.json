@@ -317,6 +317,12 @@
           "type": "number",
           "minimum": 0
         },
+        "turret_traverse_deg_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 360,
+          "description": "GH-2029 (turret traverse, docs/superpowers/specs/2026-12-01-turret-traverse-design.md). The turret's slew rate in degrees a second. The sim gives the unit a turret azimuth that slews toward the bearing of its target at this rate, and a weapon fires only when the turret is within 3 degrees of the bearing to its own target. Absent means the type has no sim turret (today's behaviour, to the bit): the mortar and rocket carriers, aircraft, drones and infantry carry none."
+        },
         "accel_tiles_s2": {
           "type": "number",
           "minimum": 0

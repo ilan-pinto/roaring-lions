@@ -1,3 +1,5 @@
+// GH-2029: every hash pin in this file that fields a KDF or Sarim vehicle moved when the turret column joined hash() (a world that registers a type with `turret_traverse_deg_s` sets `turretLive`).
+// Watched: with the `turretLive` fold cut from hash() the same run reads the old value again, so the move is exactly the fold and nothing about play.
 import { describe, it, expect } from 'vitest';
 import { units } from '@lions/data';
 import type { MatchConfig } from '@lions/net';
@@ -94,7 +96,7 @@ describe('KDF vs Sarim (2026-10-14)', () => {
     // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
     // Re-pinned for GH-1360 S4 (each end stands in the assembly layout facing the other end): the spawn moved and nothing else (ids, types and sides
     // are the tables'; `tools/src/start_layout_s4.test.ts` pins facing, rows and the move bound). Was 3497186305 (beit) and 2673683950 (tel).
-    const want: Record<string, number> = { beit_sahwan_outskirts: 918580220, tel_marum: 1645840476 };
+    const want: Record<string, number> = { beit_sahwan_outskirts: 1683610703, tel_marum: 815361071 };
     for (const mapId of ['beit_sahwan_outskirts', 'tel_marum'] as const) {
       for (const factions of [undefined, ['kdf', 'kdf'] as const]) {
         const { sim, typeOf, map } = buildWorld(mapId);

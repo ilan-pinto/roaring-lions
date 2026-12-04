@@ -110,7 +110,13 @@ export const wadiHalam1Plan: Plan = (sim, rt, ids, at) => {
   // South gallery next.
   at(60, () => sim.queueCommand({ kind: 'attackMove', ids: screen.filter((i) => sim.state.alive[i] === 1), ...M(9, 31) }));
   // Jeep's second leg: closes on carrier group B ([16.5,33.5]).
-  at(60, () => sim.queueCommand({ kind: 'move', ids: jeep, ...M(17, 34) }));
+  // GH-2029 (turret traverse): legs 2 and 3 were 60 s and 80 s. The jeep's gun slews at 90 deg/s and holds its shot for the swing, so a
+  // jeep parked at (15,31) trading with the bank patrol and a DShK technical took more hits before it left (Harder, seed 3: dead at 56 s,
+  // before the families were aboard; seed 2: dead at the refuge at 96 s under the 100 s raid), and a Harder run that loses the jeep
+  // loses the screen's second squad to the late waves. Both families are inside four tiles of (15,31), so nothing is gained by waiting:
+  // the legs are 20 s and 40 s, and the jeep then rejoins the screen on the south gallery (9,29) at 55 s instead of sitting at the refuge
+  // under the 100 s raid. The Standard sweep reads the same (30/30, slowest 5.7 min); Harder 8/8 against 6/8.
+  at(20, () => sim.queueCommand({ kind: 'move', ids: jeep.filter((i) => sim.state.alive[i] === 1), ...M(17, 34) }));
   // GH-1360 S3b: third leg, the families aboard into the refuge (zone [19,34,8,6], marker [22,36]). A family a ground
   // transport reaches BOARDS it (`CivilianFlight`), and a rider is counted only where the hull stands: without this
   // leg the jeep carried both groups to the ford-watch anchor at 120 s and `get_the_carriers_out` failed at 300 s.
@@ -118,7 +124,8 @@ export const wadiHalam1Plan: Plan = (sim, rt, ids, at) => {
   // out on their own (evacuated at 22 s). In the assembly layout the jeep starts in the front rank, 3.5 tiles further
   // east, the bank patrol's trigger fires at 0.65 s instead of 2.45 s, the jeep lives, both groups board it, and 16
   // of the 30 sweep seeds were lost on this objective. With this leg: 30 of 30 (the GH-1360 S3b PR).
-  at(80, () => sim.queueCommand({ kind: 'move', ids: jeep.filter((i) => sim.state.alive[i] === 1), ...M(22, 36) }));
+  at(40, () => sim.queueCommand({ kind: 'move', ids: jeep.filter((i) => sim.state.alive[i] === 1), ...M(22, 36) }));
+  at(55, () => sim.queueCommand({ kind: 'move', ids: jeep.filter((i) => sim.state.alive[i] === 1), ...M(9, 29) }));
   // GH-421 (vehicle separation): 110 s -> 140 s. The screen's first fight on the south gallery is the
   // 100 s raid (riders killed at 101-103 s); at 110 s it left for the ford while the next riders were
   // still coming, and with hulls no longer sharing space the Eitan, which spawns inside the jeep, is a
@@ -537,6 +544,11 @@ export const wadiHalam5Plan: Plan = (sim, _rt, ids, at) => {
     sim.queueCommand({ kind: 'attackMove', ids: armour, ...M(33, 20) });
     sim.queueCommand({ kind: 'move', ids: jeep, ...M(32, 27) });
     orderNext(dozer, true);
+    // GH-2029 (turret traverse): the armour's guns slew and hold their shot for every swing between the gate's targets, so the gate gun
+    // dies later (Harder, seed 5: 77 s against 42 s), and the soft column, which only starts from (8,42) once it is down, reached the
+    // yard 30 s late and the engineers died before the depot was razed (Harder 6/8, seeds 5 and 6). It stages on the open ground
+    // at (24,30), seventeen tiles from the gate gun, and goes in from there when the gun is down. Standard reads the same.
+    sim.queueCommand({ kind: 'move', ids: soft, ...M(24, 30) });
   });
   for (let when = 5; when <= 120; when += 5) {
     at(when, () => {
