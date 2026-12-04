@@ -116,6 +116,14 @@ describe('parseClientMsg', () => {
       expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
     }
   });
+  it('GH-1946: a tend round-trips exactly, and is refused without ids or an integer target', () => {
+    const ok = { kind: 'tend', ids: [3, 1], target: 9 };
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: { ...ok, pad: 1 } }))).toEqual({ t: 'cmd', seq: 0, cmd: ok }); // rebuilt, never passed through
+    for (const bad of [{ kind: 'tend', ids: [1] }, { kind: 'tend', ids: [1], target: 2.5 }, { kind: 'tend', ids: [1], target: '9' }, { kind: 'tend', target: 9 }]) {
+      expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
+    }
+  });
   it('GH-707: a rescue round-trips exactly, and is refused without ids or an integer target', () => {
     const ok = { kind: 'rescue', ids: [3, 1], target: 9 };
     expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });
