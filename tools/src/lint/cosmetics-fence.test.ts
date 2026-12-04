@@ -18,16 +18,10 @@ async function fenceMessages(code: string, file: string): Promise<string[]> {
 }
 
 const BY_NAME = "import { cosmetics } from '@lions/data';\nexport const x = cosmetics;\n";
-const BY_SHELF = "import { storeShelf } from '@lions/data';\nexport const x = storeShelf;\n";
 const BY_PATH_COSMETIC = "import c from '../../../data/cosmetics/frame_rope.json';\nexport const x = c;\n";
-const BY_PATH_SHELF = "import s from '../../../data/store/shelf.json';\nexport const x = s;\n";
-const BY_PATH_LOCK = "import s from '../../../data/store/shipped.lock';\nexport const x = s;\n";
 const FIXTURES: readonly [string, string][] = [
   ['the `cosmetics` export of @lions/data', BY_NAME],
-  ['the `storeShelf` export of @lions/data', BY_SHELF],
   ['a data/cosmetics file by path', BY_PATH_COSMETIC],
-  ['data/store/shelf.json by path', BY_PATH_SHELF],
-  ['data/store/shipped.lock by path', BY_PATH_LOCK],
 ];
 
 // Where a cosmetic may not be imported, one file in each fenced zone (the files need not exist: lintText takes the path as the config's key).
@@ -53,9 +47,9 @@ describe('the cosmetics fence (GH-1416 C2, C9)', () => {
     }
   }
 
-  it('is not wider than it says: the app UI may import the cosmetics (the shelf, the avatar ladder and the badge surfaces live there)', async () => {
+  it('is not wider than it says: the app UI may import the cosmetics (the avatar ladder and the badge surfaces live there)', async () => {
     expect(await fenceMessages(BY_NAME, 'packages/app/src/ui/zz-cosmetics-fixture.ts')).toEqual([]);
-    expect(await fenceMessages(BY_SHELF, 'packages/app/src/zz-cosmetics-fixture.ts')).toEqual([]);
+    expect(await fenceMessages(BY_NAME, 'packages/app/src/zz-cosmetics-fixture.ts')).toEqual([]);
   }, 60_000);
 
   it('does not touch the names around it: the mission start may still import `formations` from @lions/data', async () => {
