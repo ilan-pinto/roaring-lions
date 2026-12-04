@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Houses, sheds and other buildings in towns now draw faster, so crowded town maps run smoother."]
+}
