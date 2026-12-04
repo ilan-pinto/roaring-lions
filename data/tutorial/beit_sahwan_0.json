@@ -50,10 +50,34 @@
       "await": {
         "kind": "all_of",
         "of": [
-          { "kind": "hover", "target": "enemy", "projection": "unidentified" },
-          { "kind": "hover", "target": "enemy", "projection": "cover" },
-          { "kind": "hover", "target": "enemy", "projection": "moving" },
-          { "kind": "hover", "target": "enemy", "projection": "out_of_reach" }
+          {
+            "kind": "any_of",
+            "of": [
+              { "kind": "hover", "target": "enemy", "projection": "unidentified" },
+              { "kind": "field", "enemies": "none", "spawned": 5 }
+            ]
+          },
+          {
+            "kind": "any_of",
+            "of": [
+              { "kind": "hover", "target": "enemy", "projection": "cover" },
+              { "kind": "field", "enemies": "none", "spawned": 5 }
+            ]
+          },
+          {
+            "kind": "any_of",
+            "of": [
+              { "kind": "hover", "target": "enemy", "projection": "moving" },
+              { "kind": "field", "enemies": "none", "spawned": 5 }
+            ]
+          },
+          {
+            "kind": "any_of",
+            "of": [
+              { "kind": "hover", "target": "enemy", "projection": "out_of_reach" },
+              { "kind": "field", "enemies": "none", "spawned": 5 }
+            ]
+          }
         ]
       },
       "focus": { "kind": "marker", "marker": "range_post" },
@@ -68,7 +92,8 @@
             "kind": "any_of",
             "of": [
               { "kind": "intent", "intent": "attack" },
-              { "kind": "intent", "intent": "halt" }
+              { "kind": "intent", "intent": "halt" },
+              { "kind": "field", "enemies": "none", "spawned": 5 }
             ]
           },
           {
@@ -76,10 +101,17 @@
             "of": [
               { "kind": "hover", "target": "enemy", "projection": "shot" },
               { "kind": "hover", "target": "enemy", "projection": "cover" },
-              { "kind": "hover", "target": "enemy", "projection": "moving" }
+              { "kind": "hover", "target": "enemy", "projection": "moving" },
+              { "kind": "field", "enemies": "none", "spawned": 5 }
             ]
           },
-          { "kind": "sim", "event": "fire", "side": 1 }
+          {
+            "kind": "any_of",
+            "of": [
+              { "kind": "sim", "event": "fire", "side": 1 },
+              { "kind": "field", "enemies": "none", "spawned": 5 }
+            ]
+          }
         ]
       },
       "focus": { "kind": "none" },

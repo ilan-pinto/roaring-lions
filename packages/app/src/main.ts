@@ -372,7 +372,7 @@ import { forgetRetiredKeys } from './retired-keys';
 // by a dynamic import, so neither import below pulls three into this chunk.
 import { sceneHost } from './ui/scene-host';
 import { loadDioramaSceneOptions } from './front/diorama';
-import { initTutorial, advance, productionInputs, type TutorialState, type StepJson } from './tutorial/runtime';
+import { initTutorial, advance, productionInputs, fieldCensus, type TutorialState, type StepJson } from './tutorial/runtime';
 import { tutorialPanel, type TutorialPanel } from './tutorial/panel';
 import { hudVisibility, type MissionHudJson, type TutorialHudJson } from './tutorial/hud-visibility';
 import type { HudElement } from './ui/hud-elements';
@@ -7224,6 +7224,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           tutLineContested = read.contested;
           for (const input of read.inputs) tut = advance(tut, input, now);
         }
+        // GH-1408: whether the enemy is all gone, for a lesson that needs a
+        // live one. Read-only, like the line above.
+        tut = advance(tut, fieldCensus(sim.state.side, sim.state.alive, sim.entityCount), now);
         tut = advance(tut, { kind: 'tick' }, now);
         refreshHudShown();
         // GH-345, the Conduct beat (the last): the beat that reveals Conduct opens its invoice, and
