@@ -7,7 +7,7 @@
  * is this project's measured bottleneck, with the GPU otherwise idle. Six
  * families across four roles is four draws, not eighteen.
  */
-import { mockPropMaterial } from '../mock/visual-mock';
+import { mockDecorMaterial } from '../mock/visual-mock';
 import * as THREE from 'three';
 import { memoizeBatchCulling } from './batch-cull';
 import { liftTone, rampMaterial } from '../world-materials';
@@ -302,8 +302,8 @@ export function buildDecorMesh(
       acc.verts,
       acc.idx,
       (role === 'foliage' || role === 'trunk') && sway !== undefined
-        ? mockPropMaterial(swayingFoliageMaterial(ramp, sway, wet, role === 'trunk'))
-        : mockPropMaterial(rampMaterial(ramp))
+        ? mockDecorMaterial(swayingFoliageMaterial(ramp, sway, wet, role === 'trunk'), role, mockRoleExtent(used, role))
+        : mockDecorMaterial(rampMaterial(ramp), role, mockRoleExtent(used, role))
     );
     mesh.name = `decor-${role}`;
     const tinted = tintsForRole(decorColors, role, acc.parts);
@@ -393,4 +393,17 @@ export function disposeDecorMesh(group: THREE.Group): void {
     mesh.dispose();
     group.remove(child);
   }
+}
+
+/** MOCK: the tallest local y of any part of `role` (the foot-band scale). */
+function mockRoleExtent(used: ReadonlyMap<string, readonly { role: string; geometry: THREE.BufferGeometry }[]>, role: string): number {
+  let top = 0;
+  for (const parts of used.values()) {
+    for (const p of parts) {
+      if (p.role !== role) continue;
+      p.geometry.computeBoundingBox();
+      top = Math.max(top, p.geometry.boundingBox?.max.y ?? 0);
+    }
+  }
+  return top;
 }
