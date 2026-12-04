@@ -16912,7 +16912,7 @@ export class ThreeRenderer implements Renderer {
       aH: tones.aH,
       kH: tones.kH,
       amp: 1,
-      options: { textureEdge: full, joints },
+      options: { textureEdge: full, joints, ...(tones.slope !== undefined ? { slope: tones.slope } : {}) },
     };
     installHeightBlend(this.groundMat, record);
     // The decal pools are in the scene from the constructor and their twin is sealed by init's adoption, so the SAME record goes on
