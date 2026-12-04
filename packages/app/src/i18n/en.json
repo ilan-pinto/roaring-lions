@@ -1064,6 +1064,7 @@
   "stores.receipt.tier": "{name} {track}, tier {tier}",
   "stores.receipt.plus": "+{n}",
   "stores.receipt.none": "—",
+  "shelf.permanent": "Yours to keep. It never expires and stays on your account.",
 
   "debrief.tag": "Debrief",
   "debrief.scrollRegion": "After-action report",

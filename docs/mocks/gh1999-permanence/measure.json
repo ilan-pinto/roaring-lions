@@ -1,4 +1,5 @@
 {
+  "line": "Yours to keep. It never expires and stays on your account.",
   "frames": {
     "frame crest @1x": {
       "lines": 2,
@@ -45,10 +46,8 @@
       "160 characters": 7
     }
   },
-  "candidates": [
+  "measures": [
     {
-      "id": "A",
-      "role": "recommended",
       "variant": "en",
       "chars": 58,
       "tightest (22rem card) @1x": "2 line(s), body 198px",
@@ -57,71 +56,12 @@
       "C0 page (1180 px) @2x": "2 line(s), body 207px"
     },
     {
-      "id": "A",
-      "role": "recommended",
       "variant": "x1.4 stress",
       "chars": 82,
       "tightest (22rem card) @1x": "3 line(s), body 198px",
       "tightest (22rem card) @2x": "3 line(s), body 198px",
       "C0 page (1180 px) @1x": "3 line(s), body 207px",
       "C0 page (1180 px) @2x": "3 line(s), body 207px"
-    },
-    {
-      "id": "B",
-      "role": "the design placeholder",
-      "variant": "en",
-      "chars": 52,
-      "tightest (22rem card) @1x": "2 line(s), body 198px",
-      "tightest (22rem card) @2x": "2 line(s), body 198px",
-      "C0 page (1180 px) @1x": "2 line(s), body 207px",
-      "C0 page (1180 px) @2x": "2 line(s), body 207px"
-    },
-    {
-      "id": "B",
-      "role": "the design placeholder",
-      "variant": "x1.4 stress",
-      "chars": 79,
-      "tightest (22rem card) @1x": "3 line(s), body 198px",
-      "tightest (22rem card) @2x": "3 line(s), body 198px",
-      "C0 page (1180 px) @1x": "3 line(s), body 207px",
-      "C0 page (1180 px) @2x": "3 line(s), body 207px"
-    },
-    {
-      "id": "C",
-      "role": "shortest",
-      "variant": "en",
-      "chars": 36,
-      "tightest (22rem card) @1x": "2 line(s), body 198px",
-      "tightest (22rem card) @2x": "2 line(s), body 198px",
-      "C0 page (1180 px) @1x": "2 line(s), body 207px",
-      "C0 page (1180 px) @2x": "2 line(s), body 207px"
-    },
-    {
-      "id": "C",
-      "role": "shortest",
-      "variant": "x1.4 stress",
-      "chars": 49,
-      "tightest (22rem card) @1x": "2 line(s), body 198px",
-      "tightest (22rem card) @2x": "2 line(s), body 198px",
-      "C0 page (1180 px) @1x": "2 line(s), body 207px",
-      "C0 page (1180 px) @2x": "2 line(s), body 207px"
-    }
-  ],
-  "candidatesText": [
-    {
-      "id": "A",
-      "role": "recommended",
-      "text": "Yours to keep. It never expires and stays on your account."
-    },
-    {
-      "id": "B",
-      "role": "the design placeholder",
-      "text": "Permanent: yours for good, and kept on your account."
-    },
-    {
-      "id": "C",
-      "role": "shortest",
-      "text": "Kept on your account. Never expires."
     }
   ]
 }

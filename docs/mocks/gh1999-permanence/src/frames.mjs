@@ -1,5 +1,5 @@
 /* global process, URL, document, getComputedStyle, console */
-// GH-1999 (docs and frames only): the permanence line on the real Stores card, for the lead. A record, not a build step.
+// GH-1999 (D-C4, decided by the lead on 4 Dec 2026: line A): the permanence line on the real Stores card. A record, not a build step.
 //
 //   WT=<worktree> PW=<dir holding node_modules/playwright> node --experimental-strip-types frames.mjs
 //
@@ -27,13 +27,10 @@ const A = (p) => pathToFileURL(join(WT, 'assets', p)).href;
 const svgInline = (p) => readFileSync(join(WT, 'assets/ui/badges', p + '.svg'), 'utf8').trim();
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-// ---- the candidates (en). D-C4: the design's placeholder, plus two alternatives; the recommended one first.
-export const CANDIDATES = [
-  { id: 'A', role: 'recommended', text: 'Yours to keep. It never expires and stays on your account.' },
-  { id: 'B', role: 'the design placeholder', text: 'Permanent: yours for good, and kept on your account.' },
-  { id: 'C', role: 'shortest', text: 'Kept on your account. Never expires.' },
-];
-const RECOMMENDED = CANDIDATES[0].text;
+// ---- the line. It is read from the catalogue, not typed here: the frames and the measurement can never describe a different string from
+// the one C6 renders through `t('shelf.permanent')` (tools/src/cosmetics_permanence_line.test.ts pins measure.json to the same key).
+const LINE = JSON.parse(readFileSync(join(WT, 'packages/app/src/i18n/en.json'), 'utf8'))['shelf.permanent'];
+if (typeof LINE !== 'string' || LINE.length === 0) throw new Error('en.json has no shelf.permanent');
 
 // the mock-only look of the line: the card's own secondary-text size and colour (`.rl-stores__path`), italic as in C0. C6 picks the real class.
 const mockCss = `
@@ -96,31 +93,29 @@ const lines = async (html, w, dpr, shot) => {
   await p.close();
   return r;
 };
-const cap = 'GH-1999 · placeholder names · the shelf is closed: nothing is on sale and no price is shown · the permanence line is the recommended wording (candidate A)';
+const cap = 'GH-1999 · placeholder names · the shelf is closed: nothing is on sale and no price is shown · the permanence line is the lead\'s ruling (D-C4, 4 Dec)';
 const results = {};
 // the four frames, recommended line, at 1x and 2x, on the C0 page width (three cards a row)
 for (const k of KINDS) {
-  const html = page({ cls: '', cards: card({ art: k.art, name: k.name, line: k.line, perm: RECOMMENDED }), cap });
+  const html = page({ cls: '', cards: card({ art: k.art, name: k.name, line: k.line, perm: LINE }), cap });
   for (const dpr of [1, 2]) {
     const r = await lines(html, 1180, dpr, join(OUT, `${k.file}@${dpr}x.png`));
     results[`frame ${k.kind} @${dpr}x`] = r[0];
   }
 }
-// the measurement: each candidate and a x1.4 length stress (a long-language margin), on the real grid at its tightest (22rem, the grid's minimum) and at the C0 page width
-const stress = (s) => s + ' ' + s.split(' ').slice(0, Math.ceil(s.split(' ').length * 0.4)).join(' ');
+// the measurement: the line and a x1.4 length stress (a long-language margin), on the real grid at its tightest (22rem, the grid's minimum) and at the C0 page width
+const stress = (t) => t + ' ' + t.split(' ').slice(0, Math.ceil(t.split(' ').length * 0.4)).join(' ');
 const rows = [];
-for (const c of CANDIDATES) {
-  for (const [label, text] of [['en', c.text], ['x1.4 stress', stress(c.text)]]) {
-    const row = { id: c.id, role: c.role, variant: label, chars: text.length };
-    for (const [wl, cls, w] of [['tightest (22rem card)', 'c0--min', 1180], ['C0 page (1180 px)', '', 1180]]) {
-      for (const dpr of [1, 2]) {
-        const html = page({ cls, cards: card({ art: KINDS[0].art, name: KINDS[0].name, line: KINDS[0].line, perm: text }) });
-        const r = await lines(html, w, dpr, null);
-        row[`${wl} @${dpr}x`] = `${r[0].lines} line(s), body ${r[0].bodyPx}px`;
-      }
+for (const [label, text] of [['en', LINE], ['x1.4 stress', stress(LINE)]]) {
+  const row = { variant: label, chars: text.length };
+  for (const [wl, cls, w] of [['tightest (22rem card)', 'c0--min', 1180], ['C0 page (1180 px)', '', 1180]]) {
+    for (const dpr of [1, 2]) {
+      const html = page({ cls, cards: card({ art: KINDS[0].art, name: KINDS[0].name, line: KINDS[0].line, perm: text }) });
+      const r = await lines(html, w, dpr, null);
+      row[`${wl} @${dpr}x`] = `${r[0].lines} line(s), body ${r[0].bodyPx}px`;
     }
-    rows.push(row);
   }
+  rows.push(row);
 }
 // the instrument's own controls (it has to be able to read 1 and read many, or "2 lines" means nothing): a two-letter line must read 1, a 160-character one at least 5
 const ctl = async (text) => (await lines(page({ cls: 'c0--min', cards: card({ art: KINDS[0].art, name: KINDS[0].name, line: KINDS[0].line, perm: text }) }), 1180, 1, null))[0].lines;
@@ -129,6 +124,6 @@ const longRead = await ctl('word '.repeat(32).trim());
 if (shortRead !== 1 || longRead < 5) throw new Error(`the line counter cannot tell short from long: ${shortRead}, ${longRead}`);
 results.controls = { 'OK': shortRead, '160 characters': longRead };
 await browser.close();
-writeFileSync(join(HERE, 'measure.json'), JSON.stringify({ frames: results, candidates: rows, candidatesText: CANDIDATES }, null, 2) + '\n');
+writeFileSync(join(HERE, 'measure.json'), JSON.stringify({ line: LINE, frames: results, measures: rows }, null, 2) + '\n');
 console.log(JSON.stringify(results, null, 1));
-for (const r of rows) console.log(r.id, r.variant, r.chars, JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => k.includes('@')))));
+for (const r of rows) console.log(r.variant, r.chars, JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => k.includes('@')))));
