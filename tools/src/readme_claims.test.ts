@@ -79,12 +79,10 @@ describe('README: credits, coins and the unit table', () => {
     expect(README).toContain(`${get(/welcome issue\s+(\d+)/)} on the first victory, ${get(/first win of a mission\s+(\d+)/)} for the first win of each mission, ${get(/a new star\s+(\d+)/)} per new star, ${get(/campaign complete\s+(\d+)/)} for finishing the campaign`);
     const stores = readFileSync(join(ROOT, 'packages/economy/src/stores.ts'), 'utf8');
     expect(README).toContain(`1 coin = ${/CREDITS_PER_COIN = (\d+)/.exec(stores)?.[1]} credits`);
-    expect(stores).toMatch(/PURCHASES_OPEN/);
   });
-  it('real-money coins are still off, which the README says outright', () => {
-    const wallet = readFileSync(join(ROOT, 'packages/economy/src/wallet.ts'), 'utf8');
-    expect(wallet).toMatch(/export const PURCHASES_OPEN\s*(:\s*boolean\s*)?=\s*false/);
-    expect(README).toContain('the real-money coin packs are switched off');
+  it('nothing is sold for money, which the README says outright (the premium ruling of 4 Dec 2026)', () => {
+    expect(README).toContain('the game is bought once and nothing in it is sold for money, so there are no coin packs');
+    expect(README).not.toMatch(/switched off/);
   });
   it('says coins buy units (the lead\'s rule of 18 Nov 2026), that a coin-bought unit reaches a match against a person only through a Bring-your-brigade room (the standard kit stays equal), and no longer promises cosmetics only', () => {
     expect(README).toContain('**coins buy new units**');
