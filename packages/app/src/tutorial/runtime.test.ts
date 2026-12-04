@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FireState } from '../ui/fire-state';
 import {
   advance,
+  fieldCensus,
   initTutorial,
   matches,
   productionInputs,
@@ -490,5 +491,37 @@ describe('production (GH-184)', () => {
     expect(s.done).toBe(false);
     feed(false, 4);
     expect(s.done).toBe(true);
+  });
+});
+
+describe('the field predicate (GH-1408)', () => {
+  const none: PredicateJson = { kind: 'field', enemies: 'none', spawned: 5 };
+  const census = (alive: number, spawned: number): TutorialInput => ({ kind: 'field', alive, spawned });
+
+  it('matches only an empty field that was fielded in full', () => {
+    expect(matches(none, census(0, 5), 0, 0)).toBe(true);
+    expect(matches(none, census(0, 9), 0, 0)).toBe(true);
+    expect(matches(none, census(1, 5), 0, 0)).toBe(false);
+    expect(matches(none, census(0, 4), 0, 0)).toBe(false);
+  });
+
+  it('defaults to one enemy fielded, and matches nothing that names nothing', () => {
+    expect(matches({ kind: 'field', enemies: 'none' }, census(0, 1), 0, 0)).toBe(true);
+    expect(matches({ kind: 'field', enemies: 'none' }, census(0, 0), 0, 0)).toBe(false);
+    expect(matches({ kind: 'field' }, census(0, 9), 0, 0)).toBe(false);
+  });
+
+  it('hears only a field input', () => {
+    expect(matches(none, { kind: 'tick' }, 0, 1e9)).toBe(false);
+  });
+
+  it('fieldCensus counts side 1 only, and a dead man still counts as fielded', () => {
+    // Entities: 0 ours alive, 1 enemy alive, 2 enemy dead, 3 civilian (side 2) alive, 4 enemy alive.
+    const side = [0, 1, 1, 2, 1];
+    const alive = [1, 1, 0, 1, 1];
+    expect(fieldCensus(side, alive, 5)).toEqual({ kind: 'field', alive: 2, spawned: 3 });
+    // `count` bounds the scan: the column may be longer than the entities in use.
+    expect(fieldCensus(side, alive, 2)).toEqual({ kind: 'field', alive: 1, spawned: 1 });
+    expect(fieldCensus([], [], 0)).toEqual({ kind: 'field', alive: 0, spawned: 0 });
   });
 });
