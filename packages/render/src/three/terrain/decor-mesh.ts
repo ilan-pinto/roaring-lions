@@ -7,6 +7,7 @@
  * is this project's measured bottleneck, with the GPU otherwise idle. Six
  * families across four roles is four draws, not eighteen.
  */
+import { mockPropMaterial } from '../mock/visual-mock';
 import * as THREE from 'three';
 import { memoizeBatchCulling } from './batch-cull';
 import { liftTone, rampMaterial } from '../world-materials';
@@ -301,8 +302,8 @@ export function buildDecorMesh(
       acc.verts,
       acc.idx,
       (role === 'foliage' || role === 'trunk') && sway !== undefined
-        ? swayingFoliageMaterial(ramp, sway, wet, role === 'trunk')
-        : rampMaterial(ramp)
+        ? mockPropMaterial(swayingFoliageMaterial(ramp, sway, wet, role === 'trunk'))
+        : mockPropMaterial(rampMaterial(ramp))
     );
     mesh.name = `decor-${role}`;
     const tinted = tintsForRole(decorColors, role, acc.parts);

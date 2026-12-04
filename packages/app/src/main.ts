@@ -428,6 +428,15 @@ const BASE = import.meta.env.BASE_URL;
 /** The campaign world this build plays: world.json, or the desktop demo's cut of it (GH-1418, `shell/demo-cut.ts`). */
 const world = campaignWorldJson();
 /** The callsign a player last typed on `/versus` (N1b), in `localStorage`. */
+/** MOCK (GH-2049): `&meshy=<id>:<url>,...` swaps a vehicle's GLB for a local Meshy pilot file at shoot time. Never committed. */
+function mockMeshy(id: string): string | undefined {
+  for (const part of (new URLSearchParams(location.search).get('meshy') ?? '').split(',')) {
+    const at = part.indexOf(':');
+    if (at > 0 && part.slice(0, at) === id) return part.slice(at + 1);
+  }
+  return undefined;
+}
+
 const VERSUS_CALLSIGN_KEY = 'lions.versus.callsign';
 /** Every battlefield's `Sim` seed. A constant, so a feedback replay can rebuild
  *  the battle from the start and the orders alone (GH-464 §4.3). */
@@ -3083,7 +3092,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const counted = <T>(job: Promise<T>): Promise<T> => job.finally(() => download.step());
   const jobs: Promise<unknown>[] = [
     ...meshManifest.rigged.map((m) => three.loadMeshUnit(m.id, m.urls, m.faction).catch(unitMeshFailed(m.id))),
-    ...meshManifest.vehicles.map((m) => three.loadVehicleMesh(m.id, m.url).catch(unitMeshFailed(m.id))),
+    ...meshManifest.vehicles.map((m) => three.loadVehicleMesh(m.id, mockMeshy(m.id) ?? m.url).catch(unitMeshFailed(m.id))),
     // Building meshes: the STANDING state only, for the structure types
     // this map actually stands. `colour_key`/`wallColorKey` is resolved
     // inside `loadBuildingMesh` itself off `Sim.structureTypes[...].color`
@@ -3147,7 +3156,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // ordered, and each costs 16-48 MiB decoded.
     const job = rigged
       ? three.loadMeshUnit(typeId, riggedUnitFiles(typeId, civilianFigures).map(meshUrl), rigged.faction, { cold })
-      : three.loadVehicleMesh(typeId, meshUrl(VEHICLE_UNIT_MESHES[typeId]), { cold });
+      : three.loadVehicleMesh(typeId, mockMeshy(typeId) ?? meshUrl(VEHICLE_UNIT_MESHES[typeId]), { cold });
     job.then(
       () => {
         if (!disposed) meshReady.add(typeId);

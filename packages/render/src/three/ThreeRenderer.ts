@@ -113,6 +113,7 @@
  * also governs a DYING unit with no loaded sheet (`stepDeaths`, Task
  * B3.14): it is silently skipped, not drawn as a placeholder either.
  */
+import { visualMock } from './mock/visual-mock';
 import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
 import { teamRingGain } from './units/hdr-gains';
 import { setSunGlintPass, stepSunGlint } from './units/sun-glint';
@@ -10348,13 +10349,15 @@ export class ThreeRenderer implements Renderer {
     const parts = new Map<PropKind, { role: PropMeshRole; geometry: THREE.BufferGeometry }[]>();
     await Promise.all(
       [...urls].map(async ([kind, url]) => {
-        const gltf = await gltfLoader().loadAsync(url);
+        const gltf = await gltfLoader().loadAsync(visualMock.meshy[kind] ?? url);
         gltf.scene.scale.setScalar(MESH_SCALE);
         const list: { role: PropMeshRole; geometry: THREE.BufferGeometry }[] = [];
         gltf.scene.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (!mesh.isMesh) return;
-          const role = (mesh.userData as { rl_role?: string }).rl_role;
+          const role0 = (mesh.userData as { rl_role?: string }).rl_role;
+          // MOCK: a local Meshy pilot prop carries no rl_role; it takes 'concrete' (geometry only, its texture is not drawn by the prop batch).
+          const role = role0 === undefined && visualMock.meshy[kind] !== undefined ? 'concrete' : role0;
           if (role === undefined || !isPropMeshRole(role)) {
             throw new Error(
               `loadPropMeshes: "${kind}" carries rl_role "${String(role)}", not one of ` +

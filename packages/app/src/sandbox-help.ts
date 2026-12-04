@@ -127,6 +127,9 @@ export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
  *  are spread in rather than repeated, so this cannot list fewer than the table
  *  above. */
 export const KNOWN_PARAMS: readonly UrlParam[] = [
+  { name: 'look', blurb: 'MOCK (GH-2049): 0 today | 1 Meshy-fresh | 2 Meshy + Blender-finished (throwaway branch)' },
+  { name: 'mark', blurb: 'MOCK (GH-2051): today | stencil | cloth team-mark alternative (throwaway branch)' },
+  { name: 'meshy', blurb: 'MOCK: <id>:<local url>,... a local Meshy pilot GLB (throwaway branch)' },
   { name: 'sandbox', blurb: '<map id> — walk any shipped map, no mission needed (redirects to /free-play/<map id>)' },
   {
     name: 'sandboxes',

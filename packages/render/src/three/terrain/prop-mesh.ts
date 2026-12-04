@@ -22,6 +22,7 @@
  * nothing here discards a supplied one -- the vertex colour IS the only
  * colour this asset class ever has.
  */
+import { mockPropMaterial } from '../mock/visual-mock';
 import * as THREE from 'three';
 import { memoizeBatchCulling } from './batch-cull';
 import { WORLD_ROUGHNESS } from '../world-materials';
@@ -116,7 +117,7 @@ export function buildPropMesh(
     live.length * maxPartsPerKind,
     verts,
     indices,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: WORLD_ROUGHNESS, metalness: 0 })
+    mockPropMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: WORLD_ROUGHNESS, metalness: 0 }))
   );
   // Both, for every prop: a jersey barrier casts onto the road it stands
   // beside, and a tyre pile in a yard takes a building's shadow across it

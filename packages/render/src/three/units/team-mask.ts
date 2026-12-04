@@ -44,6 +44,8 @@
  * frame (`insignia-frames.ts`) gets it on every hull-role material it mints: an insignia-only material has ONE variant (the
  * colour is the faction's, nothing is per slot), memoised under slot -1.
  */
+import { visualMock } from '../mock/visual-mock';
+import { ALT_HEAD, altMarkFragment } from '../mock/team-mark-alts';
 import * as THREE from 'three';
 import { hexToLinear } from '../terrain/shared';
 import type { VehicleMeshEntity } from './mesh-vehicle';
@@ -115,7 +117,7 @@ export const TEAM_MASK_VERTEX_BODY = /* glsl */ `#include <begin_vertex>
 vMarkPos = position;
 vMarkNrm = normal;`;
 
-export const TEAM_MASK_FRAGMENT_HEAD = /* glsl */ `#include <common>
+const TEAM_MASK_FRAGMENT_HEAD_TODAY = /* glsl */ `#include <common>
 uniform vec3 uTeamColor;
 uniform float uTeamStrength;
 uniform float uTeamLuma;
@@ -132,7 +134,7 @@ float rlMarkCov( float v, float lo, float hi ) {
   return clamp( ( v - lo ) / w + 0.5, 0.0, 1.0 ) * clamp( ( hi - v ) / w + 0.5, 0.0, 1.0 );
 }`;
 
-export const TEAM_MASK_FRAGMENT = /* glsl */ `#include <color_fragment>
+const TEAM_MASK_FRAGMENT_TODAY = /* glsl */ `#include <color_fragment>
 #ifdef USE_MAP
 {
   vec3 rlP = vMarkPos;
@@ -150,6 +152,10 @@ export const TEAM_MASK_FRAGMENT = /* glsl */ `#include <color_fragment>
   diffuseColor.rgb = mix( diffuseColor.rgb, rlPanel, rlTeamMask );
 }
 #endif`;
+
+// MOCK (GH-2051): the A3 alternatives swap the block's tail; `&mark=today` is the shipped chunk to the byte.
+export const TEAM_MASK_FRAGMENT_HEAD = visualMock.mark === 'today' ? TEAM_MASK_FRAGMENT_HEAD_TODAY : `${TEAM_MASK_FRAGMENT_HEAD_TODAY}\n${ALT_HEAD}`;
+export const TEAM_MASK_FRAGMENT = altMarkFragment(TEAM_MASK_FRAGMENT_TODAY, visualMock.mark);
 
 /** The chunk's luminance weights (Rec. 709 of a LINEAR colour). */
 export const TEAM_LUMA_WEIGHTS = [0.2126, 0.7152, 0.0722] as const;
