@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { units, type UpgradableUnit } from '@lions/data';
-import { specialRefusal } from '@lions/net';
 import { coinHalfFor, emptyAccount, emptyRoar } from '@lions/economy';
 import en from '../i18n/en.json';
 import { pseudo } from '../i18n/pseudo';
@@ -560,7 +559,7 @@ describe('GH-1076: the "What it adds" panel', () => {
     dispose();
   });
 
-  it('the versus line follows the real specialRefusal over all twelve Store specials', () => {
+  it('GH-2045: no Store special names a brigade room; every one of the twelve is campaign only or on the camp menu', () => {
     const specials = Object.values(units)
       .filter((u) => {
         if (u.faction !== 'kdf' || !('unlock' in u)) return false;
@@ -570,22 +569,14 @@ describe('GH-1076: the "What it adds" panel', () => {
       .map((u) => u.id);
     expect(specials).toHaveLength(12);
     const { host, dispose } = mountStores();
-    const room = en['stores.adds.where.brigadeRoom'];
-    const refused: string[] = [];
     for (const id of specials) {
       control(host, id)?.click();
       const panel = regions(host)[0];
       expect(panel.dataset.adds).toBe(id);
-      const room_ = panel.querySelector('[data-where="brigadeRoom"]');
-      if (specialRefusal(id) === null) {
-        expect(room_?.textContent, id).toBe(room);
-      } else {
-        refused.push(id);
-        expect(room_, id).toBeNull();
-        expect(panel.querySelector('[data-where="campaignOnly"]')?.textContent, id).toBe(en['stores.adds.where.campaignOnly']);
-      }
+      expect(panel.querySelector('[data-where="brigadeRoom"]'), id).toBeNull();
+      expect(panel.textContent, id).not.toMatch(/brigade room/i);
+      expect(panel.querySelector('[data-where="campaignOnly"], [data-where="versus"]'), id).not.toBeNull();
     }
-    expect(refused.sort()).toEqual(['air_medevac_heli', 'spg_cluster', 'veh_ambulance']);
     dispose();
   });
 });

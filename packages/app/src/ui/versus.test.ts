@@ -249,7 +249,7 @@ describe('showVersus (/versus)', () => {
     stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
     await flush();
     expect(open).toHaveBeenCalledTimes(1);
-    expect((open.mock.calls[0] as [RoomRequest])[0]).toEqual({ kind: 'create', map: 'beit_sahwan_outskirts', matchup: 'mirror', kit: 'matched', callsign: 'Dov' });
+    expect((open.mock.calls[0] as [RoomRequest])[0]).toEqual({ kind: 'create', map: 'beit_sahwan_outskirts', matchup: 'mirror', callsign: 'Dov' });
     expect(d.navigated).toEqual([['/versus/ABCDEF', undefined]]);
   });
 
@@ -545,119 +545,35 @@ describe('showVersus (/versus)', () => {
   });
 });
 
-// Per-seat kit: "Bring your brigade", a host's toggle for a friends' room.
-describe('bring your brigade: the host\'s toggle and the room\'s kit line', () => {
-  const toggle = (stage: ParentNode) => stage.querySelector<HTMLButtonElement>('.rl-versus__kit-toggle');
-
-  it('is a real switch on the host\'s create form only: off, named, with a one-line hint that follows its state', () => {
+// GH-2045: versus offers the standard kit only. The host's "Bring your brigade" switch, the room's kit line and the
+// per-seat line-up are gone; what is left must stay gone.
+describe('GH-2045: no brigade room on offer', () => {
+  it('the create form has no kit switch (the field-works row is its own switch) and says nothing of a brigade', () => {
     const stage = mountPick(deps());
-    const sw = toggle(stage)!;
-    expect(sw.tagName).toBe('BUTTON');
-    expect(sw.type).toBe('button');
-    expect(sw.getAttribute('role')).toBe('switch');
-    expect(sw.getAttribute('aria-checked')).toBe('false');
-    expect(sw.textContent).toBe('Bring your brigade');
-    expect(describedBy(sw)).toBe('Both sides field the standard kit');
-    sw.click();
-    expect(sw.getAttribute('aria-checked')).toBe('true');
-    expect(describedBy(sw)).toBe('Friends only: each player brings the upgrades and the Store special units they own. A bot fields the standard force');
-    sw.click();
-    expect(sw.getAttribute('aria-checked')).toBe('false');
-    // The one brigade switch (the field-works row, a second switch on the form, is its own: `.rl-versus__works`).
-    expect(stage.querySelectorAll('.rl-versus__kit:not(.rl-versus__works) .rl-versus__kit-toggle')).toHaveLength(1);
-    // The fine-print paragraph is gone: the hint is the whole of it.
-    expect(stage.querySelector('.rl-versus__kit-note')).toBeNull();
-    expect(missingKeys()).toEqual([]);
+    expect(stage.querySelectorAll('.rl-versus__kit:not(.rl-versus__works)')).toHaveLength(0);
+    expect(stage.textContent).not.toMatch(/brigade/i);
   });
 
-  it('is not on the guest\'s direct-link join screen, nor in a lobby either seat sits in', async () => {
-    const guest = document.createElement('div');
-    room(guest, 'ABCDEF', deps());
-    expect(toggle(guest)).toBeNull();
-    const { stage } = await hostedRoom();
-    expect(toggle(stage)).toBeNull();
-  });
-
-  it('switched on, the create asks for a brigade room; off, a matched one', async () => {
-    for (const [on, kit] of [[true, 'brigade'], [false, 'matched']] as const) {
-      const { transport } = fakeTransport();
-      const open = vi.fn().mockResolvedValue(opened(transport));
-      const stage = mountPick(deps({ open }));
-      if (on) toggle(stage)!.click();
-      stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
-      await flush();
-      expect((open.mock.calls[0] as [RoomRequest])[0]).toMatchObject({ kind: 'create', kit });
-      // The room opened here is parked for its lobby; mounting it takes it, as the router would.
-      room(document.createElement('div'), 'ABCDEF', deps());
-    }
-  });
-
-  it('the room screen says what the kit rule is, to the host and to the guest alike, and updates with the lobby', async () => {
-    for (const kit of ['brigade', 'matched'] as const) {
-      const { transport } = fakeTransport();
-      const open = vi.fn().mockResolvedValue(opened(transport, { seat: 1, lobby: { seats: SEATS_TWO, map: 'tel_marum', factions: ['kdf', 'kdf'], kit } }));
-      const stage = document.createElement('div');
-      room(stage, 'ABCDEF', deps({ open }));
-      stage.querySelector<HTMLButtonElement>('.rl-versus__join')!.click();
-      await flush();
-      const line = stage.querySelector('.rl-versus__room-kit');
-      expect(line?.querySelector('.rl-versus__kit-name')?.textContent, kit).toBe(kit === 'brigade' ? 'Brigades: upgrades and Store specials (friends only)' : 'Standard kit for both');
-      expect(line?.getAttribute('data-kit')).toBe(kit);
-    }
-    expect(missingKeys()).toEqual([]);
-  });
-
-  it('a lobby repaint that carries the rule moves the line; textContent only', async () => {
-    const { fake, stage } = await hostedRoom();
-    expect(stage.querySelector('.rl-versus__room-kit')?.getAttribute('data-kit')).toBe('matched');
-    fake.hooks.onLobby?.(SEATS_TWO, 0, 'tel_marum', ['kdf', 'kdf'], 'brigade');
-    expect(stage.querySelector('.rl-versus__room-kit')?.getAttribute('data-kit')).toBe('brigade');
-    expect(stage.querySelector('.rl-versus__room-kit')?.innerHTML).not.toMatch(/<(?!\/?span)/);
-  });
-});
-
-// GH-1102: in a brigade room each seat's card shows the Store specials it brings, before Ready.
-describe("bring your brigade: both line-ups in the lobby (GH-1102)", () => {
-  const SEATS_SPECIALS: SeatState[] = [
-    { seat: 0, callsign: 'Ari', connected: true, ready: false, specials: ['mbt_lavi_camo', 'spg_cluster', 'veh_ambulance'] },
-    { seat: 1, callsign: 'Bo', connected: true, ready: false, specials: [] },
-  ];
-  const joined = async (kit: 'brigade' | 'matched', seats: SeatState[] = SEATS_SPECIALS) => {
+  it('a create names no kit', async () => {
     const { transport } = fakeTransport();
-    const open = vi.fn().mockResolvedValue(opened(transport, { seat: 1, lobby: { seats, map: 'tel_marum', factions: ['kdf', 'kdf'], kit } }));
-    const stage = document.createElement('div');
-    room(stage, 'ABCDEF', deps({ open }));
-    stage.querySelector<HTMLButtonElement>('.rl-versus__join')!.click();
+    const open = vi.fn().mockResolvedValue(opened(transport));
+    const stage = mountPick(deps({ open }));
+    stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
     await flush();
-    return stage;
-  };
-  const cardOf = (stage: ParentNode, seat: 0 | 1) => stage.querySelector<HTMLElement>(`.rl-versus__fcard[data-seat="${seat}"]`)!;
+    const req = (open.mock.calls[0] as [RoomRequest])[0];
+    expect(req).toMatchObject({ kind: 'create' });
+    expect('kit' in req).toBe(false);
+    // The room opened here is parked for its lobby; mounting it takes it, as the router would.
+    room(document.createElement('div'), 'ABCDEF', deps());
+  });
 
-  it("each seat's card names what joins its force and what stays out, with the reason; a seat with none reads Standard force", async () => {
-    const stage = await joined('brigade');
-    const host = cardOf(stage, 0);
-    // Names are the unit JSON's `name` (data), in the order the room sent them.
-    expect(host.querySelector('.rl-versus__lineup-brings')?.textContent).toBe('Brings: Lavi Ambush Tank');
-    expect(host.querySelector('.rl-versus__lineup-out')?.textContent).toBe(
-      "Stays out of versus: Te'o Cluster Howitzer (its price is Conduct, and a versus room has no civilians), Pered Armoured Ambulance (rescue is not in versus yet)");
-    expect(cardOf(stage, 1).querySelector('.rl-versus__lineup-none')?.textContent).toBe('Standard force');
-    expect(cardOf(stage, 1).querySelector('.rl-versus__lineup-brings')).toBeNull();
-    expect(missingKeys()).toEqual([]);
-  });
-  it('a matched room shows no line-up at all', async () => {
-    const stage = await joined('matched', SEATS_TWO);
+  it('a joined room shows no kit line and no line-up on either card', async () => {
+    const { fake, stage } = await hostedRoom();
     expect(stage.querySelector('.rl-versus__lineup')).toBeNull();
-  });
-  it('?pseudo=1: every line-up string is bracketed, so none bypassed t()', async () => {
-    setCatalogue('pseudo', en, pseudo);
-    try {
-      const stage = await joined('brigade');
-      const shown = [...stage.querySelectorAll('.rl-versus__lineup p')].map((e) => e.textContent ?? '');
-      expect(shown.length).toBe(3);
-      for (const text of shown) expect(text, text).toMatch(/^⟦[\s\S]*⟧$/);
-    } finally {
-      setCatalogue('en', en);
-    }
+    expect(stage.querySelector('[data-kit]')).toBeNull();
+    fake.hooks.onLobby?.(SEATS_TWO, 0, 'tel_marum', ['kdf', 'kdf'], 'matched');
+    expect(stage.querySelector('[data-kit]')).toBeNull();
+    expect(missingKeys()).toEqual([]);
   });
 });
 

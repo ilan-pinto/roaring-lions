@@ -26,11 +26,9 @@ import {
   doctrinePickFailures,
   neutralCap,
   resolvePick,
-  storeSpecialIds,
 } from '../validate_doctrine.mjs';
 import { VERSUS_KDF, VERSUS_SARIM } from '../../packages/app/src/net/versus-force';
 import { VERSUS_HELD_UNITS, versusRoster } from '../../packages/app/src/net/versus-roster';
-import { STORE_SPECIALS } from '../../packages/worker/src/match/store-specials';
 import { doctrinePicks, doctrines as dataDoctrines, resolveDoctrine } from '@lions/data';
 
 const ROOT = join(__dirname, '..', '..');
@@ -337,11 +335,6 @@ describe('the shipped doctrine picks', () => {
       }
     }
     expect(n).toBe(10);
-  });
-
-  it("P4: the validator's Store specials are the Worker's STORE_SPECIALS, both ways", () => {
-    expect(STORE_SPECIALS.length).toBeGreaterThan(0);
-    expect([...storeSpecialIds(unitsById)].sort()).toEqual([...STORE_SPECIALS].sort());
   });
 
   it("the validator's resolvePick reads every pick as @lions/data's resolveDoctrine does", () => {
