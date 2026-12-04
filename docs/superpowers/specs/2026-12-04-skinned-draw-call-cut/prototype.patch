@@ -27,7 +27,7 @@ index b38f00aa8..764f418a1 100644
        this.applyZoomFade();
        this.flushNodeAdoption();
 diff --git a/packages/render/src/three/units/mesh-unit.ts b/packages/render/src/three/units/mesh-unit.ts
-index 332946c52..b686dd830 100644
+index 332946c52..c72ceb17f 100644
 --- a/packages/render/src/three/units/mesh-unit.ts
 +++ b/packages/render/src/three/units/mesh-unit.ts
 @@ -34,6 +34,7 @@ import { parseFireExtras, type FirePoints } from './fire-points';
@@ -38,7 +38,7 @@ index 332946c52..b686dd830 100644
  import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
  import type { ClipName } from '../../sheet';
  import { rampMaterial, texturedMaterial } from '../world-materials';
-@@ -263,6 +264,31 @@ export function buildMeshUnitTemplate(
+@@ -263,6 +264,39 @@ export function buildMeshUnitTemplate(
      throw new Error(`mesh-unit: no ramp for rl_role ${[...unmapped].join(', ')}`);
    }
  
@@ -50,7 +50,15 @@ index 332946c52..b686dd830 100644
 +      if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned.push(o as THREE.SkinnedMesh);
 +    });
 +    if (skinned.length > 1) {
-+      const merged = mergeGeometries(skinned.map((m) => m.geometry), false);
++      // Only the attributes every part carries, so the merge is the same set the draw used.
++      const common = Object.keys(skinned[0].geometry.attributes).filter((a) => skinned.every((m) => m.geometry.attributes[a] !== undefined));
++      const trimmed = skinned.map((m) => {
++        const g = new THREE.BufferGeometry();
++        for (const a of common) g.setAttribute(a, m.geometry.attributes[a].clone());
++        if (m.geometry.index !== null) g.setIndex(m.geometry.index.clone());
++        return g;
++      });
++      const merged = mergeGeometries(trimmed, false);
 +      const head = skinned[0];
 +      if (merged !== null && head.parent !== null) {
 +        const one = new THREE.SkinnedMesh(merged, head.material as THREE.Material);
