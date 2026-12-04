@@ -10,7 +10,6 @@ import {
   LADDER_MISSIONS,
   PLAY_MAX_CONDUCT,
   PLAY_MAX_STARS,
-  PREVIEW_WALLET,
   coinCost,
   coinPrice,
   meanPay,

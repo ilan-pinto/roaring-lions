@@ -13,8 +13,6 @@
 // What it does NOT do, on purpose: it does not check that a kind's art exists. A crest's SVG and preset, a badge's SVG and a banner's
 // diorama variant each carry their own check beside the art.
 
-const ID = /^[a-z][a-z0-9_]{0,47}$/;
-
 /**
  * @param {{ cosmetics: { file: string, doc: any }[], en: Record<string, string> }} input
  * @returns {string[]} one line per failure
