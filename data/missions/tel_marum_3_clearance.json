@@ -14,25 +14,29 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "Conduct went under forty-five with the tube still firing. He parked it there for that and it worked."
+      "text": "He let us come up the road so he could count what we brought to hold it. He counted better than we did."
     }
   },
-  "briefing": "Two ways through the wall and neither is free. The wide saddle lies under both Kornet pockets and will cost you vehicles. The narrow one is ten tiles longer and no missile reaches it — the Grad's rockets do, at seventeen. Its northern mouth is watched, and a second rifle team comes down to it early. Halfway up, in rocks no wheel reaches, a rifle team keeps the relay that carries corrections to the battery. What you cannot do is send everything that way: the corridor is choked with fallen rock, passable on foot and to nothing on wheels or tracks. Armour goes through the pass or it does not go. Mind the town block behind the pass: it stands two tiles from the battery you are ordered to destroy, which is the one place heavy ordnance is guaranteed to land. Three families still live in it — get them out to the approach inside five minutes, before the fighting reaches them. The relay is worth the climb if you can pay for it in infantry. Take the pass, and put the battery out of the war.",
+  "briefing": "Two ways through the wall and neither is free. The wide saddle lies under both Kornet pockets, and no tank is lent for this road. The narrow one is ten tiles longer and no missile reaches it — the Grad's rockets do, at seventeen. Its northern mouth is watched, and a second rifle team comes down to it early. Halfway up, in rocks no wheel reaches, a rifle team keeps the relay that carries corrections to the battery. His reserve is in the town and the west, uncounted, with launchers for anything you fly. Keeping the pass is two and a half minutes, and the clock stops while any of his are in it. What you were lent takes the pass and will not keep it. Buy at the start line from the first minute: a carrier, tubes behind the rib out of the plateau's sight, and rifles to screen them. Mind the town block behind the pass: it stands two tiles from the battery you are ordered to destroy, which is the one place heavy ordnance is guaranteed to land. Three families still live in it — get them out to the approach inside five minutes, before the fighting reaches them. Every rifle sent for the relay is one not in the pass. Take the pass, put the battery out of the war, and spend logistics before you spend rifles.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "Two ways through the wall and neither is free. The wide saddle lies under both Kornet pockets and will cost you vehicles. The narrow one is ten tiles longer and no missile reaches it — the Grad's rockets do, at seventeen. Its northern mouth is watched, and a second rifle team comes down to it early. Halfway up, in rocks no wheel reaches, a rifle team keeps the relay that carries corrections to the battery."
+      "text": "Two ways through the wall and neither is free. The wide saddle lies under both Kornet pockets, and no tank is lent for this road. The narrow one is ten tiles longer and no missile reaches it — the Grad's rockets do, at seventeen. Its northern mouth is watched, and a second rifle team comes down to it early. Halfway up, in rocks no wheel reaches, a rifle team keeps the relay that carries corrections to the battery. His reserve is in the town and the west, uncounted, with launchers for anything you fly."
+    },
+    {
+      "id": "mission",
+      "text": "Keeping the pass is two and a half minutes, and the clock stops while any of his are in it."
     },
     {
       "id": "execution",
-      "text": "What you cannot do is send everything that way: the corridor is choked with fallen rock, passable on foot and to nothing on wheels or tracks. Armour goes through the pass or it does not go. Mind the town block behind the pass: it stands two tiles from the battery you are ordered to destroy, which is the one place heavy ordnance is guaranteed to land."
+      "text": "What you were lent takes the pass and will not keep it. Buy at the start line from the first minute: a carrier, tubes behind the rib out of the plateau's sight, and rifles to screen them."
     },
     {
       "id": "notes",
-      "text": "Three families still live in it — get them out to the approach inside five minutes, before the fighting reaches them. The relay is worth the climb if you can pay for it in infantry. Take the pass, and put the battery out of the war."
+      "text": "Mind the town block behind the pass: it stands two tiles from the battery you are ordered to destroy, which is the one place heavy ordnance is guaranteed to land. Three families still live in it — get them out to the approach inside five minutes, before the fighting reaches them. Every rifle sent for the relay is one not in the pass. Take the pass, put the battery out of the war, and spend logistics before you spend rifles."
     }
   ],
-  "briefing_image": "ui/plates/units/mbt_lavi.jpg",
+  "briefing_image": "ui/plates/units/apc_eitan.jpg",
   "map": {
     "file": "tel_marum_3",
     "time_of_day": "dawn",
@@ -141,8 +145,8 @@
       "seconds": 20,
       "text": "Take the pass and hold it for 20 seconds",
       "say": {
-        "speaker": "net",
-        "text": "Pass is held. Nothing on wheels goes north of the wall by any other road."
+        "speaker": "idit",
+        "text": "The pass is yours and the town is emptying toward it, rifles off the north edge and the west plateau. Nobody has counted what is behind them."
       }
     },
     {
@@ -151,7 +155,11 @@
       "primary": true,
       "target": "pass",
       "seconds": 150,
-      "text": "PLACEHOLDER hold the pass"
+      "text": "Keep the pass for two and a half minutes through the counterattack",
+      "say": {
+        "speaker": "shai",
+        "text": "The pass is ours. What he sends up the plateau now, he sends into us."
+      }
     },
     {
       "id": "kill_battery",
@@ -363,7 +371,11 @@
             "count": 1,
             "from": "town_edge"
           }
-        ]
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "More out of the town edge, and a launcher among them for anything in the air."
+        }
       },
       {
         "at_seconds": 300,
@@ -395,7 +407,11 @@
             "count": 3,
             "from": "town_edge"
           }
-        ]
+        ],
+        "say": {
+          "speaker": "idit",
+          "text": "Three more out of the town. I would like to tell you that is the last of it."
+        }
       }
     ]
   },
