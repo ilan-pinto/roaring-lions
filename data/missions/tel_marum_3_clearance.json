@@ -406,12 +406,38 @@
             "unit": "sarim_rifles",
             "count": 3,
             "from": "town_edge"
+          },
+          {
+            "unit": "atgm_cell",
+            "count": 1,
+            "from": "sarim_west"
           }
         ],
         "say": {
           "speaker": "idit",
           "text": "Three more out of the town. I would like to tell you that is the last of it."
         }
+      },
+      {
+        "at_seconds": 200,
+        "to": "pass",
+        "units": [
+          {
+            "unit": "sarim_rifles",
+            "count": 3,
+            "from": "town_edge"
+          },
+          {
+            "unit": "atgm_cell",
+            "count": 1,
+            "from": "town_edge"
+          },
+          {
+            "unit": "recoilless_team",
+            "count": 1,
+            "from": "town_edge"
+          }
+        ]
       }
     ]
   },
