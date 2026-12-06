@@ -28,6 +28,14 @@ describe('the replay viewer\'s edit points', () => {
     expect(route).toMatch(/build: `\$\{__APP_BUILD__\}\+\$\{__APP_COMMIT__\}`/);
   });
 
+  it('a chosen file is capped before it is read, the saves picker takes no cap, and leaving lets go of the held match', () => {
+    const route = main.slice(main.indexOf("name: 'replay'"), main.indexOf("name: 'versus'"));
+    expect(route).toMatch(/pickFile: \(\) => pickJsonFile\('\.jsonl,\.json', REPLAY_MAX_BYTES\),/);
+    expect(route).toMatch(/return \(\) => \{ try \{ leave\(\); \} finally \{ dropHeldReplay\(\); \} \};/);
+    // The saves screen cannot take a rejection, so its picker swallows one into "cancelled".
+    expect(main).toMatch(/pickFile: \(\) => pickJsonFile\(\)\.catch\(\(\) => null\),/);
+  });
+
   it('a live versus match records the frames it is about to run, and closes the recording where the end panel is shown', () => {
     expect(main).toMatch(/vk !== null && versusRoom && !spectating && netConfig !== null \? new vk\.LiveRecording\(/);
     expect(main).toMatch(/\.\.\.\(recording !== null \? \{ beforeFrame: recording\.beforeFrame \} : \{\}\),/);

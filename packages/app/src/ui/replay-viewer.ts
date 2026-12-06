@@ -63,6 +63,7 @@ export function viewerErrorKey(code: string): string {
   switch (code) {
     case 'build_mismatch': return 'replay.err.build';
     case 'incomplete': return 'replay.err.incomplete';
+    case 'too_big': return 'replay.err.big';
     default: return 'replay.err.bad';
   }
 }
@@ -162,7 +163,11 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
         return;
       }
       start(file);
-    }, () => { picking = false; if (!disposed) say(t('replay.err.bad'), true); });
+    }, (err: unknown) => {
+      picking = false;
+      // A RangeError is the picker's word for a file over the cap (main.ts's pickJsonFile); anything else is a read that failed.
+      if (!disposed) say(t(err instanceof RangeError ? 'replay.err.big' : 'replay.err.bad'), true);
+    });
   });
 
   const held = deps.held();

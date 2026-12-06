@@ -594,6 +594,7 @@
   "replay.err.build": "This replay was recorded on build {file} and this is build {build}, so it is not played.",
   "replay.err.incomplete": "That replay is unfinished",
   "replay.err.bad": "That replay file could not be read",
+  "replay.err.big": "That replay file is too large to open",
   "replay.err.save": "The replay file could not be saved",
   "replay.err.boot": "The battlefield could not be shown",
   "versus.room.leave": "Leave",

@@ -361,6 +361,7 @@ import {
   type RouteRequest,
 } from './shell/router';
 import { reloadMenuHref, routes } from './shell/links';
+import { pickJsonFile } from './pick-file';
 import { campaignWorldJson } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
 import { playerHost } from './shell/player-host';
@@ -643,26 +644,6 @@ function downloadFile(name: string, json: string, type = 'application/json'): vo
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-/** `ui/saves.ts`'s `pickFile`: an `<input type=file>` nobody sees, opened by a
- *  synthetic click and read through `File.text()`. Resolves to null on a
- *  cancelled picker (a `change` with no file chosen), never rejects. */
-function pickJsonFile(accept = '.json'): Promise<string | null> {
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = accept;
-    input.addEventListener('change', () => {
-      const file = input.files?.[0];
-      if (!file) {
-        resolve(null);
-        return;
-      }
-      void file.text().then(resolve);
-    });
-    input.click();
-  });
 }
 
 /** `ui/credits.ts`'s `fetchText`: a font's OFL body, fetched only when its
@@ -1214,7 +1195,7 @@ async function main(): Promise<void> {
       now: () => Date.now(),
       back: routes.menu(),
       download: downloadFile,
-      pickFile: pickJsonFile,
+      pickFile: () => pickJsonFile().catch(() => null),
       // Nothing to re-read here today: the menu computes `continueTarget`
       // fresh off the ledger every time IT mounts (see `mountMenu` above), so
       // a slot mutation needs no signal beyond the router navigation away
@@ -1856,8 +1837,8 @@ async function main(): Promise<void> {
         pattern: '/replay',
         focus: false,
         mount: async (host) => {
-          const [{ showReplayViewer }, { heldReplay }] = await Promise.all([importWithRetry(() => import('./ui/replay-viewer')), importWithRetry(() => import('./net/replay-store'))]);
-          return showReplayViewer(host, {
+          const [{ showReplayViewer }, { heldReplay, dropHeldReplay }, { REPLAY_MAX_BYTES }] = await Promise.all([importWithRetry(() => import('./ui/replay-viewer')), importWithRetry(() => import('./net/replay-store')), importWithRetry(() => import('./net/replay-file'))]);
+          const leave = showReplayViewer(host, {
             build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
             held: heldReplay,
             boot: (stageEl, signal, spectate, map) =>
@@ -1872,9 +1853,11 @@ async function main(): Promise<void> {
                 spectate,
               }),
             back: () => void router.navigate(routes.menu()),
-            pickFile: () => pickJsonFile('.jsonl,.json'),
+            pickFile: () => pickJsonFile('.jsonl,.json', REPLAY_MAX_BYTES),
             save: (name, text) => downloadFile(name, text, 'application/x-ndjson'),
           });
+          // Leaving lets go of the held match: it is one slot of memory, and the end panel that offered it is gone.
+          return () => { try { leave(); } finally { dropHeldReplay(); } };
         },
       },
       { name: 'versus', pattern: '/versus', mount: (host) => importWithRetry(() => import('./ui/versus')).then(({ showVersus }) => showVersus(host, versusDeps)) },

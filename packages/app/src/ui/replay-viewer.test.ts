@@ -35,7 +35,7 @@ interface Rig {
   tick(): number;
   landBoot(): void;
 }
-function rig(o: { held?: ReplayFile | null; picked?: (string | null)[]; manualBoot?: boolean; failBoot?: boolean } = {}): Rig {
+function rig(o: { held?: ReplayFile | null; picked?: (string | null | Error)[]; manualBoot?: boolean; failBoot?: boolean } = {}): Rig {
   const held = o.held === undefined ? match.file : o.held;
   const picks = [...(o.picked ?? [])];
   const r = { disposed: 0, backs: 0, saved: [], boots: [], timers: [], clock: { ms: 1000 }, setViewer: vi.fn<(v: 0 | 1 | 'all') => void>() } as unknown as Rig;
@@ -73,7 +73,11 @@ function rig(o: { held?: ReplayFile | null; picked?: (string | null)[]; manualBo
       return o.manualBoot === true ? new Promise((res) => { landIt = () => res(dispose); }) : dispose;
     },
     back: () => { r.backs++; },
-    pickFile: async () => (picks.length > 0 ? picks.shift() ?? null : null),
+    pickFile: async () => {
+      const next = picks.length > 0 ? picks.shift() ?? null : null;
+      if (next instanceof Error) throw next;
+      return next;
+    },
     save: (name, text) => { r.saved.push({ name, text }); },
     now: () => r.clock.ms,
     setInterval: (fn) => { r.timers.push(fn); return r.timers.length; },
@@ -322,7 +326,35 @@ describe('with nothing held it asks for a file', () => {
     expect(r.host.textContent).toContain('No replay is held');
   });
 
+  it('a file that cannot be read says so and leaves Open working: the next pick plays (it used to leave Open dead)', async () => {
+    const r = rig({ held: null, picked: [new Error('read failed'), textOf] });
+    showReplayViewer(r.host, r.deps);
+    const open = r.host.querySelector('[data-act="open"]') as HTMLButtonElement;
+    open.click();
+    await settle();
+    expect(r.host.textContent).toContain('That replay file could not be read');
+    expect(r.boots).toHaveLength(0);
+    open.click();
+    await settle();
+    expect(r.boots).toHaveLength(1);
+  });
+
+  it('a file over the cap (the picker\'s RangeError) says it is too large, boots nothing, and leaves Open working', async () => {
+    const r = rig({ held: null, picked: [new RangeError('too big'), textOf] });
+    showReplayViewer(r.host, r.deps);
+    const open = r.host.querySelector('[data-act="open"]') as HTMLButtonElement;
+    open.click();
+    await settle();
+    expect(r.host.textContent).toContain('That replay file is too large to open');
+    expect(r.host.querySelector('.rl-replay-notice__message')?.classList.contains('rl-bad')).toBe(true);
+    expect(r.boots).toHaveLength(0);
+    open.click();
+    await settle();
+    expect(r.boots).toHaveLength(1);
+  });
+
   it('the error keys', () => {
+    expect(viewerErrorKey('too_big')).toBe('replay.err.big');
     expect(viewerErrorKey('build_mismatch')).toBe('replay.err.build');
     expect(viewerErrorKey('incomplete')).toBe('replay.err.incomplete');
     expect(viewerErrorKey('bad_file')).toBe('replay.err.bad');
