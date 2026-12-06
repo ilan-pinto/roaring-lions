@@ -249,6 +249,17 @@ describe('G2: each input is wired, by reference', () => {
     // Falsify: drop `ejecta` from decalAlphaOps' kind select (the twin would compile no blanket), or go back to the 3-lobe wobble.
   });
 
+  it('GH-2056: the twin draws the wear kind (index 9) from the shared maths', async () => {
+    const b = await adopted();
+    const n = await nodesOf(b);
+    const c = await compileNodes(b, n);
+    const f = mainOf(c.frag);
+    // Its soft rim (smoothstep WEAR_EDGE_INNER .. 1, the only kind with 0.25) and its kind compare (|kind - 9| < 0.5).
+    expect(f).toMatch(/smoothstep\( 0\.25, 1\.0,/);
+    expect(f).toMatch(/- 9\.0 \)/);
+    // Falsify: drop `wear` from decalAlphaOps' kind select (the twin would compile neither).
+  });
+
   it('uControlB is the record\'s texture, re-bound on every render (a rebuilt control map reaches the decals)', async () => {
     const b = await adopted();
     const n = await nodesOf(b);
