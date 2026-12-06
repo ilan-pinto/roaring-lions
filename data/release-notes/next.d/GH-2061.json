@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["A versus match you drop out of now says how long you have to get back before it is forfeited, and says so plainly once that time is up. The match-closed message also names the cause, and the desync report no longer carries your contact details."]
+}
