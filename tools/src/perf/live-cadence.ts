@@ -266,6 +266,32 @@ export function windowStats(t: readonly number[], ticks: readonly number[], long
   };
 }
 
+/** Carried beside `process.exitCode`, because the success path's `process.exit` would otherwise overwrite it. */
+let runFailed = false;
+
+/** GH-2064 review: the conditions that make a window not a measurement, and so FAIL the run (exit 1, the JSON still
+ *  written). A tab that was not `visible` (rAF throttled), a page error, a living count at the window's start that is not the
+ *  cell's own (the top-up or the kill fell short), more than max(1, 2%) of it lost by the window's end (the world changed
+ *  under the window), and a sim under 0.9x real time. The sim rule spares the load twins: loading the main thread is
+ *  their purpose, so a sim that falls behind there is the load showing, not a broken window. Pure. */
+export function cellFailures(
+  cell: { kind: string; units: number },
+  simRate: number,
+  start: { living: number; vis: string },
+  end: { living: number; vis: string },
+  errors: number
+): string[] {
+  const out: string[] = [];
+  if (start.vis !== 'visible' || end.vis !== 'visible') out.push(`HIDDEN ${start.vis}/${end.vis}`);
+  if (errors > 0) out.push(`ERRORS ${errors}`);
+  if (start.living !== cell.units) out.push(`LIVING ${start.living} at the start, asked ${cell.units}`);
+  const lost = start.living - end.living;
+  if (lost > Math.max(1, Math.floor(start.living * 0.02))) out.push(`DRIFT ${start.living}->${end.living}`);
+  const loadTwin = cell.kind === 'twin-throttled' || cell.kind === 'twin-busy' || cell.kind === 'twin-gpu';
+  if (!loadTwin && simRate < 0.9) out.push(`SIM ${simRate.toFixed(2)}x`);
+  return out;
+}
+
 /** The loop's own work per presented frame: `renderer.frame()`'s time over every frame, and the tick time over the
  *  frames that ran a tick (20 Hz under a 60 Hz loop, so two frames in three run none). Pure. */
 export function workStats(draw: readonly number[], tickMs: readonly number[], ticks: readonly number[]): { drawP50: number; drawP95: number; tickP50: number; tickP95: number } {
@@ -359,6 +385,7 @@ async function main(): Promise<void> {
     if (gpu === 'metal' && !/Metal/i.test(gl)) throw new Error(`${TAG}: asked for Metal, the page reads "${gl}"`);
     const head = `[${TAG}] ${gl} | ${VIEWPORT.width}x${VIEWPORT.height} CSS at DPR ${args.dpr} | ${url} | ${args.frames} intervals a window | ${cells.length} cells | node ${process.version}, ${os.cpus().length} cores`;
     console.log(head);
+    const failed: string[] = [];
     for (const cell of cells) {
       const r = await measureCell(browser, url, cell, args.frames, args.dpr);
       results.push({ gl, url, ...r });
@@ -367,7 +394,9 @@ async function main(): Promise<void> {
       const p = r.preset as { saved: string; shadow: number | null; passes: string[]; buffer: number[] | null; capacity: number };
       const a = r.start as { living: number; inFrame: number; tick: number; vis: string };
       const b = r.end as { living: number; inFrame: number; tick: number; vis: string };
-      const warn = [s.simRate < 0.9 ? `SIM ${s.simRate.toFixed(2)}x` : '', a.vis !== 'visible' || b.vis !== 'visible' ? `HIDDEN ${a.vis}/${b.vis}` : '', (r.errors as string[]).length ? `ERRORS ${(r.errors as string[]).length}` : ''].filter(Boolean).join(' ');
+      const fails = cellFailures(cell, s.simRate, a, b, (r.errors as string[]).length);
+      if (fails.length) failed.push(`${cell.kind} r${cell.repeat} ${cell.units} ${cell.quality}: ${fails.join(', ')}`);
+      const warn = fails.length ? `FAIL ${fails.join(' ')}` : '';
       console.log(
         `[${TAG}] ${cell.kind.padEnd(14)} r${cell.repeat} ${String(cell.units).padStart(3)} ${cell.quality.padEnd(6)} x${cell.throttle}${cell.busy ? ` busy${cell.busy}` : ''}${cell.gpuload ? ` gpu${cell.gpuload}` : ''}` +
           `  living ${a.living}->${b.living} (in frame ${a.inFrame}) tick ${a.tick}->${b.tick}` +
@@ -377,6 +406,11 @@ async function main(): Promise<void> {
           `  | saved ${p.saved} shadow ${p.shadow} passes ${p.passes.map((n) => n.replace(/Pass$/, '')).join('+')} buf ${p.buffer?.join('x')} cap ${p.capacity} load ${(r.load as number[]).join('/')}${warn ? '  ' + warn : ''}`
       );
     }
+    if (failed.length) {
+      console.error(`[${TAG}] ${failed.length} window(s) are not measurements, so the run FAILS (the JSON is still written):\n  ${failed.join('\n  ')}`);
+      process.exitCode = 1;
+      runFailed = true;
+    }
   } finally {
     if (args.out) writeFileSync(args.out, JSON.stringify(results, null, 1));
     await browser.close();
@@ -385,5 +419,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().then(() => process.exit(0), (e: unknown) => { console.error(e); process.exit(1); });
+  main().then(() => process.exit(runFailed ? 1 : 0), (e: unknown) => { console.error(e); process.exit(1); });
 }
