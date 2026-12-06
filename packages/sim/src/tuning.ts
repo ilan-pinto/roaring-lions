@@ -621,6 +621,18 @@ export const MED_TO_WOUNDED = 1;
 export const MED_TREATING = 2;
 export const MED_CARRYING = 3;
 export const MED_DELIVERING = 4;
+/** GH-1946 (the medic heal design, D3): walking to, then standing beside, a damaged friendly squad of its own accord ... */
+export const MED_TENDING = 5;
+/** ... or by a player's `tend` order (no give-up, and it ignores a patient's recent hit). */
+export const MED_TENDING_ORDERED = 6;
+/** A squad must have taken no damage for this long before an idle medic walks to it (D7: no walking into fire). 3 s. */
+export const TEND_QUIET_TICKS = 60;
+/** An idle medic looks for a patient every this many ticks (staggered by its id), not every tick. */
+export const TEND_PICK_EVERY = 10;
+/** A tending medic stops this close to its patient: 1.5 tiles squared, Q16.16. Inside the aura's 2.5. */
+export const TEND_STAND_SQ = 147456;
+/** A medic that has walked this long toward a patient without arriving gives the job up. 30 s. */
+export const TEND_WALK_GIVE_UP_TICKS = 600;
 /** Bleed, ticks, of a `wounded`-role unit spawned directly rather than shed by a fall: it has
  *  no parent `hull.wounds` to read `bleed_s` from. 60 s x 20 Hz. */
 export const WOUND_DEFAULT_BLEED_TICKS = 1200;

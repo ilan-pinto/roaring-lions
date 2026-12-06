@@ -5845,6 +5845,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             ...(at.hostileAt ? { hostileAt: at.hostileAt } : {}),
             wounded: at.wounded,
             ...(at.woundedAt ? { woundedAt: at.woundedAt } : {}),
+            damaged: at.damaged,
+            ...(at.damagedAt ? { damagedAt: at.damagedAt } : {}),
           });
         }
         dragStart = null;
@@ -6031,6 +6033,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       ...(w.hostileAt ? { hostileAt: w.hostileAt } : {}),
       wounded: w.wounded,
       ...(w.woundedAt ? { woundedAt: w.woundedAt } : {}),
+      damaged: w.damaged,
+      ...(w.damagedAt ? { damagedAt: w.damagedAt } : {}),
     });
   });
   // The keyboard, as data (Task 5): `resolveKey` is the one place a raw
