@@ -361,6 +361,7 @@ import {
   type RouteRequest,
 } from './shell/router';
 import { reloadMenuHref, routes } from './shell/links';
+import { pickJsonFile } from './pick-file';
 import { campaignWorldJson } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
 import { playerHost } from './shell/player-host';
@@ -635,34 +636,14 @@ function bootFailure(stage: HTMLElement, err: unknown): void {
 /** `ui/saves.ts`'s `download`: a Blob URL and a click on an `<a download>`
  *  nobody sees, revoked right after -- the ordinary way a page hands the
  *  player a file with no server round trip. */
-function downloadFile(name: string, json: string): void {
-  const blob = new Blob([json], { type: 'application/json' });
+function downloadFile(name: string, json: string, type = 'application/json'): void {
+  const blob = new Blob([json], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-/** `ui/saves.ts`'s `pickFile`: an `<input type=file>` nobody sees, opened by a
- *  synthetic click and read through `File.text()`. Resolves to null on a
- *  cancelled picker (a `change` with no file chosen), never rejects. */
-function pickJsonFile(): Promise<string | null> {
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json';
-    input.addEventListener('change', () => {
-      const file = input.files?.[0];
-      if (!file) {
-        resolve(null);
-        return;
-      }
-      void file.text().then(resolve);
-    });
-    input.click();
-  });
 }
 
 /** `ui/credits.ts`'s `fetchText`: a font's OFL body, fetched only when its
@@ -1214,7 +1195,7 @@ async function main(): Promise<void> {
       now: () => Date.now(),
       back: routes.menu(),
       download: downloadFile,
-      pickFile: pickJsonFile,
+      pickFile: () => pickJsonFile().catch(() => null),
       // Nothing to re-read here today: the menu computes `continueTarget`
       // fresh off the ledger every time IT mounts (see `mountMenu` above), so
       // a slot mutation needs no signal beyond the router navigation away
@@ -1840,6 +1821,35 @@ async function main(): Promise<void> {
               fetchText: fetchLicenceText,
             } satisfies CreditsDeps),
           ),
+      },
+      // GH-2062: the replay viewer. A battlefield, so it owns its focus (its keys reach the game); it boots a spectated one, which drops every order.
+      {
+        name: 'replay',
+        pattern: '/replay',
+        focus: false,
+        mount: async (host) => {
+          const [{ showReplayViewer }, { heldReplay, dropHeldReplay }, { REPLAY_MAX_BYTES }] = await Promise.all([importWithRetry(() => import('./ui/replay-viewer')), importWithRetry(() => import('./net/replay-store')), importWithRetry(() => import('./net/replay-file'))]);
+          const leave = showReplayViewer(host, {
+            build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
+            held: heldReplay,
+            boot: (stageEl, signal, spectate, map) =>
+              bootBattlefield(stageEl, {
+                missionId: null,
+                sandboxMap: map,
+                query: new URLSearchParams(),
+                signal,
+                navigate: (href, opts) => void router.navigate(href, opts),
+                settings: settingsDeps,
+                restart: () => {},
+                spectate,
+              }),
+            back: () => void router.navigate(routes.menu()),
+            pickFile: () => pickJsonFile('.jsonl,.json', REPLAY_MAX_BYTES),
+            save: (name, text) => downloadFile(name, text, 'application/x-ndjson'),
+          });
+          // Leaving lets go of the held match: it is one slot of memory, and the end panel that offered it is gone.
+          return () => { try { leave(); } finally { dropHeldReplay(); } };
+        },
       },
       { name: 'versus', pattern: '/versus', mount: (host) => importWithRetry(() => import('./ui/versus')).then(({ showVersus }) => showVersus(host, versusDeps)) },
       // Room codes are upper case; a link typed in lower case is the same room.
@@ -7479,12 +7489,16 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const roomDigestAbsent = (): number => {
     throw new Error('runFrames: a room step must carry its own dataDigest (B6-6)');
   };
+  /** GH-2062: this match's own command log, for the replay viewer. A match this page plays from tick 0 (a room, an offline match); never a
+   *  spectated game (that IS a replay), a campaign or a sandbox. It reads the frames and changes none (`net/live-recording.ts`). */
+  const recording = vk !== null && versusRoom && !spectating && netConfig !== null ? new vk.LiveRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, config: netConfig }) : null;
   const frameStep: FrameStep = {
     transport,
     sim,
     seatWorld,
     runTick,
     config: netConfig,
+    ...(recording !== null ? { beforeFrame: recording.beforeFrame } : {}),
     afterFrame: (tick, digest) => producer?.onFrame(tick, digest),
     // N3 Task 3: a versus room folds its economy runtime's digest (0 in a mirror
     // room, which has none), as the AI harness does; single-player is never asked.
@@ -7596,9 +7610,12 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     netFlags?.hide();
     advisorPanel?.onPresence(null);
     const endPoints = pointsViewNow();
+    // GH-2062: the match as it ran, closed on the sim's own tick and hash and held for the viewer. Null when it was not whole (a rejoin).
+    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig) : null;
     netEnd = rk().showNetEnd(document.body, result, me, {
       again: () => req.navigate(routes.versus()),
       menu: () => req.navigate(routes.menu()),
+      ...(kept !== null ? { replay: () => req.navigate(routes.replay()) } : {}),
       // No frame runs after the tick that decided the match, so this is the
       // board both seats stopped on.
       score: { score: rk().scoreOf(sim), names: scoreNames },

@@ -76,6 +76,9 @@ export const routes = {
   // GH-954 W3: the arena results list and the replay of one recorded game (`file` is a name from that list, which the
   // server checks again). DEV only, on the same terms: in a production build both are the menu.
   arenaResults: (): string => (import.meta.env.DEV ? href('/arena/results') : href('/')),
+  // GH-2062: the replay viewer. A finished versus match plays back from its command log; reached from the match's end panel, and
+  // from a recording file the player opens there. Not dev-only: it is the one screen of its kind a player can reach.
+  replay: (): string => href('/replay'),
   arenaReplay: (file: string): string => (import.meta.env.DEV ? href('/arena/replay', new URLSearchParams({ game: file })) : href('/')),
 } as const;
 
