@@ -2052,7 +2052,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** GH-1381: the side this Free play commands (`&side=`): the KDF, the default, everywhere else. The player is seat 0 and
    *  side 0 on either side; only which force stands where changes (`sandbox-sarim.ts`). The extras follow the side
    *  (`sideFlags`) and the room (`roomFlags`), in `bootFlags`, which prints what each dropped. */
-  const { side: playSide, layout: startLayout, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
+  const { side: playSide, layout: startLayout, capacity: simCapacity, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
   // Nothing is mounted yet, so a chunk that will not load throws a `ChunkLoadError` to the router's error card, as the versus kit's does.
   const sarim: typeof SandboxSarim | null = playSide === 'sarim' ? await sandboxSarim() : null;
   if (req.signal.aborted) return () => undefined;
@@ -2532,8 +2532,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // budget for everyone who ever draws breath in a mission rather than for how
   // many stand at once. First Light puts 104 attackers, 7 defenders and 11
   // civilians through it before the player buys anything, and running out is a
-  // thrown error mid-mission, not a graceful cap.
-  const sim = versusWorld?.sim ?? new Sim({ seed: netConfig?.seed ?? SIM_SEED, width: map.width, height: map.height, capacity: 256, humanHeld: seatRules(netConfig).humanHeld });
+  // thrown error mid-mission, not a graceful cap. `simCapacity` is that 256
+  // (`SIM_CAPACITY_DEFAULT`) everywhere but a Free play with `&cap=` (GH-2064,
+  // a perf probe's 300 living units): `bootFlags` gives a mission and a room the default.
+  const sim = versusWorld?.sim ?? new Sim({ seed: netConfig?.seed ?? SIM_SEED, width: map.width, height: map.height, capacity: simCapacity, humanHeld: seatRules(netConfig).humanHeld });
   /** What the ownership check asks of the live sim: single-player is seat 0
    *  on side 0 (R10), so the check runs on one code path, room or none. */
   // GH-1381: a Sarim Free play's seat 0 is Sarim's, so its tunnel verbs and its formations pass the ownership check.

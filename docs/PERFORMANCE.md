@@ -23,7 +23,7 @@ Conditions, as the run printed them:
 - **Machine:** Node v25.9.0, 12 cores. The 1-minute load was 3.7-6.5 across the run (system daemons, not this run). Headless Chromium, one browser, music off. Each preset, DPR and repeat got a fresh page, interleaved, so drift lands on every arm.
 - **Tree:** origin/dev `7a268db89` plus this change. Nothing under `packages/` was changed.
 
-Submit is the time `frame()` takes to return: the CPU's share, draw-call submission included. Synced is serialised CPU plus GPU wall. Neither is the live cadence a player sees, and the live cadence at 300 units was not measured. GH-829 found a 16.7 ms live cadence beside synced readings of 16-19 ms on a small force (`docs/agent-notes/renderer.md`). On `high` both are over 16.7 ms. Submit is about 65% of the synced median at DPR 1 (20.3-20.6 of 31.4-31.9 ms) and 56% at DPR 2 (23.0-23.4 of 40.9-42.1). The remainder grows from about 11 to 18 ms with the pixels, so at 300 units the frame is not submission alone. The 74-84% submission share on record (F4, "Unit ceiling") was the skinned figures on a bare renderer, without the lit chain.
+Submit is the time `frame()` takes to return: the CPU's share, draw-call submission included. Synced is serialised CPU plus GPU wall. Neither is the live cadence a player sees; that is R2, in the next section (GH-2064, measured 2026-12-06). GH-829 found a 16.7 ms live cadence beside synced readings of 16-19 ms on a small force (`docs/agent-notes/renderer.md`). On `high` both are over 16.7 ms. Submit is about 65% of the synced median at DPR 1 (20.3-20.6 of 31.4-31.9 ms) and 56% at DPR 2 (23.0-23.4 of 40.9-42.1). The remainder grows from about 11 to 18 ms with the pixels, so at 300 units the frame is not submission alone. The 74-84% submission share on record (F4, "Unit ceiling") was the skinned figures on a bare renderer, without the lit chain.
 
 | preset | DPR (buffer) | submit median | submit p95 | synced median | synced p95 | calls / frame |
 |---|---|---|---|---|---|---|
@@ -80,6 +80,53 @@ What it cannot see:
 - frame time itself.
 
 The census guards the bottleneck the frame was measured to have, not the frame. CI renders on SwiftShader, whose frame time is no frame time a player sees (F5), and no frame time is gated there.
+
+## The live cadence at 65, 150 and 300 living units (GH-2064, 2026-12-06)
+
+**R2. The LIVE frame cadence, the interval between two presented frames of the real game loop, on an Apple M3 Pro through ANGLE/Metal at 1280x720, DPR 1, on a 60 Hz presentation clock: at 300 living units, `high` reads p50 16.7 ms and p95 33.4 ms (51.6-52.9 fps, 13.3-15.9% of frames over 20 ms); `medium` and `low` read p50 16.7 and p95 16.7-16.8 (59.7-60.0 fps, 0.0-0.3% over 20 ms). At 65 and 150 living, every preset reads p50 16.7 and p95 16.7-16.8 (0.0-0.1% over 20 ms), the same as the near-empty scene.** So in the real loop, 300 units holds a 60 Hz cadence on `medium` and `low`, and misses it on `high` by about one frame in seven. R1's statistics (submit, synced) are not this one: R1's synced p95 at 300 is 33.4-35.8 ms on `high` and 25.6-28.6 ms on `medium` and `low`, yet the live loop on `medium` and `low` presents at the vsync. A synced reading serialises the CPU and the GPU; the live loop overlaps them.
+
+| living units | preset | p50 | p95 | p99 | max | > 20 ms | > 34 ms | fps |
+|---|---|---|---|---|---|---|---|---|
+| 0 (floor: every unit killed) | `high` / `medium` / `low` | 16.7 | 16.7-16.8 | 16.8 | 16.8 | 0.0% | 0.0% | 60.0 |
+| 65 | `high` | 16.7 | 16.8 | 16.8 | 16.8 | 0.0% | 0.0% | 60.0 |
+| 65 | `medium` | 16.7 | 16.7 | 16.8 | 16.8 | 0.0% | 0.0% | 60.0 |
+| 65 | `low` | 16.7 | 16.7 | 16.8 | 16.8 | 0.0% | 0.0% | 60.0 |
+| 150 | `high` | 16.7 | 16.7 | 16.8 | 33.2-33.3 | 0.1% | 0.0% | 59.9 |
+| 150 | `medium` | 16.7 | 16.7 | 16.8 | 16.8 | 0.0% | 0.0% | 60.0 |
+| 150 | `low` | 16.7 | 16.7-16.8 | 16.8 | 16.8-33.4 | 0.0-0.1% | 0.0% | 59.9-60.0 |
+| 300 (297-299 at the window's end) | `high` | 16.7 | **33.4** | 33.4 | 50.0-66.6 | **13.3-15.9%** | 0.1-0.2% | **51.6-52.9** |
+| 300 (299 at the end) | `medium` | 16.7 | 16.8 | 16.8 | 50.0 | 0.3% | 0.1% | 59.7 |
+| 300 (299 at the end) | `low` | 16.7 | 16.7-16.8 | 16.8 | 16.8-33.3 | 0.0-0.1% | 0.0% | 59.9-60.0 |
+
+All in ms. Each range is two repeats, interleaved (every cell of repeat 1, then every cell of repeat 2), 900 intervals a window. Where a cell shows one value, both repeats read it. The capacity was 512 in every cell (`&cap=512`, below).
+
+**How to read it.** A 60 Hz clock quantises every interval to a multiple of 16.7 ms: a frame either makes the vsync or waits for the next one. p50 and p95 alone hide most of that, which is why the shares over 20 ms (a missed vsync) and over 34 ms (two missed) are printed. On `high` at 300, the 15% of frames over 20 ms are 33.4 ms frames, almost never 50 ms: the frame is near the 16.7 ms edge, not far past it. That matches R1's submit p95 on `high` (21.8-23.2 ms over 16.7) and its 3,448 calls a frame: `high` builds the GTAO normal pre-pass, which redraws every unit, and `medium` and `low` do not (R1, "The census").
+
+Conditions, as the run printed them:
+- **Instrument:** `pnpm perf:cadence -- --port=5264 --units=65,150,300 --quality=high,medium,low --repeat=2 --frames=900 --floor --throttle=4` (`tools/src/perf/live-cadence.ts`), and for the falsification `--units=65 --quality=low --repeat=2 --frames=900 --throttle=4,10,20 --busy=10,20`. The recorder is `low-end.ts`'s: a rAF callback registered every frame beside the app's own (all callbacks of one frame share one timestamp), so an interval is one presented frame of `main.ts`'s loop. The instrument never calls `frame()` and never reads pixels. The sim ticks at 20 Hz inside the loop, and the HUD, audio and hover run. The only wrap on the live instances counts ticks per frame (one closure call a tick).
+- **World:** the real app, `?sandbox=beit_sahwan_outskirts&cap=512` (R1's map). The sandbox force (15 a side) is topped up through the sim's public `spawn`, both sides in turn. Each new unit copies the type of one of its side's starting units in turn, on the nearest open tile (the vehicle mask) that is nearer its own side's centroid than the other's. The forces stand idle where they spawned. One to three units died during the 300 windows (living count printed at the start and end of every window). The camera sits on the centroid of everything living, at zoom 1. 58 of 65, 136 of 150 and 257 of 300 living units projected inside the canvas. The floor scene is the same boot with every unit killed through `sim.debugKill` and 4 s for the deaths to play out.
+- **Capacity:** `&cap=512`, a sandbox-only flag added for this measurement (`sandbox-help.ts`, `sandboxCapacityOf`): the default sim holds 256 lifetime spawns, so 300 living units cannot be reached without it. A mission and a room always build the default 256 sim (`boot-flags.test.ts`), and nothing under `packages/sim` changed. Capacity sizes per-entity arrays. Per-tick scans bound on the lifetime spawn count, not on the capacity (`scaling-debts.md`), so it is not expected to move a frame. That was not A/B'd.
+- **GPU:** `ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)`, read from `WEBGL_debug_renderer_info` in the page. The run refuses any other string under `--gpu=metal`.
+- **Resolution:** a 1280x720 viewport at DPR 1. The drawing buffer was read back from the canvas in every cell: 1280x720.
+- **Preset:** seeded into `lions.settings` before boot (one fresh browser context a cell, because the preset applies at boot). It was read back two ways in every cell: the saved value, and what the renderer built. `high` built a 4096 shadow map and the post chain Render+FogOfWar+WorldGTAO+QuarterBloom+Output+SMAA; `medium` 2048 and Render+FogOfWar+Output+SMAA; `low` 1024 and Render+FogOfWar+Output.
+- **Presentation clock:** headless Chromium, which presents on a 60 Hz begin-frame clock, so 16.7 ms is the floor every cell can reach (the floor rows). The M3 Pro's own panel is 120 Hz (8.3 ms a frame), and **the cadence on it was not measured**: R2 says what a 60 Hz display shows. Every window was `visible`. The sim ran 1.00x real time in every window, so no window was paused, frozen or behind a modal. A window under 0.9x is flagged, and none was.
+- **Machine:** Node v25.9.0, 12 cores; the 1-minute load was 2.9-6.3 across both runs (system daemons and other sessions, not this run). One browser, music off, port 5264.
+- **Tree:** origin/dev `9c896606d` plus this change (the `&cap` flag and the instrument).
+
+**The falsification.** The instrument has to be able to read slower. 65 living on `low`, a cell at the floor, was booted unthrottled and then with load added after the boot and the top-up, back to back, twice:
+
+| twin (65 living, `low`) | p50 | p95 | > 20 ms | fps |
+|---|---|---|---|---|
+| unthrottled | 16.7 | 16.7-16.8 | 0.0% | 60.0 |
+| CDP CPU throttle 4x | 16.7 | 16.7-16.8 | 0.1-0.2% | 59.9 |
+| CDP CPU throttle 10x | 33.3-50.0 | 50.0-66.7 | 95.2-98.1% | 20.3-27.6 |
+| CDP CPU throttle 20x | 83.3-83.4 | 100.0-116.7 | 100% | 11.2-11.9 |
+| 10 ms busy-wait a frame | 16.7 | 16.7-16.8 | 0.0% | 60.0 |
+| 20 ms busy-wait a frame | 16.7 | 33.4 | 39.8-40.6% | 42.7-42.9 |
+
+It reads slower: throttling the main thread 10x or 20x, or spinning 20 ms a frame, moves every statistic. The two twins that did not move are a measurement too, not a blind spot. That cell's main-thread work fits a 16.7 ms frame with more than 10 ms to spare, and four times over. A 4x throttle alone did NOT read slower; the first run (4x only) was not enough to falsify anything, so 10x, 20x and the busy-wait were added. The CDP throttle slows the renderer process's main thread, not the GPU process or the compositor.
+
+**What R2 does not say.** It is idle forces: no fire, no blasts, no pathing. A battle's tick and its effects land on the same frames (`low-end.ts`'s fight and blast windows, "Low-end" below, are that instrument). It says nothing about a 120 Hz display, about DPR 2 (R1 shows DPR 2 adding 7-12 ms to the synced frame on every preset), or about a machine other than this M3 Pro.
 
 ## The 300-unit figures: one table, with their conditions (GH-1411)
 
