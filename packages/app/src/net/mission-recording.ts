@@ -41,10 +41,25 @@ export class MissionRecording {
   private done = false;
   /** The recording once it is closed and held for the viewer; null while the mission runs and when it was not whole. */
   kept: MissionReplayFile | null = null;
+  private lost = false;
 
   constructor(private readonly o: MissionRecordingOptions) {
     this.log = JSON.stringify(o.start).length > MISSION_START_MAX_CHARS ? null : new FrameLog();
-    if (this.log === null) console.warn('[replay] this mission is not recorded: its start is too large');
+    if (this.log === null) this.drop('its start is too large');
+  }
+
+  /** A recording that cannot be whole is given up, and said so beside the log line: the debrief tells the player there is no replay
+   *  (`dropped`), so that a missing "Watch replay" is explained and not a button that vanished. */
+  private drop(why: string, err?: unknown): void {
+    this.lost = true;
+    this.log = null;
+    if (err === undefined) console.warn(`[replay] this mission is not recorded: ${why}`);
+    else console.warn(`[replay] this mission is not recorded: ${why}:`, err);
+  }
+
+  /** Whether this mission was meant to be recorded and could not be (as opposed to one that is still being recorded or was kept). */
+  get dropped(): boolean {
+    return this.lost;
   }
 
   /** Whether the recording is still whole. */
@@ -60,8 +75,7 @@ export class MissionRecording {
       this.log.record(frame);
     } catch (err) {
       // Out of order or past the cap: not a replay any more.
-      console.warn('[replay] this mission is no longer recorded:', err);
-      this.log = null;
+      this.drop('a frame was out of order or past the cap', err);
     }
   };
 
@@ -89,7 +103,7 @@ export class MissionRecording {
       holdReplay(file);
       this.kept = file;
     } catch (err) {
-      console.warn('[replay] this mission could not be kept:', err);
+      this.drop('it could not be closed', err);
     }
   };
 }

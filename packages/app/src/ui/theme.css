@@ -11483,6 +11483,13 @@ fieldset.rl-versus__maps {
   color: var(--ink);
 }
 
+/* GH-2104: the one line a report carries when its run could not be recorded, so a missing "Watch replay" is explained. */
+.rl-aar__replay-lost {
+  margin: var(--s2) 0 0;
+  font: var(--t-s) / 1.4 var(--font-body);
+  color: var(--ink-mute);
+}
+
 /* GH-1395 slice 2: "Amendments to the orders", under the deploy screen's orders. A disclosure (open while any amendment is
    on), the three toggles, the challenge it names, and what beating it pays. The challenge's coin mark is the coin colour
    (`--roar`), because what it pays is coins (design §5.3); no new colour. */

@@ -369,4 +369,18 @@ describe('"Watch replay" (GH-2104)', () => {
     }
     for (const o of [opts({ next }), opts(), opts({ result: 'defeat', stars: 0 })]) expect(watch(mount(o))).toBeNull();
   });
+
+  // The run was meant to be recorded and the recording had to be given up: the report says so, once, where the button would have led.
+  it('says there is no replay when the recording was given up, and never beside a button that opens one', () => {
+    const note = (host: HTMLElement): HTMLElement | null => host.querySelector<HTMLElement>('.rl-aar__replay-lost');
+    for (const o of [opts(), opts({ result: 'defeat', stars: 0 })]) {
+      const host = mount({ ...o, replayLost: true });
+      expect(note(host)?.textContent).toBe(t('replay.lost'));
+      expect(note(host)?.textContent).toBe('This battle could not be recorded, so there is no replay of it.');
+      expect(watch(host)).toBeNull();
+    }
+    expect(note(mount(opts({ watchReplay: () => {}, replayLost: true })))).toBeNull();
+    expect(note(mount(opts()))).toBeNull();
+    expect(note(mount(opts({ replayLost: false })))).toBeNull();
+  });
 });

@@ -594,6 +594,7 @@
   "replay.verdict.draw": "A draw",
   "replay.verdict.void": "No result",
   "replay.watch": "Watch replay",
+  "replay.lost": "This battle could not be recorded, so there is no replay of it.",
   "replay.mission": "{name}",
   "replay.mission.unknown": "Mission",
   "replay.digest.same": "The replay ended in the same state as the match",
