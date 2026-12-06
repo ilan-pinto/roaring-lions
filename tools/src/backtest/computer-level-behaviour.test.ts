@@ -38,6 +38,14 @@ describe('the march target: camp, contacts, weakest', () => {
   });
 });
 
+describe('an unpriced contact is not always the weakest', () => {
+  const c = (id: number, type: string, hp: number, tile: [number, number]) => ({ id, type, hp, tile, inSight: true as const, seenTick: 0 });
+  it('a civilian beside a priced squad: Hard does not pick the civilian just because it has no price', () => {
+    const view = { camp: OWN, enemyCamp: ENEMY, contacts: [c(1, 'civilians', 100, [20, 20]), c(2, 'inf_squad', 100, [30, 30])] } as unknown as SideView;
+    expect(aimOf(view, 'weakest').map((x) => x.id)).toEqual([2]);
+  });
+});
+
 describe('the levels, in the shipped table', () => {
   it('every level has a behaviour, and no two are the same in kind', () => {
     for (const id of COMPUTER_LEVEL_IDS) expect(LEVEL_BEHAVIOUR[id]).toBeDefined();

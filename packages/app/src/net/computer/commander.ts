@@ -140,12 +140,21 @@ function march(ids: readonly number[], to: readonly [number, number], sweep: boo
   return out;
 }
 
+/** What a type with no logistics price (a civilian, a field work) counts for when Hard picks the weakest contact: the median price of the priced roster, so it is neither always the weakest nor never. */
+export const UNPRICED_WORTH: number = (() => {
+  const priced = Object.values(units as Record<string, { cost?: { logistics?: number } } | undefined>)
+    .map((u) => u?.cost?.logistics ?? 0)
+    .filter((c) => c > 0)
+    .sort((a, b) => a - b);
+  return priced.length > 0 ? priced[Math.floor(priced.length / 2)] : 1;
+})();
+
 /** The contacts the march aims by (`rush` reads them as its target: none means the enemy camp). */
 export function aimOf(view: SideView, mode: MarchTarget): SideView['contacts'] {
   if (mode === 'contacts') return view.contacts;
   if (mode === 'camp' || view.contacts.length === 0) return [];
   let best = view.contacts[0];
-  const worth = (c: SideView['contacts'][number]): number => costOf(c.type) * c.hp;
+  const worth = (c: SideView['contacts'][number]): number => (costOf(c.type) || UNPRICED_WORTH) * c.hp;
   for (const c of view.contacts) {
     const dw = worth(c) - worth(best);
     if (dw < 0 || (dw === 0 && (dist(c.tile, view.camp) < dist(best.tile, view.camp) || (dist(c.tile, view.camp) === dist(best.tile, view.camp) && c.id < best.id)))) best = c;
