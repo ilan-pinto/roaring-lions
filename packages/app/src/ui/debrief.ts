@@ -109,6 +109,9 @@ export interface DebriefOptions {
   prompt?: HTMLElement;
   /** GH-1394 (D11): a defeat's one line suggesting Easier, already worded (`ui/posture-ui.ts` decides whether). Words only. */
   suggestion?: string;
+  /** GH-2104: open the replay viewer on this mission (the run's own command log, kept in memory). Absent when the run was not recorded whole
+   *  (a resumed mission, the tutorial, a log that outgrew its cap), and then no button is drawn. */
+  watchReplay?: () => void;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -370,24 +373,34 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
   const replay = footLink(t('debrief.replay', { result: o.result }), routes.mission(o.missionId), 'rl-btn rl-aar__replay');
   const campaign = footBack(t('nav.campaignMap'), routes.campaign());
   const menu = footLink(t('nav.menu'), routes.menu());
+  // GH-2104: "Watch replay" is a button, not a link: the replay is what this page held in memory, and the route reads it from there.
+  const watch: HTMLButtonElement[] = [];
+  if (o.watchReplay !== undefined) {
+    const open = o.watchReplay;
+    const b = el('button', 'rl-btn rl-aar__watch', t('replay.watch'));
+    b.type = 'button';
+    b.dataset.act = 'watch-replay';
+    b.addEventListener('click', () => open());
+    watch.push(b);
+  }
   let primary: HTMLAnchorElement;
   if (won && o.next) {
     primary = el('a', 'rl-btn rl-debrief__next rl-aar__primary');
     primary.href = routes.mission(o.next.id);
     primary.innerHTML = symbolLabel('next', t('debrief.next', { name: o.next.name }), { after: true });
     foot.start.append(campaign, menu);
-    foot.end.append(replay, primary);
+    foot.end.append(...watch, replay, primary);
   } else if (won) {
     // The campaign is done: the map is where the player goes on, so it is the
     // primary, and the main menu is the way back.
     primary = footLink(t('nav.campaignMap'), routes.campaign(), 'rl-btn rl-aar__primary');
     foot.start.append(footBack(t('nav.menu'), routes.menu()));
-    foot.end.append(replay, primary);
+    foot.end.append(...watch, replay, primary);
   } else {
     primary = replay;
     primary.classList.add('rl-aar__primary');
     foot.start.append(campaign, menu);
-    foot.end.append(primary);
+    foot.end.append(...watch, primary);
   }
   const nav = foot.el;
   // The onward action is the report's primary: the confirm cue marks it, as
