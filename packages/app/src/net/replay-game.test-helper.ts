@@ -13,7 +13,7 @@ import { seatWorldFor, runFrames } from './frame-step';
 import { buildMatchWorld, matchTick } from './match-world';
 import { LiveRecording } from './live-recording';
 import { heldReplay } from './replay-store';
-import type { ReplayDigest, ReplayFile } from './replay-file';
+import { isMissionReplay, type ReplayDigest, type ReplayFile } from './replay-file';
 
 export const SCRIPT_BUILD = '0.0.0+scripted';
 export const SCRIPT_TICKS = 500;
@@ -83,7 +83,8 @@ export function playScriptedMatch(o: { dropFromLog?: { tick: number; index: numb
   if (ran.dropped < 1) throw new Error('the forged order was not dropped by the ownership check: the script no longer proves the drop');
   const end = { tick: w.sim.tickCount, hash: w.sim.hash() };
   if (live.finish(w.sim, { kind: 'won', side: 0, by: 'surrender' }, config) === null) throw new Error('the live recording was not whole');
-  const file = heldReplay();
-  if (file === null) throw new Error('finish held nothing');
+  const held = heldReplay();
+  if (held === null || isMissionReplay(held)) throw new Error('finish held nothing');
+  const file = held;
   return { file, live: end, config };
 }
