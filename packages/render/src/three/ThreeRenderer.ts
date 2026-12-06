@@ -2704,6 +2704,11 @@ export class ThreeRenderer implements Renderer {
    * fog for the same entity.
    */
   private unitsDebugHidden = false;
+  /** GH-2048: `debugSetSunShadows(false)`'s flag, consulted at the top of `frame()`. */
+  private sunShadowsDebugOff = false;
+  /** GH-2048: `debugTintUnits`' record: each mesh it swapped, with the material it had, and the flat materials it made. */
+  private readonly unitTintWas = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  private unitTintMaterials: THREE.MeshBasicMaterial[] = [];
   /**
    * A capture-only override (the garage plates, 6 Oct): every unit is drawn
    * STANDING, whatever the sim's brace says. Since #402 a stationary man
@@ -4988,6 +4993,9 @@ export class ThreeRenderer implements Renderer {
     // app cancels its frame loop on leave; this is the renderer not relying
     // on that, since `__lions.step()` and the capture tools call it too.
     if (this.disposed) return;
+    // GH-2048: the value gate's held shadow-off toggle (`debugSetSunShadows`). Re-asserted on the one object a per-frame write could
+    // flip, so a repaint cannot undo it (the `unitsDebugHidden` lesson); a renderer nobody asked is untouched.
+    if (this.sunShadowsDebugOff && this.sceneLights.sun.castShadow) this.sceneLights.sun.castShadow = false;
     // R-J/R-D: a PRESENTATION pause, and the FIRST thing this method does so
     // that every clock below it is fed the held value rather than half of
     // them. The sim keeps ticking in `main.ts` underneath -- this holds the
@@ -15715,6 +15723,74 @@ export class ThreeRenderer implements Renderer {
     if (tuning.marsh !== undefined) this.groundMat.uniforms.uMarshReflect.value = tuning.marsh;
   }
 
+  /** GH-2048: the sun's shadow, switched off or back on for the unit value gate (`tools/src/perf/value-census.ts`), so the body
+   *  reading sees no cast shadow and a second reading with it on reports the shadow apart. A FLAG `frame()` consults, not a bare
+   *  write (nothing re-asserts `castShadow` today; the flag is what keeps it so). On the CONCRETE class only, never on `Renderer`;
+   *  presentation only. Returns the sun's `castShadow` as it now stands. Switching it recompiles the lit programs once. */
+  debugSetSunShadows(on: boolean): boolean {
+    this.sunShadowsDebugOff = !on;
+    this.sceneLights.sun.castShadow = on;
+    return this.sceneLights.sun.castShadow;
+  }
+
+  /**
+   * GH-2048: the unit value gate's constructed failing input (`value-census.ts --tint`). Replaces every unit mesh's material
+   * with one flat, unlit grey at a LINEAR level, so the harness can drive each unit's rendered luminance onto the ground's and
+   * check the gate reads it as no step at all. `levels`: a number for every unit, a map keyed by entity id for one level a unit
+   * (an entity it names no level for is left as it was), or `null` to put every original material back.
+   *
+   * Every route a unit's material takes is covered because the swap is on the MESH, not on a material: a template's shared
+   * material, a per-entity clone (running gear, wounded lift, civilian tint, team mark), a skinned figure, and the swarm's
+   * instanced bodies. The occlusion silhouette meshes are left alone (the harness hides that layer). Entities that appear
+   * after the call are not tinted. Legacy backend only (the node twins are built once, at adoption). On the CONCRETE class
+   * only, never on `Renderer`; presentation only. Returns the number of meshes it wrote (or restored).
+   */
+  debugTintUnits(levels: number | ReadonlyMap<number, number> | null): number {
+    if (this.nodeWanted) throw new Error('debugTintUnits: legacy only (a node twin is built once, at adoption)');
+    let touched = 0;
+    for (const [mesh, was] of this.unitTintWas) {
+      mesh.material = was;
+      touched++;
+    }
+    this.unitTintWas.clear();
+    for (const m of this.unitTintMaterials) m.dispose();
+    this.unitTintMaterials = [];
+    if (levels === null) return touched;
+    for (const level of typeof levels === 'number' ? [levels] : levels.values()) {
+      if (!Number.isFinite(level) || level < 0) throw new Error(`debugTintUnits: a level must be a linear grey 0..1 or more, got ${String(level)}`);
+    }
+    const made = new Map<number, THREE.MeshBasicMaterial>();
+    const materialFor = (level: number): THREE.MeshBasicMaterial => {
+      let m = made.get(level);
+      if (m === undefined) {
+        m = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(level, level, level, THREE.LinearSRGBColorSpace) });
+        m.name = 'rl-value-gate-tint';
+        made.set(level, m);
+        this.unitTintMaterials.push(m);
+      }
+      return m;
+    };
+    const swap = (mesh: THREE.Mesh, level: number): void => {
+      if (!this.unitTintWas.has(mesh)) this.unitTintWas.set(mesh, mesh.material);
+      mesh.material = materialFor(level);
+      touched++;
+    };
+    for (const entities of [this.meshUnitEntities, this.vehicleMeshEntities] as const) {
+      for (const [id, entity] of entities) {
+        const level = typeof levels === 'number' ? levels : levels.get(id);
+        if (level === undefined) continue;
+        entity.root.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (mesh.isMesh && !isSilhouette(mesh)) swap(mesh, level);
+        });
+      }
+    }
+    // The swarm's bodies are one InstancedMesh a batch, not an entity each: they take the number, or the map's mean.
+    const swarmLevel = typeof levels === 'number' ? levels : levels.size === 0 ? undefined : [...levels.values()].reduce((a, v) => a + v, 0) / levels.size;
+    if (swarmLevel !== undefined) for (const batch of this.swarmBatches.values()) swap(batch.bodies, swarmLevel);
+    return touched;
+  }
+
   /**
    * The rain rim's calibration knob (GH-871 P4 PR 914): writes the ONE shared gain
    * uniform every KDF figure's rim material reads (`units/rain-rim.ts`), so a single
@@ -16968,7 +17044,7 @@ export class ThreeRenderer implements Renderer {
       aH: tones.aH,
       kH: tones.kH,
       amp: 1,
-      options: { textureEdge: full, joints },
+      options: { textureEdge: full, joints, ...(tones.slope !== undefined ? { slope: tones.slope } : {}) },
     };
     installHeightBlend(this.groundMat, record);
     // The decal pools are in the scene from the constructor and their twin is sealed by init's adoption, so the SAME record goes on

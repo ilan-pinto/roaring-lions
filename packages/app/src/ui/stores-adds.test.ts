@@ -38,7 +38,6 @@ const input = (id: string | UnitJson, over: Partial<AddsInput> = {}): AddsInput 
     versusMenu: new Set(),
     // An empty row per type: a hard type with NO row must throw, so the default names every row.
     threats: Object.fromEntries([unit, ...kdf].map((k) => [k.id, [] as string[]])),
-    refusal: () => null,
     ...over,
   };
 };
@@ -319,27 +318,21 @@ describe('T8 block F: where it can be used', () => {
     // Without m_x the gate_only placement is dropped and fx_gate is index 0: still one loan.
     expect(loaned(run({}, [both]))).toEqual({ kind: 'loaned', n: 1 });
   });
-  it('a priced unit says the coin rule once', () => {
-    expect(where().filter((w) => w.kind === 'coinsSinglePlayer')).toHaveLength(1);
-    expect(unitAdds(input('inf_squad')).where.some((w) => w.kind === 'coinsSinglePlayer')).toBe(false);
+  it('a priced unit says nothing of a brigade room or a coin rule (GH-2045)', () => {
+    const kinds = where().map((w) => w.kind as string);
+    expect(kinds).not.toContain('brigadeRoom');
+    expect(kinds).not.toContain('coinsSinglePlayer');
   });
 });
 
-describe('R0.8: the versus line follows the injected refusal', () => {
-  const refuse = (id: string) => (id === 'spg_cluster' ? 'refused' : null);
-  const lines = (id: string, over: Partial<AddsInput> = {}) =>
-    unitAdds(input(id, { refusal: refuse, ...over })).where.map((w) => w.kind);
-  it('a bought-only unit that is not refused joins a brigade room', () => {
+describe('GH-2045: the versus line is the camp menu, or campaign only', () => {
+  const lines = (id: string, over: Partial<AddsInput> = {}) => unitAdds(input(id, over)).where.map((w) => w.kind as string);
+  it('a bought-only unit on no menu is campaign only, and names no brigade room', () => {
     const k = lines('spg_long_range');
-    expect(k).toContain('brigadeRoom');
-    expect(k).not.toContain('campaignOnly');
-  });
-  it('a refused bought-only unit is campaign only', () => {
-    const k = lines('spg_cluster');
     expect(k).toContain('campaignOnly');
     expect(k).not.toContain('brigadeRoom');
   });
-  it('an earned unit on the menu shows versus and no brigadeRoom', () => {
+  it('an earned unit on the menu shows versus and nothing else', () => {
     const k = lines('inf_squad', { versusMenu: new Set(['inf_squad']) });
     expect(k).toContain('versus');
     expect(k).not.toContain('brigadeRoom');

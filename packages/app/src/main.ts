@@ -361,6 +361,7 @@ import {
   type RouteRequest,
 } from './shell/router';
 import { reloadMenuHref, routes } from './shell/links';
+import { pickJsonFile } from './pick-file';
 import { campaignWorldJson } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
 import { playerHost } from './shell/player-host';
@@ -372,7 +373,7 @@ import { forgetRetiredKeys } from './retired-keys';
 // by a dynamic import, so neither import below pulls three into this chunk.
 import { sceneHost } from './ui/scene-host';
 import { loadDioramaSceneOptions } from './front/diorama';
-import { initTutorial, advance, productionInputs, type TutorialState, type StepJson } from './tutorial/runtime';
+import { initTutorial, advance, productionInputs, fieldCensus, type TutorialState, type StepJson } from './tutorial/runtime';
 import { tutorialPanel, type TutorialPanel } from './tutorial/panel';
 import { hudVisibility, type MissionHudJson, type TutorialHudJson } from './tutorial/hud-visibility';
 import type { HudElement } from './ui/hud-elements';
@@ -635,34 +636,14 @@ function bootFailure(stage: HTMLElement, err: unknown): void {
 /** `ui/saves.ts`'s `download`: a Blob URL and a click on an `<a download>`
  *  nobody sees, revoked right after -- the ordinary way a page hands the
  *  player a file with no server round trip. */
-function downloadFile(name: string, json: string): void {
-  const blob = new Blob([json], { type: 'application/json' });
+function downloadFile(name: string, json: string, type = 'application/json'): void {
+  const blob = new Blob([json], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-/** `ui/saves.ts`'s `pickFile`: an `<input type=file>` nobody sees, opened by a
- *  synthetic click and read through `File.text()`. Resolves to null on a
- *  cancelled picker (a `change` with no file chosen), never rejects. */
-function pickJsonFile(): Promise<string | null> {
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json';
-    input.addEventListener('change', () => {
-      const file = input.files?.[0];
-      if (!file) {
-        resolve(null);
-        return;
-      }
-      void file.text().then(resolve);
-    });
-    input.click();
-  });
 }
 
 /** `ui/credits.ts`'s `fetchText`: a font's OFL body, fetched only when its
@@ -1214,7 +1195,7 @@ async function main(): Promise<void> {
       now: () => Date.now(),
       back: routes.menu(),
       download: downloadFile,
-      pickFile: pickJsonFile,
+      pickFile: () => pickJsonFile().catch(() => null),
       // Nothing to re-read here today: the menu computes `continueTarget`
       // fresh off the ledger every time IT mounts (see `mountMenu` above), so
       // a slot mutation needs no signal beyond the router navigation away
@@ -1492,8 +1473,8 @@ async function main(): Promise<void> {
       onCue: (cue) => battleAudio().playUi(CUE_SET[cue]),
       // The Stores tab (GH-317). Every player has a free Roar-coin wallet,
       // earned in the campaign; a Buy sells what credits buy. With no durable
-      // storage there is no wallet and the tab is the preview. Packs stay
-      // disabled (`PURCHASES_OPEN`).
+      // storage there is no wallet and the tab is the preview. Nothing is sold
+      // for money: the game is bought once (GH-2043).
       stores: {
         coinSrc: (size) => `${BASE}ui/roar_coin/roar_coin_${size}.png`,
         paid: ledgerStore.readAccount().paid,
@@ -1550,15 +1531,6 @@ async function main(): Promise<void> {
         store: versusStore,
         // Seat tickets are per TAB (R-B6): the battlefield's reload rejoins with it.
         session: safeStorageLike(() => window.sessionStorage),
-        // The local account's bought kit goes into the create/join BODY and
-        // nowhere else (per-seat kit): this is the one read of the account on
-        // a room path. The world is built from the room's config, never from it.
-        tiers: () => accountState().ownedTiers,
-        // GH-1384: the branch picks, from the SAME view as the tiers; `roomClaim` sends them only beside the tiers,
-        // never into a matched create, and only while branching is open.
-        picks: () => accountState().ownedPicks,
-        // GH-1102: the Store specials the account owns, by the same path and the same rule.
-        specials: () => kit.ownedStoreSpecials(accountState().boughtUnits),
         ...(signal ? { signal } : {}),
       });
     },
@@ -1850,6 +1822,35 @@ async function main(): Promise<void> {
             } satisfies CreditsDeps),
           ),
       },
+      // GH-2062: the replay viewer. A battlefield, so it owns its focus (its keys reach the game); it boots a spectated one, which drops every order.
+      {
+        name: 'replay',
+        pattern: '/replay',
+        focus: false,
+        mount: async (host) => {
+          const [{ showReplayViewer }, { heldReplay, dropHeldReplay }, { REPLAY_MAX_BYTES }] = await Promise.all([importWithRetry(() => import('./ui/replay-viewer')), importWithRetry(() => import('./net/replay-store')), importWithRetry(() => import('./net/replay-file'))]);
+          const leave = showReplayViewer(host, {
+            build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
+            held: heldReplay,
+            boot: (stageEl, signal, spectate, map) =>
+              bootBattlefield(stageEl, {
+                missionId: null,
+                sandboxMap: map,
+                query: new URLSearchParams(),
+                signal,
+                navigate: (href, opts) => void router.navigate(href, opts),
+                settings: settingsDeps,
+                restart: () => {},
+                spectate,
+              }),
+            back: () => void router.navigate(routes.menu()),
+            pickFile: () => pickJsonFile('.jsonl,.json', REPLAY_MAX_BYTES),
+            save: (name, text) => downloadFile(name, text, 'application/x-ndjson'),
+          });
+          // Leaving lets go of the held match: it is one slot of memory, and the end panel that offered it is gone.
+          return () => { try { leave(); } finally { dropHeldReplay(); } };
+        },
+      },
       { name: 'versus', pattern: '/versus', mount: (host) => importWithRetry(() => import('./ui/versus')).then(({ showVersus }) => showVersus(host, versusDeps)) },
       // Room codes are upper case; a link typed in lower case is the same room.
       { name: 'versus-room', pattern: '/versus/:code', mount: (host, req) => importWithRetry(() => import('./ui/versus')).then(({ showVersusRoom }) => showVersusRoom(host, req.params.code.toUpperCase(), versusDeps)) },
@@ -2052,7 +2053,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** GH-1381: the side this Free play commands (`&side=`): the KDF, the default, everywhere else. The player is seat 0 and
    *  side 0 on either side; only which force stands where changes (`sandbox-sarim.ts`). The extras follow the side
    *  (`sideFlags`) and the room (`roomFlags`), in `bootFlags`, which prints what each dropped. */
-  const { side: playSide, layout: startLayout, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
+  const { side: playSide, layout: startLayout, capacity: simCapacity, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
   // Nothing is mounted yet, so a chunk that will not load throws a `ChunkLoadError` to the router's error card, as the versus kit's does.
   const sarim: typeof SandboxSarim | null = playSide === 'sarim' ? await sandboxSarim() : null;
   if (req.signal.aborted) return () => undefined;
@@ -2532,8 +2533,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // budget for everyone who ever draws breath in a mission rather than for how
   // many stand at once. First Light puts 104 attackers, 7 defenders and 11
   // civilians through it before the player buys anything, and running out is a
-  // thrown error mid-mission, not a graceful cap.
-  const sim = versusWorld?.sim ?? new Sim({ seed: netConfig?.seed ?? SIM_SEED, width: map.width, height: map.height, capacity: 256, humanHeld: seatRules(netConfig).humanHeld });
+  // thrown error mid-mission, not a graceful cap. `simCapacity` is that 256
+  // (`SIM_CAPACITY_DEFAULT`) everywhere but a Free play with `&cap=` (GH-2064,
+  // a perf probe's 300 living units): `bootFlags` gives a mission and a room the default.
+  const sim = versusWorld?.sim ?? new Sim({ seed: netConfig?.seed ?? SIM_SEED, width: map.width, height: map.height, capacity: simCapacity, humanHeld: seatRules(netConfig).humanHeld });
   /** What the ownership check asks of the live sim: single-player is seat 0
    *  on side 0 (R10), so the check runs on one code path, room or none. */
   // GH-1381: a Sarim Free play's seat 0 is Sarim's, so its tunnel verbs and its formations pass the ownership check.
@@ -2907,7 +2910,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? withWoundedTypes(missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), woundsOf)
     : versusRoom
       // A versus room fields its two factions' forces and nothing else.
-      ? withWoundedTypes(rk().versusUnitTypes(versusFactions, versusWorld?.specialsBySide), woundsOf)
+      ? withWoundedTypes(rk().versusUnitTypes(versusFactions), woundsOf)
       : sarim !== null
         ? withWoundedTypes(sarim.sarimSandboxUnitTypes({ civ: wantCiv }), woundsOf)
         : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), woundsOf);
@@ -4714,7 +4717,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     const menu = pauseMenuDeps();
     pauseHandle = pauseMenu(document.body, {
       ...menu,
-      ...(report ? { openOn: 'feedback' as const, feedback: rk().withoutReplay(menu.feedback) } : {}),
+      // GH-2061: a desync's form is anonymous in what it SHOWS as well as what it sends (no contact field, no tester line, no
+      // replay), and its note is `desyncNote`: no contact, no ids, none of the match's usage figures.
+      ...(report
+        ? { openOn: 'feedback' as const, feedback: rk().desyncFeedback(menu.feedback, (sub, signal) => fb.send(rk().desyncNote(sub, fbWhere()), { signal })) }
+        : {}),
       // An ended or voided match cannot be given up (N1b task 10): Quit,
       // which leaves, stands in for Surrender.
       ...(surrenderOffered(r.status()) ? { onSurrender } : {}),
@@ -4730,13 +4737,18 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  is closed first and reopened there; it never asks the room to pause. */
   const reportDesync = (tick: number): void => {
     if (room === null || netConfig === null || netSeat === null) return;
-    const kit = rk();
-    const line = t('net.desync.draft', { code: netConfig.code, time: kit.matchClock(tick), seat: netSeat });
-    holdDraft(kit.desyncReportDraft(readDraft(fb.storage), line));
-    closeOpenDialog();
-    pauseHandle?.close();
-    pauseHandle = null;
-    roomPause(room, true);
+    rk().desyncReporter({
+      code: netConfig.code,
+      seat: netSeat,
+      readDraft: () => readDraft(fb.storage),
+      holdDraft,
+      openReport: () => {
+        closeOpenDialog();
+        pauseHandle?.close();
+        pauseHandle = null;
+        roomPause(room, true);
+      },
+    })(tick);
   };
   const resume = (): void => {
     if (room !== null) {
@@ -7228,6 +7240,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           tutLineContested = read.contested;
           for (const input of read.inputs) tut = advance(tut, input, now);
         }
+        // GH-1408: whether the enemy is all gone, for a lesson that needs a
+        // live one. Read-only, like the line above.
+        tut = advance(tut, fieldCensus(sim.state.side, sim.state.alive, sim.entityCount), now);
         tut = advance(tut, { kind: 'tick' }, now);
         refreshHudShown();
         // GH-345, the Conduct beat (the last): the beat that reveals Conduct opens its invoice, and
@@ -7476,12 +7491,16 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const roomDigestAbsent = (): number => {
     throw new Error('runFrames: a room step must carry its own dataDigest (B6-6)');
   };
+  /** GH-2062: this match's own command log, for the replay viewer. A match this page plays from tick 0 (a room, an offline match); never a
+   *  spectated game (that IS a replay), a campaign or a sandbox. It reads the frames and changes none (`net/live-recording.ts`). */
+  const recording = vk !== null && versusRoom && !spectating && netConfig !== null ? new vk.LiveRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, config: netConfig }) : null;
   const frameStep: FrameStep = {
     transport,
     sim,
     seatWorld,
     runTick,
     config: netConfig,
+    ...(recording !== null ? { beforeFrame: recording.beforeFrame } : {}),
     afterFrame: (tick, digest) => producer?.onFrame(tick, digest),
     // N3 Task 3: a versus room folds its economy runtime's digest (0 in a mirror
     // room, which has none), as the AI harness does; single-player is never asked.
@@ -7593,9 +7612,12 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     netFlags?.hide();
     advisorPanel?.onPresence(null);
     const endPoints = pointsViewNow();
+    // GH-2062: the match as it ran, closed on the sim's own tick and hash and held for the viewer. Null when it was not whole (a rejoin).
+    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig) : null;
     netEnd = rk().showNetEnd(document.body, result, me, {
       again: () => req.navigate(routes.versus()),
       menu: () => req.navigate(routes.menu()),
+      ...(kept !== null ? { replay: () => req.navigate(routes.replay()) } : {}),
       // No frame runs after the tick that decided the match, so this is the
       // board both seats stopped on.
       score: { score: rk().scoreOf(sim), names: scoreNames },
@@ -8161,7 +8183,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     }
     // The advisor's 2 s deadline counts the frames that run here, so a room pause holds it.
     if (netEnd === null && room !== null && !ordersWait(room.status())) advisorPanel?.frame();
-    if (netEnd === null || rk().lineOverMatchEnd(transport.status())) netStatus?.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null);
+    if (netEnd === null || rk().lineOverMatchEnd(transport.status())) netStatus?.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null, versusRoom ? room?.outageSince() ?? null : null);
     // A room's pause (either seat's) quiets the mix and dims the strip as a
     // local pause does; the room's status is the only thing that says so.
     if (room !== null) {

@@ -91,7 +91,7 @@ class Player {
   readonly desyncs: [number, [number, number]][] = [];
   readonly endings: { reason: string; seat?: Seat }[] = [];
   readonly t: WsTransport;
-  constructor(loop: Loop, ticket: string, public digest: (tick: number) => number | null) {
+  constructor(loop: { open: () => SocketLike }, ticket: string, public digest: (tick: number) => number | null) {
     this.t = new WsTransport(loop.open, ticket, BUILD, {
       onStart: (c) => { this.configs.push(c); },
       onLobby: (_seats, you) => { this.lobbies.push(you); },
@@ -700,5 +700,93 @@ describe('room loop: the player who drops loses', () => {
     await loop.flush();
     expect(p0.endings).toEqual([{ reason: 'left', seat: 1 }]);
     expect(loserOf(p0)).toBe(1);
+  });
+});
+
+/** GH-2061 (B5): the network under ONE seat fails and comes back, with the seat's own reconnect loop running (unlike
+ *  `detach()`, which ends the transport). A cut drops the seat's live socket with no `bye` and makes every `open` fail
+ *  until `restore()`, as a browser's failed WebSocket does: it fires `close` and nothing else. */
+class Link {
+  down = false;
+  private readonly own: Wire[] = [];
+  constructor(private readonly loop: Loop) {}
+  readonly open = (): SocketLike => {
+    if (this.down) {
+      const dead: SocketLike = { onopen: null, onmessage: null, onclose: null, send: () => { throw new Error('connecting'); }, close: () => {} };
+      void Promise.resolve().then(() => dead.onclose?.({}));
+      return dead;
+    }
+    const before = this.loop.wires.length;
+    const s = this.loop.open();
+    this.own.push(...this.loop.wires.slice(before));
+    return s;
+  };
+  cut(): void { this.down = true; for (const w of this.own) if (w.live) w.drop(); }
+  restore(): void { this.down = false; }
+}
+
+describe('room loop: a seat cut for 5, 30 and 61 s ends in a reconnect or a result, never a hang (GH-2061, B5)', () => {
+  /** A versus match, seat 1 on a cuttable link, 30 ticks in. */
+  async function cutMatch(): Promise<{ loop: Loop; link: Link; p0: Player; p1: Player }> {
+    const state = new FakeState();
+    const room = new MatchRoom(state, env, YIELD);
+    expect((await room.fetch(new Request('https://room/create', { method: 'POST', body: JSON.stringify({ code: CODE, matchId: CODE, map: 'tel_marum', build: BUILD, player: 'Host', callsign: 'Host', mode: 'versus' }) }))).status).toBe(200);
+    expect((await room.fetch(new Request('https://room/join', { method: 'POST', body: JSON.stringify({ player: 'Guest', callsign: 'Guest' }) }))).status).toBe(200);
+    const loop = new Loop(room);
+    watchdogs.set(loop, state);
+    const link = new Link(loop);
+    const exp = NOW + 3600 * 1000;
+    const p0 = new Player(loop, await signTicket(SECRET, { matchId: CODE, seat: 0, player: 'Host', exp }), sameHash);
+    const p1 = new Player(link, await signTicket(SECRET, { matchId: CODE, seat: 1, player: 'Guest', exp }), sameHash);
+    await loop.flush();
+    p0.t.ready();
+    p1.t.ready();
+    await loop.flush();
+    await step(loop, [p0, p1], 30);
+    return { loop, link, p0, p1 };
+  }
+
+  for (const seconds of [5, 30] as const) {
+    it(`cut ${seconds} s: the seat reconnects by itself, the other seat sees it come back, no ending, and both run the same frames`, async () => {
+      const { loop, link, p0, p1 } = await cutMatch();
+      link.cut();
+      await loop.flush();
+      await step(loop, [p0, p1], 5);
+      // While it is cut the cut seat reads a lost link and the other seat reads the forfeit clock.
+      expect(p1.t.status()).toEqual({ kind: 'stalled', reason: 'connecting', seat: null });
+      expect(p0.t.forfeitClock()?.seat).toBe(1);
+      await step(loop, [p0, p1], seconds * 1000 / TICK_MS - 5);
+      link.restore();
+      await step(loop, [p0, p1], 2 * RECONNECT_DELAY_MS / TICK_MS);
+      expect([...p0.endings, ...p1.endings]).toEqual([]);
+      expect(p1.t.status().kind).toBe('live');
+      expect(p0.t.status().kind).toBe('live');
+      expect(p0.t.forfeitClock()).toBeNull();
+      expect(p1.t.stats().reconnects.count).toBe(1);
+      // The room mints no frame while a seat is gone: the match resumes from the tick it stopped on, for both.
+      const atBack = p1.taken.length;
+      await step(loop, [p0, p1], 40);
+      expect(p1.ticks()).toEqual(range(p1.taken.length));
+      expect(p1.taken).toEqual(p0.taken.slice(0, p1.taken.length));
+      expect(p1.taken.length).toBeGreaterThan(atBack + 20);
+    });
+  }
+
+  it('cut 61 s: the room ends the match at 60 s, and the seat is told the result the moment its link is back: a forfeit it lost, the same on both seats', async () => {
+    const { loop, link, p0, p1 } = await cutMatch();
+    link.cut();
+    await loop.flush();
+    await step(loop, [p0, p1], 61 * 1000 / TICK_MS);
+    // The other seat was told at 60 s while the cut seat still waited.
+    expect(p0.endings).toEqual([{ reason: 'forfeit', seat: 1 }]);
+    expect(p1.endings).toEqual([]);
+    expect(p1.t.status()).toEqual({ kind: 'stalled', reason: 'connecting', seat: null });
+    link.restore();
+    await step(loop, [p0, p1], 2 * RECONNECT_DELAY_MS / TICK_MS);
+    expect(p1.endings).toEqual([{ reason: 'forfeit', seat: 1 }]);
+    expect(p1.t.status()).toEqual({ kind: 'closed', reason: 'forfeit' });
+    await step(loop, [p0, p1], 10);
+    expect([endingLoser('forfeit', 1), p0.taken.at(-1)?.tick]).toEqual([1, p1.taken.at(-1)?.tick]);
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
   });
 });

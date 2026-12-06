@@ -72,7 +72,13 @@ export const checkCount = (ticks: number, every: number): number => (ticks <= 0 
 export interface SparseFrame { t: number; c: Stamped[] }
 export interface ReplayFile { header: ReplayHeader; frames: SparseFrame[]; end: ReplayEnd }
 
-export type ReplayRefusal = 'bad_file' | 'build_mismatch' | 'incomplete';
+/** The largest replay text this page reads, in characters (GH-2062). A real one is a few hundred KiB: a command is
+ *  a line and most ticks carry none, so 32 MiB is far above any honest file and far below a tab-freezing one. */
+export const REPLAY_MAX_BYTES = 32 * 1024 * 1024;
+/** The largest header line. A real one is about 1 KiB. */
+export const REPLAY_MAX_HEADER_CHARS = 64 * 1024;
+
+export type ReplayRefusal = 'bad_file' | 'build_mismatch' | 'incomplete' | 'too_big';
 
 export class ReplayRefused extends Error {
   constructor(readonly code: ReplayRefusal, why: string, readonly detail: { fileBuild?: string } = {}) {
@@ -121,9 +127,15 @@ function headerOf(v: unknown, build: string): ReplayHeader {
 /** A frames file's text as a value. Throws `ReplayRefused`: `build_mismatch` when its build is not `build`,
  *  `incomplete` when it has no `end` line (a game still being written, or one that was cut off), else `bad_file`. */
 export function parseReplay(text: string, o: { build: string }): ReplayFile {
+  // The size, then the header alone, BEFORE the whole file is split: a huge or hostile file is refused for what its
+  // first line says (or for being huge) without a line array the size of the file.
+  if (text.length > REPLAY_MAX_BYTES) throw new ReplayRefused('too_big', `the file is ${text.length} characters, the most read is ${REPLAY_MAX_BYTES}`);
+  const firstEnd = text.indexOf('\n');
+  const firstLine = firstEnd === -1 ? text : text.slice(0, firstEnd);
+  if (firstLine.length > REPLAY_MAX_HEADER_CHARS) throw bad('the first line is too long to be a header');
+  if (firstLine === '') throw bad(text === '' ? 'the file is empty' : 'the first line is empty');
+  const header = headerOf(parseLine(firstLine, 1), o.build);
   const lines = text.split('\n').filter((l) => l !== '');
-  if (lines.length === 0) throw bad('the file is empty');
-  const header = headerOf(parseLine(lines[0], 1), o.build);
   const last = parseLine(lines[lines.length - 1], lines.length);
   if (lines.length < 2 || !isRec(last) || last.kind !== 'end') throw new ReplayRefused('incomplete', 'the file has no end line');
   if (!isTick(last.ticks) || !isStr(last.outcome) || !isStr(last.by)) throw bad('the end line is malformed');
