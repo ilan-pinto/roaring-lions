@@ -1856,17 +1856,24 @@ async function main(): Promise<void> {
       {
         name: 'skirmish',
         pattern: '/skirmish',
-        mount: (host) =>
-          importWithRetry(() => import('./ui/skirmish')).then(({ showSkirmish }) =>
+        mount: (host) => {
+          const { playComputer, discardComputer } = versusDeps;
+          // A build with no offline computer match has no skirmish: the path is a redirect to the menu, not a dead screen.
+          if (playComputer === undefined || discardComputer === undefined) {
+            void router.navigate(routes.menu());
+            return () => undefined;
+          }
+          return importWithRetry(() => import('./ui/skirmish')).then(({ showSkirmish }) =>
             showSkirmish(host, {
               maps: versusDeps.maps,
-              playComputer: versusDeps.playComputer!,
-              discardComputer: versusDeps.discardComputer!,
+              playComputer,
+              discardComputer,
               callsign: () => versusDeps.callsign.get(),
               navigate: (href) => void router.navigate(href),
               back: routes.menu(),
             }),
-          ),
+          );
+        },
       },
       // Room codes are upper case; a link typed in lower case is the same room.
       { name: 'versus-room', pattern: '/versus/:code', mount: (host, req) => importWithRetry(() => import('./ui/versus')).then(({ showVersusRoom }) => showVersusRoom(host, req.params.code.toUpperCase(), versusDeps)) },

@@ -42,25 +42,26 @@ describe('the skirmish screen walks every versus map and both factions', () => {
     expect([...ids].sort()).toEqual([...GROUNDS].sort());
   });
 
-  it.each(GROUNDS)('%s offers the pairings it plays, and starts the open ones', async (id) => {
-    const { stage, playComputer, navigate } = mount();
-    const row = stage.querySelector<HTMLElement>(`[data-map="${id}"]`)!;
-    const sides = [...row.querySelectorAll<HTMLButtonElement>('button[data-matchup]')];
-    const matchups = sides.map((b) => b.dataset.matchup);
-    expect(matchups).toEqual(FACTION_GROUNDS.includes(id) ? ['kdf', 'sarim', 'mirror'] : ['mirror']);
-    for (const b of sides) {
+  it.each(GROUNDS)('%s offers the pairings it plays, and starts EVERY open one', async (id) => {
+    const expected = FACTION_GROUNDS.includes(id) ? ['kdf', 'sarim', 'mirror'] : ['mirror'];
+    const first = mount();
+    const offered = [...first.stage.querySelectorAll<HTMLButtonElement>(`[data-map="${id}"] button[data-matchup]`)].map((b) => b.dataset.matchup);
+    expect(offered).toEqual(expected);
+    // One fresh screen per pairing: the screen locks while arming and unlocks only on a failure.
+    for (const matchup of expected) {
+      const { stage, playComputer, navigate } = mount();
+      const b = stage.querySelector<HTMLButtonElement>(`[data-map="${id}"] button[data-matchup="${matchup}"]`);
+      expect(b, `${id} ${matchup}`).not.toBeNull();
       if (UNREAD.includes(id)) {
-        expect(b.disabled).toBe(true);
+        expect(b?.disabled).toBe(true);
         continue;
       }
-      expect(b.disabled).toBe(false);
-      b.click();
+      expect(b?.disabled).toBe(false);
+      b?.click();
       await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
-      expect(playComputer).toHaveBeenLastCalledWith(expect.objectContaining({ map: id, matchup: b.dataset.matchup }));
+      expect(playComputer).toHaveBeenCalledTimes(1);
+      expect(playComputer).toHaveBeenLastCalledWith(expect.objectContaining({ map: id, matchup }));
       expect(navigate).toHaveBeenLastCalledWith(`${routes.sandbox(id)}?net=armed-token`);
-      navigate.mockClear();
-      // The screen locks while arming and unlocks only on a failure; remount for the next side.
-      return;
     }
   });
 
