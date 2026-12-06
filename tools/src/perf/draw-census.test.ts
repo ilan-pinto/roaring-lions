@@ -14,23 +14,53 @@ const BUDGET: CensusBudget = {
   shadowPerUnit: 4,
   shadowTolerance: 0.02,
   maxEmptyShadowCalls: 40,
+  farShadowPerUnit: 3,
+  farShadowTolerance: 0.02,
 };
 
 const stats = { samples: 1, avgMs: 0, medianMs: 0, p95Ms: 0, maxMs: 0, totalMs: 0 };
-function checkpoint(target: number, living: number, calls: number[], shadow: number): CheckpointReport {
+function checkpoint(target: number, living: number, calls: number[], shadow: number, farShadow?: number): CheckpointReport {
   const shadowCalls = calls.map(() => shadow);
-  return { target, livingAtMeasure: living, tickCount: 135, tick: stats, render: null, synced: null, census: { calls, triangles: calls.map(() => 1), shadowCalls } };
+  const farCensus = farShadow === undefined ? {} : { farCensus: { calls, triangles: calls.map(() => 1), shadowCalls: calls.map(() => farShadow) } };
+  return { target, livingAtMeasure: living, tickCount: 135, tick: stats, render: null, synced: null, census: { calls, triangles: calls.map(() => 1), shadowCalls }, ...farCensus };
 }
 /** `shadow300` is the shadow-pass calls at the 300 checkpoint (the empty scene draws 30): 1030 = 4 a unit over 250 living. */
-function report(emptyCalls: number[], at300: number[], living = 250, shadow300 = 1030): BackendReport {
+function report(emptyCalls: number[], at300: number[], living = 250, shadow300 = 1030, farShadow300: number | null = 780): BackendReport {
   return {
     backend: 'three',
     quality: 'high',
     canvas: { cssWidth: 1280, cssHeight: 720, pixelRatio: 1, bufferWidth: 1280, bufferHeight: 720 },
     emptyCensus: { calls: emptyCalls, triangles: emptyCalls.map(() => 1), shadowCalls: emptyCalls.map(() => 30) },
-    checkpoints: [checkpoint(65, 65, [900, 900, 900], 300), checkpoint(300, living, at300, shadow300)],
+    checkpoints: [checkpoint(65, 65, [900, 900, 900], 300), checkpoint(300, living, at300, shadow300, farShadow300 ?? undefined)],
   };
 }
+
+describe('the far-zoom shadow reading (GH-2067)', () => {
+  // 780 shadow calls at zoom 0.5 over an empty scene of 30: (780 - 30) / 250 = 3 a unit, the pinned figure.
+  it('passes at the pinned figure', () => {
+    const v = censusVerdict(report([100, 100, 100], [3100, 3100, 3100]), BUDGET, []);
+    expect(v.kind).toBe('pass');
+    if (v.kind === 'pass') expect(v.reading.farShadowPerUnit).toBe(3);
+  });
+
+  it('fails OVER when the foot figures are back in the pass: 1030 calls is the play-zoom figure, 4 a unit against 3', () => {
+    // mutation: setFarShadow a no-op (every figure keeps casting at any zoom), the far census reads what play zoom reads
+    expect(censusVerdict(report([100, 100, 100], [3100, 3100, 3100], 250, 1030, 1030), BUDGET, []).kind).toBe('over-budget');
+  });
+
+  it('fails UNDER when more than the figures left it, and reads an unrun census as the instrument failing, never a pass', () => {
+    // mutation: the `farShadowPerUnit < flo` branch dropped; the missing-census guard returning pass
+    expect(censusVerdict(report([100, 100, 100], [3100, 3100, 3100], 250, 1030, 600), BUDGET, []).kind).toBe('over-budget');
+    expect(censusVerdict(report([100, 100, 100], [3100, 3100, 3100], 250, 1030, null), BUDGET, []).kind).toBe('instrument');
+  });
+
+  it('is pinned: finite and held to a band no wider than the play-zoom shadow figure', () => {
+    expect(Number.isFinite(CENSUS_BUDGET.farShadowPerUnit)).toBe(true);
+    expect(CENSUS_BUDGET.farShadowTolerance).toBeLessThanOrEqual(CENSUS_BUDGET.shadowTolerance);
+    // far is a saving over play zoom, never more: a pin above the play-zoom pin is a gate that lets the figures back in
+    expect(CENSUS_BUDGET.farShadowPerUnit).toBeLessThan(CENSUS_BUDGET.shadowPerUnit);
+  });
+});
 
 describe('censusVerdict', () => {
   it('passes inside the band: (3100 - 100) / 250 = 12 calls a unit', () => {
