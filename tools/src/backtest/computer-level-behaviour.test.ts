@@ -1,0 +1,77 @@
+// GH-2059: the levels PLAY differently, not only field different forces. The pure readings first (literal orders, literal camps), then real matches.
+import { describe, expect, it } from 'vitest';
+import { fx, type Command } from '@lions/sim';
+import { COMPUTER_LEVEL_IDS } from '@lions/data';
+import { LEVEL_BEHAVIOUR, commanderOptionsOf } from '../../../packages/app/src/net/computer/level-behaviour';
+import { aimOf } from '../../../packages/app/src/net/computer/commander';
+import type { SideView } from '../../../packages/app/src/net/computer/view';
+import { campShare, classify, emptyProfile, fold, identicalLevels, kindOf, playProfiled, type Profile } from './computer-level-behaviour';
+
+const OWN: [number, number] = [40, 40];
+const ENEMY: [number, number] = [10, 10];
+const at = (t: [number, number]) => ({ x: fx.from(t[0] + 0.5), y: fx.from(t[1] + 0.5) });
+const move = (ids: number[], t: [number, number]): Command => ({ kind: 'move', ids, ...at(t) }) as Command;
+const attack = (ids: number[], t: [number, number]): Command => ({ kind: 'attackMove', ids, ...at(t), sweep: true }) as Command;
+
+describe('classify reads an order against the two camps', () => {
+  it('a single unit sent to the enemy standoff is a scout; a group sent to the own camp is a retreat', () => {
+    expect(classify(move([1], [14, 14]), OWN, ENEMY)).toBe('scout');
+    expect(classify(move([1, 2, 3], [41, 41]), OWN, ENEMY)).toBe('retreat');
+    expect(classify(move([1, 2], [25, 25]), OWN, ENEMY)).toBeNull();
+  });
+  it('a swept attack-move is a march: at the camp, or at something seen', () => {
+    expect(classify(attack([1, 2], [10, 10]), OWN, ENEMY)).toBe('march-camp');
+    expect(classify(attack([1, 2], [25, 18]), OWN, ENEMY)).toBe('march-other');
+    expect(classify(attack([1], [25, 18]), OWN, ENEMY)).toBe('march-other');
+    expect(classify({ kind: 'attackMove', ids: [1, 2], ...at([10, 10]) } as Command, OWN, ENEMY)).toBeNull();
+  });
+});
+
+describe('the march target: camp, contacts, weakest', () => {
+  const c = (id: number, type: string, hp: number, tile: [number, number]) => ({ id, type, hp, tile, inSight: true as const, seenTick: 0 });
+  const view = { camp: OWN, enemyCamp: ENEMY, contacts: [c(7, 'mbt_lavi', 100, [20, 20]), c(3, 'inf_squad', 40, [30, 30]), c(5, 'inf_squad', 40, [22, 22])] } as unknown as SideView;
+  it('contacts keeps every contact (rush as it is), camp none, weakest the cheapest-by-worth one', () => {
+    expect(aimOf(view, 'contacts')).toHaveLength(3);
+    expect(aimOf(view, 'camp')).toEqual([]);
+    const w = aimOf(view, 'weakest');
+    expect(w.map((x) => x.id)).toEqual([3]); // ids 3 and 5 tie on worth (inf_squad, 40 hp): the one nearer the seat's camp (40,40) wins, (30,30) over (22,22)
+  });
+});
+
+describe('the levels, in the shipped table', () => {
+  it('every level has a behaviour, and no two are the same in kind', () => {
+    for (const id of COMPUTER_LEVEL_IDS) expect(LEVEL_BEHAVIOUR[id]).toBeDefined();
+    const kinds = COMPUTER_LEVEL_IDS.map((id) => JSON.stringify(commanderOptionsOf(id)));
+    expect(new Set(kinds).size).toBe(COMPUTER_LEVEL_IDS.length);
+    expect(commanderOptionsOf(undefined)).toEqual({});
+  });
+});
+
+describe('identicalLevels (the probe\'s self-check) goes red when two levels play the same', () => {
+  const mk = (level: Profile['level'], scout: number, retreat: number, atCamp: number): Profile => ({ ...emptyProfile(level), games: 4, scoutOrders: scout, retreatOrders: retreat, marchOrders: 10, marchAtCamp: atCamp });
+  it('distinct readings pass', () => {
+    expect(identicalLevels([mk('easy', 0, 0, 9), mk('medium', 3, 0, 2), mk('hard', 3, 5, 2)])).toEqual([]);
+  });
+  it('medium made hard (the mutation) is named', () => {
+    const v = identicalLevels([mk('easy', 0, 0, 9), mk('medium', 3, 5, 2), mk('hard', 3, 5, 2)]);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toContain('medium and hard play the same');
+  });
+});
+
+describe('real matches: each level plays as its table says (one map, fixed plan)', () => {
+  it('against rush on tel_marum the readings differ by level in kind', () => {
+    const profiles = COMPUTER_LEVEL_IDS.map((l) => emptyProfile(l));
+    for (const p of profiles) for (const seed of [89000, 89001]) playProfiled('tel_marum', p.level, 'rush', seed, p);
+    const by = Object.fromEntries(profiles.map((p) => [p.level, p])) as Record<string, Profile>;
+    expect(by.easy.scoutOrders).toBe(0);
+    expect(by.medium.scoutOrders).toBeGreaterThan(0);
+    expect(by.hard.scoutOrders).toBeGreaterThan(0);
+    expect(by.easy.retreatOrders).toBe(0);
+    expect(by.medium.retreatOrders).toBe(0);
+    expect(campShare(by.easy)).toBeGreaterThan(campShare(by.medium));
+    expect(identicalLevels(profiles)).toEqual([]);
+    fold(by.easy, null);
+    void kindOf;
+  }, 600_000);
+});

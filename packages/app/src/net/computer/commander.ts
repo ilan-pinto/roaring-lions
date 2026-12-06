@@ -83,6 +83,8 @@ export interface PolicyResult {
   commands: Command[];
   /** Units the seat's straggler sweep must leave where they stand (they hold a zone). */
   keep: ReadonlySet<number>;
+  /** GH-2059: where the seat's straggler sweep aims too (`aimOf`), so a level's target choice holds for every order the seat gives, not only the march. Absent: `contacts`, as before. */
+  target?: MarchTarget;
 }
 
 export type CommanderPolicy = (view: SideView, ctx: CommanderContext) => PolicyResult;
@@ -96,7 +98,17 @@ export interface CommanderOptions { defend?: boolean; zones?: boolean; produce?:
   retreat?: boolean;
   /** Slice 4, OFF unless asked for: hold the march until the seat's strength beats the strongest force it has seen, and mass again after a lost engagement. */
   mass?: boolean;
+  /**
+   * GH-2059, where the march (task 5) aims, from the same fog-honest view:
+   *   `contacts` (the default, `rush` as it is): the centroid of every contact in sight, else the enemy camp;
+   *   `camp`: always the enemy camp, whatever is in sight (it walks past a fight it could take);
+   *   `weakest`: the contact in sight worth the least (`cost x hp`, ties by nearest the camp, then the lower id), else the camp: it takes the fight it wins first.
+   * Whole-number comparisons; no new tuned number.
+   */
+  target?: MarchTarget;
 }
+
+export type MarchTarget = 'contacts' | 'camp' | 'weakest';
 
 const MAX_IDS_PER_COMMAND = 256;
 const tileCentre = (t: number): number => fx.from(t + 0.5);
@@ -126,6 +138,19 @@ function march(ids: readonly number[], to: readonly [number, number], sweep: boo
     out.push({ kind: 'attackMove', ids: ids.slice(i, i + MAX_IDS_PER_COMMAND), x: tileCentre(to[0]), y: tileCentre(to[1]), ...(sweep ? { sweep: true } : {}) });
   }
   return out;
+}
+
+/** The contacts the march aims by (`rush` reads them as its target: none means the enemy camp). */
+export function aimOf(view: SideView, mode: MarchTarget): SideView['contacts'] {
+  if (mode === 'contacts') return view.contacts;
+  if (mode === 'camp' || view.contacts.length === 0) return [];
+  let best = view.contacts[0];
+  const worth = (c: SideView['contacts'][number]): number => costOf(c.type) * c.hp;
+  for (const c of view.contacts) {
+    const dw = worth(c) - worth(best);
+    if (dw < 0 || (dw === 0 && (dist(c.tile, view.camp) < dist(best.tile, view.camp) || (dist(c.tile, view.camp) === dist(best.tile, view.camp) && c.id < best.id)))) best = c;
+  }
+  return [best];
 }
 
 /**
@@ -181,6 +206,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
   const counterOn = o.counter === true;
   const retreatOn = o.retreat === true;
   const massOn = o.mass === true;
+  const targetMode: MarchTarget = o.target ?? 'contacts';
   /** Units ordered home and not yet released (slice 3), and the foe's value that beat them (`cost x hp`). */
   const retreating = new Set<number>();
   /** Where each retreating unit stood at the last decision: one that has not moved a tile since is stuck. */
@@ -409,7 +435,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
       }
     }
     const free = view.units.filter((u) => !taken.has(u.id) && !keep.has(u.id));
-    commands.push(...(rush({ ...view, units: free }) as Command[]));
-    return { commands, keep };
+    commands.push(...(rush({ ...view, units: free, contacts: aimOf(view, targetMode) }) as Command[]));
+    return { commands, keep, ...(targetMode === 'contacts' ? {} : { target: targetMode }) };
   };
 }
