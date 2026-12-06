@@ -1,5 +1,5 @@
 {
   "units": [],
-  "rules": ["The computer opponent now plays differently by level: Easy does not scout and marches straight at your camp, Medium sends a scout and goes where it sees you, and Hard also pulls a losing group back and takes your weakest unit in sight first."],
+  "rules": ["The computer plays differently by level: Easy marches at your camp, Medium scouts, Hard also retreats a losing group and hits your weakest unit first."],
   "fixes": []
 }
