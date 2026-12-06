@@ -19,7 +19,7 @@ import { FogTracker } from './fog-tracker';
 import { OrderDesk } from './order-desk';
 import { REALTIME_EVERY_TICKS, rush } from './policy';
 import { sideView, type SideView } from './view';
-import type { CommanderPolicy } from './commander';
+import { aimOf, type CommanderPolicy } from './commander';
 import { zoneFacts } from './zones';
 
 /** A script the seat can run in place: it answers at once. (`rush` and `passive` do; a slow or external policy is the arena's.) */
@@ -125,7 +125,8 @@ export class ComputerSeat {
         ? { commands: this.policy(view), keep: new Set<number>() as ReadonlySet<number> }
         : this.o.commander(view, { zones: zoneFacts(world, this.o.side) });
       for (const cmd of decided.commands) this.desk.submit(cmd, tick);
-      for (const cmd of sweepStragglers(view, decided.commands, decided.keep)) this.desk.submit(cmd, tick);
+      const aimed = 'target' in decided && decided.target !== undefined ? { ...view, contacts: aimOf(view, decided.target) } : view;
+      for (const cmd of sweepStragglers(aimed, decided.commands, decided.keep)) this.desk.submit(cmd, tick);
     }
     this.desk.onTick(tick);
     return this.out.splice(0).map((cmd) => ({ seat: this.o.seat, seq: this.seq++, cmd }));
