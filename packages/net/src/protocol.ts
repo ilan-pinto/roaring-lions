@@ -46,7 +46,7 @@ export const FORFEIT_MS = 60_000;
 
 /** `Command['kind']` as a value, so a wire command can be checked at runtime. */
 export const COMMAND_KINDS = [
-  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue',
+  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend',
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
   'enterTunnel', 'vent',
@@ -260,6 +260,7 @@ export function cleanCommand(v: unknown): Command | null {
       return ids === null || (c.mode !== 'raid' && c.mode !== 'exit') ? null : { kind, ids, mode: c.mode };
     case 'attack':
     case 'rescue':
+    case 'tend': // GH-1946: the medic's tend order, the same shape as a rescue
       return ids === null || !isInt(c.target) ? null : { kind, ids, target: c.target };
     case 'reveal':
       return isInt(c.side) && isInt(c.x) && isInt(c.y) ? { kind, side: c.side, x: c.x, y: c.y } : null;

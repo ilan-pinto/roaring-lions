@@ -299,7 +299,8 @@
         "radius_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 64 },
         "treat_s": { "type": "number", "exclusiveMinimum": 0, "maximum": 1600 },
         "drag_speed_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-        "carry_speed_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+        "carry_speed_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "tend_radius_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 64, "description": "GH-1946 (the medic heal design, D3): how far an idle medic with no wounded in reach looks for a damaged friendly foot squad to walk to and stand beside, so its aura heals it. Absent: the medic never tends, which is every unit before the job was switched on." }
       }
     },
     "mobility": {

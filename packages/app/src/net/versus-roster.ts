@@ -71,5 +71,18 @@ export const VERSUS_HELD_UNITS: ReadonlySet<string> = new Set([
  * one, wounds included (see `VERSUS_HELD_UNITS`).
  */
 export function versusRoster(): readonly VersusRosterUnit[] {
-  return (Object.values(units) as VersusRosterUnit[]).filter((u) => !VERSUS_HELD_UNITS.has(u.id));
+  return (Object.values(units) as VersusRosterUnit[]).filter((u) => !VERSUS_HELD_UNITS.has(u.id)).map(withoutTend);
+}
+
+/**
+ * GH-1946 (the medic heal design, D11): the medic's TEND job is CLOSED in every versus room until the 54-cell fairness read, so a room registers
+ * the medic without `rescue.tend_radius_tiles` (`validateCommand` refuses the `tend` order there too). A unit with no such field is returned
+ * ITSELF, by reference, so every room before the switch-on is byte-identical. The open set is data (this function), not a map id.
+ */
+export function withoutTend(u: VersusRosterUnit): VersusRosterUnit {
+  const r = (u as { rescue?: { tend_radius_tiles?: number } }).rescue;
+  if (r === undefined || r.tend_radius_tiles === undefined) return u;
+  const rest: Record<string, number> = { ...r } as Record<string, number>;
+  delete rest.tend_radius_tiles;
+  return { ...u, rescue: rest } as VersusRosterUnit;
 }
