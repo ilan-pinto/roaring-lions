@@ -16,7 +16,7 @@ describe('desyncReportDraft', () => {
   it('an empty draft becomes a bug report that names the room', () => {
     expect(desyncReportDraft(EMPTY_DRAFT, LINE)).toEqual({ kind: 'bug', text: LINE, contact: '' });
   });
-  it('keeps the contact and anything the player had already written, below the line', () => {
+  it('keeps what the player had already written, below the line, and leaves the saved contact in the draft for their next ordinary note (GH-2061)', () => {
     const d = desyncReportDraft({ kind: 'idea', text: 'More maps please', contact: 'dana@example.org' }, LINE);
     expect(d).toEqual({ kind: 'bug', text: `${LINE}\n\nMore maps please`, contact: 'dana@example.org' });
   });

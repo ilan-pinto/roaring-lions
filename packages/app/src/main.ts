@@ -4705,7 +4705,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     const menu = pauseMenuDeps();
     pauseHandle = pauseMenu(document.body, {
       ...menu,
-      ...(report ? { openOn: 'feedback' as const, feedback: rk().withoutReplay(menu.feedback) } : {}),
+      // GH-2061: a desync's form is anonymous in what it SHOWS as well as what it sends (no contact field, no tester line, no
+      // replay), and its note is `desyncNote`: no contact, no ids, none of the match's usage figures.
+      ...(report
+        ? { openOn: 'feedback' as const, feedback: rk().desyncFeedback(menu.feedback, (sub, signal) => fb.send(rk().desyncNote(sub, fbWhere()), { signal })) }
+        : {}),
       // An ended or voided match cannot be given up (N1b task 10): Quit,
       // which leaves, stands in for Surrender.
       ...(surrenderOffered(r.status()) ? { onSurrender } : {}),
@@ -4721,13 +4725,18 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  is closed first and reopened there; it never asks the room to pause. */
   const reportDesync = (tick: number): void => {
     if (room === null || netConfig === null || netSeat === null) return;
-    const kit = rk();
-    const line = t('net.desync.draft', { code: netConfig.code, time: kit.matchClock(tick), seat: netSeat });
-    holdDraft(kit.desyncReportDraft(readDraft(fb.storage), line));
-    closeOpenDialog();
-    pauseHandle?.close();
-    pauseHandle = null;
-    roomPause(room, true);
+    rk().desyncReporter({
+      code: netConfig.code,
+      seat: netSeat,
+      readDraft: () => readDraft(fb.storage),
+      holdDraft,
+      openReport: () => {
+        closeOpenDialog();
+        pauseHandle?.close();
+        pauseHandle = null;
+        roomPause(room, true);
+      },
+    })(tick);
   };
   const resume = (): void => {
     if (room !== null) {
@@ -8155,7 +8164,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     }
     // The advisor's 2 s deadline counts the frames that run here, so a room pause holds it.
     if (netEnd === null && room !== null && !ordersWait(room.status())) advisorPanel?.frame();
-    if (netEnd === null || rk().lineOverMatchEnd(transport.status())) netStatus?.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null);
+    if (netEnd === null || rk().lineOverMatchEnd(transport.status())) netStatus?.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null, versusRoom ? room?.outageSince() ?? null : null);
     // A room's pause (either seat's) quiets the mix and dims the strip as a
     // local pause does; the room's status is the only thing that says so.
     if (room !== null) {
