@@ -9,9 +9,12 @@ import { pseudo } from '../i18n/pseudo';
 import { missingKeys, setCatalogue } from '../i18n/t';
 import { runFrames, seatWorldFor } from '../net/frame-step';
 import { buildMatchWorld, matchTick } from '../net/match-world';
-import { parseReplay, serializeReplay, type ReplayFile } from '../net/replay-file';
+import { parseReplay, serializeReplay, type ReplayDoc, type ReplayFile } from '../net/replay-file';
 import { ReplayTransport } from '../net/replay-transport';
 import { SCRIPT_BUILD, SCRIPT_TICKS, playScriptedMatch } from '../net/replay-game.test-helper';
+import { MISSION_ID, buildMissionWorld, missionTick, playScriptedMission } from '../net/mission-game.test-helper';
+import { isMissionReplay, parseAnyReplay, type MissionReplayFile } from '../net/replay-file';
+import type { MissionReplayRun } from '../net/mission-replay';
 import type { SpectatorHandle } from '../net/spectator';
 import { VIEWER_SPEEDS, viewerDigestText, viewerErrorKey, showReplayViewer, type ReplayViewerDeps, type ViewerSpectate } from './replay-viewer';
 
@@ -29,19 +32,21 @@ const lossy = ((): ReplayFile => {
 interface Rig {
   host: HTMLElement; deps: ReplayViewerDeps; clock: { ms: number }; disposed: number; backs: number; saved: { name: string; text: string }[];
   boots: { stage: HTMLElement; signal: AbortSignal; spectate: ViewerSpectate; map: string }[];
+  /** GH-2104: what `bootMission` was handed, in order. */
+  missionBoots: { stage: HTMLElement; signal: AbortSignal; run: MissionReplayRun }[];
   timers: (() => void)[]; setViewer: Mock<(v: 0 | 1 | 'all') => void>;
   /** The battlefield's loop: `ms` of wall time, then the frames the transport has released, run by the real per-frame body. */
   pump(ms: number): number;
   tick(): number;
   landBoot(): void;
 }
-function rig(o: { held?: ReplayFile | null; picked?: (string | null | Error)[]; manualBoot?: boolean; failBoot?: boolean } = {}): Rig {
+function rig(o: { held?: ReplayDoc | null; picked?: (string | null | Error)[]; manualBoot?: boolean; failBoot?: boolean } = {}): Rig {
   const held = o.held === undefined ? match.file : o.held;
   const picks = [...(o.picked ?? [])];
-  const r = { disposed: 0, backs: 0, saved: [], boots: [], timers: [], clock: { ms: 1000 }, setViewer: vi.fn<(v: 0 | 1 | 'all') => void>() } as unknown as Rig;
+  const r = { disposed: 0, backs: 0, saved: [], boots: [], missionBoots: [], timers: [], clock: { ms: 1000 }, setViewer: vi.fn<(v: 0 | 1 | 'all') => void>() } as unknown as Rig;
   r.host = document.createElement('div');
   document.body.appendChild(r.host);
-  let world: ReturnType<typeof buildMatchWorld> | null = null;
+  let world: { sim: { tickCount: number } } | null = null;
   let step: Parameters<typeof runFrames>[0] | null = null;
   let landIt: () => void = () => {};
   r.landBoot = () => landIt();
@@ -54,6 +59,17 @@ function rig(o: { held?: ReplayFile | null; picked?: (string | null | Error)[]; 
   r.deps = {
     build: SCRIPT_BUILD,
     held: () => held,
+    // The battlefield's own mission boot, headless: the world the run's inputs build, the frames the screen's transport releases.
+    bootMission: async (stage, signal, run) => {
+      r.missionBoots.push({ stage, signal, run });
+      if (o.failBoot === true) throw new Error('no battlefield');
+      const w = buildMissionWorld({ missionId: run.missionId, seed: run.seed, inputs: run.inputs });
+      world = w;
+      step = { transport: run.transport, sim: w.sim, seatWorld: seatWorldFor(null, w.sim), config: null, runTick: () => { missionTick(w); } };
+      run.hooks.onReady({ read: () => ({ tick: w.sim.tickCount }), digest: () => ({ tick: w.sim.tickCount, hash: w.sim.hash() }) });
+      const dispose = (): void => { r.disposed++; };
+      return o.manualBoot === true ? new Promise((res) => { landIt = () => res(dispose); }) : dispose;
+    },
     boot: async (stage, signal, spectate, map) => {
       r.boots.push({ stage, signal, spectate, map });
       if (o.failBoot === true) throw new Error('no battlefield');
@@ -408,5 +424,176 @@ describe('the disposer contract', () => {
     await settle();
     q<HTMLButtonElement>('[data-act="leave"]').click();
     expect(r.backs).toBe(1);
+  });
+});
+
+// --- GH-2104: a finished single-player mission, in the same viewer ---------------------------------------------------------------
+// The stub battlefield is `buildMissionWorld` (the boot's own world, from the inputs the screen hands it) and the frames the screen's
+// transport releases, run by `runFrames` and `missionTick`: the digest the player reads comes from a real replay of a real scripted mission.
+describe('a replayed mission', () => {
+  const sp = playScriptedMission();
+  const spText = serializeReplay(sp.file);
+  const lossyMission = ((): MissionReplayFile => {
+    const f = parseAnyReplay(spText, { build: SCRIPT_BUILD }) as MissionReplayFile;
+    f.frames = f.frames.filter((fr) => fr.t !== 60);
+    return f;
+  })();
+  const NAME = 'Foothold, as the player reads it';
+  const missionRig = (o: Parameters<typeof rig>[0] = {}): Rig => {
+    const r = rig({ held: sp.file, ...o });
+    r.deps.missionName = (id) => (id === MISSION_ID ? NAME : null);
+    return r;
+  };
+  const runMission = (r: Rig): void => {
+    q<HTMLButtonElement>('.rl-replay-bar__speeds [data-speed="4"]').click();
+    for (let frames = 0; r.tick() < sp.live.tick && frames < 20_000; frames++) r.pump(16);
+    paint(r);
+    r.missionBoots[0].run.hooks.onEnd();
+  };
+
+  it('boots the mission battlefield, not the match one, from what the FILE says: its seed, its descriptor, its frames, its length', async () => {
+    const r = missionRig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    expect(r.boots).toHaveLength(0);
+    expect(r.missionBoots).toHaveLength(1);
+    const { stage, run } = r.missionBoots[0];
+    expect(stage.classList.contains('rl-replay-stage')).toBe(true);
+    expect(run.missionId).toBe(MISSION_ID);
+    expect(run.seed).toBe(sp.file.header.mission.seed);
+    expect(run.capTicks).toBe(sp.live.tick);
+    expect(run.inputs).toEqual({ ledger: {}, boughtUnits: new Set(), ownedTiers: {}, ownedPicks: {}, deploy: null, amendments: [] });
+    expect(run.transport).toBeInstanceOf(ReplayTransport);
+    expect((run.transport as ReplayTransport).total).toBe(sp.live.tick);
+    // The watcher's HUD and a sink that drops every order: a command queued on the transport goes nowhere.
+    expect(run.shown.has('dock')).toBe(false);
+    expect(run.sink.queueCommand({ kind: 'halt', ids: [1] })).toBeUndefined();
+    // The bar names the mission, has no seats to look through, and says the camera is free.
+    expect(bar()?.textContent).toContain(NAME);
+    expect(bar()?.querySelector('.rl-replay-bar__views')).toBeNull();
+    expect(bar()?.textContent).toContain('Free camera: pan and zoom as in a match. Orders are not accepted.');
+  });
+
+  it('at the end it reads its own state against the mission\'s: the same final hash says so, and the verdict shows', async () => {
+    const r = missionRig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    runMission(r);
+    expect(r.tick()).toBe(sp.live.tick);
+    const d = q('.rl-replay-bar__digest');
+    expect(d.hidden).toBe(false);
+    expect(d.textContent).toBe('The replay ended in the same state as the mission');
+    expect(d.classList.contains('rl-good')).toBe(true);
+    expect(q('.rl-replay-bar__verdict').textContent).toBe('Mission accomplished');
+  });
+
+  it('a replay of a log that lost an order says it differs, with both end states (falsification)', async () => {
+    const r = missionRig({ held: lossyMission });
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    runMission(r);
+    const d = q('.rl-replay-bar__digest');
+    expect(d.classList.contains('rl-bad')).toBe(true);
+    expect(d.classList.contains('rl-good')).toBe(false);
+    const recorded = (sp.live.hash >>> 0).toString(16).padStart(8, '0');
+    expect(d.textContent).toMatch(/^The replay differs from the mission: it ended at \d+:\d\d with check code [0-9a-f]{8}, the mission at \d+:\d\d with [0-9a-f]{8}$/);
+    expect(d.textContent).toContain(`the mission at ${d.textContent?.match(/the mission at (\d+:\d\d)/)?.[1]} with ${recorded}`);
+    expect(d.textContent).not.toContain(`check code ${recorded}`);
+  });
+
+  it('builds the mission from the descriptor in the FILE, never from this machine: an altered descriptor is another mission, and says so', async () => {
+    const altered = parseAnyReplay(spText, { build: SCRIPT_BUILD }) as MissionReplayFile;
+    altered.header.mission.start.tiers = { inf_squad: { armour: 3 } };
+    const r = missionRig({ held: altered });
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    expect(r.missionBoots[0].run.inputs.ownedTiers).toEqual({ inf_squad: { armour: 3 } });
+    runMission(r);
+    expect(q('.rl-replay-bar__digest').classList.contains('rl-bad')).toBe(true);
+  });
+
+  it('save writes the mission file, and the file the player opens plays and reaches the same hash', async () => {
+    const r = missionRig();
+    const leave = showReplayViewer(r.host, r.deps);
+    await settle();
+    q<HTMLButtonElement>('[data-act="save"]').click();
+    leave();
+    expect(r.saved).toHaveLength(1);
+    expect(r.saved[0].name).toBe(`${MISSION_ID}-${sp.live.tick}.replay.jsonl`);
+    const back = parseAnyReplay(r.saved[0].text, { build: SCRIPT_BUILD });
+    expect(isMissionReplay(back)).toBe(true);
+    expect(back).toEqual(sp.file);
+    expect(JSON.parse(r.saved[0].text.split('\n')[0])).toMatchObject({ kind: 'header', v: 3, mission: { id: MISSION_ID, start: sp.file.header.mission.start } });
+
+    const o = missionRig({ held: null, picked: [r.saved[0].text] });
+    showReplayViewer(o.host, o.deps);
+    (o.host.querySelector('[data-act="open"]') as HTMLButtonElement).click();
+    await settle();
+    expect(o.missionBoots).toHaveLength(1);
+    expect(o.host.querySelector('.rl-replay-notice')).toBeNull();
+    runMission(o);
+    expect(q('.rl-replay-bar__digest').textContent).toBe('The replay ended in the same state as the mission');
+  });
+
+  it('refuses a mission file from another build, an unfinished one and one whose descriptor is not a start, and boots nothing for any', async () => {
+    const lines = spText.trimEnd().split('\n');
+    const header = JSON.parse(lines[0]) as { mission: { start: unknown } };
+    const noStart = [JSON.stringify({ ...header, mission: { ...header.mission, start: { nothing: 1 } } }), ...lines.slice(1)].join('\n');
+    const r = missionRig({ held: null, picked: [spText.replace(SCRIPT_BUILD, '0.0.0+other'), lines.slice(0, -1).join('\n'), noStart] });
+    showReplayViewer(r.host, r.deps);
+    const open = r.host.querySelector('[data-act="open"]') as HTMLButtonElement;
+    const said = async (): Promise<string> => { open.click(); await settle(); return r.host.querySelector('.rl-replay-notice__message')?.textContent ?? ''; };
+    expect(await said()).toBe(`This replay was recorded on build 0.0.0+other and this is build ${SCRIPT_BUILD}, so it is not played.`);
+    expect(await said()).toBe('That replay is unfinished');
+    expect(await said()).toBe('That replay file could not be read');
+    expect(r.boots).toHaveLength(0);
+    expect(r.missionBoots).toHaveLength(0);
+    expect(bar()).toBeNull();
+  });
+
+  it('every string the page draws goes through t(): under the pseudo-locale nothing is plain, and no key is missing', async () => {
+    setCatalogue('pseudo', en, pseudo);
+    const base = missingKeys().length;
+    const r = missionRig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    runMission(r);
+    const words = chrome(document.body);
+    expect(words.length).toBeGreaterThan(10);
+    for (const w of words) expect(w.startsWith('⟦') && w.endsWith('⟧'), `unbracketed: ${w}`).toBe(true);
+    expect(missingKeys().length).toBe(base);
+  });
+
+  it('leaving aborts the boot, disposes the battlefield once and leaves nothing on the page; a boot that lands late is disposed the moment it lands', async () => {
+    const r = missionRig();
+    const dispose = showReplayViewer(r.host, r.deps);
+    await settle();
+    const tr = r.missionBoots[0].run.transport as ReplayTransport;
+    dispose(); dispose();
+    expect(r.disposed).toBe(1);
+    expect(r.missionBoots[0].signal.aborted).toBe(true);
+    expect(tr.status()).toEqual({ kind: 'closed', reason: 'left' });
+    expect(bar()).toBeNull();
+    expect(r.host.childElementCount).toBe(0);
+    expect(document.body.childElementCount).toBe(1);      // the rig's host and nothing else
+
+    const late = missionRig({ manualBoot: true });
+    const leave = showReplayViewer(late.host, late.deps);
+    await settle();
+    leave();
+    expect(late.disposed).toBe(0);
+    late.landBoot();
+    await settle();
+    expect(late.disposed).toBe(1);
+  });
+
+  it('a battlefield that cannot be shown puts the notice back with the reason', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = missionRig({ failBoot: true });
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    warn.mockRestore();
+    expect(bar()).toBeNull();
+    expect(r.host.textContent).toContain('The battlefield could not be shown');
   });
 });
