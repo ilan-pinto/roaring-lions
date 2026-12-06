@@ -18,7 +18,7 @@
 import type * as THREE from 'three';
 
 /** Below this `camera.zoom` the infantry's casting meshes leave the shadow pass. */
-export const FAR_SHADOW_ZOOM = 0.0;
+export const FAR_SHADOW_ZOOM = 0.6;
 
 /** At and above this zoom they cast again. Above the switch-off so a zoom held near 0.6 cannot flip every frame. */
 export const FAR_SHADOW_ZOOM_NEAR = 0.66;
