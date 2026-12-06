@@ -2,7 +2,7 @@
 // docs/PERFORMANCE.md, R2.
 //
 //   pnpm perf:cadence -- --port=5264 [--units=65,150,300] [--quality=high,medium,low] [--repeat=2] [--frames=900]
-//                        [--map=beit_sahwan_outskirts] [--cap=512] [--floor] [--throttle=4,20] [--busy=20] [--throttle-units=65]
+//                        [--map=beit_sahwan_outskirts] [--cap=512] [--floor] [--throttle=4,20] [--busy=20] [--gpuload=400] [--throttle-units=65]
 //                        [--throttle-quality=low]
 //                        [--out=<file.json>]
 //
@@ -53,7 +53,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
 const TAG = 'live-cadence';
 const VIEWPORT = { width: 1280, height: 720 } as const;
-const DPR = 1;
+/** The default device pixel ratio (`--dpr` changes it, for a GPU-plane twin). */
+const DPR_DEFAULT = 1;
 /** The lead's own dev server. Never measured against, never started on. */
 const LEAD_PORT = 5177;
 
@@ -69,9 +70,11 @@ interface Args {
   floor: boolean;
   throttles: number[];
   busy: number[];
+  gpuload: number[];
   throttleUnits: number;
   throttleQuality: Quality;
   out: string | null;
+  dpr: number;
 }
 
 function parseArgs(argv: readonly string[]): Args {
@@ -95,29 +98,40 @@ function parseArgs(argv: readonly string[]): Args {
     floor: argv.includes('--floor'),
     throttles: (get('throttle') ?? '').split(',').filter(Boolean).map(Number),
     busy: (get('busy') ?? '').split(',').filter(Boolean).map(Number),
+    gpuload: (get('gpuload') ?? '').split(',').filter(Boolean).map(Number),
     throttleUnits: nums('throttle-units', '65')[0] ?? 65,
     throttleQuality,
     out: get('out') ?? null,
+    dpr: Number(get('dpr') ?? DPR_DEFAULT),
   };
 }
 
 /** Installed before any page script: a rAF recorder that is OFF until a window opens, and a long-task observer
- *  (`low-end.ts`'s RECORDER_INIT, the tick count kept, the per-frame timings left out). */
+ *  (`low-end.ts`'s RECORDER_INIT): per presented frame, its timestamp, the ticks it ran, their time, and the time
+ *  `renderer.frame()` took (its CPU share, submission included). */
 const RECORDER_INIT = `(() => {
-  const R = { on: false, t: [], ticks: [], long: [], curTicks: 0 };
+  const R = { on: false, t: [], ticks: [], tickMs: [], draw: [], long: [], fires: 0, curTicks: 0, curTick: 0, curDraw: 0 };
   window.__cadence = R;
   const raf = window.requestAnimationFrame.bind(window);
-  const loop = (ts) => { if (R.on) { R.t.push(ts); R.ticks.push(R.curTicks); } R.curTicks = 0; raf(loop); };
+  const loop = (ts) => { if (R.on) { R.t.push(ts); R.ticks.push(R.curTicks); R.tickMs.push(R.curTick); R.draw.push(R.curDraw); } R.curTicks = 0; R.curTick = 0; R.curDraw = 0; raf(loop); };
   raf(loop);
   try { new PerformanceObserver((l) => { if (R.on) for (const e of l.getEntries()) R.long.push(e.duration); }).observe({ type: 'longtask', buffered: false }); } catch (e) {}
 })();`;
 
-/** Counts sim ticks per presented frame, on the live instance, once. Adds one closure call per tick (20 a second). */
+/** Wraps `sim.tick` (count, time, and the \`fire\` events it returns) and `renderer.frame` (time, and on request the
+ *  draw calls of one whole frame) on the live instances, once: `low-end.ts`'s WRAP. Draw calls are summed by hand
+ *  with \`info.autoReset\` off for that one frame, because a frame is several \`render()\` calls. */
 const WRAP_TICK = `(() => {
   const L = window.__lions, R = window.__cadence;
   if (R.wrapped) return; R.wrapped = true;
   const tick = L.sim.tick.bind(L.sim);
-  L.sim.tick = (...a) => { R.curTicks++; return tick(...a); };
+  L.sim.tick = (...a) => { const t0 = performance.now(); const ev = tick(...a); R.curTick += performance.now() - t0; R.curTicks++;
+    if (R.on && ev) for (const e of ev) if (e.kind === 'fire') R.fires++; return ev; };
+  const frame = L.renderer.frame.bind(L.renderer);
+  const info = L.renderer.renderer && L.renderer.renderer.info;
+  L.renderer.frame = (...a) => { const count = R.count && info; if (count) { info.autoReset = false; info.reset(); }
+    const t0 = performance.now(); frame(...a); R.curDraw += performance.now() - t0;
+    if (count) { R.calls = info.render.calls; R.tris = info.render.triangles; info.autoReset = true; R.count = false; } };
 })()`;
 
 /** Tops the world up to `target` living units through `sim.spawn`, both sides in turn; returns what it read back. */
@@ -148,12 +162,32 @@ const TOP_UP = (target: number): string => `(() => {
     s.spawn(tmpl[k][made[k] % tmpl[k].length], k, t[1] * F + F / 2, t[2] * F + F / 2);
     made[k]++; k = 1 - k;
   }
-  return { before, after: living(), made, capacity: s.capacity, lifetime: s.entityCount ?? null };
+  const types = {}; for (const u of [...L.units(0), ...L.units(1)]) types[u.type] = (types[u.type] || 0) + 1;
+  return { before, after: living(), made, capacity: s.capacity, lifetime: s.entityCount ?? null, types };
 })()`;
 
 /** The second falsification: a rAF callback that spins `ms` of main-thread work every frame, beside the app's loop. */
 const BUSY = (ms: number): string => `(() => { const raf = window.requestAnimationFrame.bind(window);
   const spin = () => { const end = performance.now() + ${ms}; while (performance.now() < end) {} raf(spin); }; raf(spin); })()`;
+
+/** The GPU-plane falsification: a second WebGL2 canvas over the viewport (opacity 0.02, so it is composited and its work
+ *  must finish before the frame presents) drawing one full-screen triangle a frame whose fragment shader loops `n`
+ *  times a pixel. One draw call and no readback: it adds GPU time and almost no main-thread time, which
+ *  `renderer.frame()`'s own time (printed beside the cadence) shows. */
+const GPU_LOAD = (n: number): string => `(() => {
+  const c = document.createElement('canvas'); c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio;
+  Object.assign(c.style, { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', opacity: '0.02', pointerEvents: 'none', zIndex: '2147483647' });
+  document.body.appendChild(c);
+  const gl = c.getContext('webgl2'); if (!gl) throw new Error('no webgl2 for the GPU load');
+  const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\\nvoid main(){ vec2 v = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(v * 2.0 - 1.0, 0.0, 1.0); }'));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float; uniform float u; out vec4 o; void main(){ vec2 q = gl_FragCoord.xy * 0.001 + u; float a = 0.0; for (int i = 0; i < ${n}; i++) { a += sin(q.x * float(i) + a) * cos(q.y + a * 0.5); } o = vec4(fract(a), 0.0, 0.0, 1.0); }'));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const loc = gl.getUniformLocation(p, 'u'); const raf = window.requestAnimationFrame.bind(window); let k = 0;
+  const draw = () => { gl.viewport(0, 0, c.width, c.height); gl.useProgram(p); gl.uniform1f(loc, (k++ % 97) * 0.01); gl.drawArrays(gl.TRIANGLES, 0, 3); raf(draw); };
+  raf(draw);
+})()`;
 
 /** Kills every living unit through the sim's own debug kill: the near-empty floor scene. */
 const KILL_ALL = `(() => { const L = window.__lions; const ids = [...L.units(0), ...L.units(1)].map((u) => u.id); for (const id of ids) L.sim.debugKill(id); return ids.length; })()`;
@@ -232,19 +266,29 @@ export function windowStats(t: readonly number[], ticks: readonly number[], long
   };
 }
 
+/** The loop's own work per presented frame: `renderer.frame()`'s time over every frame, and the tick time over the
+ *  frames that ran a tick (20 Hz under a 60 Hz loop, so two frames in three run none). Pure. */
+export function workStats(draw: readonly number[], tickMs: readonly number[], ticks: readonly number[]): { drawP50: number; drawP95: number; tickP50: number; tickP95: number } {
+  const d = [...draw].sort((a, b) => a - b);
+  const tk = tickMs.filter((_, i) => (ticks[i] ?? 0) > 0).sort((a, b) => a - b);
+  return { drawP50: pct(d, 50), drawP95: pct(d, 95), tickP50: pct(tk, 50), tickP95: pct(tk, 95) };
+}
+
 interface Cell {
   units: number;
   quality: Quality;
   repeat: number;
-  kind: 'grid' | 'floor' | 'twin-plain' | 'twin-throttled' | 'twin-busy';
+  kind: 'grid' | 'floor' | 'twin-plain' | 'twin-throttled' | 'twin-busy' | 'twin-gpu';
   throttle: number;
   /** ms of busy-wait injected into every frame (a rAF callback beside the app's), 0 for none. */
   busy: number;
+  /** fragment-shader iterations a pixel of the GPU-only load (a second canvas), 0 for none. */
+  gpuload: number;
 }
 
-async function measureCell(browser: Browser, url: string, cell: Cell, frames: number): Promise<Record<string, unknown>> {
+async function measureCell(browser: Browser, url: string, cell: Cell, frames: number, dpr: number): Promise<Record<string, unknown>> {
   const load = os.loadavg().map((v) => +v.toFixed(2));
-  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: DPR });
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: dpr });
   await context.addInitScript(musicOffInitScript({}, { quality: cell.quality }));
   await context.addInitScript(RECORDER_INIT);
   const page: Page = await context.newPage();
@@ -269,14 +313,16 @@ async function measureCell(browser: Browser, url: string, cell: Cell, frames: nu
     const cdp = await context.newCDPSession(page);
     if (cell.throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cell.throttle });
     if (cell.busy > 0) await page.evaluate(BUSY(cell.busy));
+    if (cell.gpuload > 0) await page.evaluate(GPU_LOAD(cell.gpuload));
     const start = await page.evaluate(READ_WORLD);
-    await page.evaluate(() => { const R = (window as unknown as { __cadence: { on: boolean; t: number[]; ticks: number[]; long: number[] } }).__cadence; R.t = []; R.ticks = []; R.long = []; R.on = true; });
+    await page.evaluate(() => { const R = (window as unknown as { __cadence: Record<string, unknown> }).__cadence; R.t = []; R.ticks = []; R.tickMs = []; R.draw = []; R.long = []; R.fires = 0; R.count = true; R.on = true; });
     await page.waitForFunction((n) => (window as unknown as { __cadence: { t: number[] } }).__cadence.t.length > n, frames, { timeout: 600_000, polling: 250 });
-    const raw = await page.evaluate(() => { const R = (window as unknown as { __cadence: { on: boolean; t: number[]; ticks: number[]; long: number[] } }).__cadence; R.on = false; return { t: R.t, ticks: R.ticks, long: R.long }; });
+    const raw = await page.evaluate(() => { const R = (window as unknown as { __cadence: { on: boolean; t: number[]; ticks: number[]; tickMs: number[]; draw: number[]; long: number[]; fires: number; calls?: number; tris?: number } }).__cadence; R.on = false; return { t: R.t, ticks: R.ticks, tickMs: R.tickMs, draw: R.draw, long: R.long, fires: R.fires, calls: R.calls ?? null, tris: R.tris ?? null }; });
     const end = await page.evaluate(READ_WORLD);
     if (cell.throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const stats = windowStats(raw.t.slice(0, frames + 1), raw.ticks.slice(0, frames + 1), raw.long);
-    return { ...cell, load, preset, topUp, killed, camera, start, end, stats, errors };
+    const work = workStats(raw.draw.slice(1, frames + 1), raw.tickMs.slice(1, frames + 1), raw.ticks.slice(1, frames + 1));
+    return { ...cell, dpr, load, preset, topUp, killed, camera, start, end, stats, work: { ...work, fires: raw.fires, calls: raw.calls, tris: raw.tris }, errors };
   } finally {
     await context.close();
   }
@@ -295,12 +341,13 @@ async function main(): Promise<void> {
   const url = `http://localhost:${port}/?sandbox=${args.map}&cap=${args.cap}`;
   const cells: Cell[] = [];
   for (let repeat = 1; repeat <= args.repeat; repeat++) {
-    for (const units of args.units) for (const quality of args.qualities) cells.push({ units, quality, repeat, kind: 'grid', throttle: 1, busy: 0 });
-    if (args.floor) for (const quality of args.qualities) cells.push({ units: 0, quality, repeat, kind: 'floor', throttle: 1, busy: 0 });
-    if (args.throttles.length || args.busy.length) {
-      cells.push({ units: args.throttleUnits, quality: args.throttleQuality, repeat, kind: 'twin-plain', throttle: 1, busy: 0 });
-      for (const k of args.throttles) cells.push({ units: args.throttleUnits, quality: args.throttleQuality, repeat, kind: 'twin-throttled', throttle: k, busy: 0 });
-      for (const ms of args.busy) cells.push({ units: args.throttleUnits, quality: args.throttleQuality, repeat, kind: 'twin-busy', throttle: 1, busy: ms });
+    for (const units of args.units) for (const quality of args.qualities) cells.push({ units, quality, repeat, kind: 'grid', throttle: 1, busy: 0, gpuload: 0 });
+    if (args.floor) for (const quality of args.qualities) cells.push({ units: 0, quality, repeat, kind: 'floor', throttle: 1, busy: 0, gpuload: 0 });
+    if (args.throttles.length || args.busy.length || args.gpuload.length) {
+      cells.push({ units: args.throttleUnits, quality: args.throttleQuality, repeat, kind: 'twin-plain', throttle: 1, busy: 0, gpuload: 0 });
+      for (const k of args.throttles) cells.push({ units: args.throttleUnits, quality: args.throttleQuality, repeat, kind: 'twin-throttled', throttle: k, busy: 0, gpuload: 0 });
+      for (const ms of args.busy) cells.push({ units: args.throttleUnits, quality: args.throttleQuality, repeat, kind: 'twin-busy', throttle: 1, busy: ms, gpuload: 0 });
+      for (const n of args.gpuload) cells.push({ units: args.throttleUnits, quality: args.throttleQuality, repeat, kind: 'twin-gpu', throttle: 1, busy: 0, gpuload: n });
     }
   }
   let server: ChildProcess | null = null;
@@ -310,21 +357,23 @@ async function main(): Promise<void> {
     server = await ensureDevServer(port, REPO_ROOT, TAG);
     const gl = await readUnmaskedRenderer(browser);
     if (gpu === 'metal' && !/Metal/i.test(gl)) throw new Error(`${TAG}: asked for Metal, the page reads "${gl}"`);
-    const head = `[${TAG}] ${gl} | ${VIEWPORT.width}x${VIEWPORT.height} CSS at DPR ${DPR} | ${url} | ${args.frames} intervals a window | ${cells.length} cells | node ${process.version}, ${os.cpus().length} cores`;
+    const head = `[${TAG}] ${gl} | ${VIEWPORT.width}x${VIEWPORT.height} CSS at DPR ${args.dpr} | ${url} | ${args.frames} intervals a window | ${cells.length} cells | node ${process.version}, ${os.cpus().length} cores`;
     console.log(head);
     for (const cell of cells) {
-      const r = await measureCell(browser, url, cell, args.frames);
+      const r = await measureCell(browser, url, cell, args.frames, args.dpr);
       results.push({ gl, url, ...r });
       const s = r.stats as Stats;
+      const w = r.work as ReturnType<typeof workStats> & { fires: number; calls: number | null };
       const p = r.preset as { saved: string; shadow: number | null; passes: string[]; buffer: number[] | null; capacity: number };
       const a = r.start as { living: number; inFrame: number; tick: number; vis: string };
       const b = r.end as { living: number; inFrame: number; tick: number; vis: string };
       const warn = [s.simRate < 0.9 ? `SIM ${s.simRate.toFixed(2)}x` : '', a.vis !== 'visible' || b.vis !== 'visible' ? `HIDDEN ${a.vis}/${b.vis}` : '', (r.errors as string[]).length ? `ERRORS ${(r.errors as string[]).length}` : ''].filter(Boolean).join(' ');
       console.log(
-        `[${TAG}] ${cell.kind.padEnd(14)} r${cell.repeat} ${String(cell.units).padStart(3)} ${cell.quality.padEnd(6)} x${cell.throttle}${cell.busy ? ` busy${cell.busy}` : ''}` +
+        `[${TAG}] ${cell.kind.padEnd(14)} r${cell.repeat} ${String(cell.units).padStart(3)} ${cell.quality.padEnd(6)} x${cell.throttle}${cell.busy ? ` busy${cell.busy}` : ''}${cell.gpuload ? ` gpu${cell.gpuload}` : ''}` +
           `  living ${a.living}->${b.living} (in frame ${a.inFrame}) tick ${a.tick}->${b.tick}` +
           `  p50 ${fmt(s.p50)}  p95 ${fmt(s.p95)}  p99 ${fmt(s.p99)}  max ${fmt(s.max)}  >20 ${(s.over20 * 100).toFixed(1)}%  >25 ${(s.over25 * 100).toFixed(1)}%  >34 ${(s.over34 * 100).toFixed(1)}%` +
           `  fps ${s.fps.toFixed(1)}  sim ${s.simRate.toFixed(2)}x  long ${s.longTasks}/${fmt(s.longMax)}` +
+          `  frame() p50/p95 ${fmt(w.drawP50)}/${fmt(w.drawP95)}  tick p50/p95 ${fmt(w.tickP50)}/${fmt(w.tickP95)}  calls ${w.calls}  fires ${w.fires}` +
           `  | saved ${p.saved} shadow ${p.shadow} passes ${p.passes.map((n) => n.replace(/Pass$/, '')).join('+')} buf ${p.buffer?.join('x')} cap ${p.capacity} load ${(r.load as number[]).join('/')}${warn ? '  ' + warn : ''}`
       );
     }

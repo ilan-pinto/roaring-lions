@@ -1,6 +1,6 @@
 // GH-2064: the cadence statistics, against literal oracles (never values recomputed from the code under test).
 import { describe, expect, it } from 'vitest';
-import { pct, windowStats } from './live-cadence';
+import { pct, windowStats, workStats } from './live-cadence';
 
 describe('live-cadence windowStats', () => {
   it('a vsync-bound window: ten frames 16.7 ms apart, two ticks every six frames', () => {
@@ -38,5 +38,16 @@ describe('live-cadence windowStats', () => {
     expect(pct(s, 95)).toBe(10);
     expect(pct(s, 0)).toBe(1);
     expect(pct([], 50)).toBeNaN();
+  });
+
+  it('workStats: frame() time over every frame, tick time only over the frames that ran a tick', () => {
+    const draw = [4, 5, 6, 7, 8, 9, 10, 11, 12, 30];
+    const tickMs = [0, 2.5, 0, 0, 3.5, 0, 0, 1.5, 0, 0];
+    const ticks = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0];
+    const w = workStats(draw, tickMs, ticks);
+    expect(w.drawP50).toBe(9);
+    expect(w.drawP95).toBe(30);
+    expect(w.tickP50).toBe(2.5); // sorted [1.5, 2.5, 3.5]: a per-frame median would read 0
+    expect(w.tickP95).toBe(3.5);
   });
 });
