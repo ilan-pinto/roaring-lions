@@ -133,7 +133,8 @@ room where one seat spawns the bodies and the other does not: the soak must FAIL
   reconnecting; open the menu to leave." It never shows a result of its own: only the room knows (a silent link may not have been
   noticed yet), so the transport keeps trying and the panel comes with the room's `ended`.
 - **A desync's Report is anonymous** (`desync-report.ts`: `desyncReporter`, `desyncNote`). It is still the player's Send (nothing leaves
-  without it), a `pause` bug naming the room, the match time and the seat, and it carries no contact (a previous draft's is dropped),
+  without it), a `pause` bug naming the room, the match time and the seat, and its form shows no contact field and no "Sent as tester" line (`desyncFeedback`; the player's saved draft contact is left
+  alone for their next ordinary note) and it carries no contact,
   no tester label, player or session id, no replay, and none of the force, camera, feed, objectives or conduct. Having no id it is
   counted in the endpoint's `anonymous` bucket (100 a day) and the address's 10 a day; `feedback-ingest.test.ts` pins both.
   `desync-report-flow.test.ts` is the proof: a `desync` message into a real `WsTransport`, the Report button, the form, the POST,

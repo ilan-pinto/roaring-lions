@@ -162,10 +162,10 @@ describe('a seat cut for 5, 30 and 61 s ends in a reconnect or a result screen (
     expect(vi.getTimerCount()).toBeGreaterThan(0);   // and the next try is already scheduled
   });
 
-  it('a room that voids a cut (both seats gone at once) says so in words, not a bare "closed"', () => {
+  it('a room that voids a cut (both seats gone at once) says so on its line, not a bare "closed"', () => {
     const { gone } = setUp();
     gone.sock.recv({ t: 'ended', reason: 'void' });
-    expect(gone.line()).toBe('Match void: no winner');
+    expect(gone.line()).toBe('Match void');
     expect(gone.result()).toBeNull();
   });
 });

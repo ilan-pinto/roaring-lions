@@ -4607,9 +4607,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     req.navigate(routes.campaign());
     return null;
   };
-  /** `report`: the desync Report's menu (GH-2061). Its note goes out anonymously through `desyncNote`: no contact, no ids, none of the
-   *  match's usage figures. */
-  const pauseMenuDeps = (report = false): PauseDeps => ({
+  const pauseMenuDeps = (): PauseDeps => ({
     objectives: liveObjectives,
     paysCredits,
     onResume: resume,
@@ -4669,17 +4667,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             },
             send: async (sub, signal) =>
               fb.send(
-                report
-                  ? rk().desyncNote(sub, fbWhere())
-                  : {
-                      source: 'pause',
-                      category: sub.kind,
-                      text: sub.text,
-                      ...(sub.contact === undefined ? {} : { contact: sub.contact }),
-                      where: fbWhere(),
-                      shot: sub.shot,
-                      replay: sub.replay,
-                    },
+                {
+                  source: 'pause',
+                  category: sub.kind,
+                  text: sub.text,
+                  ...(sub.contact === undefined ? {} : { contact: sub.contact }),
+                  where: fbWhere(),
+                  shot: sub.shot,
+                  replay: sub.replay,
+                },
                 { signal }
               ),
           }
@@ -4715,10 +4711,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     const call = report ? { send: false, note: false } : roomPauseCall(r.status(), roomPausesLeft);
     if (call.send) r.pause();
     const onSurrender = (): void => confirmSurrender(r);
-    const menu = pauseMenuDeps(report);
+    const menu = pauseMenuDeps();
     pauseHandle = pauseMenu(document.body, {
       ...menu,
-      ...(report ? { openOn: 'feedback' as const, feedback: rk().withoutReplay(menu.feedback) } : {}),
+      // GH-2061: a desync's form is anonymous in what it SHOWS as well as what it sends (no contact field, no tester line, no
+      // replay), and its note is `desyncNote`: no contact, no ids, none of the match's usage figures.
+      ...(report
+        ? { openOn: 'feedback' as const, feedback: rk().desyncFeedback(menu.feedback, (sub, signal) => fb.send(rk().desyncNote(sub, fbWhere()), { signal })) }
+        : {}),
       // An ended or voided match cannot be given up (N1b task 10): Quit,
       // which leaves, stands in for Surrender.
       ...(surrenderOffered(r.status()) ? { onSurrender } : {}),

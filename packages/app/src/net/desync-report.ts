@@ -10,8 +10,8 @@
  *
  * GH-2061 (B5): the handler is here, not in `main.ts`, so a test can inject a
  * desync and watch a report reach POST /api/feedback (`desync-report-flow.test.ts`),
- * and a report is ANONYMOUS: it carries no contact, no tester label, no player or
- * session id and none of the match's usage figures (the force, the camera, the
+ * and a report is ANONYMOUS: it shows and carries no contact field, no tester label, no
+ * player or session id and none of the match's usage figures (the force, the camera, the
  * feed, the objectives). The room's own D1 row is the evidence; the note needs
  * only the build, the hardware and the room code.
  */
@@ -20,6 +20,7 @@ import type { FeedbackContext } from '../feedback/context';
 import type { Draft } from '../feedback/draft';
 import { TEXT_MAX, type FeedbackKind } from '../feedback/meta';
 import type { SessionNote } from '../feedback/session';
+import type { PauseDeps } from '../ui/pause';
 import { t } from '../i18n/t';
 import { matchClock } from '../ui/net-status';
 
@@ -28,9 +29,9 @@ import { matchClock } from '../ui/net-status';
  *  second Report does not repeat the line), inside the form's cap. */
 export function desyncReportDraft(prev: Draft, line: string): Draft {
   const rest = prev.text.startsWith(line) ? prev.text.slice(line.length) : prev.text.trim() === '' ? '' : `\n\n${prev.text}`;
-  // The contact a previous note left in the draft is NOT carried: a desync report is anonymous (GH-2061), and a player who wants
-  // an answer types one again.
-  return { kind: 'bug', text: [...`${line}${rest}`].slice(0, TEXT_MAX).join(''), contact: '' };
+  // The saved contact STAYS in the draft: it is the player's for their next ordinary note, and a report must not erase it. It does not
+  // go out with the report: the desync form has no contact field (`desyncFeedback`) and `desyncNote` takes none.
+  return { kind: 'bug', text: [...`${line}${rest}`].slice(0, TEXT_MAX).join(''), contact: prev.contact };
 }
 
 export interface DesyncReporterDeps {
@@ -64,6 +65,15 @@ export function desyncContext(c: FeedbackContext): FeedbackContext {
   delete kept.conduct;
   delete kept.floor;
   return kept;
+}
+
+type FormDeps = NonNullable<PauseDeps['feedback']>;
+
+/** The Feedback form's deps for a desync's Report (GH-2061): anonymous in what it SHOWS as well as what it sends. No "Sent as tester"
+ *  line (`who` is anonymous whoever the player is), no contact field and the desync wording of "what else is sent" (`desync`), no
+ *  replay, and `send` is the desync note's. `undefined` stays `undefined`: no form offered, no report. */
+export function desyncFeedback(fb: FormDeps | undefined, send: FormDeps['send']): FormDeps | undefined {
+  return fb === undefined ? undefined : { ...fb, who: { anonymous: true }, replay: undefined, desync: true, send };
 }
 
 /** The note a desync's form sends: a `pause` bug, anonymous, with the trimmed context. The mission and the map stay (a map id is not

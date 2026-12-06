@@ -11,7 +11,7 @@ describe('netStatusText', () => {
   });
   it('a closed room says why (R35)', () => {
     expect(netStatusText({ kind: 'closed', reason: 'left' }, nameOf)).toBe('The other seat left the match');
-    expect(netStatusText({ kind: 'closed', reason: 'void' }, nameOf)).toBe('Match void: no winner');
+    expect(netStatusText({ kind: 'closed', reason: 'void' }, nameOf)).toBe('Match void');
     expect(netStatusText({ kind: 'closed', reason: 'expired' }, nameOf)).toBe('The room expired');
     expect(netStatusText({ kind: 'closed', reason: 'replaced' }, nameOf)).toBe('This seat was opened in another tab');
     expect(netStatusText({ kind: 'closed', reason: 'build_mismatch' }, nameOf)).toBe('The two seats run different versions of the game');

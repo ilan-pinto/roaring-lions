@@ -6,8 +6,10 @@
 // the note leaves as POST /api/feedback in the Worker's own multipart shape -- validated here against `feedback.schema.json`, the file the
 // Worker's `feedback-meta.ts` is pinned to. The report is anonymous: no contact, no ids, none of the match's usage figures.
 //
-// Falsified (commit message): with `desyncReporter` doing nothing the Report button opens nothing and the first test fails at the form;
-// with `desyncNote` sending the ordinary note the ids and the usage figures reach the wire and the second test fails.
+// The form is anonymous in what it SHOWS as well as in what it sends: no contact field, no "Sent as tester" line (`desyncFeedback`), and the
+// player's saved draft contact is neither carried nor erased. Each of those is paired with the ordinary form, which still shows and sends them.
+// Falsified (commit message): `desyncReporter` doing nothing, `desyncNote` sending the ordinary note, `desyncFeedback` keeping the tester `who`
+// or the contact field, a note that re-sends the contact, and a draft that blanks the saved contact each turn one of these tests red.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL as NodeUrl } from 'node:url';   // jsdom's own URL refuses a file URL
 import AjvModule from 'ajv/dist/2020.js';
@@ -21,7 +23,7 @@ import { DEFAULT_SETTINGS } from '../settings';
 import { LOCALES } from '../i18n/locales';
 import { NetStatusLine } from '../ui/net-status';
 import { pauseMenu } from '../ui/pause';
-import { desyncNote, desyncReporter } from './desync-report';
+import { desyncFeedback, desyncNote, desyncReporter } from './desync-report';
 
 const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
 const validate = new Ajv2020({ allErrors: true }).compile(JSON.parse(readFileSync(fileURLToPath(new NodeUrl('../../../../data/schemas/feedback.schema.json', import.meta.url)), 'utf8')));
@@ -52,37 +54,57 @@ const input: ContextInput = {
   feed: ['Guest destroyed your squad'], settings: { uiScale: 'auto', textSize: 1, motion: 'system', colorVision: 'default' }, errors: [],
 };
 
-interface Sent { url: string; meta: Record<string, unknown>; parts: string[] }
+/** `body`: EVERY part of the multipart request as text, so "never on the wire" is asked of the whole body and not of `meta` alone. */
+interface Sent { url: string; meta: Record<string, unknown>; parts: string[]; body: string }
 
-/** The room: a transport that has just been told of a desync at tick 39, and the machinery `main.ts` wires around it. */
-async function injectDesync(): Promise<{ sent: Promise<Sent>; line: NetStatusLine; transport: WsTransport }> {
-  const sock = fakeSocket();
-  const transport = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {} });
-  sock.onopen?.({});
-  sock.recv({ t: 'start', config: CONFIG });
+const SAVED_CONTACT = 'dana@example.org';
+
+/** The session a note is sent through; `tester` makes the player a labelled tester, otherwise they are anyone (a session id alone). */
+function sessionFor(tester: boolean, fetch: (url: string, init: RequestInit) => Promise<Response>): ReturnType<typeof createFeedbackSession> {
+  return createFeedbackSession({
+    env: { prod: true, hostname: 'play.example.org', query: new URLSearchParams(tester ? 'tester=dana' : ''), storage: null },
+    optedOut: false, build: '0.122.0', commit: '293ef4b1', url: 'https://play.example.org/api/feedback',
+    fetch, ids: () => ({ player: PLAYER, session: SESSION, ...(tester ? { tester: 'dana' } : {}) }), now: () => 1_700_000_000_000,
+  });
+}
+const where = () => ({ context: collectContext(input), map: 'tel_marum', tick: 39 });
+/** The ordinary pause menu on its Feedback tab: what `main.ts` offers outside a desync, its send being the ordinary note's. */
+function openMenu(feedback: NonNullable<Parameters<typeof pauseMenu>[1]['feedback']>): void {
+  pauseMenu(document.body, {
+    objectives: () => [], paysCredits: false, onResume: () => {}, onRestart: () => {}, onQuit: () => {},
+    settings: { get: () => DEFAULT_SETTINGS, set: () => {}, fullscreen: null, audio: null, locales: LOCALES, keymap: null, build: '0.122.0', commit: '', onChange: () => () => {} },
+    build: '0.122.0', isPanKey: () => false, openOn: 'feedback', feedback,
+  });
+}
+/** A fetch that records the request, whole. */
+function recorder(): { fetch: (url: string, init: RequestInit) => Promise<Response>; sent: Promise<Sent> } {
   let resolveSent: (s: Sent) => void = () => {};
   const sent = new Promise<Sent>((r) => { resolveSent = r; });
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     const form = init.body as FormData;
-    const metaPart = form.get('meta');
-    resolveSent({ url, meta: JSON.parse(await (metaPart as Blob).text()) as Record<string, unknown>, parts: [...form.keys()] });
+    const texts: string[] = [];
+    for (const [k, v] of form.entries()) texts.push(`${k}=${typeof v === 'string' ? v : await v.text()}`);
+    resolveSent({ url, meta: JSON.parse(await (form.get('meta') as Blob).text()) as Record<string, unknown>, parts: [...form.keys()], body: texts.join('\n') });
     return new Response(JSON.stringify({ ref: 'FB-1' }), { status: 201 });
   });
-  const session = createFeedbackSession({
-    // A tester, so a note that is NOT anonymous would carry the tester label, the player id and the session id.
-    env: { prod: true, hostname: 'play.example.org', query: new URLSearchParams('tester=dana'), storage: null },
-    optedOut: false, build: '0.122.0', commit: '293ef4b1', url: 'https://play.example.org/api/feedback',
-    fetch, ids: () => ({ player: PLAYER, session: SESSION, tester: 'dana' }), now: () => 1_700_000_000_000,
-  });
-  const where = () => ({ context: collectContext(input), map: 'tel_marum', tick: 39 });
-  const openReport = (): void => {
-    pauseMenu(document.body, {
-      objectives: () => [], paysCredits: false, onResume: () => {}, onRestart: () => {}, onQuit: () => {},
-      settings: { get: () => DEFAULT_SETTINGS, set: () => {}, fullscreen: null, audio: null, locales: LOCALES, keymap: null, build: '0.122.0', commit: '', onChange: () => () => {} },
-      build: '0.122.0', isPanKey: () => false, openOn: 'feedback',
-      feedback: { who: session.who, build: session.build, storage: null, send: (sub, signal) => session.send(desyncNote(sub, where()), { signal }) },
-    });
-  };
+  return { fetch, sent };
+}
+/** The ordinary form's feedback deps, as `main.ts` builds them: `who` from the session, and the contact the player typed sent with the note. */
+const ordinaryDeps = (session: ReturnType<typeof createFeedbackSession>): NonNullable<Parameters<typeof pauseMenu>[1]['feedback']> => ({
+  who: session.who, build: session.build, storage: null,
+  send: (sub, signal) => session.send({ source: 'pause', category: sub.kind, text: sub.text, ...(sub.contact === undefined ? {} : { contact: sub.contact }), where: where(), shot: sub.shot, replay: sub.replay }, { signal }),
+});
+
+/** The room: a transport that has just been told of a desync at tick 39, and the machinery `main.ts` wires around it. */
+async function injectDesync(opts: { tester?: boolean } = {}): Promise<{ sent: Promise<Sent>; line: NetStatusLine; transport: WsTransport }> {
+  const sock = fakeSocket();
+  const transport = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {} });
+  sock.onopen?.({});
+  sock.recv({ t: 'start', config: CONFIG });
+  const { fetch, sent } = recorder();
+  // A tester by default, so a note that is NOT anonymous would carry the tester label, the player id and the session id.
+  const session = sessionFor(opts.tester ?? true, fetch);
+  const openReport = (): void => openMenu(desyncFeedback(ordinaryDeps(session), (sub, signal) => session.send(desyncNote(sub, where()), { signal })) ?? ordinaryDeps(session));
   const report = desyncReporter({ code: CODE, seat: 1, readDraft: () => readDraft(null), holdDraft, openReport });
   const line = new NetStatusLine(document.body, () => 'B', { code: CODE, onReport: report });
   sock.recv({ t: 'desync', tick: 39, hashes: [1, 2] });
@@ -117,7 +139,7 @@ describe('an injected desync ends in a report through the feedback path (GH-2061
 
   it('the report is anonymous: no contact, no tester, player or session id, and none of the match\'s usage figures', async () => {
     // A contact left in the draft by an earlier note must not ride along.
-    holdDraft({ kind: 'idea', text: '', contact: 'dana@example.org' });
+    holdDraft({ kind: 'idea', text: '', contact: SAVED_CONTACT });
     const { sent } = await injectDesync();
     document.querySelector<HTMLButtonElement>('.rl-net-status [data-act="report"]')?.click();
     document.querySelector<HTMLButtonElement>('.rl-feedback__send')?.click();
@@ -141,5 +163,67 @@ describe('an injected desync ends in a report through the feedback path (GH-2061
     await session.send({ source: 'pause', category: 'bug', text: 'x', where: { context: collectContext(input) } });
     expect(seen).toMatchObject({ tester: 'dana', player: PLAYER, session: SESSION });
     expect(seen).toHaveProperty('context.force');
+  });
+
+  // GH-2061 review F1/F2: a non-tester with a contact saved from an earlier note.
+  it('a non-tester\'s desync form has no contact field, and the contact saved in their draft is on no part of the request', async () => {
+    holdDraft({ kind: 'idea', text: '', contact: SAVED_CONTACT });
+    const { sent } = await injectDesync({ tester: false });
+    document.querySelector<HTMLButtonElement>('.rl-net-status [data-act="report"]')?.click();
+    expect(document.querySelector('.rl-feedback')).not.toBeNull();
+    expect(document.querySelector('.rl-feedback__contact')).toBeNull();
+    expect(document.querySelector('.rl-feedback')?.textContent).not.toMatch(/reach you|E-mail or Discord/);
+    document.querySelector<HTMLButtonElement>('.rl-feedback__send')?.click();
+    const note = await sent;
+    expect(note.meta).not.toHaveProperty('contact');
+    expect(note.body).not.toContain(SAVED_CONTACT);
+    expect(note.body).not.toMatch(/dana/);
+    // Anyone, not a tester: the session id alone is the ordinary note's, and the report sends none.
+    expect(note.meta).not.toHaveProperty('session');
+  });
+
+  it('the control: the ORDINARY form for the same non-tester shows the contact field, takes what they type, and sends it', async () => {
+    const { fetch, sent } = recorder();
+    openMenu(ordinaryDeps(sessionFor(false, fetch)));
+    const field = document.querySelector<HTMLInputElement>('.rl-feedback__contact');
+    expect(field).not.toBeNull();
+    field!.value = SAVED_CONTACT;
+    field!.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector<HTMLButtonElement>('.rl-feedback__kind[data-kind="bug"]')?.click();
+    const text = document.querySelector<HTMLTextAreaElement>('.rl-feedback textarea')!;
+    text.value = 'The squad walked to the far wall.';
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector<HTMLButtonElement>('.rl-feedback__send')?.click();
+    expect((await sent).meta).toMatchObject({ contact: SAVED_CONTACT });
+  });
+
+  it('a tester\'s desync form says "Sent anonymously", never "Sent as tester", and its "what else is sent" is the desync\'s own', async () => {
+    await injectDesync({ tester: true });
+    document.querySelector<HTMLButtonElement>('.rl-net-status [data-act="report"]')?.click();
+    const who = document.querySelector('.rl-feedback__who')?.textContent ?? '';
+    expect(who).toContain('Sent anonymously');
+    expect(who).not.toMatch(/Sent as tester|dana/);
+    const details = document.querySelector('.rl-feedback__details p')?.textContent ?? '';
+    expect(details).toContain('the room code');
+    expect(details).not.toMatch(/objectives|Conduct|feed/);
+  });
+
+  it('the control: the ORDINARY form for a tester says "Sent as tester"', () => {
+    openMenu(ordinaryDeps(sessionFor(true, recorder().fetch)));
+    expect(document.querySelector('.rl-feedback__who')?.textContent).toContain('Sent as tester');
+    expect(document.querySelector('.rl-feedback__details p')?.textContent).toMatch(/objectives/);
+  });
+
+  // The saved draft contact is the player's, for their NEXT ordinary note.
+  it('Report leaves the saved draft contact intact, before and after the report is sent', async () => {
+    holdDraft({ kind: 'idea', text: '', contact: SAVED_CONTACT });
+    const { sent } = await injectDesync({ tester: false });
+    document.querySelector<HTMLButtonElement>('.rl-net-status [data-act="report"]')?.click();
+    expect(readDraft(null).contact).toBe(SAVED_CONTACT);
+    document.querySelector<HTMLButtonElement>('.rl-feedback__send')?.click();
+    await sent;
+    await vi.waitFor(() => expect(document.querySelector('.rl-feedback__result')?.hasAttribute('hidden')).toBe(false));
+    expect(readDraft(null).contact).toBe(SAVED_CONTACT);
+    expect(readDraft(null).text).toBe('');   // the report itself is spent
   });
 });
