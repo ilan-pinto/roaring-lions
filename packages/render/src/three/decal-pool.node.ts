@@ -316,6 +316,7 @@ export function buildNodeDecal(deps: DecalTwinDeps, legacy: DecalLegacy): NodeDe
   let controlA: DN | null = null;
   let blendKnobs: Parameters<typeof maths.heightBlend.tone<N>>[4] | null = null;
   if (hb !== undefined) {
+    // The slope band is the record's `options.slope`, handed to the tone function below (a compile-time literal, like the ground's): a crater lip keeps the blended colour.
     // Re-bound each render through the carrier `uMapSize`, as the ground's field tap and control B are (a texture node's own update does not survive setup).
     const field = TSL.texture(hb.field, mapUv);
     heightField = field;
@@ -386,7 +387,7 @@ export function buildNodeDecal(deps: DecalTwinDeps, legacy: DecalLegacy): NodeDe
     const blended =
       blendKnobs === null || ctlA === null
         ? ground
-        : maths.heightBlend.tone(o, ground, [fx.r, fx.g, fx.b], maths.heightBlend.soil(o, ctlA.r, ctlB.r, ctlA.b), blendKnobs);
+        : maths.heightBlend.tone(o, ground, [fx.r, fx.g, fx.b], maths.heightBlend.soil(o, ctlA.r, ctlB.r, ctlA.b), blendKnobs, hb?.options.slope);
     const tone = maths.groundToneOps(o, blended, roadTone, shoulderTone, ctlB.g, ctlB.a, roadOn, maths.roadRangeTiles);
     const base = TSL.vec3(1, 1, 1).toVar();
     base.assign(maths.multiplierOps(o, colour, tone, a));
