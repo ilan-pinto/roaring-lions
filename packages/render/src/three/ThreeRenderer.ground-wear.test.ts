@@ -132,6 +132,49 @@ describe('ground wear through the snapshot clock (GH-2056)', () => {
     w.r.dispose();
   });
 
+  it('a passenger wears nothing: only the carrier it rides in adds to the ground (tech-artist review, PR 2106)', () => {
+    // The sim moves a passenger with its carrier, so its `entitySpeed` is the hull's and, unfiltered, every man aboard
+    // wore the ground as a walker. A real `load` order and a real move: nothing about the passengers is injected. The
+    // carrier's id is in no track table, so it weighs as `foot` (1 a moving tick) -- the same weight a passenger would
+    // add, which makes the two counts distinguishable only by how MANY entities wore the tile.
+    // Falsify (run, watched red, reverted): drop `|| st.carriedBy[i] >= 0` from `stepGroundWear` and this reads 3x.
+    const CARRIER: UnitTypeJson = {
+      id: 'wear_carrier', role: 'apc',
+      hull: { hp: 900, armor: { front: 30, side: 20, rear: 15 }, transport_slots: 2 },
+      mobility: { speed_tiles_s: 1.5 },
+      sensors: { optics: 1, sight_tiles: 10, signature: 0.9 },
+    };
+    const MAN: UnitTypeJson = { ...TANK, id: 'wear_rifle', role: 'infantry', hull: { hp: 100, armor: { front: 0, side: 0, rear: 0 } }, mobility: { speed_tiles_s: 0.9 } };
+    const sim = new Sim({ seed: 1, width: 32, height: 32, capacity: 8 });
+    const carrierId = sim.spawn(sim.addUnitType(CARRIER), 0, fx.from(5.2), fx.from(9.5));
+    const manIdx = sim.addUnitType(MAN);
+    const men = [sim.spawn(manIdx, 0, fx.from(4.5), fx.from(9.5)), sim.spawn(manIdx, 0, fx.from(4.5), fx.from(10.5))];
+    const r = new ThreeRenderer(sim, makeOpts());
+    r.snapshot();
+    r.snapshot();
+    const step = (): void => {
+      sim.tick();
+      r.snapshot();
+    };
+    sim.queueCommand({ kind: 'load', ids: men, carrier: carrierId });
+    for (let t = 0; t < 80 && men.some((m) => sim.state.carriedBy[m] < 0); t++) step();
+    if (men.some((m) => sim.state.carriedBy[m] < 0)) throw new Error('the squad never boarded -- fixture assumption broken');
+    const weight = (r as unknown as { groundWear: { weight: Uint16Array } }).groundWear.weight;
+    const before = weight.reduce((a, b) => a + b, 0);
+    sim.queueCommand({ kind: 'move', ids: [carrierId], x: fx.from(24.5), y: fx.from(9.5) });
+    let carrierMovingTicks = 0;
+    const speed = (r as unknown as { entitySpeed: Float64Array }).entitySpeed;
+    for (let t = 0; t < 120; t++) {
+      step();
+      if (speed[carrierId] >= 0.1) carrierMovingTicks++;
+    }
+    const added = weight.reduce((a, b) => a + b, 0) - before;
+    expect(carrierMovingTicks, 'the carrier actually drove').toBeGreaterThan(60);
+    expect(men.every((m) => sim.state.carriedBy[m] === carrierId), 'still aboard').toBe(true);
+    expect(added, 'one wearer (the carrier), not three').toBe(carrierMovingTicks);
+    r.dispose();
+  });
+
   it('a man standing still wears nothing', () => {
     const w = world({ ...TANK, id: 'inf_squad', role: 'infantry', mobility: { speed_tiles_s: 0.9 } });
     w.tick(1500);

@@ -6726,12 +6726,14 @@ export class ThreeRenderer implements Renderer {
 
   /**
    * GH-2056: one tick of traffic onto the tile under entity `i` (`units/ground-wear.ts`), and a `wear` decal through
-   * `stampGroundDecal` when the tile earns a layer. Air units, the buried, the garrisoned, a unit the viewer's fog
+   * `stampGroundDecal` when the tile earns a layer. Air units, the buried, the garrisoned, passengers, a unit the viewer's fog
    * hides in a versus room (the same rule the prints follow) and a tile that is a terrace add nothing.
    */
   private stepGroundWear(i: number): void {
     const st = this.sim.state;
-    if (this.buriedLast[i] === 1 || st.garrisonedIn[i] >= 0) return;
+    // A passenger (`carriedBy >= 0`: a squad aboard a carrier, a wounded man being carried) rides at its carrier's
+    // speed and wears nothing itself, the sim's own off-the-ground filter (`garrisonedIn`, `carriedBy`, `tunnelIn`).
+    if (this.buriedLast[i] === 1 || st.garrisonedIn[i] >= 0 || st.carriedBy[i] >= 0) return;
     const type = this.sim.unitTypes[st.typeIdx[i]];
     if (type.isAir) return;
     const cls: WearClass = trackKindFor(type.id) ?? 'foot';

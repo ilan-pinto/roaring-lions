@@ -7,7 +7,7 @@
  * What grows. Each tile carries a traffic WEIGHT (a Uint16, saturating): a tick a tracked hull spends moving over it
  * adds 3, a wheeled hull 2, a motorbike or a man on foot 1; a vehicle STANDING in it adds 1 (the grime where hulls
  * park and idle, which a man standing does not). A tile crossing `WEAR_LEVEL_AT[k]` earns its (k+1)th layer: one more
- * `wear` stamp, each adding `WEAR_ALPHA` of tread tone, so the ground darkens in three steps. At the tile pace of a
+ * `wear` stamp, each adding `WEAR_ALPHA` of the `wear` tone (`limestone.4`, paler than the ground), so the ground lightens in three steps. At the tile pace of a
  * tank (1.1 t/s: ~18 ticks to cross) level 1 is ~8 passes, level 3 ~55; a hull parked in a tile earns level 1 in 20 s
  * and level 3 in 150 s. A frozen frame never grows (the weight moves on ticks, not frames).
  *
