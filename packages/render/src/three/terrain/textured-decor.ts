@@ -79,6 +79,8 @@
  * Must stay in step with `TEXTURED_DECOR_EXEMPT` in
  * `tools/validate_mesh_assets.py`.
  */
+import { MOCK_REAL_KEYS } from './mock-real';
+
 export const TEXTURED_DECOR_FAMILIES: ReadonlySet<string> = new Set(['ditch']);
 
 /**
@@ -94,5 +96,7 @@ export function decorFamilyOf(key: string): string {
 
 /** Whether this `<family>_<variant>` key is allowed to ship a texture. */
 export function isTexturedDecorKey(key: string): boolean {
+  // mock/gh2049-real (NEVER MERGE): the sandbox-only real-asset swap.
+  if (MOCK_REAL_KEYS.has(key)) return true;
   return TEXTURED_DECOR_FAMILIES.has(decorFamilyOf(key));
 }

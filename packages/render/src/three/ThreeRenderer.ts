@@ -433,7 +433,8 @@ import {
 } from './terrain/decor-textured-mesh';
 import { lod1Shown } from './units/building-lod';
 import { buildingMask, buildingSkin, keepsFullArt } from './units/building-skin';
-import { isTexturedDecorKey } from './terrain/textured-decor';
+import { decorFamilyOf, isTexturedDecorKey } from './terrain/textured-decor';
+import { mockReal, MOCK_REAL_KEYS, realDecorUrl } from './terrain/mock-real';
 import { prepareTexturedMap } from './world-materials';
 import { dirtyForStructureHit, dirtyForStructureDestroyed } from './terrain/dirty';
 import { isGrindingHit } from '../grind';
@@ -1661,6 +1662,8 @@ export class ThreeRenderer implements Renderer {
    *  top comment for why the exemption exists). Empty on every backend and
    *  every map that never loads a textured family. */
   private texturedDecorSet: TexturedDecorSet = { parts: new Map() };
+  /** mock/gh2049-real (NEVER MERGE): props swapped for a real-asset GLB, keyed `<kind>_0`, drawn with the textured decor. */
+  private texturedPropSet: TexturedDecorSet = { parts: new Map() };
   /** The current textured-decor batch, rebuilt wholesale by `rebuildTerrain`
    *  alongside `decorGroup`. */
   private texturedDecorGroup: THREE.Group | null = null;
@@ -4601,6 +4604,7 @@ export class ThreeRenderer implements Renderer {
     }
     this.disposeDecorGeometrySet(this.decorSet);
     this.disposeTexturedDecorSet(this.texturedDecorSet);
+    this.disposeTexturedDecorSet(this.texturedPropSet);
     // Props: the batch and the source clones `loadPropMeshes` owns, the same
     // two owners as decor just above.
     if (this.propMesh) disposePropMesh(this.propMesh);
@@ -10212,9 +10216,13 @@ export class ThreeRenderer implements Renderer {
    */
   async loadDecorMeshes(urls: ReadonlyMap<string, string>): Promise<void> {
     const parts = new Map<string, { role: DecorMeshRole; geometry: THREE.BufferGeometry }[]>();
-    const textured = new Map<string, { geometry: THREE.BufferGeometry; map: THREE.Texture | null }>();
+    const textured = new Map<string, { geometry: THREE.BufferGeometry; map: THREE.Texture | null; roughness?: number }>();
     await Promise.all(
-      [...urls].map(async ([id, url]) => {
+      [...urls].map(async ([id, shippedUrl]) => {
+        // mock/gh2049-real (NEVER MERGE): a sandbox flag may swap this key for a local real-asset GLB.
+        const real = realDecorUrl(id, decorFamilyOf(id));
+        if (real !== null) MOCK_REAL_KEYS.add(id);
+        const url = real ?? shippedUrl;
         const gltf = await gltfLoader().loadAsync(url);
         gltf.scene.scale.setScalar(MESH_SCALE);
         const list: { role: DecorMeshRole; geometry: THREE.BufferGeometry }[] = [];
@@ -10232,7 +10240,7 @@ export class ThreeRenderer implements Renderer {
           // GLB that sets the flag from a family outside the list THROWS
           // rather than being quietly upgraded -- the runtime half of the
           // rule `tools/validate_mesh_assets.py` enforces on the bytes.
-          if ((mesh.userData as { rl_textured?: boolean }).rl_textured === true) {
+          if ((mesh.userData as { rl_textured?: boolean }).rl_textured === true || (real !== null && mockRealMap(mesh) !== null)) {
             if (!isTexturedDecorKey(id)) {
               throw new Error(
                 `loadDecorMeshes: "${id}" declares rl_textured but its family is not in ` +
@@ -10261,6 +10269,7 @@ export class ThreeRenderer implements Renderer {
               // the map is addressed by.
               geometry: mesh.geometry.clone().applyMatrix4(mesh.matrixWorld),
               map: prepareTexturedMap(src),
+              ...(real !== null ? mockRealRoughness(mesh) : {}),
             });
             return;
           }
@@ -10292,7 +10301,7 @@ export class ThreeRenderer implements Renderer {
     const pairedTextured = new Map<string, TexturedDecorPart>();
     for (const [id, part] of textured) {
       if (part.map !== null) {
-        pairedTextured.set(id, { geometry: part.geometry, map: part.map });
+        pairedTextured.set(id, { ...part, map: part.map });
         continue;
       }
       const full = textured.get(`${id.slice(0, -(LOD1_VARIANT.length + 1))}_0`);
@@ -10354,14 +10363,30 @@ export class ThreeRenderer implements Renderer {
    */
   async loadPropMeshes(urls: ReadonlyMap<PropKind, string>): Promise<void> {
     const parts = new Map<PropKind, { role: PropMeshRole; geometry: THREE.BufferGeometry }[]>();
+    const texturedProps = new Map<string, TexturedDecorPart>();
     await Promise.all(
-      [...urls].map(async ([kind, url]) => {
+      [...urls].map(async ([kind, shippedUrl]) => {
+        // mock/gh2049-real (NEVER MERGE): a sandbox flag may swap this kind for a local real-asset GLB, drawn textured.
+        const real = mockReal().props.get(kind) ?? null;
+        const url = real ?? shippedUrl;
         const gltf = await gltfLoader().loadAsync(url);
         gltf.scene.scale.setScalar(MESH_SCALE);
         const list: { role: PropMeshRole; geometry: THREE.BufferGeometry }[] = [];
         gltf.scene.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (!mesh.isMesh) return;
+          if (real !== null) {
+            const map = mockRealMap(mesh);
+            if (map === null) throw new Error(`mock/gh2049-real: ${kind} (${real}) carries no base_color map`);
+            mesh.updateWorldMatrix(true, false);
+            MOCK_REAL_KEYS.add(`${kind}_0`);
+            texturedProps.set(`${kind}_0`, {
+              geometry: mesh.geometry.clone().applyMatrix4(mesh.matrixWorld),
+              map: prepareTexturedMap(map),
+              ...mockRealRoughness(mesh),
+            });
+            return;
+          }
           const role = (mesh.userData as { rl_role?: string }).rl_role;
           if (role === undefined || !isPropMeshRole(role)) {
             throw new Error(
@@ -10383,6 +10408,8 @@ export class ThreeRenderer implements Renderer {
     );
     this.disposePropGeometrySet(this.propSet);
     this.propSet = { parts };
+    this.disposeTexturedDecorSet(this.texturedPropSet);
+    this.texturedPropSet = { parts: texturedProps };
     this.terrainDirty = true;
     // The tunnel props draw from this set (GH-227); their last rebuild may
     // have run before it landed.
@@ -17303,9 +17330,18 @@ export class ThreeRenderer implements Renderer {
     // and this partition it by family rather than competing for it -- a
     // placement whose family is textured has no entry in `decorSet` and is
     // skipped there, and one whose family is not is skipped here.
+    // mock/gh2049-real (NEVER MERGE): the swapped props ride the textured decor build as `<kind>_0` placements.
+    const mockPropPlacements: DecorPlacement[] =
+      this.texturedPropSet.parts.size === 0
+        ? []
+        : composed.propPlacements
+            .filter((p) => this.texturedPropSet.parts.has(`${p.kind}_0`))
+            .map((p) => ({ family: p.kind as unknown as DecorPlacement['family'], variant: 0, x: p.x, y: p.y, z: p.z, yawTurns: p.yawTurns, scale: 1 }));
     this.texturedDecorGroup = buildTexturedDecorMesh(
-      composed.decorPlacements,
-      this.texturedDecorSet,
+      mockPropPlacements.length === 0 ? composed.decorPlacements : [...composed.decorPlacements, ...mockPropPlacements],
+      this.texturedPropSet.parts.size === 0
+        ? this.texturedDecorSet
+        : { parts: new Map([...this.texturedDecorSet.parts, ...this.texturedPropSet.parts]) },
       chunkGridFor(composed.input.width, composed.input.height, 'ditch')
     );
     this.scene.add(freezeStatic(this.texturedDecorGroup));
@@ -18000,4 +18036,17 @@ export function composeTerrainFrom(
     dirtyTiles,
     changedTiles: prev !== null && changed !== null ? changed : null,
   };
+}
+
+/** mock/gh2049-real (NEVER MERGE): the base-colour map of a Meshy or finished mesh, or null. */
+function mockRealMap(mesh: THREE.Mesh): THREE.Texture | null {
+  const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial | undefined;
+  return mat?.map ?? null;
+}
+
+/** mock/gh2049-real (NEVER MERGE): the finishing's `extras.rl_roughness` (material extras), when present. */
+function mockRealRoughness(mesh: THREE.Mesh): { roughness?: number } {
+  const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material | undefined;
+  const r = (mat?.userData as { rl_roughness?: unknown } | undefined)?.rl_roughness;
+  return typeof r === 'number' ? { roughness: r } : {};
 }

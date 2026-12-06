@@ -48,6 +48,8 @@ export function lod1KeyOf(key: string): string | null {
 export interface TexturedDecorPart {
   readonly geometry: THREE.BufferGeometry;
   readonly map: THREE.Texture;
+  /** mock/gh2049-real (NEVER MERGE): the finishing's `extras.rl_roughness`, when the GLB carries one. */
+  readonly roughness?: number;
 }
 
 /** Keyed `${family}_${variant}`, exactly like `DecorGeometrySet`. */
@@ -103,6 +105,7 @@ export function buildTexturedDecorMesh(
     // across rebuilds would be a dangling reference to a disposed program.
     // One per KEY, shared by that key's chunks.
     const material = texturedMapMaterial(part.map);
+    if (part.roughness !== undefined) material.roughness = part.roughness;
     // `InstancedMesh` is culled as ONE object by the bounding sphere of all its instances, so a
     // whole-map ditch is drawn in every pass whatever the camera sees -- and a ditch GLB is tens of
     // thousands of triangles, which made it nearly the whole triangle count of a frame (GH-913 L7).

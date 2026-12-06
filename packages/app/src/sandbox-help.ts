@@ -127,6 +127,8 @@ export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
  *  are spread in rather than repeated, so this cannot list fewer than the table
  *  above. */
 export const KNOWN_PARAMS: readonly UrlParam[] = [
+  { name: 'realdecor', blurb: 'MOCK (GH-2049 round 1): <family|family_variant>:<local url>,... a real-asset decor GLB, drawn textured (throwaway branch)' },
+  { name: 'realprops', blurb: 'MOCK (GH-2049 round 1): <prop kind>:<local url>,... a real-asset prop GLB, drawn textured (throwaway branch)' },
   { name: 'sandbox', blurb: '<map id> — walk any shipped map, no mission needed (redirects to /free-play/<map id>)' },
   {
     name: 'sandboxes',
