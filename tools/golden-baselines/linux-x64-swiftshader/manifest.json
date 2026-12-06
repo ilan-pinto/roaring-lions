@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "6948c2691754ea2c31a017cdd4b9ca746b32de48",
-  "blessedAt": "2026-12-03T21:32:52.812Z",
-  "reason": "GH-2002: same-frame co-located muzzle flashes fuse into one light and eviction prefers off-screen lights, so the off-screen sandbox force no longer displaces the showcase's lights in the qarn_hadid frames. CI run 47199736511 at the dev-merged head 6948c2691.",
+  "commit": "9d9c9ff916b7ef0edf47cb09473acd975a7f29d6",
+  "blessedAt": "2026-12-06T16:10:56.889Z",
+  "reason": "GH-2056 (Visual A8, PR 2106): the &decals showcase gains six persistent `wear` stamps a site (ground wear that grows in play, limestone.4 dry). CI diff 3484 px / 0.3705; the new ground-wear layer check alone moves 3469 px / 0.3690 on the same frame, so the move is the wear. Tech-artist reviewed; visual-parity green on 9d9c9ff91; no threshold widened.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b1bea9ade1dee3dce0d929016d28f490d4b42fdedba194e2306c93063235aa6f"
+      "sha256": "859aaa158585cfe02d352f8a46fe659c8860ff74de2cca8c7150446f5df21456"
     },
     "rubble": {
       "tick": 300,
