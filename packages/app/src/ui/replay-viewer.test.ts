@@ -34,7 +34,7 @@ interface Rig {
   boots: { stage: HTMLElement; signal: AbortSignal; spectate: ViewerSpectate; map: string }[];
   /** GH-2104: what `bootMission` was handed, in order. */
   missionBoots: { stage: HTMLElement; signal: AbortSignal; run: MissionReplayRun }[];
-  timers: (() => void)[]; setViewer: Mock<(v: 0 | 1 | 'all') => void>;
+  timers: (() => void)[]; /** The handles `clearInterval` was given, in order. */ cleared: unknown[]; setViewer: Mock<(v: 0 | 1 | 'all') => void>;
   /** The battlefield's loop: `ms` of wall time, then the frames the transport has released, run by the real per-frame body. */
   pump(ms: number): number;
   tick(): number;
@@ -43,7 +43,7 @@ interface Rig {
 function rig(o: { held?: ReplayDoc | null; picked?: (string | null | Error)[]; manualBoot?: boolean; failBoot?: boolean } = {}): Rig {
   const held = o.held === undefined ? match.file : o.held;
   const picks = [...(o.picked ?? [])];
-  const r = { disposed: 0, backs: 0, saved: [], boots: [], missionBoots: [], timers: [], clock: { ms: 1000 }, setViewer: vi.fn<(v: 0 | 1 | 'all') => void>() } as unknown as Rig;
+  const r = { disposed: 0, backs: 0, saved: [], boots: [], missionBoots: [], timers: [], cleared: [], clock: { ms: 1000 }, setViewer: vi.fn<(v: 0 | 1 | 'all') => void>() } as unknown as Rig;
   r.host = document.createElement('div');
   document.body.appendChild(r.host);
   let world: { sim: { tickCount: number } } | null = null;
@@ -97,7 +97,7 @@ function rig(o: { held?: ReplayDoc | null; picked?: (string | null | Error)[]; m
     save: (name, text) => { r.saved.push({ name, text }); },
     now: () => r.clock.ms,
     setInterval: (fn) => { r.timers.push(fn); return r.timers.length; },
-    clearInterval: () => {},
+    clearInterval: (h) => { r.cleared.push(h); },
   };
   return r;
 }
@@ -418,6 +418,35 @@ describe('the disposer contract', () => {
     expect(r.host.querySelector('.rl-replay-stage')).toBeNull();
   });
 
+  // GH-2104 follow-up: the bar's own timer (`read`, every 250 ms) outlived a battlefield that could not boot, painting a bar nobody sees
+  // and reading a handle that never came. The timer it set is the timer it stops, and a later tick of it does nothing.
+  it('a battlefield that cannot be shown stops the bar\'s timer, the one it started, and a late tick paints nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig({ failBoot: true });
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    warn.mockRestore();
+    expect(r.timers).toHaveLength(1);
+    expect(r.cleared).toEqual([1]);                                  // `rig` hands out 1 for the first timer
+    const before = r.host.innerHTML;
+    r.timers.forEach((f) => f());
+    expect(r.host.innerHTML).toBe(before);
+    expect(bar()).toBeNull();
+  });
+
+  it('the notice\'s Open still works after a battlefield failed, with a fresh timer and the old one not started again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig({ failBoot: true, picked: [serializeReplay(match.file)] });
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    r.host.querySelector<HTMLButtonElement>('[data-act="open"]')?.click();
+    await settle();
+    warn.mockRestore();
+    expect(r.timers).toHaveLength(2);
+    expect(r.cleared).toEqual([1, 2]);
+    expect(bar()).toBeNull();
+  });
+
   it('the Leave button asks the screen to go back, once', async () => {
     const r = rig();
     showReplayViewer(r.host, r.deps);
@@ -585,6 +614,23 @@ describe('a replayed mission', () => {
     late.landBoot();
     await settle();
     expect(late.disposed).toBe(1);
+  });
+
+  it('a battlefield that reported ready and then failed is not read again by the bar, by its timer or by its own hooks', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = missionRig();
+    const read = vi.fn(() => ({ tick: 7 }));
+    r.deps.bootMission = async (_stage, _signal, run) => {
+      run.hooks.onReady({ read, digest: () => ({ tick: 7, hash: 1 }) });
+      throw new Error('lost the context');
+    };
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    warn.mockRestore();
+    const afterBoot = read.mock.calls.length;
+    r.timers.forEach((f) => f());
+    expect(read.mock.calls.length).toBe(afterBoot);
+    expect(bar()).toBeNull();
   });
 
   it('a battlefield that cannot be shown puts the notice back with the reason', async () => {

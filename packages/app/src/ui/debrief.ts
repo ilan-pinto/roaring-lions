@@ -112,6 +112,9 @@ export interface DebriefOptions {
   /** GH-2104: open the replay viewer on this mission (the run's own command log, kept in memory). Absent when the run was not recorded whole
    *  (a resumed mission, the tutorial, a log that outgrew its cap), and then no button is drawn. */
   watchReplay?: () => void;
+  /** GH-2104: the run was to be recorded and the recording had to be given up (too large, out of order). The report says there is no
+   *  replay of it, so that a missing "Watch replay" is explained. Ignored when `watchReplay` is given. */
+  replayLost?: boolean;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -222,6 +225,7 @@ export function showDebrief(host: HTMLElement, o: DebriefOptions): Disposer {
   }
   b.appendChild(verdict);
   if (!won && o.suggestion) b.appendChild(el('p', 'rl-aar__suggest', o.suggestion));
+  if (o.replayLost === true && o.watchReplay === undefined) b.appendChild(el('p', 'rl-aar__replay-lost', t('replay.lost')));
 
   // --- the ladder (a win) ---------------------------------------------------
   if (r.ladder.length > 0) {

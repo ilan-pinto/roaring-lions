@@ -39,6 +39,17 @@ describe('a replay is built from the start its file carries, never from this mac
   it('the amendments are the recorded ones', () => {
     expect(main).toMatch(/saved: replay !== undefined \? replay\.inputs\.amendments : resumed === null/);
   });
+  // GH-2104 follow-up: a recorded amendment this build no longer offers refuses the REPLAY to boot (the viewer words it); it must not
+  // navigate a player who is watching onto the campaign board, as a refused save does.
+  it('a refused amendment fails a replay\'s boot instead of leaving for the campaign board', () => {
+    const arm = main.match(/if \('refused' in amendmentRun && replay !== undefined\) \{([^}]*)\}/);
+    expect(arm).not.toBeNull();
+    expect(arm?.[1]).toMatch(/teardown\(\);\s*throw new Error\(/);
+    expect(arm?.[1]).not.toMatch(/navigate/);
+    // ...and it comes BEFORE the live and resumed path, which still goes to the board.
+    expect(main.indexOf("if ('refused' in amendmentRun && replay !== undefined)")).toBeLessThan(main.indexOf("if ('refused' in amendmentRun) {"));
+    expect(main).toMatch(/if \('refused' in amendmentRun\) \{\s*resumeKit\?\.noteResumeProblem\('failed'\);\s*req\.navigate\(routes\.campaign\(\), \{ replace: true \}\);/);
+  });
   it('the deploy pick is the recorded one', () => {
     expect(main).toMatch(/let deploySelection: DeploySelection \| null = replay !== undefined \? replay\.inputs\.deploy : /);
   });
@@ -59,6 +70,13 @@ describe('a replay is built from the start its file carries, never from this mac
     expect(main).toMatch(/resumed === null && !replaying && posture\.showsPosture\(mission\)/);
     expect(main).toMatch(/resumed === null && !replaying && amendmentRun\.offer !== null/);
     expect(main).toMatch(/resumed: resumed !== null \|\| replaying,/);
+  });
+});
+
+describe('the viewer\'s mission name', () => {
+  it('is the translator\'s overlay over the manifest\'s English, read once when the screen opens', () => {
+    expect(route).toMatch(/const missionOverlay = await loadMissionOverlay\(currentLocale\(\), BASE\);/);
+    expect(route).toMatch(/missionName: \(id\) => \(Object\.hasOwn\(missionManifest, id\) \? missionOverlay\?\.\[id\]\?\.name \?\? /);
   });
 });
 

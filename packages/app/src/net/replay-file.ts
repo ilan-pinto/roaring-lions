@@ -83,9 +83,12 @@ export const checkCount = (ticks: number, every: number): number => (ticks <= 0 
 export interface SparseFrame { t: number; c: Stamped[] }
 export interface ReplayFile { header: ReplayHeader; frames: SparseFrame[]; end: ReplayEnd }
 
-/** The longest start descriptor a mission file may carry, in characters of its JSON: a real one (a ledger with its roster) is a few KiB,
- *  and the recorder (`mission-recording.ts`) refuses to record past it, as the Bug note's log does (`feedback/replay.ts`'s `START_MAX_BYTES`). */
-export const MISSION_START_MAX_CHARS = 32 * 1024;
+/** The longest start descriptor a mission file may carry, in characters of its JSON, and the recorder (`mission-recording.ts`) refuses to
+ *  record past it. Measured (GH-2104 follow-up, `mission-recording.test.ts`): a ledger of 60 survivors and 100 memorial records is already
+ *  31.6 KB, 150 survivors and 300 records (the roster cap, and a long campaign: `roster.lost` only grows) is 90 KB, so 32 KiB, which was
+ *  chosen for a ledger of a few KiB, dropped a mid-campaign recording. 128 KiB holds the second with a third to spare. The Bug note's own
+ *  log (`feedback/replay.ts`'s `START_MAX_BYTES`) is another recorder with another cap, and is not changed. */
+export const MISSION_START_MAX_CHARS = 128 * 1024;
 
 /** What a mission was started from, as the header holds it (GH-2104): the mission, the sim's seed, and `start`, the descriptor
  *  (`mission-resume.ts`'s `StartInputs` as JSON: ledger, tiers, picks, unlocks, deploy, amendments). The file checks its SHAPE only; the
@@ -101,8 +104,8 @@ export const isMissionReplay = (f: ReplayDoc): f is MissionReplayFile => 'missio
 /** The largest replay text this page reads, in characters (GH-2062). A real one is a few hundred KiB: a command is
  *  a line and most ticks carry none, so 32 MiB is far above any honest file and far below a tab-freezing one. */
 export const REPLAY_MAX_BYTES = 32 * 1024 * 1024;
-/** The largest header line. A real one is about 1 KiB. */
-export const REPLAY_MAX_HEADER_CHARS = 64 * 1024;
+/** The largest header line: a versus one is about 1 KiB; a mission one carries its start descriptor (`MISSION_START_MAX_CHARS`) and a little more. */
+export const REPLAY_MAX_HEADER_CHARS = MISSION_START_MAX_CHARS + 4 * 1024;
 
 export type ReplayRefusal = 'bad_file' | 'build_mismatch' | 'incomplete' | 'too_big';
 

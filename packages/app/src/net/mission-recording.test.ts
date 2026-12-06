@@ -12,7 +12,7 @@ import { MissionRecording } from './mission-recording';
 import { MISSION_START_MAX_CHARS, REPLAY_MISSION_VERSION, parseAnyReplay, parseReplay, ReplayRefused, serializeReplay, type MissionReplayFile } from './replay-file';
 import { MISSION_BUILD, MISSION_ID, MISSION_SEED, buildMissionWorld, playScriptedMission, plainInputs, replayMissionToEnd } from './mission-game.test-helper';
 import type { MissionReplayInputs } from './mission-replay';
-import { parseStartInputs } from '../mission-resume';
+import { parseStartInputs, startInputsJson } from '../mission-resume';
 
 afterEach(() => { dropHeldReplay(); vi.restoreAllMocks(); });
 
@@ -200,6 +200,59 @@ describe('the recording keeps itself whole or not at all', () => {
     r.beforeFrame(frame(0)); r.beforeFrame(frame(1)); r.beforeFrame(frame(2));
     r.markEnded('victory', 'objectives'); r.afterFrame();
     expect(heldReplay()).toBeNull();
+  });
+
+  it('says a recording was given up (`dropped`) for every way it is, and not for one that was kept or is still running', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const run = (r: MissionRecording, ticks: number): void => { for (let i = 0; i < ticks; i++) r.beforeFrame(frame(i)); sim.tickCount = ticks; r.markEnded('victory', 'objectives'); r.afterFrame(); };
+    const kept = make(); run(kept, 3);
+    expect(kept.kept).not.toBeNull();
+    expect(kept.dropped).toBe(false);                                   // closed whole: `whole` reads false now (nothing more is kept), `dropped` does not
+    const running = make(); running.beforeFrame(frame(0));
+    expect(running.dropped).toBe(false);
+    const big = make({ start: { ledger: { pad: 'x'.repeat(MISSION_START_MAX_CHARS) } } });
+    expect(big.dropped).toBe(true);
+    const outOfOrder = make(); outOfOrder.beforeFrame(frame(0)); outOfOrder.beforeFrame(frame(2));
+    expect(outOfOrder.dropped).toBe(true);
+    const wrongTick = make(); wrongTick.beforeFrame(frame(0)); wrongTick.beforeFrame(frame(1)); wrongTick.beforeFrame(frame(2)); sim.tickCount = 9;
+    wrongTick.markEnded('victory', 'objectives'); wrongTick.afterFrame();
+    expect(wrongTick.dropped).toBe(true);
+  });
+});
+
+// GH-2104 follow-up: the start descriptor of a LONG campaign. `roster.lost` is append-only and never counted against the roster cap, so a
+// campaign's ledger only grows; the cap on a start (32 KiB, chosen for "a few KiB") dropped a mid-campaign run's recording with a console
+// line nobody reads. The ledgers below are the shapes the carry-over writes (`roster-carryover.ts`), through the real `startInputsJson`.
+describe('the start descriptor of a long campaign', () => {
+  const body = (survivors: number, lost: number) => startInputsJson({
+    ledger: {
+      'roster.surviving_units': Array.from({ length: survivors }, (_, i) => ({ type: 'inf_squad', veterancy: 2, name: 'Yonatan Ben-David', missions: 14, kills: 37, slot: 100 + i, enlisted: 'umm_zeitoun_4_clearance', wounded_in_action: 2, rescued: 1 })),
+      'roster.lost': Array.from({ length: lost }, (_, i) => ({ slot: i, name: 'Yonatan Ben-David', type: 'inf_squad', veterancy: 1, missions: 9, kills: 12, missionId: 'qarn_hadid_3_breakthrough', tick: 4821, cause: { kind: 'gun' as const, attacker: 'sarim_rifles', weapon: 'rifle', suppressed: false } })),
+    },
+    tiers: {}, picks: {}, unlocks: [], deploy: null,
+  });
+  const sizeOf = (survivors: number, lost: number): number => JSON.stringify(body(survivors, lost)).length;
+
+  it('passes the old 32 KiB cap well inside a real campaign, and stays inside the cap now at the roster cap and 300 memorial records', () => {
+    // Literals, from the measurement: 60 men and 100 lost is 31.6 KB (about the old cap), 150 and 300 is about 90 KB.
+    expect(sizeOf(60, 100)).toBeGreaterThan(30_000);
+    expect(sizeOf(60, 120)).toBeGreaterThan(32 * 1024);
+    expect(sizeOf(150, 300)).toBeGreaterThan(80_000);
+    expect(sizeOf(150, 300)).toBeLessThan(MISSION_START_MAX_CHARS);
+    expect(MISSION_START_MAX_CHARS).toBeGreaterThan(32 * 1024);
+  });
+
+  it('is recorded whole at that size, and the file it makes is read back', () => {
+    const start = body(150, 300) as Record<string, unknown>;
+    const sim = { tickCount: 0, hash: () => 5 };
+    const r = new MissionRecording({ build: MISSION_BUILD, missionId: MISSION_ID, seed: 1, start, sim });
+    expect(r.dropped).toBe(false);
+    const f = (tick: number) => ({ tick, cmds: [] });
+    r.beforeFrame(f(0)); r.beforeFrame(f(1)); sim.tickCount = 2;
+    r.markEnded('victory', 'objectives'); r.afterFrame();
+    const file = heldReplay() as MissionReplayFile;
+    expect(file).not.toBeNull();
+    expect(parseAnyReplay(serializeReplay(file), { build: MISSION_BUILD })).toEqual(file);
   });
 });
 

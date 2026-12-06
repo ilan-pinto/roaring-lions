@@ -1832,6 +1832,8 @@ async function main(): Promise<void> {
         focus: false,
         mount: async (host) => {
           const [{ showReplayViewer }, { heldReplay, dropHeldReplay }, { REPLAY_MAX_BYTES }] = await Promise.all([importWithRetry(() => import('./ui/replay-viewer')), importWithRetry(() => import('./net/replay-store')), importWithRetry(() => import('./net/replay-file'))]);
+          // Never rejects (`fetchLocaleJson`): a missing file is English.
+          const missionOverlay = await loadMissionOverlay(currentLocale(), BASE);
           const leave = showReplayViewer(host, {
             build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
             held: heldReplay,
@@ -1858,7 +1860,9 @@ async function main(): Promise<void> {
                 restart: () => {},
                 replay: run,
               }),
-            missionName: (id) => (Object.hasOwn(missionManifest, id) ? (missionManifest as Record<string, MissionSummary | undefined>)[id]?.name ?? null : null),
+            // GH-2104: the name in the player's language: the translator's overlay (`data/locales/<lang>/missions.json`, read once when the
+            // screen opens) over the manifest's English source, as the mission's own boot layers it (`applyMissionLocale`).
+            missionName: (id) => (Object.hasOwn(missionManifest, id) ? missionOverlay?.[id]?.name ?? (missionManifest as Record<string, MissionSummary | undefined>)[id]?.name ?? null : null),
             back: () => void router.navigate(routes.menu()),
             pickFile: () => pickJsonFile('.jsonl,.json', REPLAY_MAX_BYTES),
             save: (name, text) => downloadFile(name, text, 'application/x-ndjson'),
@@ -2324,6 +2328,12 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     mission === undefined || inRoom
       ? { ids: [] as string[], offer: null }
       : posture.amendmentsForRun({ mission, ledger, requested: req.amendments, saved: replay !== undefined ? replay.inputs.amendments : resumed === null ? null : (resumed.inputs.amendments ?? []) });
+  // GH-2104: a replay was recorded with these amendments, and this build no longer offers one of them. That is the replay's refusal to
+  // boot, which the viewer words (`replay.err.boot`): a player watching must not be sent to a campaign board they did not ask for.
+  if ('refused' in amendmentRun && replay !== undefined) {
+    teardown();
+    throw new Error('replay: an amendment the recording was made with is not one this build offers');
+  }
   if ('refused' in amendmentRun) {
     resumeKit?.noteResumeProblem('failed');
     req.navigate(routes.campaign(), { replace: true });
@@ -7287,6 +7297,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                   ...(prompt ? { prompt: prompt.el } : {}),
                   // GH-2104: only for a run whose recording was closed whole (`missionRec.kept`, set when the deciding frame was over).
                   ...(missionRec !== null && missionRec.kept !== null ? { watchReplay: () => req.navigate(routes.replay()) } : {}),
+                  // And a run whose recording had to be given up says so, rather than showing no button and no word.
+                  ...(missionRec !== null && missionRec.dropped ? { replayLost: true } : {}),
                 })
               );
               if (prompt) screenDisposers.push(prompt.dispose);

@@ -206,6 +206,8 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
     /** The tick the page's sim stands at, from whichever handle the battlefield gave. */
     let tickNow = 0;
     let ended = false;
+    /** False once this start has been given up (the battlefield would not boot): nothing the bar does runs after that. */
+    let live = true;
     let result: { same: boolean; text: string } | null = null;
 
     // --- the bar ---------------------------------------------------------------------------------------------------
@@ -308,7 +310,7 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
       sample = { tick, ms: at, speed: tr.speed };
     };
     const paint = (): void => {
-      if (disposed) return;
+      if (disposed || !live) return;
       const tick = tickNow;
       pauseBtn.textContent = tr.paused ? t('replay.play') : t('replay.pause');
       pauseBtn.setAttribute('aria-pressed', String(tr.paused));
@@ -327,6 +329,7 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
       digest.hidden = result === null;
     };
     const read = (): void => {
+      if (!live) return;
       reading = handle?.read() ?? null;
       const tick = reading?.tick ?? missionHandle?.read().tick ?? null;
       if (tick !== null) { tickNow = tick; measure(tick); }
@@ -358,6 +361,17 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
       },
     };
 
+    /** Everything this start made, undone: the bar and its timer, the stage and the transport. Idempotent; a later `start` begins afresh. */
+    const giveUp = (): void => {
+      live = false;
+      if (timer !== null) { clearIv(timer); timer = null; }
+      bar?.remove();
+      bar = null;
+      stage?.remove();
+      stage = null;
+      tr.close();
+      transport = null;
+    };
     root.remove();
     const st = document.createElement('div');
     st.className = 'rl-replay-stage';
@@ -388,8 +402,7 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
         sink: spectatorSink,
       });
     } else {
-      st.remove();
-      stage = null;
+      giveUp();
       return;
     }
     booted.then((d) => {
@@ -398,13 +411,7 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
     }, (err: unknown) => {
       if (disposed || (err instanceof DOMException && err.name === 'AbortError')) return;
       console.warn('replay viewer: the battlefield could not be shown', err);
-      if (timer !== null) { clearIv(timer); timer = null; }
-      bar?.remove();
-      bar = null;
-      st.remove();
-      stage = null;
-      tr.close();
-      transport = null;
+      giveUp();
       host.appendChild(root);
       say(t('replay.err.boot'), true);
     });
