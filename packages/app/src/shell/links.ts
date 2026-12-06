@@ -65,6 +65,8 @@ export const routes = {
   saves: (): string => href('/saves'),
   // Play with a friend (N1b): the host-or-join screen, and one room's lobby.
   versus: (): string => href('/versus'),
+  // GH-2058: the offline skirmish against the computer, from the main menu.
+  skirmish: (): string => href('/skirmish'),
   versusRoom: (code: string): string => href(`/versus/${encodeURIComponent(code)}`),
   // GH-954 W1: the arena watch screen. DEV only: `main.ts` registers the route under `import.meta.env.DEV`, so in
   // a production build this returns the menu and the path is not in the bundle (`import.meta.env.DEV` is
