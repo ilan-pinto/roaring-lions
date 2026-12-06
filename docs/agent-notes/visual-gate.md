@@ -377,3 +377,48 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   post-merge bless, after the lead has looked. Do not capture or bless it from the branch.
 - The showcase waits for Rapier and a warm `inf_squad` template; because every incident is dated on the sim clock,
   WHEN it is stamped does not change what tick 300 shows (a late stamp catches its steps up).
+
+## The unit value gate (GH-2048, A1 of the commercial-readiness plan): `pnpm value:census`
+
+Spec: `docs/superpowers/specs/2026-12-04-unit-value-gate-design.md`. **REPORT-ONLY, and not a golden-baseline scenario**: it is
+its own instrument (`tools/src/perf/value-census.ts`), wired into no workflow, and it blesses nothing.
+
+- **What it reads.** Whether each unit type differs from the ground under it by a step in LUMINANCE, on each theme (`arid`,
+  `highland`, `green`, `wetland`), in the frame a player gets (sun, tone mapper, haze). Weber contrast on linear luminance, by an
+  A/B of the unit layer, not by segmentation: arm A (units drawn) against arm B (the `units` layer hidden), the unit mask being
+  the pixels that differ by more than 2 of 255 in any channel. `V_body` is Weber of the unit's MEAN, `V_top` Weber of its p90
+  (the sun-lit top), both against the mean of an annulus of arm B around the unit (the mask dilated 3 px, then 3 to 12 px
+  beyond that, every unit's mask removed; square dilation, so the pixel set is exact). The sign (lighter or darker than the
+  ground) and the CIEDE2000 distance of the two means print beside it, and so does the unit's own sun shadow against its
+  ground (a third table, shadow ON, never folded into `V_body`).
+- **The maths is `tools/src/perf/value-gate-metrics.ts`**: three-free, plain arrays, tested against literals
+  (`value-gate-metrics.test.ts`). `value-census-fixture.ts` is the ground (a synthetic map built in code with `parseMap`, one
+  18 x 15 patch per ground class, committed site coordinates, no file under `data/maps/`); `value-census-report.ts` is every
+  printed word and the exit decision; `value-census-page.ts` is the in-page half (a private `Sim` and a real `ThreeRenderer`
+  on the options a mission gets, `rendererOptionsFor`, the real GLBs).
+- **How to run it** (one browser, your own port, never 5177, music off by `musicOffInitScript`; it exits on every path):
+  `pnpm value:census -- --port=5268 --gpu=metal` on RL Mac for the table; `--themes=arid --units=inf_squad,mbt_lavi` for a smoke
+  (on SwiftShader about 3 minutes a theme at two types: **never run the full table in a cloud container**). `--units=default`
+  is 20 types (one page), `--units=all` every fielded type. `--bar=<fraction>` sets the LOW edge; `--gate` (it REFUSES to run
+  without an explicit `--bar`) exits 1 on a LOW cell; without `--gate` the exit is 0 unless the instrument failed (2: a page
+  error, a load failure, a cell with no read, a repaint control that is not 0). `--basis=best` labels on the larger of
+  `V_body` and `V_top`. `--shots=<dir>` keeps the screenshots; `--ao=on` leaves the ambient-occlusion halo in the frame.
+- **The held toggles** (a toggle that lasts until the next frame is not a measurement): `units` is the flag the per-frame path
+  consults (`unitsDebugHidden`); the sun shadow is `ThreeRenderer.debugSetSunShadows`, a flag `frame()` consults (so a repaint
+  cannot turn it back on); overlays, and so the team outline, are hidden; the fog veil is lifted by `setViewer('all')`; the
+  ambient-occlusion pass is off, because its soft halo around a hull joins the A/B mask (the readability harness measured a 2-3x
+  overcount of a hull's footprint with it on, `readability-captures.ts`). All of that is printed in the conditions block.
+- **The constructed failing input** (`--tint`): `ThreeRenderer.debugTintUnits` (concrete class only, never on `Renderer`)
+  swaps every unit mesh onto one flat, unlit grey, and the harness steps each unit's level until its rendered body reads its own
+  ground's luminance. `V_body` must fall below 0.02 on every cell and `--tint --bar=0.15 --gate` must exit 1. The mask is cut
+  from the UNTINTED footprint for that run, because a unit tinted to its ground is within 2/255 of it almost everywhere and
+  would vanish from its own A/B mask. The same effect is the instrument's one inherent bias: a unit pixel within 2/255 of the
+  ground in every channel is not a unit pixel to the mask, so a near-perfect match reads as a smaller footprint, not as 0.
+- **Where the LOW and OK labels come from.** LOW below 0.15 and OK at 0.25 or above are the `rts-art-direction` skill's value
+  budget ("15 to 25% in linear luminance, on at least the top surface or the outline"): an estimate and an inference with no
+  sourced rule. They are a PRINT label. The lead sets the real bar from the first table.
+- **Never compare a SwiftShader table with a Metal one.** Each is keyed to the conditions block it printed (commit, GPU string,
+  resolution, DPR, zoom, tick). Metal defaults to DPR 2, SwiftShader to 1.
+- **Not measured here**: the team mark (A3), the selection ring, the occlusion outline, the CVD variants (`tools/src/cvd.ts`),
+  smoke or dust over a unit, the exposed-rock composite on arid and highland (the table prints it as `n/a`, not isolated on a
+  flat fixture), and a road narrower than the fixture's filled patch.
