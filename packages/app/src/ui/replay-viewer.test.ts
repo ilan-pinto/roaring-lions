@@ -1,0 +1,380 @@
+// @vitest-environment jsdom
+// GH-2062: the replay viewer screen, in jsdom, over a stub battlefield that is still a REAL one where it matters: it builds the match's
+// world, takes frames from the transport the screen hands it and runs them through `runFrames` and `matchTick` (the battlefield's own
+// per-frame body), and reports its own tick and `sim.hash()` to the screen. So the digest line the player reads comes from a real replay
+// of a real scripted match, and a replay of a log that lost an order says it differs.
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import en from '../i18n/en.json';
+import { pseudo } from '../i18n/pseudo';
+import { missingKeys, setCatalogue } from '../i18n/t';
+import { runFrames, seatWorldFor } from '../net/frame-step';
+import { buildMatchWorld, matchTick } from '../net/match-world';
+import { parseReplay, serializeReplay, type ReplayFile } from '../net/replay-file';
+import { ReplayTransport } from '../net/replay-transport';
+import { SCRIPT_BUILD, SCRIPT_TICKS, playScriptedMatch } from '../net/replay-game.test-helper';
+import type { SpectatorHandle } from '../net/spectator';
+import { VIEWER_SPEEDS, viewerDigestText, viewerErrorKey, showReplayViewer, type ReplayViewerDeps, type ViewerSpectate } from './replay-viewer';
+
+afterEach(() => { setCatalogue('en', en); document.body.replaceChildren(); });
+
+const match = playScriptedMatch();
+const textOf = serializeReplay(match.file);
+/** The same match with one real order missing from its log: a replay of it must NOT end in the match's state. */
+const lossy = ((): ReplayFile => {
+  const f = parseReplay(textOf, { build: SCRIPT_BUILD });
+  f.frames = f.frames.filter((fr) => fr.t !== 120);
+  return f;
+})();
+
+interface Rig {
+  host: HTMLElement; deps: ReplayViewerDeps; clock: { ms: number }; disposed: number; backs: number; saved: { name: string; text: string }[];
+  boots: { stage: HTMLElement; signal: AbortSignal; spectate: ViewerSpectate; map: string }[];
+  timers: (() => void)[]; setViewer: Mock<(v: 0 | 1 | 'all') => void>;
+  /** The battlefield's loop: `ms` of wall time, then the frames the transport has released, run by the real per-frame body. */
+  pump(ms: number): number;
+  tick(): number;
+  landBoot(): void;
+}
+function rig(o: { held?: ReplayFile | null; picked?: (string | null)[]; manualBoot?: boolean; failBoot?: boolean } = {}): Rig {
+  const held = o.held === undefined ? match.file : o.held;
+  const picks = [...(o.picked ?? [])];
+  const r = { disposed: 0, backs: 0, saved: [], boots: [], timers: [], clock: { ms: 1000 }, setViewer: vi.fn<(v: 0 | 1 | 'all') => void>() } as unknown as Rig;
+  r.host = document.createElement('div');
+  document.body.appendChild(r.host);
+  let world: ReturnType<typeof buildMatchWorld> | null = null;
+  let step: Parameters<typeof runFrames>[0] | null = null;
+  let landIt: () => void = () => {};
+  r.landBoot = () => landIt();
+  r.pump = (ms) => {
+    r.clock.ms += ms;
+    if (step === null) return 0;
+    return runFrames(step, 4).ran;
+  };
+  r.tick = () => world?.sim.tickCount ?? 0;
+  r.deps = {
+    build: SCRIPT_BUILD,
+    held: () => held,
+    boot: async (stage, signal, spectate, map) => {
+      r.boots.push({ stage, signal, spectate, map });
+      if (o.failBoot === true) throw new Error('no battlefield');
+      const connected = await spectate.connect(signal);
+      const config = connected.config;
+      if (config === null) throw new Error('a replay has a config');
+      const w = buildMatchWorld(config);
+      world = w;
+      step = { transport: connected.transport, sim: w.sim, seatWorld: seatWorldFor(config, w.sim), config: null, runTick: () => { matchTick(w); } };
+      const handle: SpectatorHandle = {
+        setViewer: r.setViewer,
+        read: () => ({ config, tick: w.sim.tickCount, behind: 0, score: [] as never, over: w.sim.tickCount >= spectate.capTicks }),
+        digest: () => ({ tick: w.sim.tickCount, hash: w.sim.hash() }),
+      };
+      spectate.hooks.onReady(handle);
+      const dispose = (): void => { r.disposed++; };
+      return o.manualBoot === true ? new Promise((res) => { landIt = () => res(dispose); }) : dispose;
+    },
+    back: () => { r.backs++; },
+    pickFile: async () => (picks.length > 0 ? picks.shift() ?? null : null),
+    save: (name, text) => { r.saved.push({ name, text }); },
+    now: () => r.clock.ms,
+    setInterval: (fn) => { r.timers.push(fn); return r.timers.length; },
+    clearInterval: () => {},
+  };
+  return r;
+}
+const settle = async (): Promise<void> => { for (let i = 0; i < 10; i++) await new Promise((res) => setTimeout(res, 0)); };
+const bar = (): HTMLElement | null => document.body.querySelector('.rl-replay-bar');
+const q = <T extends HTMLElement>(sel: string): T => {
+  const el = bar()?.querySelector<T>(sel);
+  if (el === null || el === undefined) throw new Error(`no ${sel} in the bar`);
+  return el;
+};
+const paint = (r: Rig): void => r.timers.forEach((f) => f());
+/** Runs the replay to its last frame at the speed asked, in 16 ms animation frames; returns the animation frames it took. */
+function runOut(r: Rig, max = 5000): number {
+  let frames = 0;
+  while (r.tick() < SCRIPT_TICKS && frames < max) { r.pump(16); frames++; }
+  paint(r);
+  return frames;
+}
+function chrome(root: ParentNode): string[] {
+  const out: string[] = [];
+  for (const el of [...root.querySelectorAll<HTMLElement>('*')]) {
+    for (const a of ['aria-label', 'title', 'placeholder']) { const v = el.getAttribute(a); if (v) out.push(v); }
+    if (el.hidden || el.closest('[hidden]')) continue;
+    for (const n of el.childNodes) if (n.nodeType === 3 && (n.textContent ?? '').trim() !== '') out.push((n.textContent ?? '').trim());
+  }
+  return out;
+}
+
+describe('a replay held by the app plays at once', () => {
+  it('boots the spectator battlefield once, on the match\'s map, with the recorded frames and config, stopping where the match did', async () => {
+    const r = rig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    expect(r.boots).toHaveLength(1);
+    const b = r.boots[0];
+    expect(b.map).toBe(match.config.map);
+    expect(b.stage.classList.contains('rl-replay-stage')).toBe(true);
+    expect(b.spectate.capTicks).toBe(SCRIPT_TICKS);
+    const conn = await b.spectate.connect(b.signal);
+    expect(conn.transport).toBeInstanceOf(ReplayTransport);
+    expect((conn.transport as ReplayTransport).total).toBe(SCRIPT_TICKS);
+    // No input path: a command queued on the transport goes nowhere and the recorded frames are untouched.
+    const tr = conn.transport as ReplayTransport;
+    tr.queueCommand({ kind: 'halt', ids: [1] });
+    r.clock.ms += 50 * 5;
+    const first = tr.take(100);
+    expect(first.map((f) => f.tick)).toEqual([0, 1, 2, 3, 4]);
+    expect(first.every((f) => f.cmds.length === 0)).toBe(true);
+    r.clock.ms += 50;
+    const sixth = tr.take(100);
+    expect(sixth.map((f) => f.tick)).toEqual([5]);
+    expect(sixth[0].cmds).toEqual(match.file.frames[0].c);
+    // The bar says whose match it is, and it is a group with a name.
+    expect(bar()?.getAttribute('aria-label')).toBe('Replay controls');
+    expect(bar()?.textContent).toContain('Seat 1 (KDF) vs Seat 2 (KDF)');
+    expect(bar()?.textContent).toContain('Free camera: pan and zoom as in a match. Orders are not accepted.');
+  });
+
+  it('offers 0.5x, 1x, 2x and 4x and a pause; they change the transport, and the page reads out where the replay is', async () => {
+    expect(VIEWER_SPEEDS).toEqual([0.5, 1, 2, 4]);
+    const r = rig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    const tr = (await r.boots[0].spectate.connect(r.boots[0].signal)).transport as ReplayTransport;
+    const speedBtns = [...(bar()?.querySelectorAll<HTMLButtonElement>('.rl-replay-bar__speeds button') ?? [])];
+    expect(speedBtns.map((b) => b.textContent)).toEqual(['0.5x', '1x', '2x', '4x']);
+    expect(speedBtns.map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false']);
+    speedBtns[3].click();
+    expect(tr.speed).toBe(4);
+    expect(speedBtns.map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'true']);
+    speedBtns[0].click();
+    expect(tr.speed).toBe(0.5);
+    const pause = q<HTMLButtonElement>('.rl-replay-bar__pause');
+    expect(pause.textContent).toBe('Pause');
+    pause.click();
+    expect(tr.paused).toBe(true);
+    expect(pause.textContent).toBe('Play');
+    expect(pause.getAttribute('aria-pressed')).toBe('true');
+    pause.click();
+    expect(tr.paused).toBe(false);
+    expect(q('.rl-replay-bar__clock').textContent).toBe('0:00 of 0:25');
+  });
+
+  it('pause stops the sim and play carries on from the same tick; speed is steps per frame, never a different step', async () => {
+    const r = rig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    const pause = q<HTMLButtonElement>('.rl-replay-bar__pause');
+    for (let i = 0; i < 20; i++) r.pump(50);
+    const at = r.tick();
+    expect(at).toBe(20);
+    pause.click();
+    for (let i = 0; i < 20; i++) r.pump(50);
+    expect(r.tick()).toBe(at);                                  // a second of wall time, no tick
+    pause.click();
+    for (let i = 0; i < 20; i++) r.pump(50);
+    expect(r.tick()).toBe(at + 20);
+    // 4x runs four ticks where 1x ran one in the same wall time, 0.5x half of one.
+    const speedBtns = [...(bar()?.querySelectorAll<HTMLButtonElement>('.rl-replay-bar__speeds button') ?? [])];
+    speedBtns[3].click();
+    const from4 = r.tick();
+    for (let i = 0; i < 10; i++) r.pump(50);
+    expect(r.tick() - from4).toBe(40);
+    speedBtns[0].click();
+    const from05 = r.tick();
+    for (let i = 0; i < 20; i++) r.pump(50);
+    expect(r.tick() - from05).toBe(10);
+    paint(r);
+    expect(q<HTMLProgressElement>('.rl-replay-bar__line').value).toBe(r.tick());
+  });
+
+  it('at the end it reads its own state against the match\'s: the same final hash says so, and the verdict shows', async () => {
+    const r = rig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    q<HTMLButtonElement>('.rl-replay-bar__speeds [data-speed="4"]').click();
+    const frames = runOut(r);
+    expect(r.tick()).toBe(SCRIPT_TICKS);
+    // 500 ticks at 4x in 16 ms frames: not one frame per tick.
+    expect(frames).toBeLessThan(SCRIPT_TICKS);
+    r.boots[0].spectate.hooks.onEnd('cap');
+    const d = q('.rl-replay-bar__digest');
+    expect(d.hidden).toBe(false);
+    expect(d.textContent).toBe('The replay ended in the same state as the match');
+    expect(d.classList.contains('rl-good')).toBe(true);
+    expect(q('.rl-replay-bar__verdict').textContent).toBe('Seat 1 (KDF) won');
+  });
+
+  it('a replay of a log that lost an order says it differs, with both end states (falsification)', async () => {
+    const r = rig({ held: lossy });
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    q<HTMLButtonElement>('.rl-replay-bar__speeds [data-speed="4"]').click();
+    runOut(r);
+    r.boots[0].spectate.hooks.onEnd('cap');
+    const d = q('.rl-replay-bar__digest');
+    expect(d.classList.contains('rl-bad')).toBe(true);
+    expect(d.classList.contains('rl-good')).toBe(false);
+    // The live match's own hash (the recorded one) is in the line, and the replay's is not the same number.
+    const recorded = (match.live.hash >>> 0).toString(16).padStart(8, '0');
+    expect(d.textContent).toMatch(/^The replay differs from the match: it ended at 0:25 with check code [0-9a-f]{8}, the match at 0:25 with [0-9a-f]{8}$/);
+    expect(d.textContent).toContain(`the match at 0:25 with ${recorded}`);
+    expect(d.textContent).not.toContain(`check code ${recorded}`);
+  });
+
+  it('the pure digest line: same needs the tick AND the hash', () => {
+    expect(viewerDigestText({ tick: 10, hash: 3 }, { tick: 10, hash: 3 }).same).toBe(true);
+    expect(viewerDigestText({ tick: 10, hash: 3 }, { tick: 10, hash: 4 }).same).toBe(false);
+    expect(viewerDigestText({ tick: 9, hash: 3 }, { tick: 10, hash: 3 }).same).toBe(false);
+  });
+
+  it('a view choice reaches the renderer through the handle, by the seat\'s side; the camera is the battlefield\'s own', async () => {
+    const r = rig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    const views = [...(bar()?.querySelectorAll<HTMLButtonElement>('.rl-replay-bar__views button') ?? [])];
+    expect(views.map((v) => [v.dataset.view, v.getAttribute('aria-checked')])).toEqual([['all', 'true'], ['a', 'false'], ['b', 'false']]);
+    expect(views.map((v) => v.textContent)).toEqual(['Both sides', "Seat 1 (KDF)'s view", "Seat 2 (KDF)'s view"]);
+    views[2].click();
+    expect(r.setViewer).toHaveBeenCalledWith(match.config.seats[1].side);
+    views[0].click();
+    expect(r.setViewer).toHaveBeenLastCalledWith('all');
+  });
+
+  it('save hands the player the held replay as a file the parser reads back', async () => {
+    const r = rig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    q<HTMLButtonElement>('[data-act="save"]').click();
+    expect(r.saved).toHaveLength(1);
+    expect(r.saved[0].name).toBe(`${match.config.map}-${SCRIPT_TICKS}.replay.jsonl`);
+    expect(parseReplay(r.saved[0].text, { build: SCRIPT_BUILD })).toEqual(match.file);
+  });
+
+  it('every string the page draws goes through t(): under the pseudo-locale nothing is plain, and no key is missing', async () => {
+    setCatalogue('pseudo', en, pseudo);
+    const base = missingKeys().length;
+    const r = rig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    r.boots[0].spectate.hooks.onEnd('cap');
+    const words = chrome(document.body);
+    expect(words.length).toBeGreaterThan(10);
+    // Every word on the page, the factions and the numbers included, came out of the catalogue: none is plain.
+    for (const w of words) expect(w.startsWith('⟦') && w.endsWith('⟧'), `unbracketed: ${w}`).toBe(true);
+    expect(missingKeys().length).toBe(base);
+  });
+});
+
+describe('with nothing held it asks for a file', () => {
+  it('says so, offers Open and Leave, and boots nothing', async () => {
+    const r = rig({ held: null });
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    expect(r.boots).toHaveLength(0);
+    expect(bar()).toBeNull();
+    expect(r.host.textContent).toContain('No replay is held. Watch one from the end of a versus match, or open a replay file.');
+    (r.host.querySelector('[data-act="back"]') as HTMLButtonElement).click();
+    expect(r.backs).toBe(1);
+  });
+
+  it('a recording file the player opens plays, and reaches the match\'s final hash', async () => {
+    const r = rig({ held: null, picked: [textOf] });
+    showReplayViewer(r.host, r.deps);
+    (r.host.querySelector('[data-act="open"]') as HTMLButtonElement).click();
+    await settle();
+    expect(r.boots).toHaveLength(1);
+    expect(r.host.querySelector('.rl-replay-notice')).toBeNull();
+    q<HTMLButtonElement>('.rl-replay-bar__speeds [data-speed="4"]').click();
+    runOut(r);
+    r.boots[0].spectate.hooks.onEnd('cap');
+    expect(q('.rl-replay-bar__digest').textContent).toBe('The replay ended in the same state as the match');
+  });
+
+  it('refuses a file from another build, naming both; a file that is not a recording; an unfinished one; and boots nothing for any', async () => {
+    const other = textOf.replace(`"build":"${SCRIPT_BUILD}"`, '"build":"9.9.9+older"');
+    expect(other).not.toBe(textOf);
+    const unfinished = textOf.split('\n').slice(0, -2).join('\n') + '\n';
+    for (const [text, words] of [
+      [other, `This replay was recorded on build 9.9.9+older and this is build ${SCRIPT_BUILD}, so it is not played.`],
+      ['not a recording', 'That replay file could not be read'],
+      ['', 'That replay file could not be read'],
+      [unfinished, 'That replay is unfinished'],
+    ] as const) {
+      document.body.replaceChildren();
+      const r = rig({ held: null, picked: [text] });
+      showReplayViewer(r.host, r.deps);
+      (r.host.querySelector('[data-act="open"]') as HTMLButtonElement).click();
+      await settle();
+      expect(r.boots, words).toHaveLength(0);
+      expect(r.host.textContent, words).toContain(words);
+      expect(r.host.querySelector('.rl-replay-notice__message')?.classList.contains('rl-bad')).toBe(true);
+    }
+  });
+
+  it('a cancelled picker changes nothing', async () => {
+    const r = rig({ held: null, picked: [null] });
+    showReplayViewer(r.host, r.deps);
+    (r.host.querySelector('[data-act="open"]') as HTMLButtonElement).click();
+    await settle();
+    expect(r.boots).toHaveLength(0);
+    expect(r.host.textContent).toContain('No replay is held');
+  });
+
+  it('the error keys', () => {
+    expect(viewerErrorKey('build_mismatch')).toBe('replay.err.build');
+    expect(viewerErrorKey('incomplete')).toBe('replay.err.incomplete');
+    expect(viewerErrorKey('bad_file')).toBe('replay.err.bad');
+  });
+});
+
+describe('the disposer contract', () => {
+  it('leaving aborts the boot, disposes the battlefield once, closes the transport, removes the bar and the stage and empties the host', async () => {
+    const r = rig();
+    const dispose = showReplayViewer(r.host, r.deps);
+    await settle();
+    const tr = (await r.boots[0].spectate.connect(r.boots[0].signal)).transport as ReplayTransport;
+    expect(bar()).not.toBeNull();
+    dispose();
+    dispose();
+    expect(r.disposed).toBe(1);
+    expect(r.boots[0].signal.aborted).toBe(true);
+    expect(bar()).toBeNull();
+    expect(r.host.childElementCount).toBe(0);
+    expect(tr.status()).toEqual({ kind: 'closed', reason: 'left' });
+    // Nothing the bar held still answers.
+    r.timers.forEach((f) => f());
+    expect(bar()).toBeNull();
+  });
+
+  it('a boot that lands after the page is gone is disposed the moment it lands', async () => {
+    const r = rig({ manualBoot: true });
+    const dispose = showReplayViewer(r.host, r.deps);
+    await settle();
+    dispose();
+    expect(r.disposed).toBe(0);
+    r.landBoot();
+    await settle();
+    expect(r.disposed).toBe(1);
+  });
+
+  it('a battlefield that cannot be shown puts the notice back with the reason, and takes the bar down', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig({ failBoot: true });
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    warn.mockRestore();
+    expect(bar()).toBeNull();
+    expect(r.host.textContent).toContain('The battlefield could not be shown');
+    expect(r.host.querySelector('.rl-replay-stage')).toBeNull();
+  });
+
+  it('the Leave button asks the screen to go back, once', async () => {
+    const r = rig();
+    showReplayViewer(r.host, r.deps);
+    await settle();
+    q<HTMLButtonElement>('[data-act="leave"]').click();
+    expect(r.backs).toBe(1);
+  });
+});
