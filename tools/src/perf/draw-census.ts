@@ -55,19 +55,21 @@ export interface CensusBudget {
  */
 export const CENSUS_BUDGET: CensusBudget = {
   target: 300,
-  // (3428 - 131) / 267 = 12.348: 3428 calls at the 300 checkpoint, 267 living at tick 135, over an empty scene of 131.
-  // Read identically on SwiftShader (two runs) and on ANGLE/Metal (two runs, DPR 1 and DPR 2): a count, not a time.
-  perUnit: 3297 / 267,
+  // GH-2066 (C2b option 1): (2206 - 131) / 267 = 7.772: 2206 calls at the 300 checkpoint, 267 living at tick 135, over an empty scene of 131.
+  // It was 12.348 (3428 calls) before a team's skinned role meshes became one mesh (`role-merge.ts`): 1,542 infantry calls became 357,
+  // one mesh a team a pass. Read on SwiftShader, two pages agreeing to the call (the third frame reads 2208, particles): a count, not a time.
+  perUnit: 2075 / 267,
   tolerance: 0.05,
   // 131 measured; the ceiling leaves room for a prop or two on the bench map, not for a new full-screen pass.
   maxEmptyCalls: 145,
   minLiving: 200,
-  // (1031 - 31) / 267 = 3.745: 1031 of the 3428 calls are the sun's depth pass, 31 of them in the empty scene. Read on
+  // GH-2066: (624 - 31) / 267 = 2.221: 624 of the 2206 calls are the sun's depth pass, 31 of them in the empty scene (it was
+  // (1031 - 31) / 267 = 3.745 before the merge). Read on
   // SwiftShader, two pages, to the call. +-2%, tighter than the total's 5%, because this figure is the one a shadow-only
   // change moves without moving the total much: the two survivors of the first falsification (infantry ramp meshes not
   // casting, -22 calls; vehicle ramp meshes, -30) are 2.2% and 3.0% of it. The colour and AO passes are the remainder
-  // (8.603 a unit) and are held through the total.
-  shadowPerUnit: 1000 / 267,
+  // (5.551 a unit now) and are held through the total.
+  shadowPerUnit: 593 / 267,
   shadowTolerance: 0.02,
   // 31 measured, as `maxEmptyCalls` leaves room for a prop or two.
   maxEmptyShadowCalls: 35,

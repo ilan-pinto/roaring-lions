@@ -48,6 +48,7 @@ import {
 } from './mesh-anim';
 import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import { HULL_RENDER_ORDER } from './render-order';
+import { mergeRefusal, mergeRoleMeshes, type RolePart } from './role-merge';
 import { applyInfantryKit, INFANTRY_KIT_ENABLED, type InfantryKitTiers } from './infantry-kit';
 import { buildSquadRig, parseFigureExtras, splitClips, type FigureSpec, type SquadRig } from './squad-rig';
 import {
@@ -65,6 +66,12 @@ import {
 } from './civilian-tint';
 import { NEUTRAL_HUE } from './civilian-hue';
 import { liftWoundedInPlace, liftWoundedTemplate } from './wounded-read';
+
+/**
+ * GH-2066: a team's skinned role meshes are merged into one at template build (`role-merge.ts`). The switch exists for the census
+ * gate's falsification (set it false and `perf:census` reads today's count), never as a runtime option.
+ */
+export const ROLE_MERGE_ENABLED = true;
 
 /**
  * One loaded `art/meshes/<team_id>.glb`, kept as a clone source -- `root` is
@@ -172,7 +179,9 @@ export function buildMeshUnitTemplate(
    * The surface table the renderer was built with (GH-871 P4 T5: the wet one
    * under rain). Defaults to the shipped `SURFACE_PARAMS`.
    */
-  surfaces: SurfaceTable = SURFACE_PARAMS
+  surfaces: SurfaceTable = SURFACE_PARAMS,
+  /** GH-2066: merge the skinned role meshes into one (`role-merge.ts`). Only a test that reads the role meshes passes `false`. */
+  mergeRoles: boolean = ROLE_MERGE_ENABLED
 ): MeshUnitTemplate {
   const root = gltf.scene;
   root.scale.setScalar(MESH_SCALE);
@@ -183,6 +192,9 @@ export function buildMeshUnitTemplate(
 
   const materials: THREE.Material[] = [];
   const geometries: THREE.BufferGeometry[] = [];
+  // GH-2066: the skinned role meshes with the material each would draw with, and the textured bases they were cut from, for the merge below.
+  const roleParts: RolePart[] = [];
+  const texturedBases = new Set<THREE.Material>();
   const unmapped = new Set<string>();
   const smuggled = new Set<string>();
   // GH-1438 E14: a civilian's skin and cloth looks, forged on demand and owned by the template (`units/civilian-tint.ts`).
@@ -209,6 +221,13 @@ export function buildMeshUnitTemplate(
     });
   };
 
+  const noteRolePart = (mesh: THREE.Mesh, material: THREE.Material): void => {
+    const std = material as THREE.MeshStandardMaterial;
+    if ((mesh as THREE.SkinnedMesh).isSkinnedMesh && std.isMeshStandardMaterial) {
+      roleParts.push({ mesh: mesh as THREE.SkinnedMesh, material: std });
+    }
+  };
+
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -224,6 +243,7 @@ export function buildMeshUnitTemplate(
         return;
       }
       const base = texturedMaterial(loaded as THREE.Material);
+      texturedBases.add(base);
       if (!materials.includes(base)) materials.push(base);
       // GH-705 Task 6: the role's own surface clone (unit-surface.ts).
       const textured = surfaceMaterialFor(base, role, undefined, surfaces, figureRimFor(surfaces, faction));
@@ -233,6 +253,7 @@ export function buildMeshUnitTemplate(
       mesh.renderOrder = HULL_RENDER_ORDER;
       if (!materials.includes(textured)) materials.push(textured);
       geometries.push(mesh.geometry);
+      noteRolePart(mesh, textured);
       addTones(role, base, textured);
       return;
     }
@@ -248,6 +269,7 @@ export function buildMeshUnitTemplate(
     mesh.renderOrder = HULL_RENDER_ORDER;
     materials.push(mat);
     geometries.push(mesh.geometry);
+    noteRolePart(mesh, mat);
     // The palette path too (a figure with no bake, or a headless parse that decodes none), so the tone never depends on it.
     addTones(role, ramped, mat);
   });
@@ -261,6 +283,25 @@ export function buildMeshUnitTemplate(
   }
   if (unmapped.size > 0) {
     throw new Error(`mesh-unit: no ramp for rl_role ${[...unmapped].join(', ')}`);
+  }
+
+  // GH-2066: one skinned mesh per team (`role-merge.ts`). A civilian keeps its role meshes (its tones are a material per role per
+  // entity); a team the merge refuses keeps them too, which `role-merge.test.ts` shows no shipped team does.
+  if (mergeRoles && faction !== 'civilian' && mergeRefusal(roleParts) === null) {
+    const base = [...texturedBases][0] as THREE.MeshStandardMaterial | undefined;
+    const merged = mergeRoleMeshes(roleParts, base ?? null);
+    for (const part of roleParts) {
+      const at = materials.indexOf(part.material);
+      if (at >= 0 && !texturedBases.has(part.material)) {
+        materials.splice(at, 1);
+        part.material.dispose();
+      }
+      const g = geometries.indexOf(part.mesh.geometry);
+      if (g >= 0) geometries.splice(g, 1);
+      part.mesh.geometry.dispose();
+    }
+    materials.push(merged.material);
+    geometries.push(merged.geometry);
   }
 
   const clips = new Map<ClipName, THREE.AnimationClip>();

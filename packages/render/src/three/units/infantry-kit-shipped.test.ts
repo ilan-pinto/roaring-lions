@@ -51,8 +51,8 @@ async function build(tiers?: Record<string, number>, kitEnabled?: boolean) {
   const gltf = await parseGlbHeadless(GLB);
   const t =
     kitEnabled === undefined
-      ? buildMeshUnitTemplate(gltf, 'kdf', 'inf_squad.glb', true, tiers)
-      : buildMeshUnitTemplate(gltf, 'kdf', 'inf_squad.glb', true, tiers, kitEnabled);
+      ? buildMeshUnitTemplate(gltf, 'kdf', 'inf_squad.glb', true, tiers, undefined, undefined, false)
+      : buildMeshUnitTemplate(gltf, 'kdf', 'inf_squad.glb', true, tiers, kitEnabled, undefined, false);
   const meshes: Record<string, THREE.SkinnedMesh> = {};
   t.root.traverse((o) => {
     const m = o as THREE.SkinnedMesh;

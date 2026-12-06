@@ -119,7 +119,12 @@ function replaceOnce(src: string, find: string, by: string): string {
 
 /** The glint patch of a meshphysical fragment shader. */
 export function patchSunGlint(fragmentShader: string): string {
-  return replaceOnce(fragmentShader, ANCHOR, `${ANCHOR}\n${SUN_GLINT_GLSL}`);
+  // GH-2066: a merged team's one material (`role-merge.ts`) declares `vRlGlint`, a per-vertex 0/1 mask of the parts that glint
+  // (the weapon and metal, never the cloth), and the lobe is scaled by it. A shader without it is exactly today's.
+  const glsl = fragmentShader.includes('vRlGlint')
+    ? SUN_GLINT_GLSL.replace('( uGlintGain * rlGlintLobe', '( uGlintGain * vRlGlint * rlGlintLobe')
+    : SUN_GLINT_GLSL;
+  return replaceOnce(fragmentShader, ANCHOR, `${ANCHOR}\n${glsl}`);
 }
 
 export interface SunGlintUniforms {
