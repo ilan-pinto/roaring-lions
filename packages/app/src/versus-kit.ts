@@ -11,7 +11,7 @@
 export { WsTransport, PAUSES_PER_SEAT } from '@lions/net';
 export { JoinNeedsConfirmation, connectMatch, inviteAdvisor, openRoom } from './net/connect';
 export { nameFrom } from './net/seat-label';
-export { desyncReportDraft, withoutReplay } from './net/desync-report';
+export { desyncNote, desyncReporter, desyncReportDraft, withoutReplay } from './net/desync-report';
 export { logRejoin, netReport } from './net/net-report';
 export { SnapshotProducer } from './net/snapshot-producer';
 export { seatShouldProduceSnapshots } from './net/snapshot-gate';

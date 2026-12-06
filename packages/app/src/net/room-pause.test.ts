@@ -225,8 +225,17 @@ describe('main.ts wires a room\'s exit copy', () => {
     expect(quit).not.toContain('leaveHref');
   });
   it('the pause menu\'s Quit is labelled for the match in a room, and only there', () => {
-    const deps = main.slice(main.indexOf('const pauseMenuDeps = (): PauseDeps'), main.indexOf('onQuit: () => confirmQuit(),'));
+    const deps = main.slice(main.indexOf('const pauseMenuDeps = ('), main.indexOf('onQuit: () => confirmQuit(),'));
     expect(deps).toContain("...(room !== null ? { quitLabel: t('pause.quit.match') } : {}),");
+  });
+  // GH-2061: the three seams `main.ts` owns, pinned where the flow tests cannot reach (main.ts is not importable).
+  it('the desync Report is the extracted handler, its menu sends the anonymous note, and the line is fed the seat\'s own outage', () => {
+    const report = main.slice(main.indexOf('const reportDesync = ('), main.indexOf('const resume = (): void'));
+    expect(report).toContain('rk().desyncReporter({');
+    const deps = main.slice(main.indexOf('const pauseMenuDeps = ('), main.indexOf('const pause = (): void =>'));
+    expect(deps).toContain('? rk().desyncNote(sub, fbWhere())');
+    expect(main).toContain('const menu = pauseMenuDeps(report);');
+    expect(main).toContain('versusRoom ? room?.outageSince() ?? null : null');
   });
   it('confirmSurrender takes its words from surrenderCopy', () => {
     const sur = main.slice(main.indexOf('const confirmSurrender'), main.indexOf('const pauseMenuDeps'));

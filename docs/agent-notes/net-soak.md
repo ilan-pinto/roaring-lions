@@ -120,3 +120,21 @@ room's close.
 one that survived (the `blocked` guard in `massWorld`: no ring round a shipped anchor meets a wall) got a test that walls
 off a checkerboard round the anchor first. The list is in the commit message of the tests. The end-to-end test also has a
 room where one seat spawns the bodies and the other does not: the soak must FAIL it for a desync, and does.
+
+## A cut seat and a desync always end somewhere (GH-2061, B5)
+
+- **What a cut does.** The room forfeits a versus seat gone `FORFEIT_MS` (60 s) of wall time; a reconnect inside it cancels the
+  forfeit, and one after it is answered with the log and then `ended forfeit` (`endedMsg`), so a seat cut for 5 or 30 s is live
+  again, and one cut for 61 s reads its defeat the moment its link is back. Tests: `room-loop.test.ts` ("a seat cut for 5, 30 and
+  61 s": the real `MatchRoom` and `WsTransport`s, the link failing under one seat) and `app/src/net/disconnect-result.test.ts` (the
+  same three cuts as the player sees them: status line, result panel).
+- **The seat whose own link is down** cannot hear the room, so it counts from its own drop (`WsTransport.outageSince`): "Connection
+  lost: reconnecting. You forfeit the match in m:ss unless you are back", and past 60 s "the match has probably been forfeited. Still
+  reconnecting; open the menu to leave." It never shows a result of its own: only the room knows (a silent link may not have been
+  noticed yet), so the transport keeps trying and the panel comes with the room's `ended`.
+- **A desync's Report is anonymous** (`desync-report.ts`: `desyncReporter`, `desyncNote`). It is still the player's Send (nothing leaves
+  without it), a `pause` bug naming the room, the match time and the seat, and it carries no contact (a previous draft's is dropped),
+  no tester label, player or session id, no replay, and none of the force, camera, feed, objectives or conduct. Having no id it is
+  counted in the endpoint's `anonymous` bucket (100 a day) and the address's 10 a day; `feedback-ingest.test.ts` pins both.
+  `desync-report-flow.test.ts` is the proof: a `desync` message into a real `WsTransport`, the Report button, the form, the POST,
+  the body validated against `feedback.schema.json`.

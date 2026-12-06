@@ -4607,7 +4607,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     req.navigate(routes.campaign());
     return null;
   };
-  const pauseMenuDeps = (): PauseDeps => ({
+  /** `report`: the desync Report's menu (GH-2061). Its note goes out anonymously through `desyncNote`: no contact, no ids, none of the
+   *  match's usage figures. */
+  const pauseMenuDeps = (report = false): PauseDeps => ({
     objectives: liveObjectives,
     paysCredits,
     onResume: resume,
@@ -4667,15 +4669,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             },
             send: async (sub, signal) =>
               fb.send(
-                {
-                  source: 'pause',
-                  category: sub.kind,
-                  text: sub.text,
-                  ...(sub.contact === undefined ? {} : { contact: sub.contact }),
-                  where: fbWhere(),
-                  shot: sub.shot,
-                  replay: sub.replay,
-                },
+                report
+                  ? rk().desyncNote(sub, fbWhere())
+                  : {
+                      source: 'pause',
+                      category: sub.kind,
+                      text: sub.text,
+                      ...(sub.contact === undefined ? {} : { contact: sub.contact }),
+                      where: fbWhere(),
+                      shot: sub.shot,
+                      replay: sub.replay,
+                    },
                 { signal }
               ),
           }
@@ -4711,7 +4715,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     const call = report ? { send: false, note: false } : roomPauseCall(r.status(), roomPausesLeft);
     if (call.send) r.pause();
     const onSurrender = (): void => confirmSurrender(r);
-    const menu = pauseMenuDeps();
+    const menu = pauseMenuDeps(report);
     pauseHandle = pauseMenu(document.body, {
       ...menu,
       ...(report ? { openOn: 'feedback' as const, feedback: rk().withoutReplay(menu.feedback) } : {}),
@@ -4730,13 +4734,18 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  is closed first and reopened there; it never asks the room to pause. */
   const reportDesync = (tick: number): void => {
     if (room === null || netConfig === null || netSeat === null) return;
-    const kit = rk();
-    const line = t('net.desync.draft', { code: netConfig.code, time: kit.matchClock(tick), seat: netSeat });
-    holdDraft(kit.desyncReportDraft(readDraft(fb.storage), line));
-    closeOpenDialog();
-    pauseHandle?.close();
-    pauseHandle = null;
-    roomPause(room, true);
+    rk().desyncReporter({
+      code: netConfig.code,
+      seat: netSeat,
+      readDraft: () => readDraft(fb.storage),
+      holdDraft,
+      openReport: () => {
+        closeOpenDialog();
+        pauseHandle?.close();
+        pauseHandle = null;
+        roomPause(room, true);
+      },
+    })(tick);
   };
   const resume = (): void => {
     if (room !== null) {
@@ -8157,7 +8166,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     }
     // The advisor's 2 s deadline counts the frames that run here, so a room pause holds it.
     if (netEnd === null && room !== null && !ordersWait(room.status())) advisorPanel?.frame();
-    if (netEnd === null || rk().lineOverMatchEnd(transport.status())) netStatus?.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null);
+    if (netEnd === null || rk().lineOverMatchEnd(transport.status())) netStatus?.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null, versusRoom ? room?.outageSince() ?? null : null);
     // A room's pause (either seat's) quiets the mix and dims the strip as a
     // local pause does; the room's status is the only thing that says so.
     if (room !== null) {

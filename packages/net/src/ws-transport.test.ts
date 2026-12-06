@@ -81,6 +81,26 @@ describe('WsTransport', () => {
     sock.recv({ t: 'log', config: CONFIG, frames: Array.from({ length: 8 }, (_, tick) => ({ tick, cmds: [] })) });
     expect(t.take(10).map((f) => f.tick)).toEqual([3, 4, 5]);
   });
+  it('outageSince is the wall-clock time of this seat\'s own drop, held while it is down and cleared by the log that relinks it (GH-2061)', () => {
+    vi.useFakeTimers({ now: 10_000 });
+    const sock = fakeSocket();
+    const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {} });
+    sock.open();
+    sock.recv({ t: 'start', config: CONFIG });
+    expect(t.outageSince()).toBeNull();
+    vi.setSystemTime(25_000);
+    sock.closeFromServer();
+    expect(t.outageSince()).toBe(25_000);
+    // A retry that fails keeps the ORIGINAL drop: the clock is not restarted by each attempt.
+    vi.setSystemTime(26_000);
+    vi.runAllTimers();
+    sock.closeFromServer();
+    expect(t.outageSince()).toBe(25_000);
+    sock.open();
+    expect(t.outageSince()).toBe(25_000);   // a connection alone is not the room answering
+    sock.recv({ t: 'log', config: CONFIG, frames: [] });
+    expect(t.outageSince()).toBeNull();
+  });
   describe('hello.from (D6, snapshot S3)', () => {
     const hellos = (sock: Fake): unknown[] => sock.sent.map((s) => JSON.parse(s) as { t: string }).filter((m) => m.t === 'hello');
     it('a first connect sends no from key', () => {
