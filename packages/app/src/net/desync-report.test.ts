@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_DRAFT } from '../feedback/draft';
 import { TEXT_MAX } from '../feedback/meta';
 import { t } from '../i18n/t';
-import { desyncReportDraft, withoutReplay } from './desync-report';
+import { desyncNote, desyncReportDraft } from './desync-report';
 
 const LINE = 'Desync in room TESTAB at 0:02 (seat 1)';
 
@@ -31,14 +31,14 @@ describe('desyncReportDraft', () => {
   });
 });
 
-describe('withoutReplay', () => {
-  it('drops the replay and keeps the rest', () => {
-    const fb = { build: '1', replay: { available: () => true } };
-    expect(withoutReplay(fb)).toEqual({ build: '1' });
-    expect(withoutReplay(fb)?.replay).toBeUndefined();
-    expect(fb.replay).toBeDefined();
-  });
-  it('no feedback stays no feedback', () => {
-    expect(withoutReplay(undefined)).toBeUndefined();
+describe('desyncNote', () => {
+  const where = { context: { build: 'b', feed: [{ t: 1, line: 'x' }] } } as unknown as Parameters<typeof desyncNote>[1];
+  it('never carries a contact, even when the submission it is handed has one (GH-2061 review)', () => {
+    // A typed contact is not part of the submission type: this is what a form that wrongly offered the field would hand over.
+    const typed = { kind: 'bug' as const, text: 'units jumped', shot: null, contact: 'dana@example.org' };
+    const note = desyncNote(typed, where);
+    expect(note).not.toHaveProperty('contact');
+    expect(JSON.stringify(note)).not.toContain('dana@example.org');
+    expect(note).toMatchObject({ source: 'pause', category: 'bug', text: 'units jumped', anonymous: true, replay: null });
   });
 });
