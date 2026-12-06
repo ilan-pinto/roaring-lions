@@ -158,6 +158,8 @@ import {
   type CaptureResult,
 } from '../golden-diff/browser';
 import { guardCapture } from '../golden-diff/capture-guard';
+import { evaluateFogFloor, FOG_PROBE_SCRIPT, readFogFloor, type FogProbePoint } from '../golden-diff/fog-floor';
+import { PNG } from 'pngjs';
 import { backendRefusal, expectedKind, mixedBackendRefusal, parseGpuArm, type GpuArm, type PageBackend } from '../golden-diff/backend';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
@@ -337,7 +339,7 @@ async function runSelfChecks(
 ): Promise<SelfCheckResult> {
   // GH-1226 S7: a check may name the arms it runs on (`LayerCheckSpec.arms`); the rest are asked on every arm, as before.
   const checks = checksForArm(spec, arm);
-  if (checks.length === 0) return { ok: true, checks: 0, lines: [], failures: [] };
+  if (checks.length === 0 && spec.fogFloor === undefined) return { ok: true, checks: 0, lines: [], failures: [] };
 
   const dir = path.join(outDir, scenario.id);
   const lines: string[] = [];
@@ -475,6 +477,29 @@ async function runSelfChecks(
     }
   }
 
+  // GH-2053: the never-seen floor. The page's own fog grid says which tiles are never seen; the frame as shipped and the same frame with
+  // the `fog` layer hidden are read at their centres. The fog layer is put back before anything else runs.
+  let fogFloorChecks = 0;
+  if (spec.fogFloor !== undefined) {
+    const probe = JSON.parse((await page.evaluate(FOG_PROBE_SCRIPT)) as string) as { points: FogProbePoint[] };
+    const revealedPng = path.join(dir, 'fog-floor-revealed.png');
+    await rephotograph(page, layerToggleScript('fog', false, arm, scriptOpts), revealedPng, captured.rect);
+    await page.evaluate(layerToggleScript('fog', true, arm, scriptOpts));
+    const decode = (file: string): { data: Uint8Array; width: number; height: number } => {
+      const png = PNG.sync.read(readFileSync(file));
+      return { data: png.data, width: png.width, height: png.height };
+    };
+    const reading = readFogFloor(decode(shownPng), decode(revealedPng), probe.points, spec.fogFloor, captured.dpr);
+    const verdict = evaluateFogFloor(reading, spec.fogFloor);
+    fogFloorChecks = 1;
+    lines.push(
+      `fog floor: never-seen ground reads luma ${reading.neverMeanLuma.toFixed(1)} (${reading.neverMeanRgb.map((c) => c.toFixed(1)).join('/')}, ` +
+        `${reading.floorable} of ${reading.neverPoints} points) against the floor ${reading.floorLuma.toFixed(1)}, ${reading.revealedMeanLuma.toFixed(1)} with the fog off, ` +
+        `${reading.visibleMeanLuma.toFixed(1)} in sight (${reading.visiblePoints} points) -> ${verdict.ok ? 'PASS' : 'FAIL'}`
+    );
+    for (const f of verdict.failures) failures.push(f);
+  }
+
   // The repaint control plus every layer check plus every tone check -- a
   // count of things that actually VOTED, not of table rows. A tone check is a
   // second, independent verdict on the same layer (it is what fails on the
@@ -483,7 +508,7 @@ async function runSelfChecks(
   const toneChecks = checks.filter((c) => c.toneCheck).length;
   const readings: ScenarioReadings = { repaintControl: readingOf(control), layers: layerReadings };
   writeFileSync(path.join(dir, 'summary.json'), JSON.stringify({ arm, scenario: scenario.id, readings }, null, 2));
-  return { ok: failures.length === 0, checks: checks.length + toneChecks + 1, lines, failures, readings };
+  return { ok: failures.length === 0, checks: checks.length + toneChecks + fogFloorChecks + 1, lines, failures, readings };
 }
 
 async function main(): Promise<void> {

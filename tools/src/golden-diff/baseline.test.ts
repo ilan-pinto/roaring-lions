@@ -712,7 +712,8 @@ describe('BASELINES layerChecks', () => {
     // hold still between two photographs). If a THIRD opts out, that is a
     // decision someone should have to make deliberately.
     const withoutChecks = Object.entries(BASELINES)
-      .filter(([, spec]) => (spec.layerChecks ?? []).length === 0)
+      // GH-2053: `fog-floor` judges through `fogFloor` (the never-seen floor check), not a layer toggle, and that is a reference-free check too.
+      .filter(([, spec]) => (spec.layerChecks ?? []).length === 0 && spec.fogFloor === undefined)
       .map(([id]) => id);
     // `vehicle` left this list on 2026-09-10 when `units` became measurable.
     // `combat` remains: its scene does not hold still between two photographs

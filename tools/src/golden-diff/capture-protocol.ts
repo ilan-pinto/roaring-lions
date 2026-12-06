@@ -472,6 +472,25 @@ export const FOGGED_SCENARIO: Scenario = {
   targetTick: VEHICLE_SCENARIO.targetTick,
 };
 
+/** GH-2053 (Visual A5): the never-seen FOG FLOOR's witness, as the lead ruled it on 6 Dec 2026: Tel Marum free play at tick 30, play zoom. At that tick most
+ *  of the map is unscouted, and the fog pass took never-seen ground to about a fifth of its displayed luma (25/18/8 sRGB, against a documented 58/48/31),
+ *  which read as a cloud shadow. The camera is the boot camera, tile (24, 24) at zoom 1: the framing a player first sees. Own scenario because no
+ *  existing one holds a large never-seen share at play zoom (`fogged` is beit_sahwan_outskirts at zoom 0.5, tick 140).
+ *
+ *  GATED FROM BIRTH, no baseline in the change that adds it: the first entry in an existing environment's manifest comes from the post-merge bless, so
+ *  CI's `visual` job is red until then (the `fogged` precedent, and intended). Do not bless it from the branch. Its self-checks (`fogFloor`, and the `fog`
+ *  layer) vote meanwhile. */
+export const FOG_FLOOR_SCENARIO: Scenario = {
+  id: 'fog-floor',
+  description:
+    'tel_marum free play at tick 30, boot camera (24, 24) at zoom 1: most of the map never seen, the witness of the never-seen fog floor (GH-2053).',
+  sandboxMap: 'tel_marum',
+  cameraTile: [24, 24],
+  zoom: 1,
+  ticks: 30, // unused when targetTick is set; kept as documentation of the intended advance
+  targetTick: 30,
+};
+
 /** `vehicle`'s own map, camera and tick under the dusk preset: the same mesh vehicles, lit by the dusk sun and DRAWN THROUGH
  *  THE DUSK COLOUR GRADE (look uplift L2, GH-943; on by default, so no flag is needed). Deliberately not a new framing, for
  *  the reason `DUSK_SCENARIO` gives: the useful comparison is the SAME shot under one more thing.
@@ -824,6 +843,7 @@ export const SCENARIOS: readonly Scenario[] = [
   VEHICLE_SCENARIO,
   KITTED_SCENARIO,
   FOGGED_SCENARIO,
+  FOG_FLOOR_SCENARIO,
   GRADED_SCENARIO,
   RELIEF_SCENARIO,
   AFTERMATH_SCENARIO,
