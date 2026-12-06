@@ -81,9 +81,3 @@ export function desyncFeedback(fb: FormDeps | undefined, send: FormDeps['send'])
 export function desyncNote(sub: { kind: FeedbackKind; text: string; shot: Blob | null }, where: SessionNote['where']): SessionNote {
   return { source: 'pause', category: sub.kind, text: sub.text, anonymous: true, where: { ...where, context: desyncContext(where.context) }, shot: sub.shot, replay: null };
 }
-
-/** The pause menu's feedback deps with no replay to offer (R-B16): the form
- *  shows its replay choice only when `replay` is there. */
-export function withoutReplay<T extends { replay?: unknown }>(fb: T | undefined): T | undefined {
-  return fb === undefined ? undefined : { ...fb, replay: undefined };
-}

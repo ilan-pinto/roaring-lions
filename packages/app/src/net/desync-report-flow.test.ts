@@ -9,7 +9,8 @@
 // The form is anonymous in what it SHOWS as well as in what it sends: no contact field, no "Sent as tester" line (`desyncFeedback`), and the
 // player's saved draft contact is neither carried nor erased. Each of those is paired with the ordinary form, which still shows and sends them.
 // Falsified (commit message): `desyncReporter` doing nothing, `desyncNote` sending the ordinary note, `desyncFeedback` keeping the tester `who`
-// or the contact field, a note that re-sends the contact, and a draft that blanks the saved contact each turn one of these tests red.
+// or the contact field, and a draft that blanks the saved contact each turn one of these tests red. A `desyncNote` that re-sends a contact is
+// NOT caught here while the field stays hidden (nothing is typed to send): `desync-report.test.ts` calls `desyncNote` with a contact directly.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL as NodeUrl } from 'node:url';   // jsdom's own URL refuses a file URL
 import AjvModule from 'ajv/dist/2020.js';
