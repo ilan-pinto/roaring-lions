@@ -228,6 +228,18 @@ describe('main.ts wires a room\'s exit copy', () => {
     const deps = main.slice(main.indexOf('const pauseMenuDeps = (): PauseDeps'), main.indexOf('onQuit: () => confirmQuit(),'));
     expect(deps).toContain("...(room !== null ? { quitLabel: t('pause.quit.match') } : {}),");
   });
+  // GH-2061: the three seams `main.ts` owns, pinned where the flow tests cannot reach (main.ts is not importable).
+  it('the desync Report is the extracted handler, its form is `desyncFeedback` sending the anonymous note, and the line is fed the seat\'s own outage', () => {
+    const report = main.slice(main.indexOf('const reportDesync = ('), main.indexOf('const resume = (): void'));
+    expect(report).toContain('rk().desyncReporter({');
+    const room = main.slice(main.indexOf('const roomPause = ('), main.indexOf('const reportDesync = ('));
+    expect(room).toContain('rk().desyncFeedback(menu.feedback, (sub, signal) => fb.send(rk().desyncNote(sub, fbWhere()), { signal }))');
+    // the ordinary menu's own send is untouched: it sends the contact the player typed
+    const deps = main.slice(main.indexOf('const pauseMenuDeps = (): PauseDeps'), main.indexOf('const pause = (): void =>'));
+    expect(deps).toContain('...(sub.contact === undefined ? {} : { contact: sub.contact }),');
+    expect(deps).not.toContain('desyncNote');
+    expect(main).toContain('versusRoom ? room?.outageSince() ?? null : null');
+  });
   it('confirmSurrender takes its words from surrenderCopy', () => {
     const sur = main.slice(main.indexOf('const confirmSurrender'), main.indexOf('const pauseMenuDeps'));
     expect(sur).toContain('const copy = surrenderCopy();');

@@ -115,7 +115,7 @@ export function doctrineFailures(doctrines, unitsById) {
 // id and this checks only what holds without the file.
 //
 // Two P4 facts need app code and live in tools/src/validate_doctrine.test.ts: an added id is in
-// versusRoster() (not VERSUS_HELD_UNITS), and `storeSpecialIds` equals the Worker's STORE_SPECIALS.
+// versusRoster() (not VERSUS_HELD_UNITS). (GH-2045: the Worker's STORE_SPECIALS list went with the brigade room.)
 
 /** P2: the lead's "three per side". A constant to change, not a loop bound. */
 export const PICKS_PER_FACTION = 3;
@@ -127,7 +127,7 @@ export const OP_ORDER = ['menu_remove', 'menu_add', 'set_pop_cap', 'set_price'];
 export const PRICE_STEP_PCT = 10;
 
 /** Whether a unit is a Store special: its `unlock` is bought-only, a price and no earned field
- *  (`isBoughtOnly` in packages/sim/src/unlock.ts, the predicate the Worker's STORE_SPECIALS is built by). */
+ *  (`isBoughtOnly` in packages/sim/src/unlock.ts). */
 export function isStoreSpecial(unit) {
   const g = unit?.unlock;
   if (!g || typeof g !== 'object') return false;

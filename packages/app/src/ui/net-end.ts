@@ -23,6 +23,8 @@ import { symbolLabel } from './symbol';
 export interface NetEndDeps {
   again(): void;
   menu(): void;
+  /** GH-2062: open the replay viewer on this match. Absent when the match was not recorded whole (a rejoin), and then no button is drawn. */
+  replay?(): void;
   /** The match's scoreboard as it stood when the result was decided
    *  (`net/scoreboard.ts`): the full table under the reason line. */
   score?: { readonly score: MatchScore; readonly names: ScoreNames };
@@ -100,6 +102,16 @@ export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, dep
   again.textContent = t('versus.end.again');
   again.addEventListener('click', () => deps.again());
   foot.start.append(menu);
+  if (deps.replay !== undefined) {
+    const replay = document.createElement('button');
+    replay.type = 'button';
+    replay.className = 'rl-btn';
+    replay.dataset.act = 'replay';
+    replay.textContent = t('versus.end.replay');
+    const open = deps.replay;
+    replay.addEventListener('click', () => open());
+    foot.end.append(replay);
+  }
   foot.end.append(again);
 
   mountEndPanel(host, p, foot.el, again);

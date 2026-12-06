@@ -1,7 +1,7 @@
 // GH-954 W3: the frames file's format. The arena's own round trip (a real game) is in tools/src/net/arena-replay.test.ts.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { validateConfig, type Frame } from '@lions/net';
-import { denseFrames, parseReplay, ReplayRefused, serializeReplay, sparseFrames, type ReplayFile } from './replay-file';
+import { denseFrames, parseReplay, REPLAY_MAX_BYTES, REPLAY_MAX_HEADER_CHARS, ReplayRefused, serializeReplay, sparseFrames, type ReplayFile } from './replay-file';
 
 const seat = (s: 0 | 1) => ({ seat: s, side: s, faction: 'kdf', kit: 'matched', tiers: {}, unlocks: [], player: `p${s}`, callsign: `c${s}`, kind: 'bot' });
 const config = validateConfig({ matchId: 'M', code: 'ABCDEF', seed: 1, map: 'tel_marum', mode: 'versus', seats: [seat(0), seat(1)], pace: { kind: 'paced', roundTicks: 40, roundWallMs: 1000 }, hashEveryTicks: 20, bufferTicks: 2, build: 'b', dataDigest: 0 });
@@ -60,5 +60,28 @@ describe('the frames file', () => {
     expect(() => serializeReplay({ ...FILE, frames: [FILE.frames[1], FILE.frames[0]] })).toThrow();
     expect(() => serializeReplay({ ...FILE, frames: [{ t: 3, c: [] }] })).toThrow();
     expect(() => serializeReplay({ ...FILE, frames: [{ t: 10, c: [stamp(0)] }] })).toThrow();
+  });
+
+  it('refuses a file over the byte cap for its size alone, and reads one at the cap as a file (GH-2062)', () => {
+    const text = serializeReplay(FILE);
+    expect(() => parseReplay(text + ' '.repeat(REPLAY_MAX_BYTES), { build: 'B' })).toThrow(expect.objectContaining({ code: 'too_big' }));
+    // Exactly at the cap is not "too big": the file is read, and refused for what it is (a trailing blank is skipped, so it parses).
+    expect(parseReplay(text + '\n'.repeat(REPLAY_MAX_BYTES - text.length), { build: 'B' })).toEqual(FILE);
+  });
+
+  it('judges the header alone before it splits the file: a hostile body is never turned into lines', () => {
+    const body = 'x\n'.repeat(100_000);
+    const split = vi.spyOn(String.prototype, 'split');
+    try {
+      for (const text of [`not json\n${body}`, `${'a'.repeat(REPLAY_MAX_HEADER_CHARS + 1)}\n${body}`, `\n${body}`]) {
+        expect(() => parseReplay(text, { build: 'B' })).toThrow(ReplayRefused);
+      }
+      expect(split).not.toHaveBeenCalled();
+      // Other build: refused from the header too, naming the file's build, with the body untouched.
+      const other = serializeReplay(FILE).split('\n')[0];
+      split.mockClear();
+      expect(() => parseReplay(`${other}\n${body}`, { build: 'OTHER' })).toThrow(expect.objectContaining({ code: 'build_mismatch' }));
+      expect(split).not.toHaveBeenCalled();
+    } finally { split.mockRestore(); }
   });
 });

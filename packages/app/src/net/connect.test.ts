@@ -684,7 +684,7 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     const session = memory();
     const p = openRoom({ kind: 'create', map: 'qarn_hadid', callsign: 'Ari' }, 'b', deps({ fetch: f, openSocket: () => sock, session }));
     await tick();
-    expect(calls).toEqual([{ url: 'http://x/api/match', body: { player: 'pid-o', callsign: 'Ari', map: 'qarn_hadid', build: 'b', mode: 'versus', matchup: 'mirror', kit: 'matched' } }]);
+    expect(calls).toEqual([{ url: 'http://x/api/match', body: { player: 'pid-o', callsign: 'Ari', map: 'qarn_hadid', build: 'b', mode: 'versus', matchup: 'mirror' } }]);
     expect(loadSeat(session, 'ABCDEF')).toEqual({ ticket: 'tk-o', seat: 0 });
     sock.onopen?.({});
     sock.onmessage?.({ data: JSON.stringify(LOBBY_TWO) });
@@ -728,71 +728,43 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     expect('winMode' in (await q).lobby).toBe(false);
   });
 
-  describe('per-seat kit: the claim on the wire', () => {
-    const OWNED = { mbt_lavi: { armour: 2, sensors: 1 }, inf_squad: { firepower: 3 } };
+  describe('GH-2045: standard kit only: nothing of the account rides a create or a join', () => {
+    const KIT_KEYS = ['kit', 'tiers', 'picks', 'specials', 'unlocks'];
+    const sent = (body: Record<string, unknown>): string[] => Object.keys(body).filter((k) => KIT_KEYS.includes(k));
 
-    it('a create with the toggle on carries kit: brigade and the account\'s tiers', async () => {
+    it('a create sends no kit rule and no claim key, whatever the account owns', async () => {
       const { f, calls } = answering(201);
-      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'brigade' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket(), tiers: () => OWNED })).catch(() => {});
+      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket() })).catch(() => {});
       await tick();
-      expect(calls[0].body.kit).toBe('brigade');
-      expect(calls[0].body.tiers).toEqual(OWNED);
-    });
-
-    it('a create with the toggle off carries kit: matched, and so does a create that never heard of the toggle', async () => {
-      for (const kit of [{ kit: 'matched' as const }, {}]) {
-        const { f, calls } = answering(201);
-        void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', ...kit }, 'b', deps({ fetch: f, openSocket: () => fakeSocket(), tiers: () => OWNED })).catch(() => {});
-        await tick();
-        expect(calls[0].body.kit).toBe('matched');
-        // A matched room mints nothing from a claim, so the host's account never leaves the machine.
-        expect('tiers' in calls[0].body).toBe(false);
-      }
-    });
-
-    it('a join carries the guest\'s tiers and no kit (the room\'s rule is the host\'s)', async () => {
-      const { f, calls } = answering(200, { code: 'ABCDEF', seat: 1, ticket: 'tk-j' });
-      void openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Bo' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket(), tiers: () => OWNED })).catch(() => {});
-      await tick();
-      expect(calls[0].body.tiers).toEqual(OWNED);
-      expect('kit' in calls[0].body).toBe(false);
-    });
-
-    it("GH-1102: a brigade create and a join carry the owned Store specials beside the tiers; a matched create carries none", async () => {
-      const SPECIALS = ['mbt_lavi_camo', 'demo_tzav'];
-      const brigade = answering(201);
-      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'brigade' }, 'b', deps({ fetch: brigade.f, openSocket: () => fakeSocket(), tiers: () => OWNED, specials: () => SPECIALS })).catch(() => {});
-      await tick();
-      expect(brigade.calls[0].body.specials).toEqual(SPECIALS);
-      const join = answering(200, { code: 'ABCDEF', seat: 1, ticket: 'tk-j' });
-      void openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Bo' }, 'b', deps({ fetch: join.f, openSocket: () => fakeSocket(), specials: () => SPECIALS })).catch(() => {});
-      await tick();
-      expect(join.calls[0].body.specials).toEqual(SPECIALS);
-      const matched = answering(201);
-      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'matched' }, 'b', deps({ fetch: matched.f, openSocket: () => fakeSocket(), specials: () => SPECIALS })).catch(() => {});
-      await tick();
-      expect('specials' in matched.calls[0].body).toBe(false);
-    });
-
-    it('the account is read when the request is made, never in the URL', async () => {
-      const { f, calls } = answering(201);
-      let reads = 0;
-      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'brigade' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket(), tiers: () => { reads++; return OWNED; } })).catch(() => {});
-      await tick();
-      expect(reads).toBe(1);
+      expect(sent(calls[0].body)).toEqual([]);
       expect(calls[0].url).toBe('http://x/api/match');
     });
 
-    it('a lobby that names brigade comes back as the room\'s kit rule, and one that names nothing is matched', async () => {
-      for (const [lobby, kit] of [[{ ...LOBBY_TWO, kit: 'brigade' }, 'brigade'], [LOBBY_TWO, 'matched']] as const) {
+    it('a join sends no kit rule and no claim key either', async () => {
+      const { f, calls } = answering(200, { code: 'ABCDEF', seat: 1, ticket: 'tk-j' });
+      void openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Bo' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket() })).catch(() => {});
+      await tick();
+      expect(sent(calls[0].body)).toEqual([]);
+    });
+
+    it('a lobby names no kit rule; one that names matched comes back as matched, and one that names brigade never reaches the caller', async () => {
+      for (const [lobby, expected] of [[LOBBY_TWO, 'matched'], [{ ...LOBBY_TWO, kit: 'matched' }, 'matched']] as const) {
         const { f } = answering(201);
         const sock = fakeSocket();
-        const p = openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'brigade' }, 'b', deps({ fetch: f, openSocket: () => sock }));
+        const p = openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari' }, 'b', deps({ fetch: f, openSocket: () => sock }));
         await tick();
         sock.onopen?.({});
         sock.onmessage?.({ data: JSON.stringify(lobby) });
-        expect((await p).lobby.kit).toBe(kit);
+        expect((await p).lobby.kit).toBe(expected);
       }
+      // A lobby naming brigade fails to parse (`parseServerMsg` is null), so the opened room never gets a lobby and the open fails.
+      const { f } = answering(201);
+      const sock = fakeSocket();
+      const p = openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari' }, 'b', deps({ fetch: f, openSocket: () => sock })).then(() => 'opened', () => 'refused');
+      await tick();
+      sock.onopen?.({});
+      sock.onmessage?.({ data: JSON.stringify({ ...LOBBY_TWO, kit: 'brigade' }) });
+      expect(await Promise.race([p, new Promise((r) => setTimeout(() => r('pending'), 50))])).not.toBe('opened');
     });
   });
 
@@ -818,7 +790,7 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     const sock = fakeSocket();
     const p = openRoom({ kind: 'join', code: 'abcdef', callsign: 'Bo' }, 'b', deps({ fetch: f, openSocket: () => sock }));
     await tick();
-    expect(calls).toEqual([{ url: 'http://x/api/match/ABCDEF/join', body: { player: 'pid-o', callsign: 'Bo', build: 'b', tiers: {}, specials: [] } }]);
+    expect(calls).toEqual([{ url: 'http://x/api/match/ABCDEF/join', body: { player: 'pid-o', callsign: 'Bo', build: 'b' } }]);
     sock.onopen?.({});
     sock.onmessage?.({ data: JSON.stringify({ ...LOBBY_TWO, you: 1 }) });
     expect((await p).seat).toBe(1);
