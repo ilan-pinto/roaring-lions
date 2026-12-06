@@ -884,6 +884,8 @@ describe('BASELINES layerChecks', () => {
       aftermath: {
         'height-blend': { px: 153643, mean: 8.4311 },
         decals: { px: 124019, mean: 6.2238 },
+        // GH-2056: relief-read-signal.ts --layers=ground-wear, 3 fresh-page runs, bit-identical (SwiftShader; CI re-measures at the bless).
+        'ground-wear': { px: 3469, mean: 0.369 },
         roads: { px: 1453, mean: 0.4848 },
         // 3 px is under SUB_THRESHOLD_PX -- the pixel floor is 0 below.
         macro: { px: 3, mean: 0.7082 },

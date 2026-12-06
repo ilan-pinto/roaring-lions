@@ -558,6 +558,15 @@ import {
   type ScuffState,
 } from './units/ground-churn';
 import {
+  addWear,
+  createWear,
+  wearWeight,
+  WEAR_HALF_LENGTH_TILES,
+  WEAR_HALF_WIDTH_TILES,
+  type WearClass,
+  type WearState,
+} from './units/ground-wear';
+import {
   makeVehicleWeightArrays,
   stepVehicleWeight,
   MAX_DRAWN_OFFSET_TILES,
@@ -3398,6 +3407,8 @@ export class ThreeRenderer implements Renderer {
    */
   private readonly vehicleTrackAccumTiles: Float64Array;
   private readonly vehicleTrackSeeded: Uint8Array;
+  /** GH-2056: the per-tile traffic weight and the layers laid (`units/ground-wear.ts`), written once per sim tick. */
+  private readonly groundWear: WearState;
   /** GH #144: `SmokeMesh`'s own animation clock, in the "accumulated
    *  `dtMs`, never `Date.now()`" shape `Renderer.frame`'s documented
    *  contract asks for -- its own field, so smoke's own
@@ -3524,6 +3535,7 @@ export class ThreeRenderer implements Renderer {
     this.damageSmokeSlot = new Int32Array(n).fill(-1);
     this.vehicleTrackAccumTiles = new Float64Array(n);
     this.vehicleTrackSeeded = new Uint8Array(n);
+    this.groundWear = createWear(this.sim.width, this.sim.height);
     // GH-984 N2: the disturbers' ring and arrays, what each unit type does to vegetation, and the churn/clod state.
     this.disturbField = new DisturbField(n);
     this.disturbU.a.value = this.disturbField.a;
@@ -3624,6 +3636,7 @@ export class ThreeRenderer implements Renderer {
         rubbleB: this.overlayColor(decalKeys.rubbleB),
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
+        wear: this.overlayColor(decalKeys.wear),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -5564,6 +5577,10 @@ export class ThreeRenderer implements Renderer {
         // `flashLights.step` would undo the layer below. Returns 2, and a
         // count of 1 means a pool dropped out of the layer.
         return setObjectsVisible(visible, this.decalsPersistent.mesh, this.decalsFading.mesh);
+      case 'ground-wear':
+        // GH-2056: the `wear` stamps alone, a kind rewrite inside the persistent pool (`DecalPool.setKindHidden`),
+        // so a hidden layer is the wear-free render and nothing per frame re-asserts it. Returns the stamps switched.
+        return this.decalsPersistent.setKindHidden('wear', !visible);
       case 'blast-light':
         // The second layer that CANNOT be a plain write, `units`' shape and
         // for the identical reason: `flashLights.step` rewrites every pooled
@@ -6638,6 +6655,8 @@ export class ThreeRenderer implements Renderer {
       // GH-984 N2: a hull's tick ring (the wake's tail) and its churn/clod events -- written HERE, once per sim
       // TICK, and nowhere a frame can reach, so two frame cadences that arrive at one tick hold one ring.
       if (st.alive[i] !== 0) this.stepVehicleNature(i, i >= seen, dx, dy);
+      // GH-2056: the ground remembers the traffic. Once per sim TICK, never per frame.
+      if (st.alive[i] !== 0 && i < seen) this.stepGroundWear(i);
 
       // Vehicle track marks: tick-driven (not frame-driven), matching this
       // tick's own exact dx/dy rather than a re-derived speed*dt -- see
@@ -6703,6 +6722,41 @@ export class ThreeRenderer implements Renderer {
       }
     }
     this.snapshottedCount = n;
+  }
+
+  /**
+   * GH-2056: one tick of traffic onto the tile under entity `i` (`units/ground-wear.ts`), and a `wear` decal through
+   * `stampGroundDecal` when the tile earns a layer. Air units, the buried, the garrisoned, a unit the viewer's fog
+   * hides in a versus room (the same rule the prints follow) and a tile that is a terrace add nothing.
+   */
+  private stepGroundWear(i: number): void {
+    const st = this.sim.state;
+    if (this.buriedLast[i] === 1 || st.garrisonedIn[i] >= 0) return;
+    const type = this.sim.unitTypes[st.typeIdx[i]];
+    if (type.isAir) return;
+    const cls: WearClass = trackKindFor(type.id) ?? 'foot';
+    const speed = this.entitySpeed[i];
+    if (speed > MAX_PLAUSIBLE_TRACK_STEP_TILES * SIM_HZ) return; // a teleport, not a walk
+    const weight = wearWeight(cls, speed);
+    if (weight === 0) return;
+    const x = this.curX[i];
+    const y = this.curY[i];
+    if (this.decalIsTerrace(x, y) || this.hiddenFromViewer(i)) return;
+    const layer = addWear(this.groundWear, Math.floor(x), Math.floor(y), weight);
+    if (layer === 0) return;
+    const cx = Math.floor(x) + 0.5;
+    const cy = Math.floor(y) + 0.5;
+    const facingNorm = this.curFacing[i];
+    this.stampGroundDecal({
+      kind: 'wear',
+      x: cx,
+      z: cy,
+      halfLength: WEAR_HALF_LENGTH_TILES,
+      halfWidth: WEAR_HALF_WIDTH_TILES,
+      facingRad: facingNorm * Math.PI * 2,
+      seed: decalSeed('wear', cx + layer * 0.37, cy),
+      simMs: stampSimMs(this.sim.tickCount),
+    });
   }
 
   /**

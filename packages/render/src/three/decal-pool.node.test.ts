@@ -39,6 +39,7 @@ const PALETTE: DecalPalette = {
   rubbleB: '#75624A',
   tread: '#8F9464',
   tyre: '#C8B494',
+  wear: '#B8A182',
 };
 
 interface Scene {
