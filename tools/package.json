@@ -42,6 +42,7 @@
     "perf:fx": "tsx src/perf/fx-cost.ts",
     "perf:instancing": "tsx src/perf/instancing-ab.ts",
     "perf:building-census": "tsx src/perf/building-census.ts",
+    "value:census": "tsx src/perf/value-census.ts",
     "perf:cullpan": "tsx src/perf/decor-cull-pan.ts",
     "perf:formations": "tsx src/perf/formation-march.ts",
     "perf:recompute": "tsx src/perf/recompute-fields.ts",

@@ -56,6 +56,7 @@
     "perf:fx": "pnpm --filter @lions/tools perf:fx",
     "perf:instancing": "pnpm --filter @lions/tools perf:instancing",
     "perf:building-census": "pnpm --filter @lions/tools perf:building-census",
+    "value:census": "pnpm --filter @lions/tools value:census",
     "perf:formations": "pnpm --filter @lions/tools perf:formations",
     "ground:capture": "pnpm --filter @lions/tools ground:capture",
     "golden-baseline": "pnpm --filter @lions/tools golden-baseline",

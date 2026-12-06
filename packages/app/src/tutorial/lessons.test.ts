@@ -210,3 +210,65 @@ describe('beat 12, what a shot costs (PA-12)', () => {
     expect(s.done).toBe(true);
   });
 });
+
+/** GH-1408: the way out of beats 5 and 6 for a player who cleared the range
+ *  first. A state of the world (no enemy left, and the range was delivered),
+ *  never a clock: the PA-12 pins above stay exactly as they were. */
+describe('beats 5 and 6 when the range has been cleared (GH-1408)', () => {
+  const field = (alive: number, spawned: number): TutorialInput => ({ kind: 'field', alive, spawned });
+  const open5 = (): TutorialState => openAt('read_before_you_fire', 0);
+  const open6 = (): TutorialState => openAt('identify_then_shoot', 0);
+  const at = (s: TutorialState): string => (s.done ? 'done' : s.steps[s.index].id);
+
+  it('beat 5 releases when all five enemies the mission fields are dead', () => {
+    expect(at(advance(open5(), field(0, 5), 1000))).toBe('identify_then_shoot');
+    expect(at(advance(open5(), field(0, 7), 1000))).toBe('identify_then_shoot');
+  });
+
+  it('beat 6 releases the same way', () => {
+    expect(at(advance(open6(), field(0, 5), 1000))).toBe('use_the_ground');
+  });
+
+  it('does not release while any enemy lives, whatever the head count says', () => {
+    for (const id of ['read_before_you_fire', 'identify_then_shoot']) {
+      let s = openAt(id, 0);
+      for (const alive of [1, 2, 5]) s = advance(s, field(alive, 5), 1000);
+      expect(at(s), id).toBe(id);
+    }
+  });
+
+  it('does not release a range that has not been delivered yet', () => {
+    // The contact in the field is dead, the four on the range are not out yet:
+    // an empty field here is a lesson not yet started, not a lesson missed.
+    for (const id of ['read_before_you_fire', 'identify_then_shoot']) {
+      expect(at(advance(openAt(id, 0), field(0, 1), 1000)), id).toBe(id);
+      expect(at(advance(openAt(id, 0), field(0, 4), 1000)), id).toBe(id);
+    }
+  });
+
+  it('is still not a clock: a quiet field with enemies alive holds both beats for twelve minutes', () => {
+    for (const id of ['read_before_you_fire', 'identify_then_shoot']) {
+      let s = openAt(id, 0);
+      for (let t = 0; t <= 720_000; t += 250) {
+        s = advance(s, field(3, 5), t);
+        s = advance(s, { kind: 'tick' }, t);
+      }
+      expect(at(s), id).toBe(id);
+    }
+  });
+
+  it('beat 5 still clears on the four readings with enemies alive, and does not need the field', () => {
+    const reading = (projection: 'unidentified' | 'cover' | 'moving' | 'out_of_reach'): TutorialInput => ({
+      kind: 'hover',
+      entity: 2,
+      structure: -1,
+      sideOf,
+      projection,
+    });
+    let s = open5();
+    for (const p of ['unidentified', 'cover', 'moving'] as const) s = advance(s, reading(p), 1000);
+    expect(at(s)).toBe('read_before_you_fire');
+    s = advance(s, reading('out_of_reach'), 1000);
+    expect(at(s)).toBe('identify_then_shoot');
+  });
+});

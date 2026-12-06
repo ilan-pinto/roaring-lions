@@ -8,7 +8,6 @@ import { setCatalogue } from '../i18n/t';
 import type { LedgerData, UnlockGate } from '@lions/sim';
 import { showBrigade, type BrigadeUnit } from './brigade';
 import { creditBuyEnabled, showStores, tierCreditBuyEnabled, type StoresOptions } from './stores';
-import { COIN_PACKS } from './stores-model';
 
 /** The real KDF roster, as `main.ts` builds it for the garage. */
 function roster(bought: ReadonlySet<string> = new Set()): BrigadeUnit[] {
@@ -65,7 +64,7 @@ const ACCOUNTS: { name: string; ledger: LedgerData; credits: number; bought: str
 
 describe('the Stores preview: no Buy is ever enabled', () => {
   for (const acct of ACCOUNTS) {
-    it(`every coin Buy and every pack is disabled (${acct.name} account)`, () => {
+    it(`every coin Buy is disabled (${acct.name} account)`, () => {
       const { host, dispose } = mountStores({
         units: roster(new Set(acct.bought)),
         ledger: acct.ledger,
@@ -73,8 +72,8 @@ describe('the Stores preview: no Buy is ever enabled', () => {
         owned: acct.owned,
       });
       const buys = [...host.querySelectorAll<HTMLButtonElement>('button[data-buy]')];
-      // A guard over nothing passes forever: there must be units, tiers and packs.
-      expect(buys.filter((b) => b.dataset.buy?.startsWith('pack:'))).toHaveLength(COIN_PACKS.length);
+      // A guard over nothing passes forever: there must be units and tiers. There is no pack to buy: nothing is sold for money.
+      expect(buys.filter((b) => b.dataset.buy?.startsWith('pack:'))).toHaveLength(0);
       expect(buys.filter((b) => b.dataset.buy?.startsWith('unit:')).length).toBeGreaterThan(0);
       expect(buys.filter((b) => b.dataset.buy?.startsWith('tier:')).length).toBeGreaterThan(10);
       expect(buys.filter((b) => !b.disabled).map((b) => b.dataset.buy)).toEqual([]);
@@ -89,10 +88,9 @@ describe('the Stores preview: no Buy is ever enabled', () => {
     dispose();
   });
 
-  it('the Receipts shelf is empty and says why; so is Cosmetics', () => {
+  it('the Receipts shelf is empty and says why', () => {
     const { host, dispose } = mountStores();
     expect(host.querySelector('[data-shelf="receipts"].rl-stores__panel .rl-stores__empty')?.textContent).toMatch(/cannot keep a wallet/);
-    expect(host.querySelector('[data-shelf="cosmetics"].rl-stores__panel .rl-stores__empty')).not.toBeNull();
     expect(host.querySelector('[data-shelf="receipts"].rl-stores__panel table')).toBeNull();
     dispose();
   });
@@ -174,13 +172,13 @@ describe('the Stores preview: no Buy is ever enabled', () => {
   it('the shelves move with Left/Right and hide what is not selected', () => {
     const { host, dispose } = mountStores();
     const tabs = [...host.querySelectorAll<HTMLButtonElement>('.rl-stores__shelf')];
-    expect(tabs.map((b) => b.dataset.shelf)).toEqual(['early', 'cosmetics', 'receipts']);
+    expect(tabs.map((b) => b.dataset.shelf)).toEqual(['early', 'receipts']);
     tabs[0].focus();
     tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(document.activeElement).toBe(tabs[1]);
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
     expect(host.querySelector<HTMLElement>('[data-shelf="early"].rl-stores__panel')?.hidden).toBe(true);
-    expect(host.querySelector<HTMLElement>('[data-shelf="cosmetics"].rl-stores__panel')?.hidden).toBe(false);
+    expect(host.querySelector<HTMLElement>('[data-shelf="receipts"].rl-stores__panel')?.hidden).toBe(false);
     dispose();
   });
 
@@ -195,7 +193,7 @@ describe('the Stores preview: no Buy is ever enabled', () => {
 describe('the Stores with a live wallet', () => {
   const wallet = { coins: 400, receipts: [] };
 
-  it('enables a coin Buy exactly where the wallet covers an item for sale; packs stay disabled', () => {
+  it('enables a coin Buy exactly where the wallet covers an item for sale', () => {
     const asks: unknown[] = [];
     const { host, dispose } = mountStores({ wallet, onBuy: (a) => asks.push(a), credits: 0 });
     const buy = (k: string): HTMLButtonElement | null => host.querySelector<HTMLButtonElement>(`button[data-buy="${k}"]`);
@@ -204,9 +202,7 @@ describe('the Stores with a live wallet', () => {
     expect(buy('unit:heli_peten_gunship')?.disabled).toBe(true); // 800 > 400; on sale since GH-330 (G1)
     expect(buy('tier:apc_kipod.armour.1')).toBeNull(); // unit not open yet: nothing to buy
     expect(buy('tier:inf_squad.armour.1')?.disabled).toBe(false);
-    const packs = [...host.querySelectorAll<HTMLButtonElement>('button[data-buy^="pack:"]')];
-    expect(packs).toHaveLength(COIN_PACKS.length);
-    expect(packs.filter((b) => !b.disabled)).toEqual([]);
+    expect(host.querySelectorAll('button[data-buy^="pack:"]')).toHaveLength(0);
     buy('unit:apc_kipod')?.click();
     expect(asks).toEqual([{ kind: 'unit', unitId: 'apc_kipod' }]);
     // The balance shows, and the live wallet says what the coins are, not "preview".

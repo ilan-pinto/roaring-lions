@@ -11,12 +11,12 @@
  * key (`roar-wallet.test.ts` scans for it), and it is the only place that names
  * the retired `lions.roar.test` key, which `migrateTestWallet` reads once.
  *
- * The balance is split `{ free, paid }` from v1 so real money, when Steam opens
- * it (ST7), needs no migration:
+ * The balance is split `{ free, paid }` from v1, from when real money was planned:
  *
- *  - `free` is earned or granted in play. `paid` is bought with money.
- *  - `PURCHASES_OPEN` is false, and while it is, `migrateRoar` clamps `paid` to 0
- *    and no code in this repository raises it (G-M1). The paid side is display-only.
+ *  - `free` is earned or granted in play. `paid` was to be bought with money.
+ *  - The game is sold once and has no paid coins (the lead, 4 Dec 2026, GH-2043), so
+ *    `migrateRoar` clamps `paid` to 0 and no code in this repository raises it (G-M1).
+ *    The field stays in the shape until GH-2046 rules on it.
  *  - A purchase spends free first, then paid, and its receipt records both halves
  *    (G-M2), so a later chargeback can take back only what was paid for.
  *  - An entitlement records which kind bought it, so a later narrowing of what a
@@ -42,7 +42,6 @@ export {
   ROAR_VERSION,
   MAX_COINS,
   RECEIPT_CAP,
-  PURCHASES_OPEN,
   emptyRoar,
   migrateRoar,
   migrateTestWallet,

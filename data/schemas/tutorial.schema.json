@@ -57,7 +57,7 @@
       "required": ["kind"],
       "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["intent", "sim", "mission", "elapsed_s", "all_of", "any_of", "hover", "camera", "production"] },
+        "kind": { "enum": ["intent", "sim", "mission", "elapsed_s", "all_of", "any_of", "hover", "camera", "production", "field"] },
         "intent": {
           "type": "string",
           "description": "intent only: a PlayerIntent kind. Cross-checked against INTENT_KINDS in packages/app/src/input/intents.ts."
@@ -109,6 +109,15 @@
         "edge": {
           "enum": ["paused", "resumed"],
           "description": "production only: a line's contested state changed while it was building (paused: false -> true; resumed: true -> false). An edge, so an all_of of the two cannot be marked out of order. A production predicate names exactly one of bought, rally or edge (steps.test.ts)."
+        },
+        "enemies": {
+          "enum": ["none"],
+          "description": "field only (GH-1408): none is true once every enemy the mission has fielded is dead. It lets a lesson that needs a live enemy release the player who cleared the range first. It is a state of the world, never a clock."
+        },
+        "spawned": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "field only: at least this many enemies must have been fielded (default 1), so a range still waiting for its first spawn does not read as cleared."
         }
       }
     },
@@ -118,7 +127,7 @@
       "additionalProperties": false,
       "description": "Same as predicate, but for use inside another predicate's `of`. `kind` excludes all_of: the reducer accumulates all_of across successive inputs only for a step's top-level await, so an all_of nested any deeper can never be satisfied and would stall the tutorial silently.",
       "properties": {
-        "kind": { "enum": ["intent", "sim", "mission", "elapsed_s", "any_of", "hover", "camera", "production"] },
+        "kind": { "enum": ["intent", "sim", "mission", "elapsed_s", "any_of", "hover", "camera", "production", "field"] },
         "intent": {
           "type": "string",
           "description": "intent only: a PlayerIntent kind. Cross-checked against INTENT_KINDS in packages/app/src/input/intents.ts."
@@ -170,6 +179,15 @@
         "edge": {
           "enum": ["paused", "resumed"],
           "description": "production only: a line's contested state changed while it was building (paused: false -> true; resumed: true -> false). An edge, so an all_of of the two cannot be marked out of order. A production predicate names exactly one of bought, rally or edge (steps.test.ts)."
+        },
+        "enemies": {
+          "enum": ["none"],
+          "description": "field only (GH-1408): none is true once every enemy the mission has fielded is dead. It lets a lesson that needs a live enemy release the player who cleared the range first. It is a state of the world, never a clock."
+        },
+        "spawned": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "field only: at least this many enemies must have been fielded (default 1), so a range still waiting for its first spawn does not read as cleared."
         }
       }
     },

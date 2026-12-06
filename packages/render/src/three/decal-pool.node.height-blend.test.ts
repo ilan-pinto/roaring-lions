@@ -327,6 +327,62 @@ describe('the ground stage and the decal tone agree', () => {
   });
 });
 
+describe('the arid slope band reaches the decal twin as it reaches the ground (GH-1226 tuning): a crater lip keeps the blended colour', () => {
+  const ARID = { textureEdge: true, joints: false, slope: { loDeg: 8, hiDeg: 26 } } as const;
+  const DEFAULT = { textureEdge: true, joints: true } as const;
+  const aridRecord = (): HeightBlendRecord => makeRecord({ jointTone: undefined, aJ: undefined, options: ARID });
+
+  /** The tone function's 6th argument, as the decal twin built it. */
+  async function slopeSeen(rec: HeightBlendRecord): Promise<unknown> {
+    const owner = legacy();
+    installHeightBlend(owner, rec);
+    let seen: unknown = 'never called';
+    const spy: DecalMaths = {
+      ...MATERIAL_MATHS.decal,
+      heightBlend: {
+        ...MATERIAL_MATHS.decal.heightBlend,
+        tone: ((o, base, field, soil, knobs, slope) => {
+          seen = slope;
+          return heightBlendTone(o, base, field, soil, knobs, slope);
+        }) as DecalMaths['heightBlend']['tone'],
+      },
+    };
+    await compile('glsl', await nodes(owner, spy));
+    return seen;
+  }
+
+  it('the decal reads the band of the record the ground reads (8 to 26 for arid, none for the default record)', async () => {
+    const rec = aridRecord();
+    expect(await slopeSeen(rec)).toEqual({ loDeg: 8, hiDeg: 26 });
+    expect(await slopeSeen(rec), 'the same object the ground twin is given: record.options.slope').toBe(rec.options.slope);
+    expect(await slopeSeen(makeRecord({ options: DEFAULT }))).toBeUndefined();
+  });
+
+  it.each<Kind>(['glsl', 'wgsl'])('on %s the arid decal compiles a different program from the default one (the band is a literal), 26 in it and 22 in the other', async (kind) => {
+    const build = async (rec: HeightBlendRecord): Promise<string> => {
+      const owner = legacy();
+      installHeightBlend(owner, rec);
+      return (await compile(kind, await nodes(owner))).frag;
+    };
+    const occurrences = (frag: string, n: number): number => [...frag.matchAll(new RegExp(`(?<![\\d.])${n}\\.0(?![\\d])`, 'g'))].length;
+    const arid = await build(aridRecord());
+    const dflt = await build(makeRecord({ jointTone: undefined, aJ: undefined, options: { textureEdge: true, joints: false } }));
+    expect(arid).not.toBe(dflt);
+    expect(occurrences(arid, 26)).toBeGreaterThan(occurrences(dflt, 26));
+    expect(occurrences(dflt, 22)).toBeGreaterThan(occurrences(arid, 22));
+  });
+
+  const BV = { luma: (x: number): number => x, one3: 1 };
+  const k = { rockTone: 0.1, jointTone: 1, hollowTone: 0.7, rockAmp: 0.75, jointAmp: 0, hollowAmp: 0.45, soften: 0.4, amp: 1 };
+  it.each([12, 16, 19, 22, 26])('at %i degrees the ground stage and the decal tone agree to the bit under the arid band, and differ from the default band', (deg) => {
+    const f: [number, number, number] = [deg / 64, 128 / 255, 0.5];
+    const stage = heightBlendStage(NUMBER_OPS, BV, f, k, { textureEdge: false, joints: false, slope: { loDeg: 8, hiDeg: 26 } });
+    const out = stage({ weights: [1, 0, 0, 0, 0], factors: [1, 1, 1, 1, 1], vertexTone: 0.5 });
+    expect(out.vertexTone).toBe(heightBlendTone(NUMBER_OPS, 0.5, f, 1, k, { loDeg: 8, hiDeg: 26 }));
+    if (deg < 22) expect(heightBlendTone(NUMBER_OPS, 0.5, f, 1, k), 'the default band would draw a different lip').not.toBe(out.vertexTone);
+  });
+});
+
 describe('the seal and the record key', () => {
   it('a record installed after the decal twin is built throws (it would be silently ignored); the keys are the ground\'s own', async () => {
     expect(MATERIAL_MATHS.decal.heightBlend.recordKey).toBe(HEIGHT_BLEND_KEY);
