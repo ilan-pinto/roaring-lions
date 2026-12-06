@@ -6719,44 +6719,6 @@ fieldset.rl-sandbox__sides {
   text-transform: uppercase;
   color: var(--ink-mute);
 }
-.rl-stores__packs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-  margin-inline-start: auto;
-}
-.rl-menu--garage .rl-stores__packs-h {
-  font-family: var(--font-display);
-  font-size: var(--t-band);
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--ink-label);
-}
-.rl-menu--garage .rl-stores__pack {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s1);
-  padding: var(--s1) var(--s2);
-  font-family: var(--font-body);
-  font-size: var(--t-band);
-  color: var(--ink);
-  background: var(--tile-bg);
-  border: 1px solid var(--panel-frame);
-}
-.rl-stores__pack:disabled {
-  opacity: var(--disabled-opacity);
-  cursor: not-allowed;
-}
-.rl-menu--garage .rl-stores__pack-bonus {
-  font-size: var(--t-band);
-  color: var(--good);
-}
-.rl-menu--garage .rl-stores__pack-price {
-  font-family: var(--font-mono);
-  font-size: var(--t-band);
-  color: var(--ink-mute);
-}
 .rl-menu--garage .rl-stores__notice {
   margin: 0;
   padding: var(--s1) var(--s3);

@@ -5,16 +5,15 @@
 //
 // Every player has a free Roar-coin wallet (`roar-wallet.ts`, GH-317), earned in
 // the campaign (`roar-earn.ts`), and a Buy sells for coins at 1 coin = 10 credits
-// (rounded up): one price list, two ways to pay. Real-money packs stay disabled:
-// `PURCHASES_OPEN` is false. With no durable storage the Stores is the PREVIEW it
-// was (the balance reads 0 and nothing is enabled). `buyEnabled` is the one
-// predicate every Buy control asks.
+// (rounded up): one price list, two ways to pay. The game is sold once and nothing in it
+// is bought with money (the lead, 4 Dec 2026, GH-2043), so there are no coin packs.
+// With no durable storage the Stores is the PREVIEW it was (the balance reads 0 and
+// nothing is enabled). `buyEnabled` is the one predicate every Buy control asks.
 import { conductAtLeast, isBoughtOnly, starsEarned, type LedgerData, type UnlockGate } from '@lions/sim';
 import type { UpgradeTracks } from '@lions/data';
-import { PURCHASES_OPEN, buyBranchWithCoins, buyTierWithCoins, buyUnitWithCoins, spendable, type RoarWallet } from './wallet';
+import { buyBranchWithCoins, buyTierWithCoins, buyUnitWithCoins, spendable, type RoarWallet } from './wallet';
 import { isPick, shippedBranched, type BranchedTable, type BranchPick, type PicksMap } from './branches';
 
-export { PURCHASES_OPEN };
 
 /** Spec §1.3, decision 1 (the lead's ruling): 1 Roar coin = 10 credits. */
 export const CREDITS_PER_COIN = 10;
@@ -28,30 +27,6 @@ export function coinPrice(credits: number): number {
   if (!Number.isInteger(credits) || credits <= 0) return 0;
   const unit = CREDITS_PER_COIN * COIN_STEP;
   return Math.ceil(credits / unit) * COIN_STEP;
-}
-
-/** Spec §1.4, decision 2. Money, not a credit price, so it is a table; the
- *  bonus is DERIVED from the coins against the Patrol pack's own rate rather
- *  than typed beside them, so the two cannot disagree. */
-export interface CoinPack {
-  readonly id: 'patrol' | 'company' | 'brigade' | 'division';
-  readonly coins: number;
-  /** US cents. Valve sets the regional prices (ST7). */
-  readonly usdCents: number;
-}
-export const COIN_PACKS: readonly CoinPack[] = [
-  { id: 'patrol', coins: 500, usdCents: 499 },
-  { id: 'company', coins: 1100, usdCents: 999 },
-  { id: 'brigade', coins: 2400, usdCents: 1999 },
-  { id: 'division', coins: 6500, usdCents: 4999 },
-];
-
-/** A pack's bonus over the Patrol pack's coins-per-dollar, in whole percent
- *  (1,100 coins for twice the Patrol's price is +10%). */
-export function packBonusPercent(pack: CoinPack, base: CoinPack = COIN_PACKS[0]): number {
-  const dollarsRatio = Math.round(pack.usdCents / base.usdCents);
-  if (dollarsRatio <= 0) return 0;
-  return Math.round((pack.coins / (base.coins * dollarsRatio) - 1) * 100);
 }
 
 /** What one campaign pays at most, measured: `pnpm playtest`'s optimal-play
@@ -356,10 +331,6 @@ export function walletOf(roar: RoarWallet): CoinWallet {
   return { live: true, coins: spendable(roar) };
 }
 
-// `PURCHASES_OPEN` (re-exported above) lives with the wallet: it is false until the
-// server-held account (ST5-ST7), no REAL money moves, and no pack can be bought.
-// `stores.test.ts` fails if any pack enables.
-
 /** The coin price of what a Buy would buy, or `null` when nothing is for sale. */
 export function coinCost(item: UnitItem | TierItem): number | null {
   if (item.state !== 'affordable' && item.state !== 'locked') return null;
@@ -370,19 +341,16 @@ export function coinCost(item: UnitItem | TierItem): number | null {
 }
 
 /**
- * Whether a Buy (or a pack) may be pressed, against `wallet`. Every Buy and
- * pack control on the screen asks this and nothing else, which makes the
- * guards in `stores.test.ts` tests of the screen.
+ * Whether a Buy may be pressed, against `wallet`. Every Buy control on the
+ * screen asks this and nothing else, which makes the guards in
+ * `stores.test.ts` tests of the screen.
  *
- * - A pack is real money: enabled only once `PURCHASES_OPEN`, never by the
- *   free wallet.
  * - An item needs a live wallet, an item for sale (G1 keeps `offSale` off;
  *   earned and coin-bought items have nothing left to buy), and coins enough
  *   to cover it. With no live wallet this is `false` for every item: the
  *   preview.
  */
-export function buyEnabled(item: UnitItem | TierItem | CoinPack, wallet: CoinWallet = PREVIEW_WALLET): boolean {
-  if ('usdCents' in item) return PURCHASES_OPEN;
+export function buyEnabled(item: UnitItem | TierItem, wallet: CoinWallet = PREVIEW_WALLET): boolean {
   if (!wallet.live) return false;
   const cost = coinCost(item);
   return cost !== null && cost > 0 && wallet.coins >= cost;

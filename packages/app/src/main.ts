@@ -1492,8 +1492,8 @@ async function main(): Promise<void> {
       onCue: (cue) => battleAudio().playUi(CUE_SET[cue]),
       // The Stores tab (GH-317). Every player has a free Roar-coin wallet,
       // earned in the campaign; a Buy sells what credits buy. With no durable
-      // storage there is no wallet and the tab is the preview. Packs stay
-      // disabled (`PURCHASES_OPEN`).
+      // storage there is no wallet and the tab is the preview. Nothing is sold
+      // for money: the game is bought once (GH-2043).
       stores: {
         coinSrc: (size) => `${BASE}ui/roar_coin/roar_coin_${size}.png`,
         paid: ledgerStore.readAccount().paid,
