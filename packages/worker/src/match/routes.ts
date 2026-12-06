@@ -173,13 +173,14 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     if (player === '') return new Response('player required', { status: 400 });
     const declared = botModelField(body.botModel);
     if (!declared.ok) return new Response('botModel', { status: 400 });
+    // GH-2045: a kit claim never takes a seat (the room asks again), and is refused before the accounts database is read,
+    // as create does: a crafted claim costs no D1 read.
+    const kitRefused = kitClaimRefusal(body);
+    if (kitRefused !== null) return new Response(kitRefused, { status: 400 });
     const seated = await seatMemberOf(req, env, now);
     const member = seated?.member ?? null;
     const kind = seatKindField(body.kind);
     const botModel = kind === 'bot' && member === null && declared.model !== null ? declared.model : null;
-    // GH-2045: a guest's kit claim never takes a seat (the room asks again).
-    const kitRefused = kitClaimRefusal(body);
-    if (kitRefused !== null) return new Response(kitRefused, { status: 400 });
     const res = await stub.fetch(new Request('https://room/join', { method: 'POST', body: JSON.stringify({ player, callsign: callsignField(body.callsign), kind, member, ...(botModel === null ? {} : { botModel }), ...(textField(body.build, '') === '' ? {} : { build: textField(body.build, '') }) }) }));
     // 412: the joiner named a build the room does not run; the room's answer names its own (see /join in match-room).
     if (res.status === 412) return new Response(await res.text(), { status: 412, headers: { 'content-type': 'application/json' } });

@@ -1,5 +1,5 @@
 {
   "units": [],
-  "rules": ["A match against another player now fields the standard kit for both sides; the Bring your brigade option is gone."],
+  "rules": ["A match against another player now fields the standard kit for both sides; the Bring your brigade option is gone. If a tab was left open from before, reload it to join a match."],
   "fixes": []
 }

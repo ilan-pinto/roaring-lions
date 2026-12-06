@@ -734,6 +734,20 @@ describe('a seat\'s member comes from the cookie (GH-1075 A3 Task 3.3)', () => {
   /** What the room request holds besides the anonymous `player` id, which legitimately echoes the body. */
   const outsidePlayer = (o: Record<string, unknown>): string => JSON.stringify({ ...o, player: undefined });
 
+  it('GH-2045: a join that carries a kit claim is refused BEFORE the accounts database is read, cookie or no cookie', async () => {
+    const w = await world();
+    const { code } = (await (await handleMatch(withCookie(`${ORIGIN}/api/match`, { player: 'p1', build: 'b1', mode: 'versus', map: 'tel_marum' }), w.env, NOW)).json()) as { code: string };
+    let reads = 0;
+    const real = (w.env as unknown as { ACCOUNTS: D1Like }).ACCOUNTS;
+    const counted: D1Like = { prepare: (sql) => { reads++; return real.prepare(sql); }, batch: (st) => real.batch(st) };
+    const env = { ...w.env, ACCOUNTS: counted } as Env;
+    // A live member's cookie with a crafted claim: a 400 and not one D1 read.
+    expect((await handleMatch(withCookie(`${ORIGIN}/api/match/${code}/join`, { player: 'p2', tiers: { mbt_lavi: { armour: 3 } } }, w.a.cookie), env, NOW)).status).toBe(400);
+    expect(reads).toBe(0);
+    // Control: the same cookie with a clean body does read the accounts database (so the counter can fail).
+    expect((await handleMatch(withCookie(`${ORIGIN}/api/match/${code}/join`, { player: 'p2' }, w.a.cookie), env, NOW)).status).toBe(200);
+    expect(reads).toBeGreaterThan(0);
+  });
   it('the_member_is_the_cookie', async () => {
     const w = await world();
     // 1. no cookie, a body naming B: a guest
