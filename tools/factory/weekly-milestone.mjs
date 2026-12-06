@@ -1,4 +1,5 @@
-// The weekly milestone (the lead, 2 Dec 2026). The factory's week runs Sunday to Saturday, Israel time, and each week has a
+// The weekly milestone (the lead, 2 Dec 2026). The factory's week runs from Sunday 06:00 to the next Sunday 06:00, Israel
+// time (the lead's answer: the week starts Sunday 06:00), and each week has a
 // GitHub milestone titled `Week of YYYY-MM-DD` (its Sunday). This keeps it in step with the labels, idempotently:
 //
 //   - the current week's milestone exists (created, or reopened, with its Saturday as the due date);
@@ -9,7 +10,7 @@
 //   - every earlier week's milestone that is still open is closed, keeping its finished issues.
 //
 // Issues with any other milestone are never touched, nor are backlog issues, PRs or closed issues. Run by
-// `.github/workflows/factory-weekly-milestone.yml` daily before the working day, so the Sunday run is the rollover, and
+// `.github/workflows/factory-weekly-milestone.yml` daily just after 06:00 Israel time, so the Sunday run is the rollover, and
 // after every dev merge (factory-dev-status.yml), so an issue joins its week the day it becomes active.
 //
 //   node tools/factory/weekly-milestone.mjs            # dry run: print the plan, change nothing
@@ -23,21 +24,28 @@ import { fileURLToPath } from 'node:url';
 export const TIME_ZONE = 'Asia/Jerusalem';
 export const WEEK_PREFIX = 'Week of ';
 export const WEEK_RE = /^Week of (\d{4}-\d{2}-\d{2})$/;
+/** The hour, Israel time, at which Sunday starts a new week (the lead, 2 Dec): before it, Sunday is still last week. */
+export const WEEK_START_HOUR = 6;
 export const IN_DEV = 'status:in-dev';
 export const ACTIVE = ['factory:ready-to-build', 'factory:building', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train', 'status:in-progress'];
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ymd = (d) => d.toISOString().slice(0, 10);
 
-/** The factory week holding `now` (ms since the epoch): its Sunday and Saturday as Israel calendar dates, and its title. Pure. */
+/**
+ * The factory week holding `now` (ms since the epoch): its Sunday and Saturday as Israel calendar dates, and its title.
+ * Sunday before WEEK_START_HOUR still belongs to the week before. Read from the Israel wall clock, so the hour holds
+ * across both daylight-saving switches. Pure.
+ */
 export function weekOf(now) {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' })
+    new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', hourCycle: 'h23' })
       .formatToParts(new Date(now))
       .map((p) => [p.type, p.value])
   );
-  const dow = DAYS.indexOf(parts.weekday);
-  if (dow < 0) throw new Error(`unexpected weekday "${parts.weekday}"`);
+  const day = DAYS.indexOf(parts.weekday);
+  if (day < 0) throw new Error(`unexpected weekday "${parts.weekday}"`);
+  const dow = day === 0 && Number(parts.hour) < WEEK_START_HOUR ? 7 : day;
   const local = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
   const sunday = new Date(local - dow * 86_400_000);
   const saturday = new Date(sunday.getTime() + 6 * 86_400_000);
