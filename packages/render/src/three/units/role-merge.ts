@@ -193,7 +193,11 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
 
   const merged = new THREE.SkinnedMesh(geometry, material);
   merged.name = 'team_merged';
-  merged.userData = { rl_merged_parts: parts.map((p) => p.mesh.name) };
+  // Which parts went in, and how many triangles each brought (a part's own mesh is gone; this is how a test or a probe still reads it).
+  merged.userData = {
+    rl_merged_parts: parts.map((p) => p.mesh.name),
+    rl_merged_tris: Object.fromEntries(parts.map((p) => [p.mesh.name, (p.mesh.geometry.index?.count ?? 0) / 3])),
+  };
   merged.castShadow = true;
   merged.receiveShadow = true;
   merged.renderOrder = first.renderOrder;
