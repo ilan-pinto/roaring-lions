@@ -320,7 +320,8 @@ describe('the wiring (pinned as text)', () => {
   const main = src('../main.ts');
   it('main.ts gates every route through gateDemoRoutes, and registers the names the gate keys on', () => {
     expect(main).toContain('routes: gateDemoRoutes([');
-    expect(main).toContain('], (href) => void router.navigate(href, { replace: true })),');
+    // GH-2047: the cut and the browser demo's explain hook follow the leave, so the gate is still handed the same leave.
+    expect(main).toContain('], (href) => void router.navigate(href, { replace: true }), demoCut(),');
     expect(main.match(/gateDemoRoutes\(/g)).toHaveLength(1);
     expect(main).toMatch(/name: 'mission',[\s\S]{0,200}pattern: '\/mission\/:id'/);
     expect(main).toMatch(/name: 'briefing',\s*pattern: '\/briefing\/:id'/);

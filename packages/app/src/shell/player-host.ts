@@ -39,6 +39,16 @@ export function isDesktopPage(env: HostEnv): boolean {
   return env.prod && env.protocol === DESKTOP_PROTOCOL && env.hostname === DESKTOP_HOSTNAME;
 }
 
+/**
+ * The deployed web game (GH-2047, premium P0e): a production build on a real host. The ONE test the free demo's cut keys on.
+ * It is `feedbackSends`' rule and nothing wider, so the desktop page (`app://roaring-lions.local`, a `.local` host), `pnpm dev`,
+ * `vite preview`, CI and every test all read as NOT the web, and play the full game. The desktop page is excluded by name as
+ * well, so a later change to the local-host pattern cannot quietly cut the paid build.
+ */
+export function isWebDemoHost(env: HostEnv): boolean {
+  return feedbackSends(env) && !isDesktopPage(env);
+}
+
 /** (a): a host a player plays on, the deployed site or the desktop build. The three helpers' gate (four call sites). */
 export function playerHost(env: HostEnv): boolean {
   return feedbackSends(env) || isDesktopPage(env);
