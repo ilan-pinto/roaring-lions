@@ -67,13 +67,16 @@ BARK = {'luma': 0.14, 'hue': '6F685E', 'pull': 0.9}
 OLIVE_LEAF = {'luma': 0.28, 'hue': '8D9175', 'pull': 0.85}
 TEREBINTH_LEAF = {'luma': float(srgb_hex('3F4A2B') @ np.array([0.2126, 0.7152, 0.0722])), 'hue': '3F4A2B', 'pull': 0.85}
 CHALK_WHITE = {'luma': 0.60, 'hue': 'F2F1EE', 'pull': 1.0}
-# fit: (axis, metres, align-to-+X); colour: one target, 'keep' (de-light only), or ('tree', crown_frac, trunk, crown).
+# GH-2049 round 2 (the lead, 7 Dec: "a terebinth scaled to sit right beside the cedars"): the terebinth fits on 'width', its
+# widest horizontal extent, at 4.4 m: 1.2 x the widest shipped cedar (3.7 m), RL Mac's number (MINE). Round 1 fitted it to
+# the cedar's 5.4 m height, which left the crown 8.07 m across. Nothing else about it changes.
+# fit: (axis, metres, align-to-+X; axis 'z' height, 'width' widest horizontal extent, 'longest' any); colour: one target, 'keep' (de-light only), or ('tree', crown_frac, trunk, crown).
 ASSETS = {
     'slab': {'fit': ('longest', 1.50, False), 'colour': LIMESTONE, 'rough': 0.95, 'dust': 0.0},
     'rock_limestone': {'fit': ('longest', 0.75, False), 'colour': LIMESTONE, 'rough': 0.95, 'dust': 0.0},
     'boulder_basalt': {'fit': ('longest', 2.50, False), 'colour': BASALT, 'rough': 0.95, 'dust': 0.0},
     'rock_basalt': {'fit': ('longest', 0.75, False), 'colour': BASALT, 'rough': 0.95, 'dust': 0.0},
-    'terebinth': {'fit': ('z', 5.40, False), 'colour': ('tree', 0.30, BARK, TEREBINTH_LEAF), 'rough': 0.6, 'dust': 0.0},
+    'terebinth': {'fit': ('width', 4.40, False), 'colour': ('tree', 0.30, BARK, TEREBINTH_LEAF), 'rough': 0.6, 'dust': 0.0},
     'olive': {'fit': ('z', 3.40, False), 'colour': ('tree', 0.40, BARK, OLIVE_LEAF), 'rough': 0.8, 'dust': 0.0},
     'jersey_barrier': {'fit': ('longest', 1.80, True), 'colour': CONCRETE, 'rough': 0.95, 'dust': 0.15},
     'wrecked_car': {'fit': ('longest', 3.60, True), 'colour': 'keep', 'rough': 0.55, 'dust': 0.20},
@@ -213,7 +216,7 @@ if not TANK:
             v.co.x, v.co.y = ca * v.co.x - sa * v.co.y, sa * v.co.x + ca * v.co.y
         obj.data.update(); src = mesh_world_verts(obj)
     ext = src.max(0) - src.min(0)
-    S = SZ = target / float(ext[2] if axis == 'z' else ext.max())
+    S = SZ = target / float(ext[2] if axis == 'z' else max(ext[0], ext[1]) if axis == 'width' else ext.max())
     cx, cy = (src[:, 0].min() + src[:, 0].max()) / 2, (src[:, 1].min() + src[:, 1].max()) / 2
     z0 = float(src[:, 2].min())
     for v in obj.data.vertices:
