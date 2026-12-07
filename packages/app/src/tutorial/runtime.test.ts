@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { tutorials } from '@lions/data';
+import { buildMissionWorld, plainInputs } from '../net/mission-game.test-helper';
 import type { FireState } from '../ui/fire-state';
 import {
   advance,
@@ -523,5 +525,51 @@ describe('the field predicate (GH-1408)', () => {
     // `count` bounds the scan: the column may be longer than the entities in use.
     expect(fieldCensus(side, alive, 2)).toEqual({ kind: 'field', alive: 1, spawned: 1 });
     expect(fieldCensus([], [], 0)).toEqual({ kind: 'field', alive: 0, spawned: 0 });
+  });
+});
+
+// GH-2077 (Onboarding D5a): the "take command" beat. A cold tester's play found that the beat cleared on a click that took command of
+// nothing, or of the recon drone: it awaited ANY `select` intent, and a click on empty ground is a `select` of no one. Run here on the
+// SHIPPED step data and the real tutorial world (the ids and types the boot builds), so the exact input the battlefield feeds is the one tested.
+describe('the shipped "take command" beat (GH-2077)', () => {
+  const tutorial = tutorials.beit_sahwan_0 as unknown as { steps: StepJson[] };
+  const world = buildMissionWorld({ missionId: 'beit_sahwan_0_tutorial', seed: 1, inputs: plainInputs() });
+  const typeOf = (id: number): string => world.sim.unitTypes[world.sim.state.typeIdx[id]].id;
+  const ids = (type: string): number[] => world.side0.filter((i) => typeOf(i) === type);
+  const [squad] = ids('inf_squad');
+  const [drone] = ids('recon_drone');
+  const at = (index: number) => ({ ...initTutorial(tutorial.steps, 0), index });
+  const click = (selected: number[]): TutorialInput => ({ kind: 'intent', intent: { kind: 'select', ids: selected, via: 'click' }, typeIdOf: typeOf });
+
+  it('stands on the real world: one rifle squad and the recon drone, both ours', () => {
+    expect(tutorial.steps[1].id).toBe('take_command');
+    expect(squad).toBeDefined();
+    expect(drone).toBeDefined();
+    expect(squad).not.toBe(drone);
+  });
+
+  it('is cleared by selecting the rifle squad, alone or with the drone (a box)', () => {
+    expect(advance(at(1), click([squad]), 1000).index).toBe(2);
+    expect(advance(at(1), click([squad, drone]), 1000).index).toBe(2);
+  });
+
+  it('is NOT cleared by a click on empty ground (no one selected)', () => {
+    expect(advance(at(1), click([]), 1000).index).toBe(1);
+  });
+
+  it('is NOT cleared by selecting the recon drone alone', () => {
+    expect(advance(at(1), click([drone]), 1000).index).toBe(1);
+  });
+
+  it('is not cleared when the caller cannot say what was selected (no type lookup): a gate that cannot tell does not open', () => {
+    const blind: TutorialInput = { kind: 'intent', intent: { kind: 'select', ids: [squad], via: 'click' } };
+    expect(advance(at(1), blind, 1000).index).toBe(1);
+  });
+
+  it('a wrong click does not spend the beat: the squad is still awaited, and the next right click clears it', () => {
+    let s = advance(at(1), click([]), 1000);
+    s = advance(s, click([drone]), 2000);
+    expect(s.index).toBe(1);
+    expect(advance(s, click([squad]), 3000).index).toBe(2);
   });
 });

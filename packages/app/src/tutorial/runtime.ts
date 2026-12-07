@@ -22,6 +22,9 @@ export interface PredicateJson {
   intent?: string;
   verb?: 'move' | 'attackMove';
   via?: 'click' | 'box' | 'group';
+  /** intent/select only (GH-2077): the selection must INCLUDE a unit of this type id. A select of no one (a click on empty ground) or
+   *  of other units does not match. Needs the caller's `typeIdOf`; without it the predicate cannot be shown true and does not match. */
+  unit?: string;
   action?: 'assign' | 'recall';
   append?: boolean;
   event?: string;
@@ -74,7 +77,7 @@ export interface StepJson {
 /** What the runtime can be told about. `sideOf` and `typeIdOf` are read-only
  *  lookups the caller supplies — the runtime never holds the sim itself. */
 export type TutorialInput =
-  | { kind: 'intent'; intent: PlayerIntent }
+  | { kind: 'intent'; intent: PlayerIntent; typeIdOf?: (entity: number) => string }
   | { kind: 'sim'; event: SimEvent; sideOf: (entity: number) => number; typeIdOf?: (entity: number) => string }
   | { kind: 'mission'; event: MissionEvent }
   | { kind: 'tick' }
@@ -135,6 +138,10 @@ export function matches(
       if (i.kind !== pred.intent) return false;
       if (pred.verb !== undefined && (i.kind !== 'order' || i.verb !== pred.verb)) return false;
       if (pred.via !== undefined && (i.kind !== 'select' || i.via !== pred.via)) return false;
+      if (pred.unit !== undefined) {
+        const typeOf = input.typeIdOf;
+        if (i.kind !== 'select' || typeOf === undefined || !i.ids.some((id) => typeOf(id) === pred.unit)) return false;
+      }
       if (pred.append !== undefined && (i.kind !== 'order' || i.append !== pred.append)) return false;
       if (pred.action !== undefined && (i.kind !== 'group' || i.action !== pred.action)) return false;
       return true;
