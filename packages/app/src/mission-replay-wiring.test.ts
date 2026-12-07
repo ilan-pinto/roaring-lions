@@ -162,3 +162,24 @@ describe('the viewer route boots a mission through the mission\'s own boot', () 
     expect(main).toMatch(/replay\?\.hooks\.onReady\(\{ read: \(\) => \(\{ tick: sim\.tickCount \}\), digest: \(\) => \(\{ tick: sim\.tickCount, hash: sim\.hash\(\) \}\) \}\);/);
   });
 });
+
+describe('the frame after a replay ends keeps running (GH-2117)', () => {
+  // `endReplay` sets `netEnd`, and a replay is not a room: the versus kit (`vk`) is null, so `rk()` throws. Every frame after the end
+  // reached `rk().lineOverMatchEnd` through `netEnd !== null`, threw, and skipped the rest of the frame: the scene froze and the camera
+  // was dead. The status line is the only thing that line serves, and a replay mounts none, so it is asked first, and only a mounted line
+  // may reach the kit.
+  const at = main.indexOf('rk().lineOverMatchEnd(transport.status())');
+  const line = main.slice(main.lastIndexOf('\n', at) + 1, main.indexOf('\n', at));
+
+  it('is found once', () => {
+    expect(at).toBeGreaterThan(0);
+    expect(main.indexOf('rk().lineOverMatchEnd(', at + 1)).toBe(-1);
+  });
+  it('asks whether a status line is mounted before it asks the kit', () => {
+    expect(line).toMatch(/^\s*if \(netStatus !== null && \(netEnd === null \|\| rk\(\)\.lineOverMatchEnd\(transport\.status\(\)\)\)\) netStatus\.paint\(/);
+  });
+  it('a replay mounts no status line, which is what makes the guard enough', () => {
+    expect(main).toMatch(/const netStatus = netSeat !== null && !spectating\s*\?/);
+    expect(main).toMatch(/replay !== undefined \? \{ transport: replay\.transport, seat: null, config: null \}/);
+  });
+});
