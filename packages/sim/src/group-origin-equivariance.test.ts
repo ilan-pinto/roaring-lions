@@ -86,6 +86,15 @@ describe('a plain group order is half-turn equivariant (GH-1807)', () => {
     expect(goalSet(SQUARE, [RIFLES], inf([11.5, 11.5], [12.5, 12.5]), [14.5, 9.5], false)).toEqual(['14,9', '15,9']);
     expect(goalSet(SQUARE, [RIFLES], inf([11.5, 11.5], [12.5, 12.5]), [9.5, 14.5], false)).toEqual(['9,13', '9,14']);
   });
+  it('a mean below zero rounds toward zero, as the doc on tileOfMean says (a position is never negative in play, but off the map the tile is still defined)', () => {
+    // Two squads at x = -1.5 and 0.5: the mean is -0.5, which rounds toward zero to tile 0 (a floor would say tile -1). Tile 0 is
+    // the origin of a group whose mean is exactly 0 (squads at -0.5 and 0.5), so the two orders place the same goals; the group whose
+    // mean is exactly -1.0 (squads at -1.5 and -0.5) has origin tile -1, and frames its rows a tile over at this click.
+    const click: Pt = [1.5, 12.5];
+    expect(goalSet(SQUARE, [RIFLES], inf([-1.5, 10.5], [0.5, 10.5]), click, false)).toEqual(['0,12', '1,12']);
+    expect(goalSet(SQUARE, [RIFLES], inf([-0.5, 10.5], [0.5, 10.5]), click, false)).toEqual(['0,12', '1,12']);
+    expect(goalSet(SQUARE, [RIFLES], inf([-1.5, 10.5], [-0.5, 10.5]), click, false)).toEqual(['1,12', '1,13']);
+  });
   it('an armour-and-infantry order is equivariant too', () => {
     const at: (readonly [number, Pt])[] = [[0, [5.5, 10.5]], [0, [6.5, 10.5]], [1, [6.5, 11.5]]];
     const r = equivariant([RIFLES, TANK], at, [4.5, 13.5]);

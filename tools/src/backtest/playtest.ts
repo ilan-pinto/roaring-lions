@@ -3233,9 +3233,15 @@ function technicalProbe(
    * wadi_halam_3 moved the first affordable second from 141 s to 95 s, the Peten reached the road 46 s sooner, took six penetrations and died with no
    * kill. The purchase second is pinned to the one the probe was written around instead, so the engagement is the same whatever the purse does.
    */
-  buyNotBeforeS = 0
+  buyNotBeforeS = 0,
+  /**
+   * GH-1807: which pins this run reads. `kills` (default): the bought, used, kill and mission pins; a run in which no technical penetrates reads no cost or rounds
+   * pin and says so (NO SAMPLE). `sample`: the cost and rounds pins, which MUST have a penetration to read (no sample is a failure, never a pass), and the bought,
+   * used and mission pins; the kill pin is the other run's, because the Peten that is penetrated here is the one that dies before it kills (below).
+   */
+  reads: 'kills' | 'sample' = 'kills'
 ): void {
-  const label = `${id} (bought ${unitId} vs technicals)`;
+  const label = `${id} (bought ${unitId} vs technicals${reads === 'sample' ? ', sample run' : ''})`;
   const baseStars = missionStars.get(id as string);
   const baseRoe = missionRoe.get(id as string);
   if (baseStars === undefined || baseRoe === undefined) {
@@ -3314,9 +3320,11 @@ function technicalProbe(
   };
   if (!seen.accepted || seen.fieldedAt < 0) fail(`the purchase did not put a ${unitId} in the field`);
   else if (seen.penetrations === 0) {
-    // GH-1807: on the group-order origin fix the force's approach differs and no technician's round reaches the Peten on the pinned seed. The cost and
-    // rounds pins have nothing to read, so they are NOT READ here and said so; the bought, used and mission pins still gate. A pass is never claimed for them.
-    console.log(`${label}: NO SAMPLE — no technical penetration reached the ${unitId}; the cost (${(TECHNICAL_COST_MAX * 100).toFixed(0)}%) and rounds (${TECHNICAL_ROUNDS_MIN}) pins were not read on this tree`);
+    // GH-1807: on the group-order origin fix the force's approach differs and, bought at 141 s, no technician's round reaches the Peten on the pinned seed: it kills the
+    // technicals unhurt. The cost and rounds pins then have nothing to read in THIS run, which says so and does not claim them; the sample run (`reads: 'sample'`, bought at
+    // 100 s, below) reads them and fails when it too finds no penetration, so the pins cannot go quiet.
+    if (reads === 'sample') fail(`no technical penetration reached the ${unitId}: the cost and rounds readings have no sample behind them`);
+    else console.log(`${label}: NO SAMPLE — no technical penetration reached the ${unitId}; the cost (${(TECHNICAL_COST_MAX * 100).toFixed(0)}%) and rounds (${TECHNICAL_ROUNDS_MIN}) pins are read by the sample run`);
   } else {
     if (seen.costs.length > 0 && worst > TECHNICAL_COST_MAX)
       fail(`a technical penetration cost ${(worst * 100).toFixed(1)}% of max hp, above ${(TECHNICAL_COST_MAX * 100).toFixed(0)}% (GH-868: the flat 34% floor is back)`);
@@ -3324,7 +3332,7 @@ function technicalProbe(
     if (seen.death >= 0 && seen.penetrations < TECHNICAL_ROUNDS_MIN)
       fail(`the ${unitId} died to ${seen.penetrations} technical penetration(s), under ${TECHNICAL_ROUNDS_MIN} (GH-868: the flat 34% floor is back)`);
   }
-  if (fires && seen.kills < 1) fail(`the ${unitId} never scored a kill on a technical`);
+  if (fires && reads === 'kills' && seen.kills < 1) fail(`the ${unitId} never scored a kill on a technical`);
   if (measured.result !== 'victory' || measured.stars < baseStars) fail(`${measured.result.toUpperCase()}/${measured.stars}★ against the plan's ${baseStars}★`);
 }
 
@@ -3338,6 +3346,14 @@ function technicalProbe(
 // no kill (the mission is still a victory, 2 stars, ROE 100): a player who rushes the helicopter now loses it. Nothing was tuned for that. `PT_PETEN_BUY_AT=0` (any second) prints that run and the gate
 // goes red on it, as it should: `PT_PETEN_BUY_AT=0 npx tsx src/backtest/playtest.ts` from tools/.
 technicalProbe('wadi_halam_3_counterraid', wadiHalam3Plan, wh2, 'heli_peten', [34, 14], true, Number(process.env.PT_PETEN_BUY_AT ?? 141));
+// GH-1807, the sample run. On the group-order origin fix the Peten bought at 141 s is never penetrated on the pinned seed (it kills two or three technicals unhurt), so the run above has no
+// sample for the cost and rounds pins. Measured 7 Dec 2026 on the merged tree, whole-playtest runs at PT_PETEN_BUY_AT 96, 98, 100, 102, 104, 108, 112, 116, 120, 130, 136, 141, 160, 180, 200, 230: a
+// penetration reaches the Peten at 96 and 100 only (6 of them, the first at 189.4 s, the worst alone in its tick costing 17.6% of max hp over 5 samples, the Peten dead at 199.3 s with no kill); every other
+// buy time has none and 1 to 3 kills; and the target tile does not matter (33-35 x 13-15 at 100 s, 32-36 x 13-15 at 141 s: the same 6 penetrations, or none). So no one purchase second can hold
+// both the sample and the kill pin, and the two are read by two runs, each with its own witness: the run above reads the kill and mission pins, this one the cost (25%) and rounds (5) pins, with
+// the same bought, used and mission pins. Nothing was loosened: a Peten that rushed in dies unarmed of a kill, as the note above already says, and this run still fails on a hit over 25% or a death
+// under 5 penetrations. Falsified: `PT_PETEN_SAMPLE_BUY_AT=102` (no penetration) turns this run red (no sample), and `PT_PETEN_BUY_AT=0` still turns the run above red.
+technicalProbe('wadi_halam_3_counterraid', wadiHalam3Plan, wh2, 'heli_peten', [34, 14], true, Number(process.env.PT_PETEN_SAMPLE_BUY_AT ?? 100), 'sample');
 technicalProbe('wadi_halam_5_depot', wadiHalam5Plan, wh4, 'aa_remetz', [33, 30], false);
 
 // --- Brigade economy Task 5: every optimal plan holds at max tier ----------

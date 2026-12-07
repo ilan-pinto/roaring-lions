@@ -668,7 +668,8 @@ describe('the flag arm plays the lobby\'s set-up room (flagSetupFor), and --flag
   it('a seat that takes no order never presses Ready: against a passive seat the bell waits the full 180 s (tick 3600)', () => {
     // Seed seedOf(7) since GH-1807 (the plain group order's origin is the tile that holds the members' mean): on seedOf(2) the attacking end now reaches the cap at 18000 ahead on the flags. Of seedOf(0..11) side 0 now
     // wins by annihilation on 7 only (5040), reaches the cap on 2, 3 (both ahead) and 6 (side 1 ahead), and side 1 (the passive seat) wins the other eight; on dev side 0 won 2, 3, 6, 7 and 8 by annihilation
-    // (9020, 6080, 7820, 5420, 7060) and 11 at the cap. Every game's length moved (it is the flag raid's group orders), so this is the games reshuffling, not a rate read.
+    // (9020, 6080, 7820, 5420, 7060) and 11 at the cap. So the west attacker now beats a passive seat in 3 of the 12 games (7 by the wipe, 2 and 3 at the cap ahead on the flags), down from 6 on dev: a real drop in that rate on
+    // this map, not only the games reshuffling (every game's length moved too: it is the flag raid's group orders). One map and twelve seeds, so it is a read to watch, not a measured rate; no floor moved.
     const g = playMode('wadi_tarfan', 'flag', seedOf(7), { flagSetup: true, passive: 1 });
     expect(g.bellTick).toBe(3600);
     expect(g.winner).toBe(0); // the attacking end wins, by the flag or by the wipe (both are clean wins), never by the cap
