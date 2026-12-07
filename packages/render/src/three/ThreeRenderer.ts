@@ -194,7 +194,8 @@ import type { UnportedHook } from './backend/unported';
 import { setImageReleaseEnabled } from './units/gltf-loader';
 import { freezeSceneRoot, freezeStatic } from './static-matrix';
 import { opaqueAlpha } from './fx-transmittance';
-import { AO_RESOLUTION_SCALE, createAoPass, createPostChain, PIXEL_RATIO_CAP, type PostChain, type PostChainLike } from './post-chain';
+import { AO_RESOLUTION_SCALE, createAoPass, createPostChain, type PostChain, type PostChainLike } from './post-chain';
+import { pixelRatioFor } from './pixel-budget';
 import type { OutputVignetteLike, OutputGradeLike, GradeApplyOptionsLike } from './post-chain-shared';
 import { resolveGrade, type GradeJson } from './grade-maths';
 import { zoomFadeWeight } from './zoom-fade';
@@ -4031,8 +4032,9 @@ export class ThreeRenderer implements Renderer {
     // Everything in this method that needs a live GL context lives here
     // rather than in the constructor, which the nine `ThreeRenderer*.test.ts`
     // fakes exercise with a renderer stub that has four members.
-    // `maxPixelRatio` (GH-469): the menu's backdrop asks for a lower one.
-    this.pixelRatio = Math.min(globalThis.devicePixelRatio || 1, this.opts.maxPixelRatio ?? PIXEL_RATIO_CAP);
+    // `maxPixelRatio` (GH-469): the menu's backdrop asks for a lower one, and that replaces the preset's pixel budget.
+    // GH-2069: otherwise the preset's budget (`pixel-budget.ts`): min(devicePixelRatio, its cap) x its resolution scale.
+    this.pixelRatio = pixelRatioFor(this.opts.quality, globalThis.devicePixelRatio || 1, this.opts.maxPixelRatio);
     // GH-1096 S1: the insignia's LOD bands are CSS px; `fwidth` is framebuffer px.
     this.insigniaShared.setPixelRatio(this.pixelRatio);
     if (this.nodeBackend) {
