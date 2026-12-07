@@ -70,7 +70,7 @@ CHALK_WHITE = {'luma': 0.60, 'hue': 'F2F1EE', 'pull': 1.0}
 # GH-2049 round 2 (the lead, 7 Dec: "a terebinth scaled to sit right beside the cedars"): the terebinth fits on 'width', its
 # widest horizontal extent, at 4.4 m: 1.2 x the widest shipped cedar (3.7 m), RL Mac's number (MINE). Round 1 fitted it to
 # the cedar's 5.4 m height, which left the crown 8.07 m across. Nothing else about it changes.
-# fit: (axis, metres, align-to-+X; axis 'z' height, 'width' widest horizontal extent, 'longest' any); colour: one target, 'keep' (de-light only), or ('tree', crown_frac, trunk, crown).
+# fit: (axis, metres, align-to-+X; axis 'z' height, 'width' widest horizontal extent, 'longest' any); colour: one target, 'keep' (de-light only), or ('tree', crown_frac, trunk, crown[, limb luma threshold]).
 ASSETS = {
     'slab': {'fit': ('longest', 1.50, False), 'colour': LIMESTONE, 'rough': 0.95, 'dust': 0.0},
     'rock_limestone': {'fit': ('longest', 0.75, False), 'colour': LIMESTONE, 'rough': 0.95, 'dust': 0.0},
@@ -82,6 +82,12 @@ ASSETS = {
     'wrecked_car': {'fit': ('longest', 3.60, True), 'colour': 'keep', 'rough': 0.55, 'dust': 0.20},
     'tyre_pile': {'fit': ('z', 0.80, False), 'colour': RUBBER, 'rough': 0.97, 'dust': 0.10},
     'satellite_dish': {'fit': ('z', 1.00, False), 'colour': CHALK_WHITE, 'rough': 0.6, 'dust': 0.0},
+    # GH-2049 round 3 (the lead, 7 Dec: taller than the cedars, which are 5.4 / 4.4 / 3.3 m): a NEW image-to-3D, task
+    # 01a25222-8573-7749-8ec3-cc4ddf93a0fb (meshy-6, 22,240 triangles, never remeshed), fitted to 6.0 m tall (RL Mac's
+    # number). Its pale-baked bark goes to round 1's bark grey; its leaves to the spec's 3F4A2B. The raw triangles are cut
+    # here by a collapse decimate to `decimate` (RL Mac: 4,000-6,000, clumps kept separate), before the fit.
+    'terebinth_r3': {'fit': ('z', 6.00, False), 'colour': ('tree', 0.30, BARK, TEREBINTH_LEAF, 0.13), 'rough': 0.6,
+                     'dust': 0.0, 'decimate': 6000},
 }
 if not TANK and ASSET not in ASSETS:
     raise SystemExit(f'unknown asset {ASSET}; known: water_tank, {", ".join(ASSETS)}')
@@ -99,6 +105,7 @@ ROUGHNESS = 0.55
 GALVANISED = np.array([0.300, 0.299, 0.296])  # linear, luma 0.30 (weathered zinc read as a dielectric paint class)
 FIT_HEIGHT = True
 PAD_PX = 16
+BARK_BLUR_PX = 8  # the round-3 limb split's blur, at the 4096 source bake
 
 
 # ---------------------------------------------------------------- deterministic integer hash noise
@@ -204,6 +211,58 @@ for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
 obj.data.transform(obj.matrix_world); obj.matrix_world.identity()
 bm = bmesh.new(); bm.from_mesh(obj.data); bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.to_mesh(obj.data); bm.free()
+
+
+def welded_islands(me):
+    """Face counts of each island, welded by position (the glTF import splits vertices on UV seams), largest first."""
+    key = {}
+    for v in me.vertices:
+        key.setdefault(tuple(round(c, 6) for c in v.co), []).append(v.index)
+    par = list(range(len(me.vertices)))
+    def rt(i):
+        while par[i] != i:
+            par[i] = par[par[i]]; i = par[i]
+        return i
+    for group in key.values():
+        for j in group[1:]:
+            par[rt(j)] = rt(group[0])
+    for f in me.polygons:
+        for j in f.vertices[1:]:
+            par[rt(j)] = rt(f.vertices[0])
+    n = {}
+    for f in me.polygons:
+        r = rt(f.vertices[0]); n[r] = n.get(r, 0) + 1
+    return sorted(n.values(), reverse=True)
+
+
+DECIMATED = None
+if not TANK and CFG.get('decimate'):
+    # GH-2049 round 3: a collapse decimate (UVs interpolated, so the bake still lands) to the target triangle count. It
+    # never merges two islands; an island it reduces to nothing would be a lost clump, so the island census is reported
+    # before and after, and a loss stops the run.
+    before = welded_islands(obj.data); tris0 = len(obj.data.polygons)
+    # Weld the seam splits first (UVs live on loops, so welding keeps them): decimated unwelded, the seams opened into
+    # 1,357 islands from 88.
+    # Then split the edges three or more faces share (2,170 on the round-3 terebinth, where leaf cards meet a limb): the
+    # collapse never touches a non-manifold edge, and with them it stalled at 11,856.
+    bm = bmesh.new(); bm.from_mesh(obj.data); bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
+    multi = [e for e in bm.edges if len(e.link_faces) > 2]
+    bmesh.ops.split_edges(bm, edges=multi); bm.to_mesh(obj.data); bm.free()
+    # One collapse pass lands short of the target (22,240 -> 11,856 for 5,000 asked: it keeps seam and boundary edges), so
+    # the pass repeats on the remainder, at most four times, until the count is within 5% of the target.
+    bpy.context.view_layer.objects.active = obj
+    for _ in range(4):
+        n = len(obj.data.polygons)
+        if n <= CFG['decimate'] * 1.05:
+            break
+        mod = obj.modifiers.new('decimate', 'DECIMATE'); mod.decimate_type = 'COLLAPSE'
+        mod.ratio = CFG['decimate'] / n; mod.use_collapse_triangulate = True
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    after = welded_islands(obj.data)
+    DECIMATED = {'split_multi_face_edges': len(multi), 'tris_before': tris0, 'tris_after': len(obj.data.polygons), 'islands_before': len(before),
+                 'islands_after': len(after), 'smallest_island_faces_before': before[-1], 'smallest_island_faces_after': after[-1]}
+    if len(after) < len(before):
+        raise SystemExit(f'decimate lost {len(before) - len(after)} islands: {DECIMATED}')
 src = mesh_world_verts(obj)
 if not TANK and CFG.get('attach'):
     # GH-2049 round 2 (RL Mac: "if any really float, close the gap to the nearest branch ... don't remove any"): the olive's
@@ -278,6 +337,8 @@ if not TANK:
              'final_extent': (fin.max(0) - fin.min(0)).tolist(), 'tris': len(obj.data.polygons)}
     if ATTACHED is not None:
         facts['attached'] = ATTACHED
+    if DECIMATED is not None:
+        facts['decimated'] = DECIMATED
 sel = np.zeros(len(src), bool) if TANK else None
 for a, b in (BODY_BANDS if TANK else ()):
     sel |= (src[:, 2] >= a) & (src[:, 2] < b)
@@ -439,9 +500,19 @@ else:
     if isinstance(colour, tuple) and colour[0] == 'tree':
         # trunk and crown split by GEOMETRY (as export_meshy_decor.py's TREE does), never by source hue: below the crown's
         # measured bottom, plus the near-axis core a little way into it.
-        _, crown_frac, bark, leaf = colour
+        _, crown_frac, bark, leaf = colour[:4]
         rad = np.hypot(x, y)
         trunk = (z < crown_frac * height) | ((rad < 0.06 * height) & (z < (crown_frac + 0.15) * height))
+        if len(colour) > 4:
+            # GH-2049 round 3: the terebinth_r3's pale limbs climb through the crown, where a height split paints them leaf
+            # green. Its bake separates them cleanly (bark median luma ~0.38, leaves ~0.04), so above the split a texel is
+            # bark where the SOURCE luma, blurred over BARK_BLUR_PX (coverage-normalised, so no speckle), passes the
+            # threshold: the geometric mean of the two medians, read off this tree, not guessed.
+            thr = colour[4]
+            blum = norm_blur(lum, cov, BARK_BLUR_PX)
+            limb = cov & ~trunk & (blum > thr)
+            facts['limb_split'] = {'threshold_luma': thr, 'blur_px': BARK_BLUR_PX, 'limb_share': float(limb.sum() / cov.sum())}
+            trunk = trunk | limb
         masks = [('trunk', cov & trunk, bark), ('crown', cov & ~trunk, leaf)]
     else:
         masks = [('all', cov, colour)]
