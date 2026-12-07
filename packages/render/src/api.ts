@@ -190,6 +190,8 @@ export interface HeightBlendTones {
   readonly aJ?: number;
   readonly aH: number;
   readonly kH: number;
+  /** The slope exposure band in degrees (`smoothstep(loDeg, hiDeg, slope)`); absent is the default 10 to 22. Arid carries 8 to 26 (GH-1226 tuning). */
+  readonly slope?: { readonly loDeg: number; readonly hiDeg: number };
 }
 
 /** `TerrainTones.grassField`: design 2026-11-11, section 2.1, Colour keys (the shape of `terrain/grass-blade.ts`'s `GrassColours`). */

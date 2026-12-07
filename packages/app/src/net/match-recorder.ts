@@ -21,7 +21,7 @@
  * sim, and the test proves the replay's hash is the same with and without them), and the two labels are the factions.
  */
 import { matchCapTicksOf, type Frame, type MatchConfig, type Stamped } from '@lions/net';
-import { REPLAY_FILE_VERSION, REPLAY_MAX_TICKS, checkCount, serializeReplay, sparseFrames, type ReplayChecks, type ReplayDigest, type ReplayFile, type ReplayHeader } from './replay-file';
+import { REPLAY_FILE_VERSION, REPLAY_MAX_TICKS, checkCount, serializeReplay, sparseFrames, type ReplayChecks, type ReplayDigest, type ReplayFile, type ReplayHeader, type SparseFrame } from './replay-file';
 
 export class RecorderError extends Error {
   constructor(why: string) {
@@ -79,9 +79,34 @@ export function recordingHeader(o: RecorderOptions): ReplayHeader {
   };
 }
 
+/**
+ * The frames a recording keeps and the three rules that make them a recording (GH-2104 lifted this out of `MatchRecorder` so the mission
+ * recorder holds the SAME rules): they come in tick order from 0 with none missing, at most `REPLAY_MAX_TICKS` of them, and each is copied
+ * so a transport that reuses its objects cannot change the log afterwards.
+ */
+export class FrameLog {
+  private readonly kept: Frame[] = [];
+
+  /** How many frames have been kept (so the tick the next one must carry). */
+  get ticks(): number {
+    return this.kept.length;
+  }
+
+  record(frame: Frame): void {
+    if (frame.tick !== this.kept.length) throw new RecorderError(`frame ${frame.tick} came when ${this.kept.length} was next`);
+    if (this.kept.length >= REPLAY_MAX_TICKS) throw new RecorderError(`a recording holds at most ${REPLAY_MAX_TICKS} ticks`);
+    this.kept.push({ tick: frame.tick, cmds: structuredClone(frame.cmds) as Stamped[] });
+  }
+
+  /** The sparse form a file holds: only the ticks that carried a command. */
+  sparse(): SparseFrame[] {
+    return sparseFrames(this.kept);
+  }
+}
+
 export class MatchRecorder {
   private readonly header: ReplayHeader;
-  private readonly frames: Frame[] = [];
+  private readonly log = new FrameLog();
   private readonly hashes: number[] = [];
   private reported = 0;
   private readonly every: number;
@@ -95,7 +120,7 @@ export class MatchRecorder {
 
   /** How many frames have been recorded (so the tick the next one must carry). */
   get ticks(): number {
-    return this.frames.length;
+    return this.log.ticks;
   }
 
   /**
@@ -105,9 +130,7 @@ export class MatchRecorder {
    */
   readonly record = (frame: Frame): void => {
     if (this.done) throw new RecorderError('record after finish');
-    if (frame.tick !== this.frames.length) throw new RecorderError(`frame ${frame.tick} came when ${this.frames.length} was next`);
-    if (this.frames.length >= REPLAY_MAX_TICKS) throw new RecorderError(`a recording holds at most ${REPLAY_MAX_TICKS} ticks`);
-    this.frames.push({ tick: frame.tick, cmds: structuredClone(frame.cmds) as Stamped[] });
+    this.log.record(frame);
   };
 
   /**
@@ -117,7 +140,7 @@ export class MatchRecorder {
    */
   readonly afterFrame = (tick: number): void => {
     if (this.done || this.o.sim === undefined) return;
-    if (tick + 1 !== this.frames.length) throw new RecorderError(`afterFrame(${tick}) with ${this.frames.length} frames recorded`);
+    if (tick + 1 !== this.log.ticks) throw new RecorderError(`afterFrame(${tick}) with ${this.log.ticks} frames recorded`);
     // Every frame, in order: a skipped one would leave a checkpoint missing or misplaced, and an honest replay would read as a divergence.
     if (tick !== this.reported) throw new RecorderError(`afterFrame(${tick}) came when ${this.reported} was next`);
     this.reported = tick + 1;
@@ -127,26 +150,26 @@ export class MatchRecorder {
   /** Close the recording. The sim must have run exactly the frames recorded. Once only. */
   finish(end: MatchEnd): ReplayFile {
     if (this.done) throw new RecorderError('finish twice');
-    if (end.digest.tick !== this.frames.length) {
-      throw new RecorderError(`the sim stopped at tick ${end.digest.tick} but ${this.frames.length} frames were recorded`);
+    if (end.digest.tick !== this.log.ticks) {
+      throw new RecorderError(`the sim stopped at tick ${end.digest.tick} but ${this.log.ticks} frames were recorded`);
     }
     let checks: ReplayChecks | undefined;
     if (this.o.sim !== undefined) {
-      const want = checkCount(this.frames.length, this.every);
+      const want = checkCount(this.log.ticks, this.every);
       const hashes = [...this.hashes];
       // A caller that also reports the last frame has one checkpoint too many: it is the end state, which the end line holds.
-      if (hashes.length === want + 1 && (want + 1) * this.every === this.frames.length) {
+      if (hashes.length === want + 1 && (want + 1) * this.every === this.log.ticks) {
         if (hashes[want] !== end.digest.hash) throw new RecorderError('the last checkpoint is not the end hash');
         hashes.pop();
       }
-      if (hashes.length !== want) throw new RecorderError(`${hashes.length} checkpoints taken, ${want} expected for ${this.frames.length} ticks every ${this.every}: afterFrame was not called on every frame`);
+      if (hashes.length !== want) throw new RecorderError(`${hashes.length} checkpoints taken, ${want} expected for ${this.log.ticks} ticks every ${this.every}: afterFrame was not called on every frame`);
       checks = { every: this.every, hashes };
     }
     this.done = true;
     return {
       header: this.header,
-      frames: sparseFrames(this.frames),
-      end: { kind: 'end', ticks: this.frames.length, referee: { tick: end.digest.tick, hash: end.digest.hash }, watcher: null, outcome: end.outcome, by: end.by, ...(checks === undefined ? {} : { checks }) },
+      frames: this.log.sparse(),
+      end: { kind: 'end', ticks: this.log.ticks, referee: { tick: end.digest.tick, hash: end.digest.hash }, watcher: null, outcome: end.outcome, by: end.by, ...(checks === undefined ? {} : { checks }) },
     };
   }
 

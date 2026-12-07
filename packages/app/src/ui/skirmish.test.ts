@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+//
+// GH-2058: the main menu reaches a skirmish against the computer on every versus map, as either faction. The ORACLE is a literal list of the
+// eight grounds and the three that pair KDF with Sarim (never read back from `VERSUS_FAIR_MAPS`, or removing a map there would change both sides).
+
+import { describe, expect, it, vi } from 'vitest';
+import { showMenu } from './menu';
+import { showSkirmish } from './skirmish';
+import { versusMaps } from './versus-maps';
+import { routes } from '../shell/links';
+import type { ParsedWorld } from '../campaign';
+
+const GROUNDS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l', 'long_crest'];
+const FACTION_GROUNDS = ['tel_marum', 'wadi_tarfan', 'wadi_tarfan_l'];
+// The one ground the commander probe has not read (GH-2003): shown, closed.
+const UNREAD = ['long_crest'];
+
+const world = { name: 'The Sahar Basin' } as unknown as ParsedWorld;
+const tutorial = { id: 'beit_sahwan_0_tutorial', name: 'Tutorial', done: true };
+
+function mount(maps = versusMaps()) {
+  const stage = document.createElement('div');
+  const playComputer = vi.fn(async () => 'armed-token');
+  const navigate = vi.fn();
+  showSkirmish(stage, { maps, playComputer, callsign: () => '', navigate, back: '/' });
+  return { stage, playComputer, navigate };
+}
+
+describe('the main menu offers a skirmish', () => {
+  it('links to /skirmish', () => {
+    const stage = document.createElement('div');
+    showMenu(stage, { base: '/', version: '0.0.0', world, tutorial });
+    const hrefs = [...stage.querySelectorAll<HTMLAnchorElement>('a.rl-menu__item')].map((a) => a.getAttribute('href'));
+    expect(hrefs).toContain(routes.skirmish());
+  });
+});
+
+describe('the skirmish screen walks every versus map and both factions', () => {
+  it('lists each versus map once', () => {
+    const { stage } = mount();
+    const ids = [...stage.querySelectorAll<HTMLElement>('[data-map]')].map((el) => el.dataset.map);
+    expect([...ids].sort()).toEqual([...GROUNDS].sort());
+  });
+
+  it.each(GROUNDS)('%s offers the pairings it plays, and starts EVERY open one', async (id) => {
+    const expected = FACTION_GROUNDS.includes(id) ? ['kdf', 'sarim', 'mirror'] : ['mirror'];
+    const first = mount();
+    const offered = [...first.stage.querySelectorAll<HTMLButtonElement>(`[data-map="${id}"] button[data-matchup]`)].map((b) => b.dataset.matchup);
+    expect(offered).toEqual(expected);
+    // One fresh screen per pairing: the screen locks while arming and unlocks only on a failure.
+    for (const matchup of expected) {
+      const { stage, playComputer, navigate } = mount();
+      const b = stage.querySelector<HTMLButtonElement>(`[data-map="${id}"] button[data-matchup="${matchup}"]`);
+      expect(b, `${id} ${matchup}`).not.toBeNull();
+      if (UNREAD.includes(id)) {
+        expect(b?.disabled).toBe(true);
+        continue;
+      }
+      expect(b?.disabled).toBe(false);
+      b?.click();
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+      expect(playComputer).toHaveBeenCalledTimes(1);
+      expect(playComputer).toHaveBeenLastCalledWith(expect.objectContaining({ map: id, matchup }));
+      expect(navigate).toHaveBeenLastCalledWith(`${routes.sandbox(id)}?net=armed-token`);
+    }
+  });
+
+  it('both factions start from a faction ground', async () => {
+    for (const side of ['kdf', 'sarim'] as const) {
+      const { stage, playComputer, navigate } = mount();
+      stage.querySelector<HTMLButtonElement>(`[data-map="wadi_tarfan"] button[data-matchup="${side}"]`)!.click();
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+      expect(playComputer).toHaveBeenCalledWith(expect.objectContaining({ map: 'wadi_tarfan', matchup: side }));
+    }
+  });
+});
