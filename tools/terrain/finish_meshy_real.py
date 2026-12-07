@@ -77,7 +77,7 @@ ASSETS = {
     'boulder_basalt': {'fit': ('longest', 2.50, False), 'colour': BASALT, 'rough': 0.95, 'dust': 0.0},
     'rock_basalt': {'fit': ('longest', 0.75, False), 'colour': BASALT, 'rough': 0.95, 'dust': 0.0},
     'terebinth': {'fit': ('width', 4.40, False), 'colour': ('tree', 0.30, BARK, TEREBINTH_LEAF), 'rough': 0.6, 'dust': 0.0},
-    'olive': {'fit': ('z', 3.40, False), 'colour': ('tree', 0.40, BARK, OLIVE_LEAF), 'rough': 0.8, 'dust': 0.0},
+    'olive': {'fit': ('z', 3.40, False), 'colour': ('tree', 0.40, BARK, OLIVE_LEAF), 'rough': 0.8, 'dust': 0.0, 'attach': True},
     'jersey_barrier': {'fit': ('longest', 1.80, True), 'colour': CONCRETE, 'rough': 0.95, 'dust': 0.15},
     'wrecked_car': {'fit': ('longest', 3.60, True), 'colour': 'keep', 'rough': 0.55, 'dust': 0.20},
     'tyre_pile': {'fit': ('z', 0.80, False), 'colour': RUBBER, 'rough': 0.97, 'dust': 0.10},
@@ -205,6 +205,55 @@ for o in list(bpy.data.objects):
 obj.data.transform(obj.matrix_world); obj.matrix_world.identity()
 bm = bmesh.new(); bm.from_mesh(obj.data); bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.to_mesh(obj.data); bm.free()
 src = mesh_world_verts(obj)
+if not TANK and CFG.get('attach'):
+    # GH-2049 round 2 (RL Mac: "if any really float, close the gap to the nearest branch ... don't remove any"): the olive's
+    # remesh leaves its loose clumps as separate pieces, 3-56 cm (at 3.4 m) clear of the tree. Each piece is moved, rigidly
+    # and on its own, straight onto the nearest point of the largest piece (trunk, limbs and most of the crown), so that its
+    # nearest vertex sits 1 cm inside it. Nothing is added, removed, filled or rescaled, and the UVs are untouched. Pieces are
+    # found on WELDED positions: the glTF import splits vertices along UV seams, which are not gaps.
+    from mathutils.bvhtree import BVHTree
+    key = {}
+    for v in obj.data.vertices:
+        key.setdefault(tuple(round(c, 6) for c in v.co), []).append(v.index)
+    par = list(range(len(obj.data.vertices)))
+    def root(i):
+        while par[i] != i:
+            par[i] = par[par[i]]; i = par[i]
+        return i
+    for group in key.values():
+        for j in group[1:]:
+            par[root(j)] = root(group[0])
+    for f in obj.data.polygons:
+        for j in f.vertices[1:]:
+            par[root(j)] = root(f.vertices[0])
+    pieces = {}
+    for v in obj.data.vertices:
+        pieces.setdefault(root(v.index), []).append(v.index)
+    order = sorted(pieces.values(), key=lambda g: (-len(g), min(g)))
+    main = set(order[0])
+    co = [v.co.copy() for v in obj.data.vertices]
+    tree = BVHTree.FromPolygons(co, [list(f.vertices) for f in obj.data.polygons if f.vertices[0] in main])
+    hgt = float(src[:, 2].max() - src[:, 2].min())
+    per_m = CFG['fit'][1] / hgt if CFG['fit'][0] == 'z' else 1.0
+    moved = []
+    for g in order[1:]:
+        best = None
+        for i in g:
+            hit, _, _, d = tree.find_nearest(co[i])
+            if best is None or d < best[0]:
+                best = (d, i, hit)
+        d, i, hit = best
+        step = hit - co[i]
+        if step.length > 0:
+            step = step * ((step.length + 0.01 / per_m) / step.length)
+        for j in g:
+            obj.data.vertices[j].co += step
+        moved.append({'verts': len(g), 'gap_m': round(d * per_m, 3), 'moved_m': round(step.length * per_m, 3)})
+    obj.data.update()
+    src = mesh_world_verts(obj)
+    ATTACHED = moved
+else:
+    ATTACHED = None
 if not TANK:
     axis, target, align = CFG['fit']
     if align:  # export_meshy_props.py's _align_horizontal: the footprint's principal axis onto +X (closed-form 2x2 PCA)
@@ -227,6 +276,8 @@ if not TANK:
              'src_extent': ext.tolist(), 'scale': S, 'shipped_bbox': (ship.max(0) - ship.min(0)).tolist(),
              'final_bbox_min': fin.min(0).tolist(), 'final_bbox_max': fin.max(0).tolist(),
              'final_extent': (fin.max(0) - fin.min(0)).tolist(), 'tris': len(obj.data.polygons)}
+    if ATTACHED is not None:
+        facts['attached'] = ATTACHED
 sel = np.zeros(len(src), bool) if TANK else None
 for a, b in (BODY_BANDS if TANK else ()):
     sel |= (src[:, 2] >= a) & (src[:, 2] < b)
