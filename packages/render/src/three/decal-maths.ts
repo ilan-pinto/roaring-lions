@@ -162,7 +162,7 @@ import { roadBands } from './terrain/ground-maths';
 
 /** Every mark this pool draws. Order fixes `DECAL_KIND_INDEX` -- see that
  *  constant's own doc comment for why the order itself is load-bearing. */
-export type DecalKind = 'crater' | 'scorch' | 'oil' | 'rubble' | 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta';
+export type DecalKind = 'crater' | 'scorch' | 'oil' | 'rubble' | 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear';
 
 /**
  * `DecalKind` as a small integer, written into the `aDecal` vertex
@@ -188,6 +188,8 @@ export const DECAL_KIND_INDEX: Readonly<Record<DecalKind, number>> = {
   scuff: 7,
   // GH-1892: the blanket of earth a crater throws (`crater-shape.ts`), laid under it. Appended, so no index moved.
   ejecta: 8,
+  // GH-2056: the worn path / grime a place gathers from traffic (`units/ground-wear.ts`). Persistent pool. Appended, so no index moved.
+  wear: 9,
 };
 
 /** `tread`/`tyre` (R-15's 180 s fade), `churn` (GH-984 N2, `CHURN_FADE_SEC`) and `scuff` (GH-1207,
@@ -573,6 +575,8 @@ export interface DecalPalette {
   readonly rubbleB: string;
   readonly tread: string;
   readonly tyre: string;
+  /** GH-2056: worn ground (index 8, appended, so no colour index moved). */
+  readonly wear: string;
 }
 
 /** `DecalPalette`'s keys in colour-index order -- `uColors[i]` is
@@ -586,6 +590,7 @@ export const DECAL_PALETTE_ORDER: readonly (keyof DecalPalette)[] = [
   'rubbleB',
   'tread',
   'tyre',
+  'wear',
 ];
 
 /** Spec §5's approved opacities, per kind (the lead's numbers -- do not
@@ -725,6 +730,18 @@ export const SCUFF_ALPHA = 0.4;
 export const SCUFF_EDGE_INNER = 0.55;
 export const SCUFF_FADE_SEC = 180;
 
+/**
+ * Wear (GH-2056): the compacted, trampled ground a well-used route or a parking place gathers. A soft ellipse with a
+ * wobbled rim, laid in one to three stacked layers as a tile's traffic grows (`units/ground-wear.ts`), so each layer
+ * adds `WEAR_ALPHA` and the third reads about 0.25 of the way to the `wear` colour. That is its own palette entry
+ * (`limestone.4` dry, the lead's "dirt track, paler than the ground beside it"; `mud.2` under rain) and it NEVER
+ * fades: it is the persistent pool's, aged by nothing.
+ */
+export const WEAR_ALPHA = 0.09;
+export const WEAR_WOBBLE = 0.14;
+export const WEAR_LOBES = 3;
+export const WEAR_EDGE_INNER = 0.25;
+
 /** `tileHash`'s multipliers and shifts, owned by `../tile-hash.ts` and
  *  re-exported here for the shader -- see this file's top comment. */
 export { TILE_HASH_MIX, TILE_HASH_MX, TILE_HASH_MY, TILE_HASH_SHIFT_A, TILE_HASH_SHIFT_B } from '../tile-hash';
@@ -738,6 +755,7 @@ export const COLOUR_RUBBLE_A = 4;
 export const COLOUR_RUBBLE_B = 5;
 export const COLOUR_TREAD = 6;
 export const COLOUR_TYRE = 7;
+export const COLOUR_WEAR = 8;
 
 /**
  * F-22 (fix round 1): what a decal fragment MULTIPLIES the lit ground by.
@@ -813,6 +831,8 @@ export const DECAL_PALETTE_KEYS: Readonly<Record<keyof DecalPalette, string>> = 
   rubbleB: 'limestone.7',
   tread: 'dust.5',
   tyre: 'limestone.6',
+  // GH-2056: compacted, trampled ground reads PALER than the dust beside it (levant-terrain materials-and-palette: "Dirt track", limestone.4).
+  wear: 'limestone.4',
 };
 
 /** Under rain a track is a print in mud: `tread` and `tyre` both resolve to
@@ -821,6 +841,8 @@ export const WET_DECAL_PALETTE_KEYS: Readonly<Record<keyof DecalPalette, string>
   ...DECAL_PALETTE_KEYS,
   tread: 'mud.3',
   tyre: 'mud.3',
+  // GH-2056: wet, a trampled path is damp earth, one step lighter than a fresh print.
+  wear: 'mud.2',
 };
 
 /** Which key table a renderer built with `weather` resolves its palette from. */
@@ -1206,12 +1228,16 @@ export function decalAlphaOps<T>(
   const scuffFade = o.clamp01(o.sub(one, o.div(age, L(SCUFF_FADE_SEC))));
   const scuffA = o.mul(o.mul(L(SCUFF_ALPHA), inv(o.smoothstep(L(SCUFF_EDGE_INNER), one, o.length2(s, t)))), scuffFade);
 
+  // wear (GH-2056): a soft wobbled ellipse that does not fade
+  const rwWear = wobbledRadiusOps(o, s, t, seed, WEAR_WOBBLE, WEAR_LOBES);
+  const wearA = o.mul(L(WEAR_ALPHA), inv(o.smoothstep(L(WEAR_EDGE_INNER), one, rwWear)));
+
   // ejecta (GH-1892): the blanket; `halfLength` carries its fan on this kind (`DecalPool.stamp`)
   const ejectaA = ejectaAlphaOps(o, s, t, seed, halfLength);
 
   // the kind's own
   const isTrack = o.add(isTread, kindIs(o, kind, DECAL_KIND_INDEX.tyre));
-  const sel = (crater: T, scorch: T, oil: T, rubble: T, track: T, churn: T, scuff: T, ejecta: T, none: T): T =>
+  const sel = (crater: T, scorch: T, oil: T, rubble: T, track: T, churn: T, scuff: T, ejecta: T, wear: T, none: T): T =>
     pick(o, kindIs(o, kind, DECAL_KIND_INDEX.crater), crater,
       pick(o, kindIs(o, kind, DECAL_KIND_INDEX.scorch), scorch,
         pick(o, kindIs(o, kind, DECAL_KIND_INDEX.oil), oil,
@@ -1219,9 +1245,10 @@ export function decalAlphaOps<T>(
             pick(o, isTrack, track,
               pick(o, kindIs(o, kind, DECAL_KIND_INDEX.churn), churn,
                 pick(o, kindIs(o, kind, DECAL_KIND_INDEX.scuff), scuff,
-                  pick(o, kindIs(o, kind, DECAL_KIND_INDEX.ejecta), ejecta, none))))))));
+                  pick(o, kindIs(o, kind, DECAL_KIND_INDEX.ejecta), ejecta,
+                  pick(o, kindIs(o, kind, DECAL_KIND_INDEX.wear), wear, none)))))))));
   return {
-    alpha: sel(craterA, scorchA, oilA, rubbleA, trackA, churnA, scuffA, ejectaA, L(0)),
-    colour: sel(craterC, L(COLOUR_SCORCH), L(COLOUR_OIL), rubbleC, trackC, L(COLOUR_TREAD), L(COLOUR_TREAD), L(COLOUR_TREAD), L(0)),
+    alpha: sel(craterA, scorchA, oilA, rubbleA, trackA, churnA, scuffA, ejectaA, wearA, L(0)),
+    colour: sel(craterC, L(COLOUR_SCORCH), L(COLOUR_OIL), rubbleC, trackC, L(COLOUR_TREAD), L(COLOUR_TREAD), L(COLOUR_TREAD), L(COLOUR_WEAR), L(0)),
   };
 }

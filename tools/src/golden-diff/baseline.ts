@@ -1876,6 +1876,19 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           '0 px / 0.0000, FAIL.',
       },
       {
+        layer: 'ground-wear',
+        minDiffPixels: 1156,
+        minMeanAbsChannelDelta: 0.123,
+        rationale:
+          'Ground wear (GH-2056, units/ground-wear.ts; decal kind `wear`): hiding the layer rewrites the live `wear` stamps to a kind ' +
+          'outside the table (`DecalPool.setKindHidden`), which both decal programs read as opacity 0. The showcase lays six a site ' +
+          '(one, two and three stacked layers, a column east of the lattice). It moves 3469 px / 0.3690 here, bit-identical on 3 fresh-page ' +
+          'runs of tools/src/perf/relief-read-signal.ts --scenario=aftermath --layers=ground-wear (the gate\'s own capture, SwiftShader ' +
+          'ANGLE/Vulkan, 1400x900, tick 300, repaint control 0 px / 0.0000; 6 Dec 2026, locally: CI re-measures at the bless). Floor a ' +
+          'third of the smallest, rounded down. WATCHED GOING RED: `SHOWCASE_WEAR_ROWS` set to 0 (the showcase stamps no wear) reads 0 px ' +
+          '/ 0.0000, under both floors.',
+      },
+      {
         layer: 'roads',
         minDiffPixels: 480,
         minMeanAbsChannelDelta: 0.16,

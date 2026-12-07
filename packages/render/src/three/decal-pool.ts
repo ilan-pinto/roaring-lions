@@ -147,6 +147,7 @@ import {
   COLOUR_SCORCH,
   COLOUR_TREAD,
   COLOUR_TYRE,
+  COLOUR_WEAR,
   DECAL_GROUND_FLOOR,
   DECAL_KIND_INDEX,
   DECAL_PALETTE_ORDER,
@@ -185,9 +186,14 @@ import {
   TREAD_PATTERN_BASE,
   TREAD_PATTERN_CLEAT,
   TREAD_PERIOD_TILES,
+  WEAR_ALPHA,
+  WEAR_EDGE_INNER,
+  WEAR_LOBES,
+  WEAR_WOBBLE,
   writeDecalGrid,
   writeDecalOffsets,
   writeGridIndices,
+  type DecalKind,
   type DecalPalette,
   type DecalStamp,
 } from './decal-maths';
@@ -390,6 +396,31 @@ export class DecalPool {
     this.mesh.geometry.setDrawRange(0, this.writtenCount * this.trisPerDecal * 3);
   }
 
+  /**
+   * GH-2056 (the `ground-wear` debug layer): hides every live stamp of `kind` by rewriting its kind index to
+   * `HIDDEN_KIND_INDEX` (outside the kind table, which both the GLSL and the node twin read as opacity 0 and discard), or
+   * puts them back. Scans the kind attribute once and uploads it whole -- a debug toggle, never called per frame. Returns
+   * the number of stamps it switched. A stamp made WHILE hidden is drawn (the frame loop is frozen for a capture).
+   */
+  setKindHidden(kind: DecalKind, hidden: boolean): number {
+    const from = hidden ? DECAL_KIND_INDEX[kind] : HIDDEN_KIND_INDEX;
+    const to = hidden ? HIDDEN_KIND_INDEX : DECAL_KIND_INDEX[kind];
+    const arr = this.decalAttr.array as Float32Array;
+    const per = this.gridValue * this.gridValue;
+    let n = 0;
+    for (let slot = 0; slot < this.writtenCount; slot++) {
+      const base = slot * per * 4;
+      if (arr[base] !== from) continue;
+      for (let v = 0; v < per; v++) arr[base + v * 4] = to;
+      n++;
+    }
+    if (n > 0) {
+      this.decalAttr.clearUpdateRanges(); // none left = the whole attribute uploads, not only a stamp pending this frame
+      this.decalAttr.needsUpdate = true;
+    }
+    return n;
+  }
+
   /** Geometry only -- the material is shared (Task 11's one `ShaderMaterial`
    *  for both pools) and owned by the caller, exactly as `DecalPool`'s own
    *  top comment says. */
@@ -397,6 +428,9 @@ export class DecalPool {
     this.mesh.geometry.dispose();
   }
 }
+
+/** A kind index no kind has: a stamp rewritten to it draws nothing (`setKindHidden`). */
+export const HIDDEN_KIND_INDEX = 15;
 
 /** Defilade Task 5: the crater rim's relief. Bowl depth and rim
  *  height in units of the crater's own radius, and an overall gain (0 is
@@ -633,6 +667,11 @@ ${CRATER_OUTLINE_LOBES.map((n, k) => `    w += ${f(CRATER_OUTLINE_AMPS[k])} * si
       // GH-1892: the blanket; halfLength's slot carries the fan on this kind.
       a = ejectaAlpha(vOffset, seed, halfLength);
       ci = ${COLOUR_TREAD};
+    } else if (kind == ${DECAL_KIND_INDEX.wear}) {
+      // GH-2056: worn ground, a soft wobbled ellipse that never fades (decalAlpha's 'wear').
+      float rw = wobbledRadius(vOffset, seed, ${f(WEAR_WOBBLE)}, ${f(WEAR_LOBES)});
+      a = ${f(WEAR_ALPHA)} * (1.0 - smoothstep(${f(WEAR_EDGE_INNER)}, 1.0, rw));
+      ci = ${COLOUR_WEAR};
     }
 
     if (a <= 0.0) discard;

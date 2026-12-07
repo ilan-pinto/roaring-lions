@@ -478,8 +478,8 @@ export const FOGGED_SCENARIO: Scenario = {
  *  existing one holds a large never-seen share at play zoom (`fogged` is beit_sahwan_outskirts at zoom 0.5, tick 140).
  *
  *  GATED FROM BIRTH, no baseline in the change that adds it: the first entry in an existing environment's manifest comes from the post-merge bless, so
- *  CI's `visual` job is red until then (the `fogged` precedent, and intended). Do not bless it from the branch. Its self-checks (`fogFloor`, and the `fog`
- *  layer) vote meanwhile. */
+ *  CI's `visual` job is red until then (the `fogged` precedent, and intended). Do not bless it from the branch. What votes meanwhile is the repaint control and `fogFloor`
+ *  (the never-seen floor check). It has no layer checks. */
 export const FOG_FLOOR_SCENARIO: Scenario = {
   id: 'fog-floor',
   description:

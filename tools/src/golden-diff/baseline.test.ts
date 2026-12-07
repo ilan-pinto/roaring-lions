@@ -805,7 +805,7 @@ describe('BASELINES layerChecks', () => {
       quiet: {
         // L1 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=environment, 3 fresh-page runs, bit-identical.
         environment: { px: 69, mean: 0.8959 },
-        // GH-2053 (7 Dec 2026): under the never-seen floor, ci.yml run 47682769887 attempts 1-3, bit-identical. Was 1758 / 0.2242 (D9).
+        // GH-2053 (7 Dec 2026): under the never-seen floor, ci.yml run 47682769887 attempts 1-3, bit-identical. Was 2105 / 0.4032.
         scatter: { px: 486, mean: 0.1319 },
         // Ground plan 2, Task 11, 2026-09-28: re-measured once, 3 runs,
         // bit-identical -- more than double the 10505/0.7573 this floor was
@@ -886,6 +886,8 @@ describe('BASELINES layerChecks', () => {
       aftermath: {
         'height-blend': { px: 153643, mean: 8.4311 },
         decals: { px: 124019, mean: 6.2238 },
+        // GH-2056: relief-read-signal.ts --layers=ground-wear, 3 fresh-page runs, bit-identical (SwiftShader; CI re-measures at the bless).
+        'ground-wear': { px: 3469, mean: 0.369 },
         roads: { px: 1453, mean: 0.4848 },
         // 3 px is under SUB_THRESHOLD_PX -- the pixel floor is 0 below.
         macro: { px: 3, mean: 0.7082 },

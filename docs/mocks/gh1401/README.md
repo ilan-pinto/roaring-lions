@@ -71,10 +71,18 @@ Both steps move every site that has their subject in view, so no flag was silent
 | Number | Value | Status |
 |---|---|---|
 | Real-route prop texture memory | one 1024 px atlas for the seven placed kinds, 5.33 MiB logical, a 6 MiB `prop` ceiling | derived in PR 2000 (N2, N3), approved 4 Dec |
-| Texture memory of the pick, measured per kind and per map, against `perf:memory`'s 1,015 MiB | | **pending, RL Old Mac** |
-| Frame cost of the pick (`perf:fx`, high, centre z1) against M0 on the same machine | | **pending, RL Old Mac** |
+| Texture memory of the pick, measured per kind and per map, against `perf:memory`'s 1,015 MiB | **+5.33 MiB** on every mission with props: the one 1024 px prop atlas. The rocks' M2 layer adds no texture. The seven kinds share the atlas, so there is no separate per-kind texture; an even share is 0.76 MiB a kind. `perf:memory`, sandbox GPU, at M0 and then with the atlas added: `beit_sahwan_outskirts` 722.9 → 728.2, `umm_zeitoun_4` 1,031.2 → 1,036.5, `wadi_halam_basin` 828.5 → 833.8 MiB. | measured at M0 (RL Old Mac, 6 Dec), with the atlas derived (it is not baked yet). The mock's texture inventory is identical across M0, M1 and M2 on all three maps. |
+| Frame cost of the pick (`perf:fx`, high, centre z1) against M0 on the same machine | **+0.3 / +0.9 / +0.7 ms** (`beit_sahwan_outskirts` / `umm_zeitoun_4` / `wadi_halam_basin`), slower in 6 of 6 rounds on each map. M1 alone costs 0.0 to +0.1 ms. Draw calls and triangles are unchanged, so the cost is shading. | measured (RL Old Mac, 6 Dec). An upper bound for rocks alone: the mock draws the M2 layer on trees too. |
 
-The mock's stand-ins are procedural, so they add no texture memory. Measuring the mock itself would not give the real route's figures, so these rows wait for that run.
+**Flag: the `umm_zeitoun_4` sandbox is already over 1,015 MiB at M0 (1,031.2 MiB),** before the atlas. The `perf:memory` gate walks missions, not sandboxes (the sandbox brings a full task force), so this is not a gate failure today. It does mean the atlas's 5.33 MiB lands on a map with no headroom in the sandbox.
+
+**Conditions for both rows:**
+- M3 Pro, ANGLE Metal, quality `high`, 1440x900 at DPR 2.
+- Tick 30, frame loop frozen, map centre at zoom 1, music off.
+- Six rotated rounds, each cell on its own page, build `mock/gh2049-2051` f96dcdfb0.
+- **Falsification:** a 1 ms busy-wait added to every M2 frame read +1.6 ms, against +0.7 ms without it, so the frame-cost measure can see a 1 ms change.
+
+The mock's stand-ins are procedural, so the texture row adds the real route's atlas to the mock's measured M0 rather than measuring the mock itself.
 
 ## Not shot yet
 

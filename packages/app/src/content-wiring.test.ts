@@ -173,7 +173,7 @@ describe('GH-1381: the Sarim side of Free play loads on demand', () => {
     expect(main).not.toMatch(/\b(sandboxSideOf|sandboxCapacityOf|sideFlags|roomFlags|readFlags)\(/);
     // GH-2064: the sim's capacity comes from `bootFlags` alone (a mission and a room get the default there), it is the
     // only capacity the battlefield's own Sim is built with, and a versus room's world arrives built (`versusWorld.sim`).
-    expect(main.match(/new Sim\(\{ seed: netConfig\?\.seed \?\? SIM_SEED, width: map\.width, height: map\.height, capacity: (\w+),/)?.[1]).toBe('simCapacity');
+    expect(main.match(/new Sim\(\{ seed: replay\?\.seed \?\? netConfig\?\.seed \?\? SIM_SEED, width: map\.width, height: map\.height, capacity: (\w+),/)?.[1]).toBe('simCapacity');
     expect(main).toMatch(/const sim = versusWorld\?\.sim \?\? new Sim\(/);
     expect(main).not.toMatch(/params\.(get|has)\('cap'\)/);
     // Note 3: a Sarim Free play's radio net speaks the side's language, not a literal KDF one.

@@ -19,7 +19,10 @@
  *
  * Every string goes through `t()`; the factions and the numbers are data. No colour literal: the classes are `theme.css`'s.
  */
-import { denseFrames, parseReplay, ReplayRefused, serializeReplay, type ReplayDigest, type ReplayFile } from '../net/replay-file';
+import { denseFrames, isMissionReplay, parseAnyReplay, ReplayRefused, serializeReplay, type MissionReplayFile, type ReplayDigest, type ReplayDoc, type ReplayFile } from '../net/replay-file';
+import { inputsOf, type MissionReplayHandle, type MissionReplayRun } from '../net/mission-replay';
+import { parseStartInputs } from '../mission-resume';
+import { SPECTATOR_SHOWN, spectatorSink } from '../net/spectator';
 import { REPLAY_SPEEDS, ReplayTransport, type ReplaySpeed } from '../net/replay-transport';
 import { viewerFor, type SpectateHooks, type SpectatorHandle, type SpectatorReading, type ViewChoice, VIEW_CHOICES } from '../net/spectator';
 import type { Connected } from '../net/connect';
@@ -40,10 +43,14 @@ export interface ViewerSpectate {
 export interface ReplayViewerDeps {
   /** This build (`<version>+<commit>`): a file recorded on any other is refused. */
   build: string;
-  /** The replay the last match left (`net/replay-store.ts`), or null. */
-  held(): ReplayFile | null;
+  /** The replay the last match or mission left (`net/replay-store.ts`), or null. */
+  held(): ReplayDoc | null;
   /** Boots a spectated battlefield on `stage` for `map`; resolves with its disposer. */
   boot(stage: HTMLElement, signal: AbortSignal, spectate: ViewerSpectate, map: string): Promise<Disposer>;
+  /** GH-2104: boots the mission a mission file names, built from the file's own start, on `stage`; resolves with its disposer. */
+  bootMission(stage: HTMLElement, signal: AbortSignal, run: MissionReplayRun): Promise<Disposer>;
+  /** GH-2104: a mission's name for the bar (its id is not a thing a player reads); null when the build has no such mission. */
+  missionName?(id: string): string | null;
   /** Back to where the player came from (the menu). */
   back(): void;
   /** Asks the player for a file and resolves with its text, or null if none was chosen. */
@@ -70,17 +77,23 @@ export function viewerErrorKey(code: string): string {
 
 const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
 
-/** The line at the end: whether the page's sim ended where the match did. */
-export function viewerDigestText(replay: Readonly<ReplayDigest>, recorded: Readonly<ReplayDigest>): { same: boolean; text: string } {
+/** The line at the end: whether the page's sim ended where the match did (GH-2104: or the mission, in its own words). */
+export function viewerDigestText(replay: Readonly<ReplayDigest>, recorded: Readonly<ReplayDigest>, mission = false): { same: boolean; text: string } {
   const same = replay.tick === recorded.tick && replay.hash === recorded.hash;
   return same
-    ? { same, text: t('replay.digest.same') }
-    : { same, text: t('replay.digest.differs', { time: matchClock(replay.tick), code: hex(replay.hash), refTime: matchClock(recorded.tick), refCode: hex(recorded.hash) }) };
+    ? { same, text: t(mission ? 'replay.digest.same.mission' : 'replay.digest.same') }
+    : { same, text: t(mission ? 'replay.digest.differs.mission' : 'replay.digest.differs', { time: matchClock(replay.tick), code: hex(replay.hash), refTime: matchClock(recorded.tick), refCode: hex(recorded.hash) }) };
 }
 
 /** "Seat 1 (KDF)": the seats of a recording are scrubbed to numbers, so the faction is what tells them apart. */
 function seatName(file: ReplayFile, seat: 0 | 1): string {
   return t('replay.seat', { n: seat + 1, faction: t('versus.faction', { f: file.header.config.seats[seat].faction }) });
+}
+
+/** A mission's verdict, in the one name each outcome has on every surface (`outcome.victory`, `outcome.defeat`: i18n/outcome-names.test.ts). */
+function missionVerdictText(file: MissionReplayFile): string {
+  const o = file.end.outcome;
+  return o === 'victory' ? t('outcome.victory') : o === 'defeat' ? t('outcome.defeat') : t('replay.verdict.void');
 }
 
 function verdictText(file: ReplayFile): string {
@@ -154,9 +167,9 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
     deps.pickFile().then((text) => {
       picking = false;
       if (disposed || text === null) return;
-      let file: ReplayFile;
+      let file: ReplayDoc;
       try {
-        file = parseReplay(text, { build: deps.build });
+        file = parseAnyReplay(text, { build: deps.build });
       } catch (err) {
         if (err instanceof ReplayRefused) say(t(viewerErrorKey(err.code), { file: err.detail.fileBuild ?? t('replay.err.unknownBuild'), build: deps.build }), true);
         else say(t('replay.err.bad'), true);
@@ -174,17 +187,27 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
   if (held !== null) start(held);
   else say(t('replay.none'));
 
-  function start(replay: ReplayFile): void {
-    const config = replay.header.config;
-    // A file that parses is not necessarily one this screen can play: only a versus config builds a match world.
-    if (config.mode !== 'versus') { say(t('replay.err.bad'), true); return; }
+  function start(replay: ReplayDoc): void {
+    const mission: MissionReplayFile | null = isMissionReplay(replay) ? replay : null;
+    const match: ReplayFile | null = isMissionReplay(replay) ? null : replay;
+    // A file that parses is not necessarily one this screen can play: only a versus config builds a match world, and a mission file's
+    // start is judged by the app's own reader of it (`parseStartInputs`), the one that a save is judged by.
+    const config = match?.header.config ?? null;
+    if (config !== null && config.mode !== 'versus') { say(t('replay.err.bad'), true); return; }
+    const missionStart = mission === null ? null : parseStartInputs(mission.header.mission.start);
+    if (mission !== null && missionStart === null) { say(t('replay.err.bad'), true); return; }
     const frames = denseFrames(replay);
     const tr = new ReplayTransport(frames, { now });
     transport = tr;
     let view: ViewChoice = 'all';
     let handle: SpectatorHandle | null = null;
+    let missionHandle: MissionReplayHandle | null = null;
     let reading: SpectatorReading | null = null;
+    /** The tick the page's sim stands at, from whichever handle the battlefield gave. */
+    let tickNow = 0;
     let ended = false;
+    /** False once this start has been given up (the battlefield would not boot): nothing the bar does runs after that. */
+    let live = true;
     let result: { same: boolean; text: string } | null = null;
 
     // --- the bar ---------------------------------------------------------------------------------------------------
@@ -194,7 +217,9 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
     el.setAttribute('aria-label', t('replay.bar.label'));
     const players = document.createElement('span');
     players.className = 'rl-replay-bar__players';
-    players.textContent = t('replay.players', { a: seatName(replay, 0), b: seatName(replay, 1) });
+    players.textContent = match !== null
+      ? t('replay.players', { a: seatName(match, 0), b: seatName(match, 1) })
+      : t('replay.mission', { name: deps.missionName?.(mission?.header.mission.id ?? '') ?? t('replay.mission.unknown') });
     const pauseBtn = document.createElement('button');
     pauseBtn.type = 'button';
     pauseBtn.className = 'rl-replay-bar__button rl-replay-bar__pause';
@@ -258,7 +283,8 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
     saveBtn.textContent = t('replay.save');
     saveBtn.addEventListener('click', () => {
       if (disposed) return;
-      try { deps.save(`${replay.header.config.map}-${replay.end.ticks}.replay.jsonl`, serializeReplay(replay)); } catch { say(t('replay.err.save'), true); }
+      const name = match !== null ? match.header.config.map : (mission?.header.mission.id ?? 'mission');
+      try { deps.save(`${name}-${replay.end.ticks}.replay.jsonl`, serializeReplay(replay)); } catch { say(t('replay.err.save'), true); }
     });
     const leaveBtn = document.createElement('button');
     leaveBtn.type = 'button';
@@ -266,7 +292,8 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
     leaveBtn.dataset.act = 'leave';
     leaveBtn.textContent = t('replay.back');
     leaveBtn.addEventListener('click', () => { if (!disposed) deps.back(); });
-    el.append(players, pauseBtn, speeds, clock, line, actual, views, verdict, digest, hint, saveBtn, leaveBtn);
+    // A mission has one side and no seats to look through: the free camera is the whole of its view.
+    el.append(players, pauseBtn, speeds, clock, line, actual, ...(match !== null ? [views] : []), verdict, digest, hint, saveBtn, leaveBtn);
     document.body.appendChild(el);
     bar = el;
     pauseBtn.addEventListener('click', () => { if (!disposed) { tr.setPaused(!tr.paused); paint(); } });
@@ -283,18 +310,18 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
       sample = { tick, ms: at, speed: tr.speed };
     };
     const paint = (): void => {
-      if (disposed) return;
-      const tick = reading?.tick ?? 0;
+      if (disposed || !live) return;
+      const tick = tickNow;
       pauseBtn.textContent = tr.paused ? t('replay.play') : t('replay.pause');
       pauseBtn.setAttribute('aria-pressed', String(tr.paused));
       for (const [s, b] of speedBtns) b.setAttribute('aria-checked', String(s === tr.speed));
-      for (const [c, b] of viewBtns) { b.textContent = viewLabel(c, replay); b.setAttribute('aria-checked', String(c === view)); }
+      if (match !== null) for (const [c, b] of viewBtns) { b.textContent = viewLabel(c, match); b.setAttribute('aria-checked', String(c === view)); }
       clock.textContent = t('replay.progress', { time: matchClock(tick), total: matchClock(replay.end.ticks) });
       line.value = Math.min(tick, replay.end.ticks);
       const slow = achieved !== null && achieved < tr.speed * 0.9;
       actual.hidden = !slow;
       actual.textContent = slow && achieved !== null ? t('replay.actual', { speed: Math.round(achieved * 10) / 10 }) : '';
-      verdict.textContent = ended ? verdictText(replay) : '';
+      verdict.textContent = !ended ? '' : mission !== null ? missionVerdictText(mission) : match !== null ? verdictText(match) : '';
       verdict.hidden = !ended;
       digest.textContent = result === null ? '' : result.text;
       digest.classList.toggle('rl-good', result?.same === true);
@@ -302,8 +329,10 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
       digest.hidden = result === null;
     };
     const read = (): void => {
+      if (!live) return;
       reading = handle?.read() ?? null;
-      if (reading !== null) measure(reading.tick);
+      const tick = reading?.tick ?? missionHandle?.read().tick ?? null;
+      if (tick !== null) { tickNow = tick; measure(tick); }
       paint();
     };
 
@@ -319,34 +348,70 @@ export function showReplayViewer(host: HTMLElement, deps: ReplayViewerDeps): Dis
         read();
       },
     };
+    /** GH-2104: the same two moments for a mission, from the battlefield that was booted from the file's own start. */
+    const missionHooks = {
+      onReady: (h: MissionReplayHandle): void => {
+        missionHandle = h;
+        read();
+      },
+      onEnd: (): void => {
+        ended = true;
+        if (missionHandle !== null) result = viewerDigestText(missionHandle.digest(), replay.end.referee, true);
+        read();
+      },
+    };
 
+    /** Everything this start made, undone: the bar and its timer, the stage and the transport. Idempotent; a later `start` begins afresh. */
+    const giveUp = (): void => {
+      live = false;
+      if (timer !== null) { clearIv(timer); timer = null; }
+      bar?.remove();
+      bar = null;
+      stage?.remove();
+      stage = null;
+      tr.close();
+      transport = null;
+    };
     root.remove();
     const st = document.createElement('div');
     st.className = 'rl-replay-stage';
     host.appendChild(st);
     stage = st;
-    const spectate: ViewerSpectate = {
-      // The recorded frames, and the config the match ran them under. Nothing here opens a socket.
-      connect: () => Promise.resolve({ transport: tr, seat: 0, config }),
-      hooks,
-      // The replay stops exactly where the match did.
-      capTicks: replay.end.ticks,
-    };
     paint();
     timer = setIv(read, BAR_MS);
-    deps.boot(st, ac.signal, spectate, config.map).then((d) => {
+    let booted: Promise<Disposer>;
+    if (match !== null && config !== null) {
+      const spectate: ViewerSpectate = {
+        // The recorded frames, and the config the match ran them under. Nothing here opens a socket.
+        connect: () => Promise.resolve({ transport: tr, seat: 0, config }),
+        hooks,
+        // The replay stops exactly where the match did.
+        capTicks: replay.end.ticks,
+      };
+      booted = deps.boot(st, ac.signal, spectate, config.map);
+    } else if (mission !== null && missionStart !== null) {
+      // The mission is built from what the FILE says it started from (`inputsOf`), never from this machine's campaign.
+      booted = deps.bootMission(st, ac.signal, {
+        missionId: mission.header.mission.id,
+        seed: mission.header.mission.seed,
+        inputs: inputsOf(missionStart),
+        transport: tr,
+        capTicks: replay.end.ticks,
+        hooks: missionHooks,
+        shown: SPECTATOR_SHOWN,
+        sink: spectatorSink,
+      });
+    } else {
+      giveUp();
+      return;
+    }
+    booted.then((d) => {
       // The page was left while the battlefield was booting: it is disposed the moment it lands.
       if (disposed) d(); else disposeBattlefield = d;
     }, (err: unknown) => {
       if (disposed || (err instanceof DOMException && err.name === 'AbortError')) return;
       console.warn('replay viewer: the battlefield could not be shown', err);
-      if (timer !== null) { clearIv(timer); timer = null; }
-      bar?.remove();
-      bar = null;
-      st.remove();
-      stage = null;
-      tr.close();
-      transport = null;
+      giveUp();
       host.appendChild(root);
       say(t('replay.err.boot'), true);
     });
