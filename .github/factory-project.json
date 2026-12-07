@@ -1,0 +1,16 @@
+{
+  "$comment": "The lead's private GitHub Project board, read only as a VIEW of the labels (tools/factory/project-sync.mjs). Labels are the truth: the sync copies them onto the board's Status field, one way, and never edits a label. Rules are tried top to bottom; the first that matches an item sets its Status. `closed` matches a closed issue or PR; `labels` matches if the item carries ANY of them. An option the board does not have is reported and left alone. The repo is public: no link, id or token here, only the board's owner and number.",
+  "owner": "ilan-pinto",
+  "number": 3,
+  "repo": "ilan-pinto/roaring-lions",
+  "field": "Status",
+  "rules": [
+    { "status": "Done", "closed": true },
+    { "status": "Done", "labels": ["status:done"] },
+    { "status": "Ready for release", "labels": ["status:in-dev"] },
+    { "status": "In review", "labels": ["factory:in-review", "factory:approved", "factory:on-train", "factory:verifying"] },
+    { "status": "In progress", "labels": ["factory:building", "status:in-progress"] },
+    { "status": "Ready", "labels": ["factory:ready-to-build", "factory:ruled"] },
+    { "status": "Backlog", "labels": ["factory:intake", "factory:triaged", "factory:designing", "factory:awaiting-ruling", "factory:blocked"] }
+  ]
+}

@@ -11,7 +11,7 @@
 // a PNG plus the camera/tick state the capture was taken at.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { chromium, type Browser, type Page } from 'playwright';
 import { BOOT_SETTLE_SCRIPT, FREEZE_FRAME_LOOP_SCRIPT, INSIGNIA_READY_SCRIPT, insigniaReadyRefusal, NODE_REPAINT_SCRIPT, bootFreezeRefusal, bootFreezeScriptFor } from './capture-protocol';
@@ -67,7 +67,13 @@ async function waitForServer(port: number, timeoutMs: number): Promise<void> {
  *  the ambiguous case where the safe move is to leave it alone. Returns the child
  *  process to tear down at the end, or `null` if an existing server was reused
  *  (and therefore must not be touched). */
-export async function ensureDevServer(port: number, repoRoot: string, tag: string): Promise<ChildProcess | null> {
+export async function ensureDevServer(
+  port: number,
+  repoRoot: string,
+  tag: string,
+  /** Also write the server's output to this file as it arrives (`ui:shots --diag`); otherwise it is printed only on a failed start. */
+  logPath?: string
+): Promise<ChildProcess | null> {
   if (await isServerUp(port)) {
     console.log(`[${tag}] reusing dev server already listening on :${port} (not managed, will not be killed)`);
     return null;
@@ -84,8 +90,17 @@ export async function ensureDevServer(port: number, repoRoot: string, tag: strin
     detached: true,
   });
   let out = '';
-  child.stdout?.on('data', (d: Buffer) => (out += d.toString()));
-  child.stderr?.on('data', (d: Buffer) => (out += d.toString()));
+  const tee = (d: Buffer) => {
+    out += d.toString();
+    if (logPath === undefined) return;
+    try {
+      appendFileSync(logPath, d);
+    } catch {
+      // a diagnostic log, never a reason to fail the server
+    }
+  };
+  child.stdout?.on('data', tee);
+  child.stderr?.on('data', tee);
   try {
     await waitForServer(port, 30_000);
   } catch (err) {
@@ -245,8 +260,20 @@ async function captureAttempts(
   let lastErr: unknown;
   for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
     pageErrors.length = 0;
+    // GH-1873: how long each capture step takes, one report-only line per attempt (no waits of its own), so a scenario that times out
+    // on CI shows which step ate the time (it found `soft-smoke`'s: GPU work queued by the script, waited for by the screenshot).
+    const t0 = Date.now();
+    let last = t0;
+    const laps: string[] = [];
+    const lap = (step: string): void => {
+      const now = Date.now();
+      laps.push(`${step} ${now - last}`);
+      last = now;
+    };
+    const printLaps = (outcome: string): void => console.log(`[${label}] GH-1873 timing, attempt ${attempt + 1} (${outcome}, ${Date.now() - t0} ms in all): ${laps.join(', ')}`);
     try {
       await page.goto(url, { waitUntil: 'load', timeout: 40_000 });
+      lap('goto');
       if (needsDeploy) {
         await dismissDeployGate(page, label);
         // Move the real pointer off the spot the deploy button was at; the
@@ -264,6 +291,7 @@ async function captureAttempts(
         undefined,
         { timeout: 25_000 }
       );
+      lap('lions');
       // The frame loop never ran: `BOOT_FREEZE_INIT_SCRIPT` (installed by
       // `capture()`) dropped its arm, so the sim is at tick 0 and the only
       // frame drawn so far is `main.ts`'s boot frame (GH-141). The old protocol froze
@@ -278,17 +306,21 @@ async function captureAttempts(
       // frames at that tick with a fixed step and a fixed tail -- what the
       // loop used to draw, on a schedule that does not race anything.
       await page.evaluate(() => document.fonts.ready);
+      lap('fonts');
       // GH-1741: the insignia's distance field loads unawaited, so whether the roundels draw was a race. Wait for it
       // (bounded) BEFORE the settle frames, and refuse by name if it never lands. The loop is frozen, so tick 0 holds.
       const insignia = JSON.parse((await page.evaluate(INSIGNIA_READY_SCRIPT)) as string) as { ready: boolean | null };
       const insigniaRefusal = insigniaReadyRefusal(insignia.ready);
       if (insigniaRefusal !== null) throw new Error(insigniaRefusal);
+      lap('insignia');
       const settled = JSON.parse((await page.evaluate(BOOT_SETTLE_SCRIPT)) as string) as { tick: number };
       // ASSERTED, not hoped for: a `main.ts` change that let the loop run
       // anyway fails the capture by name instead of drifting as "noise".
       const refusal = bootFreezeRefusal(settled.tick);
       if (refusal !== null) throw new Error(refusal);
+      lap('settle');
       const raw = await page.evaluate(script);
+      lap('script');
       const result = JSON.parse(raw as string) as CaptureResult;
       const clip = { x: result.rect.x, y: result.rect.y, width: result.rect.w, height: result.rect.h };
       if (arm !== 'legacy') {
@@ -301,12 +333,17 @@ async function captureAttempts(
         const second = await page.screenshot({ clip, path: outFile });
         const unsettled = settledFrameRefusal(first, second);
         if (unsettled !== null) throw new Error(unsettled);
+        lap('screenshots');
+        printLaps('ok');
         return result;
       }
       await page.screenshot({ path: outFile, clip });
+      lap('screenshot');
+      printLaps('ok');
       return result;
     } catch (err) {
       lastErr = err;
+      printLaps(`failed: ${(err as Error).message.split('\n')[0]}`);
       console.warn(`[${label}] capture attempt ${attempt + 1} failed: ${(err as Error).message}`);
       for (const line of pageErrors.slice(0, 10)) console.warn(`[${label}]   page said: ${line}`);
       if (pageErrors.length === 0) console.warn(`[${label}]   the page reported no errors of its own.`);

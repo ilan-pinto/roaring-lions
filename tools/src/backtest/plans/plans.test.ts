@@ -200,8 +200,10 @@ describe('the shared plans: Ein Qasab', () => {
     }
     expect(lines).toEqual([
       'ein_qasab_1_recon: VICTORY in 1.3 min, ROE 100, stars 3, credits 250',
-      'ein_qasab_2_foothold: VICTORY in 6.7 min, ROE 95, stars 3, credits 255',
-      'ein_qasab_3_buildup: VICTORY in 7.0 min, ROE 80, stars 2, credits 160',
+      // GH-1907: an enemy that was never ordered no longer cuts the neutral walls beside it, so the fights through them cost a little more (ROE 95 -> 90 and 80 -> 70)
+      // and Ein Qasab III's win comes a little sooner (7.0 -> 6.9 min); credits 255 -> 250 and 160 -> 150.
+      'ein_qasab_2_foothold: VICTORY in 6.7 min, ROE 90, stars 3, credits 250',
+      'ein_qasab_3_buildup: VICTORY in 6.9 min, ROE 70, stars 2, credits 150',
     ]);
     // What Ein Qasab III reads: I leaves the reed cell (its carrying secondary) and the causeway RPG team (the drone's
     // mark); II adds the saddle truck (its carrying secondary).

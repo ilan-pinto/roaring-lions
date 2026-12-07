@@ -81,11 +81,169 @@ describe('the after-leave JS ceiling (lead ruling 10 Nov, GH-746)', () => {
     // the first menu keeps the menu ceiling (60 here)
     expect(fails(walk({ menu: { js: 61 }, after: { js: 63 } })).some((d) => /^menu: JS heap/.test(d))).toBe(true);
   });
-  it('the shipped CI budget: 72 after leaving, 65 for the first menu', () => {
+  it('the shipped CI budget: 78 after leaving, 65 for the first menu', () => {
     const ci = MEMORY_BUDGETS['linux-x64-swiftshader'];
-    // lead ruling 10 Nov (GH-1197 P1): 72. Was 70.
-    expect(ci.menuAfterJsTotalMiB).toBe(72);
+    // lead ruling 10 Nov (GH-1197 P1): 72. Was 70. Lead ruling 20 Nov 2026 (GH-1400, ragdolls ON, the Rapier module): 78. Was 72.
+    expect(ci.menuAfterJsTotalMiB).toBe(78);
     expect(ci.menu.jsTotalMiB).toBe(65);
+  });
+});
+
+// Lead ruling 20 Nov 2026 (GH-1400): exactly two limits moved, and every other one is pinned here at its value before the
+// ruling, so a drive-by loosening of another reads red. The Metal target is local only and was not touched.
+describe('the shipped CI limits after the GH-1400 ruling', () => {
+  const ci = MEMORY_BUDGETS['linux-x64-swiftshader'];
+  it('moved: the JS leak bound is +27% (lead, 26 Nov; +25% from 20 Nov before it)', () => {
+    expect(ci.leak.jsOverMenuPct).toBe(27);
+  });
+  it('did not move: every other memory and GPU limit', () => {
+    expect(ci.menu).toEqual({ jsTotalMiB: 65, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 });
+    expect(ci.board).toEqual({ jsTotalMiB: 27, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 });
+    // mission JS is dev's own (GH-1739 R7, 160 -> 154, PR 1833), merged from dev; no other mission limit moved.
+    expect(ci.mission).toEqual({ jsTotalMiB: 154, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 });
+    expect(ci.leak.gpuOverMenuPct).toBe(2);
+    expect(ci.leak.maxRetainedLostContexts).toBe(0);
+    expect(ci.leak.maxExtraNodes).toBe(50);
+    expect(MEMORY_BUDGETS['darwin-arm64-metal'].leak.jsOverMenuPct).toBe(30);
+    expect(MEMORY_BUDGETS['darwin-arm64-metal'].menuAfterJsTotalMiB).toBeUndefined();
+  });
+
+  // The CI walk's own first menu is 62.2 MiB (run 44578814135); the readings below are that walk with the Rapier module
+  // resident (the three CI readings) and then with a leak added on top of it.
+  const FIRST = 62.2;
+  const withModule = (after: { js?: number; gpu?: number; ctx?: number; nodes?: number; lost?: number }): string[] =>
+    judge(
+      [
+        reading('menu', { js: FIRST, gpu: 243, proc: 842, nodes: 501 }),
+        reading('board', { js: 25.2, gpu: 138, proc: 625, nodes: 650 }),
+        reading('mission a', { js: 147, gpu: 889, proc: 2046, bmp: 64 }),
+        reading('menu after a', { js: 77.6, gpu: 243, proc: 1183, nodes: 501, ...after }),
+      ],
+      ci
+    )
+      .filter((v) => !v.ok)
+      .map((v) => v.detail);
+
+  it('now passes the three readings that were red (77.6, 74.8, 75.8) and nothing else', () => {
+    expect(withModule({})).toEqual([]);
+    expect(withModule({ js: 74.8 })).toEqual([]);
+    expect(withModule({ js: 75.8 })).toEqual([]);
+  });
+
+  it('still goes red at the edge of both raised limits', () => {
+    // 78.5 is over the 78 ceiling; +27% of 62.2 is 79.0, so the ceiling is the binding one there, and a walk with a
+    // lower first menu shows the percentage on its own below.
+    expect(withModule({ js: 78.5 }).some((d) => /JS heap \+ ArrayBuffers 78\.5 MiB <= 78 \(menu after a mission\)/.test(d))).toBe(true);
+    const bound = judge(
+      [reading('menu', { js: 40, gpu: 243, proc: 842, nodes: 501 }), reading('board', { js: 25.2, gpu: 138, proc: 625 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 50.2, gpu: 243, proc: 1183, nodes: 501 })],
+      ci
+    )
+      .filter((v) => !v.ok)
+      .map((v) => v.detail);
+    expect(bound).toEqual([]);
+    // +27.5% still fails (51.0 over a first menu of 40.0), and exactly +27% passes (50.8).
+    const leakOf = (after: number): string[] =>
+      judge([reading('menu', { js: 40 }), reading('board', { js: 25.2 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: after })], ci)
+        .filter((v) => !v.ok && /\(leak\)/.test(v.detail))
+        .map((v) => v.detail);
+    expect(leakOf(51.0).some((d) => /JS \+11\.0 MiB \(\+27\.5%\) over the first menu's 40\.0 <= \+27% \(leak\)/.test(d))).toBe(true);
+    expect(leakOf(50.8)).toEqual([]);
+    // The CI reading the ruling answers (run 45855445130): +26.9% over a first menu of 58.5 now passes.
+    expect(judge([reading('menu', { js: 58.5 }), reading('board', { js: 25.6 }), reading('mission a', { js: 142.2, gpu: 891, proc: 2068, bmp: 64 }), reading('menu after a', { js: 74.2 })], ci).filter((v) => !v.ok && /\(leak\)/.test(v.detail))).toEqual([]);
+  });
+
+  it('a mission\'s world left alive per mission still goes red, on the limits that were not moved', () => {
+    // A retained renderer and scene shows as a second live WebGL context, extra GPU ledger bytes, and DOM nodes.
+    const leaky = withModule({ gpu: 243 + 40, ctx: 2, nodes: 501 + 80 });
+    expect(leaky.some((d) => /2 live WebGL context/.test(d))).toBe(true);
+    expect(leaky.some((d) => /GPU \+40\.0 MiB/.test(d))).toBe(true);
+    expect(leaky.some((d) => /80 over the first menu's 501/.test(d))).toBe(true);
+    // ...and a context released but still reachable after GC.
+    expect(withModule({ lost: 1 }).some((d) => /1 released context/.test(d))).toBe(true);
+    // The Rapier module alone (JS only, no context, GPU or DOM growth) is exactly what the two raised limits admit.
+    expect(withModule({ js: 77.6 })).toEqual([]);
+  });
+});
+
+// GH-1818: the darwin mission JS ceiling by map size. The numbers are literals from GH-1816's Metal readings and the
+// lead's ruling (153 MiB up to 48x48, 512 MiB up to 128x128), never read back from the budget under test.
+describe('the mission JS ceiling by map size (GH-1818)', () => {
+  const darwin = MEMORY_BUDGETS['darwin-arm64-metal'];
+  /** The shipped darwin budget's own checks, for one mission on a w x h map at `js` MiB. */
+  const fails = (js: number, w: number | null, h = w): string[] => {
+    const rs = walk({ mission: { js, gpu: 250, proc: 1800 } }).map((r) =>
+      r.label === 'mission a' ? { ...r, sim: w === null || h === null ? null : { entityCount: 0, tick: 0, flowFields: null, width: w, height: h } } : r
+    );
+    return judge(rs, darwin).filter((v) => !v.ok && v.detail.startsWith('mission a')).map((v) => v.detail);
+  };
+
+  it("passes the shipped large maps at GH-1816's highest readings", () => {
+    expect(fails(132.5, 48)).toEqual([]); // milh_flats
+    expect(fails(157.2, 80)).toEqual([]); // rujm_sawda
+    expect(fails(173.0, 96)).toEqual([]); // milh_flats_l
+    expect(fails(174.0, 96)).toEqual([]); // wadi_tarfan_l
+  });
+
+  it('a 48x48 mission is still held to 153', () => {
+    expect(fails(153, 48)).toEqual([]);
+    expect(fails(153.5, 48)).toEqual([expect.stringMatching(/mission a: JS heap \+ ArrayBuffers 153\.5 MiB <= 153 \(mission, map 48x48: class up to 48x48\)/)]);
+    expect(fails(153.5, 32)).toHaveLength(1); // a smaller map takes the same class
+  });
+
+  it('a large map pushed past its class ceiling fails', () => {
+    expect(fails(512, 96)).toEqual([]);
+    expect(fails(512.5, 96)).toEqual([expect.stringMatching(/JS heap \+ ArrayBuffers 512\.5 MiB <= 512 \(mission, map 96x96: class up to 128x128\)/)]);
+    expect(fails(512.5, 128)).toHaveLength(1);
+    expect(fails(512.5, 49, 48)).toHaveLength(1); // one tile over 48x48 is already the large class
+    expect(fails(153.5, 49, 48)).toEqual([]);
+  });
+
+  it('a map larger than 128x128 has no class and fails, whatever its JS', () => {
+    expect(fails(100, 129, 128)).toEqual([expect.stringMatching(/map 129x128 \(16512 tiles\) is larger than every mission size class/)]);
+  });
+
+  it('an oversize map still has its GPU, process and bitmap checks, and no second JS line', () => {
+    const rs = walk({ mission: { js: 9999, gpu: 2000, proc: 9000, bmp: 999 } }).map((r) =>
+      r.label === 'mission a' ? { ...r, sim: { entityCount: 0, tick: 0, flowFields: null, width: 129, height: 128 } } : r
+    );
+    const all = judge(rs, darwin).filter((v) => v.detail.startsWith('mission a'));
+    expect(all.filter((v) => v.detail.includes('JS heap'))).toEqual([]);
+    expect(all.filter((v) => !v.ok).map((v) => v.detail)).toEqual([
+      expect.stringMatching(/larger than every mission size class/),
+      expect.stringMatching(/GPU ledger 2000\.0 MiB <= 1015/),
+      expect.stringMatching(/all Chromium processes 9000\.0 MiB <= 2880/),
+      expect.stringMatching(/decoded ImageBitmaps 999\.0 MiB <= 161/),
+    ]);
+  });
+
+  it('the large class still enforces GPU, process and bitmaps', () => {
+    const rs = walk({ mission: { js: 174, gpu: 1100, proc: 2900, bmp: 200 } }).map((r) =>
+      r.label === 'mission a' ? { ...r, sim: { entityCount: 0, tick: 0, flowFields: null, width: 96, height: 96 } } : r
+    );
+    expect(judge(rs, darwin).filter((v) => !v.ok && v.detail.startsWith('mission a')).map((v) => v.detail)).toEqual([
+      expect.stringMatching(/mission a: GPU ledger 1100\.0 MiB <= 1015/),
+      expect.stringMatching(/mission a: all Chromium processes 2900\.0 MiB <= 2880/),
+      expect.stringMatching(/mission a: decoded ImageBitmaps 200\.0 MiB <= 161/),
+    ]);
+  });
+
+  it('every shipped size-class table is strictly ascending by maxTiles (find() takes the first fit)', () => {
+    for (const b of Object.values(MEMORY_BUDGETS)) {
+      const t = (b.missionJsBySize ?? []).map((c) => c.maxTiles);
+      for (let i = 1; i < t.length; i++) expect(t[i]).toBeGreaterThan(t[i - 1]);
+    }
+    expect(darwin.missionJsBySize?.map((c) => [c.maxTiles, c.jsTotalMiB])).toEqual([[2304, 153], [16384, 512]]);
+  });
+
+  it('a mission whose map size was not read is held to the strictest ceiling, 153', () => {
+    expect(fails(153, null)).toEqual([]);
+    expect(fails(174.0, null)).toEqual([expect.stringMatching(/174\.0 MiB <= 153 \(mission, map size unread: the strictest class\)/)]);
+  });
+
+  // No literal for linux's own ceiling here: it moves under its own rulings (PR 1833 lowers it), and this test is only
+  // about the split.
+  it('linux is not split: one mission ceiling for every map size', () => {
+    expect(MEMORY_BUDGETS['linux-x64-swiftshader'].missionJsBySize).toBeUndefined();
   });
 });
 

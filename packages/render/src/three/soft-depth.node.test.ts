@@ -21,7 +21,7 @@ import { createNodePostChain, nodeSceneDepthType, nodeSoftDepthOn, SOFT_DEPTH_FE
 import { createFogStageFactory } from './fog-pass.node';
 import { FogUniforms, FOG_OFFMAP_FADE_TILES } from './fog-spec';
 import { WORLD_PER_LEVEL } from './terrain/shared';
-import { fogDim } from './fog-ops';
+import { fogDim, fogFloored } from './fog-ops';
 import { HAZE_FORWARD, HAZE_LOW, hazeAmountOps } from './haze';
 import { shimmerOffsetOps, SHIMMER_MAX_SITES } from './shimmer';
 import { OUTPUT_MATHS } from './output-maths';
@@ -55,6 +55,14 @@ const PRESETS: readonly Preset[] = ['high', 'medium', 'low'];
  * (the pipeline's output node, then SMAA's input when there is one) compiled by three's `WGSLNodeBuilder`, `canonical`, with the
  * real fog stage and identity AO and bloom stages (so high and medium compile alike): the fog reads the scene pass depth, so a
  * depth binding that moved would move this. Taken by running this file's `chainWgsl` in a worktree of origin/main.
+ *
+ * GH-1705 A1 moved `wgsl` on purpose, and by one line: the output pass now writes alpha 1 (`post-chain.node.ts`, step 5) instead of
+ * passing the scene alpha through. Reverting that line alone gives back the earlier literals (high/medium `bbb391153ec46a00`,
+ * low `0c0368fa44a10c05`), so nothing else in the chain moved.
+ *
+ * GH-2053 moved `wgsl` on purpose, and by the fog stage alone: the never-seen floor (`fogFloored`, fog-ops.ts) is one more `min`/`max`
+ * and two more uniforms in the fog program. The stage list, depth and colour types and every other pin are untouched; the literals
+ * before it were high/medium `8a22ab8f5988d870`, low `b70f26b9c5807475`.
  */
 const MAIN = Object.freeze({
   depthType: 1020,
@@ -65,7 +73,7 @@ const MAIN = Object.freeze({
     medium: ['RenderPass', 'FogOfWarPass', 'OutputPass', 'SMAAPass'],
     low: ['RenderPass', 'FogOfWarPass', 'OutputPass'],
   } as Record<Preset, string[]>,
-  wgsl: { high: 'bbb391153ec46a00', medium: 'bbb391153ec46a00', low: '0c0368fa44a10c05' } as Record<Preset, string>,
+  wgsl: { high: '386c6a0cb0c33192', medium: '386c6a0cb0c33192', low: 'a2e96dce348a0d8f' } as Record<Preset, string>,
 });
 /** `FloatType`: with `DepthStencilFormat`, three's WebGPU backend's `depth32float-stencil8`. */
 const FLOAT_TYPE = 1015;
@@ -80,7 +88,7 @@ async function deps(): Promise<NodePostDeps> {
 function kit(): PostKit {
   const fog = new FogUniforms(new THREE.DataTexture(new Uint8Array(4), 2, 2, THREE.RedFormat), 8, 8);
   return {
-    fog: createFogStageFactory(fog.uniforms, HAZE_LOW, { hazeForward: HAZE_FORWARD, hazeAmountOps, shimmerOffsetOps, fogDim, offMapFadeTiles: FOG_OFFMAP_FADE_TILES, shimmerMaxSites: SHIMMER_MAX_SITES, worldPerLevel: WORLD_PER_LEVEL }),
+    fog: createFogStageFactory(fog.uniforms, HAZE_LOW, { hazeForward: HAZE_FORWARD, hazeAmountOps, shimmerOffsetOps, fogDim, fogFloored, offMapFadeTiles: FOG_OFFMAP_FADE_TILES, shimmerMaxSites: SHIMMER_MAX_SITES, worldPerLevel: WORLD_PER_LEVEL }),
     ao: (c) => ({ node: c.input }),
     bloom: (c) => ({ node: c.input }),
   };

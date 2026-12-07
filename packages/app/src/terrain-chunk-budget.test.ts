@@ -25,7 +25,7 @@ import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, paletteColor, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom, type ComposedTerrainBuild } from '@lions/render/three';
-import { chunkGridFor, type ChunkLayer } from '@lions/render/terrain';
+import { chunkGridFor, wholeBuilds, type ChunkLayer } from '@lions/render/terrain';
 import { censusTerrain, decorSetFromGlbs, texturedSetFromGlbs, type CensusInput, type CensusRow, type CensusView } from '@lions/render/chunk-census';
 import type { DecorGeometrySet, TexturedDecorSet } from '@lions/render/chunk-census';
 import { rendererOptionsFor } from './renderer-options';
@@ -54,8 +54,8 @@ function build(source: MapId | MapJson): { input: Omit<CensusInput, 'edges'>; ma
     input: {
       width: parsed.width,
       height: parsed.height,
-      ground: b.state.ground,
-      scatter: b.state.scatter,
+      ground: wholeBuilds(b.state).ground,
+      scatter: wholeBuilds(b.state).scatter,
       placements: b.composed.decorPlacements,
       decorSet,
       texturedSet,

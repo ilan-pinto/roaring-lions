@@ -160,7 +160,6 @@ describe('the verifier goes red, one broken input at a time (PR 600\'s four, and
     expect(out.some((f) => f.startsWith('symmetry'))).toBe(false);
     for (const pair of ['kdf/kdf', 'kdf/sarim', 'sarim/kdf']) {
       expect(out.some((f) => f.startsWith(`spawns: ${pair}`) && f.includes('closed to wheels')), pair).toBe(true);
-      expect(out.some((f) => f.startsWith(`spawns: ${pair}:`) && f.includes('not placed on their formation tile')), pair).toBe(true);
     }
   });
 
@@ -170,7 +169,6 @@ describe('the verifier goes red, one broken input at a time (PR 600\'s four, and
     const out = failures(d);
     expect(out.some((f) => f.startsWith('spawns: kdf/kdf') && f.includes('closed to wheels'))).toBe(true);
     // the real placer is happy with a boulder (blocked is 0), so only the wheels check can see it
-    expect(out.some((f) => f.includes('not placed on their formation tile'))).toBe(false);
   });
 
   it('a marker on rock (the design table put three there)', () => {

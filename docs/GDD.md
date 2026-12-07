@@ -350,6 +350,11 @@ Target 300–600 simultaneous units at 60 fps. This is a design target, not a me
 
 **AI-generated art policy:** permitted, including for shipped assets. **Disclosure is required in the PR description** wherever generative tools were used. Everything still passes the same gates as any other art — palette, binary alpha, silhouette, and the redistribution-rights requirement in ART_PIPELINE §7 — so the standard is the output, not the tool. The reasoning lives in `CONTRIBUTING.md` alongside the rule, because stated reasoning survives contributor turnover in a way a bare policy line does not.
 
+**Premium ruling (the lead, 4 Dec 2026, recorded in `docs/superpowers/plans/2026-12-04-commercial-readiness-plan.md`):
+the game is sold once. There are no paid coin packs and no store, and the cosmetics shelf (GH-1416) is retired, so the
+client carries no paid item. What follows is the earlier design: where it speaks of Steam Wallet coins, paid coins or a
+cosmetics shelf it is superseded, and what happens to EARNED Roar coins is the lead's open ruling (GH-2046).**
+
 **Monetisation: two currencies, and coins buy units, PvP included.** G7's rule (#199,
 approved 2026-09-29), as amended by the lead's rulings of 2026-10-01 and 2026-10-11 (written up
 in WP-ST8 revision 2, `docs/superpowers/specs/2026-10-11-monetisation-content-plan.md`) and by
@@ -367,9 +372,8 @@ only through "bring your brigade" rooms. The other halves of G7 stand: two curre
   credits.
 - **Roar coins buy units and upgrade tiers**, as credits do, in place of the credit price;
   that includes the bought-only special forces and the Conduct-gated units (ruled 2026-10-11),
-  so Conduct gating is skippable with coins. Today every coin is free (`PURCHASES_OPEN` is
-  false and the paid balance is clamped to 0); once purchases open, coins bought with money buy
-  units too (2026-11-18). Every unit and tier coins buy can also be bought with earned credits:
+  so Conduct gating is skippable with coins. Every coin is free (the paid balance is clamped
+  to 0 and nothing is sold for money, per the premium ruling above). Every unit and tier coins buy can also be bought with earned credits:
   the ownership target is about 12 full campaigns to own every unit and tier with earned
   credits (GH-1378 item 6, which stands).
 - Roar coins are also planned to buy **cosmetics** (brigade liveries, unit badges, command-post
@@ -394,7 +398,7 @@ the written test in that spec (§2) and its guards (§7).
 
 ## 10. Deferred
 
-Explicitly out of scope for v1.0, listed so they are not accidentally designed for: multiplayer, map editor UI, naval units, air superiority layer, dynamic campaign, mod loader beyond JSON content, localisation beyond English and Hebrew.
+Explicitly out of scope for v1.0, listed so they are not accidentally designed for: multiplayer, map editor UI, naval units, an air-superiority layer (air-to-air combat, interception, fighter patrols and airspace control), dynamic campaign, mod loader beyond JSON content, localisation beyond English and Hebrew. Strike aircraft that attack ground and structure targets are in scope: the F-35 (GH-57, the lead's ruling of 27 Nov 2026) is one, carries no air-to-air weapon, and no unit may be designed to win the air.
 
 The sim's determinism and command-based input mean multiplayer remains cheap to add later. That is the only deferred item the architecture actively protects.
 

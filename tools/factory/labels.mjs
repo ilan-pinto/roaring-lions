@@ -31,6 +31,14 @@ export const FACTORY_STATES = [
   'factory:blocked',
 ];
 
+/**
+ * The issue statuses (the lead's rules of 27 Nov and 2 Dec 2026), separate from the factory states: `status:in-progress`
+ * while an issue is worked; `status:in-dev` once its PR is merged to dev, done for its week and ready for the next release
+ * (tools/factory/dev-status.mjs); `status:done`, with the issue closed, once its change reaches main
+ * (tools/factory/promote-status.mjs flips it at a promotion).
+ */
+export const STATUS_LABELS = ['status:in-progress', 'status:in-dev', 'status:done'];
+
 /** The risk classes (design §3.1, S1 table). */
 export const RISK_CLASSES = ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7'];
 
@@ -72,6 +80,11 @@ export function problemsOf(doc) {
   const states = new Set(FACTORY_STATES);
   for (const key of seen) {
     if (key.startsWith('factory:') && !states.has(key)) problems.push(`"${key}" is not one of the factory states`);
+  }
+  for (const status of STATUS_LABELS) if (!seen.has(status)) problems.push(`the issue status "${status}" has no label`);
+  const statuses = new Set(STATUS_LABELS);
+  for (const key of seen) {
+    if (key.startsWith('status:') && !statuses.has(key)) problems.push(`"${key}" is not one of the issue statuses`);
   }
   for (const risk of RISK_CLASSES) {
     if (![...seen].some((key) => key.startsWith(`risk:${risk.toLowerCase()}-`))) problems.push(`the risk class ${risk} has no label`);

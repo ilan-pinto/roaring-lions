@@ -1,0 +1,39 @@
+# The dev nightly's verdict: when a ci.yml run that dev-nightly.yml DISPATCHED on dev completes, post PASS, FAIL (naming
+# the jobs that did not succeed) or SUPERSEDED (a newer dev push cancelled it) to GH-1378, one line, as the session's
+# daily check did. Push and PR runs of ci.yml are ignored. workflow_run runs the DEFAULT branch's copy of this file.
+# Tested by tools/src/ci/dev-nightly.test.ts. Node built-ins only, so no `pnpm install`.
+
+name: dev-nightly-verdict
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+# Reading the run's jobs, and the comment. Nothing else.
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: dev-nightly-verdict-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  verdict:
+    if: github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Post the verdict on GH-1378
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node tools/ci/dev-nightly.mjs verdict --run="$RUN_ID"

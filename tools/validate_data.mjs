@@ -22,6 +22,8 @@
 //   data/versus/*    against data/schemas/versus_rules.schema.json, plus the camp,
 //                    zone and one-per-matchup-map rules in tools/validate_versus_rules.mjs
 //   data/grades/**   against data/schemas/grade.schema.json, plus the palette-key rules (GH-943 L2)
+//   data/cosmetics/** against data/schemas/cosmetic.schema.json, plus the
+//                    cross-file rules in tools/validate_cosmetics.mjs (GH-1416 C1)
 //   data/formations/** against data/schemas/formation.schema.json, plus the
 //                    cross-file rules in tools/validate_formations.mjs (GH-859)
 //   data/units/** branched upgrade tiers: B1-B7 and the C1 cap in tools/validate_branches.mjs (GH-1384)
@@ -66,6 +68,7 @@ import { computerLevelFailures, placedForcesFromSource, PLACED_FORCE_SOURCES } f
 import { versusRulesFailures } from './validate_versus_rules.mjs';
 import { versusModeFailures } from './validate_versus_modes.mjs';
 import { formationFailures } from './validate_formations.mjs';
+import { cosmeticFailures } from './validate_cosmetics.mjs';
 import { upgradeTierFailures, validateBranches } from './validate_branches.mjs';
 import { chatFilterFailures } from './validate_chat_filters.mjs';
 import { releaseNotesFailures } from './validate_release_notes.mjs';
@@ -73,7 +76,8 @@ import { symlinkProblems } from './ci/release-notes-md.mjs';
 import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
-import { garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
+import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
+import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import {
   buildableOwnerFailures,
@@ -87,11 +91,19 @@ import {
 import {
   commanderRankFailures,
   narrativeTextFailures,
+  challengeOverlayFailures,
   englishCatalogueFailures,
   englishUnitFailures,
+  englishChallengeFailures,
+  englishCommanderFailures,
   englishPlaceFailures,
+  commanderOverlayFailures,
+  englishRegionTextFailures,
+  regionTextOverlayFailures,
+  englishStructureFailures,
   overlayFailures,
   placeOverlayFailures,
+  structureOverlayFailures,
   unitOverlayFailures,
   removeTriggerFailures,
   triggerLabelFailures,
@@ -227,6 +239,7 @@ const schemas = {
   versus: loadJson(join(ROOT, 'data/schemas/versus_rules.schema.json')),
   versusMode: loadJson(join(ROOT, 'data/schemas/versus_mode.schema.json')),
   formation: loadJson(join(ROOT, 'data/schemas/formation.schema.json')),
+  cosmetic: loadJson(join(ROOT, 'data/schemas/cosmetic.schema.json')),
   grade: loadJson(join(ROOT, 'data/schemas/grade.schema.json')),
   coupons: loadJson(join(ROOT, 'data/schemas/coupons.schema.json')),
   avatarPresets: loadJson(join(ROOT, 'data/schemas/avatar_presets.schema.json')),
@@ -251,7 +264,7 @@ const stagingOf = (lang) => stagingOpts(lang, shippedLocales, localeLag);
 if (
   schemas.unit && schemas.mission && schemas.vfx && schemas.vfxMunitions && schemas.map && schemas.tutorial &&
   schemas.world && schemas.countries && schemas.commander && schemas.names && schemas.diorama && schemas.hints &&
-  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps
+  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.cosmetic && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps
 ) {
   const validators = {
     unit: ajv.compile(schemas.unit),
@@ -272,6 +285,7 @@ if (
     versus: ajv.compile(schemas.versus),
     versusMode: ajv.compile(schemas.versusMode),
     formation: ajv.compile(schemas.formation),
+    cosmetic: ajv.compile(schemas.cosmetic),
     grade: ajv.compile(schemas.grade),
     coupons: ajv.compile(schemas.coupons),
     avatarPresets: ajv.compile(schemas.avatarPresets),
@@ -300,6 +314,8 @@ if (
   checked += validateDir(join(ROOT, 'data/versus'), validators.versus, 'versus_rules.schema', ['modes']);
   checked += validateDir(join(ROOT, 'data/versus/modes'), validators.versusMode, 'versus_mode.schema');
   checked += validateDir(join(ROOT, 'data/formations'), validators.formation, 'formation.schema');
+  // GH-1416 C1: the first shelf's cosmetics. The shelf that sold them is gone (GH-2043): the game is sold once.
+  checked += validateDir(join(ROOT, 'data/cosmetics'), validators.cosmetic, 'cosmetic.schema');
   // GH-1360 S3a: starting layouts share the schema; their cross-file rules (HUD keys, picker ids) do not apply, they are never registered.
   checked += validateDir(join(ROOT, 'data/layouts'), validators.formation, 'formation.schema');
   checked += validateDir(join(ROOT, 'data/grades'), validators.grade, 'grade.schema');
@@ -420,6 +436,8 @@ const garrisonableSymbols = new Set(
     }
     // G4: indirect fire on a unit that can garrison must hold fire inside.
     if (u) failures.push(...garrisonWeaponFailures(u, rel(file)));
+    // GH-57 S1: fixed-wing flight and sortie blocks, which the schema cannot hold to the rest of the file.
+    if (u) failures.push(...sortieFailures(u, rel(file)));
     // A carrier that cannot carry is a contradiction the schema cannot see.
     // The sim, the input layer and the unit plate all support transport, so a
     // vehicle whose whole role is carrying infantry but which declares no
@@ -1062,6 +1080,8 @@ const garrisonableSymbols = new Set(
     failures.push(...productionFailures(mi, map, structureCatalogue, enemyUnitsById, rel(file)));
     // B2: a garrison stance on a unit without the ability is silently refused at runtime.
     failures.push(...garrisonStanceFailures(mi, unitsById, rel(file)));
+    // GH-1907: a breach stance is for a ground unit of enemy.garrison only.
+    failures.push(...breachStanceFailures(mi, unitsById, rel(file)));
     // GH-1438 E13 (b): no ground side-0 unit starts within 4.5 tiles of a civilian, a muster marker or a gate
     // centre. This is the AUTHORED spread; the laid-out reading is tools/src/validate_force_to_gate.test.ts.
     failures.push(...authoredForceToGateFailures(mi, map, structureCatalogue?.types, unitsById, rel(file)));
@@ -1239,6 +1259,101 @@ const garrisonableSymbols = new Set(
   }
   if (!existsSync(join(ROOT, 'data/locales/en/units.json'))) {
     failures.push(...englishUnitFailures('data/locales/en/units.json', null, []));
+  }
+}
+
+// --- structure-name locale overlays (GH-1406) --------------------------------
+// data/locales/<lang>/structures.json: one `name` per structure type id, every id a real type, every name a trimmed string of at most 48
+// characters, every translated name carrying the hash of the English it was translated from (`structureOverlayFailures`; a stale or missing
+// hash is LAG for a staged language and a failure for a shipped one). `en` is the GENERATED template, held to exact parity. A language with
+// no structures.json simply plays its structure names in English.
+{
+  const typesById = new Map(Object.values(structureCatalogue?.types ?? {}).filter((st) => typeof st?.id === 'string').map((st) => [st.id, st]));
+  for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+    if (!file.endsWith('structures.json')) continue;
+    const overlay = loadJson(file);
+    if (!overlay) continue;
+    const lang = basename(dirname(file));
+    failures.push(...structureOverlayFailures(rel(file), overlay, typesById, stagingOf(lang)));
+    if (lang === 'en') failures.push(...englishStructureFailures(rel(file), overlay, [...typesById.values()]));
+    checked += 1;
+  }
+  if (!existsSync(join(ROOT, 'data/locales/en/structures.json'))) {
+    failures.push(...englishStructureFailures('data/locales/en/structures.json', null, []));
+  }
+}
+
+// --- challenge and amendment text locale overlays (GH-1406) -------------------
+// data/locales/<lang>/challenges.json: the label and blurb of each amendment (the library's and every mission's own) and of each mission's named
+// challenge. Every id a real one, every text a trimmed string within its schema cap (32 and 160), every translated text carrying the hash of the
+// English it was translated from (`challengeOverlayFailures`; a stale or missing hash is LAG for a staged language and a failure for a shipped
+// one). `en` is the GENERATED template, held to exact parity. A language with no challenges.json plays its challenge text in English.
+{
+  const library = loadJson(join(ROOT, 'data/challenges/amendments.json'));
+  const challengeMissions = jsonFilesIn(join(ROOT, 'data/challenges'))
+    .filter((f) => !f.endsWith('amendments.json'))
+    .sort()
+    .map((f) => loadJson(f))
+    .filter((m) => m !== null && m !== undefined);
+  if (library) {
+    for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+      if (!file.endsWith('challenges.json')) continue;
+      const overlay = loadJson(file);
+      if (!overlay) continue;
+      const lang = basename(dirname(file));
+      failures.push(...challengeOverlayFailures(rel(file), overlay, library, challengeMissions, stagingOf(lang)));
+      if (lang === 'en') failures.push(...englishChallengeFailures(rel(file), overlay, library, challengeMissions));
+      checked += 1;
+    }
+    if (!existsSync(join(ROOT, 'data/locales/en/challenges.json'))) {
+      failures.push(...englishChallengeFailures('data/locales/en/challenges.json', null, library, []));
+    }
+  }
+}
+
+// --- commander text locale overlays (GH-1406) --------------------------------
+// data/locales/<lang>/commander.json: each rank's title and promotion line (by star count) and each villain's three card lines (by region id),
+// from data/campaign/commander.json. Every key a real one, every text a trimmed string within its cap (a rank 32, a line 240), every translated text
+// carrying the hash of the English it was translated from (`commanderOverlayFailures`; a stale or missing hash is LAG for a staged language and a
+// failure for a shipped one). `en` is the GENERATED template, held to exact parity. A language with no commander.json plays the text in English.
+{
+  const commanderJson = loadJson(join(ROOT, 'data/campaign/commander.json'));
+  if (commanderJson) {
+    for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+      if (!file.endsWith('commander.json')) continue;
+      const overlay = loadJson(file);
+      if (!overlay) continue;
+      const lang = basename(dirname(file));
+      failures.push(...commanderOverlayFailures(rel(file), overlay, commanderJson, stagingOf(lang)));
+      if (lang === 'en') failures.push(...englishCommanderFailures(rel(file), overlay, commanderJson));
+      checked += 1;
+    }
+    if (!existsSync(join(ROOT, 'data/locales/en/commander.json'))) {
+      failures.push(...englishCommanderFailures('data/locales/en/commander.json', null, commanderJson));
+    }
+  }
+}
+
+// --- region faction and doctrine locale overlays (GH-1406) --------------------
+// data/locales/<lang>/regions.json: each campaign region's faction and doctrine (data/campaign/world.json), the card's one line. Every id a real
+// region, every text a trimmed string within its cap (32 and 80), every translated text carrying the hash of the English it was translated from
+// (`regionTextOverlayFailures`; a stale or missing hash is LAG for a staged language and a failure for a shipped one). `en` is the GENERATED
+// template, held to exact parity. A language with no regions.json plays the card's line in English.
+{
+  const campaignWorld = loadJson(join(ROOT, 'data/campaign/world.json'));
+  if (campaignWorld) {
+    for (const file of jsonFilesIn(join(ROOT, 'data/locales'))) {
+      if (!file.endsWith('regions.json')) continue;
+      const overlay = loadJson(file);
+      if (!overlay) continue;
+      const lang = basename(dirname(file));
+      failures.push(...regionTextOverlayFailures(rel(file), overlay, campaignWorld, stagingOf(lang)));
+      if (lang === 'en') failures.push(...englishRegionTextFailures(rel(file), overlay, campaignWorld));
+      checked += 1;
+    }
+    if (!existsSync(join(ROOT, 'data/locales/en/regions.json'))) {
+      failures.push(...englishRegionTextFailures('data/locales/en/regions.json', null, campaignWorld));
+    }
   }
 }
 
@@ -1560,6 +1675,13 @@ const garrisonableSymbols = new Set(
   const en = loadJson(join(ROOT, 'packages/app/src/i18n/en.json')) ?? {};
   const formationFiles = jsonFilesIn(join(ROOT, 'data/formations')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
   failures.push(...formationFailures(formationFiles, en));
+}
+
+// --- cosmetics (GH-1416 C1): the rules the schema cannot see ---------
+{
+  const en = loadJson(join(ROOT, 'packages/app/src/i18n/en.json')) ?? {};
+  const cosmetics = jsonFilesIn(join(ROOT, 'data/cosmetics')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
+  failures.push(...cosmeticFailures({ cosmetics, en }));
 }
 
 // --- branched upgrade tiers (GH-1384): B1-B7 per branched track, and the C1 cap ------------

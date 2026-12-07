@@ -299,7 +299,8 @@
         "radius_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 64 },
         "treat_s": { "type": "number", "exclusiveMinimum": 0, "maximum": 1600 },
         "drag_speed_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-        "carry_speed_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+        "carry_speed_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "tend_radius_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 64, "description": "GH-1946 (the medic heal design, D3): how far an idle medic with no wounded in reach looks for a damaged friendly foot squad to walk to and stand beside, so its aura heals it. Absent: the medic never tends, which is every unit before the job was switched on." }
       }
     },
     "mobility": {
@@ -373,6 +374,15 @@
           ],
           "default": "ground",
           "description": "Where the unit moves. `air` flies: it ignores terrain blocking and is engageable only by weapons whose can_target includes \"air\". Absent means ground, so every existing unit is unchanged."
+        },
+        "flight": {
+          "type": "string",
+          "enum": [
+            "rotary",
+            "fixed_wing"
+          ],
+          "default": "rotary",
+          "description": "GH-57 S1, air units only. `rotary` (today's helicopters and drones): halts to fight and hovers. `fixed_wing` (the F-35, E2): never halts for a target, steers at `turn_rate_deg_s` (so its turn radius is speed / turn rate), cannot pivot or reverse, and fires on the run. `tools/validate_sortie.mjs` holds a fixed-wing unit to the air domain, an authored turn rate, no seats and no weapon that can target aircraft (GDD section 10: a strike aircraft, not an air-superiority one). **The sim does not read this field yet** (GH-57 S3)."
         },
         "weight": {
           "type": "object",
@@ -525,7 +535,8 @@
           },
           "magazine": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "Finite stores (GH-57 S1): how many rounds this weapon holds. Each round fired costs one, and at zero the weapon is silent. Absent means the unlimited stock, today's behaviour for every shipped weapon. `reload_s` is the weapon's own reload; with neither it and a `sortie` block, the stores never refill in the field. **The sim does not read this field yet** (GH-57 S2, E1): until it lands only `tools/validate_sortie.mjs` honours it, to hold a `sortie` block to a weapon that has something to rearm."
           },
           "reload_s": {
             "type": "number",
@@ -645,6 +656,29 @@
         "suppression": { "type": "number", "minimum": 0, "description": "Suppression at the centre, falling off the same way." },
         "withdraw_tiles": { "type": "number", "minimum": 0, "description": "How far the carrier backs away from the building once the charge is set." }
       }
+    },
+    "sortie": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rearm_s"
+      ],
+      "properties": {
+        "rearm_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 600,
+          "description": "Seconds the unit stands landed at home to refill every weapon's stores."
+        },
+        "egress_tiles": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 48,
+          "default": 0,
+          "description": "After a pass over its goal the unit keeps flying straight this far before it turns for home, so it never U-turns on its target. Absent means 0."
+        }
+      },
+      "description": "GH-57 S1 (E3): this unit flies sorties. When its stores are spent, or on a recall, it flies home (the exit of the line that built it), lands through the air-landing states, rearms for `rearm_s`, and stays landed until ordered. A landed unit is a ground target. Air domain only, and needs a weapon with a `magazine`; not on a carrier (`hull.transport_slots`), a `kamikaze` unit or a `swarm`. `tools/validate_sortie.mjs` holds those rules. **The sim does not read this block yet** (GH-57 S3)."
     },
     "swarm": {
       "type": "object",

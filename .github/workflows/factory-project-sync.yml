@@ -1,0 +1,54 @@
+# The lead's Project board Status, kept in step with the labels (the lead, 29 Nov 2026). Labels stay the truth (ruling
+# Q4); tools/factory/project-sync.mjs copies them onto the board's Status, one way, by .github/factory-project.json. It
+# runs when an issue is labelled, unlabelled, closed or reopened, and every 30 minutes (which also covers PRs, and labels a
+# run token set, which start no workflow); by hand it is a dry run unless ticked. It needs the secret FACTORY_PROJECT_TOKEN (a classic token with `project` scope: a GitHub App
+# cannot write a user-owned project); without it, it says "not configured" and changes nothing.
+# Event and schedule triggers run the DEFAULT branch's copy, so it starts after the promotion that carries it to main.
+# Tested by tools/src/factory/project-sync.test.ts. Node built-ins only, so no `pnpm install`.
+
+name: factory-project-sync
+
+on:
+  issues:
+    types: [labeled, unlabeled, closed, reopened]
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Change the board (unticked: a dry run that only reports)'
+        type: boolean
+        default: false
+
+# The board is written with the project token, not the run token, which needs nothing but to read this repo.
+permissions:
+  contents: read
+
+# One sync at a time, and a newer one replaces a waiting one: every run reads the whole board, so the latest covers all.
+concurrency:
+  group: factory-project-sync
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The default branch, written out: the code that runs with the secret in reach is always main's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Sync the board's Status from the labels
+        env:
+          FACTORY_PROJECT_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
+          APPLY: ${{ github.event_name != 'workflow_dispatch' && 'true' || inputs.apply }}
+        run: |
+          if [ "$APPLY" = "true" ]; then
+            node tools/factory/project-sync.mjs --apply
+          else
+            node tools/factory/project-sync.mjs
+          fi

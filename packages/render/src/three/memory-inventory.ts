@@ -21,6 +21,7 @@
 //
 // Debug only: it allocates its answer, and nothing in `frame()` calls it.
 import * as THREE from 'three';
+import { attributeBytes } from './array-release';
 
 export interface InventoryGroup {
   label: string;
@@ -113,7 +114,9 @@ export function geometryBytes(g: THREE.BufferGeometry, seen: Set<unknown> = new 
     const backing = 'isInterleavedBufferAttribute' in a && a.isInterleavedBufferAttribute ? a.data : a;
     if (seen.has(backing)) return;
     seen.add(backing);
-    n += (backing as { array: ArrayLike<number> & { byteLength: number } }).array.byteLength;
+    // `attributeBytes`: a chunk geometry's JS array is dropped after its upload (`array-release.ts`), but the bytes are
+    // still what the GPU holds, and this is the GPU half of the attribution.
+    n += attributeBytes(backing as THREE.BufferAttribute);
   };
   for (const a of Object.values(g.attributes)) add(a);
   for (const list of Object.values(g.morphAttributes)) for (const a of list) add(a);

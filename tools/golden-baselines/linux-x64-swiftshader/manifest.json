@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "af3514d8c0239c07b6265304a778163510da6ede",
-  "blessedAt": "2026-11-23T09:59:25.884Z",
-  "reason": "PR 1723 terrain2 ground (CC0 textures, height blend, anti-tile) on high/medium, refreshed onto dev af3514d8c: the six ground-bearing scenarios move by design; all self-checks PASS on CI run 45131996104 (quiet 2.15, open-ground 5.72, vehicle 3.92, kitted 4.04, fogged 2.22, graded 2.29 meanAbs); relief/aftermath/rubble/ragdoll unchanged. Vehicle roundels are the intended insignia and team panels are intact (GH-1741). Replaces bless PR 1736.",
+  "commit": "61e85a8171a2aff10dc75c1c567715afc5ecaa6d",
+  "blessedAt": "2026-12-07T17:03:46.209Z",
+  "reason": "GH-2053 (Visual A5, PR 2109): the never-seen fog tier gets a brightness floor at fog-spec's documented value (lead's ruling, 6 Dec). Every moved scenario only brightens dark, unscouted pixels (Tel Marum never-seen luma 16.6 to 32.0; in-sight pixels unchanged). Tech-artist reviewed. quiet scatter floor re-measured from CI per the lead's ruling of 7 Dec (162 px / 0.0439). New scenario fog-floor. No threshold widened to clear a run.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "6c17755481b593902d1eab2c02fea027dc6dca14d0ae21ab5ac52ac9ce8d42d1"
+      "sha256": "906750a0843921a37ff70af19e44f54bee3974604f17ca410329dd8cdbcdd1c2"
     },
     "open-ground": {
       "tick": 60,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "95cdfca7d947376d84296c76c01b95bd36620393462c07b6f34acca6b44470c0"
+      "sha256": "d764afd2ebbd1a77e6c8481600e953f6835285cc9e2fc3ea323b3fc19c58eeea"
     },
     "vehicle": {
       "tick": 140,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "a16d0f3afe0b036530704e6aa4e197a9c3d2cccd3d19164eebb6d4cd93785f69"
+      "sha256": "240177c4cb2ac7d5094f59f698952f3569066680ca61335004c022b190dff678"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "94ed841c5fd1d79e6c140317c4759088c74226496bb5449a31ed4b5135d07d5d"
+      "sha256": "d6e1f00aaece86045df3259f31379ccf82579e5837674ff49f85e37148bebf15"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "ff07964410f3e68162adebdbda791c0f0c9ece038d7a3c49ac2e9e659b61bb50"
+      "sha256": "7e01d73dae2fe4a4f06aa75490d45bf943c43d13ca4295788bc31a93bb6db3df"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f830f95fb7eb6974aa8a15878bc00fd66f5673f1e7e94f9d61cd9f71c7979ed7"
+      "sha256": "5256c057e6135eee5eeb096e3c46fdfd156d1d13bafde617197599fc87945e0e"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "2ee3220ecd5e80de3ef274f606f4a017994e29b1131bddf08f1a9efdc1d50018"
+      "sha256": "43257ea12a1192e981965fec44005228fb3a741963ae947eb7fd98ee6d7bcbfd"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9ea9d7396352e0b83a8687387951fab259e81b3e2da4a8933509dac34536e4f9"
+      "sha256": "3b784a8676dab17e164b680d8b5ebebc5b8f4288716f852905636270a48bab26"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7ff9a029300d19355f6837994b7f2ca12a20e14bee923f3c3424a48b325d23b7"
+      "sha256": "1197e8bc682dbfaadf3c45f7dac5235e08fb369af7491bd76245deb3d776d2db"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,35 @@
         "h": 900
       },
       "region": null,
-      "sha256": "537ee52e95a512660c638b0fac6af5402834ff6542e53ebebe3c2e5bb76754b5"
+      "sha256": "d27d977368b01da4a6f795bccfafebeaf5c802054b2c4604a134f4a423ff724c"
+    },
+    "soft-smoke": {
+      "tick": 300,
+      "camera": {
+        "x": 34.5,
+        "y": 32,
+        "zoom": 2.2
+      },
+      "rect": {
+        "w": 1400,
+        "h": 900
+      },
+      "region": null,
+      "sha256": "afc9ee4d32fa234cd0a6092dde0f96c74fca2d68cb1591890032b8e1bb5c0a67"
+    },
+    "fog-floor": {
+      "tick": 30,
+      "camera": {
+        "x": 24,
+        "y": 24,
+        "zoom": 1
+      },
+      "rect": {
+        "w": 1400,
+        "h": 900
+      },
+      "region": null,
+      "sha256": "e7f5268b38784f8290ab0842b422b4dc5a1237e256c7053f13e54c14a6d60619"
     }
   }
 }

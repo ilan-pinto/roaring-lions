@@ -1,15 +1,16 @@
-import { applyTerrain, BRANCHES_OPEN, branchedTracks, doctrines, flagBlockOf, formations, parseMap, structures, roadMaskOf, setupLineOf, setupRegionOf, SETUP_KIT_PIECES, units, versusCapacityOf, versusMissionOf, versusModeMissionOf, versusModes, versusRules, versusTunnelsOf, versusZonesOf, type BranchPick, type MapJson, type ParsedMap, type SetupKitPiece, type UpgradableUnit } from '@lions/data';
+import { applyTerrain, flagBlockOf, formations, parseMap, structures, roadMaskOf, setupLineOf, setupRegionOf, SETUP_KIT_PIECES, units, versusCapacityOf, versusMissionOf, versusModeMissionOf, versusModes, versusRules, versusTunnelsOf, versusZonesOf, type MapJson, type ParsedMap, type SetupKitPiece } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { FIELD_WORKS_LOGISTICS, economyRoom, endOfSeat, fieldWorksRoom, flagSetupRoom, seatRules, type Faction, type MatchConfig, type SeatConfig, type SpawnEnd, type WinMode } from '@lions/net';
-import { sameTrackTiers } from '@lions/render';
+import type { ResolvedDoctrine } from '@lions/data';
 import { MissionRuntime, Sim, type MissionContext, type MissionEvent, type MissionJson, type SimEvent, type TunnelRouteJson } from '@lions/sim';
 import { standMapStructures } from '../map-sim';
 import type { SandboxAnchors } from '../sandbox-anchors';
 import { versusAnchors } from './versus-seats';
 import { upgradePrepass, type UpgradePrepass } from '../upgrade-prepass';
+import { doctrinePrepass, NO_PICKS, type DoctrinePicks } from '../doctrine-prepass';
 import { factionsBySide, versusSpawns } from './versus-force';
+import { roomReserved } from './versus-reserved';
 import { versusRoster } from './versus-roster';
-import { seatSpecials, spawnSpecials, STORE_SPECIAL_IDS } from './versus-specials';
 import { unitCost } from './outcome';
 import { tunnelRouteOf } from './tunnel-route';
 
@@ -24,13 +25,18 @@ export interface MatchWorld {
   sim: Sim;
   /** Side 0's id -> sim type index; the same object as `typeOfBySide[0]`. */
   typeOf: Map<string, number>;
-  /** Each SIDE's id -> sim type index. Side 1's is side 0's with an entry
-   *  replaced for every KDF type whose kit differs between the two sides. */
+  /** Each SIDE's id -> sim type index. GH-2045: both sides run the standard kit, so side 1's holds the same indices as side 0's
+   *  (a copy of the map, not the same object). */
   typeOfBySide: readonly [Map<string, number>, Map<string, number>];
-  /** Each SIDE's prepass over the whole roster, from that side's cleaned claim
-   *  (`seatKitTiers`). Side 1's `registered` holds every type, but only the
-   *  ones its kit changed were added to the sim; read the tables, not that. */
+  /** Each SIDE's prepass over the whole roster, with no bought tier and no pick on either side (GH-2045: the standard kit
+   *  only), so the two are equal. */
   kitBySide: readonly [UpgradePrepass<RosterUnit>, UpgradePrepass<RosterUnit>];
+  /** Each SIDE's resolved doctrine (GH-1383 slice 2, `doctrine-prepass.ts`): the ONE source of a side's camp menu, population
+   *  cap, purse and prices. Every reader of "what may this side build" reads this and never a faction's base file directly (T7). A side
+   *  with no pick holds its faction's base, by reference (T2). Unreachable with a pick until slice 3 puts one in the config. */
+  doctrineBySide: readonly [ResolvedDoctrine, ResolvedDoctrine];
+  /** The roster as each SIDE fields it, its doctrine's prices applied (before the kit): what `versusUnitInfo` prices a build from. */
+  catalogueBySide: readonly [readonly RosterUnit[], readonly RosterUnit[]];
   mapJson: MapJson;
   /** The parsed map `sim` was built from -- what the renderer is handed. */
   map: ParsedMap;
@@ -40,14 +46,8 @@ export interface MatchWorld {
    *  it (`endOfSeat`), so a Sarim host -- side 1 -- stands on `friendly`.
    *  `['friendly', 'hostile']` in every mirror and KDF-host room. */
   endOfSide: readonly [SpawnEnd, SpawnEnd];
-  /** Entity ids each side spawned with, by side: its placed force, then (GH-1102) its Store specials. */
+  /** Entity ids each side spawned with, by side: its placed force. */
   bySide: [number[], number[]];
-  /** GH-1102: the Store specials each SIDE fields (`seatSpecials`), in `units` order, and so the
-   *  ids the mesh plan must add (`versusUnitTypes`). `[[], []]` in a matched room, and in any
-   *  brigade room where nobody brings one. A special with no legal tile anywhere is still listed
-   *  here and dropped, with a warning, by `spawnSpecials`; `bySide` holds what spawned. Every
-   *  spawned special is exempt from the population cap (`MissionContext.popExempt`). */
-  specialsBySide: readonly [readonly string[], readonly string[]];
   /** The skirmish economy's runtime (N3 Task 3): camps, purses, doctrine
    *  menus and income zones, from `data/versus/<map>.json` and
    *  `data/doctrines/*.json`. Null in a mirror room (`economyRoom`), which
@@ -79,6 +79,9 @@ export interface MatchWorld {
   } | null;
 }
 
+/** GH-1896: 60 s at 20 ticks a second, the aircraft-only end rule's grace (the lead's ruling of 30 Nov 2026). */
+export const AIR_ONLY_GRACE_TICKS = 1200;
+
 /**
  * The world a versus room plays, from its config alone -- the ONE place the
  * versus boot's sim-state writes live, so the browser (`bootBattlefield`) and
@@ -87,14 +90,17 @@ export interface MatchWorld {
  *
  * The statements are `bootBattlefield`'s own, in its order: the sim, the map's
  * terrain and buildings, the map's own tunnel routes, the unit types the
- * browser's prepass registers (side 0's kit, then a copy of each KDF type
- * whose kit side 1 claims differently -- `seatKitTiers`; a matched room
- * registers the base ladder alone), the anchors, then the two forces, each
+ * browser's prepass registers (the base ladder alone: GH-2045, every room is
+ * a standard-kit room), the anchors, then the two forces, each
  * side through its own type map. Throws on a sandbox
  * config, and on a map that is not shipped (the browser's quiet fall-back to
  * another map would put the two machines on different worlds).
+ *
+ * `picks` (GH-1383 slice 2) is each SIDE's doctrine pick, `NO_PICKS` for every room there has ever been: no config
+ * carries one yet (slice 3), so nothing in the app passes it. Only a KDF-v-Sarim ECONOMY room has a menu, cap and purse
+ * for a pick to change; a pick anywhere else throws rather than being silently ignored.
  */
-export function buildMatchWorld(config: MatchConfig): MatchWorld {
+export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_PICKS): MatchWorld {
   if (config.mode !== 'versus') throw new Error(`buildMatchWorld: a versus config is required, got mode "${config.mode}"`);
   const mapJson = (maps as Record<string, MapJson | undefined>)[config.map];
   if (mapJson === undefined) throw new Error(`buildMatchWorld: map "${config.map}" is not shipped`);
@@ -102,6 +108,7 @@ export function buildMatchWorld(config: MatchConfig): MatchWorld {
   const factions = factionsBySide(config);
   const endOfSide = endsBySide(config);
   const economy = economyRoom(config);
+  if (!economy && (picks[0] !== null || picks[1] !== null)) throw new Error('buildMatchWorld: a doctrine pick needs a KDF-v-Sarim economy room');
   // GH-681: in an economy room the Sarim side owns its END's routes from the rules file, registered
   // AFTER the map's own (a map-file route keeps its index). They are appended to a COPY of the
   // parse's tunnel list -- never the shared parse -- so `map.tunnels[r]` IS the sim's route r for
@@ -113,6 +120,9 @@ export function buildMatchWorld(config: MatchConfig): MatchWorld {
   const capacity = roomCapacity(config.map);
   const sim = new Sim({ seed: config.seed, width: map.width, height: map.height, capacity, humanHeld: seatRules(config).humanHeld });
   applyTerrain(map, sim);
+  // GH-1896 (the lead's ruling of 30 Nov 2026): an annihilation room ends a side that has had only aircraft alive for the grace. A win-mode room
+  // plays its goal and never switches this on; a mission is built elsewhere and never does either.
+  if (config.winMode === undefined) sim.setAirOnlyRule(AIR_ONLY_GRACE_TICKS);
   const structTypes = standMapStructures(sim, map, economy);
 
   // Positional: entry r IS the sim's route index, so assert it (see main.ts).
@@ -122,57 +132,19 @@ export function buildMatchWorld(config: MatchConfig): MatchWorld {
     if (got !== i) throw new Error(`tunnel "${tunnelRoutes[i].id}" registered as route ${got}, expected ${i}`);
   }
 
-  // Each side's kit comes from the CONFIG alone (never this machine's
-  // account), so both seats register the same types in the same order. Side
-  // 0 registers the whole roster, as every room always has; side 1 appends a
-  // copy only of a KDF type whose kit differs from side 0's, in roster order,
-  // and only when side 1 is itself a KDF side.
-  // A matched room, or a brigade room whose seats claim the same kit,
-  // therefore registers exactly the roster and nothing else. The roster is
-  // `versusRoster()`: the shipped units minus `VERSUS_HELD_UNITS`.
-  //
-  // GH-1102: a Store special a seat brings that the roster holds out (`VERSUS_HELD_UNITS`:
-  // `mbt_lavi_camo`, `demo_tzav`, ...) is registered only in the room that fields it, and
-  // AFTER every roster type and side 1's copies, so no earlier type index moves. Its kit
-  // follows the same two-side rule, appended after side 0's version of each.
-  const roster: readonly RosterUnit[] = versusRoster();
+  // GH-2045: every seat fields the standard kit, so both sides register exactly the roster (`versusRoster()`: the shipped units
+  // minus `VERSUS_HELD_UNITS`) and nothing else. There is no bought tier, no branch pick and no Store special to read from the config.
+  const baseRoster: readonly RosterUnit[] = versusRoster();
+  // GH-1383 slice 2: the doctrine FIRST (a pick's prices), the kit second. With no pick `registered` and both catalogues ARE
+  // `baseRoster`, by reference, so every type below is the unit it always was.
+  const doctrinal = doctrinePrepass(baseRoster, factions, picks);
+  const roster: readonly RosterUnit[] = doctrinal.registered;
   const seats = seatsBySide(config);
-  const specialsBySide = [seatSpecials(seats[0]), seatSpecials(seats[1])] as const;
-  const appended = appendedSpecials(roster, specialsBySide);
-  const walked: readonly RosterUnit[] = appended.length === 0 ? roster : [...roster, ...appended];
-  const tiersBySide = [seatKitTiers(seats[0], walked), seatKitTiers(seats[1], walked)] as const;
-  // GH-1384: each side's branch picks, from the config alone (`seatKitPicksOf`); the closed build's are slice 1's
-  // stand-in, a function of the tiers, so they never split a type the tiers do not.
-  const picksBySide = [seatKitPicksOf(seats[0], tiersBySide[0], walked), seatKitPicksOf(seats[1], tiersBySide[1], walked)] as const;
-  const kitBySide = [
-    upgradePrepass(walked, tiersBySide[0], picksBySide[0]),
-    upgradePrepass(walked, tiersBySide[1], picksBySide[1]),
-  ] as const;
+  const kit = upgradePrepass(roster, {}, {});
+  const kitBySide = [kit, kit] as const;
   const typeOf = new Map<string, number>();
   for (let k = 0; k < roster.length; k++) typeOf.set(roster[k].id, sim.addUnitType(localizedUnit(kitBySide[0].registered[k])));
   const typeOf1 = new Map(typeOf);
-  // Side 1's copy of the type at `walked[k]`, where its kit differs from side 0's.
-  const copyForSide1 = (k: number): void => {
-    const u = walked[k];
-    // A Sarim side 1 fields no KDF type, so a copy for it would be registered and never spawned.
-    if (factions[1] !== 'kdf' || u.faction !== 'kdf') return;
-    // The ONE "same kit" predicate, shared with the renderer's `templateKey`
-    // so it never draws one kit on an id whose two sim types differ, nor loads
-    // a second template for an id whose two sim types are one.
-    // GH-1384: and the same picks. Two seats on the same tiers but different branches run two sim types; the
-    // renderer still draws them from ONE template there (`templateKey` keys on tiers), which is right, because
-    // both branches draw the tier's one set of kit parts (the lead's Q6). The same predicate serves: a pick table
-    // is a track -> positive number table, and an absent pick reads as none on both sides.
-    if (sameTrackTiers(kitBySide[0].unitKitTiers[u.id], kitBySide[1].unitKitTiers[u.id]) && sameTrackTiers(picksBySide[0][u.id], picksBySide[1][u.id])) return;
-    typeOf1.set(u.id, sim.addUnitType(localizedUnit(kitBySide[1].registered[k])));
-  };
-  for (let k = 0; k < roster.length; k++) copyForSide1(k);
-  for (let k = roster.length; k < walked.length; k++) {
-    const t = sim.addUnitType(localizedUnit(kitBySide[0].registered[k]));
-    typeOf.set(walked[k].id, t);
-    typeOf1.set(walked[k].id, t);
-  }
-  for (let k = roster.length; k < walked.length; k++) copyForSide1(k);
   const typeOfBySide = [typeOf, typeOf1] as const;
   // GH-859 P1a: the combat formations, in `formations`' own order -- a group row's type is an INDEX into
   // this table, so the ORDER is match content (`content-digest.ts` hashes the array in this order).
@@ -182,37 +154,23 @@ export function buildMatchWorld(config: MatchConfig): MatchWorld {
   const anchors = versusAnchors(mapJson);
   // GH-1389: a computer level's stated force handicap is the seat's own `withhold`, read here and nowhere else: the sim
   // only ever sees the units that were spawned. No seat carries one outside an offline match against a level.
-  const { bySide } = versusSpawns(sim, typeOfBySide, anchors, factions, endOfSide, [seats[0]?.withhold, seats[1]?.withhold]);
+  const { bySide } = versusSpawns(sim, typeOfBySide, anchors, factions, endOfSide, [seats[0]?.withhold, seats[1]?.withhold], roomReserved(map, factions));
   // The runtime comes AFTER both forces, so every entity id a mirror room
   // spawned, and so every mirror byte, is what it was; a mirror builds none.
   // GH-976: a win-mode room (never an economy room, `economyRoom`) plays a goals-only runtime instead.
-  // GH-1102: the lead's 7 Nov ruling -- a Store special takes no population. The specials spawn
-  // after the runtime (below), so the runtime is handed the set now and the ids go in once they
-  // exist, before any tick. Only a room that fields one hands a set at all, so every other room's
-  // context, and every byte of it, is what it was.
-  const fieldsSpecials = specialsBySide[0].length > 0 || specialsBySide[1].length > 0;
-  const popExempt = new Set<number>();
   // Versus field works: a works-only runtime, built where the others are (after both forces), standing nothing and spawning
   // nobody, so every entity id and structure is what the same room without it has.
   const works = fieldWorksRoom(config);
   const built = economy
-    ? economyRuntime(sim, config.map, map, typeOf, factions, endOfSide, tunnelRoutes, fieldsSpecials ? popExempt : undefined)
+    ? economyRuntime(sim, config.map, map, typeOf, doctrinal.doctrineBySide, doctrinal.catalogueBySide, endOfSide, tunnelRoutes)
     : config.winMode !== undefined ? modeRuntime(sim, config.map, config.winMode, map, typeOf, endOfSide, flagSetupRoom(config))
     : works ? worksRuntime(sim, config.map, map, typeOf) : null;
   const runtime = built?.runtime ?? null;
   const structureTypes = built?.structureTypes ?? [];
-  // GH-1102: each side's Store specials, last of all, so every entity id a room without them
-  // spawned, and every structure the runtime stood, is what it was; and a camp the runtime
-  // stood is already blocked ground the placement steps round.
-  const specials = spawnSpecials(sim, typeOfBySide, anchors, endOfSide, specialsBySide);
-  for (const side of [0, 1] as const) {
-    bySide[side].push(...specials[side]);
-    for (const id of specials[side]) popExempt.add(id);
-  }
-  // GH-976 v2: the set-up, after the forces, the runtime and the specials and before any tick. A restored world is built through this same path, so
+  // GH-976 v2: the set-up, after the forces and the runtime and before any tick. A restored world is built through this same path, so
   // the region and the kit's type indices (config, not state) are what the source had. A v1 flag room takes none of it.
   const setup = flagSetupRoom(config) ? beginMatchSetup(sim, config.map, map, anchors, endOfSide, structTypes) : null;
-  return { sim, typeOf, typeOfBySide, kitBySide, mapJson, map, anchors, factions, endOfSide, bySide, specialsBySide, runtime, winMode: config.winMode ?? null, fieldWorks: works, campWipe: config.winMode === 'camp' && versusModes[config.map]?.modes.camp?.wipe === 'after_camp' ? 'after_camp' : 'ends', structureTypes, setup };
+  return { sim, typeOf, typeOfBySide, kitBySide, doctrineBySide: doctrinal.doctrineBySide, catalogueBySide: doctrinal.catalogueBySide, mapJson, map, anchors, factions, endOfSide, bySide, runtime, winMode: config.winMode ?? null, fieldWorks: works, campWipe: config.winMode === 'camp' && versusModes[config.map]?.modes.camp?.wipe === 'after_camp' ? 'after_camp' : 'ends', structureTypes, setup };
 }
 
 /**
@@ -290,13 +248,20 @@ export function matchTick(w: Pick<MatchWorld, 'sim' | 'runtime'>): { sim: SimEve
  * costs what its own JSON says; anything else is not available in the field.
  * No `unlock` -- the doctrine menu IS the gate (P-7) -- and no `intel`.
  */
-export function versusUnitInfo(menus: readonly [readonly string[], readonly string[]]): NonNullable<MissionContext['unitInfo']> {
+export function versusUnitInfo(
+  menus: readonly [readonly string[], readonly string[]],
+  /** GH-1383 slice 2: the FIELDED catalogue, each side's roster with its doctrine's prices (`MatchWorld.catalogueBySide`). Omitted,
+   *  both sides read the shipped roster's own JSON, which is what a room with no pick fields. */
+  catalogueBySide?: readonly [readonly RosterUnit[], readonly RosterUnit[]]
+): NonNullable<MissionContext['unitInfo']> {
   // A room registers `versusRoster()` (shipped units minus VERSUS_HELD_UNITS), so a menu id
   // outside it would pass here and throw in `typeIdOf` at the build: answer null instead.
-  const catalogue: Record<string, RosterUnit | undefined> = Object.fromEntries(versusRoster().map((u) => [u.id, u]));
+  const bookOf = (list: readonly RosterUnit[]): Record<string, RosterUnit | undefined> => Object.fromEntries(list.map((u) => [u.id, u]));
+  const shared = catalogueBySide === undefined ? bookOf(versusRoster()) : null;
+  const books = [shared ?? bookOf(catalogueBySide?.[0] ?? []), shared ?? bookOf(catalogueBySide?.[1] ?? [])] as const;
   return (id, side) => {
     if (!menus[side].includes(id)) return null;
-    const u = catalogue[id];
+    const u = books[side][id];
     if (u === undefined) return null;
     return {
       logistics: u.cost.logistics,
@@ -306,6 +271,12 @@ export function versusUnitInfo(menus: readonly [readonly string[], readonly stri
       role: u.role,
     };
   };
+}
+
+/** The room's catalogue as `economyRuntime` hands it to the runtime: each side's menu and fielded roster, from the world itself
+ *  (GH-1383 slice 2), so a dock, a view and a refusal reason cannot price a build differently from the runtime that charges it. */
+export function matchUnitInfo(w: Pick<MatchWorld, 'doctrineBySide' | 'catalogueBySide'>): NonNullable<MissionContext['unitInfo']> {
+  return versusUnitInfo([w.doctrineBySide[0].menu, w.doctrineBySide[1].menu], w.catalogueBySide);
 }
 
 /**
@@ -320,17 +291,16 @@ function economyRuntime(
   mapId: string,
   map: ParsedMap,
   typeOf: ReadonlyMap<string, number>,
-  factions: readonly [Faction, Faction],
+  doctrine: readonly [ResolvedDoctrine, ResolvedDoctrine],
+  catalogueBySide: readonly [readonly RosterUnit[], readonly RosterUnit[]],
   endOfSide: readonly [SpawnEnd, SpawnEnd],
   tunnels: readonly TunnelRouteJson[],
-  popExempt?: ReadonlySet<number>,
 ): { runtime: MissionRuntime; structureTypes: string[] } {
   const rules = versusRules[mapId];
   if (rules === undefined) throw new Error(`buildMatchWorld: map "${mapId}" has no versus rules file`);
   const sideAt = (end: SpawnEnd): 0 | 1 => (endOfSide[0] === end ? 0 : 1);
   const mission = versusMissionOf(rules, { friendly: sideAt('friendly'), hostile: sideAt('hostile') });
-  // By SIDE, and so by that side's faction -- never the files' or the seats' order.
-  const doctrine = [doctrines[factions[0]], doctrines[factions[1]]] as const;
+  // `doctrine` is by SIDE (GH-1383 slice 2: `MatchWorld.doctrineBySide`), so by that side's faction and pick -- never the files' or the seats' order.
   const ctx: MissionContext = {
     // The context has one lookup: side 0's (Q7). Under LD1 side 0 is the KDF
     // side, and a Sarim type is never kitted, so this is exact for both.
@@ -344,18 +314,14 @@ function economyRuntime(
     tunnels,
     zones: versusZonesOf(rules, map.zones),
     roadMask: roadMaskOf(map),
-    unitInfo: versusUnitInfo([doctrine[0].menu, doctrine[1].menu]),
-    popCaps: [doctrine[0].pop_cap ?? null, doctrine[1].pop_cap ?? null],
-    // GH-1102: the Store specials, by entity id; absent in a room that fields none.
-    ...(popExempt === undefined ? {} : { popExempt }),
+    unitInfo: versusUnitInfo([doctrine[0].menu, doctrine[1].menu], catalogueBySide),
+    popCaps: [doctrine[0].popCap, doctrine[1].popCap],
     economy: {
-      logisticsStart: [doctrine[0].budget.logistics_start, doctrine[1].budget.logistics_start],
+      logisticsStart: [doctrine[0].logisticsStart, doctrine[1].logisticsStart],
       logisticsRatePerMin: [0, 0],
     },
   };
   const runtime = new MissionRuntime(sim, mission as MissionJson, ctx);
-  // GH-1102: `popExempt` is still EMPTY here (the specials spawn after this runtime stands its camps), so neither
-  // `start()` nor the camp-exit setup below may read `population()`; today neither does.
   runtime.start();
   // GH-976: an authored camp exit per END (the NW scan is not point-symmetric). Static setup data, out of hash().
   for (const end of ['friendly', 'hostile'] as const) {
@@ -476,122 +442,10 @@ export function endsBySide(config: Pick<MatchConfig, 'seats'>): readonly [SpawnE
   return out;
 }
 
-/** GH-1102: the Store specials either side fields that `roster` lacks (the held ones), in
- *  `units` order: the types a room registers after the roster, and only when a seat brings one. */
-function appendedSpecials(roster: readonly RosterUnit[], specialsBySide: readonly [readonly string[], readonly string[]]): RosterUnit[] {
-  const inRoster = new Set(roster.map((u) => u.id));
-  const fielded = new Set([...specialsBySide[0], ...specialsBySide[1]]);
-  const all = units as Readonly<Record<string, RosterUnit>>;
-  return STORE_SPECIAL_IDS.filter((id) => fielded.has(id) && !inRoster.has(id)).map((id) => all[id]);
-}
-
 /** Each SIDE's seat (index 0 is side 0), read by `side` and never by seat
  *  index, with `factionsBySide`'s own rule (a later seat on a side wins). */
 function seatsBySide(config: MatchConfig): [SeatConfig | undefined, SeatConfig | undefined] {
   const out: [SeatConfig | undefined, SeatConfig | undefined] = [undefined, undefined];
   for (const s of config.seats) out[s.side] = s;
   return out;
-}
-
-/**
- * A seat's kit claim as the world reads it: `{}` unless the seat is a KDF
- * seat on `kit: 'brigade'`, otherwise the claim walked through the SHIPPED
- * roster rather than through its own keys -- every KDF id, every track that id
- * declares -- reading only own data properties, each leaf truncated and
- * clamped to that track's real tier count. A validated config admits a leaf
- * up to 16 and any key name; nothing of the claim reaches `upgradePrepass` but
- * what this returns, and both levels are null-prototype objects, so no own
- * `__proto__` key and no inherited name can be read as a tier. Zero tiers are
- * dropped, so two claims that field the same kit clean to the same object.
- */
-export function seatKitTiers(seat: SeatConfig | undefined, roster: readonly RosterUnit[] = versusRoster()): Record<string, Record<string, number>> {
-  const out = Object.create(null) as Record<string, Record<string, number>>;
-  if (seat === undefined || seat.kit !== 'brigade' || seat.faction !== 'kdf') return out;
-  const claim: unknown = seat.tiers;
-  for (const u of roster) {
-    const upgrades = (u as { upgrades?: Record<string, { tiers: readonly unknown[] }> }).upgrades;
-    if (u.faction !== 'kdf' || upgrades === undefined) continue;
-    const perType = ownValue(claim, u.id);
-    if (perType === undefined) continue;
-    const tracks = Object.create(null) as Record<string, number>;
-    let any = false;
-    for (const [track, declared] of Object.entries(upgrades)) {
-      const raw = ownValue(perType, track);
-      if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
-      const tier = Math.min(Math.max(Math.trunc(raw), 0), declared.tiers.length);
-      if (tier === 0) continue;
-      tracks[track] = tier;
-      any = true;
-    }
-    if (any) out[u.id] = tracks;
-  }
-  return out;
-}
-
-/**
- * GH-1384 slice 1's stand-in, which the CLOSED build keeps: branch 1 on each branched track the seat's CLEANED
- * tiers hold at the branched tier (the migration's legacy default, the lead's Q8), derived from the config alone,
- * so both machines compute the same table and a matched seat (`{}` tiers) fields none. While branching is closed
- * `applyUpgrades` reads a branched tier as its envelope whatever the pick, so this table changes no stat; it is
- * kept so the closed prepass is dev's to the argument. Since slice 2 the Garage's fork can buy branch 2, so an
- * OPEN build must not use this table (it would field a branch-2 owner's tier 3 as branch 1): it reads the seat's
- * own `picks` instead (`seatKitPicksOf`).
- */
-export function seatKitPicks(tiers: Readonly<Record<string, Readonly<Record<string, number>>>>, roster: readonly RosterUnit[]): Record<string, Record<string, BranchPick>> {
-  const out: Record<string, Record<string, BranchPick>> = {};
-  for (const u of roster) {
-    const owned = tiers[u.id];
-    if (owned === undefined) continue;
-    const unit = u as unknown as UpgradableUnit;
-    for (const track of branchedTracks(unit)) {
-      const len = unit.upgrades?.[track]?.tiers.length ?? 0;
-      if (len > 0 && (owned[track] ?? 0) >= len) (out[u.id] ??= {})[track] = 1;
-    }
-  }
-  return out;
-}
-
-/**
- * GH-1384: a seat's branch picks as the world reads them. CLOSED (`open` false, which is `BRANCHES_OPEN` unless a
- * test says otherwise): slice 1's stand-in (`seatKitPicks`), and the config's `picks` are never read. OPEN: the
- * seat's own `picks`, under the SAME rule as its tiers (`seatKitTiers`): `{}` unless the seat is a KDF seat on
- * `kit: 'brigade'` (the lead's Q10: a matched room carries neither), otherwise walked through the roster's
- * branched tracks rather than through the claim's keys, own data properties only, each leaf exactly 1 or 2, and
- * kept only where the seat's cleaned `tiers` hold that track at its LAST (branched) tier. A branched tier with no
- * pick is not applied (`applyUpgrades`), so it fields the tier below, as a config from before the picks does.
- */
-export function seatKitPicksOf(
-  seat: SeatConfig | undefined,
-  tiers: Readonly<Record<string, Readonly<Record<string, number>>>>,
-  roster: readonly RosterUnit[],
-  open: boolean = BRANCHES_OPEN
-): Record<string, Record<string, BranchPick>> {
-  if (!open) return seatKitPicks(tiers, roster);
-  const out = Object.create(null) as Record<string, Record<string, BranchPick>>;
-  if (seat === undefined || seat.kit !== 'brigade' || seat.faction !== 'kdf') return out;
-  const claim: unknown = seat.picks;
-  for (const u of roster) {
-    const owned = tiers[u.id];
-    if (u.faction !== 'kdf' || owned === undefined) continue;
-    const perType = ownValue(claim, u.id);
-    if (perType === undefined) continue;
-    const unit = u as unknown as UpgradableUnit;
-    for (const track of branchedTracks(unit)) {
-      const len = unit.upgrades?.[track]?.tiers.length ?? 0;
-      const p = ownValue(perType, track);
-      if ((p !== 1 && p !== 2) || len === 0 || owned[track] !== len) continue;
-      (out[u.id] ??= Object.create(null) as Record<string, BranchPick>)[track] = p;
-    }
-  }
-  return out;
-}
-
-
-
-/** `o[key]` when `o` is a plain object holding `key` as an OWN DATA property;
- *  never an inherited name, never a getter. */
-function ownValue(o: unknown, key: string): unknown {
-  if (typeof o !== 'object' || o === null || Array.isArray(o)) return undefined;
-  const d = Object.getOwnPropertyDescriptor(o, key);
-  return d !== undefined && 'value' in d ? d.value : undefined;
 }

@@ -29,6 +29,7 @@ function fake(over: Partial<IntentWorld> = {}): IntentWorld {
     canFocus: () => false,
     focusHurts: () => false,
     canRescue: () => false,
+    canTend: () => false,
     garrisoned: () => false,
     ...over,
   };
@@ -185,6 +186,42 @@ describe('pointerPoint: the wounded under the pixel', () => {
   it('no pick at all is -1', () => {
     const { s } = sim();
     expect(pointerPoint(viewFor(-1), s, 0, 0).wounded).toBe(-1);
+  });
+});
+
+describe('pointerPoint: a casualty under his own squad (GH-1946)', () => {
+  /** The renderer's pick names `pick` (the squad), and the pixel's ground is `at`. */
+  const over = (pick: number, at: { x: number; y: number }): PointerView => ({ screenToWorld: () => at, structureAtScreen: () => -1, isVisible: () => true, unitAtScreen: () => pick, viewer: 0 });
+  it('a man down on the tile his squad stands on is the wounded pick, not the squad', () => {
+    const { s, put } = sim();
+    const squad = put(BASE, 0, 6.5, 6.5);
+    const down = put(WOUNDED, 0, 6.5, 6.5);
+    const p = pointerPoint(over(squad, { x: 6.6, y: 6.4 }), s, 0, 0);
+    expect(p.wounded).toBe(down);
+    expect(p.woundedAt).toEqual({ x: 6.5, y: 6.5 });
+  });
+  it('the nearest of two casualties wins, one two tiles off is no pick, and the fog still guards it', () => {
+    const { s, put } = sim();
+    const squad = put(BASE, 0, 6.5, 6.5);
+    const near = put(WOUNDED, 0, 6.5, 6.5);
+    const farther = put(WOUNDED, 0, 7.0, 6.5);
+    expect(pointerPoint(over(squad, { x: 6.9, y: 6.5 }), s, 0, 0).wounded).toBe(farther);
+    expect(pointerPoint(over(squad, { x: 6.55, y: 6.5 }), s, 0, 0).wounded).toBe(near);
+    expect(pointerPoint(over(squad, { x: 8.7, y: 6.5 }), s, 0, 0).wounded).toBe(-1);
+    expect(pointerPoint({ ...over(squad, { x: 6.5, y: 6.5 }), isVisible: () => false }, s, 0, 0).wounded).toBe(-1);
+  });
+  it('through the sim adapter a medic selected over the squad on him reads rescue, and a rifleman alone does not', () => {
+    const { s, put } = sim();
+    const medic = put(MEDIC, 0, 3.5, 3.5);
+    const squad = put(BASE, 0, 6.5, 6.5);
+    const down = put(WOUNDED, 0, 6.5, 6.5);
+    const world = simIntentWorld(s, () => false);
+    const p = pointerPoint(over(squad, { x: 6.5, y: 6.5 }), s, 0, 0);
+    const ctx = { armed: null, confirm: false, armedSmoke: false } as const;
+    const read = cursorAt(s, world, p, { ids: [medic], ...ctx });
+    expect(read.key).toBe('rescue');
+    expect(read.res.intents).toEqual([{ kind: 'rescue', ids: [medic], target: down }]);
+    expect(cursorAt(s, world, p, { ids: [squad], ...ctx }).key).not.toBe('rescue');
   });
 });
 

@@ -23,7 +23,7 @@ import type { NodeDrawOptions } from './three/backend/node-draw-options';
 // so this file still reaches neither backend's library.
 import type { LightOverride, TimeOfDay } from './three/time-of-day';
 import type { GradeJson } from './three/grade-maths';
-import type { BackdropSpec } from './three/terrain/backdrop';
+import type { BackdropFloorTones, BackdropSpec } from './three/terrain/backdrop';
 // Three-free too (`three/units/building-fit.ts` imports nothing).
 import type { SupportAirPlan } from './three/support-air';
 import type { BuildingFit } from './three/units/building-fit';
@@ -33,7 +33,7 @@ import type { PropKind } from './three/terrain/prop-role';
 import type { KitTiers, KitTiersBySide } from './three/units/kit-template-key';
 
 export type { LightOverride, TimeOfDay } from './three/time-of-day';
-export type { BackdropSpec } from './three/terrain/backdrop';
+export type { BackdropFloorTones, BackdropSpec } from './three/terrain/backdrop';
 export type { BuildingFit } from './three/units/building-fit';
 
 /** How open ground is grained. Tones are data; mark shape is drawing code. */
@@ -173,6 +173,12 @@ export interface TerrainTones {
    * it, and a map with `ground_blend: false` is handed the theme without it. The legacy path never reads it (pin L3). Absent: today's ground.
    */
   heightBlend?: HeightBlendTones;
+  /**
+   * GH-1402 S1: the colour of the ground beyond the map's edge on a map with a `backdrop` block -- palette keys
+   * (`three/terrain/backdrop.ts`'s `BackdropFloorTones`), chosen per theme, never per map id. Absent: the pasture the lead
+   * approved on Wadi Halam IV (`PASTURE_FLOOR`), byte for byte. Presentation only; read by the three.js backdrop alone.
+   */
+  backdropFloor?: BackdropFloorTones;
 }
 
 /** `TerrainTones.heightBlend`: resolved hexes and the amplitudes (design 2026-11-12, section 2.2). `joint` and `aJ` are absent together: arid has no joints. */
@@ -184,6 +190,8 @@ export interface HeightBlendTones {
   readonly aJ?: number;
   readonly aH: number;
   readonly kH: number;
+  /** The slope exposure band in degrees (`smoothstep(loDeg, hiDeg, slope)`); absent is the default 10 to 22. Arid carries 8 to 26 (GH-1226 tuning). */
+  readonly slope?: { readonly loDeg: number; readonly hiDeg: number };
 }
 
 /** `TerrainTones.grassField`: design 2026-11-11, section 2.1, Colour keys (the shape of `terrain/grass-blade.ts`'s `GrassColours`). */
@@ -608,6 +616,13 @@ export interface RendererOptions {
    */
   buildingFit?: BuildingFit;
   /**
+   * GH-1704: a structure type's authored `garrison_floor_share` (`data/structures.json`), keyed by type id: where the garrison roof cut
+   * stands the top floor of a multi-floor mesh that models none, as a share of its roof deck. Absent, or a type absent from it:
+   * `(floors - 1) / floors`. Presentation only. The app builds it from the data (`garrisonFloorSharesOf`), because `@lions/render` does not
+   * import `@lions/data` and `@lions/sim` does not carry the field.
+   */
+  garrisonFloorShares?: Readonly<Record<string, number>>;
+  /**
    * Each unit type's bought kit tiers by track (`armour`, `sensors`,
    * `firepower`), keyed by type id -- GH-238, kitted vehicles. A mesh
    * vehicle's template keeps the `kit_*` parts its tiers own and merges them
@@ -879,6 +894,14 @@ export interface Renderer {
    */
   captureGroundAlbedo?(sizePx: number): ImageData | null;
   /**
+   * GH-1962 follow-up: how much of the view the blast dust covers, read from the dust layers' own alpha (a render target holding only the
+   * flipbook, whose transmittance alpha is the dust's coverage), never inferred from a shown and a hidden picture. `fire` adds the fireball
+   * layer (the default is the smoke and dirt alone); `threshold` is the alpha a pixel must exceed to count (the GH-1197 caps' 0.3). Legacy
+   * WebGL only: null on a node boot, before `init`, or when the readback fails. A MEASUREMENT for tools (`pnpm dust:coverage`): nothing in
+   * the game calls it, and nothing it reads goes back to the sim.
+   */
+  photographDustCoverage?(opts?: { fire?: boolean; threshold?: number }): import('./three/dust-alpha').DustCoverage | null;
+  /**
    * GH-943 P1 (T8): `captureGroundAlbedo`, awaited -- the briefing's call. The node backends' photograph is ASYNC (a WebGPU
    * readback is), so the synchronous method answers null there until the memo has filled; this resolves with the photograph.
    * Same pixel layout (rows BOTTOM-UP), same null on anything it cannot do. Resolves null if the ground changed while it flew.
@@ -886,6 +909,13 @@ export interface Renderer {
   captureGroundAlbedoAsync?(sizePx: number): Promise<ImageData | null>;
   /** GH-943 P1 (T8): resolves when no ground photograph is in flight (the visual gate awaits it before redrawing the minimap). */
   groundPhotoSettled?(): Promise<void>;
+  /**
+   * GH-1780: drops the memoised ground photograph, so the NEXT `captureGroundAlbedo` photographs the scene as it stands now. The
+   * visual gate's HUD settle calls it at the frozen tick, before the minimap's last redraw: the memo is otherwise whichever
+   * photograph an earlier invalidation (a late ground texture, a rebuild) happened to retake, and two captures of one commit kept
+   * two different ones. Nothing in the game calls it.
+   */
+  retakeGroundPhoto?(): void;
 
   /**
    * The world as the player sees it, for a feedback note's picture (GH-464):

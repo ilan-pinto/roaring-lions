@@ -100,7 +100,16 @@ yours; each one records what the next phase inherits.
   WorldGTAOPass (half resolution) → bloom (quarter resolution) → OutputPass →
   SMAAPass`; AO, bloom and SMAA are present or not by preset. The corner vignette is
   not a pass: it is the last statement of `OutputPass`'s shader (`vignette-pass.ts`, GH-829),
-  pixel-identical to the pass it replaced only because it rounds through half float first. Fog of war is
+  pixel-identical to the pass it replaced only because it rounds through half float first.
+  **The scene alpha is the FX transmittance (GH-1705 A1).** The translucent FX (particles, tracers, flipbooks,
+  smoke plume and screen, collapse shroud, fireball meshes, rain, beam, normal blast rings) blend their alpha as
+  `(ZERO, ONE_MINUS_SRC_ALPHA)` and the additive ones (additive blast rings, the support-aircraft glow) as
+  `(ZERO, ONE)`, with today's colour factors, through `writeTransmittance` (`fx-transmittance.ts`). The AO
+  composite (`AO_COMPOSITE_FRAGMENT`, and the node twin's one term) multiplies by `mix(1, ao, intensity * a)`, so
+  a fireball no longer carries the ground's contact shadow, and writes alpha 1. The output pass writes alpha 1 on
+  every preset, because `medium` and `low` have no AO pass and the legacy canvas is `alpha: true`. The ground
+  photograph forces its alpha bytes to 255 (`opaqueAlpha`). A ground mark, overlay, ring or unit body never
+  calls `writeTransmittance`: it keeps alpha 1, and AO darkens it as before. Fog of war is
   `shroud-texture.ts` + `fog-pass.ts` — a depth-reading post pass, not
   geometry. A muzzle flash is a pooled `PointLight` (`flash-light.ts`),
   not a ramp-index shift. `applyPalettePipeline`, `paletteColorNoConvert`, the
@@ -540,6 +549,17 @@ Spec: `docs/superpowers/specs/2026-11-01-look-uplift-design.md` §2 and §7. The
 - **LOD1 twins of the house and the ditch (GH-974, `house_lod1`, `ditch_lod1`).** Same band as the wall (`STRUCTURE_LOD1_BELOW_ZOOM` 2.0, held to 2.05, `lod1Active`), same rule for colour (zero materials, UV0 into the full mesh's bake), different seams. The house is a CLONE-drawn building: `BUILDING_MESHES.house.lod1`, a second clone per standing house kept in `buildingMeshLod1Entities`, drawn with its OWN 512 px base-colour bake of the house (Cycles selected-to-active from `house.glb`; a textured building, `house_lod1` in `TEXTURED_BUILDING_TYPES`/`TEXTURED_BUILDING_EXEMPT`), because patches of one texel a cell read as plaster at zoom 1.6 (`units/building-lod.ts` holds the clean-band rule); `stepLod1` (end of `updateBuildingMeshes`) shows one of the two, and a scarred house keeps its full art. The ditch is a textured decor, not a structure: `DECOR_LOD1.ditch` loads as the key `ditch_lod1` (never a variant), the loader hands it `ditch_0`'s map, `buildTexturedDecorMesh` adds ONE twin InstancedMesh per chunk beside each full one (`userData.lod1`), and `stepTexturedDecorLod` flips which is visible, so a chunk is still one draw. A group with no twin (load failure) keeps the full ditch at every zoom. The gate: `LOD_TWINS` has `house_lod1`; the ditch twin is the one zero-texture file of the textured decor family, named in `DECOR_LOD1_TWINS` and held by `check_decor_meshes` (wired in `DECOR_LOD1`, full beside it, still `rl_textured`); `tools/test_lod_twin_gate.py` has a constructed failing input for each. `debugStructureLod1(false)` switches all three twins off together. The visual gate may move below zoom 2.0; do not bless from the branch.
 - **The lever that is left is triangles, not calls**: a wall LOD (about 300 triangles below a zoom, as the kit and backdrop LODs do), or fewer, cheaper houses. Both change pixels and one is art; neither is done.
 
+## Clone-built buildings draw instanced too (GH-2030)
+
+GH-2017 option a, the lead's ruling of 3 Dec 2026. `StructureInstances` now also draws the CLONE-built buildings that can be an instance: `INSTANCED_BUILDING_TYPES` in `units/instanced-buildings.ts` (shanty, house, warehouse, apartment, clinic, concrete, hall, camp, relay, pump_house). It is an explicit list, not `!perTile`, and `tools/src/instanced_buildings.test.ts` holds it against `data/structures.json`, `BUILDING_MESHES` and the GLB node trees: no gate (its leaves swing on their own nodes), no type with a construction mesh (a clip plane is per material), and every mesh of every file at the root frame, so an instance is the root matrix. A type added to `BUILDING_MESHES` stays a clone until someone puts it on the list.
+
+- **Same machinery, three differences.** A building set's chunk edge is `STRUCTURE_CHUNK_TILES_BUILDING` 32 (a building is fewer and bigger than a wall run; `setIdleTemplate(id, tpl, chunkTiles)`). The yaw is the template root's own quaternion (`InstanceRootSpec.quat`) where a per-tile type's is `perTileYaw`. The house's LOD1 twin keeps its OWN 512 px material (`setIdleLod1(id, tpl, true)`, `full: null`): the wall's twin borrows the full template's by `rl_role`, the house's is a separate bake.
+- **What an instance cannot carry, the clone path still serves.** A per-object material hook (the roof cutaway `buildingCuts`, a wall hole `buildingHoles`, `applyBuildingSkin`) and gate leaves. So `promoteToClone(s)` takes a building out of its set and stands up its clone (`cloneForced`), and `demoteToInstance(s)` puts it back. A HOLE promotes for good (`holeRoot`; a hole's cut lives on that clone's materials). A cutaway or a garrison cut promotes transiently: `updateCutaway` promotes the structures a selected unit or a volume reaches (`promoteNearCut`, `promoteReachedByVolumes`), `demoteIdleClones` demotes what nothing needs now. Both flush the structure sets and call `stepLod1` in the same call, so the swap never shows a frame with neither or both. A death clears `cloneForced`; a wreck is an instance (`instanceRootSpec` with the wreck template).
+- **Banners and the other readers** that took a building's clone position read `standingPositionOf(s)` (the clone's, or the instance's computed from the footprint centre and the ground height).
+- **A/B.** `debugBuildingInstancing(false)` turns the building types back to clones and leaves the walls instanced (`StructureInstances.setTypeEnabled`, `releaseInstancedClones`); `debugPerTileInstancing` still does the walls. `pnpm perf:building-census` (`tools/src/perf/building-census.ts`, SwiftShader, a count) is the instrument: per map and view, building calls and triangles in the two arms, the difference of a frame with and without the `buildings` debug layer. `--max-instanced=<n>` is its falsification. `--chromium=<path>` takes a browser the installed Playwright was not bundled with.
+- **Not bit-identical to the clones**, for the reason GH-974 gives (a clone's modelView in double, an instance's in float32): a handful of edge pixels. The houses appear in gated golden scenarios, so `visual` goes red on the PR until a scoped bless from CI numbers; never bless from the branch.
+- **Disclosed differences.** The collapse debris roof height of an instanced building takes `drawnBuildingSize` where a clone took a `Box3` of its meshes (a small difference). The draw cost moves `emptyCalls` in `pnpm perf:census`, a ceiling, not the per-unit band.
+
 ## The wind (GH-984 N1)
 
 `terrain/wind.ts` is the one three-free field every swaying thing reads (grass, reeds, shrubs, crowns, TRUNKS, the held-building banners, the
@@ -809,6 +829,19 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   and there is no twin. The depth material is a `customDepthMaterial`, which the census never walks, so `rl-holes-depth` is
   NOT listed. On node a holed building draws its band material without the hook: whole (no cut, lip, cracks, halo or
   interior), but still `DoubleSide` (the clone's side), and its shadow is uncut.
+- **The breach, not a disc (GH-1947, the lead, 1 Dec 2026: "the damage should not be round. It should be the physics of the
+  blast"; explosion-physics 7.6).** A class's `hole` row (`munitions.json`) is now `shape` (`pitted`, `ragged`, `coursed`,
+  `cut`, `bay`), `half_width_tiles` and `half_height_tiles` (replacing `radius_tiles`; growth scales both by one factor, capped
+  at 1.6x the class half-width), `spall_tiles`, `cracks {count, reach}` (reach in multiples of the larger half-extent),
+  `soot_tiles` and `rebar`. ONE mechanism: `units/building-holes-shapes.ts` writes the shapes and every mark once against
+  `Ops<T>` (the TSL twin runs it on nodes, `holeAt` on numbers, and `HOLES_PARS_GLSL` is its text, held to it by the number
+  oracle in `building-cut.node.test.ts` and the line pins in `holed-material.test.ts`). Per-hole uniforms: `uRlHoleC` (centre,
+  half-width), `uRlHoleA` (axis, seed), `uRlHoleS` (half-height, shape id, soot, spall), `uRlHoleK` (crack count, reach, rebar).
+  `pitted` NEVER discards (6-10 pits inside the soot radius: a grenade and a vest scar a wall, they do not hole it); `coursed`
+  quantises each 0.08 t row's half-width to 0.065 t (a tank round's toothed edge, stair-step cracks); `cut` is a rectangle with
+  straight sides; `bay` a superellipse. Soot replaces the char halo: radial, centred, never shifted up (the upward V is a fire
+  pattern), `gunmetal.3` toward `shadow.1` at the core. The Hellfire and the kamikaze warhead are `missile_he`, the vest is
+  `vest` (each their parent's blast channel for channel, another hole). A hole past its reach (`holeReachOps`) is skipped.
 - **Why world space, not object space** (the coordinator's ruling on PR 1221): a standing building never moves or rotates
   at runtime (placed once and frozen, `freezeStatic`; its facing is gated), so its world frame is its object frame; world
   space also keeps a hole round under the non-uniform `buildingFitFor` scale. Anything that moves a standing root must

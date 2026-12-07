@@ -187,7 +187,7 @@ describe('wound data shape (GH-707 Task 1)', () => {
     expect(sq.isWounded).toBe(false);
     expect(wd.isWounded).toBe(true);
     // radius 8 -> 64 tile^2 = 4194304; 6 s = 120 ticks; 0.5 = 32768; 0.75 = 49152.
-    expect(md.rescue).toEqual({ radiusSq: 4194304, treatTicks: 120, dragMult: 32768, carryMult: 49152 });
+    expect(md.rescue).toEqual({ radiusSq: 4194304, treatTicks: 120, dragMult: 32768, carryMult: 49152, tendRadiusSq: 0 }); // 0: no `tend_radius_tiles`, so no tend job (GH-1946)
     expect(md.canCarry).toEqual(['wounded']);
     // 1.5 tiles = 98304; 98304^2 >> 16 = 147456 (2.25 tile^2).
     expect(amb.stabiliseRadiusSq).toBe(147456);

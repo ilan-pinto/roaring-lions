@@ -24,6 +24,7 @@ import telMarumVersus from '../../../data/versus/tel_marum.json';
 import wadiTarfanVersus from '../../../data/versus/wadi_tarfan.json';
 import wadiTarfanLVersus from '../../../data/versus/wadi_tarfan_l.json';
 import milhFlatsLVersus from '../../../data/versus/milh_flats_l.json';
+import longCrestVersus from '../../../data/versus/long_crest.json';
 import beitSahwanOutskirtsModes from '../../../data/versus/modes/beit_sahwan_outskirts.json';
 import milhFlatsLModes from '../../../data/versus/modes/milh_flats_l.json';
 import milhFlatsModes from '../../../data/versus/modes/milh_flats.json';
@@ -31,6 +32,23 @@ import rujmSawdaModes from '../../../data/versus/modes/rujm_sawda.json';
 import telMarumModes from '../../../data/versus/modes/tel_marum.json';
 import wadiTarfanLModes from '../../../data/versus/modes/wadi_tarfan_l.json';
 import wadiTarfanModes from '../../../data/versus/modes/wadi_tarfan.json';
+// GH-1416 C1: the first shelf's cosmetics (data/cosmetics/, in sorted directory order). The shelf that sold them is gone (GH-2043).
+import cosmetic_badge_company_tabs from '../../../data/cosmetics/badge_company_tabs.json';
+import cosmetic_badge_crew_nameplates from '../../../data/cosmetics/badge_crew_nameplates.json';
+import cosmetic_badge_tape_marj from '../../../data/cosmetics/badge_tape_marj.json';
+import cosmetic_badge_tape_naharin from '../../../data/cosmetics/badge_tape_naharin.json';
+import cosmetic_badge_tape_sur from '../../../data/cosmetics/badge_tape_sur.json';
+import cosmetic_banner_dawn_parade from '../../../data/cosmetics/banner_dawn_parade.json';
+import cosmetic_banner_winter_laager from '../../../data/cosmetics/banner_winter_laager.json';
+import cosmetic_crest_ariim_roundel from '../../../data/cosmetics/crest_ariim_roundel.json';
+import cosmetic_crest_ariim_shield from '../../../data/cosmetics/crest_ariim_shield.json';
+import cosmetic_crest_ariim_tab from '../../../data/cosmetics/crest_ariim_tab.json';
+import cosmetic_crest_front_marj from '../../../data/cosmetics/crest_front_marj.json';
+import cosmetic_crest_front_naharin from '../../../data/cosmetics/crest_front_naharin.json';
+import cosmetic_crest_front_sur from '../../../data/cosmetics/crest_front_sur.json';
+import cosmetic_frame_rope from '../../../data/cosmetics/frame_rope.json';
+import cosmetic_frame_steel from '../../../data/cosmetics/frame_steel.json';
+import cosmetic_frame_wreath from '../../../data/cosmetics/frame_wreath.json';
 // GH-859 P1a: the combat formations, registered in sorted directory order.
 import formationAmbush from '../../../data/formations/ambush.json';
 import formationAttack from '../../../data/formations/attack.json';
@@ -289,6 +307,8 @@ export {
   type ChallengeWin,
   type MissionChallengeJson,
 } from './challenges';
+// GH-1406: the challenge text overlay, from its own module for the same reason (it holds no catalogue).
+export { applyAmendmentLocale, applyChallengeLocale, type ChallengeLocaleOverlay } from './challenge-locale';
 // The coin rules' index and the ledger key, from their own module so @lions/economy (on the entry chunk) never pulls
 // the catalogue's JSON in (the posture-ids.ts arrangement).
 export { CHALLENGE_LEDGER_KEY, challengeMissionIds, hasChallenge } from './challenge-ids';
@@ -368,6 +388,7 @@ export {
  *  income zones. data/versus/*.json against versus_rules.schema.json. */
 export const versusRules: Readonly<Record<string, VersusRulesJson>> = {
   milh_flats_l: milhFlatsLVersus as unknown as VersusRulesJson,
+  long_crest: longCrestVersus as unknown as VersusRulesJson,
   rujm_sawda: rujmSawdaVersus as unknown as VersusRulesJson,
   tel_marum: telMarumVersus as unknown as VersusRulesJson,
   wadi_tarfan: wadiTarfanVersus as unknown as VersusRulesJson,
@@ -387,6 +408,29 @@ export const versusModes: Readonly<Record<string, VersusModeFileJson>> = {
   wadi_tarfan_l: wadiTarfanLModes as unknown as VersusModeFileJson,
 };
 
+/** The first shelf's cosmetics (GH-1416 C1): data/cosmetics/*.json against cosmetic.schema.json, in sorted file order. Nothing offers one for
+ *  sale: the game is sold once and has no store (GH-2043), so no shelf, price or buy rule exists. They stay for the avatar resolution and the
+ *  account server, which GH-2046 decides. A cosmetic carries no number the sim reads (guard C1), and nothing in the sim, the renderer or
+ *  the net package may import this (guards C2 and C9). Hand-kept, so index.test.ts pins it to the directory. */
+export const cosmetics = [
+  cosmetic_badge_company_tabs,
+  cosmetic_badge_crew_nameplates,
+  cosmetic_badge_tape_marj,
+  cosmetic_badge_tape_naharin,
+  cosmetic_badge_tape_sur,
+  cosmetic_banner_dawn_parade,
+  cosmetic_banner_winter_laager,
+  cosmetic_crest_ariim_roundel,
+  cosmetic_crest_ariim_shield,
+  cosmetic_crest_ariim_tab,
+  cosmetic_crest_front_marj,
+  cosmetic_crest_front_naharin,
+  cosmetic_crest_front_sur,
+  cosmetic_frame_rope,
+  cosmetic_frame_steel,
+  cosmetic_frame_wreath,
+] as const;
+
 /** Combat formations (GH-859 P1a): data/formations/*.json against formation.schema.json, in
  *  sorted directory order. Hand-kept, so `index.test.ts` pins it to the directory: an
  *  unregistered file would be silently unorderable. The sim's `addFormationType` compiles each. */
@@ -401,8 +445,8 @@ export const layouts = [layoutAssembly] as const;
 export const assemblyLayout = layoutAssembly;
 
 // Avatar presets (GH-1075 P1): the catalogue, the frozen default pool, the shared default rule.
-export { avatarPresets, defaultAvatarPool, defaultAvatar, resolveAvatar, isAvatarPreset, fnv1a32, LAST_RESORT_AVATAR } from './avatar';
-export type { AvatarPreset, AvatarView, AvatarInput } from './avatar';
+export { avatarPresets, avatarFrames, unitBadges, resolveBadge, defaultAvatarPool, defaultAvatar, resolveAvatar, isAvatarPreset, isShelfPreset, shelfCosmeticOf, shelfPresets, fnv1a32, LAST_RESORT_AVATAR } from './avatar';
+export type { AvatarPreset, AvatarView, AvatarInput, OwnedCosmetics, ShelfPreset } from './avatar';
 
 /** Colour grades (look uplift L2, GH-943): data/grades/*.json against grade.schema.json, in sorted
  *  directory order. Hand-kept, so `index.test.ts` pins it to the directory: an unregistered file
@@ -991,6 +1035,142 @@ export function applyUnitLocale<T extends { id: string; name?: string; blurb?: s
     ...(o.name === undefined ? {} : { name: o.name }),
     ...(o.blurb === undefined || unit.blurb === undefined ? {} : { blurb: o.blurb }),
   };
+}
+
+// --- structure-name locale overlay -------------------------------------------
+//
+// A structure type's `name` (`data/structures.json`: "Sandbag Wall", "Field Clinic", "Forward Camp") is DATA like a unit's, authored in `en`.
+// A shipped translation is a separate optional file, `data/locales/<lang>/structures.json` (`data/locales/README.md`), layered on at the point
+// `@lions/app` REGISTERS a structure type with the sim (`map-sim.ts`) and hands the catalogue to a screen (`structure-text.ts`). It is never
+// written into `structures`: the net content digest hashes `structures` (names included), so two players in different languages would
+// otherwise disagree about the content and be refused a room. The sim reads a structure type's `name` for display only; it never folds it
+// into the hash, so a translated copy changes no replay.
+
+/** One locale's structure names, keyed by structure type id. A type the overlay does not carry keeps its `en` name. */
+export interface StructureLocaleOverlay {
+  [structureId: string]: { name?: string; src?: { name?: string } };
+}
+
+/**
+ * Overlays a locale's name onto a structure type's JSON. No entry for the type, or a null overlay (`en`, or a locale nothing ships a file
+ * for), returns `structure` BY REFERENCE, unchanged. Generic, so a caller holding `@lions/sim`'s own structure type gets one back with no
+ * cast. `Object.hasOwn`, so an id like `constructor` can never reach the prototype.
+ */
+export function applyStructureLocale<T extends { id: string; name?: string }>(structure: T, overlay: StructureLocaleOverlay | null): T {
+  if (overlay === null || !Object.hasOwn(overlay, structure.id)) return structure;
+  const name = overlay[structure.id]?.name;
+  return typeof name === 'string' && name !== '' ? { ...structure, name } : structure;
+}
+
+// --- commander text locale overlay -------------------------------------------
+//
+// The commander file's TEXT -- each rank's title ("Captain"), the line a promotion speaks, and the three lines a villain's card shows -- is DATA like a
+// mission's text, authored in `en` in data/campaign/commander.json. A shipped translation is a separate optional file,
+// `data/locales/<lang>/commander.json` (`data/locales/README.md`), layered on at the point `@lions/app` parses the file for a screen
+// (`packages/app/src/commander-text.ts`). It is never written into the JSON: ranks are identified by their stars, villains by their region id, and
+// neither the people's names (proper nouns) nor a portrait, a gate or a speaker is touched. A COPY is made only when something is replaced.
+
+/** One locale's commander text. Every entry and field is optional: a text the overlay does not carry keeps its `en` text. */
+export interface CommanderLocaleOverlay {
+  /** By the rank's star count (`"2"` to `"5"`): the title and the line spoken on the promotion. */
+  ranks?: Readonly<Record<string, { rank?: string; promotion_line?: string }>>;
+  /** By region id: the villain card's three lines. */
+  villains?: Readonly<Record<string, { at_large?: string; captured?: string; killed?: string }>>;
+  /** The stale-translation hashes, by path (`ranks.<stars>.rank`, `ranks.<stars>.promotion_line`, `villains.<id>.<state>`). Never read at runtime. */
+  src?: Readonly<Record<string, string>>;
+}
+
+/** The part of the parsed commander file the overlay reads (`@lions/app`'s `CommanderData` satisfies it). */
+export interface CommanderTextData {
+  ranks: readonly { stars: number; rank: string; promotionLine?: { speaker: string; text: string } }[];
+  villains?: Readonly<Record<string, { lines?: { at_large: string; captured: string; killed: string } }>>;
+}
+
+const VILLAIN_STATES = ['at_large', 'captured', 'killed'] as const;
+const textIn = (table: Readonly<Record<string, object>> | undefined, id: string, key: string): string | undefined => {
+  if (table === undefined || !Object.hasOwn(table, id)) return undefined;
+  const v = (table[id] as Record<string, unknown>)[key];
+  return typeof v === 'string' && v !== '' ? v : undefined;
+};
+
+/**
+ * The commander data with the overlay's rank titles, promotion lines and villain lines on top, as a copy sharing every untouched branch with the
+ * source. A null overlay, or one that replaces nothing in this data, returns `commander` BY REFERENCE. Generic, so a caller holding `@lions/app`'s own
+ * `CommanderData` gets one back with no cast. `Object.hasOwn`, so an id like `constructor` can never reach the prototype.
+ */
+export function applyCommanderLocale<C extends CommanderTextData>(commander: C, overlay: CommanderLocaleOverlay | null): C {
+  if (overlay === null) return commander;
+  let ranksChanged = false;
+  const ranks = commander.ranks.map((r) => {
+    const rank = textIn(overlay.ranks, String(r.stars), 'rank');
+    const line = r.promotionLine === undefined ? undefined : textIn(overlay.ranks, String(r.stars), 'promotion_line');
+    if ((rank === undefined || rank === r.rank) && (line === undefined || line === r.promotionLine?.text)) return r;
+    ranksChanged = true;
+    return {
+      ...r,
+      ...(rank === undefined ? {} : { rank }),
+      ...(line === undefined || r.promotionLine === undefined ? {} : { promotionLine: { ...r.promotionLine, text: line } }),
+    };
+  });
+  let villains = commander.villains;
+  if (commander.villains !== undefined) {
+    const out: Record<string, { lines?: { at_large: string; captured: string; killed: string } }> = {};
+    let villainsChanged = false;
+    for (const [id, v] of Object.entries(commander.villains)) {
+      const lines = v.lines;
+      const replaced = lines === undefined ? {} : Object.fromEntries(VILLAIN_STATES.flatMap((state) => {
+        const t = textIn(overlay.villains, id, state);
+        return t === undefined || t === lines[state] ? [] : [[state, t] as const];
+      }));
+      if (lines === undefined || Object.keys(replaced).length === 0) {
+        out[id] = v;
+        continue;
+      }
+      villainsChanged = true;
+      out[id] = { ...v, lines: { ...lines, ...replaced } };
+    }
+    if (villainsChanged) villains = out;
+  }
+  if (!ranksChanged && villains === commander.villains) return commander;
+  return { ...commander, ...(ranksChanged ? { ranks } : {}), ...(villains === commander.villains ? {} : { villains }) };
+}
+
+// --- region faction and doctrine locale overlay ------------------------------
+//
+// A campaign region's `faction` ("Ashwar Front") and `doctrine` ("tunnels, IEDs, ambush, human terrain") are DATA like a region's name, authored in
+// `en` in data/campaign/world.json, and the region card on the campaign board reads them as one line. A shipped translation is a separate optional
+// file, `data/locales/<lang>/regions.json` (`data/locales/README.md`), layered on at the point `@lions/app` hands the world to a screen
+// (`packages/app/src/region-text.ts`). It is never written into the world JSON: ids, towns, missions and gates are untouched, and only these two
+// texts are replaced, on a COPY. (The region's NAME is a place name: `places.json`.)
+
+/** One locale's region text, keyed by region id. A field the overlay does not carry keeps its `en` text. */
+export interface RegionTextLocaleOverlay {
+  [regionId: string]: { faction?: string; doctrine?: string; src?: { faction?: string; doctrine?: string } };
+}
+
+/** The part of a world the overlay reads: each region's id, faction and doctrine. */
+export interface RegionTextWorld {
+  regions: readonly { id: string; faction: string; doctrine: string }[];
+}
+
+/**
+ * A world with the overlay's faction and doctrine on its regions, as a copy sharing every untouched branch with the source. A null overlay, or one
+ * that replaces nothing in this world, returns `world` BY REFERENCE. Generic, so the raw JSON and the parsed world both come back as themselves.
+ * `Object.hasOwn`, so a region id like `constructor` can never reach the prototype.
+ */
+export function applyRegionTextLocale<W extends RegionTextWorld>(world: W, overlay: RegionTextLocaleOverlay | null): W {
+  if (overlay === null) return world;
+  let changed = false;
+  const regions = world.regions.map((region) => {
+    if (!Object.hasOwn(overlay, region.id)) return region;
+    const o = overlay[region.id];
+    const faction = typeof o?.faction === 'string' && o.faction !== '' && o.faction !== region.faction ? o.faction : undefined;
+    const doctrine = typeof o?.doctrine === 'string' && o.doctrine !== '' && o.doctrine !== region.doctrine ? o.doctrine : undefined;
+    if (faction === undefined && doctrine === undefined) return region;
+    changed = true;
+    return { ...region, ...(faction === undefined ? {} : { faction }), ...(doctrine === undefined ? {} : { doctrine }) };
+  });
+  return changed ? { ...world, regions } : world;
 }
 
 // --- place-name locale overlay -----------------------------------------------

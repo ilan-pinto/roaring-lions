@@ -65,6 +65,26 @@
             "default": false,
             "description": "Every tile of this type is its own structure, with its own HP and its own sprite. For linear structures -- walls, fences -- whose runs are of arbitrary length, and where a breach must be a one-tile hole rather than a whole vanished perimeter. Note this makes roe_penalty a per-tile charge. A compact building leaves this false."
           },
+          "barrier": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "GH-66 (S1): this structure is a barrier. Absent = every structure shipped today, byte for byte. Requires per_tile (a breach opens one tile) and refuses a gate. `blocks` names the mask it writes: \"all\" (default) is the foot mask, as every structure does; \"wheeled\" is the vehicle-only column, so foot units cross it and wheels and tracks do not (a wheeled barrier must be low_profile). `resist` is a per-weapon-class multiplier ON TOP OF the structure damage table, classes left out keep 1.",
+            "properties": {
+              "blocks": {
+                "type": "string",
+                "enum": ["all", "wheeled"],
+                "default": "all"
+              },
+              "resist": {
+                "type": "object",
+                "description": "Weapon class -> multiplier 0..2 on the damage a round of that class does to this structure.",
+                "propertyNames": {
+                  "enum": ["apfsds", "heat", "he", "atgm", "rpg", "small_arms", "hmg", "autocannon", "mortar", "rocket", "interceptor", "demolition", "directed_energy"]
+                },
+                "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2 }
+              }
+            }
+          },
           "color": {
             "type": "string",
             "description": "Presentation only: palette key."
@@ -73,6 +93,12 @@
             "type": "string",
             "pattern": "^[a-z]+\\.[0-9]+$",
             "description": "Presentation only: the palette step (band.index) a mesh building's wall role draws exactly, instead of the lit step of the slice `color` starts. For a wall whose wanted tone is its band's lightest step, which no `color` key can draw."
+          },
+          "garrison_floor_share": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 1,
+            "description": "Presentation only (GH-1704): how far up its roof deck the TOP occupied floor of a multi-floor mesh building stands, as a share of the deck's height (of the highest vertex when the mesh has no deck). Absent: (floors - 1) / floors. Only for a mesh that does not model its own interior floor (it is ignored where it does), and only where an even split would leave a garrison figure's head through the deck: the hall. The sim never reads it; the eye lift is `floors - 1` levels whatever is drawn."
           },
           "wall_self_lit": {
             "type": "number",

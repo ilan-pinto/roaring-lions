@@ -93,6 +93,29 @@ export function orderingViolations(cells: LadderCells, m: LadderMargins = LADDER
   return out;
 }
 
+/**
+ * GH-1391 row 7: a run that was asked for cells and played fewer games than it asked is not a pass, it is a run that did not
+ * look. `asked` names the cells (the `cellKey`s), each must hold exactly `seeds` games for every plan and every level; a missing
+ * cell, a missing plan or level, or a short or long tally is listed. Empty means every asked cell was fully seen.
+ */
+export function shortfalls(cells: LadderCells, asked: readonly string[], seeds: number, plans: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const key of asked) {
+    const byPlan = cells[key];
+    if (byPlan === undefined) {
+      out.push(`${key}: no games were played`);
+      continue;
+    }
+    for (const plan of plans) {
+      for (const level of LADDER_LEVELS) {
+        const n = games(byPlan[plan]?.[level] ?? ZERO);
+        if (n !== seeds) out.push(`${key} ${plan} ${level}: ${n} of ${seeds} games`);
+      }
+    }
+  }
+  return out;
+}
+
 /** What a level states about boosts, as the ladder prints it (`levelBoosts` in tools/validate_computer_levels.mjs). */
 export interface LevelStatement { level: LadderLevel; forceShare: number; withheld: string; income: boolean; vision: boolean }
 

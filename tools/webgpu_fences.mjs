@@ -13,6 +13,29 @@ export const ROAR_FENCE = {
     'the renderer, the net package and packages/app/src/net. A versus room is handed its claim; it never reads the wallet.',
 };
 
+/**
+ * GH-1416 (guard C2 and C9, docs/superpowers/specs/2026-11-15-cosmetics-shelf-design.md section 5): a cosmetic is a look on the member's own
+ * screens and nothing else. The sim, the renderer, the net package, the room's seat builder and the mission start may not import the cosmetics
+ * catalogue, by name or by path, so no cosmetic id can reach a unit type, a command, a seat or a match digest. Two pattern objects
+ * because ESLint's `importNames` and a path group are different shapes; both are spread wherever ROAR_FENCE is, in the SAME option object
+ * (flat config keeps one `no-restricted-imports` object per file, a later block replaces an earlier one).
+ */
+export const COSMETICS_FENCE = [
+  {
+    group: ['**/data/cosmetics', '**/data/cosmetics/*'],
+    message:
+      'A cosmetic (GH-1416) is a look on the member\'s own screens and nothing else: keep data/cosmetics out of the sim, the renderer, ' +
+      'the net package, the seat builder and the mission start. No cosmetic id may reach a unit, a command, a seat or the match digest.',
+  },
+  {
+    group: ['@lions/data'],
+    importNames: ['cosmetics'],
+    message:
+      'A cosmetic (GH-1416) is a look on the member\'s own screens and nothing else: keep `cosmetics` out of the sim, the renderer, ' +
+      'the net package, the seat builder and the mission start. No cosmetic id may reach a unit, a command, a seat or the match digest.',
+  },
+];
+
 /** Dependency direction: app -> render -> sim, data a leaf. */
 export const RENDER_DEP_SELECTOR = {
   selector: 'ImportDeclaration[source.value=/^@lions\\u002F(app|data)/]',
@@ -26,5 +49,5 @@ export const RENDER_DEP_SELECTOR = {
  */
 export const RATCHET_BASE = {
   syntax: [RENDER_DEP_SELECTOR],
-  imports: { patterns: [ROAR_FENCE] },
+  imports: { patterns: [ROAR_FENCE, ...COSMETICS_FENCE] },
 };

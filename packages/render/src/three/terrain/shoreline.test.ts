@@ -9,6 +9,7 @@ import { marshWeightAt, mixTones, shoreTileMask } from './shoreline';
 import { buildGround, buildGroundTiled, spliceGround } from './ground';
 import { buildTerrainSurface } from './surface';
 import { changedTerrainTiles, spliceMask, terrainBuildState, SPLICE_RADIUS_TILES } from './incremental';
+import { chunkSourceOfTiled } from './chunks';
 import { SURFACE_SUBDIVISIONS } from './surface';
 import type { MeshData, TerrainInput } from './types';
 import type { TerrainTones } from '../../api';
@@ -278,7 +279,7 @@ describe('on a map with relief', () => {
     const sAfter = buildTerrainSurface(after);
     const tiledBefore = buildGroundTiled(before, WET, BACKGROUND, sBefore);
     const scatterStub = tiledBefore; // the state wants a scatter mesh; only `ground` is read here
-    const state = terrainBuildState(before, sBefore, tiledBefore, scatterStub, undefined as never);
+    const state = terrainBuildState(before, sBefore, { tiled: tiledBefore, source: chunkSourceOfTiled(tiledBefore) }, { tiled: scatterStub, source: chunkSourceOfTiled(scatterStub) }, undefined as never);
     const changed = changedTerrainTiles(state, after, sAfter);
     expect(changed).not.toBeNull();
     expect(changed![5 * w + 5]).toBe(1);

@@ -472,6 +472,25 @@ export const FOGGED_SCENARIO: Scenario = {
   targetTick: VEHICLE_SCENARIO.targetTick,
 };
 
+/** GH-2053 (Visual A5): the never-seen FOG FLOOR's witness, as the lead ruled it on 6 Dec 2026: Tel Marum free play at tick 30, play zoom. At that tick most
+ *  of the map is unscouted, and the fog pass took never-seen ground to about a fifth of its displayed luma (25/18/8 sRGB, against a documented 58/48/31),
+ *  which read as a cloud shadow. The camera is the boot camera, tile (24, 24) at zoom 1: the framing a player first sees. Own scenario because no
+ *  existing one holds a large never-seen share at play zoom (`fogged` is beit_sahwan_outskirts at zoom 0.5, tick 140).
+ *
+ *  GATED FROM BIRTH, no baseline in the change that adds it: the first entry in an existing environment's manifest comes from the post-merge bless, so
+ *  CI's `visual` job is red until then (the `fogged` precedent, and intended). Do not bless it from the branch. What votes meanwhile is the repaint control and `fogFloor`
+ *  (the never-seen floor check). It has no layer checks. */
+export const FOG_FLOOR_SCENARIO: Scenario = {
+  id: 'fog-floor',
+  description:
+    'tel_marum free play at tick 30, boot camera (24, 24) at zoom 1: most of the map never seen, the witness of the never-seen fog floor (GH-2053).',
+  sandboxMap: 'tel_marum',
+  cameraTile: [24, 24],
+  zoom: 1,
+  ticks: 30, // unused when targetTick is set; kept as documentation of the intended advance
+  targetTick: 30,
+};
+
 /** `vehicle`'s own map, camera and tick under the dusk preset: the same mesh vehicles, lit by the dusk sun and DRAWN THROUGH
  *  THE DUSK COLOUR GRADE (look uplift L2, GH-943; on by default, so no flag is needed). Deliberately not a new framing, for
  *  the reason `DUSK_SCENARIO` gives: the useful comparison is the SAME shot under one more thing.
@@ -731,6 +750,56 @@ export const RAGDOLL_SCENARIO: Scenario = {
   zoom: 2.2,
 };
 
+/** GH-1400: the soft-particle G-visual witness, the frame where a billow meets the ground (the soft-particles design, gate
+ *  G-visual). No other gated frame has one in its WORLD view: a one-run probe (`soft-depth` zero checks on every gated
+ *  scenario, ci.yml run 44300457135) read 0 px on six, 0-2 px perceptual on the vehicle family, and 251 / 167 px on
+ *  `aftermath` / `relief`, every one of those pixels in the MINIMAP, not the world.
+ *
+ *  `aftermath`'s own map, camera, zoom and tick (no unit or live effect in frame, 0 px over 22 fresh-process captures), and
+ *  NOT `&decals`, so `aftermath` does not move. At the capture tick, six `grenade` landings go down on a 3 x 2 lattice
+ *  round the camera through `spawnShellLandingAt` (the body every landing runs), then 45 frames at a FIXED 16 ms age them
+ *  720 ms of FX time, past the fireball, the blast light, the shake and the hit-stop, with the smoke billows still standing
+ *  on the ground. The flipbook draws from a SEEDED stream, and no frame-clock time from the real loop is spent on it
+ *  (the frame loop is frozen before boot): the one exception is `step(0)`'s own repaint at the latched frame time.
+ *
+ *  REFUSES (throws, a gated capture failure) when no billow is live or no soft-particle snapshot exists: a witness of the
+ *  fade with nothing to fade, or with soft particles off, must not read as a pass.
+ *
+ *  No baseline exists in any environment: the first comes from CI and the post-merge bless, after the lead has looked at it.
+ *  CI's `visual` job is red until then (the `fogged`, `aftermath`, `rubble` and `ragdoll` precedent). Do not bless from the
+ *  branch. */
+export const SOFT_SMOKE_SCENARIO: Scenario = {
+  id: 'soft-smoke',
+  description:
+    "aftermath's own map, camera, zoom and tick (qarn_hadid @ (34.5,32), zoom 2.2, tick 300), plus six grenade landings " +
+    'aged 720 ms at a fixed 16 ms frame: smoke billows standing on the ground, the soft-particle fade\'s witness (GH-1400).',
+  sandboxMap: 'qarn_hadid',
+  cameraTile: [34.5, 32],
+  ticks: 20, // unused when targetTick is set
+  targetTick: 300,
+  zoom: 2.2,
+  orders: {
+    atTick: 300,
+    commands: [
+      '{ const r = window.__lions.renderer; ' +
+        // GH-1873: six landings, not PR 1566's twelve. Twelve smoke fields cost CI's SwiftShader about 150 s of GPU time a capture.
+        // GH-1918 follow-up: `grenade` landings, not `rocket`. A rocket lands as `heavy_artillery`, which now throws ejecta jets
+        // and thins its round smoke (`jetsBody`), so at 720 ms the frame is jets in the air and the soft fade had almost nothing
+        // on the ground to fade (soft-depth 2,065 px / 0.0615 on Metal against 7,849 / 0.1955 with that class's jets removed).
+        // A grenade's class throws no jets, so its landing still stands the shell recipe's smoke fields on the ground (7,951 /
+        // 0.1915): the same witness, at the same cost. `soft-smoke.test.ts` refuses a class with jets here.
+        "for (let i = 0; i < 6; i++) r.spawnShellLandingAt('grenade', 32 + (i % 3) * 2.5, 30.75 + Math.floor(i / 3) * 2.5); " +
+        'for (let i = 0; i < 45; i++) r.frame(1, 16); ' +
+        // GH-1873: wait for the GPU HERE, with a 1x1 readback. `frame()` only queues the work; until PR 1746's HUD settle happened to
+        // read pixels back, nothing waited for it, and `page.screenshot` was the first call to need a finished frame: it hit its 30 s
+        // limit behind the queue (three CI runs, 18-22 Nov). The node arm has no `glRenderer`; its settle awaits `whenGpuIdle`.
+        "const gr = r.glRenderer; if (gr) { const gl = gr.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } " +
+        "if (!(r.flipbook && r.flipbook.liveCount > 0)) throw new Error('soft-smoke: no flipbook billow is live'); " +
+        "if (!r.softDepth) throw new Error('soft-smoke: no soft-particle snapshot (soft particles are off at this preset)'); }",
+    ],
+  },
+};
+
 /** `QUIET_SCENARIO`'s own map/camera/tick, replayed under the dusk preset
  *  (ground plan 2, Task 11, spec §3.6). Deliberately not a new framing: the
  *  whole point of this scenario is to let a human compare the SAME shot
@@ -774,11 +843,13 @@ export const SCENARIOS: readonly Scenario[] = [
   VEHICLE_SCENARIO,
   KITTED_SCENARIO,
   FOGGED_SCENARIO,
+  FOG_FLOOR_SCENARIO,
   GRADED_SCENARIO,
   RELIEF_SCENARIO,
   AFTERMATH_SCENARIO,
   RUBBLE_SCENARIO,
   RAGDOLL_SCENARIO,
+  SOFT_SMOKE_SCENARIO,
   DUSK_SCENARIO,
   COMBAT_SCENARIO,
 ];
@@ -795,13 +866,17 @@ function baseUrl(port = 5173): string {
   return `http://localhost:${port}`;
 }
 
-/** The lead's ruling of 18 Nov 2026 (PR 1586): field works are ON by default in every KDF Free play, which draws
+/** The gate's captures opt out of the free-play defaults TWICE over. `layout=table` (GH-1360 S4, the lead's decision on PR 1893): the sandbox's force stands in the
+ *  assembly layout by default now, which moves it into frames framed to hold no unit (an APC at aftermath's edge, the force firing through open-ground), so the captures
+ *  keep the spawn tables' own offsets and the gate's frames stay independent of the start layout (`sandbox-help.ts`, `sandboxLayoutOf`).
+ *
+ *  The lead's ruling of 18 Nov 2026 (PR 1586): field works are ON by default in every KDF Free play, which draws
  *  the production dock over the canvas and spawns a demolition squad at the friendly anchor. A capture is not a
  *  player: every free-play boot the visual gate photographs opts out with this, so its frame stays the frame it
  *  was before that default (`packages/app/src/sandbox-help.ts`, `freePlayDefault`). A mission ignores it, so only
  *  a sandbox scenario carries it. `free-play-opt-out.test.ts` pins every scenario URL and the URL the
  *  menu-host register's vote opens (`screens-check.ts`'s `gotoMenuHostMission`) against the app's own boot pipeline. */
-export const CAPTURE_FREE_PLAY_OPT_OUT = 'works=0';
+export const CAPTURE_FREE_PLAY_OPT_OUT = 'works=0&layout=table';
 
 /** A free-play path a gated capture boots, opted out of the free-play defaults (`CAPTURE_FREE_PLAY_OPT_OUT`):
  *  the menu-scene-host register's sandbox (`screens-check.ts`). Relative, no leading slash. */
@@ -1173,16 +1248,23 @@ export const REPAINT_SCRIPT = `(async () => {
 })()`;
 
 /**
- * GH-943 P0: the HUD's wall-clock animations must have RUN OUT before a node arm photographs. The minimap's alert ring
+ * GH-943 P0: the HUD's wall-clock animations must have RUN OUT before ANY arm photographs (the legacy arm too: it skipped this once, and `relief` read bimodal, 29 px on 25 CI runs and 43 px on one, the extra ~160 faint pixels one minimap ring at the 1268,758 box). The minimap's alert ring
  * (`FLASH_MS` 1400) and ping (`PING_MS` 2500, `packages/app/src/ui/minimap.ts`) fade on WALL time and are drawn only on a sim tick,
  * so the phase a photograph catches is however long the capture step happened to take: on CI's wgpu arm 5 fresh-page captures of
  * `quiet` gave 4 distinct pictures, every difference a 36 x 36 px faint ring on the minimap (443-459 px, max channel delta 11-26).
- * The legacy protocol photographs promptly and was never exposed; the node arms take two extra photographs for the settled-frame
+ * The legacy protocol was thought never exposed because it photographs promptly, but a fast runner catches a ring that has not faded; the node arms take two extra photographs for the settled-frame
  * check, so they wait the animations out and then ask for the minimap's ground (T8: the node photograph is ASYNC, so `groundPhotoSettled()` is awaited, or the first fresh redraw would paint the painted terrain) and redraw the minimap FRESH once (`redrawMinimap(true)`: `redrawGround` would keep the clock of the last draw, ring included), which paints it with no ring. Chrome, not the world:
  * nothing here reaches the renderer or the sim.
+ *
+ * GH-1780: the ground photograph the minimap shows is a MEMO, retaken whenever something drops it (a late ground texture, a
+ * rebuild), so which photograph a capture kept depended on when those landed: on the Mac probe the memo differed on rubble r2 and r3
+ * and on relief r4 while the clocks it recorded were equal, and two fresh photographs at the frozen tick agreed on every run. The
+ * settle now drops the memo (`retakeGroundPhoto`) before the first redraw, so the photograph the minimap carries is the one taken at the
+ * frozen tick, after the wait. The renderer's own photograph path (what is hidden, what is pinned) is unchanged.
  */
 export const HUD_WALL_CLOCK_SETTLE_MS = 2600;
-const NODE_HUD_SETTLE_STATEMENTS = `await new Promise(function (r) { setTimeout(r, ${HUD_WALL_CLOCK_SETTLE_MS}); });
+const HUD_SETTLE_STATEMENTS = `await new Promise(function (r) { setTimeout(r, ${HUD_WALL_CLOCK_SETTLE_MS}); });
+window.__lions.renderer.retakeGroundPhoto?.();
 window.__lions.redrawMinimap();
 await window.__lions.renderer.groundPhotoSettled?.();
 window.__lions.redrawMinimap(true);
@@ -1375,7 +1457,7 @@ ${HIDE_ALERT_FEED_STATEMENTS}
 ${gotoLine}
 ${zoomLine}${ordersLine}${parkLine}${stepLine}
 ${capturePreconditionFor(scenario)}
-${opts.matchNodeRoot !== undefined ? matchNodeStatements(opts.matchNodeRoot) : ''}${arm === 'legacy' ? '' : NODE_HUD_SETTLE_STATEMENTS + 'await window.__lions.renderer.whenGpuIdle();\n'}const c = window.__lions.renderer.camera;
+${opts.matchNodeRoot !== undefined ? matchNodeStatements(opts.matchNodeRoot) : ''}${HUD_SETTLE_STATEMENTS}${arm === 'legacy' ? '' : 'await window.__lions.renderer.whenGpuIdle();\n'}const c = window.__lions.renderer.camera;
 const canvas = window.__lions.renderer.canvas;
 const r = canvas.getBoundingClientRect();
 const bi = window.__lions.renderer.backendInfo();

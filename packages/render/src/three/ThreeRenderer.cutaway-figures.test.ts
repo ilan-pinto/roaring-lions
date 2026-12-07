@@ -63,6 +63,9 @@ interface Private {
   garrisonStationAt: Map<number, [number, number]>;
   cutVolumes: { yCut: number; yTop: number }[];
   garrisonFloors: Map<number, THREE.Mesh>;
+  garrisonStationLift: Map<number, number>;
+  buildingMeshIdleEntities: Map<number, THREE.Object3D>;
+  topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number; modelled: boolean };
   garrisonFloorGroup: THREE.Group;
   fog: Uint8Array;
   updateBuildingMeshes(): void;
@@ -73,7 +76,7 @@ interface Private {
 const W = 16;
 const TEAM = 'demo_squad';
 
-async function setUp(side: number, floors = 1) {
+async function setUp(side: number, floors = 1, typeId = 'house') {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const type: UnitTypeJson = {
     id: TEAM,
@@ -82,12 +85,12 @@ async function setUp(side: number, floors = 1) {
     mobility: { speed_tiles_s: 0.9 },
     sensors: { optics: 1, sight_tiles: 9, signature: 0.6 },
   };
-  const house = sim.addStructureType({ id: 'house', hp_per_tile: 200, height_px: 22, color: 'limestone.3', garrison_slots: 4, floors });
+  const house = sim.addStructureType({ id: typeId, hp_per_tile: 200, height_px: 22, color: 'limestone.3', garrison_slots: 4, floors });
   const s = sim.addStructure(house, [5 * W + 5, 5 * W + 6, 6 * W + 5, 6 * W + 6]);
   const id = sim.spawn(sim.addUnitType(type), side, fx.from(6), fx.from(6));
   sim.state.garrisonedIn[id] = s;
   sim.structures.occupants[s] = 1;
-  const renderer = new ThreeRenderer(sim, OPTS);
+  const renderer = new ThreeRenderer(sim, typeId === 'hall' ? { ...OPTS, garrisonFloorShares: { hall: 0.25 } } : OPTS);
   const priv = renderer as unknown as Private;
   const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${TEAM}.glb`));
   priv.meshUnitTemplates.set(TEAM, [buildMeshUnitTemplate(gltf, 'kdf', `${TEAM}.glb`, TEXTURED_INFANTRY_TYPES.has(TEAM))]);
@@ -95,7 +98,7 @@ async function setUp(side: number, floors = 1) {
   root.scale.setScalar(MESH_SCALE);
   const base = new THREE.MeshStandardMaterial();
   root.add(new THREE.Mesh(new THREE.BoxGeometry(6, 6, 6).translate(0, 3, 0), base));
-  priv.buildingMeshIdleTemplates.set('house', { root, materials: [base], geometries: [] });
+  priv.buildingMeshIdleTemplates.set(typeId, { root, materials: [base], geometries: [] });
   renderer.snapshot();
   renderer.snapshot();
   priv.updateBuildingMeshes();
@@ -169,6 +172,46 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
     expect(three.yCut).toBeGreaterThanOrEqual(two.yCut); // the fixture's roof is only 2 t up, so both press against it
     expect(two.yCut).toBeGreaterThan(one.yCut);
   }, 120_000);
+
+  // GH-1704: a structure's `garrison_floor_share` reaches the fallback. Falsify: stop passing the share to `topFloorLevel` in
+  // `topFloorOf` and this row goes red (the figure stays at half the deck).
+  it('an authored garrison_floor_share (the hall\'s 0.25, handed in as the app does) moves the fallback floor, and the figure with it', async () => {
+    const even = await rows(2);
+    const { priv, frames } = await setUp(0, 2, 'hall');
+    const p = frames(30);
+    expect(priv.cutVolumes.length).toBe(1);
+    expect(even.figureY).toBeCloseTo(1.0, 1); // the fixture's deck is 2 t up: (floors - 1) / floors of it
+    expect(p.y).toBeCloseTo(0.5, 1); // 0.25 of it
+  }, 120_000);
+
+  // GH-1704 (the 21 Nov review's gaps). Falsify: delete `this.garrisonStationLift.clear()` from `placeGarrisonStations` and the first row goes red;
+  // invert the `known.root === root` memo check in `topFloorOf` and the second goes red.
+  it('the station lift empties with the stations: cut, then uncut, no frame holds a lift without a station', async () => {
+    const { priv, id, frames, sim } = await setUp(0, 2);
+    frames(30);
+    expect(priv.garrisonStationLift.get(id), 'cut: lifted').toBeGreaterThan(0);
+    sim.state.garrisonedIn[id] = -1; // the garrison leaves: the cut closes
+    for (let k = 0; k < 90; k++) {
+      priv.updateMeshUnits(1, 10);
+      priv.updateCutaway(1, 10);
+      if (priv.garrisonStationAt.size === 0) expect(priv.garrisonStationLift.size, `frame ${k}`).toBe(0);
+    }
+    expect(priv.garrisonStationAt.size).toBe(0);
+    expect(priv.garrisonStationLift.size).toBe(0);
+  }, 120_000);
+
+  it('the top-floor memo is per CLONE: a re-cloned root is measured again, not read back from the old one', async () => {
+    const { priv } = await setUp(0, 2);
+    const root = priv.buildingMeshIdleEntities.get(0)!;
+    const first = priv.topFloorOf(0, root);
+    expect(priv.topFloorOf(0, root), 'the same clone: the memo').toBe(first);
+    const taller = root.clone(true); // a re-cloned building: same place (same parent), a new root object
+    root.parent?.add(taller);
+    taller.scale.y *= 2; // twice as tall: its deck, and so its fallback floor, stands twice as high
+    taller.updateMatrix(); // building roots are static: their matrix is composed by hand
+    taller.updateMatrixWorld(true);
+    expect(priv.topFloorOf(0, taller).floor).toBeCloseTo(first.floor * 2, 1);
+  }, 60_000);
 
   // The garrison floor cap: a slab at the station height under the troops where the mesh models no floor there.
   // Falsify: never add to `capped` in `placeGarrisonStations` (or force `modelled` true) and the 2- and 3-floor rows go red.

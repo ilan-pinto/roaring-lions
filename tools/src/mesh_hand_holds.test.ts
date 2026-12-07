@@ -117,7 +117,7 @@ const OBJECT_HOLDS: Readonly<Record<string, readonly ObjectHold[]>> = {
 const HOLD_EXEMPT: Readonly<Record<string, string>> = Object.fromEntries(
   [
     ['at_nlos_team', 'open claws: nl_load holds nothing, nl_gun\'s launcher stands apart from him in the store'],
-    ['at_team', 'open claws: at_fire\'s support hand hides behind the launcher, at_spot holds only binoculars'],
+    ['at_team', 'open claws: at_fire\'s support hand hides behind the launcher; at_spot\'s fists (no hand bones) close on the glasses and the carbine\'s grip by formula'],
     ['atgm_cell', 'one claw per man; atgm_crew1 holds nothing'],
     ['breach_team', 'one separable claw, empty in every clip; the support hand is behind the shield'],
     ['charge_squad', 'open claws; chg0 holds no charge'],

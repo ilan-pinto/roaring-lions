@@ -20,11 +20,13 @@ export const ROUTING = {
   R3: { agent: 'mission-author, then playtest', reviewer: null, note: null },
   R4: { agent: 'general-purpose', reviewer: 'sim-guard', note: 'needs sim-guard:approved before merge' },
   R5: { agent: 'backend-engineer', reviewer: 'Opus security review', note: null },
-  R6: { agent: 'blender-art', reviewer: 'tech-artist', note: 'Mac station only' },
+  R6: { agent: 'blender-art', reviewer: 'tech-artist, then art-inspector', note: 'Mac station only; needs art-inspector:approved' },
   R7: { agent: 'general-purpose', reviewer: 'devops-engineer', note: null },
 };
 
-const BLOCKERS = ['factory:blocked', 'parked', 'factory:awaiting-ruling'];
+// `status:in-progress` on a ready-to-build slice means someone has started it (the lead's status rule, 27 Nov): offering it
+// again would dispatch it twice. `status:in-dev` means it is merged to dev, and `status:done` that it already shipped.
+const BLOCKERS = ['factory:blocked', 'parked', 'factory:awaiting-ruling', 'status:in-progress', 'status:in-dev', 'status:done'];
 
 const labelsOf = (issue) => (issue.labels ?? []).map((l) => String(l));
 

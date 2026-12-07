@@ -15,14 +15,14 @@ import { SCENARIOS, threeUrl } from './capture-protocol';
 import { gotoMenuHostMission, menuHostMissionUrl } from './screens-check';
 
 /** What the app boots for a URL: the router's legacy redirect, then the boot's own flag pipeline. */
-function bootOf(search: string): { path: string; works: boolean; strays: string[] } {
+function bootOf(search: string): { path: string; works: boolean; layout: string; strays: string[] } {
   const redirected = legacyRedirect(search);
   const path = redirected?.path ?? '';
   const query = redirected?.query ?? new URLSearchParams(search);
   const free = path.startsWith('/free-play/');
   const missionId = path.startsWith('/mission/') ? decodeURIComponent(path.slice('/mission/'.length)) : null;
   const flags = bootFlags(query, { missionId: free ? null : missionId, inRoom: false }, () => undefined).flags;
-  return { path, works: flags.works, strays: unknownParams(query) };
+  return { path, works: flags.works, layout: bootFlags(query, { missionId: free ? null : missionId, inRoom: false }, () => undefined).layout, strays: unknownParams(query) };
 }
 
 describe('every gated free-play capture opts out of the free-play defaults (the lead, 18 Nov 2026)', () => {
@@ -31,7 +31,7 @@ describe('every gated free-play capture opts out of the free-play defaults (the 
   it('the scenario table has the free-play scenarios this pin is about, gated ones among them (literals)', () => {
     // Not vacuous: an emptied or renamed table would otherwise pass every loop below.
     expect(sandbox.map((s) => s.id).sort()).toEqual(
-      ['aftermath', 'dusk', 'fogged', 'graded', 'kitted', 'open-ground', 'quiet', 'ragdoll', 'relief', 'rubble', 'vehicle'].sort(),
+      ['aftermath', 'dusk', 'fog-floor', 'fogged', 'graded', 'kitted', 'open-ground', 'quiet', 'ragdoll', 'relief', 'rubble', 'soft-smoke', 'vehicle'].sort(),
     );
     expect(sandbox.filter((s) => isGated(BASELINES[s.id as keyof typeof BASELINES])).length).toBeGreaterThanOrEqual(10);
   });
@@ -45,12 +45,22 @@ describe('every gated free-play capture opts out of the free-play defaults (the 
     }
   });
 
+  it('carries layout=table on every free-play scenario URL, on every backend arm (GH-1360 S4: the frames do not depend on the start layout)', () => {
+    for (const s of sandbox) {
+      for (const arm of GPU_ARMS) {
+        const url = new URL(threeUrl(5195, s, arm));
+        expect(url.searchParams.get('layout'), `${s.id}/${arm}`).toBe('table');
+      }
+    }
+  });
+
   it('boots every one of them as a free play with NO field works and nothing the app would warn about', () => {
     for (const s of sandbox) {
       for (const arm of GPU_ARMS) {
         const got = bootOf(new URL(threeUrl(5195, s, arm)).search);
         expect(got.path, `${s.id}/${arm}`).toBe(`/free-play/${s.sandboxMap}`);
         expect(got.works, `${s.id}/${arm}`).toBe(false);
+        expect(got.layout, `${s.id}/${arm}`).toBe('table');
         expect(got.strays, `${s.id}/${arm}`).toEqual([]);
       }
     }
@@ -65,6 +75,7 @@ describe('every gated free-play capture opts out of the free-play defaults (the 
     expect(url.pathname).toBe('/free-play/beit_sahwan_outskirts');
     expect(url.searchParams.get('works')).toBe('0');
     expect(bootFlags(url.searchParams, { missionId: null, inRoom: false }, () => undefined).flags.works).toBe(false);
+    expect(url.searchParams.get('layout')).toBe('table');
   });
 
   it('screens-check.ts opens no free-play path but through that navigation (no bare free-play/ anywhere in it)', () => {
@@ -82,5 +93,12 @@ describe('every gated free-play capture opts out of the free-play defaults (the 
     const url = new URL(threeUrl(5195, s));
     url.searchParams.delete('works');
     expect(bootOf(url.search).works).toBe(true);
+  });
+
+  it('and without the layout opt-out it WOULD boot the assembly: the default the layout pin guards against is real', () => {
+    const s = sandbox[0];
+    const url = new URL(threeUrl(5195, s));
+    url.searchParams.delete('layout');
+    expect(bootOf(url.search).layout).toBe('assembly');
   });
 });

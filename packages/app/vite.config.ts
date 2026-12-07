@@ -6,6 +6,7 @@ import { palettePlugin } from './vite-plugin-palette.ts';
 import { cursorsPlugin } from './vite-plugin-cursors.ts';
 import { assetWatchPlugin } from './vite-plugin-asset-watch.ts';
 import { localesPlugin } from './vite-plugin-locales.ts';
+import { RAPIER_PACKAGE, rapierWasmPlugin } from './vite-plugin-rapier-wasm.ts';
 import { DEMO_CUT_ENV, demoCutDefine, demoCutFromEnv, demoCutPlugin } from './vite-plugin-demo-cut.ts';
 
 // The version shown in the menu and the HUD. Root package.json is the single
@@ -58,7 +59,11 @@ export default defineConfig({
     localesPlugin(new URL('../../data/locales/', import.meta.url), new URL('./src/i18n/', import.meta.url)),
     // GH-1418: `demo-cut.json` beside index.html in a demo build (nothing otherwise), for the packager's check.
     demoCutPlugin(DEMO_CUT),
+    // GH-1874: Rapier's WASM fetched from the file its package ships, not decoded from a base64 literal the page keeps for life.
+    rapierWasmPlugin(),
   ],
+  // GH-1874: served unbundled in dev, so the plugin above sees the module and the WASM URL keeps the package's base.
+  optimizeDeps: { exclude: [RAPIER_PACKAGE] },
   // Build-time constant: no runtime fetch, and it works the same on Pages.
   define: {
     __GAME_VERSION__: JSON.stringify(GAME_VERSION),
@@ -79,10 +84,11 @@ export default defineConfig({
         // GH-943 P3 (T1): the same for the two import-free twin-side modules (`twin-identity.ts`, `material-names.ts`): the legacy
         // clone sites and the node census and twins both read them, and hoisted into ThreeRenderer they make the node backend load
         // the legacy composer (the bundle census caught exactly that). A chunk of their own imports nothing.
+        // GH-1705 A1: `fx-transmittance-blend.ts` joins them for the same reason (the legacy FX and every FX twin call it; import-free).
         codeSplitting: {
           groups: [
             { name: 'simplex-noise', test: /three[\\/]examples[\\/]jsm[\\/]math[\\/]SimplexNoise\.js$/ },
-            { name: 'twin-seam', test: /packages[\\/]render[\\/]src[\\/]three[\\/](twin-identity|material-names)\.ts$/ },
+            { name: 'twin-seam', test: /packages[\\/]render[\\/]src[\\/]three[\\/](twin-identity|material-names|fx-transmittance-blend)\.ts$/ },
           ],
         },
       },

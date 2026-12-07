@@ -136,13 +136,13 @@ Campaign wins pay **credits**: 100 for the win, 40 per carrying secondary object
 
 Spend credits in the **garage** (Brigade on the menu): unlock a unit you have not yet earned, or upgrade it. Most units have three tracks, **armour**, **sensors** and **firepower**, each with up to three tiers, and a bought tier applies to every unit of that type. The Rifle Squad's armour tiers cost 115, 175 and 250 credits. Turn each model in a close-up and read its specification before buying.
 
-**Roar coins** are the second currency, and today they are free. Every player has a coin wallet that survives *New campaign*; coins are earned in the campaign (100 on the first victory, 10 for the first win of each mission, 5 per new star, 100 for finishing the campaign) and the Stores can spend them, at 1 coin = 10 credits, on the same units and upgrade tiers credits buy. **Honestly, what the build does today:** no money moves anywhere (the real-money coin packs are switched off), and the Stores has no cosmetics yet. The project's rule (the lead, 18 Nov 2026) is that **coins buy new units**, and that a coin-bought unit can be used in a match against another player too, through a "Bring your brigade" room, where each player fields what they own, coin buys included. The standard kit stays equal: it fields nothing from either brigade. The Stores sell upgrade tiers for coins as well, with the coins you earn. Brigade credits are earned and never sold.
+**Roar coins** are the second currency, and today they are free. Every player has a coin wallet that survives *New campaign*; coins are earned in the campaign (100 on the first victory, 10 for the first win of each mission, 5 per new star, 100 for finishing the campaign) and the Stores can spend them, at 1 coin = 10 credits, on the same units and upgrade tiers credits buy. **Honestly, what the build does today:** no money moves anywhere (the game is bought once and nothing in it is sold for money, so there are no coin packs), and the Stores has no cosmetics. The project's rule (the lead, 18 Nov 2026) is that **coins buy new units**, for the campaign. A match against another player fields the standard kit for both sides: nothing from either brigade, earned or bought. The Stores sell upgrade tiers for coins as well, with the coins you earn. Brigade credits are earned and never sold.
 
 An optional **account** (Sign in / Sign up on the menu) keeps your campaign, brigade and coins on a server instead of in one browser, and shows your coin balance and its history on the profile page. It is on in the live build when the host has opened sign-in; without an account everything stays in your browser, and the brigade survives **New campaign** either way.
 
 ## Free play
 
-Free play (menu, *free play, any map*) puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 55 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
+Free play (menu, *free play, any map*) puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 56 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
 
 | Option | Adds |
 |---|---|
@@ -187,6 +187,7 @@ Both of you need the same version of the game: reload the page if the room repor
 | Milh Flats, Bir Milh | 48 x 48 | no | Destroy the camp, Points race |
 | Milh Flats (large) | 96 x 96 | no | Points race, Capture the flag |
 | Rujm Sawda, The Black Cairn | 80 x 80 | no | Points race, Capture the flag |
+| The Long Crest | 96 x 96 | no | none (annihilation only) |
 
 In a KDF-against-Sarim room only annihilation is offered, except *Destroy the camp*, which both Wadi Tarfan maps also offer there. *Destroy the camp* razes the enemy camp before they raze yours. *Capture the flag* means holding the enemy flag ground, alone, for a set time before they hold yours. A points race is won on points from held ground and kills.
 
@@ -201,8 +202,8 @@ In a KDF-against-Sarim room only annihilation is offered, except *Destroy the ca
 - Each of you sees only what your own side sees. Enemy fire from fog draws no tracer, and a hidden enemy cannot be selected.
 - `Esc` pauses: three pauses each, 90 seconds each, and only the player who paused can resume early.
 - If a window reloads or drops, it rejoins by itself and catches up; the other shows "Waiting for ..." while it does. A seat that stays gone for 60 seconds forfeits.
-- A match ends when its win condition is met, when a force has no armed unit left, when someone surrenders, leaves or forfeits by disconnecting, or at the time cap: 25 minutes, 35 on Rujm Sawda and the two 96 x 96 maps. At the cap the larger surviving force wins.
-- **Bring your brigade** is a host toggle, for friends only: each of you fields the upgrades you have bought. The default is the same standard kit for both.
+- A match ends when its win condition is met, when a force has no armed unit left, when someone surrenders, leaves or forfeits by disconnecting, or at the time cap: 25 minutes, 35 on Rujm Sawda and the three 96 x 96 maps. At the cap the larger surviving force wins.
+- **The kit** is the same standard kit for both players. Nothing from either brigade, earned or bought, goes into a match.
 - Formations (`r` `t` `y`) work in a room, except in the Tel Marum match with camps and income.
 - If the two simulations ever disagree, the match is halted and marked void, never silently patched up.
 

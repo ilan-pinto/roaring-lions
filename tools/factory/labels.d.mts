@@ -6,6 +6,7 @@ export interface ExistingLabel { name: string; color: string; description?: stri
 export interface LabelPlan { create: Label[]; update: (Label & { from: string })[] }
 export const LABELS_PATH: URL;
 export const FACTORY_STATES: readonly string[];
+export const STATUS_LABELS: readonly string[];
 export const RISK_CLASSES: readonly string[];
 export function problemsOf(doc: unknown): string[];
 export function planLabelSync(existing: readonly ExistingLabel[], wanted: readonly Label[]): LabelPlan;

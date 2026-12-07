@@ -23,8 +23,11 @@ const ORIGIN = 'https://roaring-lions.pint12.workers.dev';
 /** sha256 of `JSON.stringify(transcript)` for today's env shape, recorded against origin/main's routes.ts.
  *  GH-1797 (deliberate): the create body and every ticket the routes sign gain the room's `inst` (the seeded transcript
  *  mints 32 zeros). The old digest was `2576cc62...3c7970`; the two transcripts, decoded (bodies, hex request bodies, ticket
- *  payloads, `Bearer` headers), are equal once `inst` is removed from them, so nothing else in today's bytes moved. */
-const TODAY_TRANSCRIPT_SHA256 = 'd349bf076818e17d327b6e86affe78841554a419863f14f0abb72212d3b47345';
+ *  payloads, `Bearer` headers), are equal once `inst` is removed from them, so nothing else in today's bytes moved.
+ *  GH-2045 (deliberate): the room's create body loses `"kit":"matched","tiers":{},"specials":[]` and every join body loses `"tiers":{},"specials":[]`
+ *  (the brigade kit and its claim are gone, so the routes forward neither). The old digest was `d349bf07...b47345`; the two
+ *  transcripts, decoded, differ in exactly those keys and nothing else. */
+const TODAY_TRANSCRIPT_SHA256 = 'ba537978232064c2a2b7ea58014090029b40de7b802fc4ff2ac5c207859f802c';
 
 interface Call { ns: string; id: string; method: string; url: string; headers: [string, string][]; body: string }
 const hex = (b: ArrayBuffer): string => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');

@@ -1,6 +1,14 @@
 /**
  * GH-943 WebGPU P3 (T7): the NODE twin of the decal pools' material (`decal-pool.ts`, `createDecalMaterial`): every crater,
- * scorch, oil, rubble, tread, tyre and churn mark, and the crater rim, as one `NodeMaterial` both pools draw with.
+ * scorch, oil, rubble, tread, tyre, churn, scuff, ejecta and wear mark, and the crater rim, as one `NodeMaterial` both pools draw with.
+ *
+ * GH-1892: the crater's four-harmonic outline (`craterRadiusOps`) and the `ejecta` blanket (`ejectaAlphaOps`, its fan in
+ * `aDecal.w`) reach this twin through the shared `decalAlphaOps` / `craterGradOps` it already builds, with no wiring of its own;
+ * `decal-pool.node.test.ts` pins both in the compiled program.
+ *
+ * GH-2056: the `wear` kind (index 9, colour `COLOUR_WEAR`, the palette's ninth entry) reaches this twin the same way, through
+ * `decalAlphaOps`; `uColors` is sized from the legacy record (`paletteSize`), so the ninth colour needs no wiring here either. A stamp
+ * the `ground-wear` debug layer hides carries `HIDDEN_KIND_INDEX` (15), which no `kindIs` matches: opacity 0, discarded, as in GLSL.
  *
  * What it mirrors, in the order of the legacy material's fragment:
  *   1. the vertex stage: `aOffset` (smooth), `aDecal` and `aGround` (FLAT, so the kind and seed are the exact values the pool
@@ -9,8 +17,8 @@
  *      frame), the sun's shadow, and the control B tap at `worldXZ / uMapSize` (an implicit-gradient tap: never inside a branch);
  *   3. the off-map discard;
  *   4. the kind's opacity and palette index, BRANCH-FREE (`decalAlphaOps`, every kind evaluated, the kind's own selected), the
- *      colour from `uColors[8]`, the ground tone rebuilt from `aGround` and control B's road (`decalGroundToneOps`, the ground's own
- *      `roadBands`), and `outRatio = 1 + a (colour / max(ground, 1e-4) - 1)` (`decalMultiplierOps`);
+ *      colour from `uColors[paletteSize]` (9 since GH-2056), the ground tone rebuilt from `aGround` and control B's road
+ *      (`decalGroundToneOps`, the ground's own `roadBands`), and `outRatio = 1 + a (colour / max(ground, 1e-4) - 1)` (`decalMultiplierOps`);
  *   5. the crater rim: central differences of `craterHeightOps` (e = 0.01) bump-mapped onto the facet, and the ratio multiplied by
  *      `irradiance(n1) / irradiance(n0)` (`decalRimRatioOps`), on a crater with the rim gain on (`decalOutRatioOps`);
  *   6. the discard at `a <= 0`, and `vec4(outRatio, 1)`.
@@ -312,6 +320,7 @@ export function buildNodeDecal(deps: DecalTwinDeps, legacy: DecalLegacy): NodeDe
   let controlA: DN | null = null;
   let blendKnobs: Parameters<typeof maths.heightBlend.tone<N>>[4] | null = null;
   if (hb !== undefined) {
+    // The slope band is the record's `options.slope`, handed to the tone function below (a compile-time literal, like the ground's): a crater lip keeps the blended colour.
     // Re-bound each render through the carrier `uMapSize`, as the ground's field tap and control B are (a texture node's own update does not survive setup).
     const field = TSL.texture(hb.field, mapUv);
     heightField = field;
@@ -382,7 +391,7 @@ export function buildNodeDecal(deps: DecalTwinDeps, legacy: DecalLegacy): NodeDe
     const blended =
       blendKnobs === null || ctlA === null
         ? ground
-        : maths.heightBlend.tone(o, ground, [fx.r, fx.g, fx.b], maths.heightBlend.soil(o, ctlA.r, ctlB.r, ctlA.b), blendKnobs);
+        : maths.heightBlend.tone(o, ground, [fx.r, fx.g, fx.b], maths.heightBlend.soil(o, ctlA.r, ctlB.r, ctlA.b), blendKnobs, hb?.options.slope);
     const tone = maths.groundToneOps(o, blended, roadTone, shoulderTone, ctlB.g, ctlB.a, roadOn, maths.roadRangeTiles);
     const base = TSL.vec3(1, 1, 1).toVar();
     base.assign(maths.multiplierOps(o, colour, tone, a));

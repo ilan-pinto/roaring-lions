@@ -412,6 +412,7 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   vent: { ids: 'ids', mode: ['raid', 'exit'] },
   attack: { ids: 'ids', target: 'int' },
   rescue: { ids: 'ids', target: 'int' },
+  tend: { ids: 'ids', target: 'int' },
   build: { side: 'int', unit: 'str', line: { opt: 'int' } },
   cancelBuild: { side: 'int', line: 'int', index: 'int' },
   setRally: { side: 'int', line: 'int', x: 'int', y: 'int' },
@@ -812,6 +813,23 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
   for (let i = 0; i < civFire.length; i++) {
     if (civFire[i] > 1) throw new SnapshotRefused(`entity ${i}: civilian-fire flag ${civFire[i]} is not 0 or 1`);
     if (civFire[i] === 1 && self.civFireLive !== true) throw new SnapshotRefused(`entity ${i}: civilian-fire flag set with civFireLive false`);
+  }
+  // GH-66 S1: the wheeled-barrier column is 0 or 1, and a set tile needs the fold on (`addStructure` writes both together): a 1 with
+  // `barrierLive` false would stop vehicles while hash() ignored it, so two peers could part unseen.
+  const barrierWheel = self.barrierWheel as Uint8Array;
+  for (let t = 0; t < barrierWheel.length; t++) {
+    if (barrierWheel[t] > 1) throw new SnapshotRefused(`tile ${t}: barrier column ${barrierWheel[t]} is not 0 or 1`);
+    if (barrierWheel[t] === 1 && self.barrierLive !== true) throw new SnapshotRefused(`tile ${t}: barrier column set with barrierLive false`);
+  }
+
+  // GH-1896: each side's aircraft-only clock is -1 or a tick the match has reached, and a set clock needs the rule on in the world it lands
+  // in (the target's own `airOnlyGrace`, rebuilt by `buildMatchWorld`): a clock restored into a world with the rule off would run while hash()
+  // ignored it, so two peers could part unseen (the same reason as the civilian-fire flag above).
+  const airSince = self.airOnlySince as Int32Array;
+  for (let side = 0; side < airSince.length; side++) {
+    if (airSince[side] < -1) throw new SnapshotRefused(`side ${side}: aircraft-only clock ${airSince[side]} is below -1`);
+    if (airSince[side] > (self.tickCount as number)) throw new SnapshotRefused(`side ${side}: aircraft-only clock ${airSince[side]} is after tick ${self.tickCount as number}`);
+    if (airSince[side] >= 0 && (self.airOnlyGrace as number) === 0) throw new SnapshotRefused(`side ${side}: aircraft-only clock set with the rule off`);
   }
 
   // ---- the tail: bounded by a fixed cap and by what is left of the input.

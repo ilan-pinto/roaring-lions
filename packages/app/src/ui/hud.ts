@@ -26,7 +26,7 @@
 // that the strip's inline clock and the big centred clock cannot derive the
 // same number twice, and so that "can this selection unload" is answered once.
 
-import { FIELD_FIX_TICKS, fx, type HitProjection, type Sim } from '@lions/sim';
+import { FIELD_FIX_TICKS, WOUND_DOWN, WOUND_STABILISED, fx, type HitProjection, type Sim } from '@lions/sim';
 import type { KitLevel } from '@lions/data';
 import { isOwnSide } from '@lions/render';
 import type { ResolvedCommander } from '../campaign';
@@ -41,7 +41,7 @@ import type { Disposer } from '../shell/router';
 import { confirmDialog } from './confirm';
 import { leaveCopy } from './leave-copy';
 import { escapeHtml } from './escape-html';
-import { kitIconSignDecorHtml, kitIconSignHtml, kitPipsHtml, withKitSign, type KitSummary } from './kit-sign';
+import { kitIconSignDecorHtml, kitIconSignHtml, kitPipsHtml, withKitSign, type IconBranch, type KitSummary } from './kit-sign';
 import { flash, leave, titleCard } from './motion';
 import { markSvg } from './mark';
 import { fireState } from './fire-state';
@@ -75,6 +75,7 @@ import { formationCheckpointOf, formationMemberView, formationOfUnit, formationU
 import { formationGlyphHtml, formationTipHtml } from './formation-view';
 import { heldHoverTarget, heldReadout, silentInBuilding, type HeldReadout } from './held-readout';
 import { auraChipKey, type WorksCardModel } from './works-model';
+import { medicCardLine } from './medic-card';
 import {
   beatDwellMs,
   clockText,
@@ -271,9 +272,9 @@ function statusMarkHtml(mark: ChipMark, size: number): string {
  *  built here for an unkitted one too -- with the kit sign kept IMMEDIATELY
  *  after the art (theme.css sizes the chip's stars by the adjacent-sibling
  *  selector `.rl-chip__art + .rl-kit-icon`) and the pinned mark after it. */
-function chipArtHtml(artHtml: string, kit: KitLevel, mark: ChipMark | null): string {
-  if (mark === null) return withKitSign(artHtml, kit);
-  return `<span class="rl-kit-host">${artHtml}${kitIconSignHtml(kit)}${statusMarkHtml(mark, PIN_MARK_CHIP)}</span>`;
+function chipArtHtml(artHtml: string, kit: KitLevel, mark: ChipMark | null, branches?: readonly IconBranch[]): string {
+  if (mark === null) return withKitSign(artHtml, kit, branches);
+  return `<span class="rl-kit-host">${artHtml}${kitIconSignHtml(kit, branches)}${statusMarkHtml(mark, PIN_MARK_CHIP)}</span>`;
 }
 
 /** The attributes that name a strip control across `renderStrip`'s 4 Hz
@@ -2248,6 +2249,12 @@ export class Hud {
     return `<div class="rl-fire__click">${t('hud.fire.clickAdvances')}</div>`;
   }
 
+  /** GH-1946: is this man lying wounded (down, or stabilised and waiting)? */
+  private isDown(id: number): boolean {
+    const w = this.deps.sim.state.woundState[id];
+    return w === WOUND_DOWN || w === WOUND_STABILISED;
+  }
+
   private projectedFireHtml(): string {
     const sim = this.deps.sim;
     // Not named `t`: this class is the one place in the file that would
@@ -2256,6 +2263,12 @@ export class Hud {
     if (hoverId < 0 || sim.state.alive[hoverId] === 0) return '';
     const sel = this.deps.getSelection().filter((i) => sim.state.alive[i] === 1);
     if (sel.length === 0) return '';
+    // GH-1946: over a casualty a selected medic can reach, the click is a rescue, and the panel says so in place of the odds of a shot
+    // nobody is taking (the cursor is the one word for "this click rescues", `resolvePointer`'s rescue rung).
+    if (this.deps.hoverCursor?.() === 'rescue') {
+      const man = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
+      return `<div class="rl-label">${t('hud.rescue.heading', { target: escapeHtml(man) })}</div><div class="rl-fire__click">${t('hud.rescue.click')}</div>`;
+    }
 
     const MAX_ROWS = 6;
     const rows: string[] = [];
@@ -2681,6 +2694,11 @@ export class Hud {
     return this.deps.kitLevelOf?.(typeId) ?? 0;
   }
 
+  /** The branches `deps.kitOf` reports for a type (GH-1384): what the kit sign splits its corner star for. Undefined with no dep or no branch, so the sign is today's. */
+  private kitBranches(typeId: string): readonly IconBranch[] | undefined {
+    return this.deps.kitOf?.(typeId)?.branches;
+  }
+
   // ------------------------------------------------------------------
   // Multi-select: one chip per unit type.
   // ------------------------------------------------------------------
@@ -2696,7 +2714,7 @@ export class Hud {
         bucket: roleBucket(type),
         hp: fx.toNumber(st.hp[i]),
         hpMax: fx.toNumber(type.hp),
-        routed: st.routed[i] === 1,
+        routed: st.routed[i] === 1 && st.woundState[i] !== WOUND_DOWN && st.woundState[i] !== WOUND_STABILISED,
         pinned: st.pinned[i] === 1,
         moving: st.moving[i] === 1,
         suppression: fx.toNumber(st.suppression[i]),
@@ -2740,7 +2758,7 @@ export class Hud {
           // so the root is positioned only for a chip that has one -- every
           // other chip stays byte-identical to the one drawn before.
           `${c.loaned > 0 ? ' data-loan="1"' : ''}>` +
-          chipArtHtml(this.artHtml(c.typeId, c.bucket, 'rl-chip__art', CHIP_MARK, 'chip'), kit, c.mark) +
+          chipArtHtml(this.artHtml(c.typeId, c.bucket, 'rl-chip__art', CHIP_MARK, 'chip'), kit, c.mark, c.own ? this.kitBranches(c.typeId) : undefined) +
           `<div class="rl-chip__body">` +
           `<div class="rl-chip__top">` +
           // The name in its own span: `text-overflow`/wrapping does nothing
@@ -2902,7 +2920,8 @@ export class Hud {
     // sim's own).
     const supp = fx.toNumber(st.suppression[id]);
     const pinned = st.pinned[id] === 1;
-    const routed = st.routed[id] === 1;
+    // GH-1946: a man lying wounded is not broken: the sim flags him routed, and the card must not say he is running.
+    const routed = st.routed[id] === 1 && !this.isDown(id);
     const band = combatBand(supp, pinned, routed);
     const damage = vehicleDamage(st.mobilityKilled[id] === 1, st.firepowerKilled[id] === 1, st.mobilityDamaged[id] === 1);
     const state = (cls: string, word: string, mark?: string, tip?: 'pinned'): string =>
@@ -2982,6 +3001,9 @@ export class Hud {
         })
       : null;
     if (auraChip !== null) flags.push(`<span class="rl-good">${t(auraChip)}</span>`);
+    // GH-1946: a medic with the tend job says what it is doing (own units only; card text, never a world mark).
+    const medicLine = own && type.rescue !== null ? medicCardLine({ tendRadiusSq: type.rescue.tendRadiusSq, state: st.medState[id], patientName: st.medTarget[id] >= 0 ? sim.unitTypes[st.typeIdx[st.medTarget[id]]].name : null }) : null;
+    if (medicLine !== null) flags.push(t(medicLine.key, medicLine.params));
     if (type.hasAps) {
       // GH-884: a type with a reserve names it (card text only, never a world mark).
       const apsText =
@@ -3069,7 +3091,7 @@ export class Hud {
       // The frame's summary level, beside the name's three-track pips (D2).
       // `kitPipsHtml` below already names the level to a screen reader, so
       // this copy is decorative only -- one announcement, not two.
-      kitIconSignDecorHtml(isOwnSide(st.side[id], this.viewer) ? this.kitLevel(type.id) : 0) +
+      kitIconSignDecorHtml(isOwnSide(st.side[id], this.viewer) ? this.kitLevel(type.id) : 0, isOwnSide(st.side[id], this.viewer) ? this.kitBranches(type.id) : undefined) +
       // GH-262, pass C2/C4: the status mark, bottom-left -- the one the
       // condition line below leads with.
       (cornerMark !== null ? statusMarkHtml(cornerMark, PIN_MARK_CARD) : '') +

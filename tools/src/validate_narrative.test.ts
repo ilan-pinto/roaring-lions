@@ -9,12 +9,24 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  buildEnglishChallenges,
+  buildEnglishCommander,
+  buildEnglishRegionText,
+  buildEnglishStructures,
   buildEnglishUnits,
+  challengeOverlayFailures,
+  commanderOverlayFailures,
   commanderRankFailures,
+  englishCommanderFailures,
+  englishChallengeFailures,
+  englishRegionTextFailures,
+  englishStructureFailures,
   englishUnitFailures,
   narrativeTextFailures,
   overlayFailures,
+  regionTextOverlayFailures,
   sourceHash,
+  structureOverlayFailures,
   unitOverlayFailures,
   removeTriggerFailures,
   triggerLabelFailures,
@@ -450,6 +462,399 @@ describe('the English unit catalogue (GH-1406 part 5)', () => {
     expect(englishUnitFailures('en/units.json', gone, units).join('\n')).toContain('no entry for unit "a_unit"');
     expect(englishUnitFailures('en/units.json', { ...good(), ghost: { name: 'x', src: {} } }, units).join('\n')).toContain('"ghost", which is not a unit in data/units (stale)');
     expect(englishUnitFailures('en/units.json', null, units)).toHaveLength(1);
+  });
+});
+
+describe('structureOverlayFailures (GH-1406)', () => {
+  const structures = new Map<string, object>([
+    ['sandbag_wall', { id: 'sandbag_wall', name: 'Sandbag Wall' }],
+    ['clinic', { id: 'clinic', name: 'Clinic' }],
+  ]);
+  const fine = { sandbag_wall: { name: 'Mur de sacs', src: { name: h8('Sandbag Wall') } } };
+
+  it('passes a well-formed overlay, an empty one, and a null one', () => {
+    expect(structureOverlayFailures('fr/structures.json', { ...fine, clinic: { name: 'Dispensaire', src: { name: h8('Clinic') } } }, structures)).toEqual([]);
+    expect(structureOverlayFailures('fr/structures.json', {}, structures)).toEqual([]);
+    expect(structureOverlayFailures('fr/structures.json', null, structures)).toEqual([]);
+  });
+  it('fails a type id that is not in the catalogue (a typo would otherwise ship doing nothing)', () => {
+    expect(structureOverlayFailures('f', { sandbag_wal: { name: 'x' } }, structures).join('\n')).toContain('names structure "sandbag_wal", which is not a type in data/structures.json');
+  });
+  it('fails a key the overlay does not read, and a blurb (a structure has none)', () => {
+    expect(structureOverlayFailures('f', { sandbag_wall: { ...fine.sandbag_wall, hp_per_tile: 5 } }, structures).join('\n')).toContain('carries "hp_per_tile"; a structure overlay may carry only name and src');
+    expect(structureOverlayFailures('f', { sandbag_wall: { ...fine.sandbag_wall, blurb: 'x' } }, structures).join('\n')).toContain('carries "blurb"');
+  });
+  it('fails an empty, padded, over-long or non-string name', () => {
+    const one = (name: unknown) => structureOverlayFailures('f', { sandbag_wall: { name, src: { name: h8('Sandbag Wall') } } }, structures).join('\n');
+    expect(one('')).toContain('name must be a non-empty string');
+    expect(one('   ')).toContain('name must be a non-empty string');
+    expect(one(7)).toContain('name must be a non-empty string');
+    expect(one(' Mur')).toContain('leading or trailing space');
+    expect(one('x'.repeat(49))).toContain('49 characters; a structure name is capped at 48');
+    expect(one('x'.repeat(48))).toBe('');
+  });
+  it('fails an entry that is not an object, and an overlay that is not an object', () => {
+    expect(structureOverlayFailures('f', { sandbag_wall: 'Mur' }, structures).join('\n')).toContain('overlay is not an object');
+    expect(structureOverlayFailures('f', ['Mur'], structures).join('\n')).toContain('is not a JSON object');
+  });
+  describe('the stale-translation guard', () => {
+    it('a translated name with no src hash, or the wrong one, is a failure for a shipped language', () => {
+      expect(structureOverlayFailures('f', { sandbag_wall: { name: 'Mur' } }, structures).join('\n')).toContain(`carries no src hash for it: copy src.name (${h8('Sandbag Wall')})`);
+      const out = structureOverlayFailures('f', { sandbag_wall: { name: 'Mur', src: { name: h8('Sandbag Wal') } } }, structures).join('\n');
+      expect(out).toContain('is stale');
+      expect(out).toContain(h8('Sandbag Wall'));
+    });
+    it('the same fault is LAG, not a failure, for a staged language', () => {
+      const lag: string[] = [];
+      expect(structureOverlayFailures('f', { sandbag_wall: { name: 'Mur' } }, structures, { staged: true, lag })).toEqual([]);
+      expect(lag).toHaveLength(1);
+      const stale: string[] = [];
+      expect(structureOverlayFailures('f', { sandbag_wall: { name: 'Mur', src: { name: '00000000' } } }, structures, { staged: true, lag: stale })).toEqual([]);
+      expect(stale.join('\n')).toContain('is stale');
+    });
+    it('a malformed src is a failure even for a staged language', () => {
+      const one = (src: unknown) => structureOverlayFailures('f', { sandbag_wall: { name: 'Mur', src } }, structures, { staged: true, lag: [] }).join('\n');
+      expect(one({ name: 'XYZ' })).toContain('not 8 lowercase hex characters');
+      expect(one({ name: h8('Sandbag Wall').toUpperCase() })).toContain('not 8 lowercase hex characters');
+      expect(one({ blurb: 'abcdef12', name: h8('Sandbag Wall') })).toContain('src carries "blurb"');
+      expect(one('x')).toContain('src is not an object');
+    });
+    it('a src for a name the entry does not translate is a failure', () => {
+      expect(structureOverlayFailures('f', { sandbag_wall: { src: { name: 'abcdef12' } } }, structures).join('\n')).toContain('src names name, which this entry does not translate');
+    });
+  });
+});
+
+describe('the English structure catalogue (GH-1406)', () => {
+  const structures = [
+    { id: 'b_type', name: 'Bee Hive' },
+    { id: 'a_type', name: 'Ay Hut' },
+    { id: 'nameless' },
+  ];
+  const good = () => JSON.parse(JSON.stringify(buildEnglishStructures(structures))) as Record<string, Record<string, unknown>>;
+  it('is sorted by id, carries each name with its hash, and skips a type with no name', () => {
+    expect(good()).toEqual({
+      a_type: { name: 'Ay Hut', src: { name: h8('Ay Hut') } },
+      b_type: { name: 'Bee Hive', src: { name: h8('Bee Hive') } },
+    });
+    expect(Object.keys(good())).toEqual(['a_type', 'b_type']);
+  });
+  it('passes itself, and fails on an edit to a name, to a hash, an extra key, a missing and a stale entry', () => {
+    expect(englishStructureFailures('en/structures.json', good(), structures)).toEqual([]);
+    const text = good();
+    text.b_type.name = 'Bee House';
+    expect(englishStructureFailures('en/structures.json', text, structures).join('\n')).toContain('structure "b_type" name differs from data/structures.json');
+    const hash = good();
+    (hash.b_type.src as Record<string, string>).name = '00000000';
+    expect(englishStructureFailures('en/structures.json', hash, structures).join('\n')).toContain('structure "b_type" src.name is not the hash of the structure file');
+    const extra = good();
+    extra.b_type.blurb = 'x';
+    expect(englishStructureFailures('en/structures.json', extra, structures).join('\n')).toContain('structure "b_type" carries "blurb"');
+    const gone = good();
+    delete gone.a_type;
+    expect(englishStructureFailures('en/structures.json', gone, structures).join('\n')).toContain('no entry for structure "a_type"');
+    expect(englishStructureFailures('en/structures.json', { ...good(), ghost: { name: 'x', src: {} } }, structures).join('\n')).toContain('"ghost", which is not a structure type in data/structures.json (stale)');
+    expect(englishStructureFailures('en/structures.json', null, structures)).toHaveLength(1);
+  });
+});
+
+describe('challengeOverlayFailures (GH-1406)', () => {
+  const library = { amendments: [{ id: 'light_order', label: 'Light order', blurb: 'One squad fewer.' }, { id: 'no_medic', label: 'Medics stay back', blurb: 'No medics.' }] };
+  const missions = [
+    { mission: 'm1', own: [{ id: 'own_one', label: 'Own one', blurb: 'Its own.' }], challenge: { id: 'c_one', label: 'Challenge one', blurb: 'Win it.' } },
+    { mission: 'm2', challenge: { id: 'c_two', label: 'Challenge two', blurb: 'Win it too.' } },
+  ];
+  const fine = {
+    amendments: { light_order: { label: 'Ordre léger', blurb: 'Un fusil de moins.' }, own_one: { label: 'Le sien' } },
+    challenges: { c_one: { label: 'Défi un' } },
+    src: {
+      'amendments.light_order.label': h8('Light order'),
+      'amendments.light_order.blurb': h8('One squad fewer.'),
+      'amendments.own_one.label': h8('Own one'),
+      'challenges.c_one.label': h8('Challenge one'),
+    },
+  };
+  const check = (o: unknown, opts?: object) => challengeOverlayFailures('fr/challenges.json', o, library, missions, opts).join('\n');
+
+  it('passes a well-formed overlay, a partial one, an empty one and a null one', () => {
+    expect(check(fine)).toBe('');
+    expect(check({ challenges: {} })).toBe('');
+    expect(check({})).toBe('');
+    expect(check(null)).toBe('');
+  });
+  it('fails an id that is in no table: a library or own amendment is looked up by its own id, a challenge by its own', () => {
+    expect(check({ amendments: { light_ordr: { label: 'x' } } })).toContain('names amendments "light_ordr", which is not in data/challenges');
+    expect(check({ challenges: { c_zero: { label: 'x' } } })).toContain('names challenges "c_zero", which is not in data/challenges');
+    expect(check({ challenges: { light_order: { label: 'x' } } })).toContain('names challenges "light_order"'); // an amendment id in the challenge table
+    expect(check({ amendments: { c_one: { label: 'x' } } })).toContain('names amendments "c_one"'); // a challenge id in the amendment table
+  });
+  it('fails a key the overlay does not read, and a field other than label and blurb', () => {
+    expect(check({ ...fine, ops: [] })).toContain('overlay carries "ops"; a challenge overlay may carry only amendments, challenges and src');
+    expect(check({ amendments: { light_order: { ops: [] } } })).toContain('carries "ops"; a challenge overlay may carry only label and blurb');
+  });
+  it('fails an empty, padded, over-long or non-string text, and holds the schema caps exactly (label 32, blurb 160)', () => {
+    const one = (field: string, v: unknown) => check({ amendments: { light_order: { [field]: v } } });
+    expect(one('label', '')).toContain('must be a non-empty string');
+    expect(one('label', 7)).toContain('must be a non-empty string');
+    expect(one('label', ' x')).toContain('leading or trailing space');
+    expect(one('label', 'x'.repeat(33))).toContain('is 33 characters; a label is capped at 32');
+    expect(one('label', 'x'.repeat(32))).not.toContain('capped');
+    expect(one('blurb', 'x'.repeat(161))).toContain('is 161 characters; a blurb is capped at 160');
+    expect(one('blurb', 'x'.repeat(160))).not.toContain('capped');
+  });
+  it('fails a table or an entry that is not an object, and an overlay that is not an object', () => {
+    expect(check({ amendments: [] })).toContain('amendments is not an object');
+    expect(check({ amendments: { light_order: 'x' } })).toContain('amendments.light_order is not an object');
+    expect(check([])).toContain('is not a JSON object');
+  });
+  it('fails a translation of a field the source does not have', () => {
+    const noBlurb = { amendments: [{ id: 'a', label: 'A' }] };
+    expect(challengeOverlayFailures('f', { amendments: { a: { blurb: 'x' } } }, noBlurb, [])[0]).toContain('translates a blurb the source does not have');
+  });
+  describe('the stale-translation guard', () => {
+    it('a translated text with no src hash, or the wrong one, is a failure for a shipped language', () => {
+      expect(check({ amendments: { light_order: { label: 'Ordre' } } })).toContain(`carries no src hash for it: copy src.amendments.light_order.label (${h8('Light order')})`);
+      const stale = check({ amendments: { light_order: { label: 'Ordre' } }, src: { 'amendments.light_order.label': h8('Light orde') } });
+      expect(stale).toContain('is stale');
+      expect(stale).toContain(h8('Light order'));
+    });
+    it('the same faults are LAG for a staged language, collected and not failed', () => {
+      const lag: string[] = [];
+      expect(check({ amendments: { light_order: { label: 'Ordre' } } }, { staged: true, lag })).toBe('');
+      expect(lag).toHaveLength(1);
+      const stale: string[] = [];
+      expect(check({ challenges: { c_one: { label: 'Défi' } }, src: { 'challenges.c_one.label': '00000000' } }, { staged: true, lag: stale })).toBe('');
+      expect(stale.join('\n')).toContain('is stale');
+    });
+    it('a malformed src, and a src for a text the file does not translate, are failures even for a staged language', () => {
+      const staged = (src: unknown) => check({ amendments: { light_order: { label: 'Ordre' } }, src }, { staged: true, lag: [] });
+      expect(staged({ 'amendments.light_order.label': 'XYZ' })).toContain('not 8 lowercase hex characters');
+      expect(staged({ 'amendments.light_order.label': h8('Light order'), 'amendments.light_order.blurb': 'abcdef12' })).toContain('src names amendments.light_order.blurb, which this file does not translate');
+      expect(staged('x')).toContain('src is not an object');
+    });
+  });
+});
+
+describe('the English challenge catalogue (GH-1406)', () => {
+  const library = { amendments: [{ id: 'b_am', label: 'Bee', blurb: 'Buzz.' }, { id: 'a_am', label: 'Ay', blurb: 'Eh.' }] };
+  const missions = [{ mission: 'm', own: [{ id: 'own', label: 'Own', blurb: 'Mine.' }], challenge: { id: 'ch', label: 'Chal', blurb: 'Win.' } }];
+  const good = () => JSON.parse(JSON.stringify(buildEnglishChallenges(library, missions))) as Record<string, Record<string, Record<string, unknown> | string>>;
+  it('lists the library in file order then each mission\'s own, then the challenges, each text with its hash', () => {
+    const c = good();
+    expect(Object.keys(c.amendments)).toEqual(['b_am', 'a_am', 'own']);
+    expect(Object.keys(c.challenges)).toEqual(['ch']);
+    expect(c.src['amendments.own.label']).toBe(h8('Own'));
+    expect(c.src['challenges.ch.blurb']).toBe(h8('Win.'));
+    expect(Object.keys(c.src)).toHaveLength(8);
+  });
+  it('passes itself, and fails on an edit to a text, a hash, an extra key, a missing and a stale entry, and a duplicate id', () => {
+    expect(englishChallengeFailures('en/challenges.json', good(), library, missions)).toEqual([]);
+    const text = good();
+    (text.amendments.own as Record<string, string>).label = 'Own!';
+    expect(englishChallengeFailures('en/challenges.json', text, library, missions).join('\n')).toContain('amendments "own" label differs from the data file');
+    const hash = good();
+    (hash.src as Record<string, string>)['challenges.ch.label'] = '00000000';
+    expect(englishChallengeFailures('en/challenges.json', hash, library, missions).join('\n')).toContain('src.challenges.ch.label is not the hash of its English text');
+    const extra = good();
+    (extra.challenges.ch as Record<string, unknown>).win = {};
+    expect(englishChallengeFailures('en/challenges.json', extra, library, missions).join('\n')).toContain('challenges "ch" carries "win"');
+    const gone = good();
+    delete gone.amendments.a_am;
+    expect(englishChallengeFailures('en/challenges.json', gone, library, missions).join('\n')).toContain('no entry for amendments "a_am"');
+    expect(englishChallengeFailures('en/challenges.json', { ...good(), challenges: { ...good().challenges, ghost: { label: 'x', blurb: 'y' } } }, library, missions).join('\n')).toContain('has challenges "ghost"');
+    expect(englishChallengeFailures('en/challenges.json', good(), { amendments: [...library.amendments, { id: 'own', label: 'Dup', blurb: 'Dup.' }] }, missions).join('\n')).toContain('amendment "own" is declared twice');
+    expect(englishChallengeFailures('en/challenges.json', null, library, missions)).toHaveLength(1);
+  });
+});
+
+describe('commanderOverlayFailures (GH-1406)', () => {
+  const commander = {
+    ranks: [
+      { rank: 'Captain', stars: 2, until_mission: 'm1' },
+      { rank: 'Major', stars: 3, promotion_line: { speaker: 'idit', text: 'Third star.' } },
+    ],
+    villains: { marj: { name: 'Nadir', lines: { at_large: 'At large.', captured: 'Taken.', killed: 'Killed.' } }, sur: { name: 'Karim' } },
+  };
+  const fine = {
+    ranks: { '2': { rank: 'Capitaine' }, '3': { promotion_line: 'Troisième étoile.' } },
+    villains: { marj: { killed: 'Tué.' } },
+    src: { 'ranks.2.rank': h8('Captain'), 'ranks.3.promotion_line': h8('Third star.'), 'villains.marj.killed': h8('Killed.') },
+  };
+  const check = (o: unknown, opts?: object) => commanderOverlayFailures('fr/commander.json', o, commander, opts).join('\n');
+
+  it('passes a well-formed overlay, an empty one and a null one', () => {
+    expect(check(fine)).toBe('');
+    expect(check({})).toBe('');
+    expect(check(null)).toBe('');
+  });
+  it('fails a rank that is not in the file (by its stars), and a villain that is not a region with lines', () => {
+    expect(check({ ranks: { '9': { rank: 'x' } } })).toContain('names rank "9", which is not in data/campaign/commander.json');
+    expect(check({ villains: { naharin: { killed: 'x' } } })).toContain('names villain "naharin"');
+    expect(check({ villains: { sur: { killed: 'x' } } })).toContain('names villain "sur"'); // a villain with no lines has nothing to translate
+  });
+  it('fails a key the overlay does not read, and a field of the wrong table', () => {
+    expect(check({ ...fine, people: {} })).toContain('carries "people"; a commander overlay may carry only ranks, villains and src');
+    expect(check({ ranks: { '2': { name: 'x' } } })).toContain('carries "name"; a rank overlay may carry only rank, promotion_line');
+    expect(check({ villains: { marj: { rank: 'x' } } })).toContain('carries "rank"; a villain overlay may carry only at_large, captured, killed');
+  });
+  it('fails a promotion line for a rank that has none', () => {
+    expect(check({ ranks: { '2': { promotion_line: 'x' } } })).toContain('ranks.2.promotion_line translates a text the source does not have');
+  });
+  it('fails an empty, padded, over-long or non-string text, and holds the caps exactly (a rank 32, a line 240)', () => {
+    const rank = (v: unknown) => check({ ranks: { '2': { rank: v } } });
+    expect(rank('')).toContain('must be a non-empty string');
+    expect(rank(7)).toContain('must be a non-empty string');
+    expect(rank(' x')).toContain('leading or trailing space');
+    expect(rank('x'.repeat(33))).toContain('is 33 characters; a rank is capped at 32');
+    expect(rank('x'.repeat(32))).not.toContain('capped');
+    const line = (v: string) => check({ villains: { marj: { killed: v } } });
+    expect(line('x'.repeat(241))).toContain('is 241 characters; a line is capped at 240');
+    expect(line('x'.repeat(240))).not.toContain('capped');
+  });
+  it('fails a table or an entry that is not an object, and an overlay that is not an object', () => {
+    expect(check({ ranks: [] })).toContain('ranks is not an object');
+    expect(check({ ranks: { '2': 'x' } })).toContain('ranks.2 is not an object');
+    expect(check([])).toContain('is not a JSON object');
+  });
+  describe('the stale-translation guard', () => {
+    it('a translated text with no src hash, or the wrong one, is a failure for a shipped language, per path', () => {
+      expect(check({ ranks: { '2': { rank: 'Capitaine' } } })).toContain(`carries no src hash for it: copy src.ranks.2.rank (${h8('Captain')})`);
+      const stale = check({ villains: { marj: { killed: 'Tué.' } }, src: { 'villains.marj.killed': h8('Killed') } });
+      expect(stale).toContain('villains.marj.killed is stale');
+      expect(stale).toContain(h8('Killed.'));
+    });
+    it('the same faults are LAG for a staged language, collected and not failed', () => {
+      const lag: string[] = [];
+      expect(check({ ranks: { '2': { rank: 'Capitaine' } } }, { staged: true, lag })).toBe('');
+      expect(lag).toHaveLength(1);
+      const stale: string[] = [];
+      expect(check({ ranks: { '2': { rank: 'Capitaine' } }, src: { 'ranks.2.rank': '00000000' } }, { staged: true, lag: stale })).toBe('');
+      expect(stale.join('\n')).toContain('is stale');
+    });
+    it('a malformed src, and a src for a text the file does not translate, are failures even for a staged language', () => {
+      const staged = (src: unknown) => check({ ranks: { '2': { rank: 'Capitaine' } }, src }, { staged: true, lag: [] });
+      expect(staged({ 'ranks.2.rank': 'XYZ' })).toContain('not 8 lowercase hex characters');
+      expect(staged({ 'ranks.2.rank': h8('Captain'), 'ranks.3.rank': 'abcdef12' })).toContain('src names ranks.3.rank, which this file does not translate');
+      expect(staged('x')).toContain('src is not an object');
+    });
+  });
+});
+
+describe('the English commander catalogue (GH-1406)', () => {
+  const commander = {
+    ranks: [{ rank: 'Captain', stars: 2 }, { rank: 'Major', stars: 3, promotion_line: { speaker: 'idit', text: 'Third star.' } }],
+    villains: { marj: { lines: { at_large: 'At large.', captured: 'Taken.', killed: 'Killed.' } }, sur: { name: 'No lines' } },
+  };
+  const good = () => JSON.parse(JSON.stringify(buildEnglishCommander(commander))) as Record<string, Record<string, Record<string, unknown> | string>>;
+  it('lists ranks by stars and villains with lines, each text with its hash, and skips a villain with no lines', () => {
+    const c = good();
+    expect(c.ranks).toEqual({ '2': { rank: 'Captain' }, '3': { rank: 'Major', promotion_line: 'Third star.' } });
+    expect(Object.keys(c.villains)).toEqual(['marj']);
+    expect(Object.keys(c.src)).toEqual(['ranks.2.rank', 'ranks.3.rank', 'ranks.3.promotion_line', 'villains.marj.at_large', 'villains.marj.captured', 'villains.marj.killed']);
+    expect(c.src['ranks.3.promotion_line']).toBe(h8('Third star.'));
+  });
+  it('passes itself, and fails on an edit to a text, a hash, an extra key, a missing and a stale entry, and a duplicate star count', () => {
+    expect(englishCommanderFailures('en/commander.json', good(), commander)).toEqual([]);
+    const text = good();
+    (text.ranks['3'] as Record<string, string>).rank = 'Maj.';
+    expect(englishCommanderFailures('en/commander.json', text, commander).join('\n')).toContain('ranks "3" rank differs from commander.json');
+    const hash = good();
+    (hash.src as Record<string, string>)['villains.marj.killed'] = '00000000';
+    expect(englishCommanderFailures('en/commander.json', hash, commander).join('\n')).toContain('src.villains.marj.killed is not the hash of its English text');
+    const extra = good();
+    (extra.ranks['2'] as Record<string, string>).stars = '2';
+    expect(englishCommanderFailures('en/commander.json', extra, commander).join('\n')).toContain('ranks "2" carries "stars"');
+    const gone = good();
+    delete gone.villains.marj;
+    expect(englishCommanderFailures('en/commander.json', gone, commander).join('\n')).toContain('no entry for villains "marj"');
+    expect(englishCommanderFailures('en/commander.json', { ...good(), ranks: { ...good().ranks, '9': { rank: 'x' } } }, commander).join('\n')).toContain('has ranks "9"');
+    expect(englishCommanderFailures('en/commander.json', good(), { ...commander, ranks: [...commander.ranks, { rank: 'Dup', stars: 3 }] }).join('\n')).toContain('a rank with 3 stars is declared twice');
+    expect(englishCommanderFailures('en/commander.json', null, commander)).toHaveLength(1);
+  });
+});
+
+describe('regionTextOverlayFailures (GH-1406)', () => {
+  const world = { regions: [{ id: 'marj', faction: 'Ashwar Front', doctrine: 'tunnels, IEDs' }, { id: 'sur', faction: 'Sarim Brigades', doctrine: 'rockets' }] };
+  const fine = { marj: { faction: 'Front Ashwar', doctrine: 'tunnels, EEI', src: { faction: h8('Ashwar Front'), doctrine: h8('tunnels, IEDs') } } };
+  const check = (o: unknown, opts?: object) => regionTextOverlayFailures('fr/regions.json', o, world, opts).join('\n');
+
+  it('passes a well-formed overlay, a partial one, an empty one and a null one', () => {
+    expect(check(fine)).toBe('');
+    expect(check({ marj: { faction: 'Front Ashwar', src: { faction: h8('Ashwar Front') } } })).toBe('');
+    expect(check({})).toBe('');
+    expect(check(null)).toBe('');
+  });
+  it('fails a region id that is not in world.json (a typo would otherwise ship doing nothing)', () => {
+    expect(check({ marj_: { faction: 'x' } })).toContain('names region "marj_", which is not in data/campaign/world.json');
+  });
+  it('fails a key the overlay does not read: a name belongs to places.json, a blurb is not shown', () => {
+    expect(check({ marj: { ...fine.marj, name: 'x' } })).toContain('carries "name"; a region overlay may carry only faction, doctrine and src');
+    expect(check({ marj: { ...fine.marj, blurb: 'x' } })).toContain('carries "blurb"');
+  });
+  it('fails an empty, padded, over-long or non-string text, and holds the caps exactly (faction 32, doctrine 80)', () => {
+    const one = (f: string, v: unknown) => check({ marj: { [f]: v } });
+    expect(one('faction', '')).toContain('must be a non-empty string');
+    expect(one('doctrine', 7)).toContain('must be a non-empty string');
+    expect(one('faction', ' x')).toContain('leading or trailing space');
+    expect(one('faction', 'x'.repeat(33))).toContain('is 33 characters; a region faction is capped at 32');
+    expect(one('faction', 'x'.repeat(32))).not.toContain('capped');
+    expect(one('doctrine', 'x'.repeat(81))).toContain('is 81 characters; a region doctrine is capped at 80');
+    expect(one('doctrine', 'x'.repeat(80))).not.toContain('capped');
+  });
+  it('fails an entry and an overlay that are not objects', () => {
+    expect(check({ marj: 'x' })).toContain('overlay is not an object');
+    expect(check([])).toContain('is not a JSON object');
+  });
+  describe('the stale-translation guard', () => {
+    it('a translated text with no src hash, or the wrong one, is a failure for a shipped language, per field', () => {
+      expect(check({ marj: { faction: 'Front' } })).toContain(`carries no src hash for it: copy src.faction (${h8('Ashwar Front')})`);
+      const stale = check({ marj: { doctrine: 'EEI', src: { doctrine: h8('tunnels, IED') } } });
+      expect(stale).toContain('overlay doctrine is stale');
+      expect(stale).toContain(h8('tunnels, IEDs'));
+    });
+    it('the same faults are LAG for a staged language, collected and not failed', () => {
+      const lag: string[] = [];
+      expect(check({ marj: { faction: 'Front' } }, { staged: true, lag })).toBe('');
+      expect(lag).toHaveLength(1);
+      const stale: string[] = [];
+      expect(check({ marj: { faction: 'Front', src: { faction: '00000000' } } }, { staged: true, lag: stale })).toBe('');
+      expect(stale.join('\n')).toContain('is stale');
+    });
+    it('a malformed src, and a src for a text the entry does not translate, are failures even for a staged language', () => {
+      const staged = (src: unknown) => check({ marj: { faction: 'Front', src } }, { staged: true, lag: [] });
+      expect(staged({ faction: 'XYZ' })).toContain('not 8 lowercase hex characters');
+      expect(staged({ faction: h8('Ashwar Front'), doctrine: 'abcdef12' })).toContain('src names doctrine, which this entry does not translate');
+      expect(staged({ faction: h8('Ashwar Front'), name: 'abcdef12' })).toContain('src carries "name"');
+      expect(staged('x')).toContain('src is not an object');
+    });
+  });
+});
+
+describe('the English region-text catalogue (GH-1406)', () => {
+  const world = { regions: [{ id: 'b', faction: 'Bee', doctrine: 'buzz' }, { id: 'a', faction: 'Ay', doctrine: 'eh' }, { id: 'half', faction: 'Only a faction' }] };
+  const good = () => JSON.parse(JSON.stringify(buildEnglishRegionText(world))) as Record<string, Record<string, unknown>>;
+  it('lists regions in file order with both texts and their hashes, and skips a region with only one', () => {
+    expect(good()).toEqual({
+      b: { faction: 'Bee', doctrine: 'buzz', src: { faction: h8('Bee'), doctrine: h8('buzz') } },
+      a: { faction: 'Ay', doctrine: 'eh', src: { faction: h8('Ay'), doctrine: h8('eh') } },
+    });
+  });
+  it('passes itself, and fails on an edit to a text, a hash, an extra key, a missing and a stale entry', () => {
+    expect(englishRegionTextFailures('en/regions.json', good(), world)).toEqual([]);
+    const text = good();
+    text.b.doctrine = 'buzzing';
+    expect(englishRegionTextFailures('en/regions.json', text, world).join('\n')).toContain('region "b" doctrine differs from world.json');
+    const hash = good();
+    (hash.b.src as Record<string, string>).faction = '00000000';
+    expect(englishRegionTextFailures('en/regions.json', hash, world).join('\n')).toContain('region "b" src.faction is not the hash of world.json');
+    const extra = good();
+    extra.b.name = 'x';
+    expect(englishRegionTextFailures('en/regions.json', extra, world).join('\n')).toContain('region "b" carries "name"');
+    const gone = good();
+    delete gone.a;
+    expect(englishRegionTextFailures('en/regions.json', gone, world).join('\n')).toContain('no entry for region "a"');
+    expect(englishRegionTextFailures('en/regions.json', { ...good(), ghost: { faction: 'x' } }, world).join('\n')).toContain('region "ghost", which is not in data/campaign/world.json (stale)');
+    expect(englishRegionTextFailures('en/regions.json', null, world)).toHaveLength(1);
   });
 });
 

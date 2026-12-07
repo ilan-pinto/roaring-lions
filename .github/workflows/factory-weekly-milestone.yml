@@ -1,0 +1,57 @@
+# The weekly milestone (the lead, 2 Dec 2026): the factory week runs from Sunday 06:00 to the next Sunday 06:00, Israel
+# time, with a milestone "Week of YYYY-MM-DD". tools/factory/weekly-milestone.mjs creates the current week, puts every
+# active issue and every issue merged to dev (status:in-dev) with no milestone into it, carries unfinished issues over
+# from earlier weeks, and closes the earlier weeks. Daily at 04:17 UTC (06:17 Israel in winter, 07:17 in summer), just
+# after the week starts, so the Sunday run is the rollover; also when an issue is labelled (a label set by the run token
+# starts no workflow, which the daily run and the dev-merge run cover), and by hand, a dry run unless ticked.
+# Schedule and issue triggers run the DEFAULT branch's copy, so they start after the promotion that carries this to main.
+# Tested by tools/src/factory/weekly-milestone.test.ts. Node built-ins only, so no `pnpm install`.
+
+name: factory-weekly-milestone
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Change the milestones (unticked: a dry run that only reports)'
+        type: boolean
+        default: false
+
+# Issue milestones and repository milestones. Nothing else.
+permissions:
+  contents: read
+  issues: write
+
+# Shared with factory-dev-status.yml's milestone job, so two runs never create the same week twice. The plan reads the
+# whole repo, so a newer run replacing a pending one loses nothing.
+concurrency:
+  group: factory-weekly-milestone
+  cancel-in-progress: false
+
+jobs:
+  week:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The default branch, written out: the code that runs with write access is always main's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Bring the weekly milestone in step
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APPLY: ${{ github.event_name != 'workflow_dispatch' && 'true' || inputs.apply }}
+        run: |
+          if [ "$APPLY" = "true" ]; then
+            node tools/factory/weekly-milestone.mjs --apply
+          else
+            node tools/factory/weekly-milestone.mjs
+          fi

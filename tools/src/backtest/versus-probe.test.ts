@@ -19,6 +19,7 @@ import {
 } from './versus-probe';
 import { PER_SEED_SCHEMA, parsePerSeed, type PerSeedFile } from './per-seed';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 
 // Every test that plays FULL games carries this instead of vitest's 5 s
@@ -333,14 +334,15 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // Re-read for GH-945 (Wadi Tarfan seats (10,10)/(37,37), every tunnel route at capacity 3): of seeds 0-39 the first
     // where the tables differ is seedOf(0) = 1000: side 1 by annihilation at 3240 under the room's table, at 2920
     // under the single-player one. Was seedOf(1) = 8919 (side 0 at 2520 / 2060).
-    // Re-read for GH-1807 (the plain group order's origin is the tile that holds the members' mean position, with an end-symmetric
-    // tie rule, instead of the mean of floored tiles divided with truncation): seedOf(0) is still the first of 40 where the tables
-    // differ, the room's table plays the same game (side 1 by annihilation at 3240), and the single-player table's game moved from
-    // 2920 to 2980 ticks (the same winner). Only this literal moved.
-    const seed = seedOf(0);
-    expect(seed).toBe(1000);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 3240 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 2980 });
+    // Re-read for GH-1360 S4 (each end stands in the assembly layout): seeds seedOf(0) = 1000 and seedOf(1) = 8919 play the SAME game under both tables, and the
+    // first of seeds 0-23 where they differ is seedOf(2) = 16838: side 0 by annihilation at 2580 ticks under the room's table, at 1400 under the single-player
+    // one. Was seedOf(0) = 1000 (side 1 at 3240 / 2920).
+    // Re-read in the review of PR 1893 (`play` now spawns with the room's reserved ground, as `buildMatchWorld` does): seedOf(2) = 16838 is still the first that differs
+    // (seeds 0 and 1 play the same game), side 0 by annihilation at 1980 ticks under the room's table, at 2160 under the single-player one. Were 2580 / 1400.
+    const seed = seedOf(2);
+    expect(seed).toBe(16838);
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1980 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 2160 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
@@ -357,7 +359,7 @@ describe('the economy arm (N3 Task 7)', () => {
     const w = withOverrides({ start: [3000, 4800] }, () => buildMatchWorld(roomConfig(map, arr, 1000)));
     const rt = w.runtime;
     if (rt === null) throw new Error('no runtime');
-    return { w, rt, plan: (side: 0 | 1) => planRound(rt, w.sim, doctrines[w.factions[side]].menu, forceMixOf(w.factions[side]), side, 'after') };
+    return { w, rt, plan: (side: 0 | 1) => planRound(rt, w.sim, w.doctrineBySide[side].menu, forceMixOf(w.factions[side]), side, 'after') };
   };
   it('the plan rebuilds the force mix: a fresh purse buys the missing type, then one of each in menu order', () => {
     const { rt, plan } = freshPlan(['kdf', 'sarim']);
@@ -561,7 +563,7 @@ describe('the formation arm (GH-859 P1a, spec 8.7)', () => {
   function orderedForce(formation: Parameters<typeof order>[3]) {
     const { sim, typeOf, map } = world('beit_sahwan_outskirts', 1000);
     const { sideOfEnd, factions, ends } = layoutOf(['kdf', 'kdf']);
-    const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends);
+    const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends, [undefined, undefined], roomReserved(map, factions));
     const queued: Command[] = [];
     sim.queueCommand = ((q) => (c: Command) => { queued.push(c); q(c); })(sim.queueCommand.bind(sim));
     order(sim, (side) => force.bySide[side], sideOfEnd, formation);

@@ -177,11 +177,12 @@ describe('the store page copy (data/store)', () => {
   });
 });
 
-describe('the store README does not repeat the false matched-kit claim (the lead, 18 Nov 2026: standard kit stays equal)', () => {
+describe('the store README does not repeat the false matched-kit claim (the standard kit stays equal; GH-2045)', () => {
   const readme = readFileSync(join(__dirname, '..', '..', 'data', 'store', 'README.md'), 'utf8');
-  it('never says a matched-kit room fields what you earn, and states the Bring-your-brigade rule', () => {
+  it('never says a matched-kit room fields what you earn, and says the Bring-your-brigade room is gone (GH-2045)', () => {
     expect(readme).not.toMatch(/fields only what you earn/i);
-    expect(readme).toContain('fields nothing from either brigade');
-    expect(readme).toContain('"Bring your brigade" room');
+    expect(readme).toContain('GH-2045 removed the "Bring your brigade" room');
+    expect(readme).toContain('standard kit for both sides');
+    expect(readme).not.toContain('only through a "Bring your brigade" room');
   });
 });

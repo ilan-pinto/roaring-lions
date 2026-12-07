@@ -11,7 +11,6 @@ import { saveSlot, writeActive, readActive, loadSlot } from './profile';
 import {
   LEGACY_TEST_KEY,
   MAX_COINS,
-  PURCHASES_OPEN,
   ROAR_KEY,
   buyTierWithCoins,
   buyUnitWithCoins,
@@ -260,12 +259,7 @@ describe('G-S5: the TEST wallet migrates once', () => {
   });
 });
 
-describe('G-M1: nothing raises coins.paid while purchases are closed', () => {
-  it('PURCHASES_OPEN is false', () => {
-    expect(PURCHASES_OPEN).toBe(false);
-  });
-
-  it('migrateRoar clamps a file that claims paid coins, paid entitlements and paid tiers', () => {
+describe('G-M1: nothing raises coins.paid, because the game sells nothing for money (GH-2043)', () => {  it('migrateRoar clamps a file that claims paid coins, paid entitlements and paid tiers', () => {
     const w = migrateRoar({
       version: 1,
       coins: { free: 5, paid: 900 },

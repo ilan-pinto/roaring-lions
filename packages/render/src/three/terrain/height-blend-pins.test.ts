@@ -54,7 +54,7 @@ describe('L2: the legacy ground program (dry and every wet tier) is main\'s, dig
 // -- L4: the legacy decal program ----------------------------------------------------------------------------------------------------
 
 const DECAL_PALETTE = Object.fromEntries(
-  ['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre'].map((k) => [k, '#808080'])
+  ['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear'].map((k) => [k, '#808080'])
 ) as never;
 
 describe('L4: the legacy decal program is main\'s', () => {
@@ -79,13 +79,15 @@ const DECAL_PINS: Record<'dry' | 'wet', { defines: unknown; vertex: string; frag
   dry: {
     defines: {},
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
-    fragment: 'e90821deaf672fbe31419a9baf982f2098095e0629d129f969387a9fa7b20010:9296',
+    // GH-1892: the crater's four-harmonic outline and the ejecta kind; GH-2056: the wear kind (the legacy program changed on purpose, +263 chars, one added branch).
+    fragment: 'dcd1edf3e65414126dcb033f3c60ca2119269097ab7e072d690226cc4bbef429:11175',
     uniforms: '81bca1376fb849126953aa7cbda35fbb75d32748844a716d5b7f15d8498e9815:434',
   },
   wet: {
     defines: { DECAL_WET: '' },
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
-    fragment: 'e8e4678ee098b46e9c0416a4a318e715cac24be99ff0252bdbce31655b0622b5:9802',
+    // GH-1892, as dry.
+    fragment: '358c7fd42c254acdb6fe47a7417cf2ec33e730ca370933db32757ca5943f6218:11681',
     uniforms: 'f0f060f71c4635e07dc369ce3e9088bfc0183b0756bdb88524629bf8a5136f24:457',
   },
 };

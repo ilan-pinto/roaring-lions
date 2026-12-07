@@ -73,12 +73,12 @@ describe('the map list', () => {
   });
 
   it("holds the Ein Qasab town's maps out of the picker until P3 ships their art (GH-871, GH-912)", () => {
-    // 58 maps ship (Was 51 before Khan Rafid IV's map, the two Jurf Nadi maps and the four Mina Sahil maps; 46 before the five Bir Tarsha maps; 41: the five Qasr Liwan maps; 40 before Milh Flats (large), GH-920 B3); the picker lists 55 (Was 48 before Khan Rafid IV's, the two Jurf Nadi and the four Mina Sahil maps; 43 before Bir Tarsha listed its five; 38 before Qasr Liwan listed its five) (Was 37 before B7 opened Milh Flats (large)). Literals, not read off the code.
-    expect(Object.keys(maps)).toHaveLength(58);
+    // 59 maps ship (GH-2003: The Long Crest; was 58 before Khan Rafid IV's map, the two Jurf Nadi maps and the four Mina Sahil maps; Was 51 before Khan Rafid IV's map, the two Jurf Nadi maps and the four Mina Sahil maps; 46 before the five Bir Tarsha maps; 41: the five Qasr Liwan maps; 40 before Milh Flats (large), GH-920 B3); the picker lists 55 (Was 48 before Khan Rafid IV's, the two Jurf Nadi and the four Mina Sahil maps; 43 before Bir Tarsha listed its five; 38 before Qasr Liwan listed its five) (Was 37 before B7 opened Milh Flats (large)). Literals, not read off the code.
+    expect(Object.keys(maps)).toHaveLength(59);
     for (const id of HELD_OUT) expect(Object.keys(maps)).toContain(id);
     const stage = render();
     const links = mapLinks(stage);
-    expect(links).toHaveLength(55);
+    expect(links).toHaveLength(56); // GH-2003: The Long Crest is the 56th card (was 55)
     for (const id of HELD_OUT) {
       expect(links.map((a) => a.dataset.map)).not.toContain(id);
       // Nothing on the screen links to it either, by any spelling of the route.
@@ -92,6 +92,17 @@ describe('the map list', () => {
     // Wadi Tarfan (large) and Milh Flats (large) did when their B7s opened them (GH-920): it was
     // ['ein_qasab', 'ein_qasab_3', 'jebel_matar', 'milh_flats_l'] before this one.
     expect([...UNLISTED_MAP_IDS]).toEqual(['ein_qasab', 'ein_qasab_3', 'jebel_matar']);
+  });
+
+  it('lists The Long Crest (GH-2003): a card with its name and an honest "large 96 by 96" line, linking to its free-play route', () => {
+    const stage = render();
+    const card = stage.querySelector('a[data-map="long_crest"]');
+    expect(card).not.toBeNull();
+    expect(card?.querySelector('.rl-mapcard__name')?.textContent).toBe(maps.long_crest.name);
+    expect(card?.querySelector('.rl-mapcard__name')?.textContent).toBe('The Long Crest'); // the name is DATA, read the same in every locale
+    expect(card?.querySelector('.rl-mapcard__desc')?.textContent).toMatch(/\bA large 96 by 96 map\b/);
+    expect(hrefOf(stage, 'long_crest')).toContain('long_crest');
+    expect(card?.getAttribute('href')).toBe('/free-play/long_crest');
   });
 
   it('lists Milh Flats (large) (GH-920 B7): a card with its name and an honest "large 96 by 96" line, linking to its free-play route', () => {

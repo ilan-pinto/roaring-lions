@@ -111,6 +111,10 @@ interface Args {
   width: number;
   height: number;
   dpr: number;
+  /** `--heap-snapshots=<dir>`: also write a V8 heap snapshot at every menu checkpoint (`menu.heapsnapshot`,
+   *  `menu-after-<id>.heapsnapshot`), after the same forced GC, for a retainer diff (GH-1874). Off by default: a
+   *  snapshot stalls the page and the readings are taken first. */
+  heapSnapshots: string | null;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -142,6 +146,7 @@ function parseArgs(argv: string[]): Args {
     width: w,
     height: h,
     dpr,
+    heapSnapshots: get('heap-snapshots') ? path.resolve(REPO_ROOT, get('heap-snapshots') as string) : null,
   };
 }
 
@@ -186,6 +191,22 @@ function darwinFootprint(pid: number): Promise<number> {
     });
     child.on('error', () => resolve(0));
   });
+}
+
+/** Writes a V8 heap snapshot (after a forced GC) to `file`: `--heap-snapshots` only. */
+async function writeHeapSnapshot(cdp: CDPSession, page: Page, file: string): Promise<void> {
+  await collectGarbage(cdp, page);
+  const chunks: string[] = [];
+  const onChunk = (e: { chunk: string }): void => { chunks.push(e.chunk); };
+  cdp.on('HeapProfiler.addHeapSnapshotChunk', onChunk);
+  try {
+    await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
+  } finally {
+    cdp.off('HeapProfiler.addHeapSnapshotChunk', onChunk);
+  }
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, chunks.join(''));
+  console.log(`[${TAG}] heap snapshot ${file}`);
 }
 
 async function collectGarbage(cdp: CDPSession, page: Page): Promise<void> {
@@ -382,6 +403,7 @@ async function main(): Promise<number> {
     await waitForMenu(page);
     await page.waitForTimeout(3000);
     readings.push(await read('menu', page, cdp, browserCdp, t0));
+    if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, 'menu.heapsnapshot'));
 
     await softNav(page, '/campaign');
     await waitForBoard(page);
@@ -409,6 +431,7 @@ async function main(): Promise<number> {
       await waitForMenu(page);
       await page.waitForTimeout(3000);
       readings.push(await read(`menu after ${id}`, page, cdp, browserCdp, t0));
+      if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
     }
     const boots = (await page.evaluate('performance.getEntriesByType("navigation").length')) as number;
     if (errors.length > 0) {

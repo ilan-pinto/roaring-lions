@@ -22,6 +22,7 @@ import {
   flipbookAliveOps,
   flipbookCoverOps,
   flipbookMotionOps,
+  flipbookStreakOps,
   flipbookShadeOps,
   type Tap4,
 } from './flipbook-fx';
@@ -29,7 +30,6 @@ import { createNodeFlipbookMaterial, FLIPBOOK_FIRE_LEGACY_NAME, VFX_TEXTURES_KEY
 import { FX_BOUND_KEY, type FxTwinBound, type HasUniforms } from './fx.node';
 import { adoptFx, compileFx, compileWgsl, fxKit, maths, webgpuModules, type Updatable } from './fx-twin-test-kit';
 import { copyRenderState } from '../twin-identity';
-import type { vfxBillboardOps } from './vfx-noise';
 
 // jsdom has no ImageBitmap; three's texture-node update tests `image instanceof ImageBitmap`.
 (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class ImageBitmapStub {};
@@ -169,6 +169,24 @@ describe('the flipbook maths on numbers (literal readings of the legacy GLSL)', 
     }
   });
 
+  it('a fire instance flagged soot-less (tint 1, `soot_tail: false`) fades as it cools instead of turning black (GH-1705 D1)', () => {
+    // Literal inputs: a dense fire sample (uv -0.6, -0.5; seed 0.77; the stand-in atlases), late in life at t 0.57 -- past the cooling
+    // ramp (cool = smoothstep(0.10, 0.42, t - 0.1 core) = 1), before the alpha fade starts (0.55..1 barely begun). There
+    // a plain fire instance is soot (uSoot, near black) at nearly full alpha: catastrophic_kill's cook-off disc.
+    // mutation: dropping the `* (1 - sootless * cool)` term from the fire alpha (GLSL and ops alike) leaves alpha > 0 here
+    const late = (tint: number) => frag([-0.6, -0.5, 0.57, 0.0, 0.77, 0.36, tint, 0.0, null]);
+    const plain = late(0);
+    const sootless = late(1);
+    expect(plain, 'the plain instance draws').not.toBeNull();
+    expect((plain as number[])[3], 'the plain instance is near opaque soot').toBeGreaterThan(0.9);
+    expect(Math.max(...(plain as number[]).slice(0, 3)), 'and dark').toBeLessThan(0.05);
+    expect((sootless as number[])[3], 'the soot-less one has faded out').toBe(0);
+    // Hot and young (t 0.05, cool 0) the flag changes nothing: same colour, same alpha.
+    const young = (tint: number) => frag([0.1, -0.2, 0.05, 0.0, 0.31, 0.06, tint, 0.0, null]) as number[];
+    const a = young(0), b = young(1);
+    for (let k = 0; k < 4; k++) expect(b[k], `young channel ${k}`).toBeCloseTo(a[k] as number, 12);
+  });
+
   it('the vertex stage: the four motion models (centre and size)', () => {
     for (const m of MOTION) {
       const [t, age, type, scale, ox, oy, oz, vx, vy, vz, x, y, z, size] = m as [number, number, number, number, number, number, number, number, number, number, number, number, number, number];
@@ -198,14 +216,14 @@ async function spied(pass: 'smoke' | 'fire') {
     alive?: unknown[];
     cover?: Parameters<typeof flipbookCoverOps>[1];
     shade?: Parameters<typeof flipbookShadeOps>[1];
-    billboard?: Parameters<typeof vfxBillboardOps>;
+    streak?: Parameters<typeof flipbookStreakOps>[1];
   } = {};
   const spy: FlipbookMaths = {
     motionOps: ((op, i) => ((seen.motion = i as never), maths.flipbook.motionOps(op, i))) as typeof flipbookMotionOps,
     aliveOps: ((op, t, ty, fp) => ((seen.alive = [t, ty, fp]), maths.flipbook.aliveOps(op, t, ty, fp))) as typeof flipbookAliveOps,
     coverOps: ((op, i) => ((seen.cover = i as never), maths.flipbook.coverOps(op, i))) as typeof flipbookCoverOps,
     shadeOps: ((op, i) => ((seen.shade = i as never), maths.flipbook.shadeOps(op, i))) as typeof flipbookShadeOps,
-    billboardOps: ((...a: Parameters<typeof vfxBillboardOps>) => ((seen.billboard = a as never), maths.flipbook.billboardOps(...a))) as typeof vfxBillboardOps,
+    streakOps: ((op, i) => ((seen.streak = i as never), maths.flipbook.streakOps(op, i))) as typeof flipbookStreakOps,
     softOps: maths.flipbook.softOps,
   };
   const twin = createNodeFlipbookMaterial({ W, TSL, maths: spy }, legacy, pass);
@@ -279,17 +297,20 @@ describe('G3: each input is wired to its legacy record (the graph\'s own inputs,
     const b = boundOf(twin);
     for (const key of ['uTime', 'uQuadScale', 'uFirePass']) expect(c.uniforms.has(b[key]), key).toBe(true);
     expect(seen.alive?.[2], 'aliveOps reads uFirePass').toBe(b.uFirePass);
-    for (const a of ['aOrigin', 'aVel', 'aParams', 'aSeed', 'aTint', 'aWhite']) expect(c.vertex, a).toContain(a);
+    for (const a of ['aOrigin', 'aVel', 'aParams', 'aSeed', 'aTint', 'aWhite', 'aAlphaStretch']) expect(c.vertex, a).toContain(a);
     // The motion model reads the attribute components it is handed: aParams.z the scale, aParams.w the type.
     expect(split(seen.motion?.scale).components).toBe('z');
     expect(split(seen.motion?.type).components).toBe('w');
     expect(split(seen.motion?.origin.y).components).toBe('y');
     expect(split(seen.motion?.vel.z).components).toBe('z');
-    // The billboard: right and up are the view matrix's ROWS (element i's x, then its y), the quad scale the record's, lift 0.32.
-    const bb = seen.billboard;
+    // The billboard (or streak, GH-1918): right and up are the view matrix's ROWS (element i's x, then its y), the quad scale the
+    // record's, lift 0.32; the streak reads the same motion-model type and velocity as the motion model.
+    const bb = seen.streak;
     expect(bb).toBeDefined();
     if (bb === undefined) return;
-    const [, , right, up, corner, , quad, lift] = bb;
+    const { right, up, c: corner, quad, lift } = bb;
+    expect(bb.type, 'the streak reads the motion type').toBe(seen.motion?.type);
+    expect(split(bb.vel.x).components).toBe('x');
     const rowOf = (n: unknown): [number | undefined, string | undefined] => {
       const sp = split(n);
       const el = sp.node as { indexNode?: { value?: number } } | undefined;

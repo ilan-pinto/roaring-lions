@@ -130,6 +130,19 @@
   --panel-frame: var(--rl-gunmetal-3);
   /* Avatars and the profile cards (GH-1075 P5-P7). */
   --avatar-ring: var(--panel-frame);
+  /* GH-1416 C3a: the three crest frames (a ring inside the roundel, drawn by `.rl-avatar[data-frame]`). Ramp colours only; a frame is a look on the
+     member's own screens and never a team colour. */
+  --frame-steel-hi: var(--rl-gunmetal-0);
+  --frame-steel-mid: var(--rl-gunmetal-2);
+  --frame-steel-lo: var(--rl-gunmetal-3);
+  --frame-wreath-a: var(--rl-olive-0);
+  --frame-wreath-b: var(--rl-olive-2);
+  --frame-wreath-c: var(--rl-olive-1);
+  --frame-wreath-d: var(--rl-olive-3);
+  --frame-rope-a: var(--rl-dust-0);
+  --frame-rope-b: var(--rl-dust-3);
+  --frame-rope-c: var(--rl-dust-1);
+  --frame-rope-d: var(--rl-dust-5);
   --avatar-ring-selected: var(--accent);
   --danger-frame: var(--bad);
   --panel-rule: color-mix(in srgb, var(--rl-gunmetal-3) 70%, transparent);
@@ -4805,6 +4818,33 @@ body[data-outcome-beat] .rl-aar {
   border: 1px solid var(--avatar-ring); /* px-ok */
   color: var(--ink-dim);
 }
+/* GH-1416 C3a: a crest frame, a ring just inside the roundel. One `data-frame` token on `.rl-avatar` (set by `avatarElement` from `AvatarView.frame`, which
+   `resolveAvatar` gives only to a member who owns the frame), styled here with semantic tokens and no image. The ring is a mask over a gradient, so it scales
+   with the roundel at every size; the crest beneath is never covered beyond the ring's own width. */
+.rl-avatar {
+  position: relative;
+}
+.rl-avatar[data-frame]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  --frame-w: 9%;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--frame-w)), black calc(100% - var(--frame-w) + 1%));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--frame-w)), black calc(100% - var(--frame-w) + 1%));
+}
+.rl-avatar[data-frame='steel']::after {
+  background: linear-gradient(135deg, var(--frame-steel-hi), var(--frame-steel-mid) 45%, var(--frame-steel-hi) 55%, var(--frame-steel-lo));
+}
+.rl-avatar[data-frame='wreath']::after {
+  --frame-w: 13%;
+  background: repeating-conic-gradient(from 8deg, var(--frame-wreath-a) 0 11deg, var(--frame-wreath-b) 11deg 20deg, var(--frame-wreath-c) 20deg 29deg, var(--frame-wreath-d) 29deg 36deg);
+}
+.rl-avatar[data-frame='rope']::after {
+  --frame-w: 11%;
+  background: repeating-conic-gradient(var(--frame-rope-a) 0 6deg, var(--frame-rope-b) 6deg 9deg, var(--frame-rope-c) 9deg 15deg, var(--frame-rope-d) 15deg 18deg);
+}
 .rl-profile__avatar .rl-avatar {
   width: 7rem;
   height: 7rem;
@@ -6677,44 +6717,6 @@ fieldset.rl-sandbox__sides {
   font-size: var(--t-band);
   letter-spacing: var(--track-label);
   text-transform: uppercase;
-  color: var(--ink-mute);
-}
-.rl-stores__packs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-  margin-inline-start: auto;
-}
-.rl-menu--garage .rl-stores__packs-h {
-  font-family: var(--font-display);
-  font-size: var(--t-band);
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--ink-label);
-}
-.rl-menu--garage .rl-stores__pack {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s1);
-  padding: var(--s1) var(--s2);
-  font-family: var(--font-body);
-  font-size: var(--t-band);
-  color: var(--ink);
-  background: var(--tile-bg);
-  border: 1px solid var(--panel-frame);
-}
-.rl-stores__pack:disabled {
-  opacity: var(--disabled-opacity);
-  cursor: not-allowed;
-}
-.rl-menu--garage .rl-stores__pack-bonus {
-  font-size: var(--t-band);
-  color: var(--good);
-}
-.rl-menu--garage .rl-stores__pack-price {
-  font-family: var(--font-mono);
-  font-size: var(--t-band);
   color: var(--ink-mute);
 }
 .rl-menu--garage .rl-stores__notice {
@@ -9313,18 +9315,6 @@ fieldset.rl-versus__maps {
 .rl-versus__seat[data-ready='1'] .rl-versus__state {
   color: var(--good);
 }
-/* GH-1102: the Store specials a seat brings into a brigade room, and the ones that stay out. */
-.rl-versus__lineup {
-  display: grid;
-  gap: 0.15rem;
-  font-family: var(--font-body);
-  font-size: var(--t-s);
-  color: var(--ink);
-  text-align: center;
-}
-.rl-versus__lineup p { margin: 0; }
-.rl-versus__lineup-none,
-.rl-versus__lineup-out { color: var(--ink-mute); }
 .rl-versus__dot {
   flex: none;
   width: 0.6rem;
@@ -10727,6 +10717,97 @@ fieldset.rl-versus__maps {
   display: none;
 }
 
+/* GH-2062: the replay viewer (/replay). A bar over the top of the battlefield, clear of the HUD strip, and the notice shown when
+   there is nothing to play. Tokens only: the verdict and the digest take .rl-good / .rl-bad from the script. */
+.rl-replay-stage {
+  position: absolute;
+  inset: 0;
+}
+.rl-replay-notice {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s3);
+  padding: var(--s5) var(--s4);
+  background: var(--panel-bg-solid);
+  color: var(--ink);
+  font: 500 var(--t-m) var(--font-body);
+}
+.rl-replay-notice__title {
+  margin: 0;
+  font: 600 var(--t-l) var(--font-body);
+  color: var(--title-accent);
+}
+.rl-replay-notice__message {
+  min-height: 1.5em;
+  margin: 0;
+  max-width: 36rem;
+  text-align: center;
+}
+.rl-replay-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s2);
+}
+.rl-replay-bar {
+  position: fixed;
+  top: calc(var(--hud-strip-h) + var(--s2));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  max-width: calc(100vw - var(--s6));
+  padding: var(--s1) var(--s3);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-frame);
+  color: var(--ink);
+  font: 600 var(--t-s) var(--font-body);
+  z-index: 40;
+}
+.rl-replay-bar span[hidden] {
+  display: none;
+}
+.rl-replay-bar__players {
+  color: var(--ink);
+}
+.rl-replay-bar__group {
+  display: inline-flex;
+  gap: var(--s1);
+}
+.rl-replay-bar__button {
+  padding: var(--s1) var(--s2);
+  background: transparent;
+  border: 1px solid var(--panel-frame);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.rl-replay-bar__button[aria-checked='true'],
+.rl-replay-bar__pause[aria-pressed='true'] {
+  border-color: var(--selected);
+  color: var(--selected);
+}
+.rl-replay-bar__clock,
+.rl-replay-bar__hint {
+  color: var(--ink-mute);
+}
+.rl-replay-bar__line {
+  width: 10rem;
+  max-width: 100%;
+}
+.rl-replay-bar__actual {
+  color: var(--bad-text);
+}
+.rl-replay-bar__verdict {
+  color: var(--good);
+}
+
 /* ---------------------------------------------------------------------- */
 /* Profile (ui/profile.ts)                                                */
 /* ---------------------------------------------------------------------- */
@@ -11402,6 +11483,13 @@ fieldset.rl-versus__maps {
   color: var(--ink);
 }
 
+/* GH-2104: the one line a report carries when its run could not be recorded, so a missing "Watch replay" is explained. */
+.rl-aar__replay-lost {
+  margin: var(--s2) 0 0;
+  font: var(--t-s) / 1.4 var(--font-body);
+  color: var(--ink-mute);
+}
+
 /* GH-1395 slice 2: "Amendments to the orders", under the deploy screen's orders. A disclosure (open while any amendment is
    on), the three toggles, the challenge it names, and what beating it pays. The challenge's coin mark is the coin colour
    (`--roar`), because what it pays is coins (design §5.3); no new colour. */
@@ -11500,4 +11588,40 @@ fieldset.rl-versus__maps {
   content: '';
   margin-inline: var(--s1) 2px;
   vertical-align: -0.05em;
+}
+
+/* GH-2058: the Skirmish screen (`skirmish.ts`): a column of maps, each a row of side buttons. Semantic tokens only. */
+.rl-menu--skirmish {
+  width: min(48rem, 94vw);
+}
+.rl-skirmish__maps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s3);
+}
+.rl-skirmish__map {
+  padding: var(--s3);
+  background: var(--well);
+  border: 1px solid var(--panel-frame); /* px-ok */
+}
+.rl-skirmish__map h3 {
+  margin: 0 0 var(--s2);
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 600;
+  letter-spacing: var(--track-title);
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.rl-skirmish__sides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.rl-skirmish__msg {
+  min-height: 1.5em;
+  margin: var(--s2) 0;
+  color: var(--bad-text);
 }

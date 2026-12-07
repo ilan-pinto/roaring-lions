@@ -1,0 +1,415 @@
+{
+  "$comment": "GH-1402 S0 (docs/superpowers/specs/2026-12-01-map-backdrops-design.md, D1 to D6 ruled 1 Dec 2026): one line per shipped map. region: the real landscape it stands for, from `source` (never guessed from the map's name). kit: wadi_halam_kit (K1, shipped), coastal_plain_kit (K2, not built), escarpment_kit (K3, not built). valley: the slot grammar's axis, or null where the kit has none or the map has no ns/ew valley. pending: why the map has no backdrop block yet, in one line (absent once the block ships). Gated by tools/src/backdrop_census.test.ts.",
+  "maps": {
+    "beit_sahwan_2": {
+      "region": "northern Gaza coastal plain, kurkar ridges",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "beit_sahwan_3": {
+      "region": "Gaza City-like old town on the coastal plain",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "beit_sahwan_4": {
+      "region": "Gaza City-like dense quarter on the coastal plain",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "beit_sahwan_outskirts": {
+      "region": "northern Gaza coastal plain (Beit Hanoun, Beit Lahia)",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "bir_tarsha": {
+      "region": "the Marj's southern end at the border: the southern Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Bir Tarsha row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "bir_tarsha_2": {
+      "region": "the Marj's southern end at the border: the southern Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Bir Tarsha row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "bir_tarsha_3": {
+      "region": "the Marj's southern end at the border: the southern Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Bir Tarsha row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "bir_tarsha_4": {
+      "region": "the Marj's southern end at the border: the southern Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Bir Tarsha row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "bir_tarsha_5": {
+      "region": "the Marj's southern end at the border: the southern Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Bir Tarsha row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "deir_amun": {
+      "region": "Deir al-Balah and the Wadi Gaza bend",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "deir_amun_2": {
+      "region": "the Wadi Gaza's incised banks and kurkar bluffs",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "deir_amun_3": {
+      "region": "the Wadi Gaza's incised banks and kurkar bluffs",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "ein_qasab": {
+      "region": "Hula valley and Agamon, winter",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S3, batch A (kit K1)"
+    },
+    "ein_qasab_3": {
+      "region": "Hula valley and Agamon, winter",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns"
+    },
+    "jebel_matar": {
+      "region": "Naftali ridge or western Golan hill farm, winter rain",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns"
+    },
+    "jurf_nadi": {
+      "region": "the camp quarter north of Beit Sahwan: the northern Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Jurf Nadi row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "jurf_nadi_4": {
+      "region": "the camp quarter north of Beit Sahwan: the northern Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Jurf Nadi row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "khan_rafid": {
+      "region": "Khan Yunis and Rafah, the southern coastal plain",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "khan_rafid_2": {
+      "region": "Khan Yunis and Rafah, the southern coastal plain",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "khan_rafid_3": {
+      "region": "Khan Yunis and Rafah, the southern coastal plain",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "khan_rafid_4": {
+      "region": "Khan Yunis and Rafah, the southern coastal plain",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3 (the khan_rafid rows; khan_rafid_4 is the same town)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "long_crest": {
+      "region": "Upper Galilee or the south Lebanon border hills: karst limestone over terra rossa, dry-stone terraces and a village on the saddle; the crest runs corner to corner, so no ns or ew valley",
+      "source": ".claude/skills/levant-terrain/references/regions.md sections 3a and 3b",
+      "kit": "wadi_halam_kit",
+      "valley": null,
+      "pending": "S7 then S8 (96x96: a highland kit with a terra rossa floor; opened for versus at GH-2003 with the skirt as drawn)"
+    },
+    "marj_perimeter": {
+      "region": "the Gaza perimeter zone and its border farmland",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2 'plain', not built yet: S5)"
+    },
+    "milh_flats": {
+      "region": "Tel Malhata / Arad basin loess plain, or an Arava and Dead Sea sabkha: both under a scarp",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "escarpment_kit",
+      "valley": null,
+      "pending": "S8 (kit K3, sabkha floor tone)"
+    },
+    "milh_flats_l": {
+      "region": "Tel Malhata / Arad basin loess plain, or an Arava and Dead Sea sabkha: both under a scarp",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "escarpment_kit",
+      "valley": null,
+      "pending": "S7 then S8 (96x96: kit K3, thinned, D5)"
+    },
+    "mina_sahil": {
+      "region": "Qasr Liwan's harbour district: the Gaza coast",
+      "source": "docs/campaign/the_long_ground/transposition.md (Mina Sahil row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "mina_sahil_2": {
+      "region": "Qasr Liwan's harbour district: the Gaza coast",
+      "source": "docs/campaign/the_long_ground/transposition.md (Mina Sahil row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "mina_sahil_3": {
+      "region": "Qasr Liwan's harbour district: the Gaza coast",
+      "source": "docs/campaign/the_long_ground/transposition.md (Mina Sahil row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "mina_sahil_4": {
+      "region": "Qasr Liwan's harbour district: the Gaza coast",
+      "source": "docs/campaign/the_long_ground/transposition.md (Mina Sahil row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "qarn_hadid": {
+      "region": "the Litani gorge and the Beaufort ridge",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "qarn_hadid_2": {
+      "region": "the Litani gorge and the Beaufort ridge",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "qarn_hadid_3": {
+      "region": "a Jabal Amel terraced village",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "qasr_liwan": {
+      "region": "the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Qasr Liwan row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "qasr_liwan_2": {
+      "region": "the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Qasr Liwan row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "qasr_liwan_3": {
+      "region": "the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Qasr Liwan row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "qasr_liwan_4": {
+      "region": "the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Qasr Liwan row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "qasr_liwan_5": {
+      "region": "the Marj's city on the coast road north of Beit Sahwan: the Gaza coastal plain",
+      "source": "docs/campaign/the_long_ground/transposition.md (Qasr Liwan row)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5)"
+    },
+    "rujm_sawda": {
+      "region": "Harrat al-Sham, the Jordanian Black Desert (basalt)",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3; gap G1",
+      "kit": "escarpment_kit",
+      "valley": null,
+      "pending": "S7 then S8 (80x80: kit K3 with a basalt recolour, thinned, D5)"
+    },
+    "tel_marum": {
+      "region": "Upper Galilee and the south Lebanon border massif",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "tel_marum_1": {
+      "region": "Upper Galilee and the south Lebanon border massif",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "tel_marum_2": {
+      "region": "Upper Galilee and the south Lebanon border massif",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "tel_marum_3": {
+      "region": "Hermon foothills (the high massif)",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "tile_green": {
+      "region": "none: a ground-texture study (green theme)",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3 (tutorial_ground, tile_*: generic)",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S3, batch A (kit K1), tile maps last (D4)"
+    },
+    "tile_knoll": {
+      "region": "none: a ground-texture study (arid theme)",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3 (tutorial_ground, tile_*: generic)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5), tile maps last (D4)"
+    },
+    "tile_orchard": {
+      "region": "none: a ground-texture study (arid theme)",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3 (tutorial_ground, tile_*: generic)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5), tile maps last (D4)"
+    },
+    "tile_road": {
+      "region": "none: a ground-texture study (arid theme)",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3 (tutorial_ground, tile_*: generic)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5), tile maps last (D4)"
+    },
+    "tile_scrub": {
+      "region": "none: a ground-texture study (arid theme)",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3 (tutorial_ground, tile_*: generic)",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5), tile maps last (D4)"
+    },
+    "tutorial_ground": {
+      "region": "the Marj coastal plain (the tutorial is a Beit Sahwan mission)",
+      "source": "data/missions/beit_sahwan_0_tutorial.json `town`",
+      "kit": "coastal_plain_kit",
+      "valley": null,
+      "pending": "S6, batch C (kit K2, not built yet: S5), tile maps last (D4)"
+    },
+    "umm_zeitoun": {
+      "region": "olive-terrace basins of Upper Galilee and south Lebanon",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "umm_zeitoun_2": {
+      "region": "olive-terrace basins of Upper Galilee and south Lebanon",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "umm_zeitoun_3": {
+      "region": "olive-terrace basins of Upper Galilee and south Lebanon",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "umm_zeitoun_4": {
+      "region": "olive-terrace basins of Upper Galilee and south Lebanon",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+    },
+    "wadi_halam_2": {
+      "region": "Yarmouk and south Golan pasture, winter-spring",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S3, batch A (kit K1)"
+    },
+    "wadi_halam_3": {
+      "region": "Yarmouk and south Golan pasture, winter-spring",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S3, batch A (kit K1)"
+    },
+    "wadi_halam_4": {
+      "region": "Yarmouk and south Golan pasture, winter-spring",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns"
+    },
+    "wadi_halam_5": {
+      "region": "Yarmouk and south Golan pasture, winter-spring",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S3, batch A (kit K1)"
+    },
+    "wadi_halam_basin": {
+      "region": "Yarmouk and south Golan pasture, winter-spring",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "wadi_halam_kit",
+      "valley": "ns",
+      "pending": "S3, batch A (kit K1)"
+    },
+    "wadi_tarfan": {
+      "region": "a Negev or Arava desert wadi; the fords run diagonally, so no ns or ew valley",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "escarpment_kit",
+      "valley": null,
+      "pending": "S8 (kit K3 'escarpment', built after K2's batch is seen, D2)"
+    },
+    "wadi_tarfan_l": {
+      "region": "a Negev or Arava desert wadi; the fords run diagonally, so no ns or ew valley",
+      "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
+      "kit": "escarpment_kit",
+      "valley": null,
+      "pending": "S7 then S8 (96x96: kit K3, thinned to hold the placed cap, D5)"
+    }
+  }
+}

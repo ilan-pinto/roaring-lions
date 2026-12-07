@@ -175,6 +175,10 @@ export interface ShellModel {
   /** Peak height above the ground track, in LIFT PIXELS (see this module's
    *  top comment). Fixed at spawn from the shot's own length. */
   apexPx: number;
+  /** GH-1820: how far above this kind's base lift the round LEAVES the muzzle, in lift pixels -- a gun's barrel stands above the
+   *  ground it fires over. It fades linearly to 0 at impact, where the round meets its target at the base lift as before.
+   *  Absent (not 0) for a round fired from the ground, so a shell without it is the object it always was. */
+  muzzleLiftPx?: number;
   /** Total cosmetic flight time, seconds. Never zero -- clamped below. */
   duration: number;
   /** Elapsed seconds. A shell is live while this is `< duration`. */
@@ -194,6 +198,13 @@ export interface ShellModel {
    *  renderer throws `armor_ricochet` or `armor_penetration` on the frame
    *  this round lands. `stepShells` copies it along with every other field. */
   strike?: { penetrated: boolean; magnitude: number };
+  /** GH-1930: who fired a single direct-fire round (a gun's bolt), hit or miss, and the building it was fired at, if any:
+   *  how a structure hit or a ground miss finds the round that carries it (`trigger-fx.ts`'s `claimLandingBolt`). */
+  latchShooter?: number;
+  structure?: number;
+  /** GH-1930: what this round sets off where it lands (a tank round's breach or ground blast), run on the frame it lands,
+   *  the `strike` rule, so the blast waits for the round. Presentation only; `stepShells` copies it along. */
+  onLand?: () => void;
   /** Ground distance (tiles) the smoke trail has been laid out to -- the
    *  `MissileModel.trailTiles` twin. Set only on a `rocket`, by
    *  `emitAlongShell` (`./missile-trail.ts`); `stepShells` copies it along
@@ -507,7 +518,8 @@ export function spawnBurst(
   side: number,
   kind: 'rifle' | 'mg',
   seed: number,
-  willHit: boolean
+  willHit: boolean,
+  muzzleLiftPx = 0
 ): ShellModel[] {
   const b = BURST_PROFILES[kind];
   const dx = tx - sx;
@@ -520,7 +532,7 @@ export function spawnBurst(
   for (let k = 0; k < b.rounds; k++) {
     const across = (burstHash(seed, k * 2) * 2 - 1) * spread;
     const along = willHit ? 0 : burstHash(seed, k * 2 + 1) * spread;
-    const shell = spawnShell(sx, sy, tx - uy * across + ux * along, ty + ux * across + uy * along, side, kind);
+    const shell = spawnShell(sx, sy, tx - uy * across + ux * along, ty + ux * across + uy * along, side, kind, muzzleLiftPx);
     shell.t = -k * b.spacingS;
     out.push(shell);
   }
@@ -536,7 +548,9 @@ export function spawnShell(
   tx: number,
   ty: number,
   side: number,
-  kind: ShellKind
+  kind: ShellKind,
+  /** GH-1820: the muzzle's height above this kind's base lift, lift pixels; omitted or 0 for a round fired from the ground. */
+  muzzleLiftPx = 0
 ): ShellModel {
   const profile = SHELL_PROFILES[kind];
   const dist = Math.hypot(tx - sx, ty - sy);
@@ -548,6 +562,7 @@ export function spawnShell(
     side,
     kind,
     apexPx: clamp(dist * profile.apexPxPerTile, profile.apexMinPx, profile.apexMaxPx),
+    ...(muzzleLiftPx > 0 ? { muzzleLiftPx } : {}),
     duration: clamp(dist / profile.speedTilesS, profile.minDurationS, SHELL_MAX_DURATION_S),
     t: 0,
   };
@@ -610,7 +625,7 @@ export function shellPointInto<P extends { x: number; y: number; liftPx: number 
   // for the two arcing kinds, so a mortar's height is unchanged by it and
   // still meets its own ground at both ends; a `bolt`'s parabola is
   // identically 0 and the base lift is the whole of its height.
-  out.liftPx = s.apexPx * 4 * p * (1 - p) + SHELL_PROFILES[s.kind].baseLiftPx;
+  out.liftPx = s.apexPx * 4 * p * (1 - p) + SHELL_PROFILES[s.kind].baseLiftPx + (s.muzzleLiftPx ?? 0) * (1 - p);
   return out;
 }
 

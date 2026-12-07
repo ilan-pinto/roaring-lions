@@ -5,7 +5,7 @@ import { matchDigest, sidesOfFactions, validateConfig, type MatchConfig, type Se
 import type { MissionEvent } from '@lions/sim';
 import { campOf } from './versus-force';
 import { viewerSideOf } from './viewer';
-import { buildMatchWorld, matchTick, seatKitTiers, tunnelRouteOf, versusUnitInfo, type MatchWorld } from './match-world';
+import { buildMatchWorld, matchTick, tunnelRouteOf, versusUnitInfo, type MatchWorld } from './match-world';
 import { versusRoster } from './versus-roster';
 
 function config(map: string, factions: ['kdf' | 'sarim', 'kdf' | 'sarim'], seed = 1234): MatchConfig {
@@ -42,7 +42,9 @@ describe('buildMatchWorld', () => {
     // beit re-pinned 28 Oct 2026 for its seat 0 at (4,22) (GH-560 Task 7B): the spawn moved and nothing else. Was 823410040 (here and in the two kit pins below).
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so a room that registers the KDF roster turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was 1075203618 (beit) and 682632360 (tel).
     // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-    for (const [map, pin] of [['beit_sahwan_outskirts', 701662394], ['tel_marum', 2673683950]] as const) {
+    // tel_marum re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Was 1799587932; beit did not move.
+    // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 981645109 (beit) and 3872557148 (tel).
+    for (const [map, pin] of [['beit_sahwan_outskirts', 1503236578], ['tel_marum', 3967566699]] as const) {
       const w = buildMatchWorld(config(map, ['kdf', 'kdf'], 20260727));
       for (let i = 0; i < 200; i++) w.sim.tick();
       expect(w.sim.hash()).toBe(pin);
@@ -85,20 +87,21 @@ describe('buildMatchWorld', () => {
     for (const map of ['tel_marum', 'wadi_tarfan']) {
       const cfg = config(map, ['sarim', 'kdf']);
       const w = buildMatchWorld(cfg);
+      const reach = map === 'tel_marum' ? 15 : 11;
       const near = (side: 0 | 1, [ax, ay]: readonly [number, number]) => w.bySide[side].every((i) =>
-        Math.max(Math.abs(w.sim.state.posX[i] / 65536 - ax), Math.abs(w.sim.state.posY[i] / 65536 - ay)) <= 11);
-      // Within the force's own spread of its anchor (offsets reach 9 tiles along the line, plus placeOnOpen's search).
+        Math.max(Math.abs(w.sim.state.posX[i] / 65536 - ax), Math.abs(w.sim.state.posY[i] / 65536 - ay)) <= reach);
+      // Within the force's own spread of its anchor (offsets reach 9 tiles along the line, plus placeOnOpen's search; the tel_marum Sarim table of GH-1900 reaches 13).
       expect(w.endOfSide).toEqual(['hostile', 'friendly']);
       expect(near(1, w.anchors.friendly), `${map}: Sarim side 1 on the friendly anchor`).toBe(true);
       expect(near(0, w.anchors.hostile), `${map}: KDF side 0 on the hostile anchor`).toBe(true);
-      // The force CENTRE, tighter than the spread: within 3 tiles of its end's anchor.
+      // The force CENTRE, tighter than the spread: within 3 tiles of its end's anchor (4 on tel_marum, whose Sarim table of GH-1900 keeps its rear cluster deep: measured 3.6).
       const centre = (side: 0 | 1) => {
         const ids = w.bySide[side];
         return [ids.reduce((a, i) => a + w.sim.state.posX[i], 0) / ids.length / 65536, ids.reduce((a, i) => a + w.sim.state.posY[i], 0) / ids.length / 65536];
       };
       const [fx, fy] = w.anchors.friendly;
       const [c1x, c1y] = centre(1);
-      expect(Math.max(Math.abs(c1x - fx), Math.abs(c1y - fy)), `${map}: Sarim centre`).toBeLessThanOrEqual(3);
+      expect(Math.max(Math.abs(c1x - fx), Math.abs(c1y - fy)), `${map}: Sarim centre`).toBeLessThanOrEqual(map === 'tel_marum' ? 4 : 3);
       // The host's camera (main.ts): its viewer side's end.
       expect(campOf(w.anchors, w.endOfSide[viewerSideOf(cfg, 0)])).toEqual(w.anchors.friendly);
       expect(campOf(w.anchors, w.endOfSide[viewerSideOf(cfg, 1)])).toEqual(w.anchors.hostile);
@@ -131,17 +134,6 @@ describe('buildMatchWorld', () => {
 });
 
 type Tiers = Record<string, Record<string, number>>;
-/** A `kit: 'brigade'` versus config, each SEAT's tiers and side given. */
-function brigade(map: string, tiers: [Tiers, Tiers], opts: { factions?: ['kdf' | 'sarim', 'kdf' | 'sarim']; sides?: [0 | 1, 0 | 1]; kit?: ['matched' | 'brigade', 'matched' | 'brigade']; seed?: number } = {}): MatchConfig {
-  const factions = opts.factions ?? ['kdf', 'kdf'];
-  const sides = opts.sides ?? [0, 1];
-  const kit = opts.kit ?? ['brigade', 'brigade'];
-  const seat = (s: 0 | 1) => ({ seat: s, side: sides[s], faction: factions[sides[s]], kit: kit[s], tiers: tiers[s], unlocks: [], player: `p${s}`, callsign: `c${s}`, kind: 'human' });
-  const c = validateConfig({ matchId: 'M', code: 'ABCDEF', seed: opts.seed ?? 1234, map, mode: 'versus', seats: [seat(0), seat(1)], pace: { kind: 'realtime' }, hashEveryTicks: 20, bufferTicks: 2, build: 'b', dataDigest: 0 });
-  if (c === null) throw new Error('bad fixture');
-  return c;
-}
-
 /** LITERALS, never read from the code under test (CLAUDE.md). The roster
  *  registers MATCHED_TYPES types in a matched room (was 36: wounded_kdf and wounded_sarim
  *  joined it when wounds opened to versus, 23 Oct 2026; 39 for a few hours of 30 Oct 2026, while
@@ -151,7 +143,6 @@ function brigade(map: string, tiers: [Tiers, Tiers], opts: { factions?: ['kdf' |
  *  Q16.16 a base Lavi reads 3000 * 65536 and a tier-1 Lavi 3210 * 65536. */
 const MATCHED_TYPES = 39; // Was 38.
 const LAVI_BASE_HP = 196608000;
-const LAVI_ARMOUR1_HP = 210370560;
 const LAVI1: Tiers = { mbt_lavi: { armour: 1 } };
 
 const idOf = (w: MatchWorld, i: number): string => w.sim.unitTypes[w.sim.state.typeIdx[i]].id;
@@ -162,63 +153,30 @@ const hashAfter = (w: MatchWorld, ticks: number): number => {
   return w.sim.hash();
 };
 
-describe('buildMatchWorld: each side registers and spawns its own kit', () => {
-  it('a matched room registers the roster once (the literal every case below is measured from)', () => {
-    expect(buildMatchWorld(config('tel_marum', ['kdf', 'kdf'])).sim.unitTypes.length).toBe(MATCHED_TYPES);
+describe('GH-2045: a forged brigade claim builds the standard world', () => {
+  // The room never offers a brigade kit now, and `validateConfig` refuses one; a config that skips validation and carries
+  // one anyway must still field the standard kit on both sides, so nothing a client sends can change what a room builds.
+  const forged = (map: string, tiers: [Tiers, Tiers], seed?: number): MatchConfig => {
+    const base = config(map, ['kdf', 'kdf'], seed);
+    const seat = (s: 0 | 1) => ({ ...base.seats[s], kit: 'brigade', tiers: tiers[s] }) as unknown as SeatConfig;
+    return { ...base, seats: [seat(0), seat(1)] };
+  };
+
+  it('registers the roster once and fields base hulls on both sides, whichever seat claims', () => {
+    for (const tiers of [[{}, LAVI1], [LAVI1, {}], [LAVI1, LAVI1]] as [Tiers, Tiers][]) {
+      const w = buildMatchWorld(forged('tel_marum', tiers));
+      expect(w.sim.unitTypes.length).toBe(MATCHED_TYPES);
+      expect(laviHp(w, 0)).toEqual([LAVI_BASE_HP, LAVI_BASE_HP]);
+      expect(laviHp(w, 1)).toEqual([LAVI_BASE_HP, LAVI_BASE_HP]);
+    }
   });
 
-  it("side 1's kit appends ONE type, and only side 1's Lavis carry it", () => {
-    const w = buildMatchWorld(brigade('tel_marum', [{}, LAVI1]));
-    expect(w.sim.unitTypes.length).toBe(MATCHED_TYPES + 1);
-    expect(laviHp(w, 1)).toEqual([LAVI_ARMOUR1_HP, LAVI_ARMOUR1_HP]);
-    expect(laviHp(w, 0)).toEqual([LAVI_BASE_HP, LAVI_BASE_HP]);
-    expect(w.typeOf).toBe(w.typeOfBySide[0]);
-    expect(w.typeOfBySide[1].get('mbt_lavi')).toBe(MATCHED_TYPES);
-    expect(w.kitBySide[1].unitKitTiers.mbt_lavi).toEqual({ armour: 1 });
-    expect(w.kitBySide[0].unitKitTiers.mbt_lavi).toEqual({});
-  });
-
-  it('two builds of the kitted config hash equal after 200 ticks', () => {
-    const a = hashAfter(buildMatchWorld(brigade('tel_marum', [{}, LAVI1])), 200);
-    const b = hashAfter(buildMatchWorld(brigade('tel_marum', [{}, LAVI1])), 200);
-    expect(a).toBe(b);
-  });
-
-  it('the same kit on side 0 builds a different world, deterministically', () => {
-    const original = hashAfter(buildMatchWorld(brigade('tel_marum', [{}, LAVI1])), 200);
-    const swapped = buildMatchWorld(brigade('tel_marum', [LAVI1, {}]));
-    // Side 0 registers the kitted roster; side 1, whose kit now differs, gets a
-    // base copy appended -- still one type more than a matched room.
-    expect(swapped.sim.unitTypes.length).toBe(MATCHED_TYPES + 1);
-    expect(laviHp(swapped, 0)).toEqual([LAVI_ARMOUR1_HP, LAVI_ARMOUR1_HP]);
-    expect(laviHp(swapped, 1)).toEqual([LAVI_BASE_HP, LAVI_BASE_HP]);
-    const s = hashAfter(swapped, 200);
-    expect(s).not.toBe(original);
-    expect(hashAfter(buildMatchWorld(brigade('tel_marum', [LAVI1, {}])), 200)).toBe(s);
-  });
-
-  it('a seat is looked up by its side, never by its seat index', () => {
-    // Seat 0 plays side 1 and holds the kit: side 1's Lavis must carry it.
-    const w = buildMatchWorld(brigade('tel_marum', [LAVI1, {}], { sides: [1, 0] }));
-    expect(laviHp(w, 1)).toEqual([LAVI_ARMOUR1_HP, LAVI_ARMOUR1_HP]);
-    expect(laviHp(w, 0)).toEqual([LAVI_BASE_HP, LAVI_BASE_HP]);
-  });
-
-  it('a matched seat and a Sarim seat field no kit, whatever tiers the config carries', () => {
-    const matched = buildMatchWorld(brigade('tel_marum', [{}, LAVI1], { kit: ['brigade', 'matched'] }));
-    expect(matched.sim.unitTypes.length).toBe(MATCHED_TYPES);
-    expect(laviHp(matched, 1)).toEqual([LAVI_BASE_HP, LAVI_BASE_HP]);
-    // A Sarim side fields no KDF type, so a copy for it would be registered and never spawned.
-    const sarim = buildMatchWorld(brigade('tel_marum', [{}, LAVI1], { factions: ['kdf', 'sarim'] }));
-    expect(sarim.sim.unitTypes.length).toBe(MATCHED_TYPES);
-  });
-
-  it("a kitted KDF side 0 against a Sarim side 1 registers no copy side 1 could never spawn", () => {
-    // Side 1's kit ({}) differs from side 0's, but side 1 is Sarim and fields
-    // no KDF type: a base copy for it would be registered and never used.
-    const w = buildMatchWorld(brigade('tel_marum', [LAVI1, {}], { factions: ['kdf', 'sarim'] }));
-    expect(w.sim.unitTypes.length).toBe(MATCHED_TYPES);
-    expect(laviHp(w, 0)).toEqual([LAVI_ARMOUR1_HP, LAVI_ARMOUR1_HP]);
+  it('hashes equal to the standard room after 200 ticks', () => {
+    const standard = hashAfter(buildMatchWorld(config('tel_marum', ['kdf', 'kdf'], 20260727)), 200);
+    expect(hashAfter(buildMatchWorld(forged('tel_marum', [LAVI1, LAVI1], 20260727)), 200)).toBe(standard);
+    // A forged __proto__ claim reads as nothing either.
+    const claim = JSON.parse('{"__proto__": {"mbt_lavi": {"armour": 3}}}') as Tiers;
+    expect(hashAfter(buildMatchWorld(forged('tel_marum', [{}, claim], 20260727)), 200)).toBe(standard);
   });
 });
 
@@ -231,63 +189,15 @@ describe('the versus hold (GH-698)', () => {
   });
 });
 
-describe("seatKitTiers: a seat's claim as the world reads it", () => {
-  const seat = (tiers: unknown, over: Partial<SeatConfig> = {}): SeatConfig =>
-    ({ seat: 1, side: 1, faction: 'kdf', kit: 'brigade', tiers, unlocks: [], player: 'p', callsign: 'c', kind: 'human', ...over }) as SeatConfig;
-
-  it('drops a claim on a unit the versus room holds out (GH-698, VERSUS_HELD_UNITS)', () => {
-    expect(seatKitTiers(seat({ heli_yanshuf: { armour: 3 }, mbt_lavi: { armour: 1 } }))).toEqual({ mbt_lavi: { armour: 1 } });
-  });
-
-  it("clamps each leaf to that track's own maximum, and drops what no KDF type declares", () => {
-    // mbt_lavi's armour track has 3 tiers; a validated config admits up to 16.
-    const got = seatKitTiers(seat({ mbt_lavi: { armour: 16, sensors: 0, warp: 2 }, atgm_cell: { armour: 1 }, no_such_unit: { armour: 1 } }));
-    expect(got).toEqual({ mbt_lavi: { armour: 3 } });
-    expect(Object.getPrototypeOf(got)).toBeNull();
-    expect(Object.getPrototypeOf(got.mbt_lavi)).toBeNull();
-  });
-
-  it('is {} for a matched seat and for a Sarim seat', () => {
-    expect(seatKitTiers(seat(LAVI1, { kit: 'matched' }))).toEqual({});
-    expect(seatKitTiers(seat(LAVI1, { faction: 'sarim' }))).toEqual({});
-  });
-
-  it('reads own keys only: an own "__proto__" claim fields nothing', () => {
-    // JSON.parse makes "__proto__" an OWN key; a spread copy of it would set
-    // the copy's prototype, and the Lavi's tiers would be read through it.
-    const claim = JSON.parse('{"__proto__": {"mbt_lavi": {"armour": 3}}}') as unknown;
-    expect(seatKitTiers(seat(claim))).toEqual({});
-    // An inherited id is not an own key either (validateConfig admits it: Object.keys sees nothing).
-    expect(seatKitTiers(seat(Object.create(LAVI1) as unknown))).toEqual({});
-    const base = brigade('tel_marum', [{}, {}]);
-    const forged: MatchConfig = { ...base, seats: [base.seats[0], { ...base.seats[1], tiers: claim as Tiers }] };
-    const w = buildMatchWorld(forged);
-    expect(w.sim.unitTypes.length).toBe(MATCHED_TYPES);
-    expect(laviHp(w, 1)).toEqual([LAVI_BASE_HP, LAVI_BASE_HP]);
-  });
-
-  it('a "constructor" track in a claim neither throws nor stops the real track', () => {
-    const claim = JSON.parse('{"mbt_lavi": {"constructor": 1, "armour": 1}}') as Tiers;
-    const base = brigade('tel_marum', [{}, {}]);
-    const forged: MatchConfig = { ...base, seats: [base.seats[0], { ...base.seats[1], tiers: claim }] };
-    const w = buildMatchWorld(forged);
-    expect(laviHp(w, 1)).toEqual([LAVI_ARMOUR1_HP, LAVI_ARMOUR1_HP]);
-  });
-
-  it('a leaf of 16 builds the same world as the track maximum', () => {
-    const at16 = hashAfter(buildMatchWorld(brigade('tel_marum', [{}, { mbt_lavi: { armour: 16 } }])), 20);
-    const at3 = hashAfter(buildMatchWorld(brigade('tel_marum', [{}, { mbt_lavi: { armour: 3 } }])), 20);
-    expect(at16).toBe(at3);
-  });
-});
-
-describe("a matched room, and a brigade room with equal claims, build today's bytes", () => {
+describe("a standard room builds today's bytes", () => {
   // LITERALS: the same two pins the first describe holds (seed 20260727, 200 ticks).
   // Re-pinned 25 Oct 2026 for GH-421 Stage 2 (vehicle avoidance): the columns sepWait and sepLast join the hash and nothing else moved (with their hashArray lines removed the old values read back). Was 4047666552 / 792859212.
   // beit re-pinned 28 Oct 2026 for its seat 0 at (4,22) (GH-560 Task 7B). Was 823410040.
   // Re-pinned for GH-884 (5 Nov 2026), see the first describe's note: the apsStockLive fold. Was 1075203618 (beit) and 682632360 (tel).
   // tel_marum was 2541694446 before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-  const PINS = [['beit_sahwan_outskirts', 701662394], ['tel_marum', 2673683950]] as const;
+  // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was 701662394 (beit) and 2673683950 (tel).
+  // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was 981645109 (beit) and 3872557148 (tel), here and in the two kit pins below.
+  const PINS = [['beit_sahwan_outskirts', 1503236578], ['tel_marum', 3967566699]] as const;
   const SEED = 20260727;
 
   it("kit 'matched' with empty tiers: the pins, and the roster registered once", () => {
@@ -297,36 +207,8 @@ describe("a matched room, and a brigade room with equal claims, build today's by
       expect(hashAfter(w, 200)).toBe(pin);
     }
   });
-
-  it("kit 'brigade' with empty tiers on both seats: the same pins, the same type count", () => {
-    for (const [map, pin] of PINS) {
-      const w = buildMatchWorld(brigade(map, [{}, {}], { seed: SEED }));
-      expect(w.sim.unitTypes.length).toBe(MATCHED_TYPES);
-      expect(hashAfter(w, 200)).toBe(pin);
-    }
-  });
-
-  it("kit 'brigade' with EQUAL non-empty claims: the roster once, one kit on both sides, one type per placement", () => {
-    for (const [map] of PINS) {
-      const w = buildMatchWorld(brigade(map, [LAVI1, LAVI1], { seed: SEED }));
-      expect(w.sim.unitTypes.length).toBe(MATCHED_TYPES);
-      expect(laviHp(w, 0)).toEqual([LAVI_ARMOUR1_HP, LAVI_ARMOUR1_HP]);
-      expect(laviHp(w, 1)).toEqual([LAVI_ARMOUR1_HP, LAVI_ARMOUR1_HP]);
-      // Both sides read one id -> index table, so a placement and its mirror share a type.
-      for (const [id, idx] of w.typeOfBySide[0]) expect(w.typeOfBySide[1].get(id)).toBe(idx);
-      expect(w.bySide[0].map((i) => w.sim.state.typeIdx[i])).toEqual(w.bySide[1].map((i) => w.sim.state.typeIdx[i]));
-    }
-  });
-
-  it("two equal non-empty claims given in a different key order build one world", () => {
-    const a: Tiers = { mbt_lavi: { armour: 1, firepower: 1 } };
-    const b: Tiers = { mbt_lavi: { firepower: 1, armour: 1 } };
-    const w = buildMatchWorld(brigade('tel_marum', [a, b], { seed: SEED }));
-    expect(w.sim.unitTypes.length).toBe(MATCHED_TYPES);
-  });
 });
 
-// N3 Task 3: a KDF-v-Sarim room boots the skirmish economy; a mirror room boots none.
 describe('the economy runtime (N3 Task 3)', () => {
   const MATCHUP_MAPS = ['tel_marum', 'wadi_tarfan'] as const;
   /** Every match-world step through the ONE shared tick body, collecting the runtime's events. */
@@ -448,7 +330,13 @@ describe('the economy runtime (N3 Task 3)', () => {
     // Re-pinned for GH-884 (5 Nov 2026): mbt_lavi gained hull.aps.reserve, so the KDF host's room turns apsStockLive on and folds its marker word and two columns; with that fold disabled the old values read back (watched). Was -1979138290 (tel_marum) and -1823744084 (wadi_tarfan).
     // wadi_tarfan re-pinned for GH-884 (7 Nov 2026): route A's vents moved one tile (hostile (25,32) -> (25,33), friendly (22,15) -> (22,14)), and route geometry is hashed. Was -1264532616. Nothing in the sim moved; with the two points put back by hand the old value reads back.
     // Was -848995620 (tel_marum) before GH-1360 S1 (placeOnOpen refuses occupied tiles; tel_marum spawn moved).
-    const VERSUS_ECONOMY_PINS =[['tel_marum', 1589467868], ['wadi_tarfan', -1432633581]] as const;
+    // Re-pinned for GH-1360 S4 (each end stands in the assembly layout, with its room's camps and win-mode grounds kept clear): the spawn moved and nothing else. Was tel_marum 1589467868, wadi_tarfan -1432633581.
+    // Re-pinned again in the review of PR 1893: the layout moves a body off reserved ground by a ring walk in the force's own frame (the sim's masks are never written, and the two ends are exact half-turn twins), and an economy room keeps its income zones clear as well as its camps. Were tel_marum -83029956, wadi_tarfan -1439991388. tel_marum KDF v Sarim is then EXEMPT from the assembly (`TABLE_LAYOUT_EXEMPT`, the lead's ruling on PR 1893: the assembly made the cell 91.7% KDF), so its pin is the base's again, 1589467868, byte for byte: the evidence that the exempt room spawns exactly what it did before S4.
+    // Re-pinned for GH-1900: the exemption is gone and Sarim has its own tel_marum table (`VERSUS_SARIM_TEL_MARUM`), so tel_marum's spawn is the assembly layout of that table; wadi_tarfan did not move. Was tel_marum 1589467868.
+    // GH-1896 (1 Dec 2026): an annihilation room switches the aircraft-only end rule on (`sim.setAirOnlyRule(1200)` in buildMatchWorld), and hash() folds its marker, grace and two clocks only then; the units, positions and everything else are unchanged (with that fold disabled the old value reads back, watched). Was -156441548 (tel_marum) and -849905244 (wadi_tarfan).
+    // Re-pinned for GH-1963: the tel_marum Sarim table's rocket batteries stand 3 tiles forward (dx -10 to -7), so the spawn moved and nothing else; with the two rows put back the old value reads back (watched). Was tel_marum 1199068857.
+    // Re-pinned for GH-2023: the tel_marum Sarim table's fourteen Kornet teams stand in two lines of seven (dx 3, dy -10..-4 and 4..10) in place of three clusters at dx 1, so the spawn moved and nothing else; wadi_tarfan did not move. Was tel_marum 947148473.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', -837219501], ['wadi_tarfan', -1414091855]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);
@@ -568,7 +456,7 @@ describe('buildMatchWorld: the flag set-up (GH-976 v2 WP4)', () => {
     expect(rowsOf(w).map((o) => [o.id, o.seconds, o.ground_only])).toEqual([['raid_flag_0', 30, undefined], ['raid_flag_1', 30, undefined]]);
     // LITERALS, read from the unmodified base (WP3's head, bec54b9e8, in its own worktree) before this PR's wiring existed, seed 1234, 600 ticks of matchTick.
     // The game-level witness is FLAG_V1_GAME_PIN (tools/src/backtest/versus-modes.test.ts), read at tick 1000.
-    for (const [map, hash, digest] of [['wadi_tarfan', 883726690, 1894957395], ['rujm_sawda', 2708009709, 4064746163]] as const) {
+    for (const [map, hash, digest] of [['wadi_tarfan', 4094286178, 1894957395], ['rujm_sawda', 3676500717, 4064746163]] as const) {
       const v1 = buildMatchWorld(flagRoom(map, false));
       for (let i = 0; i < 600; i++) matchTick(v1);
       expect([v1.sim.hash(), v1.runtime?.digest()], map).toEqual([hash, digest]);

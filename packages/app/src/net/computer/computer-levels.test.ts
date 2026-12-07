@@ -51,12 +51,14 @@ describe('absent a level, the computer seat is today\'s, byte for byte', () => {
     expect(JSON.stringify(offlineConfig({ ...req, level: 'hard' }))).toBe(JSON.stringify(none));
   });
 
-  it('the world and its play are identical: the same hash at spawn and after the first decisions', () => {
+  it('the world is identical at spawn, and the play is the same until a level behaves differently (GH-2059)', () => {
     const a = buildMatchWorld(offlineConfig(REQ));
     const b = buildMatchWorld(offlineConfig({ ...REQ, level: 'hard' }));
     expect(b.sim.hash()).toBe(a.sim.hash());
     expect(typesOn(a, 1)).toEqual(VERSUS_KDF.map(([id]) => id));
-    expect(playedHash({ ...REQ, level: 'hard' }, 260)).toBe(playedHash(REQ, 260));
+    // Hard now scouts, retreats and takes the weakest contact first: its play departs from the no-level commander's after its first decisions.
+    // Absent a level, the play is what it always was (`commanderOptionsOf(undefined)` is `{}`, pinned in computer-seat.test.ts).
+    expect(playedHash({ ...REQ, level: 'hard' }, 260)).not.toBe(playedHash(REQ, 260));
   }, 120_000);
 
   it('the same on the Sarim cell: hard spawns the identical world, the whole Sarim force on the computer side', () => {
