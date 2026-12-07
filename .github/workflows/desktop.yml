@@ -46,9 +46,9 @@ concurrency:
 jobs:
   package:
     runs-on: ubuntu-latest
-    # First run unmeasured: build ~3 min, Electron download and packaging ~2, the two launches ~3 on SwiftShader, setup ~3.5; the backstop is set well above that and
-    # is to be tightened to 1.5x the slowest of the first runs (the table in job-timeouts.test.ts covers ci.yml only).
-    timeout-minutes: 30
+    # Measured, first green run 7 Dec 2026: 2.3 min end to end (setup ~1, build and package ~1, the two launches ~0.7). The backstop is ~5x that, because a cold cache, a slow Electron
+    # download or a slow runner must not cut a healthy run (the floors table in job-timeouts.test.ts covers ci.yml only); tighten it as runs accrue.
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -83,7 +83,7 @@ jobs:
           fi
       # The whole check. A non-zero exit here fails the job: there is no continue-on-error on this step, and no `|| true`.
       - name: Package the desktop build and boot First Light offline
-        timeout-minutes: 20
+        timeout-minutes: 9
         env:
           RL_DESKTOP_SMOKE_PATH: /mission/beit_sahwan_breach
         run: pnpm desktop:package --smoke
