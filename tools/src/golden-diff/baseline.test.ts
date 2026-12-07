@@ -805,7 +805,8 @@ describe('BASELINES layerChecks', () => {
       quiet: {
         // L1 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=environment, 3 fresh-page runs, bit-identical.
         environment: { px: 69, mean: 0.8959 },
-        scatter: { px: 2105, mean: 0.4032 },
+        // GH-2053 (7 Dec 2026): under the never-seen floor, ci.yml run 47682769887 attempts 1-3, bit-identical. Was 1758 / 0.2242 (D9).
+        scatter: { px: 486, mean: 0.1319 },
         // Ground plan 2, Task 11, 2026-09-28: re-measured once, 3 runs,
         // bit-identical -- more than double the 10505/0.7573 this floor was
         // last set from, after Tasks 5 (props)/7 (sway)/9 (haze) each landed
@@ -1013,6 +1014,25 @@ describe('BASELINES layerChecks', () => {
         expect(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), check).ok).toBe(false);
       }
     }
+  });
+});
+
+describe('the `quiet` scatter self-check under the never-seen floor (GH-2053)', () => {
+  const spec = BASELINES.quiet.layerChecks?.find((c) => c.layer === 'scatter');
+  // Literals: the three CI readings of 7 Dec 2026 (bit-identical), and the floors a third of them gives. The oracle imports nothing it checks.
+  it('passes the reading under the floor and fails when the scatter layer is gone', () => {
+    expect(spec).toBeDefined();
+    if (spec === undefined) return;
+    expect(spec.minDiffPixels).toBe(162);
+    expect(spec.minMeanAbsChannelDelta).toBe(0.0439);
+    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(true);
+    // The layer removed (or its draw erased): hiding it moves nothing. This is the red the check exists for.
+    const gone = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), spec);
+    expect(gone.ok).toBe(false);
+    expect(gone.failures.join(' ')).toMatch(/hiding "scatter" moved meanAbsChannelDelta 0\.0000 < 0\.0439/);
+    // Just under either floor is red too: the floor is not a rounding of nothing.
+    expect(evaluateLayerCheck(summary({ diffPixels: 161, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(false);
+    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.0438 }), spec).ok).toBe(false);
   });
 });
 

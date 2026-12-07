@@ -531,8 +531,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       },
       {
         layer: 'scatter',
-        minDiffPixels: 586,
-        minMeanAbsChannelDelta: 0.07,
+        // GH-2053 (the lead's ruling of 7 Dec 2026, option 1): 586 / 0.07 -> 162 / 0.0439. The never-seen floor (`fog-pass.ts`) lifts
+        // ground nobody has scouted to a minimum, and on `quiet` the grain mesh sits on exactly that ground, so hiding it now moves
+        // 486 px / 0.1319 where it moved 1758 / 0.2242 (D9) with no floor. That is by design, not a lost layer: the grain's contrast
+        // under the floor is what the floor takes away. Three fresh readings of ci.yml run 47682769887 on head 51e6c1232 (attempts 1-3,
+        // visual-scenes (1) jobs 146187394916, 146733914172 and 146745122685), bit-identical: 486 px / 0.1319. A third, rounded down:
+        // 162 px, 0.0439. A soft knee that kept this floor at 586 was measured (slope 0.75: 655 px here, but luma 20.7 on the Tel Marum
+        // witness against its 28.6 minimum) and cannot meet both, so the floor moved instead. No other threshold moved.
+        minDiffPixels: 162,
+        minMeanAbsChannelDelta: 0.0439,
         // GROUND TASK 11: hiding the grain mesh moves 1724 px / 0.2152 here, bit-identical across
         // r1-r3 -- 1.9% below the D9 1758/0.2242 reading the floor was set from. Within 5% (N-7
         // exempts scatter from the "never re-derive downward" stop in any case): floor unchanged.
