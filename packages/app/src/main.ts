@@ -5731,7 +5731,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     });
     intentListeners.push((intent) => {
       if (!tut) return;
-      tut = advance(tut, { kind: 'intent', intent }, performance.now());
+      // GH-2077: `typeIdOf` lets the take-command beat ask for the SQUAD, not for any selection (a click on empty ground, or on the drone).
+      tut = advance(tut, { kind: 'intent', intent, typeIdOf: (id) => sim.unitTypes[sim.state.typeIdx[id]]?.id ?? '' }, performance.now());
     });
   }
 
