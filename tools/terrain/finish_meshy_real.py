@@ -88,6 +88,13 @@ ASSETS = {
     # here by a collapse decimate to `decimate` (RL Mac: 4,000-6,000, clumps kept separate), before the fit.
     'terebinth_r3': {'fit': ('z', 6.00, False), 'colour': ('tree', 0.30, BARK, TEREBINTH_LEAF, 0.13), 'rough': 0.6,
                      'dust': 0.0, 'decimate': 6000},
+    # GH-2049 round 3, the Meshy fallback olive (RL Mac: the olive_r3 fill read as round blobs on twigs): image-to-3D
+    # 01a25228-3644-7104-af85-f3eff06c8a79 (meshy-6, 19,259 triangles), a twisted double trunk under a full ragged crown of
+    # 57 pieces. Fitted to 4.2 m tall on round 2's bark and leaf targets. `floaters`: a piece of at most that many faces
+    # whose nearest OTHER piece is farther than that many metres (at the fitted size) is a loose flake at the crown's edge,
+    # and is moved, rigidly, onto its nearest neighbour (round 2's attach rule, but to any piece, not only the trunk's).
+    'olive_r3b': {'fit': ('z', 4.20, False), 'colour': ('tree', 0.35, BARK, OLIVE_LEAF), 'rough': 0.8, 'dust': 0.0,
+                  'decimate': 6000, 'floaters': (60, 0.15)},
 }
 if not TANK and ASSET not in ASSETS:
     raise SystemExit(f'unknown asset {ASSET}; known: water_tank, {", ".join(ASSETS)}')
@@ -235,6 +242,54 @@ def welded_islands(me):
     return sorted(n.values(), reverse=True)
 
 
+FLOATERS = None
+if not TANK and CFG.get('floaters'):
+    from mathutils.bvhtree import BVHTree
+    max_faces, min_gap = CFG['floaters']
+    me = obj.data
+    key = {}
+    for v in me.vertices:
+        key.setdefault(tuple(round(c, 6) for c in v.co), []).append(v.index)
+    par = list(range(len(me.vertices)))
+    def frt(i):
+        while par[i] != i:
+            par[i] = par[par[i]]; i = par[i]
+        return i
+    for group in key.values():
+        for j in group[1:]:
+            par[frt(j)] = frt(group[0])
+    for f in me.polygons:
+        for j in f.vertices[1:]:
+            par[frt(j)] = frt(f.vertices[0])
+    pieces, pfaces = {}, {}
+    for v in me.vertices:
+        pieces.setdefault(frt(v.index), []).append(v.index)
+    for f in me.polygons:
+        r = frt(f.vertices[0]); pfaces[r] = pfaces.get(r, 0) + 1
+    zz = [v.co.z for v in me.vertices]
+    per_m = CFG['fit'][1] / (max(zz) - min(zz))  # the fit is on height for every asset that names `floaters`
+    FLOATERS = []
+    for r, g in sorted(pieces.items(), key=lambda kv: (-len(kv[1]), min(kv[1]))):
+        if pfaces.get(r, 0) > max_faces:
+            continue
+        gs = set(g)
+        co = [v.co.copy() for v in me.vertices]
+        tree = BVHTree.FromPolygons(co, [list(f.vertices) for f in me.polygons if f.vertices[0] not in gs])
+        best = None
+        for i in g:
+            hit, _, _, d = tree.find_nearest(co[i])
+            if hit is not None and (best is None or d < best[0]):
+                best = (d, i, hit)
+        if best is None or best[0] * per_m <= min_gap:
+            continue
+        d, i, hit = best
+        step = hit - co[i]
+        step = step * ((step.length + 0.01 / per_m) / step.length)
+        for j in g:
+            me.vertices[j].co += step
+        FLOATERS.append({'faces': pfaces.get(r, 0), 'gap_m': round(d * per_m, 3), 'moved_m': round(step.length * per_m, 3)})
+    me.update()
+
 DECIMATED = None
 if not TANK and CFG.get('decimate'):
     # GH-2049 round 3: a collapse decimate (UVs interpolated, so the bake still lands) to the target triangle count. It
@@ -339,6 +394,8 @@ if not TANK:
         facts['attached'] = ATTACHED
     if DECIMATED is not None:
         facts['decimated'] = DECIMATED
+    if FLOATERS is not None:
+        facts['floaters_moved'] = FLOATERS
 sel = np.zeros(len(src), bool) if TANK else None
 for a, b in (BODY_BANDS if TANK else ()):
     sel |= (src[:, 2] >= a) & (src[:, 2] < b)
