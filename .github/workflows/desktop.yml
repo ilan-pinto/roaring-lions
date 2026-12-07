@@ -69,6 +69,18 @@ jobs:
             sleep 30
           done
           exit 1
+      # The packaged app runs WITH Chromium's sandbox, as a player's does: a non-root run on this runner aborted at launch ("The SUID sandbox helper binary was
+      # found, but is not configured correctly", first run of this workflow, 7 Dec 2026), because Ubuntu 24.04 and later refuse unprivileged user namespaces
+      # through AppArmor, the sandbox's other way in. Lifting that one restriction on the runner lets the user-namespace sandbox work. The sandbox is never turned
+      # off (`--no-sandbox` is for a root container only, build-local.mjs's `isRoot`), and the setting is read first so a runner without it does nothing.
+      - name: Allow the user-namespace sandbox (Ubuntu 24.04 and later)
+        timeout-minutes: 2
+        run: |
+          if sysctl -n kernel.apparmor_restrict_unprivileged_userns > /dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          else
+            echo "no kernel.apparmor_restrict_unprivileged_userns on this runner; nothing to lift"
+          fi
       # The whole check. A non-zero exit here fails the job: there is no continue-on-error on this step, and no `|| true`.
       - name: Package the desktop build and boot First Light offline
         timeout-minutes: 20

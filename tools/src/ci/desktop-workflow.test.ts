@@ -86,6 +86,13 @@ describe('desktop.yml: the artifact, the timeout, the privileges', () => {
     expect(code).toMatch(/permissions:\n {2}contents: read\n/);
     expect(code).not.toMatch(/contents: write|id-token|osx-sign|notarize|codesign|signtool|steam|publish|deploy/i);
   });
+  it('lets the user-namespace sandbox work on the runner and never turns the sandbox off', () => {
+    const lift = step(workflow, 'Allow the user-namespace sandbox (Ubuntu 24.04 and later)');
+    expect(lift).toContain('sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0');
+    // It runs before the smoke step, which launches the app.
+    expect(workflow.indexOf('Allow the user-namespace sandbox')).toBeLessThan(workflow.indexOf('Package the desktop build and boot First Light offline'));
+    expect(noComments(workflow)).not.toMatch(/--no-sandbox|ELECTRON_DISABLE_SANDBOX|chmod 4755/);
+  });
   it('is not a job of ci.yml: the `gates` aggregate neither waits for it nor is slowed by it', () => {
     expect(read('.github/workflows/ci.yml')).not.toMatch(/desktop:package/);
   });
