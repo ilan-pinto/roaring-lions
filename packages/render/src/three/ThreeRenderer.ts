@@ -785,7 +785,7 @@ import { ejectaJets, ejectaJetSpawns, ejectaSurgeSpawns, jetsBody } from './ejec
 import { NodeSoftDepthCopy, SoftDepthSnapshot } from './soft-depth';
 import { FogOfWarPass } from './fog-pass';
 import { FOG_OFFMAP_FADE_TILES, FogUniforms, type FogPassLike } from './fog-spec';
-import { fogDim } from './fog-ops';
+import { fogDim, fogFloored } from './fog-ops';
 import { AO_MATHS, BLOOM_MATHS, OUTPUT_MATHS, READBACK_MATHS } from './output-maths';
 import {
   RAIN_SPLASH_KEY,
@@ -4048,7 +4048,7 @@ export class ThreeRenderer implements Renderer {
       const fog = new FogUniforms(this.shroud.texture, this.sim.width, this.sim.height, rain === null ? undefined : { hazeLow: rain.hazeLow });
       this.fogPass = fog;
       if (this.viewAll) fog.uniforms.uRevealAll.value = 1;
-      this.nodeBackend.setFog(fog.uniforms, fog.hazeLow, { hazeForward: HAZE_FORWARD, hazeAmountOps, shimmerOffsetOps, fogDim, offMapFadeTiles: FOG_OFFMAP_FADE_TILES, shimmerMaxSites: SHIMMER_MAX_SITES, worldPerLevel: SHADOW_WORLD_PER_LEVEL });
+      this.nodeBackend.setFog(fog.uniforms, fog.hazeLow, { hazeForward: HAZE_FORWARD, hazeAmountOps, shimmerOffsetOps, fogDim, fogFloored, offMapFadeTiles: FOG_OFFMAP_FADE_TILES, shimmerMaxSites: SHIMMER_MAX_SITES, worldPerLevel: SHADOW_WORLD_PER_LEVEL });
       this.nodeBackend.setOutputMaths(OUTPUT_MATHS);
       this.applyBackdropFog();
       this.applyHaze();

@@ -48,6 +48,11 @@
  *      arid, green and highland: d0dcdf713317. Was df00c776d85c.
  *      wetland:                  579df10b2c7d. Was 16731a96467e.
  *
+ * GH-2053 (the never-seen fog floor) moved `scene` only, through `fog`: the fog pass's fragment source gains `uNeverSeenFloor`,
+ * `uFloorOfExplored` and the `rlTarget` floor. `program` and `light` did not move.
+ *      arid, green and highland: 431d5f59c9c4. Was d0dcdf713317.
+ *      wetland:                  e4186f79277d. Was 579df10b2c7d.
+ *
  * Regenerate (only for a DELIBERATE change to a shipped theme's program or
  * light, and say so in the commit): `UPDATE_THEME_IDENTITY=1 pnpm vitest run
  * tools/src/theme-identity.test.ts`.
