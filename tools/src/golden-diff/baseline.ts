@@ -84,6 +84,7 @@
 
 import { backendTerm, type BackendKind, type GpuArm } from './backend';
 import { HEIGHT_BLEND_LAYER } from './height-blend-gate';
+import { FOG_FLOOR_TEL_MARUM_SPEC, type FogFloorSpec } from './fog-floor';
 import type { DiffSummary, Region } from './diff';
 
 /**
@@ -234,6 +235,12 @@ export interface BaselineSpec {
    *  scenario judges nothing at all on a runner with no baseline, which is a
    *  choice to state rather than a default to fall into. */
   layerChecks?: readonly LayerCheckSpec[];
+  /**
+   * GH-2053: the never-seen FLOOR check (`fog-floor.ts`). Reads the frame at the tiles the page's own fog grid says are never seen and
+   * asks that they sit at the floor and still clearly below seen ground. Reference-free, like `layerChecks`: it votes on a runner with no
+   * baseline. Absent means the scenario asks nothing about the never-seen tier.
+   */
+  fogFloor?: FogFloorSpec;
   /**
    * Per-scenario budget for the zero-time repaint CONTROL, when this scenario
    * cannot meet the global hard zero. Absent means
@@ -524,8 +531,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       },
       {
         layer: 'scatter',
-        minDiffPixels: 586,
-        minMeanAbsChannelDelta: 0.07,
+        // GH-2053 (the lead's ruling of 7 Dec 2026, option 1): 586 / 0.07 -> 162 / 0.0439. The never-seen floor (`fog-pass.ts`) lifts
+        // ground nobody has scouted to a minimum, and on `quiet` the grain mesh sits on exactly that ground, so hiding it now moves
+        // 486 px / 0.1319 where it moved 1758 / 0.2242 (D9) with no floor. That is by design, not a lost layer: the grain's contrast
+        // under the floor is what the floor takes away. Three fresh readings of ci.yml run 47682769887 on head 51e6c1232 (attempts 1-3,
+        // visual-scenes (1) jobs 146187394916, 146733914172 and 146745122685), bit-identical: 486 px / 0.1319. A third, rounded down:
+        // 162 px, 0.0439. A soft knee that kept this floor at 586 was measured (slope 0.75: 655 px here, but luma 20.7 on the Tel Marum
+        // witness against its 28.6 minimum) and cannot meet both, so the floor moved instead. No other threshold moved.
+        minDiffPixels: 162,
+        minMeanAbsChannelDelta: 0.0439,
         // GROUND TASK 11: hiding the grain mesh moves 1724 px / 0.2152 here, bit-identical across
         // r1-r3 -- 1.9% below the D9 1758/0.2242 reading the floor was set from. Within 5% (N-7
         // exempts scatter from the "never re-derive downward" stop in any case): floor unchanged.
@@ -1862,6 +1876,19 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           '0 px / 0.0000, FAIL.',
       },
       {
+        layer: 'ground-wear',
+        minDiffPixels: 1156,
+        minMeanAbsChannelDelta: 0.123,
+        rationale:
+          'Ground wear (GH-2056, units/ground-wear.ts; decal kind `wear`): hiding the layer rewrites the live `wear` stamps to a kind ' +
+          'outside the table (`DecalPool.setKindHidden`), which both decal programs read as opacity 0. The showcase lays six a site ' +
+          '(one, two and three stacked layers, a column east of the lattice). It moves 3469 px / 0.3690 here, bit-identical on 3 fresh-page ' +
+          'runs of tools/src/perf/relief-read-signal.ts --scenario=aftermath --layers=ground-wear (the gate\'s own capture, SwiftShader ' +
+          'ANGLE/Vulkan, 1400x900, tick 300, repaint control 0 px / 0.0000; 6 Dec 2026, locally: CI re-measures at the bless). Floor a ' +
+          'third of the smallest, rounded down. WATCHED GOING RED: `SHOWCASE_WEAR_ROWS` set to 0 (the showcase stamps no wear) reads 0 px ' +
+          '/ 0.0000, under both floors.',
+      },
+      {
         layer: 'roads',
         minDiffPixels: 480,
         minMeanAbsChannelDelta: 0.16,
@@ -2129,6 +2156,28 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     rationale:
       "REPORT-ONLY BY DESIGN (spec §3.6), not a gap awaiting calibration. quiet's own map/camera/" +
       'tick under the dusk preset -- judged by the lead\'s eye against `day`, never by a threshold.',
+  },
+  'fog-floor': {
+    // GH-2053 (Visual A5, the lead's ruling of 6 Dec 2026), `FOG_FLOOR_SCENARIO`: Tel Marum free play at tick 30, the play zoom, the frame
+    // the lead looked at. No baseline exists for it in ANY environment: it ships in the change that adds it, and the first one comes from the
+    // post-merge bless from CI. In an environment whose manifest already exists a missing entry is exit 1, not 3, so CI's `visual` job is
+    // red until that bless -- the `fogged` and `kitted` precedent, and intended. What votes meanwhile is the repaint control and `fogFloor`.
+    //
+    // 40 px / 0.004 is `fogged`'s ceiling carried over (the same fog pass, a frozen frame): it has NOT been read against a stored
+    // `fog-floor` baseline, since none exists. Re-derive it from the first CI runs after the bless.
+    //
+    // MEASURED here (SwiftShader, own dev server, 2 fresh loads, bit-identical): never-seen ground luma 16.6 BEFORE the floor (23.9/15.5/5.9),
+    // 32.0 after (44.3/30.3/13.3, 288 floorable points), fog off 87.1, in sight 80.0. WATCHED GOING RED: `FOG_FLOOR_OF_EXPLORED` = 0 (no
+    // floor) reads 16.6 against the 28.6 minimum; `FOG_FLOOR_OF_EXPLORED` = 1 (the cap off) reads 53% of fog-off and 58% of in-sight ground,
+    // over the 50% ceilings.
+    region: null,
+    maxDiffPixels: 40,
+    maxMeanAbsChannelDelta: 0.004,
+    layerChecks: [],
+    fogFloor: FOG_FLOOR_TEL_MARUM_SPEC,
+    rationale:
+      'whole frame: Tel Marum at tick 30, the never-seen tier at the play zoom. 40 px / 0.004, `fogged`\'s ceiling carried over; ' +
+      'the floor check reads never-seen tiles (the page\'s own fog grid) at 32.0 luma, 16.6 without the floor.',
   },
   combat: {
     // NOT GATED, and this is a finding rather than a gap. Real deaths, wrecks,

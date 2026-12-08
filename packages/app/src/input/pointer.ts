@@ -18,7 +18,7 @@
  *
  * No DOM. `Sim` is read, never written.
  */
-import { WOUND_DOWN, WOUND_STABILISED, fx, type Sim, type SupportKind } from '@lions/sim';
+import { WOUND_DOWN, WOUND_NONE, WOUND_STABILISED, fx, type Sim, type SupportKind } from '@lions/sim';
 import { isHostileSide } from '@lions/render';
 import { resolveMoveOrder, resolvePointer, type IntentWorld, type Resolution } from './intents';
 import { badgeFor, cursorFor, cursorKey, type CursorHints, type CursorName } from './cursor';
@@ -68,6 +68,8 @@ export function simIntentWorld(sim: Sim, inFlaggedZone: (x: number, y: number) =
     gunOut: (i) => sim.state.firepowerKilled[i] === 1,
     // In a versus room only your own side's wounded are a target (the lead, 30 Oct 2026): the receiver drops the
     // rest on both machines (`validateCommand`), so the click must not offer it.
+    // GH-1946: the sim's own tend gate (a medic that can, a squad that is damaged and its own).
+    canTend: (i, target) => sim.canTend(i, target),
     canRescue: (i, target) => sim.canRescue(i, target) && (!versusRoom || sim.state.side[target] === sim.state.side[i]),
     // The same test H uses (`haltTargets`): a unit inside a building holds.
     garrisoned: (i) => sim.state.garrisonedIn[i] >= 0,
@@ -209,6 +211,20 @@ function woundedAtPixel(view: PointerView, sim: Sim, px: number, py: number): nu
   return best;
 }
 
+/**
+ * GH-1946: the own unit the pixel shows, or -1 -- the `unitAtScreen` pick at the order radius, kept only if it is alive, of the viewer's side, not a
+ * wounded body, and standing where `isVisible` says it is drawn. Whether a selected medic can tend it, and whether it is damaged at all, is the sim's
+ * (`canTend`), asked by the resolver: this is only the pick.
+ */
+function ownUnitAtPixel(view: PointerView, sim: Sim, px: number, py: number): number {
+  const hit = view.unitAtScreen(px, py, ORDER_PICK_RADIUS_TILES);
+  if (hit < 0 || hit >= sim.entityCount) return -1;
+  const st = sim.state;
+  if (st.alive[hit] === 0 || st.side[hit] !== view.viewer || st.carriedBy[hit] >= 0) return -1;
+  if (st.woundState[hit] !== WOUND_NONE || sim.unitTypes[st.typeIdx[hit]].isWounded) return -1;
+  return view.isVisible(fx.toNumber(st.posX[hit]), fx.toNumber(st.posY[hit])) ? hit : -1;
+}
+
 /** Where an order given at this pixel goes, and what the pointer is over. */
 export interface PointerPoint {
   /** Where the pixel's ray meets the ground (`screenToWorld`). */
@@ -226,6 +242,10 @@ export interface PointerPoint {
   /** Where that enemy stands, or null. Only the hostile rung reads it, once
    *  it resolves a focus (`PointerContext.hostileAt`). */
   readonly hostileAt: { x: number; y: number } | null;
+  /** The own unit the pixel shows (GH-1946), or -1: a tend target when a medic is selected. */
+  readonly damaged: number;
+  /** Where it stands, or null. */
+  readonly damagedAt: { x: number; y: number } | null;
   /** The wounded entity the pixel shows (GH-707), or -1. */
   readonly wounded: number;
   /** Where he lies, or null. */
@@ -260,6 +280,9 @@ export function pointerPoint(view: PointerView, sim: Sim, px: number, py: number
   const wounded = woundedAtPixel(view, sim, px, py);
   const woundedAt =
     wounded >= 0 ? { x: fx.toNumber(sim.state.posX[wounded]), y: fx.toNumber(sim.state.posY[wounded]) } : null;
+  const damaged = ownUnitAtPixel(view, sim, px, py);
+  const damagedAt =
+    damaged >= 0 ? { x: fx.toNumber(sim.state.posX[damaged]), y: fx.toNumber(sim.state.posY[damaged]) } : null;
   const s = view.structureAtScreen(px, py);
   // GH-681: a shaft of the seat's OWN route outranks the wall in front of it.
   // Tel Marum's Sarim mouths stand a tile from the camp, whose wall covers
@@ -269,7 +292,7 @@ export function pointerPoint(view: PointerView, sim: Sim, px: number, py: number
   // in single-player or for the KDF seat (no owned route).
   const atOwnShaft = ownRouteEndAt(sim, view.viewer, ground.x, ground.y) >= 0;
   if (atOwnShaft || s < 0 || sim.structures.alive[s] !== 1 || sim.structureAt(Math.floor(ground.x), Math.floor(ground.y)) === s) {
-    return { ground, x: ground.x, y: ground.y, hostile, hostileAt, wounded, woundedAt, facade: -1 };
+    return { ground, x: ground.x, y: ground.y, hostile, hostileAt, wounded, woundedAt, damaged, damagedAt, facade: -1 };
   }
   const st = sim.structures;
   return {
@@ -280,6 +303,8 @@ export function pointerPoint(view: PointerView, sim: Sim, px: number, py: number
     hostileAt,
     wounded,
     woundedAt,
+    damaged,
+    damagedAt,
     facade: s,
   };
 }
@@ -349,6 +374,8 @@ export function cursorAt(sim: Sim, world: IntentWorld, p: PointerPoint, ctx: Cur
         ...(p.hostileAt ? { hostileAt: p.hostileAt } : {}),
         wounded: p.wounded,
         ...(p.woundedAt ? { woundedAt: p.woundedAt } : {}),
+        damaged: p.damaged,
+        ...(p.damagedAt ? { damagedAt: p.damagedAt } : {}),
       });
   const tx = Math.floor(p.x);
   const ty = Math.floor(p.y);

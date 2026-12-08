@@ -68,7 +68,7 @@ describe('the wallet: version 1 migrates to version 2 (literal old wallet)', () 
     expect(w.receipts).toEqual(v1.receipts);
     expect(migrateRoar(JSON.parse(JSON.stringify(w)), OPEN)).toEqual(w);
   });
-  it('resetFree drops the free branched tier with its marker (PURCHASES_OPEN is false, so no paid tier is kept)', () => {
+  it('resetFree drops the free branched tier with its marker (no paid tier exists, so none is kept)', () => {
     const w = migrateRoar({ entitlements: { units: {}, upgrades: { at_team: { sensors: { tier: 3, paidTiers: 0 } } } } }, OPEN);
     expect(resetFree(w, OPEN).entitlements.upgrades).toEqual({});
   });

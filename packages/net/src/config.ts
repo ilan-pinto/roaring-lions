@@ -1,5 +1,3 @@
-import { SPECIALS_MAX } from './specials';
-
 /** The whole input to both simulations (spec §2.1). `mode: 'sandbox'` is
  *  N0's two-humans-on-side-0 room; `'versus'` arrives with N1. */
 export type Seat = 0 | 1;
@@ -9,23 +7,15 @@ export interface SeatConfig {
   seat: Seat;
   side: 0 | 1;
   faction: Faction;
-  kit: 'matched' | 'brigade';
-  /** The seat's bought kit, the account's own `ownedTiers` shape and the one
-   *  `upgradePrepass` takes: unit type id -> track -> tier. `{}` for a matched
-   *  room. Structural checks only (`isTiers`); the room cannot check a claim
-   *  against an account. */
+  /** Standard kit only (GH-2045): the "Bring your brigade" room kind is gone, so every seat of every room is `matched` and
+   *  `validateConfig` refuses anything else. The field stays so a stored config or a replay still round-trips. */
+  kit: 'matched';
+  /** GH-2045: always `{}`. A bought kit no longer travels in a versus room; the field stays so a stored config or a replay
+   *  still round-trips, and `validateConfig` refuses a non-empty one. */
   tiers: Record<string, Record<string, number>>;
-  /** GH-1384: the branch this seat fields on each branched track its `tiers` hold at that track's branched (last)
-   *  tier: unit type id -> track -> 1 or 2, keyed by (unit, track) as `tiers` is. Minted only by a build with
-   *  branched tiers open (the branch switch in `@lions/data`, which this package cannot read: the Worker mints the key, and
-   *  only while open), and then always, `{}` for a matched room and a Sarim seat. OPTIONAL on read, absent reading as
-   *  `{}`, so a config stored or replayed from before it still parses. Structural checks only (`isPicks`, bounded as
-   *  `tiers` is); the world cleans it again against the data and the seat's own tiers. */
+  /** GH-2045: absent or `{}`, for the reason `tiers` is. */
   picks?: Record<string, Record<string, 1 | 2>>;
-  /** GH-1102: the Store specials this seat brings into a brigade room (`specials.ts`), as the
-   *  room minted them: its cleaned claim minus `VERSUS_REFUSED_SPECIALS`, for a human KDF seat
-   *  in a `brigade` room only. `[]` everywhere else, as it was in every room before. At most
-   *  `SPECIALS_MAX` strings; the world cleans it again against the data (`seatSpecials`). */
+  /** GH-2045: always `[]`, for the reason `tiers` is (no Store special joins a force any more). */
   unlocks: string[];
   /** GH-1389: the units this seat's placed force leaves at home, unit type id -> how many, the STATED force handicap of
    *  a computer level (data/computer/levels.json). Only on a `bot` seat in a versus config, and only an OFFLINE match
@@ -502,43 +492,18 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInt
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Bounds on a seat's `tiers`, so a config read back from a replay or the
- *  room's own storage is bounded as well as the client's message is. The
- *  shipped kit is 19 KDF types with at most 3 tracks of at most 3 tiers each;
- *  every bound sits at three times that or more, so it never refuses a real
- *  claim, and `packages/worker/src/match/kit-tracks.test.ts` fails if the
- *  shipped tracks ever outgrow one of them. */
-export const TIERS_MAX_TYPES = 64;
-export const TIERS_MAX_TRACKS = 8;
-export const TIERS_MAX_TIER = 16;
-/** `tiers` is `{ typeId: { track: n } }` with every leaf an integer in
- *  0..TIERS_MAX_TIER, at most TIERS_MAX_TYPES ids and TIERS_MAX_TRACKS tracks
- *  an id. Own enumerable keys only (`Object.keys`/`Object.entries`), and no
- *  key at either level may be `__proto__`, `constructor` or `prototype`:
- *  JSON.parse makes each an OWN key, which any later spread or assignment
- *  copy turns into a prototype or an inherited read. No shipped type id or
- *  track carries one of those names. */
-const RESERVED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
-function isTiers(v: unknown): v is Record<string, Record<string, number>> {
-  if (!isRecord(v) || Object.keys(v).length > TIERS_MAX_TYPES) return false;
-  return Object.entries(v).every(([id, t]) => !RESERVED_KEYS.has(id) && isRecord(t) &&
-    Object.keys(t).length <= TIERS_MAX_TRACKS &&
-    Object.entries(t).every(([track, n]) => !RESERVED_KEYS.has(track) && isInt(n) && n >= 0 && n <= TIERS_MAX_TIER));
-}
-
-/** `picks` is `{ typeId: { track: 1 | 2 } }`, under the same bounds and the same reserved-key rule as `isTiers`: at
- *  most TIERS_MAX_TYPES ids and TIERS_MAX_TRACKS tracks an id, every leaf exactly 1 or 2 (a branch, never a tier). */
-function isPicks(v: unknown): v is Record<string, Record<string, 1 | 2>> {
-  if (!isRecord(v) || Object.keys(v).length > TIERS_MAX_TYPES) return false;
-  return Object.entries(v).every(([id, t]) => !RESERVED_KEYS.has(id) && isRecord(t) &&
-    Object.keys(t).length <= TIERS_MAX_TRACKS &&
-    Object.entries(t).every(([track, p]) => !RESERVED_KEYS.has(track) && (p === 1 || p === 2)));
+/** GH-2045: a seat's `tiers`, `picks` and `unlocks` carry nothing any more (the "Bring your brigade" room is gone), so a
+ *  stored or relayed config is valid only with each of them empty. An own key of any name, `__proto__` included, makes a
+ *  parsed record non-empty, so nothing can ride in under a reserved name. */
+function isEmptyRecord(v: unknown): boolean {
+  return isRecord(v) && Object.keys(v).length === 0;
 }
 
 /** Bounds on a seat's `withhold` (GH-1389): at most `WITHHOLD_MAX_TYPES` type ids, each a positive count of at most
  *  `WITHHOLD_MAX_COUNT`. The placed force is 15 units of 10 types, so neither bound refuses a real level. */
 export const WITHHOLD_MAX_TYPES = 16;
 export const WITHHOLD_MAX_COUNT = 64;
+const RESERVED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 function isWithhold(v: unknown): v is Record<string, number> {
   if (!isRecord(v) || Object.keys(v).length > WITHHOLD_MAX_TYPES) return false;
   return Object.entries(v).every(([id, n]) => !RESERVED_KEYS.has(id) && isInt(n) && n >= 1 && n <= WITHHOLD_MAX_COUNT);
@@ -548,8 +513,10 @@ function isSeatConfig(v: unknown, seat: Seat): v is SeatConfig {
   if (typeof v !== 'object' || v === null) return false;
   const s = v as Record<string, unknown>;
   return s.seat === seat && (s.side === 0 || s.side === 1) && (s.faction === 'kdf' || s.faction === 'sarim') &&
-    (s.kit === 'matched' || s.kit === 'brigade') && isTiers(s.tiers) && (s.picks === undefined || isPicks(s.picks)) &&
-    Array.isArray(s.unlocks) && s.unlocks.length <= SPECIALS_MAX && s.unlocks.every(isStr) &&
+    // GH-2045: a standard kit only. A brigade config, a bought tier, a branch pick and a Store special are all refused here, so no
+    // room, replay or relayed message can carry one into a world (the fields stay on the type, always empty).
+    s.kit === 'matched' && isEmptyRecord(s.tiers) && (s.picks === undefined || isEmptyRecord(s.picks)) &&
+    Array.isArray(s.unlocks) && s.unlocks.length === 0 &&
     isStr(s.player) && isStr(s.callsign) && (s.kind === 'human' || s.kind === 'bot') &&
     // GH-1389: a force handicap is a computer level's, so only a bot seat carries one.
     (s.withhold === undefined || (s.kind === 'bot' && isWithhold(s.withhold)));

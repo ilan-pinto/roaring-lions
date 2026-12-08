@@ -17,18 +17,19 @@ const at = (re: RegExp): number => main.search(re);
 describe('the resume boot (main.ts bootBattlefield)', () => {
   it('reads and checks the save BEFORE anything is built, and a save that will not start sends the player to the board', () => {
     const load = at(/const got = await loadedKit\.loadResume\(/);
-    const destructure = at(/const \{ boughtUnits, ownedTiers, ownedPicks \} = accountState\(\);/);
+    // GH-2104: a replay reads the recorded kit there instead; a live boot still reads the account, after the save was checked.
+    const destructure = at(/const \{ boughtUnits, ownedTiers, ownedPicks \} =\s*replay !== undefined \? \{[^\n]*\} : accountState\(\);/);
     expect(load).toBeGreaterThan(0);
     expect(load).toBeLessThan(destructure);
     expect(main).toMatch(/if \(!got\.ok\) \{\s*req\.navigate\(routes\.campaign\(\), \{ replace: true \}\);\s*return \(\) => undefined;/);
-    expect(main).toMatch(/params\.has\('resume'\) && req\.missionId !== null && !inRoom/);
+    expect(main).toMatch(/params\.has\('resume'\) && req\.missionId !== null && !inRoom && !replaying\)/);
   });
 
   it('presets the deploy pick, answers the deploy itself, and skips the intro', () => {
-    expect(main).toMatch(/let deploySelection: DeploySelection \| null = resumed\?\.inputs\.deploy == null \? null : \{ chosen: new Set\(resumed\.inputs\.deploy\) \};/);
+    expect(main).toMatch(/let deploySelection: DeploySelection \| null = replay !== undefined \? replay\.inputs\.deploy : resumed\?\.inputs\.deploy == null \? null : \{ chosen: new Set\(resumed\.inputs\.deploy\) \};/);
     expect(main).toMatch(/if \(resumed !== null\) loading\.deployNow\(\);/);
     // anchored to the intro's own deps: the HUD's `resumed` line below it must not be able to satisfy this one (found by deleting the intro's)
-    expect(main).toMatch(/tutorial: isTutorialMission,\s*reduced: prefersReducedMotion\(\),\s*resumed: resumed !== null,/);
+    expect(main).toMatch(/tutorial: isTutorialMission,\s*reduced: prefersReducedMotion\(\),\s*resumed: resumed !== null \|\| replaying,/);
   });
 
   it('restores onto the world startMission built, proves it, re-seeds the renderer, and drops the sim on a refusal', () => {
@@ -44,7 +45,7 @@ describe('the resume boot (main.ts bootBattlefield)', () => {
       /evacuatedSoFar = sh\.evacuated;/,
       /deadlinesWarned = new Set\(sh\.deadlinesWarned\);/,
       /limitWarned = sh\.limitWarned;/,
-      /if \(resumed === null\) replayLog\.begin\(/,
+      /if \(resumed === null && !replaying\) replayLog\.begin\(/,
     ]) expect(main, String(part)).toMatch(part);
   });
 
@@ -55,7 +56,7 @@ describe('the resume boot (main.ts bootBattlefield)', () => {
 
 describe('Save and quit (main.ts)', () => {
   it('is offered only for a running campaign mission, and cuts, seals, writes with read-back, and only then leaves', () => {
-    expect(main).toMatch(/\.\.\.\(runtime !== null && startInputs !== null && resolvedMission !== undefined && !isTutorialMission && netSeat === null && !spectating && netEnd === null && runtime\.result === 'ongoing'\s*\? \{ onSave: saveAndQuit \}\s*: \{\}\)/);
+    expect(main).toMatch(/\.\.\.\(runtime !== null && startInputs !== null && resolvedMission !== undefined && !isTutorialMission && netSeat === null && !watching && netEnd === null && runtime\.result === 'ongoing'\s*\? \{ onSave: saveAndQuit \}\s*: \{\}\)/);
     const body = main.slice(at(/const saveAndQuit = async/), at(/const pauseMenuDeps = \(\): PauseDeps/));
     const order = ['cutMission(', 'sealMission(', 'writeSuspended(', 'req.navigate(routes.campaign())'].map((s) => body.indexOf(s));
     expect(order.every((i) => i > 0)).toBe(true);
@@ -104,7 +105,7 @@ describe('Save and quit (main.ts)', () => {
 
 describe('the save is dropped when its mission is over, and only then', () => {
   it('on a victory or a defeat; NOT on Quit or Restart of a resumed mission, whose confirm says the saved game stays', () => {
-    expect(main).toMatch(/if \(mev\.kind === 'missionEnd'\) \{\s*\/\/[^\n]*\n\s*if \(mission\) dropSavedMission\(mission\.id\);/);
+    expect(main).toMatch(/if \(mev\.kind === 'missionEnd' && !replaying\) \{\s*\/\/[^\n]*\n\s*if \(mission\) dropSavedMission\(mission\.id\);/);
     expect(main.match(/dropSavedMission\(/g)?.length).toBe(2); // the definition and the one call at the mission's end
     expect(main).toMatch(/if \(ok\) req\.navigate\(quitHref\(room !== null, !mission\)\);/);
     // GH-1395 slice 2 (D10): Restart carries the run's own amendments.
@@ -154,7 +155,7 @@ describe('the lazy boundary (main red since PR 1478: the entry chunk went over i
   it('a chunk that will not load costs the Resume row or the Save button, never the board or the mission', () => {
     expect(main).toMatch(/const kit = await saveKit\(\)\.catch\(\(\) => null\);\s*if \(req\.signal\.aborted\) return \(\) => undefined;/);
     expect(main).toMatch(/\.\.\.\(kit === null \? \{\} : \{ resume: \(\) => kit\.resumeRow\(\{/);
-    expect(main).toMatch(/const sk: typeof SaveKit \| null = resumeKit \?\? \(resolvedMission \? await saveKit\(\)\.catch\(\(\) => null\) : null\);/);
+    expect(main).toMatch(/const sk: typeof SaveKit \| null = resumeKit \?\? \(resolvedMission && !replaying \? await saveKit\(\)\.catch\(\(\) => null\) : null\);/);
   });
 
   it('menu.ts takes only the TYPE of the Resume row and is handed a builder; the kit carries the row', () => {

@@ -712,7 +712,8 @@ describe('BASELINES layerChecks', () => {
     // hold still between two photographs). If a THIRD opts out, that is a
     // decision someone should have to make deliberately.
     const withoutChecks = Object.entries(BASELINES)
-      .filter(([, spec]) => (spec.layerChecks ?? []).length === 0)
+      // GH-2053: `fog-floor` judges through `fogFloor` (the never-seen floor check), not a layer toggle, and that is a reference-free check too.
+      .filter(([, spec]) => (spec.layerChecks ?? []).length === 0 && spec.fogFloor === undefined)
       .map(([id]) => id);
     // `vehicle` left this list on 2026-09-10 when `units` became measurable.
     // `combat` remains: its scene does not hold still between two photographs
@@ -804,7 +805,8 @@ describe('BASELINES layerChecks', () => {
       quiet: {
         // L1 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=environment, 3 fresh-page runs, bit-identical.
         environment: { px: 69, mean: 0.8959 },
-        scatter: { px: 2105, mean: 0.4032 },
+        // GH-2053 (7 Dec 2026): under the never-seen floor, ci.yml run 47682769887 attempts 1-3, bit-identical. Was 2105 / 0.4032.
+        scatter: { px: 486, mean: 0.1319 },
         // Ground plan 2, Task 11, 2026-09-28: re-measured once, 3 runs,
         // bit-identical -- more than double the 10505/0.7573 this floor was
         // last set from, after Tasks 5 (props)/7 (sway)/9 (haze) each landed
@@ -884,6 +886,8 @@ describe('BASELINES layerChecks', () => {
       aftermath: {
         'height-blend': { px: 153643, mean: 8.4311 },
         decals: { px: 124019, mean: 6.2238 },
+        // GH-2056: relief-read-signal.ts --layers=ground-wear, 3 fresh-page runs, bit-identical (SwiftShader; CI re-measures at the bless).
+        'ground-wear': { px: 3469, mean: 0.369 },
         roads: { px: 1453, mean: 0.4848 },
         // 3 px is under SUB_THRESHOLD_PX -- the pixel floor is 0 below.
         macro: { px: 3, mean: 0.7082 },
@@ -1012,6 +1016,25 @@ describe('BASELINES layerChecks', () => {
         expect(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), check).ok).toBe(false);
       }
     }
+  });
+});
+
+describe('the `quiet` scatter self-check under the never-seen floor (GH-2053)', () => {
+  const spec = BASELINES.quiet.layerChecks?.find((c) => c.layer === 'scatter');
+  // Literals: the three CI readings of 7 Dec 2026 (bit-identical), and the floors a third of them gives. The oracle imports nothing it checks.
+  it('passes the reading under the floor and fails when the scatter layer is gone', () => {
+    expect(spec).toBeDefined();
+    if (spec === undefined) return;
+    expect(spec.minDiffPixels).toBe(162);
+    expect(spec.minMeanAbsChannelDelta).toBe(0.0439);
+    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(true);
+    // The layer removed (or its draw erased): hiding it moves nothing. This is the red the check exists for.
+    const gone = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), spec);
+    expect(gone.ok).toBe(false);
+    expect(gone.failures.join(' ')).toMatch(/hiding "scatter" moved meanAbsChannelDelta 0\.0000 < 0\.0439/);
+    // Just under either floor is red too: the floor is not a rounding of nothing.
+    expect(evaluateLayerCheck(summary({ diffPixels: 161, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(false);
+    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.0438 }), spec).ok).toBe(false);
   });
 });
 

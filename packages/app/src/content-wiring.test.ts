@@ -169,8 +169,13 @@ describe('GH-1381: the Sarim side of Free play loads on demand', () => {
     expect(main).toMatch(/const seatWorld = seatWorldFor\(netConfig, sim, undefined, playSide\);/);
     // The side and the extras come from the ONE pipeline `boot-flags.test.ts` runs, every dropped line printed
     // (GH-1381 review notes 1 and 2): a mission or a room is told apart by the boot's own two facts.
-    expect(main).toMatch(/const \{ side: playSide, layout: startLayout, flags \} = bootFlags\(params, \{ missionId: req\.missionId, inRoom \}, \(line\) => console\.warn\(line\)\);/);
-    expect(main).not.toMatch(/\b(sandboxSideOf|sideFlags|roomFlags|readFlags)\(/);
+    expect(main).toMatch(/const \{ side: playSide, layout: startLayout, capacity: simCapacity, flags \} = bootFlags\(params, \{ missionId: req\.missionId, inRoom \}, \(line\) => console\.warn\(line\)\);/);
+    expect(main).not.toMatch(/\b(sandboxSideOf|sandboxCapacityOf|sideFlags|roomFlags|readFlags)\(/);
+    // GH-2064: the sim's capacity comes from `bootFlags` alone (a mission and a room get the default there), it is the
+    // only capacity the battlefield's own Sim is built with, and a versus room's world arrives built (`versusWorld.sim`).
+    expect(main.match(/new Sim\(\{ seed: replay\?\.seed \?\? netConfig\?\.seed \?\? SIM_SEED, width: map\.width, height: map\.height, capacity: (\w+),/)?.[1]).toBe('simCapacity');
+    expect(main).toMatch(/const sim = versusWorld\?\.sim \?\? new Sim\(/);
+    expect(main).not.toMatch(/params\.(get|has)\('cap'\)/);
     // Note 3: a Sarim Free play's radio net speaks the side's language, not a literal KDF one.
     expect(main).toMatch(/announceLang: voiceLangs\[playSide\] \?\? 'he',/);
   });
