@@ -1139,7 +1139,7 @@
   "debrief.promotion.line": "„{text}“ — {plate}",
   "debrief.tierLine.quote": "„{text}“",
   "debrief.next": "Weiter: {name}",
-  "debrief.replay": "{result, select, victory {Wiederholen} other {Erneut versuchen}}",
+  "debrief.replay": "{result, select, victory {Nochmal spielen} other {Erneut versuchen}}",
   "debrief.closing.1": "Das war die letzte Frage an der Tafel. Drei Fronten, und nichts mehr an der Wand zu lesen.",
   "debrief.closing.2": "Lass sie noch einen Morgen hängen. Ich will ansehen, was noch darauf steht.",
   "debrief.closing.3": "Neun kamen bei First Light nicht zurück. Ich habe es in jeder Stadt seither gesagt, weil ihr es nicht wolltet.",
