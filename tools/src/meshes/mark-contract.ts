@@ -40,8 +40,13 @@ export const MARK_RECIPES: Readonly<Record<string, { readonly script: string; re
   apc_kipod: { script: 'tools/vehicles/lavi_mark.py', kit: 'art/parts/kit/apc_kipod.glb', keepNormal: true },
 };
 
-/** The mark's share of the covered surface the lead approved (about 2%), and the band a shipped number must sit in. */
-export const TEAM_FRACTION_BAND: readonly [number, number] = [0.015, 0.025];
+/**
+ * The band a mark's share of the covered surface must sit in. L3 approved about 2% (GH-943, 1.5-2.5%). The lead's ruling of
+ * 8 Dec (GH-2113) lowered the floor to 1.0%: the cloth panel fills only the roof box (Option B, no flank band, boxes
+ * unchanged) and covers 1.1-1.5%. It holds both the number a GLB DECLARES (its two boxes, about 2%) and the panel the shader
+ * DRAWS (`mark-pass.test.ts`, the drawn-panel gate). `validate_mesh_assets.py`'s `MARK_FRACTION_BAND` is its twin.
+ */
+export const TEAM_FRACTION_BAND: readonly [number, number] = [0.01, 0.025];
 
 /** What `material.extras.rl_team_mark` holds. */
 export interface TeamMark {

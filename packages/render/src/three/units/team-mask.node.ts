@@ -10,7 +10,8 @@
  *  - the coverage's edge width `fwidth(v) * uMarkEdge`, computed here (a derivative is graph-only) and handed to `teamMarkOps`, the
  *    one body the number tests run;
  *  - the kit exclusion's three taps on `uv()`;
- *  - the panel `min(teamColor * mix(1, luma(diffuse) / uTeamLuma, 0.3), 1)`, mixed into the colour.
+ *  - the cloth panel (GH-2113): the inset roof box, the folds, stitching and straps, and the capped strength, mixed into the
+ *    colour. The band box and the bake luma are in the GLB but bound to nothing (the legacy hook reads neither).
  *
  * Every uniform is the legacy hook's own record (`teamHookOf(legacy)`), re-read every render: `uTeamColor` is the slot's SHARED
  * colour (`TeamMaskSlots`, so a colour-vision switch is one write and no rebuild), `uTeamStrength` the module's shared strength (the
@@ -46,10 +47,8 @@ export function teamMarkTerms(maths: TeamMarkMaths): readonly UnitTerm[] {
         const { T, o } = ctx;
         const team = ctx.renderUniform(() => hook.color.value, 'uTeamColor');
         const strength = ctx.renderUniform(() => hook.strength.value, 'uTeamStrength');
-        const luma = ctx.renderUniform(() => hook.luma.value, 'uTeamLuma');
         const a = ctx.renderUniform(() => hook.a.value, 'uMarkA');
         const b = ctx.renderUniform(() => hook.b.value, 'uMarkB');
-        const c = ctx.renderUniform(() => hook.c.value, 'uMarkC');
         // Three named vectors, not a uniform array: a GLSL uniform buffer is named by its node id, so an array would make each
         // slot's variant compile its own program text (three caches GPU programs by text).
         const kit = [0, 1, 2].map((i) => ctx.renderUniform(() => hook.kit.value[i], `uMarkKit${i}`));
@@ -66,10 +65,8 @@ export function teamMarkTerms(maths: TeamMarkMaths): readonly UnitTerm[] {
           rate: [T.fwidth(p.x).mul(edge), T.fwidth(T.abs(p.z)).mul(edge), T.fwidth(p.y).mul(edge)],
           a: v4(a),
           b: v4(b),
-          c: v4(c),
           kit: taps,
           strength,
-          luma,
           team: [team.x, team.y, team.z],
           diffuse: [d.x, d.y, d.z],
         });
