@@ -84,10 +84,10 @@ describe('G7: a running-gear-plus-team clone composes both terms, the mark AFTER
     const team = frag.indexOf('rlUnitColorTeam = ');
     expect(tread).toBeGreaterThan(0);
     expect(team).toBeGreaterThan(tread);
-    // The mark mixes INTO the treaded colour, and its luma (the grime) is the treaded colour's.
+    // The mark mixes INTO the treaded colour. Since GH-2113 it is cloth over the paint: it reads no grime (no luma) off it.
     const teamLine = frag.slice(team, frag.indexOf(';', team));
     expect(teamLine).toContain('mix( rlUnitColorTread.x,');
-    expect(frag).toMatch(/mix\( 1\.0, \( \( \( \( rlUnitColorTread\.x \* 0\.2126 \)/);
+    expect(frag).not.toMatch(/rlUnitColorTread\.x \* 0\.2126/);
     expect(frag).toContain('DiffuseColor = rlUnitColorTeam;');
   });
 });
