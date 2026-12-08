@@ -29,6 +29,8 @@ Usted manda un batallón de las Kedem Defence Forces en la tierra ficticia de Ke
 
 **Más allá de la campaña.** Recorra cualquiera de los 56 mapas en partida libre con una fuerza completa. Juegue contra un amigo con un código de sala, KDF contra Sarim, o juegue contra el ordenador.
 
+**Cómo se hizo.** Roaring Lions no tiene un equipo de artistas, y esta página lo dice con claridad. La mayoría de los modelos 3D (unidades, vehículos, edificios y accesorios) se generaron con una herramienta de IA, Meshy, a partir de texto o de imágenes, y después se retocaron en Blender. Los retratos y las imágenes del garaje los renderiza el propio juego a partir de esos modelos. Los mapas, las misiones, las reglas, la interfaz, los efectos y la animación están escritos en código y datos con un asistente de programación de IA, igual que la mayoría de los efectos de sonido; algunos sonidos de armas ligeras son grabaciones de dominio público. El tema principal se generó con una herramienta de música de IA, y los efectos de sonido del apoyo de fuego y algunas transmisiones de radio con ElevenLabs. Algunas imágenes de origen (ciertas texturas de suelo y bocetos de personajes) no tienen un origen registrado, y no atribuimos ninguna a un artista. Las versiones en alemán, francés y español de esta página son traducciones hechas por IA que ninguna persona ha revisado.
+
 **A su medida.** Teclas reasignables, modos de visión del color, tamaño de texto e interfaz ajustables, animaciones reducidas, tres niveles de calidad y una partida guardada que se puede reanudar en mitad de la misión.
 
 **Gratis para jugar.** Las monedas Roar compran unidades nuevas y niveles de mejora, los mismos que compran los créditos. Se ganan jugando.
