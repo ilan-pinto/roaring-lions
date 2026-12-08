@@ -151,3 +151,65 @@ describe('the human-made check itself can fail (each language, constructed claim
     expect(Object.keys(HUMAN_MADE).sort()).toEqual(['de', 'en', 'es-ES', 'fr', 'ru', 'zh-Hans']);
   });
 });
+
+// -- the disclosure is TOTAL where the provenance record is total (steward review of GH-2082) --------------------------------------------------
+// docs/ASSET_PROVENANCE.md item 7 covers EVERY image fed to Meshy for a building, vehicle or civilian, all eight ground tiles (each is its own source
+// image) and all five character concepts; item 5 is the lion emblem. A sentence that says "a few" or "some" in front of those understates the record,
+// and a sentence that says the game rendered the portraits is wrong (the unit portrait masters are Blender renders, tools/render_unit_portraits.py).
+// The lists are literals: the oracle takes nothing from the copy it judges. Patterns match the folded text.
+const MINIMISED_SOURCE_IMAGES: Record<string, RegExp> = {
+  en: /\b(a few|some|several|a handful of|certain|a number of)\b[^.;]{0,60}\b(source images|source pictures|images|pictures|textures|concepts)\b/,
+  de: /\b(einige|manche|ein paar|wenige|bestimmte)\b[^.;]{0,60}\b(quellbilder|bilder|bodentexturen|figurenentwurfe)\b/,
+  fr: /\b(quelques|certaines?|certains|plusieurs)\b[^.;]{0,60}\b(images sources|images|textures de sol|esquisses)\b/,
+  'es-ES': /\b(algunas?|algunos|ciertas?|unas pocas|unos pocos)\b[^.;]{0,60}\b(imagenes de origen|imagenes|texturas de suelo|bocetos)\b/,
+};
+const LION_EMBLEM: Record<string, RegExp> = { en: /lion emblem/, de: /lowenemblem/, fr: /embleme du lion/, 'es-ES': /emblema del leon/ };
+const ALL_FIVE_EIGHT: Record<string, RegExp[]> = {
+  en: [/\ball five\b/, /\ball eight\b/],
+  de: [/\balle funf\b/, /\balle acht\b/],
+  fr: [/\bles cinq\b/, /\bles huit\b/],
+  'es-ES': [/\blos cinco\b/, /\blas ocho\b/],
+};
+const PORTRAIT_WORD: Record<string, RegExp> = { en: /portraits/, de: /portrats/, fr: /portraits/, 'es-ES': /retratos/ };
+
+/** The sentence of `text` (split at ". ") that holds `word`, or ''. */
+const sentenceWith = (text: string, word: RegExp): string => text.split(/(?<=\.)\s+/).find((s) => word.test(s)) ?? '';
+
+describe('the disclosure says the record\'s full scope (GH-2082)', () => {
+  for (const l of langs) {
+    describe(l, () => {
+      const d = (): string => fold(l, disclosure(l));
+      it('does not shrink the source images to "a few" or "some"', () => {
+        expect(MINIMISED_SOURCE_IMAGES[l], `a minimiser pattern for ${l}`).toBeDefined();
+        const m = MINIMISED_SOURCE_IMAGES[l].exec(d());
+        expect(m?.[0] ?? null, `"${m?.[0]}" understates provenance item 7`).toBeNull();
+      });
+      it('says "all" of the ground tiles and of the character concepts', () => {
+        for (const re of ALL_FIVE_EIGHT[l]) expect(d(), `${re} in the ${l} disclosure`).toMatch(re);
+      });
+      it('names the lion emblem as having the look of generative output, tool unrecorded (item 5)', () => {
+        expect(d()).toMatch(LION_EMBLEM[l]);
+      });
+      it('says the portraits come from Blender as well as from the game (the masters are Blender renders)', () => {
+        const s = sentenceWith(d(), PORTRAIT_WORD[l]);
+        expect(s, `a sentence about portraits in ${l}`).not.toBe('');
+        expect(s).toContain('blender');
+      });
+    });
+  }
+  it('the checks can fail: the first-pass English and its three understatements are each refused; the corrected shapes pass', () => {
+    const first = fold('en', 'The portraits and garage pictures are rendered from those models by the game itself. A few source images (some ground textures and character concepts) have no recorded origin.');
+    expect(MINIMISED_SOURCE_IMAGES.en.exec(first)).not.toBeNull();
+    expect(sentenceWith(first, PORTRAIT_WORD.en)).not.toContain('blender');
+    expect(first).not.toMatch(LION_EMBLEM.en);
+    expect(first).not.toMatch(ALL_FIVE_EIGHT.en[0]);
+    const fixed = fold('en', 'The portraits are rendered from those models, in Blender or in the game. All eight ground textures and all five character concepts have no recorded origin.');
+    expect(MINIMISED_SOURCE_IMAGES.en.exec(fixed)).toBeNull();
+    expect(sentenceWith(fixed, PORTRAIT_WORD.en)).toContain('blender');
+    expect(fixed).toMatch(ALL_FIVE_EIGHT.en[0]);
+    // the other languages' minimisers fire on a constructed "some"
+    expect(MINIMISED_SOURCE_IMAGES.de.exec(fold('de', 'Einige Quellbilder haben keinen Ursprung.'))).not.toBeNull();
+    expect(MINIMISED_SOURCE_IMAGES.fr.exec(fold('fr', 'Quelques images sources n\'ont pas d\'origine.'))).not.toBeNull();
+    expect(MINIMISED_SOURCE_IMAGES['es-ES'].exec(fold('es-ES', 'Algunas imágenes de origen no tienen origen.'))).not.toBeNull();
+  });
+});
