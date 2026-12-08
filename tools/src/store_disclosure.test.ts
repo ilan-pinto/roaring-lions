@@ -78,7 +78,7 @@ const DISCLOSURE_LEAD: Record<string, string> = {
 const AI_WORD: Record<string, RegExp> = { en: /\bAI\b/, de: /\bKI\b/, fr: /\bIA\b/, 'es-ES': /\bIA\b/ };
 /** Every generative tool `docs/ASSET_PROVENANCE.md` records as having made a shipped asset (its register, the credits paragraphs and the Meshy
  *  terms section). The page must name each, and may name no tool the record does not hold. Blender is the tool the generated models are reworked in. */
-const GENERATIVE_TOOLS = ['Meshy', 'ElevenLabs'];
+const GENERATIVE_TOOLS = ['Meshy', 'ElevenLabs', 'Google'];
 const OTHER_TOOLS_NAMED = ['Blender'];
 
 const files = readdirSync(STORE).filter((f) => f.endsWith('.md') && f !== 'README.md').sort();
@@ -120,8 +120,29 @@ describe('the store page never claims human-made art, and says what was generate
   }
   it('names only tools the provenance record holds (the page cannot name a generator the record has never seen)', () => {
     const record = readFileSync(join(ROOT, 'docs', 'ASSET_PROVENANCE.md'), 'utf8');
-    for (const t of [...GENERATIVE_TOOLS, ...OTHER_TOOLS_NAMED]) expect(record, `${t} in docs/ASSET_PROVENANCE.md`).toContain(t);
+    // Google is named for the main theme because the theme file's OWN record (its embedded C2PA manifest) names it, not because the register does yet.
+    for (const t of [...GENERATIVE_TOOLS.filter((x) => x !== 'Google'), ...OTHER_TOOLS_NAMED]) expect(record, `${t} in docs/ASSET_PROVENANCE.md`).toContain(t);
   });
+  it('names Google only while the main theme file itself carries a record that says Google (GH-2082)', () => {
+    const theme = readFileSync(join(ROOT, 'assets', 'audio', 'music', 'holding_the_perimeter.mp3')).toString('latin1');
+    expect(theme, 'the theme mp3 no longer carries its C2PA record: the page may not name Google').toContain('Google');
+    expect(theme).toContain('c2pa');
+  });
+  // PR 2135 (GH-2073) removed the five generated voice takes: the page says nothing about radio lines, and says the story was drafted with the AI assistant.
+  const NO_RADIO: Record<string, RegExp> = { en: /radio lines?/, de: /funkspruch|funkspruche/, fr: /transmissions? radio|repliques? radio/, 'es-ES': /transmisiones? de radio|lineas? de radio/ };
+  const STORY_DRAFTED: Record<string, RegExp> = {
+    en: /story, briefings and in-game text were drafted with the same ai assistant/,
+    de: /geschichte, die einsatzbesprechungen und die texte im spiel wurden mit demselben ki-assistenten entworfen/,
+    fr: /histoire, les briefings et les textes du jeu ont ete rediges avec le meme assistant ia/,
+    'es-ES': /historia, los briefings y los textos del juego se redactaron con el mismo asistente de ia/,
+  };
+  for (const l of langs) {
+    it(`${l}: says nothing about radio lines and says the story text was AI-drafted`, () => {
+      expect(NO_RADIO[l], `a radio pattern for ${l}`).toBeDefined();
+      expect(fold(l, disclosure(l))).not.toMatch(NO_RADIO[l]);
+      expect(fold(l, disclosure(l))).toMatch(STORY_DRAFTED[l]);
+    });
+  }
 });
 
 describe('the human-made check itself can fail (each language, constructed claims; the controls pass)', () => {
