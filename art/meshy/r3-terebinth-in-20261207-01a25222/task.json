@@ -1,0 +1,35 @@
+{
+  "request": {
+    "cli": "meshy-cli 0.8.9 (global install), run by RL Mac",
+    "kind": "image-to-image",
+    "mode": "i2i",
+    "prompt": "A terebinth tree (Pistacia palaestina) standing alone, about as tall as it is wide: one thick pale grey knobbly trunk rising straight for about a third of the height, then forking into three or four limbs that reach UPWARD and outward; a full rounded crown, taller than a half dome, of dark glossy green compound leaves in distinct dense clumps with small gaps of sky between them. Not a flat spreading umbrella, not wider than tall, not a bush, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding. Use the reference image ONLY for its matte weathered finish, NOT for its shape.",
+    "refs": "style ref apc_eitan.png (finish only); nano-banana-2"
+  },
+  "response": {
+    "id": "01a25222-34cf-70bc-85c9-ecd4d2c06706",
+    "type": "image-to-image",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796674304591,
+    "started_at": 1796674304786,
+    "finished_at": 1796674318155,
+    "expires_at": 1796933518155,
+    "image_urls": [
+      "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/uploads/image_01a25222-34cf-70bc-85c9-ecd4d2c06706_0.png"
+    ],
+    "consumed_credits": 6,
+    "ai_model": "nano-banana-2",
+    "prompt": "A terebinth tree (Pistacia palaestina) standing alone, about as tall as it is wide: one thick pale grey knobbly trunk rising straight for about a third of the height, then forking into three or four limbs that reach UPWARD and outward; a full rounded crown, taller than a half dome, of dark glossy green compound leaves in distinct dense clumps with small gaps of sky between them. Not a flat spreading umbrella, not wider than tall, not a bush, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding. Use the reference image ONLY for its matte weathered finish, NOT for its shape."
+  },
+  "consumed_credits": 6,
+  "timestamps": {
+    "created_at": 1796674304591,
+    "started_at": 1796674304786,
+    "finished_at": 1796674318155
+  },
+  "usd_estimated": 0.12,
+  "ledger_budget": "gh2049-r3",
+  "ledger_plan": "unknown"
+}
