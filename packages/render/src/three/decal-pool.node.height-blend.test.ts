@@ -23,7 +23,7 @@ import { assertNoImplicitSampleInConditional } from './sample-uniformity';
 (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class ImageBitmapStub {};
 
 const PALETTE: DecalPalette = {
-  craterBowl: '#14150F', craterLip: '#E6D8BE', scorch: '#14150F', oil: '#23241F', rubbleA: '#A28C6E', rubbleB: '#75624A', tread: '#8F9464', tyre: '#C8B494',
+  craterBowl: '#14150F', craterLip: '#E6D8BE', scorch: '#14150F', oil: '#23241F', rubbleA: '#A28C6E', rubbleB: '#75624A', tread: '#8F9464', tyre: '#C8B494', wear: '#B8A182',
 };
 
 function legacy(): THREE.ShaderMaterial {

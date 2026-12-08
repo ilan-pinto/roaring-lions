@@ -383,6 +383,12 @@ describe('tutorial beat 6 in the world (PA-12, GH-420)', () => {
   });
 });
 
+/** `main.ts`'s tutorial intent listener hands the reducer this lookup (GH-2077): the take-command beat waits for the squad, so a select
+ *  heard without it never matches. The same expression, over the world's own sim. */
+function typeIdOfIn(w: World): (entity: number) => string {
+  return (id) => w.sim.unitTypes[w.sim.state.typeIdx[id]]?.id ?? '';
+}
+
 /** GH-1408: a player who FIGHTS before reading. Beats 1-4 as a player plays them
  *  (look, select, order, the first contact), then every enemy the squad can
  *  name is attacked in turn, with the cursor never held on one: the range is
@@ -399,7 +405,7 @@ function fighterFirst(stepList: readonly StepJson[], seed: number, seconds: numb
     if (k === 0) tut = advance(tut, { kind: 'camera', tilesFromStart: 9 }, 0);
     tut = step(w, tut);
     const now = w.sim.tickCount * MS_PER_TICK;
-    if (tut.index === 1) tut = advance(tut, { kind: 'intent', intent: { kind: 'select', ids: [squad], via: 'click' } as PlayerIntent }, now);
+    if (tut.index === 1) tut = advance(tut, { kind: 'intent', intent: { kind: 'select', ids: [squad], via: 'click' } as PlayerIntent, typeIdOf: typeIdOfIn(w) }, now);
     if (tut.index === 2) tut = advance(tut, { kind: 'intent', intent: { kind: 'order', ids: [squad], verb: 'attackMove', append: false } as unknown as PlayerIntent }, now);
     tut = advance(tut, census(), now);
     const id = tut.done ? 'done' : tut.steps[tut.index].id;
@@ -422,6 +428,28 @@ function withoutField(list: readonly StepJson[]): StepJson[] {
     p.kind === 'field' ? { kind: 'elapsed_s', seconds: 1e9 } : p.of ? { ...p, of: p.of.map(strip) } : p;
   return list.map((st) => ({ ...st, await: strip(st.await) }));
 }
+
+describe('the take-command beat in the real tutorial world (GH-2077)', () => {
+  const at1 = (): { w: World; tut: TutorialState; squad: number } => {
+    const w = world(undefined, 424242);
+    const squad = w.ids('inf_squad')[0];
+    let tut = initTutorial(steps, 0);
+    tut = advance(tut, { kind: 'camera', tilesFromStart: 9 }, 0);
+    expect(tut.index, 'the camera beat did not release').toBe(1);
+    return { w, tut, squad };
+  };
+  const click = (w: World, tut: TutorialState, ids: number[]): TutorialState =>
+    advance(tut, { kind: 'intent', intent: { kind: 'select', ids, via: 'click' } as PlayerIntent, typeIdOf: typeIdOfIn(w) }, 1000);
+
+  it('a click on the squad clears it', () => {
+    const { w, tut, squad } = at1();
+    expect(click(w, tut, [squad]).index).toBe(2);
+  });
+  it('a click on empty ground does not', () => {
+    const { w, tut } = at1();
+    expect(click(w, tut, []).index).toBe(1);
+  });
+});
 
 describe('tutorial beats 5 and 6 when the range is cleared first (GH-1408)', () => {
   // Seed 424242 kills all seven enemies the mission fields by 349 s.
