@@ -85,9 +85,10 @@ ASSETS = {
     # GH-2049 round 3 (the lead, 7 Dec: taller than the cedars, which are 5.4 / 4.4 / 3.3 m): a NEW image-to-3D, task
     # 01a25222-8573-7749-8ec3-cc4ddf93a0fb (meshy-6, 22,240 triangles, never remeshed), fitted to 6.0 m tall (RL Mac's
     # number). Its pale-baked bark goes to round 1's bark grey; its leaves to the spec's 3F4A2B. The raw triangles are cut
-    # here by a collapse decimate to `decimate` (RL Mac: 4,000-6,000, clumps kept separate), before the fit.
+    # here by a collapse decimate to `decimate`, before the fit. RL Mac asked for 4,000-6,000; the lead picked 9,000
+    # (8 Dec), the cut that keeps 19.4 m2 of the crown's upper-half surface against 16.2 at 6,000.
     'terebinth_r3': {'fit': ('z', 6.00, False), 'colour': ('tree', 0.30, BARK, TEREBINTH_LEAF, 0.13), 'rough': 0.6,
-                     'dust': 0.0, 'decimate': 6000},
+                     'dust': 0.0, 'decimate': 9000},
     # GH-2049 round 3, the Meshy fallback olive (RL Mac: the olive_r3 fill read as round blobs on twigs): image-to-3D
     # 01a25228-3644-7104-af85-f3eff06c8a79 (meshy-6, 19,259 triangles), a twisted double trunk under a full ragged crown of
     # 57 pieces. Fitted to 4.2 m tall on round 2's bark and leaf targets. `floaters`: a piece of at most that many faces
