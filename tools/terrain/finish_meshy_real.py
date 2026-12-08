@@ -1,5 +1,7 @@
 """GH-2049 round 1 (PR 2095 spec, section 5): finish the round-1 Meshy remeshes for the in-game A/B beside the shipped
-decor and props. Output goes to assets/meshes/mock/real/ (the spec's mock path), never art/meshes/.
+decor and props. Output goes to art/src/terrain/real/ beside each .blend (the spec named assets/meshes/mock/real/; the
+PR that lands them moved them, because assets/meshes/ must mirror art/meshes/), never art/meshes/. The round-2 olive and
+terebinth entries below are kept as the record of what the lead was shown; only olive_r3b and terebinth_r3 are kept.
 
 The water tank (remesh 01a24a8e-ae42-7625-b8c0-5fdeaffece26, of image-to-3D 01a24134, meshy-6-lite) came first; its
 constants sit at the top, its call keeps the three-argument form, and its output is unchanged by the round-1 additions:

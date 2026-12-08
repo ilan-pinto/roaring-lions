@@ -1,0 +1,35 @@
+{
+  "request": {
+    "cli": "meshy-cli 0.8.9 (global install), run by RL Mac",
+    "kind": "image-to-image",
+    "mode": "i2i",
+    "prompt": "The same main battle tank as the first reference, in a clean front three-quarter view on a plain neutral grey background, lit evenly and softly from above with no cast shadows and no highlights or shadows painted into the surface, in the matte desaturated painted-metal finish and edge wear of the second reference. Keep its proportions. Every hatch, vision block, antenna, tow cable and track link reads as a separate part. No text, no insignia, no people, nothing else in the frame. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, extra or fused parts.",
+    "refs": "mbt_lavi.png sha256 02aab7898ce50be1..; style ref apc_eitan.png sha256 3c7d2874d9c24a42..; nano-banana-2"
+  },
+  "response": {
+    "id": "01a24130-29d6-7065-989d-defbf399d5ca",
+    "type": "image-to-image",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796390006490,
+    "started_at": 1796390006507,
+    "finished_at": 1796390036427,
+    "expires_at": 1796649236427,
+    "image_urls": [
+      "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/uploads/image_01a24130-29d6-7065-989d-defbf399d5ca_0.png"
+    ],
+    "consumed_credits": 6,
+    "ai_model": "nano-banana-2",
+    "prompt": "The same main battle tank as the first reference, in a clean front three-quarter view on a plain neutral grey background, lit evenly and softly from above with no cast shadows and no highlights or shadows painted into the surface, in the matte desaturated painted-metal finish and edge wear of the second reference. Keep its proportions. Every hatch, vision block, antenna, tow cable and track link reads as a separate part. No text, no insignia, no people, nothing else in the frame. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, extra or fused parts."
+  },
+  "consumed_credits": 6,
+  "timestamps": {
+    "created_at": 1796390006490,
+    "started_at": 1796390006507,
+    "finished_at": 1796390036427
+  },
+  "usd_estimated": 0.12,
+  "ledger_budget": "gh2049",
+  "ledger_plan": "unknown"
+}

@@ -1,0 +1,35 @@
+{
+  "request": {
+    "cli": "meshy-cli 0.8.9 (global install), run by RL Mac",
+    "kind": "image-to-image",
+    "mode": "i2i",
+    "prompt": "An old olive tree seen from slightly above: a short thick fissured grey trunk that forks low into four or five bare grey limbs spreading outward; the crown is wider than it is tall and is NOT one mass: it is many small, loose, separate leaf clusters on the ends of the thin branches, with plenty of empty space and visible branches between every cluster, so the background shows through the crown everywhere; fine-textured silver-grey-green leaves, ragged edges, no smooth rounded puffs, no cloud shapes, no ball, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding. Use the reference image ONLY for its matte weathered finish, NOT for its shape.",
+    "refs": "style ref apc_eitan.png (finish only); nano-banana-2"
+  },
+  "response": {
+    "id": "01a2512b-1e91-729f-a80d-24ae51fbd1a5",
+    "type": "image-to-image",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796658111276,
+    "started_at": 1796658111296,
+    "finished_at": 1796658135381,
+    "expires_at": 1796917335381,
+    "image_urls": [
+      "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/uploads/image_01a2512b-1e91-729f-a80d-24ae51fbd1a5_0.png"
+    ],
+    "consumed_credits": 6,
+    "ai_model": "nano-banana-2",
+    "prompt": "An old olive tree seen from slightly above: a short thick fissured grey trunk that forks low into four or five bare grey limbs spreading outward; the crown is wider than it is tall and is NOT one mass: it is many small, loose, separate leaf clusters on the ends of the thin branches, with plenty of empty space and visible branches between every cluster, so the background shows through the crown everywhere; fine-textured silver-grey-green leaves, ragged edges, no smooth rounded puffs, no cloud shapes, no ball, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding. Use the reference image ONLY for its matte weathered finish, NOT for its shape."
+  },
+  "consumed_credits": 6,
+  "timestamps": {
+    "created_at": 1796658111276,
+    "started_at": 1796658111296,
+    "finished_at": 1796658135381
+  },
+  "usd_estimated": 0.12,
+  "ledger_budget": "gh2049-r2",
+  "ledger_plan": "unknown"
+}
