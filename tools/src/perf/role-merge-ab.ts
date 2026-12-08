@@ -108,6 +108,22 @@ async function gpuString(page: Page): Promise<string> {
   });
 }
 
+/** What the page actually drew: skinned meshes in the scene, of which MERGED (`userData.rl_merged_parts`). The guard that an A/B
+ *  of two identical arms (a flag nothing read) cannot pass as "the merge moved nothing". */
+async function meshCensus(page: Page): Promise<{ skinned: number; merged: number }> {
+  return page.evaluate(() => {
+    const scene = (LL.renderer as unknown as { scene: { traverse(f: (o: { isSkinnedMesh?: boolean; visible: boolean; userData: Record<string, unknown> }) => void): void } }).scene;
+    let skinned = 0;
+    let merged = 0;
+    scene.traverse((o) => {
+      if (o.isSkinnedMesh !== true) return;
+      skinned++;
+      if (o.userData.rl_merged_parts !== undefined) merged++;
+    });
+    return { skinned, merged };
+  });
+}
+
 interface Subject {
   label: string;
   x: number;
@@ -177,7 +193,7 @@ const fmt = (d: Delta): string => `${String(d.px).padStart(6)} px  mad ${d.mad.t
 
 const { port } = await claimPortOrAttach(TAG, 'ROLE_MERGE_AB_PORT', 5244);
 const stopServer = devServerStopper(await ensureDevServer(port, REPO_ROOT, TAG), TAG);
-const browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(gpuArm) });
+const browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(gpuArm), ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
 say(`${TAG}: tree ${REPO_ROOT}; port ${port}; gpu arm ${gpuArm}; dpr ${DPR}; load average ${os.loadavg().map((n) => n.toFixed(1)).join(' ')}`);
 
 let worst = 0;
@@ -194,6 +210,11 @@ try {
       const subjects = await subjectsOf(pages.merged);
       say(`[${map} / ${tod}] subjects: ${subjects.map((s) => `${s.label}@${s.x.toFixed(1)},${s.y.toFixed(1)}`).join(' ')}`);
       if (subjects.length === 0) throw new Error(`${TAG}: no infantry subject in ${map}: the A/B would compare nothing`);
+      const cen = { merged: await meshCensus(pages.merged), merged2: await meshCensus(pages.merged2), unmerged: await meshCensus(pages.unmerged) };
+      say(`[${map} / ${tod}] skinned meshes in the scene (of which merged): A ${cen.merged.skinned} (${cen.merged.merged}), A' ${cen.merged2.skinned} (${cen.merged2.merged}), B ${cen.unmerged.skinned} (${cen.unmerged.merged})`);
+      if (cen.merged.merged === 0 || cen.unmerged.merged !== 0 || cen.unmerged.skinned <= cen.merged.skinned) {
+        throw new Error(`${TAG}: the arms do not differ (A merged ${cen.merged.merged}, B merged ${cen.unmerged.merged}, skinned A ${cen.merged.skinned} / B ${cen.unmerged.skinned}): the A/B would compare a build with itself`);
+      }
       for (const s of subjects) {
         for (const zoom of ZOOMS) {
           const a = await shot(pages.merged, s, zoom);
