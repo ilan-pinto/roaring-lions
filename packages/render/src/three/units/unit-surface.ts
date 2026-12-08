@@ -57,7 +57,7 @@
  */
 import * as THREE from 'three';
 import { applyRainRim, setRainRimPass, type RimFlavour } from './rain-rim';
-import { applySunGlint, isSunGlintMaterial, surfaceGlints } from './sun-glint';
+import { applySunGlint, isSunGlintMaterial, surfaceGlints, type SunGlintTier } from './sun-glint';
 import { ENV_CLASS_OF_SURFACE, ENV_METAL_CAP, ENV_USERDATA_KEY } from '../environment-classes';
 
 export interface SurfaceParams {
@@ -304,9 +304,11 @@ const clones = new WeakMap<THREE.Material, Map<string, THREE.MeshStandardMateria
  *  A rain rim clone appends `/rim`, a dusk one `/rim-dusk` (GH-1403: the two
  *  tables share most classes' numbers, so the flavour must be in the key); an
  *  unrimmed one keeps today's key. A glint-class clone from a no-glint table
- *  appends `/noglint` (GH-1361) before the rim segment. */
-function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, env: boolean, glint = true): string {
-  const base = glint ? `${cls}/${p.roughness}/${p.metalness}` : `${cls}/${p.roughness}/${p.metalness}/noglint`;
+ *  appends `/noglint` (GH-1361) before the rim segment, and a barrel-tier one
+ *  (a vehicle's gunmetal, GH-2158) appends `/barrel`. */
+function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, env: boolean, glint = true, barrel = false): string {
+  const plain = glint ? `${cls}/${p.roughness}/${p.metalness}` : `${cls}/${p.roughness}/${p.metalness}/noglint`;
+  const base = barrel ? `${plain}/barrel` : plain;
   const keyed = rim === 'rain' ? `${base}/rim` : rim === 'dusk' ? `${base}/rim-dusk` : base;
   // An environment clone carries a class tag a plain one does not, so the two never share a memo slot.
   return env ? `${keyed}/env` : keyed;
@@ -321,14 +323,18 @@ function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, 
  * (`figureRimFor`): true makes the clone a rim variant (`applyRainRim`: its own
  * program key, a Fresnel emission term), and the memo keeps a rim and an unrimmed
  * clone apart; false (the default) is exactly today's clone. `true` is `'rain'`;
- * `'dusk'` is the dusk figure read's flavour (GH-1403).
+ * `'dusk'` is the dusk figure read's flavour (GH-1403). `opts.vehicle` (GH-2158)
+ * is set by the vehicle loader alone: its `gunmetal` clones take the glint's
+ * `barrel` tier (a vehicle and a figure both name the role `metal`, so only the
+ * caller can tell them apart). Absent, every clone is exactly today's.
  */
 export function surfaceMaterialFor(
   base: THREE.Material,
   role: string,
   fresh?: (m: THREE.Material) => void,
   table: SurfaceTable = SURFACE_PARAMS,
-  rimSwitch: boolean | RimFlavour = false
+  rimSwitch: boolean | RimFlavour = false,
+  opts: { readonly vehicle?: boolean } = {}
 ): THREE.Material {
   const rim: RimFlavour | false = rimSwitch === true ? 'rain' : rimSwitch;
   const std = base as THREE.MeshStandardMaterial;
@@ -341,7 +347,8 @@ export function surfaceMaterialFor(
   }
   const p = table[cls];
   const glints = surfaceGlints(cls) && !noGlintTables.has(table);
-  const key = cacheKey(cls, p, rim, environmentTables.has(table), glints || !surfaceGlints(cls));
+  const tier: SunGlintTier = opts.vehicle === true && cls === 'gunmetal' ? 'barrel' : 'point';
+  const key = cacheKey(cls, p, rim, environmentTables.has(table), glints || !surfaceGlints(cls), glints && tier === 'barrel');
   const hit = perClass.get(key);
   if (hit) {
     // A second template built from the same loaded original (whose first
@@ -373,7 +380,8 @@ export function surfaceMaterialFor(
   };
   if (rim) applyRainRim(mat, rim);
   // GH-1361: the glass and gunmetal classes take the sun-glint lobe (`sun-glint.ts`); every other class is untouched.
-  if (glints) applySunGlint(mat);
+  // GH-2158: a vehicle's gunmetal is the `barrel` tier (6 degrees, gain 0.45); glass and figures stay `point`.
+  if (glints) applySunGlint(mat, tier);
   entryOf.set(mat, entry);
   track(entry);
   writeSurface(entry, surfacePassOn);

@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Vehicle gun barrels no longer flash a long white streak in sunlight: the sun now catches them as a thin line along the top of the barrel."]
+}

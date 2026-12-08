@@ -44,6 +44,15 @@
  * separate hook in `terrain/mesh.ts` and is not built here. The WebGPU twin of G is not built either: the segment is declared in
  * `UNIT_HOOK_SEGMENTS` with no node term, so the node census names it (`rl-unit: rl-sun-glint`) rather than hiding it.
  *
+ * **The barrel tier (GH-2158, decided 8 Dec 2026: option B with D, on vehicle `gunmetal` only).** A straight tube lined up with the
+ * fixed half-vector glints along its whole length, so the D5 "small bloomed point" became a full-length white rod at zoom 3 that read
+ * as a tracer. A vehicle's `gunmetal` clone (`surfaceMaterialFor(..., { vehicle: true })`) is cut as the `barrel` tier: its own pair
+ * of shared uniforms, a 6-degree cone (`SUN_GLINT_BARREL_CONE_DEG`) at `HDR_GAINS.sunGlintBarrel` 0.45, so a lined-up barrel draws a
+ * thin line with its pre-bloom peak under the 1.0 threshold (no halo), like the hard-sun photograph in the issue. `glass` and every
+ * infantry weapon stay the `point` tier (10 degrees, gain 2). The tier rides `userData` (`SUN_GLINT_TIER_KEY`), which
+ * `Material.clone()` copies, so `carrySunGlint` re-binds a scar, running-gear or death-fade clone to the SAME tier. The GLSL is one
+ * string for both tiers (only the uniform objects differ), so the tier adds no program key and no program.
+ *
  * Presentation only. Nothing here is read by the sim.
  */
 import type * as THREE from 'three';
@@ -63,10 +72,19 @@ export function surfaceGlints(cls: SurfaceClass): boolean {
   return SUN_GLINT_CLASSES.has(cls);
 }
 
+/** The two glint tiers: `point` (glass and infantry weapons, D5) and `barrel` (a vehicle's gunmetal, GH-2158). */
+export type SunGlintTier = 'point' | 'barrel';
+/** The `userData` key naming a glint material's tier; absent means `point`. */
+export const SUN_GLINT_TIER_KEY = 'rlSunGlintTier';
+
 /** The cone's half-angle, degrees (ruling D5: "about 10 degrees"). The lobe is 1 inside `SUN_GLINT_INNER` of it and 0 beyond. */
 export const SUN_GLINT_CONE_DEG = 10;
 /** `cos(SUN_GLINT_CONE_DEG)`: the n.h at which the lobe starts to rise. */
 export const SUN_GLINT_COS = Math.cos((SUN_GLINT_CONE_DEG * Math.PI) / 180);
+/** GH-2158: the barrel tier's half-angle, degrees (option B). */
+export const SUN_GLINT_BARREL_CONE_DEG = 6;
+/** `cos(SUN_GLINT_BARREL_CONE_DEG)`. */
+export const SUN_GLINT_BARREL_COS = Math.cos((SUN_GLINT_BARREL_CONE_DEG * Math.PI) / 180);
 /** The smoothstep's upper edge is `mix(cosCone, 1, SUN_GLINT_INNER)`. */
 export const SUN_GLINT_INNER = 0.6;
 
@@ -86,8 +104,8 @@ export function sunGlintLobe(nDotH: number, nDotL: number, cosCone = SUN_GLINT_C
 }
 
 /** The lobe added to `directSpecular` at one fragment, as a multiple of the sun's (shadowed) colour. */
-export function sunGlintAdd(nDotH: number, nDotL: number, gain: number): number {
-  return gain * sunGlintLobe(nDotH, nDotL);
+export function sunGlintAdd(nDotH: number, nDotL: number, gain: number, cosCone = SUN_GLINT_COS): number {
+  return gain * sunGlintLobe(nDotH, nDotL, cosCone);
 }
 
 /** The declarations and the wrapper, spliced after `#include <lights_physical_pars_fragment>`. */
@@ -128,22 +146,37 @@ export interface SunGlintUniforms {
 }
 
 let passOn = true;
-const shared: SunGlintUniforms = { gain: { value: HDR_GAINS.sunGlint }, cos: { value: SUN_GLINT_COS } };
+/** Each tier's gain and cone: the numbers the per-frame write puts in its uniforms while the layer shows. */
+const TIER_NUMBERS: Readonly<Record<SunGlintTier, { gain: () => number; cos: number }>> = {
+  point: { gain: () => HDR_GAINS.sunGlint, cos: SUN_GLINT_COS },
+  barrel: { gain: () => HDR_GAINS.sunGlintBarrel, cos: SUN_GLINT_BARREL_COS },
+};
+const shared: Readonly<Record<SunGlintTier, SunGlintUniforms>> = {
+  point: { gain: { value: HDR_GAINS.sunGlint }, cos: { value: SUN_GLINT_COS } },
+  barrel: { gain: { value: HDR_GAINS.sunGlintBarrel }, cos: { value: SUN_GLINT_BARREL_COS } },
+};
 
-/** The one set of uniform objects every glint program is handed. */
-export function sunGlintUniforms(): SunGlintUniforms {
-  return shared;
+/** The one set of uniform objects every glint program of `tier` is handed. */
+export function sunGlintUniforms(tier: SunGlintTier = 'point'): SunGlintUniforms {
+  return shared[tier];
 }
 
-/** What the shaders read now: the gain is 0 while the `glint` layer is hidden. (The seam water glitter reads in slice 2.) */
-export function sunGlintGainNow(): number {
-  return passOn ? HDR_GAINS.sunGlint : 0;
+/** What a `tier` shader reads now: the gain is 0 while the `glint` layer is hidden. (The seam water glitter reads `point` in slice 2.) */
+export function sunGlintGainNow(tier: SunGlintTier = 'point'): number {
+  return passOn ? TIER_NUMBERS[tier].gain() : 0;
 }
 
-/** The per-frame write. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
+/** The per-frame write, both tiers. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
 export function stepSunGlint(): void {
-  shared.gain.value = sunGlintGainNow();
-  shared.cos.value = SUN_GLINT_COS;
+  for (const tier of ['point', 'barrel'] as const) {
+    shared[tier].gain.value = sunGlintGainNow(tier);
+    shared[tier].cos.value = TIER_NUMBERS[tier].cos;
+  }
+}
+
+/** The tier a glint material was made as (read from `userData`, which a clone copies). */
+export function sunGlintTierOf(mat: THREE.Material): SunGlintTier {
+  return (mat.userData as Record<string, unknown>)[SUN_GLINT_TIER_KEY] === 'barrel' ? 'barrel' : 'point';
 }
 
 /** The `glint` debug layer: the lobe on (true) or off (false). Idempotent both ways. */
@@ -166,9 +199,10 @@ function install(mat: THREE.MeshStandardMaterial, addKey: boolean): void {
     const baseKey = mat.customProgramCacheKey();
     mat.customProgramCacheKey = () => `${baseKey}|${SUN_GLINT_PROGRAM_KEY}`;
   }
+  const tier = sunGlintTierOf(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prior.call(mat, shader, renderer);
-    const u = sunGlintUniforms();
+    const u = sunGlintUniforms(tier);
     shader.uniforms.uGlintGain = u.gain;
     shader.uniforms.uGlintCos = u.cos;
     shader.fragmentShader = patchSunGlint(shader.fragmentShader);
@@ -179,11 +213,13 @@ function install(mat: THREE.MeshStandardMaterial, addKey: boolean): void {
 }
 
 /**
- * Makes `mat` a glint material: its fragment shader gains the lobe, its program its own cache key, and the compile hook it
- * already has (if any) still runs first. Idempotent. `mat` must be a standard / physical material.
+ * Makes `mat` a glint material of `tier`: its fragment shader gains the lobe, its program its own cache key, and the compile hook it
+ * already has (if any) still runs first. Idempotent (a second call, whatever its tier, changes nothing). `mat` must be a standard /
+ * physical material.
  */
-export function applySunGlint(mat: THREE.MeshStandardMaterial): void {
+export function applySunGlint(mat: THREE.MeshStandardMaterial, tier: SunGlintTier = 'point'): void {
   if (hooked.has(mat)) return;
+  if (tier === 'barrel') mat.userData = { ...mat.userData, [SUN_GLINT_TIER_KEY]: 'barrel' };
   install(mat, !mat.customProgramCacheKey().includes(SUN_GLINT_PROGRAM_KEY));
 }
 

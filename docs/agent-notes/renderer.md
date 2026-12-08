@@ -875,6 +875,16 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   (`units/sun-glint.ts`): `directSpecular += directLight.color * gain * smoothstep(cos 10deg, mix(cos, 1, 0.6), n.h) * step(0, n.l)`. Gain 2
   (`HDR_GAINS.sunGlint`), all three presets, no palette key (it rides the sun's colour). `directLight.color` already holds the sun's
   shadow, so a part in a building's shadow cannot glint. Reasoning and rulings: `docs/superpowers/specs/2026-11-16-sun-glint-design.md`.
+- **The barrel tier (GH-2158, 8 Dec 2026, option B with D).** A straight tube lined up with H glints along its whole length, so on a
+  vehicle the D5 point became a full-length white rod at zoom 3 that read as a tracer. A VEHICLE's `gunmetal` clone is now the `barrel`
+  tier: its own shared uniforms, a 6-degree cone (`SUN_GLINT_BARREL_CONE_DEG`) at `HDR_GAINS.sunGlintBarrel` 0.45. Glass and every
+  infantry weapon keep the `point` tier (10 degrees, gain 2). Only the caller can tell the two apart (a vehicle and a figure both name the
+  role `metal`), so `mesh-vehicle.ts` passes `surfaceMaterialFor(..., { vehicle: true })`. The tier rides `userData`
+  (`SUN_GLINT_TIER_KEY`), so `carrySunGlint` keeps it on a scar, running-gear or death-fade clone. Both tiers splice one GLSL string, so
+  there is no new key and no new program. Measured on Metal (M5 Pro, 3840x2160, high, tick 30, arid, facing 0.375, z3), pre-bloom max:
+  Lavi 4.56 -> 1.49 (0.76 with the glint hidden), Eitan 3.92 -> 0.98. The decision's "about 0.97" estimate assumed the peak was all
+  glint; the Lavi's brightest barrel pixel is about 0.60 base plus 1.98 per unit of gain, so 0.20 would be needed for under 1.0 (measured
+  0.990), and at 0.20 the line nearly disappears.
 - **Geometry.** The camera is orthographic, so the half-vector H is the same everywhere: a glint depends on the surface NORMAL, never on
   screen position, and it moves as a unit turns. No flat surface can mirror this sun (water, roofs, windows), which is why only
   tilted and curved parts glint, and why water (W) is a separate stylised term in slice 2.
