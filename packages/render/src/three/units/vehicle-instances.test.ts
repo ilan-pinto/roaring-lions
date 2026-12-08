@@ -132,14 +132,20 @@ describe('vehicle instances', () => {
     expect(instances.drawnInstances).toBe(0);
   });
 
-  it('keeps a part the LOD hid hidden, in a set or not', () => {
-    const a = vehicle([0, 0, 0]);
+  it('a hull that dies with its running gear bound is handed back whole: every part visible on the clone, none left in a set', () => {
+    const a = vehicle([0, 0, 0], { gear: true });
     collectVehicleParts(a);
-    (meshesOf(a)[1].userData as Record<string, unknown>).rlLodHid = true;
+    vi.spyOn(binding, 'runningGearBinding').mockReturnValue({} as never);
     frame([a]);
-    expect(instances.drawnInstances).toBe(1);
+    // Bound: the gear hull on its own clone, the turret in a set.
+    expect(meshesOf(a).find((m) => m.name === 'hull')!.visible).toBe(true);
+    expect(meshesOf(a).find((m) => m.name === 'turret')!.visible).toBe(false);
     releaseVehicleParts(a);
-    expect(meshesOf(a)[1].visible).toBe(false);
+    expect(meshesOf(a).every((m) => m.visible)).toBe(true);
+    // The next frame it is no longer a living hull (the renderer stops syncing it): nothing of it is pushed.
+    instances.begin();
+    instances.end();
+    expect(instances.drawnInstances).toBe(0);
   });
 
   it('grows past its first capacity without losing instances, and the units layer hides every set', () => {

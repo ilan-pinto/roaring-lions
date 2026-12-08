@@ -23,9 +23,8 @@
  * of whose vehicles is in view costs nothing and a set with one in view draws its off-screen siblings' vertices (a few thousand
  * triangles each, no fill). A fogged or `units`-hidden hull (`root.visible` false) is not pushed at all.
  *
- * LOD (PR 2132, `unit-lod.ts`): a part the LOD hid keeps `userData.rlLodHid` and is not pushed. That LOD only looks at meshes that
- * are visible, and a part drawn through a set is not, so today it is the clone-drawn parts that the LOD hides; moving its decision
- * into the set (the part's size is a function of the zoom alone, so it is one test a SET) is the follow-up after both merge.
+ * A part that carries a child (the gun-out char shell hangs on the barrel, `gun-out.ts`) stays on the clone while the child is there:
+ * three skips the children of an invisible object, so hiding the part to draw it as an instance would hide the child with it.
  *
  * Presentation only: nothing here reads or writes sim state.
  */
@@ -45,6 +44,8 @@ export interface VehiclePart {
 }
 
 const partsByEntity = new WeakMap<VehicleMeshEntity, readonly VehiclePart[]>();
+/** The recorded parts by mesh, so a part can ask whether a child of it is another part (and which). */
+const partOfMesh = new WeakMap<THREE.Object3D, VehiclePart>();
 
 /** The recorded parts of `entity` (none if it was never collected). */
 export function vehiclePartsOf(entity: VehicleMeshEntity): readonly VehiclePart[] {
@@ -62,16 +63,33 @@ export function collectVehicleParts(entity: VehicleMeshEntity): readonly Vehicle
     top.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh !== true || (mesh as THREE.SkinnedMesh).isSkinnedMesh === true || Array.isArray(mesh.material) || isSilhouette(mesh)) return;
-      parts.push({ mesh, gear: hasRunningGear(mesh.geometry), baseVisible: mesh.visible });
+      const part: VehiclePart = { mesh, gear: hasRunningGear(mesh.geometry), baseVisible: mesh.visible };
+      partOfMesh.set(mesh, part);
+      parts.push(part);
     });
   }
   partsByEntity.set(entity, parts);
   return parts;
 }
 
-/** A part the clone still draws itself: a per-entity running-gear material, or one the LOD hid. */
+/**
+ * A part the clone still draws itself:
+ *  - a part whose geometry carries running gear once the entity's gear is bound (a per-entity material clone and per-entity uniforms);
+ *  - a part with a visible CHILD the clone must draw: a child that is not a recorded part (the gun-out scorch shell on a barrel, added
+ *    after collection), or a recorded part that is itself clone-drawn. Three does not draw the children of an invisible object, so
+ *    hiding the parent to draw it through a set would hide the child with it. The child leaves when its own state does
+ *    (`applyGunOut` removes the shell) and the part is instanced again that frame.
+ */
 function drawnByClone(part: VehiclePart, gearBound: boolean): boolean {
-  return part.gear && gearBound;
+  if (part.gear && gearBound) return true;
+  const children = part.mesh.children;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (!child.visible) continue;
+    const recorded = partOfMesh.get(child);
+    if (recorded === undefined || (recorded.gear && gearBound)) return true;
+  }
+  return false;
 }
 
 /**
@@ -79,7 +97,7 @@ function drawnByClone(part: VehiclePart, gearBound: boolean): boolean {
  * authored it. Safe on an entity that was never collected.
  */
 export function releaseVehicleParts(entity: VehicleMeshEntity): void {
-  for (const p of vehiclePartsOf(entity)) p.mesh.visible = p.baseVisible && (p.mesh.userData as { rlLodHid?: unknown }).rlLodHid !== true;
+  for (const p of vehiclePartsOf(entity)) p.mesh.visible = p.baseVisible;
 }
 
 /** Instances a set starts with; it doubles when a frame needs more. */
@@ -263,13 +281,12 @@ export function syncVehicleParts(entity: VehicleMeshEntity, instances: VehicleIn
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     const mesh = part.mesh;
-    const lodHid = (mesh.userData as { rlLodHid?: unknown }).rlLodHid === true;
     if (!through || drawnByClone(part, gearBound)) {
-      mesh.visible = part.baseVisible && !lodHid;
+      mesh.visible = part.baseVisible;
       continue;
     }
     mesh.visible = false;
-    if (!drawn || lodHid || !part.baseVisible) continue;
+    if (!drawn || !part.baseVisible) continue;
     if (!matricesFresh) {
       // The scene's own pass runs later in the frame and recomputes these; ours is for the instance matrices alone.
       entity.root.updateMatrixWorld(true);

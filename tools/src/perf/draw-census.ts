@@ -59,6 +59,9 @@ export const CENSUS_BUDGET: CensusBudget = {
   // (3428 calls, GH-1411); the rigid parts of the living vehicles draw instanced since GH-2099 (`units/vehicle-instances.ts`), which
   // took 1,187 calls out (3391 -> 2204 on the same tree, SwiftShader, two pages agreeing): a type's vehicles share one draw a part.
   // Read on SwiftShader, two pages, to the call: a count, not a time.
+  // A PARKED-FORCE figure: the census frame is tick 135, when about 88% of the vehicle gear is still parked, and a hull whose running
+  // gear is bound (it has moved) still draws as a per-entity clone (41 shadow-pass draws here). A later slice that instances the moving
+  // hulls will lower it and re-pin this band.
   perUnit: 2073 / 267,
   tolerance: 0.05,
   // 131 measured; the ceiling leaves room for a prop or two on the bench map, not for a new full-screen pass.
