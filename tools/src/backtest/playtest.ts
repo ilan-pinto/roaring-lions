@@ -4511,7 +4511,11 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // II is the third short plan (144), beside `beit_sahwan_2_foothold` and Whole Picture's challenge plan.
 // Mina Sahil's plans (GH-1438): I, III and IV each earn a sweep (352, 320 and 240 on seed 424242), II does not (144, six short, like Beit Sahwan II's 112). Together 54 -> 60 of 64.
 // Khan Rafid IV's plan earns one too (184 intel on seed 424242): 61 of 65, read off the printed intel gate of a full playtest on the merged tree. Was 60.
-const INTEL_WINNERS_ONE_SWEEP = 61;
+// GH-1807: 61 -> 62 of 66 (was 61 of 65). The one added winning plan is the heli_peten SAMPLE run (`wadi_halam_3_counterraid (bought heli_peten vs technicals, sample run)`, 288 intel on seed 424242),
+// a second run of a plan that is already here and already earns a sweep, added when the Peten pin was split in two (see `technicalProbe`). The short list is unchanged, the same four plans: Whole Picture's challenge
+// plan 128, `beit_sahwan_2_foothold` 112, `jurf_nadi_2_foothold` 144, `mina_sahil_2_clearance` 144. Compared plan by plan against the dev run on the same seed (2a70ba516, 61 of 65): no existing plan crossed 150 either way
+// (the group-origin change moved some totals, e.g. `bir_tarsha_3_clearance` 224 -> 216, `beit_sahwan_4_subterranean (max tier)` 296 -> 280, all on the same side of the price).
+const INTEL_WINNERS_ONE_SWEEP = 62;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend
