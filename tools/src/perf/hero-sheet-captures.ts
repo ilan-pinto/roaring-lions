@@ -26,18 +26,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dismissDeployGateByState } from '../golden-diff/capture-guard';
 import { capture, devServerStopper, ensureDevServer, readUnmaskedRenderer } from '../golden-diff/browser';
-import { captureScript, threeUrl } from '../golden-diff/capture-protocol';
+import { threeUrl } from '../golden-diff/capture-protocol';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPortOrAttach } from '../ui-review/port';
 import {
   HERO_FRAMES,
-  HIDE_CHROME_STATEMENTS,
-  HIDE_OVERLAYS_STATEMENT,
   MAP_CORNERS_EXPRESSION,
   mapCoverage,
   SHEET_CONDITIONS,
   conditionsLine,
   frameRefusal,
+  frameScript,
   frameStem,
   gpuRefusal,
   selectFrames,
@@ -106,7 +105,7 @@ try {
       try {
         await page.addInitScript(musicOffInitScript({}, { quality: SHEET_CONDITIONS.quality }));
         const url = threeUrl(port, f.scenario);
-        const script = `(async () => { ${HIDE_CHROME_STATEMENTS}\n${f.hideOverlays === true ? HIDE_OVERLAYS_STATEMENT : ''}\nreturn await ${captureScript(f.scenario)}; })()`;
+        const script = frameScript(f);
         // The deploy gate is dismissed by its STATE (the button enabled, one click, the overlay gone), never by a retry count.
         const got = await capture(page, url, script, png, `${TAG}:${f.scenario.id}`, f.scenario.mission !== undefined, undefined, dismissDeployGateByState);
         const corners = (await page.evaluate(MAP_CORNERS_EXPRESSION)) as { x: number; y: number }[];

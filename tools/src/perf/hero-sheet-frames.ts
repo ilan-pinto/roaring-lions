@@ -13,7 +13,7 @@
  * on `high`, with the map's own time of day (a frame names `tod=` only where
  * the sheet needs a non-default light, and says so in `proves`).
  */
-import type { Scenario } from '../golden-diff/capture-protocol';
+import { captureScript, type Scenario } from '../golden-diff/capture-protocol';
 
 /** The plan bar a frame is evidence for (GH-2057's four bars, (a) to (d)). */
 export type PlanBar = 'a-lead-sheet' | 'b-three-seconds' | 'c-value' | 'd-one-look';
@@ -29,12 +29,6 @@ export interface HeroFrame {
   readonly proves: string;
   /** What it must NOT show: the mixed-look defects the sheet exists to catch. */
   readonly failsIf: string;
-  /**
-   * True hides the `overlays` and `tunnel-xray` debug layers for this frame: the team rings, the selection and the drone's route tube, all of
-   * which bloom and outshine the subject (the Metal run, GH-2057: the lane was the most saturated object in 01 and 02 and
-   * the brightest in 09, and the rings bloomed at dusk). Only the frames that are about the ground and the hulls set it.
-   */
-  readonly hideOverlays?: boolean;
   /**
    * True holds the frame to `MAX_VOID_FRACTION` of off-map void: a capture with more is refused by name. Set on all ten
    * frames, so the lead judges one consistent sheet; `mapCoverage` is recorded on every frame either way.
@@ -57,10 +51,12 @@ export const SHEET_CONDITIONS = {
  *  recon drone can see draws the force's fire (muzzle and blast lights) on some maps, and the earlier the tick the less of that. */
 const SANDBOX_TICK = 60;
 
+/** Frame 08's tick: well into the push (the attack-move is queued at tick 20), when both sides are firing and the first wrecks are down. */
+const FIREFIGHT_TICK = 520;
+
 export const HERO_FRAMES: readonly HeroFrame[] = [
   {
     slot: '01',
-    hideOverlays: true,
     limitVoid: true,
     title: 'Arid town at midday',
     proves:
@@ -69,9 +65,9 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
     scenario: {
       id: 'arid-town',
       description:
-        'beit_sahwan_outskirts, camera tile (24, 24): the town on the right and the whole force in the left third, tick 200, zoom 1, the map’s own day light.',
-      sandboxMap: 'beit_sahwan_outskirts',
-      cameraTile: [24, 24],
+        'bir_tarsha (a second arid town: houses, sheds, an apartment block and a cross road), camera tile (27, 24), tick 200, zoom 1, the map’s own day light.',
+      sandboxMap: 'bir_tarsha',
+      cameraTile: [27, 24],
       ticks: 200,
       targetTick: 200,
       zoom: 1,
@@ -79,7 +75,6 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '02',
-    hideOverlays: true,
     limitVoid: true,
     title: 'The column',
     proves:
@@ -185,24 +180,31 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
     scenario: {
       id: 'firefight-day',
       description:
-        'beit_sahwan_3_clearance, attackMove queued at tick 20 for ids 0 to 7, tick 600, camera tile (21, 21), zoom 1 (the gate’s `combat` orders at play zoom).',
+        'beit_sahwan_3_clearance, attackMove queued at tick 20 for ids 0 to 7, tick 520 (the advance run frame by frame, so the flash lights age as they do in play), camera tile (21, 21), zoom 1 (the gate’s `combat` orders at play zoom).',
       mission: 'beit_sahwan_3_clearance',
       cameraTile: [21, 21],
-      ticks: 600,
-      targetTick: 600,
+      ticks: FIREFIGHT_TICK,
+      targetTick: FIREFIGHT_TICK,
       zoom: 1,
       orders: {
         atTick: 20,
         commands: [
           "window.__lions.sim.queueCommand({ kind: 'attackMove', ids: [0,1,2,3,4,5,6,7], " +
             'x: Math.round(20 * 65536), y: Math.round(20 * 65536) });',
+          // The advance to the capture tick is done HERE, frame by frame, and not by the generic `step(n)`: `step(n)` runs n sim ticks
+          // and renders ONE frame, so every flash the fight spawned is still at age 0 when it is photographed, and a full pool of
+          // eight lights admits no later flash (flash-light.ts). That is the six bloom discs the Metal run saw. Here the frame clock
+          // runs with the sim clock (5 ticks, then 250 ms of frames; the last 10 ticks one by one, 50 ms each), as the shipped loop does.
+          '{ const L = window.__lions; const T = ' +
+            String(FIREFIGHT_TICK) +
+            '; while (L.sim.tickCount < T - 10) { L.step(Math.min(5, T - 10 - L.sim.tickCount)); L.renderer.frame(1, 250); } ' +
+            'while (L.sim.tickCount < T) { L.step(1); L.renderer.frame(1, 50); } }',
         ],
       },
     },
   },
   {
     slot: '09',
-    hideOverlays: true,
     limitVoid: true,
     title: 'The column at dusk',
     proves: 'Frame 02 under the dusk grade: the same vehicles and infantry, so the lead can see the grade change nothing but the light.',
@@ -227,12 +229,23 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
     scenario: {
       id: 'rubble-aftermath',
       description:
-        'long_crest with the rubble showcase, camera tile (18, 26), tick 300, zoom 1: the collapsed house and its debris left of centre, the force right of it, no firing (the hostile is 55 tiles away). qarn_hadid was dropped: it cannot hold the rubble in frame with under 40% off-map void, and its force fires at tick 60.',
-      sandboxMap: 'long_crest',
-      sandboxFlags: ['rubble'],
-      cameraTile: [18, 26],
-      ticks: 300,
-      targetTick: 300,
+        'beit_sahwan_outskirts, camera tile (27, 28), zoom 1: a scripted demolition at tick 100 (`sim.debugDestroyStructure` on every building whose centre is inside the box (22..33, 23..34)), shot at tick 320 (11 s on), so the settled rubble, what dust is left and the debris are in frame. No firing (the force is at the west edge, in the frame’s top-left corner).',
+      sandboxMap: 'beit_sahwan_outskirts',
+      cameraTile: [27, 28],
+      ticks: 320,
+      targetTick: 320,
+      orders: {
+        atTick: 100,
+        commands: [
+          '{ const s = window.__lions.sim; for (let i = 0; i < s.structureCount; i++) { if (s.structures.alive[i] !== 1) continue; ' +
+            'const x = s.structures.cx[i] / 65536, y = s.structures.cy[i] / 65536; ' +
+            'if (x >= 22 && x <= 33 && y >= 23 && y <= 34) s.debugDestroyStructure(i); } ' +
+            // `step(n)` renders ONE frame at its end, so the collapse shroud and the building's wreck swap (both on the FRAME clock)
+            // would still be at their first frame at tick 320: the standing building, debris in the air. 100 frames of 50 ms
+            // is 5 s of frame clock, past the shroud (2.4 s) and the swap hold (420 ms).
+            'window.__lions.step(1); for (let k = 0; k < 100; k++) window.__lions.renderer.frame(1, 50); }',
+        ],
+      },
       zoom: 1,
     },
   },
@@ -329,11 +342,20 @@ export const HIDE_CHROME_STATEMENTS = `
 }`;
 
 /**
- * Run for a frame with `hideOverlays`: the team rings and selection (`overlays`) and the recon drone's marked tunnel route
- * (`tunnel-xray`, the blue tube with a ring at each mouth) go. A dry run of frame 01 with `overlays` alone still drew the tube;
+ * Run for EVERY frame (`frameScript`): the team rings, the selection and the objective lines (`overlays`) and the recon drone's marked
+ * tunnel route (`tunnel-xray`, the blue tube with a ring at each mouth) go. "Interface off" is a property of the sheet, not of a frame:
+ * round 1 and 2 of the Metal run set it on three frames and left objective lines and rings on 07 and 08. A dry run of frame 01 with `overlays` alone still drew the tube;
  * a layer-by-layer probe found it under `tunnel-xray`.
  */
 export const HIDE_OVERLAYS_STATEMENT = `window.__lions.renderer.setDebugLayerVisible('overlays', false); window.__lions.renderer.setDebugLayerVisible('tunnel-xray', false);`;
+
+/**
+ * The whole in-page script of one frame: the chrome off, the overlays off, then the gate's own capture. One function builds it for all
+ * ten frames, so a frame cannot ship with the interface on (`hero-sheet-frames.test.ts` reads it for every frame).
+ */
+export function frameScript(f: HeroFrame): string {
+  return `(async () => { ${HIDE_CHROME_STATEMENTS}\n${HIDE_OVERLAYS_STATEMENT}\nreturn await ${captureScript(f.scenario)}; })()`;
+}
 
 /** The most of a frame that may be off-map void (the Metal run, GH-2057: 02, 09 and 10 were about 40% void). */
 export const MAX_VOID_FRACTION = 0.15;

@@ -20,7 +20,9 @@ import {
   THREE_SECOND_SECONDS,
   HIDE_CHROME_STATEMENTS,
   conditionsLine,
+  frameById,
   frameRefusal,
+  frameScript,
   frameStem,
   gpuRefusal,
   selectFrames,
@@ -32,16 +34,16 @@ const readJson = (rel: string): Record<string, unknown> => JSON.parse(fs.readFil
 
 /** slot, id, where, flags, camera, tick, zoom: written out, not derived. */
 const EXPECTED: ReadonlyArray<readonly [string, string, string, readonly string[], string, number, number]> = [
-  ['01', 'arid-town', 'sandbox:beit_sahwan_outskirts', [], 'tile:24,24', 200, 1],
+  ['01', 'arid-town', 'sandbox:bir_tarsha', [], 'tile:27,24', 200, 1],
   ['02', 'kdf-column', 'sandbox:beit_sahwan_outskirts', [], 'tile:20,26', 140, 1],
   ['03', 'infantry-open-ground', 'sandbox:tutorial_ground', [], 'tile:20,24', 60, 1],
   ['04', 'green-pasture', 'sandbox:wadi_halam_basin', [], 'tile:22,24', 60, 1],
   ['05', 'highland-crest', 'sandbox:long_crest', [], 'tile:22,22', 60, 1],
   ['06', 'wetland-rain', 'sandbox:jebel_matar', [], 'tile:24,26', 60, 1],
   ['07', 'village-dusk', 'sandbox:wadi_halam_4', ['tod=dusk'], 'tile:22,24', 60, 1],
-  ['08', 'firefight-day', 'mission:beit_sahwan_3_clearance', [], 'tile:21,21', 600, 1],
+  ['08', 'firefight-day', 'mission:beit_sahwan_3_clearance', [], 'tile:21,21', 520, 1],
   ['09', 'column-dusk', 'sandbox:beit_sahwan_outskirts', ['tod=dusk'], 'tile:20,26', 140, 1],
-  ['10', 'rubble-aftermath', 'sandbox:long_crest', ['rubble'], 'tile:18,26', 300, 1],
+  ['10', 'rubble-aftermath', 'sandbox:beit_sahwan_outskirts', [], 'tile:27,28', 320, 1],
 ];
 
 const describeFrame = (f: (typeof HERO_FRAMES)[number]): [string, string, string, readonly string[], string, number, number] => {
@@ -113,7 +115,40 @@ describe('hero sheet frames (GH-2057)', () => {
   it('conditionsLine names map or mission, flags, camera, tick and zoom', () => {
     const line = conditionsLine(HERO_FRAMES[6]!);
     expect(line).toBe('sandbox=wadi_halam_4&tod=dusk, tile (22, 24), tick 60, zoom 1');
-    expect(conditionsLine(HERO_FRAMES[7]!)).toBe('mission=beit_sahwan_3_clearance, tile (21, 21), tick 600, zoom 1');
+    expect(conditionsLine(HERO_FRAMES[7]!)).toBe('mission=beit_sahwan_3_clearance, tile (21, 21), tick 520, zoom 1');
+  });
+
+  it('no two frames are near-twins: one map twice means a time-of-day twin or a camera 7+ tiles apart', () => {
+    const where = (f: (typeof HERO_FRAMES)[number]): string => f.scenario.mission ?? f.scenario.sandboxMap ?? '';
+    const tod = (f: (typeof HERO_FRAMES)[number]): string => (f.scenario.sandboxFlags ?? []).find((x) => x.startsWith('tod=')) ?? 'tod=day';
+    for (const a of HERO_FRAMES) {
+      for (const b of HERO_FRAMES) {
+        if (a.slot >= b.slot || where(a) !== where(b) || tod(a) !== tod(b)) continue;
+        const [ax, ay] = a.scenario.cameraTile ?? [0, 0];
+        const [bx, by] = b.scenario.cameraTile ?? [0, 0];
+        expect(Math.hypot(ax - bx, ay - by), `${a.scenario.id} and ${b.scenario.id} are the same map by day with the camera this far apart`).toBeGreaterThanOrEqual(7);
+      }
+    }
+  });
+
+  it('frame 10 shows a collapse the sheet makes: a demolition order, then frames so the shroud and the wreck swap have run', () => {
+    const f = frameById('rubble-aftermath');
+    expect(f.scenario.sandboxFlags ?? []).toEqual([]); // not the `rubble` showcase: that read as a duplicate of 05 and no rubble at zoom 1
+    const o = f.scenario.orders;
+    expect(o).toBeDefined();
+    const text = (o?.commands ?? []).join('\n');
+    expect(text).toContain('debugDestroyStructure');
+    // 100 frames x 50 ms = 5 s of frame clock, past COLLAPSE_SHROUD_DURATION_MS (2400) and the swap hold (420).
+    expect(text).toMatch(/k < 100; k\+\+\) window\.__lions\.renderer\.frame\(1, 50\)/);
+    expect((f.scenario.targetTick ?? 0) - (o?.atTick ?? 0)).toBeGreaterThanOrEqual(200);
+  });
+
+  it('frame 08 runs its advance frame by frame, so the blast lights age as they do in play (not six full-strength discs)', () => {
+    const f = frameById('firefight-day');
+    const text = (f.scenario.orders?.commands ?? []).join('\n');
+    expect(text).toContain(`const T = ${f.scenario.targetTick};`);
+    expect(text).toContain('L.renderer.frame(1, 250)');
+    expect(text).toContain('L.renderer.frame(1, 50)');
   });
 
   it('the 3-second test is three distinct sheet frames, in the stated order, with the stated words', () => {
@@ -168,10 +203,20 @@ describe('hero sheet instrument helpers (GH-2057)', () => {
     expect(HIDE_CHROME_STATEMENTS).toContain("setDebugLayerVisible('fog', false)");
   });
 
-  it('overlays are hidden on exactly the frames 01, 02 and 09, and the statement hides the overlays layer', () => {
-    expect(HERO_FRAMES.filter((f) => f.hideOverlays === true).map((f) => f.slot)).toEqual(['01', '02', '09']);
+  it('the interface is off on EVERY frame: the script of each hides the overlays and the tunnel route before the capture', () => {
     expect(HIDE_OVERLAYS_STATEMENT).toContain("setDebugLayerVisible('overlays', false)");
     expect(HIDE_OVERLAYS_STATEMENT).toContain("setDebugLayerVisible('tunnel-xray', false)");
+    expect(HERO_FRAMES).toHaveLength(10);
+    for (const f of HERO_FRAMES) {
+      const script = frameScript(f);
+      const id = f.scenario.id;
+      // both layers, the chrome, and the layers go BEFORE the gate's capture runs (which freezes the frame loop and photographs)
+      expect(script, id).toContain("setDebugLayerVisible('overlays', false)");
+      expect(script, id).toContain("setDebugLayerVisible('tunnel-xray', false)");
+      expect(script, id).toContain('window.__lions.sel([])');
+      expect(script.indexOf("setDebugLayerVisible('overlays', false)"), id).toBeLessThan(script.indexOf('return await'));
+      expect(script, id).toContain(captureScript(f.scenario));
+    }
   });
 
   it('mapCoverage: a quad that covers the viewport is 1, a half-plane is a half, a disjoint one is 0', () => {

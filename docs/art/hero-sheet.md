@@ -22,52 +22,43 @@ table puts it, with no production dock. Frame 08 is a real mission with an attac
 
 | # | Id | Map and framing | Tick | What it proves | It fails if |
 |---|---|---|---|---|---|
-| 01 | `arid-town` | `beit_sahwan_outskirts`, camera tile (24, 24): town on the right, the whole force in the left third; overlays hidden | 200 | The base look: arid ground, building fabric, roads and groves in one value range. | A building reads as a flat-colour box beside baked-photo ground, or the ground reads as a repeating tile. |
-| 02 | `kdf-column` | `beit_sahwan_outskirts`, camera tile (20, 26); overlays hidden | 140 | Textured vehicles (Lavi, Eitan, Namer) beside rigged infantry on the same ground. | A vehicle is lit or saturated differently from the infantry beside it, or its team mark is louder than its hull. |
+| 01 | `arid-town` | `bir_tarsha`, camera tile (27, 24): houses, sheds and an apartment block either side of a cross road; interface hidden | 200 | The base look: arid ground, building fabric, roads and groves in one value range. | A building reads as a flat-colour box beside baked-photo ground, or the ground reads as a repeating tile. |
+| 02 | `kdf-column` | `beit_sahwan_outskirts`, camera tile (20, 26); interface hidden | 140 | Textured vehicles (Lavi, Eitan, Namer) beside rigged infantry on the same ground. | A vehicle is lit or saturated differently from the infantry beside it, or its team mark is louder than its hull. |
 | 03 | `infantry-open-ground` | `tutorial_ground`, camera tile (20, 24): the squad at the left of an open field | 60 | A squad on bare ground: silhouette, team colour, ground contact. | A figure floats, sinks, or loses its team colour against the ground. |
 | 04 | `green-pasture` | `wadi_halam_basin`, camera tile (22, 24): the force at the left edge, pasture filling the frame | 60 | The green theme: grass, field edges, trees. | The pasture reads as a different palette family from 01, or the grass is the busiest thing in the frame. |
 | 05 | `highland-crest` | `long_crest` (The Long Crest), camera tile (22, 22) | 60 | The highland theme: terracotta ground, roads, rock rows, stone-walled farms. | Units lose their outline against the terracotta, or the rock rows and walls read as noise. |
 | 06 | `wetland-rain` | `jebel_matar` (rain is automatic on a wetland map), camera tile (24, 26): the force at the foot of the frame | 60 | The wet look: rain, reeds, darker ground, wet response of units. | The rain reads as a screen overlay and not weather, or units stay dry on wet ground. |
 | 07 | `village-dusk` | `wadi_halam_4`, flag `tod=dusk`, camera tile (22, 24): the force at the left edge, the valley backdrop beyond | 60 | Time-of-day grading with the valley backdrop kit in frame. | Units fall below the ground in value, or the backdrop has a different grade from the playable ground. |
-| 08 | `firefight-day` | mission `beit_sahwan_3_clearance`, attack-move for ids 0 to 7 to (20, 20) queued at tick 20, camera tile (21, 21) | 600 | Real combat: tracers, impacts, smoke, wrecks. The frame with the most effects. | An effect is brighter than the unit it is on, a flash hides the squad that caused it, or smoke flattens the whole frame's value. |
-| 09 | `column-dusk` | frame 02's framing with `tod=dusk`; overlays hidden | 140 | Frame 02 under the dusk grade: only the light changes. | A textured and an untextured vehicle grade differently, or a team mark outshines the dusk sky. |
-| 10 | `rubble-aftermath` | `long_crest`, flag `rubble`, camera tile (18, 26): the collapsed house left of centre, the force right of it | 300 | What a fight leaves: collapsed houses, dust, debris. | Rubble is a flat grey patch, or debris is a different material family from the standing buildings. |
+| 08 | `firefight-day` | mission `beit_sahwan_3_clearance`, attack-move for ids 0 to 7 to (20, 20) queued at tick 20, camera tile (21, 21); the advance to tick 520 is run frame by frame so the flash lights age as they do in play | 520 | Real combat: tracers, impacts, smoke, wrecks. The frame with the most effects. | An effect is brighter than the unit it is on, a flash hides the squad that caused it, or smoke flattens the whole frame's value. |
+| 09 | `column-dusk` | frame 02's framing with `tod=dusk`; interface hidden | 140 | Frame 02 under the dusk grade: only the light changes. | A textured and an untextured vehicle grade differently, or a team mark outshines the dusk sky. |
+| 10 | `rubble-aftermath` | `beit_sahwan_outskirts`, camera tile (27, 28): a scripted demolition at tick 100 (`sim.debugDestroyStructure` on every building centred in tiles 22 to 33 by 23 to 34), shot 11 s later; the force in the top-left corner | 320 | What a fight leaves: collapsed houses, dust, debris. | Rubble is a flat grey patch, or debris is a different material family from the standing buildings. |
 
-Frames 01, 02, 03, 08 and 10 reuse the visual gate's own scenario literals (`quiet`, `vehicle`, `open-ground`, `combat`,
-`rubble`) at play zoom 1; the gate's frames are at zoom 1.5 to 3 and carry the HUD, so these are new photographs and not
+Frames 02, 03 and 08 reuse the visual gate's own scenario literals (`vehicle`, `open-ground`, `combat`) at play zoom 1; the gate's frames are at zoom 1.5 to 3 and carry the HUD, so these are new photographs and not
 the gate's baselines. Every number above is a literal pinned by `tools/src/perf/hero-sheet-frames.test.ts`.
 
 ### Known from the dry run (SwiftShader, DPR 1, so not evidence, but the framing is real)
 
 Seen on the author's own dry run; the lead should expect them on Metal too.
 
-- **Frames 01, 02 and 09 hide the `overlays` and `tunnel-xray` layers** (the team rings and selection; the recon drone's blue tunnel-route tube, which is `tunnel-xray` and which `overlays` alone does not remove).
-  The Metal run found the lane the brightest and most saturated object in all three, and the rings blooming at dusk. The
-  other frames keep the faint team rings. This is the one thing the sheet does to the shipped look; say so when showing it.
+- **The interface is off on ALL TEN frames, as a property of the sheet** (`frameScript` in `hero-sheet-frames.ts` is the one place a frame's page script is built, and `hero-sheet-frames.test.ts` asserts that every frame's script carries the chrome hide AND `HIDE_OVERLAYS_STATEMENT`). The `overlays` layer (team rings, selection, zone outlines, chevrons, numerals) and `tunnel-xray` (the recon drone's blue tunnel-route tube, which `overlays` alone does not remove) are hidden. Round 2 had it on 01, 02 and 09 only, and the Metal run found objective lines and team rings on 08 and bright and red rings on 07. This is the one thing the sheet does to the shipped look; say so when showing it.
 - **Off-map void.** The first Metal run measured about 40% of frames 02, 09 and 10 as off-map black. Every frame now
   records `mapCoverage` (the playable map's share of the frame: the map's four corners projected with
   `renderer.worldToScreen`, sampled on a 96 x 54 grid), and ALL TEN frames are REFUSED by name if more than 15% of them
   is void (`MAX_VOID_FRACTION`), so the lead judges one consistent sheet. The sandbox force stands at a map edge, so the
   frames put the camera inward and the force at the left edge of the frame. Dry-run coverage (SwiftShader, DPR 1; the
-  geometry is the same on Metal): 01 88%, 02 86%, 03 86%, 04 87%, 05 90%, 06 87%, 07 87%, 08 86%, 09 86%, 10 89%.
-- **Frame 10** is now `long_crest` and not `qarn_hadid`: on `qarn_hadid` the rubble cannot be held in frame with under 40%
-  void, and its force fires at tick 60, so the muzzle flashes outshone the subject. On `long_crest` the hostile is 55 tiles
-  away and nothing fires. **Finding (kept in frame on purpose):** the rubble reads as flat grey and tan slabs lying on the
-  ground, with little height and no dust left once it has settled. The "flat grey patch" test in its "fails if" is a live
-  question, not a hypothetical, and the lead should judge it as such.
+  geometry is the same on Metal): 01 87%, 02 86%, 03 86%, 04 87%, 05 90%, 06 87%, 07 87%, 08 86%, 09 86%, 10 85%.
+- **Frame 10** is a collapse the sheet makes itself. Round 2's frame (the `rubble` showcase on `long_crest`) read as a duplicate of 05: the same force on the same ground, and at zoom 1 the showcase's decals are too small to see. Now it is `beit_sahwan_outskirts` with the camera at (27, 28), the force in the top-left corner, a demolition at tick 100 (`debugDestroyStructure` on every building centred in tiles 22 to 33 by 23 to 34) and the shot 11 s later at tick 320: real rubble fields where houses stood, the ground scar, no dust in the air, standing buildings beside them.
+  **Instrument finding that made it possible:** `__lions.step(n)` runs n sim ticks and renders ONE frame, and the collapse shroud and the building's wreck swap both run on the FRAME clock (`COLLAPSE_SHROUD_DURATION_MS` 2400, swap hold 420 ms). A capture that only `step`s therefore shows the standing building with debris frozen in the air, however late the tick (frames at tick 180 and 320 were identical). The frame's own order runs 100 frames of 50 ms after the demolition (5 s of frame clock) before the final step. The void guard is met: 85% of the frame is map in the dry run.
 - **Frame 09** (dusk) is dark: on the Metal run its mean luma was 44.5 against 102 for the same framing by day, and its
   playable half about 41% of day. That is the dusk grade working as authored and is the value gate's subject. Nothing in
   the lighting was changed for the sheet.
-- **Frame 08's blast lights.** At tick 600 five large white blast lights burn at the top-left of the frame (seen on the
-  dry run; Metal will bloom them harder). That is the frame's own "fails if" (an effect brighter than the unit it is on),
-  and it is left as shot so the lead judges the real thing; no lighting or effect was changed for the sheet.
+- **Frame 08's blast lights are a capture artifact, and are fixed in the instrument without changing a gain.** Round 2 showed about six white discs, each bigger than a tank, over the top-left of the frame, and they were IDENTICAL at ticks 300, 420 and 600. The cause is the same one as frame 10's: `step(n)` renders one frame, so every flash the fight spawned (`FlashLights.spawn`, decaying in `frame()` by the FRAME clock's `dtMs`) is still at age 0 when photographed, and the pool of eight lights then admits no later on-screen flash (GH-2002's eviction rule). The discs were the first eight flashes of the whole fight at full strength, never the look of the game, which renders a frame every tick. The frame's order now runs the advance itself: 5 ticks then 250 ms of frames, and the last 10 ticks one by one at 50 ms, so the lights age as they do in play. With that the discs are gone (dry run, tick 520), and the frame reads as a fight: a column of Lavi and carriers, infantry on the road, a fresh crater and its smoke, the aircraft's shadow. No gain, light or effect was changed. The gate's own report-only `combat` scenario takes its capture the same `step(n)` way and has the same artifact; it is not touched here.
 - **Frame 08's mission clock** is a DOM element mounted after boot, so the sibling walk alone missed it; a stylesheet rule
   (`.rl-feed, .rl-clock`) now hides it whenever it appears.
 - **Frame 08 deploy gate.** The instrument now waits for the Deploy button to be enabled, clicks it once, and waits for the
   loading overlay to go (`dismissDeployGateByState`), where the old guard clicked on a retry count and lost three clicks
   of four before the handler attached.
-- Frames 05 and 10 first used `umm_zeitoun_4` and `qarn_hadid` at the force; on those maps the force was already firing at
-  tick 60 and the flashes covered the frame, so 05 moved to The Long Crest, where the hostile is 55 tiles off.
+- **Frames 01 and 02 are different subjects.** They were near-twins in round 2 (the same town and force, cameras 4 tiles apart). 01 is now `bir_tarsha`, a second arid town (two-storey houses, sheds with tiled roofs, apartment blocks, a cross road), and `hero-sheet-frames.test.ts` refuses any two frames on one map by day with cameras under 7 tiles apart (02 and 09 are the deliberate day and dusk pair). Frame 05 first used `umm_zeitoun_4` and moved to The Long Crest, where the hostile is 55 tiles off, because the force was already firing there at tick 60.
 - Frame 08 shows the mission's own objective zone outline (green). It is world geometry, so it stays; the mission clock
   and every other DOM element are hidden.
 
