@@ -41,7 +41,7 @@ import { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, WEAPON_CLASS } from '@l
 import { chromium } from 'playwright';
 import { DEFAULT_SETTINGS } from '../../../packages/app/src/settings';
 import { rewriteAudioImports } from './mix-modules';
-import { buildScenes, passes, UNIT_TYPES, UNITS, type Gate, type ManifestLike, type Scene } from './mix-scenes';
+import { buildScenes, deathCallRecorded, passes, UNIT_TYPES, UNITS, type Gate, type ManifestLike, type Scene } from './mix-scenes';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
@@ -732,7 +732,9 @@ async function main(): Promise<void> {
     // (d)
     console.log('');
     sceneHeader('d_unit_lost');
-    const dd = lineReport('d_unit_lost', 'line', 'death call (he.infantry.death)');
+    // GH-2073: with no recorded take behind the death call nothing plays, so the measures of the call are SKIPPED and said so.
+    const deathLine = deathCallRecorded(manifest);
+    if (!deathLine) console.log('  SKIPPED: he.infantry.death has no recorded take (GH-2073), so there is no death call to measure here');
     const calls = unitLostCalls.length;
     const nSaid = unitLostCalls[0]?.n ?? 0;
     console.log(`  unit-lost announcements: ${calls} for ${unitLostFed} losses (n=${nSaid})`);
@@ -744,42 +746,47 @@ async function main(): Promise<void> {
       sense: 'min',
       unit: '(1 = one call, n = 6)',
     });
-    // Gated since the death-call hold (2026-10-11). Four of the six kills land
-    // inside the 1.1 s call, each the loudest clip in the library, and no duck
-    // the plan would accept clears four of them by 6 LU (the call over them
-    // read 1.0 LU, reported): so the mixer waits the burst out instead
-    // (`BLAST_HOLD_ENERGY`) -- the call is due on the tick of kills 1 and 2 and
-    // speaks at the cap, one second later, as kills 3 to 6 die away.
-    const heldS = (dd.win[0] - (get('d_unit_lost').marks.line?.at ?? dd.win[0]));
-    console.log(`  the call was due at ${fmt(get('d_unit_lost').marks.line?.at ?? 0, 2)} s and speaks ${fmt(heldS, 2)} s later`);
-    gates.push({
-      id: 'd: death call over sfx+music during the line (four overlapping kills)',
-      source: 'AU-4\'s 6 LU, the same bar as the order bark (a): a death call is a bark, and the mixer holds one that comes due among blasts',
-      value: dd.voice - dd.bed,
-      limit: 6,
-      sense: 'min',
-      unit: 'LU',
-    });
-    gates.push({
-      id: 'd: a held death call speaks within the cap',
-      source: 'the lead, 2026-10-11: held "at most ~1 s, then play it anyway" (0.1 s of slack for the squelch click and one render step)',
-      value: heldS,
-      limit: 1.1,
-      sense: 'max',
-      unit: 's',
-    });
+    if (deathLine) {
+      const dd = lineReport('d_unit_lost', 'line', 'death call (he.infantry.death)');
+      // Gated since the death-call hold (2026-10-11). Four of the six kills land
+      // inside the 1.1 s call, each the loudest clip in the library, and no duck
+      // the plan would accept clears four of them by 6 LU (the call over them
+      // read 1.0 LU, reported): so the mixer waits the burst out instead
+      // (`BLAST_HOLD_ENERGY`) -- the call is due on the tick of kills 1 and 2 and
+      // speaks at the cap, one second later, as kills 3 to 6 die away.
+      const heldS = (dd.win[0] - (get('d_unit_lost').marks.line?.at ?? dd.win[0]));
+      console.log(`  the call was due at ${fmt(get('d_unit_lost').marks.line?.at ?? 0, 2)} s and speaks ${fmt(heldS, 2)} s later`);
+      gates.push({
+        id: 'd: death call over sfx+music during the line (four overlapping kills)',
+        source: 'AU-4\'s 6 LU, the same bar as the order bark (a): a death call is a bark, and the mixer holds one that comes due among blasts',
+        value: dd.voice - dd.bed,
+        limit: 6,
+        sense: 'min',
+        unit: 'LU',
+      });
+      gates.push({
+        id: 'd: a held death call speaks within the cap',
+        source: 'the lead, 2026-10-11: held "at most ~1 s, then play it anyway" (0.1 s of slack for the squelch click and one render step)',
+        value: heldS,
+        limit: 1.1,
+        sense: 'max',
+        unit: 's',
+      });
+    }
 
-    console.log('');
-    sceneHeader('d1_one_loss');
-    const d1 = lineReport('d1_one_loss', 'line', 'death call, one loss');
-    gates.push({
-      id: 'd1: death call over sfx+music during the line (one loss)',
-      source: 'AU-4\'s 6 LU: a death call is a bark (2.2\'s bark row: "order, ack, death"), and it speaks on the tick of its own kill',
-      value: d1.voice - d1.bed,
-      limit: 6,
-      sense: 'min',
-      unit: 'LU',
-    });
+    if (deathLine) {
+      console.log('');
+      sceneHeader('d1_one_loss');
+      const d1 = lineReport('d1_one_loss', 'line', 'death call, one loss');
+      gates.push({
+        id: 'd1: death call over sfx+music during the line (one loss)',
+        source: 'AU-4\'s 6 LU: a death call is a bark (2.2\'s bark row: "order, ack, death"), and it speaks on the tick of its own kill',
+        value: d1.voice - d1.bed,
+        limit: 6,
+        sense: 'min',
+        unit: 'LU',
+      });
+    }
 
     // (e)
     console.log('');
