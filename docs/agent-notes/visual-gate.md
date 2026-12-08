@@ -378,6 +378,14 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 - The showcase waits for Rapier and a warm `inf_squad` template; because every incident is dated on the sim clock,
   WHEN it is stamped does not change what tick 300 shows (a late stamp catches its steps up).
 
+## Advancing a capture on the frame clock (GH-2141)
+
+`window.__lions.step(n)` runs n sim ticks and renders ONE frame at its end. Every presentation clock that runs on the FRAME clock sees one small step however many ticks went by: the flash lights spawn from the events of all n ticks in one frame, none ages, and a full pool of eight admits no later flash (six white discs bigger than a tank, identical at ticks 300, 420 and 600, GH-2057); a collapse shroud (2.4 s) and the wreck swap hold (420 ms) have not run, so a collapsed house is still the standing house with debris frozen in the air; smoke and dust are the same. The shipped loop renders a frame every tick, so none of that is how the game looks.
+
+`tools/src/golden-diff/frame-clock.ts` is the one helper: `frameClockAdvanceStatements(targetTick)` advances to an absolute tick in chunks of 5 ticks followed by a 250 ms frame, and the last 10 ticks one by one with a 50 ms frame each; `frameClockSettleStatements(frames, ms)` runs frames with no tick for what finishes after a one-off event (a demolition). A `Scenario` opts in with `frameClock: true` (needs `targetTick`); a scenario that does not opt in keeps its exact `step(n)` line. **Only report-only scenarios opt in** (today `combat`): `step()` ends with a frame at `lastFrameMs`, latched from the real loop and different process to process, so the result is not a pixel-stable gated frame. Measured on `combat` (SwiftShader, 1400x900): two runs of the new advance agree to meanAbsChannelDelta 0.0008 (0 differing pixels), and the old advance differs from it by 18.6 (the blown white discs against a crater and an aircraft shadow). `combat`'s committed baseline PNG is stale until a CI bless; it is report-only and votes on nothing.
+
+Audit of the other captures that step through a fight: `perf/art-captures.ts` (`step(520)`) and `perf/wreck-damage-captures.ts` (`step(1300)`) run the real rAF loop, not a frozen one, and wreck-damage pumps 360 frames after; the artifact exists only in a capture that kills the loop and steps. The hero sheet (`perf/hero-sheet-frames.ts`) writes the same two rules inline and moves onto the helper once both branches are in dev.
+
 ## The unit value gate (GH-2048, A1 of the commercial-readiness plan): `pnpm value:census`
 
 Spec: `docs/superpowers/specs/2026-12-04-unit-value-gate-design.md`. **REPORT-ONLY, and not a golden-baseline scenario**: it is
