@@ -43,8 +43,8 @@ export interface PixelBudget {
  * and the post passes cost 1.0-2.5 ms in all at DPR 2, so the pixels the SCENE pass fills are most of the growth and only a cap
  * on the ratio buys them back. `low` ("it must run") draws at 1x; `medium` at 1.5x, 56% of a Retina buffer's pixels. The
  * resolution scale stays 1 on every preset: a scale below 1 was not measured, and by extrapolation from the DPR growth it
- * would buy roughly 1-2 ms for a visibly soft 1x screen. PROPOSED values, the lead's call (a look change on
- * high-density screens at `medium` and `low` only).
+ * would buy roughly 1-2 ms for a visibly soft 1x screen. `low`'s cap of 1 is the lead's ruling (8 Dec 2026, GH-2069);
+ * `medium`'s 1.5 is as this PR proposed. Both are a look change on high-density screens only.
  */
 export const PIXEL_BUDGETS: { readonly [T in PresetTier]: PixelBudget } = {
   low: { maxPixelRatio: 1, resolutionScale: 1 },

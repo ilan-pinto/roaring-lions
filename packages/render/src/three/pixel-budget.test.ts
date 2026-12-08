@@ -28,6 +28,13 @@ describe('the pixel budget per preset (GH-2069)', () => {
     expect(pixelRatioFor(QUALITY_PRESETS.medium, 1.25)).toBe(1.25);
   });
 
+  it("caps low's pixel ratio at 1 (the lead's ruling, 8 Dec 2026): a Retina or 3x screen draws low at 1x", () => {
+    expect(PIXEL_BUDGETS.low.maxPixelRatio).toBe(1);
+    expect(PIXEL_BUDGETS.low.resolutionScale).toBe(1);
+    expect(pixelRatioFor(QUALITY_PRESETS.low, 2)).toBe(1);
+    expect(pixelRatioFor(QUALITY_PRESETS.low, 3)).toBe(1);
+  });
+
   it('keeps every budget inside (0, PIXEL_RATIO_CAP] with a scale in (0, 1]', () => {
     for (const b of Object.values(PIXEL_BUDGETS)) {
       expect(b.maxPixelRatio).toBeGreaterThan(0);
