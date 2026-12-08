@@ -246,7 +246,7 @@ Open Settings from the menu, or from the pause menu (`Esc`) in a mission. It is 
 | **Fullscreen**, **Opening cinematic** | As named. |
 | **Chat** | Show or hide chat from other players, and mask swear words (on by default; slurs are always hidden). |
 | **Anonymous usage and crash reports** | Switch the play telemetry and crash reports off here. |
-| **Language** | **English is the only language you can choose today.** German, French, Spanish (Spain) and Russian translations exist as AI-made drafts, not proofread by a human and not yet selectable. Unit voices are Hebrew for the KDF and Arabic for the enemy. Only some lines are recorded by a person (the lead); the other voice lines are AI-generated stand-ins (ElevenLabs). |
+| **Language** | **English is the only language you can choose today.** German, French, Spanish (Spain) and Russian translations exist as AI-made drafts, not proofread by a human and not yet selectable. Unit voices are Hebrew, for the KDF only. Only some lines are recorded by a person (the lead); the other voice lines are AI-generated stand-ins (ElevenLabs). |
 
 ## Feedback and privacy
 

@@ -198,6 +198,13 @@ describe('README: what is and is not in the build', () => {
     expect(row).toContain('AI-generated stand-ins (ElevenLabs)');
     expect(row).not.toMatch(/only some lines are recorded so far/);
   });
+  it('claims only the voices that ship: Hebrew for the KDF, and no Arabic until a voice/ar directory exists (GH-2080)', () => {
+    const shipped = readdirSync(join(ROOT, 'assets/audio/voice')).sort();
+    expect(shipped, 'a new voice language ships: say so in the README Language row and update this list').toEqual(['he']);
+    const row = README.split('\n').find((l) => l.startsWith('| **Language**')) ?? '';
+    expect(row).toContain('Unit voices are Hebrew, for the KDF only.');
+    if (!shipped.includes('ar')) expect(row).not.toMatch(/arabic/i);
+  });
   it('the difficulty picker and the chat filter are in the build and block and report are not, which the README says', () => {
     // GH-1394 slice 2 (PR 1548) shipped the picker: the posture UI reads the three posture labels and writes the ledger key.
     const ui = readdirSync(join(ROOT, 'packages/app/src/ui')).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
