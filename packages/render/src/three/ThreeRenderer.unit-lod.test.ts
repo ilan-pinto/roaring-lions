@@ -4,14 +4,14 @@
  * zoom band. Harness copied from `ThreeRenderer.gait.test.ts`: `.init()`-free, `WebGLRenderer`-stubbed, templates installed directly.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { buildMeshUnitTemplate, type MeshUnitTemplate, type MeshUnitEntity } from './units/mesh-unit';
 import { parseFixture } from './units/mesh-fixture';
+import { buildVehicleMeshTemplate, type VehicleMeshTemplate, type VehicleMeshEntity } from './units/mesh-vehicle';
+import { parseRigidFixture } from './units/rigid-mesh-fixture';
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
@@ -19,6 +19,7 @@ vi.mock('three', async (importOriginal) => {
     outputColorSpace = actual.SRGBColorSpace;
     domElement: unknown = {};
     setClearColor(): void {}
+    render(): void {}
     dispose(): void {}
   }
   return { ...actual, WebGLRenderer: FakeWebGLRenderer };
@@ -63,8 +64,11 @@ const BODY_INF: UnitTypeJson = { ...FACE_INF, id: 'lod_body_inf' };
 interface Priv {
   meshUnitTemplates: Map<string, readonly MeshUnitTemplate[]>;
   meshUnitEntities: Map<number, MeshUnitEntity>;
+  vehicleMeshTemplates: Map<string, VehicleMeshTemplate>;
+  vehicleMeshEntities: Map<number, VehicleMeshEntity>;
   stepUnitLod(zoom: number): void;
   updateMeshUnits(alpha: number, dtMs: number): void;
+  updateVehicleMeshes(alpha: number, dtMs: number): void;
 }
 
 const FRAME_MS = 1000 / 60;
@@ -151,16 +155,126 @@ describe('the unit LOD, wired into updateMeshUnits (GH-2068)', () => {
   });
 });
 
+describe('a unit that dies or leaves while the LOD is on (GH-2068, steward review)', () => {
+  /** Every mesh under a root that is a figure part (has a role), whatever the silhouette beside it does. */
+  const roleMeshes = (root: THREE.Object3D): THREE.Mesh[] => {
+    const out: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh === true && (m.userData as { rl_role?: string }).rl_role !== undefined) out.push(m);
+    });
+    return out;
+  };
+
+  type Exit = 'killed' | 'evacuated' | 'removed';
+  it.each<Exit>(['killed', 'evacuated', 'removed'])('a unit that is %s while zoomed out gets its parts back: leave at zoom 0.5, return to zoom 1, the meshes are visible', async (how) => {
+    const { renderer, priv, faceId } = await setUp();
+    frameAt(priv, 0.5);
+    const entity = priv.meshUnitEntities.get(faceId);
+    if (!entity) throw new Error('no entity');
+    const root = entity.root;
+    expect(roleMeshes(root).length).toBeGreaterThan(0);
+    expect(roleMeshes(root).every((m) => !m.visible)).toBe(true); // the face is hidden by the LOD
+    expect(renderer.debugUnitLodState().hiddenMeshes).toBe(1);
+
+    const inner = renderer as unknown as { sim: Sim; evacuated: Set<number> };
+    if (how === 'evacuated') inner.evacuated.add(faceId);
+    if (how === 'removed') inner.sim.removeFromPlay(faceId);
+    else inner.sim.debugKill(faceId);
+    renderer.snapshot();
+    frameAt(priv, 0.5); // the hand-off: the entity leaves meshUnitEntities and its root goes to the death, the evacuation or the removal
+    expect(priv.meshUnitEntities.has(faceId)).toBe(false);
+    frameAt(priv, 1); // back out
+    frameAt(priv, 1);
+    expect(roleMeshes(root).every((m) => m.visible)).toBe(true);
+    expect(renderer.debugUnitLodState().hiddenMeshes).toBe(0);
+  });
+});
+
+describe('the vehicle loop calls syncUnitLod (GH-2068, steward review)', () => {
+  const DOZER: UnitTypeJson = {
+    id: 'dozer_d9',
+    role: 'engineer',
+    abilities: ['demolish'],
+    demolition_time_s: 4,
+    hull: { hp: 900, armor: { front: 40, side: 30, rear: 20 } },
+    mobility: { speed_tiles_s: 4 },
+    sensors: { optics: 2, sight_tiles: 14, signature: 0.9 },
+  };
+
+  async function setUpVehicle() {
+    const sim = new Sim({ seed: 1, width: 24, height: 24, capacity: 8 });
+    const id = sim.spawn(sim.addUnitType(DOZER), 0, fx.from(9.5), fx.from(11.5));
+    const renderer = new ThreeRenderer(sim, makeOpts());
+    const priv = renderer as unknown as Priv;
+    // The fixture's parts are one 0.2-unit triangle each: about 1 px at zoom 1, so under the 4 px edge at every zoom the LOD covers.
+    const gltf = await parseRigidFixture({ parts: [{ nodeName: 'hull_hull', extrasRole: 'hull' }, { nodeName: 'turret_metal', extrasRole: 'hull' }] });
+    priv.vehicleMeshTemplates.set(DOZER.id, buildVehicleMeshTemplate(gltf, DOZER.id));
+    renderer.snapshot();
+    renderer.snapshot();
+    return { renderer, priv, id };
+  }
+  const liveParts = (root: THREE.Object3D): THREE.Mesh[] => {
+    const out: THREE.Mesh[] = [];
+    const walk = (o: THREE.Object3D): void => {
+      if (o.name === 'death_root') return;
+      const m = o as THREE.Mesh;
+      if (m.isMesh === true && (m.userData as { rl_role?: string }).rl_role !== undefined) out.push(m);
+      for (const c of o.children) walk(c);
+    };
+    walk(root);
+    return out;
+  };
+
+  it('hides parts under 4 px below 0.7 and restores them above 0.75, through updateVehicleMeshes alone', async () => {
+    const { renderer, priv, id } = await setUpVehicle();
+    priv.stepUnitLod(1);
+    priv.updateVehicleMeshes(1, FRAME_MS);
+    const root = priv.vehicleMeshEntities.get(id)?.root;
+    if (!root) throw new Error('no vehicle entity');
+    expect(liveParts(root).length).toBe(2);
+    expect(liveParts(root).every((m) => m.visible)).toBe(true);
+
+    priv.stepUnitLod(0.5);
+    priv.updateVehicleMeshes(1, FRAME_MS);
+    expect(liveParts(root).every((m) => !m.visible)).toBe(true);
+    expect(renderer.debugUnitLodState().on).toBe(true);
+    expect(renderer.debugUnitLodState().hiddenMeshes).toBeGreaterThanOrEqual(2); // the two parts, and any further small mesh the template carries
+
+    priv.stepUnitLod(0.8);
+    priv.updateVehicleMeshes(1, FRAME_MS);
+    expect(liveParts(root).every((m) => m.visible)).toBe(true);
+  });
+
+  it('a hull that dies while zoomed out leaves with its parts restored (the no-wreck path: this fixture has no wreck clip)', async () => {
+    const { renderer, priv, id } = await setUpVehicle();
+    priv.stepUnitLod(0.5);
+    priv.updateVehicleMeshes(1, FRAME_MS);
+    const root = priv.vehicleMeshEntities.get(id)?.root;
+    if (!root) throw new Error('no vehicle entity');
+    expect(liveParts(root).every((m) => !m.visible)).toBe(true);
+    (renderer as unknown as { sim: Sim }).sim.debugKill(id);
+    renderer.snapshot();
+    priv.updateVehicleMeshes(1, FRAME_MS);
+    expect(priv.vehicleMeshEntities.has(id)).toBe(false);
+    priv.stepUnitLod(1);
+    expect(liveParts(root).every((m) => m.visible)).toBe(true);
+  });
+});
+
 describe('the frame order (GH-2068)', () => {
-  it('frame() steps the LOD once before either unit loop reads it', () => {
-    // The harness above calls stepUnitLod itself; this is the only check that the frame does. `frame()` needs a live GL context.
-    const src = readFileSync(fileURLToPath(new URL('./ThreeRenderer.ts', import.meta.url)), 'utf8');
-    const step = src.indexOf('this.stepUnitLod(this.camera.zoom);');
-    const infantry = src.indexOf('this.updateMeshUnits(alpha, dtMs);');
-    const vehicles = src.indexOf('this.updateVehicleMeshes(alpha, dtMs);');
-    expect(step).toBeGreaterThan(0);
-    expect(src.indexOf('this.stepUnitLod(this.camera.zoom);', step + 1)).toBe(-1); // once
-    expect(step).toBeLessThan(infantry);
-    expect(infantry).toBeLessThan(vehicles);
+  it('frame() steps the LOD once, before the infantry loop and before the vehicle loop', async () => {
+    const { renderer, priv } = await setUp();
+    const order: string[] = [];
+    const p = priv as unknown as Record<string, (...a: unknown[]) => unknown>;
+    for (const name of ['stepUnitLod', 'updateMeshUnits', 'updateVehicleMeshes']) {
+      const real = p[name].bind(priv);
+      p[name] = (...a: unknown[]) => { order.push(name); return real(...a); };
+    }
+    renderer.frame(1, FRAME_MS);
+    expect(order.indexOf('stepUnitLod')).toBeGreaterThanOrEqual(0);
+    expect(order.filter((n) => n === 'stepUnitLod').length).toBe(1);
+    expect(order.indexOf('stepUnitLod')).toBeLessThan(order.indexOf('updateMeshUnits'));
+    expect(order.indexOf('stepUnitLod')).toBeLessThan(order.indexOf('updateVehicleMeshes'));
   });
 });

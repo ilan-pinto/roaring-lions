@@ -570,6 +570,11 @@ interface MeshCapableRenderer {
   loadBuildingMesh(structureId: string, idleUrl: string, wreckUrl: string | null): Promise<void>;
 }
 
+/** GH-2068: does this renderer carry the unit LOD's A/B switch (`ThreeRenderer.debugUnitLod`, a backend-only member the `Renderer` interface does not name)? */
+function hasUnitLodSwitch(r: Renderer): r is Renderer & { debugUnitLod(on: boolean): void } {
+  return 'debugUnitLod' in r && typeof r.debugUnitLod === 'function';
+}
+
 /** Loads every roster type's GLB, and every structure type the map places,
  *  onto a `ThreeRenderer` the way `main.ts` does -- through a structural
  *  cast, because the mesh loaders are backend-only members the `Renderer`
@@ -967,7 +972,11 @@ export async function runBackendCurve(
   renderer.camera.x = (anchors.friendly[0] + anchors.hostile[0]) / 2;
   renderer.camera.y = (anchors.friendly[1] + anchors.hostile[1]) / 2;
   if (bench.zoom !== undefined) renderer.camera.zoom = bench.zoom;
-  if (bench.unitLod === false) (renderer as unknown as { debugUnitLod(on: boolean): void }).debugUnitLod(false);
+  if (bench.unitLod === false) {
+    // A type guard, not a cast: a renderer without the switch must fail the A arm loudly, never run it as a silent copy of the B arm.
+    if (!hasUnitLodSwitch(renderer)) throw new Error('three-units: --no-unit-lod, but this renderer has no debugUnitLod (a stale build?)');
+    renderer.debugUnitLod(false);
+  }
 
   // GH-2004: every load above has landed; from here the page's presentation randomness is a seeded stream.
   const random = installSeededRandom(CENSUS_RANDOM_SEED);

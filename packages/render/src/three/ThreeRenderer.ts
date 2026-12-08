@@ -11232,6 +11232,9 @@ export class ThreeRenderer implements Renderer {
     for (const [id, entity] of this.meshUnitEntities) {
       if (id < n && st.alive[id] !== 0) continue;
       this.meshUnitEntities.delete(id);
+      // GH-2068: a figure that dies, is rescued or is removed while the LOD is on leaves with its small parts hidden; the death
+      // sequence, the evacuation walk and a removal never restore them, and the corpse would stay faceless at every zoom.
+      applyUnitLod(entity.root, 'infantry', false, this.unitLodZoom);
       // Detach BEFORE the death sequence takes the entity. `mesh-death.ts`
       // clones every mesh's material to fade it and then writes
       // `uniforms.uOpacity` on the clone -- which a silhouette's
@@ -11869,6 +11872,8 @@ export class ThreeRenderer implements Renderer {
     for (const [id, entity] of this.vehicleMeshEntities) {
       if (id < n && st.alive[id] !== 0) continue;
       this.vehicleMeshEntities.delete(id);
+      // GH-2068: as for a figure (`updateMeshUnits`): restore the LOD's hidden parts before the wreck or the fade takes the root.
+      applyUnitLod(entity.root, 'vehicle', false, this.unitLodZoom);
       const deadTemplate = this.vehicleMeshTemplates.get(entity.templateKey);
       // GH-85: a drone whose own warhead went off (`this.detonated`) takes
       // the immediate removal too -- a munition that detonated is not a hull
