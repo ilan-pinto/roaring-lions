@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Zoomed out, soldiers and vehicles now skip their tiniest details, so big battles run smoother."]
+}

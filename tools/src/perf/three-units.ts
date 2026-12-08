@@ -653,6 +653,10 @@ export interface BenchOptions {
   censusOnly?: boolean;
   /** Override both timed frame counts (default 180 submit, 90 synced): a smoke run on SwiftShader, `--frames=`. */
   timedFrames?: number;
+  /** GH-2068: the camera zoom the world is drawn at (default: the renderer's own, 1). The census gate never sets it. */
+  zoom?: number;
+  /** GH-2068: `false` switches the unit LOD off (`ThreeRenderer.debugUnitLod`): the A arm of the A/B at a zoom inside its band. */
+  unitLod?: boolean;
 }
 
 const SETTLE_WARMUP_TICKS = 5;
@@ -962,6 +966,8 @@ export async function runBackendCurve(
   const spawner = createSpawner(sim, typeOf, anchors.friendly, anchors.hostile);
   renderer.camera.x = (anchors.friendly[0] + anchors.hostile[0]) / 2;
   renderer.camera.y = (anchors.friendly[1] + anchors.hostile[1]) / 2;
+  if (bench.zoom !== undefined) renderer.camera.zoom = bench.zoom;
+  if (bench.unitLod === false) (renderer as unknown as { debugUnitLod(on: boolean): void }).debugUnitLod(false);
 
   // GH-2004: every load above has landed; from here the page's presentation randomness is a seeded stream.
   const random = installSeededRandom(CENSUS_RANDOM_SEED);

@@ -432,6 +432,7 @@ import {
   type TexturedDecorSet,
 } from './terrain/decor-textured-mesh';
 import { lod1Shown } from './units/building-lod';
+import { applyUnitLod, unitLodActive, type UnitLodKind } from './units/unit-lod';
 import { buildingMask, buildingSkin, keepsFullArt } from './units/building-skin';
 import { isTexturedDecorKey } from './terrain/textured-decor';
 import { prepareTexturedMap } from './world-materials';
@@ -1677,6 +1678,15 @@ export class ThreeRenderer implements Renderer {
   private ditchLodOn = false;
   /** GH-974: the A/B switch of every LOD1 twin (`debugStructureLod1`): off, full art at every zoom. */
   private lod1Enabled = true;
+  /** GH-2068: is the living units' distance LOD drawn this frame (`unit-lod.ts`: zoom band with hysteresis)? */
+  private unitLodOn = false;
+  /** GH-2068: the A/B switch of the unit LOD (`debugUnitLod`): off, full art at every zoom. */
+  private unitLodEnabled = true;
+  /** GH-2068: counts flips of `unitLodOn`; an entity records the count it was last synced at (`syncUnitLod`). */
+  private unitLodFlip = 0;
+  /** GH-2068: counts the zoom steps taken while the LOD is on (a vehicle part's size on screen depends on the zoom). */
+  private unitLodStep = 0;
+  private unitLodZoom = 1;
   /** GH-974: a clone-drawn building's twin (the house): per type the template, per structure the clone. */
   private readonly buildingMeshLod1Templates = new Map<string, BuildingMeshTemplate>();
   private readonly buildingMeshLod1Entities = new Map<number, THREE.Object3D>();
@@ -5054,6 +5064,7 @@ export class ThreeRenderer implements Renderer {
     // the next frame rather than lost to whichever caller built first.
     if (this.showcasePending) this.stampDecalShowcase();
     if (this.rubbleShowcasePending) this.stampRubbleShowcase();
+    this.stepUnitLod(this.camera.zoom);
     this.updateMeshUnits(alpha, dtMs);
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
@@ -11078,6 +11089,7 @@ export class ThreeRenderer implements Renderer {
         this.meshUnitEntities.set(i, entity);
         this.scene.add(entity.root);
       }
+      this.syncUnitLod(entity.root, 'infantry');
 
       const simX = this.prevX[i] + (this.curX[i] - this.prevX[i]) * alpha;
       const simY = this.prevY[i] + (this.curY[i] - this.prevY[i]) * alpha;
@@ -11529,6 +11541,7 @@ export class ThreeRenderer implements Renderer {
         this.vehicleMeshEntities.set(i, entity);
         this.scene.add(entity.root);
       }
+      this.syncUnitLod(entity.root, 'vehicle');
 
       // The INTERPOLATED position, not the tick-exact `curX`/`curY`: the
       // weight model's lag returns `trueX + lag`, so a tick-exact input would
@@ -12013,6 +12026,59 @@ export class ThreeRenderer implements Renderer {
    *  full build reads the whole map. Read by capture tools, never by the game. */
   debugTerrainRebuild(): { tiles: number; texels: number; full: boolean } {
     return { ...this.lastTerrainRebuild };
+  }
+
+  /**
+   * GH-2068: the A/B switch for the living units' distance LOD (`units/unit-lod.ts`). Off, every part draws at every zoom: the
+   * pre-LOD path. Debug only; a flag `stepUnitLod` consults every frame, so it holds.
+   */
+  debugUnitLod(enabled: boolean): void {
+    this.unitLodEnabled = enabled;
+  }
+
+  /** GH-2068: how many living units' parts the LOD is hiding right now (a readback for the visible-toggle check and the census). */
+  debugUnitLodState(): { on: boolean; hiddenMeshes: number } {
+    let hiddenMeshes = 0;
+    const count = (root: THREE.Object3D): void => {
+      root.traverse((o) => {
+        if ((o.userData as { rlLodHid?: unknown }).rlLodHid === true) hiddenMeshes++;
+      });
+    };
+    for (const e of this.meshUnitEntities.values()) count(e.root);
+    for (const e of this.vehicleMeshEntities.values()) count(e.root);
+    return { on: this.unitLodOn, hiddenMeshes };
+  }
+
+  /** GH-2068: the frame's LOD state, once, before either unit loop reads it. */
+  private stepUnitLod(zoom: number): void {
+    const on = this.unitLodEnabled && unitLodActive(zoom, this.unitLodOn);
+    if (on !== this.unitLodOn) {
+      this.unitLodOn = on;
+      this.unitLodFlip++;
+      this.unitLodZoom = zoom;
+      this.unitLodStep++;
+    } else if (on && Math.abs(zoom - this.unitLodZoom) > 0.01) {
+      this.unitLodZoom = zoom;
+      this.unitLodStep++;
+    }
+  }
+
+  /**
+   * GH-2068: bring one living entity's parts to this frame's LOD state. A flip re-applies both kinds; a zoom step re-applies a
+   * vehicle (its parts hide by their size on screen). An entity already at this frame's counts is not walked.
+   */
+  private syncUnitLod(root: THREE.Object3D, kind: UnitLodKind): void {
+    const ud = root.userData as { rlLodFlip?: number; rlLodStep?: number };
+    const flipDue = ud.rlLodFlip !== this.unitLodFlip;
+    const stepDue = kind === 'vehicle' && this.unitLodOn && ud.rlLodStep !== this.unitLodStep;
+    if (!flipDue && !stepDue) return;
+    // A never-synced entity at the full-art state has nothing to restore and nothing to hide: do not walk it.
+    if (!(ud.rlLodFlip === undefined && !this.unitLodOn)) {
+      applyUnitLod(root, kind, false, this.unitLodZoom);
+      if (this.unitLodOn) applyUnitLod(root, kind, true, this.unitLodZoom);
+    }
+    ud.rlLodFlip = this.unitLodFlip;
+    ud.rlLodStep = this.unitLodStep;
   }
 
   /**

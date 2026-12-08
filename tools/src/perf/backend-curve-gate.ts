@@ -128,6 +128,10 @@ interface Args {
   repeat: number;
   gate: boolean;
   frames: number | undefined;
+  /** GH-2068: draw the census world at this camera zoom (report-only: the gate's budget is the zoom-1 figure). */
+  zoom: number | undefined;
+  /** GH-2068: `false` (`--no-unit-lod`) draws full art at every zoom, the A arm. */
+  unitLod: false | undefined;
 }
 
 function parseList<T>(raw: string | undefined, fallback: readonly T[], parse: (s: string) => T): readonly T[] {
@@ -169,6 +173,9 @@ function parseArgs(argv: readonly string[]): Args {
   const framesRaw = flags.get('frames');
   const frames = framesRaw === undefined ? undefined : Number(framesRaw);
   if (frames !== undefined && !(Number.isInteger(frames) && frames >= 1)) throw new Error(`${TAG}: --frames "${framesRaw}" is not a positive integer`);
+  const zoomRaw = flags.get('zoom');
+  if (zoomRaw !== undefined && !(Number(zoomRaw) >= 0.35 && Number(zoomRaw) <= 2.5)) throw new Error(`${TAG}: --zoom "${zoomRaw}" is outside the camera's 0.35-2.5`);
+  if (gate && (zoomRaw !== undefined || flags.has('no-unit-lod'))) throw new Error(`${TAG}: --gate judges the zoom-1 census; --zoom and --no-unit-lod are report-only`);
   if (gate && (only.size !== 1 || !only.has('census'))) throw new Error(`${TAG}: --gate judges the census alone: pass --only=census`);
   return {
     // `localhost` by default (what every recorded run used); overridable
@@ -188,6 +195,8 @@ function parseArgs(argv: readonly string[]): Args {
     repeat,
     gate,
     frames,
+    zoom: flags.has('zoom') ? Number(flags.get('zoom')) : undefined,
+    unitLod: flags.has('no-unit-lod') ? false : undefined,
   };
 }
 
@@ -351,7 +360,7 @@ async function main(): Promise<number> {
       if (measurement === 'skinned') {
         result = await runInPage(page, 'measureSkinnedInfantry');
       } else {
-        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: measurement === 'census', timedFrames: args.frames });
+        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: measurement === 'census', timedFrames: args.frames, zoom: args.zoom, unitLod: args.unitLod });
         printCurve(`three (real shipped meshes, ${measurement})`, r);
         result = r;
       }

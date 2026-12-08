@@ -560,6 +560,32 @@ GH-2017 option a, the lead's ruling of 3 Dec 2026. `StructureInstances` now also
 - **Not bit-identical to the clones**, for the reason GH-974 gives (a clone's modelView in double, an instance's in float32): a handful of edge pixels. The houses appear in gated golden scenarios, so `visual` goes red on the PR until a scoped bless from CI numbers; never bless from the branch.
 - **Disclosed differences.** The collapse debris roof height of an instanced building takes `drawnBuildingSize` where a clone took a `Box3` of its meshes (a small difference). The draw cost moves `emptyCalls` in `pnpm perf:census`, a ceiling, not the per-unit band.
 
+## Distance LOD for figures and vehicles, by zoom band (GH-2068, Performance C4)
+
+`packages/render/src/three/units/unit-lod.ts`. The camera is orthographic, so a unit's size on screen is the same for every unit and depends on `camera.zoom` alone: the LOD is a flag of the FRAME (`unitLodActive`, like `lod1Active`), with `UNIT_LOD_BELOW_ZOOM` 0.7 and a 0.05 hysteresis on the way back. Above it every part draws exactly as before.
+
+It is **not a mesh swap**: no GLB is re-exported and no geometry is new. Below the band a living unit hides small parts with `mesh.visible = false`, which removes a mesh from all three of its passes (the sun's depth pass, the AO normal pre-pass, the colour pass) at once. `SkinnedMesh` does not instance, so draw calls scale with the meshes a figure draws; this cuts meshes, not per-mesh cost.
+
+- **Infantry** hides the roles `boot`, `face` and `skin_shadow` (`INFANTRY_LOD_HIDDEN_ROLES`). Tech-artist, 8 Dec: the face sits inside the balaclava, the cranium inside the hood and the neck inside the gaiter, a boot is 3% of the figure, all about 1 px at 0.65; no hole, no lost head or foot in the 4x side-by-sides. **`keffiyeh` stays**: `kit.py` makes it the enemy's silhouette channel (4 to 5 px at zoom 0.4), and the captures were KDF only so its loss could not be judged. Not judged either: the Meshy-skinned `inf_squad` f1 figure, whose roles may differ.
+- **Vehicles** hide any part whose own bounding box is under `VEHICLE_LOD_MIN_PX` (4) on screen at the frame's zoom. Kit parts go through the same test (a first cut hid every `kit_*` part regardless of size; the tech-artist asked for the size test so a slat cage or an aerial that shapes the outline stays). A zoom step of more than 0.01 re-applies a vehicle's parts, so a part that grows past 4 px as the player zooms toward 0.7 comes back (`syncUnitLod`). A part with a role-name rule was not used: the technical's `turret_metal` is 19,751 triangles and the rocket battery's `hull_metal` and `hull_plate` are large.
+- It only ever hides a mesh that is visible and marks it (`userData.rlLodHid`), and only un-hides one it hid, so a kit part whose tier was not bought, or a shed figure's collapsed bones, stay as something else left them. `death_root` (the wreck copy) is never walked. The occlusion silhouette is one merged mesh per entity and keeps the whole outline.
+
+**How it composes with the role merge (GH-2066 C2b, PR 2102).** That slice merges a team's skinned role meshes into one `team_merged` mesh (no `rl_role`; the roles are a name list in `userData.rl_merged_parts`). Once a team is merged this cull finds no role to hide and no-ops (`meshRoleOf` falls back to the mesh's name, `team_merged`, which is in no set); the saving is then the merge's. `unit-lod.test.ts` pins both halves: a merged group is left drawn, and a role name inside `rl_merged_parts` is never read as a role. Vehicles are not merged by PR 2102, so their cut stands. The two do not need each other, and the infantry cull should be deleted if the merge lands and makes it moot.
+
+**Census, zoom 0.5, before and after.** `backend-curve-gate.ts --only=census --gpu=swiftshader --zoom=<z> [--no-unit-lod]` (report-only: `--gate` refuses both flags; the CI census gate still judges zoom 1, where this LOD is off, and is unchanged: 3,391 calls at 267 living both before and after). Conditions: 8 Dec 2026, one 4-core Linux container, SwiftShader (ANGLE Vulkan), 1280x720 DPR 1, preset `high`, `beit_sahwan_outskirts` sandbox task force, 267 living at the 300 checkpoint, one run each (draw calls are exact counts, the three repeats inside a run read 1,832/1,832/1,834).
+
+| zoom 0.5 | calls at 267 living | at 65 | at 146 | at 324 |
+|---|---|---|---|---|
+| unit LOD off (`--no-unit-lod`) | 2,368 | 595 | 1,269 | 2,991 |
+| unit LOD on | **1,832** (-22.6%) | 481 | 989 | 2,326 |
+| zoom 1 control (LOD not active) | 3,391 | 864 | 1,823 | 4,252 |
+
+The zoom-1 row differs from the zoom-0.5 LOD-off row (3,391 against 2,368) for reasons that are not this slice (other zoom-keyed state, such as the backdrop's LOD1 below 0.6); the A/B is the pair at the same zoom. **Frame time is not measured here**: SwiftShader's times are incomparable with hardware (the tool says so). The Metal numbers are for RL Old Mac: `pnpm exec tsx tools/src/perf/backend-curve-gate.ts --only=three-mesh --gpu=metal --zoom=0.5` with and without `--no-unit-lod`.
+
+**Look.** SwiftShader captures, zoom 1, 0.7, 0.6, 0.5, 0.4 and a kitted pass (`&kit`) at 0.6 and 0.5. The frame loop runs, so two shots of one arm differ by idle animation (mean channel delta 1.6 at zoom 1 with the LOD off, 1.1 to 1.3 with it on): the LOD's change is below that noise. **One gated scenario sits in the band: `fogged`** (`capture-protocol.ts`, `beit_sahwan_outskirts` sandbox force at zoom 0.5, tick 140, mesh vehicles). It will draw the LOD, so its frame moves by the hidden sub-4 px vehicle parts and the infantry's face, boot and skin; every other scenario is at zoom 1 or above. I have not run `golden-baseline` (CI only, house rule), so the size of the move against its thresholds is unmeasured: CI's `visual` job is expected red on `fogged` until the post-merge bless, and that bless is made from CI numbers after the lead has seen the look, never from this branch. The Metal look check is still owed.
+
+`debugUnitLod(false)` / `debugUnitLodState()` are the visible-toggle pair (`ThreeRenderer.unit-lod.test.ts` checks that the flag holds across frames and that `stepUnitLod` runs before the unit loops).
+
 ## The wind (GH-984 N1)
 
 `terrain/wind.ts` is the one three-free field every swaying thing reads (grass, reeds, shrubs, crowns, TRUNKS, the held-building banners, the
