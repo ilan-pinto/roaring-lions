@@ -1,8 +1,10 @@
 # Roster audit: the baseline as of v0.136.0 (GH-2083)
 
-Measured headless from the shipped files at revision b59444c34: no GPU, no browser, no Meshy, no asset edited. Every number is in `docs/art/roster-ledger.json`; regenerate both with `pnpm art:audit`.
+Measured headless from the shipped files at revision 140d7650c: no GPU, no browser, no Meshy, no asset edited. Every number is in `docs/art/roster-ledger.json`; regenerate both with `pnpm art:audit`.
 
-**Status: PROPOSED, HOLD FOR LEAD.** The reference set below is the inspector's proposal; the lead passes it (or names another). The bands are tolerances around that set's values and move only by the lead's ruling. Until then every verdict here reads "against the proposed bands".
+**Status: PROPOSED, HOLD FOR LEAD.** The reference set below is the inspector's proposal; the lead passes it (or names another). The bands move only by the lead's ruling. Until then every verdict here reads "against the proposed bands".
+
+**What a band means.** Most bands are a tolerance around the proposed reference asset's own value, so they measure **consistency with today's roster, not realism**: an asset in band looks like its class's middle, which may itself be wrong. Only the checks marked **anchored** in the band table are tied to something outside the roster: the baked-light tell to 0 (a de-lit albedo), the team mark to the gate band of 1.5 to 2.5%, authored metalness to the runtime's environment cap of 0.7, soldier height to 1.75 m, and albedo to the skill's olive drab (about 0.11 linear) for the military classes. The mirror limit is a fixed number read off the data (the highest honest reading plus a margin). The **leave-one-out** verdict judges an asset against bands built without it, so a reference is not graded against itself; a class of six or fewer live members is a **low sample**, and its bands are a choice among a handful.
 
 ## What was measured
 
@@ -14,63 +16,63 @@ Class by class: how many live assets carry a Meshy bake and how many are flat pa
 
 | Class | Live assets | Meshy bake | Mixed | Flat palette | Median texel density (px/m) | Median albedo luma | Median 95th-pct saturation |
 |---|---|---|---|---|---|---|---|
-| infantry | 30 | 16 (53%) | 12 | 2 (7%) | 486 | 0.108 | 0.68 |
+| infantry | 30 | 16 (53%) | 12 | 2 (7%) | 486 | 0.122 | 0.688 |
 | tracked_vehicle | 6 | 6 (100%) | 0 | 0 (0%) | 121 | 0.0802 | 0.457 |
-| wheeled_vehicle | 12 | 9 (75%) | 3 | 0 (0%) | 137 | 0.0587 | 0.406 |
-| aircraft | 4 | 3 (75%) | 1 | 0 (0%) | 299 | 0.0607 | 0.311 |
-| drone | 5 | 3 (60%) | 0 | 2 (40%) | 843 | 0.103 | 0.342 |
-| building | 20 | 10 (50%) | 3 | 7 (35%) | 85.2 | 0.263 | 0.322 |
-| barrier | 8 | 2 (25%) | 1 | 5 (63%) | 410 | 0.488 | 0.49 |
-| tree | 9 | 0 (0%) | 0 | 9 (100%) | n/a | n/a | n/a |
-| rock | 9 | 0 (0%) | 0 | 9 (100%) | n/a | n/a | n/a |
-| ground_cover | 15 | 0 (0%) | 0 | 15 (100%) | n/a | n/a | n/a |
-| prop | 14 | 0 (0%) | 0 | 14 (100%) | n/a | n/a | n/a |
+| wheeled_vehicle | 12 | 9 (75%) | 3 | 0 (0%) | 137 | 0.0593 | 0.406 |
+| aircraft | 4 | 3 (75%) | 1 | 0 (0%) | 299 | 0.0675 | 0.311 |
+| drone | 5 | 3 (60%) | 0 | 2 (40%) | 843 | 0.122 | 0.495 |
+| building | 20 | 10 (50%) | 3 | 7 (35%) | 85.2 | 0.224 | 0.502 |
+| barrier | 8 | 2 (25%) | 1 | 5 (63%) | 410 | 0.38 | 0.375 |
+| tree | 9 | 0 (0%) | 0 | 9 (100%) | n/a | 0.167 | 0.6 |
+| rock | 9 | 0 (0%) | 0 | 9 (100%) | n/a | 0.13 | 0.367 |
+| ground_cover | 15 | 0 (0%) | 0 | 15 (100%) | n/a | 0.165 | 0.371 |
+| prop | 14 | 0 (0%) | 0 | 14 (100%) | n/a | 0.129 | 0.26 |
 
 ## The proposed reference set
 
 One live asset per banded class: the **medoid**, the member that sits closest to the rest of its class across the checks (each axis standardised by the class's median absolute deviation). It is a measurement, not a taste: the band lands where the roster already lives. Where a class has fewer than three live members the sole or first member stands in ("sole"). **The lead passes this list or replaces it; a different reference moves every band of its class.**
 
-| Class | Proposed reference | Basis | Live members |
-|---|---|---|---|
-| infantry | `meshes/inf_grenadier` | medoid | 30 |
-| tracked_vehicle | `meshes/vehicles/officer_armour` | medoid | 6 |
-| wheeled_vehicle | `meshes/vehicles/jeep_shoded` | medoid | 12 |
-| aircraft | `meshes/vehicles/heli_peten_gunship` | medoid | 4 |
-| drone | `meshes/vehicles/recon_drone` | medoid | 5 |
-| building | `meshes/buildings/warehouse` | medoid | 20 |
-| barrier | `meshes/buildings/compound_gate` | medoid | 8 |
-| tree | `meshes/decor/tree_0` | medoid | 9 |
-| rock | `meshes/decor/rock_0` | medoid | 9 |
-| ground_cover | `meshes/decor/bush_1` | medoid | 15 |
-| prop | `meshes/props/tyre_pile` | medoid | 14 |
-| ground_tile | `textures/t2/gravelly_sand` | medoid | 18 |
-| portrait_character | `ui/portraits/idit_zohar` | medoid | 5 |
-| portrait_unit | `ui/portraits/units/demo_squad` | medoid | 68 |
-| plate | `ui/plates/units/kit/heli_peten` | medoid | 39 |
-| garage_closeup | `ui/garage/closeups/heli_peten_armour` | medoid | 47 |
+| Class | Proposed reference | Basis | Live members | Sample | Family check |
+|---|---|---|---|---|---|
+| infantry | `meshes/officer_engineer` | medoid | 30 | ok | judged |
+| tracked_vehicle | `meshes/vehicles/mbt_lavi` | medoid | 6 | LOW SAMPLE (6 or fewer) | judged |
+| wheeled_vehicle | `meshes/vehicles/aa_remetz` | medoid | 12 | ok | not judged: the reference is a mixed asset |
+| aircraft | `meshes/vehicles/heli_peten_gunship` | medoid | 4 | LOW SAMPLE (6 or fewer) | judged |
+| drone | `meshes/vehicles/attack_drone` | medoid | 5 | LOW SAMPLE (6 or fewer) | judged |
+| building | `meshes/buildings/militia_weapons_workshop` | medoid | 20 | ok | judged |
+| barrier | `meshes/buildings/sandbag_wall` | medoid | 8 | ok | judged |
+| tree | `meshes/decor/tree_0` | medoid | 9 | ok | judged |
+| rock | `meshes/decor/rock_0` | medoid | 9 | ok | judged |
+| ground_cover | `meshes/decor/reed_2` | medoid | 15 | ok | judged |
+| prop | `meshes/props/tunnel_mouth_collapsed` | medoid | 14 | ok | judged |
+| ground_tile | `textures/t2/gravelly_sand` | medoid | 18 | ok | judged |
+| portrait_character | `ui/portraits/idit_zohar` | medoid | 5 | LOW SAMPLE (6 or fewer) | judged |
+| portrait_unit | `ui/portraits/units/demo_squad` | medoid | 68 | ok | judged |
+| plate | `ui/plates/units/kit/heli_peten` | medoid | 39 | ok | judged |
+| garage_closeup | `ui/garage/closeups/heli_peten_armour` | medoid | 47 | ok | judged |
 
 ## Proposed bands per check per class
 
 Band = the reference's value with the tolerance of the check (the reason for each tolerance is in `tools/src/art-inspector/checks.ts`). `x` bands are multiplicative (x1.5 = from ref/1.5 to ref x1.5); the rest are absolute; "upper" bands only fail a value above. A blank cell means the check does not apply to the class or the reference has no value for it.
 
-| Class | family | texel_density | albedo_luma | albedo_sat | near_black | bake_tell | detail_hf | detail_edge | mirror | seam_step | tris_per_m2 | hard_edge | footprint | figure_height | team_fraction | runtime_metalness |
+| Class | family | texel_density | albedo_luma | albedo_sat | near_black | bake_tell | detail_hf | detail_edge | mirror | seam_step | tris_per_m2 | hard_edge | footprint | figure_height | team_fraction | authored_metalness |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| infantry | 0.45 to 1.55 | 301 to 678 | 0.065 to 0.167 | any to 0.864 | any to 0.328 | 0.0447 to 0.285 | 0.00907 to 0.0232 | 0.0606 to 0.181 | <= 0.5 | any to 0.0575 | 273 to 1710 | 0.164 to 0.564 |  | 1.5 to 2.34 |  | <= 0.7 |
-| tracked_vehicle | 0.45 to 1.55 | 89.7 to 202 | 0.0565 to 0.145 | any to 0.532 | any to 0.192 | -0.108 to 0.132 | 0.0136 to 0.0347 | 0.0729 to 0.193 | <= 0.5 | any to 0.0724 | 24.1 to 151 | 0.135 to 0.535 | 1.38 to 4.47 |  | 0.00715 to 0.0272 | <= 0.7 |
-| wheeled_vehicle | 0.45 to 1.55 | 95.8 to 215 | 0.0296 to 0.0758 | any to 0.332 | any to 0.306 | -0.0388 to 0.201 | 0.00804 to 0.0206 | 0.0136 to 0.134 | <= 0.5 | any to 0.0543 | 186 to 1160 | 0.21 to 0.61 | 0.889 to 2.88 |  | -0.01 to 0.01 | <= 0.7 |
-| aircraft | 0.45 to 1.55 | 207 to 466 | 0.0422 to 0.108 | any to 0.289 | any to 0.102 | -0.126 to 0.114 | 0.00806 to 0.0206 | 0.0206 to 0.141 | <= 0.5 | any to 0.0515 | 652 to 4080 | -0.0364 to 0.364 | 0.883 to 2.86 |  |  | <= 0.7 |
-| drone | 0.45 to 1.55 | 837 to 1880 | 0.053 to 0.136 | any to 0.442 | any to 0.41 | 0.0787 to 0.319 | 0.00807 to 0.0207 | -0.00447 to 0.116 | <= 0.5 | any to 0.0551 | 229 to 1430 | 0.261 to 0.661 | 0.25 to 0.81 |  |  | <= 0.7 |
-| building | -0.05 to 1.05 | 31.9 to 71.7 | 0.164 to 0.421 | any to 0.313 | any to 0.101 | -0.314 to -0.0736 | 0.0147 to 0.0375 | 0.185 to 0.305 | <= 0.5 | any to 0.0606 | 6.53 to 40.8 | 0.121 to 0.521 |  |  |  |  |
-| barrier | -0.55 to 0.55 |  |  |  |  |  |  |  | <= 0.5 |  | 18.1 to 113 | 0.254 to 0.654 |  |  |  |  |
-| tree | -0.55 to 0.55 |  |  |  |  |  |  |  | <= 0.5 |  | 75.4 to 471 | 0.448 to 0.848 |  |  |  |  |
-| rock | -0.55 to 0.55 |  |  |  |  |  |  |  | <= 0.5 |  | 36.4 to 228 | 0.171 to 0.571 |  |  |  |  |
-| ground_cover | -0.55 to 0.55 |  |  |  |  |  |  |  | <= 0.5 |  | 64.2 to 402 | 0.431 to 0.831 |  |  |  |  |
-| prop | -0.55 to 0.55 |  |  |  |  |  |  |  | <= 0.5 |  | 14.9 to 92.8 | 0.202 to 0.602 |  |  |  |  |
-| ground_tile |  |  | 0.114 to 0.293 | any to 0.676 | any to 0.1 |  | 0.024 to 0.0615 | 0.6 to 0.72 | <= 0.5 |  |  |  |  |  |  |  |
-| portrait_character |  |  | 0.105 to 0.269 | any to 0.516 | any to 0.237 |  | 0.014 to 0.0357 | 0.297 to 0.417 | <= 0.5 |  |  |  |  |  |  |  |
-| portrait_unit |  |  | 0.0454 to 0.116 | any to 0.672 | any to 0.321 |  | 0.0184 to 0.0472 | 0.41 to 0.53 | <= 0.5 |  |  |  |  |  |  |  |
-| plate |  |  | 0.237 to 0.606 | any to 0.434 | any to 0.111 |  | 0.01 to 0.0256 | -0.0107 to 0.109 | <= 0.5 |  |  |  |  |  |  |  |
-| garage_closeup |  |  | 0.0584 to 0.149 | any to 0.465 | any to 0.594 |  | 0.00899 to 0.023 | 0.0605 to 0.181 | <= 0.5 |  |  |  |  |  |  |  |
+| infantry | 0.626 to 1.33 | 305 to 687 | **anchored** 0.0687 to 0.176 | any to 0.871 | any to 0.232 | **anchored** -0.15 to 0.15 | 0.0109 to 0.0278 | 0.0837 to 0.204 | <= 0.35 | any to 0.0629 | 248 to 1550 | 0.201 to 0.601 |  | **anchored** 1.46 to 2.1 |  | <= 0.7 |
+| tracked_vehicle | 0.65 to 1.35 | 91.5 to 206 | **anchored** 0.0687 to 0.176 | any to 0.532 | any to 0.192 | **anchored** -0.15 to 0.15 | 0.0136 to 0.0347 | 0.0729 to 0.193 | <= 0.35 | any to 0.0733 | 24.3 to 152 | 0.129 to 0.529 | 1.38 to 4.47 |  | **anchored** 0.015 to 0.025 | <= 0.7 |
+| wheeled_vehicle |  | 87.7 to 197 | **anchored** 0.0687 to 0.176 | any to 0.61 | any to 0.506 | **anchored** -0.15 to 0.15 | 0.0074 to 0.0189 | 0.045 to 0.165 | <= 0.35 | any to 0.0505 | 23.8 to 149 | 0.23 to 0.63 | 1.3 to 4.2 |  | **anchored** 0.015 to 0.025 | <= 0.7 |
+| aircraft | 0.65 to 1.35 | 207 to 466 | **anchored** 0.0687 to 0.176 | any to 0.289 | any to 0.102 | **anchored** -0.15 to 0.15 | 0.00806 to 0.0206 | 0.0206 to 0.141 | <= 0.35 | any to 0.0515 | 652 to 4080 | -0.0364 to 0.364 | 0.883 to 2.86 |  |  | <= 0.7 |
+| drone | 0.65 to 1.35 | 562 to 1260 | 0.0646 to 0.165 | any to 0.387 | any to 0.262 | **anchored** -0.15 to 0.15 | 0.00616 to 0.0158 | -0.00868 to 0.111 | <= 0.35 | any to 0.0508 | 81.8 to 511 | 0.177 to 0.577 | 0.292 to 0.945 |  |  | <= 0.7 |
+| building | 0.65 to 1.35 | 66.1 to 149 | 0.134 to 0.342 | any to 0.641 | any to 0.13 | **anchored** -0.15 to 0.15 | 0.0105 to 0.0268 | 0.101 to 0.221 | <= 0.35 | any to 0.0602 | 13 to 81.5 | 0.228 to 0.628 |  |  |  |  |
+| barrier | -0.35 to 0.35 |  | 0.294 to 0.753 | any to 0.36 | any to 0.1 | **anchored** -0.15 to 0.15 |  |  | <= 0.35 |  | 109 to 679 | -0.0126 to 0.387 |  |  |  |  |
+| tree | -0.35 to 0.35 |  | 0.105 to 0.268 | any to 0.7 | any to 0.1 | **anchored** -0.15 to 0.15 |  |  | <= 0.35 |  | 75.4 to 471 | 0.448 to 0.848 |  |  |  |  |
+| rock | -0.35 to 0.35 |  | 0.0813 to 0.208 | any to 0.468 | any to 0.1 | **anchored** -0.15 to 0.15 |  |  | <= 0.35 |  | 36.4 to 228 | 0.171 to 0.571 |  |  |  |  |
+| ground_cover | -0.35 to 0.35 |  | 0.102 to 0.262 | any to 0.471 | any to 0.1 | **anchored** -0.15 to 0.15 |  |  | <= 0.35 |  | 30.1 to 188 | 0.699 to 1.1 |  |  |  |  |
+| prop | -0.35 to 0.35 |  | 0.0824 to 0.211 | any to 0.709 | any to 0.1 | **anchored** -0.15 to 0.15 |  |  | <= 0.35 |  | 9.82 to 61.4 | 0.131 to 0.531 |  |  |  |  |
+| ground_tile |  |  | 0.114 to 0.293 | any to 0.676 | any to 0.1 |  | 0.024 to 0.0615 | 0.6 to 0.72 | <= 0.35 |  |  |  |  |  |  |  |
+| portrait_character |  |  | 0.105 to 0.269 | any to 0.516 | any to 0.237 |  | 0.014 to 0.0357 | 0.297 to 0.417 |  |  |  |  |  |  |  |  |
+| portrait_unit |  |  | 0.0454 to 0.116 | any to 0.672 | any to 0.321 |  | 0.0184 to 0.0472 | 0.41 to 0.53 |  |  |  |  |  |  |  |  |
+| plate |  |  | 0.237 to 0.606 | any to 0.434 | any to 0.111 |  | 0.01 to 0.0256 | -0.0107 to 0.109 |  |  |  |  |  |  |  |  |
+| garage_closeup |  |  | 0.0584 to 0.149 | any to 0.465 | any to 0.594 |  | 0.00899 to 0.023 | 0.0605 to 0.181 |  |  |  |  |  |  |  |  |
 
 ## Classes split between the two families: the register is the lead's to choose
 
@@ -84,24 +86,26 @@ In these classes a quarter to three quarters of the live assets carry a Meshy ba
 
 ## Verdicts against the proposed bands
 
-| Class | In register | Out of register | Cannot judge |
-|---|---|---|---|
-| infantry | 6 | 24 | 0 |
-| tracked_vehicle | 2 | 4 | 0 |
-| wheeled_vehicle | 1 | 11 | 0 |
-| aircraft | 2 | 2 | 0 |
-| drone | 1 | 4 | 0 |
-| building | 9 | 11 | 0 |
-| barrier | 3 | 5 | 0 |
-| tree | 3 | 6 | 0 |
-| rock | 5 | 4 | 0 |
-| ground_cover | 1 | 14 | 0 |
-| prop | 7 | 7 | 0 |
-| ground_tile | 1 | 17 | 0 |
-| portrait_character | 1 | 4 | 0 |
-| portrait_unit | 14 | 54 | 0 |
-| plate | 18 | 21 | 0 |
-| garage_closeup | 1 | 46 | 0 |
+The first three columns judge each asset against the bands as proposed (a reference reads in register on its own bands by construction). The last two judge each LIVE asset against bands built **without it** (leave-one-out): the honest reading of "does it belong". A low-sample class is marked.
+
+| Class | In register | Out of register | Cannot judge | Out, leave-one-out | In, leave-one-out | Sample |
+|---|---|---|---|---|---|---|
+| infantry | 4 | 26 | 0 | 26 | 4 | ok |
+| tracked_vehicle | 2 | 4 | 0 | 6 | 0 | LOW |
+| wheeled_vehicle | 1 | 11 | 0 | 11 | 1 | ok |
+| aircraft | 0 | 4 | 0 | 4 | 0 | LOW |
+| drone | 0 | 5 | 0 | 5 | 0 | LOW |
+| building | 1 | 19 | 0 | 19 | 1 | ok |
+| barrier | 2 | 6 | 0 | 8 | 0 | ok |
+| tree | 3 | 6 | 0 | 9 | 0 | ok |
+| rock | 5 | 4 | 0 | 4 | 5 | ok |
+| ground_cover | 3 | 12 | 0 | 15 | 0 | ok |
+| prop | 4 | 10 | 0 | 12 | 2 | ok |
+| ground_tile | 1 | 17 | 0 | 18 | 0 | ok |
+| portrait_character | 2 | 3 | 0 | 3 | 2 | LOW |
+| portrait_unit | 14 | 54 | 0 | 54 | 14 | ok |
+| plate | 30 | 9 | 0 | 9 | 30 | ok |
+| garage_closeup | 5 | 42 | 0 | 43 | 4 | ok |
 
 ## The worst twenty: distance from the class reference x exposure
 
@@ -109,26 +113,26 @@ Distance is the RMS of the deviations across the checks that apply, each in band
 
 | # | Asset | Class | Distance | Exposure | Score | Worst checks |
 |---|---|---|---|---|---|---|
-| 1 | `meshes/buildings/fence` | barrier | 2.35 | 0.5 | 1.17 | Triangle register; Texture family (baked / mixed / flat) |
-| 2 | `meshes/buildings/relay` | building | 1.95 | 0.5 | 0.974 | Baked light (ln top / underside, like colours); Albedo saturation (95th percentile HSV) |
-| 3 | `meshes/buildings/camp` | building | 1.8 | 0.5 | 0.899 | Edge density (gradient > 0.03); Albedo saturation (95th percentile HSV) |
-| 4 | `meshes/buildings/militia_observation_post` | building | 1.72 | 0.5 | 0.859 | Albedo saturation (95th percentile HSV); Texel density |
-| 5 | `meshes/buildings/pump_house` | building | 1.59 | 0.5 | 0.793 | Albedo saturation (95th percentile HSV); Texel density |
-| 6 | `meshes/buildings/shanty` | building | 1.51 | 0.5 | 0.757 | Albedo saturation (95th percentile HSV); Baked light (ln top / underside, like colours) |
-| 7 | `meshes/buildings/concrete` | building | 1.5 | 0.5 | 0.751 | Edge density (gradient > 0.03); Baked light (ln top / underside, like colours) |
-| 8 | `meshes/moto_rpg` | wheeled_vehicle | 1.31 | 0.551 | 0.722 | Texel density; Baked light (ln top / underside, like colours) |
-| 9 | `meshes/buildings/sandbag_post` | barrier | 1.38 | 0.5 | 0.692 | Triangle register; Faceting (share of edges over 40 degrees) |
-| 10 | `meshes/buildings/wall` | barrier | 1.38 | 0.5 | 0.692 | Texture family (baked / mixed / flat); Triangle register |
-| 11 | `meshes/buildings/sandbag_wall` | barrier | 1.37 | 0.5 | 0.683 | Triangle register; Faceting (share of edges over 40 degrees) |
-| 12 | `meshes/vehicles/technical` | wheeled_vehicle | 1.21 | 0.554 | 0.673 | Texel density; Edge density (gradient > 0.03) |
-| 13 | `meshes/buildings/militia_weapons_workshop` | building | 1.25 | 0.5 | 0.623 | Albedo saturation (95th percentile HSV); Texel density |
-| 14 | `ui/portraits/units/militia_cell` | portrait_unit | 1.33 | 0.463 | 0.618 | Edge density (gradient > 0.03); Albedo value (mean linear luminance) |
-| 15 | `ui/portraits/units/sarim_rifles` | portrait_unit | 1.72 | 0.355 | 0.61 | Edge density (gradient > 0.03); Albedo value (mean linear luminance) |
-| 16 | `textures/basalt_rock_tile` | ground_tile | 2.7 | 0.225 | 0.608 | Edge density (gradient > 0.03); Albedo value (mean linear luminance) |
-| 17 | `textures/basalt_scree_tile` | ground_tile | 2.7 | 0.225 | 0.607 | Edge density (gradient > 0.03); Albedo value (mean linear luminance) |
-| 18 | `meshes/rpg_team` | infantry | 0.943 | 0.639 | 0.602 | Baked light (ln top / underside, like colours); Edge density (gradient > 0.03) |
-| 19 | `meshes/militia_cell` | infantry | 0.756 | 0.772 | 0.584 | Albedo saturation (95th percentile HSV); Edge density (gradient > 0.03) |
-| 20 | `ui/portraits/units/lead/militia_cell` | portrait_unit | 1.25 | 0.463 | 0.577 | Edge density (gradient > 0.03); Albedo value (mean linear luminance) |
+| 1 | `meshes/buildings/compound_gate` | barrier | 2.62 | 0.5 | 1.31 | Albedo saturation (95th percentile HSV); Triangle register |
+| 2 | `meshes/buildings/compound_gate_ns` | barrier | 2.62 | 0.5 | 1.31 | Albedo saturation (95th percentile HSV); Triangle register |
+| 3 | `meshes/buildings/fence` | barrier | 1.65 | 0.5 | 0.823 | Texture family (share of the surface that carries a bake); Triangle register |
+| 4 | `meshes/buildings/militia_firing_position` | building | 1.42 | 0.514 | 0.732 | Texture family (share of the surface that carries a bake); Triangle register |
+| 5 | `meshes/vehicles/technical` | wheeled_vehicle | 1.32 | 0.554 | 0.73 | Texel density; Triangle register |
+| 6 | `meshes/buildings/kdf_aid_post` | building | 1.41 | 0.5 | 0.704 | Texture family (share of the surface that carries a bake); Albedo value (mean linear luminance) |
+| 7 | `meshes/buildings/kdf_workshop` | building | 1.4 | 0.5 | 0.702 | Texture family (share of the surface that carries a bake); Albedo value (mean linear luminance) |
+| 8 | `meshes/moto_rpg` | wheeled_vehicle | 1.26 | 0.551 | 0.694 | Texel density; Triangle register |
+| 9 | `ui/portraits/units/militia_cell` | portrait_unit | 1.46 | 0.463 | 0.677 | Edge density (gradient > 0.03); Albedo value (mean linear luminance) |
+| 10 | `ui/portraits/units/sarim_rifles` | portrait_unit | 1.88 | 0.355 | 0.668 | Edge density (gradient > 0.03); Albedo value (mean linear luminance) |
+| 11 | `meshes/buildings/kdf_medic_station` | building | 1.33 | 0.5 | 0.667 | Texture family (share of the surface that carries a bake); Albedo value (mean linear luminance) |
+| 12 | `meshes/buildings/kdf_outpost` | building | 1.33 | 0.5 | 0.666 | Texture family (share of the surface that carries a bake); Triangle register |
+| 13 | `meshes/buildings/wall` | barrier | 1.3 | 0.5 | 0.652 | Texture family (share of the surface that carries a bake); Albedo saturation (95th percentile HSV) |
+| 14 | `meshes/buildings/kdf_intel_centre` | building | 1.27 | 0.5 | 0.633 | Texture family (share of the surface that carries a bake); Albedo value (mean linear luminance) |
+| 15 | `meshes/buildings/kdf_forward_camp` | building | 1.25 | 0.5 | 0.625 | Texture family (share of the surface that carries a bake) |
+| 16 | `meshes/buildings/pump_house` | building | 1.25 | 0.5 | 0.623 | Edge density (gradient > 0.03); Baked light (slope of ln luma on the normal, like colours) |
+| 17 | `meshes/buildings/hesco` | barrier | 1.24 | 0.5 | 0.622 | Albedo saturation (95th percentile HSV); Texture family (share of the surface that carries a bake) |
+| 18 | `textures/basalt_rock_tile` | ground_tile | 2.7 | 0.225 | 0.608 | Edge density (gradient > 0.03); Albedo value (mean linear luminance) |
+| 19 | `textures/basalt_scree_tile` | ground_tile | 2.7 | 0.225 | 0.607 | Edge density (gradient > 0.03); Albedo value (mean linear luminance) |
+| 20 | `meshes/decor/bush_2` | ground_cover | 2 | 0.3 | 0.6 | Triangle register; Faceting (share of edges over 40 degrees) |
 
 ## Contact sheets: the hand-off to RL Old Mac
 

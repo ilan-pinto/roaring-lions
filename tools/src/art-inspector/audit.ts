@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildBands, judgeEntry, type ClassBands, type RosterEntry } from './bands';
+import { buildBands, judgeEntry, judgeLeaveOneOut, type ClassBands, type RosterEntry } from './bands';
 import { CHECKS, checkById, appliesTo, type CheckResult } from './checks';
 import { BANDED_CLASSES, classify, exposureOf, loadExposureModel, type ArtClass } from './classify';
 import { measureGlb, measureImageFile, type Measures } from './measure-asset';
@@ -58,6 +58,11 @@ interface LedgerRow {
   source: string;
   lastInspectedRev: string;
   verdict: string;
+  /** The verdict and distance against bands built WITHOUT this asset (a live member is no longer the reference it is judged against). */
+  looVerdict: string;
+  looDistance: number | null;
+  /** The class has 6 or fewer live members: every band of it is a thin sample. */
+  lowSample: boolean;
   distance: number | null;
   exposure: number;
   score: number | null;
@@ -87,7 +92,7 @@ export async function runAudit(opts: { root: string; only?: string; rev: string;
     i++;
     const c = classify(rel);
     const abs = path.join(opts.root, 'assets', rel);
-    const m = rel.endsWith('.glb') ? await measureGlb(abs) : measureImageFile(abs);
+    const m = rel.endsWith('.glb') ? await measureGlb(abs, { cls: c.cls, name: c.base, faction: c.id.startsWith('meshes/civilians/') ? 'civilian' : undefined }) : measureImageFile(abs);
     entries.push({ id: c.id, cls: c.cls, variant: c.variant, m, file: `assets/${rel}`, base: c.base, variantExposure: exposureOf(c, model) });
     if (i % 25 === 0) log(`  ${i}/${files.length} measured`);
   }
@@ -97,6 +102,8 @@ export async function runAudit(opts: { root: string; only?: string; rev: string;
     const cb = bands.get(e.cls);
     const refName = cb ? cb.reference.join(', ') : 'no class reference';
     const verdict = BANDED_CLASSES.includes(e.cls) ? j.verdict : 'cannot judge';
+    const lo = BANDED_CLASSES.includes(e.cls) ? judgeLeaveOneOut(e, entries) : j;
+    const looVerdict = BANDED_CLASSES.includes(e.cls) ? lo.verdict : 'cannot judge';
     return {
       id: e.id,
       file: e.file,
@@ -105,6 +112,9 @@ export async function runAudit(opts: { root: string; only?: string; rev: string;
       source: e.m.source === 'image' ? (e.cls === 'portrait_character' ? 'generated image' : 'render') : e.m.source,
       lastInspectedRev: opts.rev,
       verdict: verdict === 'cannot judge' && !BANDED_CLASSES.includes(e.cls) ? 'cannot judge: no class reference (not a roster-scale asset)' : verdict,
+      looVerdict,
+      looDistance: looVerdict === 'cannot judge' ? null : round(lo.distance, 3),
+      lowSample: cb ? cb.lowSample : false,
       distance: verdict === 'cannot judge' ? null : round(j.distance, 3),
       exposure: round(e.variantExposure, 3) as number,
       score: verdict === 'cannot judge' ? null : round(j.distance * e.variantExposure, 3),
@@ -142,7 +152,8 @@ export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtC
   const pct = (n: number, d: number): string => (d ? `${Math.round((100 * n) / d)}%` : '0%');
   L.push('# Roster audit: the baseline as of v0.136.0 (GH-2083)', '');
   L.push(`Measured headless from the shipped files at revision ${rev}: no GPU, no browser, no Meshy, no asset edited. Every number is in \`docs/art/roster-ledger.json\`; regenerate both with \`pnpm art:audit\`.`, '');
-  L.push('**Status: PROPOSED, HOLD FOR LEAD.** The reference set below is the inspector\'s proposal; the lead passes it (or names another). The bands are tolerances around that set\'s values and move only by the lead\'s ruling. Until then every verdict here reads "against the proposed bands".', '');
+  L.push('**Status: PROPOSED, HOLD FOR LEAD.** The reference set below is the inspector\'s proposal; the lead passes it (or names another). The bands move only by the lead\'s ruling. Until then every verdict here reads "against the proposed bands".', '');
+  L.push('**What a band means.** Most bands are a tolerance around the proposed reference asset\'s own value, so they measure **consistency with today\'s roster, not realism**: an asset in band looks like its class\'s middle, which may itself be wrong. Only the checks marked **anchored** in the band table are tied to something outside the roster: the baked-light tell to 0 (a de-lit albedo), the team mark to the gate band of 1.5 to 2.5%, authored metalness to the runtime\'s environment cap of 0.7, soldier height to 1.75 m, and albedo to the skill\'s olive drab (about 0.11 linear) for the military classes. The mirror limit is a fixed number read off the data (the highest honest reading plus a margin). The **leave-one-out** verdict judges an asset against bands built without it, so a reference is not graded against itself; a class of six or fewer live members is a **low sample**, and its bands are a choice among a handful.', '');
   const live = rows.filter((r) => r.variant === 'live');
   L.push(`## What was measured`, '', `${rows.length} rows: ${rows.filter((r) => r.file.endsWith('.glb')).length} GLBs and ${rows.filter((r) => !r.file.endsWith('.glb')).length} images (ground tiles, portraits, plates, garage close-ups). ${live.length} are live assets; the rest are wreck, LOD and construction variants.`, '');
   // Family table
@@ -163,8 +174,8 @@ export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtC
   L.push('');
   // Reference set
   L.push('## The proposed reference set', '', 'One live asset per banded class: the **medoid**, the member that sits closest to the rest of its class across the checks (each axis standardised by the class\'s median absolute deviation). It is a measurement, not a taste: the band lands where the roster already lives. Where a class has fewer than three live members the sole or first member stands in ("sole"). **The lead passes this list or replaces it; a different reference moves every band of its class.**', '');
-  L.push('| Class | Proposed reference | Basis | Live members |', '|---|---|---|---|');
-  for (const cb of bands.values()) L.push(`| ${cb.cls} | \`${cb.reference.join('`, `')}\` | ${cb.basis} | ${cb.members} |`);
+  L.push('| Class | Proposed reference | Basis | Live members | Sample | Family check |', '|---|---|---|---|---|---|');
+  for (const cb of bands.values()) L.push(`| ${cb.cls} | \`${cb.reference.join('`, `')}\` | ${cb.basis} | ${cb.members} | ${cb.lowSample ? 'LOW SAMPLE (6 or fewer)' : 'ok'} | ${cb.mixedReference ? 'not judged: the reference is a mixed asset' : 'judged'} |`);
   L.push('');
   // Bands
   L.push('## Proposed bands per check per class', '', 'Band = the reference\'s value with the tolerance of the check (the reason for each tolerance is in `tools/src/art-inspector/checks.ts`). `x` bands are multiplicative (x1.5 = from ref/1.5 to ref x1.5); the rest are absolute; "upper" bands only fail a value above. A blank cell means the check does not apply to the class or the reference has no value for it.', '');
@@ -175,7 +186,7 @@ export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtC
       const b = cb.bands.find((x) => x.check === c.id);
       if (!b) return '';
       const f = (v: number | null): string => (v === null ? '' : String(round(v, 3)));
-      return c.fixedHi !== undefined ? `<= ${c.fixedHi}` : `${f(b.lo) || 'any'} to ${f(b.hi)}`;
+      return c.fixedHi !== undefined ? `<= ${c.fixedHi}` : `${b.anchored ? '**anchored** ' : ''}${f(b.lo) || 'any'} to ${f(b.hi)}`;
     });
     L.push(`| ${cb.cls} | ${cells.join(' | ')} |`);
   }
@@ -198,12 +209,14 @@ export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtC
     L.push('');
   }
   // Verdicts
-  L.push('## Verdicts against the proposed bands', '', '| Class | In register | Out of register | Cannot judge |', '|---|---|---|---|');
+  L.push('## Verdicts against the proposed bands', '', 'The first three columns judge each asset against the bands as proposed (a reference reads in register on its own bands by construction). The last two judge each LIVE asset against bands built **without it** (leave-one-out): the honest reading of "does it belong". A low-sample class is marked.', '');
+  L.push('| Class | In register | Out of register | Cannot judge | Out, leave-one-out | In, leave-one-out | Sample |', '|---|---|---|---|---|---|---|');
   for (const cls of BANDED_CLASSES) {
     const rs = live.filter((r) => r.class === cls);
     if (!rs.length) continue;
     const v = (s: string): number => rs.filter((r) => r.verdict === s).length;
-    L.push(`| ${cls} | ${v('in register')} | ${v('out of register')} | ${v('cannot judge')} |`);
+    const lv = (x: string): number => rs.filter((r) => r.looVerdict === x).length;
+    L.push(`| ${cls} | ${v('in register')} | ${v('out of register')} | ${v('cannot judge')} | ${lv('out of register')} | ${lv('in register')} | ${rs.some((r) => r.lowSample) ? 'LOW' : 'ok'} |`);
   }
   L.push('');
   // Worst twenty
@@ -249,9 +262,9 @@ async function main(): Promise<void> {
     release: `v${pkg.version}`,
     revision: rev,
     status: 'PROPOSED: the reference set and bands are the inspector\'s proposal; HOLD FOR LEAD (GH-2083)',
-    checks: CHECKS.map((c) => ({ id: c.id, label: c.label, unit: c.unit, mode: c.mode, tolerance: c.tol, side: c.side, fixedHi: c.fixedHi ?? null, why: c.why, classes: CHECKS.length && BANDED_CLASSES.filter((k) => appliesTo(c, k)) })),
-    referenceSet: [...bands.values()].map((b) => ({ class: b.cls, reference: b.reference, basis: b.basis, liveMembers: b.members })),
-    bands: [...bands.values()].map((b) => ({ class: b.cls, bands: b.bands.map((x) => ({ check: x.check, ref: round(x.ref), lo: round(x.lo), hi: round(x.hi) })) })),
+    checks: CHECKS.map((c) => ({ id: c.id, label: c.label, unit: c.unit, mode: c.mode, tolerance: c.tol, side: c.side, fixedHi: c.fixedHi ?? null, why: c.why, anchor: c.anchor ?? null, classes: BANDED_CLASSES.filter((k) => appliesTo(c, k)) })),
+    referenceSet: [...bands.values()].map((b) => ({ class: b.cls, reference: b.reference, basis: b.basis, liveMembers: b.members, lowSample: b.lowSample, mixedReference: b.mixedReference })),
+    bands: [...bands.values()].map((b) => ({ class: b.cls, bands: b.bands.map((x) => ({ check: x.check, anchored: x.anchored === true, ref: round(x.ref), lo: round(x.lo), hi: round(x.hi) })) })),
     rows,
     worstTwenty: rows
       .filter((r) => r.score !== null && r.verdict === 'out of register')

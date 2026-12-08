@@ -135,27 +135,36 @@ export function albedoStats(r: Raster): AlbedoStats | null {
 // -- baked light -------------------------------------------------------------------------------------------------------------------------------
 
 export interface BakedLight {
-  /** Mean ln(top luminance / underside luminance) over like-coloured bins, weighted by texels: 0 = no light left in the texture. */
+  /**
+   * The slope of ln(luminance) on the surface normal's y, over like-coloured bins, weighted by texels: 0 = the texture does not know which way
+   * the surface faces (a de-lit albedo). A sun left in is brighter facing the sky, so the slope is positive (0.75 and above on a copy lit from
+   * above); light from below reads negative.
+   */
   tell: number;
   /** Pearson correlation of luminance with the surface normal's y over every covered texel. */
   corr: number;
-  /** Colour bins that held both up-facing and down-facing texels. */
+  /** Colour bins the slope was fitted in. */
   bins: number;
 }
 
-const TOP_NY = 0.6;
-const UNDER_NY = -0.2;
-const MIN_BIN_TEXELS = 300;
+const MIN_BIN_TEXELS = 600;
+/** A bin whose texels all face one way has no slope to read. */
+const MIN_NY_VARIANCE = 0.02;
 
 /**
  * "Light painted into the texture": a bake with the sun left in is brighter where the surface faces the sky than where it faces the ground, on
- * the SAME colour. The texels are binned by hue and saturation (like-coloured), and each bin that has both up-facing (ny >= 0.6) and down-facing
- * (ny <= -0.2) texels contributes ln(top / under). A de-lit, flat albedo scores near 0; a bake with ambient occlusion and a key light scores high.
+ * the SAME colour. The covered texels are binned by hue and saturation (like-coloured), and within each bin ln(luminance) is regressed on the
+ * normal's y; the bins' slopes are averaged by texel count. A de-lit albedo scores near 0.
+ *
+ * This replaced a comparison of the top-facing texels (ny >= 0.6) with the underside (ny <= -0.2). On a building that comparison read
+ * negative for no reason: 17 to 26% of a Meshy building's area faces down (floor slab, the inside of the roof) and only 23 to 64% of the whole
+ * surface is exposed to the outside, so the "underside" population is another surface, not the lit roof's shadowed twin. The slope uses every
+ * texel, so no thin population decides it. (Normals and UV winding agree on all of them: no mismatch.)
  */
 export function bakedLight(r: Raster): BakedLight | null {
   if (r.coveredCount === 0) return null;
   const NB = 12 * 3;
-  const sumTop = new Float64Array(NB), nTop = new Float64Array(NB), sumUnder = new Float64Array(NB), nUnder = new Float64Array(NB);
+  const S = new Float64Array(NB * 5); // per bin: n, sum ny, sum ln, sum ny^2, sum ny*ln
   const d = r.img.data;
   let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, n = 0;
   for (let i = 0; i < r.covered.length; i++) {
@@ -165,19 +174,20 @@ export function bakedLight(r: Raster): BakedLight | null {
     const lin = lumaLinear(SRGB_TO_LINEAR[d[o]], SRGB_TO_LINEAR[d[o + 1]], SRGB_TO_LINEAR[d[o + 2]]);
     sx += ny; sy += lin; sxx += ny * ny; syy += lin * lin; sxy += ny * lin; n++;
     const { s, h, v } = hsv8(d[o], d[o + 1], d[o + 2]);
-    if (v < 0.08 || v > 0.97) continue;
-    const bin = Math.min(11, Math.floor(h * 12)) * 3 + (s < 0.15 ? 0 : s < 0.4 ? 1 : 2);
-    if (ny >= TOP_NY) { sumTop[bin] += lin; nTop[bin]++; }
-    else if (ny <= UNDER_NY) { sumUnder[bin] += lin; nUnder[bin]++; }
+    if (v < 0.08 || v > 0.97 || lin <= 1e-5) continue;
+    const b = (Math.min(11, Math.floor(h * 12)) * 3 + (s < 0.15 ? 0 : s < 0.4 ? 1 : 2)) * 5;
+    const y = Math.log(lin);
+    S[b]++; S[b + 1] += ny; S[b + 2] += y; S[b + 3] += ny * ny; S[b + 4] += ny * y;
   }
   let acc = 0, wsum = 0, bins = 0;
   for (let b = 0; b < NB; b++) {
-    if (nTop[b] < MIN_BIN_TEXELS || nUnder[b] < MIN_BIN_TEXELS) continue;
-    const top = sumTop[b] / nTop[b], under = sumUnder[b] / nUnder[b];
-    if (top <= 1e-5 || under <= 1e-5) continue;
-    const wgt = Math.min(nTop[b], nUnder[b]);
-    acc += Math.log(top / under) * wgt;
-    wsum += wgt;
+    const cnt = S[b * 5];
+    if (cnt < MIN_BIN_TEXELS) continue;
+    const mx = S[b * 5 + 1] / cnt, my = S[b * 5 + 2] / cnt;
+    const vx = S[b * 5 + 3] / cnt - mx * mx;
+    if (vx < MIN_NY_VARIANCE) continue;
+    acc += ((S[b * 5 + 4] / cnt - mx * my) / vx) * cnt;
+    wsum += cnt;
     bins++;
   }
   const vx = sxx / n - (sx / n) ** 2, vy = syy / n - (sy / n) ** 2;
@@ -357,4 +367,155 @@ export function geometryStats(surfaces: readonly Surface[], unitsPerTile: number
   }
   const size: [number, number, number] = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
   return { tris, area, size, footprintTiles: Math.max(size[0], size[2]) / unitsPerTile, trisPerM2: area > 1e-9 ? tris / area : 0 };
+}
+
+// -- the team mark, measured -------------------------------------------------------------------------------------------------------------------
+
+/** The boxes `material.extras.rl_team_mark` declares (mesh-local frame), as the fragment shader tests them (units/team-mask.ts). */
+export interface MarkBoxes {
+  roof: { x: [number, number]; y: [number, number]; z_half: number; min_ny: number };
+  band: { x: [number, number]; y: [number, number]; min_nz: number };
+}
+
+export interface MarkMeasure {
+  /** The share of the triangle AREA of every live mesh that the mark covers (hull-role meshes only carry it). */
+  triangle: number;
+  /** The same share weighted by UV area: the share of the bake's texels, the basis the Lavi and the carriers declare. */
+  texel: number;
+}
+
+/**
+ * The share of the surface the team mark paints, measured from the geometry and the mark's own boxes rather than read from the number the mark
+ * pass wrote: a triangle is marked when its LOCAL centroid and mean local normal fall in the roof box (ny >= min_ny) or the flank band
+ * (|nz| >= min_nz), on a mesh whose `rl_role` is `hull`, which is the test the fragment shader runs (and `tools/vehicles/lavi_mark.py`'s
+ * `triangle_fraction`). Kit parts (pinned to one texel, no UV area) add to the triangle basis and not to the texel one.
+ */
+export function teamMarkFraction(surfaces: readonly Surface[], mark: MarkBoxes, size = 1024): MarkMeasure | null {
+  const roof = mark.roof, band = mark.band;
+  const covers = (px: number, py: number, pz: number, ny: number, nz: number): boolean =>
+    (px >= roof.x[0] && px <= roof.x[1] && Math.abs(pz) <= roof.z_half && py >= roof.y[0] && py <= roof.y[1] && ny >= roof.min_ny) ||
+    (px >= band.x[0] && px <= band.x[1] && py >= band.y[0] && py <= band.y[1] && Math.abs(nz) >= band.min_nz);
+  // -- the triangle basis: centroid and mean vertex normal, area-weighted (the mark pass's `triangle_fraction`) --
+  let tTot = 0, tHit = 0;
+  for (const s of surfaces) {
+    const P = s.localPos ?? s.pos, N = s.localNrm ?? null;
+    for (let k = 0; k + 2 < s.idx.length; k += 3) {
+      const a = s.idx[k], b = s.idx[k + 1], c = s.idx[k + 2];
+      const area = triArea(s.pos, a, b, c);
+      tTot += area;
+      if (s.role !== 'hull') continue;
+      const [nx, ny, nz] = meanNormal(P, N, a, b, c);
+      const px = (P[a * 3] + P[b * 3] + P[c * 3]) / 3, py = (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, pz = (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3;
+      void nx;
+      if (covers(px, py, pz, ny, nz)) tHit += area;
+    }
+  }
+  // -- the texel basis: every texel whose centre lies in a UV triangle, with its interpolated position and normal, weighted by the surface area
+  //    one texel stands for (the mark pass's `measure`: a later triangle wins an overlap; a part UV-pinned to one texel has no texel area) --
+  const owner = new Int32Array(size * size).fill(-1);
+  const visit = (emit: (s: Surface, a: number, b: number, c: number, x: number, y: number, l1: number, l2: number, l3: number, tg: number) => void, pass: number): void => {
+    let tg = 0;
+    for (const s of surfaces) {
+      if (!s.uv) { tg += s.idx.length / 3; continue; }
+      const uv = s.uv;
+      for (let k = 0; k + 2 < s.idx.length; k += 3, tg++) {
+        const a = s.idx[k], b = s.idx[k + 1], c = s.idx[k + 2];
+        const ax = uv[a * 2] * size, ay = uv[a * 2 + 1] * size, bx = uv[b * 2] * size, by = uv[b * 2 + 1] * size, cx = uv[c * 2] * size, cy = uv[c * 2 + 1] * size;
+        const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+        if (Math.abs(d) < 1e-12) continue;
+        const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 0.5)), x1 = Math.min(size - 1, Math.ceil(Math.max(ax, bx, cx) - 0.5));
+        const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy) - 0.5)), y1 = Math.min(size - 1, Math.ceil(Math.max(ay, by, cy) - 0.5));
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const gx = x + 0.5, gy = y + 0.5;
+            const l1 = ((by - cy) * (gx - cx) + (cx - bx) * (gy - cy)) / d;
+            const l2 = ((cy - ay) * (gx - cx) + (ax - cx) * (gy - cy)) / d;
+            const l3 = 1 - l1 - l2;
+            if (l1 < -1e-9 || l2 < -1e-9 || l3 < -1e-9) continue;
+            if (pass === 0) owner[y * size + x] = tg;
+            else if (owner[y * size + x] === tg) emit(s, a, b, c, x, y, l1, l2, l3, tg);
+          }
+        }
+      }
+    }
+  };
+  visit(() => undefined, 0);
+  // the surface area one texel of a triangle stands for: |Pu x Pv| / size^2
+  const texelArea = (s: Surface, a: number, b: number, c: number): number => {
+    const uv = s.uv as Float32Array;
+    const e1x = s.pos[b * 3] - s.pos[a * 3], e1y = s.pos[b * 3 + 1] - s.pos[a * 3 + 1], e1z = s.pos[b * 3 + 2] - s.pos[a * 3 + 2];
+    const e2x = s.pos[c * 3] - s.pos[a * 3], e2y = s.pos[c * 3 + 1] - s.pos[a * 3 + 1], e2z = s.pos[c * 3 + 2] - s.pos[a * 3 + 2];
+    const d1u = uv[b * 2] - uv[a * 2], d1v = uv[b * 2 + 1] - uv[a * 2 + 1], d2u = uv[c * 2] - uv[a * 2], d2v = uv[c * 2 + 1] - uv[a * 2 + 1];
+    let det = d1u * d2v - d2u * d1v;
+    if (Math.abs(det) < 1e-14) det = 1;
+    const pux = (e1x * d2v - e2x * d1v) / det, puy = (e1y * d2v - e2y * d1v) / det, puz = (e1z * d2v - e2z * d1v) / det;
+    const pvx = (e2x * d1u - e1x * d2u) / det, pvy = (e2y * d1u - e1y * d2u) / det, pvz = (e2z * d1u - e1z * d2u) / det;
+    return Math.hypot(puy * pvz - puz * pvy, puz * pvx - pux * pvz, pux * pvy - puy * pvx) / (size * size);
+  };
+  let uTot = 0, uHit = 0;
+  visit((s, a, b, c, _x, _y, l1, l2, l3) => {
+    const w = texelArea(s, a, b, c);
+    uTot += w;
+    if (s.role !== 'hull') return;
+    const P = s.localPos ?? s.pos, N = s.localNrm ?? null;
+    const px = l1 * P[a * 3] + l2 * P[b * 3] + l3 * P[c * 3], py = l1 * P[a * 3 + 1] + l2 * P[b * 3 + 1] + l3 * P[c * 3 + 1], pz = l1 * P[a * 3 + 2] + l2 * P[b * 3 + 2] + l3 * P[c * 3 + 2];
+    let ny: number, nz: number;
+    if (N) {
+      const nx = l1 * N[a * 3] + l2 * N[b * 3] + l3 * N[c * 3];
+      ny = l1 * N[a * 3 + 1] + l2 * N[b * 3 + 1] + l3 * N[c * 3 + 1];
+      nz = l1 * N[a * 3 + 2] + l2 * N[b * 3 + 2] + l3 * N[c * 3 + 2];
+      const l = Math.hypot(nx, ny, nz) || 1;
+      ny /= l; nz /= l;
+    } else {
+      const m = meanNormal(P, null, a, b, c);
+      ny = m[1]; nz = m[2];
+    }
+    if (covers(px, py, pz, ny, nz)) uHit += w;
+  }, 1);
+  return tTot > 1e-9 ? { triangle: tHit / tTot, texel: uTot > 1e-12 ? uHit / uTot : 0 } : null;
+}
+
+/** The unit mean normal of a triangle: its vertex normals summed, or its face normal when the mesh has none. */
+function meanNormal(P: Float32Array | number[], N: Float32Array | number[] | null, a: number, b: number, c: number): [number, number, number] {
+  let nx: number, ny: number, nz: number;
+  if (N) {
+    nx = N[a * 3] + N[b * 3] + N[c * 3]; ny = N[a * 3 + 1] + N[b * 3 + 1] + N[c * 3 + 1]; nz = N[a * 3 + 2] + N[b * 3 + 2] + N[c * 3 + 2];
+  } else {
+    const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+    const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+    nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx;
+  }
+  const l = Math.hypot(nx, ny, nz) || 1;
+  return [nx / l, ny / l, nz / l];
+}
+
+/** The median of an ascending-sorted list: the middle one, or the mean of the two middle ones. */
+export function medianOf(sorted: readonly number[]): number {
+  const n = sorted.length;
+  return n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+}
+
+// -- figure height -----------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * The height of each figure in an infantry mesh, in metres. A team mesh merges its figures into one mesh per role; a skin that names its joints
+ * `f<N>_...` says which figure each vertex follows (only `inf_squad` does today), so each figure is measured on its own. A mesh with no such
+ * joints is one figure, and its bounding box is that figure's height.
+ */
+export function figureHeights(surfaces: readonly Surface[]): number[] {
+  const lo = new Map<number, number>(), hi = new Map<number, number>();
+  for (const s of surfaces) {
+    for (let i = 0; i < s.pos.length / 3; i++) {
+      const f = s.figure ? s.figure[i] : -2;
+      if (f === -1) continue;
+      const y = s.pos[i * 3 + 1];
+      lo.set(f, Math.min(lo.get(f) ?? Infinity, y));
+      hi.set(f, Math.max(hi.get(f) ?? -Infinity, y));
+    }
+  }
+  const ids = [...lo.keys()];
+  // Surfaces with and without figure ids in one file: the unnumbered vertices (-2) are folded into the whole only when no figure is numbered.
+  const numbered = ids.filter((i) => i >= 0);
+  const use = numbered.length ? numbered : ids;
+  return use.map((i) => (hi.get(i) as number) - (lo.get(i) as number)).sort((a, b) => a - b);
 }

@@ -19,8 +19,17 @@ export interface ClassBands {
   /** Why this one: 'medoid' (n >= 3) or 'sole' (fewer than 3 live members). */
   basis: 'medoid' | 'sole';
   members: number;
+  /** Few members (4 to 6, or fewer): the medoid and its bands are a thin sample, and the verdicts read with that. */
+  lowSample: boolean;
+  /** The reference is a mixed asset (baked hull, palette small parts): the family check is not judged for the class, because a band around "half baked" fits every asset. */
+  mixedReference: boolean;
   bands: Band[];
 }
+
+/** A class of this many live members or fewer is a low sample: a medoid over 4 to 6 points is a choice among a handful. */
+export const LOW_SAMPLE_MAX = 6;
+/** A reference whose baked share sits between these is "mixed": the family check cannot judge against it. */
+export const MIXED_FAMILY: readonly [number, number] = [0.1, 0.9];
 
 const transform = (mode: 'log' | 'abs', v: number): number => (mode === 'log' ? Math.log(Math.max(v, 1e-9)) : v);
 
@@ -74,19 +83,23 @@ export function chooseReference(members: readonly RosterEntry[]): { entry: Roste
 }
 
 /** Build the per-class band table from the live members of each banded class. */
-export function buildBands(entries: readonly RosterEntry[]): Map<ArtClass, ClassBands> {
+export function buildBands(entries: readonly RosterEntry[], only?: ArtClass): Map<ArtClass, ClassBands> {
   const out = new Map<ArtClass, ClassBands>();
   for (const cls of BANDED_CLASSES) {
+    if (only !== undefined && cls !== only) continue;
     const members = entries.filter((e) => e.cls === cls && e.variant === 'live');
     if (!members.length) continue;
     const { entry, basis } = chooseReference(members);
     const bands: Band[] = [];
+    let mixedReference = false;
     for (const c of CHECKS) {
       if (!appliesTo(c, cls)) continue;
-      const b = bandFor(c, c.value(entry.m));
+      const v = c.value(entry.m);
+      if (c.id === 'family' && v !== null && v > MIXED_FAMILY[0] && v < MIXED_FAMILY[1]) { mixedReference = true; continue; }
+      const b = bandFor(c, v, cls);
       if (b) bands.push(b);
     }
-    out.set(cls, { cls, reference: [entry.id], basis, members: members.length, bands });
+    out.set(cls, { cls, reference: [entry.id], basis, members: members.length, lowSample: members.length <= LOW_SAMPLE_MAX, mixedReference, bands });
   }
   return out;
 }
@@ -112,4 +125,13 @@ export function judgeEntry(e: RosterEntry, bands: ReadonlyMap<ArtClass, ClassBan
   }
   if (!results.length) return { results, distance: 0, verdict: 'cannot judge' };
   return { results, distance: distanceOf(results), verdict: results.every((r) => r.inBand) ? 'in register' : 'out of register' };
+}
+
+/**
+ * Judge a LIVE member against bands built WITHOUT it: the class's reference is chosen among the others, so the medoid is not judged against
+ * itself (it reads distance 0 on every band it set, by construction) and one outlier does not pull the band toward itself. Any other variant
+ * is not a candidate for a reference, so the filter leaves its class unchanged and its reading is its ordinary one.
+ */
+export function judgeLeaveOneOut(e: RosterEntry, entries: readonly RosterEntry[]): Judged {
+  return judgeEntry(e, buildBands(entries.filter((x) => !(x.id === e.id && x.variant === 'live')), e.cls));
 }

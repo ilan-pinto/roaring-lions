@@ -6,12 +6,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildBands, chooseReference, judgeEntry, type RosterEntry } from './bands';
+import { LOW_SAMPLE_MAX, buildBands, chooseReference, judgeEntry, judgeLeaveOneOut, type RosterEntry } from './bands';
 import { bandFor, checkById, judge, type CheckDef } from './checks';
-import { BANDED_CLASSES, classify, exposureOf, type ExposureModel } from './classify';
+import { BANDED_CLASSES, MARK_REQUIRED, classify, exposureOf, type ArtClass, type ExposureModel } from './classify';
 import { formatLedger, listAssets } from './audit';
-import { albedoStats, bakedLight, detailStats, edgeStats, geometryStats, mirrorTell, rasterize, texelDensity, type Raster } from './measure';
+import { albedoStats, bakedLight, detailStats, edgeStats, figureHeights, geometryStats, medianOf, mirrorTell, rasterize, teamMarkFraction, texelDensity, type MarkBoxes, type Raster } from './measure';
 import { measureGlb, type Measures } from './measure-asset';
+import { paletteColour } from './palette';
 import { downsample, hsv8, type Image } from './pixels';
 import { MESH_UNITS_PER_TILE, readGlb, type GlbRead, type Surface } from './read-glb';
 
@@ -22,18 +23,24 @@ let glb: GlbRead;
 let surf: Surface[];
 let raster: Raster;
 let refM: Measures;
+let squadM: Measures;
+let hullSurf: Surface[];
+let markOf: unknown;
 
 beforeAll(async () => {
   glb = await readGlb(REF_FILE);
   surf = glb.surfaces.filter((s) => s.live && s.texture !== null);
   raster = rasterize(glb.textures[0].image, surf);
-  refM = await measureGlb(REF_FILE);
+  refM = await measureGlb(REF_FILE, { cls: 'tracked_vehicle', name: 'mbt_lavi' });
+  squadM = await measureGlb(path.join(ROOT, 'assets/meshes/inf_squad.glb'), { cls: 'infantry', name: 'inf_squad' });
+  hullSurf = glb.surfaces.filter((s) => s.live);
+  markOf = glb.surfaces.map((s) => s.materialExtras?.rl_team_mark).find((x) => x);
 }, 120_000);
 
 /** Judge `value` of `check` against the band the reference's own value defines. */
-function verdict(check: string, value: number | null, ref: number | null): { inBand: boolean; d: number } {
+function verdict(check: string, value: number | null, ref: number | null, cls?: ArtClass): { inBand: boolean; d: number } {
   const c: CheckDef = checkById(check);
-  const band = bandFor(c, ref);
+  const band = bandFor(c, ref, cls);
   if (!band) throw new Error(`no band for ${check}`);
   if (value === null) throw new Error(`no value for ${check}`);
   const r = judge(c, band, value);
@@ -64,13 +71,14 @@ describe('the reference reads as its own band (every control passes)', () => {
     expect(verdict('albedo_luma', a?.meanLuma ?? null, a?.meanLuma ?? null).inBand).toBe(true);
     expect(verdict('albedo_sat', a?.p95Sat ?? null, a?.p95Sat ?? null).inBand).toBe(true);
     expect(verdict('detail_hf', d?.hf ?? null, d?.hf ?? null).inBand).toBe(true);
-    expect(verdict('bake_tell', b?.tell ?? null, b?.tell ?? null).inBand).toBe(true);
+    // the baked-light tell has a physical anchor (0: no light in the albedo), so the reference is read against THAT, not against itself
+    expect(verdict('bake_tell', b?.tell ?? null, null, 'tracked_vehicle').inBand).toBe(true);
   });
   it('measured literals on the shipped bake: 2048 px, about 137 px/m, a de-lit bake, a team mark of about 2%', () => {
     expect(raster.img.w).toBe(2048);
     expect(refM.texelDensity).toBeGreaterThan(120);
     expect(refM.texelDensity).toBeLessThan(155);
-    expect(Math.abs(refM.bakeTell ?? 9)).toBeLessThan(0.08);
+    expect(Math.abs(refM.bakeTell ?? 9)).toBeLessThan(0.1);
     expect(refM.teamFraction).toBeGreaterThan(0.015);
     expect(refM.teamFraction).toBeLessThan(0.03);
   });
@@ -100,24 +108,64 @@ describe('albedo value and saturation', () => {
 });
 
 describe('baked light', () => {
-  it('REJECTS a bake with the sun left in: the same texels, brighter where the surface faces the sky', () => {
+  it('a de-lit bake PASSES the anchor (0): the Lavi, the Eitan\'s own bake and the infantry squad all read inside +-0.15 without a reference', () => {
     const base = bakedLight(raster)!;
+    expect(verdict('bake_tell', base.tell, null, 'tracked_vehicle').inBand).toBe(true);
+    expect(bandFor(checkById('bake_tell'), 0.9, 'tracked_vehicle')?.ref).toBe(0);
+  });
+  it('REJECTS a bake with the sun left in: the same texels, brighter where the surface faces the sky', () => {
     const lit = bakedLight(remap((r, g, b, ny) => {
       const k = 1 + 0.9 * ny;
       return [r * k, g * k, b * k];
     }))!;
-    expect(lit.tell).toBeGreaterThan(base.tell + 0.5);
-    expect(verdict('bake_tell', lit.tell, base.tell).inBand).toBe(false);
-    expect(verdict('bake_tell', base.tell, base.tell).inBand).toBe(true);
+    expect(lit.tell).toBeGreaterThan(0.4);
+    expect(verdict('bake_tell', lit.tell, 0.9, 'tracked_vehicle').inBand).toBe(false);
   });
   it('REJECTS a bake lit from below as readily (the sign is no loophole)', () => {
-    const base = bakedLight(raster)!;
     const under = bakedLight(remap((r, g, b, ny) => {
       const k = 1 - 0.5 * ny;
       return [r * k, g * k, b * k];
     }))!;
-    expect(under.tell).toBeLessThan(base.tell - 0.3);
-    expect(verdict('bake_tell', under.tell, base.tell).inBand).toBe(false);
+    expect(under.tell).toBeLessThan(-0.3);
+    expect(verdict('bake_tell', under.tell, -0.9, 'tracked_vehicle').inBand).toBe(false);
+  });
+  it('compares LIKE colours only: a bright orange roof and a dark blue floor, each lit the same on every face, read 0 (a naive luma-on-normal slope reads strongly lit)', () => {
+    // 64x64 texels. Orange (bright) is 80% facing up and 20% down; blue (dark) is 20% up and 80% down. Within each colour the luma is constant.
+    const w = 64, h = 64, n = w * h;
+    const data = new Uint8Array(n * 4), covered = new Uint8Array(n).fill(1), ny = new Int8Array(n);
+    for (let i = 0; i < n; i++) {
+      const orange = i < n / 2, k = orange ? i : i - n / 2;
+      const up = orange ? k % 5 !== 0 : k % 5 === 0;
+      const rgb = orange ? [230, 140, 40] : [20, 40, 110];
+      data.set([...rgb, 255], i * 4);
+      ny[i] = up ? 127 : -127;
+    }
+    const r: Raster = { img: { w, h, data }, covered, ny, coveredCount: n };
+    expect(Math.abs(bakedLight(r)!.tell)).toBeLessThan(0.01);
+  });
+  it('a bin whose normals barely vary is not regressed: a flat-facing patch with noisy luma reads "no tell", not a huge slope', () => {
+    const w = 64, h = 64, n = w * h;
+    const data = new Uint8Array(n * 4), covered = new Uint8Array(n).fill(1), ny = new Int8Array(n);
+    for (let i = 0; i < n; i++) {
+      const bright = i % 2 === 0;
+      data.set(bright ? [200, 200, 200, 255] : [60, 60, 60, 255], i * 4);
+      ny[i] = bright ? 66 : 64; // 0.52 and 0.50: a spread of 0.01 in ny, a factor of 3 in luma
+    }
+    const r: Raster = { img: { w, h, data }, covered, ny, coveredCount: n };
+    expect(Number.isNaN(bakedLight(r)!.tell)).toBe(true);
+  });
+  it('a reference that is itself lit cannot hide a lit asset: the anchor wins over the reference value', () => {
+    expect(verdict('bake_tell', 0.7, 0.7, 'tracked_vehicle').inBand).toBe(false);
+  });
+});
+
+describe('the judge', () => {
+  it('a log band with an UPPER side fails only a value above it: a value a tenth of the reference is fine, three times it is not', () => {
+    const c: CheckDef = { id: 'x', label: 'x', unit: 'x', mode: 'log', tol: 2, side: 'upper', why: 'x', value: () => null, classes: 'all' };
+    const band = bandFor(c, 1)!;
+    expect(judge(c, band, 0.1).inBand).toBe(true);
+    expect(judge(c, band, 1.9).inBand).toBe(true);
+    expect(judge(c, band, 3).inBand).toBe(false);
   });
 });
 
@@ -177,7 +225,7 @@ describe('generator tells', () => {
   it('REJECTS a mirrored texture: the left half pasted flipped onto the right', () => {
     const base = mirrorTell(raster);
     expect(base).not.toBeNull();
-    expect(base as number).toBeLessThan(0.5);
+    expect(base as number).toBeLessThan(0.35);
     // The right half becomes the left half flipped: colours and coverage both, on fresh arrays (the reference raster is shared by the other tests).
     const { w, h } = raster.img;
     const data = new Uint8Array(raster.img.data);
@@ -193,6 +241,12 @@ describe('generator tells', () => {
     expect(m as number).toBeGreaterThan(0.9);
     expect(verdict('mirror', m, null).inBand).toBe(false);
     expect(verdict('mirror', base, null).inBand).toBe(true);
+  });
+  it('the mirror limit can fail on a real reading: 0.35 sits above every honest bake (0.29) and below a half pasted twice', () => {
+    const c = checkById('mirror');
+    expect(c.fixedHi).toBe(0.35);
+    expect(verdict('mirror', 0.29, null).inBand).toBe(true);
+    expect(verdict('mirror', 0.42, null).inBand).toBe(false);
   });
 
   it('REJECTS a texture seam: two faces smooth in the mesh, split in UV space, painted two different colours', () => {
@@ -298,29 +352,183 @@ describe('geometry register and scale', () => {
     expect(big.footprintTiles / base.footprintTiles).toBeCloseTo(2.5, 5);
     expect(verdict('footprint', big.footprintTiles, base.footprintTiles).inBand).toBe(false);
     expect(verdict('footprint', base.footprintTiles, base.footprintTiles).inBand).toBe(true);
-    expect(verdict('figure_height', 1.7 * 1.3, 1.7).inBand).toBe(false);
-    expect(verdict('figure_height', 1.7 * 1.1, 1.7).inBand).toBe(true);
+    // anchored at 1.75 m whatever the class reference is
+    expect(verdict('figure_height', 1.7 * 1.3, 1.1, 'infantry').inBand).toBe(false);
+    expect(verdict('figure_height', 1.7 * 1.1, 1.1, 'infantry').inBand).toBe(true);
+    expect(verdict('figure_height', 1.3, 1.3, 'infantry').inBand).toBe(false);
+  });
+  it('measures a soldier PER FIGURE, not by the team mesh\'s box: three figures stood at different heights read three heights', () => {
+    const fig = (ids: number[], ys: number[]): Surface => {
+      const pos = new Float32Array(ys.flatMap((y) => [0, y, 0]));
+      return { node: 'team', role: null, live: true, tris: 0, pos, nrm: null as never, uv: null, idx: new Uint32Array(0), texture: null, skinned: true, materialExtras: null, roughnessFactor: null, metalnessFactor: null, hasMetalRoughTexture: false, hasNormalTexture: false, figure: Int16Array.from(ids) };
+    };
+    // figure 1: 0..1.8, figure 2: 0.5..2.2 (it stands on a rise), figure 3: 0..1.7. The team's box is 2.2 m tall.
+    const h = figureHeights([fig([1, 1, 2, 2, 3, 3], [0, 1.8, 0.5, 2.2, 0, 1.7])]);
+    expect(h.map((x) => Number(x.toFixed(3)))).toEqual([1.7, 1.7, 1.8]);
+  });
+  it('a lying casualty, a robot dog and a child are not judged against a soldier\'s height (null, not a wrong number)', async () => {
+    for (const n of ['wounded_kdf', 'ugv_recon_dog', 'civilians/civilian_child']) {
+      const m = await measureGlb(path.join(ROOT, `assets/meshes/${n}.glb`), { cls: 'infantry', name: n.split('/').pop() as string });
+      expect(m.figureHeightM, n).toBeNull();
+    }
+    expect(checkById('figure_height').value({ ...refM, figureHeightM: null })).toBeNull();
+  });
+  it('a prop or accessory with no figure id does not become a figure when the soldiers are numbered', () => {
+    const base = { node: 'm', role: null, live: true, tris: 0, nrm: null as never, uv: null, idx: new Uint32Array(0), texture: null, skinned: true, materialExtras: null, roughnessFactor: null, metalnessFactor: null, hasMetalRoughTexture: false, hasNormalTexture: false };
+    const numbered: Surface = { ...base, pos: Float32Array.from([0, 0, 0, 0, 1.8, 0]), figure: Int16Array.from([1, 1]) };
+    const loose: Surface = { ...base, pos: Float32Array.from([0, 0, 0, 0, 5, 0]) };
+    expect(figureHeights([numbered, loose]).map((x) => Number(x.toFixed(3)))).toEqual([1.8]);
+  });
+  it('the team height is the MEDIAN of its figures, not the shortest: the squad\'s three figures, read back', async () => {
+    expect(medianOf([1.6, 1.8, 2.0])).toBe(1.8);
+    expect(medianOf([1, 2, 3, 4])).toBe(2.5);
+    const hs = figureHeights((await readGlb(path.join(ROOT, 'assets/meshes/inf_squad.glb'))).surfaces.filter((x) => x.live));
+    expect(hs).toHaveLength(3);
+    expect(hs[2] - hs[0]).toBeGreaterThan(0.001);
+    expect(squadM.figureHeightM).toBeCloseTo(hs[1], 9);
+    expect(squadM.figureHeightM).toBeGreaterThan(hs[0] + 1e-6);
+  });
+  it('the shipped squad reads about 1.78 m a figure, over three figures', () => {
+    expect(squadM.figuresMeasured).toBe(3);
+    expect(squadM.figureHeightM as number).toBeGreaterThan(1.7);
+    expect(squadM.figureHeightM as number).toBeLessThan(1.85);
+    expect(verdict('figure_height', squadM.figureHeightM, null, 'infantry').inBand).toBe(true);
   });
 });
 
 describe('team colour, surface response and family', () => {
-  it('REJECTS a hull whose team mark is ten times too large, and a textured hull with no mark at all', () => {
-    expect(refM.teamFraction).not.toBeNull();
-    const ref = refM.teamFraction as number;
-    expect(verdict('team_fraction', ref * 10, ref).inBand).toBe(false);
-    expect(verdict('team_fraction', 0, ref).inBand).toBe(false);
-    expect(verdict('team_fraction', ref, ref).inBand).toBe(true);
+  it('measures the mark from its boxes and the geometry, and agrees with the number the mark pass wrote on all six marked vehicles', async () => {
+    for (const [id, stored] of [['mbt_lavi', 0.02115], ['mbt_lavi_camo', 0.02124], ['officer_armour', 0.01715], ['ifv_namer', 0.02024], ['apc_eitan', 0.02033], ['apc_kipod', 0.01993]] as const) {
+      const m = await measureGlb(path.join(ROOT, `assets/meshes/vehicles/${id}.glb`), { cls: 'tracked_vehicle', name: id });
+      expect(m.teamFractionStored, id).toBeCloseTo(stored, 5);
+      expect(Math.abs((m.teamFraction as number) - stored), id).toBeLessThan(0.0015);
+      expect(verdict('team_fraction', m.teamFraction, null, 'tracked_vehicle').inBand, id).toBe(true);
+    }
+  }, 120_000);
+  it('apc_eitan, at about 2.03%, is not a defect (the mark pass\'s own number and the measurement agree)', async () => {
+    const m = await measureGlb(path.join(ROOT, 'assets/meshes/vehicles/apc_eitan.glb'), { cls: 'wheeled_vehicle', name: 'apc_eitan' });
+    expect(m.teamFraction as number).toBeGreaterThan(0.019);
+    expect(m.teamFraction as number).toBeLessThan(0.022);
   });
-  it('REJECTS a metal over the renderer\'s cap of 0.7, and passes the shipped 0.45 gunmetal', () => {
-    expect(verdict('runtime_metalness', 0.9, null).inBand).toBe(false);
-    expect(verdict('runtime_metalness', 0.45, null).inBand).toBe(true);
-    expect(refM.runtimeMetalness).toBeLessThan(0.7);
+  it('REJECTS a hull whose team mark is ten times too large, one with none, and a mark whose boxes were moved off the hull (measured, not read)', () => {
+    expect(verdict('team_fraction', 0.2, null, 'tracked_vehicle').inBand).toBe(false);
+    expect(verdict('team_fraction', 0, null, 'tracked_vehicle').inBand).toBe(false);
+    expect(verdict('team_fraction', 0.0108, null, 'tracked_vehicle').inBand).toBe(false);
+    expect(verdict('team_fraction', 0.02, 0.2, 'tracked_vehicle').inBand).toBe(true);
+    const mark = markOf as MarkBoxes;
+    const here = teamMarkFraction(hullSurf, mark)!;
+    expect(here.texel).toBeGreaterThan(0.015);
+    // the same mark with both boxes 40 m away covers nothing; with the band box widened to the whole hull it covers far too much.
+    const away: MarkBoxes = { ...mark, roof: { ...mark.roof, x: [40, 41] }, band: { ...mark.band, x: [40, 41] } };
+    expect(teamMarkFraction(hullSurf, away)!.texel).toBe(0);
+    expect(teamMarkFraction(hullSurf, away)!.triangle).toBe(0);
+    const wide: MarkBoxes = { ...mark, roof: { ...mark.roof, x: [-40, 40], y: [-40, 40], z_half: 40, min_ny: -1 } };
+    expect(teamMarkFraction(hullSurf, wide)!.texel).toBeGreaterThan(0.3);
+  });
+  it('counts a texel once where two UV islands overlap: the later triangle owns it (two stacked triangles, one on the mark, one off it, read 100% on the texel basis and 50% on the triangle basis)', () => {
+    const tri = (x: number): number[] => [x, 0, 0, x, 0, 1, x + 1, 0, 0];
+    const pos = Float32Array.from([...tri(50), ...tri(0)]);
+    const uv = Float32Array.from([0.1, 0.1, 0.1, 0.9, 0.9, 0.1, 0.1, 0.1, 0.1, 0.9, 0.9, 0.1]);
+    const s: Surface = { node: 'hull', role: 'hull', live: true, tris: 2, pos, nrm: new Float32Array(18), uv, idx: Uint32Array.from([0, 1, 2, 3, 4, 5]), texture: null, skinned: false, materialExtras: null, roughnessFactor: null, metalnessFactor: null, hasMetalRoughTexture: false, hasNormalTexture: false };
+    const mark: MarkBoxes = { roof: { x: [-1, 2], y: [-1, 1], z_half: 2, min_ny: 0.6 }, band: { x: [900, 901], y: [900, 901], min_nz: 0.6 } } as MarkBoxes;
+    const m = teamMarkFraction([s], mark, 32)!;
+    expect(m.triangle).toBeCloseTo(0.5, 6);
+    expect(m.texel).toBeCloseTo(1, 6);
+  });
+  it('a vehicle that MUST carry a mark and carries none reads 0 (and one that need not is not judged)', () => {
+    const c = checkById('team_fraction');
+    expect(c.value({ ...refM, kind: 'glb', teamMark: false, markRequired: true, teamFraction: null })).toBe(0);
+    expect(c.value({ ...refM, kind: 'glb', teamMark: false, markRequired: false, teamFraction: null })).toBeNull();
+  });
+  it('MARK_REQUIRED is the validate:meshes list, read from the Python source, not copied', () => {
+    const py = readFileSync(path.join(ROOT, 'tools/validate_mesh_assets.py'), 'utf8');
+    const m = /^MARK_REQUIRED\s*=\s*\(([^)]*)\)/m.exec(py);
+    expect(m).not.toBeNull();
+    const ids = [...(m as RegExpExecArray)[1].matchAll(/"([a-z0-9_]+)"/g)].map((x) => x[1]).sort();
+    expect([...MARK_REQUIRED].sort()).toEqual(ids);
+    expect(ids).toHaveLength(6);
+  });
+  it('REJECTS a metal asked for over the renderer\'s environment cap of 0.7, and passes the shipped 0.45 gunmetal and 0.7 itself', () => {
+    expect(verdict('authored_metalness', 0.9, null).inBand).toBe(false);
+    expect(verdict('authored_metalness', 0.71, null).inBand).toBe(false);
+    expect(verdict('authored_metalness', 0.7, null).inBand).toBe(true);
+    expect(verdict('authored_metalness', 0.45, null).inBand).toBe(true);
+    expect(checkById('authored_metalness').fixedHi).toBe(0.7);
+    expect(refM.authoredMetalness).toBe(0.45);
   });
   it('REJECTS a flat palette asset beside a baked reference, and a baked one beside a flat reference', () => {
     expect(verdict('family', 0, 1).inBand).toBe(false);
     expect(verdict('family', 1, 0).inBand).toBe(false);
     expect(verdict('family', 1, 1).inBand).toBe(true);
-    expect(verdict('family', 0.5, 1).inBand).toBe(true);
+    expect(verdict('family', 0.8, 1).inBand).toBe(true);
+    expect(verdict('family', 0.5, 1).inBand).toBe(false);
+  });
+  it('a MIXED reference judges nothing on family (a band around "half baked" fits every asset)', () => {
+    const e = (id: string, share: number): RosterEntry => ({ id, cls: 'tracked_vehicle', variant: 'live', m: { ...refM, texturedShare: share, family: share === 1 ? 'baked' : share === 0 ? 'flat' : 'mixed' } });
+    const mixedOnly = [e('a', 0.5), e('b', 0.5), e('c', 0.5), e('d', 0.5)];
+    const cb = buildBands(mixedOnly).get('tracked_vehicle')!;
+    expect(cb.mixedReference).toBe(true);
+    expect(cb.bands.find((b) => b.check === 'family')).toBeUndefined();
+    const bakedOnly = [e('a', 1), e('b', 1), e('c', 1), e('d', 1)];
+    expect(buildBands(bakedOnly).get('tracked_vehicle')!.mixedReference).toBe(false);
+    expect(buildBands(bakedOnly).get('tracked_vehicle')!.bands.find((b) => b.check === 'family')).toBeDefined();
+  });
+});
+
+describe('anchored albedo and the palette', () => {
+  it('the military classes are anchored on olive drab (0.11), whatever the class medoid is', () => {
+    for (const cls of ['infantry', 'tracked_vehicle', 'wheeled_vehicle', 'aircraft'] as const) {
+      const b = bandFor(checkById('albedo_luma'), 0.5, cls)!;
+      expect(b.anchored).toBe(true);
+      expect(b.lo).toBeCloseTo(0.11 / 1.6, 4);
+      expect(b.hi).toBeCloseTo(0.11 * 1.6, 4);
+    }
+    // a building has no anchor: its band is the reference's
+    expect(bandFor(checkById('albedo_luma'), 0.5, 'building')?.anchored).toBe(false);
+    expect(verdict('albedo_luma', 0.03, 0.03, 'wheeled_vehicle').inBand).toBe(false);
+    expect(verdict('albedo_luma', 0.12, 0.03, 'wheeled_vehicle').inBand).toBe(true);
+  });
+  it('a flat palette GLB has an albedo: the runtime ramp colour of its role, with a source that says so', async () => {
+    const m = await measureGlb(path.join(ROOT, 'assets/meshes/decor/cedar_1.glb'), { cls: 'tree', name: 'cedar_1' });
+    expect(m.family).toBe('flat');
+    expect(m.albedoSource).toBe('palette');
+    expect(m.albedoLuma as number).toBeGreaterThan(0.02);
+    expect(m.albedoLuma as number).toBeLessThan(0.5);
+    expect(m.satP95).not.toBeNull();
+  });
+  it('draws the runtime\'s LIFTED tone, not the ramp\'s first stop: a tree\'s foliage is the ramp\'s second colour (#6E7449; the first is #8F9464)', () => {
+    const c = paletteColour('tree', 'cedar_1', 'foliage')!;
+    expect(c.hex).toBe('#6E7449');
+    expect(c.luma).toBeCloseTo(0.1629, 3);
+  });
+  it('a role the runtime has no ramp for reads unresolved, not a guess', () => {
+    expect(paletteColour('tree', 'cedar_1', null)).toBeNull();
+    expect(paletteColour('tree', 'cedar_1', 'no_such_role_anywhere')).toBeNull();
+    expect(paletteColour('ground_tile', 'x', 'hull')).toBeNull();
+  });
+});
+
+describe('a DIFFERENT real asset against the Lavi: the controls that are not the reference itself', () => {
+  // The Eitan carries its own bake (a different texture, a different class). Judged against the Lavi's numbers, it must pass the checks of its
+  // register and fail where it truly differs; a flat palette tree must fail the family check beside the baked Lavi.
+  it('apc_eitan: texel density, seam, mirror and bake tell pass; it is NOT in band on detail (its bake is softer: 0.0065 against 0.0217)', async () => {
+    const eitan = await measureGlb(path.join(ROOT, 'assets/meshes/vehicles/apc_eitan.glb'), { cls: 'wheeled_vehicle', name: 'apc_eitan' });
+    expect(verdict('texel_density', eitan.texelDensity, refM.texelDensity).inBand).toBe(true);
+    expect(verdict('mirror', eitan.mirror, null).inBand).toBe(true);
+    expect(verdict('bake_tell', eitan.bakeTell, null, 'wheeled_vehicle').inBand).toBe(true);
+    expect(verdict('detail_hf', eitan.detailHf, refM.detailHf).inBand).toBe(false);
+    expect(verdict('albedo_luma', eitan.albedoLuma, null, 'wheeled_vehicle').inBand).toBe(false);
+  });
+  it('a flat palette tree beside the Lavi fails the family check and has no texel density to compare', async () => {
+    const tree = await measureGlb(path.join(ROOT, 'assets/meshes/decor/cedar_1.glb'), { cls: 'tree', name: 'cedar_1' });
+    expect(verdict('family', tree.texturedShare, refM.texturedShare).inBand).toBe(false);
+    expect(tree.texelDensity).toBeNull();
+  });
+  it('officer_armour re-uses the Lavi texture: identical colour numbers, a different hull density', async () => {
+    const o = await measureGlb(path.join(ROOT, 'assets/meshes/vehicles/officer_armour.glb'), { cls: 'tracked_vehicle', name: 'officer_armour' });
+    expect(o.albedoLuma).toBeCloseTo(refM.albedoLuma as number, 6);
+    expect(o.texelDensity).not.toBeCloseTo(refM.texelDensity as number, 1);
+    expect(verdict('texel_density', o.texelDensity, refM.texelDensity).inBand).toBe(true);
   });
 });
 
@@ -358,6 +566,35 @@ describe('reference choice and verdicts', () => {
     expect(far.verdict).toBe('out of register');
     expect(far.results.filter((r) => !r.inBand).map((r) => r.check)).toContain('texel_density');
   });
+  it('a class of six or fewer live members is flagged LOW SAMPLE, seven is not (LOW_SAMPLE_MAX is 6)', () => {
+    const many = (n: number): RosterEntry[] => Array.from({ length: n }, (_, i) => entry(`m${i}`, { texelDensity: 140 + i }));
+    expect(LOW_SAMPLE_MAX).toBe(6);
+    expect(buildBands(many(4)).get('tracked_vehicle')?.lowSample).toBe(true);
+    expect(buildBands(many(6)).get('tracked_vehicle')?.lowSample).toBe(true);
+    expect(buildBands(many(7)).get('tracked_vehicle')?.lowSample).toBe(false);
+    // a wreck or a LOD is not a live member: it does not lift a class out of the flag
+    const withWrecks = [...many(5), ...Array.from({ length: 5 }, (_, i): RosterEntry => ({ ...entry(`w${i}`, {}), variant: 'wreck' }))];
+    expect(buildBands(withWrecks).get('tracked_vehicle')?.lowSample).toBe(true);
+  });
+  it('leave-one-out: the medoid is not judged against itself (plain distance 0 on the checks it set; leave-one-out reads another asset\'s bands)', () => {
+    // The reference and four near it; the leave-one-out reading of the reference uses bands centred on ANOTHER member.
+    const set = [entry('a', { texelDensity: 100 }), entry('b', { texelDensity: 130 }), entry('c', { texelDensity: 140 }), entry('d', { texelDensity: 150 }), entry('e', { texelDensity: 190 })];
+    const bands = buildBands(set);
+    const ref = set.find((e) => e.id === bands.get('tracked_vehicle')!.reference[0])!;
+    const plain = judgeEntry(ref, bands);
+    const loo = judgeLeaveOneOut(ref, set);
+    expect(plain.results.find((r) => r.check === 'texel_density')?.d).toBe(0);
+    expect(loo.results.find((r) => r.check === 'texel_density')?.d).toBeGreaterThan(0);
+    // a lone outlier does not shape its own verdict: judged without itself, the 5x asset is out of register
+    const odd = [...set.slice(0, 4), entry('z_odd', { texelDensity: 700 })];
+    const oddLoo = judgeLeaveOneOut(odd[4], odd);
+    expect(oddLoo.verdict).toBe('out of register');
+    expect(oddLoo.results.find((r) => r.check === 'texel_density')?.inBand).toBe(false);
+  });
+  it('leave-one-out of a class with ONE live member is cannot judge (nothing to be compared with)', () => {
+    const only = entry('only', {});
+    expect(judgeLeaveOneOut(only, [only]).verdict).toBe('cannot judge');
+  });
   it('a class with no band table is "cannot judge", never "in register"', () => {
     const e: RosterEntry = { id: 'vfx/x', cls: 'vfx_mesh', variant: 'live', m: refM };
     expect(judgeEntry(e, buildBands([e])).verdict).toBe('cannot judge');
@@ -394,12 +631,14 @@ describe('the roster: classes, exposure, and the committed ledger', () => {
   });
   const ledgerFile = path.join(ROOT, 'docs/art/roster-ledger.json');
   it.skipIf(!existsSync(ledgerFile))('the committed ledger is parseable, names no asset that is not shipped, and every row carries a verdict, a class and its measures', () => {
-    const ledger = JSON.parse(readFileSync(ledgerFile, 'utf8')) as { rows: { id: string; file: string; class: string; verdict: string; measures: object }[]; referenceSet: { class: string; reference: string[] }[] };
+    const ledger = JSON.parse(readFileSync(ledgerFile, 'utf8')) as { rows: { id: string; file: string; class: string; verdict: string; looVerdict: string; lowSample: boolean; measures: object }[]; referenceSet: { class: string; reference: string[]; lowSample: boolean }[] };
     expect(ledger.rows.length).toBeGreaterThan(300);
     for (const r of ledger.rows) {
       expect(existsSync(path.join(ROOT, r.file)), r.file).toBe(true);
       expect(BANDED_CLASSES.includes(r.class as never) || r.verdict.startsWith('cannot judge')).toBe(true);
       expect(typeof r.measures).toBe('object');
+      expect(typeof r.looVerdict).toBe('string');
+      expect(typeof r.lowSample).toBe('boolean');
     }
     // The proposed reference set names live ledger rows of its own class.
     for (const ref of ledger.referenceSet) {

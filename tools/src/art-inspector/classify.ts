@@ -40,6 +40,15 @@ const AIRCRAFT = new Set(['air_medevac_heli', 'heli_peten', 'heli_peten_gunship'
 const DRONE = new Set(['attack_drone', 'drone_swarm', 'loiter_drone', 'paramotor', 'recon_drone']);
 const WHEELED = new Set(['aa_remetz', 'apc_eitan', 'demo_tzav', 'gun_truck', 'jeep_shoded', 'rocket_battery', 'scout_shachaf', 'spg_cluster', 'spg_long_range', 'technical', 'veh_ambulance']);
 
+/** The vehicles that MUST carry a team mark (`MARK_REQUIRED` in tools/validate_mesh_assets.py, pinned against it by a test). */
+export const MARK_REQUIRED: ReadonlySet<string> = new Set(['mbt_lavi', 'mbt_lavi_camo', 'officer_armour', 'ifv_namer', 'apc_eitan', 'apc_kipod']);
+
+/**
+ * Infantry-class files whose figure is NOT a standing adult soldier, so a soldier's height says nothing about them: two lying casualties, a
+ * robot dog and a child. The scale check does not judge them (its value reads null, not a wrong number).
+ */
+export const NOT_STANDING_ADULT: ReadonlySet<string> = new Set(['wounded_kdf', 'wounded_sarim', 'ugv_recon_dog', 'civilian_child']);
+
 /** Structures that are a line of cover, not a volume: a different construction and scale from a house, so a different reference. */
 const BARRIERS = new Set(['wall', 'fence', 'hesco', 'sandbag_post', 'sandbag_wall', 't_wall', 'compound_gate', 'compound_gate_ns']);
 

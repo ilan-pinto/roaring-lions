@@ -32,6 +32,14 @@ export interface Surface {
   metalnessFactor: number | null;
   hasMetalRoughTexture: boolean;
   hasNormalTexture: boolean;
+  /** The mesh's own attribute arrays, in its LOCAL frame (what a vertex shader's `position` and `normal` read): the team mark tests these. */
+  localPos?: Float32Array;
+  localNrm?: Float32Array | null;
+  /** Per vertex, the figure it belongs to (a skin joint named `f<N>_...`), or null when the skin names no figures. */
+  figure?: Int16Array | null;
+  /** Mean of the metal-roughness texture's metalness (blue) and roughness (green) channels, 0..1, or null with no such texture. */
+  mrMetalnessMean?: number | null;
+  mrRoughnessMean?: number | null;
 }
 
 export interface GlbRead {
@@ -71,7 +79,7 @@ function mulDir(m: ArrayLike<number>, x: number, y: number, z: number, out: numb
 }
 const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
-function surfaceOf(node: Node, prim: Primitive, texIndex: Map<object, number>, live: boolean): Surface | null {
+function surfaceOf(node: Node, prim: Primitive, texIndex: Map<object, number>, live: boolean, mr: (t: NonNullable<ReturnType<NonNullable<ReturnType<Primitive['getMaterial']>>['getMetallicRoughnessTexture']>>) => { metal: number; rough: number }): Surface | null {
   const posAcc = prim.getAttribute('POSITION');
   const idxAcc = prim.getIndices();
   if (!posAcc) return null;
@@ -112,6 +120,25 @@ function surfaceOf(node: Node, prim: Primitive, texIndex: Map<object, number>, l
   const mat = prim.getMaterial();
   const baseTex = mat?.getBaseColorTexture() ?? null;
   const extras = (node.getExtras() ?? {}) as Record<string, unknown>;
+  let figure: Int16Array | null = null;
+  const skin = node.getSkin();
+  const jAcc = prim.getAttribute('JOINTS_0');
+  if (skin && jAcc) {
+    const ids = skin.listJoints().map((j) => { const m = /^f(\d+)_/.exec(j.getName()); return m ? Number(m[1]) : -1; });
+    if (ids.some((x) => x >= 0)) {
+      const jw = prim.getAttribute('WEIGHTS_0');
+      const ja = jAcc.getArray() as ArrayLike<number>;
+      const wa = jw ? (jw.getArray() as ArrayLike<number>) : null;
+      figure = new Int16Array(vcount);
+      for (let i = 0; i < vcount; i++) {
+        let best = 0;
+        for (let c = 1; c < 4; c++) if ((wa ? wa[i * 4 + c] : 0) > (wa ? wa[i * 4 + best] : 0)) best = c;
+        figure[i] = ids[ja[i * 4 + best]] ?? -1;
+      }
+    }
+  }
+  const mrTex = mat?.getMetallicRoughnessTexture() ?? null;
+  const mrStats = mrTex ? mr(mrTex) : null;
   const rawMatExtras = mat ? (mat.getExtras() as Record<string, unknown>) : null;
   return {
     node: node.getName(),
@@ -129,6 +156,11 @@ function surfaceOf(node: Node, prim: Primitive, texIndex: Map<object, number>, l
     metalnessFactor: mat ? mat.getMetallicFactor() : null,
     hasMetalRoughTexture: !!mat?.getMetallicRoughnessTexture(),
     hasNormalTexture: !!mat?.getNormalTexture(),
+    localPos: p,
+    localNrm: nAcc ? (nAcc.getArray() as Float32Array) : null,
+    figure,
+    mrMetalnessMean: mrStats ? mrStats.metal : null,
+    mrRoughnessMean: mrStats ? mrStats.rough : null,
   };
 }
 
@@ -146,6 +178,23 @@ export async function readGlb(file: string): Promise<GlbRead> {
     texIndex.set(tex, textures.length);
     textures.push({ image: decodeImage(bytes, tex.getMimeType()), mime: tex.getMimeType(), bytes: bytes.length, name: tex.getName() });
   }
+  const mrCache = new Map<object, { metal: number; rough: number }>();
+  const mr = (t: Parameters<typeof surfaceOf>[4] extends (x: infer T) => unknown ? T : never): { metal: number; rough: number } => {
+    let v = mrCache.get(t);
+    if (!v) {
+      const bytes = t.getImage();
+      let metal = 0, rough = 0;
+      if (bytes) {
+        const img = decodeImage(bytes, t.getMimeType());
+        const n = img.w * img.h;
+        for (let i = 0; i < n; i++) { rough += img.data[i * 4 + 1]; metal += img.data[i * 4 + 2]; }
+        metal /= n * 255; rough /= n * 255;
+      }
+      v = { metal, rough };
+      mrCache.set(t, v);
+    }
+    return v;
+  };
   const surfaces: Surface[] = [];
   let all = 0;
   for (const node of root.listNodes()) {
@@ -156,7 +205,7 @@ export async function readGlb(file: string): Promise<GlbRead> {
     let live = !isNotLive(node.getName(), extras);
     for (let p = node.getParentNode(); p && live; p = p.getParentNode()) live = !isNotLive(p.getName(), (p.getExtras() ?? {}) as Record<string, unknown>);
     for (const prim of mesh.listPrimitives()) {
-      const s = surfaceOf(node, prim, texIndex, live);
+      const s = surfaceOf(node, prim, texIndex, live, mr);
       if (!s) continue;
       all += s.tris;
       surfaces.push(s);
