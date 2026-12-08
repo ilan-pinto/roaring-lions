@@ -101,7 +101,7 @@ async function main(): Promise<void> {
   };
   const master = manifest.master_gain ?? 0.9;
   const lineGain = manifest.voices?.gain ?? 1;
-  const takes = ['he/infantry/move_01a.ogg', 'he/infantry/attack_01a.ogg', 'he/common/ack_01a.ogg'].map((f) =>
+  const takes = ['he/infantry/attack_02a.ogg', 'he/common/announce_mission_start_01a.ogg', 'he/common/announce_objective_active_01a.ogg'].map((f) =>
     readFileSync(join(ROOT, 'assets/audio/voice', f)).toString('base64')
   );
   // radio.ts is erasable TypeScript (no enums, no parameter properties, no

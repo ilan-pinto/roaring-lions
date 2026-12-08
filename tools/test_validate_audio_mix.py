@@ -84,12 +84,15 @@ def main():
         {"sets": {"x": {"variants": [{"file": "x/x_01.ogg", "source": "licence not confirmed"}]}}}, f), f)[1])([]),
         "cannot ship")
 
-    # AU-10: the commercial manifest. What the release step ships is the
-    # shipped manifest with every unconfirmed variant taken out; it must pass
-    # the commercial gate, and the files it leaves out are exactly the
-    # ElevenLabs voice takes (five takes on four keys, two encodings each).
+    # AU-10 / GH-2073: the commercial manifest. What the release step ships is
+    # the shipped manifest with every unconfirmed variant taken out; it must
+    # pass the commercial gate. Since GH-2073 the five ElevenLabs Hebrew voice
+    # takes are no longer in the shipped manifest at all (the lead's rulings
+    # stand open: replace or leave removed), so the shipped manifest passes the
+    # gate as it is and the stripped copy leaves nothing out.
     # The ElevenLabs sound effects (GH-782) were cleared on 25 Oct 2026 (a paid
     # plan, the lead's word) and are in the manifest, not left out.
+    import copy
     import json
     with open(os.path.join(HERE, "..", "data", "audio.json")) as fh:
         shipped_man = json.load(fh)
@@ -99,15 +102,33 @@ def main():
     check("the commercial manifest passes the commercial gate", failures, None)
     failures = []
     mod.check_commercial(shipped_man, failures)
-    check("...while the shipped manifest still fails it (the gate is not vacuous)", failures, "cannot ship in a commercial build")
-    want = sorted(f"voice/he/{p}.{ext}" for p in ("infantry/move_01a", "infantry/attack_01a", "infantry/death_01a",
-                                                 "infantry/death_02a", "common/ack_01a") for ext in ("ogg", "m4a"))
-    SUPPORT_TAKES = {"barrage_impact": 3, "strike_impact": 3, "jet_flyby": 4, "incoming_whistle": 2}
-    want = sorted(want)
-    ok = sorted(excluded) == want
-    print(f"{'ok  ' if ok else 'FAIL'} it leaves out exactly the ten ElevenLabs voice files -> {sorted(excluded)}")
+    check("the shipped manifest passes it as it stands (no unconfirmed take ships)", failures, None)
+    # The gate is not vacuous: put one of the removed takes back (the shipped
+    # source line, verbatim) and the shipped manifest fails and the stripped
+    # copy drops it again.
+    putback = copy.deepcopy(shipped_man)
+    putback["voices"]["lines"]["he.common.ack"]["variants"] = [
+        {"file": "voice/he/common/ack_01a.ogg", "alt": "voice/he/common/ack_01a.m4a", "source": shipped}
+    ]
+    failures = []
+    mod.check_commercial(putback, failures)
+    check("...and one removed ElevenLabs take put back makes it fail (the gate is not vacuous)", failures, "cannot ship in a commercial build")
+    _, putback_excluded = mod.commercial_manifest(putback)
+    ok = sorted(putback_excluded) == ["voice/he/common/ack_01a.m4a", "voice/he/common/ack_01a.ogg"]
+    print(f"{'ok  ' if ok else 'FAIL'} ...and the commercial manifest leaves that put-back take out again -> {sorted(putback_excluded)}")
+    if not ok:
+        bad.append("putback excluded")
+    ok = excluded == []
+    print(f"{'ok  ' if ok else 'FAIL'} the commercial manifest leaves nothing out of the shipped one -> {sorted(excluded)}")
     if not ok:
         bad.append("excluded files")
+    present = [f for f in os.listdir(os.path.join(HERE, "..", "assets", "audio", "voice", "he", "infantry"))
+               + os.listdir(os.path.join(HERE, "..", "assets", "audio", "voice", "he", "common"))]
+    ok = not any(f.split(".")[0] in ("ack_01a", "attack_01a", "death_01a", "death_02a", "move_01a") for f in present)
+    print(f"{'ok  ' if ok else 'FAIL'} none of the five ElevenLabs voice files is on disk (GH-2073) -> {sorted(present)}")
+    if not ok:
+        bad.append("voice files on disk")
+    SUPPORT_TAKES = {"barrage_impact": 3, "strike_impact": 3, "jet_flyby": 4, "incoming_whistle": 2}
     sfx = sorted(f"{name}/{name}_0{i}.{ext}" for name, n in SUPPORT_TAKES.items() for i in range(1, n + 1) for ext in ("ogg", "m4a"))
     sfx += ["support/rotor_loop.m4a", "support/rotor_loop.ogg"]
     kept_sfx = sorted(f for name in SUPPORT_TAKES for v in stripped["sets"][name]["variants"] for f in (v["file"], v.get("alt")) if f)
@@ -119,7 +140,7 @@ def main():
     lines = stripped["voices"]["lines"]
     ok = all(lines[k]["variants"] == [] for k in ("he.infantry.move", "he.infantry.death", "he.common.ack"))
     ok = ok and set(lines) == set(shipped_man["voices"]["lines"])
-    print(f"{'ok  ' if ok else 'FAIL'} every key stays declared, its stripped takes an empty list (plays nothing)")
+    print(f"{'ok  ' if ok else 'FAIL'} every key stays declared, the removed takes an empty list (plays nothing)")
     if not ok:
         bad.append("stripped keys")
     # The lead's own recordings (9 Oct 2026; the "Medic!" call, 26 Oct 2026, GH-753) are his voice, not generated:
@@ -133,8 +154,8 @@ def main():
     print(f"{'ok  ' if ok else 'FAIL'} the lead's recorded takes stay in a commercial build -> {kept}")
     if not ok:
         bad.append("keys kept")
-    ok = shipped_man["voices"]["lines"]["he.common.ack"]["variants"] != []
-    print(f"{'ok  ' if ok else 'FAIL'} the shipped manifest is not mutated")
+    ok = len(putback["voices"]["lines"]["he.common.ack"]["variants"]) == 1 and shipped_man["voices"]["lines"]["he.common.ack"]["variants"] == []
+    print(f"{'ok  ' if ok else 'FAIL'} the shipped manifest is not mutated by building the commercial one")
     if not ok:
         bad.append("not mutated")
     music_kept = stripped.get("music") == shipped_man.get("music") and stripped["sets"] == shipped_man["sets"]

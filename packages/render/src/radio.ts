@@ -25,7 +25,7 @@ export const RADIO_BAND_HZ = { low: 300, high: 3400 } as const;
 /**
  * The walkie-talkie colour's numbers (N17-N20). Every level is a linear gain
  * MEASURED, not guessed: rendered by `tools/src/audio/radio-clips.ts` in
- * headless Chromium through this file, with `he/infantry/move_01a` at the
+ * headless Chromium through this file, with `he/infantry/move_01a` (an ElevenLabs take removed by GH-2073; the numbers stand, the file is gone) at the
  * manifest's line gain 0.8 and master 0.9, loudness by ffmpeg's ebur128
  * (2026-09-29). RMS figures below are over the words (0.33-0.95 s of that
  * clip), not over the silence round them.
