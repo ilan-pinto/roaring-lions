@@ -2,6 +2,8 @@
 /** GH-2054: the campaign board stands on the menu's still plate instead of a black page. The plate is drawn only when the
  *  caller names it and the player has not asked to save data, a plate that will not load is taken away together with the
  *  frame's translucency, and leaving the screen takes the backdrop down (the disposer contract). */
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import worldJson from '../../../../data/campaign/world.json';
 import countriesJson from '../../../../data/campaign/countries.json';
@@ -50,5 +52,26 @@ describe('showCampaign with a plate backdrop', () => {
     leave();
     expect(stage.querySelector('.rl-menu__backdrop')).toBeNull();
     expect(stage.querySelector('.rl-menu')).toBeNull();
+  });
+});
+
+describe('the plated board\u2019s surfaces (theme.css)', () => {
+  const css = fs.readFileSync(path.resolve(__dirname, 'theme.css'), 'utf8');
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`${selector} {`);
+    if (at < 0) throw new Error(`theme.css has no rule for ${selector}`);
+    return css.slice(at, css.indexOf('}', at) + 1);
+  };
+
+  it('the footer takes no background of its own over the plate (it read as an opaque dark box)', () => {
+    expect(rule('.rl-menu--plated:has(.rl-world) > .rl-menu__nav')).toContain('background: none');
+  });
+
+  it('the plate is lightened under the scrim, and the cards keep their own backing and a legible locked state', () => {
+    const scrim = /\.rl-menu__backdrop::after \{[^}]*color-mix\(in srgb, var\(--scrim\) (\d+)%/.exec(css);
+    expect(scrim).not.toBeNull();
+    expect(Number(scrim?.[1])).toBeLessThanOrEqual(45);
+    expect(rule('.rl-menu--plated .rl-world__card')).toContain('var(--panel-bg) 78%');
+    expect(rule(".rl-menu--plated .rl-world__card[data-status='locked']")).toContain('calc(var(--disabled-opacity) + 0.25)');
   });
 });

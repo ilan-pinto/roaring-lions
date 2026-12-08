@@ -139,6 +139,20 @@ describe('dioramaSceneOptions', () => {
   });
 });
 
+describe('the menu roster stays on screen (GH-2054)', () => {
+  it('keeps every unit between the left crop and the menu card at 1400x900', () => {
+    // Screen x runs with (dx - dy) from the camera tile, about 54 px a unit at 1400x900 (measured on a Metal check of the
+    // plate and on SwiftShader). The leftmost Lavi at -12 was cut by the frame edge; the card's left edge and a hull's
+    // half width put the right bound near -6.5. Literals, not the module's own numbers.
+    const cam = { x: 24, y: 23 };
+    for (const u of menuDiorama.units) {
+      const sx = u.at[0] - cam.x - (u.at[1] - cam.y);
+      expect(sx, `${u.unit} at ${u.at}`).toBeGreaterThanOrEqual(-10.5);
+      expect(sx, `${u.unit} at ${u.at}`).toBeLessThanOrEqual(-6.5);
+    }
+  });
+});
+
 describe('the backdrop draws lighter than a mission (GH-469)', () => {
   it('caps quality at medium, the pixel ratio at 1 and GLB textures at 1024', () => {
     const o = dioramaSceneOptions(menuDiorama, { colorVision: 'default', quality: 'high' }, '/', mapOf);

@@ -3,11 +3,11 @@
   "map": "beit_sahwan_outskirts",
   "camera": { "at": [24, 23], "zoom_at_1080p": 2.0 },
   "units": [
-    { "unit": "mbt_lavi", "at": [18, 25], "facing_deg": 12 },
-    { "unit": "mbt_lavi", "at": [16, 27], "facing_deg": 12 },
+    { "unit": "mbt_lavi", "at": [19, 25], "facing_deg": 12 },
+    { "unit": "mbt_lavi", "at": [17, 26], "facing_deg": 12 },
     { "unit": "apc_eitan", "at": [20, 28], "facing_deg": 12 },
     { "unit": "inf_squad", "at": [22, 29], "facing_deg": 12 },
-    { "unit": "inf_squad", "at": [19, 30], "facing_deg": 12 }
+    { "unit": "inf_squad", "at": [20, 29], "facing_deg": 12 }
   ],
   "plate": "ui/menu_host_plate.jpg"
 }

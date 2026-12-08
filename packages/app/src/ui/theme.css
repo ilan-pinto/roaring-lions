@@ -4693,12 +4693,24 @@ body[data-outcome-beat] .rl-aar {
   content: '';
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--scrim) 72%, transparent);
+  background: color-mix(in srgb, var(--scrim) 38%, transparent);
 }
 /* Blurred, because the sharp plate fights the board for the eye: its buildings sit behind the region cards and the
    locked cards' dim text. The blur keeps the plate's colour and light, which is the job; the picture is the front door's. */
 .rl-menu__backdrop-img { filter: blur(0.5rem); transform: scale(1.06); }
-.rl-menu--plated:has(.rl-world) { background: color-mix(in srgb, var(--panel-bg) 55%, transparent); }
+.rl-menu--plated:has(.rl-world) { background: color-mix(in srgb, var(--panel-bg) 30%, transparent); }
+/* The footer band sat on the opaque panel colour; over the plate it would read as a dark box. It takes the frame's own
+   translucency (none of its own) while the plate is drawn, and keeps today's panel without one. */
+.rl-menu--plated:has(.rl-world) > .rl-menu__nav { background: none; }
+/* Over the plate the cards and the footer's buttons carry their own backing, so their text keeps the contrast it had on
+   the opaque panel: the locked cards' faded ink (--disabled-opacity) is the one that needs it most, and it rises a step
+   so it stays legible on the lighter ground. */
+.rl-menu--plated .rl-world__card { background: color-mix(in srgb, var(--panel-bg) 78%, transparent); }
+.rl-menu--plated .rl-world__card[data-status='locked'] { opacity: calc(var(--disabled-opacity) + 0.25); }
+.rl-menu--plated:has(.rl-world) > .rl-menu__nav .rl-menu__item { background-color: color-mix(in srgb, var(--panel-bg) 85%, transparent); }
+.rl-menu--plated:has(.rl-world) > .rl-menu__nav .rl-menu__item[data-kind='primary'] {
+  background-color: color-mix(in srgb, var(--good) 12%, color-mix(in srgb, var(--panel-bg) 85%, transparent));
+}
 /* A compact header on the campaign board (GH-2054): the lock-up's chevron mark, rule and unit line go and its name drops
    a size, with the theatre line and posture chip tucked under it. That hands the stage below the height it needs to
    grow while the cards still clear the footer at 1400x900 (the I3 budget in `.rl-world--3d .rl-world__stage`), and the
