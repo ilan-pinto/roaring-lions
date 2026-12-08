@@ -30,6 +30,7 @@ import { threeUrl } from '../golden-diff/capture-protocol';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPortOrAttach } from '../ui-review/port';
 import {
+  FIRE_READ_EXPRESSION,
   HERO_FRAMES,
   MAP_CORNERS_EXPRESSION,
   mapCoverage,
@@ -41,6 +42,8 @@ import {
   gpuRefusal,
   selectFrames,
   sheetHtml,
+  type DemolitionProbe,
+  type FireProbe,
   type FrameRecord,
   type SheetGpu,
 } from './hero-sheet-frames';
@@ -110,7 +113,10 @@ try {
         const got = await capture(page, url, script, png, `${TAG}:${f.scenario.id}`, f.scenario.mission !== undefined, undefined, dismissDeployGateByState);
         const corners = (await page.evaluate(MAP_CORNERS_EXPRESSION)) as { x: number; y: number }[];
         const coverage = mapCoverage(corners, got.rect.w, got.rect.h);
-        const wrong = frameRefusal(f, { ...got, mapCoverage: coverage });
+        const demolition = f.demolishes !== undefined ? ((await page.evaluate('window.__heroProbe ?? null')) as DemolitionProbe | null) : undefined;
+        // After the photograph: ten more ticks in the page, to count the fire events either side of the frame's tick.
+        const fire = f.exchange === true ? ((await page.evaluate(FIRE_READ_EXPRESSION)) as FireProbe) : undefined;
+        const wrong = frameRefusal(f, { ...got, mapCoverage: coverage, demolition, fire });
         if (wrong !== null) throw new Error(wrong);
         const rec: FrameRecord = {
           slot: f.slot,
@@ -128,6 +134,8 @@ try {
           quality: SHEET_CONDITIONS.quality,
           gpu,
           mapCoverage: Number(coverage.toFixed(3)),
+          ...(demolition !== undefined && demolition !== null ? { demolition } : {}),
+          ...(fire !== undefined ? { fire } : {}),
           backend: got.backend !== undefined ? `${got.backend.kind} ${got.backend.adapter ?? ''}`.trim() : 'unknown',
           evidence,
         };

@@ -34,6 +34,65 @@ export interface HeroFrame {
    * frames, so the lead judges one consistent sheet; `mapCoverage` is recorded on every frame either way.
    */
   readonly limitVoid?: boolean;
+  /**
+   * The box (tile coordinates, buildings whose centre is inside) a frame demolishes before it is shot. A frame that sets it is
+   * REFUSED unless the page reports (`window.__heroProbe`) that structures alive in the box dropped and that none of the dead
+   * still stands as a mesh: round 3 on Metal drew ten buildings standing and no rubble, and nothing said so.
+   */
+  readonly demolishes?: DemolitionBox;
+  /**
+   * True on a frame that must be shot inside an active exchange. The page counts the sim's `fire` events as they reach the renderer
+   * and the instrument reads the tally back (`FireProbe`): a frame with fewer than `MIN_FIRE_EVENTS_WITHIN_10` fire events within
+   * +-10 ticks of its tick is refused by name.
+   */
+  readonly exchange?: boolean;
+}
+
+/** Fire events within +-10 ticks of the capture tick, read back from the page: the ten ticks up to it, and the ten after the photograph. */
+export interface FireProbe {
+  readonly before: number;
+  readonly after: number;
+  readonly within10: number;
+}
+
+/** Frame 08 is refused with fewer than this many `fire` events within +-10 ticks of its tick ("several units firing"; tick 283 has 36). */
+export const MIN_FIRE_EVENTS_WITHIN_10 = 20;
+
+/**
+ * Page statements that tally every `fire` event the renderer is handed, by tick, into `window.__heroFire` (installed once, before the
+ * advance). The count is read after the photograph by `FIRE_READ_EXPRESSION`.
+ */
+export const FIRE_HOOK_STATEMENTS =
+  `{ const L = window.__lions; const r = L.renderer; window.__heroFire = {}; const o = r.onEvents.bind(r); ` +
+  `r.onEvents = (evs) => { for (const e of evs) if (e.kind === 'fire') window.__heroFire[L.sim.tickCount] = (window.__heroFire[L.sim.tickCount] || 0) + 1; return o(evs); }; }`;
+
+/** Run AFTER the photograph: runs ten more ticks (the picture is already taken) and returns the fire events in [T-10, T] and (T, T+10]. */
+export const FIRE_READ_EXPRESSION =
+  `(() => { const L = window.__lions; const T = L.sim.tickCount; L.step(10); const f = window.__heroFire; let before = 0, after = 0; ` +
+  `for (const k of Object.keys(f)) { const t = Number(k); if (t >= T - 10 && t <= T) before += f[k]; else if (t > T && t <= T + 10) after += f[k]; } ` +
+  `return { before, after, within10: before + after }; })()`;
+
+export interface DemolitionBox {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+/** What the demolition left in the page, read back after the photograph (`window.__heroProbe`). */
+export interface DemolitionProbe {
+  /** Structures whose centre is inside the box (alive or not) when the order ran. */
+  readonly inBox: number;
+  /** Structures alive in the box before the order, and after the one tick that carries it out. */
+  readonly aliveBefore: number;
+  readonly aliveAfter: number;
+  /** Dead structures in the box still drawn as their standing mesh after the settle (a wreck that never swapped in). */
+  readonly standingAfterSettle: number;
+  /** Wall-clock milliseconds the script waited, past the 100 frames, for the wreck swap (the wreck's textures decode off the frame loop). */
+  readonly waitedMs: number;
+  /** The structures the order brought down and the ones standing within 10 tiles of the box afterwards: type id and centre tile. */
+  readonly destroyed: readonly { type: string; x: number; y: number }[];
+  readonly survivors: readonly { type: string; x: number; y: number }[];
 }
 
 /** The conditions every frame is shot under. One place, so the manifest cannot drift from the doc. */
@@ -51,8 +110,45 @@ export const SHEET_CONDITIONS = {
  *  recon drone can see draws the force's fire (muzzle and blast lights) on some maps, and the earlier the tick the less of that. */
 const SANDBOX_TICK = 60;
 
-/** Frame 08's tick: well into the push (the attack-move is queued at tick 20), when both sides are firing and the first wrecks are down. */
-const FIREFIGHT_TICK = 520;
+/**
+ * Frame 08's tick, chosen from the sim's own fire events. The mission fires in two bursts only: ticks 263 to 327 and 410 to 424
+ * (a survey of `beit_sahwan_3_clearance` with the attack-move queued at tick 20, run to tick 1400, counting `fire` events per tick;
+ * the sim is deterministic, so the survey holds on any GPU). Tick 520, the round 1-3 choice, has NO fire event within 10 ticks of it:
+ * the Metal run photographed a column halted under no fire. Tick 283 has 36 fire events within +-10 ticks (15 in the ten ticks to it,
+ * 21 in the ten after) and is inside the heaviest stretch (tick 280 to 295).
+ */
+const FIREFIGHT_TICK = 283;
+
+/** Frame 10's demolition box: the two apartment blocks, the houses, the arcade and the sheds of beit_sahwan_outskirts. */
+export const RUBBLE_BOX: DemolitionBox = { minX: 20, maxX: 40, minY: 24, maxY: 40 };
+
+/**
+ * Page statements (a block; the script is async) that demolish every building whose centre is inside `box` and settle the picture:
+ *  1. count the structures alive in the box, `sim.debugDestroyStructure` each, run the ONE tick that carries it out, count again;
+ *  2. 100 frames of 50 ms: the shroud (2.4 s) and the swap hold (420 ms) run on the FRAME clock, which `step(n)` barely advances;
+ *  3. WAIT ON THE WALL CLOCK until no dead structure in the box still stands as a mesh. A wreck whose textures are still encoded
+ *     keeps the standing clone until they decode (GH-469, `coldWreckTypes`), and the decode is a promise: no number of frames
+ *     run in one script task lets it resolve. Round 3 on Metal photographed ten buildings standing and no rubble for this reason;
+ *  4. 100 more frames, so the wreck's settle (a growth on the frame clock) has finished;
+ *  5. write the probe (`window.__heroProbe`, a `DemolitionProbe`) the instrument reads back and holds the frame to.
+ */
+export function demolitionStatements(box: DemolitionBox): string {
+  return (
+    `{ const L = window.__lions; const s = L.sim; const r = L.renderer; ` +
+    `const ids = []; for (let i = 0; i < s.structureCount; i++) { const x = s.structures.cx[i] / 65536, y = s.structures.cy[i] / 65536; ` +
+    `if (x >= ${box.minX} && x <= ${box.maxX} && y >= ${box.minY} && y <= ${box.maxY}) ids.push(i); } ` +
+    `const alive = () => ids.filter((i) => s.structures.alive[i] === 1).length; ` +
+    `const standing = () => ids.filter((i) => s.structures.alive[i] !== 1 && (r.buildingMeshIdleEntities.has(i) || r.structureInstances.hasIdle(i))).length; ` +
+    `const aliveBefore = alive(); for (const i of ids) s.debugDestroyStructure(i); L.step(1); const aliveAfter = alive(); ` +
+    `for (let k = 0; k < 100; k++) r.frame(1, 50); ` +
+    `let waitedMs = 0; while (standing() > 0 && waitedMs < 20000) { await new Promise((res) => setTimeout(res, 100)); waitedMs += 100; r.frame(1, 50); } ` +
+    `for (let k = 0; k < 100; k++) r.frame(1, 50); ` +
+    `const at = (i) => ({ type: s.structureTypes[s.structures.typeIdx[i]].id, x: Math.round(s.structures.cx[i] / 655.36) / 100, y: Math.round(s.structures.cy[i] / 655.36) / 100 }); ` +
+    `const near = []; for (let i = 0; i < s.structureCount; i++) { if (ids.includes(i) || s.structures.alive[i] !== 1) continue; const x = s.structures.cx[i] / 65536, y = s.structures.cy[i] / 65536; ` +
+    `if (x >= ${box.minX} - 10 && x <= ${box.maxX} + 10 && y >= ${box.minY} - 10 && y <= ${box.maxY} + 10) near.push(i); } ` +
+    `window.__heroProbe = { inBox: ids.length, aliveBefore, aliveAfter, standingAfterSettle: standing(), waitedMs, destroyed: ids.map(at), survivors: near.map(at) }; }`
+  );
+}
 
 export const HERO_FRAMES: readonly HeroFrame[] = [
   {
@@ -174,13 +270,14 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   {
     slot: '08',
     limitVoid: true,
+    exchange: true,
     title: 'Firefight by day',
     proves: 'Real combat in a real mission: tracers, impacts, smoke, wrecks and the response of buildings, the frame with the most effects in it.',
     failsIf: 'An effect is brighter than the unit it is on, a muzzle flash or blast hides the squad that caused it, or smoke flattens the value of the whole frame.',
     scenario: {
       id: 'firefight-day',
       description:
-        'beit_sahwan_3_clearance, attackMove queued at tick 20 for ids 0 to 7, tick 520 (the advance run frame by frame, so the flash lights age as they do in play), camera tile (21, 21), zoom 1 (the gate’s `combat` orders at play zoom).',
+        'beit_sahwan_3_clearance, attackMove queued at tick 20 for ids 0 to 7, tick 283, inside the exchange (the advance run frame by frame, so the flash lights age as they do in play), camera tile (21, 21), zoom 1 (the gate’s `combat` orders at play zoom).',
       mission: 'beit_sahwan_3_clearance',
       cameraTile: [21, 21],
       ticks: FIREFIGHT_TICK,
@@ -191,6 +288,7 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
         commands: [
           "window.__lions.sim.queueCommand({ kind: 'attackMove', ids: [0,1,2,3,4,5,6,7], " +
             'x: Math.round(20 * 65536), y: Math.round(20 * 65536) });',
+          FIRE_HOOK_STATEMENTS,
           // The advance to the capture tick is done HERE, frame by frame, and not by the generic `step(n)`: `step(n)` runs n sim ticks
           // and renders ONE frame, so every flash the fight spawned is still at age 0 when it is photographed, and a full pool of
           // eight lights admits no later flash (flash-light.ts). That is the six bloom discs the Metal run saw. Here the frame clock
@@ -223,29 +321,19 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   {
     slot: '10',
     limitVoid: true,
+    demolishes: RUBBLE_BOX,
     title: 'Rubble and aftermath',
     proves: 'What a fight leaves behind: collapsed houses, dust and debris on the ground. The persistent marks the player lives with for the rest of a mission.',
     failsIf: 'Rubble reads as a flat grey patch, or the debris is a different material family from the standing buildings beside it.',
     scenario: {
       id: 'rubble-aftermath',
       description:
-        'beit_sahwan_outskirts, camera tile (27, 28), zoom 1: a scripted demolition at tick 100 (`sim.debugDestroyStructure` on every building whose centre is inside the box (22..33, 23..34)), shot at tick 320 (11 s on), so the settled rubble, what dust is left and the debris are in frame. No firing (the force is at the west edge, in the frame’s top-left corner).',
+        'beit_sahwan_outskirts, camera tile (27, 28), zoom 1: a scripted demolition at tick 100 (`sim.debugDestroyStructure` on every building whose centre is inside the box (20..40, 24..40): the clinic, the shanty, the apartment and the house), shot at tick 320 (11 s on), so the settled rubble, what dust is left and the debris are in frame. No firing (the force is at the west edge, in the frame’s top-left corner).',
       sandboxMap: 'beit_sahwan_outskirts',
       cameraTile: [27, 28],
       ticks: 320,
       targetTick: 320,
-      orders: {
-        atTick: 100,
-        commands: [
-          '{ const s = window.__lions.sim; for (let i = 0; i < s.structureCount; i++) { if (s.structures.alive[i] !== 1) continue; ' +
-            'const x = s.structures.cx[i] / 65536, y = s.structures.cy[i] / 65536; ' +
-            'if (x >= 22 && x <= 33 && y >= 23 && y <= 34) s.debugDestroyStructure(i); } ' +
-            // `step(n)` renders ONE frame at its end, so the collapse shroud and the building's wreck swap (both on the FRAME clock)
-            // would still be at their first frame at tick 320: the standing building, debris in the air. 100 frames of 50 ms
-            // is 5 s of frame clock, past the shroud (2.4 s) and the swap hold (420 ms).
-            'window.__lions.step(1); for (let k = 0; k < 100; k++) window.__lions.renderer.frame(1, 50); }',
-        ],
-      },
+      orders: { atTick: 100, commands: [demolitionStatements(RUBBLE_BOX)] },
       zoom: 1,
     },
   },
@@ -421,17 +509,33 @@ export interface FrameRecord {
   readonly backend: string;
   /** The share of the frame that is playable map (1 minus the off-map void). */
   readonly mapCoverage: number;
+  /** Fire events within +-10 ticks of the frame's tick, on the frame shot inside an exchange (08); absent elsewhere. */
+  readonly fire?: FireProbe;
+  /** What the demolition left, on the frame that demolishes (10); absent elsewhere. */
+  readonly demolition?: DemolitionProbe;
   /** False on a dry run: the lead does not judge it. */
   readonly evidence: boolean;
 }
 
 /** Why a captured frame is refused after the fact: it is not the frame the doc promised. `null` is a pass. */
-export function frameRefusal(f: HeroFrame, got: { tick: number; camera: { zoom: number }; dpr: number; mapCoverage?: number }): string | null {
+export function frameRefusal(f: HeroFrame, got: { tick: number; camera: { zoom: number }; dpr: number; mapCoverage?: number; demolition?: DemolitionProbe | null; fire?: FireProbe | null }): string | null {
   const want = f.scenario.targetTick ?? f.scenario.ticks;
   if (got.tick !== want) return `${f.scenario.id}: shot at tick ${got.tick}, the sheet says ${want}`;
   if (got.camera.zoom !== SHEET_CONDITIONS.zoom) return `${f.scenario.id}: shot at zoom ${got.camera.zoom}, the sheet says ${SHEET_CONDITIONS.zoom}`;
   if (f.limitVoid === true && got.mapCoverage !== undefined && 1 - got.mapCoverage > MAX_VOID_FRACTION + 1e-9) {
     return `${f.scenario.id}: ${Math.round((1 - got.mapCoverage) * 100)}% of the frame is off-map void, the sheet allows ${Math.round(MAX_VOID_FRACTION * 100)}%`;
+  }
+  if (f.demolishes !== undefined) {
+    const d = got.demolition;
+    if (d === undefined || d === null) return `${f.scenario.id}: the page reported no demolition (window.__heroProbe is missing), so nothing says the buildings fell`;
+    if (d.aliveBefore <= 0) return `${f.scenario.id}: no structure was alive inside the demolition box when the order ran (${d.inBox} in the box), so there was nothing to demolish`;
+    if (d.aliveAfter >= d.aliveBefore) return `${f.scenario.id}: structures alive in the box did not drop (${d.aliveBefore} before the order, ${d.aliveAfter} after)`;
+    if (d.standingAfterSettle > 0) return `${f.scenario.id}: ${d.standingAfterSettle} dead structure(s) in the box still draw as their standing mesh after ${d.waitedMs} ms of waiting; the wreck swap never drew`;
+  }
+  if (f.exchange === true) {
+    const x = got.fire;
+    if (x === undefined || x === null) return `${f.scenario.id}: no fire-event count was read back, so nothing says the frame is inside an exchange`;
+    if (x.within10 < MIN_FIRE_EVENTS_WITHIN_10) return `${f.scenario.id}: only ${x.within10} fire events within 10 ticks of tick ${got.tick}, the sheet needs ${MIN_FIRE_EVENTS_WITHIN_10}: the frame is not inside an exchange`;
   }
   return null;
 }

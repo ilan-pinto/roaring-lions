@@ -21,8 +21,11 @@ import {
   HIDE_CHROME_STATEMENTS,
   conditionsLine,
   frameById,
+  FIRE_HOOK_STATEMENTS,
+  FIRE_READ_EXPRESSION,
   frameRefusal,
   frameScript,
+  MIN_FIRE_EVENTS_WITHIN_10,
   frameStem,
   gpuRefusal,
   selectFrames,
@@ -41,7 +44,7 @@ const EXPECTED: ReadonlyArray<readonly [string, string, string, readonly string[
   ['05', 'highland-crest', 'sandbox:long_crest', [], 'tile:22,22', 60, 1],
   ['06', 'wetland-rain', 'sandbox:jebel_matar', [], 'tile:24,26', 60, 1],
   ['07', 'village-dusk', 'sandbox:wadi_halam_4', ['tod=dusk'], 'tile:22,24', 60, 1],
-  ['08', 'firefight-day', 'mission:beit_sahwan_3_clearance', [], 'tile:21,21', 520, 1],
+  ['08', 'firefight-day', 'mission:beit_sahwan_3_clearance', [], 'tile:21,21', 283, 1],
   ['09', 'column-dusk', 'sandbox:beit_sahwan_outskirts', ['tod=dusk'], 'tile:20,26', 140, 1],
   ['10', 'rubble-aftermath', 'sandbox:beit_sahwan_outskirts', [], 'tile:27,28', 320, 1],
 ];
@@ -115,7 +118,7 @@ describe('hero sheet frames (GH-2057)', () => {
   it('conditionsLine names map or mission, flags, camera, tick and zoom', () => {
     const line = conditionsLine(HERO_FRAMES[6]!);
     expect(line).toBe('sandbox=wadi_halam_4&tod=dusk, tile (22, 24), tick 60, zoom 1');
-    expect(conditionsLine(HERO_FRAMES[7]!)).toBe('mission=beit_sahwan_3_clearance, tile (21, 21), tick 520, zoom 1');
+    expect(conditionsLine(HERO_FRAMES[7]!)).toBe('mission=beit_sahwan_3_clearance, tile (21, 21), tick 283, zoom 1');
   });
 
   it('no two frames are near-twins: one map twice means a time-of-day twin or a camera 7+ tiles apart', () => {
@@ -139,8 +142,49 @@ describe('hero sheet frames (GH-2057)', () => {
     const text = (o?.commands ?? []).join('\n');
     expect(text).toContain('debugDestroyStructure');
     // 100 frames x 50 ms = 5 s of frame clock, past COLLAPSE_SHROUD_DURATION_MS (2400) and the swap hold (420).
-    expect(text).toMatch(/k < 100; k\+\+\) window\.__lions\.renderer\.frame\(1, 50\)/);
+    expect(text).toMatch(/k < 100; k\+\+\) r\.frame\(1, 50\)/);
+    // The wreck's textures decode off the frame loop: the script must also wait on the wall clock for the swap (GH-469).
+    expect(text).toContain('await new Promise((res) => setTimeout(res, 100))');
+    expect(f.demolishes).toEqual({ minX: 20, maxX: 40, minY: 24, maxY: 40 });
+    expect(text).toContain('x >= 20 && x <= 40 && y >= 24 && y <= 40');
     expect((f.scenario.targetTick ?? 0) - (o?.atTick ?? 0)).toBeGreaterThanOrEqual(200);
+  });
+
+  it('frameRefusal: frame 10 is refused unless the structures in its box dropped and none still stands', () => {
+    const f = frameById('rubble-aftermath');
+    const ok = { tick: 320, camera: { zoom: 1 }, dpr: 2, mapCoverage: 0.85 };
+    const probe = { inBox: 14, aliveBefore: 12, aliveAfter: 0, standingAfterSettle: 0, waitedMs: 300, destroyed: [], survivors: [] };
+    expect(frameRefusal(f, { ...ok, demolition: probe })).toBeNull();
+    expect(frameRefusal(f, ok)).toMatch(/no demolition/);
+    expect(frameRefusal(f, { ...ok, demolition: null })).toMatch(/no demolition/);
+    expect(frameRefusal(f, { ...ok, demolition: { ...probe, inBox: 0, aliveBefore: 0, aliveAfter: 0 } })).toMatch(/nothing to demolish/);
+    expect(frameRefusal(f, { ...ok, demolition: { ...probe, aliveAfter: 12 } })).toMatch(/did not drop \(12 before the order, 12 after\)/);
+    expect(frameRefusal(f, { ...ok, demolition: { ...probe, standingAfterSettle: 3, waitedMs: 20000 } })).toMatch(/3 dead structure\(s\).*still draw as their standing mesh/);
+    // A frame that demolishes nothing is not held to a probe.
+    expect(frameRefusal(frameById('arid-town'), { ...ok, tick: frameById('arid-town').scenario.targetTick ?? -1 })).toBeNull();
+  });
+
+  it('frameRefusal: frame 08 is refused unless it is shot inside an exchange (fire events within +-10 ticks)', () => {
+    const f = frameById('firefight-day');
+    const ok = { tick: 283, camera: { zoom: 1 }, dpr: 2, mapCoverage: 0.85 };
+    expect(MIN_FIRE_EVENTS_WITHIN_10).toBe(20);
+    expect(frameRefusal(f, { ...ok, fire: { before: 15, after: 21, within10: 36 } })).toBeNull();
+    expect(frameRefusal(f, { ...ok, fire: { before: 10, after: 10, within10: 20 } })).toBeNull();
+    // Tick 520, the old choice: a column halted, no fire event within 10 ticks (survey of the mission, GH-2057 round 4).
+    expect(frameRefusal(f, { ...ok, tick: 520, fire: { before: 0, after: 0, within10: 0 } })).toMatch(/shot at tick 520/);
+    expect(frameRefusal(f, { ...ok, fire: { before: 0, after: 0, within10: 0 } })).toMatch(/only 0 fire events within 10 ticks of tick 283/);
+    expect(frameRefusal(f, { ...ok, fire: { before: 9, after: 10, within10: 19 } })).toMatch(/only 19 fire events/);
+    expect(frameRefusal(f, ok)).toMatch(/no fire-event count/);
+  });
+
+  it('frame 08 installs the fire tally before it advances, and reads it back for the +-10 window', () => {
+    const f = frameById('firefight-day');
+    const cmds = f.scenario.orders?.commands ?? [];
+    expect(cmds).toContain(FIRE_HOOK_STATEMENTS);
+    expect(cmds.indexOf(FIRE_HOOK_STATEMENTS)).toBeLessThan(cmds.findIndex((c) => c.includes('while (L.sim.tickCount < T')));
+    expect(FIRE_READ_EXPRESSION).toContain('L.step(10)');
+    expect(f.exchange).toBe(true);
+    expect(f.scenario.targetTick).toBe(283);
   });
 
   it('frame 08 runs its advance frame by frame, so the blast lights age as they do in play (not six full-strength discs)', () => {
