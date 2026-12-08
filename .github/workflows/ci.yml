@@ -817,6 +817,9 @@ jobs:
 
   # REPORT ONLY: every step is continue-on-error, and `visual` does not wait for this job.
   visual-shots:
+    # GH-2168: off pull requests. A dev push, the nightly's dispatch, a main push and a manual dispatch still run it; a PR run skips it, and the
+    # gatekeeper reads a skipped run outside REQUIRED_RUNS as green (tools/src/ci/report-only-off-prs.test.ts pins both halves).
+    if: github.event_name != 'pull_request'
     # REPORT-ONLY JOB, so EVERY step is `continue-on-error` (setup included), never the job: a job-level `continue-on-error` can still
     # leave this job's check run `failure` in the Checks API, and the gatekeeper reads check runs and needs every one green. An install or
     # checkout flake here would otherwise block every PR. tools/src/ci/report-only-steps.test.ts pins it.
@@ -989,6 +992,9 @@ jobs:
   # Each arm is also timed (the wall-clock line in the step summary), because design section 4 turns this from per-PR to
   # nightly-only if the wgpu arm needs more than 3x the legacy arm's time.
   visual-backends:
+    # GH-2168: off pull requests (both arms), like visual-shots and visual-parity. A render PR that names the webgpu arm as its witness gets a
+    # manual dispatch of this workflow on its branch before merge. Pinned by tools/src/ci/report-only-off-prs.test.ts.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # last 20 runs 9-44 min (webgpu arm slowest); 1.6x the slowest
     timeout-minutes: 70
@@ -1119,7 +1125,8 @@ jobs:
   # votes the bands in at the P1 sheet. Nothing here can turn the PR red.
   visual-parity:
     needs: visual-backends
-    if: ${{ !cancelled() }}
+    # GH-2168: off pull requests. `!cancelled()` alone would still run it on a PR, after its skipped `needs`, so the event is named here too.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     # last 20 runs 17-35 min; 1.6x the slowest
     timeout-minutes: 55
