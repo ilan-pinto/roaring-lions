@@ -1,54 +1,54 @@
 {
   "beit_sahwan_0_tutorial": {
     "name": "Working Up",
-    "briefing": "Nothing here is contested yet. The battalion has given you a corner of the training area, one rifle squad, and a drone over the far side of the range to spot for you. The rest arrives a piece at a time as you get to it. Learn what each of them is for. Nothing you lose here comes off the roster, and nothing you learn here is free later. Work through it at your own pace; nothing out here is trying to beat the clock.",
+    "briefing": "Nothing here is contested yet. The battalion has lent you a corner of the training area, one rifle squad, and a drone over the far side of the range. The rest arrives a piece at a time as you get to it, and there are people by the clinic waiting to be brought in. Learn what each piece is for. Nothing you lose here comes off the roster, and nothing you learn here is free later. Before you fire, hold the cursor over the target: the panel says whether the shot is worth taking.",
     "sections": {
-      "situation": "Nothing here is contested yet. The battalion has given you a corner of the training area, one rifle squad, and a drone over the far side of the range to spot for you.",
-      "mission": "The rest arrives a piece at a time as you get to it. Learn what each of them is for.",
-      "notes": "Nothing you lose here comes off the roster, and nothing you learn here is free later. Work through it at your own pace; nothing out here is trying to beat the clock."
+      "situation": "Nothing here is contested yet. The battalion has lent you a corner of the training area, one rifle squad, and a drone over the far side of the range.",
+      "mission": "The rest arrives a piece at a time as you get to it, and there are people by the clinic waiting to be brought in. Learn what each piece is for.",
+      "notes": "Nothing you lose here comes off the roster, and nothing you learn here is free later. Before you fire, hold the cursor over the target: the panel says whether the shot is worth taking."
     },
     "debrief": {
       "victory": "That is everything the battalion will hand you. Next week none of it is a demonstration."
     },
     "objectives": {
       "work_up": "Work through the training area",
-      "bring_them_in": "Bring the two civilians to the refuge"
+      "bring_them_in": "Bring two people to the refuge inside ten minutes"
     },
     "triggers": {
-      "contact_east": "Contact east, in the open",
-      "contacts_ahead": "Four contacts on the range",
+      "contact_east": "Movement in the open to the east",
+      "contacts_ahead": "Contacts appear across the range",
       "deliver_second_squad": "Second rifle squad arrives",
       "enter_rocks": "Jeep arrives on the road",
       "deliver_mortar": "Mortar team arrives",
-      "contact_by_the_clinic": "Enemy digging by the clinic",
-      "digger_at_the_camp": "Someone digging by the camp"
+      "contact_by_the_clinic": "Enemy seen digging by the clinic",
+      "digger_at_the_camp": "Someone is digging by the camp"
     },
     "src": {
       "name": "09192e96",
-      "briefing": "21004df7",
+      "briefing": "8ceaca2b",
       "objectives.work_up": "fadba5cc",
-      "objectives.bring_them_in": "49b6d5ef",
-      "triggers.contact_east": "a42dbd8b",
-      "triggers.contacts_ahead": "8592ff52",
+      "objectives.bring_them_in": "80154af6",
+      "triggers.contact_east": "5f937bd1",
+      "triggers.contacts_ahead": "cd6b2e31",
       "triggers.deliver_second_squad": "b82a6738",
       "triggers.enter_rocks": "02ed4c51",
       "triggers.deliver_mortar": "5f150bba",
-      "triggers.contact_by_the_clinic": "42f88625",
-      "triggers.digger_at_the_camp": "6414a27e",
+      "triggers.contact_by_the_clinic": "6d9300e0",
+      "triggers.digger_at_the_camp": "b1bdc5bc",
       "debrief.victory": "84b7cb6b",
-      "sections.situation": "0aeb69b0",
-      "sections.mission": "db2abc87",
-      "sections.notes": "7561fe3b"
+      "sections.situation": "bfca517c",
+      "sections.mission": "b011306e",
+      "sections.notes": "d2a5c33f"
     }
   },
   "beit_sahwan_1_recon": {
     "name": "Beit Sahwan I — Recon",
-    "briefing": "Before anything moves on Beit Sahwan, Idit needs the picture: six garrison positions, and the ATGM pair that overlooks the east road. An identification takes eyes held on a position, not a glance. The battalion has attached one of everything it owns — armor, an IFV, mortars, scouts and a drone — so use this approach to learn your tools. Push the drone east, keep the heavy metal back as a screen, and do not get decisively engaged. The mortar does not care who is under it. What you find and who you bring home is what the brigade fights with next week.",
+    "briefing": "Nothing in Beit Sahwan is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification. Build the picture before anything moves on the town, and do not get decisively engaged. The battalion has lent you one of everything it owns, so learn what each is for on the way in. Push the drone east and keep the armour back as a screen: what you find and who you bring home is what the brigade fights with next week.",
     "sections": {
-      "situation": "Before anything moves on Beit Sahwan, Idit needs the picture: six garrison positions, and the ATGM pair that overlooks the east road. An identification takes eyes held on a position, not a glance.",
-      "mission": "The battalion has attached one of everything it owns — armor, an IFV, mortars, scouts and a drone — so use this approach to learn your tools.",
-      "execution": "Push the drone east, keep the heavy metal back as a screen, and do not get decisively engaged.",
-      "notes": "The mortar does not care who is under it. What you find and who you bring home is what the brigade fights with next week."
+      "situation": "Nothing in Beit Sahwan is confirmed yet: the garrison is in the houses, and an anti-tank pair is thought to have the east road. A position counts only while eyes stay on it; a glance is not an identification.",
+      "mission": "Build the picture before anything moves on the town, and do not get decisively engaged.",
+      "execution": "The battalion has lent you one of everything it owns, so learn what each is for on the way in.",
+      "notes": "Push the drone east and keep the armour back as a screen: what you find and who you bring home is what the brigade fights with next week."
     },
     "debrief": {
       "victory": "That is the district on a board for the first time. Everything after this is us choosing where to go into it."
@@ -70,16 +70,16 @@
     },
     "src": {
       "name": "06bf94d8",
-      "briefing": "a69918cf",
+      "briefing": "5ed3f32e",
       "objectives.picture": "d9d3e148",
       "objectives.hvt_seen": "1b7d3ec3",
       "objectives.find_the_column": "1a0b4baa",
       "triggers.hunt_the_scouts": "255b9f64",
       "debrief.victory": "f9b3eaaa",
-      "sections.situation": "2ced46e8",
-      "sections.mission": "08bda4b5",
-      "sections.execution": "0788c41b",
-      "sections.notes": "e6ef8ccf",
+      "sections.situation": "1e58dd08",
+      "sections.mission": "aaf24523",
+      "sections.execution": "3427ac6c",
+      "sections.notes": "f718a227",
       "objective_say.picture": "2d3d69cb",
       "objective_say.hvt_seen": "7b7a64a8",
       "trigger_say.hunt_the_scouts": "f40723f1"
@@ -87,12 +87,12 @@
   },
   "beit_sahwan_2_foothold": {
     "name": "Beit Sahwan II — Foothold",
-    "briefing": "The battalion has its foothold on the western terraces and Ashwar knows it. Idit is reading spoil in the dry channel below the line — disturbed earth creeping toward you, which means a crew is cutting a shaft out of town right now. Take the crest of the top terrace and hold it for five minutes while the engineers dig in behind you. The corridor delivers reinforcements — spend them well; what survives tonight clears the town tomorrow. You hold the top terrace and everything they send has to climb out of the channel to reach you. Ashwar dug this ground for years before the war reached it, and a route that comes up in the channel bed under your wall is worth more to them than every man they will spend in front of it. Keep the Yahalom engineers alive; they are the only team that can bring a tunnel down.",
+    "briefing": "Fresh spoil is creeping up the dry channel below the western terraces, toward our line. That is a crew cutting a shaft out of town right now, under ground Ashwar has known for years. Take the crest of the top terrace and hold it while the engineers dig in behind you. Everything they send has to climb out of the channel to reach you. Keep the engineers alive: they are the only team that can bring a tunnel down, and what survives tonight clears the town tomorrow.",
     "sections": {
-      "situation": "The battalion has its foothold on the western terraces and Ashwar knows it. Idit is reading spoil in the dry channel below the line — disturbed earth creeping toward you, which means a crew is cutting a shaft out of town right now.",
-      "mission": "Take the crest of the top terrace and hold it for five minutes while the engineers dig in behind you.",
-      "execution": "The corridor delivers reinforcements — spend them well; what survives tonight clears the town tomorrow. You hold the top terrace and everything they send has to climb out of the channel to reach you. Ashwar dug this ground for years before the war reached it, and a route that comes up in the channel bed under your wall is worth more to them than every man they will spend in front of it.",
-      "notes": "Keep the Yahalom engineers alive; they are the only team that can bring a tunnel down."
+      "situation": "Fresh spoil is creeping up the dry channel below the western terraces, toward our line. That is a crew cutting a shaft out of town right now, under ground Ashwar has known for years.",
+      "mission": "Take the crest of the top terrace and hold it while the engineers dig in behind you.",
+      "execution": "Everything they send has to climb out of the channel to reach you.",
+      "notes": "Keep the engineers alive: they are the only team that can bring a tunnel down, and what survives tonight clears the town tomorrow."
     },
     "debrief": {
       "victory": "They spent a night's men on a line they did not want, to buy a day on a shaft they did."
@@ -118,16 +118,16 @@
     },
     "src": {
       "name": "1f3d0fae",
-      "briefing": "dfd7170c",
+      "briefing": "80e5d416",
       "objectives.hold_west": "9d60b14f",
       "objectives.collapse_tunnel": "442823a4",
       "triggers.flank_delivery_rolls": "131a11b3",
       "triggers.flank_delivery_drops": "ffa7ef5c",
       "debrief.victory": "87631977",
-      "sections.situation": "95d0f0d1",
-      "sections.mission": "b003c902",
-      "sections.execution": "a66cfd9f",
-      "sections.notes": "d320d7fc",
+      "sections.situation": "02c1a11b",
+      "sections.mission": "8c428a91",
+      "sections.execution": "d8c47bff",
+      "sections.notes": "8c801a9d",
       "objective_say.collapse_tunnel": "537e3e43",
       "trigger_say.flank_delivery_rolls": "156a09bc",
       "trigger_say.flank_delivery_drops": "a18b2fe5",
@@ -137,45 +137,45 @@
   },
   "beit_sahwan_3_clearance": {
     "name": "Beit Sahwan III — Clearance",
-    "briefing": "Idit's picture comes with you: at least one AT position dug in along the western approach, and the ATGM cell overlooking the eastern road. The fire plan is Nadir Sahim's; her section files him as SPADE. A company minus probes the old town. Identify the garrison before committing armour, destroy that cell before the follow-on convoy can move, then take the town centre and hold it. Hold means no enemy inside the town centre within six tiles of your people there. A cell you stay six tiles clear of does not stop the clock, and you will not be asked to dig it out. The district is not empty: residents shelter among the buildings and the clinic on the southern block is protected. Sahim knows it: he holds a position inside the clinic block itself, on the doorstep of the town centre you have to take. The old town is blocks of masonry with rubble in every alley. Only infantry can use those lanes, so armour lives on the two boulevards and nothing sees further than three to five tiles. Heavy ordnance near either will be judged: rifles and the Eitan's remote gun may work in there. Autocannon and tank fire may not — bring them near it and you will be billed for every second they can see it. Engineers are attached: they can bring a held building down around its defenders, but they must stand beside it long enough to set the charges. The militia hold the houses themselves: rounds will not reach them through masonry, so each building must come down or be cleared. Mind what you level — the civic hall is not a target.",
+    "briefing": "The fire plan is Nadir Sahim's, filed as SPADE: an anti-tank cell over the east road, rifles inside the houses, and Sahim himself inside the clinic block. Residents still shelter among the buildings, and the clinic is protected. Destroy the cell on the east road so the convoy can move, then take the town centre and hold it against anything that comes near your people. Rounds will not go through masonry: engineers bring a held house down, or infantry clears it. Rifles may work near the clinic and the civic hall; autocannon and tank fire may not — bring them near either and you will be billed for every second they can see it.",
     "sections": {
-      "situation": "Idit's picture comes with you: at least one AT position dug in along the western approach, and the ATGM cell overlooking the eastern road. The fire plan is Nadir Sahim's; her section files him as SPADE.",
-      "mission": "A company minus probes the old town. Identify the garrison before committing armour, destroy that cell before the follow-on convoy can move, then take the town centre and hold it. Hold means no enemy inside the town centre within six tiles of your people there. A cell you stay six tiles clear of does not stop the clock, and you will not be asked to dig it out.",
-      "execution": "The district is not empty: residents shelter among the buildings and the clinic on the southern block is protected. Sahim knows it: he holds a position inside the clinic block itself, on the doorstep of the town centre you have to take. The old town is blocks of masonry with rubble in every alley. Only infantry can use those lanes, so armour lives on the two boulevards and nothing sees further than three to five tiles. Heavy ordnance near either will be judged: rifles and the Eitan's remote gun may work in there. Autocannon and tank fire may not — bring them near it and you will be billed for every second they can see it. Engineers are attached: they can bring a held building down around its defenders, but they must stand beside it long enough to set the charges. The militia hold the houses themselves: rounds will not reach them through masonry, so each building must come down or be cleared.",
-      "notes": "Mind what you level — the civic hall is not a target."
+      "situation": "The fire plan is Nadir Sahim's, filed as SPADE: an anti-tank cell over the east road, rifles inside the houses, and Sahim himself inside the clinic block. Residents still shelter among the buildings, and the clinic is protected.",
+      "mission": "Destroy the cell on the east road so the convoy can move, then take the town centre and hold it against anything that comes near your people.",
+      "execution": "Rounds will not go through masonry: engineers bring a held house down, or infantry clears it.",
+      "notes": "Rifles may work near the clinic and the civic hall; autocannon and tank fire may not — bring them near either and you will be billed for every second they can see it."
     },
     "debrief": {
       "victory": "The town is ours and the block is still standing. Both of those were the objective.",
-      "defeat": "Conduct went under forty at the clinic block. That is the mission, and it is also the next three."
+      "defeat": "The town centre is still his. Whatever we spent getting this close comes out of the next three."
     },
     "objectives": {
       "picture": "Build the picture: identify four garrison positions",
       "kill_atgm": "Destroy the ATGM cell overlooking the east road",
-      "take_town": "Take the town centre and hold it for 20 seconds"
+      "take_town": "Take the town centre and hold it for twenty seconds"
     },
     "objective_say": {
       "kill_atgm": "East road is clear of it. The convoy can move whenever you say.",
       "take_town": "Town centre is ours. Nobody goes into the southern block for any reason."
     },
     "triggers": {
-      "reserve_counterattack": "Southern reserve commits to town centre"
+      "reserve_counterattack": "Southern reserve runs for the town centre"
     },
     "trigger_say": {
       "reserve_counterattack": "The southern cell has left its own block and is running for the town centre. He has decided he can spend it."
     },
     "src": {
       "name": "d4c3847b",
-      "briefing": "535b9893",
+      "briefing": "b397b149",
       "objectives.picture": "b16746a0",
       "objectives.kill_atgm": "9f6c1178",
-      "objectives.take_town": "c15b9f38",
-      "triggers.reserve_counterattack": "d2fe8fa0",
+      "objectives.take_town": "d7b33717",
+      "triggers.reserve_counterattack": "bed040e8",
       "debrief.victory": "5f4863a7",
-      "debrief.defeat": "d465cfe9",
-      "sections.situation": "97cf6655",
-      "sections.mission": "3833b6f6",
-      "sections.execution": "120ac4d3",
-      "sections.notes": "768019bf",
+      "debrief.defeat": "2ba722bf",
+      "sections.situation": "e0ed7733",
+      "sections.mission": "e7631a8c",
+      "sections.execution": "3dd68310",
+      "sections.notes": "1b0e6565",
       "objective_say.kill_atgm": "deba2d94",
       "objective_say.take_town": "ebaefdfd",
       "trigger_say.reserve_counterattack": "f6a37ec0"
@@ -183,26 +183,26 @@
   },
   "beit_sahwan_4_subterranean": {
     "name": "Beit Sahwan IV — Subterranean",
-    "briefing": "The town is ours and the fighting has not stopped. Rounds come from empty ground, the shooters are gone before the echo, and the reason is under your feet. Nadir Sahim mined this district years before we reached it and he has not left it. He holds the north shaft head on the floor of the old limestone quarry, with four people beside him who have been out of reach since the first morning. Fifteen people are still in the district. Four are with him, two more are on the quarry floor, and nine are sheltering in the south yards, the souk, the market block and the clinic block; those nine stay where they are until a soldier gets close enough to walk them out. Nine at the collection point inside four minutes, twelve if you can, the four with Sahim if you can reach them, and anyone still in the streets when the clock is out is taken. The collection point is three tiles from your start line, and they are counted the moment they reach it. Five minutes for the routes; the second does not wait for the first. Idit has four routes under the town, and one is being reopened right now: spoil creeping west along the main road. Rubble stops the Namer and the Eitan everywhere but the main road, the scree down the quarry's south side is foot-only, and the haul ramp in its east wall is the only way in for wheels. The pit cannot see up over its own rim, and you can see down into it. Disturbed earth is something any soldier can read. A rocket team and a charge squad sit on the lane the market people must come down, a rifle cell holds the souk, and what is fired at your squads lands on the ground the people stand on. A rocket team stands over the four; the Namer's cannon answers that and loses you the mission. Nothing heavy inside two tiles of them. Only the drone or the engineers can tell you where the other three run, and only while somebody is looking. Yahalom must stand still in the open beside a route to set the charge, so whether they live is a decision you make with everything else you have. Get the people out, take the ground he stands on, then bring all four down.",
+    "briefing": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the first morning. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets. Get the people out first, then take the ground he stands on and bring every route down. Those sheltering stay put until a soldier gets close enough to walk them out. Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission.",
     "sections": {
-      "situation": "The town is ours and the fighting has not stopped. Rounds come from empty ground, the shooters are gone before the echo, and the reason is under your feet. Nadir Sahim mined this district years before we reached it and he has not left it. He holds the north shaft head on the floor of the old limestone quarry, with four people beside him who have been out of reach since the first morning.",
-      "mission": "Fifteen people are still in the district. Four are with him, two more are on the quarry floor, and nine are sheltering in the south yards, the souk, the market block and the clinic block; those nine stay where they are until a soldier gets close enough to walk them out. Nine at the collection point inside four minutes, twelve if you can, the four with Sahim if you can reach them, and anyone still in the streets when the clock is out is taken. The collection point is three tiles from your start line, and they are counted the moment they reach it. Five minutes for the routes; the second does not wait for the first.",
-      "execution": "Idit has four routes under the town, and one is being reopened right now: spoil creeping west along the main road. Rubble stops the Namer and the Eitan everywhere but the main road, the scree down the quarry's south side is foot-only, and the haul ramp in its east wall is the only way in for wheels. The pit cannot see up over its own rim, and you can see down into it. Disturbed earth is something any soldier can read. A rocket team and a charge squad sit on the lane the market people must come down, a rifle cell holds the souk, and what is fired at your squads lands on the ground the people stand on. A rocket team stands over the four; the Namer's cannon answers that and loses you the mission. Nothing heavy inside two tiles of them. Only the drone or the engineers can tell you where the other three run, and only while somebody is looking. Yahalom must stand still in the open beside a route to set the charge, so whether they live is a decision you make with everything else you have.",
-      "notes": "Get the people out, take the ground he stands on, then bring all four down."
+      "situation": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the first morning. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets.",
+      "mission": "Get the people out first, then take the ground he stands on and bring every route down.",
+      "execution": "Those sheltering stay put until a soldier gets close enough to walk them out.",
+      "notes": "Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission."
     },
     "aftermath": "Four routes under Beit Sahwan, and the man who dug them came up out of the last one with his hands empty. Brigade took the file and said nothing else about it. The perimeter is ours. The enclave is not.",
     "hostages_place": "the shaft head",
     "debrief": {
       "victory": "Four routes, and all four were his. That is the Marj.",
-      "defeat": "Conduct went under forty with them standing there. He does not have to win these; he only has to be next to them."
+      "defeat": "The routes are still his, and so is the ground on top of them. He does not have to win these; he only has to be next to them."
     },
     "objectives": {
-      "bring_it_down": "Collapse every route under the district",
+      "bring_it_down": "Collapse all four routes under the district inside five minutes",
       "read_the_ground": "Find the crew reopening Sahim's western route",
       "get_them_out": "Get nine people out to the collection point inside four minutes",
       "most_of_them": "Get twelve of the fifteen out to the collection point inside four minutes",
-      "bring_back_the_four": "Bring the four held at the shaft head out to the collection point",
-      "take_the_shaft_head": "Hold the shaft head until Sahim is out of it",
+      "bring_back_the_four": "Bring the four held at the shaft head to the collection point inside four minutes",
+      "take_the_shaft_head": "Take the shaft head from Sahim and hold it for ten seconds",
       "find_spade": "Find Nadir Sahim at the shaft head"
     },
     "objective_say": {
@@ -218,10 +218,10 @@
       "most_of_them": "Clock is out on the twelve. Whoever is still in the streets is taken, and that number is the cost."
     },
     "triggers": {
-      "yard_families_shelter": "Yard families keep to the yard",
-      "souk_families_shelter": "Souk families fall back to the west alley",
-      "market_families_shelter": "Market families keep to the alley",
-      "clinic_families_shelter": "Clinic families fall back to the rubble"
+      "yard_families_shelter": "People in the south yards take cover",
+      "souk_families_shelter": "People in the souk fall back to the west alley",
+      "market_families_shelter": "People at the market take cover in the alley",
+      "clinic_families_shelter": "People at the clinic take cover in the rubble"
     },
     "trigger_say": {
       "the_streets_are_cleared": "Clock is out. Whoever is still in the streets has been moved across his line."
@@ -231,26 +231,26 @@
     },
     "src": {
       "name": "c9abe1be",
-      "briefing": "2b6d54c3",
-      "objectives.bring_it_down": "e5bb2d06",
+      "briefing": "8dd1646d",
+      "objectives.bring_it_down": "691c7be5",
       "objectives.read_the_ground": "4acfd52d",
       "objectives.get_them_out": "4ce3c7c6",
       "objectives.most_of_them": "053aa740",
-      "objectives.bring_back_the_four": "235dacf1",
-      "objectives.take_the_shaft_head": "a7d2e8b7",
+      "objectives.bring_back_the_four": "883616ac",
+      "objectives.take_the_shaft_head": "9536cf89",
       "objectives.find_spade": "da8ec255",
-      "triggers.yard_families_shelter": "dd03b9f1",
-      "triggers.souk_families_shelter": "6c21d359",
-      "triggers.market_families_shelter": "a5940c9f",
-      "triggers.clinic_families_shelter": "8a8ab1c5",
+      "triggers.yard_families_shelter": "e088ca37",
+      "triggers.souk_families_shelter": "914cf5dc",
+      "triggers.market_families_shelter": "d8b600f2",
+      "triggers.clinic_families_shelter": "f9e76377",
       "aftermath": "f882c5da",
       "hostages_place": "83b376f3",
       "debrief.victory": "fc41956d",
-      "debrief.defeat": "84df9ce7",
-      "sections.situation": "9bb63df3",
-      "sections.mission": "09bb6a00",
-      "sections.execution": "36cbfa90",
-      "sections.notes": "0dc13301",
+      "debrief.defeat": "769378bd",
+      "sections.situation": "4cc29899",
+      "sections.mission": "f469bd7e",
+      "sections.execution": "08394933",
+      "sections.notes": "03df073b",
       "objective_say.read_the_ground": "a3cb3dba",
       "objective_say.get_them_out": "d2fd78e3",
       "objective_say.most_of_them": "6ec2fd04",
@@ -265,19 +265,19 @@
   },
   "beit_sahwan_breach": {
     "name": "Beit Sahwan — First Light",
-    "briefing": "They came at dawn, out of the Marj, across every approach at once. What is left of the company is inside the compound on the Beit Sahwan road: two gates, both on the road, and two blind faces they will cut straight through rather than walk round. Two things matter this morning. Hold the yard until the relief column reaches us, five minutes out. And the villages are outside the wire: the families in them have nowhere else to go, so get at least two inside before the ring closes, because nobody is coming back for them afterwards. Take something fast: a family runs for the compound once one of ours is within four tiles, or under fire. The Nemala Medic Team is on loan: a wounded man has a minute, and it treats him and carries him to the rear of the yard.",
+    "briefing": "They came out of the Marj at dawn, on every approach at once, and what is left of the company holds the compound on the Beit Sahwan road. The families in the villages outside the wire have nowhere else to go. Hold the yard until the relief column is in, and bring families inside before the ring closes. Nobody is coming back for them afterwards. Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire.",
     "sections": {
-      "situation": "They came at dawn, out of the Marj, across every approach at once. What is left of the company is inside the compound on the Beit Sahwan road: two gates, both on the road, and two blind faces they will cut straight through rather than walk round.",
-      "mission": "Two things matter this morning. Hold the yard until the relief column reaches us, five minutes out. And the villages are outside the wire: the families in them have nowhere else to go, so get at least two inside before the ring closes, because nobody is coming back for them afterwards.",
-      "notes": "Take something fast: a family runs for the compound once one of ours is within four tiles, or under fire. The Nemala Medic Team is on loan: a wounded man has a minute, and it treats him and carries him to the rear of the yard."
+      "situation": "They came out of the Marj at dawn, on every approach at once, and what is left of the company holds the compound on the Beit Sahwan road. The families in the villages outside the wire have nowhere else to go.",
+      "mission": "Hold the yard until the relief column is in, and bring families inside before the ring closes. Nobody is coming back for them afterwards.",
+      "notes": "Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire."
     },
     "dispatch": "Beit Sahwan, before dawn. Nadir Sahim spent four years digging under the Marj and one morning spending it — every approach at once, and four villages left outside the wire. The senior officer still inside was a captain.",
     "debrief": {
       "victory": "Eleven were outside the wire at first light. Two came in.",
-      "defeat": "The compound went at 0-something. I did not get the time."
+      "defeat": "The compound went before the column reached it. I did not get the time down."
     },
     "objectives": {
-      "survive_relief": "Hold until the relief column arrives",
+      "survive_relief": "Hold the yard until the relief column arrives, five minutes out",
       "evac_settlements": "Get two families inside the wire before the ring closes"
     },
     "objective_say": {
@@ -287,10 +287,10 @@
       "evac_settlements": "The ring is closed. Whatever is still outside it is outside it."
     },
     "triggers": {
-      "villages_rise": "North-east village rises",
-      "they_take_the_south_village": "South-east village rises",
-      "they_come_for_the_west_families": "West corner moves on the families",
-      "the_last_village_goes": "Last village corner rises"
+      "villages_rise": "Cells move into the north-east village",
+      "they_take_the_south_village": "Cells move into the south-east village",
+      "they_come_for_the_west_families": "Cells walk toward the west houses",
+      "the_last_village_goes": "Cells move into the last village"
     },
     "trigger_say": {
       "villages_rise": "The north-east corner is moving and it is not moving on us. Those positions were manned before dawn, not after.",
@@ -301,24 +301,24 @@
     },
     "wave_say": {
       "0": "Every approach at once. There is no main effort in this — he does not need one.",
-      "2": "That is a charge squad walking onto the north-west face. Whatever is out there is out there now.",
+      "2": "Charge squad on the north-west face. Whatever of ours is still outside comes in through the gate now.",
       "4": "South-east now. Same face, other corner — he is reading which one you reinforced."
     },
     "src": {
       "name": "db53752d",
-      "briefing": "a792d059",
-      "objectives.survive_relief": "635b361c",
+      "briefing": "a1993856",
+      "objectives.survive_relief": "afede6fc",
       "objectives.evac_settlements": "4ea16990",
-      "triggers.villages_rise": "7821028c",
-      "triggers.they_take_the_south_village": "2cad659a",
-      "triggers.they_come_for_the_west_families": "e01eeb04",
-      "triggers.the_last_village_goes": "3849b448",
+      "triggers.villages_rise": "aa1e79f2",
+      "triggers.they_take_the_south_village": "f91564fb",
+      "triggers.they_come_for_the_west_families": "c799b4b4",
+      "triggers.the_last_village_goes": "1bd49687",
       "dispatch": "f457ec60",
       "debrief.victory": "8953a12a",
-      "debrief.defeat": "369939b9",
-      "sections.situation": "fd262b37",
-      "sections.mission": "b5c071e5",
-      "sections.notes": "90c8cd72",
+      "debrief.defeat": "c9278bd1",
+      "sections.situation": "2d0eada3",
+      "sections.mission": "c171682a",
+      "sections.notes": "33ab1f8f",
       "objective_say.evac_settlements": "f6fdb7cf",
       "objective_say_on_fail.evac_settlements": "a54ddb42",
       "trigger_say.villages_rise": "67cfcd43",
@@ -327,7 +327,7 @@
       "trigger_say.the_last_village_goes": "0f1e1842",
       "trigger_say.the_ring_closes": "247c685b",
       "wave_say.0": "c22390a2",
-      "wave_say.2": "1a1f05a7",
+      "wave_say.2": "144545c5",
       "wave_say.4": "6a792482"
     }
   },

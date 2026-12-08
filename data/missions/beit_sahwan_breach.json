@@ -9,7 +9,7 @@
   "debrief": {
     "defeat": {
       "speaker": "idit",
-      "text": "The compound went at 0-something. I did not get the time."
+      "text": "The compound went before the column reached it. I did not get the time down."
     },
     "victory": {
       "speaker": "idit",
@@ -17,11 +17,11 @@
     }
   },
   "dispatch": "Beit Sahwan, before dawn. Nadir Sahim spent four years digging under the Marj and one morning spending it — every approach at once, and four villages left outside the wire. The senior officer still inside was a captain.",
-  "briefing": "They came at dawn, out of the Marj, across every approach at once. What is left of the company is inside the compound on the Beit Sahwan road: two gates, both on the road, and two blind faces they will cut straight through rather than walk round. Two things matter this morning. Hold the yard until the relief column reaches us, five minutes out. And the villages are outside the wire: the families in them have nowhere else to go, so get at least two inside before the ring closes, because nobody is coming back for them afterwards. Take something fast: a family runs for the compound once one of ours is within four tiles, or under fire. The Nemala Medic Team is on loan: a wounded man has a minute, and it treats him and carries him to the rear of the yard.",
+  "briefing": "They came out of the Marj at dawn, on every approach at once, and what is left of the company holds the compound on the Beit Sahwan road. The families in the villages outside the wire have nowhere else to go. Hold the yard until the relief column is in, and bring families inside before the ring closes. Nobody is coming back for them afterwards. Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire.",
   "briefing_sections": [
-    {"id": "situation", "text": "They came at dawn, out of the Marj, across every approach at once. What is left of the company is inside the compound on the Beit Sahwan road: two gates, both on the road, and two blind faces they will cut straight through rather than walk round."},
-    {"id": "mission", "text": "Two things matter this morning. Hold the yard until the relief column reaches us, five minutes out. And the villages are outside the wire: the families in them have nowhere else to go, so get at least two inside before the ring closes, because nobody is coming back for them afterwards."},
-    {"id": "notes", "text": "Take something fast: a family runs for the compound once one of ours is within four tiles, or under fire. The Nemala Medic Team is on loan: a wounded man has a minute, and it treats him and carries him to the rear of the yard."}
+    {"id": "situation", "text": "They came out of the Marj at dawn, on every approach at once, and what is left of the company holds the compound on the Beit Sahwan road. The families in the villages outside the wire have nowhere else to go."},
+    {"id": "mission", "text": "Hold the yard until the relief column is in, and bring families inside before the ring closes. Nobody is coming back for them afterwards."},
+    {"id": "notes", "text": "Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire."}
   ],
   "briefing_image": "ui/plates/units/inf_squad.jpg",
   "map": {
@@ -126,7 +126,7 @@
       "type": "survive_until",
       "primary": true,
       "seconds": 300,
-      "text": "Hold until the relief column arrives",
+      "text": "Hold the yard until the relief column arrives, five minutes out",
       "clock": false
     },
     {
@@ -405,7 +405,7 @@
         ],
         "say": {
           "speaker": "shai",
-          "text": "That is a charge squad walking onto the north-west face. Whatever is out there is out there now."
+          "text": "Charge squad on the north-west face. Whatever of ours is still outside comes in through the gate now."
         }
       },
       {
@@ -460,7 +460,7 @@
   "triggers": [
     {
       "id": "villages_rise",
-      "label": "North-east village rises",
+      "label": "Cells move into the north-east village",
       "on": {
         "kind": "first_contact"
       },
@@ -476,7 +476,7 @@
     },
     {
       "id": "they_take_the_south_village",
-      "label": "South-east village rises",
+      "label": "Cells move into the south-east village",
       "on": {
         "kind": "first_contact"
       },
@@ -492,7 +492,7 @@
     },
     {
       "id": "they_come_for_the_west_families",
-      "label": "West corner moves on the families",
+      "label": "Cells walk toward the west houses",
       "on": {
         "kind": "timer_s",
         "value": 150
@@ -509,7 +509,7 @@
     },
     {
       "id": "the_last_village_goes",
-      "label": "Last village corner rises",
+      "label": "Cells move into the last village",
       "on": {
         "kind": "timer_s",
         "value": 190
