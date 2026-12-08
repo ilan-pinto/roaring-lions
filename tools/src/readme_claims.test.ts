@@ -190,12 +190,19 @@ describe('README: what is and is not in the build', () => {
     expect(ids).toEqual(['en']);
     expect(README).toContain('**English is the only language you can choose today.**');
   });
-  it('does not call a voice line "recorded" when the provenance record says it is an AI stand-in (GH-2080)', () => {
-    const record = readFileSync(join(ROOT, 'docs/ASSET_PROVENANCE.md'), 'utf8');
-    // The record holds five Hebrew unit voice takes generated with ElevenLabs (placeholders) beside the lead's own recordings.
-    expect(record).toMatch(/`voice\/he\/\*\*`[^|]*\| ElevenLabs, supplied by the lead \(placeholders\)/);
+  it('claims no AI stand-in voice while no ElevenLabs voice file ships, and does not call the few lines anything but recorded (GH-2080, GH-2073)', () => {
+    const audio = json<{ voices: { lines: Record<string, { variants: { file: string; source: string }[] }> } }>('data/audio.json');
+    const variants = Object.values(audio.voices.lines).flatMap((l) => l.variants);
+    const elevenLabsVoiceShips = variants.some((v) => /elevenlabs/i.test(v.source));
     const row = README.split('\n').find((l) => l.startsWith('| **Language**')) ?? '';
-    expect(row).toContain('AI-generated stand-ins (ElevenLabs)');
+    // Every voice file that ships has a variant record (a take on disk that data/audio.json does not name would hide its source here).
+    const onDisk = readdirSync(join(ROOT, 'assets/audio/voice/he'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.ogg'));
+    expect(onDisk.length, 'the voice directory has files').toBeGreaterThan(0);
+    expect(variants.length, 'data/audio.json names the voices that ship').toBeGreaterThanOrEqual(onDisk.length);
+    if (!elevenLabsVoiceShips) {
+      expect(row, 'no ElevenLabs voice file ships, so the README may not claim an AI stand-in voice').not.toMatch(/stand-in|elevenlabs|AI-generated/i);
+    }
+    expect(row).toContain('The few lines in the game are recorded by the lead, and most voice slots are still silent.');
     expect(row).not.toMatch(/only some lines are recorded so far/);
   });
   it('claims only the voices that ship: Hebrew for the KDF, and no Arabic until a voice/ar directory exists (GH-2080)', () => {
