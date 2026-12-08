@@ -1,0 +1,105 @@
+// GH-2113 done-when sheet (THROWAWAY, never merged): the cloth panel on the six marked vehicles, a KDF (side 0) and a Sarim (side 1)
+// of each side by side, on arid and highland, in the four colour-vision variants, at zoom 1 and 3. Tick 30, Metal, 1920x1080 at
+// DPR 2, high, music off, its own port. Each pair is spawned AT tick 30 by sim.spawn with no tick after (nothing fires), the Sarim
+// one identified to side 0, then renderer.snapshot() twice: probe-only calls. `officer_armour` has no roster entry, so it is
+// drawn the way look-l3-captures.ts draws a variant: a Lavi spawned on its own page, whose GLB request is served officer_armour.glb.
+//   pnpm --filter @lions/tools exec tsx src/perf/_gh2113_sheet.ts <outDir> [--port=5185] [--only=<vehicle,...>] [--cvd=<v,...>] [--themes=<t,...>]
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser } from 'playwright';
+import { devServerStopper, ensureDevServer, readUnmaskedRenderer } from '../golden-diff/browser';
+import { FREEZE_FRAME_LOOP_SCRIPT } from '../golden-diff/capture-protocol';
+import { gpuLaunchArgs } from '../ui-review/gpu';
+import { musicOffInitScript } from '../ui-review/music-off';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const args = process.argv.slice(2);
+const flag = (n: string): string | undefined => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
+const out = path.resolve(args.find((a) => !a.startsWith('--')) ?? '');
+fs.mkdirSync(out, { recursive: true });
+const PORT = Number(flag('port') ?? 5185);
+const ALL = ['mbt_lavi', 'mbt_lavi_camo', 'officer_armour', 'ifv_namer', 'apc_eitan', 'apc_kipod'] as const;
+type Vehicle = (typeof ALL)[number];
+const VEHICLES = (flag('only')?.split(',') ?? [...ALL]) as Vehicle[];
+const CVDS = (flag('cvd')?.split(',') ?? ['default', 'deuteranopia', 'protanopia', 'tritanopia']) as ('default' | 'deuteranopia' | 'protanopia' | 'tritanopia')[];
+// Open ground on both maps (checked against the map grids): six columns, the KDF at row y, the Sarim 1.5 tiles in front.
+const X: Record<Vehicle, number> = { mbt_lavi: 9, mbt_lavi_camo: 15, officer_armour: 21, ifv_namer: 27, apc_eitan: 33, apc_kipod: 39 };
+const THEMES = [
+  { theme: 'arid', map: 'beit_sahwan_outskirts', y: 4 },
+  { theme: 'highland', map: 'umm_zeitoun_4', y: 45 },
+].filter((t) => (flag('themes')?.split(',') ?? ['arid', 'highland']).includes(t.theme));
+const FACING = 0.375; // turns
+const SWAPPED: readonly Vehicle[] = ['officer_armour']; // no roster entry: a Lavi whose GLB is served as this
+const HIDE_CHROME = `(() => { const cs = [...document.querySelectorAll('canvas')]; const main = cs.reduce((a, c) => (c.clientWidth * c.clientHeight > a.clientWidth * a.clientHeight ? c : a), cs[0]); const st = document.createElement('style'); st.textContent = '* { visibility: hidden !important; } canvas.rl-main { visibility: visible !important; }'; main.classList.add('rl-main'); document.head.appendChild(st); })()`;
+
+async function shoot(browser: Browser, gpu: string, t: (typeof THEMES)[number], cvd: string, vehicles: Vehicle[], swap: Vehicle | null, shots: unknown[]): Promise<void> {
+  if (vehicles.length === 0) return;
+  const url = `http://localhost:${PORT}/?sandbox=${t.map}`;
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 });
+  await page.addInitScript(musicOffInitScript({}, { quality: 'high' }, { colorVision: cvd as 'default' }));
+  if (swap !== null) {
+    const bytes = fs.readFileSync(path.join(ROOT, 'assets', 'meshes', 'vehicles', `${swap}.glb`));
+    await page.route('**/vehicles/mbt_lavi.glb*', (r) => r.fulfill({ status: 200, contentType: 'model/gltf-binary', body: bytes }));
+  }
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForFunction(() => typeof (window as unknown as { __lions?: unknown }).__lions !== 'undefined', undefined, { timeout: 180_000 });
+  await page.evaluate(FREEZE_FRAME_LOOP_SCRIPT);
+  const spots = Object.fromEntries(vehicles.map((v) => [v, [swap !== null ? 'mbt_lavi' : v, X[v], t.y]]));
+  const spawned = (await page.evaluate(`(() => {
+    const L = window.__lions, sim = L.sim, spots = ${JSON.stringify(spots)};
+    if (sim.tickCount < 30) L.step(30 - sim.tickCount);
+    const ids = {};
+    for (const [name, [type, x, y]] of Object.entries(spots)) {
+      const ti = sim.unitTypes.findIndex((u) => u.id === type);
+      if (ti < 0) throw new Error('no unit type ' + type + ' in this sandbox');
+      const F = (v) => Math.round(v * 65536);
+      ids[name] = [sim.spawn(ti, 0, F(x + 0.5), F(y + 0.5), F(${FACING})), sim.spawn(ti, 1, F(x + 0.5), F(y + 2.0), F(${FACING}))];
+    }
+    for (const v of Object.values(ids)) sim.identifyTo(0, v[1]);
+    L.renderer.snapshot(); L.renderer.snapshot();
+    return { tick: sim.tickCount, ids };
+  })()`)) as { tick: number; ids: Record<string, number[]> };
+  await page.evaluate(`(() => { const r = window.__lions.renderer; for (const l of ['fog', 'overlays', 'tunnel-xray']) r.setDebugLayerVisible(l, false); })()`);
+  await page.evaluate(HIDE_CHROME);
+  for (let k = 0; k < 10; k++) { await page.evaluate(`window.__lions.renderer.frame(1, 0)`); await page.waitForTimeout(500); }
+  for (const v of vehicles) {
+    for (const zoom of [1, 3]) {
+      const cx = X[v] + 0.5, cy = t.y + 1.25;
+      await page.evaluate(`(() => { const r = window.__lions.renderer; r.camera.x = ${cx}; r.camera.y = ${cy}; r.camera.zoom = ${zoom}; r.frame(1, 0); r.frame(1, 0); })()`);
+      const file = `${v}_${t.theme}_${cvd}_z${zoom}.png`;
+      await page.screenshot({ path: path.join(out, file) });
+      shots.push({ file, vehicle: v, drawnAs: swap !== null ? `mbt_lavi served ${swap}.glb` : v, theme: t.theme, map: t.map, colorVision: cvd, ids: spawned.ids[v], sides: ['KDF (side 0)', 'Sarim (side 1)'], camera: { x: cx, y: cy, zoom }, tick: spawned.tick, url, gpu, viewport: '1920x1080', dpr: 2, quality: 'high' });
+      console.log(file);
+    }
+  }
+  if (errors.length > 0) console.log(`${t.map} ${cvd}: ${errors.length} console error(s): ${errors.slice(0, 3).join(' | ')}`);
+  await page.close();
+}
+
+const server = await ensureDevServer(PORT, ROOT, 'gh2113-sheet');
+if (server === null) throw new Error(`port ${PORT} is not ours`);
+const stop = devServerStopper(server, 'gh2113-sheet');
+const browser = await chromium.launch({ headless: true, args: gpuLaunchArgs('metal') });
+const shots: unknown[] = [];
+try {
+  const gpu = await readUnmaskedRenderer(browser);
+  console.log(`GPU: ${gpu}`);
+  if (!/Metal/i.test(gpu)) throw new Error(`not Metal: ${gpu}`);
+  for (const t of THEMES) {
+    for (const cvd of CVDS) {
+      await shoot(browser, gpu, t, cvd, VEHICLES.filter((v) => !SWAPPED.includes(v)), null, shots);
+      for (const v of VEHICLES.filter((x) => SWAPPED.includes(x))) await shoot(browser, gpu, t, cvd, [v], v, shots);
+    }
+  }
+} finally {
+  await browser.close();
+  stop();
+}
+const build = execSync('git rev-parse --short HEAD', { cwd: ROOT }).toString().trim();
+fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify({ build, shots }, null, 2) + '\n');
+console.log(`${shots.length} frames in ${out}`);
