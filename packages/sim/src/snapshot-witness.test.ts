@@ -475,11 +475,7 @@ describe('snapshot format pin', () => {
     // (airOnlySince, Int32Array x 2), encoded even when the rule is off. With those two rows cut from snapshot-schema.ts the same run
     // reads 3851689548 again (watched), so the move is exactly the new rows. 636250187 is read off a fresh run. The golden hash did not
     // move: nothing folds the clocks until a room switches the rule on.
-    // Was 636250187. GH-24 (detection's bucket grid) appended two rows and no `state` row: `detGrid` (`config`, an object,
-    // never encoded) and `detBruteForce` (`scratch`, a test-only switch); the header's schema digest covers every row, so
-    // only those digest bytes move. With the two rows cut from snapshot-schema.ts the same run reads 636250187 again
-    // (watched), so the move is exactly the new rows. 1267576237 is read off a fresh run. The golden hash did not move.
-    expect(h >>> 0).toBe(1267576237);
+    expect(h >>> 0).toBe(636250187);
   });
 });
 

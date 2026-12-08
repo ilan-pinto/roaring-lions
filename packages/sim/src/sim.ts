@@ -1822,6 +1822,15 @@ export interface SepDiag {
   log: Int32Array;
 }
 const SEP_DIAG = new WeakMap<object, SepDiag>();
+/** GH-24: each Sim's detection bucket grid and its tests-only full-scan switch. Kept OFF the instance, as `SEP_DIAG`
+ *  is, so the snapshot census never sees it and the snapshot schema digest (which every save carries) does not move:
+ *  the grid's contents are rebuilt at the top of every stepDetection and the switch changes no outcome, so neither is
+ *  match state. A restored Sim gets a fresh grid on its first tick. */
+interface DetectionScan {
+  grid: DetectionGrid;
+  all: boolean;
+}
+const DET_SCAN = new WeakMap<object, DetectionScan>();
 
 export class Sim {
   readonly width: number;
@@ -2430,12 +2439,6 @@ export class Sim {
   private detSig: Fx = 0;
   private detOccl: Fx = ONE;
   private detDistSq: Fx = 0;
-  /** GH-24: the bucket grid stepDetection reads its targets from (`detection-grid.ts`). Sized once from the map and
-   *  capacity (snapshot class `config`); its contents are rebuilt at the top of every stepDetection; never hashed. */
-  private detGrid: DetectionGrid;
-  /** GH-24, tests only (`debugDetectionScan`): true scans every target for every observer, as before the grid,
-   *  which is the oracle the equivalence test compares against. Never hashed: it changes no outcome. */
-  private detBruteForce = false;
   /** Per (side, target): where that enemy was last actually observed, and
    *  whether that memory is still worth walking to. Troops do not forget a
    *  position the moment they lose sight of it. */
@@ -2871,7 +2874,6 @@ export class Sim {
     this.bestObserver = new Int32Array(2 * n);
     this.bestObserverP = new Int32Array(2 * n);
     this.bestObserverStructure = new Int16Array(2 * n).fill(-1);
-    this.detGrid = new DetectionGrid(config.width, config.height, n);
     this.lastSeenX = new Int32Array(2 * n);
     this.lastSeenY = new Int32Array(2 * n);
     this.lastSeenValid = new Uint8Array(2 * n);
@@ -4997,8 +4999,17 @@ export class Sim {
    *  `'grid'` (the default) reads targets from the bucket grid, with cells of 2^`cellShift` tiles. Every choice
    *  gives the same world bit for bit; the equivalence test (`detection-grid.test.ts`) runs them against each other. */
   debugDetectionScan(mode: 'grid' | 'all', cellShift = CELL_SHIFT): void {
-    this.detBruteForce = mode === 'all';
-    this.detGrid = new DetectionGrid(this.width, this.height, this.capacity, cellShift);
+    DET_SCAN.set(this, { grid: new DetectionGrid(this.width, this.height, this.capacity, cellShift), all: mode === 'all' });
+  }
+
+  /** GH-24: this Sim's detection grid and switch (DET_SCAN), made on first use: once per Sim, never per tick. */
+  private detectionScan(): DetectionScan {
+    let d = DET_SCAN.get(this);
+    if (d === undefined) {
+      d = { grid: new DetectionGrid(this.width, this.height, this.capacity), all: false };
+      DET_SCAN.set(this, d);
+    }
+    return d;
   }
 
   /** Dev/test hook: remove a unit as if destroyed (sandbox tooling). */
@@ -7961,8 +7972,9 @@ export class Sim {
     // loop stays the observer loop in ascending id, which is the only order the result depends on (accrual rounds
     // per step, and bestObserver keeps the first highest p); each target writes only its own (side, target) slot.
     // The exactness argument is in detection-grid.ts's header.
-    const grid = this.detGrid;
-    const gridOn = grid.on && !this.detBruteForce;
+    const scan = this.detectionScan();
+    const grid = scan.grid;
+    const gridOn = grid.on && !scan.all;
     if (gridOn) grid.build(this.count, this.alive, this.tunnelIn, this.garrisonedIn, this.posX, this.posY);
     const wFx = this.width << 16;
     const hFx = this.height << 16;

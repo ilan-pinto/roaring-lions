@@ -11,6 +11,10 @@
 // `sight_bonus` widens a garrisoned observer's reach, aircraft, civilians, combat with deaths, map sides that are
 // not a multiple of the cell size, and a map above the grid's limit (the grid off).
 //
+// The oracle is NOT the pre-grid code verbatim: the 'all' scan runs the new `observeTarget`, with the per-observer
+// terms (sight, optics, eye lift) hoisted out of the pair loop, so it answers which pairs are looked at, not whether
+// the per-pair maths is unchanged; the unchanged golden hash and the full sim suite cover that.
+//
 // Falsification (run before this landed, each a one-line mutation of detection-grid.ts or the stepDetection loop,
 // each turned this file red): see the PR body for the list and the failing assertions.
 import { describe, expect, it } from 'vitest';
@@ -355,7 +359,7 @@ describe('GH-24 detection grid: targets on the sight boundary, along every axis'
 // The grid cannot see that pair, so it must be off on exactly the maps where the wrap is possible (`gridFits`), and
 // on everywhere else. And units standing just outside the map, as observers and as targets, on every edge.
 function gridOn(sim: Sim): boolean {
-  return (sim as unknown as { detGrid: { on: boolean } }).detGrid.on;
+  return (sim as unknown as { detectionScan(): { grid: { on: boolean } } }).detectionScan().grid.on;
 }
 
 function cornerPair(w: number, h: number, mode: 'grid' | 'all'): { sim: Sim; target: number; events: SimEvent[] } {

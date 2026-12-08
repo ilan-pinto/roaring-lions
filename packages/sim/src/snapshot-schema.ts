@@ -426,14 +426,6 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
   { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },
   { name: 'airOnlySince', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
-  // GH-24 (detection's bucket grid), APPENDED. The grid is sized by the constructor from width, height and capacity
-  // and rebuilt from positions at the top of every stepDetection, so its contents are never read across ticks. The
-  // brute-force switch changes no outcome (the grid is exact), so it is scratch, though nothing overwrites it (a
-  // departure from the letter of the class, on purpose): the witness's poison flips it, so every witness world also
-  // runs the full scan against the grid, and the world must not notice. `record` is only the row's shape: the grid's
-  // contents are scratch.
-  { name: 'detGrid', cls: 'config', kind: { t: 'object', shape: 'record' } },
-  { name: 'detBruteForce', cls: 'scratch', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */
