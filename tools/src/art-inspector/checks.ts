@@ -1,6 +1,12 @@
-// GH-2083: the checks, the bands and the verdict. A check is a number read from `Measures` and a band around the class reference's value. The tolerances
-// below are PROPOSALS (each with its reason), applied to a PROPOSED reference set the lead has yet to pass; nothing here is a ruling. A band moves only
-// by the lead's ruling from a mock (art-inspector.md, "What you must not do"): to change one, change the tolerance here and re-run, never an asset's row.
+// GH-2083: the checks, the bands and the verdict. A check is a number read from `Measures` and a band. TWO KINDS of band, labelled on every band:
+//   STANDING  the band is centred on something outside the roster (a physical target in `anchor`, or a fixed limit in `fixedHi`): adopted by the lead's
+//             delegation on 8 Dec, report-only. These are the six: baked light 0 +/- 0.15, team mark 1.0 to 2.5%, authored metalness <= 0.7, figure
+//             height 1.46 to 2.1 m, military albedo 0.069 to 0.176, mirror <= 0.35.
+//   PROPOSED  the band is a tolerance around the class's proposed reference asset (the medoid): it measures consistency with today's roster, not
+//             realism, and it is NOT adopted (it failed leave-one-out on most of the roster, so the reference set is provisional). A class of six or
+//             fewer live members gets no proposed band at all, and the texture family of a class split between the two families is left open.
+// Nothing gates on a band, standing or proposed. A band moves only by the lead's ruling from a mock (art-inspector.md, "What you must not do"): to
+// change one, change the tolerance here and re-run, never an asset's row.
 import type { ArtClass } from './classify';
 import { ENV_METAL_CAP } from '../../../packages/render/src/three/environment-classes';
 import type { Measures } from './measure-asset';
@@ -21,7 +27,7 @@ export interface CheckDef {
   /**
    * A PHYSICAL TARGET per class: the band is centred here, not on the class's proposed reference asset. A band that is the reference's own value
    * measures only consistency with today's roster; one with an anchor measures the asset against something outside the roster (a de-lit bake
-   * reads 0, a mark covers 1.5 to 2.5% by the gate, olive drab paint is 0.11 linear).
+   * reads 0, a mark covers 1.0 to 2.5%, olive drab paint is 0.11 linear). An anchored band is a STANDING band.
    */
   anchor?: Partial<Record<ArtClass, number>>;
   why: string;
@@ -36,6 +42,11 @@ const IMAGE_CLASSES: readonly ArtClass[] = ['ground_tile', 'portrait_character',
 
 /** The share of the live triangles that carry a Meshy bake: 1 a baked asset, 0 a flat palette one, between a mixed one. */
 const familyValue = (m: Measures): number | null => (m.kind !== 'glb' ? null : m.texturedShare);
+
+/** The team mark's standing band, [0.01, 0.025]. Pinned by a test against TEAM_FRACTION_BAND (the contract the mark pass gates on): the inspector's floor may sit at or below the contract's, never above. */
+export const TEAM_BAND: readonly [number, number] = [0.01, 0.025];
+const TEAM_BAND_CENTRE = (TEAM_BAND[0] + TEAM_BAND[1]) / 2;
+const TEAM_BAND_HALF = (TEAM_BAND[1] - TEAM_BAND[0]) / 2;
 
 export const CHECKS: readonly CheckDef[] = [
   {
@@ -112,10 +123,10 @@ export const CHECKS: readonly CheckDef[] = [
     anchor: { infantry: 1.75 },
   },
   {
-    id: 'team_fraction', label: 'Team colour: area share of the mark (measured)', unit: 'share of the surface', mode: 'abs', tol: 0.005, side: 'both',
-    why: 'the gate band of validate:meshes (MARK_FRACTION_BAND, 1.5 to 2.5%; about 2% by CLAUDE.md, Team mark L3), centre 2%. MEASURED from the mark\'s boxes and the geometry on the basis the mark declares, not read from the number the mark pass wrote. A vehicle that must carry a mark (MARK_REQUIRED) and has none reads 0; one that need not is not judged.',
+    id: 'team_fraction', label: 'Team colour: area share of the mark (measured)', unit: 'share of the surface', mode: 'abs', tol: TEAM_BAND_HALF, side: 'both',
+    why: 'the drawn band of the team mark, 1.0 to 2.5% (TEAM_FRACTION_BAND [0.01, 0.025]; GH-2113 moves the floor from 1.5% to 1.0%, so the band is centred on 1.75% with half-width 0.75 points; the 2.5% ceiling is today\'s gate, CLAUDE.md Team mark L3). MEASURED from the mark\'s boxes and the geometry on the basis the mark declares, not read from the number the mark pass wrote. A vehicle that must carry a mark (MARK_REQUIRED) and has none reads 0; one that need not is not judged.',
     value: (m) => (m.markRequired || m.teamMark ? (m.teamFraction ?? 0) : null), classes: ['tracked_vehicle', 'wheeled_vehicle'],
-    anchor: { tracked_vehicle: 0.02, wheeled_vehicle: 0.02 },
+    anchor: { tracked_vehicle: TEAM_BAND_CENTRE, wheeled_vehicle: TEAM_BAND_CENTRE },
   },
   {
     id: 'authored_metalness', label: 'Metalness authored (before the environment cap)', unit: '0..1', mode: 'abs', tol: 0, side: 'upper', fixedHi: ENV_METAL_CAP,
@@ -139,10 +150,14 @@ export function appliesTo(c: CheckDef, cls: ArtClass): boolean {
 
 // -- bands -------------------------------------------------------------------------------------------------------------------------------------
 
+export type BandStatus = 'standing' | 'proposed';
+
 export interface Band {
   check: string;
   /** true when the band is centred on a physical target (`CheckDef.anchor`) and not on the class's proposed reference asset. */
   anchored?: boolean;
+  /** `standing`: anchored or a fixed limit (adopted, report-only). `proposed`: around the provisional reference asset (not adopted). */
+  status: BandStatus;
   /** The class reference value (median over the class's reference assets). null for a fixed limit. */
   ref: number | null;
   lo: number | null;
@@ -151,16 +166,16 @@ export interface Band {
 
 /** The band of one check around a reference value. A log band is [ref / tol, ref x tol]; an abs band [ref - tol, ref + tol]; `upper` drops the low side. */
 export function bandFor(c: CheckDef, refValue: number | null, cls?: ArtClass): Band | null {
-  if (c.fixedHi !== undefined) return { check: c.id, ref: null, lo: null, hi: c.fixedHi };
+  if (c.fixedHi !== undefined) return { check: c.id, status: 'standing', ref: null, lo: null, hi: c.fixedHi };
   const target = cls !== undefined ? c.anchor?.[cls] : undefined;
   const ref = target ?? refValue;
   const anchored = target !== undefined;
   if (ref === null || Number.isNaN(ref)) return null;
   if (c.mode === 'log') {
     if (ref <= 0) return null;
-    return { check: c.id, ref, anchored, lo: c.side === 'upper' ? null : ref / c.tol, hi: ref * c.tol };
+    return { check: c.id, status: anchored ? 'standing' : 'proposed', ref, anchored, lo: c.side === 'upper' ? null : ref / c.tol, hi: ref * c.tol };
   }
-  return { check: c.id, ref, anchored, lo: c.side === 'upper' ? null : ref - c.tol, hi: ref + c.tol };
+  return { check: c.id, status: anchored ? 'standing' : 'proposed', ref, anchored, lo: c.side === 'upper' ? null : ref - c.tol, hi: ref + c.tol };
 }
 
 export interface CheckResult {

@@ -6,8 +6,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { LOW_SAMPLE_MAX, buildBands, chooseReference, judgeEntry, judgeLeaveOneOut, type RosterEntry } from './bands';
-import { bandFor, checkById, judge, type CheckDef } from './checks';
+import { LOW_SAMPLE_MAX, buildBands, chooseReference, isFamilySplit, judgeEntry, judgeLeaveOneOut, type RosterEntry } from './bands';
+import { CHECKS, TEAM_BAND, bandFor, checkById, judge, type CheckDef } from './checks';
+import { TEAM_FRACTION_BAND } from '../meshes/mark-contract';
+import { spawnSync } from 'node:child_process';
 import { BANDED_CLASSES, MARK_REQUIRED, classify, exposureOf, type ArtClass, type ExposureModel } from './classify';
 import { formatLedger, listAssets } from './audit';
 import { albedoStats, bakedLight, detailStats, edgeStats, figureHeights, geometryStats, medianOf, mirrorTell, rasterize, teamMarkFraction, texelDensity, type MarkBoxes, type Raster } from './measure';
@@ -413,7 +415,8 @@ describe('team colour, surface response and family', () => {
   it('REJECTS a hull whose team mark is ten times too large, one with none, and a mark whose boxes were moved off the hull (measured, not read)', () => {
     expect(verdict('team_fraction', 0.2, null, 'tracked_vehicle').inBand).toBe(false);
     expect(verdict('team_fraction', 0, null, 'tracked_vehicle').inBand).toBe(false);
-    expect(verdict('team_fraction', 0.0108, null, 'tracked_vehicle').inBand).toBe(false);
+    expect(verdict('team_fraction', 0.0099, null, 'tracked_vehicle').inBand).toBe(false);
+    expect(verdict('team_fraction', 0.0251, null, 'tracked_vehicle').inBand).toBe(false);
     expect(verdict('team_fraction', 0.02, 0.2, 'tracked_vehicle').inBand).toBe(true);
     const mark = markOf as MarkBoxes;
     const here = teamMarkFraction(hullSurf, mark)!;
@@ -465,11 +468,11 @@ describe('team colour, surface response and family', () => {
   });
   it('a MIXED reference judges nothing on family (a band around "half baked" fits every asset)', () => {
     const e = (id: string, share: number): RosterEntry => ({ id, cls: 'tracked_vehicle', variant: 'live', m: { ...refM, texturedShare: share, family: share === 1 ? 'baked' : share === 0 ? 'flat' : 'mixed' } });
-    const mixedOnly = [e('a', 0.5), e('b', 0.5), e('c', 0.5), e('d', 0.5)];
+    const mixedOnly = Array.from({ length: 7 }, (_, i) => e(`m${i}`, 0.5));
     const cb = buildBands(mixedOnly).get('tracked_vehicle')!;
     expect(cb.mixedReference).toBe(true);
     expect(cb.bands.find((b) => b.check === 'family')).toBeUndefined();
-    const bakedOnly = [e('a', 1), e('b', 1), e('c', 1), e('d', 1)];
+    const bakedOnly = Array.from({ length: 7 }, (_, i) => e(`b${i}`, 1));
     expect(buildBands(bakedOnly).get('tracked_vehicle')!.mixedReference).toBe(false);
     expect(buildBands(bakedOnly).get('tracked_vehicle')!.bands.find((b) => b.check === 'family')).toBeDefined();
   });
@@ -556,7 +559,7 @@ describe('reference choice and verdicts', () => {
     expect(chooseReference([set[0], set[1]]).basis).toBe('sole');
   });
   it('an asset far from the reference is out of register and names its failing check; the reference itself is in register', () => {
-    const set = [entry('ref', {}), entry('near', { texelDensity: (refM.texelDensity as number) * 1.1 }), entry('far', { texelDensity: (refM.texelDensity as number) * 0.4, satP95: 0.99 }), entry('x', {})];
+    const set = [entry('ref', {}), entry('near', { texelDensity: (refM.texelDensity as number) * 1.1 }), entry('far', { texelDensity: (refM.texelDensity as number) * 0.4, satP95: 0.99 }), ...[1, 2, 3, 4, 5].map((i) => entry(`x${i}`, {}))];
     const bands = buildBands(set);
     expect(bands.get('tracked_vehicle')?.reference).toHaveLength(1);
     const ref = bands.get('tracked_vehicle')!.reference[0];
@@ -578,7 +581,7 @@ describe('reference choice and verdicts', () => {
   });
   it('leave-one-out: the medoid is not judged against itself (plain distance 0 on the checks it set; leave-one-out reads another asset\'s bands)', () => {
     // The reference and four near it; the leave-one-out reading of the reference uses bands centred on ANOTHER member.
-    const set = [entry('a', { texelDensity: 100 }), entry('b', { texelDensity: 130 }), entry('c', { texelDensity: 140 }), entry('d', { texelDensity: 150 }), entry('e', { texelDensity: 190 })];
+    const set = [entry('a', { texelDensity: 100 }), entry('b', { texelDensity: 130 }), entry('c', { texelDensity: 140 }), entry('d', { texelDensity: 150 }), entry('e', { texelDensity: 190 }), entry('f', { texelDensity: 135 }), entry('g', { texelDensity: 145 })];
     const bands = buildBands(set);
     const ref = set.find((e) => e.id === bands.get('tracked_vehicle')!.reference[0])!;
     const plain = judgeEntry(ref, bands);
@@ -586,8 +589,8 @@ describe('reference choice and verdicts', () => {
     expect(plain.results.find((r) => r.check === 'texel_density')?.d).toBe(0);
     expect(loo.results.find((r) => r.check === 'texel_density')?.d).toBeGreaterThan(0);
     // a lone outlier does not shape its own verdict: judged without itself, the 5x asset is out of register
-    const odd = [...set.slice(0, 4), entry('z_odd', { texelDensity: 700 })];
-    const oddLoo = judgeLeaveOneOut(odd[4], odd);
+    const odd = [...set.slice(0, 4), entry('f', { texelDensity: 135 }), entry('g', { texelDensity: 145 }), entry('z_odd', { texelDensity: 700 })];
+    const oddLoo = judgeLeaveOneOut(odd[6], odd);
     expect(oddLoo.verdict).toBe('out of register');
     expect(oddLoo.results.find((r) => r.check === 'texel_density')?.inBand).toBe(false);
   });
@@ -599,6 +602,104 @@ describe('reference choice and verdicts', () => {
     const e: RosterEntry = { id: 'vfx/x', cls: 'vfx_mesh', variant: 'live', m: refM };
     expect(judgeEntry(e, buildBands([e])).verdict).toBe('cannot judge');
   });
+});
+
+describe('standing and proposed bands (PR 2126: adopt the anchored, propose the relative, report-only)', () => {
+  const m = (over: Partial<Measures>): Measures => ({ ...refM, ...over });
+  const entry = (id: string, cls: ArtClass, over: Partial<Measures>, variant = 'live'): RosterEntry => ({ id, cls, variant, m: m(over) });
+  const many = (n: number, cls: ArtClass = 'tracked_vehicle', over: (i: number) => Partial<Measures> = (i) => ({ texelDensity: 140 + i })): RosterEntry[] =>
+    Array.from({ length: n }, (_, i) => entry(`m${i}`, cls, over(i)));
+
+  it('the six standing bands carry the literals the PR names; each is labelled standing', () => {
+    const b = (id: string, cls: ArtClass) => bandFor(checkById(id), 0.5, cls)!;
+    expect([b('bake_tell', 'infantry').lo, b('bake_tell', 'infantry').hi]).toEqual([-0.15, 0.15]);
+    expect(b('team_fraction', 'tracked_vehicle').lo).toBeCloseTo(0.01, 9);
+    expect(b('team_fraction', 'tracked_vehicle').hi).toBeCloseTo(0.025, 9);
+    expect(b('authored_metalness', 'infantry').hi).toBe(0.7);
+    expect(b('figure_height', 'infantry').lo).toBeCloseTo(1.75 / 1.2, 9);
+    expect(b('figure_height', 'infantry').hi).toBeCloseTo(2.1, 9);
+    expect(b('albedo_luma', 'tracked_vehicle').lo).toBeCloseTo(0.11 / 1.6, 9);
+    expect(b('albedo_luma', 'tracked_vehicle').hi).toBeCloseTo(0.176, 9);
+    expect(b('mirror', 'building').hi).toBe(0.35);
+    for (const [id, cls] of [['bake_tell', 'infantry'], ['team_fraction', 'tracked_vehicle'], ['authored_metalness', 'infantry'], ['figure_height', 'infantry'], ['albedo_luma', 'tracked_vehicle'], ['mirror', 'building']] as const) {
+      expect(b(id, cls).status, id).toBe('standing');
+    }
+  });
+  it('a band centred on a reference asset is PROPOSED, and so is the albedo of a class with no anchor', () => {
+    expect(bandFor(checkById('texel_density'), 140, 'tracked_vehicle')!.status).toBe('proposed');
+    expect(bandFor(checkById('albedo_luma'), 0.3, 'building')!.status).toBe('proposed');
+    expect(bandFor(checkById('family'), 1, 'building')!.status).toBe('proposed');
+  });
+  it('every band is standing exactly when it is anchored or fixed (no third kind, nothing unlabelled)', () => {
+    for (const c of CHECKS) {
+      for (const cls of BANDED_CLASSES) {
+        const band = bandFor(c, 0.5, cls);
+        if (!band) continue;
+        expect(band.status, `${c.id}/${cls}`).toBe(c.fixedHi !== undefined || c.anchor?.[cls] !== undefined ? 'standing' : 'proposed');
+      }
+    }
+  });
+  it('the team mark band is [0.01, 0.025] and never sits above the contract the mark pass gates on', () => {
+    expect(TEAM_BAND).toEqual([0.01, 0.025]);
+    expect(TEAM_BAND[1]).toBe(TEAM_FRACTION_BAND[1]);
+    expect(TEAM_BAND[0]).toBeLessThanOrEqual(TEAM_FRACTION_BAND[0]);
+    expect(verdict('team_fraction', 0.0101, null, 'tracked_vehicle').inBand).toBe(true);
+    expect(verdict('team_fraction', 0.0249, null, 'wheeled_vehicle').inBand).toBe(true);
+    expect(verdict('team_fraction', 0.0099, null, 'wheeled_vehicle').inBand).toBe(false);
+  });
+  it('a class of six or fewer live members carries its STANDING bands and NO proposed one; seven carries both', () => {
+    const six = buildBands(many(6)).get('tracked_vehicle')!;
+    expect(six.relativeBands).toBe(false);
+    expect(six.bands.length).toBeGreaterThan(0);
+    expect(six.bands.every((b) => b.status === 'standing')).toBe(true);
+    expect(six.bands.map((b) => b.check)).toEqual(expect.arrayContaining(['bake_tell', 'team_fraction', 'authored_metalness', 'albedo_luma']));
+    expect(six.bands.find((b) => b.check === 'texel_density')).toBeUndefined();
+    const seven = buildBands(many(7)).get('tracked_vehicle')!;
+    expect(seven.relativeBands).toBe(true);
+    expect(seven.bands.some((b) => b.status === 'proposed')).toBe(true);
+    expect(seven.bands.find((b) => b.check === 'texel_density')).toBeDefined();
+  });
+  it('a low-sample class is still judged on its standing bands: a baked-light copy is out, a wild texel density is not a finding', () => {
+    const set = [...many(5), entry('lit', 'tracked_vehicle', { bakeTell: 0.8 }), entry('dense', 'tracked_vehicle', { texelDensity: 4000 })];
+    const bands = buildBands(set.filter((e) => e.id !== 'dense'));
+    expect(judgeEntry(set[5], bands).verdict).toBe('out of register');
+    expect(judgeEntry(set[5], bands).results.filter((r) => !r.inBand).map((r) => r.check)).toEqual(['bake_tell']);
+    expect(judgeEntry(set[6], bands).results.find((r) => r.check === 'texel_density')).toBeUndefined();
+  });
+  it('leave-one-out reads the class as shipped: a seven-member class does not drop its proposed bands because one member is held out', () => {
+    const set = [...many(6), entry('z_odd', 'tracked_vehicle', { texelDensity: 700 })];
+    const loo = judgeLeaveOneOut(set[6], set);
+    expect(loo.results.find((r) => r.check === 'texel_density')?.inBand).toBe(false);
+    // and a six-member class does not gain them
+    expect(judgeLeaveOneOut(many(6)[0], many(6)).results.find((r) => r.check === 'texel_density')).toBeUndefined();
+  });
+  it('judging on the standing bands only ignores a proposed finding', () => {
+    const set = [...many(7), entry('dense', 'tracked_vehicle', { texelDensity: 4000 })];
+    const bands = buildBands(set.slice(0, 7));
+    expect(judgeEntry(set[7], bands).verdict).toBe('out of register');
+    expect(judgeEntry(set[7], bands, 'standing').verdict).toBe('in register');
+  });
+  it('a class split between the two families gets no family band (the lead\'s call); an all-baked class keeps it', () => {
+    const fam = (i: number): Partial<Measures> => (i % 2 ? { texturedShare: 1, family: 'baked' } : { texturedShare: 0, family: 'flat' });
+    const split = many(8, 'building', fam);
+    expect(isFamilySplit(split)).toBe(true);
+    const cb = buildBands(split).get('building')!;
+    expect(cb.familyOpen).toBe(true);
+    expect(cb.bands.find((b) => b.check === 'family')).toBeUndefined();
+    expect(cb.bands.find((b) => b.check === 'texel_density')).toBeDefined();
+    const allBaked = many(8, 'building', () => ({ texturedShare: 1, family: 'baked' }));
+    expect(isFamilySplit(allBaked)).toBe(false);
+    expect(buildBands(allBaked).get('building')!.bands.find((b) => b.check === 'family')).toBeDefined();
+    // the edges: 1 of 4 baked (a quarter) is split, 3 of 4 is split, 1 of 5 (a fifth) is not, 4 of 5 is not; fewer than four live members never is
+    const share = (n: number, k: number): RosterEntry[] => many(n, 'building', (i) => (i < k ? { texturedShare: 1, family: 'baked' } : { texturedShare: 0, family: 'flat' }));
+    expect([isFamilySplit(share(4, 1)), isFamilySplit(share(4, 3)), isFamilySplit(share(5, 1)), isFamilySplit(share(5, 4)), isFamilySplit(share(3, 1))]).toEqual([true, true, false, false, false]);
+  });
+  it('NOTHING GATES: the audit exits 0 while it reports an asset out of register', () => {
+    const r = spawnSync('npx', ['tsx', path.join(ROOT, 'tools/src/art-inspector/audit.ts'), '--only=meshes/at_team'], { cwd: path.join(ROOT, 'tools'), encoding: 'utf8', timeout: 240_000 });
+    expect(r.stdout).toContain('--only given: nothing written.');
+    expect(r.stdout).toMatch(/out of register/);
+    expect(r.status).toBe(0);
+  }, 300_000);
 });
 
 describe('the roster: classes, exposure, and the committed ledger', () => {
