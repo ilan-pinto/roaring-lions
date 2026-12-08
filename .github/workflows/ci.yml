@@ -468,7 +468,11 @@ jobs:
   # (tools/ci/gates-aggregate.mjs, tested by tools/src/ci/gates-aggregate.test.ts, whose pin also holds this `needs` list).
   gates:
     needs: [gates-static, gates-test, gates-heldout, gates-meshes, gates-audio, gates-sim, gates-playtest]
-    if: always()
+    # GH-2108: a dev push run that a newer push cancels must leave the `dev-push` group at once. The group is held until the run COMPLETES, and an
+    # `if: always()` job still runs after a cancel, so this aggregate waited for a runner behind the PR jobs (an hour or two on 6 Dec) while the next dev run sat
+    # pending. On a dev run (push or the nightly's dispatch) a cancel now ends it here, with this job cancelled in 0 s. A PULL REQUEST and a main push keep
+    # `always()`'s behaviour exactly: the aggregate runs after a cancel and reads red from `needs`. Pinned by tools/src/ci/dev-push-release.test.ts.
+    if: ${{ !cancelled() || github.event_name == 'pull_request' || github.ref != 'refs/heads/dev' }}
     runs-on: ubuntu-latest
     # under 1 min of work; floor 2, 2.5x
     timeout-minutes: 5
@@ -943,7 +947,11 @@ jobs:
   # tested by tools/src/ci/visual-aggregate.test.ts, whose pin also holds this `needs` list).
   visual:
     needs: [visual-scenes, visual-engines, visual-routes]
-    if: always()
+    # GH-2108: a dev push run that a newer push cancels must leave the `dev-push` group at once. The group is held until the run COMPLETES, and an
+    # `if: always()` job still runs after a cancel, so this aggregate waited for a runner behind the PR jobs (an hour or two on 6 Dec) while the next dev run sat
+    # pending. On a dev run (push or the nightly's dispatch) a cancel now ends it here, with this job cancelled in 0 s. A PULL REQUEST and a main push keep
+    # `always()`'s behaviour exactly: the aggregate runs after a cancel and reads red from `needs`. Pinned by tools/src/ci/dev-push-release.test.ts.
+    if: ${{ !cancelled() || github.event_name == 'pull_request' || github.ref != 'refs/heads/dev' }}
     runs-on: ubuntu-latest
     # under 1 min of work; floor 2, 2.5x
     timeout-minutes: 5

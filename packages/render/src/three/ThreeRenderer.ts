@@ -722,6 +722,7 @@ import {
   WRECK_BURN_SECONDS,
 } from './units/building-damage';
 import { GunOutVariants, applyGunOut, vehicleGunOutDrawn } from './units/gun-out';
+import { VehicleInstances, collectVehicleParts, releaseVehicleParts, syncVehicleParts } from './units/vehicle-instances';
 import {
   GUN_OUT_FIRE_EMITTER_ID,
   GUN_OUT_FIRE_INTERVAL_MS,
@@ -2974,6 +2975,11 @@ export class ThreeRenderer implements Renderer {
    * decided by `perTileInstanced`.
    */
   private readonly structureInstances: StructureInstances;
+  /**
+   * GH-2099: the rigid parts of the living vehicles, drawn instanced (`units/vehicle-instances.ts`). The clones in
+   * `vehicleMeshEntities` stay the per-entity STATE and the transform source; this is who draws what they share.
+   */
+  private readonly vehicleInstances: VehicleInstances;
   /** A wreck mid grow-in on the instanced path: its placement and clock. The
    *  clone path keeps these on `buildingMeshSettling`'s roots. */
   private readonly instancedSettling = new Map<number, { t: number; spec: InstanceRootSpec }>();
@@ -3596,6 +3602,8 @@ export class ThreeRenderer implements Renderer {
     // Assigned here, not at the field: a field initialiser runs before the `sim` parameter property exists.
     // 16-tile wall chunks on a 48x48 map, 32 above it (`structureChunkTilesFor`).
     this.structureInstances = new StructureInstances(this.scene, structureChunkTilesFor(sim.width, sim.height));
+    // GH-943 P3 (T1): a new set's material (a legacy one) is adopted onto its node twin on a node boot.
+    this.vehicleInstances = new VehicleInstances(this.scene, (mesh) => this.queueNodeAdoption(mesh));
     this.fog = new Uint8Array(sim.width * sim.height);
     this.sightByType = new Float64Array(sim.unitTypes.length);
     for (let t = 0; t < sim.unitTypes.length; t++) this.sightByType[t] = fx.toNumber(sim.unitTypes[t].sight);
@@ -4744,6 +4752,7 @@ export class ThreeRenderer implements Renderer {
     // The instanced sets share the templates' geometry, so they go before the
     // templates do; the sets own only their instance attributes.
     this.structureInstances.dispose();
+    this.vehicleInstances.dispose();
     this.instancedSettling.clear();
     for (const site of this.buildingConstruction.values()) {
       this.scene.remove(site.root);
@@ -5338,6 +5347,8 @@ export class ThreeRenderer implements Renderer {
         if (this.proxyBoxes) this.proxyBoxes.mesh.visible = visible;
         for (const entity of this.meshUnitEntities.values()) entity.root.visible = visible;
         for (const entity of this.vehicleMeshEntities.values()) entity.root.visible = visible;
+        // GH-2099: the instanced parts hide with their hulls (a flag the frame's `end()` consults, like `unitsDebugHidden`).
+        this.vehicleInstances.setHidden(!visible);
         // E6 chunk B: the swarm bodies hide with the rest (`updateSwarms` reads the same flag).
         if (!visible) {
           for (const batch of this.swarmBatches.values()) {
@@ -9245,6 +9256,7 @@ export class ThreeRenderer implements Renderer {
         [staleSide1Key, previousSide1],
       ] as const) {
         if (!outgoing) continue;
+        this.vehicleInstances.dropGeometries(outgoing.geometries);
         disposeVehicleMeshTemplate(outgoing);
         // Its scars were cut from the outgoing template's materials.
         this.vehicleScars.get(key)?.dispose();
@@ -11479,6 +11491,7 @@ export class ThreeRenderer implements Renderer {
     const n = this.snapshottedCount;
 
     this.consumeSettledVehicles();
+    this.vehicleInstances.begin();
     for (let i = 0; i < n; i++) {
       if (st.alive[i] === 0) continue;
       const type = this.sim.unitTypes[st.typeIdx[i]];
@@ -11498,6 +11511,8 @@ export class ThreeRenderer implements Renderer {
       let entity = this.vehicleMeshEntities.get(i);
       if (!entity) {
         entity = instantiateVehicleMesh(template, type.id, key);
+        // GH-2099: the parts an instanced set may draw, recorded before the silhouette or the scorch shell adds a child.
+        collectVehicleParts(entity);
         // L3 (GH-943): a living hull draws on the variant of its template's authored materials that carries
         // ITS side's colour (own, hostile or neutral for this viewer): +0 draw calls. BEFORE the silhouette
         // attach, which stamps the body material the hull actually draws with.
@@ -11854,6 +11869,8 @@ export class ThreeRenderer implements Renderer {
         advanceMeshClipFades(entity, dtSeconds);
         entity.mixer.update(dtSeconds);
       }
+      // GH-2099: last, after every write to this hull's node tree (root pose, turret, rotor, mixer): its shared parts go into their sets.
+      syncVehicleParts(entity, this.vehicleInstances);
     }
 
     // Death. The fork is `template.hasWreck` -- CLAUDE.md's own recorded
@@ -11873,7 +11890,10 @@ export class ThreeRenderer implements Renderer {
       if (id < n && st.alive[id] !== 0) continue;
       this.vehicleMeshEntities.delete(id);
       // GH-2068: as for a figure (`updateMeshUnits`): restore the LOD's hidden parts before the wreck or the fade takes the root.
+      // FIRST, so the release below hands every part back visible (`releaseVehicleParts` keeps a LOD-hidden part hidden).
       applyUnitLod(entity.root, 'vehicle', false, this.unitLodZoom);
+      // GH-2099: a hull leaving the living draw hands its parts back to the clone (the death fade, or the removal, is the clone's).
+      releaseVehicleParts(entity);
       const deadTemplate = this.vehicleMeshTemplates.get(entity.templateKey);
       // GH-85: a drone whose own warhead went off (`this.detonated`) takes
       // the immediate removal too -- a munition that detonated is not a hull
@@ -11916,6 +11936,7 @@ export class ThreeRenderer implements Renderer {
       }
     }
     this.stepVehicleDeaths(dtSeconds);
+    this.vehicleInstances.end();
   }
 
   /**
@@ -12097,6 +12118,21 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
+   * GH-2099: the A/B switch for the instanced vehicle parts. Off, every part draws on its clone again, as before the slice; on, a part with
+   * a shared material is one instance of its (geometry, material) set. A flag `updateVehicleMeshes` consults every frame, so it holds.
+   * Debug only: not on `api.ts`. The census and the equal-pixels check use it. Returns the sets alive now.
+   */
+  debugVehicleInstancing(enabled: boolean): number {
+    this.vehicleInstances.setEnabled(enabled);
+    return this.vehicleInstances.meshes().length;
+  }
+
+  /** GH-2099: what the instanced vehicle parts drew at the last frame (`drawnInstances` over `liveSets` sets), for the census and the tests. */
+  debugVehicleInstanceStats(): { sets: number; instances: number } {
+    return { sets: this.vehicleInstances.liveSets, instances: this.vehicleInstances.drawnInstances };
+  }
+
+  /**
    * GH-974: the A/B switch for instanced per-tile structures. Off, a wall,
    * fence or HESCO tile is a clone of its template again (the path every
    * other building takes); on, it is one instance of a per-type set. Debug
@@ -12179,6 +12215,7 @@ export class ThreeRenderer implements Renderer {
     tag(this.decalsFading.mesh, 'decals');
     for (const e of this.meshUnitEntities.values()) tag(e.root, 'units: infantry');
     for (const e of this.vehicleMeshEntities.values()) tag(e.root, 'units: vehicles');
+    for (const m of this.vehicleInstances.meshes()) tag(m, 'units: vehicles');
     for (const r of this.buildingMeshIdleEntities.values()) tag(r, 'buildings');
     for (const r of this.buildingMeshLod1Entities.values()) tag(r, 'buildings');
     for (const r of this.buildingMeshWreckEntities.values()) tag(r, 'buildings');
