@@ -172,11 +172,12 @@ describe('ci.yml and the bless workflow', () => {
     return ci.slice(at, next < 0 ? undefined : at + 1 + next);
   };
 
-  it('`visual` needs exactly the slices the script checks, runs always, and runs the check', () => {
+  it('`visual` needs exactly the slices the script checks, runs after a cancel except on dev, and runs the check', () => {
     const v = job('visual');
     const needs = /needs: \[([^\]]*)\]/.exec(v)?.[1]?.split(',').map((s) => s.trim());
     expect(needs?.slice().sort()).toEqual([...SLICES].sort());
-    expect(v).toContain('if: always()');
+    // GH-2108: `always()` on a PR or main run, cancelled on a dev run (tools/src/ci/dev-push-release.test.ts evaluates the condition).
+    expect(v).toMatch(/\n    if: \$\{\{ !cancelled\(\) \|\| /);
     expect(v).toContain('node tools/ci/visual-aggregate.mjs check --records-dir=visual-records');
     expect(v).toContain('pattern: visual-record-*');
   });
