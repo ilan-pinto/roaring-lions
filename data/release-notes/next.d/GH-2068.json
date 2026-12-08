@@ -1,5 +1,7 @@
 {
   "units": [],
-  "rules": ["Zoomed out, soldiers and vehicles skip their smallest details (boots, faces, small vehicle parts)."],
+  "rules": [
+    "Zoomed out, tanks and carriers skip their smallest parts."
+  ],
   "fixes": []
 }

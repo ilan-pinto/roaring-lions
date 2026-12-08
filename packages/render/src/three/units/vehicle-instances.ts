@@ -23,9 +23,10 @@
  * of whose vehicles is in view costs nothing and a set with one in view draws its off-screen siblings' vertices (a few thousand
  * triangles each, no fill). A fogged or `units`-hidden hull (`root.visible` false) is not pushed at all.
  *
- * LOD (PR 2132, `unit-lod.ts`): a part the LOD hid keeps `userData.rlLodHid` and is not pushed. That LOD only looks at meshes that
- * are visible, and a part drawn through a set is not, so today it is the clone-drawn parts that the LOD hides; moving its decision
- * into the set (the part's size is a function of the zoom alone, so it is one test a SET) is the follow-up after both merge.
+ * LOD (GH-2068, `unit-lod.ts`): below the zoom band a part whose bounding box is under 4 px on screen is not drawn. It is decided HERE,
+ * once a GEOMETRY (so once a set: a part's size is a function of its geometry and the zoom alone), by `setLodZoom` and `lodHides`;
+ * `syncVehicleParts` consults it every frame for every part, so the answer never depends on when a unit spawned. A hidden part is not
+ * pushed, and a part the clone draws is not shown.
  *
  * Presentation only: nothing here reads or writes sim state.
  */
@@ -34,6 +35,7 @@ import type { VehicleMeshEntity } from './mesh-vehicle';
 import { runningGearBinding } from './running-gear-binding';
 import { hasRunningGear } from './running-gear-material';
 import { isSilhouette } from './silhouette';
+import { vehiclePartLodHidden } from './unit-lod';
 
 /** One mesh of a living vehicle that may be drawn through an instanced set. */
 export interface VehiclePart {
@@ -69,7 +71,7 @@ export function collectVehicleParts(entity: VehicleMeshEntity): readonly Vehicle
   return parts;
 }
 
-/** A part the clone still draws itself: a per-entity running-gear material, or one the LOD hid. */
+/** A part the clone still draws itself: a per-entity running-gear material. */
 function drawnByClone(part: VehiclePart, gearBound: boolean): boolean {
   return part.gear && gearBound;
 }
@@ -79,7 +81,7 @@ function drawnByClone(part: VehiclePart, gearBound: boolean): boolean {
  * authored it. Safe on an entity that was never collected.
  */
 export function releaseVehicleParts(entity: VehicleMeshEntity): void {
-  for (const p of vehiclePartsOf(entity)) p.mesh.visible = p.baseVisible && (p.mesh.userData as { rlLodHid?: unknown }).rlLodHid !== true;
+  for (const p of vehiclePartsOf(entity)) p.mesh.visible = p.baseVisible;
 }
 
 /** Instances a set starts with; it doubles when a frame needs more. */
@@ -163,6 +165,11 @@ export class VehicleInstances {
   private readonly sets = new Map<THREE.BufferGeometry, Map<THREE.Material, PartSet>>();
   private hidden = false;
   private enabled = true;
+  /** The LOD's zoom while it is on (`null`: off, full art). Set by the renderer once a frame. */
+  private lodZoom: number | null = null;
+  private readonly lodByGeometry = new Map<THREE.BufferGeometry, boolean>();
+  /** Parts the LOD kept out this frame (reset by `begin`). */
+  lodHiddenParts = 0;
 
   constructor(
     private readonly scene: THREE.Object3D,
@@ -176,6 +183,29 @@ export class VehicleInstances {
   }
   setEnabled(on: boolean): void {
     this.enabled = on;
+  }
+
+  /** Sets the LOD: the zoom it judges part sizes at, or `null` for full art. A change of the zoom re-decides every geometry. */
+  setLodZoom(zoom: number | null): void {
+    if (zoom === this.lodZoom) return;
+    this.lodZoom = zoom;
+    this.lodByGeometry.clear();
+  }
+
+  /** Is the LOD on right now? */
+  get lodOn(): boolean {
+    return this.lodZoom !== null;
+  }
+
+  /** Does the LOD keep a part of this geometry out of the picture this frame? One test a geometry, so one a set. */
+  lodHides(geometry: THREE.BufferGeometry): boolean {
+    if (this.lodZoom === null) return false;
+    let hid = this.lodByGeometry.get(geometry);
+    if (hid === undefined) {
+      hid = vehiclePartLodHidden(geometry, this.lodZoom);
+      this.lodByGeometry.set(geometry, hid);
+    }
+    return hid;
   }
 
   /** The `units` debug layer and the ground photograph: hides every set without touching the clones. */
@@ -192,6 +222,7 @@ export class VehicleInstances {
   }
 
   begin(): void {
+    this.lodHiddenParts = 0;
     for (const byMaterial of this.sets.values()) for (const set of byMaterial.values()) set.n = 0;
   }
 
@@ -249,7 +280,7 @@ export class VehicleInstances {
 /**
  * One living entity's parts for this frame, after the frame's last write to its node tree (the root pose, the turret pivot, the mixer):
  * a part with a shared material is pushed into its set and hidden on the clone; a part the clone must draw (a bound running-gear hull,
- * or any part while the switch is off) is shown on the clone. A hull the fog or the `units` layer hides pushes nothing, and its clone
+ * or any part while the switch is off) is shown on the clone, unless the LOD hides it (a hidden part is drawn by neither). A hull the fog or the `units` layer hides pushes nothing, and its clone
  * parts are hidden with it (`root.visible`). Returns how many parts went through a set.
  */
 export function syncVehicleParts(entity: VehicleMeshEntity, instances: VehicleInstances): number {
@@ -263,7 +294,8 @@ export function syncVehicleParts(entity: VehicleMeshEntity, instances: VehicleIn
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     const mesh = part.mesh;
-    const lodHid = (mesh.userData as { rlLodHid?: unknown }).rlLodHid === true;
+    const lodHid = part.baseVisible && instances.lodHides(mesh.geometry);
+    if (lodHid && drawn) instances.lodHiddenParts++;
     if (!through || drawnByClone(part, gearBound)) {
       mesh.visible = part.baseVisible && !lodHid;
       continue;

@@ -132,14 +132,74 @@ describe('vehicle instances', () => {
     expect(instances.drawnInstances).toBe(0);
   });
 
-  it('keeps a part the LOD hid hidden, in a set or not', () => {
+  it('the LOD decides per SET, whenever a vehicle spawned: a small part leaves its set, a big one stays, and both come back', () => {
+    // hullGeometry is 2 units long (21 px at zoom 1); a 0.3-unit part is 3.2 px at zoom 1.
+    const small = new THREE.BoxGeometry(0.3, 0.1, 0.1);
+    const aerial = (): VehicleMeshEntity => {
+      const e = vehicle([0, 0, 0]);
+      const m = new THREE.Mesh(small, hullMaterial);
+      m.name = 'aerial';
+      e.root.add(m);
+      (e.liveTop as unknown as THREE.Object3D[]).push(m);
+      return e;
+    };
+    const early = aerial(); // spawned (and instanced) BEFORE the LOD turns on
+    collectVehicleParts(early);
+    frame([early]);
+    expect(instances.drawnInstances).toBe(3); // hull, turret, aerial
+    instances.setLodZoom(1);
+    const late = aerial(); // spawned while the LOD is on
+    collectVehicleParts(late);
+    frame([early, late]);
+    expect(instances.drawnInstances).toBe(4); // two hulls and two turrets; both aerials are out of their set, early or late
+    expect(instances.lodHiddenParts).toBe(2);
+    expect(meshesOf(early).find((m) => m.name === 'aerial')!.visible).toBe(false);
+    instances.setLodZoom(null);
+    frame([early, late]);
+    expect(instances.drawnInstances).toBe(6);
+    expect(instances.lodHiddenParts).toBe(0);
+  });
+
+  it('a part drawn by its clone (a bound running-gear hull, or the switch off) is hidden by the LOD too, and shown again after', () => {
+    const small = new THREE.BoxGeometry(0.3, 0.1, 0.1);
+    const e = vehicle([0, 0, 0]);
+    const m = new THREE.Mesh(small, hullMaterial);
+    e.root.add(m);
+    (e.liveTop as unknown as THREE.Object3D[]).push(m);
+    collectVehicleParts(e);
+    instances.setEnabled(false);
+    instances.setLodZoom(1);
+    frame([e]);
+    expect(m.visible).toBe(false);
+    expect(meshesOf(e).find((x) => x.name === 'hull')!.visible).toBe(true);
+    instances.setLodZoom(null);
+    frame([e]);
+    expect(m.visible).toBe(true);
+  });
+
+  it('re-decides every geometry when the LOD zoom steps (a 0.6-unit part: 3.84 px at 0.6, 4.16 at 0.65)', () => {
+    const mid = new THREE.BoxGeometry(0.6, 0.1, 0.1);
+    const e = vehicle([0, 0, 0]);
+    const m = new THREE.Mesh(mid, hullMaterial);
+    e.root.add(m);
+    (e.liveTop as unknown as THREE.Object3D[]).push(m);
+    collectVehicleParts(e);
+    instances.setLodZoom(0.6);
+    frame([e]);
+    expect(instances.drawnInstances).toBe(2); // hull and turret; the mid part is out
+    instances.setLodZoom(0.65);
+    frame([e]);
+    expect(instances.drawnInstances).toBe(3);
+  });
+
+  it('hands every part back visible on release, whatever the LOD was doing', () => {
     const a = vehicle([0, 0, 0]);
     collectVehicleParts(a);
-    (meshesOf(a)[1].userData as Record<string, unknown>).rlLodHid = true;
+    instances.setLodZoom(0.1); // everything is under 4 px
     frame([a]);
-    expect(instances.drawnInstances).toBe(1);
+    expect(instances.drawnInstances).toBe(0);
     releaseVehicleParts(a);
-    expect(meshesOf(a)[1].visible).toBe(false);
+    expect(meshesOf(a).every((m) => m.visible)).toBe(true);
   });
 
   it('grows past its first capacity without losing instances, and the units layer hides every set', () => {

@@ -1,30 +1,32 @@
 /**
- * GH-2068 (Performance C4): the distance LOD of figures and vehicles, by ZOOM band.
+ * GH-2068 (Performance C4): the distance LOD of VEHICLES, by ZOOM band.
  *
- * The camera is orthographic, so a unit's size on screen is the same for all of them and depends on `camera.zoom` alone: the LOD is a
- * flag of the FRAME, like `lod1Active` for the buildings, never a per-unit distance. Below `UNIT_LOD_BELOW_ZOOM` (held to
- * `UNIT_LOD_BELOW_ZOOM + UNIT_LOD_HYSTERESIS` on the way back) a living unit stops drawing the role meshes that cover a pixel or two:
+ * The camera is orthographic, so a part's size on screen depends on its geometry and `camera.zoom` alone: the LOD is a flag of the
+ * FRAME, like `lod1Active` for the buildings, never a per-unit distance. Below `UNIT_LOD_BELOW_ZOOM` (held to
+ * `UNIT_LOD_BELOW_ZOOM + UNIT_LOD_HYSTERESIS` on the way back) a living vehicle stops drawing a part whose own bounding box is under
+ * `VEHICLE_LOD_MIN_PX` on screen at the frame's zoom; a kit part (`kit_*`, the graft's accessories) is judged by the same test, so a slat
+ * cage or an aerial that shapes the outline stays.
  *
- *  - an INFANTRY team (one skinned mesh a role, 4 to 9 of them) drops `INFANTRY_LOD_HIDDEN_ROLES`: the parts a figure draws at 3 px or
- *    less at that zoom. Each is three draw calls a team (the sun's depth pass, the AO normal pre-pass, the colour pass);
- *  - a VEHICLE (rigid parts, one mesh each) drops a part whose own bounding box is under `VEHICLE_LOD_MIN_PX` on screen at the frame's
- *    zoom, a kit part (`kit_*`, the graft's accessories) judged by the same test: a slat cage or an aerial that shapes the outline stays.
+ * WHO DECIDES. Since GH-2099 (PR 2142) a vehicle's rigid parts are drawn through INSTANCED SETS, one per (geometry, material), and the
+ * clone's own mesh is hidden. The decision is therefore taken where the part is drawn: `VehicleInstances` asks `vehiclePartLodHidden`
+ * for the part's GEOMETRY (one test a set, because the answer is a function of the geometry and the zoom, never of the unit or of when
+ * it spawned) in `syncVehicleParts`, every frame, for every part: a hidden one is not pushed into its set, and a part drawn by its
+ * clone (a bound running-gear hull, or the switch off) is not shown. There is no per-mesh flag to go stale and no hand-off to restore:
+ * a dying hull is handed back whole by `releaseVehicleParts`, with every part visible.
  *
- * It is NOT a mesh swap. No GLB is re-exported and no new geometry exists: a part is hidden (`mesh.visible = false`), which takes it out
- * of all three passes at once. The occlusion silhouette is one merged mesh per entity and keeps the unit's whole outline. Above the
- * band every part draws exactly as before (full art). A real far mesh (a merged skinned mesh, instanced, or baked vertex animation) is
- * the C2 slice; `docs/superpowers/specs/2026-12-04-skinned-draw-call-cut-design.md` costs it.
+ * INFANTRY is not here. This slice first hid `boot`, `face` and `skin_shadow` on a team's role meshes. PR 2102 (GH-2066 C2b) merges
+ * each team's role meshes into one mesh with no `rl_role`, so that cull would find nothing and its saving (and release note) would be
+ * false: it was dropped, and the merge carries the infantry saving.
  *
- * What it must never touch: a mesh something else hid (a kit part whose tier was not bought, a shed figure's collapsed bones). It only
- * ever hides a mesh that is VISIBLE and records that it did (`userData.rlLodHid`), and only ever un-hides one it hid.
+ * It is NOT a mesh swap. No GLB is re-exported and no new geometry exists. A hidden part leaves its set (and so all three passes: the
+ * sun's depth pass, the AO normal pre-pass and the colour pass). The occlusion silhouette is one merged mesh per entity and keeps the
+ * unit's whole outline. Above the band every part draws exactly as before (full art).
  */
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { TILE_W } from '../../project';
-import { VEHICLE_DEATH_ROOT_NAME } from './mesh-vehicle';
 import { MESH_SCALE } from './mesh-anim';
-import { meshRoleOf } from './civilian-tint';
 
-/** Below this camera zoom a living unit draws its LOD, not its full art. Tunable (the lead's look call); the backdrop's twin is 0.6. */
+/** Below this camera zoom a living vehicle draws its LOD, not its full art. Tunable (the lead's look call); the backdrop's twin is 0.6. */
 export const UNIT_LOD_BELOW_ZOOM = 0.7;
 
 /** Zoom headroom above the band before the full art comes back, so a zoom held at the edge does not flicker. */
@@ -38,25 +40,13 @@ export function unitLodActive(zoom: number, wasActive: boolean): boolean {
   return zoom < (wasActive ? UNIT_LOD_BELOW_ZOOM + UNIT_LOD_HYSTERESIS : UNIT_LOD_BELOW_ZOOM);
 }
 
-/**
- * The roles an infantry team stops drawing in the LOD: a figure is about 1 tile tall, 22 to 45 px at the zoom range the LOD covers
- * (0.35 to 0.7), so a face, a boot and the bare skin are about 1 px each, and each is already covered or grounded by a part that stays
- * (the face sits inside the balaclava, the cranium inside the hood, a boot is 3% of the figure; tech-artist, `tools/units/kit.py`).
- * `uniform`, `weapon`, `metal`, `webbing` and the rest stay: the uniform is the body and the team colour, the weapon is what tells a
- * launcher from a rifle at a glance. `keffiyeh` STAYS: `kit.py` makes the head-and-shoulder drape the enemy's silhouette channel, 4 to 5 px
- * at zoom 0.4, the thing that tells a Sarim figure from a KDF one without colour (the tech-artist's ruling on this slice).
- */
-export const INFANTRY_LOD_HIDDEN_ROLES: ReadonlySet<string> = new Set(['boot', 'face', 'skin_shadow']);
-
 /** A vehicle part under this many screen pixels (its longest bounding-box side, at the frame's zoom) is not drawn in the LOD. */
 export const VEHICLE_LOD_MIN_PX = 4;
-
-export type UnitLodKind = 'infantry' | 'vehicle';
 
 const extentOf = new WeakMap<THREE.BufferGeometry, number>();
 
 /** The longest side of a geometry's bounding box, in glTF units (memoised: clones share their geometry). */
-function geometryExtent(g: THREE.BufferGeometry): number {
+export function geometryExtent(g: THREE.BufferGeometry): number {
   let e = extentOf.get(g);
   if (e === undefined) {
     if (g.boundingBox === null) g.computeBoundingBox();
@@ -75,41 +65,12 @@ export function partScreenPx(extentGltfUnits: number, zoom: number): number {
   return extentGltfUnits * MESH_SCALE * (TILE_W / 2) * zoom;
 }
 
-/** Does the LOD at `zoom` hide this part of a unit of `kind`? A pure answer from the role, the name and the part's size. */
-export function lodHidesPart(kind: UnitLodKind, role: string, extentGltfUnits: number, zoom: number): boolean {
-  if (kind === 'infantry') return INFANTRY_LOD_HIDDEN_ROLES.has(role);
+/** Does the LOD at `zoom` hide a vehicle part whose longest bounding-box side is `extentGltfUnits`? Strictly under `VEHICLE_LOD_MIN_PX`. */
+export function vehicleExtentLodHidden(extentGltfUnits: number, zoom: number): boolean {
   return partScreenPx(extentGltfUnits, zoom) < VEHICLE_LOD_MIN_PX;
 }
 
-const HID = 'rlLodHid';
-
-/**
- * Puts one living entity's root into the LOD (`far`) or back to its full art, at the frame's `zoom`. Returns how many meshes it hid
- * (far) or restored (near). Idempotent: a mesh already in the wanted state is left alone, so calling it every frame would be wasted
- * walk but never wrong; the renderer calls it on a CHANGE of the frame's state and at an entity's creation.
- */
-export function applyUnitLod(root: THREE.Object3D, kind: UnitLodKind, far: boolean, zoom: number): number {
-  let changed = 0;
-  const walk = (o: THREE.Object3D): void => {
-    // A wreck-bearing vehicle GLB carries a second copy of every part under `death_root`: it is not drawn alive, and not ours.
-    if (o.name === VEHICLE_DEATH_ROOT_NAME) return;
-    const mesh = o as THREE.Mesh;
-    if (mesh.isMesh === true && mesh.geometry !== undefined) {
-      const ud = mesh.userData as Record<string, unknown>;
-      if (far) {
-        if (mesh.visible && lodHidesPart(kind, meshRoleOf(mesh), geometryExtent(mesh.geometry), zoom)) {
-          mesh.visible = false;
-          ud[HID] = true;
-          changed++;
-        }
-      } else if (ud[HID] === true) {
-        mesh.visible = true;
-        ud[HID] = false;
-        changed++;
-      }
-    }
-    for (const c of o.children) walk(c);
-  };
-  walk(root);
-  return changed;
+/** The same test on a geometry. */
+export function vehiclePartLodHidden(geometry: THREE.BufferGeometry, zoom: number): boolean {
+  return vehicleExtentLodHidden(geometryExtent(geometry), zoom);
 }
