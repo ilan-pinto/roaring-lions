@@ -1,0 +1,271 @@
+/**
+ * GH-2083: the art inspector's baseline audit of the shipped roster. Headless: it reads every GLB under assets/meshes and every texture, portrait,
+ * plate and garage close-up under assets/, measures what can be measured without a GPU, and writes
+ *   docs/art/roster-ledger.json   one row per asset, with the proposed band tables and the proposed reference set
+ *   docs/art/roster-audit.md      the reading: families, bands, the worst twenty, the contact-sheet hand-off
+ *
+ *   npx tsx tools/src/art-inspector/audit.ts [--out=docs/art] [--only=<substring of an id>] [--rev=<git rev>]
+ *
+ * It edits no asset, spends no Meshy credit, and starts no browser. `--only` measures a subset and writes NOTHING (a quick look at a few rows).
+ * The output is deterministic for a given tree: no clock, numbers rounded, rows sorted by id.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildBands, judgeEntry, type ClassBands, type RosterEntry } from './bands';
+import { CHECKS, checkById, appliesTo, type CheckResult } from './checks';
+import { BANDED_CLASSES, classify, exposureOf, loadExposureModel, type ArtClass } from './classify';
+import { measureGlb, measureImageFile, type Measures } from './measure-asset';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+
+/** Every file the audit measures, relative to assets/ with forward slashes, sorted. */
+export function listAssets(root: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, rel: string, keep: (r: string) => boolean): void => {
+    let names: string[];
+    try { names = readdirSync(path.join(dir)).sort(); } catch { return; }
+    for (const n of names) {
+      const p = path.join(dir, n), r = rel ? `${rel}/${n}` : n;
+      if (statSync(p).isDirectory()) walk(p, r, keep);
+      else if (keep(r)) out.push(r);
+    }
+  };
+  const assets = path.join(root, 'assets');
+  walk(path.join(assets, 'meshes'), 'meshes', (r) => r.endsWith('.glb'));
+  walk(path.join(assets, 'textures'), 'textures', (r) => /\.(jpg|png)$/.test(r));
+  walk(path.join(assets, 'ui/portraits'), 'ui/portraits', (r) => r.endsWith('.png'));
+  walk(path.join(assets, 'ui/plates'), 'ui/plates', (r) => r.endsWith('.jpg'));
+  walk(path.join(assets, 'ui/garage'), 'ui/garage', (r) => r.endsWith('.jpg'));
+  return out.sort();
+}
+
+const round = (v: number | null, digits = 4): number | null => (v === null || Number.isNaN(v) ? null : Number(v.toPrecision(digits)));
+function roundMeasures(m: Measures): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(m)) {
+    out[k] = typeof v === 'number' ? round(v) : Array.isArray(v) ? v.map((x) => round(x as number)) : v;
+  }
+  return out;
+}
+
+interface LedgerRow {
+  id: string;
+  file: string;
+  class: ArtClass;
+  variant: string;
+  source: string;
+  lastInspectedRev: string;
+  verdict: string;
+  distance: number | null;
+  exposure: number;
+  score: number | null;
+  openFindings: string[];
+  meshyStyleReference: null;
+  meshyInputImage: null;
+  measures: Record<string, unknown>;
+}
+
+function finding(r: CheckResult, ref: string): string {
+  const c = checkById(r.check);
+  const f = (v: number | null): string => (v === null ? 'none' : String(round(v, 3)));
+  return `${c.label}: ${f(r.value)} ${c.unit}, band [${f(r.lo)}, ${f(r.hi)}] around ${ref}`;
+}
+
+export async function runAudit(opts: { root: string; only?: string; rev: string; log?: (s: string) => void }): Promise<{
+  rows: LedgerRow[];
+  bands: Map<ArtClass, ClassBands>;
+  entries: RosterEntry[];
+}> {
+  const log = opts.log ?? (() => undefined);
+  const files = listAssets(opts.root).filter((f) => !opts.only || f.includes(opts.only));
+  const model = loadExposureModel(opts.root);
+  const entries: (RosterEntry & { file: string; base: string; variantExposure: number })[] = [];
+  let i = 0;
+  for (const rel of files) {
+    i++;
+    const c = classify(rel);
+    const abs = path.join(opts.root, 'assets', rel);
+    const m = rel.endsWith('.glb') ? await measureGlb(abs) : measureImageFile(abs);
+    entries.push({ id: c.id, cls: c.cls, variant: c.variant, m, file: `assets/${rel}`, base: c.base, variantExposure: exposureOf(c, model) });
+    if (i % 25 === 0) log(`  ${i}/${files.length} measured`);
+  }
+  const bands = buildBands(entries);
+  const rows: LedgerRow[] = entries.map((e) => {
+    const j = judgeEntry(e, bands);
+    const cb = bands.get(e.cls);
+    const refName = cb ? cb.reference.join(', ') : 'no class reference';
+    const verdict = BANDED_CLASSES.includes(e.cls) ? j.verdict : 'cannot judge';
+    return {
+      id: e.id,
+      file: e.file,
+      class: e.cls,
+      variant: e.variant,
+      source: e.m.source === 'image' ? (e.cls === 'portrait_character' ? 'generated image' : 'render') : e.m.source,
+      lastInspectedRev: opts.rev,
+      verdict: verdict === 'cannot judge' && !BANDED_CLASSES.includes(e.cls) ? 'cannot judge: no class reference (not a roster-scale asset)' : verdict,
+      distance: verdict === 'cannot judge' ? null : round(j.distance, 3),
+      exposure: round(e.variantExposure, 3) as number,
+      score: verdict === 'cannot judge' ? null : round(j.distance * e.variantExposure, 3),
+      openFindings: j.results.filter((r) => !r.inBand).sort((a, b) => b.d - a.d || a.check.localeCompare(b.check)).map((r) => finding(r, refName)),
+      meshyStyleReference: null,
+      meshyInputImage: null,
+      measures: roundMeasures(e.m),
+    };
+  });
+  return { rows, bands, entries };
+}
+
+/** Pretty-print the ledger with one row per line, so a diff of a re-audit reads row by row and the file stays small. */
+export function formatLedger(ledger: { rows: unknown[] } & Record<string, unknown>): string {
+  const { rows, ...rest } = ledger;
+  const head = JSON.stringify(rest, null, 2).replace(/\n}$/, '');
+  return `${head},\n  "rows": [\n${rows.map((r) => `    ${JSON.stringify(r)}`).join(',\n')}\n  ]\n}`;
+}
+
+function revOf(): string {
+  try { return execFileSync('git', ['rev-parse', '--short=9', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(); } catch { return 'unknown'; }
+}
+
+// -- the report --------------------------------------------------------------------------------------------------------------------------------
+
+/** Contact-sheet cameras (needs renders: the hand-off to RL Old Mac). */
+export const CONTACT_SHEET_CAMERAS = [
+  { id: 'play', zoom: 1.0, azimuthsDeg: [0], note: "the game's own dimetric camera (ELEVATION = asin(TILE_H / TILE_W), fixed 45 degree azimuth) at play zoom: the way a player sees it" },
+  { id: 'close', zoom: 0.6, azimuthsDeg: [0], note: 'the same camera at close zoom (where the kit LOD swaps)' },
+  { id: 'turntable', zoom: 1.0, azimuthsDeg: [0, 90, 180, 270], note: 'four azimuths of the asset about its own vertical axis at play zoom: the generator-tell inspection (seams, mirroring, fused parts)' },
+] as const;
+
+export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtClass, ClassBands>, rev: string): string {
+  const L: string[] = [];
+  const pct = (n: number, d: number): string => (d ? `${Math.round((100 * n) / d)}%` : '0%');
+  L.push('# Roster audit: the baseline as of v0.136.0 (GH-2083)', '');
+  L.push(`Measured headless from the shipped files at revision ${rev}: no GPU, no browser, no Meshy, no asset edited. Every number is in \`docs/art/roster-ledger.json\`; regenerate both with \`pnpm art:audit\`.`, '');
+  L.push('**Status: PROPOSED, HOLD FOR LEAD.** The reference set below is the inspector\'s proposal; the lead passes it (or names another). The bands are tolerances around that set\'s values and move only by the lead\'s ruling. Until then every verdict here reads "against the proposed bands".', '');
+  const live = rows.filter((r) => r.variant === 'live');
+  L.push(`## What was measured`, '', `${rows.length} rows: ${rows.filter((r) => r.file.endsWith('.glb')).length} GLBs and ${rows.filter((r) => !r.file.endsWith('.glb')).length} images (ground tiles, portraits, plates, garage close-ups). ${live.length} are live assets; the rest are wreck, LOD and construction variants.`, '');
+  // Family table
+  L.push('## The two families, measured', '', 'Class by class: how many live assets carry a Meshy bake and how many are flat palette parts, and the median texel density of the baked ones. This is the "photo-baked vehicles beside flat trees and rocks" finding, as numbers.', '');
+  L.push('| Class | Live assets | Meshy bake | Mixed | Flat palette | Median texel density (px/m) | Median albedo luma | Median 95th-pct saturation |', '|---|---|---|---|---|---|---|---|');
+  const med = (xs: number[]): string => {
+    if (!xs.length) return 'n/a';
+    const s = [...xs].sort((a, b) => a - b);
+    const m = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+    return String(round(m, 3));
+  };
+  for (const cls of BANDED_CLASSES.filter((c) => live.some((r) => r.class === c && r.file.endsWith('.glb')))) {
+    const rs = live.filter((r) => r.class === cls);
+    const ms = (k: string): number[] => rs.map((r) => r.measures[k]).filter((x): x is number => typeof x === 'number');
+    const fam = (f: string): number => rs.filter((r) => r.measures.family === f).length;
+    L.push(`| ${cls} | ${rs.length} | ${fam('baked')} (${pct(fam('baked'), rs.length)}) | ${fam('mixed')} | ${fam('flat')} (${pct(fam('flat'), rs.length)}) | ${med(ms('texelDensity'))} | ${med(ms('albedoLuma'))} | ${med(ms('satP95'))} |`);
+  }
+  L.push('');
+  // Reference set
+  L.push('## The proposed reference set', '', 'One live asset per banded class: the **medoid**, the member that sits closest to the rest of its class across the checks (each axis standardised by the class\'s median absolute deviation). It is a measurement, not a taste: the band lands where the roster already lives. Where a class has fewer than three live members the sole or first member stands in ("sole"). **The lead passes this list or replaces it; a different reference moves every band of its class.**', '');
+  L.push('| Class | Proposed reference | Basis | Live members |', '|---|---|---|---|');
+  for (const cb of bands.values()) L.push(`| ${cb.cls} | \`${cb.reference.join('`, `')}\` | ${cb.basis} | ${cb.members} |`);
+  L.push('');
+  // Bands
+  L.push('## Proposed bands per check per class', '', 'Band = the reference\'s value with the tolerance of the check (the reason for each tolerance is in `tools/src/art-inspector/checks.ts`). `x` bands are multiplicative (x1.5 = from ref/1.5 to ref x1.5); the rest are absolute; "upper" bands only fail a value above. A blank cell means the check does not apply to the class or the reference has no value for it.', '');
+  const checkIds = CHECKS.map((c) => c.id);
+  L.push(`| Class | ${checkIds.join(' | ')} |`, `|---|${checkIds.map(() => '---').join('|')}|`);
+  for (const cb of bands.values()) {
+    const cells = CHECKS.map((c) => {
+      const b = cb.bands.find((x) => x.check === c.id);
+      if (!b) return '';
+      const f = (v: number | null): string => (v === null ? '' : String(round(v, 3)));
+      return c.fixedHi !== undefined ? `<= ${c.fixedHi}` : `${f(b.lo) || 'any'} to ${f(b.hi)}`;
+    });
+    L.push(`| ${cb.cls} | ${cells.join(' | ')} |`);
+  }
+  L.push('');
+  // Classes split between the two families
+  const split = [...bands.values()].filter((cb) => {
+    const rs = live.filter((r) => r.class === cb.cls);
+    const baked = rs.filter((r) => r.measures.family === 'baked' || r.measures.family === 'mixed').length;
+    return rs.length >= 4 && baked / rs.length >= 0.25 && baked / rs.length <= 0.75;
+  });
+  if (split.length) {
+    L.push('## Classes split between the two families: the register is the lead\'s to choose', '', 'In these classes a quarter to three quarters of the live assets carry a Meshy bake and the rest are flat palette parts. The medoid above is simply the majority\'s middle; **whichever family the lead picks for the class decides which half is out of register.** Both choices, so the lead can read the cost of each:', '');
+    L.push('| Class | Baked or mixed | Flat | Median texel density of the baked (px/m) |', '|---|---|---|---|');
+    for (const cb of split) {
+      const rs = live.filter((r) => r.class === cb.cls);
+      const b = rs.filter((r) => r.measures.family !== 'flat');
+      const f = rs.filter((r) => r.measures.family === 'flat');
+      L.push(`| ${cb.cls} | ${b.length}: ${b.map((r) => `\`${r.id.split('/').pop()}\``).join(', ')} | ${f.length}: ${f.map((r) => `\`${r.id.split('/').pop()}\``).join(', ')} | ${med(b.map((r) => r.measures.texelDensity).filter((x): x is number => typeof x === 'number'))} |`);
+    }
+    L.push('');
+  }
+  // Verdicts
+  L.push('## Verdicts against the proposed bands', '', '| Class | In register | Out of register | Cannot judge |', '|---|---|---|---|');
+  for (const cls of BANDED_CLASSES) {
+    const rs = live.filter((r) => r.class === cls);
+    if (!rs.length) continue;
+    const v = (s: string): number => rs.filter((r) => r.verdict === s).length;
+    L.push(`| ${cls} | ${v('in register')} | ${v('out of register')} | ${v('cannot judge')} |`);
+  }
+  L.push('');
+  // Worst twenty
+  const ranked = rows.filter((r) => r.score !== null && r.verdict === 'out of register').sort((a, b) => (b.score as number) - (a.score as number) || a.id.localeCompare(b.id)).slice(0, 20);
+  L.push('## The worst twenty: distance from the class reference x exposure', '', 'Distance is the RMS of the deviations across the checks that apply, each in band half-widths (0 on the reference, 1 on a band edge; one check capped at 6). Exposure is how often a player sees it (0..1; the model is in `classify.ts` and its numbers are in the ledger; wreck, LOD and construction variants are weighted down). This list feeds GH-2049 and GH-2052.', '');
+  L.push('| # | Asset | Class | Distance | Exposure | Score | Worst checks |', '|---|---|---|---|---|---|---|');
+  ranked.forEach((r, k) => {
+    L.push(`| ${k + 1} | \`${r.id}\` | ${r.class} | ${r.distance} | ${r.exposure} | ${r.score} | ${r.openFindings.slice(0, 2).map((s) => s.split(':')[0]).join('; ')} |`);
+  });
+  L.push('');
+  // Hand-off
+  L.push('## Contact sheets: the hand-off to RL Old Mac', '', 'A contact sheet needs renders, which this headless audit does not make. One sheet per class, every live member in one neutral rig: same light (`SUN_DIRECTION`), same ground (the theme\'s default tile at zero relief), same scale, same camera; outliers show in one look. Cameras:', '');
+  for (const c of CONTACT_SHEET_CAMERAS) L.push(`- **${c.id}**: zoom ${c.zoom}, azimuths ${c.azimuthsDeg.join(', ')}: ${c.note}.`);
+  L.push('', 'State backend, resolution, preset and tick with every capture; compare only like with like. One browser, own port, music off, never port 5177.', '');
+  L.push('| Sheet | Assets (live variants) | Cameras |', '|---|---|---|');
+  for (const cls of BANDED_CLASSES) {
+    if (['ground_tile', 'portrait_character', 'portrait_unit', 'plate', 'garage_closeup'].includes(cls)) continue;
+    const rs = live.filter((r) => r.class === cls);
+    if (rs.length) L.push(`| ${cls} (${rs.length}) | ${rs.map((r) => `\`${r.id.replace(/^meshes\//, '')}\``).join(', ')} | play, close, turntable |`);
+  }
+  L.push('', 'The image classes (ground tiles, portraits, plates, close-ups) need no render: a grid of the files themselves, at one scale, is the sheet.', '');
+  L.push('## What this audit cannot see', '', 'Waxy skin, mushy cloth or webbing, fused faces or hands, smeared lettering or insignia, melted small parts (straps, antennas, hands, wheels, barrels), value against each theme\'s ground, and whether a team mark reads at play zoom. Those need a capture and an eye (the tech-artist\'s and the inspector\'s first-sight pass); the headless tells it does compute are baked light, mirroring and texture seams. A row with no applicable check reads "cannot judge", never "in register".', '');
+  return L.join('\n');
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const arg = (k: string): string | undefined => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
+  const out = path.resolve(ROOT, arg('out') ?? 'docs/art');
+  const only = arg('only');
+  const rev = arg('rev') ?? revOf();
+  const t0 = Date.now();
+  const { rows, bands } = await runAudit({ root: ROOT, only, rev, log: (s) => console.log(s) });
+  console.log(`measured ${rows.length} rows in ${Math.round((Date.now() - t0) / 1000)} s`);
+  if (only) {
+    for (const r of rows) console.log(`${r.verdict.padEnd(16)} ${String(r.distance).padStart(6)} ${r.id}  ${r.openFindings.slice(0, 2).join(' | ')}`);
+    console.log('--only given: nothing written.');
+    return;
+  }
+  const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string };
+  const ledger = {
+    schema: 1,
+    release: `v${pkg.version}`,
+    revision: rev,
+    status: 'PROPOSED: the reference set and bands are the inspector\'s proposal; HOLD FOR LEAD (GH-2083)',
+    checks: CHECKS.map((c) => ({ id: c.id, label: c.label, unit: c.unit, mode: c.mode, tolerance: c.tol, side: c.side, fixedHi: c.fixedHi ?? null, why: c.why, classes: CHECKS.length && BANDED_CLASSES.filter((k) => appliesTo(c, k)) })),
+    referenceSet: [...bands.values()].map((b) => ({ class: b.cls, reference: b.reference, basis: b.basis, liveMembers: b.members })),
+    bands: [...bands.values()].map((b) => ({ class: b.cls, bands: b.bands.map((x) => ({ check: x.check, ref: round(x.ref), lo: round(x.lo), hi: round(x.hi) })) })),
+    rows,
+    worstTwenty: rows
+      .filter((r) => r.score !== null && r.verdict === 'out of register')
+      .sort((a, b) => (b.score as number) - (a.score as number) || a.id.localeCompare(b.id))
+      .slice(0, 20)
+      .map((r, k) => ({ rank: k + 1, id: r.id, class: r.class, distance: r.distance, exposure: r.exposure, score: r.score })),
+    contactSheetCameras: CONTACT_SHEET_CAMERAS,
+  };
+  mkdirSync(out, { recursive: true });
+  writeFileSync(path.join(out, 'roster-ledger.json'), `${formatLedger(ledger)}\n`);
+  writeFileSync(path.join(out, 'roster-audit.md'), `${renderReport(rows, bands, rev)}\n`);
+  console.log(`wrote ${path.join(out, 'roster-ledger.json')} and roster-audit.md`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  main().catch((e) => { console.error(e); process.exit(1); });
+}

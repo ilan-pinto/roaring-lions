@@ -6,6 +6,7 @@
   "description": "TypeScript tooling over the sim: headless balance/backtest harness. Python asset/balance validators live alongside.",
   "scripts": {
     "balance": "tsx src/balance/cli.ts",
+    "art:audit": "tsx src/art-inspector/audit.ts",
     "store:threats": "tsx src/store/threat-table.ts",
     "credit:bounds": "tsx src/accounts/credit-bounds.ts",
     "playtest": "tsx src/backtest/playtest.ts",
