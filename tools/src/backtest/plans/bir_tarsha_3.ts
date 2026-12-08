@@ -107,6 +107,13 @@ export const bt3Plan: Plan = (sim, _rt, ids, at) => {
   // through the building, and the stand-off point on that line saw nothing. The order was the same every 16 s for ten minutes
   // until the clock ran out. When a target has stood for `STALL` orders with no guard fallen, the stand-off point is taken from
   // another side of it (east, south, north, west in turn), one side per order, until one falls.
+  // Seed 13 (GH-1807): the stand-off was 6.5 tiles from the target, inside the militia's 7-tile rifle range. On that seed the Namer was
+  // stopped by a missile at (46, 17), the second lure died, and the guards walked out into the open; the hunt then closed to 6.5 on a
+  // guard with two more militia within reach, and three squads died one after another (400 hp each, 6 men lost) with the guard on the east
+  // block still standing. 7.6 is outside a militia's 7 and inside a squad's 8, so the squads fire first and the guard cannot answer until it closes.
+  // Measured on the 30 sweep seeds with the plan otherwise unchanged: 6.5 won 29 (missed 13), 7.2 won 29 (missed 26), 7.6 won 30 (slowest 6.1 min), 8 won 29
+  // (missed 11, slowest 8.7 min): each of the others loses a different seed, so 7.6 is chosen for the reason above and the sweep only confirms it.
+  const STAND = 7.6;
   const STALL = 3;
   const SIDES = [[1, 0], [0, 1], [0, -1], [-1, 0]] as const;
   let still = 0;
@@ -131,8 +138,8 @@ export const bt3Plan: Plan = (sim, _rt, ids, at) => {
       const nowAlive = live([...eastMilitia, ...westMilitia, ...east, ...west]).length;
       if (nowAlive < alive || t !== aim) { still = 0; sides = 0; }
       alive = nowAlive;
-      let px = cx + ((p.x - cx) / d) * Math.max(0, d - 6.5);
-      let py = cy + ((p.y - cy) / d) * Math.max(0, d - 6.5);
+      let px = cx + ((p.x - cx) / d) * Math.max(0, d - STAND);
+      let py = cy + ((p.y - cy) / d) * Math.max(0, d - STAND);
       if (still >= STALL) {
         const side = SIDES[sides % SIDES.length];
         px = Math.max(1, p.x + side[0] * 5.5);
