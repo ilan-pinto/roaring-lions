@@ -84,7 +84,7 @@ describe('CREDITS', () => {
     }
     expect(Object.keys(en)).not.toContain('credits.asset.namer.use');
   });
-  it('discloses the AI-generated audio by name, through the catalogue, and keeps the placeholder voices out of a commercial release (AU-10)', () => {
+  it('discloses the AI-generated audio by name, through the catalogue, and says nothing about stand-in voices, because no generated voice ships (AU-10, GH-2073)', () => {
     const en = JSON.parse(readFileSync(`${ROOT}packages/app/src/i18n/en.json`, 'utf8')) as Record<string, string>;
     const keys: readonly string[] = CREDITS.aiDisclosure;
     expect(keys.length).toBeGreaterThan(0);
@@ -94,15 +94,16 @@ describe('CREDITS', () => {
     expect(text).toMatch(/Meshy/);
     expect(text).toMatch(/theme/i);
     expect(text).toMatch(/cut from it/i);
-    // The voices: who made them, and that a commercial build leaves them out (D5, A3).
+    // The voices (GH-2073): the five generated Hebrew lines are removed, so no stand-in is claimed; ElevenLabs is named for the effects only.
     expect(text).toMatch(/ElevenLabs/);
-    expect(text).toMatch(/commercial/i);
+    expect(text).not.toMatch(/stand-ins/);
     // ...and the lines the lead recorded himself (9 Oct 2026) are said to be his.
     expect(text).toMatch(/recorded by Ilan Pinto/);
-    // The fire-support effects (GH-782) are the lead's ElevenLabs Sound Effects: said by name. They were cleared for a commercial release on 25 Oct 2026 (a paid plan), so unlike the voices they are not said to be left out.
+    // The fire-support effects (GH-782) are the lead's ElevenLabs Sound Effects: said by name. They were cleared for a commercial release on 25 Oct 2026 (a paid plan), so they are not said to be left out.
     expect(text).toMatch(/fire-support effects[^.]*AI-generated with ElevenLabs Sound Effects/i);
     expect(text).not.toMatch(/ElevenLabs Sound Effects and are left out/);
-    expect(text).toMatch(/stand-ins[^.]*left out of any commercial release/i);
+    // The small-arms fire is the three CC0 recordings of GH-1904, not code (the old "made in code" claim was stale).
+    expect(text).toMatch(/small-arms fire is public-domain recordings/i);
     expect(text.match(/fire-support effects[^.]*\./)?.[0]).not.toMatch(/left out/);
     // The other cues and effects: made in code, no model -- so the class is bounded.
     expect(text).toMatch(/Every other sound effect and interface cue is made in code, with no generative model/i);
