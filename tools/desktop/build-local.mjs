@@ -22,6 +22,8 @@
 //      the headless check in it (xvfb-run when a Linux host has no $DISPLAY; macOS needs neither: the smoke window is
 //      never shown): WebGL2, the policy from inside the page, a
 //      screenshot. Every process it starts, it starts in its own process group and stops by that group.
+//      GH-2079: RL_DESKTOP_SMOKE_PATH=/mission/<id> in the environment makes the smoke run boot that mission (First Light in CI,
+//      .github/workflows/desktop.yml) and fail on any request that leaves the bundle.
 //   8. with --report-commercial: runs `tools/commercial_asset_cut.py --dist` (report only, nothing stripped) and records
 //      the count in the manifest.
 //   9. with --crash-reports (GH-1414): the SHIPPED bundle's manifest says `crashReports: true`, so it sends crash reports
