@@ -15,15 +15,15 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "We came back with part of it. The part we did not get is the part that has been killing people."
+      "text": "The pass kept what we came for tonight. Whatever we did not bring back, the north pays for."
     }
   },
-  "briefing": "Sur begins at the pass, and the pass is watched. Rockets have been falling on the north for a week and nobody can say from where, so tonight you find out. Push the drone up the valley and build the picture — two ATGM pockets on the flank spurs, a Grad section behind the rock at the head of the valley, and whoever is feeding them targets. Keep the metal in the hollow behind the knoll line: the valley floor south of it is out of the battery's reach, and everything north of it is not. Herders are grazing that floor north of the hollow — get them south to the muster ground inside five minutes, before the battery finds the range. Bring back the picture, not casualties.",
+  "briefing": "Rockets have been falling on the north for a week and nobody can say from where. The picture so far: two missile pockets on the flank spurs and a rocket battery at the head of the valley, fed targets by someone nobody has seen. Push the drone up the valley and identify both pockets, the battery, and whoever is spotting for it. Get the herders off the floor north of the hollow and south to the muster ground before the battery finds the range. Keep the metal in the hollow behind the knoll line: everything north of it is inside the battery's reach. Bring back the picture, not casualties.",
   "briefing_sections": [
-    {"id": "situation", "text": "Sur begins at the pass, and the pass is watched. Rockets have been falling on the north for a week and nobody can say from where, so tonight you find out."},
-    {"id": "mission", "text": "Push the drone up the valley and build the picture — two ATGM pockets on the flank spurs, a Grad section behind the rock at the head of the valley, and whoever is feeding them targets."},
-    {"id": "execution", "text": "Keep the metal in the hollow behind the knoll line: the valley floor south of it is out of the battery's reach, and everything north of it is not. Herders are grazing that floor north of the hollow — get them south to the muster ground inside five minutes, before the battery finds the range."},
-    {"id": "notes", "text": "Bring back the picture, not casualties."}
+    {"id": "situation", "text": "Rockets have been falling on the north for a week and nobody can say from where. The picture so far: two missile pockets on the flank spurs and a rocket battery at the head of the valley, fed targets by someone nobody has seen."},
+    {"id": "mission", "text": "Push the drone up the valley and identify both pockets, the battery, and whoever is spotting for it."},
+    {"id": "execution", "text": "Get the herders off the floor north of the hollow and south to the muster ground before the battery finds the range."},
+    {"id": "notes", "text": "Keep the metal in the hollow behind the knoll line: everything north of it is inside the battery's reach. Bring back the picture, not casualties."}
   ],
   "briefing_image": "ui/plates/units/recon_drone.jpg",
   "map": {
@@ -59,14 +59,14 @@
       "type": "locate",
       "primary": true,
       "target": "tm_pocket_east",
-      "text": "Identify the eastern ATGM pocket"
+      "text": "Identify the eastern missile pocket"
     },
     {
       "id": "find_pocket_west",
       "type": "locate",
       "primary": true,
       "target": "tm_pocket_west",
-      "text": "Identify the western ATGM pocket"
+      "text": "Identify the western missile pocket"
     },
     {
       "id": "find_spotter",
@@ -84,10 +84,10 @@
       "type": "locate",
       "primary": true,
       "target": "tm_hvt_battery",
-      "text": "Find the Grad section behind the wall",
+      "text": "Find the rocket battery behind the rock wall",
       "say": {
         "speaker": "idit",
-        "text": "The tube is behind the rock band, thirty-eight tiles from your start line. Sight six — it has never once seen the thing it was firing at."
+        "text": "The tube is behind the rock band, thirty-eight tiles from your start line. It sees six tiles — it has never once seen the thing it was firing at."
       }
     },
     {
@@ -104,14 +104,14 @@
       "target": "muster_ground",
       "count": 2,
       "seconds": 300,
-      "text": "Get the herders off the valley floor before the battery finds the range",
+      "text": "Get two of the three herders south to the muster ground inside five minutes",
       "say": {
         "speaker": "net",
         "text": "Herders are off the floor. Whatever the battery ranges onto tonight, it will not be them."
       },
       "say_on_fail": {
         "speaker": "shai",
-        "text": "The battery walked its fire onto the floor before the herders were clear of it. That ground was never ours to spend."
+        "text": "Five minutes, and the herders are still on the floor. That ground was never ours to spend."
       }
     }
   ],

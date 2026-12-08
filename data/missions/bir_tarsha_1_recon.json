@@ -28,7 +28,7 @@
       "civ.settlements_evacuated"
     ]
   },
-  "briefing": "Bir Tarsha has one road, and the road ends at a gate in the Fence. I can read the garrison at that gate from here, and I cannot read who mans the works that run east along the Fence Road. Identify the garrison at the gate. Then walk six of the eight residents in the west quarter out to the refuge in the north-west. They walk once one of ours is within four tiles of them, or once a round lands near them, and the second way is the one I would not choose. The east works are the other way, and the crew on them is not a thing I can see. Shepherd first, look east second. Five minutes for the residents, six for the picture. South of the gate is the Fence, and past it are the Badlands. The edge of them is a flagged line, and a round that lands over it is the costliest one you can fire this morning. Six out and the gate named. A crew you did not find is a crew the next fight finds for you.",
+  "briefing": "Bir Tarsha has one road, and it ends at a gate in the Fence whose garrison can be read from here. Who mans the works running east along the Fence Road is not known, and eight residents are still in the west quarter. Identify the garrison at the gate, then walk six of the residents out to the refuge in the north-west. Look east at the works only once the residents are walking, because a crew you did not find is a crew the next fight finds for you. Residents walk once one of ours is within four tiles of them, or once a round lands near them, and the second way costs. Past the gate is the Badlands edge, and a round over it is the costliest you can fire this morning.",
   "dispatch": "The brigades went home in the spring and came back in the autumn. The last stronghold of the Marj stands at its southern end, against a fence that nobody fires across.",
   "debrief": {
     "victory": {
@@ -137,7 +137,7 @@
       "target": "gate_refuge",
       "count": 6,
       "seconds": 300,
-      "text": "Walk six residents out to the refuge",
+      "text": "Walk six residents out to the refuge inside five minutes",
       "say": {
         "speaker": "shai",
         "text": "Six out. The west quarter is quiet, and it has one less reason to be a target."
@@ -298,7 +298,7 @@
   "triggers": [
     {
       "id": "bt1_works_stir",
-      "label": "The east works are stirring",
+      "label": "East works crew moves onto the gate road",
       "on": {
         "kind": "zone_entered",
         "zone": "gate_approach"

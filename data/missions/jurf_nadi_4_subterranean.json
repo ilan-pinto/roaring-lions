@@ -28,25 +28,25 @@
       "intel.marked_positions"
     ]
   },
-  "briefing": "Five routes run from the fence hamlet's side to the Kedem fence, the last of the northern ones, and their mouths lie in a line west of the fence track. I can tell you there are five, and I cannot map one of them from outside. Bring all five down inside six minutes, and level the complex yard inside the same six. The engineers take the charges and the D9 takes the yard; the hesco on its south side is low, so each tile is an order. The yard holds a mortar, three firing positions and a command block with its commander inside. A missile team watches the yard road, and if it was seen the first day back it is marked; if not, the first we hear of it is the D9. Once four in ten of theirs are down the commander makes for the north end of the fence track. Take him before he reaches it if the charges allow; the charges come first. Two of the routes vent behind you on the hamlet's side, three and five tiles from its houses. Fire will come out of the hamlet's lee as soon as anything of ours is in the yard, and the hamlet is lived in. Answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller.",
+  "briefing": "Five routes run from the fence hamlet's side to the Kedem fence, the last of the northern ones, and none can be mapped from outside. The complex yard holds their commander, a mortar and three firing positions, beside a lived-in hamlet. Bring the five routes down with the engineers and level the yard with the bulldozer; its low hesco makes each tile an order. Charges first: once four in ten of his are down, the commander makes for the fence track's north end. Fire comes out of the hamlet's lee once anything of ours is in the yard: answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "Five routes run from the fence hamlet's side to the Kedem fence, the last of the northern ones, and their mouths lie in a line west of the fence track. I can tell you there are five, and I cannot map one of them from outside.",
+      "text": "Five routes run from the fence hamlet's side to the Kedem fence, the last of the northern ones, and none can be mapped from outside. The complex yard holds their commander, a mortar and three firing positions, beside a lived-in hamlet.",
       "image": "ui/portraits/idit_zohar.png"
     },
     {
       "id": "mission",
-      "text": "Bring all five down inside six minutes, and level the complex yard inside the same six. The engineers take the charges and the D9 takes the yard; the hesco on its south side is low, so each tile is an order.",
+      "text": "Bring the five routes down with the engineers and level the yard with the bulldozer; its low hesco makes each tile an order.",
       "image": "ui/portraits/shai_hammai.png"
     },
     {
       "id": "execution",
-      "text": "The yard holds a mortar, three firing positions and a command block with its commander inside. A missile team watches the yard road, and if it was seen the first day back it is marked; if not, the first we hear of it is the D9. Once four in ten of theirs are down the commander makes for the north end of the fence track. Take him before he reaches it if the charges allow; the charges come first. Two of the routes vent behind you on the hamlet's side, three and five tiles from its houses. Fire will come out of the hamlet's lee as soon as anything of ours is in the yard, and the hamlet is lived in."
+      "text": "Charges first: once four in ten of his are down, the commander makes for the fence track's north end."
     },
     {
       "id": "notes",
-      "text": "Answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller."
+      "text": "Fire comes out of the hamlet's lee once anything of ours is in the yard: answer it with rifles. A house is six Conduct, more than ten ends it, and the dusk makes neither number smaller."
     }
   ],
   "aftermath": "A ceasefire took hold that week. The brigade went back to a strip along the Kedem side, and the residents came home to the camp quarter, for as long as it held.",
@@ -57,7 +57,7 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "Not tonight. What we came to bring down at the fence is still standing, and the dark is theirs now."
+      "text": "Not tonight. The work at the fence is not finished, and the dark is theirs now."
     }
   },
   "starting_force": [
@@ -314,7 +314,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 10,
-      "text": "Lose no more than 10 Conduct",
+      "text": "Lose no more than ten Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past ten. The hamlet is in the count, and it was the one thing here not to be."
@@ -325,7 +325,7 @@
       "type": "eliminate_hvt",
       "primary": false,
       "target": "jn_complex_commander",
-      "text": "Take the complex commander",
+      "text": "Take the complex commander before he reaches the fence track",
       "say": {
         "speaker": "shai",
         "text": "That is the complex commander. The last of the northern works had one man running them, and he did not reach the end of the track."
@@ -573,7 +573,7 @@
   "triggers": [
     {
       "id": "jn4_lee_fires",
-      "label": "The hamlet's lee is firing on the yard",
+      "label": "Rifles in the hamlet's lee fire on the yard",
       "on": {
         "kind": "zone_entered",
         "zone": "complex_yard"
@@ -590,7 +590,7 @@
     },
     {
       "id": "jn4_commander_runs",
-      "label": "The complex commander is making for the fence",
+      "label": "The complex commander makes for the fence",
       "on": {
         "kind": "casualties_pct",
         "value": 40
