@@ -896,7 +896,7 @@ body {
   position: relative;
   width: 100%;
   margin-inline: auto;
-  height: min(44vh, 41.25rem);
+  height: min(49vh, 45rem);
   min-height: 18.75rem;
 }
 .rl-world__canvas { position: absolute; inset: 0; }
@@ -4684,6 +4684,30 @@ body[data-outcome-beat] .rl-aar {
    door paints its first frame there BEFORE the host reveals it, and the fade
    in over the poster is --dur-host-reveal. */
 .rl-menu { z-index: 1; }
+/* GH-2054: the campaign board's backdrop, the menu's own still plate behind a scrim. Mirrors `.rl-versus__backdrop`.
+   The frame goes translucent only while the plate is drawn (`.rl-menu--plated`, removed if the image will not load),
+   so a screen with no plate keeps today's opaque panel. */
+.rl-menu__backdrop { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.rl-menu__backdrop-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rl-menu__backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--scrim) 72%, transparent);
+}
+/* Blurred, because the sharp plate fights the board for the eye: its buildings sit behind the region cards and the
+   locked cards' dim text. The blur keeps the plate's colour and light, which is the job; the picture is the front door's. */
+.rl-menu__backdrop-img { filter: blur(0.5rem); transform: scale(1.06); }
+.rl-menu--plated:has(.rl-world) { background: color-mix(in srgb, var(--panel-bg) 55%, transparent); }
+/* A compact header on the campaign board (GH-2054): the lock-up's chevron mark, rule and unit line go and its name drops
+   a size, with the theatre line and posture chip tucked under it. That hands the stage below the height it needs to
+   grow while the cards still clear the footer at 1400x900 (the I3 budget in `.rl-world--3d .rl-world__stage`), and the
+   board is fitted to its stage, so it draws that much larger. */
+.rl-menu:has(.rl-world--3d) .rl-wordmark__mark,
+.rl-menu:has(.rl-world--3d) .rl-wordmark__rule,
+.rl-menu:has(.rl-world--3d) .rl-wordmark__unit { display: none; }
+.rl-menu:has(.rl-world--3d) .rl-wordmark__name { font-size: var(--t-xl); }
+.rl-menu:has(.rl-world--3d) .rl-menu__theatre { margin-top: var(--s1); }
 .rl-scene-host {
   position: absolute;
   inset: 0;

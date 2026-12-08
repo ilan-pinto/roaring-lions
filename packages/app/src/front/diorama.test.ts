@@ -133,8 +133,8 @@ describe('dioramaSceneOptions', () => {
   it('hands the door the mission’s own options and a zoom that follows the cover law', () => {
     const o = dioramaSceneOptions(menuDiorama, { colorVision: 'default', quality: 'high' }, '/', mapOf);
     expect(o.renderer.groundTextureUrl).toBe('/textures/desert_sand_tile.jpg');
-    expect(o.camera).toEqual({ x: 27, y: 22 });
-    expect(o.zoomFor(1920, 1080)).toBeCloseTo(1.6, 10);
+    expect(o.camera).toEqual({ x: 24, y: 23 });
+    expect(o.zoomFor(1920, 1080)).toBeCloseTo(2, 10);
     expect(o.meshes.vehicles.map((v) => v.id).sort()).toEqual(['apc_eitan', 'mbt_lavi']);
   });
 });

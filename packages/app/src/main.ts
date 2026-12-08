@@ -1236,6 +1236,9 @@ async function main(): Promise<void> {
     const boardLedger = ledgerStore.readLedger();
     return showCampaign(host, {
       base: BASE,
+      // GH-2054: the front door's plate behind the board.
+      plateUrl: `${BASE}${menuDiorama.plate}`,
+      saveData: prefersSaveData,
       world: boardWorld,
       countries: parseCountries(countries),
       ledger: boardLedger,
