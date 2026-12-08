@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "b3f04d5330d674f7cdc79a4c748352d160f01ea4",
-  "blessedAt": "2026-12-08T10:46:26.233Z",
-  "reason": "GH-2017: shanty_lod1 twin draws the shanty below zoom 2 (PR 2122); captures showing a shanty below zoom 2 change",
+  "commit": "5e6d3e5f03064c567300d634087482232fb6eef9",
+  "blessedAt": "2026-12-08T23:30:58.613Z",
+  "reason": "GH-2113 (PR 2147): the six marked vehicles draw only the roof box, as a cloth recognition panel (1.1-1.5% of the surface), and no longer the flank band; vehicle frames change",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "13bdf3fc9e0ad4daf4e739ec274e0288a003d22f94f35cf296473a69b27217ab"
+      "sha256": "56812380d6c68d862c12d0621e3d4de14da9509315de5e42884f9c4e665cf9d7"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b9c24269bdb4776a7916b4c851c99e0c230ea5abc552ba4e484b64d08f74ff29"
+      "sha256": "893ab9b2db6e573b91f25c331ecc6a8e583febfbf58d118b7de5f7766a910902"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b7d2bd342ec4bff812ca1d7aa32a61113d49b981b9ed2c622411fa24c607ff41"
+      "sha256": "2ad42a042d17c24e6417189226ea99dbfd7b569db0907f01289d123a74bb82d4"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "434118a497314ba18bdff617d59a1c670b59ba4b82efa453ccb532d89f2f9565"
+      "sha256": "9a4d0be9d223675fb0e4f3b3969a02a053cb5322232ee7df5ac499b08b11b138"
     },
     "relief": {
       "tick": 500,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "e7f5268b38784f8290ab0842b422b4dc5a1237e256c7053f13e54c14a6d60619"
+      "sha256": "6160dd4a4e163a68b64b9fa454f9e2e7678db68ec143d4baa3228b3c3095e4b0"
     }
   }
 }
