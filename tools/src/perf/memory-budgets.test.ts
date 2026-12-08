@@ -273,3 +273,29 @@ describe('envKeyFor', () => {
     for (const k of Object.keys(MEMORY_BUDGETS)) expect(k).toMatch(/^(linux|darwin)-(x64|arm64)-(swiftshader|metal)$/);
   });
 });
+
+// GH-2070 follow-up: the darwin menu and board JS ceilings from three Metal dev-server walks (dev 07e585db5). The
+// readings are literals from those walks, never read back from the budget under test.
+describe('the darwin menu and board JS ceilings (GH-2070 follow-up)', () => {
+  const darwin = MEMORY_BUDGETS['darwin-arm64-metal'];
+  const jsFails = (over: Parameters<typeof walk>[0]): string[] =>
+    judge(walk(over), darwin).filter((v) => !v.ok && v.detail.includes('JS heap')).map((v) => v.detail);
+
+  it('passes the highest readings of the three walks', () => {
+    // first menu 60.53, board 26.72, the menu after khan_rafid_3 71.36
+    expect(jsFails({ menu: { js: 60.53 }, board: { js: 26.72 }, after: { js: 71.36 } })).toEqual([]);
+  });
+
+  it('holds the board at 30 and every menu, the first and each after a mission, at 79', () => {
+    expect(jsFails({ menu: { js: 60.5 }, board: { js: 30.5 }, after: { js: 71.36 } })).toEqual([
+      expect.stringMatching(/^board: JS heap.* 30\.5 MiB <= 30\b/),
+    ]);
+    expect(jsFails({ menu: { js: 60.5 }, board: { js: 26.72 }, after: { js: 79.5 } })).toEqual([
+      expect.stringMatching(/^menu after a: JS heap.* 79\.5 MiB <= 79\b/),
+    ]);
+    expect(jsFails({ menu: { js: 79.5 }, board: { js: 26.72 }, after: { js: 79.5 } })).toEqual([
+      expect.stringMatching(/^menu: JS heap.* 79\.5 MiB <= 79\b/),
+      expect.stringMatching(/^menu after a: JS heap.* 79\.5 MiB <= 79\b/),
+    ]);
+  });
+});

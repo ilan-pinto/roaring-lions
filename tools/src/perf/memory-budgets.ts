@@ -304,8 +304,14 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   // DOM nodes +0.
   'darwin-arm64-metal': {
     conditions: 'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, dev server, n=4 (process and bitmaps re-measured at GH-469 savings 1+2+3: CI n=1, Metal n=3; JS re-measured at vite 8 with inline source maps stripped: CI n=3, Metal n=3), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15',
-    menu: { jsTotalMiB: 68, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
-    board: { jsTotalMiB: 26, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },
+    // GH-2070 follow-up (approved by delegation on PR 2130, 8 Dec 2026): the menu and board JS ceilings re-derived from three
+    // Metal dev-server walks (`pnpm perf:memory -- --gate`, M3 Pro, ANGLE/Metal, 1400x900 @1x, inline maps stripped, dev at
+    // 07e585db5), each the largest of the three readings x 1.10, rounded up. Board 26.72 / 26.72 / 26.72 MiB -> 29.39 -> 30
+    // (was 26). The menu kind, which also gates every menu after a mission: largest is the menu after khan_rafid_3, 71.33 /
+    // 71.36 / 71.35 MiB -> 78.49 -> 79 (was 68; the first menu reads 60.4-60.5). Both read over the old ceilings on every walk
+    // (board 26.7 > 26, menu after a mission 69.3-71.4 > 68), the failure a Mac saw; nothing else in this block moved.
+    menu: { jsTotalMiB: 79, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
+    board: { jsTotalMiB: 30, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },
     mission: { jsTotalMiB: 153, gpuMiB: 1015, processMiB: 2880, bitmapsMiB: 161 },
     // GH-1818, the lead's ruling of 26 Nov 2026 (on GH-1816, set to 0.5 GB in the GH-1818 session): the mission JS
     // ceiling by map size. GH-1816 measured mission JS growing ~6.05 KiB a tile from map-sized arrays, on Metal:
