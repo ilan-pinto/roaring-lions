@@ -9,6 +9,10 @@ import { captureScript, threeUrl } from '../golden-diff/capture-protocol';
 import {
   FAIL_WORDS,
   HERO_FRAMES,
+  HIDE_OVERLAYS_STATEMENT,
+  MAP_CORNERS_EXPRESSION,
+  MAX_VOID_FRACTION,
+  mapCoverage,
   SHEET_CONDITIONS,
   THREE_SECOND_FOLLOW_UP,
   THREE_SECOND_FRAMES,
@@ -28,16 +32,16 @@ const readJson = (rel: string): Record<string, unknown> => JSON.parse(fs.readFil
 
 /** slot, id, where, flags, camera, tick, zoom: written out, not derived. */
 const EXPECTED: ReadonlyArray<readonly [string, string, string, readonly string[], string, number, number]> = [
-  ['01', 'arid-town', 'sandbox:beit_sahwan_outskirts', [], 'marker:town_center', 200, 1],
-  ['02', 'kdf-column', 'sandbox:beit_sahwan_outskirts', [], 'tile:4.5,20.5', 140, 1],
+  ['01', 'arid-town', 'sandbox:beit_sahwan_outskirts', [], 'tile:24,24', 200, 1],
+  ['02', 'kdf-column', 'sandbox:beit_sahwan_outskirts', [], 'tile:20,26', 140, 1],
   ['03', 'infantry-open-ground', 'sandbox:tutorial_ground', [], 'marker:field', 60, 1],
   ['04', 'green-pasture', 'sandbox:wadi_halam_basin', [], 'tile:6,24', 60, 1],
   ['05', 'highland-crest', 'sandbox:long_crest', [], 'tile:22,22', 60, 1],
   ['06', 'wetland-rain', 'sandbox:jebel_matar', [], 'tile:24,42', 60, 1],
   ['07', 'village-dusk', 'sandbox:wadi_halam_4', ['tod=dusk'], 'tile:12,21', 60, 1],
   ['08', 'firefight-day', 'mission:beit_sahwan_3_clearance', [], 'tile:21,21', 600, 1],
-  ['09', 'column-dusk', 'sandbox:beit_sahwan_outskirts', ['tod=dusk'], 'tile:4.5,20.5', 140, 1],
-  ['10', 'rubble-aftermath', 'sandbox:qarn_hadid', ['rubble'], 'tile:41,27', 300, 1],
+  ['09', 'column-dusk', 'sandbox:beit_sahwan_outskirts', ['tod=dusk'], 'tile:20,26', 140, 1],
+  ['10', 'rubble-aftermath', 'sandbox:long_crest', ['rubble'], 'tile:18,26', 300, 1],
 ];
 
 const describeFrame = (f: (typeof HERO_FRAMES)[number]): [string, string, string, readonly string[], string, number, number] => {
@@ -157,15 +161,48 @@ describe('hero sheet instrument helpers (GH-2057)', () => {
 
   it('HIDE_CHROME_STATEMENTS hides every sibling on the canvas\u2019s ancestor chain and clears selection and hover', () => {
     expect(HIDE_CHROME_STATEMENTS).toContain('sib !== n');
+    // the mission clock is mounted after the first tick, so a sibling walk at boot misses it: a stylesheet rule catches it whenever it appears
+    expect(HIDE_CHROME_STATEMENTS).toContain('.rl-feed,.rl-clock{display:none !important}');
     expect(HIDE_CHROME_STATEMENTS).toContain('window.__lions.sel([])');
     expect(HIDE_CHROME_STATEMENTS).toContain('window.__lions.hover(-1000, -1000)');
     expect(HIDE_CHROME_STATEMENTS).toContain("setDebugLayerVisible('fog', false)");
   });
 
+  it('overlays are hidden on exactly the frames 01, 02 and 09, and the statement hides the overlays layer', () => {
+    expect(HERO_FRAMES.filter((f) => f.hideOverlays === true).map((f) => f.slot)).toEqual(['01', '02', '09']);
+    expect(HIDE_OVERLAYS_STATEMENT).toContain("setDebugLayerVisible('overlays', false)");
+    expect(HIDE_OVERLAYS_STATEMENT).toContain("setDebugLayerVisible('tunnel-xray', false)");
+  });
+
+  it('mapCoverage: a quad that covers the viewport is 1, a half-plane is a half, a disjoint one is 0', () => {
+    const full = [{ x: -10, y: -10 }, { x: 110, y: -10 }, { x: 110, y: 110 }, { x: -10, y: 110 }];
+    expect(mapCoverage(full, 100, 100)).toBe(1);
+    const left = [{ x: -10, y: -10 }, { x: 50, y: -10 }, { x: 50, y: 110 }, { x: -10, y: 110 }];
+    expect(mapCoverage(left, 100, 100)).toBeCloseTo(0.5, 2);
+    const away = [{ x: 200, y: 200 }, { x: 300, y: 200 }, { x: 300, y: 300 }, { x: 200, y: 300 }];
+    expect(mapCoverage(away, 100, 100)).toBe(0);
+    // a diamond (the dimetric map) inscribed in the viewport covers half of it
+    const diamond = [{ x: 50, y: 0 }, { x: 100, y: 50 }, { x: 50, y: 100 }, { x: 0, y: 50 }];
+    expect(mapCoverage(diamond, 100, 100)).toBeCloseTo(0.5, 1);
+    expect(mapCoverage([], 100, 100)).toBe(0);
+    expect(MAP_CORNERS_EXPRESSION).toContain('worldToScreen');
+  });
+
+  it('frameRefusal: a frame with more than 15% off-map void is refused by name, and exactly 15% passes', () => {
+    const f = HERO_FRAMES[1]!;
+    const ok = { tick: 140, camera: { zoom: 1 }, dpr: 2 };
+    expect(MAX_VOID_FRACTION).toBe(0.15);
+    expect(HERO_FRAMES.filter((h) => h.limitVoid === true).map((h) => h.slot)).toEqual(['01', '02', '09', '10']);
+    // a frame with no limit only records its coverage
+    expect(frameRefusal(HERO_FRAMES[2]!, { tick: 60, camera: { zoom: 1 }, dpr: 2, mapCoverage: 0.1 })).toBeNull();
+    expect(frameRefusal(f, { ...ok, mapCoverage: 0.85 })).toBeNull();
+    expect(frameRefusal(f, { ...ok, mapCoverage: 0.6 })).toMatch(/40% of the frame is off-map void, the sheet allows 15%/);
+  });
+
   it('sheetHtml: stamps a dry run, lists what was not shot, and escapes', () => {
     const rec = {
       slot: '01', id: 'arid-town', title: 'A <b> & title', conditions: 'c', file: '01-arid-town.png', sha256: 'x', url: 'u', tick: 200,
-      camera: { x: 0, y: 0, zoom: 1 }, rect: { x: 0, y: 0, w: 1, h: 1 }, dpr: 2, viewport: { width: 1920, height: 1080 }, quality: 'high',
+      camera: { x: 0, y: 0, zoom: 1 }, mapCoverage: 0.9, rect: { x: 0, y: 0, w: 1, h: 1 }, dpr: 2, viewport: { width: 1920, height: 1080 }, quality: 'high',
       gpu: 'SwiftShader', backend: 'webgl2', evidence: false,
     };
     const dry = sheetHtml([rec], ['frame 02']);

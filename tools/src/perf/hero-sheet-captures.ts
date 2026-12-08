@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dismissDeployGateByState } from '../golden-diff/capture-guard';
 import { capture, devServerStopper, ensureDevServer, readUnmaskedRenderer } from '../golden-diff/browser';
 import { captureScript, threeUrl } from '../golden-diff/capture-protocol';
 import { musicOffInitScript } from '../ui-review/music-off';
@@ -31,6 +32,9 @@ import { claimPortOrAttach } from '../ui-review/port';
 import {
   HERO_FRAMES,
   HIDE_CHROME_STATEMENTS,
+  HIDE_OVERLAYS_STATEMENT,
+  MAP_CORNERS_EXPRESSION,
+  mapCoverage,
   SHEET_CONDITIONS,
   conditionsLine,
   frameRefusal,
@@ -102,9 +106,12 @@ try {
       try {
         await page.addInitScript(musicOffInitScript({}, { quality: SHEET_CONDITIONS.quality }));
         const url = threeUrl(port, f.scenario);
-        const script = `(async () => { ${HIDE_CHROME_STATEMENTS}\nreturn await ${captureScript(f.scenario)}; })()`;
-        const got = await capture(page, url, script, png, `${TAG}:${f.scenario.id}`, f.scenario.mission !== undefined);
-        const wrong = frameRefusal(f, got);
+        const script = `(async () => { ${HIDE_CHROME_STATEMENTS}\n${f.hideOverlays === true ? HIDE_OVERLAYS_STATEMENT : ''}\nreturn await ${captureScript(f.scenario)}; })()`;
+        // The deploy gate is dismissed by its STATE (the button enabled, one click, the overlay gone), never by a retry count.
+        const got = await capture(page, url, script, png, `${TAG}:${f.scenario.id}`, f.scenario.mission !== undefined, undefined, dismissDeployGateByState);
+        const corners = (await page.evaluate(MAP_CORNERS_EXPRESSION)) as { x: number; y: number }[];
+        const coverage = mapCoverage(corners, got.rect.w, got.rect.h);
+        const wrong = frameRefusal(f, { ...got, mapCoverage: coverage });
         if (wrong !== null) throw new Error(wrong);
         const rec: FrameRecord = {
           slot: f.slot,
@@ -121,12 +128,13 @@ try {
           viewport: SHEET_CONDITIONS.viewport,
           quality: SHEET_CONDITIONS.quality,
           gpu,
+          mapCoverage: Number(coverage.toFixed(3)),
           backend: got.backend !== undefined ? `${got.backend.kind} ${got.backend.adapter ?? ''}`.trim() : 'unknown',
           evidence,
         };
         fs.writeFileSync(path.join(OUT, `${stem}.json`), JSON.stringify(rec, null, 2) + '\n');
         records.push(rec);
-        console.log(`[${TAG}] ${stem}: ${rec.conditions}; tick ${rec.tick}; ${got.rect.w}x${got.rect.h} css at dpr ${got.dpr}`);
+        console.log(`[${TAG}] ${stem}: ${rec.conditions}; tick ${rec.tick}; map ${Math.round(coverage * 100)}% of frame; ${got.rect.w}x${got.rect.h} css at dpr ${got.dpr}`);
       } catch (err) {
         exitCode = 1;
         console.error(`[${TAG}] ${stem} FAILED: ${(err as Error).message}`);

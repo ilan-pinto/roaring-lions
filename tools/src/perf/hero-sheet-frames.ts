@@ -29,6 +29,17 @@ export interface HeroFrame {
   readonly proves: string;
   /** What it must NOT show: the mixed-look defects the sheet exists to catch. */
   readonly failsIf: string;
+  /**
+   * True hides the `overlays` and `tunnel-xray` debug layers for this frame: the team rings, the selection and the drone's route tube, all of
+   * which bloom and outshine the subject (the Metal run, GH-2057: the lane was the most saturated object in 01 and 02 and
+   * the brightest in 09, and the rings bloomed at dusk). Only the frames that are about the ground and the hulls set it.
+   */
+  readonly hideOverlays?: boolean;
+  /**
+   * True holds the frame to `MAX_VOID_FRACTION` of off-map void: a capture with more is refused by name. Set on the frames
+   * re-framed for the void (01, 02, 09, 10); the others only RECORD their `mapCoverage`.
+   */
+  readonly limitVoid?: boolean;
 }
 
 /** The conditions every frame is shot under. One place, so the manifest cannot drift from the doc. */
@@ -49,15 +60,18 @@ const SANDBOX_TICK = 60;
 export const HERO_FRAMES: readonly HeroFrame[] = [
   {
     slot: '01',
+    hideOverlays: true,
+    limitVoid: true,
     title: 'Arid town at midday',
     proves:
       'The base look: arid ground, building fabric, roads and groves in one value range, the frame every other frame is judged against.',
     failsIf: 'A building reads as a flat-colour box beside baked-photo ground, or the ground reads as a repeating tile.',
     scenario: {
       id: 'arid-town',
-      description: 'beit_sahwan_outskirts @ town_center, tick 200, zoom 1, the map’s own day light.',
+      description:
+        'beit_sahwan_outskirts, camera tile (24, 24): the town on the right and the whole force in the left third, tick 200, zoom 1, the map’s own day light.',
       sandboxMap: 'beit_sahwan_outskirts',
-      cameraMarker: 'town_center',
+      cameraTile: [24, 24],
       ticks: 200,
       targetTick: 200,
       zoom: 1,
@@ -65,15 +79,17 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '02',
+    hideOverlays: true,
+    limitVoid: true,
     title: 'The column',
     proves:
       'Textured vehicles (Lavi, Eitan, Namer) beside the rigged infantry on the same ground: the one place the photo-baked and the flat-palette assets stand side by side.',
     failsIf: 'A vehicle is visibly lit or saturated differently from the infantry beside it, or its team mark reads louder than its hull.',
     scenario: {
       id: 'kdf-column',
-      description: 'beit_sahwan_outskirts, camera tile (4.5, 20.5) on the KDF force, tick 140, zoom 1.',
+      description: 'beit_sahwan_outskirts, camera tile (20, 26) with the whole KDF force in the upper left, tick 140, zoom 1.',
       sandboxMap: 'beit_sahwan_outskirts',
-      cameraTile: [4.5, 20.5],
+      cameraTile: [20, 26],
       ticks: 140,
       targetTick: 140,
       zoom: 1,
@@ -180,15 +196,17 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '09',
+    hideOverlays: true,
+    limitVoid: true,
     title: 'The column at dusk',
     proves: 'Frame 02 under the dusk grade: the same vehicles and infantry, so the lead can see the grade change nothing but the light.',
     failsIf: 'A textured vehicle and an untextured one grade differently, or a team mark reads brighter than the dusk sky.',
     scenario: {
       id: 'column-dusk',
-      description: 'The `kdf-column` framing with tod=dusk: beit_sahwan_outskirts, camera tile (4.5, 20.5), tick 140, zoom 1.',
+      description: 'The `kdf-column` framing with tod=dusk: beit_sahwan_outskirts, camera tile (20, 26), tick 140, zoom 1.',
       sandboxMap: 'beit_sahwan_outskirts',
       sandboxFlags: ['tod=dusk'],
-      cameraTile: [4.5, 20.5],
+      cameraTile: [20, 26],
       ticks: 140,
       targetTick: 140,
       zoom: 1,
@@ -196,15 +214,17 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '10',
+    limitVoid: true,
     title: 'Rubble and aftermath',
     proves: 'What a fight leaves behind: collapsed houses, dust and debris on the ground. The persistent marks the player lives with for the rest of a mission.',
     failsIf: 'Rubble reads as a flat grey patch, or the debris is a different material family from the standing buildings beside it.',
     scenario: {
       id: 'rubble-aftermath',
-      description: 'qarn_hadid with the rubble showcase, camera tile (41, 27), tick 300, zoom 1. The camera clamps at the map edge, so the force stays at the left edge of the frame.',
-      sandboxMap: 'qarn_hadid',
+      description:
+        'long_crest with the rubble showcase, camera tile (18, 26), tick 300, zoom 1: the collapsed house and its debris left of centre, the force right of it, no firing (the hostile is 55 tiles away). qarn_hadid was dropped: it cannot hold the rubble in frame with under 40% off-map void, and its force fires at tick 60.',
+      sandboxMap: 'long_crest',
       sandboxFlags: ['rubble'],
-      cameraTile: [41, 27],
+      cameraTile: [18, 26],
       ticks: 300,
       targetTick: 300,
       zoom: 1,
@@ -291,7 +311,7 @@ export function selectFrames(only: string | undefined): readonly HeroFrame[] {
 export const HIDE_CHROME_STATEMENTS = `
 {
   const st = document.createElement('style');
-  st.textContent = '.rl-feed{display:none !important}';
+  st.textContent = '.rl-feed,.rl-clock{display:none !important}';
   document.head.appendChild(st);
   const cv = document.querySelector('canvas');
   for (let n = cv; n && n !== document.body; n = n.parentElement) {
@@ -301,6 +321,58 @@ export const HIDE_CHROME_STATEMENTS = `
   window.__lions.hover(-1000, -1000);
   window.__lions.renderer.setDebugLayerVisible('fog', false);
 }`;
+
+/**
+ * Run for a frame with `hideOverlays`: the team rings and selection (`overlays`) and the recon drone's marked tunnel route
+ * (`tunnel-xray`, the blue tube with a ring at each mouth) go. A dry run of frame 01 with `overlays` alone still drew the tube;
+ * a layer-by-layer probe found it under `tunnel-xray`.
+ */
+export const HIDE_OVERLAYS_STATEMENT = `window.__lions.renderer.setDebugLayerVisible('overlays', false); window.__lions.renderer.setDebugLayerVisible('tunnel-xray', false);`;
+
+/** The most of a frame that may be off-map void (the Metal run, GH-2057: 02, 09 and 10 were about 40% void). */
+export const MAX_VOID_FRACTION = 0.15;
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * The fraction of a `w` x `h` viewport that lies inside the convex quad `quad` (the map's four corners projected to the
+ * screen): the playable map's share of the frame. Sampled on a 96 x 54 grid of cell centres. A quad with fewer than three
+ * corners covers nothing.
+ */
+export function mapCoverage(quad: readonly Point[], w: number, h: number): number {
+  if (quad.length < 3) return 0;
+  let inside = 0;
+  const cols = 96;
+  const rows = 54;
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const px = ((i + 0.5) * w) / cols;
+      const py = ((j + 0.5) * h) / rows;
+      let sign = 0;
+      let ok = true;
+      for (let k = 0; k < quad.length && ok; k++) {
+        const a = quad[k] as Point;
+        const c = quad[(k + 1) % quad.length] as Point;
+        const cr = (c.x - a.x) * (py - a.y) - (c.y - a.y) * (px - a.x);
+        if (cr === 0) continue;
+        const sg = cr > 0 ? 1 : -1;
+        if (sign === 0) sign = sg;
+        else if (sg !== sign) ok = false;
+      }
+      if (ok) inside++;
+    }
+  }
+  return inside / (cols * rows);
+}
+
+/** Run in the page after the photograph: the map's four corners on screen, in CSS pixels. */
+export const MAP_CORNERS_EXPRESSION = `(() => {
+  const L = window.__lions; const W = L.sim.width; const H = L.sim.height;
+  return [[0, 0], [W, 0], [W, H], [0, H]].map(([x, y]) => L.renderer.worldToScreen(x, y));
+})()`;
 
 /** What one captured frame wrote beside its PNG. */
 export interface FrameRecord {
@@ -319,15 +391,20 @@ export interface FrameRecord {
   readonly quality: string;
   readonly gpu: string;
   readonly backend: string;
+  /** The share of the frame that is playable map (1 minus the off-map void). */
+  readonly mapCoverage: number;
   /** False on a dry run: the lead does not judge it. */
   readonly evidence: boolean;
 }
 
 /** Why a captured frame is refused after the fact: it is not the frame the doc promised. `null` is a pass. */
-export function frameRefusal(f: HeroFrame, got: { tick: number; camera: { zoom: number }; dpr: number }): string | null {
+export function frameRefusal(f: HeroFrame, got: { tick: number; camera: { zoom: number }; dpr: number; mapCoverage?: number }): string | null {
   const want = f.scenario.targetTick ?? f.scenario.ticks;
   if (got.tick !== want) return `${f.scenario.id}: shot at tick ${got.tick}, the sheet says ${want}`;
   if (got.camera.zoom !== SHEET_CONDITIONS.zoom) return `${f.scenario.id}: shot at zoom ${got.camera.zoom}, the sheet says ${SHEET_CONDITIONS.zoom}`;
+  if (f.limitVoid === true && got.mapCoverage !== undefined && 1 - got.mapCoverage > MAX_VOID_FRACTION + 1e-9) {
+    return `${f.scenario.id}: ${Math.round((1 - got.mapCoverage) * 100)}% of the frame is off-map void, the sheet allows ${Math.round(MAX_VOID_FRACTION * 100)}%`;
+  }
   return null;
 }
 
