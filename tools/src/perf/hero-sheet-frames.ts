@@ -36,8 +36,8 @@ export interface HeroFrame {
    */
   readonly hideOverlays?: boolean;
   /**
-   * True holds the frame to `MAX_VOID_FRACTION` of off-map void: a capture with more is refused by name. Set on the frames
-   * re-framed for the void (01, 02, 09, 10); the others only RECORD their `mapCoverage`.
+   * True holds the frame to `MAX_VOID_FRACTION` of off-map void: a capture with more is refused by name. Set on all ten
+   * frames, so the lead judges one consistent sheet; `mapCoverage` is recorded on every frame either way.
    */
   readonly limitVoid?: boolean;
 }
@@ -97,14 +97,15 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '03',
+    limitVoid: true,
     title: 'Infantry in open ground',
     proves: 'A squad on bare ground at the zoom a player fights at: silhouette, team colour and ground contact with nothing to hide behind.',
     failsIf: 'A figure floats, sinks into the ground or loses its team colour against the ground tone.',
     scenario: {
       id: 'infantry-open-ground',
-      description: 'tutorial_ground @ field, tick 60, zoom 1.',
+      description: 'tutorial_ground, camera tile (20, 24): the squad at the left of an open field, tick 60, zoom 1.',
       sandboxMap: 'tutorial_ground',
-      cameraMarker: 'field',
+      cameraTile: [20, 24],
       ticks: 60,
       targetTick: 60,
       zoom: 1,
@@ -112,14 +113,15 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '04',
+    limitVoid: true,
     title: 'Green pasture',
     proves: 'The green theme (Wadi Halam): grass, field edges and trees. The theme most likely to read as a different game from the arid frames.',
     failsIf: 'The pasture reads as a different palette family from frame 01, or the grass field is the busiest thing in the frame.',
     scenario: {
       id: 'green-pasture',
-      description: 'wadi_halam_basin, camera tile (6, 24) beside the friendly anchor (3, 24), tick 60, zoom 1.',
+      description: 'wadi_halam_basin, camera tile (22, 24): the force at the left edge, the pasture filling the frame, tick 60, zoom 1.',
       sandboxMap: 'wadi_halam_basin',
-      cameraTile: [6, 24],
+      cameraTile: [22, 24],
       ticks: SANDBOX_TICK,
       targetTick: SANDBOX_TICK,
       zoom: 1,
@@ -127,6 +129,7 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '05',
+    limitVoid: true,
     title: 'Highland olive',
     proves: 'The highland theme: terraces, stone and olive groves, the hardest ground to keep readable under units.',
     failsIf: 'Units lose their outline against terrace stone, or the terraces read as stripes of noise at zoom 1.',
@@ -142,14 +145,15 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '06',
+    limitVoid: true,
     title: 'Wetland in rain',
     proves: 'The wet look: rain, reeds, darker ground and the wet response of the units, the most different lighting on the sheet.',
     failsIf: 'The rain reads as a screen overlay and not as weather in the world, or units stay dry-looking on wet ground.',
     scenario: {
       id: 'wetland-rain',
-      description: 'jebel_matar (rain is automatic on a wetland map), camera tile (24, 42) beside the friendly anchor (24, 45), tick 60, zoom 1.',
+      description: 'jebel_matar (rain is automatic on a wetland map), camera tile (24, 26): the force at the foot of the frame, the wet ground above it, tick 60, zoom 1.',
       sandboxMap: 'jebel_matar',
-      cameraTile: [24, 42],
+      cameraTile: [24, 26],
       ticks: SANDBOX_TICK,
       targetTick: SANDBOX_TICK,
       zoom: 1,
@@ -157,15 +161,16 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '07',
+    limitVoid: true,
     title: 'Village at dusk',
     proves: 'Time-of-day grading with the valley backdrop kit in frame: warm low light on buildings and units, the value gate at its lowest key.',
     failsIf: 'Units fall below the ground in value (they vanish), or the backdrop kit has a different grade from the playable ground.',
     scenario: {
       id: 'village-dusk',
-      description: 'wadi_halam_4 with tod=dusk, camera tile (12, 21) beside the friendly anchor (9, 21), tick 60, zoom 1.',
+      description: 'wadi_halam_4 with tod=dusk, camera tile (22, 24): the force at the left edge, the village and valley backdrop beyond, tick 60, zoom 1.',
       sandboxMap: 'wadi_halam_4',
       sandboxFlags: ['tod=dusk'],
-      cameraTile: [12, 21],
+      cameraTile: [22, 24],
       ticks: SANDBOX_TICK,
       targetTick: SANDBOX_TICK,
       zoom: 1,
@@ -173,6 +178,7 @@ export const HERO_FRAMES: readonly HeroFrame[] = [
   },
   {
     slot: '08',
+    limitVoid: true,
     title: 'Firefight by day',
     proves: 'Real combat in a real mission: tracers, impacts, smoke, wrecks and the response of buildings, the frame with the most effects in it.',
     failsIf: 'An effect is brighter than the unit it is on, a muzzle flash or blast hides the squad that caused it, or smoke flattens the value of the whole frame.',

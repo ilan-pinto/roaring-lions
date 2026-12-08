@@ -34,11 +34,11 @@ const readJson = (rel: string): Record<string, unknown> => JSON.parse(fs.readFil
 const EXPECTED: ReadonlyArray<readonly [string, string, string, readonly string[], string, number, number]> = [
   ['01', 'arid-town', 'sandbox:beit_sahwan_outskirts', [], 'tile:24,24', 200, 1],
   ['02', 'kdf-column', 'sandbox:beit_sahwan_outskirts', [], 'tile:20,26', 140, 1],
-  ['03', 'infantry-open-ground', 'sandbox:tutorial_ground', [], 'marker:field', 60, 1],
-  ['04', 'green-pasture', 'sandbox:wadi_halam_basin', [], 'tile:6,24', 60, 1],
+  ['03', 'infantry-open-ground', 'sandbox:tutorial_ground', [], 'tile:20,24', 60, 1],
+  ['04', 'green-pasture', 'sandbox:wadi_halam_basin', [], 'tile:22,24', 60, 1],
   ['05', 'highland-crest', 'sandbox:long_crest', [], 'tile:22,22', 60, 1],
-  ['06', 'wetland-rain', 'sandbox:jebel_matar', [], 'tile:24,42', 60, 1],
-  ['07', 'village-dusk', 'sandbox:wadi_halam_4', ['tod=dusk'], 'tile:12,21', 60, 1],
+  ['06', 'wetland-rain', 'sandbox:jebel_matar', [], 'tile:24,26', 60, 1],
+  ['07', 'village-dusk', 'sandbox:wadi_halam_4', ['tod=dusk'], 'tile:22,24', 60, 1],
   ['08', 'firefight-day', 'mission:beit_sahwan_3_clearance', [], 'tile:21,21', 600, 1],
   ['09', 'column-dusk', 'sandbox:beit_sahwan_outskirts', ['tod=dusk'], 'tile:20,26', 140, 1],
   ['10', 'rubble-aftermath', 'sandbox:long_crest', ['rubble'], 'tile:18,26', 300, 1],
@@ -112,7 +112,7 @@ describe('hero sheet frames (GH-2057)', () => {
 
   it('conditionsLine names map or mission, flags, camera, tick and zoom', () => {
     const line = conditionsLine(HERO_FRAMES[6]!);
-    expect(line).toBe('sandbox=wadi_halam_4&tod=dusk, tile (12, 21), tick 60, zoom 1');
+    expect(line).toBe('sandbox=wadi_halam_4&tod=dusk, tile (22, 24), tick 60, zoom 1');
     expect(conditionsLine(HERO_FRAMES[7]!)).toBe('mission=beit_sahwan_3_clearance, tile (21, 21), tick 600, zoom 1');
   });
 
@@ -192,9 +192,11 @@ describe('hero sheet instrument helpers (GH-2057)', () => {
     const f = HERO_FRAMES[1]!;
     const ok = { tick: 140, camera: { zoom: 1 }, dpr: 2 };
     expect(MAX_VOID_FRACTION).toBe(0.15);
-    expect(HERO_FRAMES.filter((h) => h.limitVoid === true).map((h) => h.slot)).toEqual(['01', '02', '09', '10']);
-    // a frame with no limit only records its coverage
-    expect(frameRefusal(HERO_FRAMES[2]!, { tick: 60, camera: { zoom: 1 }, dpr: 2, mapCoverage: 0.1 })).toBeNull();
+    // every frame is held to the same limit: one consistent sheet
+    expect(HERO_FRAMES.filter((h) => h.limitVoid === true).map((h) => h.slot)).toEqual(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10']);
+    for (const h of HERO_FRAMES) {
+      expect(frameRefusal(h, { tick: h.scenario.targetTick ?? -1, camera: { zoom: 1 }, dpr: 2, mapCoverage: 0.6 }), h.scenario.id).toMatch(/off-map void/);
+    }
     expect(frameRefusal(f, { ...ok, mapCoverage: 0.85 })).toBeNull();
     expect(frameRefusal(f, { ...ok, mapCoverage: 0.6 })).toMatch(/40% of the frame is off-map void, the sheet allows 15%/);
   });
