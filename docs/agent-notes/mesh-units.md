@@ -808,7 +808,8 @@ Spec `docs/superpowers/specs/2026-11-01-look-uplift-design.md` section 4; the le
   alpha. The lead judged the sheets: the maps barely showed and cost +42.7 MiB GPU, +4.9 MiB download and about 0.3 s, so they were DROPPED; and the
   mask, which followed the texture's UV islands, read as ragged blue blotches. The mark was rebuilt as a procedural box test.
 - **The mark.** `material.extras.rl_team_mark` holds a roof box and a flank band in the mesh-local frame (X forward, Y up), written by `pnpm
-  mark:meshes` from `tools/vehicles/lavi_mark.py`: about 2% of the covered surface, strength 0.85. The shader (`units/team-mask.ts`) tests the
+  mark:meshes` from `tools/vehicles/lavi_mark.py`: the boxes DECLARE about 2% of the covered surface at strength 0.85, but since GH-2113 the shader
+  draws only the roof box's cloth panel, 1.1-1.5% at `0.85 x 1.1` capped at 0.97 (next bullet). The shader (`units/team-mask.ts`) tests the
   fragment's OBJECT-space `position` and `normal` (varyings from the vertex stage), so the edges are straight lines in that frame, anti-aliased over
   one pixel, and the mark turns with the turret: the turret meshes hang off `turret_pivot`, and the attributes never see its rotation. Pipeline: export
   -> rescale -> running-gear -> mark -> kit -> wreck -> damage -> encode. The pass refuses a re-run, an unrescaled file, one with no running gear and
