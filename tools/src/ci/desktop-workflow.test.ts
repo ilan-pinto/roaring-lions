@@ -89,9 +89,16 @@ describe('desktop.yml: the artifact, the timeout, the privileges', () => {
   it('lets the user-namespace sandbox work on the runner and never turns the sandbox off', () => {
     const lift = step(workflow, 'Allow the user-namespace sandbox (Ubuntu 24.04 and later)');
     expect(lift).toContain('sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0');
+    // That one setting and no other: the workflow never writes a second kernel parameter.
+    expect(noComments(workflow).match(/sysctl -w/g)?.length).toBe(1);
     // It runs before the smoke step, which launches the app.
     expect(workflow.indexOf('Allow the user-namespace sandbox')).toBeLessThan(workflow.indexOf('Package the desktop build and boot First Light offline'));
-    expect(noComments(workflow)).not.toMatch(/--no-sandbox|ELECTRON_DISABLE_SANDBOX|chmod 4755/);
+    expect(noComments(workflow)).not.toMatch(/--no-sandbox|--disable-setuid-sandbox|--no-zygote|ELECTRON_DISABLE_SANDBOX|chmod 4755/);
+  });
+  it('checks out without leaving the token in the clone: persist-credentials is false', () => {
+    const checkout = /- uses: actions\/checkout@[^\n]*\n( {8}with:\n(?: {10}[^\n]*\n)+)?/.exec(workflow);
+    expect(checkout).not.toBeNull();
+    expect(checkout?.[1]).toContain('persist-credentials: false');
   });
   it('is not a job of ci.yml: the `gates` aggregate neither waits for it nor is slowed by it', () => {
     expect(read('.github/workflows/ci.yml')).not.toMatch(/desktop:package/);
