@@ -1,8 +1,11 @@
-// GH-974: `house_lod1` (its own bake) and `ditch_lod1` (borrows the full ditch's) pinned against their sources, from the BYTES of both GLBs (the wall's twin: wall_lod1.test.ts).
+// GH-974: `house_lod1` (its own bake), `shanty_lod1` (GH-2017: its own 512 px copy of the shed's bake, roles joined) and
+// `ditch_lod1` (borrows the full ditch's) pinned against their sources, from the BYTES of both GLBs (the wall's twin: wall_lod1.test.ts).
 //
 // A twin is drawn INSTEAD of its full mesh below its swap zoom, so these must stay true of it or the swap shows.
 // None of this imports the exporter or the renderer: the oracle is the two files and literals.
 //   - the same node names and `rl_role` extras as the full mesh (the renderer pairs by role), and the same `rl_textured` flag;
+//     a JOINED own-bake twin (the shanty's: one node, so one instanced draw) pairs nothing (`setIdleLod1(.., ownMaterial)`),
+//     so its one role must be one of the full mesh's and the full mesh's flag must be uniform;
 //   - the same bounds, within the per-twin tolerance (a taller or fatter twin pops at the swap);
 //   - a triangle ceiling and a share of the full mesh's triangles (the point of the asset);
 //   - materials: the house twin OWNS its bake (exactly one material, image and texture, a JPEG of 1024 px at most);
@@ -63,22 +66,34 @@ interface Pin {
   maxTris: number;
   maxShare: number;
   minTris: number;
+  /** The full mesh's own floor, so a pin cannot pass against an empty or swapped source. */
+  minFullTris: number;
+  /** One node with the roles joined (own-bake only: nothing is paired by role). */
+  joined?: boolean;
   /** The house's twin ships its own bake (a textured building); the ditch's borrows the full mesh's. */
   ownBake: boolean;
 }
-// HOUSE_LOD1_TWIN / DITCH_LOD1_TWIN are the falsification hooks: point one at a mutated scratch COPY (absolute path).
+// HOUSE_LOD1_TWIN / SHANTY_LOD1_TWIN / DITCH_LOD1_TWIN are the falsification hooks: point one at a mutated scratch COPY (absolute path).
 const PINS: Pin[] = [
   {
     label: 'house_lod1 / house', full: 'art/meshes/buildings/house.glb',
     twin: process.env.HOUSE_LOD1_TWIN ?? 'art/meshes/buildings/house_lod1.glb', env: 'HOUSE_LOD1_TWIN',
     roles: [['glass', 'glass'], ['metal', 'metal'], ['roof', 'roof'], ['trim', 'trim'], ['wall', 'wall']],
-    tol: 0.06, maxTris: 2600, maxShare: 0.12, minTris: 300, ownBake: true,
+    tol: 0.06, maxTris: 2600, maxShare: 0.12, minTris: 300, minFullTris: 30000, ownBake: true,
+  },
+  {
+    // GH-2017: a collapse decimate of shanty.glb (40% of its 7,157 triangles), not a rebuild, so the share is high by
+    // design: the saving is the one draw and the one 512 px sample, not the triangles alone.
+    label: 'shanty_lod1 / shanty', full: 'art/meshes/buildings/shanty.glb',
+    twin: process.env.SHANTY_LOD1_TWIN ?? 'art/meshes/buildings/shanty_lod1.glb', env: 'SHANTY_LOD1_TWIN',
+    roles: [['wall', 'wall']],
+    tol: 0.01, maxTris: 3200, maxShare: 0.45, minTris: 2000, minFullTris: 7000, ownBake: true, joined: true,
   },
   {
     label: 'ditch_lod1 / ditch_0', full: 'art/meshes/decor/ditch_0.glb',
     twin: process.env.DITCH_LOD1_TWIN ?? 'art/meshes/decor/ditch_lod1.glb', env: 'DITCH_LOD1_TWIN',
     roles: [['ditch', undefined]],
-    tol: 0.01, maxTris: 2500, maxShare: 0.08, minTris: 500, ownBake: false,
+    tol: 0.01, maxTris: 2500, maxShare: 0.08, minTris: 500, minFullTris: 30000, ownBake: false,
   },
 ];
 
@@ -88,19 +103,30 @@ for (const pin of PINS) {
     const twin = readGlb(pin.twin);
 
     it('reads two real files (vacuity guard)', () => {
-      expect(triangles(full.json)).toBeGreaterThan(30000);
+      expect(triangles(full.json)).toBeGreaterThan(pin.minFullTris);
       expect(triangles(twin.json)).toBeGreaterThan(pin.minTris);
     });
 
     it('carries the same node names and rl_role extras as the full mesh', () => {
       const roles = (g: Glb): [string, string | undefined][] => g.nodes.map((n): [string, string | undefined] => [n.name, n.extras?.rl_role]).sort();
-      expect(roles(twin.json)).toEqual(roles(full.json));
+      if (pin.joined) {
+        expect(pin.ownBake, 'only an own-bake twin may join its roles: a borrowed material is paired by role').toBe(true);
+        expect(roles(twin.json)).toHaveLength(1);
+        expect(roles(full.json)).toContainEqual(roles(twin.json)[0]);
+      } else {
+        expect(roles(twin.json)).toEqual(roles(full.json));
+      }
       expect(roles(twin.json)).toEqual(pin.roles);
     });
 
     it('a textured family\'s twin carries the same rl_textured flag the runtime reads', () => {
       const flag = (g: Glb): (boolean | undefined)[] => g.nodes.map((n) => n.extras?.rl_textured);
-      expect(flag(twin.json)).toEqual(flag(full.json));
+      if (pin.joined) {
+        expect(new Set(flag(full.json)).size, 'the full mesh\'s flag is uniform, so the joined node has one to carry').toBe(1);
+        expect(flag(twin.json)).toEqual([flag(full.json)[0]]);
+      } else {
+        expect(flag(twin.json)).toEqual(flag(full.json));
+      }
     });
 
     it(`has the full mesh's bounds within ${pin.tol * 100} cm`, () => {
