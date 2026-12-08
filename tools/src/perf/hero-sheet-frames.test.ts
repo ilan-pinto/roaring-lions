@@ -1,0 +1,177 @@
+// GH-2057: the hero sheet's ten frames. The oracles are LITERALS written here, and the maps, markers and missions are read
+// straight off disk, never through the module under test. A frame that drifts (a retuned zoom, a renamed marker, a
+// missing mission) goes red here before it costs a capture session on the Mac.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { captureScript, threeUrl } from '../golden-diff/capture-protocol';
+import {
+  FAIL_WORDS,
+  HERO_FRAMES,
+  SHEET_CONDITIONS,
+  THREE_SECOND_FOLLOW_UP,
+  THREE_SECOND_FRAMES,
+  THREE_SECOND_PROMPT,
+  THREE_SECOND_SECONDS,
+  HIDE_CHROME_STATEMENTS,
+  conditionsLine,
+  frameRefusal,
+  frameStem,
+  gpuRefusal,
+  selectFrames,
+  sheetHtml,
+} from './hero-sheet-frames';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const readJson = (rel: string): Record<string, unknown> => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+
+/** slot, id, where, flags, camera, tick, zoom: written out, not derived. */
+const EXPECTED: ReadonlyArray<readonly [string, string, string, readonly string[], string, number, number]> = [
+  ['01', 'arid-town', 'sandbox:beit_sahwan_outskirts', [], 'marker:town_center', 200, 1],
+  ['02', 'kdf-column', 'sandbox:beit_sahwan_outskirts', [], 'tile:4.5,20.5', 140, 1],
+  ['03', 'infantry-open-ground', 'sandbox:tutorial_ground', [], 'marker:field', 60, 1],
+  ['04', 'green-pasture', 'sandbox:wadi_halam_basin', [], 'tile:6,24', 60, 1],
+  ['05', 'highland-crest', 'sandbox:long_crest', [], 'tile:22,22', 60, 1],
+  ['06', 'wetland-rain', 'sandbox:jebel_matar', [], 'tile:24,42', 60, 1],
+  ['07', 'village-dusk', 'sandbox:wadi_halam_4', ['tod=dusk'], 'tile:12,21', 60, 1],
+  ['08', 'firefight-day', 'mission:beit_sahwan_3_clearance', [], 'tile:21,21', 600, 1],
+  ['09', 'column-dusk', 'sandbox:beit_sahwan_outskirts', ['tod=dusk'], 'tile:4.5,20.5', 140, 1],
+  ['10', 'rubble-aftermath', 'sandbox:qarn_hadid', ['rubble'], 'tile:41,27', 300, 1],
+];
+
+const describeFrame = (f: (typeof HERO_FRAMES)[number]): [string, string, string, readonly string[], string, number, number] => {
+  const s = f.scenario;
+  const where = s.mission !== undefined ? `mission:${s.mission}` : `sandbox:${s.sandboxMap}`;
+  const cam = s.cameraTile !== undefined ? `tile:${s.cameraTile[0]},${s.cameraTile[1]}` : `marker:${s.cameraMarker}`;
+  return [f.slot, s.id, where, s.sandboxFlags ?? [], cam, s.targetTick ?? -1, s.zoom ?? -1];
+};
+
+describe('hero sheet frames (GH-2057)', () => {
+  it('is exactly ten frames, in slot order, each at the literal condition written above', () => {
+    expect(HERO_FRAMES).toHaveLength(10);
+    expect(HERO_FRAMES.map(describeFrame)).toEqual(EXPECTED.map((e) => [...e]));
+  });
+
+  it('has unique ids and slots, and filesystem-safe stems', () => {
+    expect(new Set(HERO_FRAMES.map((f) => f.scenario.id)).size).toBe(10);
+    expect(new Set(HERO_FRAMES.map((f) => f.slot)).size).toBe(10);
+    for (const f of HERO_FRAMES) expect(frameStem(f)).toMatch(/^\d\d-[a-z0-9-]+$/);
+  });
+
+  it('every frame is at play zoom 1 on an absolute tick, with a stated purpose and failure', () => {
+    for (const f of HERO_FRAMES) {
+      expect(f.scenario.zoom, f.scenario.id).toBe(1);
+      expect(f.scenario.targetTick, f.scenario.id).toBeGreaterThan(0);
+      expect(f.proves.length, f.scenario.id).toBeGreaterThan(40);
+      expect(f.failsIf.length, f.scenario.id).toBeGreaterThan(40);
+    }
+    expect(SHEET_CONDITIONS).toEqual({ viewport: { width: 1920, height: 1080 }, dpr: 2, quality: 'high', zoom: 1, gpu: 'metal' });
+  });
+
+  it('every named map, marker and mission exists on disk', () => {
+    for (const f of HERO_FRAMES) {
+      const s = f.scenario;
+      if (s.mission !== undefined) {
+        expect(fs.existsSync(path.join(ROOT, 'data/missions', `${s.mission}.json`)), s.id).toBe(true);
+        continue;
+      }
+      const map = readJson(`data/maps/${s.sandboxMap}.json`) as { markers: Record<string, number[]>; width: number; height: number };
+      if (s.cameraMarker !== undefined) expect(Object.keys(map.markers), s.id).toContain(s.cameraMarker);
+      if (s.cameraTile !== undefined) {
+        expect(s.cameraTile[0], s.id).toBeGreaterThanOrEqual(0);
+        expect(s.cameraTile[0], s.id).toBeLessThan(map.width);
+        expect(s.cameraTile[1], s.id).toBeGreaterThanOrEqual(0);
+        expect(s.cameraTile[1], s.id).toBeLessThan(map.height);
+      }
+    }
+  });
+
+  it('only sandbox frames carry flags, and every flag is one the sandbox knows', () => {
+    const known = new Set(['rubble', 'decals', 'ragdoll', 'kit', 'tod=dusk', 'tod=dawn', 'tod=night', 'tod=day']);
+    for (const f of HERO_FRAMES) {
+      for (const flag of f.scenario.sandboxFlags ?? []) expect(known.has(flag), `${f.scenario.id} ${flag}`).toBe(true);
+      if (f.scenario.mission !== undefined) expect(f.scenario.sandboxFlags ?? [], f.scenario.id).toEqual([]);
+    }
+  });
+
+  it('the capture plumbing accepts every frame: a URL, and a script that frames its camera at the literal tick', () => {
+    for (const f of HERO_FRAMES) {
+      const url = threeUrl(5241, f.scenario);
+      if (f.scenario.mission !== undefined) expect(url).toContain(`mission=${f.scenario.mission}`);
+      else expect(url).toContain(`sandbox=${f.scenario.sandboxMap}`);
+      const script = captureScript(f.scenario);
+      expect(script).toContain(`Math.max(0, ${f.scenario.targetTick} - _cur)`);
+      expect(script).toContain(`camera.zoom = 1;`);
+    }
+  });
+
+  it('conditionsLine names map or mission, flags, camera, tick and zoom', () => {
+    const line = conditionsLine(HERO_FRAMES[6]!);
+    expect(line).toBe('sandbox=wadi_halam_4&tod=dusk, tile (12, 21), tick 60, zoom 1');
+    expect(conditionsLine(HERO_FRAMES[7]!)).toBe('mission=beit_sahwan_3_clearance, tile (21, 21), tick 600, zoom 1');
+  });
+
+  it('the 3-second test is three distinct sheet frames, in the stated order, with the stated words', () => {
+    expect(THREE_SECOND_FRAMES).toEqual(['arid-town', 'firefight-day', 'column-dusk']);
+    const ids = new Set(HERO_FRAMES.map((f) => f.scenario.id));
+    for (const id of THREE_SECOND_FRAMES) expect(ids.has(id), id).toBe(true);
+    expect(new Set(THREE_SECOND_FRAMES).size).toBe(3);
+    expect(THREE_SECOND_SECONDS).toBe(3);
+    expect(THREE_SECOND_PROMPT).toBe('What do you notice?');
+    expect(THREE_SECOND_FOLLOW_UP).toBe('Anything else?');
+  });
+
+  it('the prompts do not lead: neither names a genre, an origin, a tool or a quality word', () => {
+    const leading = /\b(ai|generated|asset|flip|stock|unity|real|fake|cheap|good|bad|look|style|game|graphics|art)\b/i;
+    expect(THREE_SECOND_PROMPT).not.toMatch(leading);
+    expect(THREE_SECOND_FOLLOW_UP).not.toMatch(leading);
+    expect(FAIL_WORDS).toContain('AI');
+    expect(FAIL_WORDS).toContain('asset flip');
+  });
+});
+
+describe('hero sheet instrument helpers (GH-2057)', () => {
+  it('gpuRefusal: Metal passes, software and unnamed renderers are refused, a dry run is never refused', () => {
+    expect(gpuRefusal('metal', 'ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)')).toBeNull();
+    expect(gpuRefusal('metal', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)')).toMatch(/software/);
+    expect(gpuRefusal('metal', 'llvmpipe (LLVM 15.0.7, 256 bits)')).toMatch(/software/);
+    expect(gpuRefusal('metal', 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090, OpenGL 4.5)')).toMatch(/does not name Metal/);
+    expect(gpuRefusal('metal', 'no-webgl')).toMatch(/software/);
+    expect(gpuRefusal('swiftshader', 'SwiftShader')).toBeNull();
+  });
+
+  it('selectFrames: all by default, by slot or id in sheet order, and a typo throws', () => {
+    expect(selectFrames(undefined)).toHaveLength(10);
+    expect(selectFrames('rubble-aftermath,01').map((f) => f.slot)).toEqual(['01', '10']);
+    expect(() => selectFrames('11')).toThrow(/not a slot/);
+    expect(() => selectFrames('arid-town,wetland')).toThrow(/wetland/);
+  });
+
+  it('frameRefusal: a frame shot at the wrong tick or zoom is refused by name', () => {
+    const f = HERO_FRAMES[1]!;
+    expect(frameRefusal(f, { tick: 140, camera: { zoom: 1 }, dpr: 2 })).toBeNull();
+    expect(frameRefusal(f, { tick: 168, camera: { zoom: 1 }, dpr: 2 })).toMatch(/tick 168, the sheet says 140/);
+    expect(frameRefusal(f, { tick: 140, camera: { zoom: 2 }, dpr: 2 })).toMatch(/zoom 2/);
+  });
+
+  it('HIDE_CHROME_STATEMENTS hides every sibling on the canvas\u2019s ancestor chain and clears selection and hover', () => {
+    expect(HIDE_CHROME_STATEMENTS).toContain('sib !== n');
+    expect(HIDE_CHROME_STATEMENTS).toContain('window.__lions.sel([])');
+    expect(HIDE_CHROME_STATEMENTS).toContain('window.__lions.hover(-1000, -1000)');
+    expect(HIDE_CHROME_STATEMENTS).toContain("setDebugLayerVisible('fog', false)");
+  });
+
+  it('sheetHtml: stamps a dry run, lists what was not shot, and escapes', () => {
+    const rec = {
+      slot: '01', id: 'arid-town', title: 'A <b> & title', conditions: 'c', file: '01-arid-town.png', sha256: 'x', url: 'u', tick: 200,
+      camera: { x: 0, y: 0, zoom: 1 }, rect: { x: 0, y: 0, w: 1, h: 1 }, dpr: 2, viewport: { width: 1920, height: 1080 }, quality: 'high',
+      gpu: 'SwiftShader', backend: 'webgl2', evidence: false,
+    };
+    const dry = sheetHtml([rec], ['frame 02']);
+    expect(dry).toContain('DRY RUN. Not shot on Metal');
+    expect(dry).toContain('<li>frame 02</li>');
+    expect(dry).toContain('A &lt;b&gt; &amp; title');
+    expect(sheetHtml([{ ...rec, evidence: true }], [])).not.toContain('DRY RUN');
+  });
+});
