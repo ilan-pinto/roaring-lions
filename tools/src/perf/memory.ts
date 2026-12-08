@@ -116,8 +116,8 @@ interface Args {
    *  `menu-after-<id>.heapsnapshot`), after the same forced GC, for a retainer diff (GH-1874). Off by default: a
    *  snapshot stalls the page and the readings are taken first. */
   heapSnapshots: string | null;
-  /** `--desktop` (GH-2070): judge the walk against the desktop build's PER-TAB budget (`DESKTOP_TAB_BUDGETS`: JS heap, GPU
-   *  ledger, decoded bitmaps and their sum) instead of the dev-server ceilings. It is a walk of the PRODUCTION bundle, the code
+  /** `--desktop` (GH-2070): judge the walk against the desktop build's PER-TAB LOGICAL memory budget (`DESKTOP_TAB_BUDGETS`: V8 heap plus
+   *  ArrayBuffers, the GL ledger, decoded bitmaps and their sum; plain Chromium under Playwright, not Electron's processes) instead of the dev-server ceilings. It is a walk of the PRODUCTION bundle, the code
    *  the desktop ships, so it implies `--serve=preview` and refuses a dev server. */
   desktop: boolean;
 }

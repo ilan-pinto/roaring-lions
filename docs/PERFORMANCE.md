@@ -2167,8 +2167,11 @@ fake WebGL2 prototype (five mutations, all red); `memory-inventory.test.ts`
 
 ### The desktop tab budget (GH-2070, 2026-12-08)
 
-`pnpm perf:memory -- --desktop --gate` judges ONE TAB of the production bundle, the code the desktop build (GH-2079) ships in
-Electron's Chromium, against `DESKTOP_TAB_BUDGETS` (`memory-budgets.ts`, `judgeTab`). It implies `--serve=preview` (run `pnpm build`
+`pnpm perf:memory -- --desktop --gate` judges **per-tab logical memory** (V8 heap plus ArrayBuffers, the GL ledger and decoded bitmaps) of ONE TAB
+of the production bundle, the code the desktop build (GH-2079) ships, against `DESKTOP_TAB_BUDGETS` (`memory-budgets.ts`, `judgeTab`). The walk
+runs in **plain Chromium under Playwright, not in Electron's own processes**: Electron's main and GPU processes are not measured, and neither is
+anything the packaged shell adds. The **menu leak baseline is the first menu** of the walk (the one before any mission), and the leak checks compare every
+later reading with it. It implies `--serve=preview` (run `pnpm build`
 first) and refuses a dev server. Four numbers a reading, all logical bytes (the ledger and the bitmap count agree across rasterisers; the
 JS heap is V8's own): **JS heap + ArrayBuffers**, **GPU ledger**, **decoded ImageBitmaps** and their **sum**, the tab total, which is the
 one check no per-component ceiling makes: growth spread over all three, each under its own ceiling, still fails. The process total is
@@ -2191,8 +2194,19 @@ mission and 0.1 MiB at the menu and board. **Headroom on the mission GPU ceiling
 the dev ceiling it tightens, 1,015, leaves 54.6): about 5% of a tab, which is one 2048x2048 base-colour map with its mips (21.3 MiB)
 plus change, and less than one 4096x4096 (64 MiB, which is what the falsification below inflated). No ceiling here is looser than the dev
 budget's for the same kind and component (`memory-tab-budget.test.ts` pins it), and `menu after a mission` JS 66 is below the dev
-Linux 78. **There is no `darwin-arm64-metal` entry**: a Mac run exits 3 ("nothing was judged") until the production bundle has been walked on
-Metal; the ledger should agree, the JS has not been measured there.
+Linux 78. Walked the same day on **Metal** (RL Old Mac: ANGLE Metal on an M3 Pro, `darwin-arm64-metal`, 1400x900 @1x, `vite preview` of the production bundle at
+`e5cdd8f0f`, 120 s a mission, n=3, music off). Largest readings, and the same margins:
+
+| kind | JS | GPU ledger | bitmaps | tab total | ceilings (JS / GPU / bitmaps / tab) |
+|---|---|---|---|---|---|
+| menu | 52.10 | 239.35 | 0 | 291.45 | 58 / 252 / 16 / 307 |
+| menu after a mission | 60.82 | 239.35 | 0 | 300.17 | 67 / 252 / 16 / 316 |
+| board | 16.37 | 138.22 | 0 | 154.59 | 19 / 146 / 16 / 163 |
+| mission | 131.95 (`umm_zeitoun_4`) | 960.44 (`umm_zeitoun_4`) | 128 (`khan_rafid_3`) | 1,172.40 | 146 / 1,009 / 148 / 1,232 |
+
+The ledger and the bitmaps match SwiftShader exactly (board GPU 138.22 against 138.25); JS is up to 1.6 MiB higher at the menu and board and about 3
+MiB lower in a mission, and spread 1 MiB or less run to run. All three Metal walks pass the SwiftShader ceilings above (51 checks each, none failing);
+one context throughout, DOM after a mission 583-587 against 568. The Metal row is **proposed** like the SwiftShader one.
 
 **Proposed, not ruled.** These are new ceilings, each below an existing one, and the margins are mine; the lead rules on a budget.
 

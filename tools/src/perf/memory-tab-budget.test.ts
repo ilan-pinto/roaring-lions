@@ -128,14 +128,23 @@ describe('judgeTab: a walk that judged nothing is not a pass', () => {
   });
 });
 
-describe('the shipped desktop tab budget', () => {
-  const ci = DESKTOP_TAB_BUDGETS['linux-x64-swiftshader'];
-  const dev = MEMORY_BUDGETS['linux-x64-swiftshader'];
+// Largest reading of each kind over the walks (docs/PERFORMANCE.md, "The desktop tab budget"); literals, never read from the table.
+const WALKED: Record<string, string> = {
+  'linux-x64-swiftshader': '{"menu":{"js":50.47,"gpu":239.35,"bmp":0,"tab":289.83},"menuAfter":{"js":59.83,"gpu":239.35,"bmp":0,"tab":299.18},"board":{"js":15.91,"gpu":138.25,"bmp":0,"tab":154.16},"mission":{"js":135.36,"gpu":960.44,"bmp":128,"tab":1175.8}}',
+  'darwin-arm64-metal': '{"menu":{"js":52.10,"gpu":239.35,"bmp":0,"tab":291.45},"menuAfter":{"js":60.82,"gpu":239.35,"bmp":0,"tab":300.17},"board":{"js":16.37,"gpu":138.22,"bmp":0,"tab":154.59},"mission":{"js":131.95,"gpu":960.44,"bmp":128,"tab":1172.4}}',
+};
 
-  it('is keyed like the dev budgets and has only environments it was measured on', () => {
+describe('the shipped desktop tab budget', () => {
+  it('is keyed like the dev budgets and has only environments it was walked on', () => {
     for (const k of Object.keys(DESKTOP_TAB_BUDGETS)) expect(k).toMatch(/^(linux|darwin)-(x64|arm64)-(swiftshader|metal)$/);
-    expect(ci).toBeDefined();
+    expect(Object.keys(DESKTOP_TAB_BUDGETS).sort()).toEqual(['darwin-arm64-metal', 'linux-x64-swiftshader']);
+    expect(Object.keys(WALKED).sort()).toEqual(Object.keys(DESKTOP_TAB_BUDGETS).sort());
   });
+});
+
+describe.each(['linux-x64-swiftshader', 'darwin-arm64-metal'])('the shipped desktop tab budget, %s', (env) => {
+  const ci = DESKTOP_TAB_BUDGETS[env];
+  const dev = MEMORY_BUDGETS[env];
 
   it('no ceiling is looser than the dev budget\'s for the same kind and component', () => {
     expect(ci.menu.gpuMiB).toBeLessThanOrEqual(dev.menu.gpuMiB);
@@ -160,8 +169,7 @@ describe('the shipped desktop tab budget', () => {
   });
 
   it('each ceiling is the largest measured reading x its margin, rounded up (the readings are the literals of the walks)', () => {
-    // Largest reading of each kind over three SwiftShader walks of the production bundle (docs/PERFORMANCE.md, "The desktop tab budget").
-    const M = JSON.parse('{"menu":{"js":50.47,"gpu":239.35,"bmp":0,"tab":289.83},"menuAfter":{"js":59.83,"gpu":239.35,"bmp":0,"tab":299.18},"board":{"js":15.91,"gpu":138.25,"bmp":0,"tab":154.16},"mission":{"js":135.36,"gpu":960.44,"bmp":128,"tab":1175.8}}') as Record<string, { js: number; gpu: number; bmp: number; tab: number }>;
+    const M = JSON.parse(WALKED[env]) as Record<string, { js: number; gpu: number; bmp: number; tab: number }>;
     const up = (x: number): number => Math.ceil(x - 1e-9);
     for (const [kind, c] of [['menu', ci.menu], ['menuAfter', ci.menuAfter], ['board', ci.board], ['mission', ci.mission]] as const) {
       expect(c.jsTotalMiB, `${kind} JS`).toBe(up(M[kind].js * TAB_MARGIN.js));

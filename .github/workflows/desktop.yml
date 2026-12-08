@@ -19,8 +19,8 @@
 # 90 s and a 180 s deadline on the two launches), and `timeout-minutes` is the backstop above that: no 40-minute hang. Pinned by
 # tools/src/ci/job-timeouts.test.ts (every job has an integer timeout) and tools/src/ci/desktop-workflow.test.ts.
 #
-# GH-2070: a second job, `tab-memory`, walks the production bundle (the code the packaged build ships) in a browser and judges one tab against
-# the desktop's per-tab budget: JS heap, GPU ledger, decoded bitmaps and their sum (`pnpm perf:memory -- --desktop --gate`, budgets in
+# GH-2070: a second job, `tab-memory`, walks the production bundle (the code the packaged build ships) in plain Chromium under Playwright (NOT Electron's
+# own processes) and judges one tab against the desktop's per-tab LOGICAL memory budget: V8 heap plus ArrayBuffers, the GL ledger, decoded bitmaps and their sum (`pnpm perf:memory -- --desktop --gate`, budgets in
 # tools/src/perf/memory-budgets.ts, readings in docs/PERFORMANCE.md "The desktop tab budget"). It is its own job with its own timeout so the 2-minute
 # packaging check above is not made to wait for a walk of ~5 min on a workstation and longer on a runner. The walk starts its own preview server,
 # stops it by process group and exits with its verdict: 0 met, 1 over budget, 2 the instrument failed, 3 no budget for this machine.
@@ -141,7 +141,7 @@ jobs:
         timeout-minutes: 8
         run: pnpm build
       # The whole check. A non-zero exit fails the job: no continue-on-error, no `|| true`, no `if:`.
-      - name: Walk one tab against the desktop memory budget
+      - name: Walk one tab against the per-tab logical memory budget
         timeout-minutes: 20
         run: pnpm perf:memory -- --desktop --gate --port=5179 --out=memory-output/desktop-tab.json
       - name: Upload the readings

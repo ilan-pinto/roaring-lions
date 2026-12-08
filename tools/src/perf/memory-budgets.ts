@@ -183,7 +183,8 @@ export function judge(readings: readonly Reading[], b: MemoryBudget): Verdict[] 
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// GH-2070: the desktop build's PER-TAB budget.
+// GH-2070: the desktop build's PER-TAB LOGICAL memory budget (V8 heap plus ArrayBuffers, the GL ledger and decoded bitmaps), measured in plain
+// Chromium under Playwright, not in Electron's own processes (the menu leak baseline is the FIRST menu of the walk).
 //
 // The desktop build (GH-2079, `tools/desktop/`) is the production bundle in Electron's Chromium, one renderer for the whole
 // session, so what matters is what ONE tab holds: the JS heap with its ArrayBuffers, the GPU ledger (every byte the page
@@ -428,8 +429,14 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
  *    board      JS 15.91  GPU 138.25  bitmaps 0    tab 154.16
  *    mission    JS 135.36 GPU 960.44  bitmaps 128  tab 1175.80   (JS: umm_zeitoun_4; GPU: umm_zeitoun_4; bitmaps: khan_rafid_3)
  *  The GPU ledger and the bitmaps read the same bytes in all three walks. Each ceiling = that x `TAB_MARGIN`, rounded up
- *  (`memory-tab-budget.test.ts` recomputes all sixteen from these literals). No `darwin-arm64-metal` entry: the ledger agrees across
- *  rasterisers, but nobody has walked the production bundle on Metal here, so a Mac run exits 3 until RL Old Mac has measured it. */
+ *  (`memory-tab-budget.test.ts` recomputes all sixteen from these literals).
+ *
+ *  `darwin-arm64-metal`, PROPOSED, walked by RL Old Mac the same day: ANGLE Metal on an M3 Pro, 1400x900 @1x, `vite preview` of the production
+ *  bundle at e5cdd8f0f, 120 s a mission, n=3, music off. Largest readings (MiB; JS / GPU / bitmaps / tab):
+ *    menu 52.10 / 239.35 / 0 / 291.45;  menu after 60.82 / 239.35 / 0 / 300.17;  board 16.37 / 138.22 / 0 / 154.59;
+ *    mission 131.95 (umm_zeitoun_4) / 960.44 (umm_zeitoun_4) / 128 (khan_rafid_3) / 1,172.40 (umm_zeitoun_4)
+ *  The ledger and the bitmaps match SwiftShader (board GPU 138.22 against 138.25); the JS is a little higher at the menu and board and
+ *  lower in a mission, and spread 1 MiB or less run to run. The same margins, so the same arithmetic. */
 export const DESKTOP_TAB_BUDGETS: Readonly<Record<string, DesktopTabBudget>> = {
   'linux-x64-swiftshader': {
     conditions:
@@ -440,5 +447,15 @@ export const DESKTOP_TAB_BUDGETS: Readonly<Record<string, DesktopTabBudget>> = {
     board: { jsTotalMiB: 18, gpuMiB: 146, bitmapsMiB: 16, tabMiB: 162 },
     mission: { jsTotalMiB: 149, gpuMiB: 1009, bitmapsMiB: 148, tabMiB: 1235 },
     leak: MEMORY_BUDGETS['linux-x64-swiftshader'].leak,
+  },
+  'darwin-arm64-metal': {
+    conditions:
+      'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, production bundle (vite preview), n=3 walks of qarn_hadid_3 / umm_zeitoun_4 / khan_rafid_3 at 120 s; ' +
+      'margins JS x1.10 GPU x1.05 bitmaps x1.15 tab total x1.05; leak bounds are the dev budget\'s',
+    menu: { jsTotalMiB: 58, gpuMiB: 252, bitmapsMiB: 16, tabMiB: 307 },
+    menuAfter: { jsTotalMiB: 67, gpuMiB: 252, bitmapsMiB: 16, tabMiB: 316 },
+    board: { jsTotalMiB: 19, gpuMiB: 146, bitmapsMiB: 16, tabMiB: 163 },
+    mission: { jsTotalMiB: 146, gpuMiB: 1009, bitmapsMiB: 148, tabMiB: 1232 },
+    leak: MEMORY_BUDGETS['darwin-arm64-metal'].leak,
   },
 };

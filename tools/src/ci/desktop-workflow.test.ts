@@ -106,7 +106,7 @@ describe('desktop.yml: the artifact, the timeout, the privileges', () => {
 });
 
 describe('desktop.yml: the per-tab memory walk (GH-2070)', () => {
-  const walk = step(workflow, 'Walk one tab against the desktop memory budget');
+  const walk = step(workflow, 'Walk one tab against the per-tab logical memory budget');
   it('runs the desktop budget as a gate on the production bundle, and cannot be passed quietly', () => {
     expect(walk).toContain('run: pnpm perf:memory -- --desktop --gate');
     expect(walk).not.toMatch(/continue-on-error/);
@@ -119,14 +119,14 @@ describe('desktop.yml: the per-tab memory walk (GH-2070)', () => {
     const memory = /^ {2}tab-memory:\n((?: {4}[^\n]*\n|\n)+)/m.exec(jobs)?.[1] ?? '';
     expect(memory).toMatch(/^ {4}timeout-minutes: \d+/m);
     expect(Number(/^ {4}timeout-minutes: (\d+)/m.exec(memory)?.[1])).toBeLessThanOrEqual(60);
-    expect(memory).toContain('Walk one tab against the desktop memory budget');
+    expect(memory).toContain('Walk one tab against the per-tab logical memory budget');
     // the packaging job does not contain it
     const pkg = /^ {2}package:\n((?: {4}[^\n]*\n|\n)+)/m.exec(jobs)?.[1] ?? '';
     expect(pkg).not.toContain('perf:memory');
   });
   it('builds the bundle it walks, before it walks it', () => {
     expect(workflow.indexOf('Build the production bundle')).toBeGreaterThan(0);
-    expect(workflow.indexOf('Build the production bundle')).toBeLessThan(workflow.indexOf('Walk one tab against the desktop memory budget'));
+    expect(workflow.indexOf('Build the production bundle')).toBeLessThan(workflow.indexOf('Walk one tab against the per-tab logical memory budget'));
   });
   it('is not a step of ci.yml\'s `memory` job (that one judges the dev server)', () => {
     expect(read('.github/workflows/ci.yml')).not.toMatch(/perf:memory -- --desktop/);
