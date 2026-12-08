@@ -16,11 +16,11 @@
       "text": "Eleven were outside the wire at first light. Two came in."
     }
   },
-  "dispatch": "Beit Sahwan, before dawn. Nadir Sahim spent four years digging under the Marj and one morning spending it — every approach at once, and four villages left outside the wire. The senior officer still inside was a captain.",
-  "briefing": "They came out of the Marj at dawn, on every approach at once, and what is left of the company holds the compound on the Beit Sahwan road. The families in the villages outside the wire have nowhere else to go. Hold the yard until the relief column is in, and bring families inside before the ring closes. Nobody is coming back for them afterwards. Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire.",
+  "dispatch": "The Beit Sahwan road, the night it was cut. Four years of digging under the Marj came up in one night, under the road and all round the post that kept it open. The senior officer still inside at first light was a captain.",
+  "briefing": "The shafts opened under the Beit Sahwan road in the night, and the post that kept it open is cut off on every side until first light. The villages around the wire are full of their cells, and the families in them have nowhere else to go. Hold the yard until the relief column comes up the road, and bring families inside before the ring closes. Nobody is coming back for them afterwards. Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire.",
   "briefing_sections": [
-    {"id": "situation", "text": "They came out of the Marj at dawn, on every approach at once, and what is left of the company holds the compound on the Beit Sahwan road. The families in the villages outside the wire have nowhere else to go."},
-    {"id": "mission", "text": "Hold the yard until the relief column is in, and bring families inside before the ring closes. Nobody is coming back for them afterwards."},
+    {"id": "situation", "text": "The shafts opened under the Beit Sahwan road in the night, and the post that kept it open is cut off on every side until first light. The villages around the wire are full of their cells, and the families in them have nowhere else to go."},
+    {"id": "mission", "text": "Hold the yard until the relief column comes up the road, and bring families inside before the ring closes. Nobody is coming back for them afterwards."},
     {"id": "notes", "text": "Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire."}
   ],
   "briefing_image": "ui/plates/units/inf_squad.jpg",

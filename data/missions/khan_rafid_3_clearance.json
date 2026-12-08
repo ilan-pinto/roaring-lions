@@ -43,7 +43,7 @@
       "say": { "speaker": "net", "text": "Souk is held. The Old Town is ours from Main Street to the north road." } },
     { "id": "get_six_in", "type": "evacuate_before", "primary": true, "target": "ward", "count": 6, "seconds": 300,
       "text": "Get six of the eight people into the ward inside five minutes",
-      "say": { "speaker": "idit", "text": "Six into the ward. I have kept this count since the first morning of the war and that is the best of them." },
+      "say": { "speaker": "idit", "text": "Six into the ward. I have kept this count since the first night of the war and that is the best of them." },
       "say_on_fail": { "speaker": "shai", "text": "Five minutes, and six of them were not inside the wall when it ran out. We took ground today and we did not keep the thing we came for." } },
     { "id": "kill_the_block_commander", "type": "eliminate_hvt", "primary": false, "target": "kr_hvt_ward",
       "text": "Kill the block commander if you can make him leave the hall",

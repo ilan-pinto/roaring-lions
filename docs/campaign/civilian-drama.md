@@ -676,8 +676,8 @@ contract's rules 1–3. These bind both answers to Q1. Where A and B differ, it 
    with them, the tube, the eye, the technical*. Never a faith, ethnicity, nationality,
    dialect, slogan or real insignia. The `enemy` speaker never speaks about civilians.
 7. **The taken are fictional.** A captive is a count and a place, never a name, an age, a
-   job or a story, and never a paraphrase of a real person or a real event. D12's reference
-   is never repeated in content.
+   job or a story, and never a paraphrase of a real person or a real event. The opening is
+   the fiction's own (D12).
 8. **No real place, people, operation, date or faith.** Places come from GDD §2 and
    `world.json` only.
 9. **Children are never in a casualty or a taken line.** No line says *child*, *children*,
