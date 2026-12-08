@@ -131,7 +131,7 @@
 
 **Objectives changed:**
 
-- Walk six residents out to the refuge -> **Walk six residents out to the refuge inside five minutes inside five minutes**
+- Walk six residents out to the refuge -> **Walk six residents out to the refuge inside five minutes**
 
 **Trigger labels changed:**
 
@@ -151,7 +151,7 @@
 
 **Objectives changed:**
 
-- Walk seven residents into the safe quarter -> **Walk seven residents into the safe quarter inside five minutes inside five minutes**
+- Walk seven residents into the safe quarter -> **Walk seven residents into the safe quarter inside five minutes**
 
 ## bir_tarsha_3_clearance
 
@@ -167,7 +167,7 @@
 
 **Objectives changed:**
 
-- Bring three of the four taken out to the extraction -> **Bring three of the four taken out to the extraction inside six minutes inside six minutes**
+- Bring three of the four taken out to the extraction -> **Bring three of the four taken out to the extraction inside six minutes**
 - Lose no more than 15 Conduct -> **Lose no more than fifteen Conduct**
 
 **Trigger labels changed:**

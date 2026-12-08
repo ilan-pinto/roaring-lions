@@ -187,7 +187,7 @@
       "target": "safe_quarter",
       "count": 7,
       "seconds": 300,
-      "text": "Walk seven residents into the safe quarter inside five minutes inside five minutes",
+      "text": "Walk seven residents into the safe quarter inside five minutes",
       "say_on_fail": {
         "speaker": "idit",
         "text": "The quarter is not open. A gate with nobody behind it is a wall, and there is nothing left in this town for us to hold it for."

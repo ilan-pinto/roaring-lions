@@ -341,7 +341,7 @@
     },
     "objectives": {
       "identify_the_gate": "Identify the garrison at the gate",
-      "six_out": "Walk six residents out to the refuge inside five minutes inside five minutes",
+      "six_out": "Walk six residents out to the refuge inside five minutes",
       "find_the_crew": "Identify the crew on the east works"
     },
     "objective_say": {
@@ -362,7 +362,7 @@
       "name": "f3fdcde5",
       "briefing": "432126ae",
       "objectives.identify_the_gate": "d9707246",
-      "objectives.six_out": "0ccca5f4",
+      "objectives.six_out": "803996c1",
       "objectives.find_the_crew": "c41423af",
       "triggers.bt1_works_stir": "f0c874b1",
       "dispatch": "a2eb4b3b",
@@ -384,7 +384,7 @@
     },
     "objectives": {
       "hold_the_gate": "Hold the gate for four minutes",
-      "seven_in": "Walk seven residents into the safe quarter inside five minutes inside five minutes",
+      "seven_in": "Walk seven residents into the safe quarter inside five minutes",
       "take_the_roof": "Hold the terminal's roof for fifteen seconds"
     },
     "objective_say": {
@@ -401,7 +401,7 @@
       "name": "047d92cc",
       "briefing": "7eb5eff6",
       "objectives.hold_the_gate": "3b702112",
-      "objectives.seven_in": "f437c132",
+      "objectives.seven_in": "0c260104",
       "objectives.take_the_roof": "aa6994ea",
       "debrief.victory": "c75f8043",
       "debrief.defeat": "0f1dbc7a",
@@ -421,7 +421,7 @@
       "defeat": "Not today. The people in both blocks are where they were, and both blocks know we came for them."
     },
     "objectives": {
-      "bring_three_out": "Bring three of the four taken out to the extraction inside six minutes inside six minutes",
+      "bring_three_out": "Bring three of the four taken out to the extraction inside six minutes",
       "guard_west": "Take out the guard on the west block",
       "guard_east": "Take out the guard on the east block",
       "keep_the_blocks": "Lose no more than fifteen Conduct"
@@ -446,7 +446,7 @@
     "src": {
       "name": "e20dc6fb",
       "briefing": "ec753aa0",
-      "objectives.bring_three_out": "141b9429",
+      "objectives.bring_three_out": "e67c5695",
       "objectives.guard_west": "854ed4cf",
       "objectives.guard_east": "13239920",
       "objectives.keep_the_blocks": "75236cbe",

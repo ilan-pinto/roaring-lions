@@ -137,7 +137,7 @@
       "target": "gate_refuge",
       "count": 6,
       "seconds": 300,
-      "text": "Walk six residents out to the refuge inside five minutes inside five minutes",
+      "text": "Walk six residents out to the refuge inside five minutes",
       "say": {
         "speaker": "shai",
         "text": "Six out. The west quarter is quiet, and it has one less reason to be a target."
