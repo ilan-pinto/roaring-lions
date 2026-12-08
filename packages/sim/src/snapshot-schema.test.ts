@@ -159,6 +159,8 @@ const CONFIG = [
   'sepFootCols',
   // GH-1896: the aircraft-only end rule's grace (a room's buildMatchWorld sets it through setAirOnlyRule before the first tick; hashed behind it).
   'airOnlyGrace',
+  // GH-24: detection's bucket grid (sized at construction, rebuilt every stepDetection).
+  'detGrid',
 ];
 const DERIVED = ['fields'];
 const SCRATCH = [
@@ -170,6 +172,8 @@ const SCRATCH = [
   'ledReserved', 'ledHeld',
   // GH-1360 S5a-1: the foot grid and its count, and the per-tick rider marks.
   'sepFootHead', 'sepFootN', 'sepOff',
+  // GH-24: the brute-force detection switch (tests only; changes no outcome).
+  'detBruteForce',
 ];
 
 describe('snapshot schema: completeness', () => {
