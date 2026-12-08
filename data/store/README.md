@@ -29,6 +29,29 @@ are AI translations (Claude, in-house, no paid service, GH-1407 D3), **not proof
 - **The ban list** has two parts: real-world places, peoples, faiths, persons and operations, matched from the start of a word with accents
   ignored; and every Kedem town and region name, read from `data/campaign/world.json` and the mission names at test time so the list cannot go stale.
 
+## Disclosure: what was generated, what was authored in code (GH-2082, commercial plan D0)
+
+**HOLD FOR LEAD: the disclosure is copy, and copy is the lead's call.** With no human artist, the page says plainly how the game was made and **never claims human-made or human-finished art**. It is one bold paragraph in "About this game", placed so it stays clear of the pricing lines (GH-2044): "How it was made." / "So ist es entstanden." / "Comment il a été fait." / "Cómo se hizo." The English source:
+
+> **How it was made.** Roaring Lions has no team of artists, and this page says so. Most of the 3D models (units, vehicles, buildings and props) were generated with an AI tool, Meshy, from text or images, then reworked in Blender. The portraits and garage pictures are rendered from those models, in Blender or in the game itself. The maps, missions, rules, interface, effects and animation are authored in code and data with an AI coding assistant, and so are most of the sound effects; a few small-arms sounds are public-domain recordings. The main theme was generated with an AI music tool, and the fire-support sound effects and some radio lines with ElevenLabs. Every picture fed to Meshy to make a building, vehicle or civilian, all eight ground textures (which are those pictures themselves) and all five character concepts have no recorded origin, and we credit none of them to an artist. The lion emblem of the game's icon has the look of generative-model output, and the tool that made it is not recorded. The German, French and Spanish pages are AI translations that no person has proofread.
+
+| Sentence | Backed by `docs/ASSET_PROVENANCE.md` |
+|---|---|
+| Models generated with Meshy, reworked in Blender | Status item 3; "Meshy terms of 19 Sep 2026"; the register's vehicle, building, prop and infantry rows; `credits.ai.models` |
+| Portraits and garage pictures rendered from those models, in Blender or in the game | "Portraits, plates, icons, coin and favicon": the unit portrait masters are Blender renders (`tools/render_unit_portraits.py`); the garage plates, close-ups and the menu plate come from the running game |
+| Maps, missions, rules, interface, effects and animation authored in code and data with an AI coding assistant | The register's "authored as code by an agent (Claude)" rows; CLAUDE.md ("Bones and clips are authored in code, never hand-posed") |
+| Most sound effects in code; a few small-arms sounds are public-domain recordings | "Audio, after polish pass F": `tools/gen_audio.py`, procedural synthesis; the GH-1904 small-arms row (three CC0 recordings) |
+| Main theme generated with an AI music tool; fire-support effects and some radio lines with ElevenLabs | Open items 2 and 3; `credits.ai.audio` |
+| Every picture fed to Meshy, all eight ground textures and all five character concepts have no recorded origin; the lion emblem looks generative, tool unrecorded | Open item 7 (the image fed to Meshy for each supplied building, vehicle, civilian and tile; the five character concepts; the eight ground tiles are their own source image), open item 5 (the lion emblem). The sentence names the full scope, and `tools/src/store_disclosure.test.ts` refuses "a few" or "some" in front of it |
+| The translations are AI, unproofread | This README, above (GH-1407 D3) |
+
+**What the page does not say, on purpose.** It names no human as having made, drawn, modelled, painted or finished anything, even negated: `tools/src/store_disclosure.test.ts` refuses those words in every locale, the header comment included, and refuses a locale that arrives with no phrase list or no disclosure paragraph. It also does not mention that the lead recorded some of the radio lines (`credits.ai.audio` does), because that is a human claim about audio and the lead has not asked for it here.
+
+**Questions for the lead, none of them settled by this copy:**
+- The music and the Hebrew radio lines are the placeholders D1 and D2 plan to replace or clear. If they are bought or recorded, the "main theme" and "radio lines" sentences change; if they ship as they are, the sentence is right. Over-disclosing is the safe side, so it names both for now.
+- Whether to say that the story text and briefings were drafted with an AI assistant. The provenance record is about assets and does not say, so the page does not.
+- Steam's own AI-content form asks for the same facts in its own fields. This paragraph is the source for those answers.
+
 ## Claim ledger: each claim, and where it lives on main
 | # | Claim in the copy | Where it lives |
 |---|---|---|
