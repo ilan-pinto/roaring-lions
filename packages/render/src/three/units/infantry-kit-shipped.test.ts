@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { parseGlbHeadless } from './headless-gltf';
-import { buildMeshUnitTemplate } from './mesh-unit';
+import { buildMeshUnitTemplate, liftWoundedMeshTemplate } from './mesh-unit';
 import { INFANTRY_KIT_ENABLED } from './infantry-kit';
 import { KIT_BASE_COUNT_KEY } from './vehicle-kit';
 
@@ -189,5 +189,89 @@ describe('the shipped switch (INFANTRY_KIT_ENABLED, GH-826)', () => {
       });
       expect(kit).toBe(0);
     }
+  });
+});
+
+/**
+ * GH-2066: the SAME shipped file built the way the game builds it, with the team's role meshes MERGED (`role-merge.ts`), the kit
+ * bought, and as a wounded type (`liftWoundedMeshTemplate`, what `loadMeshUnit` does for `inf_squad`, which carries `hull.wounds`).
+ * The unmerged builds above pass `false` because they read each role's own mesh; these read the merged one.
+ */
+describe('inf_squad merged into one draw (GH-2066), kit bought, and wounded', () => {
+  const FULL = { armour: 3, sensors: 3, firepower: 3 };
+  /** The full-kit triangles per role (the same literals as above). */
+  const FULL_KIT = { ...BASE, uniform: 39447, weapon: 9602 };
+
+  /** The browser decodes the figure's bake; a headless parse does not. Giving the shared material one map is the browser's case: every part is then DoubleSide, textured. */
+  async function buildMerged(tiers?: Record<string, number>, baked = false) {
+    const gltf = await parseGlbHeadless(GLB);
+    if (baked) {
+      const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      gltf.scene.traverse((o) => {
+        const m = o as THREE.SkinnedMesh;
+        if (m.isMesh) (m.material as THREE.MeshStandardMaterial).map = tex;
+      });
+    }
+    const t = buildMeshUnitTemplate(gltf, 'kdf', 'inf_squad.glb', true, tiers);
+    const meshes: THREE.SkinnedMesh[] = [];
+    t.root.traverse((o) => {
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh);
+    });
+    return { t, meshes };
+  }
+  const trisOf = (m: THREE.SkinnedMesh): Record<string, number> => (m.userData as { rl_merged_tris: Record<string, number> }).rl_merged_tris;
+
+  it.each([
+    ['no kit', undefined, BASE],
+    ['the full kit', FULL, FULL_KIT],
+  ])('%s: ONE skinned mesh (was four) whose parts keep their triangle counts, headless and with the bake decoded', async (_l, tiers, want) => {
+    for (const baked of [false, true]) {
+      const { t, meshes } = await buildMerged(tiers, baked);
+      expect(meshes, baked ? 'baked' : 'ramp').toHaveLength(1);
+      expect(t.geometries).toHaveLength(1);
+      expect(trisOf(meshes[0])).toEqual(want);
+      const total = Object.values(want).reduce((n, x) => n + x, 0);
+      expect((meshes[0].geometry.index?.count ?? 0) / 3).toBe(total);
+      // No kit node is left, and the host geometry is the kitted one (the kit is merged into it before the roles are).
+      let kit = 0;
+      t.root.traverse((o) => {
+        if (o.name.startsWith('kit_')) kit++;
+      });
+      expect(kit).toBe(0);
+    }
+  });
+
+  it('the bake parts stay double-sided and the merged mesh carries the bake once', async () => {
+    const { meshes } = await buildMerged(FULL, true);
+    const mat = meshes[0].material as THREE.MeshStandardMaterial;
+    expect(mat.side).toBe(THREE.DoubleSide);
+    expect(mat.map).not.toBeNull();
+    const look = meshes[0].geometry.getAttribute('rlLook');
+    for (let i = 0; i < look.count; i++) {
+      if (look.getW(i) !== 1) throw new Error(`vertex ${i} does not sample the bake`);
+    }
+  });
+
+  it('as a WOUNDED type: the lifted copy keeps the per-vertex look AND adds the floor', async () => {
+    const { t } = await buildMerged(FULL, true);
+    const lifted = liftWoundedMeshTemplate(t);
+    const meshes: THREE.SkinnedMesh[] = [];
+    lifted.root.traverse((o) => {
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh);
+    });
+    expect(meshes).toHaveLength(1);
+    const mat = meshes[0].material as THREE.MeshStandardMaterial;
+    expect(mat.userData.rlWoundedUniforms, 'the floor is on').toBeDefined();
+    expect(mat.customProgramCacheKey()).toContain('rl-role-merge-v1');
+    expect(mat.customProgramCacheKey()).toContain('rl-wounded-floor');
+    const shader = {
+      uniforms: {},
+      vertexShader: THREE.ShaderLib.physical.vertexShader,
+      fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+    } as unknown as THREE.WebGLProgramParametersWithUniforms;
+    mat.onBeforeCompile(shader, null as unknown as THREE.WebGLRenderer);
+    expect(shader.fragmentShader).toContain('vRlLook');
+    expect(shader.fragmentShader).toContain('uWoundedFloor');
+    expect(shader.vertexShader).toContain('vRlGlint = rlGlint');
   });
 });

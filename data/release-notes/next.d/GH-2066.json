@@ -1,5 +1,5 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["Battles with many infantry teams draw with fewer graphics calls, so they run smoother."]
+  "fixes": ["Big infantry fights are drawn with fewer graphics calls."]
 }

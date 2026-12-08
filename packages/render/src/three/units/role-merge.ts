@@ -24,6 +24,14 @@
  *   team does today; the check is the guard.
  * - A team whose skinned meshes do not share one skeleton, one bind matrix and one parent (nothing shipped).
  *
+ * What is GROUPED, not refused. A shipped Meshy team's textured parts are `DoubleSide` and its ramp parts `FrontSide`: one material
+ * has one `side`. So the parts of a team are partitioned by everything one draw must share (`stateKey`: side, shadow side,
+ * transparency, opacity, alpha test, blending, depth and colour writes, polygon offset, emissive, fog, tone mapping, the mesh's
+ * shadow flags, render order and culling) and by their textured base (one material samples one map, so a second bake is a second
+ * group), and each group of two or more is ONE mesh. A group of one is left as it was. A part with morph targets, its own vertex
+ * colours, a roughness or metalness map or any other map the merge does not bake still refuses the whole team (`mergeRefusal`),
+ * which then keeps its role meshes.
+ *
  * The compile hook below is one more of the hooks a unit material already chains (team mark, sun glint, rain rim, wounded
  * floor, civilian hue): `Material.clone` drops it, so a clone site calls `carryRoleMerge` (`mesh-death.ts`'s fade).
  *
@@ -61,6 +69,8 @@ export interface MergedTeam {
 }
 
 const COMMON = ['position', 'normal', 'skinIndex', 'skinWeight'] as const;
+/** The attributes the outline (`silhouette.ts`) clones from every body mesh of a group and merges: one storage across the group. */
+const STORAGE = ['position', 'skinIndex', 'skinWeight'] as const;
 
 /** Why `parts` cannot be merged, or null when they can. Pure: reads, never writes. */
 export function mergeRefusal(parts: readonly RolePart[]): string | null {
@@ -73,13 +83,84 @@ export function mergeRefusal(parts: readonly RolePart[]): string | null {
     if (!mesh.bindMatrix.equals(first.bindMatrix)) return 'parts have different bind matrices';
     if (!isIdentity(mesh)) return 'a part has a local transform';
     if (!mesh.geometry.index !== !first.geometry.index) return 'indexed and non-indexed parts';
-    for (const name of COMMON) if (!mesh.geometry.getAttribute(name)) return `a part has no ${name}`;
+    for (const name of COMMON) {
+      const a = mesh.geometry.getAttribute(name);
+      if (!a) return `a part has no ${name}`;
+    }
+    // The outline merges these three with its own group's (`silhouette.ts`, `mergeGeometries`), which wants one array type and
+    // normalisation across every mesh it takes, so the merged mesh keeps its parts' storage and a team whose parts differ is refused.
+    for (const name of STORAGE) {
+      const a = mesh.geometry.getAttribute(name);
+      const f = first.geometry.getAttribute(name);
+      if (a.normalized) return `a part stores ${name} normalised`;
+      if (a.array.constructor !== f.array.constructor || a.itemSize !== f.itemSize) return `parts store ${name} differently`;
+    }
     if (material.roughnessMap || material.metalnessMap) return 'a part carries a roughness or metalness map';
     if (material.normalMap || material.aoMap || material.emissiveMap || material.alphaMap) return 'a part carries a map the merge does not bake';
     if (Array.isArray(mesh.material)) return 'a part has a material array';
     if (mesh.geometry.groups.length > 0) return 'a part has geometry groups';
+    const g = mesh.geometry;
+    if (Object.keys(g.morphAttributes).length > 0) return 'a part has morph targets';
+    if (mesh.morphTargetInfluences && mesh.morphTargetInfluences.length > 0) return 'a part has morph influences';
+    if (g.getAttribute('color')) return 'a part has its own vertex colours';
   }
   return null;
+}
+
+/** The part state one draw must share, as a key: parts with different keys cannot be one material and one mesh. */
+export function stateKey(mesh: THREE.SkinnedMesh, m: THREE.MeshStandardMaterial): string {
+  return JSON.stringify([
+    m.side,
+    m.shadowSide,
+    m.transparent,
+    m.opacity,
+    m.alphaTest,
+    m.alphaToCoverage,
+    m.blending,
+    m.depthWrite,
+    m.depthTest,
+    m.colorWrite,
+    m.polygonOffset,
+    m.polygonOffsetFactor,
+    m.polygonOffsetUnits,
+    m.flatShading,
+    m.fog,
+    m.toneMapped,
+    m.emissive.getHex(),
+    m.emissiveIntensity,
+    mesh.castShadow,
+    mesh.receiveShadow,
+    mesh.renderOrder,
+    mesh.frustumCulled,
+  ]);
+}
+
+const bakeOf = (p: RolePart): THREE.Texture | null => (p.material.map && p.mesh.geometry.getAttribute('uv') ? p.material.map : null);
+
+/**
+ * How `parts` split into draws: the groups of `parts` (in the order their first part appears, a group's parts in their own order)
+ * that share one `stateKey` and at most one textured base. A part with no bake joins the first group of its state. Pure.
+ */
+export function planRoleMerge(parts: readonly RolePart[]): RolePart[][] {
+  const byState = new Map<string, RolePart[]>();
+  for (const p of parts) {
+    const key = stateKey(p.mesh, p.material);
+    const list = byState.get(key);
+    if (list) list.push(p);
+    else byState.set(key, [p]);
+  }
+  const groups: RolePart[][] = [];
+  for (const members of byState.values()) {
+    const bakes = [...new Set(members.map(bakeOf).filter((t): t is THREE.Texture => t !== null))];
+    if (bakes.length <= 1) {
+      groups.push(members);
+      continue;
+    }
+    const split = new Map<THREE.Texture, RolePart[]>(bakes.map((t) => [t, []]));
+    for (const p of members) (split.get(bakeOf(p) ?? bakes[0]) as RolePart[]).push(p);
+    groups.push(...split.values());
+  }
+  return groups;
 }
 
 function isIdentity(o: THREE.Object3D): boolean {
@@ -109,15 +190,27 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
   const refusal = mergeRefusal(parts);
   if (refusal !== null) throw new Error(`role-merge: ${refusal}`);
   const first = parts[0].mesh;
+  // One group is one state and at most one bake (`planRoleMerge`): a caller that hands over a mixed set is wrong, and says so here.
+  const key = stateKey(first, parts[0].material);
+  if (parts.some((p) => stateKey(p.mesh, p.material) !== key)) throw new Error('role-merge: the parts differ in a state one draw must share');
+  const mappedParts = parts.filter((p) => bakeOf(p) !== null);
+  if (new Set(mappedParts.map((p) => p.material.map)).size > 1) throw new Error('role-merge: more than one distinct textured base in one group');
+  if (mappedParts.length > 0 && (!base || base.map !== mappedParts[0].material.map)) {
+    throw new Error('role-merge: the textured base is not the one the mapped parts sample');
+  }
   const total = parts.reduce((n, p) => n + p.mesh.geometry.getAttribute('position').count, 0);
   const indexed = parts[0].mesh.geometry.index !== null;
   const indexTotal = indexed ? parts.reduce((n, p) => n + (p.mesh.geometry.index?.count ?? 0), 0) : 0;
 
-  const position = new Float32Array(total * 3);
+  // position, skinIndex and skinWeight keep their parts' storage (`mergeRefusal` has checked it is one), the others are float.
+  const stored = (name: (typeof STORAGE)[number]): THREE.BufferAttribute | THREE.InterleavedBufferAttribute => first.geometry.getAttribute(name);
+  const like = (name: (typeof STORAGE)[number]): THREE.TypedArray =>
+    new (stored(name).array.constructor as new (n: number) => THREE.TypedArray)(total * stored(name).itemSize);
+  const position = like('position');
   const normal = new Float32Array(total * 3);
   const uv = new Float32Array(total * 2);
-  const skinIndex = new Uint16Array(total * 4);
-  const skinWeight = new Float32Array(total * 4);
+  const skinIndex = like('skinIndex');
+  const skinWeight = like('skinWeight');
   const color = new Float32Array(total * 3);
   const look = new Float32Array(total * 4);
   const glint = new Float32Array(total);
@@ -125,6 +218,7 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
 
   let v = 0;
   let ix = 0;
+  const ranges: Array<{ name: string; start: number; count: number }> = [];
   let anyMap = false;
   let anyGlint = false;
   let anyEnv = false;
@@ -132,6 +226,7 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
   for (const { mesh, material } of parts) {
     const g = mesh.geometry;
     const n = g.getAttribute('position').count;
+    ranges.push({ name: mesh.name, start: v, count: n });
     copyAttr(g.getAttribute('position'), position, v, 3);
     copyAttr(g.getAttribute('normal'), normal, v, 3);
     copyAttr(g.getAttribute('skinIndex'), skinIndex, v, 4);
@@ -166,11 +261,13 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
   }
 
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  const keep = (name: (typeof STORAGE)[number], array: THREE.TypedArray): THREE.BufferAttribute =>
+    new THREE.BufferAttribute(array, stored(name).itemSize, false);
+  geometry.setAttribute('position', keep('position', position));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
-  geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+  geometry.setAttribute('skinIndex', keep('skinIndex', skinIndex));
+  geometry.setAttribute('skinWeight', keep('skinWeight', skinWeight));
   geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
   geometry.setAttribute(ROLE_LOOK_ATTRIBUTE, new THREE.BufferAttribute(look, 4));
   geometry.setAttribute(ROLE_GLINT_ATTRIBUTE, new THREE.BufferAttribute(glint, 1));
@@ -180,6 +277,26 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
   material.map = anyMap && base ? base.map : null;
   material.color.setRGB(1, 1, 1);
   material.vertexColors = true;
+  // The group's one state (`stateKey`): every part in it agrees, so the first speaks for all. A part drawn double-sided stays so.
+  const own = parts[0].material;
+  material.side = own.side;
+  material.shadowSide = own.shadowSide;
+  material.transparent = own.transparent;
+  material.opacity = own.opacity;
+  material.alphaTest = own.alphaTest;
+  material.alphaToCoverage = own.alphaToCoverage;
+  material.blending = own.blending;
+  material.depthWrite = own.depthWrite;
+  material.depthTest = own.depthTest;
+  material.colorWrite = own.colorWrite;
+  material.polygonOffset = own.polygonOffset;
+  material.polygonOffsetFactor = own.polygonOffsetFactor;
+  material.polygonOffsetUnits = own.polygonOffsetUnits;
+  material.flatShading = own.flatShading;
+  material.fog = own.fog;
+  material.toneMapped = own.toneMapped;
+  material.emissive.copy(own.emissive);
+  material.emissiveIntensity = own.emissiveIntensity;
   // Today's values, which the `unit-surface` layer shows when it turns the pass off (`mergedSurfaceOn`).
   material.roughness = WORLD_ROUGHNESS;
   material.metalness = 0;
@@ -197,9 +314,11 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
   merged.userData = {
     rl_merged_parts: parts.map((p) => p.mesh.name),
     rl_merged_tris: Object.fromEntries(parts.map((p) => [p.mesh.name, (p.mesh.geometry.index?.count ?? 0) / 3])),
+    // Each part's own vertex range in the merged geometry, in the order they went in: a test reads a part's numbers back from it.
+    rl_merged_ranges: ranges,
   };
-  merged.castShadow = true;
-  merged.receiveShadow = true;
+  merged.castShadow = first.castShadow;
+  merged.receiveShadow = first.receiveShadow;
   merged.renderOrder = first.renderOrder;
   merged.frustumCulled = first.frustumCulled;
   const parent = first.parent;

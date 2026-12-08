@@ -648,6 +648,7 @@ import {
 import { infantrySmokeOutlinePx, wearsSmokeOutline } from './units/smoke-outline';
 import {
   loadMeshUnitTemplate,
+  roleMergeOn,
   instantiateMeshUnit,
   disposeMeshUnitEntity,
   disposeMeshUnitTemplate,
@@ -4298,6 +4299,11 @@ export class ThreeRenderer implements Renderer {
     const kit = this.nodeMaterialKit;
     if (kit === null || root === null) return 0;
     return adoptMaterials(root, kit, this.nodeTwins);
+  }
+
+  /** GH-2066: true on a node boot that did not fall back. The merged team's one material has no node twin (`role-merge.ts`), so a node boot keeps the role meshes. */
+  private nodeDrawn(): boolean {
+    return this.nodeWanted && this.glRenderer === null;
   }
 
   /**
@@ -9084,7 +9090,7 @@ export class ThreeRenderer implements Renderer {
     const buildSet = (tiers: Readonly<Record<string, number>> | undefined): Promise<MeshUnitTemplate[]> =>
       Promise.all(
         urls.map((url) =>
-          loadMeshUnitTemplate(url, faction, allowTextured, opts.cold === true, tiers, undefined, this.surfaceTable).catch((err: unknown) => {
+          loadMeshUnitTemplate(url, faction, allowTextured, opts.cold === true, tiers, undefined, this.surfaceTable, roleMergeOn() && !this.nodeDrawn()).catch((err: unknown) => {
             this.noteMeshFailure(unitTypeId, url, err);
             throw err;
           })
