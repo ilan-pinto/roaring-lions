@@ -50,10 +50,16 @@ describe('the numbers (GH-2158: B with D)', () => {
     expect(HDR_GAINS.sunGlint).toBe(2);
   });
 
-  it('a lined-up barrel peaks under the 1.0 bloom threshold: the spec\'s 4.3 at gain 2, scaled to 0.45, is 0.9675', () => {
-    // The spec's measured lined-up pre-bloom peak at gain 2 (4.2-4.7 on the prototype; 4.3 in hdr-gains), taken as linear in the gain.
-    expect((4.3 * 0.45) / 2).toBeCloseTo(0.9675, 4);
-    expect((4.3 * HDR_GAINS.sunGlintBarrel) / HDR_GAINS.sunGlint).toBeLessThan(1);
+  it('the Lavi\'s brightest barrel pixel stays inside the amended 1.5 ceiling at the barrel gain (two Metal readings, literals)', () => {
+    // Measured 8 Dec 2026, Metal (M5 Pro), 3840x2160, high, tick 30, arid, facing 0.375, z3, whole-frame pre-bloom max:
+    // 4.56 at gain 2 (dev) and 1.487 at gain 0.45. As base + perGain x gain: perGain = (4.56 - 1.487) / (2 - 0.45), base = 0.595.
+    const perGain = (4.56 - 1.487) / (2 - 0.45);
+    const base = 1.487 - 0.45 * perGain;
+    expect(perGain).toBeCloseTo(1.9826, 3);
+    expect(base).toBeCloseTo(0.5948, 3);
+    expect(base + perGain * HDR_GAINS.sunGlintBarrel).toBeLessThanOrEqual(1.5);
+    // The first estimate, 4.3 x 0.45 / 2 = 0.97, took the whole peak as glint: what it missed is the base.
+    expect(base + perGain * 0.45).toBeGreaterThan(1);
   });
 
   it('the narrower cone: at 7 degrees off the mirror the point tier still glints and the barrel tier does not', () => {

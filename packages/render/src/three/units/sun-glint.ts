@@ -48,7 +48,8 @@
  * fixed half-vector glints along its whole length, so the D5 "small bloomed point" became a full-length white rod at zoom 3 that read
  * as a tracer. A vehicle's `gunmetal` clone (`surfaceMaterialFor(..., { vehicle: true })`) is cut as the `barrel` tier: its own pair
  * of shared uniforms, a 6-degree cone (`SUN_GLINT_BARREL_CONE_DEG`) at `HDR_GAINS.sunGlintBarrel` 0.45, so a lined-up barrel draws a
- * thin line with its pre-bloom peak under the 1.0 threshold (no halo), like the hard-sun photograph in the issue. `glass` and every
+ * thin line, like the hard-sun photograph in the issue, instead of a rod. Measured (Metal, z3, facing 0.375): the Lavi's pre-bloom
+ * peak 4.56 -> 1.49, a one-pixel line along the tube top at 1.07-1.32; the Eitan 3.92 -> 0.98. `glass` and every
  * infantry weapon stay the `point` tier (10 degrees, gain 2). The tier rides `userData` (`SUN_GLINT_TIER_KEY`), which
  * `Material.clone()` copies, so `carrySunGlint` re-binds a scar, running-gear or death-fade clone to the SAME tier. The GLSL is one
  * string for both tiers (only the uniform objects differ), so the tier adds no program key and no program.

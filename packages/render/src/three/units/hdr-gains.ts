@@ -22,7 +22,7 @@
  *  - fireball  `flipbook-fx.ts`'s `uFireGain`: the fire type's hot phase
  *              (white_hot/fire for its first ~16% of life).
  *  - sunGlint  `sun-glint.ts`: the extra lobe on the sun's direct light, on unit glass and gunmetal clones (GH-1361).
- *  - sunGlintBarrel  the same lobe on a vehicle's gunmetal, the `barrel` tier (GH-2158): under the bloom threshold.
+ *  - sunGlintBarrel  the same lobe on a vehicle's gunmetal, the `barrel` tier (GH-2158): a thin line, not a rod.
  *  - beam*     `beam-batch.ts` (E6 chunk C), as a factor on the vertex colour of the
  *              core ribbon, the ember sheath and the lens/target glows.
  *
@@ -72,8 +72,9 @@ export const HDR_GAINS = Object.freeze({
   // sun's own (shadowed) colour. 2 puts a lined-up barrel's pre-bloom peak at about 4.3, over the 1.0 threshold: a small bloomed point.
   sunGlint: 2,
   // GH-2158 (option B with D, decided 8 Dec 2026 under the lead's delegation): the same lobe on a VEHICLE's gunmetal, at a 6-degree
-  // cone. A lined-up barrel is a line, not a point, so it stays under the 1.0 bloom threshold: 0.45 is 2 scaled to an estimated peak
-  // of about 0.97 (the spec's 4.3 at gain 2, taken as linear in the gain). Glass and infantry weapons keep `sunGlint`.
+  // cone. A lined-up barrel is a line, not a point. Measured on Metal at z3: the Lavi's pre-bloom peak 4.56 -> 1.49 (the done-when,
+  // amended 8 Dec, is <= 1.5), the Eitan 3.92 -> 0.98. The decision's first estimate (about 0.97) took the whole peak as glint; the
+  // barrel's own shading is about 0.6 of it. Glass and infantry weapons keep `sunGlint`.
   sunGlintBarrel: 0.45,
 });
 

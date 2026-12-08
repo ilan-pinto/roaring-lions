@@ -29,7 +29,7 @@ describe('HDR_GAINS', () => {
       duskTeamRing: 1.8,
       // GH-1361 (lead ruling D5): the sun-glint lobe's gain.
       sunGlint: 2,
-      // GH-2158 (B with D): the same lobe on a vehicle's gunmetal, under the bloom threshold.
+      // GH-2158 (B with D): the same lobe on a vehicle's gunmetal, a 6-degree cone.
       sunGlintBarrel: 0.45,
     });
   });
