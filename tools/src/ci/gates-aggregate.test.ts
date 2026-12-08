@@ -138,7 +138,7 @@ describe('ci.yml wires the aggregate in', () => {
     const needs = /needs: \[([^\]]*)\]/.exec(g)?.[1]?.split(',').map((s) => s.trim());
     expect(needs?.slice().sort()).toEqual([...SLICES].sort());
     // GH-2108: `always()` on a PR or main run, cancelled on a dev run (tools/src/ci/dev-push-release.test.ts evaluates the condition).
-    expect(g).toMatch(/\n    if: \$\{\{ !cancelled\(\) \|\| /);
+    expect(g).toMatch(/\n {4}if: \$\{\{ !cancelled\(\) \|\| /);
     expect(g).toContain('node tools/ci/gates-aggregate.mjs check');
   });
   it('every slice id exists as a job', () => {

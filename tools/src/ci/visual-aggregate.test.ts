@@ -177,7 +177,7 @@ describe('ci.yml and the bless workflow', () => {
     const needs = /needs: \[([^\]]*)\]/.exec(v)?.[1]?.split(',').map((s) => s.trim());
     expect(needs?.slice().sort()).toEqual([...SLICES].sort());
     // GH-2108: `always()` on a PR or main run, cancelled on a dev run (tools/src/ci/dev-push-release.test.ts evaluates the condition).
-    expect(v).toMatch(/\n    if: \$\{\{ !cancelled\(\) \|\| /);
+    expect(v).toMatch(/\n {4}if: \$\{\{ !cancelled\(\) \|\| /);
     expect(v).toContain('node tools/ci/visual-aggregate.mjs check --records-dir=visual-records');
     expect(v).toContain('pattern: visual-record-*');
   });
