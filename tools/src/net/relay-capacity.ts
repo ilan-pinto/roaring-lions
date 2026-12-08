@@ -26,6 +26,12 @@ export interface MatchModel {
 export const FIXED_DO_REQUESTS = 4;
 /** A snapshot is POSTed once every 1,200 ticks (a minute) and each POST reaches the room: one DO request a minute, and one Worker request. */
 export const SNAPSHOTS_PER_MIN = 1;
+/**
+ * The room's watchdog alarm fires every 5 s while a match's clock runs (`WATCHDOG_MS`, `packages/worker/src/match/match-room.ts`);
+ * Cloudflare bills each alarm invocation as a Durable Object request. A 20-minute match is 240 of them: a third of its requests.
+ * `relay-capacity.test.ts` reads the worker's constant out of that file, so changing one without the other goes red.
+ */
+export const WATCHDOG_ALARM_S = 5;
 /** A Durable Object is billed at 128 MB while it is active. */
 export const BILLED_GB = 0.125;
 
@@ -58,7 +64,8 @@ export interface Price {
   readBy: string;
 }
 
-const SEARCH = 'a web-search summary of the page, 2026-12-08 (the docs host did not resolve from the writing container)';
+const SEARCH =
+  'a web-search summary of the page, 2026-12-08 (the docs host did not resolve from the writing container); the factory manager then re-read the figures against developers.cloudflare.com the same day and relayed the corrections, which are in this table';
 
 export const PRICES = {
   freeDoRequestsPerDay: { value: 100_000, source: 'https://developers.cloudflare.com/durable-objects/platform/pricing/', readBy: SEARCH },
@@ -76,8 +83,10 @@ export const PRICES = {
 } as const satisfies Record<string, Price>;
 
 export interface PerMatch {
-  /** Durable Object requests: the fixed ones, the snapshot POSTs, and the incoming messages at 20 to 1. */
+  /** Durable Object requests: the fixed ones, the snapshot POSTs, the incoming messages at 20 to 1, and the watchdog alarms. */
   doRequests: number;
+  /** The watchdog alarm invocations in the match (each is one billed DO request): minutes x 60 / `WATCHDOG_ALARM_S`. */
+  alarms: number;
   /** GB-seconds of duration: the room is active for the whole match. */
   gbSeconds: number;
   rowsWritten: number;
@@ -87,9 +96,11 @@ export interface PerMatch {
 
 export function perMatch(m: MatchModel): PerMatch {
   const inMessages = m.inMsgsPerS * m.minutes * 60;
+  const alarms = (m.minutes * 60) / WATCHDOG_ALARM_S;
   return {
     inMessages,
-    doRequests: FIXED_DO_REQUESTS + SNAPSHOTS_PER_MIN * m.minutes + inMessages / PRICES.wsMessagesPerRequest.value,
+    alarms,
+    doRequests: FIXED_DO_REQUESTS + SNAPSHOTS_PER_MIN * m.minutes + inMessages / PRICES.wsMessagesPerRequest.value + alarms,
     gbSeconds: BILLED_GB * m.minutes * 60,
     rowsWritten: m.rowsPerMin * m.minutes,
   };
@@ -146,7 +157,7 @@ export function models(): MatchModel[] {
   return out;
 }
 
-function main(): void {
+export function main(): void {
   const f = (n: number, d = 0): string => n.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
   process.stdout.write('net:capacity: per match, and what Workers Free allows a day (this room alone)\n');
   for (const m of models()) {
@@ -154,7 +165,7 @@ function main(): void {
     const fr = freeMatchesPerDay(m);
     const inc = paidIncludedMatchesPerMonth(m);
     process.stdout.write(
-      `  ${m.label.padEnd(30)} rows ${f(p.rowsWritten)}  DO req ${f(p.doRequests)}  GB-s ${f(p.gbSeconds)}  -> Free ${fr.matches}/day (binds: ${fr.binds}; ` +
+      `  ${m.label.padEnd(30)} rows ${f(p.rowsWritten)}  DO req ${f(p.doRequests)} (alarms ${f(p.alarms)})  GB-s ${f(p.gbSeconds)}  -> Free ${fr.matches}/day (binds: ${fr.binds}; ` +
         Object.entries(fr.byResource).map(([k, v]) => `${k} ${f(v, 1)}`).join(', ') + `)  Paid base covers ${f(inc.matches)}/month (binds: ${inc.binds})\n`
     );
   }
