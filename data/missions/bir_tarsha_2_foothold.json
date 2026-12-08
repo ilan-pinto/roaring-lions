@@ -28,7 +28,7 @@
       "civ.settlements_evacuated"
     ]
   },
-  "briefing": "The gate is a two-tile gap in the Fence between two concrete blocks, and it is yours if you can keep it for four minutes. I expect two pushes, both from the east end of the Fence Road, and the second harder than the first. Hold the gate for four minutes. The camp buys infantry and a Lavi, and you will want both. Ten residents are on the cross road north of the safe quarter, and it is the one quarter in the town that is nobody's. They walk in once one of ours is within four tiles of them. Seven in inside five minutes, or the quarter is a wall and not a quarter. Do not put a mortar round near it to buy the gate. Their mortar is on the east firing position and it is laid on the cross road. The Badlands edge is behind you, and a round that lands across the Fence costs more than any you can spend here. The terminal's roof is worth fifteen seconds if you can spare the rifles. The gate comes first.",
+  "briefing": "The gate is a two-tile gap in the Fence between two concrete blocks, and two pushes are expected from the east end of the Fence Road. Ten residents wait on the cross road north of the safe quarter, under a mortar laid on that road. Hold the gate and walk seven residents into the safe quarter; they move once one of ours is within four tiles of them. The camp buys infantry and armour, and you will want both. A round near the safe quarter, or across the Fence behind you, is billed above anything the gate is worth. The gate comes first; the terminal roof only if you can spare the rifles.",
   "debrief": {
     "victory": {
       "speaker": "idit",
@@ -36,7 +36,7 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "The gate is theirs again, and the quarter with it. The camp does not carry; the ground does."
+      "text": "Not today. A gate is worth what stands behind it, and today that was not enough."
     }
   },
   "starting_force": [
@@ -187,7 +187,7 @@
       "target": "safe_quarter",
       "count": 7,
       "seconds": 300,
-      "text": "Walk seven residents into the safe quarter",
+      "text": "Walk seven residents into the safe quarter inside five minutes inside five minutes",
       "say_on_fail": {
         "speaker": "idit",
         "text": "The quarter is not open. A gate with nobody behind it is a wall, and there is nothing left in this town for us to hold it for."

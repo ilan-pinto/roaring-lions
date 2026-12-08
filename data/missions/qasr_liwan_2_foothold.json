@@ -27,7 +27,7 @@
       "civ.settlements_evacuated"
     ]
   },
-  "briefing": "The ring round Qasr Liwan closes in two places. In the north it is the seam, where the north road meets the coast, and whatever the house raid saw on it is already on your map. In the south it is the Cut, the checkpoint at the foot of the city, and both are held for four minutes. They are forty tiles apart and you cannot stand on both, so the camp is there to buy the second force. Both are dug under. Crews come up inside the seam and beside the coast road, and any hold with one of them standing in it stops counting. The seam's trouble comes on wheels down the coast road, so it wants the AT team and a jeep; the Cut is one-tile lanes, and it wants rifles. Buy for that. Nine residents are in the south quarter's lanes. They walk once one of ours is within four tiles of them, and their way to the refuge goes through the checkpoint's lane. Six of them through inside five minutes, or the checkpoint is a wall. The mortar, the AT missile and the Namer's cannon are billed near those houses, and the rifles are not.",
+  "briefing": "The ring round Qasr Liwan closes in two places forty tiles apart: the seam, where the north road meets the coast, and the Cut, the checkpoint at the city's foot. Both are dug under, and nine residents are in the south quarter's lanes. Hold both, buying the second force at the camp, and walk six of the residents south through the checkpoint's lane. The mortar, the AT missile and the carrier's cannon are billed near those houses; the rifles are not. A hold with one of their crews standing in it stops counting, so leave enough on each to deal with what comes up.",
   "dispatch": "The brigade is closing a ring round Qasr Liwan. South of the city it is opening a road across the enclave, and the road has a name before it has a checkpoint: the Cut. It will divide the Marj for the rest of the war.",
   "debrief": {
     "victory": {
@@ -159,7 +159,7 @@
       "target": "cut_refuge",
       "count": 6,
       "seconds": 300,
-      "text": "Get six residents south of the Cut",
+      "text": "Get six of the nine residents south of the Cut inside five minutes",
       "say": {
         "speaker": "idit",
         "text": "Six through the checkpoint and south of the Cut. The rest of the quarter has watched it be done."
@@ -416,7 +416,7 @@
   "triggers": [
     {
       "id": "the_seam_reserve_comes_up",
-      "label": "The seam's reserve is coming out of the houses",
+      "label": "The seam reserve comes out of the houses",
       "on": {
         "kind": "zone_entered",
         "zone": "ring_north"
@@ -433,7 +433,7 @@
     },
     {
       "id": "the_lanes_move_on_the_checkpoint",
-      "label": "The lanes are moving on the checkpoint",
+      "label": "Militia from the lanes move on the checkpoint",
       "on": {
         "kind": "zone_entered",
         "zone": "the_cut"

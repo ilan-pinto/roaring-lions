@@ -29,7 +29,7 @@
       "civ.hostages_recovered"
     ]
   },
-  "briefing": "Two apartment blocks stand ten tiles apart in the camp quarter, with two of the people taken at First Light in each. I can place both doors and the guard on each, and nothing inside. Take out the guard on each door, and bring three of the four to the extraction on the north edge inside six minutes. Fewer than three is a loss. Anyone on the ground round either block warns the other inside twenty seconds, and their firing positions cover the lane between. A missile team on each roof looks into any yard you cross. So split and go in together, or take one and fight for the second. The second is slower, louder and dearer. Both blocks are lived in, and the one that holds the taken holds the neighbours as well. A cannon round into either is fourteen Conduct. Fifteen is the line. One hit on a block is fourteen, and a second hit ends the mission.",
+  "briefing": "Two apartment blocks stand ten tiles apart in the camp quarter, each holding two of the people taken at First Light among its neighbours. Both doors and guards are placed, nothing inside, and a missile team on each roof watches the yards. Take out both guards and bring three of the four out to the extraction on the north edge. Go in at both blocks together, because a shot at one warns the other, and twenty seconds later its team is across the lane. Rifles and breachers do this work: a cannon round into a lived-in block costs fourteen Conduct, and a second one ends the mission.",
   "aftermath": "Three came back from the camp quarter, or four, and the Marj counted each of them.",
   "debrief": {
     "victory": {
@@ -38,7 +38,7 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "Not today. The blocks are warned and the lane is covered, and the people in them are exactly where they were."
+      "text": "Not today. The people in both blocks are where they were, and both blocks know we came for them."
     }
   },
   "starting_force": [
@@ -169,7 +169,7 @@
       "count": 3,
       "seconds": 360,
       "hostages": true,
-      "text": "Bring three of the four taken out to the extraction",
+      "text": "Bring three of the four taken out to the extraction inside six minutes inside six minutes",
       "say": {
         "speaker": "idit",
         "text": "Three on the north edge. I will count them again when you are clear of the lane."
@@ -206,7 +206,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 15,
-      "text": "Lose no more than 15 Conduct",
+      "text": "Lose no more than fifteen Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past fifteen. A block with a cannon round in it is not the thing we came to carry out."
@@ -336,7 +336,7 @@
   "triggers": [
     {
       "id": "bt3_west_warns_east",
-      "label": "The east block has been warned",
+      "label": "East block sends a team to the west yard",
       "on": {
         "kind": "zone_entered",
         "zone": "bt3_block_w"
@@ -353,7 +353,7 @@
     },
     {
       "id": "bt3_east_warns_west",
-      "label": "The west block has been warned",
+      "label": "West block sends a team to the east yard",
       "on": {
         "kind": "zone_entered",
         "zone": "bt3_block_e"

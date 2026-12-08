@@ -7,7 +7,7 @@
   "time_limit_s": 720,
   "start_layout": "assembly",
   "start_front": "N",
-  "briefing": "With the fords under water, the corridor's traffic has come down to this marsh: two causeways over the reeds, and nothing else here a wheel can use. A truck on a causeway cannot leave it, so for one week the Rif cannot scatter. Put the sniper on the west ridge and build the picture: four of the positions covering the causeways. Keep the drone off the east crest, where a gun truck owns the sky out to eleven tiles. Four carriers are out there, two loaded on the south causeway and two in the hamlet yard waiting for theirs. Every load on that road tonight is a family. Get three of them to the refuge before the next load moves. The Eitan reaches them fastest and drives past whatever is lying in the reeds to do it; on foot it is slower, in cover, and it spends men the picture needs. Whatever you mark beside these causeways tonight stays marked. Meet it again this week and it does not get the first shot. Every round you put into those reeds is billed where it lands, and the carriers are standing beside them.",
+  "briefing": "With the fords under water, the corridor's traffic has come down to two causeways over the marsh, and a truck on one cannot leave it. Four people who carry the loads are out there, two on the south causeway and two in the hamlet yard. Put the sniper on the west ridge and identify four positions covering the causeways, then get three carriers to the refuge before the next load moves. Keep the drone off the east crest, where a gun truck owns the sky out to eleven tiles. Wheels reach them fastest and drive past whatever lies in the reeds; on foot is slower and spends men the picture needs. Every round into those reeds is billed where it lands, and the carriers stand beside them.",
   "briefing_image": "ui/plates/units/sniper_team.jpg",
   "dispatch": "The rains came the week after the cattle track, and both fords went under. Jubran Hallaq does not stop for weather. His loads went down to the old marsh causeways, and where a truck cannot go, the people beside the marsh carry them.",
   "debrief": {
@@ -17,7 +17,7 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "We came off the marsh without enough of it. Whatever crosses those causeways tonight crosses with people under it."
+      "text": "We came off the marsh without enough of it. Whatever crosses those causeways tonight, we will know it only once it is across."
     }
   },
   "map": {
@@ -120,7 +120,7 @@
       "target": "refuge",
       "count": 3,
       "seconds": 300,
-      "text": "Get three carriers to the refuge before the next load moves",
+      "text": "Get three carriers to the refuge inside five minutes, before the next load moves",
       "say": {
         "speaker": "shai",
         "text": "Three at the refuge. Whatever goes onto that causeway next, it goes without them."

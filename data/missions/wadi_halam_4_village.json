@@ -7,11 +7,11 @@
   "time_limit_s": 840,
   "start_layout": "assembly",
   "start_front": "E",
-  "briefing": "The village is inhabited and the civic hall is under protection — heavy ordnance reaches further across open ground than it does between walls, so mind what you call in. Seven houses are held: four militia cells and three RPG teams, and one of those teams is the cache guard. The village steps down a slope to a stony stream with a single ford, and a pair of technicals waiting at the south hide, beyond it, will run for the village the moment you make contact — across the ford, not down a road. Take and hold the village. Hold means no enemy inside the village within six tiles of your people there. A cell you stay six tiles clear of does not stop the clock, and you will not be asked to dig it out. Kill or capture whoever is guarding the cache, and get the families out to the refuge on the road west before the fighting closes it.",
+  "briefing": "Seven houses in the village are held by militia cells and RPG teams, one team guarding Hallaq's cache, and two technicals wait at the south hide beyond the single ford. People still live in the village, and the civic hall is protected. Take the village and hold it, and kill or capture whoever guards the cache. Walk the people out to the refuge on the road west before the fighting closes it. Holding means no enemy inside the village within six tiles of your people, so a cell you stay six tiles clear of does not stop the clock. Mind what you call in near the civic hall: heavy ordnance there is billed.",
   "briefing_sections": [
-    {"id": "situation", "text": "The village is inhabited and the civic hall is under protection — heavy ordnance reaches further across open ground than it does between walls, so mind what you call in. Seven houses are held: four militia cells and three RPG teams, and one of those teams is the cache guard. The village steps down a slope to a stony stream with a single ford, and a pair of technicals waiting at the south hide, beyond it, will run for the village the moment you make contact — across the ford, not down a road."},
-    {"id": "mission", "text": "Take and hold the village. Hold means no enemy inside the village within six tiles of your people there. A cell you stay six tiles clear of does not stop the clock, and you will not be asked to dig it out."},
-    {"id": "execution", "text": "Kill or capture whoever is guarding the cache, and get the families out to the refuge on the road west before the fighting closes it."}
+    {"id": "situation", "text": "Seven houses in the village are held by militia cells and RPG teams, one team guarding Hallaq's cache, and two technicals wait at the south hide beyond the single ford. People still live in the village, and the civic hall is protected."},
+    {"id": "mission", "text": "Take the village and hold it, and kill or capture whoever guards the cache. Walk the people out to the refuge on the road west before the fighting closes it."},
+    {"id": "execution", "text": "Holding means no enemy inside the village within six tiles of your people, so a cell you stay six tiles clear of does not stop the clock. Mind what you call in near the civic hall: heavy ordnance there is billed."}
   ],
   "briefing_image": "ui/plates/units/inf_squad.jpg",
   "debrief": {
@@ -21,7 +21,7 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "The village is standing and so are they. Whoever was in those houses is still in them."
+      "text": "We leave Wadi Halam with less than we came for. Whatever the cache was feeding, it is still feeding."
     }
   },
   "map": {
@@ -109,7 +109,7 @@
       "primary": true,
       "target": "village",
       "seconds": 20,
-      "text": "Take and hold the village for 20 seconds",
+      "text": "Take the village and hold it for twenty seconds",
       "say": { "speaker": "net", "text": "Village is held. Every cell under a roof we left standing is still at its window." }
     },
     {
@@ -127,9 +127,9 @@
       "target": "refuge",
       "count": 3,
       "seconds": 300,
-      "text": "Shepherd the families to the refuge before the road closes",
-      "say": { "speaker": "shai", "text": "Three of them are at the refuge." },
-      "say_on_fail": { "speaker": "idit", "text": "The road is shut and there are still families inside it. Nine did not come in at First Light. Somebody has to keep saying the number, and it is not going to be you." }
+      "text": "Get three people out to the refuge on the road west inside five minutes",
+      "say": { "speaker": "shai", "text": "Three people at the refuge." },
+      "say_on_fail": { "speaker": "idit", "text": "The road is shut with people still behind it. Nine did not come in at First Light, and somebody has to keep saying the number; it is not going to be you." }
     }
   ],
   "roe": {

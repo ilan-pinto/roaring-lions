@@ -28,7 +28,7 @@
       "civ.settlements_evacuated"
     ]
   },
-  "briefing": "The shaft mouth is in the clinic yard, the open ground inside the compound's west wall. That is what I have, and it is all of what I have. Take the yard and hold it fifteen seconds with nothing of theirs in it, then stand the engineers beside the route and bring it down. Six minutes for the shaft. Six people are in the forecourt south of the clinic, and they walk out through the south gate once one of ours is within four tiles. A firing position covers that gate from the south-west. Walk five of them to the refuge by the checkpoint inside five minutes. People first or yard first is yours to choose; the yard first stops the crews coming up under you. Their east position is three tiles off the clinic's wall. Every heavy round that misses it lands beside the clinic and is billed. The rifles and the Lavi's coax are free beside that wall; its gun, the Namer's cannon and the AT missile are not. Lose the clinic and you have spent more than ten Conduct in one go, which is the mission.",
+  "briefing": "The shaft mouth is in the clinic yard, inside the compound's west wall, and their east position sits three tiles off the clinic itself. Six people are in the forecourt south of the clinic, and a firing position covers their gate. Take the yard and stand the engineers beside the shaft to bring it down, and walk five of the six out by the south gate to the refuge. People first or yard first is yours; the yard first stops the crews coming up under you. Rifles and the tank's coaxial gun are free beside the clinic; its main gun, the carrier's cannon and the AT missile are not, and every round that misses the east position is billed.",
   "debrief": {
     "victory": {
       "speaker": "idit",
@@ -149,7 +149,7 @@
       "primary": true,
       "target": "clinic_yard",
       "seconds": 15,
-      "text": "Take and hold the clinic yard",
+      "text": "Take the clinic yard and hold it for fifteen seconds",
       "say": {
         "speaker": "idit",
         "text": "The yard is yours. The engineers can only charge the mouth while someone is watching it."
@@ -162,7 +162,7 @@
       "target": "clinic_refuge",
       "count": 5,
       "seconds": 300,
-      "text": "Walk five people out of the clinic forecourt",
+      "text": "Walk five of the six people out of the clinic forecourt inside five minutes",
       "say": {
         "speaker": "shai",
         "text": "Five out of the forecourt and at the refuge. Whatever is left in that compound is the fight."
@@ -178,7 +178,7 @@
       "primary": true,
       "target": "clinic_yard",
       "seconds": 360,
-      "text": "Bring down the shaft in the clinic yard",
+      "text": "Bring down the shaft in the clinic yard inside six minutes",
       "say": {
         "speaker": "shai",
         "text": "The shaft is down and the clinic is standing. That is the job, both halves."
@@ -193,7 +193,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 10,
-      "text": "Lose no more than 10 Conduct",
+      "text": "Lose no more than ten Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past ten beside a clinic. Nothing in that yard was worth it."
@@ -411,7 +411,7 @@
   "triggers": [
     {
       "id": "the_shore_lane_moves_on_the_yard",
-      "label": "The shore-quarter lane moves on the yard",
+      "label": "Militia from the shore lane move on the yard",
       "on": {
         "kind": "zone_entered",
         "zone": "compound"
