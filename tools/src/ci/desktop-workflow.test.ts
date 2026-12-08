@@ -105,6 +105,38 @@ describe('desktop.yml: the artifact, the timeout, the privileges', () => {
   });
 });
 
+describe('desktop.yml: the per-tab memory walk (GH-2070)', () => {
+  const walk = step(workflow, 'Walk one tab against the desktop memory budget');
+  it('runs the desktop budget as a gate on the production bundle, and cannot be passed quietly', () => {
+    expect(walk).toContain('run: pnpm perf:memory -- --desktop --gate');
+    expect(walk).not.toMatch(/continue-on-error/);
+    expect(walk).not.toMatch(/\|\|/);
+    expect(walk).not.toMatch(/^\s*if:/m);
+    expect(walk).toMatch(/timeout-minutes: \d+/);
+  });
+  it('is its own job with its own integer timeout, so the packaging check does not wait for a walk', () => {
+    const jobs = workflow.split('\njobs:\n')[1] ?? '';
+    const memory = /^ {2}tab-memory:\n((?: {4}[^\n]*\n|\n)+)/m.exec(jobs)?.[1] ?? '';
+    expect(memory).toMatch(/^ {4}timeout-minutes: \d+/m);
+    expect(Number(/^ {4}timeout-minutes: (\d+)/m.exec(memory)?.[1])).toBeLessThanOrEqual(60);
+    expect(memory).toContain('Walk one tab against the desktop memory budget');
+    // the packaging job does not contain it
+    const pkg = /^ {2}package:\n((?: {4}[^\n]*\n|\n)+)/m.exec(jobs)?.[1] ?? '';
+    expect(pkg).not.toContain('perf:memory');
+  });
+  it('builds the bundle it walks, before it walks it', () => {
+    expect(workflow.indexOf('Build the production bundle')).toBeGreaterThan(0);
+    expect(workflow.indexOf('Build the production bundle')).toBeLessThan(workflow.indexOf('Walk one tab against the desktop memory budget'));
+  });
+  it('is not a step of ci.yml\'s `memory` job (that one judges the dev server)', () => {
+    expect(read('.github/workflows/ci.yml')).not.toMatch(/perf:memory -- --desktop/);
+  });
+  it('the flag it passes exists in the instrument, and the budget it judges is keyed for the runner (linux x64 SwiftShader)', () => {
+    expect(read('tools/src/perf/memory.ts')).toContain("argv.includes('--desktop')");
+    expect(read('tools/src/perf/memory-budgets.ts')).toMatch(/DESKTOP_TAB_BUDGETS[^=]*= \{\n {2}'linux-x64-swiftshader'/);
+  });
+});
+
 describe('main.mjs: the smoke run checks a mission boot, and offline', () => {
   it('takes the mission from the smoke path, presses the deploy button, and needs the battlefield, a moving sim and units', () => {
     expect(main).toContain("const SMOKE_MISSION = /^\\/mission\\/([a-z0-9_]+)\\/?$/.exec(SMOKE_PATH)?.[1] ?? null;");

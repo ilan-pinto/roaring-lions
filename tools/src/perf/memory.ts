@@ -9,6 +9,7 @@
 //   pnpm perf:memory -- --viewport=1440x900 --dpr=2    # a retina laptop's drawing buffer
 //   pnpm perf:memory -- --serve=preview                # the production build (pnpm build first)
 //   pnpm perf:memory -- --keep-source-maps             # serve the dev server's inline maps as they are
+//   pnpm perf:memory -- --desktop --gate               # GH-2070: the desktop build's per-tab budget, on the production bundle
 //
 // ONE browser, ONE page, ONE JS realm for the whole walk -- the menu, the
 // campaign board, then each mission booted SOFTLY (a same-origin anchor click,
@@ -67,7 +68,7 @@ import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
-import { envKeyFor, judge, MEMORY_BUDGETS, type Reading } from './memory-budgets';
+import { DESKTOP_TAB_BUDGETS, envKeyFor, judge, judgeTab, MEMORY_BUDGETS, type Reading } from './memory-budgets';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -115,6 +116,10 @@ interface Args {
    *  `menu-after-<id>.heapsnapshot`), after the same forced GC, for a retainer diff (GH-1874). Off by default: a
    *  snapshot stalls the page and the readings are taken first. */
   heapSnapshots: string | null;
+  /** `--desktop` (GH-2070): judge the walk against the desktop build's PER-TAB budget (`DESKTOP_TAB_BUDGETS`: JS heap, GPU
+   *  ledger, decoded bitmaps and their sum) instead of the dev-server ceilings. It is a walk of the PRODUCTION bundle, the code
+   *  the desktop ships, so it implies `--serve=preview` and refuses a dev server. */
+  desktop: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -128,8 +133,11 @@ function parseArgs(argv: string[]): Args {
   const [w, h] = (get('viewport') ?? '1400x900').split('x').map(Number);
   const dpr = Number(get('dpr') ?? 1);
   if (!(w > 0 && h > 0 && dpr > 0)) throw new InstrumentError(`--viewport=<w>x<h> and --dpr=<n> must be positive, got ${get('viewport')} / ${get('dpr')}`);
-  const serve = get('serve') ?? 'dev';
+  const desktop = argv.includes('--desktop');
+  // The desktop ships the production bundle, so its budget is judged on the production bundle: `--desktop` means preview.
+  const serve = get('serve') ?? (desktop ? 'preview' : 'dev');
   if (serve !== 'dev' && serve !== 'preview') throw new InstrumentError(`--serve must be dev or preview, got ${serve}`);
+  if (desktop && serve !== 'preview') throw new InstrumentError('--desktop judges the production bundle the desktop ships: it needs --serve=preview (the default with --desktop), not the dev server');
   // Against the repo root, not the cwd: the npm script runs under
   // `pnpm --filter @lions/tools`, whose cwd is tools/ (the golden gate's
   // `--out-dir` was bitten by exactly this).
@@ -147,6 +155,7 @@ function parseArgs(argv: string[]): Args {
     height: h,
     dpr,
     heapSnapshots: get('heap-snapshots') ? path.resolve(REPO_ROOT, get('heap-snapshots') as string) : null,
+    desktop,
   };
 }
 
@@ -462,18 +471,20 @@ async function main(): Promise<number> {
       console.log(`[${TAG}] wrote ${args.out}`);
     }
     if (!args.gate) return EXIT_OK;
-    const budget = MEMORY_BUDGETS[env];
-    if (budget && args.serve === 'dev' && !args.stripMaps) {
+    // GH-2070: `--desktop` swaps the judge for the per-tab budget; the exit codes and the "no budget for this environment"
+    // refusal (3, never a pass) are the same for both.
+    const budget = args.desktop ? DESKTOP_TAB_BUDGETS[env] : MEMORY_BUDGETS[env];
+    if (budget && !args.desktop && args.serve === 'dev' && !args.stripMaps) {
       console.warn(
         `[${TAG}] --gate with --keep-source-maps: the JS budgets were measured with the inline maps stripped, ` +
           'so every JS reading here carries ~32 MiB of map text they do not allow for'
       );
     }
     if (!budget) {
-      console.error(`[${TAG}] --gate: no budget for capture environment "${env}" -- nothing was judged (exit 3).`);
+      console.error(`[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}" -- nothing was judged (exit 3).`);
       return EXIT_NO_BUDGET;
     }
-    const verdicts = judge(readings, budget);
+    const verdicts = args.desktop ? judgeTab(readings, DESKTOP_TAB_BUDGETS[env]) : judge(readings, MEMORY_BUDGETS[env]);
     for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
     const failed = verdicts.filter((v) => !v.ok).length;
     console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);
