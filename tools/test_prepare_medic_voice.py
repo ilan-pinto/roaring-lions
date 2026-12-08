@@ -165,6 +165,12 @@ def main():
             write_wav(p, shout(seconds=secs, seed=i))
             stamp = datetime.datetime(2026, 10, 20, 12, 0).timestamp()
             os.utime(p, (stamp, stamp))
+        # Plant one \u-escaped line in the scratch manifest: the shipped file carries none since GH-2073 removed the one the old check read,
+        # and a check that reads a line the file may not carry passes or fails by the shipped content, not by the run.
+        plant_path = os.path.join(root, "data", "audio.json")
+        planted = open(plant_path, encoding="utf-8").read()
+        check("the scratch manifest has a line to carry the escape", '"text": "\\u05dc\\u05e1\\u05d2\\u05ea"' not in planted and '"text": "לסגת"' in planted)
+        open(plant_path, "w", encoding="utf-8").write(planted.replace('"text": "לסגת"', '"text": "\\u05dc\\u05e1\\u05d2\\u05ea"', 1))
         man_before = json.load(open(os.path.join(root, "data", "audio.json"), encoding="utf-8"))
         # the shipped slot may already be filled (the lead's own take): what must not move is everything BESIDE it
         man_before["voices"]["lines"][pmv.KEY]["variants"] = []
@@ -193,8 +199,8 @@ def main():
         man_after["voices"]["announcements"]["events"]["medic"]["audio"] = ""
         check("nothing but the slot and the announcement's audio changed in data/audio.json", man_after == man_before)
         text_after = open(os.path.join(root, "data", "audio.json"), encoding="utf-8").read()
-        check("... and the \\u-escaped line the file already carries is byte-identical", "\\u05e2\\u05d5\\u05d3" in text_after
-              and "\\u05e2\\u05d5\\u05d3" in text_before)
+        check("... and the \\u-escaped line the file already carries is byte-identical", "\\u05dc\\u05e1\\u05d2\\u05ea" in text_after
+              and "\\u05dc\\u05e1\\u05d2\\u05ea" in text_before)
 
         # the audio gate, run for real on the scratch tree (its own copy of validate_audio.py)
         r = subprocess.run([sys.executable, os.path.join(root, "tools", "validate_audio.py")], capture_output=True, text=True)
