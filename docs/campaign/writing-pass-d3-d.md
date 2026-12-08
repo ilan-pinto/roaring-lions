@@ -100,10 +100,6 @@ now carries. The lead should judge whether any of them has to come back.
 5. **"RPG team"** and **"rocket battery"** are role words already used in shipped labels. I
    removed the type names Kornet, Remetz and D9 from the prose (rule 6 admits real equipment
    names, but the brief asks for none in prose).
-6. **A test failure that is not from this pass:** `packages/app/src/ui/loading.test.ts` ("renders
-   one paragraph per beat for a shipped briefing") expects First Light to have 3 beats and gets 5.
-   It fails in the work tree and in a scratch copy with `locales:en --write` regenerated. It reads
-   `beit_sahwan_breach`, which this pass does not touch.
 
 ## Verification
 

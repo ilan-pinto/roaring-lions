@@ -115,7 +115,3 @@ beat instead of the line now there.
 - **Khan Rafid IV, *The stair door's order to move comes in*.** It fires at 230 s even if the
   minder is dead, so the label promises nothing about the two moving.
 - **Rank.** No beat names a rank, so no line here depends on Khan Rafid IV's act placement.
-- **Tests outside these files.** `briefing-glance.test.ts` (Wadi Halam V) and `loading.test.ts`
-  (First Light's beat count, read through `@lions/data/content`) fail in the shared work tree.
-  Neither reads a mission in this group: Wadi Halam V is another pass's file, and First Light is
-  unchanged in the tree.

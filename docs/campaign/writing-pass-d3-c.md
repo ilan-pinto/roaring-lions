@@ -95,7 +95,3 @@ None of these is in the objective list, so none of them now reaches the player i
   a "helicopter-borne squad", so I did not write "attack".
 - "Sarim line" (Tel Marum II, kept verbatim) names the faction in Idit's beat. It is a fictional
   name, so I left it.
-- `loading.test.ts` > *renders one paragraph per beat for a shipped briefing* fails in the shared
-  tree. It counts five beats for First Light (`beit_sahwan_breach`), which is not one of this
-  group's files. It is probably the stale English catalogue overlaying the mission. The caller
-  should rerun it after `locales:en`.

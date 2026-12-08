@@ -124,7 +124,6 @@ The three in bold are the ones a player plays by; the lead may want each back in
 
 ## Unsure
 
-- **The `loading.test.ts` First Light test reads 5 beats, expecting 3**, on this tree. The mission file has the 452-character, three-beat briefing; the test appears to read the stale `data/locales/en/missions.json` overlay. It should clear when the caller regenerates the overlay. Not one of my files.
 - **Bir Tarsha I's tip** says the second way of setting residents walking *costs*; the mission flags the west quarter, so a round there is billed, but how much was not checked.
 - **Ein Qasab I's tip** keeps *every round into those reeds is billed where it lands*; the ROE flags only the hamlet, so the reeds themselves may not be billed. The claim is from the shipped briefing and I did not verify it.
 - **Ein Qasab II and III, *people* for *families*:** these civilians are not counted in an objective. I applied the rule anyway because the brief says counted civilians, and they are counted on the map. The lead may prefer *a family* in Ein Qasab II.
