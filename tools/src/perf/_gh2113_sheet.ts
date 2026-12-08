@@ -3,7 +3,7 @@
 // DPR 2, high, music off, its own port. Each pair is spawned AT tick 30 by sim.spawn with no tick after (nothing fires), the Sarim
 // one identified to side 0, then renderer.snapshot() twice: probe-only calls. `officer_armour` has no roster entry, so it is
 // drawn the way look-l3-captures.ts draws a variant: a Lavi spawned on its own page, whose GLB request is served officer_armour.glb.
-//   pnpm --filter @lions/tools exec tsx src/perf/_gh2113_sheet.ts <outDir> [--port=5185] [--only=<vehicle,...>] [--cvd=<v,...>] [--themes=<t,...>]
+//   pnpm --filter @lions/tools exec tsx src/perf/_gh2113_sheet.ts <outDir> [--port=5185] [--only=<vehicle,...>] [--cvd=<v,...>] [--themes=<t,...>] [--noload] [--off=<debug layer,...>]
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +20,8 @@ const flag = (n: string): string | undefined => args.find((a) => a.startsWith(`-
 const out = path.resolve(args.find((a) => !a.startsWith('--')) ?? '');
 fs.mkdirSync(out, { recursive: true });
 const PORT = Number(flag('port') ?? 5185);
+const NOLOAD = args.includes('--noload');
+const OFF = flag('off')?.split(',') ?? []; // extra debug layers to hide (diagnosis only; recorded in the manifest)
 const ALL = ['mbt_lavi', 'mbt_lavi_camo', 'officer_armour', 'ifv_namer', 'apc_eitan', 'apc_kipod'] as const;
 type Vehicle = (typeof ALL)[number];
 const VEHICLES = (flag('only')?.split(',') ?? [...ALL]) as Vehicle[];
@@ -64,7 +66,30 @@ async function shoot(browser: Browser, gpu: string, t: (typeof THEMES)[number], 
     L.renderer.snapshot(); L.renderer.snapshot();
     return { tick: sim.tickCount, ids };
   })()`)) as { tick: number; ids: Record<string, number[]> };
-  await page.evaluate(`(() => { const r = window.__lions.renderer; for (const l of ['fog', 'overlays', 'tunnel-xray']) r.setDebugLayerVisible(l, false); })()`);
+  // A type outside the sandbox force has no template yet: main.ts loads it from the frame loop (`ensureUnitMesh`, once a second),
+  // which the freeze has stopped, so it would draw NOTHING (no proxy, no error). Load it here, warm a cold one, and wait.
+  // `--noload` skips this, to show the guard below failing on that bug.
+  if (!NOLOAD) {
+    const types = [...new Set(vehicles.map((v) => (swap !== null ? 'mbt_lavi' : v)))];
+    await page.route('**/__gh2113/vehicles/*.glb', (r) => {
+      const id = new URL(r.request().url()).pathname.split('/').pop() ?? '';
+      r.fulfill({ status: 200, contentType: 'model/gltf-binary', body: fs.readFileSync(path.join(ROOT, 'assets', 'meshes', 'vehicles', id)) });
+    });
+    const loaded = (await page.evaluate(`(async () => {
+      const r = window.__lions.renderer, types = ${JSON.stringify(types)}, did = [];
+      const urlFor = (t) => '/__gh2113/vehicles/' + t + '.glb'; // served from assets/meshes/vehicles by the page.route above
+      for (const t of types) {
+        if (!r.vehicleMeshTemplates.has(t)) { await r.loadVehicleMesh(t, urlFor(t)); did.push(t + ' loaded from ' + urlFor(t)); }
+        if (r.coldUnitTypes.has(t)) { r.warmUnitMesh(t); did.push(t + ' warmed'); }
+      }
+      for (let k = 0; k < 600 && types.some((t) => r.coldUnitTypes.has(t)); k++) await new Promise((res) => setTimeout(res, 50));
+      if (types.some((t) => !r.vehicleMeshTemplates.has(t) || r.coldUnitTypes.has(t))) throw new Error('a template is missing or still cold: ' + types.join(','));
+      r.snapshot(); r.snapshot();
+      return did;
+    })()`)) as string[];
+    if (loaded.length > 0) console.log(`${t.map} ${cvd}: ${loaded.join(', ')}`);
+  }
+  await page.evaluate(`(() => { const r = window.__lions.renderer; for (const l of ['fog', 'overlays', 'tunnel-xray', ...${JSON.stringify(OFF)}]) r.setDebugLayerVisible(l, false); })()`);
   await page.evaluate(HIDE_CHROME);
   for (let k = 0; k < 10; k++) { await page.evaluate(`window.__lions.renderer.frame(1, 0)`); await page.waitForTimeout(500); }
   for (const v of vehicles) {
@@ -72,8 +97,20 @@ async function shoot(browser: Browser, gpu: string, t: (typeof THEMES)[number], 
       const cx = X[v] + 0.5, cy = t.y + 1.25;
       await page.evaluate(`(() => { const r = window.__lions.renderer; r.camera.x = ${cx}; r.camera.y = ${cy}; r.camera.zoom = ${zoom}; r.frame(1, 0); r.frame(1, 0); })()`);
       const file = `${v}_${t.theme}_${cvd}_z${zoom}.png`;
+      // The guard: both hulls of the pair must have a live clone in the scene, visible up to the root, or the frame is refused.
+      const undrawn = (await page.evaluate(`(() => {
+        const r = window.__lions.renderer, bad = [];
+        for (const id of ${JSON.stringify(spawned.ids[v])}) {
+          const e = r.vehicleMeshEntities.get(id);
+          let o = e ? e.root : null, shown = o !== null;
+          for (; o; o = o.parent) { if (!o.visible) shown = false; if (!o.parent && o !== r.scene) shown = false; }
+          if (!shown) bad.push(id);
+        }
+        return bad;
+      })()`)) as number[];
+      if (undrawn.length > 0) throw new Error(`REFUSED ${file}: unit(s) ${undrawn.join(',')} have no drawn mesh`);
       await page.screenshot({ path: path.join(out, file) });
-      shots.push({ file, vehicle: v, drawnAs: swap !== null ? `mbt_lavi served ${swap}.glb` : v, theme: t.theme, map: t.map, colorVision: cvd, ids: spawned.ids[v], sides: ['KDF (side 0)', 'Sarim (side 1)'], camera: { x: cx, y: cy, zoom }, tick: spawned.tick, url, gpu, viewport: '1920x1080', dpr: 2, quality: 'high' });
+      shots.push({ file, vehicle: v, drawnAs: swap !== null ? `mbt_lavi served ${swap}.glb` : v, theme: t.theme, map: t.map, colorVision: cvd, ids: spawned.ids[v], sides: ['KDF (side 0)', 'Sarim (side 1)'], camera: { x: cx, y: cy, zoom }, tick: spawned.tick, url, gpu, viewport: '1920x1080', dpr: 2, quality: 'high', layersOff: ['fog', 'overlays', 'tunnel-xray', ...OFF] });
       console.log(file);
     }
   }
