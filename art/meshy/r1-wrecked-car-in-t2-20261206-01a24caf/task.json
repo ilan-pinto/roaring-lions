@@ -1,0 +1,35 @@
+{
+  "request": {
+    "cli": "meshy-cli 0.8.9 (global install), run by RL Mac",
+    "kind": "image-to-image",
+    "mode": "i2i",
+    "prompt": "A stripped civilian passenger car wreck, a small four-door saloon (sedan) with four wheels: faded paint with rust at the seams, missing doors and glass, flat tyres, no engine hood. Use the reference image ONLY for its matte weathered paint finish and colour, NOT for its shape: this is a civilian car, not a military vehicle, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding.",
+    "refs": "style ref apc_eitan.png; nano-banana-2"
+  },
+  "response": {
+    "id": "01a24caf-258e-77bb-8280-f47354c8e035",
+    "type": "image-to-image",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796582877382,
+    "started_at": 1796582877406,
+    "finished_at": 1796582889125,
+    "expires_at": 1796842089125,
+    "image_urls": [
+      "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/uploads/image_01a24caf-258e-77bb-8280-f47354c8e035_0.png"
+    ],
+    "consumed_credits": 6,
+    "ai_model": "nano-banana-2",
+    "prompt": "A stripped civilian passenger car wreck, a small four-door saloon (sedan) with four wheels: faded paint with rust at the seams, missing doors and glass, flat tyres, no engine hood. Use the reference image ONLY for its matte weathered paint finish and colour, NOT for its shape: this is a civilian car, not a military vehicle, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding."
+  },
+  "consumed_credits": 6,
+  "timestamps": {
+    "created_at": 1796582877382,
+    "started_at": 1796582877406,
+    "finished_at": 1796582889125
+  },
+  "usd_estimated": 0.12,
+  "ledger_budget": "gh2049-r1",
+  "ledger_plan": "unknown"
+}
