@@ -118,10 +118,6 @@ jobs:
     # ran 9-23 min); the backstop is above that, so a cold cache or a slow runner does not cut a healthy run. Tighten it as runs accrue.
     timeout-minutes: 30
     steps:
-      # GH-2155 DEMO, TEMPORARY: forces the walk red so tab-memory-gate is seen red once on CI. Reverted in the next commit.
-      - name: GH-2155 demo, a forced failure
-        timeout-minutes: 1
-        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
