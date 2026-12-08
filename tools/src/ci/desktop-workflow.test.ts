@@ -1,0 +1,116 @@
+// GH-2079 (Store D6a): `.github/workflows/desktop.yml` packages the desktop build in CI as an artifact and boots First Light through it. These pins
+// read the workflow and the packager's own source straight off disk, so the text tested is the text CI runs. What each one guards:
+//  - the smoke step is the whole check and cannot be made to pass quietly (no continue-on-error, no `|| true`, no `if:` that skips it);
+//  - the smoke path is a MISSION that exists, the first one (First Light), and the app's route for it is /mission/<id>;
+//  - the artifact is the tarball the packager writes, and the job has an integer timeout (no 40-minute hang);
+//  - no secret is read and the token is read-only: signing is never done here (a signed build is the lead's call);
+//  - main.mjs's smoke run really checks a mission boot and the offline rule, and fails the run on either.
+// The cases that need a workflow to be RED once were run by hand; the commit message that added this file holds them.
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = new URL('../../../', import.meta.url);
+const read = (rel: string): string => readFileSync(new URL(rel, ROOT), 'utf8');
+const workflow = read('.github/workflows/desktop.yml');
+const main = read('tools/desktop/main.mjs');
+const builder = read('tools/desktop/build-local.mjs');
+
+/** The text of one named step: from its `- name:` line to the next `- ` at the same indent (or the end). */
+function step(text: string, name: string): string {
+  const lines = text.split('\n');
+  const at = lines.findIndex((l) => l.trim() === `- name: ${name}`);
+  if (at < 0) return '';
+  const indent = lines[at].indexOf('-');
+  let end = lines.length;
+  for (let i = at + 1; i < lines.length; i++) {
+    if (lines[i].trim() !== '' && lines[i].indexOf('-') === indent && lines[i].trimStart().startsWith('- ')) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(at, end).join('\n');
+}
+const noComments = (text: string): string =>
+  text
+    .split('\n')
+    .filter((l) => !l.trimStart().startsWith('#'))
+    .join('\n');
+
+describe('desktop.yml: the smoke step is the whole check', () => {
+  const smoke = step(workflow, 'Package the desktop build and boot First Light offline');
+  it('exists, runs the packager with --smoke and opens First Light', () => {
+    expect(smoke).not.toBe('');
+    expect(smoke).toContain('run: pnpm desktop:package --smoke');
+    expect(smoke).toContain('RL_DESKTOP_SMOKE_PATH: /mission/beit_sahwan_breach');
+  });
+  it('cannot be skipped or passed quietly: no continue-on-error, no `|| true`, no `if:`, and a step timeout', () => {
+    expect(smoke).not.toMatch(/continue-on-error/);
+    expect(smoke).not.toMatch(/\|\|/);
+    expect(smoke).not.toMatch(/^\s*if:/m);
+    expect(smoke).toMatch(/timeout-minutes: \d+/);
+  });
+  it('the mission it opens is a mission, and the first of the campaign (First Light)', () => {
+    const ids = readdirSync(new URL('data/missions/', ROOT))
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => (JSON.parse(read(`data/missions/${f}`)) as { id: string }).id);
+    expect(ids).toContain('beit_sahwan_breach');
+    const world = JSON.parse(read('data/campaign/world.json')) as { regions: { towns: { id: string; missions: string[] }[] }[] };
+    const town = world.regions.flatMap((r) => r.towns).find((t) => t.id === 'beit_sahwan');
+    expect(town?.missions[0]).toBe('beit_sahwan_breach');
+  });
+});
+
+describe('desktop.yml: the artifact, the timeout, the privileges', () => {
+  it('uploads the tarball the packager writes, with the smoke reading, and an upload failure never hides the smoke result', () => {
+    const up = step(workflow, 'Upload the packaged build and the smoke reading');
+    expect(up).toContain('uses: actions/upload-artifact@');
+    expect(up).toContain('dist-desktop/roaring-lions-linux-x64.tar.gz');
+    expect(up).toContain('dist-desktop/smoke.json');
+    expect(up).toContain('if: always()');
+    // The packager's own name for the file is the same text.
+    expect(builder).toContain('`roaring-lions-${platform}-${arch}.${isMac ? \'zip\' : \'tar.gz\'}`');
+  });
+  it('the job has an integer timeout-minutes at the job level, above the packager\'s two launch deadlines', () => {
+    const m = /^ {4}timeout-minutes: (\d+)\s*(#.*)?$/m.exec(workflow);
+    expect(m).not.toBeNull();
+    const minutes = Number(m?.[1]);
+    expect(minutes).toBeGreaterThanOrEqual(10);
+    expect(minutes).toBeLessThanOrEqual(60);
+    // The two launches' deadlines, in the packager: 90 s and 180 s.
+    expect(builder).toContain('timeoutMs: 90_000');
+    expect(builder).toContain('timeoutMs: 180_000');
+  });
+  it('reads no secret, has a read-only token, and never signs or publishes', () => {
+    const code = noComments(workflow);
+    expect(code).not.toMatch(/secrets\./);
+    expect(code).toMatch(/permissions:\n {2}contents: read\n/);
+    expect(code).not.toMatch(/contents: write|id-token|osx-sign|notarize|codesign|signtool|steam|publish|deploy/i);
+  });
+  it('lets the user-namespace sandbox work on the runner and never turns the sandbox off', () => {
+    const lift = step(workflow, 'Allow the user-namespace sandbox (Ubuntu 24.04 and later)');
+    expect(lift).toContain('sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0');
+    // It runs before the smoke step, which launches the app.
+    expect(workflow.indexOf('Allow the user-namespace sandbox')).toBeLessThan(workflow.indexOf('Package the desktop build and boot First Light offline'));
+    expect(noComments(workflow)).not.toMatch(/--no-sandbox|ELECTRON_DISABLE_SANDBOX|chmod 4755/);
+  });
+  it('is not a job of ci.yml: the `gates` aggregate neither waits for it nor is slowed by it', () => {
+    expect(read('.github/workflows/ci.yml')).not.toMatch(/desktop:package/);
+  });
+});
+
+describe('main.mjs: the smoke run checks a mission boot, and offline', () => {
+  it('takes the mission from the smoke path, presses the deploy button, and needs the battlefield, a moving sim and units', () => {
+    expect(main).toContain("const SMOKE_MISSION = /^\\/mission\\/([a-z0-9_]+)\\/?$/.exec(SMOKE_PATH)?.[1] ?? null;");
+    expect(main).toContain("document.querySelector('.rl-loading__deploy')");
+    expect(main).toContain('const missionBooted = mission === null || (mission.booted === true && mission.tickAfter > mission.tickBefore && mission.units > 0);');
+    expect(main).toMatch(/pass: loadedIndex && probe\.webgl2 && missionBooted && /);
+  });
+  it('cancels and records every request that leaves the bundle, and fails the run on one', () => {
+    expect(main).toContain("urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'ftp://*/*']");
+    expect(main).toContain('callback({ cancel: true });');
+    expect(main).toContain('offline: networkAttempts.length === 0,');
+    // It sits inside the policy object, which `pass` requires every member of.
+    expect(main).toMatch(/offline: networkAttempts\.length === 0,\n {2}\};/);
+    expect(main).toContain('Object.values(policy).every(Boolean)');
+  });
+});
