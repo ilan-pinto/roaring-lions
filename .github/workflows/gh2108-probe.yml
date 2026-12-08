@@ -1,0 +1,31 @@
+# GH-2108 probe: throwaway, on a test branch only. Shows what a cancelled run does with an `if: always()` job and with the replacement condition.
+name: gh2108-probe
+on:
+  push:
+    branches: [claude/gh2108-probe]
+concurrency:
+  group: probe-dev-push
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  slice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: sleep 90
+  agg_old:
+    needs: [slice]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # stands in for the wait for a runner behind a full queue
+      - run: date -u +%T; sleep 60; date -u +%T
+  agg_new:
+    needs: [slice]
+    if: ${{ !cancelled() || github.event_name == 'pull_request' || github.ref != 'refs/heads/claude/gh2108-probe' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: date -u +%T; sleep 60; date -u +%T
