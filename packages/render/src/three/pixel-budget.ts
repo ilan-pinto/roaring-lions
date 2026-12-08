@@ -25,8 +25,9 @@ import { presetTierOf, type PresetTier } from './preset-live';
 
 /** Retina is worth paying for; a 3x phone panel is not, and this canvas is full-window. 2 caps the drawing buffer at 4x the
  *  pixels of a CSS-sized one, which is where the composer's three full-screen targets stop being affordable. The ceiling of
- *  every budget below, and the whole budget when a caller passes no preset. (Moved here from `post-chain.ts`, which
- *  re-exports it, so a three-free tool can read it.) */
+ *  every budget below, and the whole budget when a caller passes no preset. `post-chain.ts` keeps its own copy (editing that
+ *  file needs its node twin edited in the same PR, GH-943) and `pixel-budget.test.ts` pins the two equal; this one is the
+ *  copy a three-free tool can read. */
 export const PIXEL_RATIO_CAP = 2;
 
 export interface PixelBudget {

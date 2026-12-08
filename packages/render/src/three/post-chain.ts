@@ -96,8 +96,11 @@ import type { PostChainLike } from './post-chain-shared';
 export { AO_RADIUS_TILES, AO_RESOLUTION_SCALE, AO_SCALE, isAoOccluder, seededAoNoiseTexture };
 export { POST_CHAIN_ORDER, type PostChainLike, type PostQuality, type PostStageName } from './post-chain-shared';
 
-/** GH-2069: moved to the three-free `./pixel-budget` (the per-preset pixel budget's ceiling), re-exported so no importer moves. */
-export { PIXEL_RATIO_CAP } from './pixel-budget';
+/** Retina is worth paying for; a 3x phone panel is not, and this canvas is
+ *  full-window. 2 caps the drawing buffer at 4x the pixels of a CSS-sized
+ *  one, which is where the composer's three full-screen targets stop being
+ *  affordable. */
+export const PIXEL_RATIO_CAP = 2;
 
 /**
  * **This subclass overrides NO base-class helper, and that is the r186

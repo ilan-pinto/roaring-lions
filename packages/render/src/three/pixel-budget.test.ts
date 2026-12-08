@@ -9,6 +9,7 @@ describe('the pixel budget per preset (GH-2069)', () => {
   it('pins high to the pre-GH-2069 ratio: cap 2, scale 1 (the lead, 12 Nov 2026; the golden baselines are high)', () => {
     expect(PIXEL_RATIO_CAP).toBe(2);
     expect(POST_CHAIN_CAP).toBe(2);
+    expect(POST_CHAIN_CAP).toBe(PIXEL_RATIO_CAP); // two copies (post-chain.ts is twin-ruled): they never drift apart
     expect(PIXEL_BUDGETS.high).toEqual({ maxPixelRatio: 2, resolutionScale: 1 });
     expect(pixelRatioFor(QUALITY_PRESETS.high, 1)).toBe(1);
     expect(pixelRatioFor(QUALITY_PRESETS.high, 1.5)).toBe(1.5);
