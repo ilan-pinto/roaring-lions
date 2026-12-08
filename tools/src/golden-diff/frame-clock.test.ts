@@ -4,6 +4,7 @@
  * went by), and the last ten ticks render one at a time so the final flashes are as old as the shipped loop makes them.
  */
 import { describe, expect, it } from 'vitest';
+import { isGated, specFor } from './baseline';
 import { COMBAT_SCENARIO, SCENARIOS, captureScript } from './capture-protocol';
 import {
   FRAME_CLOCK_CHUNK_MS,
@@ -17,12 +18,14 @@ import {
 interface Log {
   steps: number[];
   frames: number[];
+  /** Every call in order: `step:n` then, as `step` itself renders, its own frame is NOT listed; explicit frames are `frame:ms`. */
+  order: string[];
   tick: number;
 }
 
 /** A `window.__lions` that counts: `step(n)` advances n ticks and renders ONE frame at `lastFrameMs` (16), as `main.ts` does. */
-function run(statements: string, startTick: number): Log {
-  const log: Log = { steps: [], frames: [], tick: startTick };
+function run(statements: string, startTick: number, advance = true): Log {
+  const log: Log = { steps: [], frames: [], order: [], tick: startTick };
   const lions = {
     sim: {
       get tickCount() {
@@ -31,13 +34,15 @@ function run(statements: string, startTick: number): Log {
     },
     step(n: number) {
       log.steps.push(n);
-      log.tick += n;
+      log.order.push(`step:${n}`);
+      if (advance) log.tick += n;
       log.frames.push(16);
       return log.tick;
     },
     renderer: {
       frame(_a: number, ms: number) {
         log.frames.push(ms);
+        log.order.push(`frame:${ms}`);
       },
     },
   };
@@ -69,6 +74,20 @@ describe('frameClockAdvanceStatements (GH-2141)', () => {
     expect(FRAME_CLOCK_TAIL_MS).toBe(50);
   });
 
+  it('each step is followed by its frame, never the other way: chunks run step 5 then frame 250, the tail step 1 then frame 50', () => {
+    const log = run(frameClockAdvanceStatements(600), 20);
+    const chunks = (600 - FRAME_CLOCK_TAIL_TICKS - 20) / FRAME_CLOCK_CHUNK_TICKS;
+    const expected: string[] = [];
+    for (let i = 0; i < chunks; i++) expected.push(`step:${FRAME_CLOCK_CHUNK_TICKS}`, `frame:${FRAME_CLOCK_CHUNK_MS}`);
+    for (let i = 0; i < FRAME_CLOCK_TAIL_TICKS; i++) expected.push('step:1', `frame:${FRAME_CLOCK_TAIL_MS}`);
+    expect(log.order).toEqual(expected);
+  });
+
+  it('a sim that does not advance throws with the tick it stalled at, in the chunk loop and in the tail loop, and never spins', () => {
+    expect(() => run(frameClockAdvanceStatements(600), 20, false)).toThrow(/did not advance past tick 20 \(target 600\)/);
+    expect(() => run(frameClockAdvanceStatements(600), 595, false)).toThrow(/did not advance past tick 595 \(target 600\)/);
+  });
+
   it('settle frames are n frames of ms and no tick', () => {
     const log = run(frameClockSettleStatements(100, 50), 140);
     expect(log.tick).toBe(140);
@@ -83,6 +102,12 @@ describe('the gate scenarios (GH-2141)', () => {
       if (fights) expect(sc.frameClock, `${sc.id} orders an attack-move and steps through the fight`).toBe(true);
     }
     expect(COMBAT_SCENARIO.frameClock).toBe(true);
+  });
+
+  it('every scenario that opts into the frame clock is report-only: a gated scenario with an attack-move is not silently moved onto it', () => {
+    const optedIn = SCENARIOS.filter((s) => s.frameClock === true);
+    expect(optedIn.map((s) => s.id)).toContain('combat');
+    for (const sc of optedIn) expect(isGated(specFor(sc.id)), `${sc.id} sets frameClock but is gated`).toBe(false);
   });
 
   it('combat injects the frame-clock advance; a scenario that does not opt in keeps its exact step line', () => {

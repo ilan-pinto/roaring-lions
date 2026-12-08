@@ -38,10 +38,13 @@ export const FRAME_CLOCK_TAIL_MS = 50;
 export function frameClockAdvanceStatements(targetTick: number): string {
   const c = FRAME_CLOCK_CHUNK_TICKS;
   const t = FRAME_CLOCK_TAIL_TICKS;
+  // A step that does not move the tick (a stalled or paused sim) would spin a `while` forever inside `page.evaluate`, which has no
+  // timeout of its own: each loop reads the tick before and after its step and throws on no progress, naming where it stopped.
+  const stall = `if (L.sim.tickCount <= b) throw new Error('frame-clock: the sim did not advance past tick ' + b + ' (target ' + T + ')');`;
   return (
     `{ const L = window.__lions; const T = ${targetTick}; ` +
-    `while (L.sim.tickCount < T - ${t}) { L.step(Math.min(${c}, T - ${t} - L.sim.tickCount)); L.renderer.frame(1, ${FRAME_CLOCK_CHUNK_MS}); } ` +
-    `while (L.sim.tickCount < T) { L.step(1); L.renderer.frame(1, ${FRAME_CLOCK_TAIL_MS}); } }`
+    `while (L.sim.tickCount < T - ${t}) { const b = L.sim.tickCount; L.step(Math.min(${c}, T - ${t} - b)); ${stall} L.renderer.frame(1, ${FRAME_CLOCK_CHUNK_MS}); } ` +
+    `while (L.sim.tickCount < T) { const b = L.sim.tickCount; L.step(1); ${stall} L.renderer.frame(1, ${FRAME_CLOCK_TAIL_MS}); } }`
   );
 }
 
