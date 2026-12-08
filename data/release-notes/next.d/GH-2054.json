@@ -1,5 +1,5 @@
 {
   "units": [],
-  "rules": ["The main menu now opens on a tank column in close view, and the campaign map is larger and sits on the menu's blurred picture instead of a black page."],
+  "rules": ["The main menu now opens on a close view of tanks and infantry advancing on a town, and the campaign map is larger, on the menu's blurred picture."],
   "fixes": []
 }
