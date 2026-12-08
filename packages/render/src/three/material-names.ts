@@ -59,6 +59,7 @@ export const CIVILIAN_HUE_SEGMENT = 'rl-civ-hue';
 export const UNIT_HOOK_SEGMENTS: ReadonlySet<string> = new Set([
   'rl-unit-mark-3',
   'rl-running-gear-1',
+  'rl-running-gear-i1',
   'rl-unit-rain-rim',
   'rl-wounded-floor',
   'rl-soot',
