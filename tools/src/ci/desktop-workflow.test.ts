@@ -124,6 +124,34 @@ describe('desktop.yml: the per-tab memory walk (GH-2070)', () => {
     const pkg = /^ {2}package:\n((?: {4}[^\n]*\n|\n)+)/m.exec(jobs)?.[1] ?? '';
     expect(pkg).not.toContain('perf:memory');
   });
+  // Devops review of the walk (PR 2130): the walk step alone was sliced, so a job-level `continue-on-error` or `if:` (which also turn a red walk green or skip it)
+  // would pass. The only step in the job allowed either is the readings upload, and then only in exactly the form written.
+  const jobBody = (): string => {
+    const jobs = workflow.split('\njobs:\n')[1] ?? '';
+    return /^ {2}tab-memory:\n((?: {4}[^\n]*\n|\n)+)/m.exec(jobs)?.[1] ?? '';
+  };
+  it('has no continue-on-error and no `if:` anywhere in the job except the readings upload, and not at job level', () => {
+    const body = noComments(jobBody());
+    expect(body).toContain('perf:memory -- --desktop --gate');
+    const upload = step(body, 'Upload the readings');
+    expect(upload).not.toBe('');
+    // the upload's own lines are pinned, so a second `if:` or a `continue-on-error: false` swap on it is seen too
+    expect(upload.match(/^\s*(if|continue-on-error):.*$/gm)?.map((l) => l.trim())).toEqual(['if: always()', 'continue-on-error: true']);
+    const rest = body.replace(upload, '');
+    expect(rest).not.toMatch(/continue-on-error/);
+    expect(rest).not.toMatch(/^\s*if:/m);
+    // the two job-level spellings, named: they sit at the job's own indent
+    expect(body).not.toMatch(/^ {4}continue-on-error:/m);
+    expect(body).not.toMatch(/^ {4}if:/m);
+  });
+  it('pins every action in the workflow to a 40-hex commit SHA, so a moved tag cannot change what the walk runs', () => {
+    const uses = noComments(workflow)
+      .split('\n')
+      .map((l) => /^\s*(?:- )?uses:\s*(\S+)/.exec(l)?.[1])
+      .filter((u): u is string => u !== undefined);
+    expect(uses.length).toBeGreaterThanOrEqual(8); // a regex that stopped matching would leave nothing to check
+    for (const u of uses) expect(u, u).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+  });
   it('builds the bundle it walks, before it walks it', () => {
     expect(workflow.indexOf('Build the production bundle')).toBeGreaterThan(0);
     expect(workflow.indexOf('Build the production bundle')).toBeLessThan(workflow.indexOf('Walk one tab against the per-tab logical memory budget'));
