@@ -54,6 +54,7 @@ describe('the textured opt-out is a named list', () => {
       'pump_house',
       'relay',
       'shanty',
+      'shanty_lod1',
       'wall',
       'warehouse',
     ]);

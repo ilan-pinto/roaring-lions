@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FakeState } from '../../../packages/worker/src/match/fake-do';
-import { countRows, heavyPolicy, judge, logStats, parseArgs, realTimeRows, rowBounds, watchdogRowsReal, type Measured } from './budget-measure';
+import { countRows, heavyPolicy, judge, logStats, parseArgs, realTimeRows, rowBounds, trafficRates, watchdogRowsReal, type Measured } from './budget-measure';
 
 // GH-913 L8: the parts of `pnpm net:budget` that need no match. The numbers are LITERALS from design section 4
 // (`_coord/net-large-map/design.md`): 72 rows a minute idle, 132 busy, +1 for the snapshot; a 2,000,000-character
@@ -104,5 +104,17 @@ describe('parseArgs', () => {
     expect(parseArgs(['--map=tel_marum'])).toMatchObject({ capTicks: 30_000 });
     expect(parseArgs(['--play=boom'])).toHaveProperty('error');
     expect(parseArgs(['--pace=5'])).toHaveProperty('error');
+  });
+});
+
+describe('trafficRates (GH-2060)', () => {
+  const tally = (msgs: number, bytes: number) => ({ msgs, bytes, byType: {} });
+  it('divides by GAME seconds (20 ticks a second), whatever the wall pace was', () => {
+    // 2,400 ticks = 120 game seconds
+    const r = trafficRates({ in: tally(900, 36000), out: tally(5040, 216000), handlerMs: 60 }, 2400);
+    expect(r).toEqual({ inMsgsPerS: 7.5, outMsgsPerS: 42, inBytesPerS: 300, outBytesPerS: 1800, handlerMsPerGameS: 0.5 });
+  });
+  it('a zero-tick match does not divide by zero', () => {
+    expect(Number.isFinite(trafficRates({ in: tally(1, 1), out: tally(1, 1), handlerMs: 1 }, 0).inMsgsPerS)).toBe(true);
   });
 });

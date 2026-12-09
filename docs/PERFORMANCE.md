@@ -2167,6 +2167,67 @@ ceiling forced to pass, a walk with no baseline passed: all red);
 fake WebGL2 prototype (five mutations, all red); `memory-inventory.test.ts`
 (three, all red).
 
+### The desktop tab budget (GH-2070, 2026-12-08)
+
+`pnpm perf:memory -- --desktop --gate` judges **per-tab logical memory** (V8 heap plus ArrayBuffers, the GL ledger and decoded bitmaps) of ONE TAB
+of the production bundle, the code the desktop build (GH-2079) ships, against `DESKTOP_TAB_BUDGETS` (`memory-budgets.ts`, `judgeTab`). The walk
+runs in **plain Chromium under Playwright, not in Electron's own processes**: Electron's main and GPU processes are not measured, and neither is
+anything the packaged shell adds. The **menu leak baseline is the first menu** of the walk (the one before any mission), and the leak checks compare every
+later reading with it. It implies `--serve=preview` (run `pnpm build`
+first) and refuses a dev server. Four numbers a reading, all logical bytes (the ledger and the bitmap count agree across rasterisers; the
+JS heap is V8's own): **JS heap + ArrayBuffers**, **GPU ledger**, **decoded ImageBitmaps** and their **sum**, the tab total, which is the
+one check no per-component ceiling makes: growth spread over all three, each under its own ceiling, still fails. The process total is
+not in it (it depends on the rasteriser and the OS, and `MEMORY_BUDGETS` holds it for the dev walk). The leak checks are the dev walk's,
+the same function (`leakChecks`), the same bounds. A mission map above 48x48 is refused, not judged: the ceilings never saw one.
+
+Measured **2026-12-08, SwiftShader (`linux-x64-swiftshader`), 1400x900 @1x, `vite preview`, n=3 walks**, 120 s a mission, one 4-core
+container, harness at `f36f241a7` (dev's tip when GH-2070 was cut). Largest reading of each kind (MiB), and the ceiling it gives (largest x margin, rounded up;
+margins JS x1.10, GPU x1.05, bitmaps x1.15, tab x1.05):
+
+| kind | JS | GPU ledger | bitmaps | tab total | ceilings (JS / GPU / bitmaps / tab) |
+|---|---|---|---|---|---|
+| menu | 50.47 | 239.35 | 0 | 289.83 | 56 / 252 / 16 / 305 |
+| menu after a mission | 59.83 | 239.35 | 0 | 299.18 | 66 / 252 / 16 / 315 |
+| board | 15.91 | 138.25 | 0 | 154.16 | 18 / 146 / 16 / 162 |
+| mission | 135.36 (`umm_zeitoun_4`) | 960.44 (`umm_zeitoun_4`) | 128 (`khan_rafid_3`) | 1,175.80 | 149 / 1,009 / 148 / 1,235 |
+
+The GPU ledger and the bitmaps read the same bytes in all three walks (and the same as the dev-server walk the same day), JS moved 2-3% a
+mission and 0.1 MiB at the menu and board. **Headroom on the mission GPU ceiling is 48.6 MiB at `umm_zeitoun_4`** (960.44 against 1,009;
+the dev ceiling it tightens, 1,015, leaves 54.6): about 5% of a tab, which is one 2048x2048 base-colour map with its mips (21.3 MiB)
+plus change, and less than one 4096x4096 (64 MiB, which is what the falsification below inflated). No ceiling here is looser than the dev
+budget's for the same kind and component (`memory-tab-budget.test.ts` pins it), and `menu after a mission` JS 66 is below the dev
+Linux 78. Walked the same day on **Metal** (RL Old Mac: ANGLE Metal on an M3 Pro, `darwin-arm64-metal`, 1400x900 @1x, `vite preview` of the production bundle at
+`e5cdd8f0f`, 120 s a mission, n=3, music off). Largest readings, and the same margins:
+
+| kind | JS | GPU ledger | bitmaps | tab total | ceilings (JS / GPU / bitmaps / tab) |
+|---|---|---|---|---|---|
+| menu | 52.10 | 239.35 | 0 | 291.45 | 58 / 252 / 16 / 307 |
+| menu after a mission | 60.82 | 239.35 | 0 | 300.17 | 67 / 252 / 16 / 316 |
+| board | 16.37 | 138.22 | 0 | 154.59 | 19 / 146 / 16 / 163 |
+| mission | 131.95 (`umm_zeitoun_4`) | 960.44 (`umm_zeitoun_4`) | 128 (`khan_rafid_3`) | 1,172.40 | 146 / 1,009 / 148 / 1,232 |
+
+The ledger and the bitmaps match SwiftShader exactly (board GPU 138.22 against 138.25); JS is up to 1.6 MiB higher at the menu and board and about 3
+MiB lower in a mission, and spread 1 MiB or less run to run. All three Metal walks pass the SwiftShader ceilings above (51 checks each, none failing);
+one context throughout, DOM after a mission 583-587 against 568. The Metal row is **proposed** like the SwiftShader one.
+
+**Proposed, not ruled.** These are new ceilings, each below an existing one, and the margins are mine; the lead rules on a budget.
+
+**Falsified once, on a real inflated asset.** `mbt_lavi.glb`'s base-colour map (2048x2048) replaced in `packages/app/dist/` by a 4096x4096
+JPEG of the same picture (the one vehicle every walked mission fields; the file is a build output, restored after): `umm_zeitoun_4` GPU
+960.4 -> **1,024.4 MiB** (+64.0), `qarn_hadid_3` 896.6 -> 960.6, `khan_rafid_3` 876.3 -> 940.3, and the walk exits **1**: `FAIL mission
+umm_zeitoun_4_clearance: GPU ledger 1024.4 MiB <= 1009` and `FAIL ... tab total (JS + GPU + bitmaps) 1239.8 MiB <= 1235`; the clean bundle
+exits 0. Every other check is a hand-built reading in `memory-tab-budget.test.ts`, 28 one-line mutations of `judgeTab` and its table
+run over it: 26 red, one survivor (a strict `<` on the tab total: an at-the-ceiling test was added, then red), and one mutation that did not change the text, redone on the real no-mission guard (red).
+
+**In CI**: the `tab-memory` job of `.github/workflows/desktop.yml`, its own job with a 30-minute timeout, on a push to dev or main, on a
+pull request that touches the desktop wrapper or `tools/src/perf/memory*.ts`, and on dispatch. It is not a step of `ci.yml`'s `memory` job
+(that one judges the dev server on every pull request, and its GPU and bitmap ceilings are the same logical bytes).
+
+**Already red on the dev walk, reported and not changed.** On the dev server (`pnpm perf:memory -- --gate`, same container, SwiftShader)
+the CI ceilings all hold (board JS 26.4 against 27; menu after a mission 68.4 / 69.9 / 70.4 against 78). The Metal ceilings, the
+`darwin-arm64-metal` block, are 26 for the board and 68 for the menu after a mission, so the same readings read 26.4 > 26 and 68.4-70.4 > 68
+there: that is the failure the lead sees on a Mac, and it is not new. Neither ceiling moved in this change; a ceiling change is the lead's.
+
 ### The three savings (2026-10-09)
 
 The lead picked candidates 1, 2 and 4. They shipped as three PRs, each

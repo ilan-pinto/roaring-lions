@@ -632,8 +632,10 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
     // the objective at 1240 } (wadi_tarfan) and { hash 2495921269, digest 896909483, side 0 by the objective at 1360 } (rujm_sawda).
     // Re-read for GH-1963 (tracked hulls pivot at 38-40 deg/s, they were 45-85): the state at tick 1000 moved (the raids' hulls turn slower), the game's result did not (still
     // `mutual` at 1240 and 1400). Were { hash 2336348381, digest 1067411934 } (wadi_tarfan) and { hash 3105118665, digest 2518077222 } (rujm_sawda); dev (the eight data files unchanged) reads the old values (watched).
-    wadi_tarfan: { probe: { hash: 3817437521, digest: 2869811842 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
-    rujm_sawda: { probe: { hash: 1014089146, digest: 1520287144 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
+    // Re-read for GH-1807 (the plain group order's origin is the tile that holds the members' mean position): the state at tick 1000 moved (the raids' group orders are framed from another tile), the game's result did
+    // not (still `mutual` at 1240 and 1400). Were { hash 3817437521, digest 2869811842 } (wadi_tarfan) and { hash 1014089146, digest 1520287144 } (rujm_sawda); dev reads those (watched on the dev tree).
+    wadi_tarfan: { probe: { hash: 4037966182, digest: 2869811842 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
+    rujm_sawda: { probe: { hash: 1044921062, digest: 4231359619 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
   } as const;
   it.each(['wadi_tarfan', 'rujm_sawda'] as const)('%s: the hash and runtime digest at tick 1000, and the full game\'s winner, finish and length', (map) => {
     const g = playMode(map, 'flag', seedOf(35000), { probeAt: 1000 });
@@ -664,10 +666,11 @@ describe('the flag arm plays the lobby\'s set-up room (flagSetupFor), and --flag
   }, FULL_GAMES_TIMEOUT_MS);
 
   it('a seat that takes no order never presses Ready: against a passive seat the bell waits the full 180 s (tick 3600)', () => {
-    // Seed seedOf(2) since GH-1963 (tracked pivot 38-40 deg/s): on seedOf(0) the passive end now wins by annihilation at 7140. Of seedOf(0..11) side 0 wins on 2, 3, 6, 7 and 8 by
-    // annihilation (9020, 6080, 7820, 5420, 7060) and 11 reaches the cap; side 1 (the passive seat) wins the other six. On dev side 0 won 0, 2, 4 and 5 and reached the cap on 1 and 6
-    // (six of twelve), so the passive seat's wins are no new thing: the games reshuffled, the rate did not move.
-    const g = playMode('wadi_tarfan', 'flag', seedOf(2), { flagSetup: true, passive: 1 });
+    // Seed seedOf(7) since GH-1807 (the plain group order's origin is the tile that holds the members' mean): on seedOf(2) the attacking end now reaches the cap at 18000 ahead on the flags. Of seedOf(0..11) side 0 now
+    // wins by annihilation on 7 only (5040), reaches the cap on 2, 3 (both ahead) and 6 (side 1 ahead), and side 1 (the passive seat) wins the other eight; on dev side 0 won 2, 3, 6, 7 and 8 by annihilation
+    // (9020, 6080, 7820, 5420, 7060) and 11 at the cap. So the west attacker now beats a passive seat in 3 of the 12 games (7 by the wipe, 2 and 3 at the cap ahead on the flags), down from 6 on dev: a real drop in that rate on
+    // this map, not only the games reshuffling (every game's length moved too: it is the flag raid's group orders). One map and twelve seeds, so it is a read to watch, not a measured rate; no floor moved.
+    const g = playMode('wadi_tarfan', 'flag', seedOf(7), { flagSetup: true, passive: 1 });
     expect(g.bellTick).toBe(3600);
     expect(g.winner).toBe(0); // the attacking end wins, by the flag or by the wipe (both are clean wins), never by the cap
     expect(['objective', 'annihilation']).toContain(g.by);
