@@ -1,9 +1,13 @@
 // Frees a static geometry's JS arrays once three has uploaded them (GH-1819, cut B).
 //
 // three keeps every `BufferAttribute.array` in the JS heap after `gl.bufferData`, because it may need to upload again
-// (a changed range, a lost context). A static terrain chunk does neither: it is replaced whole on a rebuild, and a
-// lost context is terminal here (the boot-failure screen, `ui/boot-failure.ts`; nothing re-uploads). So the arrays are
-// pure duplicates of what the GPU holds, and on a chunked map they are 20.2 MiB at 96x96.
+// (a changed range, a lost context). A static terrain chunk changes no range: it is replaced whole on a rebuild. A lost
+// context is the other reason, and three does re-send every attribute from `attribute.array` on `webglcontextrestored`, so
+// each holder of released arrays has a restore half that runs on that event (the review of cut B found that a lost context
+// is NOT terminal here): the terrain chunks are cut again (`terrain/chunk-layer.ts`, `refreshOnContextRestore`), and the
+// rigged figures are taken out of the draw and loaded again (`units/mesh-geometry-hold.ts`, `rebuildHeldOnContextRestore`).
+// A new holder of this hook needs its own. In steady state the arrays are pure duplicates of what the GPU holds, and on a
+// chunked map they are 20.2 MiB at 96x96.
 //
 // `BufferAttribute.onUpload` is three's own hook for this: it runs right after the attribute's FIRST upload. Two things
 // must be settled BEFORE the arrays go, and `releaseAfterUpload` settles them at build time: the bounding sphere and
@@ -13,8 +17,10 @@
 // GH-2177: the same hook frees a rigged team's figures (`units/mesh-geometry-hold.ts`), whose arrays may share one interleaved
 // buffer (armed once, on the buffer), and whose readers each have a home that needs no array.
 //
-// The three.js WebGPU build has its `onUploadCallback` call commented out, so on that path the arrays are kept and
-// nothing is saved or lost; the WebGL build, which is the default, calls it.
+// In three 0.186.1 neither WebGPU backend calls the hook (the WebGL2 fallback's call is commented out, the native utils
+// never had one), so on the node path the arrays are kept and nothing is saved or lost; the WebGL build, which is the
+// default, calls it. `array-release.test.ts` pins that against the installed three: a version that started calling it would
+// release arrays on a path that has no restore listener.
 import * as THREE from 'three';
 
 /** What holds the array: a plain attribute, or the one buffer every attribute of an interleaved file reads through. */

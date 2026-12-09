@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { Sim } from '@lions/sim';
@@ -311,3 +313,25 @@ describe('a lost graphics context that comes back (GH-1819, review of cut B)', (
 function rowsOf(layer: ChunkedMeshLayer): THREE.BufferAttribute[] {
   return layer.chunkMeshes.flatMap((m) => [...Object.values(m.geometry.attributes), m.geometry.index].filter((a): a is THREE.BufferAttribute => a instanceof THREE.BufferAttribute));
 }
+
+describe('the WebGPU backends do not run the upload hook (GH-2177, the steward\'s S4)', () => {
+  /** Whether `source` calls `onUploadCallback` outside a `//` comment. */
+  const callsHook = (source: string): boolean => source.split('\n').some((line) => /^[^/]*\bonUploadCallback\s*\(/.test(line.replace(/\/\/.*$/, '')));
+
+  it('the scan sees a live call and ignores a commented one', () => {
+    // Red if the scan goes blind: both of its halves are asserted on constructed lines.
+    expect(callsHook('\t\tattribute.onUploadCallback();')).toBe(true);
+    expect(callsHook('\t\t//attribute.onUploadCallback();')).toBe(false);
+    expect(callsHook('foo();\n\t\t// attribute.onUploadCallback();\nbar();')).toBe(false);
+  });
+
+  it('in the installed three neither the native WebGPU backend nor its WebGL2 fallback calls it, and the WebGL backend does', () => {
+    // A bump that makes the node path call it would release arrays on a path with no restore listener.
+    // `three`'s exports map hides its package.json; its main file is `<root>/build/three.cjs`.
+    const root = dirname(dirname(createRequire(import.meta.url).resolve('three')));
+    const read = (rel: string): string => readFileSync(`${root}/src/renderers/${rel}`, 'utf8');
+    expect(callsHook(read('webgl/WebGLAttributes.js'))).toBe(true);
+    expect(callsHook(read('webgpu/utils/WebGPUAttributeUtils.js'))).toBe(false);
+    expect(callsHook(read('webgl-fallback/utils/WebGLAttributeUtils.js'))).toBe(false);
+  });
+});

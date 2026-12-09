@@ -2,7 +2,8 @@
 // Real GLBs (`inf_squad`, the Rifle Squad, 6.8 MiB of vertex data; `sniper_team`, a second rig), real Rapier for the
 // ragdoll, and three's real WebGLRenderer on `fake-gl.ts`, so the callback that frees the arrays is three's own.
 // Each test names the line that turns it red.
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
@@ -10,9 +11,10 @@ import { attributeBytes, isReleased } from '../array-release';
 import { FakeWebGL2RenderingContext, fakeCanvas, makeFakeGl } from '../fake-gl';
 import { loadRapier, type Rapier } from '../physics/rapier';
 import { buildFigures } from '../physics/ragdoll-rig';
-import { holdMeshTemplateOnGpu } from './mesh-geometry-hold';
+import { holdMeshTemplateOnGpu, isHeldGeometry, rebuildHeldOnContextRestore } from './mesh-geometry-hold';
 import { parseGlbHeadless } from './headless-gltf';
 import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } from './mesh-unit';
+import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
 import { attachMeshSilhouette, createMeshSilhouetteMaterial, isSilhouette } from './silhouette';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -151,6 +153,34 @@ describe('a spawn after the upload reads no array', () => {
   });
 });
 
+describe('a held skinned body has its box too', () => {
+  it('the box of every skinned body is three\'s own at the template\'s pose, and a clone\'s `Box3.setFromObject` reads it after the arrays are gone', async () => {
+    // Red if `skinned.computeBoundingBox()` leaves the hold: `setFromObject` then computes it lazily off a null array and throws.
+    const held = await template('inf_squad');
+    const plain = await template('inf_squad');
+    holdMeshTemplateOnGpu(held);
+    drawOnce(renderer(), instantiateMeshUnit(held, 'inf_squad').root);
+    plain.root.updateMatrixWorld(true);
+    const skinned = (root: THREE.Object3D): THREE.SkinnedMesh[] =>
+      meshesOf(root).filter((m): m is THREE.SkinnedMesh => (m as THREE.SkinnedMesh).isSkinnedMesh);
+    const bodies = skinned(held.root);
+    const oracle = skinned(plain.root);
+    expect(bodies.length).toBe(oracle.length);
+    expect(bodies.length).toBeGreaterThan(0);
+    for (let i = 0; i < bodies.length; i++) {
+      oracle[i].computeBoundingBox();
+      expect(bodies[i].boundingBox).not.toBeNull();
+      expect(bodies[i].boundingBox?.min.distanceTo(oracle[i].boundingBox?.min ?? new THREE.Vector3(NaN, NaN, NaN))).toBeLessThan(1e-4);
+      expect(bodies[i].boundingBox?.max.distanceTo(oracle[i].boundingBox?.max ?? new THREE.Vector3(NaN, NaN, NaN))).toBeLessThan(1e-4);
+    }
+    const clone = instantiateMeshUnit(held, 'inf_squad');
+    clone.root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    expect(() => box.setFromObject(clone.root)).not.toThrow();
+    expect(box.isEmpty()).toBe(false);
+  });
+});
+
 describe('a ragdoll still fits its capsules', () => {
   it('the figures of a held, uploaded template equal those of an untouched one, to the last bit', async () => {
     // Red if `recordJointShapes` leaves the hold (the fit then finds no points and every body is the default capsule),
@@ -191,4 +221,161 @@ describe('a ragdoll still fits its capsules', () => {
     const bodies = buildFigures(instantiateMeshUnit(held, 'inf_squad'), held, AT, SEED).figures[0].bodies;
     expect(bodies.map((b) => [b.capsule.radius, b.capsule.halfHeight])).toEqual(radiusHalfHeight);
   }, 60_000);
+});
+
+/** Every shipped rigged figure file: the teams at the top of `art/meshes/` and the civilians' four, as the renderer loads them. */
+function shippedFigures(): { id: string; file: string; faction: 'kdf' | 'civilian'; textured: boolean }[] {
+  const glbs = (dir: string): string[] => readdirSync(`${REPO}art/meshes/${dir}`, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.glb')).map((e) => e.name.slice(0, -4)).sort();
+  return [
+    ...glbs('').map((id) => ({ id, file: `${REPO}art/meshes/${id}.glb`, faction: 'kdf' as const, textured: TEXTURED_INFANTRY_TYPES.has(id) })),
+    ...glbs('civilians').map((id) => ({ id: `civilians/${id}`, file: `${REPO}art/meshes/civilians/${id}.glb`, faction: 'civilian' as const, textured: TEXTURED_INFANTRY_TYPES.has('civilians') })),
+  ];
+}
+
+describe('a spawn after the first upload, on every shipped rigged figure file', () => {
+  it('finds the figure files at all: a bad glob would make every case below vacuous', () => {
+    const ids = shippedFigures().map((f) => f.id);
+    expect(ids.length).toBeGreaterThanOrEqual(30);
+    expect(ids).toContain('inf_squad');
+    expect(ids.some((id) => id.startsWith('civilians/'))).toBe(true);
+  });
+
+  it.each(shippedFigures().map((f) => [f.id, f] as const))('%s: after its template has been uploaded and its arrays are gone, a new clone gets its silhouette and draws', async (_id, f) => {
+    // Red if a team's reader of the arrays is not covered by the hold: a shell built late, a sphere computed late, a box
+    // taken late. Every figure file the renderer loads goes through it, the textured ones and the civilians included.
+    const t = buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(f.file)), f.faction, `${f.id}.glb`, f.textured);
+    holdMeshTemplateOnGpu(t);
+    const r = renderer();
+    drawOnce(r, instantiateMeshUnit(t, f.id).root);
+    for (const m of meshesOf(t.root)) for (const a of attributesOf(m.geometry)) expect(a.array as unknown, `${f.id} ${m.name}`).toBeNull();
+    const late = instantiateMeshUnit(t, f.id);
+    const made = attachMeshSilhouette(late.root, createMeshSilhouetteMaterial('#2F6FD9'));
+    expect(made.length).toBeGreaterThan(0);
+    for (const s of made) expect(s.geometry.getAttribute('position')).toBeTruthy();
+    late.root.updateMatrixWorld(true);
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().makePerspective(-1, 1, 1, -1, 0.01, 1000));
+    for (const m of meshesOf(late.root)) expect(() => frustum.intersectsObject(m)).not.toThrow();
+    expect(() => drawOnce(r, late.root)).not.toThrow();
+  }, 60_000);
+});
+
+describe('every capsule of eight shipped teams is the one the point-list fit made', () => {
+  // Literals, taken from `ragdoll-rig.ts` as it stood at f867ce1b6 (the points-by-joint fit, before the arrays were let go),
+  // on the shipped GLBs with the `AT` and `SEED` above: the figure count, the first figure's body count, a sha-256 prefix of
+  // `JSON.stringify(figures)` (every body of every figure: radius, half height, centre, rotation, joint wiring, to the last
+  // digit) and the first body's capsule in full. A fit that drifts anywhere (a rounded point, a box in the wrong frame, a
+  // kid box taken in the child's frame, a centre or a rotation moved) changes the hash.
+  const PINNED: Record<string, { figures: number; bodies: number; digest: string; first: unknown }> = {
+    inf_squad: { figures: 3, bodies: 11, digest: 'ee9f1ef48f393ead', first: { centre: [31.772298086285147, 0.8807036578655243, 38.60981051309375], rot: [-0.664236797010357, 0.6642367970103571, 0.24246541505423352, -0.24246541505423355], halfHeight: 0.019763973392885593, radius: 0.12145018905945623 } },
+    sniper_team: { figures: 2, bodies: 9, digest: '8ccb9a43eacaff83', first: { centre: [31.690808350474136, 0.890446662902832, 37.702960991014564], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
+    at_team: { figures: 2, bodies: 9, digest: '91c3be6e7afc4fb2', first: { centre: [31.871592862412843, 0.8521024286746979, 37.61713428679356], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
+    mortar_team: { figures: 3, bodies: 11, digest: 'a48126234867928c', first: { centre: [31.285276341713878, 0.8298226594924926, 37.10921581786505], rot: [-0.664236797010357, 0.6642367970103571, 0.24246541505423352, -0.24246541505423355], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
+    rpg_team: { figures: 2, bodies: 9, digest: '60256937a099c85d', first: { centre: [31.544293846384853, 0.8583752512931824, 37.090057169376664], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
+    sarim_rifles: { figures: 3, bodies: 9, digest: '9a7846b58d3a8134', first: { centre: [31.95359569312462, 0.8560561239719391, 38.58449267326671], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
+    inf_medic_squad: { figures: 2, bodies: 9, digest: '678b18447f0e416b', first: { centre: [31.95863946888987, 0.8826404809951782, 37.666365657260876], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },
+    recon_zikit: { figures: 3, bodies: 9, digest: '52596d85671c016b', first: { centre: [31.22172173836421, 0.8444321155548096, 37.67756523242379], rot: [-0.24246541505423352, 0.6642367970103571, -0.664236797010357, -0.24246541505423355], halfHeight: 0.10143481165462555, radius: 0.12821506794864035 } },
+  };
+
+  it.each(Object.keys(PINNED))('%s: held and uploaded, its figures hash to the pre-change digest', async (team) => {
+    // Red if the joint boxes in `joint-shapes.ts` or the frame `ragdoll-rig.ts` reads them in drift by one bit.
+    const held = await template(team);
+    holdMeshTemplateOnGpu(held);
+    drawOnce(renderer(), instantiateMeshUnit(held, team).root);
+    for (const m of meshesOf(held.root)) for (const a of attributesOf(m.geometry)) expect(a.array as unknown).toBeNull();
+    const figures = buildFigures(instantiateMeshUnit(held, team), held, AT, SEED).figures;
+    const want = PINNED[team];
+    expect(figures).toHaveLength(want.figures);
+    expect(figures[0].bodies).toHaveLength(want.bodies);
+    expect(figures[0].bodies[0].capsule).toEqual(want.first);
+    expect(createHash('sha256').update(JSON.stringify(figures)).digest('hex').slice(0, 16)).toBe(want.digest);
+  }, 60_000);
+});
+
+describe('a lost graphics context that comes back (GH-2177, the steward\'s B1)', () => {
+  /** A canvas that keeps its listeners and can be told the context was lost and then restored, as a browser does. */
+  function eventCanvas(): { canvas: HTMLCanvasElement; fire(type: string): void } {
+    const listeners = new Map<string, Set<(e: unknown) => void>>();
+    const canvas = {
+      width: 640, height: 480, style: {}, clientWidth: 640, clientHeight: 480, getContext: () => null,
+      addEventListener: (t: string, f: (e: unknown) => void) => { (listeners.get(t) ?? listeners.set(t, new Set()).get(t) as Set<(e: unknown) => void>).add(f); },
+      removeEventListener: (t: string, f: (e: unknown) => void) => { listeners.get(t)?.delete(f); },
+    } as unknown as HTMLCanvasElement;
+    return { canvas, fire: (type) => { for (const f of [...(listeners.get(type) ?? [])]) f({ preventDefault: () => {} }); } };
+  }
+
+  /** A held, uploaded Rifle Squad clone with its silhouette, in a scene drawn by three's real renderer; plus a mesh nobody held. */
+  async function stage(wire: boolean): Promise<{
+    r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.Camera; reloads: number[]; unheld: THREE.Mesh;
+    lose(): void; restore(): void; off: () => void; figure: THREE.Object3D;
+  }> {
+    (globalThis as unknown as Record<string, unknown>).WebGL2RenderingContext = FakeWebGL2RenderingContext;
+    const { gl } = makeFakeGl();
+    const ec = eventCanvas();
+    // three registers its own context listeners in its constructor, before ours: the order the renderer has.
+    const r = new THREE.WebGLRenderer({ canvas: ec.canvas, context: gl });
+    const t = await template('inf_squad');
+    holdMeshTemplateOnGpu(t);
+    const unit = instantiateMeshUnit(t, 'inf_squad');
+    attachMeshSilhouette(unit.root, createMeshSilhouetteMaterial('#2F6FD9'));
+    const scene = new THREE.Scene();
+    scene.add(unit.root);
+    const unheld = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    unheld.position.set(0.5, 0.2, 0);
+    scene.add(unheld);
+    const cam = new THREE.PerspectiveCamera(40, 4 / 3, 0.01, 100);
+    cam.position.set(0, 0.2, 3);
+    cam.lookAt(0, 0.1, 0);
+    const reloads: number[] = [];
+    const off = wire ? rebuildHeldOnContextRestore(ec.canvas, () => [scene], () => { reloads.push(reloads.length); }) : () => {};
+    r.render(scene, cam);
+    return { r, scene, cam, reloads, unheld, lose: () => { ec.fire('webglcontextlost'); }, restore: () => { ec.fire('webglcontextrestored'); }, off, figure: unit.root };
+  }
+
+  it('premise: with nothing listening, the first render after a restore throws on a held body (the regression the steward found)', async () => {
+    const s = await stage(false);
+    s.lose();
+    s.restore();
+    expect(() => s.r.render(s.scene, s.cam)).toThrow();
+  }, 60_000);
+
+  it('with the listener the render after a restore does not throw, the held bodies are out of the draw, the rest of the scene is not, and the owner is told to reload', async () => {
+    // Red if the listener is not registered (the premise above), if `dropHeldGeometryFromDraw` stops swapping the geometry, or
+    // if it swaps one that was never held (the unheld box would lose its triangles).
+    const s = await stage(true);
+    const heldMeshes = meshesOf(s.figure);
+    expect(heldMeshes.length).toBeGreaterThan(2);
+    expect(heldMeshes.every((m) => isHeldGeometry(m.geometry))).toBe(true);
+    s.r.info.reset();
+    s.r.render(s.scene, s.cam);
+    const before = s.r.info.render.triangles;
+    expect(before).toBeGreaterThan(50_000);
+    s.lose();
+    s.restore();
+    expect(s.reloads).toHaveLength(1);
+    expect(heldMeshes.every((m) => m.geometry.attributes.position === undefined)).toBe(true);
+    s.r.info.reset();
+    expect(() => s.r.render(s.scene, s.cam)).not.toThrow();
+    // Only the box is drawn now: 12 triangles.
+    expect(s.r.info.render.triangles).toBe(12);
+    expect(s.unheld.geometry.attributes.position).toBeDefined();
+  }, 60_000);
+
+  it('the listener comes off: after `off` a restore neither drops the bodies nor asks for a reload, and a canvas with no listeners is tolerated', async () => {
+    const s = await stage(true);
+    const geometries = meshesOf(s.figure).map((m) => m.geometry);
+    s.off();
+    s.restore();
+    expect(s.reloads).toHaveLength(0);
+    expect(meshesOf(s.figure).map((m) => m.geometry)).toEqual(geometries);
+    expect(() => rebuildHeldOnContextRestore({}, () => [], () => {})()).not.toThrow();
+  }, 60_000);
+
+  it('the renderer wires it where it makes its WebGL renderer, takes it off in dispose(), and files each load\'s arguments for the reload', () => {
+    const src = readFileSync(new URL('../ThreeRenderer.ts', import.meta.url), 'utf8');
+    const make = src.slice(src.indexOf('private makeGlRenderer()'), src.indexOf('private async initNodeBackend'));
+    expect(make).toContain('rebuildHeldOnContextRestore(r.domElement, () => [this.scene], () => this.reloadHeldMeshUnits())');
+    const dispose = src.slice(src.indexOf('  dispose(): void {\n    if (this.disposed) return;'));
+    expect(dispose.slice(0, 500)).toContain('this.unwatchHeldRestore()');
+    expect(src).toContain('this.meshUnitLoads.set(unitTypeId, { glbUrl, faction, opts });');
+  });
 });

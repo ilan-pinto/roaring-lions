@@ -1066,12 +1066,22 @@ rides in `asset.extras.rl_source_generator` (list) and `asset.extras.rl_meshy_ta
 
 `ThreeRenderer.loadMeshUnit` ends every team template with `holdMeshTemplateOnGpu` (`units/mesh-geometry-hold.ts`). The
 figure's vertex arrays (position, normal, uv, skinIndex, skinWeight, index) are a JS copy of what the GPU holds, and nothing
-uploads again: the geometry is static, a lost context is terminal in this app, and every ThreeRenderer parses its own
+uploads again while the context lives: the geometry is static, and every ThreeRenderer parses its own
 GLBs (the menu host, the campaign board and each mission boot one, three's file cache is off), so no second renderer
 shares an array. `array-release.ts`'s `releaseAfterUpload` drops each array at its FIRST upload (`onUpload`, which three's
-WebGL backend calls and its WebGPU backend does not, so on the node path the arrays stay: no saving, no harm). It arms the
+WebGL backend calls; in 0.186.1 neither WebGPU backend does, so on the node path the arrays stay: no saving, no harm, pinned
+against the installed three in `array-release.test.ts` because a bump that started calling it would release them on a path with no
+restore listener). It arms the
 interleaved buffer once for a file with a byte stride, and records each size so `memory-inventory.ts` still counts the GPU's bytes.
 A type that never draws never uploads, so it keeps its arrays: the saving is per DRAWN team, not per loaded one.
+
+**A lost context that comes back is not terminal, and three re-uploads every attribute from `attribute.array` (GH-2177 B1).**
+`rebuildHeldOnContextRestore` is registered after three's own listener, next to the terrain's (`makeGlRenderer`): it gives every
+mesh in the scene that draws a held geometry an empty one (three skips a mesh with no position), and `reloadHeldMeshUnits` drops
+each held type (clones off the stage, templates disposed) and calls `loadMeshUnit` again with the arguments it filed in
+`meshUnitLoads`. The frames until the reload lands draw nothing for those figures and do not throw. The pins are
+`ThreeRenderer.held-restore.test.ts` (the renderer end to end) and the last `describe` of `mesh-geometry-hold.test.ts` (three's real
+renderer on `fake-gl.ts`, whose premise test shows the render throws without the listener).
 
 What read those arrays later, and where each now gets it:
 
