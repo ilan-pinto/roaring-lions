@@ -1,0 +1,934 @@
+# The Count: the Roaring Lions campaign, told as a story
+
+**Status:** Proposal for the lead, GH-2176 step 1. Nothing here is canon until the lead approves it.
+
+This is the campaign told as one story, in campaign order. It follows the designed run, where every
+objective is done, primaries and secondaries alike. Mission numbers match the campaign, from 0
+(the tutorial) to 48 (the Line). Each passage ends on its hook, in italics: the reason to play the
+next mission. The tag after the hook says whether the game already shows it (`[shipped]`), or
+whether a story line has to be written into an existing text field in step 3 (`[new: field]`).
+No in-game text will be rewritten from this until the lead approves it. The beat-by-beat design
+behind it is `arc.md`, beside this file.
+
+---
+
+## The story in one paragraph
+
+On the night the road was cut, the Ashwar Front's shafts came up under the Beit Sahwan road, and
+by the end of that week brigade had a number for the people taken from the villages round the
+wire: thirty-two. Idit Zohar wrote it at the top of her board. Shai Hammai held a yard until first
+light and got two of the eleven outside his wire through the gate. He wants the taken back and
+never says so. The war will not let him go straight for them. It sends him north to Sur while the
+Marj still holds people, then east to Naharin when Sur goes quiet, and from the day he leaves the
+Marj until the last mission the board does not move. Each time it does move, it is because he did not fire: a house walked out in
+the dark, a pause kept, a block left standing. Each front's adversary is built to make him fire.
+Under all three runs one road, and Idit follows it from Deir Amun to Jubran Hallaq's gate. Cutting
+it makes Shai a colonel and sends him back to the Marj, where what the road delivered has dug in
+again. The last mission is the Line, in a harbour city. He gives back the square he took and holds
+his fire at the hour. Eight of the taken walk in, and when it is over there is still a number on
+the board.
+
+---
+
+## The people
+
+**Shai Hammai.** A company commander in the 401st "Ari'im" Brigade: thirty-one, competent and
+unremarkable until the night the road was cut. That night he was the senior officer left in the
+post, so he held its yard. He speaks in plans and costs. He has never said aloud how many did not
+come in. He is a Captain at First Light and a Colonel, Ari Actual, by the end, and he celebrates
+none of it.
+
+**Idit Zohar.** The intelligence officer who was in the post that night because that was where
+the map board was. She read the attack off a wall ninety seconds before it came, and from then on
+the board is hers: what is known, how well it is known, and what knowing more will cost. She never
+gives an order. She is the one who says the number.
+
+**Nadir Sahim, file SPADE.** The digger of the Ashwar Front, who prepared the Marj for years before
+the war reached it. He is taken alive at his own shaft head in the fifth mission. After that he is
+answering questions at brigade, and the Marj goes on fighting to the plan he drew.
+
+**Karim Adhal, file LANTERN.** The observer of the Sarim Brigades. He never fires a round, yet he
+chooses where every one of them lands, and he parks his guns beside houses so that answering them
+costs. He is named only after his gun is destroyed, and found on his crest at the end of Sur.
+
+**Jubran Hallaq, file FERRY.** The smuggler of the Rif Cells: a logistician with guns, whose road
+runs through other people's villages and pastures. Idit opens his file in the Marj before she
+knows his name. He will not leave his own gate.
+
+**Whoever is writing the new plan.** No name, no face, no file. After Sahim is taken somebody starts
+a new plan for the Marj: a crew digging where no old paper says to, cells in new houses a year on,
+shafts under the harbour district. Idit never finds him. When the war stops he is still on the far
+side of the Line.
+
+---
+
+## Prologue
+
+### 0 · Working Up
+
+The last week before the war. The battalion lent Captain Shai Hammai a corner of its training area,
+one rifle squad and a drone over the far side of the range. The rest arrived a piece at a time as
+he got to it: a second squad, a jeep, a mortar team. Nothing on that ground was contested. People
+were waiting by the clinic to be brought in, and he brought them in. He learned to look at a target
+before he fired and ask whether the shot was worth taking. Two things that week should have meant
+more than they did: someone had been seen digging by the clinic, and
+someone was digging by the camp. Nothing he lost there came off the roster. Idit Zohar was not
+with him yet. She was in a post on the Beit Sahwan road, where the map board was.
+
+*"That is everything the battalion will hand you. Next week none of it is a demonstration."*
+`[shipped]`
+
+---
+
+## Act I · The Marj (1–22)
+
+The Marj Strip is where the Ashwar Front spent four years digging, under houses, roads and yards.
+On the first night all of that digging came up at once. Shai is a **Captain** commanding a company
+in a yard, because nobody senior is left. The act asks whether the brigade can get back what was
+taken that night, from a district built so that getting anything back means firing into houses.
+
+### 1 · Beit Sahwan — First Light
+
+Four years of digging came up in one night, under the Beit Sahwan road and all round the post
+that kept it open. At first light the post was cut off on every side, and the senior officer still
+inside was a captain. Shai held the yard and waited for the relief column on the road. Idit stood
+at the wall and read the corners to him, each one about ninety seconds before it moved. The villages
+round the wire were full of cells, and the families in them had nowhere else to go. Shai sent
+something fast and got two in before the ring closed. Then the column came up the road, and the
+corners walked back the way they had come, and they did not walk back empty. By the end of that
+week brigade had its number: thirty-two people taken from the villages round the wire and walked
+into Beit Sahwan. Idit wrote it at the top of her board.
+
+*"Eleven were outside the wire at first light. Two came in." The thirty-two were in the town the
+road was named for.* `[shipped + new: BS I situation, drafted in ruling 6]`
+
+### 2 · Beit Sahwan I — Recon
+
+The brigade would fight Beit Sahwan from the outside in, and the first thing it needed was a
+picture. Shai had been lent one of everything the battalion owned and told to build the picture
+without getting drawn into a fight. He pushed the drone east and kept the armour back as a screen.
+Idit put six garrison positions on the board, then an anti-tank pair on the east road and the track
+north of it. The pair had been there long enough to have a range card. She did not like what she
+saw. "Six positions, and every one of them was put there. That is a fire plan, not a picket
+line." Two technicals came off the east road hunting the drone, not him. He brought everyone home.
+
+*"That is the district on a board for the first time." One hand had drawn every mark on it, and
+that hand was digging its way out of town.* `[shipped + new: BS I debrief, one clause, optional]`
+
+### 3 · Beit Sahwan II — Foothold
+
+Fresh spoil was creeping up the dry channel below the western terraces toward the brigade's line.
+It was a crew cutting a shaft out of town, under ground the Ashwar had known for years. Shai took
+the crest of the top terrace and held it while the engineers dug in behind him. He kept the
+engineers alive, because they were the only team he had that could bring a tunnel down. Everything
+the town sent at him had to climb out of the channel first. A technical ran up the north lane with
+passengers, "a taxi, not a gun truck", and dropped an RPG team short of the line. The engineers
+reached the shaft and brought it down: "That is one route they will not have back this year."
+Afterwards Idit counted what the night had cost the other side.
+
+*"They spent a night's men on a line they did not want, to buy a day on a shaft they did."
+Somebody had chosen that trade. In the morning the brigade went into the town to find out who.*
+`[shipped]`
+
+### 4 · Beit Sahwan III — Clearance
+
+The fire plan had a name now. Idit's file called it SPADE, and the man behind it was Nadir Sahim:
+an anti-tank cell over the east road, rifles inside the houses, and Sahim himself in the clinic
+block. People were still sheltering among the buildings, and the clinic was protected. Any heavy
+gun that could see it would be billed for every second it could. Idit already had the positions
+from the first look, so Shai took the cell off the east road and the convoy could move. Then he
+took the town centre with rifles and held it. When the southern reserve left its block and ran for
+the centre, he let it come to him: "Nobody goes into the southern block for any reason." By night
+the town was the brigade's, and the block was still standing. "Both of those were the objective."
+
+*Sahim was not in the clinic block any more. He had gone to the shaft head on the quarry floor, and
+four of the taken had been moved there with him.* `[new: BS III aftermath]`
+
+### 5 · Beit Sahwan IV — Subterranean
+
+Four routes ran under Beit Sahwan, one of them being reopened that morning, and fifteen people were
+still in the streets. Sahim held the north shaft head with the four. The order was people first,
+then the ground, then every route. Nothing heavy went near the four, because a rocket team stood
+over them. Idit found the crew on the west route, and through them she found him: "He keeps his
+diggers close to the work, which is how we found him." Twelve of the fifteen reached the
+collection point, then the four from the shaft head. "All four." For the first time, the board
+moved: twenty-eight. The engineers brought the routes down one at a time. The shaft head was taken
+with Sahim standing on the wrong side of it, above ground and alive. Brigade took the file and said
+nothing else about it.
+
+*"The perimeter is ours. The enclave is not." In Sahim's file was the first page anyone could act
+on, and it pointed to one house in Qasr Liwan.* `[shipped + new: QL I dispatch]`
+
+### 6 · Qasr Liwan I — One House
+
+One of the taken was inside a walled house on the north edge of Qasr Liwan, the Marj's city,
+prepared for years to be fought for from inside. The house had one gate onto the lane and one
+guard on it. The street twelve tiles west was asleep, and would wake on its own in three minutes.
+Anything over the courtyard would wake it at once, the drone included, so Shai looked at the house
+only from the lane and spent the drone on the rest of the edge. Idit found the guard: one man on
+one gate, which meant they did not think anybody knew about the house. A soldier walked the one
+person out through the gate and across the north road before the street finished waking. On the
+way out Idit put a sandbag post at the coast junction on the board. The board read twenty-seven.
+
+*"Nobody had come back out of this city before tonight, and nobody gave us this one." The post
+would still be there when they came back for that corner, and they were coming back to close a
+ring.* `[shipped]`
+
+### 7 · Qasr Liwan II — The Ring
+
+The brigade closed a ring round Qasr Liwan, and south of the city it opened a road across the
+enclave. The road had a name before it had a checkpoint: the Cut. It would divide the Marj for the
+rest of the war. The ring shut in two places forty tiles apart, the seam where the north road met
+the coast and the checkpoint at the city's foot, and both were dug under. Shai held both with a
+second force bought at the camp, and left enough on each to deal with whatever came up. Nine
+residents were in the south quarter's lanes, and six of them walked south through the checkpoint.
+The first people through the Cut were the people who lived behind it. "The Cut is ours. From here
+on it does not get given back."
+
+*"Everything after this crosses that road." The next to cross it would be four of the taken.*
+`[shipped]`
+
+### 8 · Qasr Liwan III — The Pause
+
+A pause was agreed at midnight. While it held, nobody fired across the Cut, and in the morning four
+of the taken would be walked out to the open ground beside it and handed back. Their lines stayed
+out of sight unless one of theirs went down or something of the brigade's crossed the south
+street. Shai put the mortar and the anti-tank team on ambush before anything could identify
+anything, because a tube left to its own judgement is how a pause ends. At ninety seconds the
+party with the four stepped back toward the city. His soldiers walked the four south across the
+Cut, and nothing was fired. Twenty-three. He spent the rest of the quiet building: anti-tank for
+the wheels, rifles for the rest, the water point taken. At four minutes everything they had kept
+out of sight walked at the forward ground, and what he had built held it.
+
+*"That is the whole of what the pause bought." Idit had marked the watch standing in the clinic
+yard, and the clinic yard was next.* `[shipped; a clause naming the yard: new, QL III aftermath,
+optional]`
+
+### 9 · Qasr Liwan IV — The Clinic Yard
+
+The shaft mouth was in the clinic yard, inside the compound's west wall, and their east position
+sat three tiles off the clinic itself. Six people were in the forecourt to the south, under a
+firing position that covered their gate. Which came first, the people or the yard, was Shai's
+choice. He took the yard first, so the crews could not come up under him, and stood the engineers
+beside the mouth while five of the six walked out by the south gate. Rifles and the tank's coaxial
+gun were free beside the clinic. The main gun and the cannon were not, and every round that missed
+was billed. The yard commander went down at his own north gate. The shaft came down and the clinic
+stood: "That is the job, both halves." The yard had had a hole in it, and now it was a yard.
+
+*The shaft had been the mouth of something older: routes under the shore quarter, running toward
+the Cut.* `[new: QL IV aftermath]`
+
+### 10 · Qasr Liwan V — The Pumps
+
+Three deep routes ran under the shore quarter, and one was still being dug toward the Cut. Shai
+held the pump yard on the west edge, the pumps ran for a day, and the shallow routes filled. The
+deep ones did not. The brigade brought those down by hand, one engineer and one watched route at a
+time, because a route counts only while something is watching it. The grid chief went
+down at his own shaft head. "He was running that grid to a plan drawn before the war." Then Idit
+found the crew digging toward the Cut, and for the first time she had nothing to match it
+against. "He is not on any plan I have; he is making one." The city was ringed and cut off from
+the south. "Qasr Liwan is still standing, and so is everybody we walked out of it."
+
+*Seven kilometres up the coast road was the town Sahim had built for this. It was still holding,
+and nobody in it had been given a new order since the morning he was taken.* `[shipped, in KR I's
+dispatch]`
+
+### 11 · Khan Rafid I — House Numbers
+
+Khan Rafid had house numbers, a market day, a clinic and a civic hall, and every one of those was
+why Sahim chose it. He had been answering questions at brigade for a week, and none of his answers
+said who was holding the town now. Four people were stopped in the two Old Town alleys. Across the street, the
+walled ward was the one place they would be safe. Idit found the three posts covering the crossing.
+None of them could put a round inside the ward, and every one could put a round on anyone crossing
+to it. The jeep took two across. When the drone came back over the alley it was empty, because
+the other two had been walked off while it was looking at the souk. Idit found the man giving the
+orders in that block: "He is holding a town to a plan nobody is still writing."
+
+*"Two into the ward and two still in the alley. Four seats, one street and thirty tiles — that
+arithmetic does not get better by being braver." The next order was to hold the ward.* `[shipped]`
+
+### 12 · Khan Rafid II — The Ward
+
+The ward was nine tiles by seven, on a mound inside the ring road, and its low wall stopped men but
+not bullets. Six people in three groups were outside it. Shai held it and brought them in, and the
+enemy did what the brief said they would. They walked into the ward, not round it, "because it is
+the one piece of ground on this map where your guns are the ones that cost you." The cannon was
+billed for every ten seconds it fired inside the wall, so the rifles did the work. A charge squad
+came out of the souk at the gate. It was the only thing on the map that could reach anyone inside,
+and it was stopped short. Four came inside the wall, the market was taken and the west lane
+cleared. "That is the first compound in this district we have stood in without taking it apart."
+
+*That night the block commander moved into the civic hall, the one building in Khan Rafid that
+nothing of the brigade's would touch.* `[new: KR II aftermath]`
+
+### 13 · Khan Rafid III — What You Keep
+
+The man running the block sat in the civic hall, which nothing of theirs would fire on, breach or
+bring down. He would come out only on his own feet. Every structure brought down in Khan Rafid was billed at twice the
+usual rate: eight houses would end the mission. Shai took the souk and held it, and got the people
+out of the walled orchards one pair at a time, each pair when a soldier reached it. The block
+commander walked out of the hall when there was nobody left in his block to hold it with, and went
+down in the street. Six of the eight came into the ward. Then Idit said aloud what she had been
+doing all winter: "I have kept this count since the first night of the war and that is the best of
+them." Shai could say what was still standing, and that was the order.
+
+*"I will write the other two down." Clearing the souk turned up a second floor in the upper souk
+that nobody had been let onto, and two of the taken were held there.* `[new: KR III aftermath]`
+
+### 14 · Khan Rafid IV — Second Floor
+
+The two were held on the second floor of a block in the upper souk, and that night they had been
+brought down to its stair door, in a walled yard with one gate. The houses round the block were
+lived in. A little before four minutes an order would come to the stair door, and the two would be
+walked north. Shai took the guards out of the second-floor windows and sent soldiers up the lane.
+Idit told them which house on its west side she would not turn her back on. When the yard opened,
+the two broke for the nearest soldier and walked the thirty tiles to the vehicles on the south
+road. "The count from First Light moves by two tonight, and I write it down when the road is behind
+you." Twenty-one. It was the last raid of the winter.
+
+*Whatever had kept Khan Rafid armed through the winter had come in by one road, and the road ran
+east through Deir Amun.* `[new: KR IV aftermath]`
+
+### 15 · Deir Amun I — Read the Ground
+
+Everything that ever came into the Marj had come through Deir Amun. The people left in the first
+week of the war. The routes stayed, and all six of them joined the road east under nine empty
+houses and a pump yard on a dry watercourse. A crew was digging the western route that morning,
+and Idit found it still at work. "Nobody has told them to stop." The man who would have told them
+was answering questions at brigade. Shai sent his engineers in with something that could shoot,
+and the route came down. Idit
+marked the digging chief standing on his own spoil, the only man down there who knew where all six
+routes went. A section came up the wadi bed behind them. That watercourse was not dead ground to
+the people who had dug it: "It is a road, and it is theirs."
+
+*"One route down and the crew with it." The other five were on a sheet of paper drawn before the
+war and never checked against the ground. The next one on it was under the pump yard.* `[shipped;
+see item 11 for the debrief fix]`
+
+### 16 · Deir Amun II — Set the Charges
+
+The pump yard was a walled compound on a spur in an S-bend of the wadi. It had one south gate, and
+a stocked route's mouth inside its wall. Fighters came up the bed from both ends, and whoever was
+in the route came up behind the gate. Shai had to hold the yard and bring the route down on the
+same clock. The charge restarted every time the engineer moved, so he kept the fight off the mouth.
+The camp sat four tiles from the centre ford, and not everything coming south was coming for the
+yard, so he kept something between the two. Then the village came down the lane at them. "There
+are nine houses up there and not one person in them." The route came down with whatever was still
+in it. "He built this place so that holding a piece of ground and standing on a door were the same
+act."
+
+*Four routes were left under the village. They had been finished before the war, threw no spoil,
+and the digging chief was standing on top of them.* `[shipped, in DA III's briefing]`
+
+### 17 · Deir Amun III — All Four
+
+The last four routes had been finished before the war, so none of them threw spoil. Only a detector
+with a clear line could find them. The digging chief stood on the raised spoil field south of the
+village and would not go below. Each route Shai dropped took down whoever was stocked in it, and
+one surfaced on the brigade's own road east, so he worked them in an order and meant it. All four came down, and the chief went down on his own spoil. That night the SPADE file
+closed. "Taking the man never stopped any of it — the ground was the thing he was." But the stock
+in those routes had not been made in the Marj. It had come in along the road east, and Idit opened
+a new file on whoever had sent it. She called it FERRY.
+
+*The brigades went home in the spring, and one battalion stayed on the Cut. The Marj was quiet
+until the autumn. Twenty-one were still on the board, and the Marj had one stronghold left, at its
+southern end, against the Fence.* `[shipped + new: DA III debrief, FERRY opened]`
+
+### 18 · Bir Tarsha I — The Gate Road
+
+The brigades came back in the autumn. Bir Tarsha had one road, and it ended at a gate in the Fence,
+a fence nobody fired across. Past it was the edge of the Badlands, and a round over it was the most
+expensive round Shai could fire. Eight residents were still in the west quarter. Works ran east
+along the Fence Road, and nobody knew who manned them. Idit read the garrison at the gate: a rifle
+cell, a missile team and a rocket team, with more in the blocks behind them that she could not
+read. Shai walked six residents out to the refuge before he looked east, because a crew you did not
+find is a crew the next fight finds for you. On the way out Idit marked the crew on the east works.
+"The next time we come down this road I can tell you which posts are theirs."
+
+*"The gate has a name and six are out of the west quarter. The works along the Fence Road are
+still half a picture." The gate came first.* `[shipped]`
+
+### 19 · Bir Tarsha II — The Gate
+
+The gate was a two-tile gap in the Fence between two concrete blocks, and two pushes were expected
+from the east end of the Fence Road. Ten residents waited on the cross road north of the safe
+quarter, under a mortar laid on that road. Shai bought infantry and armour at the camp and needed
+both. He held the gate and walked seven residents into the safe quarter. A round near the quarter,
+or over the Fence behind him, would have been billed above anything the gate was worth. He had
+rifles to spare, so he took the terminal's roof as well, and every window on the Fence Road was
+looking at him from his own side. "The gate is ours, and the safe quarter is still a quarter. The
+camp stays."
+
+*From the gate the camp quarter was in plain sight: two apartment blocks, ten tiles apart, with two
+of the taken in each.* `[new: BT II aftermath]`
+
+### 20 · Bir Tarsha III — Two Houses
+
+The two blocks stood ten tiles apart, and each held two of the taken among its neighbours. A
+missile team on each roof watched the yards. A shot at one block warned the other, and twenty
+seconds later its team would be across the lane. So Shai went in at both together, with rifles and
+breachers, because a cannon round into a lived-in block cost fourteen Conduct and a second ended
+the mission. "West door is open. Do not stop in the yard." "East door is open. The lane is the
+dangerous half." Three of the taken came out to the extraction on the north edge. "I will count
+them again when you are clear of the lane." She did, and the board read eighteen. The fourth was
+still in the camp quarter. Two houses were never meant to be taken at once, and the camp quarter
+had that to remember.
+
+*Between the quarter and the Fence ran a belt of works thirty tiles long, and the crew Idit had half
+read from the gate road was on it.* `[shipped, in BT IV's briefing]`
+
+### 21 · Bir Tarsha IV — The Blade Line
+
+The belt was firing positions, posts, workshops, berms and three shafts. It ran between the Fence
+and a hamlet eight tiles north, and people lived in the hamlet. Shai was given four armoured blades,
+the most destructive thing he had ever held, and the test was what they did not touch. Because the
+east works crew was on Idit's board, he knew which posts were theirs. A blade that passed a berm did
+not take it, so every work was its own order. Missile teams opened from the hamlet's lee to draw the
+answer into the houses, and the answer went in with rifles. Once the blades had passed, a shaft
+vented behind them. All three shafts came down, the belt was level, and all four blades came
+through to the far gate. "Nothing stands on the Fence Road that was not put there by the people who
+left it." The hamlet was still standing.
+
+*Three shafts were down and the belt ran over nothing. What ran under the Fence Road itself went
+deeper.* `[new: BT IV collapse say]`
+
+### 22 · Bir Tarsha V — Under the Fence
+
+Five routes ran under the Fence Road toward the border. The engineers' survey had found a concrete
+chamber at the head of one, on the surface, with one person inside, alone. The mission would end
+the moment the last route fell, so whether to walk that person out first was Shai's call. He made
+it: "Walk that one person out before you touch the last route." One out and walking, with time
+still on the clock. "That is the one that counts." Seventeen. When a third of their cells were
+down, the block commander's post began to empty north. He went down before he was clear of it, and
+the rest went north without him. The routes came down, and the Fence Road ran over nothing. Brigade
+gave Shai a third star. "Nobody said promotion — they handed him a wider map and a longer list of
+towns." The Marj's names stayed on the board.
+
+*"What was left of the Marj went north, and the brigade did not follow." It had somewhere else to
+go.* `[shipped + new: Major promotion line, the names on the board]`
+
+---
+
+## Act II · Sur (23–32)
+
+Seventeen of the taken were still on Idit's board when the brigade went north. In Sur the Sarim
+Brigades fire rockets on Kedem's north from guns that never see what they hit. The man who chooses
+where the rockets land is never where anybody is looking. Shai is a **Major**. The act asks whether
+you can reach a man like that.
+
+### 23 · Tel Marum I — The Gateway
+
+For a week the north woke to rockets, and nobody could say where they came from. No launch had been
+seen and no line plotted. Somebody had been looking at the north for a long time. The brigade came
+up the valley at Tel Marum with a drone in front of it. Shai kept the metal in the hollow behind
+the knoll line, out of the battery's reach, and walked the herders off the valley floor to the
+muster ground before the battery found the range. Idit built the picture: two missile pockets on
+the flank spurs, and the tube behind the rock band, thirty-eight tiles out, able to see six. Then,
+on the west lip, a man lying still with the whole valley in front of him. "Everything that has
+fallen on the north fell because a man was doing that." The order had been to bring back the
+picture, not casualties, and Shai did.
+
+*The tube "has never once seen the thing it was firing at." The man on the west lip had, and the
+next order was to take him off it.* `[shipped]`
+
+### 24 · Tel Marum II — The Start Line
+
+The battery could not see past the wall, and it did not need to. It fired wherever the Sarim line
+could see, and the best eyes on that ground belonged to the man on the west shelf. Shai held the
+approach while the engineers marked the start line, and burned the cache in the draw that fed the
+wall's pockets. The slope climbed in three terraces, each hiding the ground at its foot from the
+one above, and he picked his ground before he could be forced onto it. The observer went down.
+"Count the next thirty seconds — anything that still lands is being called by somebody else."
+Rounds still landed. Idit looked at what had burned in the draw and knew it. It was the same stock
+the brigade had found in the routes under Deir Amun, and she put it in the FERRY file.
+
+*"One eye off that ground and the rounds kept coming. That is the front, not a bad night." Whoever
+was calling them was not on this slope.* `[shipped + new: TM II raze say, the stock]`
+
+### 25 · Tel Marum III — The Pass
+
+There were two ways through the wall and neither was free. The wide saddle lay under both missile
+pockets. The narrow one was ten tiles longer, under the rockets, and passable on foot and to
+nothing on wheels or tracks. Halfway up it, a rifle team kept the relay that carried corrections to
+the battery. The battery stood two tiles from a town block, the one place heavy ordnance was sure
+to land. Shai took the pass and cut the relay. He walked people out of the block to the approach,
+and he destroyed the battery without putting a round into the block. "The tube is down and the
+north can sleep tonight." Then Idit gave the man behind it a file: "Whoever was telling it where to
+fire has not been on this ground once — the file calls him LANTERN." Shai said only, "The block
+behind it is still standing, which is the only part of this I will be asked about."
+
+*LANTERN was further in. The road to him crossed twelve kilometres of pass that somebody had
+driven, priced and left.* `[shipped, in QH I's dispatch]`
+
+### 26 · Qarn Hadid I — Both Gates
+
+For two weeks the brigade had driven round the pass road. Nobody had ever fought over it.
+Somebody had come through it with a machine, priced it and gone on. At Qarn Hadid the wall had two
+ways through: a shoulder at the crest, and a notch at plain level with a ditch across it. Men went
+low and vehicles went high. Idit pushed the drone through the notch and put a post over each gate on
+the board. She also found a battery in the hollow behind the start line, on the brigade's own side
+of the wall, its eye on the boulder bench, and an anti-tank pair on a second ditch nobody had drawn.
+Shai drove east for four people stopped on the pass road and brought two back. The other two were
+walked off it while the drone was over the wall. "This is the first ground where the map was the
+intelligence."
+
+*The high gate was shut with four tiles of poured concrete. The drone had brought back men, not
+masonry, so the concrete was never on the board.* `[shipped, in QH II's briefing]`
+
+### 27 · Qarn Hadid II — The Shoulder
+
+Shai sent the infantry low through the notch while the engineers brought the revetment down. Until
+it fell, nothing on wheels or tracks could go north of the wall, and any armour he bought waited
+behind it. The section in the revetment left it and went east to the notch, so he was opening a gate
+they had stopped defending. Then he held both gates, knowing neither could support the other. The
+infantry took the hollow behind the start line and found it empty, and the observer on the bench
+went down. "The battery still has its range card and nobody left to read it out." The revetment
+came down. "The crest is a road. It took five minutes of standing still under fire to make it one,
+and he poured it in an afternoon a year before we came." Adhal had prepared Sur the way Sahim had
+prepared the Marj.
+
+*"He took the tube north through a gate you have not opened yet." The last gate was the village
+road.* `[shipped]`
+
+### 28 · Qarn Hadid III — The Village Road
+
+A second ditch crossed the fields before the village, with a way round each end: west under a
+terraced knoll, east through a thorn grove. Five people were still in the village, and the clinic
+yard they would walk to was protected. Shai took the knoll with infantry first, so the armour walked
+in behind him rather than under a missile. The relay crew on the knoll went down with their mast:
+"It never saw one thing on this map but the high gate — it was the wire." The village garrison gave
+him the town and climbed for the hill, and he took both. Three people walked to the clinic yard, and
+nothing heavier than a rifle went into it. In the thorn grove Idit marked one more post. "The same
+idea is waiting for us there."
+
+*"The road is open. It was cut by a man who has never been here." The basin he watched from was
+next.* `[shipped + new: UZ I dispatch]`
+
+### 29 · Umm Zeitoun I — Cold Ground
+
+Umm Zeitoun was an open basin with no gate to force, and four hills over its floor each watched a
+different piece of it. Three people were at the wells on the west flank, and they would not be left
+there long. The drone could have the near hills for nothing. The northern crest sat inside a missile
+team's air envelope, and looking at it would cost the drone. Idit took the cheap looks first. Then
+she priced the last look in the drone's life and paid it. Four posts went on the board: the crest,
+both horns, and a shed on the stone knoll four tiles from the wadi road. "That is the eye that
+matters to the people at the wells, not to us." Shai walked two people down into the wadi. The third
+was walked north between the hills while they were looking at the hills. "It is the first night on
+this front we have finished holding more than we started with."
+
+*The shed on the stone knoll was still watching the wadi road. The next order was to build a camp
+under its eye and level it.* `[shipped]`
+
+### 30 · Umm Zeitoun II — The Long Look
+
+A rocket tube south of the basin could reach the crest line, and the observer in the shed told it
+where to fire. The bowl behind the crest was hidden from every eye, and Shai held the crest while the
+engineers built a camp in it. Supply came in on the long road off the west rim, and it came at half the
+rate whenever the enemy stood on it unopposed, so he kept it clear and spent supply as it arrived. The
+observer went down inside his shed, and the shed came down after him. "Post is down. Nobody replaces
+an observer on a heap of blocks — they replace him on the next hill." When a third of what was in
+front of him had broken, the battery pulled north and out of reach. "Four minutes on the line, a
+camp behind it, and one less hill in this basin with a man on it."
+
+*The next hills were the two horns, with a hamlet between them.* `[shipped]`
+
+### 31 · Umm Zeitoun III — Blinding
+
+Each horn held a post. The western sat on scree that nothing on tracks could climb. The eastern had
+an anti-tank team on a bare glacis. Six people were in the hamlet between them, and nobody inside it
+could see out. Shai split the force before anything moved and sent half to each horn. The tubes and
+the cannon were billed against a floor of forty-five, so the horns were taken with rifles. "West
+horn is blind. Half the floor belongs to nobody now." "East horn is blind." When he hit them hard,
+the battery came south, where it could reach the hamlet and the road out of it, and four people
+walked out to the wadi all the same. Then Idit found the man the posts had been reporting to, on the
+northern crest, thirty-four tiles out. "That is Karim Adhal. Two towns of his work and this is the
+first time anybody has had his ground." "We took it with rifles because conduct is the equipment."
+
+*With both horns blind, every report left in the basin went one way: north, to the crest over the
+depot, where Adhal was.* `[new: UZ III aftermath]`
+
+### 32 · Umm Zeitoun IV — The Stockpile
+
+The depot was three buildings on the high northern shelf, with one ramp up from the south, and Adhal
+was across the ravine from it. Shai sent the charges into the depot walls and the infantry up the west track for
+the crest. Four porters were on the depot ground. Three came off it to the shelf, and no charge went
+in near them. The battery pulled west, and for once the enemy spoke on the net: "The tube was never
+what had to see — that has been on the hill since long before the first rocket, and it does not
+close." The depot came down. Adhal went over the back of the crest, and whoever wanted him had to
+climb. They took him off the crest with the whole basin still in front of him. "He never fired a
+round in this war and he chose where every one of them landed." Nothing fell on the north that
+morning, or the morning after.
+
+*Brigade put a fourth star on the slip. "The tubes came up a road, and the road is not in Sur."
+Apart from the count, the one file still open on Idit's board was FERRY.* `[shipped]`
+
+---
+
+## Act III · Naharin (33–40)
+
+Sur was quiet, and the board still read seventeen. Naharin is the corridor the Rif Cells have run for
+four years: a road through other people's villages and pastures, and Jubran Hallaq's freight comes up
+it. Shai is a **Lieutenant Colonel**. The north has not been shelled since the crest, and Idit notices
+that he has not mentioned it once. The act asks whether you can cut a road without cutting the people who live on
+it.
+
+### 33 · Wadi Halam I — The Fords
+
+The corridor into Naharin had carried somebody else's war for four years, and the people who lived
+on it carried it by hand. The spring before, one hamlet had stopped hauling for Jubran Hallaq.
+Nobody on that road had stopped since. That night the name went into Idit's file, beside FERRY.
+Naharin opened at the wadi, at two fords, and the Rif who worked the corridor scattered the moment
+they were seen. Shai pushed a screen across the tree line and held the ford watch while the column
+crossed behind him. Four people who carried for Hallaq were stuck on the south ford, and three
+walked off it to the refuge. "They were on his road because somebody put them on it; tonight they
+are not." Idit found four dispersal sites, and not one of them was a position. Riders came at both
+fords, a few at a time, and Shai did not chase what ran.
+
+*"There is nothing here to take, only a road." East of the wadi, on the pasture, stood the road's
+forward store.* `[shipped + new: WH I, FERRY gets its name]`
+
+### 34 · Wadi Halam II — Grazing Ground
+
+The pasture east of the wadi was open grazing crossed by long earth bunds, and the Rif knew that
+ground as well as anyone. Shai dug in on it while the engineers laid the crossing behind him. He
+fought from the bunds, so the raiders had to cross open grass to reach him. They came off the north,
+then the south, then the east. "There is no direction this pasture is safe from, which is why they
+gave you a field and not a hill." Only uncontested minutes counted, and he got five of them. The shed
+on the western edge burned, and the pump house with it. Idit read what had been in the shed: "Half of
+what was in it was routed on to Sur. This ground is not the end of his road; it is the middle of it."
+The brigade was east of the wadi for the first time in the war.
+
+*The raiders broke off east, and Idit would not call it a rout: "They will be back on the same trucks
+inside a week."* `[shipped]`
+
+### 35 · Wadi Halam III — The Cattle Track
+
+They came back. Hallaq's man on this ground was at the north hide, with a technical he would run if
+he had to, and four herders were out on the cattle track with their animals. Swarms rode in with the
+counter-raid, out of the crates Hallaq had been running up the corridor, and a laser carrier burned
+them down standing still. Idit asked for eyes on the southern hide, got them, and stopped there.
+"That is the hide, and I am not asking for a second one. What is left in those bunds we can read off
+the ground afterwards; the herd on the track cannot wait for me to be sure." The herders reached the
+refuge with the herd. The commander ran for the east track, and Shai took the shot that was there
+without taking the bunds off the map to chase him. "He does not know where the rockets went; he
+knows which nights the fords were clear."
+
+*"And that is what puts us at the depot." The depot was in reach. The next week, the rain came.*
+`[shipped]`
+
+### 36 · Ein Qasab I — The Causeways
+
+The rains came the week after the cattle track, and both fords went under. Hallaq did not stop for
+weather. His loads went down to the old marsh causeways, and where a truck could not go, the people
+beside the marsh carried them. Shai put the sniper on the west ridge and kept the drone off the east
+crest, where a gun truck owned the sky. Idit found four positions, every one of them tied to the two
+causeways. "A Rif cell with nowhere to drive to is a position, for once." She marked a cell lying up
+in the reeds beside the carriers' causeway. Every round into those reeds was billed where it landed,
+because the carriers were standing beside them. Three carriers reached the refuge before the next
+load moved. "Whatever goes onto that causeway next, it goes without them."
+
+*"This is the first week of the war the Rif have had to stand still for us." What they were waiting
+on was in a barn, waiting for the rain to stop.* `[shipped]`
+
+### 37 · Ein Qasab II — Dead Ground
+
+The farm in the hollow was the winter road's staging post, and drone crates waited in its barn. The
+crests on either side stood four levels above the hollow, and nothing coming off the north downs
+could be seen until it topped them. Shai had the logistics for one outpost. He put it on the crest,
+where it could see them coming, and not in the hollow, where it would see nothing. Every wheel from
+the east came through one two-tile gap in the ridge, one rider at a time. Two people stood in the
+yard between the house and the barn, so the barn was burned with charges, clean and slow. "Crates,
+fuel and launch rails, under the hay." The swarms over the cattle track had come out of barns like
+this one. As a truck in the north saddle started down the track for the farm, Idit put it on the
+board.
+
+*"Wherever it is parked when we reach the causeway head, it is on the board now." The causeway head
+was next.* `[shipped]`
+
+### 38 · Ein Qasab III — One Road
+
+Below the hamlet the fen was two reed channels with one causeway over them, and every vehicle
+crossed on it. Hallaq's man on the winter road was in the yard at the causeway head, with the stock
+barn beside him. Shai bought feet, because a squad can wade where wheels cannot, and put something
+on the lip before anyone set foot on the mill islet. When they did, the man ran up through the
+hamlet for the north road, and he was stopped beyond the houses, where a shot was not billed. There
+were people in the mill. The hamlet had sent them down to the one building on the fen with a floor
+above the water. "He knew which causeway would carry a truck on which night, and nobody else on that bank does."
+The stock burned. The manifests did not, and Idit read them.
+
+*"Every load in that barn was addressed to one yard, east of the village at Wadi Halam." When the
+water went down, the village came first.* `[shipped]`
+
+### 39 · Wadi Halam IV — Wadi Halam
+
+The water went down. Seven houses in the village were held by cells and RPG teams, one of them
+guarding Hallaq's cache, and people still lived in the rest. The civic hall was protected. Shai took
+the village and held it. He walked three people out to the refuge on the road west before the
+fighting closed it, and took the cache's guard. "That is not a fighter, that is a book-keeper with a
+launcher." Two technicals ran for the village centre from the south hide and did not reach it.
+Afterwards the rating came back, and Shai read it in a way nobody had asked him to. "Twenty-three
+points. Eighteen of them were the order and five were how we carried it out, and only the five are
+mine."
+
+*What the book-keeper had been holding "names the depot east of here and says how much of it is
+still full."* `[shipped]`
+
+### 40 · Wadi Halam V — Break the Depot
+
+Hallaq's depot was eight structures on an embankment with one ramp, an RPG team at the gate and gun
+trucks in the wire. Shai was given a bulldozer to raze it, the slowest thing on the map, which
+levelled whatever it stopped beside. The straight line to the depot ran through the village. The
+river road to the south cost a little time and nothing else, and he took the river road. On the
+net a voice said what the yard was worth: "The yard can be rebuilt in a season. The road was here before the yard and it will be here after it."
+The man at the gate was Jubran Hallaq, and he did not leave it. The depot came down. "The charges
+under Beit Sahwan came up this road, and so did the rockets that fell on the north." Brigade signed
+the file at first light, the hour the relief had reached the yard on the Beit Sahwan road. They gave
+Shai the Ari'im, all of it. "They are giving me the brigade because the corridor is cut, and it is
+cut because you kept off the village."
+
+*What the road had already carried was in the Marj, and so were the names still on Idit's board.
+The brigade was going back.* `[shipped + new: JN I dispatch, the reason to go back]`
+
+---
+
+## Act IV · The Return (41–48)
+
+Naharin was closed, the brigade was Shai's, and on the net he was Ari Actual now. He is a
+**Colonel**. A year had gone by in the Marj, and somebody no file had a name for had used it to
+rebuild. Seventeen were still on the board. The act asks whether you can give ground back.
+
+### 41 · Jurf Nadi I — Ground Taken Twice
+
+The brigade went back to the camp quarter north of Beit Sahwan, which it had taken in the first
+month, and the quarter had filled again. Idit's picture of it was a year old: four cells named, none
+placed. Residents were leaving by the order road under an evacuation order, in two crowds with a
+belt on the road between them. Shai walked them down it first, because a cell is still there
+tomorrow and the people on that road are not. At two minutes a cell began walking six more people
+west off the north lane, unhurried, stopping whenever they stopped. It was the first night again,
+in front of him, and this time one of his was close enough. Four of the six came down the order
+road. "That walk ended with us, not at the west edge." Idit found the four cells. "The quarter has
+the same number of cells it had a year ago, and none of them in the same houses." Whoever was
+writing the new plan had moved every one.
+
+*"My picture of the quarter is a morning old now instead of a year, and it is worse than the old
+one." Everyone left in it would come out through one checkpoint.* `[shipped]`
+
+### 42 · Jurf Nadi II — The Checkpoint
+
+Everyone left in the quarter came out through the checkpoint where the order road crossed the ring,
+and some cells were expected to come out among them. Shai held the checkpoint and got fourteen
+residents through. Two cells came out of the lane houses onto the residents' road with the people
+between them and the brigade. They were cells Idit had named in the quarter. The order was to let
+the people pass before the rifles answered, and the rifles waited. The tank's gun and the mortar
+were billed for every resident they reached. When the orchard mortar started firing, Idit told him
+that the gaps between its rounds were the time to move people through. The orchard edge was taken
+and held. "Whatever walked out of the quarter today walked out past us."
+
+*The cells she had named were back in four houses on the main lane, with belts on the doors.*
+`[shipped, in JN III's briefing]`
+
+### 43 · Jurf Nadi III — Rigged Streets
+
+Four houses on the main lane held the cells Idit had named, their doors belted. She had marked the
+crew in the square on the first day back, so she could say where the belts were. The charge chief
+ran a workshop in the north of the square. A demolition squad that halted on the main lane would set
+a charge in the nearest house, so Shai sent the demolishers the long way round, up the order road
+and west along the north lane. Where a house had to be cleared without the gun, he paid in
+logistics for a rifle squad from the camp, not in the lane. The workshop came down. "The belts in
+this quarter came out of that yard." The charge chief walked west for the edge and did not reach
+it. "The main lane is still a street, and the people who left it can come back to one."
+
+*The workshop's crews had used routes running north to the fence hamlet and the Kedem fence, the
+last of the northern ones.* `[new: JN III aftermath]`
+
+### 44 · Jurf Nadi IV — The Complex
+
+Five routes ran from the fence hamlet's side to the Kedem fence, and none could be mapped from
+outside. The complex yard held their commander, a mortar and three firing positions, beside a
+hamlet where people lived. Shai brought the routes down with the engineers first, then levelled the
+yard with the bulldozer, one order a tile. Rifles opened from the hamlet's lee onto the yard, and
+rifles answered them. When four in ten of his people were down, the commander made for the fence
+track, and he did not reach its end. "Nothing runs under the north of the Marj to the fence
+tonight." A ceasefire took hold that week. The brigade went back to a strip along the Kedem side,
+and the residents came home to the camp quarter.
+
+*"For as long as it held."* `[shipped]`
+
+### 45 · Mina Sahil I — Held Ground
+
+The ceasefire ended the way the first pause had, all at once and without a word across the Cut. The
+brigade went back into Qasr Liwan by its harbour district, Mina Sahil, and this time the order was
+to take ground and keep it. Two quarters faced a cleared band that the Front had dug into a firing
+line. Shai held both quarters and worked the band level from its east edge, because a blade halted
+on the west edge would level a house with nobody ordering it. Then shafts opened inside both
+quarters, behind whoever was holding them. "They were dug in long before we came back." Whoever was
+writing the new plan had written this into it while the brigade sat on its strip by the fence. Idit
+marked two cells in the city edge houses as the mortar's eyes. They would not get the first shot.
+
+*"The city edge has nothing left in front of it, and it knows what comes next."* `[shipped]`
+
+### 46 · Mina Sahil II — The City Edge
+
+Thirty residents of the city's south edge had been told to cross the Cut by the road the first
+winter's residents had taken. They waited in three groups by a garden wall, and a barricade held by
+two cells blocked one group. Shai took the ring road junction. He brought the barricade down with
+four demolition orders, not one round from a tank three tiles from the people behind it. He walked
+the residents with as few soldiers as the walk needed, because the mortar fired on whatever the
+cells could see at the crossing. The observer in the customs house walked west for the harbour and
+did not get there. "The Cut again. It was a checkpoint in the first winter, and it is still the only
+road south that everybody knows." Twenty-four crossed. "I will give brigade the number myself."
+
+*"The ring road is ours, and the Cut is still a road people can cross. It is the second time this
+war it has had to be." Behind the ring road was the harbour, mapped except for its mouth.*
+`[shipped + new: MS II aftermath, optional]`
+
+### 47 · Mina Sahil III — The Harbour
+
+The harbour was mapped except for one corner, the harbour mouth beyond the north quay's warehouses.
+The south quay was works and berms, and hollow underneath. A cellar opened at its south end and two
+cells came up behind the works. Shai took the harbour square and levelled the south quay, one berm to
+an order, and kept the blades out of the city edge houses. Eight residents came off the north quay
+to the refuge. They had lived on that quay through the whole war. The harbour office had been shut
+since the first winter. Idit spent one look on the one corner worth it. "Two in the harbour mouth, a
+rifle cell and a missile team, sitting where nobody looks." Whatever was in there had chosen the
+place for exactly that. "That is the harbour, and there is no more of the city behind it to go
+into."
+
+*That night a ceasefire was agreed. It had an hour and a Line, and the harbour mouth Idit had found
+was on the far side of the Line.* `[shipped, in MS IV's dispatch]`
+
+### 48 · Mina Sahil IV — The Line
+
+The terms took effect at the hour, five and a half minutes from step-off. From then on nothing of the
+brigade's could stand west of the Line, and the square Shai had taken was now on the far side of it.
+The terms named eight of the taken, who would walk to the north crossing, four at once and four at
+three minutes. Shai brought everything back: the squads out of the square, the tank from the ring
+junction, the carrier off the south quay, losing none. Someone stood over the north crossing, twice.
+"The first four are walking to the north crossing from the harbour mouth. Nobody is walking with
+them." Then four more came, the same way, and all eight were in before the hour. The cell from the
+harbour mouth fired on the road back from the square, and Shai answered nothing into the houses.
+"That is the hour. Hold your fire on everything west of the Line." The firing along the Line stopped,
+and by evening it had not started again. It was a stop, and nobody said it was more. Whoever had written
+the new plan was never found. He was somewhere on the other side of it.
+
+*"I have the count, and I will say it."* `[shipped]`
+
+### After the Line
+
+The board stayed up one more morning. Every front on it was closed. At the top, where Idit had
+written thirty-two in the first week, it now said nine still out.
+
+"That was the last question on the board. Three fronts, and nothing left on the wall to read."
+
+"Leave it up one more morning. I want to look at what is still standing on it."
+
+She looked at the number for a while. Nobody could have said they were the same people, and she did
+not say so. It was the same number.
+
+"Nine did not come in at First Light. I have said it at every town since, because you would not."
+
+"Say it once more. Then take it down."
+
+*She said it once more. Then she took it down.*
+
+---
+
+## What changed from storyline.md, and why
+
+Each item is a separate ruling. D and L items come from `arc.md`. S items are new in this prose.
+
+1. **D-1, the through-line.** It becomes: *you begin counting the people outside a wire you could
+   not open, and you end bringing your own back behind a line, with the count not at zero.* The old
+   line stays true inside it.
+2. **D-2, the act questions.** I *can you get them back?*, II *can you reach?*, III *can you cut a
+   road without cutting its people?*, IV *can you give it back?* "Can you stop?" moves to the Line,
+   where it is literal.
+3. **D-3, FERRY's file opens at Deir Amun III**, before Hallaq's name is known at Wadi Halam I.
+   Idit always names the file before the face, and the road needs a seed in Act I.
+4. **D-4, a cross-front link in Sur.** The cache at Tel Marum II is the same stock as the stock
+   under Deir Amun, so the player sees that the fronts are one war before Wadi Halam V says it.
+5. **D-5, Sahim's last story beat is Deir Amun III.** After that he is never seen again, in Act IV
+   or in any terms.
+6. **D-6, the Marj's adversary for missions 6–22 is Sahim's plan.** "He" in those briefings means
+   the plan. No new villain.
+7. **D-7, the ending owns the remainder on the board**, and no static line ever states it.
+8. **D-8, `debrief.closing.3`** ("I have said it at every town since"). In this prose the line is
+   true, because the board is Idit's voice: it shows the count between every pair of missions, and
+   the story says the number at every move and at every act opening. **Recommendation: keep the
+   line as shipped if the lead accepts that reading.** Otherwise use the arc's amendment ("I have
+   kept it on the board at every town since").
+9. **D-9, promotion lines carry the cost of each act boundary.** The Major line, or the narration
+   around it, says the Marj's names stay on the board when the brigade goes north.
+10. **D-10, new story-voice text.** This prose needs 17 lines: aftermaths at BS III, QL IV, KR II,
+    KR III, KR IV, BT II, UZ III and JN III; new or rewritten dispatches at QL I, UZ I and JN I;
+    changes to the BS I situation, the DA III debrief, the TM II raze `say`, the BT IV collapse
+    `say` and a WH I beat that joins Hallaq's name to FERRY; and the Major promotion line. Three
+    more are optional: the BS I debrief, the QL III aftermath and the MS II aftermath. All of them
+    play on every win, and none states an outcome a run might not have (D9).
+11. **D-11, continuity fixes.** Deir Amun I's "in a cell for a week" repeats Khan Rafid I's "a
+    week". Umm Zeitoun IV's "Two towns, seven missions" predates Qarn Hadid: Sur is three towns and
+    ten missions. **S addition:** Deir Amun I's `say` and debrief both put Sahim "in a cell". That
+    is a place. The prose only ever has him "answering questions at brigade", and step 3 should
+    make Deir Amun I match.
+12. **L-a, the unnamed successor thread** (QL V, BT V, JN I, MS I, MS III, MS IV). He is never
+    named or found. If the lead reads him as a villain by another name, drop the thread: Act IV
+    still stands on the count.
+13. **L-b, JN I's dispatch** (approved text) gains the reason to go back: the taken who are still
+    out.
+14. **L-c, no named Act IV adversary.** One would need a screened name, a portrait and a `villains`
+    entry, and it would depart from LD-8.
+15. **S-1, the ending's nine.** This is the full run's true number in the story (32 − 4 − 1 − 4 −
+    2 − 3 − 1 − 8). **The board shows nine only after engine item G-MS3 lands** (the board writes
+    the Line's eight instead of six), **and only on a full run**: the four at the shaft head and
+    the one in the chamber are secondaries. Before G-MS3, the full run's board reads eleven, and a
+    primaries-only run reads sixteen. No in-game static text states the number (ruling D9); the
+    prose can, because it tells one run.
+16. **S-2, Bir Tarsha III is told as three.** The objective asks for three of the four, and three is
+    what the board writes, so the prose and the board agree on nine. A player who brings out the
+    fourth is told so by the shipped aftermath ("or four"), but the board does not count that person. If
+    the lead wants the prose to say four, the story's ending becomes eight and the echo is lost.
+17. **S-3, the two nines are never said to be the same people.** The prose never says that the
+    thirty-two include the nine who did not come in at First Light, or that the last nine are any
+    of them. The arc's §1 sentence "nine of them were the ones Shai could not get through his own
+    gate" is dropped for that reason. Idit notices the number, not the people.
+18. **S-4, Tel Marum I's dispatch has its own "nine"** ("one settlement took nine before the sirens
+    stopped"). The prose leaves that number out, so the ending's nine stands alone. Whether step 3
+    changes the dispatch is the lead's call; the arc says keep it and do not point at it.
+19. **S-5, the board counts only the first week's thirty-two.** People walked off a map later
+    (Khan Rafid I, Qarn Hadid I, Umm Zeitoun I, and Mina Sahil II's remainder at the clock) are told
+    where they happen and are never on the board. The prose leaves out Mina Sahil II's "has been
+    taken, and I have the number", so the ending's count stays clean. The lead may want the board's
+    scope said once in the game, for example in Beit Sahwan I.
+20. **S-6, the block commander at Bir Tarsha V goes down on the full run** as he leaves his post,
+    and the rest go north without him. That keeps the shipped "What was left of the Marj went north"
+    true on every winning run.
+21. **S-7, the last scene says the number once.** It is Idit's, in narration ("it now said nine
+    still out"), and the closing exchange then plays as shipped. Shai never says it.
+
+### Resemblance notes, for GH-2153
+
+1. **R-1, the road never crosses the Fence.** Its Marj end is Deir Amun's "road east", and the
+   prose never says where it ran before that. Bir Tarsha V's shipped "wide enough for a truck" is
+   kept and left unlinked. Neither the Badlands nor any route under the Fence is tied to Hallaq.
+2. **R-2, nothing from the road is placed at Qasr Liwan V's relief depot.** The prose does not
+   mention that yard.
+3. **R-3, Sahim never appears in the pause, the terms at the Line or any handover.**
+4. **R-4, the remainder on the board.** People taken and still out when the firing stops is
+   already in the data, by arithmetic. This story makes the remainder its last beat, which adds
+   emphasis to a resemblance that ruling 6 has already named. The prose adds no event, term or
+   mechanic. The fallback is O-6.
+5. **R-5, Sahim's questioning stays "answering questions at brigade"**: no method, place or
+   result. See item 11 for the one shipped place.
+
+**New proper nouns: none.** Every place, file name and unit in this document is existing canon.
+
+### Open decisions
+
+| # | decision | recommendation |
+|---|---|---|
+| O-1 | Spine | **A, *The Count***, with the road as its second thread |
+| O-2 | The successor thread (L-a) | keep, unnamed, never found |
+| O-3 | The board's last number echoes First Light, and only the board says it | yes; no static line says "the same" people |
+| O-4 | `debrief.closing.3` (D-8) | the arc says amend it to refer to the board; this prose says keep it (item 8). The lead picks |
+| O-5 | FERRY opened at Deir Amun III (D-3) | yes |
+| O-6 | R-4, the emphasis on the remainder, given GH-2153 | the lead's call. The fallback keeps the board's line, drops D-7's framing, and ends the story on "I have the count, and I will say it" |
