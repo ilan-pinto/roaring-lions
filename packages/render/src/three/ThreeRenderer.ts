@@ -9182,8 +9182,9 @@ export class ThreeRenderer implements Renderer {
    * dropped (its clones off the stage, its templates disposed) and loaded again from its files. The arrays went at their first
    * upload, and three re-uploads from `attribute.array`; `rebuildHeldOnContextRestore` has already taken the held meshes out of
    * the draw. A dropped type has no template, which is "not loaded yet", NOT the failed-mesh proxy (that needs
-   * `meshFailures.has(id)`, which a reload never sets): it draws nothing until its load lands. Corpses and showcase ragdolls
-   * already on stage stay emptied and are not rebuilt (`docs/agent-notes/mesh-units.md`).
+   * `meshFailures.has(id)`, which a reload never sets): it draws nothing until its load lands. Corpses, showcase ragdolls and
+   * settled vehicle wrecks already on stage (`meshWrecks`) stay emptied and are not rebuilt, and a vehicle caught mid-death-fade
+   * is dropped with its type and never settles (`docs/agent-notes/mesh-units.md`).
    *
    * A type first loaded cold reloads cold only while it is still cold (`coldUnitTypes`): `meshUnitLoads` holds the options as
    * first passed, and a warmed type has decoded its textures and must not decode them again on the next `warmUnitMesh`.

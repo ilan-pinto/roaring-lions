@@ -133,6 +133,12 @@ describe('a spawn after the first upload, on every shipped vehicle file', () => 
       }
     }
     expect(uploaded, `${id} released nothing`).toBeGreaterThan(0);
+    // The wreck twin released too, once the dead clone drew it: its own geometry, not the live hull's.
+    const wreckOnly = meshesOf(dead.root).filter((m) => {
+      for (let o: THREE.Object3D | null = m; o !== null; o = o.parent) if (o.name === VEHICLE_DEATH_ROOT_NAME) return !t.geometries.every((g) => g !== m.geometry) && !drawnMeshes(t.root).some((d) => d.geometry === m.geometry);
+      return false;
+    });
+    for (const m of wreckOnly) for (const b of backingsOf(m.geometry)) if (!spared.has(b)) expect(b.array as unknown, `${id} wreck ${m.name}`).toBeNull();
     for (const g of t.geometries) expect(isHeldGeometry(g) || kept.has(g), `${id} a template geometry is neither held nor the barrel's source`).toBe(true);
 
     const late = instantiateVehicleMesh(t, id);

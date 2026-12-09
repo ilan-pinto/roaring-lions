@@ -1095,7 +1095,10 @@ What read those arrays later, and where each now gets it:
 
 **What a restore does NOT bring back.** A corpse or a showcase ragdoll already on stage is a clone of a held template: the restore
 empties its meshes (the same walk, `dropHeldGeometryFromDraw`) and does not rebuild it, because the reload rebuilds the TEAM, not
-the bodies that were dead when the context went. They vanish and stay gone (`mesh-geometry-hold.test.ts`, "a ragdoll already on
+the bodies that were dead when the context went. The same holds for vehicles since part 2 (GH-2177): every settled wreck already on
+the field (`meshWrecks`) is emptied and not rebuilt, and a vehicle caught mid-death-fade is dropped with its type and never settles.
+On a `dev` before the hold wrecks survived a restore, so this is new, though rare and low in severity. Rebuilding wrecks from the
+reloaded template would be the fix. They vanish and stay gone (`mesh-geometry-hold.test.ts`, "a ragdoll already on
 stage"). A dropped TYPE has no template, which is "not loaded yet", not the failed-mesh proxy: the proxy needs
 `meshFailures.has(id)`, which a reload never sets, so the type draws nothing until its load lands. And a type first loaded cold
 reloads with `cold: this.coldUnitTypes.has(id)`, not with the options it was first filed with: a warmed type has decoded its

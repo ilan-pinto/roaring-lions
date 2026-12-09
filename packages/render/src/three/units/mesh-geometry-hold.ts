@@ -147,7 +147,7 @@ export function rebuildHeldOnContextRestore(
   if (typeof target.addEventListener !== 'function') return () => {};
   const onRestored = (): void => {
     const dropped = dropHeldGeometryFromDraw(roots());
-    if (dropped > 0) console.warn(`[lions] the graphics context came back: ${dropped} figure meshes were taken out of the draw while their teams load again`);
+    if (dropped > 0) console.warn(`[lions] the graphics context came back: ${dropped} meshes (figures and vehicle hulls) were taken out of the draw while their types load again`);
     reload();
   };
   target.addEventListener('webglcontextrestored', onRestored);
