@@ -1,14 +1,23 @@
 # The Count: the Roaring Lions campaign, told as a story
 
-**Status:** Proposal for the lead, GH-2176 step 1. Nothing here is canon until the lead approves it.
+**Status:** Proposal for the lead, GH-2176 step 1, revision 2. Nothing here is canon until the lead
+approves it.
 
 This is the campaign told as one story, in campaign order. It follows the designed run, where every
 objective is done, primaries and secondaries alike. Mission numbers match the campaign, from 0
 (the tutorial) to 48 (the Line). Each passage ends on its hook, in italics: the reason to play the
 next mission. The tag after the hook says whether the game already shows it (`[shipped]`), or
 whether a story line has to be written into an existing text field in step 3 (`[new: field]`).
+`[structural: ...]` marks a beat that text alone cannot carry: it needs a schema, roster, code or
+art change. `[prose]` marks a beat told only in this document, with no game text proposed for it.
 No in-game text will be rewritten from this until the lead approves it. The beat-by-beat design
 behind it is `arc.md`, beside this file.
+
+**Revision 2** weaves a personal story for Shai and Idit through the war, at the lead's request:
+Idit's mother is among the taken and does not come home; Shai loses the battalion he came up in, in
+one night in Sur; and in the last act Idit dies, and the voice on the brigade net takes her board.
+The spine is unchanged. What the new drama changes, and the choice of who dies, are in "What changed
+from storyline.md, and why" (items 22–33) and the open decisions (O-7 to O-11).
 
 ---
 
@@ -28,6 +37,20 @@ again. The last mission is the Line, in a harbour city. He gives back the square
 his fire at the hour. Eight of the taken walk in, and when it is over there is still a number on
 the board.
 
+Under the count runs what the war takes from the two people who keep it. One of the nine Shai could
+not get through his gate at First Light was Idit's mother. Idit wrote the number that week, not the
+name, and she does not tell him until the pause on the Cut. At Khan Rafid the last two of the winter
+come out of the upper souk and tell her that her mother did not live to the thaw. She leaves the
+number where it is, because the board counts who has not come home, and she follows the road that
+armed the men who held her mother all the way to Hallaq's gate. Shai takes the battalion he came up
+in north to Sur, and loses it in one night at the mouth of Umm Zeitoun, to rockets called by a man on
+a crest. He rebuilds from what brigade can lend him, he takes that man with rifles and not with the
+tubes, and he will not let the battalion go on Idit's board: it is for people who can still come
+home. When the second ceasefire breaks, the first rounds come down on the post where the map board
+is, and Idit is at it. The voice that has reported every crossing on the brigade net since the Marj,
+Gal Sela, carries the board out and keeps it to the Line. At the end it is Shai, who never said the
+number, who says it.
+
 ---
 
 ## The people
@@ -36,12 +59,30 @@ the board.
 unremarkable until the night the road was cut. That night he was the senior officer left in the
 post, so he held its yard. He speaks in plans and costs. He has never said aloud how many did not
 come in. He is a Captain at First Light and a Colonel, Ari Actual, by the end, and he celebrates
-none of it.
+none of it. At Bir Tarsha he is given the battalion he came up in, and in Sur he loses it in one
+night. He never says that number either. He says the board's once, at the very end.
 
 **Idit Zohar.** The intelligence officer who was in the post that night because that was where
-the map board was. She read the attack off a wall ninety seconds before it came, and from then on
-the board is hers: what is known, how well it is known, and what knowing more will cost. She never
-gives an order. She is the one who says the number.
+the map board was, and because the post was an hour's walk from the village where her mother lived.
+She read the attack off a wall ninety seconds before it came, and from then on the board is hers:
+what is known, how well it is known, and what knowing more will cost. She never gives an order. She
+is the one who says the number, and one of the thirty-two is her own. She dies at the board when the
+second ceasefire breaks, three missions before the Line (open decision O-8 offers the other version,
+in which Shai dies).
+
+**Idit's mother.** No name, by design: Idit wrote the number, not the name. She was outside the wire
+at First Light and was walked into Beit Sahwan with the others. She was held in the upper souk at
+Khan Rafid through the winter and did not live to the thaw. Idit never takes her off the board, so
+she is one of the nine at the end.
+
+**Gal Sela, the voice on the net.** A lieutenant, the watchkeeper of Shai's battalion: every
+brigade-side `net` line in the game is hers ("Coast road junction held", "Ward held, four minutes",
+"Relay hut is down"). She is heard from the Cut onward and seen nowhere. She lives through the
+battalion's night in Sur because Shai took her to brigade with him to run the link back, and she
+heard the companies go off the net one by one. After that she works Idit's board, and when Act IV
+opens she has moved onto it for good: the game's `net` lines stop at the end of Naharin. When Idit
+dies she takes the board. Her voice is short and exact, a watchkeeper's, and she has to learn to
+price a look and to say a number. The name is new; see "New proper nouns".
 
 **Nadir Sahim, file SPADE.** The digger of the Ashwar Front, who prepared the Marj for years before
 the war reached it. He is taken alive at his own shaft head in the fifth mission. After that he is
@@ -72,11 +113,14 @@ he got to it: a second squad, a jeep, a mortar team. Nothing on that ground was 
 were waiting by the clinic to be brought in, and he brought them in. He learned to look at a target
 before he fired and ask whether the shot was worth taking. Two things that week should have meant
 more than they did: someone had been seen digging by the clinic, and
-someone was digging by the camp. Nothing he lost there came off the roster. Idit Zohar was not
-with him yet. She was in a post on the Beit Sahwan road, where the map board was.
+someone was digging by the camp. Nothing he lost there came off the roster. It was his own
+battalion's ground, the one he had come up in, and he knew every company commander in it by the
+sound of them on the net. Idit Zohar was not with him yet. She was in a post on the Beit Sahwan road,
+where the map board was, an hour's walk from her mother's village. She had asked for that post.
 
-*"That is everything the battalion will hand you. Next week none of it is a demonstration."*
-`[shipped]`
+*"That is everything the battalion will hand you. Next week none of it is a demonstration."* That
+weekend Idit went home, and came back to the post on the Sunday. `[shipped + new: tutorial
+aftermath]`
 
 ---
 
@@ -93,14 +137,16 @@ Four years of digging came up in one night, under the Beit Sahwan road and all r
 that kept it open. At first light the post was cut off on every side, and the senior officer still
 inside was a captain. Shai held the yard and waited for the relief column on the road. Idit stood
 at the wall and read the corners to him, each one about ninety seconds before it moved. The villages
-round the wire were full of cells, and the families in them had nowhere else to go. Shai sent
-something fast and got two in before the ring closed. Then the column came up the road, and the
-corners walked back the way they had come, and they did not walk back empty. By the end of that
-week brigade had its number: thirty-two people taken from the villages round the wire and walked
-into Beit Sahwan. Idit wrote it at the top of her board.
+round the wire were full of cells, and the families in them had nowhere else to go. One corner was
+the lane to a village she knew house by house. She read it in its turn, the same as the others, in
+the order the danger came. Shai sent something fast and got two in before the ring closed. Neither
+was from that lane. Then the column came up the road, and the corners walked back the way they had
+come, and they did not walk back empty. By the end of that week brigade had its list: thirty-two
+people taken from the villages round the wire and walked into Beit Sahwan. Idit read the list once.
+Then she wrote the number at the top of her board, and not any of the names.
 
 *"Eleven were outside the wire at first light. Two came in." The thirty-two were in the town the
-road was named for.* `[shipped + new: BS I situation, drafted in ruling 6]`
+road was named for.* `[shipped + new: BS I situation, drafted in ruling 6; the lane is [prose]]`
 
 ### 2 · Beit Sahwan I — Recon
 
@@ -151,7 +197,8 @@ still in the streets. Sahim held the north shaft head with the four. The order w
 then the ground, then every route. Nothing heavy went near the four, because a rocket team stood
 over them. Idit found the crew on the west route, and through them she found him: "He keeps his
 diggers close to the work, which is how we found him." Twelve of the fifteen reached the
-collection point, then the four from the shaft head. "All four." For the first time, the board
+collection point, then the four from the shaft head. "All four." Idit went down to the collection
+point and looked at each of the four before she went back to the board. For the first time, it
 moved: twenty-eight. The engineers brought the routes down one at a time. The shaft head was taken
 with Sahim standing on the wrong side of it, above ground and alive. Brigade took the file and said
 nothing else about it.
@@ -188,6 +235,10 @@ on it does not get given back."
 *"Everything after this crosses that road." The next to cross it would be four of the taken.*
 `[shipped]`
 
+The seam and the checkpoint were where Shai first heard the voice that would report every hold for
+the rest of the war: his battalion's watchkeeper, Gal Sela, on the net. "Coast road junction held.
+Supply is running along the Cut." `[shipped: the QL II net lines are hers]`
+
 ### 8 · Qasr Liwan III — The Pause
 
 A pause was agreed at midnight. While it held, nobody fired across the Cut, and in the morning four
@@ -196,20 +247,26 @@ out of sight unless one of theirs went down or something of the brigade's crosse
 street. Shai put the mortar and the anti-tank team on ambush before anything could identify
 anything, because a tube left to its own judgement is how a pause ends. At ninety seconds the
 party with the four stepped back toward the city. His soldiers walked the four south across the
-Cut, and nothing was fired. Twenty-three. He spent the rest of the quiet building: anti-tank for
-the wheels, rifles for the rest, the water point taken. At four minutes everything they had kept
+Cut, and nothing was fired. Idit was at the wire when they came through, and she looked at each face
+the way she had at the shaft head. Twenty-three. He spent the rest of the quiet building: anti-tank
+for the wheels, rifles for the rest, the water point taken. At four minutes everything they had kept
 out of sight walked at the forward ground, and what he had built held it.
 
-*"That is the whole of what the pause bought." Idit had marked the watch standing in the clinic
-yard, and the clinic yard was next.* `[shipped; a clause naming the yard: new, QL III aftermath,
-optional]`
+That night Shai asked her which one she had been looking for. She told him: her mother, from the
+lane to the village by the post, outside the wire at first light. She did not say that he had chosen
+the two, and he did not say he was sorry. He knew he had chosen them, and she knew he knew.
+
+*"That is the whole of what the pause bought." Shai asked Idit which face she had been looking for.
+"My mother," she said, and went back to the board. The clinic yard was next.* `[new: QL III
+aftermath, replaces the optional clause]`
 
 ### 9 · Qasr Liwan IV — The Clinic Yard
 
 The shaft mouth was in the clinic yard, inside the compound's west wall, and their east position
 sat three tiles off the clinic itself. Six people were in the forecourt to the south, under a
 firing position that covered their gate. Which came first, the people or the yard, was Shai's
-choice. He took the yard first, so the crews could not come up under him, and stood the engineers
+choice, and for the first time he asked Idit before he made it. She said the yard. He took the yard
+first, so the crews could not come up under him, and stood the engineers
 beside the mouth while five of the six walked out by the south gate. Rifles and the tank's coaxial
 gun were free beside the clinic. The main gun and the cannon were not, and every round that missed
 was billed. The yard commander went down at his own north gate. The shaft came down and the clinic
@@ -273,7 +330,8 @@ doing all winter: "I have kept this count since the first night of the war and t
 them." Shai could say what was still standing, and that was the order.
 
 *"I will write the other two down." Clearing the souk turned up a second floor in the upper souk
-that nobody had been let onto, and two of the taken were held there.* `[new: KR III aftermath]`
+that nobody had been let onto, and two of the taken were held there. Idit asked where they were
+from before she asked anything else.* `[new: KR III aftermath]`
 
 ### 14 · Khan Rafid IV — Second Floor
 
@@ -286,8 +344,18 @@ the two broke for the nearest soldier and walked the thirty tiles to the vehicle
 road. "The count from First Light moves by two tonight, and I write it down when the road is behind
 you." Twenty-one. It was the last raid of the winter.
 
-*Whatever had kept Khan Rafid armed through the winter had come in by one road, and the road ran
-east through Deir Amun.* `[new: KR IV aftermath]`
+The two were from the lane by the post. They had been held on that second floor with a woman from
+the same lane since the first week, and they knew her, and they knew whose mother she was. She had
+been killed there in midwinter. They did not say how, and Idit did not ask. She wrote twenty-one, and
+she did not take her mother off the board. The board counted the people who had not come home, and
+her mother had not.
+
+In the morning Shai asked whether she wanted somebody else on the board for a while. "Somebody has
+to say it," she said, "and you will not." He did not ask again.
+
+*The two had been held with a woman from their lane, and she did not live to the thaw. Idit left the
+number where it was. What had kept Khan Rafid armed that winter came in by one road, east through
+Deir Amun.* `[new: KR IV aftermath, rewritten; Shai's offer is [prose]]`
 
 ### 15 · Deir Amun I — Read the Ground
 
@@ -328,7 +396,8 @@ village and would not go below. Each route Shai dropped took down whoever was st
 one surfaced on the brigade's own road east, so he worked them in an order and meant it. All four came down, and the chief went down on his own spoil. That night the SPADE file
 closed. "Taking the man never stopped any of it — the ground was the thing he was." But the stock
 in those routes had not been made in the Marj. It had come in along the road east, and Idit opened
-a new file on whoever had sent it. She called it FERRY.
+a new file on whoever had sent it. She called it FERRY. It was the road that had armed the men on
+that second floor, and from that night it was the file she worked when she could not sleep.
 
 *The brigades went home in the spring, and one battalion stayed on the Cut. The Marj was quiet
 until the autumn. Twenty-one were still on the board, and the Marj had one stronghold left, at its
@@ -401,11 +470,14 @@ it: "Walk that one person out before you touch the last route." One out and walk
 still on the clock. "That is the one that counts." Seventeen. When a third of their cells were
 down, the block commander's post began to empty north. He went down before he was clear of it, and
 the rest went north without him. The routes came down, and the Fence Road ran over nothing. Brigade
-gave Shai a third star. "Nobody said promotion — they handed him a wider map and a longer list of
-towns." The Marj's names stayed on the board.
+gave Shai a third star, and with it the battalion he had come up in, the one that had lent him a
+corner of its training ground the week before the war. "Nobody said promotion — they handed him a
+wider map and a battalion he already knew by voice." The Marj's names stayed on the board, and one of
+them was Idit's.
 
 *"What was left of the Marj went north, and the brigade did not follow." It had somewhere else to
-go.* `[shipped + new: Major promotion line, the names on the board]`
+go, and Shai's battalion went first.* `[shipped + new: Major promotion line (the battalion, the names
+on the board)]`
 
 ---
 
@@ -413,14 +485,16 @@ go.* `[shipped + new: Major promotion line, the names on the board]`
 
 Seventeen of the taken were still on Idit's board when the brigade went north. In Sur the Sarim
 Brigades fire rockets on Kedem's north from guns that never see what they hit. The man who chooses
-where the rockets land is never where anybody is looking. Shai is a **Major**. The act asks whether
-you can reach a man like that.
+where the rockets land is never where anybody is looking. Shai is a **Major**, commanding the
+battalion he came up in. The act asks whether you can reach a man like that, and in its middle it
+makes the question his own.
 
 ### 23 · Tel Marum I — The Gateway
 
 For a week the north woke to rockets, and nobody could say where they came from. No launch had been
-seen and no line plotted. Somebody had been looking at the north for a long time. The brigade came
-up the valley at Tel Marum with a drone in front of it. Shai kept the metal in the hollow behind
+seen and no line plotted. Somebody had been looking at the north for a long time. Shai's battalion
+came up the valley at Tel Marum with a drone in front of it, and Gal Sela called its companies onto
+the knoll line one by one. Shai kept the metal in the hollow behind
 the knoll line, out of the battery's reach, and walked the herders off the valley floor to the
 muster ground before the battery found the range. Idit built the picture: two missile pockets on
 the flank spurs, and the tube behind the rock band, thirty-eight tiles out, able to see six. Then,
@@ -501,10 +575,19 @@ him the town and climbed for the hill, and he took both. Three people walked to 
 nothing heavier than a rifle went into it. In the thorn grove Idit marked one more post. "The same
 idea is waiting for us there."
 
-*"The road is open. It was cut by a man who has never been here." The basin he watched from was
-next.* `[shipped + new: UZ I dispatch]`
+*"The road is open. It was cut by a man who has never been here." That night the battalion went into
+harbour at the mouth of the basin he watched from. Shai went back to brigade for the orders, and took
+his watchkeeper to run the link. They were still there when the net began to go quiet.* `[shipped +
+new: QH III aftermath]`
 
 ### 29 · Umm Zeitoun I — Cold Ground
+
+The rockets came down on the harbour for twenty minutes, and every one of them fell where somebody
+could see it fall. Gal Sela called each company in turn from the brigade end of the link, and one by
+one they stopped answering. By first light the battalion Shai had come up in had no company left on
+the net. Brigade lent him what it had to hand: a drone, a jeep, a squad, the rest to come a piece at
+a time, the way it had in the week before the war. He did not ask for more. He asked where the basin
+was watched from.
 
 Umm Zeitoun was an open basin with no gate to force, and four hills over its floor each watched a
 different piece of it. Three people were at the wells on the west flank, and they would not be left
@@ -514,23 +597,31 @@ she priced the last look in the drone's life and paid it. Four posts went on the
 both horns, and a shed on the stone knoll four tiles from the wadi road. "That is the eye that
 matters to the people at the wells, not to us." Shai walked two people down into the wadi. The third
 was walked north between the hills while they were looking at the hills. "It is the first night on
-this front we have finished holding more than we started with."
+this front we have finished holding more than we started with." He had started with a jeep and a
+squad, and Idit meant every word of it.
 
 *The shed on the stone knoll was still watching the wadi road. The next order was to build a camp
-under its eye and level it.* `[shipped]`
+under its eye and level it.* `[shipped; the battalion's night is new: UZ I dispatch, rewritten]`
 
 ### 30 · Umm Zeitoun II — The Long Look
 
 A rocket tube south of the basin could reach the crest line, and the observer in the shed told it
 where to fire. The bowl behind the crest was hidden from every eye, and Shai held the crest while the
-engineers built a camp in it. Supply came in on the long road off the west rim, and it came at half the
+engineers built a camp in it. From that week on he would not put anything of his where an eye could
+see it rest, and nobody on his staff ever had to ask why. Supply came in on the long road off the west rim, and it came at half the
 rate whenever the enemy stood on it unopposed, so he kept it clear and spent supply as it arrived. The
 observer went down inside his shed, and the shed came down after him. "Post is down. Nobody replaces
 an observer on a heap of blocks — they replace him on the next hill." When a third of what was in
 front of him had broken, the battery pulled north and out of reach. "Four minutes on the line, a
 camp behind it, and one less hill in this basin with a man on it."
 
-*The next hills were the two horns, with a hamlet between them.* `[shipped]`
+That evening brigade offered to raise the battalion again under its old number, with new companies.
+Shai said not while the war was on. He did not say why, and Gal Sela, who had called every one of
+those companies by name, did not need him to.
+
+*The next hills were the two horns, with a hamlet between them, and past them the crest the night's
+rounds had been called from.* `[shipped; the refusal is [prose], optional in-game home: UZ II
+aftermath]`
 
 ### 31 · Umm Zeitoun III — Blinding
 
@@ -542,16 +633,20 @@ horn is blind. Half the floor belongs to nobody now." "East horn is blind." When
 the battery came south, where it could reach the hamlet and the road out of it, and four people
 walked out to the wadi all the same. Then Idit found the man the posts had been reporting to, on the
 northern crest, thirty-four tiles out. "That is Karim Adhal. Two towns of his work and this is the
-first time anybody has had his ground." "We took it with rifles because conduct is the equipment."
+first time anybody has had his ground." Shai had the tubes and the cannon, and the man who had chosen where every round fell on his battalion was in
+front of him. "We took it with rifles because conduct is the equipment."
 
 *With both horns blind, every report left in the basin went one way: north, to the crest over the
-depot, where Adhal was.* `[new: UZ III aftermath]`
+depot, where Adhal was. It was the crest the battalion's night had been called from.* `[new: UZ III
+aftermath]`
 
 ### 32 · Umm Zeitoun IV — The Stockpile
 
 The depot was three buildings on the high northern shelf, with one ramp up from the south, and Adhal
-was across the ravine from it. Shai sent the charges into the depot walls and the infantry up the west track for
-the crest. Four porters were on the depot ground. Three came off it to the shelf, and no charge went
+was across the ravine from it. Shai sent the charges into the depot walls and the infantry up the west
+track for the crest. He could have laid every tube he had on that crest. He sent rifles up the track,
+because the porters were on the shelf below it, and because a barrage on a man who could not see it
+coming was what Adhal did, not what he did. Four porters were on the depot ground. Three came off it to the shelf, and no charge went
 in near them. The battery pulled west, and for once the enemy spoke on the net: "The tube was never
 what had to see — that has been on the hill since long before the first rocket, and it does not
 close." The depot came down. Adhal went over the back of the crest, and whoever wanted him had to
@@ -559,8 +654,14 @@ climb. They took him off the crest with the whole basin still in front of him. "
 round in this war and he chose where every one of them landed." Nothing fell on the north that
 morning, or the morning after.
 
+That night Idit asked whether she should put the battalion on her board. "Your board is for people
+who can still come home," he said. It was the most he ever said about it.
+
 *Brigade put a fourth star on the slip. "The tubes came up a road, and the road is not in Sur."
-Apart from the count, the one file still open on Idit's board was FERRY.* `[shipped]`
+Apart from the count, the one file still open on Idit's board was FERRY.* `[shipped + new: UZ IV
+victory debrief, replacing "Two towns, seven missions" (item 11): Idit: "Three towns, ten missions
+and one man. I asked if the battalion goes on my board. He said it is for people who can still come
+home."]`
 
 ---
 
@@ -569,8 +670,10 @@ Apart from the count, the one file still open on Idit's board was FERRY.* `[ship
 Sur was quiet, and the board still read seventeen. Naharin is the corridor the Rif Cells have run for
 four years: a road through other people's villages and pastures, and Jubran Hallaq's freight comes up
 it. Shai is a **Lieutenant Colonel**. The north has not been shelled since the crest, and Idit notices
-that he has not mentioned it once. The act asks whether you can cut a road without cutting the people who live on
-it.
+that he has not mentioned it once, nor the battalion. Gal Sela is on his net still, and on the nights
+between missions she is at Idit's board, learning it. The act asks whether you can cut a road without
+cutting the people who live on it, and for Idit it is the road that armed the second floor at Khan
+Rafid.
 
 ### 33 · Wadi Halam I — The Fords
 
@@ -608,8 +711,10 @@ he had to, and four herders were out on the cattle track with their animals. Swa
 counter-raid, out of the crates Hallaq had been running up the corridor, and a laser carrier burned
 them down standing still. Idit asked for eyes on the southern hide, got them, and stopped there.
 "That is the hide, and I am not asking for a second one. What is left in those bunds we can read off
-the ground afterwards; the herd on the track cannot wait for me to be sure." The herders reached the
-refuge with the herd. The commander ran for the east track, and Shai took the shot that was there
+the ground afterwards; the herd on the track cannot wait for me to be sure." Gal Sela, at her elbow,
+had expected her to ask for the second look; in the Marj she would have. Idit did not explain it.
+Her mother had waited a whole winter on somebody being sure. The herders reached the refuge with the
+herd. The commander ran for the east track, and Shai took the shot that was there
 without taking the bunds off the map to chase him. "He does not know where the rockets went; he
 knows which nights the fords were clear."
 
@@ -681,13 +786,16 @@ levelled whatever it stopped beside. The straight line to the depot ran through 
 river road to the south cost a little time and nothing else, and he took the river road. On the
 net a voice said what the yard was worth: "The yard can be rebuilt in a season. The road was here before the yard and it will be here after it."
 The man at the gate was Jubran Hallaq, and he did not leave it. The depot came down. "The charges
-under Beit Sahwan came up this road, and so did the rockets that fell on the north." Brigade signed
+under Beit Sahwan came up this road, and so did the rockets that fell on the north." So had the
+rounds on the harbour at Umm Zeitoun, and the rifles on the second floor at Khan Rafid. Idit closed
+the FERRY file that night and wrote nothing on it but the date. Brigade signed
 the file at first light, the hour the relief had reached the yard on the Beit Sahwan road. They gave
 Shai the Ari'im, all of it. "They are giving me the brigade because the corridor is cut, and it is
 cut because you kept off the village."
 
-*What the road had already carried was in the Marj, and so were the names still on Idit's board.
-The brigade was going back.* `[shipped + new: JN I dispatch, the reason to go back]`
+*What the road had already carried was in the Marj, and so were the names still on Idit's board,
+her mother's among them. The brigade was going back.* `[shipped + new: JN I dispatch, the reason to
+go back; the mother is [prose] here]`
 
 ---
 
@@ -695,7 +803,9 @@ The brigade was going back.* `[shipped + new: JN I dispatch, the reason to go ba
 
 Naharin was closed, the brigade was Shai's, and on the net he was Ari Actual now. He is a
 **Colonel**. A year had gone by in the Marj, and somebody no file had a name for had used it to
-rebuild. Seventeen were still on the board. The act asks whether you can give ground back.
+rebuild. Seventeen were still on the board. Gal Sela came off the net and onto the board for good:
+Idit asked for her by name, and the game's `net` voice falls silent from here to the Line. The act
+asks whether you can give ground back. It also takes Idit.
 
 ### 41 · Jurf Nadi I — Ground Taken Twice
 
@@ -706,7 +816,8 @@ belt on the road between them. Shai walked them down it first, because a cell is
 tomorrow and the people on that road are not. At two minutes a cell began walking six more people
 west off the north lane, unhurried, stopping whenever they stopped. It was the first night again,
 in front of him, and this time one of his was close enough. Four of the six came down the order
-road. "That walk ended with us, not at the west edge." Idit found the four cells. "The quarter has
+road. Idit went down to meet them and looked at each face. Gal had never seen her do it, and asked
+Shai afterwards. He told her whose face it was. "That walk ended with us, not at the west edge." Idit found the four cells. "The quarter has
 the same number of cells it had a year ago, and none of them in the same houses." Whoever was
 writing the new plan had moved every one.
 
@@ -752,20 +863,38 @@ track, and he did not reach its end. "Nothing runs under the north of the Marj t
 tonight." A ceasefire took hold that week. The brigade went back to a strip along the Kedem side,
 and the residents came home to the camp quarter.
 
-*"For as long as it held."* `[shipped]`
+On the second day of the quiet Idit drove out to the lane by the old post on the Beit Sahwan road,
+for the first time since the first week of the war. Her mother's house was standing. She was back
+before dark, said nothing about it, and slept beside the board in the forward post on the strip, as
+she had in the post on the road.
+
+*"For as long as it held." On the second day of it Idit went home to the lane by the old post, and
+came back the same evening to sleep beside the board.* `[shipped + new: JN IV aftermath, amended
+(approved Act IV text)]`
 
 ### 45 · Mina Sahil I — Held Ground
 
 The ceasefire ended the way the first pause had, all at once and without a word across the Cut. The
-brigade went back into Qasr Liwan by its harbour district, Mina Sahil, and this time the order was
-to take ground and keep it. Two quarters faced a cleared band that the Front had dug into a firing
-line. Shai held both quarters and worked the band level from its east edge, because a blade halted
-on the west edge would level a house with nobody ordering it. Then shafts opened inside both
-quarters, behind whoever was holding them. "They were dug in long before we came back." Whoever was
-writing the new plan had written this into it while the brigade sat on its strip by the fence. Idit
-marked two cells in the city edge houses as the mortar's eyes. They would not get the first shot.
+first rounds came down on the forward post on the strip, where the map board was. Idit was at the
+board, because that was where the board was. She had been there the night the road was cut for the
+same reason. Gal Sela was beside her and lived. When the dust came down Gal carried the board out of
+the post, and she did not have to be told whose it was now.
 
-*"The city edge has nothing left in front of it, and it knows what comes next."* `[shipped]`
+The brigade went back into Qasr Liwan by its harbour district, Mina Sahil, and this time the order
+was to take ground and keep it. Two quarters faced a cleared band that the Front had dug into a
+firing line. Shai held both quarters and worked the band level from its east edge, because a blade
+halted on the west edge would level a house with nobody ordering it. Then shafts opened inside both
+quarters, behind whoever was holding them. Gal read them the way she had read holds on the net, short
+and exact: "The south quarter too: a shaft under the houses, and two more cells. They were dug in
+long before we came back." Whoever was writing the new plan had written this into it while the
+brigade sat on its strip by the fence, and he had written the forward post into it too. Gal marked
+two cells in the city edge houses as the mortar's eyes. They would not get the first shot. She did
+not yet say what anything had cost.
+
+*"The city edge has nothing left in front of it, and it knows what comes next." It was the first
+debrief in the war that Idit did not give.* `[new: MS I dispatch, rewritten (approved Act IV text);
+structural: from MS I on every `idit` line is Gal's — a new speaker id, a roster entry and a
+portrait]`
 
 ### 46 · Mina Sahil II — The City Edge
 
@@ -776,7 +905,9 @@ four demolition orders, not one round from a tank three tiles from the people be
 the residents with as few soldiers as the walk needed, because the mortar fired on whatever the
 cells could see at the crossing. The observer in the customs house walked west for the harbour and
 did not get there. "The Cut again. It was a checkpoint in the first winter, and it is still the only
-road south that everybody knows." Twenty-four crossed. "I will give brigade the number myself."
+road south that everybody knows." Twenty-four crossed. Gal counted them twice, the way she had watched
+Idit count, and then said the first number she had ever said as hers: "I will give brigade the number
+myself."
 
 *"The ring road is ours, and the Cut is still a road people can cross. It is the second time this
 war it has had to be." Behind the ring road was the harbour, mapped except for its mouth.*
@@ -789,13 +920,15 @@ The south quay was works and berms, and hollow underneath. A cellar opened at it
 cells came up behind the works. Shai took the harbour square and levelled the south quay, one berm to
 an order, and kept the blades out of the city edge houses. Eight residents came off the north quay
 to the refuge. They had lived on that quay through the whole war. The harbour office had been shut
-since the first winter. Idit spent one look on the one corner worth it. "Two in the harbour mouth, a
-rifle cell and a missile team, sitting where nobody looks." Whatever was in there had chosen the
+since the first winter. Gal spent one look on the one corner worth it, and only one, as Idit would
+have. "Two in the harbour mouth, a rifle cell and a missile team, sitting where nobody looks." Whatever was in there had chosen the
 place for exactly that. "That is the harbour, and there is no more of the city behind it to go
 into."
 
-*That night a ceasefire was agreed. It had an hour and a Line, and the harbour mouth Idit had found
-was on the far side of the Line.* `[shipped, in MS IV's dispatch]`
+*That night a ceasefire was agreed. It had an hour and a Line, and the harbour mouth Gal had found
+was on the far side of the Line. Eight of the taken were named in the terms. Gal took the board's
+list and checked the eight against it before she slept.* `[shipped, in MS IV's dispatch; Gal's check
+is [prose]]`
 
 ### 48 · Mina Sahil IV — The Line
 
@@ -811,25 +944,28 @@ harbour mouth fired on the road back from the square, and Shai answered nothing 
 and by evening it had not started again. It was a stop, and nobody said it was more. Whoever had written
 the new plan was never found. He was somewhere on the other side of it.
 
-*"I have the count, and I will say it."* `[shipped]`
+*"I have the count, and I will say it."* It was Idit's line, and Gal said it in Idit's words.
+`[shipped; spoken by Gal (structural, as MS I)]`
 
 ### After the Line
 
-The board stayed up one more morning. Every front on it was closed. At the top, where Idit had
-written thirty-two in the first week, it now said nine still out.
+The board stayed up one more morning, in the brigade's post on the Kedem side. Every front on it was
+closed. At the top, where Idit had written thirty-two in the first week, Gal had written nine still
+out. Eight of them nobody had news of. The ninth Idit had never taken down.
 
 "That was the last question on the board. Three fronts, and nothing left on the wall to read."
 
 "Leave it up one more morning. I want to look at what is still standing on it."
 
-She looked at the number for a while. Nobody could have said they were the same people, and she did
-not say so. It was the same number.
+He looked at the number for a while. Nobody could have said the nine were the people outside his
+wire at First Light. One of them was.
 
-"Nine did not come in at First Light. I have said it at every town since, because you would not."
+"Nine did not come in at First Light. She said it at every town since, because I would not."
 
-"Say it once more. Then take it down."
+"Then say it once more, sir. I will take it down."
 
-*She said it once more. Then she took it down.*
+*He said it once more. Then she took it down.* `[structural + new: the closing exchange re-voiced
+(Gal, Shai, Shai, Gal); lines 3 and 4 rewritten — see item 31]`
 
 ---
 
@@ -856,7 +992,8 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
    true, because the board is Idit's voice: it shows the count between every pair of missions, and
    the story says the number at every move and at every act opening. **Recommendation: keep the
    line as shipped if the lead accepts that reading.** Otherwise use the arc's amendment ("I have
-   kept it on the board at every town since").
+   kept it on the board at every town since"). **Revision 2 supersedes this** under version A of
+   O-8: the line is re-voiced to Shai and rewritten (item 31).
 9. **D-9, promotion lines carry the cost of each act boundary.** The Major line, or the narration
    around it, says the Marj's names stay on the board when the brigade goes north.
 10. **D-10, new story-voice text.** This prose needs 17 lines: aftermaths at BS III, QL IV, KR II,
@@ -864,7 +1001,15 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     changes to the BS I situation, the DA III debrief, the TM II raze `say`, the BT IV collapse
     `say` and a WH I beat that joins Hallaq's name to FERRY; and the Major promotion line. Three
     more are optional: the BS I debrief, the QL III aftermath and the MS II aftermath. All of them
-    play on every win, and none states an outcome a run might not have (D9).
+    play on every win, and none states an outcome a run might not have (D9). **Revision 2** adds six
+    more and rewrites five of the above. The new ones are the tutorial aftermath, the QL III aftermath
+    (now required, no longer optional), the QH III aftermath, the UZ IV victory debrief (which also
+    takes item 11's fix), the JN IV aftermath and the MS I dispatch. Both of the last two amend
+    approved Act IV text. The rewritten ones are the KR IV aftermath, the UZ I dispatch, the UZ III
+    aftermath, the Major promotion line and the JN I dispatch. One more is optional: the UZ II
+    aftermath. That makes 23 lines plus 4 optional. The prose behind the UZ I and MS I dispatches and
+    the amended JN IV aftermath is longer than a field's 240 characters, and step 3 condenses them. The structural
+    work is separate: items 30 and 31.
 11. **D-11, continuity fixes.** Deir Amun I's "in a cell for a week" repeats Khan Rafid I's "a
     week". Umm Zeitoun IV's "Two towns, seven missions" predates Qarn Hadid: Sur is three towns and
     ten missions. **S addition:** Deir Amun I's `say` and debrief both put Sahim "in a cell". That
@@ -887,10 +1032,12 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     what the board writes, so the prose and the board agree on nine. A player who brings out the
     fourth is told so by the shipped aftermath ("or four"), but the board does not count that person. If
     the lead wants the prose to say four, the story's ending becomes eight and the echo is lost.
-17. **S-3, the two nines are never said to be the same people.** The prose never says that the
-    thirty-two include the nine who did not come in at First Light, or that the last nine are any
-    of them. The arc's §1 sentence "nine of them were the ones Shai could not get through his own
-    gate" is dropped for that reason. Idit notices the number, not the people.
+17. **S-3, the two nines are never said to be the same people**, with one exception that revision 2
+    adds. The prose never claims the thirty-two include the First Light nine as a group, or that the
+    last nine are them. The arc's §1 sentence "nine of them were the ones Shai could not get through
+    his own gate" stays dropped. The exception is Idit's mother, one person known to be in all three
+    groups (item 22). The last scene says exactly that: "Nobody could have said the nine were the
+    people outside his wire at First Light. One of them was."
 18. **S-4, Tel Marum I's dispatch has its own "nine"** ("one settlement took nine before the sirens
     stopped"). The prose leaves that number out, so the ending's nine stands alone. Whether step 3
     changes the dispatch is the lead's call; the arc says keep it and do not point at it.
@@ -902,8 +1049,124 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
 20. **S-6, the block commander at Bir Tarsha V goes down on the full run** as he leaves his post,
     and the rest go north without him. That keeps the shipped "What was left of the Marj went north"
     true on every winning run.
-21. **S-7, the last scene says the number once.** It is Idit's, in narration ("it now said nine
-    still out"), and the closing exchange then plays as shipped. Shai never says it.
+21. **S-7, the last scene says the number once.** In revision 1 it was Idit's, and Shai never said
+    it. In revision 2 Gal writes it on the board and Shai says it aloud, the one time in the war he
+    does (item 31). Under version B of O-8 it stays Idit's.
+
+#### Revision 2: the personal arcs
+
+22. **P-1, Idit's mother is among the taken** (lead's direction). She lived in a village by the
+    post on the Beit Sahwan road, which is why Idit asked for that post. She was outside the wire
+    at First Light, one of the nine Shai did not get through his gate, and was walked into Beit
+    Sahwan with the thirty-two. She has no name: Idit wrote the number, not the name, and a name
+    would be a new proper noun for a civilian. Seeds: the tutorial aftermath (new) and the First
+    Light lane (prose); Idit looks at the faces at every handover (BS IV, QL III, JN I; prose).
+23. **P-2, the reveal is at the pause, QL III**, the first time the taken are handed back. Shai asks
+    which face she was looking for. That puts the reveal on a hook, to Shai and the player at once,
+    and gives Shai his private cost: he chose the two at First Light (QL III aftermath, new). He
+    never apologises and she never accuses; the story does not resolve it.
+24. **P-3, her death is learned at KR IV, the last raid of the winter.** The two from the second
+    floor were held with her and say she did not live to the thaw (KR IV aftermath, rewritten). The
+    prose says she was killed there, per the lead's direction. The in-game line says only that she
+    did not live to the thaw: no method, no scene, no hand named, under D18 (item 32).
+25. **P-4, Idit leaves her mother on the board.** The board counts who has not come home, and she
+    has not. This is why the board's arithmetic needs no change: she is one of the nine at the end.
+    Idit refuses Shai's offer to take her off the board work: "Somebody has to say it, and you will
+    not" (prose). That line is the seed of `debrief.closing.3`.
+26. **P-5, the road becomes Idit's.** The KR IV hook already runs the road east to Deir Amun; in
+    revision 2 it is the road that armed the men who held her mother, so FERRY (opened at DA III) is
+    the file she works when she cannot sleep, and she closes it at WH V with only a date. Her voice
+    changes after Khan Rafid in one shipped place: at WH III she will not ask for a second look,
+    because "the herd on the track cannot wait for me to be sure". Revision 2 reads that line as
+    what her mother's winter taught her. No other Idit line changes.
+27. **P-6, Shai is given the battalion he came up in at BT V and loses it at the mouth of Umm
+    Zeitoun, in one night** (lead's direction). It is placed between QH III and UZ I, off the map,
+    because a winning mission cannot lose the player's force and a defeat does not advance the
+    campaign. The battalion harbours at the basin's mouth; Shai is at brigade for orders; the
+    rockets fall for twenty minutes, called from Adhal's crest; Gal Sela hears the companies stop
+    answering on the net. Told, never shown, in the QH III aftermath (new) and the UZ I dispatch
+    (rewritten). It turns Act II's question, "can you reach a man like that?", into Shai's own.
+28. **P-7, how he rebuilds and what he refuses.** He rebuilds from what brigade can lend, a piece at
+    a time, the way the tutorial built him (UZ I). UZ I's shipped debrief ("the first night on this
+    front we have finished holding more than we started with") and UZ II's shipped camp in dead
+    ground carry it with no change. He refuses four things. He will not rest anything where an eye can
+    see it. He will not have the battalion raised again under its number while the war is on (prose,
+    optional UZ II aftermath). He will not lay the tubes on Adhal's crest: he sends rifles, which is
+    the shipped UZ IV briefing. And he will not let the battalion go on Idit's board, which is for
+    people who can still come home (UZ IV victory debrief, which also takes item 11's fix). The
+    shipped Lieutenant Colonel promotion line ("he has not mentioned it once") now covers the
+    battalion too.
+29. **P-8, the third person is Gal Sela, the voice on the net.** Every brigade-side `net` line from
+    QL II to WH V (about 40) becomes hers retroactively, with no text change: she is seeded across
+    two acts by lines that already ship. She survives the battalion's night because she was at
+    brigade running the link. She learns Idit's board through Act III. She moves onto it at JN I,
+    and the game's `net` lines do stop at WH V, so the move is already in the data. She learns
+    about Idit's mother at JN I.
+30. **P-9, Idit dies when the second ceasefire breaks** (MS I dispatch, rewritten from approved Act
+    IV text). The first rounds land on the forward post on the strip, where the board is, and she is
+    at it "because that was where the board was". That echoes how she was at First Light. Her death
+    is the unnamed successor's work, the only cost he is ever given. Gal carries the board out. From
+    MS I to the Line every `idit` line is spoken by Gal (**structural**: a new `say.speaker` id, a
+    `people` entry in `commander.json` and a portrait, which is new art and needs the lead's art
+    approval), and about 29 lines are re-voiced. Most read as Gal unchanged. The prose marks her
+    growth on three shipped lines: her first number (MS II), her first priced look (MS III) and "I
+    have the count, and I will say it" (MS IV).
+31. **P-10, Shai says the number.** The closing exchange is re-voiced and two lines are rewritten.
+    That is **structural** (`CLOSING_SPEAKERS` in `campaign-close.ts`) plus catalogue text:
+    1. Gal, "That was the last question on the board…" (unchanged)
+    2. Shai, "Leave it up one more morning…" (unchanged)
+    3. Shai, "Nine did not come in at First Light. She said it at every town since, because I would
+       not." (was Idit's, "I have said it … because you would not")
+    4. Gal, "Then say it once more, sir. I will take it down." (was Shai's, "Say it once more. Then
+       take it down.")
+
+    This supersedes D-8 and O-4: the "every town" line becomes true by construction, because Idit
+    did say it, and Shai owns that he would not.
+32. **P-11, D18 and the mother's death.** D18 lists "no harm to anyone already taken" among the
+    things never shown, and the story voice names "fell, taken, a number — never a method". A
+    captive's death told in an aftermath is told, not shown. It still names harm to one of the taken,
+    which D18's list does not admit in so many words. The in-game wording is held to "did not live
+    to the thaw". **The lead rules (O-9).**
+33. **P-12, the spine holds.** The count, holding fire, Hallaq's road and the ending are unchanged,
+    and so is the board's arithmetic (32 to 9). Three things change because of the new drama:
+    - Idit no longer gives the closing exchange (item 31).
+    - The successor thread gains one cost, the forward post (item 30). That makes him more of a
+      presence, so it bears on O-2 and L-c.
+    - Act II's middle becomes personal, but no shipped Sur line changes except item 11's fix.
+
+#### Who dies: the two versions (O-8)
+
+**Version A, Idit dies (recommended), as told above.** She dies at MS I, Gal takes the board, and
+Shai says the number at the end.
+- It keeps the player's commander, portrait, ranks and promotion lines whole for all 49 missions.
+- It keeps the playable verb, holding fire, with the person the player has been for the whole war.
+- It pays off the one thing Shai never does, saying the number, at the last possible moment, for
+  the person who said it for him.
+- Its costs:
+  - one new speaker, one roster entry and one portrait;
+  - about 29 lines re-voiced in MS I to MS IV;
+  - the closing exchange re-voiced, with two lines rewritten;
+  - a second blow to Idit's arc on top of her mother's, so the act is very dark. The pull into MS
+    II to IV is Gal learning the board under fire.
+
+**Version B, Shai dies.** He dies at the same moment, at MS I: he is at the forward post when the
+first rounds land.
+- The brigade goes to the officer who held the Cut through the first summer. He is seeded by the
+  shipped DA III line "one battalion stayed on the Cut" and by MS II's Cut. He would be named only
+  if the lead picks B.
+- The player commands as him from MS I to the Line, and Idit keeps the board.
+- The ending is Idit's. Line 3 becomes "I said it at every town since, because he would not", and
+  the new colonel says line 4.
+- Its upside: Idit survives everything (her mother, the battalion she heard go, Shai). Shai's
+  restraint at the Line becomes a legacy carried by a stranger, and the count is hers alone at the
+  end.
+- Its costs are heavier:
+  - a new commander identity: name screening, portrait, a `commander.json` person, and the rank
+    and commander bar changing hands mid-act;
+  - every `shai` line in MS I to MS IV re-voiced;
+  - the player loses the voice they have played as for 44 missions, three missions before the end;
+  - Gal Sela is not needed. The `net` stays an unnamed voice, and B introduces a different third
+    person.
 
 ### Resemblance notes, for GH-2153
 
@@ -919,8 +1182,33 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
    mechanic. The fallback is O-6.
 5. **R-5, Sahim's questioning stays "answering questions at brigade"**: no method, place or
    result. See item 11 for the one shipped place.
+6. **R-6, a soldier's mother taken and killed in captivity (revision 2).** This is the lead's
+   direction, and it is the closest this story comes to the real reference. It mirrors a pattern
+   from the real event: a hostage killed while held, and a family member serving in the war. Ruling
+   6 removed soldiers taken; this restores none. Idit is not taken, and her mother is a civilian
+   from the villages, as all thirty-two are. Every particular stays fictional and unspecific:
+   - no name;
+   - no date;
+   - no place but the lane by the post;
+   - no method, and no discovery of a body;
+   - no return of remains.
 
-**New proper nouns: none.** Every place, file name and unit in this document is existing canon.
+   GH-2153 should read it with R-4. Together they make the remainder on the board personal.
+7. **R-7, a battalion lost to observed rockets in one night (revision 2).** A unit struck in its
+   harbour by fire called from a hidden observer is a common pattern, not one event. The scale, a
+   whole battalion, is beyond any single real strike we know of, which keeps it in the fiction. No
+   number of dead is given.
+
+**New proper nouns: one, Gal Sela** (revision 2). Every place, file name and unit is otherwise
+existing canon, and Idit's mother has no name by design.
+- Screened under §2.4(3) on 9 Dec 2026: the full name belongs to private academics and
+  professionals. It belongs to no public figure and no figure of any armed group, and it is not a
+  kunya.
+- It is in the KDF register of rule 4. Neither word is a real place, faith or insignia (rule 5).
+- *Sela* also ends the name of a well-known actress, with a different first name. The lead may
+  prefer a surname that carries no echo at all.
+- The lead's message spelled the two leads "Edith Zohar" and "Shai Hamami". This document keeps the
+  canon spellings, Idit Zohar and Shai Hammai.
 
 ### Open decisions
 
@@ -929,6 +1217,11 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
 | O-1 | Spine | **A, *The Count***, with the road as its second thread |
 | O-2 | The successor thread (L-a) | keep, unnamed, never found |
 | O-3 | The board's last number echoes First Light, and only the board says it | yes; no static line says "the same" people |
-| O-4 | `debrief.closing.3` (D-8) | the arc says amend it to refer to the board; this prose says keep it (item 8). The lead picks |
+| O-4 | `debrief.closing.3` (D-8) | superseded in revision 2 by O-8: under version A the line is Shai's and rewritten (item 31); under version B it is Idit's, "because he would not" |
 | O-5 | FERRY opened at Deir Amun III (D-3) | yes |
 | O-6 | R-4, the emphasis on the remainder, given GH-2153 | the lead's call. The fallback keeps the board's line, drops D-7's framing, and ends the story on "I have the count, and I will say it" |
+| O-7 | The personal arcs (items 22–31): Idit's mother, Shai's battalion, the third voice | yes, as placed: each lands on a hook (QL III, KR IV, BT V, QH III, UZ I, UZ IV, JN IV, MS I) |
+| O-8 | **Who dies** | **Version A, Idit, at MS I**: it keeps the player's commander whole and lets Shai say the number. Version B (Shai) is laid out under "Who dies: the two versions" |
+| O-9 | D18 and the mother's death (item 32) | admit it as told, not shown, in the in-game wording "did not live to the thaw"; the prose alone says killed |
+| O-10 | The third person is Gal Sela, the retroactive voice of the `net` (item 29), with a new speaker id and a new portrait | yes. The portrait is new art, so it needs the lead's art approval before any render |
+| O-11 | R-6 and R-7, given GH-2153 | the lead's call, read with O-6. The fallback for R-6 leaves the mother's death unstated: she stays on the board, and nobody brings news of her |
