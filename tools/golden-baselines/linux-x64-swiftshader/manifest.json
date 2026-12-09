@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "b3f04d5330d674f7cdc79a4c748352d160f01ea4",
-  "blessedAt": "2026-12-08T10:46:26.233Z",
-  "reason": "GH-2017: shanty_lod1 twin draws the shanty below zoom 2 (PR 2122); captures showing a shanty below zoom 2 change",
+  "commit": "c9aa7e30228eaaf865a1a020d6d1d3b49014a4b2",
+  "blessedAt": "2026-12-09T01:56:53.524Z",
+  "reason": "GH-2158 (PR 2163): a lined-up vehicle barrel's sun glint is a thin line, not a bloomed rod (barrel tier 6 degrees, gain 0.45); vehicle frames change",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "13bdf3fc9e0ad4daf4e739ec274e0288a003d22f94f35cf296473a69b27217ab"
+      "sha256": "1a164e4feec7e24af1a5ae9d427fd31663a58a5dc2a4a24ec97e4be8069fbdc2"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b9c24269bdb4776a7916b4c851c99e0c230ea5abc552ba4e484b64d08f74ff29"
+      "sha256": "23abcbc4624ec98b171239ae4457db5bafedfcefc087eb6d219a71d6f32ef11c"
     },
     "fogged": {
       "tick": 140,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "e7f5268b38784f8290ab0842b422b4dc5a1237e256c7053f13e54c14a6d60619"
+      "sha256": "dcbef78606ba3cc36bf9f577c5b6c5ebb55704c26d8431dd1d7e1508260e6630"
     }
   }
 }

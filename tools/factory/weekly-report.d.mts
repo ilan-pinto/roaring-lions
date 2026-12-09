@@ -19,3 +19,5 @@ export function openLeadItems(items: LeadInput[]): LeadItem[];
 export function stuckRuns(entries: { run: ReportRun; jobs: { conclusion?: string | null }[]; supersededByNewerRun?: boolean }[], nowMs: number): StuckSummary | null;
 export function renderReport(metrics: ReportMetrics): string;
 export function collectPages<T>(getJson: (path: string) => Promise<unknown>, path: string, pick: (doc: unknown) => T[], opts?: { maxPages?: number; stop?: (batch: T[]) => boolean }): Promise<T[]>;
+export const RETRY_STATUSES: number[];
+export function github(path: string, token: string, opts?: { tries?: number; backoffMs?: number; fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void> }): Promise<unknown>;
