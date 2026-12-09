@@ -88,6 +88,35 @@ describe('releaseAfterUpload', () => {
   });
 });
 
+describe('an interleaved geometry (a GLB with a byte stride)', () => {
+  // GH-2177: a rigged figure's attributes may share ONE buffer; three uploads it, and calls back, once, on the buffer.
+  const interleaved = (): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry();
+    // x y z nx ny nz per vertex, four vertices
+    const buf = new THREE.InterleavedBuffer(
+      new Float32Array([0, 0, 0, 0, 1, 0, 4, 0, 0, 0, 1, 0, 4, 0, 4, 0, 1, 0, 0, 0, 4, 0, 1, 0]), 6);
+    g.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0));
+    g.setAttribute('normal', new THREE.InterleavedBufferAttribute(buf, 3, 3));
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1));
+    return g;
+  };
+
+  it('drops the shared buffer once, at its upload, and still counts what it held', () => {
+    // Red if `releaseAfterUpload` goes back to arming only `BufferAttribute`s (an interleaved geometry keeps its bytes).
+    const g = releaseAfterUpload(interleaved());
+    const pos = g.attributes.position as THREE.InterleavedBufferAttribute;
+    expect(pos.data.array).not.toBeNull();
+    const root = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+    const before = buildInventory([['g', root]]).groups[0].geometryBytes;
+    expect(before).toBe(96 + 12);
+    expect(draw(renderer(), g)).toBe(2);
+    expect(pos.data.array as unknown).toBeNull();
+    expect(isReleased(pos)).toBe(true);
+    expect(attributeBytes(pos)).toBe(96);
+    expect(buildInventory([['g', root]]).groups[0].geometryBytes).toBe(before);
+  });
+});
+
 describe('a chunked terrain layer', () => {
   let build: ComposedTerrainBuild;
   let width = 0;

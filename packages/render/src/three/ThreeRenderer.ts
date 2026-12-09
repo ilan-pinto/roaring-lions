@@ -656,6 +656,7 @@ import {
   type MeshUnitTemplate,
   type MeshUnitEntity,
 } from './units/mesh-unit';
+import { holdMeshTemplateOnGpu } from './units/mesh-geometry-hold';
 import { advanceMeshClipFades, applyMeshClip } from './units/mesh-clip';
 import { pickMeshVariant } from './units/mesh-variant';
 import {
@@ -9144,6 +9145,8 @@ export class ThreeRenderer implements Renderer {
         templates[k] = liftWoundedMeshTemplate(templates[k]);
       }
     }
+    // GH-2177: the figures' vertex arrays are on the GPU once they draw; let the heap's copies go at that first upload.
+    for (const t of [...templates, ...(side1Templates ?? [])]) holdMeshTemplateOnGpu(t);
     this.meshUnitTemplates.set(unitTypeId, templates);
     if (side1Templates) this.meshUnitTemplates.set(side1Key, side1Templates);
     // GH-943 P3 (T1): the templates' final materials (after the cap and the wounded copies) are adopted on node, so every clone

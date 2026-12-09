@@ -20,6 +20,7 @@
  */
 import * as THREE from 'three';
 import type { ClipName } from '../../sheet';
+import { jointShapesOf } from '../units/joint-shapes';
 import { pickDeathClips } from '../units/mesh-anim';
 import { liveFigureRoots } from '../units/mesh-death';
 import type { MeshUnitEntity, MeshUnitTemplate } from '../units/mesh-unit';
@@ -42,52 +43,32 @@ const MIN_RADIUS_M = 0.025;
 const MAX_RADIUS_M = 0.15;
 
 interface BoneShapeSource {
-  /** Bind-space points (`bindMatrix * v`) whose dominant joint is this bone, flattened xyz. */
-  readonly points: Float32Array;
-  readonly boneInverse: THREE.Matrix4;
+  /** The box of the vertices this bone owns, in its own frame (`null`: none). */
+  readonly own: THREE.Box3 | null;
+  /** The box of each child bone's vertices, in THIS bone's frame. */
+  readonly kids: ReadonlyMap<THREE.Bone, THREE.Box3>;
 }
 
-/** Per geometry: its bind-space points grouped by dominant joint index. Shared by every clone of a template. */
-const pointCache = new WeakMap<THREE.BufferGeometry, Map<number, Float32Array>>();
-
-function pointsByJoint(mesh: THREE.SkinnedMesh): Map<number, Float32Array> {
-  const hit = pointCache.get(mesh.geometry);
-  if (hit) return hit;
-  const pos = mesh.geometry.getAttribute('position');
-  const idx = mesh.geometry.getAttribute('skinIndex');
-  const wt = mesh.geometry.getAttribute('skinWeight');
-  const lists = new Map<number, number[]>();
-  const v = new THREE.Vector3();
-  if (pos && idx && wt) {
-    for (let i = 0; i < pos.count; i++) {
-      let best = 0;
-      for (let k = 1; k < 4; k++) if (wt.getComponent(i, k) > wt.getComponent(i, best)) best = k;
-      const j = idx.getComponent(i, best);
-      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
-      let l = lists.get(j);
-      if (!l) lists.set(j, (l = []));
-      l.push(v.x, v.y, v.z);
-    }
-  }
-  const out = new Map<number, Float32Array>();
-  for (const [j, l] of lists) out.set(j, new Float32Array(l));
-  pointCache.set(mesh.geometry, out);
-  return out;
-}
-
-/** Every bone of the entity mapped to its vertices (from every skinned mesh that binds it) and its bind inverse. */
+/**
+ * Every bone of the entity mapped to its vertices' boxes (from every skinned mesh that binds it). The boxes are
+ * `units/joint-shapes.ts`'s: taken from the geometry once, because a held template gives its arrays up after upload.
+ */
 function shapeSources(root: THREE.Object3D): Map<THREE.Bone, BoneShapeSource[]> {
   const out = new Map<THREE.Bone, BoneShapeSource[]>();
   root.traverse((o) => {
     const mesh = o as THREE.SkinnedMesh;
     if (!mesh.isSkinnedMesh || !mesh.skeleton) return;
-    const byJoint = pointsByJoint(mesh);
-    for (const [j, points] of byJoint) {
+    for (const [j, shape] of jointShapesOf(mesh)) {
       const bone = mesh.skeleton.bones[j];
       if (!bone) continue;
+      const kids = new Map<THREE.Bone, THREE.Box3>();
+      for (const [c, box] of shape.kids) {
+        const kid = mesh.skeleton.bones[c];
+        if (kid) kids.set(kid, box);
+      }
       let l = out.get(bone);
       if (!l) out.set(bone, (l = []));
-      l.push({ points, boneInverse: mesh.skeleton.boneInverses[j] });
+      l.push({ own: shape.own, kids });
     }
   });
   return out;
@@ -141,15 +122,15 @@ interface LocalCapsule {
 
 /** The capsule fitted to `link`'s shape vertices, in its bone's bind-local frame (GLB metres). */
 function localCapsule(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>): LocalCapsule {
-  const own = sources.get(link.bone)?.[0];
+  const mine = sources.get(link.bone) ?? [];
+  // A bone with no vertices of its own has no shape, its children's or not (as the point lists it replaces).
+  const own = mine.find((s) => s.own !== null);
   const box = new THREE.Box3();
-  const p = new THREE.Vector3();
   if (own) {
     for (const b of link.shapeBones) {
-      for (const s of sources.get(b) ?? []) {
-        for (let i = 0; i < s.points.length; i += 3) {
-          box.expandByPoint(p.set(s.points[i], s.points[i + 1], s.points[i + 2]).applyMatrix4(own.boneInverse));
-        }
+      for (const s of mine) {
+        const part = b === link.bone ? s.own : (s.kids.get(b) ?? null);
+        if (part) box.union(part);
       }
     }
   }
