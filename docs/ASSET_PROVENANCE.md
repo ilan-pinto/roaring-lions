@@ -42,11 +42,12 @@ What the pass found, most important first:
    directory since `bf909d0b` (2026-08-03) pointed `publicDir` at `assets/`,
    and nothing references them, but both were in a public repository. **Deleted in this PR**; they
    stay in history like the rest ("History is kept").
-2. **Thirty-five shipped files carry a question the repository cannot
-   answer.** Fifteen are audio: the main theme, its two re-cut mission beds
-   (two formats each, AU-7) and the five voice lines (in two formats each) are
-   AI-generated or cut from AI-generated audio, and the plan or tool is not
-   recorded (items 2 and 3). The lead's ElevenLabs Sound Effects (GH-782: the
+2. **Twenty-five shipped files carry a question the repository cannot
+   answer.** Five are audio: the main theme and its two re-cut mission beds
+   (two formats each, AU-7) are AI-generated or cut from AI-generated audio,
+   and the product, plan and terms are not recorded (item 3). The five
+   ElevenLabs Hebrew voice lines (ten files) were in this count until
+   GH-2073 removed them from the build. The lead's ElevenLabs Sound Effects (GH-782: the
    barrage, bomb, jet and whistle sets and the Peten rotor loop, 26 files) were
    in this count until 25 Oct 2026, when the lead confirmed they were generated
    on a paid ElevenLabs plan (tier not named): they are **cleared** (item 2).
@@ -81,17 +82,17 @@ Every audio file that ships has a row in the register below. By class:
 
 **How the four placeholder keys are kept out of a commercial build.**
 `python3 tools/validate_audio.py --commercial` fails on every variant whose
-`source` records an unconfirmed licence: today the five ElevenLabs voice takes
-(the lead's own recordings beside the voices are not touched, and
-`he.infantry.attack` keeps his take in a commercial build). The lead's
+`source` records an unconfirmed licence: none today, since GH-2073 removed the
+five ElevenLabs voice takes (the lead's own recordings are not touched, and
+`he.infantry.attack` keeps his take). The lead's
 ElevenLabs sound effects (the barrage, bomb, jet and whistle variants and the
 `support_air.rotor` loop, GH-782) were in the same list until 25 Oct 2026; each
 `source` now records the paid plan, so the gate no longer sees them.
 `python3 tools/validate_audio.py --commercial-manifest OUT` writes the
 manifest a commercial build ships (those variants removed, every key still
 declared, its take list empty, so it plays nothing), proves it clean against
-that same gate, and prints the 10 files the bundle must leave out (the ten
-voice files; the 26 sound-effect files are in the manifest and ship).
+that same gate, and prints the files the bundle must leave out (none since
+GH-2073; the 26 sound-effect files are in the manifest and ship).
 `tools/test_validate_audio_mix.py`, inside `pnpm validate:audio`, pins both
 halves against the shipped `data/audio.json`. What does not exist yet is the
 commercial build itself: its packaging step must use that manifest and delete
@@ -112,7 +113,7 @@ the music's blind spot above shows. `--dist DIR` says which of them a built app
 holds. It removes nothing and exits 0: the shipped build is unchanged until the
 strip step lands, which is the lead's call. On 17 Nov 2026 it lists 26 shipped
 files: the theme and its four bed files (item 3, register only), the ten voice
-files (item 2, both records), the eight ground tiles (item 7) and the three
+files (item 2, both records; removed by GH-2073, so 16 files from 8 Dec), the eight ground tiles (item 7) and the three
 favicons (item 5). `tools/test_commercial_asset_cut.py` (CI, `gates`) is its
 unit test.
 
@@ -150,7 +151,7 @@ two `.glb` "hits" a looser search shows are digit runs inside float data.
 | # | Item | What is missing | What would close it |
 |---|---|---|---|
 | 1 | **Meshy plan tier for commercial use.** **Closed 15 Nov 2026 (GH-933).** | Nothing for ownership: the lead confirmed on 15 Nov 2026 that the Meshy account was on a **paid plan for every generation, from about 29 Aug 2026 to now**. Under Meshy's Terms of Service (Last Updated 19 Sep 2026) §3.2, customers on a paid plan own their Customer Output, so commercial use and redistribution in a shipped binary are covered on the reading of §3.2 (not legal advice). The repository still holds the lead's word, not a plan name or receipts; `tools/src/meshy/pricing.ts` prices on the Pro rate and is a cost constant, not a record. The §2.4 AI-identifier check is recorded in "Meshy terms of 19 Sep 2026, and the §2.4 AI-identifier census" below | Closed. The `asset.generator` follow-up (below) is still open: the tooling and gate landed in GH-1422, and none of the 151 files is stamped yet |
-| 2 | **ElevenLabs commercial licence (D5).** | **Split on 25 Oct 2026.** *The sound effects are cleared:* the lead confirmed in chat that the ElevenLabs Sound Effects he supplied for GH-782 (26 files: the barrage, bomb, jet and whistle sets and the Peten rotor loop) were generated on a **paid** ElevenLabs plan. He did not name the tier, so the repository holds his word and no plan name or terms; each `source` in `data/audio.json` says so, and they are in the commercial manifest. *The five Hebrew voice lines (10 files) are still open:* declared `LicenseRef-owned`, but the plan and date of generation are unrecorded and the licence was never confirmed. The lead's confirmation covered the sound effects only and is not extended to the voices. `CONTRIBUTING.md` says a free-tier TTS output cannot be committed. Already on HANDOVER's "open for the lead" line | For the voices: plan name and date, with the same two answers as item 1 (commercial use of outputs; redistribution in a shipped binary); or delete the five variants (an empty `variants` list plays nothing). Until then a commercial build ships `validate_audio.py --commercial-manifest`'s output, which leaves the voices out (AU-10, "Audio, after polish pass F" above; 10 files now). For both: the tier, if the lead wants it on record |
+| 2 | **ElevenLabs commercial licence (D5).** **The voices are removed (GH-2073, 8 Dec 2026); replace or leave removed is the lead's call.** | **Split on 25 Oct 2026.** *The sound effects are cleared:* the lead confirmed in chat that the ElevenLabs Sound Effects he supplied for GH-782 (26 files: the barrage, bomb, jet and whistle sets and the Peten rotor loop) were generated on a **paid** ElevenLabs plan. He did not name the tier, so the repository holds his word and no plan name or terms; each `source` in `data/audio.json` says so, and they are in the commercial manifest. *The five Hebrew voice lines (10 files) are gone:* GH-2073 deleted the takes and their `variants` (`he.common.ack`, `he.infantry.move`, `he.infantry.death` and the first take of `he.infantry.attack`), so those keys play nothing and the lead's own recorded lines stay (`he.infantry.attack`'s `attack_02a` and the six announcer lines). Their plan and generation date were never recorded and the licence was never confirmed. No new voice audio was commissioned or generated | Whether the four silent unit-voice slots (acknowledge, move, death, and the first attack take) are **replaced** with the lead's or volunteers' recordings, or a paid-plan generation with the plan recorded and disclosed, or **left removed**: the lead's call and spend. For the sound effects, the tier, if the lead wants it on record |
 | 3 | **The main theme's generator.** | `holding_the_perimeter.mp3` is AI-generated from `docs/audio/main-theme-prompt.md` and declared CC-BY-4.0 with the credit "Ilan Pinto". Its two re-cuts, the mission's calm and battle beds (`holding_the_perimeter_{calm,battle}.{ogg,m4a}`, AU-7), are slices of it and carry the same question. A CC-BY grant covers only what the grantor owns, and that depends on the generator's terms, which are not recorded | The tool, the plan, the date, and whether it permits commercial use of the output |
 | 4 | **The two briefing videos.** | **REMOVED 2026-10-11 (the lead's request, to be replaced by videos he makes himself).** `assets/video/tel_marum_{2,3}_briefing.mp4` were deleted, with their `data/video.json` entries and the two `briefing_video` lines in `tel_marum_2_foothold.json` and `tel_marum_3_clearance.json`. They had no recorded origin (the commit said only that the lead cut them; the container's encoder tag read `Google`; each carried an AAC audio track). They stay in git history (commits b0177497 and 22f97611) | Nothing remains to establish for the files themselves. When the lead supplies his own videos, each needs its `data/video.json` entry recorded honestly (`docs/cinematics/README.md`); `pnpm validate:data -- --commercial` fails any entry not confirmed. `assets/video/` is empty and `data/video.json` has an empty `files` object |
 | 5 | **The lion emblem.** | `art/favicon/favicon.png` and its three favicon sizes: "the lead supplied" it (commit `a76d4652`). By inspection it has the look of generative-model output; the repository records no tool | The tool and its terms, or a statement that it was drawn |
@@ -458,7 +459,6 @@ one directory, `**` crosses directories).
 | `assets/audio/music/holding_the_perimeter.mp3` | Main theme 'Holding the Perimeter', 2:41 | Generated from the prompt in `docs/audio/main-theme-prompt.md`, supplied by the lead on 2026-09-05; the generator and plan are not recorded | Unrecorded music generator | Yes: tool unrecorded | Declared CC-BY-4.0, credit Ilan Pinto; generator terms unrecorded (item 3) | `docs/audio/main-theme-prompt.md` |
 | `assets/audio/music/holding_the_perimeter_calm.{ogg,m4a}` | The mission's calm music bed (AU-7): the theme's own sparse intro, bars 2-8, an 18.251 s stereo loop | Cut from `holding_the_perimeter.mp3` by `tools/recut_music.py` (the lead's ruling and by-ear pick, 2026-10-09): a slice of the theme with its last 40 ms crossfaded into the theme's own preceding 40 ms, resampled by under 0.03% to whole AAC frames, gain to -17.0 LUFS, encoded by ffmpeg (Vorbis q5, AAC 160 kb/s). Nothing generated or added | Python (numpy, scipy), ffmpeg | Yes, by inheritance: a cut of the AI-generated theme; the generator is unrecorded | Declared CC-BY-4.0, credit Ilan Pinto, as the theme; **inherits the theme's open question (item 3)** and adds none | `data/audio.json`, `music.beds` |
 | `assets/audio/music/holding_the_perimeter_battle.{ogg,m4a}` | The mission's battle music loop (AU-7): the theme's heaviest section, 16 bars at 92 BPM ending on its own fill, a 41.749 s stereo loop | Cut from `holding_the_perimeter.mp3` by `tools/recut_music.py` (the lead's ruling and by-ear pick, 2026-10-09): a slice of the theme with its last 40 ms crossfaded into the theme's own preceding 40 ms, resampled by under 0.03% to whole AAC frames, gain to -15.0 LUFS, encoded by ffmpeg (Vorbis q5, AAC 160 kb/s). Nothing generated or added | Python (numpy, scipy), ffmpeg | Yes, by inheritance: a cut of the AI-generated theme; the generator is unrecorded | Declared CC-BY-4.0, credit Ilan Pinto, as the theme; **inherits the theme's open question (item 3)** and adds none | `data/audio.json`, `music.beds` |
-| `assets/audio/voice/he/infantry/{move_01a,attack_01a,death_01a,death_02a}.{ogg,m4a}`<br>`assets/audio/voice/he/common/ack_01a.{ogg,m4a}` | Five Hebrew unit voice lines, ogg and m4a | ElevenLabs speech the lead generated and supplied on 2026-09-29, trimmed by `tools/voice_prep.py`; the plan and the generation date are not recorded | ElevenLabs; ffmpeg | Yes: ElevenLabs | Declared `LicenseRef-owned`; ElevenLabs commercial licence NOT confirmed (D5, item 2) | Unit voices (ElevenLabs) |
 | `assets/audio/voice/he/common/announce_{defeat,mission_start,objective_active,objective_complete,reinforcements}_01a.{ogg,m4a}`<br>`assets/audio/voice/he/infantry/attack_02a.{ogg,m4a}` | Six Hebrew voice lines in the lead's own voice (five announcer lines, one unit order), ogg and m4a | Recorded by the project lead on 2026-10-09 and supplied as MP3 (the raw files stay untracked in the main checkout); trimmed, mono 44.1 kHz, -18 LUFS by `tools/voice_prep.py` | ffmpeg | No: a human voice | `LicenseRef-owned`, credit Ilan Pinto: his own voice, commercial-safe | Voice lines recorded by the lead |
 | `assets/audio/voice/he/common/announce_medic_01a.{ogg,m4a}` | The "Medic!" call (GH-753): 1 Hebrew take(s) in the lead's own voice, ogg and m4a | Recorded by the project lead in his own voice on 2026-10-26 and supplied as MP3 (the raw file stays untracked in `assets/audio/voice/he/raw/`; its sha256 is in the variant's `source` in `data/audio.json`); trimmed, mono 44.1 kHz, -18 LUFS by `tools/voice_prep.py`, checked and written by `tools/prepare_medic_voice.py --own-recording` | ffmpeg | No: a human voice | `LicenseRef-owned`, credit Ilan Pinto: the lead's own recording, all rights reserved, cleared for commercial use (stated by the lead when he ran the prepare step with `--own-recording` on 2026-10-26) | `data/audio.json` `voices.lines["he.common.announce_medic"]`, `voices.announcements.events.medic` |
 | `assets/audio/barrage_impact/barrage_impact_0{1,2,3}.{ogg,m4a}` | A 120 mm mortar round landing (GH-782): 3 takes, ogg and m4a | ElevenLabs Sound Effects, supplied by the lead (his `A_single_120mm_morta_#1..#3` WAVs): mono (L+R)/2, 44.1 kHz, hit trimmed to 2.5 s, levelled by `tools/prepare_support_audio.py` | ElevenLabs Sound Effects; ffmpeg | **Yes**: ElevenLabs Sound Effects | Declared `LicenseRef-owned`, credit Ilan Pinto; commercial use cleared: paid ElevenLabs plan, tier not named, confirmed by the lead 25 Oct 2026 (item 2) | `tools/support_audio_sources.json` (sha256 of every input), `data/audio.json` `sets.barrage_impact` |
@@ -1105,6 +1105,12 @@ only input; there is no remesh to commit instead.
 ---
 
 ## Unit voices (ElevenLabs, supplied by the lead, 2026-09-29)
+
+**REMOVED, GH-2073 (8 Dec 2026).** The five takes below, and their ten files, are
+deleted from `assets/audio/voice/he/` and from `data/audio.json` (the keys stay
+declared, with empty `variants`, so they play nothing). They stay in git history
+like the rest. The record below is kept as what they were. Whether to replace or
+leave them removed is the lead's call (item 2); nothing was generated.
 
 Five Hebrew voice lines in `assets/audio/voice/he/`, wired to `data/audio.json`
 `voices.lines` (WP-AU1, engine in #253). Lead decision 29 Sep 2026: *"Add them

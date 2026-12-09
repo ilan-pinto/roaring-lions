@@ -56,7 +56,11 @@ export function ambienceBedFor(map: Pick<ParsedMap, 'terrain' | 'width' | 'heigh
  * `setAmbience(null)` runs, no bed starts and no bed file is fetched. The beds,
  * `data/audio.json`'s `ambience` section and `BattleAudio`'s `amb` bus stay, so
  * a future bed is one flag -- but re-enable only with a bed the lead has
- * approved by ear.
+ * approved by ear. Before any flip (GH-2073 found this and deferred the half):
+ * the bus is gained by the SFX slider (`amb.gain = bus.sfx` in render/audio.ts),
+ * and `tools/src/ui-review/music-off.ts` forces only music to 0, so a test browser
+ * seeded through it would start the bed. Gate the bed on something the seed zeroes,
+ * with a test that runs the seed through `ambienceBedToPlay`, in the same change.
  */
 export const AMBIENCE_ENABLED = false;
 

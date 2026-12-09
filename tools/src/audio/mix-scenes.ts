@@ -159,7 +159,20 @@ export interface ManifestLike {
   voices?: {
     languages?: Record<string, string>;
     announcements?: Parameters<typeof decideAnnouncements>[2];
+    lines?: Record<string, { variants?: unknown[] } | undefined>;
   };
+}
+
+/** The voice line a KDF unit loss speaks (`kdf_death`); the (d) and (d1) scenes measure it over the firefight. */
+export const DEATH_CALL_LINE = 'he.infantry.death';
+
+/**
+ * Is there a recorded take behind the death call? GH-2073 removed the five generated Hebrew lines, so the slot can be empty: then
+ * no call plays, and the scenes that measure the call have nothing to measure. The check says so (a SKIPPED line) instead of
+ * reporting a call that "did not play"; a slot with a take is held to the 6 LU bar exactly as before.
+ */
+export function deathCallRecorded(manifest: ManifestLike): boolean {
+  return (manifest.voices?.lines?.[DEATH_CALL_LINE]?.variants?.length ?? 0) > 0;
 }
 
 /**
