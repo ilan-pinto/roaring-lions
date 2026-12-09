@@ -1,0 +1,35 @@
+{
+  "request": {
+    "cli": "meshy-cli 0.8.9 (global install), run by RL Mac",
+    "kind": "image-to-image",
+    "mode": "i2i",
+    "prompt": "A mid-grey basalt boulder with fine wavy flow lines that follow its own shape, small gas pits and pale lichen patches on the top; grey, not black, not banded in black, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding.",
+    "refs": "style ref apc_eitan.png; nano-banana-2"
+  },
+  "response": {
+    "id": "01a24c85-a0fb-75ea-ace0-bb18af5e202c",
+    "type": "image-to-image",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796580156417,
+    "started_at": 1796580156446,
+    "finished_at": 1796580168229,
+    "expires_at": 1796839368229,
+    "image_urls": [
+      "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/uploads/image_01a24c85-a0fb-75ea-ace0-bb18af5e202c_0.png"
+    ],
+    "consumed_credits": 6,
+    "ai_model": "nano-banana-2",
+    "prompt": "A mid-grey basalt boulder with fine wavy flow lines that follow its own shape, small gas pits and pale lichen patches on the top; grey, not black, not banded in black, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding."
+  },
+  "consumed_credits": 6,
+  "timestamps": {
+    "created_at": 1796580156417,
+    "started_at": 1796580156446,
+    "finished_at": 1796580168229
+  },
+  "usd_estimated": 0.12,
+  "ledger_budget": "gh2049-r1",
+  "ledger_plan": "unknown"
+}

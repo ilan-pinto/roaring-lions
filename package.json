@@ -85,6 +85,7 @@
     "net:rejoin-measure": "pnpm --filter @lions/tools net:rejoin-measure",
     "net:budget": "pnpm --filter @lions/tools net:budget",
     "net:soak": "pnpm --filter @lions/tools net:soak",
+    "net:capacity": "pnpm --filter @lions/tools net:capacity",
     "blast:capture": "pnpm --filter @lions/tools blast:capture",
     "smoke-outline:capture": "pnpm --filter @lions/tools smoke-outline:capture",
     "support:capture": "pnpm --filter @lions/tools support:capture",
