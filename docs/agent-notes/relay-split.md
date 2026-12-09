@@ -72,7 +72,7 @@ A second Workers Builds project on the same repository, for `roaring-lions-relay
   `packages/worker/src/account/seat-member.ts`, `packages/worker/src/account/session.ts`,
   `packages/worker/src/auth.ts`, `packages/worker/src/origin.ts`, `packages/worker/src/rate-day.ts`,
   `packages/worker/src/read-capped.ts`, `packages/worker/src/retention.ts`, `packages/net/src/*`,
-  `packages/sim/src/*`, `packages/data/src/branches-open.ts`, `wrangler.relay.jsonc`, `pnpm-lock.yaml`
+  `packages/sim/src/*`, `wrangler.relay.jsonc`, `pnpm-lock.yaml`
 - **Build watch paths, exclude:** `*.test.ts`
 
 Two differences from the design's list (§6.1), both found by deriving it from the bundle:
@@ -87,10 +87,10 @@ Two differences from the design's list (§6.1), both found by deriving it from t
    did not deploy an unchanged bundle, and its relay-only deploy kept the sockets, step 4.2.5). Leaving type-only
    files out is harmless either way. The account and `auth.ts` modules are in it because `seat-member.ts` reaches them.
 
-Since GH-1384's net slice, **`packages/data/src/branches-open.ts` is in it too**: `match/room-fields.ts`'s
-`picksOpen` reads the branch switch, so opening it changes what a room mints. It is imported through its own
-subpath, `@lions/data/branches-open`, never through `@lions/data`'s index, which would pull every data module and
-content JSON into the relay's closure.
+`packages/data/src/branches-open.ts` was in this list from GH-1384's net slice until GH-2045: `match/room-fields.ts`'s `picksOpen`
+read the branch switch for the brigade kit's branch picks. Both are gone with the "Bring your brigade" room, so the relay's
+closure no longer reaches it and `relayClosureProblems` refuses the entry as a stale watch path. A dashboard watch path that
+still names it is harmless (an extra path only means an unnecessary relay deploy); removing it there is the lead's call.
 
 Workers Builds' wildcard semantics (`*` across `/`) and the exclude field are a platform fact still **unverified**
 (design §12 fact 5): the 29 Nov staging run deployed with `wrangler` by hand, and the production game deploy was

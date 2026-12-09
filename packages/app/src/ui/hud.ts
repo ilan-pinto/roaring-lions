@@ -75,6 +75,7 @@ import { formationCheckpointOf, formationMemberView, formationOfUnit, formationU
 import { formationGlyphHtml, formationTipHtml } from './formation-view';
 import { heldHoverTarget, heldReadout, silentInBuilding, type HeldReadout } from './held-readout';
 import { auraChipKey, type WorksCardModel } from './works-model';
+import { medicCardLine } from './medic-card';
 import {
   beatDwellMs,
   clockText,
@@ -3000,6 +3001,9 @@ export class Hud {
         })
       : null;
     if (auraChip !== null) flags.push(`<span class="rl-good">${t(auraChip)}</span>`);
+    // GH-1946: a medic with the tend job says what it is doing (own units only; card text, never a world mark).
+    const medicLine = own && type.rescue !== null ? medicCardLine({ tendRadiusSq: type.rescue.tendRadiusSq, state: st.medState[id], patientName: st.medTarget[id] >= 0 ? sim.unitTypes[st.typeIdx[st.medTarget[id]]].name : null }) : null;
+    if (medicLine !== null) flags.push(t(medicLine.key, medicLine.params));
     if (type.hasAps) {
       // GH-884: a type with a reserve names it (card text only, never a world mark).
       const apsText =

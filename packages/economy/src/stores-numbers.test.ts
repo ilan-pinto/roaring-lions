@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LedgerData, MissionResult } from '@lions/sim';
-import { buyEnabled, COIN_PACKS, meanPay, PREVIEW_WALLET, unitItem, type StoreInput, type StoreUnit } from './stores';
+import { buyEnabled, meanPay, PREVIEW_WALLET, unitItem, type StoreInput, type StoreUnit } from './stores';
 
 // GH-1385 batch 9: the numbers the Stores tell a player (what a mission pays on average, how many missions a gap takes) and the
 // edges where a gate opens. Gates are written as literals, never read from unit data.
@@ -19,7 +19,7 @@ describe('meanPay: what a mission pays on average', () => {
     expect(meanPay({ a: 1, b: 2 })).toBe(2); // 1.5 rounds up
   });
 
-  it('is the ladder\'s mean (10,803 over 48 missions = 225, rounded; 11,128 = 232 before GH-1387; 11,188 = 233 before GH-1907 merged; 10,392 over 44 before Jurf Nadi; 9,422 over 40 before Mina Sahil) when the record has no whole positive pay', () => {
+  it('is the ladder\'s mean (10,823 over 48 missions = 225, rounded; 11,148 = 232 before GH-1387; 11,128 before GH-1807; 11,188 = 233 before GH-1907 merged; 10,392 over 44 before Jurf Nadi; 9,422 over 40 before Mina Sahil) when the record has no whole positive pay', () => {
     for (const paid of [undefined, {}, { a: 0 }, { a: 1.5 }, { a: -3 }] as (Record<string, number> | undefined)[]) expect(meanPay(paid), JSON.stringify(paid)).toBe(225);
   });
 });
@@ -62,15 +62,11 @@ describe('the honest line of a closed unit', () => {
   });
 });
 
-describe('the preview wallet and the coin packs', () => {
+describe('the preview wallet', () => {
   it('the preview wallet is not live and holds nothing, and buys nothing', () => {
     expect(PREVIEW_WALLET).toEqual({ live: false, coins: 0 });
     const item = unitItem(unit({ price: 100 }), input({ credits: 0 }));
     expect(buyEnabled(item)).toBe(false);
     expect(buyEnabled(item, { live: true, coins: 1000 })).toBe(true);
-  });
-
-  it('a coin pack is for sale only while purchases are open (they are not)', () => {
-    for (const pack of COIN_PACKS) expect(buyEnabled(pack, { live: true, coins: 1_000_000 })).toBe(false);
   });
 });

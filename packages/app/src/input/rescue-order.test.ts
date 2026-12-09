@@ -29,6 +29,7 @@ function fake(over: Partial<IntentWorld> = {}): IntentWorld {
     canFocus: () => false,
     focusHurts: () => false,
     canRescue: () => false,
+    canTend: () => false,
     garrisoned: () => false,
     ...over,
   };

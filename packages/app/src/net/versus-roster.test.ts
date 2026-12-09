@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
-import { VERSUS_HELD_UNITS, versusRoster } from './versus-roster';
+import { VERSUS_HELD_UNITS, versusRoster, withoutTend } from './versus-roster';
 
 const DOCTRINES = new URL('../../../../data/doctrines/', import.meta.url);
 
@@ -63,5 +63,19 @@ describe('wounds are on in versus (the lead, 23 Oct 2026); rescue is on for the 
     for (const id of ['wounded_kdf', 'wounded_sarim'] as const) {
       expect((units[id].cost as { population?: number }).population, id).toBe(0);
     }
+  });
+});
+
+// GH-1946 (D11): a versus room registers no tend job, whatever the shipped data says.
+describe('withoutTend: the medic design D11 (TEND is closed in versus rooms)', () => {
+  const medic = { id: 'm', rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75, tend_radius_tiles: 8 } } as never;
+  it('strips tend_radius_tiles and nothing else, as a copy; a unit without it is the same object', () => {
+    const out = withoutTend(medic) as unknown as { rescue: Record<string, number> };
+    expect(out.rescue).toEqual({ radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 });
+    expect(out).not.toBe(medic);
+    const plain = { id: 'p' } as never;
+    expect(withoutTend(plain)).toBe(plain);
+    const noTend = { id: 'q', rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 } } as never;
+    expect(withoutTend(noTend)).toBe(noTend);
   });
 });

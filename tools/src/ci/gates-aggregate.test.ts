@@ -133,11 +133,12 @@ describe('ci.yml wires the aggregate in', () => {
     const next = ci.slice(at + 1).search(/\n {2}[A-Za-z0-9_-]+:\n/);
     return ci.slice(at, next < 0 ? undefined : at + 1 + next);
   };
-  it('`gates` needs exactly the slices the script checks, and runs always', () => {
+  it('`gates` needs exactly the slices the script checks, and runs after a cancel except on dev', () => {
     const g = job('gates');
     const needs = /needs: \[([^\]]*)\]/.exec(g)?.[1]?.split(',').map((s) => s.trim());
     expect(needs?.slice().sort()).toEqual([...SLICES].sort());
-    expect(g).toContain('if: always()');
+    // GH-2108: `always()` on a PR or main run, cancelled on a dev run (tools/src/ci/dev-push-release.test.ts evaluates the condition).
+    expect(g).toMatch(/\n {4}if: \$\{\{ !cancelled\(\) \|\| /);
     expect(g).toContain('node tools/ci/gates-aggregate.mjs check');
   });
   it('every slice id exists as a job', () => {

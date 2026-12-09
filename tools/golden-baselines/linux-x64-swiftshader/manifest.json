@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "6948c2691754ea2c31a017cdd4b9ca746b32de48",
-  "blessedAt": "2026-12-03T21:32:52.812Z",
-  "reason": "GH-2002: same-frame co-located muzzle flashes fuse into one light and eviction prefers off-screen lights, so the off-screen sandbox force no longer displaces the showcase's lights in the qarn_hadid frames. CI run 47199736511 at the dev-merged head 6948c2691.",
+  "commit": "b3f04d5330d674f7cdc79a4c748352d160f01ea4",
+  "blessedAt": "2026-12-08T10:46:26.233Z",
+  "reason": "GH-2017: shanty_lod1 twin draws the shanty below zoom 2 (PR 2122); captures showing a shanty below zoom 2 change",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "83a3361ae92ac0db5dceb9ccc0d6b4868af8e2f626acbf40b1615fbf288c4713"
+      "sha256": "dedafea020974dd1cacf5e9f3eeb7b4ae47be0576567dc8b3a474a2c4e502d0c"
     },
     "open-ground": {
       "tick": 60,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "d764afd2ebbd1a77e6c8481600e953f6835285cc9e2fc3ea323b3fc19c58eeea"
+      "sha256": "75a2b533414dc3ad1c51b4b3cb95131abd4a44c0f9bc013e299de9bb5d2fb16f"
     },
     "vehicle": {
       "tick": 140,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "2ca14e133c18b192b2c4b093ea596c188e0830b819c2a8b8f838003417353fc3"
+      "sha256": "13bdf3fc9e0ad4daf4e739ec274e0288a003d22f94f35cf296473a69b27217ab"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f31a2d608b38ad0c2e70dd0a3f13ee3a860ec7030ccb82990323be0d01448dfe"
+      "sha256": "b9c24269bdb4776a7916b4c851c99e0c230ea5abc552ba4e484b64d08f74ff29"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "fad46f67c7a951b40141e29bf048dcf338cfa0bb1cd0277e2e403654cdad9be4"
+      "sha256": "b7d2bd342ec4bff812ca1d7aa32a61113d49b981b9ed2c622411fa24c607ff41"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "e2d54f694890d4d21800f989b148d045cdac4b407387ac6200143ca8e04ab2aa"
+      "sha256": "434118a497314ba18bdff617d59a1c670b59ba4b82efa453ccb532d89f2f9565"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "5e79879c9c30831051437578450aaeee7fcc86fa4975fbf1da537683335d8226"
+      "sha256": "43257ea12a1192e981965fec44005228fb3a741963ae947eb7fd98ee6d7bcbfd"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b1bea9ade1dee3dce0d929016d28f490d4b42fdedba194e2306c93063235aa6f"
+      "sha256": "3b784a8676dab17e164b680d8b5ebebc5b8f4288716f852905636270a48bab26"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "8563025013e922c4d2865d9f363ab29b375bcf4944007b5cb83de49395d16966"
+      "sha256": "1197e8bc682dbfaadf3c45f7dac5235e08fb369af7491bd76245deb3d776d2db"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "a8b41a5513bf4ef580844d3e6496e13ec384911c506ca0b887ec318616fbed68"
+      "sha256": "d27d977368b01da4a6f795bccfafebeaf5c802054b2c4604a134f4a423ff724c"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,21 @@
         "h": 900
       },
       "region": null,
-      "sha256": "54d3eb41ab95ed4fe3fbebb683f8272acb7b60c9d6ea65cb814eb95f8d0e9a66"
+      "sha256": "afc9ee4d32fa234cd0a6092dde0f96c74fca2d68cb1591890032b8e1bb5c0a67"
+    },
+    "fog-floor": {
+      "tick": 30,
+      "camera": {
+        "x": 24,
+        "y": 24,
+        "zoom": 1
+      },
+      "rect": {
+        "w": 1400,
+        "h": 900
+      },
+      "region": null,
+      "sha256": "e7f5268b38784f8290ab0842b422b4dc5a1237e256c7053f13e54c14a6d60619"
     }
   }
 }

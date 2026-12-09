@@ -3239,9 +3239,15 @@ function technicalProbe(
    * wadi_halam_3 moved the first affordable second from 141 s to 95 s, the Peten reached the road 46 s sooner, took six penetrations and died with no
    * kill. The purchase second is pinned to the one the probe was written around instead, so the engagement is the same whatever the purse does.
    */
-  buyNotBeforeS = 0
+  buyNotBeforeS = 0,
+  /**
+   * GH-1807: which pins this run reads. `kills` (default): the bought, used, kill and mission pins; a run in which no technical penetrates reads no cost or rounds
+   * pin and says so (NO SAMPLE). `sample`: the cost and rounds pins, which MUST have a penetration to read (no sample is a failure, never a pass), and the bought,
+   * used and mission pins; the kill pin is the other run's, because the Peten that is penetrated here is the one that dies before it kills (below).
+   */
+  reads: 'kills' | 'sample' = 'kills'
 ): void {
-  const label = `${id} (bought ${unitId} vs technicals)`;
+  const label = `${id} (bought ${unitId} vs technicals${reads === 'sample' ? ', sample run' : ''})`;
   const baseStars = missionStars.get(id as string);
   const baseRoe = missionRoe.get(id as string);
   if (baseStars === undefined || baseRoe === undefined) {
@@ -3319,15 +3325,20 @@ function technicalProbe(
     process.exitCode = 1;
   };
   if (!seen.accepted || seen.fieldedAt < 0) fail(`the purchase did not put a ${unitId} in the field`);
-  else if (seen.penetrations === 0) fail(`no technical penetration reached the ${unitId}: the cost reading has no sample behind it`);
-  else {
+  else if (seen.penetrations === 0) {
+    // GH-1807: on the group-order origin fix the force's approach differs and, bought at 141 s, no technician's round reaches the Peten on the pinned seed: it kills the
+    // technicals unhurt. The cost and rounds pins then have nothing to read in THIS run, which says so and does not claim them; the sample run (`reads: 'sample'`, bought at
+    // 100 s, below) reads them and fails when it too finds no penetration, so the pins cannot go quiet.
+    if (reads === 'sample') fail(`no technical penetration reached the ${unitId}: the cost and rounds readings have no sample behind them`);
+    else console.log(`${label}: NO SAMPLE — no technical penetration reached the ${unitId}; the cost (${(TECHNICAL_COST_MAX * 100).toFixed(0)}%) and rounds (${TECHNICAL_ROUNDS_MIN}) pins are read by the sample run`);
+  } else {
     if (seen.costs.length > 0 && worst > TECHNICAL_COST_MAX)
       fail(`a technical penetration cost ${(worst * 100).toFixed(1)}% of max hp, above ${(TECHNICAL_COST_MAX * 100).toFixed(0)}% (GH-868: the flat 34% floor is back)`);
     if (seen.costs.length === 0) fail('no penetration was alone in its tick: the cost could not be read');
     if (seen.death >= 0 && seen.penetrations < TECHNICAL_ROUNDS_MIN)
       fail(`the ${unitId} died to ${seen.penetrations} technical penetration(s), under ${TECHNICAL_ROUNDS_MIN} (GH-868: the flat 34% floor is back)`);
   }
-  if (fires && seen.kills < 1) fail(`the ${unitId} never scored a kill on a technical`);
+  if (fires && reads === 'kills' && seen.kills < 1) fail(`the ${unitId} never scored a kill on a technical`);
   if (measured.result !== 'victory' || measured.stars < baseStars) fail(`${measured.result.toUpperCase()}/${measured.stars}★ against the plan's ${baseStars}★`);
 }
 
@@ -3341,6 +3352,14 @@ function technicalProbe(
 // no kill (the mission is still a victory, 2 stars, ROE 100): a player who rushes the helicopter now loses it. Nothing was tuned for that. `PT_PETEN_BUY_AT=0` (any second) prints that run and the gate
 // goes red on it, as it should: `PT_PETEN_BUY_AT=0 npx tsx src/backtest/playtest.ts` from tools/.
 technicalProbe('wadi_halam_3_counterraid', wadiHalam3Plan, wh2, 'heli_peten', [34, 14], true, Number(process.env.PT_PETEN_BUY_AT ?? 141));
+// GH-1807, the sample run. On the group-order origin fix the Peten bought at 141 s is never penetrated on the pinned seed (it kills two or three technicals unhurt), so the run above has no
+// sample for the cost and rounds pins. Measured 7 Dec 2026 on the merged tree, whole-playtest runs at PT_PETEN_BUY_AT 96, 98, 100, 102, 104, 108, 112, 116, 120, 130, 136, 141, 160, 180, 200, 230: a
+// penetration reaches the Peten at 96 and 100 only (6 of them, the first at 189.4 s, the worst alone in its tick costing 17.6% of max hp over 5 samples, the Peten dead at 199.3 s with no kill); every other
+// buy time has none and 1 to 3 kills; and the target tile does not matter (33-35 x 13-15 at 100 s, 32-36 x 13-15 at 141 s: the same 6 penetrations, or none). So no one purchase second can hold
+// both the sample and the kill pin, and the two are read by two runs, each with its own witness: the run above reads the kill and mission pins, this one the cost (25%) and rounds (5) pins, with
+// the same bought, used and mission pins. Nothing was loosened: a Peten that rushed in dies unarmed of a kill, as the note above already says, and this run still fails on a hit over 25% or a death
+// under 5 penetrations. Falsified: `PT_PETEN_SAMPLE_BUY_AT=102` (no penetration) turns this run red (no sample), and `PT_PETEN_BUY_AT=0` still turns the run above red.
+technicalProbe('wadi_halam_3_counterraid', wadiHalam3Plan, wh2, 'heli_peten', [34, 14], true, Number(process.env.PT_PETEN_SAMPLE_BUY_AT ?? 100), 'sample');
 technicalProbe('wadi_halam_5_depot', wadiHalam5Plan, wh4, 'aa_remetz', [33, 30], false);
 
 // --- Brigade economy Task 5: every optimal plan holds at max tier ----------
@@ -4189,10 +4208,10 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // ex-defect openings change slightly in ROE, losses and time on 11 missions; Bir Tarsha III keeps its 195 because its two authored atgm cells
 // carry `stance: { kind: "breach" }` and cut the same six walls on purpose. GH-1963: tracked hulls pivot at 35 to 40 deg/s (the lead's ruling of
 // 1 Dec); the credit moves are Conduct bonuses that follow where the slower hulls come to rest. Stars (113) did not move. Was 11176.
-// 2026-12-04, GH-1387 (Tel Marum III, the purse trial): 11128 -> 10803 (-325), read off the printed ladder of a seed-424242 run. Tel Marum III's own
-// run now reads credits 133 (ROE 88, two stars, seven starting units, the relay not cut) and the chain after it moves with the roster it hands on (mortars
-// and an Eitan, few foot). Stars 113 -> 112 (the mission graded three before). Was 11128.
-const LADDER_CREDITS = 10803;
+// GH-1807 (2026-12-07, the plain group order's origin is the tile that holds the members' mean): +20 (Wadi Halam I 180 -> 190 and II 180 -> 190 on seed 424242), 11148 over 48 missions, the printed ladder of a full playtest on the merged branch (`PT_PLAN_SWEEP=0`; dev printed 11128 on the same run, per mission the same but those two): the plans' group orders start from another tile, so the two Wadi Halam fights end with a Conduct bonus 10 higher; nothing else moved, stars (113) neither. Was 11128.
+// 2026-12-09, GH-1387 (Tel Marum III, the purse trial) merged over GH-1807: 11148 -> 10823 (-325), read off the printed ladder of the merged tree
+// (`PT_PLAN_SWEEP=0`). The trial's -325 and GH-1807's +20 do not interact. Stars 112 (the trial's). Was 11148.
+const LADDER_CREDITS = 10823;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
@@ -4501,7 +4520,11 @@ const INTEL_PASSIVE_BEATS_WINNER = 0;
 // II is the third short plan (144), beside `beit_sahwan_2_foothold` and Whole Picture's challenge plan.
 // Mina Sahil's plans (GH-1438): I, III and IV each earn a sweep (352, 320 and 240 on seed 424242), II does not (144, six short, like Beit Sahwan II's 112). Together 54 -> 60 of 64.
 // Khan Rafid IV's plan earns one too (184 intel on seed 424242): 61 of 65, read off the printed intel gate of a full playtest on the merged tree. Was 60.
-const INTEL_WINNERS_ONE_SWEEP = 61;
+// GH-1807: 61 -> 62 of 66 (was 61 of 65). The one added winning plan is the heli_peten SAMPLE run (`wadi_halam_3_counterraid (bought heli_peten vs technicals, sample run)`, 288 intel on seed 424242),
+// a second run of a plan that is already here and already earns a sweep, added when the Peten pin was split in two (see `technicalProbe`). The short list is unchanged, the same four plans: Whole Picture's challenge
+// plan 128, `beit_sahwan_2_foothold` 112, `jurf_nadi_2_foothold` 144, `mina_sahil_2_clearance` 144. Compared plan by plan against the dev run on the same seed (2a70ba516, 61 of 65): no existing plan crossed 150 either way
+// (the group-origin change moved some totals, e.g. `bir_tarsha_3_clearance` 224 -> 216, `beit_sahwan_4_subterranean (max tier)` 296 -> 280, all on the same side of the price).
+const INTEL_WINNERS_ONE_SWEEP = 62;
 {
   // Guards the SPEND plan on every seed: 424242 in the parent is also checked by the FAILED line in its own
   // `at()` call above; the other 29 seeds run quiet in workers and are re-verified ONLY here, for the spend

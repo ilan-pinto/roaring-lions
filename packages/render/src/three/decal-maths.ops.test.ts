@@ -48,7 +48,7 @@ const hash32 = (x: number, y: number): number => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7, ejecta: 8 };
+const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7, ejecta: 8, wear: 9 };
 /** GH-1892: the crater's four-harmonic outline, literals (lobes 2 3 5 7, amplitudes 0.06 0.045 0.02 0.01, phase keys 1 7.31 13.17 29.73). */
 const craterRw = (s: number, t: number, seed: number): number => {
   const r = Math.hypot(s, t);
@@ -117,6 +117,9 @@ function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, a
       const fade = c01(1 - Math.max(age, 0) / 180);
       return { alpha: 0.4 * (1 - ss(0.55, 1, Math.hypot(s, t))) * fade, colour: 6 };
     }
+    case 'wear':
+      // GH-2056, literals: 0.09 of the wear tone, a soft wobbled ellipse (wobble 0.14, 3 lobes, inner edge 0.25), no fade.
+      return { alpha: 0.09 * (1 - ss(0.25, 1, wob(s, t, seed, 0.14, 3))), colour: 8 };
     case 'ejecta': {
       // GH-1892, literals: the blanket; `hl` carries the fan on this kind.
       const r = Math.hypot(s, t);
@@ -145,7 +148,7 @@ function lcg(seed: number): () => number {
   };
 }
 
-const KINDS: readonly DecalKind[] = ['crater', 'scorch', 'oil', 'rubble', 'tread', 'tyre', 'churn', 'scuff', 'ejecta'];
+const KINDS: readonly DecalKind[] = ['crater', 'scorch', 'oil', 'rubble', 'tread', 'tyre', 'churn', 'scuff', 'ejecta', 'wear'];
 
 describe('G1: the maths on numbers', () => {
   it('decalAlphaOps(NUMBER_OPS) equals the frozen pre-port decalAlpha on 500 seeded (kind, seed, age, offset) points', () => {
@@ -172,11 +175,11 @@ describe('G1: the maths on numbers', () => {
     }
     // Anti-vacuity: most points draw something, and every palette entry is reached.
     expect(nonZero).toBeGreaterThan(150);
-    expect([...seenColours].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect([...seenColours].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
   it('an index outside the kind table reads opacity 0 (the legacy a = 0.0 and its discard); the kind decodes as int(x + 0.5)', () => {
-    expect(decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, 9, 0, 0, 0.3, 0, 1).alpha).toBe(0);
+    expect(decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, 15, 0, 0, 0.3, 0, 1).alpha).toBe(0);
     expect(decalKindOps(NUMBER_OPS, 2.9999)).toBe(3);
     expect(decalKindOps(NUMBER_OPS, 3.0001)).toBe(3);
     expect(decalKindOps(NUMBER_OPS, 0)).toBe(0);

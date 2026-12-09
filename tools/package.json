@@ -12,6 +12,7 @@
     "fw:probes": "tsx src/backtest/field-works-probes.ts",
     "versus:probe": "tsx src/backtest/versus-probe.ts",
     "computer:ladder": "tsx src/backtest/computer-ladder.ts",
+    "computer:levels": "tsx src/backtest/computer-level-behaviour.ts",
     "commander:probe": "tsx src/backtest/commander-probe.ts",
     "s4:gate": "tsx src/backtest/s4-gate.ts",
     "versus:factor": "tsx src/backtest/versus-factor.ts",
@@ -35,6 +36,7 @@
     "enemy-production:probe": "tsx src/backtest/enemy-production-probe.ts",
     "perf:units": "tsx src/perf/three-units.ts",
     "perf:load": "tsx src/perf/load-profile.ts",
+    "perf:cadence": "tsx src/perf/live-cadence.ts",
     "perf:census": "tsx src/perf/backend-curve-gate.ts --only=census --gate --gpu=swiftshader --repeat=2",
     "perf:memory": "tsx src/perf/memory.ts",
     "perf:lowend": "tsx src/perf/low-end.ts",
@@ -42,6 +44,7 @@
     "perf:fx": "tsx src/perf/fx-cost.ts",
     "perf:instancing": "tsx src/perf/instancing-ab.ts",
     "perf:building-census": "tsx src/perf/building-census.ts",
+    "value:census": "tsx src/perf/value-census.ts",
     "perf:cullpan": "tsx src/perf/decor-cull-pan.ts",
     "perf:formations": "tsx src/perf/formation-march.ts",
     "perf:recompute": "tsx src/perf/recompute-fields.ts",
@@ -108,7 +111,8 @@
     "bot": "tsx src/net/bot.ts",
     "net:rejoin-measure": "tsx src/net/rejoin-measure.ts",
     "net:budget": "tsx src/net/budget-measure.ts",
-    "net:soak": "tsx src/net/soak.ts"
+    "net:soak": "tsx src/net/soak.ts",
+    "net:capacity": "tsx src/net/relay-capacity.ts"
   },
   "dependencies": {
     "@lions/data": "workspace:*",

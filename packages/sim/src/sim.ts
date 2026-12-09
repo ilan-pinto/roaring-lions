@@ -224,6 +224,12 @@ import {
   MED_TREATING,
   MED_CARRYING,
   MED_DELIVERING,
+  MED_TENDING,
+  MED_TENDING_ORDERED,
+  TEND_QUIET_TICKS,
+  TEND_PICK_EVERY,
+  TEND_STAND_SQ,
+  TEND_WALK_GIVE_UP_TICKS,
   WOUND_DEFAULT_BLEED_TICKS,
   TUNNEL_TILES_PER_S,
   FORMATION_ROWS,
@@ -404,7 +410,7 @@ export interface UnitTypeJson {
   weapons?: WeaponJson[];
   /** GH-707: a medic (ability `rescue`): how far it looks, how long it treats, how fast it
    *  moves dragging (one man) or carrying (a stretcher team). */
-  rescue?: { radius_tiles: number; treat_s: number; drag_speed_mult: number; carry_speed_mult: number };
+  rescue?: { radius_tiles: number; treat_s: number; drag_speed_mult: number; carry_speed_mult: number; tend_radius_tiles?: number };
   /** E1 (GH-709): the field-works `aura.area` shape carried by a unit, plus the unit-only
    *  `affects: "passengers"` and `stationary`. Absent = none (every shipped unit). */
   aura?: { area: AreaEffectJson[] };
@@ -869,7 +875,7 @@ export interface UnitType {
   /** GH-707: squared `hull.stabilise_radius`, Q16.16; 0 = no aura. */
   stabiliseRadiusSq: Fx;
   /** GH-707: the medic block, null for every non-medic. */
-  rescue: { radiusSq: Fx; treatTicks: number; dragMult: Fx; carryMult: Fx } | null;
+  rescue: { radiusSq: Fx; treatTicks: number; dragMult: Fx; carryMult: Fx; tendRadiusSq: Fx } | null;
   /** E1 (GH-709): the unit's own `aura.area`, parsed; null for every type without one. */
   aura: AreaEffect[] | null;
 }
@@ -1085,7 +1091,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
   const isKamikaze = abilities.includes('kamikaze');
   const armed = (json.weapons ?? []).length > 0;
   const stabiliseSq = woundRadiusSq(json.id, 'hull.stabilise_radius', json.hull.stabilise_radius ?? 0);
-  return {
+  const type: UnitType = {
     id: json.id,
     name: json.name ?? json.id,
     role: json.role ?? '',
@@ -1174,9 +1180,18 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
             treatTicks: woundSeconds(json.id, 'rescue.treat_s', json.rescue.treat_s),
             dragMult: fx.from(json.rescue.drag_speed_mult),
             carryMult: fx.from(json.rescue.carry_speed_mult),
+            // GH-1946: 0 = this medic never tends (every shipped medic until the data switch-on).
+            tendRadiusSq: json.rescue.tend_radius_tiles === undefined ? 0 : woundRadiusSq(json.id, 'rescue.tend_radius_tiles', json.rescue.tend_radius_tiles),
           },
     aura: unitAuraFromJson(json),
   };
+  // GH-1946: the tend job only walks a medic to a patient and stands it there; the HEAL is its aura. A medic that tends with no aura that heals a foot
+  // squad to full (heal_cap 1.0) would stand beside its patient forever (regen stops at the cap), so the loader refuses that data.
+  if (type.rescue !== null && type.rescue.tendRadiusSq > 0) {
+    const heals = (type.aura ?? []).some((e) => e.affects === AFFECTS_FOOT && e.healRate > REGEN_FRAC && e.healCap >= ONE);
+    if (!heals) throw new Error(`unit ${json.id}: rescue.tend_radius_tiles needs an aura that heals foot units to full (heal_per_s above field regen, heal_cap 1.0)`);
+  }
+  return type;
 }
 
 /** GH-707: `hull.figures`, an integer 1-8, absent 1. */
@@ -1300,6 +1315,12 @@ export type Command =
    * one way to rescue an enemy wounded (D2). A refused id changes nothing.
    */
   | { kind: 'rescue'; ids: number[]; target: number }
+  /**
+   * GH-1946 (the medic heal design, D3): go to THIS damaged friendly foot squad and stand beside it, so the medic's aura heals it, until it is
+   * at its ceiling or another order replaces this one. Taken by a medic with `rescue.tend_radius_tiles` that carries nobody, for a target of
+   * its own side that is damaged. A refused id changes nothing.
+   */
+  | { kind: 'tend'; ids: number[]; target: number }
   /** N2: buy a unit. The MissionRuntime prices and queues it; the sim never
    *  executes it (R-3). Any human-held side (N3 Task 4; `MissionRuntime.applyQueued`). */
   | { kind: 'build'; side: number; unit: string; line?: number }
@@ -1665,6 +1686,26 @@ export interface DetectionDebug {
 
 const PROJ_CAP = 1024;
 const MAX_STRUCTURES = 256;
+/**
+ * The tile that holds the mean of `n` raw Q16.16 positions whose sum is `sum` (GH-1807), on a map `extent` tiles across,
+ * with a tie rule that survives the half-turn. A versus map is point-symmetric: the world turned through its centre maps
+ * a position x to extent - x, and a tile i to extent - 1 - i. The tile holding a mean position m is floor(m), which
+ * turns into the tile holding the turned mean EXCEPT when m is exactly a whole number, where the mean sits on the edge
+ * between two tiles and floor takes the higher one in both worlds (one tile off in the turned world). Such a mean is
+ * common (two units on adjacent tile centres). There the tile nearer the map centre wins, which is the same tile in both
+ * worlds' terms; a mean exactly at the map centre has no symmetric answer (a half-turn maps the group onto itself) and
+ * takes the higher tile. A position is never negative in play (a unit stands on the map), so `sum % d` is the plain
+ * remainder; nothing here clamps, and off the map the tile would round toward zero, as the old divide did. Integer
+ * arithmetic only (invariant 2), the idiom of `fixed.ts:119`.
+ */
+function tileOfMean(sum: number, n: number, extent: number): number {
+  const d = n * ONE;
+  const rem = sum % d;
+  const q = (sum - rem) / d;
+  if (rem !== 0) return q;
+  return 2 * q > extent ? q - 1 : q;
+}
+
 /** Queued path points per unit. Enough for a route around a block; a cap
  *  keeps the storage flat and the hash cheap. */
 const MAX_WAYPOINTS = 8;
@@ -5694,12 +5735,16 @@ export class Sim {
     // reads `formation` except through this index.
     const tplIdx = this.templateFor(cmd);
     const members: FormationUnit[] = [];
+    // GH-1807: the plain order's origin is the mean of the members' RAW positions, summed in Fx and read once as a tile
+    // (`tileOfMean`), not the mean of each member's floored tile. Flooring each member first, then dividing with
+    // truncation, rounded the origin toward low x and y in BOTH ends of a point-symmetric map, so the half-turned world
+    // framed its group a tile off the exact image and the two ends sat at different slots.
     let sumX = 0;
     let sumY = 0;
     // The same centroid over the members a template places (class not none), for the template branch. Summed in
     // raw Fx and floored ONCE, after the divide (GH-859 P1c): flooring each member's tile first rounds both ends
-    // of a point-symmetric map toward low x and y, so the frame was not end-symmetric. (`sumX`/`sumY`, the plain
-    // order's floored centroid, are left as they are: that is the base game, and touching it moves every pin.)
+    // of a point-symmetric map toward low x and y, so the frame was not end-symmetric. (GH-1807 gave the plain order and
+    // the loose units the same treatment, with a tie rule that is also end-symmetric: `tileOfMean`.)
     let tSumX = 0;
     let tSumY = 0;
     let tCount = 0;
@@ -5748,19 +5793,17 @@ export class Sim {
           ? this.wpY[id * MAX_WAYPOINTS + n - 1]
           : this.goalY[id]
         : this.posY[id];
-      const ix = fx.toInt(fromX);
-      const iy = fx.toInt(fromY);
-      sumX += ix;
-      sumY += iy;
+      sumX += fromX;
+      sumY += fromY;
       // Side 2 (civilians, neutrals) is never placed; class none ignores the order.
       if (tSeen !== null && utype.fmClass !== FM_CLASS_NONE && this.side[id] <= 1 && !tSeen.has(id)) {
         tSeen.add(id);
         if (leaves !== null && loose !== null && fmExcludes(leaves, utype.fmClass)) {
           // Left out: not counted toward `min_members`, not in the template's centroid; the plain grid's own
-          // floored-tile centroid, over these units alone (a separate plain order's), is what frames its rows.
+          // origin (`tileOfMean`), over these units alone (a separate plain order's), is what frames its rows.
           loose.push(member);
-          lSumX += ix;
-          lSumY += iy;
+          lSumX += fromX;
+          lSumY += fromY;
         } else {
           tSumX += fromX;
           tSumY += fromY;
@@ -5898,8 +5941,8 @@ export class Sim {
           ],
           clickX: fgx,
           clickY: fgy,
-          fromX: (lSumX - (lSumX % ln)) / ln,
-          fromY: (lSumY - (lSumY % ln)) / ln,
+          fromX: tileOfMean(lSumX, ln, this.width),
+          fromY: tileOfMean(lSumY, ln, this.height),
           units: loose,
           reserved: reservedOut,
         });
@@ -5925,15 +5968,11 @@ export class Sim {
         ],
         clickX: fgx,
         clickY: fgy,
-        // The tree's integer-divide idiom (`fixed.ts:119`), not a float
-        // divide truncated: subtracting the remainder first leaves a
-        // dividend exactly divisible by `n`, so no float is ever produced
-        // to be rounded on the way past. `Math.trunc` is banned in this
-        // package (invariant 2), and `| 0` would have been bit-identical
-        // here — this says what it means instead of relying on the
-        // dividend staying non-negative and inside 2^31.
-        fromX: (sumX - (sumX % n)) / n,
-        fromY: (sumY - (sumY % n)) / n,
+        // GH-1807: the tile that holds the members' mean position, with an end-symmetric tie (`tileOfMean`): the
+        // half-turned group gets the half-turned origin, so the approach axis and the slot grid are the same frame
+        // turned through the map centre.
+        fromX: tileOfMean(sumX, n, this.width),
+        fromY: tileOfMean(sumY, n, this.height),
         units: members,
         // An order's ids are single-side by construction (a player or a
         // script never mixes sides in one command), so the first member
@@ -6709,7 +6748,7 @@ export class Sim {
         // picked straight back up. `rescue` and `attack` touch only the ids they accept (their
         // branches): a refused order changes nothing (GH-420). Nothing here without wound
         // content.
-        if (this.woundLive && cmd.kind !== 'rescue' && cmd.kind !== 'attack') {
+        if (this.woundLive && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'attack') {
           const park = cmd.kind === 'halt' || cmd.kind === 'setStance' || cmd.kind === 'unload';
           for (const id of cmd.ids) {
             if (id < 0 || id >= this.count || this.unitTypes[this.typeIdx[id]].rescue === null) continue;
@@ -6732,7 +6771,7 @@ export class Sim {
         // GH-859 P1a: any later order takes a unit out of its formation, through the one exit. Not
         // `attack` and `rescue`: a refused order changes nothing (GH-420), so their branches call it
         // for the ids they accept. Behind `fmLive`, so a world with no formation order reads nothing.
-        if (this.fmLive && cmd.kind !== 'attack' && cmd.kind !== 'rescue') {
+        if (this.fmLive && cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend') {
           for (const id of cmd.ids) {
             // A member leaving the ring by any order (smoke, a refused order) leaves its trap too: an
             // ambush stance it holds was the formation's (a stance of its own goes through `setStance`,
@@ -6741,7 +6780,7 @@ export class Sim {
             this.fmForget(id);
           }
         }
-        if (cmd.kind !== 'attack' && cmd.kind !== 'rescue') {
+        if (cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend') {
           for (const id of cmd.ids) {
             if (this.focusTarget[id] >= 0) {
               this.moving[id] = 0;
@@ -7043,6 +7082,14 @@ export class Sim {
           if (!this.rescueGate(id, cmd.target)) continue;
           if (this.fmLive) this.fmForget(id); // GH-859 P1a: an accepted order leaves its formation
           this.beginRescue(id, cmd.target, false);
+        }
+      } else if (cmd.kind === 'tend') {
+        // GH-1946: like `rescue`: before the bare halt `else`, a refused id changes nothing.
+        for (const id of cmd.ids) {
+          if (!this.tendGate(id, cmd.target)) continue;
+          if (this.fmLive) this.fmForget(id);
+          this.beginRescue(id, cmd.target, false); // the same clean-up of every other job ...
+          this.medState[id] = MED_TENDING_ORDERED; // ... then a tend, not a rescue
         }
       } else if (cmd.kind === 'enterTunnel') {
         this.applyEnterTunnel(cmd.ids, cmd.tunnel);
@@ -10543,15 +10590,27 @@ export class Sim {
             // A medic still out on a call with nothing to do (it was routed when the job ended) goes home. DEFENSIVE: a rout
             // forgets the group first, so only a poked test reaches it today.
             if (this.fmLive && this.fmDuty[m] === FM_DUTY_OUT) this.fmReturnHome(m);
-            continue;
+            // GH-1946 (D3): nobody to rescue, so a damaged squad of his side within `tend_radius_tiles` gets him. Never a group member (D8),
+            // and only every TEND_PICK_EVERY ticks, staggered by id.
+            if (r.tendRadiusSq <= 0 || (this.fmLive && this.fmGroup[m] >= 0) || (this.tickCount + m) % TEND_PICK_EVERY !== 0) continue;
+            // A squad this medic gave up walking to is remembered (in his idle `medTarget`) and not picked again until it stops being tendable
+            // (healed, gone): an unreachable patient would otherwise be re-picked every 10 ticks, a 600-tick walk each time, for ever.
+            if (this.medTarget[m] >= 0 && !this.tendable(m, this.medTarget[m])) this.medTarget[m] = -1;
+            const p = this.pickTend(m, r.tendRadiusSq);
+            if (p < 0) continue;
+            this.medTarget[m] = p;
+            this.medTimer[m] = 0;
+            st = MED_TENDING;
+          } else {
+            this.medTarget[m] = w;
+            this.medTimer[m] = 0;
+            st = MED_TO_WOUNDED;
           }
-          this.medTarget[m] = w;
-          this.medTimer[m] = 0;
-          st = MED_TO_WOUNDED;
         }
         this.medState[m] = st;
       }
       if (st === MED_TO_WOUNDED || st === MED_TREATING) this.medicTend(m, r.treatTicks);
+      else if (st === MED_TENDING || st === MED_TENDING_ORDERED) this.medicTendSquad(m, r.radiusSq);
       else this.medicDeliver(m);
     }
   }
@@ -10714,6 +10773,112 @@ export class Sim {
       return;
     }
     this.medicIdle(m); // treat-only (no seat), or his seats are full: done with him
+  }
+
+  /** GH-1946: the hp a squad can be healed up to: its type's hp, less the share of every man it has lost (the ceiling `stepUpkeep`'s regen and
+   *  a medic's aura both stop at, `heal_cap` 1.0). */
+  private tendCeiling(p: number): Fx {
+    const type = this.unitTypes[this.typeIdx[p]];
+    const up = this.figuresUp[p];
+    return this.woundLive && up < type.figures ? scaleDown(type.hp, up, type.figures) : type.hp;
+  }
+
+  /** GH-1946: may medic `m` tend squad `p` now -- a living friendly FOOT unit that is not a wounded or down, not carried, garrisoned or underground, and
+   *  below its ceiling. (Not a quiet-ness test: an ordered tend ignores a recent hit.) */
+  private tendable(m: number, p: number): boolean {
+    if (p < 0 || p >= this.count || p === m || this.alive[p] === 0 || this.side[p] !== this.side[m]) return false;
+    if (this.woundState[p] !== WOUND_NONE || this.carriedBy[p] >= 0 || this.garrisonedIn[p] >= 0 || this.tunnelIn[p] >= 0) return false;
+    const t = this.unitTypes[this.typeIdx[p]];
+    if (t.isWounded || t.isAir || t.moveDomain !== DOMAIN_FOOT || t.swarm !== null) return false;
+    return this.hp[p] < this.tendCeiling(p);
+  }
+
+  /** GH-1946: the `tend` order's gate for one id: a medic with the job in its data, free of passengers, not routed, aboard nothing. */
+  private tendGate(id: number, p: number): boolean {
+    if (id < 0 || id >= this.count || this.alive[id] === 0) return false;
+    const r = this.unitTypes[this.typeIdx[id]].rescue;
+    if (r === null || r.tendRadiusSq <= 0) return false;
+    if (this.routed[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0 || this.passengers[id] > 0) return false;
+    return this.tendable(id, p);
+  }
+
+  /** GH-1946: the app's read of the `tend` gate, so the click and the sim's refusal cannot drift (as `canRescue`). Read-only. */
+  canTend(id: number, target: number): boolean {
+    return this.tendGate(id, target);
+  }
+
+  /** GH-1946: is squad `p` some other living medic's tend job? */
+  private tendClaimedByOther(p: number, m: number): boolean {
+    for (let o = 0; o < this.count; o++) {
+      if (o === m || this.alive[o] === 0 || this.medTarget[o] !== p) continue;
+      const st = this.medState[o];
+      if (st === MED_TENDING || st === MED_TENDING_ORDERED) return true;
+    }
+    return false;
+  }
+
+  /**
+   * GH-1946 (D3): the damaged squad an idle medic walks to of his own accord, or -1. Within `radiusSq` of him, `tendable`, quiet for TEND_QUIET_TICKS
+   * (D7: nobody walks into fire for a headache), not another medic's job. Lowest `hp / ceiling` first (Q16.16 `fx.div`, never a float), then nearest,
+   * then lowest id (the scan order and a strict `<`). No RNG.
+   */
+  private pickTend(m: number, radiusSq: Fx): number {
+    const mx = this.posX[m];
+    const my = this.posY[m];
+    let best = -1;
+    let bestR = 0;
+    let bestD = 0;
+    for (let p = 0; p < this.count; p++) {
+      if (!this.tendable(m, p)) continue;
+      if (this.tickCount - this.lastDamagedTick[p] < TEND_QUIET_TICKS) continue;
+      const d = distSqFx(fx.sub(this.posX[p], mx), fx.sub(this.posY[p], my));
+      if (d > radiusSq) continue;
+      if (p === this.medTarget[m]) continue; // the one he gave up on
+      const ratio = fx.div(this.hp[p], this.tendCeiling(p));
+      if (best >= 0 && (ratio > bestR || (ratio === bestR && d >= bestD))) continue;
+      if (this.tendClaimedByOther(p, m)) continue;
+      best = p;
+      bestR = ratio;
+      bestD = d;
+    }
+    return best;
+  }
+
+  /**
+   * GH-1946: one tick of medic `m` going to, then standing beside, his `medTarget` squad. Rescue wins: an AUTOMATIC tend is dropped the moment a
+   * wounded man is pickable; an ORDERED one is not. A patient that is healed, gone, down or taken aboard ends it. On the way an automatic tend gives
+   * up after TEND_WALK_GIVE_UP_TICKS and when the patient is hit (D7). In reach (TEND_STAND_SQ) he stops and stays: stationary, so his aura heals.
+   * He moves only by `medicGoTo`, never a position write.
+   */
+  private medicTendSquad(m: number, radiusSq: Fx): void {
+    const p = this.medTarget[m];
+    const ordered = this.medState[m] === MED_TENDING_ORDERED;
+    if (!this.tendable(m, p) || this.passengers[m] > 0) {
+      this.medicIdle(m);
+      return;
+    }
+    if (!ordered && this.pickWounded(m, radiusSq) >= 0) {
+      this.medicIdle(m);
+      return;
+    }
+    const d = distSqFx(fx.sub(this.posX[p], this.posX[m]), fx.sub(this.posY[p], this.posY[m]));
+    if (d > TEND_STAND_SQ) {
+      if (!ordered) {
+        if (this.tickCount - this.lastDamagedTick[p] < TEND_QUIET_TICKS || ++this.medTimer[m] > TEND_WALK_GIVE_UP_TICKS) {
+          const gaveUp = this.tickCount - this.lastDamagedTick[p] >= TEND_QUIET_TICKS; // a walk that ran out, not a hit
+          this.medicIdle(m);
+          if (gaveUp) this.medTarget[m] = p; // remembered: see stepMedics' idle branch
+          return;
+        }
+      }
+      this.medicGoTo(m, this.posX[p], this.posY[p]);
+      return;
+    }
+    // In reach: he stops where he is and stays, so the aura applies.
+    this.moving[m] = 0;
+    this.fieldRef[m] = -1;
+    if (!this.fmOnCall(m)) this.wpCount[m] = 0;
+    this.medTimer[m] = 0;
   }
 
   /** GH-707 Task 5: one tick of medic `m` carrying -- to `deliveryTarget`, or holding. */
@@ -13779,12 +13944,18 @@ export class Sim {
    * the tick it came out of a carrier (against every body). None of these can be a pair of participants until a
    * foot type declares a footprint: no shipped type with one can embark, none is a medic, and none is a casualty.
    */
+  /** GH-1946: is `m` a medic WORKING on `t` (any job but idle)? An idle medic's `medTarget` holds the squad it gave up on (the tend give-up memory),
+   *  which must not keep the pair exempt from separation: a squad he abandoned is an ordinary body again. */
+  private medWorksOn(m: number, t: number): boolean {
+    return this.medTarget[m] === t && this.medState[m] !== MED_IDLE;
+  }
+
   private sepExempt(i: number, j: number): boolean {
     return (
       this.boardGoal[i] === j ||
       this.boardGoal[j] === i ||
-      this.medTarget[i] === j ||
-      this.medTarget[j] === i ||
+      this.medWorksOn(i, j) ||
+      this.medWorksOn(j, i) ||
       this.sepOff[i] === 1 ||
       this.sepOff[j] === 1
     );

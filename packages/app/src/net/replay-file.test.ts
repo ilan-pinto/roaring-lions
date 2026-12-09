@@ -1,7 +1,7 @@
 // GH-954 W3: the frames file's format. The arena's own round trip (a real game) is in tools/src/net/arena-replay.test.ts.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { validateConfig, type Frame } from '@lions/net';
-import { denseFrames, parseReplay, ReplayRefused, serializeReplay, sparseFrames, type ReplayFile } from './replay-file';
+import { checkCount, denseFrames, isMissionReplay, MISSION_START_MAX_CHARS, parseAnyReplay, parseReplay, REPLAY_MAX_BYTES, REPLAY_MAX_HEADER_CHARS, ReplayRefused, serializeReplay, sparseFrames, type MissionReplayFile, type ReplayFile } from './replay-file';
 
 const seat = (s: 0 | 1) => ({ seat: s, side: s, faction: 'kdf', kit: 'matched', tiers: {}, unlocks: [], player: `p${s}`, callsign: `c${s}`, kind: 'bot' });
 const config = validateConfig({ matchId: 'M', code: 'ABCDEF', seed: 1, map: 'tel_marum', mode: 'versus', seats: [seat(0), seat(1)], pace: { kind: 'paced', roundTicks: 40, roundWallMs: 1000 }, hashEveryTicks: 20, bufferTicks: 2, build: 'b', dataDigest: 0 });
@@ -60,5 +60,85 @@ describe('the frames file', () => {
     expect(() => serializeReplay({ ...FILE, frames: [FILE.frames[1], FILE.frames[0]] })).toThrow();
     expect(() => serializeReplay({ ...FILE, frames: [{ t: 3, c: [] }] })).toThrow();
     expect(() => serializeReplay({ ...FILE, frames: [{ t: 10, c: [stamp(0)] }] })).toThrow();
+  });
+
+  it('refuses a file over the byte cap for its size alone, and reads one at the cap as a file (GH-2062)', () => {
+    const text = serializeReplay(FILE);
+    expect(() => parseReplay(text + ' '.repeat(REPLAY_MAX_BYTES), { build: 'B' })).toThrow(expect.objectContaining({ code: 'too_big' }));
+    // Exactly at the cap is not "too big": the file is read, and refused for what it is (a trailing blank is skipped, so it parses).
+    expect(parseReplay(text + '\n'.repeat(REPLAY_MAX_BYTES - text.length), { build: 'B' })).toEqual(FILE);
+  });
+
+  it('judges the header alone before it splits the file: a hostile body is never turned into lines', () => {
+    const body = 'x\n'.repeat(100_000);
+    const split = vi.spyOn(String.prototype, 'split');
+    try {
+      for (const text of [`not json\n${body}`, `${'a'.repeat(REPLAY_MAX_HEADER_CHARS + 1)}\n${body}`, `\n${body}`]) {
+        expect(() => parseReplay(text, { build: 'B' })).toThrow(ReplayRefused);
+      }
+      expect(split).not.toHaveBeenCalled();
+      // Other build: refused from the header too, naming the file's build, with the body untouched.
+      const other = serializeReplay(FILE).split('\n')[0];
+      split.mockClear();
+      expect(() => parseReplay(`${other}\n${body}`, { build: 'OTHER' })).toThrow(expect.objectContaining({ code: 'build_mismatch' }));
+      expect(split).not.toHaveBeenCalled();
+    } finally { split.mockRestore(); }
+  });
+});
+
+// GH-2104: the mission file. The recorded round trip over a real scripted mission is in `mission-recording.test.ts`; these hold the
+// format itself, with a hand-built file, and that the versus files read as they always did.
+describe('the mission file format (GH-2104)', () => {
+  const start = { ledger: {}, tiers: {}, unlocks: [], deploy: null };
+  const MISSION: MissionReplayFile = {
+    header: { kind: 'header', v: 3, build: 'B', mission: { id: 'm_one', seed: 7, start } },
+    frames: [{ t: 3, c: [stamp(0)] }],
+    end: { kind: 'end', ticks: 10, referee: { tick: 10, hash: -5 }, watcher: null, outcome: 'defeat', by: 'force_destroyed' },
+  };
+  const text = serializeReplay(MISSION);
+
+  it('round-trips with its descriptor, and says in its header that it is a mission', () => {
+    expect(parseAnyReplay(text, { build: 'B' })).toEqual(MISSION);
+    expect(JSON.parse(text.split('\n')[0])).toEqual({ kind: 'header', v: 3, build: 'B', mission: { id: 'm_one', seed: 7, start } });
+    expect(isMissionReplay(parseAnyReplay(text, { build: 'B' }))).toBe(true);
+    expect(denseFrames(MISSION)).toHaveLength(10);
+  });
+
+  it('is another format to the versus reader, and the versus files read exactly as before through either reader', () => {
+    expect(() => parseReplay(text, { build: 'B' })).toThrow(expect.objectContaining({ code: 'bad_file', message: expect.stringMatching(/format version 3/) }));
+    const v1 = serializeReplay(FILE);
+    expect(parseAnyReplay(v1, { build: 'B' })).toEqual(parseReplay(v1, { build: 'B' }));
+    expect(isMissionReplay(parseAnyReplay(v1, { build: 'B' }))).toBe(false);
+    const v2: ReplayFile = { ...FILE, header: { ...FILE.header, v: 2 }, end: { ...FILE.end, checks: { every: 5, hashes: Array.from({ length: checkCount(10, 5) }, (_, i) => i) } } };
+    expect(parseAnyReplay(serializeReplay(v2), { build: 'B' })).toEqual(v2);
+  });
+
+  it('refuses another build from the header alone, a cut file, an over-cap file, an over-cap start and a header that names no mission', () => {
+    const code = (t: string, build = 'B'): string => { try { parseAnyReplay(t, { build }); return 'ok'; } catch (e) { return e instanceof ReplayRefused ? e.code : 'other'; } };
+    const lines = text.trimEnd().split('\n');
+    expect(code(text)).toBe('ok');
+    expect(code(`${lines[0]}\nnot json`, 'OTHER')).toBe('build_mismatch');
+    expect(code(lines.slice(0, -1).join('\n'))).toBe('incomplete');
+    expect(code(text + ' '.repeat(REPLAY_MAX_BYTES))).toBe('too_big');
+    const header = JSON.parse(lines[0]) as { mission: Record<string, unknown> };
+    const withMission = (m: unknown): string => [JSON.stringify({ ...header, mission: m }), ...lines.slice(1)].join('\n');
+    expect(code(withMission({ id: 'm', seed: 1, start: { pad: 'x'.repeat(MISSION_START_MAX_CHARS) } }))).toBe('too_big');
+    expect(code(withMission({ id: '', seed: 1, start }))).toBe('bad_file');
+    expect(code(withMission({ id: 'm', seed: 1.5, start }))).toBe('bad_file');
+    expect(code(withMission({ id: 'm', seed: 1, start: [] }))).toBe('bad_file');
+    expect(code(withMission(undefined))).toBe('bad_file');
+    // The writer holds the same cap, so no file it writes is one the reader refuses.
+    expect(() => serializeReplay({ ...MISSION, header: { ...MISSION.header, mission: { id: 'm', seed: 1, start: { pad: 'x'.repeat(MISSION_START_MAX_CHARS) } } } })).toThrow();
+  });
+
+  it('judges the header alone before it splits the file, as the match header is', () => {
+    const body = 'x\n'.repeat(100_000);
+    const first = text.split('\n')[0];
+    const split = vi.spyOn(String.prototype, 'split');
+    try {
+      expect(() => parseAnyReplay(`${first}\n${body}`, { build: 'OTHER' })).toThrow(expect.objectContaining({ code: 'build_mismatch' }));
+      expect(() => parseAnyReplay(`${'a'.repeat(REPLAY_MAX_HEADER_CHARS + 1)}\n${body}`, { build: 'B' })).toThrow(ReplayRefused);
+      expect(split).not.toHaveBeenCalled();
+    } finally { split.mockRestore(); }
   });
 });
