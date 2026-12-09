@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["The game now holds less memory while it runs, which helps on machines with little to spare."]
+}

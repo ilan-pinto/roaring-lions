@@ -1061,3 +1061,42 @@ rides in `asset.extras.rl_source_generator` (list) and `asset.extras.rl_meshy_ta
   one-line mutations, each red (PR for GH-1422).
 - **State on 30 Nov 2026:** 151 pending. The raw downloads live on the Mac and the art backup, not in
   the cloud checkout; 71 entries have no resolvable source and carry a `todo` quoting the row.
+
+## A rigged team's geometry is held once, on the GPU (GH-2177)
+
+`ThreeRenderer.loadMeshUnit` ends every team template with `holdMeshTemplateOnGpu` (`units/mesh-geometry-hold.ts`). The
+figure's vertex arrays (position, normal, uv, skinIndex, skinWeight, index) are a JS copy of what the GPU holds, and nothing
+uploads again while the context lives: the geometry is static, and every ThreeRenderer parses its own
+GLBs (the menu host, the campaign board and each mission boot one, three's file cache is off), so no second renderer
+shares an array. `array-release.ts`'s `releaseAfterUpload` drops each array at its FIRST upload (`onUpload`, which three's
+WebGL backend calls; in 0.186.1 neither WebGPU backend does, so on the node path the arrays stay: no saving, no harm, pinned
+against the installed three in `array-release.test.ts` because a bump that started calling it would release them on a path with no
+restore listener). It arms the
+interleaved buffer once for a file with a byte stride, and records each size so `memory-inventory.ts` still counts the GPU's bytes.
+A type that never draws never uploads, so it keeps its arrays: the saving is per DRAWN team, not per loaded one.
+
+**A lost context that comes back is not terminal, and three re-uploads every attribute from `attribute.array` (GH-2177 B1).**
+`rebuildHeldOnContextRestore` is registered after three's own listener, next to the terrain's (`makeGlRenderer`): it gives every
+mesh in the scene that draws a held geometry an empty one (three skips a mesh with no position), and `reloadHeldMeshUnits` drops
+each held type (clones off the stage, templates disposed) and calls `loadMeshUnit` again with the arguments it filed in
+`meshUnitLoads`. The frames until the reload lands draw nothing for those figures and do not throw. The pins are
+`ThreeRenderer.held-restore.test.ts` (the renderer end to end) and the last `describe` of `mesh-geometry-hold.test.ts` (three's real
+renderer on `fake-gl.ts`, whose premise test shows the render throws without the listener).
+
+What read those arrays later, and where each now gets it:
+
+| reader | after the release |
+|---|---|
+| culling | each skinned body's `boundingSphere`, computed once on the template at the bind pose (three computes it lazily from `position`); a clone copies it. The geometry's own sphere and box are settled by `releaseAfterUpload`. |
+| a clone's silhouette | the shell, built at template time (`prepareMeshSilhouettes`) and cached on the body geometries, so a spawn after the upload is a cache hit; a skinned silhouette takes the union of its bodies' spheres. |
+| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test). |
+| the infantry kit | merged into the geometry at template build, before the hold. |
+| `garage-view` | builds the same templates for a pose fit that reads the arrays, and does not call the hold. Keep it that way. |
+
+Not done here, each with its own reader to settle first: vehicles (gun-out bending, wreck twins, instancing bounds, running gear,
+muzzle point), buildings (the rim and floor measures read world positions), props and the backdrop.
+
+One consequence worth knowing: a body's culling sphere is now the template's bind pose, not the pose of the first frame a
+clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 for a clone posed at its idle clip (measured in
+`mesh-geometry-hold.test.ts`'s setup), so a unit at the screen edge can stay in the draw list a frame or two longer. It is not a
+visible change, and it is the one thing `pnpm perf:census` could move (a unit that was culled is now counted).

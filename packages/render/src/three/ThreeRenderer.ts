@@ -656,6 +656,7 @@ import {
   type MeshUnitTemplate,
   type MeshUnitEntity,
 } from './units/mesh-unit';
+import { holdMeshTemplateOnGpu, rebuildHeldOnContextRestore } from './units/mesh-geometry-hold';
 import { advanceMeshClipFades, applyMeshClip } from './units/mesh-clip';
 import { pickMeshVariant } from './units/mesh-variant';
 import {
@@ -1609,6 +1610,10 @@ export class ThreeRenderer implements Renderer {
    *  or less, a group of chunk meshes above that. */
   private terrainMesh: THREE.Object3D | null = null;
   private unwatchContextRestore: () => void = () => {};
+  /** GH-2177: the held figures' half of the same restore (`rebuildHeldOnContextRestore`). */
+  private unwatchHeldRestore: () => void = () => {};
+  /** GH-2177: the arguments each `loadMeshUnit` was called with, so a restored context can load the held teams again. */
+  private readonly meshUnitLoads = new Map<string, { glbUrl: string | readonly string[]; faction: MeshFaction; opts: { cold?: boolean } }>();
   /** A terrain chunk was cut since the last frame's terrain step (by a rebuild a photograph forced, between frames): the next frame
    *  cuts none, so the interval holds at most one chunk per layer whichever path asked (GH-1819, cut C). */
   private terrainChunkSpent = false;
@@ -4241,6 +4246,8 @@ export class ThreeRenderer implements Renderer {
     // (three re-uploads from `attribute.array`) needs the chunks cut again. Registered after three's own listener, which the
     // constructor above added.
     this.unwatchContextRestore = refreshOnContextRestore(r.domElement, () => [this.groundLayer, this.scatterLayer]);
+    // GH-2177: the rigged figures drop their arrays the same way, so the same event takes them out of the draw and loads them again.
+    this.unwatchHeldRestore = rebuildHeldOnContextRestore(r.domElement, () => [this.scene], () => this.reloadHeldMeshUnits());
     return r;
   }
 
@@ -4575,6 +4582,7 @@ export class ThreeRenderer implements Renderer {
     if (this.disposed) return;
     this.disposed = true;
     this.unwatchContextRestore();
+    this.unwatchHeldRestore();
     // Before `releaseResources` disposes the materials it is read through.
     if (this.glRenderer) noteSharedTextures(this.glRenderer, this.scene);
     // L1 (GH-943): strip the environment from every material it gave one to (a clone memoised on a
@@ -9095,6 +9103,7 @@ export class ThreeRenderer implements Renderer {
     if (urls.length === 0) {
       throw new Error(`loadMeshUnit: no GLB urls given for "${unitTypeId}"`);
     }
+    this.meshUnitLoads.set(unitTypeId, { glbUrl, faction, opts });
     // Computed once, like `loadVehicleMesh`'s: see `units/textured-infantry.ts`.
     const allowTextured = TEXTURED_INFANTRY_TYPES.has(unitTypeId);
     // GH-826: the team's bought kit, merged into its role primitives at load
@@ -9155,6 +9164,8 @@ export class ThreeRenderer implements Renderer {
         templates[k] = liftWoundedMeshTemplate(templates[k]);
       }
     }
+    // GH-2177: the figures' vertex arrays are on the GPU once they draw; let the heap's copies go at that first upload.
+    for (const t of [...templates, ...(side1Templates ?? [])]) holdMeshTemplateOnGpu(t);
     this.meshUnitTemplates.set(unitTypeId, templates);
     if (side1Templates) this.meshUnitTemplates.set(side1Key, side1Templates);
     // GH-943 P3 (T1): the templates' final materials (after the cap and the wounded copies) are adopted on node, so every clone
@@ -9162,6 +9173,32 @@ export class ThreeRenderer implements Renderer {
     for (const t of [...templates, ...(side1Templates ?? [])]) this.queueNodeAdoption(t.root);
     if ([...templates, ...(side1Templates ?? [])].some((t) => hasColdTextures(t.root))) this.coldUnitTypes.add(unitTypeId);
     else this.coldUnitTypes.delete(unitTypeId);
+  }
+
+  /**
+   * GH-2177: after a lost graphics context comes back, every held rigged team is dropped (its clones off the stage, its
+   * templates disposed, so the type draws the failed-mesh proxy) and loaded again from its files. The figures' arrays went
+   * at their first upload, and three re-uploads from `attribute.array`; `rebuildHeldOnContextRestore` has already taken
+   * their meshes out of the draw, so the frames until the load lands draw nothing for them and do not throw.
+   */
+  private reloadHeldMeshUnits(): void {
+    if (this.disposed) return;
+    for (const [unitTypeId, args] of [...this.meshUnitLoads]) {
+      const keys = [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`];
+      for (const [id, entity] of this.meshUnitEntities) {
+        if (entity.typeId !== unitTypeId) continue;
+        this.scene.remove(entity.root);
+        disposeMeshUnitEntity(entity);
+        this.meshUnitEntities.delete(id);
+      }
+      for (const key of keys) {
+        for (const template of this.meshUnitTemplates.get(key) ?? []) disposeMeshUnitTemplate(template);
+        this.meshUnitTemplates.delete(key);
+      }
+      this.loadMeshUnit(unitTypeId, args.glbUrl, args.faction, args.opts).catch((err: unknown) => {
+        console.error(`[render] ${unitTypeId} could not be loaded again after the graphics context came back`, err);
+      });
+    }
   }
 
   /**
