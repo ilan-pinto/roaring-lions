@@ -49,6 +49,15 @@ describe('README: campaign numbers', () => {
     expect(missionFiles).toHaveLength(49); // Was 40 before Khan Rafid IV, Jurf Nadi I to IV and the four Mina Sahil missions
     expect(README).toContain('is the forty-ninth mission file');
   });
+  // The count of mission files read from data/missions, which is what ships (a staged mission is a draft under docs/campaign, not in this directory):
+  // the README's words are DERIVED from it, so adding a mission without touching the README goes red here, not after a promotion.
+  const ORDINAL: Record<number, string> = { 40: 'fortieth', 41: 'forty-first', 42: 'forty-second', 43: 'forty-third', 44: 'forty-fourth', 45: 'forty-fifth', 46: 'forty-sixth', 47: 'forty-seventh', 48: 'forty-eighth', 49: 'forty-ninth', 50: 'fiftieth', 51: 'fifty-first', 52: 'fifty-second', 53: 'fifty-third', 54: 'fifty-fourth', 55: 'fifty-fifth', 56: 'fifty-sixth', 57: 'fifty-seventh', 58: 'fifty-eighth', 59: 'fifty-ninth', 60: 'sixtieth' };
+  it('the README\'s ordinal and its "N with the tutorial" are the mission files on disk, not a number typed beside a number (GH-2080)', () => {
+    const n = missionFiles.length;
+    expect(ORDINAL[n], `add the ordinal for ${n} mission files to ORDINAL, and move the README (the Campaign row and "The tutorial ... is the ... mission file") with it`).toBeDefined();
+    expect(README).toContain(`is the ${ORDINAL[n]} mission file`);
+    expect(README).toContain(`${n - 1} missions (${n} with the tutorial)`);
+  });
   it('every town count in the front table is the town\'s mission count', () => {
     for (const r of world.regions) for (const t of r.towns) expect(README, t.name).toContain(`${t.name} (${t.missions.length})`);
   });
@@ -180,6 +189,21 @@ describe('README: what is and is not in the build', () => {
     const ids = [...(/export const LOCALES[^=]*=\s*\[([\s\S]*?)\];/.exec(src)?.[1] ?? '').matchAll(/id: '([^']+)'/g)].map((m) => m[1]);
     expect(ids).toEqual(['en']);
     expect(README).toContain('**English is the only language you can choose today.**');
+  });
+  it('does not call a voice line "recorded" when the provenance record says it is an AI stand-in (GH-2080)', () => {
+    const record = readFileSync(join(ROOT, 'docs/ASSET_PROVENANCE.md'), 'utf8');
+    // The record holds five Hebrew unit voice takes generated with ElevenLabs (placeholders) beside the lead's own recordings.
+    expect(record).toMatch(/`voice\/he\/\*\*`[^|]*\| ElevenLabs, supplied by the lead \(placeholders\)/);
+    const row = README.split('\n').find((l) => l.startsWith('| **Language**')) ?? '';
+    expect(row).toContain('AI-generated stand-ins (ElevenLabs)');
+    expect(row).not.toMatch(/only some lines are recorded so far/);
+  });
+  it('claims only the voices that ship: Hebrew for the KDF, and no Arabic until a voice/ar directory exists (GH-2080)', () => {
+    const shipped = readdirSync(join(ROOT, 'assets/audio/voice')).sort();
+    expect(shipped, 'a new voice language ships: say so in the README Language row and update this list').toEqual(['he']);
+    const row = README.split('\n').find((l) => l.startsWith('| **Language**')) ?? '';
+    expect(row).toContain('Unit voices are Hebrew, for the KDF only.');
+    if (!shipped.includes('ar')) expect(row).not.toMatch(/arabic/i);
   });
   it('the difficulty picker and the chat filter are in the build and block and report are not, which the README says', () => {
     // GH-1394 slice 2 (PR 1548) shipped the picker: the posture UI reads the three posture labels and writes the ledger key.
