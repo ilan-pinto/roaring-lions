@@ -55,19 +55,23 @@ export interface CensusBudget {
  */
 export const CENSUS_BUDGET: CensusBudget = {
   target: 300,
-  // (3428 - 131) / 267 = 12.348: 3428 calls at the 300 checkpoint, 267 living at tick 135, over an empty scene of 131.
-  // Read identically on SwiftShader (two runs) and on ANGLE/Metal (two runs, DPR 1 and DPR 2): a count, not a time.
-  perUnit: 3297 / 267,
+  // GH-2066 (C2b option 1): (2275 - 131) / 267 = 8.030: 2275 calls at the 300 checkpoint, 267 living at tick 135, over an empty scene of 131.
+  // It was 12.348 (3428 calls) before a team's skinned role meshes were merged (`role-merge.ts`): 3,428 calls became 2,275 at the same 267 living.
+  // A team is ONE mesh a draw state, not one mesh: a textured team's Meshy bake parts are DoubleSide and its ramp parts FrontSide, so
+  // it draws two (the first merge drew them as one and gave a bake part the wrong side; 7.772 was that figure). Read on SwiftShader,
+  // two pages agreeing to the call (the third frame reads 2277, particles), on dev 07e585d + this branch, PR 2142 (vehicle instancing)
+  // NOT merged: a count, not a time.
+  perUnit: 2144 / 267,
   tolerance: 0.05,
   // 131 measured; the ceiling leaves room for a prop or two on the bench map, not for a new full-screen pass.
   maxEmptyCalls: 145,
   minLiving: 200,
-  // (1031 - 31) / 267 = 3.745: 1031 of the 3428 calls are the sun's depth pass, 31 of them in the empty scene. Read on
-  // SwiftShader, two pages, to the call. +-2%, tighter than the total's 5%, because this figure is the one a shadow-only
-  // change moves without moving the total much: the two survivors of the first falsification (infantry ramp meshes not
-  // casting, -22 calls; vehicle ramp meshes, -30) are 2.2% and 3.0% of it. The colour and AO passes are the remainder
-  // (8.603 a unit) and are held through the total.
-  shadowPerUnit: 1000 / 267,
+  // GH-2066: (647 - 31) / 267 = 2.307: 647 of the 2275 calls are the sun's depth pass, 31 of them in the empty scene (it was
+  // (1031 - 31) / 267 = 3.745 before the merge). Read on SwiftShader, two pages, to the call. +-2%, tighter than the total's 5%,
+  // because this figure is the one a shadow-only change moves without moving the total much: the two survivors of the first
+  // falsification (infantry ramp meshes not casting, -22 calls; vehicle ramp meshes, -30) are 3.6% and 4.9% of it. The colour and
+  // AO passes are the remainder (5.723 a unit now) and are held through the total.
+  shadowPerUnit: 616 / 267,
   shadowTolerance: 0.02,
   // 31 measured, as `maxEmptyCalls` leaves room for a prop or two.
   maxEmptyShadowCalls: 35,

@@ -110,6 +110,9 @@ void RE_Direct_Glint( const in IncidentLight directLight, const in vec3 geometry
 `;
 
 const ANCHOR = '#include <lights_physical_pars_fragment>';
+/** The lobe's gain term in `SUN_GLINT_GLSL`, and what a merged team's patch makes of it (`vRlGlint`: 1 on a glint part, 0 on cloth). */
+export const GLINT_LOBE_TERM = '( uGlintGain * rlGlintLobe';
+export const GLINT_LOBE_TERM_MASKED = '( uGlintGain * vRlGlint * rlGlintLobe';
 
 function replaceOnce(src: string, find: string, by: string): string {
   const at = src.indexOf(find);
@@ -119,7 +122,12 @@ function replaceOnce(src: string, find: string, by: string): string {
 
 /** The glint patch of a meshphysical fragment shader. */
 export function patchSunGlint(fragmentShader: string): string {
-  return replaceOnce(fragmentShader, ANCHOR, `${ANCHOR}\n${SUN_GLINT_GLSL}`);
+  // GH-2066: a merged team's one material (`role-merge.ts`) declares `vRlGlint`, a per-vertex 0/1 mask of the parts that glint
+  // (the weapon and metal, never the cloth), and the lobe is scaled by it. A shader without it is exactly today's.
+  // `replaceOnce` THROWS when the lobe's term is not where this expects it: a silent no-op here would draw every merged part's glint
+  // at full gain (the cloth too), which no compile error and no draw-call count would show.
+  const glsl = fragmentShader.includes('vRlGlint') ? replaceOnce(SUN_GLINT_GLSL, GLINT_LOBE_TERM, GLINT_LOBE_TERM_MASKED) : SUN_GLINT_GLSL;
+  return replaceOnce(fragmentShader, ANCHOR, `${ANCHOR}\n${glsl}`);
 }
 
 export interface SunGlintUniforms {

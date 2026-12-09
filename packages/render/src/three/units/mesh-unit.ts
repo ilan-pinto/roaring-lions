@@ -48,6 +48,7 @@ import {
 } from './mesh-anim';
 import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import { HULL_RENDER_ORDER } from './render-order';
+import { mergeRefusal, mergeRoleMeshes, planRoleMerge, type RolePart } from './role-merge';
 import { applyInfantryKit, INFANTRY_KIT_ENABLED, type InfantryKitTiers } from './infantry-kit';
 import { buildSquadRig, parseFigureExtras, splitClips, type FigureSpec, type SquadRig } from './squad-rig';
 import {
@@ -65,6 +66,21 @@ import {
 } from './civilian-tint';
 import { NEUTRAL_HUE } from './civilian-hue';
 import { liftWoundedInPlace, liftWoundedTemplate } from './wounded-read';
+
+/**
+ * GH-2066: a team's skinned role meshes are merged into one at template build (`role-merge.ts`). The switch exists for the census
+ * gate's falsification (set it false and `perf:census` reads today's count), never as a runtime option.
+ */
+export const ROLE_MERGE_ENABLED = true;
+
+/**
+ * The switch a template build reads: `ROLE_MERGE_ENABLED`, unless the page set `window.__rlRoleMerge = false` before it booted (a
+ * dev A/B only: `tools/src/perf/role-merge-ab.ts` injects it with `addInitScript` to draw the same frame merged and unmerged).
+ * Nothing in the app sets it, and the sim never reads it.
+ */
+export function roleMergeOn(): boolean {
+  return ROLE_MERGE_ENABLED && (globalThis as { __rlRoleMerge?: unknown }).__rlRoleMerge !== false;
+}
 
 /**
  * One loaded `art/meshes/<team_id>.glb`, kept as a clone source -- `root` is
@@ -172,7 +188,9 @@ export function buildMeshUnitTemplate(
    * The surface table the renderer was built with (GH-871 P4 T5: the wet one
    * under rain). Defaults to the shipped `SURFACE_PARAMS`.
    */
-  surfaces: SurfaceTable = SURFACE_PARAMS
+  surfaces: SurfaceTable = SURFACE_PARAMS,
+  /** GH-2066: merge the skinned role meshes into one (`role-merge.ts`). Only a test that reads the role meshes passes `false`. */
+  mergeRoles: boolean = roleMergeOn()
 ): MeshUnitTemplate {
   const root = gltf.scene;
   root.scale.setScalar(MESH_SCALE);
@@ -183,6 +201,9 @@ export function buildMeshUnitTemplate(
 
   const materials: THREE.Material[] = [];
   const geometries: THREE.BufferGeometry[] = [];
+  // GH-2066: the skinned role meshes with the material each would draw with, and the textured bases they were cut from, for the merge below.
+  const roleParts: RolePart[] = [];
+  const texturedBases = new Set<THREE.Material>();
   const unmapped = new Set<string>();
   const smuggled = new Set<string>();
   // GH-1438 E14: a civilian's skin and cloth looks, forged on demand and owned by the template (`units/civilian-tint.ts`).
@@ -209,6 +230,13 @@ export function buildMeshUnitTemplate(
     });
   };
 
+  const noteRolePart = (mesh: THREE.Mesh, material: THREE.Material): void => {
+    const std = material as THREE.MeshStandardMaterial;
+    if ((mesh as THREE.SkinnedMesh).isSkinnedMesh && std.isMeshStandardMaterial) {
+      roleParts.push({ mesh: mesh as THREE.SkinnedMesh, material: std });
+    }
+  };
+
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -224,6 +252,7 @@ export function buildMeshUnitTemplate(
         return;
       }
       const base = texturedMaterial(loaded as THREE.Material);
+      texturedBases.add(base);
       if (!materials.includes(base)) materials.push(base);
       // GH-705 Task 6: the role's own surface clone (unit-surface.ts).
       const textured = surfaceMaterialFor(base, role, undefined, surfaces, figureRimFor(surfaces, faction));
@@ -233,6 +262,7 @@ export function buildMeshUnitTemplate(
       mesh.renderOrder = HULL_RENDER_ORDER;
       if (!materials.includes(textured)) materials.push(textured);
       geometries.push(mesh.geometry);
+      noteRolePart(mesh, textured);
       addTones(role, base, textured);
       return;
     }
@@ -248,6 +278,7 @@ export function buildMeshUnitTemplate(
     mesh.renderOrder = HULL_RENDER_ORDER;
     materials.push(mat);
     geometries.push(mesh.geometry);
+    noteRolePart(mesh, mat);
     // The palette path too (a figure with no bake, or a headless parse that decodes none), so the tone never depends on it.
     addTones(role, ramped, mat);
   });
@@ -261,6 +292,31 @@ export function buildMeshUnitTemplate(
   }
   if (unmapped.size > 0) {
     throw new Error(`mesh-unit: no ramp for rl_role ${[...unmapped].join(', ')}`);
+  }
+
+  // GH-2066: one skinned mesh per team (`role-merge.ts`). A civilian keeps its role meshes (its tones are a material per role per
+  // entity); a team the merge refuses keeps them too, which `role-merge.test.ts` shows no shipped team does.
+  if (mergeRoles && faction !== 'civilian' && mergeRefusal(roleParts) === null) {
+    for (const group of planRoleMerge(roleParts)) {
+      // A group of one is left as it was: nothing to merge.
+      if (group.length < 2) continue;
+      // The textured base the group's mapped parts sample (`planRoleMerge` has split a second bake into its own group).
+      const mappedPart = group.find((p) => p.material.map && p.mesh.geometry.getAttribute('uv'));
+      const base = mappedPart ? ([...texturedBases].find((b) => (b as THREE.MeshStandardMaterial).map === mappedPart.material.map) as THREE.MeshStandardMaterial | undefined) : undefined;
+      const merged = mergeRoleMeshes(group, base ?? null);
+      for (const part of group) {
+        const at = materials.indexOf(part.material);
+        if (at >= 0 && !texturedBases.has(part.material)) {
+          materials.splice(at, 1);
+          part.material.dispose();
+        }
+        const g = geometries.indexOf(part.mesh.geometry);
+        if (g >= 0) geometries.splice(g, 1);
+        part.mesh.geometry.dispose();
+      }
+      materials.push(merged.material);
+      geometries.push(merged.geometry);
+    }
   }
 
   const clips = new Map<ClipName, THREE.AnimationClip>();
@@ -319,10 +375,12 @@ export async function loadMeshUnitTemplate(
   /** See `buildMeshUnitTemplate`: defaults to the shipped switch. */
   kitEnabled: boolean = INFANTRY_KIT_ENABLED,
   /** See `buildMeshUnitTemplate`: the renderer's surface table. */
-  surfaces: SurfaceTable = SURFACE_PARAMS
+  surfaces: SurfaceTable = SURFACE_PARAMS,
+  /** GH-2066: merge the skinned role meshes (`role-merge.ts`). The renderer passes false on a node boot, where the merge has no node twin. */
+  mergeRoles: boolean = roleMergeOn()
 ): Promise<MeshUnitTemplate> {
   const gltf = await (cold ? coldGltfLoader() : gltfLoader()).loadAsync(glbUrl);
-  return buildMeshUnitTemplate(gltf, faction, glbUrl, allowTextured, kitTiers, kitEnabled, surfaces);
+  return buildMeshUnitTemplate(gltf, faction, glbUrl, allowTextured, kitTiers, kitEnabled, surfaces, mergeRoles);
 }
 
 /** One living entity's mesh instance: an independent clone (own skeleton,

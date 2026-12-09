@@ -268,6 +268,12 @@ const registry = new Set<WeakRef<SurfaceEntry>>();
 const entryOf = new WeakMap<THREE.Material, SurfaceEntry>();
 const refOf = new WeakMap<SurfaceEntry, WeakRef<SurfaceEntry>>();
 let surfacePassOn = true;
+/**
+ * GH-2066: the `unit-surface` layer's switch for a MERGED team (`role-merge.ts`), whose one material carries every role's roughness
+ * and metalness per vertex. The shader mixes today's values (the material's own, the flat `WORLD_ROUGHNESS` / 0) with the per-vertex
+ * ones by this uniform, so the layer reaches a merged figure as it reaches an unmerged one.
+ */
+export const mergedSurfaceOn: { value: number } = { value: 1 };
 
 function writeSurface(e: SurfaceEntry, on: boolean): void {
   const v = on ? e.on : e.off;
@@ -425,6 +431,7 @@ export function surfaceCloneCount(): number {
  *  Returns how many materials it wrote. */
 export function setUnitSurfacePass(on: boolean): number {
   surfacePassOn = on;
+  mergedSurfaceOn.value = on ? 1 : 0;
   // The rain rim is part of the pass: its shared gain goes to 0 and back (rain-rim.ts stashes it).
   setRainRimPass(on);
   let n = 0;
@@ -438,4 +445,16 @@ export function setUnitSurfacePass(on: boolean): number {
     n++;
   }
   return n;
+}
+
+/** GH-2066: the roughness and metalness `mat` draws with when the surface pass is ON (the `on` values, whatever the layer has written now), and its environment class tag. */
+export function surfaceLookOf(mat: THREE.Material): { roughness: number; metalness: number; envClass: string | null } {
+  const std = mat as THREE.MeshStandardMaterial;
+  const e = entryOf.get(mat);
+  const tag = (mat.userData as Record<string, unknown>)[ENV_USERDATA_KEY];
+  return {
+    roughness: e ? e.on.roughness : std.roughness,
+    metalness: e ? e.on.metalness : std.metalness,
+    envClass: typeof tag === 'string' ? tag : null,
+  };
 }
