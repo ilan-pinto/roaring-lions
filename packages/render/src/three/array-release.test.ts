@@ -86,6 +86,19 @@ describe('releaseAfterUpload', () => {
     expect(buildInventory([['g', root]]).groups[0].geometryBytes).toBe(before);
     expect(before).toBe(48 + 48 + 24);
   });
+
+  it('the inventory reports what the heap still holds apart from what the GPU holds (GH-2177)', () => {
+    // Red if `heldBytes` is summed from `attributeBytes` (the declared size) instead of the live arrays.
+    const g = releaseAfterUpload(quad());
+    const root = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+    const first = buildInventory([['g', root]]).groups[0];
+    expect(first.heldBytes).toBe(120);
+    expect(first.geometryBytes).toBe(120);
+    draw(renderer(), g);
+    const after = buildInventory([['g', root]]).groups[0];
+    expect(after.heldBytes).toBe(0);
+    expect(after.geometryBytes).toBe(120);
+  });
 });
 
 describe('an interleaved geometry (a GLB with a byte stride)', () => {
