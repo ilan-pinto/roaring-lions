@@ -97,6 +97,7 @@ import {
   TUNNEL_ENTER_RANGE_SQ,
   type TunnelRouteJson,
 } from './tunnels';
+import { CELL_SHIFT, DetectionGrid, reachTiles } from './detection-grid';
 import {
   K_DETECT,
   CONTACT_DECAY,
@@ -1841,6 +1842,15 @@ export interface SepDiag {
   log: Int32Array;
 }
 const SEP_DIAG = new WeakMap<object, SepDiag>();
+/** GH-24: each Sim's detection bucket grid and its tests-only full-scan switch. Kept OFF the instance, as `SEP_DIAG`
+ *  is, so the snapshot census never sees it and the snapshot schema digest (which every save carries) does not move:
+ *  the grid's contents are rebuilt at the top of every stepDetection and the switch changes no outcome, so neither is
+ *  match state. A restored Sim gets a fresh grid on its first tick. */
+interface DetectionScan {
+  grid: DetectionGrid;
+  all: boolean;
+}
+const DET_SCAN = new WeakMap<object, DetectionScan>();
 
 export class Sim {
   readonly width: number;
@@ -5005,6 +5015,23 @@ export class Sim {
     return this.civFire[id] === 1;
   }
 
+  /** GH-24, tests only: `'all'` makes stepDetection scan every target for every observer (the pre-grid loop),
+   *  `'grid'` (the default) reads targets from the bucket grid, with cells of 2^`cellShift` tiles. Every choice
+   *  gives the same world bit for bit; the equivalence test (`detection-grid.test.ts`) runs them against each other. */
+  debugDetectionScan(mode: 'grid' | 'all', cellShift = CELL_SHIFT): void {
+    DET_SCAN.set(this, { grid: new DetectionGrid(this.width, this.height, this.capacity, cellShift), all: mode === 'all' });
+  }
+
+  /** GH-24: this Sim's detection grid and switch (DET_SCAN), made on first use: once per Sim, never per tick. */
+  private detectionScan(): DetectionScan {
+    let d = DET_SCAN.get(this);
+    if (d === undefined) {
+      d = { grid: new DetectionGrid(this.width, this.height, this.capacity), all: false };
+      DET_SCAN.set(this, d);
+    }
+    return d;
+  }
+
   /** Dev/test hook: remove a unit as if destroyed (sandbox tooling). */
   debugKill(id: number): void {
     if (this.alive[id] === 1) this.destroy(id, -1, 'other', '');
@@ -7922,11 +7949,53 @@ export class Sim {
     return false;
   }
 
+  /**
+   * One observation of `tgt` by `obs` for stepDetection: detectionPair's sight test with the observer's per-call
+   * terms (`sightSq`, `optics`, `lift`) hoisted, and no result object. Writes only (oSide, tgt)'s slots, so the
+   * order of targets inside one observer changes nothing (GH-24).
+   */
+  private observeTarget(obs: number, oSide: number, tgt: number, sightSq: Fx, optics: Fx, lift: number, cap: number): void {
+    // The observer at its window (G1, B6): a garrisoned observer looks out of
+    // the tile nearest the target. detectionFrom puts the target at ITS window.
+    this.eyePoint(obs, this.posX[tgt], this.posY[tgt]);
+    if (!this.detectionFrom(this.eyeX, this.eyeY, sightSq, optics, lift, tgt)) return;
+    const p = this.detP;
+    const k = oSide * cap + tgt;
+    this.seenThisTick[k] = 1;
+    if (p > this.bestObserverP[k]) {
+      this.bestObserverP[k] = p;
+      this.bestObserver[k] = obs;
+    }
+    this.lastSeenX[k] = this.posX[tgt];
+    this.lastSeenY[k] = this.posY[tgt];
+    this.lastSeenValid[k] = 1;
+    const c = this.contact[k];
+    this.contact[k] = fx.add(c, fx.mul(fx.sub(ONE, c), p));
+  }
+
+  /** Unit `i`'s sight radius (Fx tiles): the radius `sightSqOf` squares. */
+  private sightOf(i: number): Fx {
+    const t = this.unitTypes[this.typeIdx[i]];
+    const a = this.garrisonAura(i);
+    if (a === null || a.sightBonus === 0) return t.sight;
+    return fx.add(t.sight, a.sightBonus);
+  }
+
   private stepDetection(): void {
     const cap = this.capacity;
     this.seenThisTick.fill(0);
     this.bestObserver.fill(-1);
     this.bestObserverP.fill(0);
+    // GH-24: targets come from a bucket grid, so an observer reads only the cells its sight can reach. The outer
+    // loop stays the observer loop in ascending id, which is the only order the result depends on (accrual rounds
+    // per step, and bestObserver keeps the first highest p); each target writes only its own (side, target) slot.
+    // The exactness argument is in detection-grid.ts's header.
+    const scan = this.detectionScan();
+    const grid = scan.grid;
+    const gridOn = grid.on && !scan.all;
+    if (gridOn) grid.build(this.count, this.alive, this.tunnelIn, this.garrisonedIn, this.posX, this.posY);
+    const wFx = this.width << 16;
+    const hFx = this.height << 16;
     for (let obs = 0; obs < this.count; obs++) {
       if (this.alive[obs] === 0) continue;
       const oSide = this.side[obs];
@@ -7937,29 +8006,67 @@ export class Sim {
       // ground truth for the spring decision, not contacts, so the ambush
       // still springs; only the first aimed shot waits on a real observation.
       if (this.tunnelIn[obs] >= 0) continue;
-      for (let tgt = 0; tgt < this.count; tgt++) {
-        if (this.alive[tgt] === 0 || this.side[tgt] === oSide) continue;
-        // Underground is unseen: not observed this tick, so an existing
-        // contact decays through the normal ladder to `lost`. This
-        // deliberately DIVERGES from the garrison precedent — a garrisoned
-        // unit stays detectable, which is how selectStructureTarget finds an
-        // occupied building — because earth blocks sight and the trail
-        // contact ladder (tnContact) is meant to be the ONLY channel for
-        // knowing about a tunnel. Do not "fix" the asymmetry.
-        if (this.tunnelIn[tgt] >= 0) continue;
-        const d = this.detectionPair(obs, tgt);
-        if (!d.visible) continue;
-        const k = oSide * cap + tgt;
-        this.seenThisTick[k] = 1;
-        if (d.p > this.bestObserverP[k]) {
-          this.bestObserverP[k] = d.p;
-          this.bestObserver[k] = obs;
+      // Per observer, independent of the target: what detectionPair computes on every call.
+      const sightSq = this.sightSqOf(obs);
+      const optics = this.unitTypes[this.typeIdx[obs]].optics;
+      const lift = this.eyeLift(obs);
+      const ox = this.posX[obs];
+      const oy = this.posY[obs];
+      const gIn = this.garrisonedIn[obs];
+      if (!gridOn || (gIn < 0 && (ox < 0 || oy < 0 || ox >= wFx || oy >= hFx))) {
+        for (let tgt = 0; tgt < this.count; tgt++) {
+          if (this.alive[tgt] === 0 || this.side[tgt] === oSide) continue;
+          // Underground is unseen: not observed this tick, so an existing
+          // contact decays through the normal ladder to `lost`. This
+          // deliberately DIVERGES from the garrison precedent — a garrisoned
+          // unit stays detectable, which is how selectStructureTarget finds an
+          // occupied building — because earth blocks sight and the trail
+          // contact ladder (tnContact) is meant to be the ONLY channel for
+          // knowing about a tunnel. Do not "fix" the asymmetry.
+          if (this.tunnelIn[tgt] >= 0) continue;
+          this.observeTarget(obs, oSide, tgt, sightSq, optics, lift, cap);
         }
-        this.lastSeenX[k] = this.posX[tgt];
-        this.lastSeenY[k] = this.posY[tgt];
-        this.lastSeenValid[k] = 1;
-        const c = this.contact[k];
-        this.contact[k] = fx.add(c, fx.mul(fx.sub(ONE, c), d.p));
+        continue;
+      }
+      // The tiles this observer's eye can stand on: its own, or any of its building's (eyePoint).
+      let tx0 = ox >> 16;
+      let ty0 = oy >> 16;
+      let tx1 = tx0;
+      let ty1 = ty0;
+      if (gIn >= 0) {
+        const tiles = this.stTiles[gIn];
+        const w = this.width;
+        tx0 = w;
+        ty0 = this.height;
+        tx1 = -1;
+        ty1 = -1;
+        for (let j = 0; j < tiles.length; j++) {
+          const t = tiles[j];
+          const x = t % w;
+          const y = (t - x) / w;
+          if (x < tx0) tx0 = x;
+          if (x > tx1) tx1 = x;
+          if (y < ty0) ty0 = y;
+          if (y > ty1) ty1 = y;
+        }
+      }
+      grid.box(tx0, ty0, tx1, ty1, reachTiles(this.sightOf(obs)));
+      for (let cy = grid.cy0; cy <= grid.cy1; cy++) {
+        for (let cx = grid.cx0; cx <= grid.cx1; cx++) {
+          const c = grid.cell(cx, cy);
+          const end = grid.start[c + 1];
+          for (let j = grid.start[c]; j < end; j++) {
+            const tgt = grid.items[j];
+            if (this.side[tgt] === oSide) continue;
+            this.observeTarget(obs, oSide, tgt, sightSq, optics, lift, cap);
+          }
+        }
+      }
+      // Garrisoned or off-map targets: seen from wherever they are, so every observer reads them.
+      for (let j = 0; j < grid.overflowN; j++) {
+        const tgt = grid.overflow[j];
+        if (this.side[tgt] === oSide) continue;
+        this.observeTarget(obs, oSide, tgt, sightSq, optics, lift, cap);
       }
     }
     if (this.fwLive) this.sensorObservations();
