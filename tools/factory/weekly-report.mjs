@@ -135,12 +135,39 @@ export function renderReport(m) {
   return `${lines.join('\n')}\n`;
 }
 
-async function github(path, token) {
-  const res = await fetch(`https://api.github.com${path}`, {
-    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
-  });
-  if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status} ${await res.text()}`);
-  return res.json();
+/**
+ * The statuses GitHub answers during a passing outage, worth another try: the first scheduled run (3 Dec, run 47134277936) died two
+ * minutes in on ONE 502 from a run's jobs list, so no weekly report and no main red share line was written (GH-1409). Never a 4xx.
+ */
+export const RETRY_STATUSES = [500, 502, 503, 504];
+
+/**
+ * One GET from the GitHub API, tried up to `tries` times: a status in RETRY_STATUSES, or a fetch that throws (a dropped connection), waits
+ * `backoffMs * attempt` and tries again; any other failure throws at once, and the last retryable one throws with its try count.
+ * Worst case with the defaults: 5 s + 10 s more per request, well inside the job's 15 minutes.
+ * @param {string} path
+ * @param {string} token
+ * @param {{ tries?: number, backoffMs?: number, fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void> }} [opts]
+ */
+export async function github(path, token, { tries = 3, backoffMs = 5000, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const last = attempt >= tries;
+    const after = attempt > 1 ? ` (after ${attempt} tries)` : '';
+    let res;
+    try {
+      res = await fetchImpl(`https://api.github.com${path}`, {
+        headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
+      });
+    } catch (err) {
+      if (last) throw new Error(`GET ${path}: ${err instanceof Error ? err.message : String(err)}${after}`, { cause: err });
+      await sleep(backoffMs * attempt);
+      continue;
+    }
+    if (res.ok) return res.json();
+    const body = await res.text();
+    if (last || !RETRY_STATUSES.includes(res.status)) throw new Error(`GET ${path}: HTTP ${res.status} ${body}${after}`);
+    await sleep(backoffMs * attempt);
+  }
 }
 
 /**
