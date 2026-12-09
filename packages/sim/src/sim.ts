@@ -1686,6 +1686,26 @@ export interface DetectionDebug {
 
 const PROJ_CAP = 1024;
 const MAX_STRUCTURES = 256;
+/**
+ * The tile that holds the mean of `n` raw Q16.16 positions whose sum is `sum` (GH-1807), on a map `extent` tiles across,
+ * with a tie rule that survives the half-turn. A versus map is point-symmetric: the world turned through its centre maps
+ * a position x to extent - x, and a tile i to extent - 1 - i. The tile holding a mean position m is floor(m), which
+ * turns into the tile holding the turned mean EXCEPT when m is exactly a whole number, where the mean sits on the edge
+ * between two tiles and floor takes the higher one in both worlds (one tile off in the turned world). Such a mean is
+ * common (two units on adjacent tile centres). There the tile nearer the map centre wins, which is the same tile in both
+ * worlds' terms; a mean exactly at the map centre has no symmetric answer (a half-turn maps the group onto itself) and
+ * takes the higher tile. A position is never negative in play (a unit stands on the map), so `sum % d` is the plain
+ * remainder; nothing here clamps, and off the map the tile would round toward zero, as the old divide did. Integer
+ * arithmetic only (invariant 2), the idiom of `fixed.ts:119`.
+ */
+function tileOfMean(sum: number, n: number, extent: number): number {
+  const d = n * ONE;
+  const rem = sum % d;
+  const q = (sum - rem) / d;
+  if (rem !== 0) return q;
+  return 2 * q > extent ? q - 1 : q;
+}
+
 /** Queued path points per unit. Enough for a route around a block; a cap
  *  keeps the storage flat and the hash cheap. */
 const MAX_WAYPOINTS = 8;
@@ -5715,12 +5735,16 @@ export class Sim {
     // reads `formation` except through this index.
     const tplIdx = this.templateFor(cmd);
     const members: FormationUnit[] = [];
+    // GH-1807: the plain order's origin is the mean of the members' RAW positions, summed in Fx and read once as a tile
+    // (`tileOfMean`), not the mean of each member's floored tile. Flooring each member first, then dividing with
+    // truncation, rounded the origin toward low x and y in BOTH ends of a point-symmetric map, so the half-turned world
+    // framed its group a tile off the exact image and the two ends sat at different slots.
     let sumX = 0;
     let sumY = 0;
     // The same centroid over the members a template places (class not none), for the template branch. Summed in
     // raw Fx and floored ONCE, after the divide (GH-859 P1c): flooring each member's tile first rounds both ends
-    // of a point-symmetric map toward low x and y, so the frame was not end-symmetric. (`sumX`/`sumY`, the plain
-    // order's floored centroid, are left as they are: that is the base game, and touching it moves every pin.)
+    // of a point-symmetric map toward low x and y, so the frame was not end-symmetric. (GH-1807 gave the plain order and
+    // the loose units the same treatment, with a tie rule that is also end-symmetric: `tileOfMean`.)
     let tSumX = 0;
     let tSumY = 0;
     let tCount = 0;
@@ -5769,19 +5793,17 @@ export class Sim {
           ? this.wpY[id * MAX_WAYPOINTS + n - 1]
           : this.goalY[id]
         : this.posY[id];
-      const ix = fx.toInt(fromX);
-      const iy = fx.toInt(fromY);
-      sumX += ix;
-      sumY += iy;
+      sumX += fromX;
+      sumY += fromY;
       // Side 2 (civilians, neutrals) is never placed; class none ignores the order.
       if (tSeen !== null && utype.fmClass !== FM_CLASS_NONE && this.side[id] <= 1 && !tSeen.has(id)) {
         tSeen.add(id);
         if (leaves !== null && loose !== null && fmExcludes(leaves, utype.fmClass)) {
           // Left out: not counted toward `min_members`, not in the template's centroid; the plain grid's own
-          // floored-tile centroid, over these units alone (a separate plain order's), is what frames its rows.
+          // origin (`tileOfMean`), over these units alone (a separate plain order's), is what frames its rows.
           loose.push(member);
-          lSumX += ix;
-          lSumY += iy;
+          lSumX += fromX;
+          lSumY += fromY;
         } else {
           tSumX += fromX;
           tSumY += fromY;
@@ -5919,8 +5941,8 @@ export class Sim {
           ],
           clickX: fgx,
           clickY: fgy,
-          fromX: (lSumX - (lSumX % ln)) / ln,
-          fromY: (lSumY - (lSumY % ln)) / ln,
+          fromX: tileOfMean(lSumX, ln, this.width),
+          fromY: tileOfMean(lSumY, ln, this.height),
           units: loose,
           reserved: reservedOut,
         });
@@ -5946,15 +5968,11 @@ export class Sim {
         ],
         clickX: fgx,
         clickY: fgy,
-        // The tree's integer-divide idiom (`fixed.ts:119`), not a float
-        // divide truncated: subtracting the remainder first leaves a
-        // dividend exactly divisible by `n`, so no float is ever produced
-        // to be rounded on the way past. `Math.trunc` is banned in this
-        // package (invariant 2), and `| 0` would have been bit-identical
-        // here — this says what it means instead of relying on the
-        // dividend staying non-negative and inside 2^31.
-        fromX: (sumX - (sumX % n)) / n,
-        fromY: (sumY - (sumY % n)) / n,
+        // GH-1807: the tile that holds the members' mean position, with an end-symmetric tie (`tileOfMean`): the
+        // half-turned group gets the half-turned origin, so the approach axis and the slot grid are the same frame
+        // turned through the map centre.
+        fromX: tileOfMean(sumX, n, this.width),
+        fromY: tileOfMean(sumY, n, this.height),
         units: members,
         // An order's ids are single-side by construction (a player or a
         // script never mixes sides in one command), so the first member
