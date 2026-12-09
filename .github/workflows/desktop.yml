@@ -18,6 +18,12 @@
 # The job exits on its own (build-local.mjs starts each Electron in its own process group and stops it by that group, stopDevServer-style, with a
 # 90 s and a 180 s deadline on the two launches), and `timeout-minutes` is the backstop above that: no 40-minute hang. Pinned by
 # tools/src/ci/job-timeouts.test.ts (every job has an integer timeout) and tools/src/ci/desktop-workflow.test.ts.
+#
+# GH-2070: a second job, `tab-memory`, walks the production bundle (the code the packaged build ships) in plain Chromium under Playwright (NOT Electron's
+# own processes) and judges one tab against the desktop's per-tab LOGICAL memory budget: V8 heap plus ArrayBuffers, the GL ledger, decoded bitmaps and their sum (`pnpm perf:memory -- --desktop --gate`, budgets in
+# tools/src/perf/memory-budgets.ts, readings in docs/PERFORMANCE.md "The desktop tab budget"). It is its own job with its own timeout so the 2-minute
+# packaging check above is not made to wait for a walk of ~5 min on a workstation and longer on a runner. The walk starts its own preview server,
+# stops it by process group and exits with its verdict: 0 met, 1 over budget, 2 the instrument failed, 3 no budget for this machine.
 
 name: desktop
 
@@ -33,6 +39,7 @@ on:
       - 'packages/app/vite.config.ts'
       - 'packages/app/vite-plugin-*.ts'
       - 'tools/src/ci/desktop-workflow.test.ts'
+      - 'tools/src/perf/memory*.ts'
   workflow_dispatch: {}
 
 permissions:
@@ -103,3 +110,48 @@ jobs:
           # The tarball is already gzip: do not spend runner time compressing it again.
           compression-level: 0
           retention-days: 7
+
+  # ADVISORY: not a required check. The workflow is paths-filtered on pull requests, and a paths-filtered workflow reports NOTHING when none of its paths changed, so
+  # requiring this job would block every unrelated PR. Making it required needs a path-independent aggregator job first (GH-2070 review, devops).
+  tab-memory:
+    runs-on: ubuntu-latest
+    # Measured 8 Dec 2026 on a 4-core container, SwiftShader: the walk 276 s, the build ~1 min. A hosted runner is slower (ci.yml's `memory` job, the dev-server walk,
+    # ran 9-23 min); the backstop is above that, so a cold cache or a slow runner does not cut a healthy run. Tighten it as runs accrue.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Playwright's Chromium and its system libraries, retried like ci.yml's: apt on the runner sometimes fails to resolve its mirror.
+      - name: Install Playwright Chromium
+        timeout-minutes: 8
+        run: |
+          for i in 1 2 3; do
+            pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
+            echo "playwright install failed (try $i of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
+      # The same build the packager makes: VITE_BASE cleared, and no demo cut (the desktop ships the whole game, GH-2079).
+      - name: Build the production bundle
+        timeout-minutes: 8
+        run: pnpm build
+      # The whole check. A non-zero exit fails the job: no continue-on-error, no `|| true`, no `if:`.
+      - name: Walk one tab against the per-tab logical memory budget
+        timeout-minutes: 20
+        run: pnpm perf:memory -- --desktop --gate --port=5179 --out=memory-output/desktop-tab.json
+      - name: Upload the readings
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-tab-memory
+          path: memory-output
+          if-no-files-found: ignore
+          retention-days: 3
