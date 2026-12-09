@@ -306,7 +306,7 @@ describe('a lost graphics context that comes back (GH-2177, the steward\'s B1)',
   /** A held, uploaded Rifle Squad clone with its silhouette, in a scene drawn by three's real renderer; plus a mesh nobody held. */
   async function stage(wire: boolean): Promise<{
     r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.Camera; reloads: number[]; unheld: THREE.Mesh;
-    lose(): void; restore(): void; off: () => void; figure: THREE.Object3D;
+    lose(): void; restore(): void; off: () => void; figure: THREE.Object3D; tpl: MeshUnitTemplate;
   }> {
     (globalThis as unknown as Record<string, unknown>).WebGL2RenderingContext = FakeWebGL2RenderingContext;
     const { gl } = makeFakeGl();
@@ -328,7 +328,7 @@ describe('a lost graphics context that comes back (GH-2177, the steward\'s B1)',
     const reloads: number[] = [];
     const off = wire ? rebuildHeldOnContextRestore(ec.canvas, () => [scene], () => { reloads.push(reloads.length); }) : () => {};
     r.render(scene, cam);
-    return { r, scene, cam, reloads, unheld, lose: () => { ec.fire('webglcontextlost'); }, restore: () => { ec.fire('webglcontextrestored'); }, off, figure: unit.root };
+    return { r, scene, cam, reloads, unheld, lose: () => { ec.fire('webglcontextlost'); }, restore: () => { ec.fire('webglcontextrestored'); }, off, figure: unit.root, tpl: t };
   }
 
   it('premise: with nothing listening, the first render after a restore throws on a held body (the regression the steward found)', async () => {
@@ -358,6 +358,25 @@ describe('a lost graphics context that comes back (GH-2177, the steward\'s B1)',
     // Only the box is drawn now: 12 triangles.
     expect(s.r.info.render.triangles).toBe(12);
     expect(s.unheld.geometry.attributes.position).toBeDefined();
+  }, 60_000);
+
+  it('a ragdoll already on stage is emptied too and is not rebuilt: its meshes have no position attribute after a restore, and the frame does not throw (the steward\'s note)', async () => {
+    // A corpse or a showcase ragdoll is a clone of the held template, driven by `buildFigures`, standing in the scene when the
+    // context comes back. The reload rebuilds the TEAM; it does not rebuild bodies already dead, which vanish. Red if the walk
+    // that empties the held meshes does not reach a ragdoll (here: skipping skinned bodies), and the document says so.
+    const s = await stage(true);
+    const ragdoll = instantiateMeshUnit(s.tpl, 'inf_squad');
+    buildFigures(ragdoll, s.tpl, AT, SEED);
+    attachMeshSilhouette(ragdoll.root, createMeshSilhouetteMaterial('#2F6FD9'));
+    s.scene.add(ragdoll.root);
+    s.r.render(s.scene, s.cam);
+    const bodies = meshesOf(ragdoll.root);
+    expect(bodies.length).toBeGreaterThan(2);
+    expect(bodies.every((m) => isHeldGeometry(m.geometry))).toBe(true);
+    s.lose();
+    s.restore();
+    expect(bodies.every((m) => m.geometry.attributes.position === undefined)).toBe(true);
+    expect(() => s.r.render(s.scene, s.cam)).not.toThrow();
   }, 60_000);
 
   it('the listener comes off: after `off` a restore neither drops the bodies nor asks for a reload, and a canvas with no listeners is tolerated', async () => {

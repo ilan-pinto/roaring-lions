@@ -1093,8 +1093,38 @@ What read those arrays later, and where each now gets it:
 | the infantry kit | merged into the geometry at template build, before the hold. |
 | `garage-view` | builds the same templates for a pose fit that reads the arrays, and does not call the hold. Keep it that way. |
 
-Not done here, each with its own reader to settle first: vehicles (gun-out bending, wreck twins, instancing bounds, running gear,
-muzzle point), buildings (the rim and floor measures read world positions), props and the backdrop.
+**What a restore does NOT bring back.** A corpse or a showcase ragdoll already on stage is a clone of a held template: the restore
+empties its meshes (the same walk, `dropHeldGeometryFromDraw`) and does not rebuild it, because the reload rebuilds the TEAM, not
+the bodies that were dead when the context went. They vanish and stay gone (`mesh-geometry-hold.test.ts`, "a ragdoll already on
+stage"). A dropped TYPE has no template, which is "not loaded yet", not the failed-mesh proxy: the proxy needs
+`meshFailures.has(id)`, which a reload never sets, so the type draws nothing until its load lands. And a type first loaded cold
+reloads with `cold: this.coldUnitTypes.has(id)`, not with the options it was first filed with: a warmed type has decoded its
+textures and must not decode them again (`ThreeRenderer.held-restore.test.ts`).
+
+### Vehicles (GH-2177 part 2)
+
+`loadVehicleMesh` ends with `holdVehicleTemplateOnGpu` (same file), after every reader that runs at load: the kit graft, the muzzle
+tip, the shroud bounds and the swarm merge. A swarm type (`drone_swarm`) is not held and its load is not filed: its batch merges new
+geometry out of the template, and the template's own geometry is never drawn. The restore reloads vehicles too (`vehicleLoads`,
+`unloadVehicleType`): the type comes off the stage whole BEFORE the new template is built, because an instanced draw would
+otherwise pick the old template's held geometry up again from the entities still standing.
+
+| reader | after the release |
+|---|---|
+| a clone's silhouette | `prepareMeshSilhouettes` at template time, with the death root LIFTED OUT as the renderer lifts it for `attachMeshSilhouette`. Not lifted, the wreck group (which shares its first geometry with the live hull's) evicts the live shell from `mergedGeometryCache` on every spawn, and the spawn reads the arrays. 18 of the 30 cases in `vehicle-geometry-hold.test.ts` go red without it. |
+| the knocked-out gun | `gun-out.ts` clones the `turret_metal` source at the first knock-out and bends the copy, so that geometry is NEVER released (0.00 to 0.13 MiB a hull, 0.64 on the technical). Its siblings are released: `mantletXOf` reads the box taken at hold time and recomputes only when there is none. |
+| an interleaved file | the barrel can share a buffer with a neighbour (`parseGlbHeadless`; the production Draco path gives plain attributes). Such a buffer is spared (`releaseAfterUpload`'s `spare`), whoever else draws it. |
+| the wreck | the `WRECK_` meshes upload when the death root is shown, and release then. |
+| the kit LOD | only the index in use at hold time is armed; the other keeps its array until swapped in (small). |
+
+`vehicle-geometry-hold.test.ts` draws every shipped vehicle file alive and dead, then spawns a clone after the arrays are gone and
+attaches its silhouette, culls it, boxes it and knocks its gun out.
+
+**Buildings are NOT held, and the readers are why.** A building's clone is read for triangles after its first draw: `surfaceAlong`
+raycasts the frozen clone for a hole (`holeRoot`, `promoteToClone`, GH-1197 P4), and `worldGeometryOf` reads every world position and
+index for the rim and the floor measure (`keptWallOf`, the garrison roof cut), lazily, at the first cut. Releasing a building's arrays
+makes the first hole or the first roof cut throw or miss. A hold needs those two to read something other than the heap's copy (a CPU
+proxy per template: the slab heights and a coarse triangle set), which is its own slice.
 
 One consequence worth knowing: a body's culling sphere is now the template's bind pose, not the pose of the first frame a
 clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 for a clone posed at its idle clip (measured in
