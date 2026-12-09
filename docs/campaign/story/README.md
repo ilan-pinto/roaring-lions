@@ -16,7 +16,8 @@ behind it is `arc.md`, beside this file.
 **Revision 2** weaves a personal story for Shai and Idit through the war, at the lead's request:
 Idit's mother is among the taken and does not come home; Shai loses the battalion he came up in, in
 one night in Sur; and in the last act Idit dies, and the voice on the brigade net takes her board.
-The spine is unchanged. What the new drama changes, and the choice of who dies, are in "What changed
+The spine is unchanged. What the new drama changes, and who dies (ruled by the lead on 9 Dec 2026:
+Idit), are in "What changed
 from storyline.md, and why" (items 22–33) and the open decisions (O-7 to O-11).
 
 ---
@@ -67,8 +68,7 @@ the map board was, and because the post was an hour's walk from the village wher
 She read the attack off a wall ninety seconds before it came, and from then on the board is hers:
 what is known, how well it is known, and what knowing more will cost. She never gives an order. She
 is the one who says the number, and one of the thirty-two is her own. She dies at the board when the
-second ceasefire breaks, three missions before the Line (open decision O-8 offers the other version,
-in which Shai dies).
+second ceasefire breaks, three missions before the Line (O-8, ruled by the lead on 9 Dec 2026).
 
 **Idit's mother.** No name, by design: Idit wrote the number, not the name. She was outside the wire
 at First Light and was walked into Beit Sahwan with the others. She was held in the upper souk at
@@ -992,8 +992,8 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
    true, because the board is Idit's voice: it shows the count between every pair of missions, and
    the story says the number at every move and at every act opening. **Recommendation: keep the
    line as shipped if the lead accepts that reading.** Otherwise use the arc's amendment ("I have
-   kept it on the board at every town since"). **Revision 2 supersedes this** under version A of
-   O-8: the line is re-voiced to Shai and rewritten (item 31).
+   kept it on the board at every town since"). **Revision 2 supersedes this** under O-8 (ruled 9
+   Dec 2026, Idit dies): the line is re-voiced to Shai and rewritten (item 31).
 9. **D-9, promotion lines carry the cost of each act boundary.** The Major line, or the narration
    around it, says the Marj's names stay on the board when the brigade goes north.
 10. **D-10, new story-voice text.** This prose needs 17 lines: aftermaths at BS III, QL IV, KR II,
@@ -1051,7 +1051,7 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     true on every winning run.
 21. **S-7, the last scene says the number once.** In revision 1 it was Idit's, and Shai never said
     it. In revision 2 Gal writes it on the board and Shai says it aloud, the one time in the war he
-    does (item 31). Under version B of O-8 it stays Idit's.
+    does (item 31).
 
 #### Revision 2: the personal arcs
 
@@ -1134,9 +1134,9 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
       presence, so it bears on O-2 and L-c.
     - Act II's middle becomes personal, but no shipped Sur line changes except item 11's fix.
 
-#### Who dies: the two versions (O-8)
+#### Who dies (O-8, ruled 9 Dec 2026: Idit)
 
-**Version A, Idit dies (recommended), as told above.** She dies at MS I, Gal takes the board, and
+**The lead ruled for version A on 9 Dec 2026: Idit dies, as told above.** She dies at MS I, Gal takes the board, and
 Shai says the number at the end.
 - It keeps the player's commander, portrait, ranks and promotion lines whole for all 49 missions.
 - It keeps the playable verb, holding fire, with the person the player has been for the whole war.
@@ -1149,24 +1149,8 @@ Shai says the number at the end.
   - a second blow to Idit's arc on top of her mother's, so the act is very dark. The pull into MS
     II to IV is Gal learning the board under fire.
 
-**Version B, Shai dies.** He dies at the same moment, at MS I: he is at the forward post when the
-first rounds land.
-- The brigade goes to the officer who held the Cut through the first summer. He is seeded by the
-  shipped DA III line "one battalion stayed on the Cut" and by MS II's Cut. He would be named only
-  if the lead picks B.
-- The player commands as him from MS I to the Line, and Idit keeps the board.
-- The ending is Idit's. Line 3 becomes "I said it at every town since, because he would not", and
-  the new colonel says line 4.
-- Its upside: Idit survives everything (her mother, the battalion she heard go, Shai). Shai's
-  restraint at the Line becomes a legacy carried by a stranger, and the count is hers alone at the
-  end.
-- Its costs are heavier:
-  - a new commander identity: name screening, portrait, a `commander.json` person, and the rank
-    and commander bar changing hands mid-act;
-  - every `shai` line in MS I to MS IV re-voiced;
-  - the player loses the voice they have played as for 44 missions, three missions before the end;
-  - Gal Sela is not needed. The `net` stays an unnamed voice, and B introduces a different third
-    person.
+Version B, in which Shai dies, was offered beside it and not chosen. It is kept for the record in
+the appendix at the end of this file.
 
 ### Resemblance notes, for GH-2153
 
@@ -1217,11 +1201,37 @@ existing canon, and Idit's mother has no name by design.
 | O-1 | Spine | **A, *The Count***, with the road as its second thread |
 | O-2 | The successor thread (L-a) | keep, unnamed, never found |
 | O-3 | The board's last number echoes First Light, and only the board says it | yes; no static line says "the same" people |
-| O-4 | `debrief.closing.3` (D-8) | superseded in revision 2 by O-8: under version A the line is Shai's and rewritten (item 31); under version B it is Idit's, "because he would not" |
+| O-4 | `debrief.closing.3` (D-8) | superseded in revision 2 by O-8: the line is Shai's and rewritten (item 31) |
 | O-5 | FERRY opened at Deir Amun III (D-3) | yes |
 | O-6 | R-4, the emphasis on the remainder, given GH-2153 | the lead's call. The fallback keeps the board's line, drops D-7's framing, and ends the story on "I have the count, and I will say it" |
 | O-7 | The personal arcs (items 22–31): Idit's mother, Shai's battalion, the third voice | yes, as placed: each lands on a hook (QL III, KR IV, BT V, QH III, UZ I, UZ IV, JN IV, MS I) |
-| O-8 | **Who dies** | **Version A, Idit, at MS I**: it keeps the player's commander whole and lets Shai say the number. Version B (Shai) is laid out under "Who dies: the two versions" |
+| O-8 | **Who dies** | **Ruled by the lead, 9 Dec 2026: Idit**, at MS I (version A). Version B, Shai, is in the appendix as a rejected alternative |
 | O-9 | D18 and the mother's death (item 32) | admit it as told, not shown, in the in-game wording "did not live to the thaw"; the prose alone says killed |
 | O-10 | The third person is Gal Sela, the retroactive voice of the `net` (item 29), with a new speaker id and a new portrait | yes. The portrait is new art, so it needs the lead's art approval before any render |
 | O-11 | R-6 and R-7, given GH-2153 | the lead's call, read with O-6. The fallback for R-6 leaves the mother's death unstated: she stays on the board, and nobody brings news of her |
+
+---
+
+## Appendix: version B, rejected (O-8)
+
+The lead ruled on 9 Dec 2026 that Idit dies (version A). This is the alternative that was offered
+beside it, kept for the record. Nothing in the story above depends on it.
+
+**Version B, Shai dies.** He dies at the same moment, at MS I: he is at the forward post when the
+first rounds land.
+- The brigade goes to the officer who held the Cut through the first summer. He is seeded by the
+  shipped DA III line "one battalion stayed on the Cut" and by MS II's Cut. He would be named only
+  if the lead picks B.
+- The player commands as him from MS I to the Line, and Idit keeps the board.
+- The ending is Idit's. Line 3 becomes "I said it at every town since, because he would not", and
+  the new colonel says line 4.
+- Its upside: Idit survives everything (her mother, the battalion she heard go, Shai). Shai's
+  restraint at the Line becomes a legacy carried by a stranger, and the count is hers alone at the
+  end.
+- Its costs are heavier:
+  - a new commander identity: name screening, portrait, a `commander.json` person, and the rank
+    and commander bar changing hands mid-act;
+  - every `shai` line in MS I to MS IV re-voiced;
+  - the player loses the voice they have played as for 44 missions, three missions before the end;
+  - Gal Sela is not needed. The `net` stays an unnamed voice, and B introduces a different third
+    person.

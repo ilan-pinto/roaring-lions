@@ -699,7 +699,7 @@ are existing canon. No new personal name.
 ## Revision 2: the personal threads (9 Dec 2026)
 
 The lead asked for a personal story for Shai and Idit, woven into the events. The prose and the
-rulings are in `README.md`: items 22–33, "Who dies: the two versions", R-6, R-7 and O-7 to O-11.
+rulings are in `README.md`: items 22–33, "Who dies" (O-8, ruled 9 Dec 2026: Idit), R-6, R-7 and O-7 to O-11.
 This is the placement record.
 
 | thread | seed | turn | hook it lands on | field |
@@ -712,7 +712,7 @@ This is the placement record.
 | rebuild and refusals | UZ I (lent pieces); UZ II (dead ground; the number refused) | rifles, not tubes, on Adhal's crest | UZ IV | victory debrief |
 | the third person, Gal Sela | every brigade-side `net` line, QL II to WH V | onto the board at JN I | JN I | prose only |
 | Idit at home | JN IV, the ceasefire | goes to the lane; sleeps at the board | JN IV | aftermath, amended |
-| Idit dies (version A) | "because that was where the board was" | the forward post is hit | MS I | dispatch, rewritten; speaker: structural |
+| Idit dies (O-8, ruled 9 Dec 2026) | "because that was where the board was" | the forward post is hit | MS I | dispatch, rewritten; speaker: structural |
 | Shai says the number | KR IV: "Somebody has to say it, and you will not" | the closing exchange, re-voiced | After the Line | `CLOSING_SPEAKERS` and catalogue: structural |
 
 The count's arithmetic is unchanged (32 to 9). Idit's mother is one of the nine, because Idit never
