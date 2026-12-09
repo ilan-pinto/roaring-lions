@@ -63,6 +63,11 @@ def main():
     expect("0b control: the house pair, wired", v.check_collisions(hmasks) + v.check_lod_twins(hmasks, shipped, twins={"house_lod1": "house"}), None)
     expect("0c house unwired", v.check_lod_twins(hmasks, shipped.replace("lod1: 'buildings/house_lod1.glb'", ""), twins={"house_lod1": "house"}), "does not name it")
     expect("0d the shipped table names the house", [] if v.LOD_TWINS.get("house_lod1") == "house" else ["house_lod1 missing from LOD_TWINS"], None)
+    smasks = {"shanty": full, "shanty_lod1": twin}
+    SHANTY = {"shanty_lod1": "shanty"}
+    expect("0e control: the shanty pair, wired", v.check_collisions(smasks) + v.check_lod_twins(smasks, shipped, twins=SHANTY), None)
+    expect("0f shanty unwired", v.check_lod_twins(smasks, shipped.replace("lod1: 'buildings/shanty_lod1.glb'", ""), twins=SHANTY), "does not name it")
+    expect("0g the shipped table names the shanty", [] if v.LOD_TWINS.get("shanty_lod1") == "shanty" else ["shanty_lod1 missing from LOD_TWINS"], None)
     expect("1 unwired", v.check_lod_twins(masks, shipped.replace("lod1: 'buildings/wall_lod1.glb'", ""), twins=WALL), "does not name it")
     skewed = {"wall": full, "wall_lod1": box(40, 60)}
     expect("2 not a twin", v.check_lod_twins(skewed, shipped, twins=WALL), "no longer reads as the same mesh")

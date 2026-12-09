@@ -17,6 +17,12 @@ import { draco } from '@gltf-transform/functions';
 import draco3d from 'draco3dgltf';
 import {
   adoptionsFor,
+  derivedProblems,
+  isDerived,
+  resolveEntry,
+  stampFor,
+  type AnyEntry,
+  type ManifestEntry,
   pictureUnitOf,
   readPictures,
   readManifest,
@@ -32,6 +38,8 @@ import {
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const manifest = readManifest();
 const entries = Object.entries(manifest.files);
+/** Source entries only: a derived entry (GH-2017) is never pending, verified or stamped on its own. */
+const sourceEntries = entries.filter((kv): kv is [string, ManifestEntry] => !isDerived(kv[1]));
 
 /** The register's Meshy-origin set, from the one register parser. */
 const meshyOrigin = JSON.parse(
@@ -53,20 +61,70 @@ describe('the manifest covers the register', () => {
   });
   it('every entry is either complete or pending, never half-verified', () => {
     // mutation: set verified true on an entry with a null generator -> named here
-    const half = entries.filter(([, e]) => e.verified === true && stampOf(e) === null).map(([f]) => f);
+    const half = sourceEntries.filter(([, e]) => e.verified === true && stampOf(e) === null).map(([f]) => f);
     expect(half).toEqual([]);
   });
   it('pending entries are a ratchet: the count may only fall', () => {
     // 151 on 30 Nov 2026: the raw downloads are on the Mac, and no entry is verified in the cloud. Lower this as
     // entries are verified and stamped; never raise it.
-    const pending = entries.filter(([, e]) => stampOf(e) === null).length;
+    // GH-2017: a derived entry waits on its parent's sources and is not a new pending source, so it is not counted.
+    const pending = sourceEntries.filter(([, e]) => stampOf(e) === null).length;
     expect(pending).toBeLessThanOrEqual(151);
+  });
+  it('every derived entry names a Meshy-origin source entry that exists', () => {
+    // mutation: shanty_lod1's derived_from pointed at house_lod1.glb (not Meshy-origin) -> named here
+    expect(derivedProblems(manifest.files, new Set(meshyOrigin), (f) => existsSync(path.join(REPO, f)))).toEqual([]);
+  });
+});
+
+describe('a derived entry resolves to its parent, and the gate refuses a bad parent (red first, GH-2017)', () => {
+  // Literal fixtures: never the shipped manifest.
+  const SRC_DONE: ManifestEntry = { verified: true, sources: [{ task: 'aaaa', folder: null, generator: 'meshy-scene' }] };
+  const SRC_PENDING: ManifestEntry = { verified: false, sources: [{ task: 'bbbb', folder: null, generator: null }] };
+  const files: Record<string, AnyEntry> = {
+    'art/meshes/a.glb': SRC_DONE,
+    'art/meshes/b.glb': SRC_PENDING,
+    'art/meshes/a_lod1.glb': { derived_from: 'art/meshes/a.glb', how: 'decimated' },
+    'art/meshes/b_lod1.glb': { derived_from: 'art/meshes/b.glb', how: 'decimated' },
+  };
+  const origin = new Set(['art/meshes/a.glb', 'art/meshes/b.glb', 'art/meshes/a_lod1.glb', 'art/meshes/b_lod1.glb']);
+  const all = (): boolean => true;
+  it('carries its parent\'s stamp when the parent is complete, and none while it is pending', () => {
+    // mutation: resolveEntry returns the derived entry itself -> stampOf reads no sources and a_lod1 gets null
+    expect(resolveEntry(files, 'art/meshes/a_lod1.glb')).toBe(SRC_DONE);
+    expect(stampFor(files, 'art/meshes/a_lod1.glb')).toEqual({ generators: ['meshy-scene'], tasks: ['aaaa'] });
+    expect(stampFor(files, 'art/meshes/b_lod1.glb')).toBeNull();
+  });
+  it('accepts a well-formed derived entry', () => {
+    expect(derivedProblems(files, origin, all)).toEqual([]);
+  });
+  it('refuses a parent with no manifest entry, a non-Meshy parent, a derived parent, a missing file and no how', () => {
+    // mutation: drop any one arm of derivedProblems -> its line is missing here
+    const bad: Record<string, AnyEntry> = {
+      ...files,
+      'art/meshes/x.glb': { derived_from: 'art/meshes/nowhere.glb', how: 'decimated' },
+      'art/meshes/y.glb': { derived_from: 'art/meshes/a_lod1.glb', how: 'decimated' },
+      'art/meshes/z.glb': { derived_from: 'art/meshes/a.glb', how: ' ' },
+    };
+    const originY = new Set([...origin, 'art/meshes/nowhere.glb']);
+    expect(derivedProblems(bad, origin, all)).toEqual([
+      'art/meshes/x.glb: derived_from art/meshes/nowhere.glb is not Meshy-origin in the register',
+      'art/meshes/y.glb: derived_from art/meshes/a_lod1.glb is itself derived (name the source)',
+      'art/meshes/z.glb: derived entry has no `how`',
+    ]);
+    expect(derivedProblems(bad, originY, (f) => f !== 'art/meshes/nowhere.glb')).toEqual([
+      'art/meshes/x.glb: derived_from art/meshes/nowhere.glb has no manifest entry',
+      'art/meshes/x.glb: derived_from art/meshes/nowhere.glb is missing on disk',
+      'art/meshes/y.glb: derived_from art/meshes/a_lod1.glb is itself derived (name the source)',
+      'art/meshes/z.glb: derived entry has no `how`',
+    ]);
+    expect(resolveEntry(bad, 'art/meshes/y.glb')).toBeNull();
   });
 });
 
 describe('every complete entry is stamped, in both twins', () => {
-  const complete = entries.flatMap(([f, e]) => {
-    const s = stampOf(e);
+  const complete = entries.flatMap(([f]) => {
+    const s = stampFor(manifest.files, f);
     return s ? [[f, s] as const] : [];
   });
   it('each carries exactly its manifest stamp', () => {
@@ -83,7 +141,7 @@ describe('every complete entry is stamped, in both twins', () => {
   // Its own timeout: it reads both twins of every pending entry (about 300 GLBs); cold, that ran 9 s against vitest's 5 s default.
   it('a pending entry carries no stamp (an unverified identifier is a claim nobody checked)', { timeout: 60_000 }, () => {
     const stamped = entries
-      .filter(([, e]) => stampOf(e) === null)
+      .filter(([f]) => stampFor(manifest.files, f) === null)
       .flatMap(([f]) => [f, twinOf(f)])
       .filter((f) => existsSync(path.join(REPO, f)) && readStamp(readFileSync(path.join(REPO, f))) !== null);
     expect(stamped).toEqual([]);

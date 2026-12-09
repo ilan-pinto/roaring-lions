@@ -916,6 +916,16 @@ import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, conta
 
 
 
+/**
+ * GH-2017: the instanced types whose full-art textures `loadBuildingMesh` uploads at load when an own-bake LOD1 twin draws in
+ * its place below zoom 2 (`uploadTemplateTextures`). The shanty only: before its twin it was drawn at zoom 1 and so uploaded,
+ * and this keeps its memory where it was (`pnpm perf:memory`, M3 Pro Metal: decoded bitmaps and GPU ledger at dev's level on
+ * all three walk missions). The HOUSE has the same shape since GH-974 and is left out on purpose: measured with it in, every
+ * mission traded 16 MiB of bitmaps for 22 MiB of GPU, and umm_zeitoun's GPU ledger is the tight budget (983 of 1,015 with it,
+ * 960 without). A cold full art (decoded only on the first zoom past 2) would save both, and is not this change.
+ */
+const UPLOAD_FULL_ART_AT_LOAD: ReadonlySet<string> = new Set(['shanty']);
+
 /** The mortar barrage's profile index: the ONE renderer-side copy of tuning.ts `FS_MORTAR_BARRAGE`, pinned by
  *  `munitions.test.ts` against the sim's constant. */
 const FS_MORTAR_BARRAGE = SUPPORT_PROFILE.mortar_barrage;
@@ -9937,6 +9947,25 @@ export class ThreeRenderer implements Renderer {
    * must stop drawing this type's procedural box the instant its mesh art
    * is available.
    */
+  /**
+   * GH-2017: upload a template's textures now, through three's own `initTexture`, so `releaseImageAfterUpload` closes each
+   * decoded bitmap at once. Meant for a full-art template behind an own-bake LOD1 twin: below zoom 2 the twin draws and the
+   * full art does not, so its textures were never uploaded and their bitmaps (the shanty's three 2048 maps, 48 MiB) stayed
+   * decoded in the page for the whole mission (`pnpm perf:memory`, decoded ImageBitmaps). Uploading them costs the GPU what
+   * the full art cost before the twin, and nothing is decoded twice. The textures' sampling is final at load (nothing
+   * re-uploads a building map), so the upload is the only one. A node boot has no `glRenderer`, and keeps its bitmaps (its
+   * release is off anyway, GH-943 P0).
+   */
+  private uploadTemplateTextures(template: BuildingMeshTemplate): void {
+    const gl = this.glRenderer;
+    if (gl === null) return;
+    const seen = new Set<THREE.Texture>();
+    for (const m of template.materials) {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture && !seen.has(v)) seen.add(v);
+    }
+    for (const t of seen) gl.initTexture(t);
+  }
+
   async loadBuildingMesh(
     structureId: string,
     idleUrl: string,
@@ -10057,6 +10086,8 @@ export class ThreeRenderer implements Renderer {
       this.structureInstances.setIdleTemplate(structureId, idleTemplate, structureType.perTile ? undefined : STRUCTURE_CHUNK_TILES_BUILDING);
       if (cloneLod1 && !this.structureInstances.setIdleLod1(structureId, cloneLod1, true)) {
         console.error(`loadBuildingMesh: ${structureId} LOD1 twin ${lod1Url} is not instanceable; its clones keep it, its instances draw full art at every zoom`);
+      } else if (cloneLod1 && UPLOAD_FULL_ART_AT_LOAD.has(structureId)) {
+        this.uploadTemplateTextures(idleTemplate);
       }
       if (lod1Template) {
         if (!this.structureInstances.setIdleLod1(structureId, lod1Template)) {
