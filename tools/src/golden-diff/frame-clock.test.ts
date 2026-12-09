@@ -119,6 +119,17 @@ describe('the gate scenarios (GH-2141)', () => {
     }
   });
 
+  it('the WebGPU arm keeps the plain step line (run 48114205224: ~125 frames at seconds each, three failed settles, a job timeout); legacy and webgl2 advance on the frame clock', () => {
+    const advance = frameClockAdvanceStatements(600);
+    const plain = 'const _cur = window.__lions.sim.tickCount; const tick = window.__lions.step(Math.max(0, 600 - _cur));';
+    expect(captureScript(COMBAT_SCENARIO, 'webgpu')).not.toContain('renderer.frame(1, 250)');
+    expect(captureScript(COMBAT_SCENARIO, 'webgpu')).toContain(plain);
+    for (const arm of ['legacy', 'webgl2'] as const) {
+      expect(captureScript(COMBAT_SCENARIO, arm), arm).toContain(advance);
+      expect(captureScript(COMBAT_SCENARIO, arm), arm).not.toContain(plain);
+    }
+  });
+
   it('refuses frameClock without a targetTick', () => {
     expect(() => captureScript({ ...COMBAT_SCENARIO, targetTick: undefined })).toThrow(/frameClock without a targetTick/);
   });

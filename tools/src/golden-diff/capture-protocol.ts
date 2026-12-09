@@ -1448,8 +1448,13 @@ export function captureScript(scenario: Scenario = QUIET_SCENARIO, arm: GpuArm =
   if (scenario.frameClock === true && scenario.targetTick === undefined) {
     throw new Error(`captureScript: scenario "${scenario.id}" sets frameClock without a targetTick`);
   }
+  // GH-2141 follow-up: the WebGPU arm keeps the plain `step(n)`. On SwiftShader's WebGPU a frame costs seconds, so the ~125 frames
+  // of the advance took 12.5 minutes a `combat` attempt (run 48114205224: three attempts, each ending in "settled-frame: two
+  // zero-time repaints ... different encoded sizes", then the job's 1h10 limit), and the node path's live effects do not hold still
+  // for the settled-frame check the way the legacy and WebGL2 ones do. The webgl2 arm took the advance without trouble.
+  const frameClockArm = arm !== 'webgpu';
   const stepLine =
-    scenario.frameClock === true && scenario.targetTick !== undefined
+    scenario.frameClock === true && scenario.targetTick !== undefined && frameClockArm
       ? `${frameClockAdvanceStatements(scenario.targetTick)}\nconst tick = window.__lions.sim.tickCount;`
       : scenario.targetTick !== undefined
       ? `const _cur = window.__lions.sim.tickCount; const tick = window.__lions.step(Math.max(0, ${scenario.targetTick} - _cur));`
