@@ -1139,7 +1139,7 @@
   "debrief.promotion.line": "«{text}» — {plate}",
   "debrief.tierLine.quote": "«{text}»",
   "debrief.next": "Далее: {name}",
-  "debrief.replay": "{result, select, victory {Повторить} other {Ещё раз}}",
+  "debrief.replay": "{result, select, victory {Сыграть ещё} other {Ещё раз}}",
   "debrief.closing.1": "Это был последний вопрос на доске. Три фронта, и на стене больше нечего читать.",
   "debrief.closing.2": "Оставьте её на стене ещё на одно утро. Я хочу посмотреть, что на ней ещё стоит.",
   "debrief.closing.3": "Девять не вернулись из First Light. С тех пор я говорю это в каждом городе, потому что вы бы не сказали.",

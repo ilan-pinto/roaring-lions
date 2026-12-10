@@ -1223,7 +1223,7 @@
   "debrief.promotion.line": "“{text}” — {plate}",
   "debrief.tierLine.quote": "“{text}”",
   "debrief.next": "Next: {name}",
-  "debrief.replay": "{result, select, victory {Replay} other {Try again}}",
+  "debrief.replay": "{result, select, victory {Play again} other {Try again}}",
   "debrief.closing.1": "That was the last question on the board. Three fronts, and nothing left on the wall to read.",
   "debrief.closing.2": "Leave it up one more morning. I want to look at what is still standing on it.",
   "debrief.closing.3": "Nine did not come in at First Light. I have said it at every town since, because you would not.",
