@@ -27,7 +27,7 @@ refusal at Umm Zeitoun II, Gal's apprenticeship, one moment of friction at Ein Q
 successor's signature and the frozen board are now game lines, each written out in full beside its
 passage as **In game** with its character count. The rulings, D9, D18's wording and the board's
 arithmetic are unchanged. The list is items 34–40. The first-mission options (`options-m1.md`) are
-a separate question and are not merged here.
+a separate question; the lead picked option A, "The lane", and passages 0 and 1 now carry it.
 
 ---
 
@@ -126,10 +126,14 @@ someone was digging by the camp. Nothing he lost there came off the roster. It w
 battalion's ground, the one he had come up in, and he knew every company commander in it by the
 sound of them on the net. Idit Zohar was not with him yet. She was in a post on the Beit Sahwan road,
 where the map board was, an hour's walk from her mother's village. She had asked for that post.
+That weekend she went home. On the Sunday, before light, her mother walked her to the end of the
+village, where the lane starts down towards the road, and stood there until the bend took her.
+"Next weekend," Idit said. It was the last thing either of them said to the other.
 
-*"That is everything the battalion will hand you. Next week none of it is a demonstration."* That
-weekend Idit went home, and came back to the post on the Sunday. `[shipped + new: tutorial
-aftermath]`
+*"That is everything the battalion will hand you. Next week none of it is a demonstration."*
+`[shipped]`
+
+*That weekend Idit went home. On the Sunday, before light, her mother walked her to the end of the village, where the lane starts down to the road. "Next weekend," Idit said. It was the last thing they said to each other.* `[new: tutorial aftermath, rewritten for option A; exact in-game text, 220 characters]`
 
 ---
 
@@ -145,17 +149,37 @@ taken that night, from a district built so that getting anything back means firi
 Four years of digging came up in one night, under the Beit Sahwan road and all round the post
 that kept it open. At first light the post was cut off on every side, and the senior officer still
 inside was a captain. Shai held the yard and waited for the relief column on the road. Idit stood
-at the wall and read the corners to him, each one about ninety seconds before it moved. The villages
-round the wire were full of cells, and the families in them had nowhere else to go. One corner was
-the lane to a village she knew house by house. She read it in its turn, the same as the others, in
-the order the danger came. Shai sent something fast and got two in before the ring closed. Neither
-was from that lane. Then the column came up the road, and the corners walked back the way they had
-come, and they did not walk back empty. By the end of that week brigade had its list: thirty-two
-people taken from the villages round the wire and walked into Beit Sahwan. Idit read the list once.
-Then she wrote the number at the top of her board, and not any of the names.
+at the wall and read him the corners, each about ninety seconds before it moved, all of them going
+for the houses. The villages round the wire were full of cells, and the families in them had nowhere
+else to go. Shai sent the jeep south-east, where two families could be reached and brought back.
+Then the west corner rose. The families from her mother's village had come down the lane towards the
+wire at the first shots, and the west corner was walking up the lane to meet them.
+
+She read it in its turn, in the same voice as the others: "West corner is up and walking to the
+houses. If anything of yours is going that way it goes now." It was the only thing she asked of him
+all morning, and she asked it as a report.
+
+"Can I make the west?" He did not look up from the yard.
+
+She did the sum. The jeep was committed south-east. Anything sent down the lane would meet the cell
+coming up it, and nothing would come back. "No," she said. "Not and get back."
+
+So the jeep went on, two came in from the south-east, and the gate shut behind them. At four and a
+half minutes the corners walked back the way they had come, and Idit said it aloud, as she said
+everything: they were not walking back empty. The lane runs past the west wall. She watched it go
+by, and in it was a green coat she had bought in the spring. Then the column came up the road.
+
+By the end of the week brigade had its list: thirty-two taken from the villages round the wire and
+walked into Beit Sahwan. Idit read it once. She wrote the number at the top of her board and not a
+single name, and she did not tell Shai which name she had not written.
+
+*One of the corners was the lane to her mother's village. Idit read it in its turn, in the same voice as the others, and she did not tell Shai whose lane it was.* `[new: First Light aftermath (option A); exact in-game text, 160 characters]`
 
 *"Eleven were outside the wire at first light. Two came in." The thirty-two were in the town the
-road was named for.* `[shipped + new: BS I situation, drafted in ruling 6; the lane is [prose]]`
+road was named for.* `[shipped + new: BS I situation, drafted in ruling 6]` The exchange at the
+wall ("Can I make the west?" / "Not and get back") and the coat stay `[prose]`, under D9: a static
+line saying the west was not reached would be false on a run that reached it. The aftermath above
+carries only what is true on every win.
 
 ### 2 · Beit Sahwan I — Recon
 
@@ -262,8 +286,9 @@ for the wheels, rifles for the rest, the water point taken. At four minutes ever
 out of sight walked at the forward ground, and what he had built held it.
 
 That night Shai asked her which one she had been looking for. She told him: her mother, from the
-lane to the village by the post, outside the wire at first light. She did not say that he had chosen
-the two, and he did not say he was sorry. He knew he had chosen them, and she knew he knew.
+lane to the village by the post, outside the wire at first light. She did not say that he had asked
+her for the west at the wall, or what her answer had cost her, and he did not say he was sorry. He
+worked it out for himself, and she knew he had.
 
 *"That is the whole of what the pause bought." Shai asked Idit which face she had been looking for.
 "My mother," she said, and went back to the board. The clinic yard was next.* `[new: QL III
@@ -1077,7 +1102,9 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     and two JN II `say` lines, and a rewrite of the shipped QH II `net` line; the UZ II aftermath is
     now required. It rewrites six lines already counted to their exact in-game text: the KR IV, QH
     III, JN III and JN IV aftermaths and the UZ I and MS I dispatches. **That makes 36 lines plus 2
-    optional** (BS I debrief, MS II aftermath). Every one is written out beside its passage, and
+    optional** (BS I debrief, MS II aftermath). **First-mission option A** (the lead's pick, 10 Dec
+    2026, `options-m1.md`) adds one more, the First Light aftermath, and rewrites the tutorial
+    aftermath, already counted: **37 lines plus 2 optional**. Every one is written out beside its passage, and
     every one is 240 characters or fewer, counted by a script. All of them play on every win, and
     none states an outcome a run might not have (D9). The structural work is separate: items 30 and
     31.
@@ -1130,11 +1157,15 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     post on the Beit Sahwan road, which is why Idit asked for that post. She was outside the wire
     at First Light, one of the nine Shai did not get through his gate, and was walked into Beit
     Sahwan with the thirty-two. She has no name: Idit wrote the number, not the name, and a name
-    would be a new proper noun for a civilian. Seeds: the tutorial aftermath (new) and the First
-    Light lane (prose); Idit looks at the faces at every handover (BS IV, QL III, JN I; prose).
+    would be a new proper noun for a civilian. Seeds: the tutorial aftermath (the goodbye at
+    the end of the village) and the First Light aftermath (she reads her mother's lane in the same
+    voice and does not tell him), both in game since option A; Idit looks at the faces at every
+    handover (BS IV, QL III, JN I; prose).
 23. **P-2, the reveal is at the pause, QL III**, the first time the taken are handed back. Shai asks
     which face she was looking for. That puts the reveal on a hook, to Shai and the player at once,
-    and gives Shai his private cost: he chose the two at First Light (QL III aftermath, new). He
+    and gives Shai his private cost: at First Light he asked her for the west, and her "No" was the
+    true answer that cost her her mother (QL III aftermath, new; the exchange itself is prose, under
+    D9). He
     never apologises and she never accuses; the story does not resolve it.
 24. **P-3, her death is learned at KR IV, the last raid of the winter.** The two from the second
     floor were held with her and say she did not live to the thaw (KR IV aftermath, rewritten). The
@@ -1274,6 +1305,8 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
 | JN III aftermath | rewritten | the successor's signature | 210 |
 | JN IV aftermath | rewritten | the lane, and the correction on the board | 224 |
 | MS I dispatch | rewritten | Idit dies; the board's post was learned | 228 |
+| tutorial aftermath | rewritten (option A) | the goodbye at the end of the village | 220 |
+| First Light aftermath | new (option A) | the lane, read in the same voice | 160 |
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 

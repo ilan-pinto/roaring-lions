@@ -748,7 +748,10 @@ the board's figure (D9, S-1).
 | the lane, and the correction on the board | JN IV | aftermath, rewritten to 240 | over-long |
 | Idit dies where the board stood every night | MS I | dispatch, rewritten to 240 | over-long |
 | the frozen board | TM I, EQ I, WH IV | aftermaths, new | none |
+| the goodbye: "Next weekend" (option A) | Working Up | aftermath, rewritten | "went home, and came back" |
+| the lane, read in the same voice, not told (option A) | First Light | aftermath, new | prose |
 
 Gal's own speaker id now starts at JN I instead of MS I: the same structural item, one id and one
 portrait. The new-line count (README item 10, D-10) goes from 23 plus 3 optional to 36 plus 2
-optional.
+optional, and with first-mission option A (the lead's pick) to 37 plus 2. Option A's exchange at the
+wall ("Can I make the west?" / "Not and get back") and the coat stay prose under D9: a run can reach the west.

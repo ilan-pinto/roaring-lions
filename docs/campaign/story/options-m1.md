@@ -11,6 +11,9 @@ dispatch and the two debriefs. The tags are the README's: `[shipped]`, `[new: fi
 
 Each option is given in English and then in Hebrew. The English is the source for step 3.
 
+**Chosen: A, the lane** (the lead's pick, 10 Dec 2026; the final text is still the lead's to
+approve). It is worked into passages 0 and 1 of `README.md`. B and C are kept here for the record.
+
 **Recommendation: A, the lane.** It gives the first mission a personal moment, a turn and a cost
 inside a line that already ships, and it adds no person, no field and no resemblance. B's opening
 (the major) can be added to A if the lead also wants Shai to pay in the first mission, but then the
@@ -18,7 +21,7 @@ battalion's night in Sur becomes an echo rather than his first blow.
 
 ---
 
-## Option A: The lane (recommended)
+## Option A: The lane (recommended; chosen)
 
 **0 · Working Up.** The last week before the war. The battalion lent Captain Shai Hammai a corner
 of its training area, one rifle squad and a drone, and the rest came a piece at a time. He learned
@@ -71,7 +74,7 @@ Cut ("My mother") and at Khan Rafid IV ("Somebody has to say it, and you will no
 anyone already taken). R-6 holds: no name, date or method, no place but the lane, and the coat is
 the one particular.
 
-### אפשרות א: הסמטה (מומלצת)
+### אפשרות א: הסמטה (מומלצת; נבחרה)
 
 **0 · התכוננות.** השבוע האחרון לפני המלחמה. הגדוד השאיל לסרן שי חמאי פינה משטח האימונים, כיתת
 רובאים אחת ורחפן, והשאר הגיע חלק אחר חלק. הוא למד להסתכל על מטרה לפני שהוא יורה, ולשאול אם הירייה
