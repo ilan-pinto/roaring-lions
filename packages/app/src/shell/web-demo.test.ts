@@ -62,9 +62,17 @@ describe('the web demo cut', () => {
     for (const id of ['qasr_liwan_1_recon', 'tel_marum_1_recon', 'wadi_halam_5_depot', 'bir_tarsha_1_recon']) expect(missionInDemo(id)).toBe(false);
     expect(freePlayOpen()).toBe(false);
   });
-  it('is exactly every Beit Sahwan mission, and it is what tools/desktop/demo.json ships', () => {
+  it('is the six Beit Sahwan missions, every one on disk, while tools/desktop/demo.json cuts nothing: the desktop ships the whole game (GH-2079)', () => {
+    expect([...WEB_DEMO_MISSIONS]).toEqual([
+      'beit_sahwan_0_tutorial',
+      'beit_sahwan_breach',
+      'beit_sahwan_1_recon',
+      'beit_sahwan_2_foothold',
+      'beit_sahwan_3_clearance',
+      'beit_sahwan_4_subterranean',
+    ]);
     expect([...WEB_DEMO_MISSIONS].sort()).toEqual(ALL_MISSIONS.filter((id) => id.startsWith('beit_sahwan_')).sort());
-    expect(JSON.parse(read('tools', 'desktop', 'demo.json')).missions).toEqual([...WEB_DEMO_MISSIONS]);
+    expect(JSON.parse(read('tools', 'desktop', 'demo.json')).missions).toBeNull();
   });
   it('a baked cut (the desktop demo, GH-1418) wins over it, and is not the web demo', () => {
     vi.stubGlobal('__DEMO_MISSIONS__', ['beit_sahwan_1_recon']);
