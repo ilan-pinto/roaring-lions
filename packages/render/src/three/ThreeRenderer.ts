@@ -722,7 +722,7 @@ import {
   WRECK_BURN_SECONDS,
 } from './units/building-damage';
 import { GunOutVariants, applyGunOut, vehicleGunOutDrawn } from './units/gun-out';
-import { VehicleInstances, collectVehicleParts, releaseVehicleParts, syncVehicleParts } from './units/vehicle-instances';
+import { VehicleInstances, collectVehicleParts, releaseVehicleParts, syncVehicleParts, type GearDraw } from './units/vehicle-instances';
 import {
   GUN_OUT_FIRE_EMITTER_ID,
   GUN_OUT_FIRE_INTERVAL_MS,
@@ -2985,6 +2985,8 @@ export class ThreeRenderer implements Renderer {
    * `vehicleMeshEntities` stay the per-entity STATE and the transform source; this is who draws what they share.
    */
   private readonly vehicleInstances: VehicleInstances;
+  /** The one `GearDraw` every moving hull's `syncVehicleParts` call is handed, refilled per entity (no allocation per hull per frame). */
+  private readonly gearDraw: { -readonly [K in keyof GearDraw]: GearDraw[K] };
   /** A wreck mid grow-in on the instanced path: its placement and clock. The
    *  clone path keeps these on `buildingMeshSettling`'s roots. */
   private readonly instancedSettling = new Map<number, { t: number; spec: InstanceRootSpec }>();
@@ -3609,6 +3611,7 @@ export class ThreeRenderer implements Renderer {
     this.structureInstances = new StructureInstances(this.scene, structureChunkTilesFor(sim.width, sim.height));
     // GH-943 P3 (T1): a new set's material (a legacy one) is adopted onto its node twin on a node boot.
     this.vehicleInstances = new VehicleInstances(this.scene, (mesh) => this.queueNodeAdoption(mesh));
+    this.gearDraw = { state: this.runningGear, entityId: 0, spec: undefined as never, hidden: false };
     this.fog = new Uint8Array(sim.width * sim.height);
     this.sightByType = new Float64Array(sim.unitTypes.length);
     for (let t = 0; t < sim.unitTypes.length; t++) this.sightByType[t] = fx.toNumber(sim.unitTypes[t].sight);
@@ -5661,7 +5664,10 @@ export class ThreeRenderer implements Renderer {
         // parked field, which is the honest reading for a check to fail on.
         this.runningGearDebugHidden = !visible;
         let n = 0;
-        for (const entity of this.vehicleMeshEntities.values()) if (runningGearBinding(entity)) n++;
+        for (const [id, entity] of this.vehicleMeshEntities) {
+          // Bound (the clone path), or a moving hull drawn through the gear state table (GH-2099 follow-up).
+          if (runningGearBinding(entity) || (this.vehicleInstances.isEnabled && this.runningGear.moved[id] === 1)) n++;
+        }
         return n;
       }
       case 'smoke-screen':
@@ -11732,7 +11738,9 @@ export class ThreeRenderer implements Renderer {
           rg.dtSeconds = dtSeconds;
           stepRunningGear(this.runningGear, rg);
           let binding = runningGearBinding(entity);
-          if (!binding && this.runningGear.moved[i] === 1) {
+          // GH-2099 follow-up: with instancing ON a moving hull is one instance of a gear set (no per-entity material, nothing to bind);
+          // the clone-per-vehicle path is the switch-off A/B and a hull that was bound before the switch went on.
+          if (!binding && this.runningGear.moved[i] === 1 && !this.vehicleInstances.isEnabled) {
             binding = bindRunningGear(entity, gear) ?? undefined;
             // GH-943 P3 (T1): the meshes the bind just swapped onto their clone are adopted on node.
             if (binding) for (const s of binding.swaps) this.queueNodeAdoption(s.mesh);
@@ -11922,7 +11930,17 @@ export class ThreeRenderer implements Renderer {
         entity.mixer.update(dtSeconds);
       }
       // GH-2099: last, after every write to this hull's node tree (root pose, turret, rotor, mixer): its shared parts go into their sets.
-      syncVehicleParts(entity, this.vehicleInstances);
+      // A hull that has moved draws its wheels and tread from its row of the gear state table (`vehicle-instances.ts`).
+      const gearSpec = template.runningGear;
+      let gearDraw: GearDraw | undefined;
+      if (gearSpec && this.runningGear.moved[i] === 1) {
+        const g = this.gearDraw;
+        gearDraw = g;
+        g.entityId = i;
+        g.spec = gearSpec;
+        g.hidden = this.runningGearDebugHidden;
+      }
+      syncVehicleParts(entity, this.vehicleInstances, gearDraw);
     }
 
     // Death. The fork is `template.hasWreck` -- CLAUDE.md's own recorded

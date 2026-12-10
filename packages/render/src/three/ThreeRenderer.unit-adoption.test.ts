@@ -316,6 +316,10 @@ async function boot(gpu: RendererOptions['gpu'], backdrop?: BackdropSpec) {
   await r.init(HOST);
   await r.loadVehicleMesh('mbt_lavi', 'mbt_lavi.glb');
   await r.loadMeshUnit('kdf_wounded', 'kdf_wounded.glb', 'kdf');
+  // GH-2099: with vehicle instancing ON (the default) a moving hull is an instance of a gear set and binds nothing per entity. This file
+  // pins the per-entity bind, clone and fade sites that the switch-off path (and a hull bound before the switch) still runs, so it
+  // boots with instancing off; the instanced gear path is `units/vehicle-instances-gear.test.ts` and `running-gear-instanced.node.test.ts`.
+  r.debugVehicleInstancing(false);
   const toBand = (id: number, band: number): void => {
     const max = sim.unitTypes[sim.state.typeIdx[id]].hp;
     (sim.state.hp as Int32Array)[id] = band >= 8 ? max : Math.floor((max * band) / 8);
