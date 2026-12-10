@@ -12,8 +12,10 @@
 # signed build needs certificates this repository does not hold, and the day packaging asks for one the job stops and the lead is told. It reads no
 # `secrets.` at all (tools/src/ci/desktop-workflow.test.ts pins that), and its token is read-only.
 #
-# Triggers: a push to dev or main (the build that ships), a pull request that touches what the package is made of, and a manual dispatch. It is not part
-# of `ci.yml`'s `gates` aggregate: a pull request that does not touch the desktop wrapper does not pay for it, and the check is its own.
+# Triggers: a push to dev or main (the build that ships), every pull request, and a manual dispatch. It is not part of `ci.yml`'s `gates` aggregate: a
+# pull request that does not touch the desktop wrapper does not pay for it, and the check is its own. GH-2155: the path filter moved from the workflow's
+# trigger into the `changes` job, so the workflow runs on every pull request, the two real jobs skip unless the PR touches a desktop path, and the
+# `tab-memory-gate` aggregate always reports (a workflow filtered at its trigger reports nothing at all, so none of its jobs could be required).
 #
 # The job exits on its own (build-local.mjs starts each Electron in its own process group and stops it by that group, stopDevServer-style, with a
 # 90 s and a 180 s deadline on the two launches), and `timeout-minutes` is the backstop above that: no 40-minute hang. Pinned by
@@ -30,16 +32,8 @@ name: desktop
 on:
   push:
     branches: [main, dev]
-  pull_request:
-    paths:
-      - 'tools/desktop/**'
-      - '.github/workflows/desktop.yml'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'packages/app/vite.config.ts'
-      - 'packages/app/vite-plugin-*.ts'
-      - 'tools/src/ci/desktop-workflow.test.ts'
-      - 'tools/src/perf/memory*.ts'
+  # No `paths:` here (GH-2155): the filter is the `changes` job below, so the aggregate can always report.
+  pull_request: {}
   workflow_dispatch: {}
 
 permissions:
@@ -52,6 +46,9 @@ concurrency:
 
 jobs:
   package:
+    # Runs unless the `changes` filter said exactly 'false': a push, a dispatch, or a filter that wrote nothing all run it (fails safe).
+    needs: changes
+    if: needs.changes.outputs.desktop != 'false'
     runs-on: ubuntu-latest
     # Measured, first green run 7 Dec 2026: 2.3 min end to end (setup ~1, build and package ~1, the two launches ~0.7). The backstop is ~5x that, because a cold cache, a slow Electron
     # download or a slow runner must not cut a healthy run (the floors table in job-timeouts.test.ts covers ci.yml only); tighten it as runs accrue.
@@ -111,9 +108,11 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  # ADVISORY: not a required check. The workflow is paths-filtered on pull requests, and a paths-filtered workflow reports NOTHING when none of its paths changed, so
-  # requiring this job would block every unrelated PR. Making it required needs a path-independent aggregator job first (GH-2070 review, devops).
+  # Not itself the required check: on a pull request that touches no desktop path it is SKIPPED, and a skipped job is no verdict. `tab-memory-gate` below is
+  # the one that always reports, and it is red if this job was skipped when the filter did not say exactly 'false' (GH-2155).
   tab-memory:
+    needs: changes
+    if: needs.changes.outputs.desktop != 'false'
     runs-on: ubuntu-latest
     # Measured 8 Dec 2026 on a 4-core container, SwiftShader: the walk 276 s, the build ~1 min. A hosted runner is slower (ci.yml's `memory` job, the dev-server walk,
     # ran 9-23 min); the backstop is above that, so a cold cache or a slow runner does not cut a healthy run. Tighten it as runs accrue.
@@ -155,3 +154,52 @@ jobs:
           path: memory-output
           if-no-files-found: ignore
           retention-days: 3
+
+  # Does this pull request touch what the desktop build is made of? The list is the one the workflow's `pull_request.paths` held before GH-2155. Only a
+  # pull_request is filtered (the paths-filter API lists the PR's whole diff against its base); on a push or a dispatch the output is empty and both jobs run.
+  # It sits after the jobs that need it because desktop-workflow.test.ts reads the FIRST job-level timeout as the packaging job's.
+  changes:
+    runs-on: ubuntu-latest
+    # one API call; under a minute
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      desktop: ${{ steps.filter.outputs.desktop }}
+    steps:
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            desktop:
+              - 'tools/desktop/**'
+              - '.github/workflows/desktop.yml'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'packages/app/vite.config.ts'
+              - 'packages/app/vite-plugin-*.ts'
+              - 'tools/src/ci/desktop-workflow.test.ts'
+              - 'tools/src/perf/memory*.ts'
+
+  # The check that can be REQUIRED (GH-2155; requiring it is a settings change, the lead's). It always runs and always reports: green when the walk succeeded,
+  # or when the walk was skipped because the filter said exactly 'false'; red for anything else, a skip nobody asked for included
+  # (tools/ci/desktop-memory-aggregate.mjs, tested by tools/src/ci/desktop-memory-aggregate.test.ts, which also pins this `needs` list).
+  # `always()`, not `!cancelled()`: a skipped required check counts as passing, so a cancelled run must report red here, never skip.
+  tab-memory-gate:
+    needs: [changes, tab-memory]
+    if: always()
+    runs-on: ubuntu-latest
+    # seconds of work
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci
+      - name: Aggregate the per-tab memory walk
+        timeout-minutes: 2
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node tools/ci/desktop-memory-aggregate.mjs
