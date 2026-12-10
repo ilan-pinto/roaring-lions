@@ -1,7 +1,8 @@
 # The Count: the Roaring Lions campaign, told as a story
 
-**Status:** Proposal for the lead, GH-2176 step 1, revision 2. Nothing here is canon until the lead
-approves it.
+**Status:** GH-2176 step 1, revision 2, with the lead's rulings of 9 and 10 Dec 2026. The lead has
+approved the spine, *The Count* (O-1), and ruled every open decision but two: O-6 and O-11 wait on
+GH-2153. Nothing here is canon until the lead approves the whole document.
 
 This is the campaign told as one story, in campaign order. It follows the designed run, where every
 objective is done, primaries and secondaries alike. Mission numbers match the campaign, from 0
@@ -993,7 +994,8 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
    the story says the number at every move and at every act opening. **Recommendation: keep the
    line as shipped if the lead accepts that reading.** Otherwise use the arc's amendment ("I have
    kept it on the board at every town since"). **Revision 2 supersedes this** under O-8 (ruled 9
-   Dec 2026, Idit dies): the line is re-voiced to Shai and rewritten (item 31).
+   Dec 2026, Idit dies): the line is re-voiced to Shai and rewritten (item 31). The lead accepted
+   that on 10 Dec 2026 (O-4).
 9. **D-9, promotion lines carry the cost of each act boundary.** The Major line, or the narration
    around it, says the Marj's names stay on the board when the brigade goes north.
 10. **D-10, new story-voice text.** This prose needs 17 lines: aftermaths at BS III, QL IV, KR II,
@@ -1107,8 +1109,8 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     at it "because that was where the board was". That echoes how she was at First Light. Her death
     is the unnamed successor's work, the only cost he is ever given. Gal carries the board out. From
     MS I to the Line every `idit` line is spoken by Gal (**structural**: a new `say.speaker` id, a
-    `people` entry in `commander.json` and a portrait, which is new art and needs the lead's art
-    approval), and about 29 lines are re-voiced. Most read as Gal unchanged. The prose marks her
+    `people` entry in `commander.json` and a portrait, which is new art: the lead accepted it on 10
+    Dec 2026 (O-10), and nothing is rendered until the lead approves the art numbers), and about 29 lines are re-voiced. Most read as Gal unchanged. The prose marks her
     growth on three shipped lines: her first number (MS II), her first priced look (MS III) and "I
     have the count, and I will say it" (MS IV).
 31. **P-10, Shai says the number.** The closing exchange is re-voiced and two lines are rewritten.
@@ -1126,7 +1128,8 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     things never shown, and the story voice names "fell, taken, a number — never a method". A
     captive's death told in an aftermath is told, not shown. It still names harm to one of the taken,
     which D18's list does not admit in so many words. The in-game wording is held to "did not live
-    to the thaw". **The lead rules (O-9).**
+    to the thaw". **Ruled by the lead, 10 Dec 2026 (O-9):** admitted as told, not shown, in that
+    wording; only this prose says killed.
 33. **P-12, the spine holds.** The count, holding fire, Hallaq's road and the ending are unchanged,
     and so is the board's arithmetic (32 to 9). Three things change because of the new drama:
     - Idit no longer gives the closing exchange (item 31).
@@ -1189,26 +1192,26 @@ existing canon, and Idit's mother has no name by design.
   professionals. It belongs to no public figure and no figure of any armed group, and it is not a
   kunya.
 - It is in the KDF register of rule 4. Neither word is a real place, faith or insignia (rule 5).
-- *Sela* also ends the name of a well-known actress, with a different first name. The lead may
-  prefer a surname that carries no echo at all.
+- *Sela* also ends the name of a well-known actress, with a different first name. The lead
+  accepted the name with O-10 on 10 Dec 2026.
 - The lead's message spelled the two leads "Edith Zohar" and "Shai Hamami". This document keeps the
   canon spellings, Idit Zohar and Shai Hammai.
 
 ### Open decisions
 
-| # | decision | recommendation |
+| # | decision | recommendation, and the ruling |
 |---|---|---|
-| O-1 | Spine | **A, *The Count***, with the road as its second thread |
-| O-2 | The successor thread (L-a) | keep, unnamed, never found |
-| O-3 | The board's last number echoes First Light, and only the board says it | yes; no static line says "the same" people |
-| O-4 | `debrief.closing.3` (D-8) | superseded in revision 2 by O-8: the line is Shai's and rewritten (item 31) |
-| O-5 | FERRY opened at Deir Amun III (D-3) | yes |
-| O-6 | R-4, the emphasis on the remainder, given GH-2153 | the lead's call. The fallback keeps the board's line, drops D-7's framing, and ends the story on "I have the count, and I will say it" |
-| O-7 | The personal arcs (items 22–31): Idit's mother, Shai's battalion, the third voice | yes, as placed: each lands on a hook (QL III, KR IV, BT V, QH III, UZ I, UZ IV, JN IV, MS I) |
+| O-1 | Spine | **A, *The Count***, with the road as its second thread. **Ruled by the lead, 10 Dec 2026: approved** |
+| O-2 | The successor thread (L-a) | keep, unnamed, never found. **Ruled by the lead, 10 Dec 2026** |
+| O-3 | The board's last number echoes First Light, and only the board says it | yes; no static line says "the same" people. **Ruled by the lead, 10 Dec 2026** |
+| O-4 | `debrief.closing.3` (D-8) | superseded in revision 2 by O-8: the line is Shai's and rewritten (item 31). **Ruled by the lead, 10 Dec 2026** |
+| O-5 | FERRY opened at Deir Amun III (D-3) | yes. **Ruled by the lead, 10 Dec 2026** |
+| O-6 | R-4, the emphasis on the remainder, given GH-2153 | the lead's call. The fallback keeps the board's line, drops D-7's framing, and ends the story on "I have the count, and I will say it". **Open**, read with GH-2153 |
+| O-7 | The personal arcs (items 22–31): Idit's mother, Shai's battalion, the third voice | yes, as placed: each lands on a hook (QL III, KR IV, BT V, QH III, UZ I, UZ IV, JN IV, MS I). **Ruled by the lead, 10 Dec 2026** |
 | O-8 | **Who dies** | **Ruled by the lead, 9 Dec 2026: Idit**, at MS I (version A). Version B, Shai, is in the appendix as a rejected alternative |
-| O-9 | D18 and the mother's death (item 32) | admit it as told, not shown, in the in-game wording "did not live to the thaw"; the prose alone says killed |
-| O-10 | The third person is Gal Sela, the retroactive voice of the `net` (item 29), with a new speaker id and a new portrait | yes. The portrait is new art, so it needs the lead's art approval before any render |
-| O-11 | R-6 and R-7, given GH-2153 | the lead's call, read with O-6. The fallback for R-6 leaves the mother's death unstated: she stays on the board, and nobody brings news of her |
+| O-9 | D18 and the mother's death (item 32) | admit it as told, not shown, in the in-game wording "did not live to the thaw"; the prose alone says killed. **Ruled by the lead, 10 Dec 2026** |
+| O-10 | The third person is Gal Sela, the retroactive voice of the `net` (item 29), with a new speaker id and a new portrait | yes. **Ruled by the lead, 10 Dec 2026.** The portrait is new art: no render until the lead approves the numbers |
+| O-11 | R-6 and R-7, given GH-2153 | the lead's call, read with O-6. The fallback for R-6 leaves the mother's death unstated: she stays on the board, and nobody brings news of her. **Open**, read with GH-2153 |
 
 ---
 
