@@ -13,11 +13,11 @@ const db = (): D1Like & { raw: ReturnType<typeof openTestD1>['raw'] } => openTes
 const countOf = (d: ReturnType<typeof db>): number => (d.raw.prepare('SELECT n FROM rate_day WHERE scope = ? AND key = ?').get(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY) as { n: number } | undefined)?.n ?? 0;
 
 describe('the caps', () => {
-  it('default to 38 rooms and 30 public, and a bad value is the default, never zero', () => {
+  it('default to 37 rooms and 30 public, and a bad value is the default, never zero (GH-2154: the design bound is 37.6)', () => {
     expect(roomCaps({})).toEqual({ cap: ROOM_DAY_CAP_DEFAULT, publicCap: ROOM_DAY_PUBLIC_CAP_DEFAULT, ipCap: ROOM_DAY_IP_CAP_DEFAULT });
     expect(ROOM_DAY_IP_CAP_DEFAULT).toBe(10);
-    expect([ROOM_DAY_CAP_DEFAULT, ROOM_DAY_PUBLIC_CAP_DEFAULT]).toEqual([38, 30]);
-    for (const bad of ['', '0', '-3', '2.5', 'abc', '1e3', '9999999', ' 4']) expect(roomCaps({ ROOM_DAY_CAP: bad }).cap, bad).toBe(38);
+    expect([ROOM_DAY_CAP_DEFAULT, ROOM_DAY_PUBLIC_CAP_DEFAULT]).toEqual([37, 30]);
+    for (const bad of ['', '0', '-3', '2.5', 'abc', '1e3', '9999999', ' 4']) expect(roomCaps({ ROOM_DAY_CAP: bad }).cap, bad).toBe(37);
     expect(roomCaps({ ROOM_DAY_CAP: '12', ROOM_DAY_PUBLIC_CAP: '5' })).toEqual({ cap: 12, publicCap: 5, ipCap: 10 });
   });
   it('never let the public cap pass the total', () => {

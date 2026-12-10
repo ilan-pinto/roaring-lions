@@ -13,6 +13,7 @@ import {
   perMatch,
   type MatchModel,
 } from './relay-capacity.js';
+import { ROOM_DAY_CAP_DEFAULT, ROOM_DAY_PUBLIC_CAP_DEFAULT } from '../../../packages/worker/src/match/room-budget';
 
 // Every expected value below is a LITERAL worked by hand, not read back from the module (the oracle takes literals).
 const m20: MatchModel = { label: 't', minutes: 20, inMsgsPerS: 7.59, rowsPerMin: 75.3 };
@@ -47,6 +48,14 @@ describe('relay-capacity arithmetic (GH-2060)', () => {
     expect(f.byResource['DO duration']).toBeCloseTo(86.666, 2); // 13000 / 150
     expect(f.byResource['DO requests']).toBeCloseTo(139.0, 1); // 100000 / 719.4, alarms included
     expect(freeMatchesPerDay({ ...m20, ...DESIGN_BUSY }).matches).toBe(37); // floor(100000 / 2660)
+  });
+
+  it('the worker\'s room day cap fits Free at the design bound: it is at most freeMatchesPerDay of a busy 20-minute match (GH-2154)', () => {
+    // 38 ran one above the 37.6 bound, about 1% over the row allowance on a full day; the cap must never pass the model again.
+    const bound = freeMatchesPerDay({ ...m20, ...DESIGN_BUSY }).matches;
+    expect(bound).toBe(37);
+    expect(ROOM_DAY_CAP_DEFAULT).toBeLessThanOrEqual(bound);
+    expect(ROOM_DAY_PUBLIC_CAP_DEFAULT).toBeLessThanOrEqual(ROOM_DAY_CAP_DEFAULT);
   });
 
   it('Paid: the base fee covers 1,390 heavy 20-minute matches a month and DO requests run out first', () => {
