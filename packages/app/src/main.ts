@@ -364,9 +364,9 @@ import {
 } from './shell/router';
 import { reloadMenuHref, routes } from './shell/links';
 import { pickJsonFile } from './pick-file';
-import { campaignWorldJson } from './shell/demo-cut';
+import { campaignWorldJson, demoCut, setWebDemo, webDemoActive } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
-import { playerHost } from './shell/player-host';
+import { isWebDemoHost, playerHost } from './shell/player-host';
 import { ChunkLoadError, importWithRetry } from './shell/chunk';
 import { chunkFailedCard } from './shell/chunk-card';
 import { forgetRetiredKeys } from './retired-keys';
@@ -428,7 +428,10 @@ import { loadCommanderOverlay, localizedCommander, setCommanderOverlay } from '.
 /** Deploy base ('/' locally, '/<repo>/' on GitHub Pages) — every asset URL
  *  is built from it so the same bundle works in both places. */
 const BASE = import.meta.env.BASE_URL;
-/** The campaign world this build plays: world.json, or the desktop demo's cut of it (GH-1418, `shell/demo-cut.ts`). */
+// GH-2047 (premium P0e): the deployed web game is the free demo, the tutorial and Beit Sahwan. Decided ONCE, here, before anything
+// asks the cut: a production build on a real host (never dev, CI, a test or the desktop page, `isWebDemoHost`).
+setWebDemo(isWebDemoHost({ prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol }));
+/** The campaign world this build plays: world.json, or a demo's cut of it (the desktop's, GH-1418, or the web's, GH-2047; `shell/demo-cut.ts`). */
 const world = campaignWorldJson();
 /** The callsign a player last typed on `/versus` (N1b), in `localStorage`. */
 const VERSUS_CALLSIGN_KEY = 'lions.versus.callsign';
@@ -1908,7 +1911,21 @@ async function main(): Promise<void> {
           return () => {};
         },
       },
-    ], (href) => void router.navigate(href, { replace: true })),
+    ], (href) => void router.navigate(href, { replace: true }), demoCut(),
+    // GH-2047: only the browser demo says why. The desktop demo (baked, GH-1418) keeps its silent leave.
+    webDemoActive()
+      ? (host, req, to) => {
+          const mission = req.name === 'mission' || req.name === 'briefing';
+          const id = req.params.id ?? '';
+          return importWithRetry(() => import('./ui/demo-gate')).then(({ showDemoGate }) =>
+            showDemoGate(host, {
+              kind: mission ? 'mission' : 'free-play',
+              missionName: (missionManifest as Record<string, MissionSummary | undefined>)[id]?.name ?? id,
+              back: mission ? to : routes.campaign(),
+            }),
+          );
+        }
+      : undefined),
     notFound: (host, req) => {
       bootError(host, t('boot.notFound.title'), t('boot.notFound.body', { path: req.path }), t('boot.notFound.next'), routes.menu());
       return () => host.replaceChildren();

@@ -263,6 +263,13 @@
   "saves.damaged.delete.confirm.title": "Delete this damaged save?",
   "saves.damaged.delete.confirm.body": "This save cannot be read, and deleting it removes the only copy kept on this device. Export it first if you may want it repaired. This cannot be undone.",
 
+  "demo.gate.title": "In the full game",
+  "demo.gate.mission": "{name} is part of the full game.",
+  "demo.gate.freePlay": "Free play is part of the full game.",
+  "demo.gate.scope": "This free version plays the tutorial and the whole of Beit Sahwan.",
+  "demo.gate.back": "Back to the campaign",
+  "demo.gate.full": "Get the full game",
+
   "credits.title": "Credits",
   "credits.madeBy": "Made by",
   "credits.builtWith": "Built with",
