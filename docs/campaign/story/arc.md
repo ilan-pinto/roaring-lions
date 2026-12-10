@@ -685,8 +685,8 @@ are existing canon. No new personal name.
 
 ## 7. Open decisions for the lead
 
-The lead ruled these on 10 Dec 2026, except O-6, which waits on GH-2153. The rulings, and O-7 to
-O-11, are in `README.md`'s open-decisions table, which is the record.
+The lead ruled all of these on 10 Dec 2026. The rulings, and O-7 to O-11, are in `README.md`'s
+open-decisions table, which is the record.
 
 | # | decision | recommendation, and the ruling |
 |---|---|---|
@@ -695,7 +695,7 @@ O-11, are in `README.md`'s open-decisions table, which is the record.
 | O-3 | The board's last number: let the full run's 11 (or 9 after G-MS3) echo First Light, said by the board only | yes; no static line says "the same" people. **Ruled by the lead, 10 Dec 2026** |
 | O-4 | `debrief.closing.3` (D-8) | amend to the board; superseded in revision 2 by O-8, the line re-voiced to Shai (README item 31). **Ruled by the lead, 10 Dec 2026** |
 | O-5 | FERRY opened at DA III (D-3) | yes. **Ruled by the lead, 10 Dec 2026** |
-| O-6 | R-4, the remainder's emphasis, given GH-2153 | the lead's call; the fallback is to keep the board's line and drop D-7's framing, so the ending says the count only through "I have the count, and I will say it". **Open**, read with GH-2153 |
+| O-6 | R-4, the remainder's emphasis, given GH-2153 | the lead's call; the fallback is to keep the board's line and drop D-7's framing, so the ending says the count only through "I have the count, and I will say it". **Ruled by the lead, 10 Dec 2026: keep.** The remainder stays the last beat, D-7 as written |
 
 ---
 

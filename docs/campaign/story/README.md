@@ -1,8 +1,8 @@
 # The Count: the Roaring Lions campaign, told as a story
 
 **Status:** GH-2176 step 1, revision 2, with the lead's rulings of 9 and 10 Dec 2026. The lead has
-approved the spine, *The Count* (O-1), and ruled every open decision but two: O-6 and O-11 wait on
-GH-2153. Nothing here is canon until the lead approves the whole document.
+approved the spine, *The Count* (O-1), and ruled every open decision, O-1 to O-11. Nothing here is
+canon until the lead approves the whole document.
 
 This is the campaign told as one story, in campaign order. It follows the designed run, where every
 objective is done, primaries and secondaries alike. Mission numbers match the campaign, from 0
@@ -1166,7 +1166,8 @@ the appendix at the end of this file.
 4. **R-4, the remainder on the board.** People taken and still out when the firing stops is
    already in the data, by arithmetic. This story makes the remainder its last beat, which adds
    emphasis to a resemblance that ruling 6 has already named. The prose adds no event, term or
-   mechanic. The fallback is O-6.
+   mechanic. The lead kept it on 10 Dec 2026 (O-6): the remainder on the board stays the last
+   beat, D-7 as written.
 5. **R-5, Sahim's questioning stays "answering questions at brigade"**: no method, place or
    result. See item 11 for the one shipped place.
 6. **R-6, a soldier's mother taken and killed in captivity (revision 2).** This is the lead's
@@ -1180,7 +1181,8 @@ the appendix at the end of this file.
    - no method, and no discovery of a body;
    - no return of remains.
 
-   GH-2153 should read it with R-4. Together they make the remainder on the board personal.
+   GH-2153 should read it with R-4. Together they make the remainder on the board personal. The
+   lead kept R-6 and R-7 as written on 10 Dec 2026 (O-11).
 7. **R-7, a battalion lost to observed rockets in one night (revision 2).** A unit struck in its
    harbour by fire called from a hidden observer is a common pattern, not one event. The scale, a
    whole battalion, is beyond any single real strike we know of, which keeps it in the fiction. No
@@ -1206,12 +1208,12 @@ existing canon, and Idit's mother has no name by design.
 | O-3 | The board's last number echoes First Light, and only the board says it | yes; no static line says "the same" people. **Ruled by the lead, 10 Dec 2026** |
 | O-4 | `debrief.closing.3` (D-8) | superseded in revision 2 by O-8: the line is Shai's and rewritten (item 31). **Ruled by the lead, 10 Dec 2026** |
 | O-5 | FERRY opened at Deir Amun III (D-3) | yes. **Ruled by the lead, 10 Dec 2026** |
-| O-6 | R-4, the emphasis on the remainder, given GH-2153 | the lead's call. The fallback keeps the board's line, drops D-7's framing, and ends the story on "I have the count, and I will say it". **Open**, read with GH-2153 |
+| O-6 | R-4, the emphasis on the remainder, given GH-2153 | the lead's call. The fallback keeps the board's line, drops D-7's framing, and ends the story on "I have the count, and I will say it". **Ruled by the lead, 10 Dec 2026: keep.** The remainder on the board stays the last beat, D-7 as written |
 | O-7 | The personal arcs (items 22–31): Idit's mother, Shai's battalion, the third voice | yes, as placed: each lands on a hook (QL III, KR IV, BT V, QH III, UZ I, UZ IV, JN IV, MS I). **Ruled by the lead, 10 Dec 2026** |
 | O-8 | **Who dies** | **Ruled by the lead, 9 Dec 2026: Idit**, at MS I (version A). Version B, Shai, is in the appendix as a rejected alternative |
 | O-9 | D18 and the mother's death (item 32) | admit it as told, not shown, in the in-game wording "did not live to the thaw"; the prose alone says killed. **Ruled by the lead, 10 Dec 2026** |
 | O-10 | The third person is Gal Sela, the retroactive voice of the `net` (item 29), with a new speaker id and a new portrait | yes. **Ruled by the lead, 10 Dec 2026.** The portrait is new art: no render until the lead approves the numbers |
-| O-11 | R-6 and R-7, given GH-2153 | the lead's call, read with O-6. The fallback for R-6 leaves the mother's death unstated: she stays on the board, and nobody brings news of her. **Open**, read with GH-2153 |
+| O-11 | R-6 and R-7, given GH-2153 | the lead's call, read with O-6. The fallback for R-6 leaves the mother's death unstated: she stays on the board, and nobody brings news of her. **Ruled by the lead, 10 Dec 2026: keep both as written** |
 
 ---
 
