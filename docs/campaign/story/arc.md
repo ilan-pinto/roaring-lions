@@ -720,3 +720,35 @@ This is the placement record.
 
 The count's arithmetic is unchanged (32 to 9). Idit's mother is one of the nine, because Idit never
 took her off the board.
+
+## Revision 3: into the game (10 Dec 2026)
+
+The lead's brief of 10 Dec moved the personal beats out of the prose and into game text. The exact
+lines, with their character counts, are beside their passages in `README.md`; the rulings are items
+34–40 there. This is the placement record. Every line is 240 characters or fewer, and none states
+the board's figure (D9, S-1).
+
+| thread | mission | field | was |
+|---|---|---|---|
+| Shai's offer, "Somebody has to say it, and you will not" | KR IV | aftermath, rewritten | prose |
+| the battalion's roll: One, Two, Three | TM II | dispatch, new | prose |
+| the battalion all up | TM III | `say` (net), new, on `the_yanshuf_comes_up` | none |
+| a company by call sign | QH II | `say` (net), shipped line rewritten | none |
+| the harbour; Shai and Gal at brigade | QH III | aftermath, rewritten to 240 | over-long |
+| the roll with nobody answering | UZ I | dispatch, rewritten to 240 | over-long |
+| the refusal of the old number | UZ II | aftermath, now required | prose, optional |
+| Gal's reply to Idit's change | WH III | aftermath, new | prose |
+| Gal's question: does this go on the board | EQ I | aftermath, new | none |
+| the friction: the north road, "when the water goes down" | EQ III | aftermath, new | none |
+| Gal counts the depot down Idit's way | WH V | `say` (net), new, on `the_second_engineer_team_comes_up` | prose |
+| Gal's question at the board | JN I | `say` (gal), new, on `jn1_gather_south` | prose |
+| the successor knows where the brigade stands | JN II | `say` (idit), new, on `jn2_residents_gather` | none |
+| Gal marks the orchard Idit's way | JN II | `say` (gal), new, on `jn2_orchard_falls_back` | none |
+| the workshop's page on the brigade | JN III | aftermath, rewritten | none |
+| the lane, and the correction on the board | JN IV | aftermath, rewritten to 240 | over-long |
+| Idit dies where the board stood every night | MS I | dispatch, rewritten to 240 | over-long |
+| the frozen board | TM I, EQ I, WH IV | aftermaths, new | none |
+
+Gal's own speaker id now starts at JN I instead of MS I: the same structural item, one id and one
+portrait. The new-line count (README item 10, D-10) goes from 23 plus 3 optional to 36 plus 2
+optional.

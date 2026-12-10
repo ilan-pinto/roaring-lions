@@ -1,6 +1,6 @@
 # The Count: the Roaring Lions campaign, told as a story
 
-**Status:** GH-2176 step 1, revision 2, with the lead's rulings of 9 and 10 Dec 2026. The lead has
+**Status:** GH-2176 step 1, revision 3, with the lead's rulings of 9 and 10 Dec 2026. The lead has
 approved the spine, *The Count* (O-1), and ruled every open decision, O-1 to O-11. Nothing here is
 canon until the lead approves the whole document.
 
@@ -20,6 +20,14 @@ one night in Sur; and in the last act Idit dies, and the voice on the brigade ne
 The spine is unchanged. What the new drama changes, and who dies (ruled by the lead on 9 Dec 2026:
 Idit), are in "What changed
 from storyline.md, and why" (items 22–33) and the open decisions (O-7 to O-11).
+
+**Revision 3** follows the lead's brief of 10 Dec 2026: it moves the personal beats out of the prose
+and into text the player reads. Shai's offer at Khan Rafid IV, the battalion's roll call in Sur, the
+refusal at Umm Zeitoun II, Gal's apprenticeship, one moment of friction at Ein Qasab III, the unnamed
+successor's signature and the frozen board are now game lines, each written out in full beside its
+passage as **In game** with its character count. The rulings, D9, D18's wording and the board's
+arithmetic are unchanged. The list is items 34–40. The first-mission options (`options-m1.md`) are
+a separate question and are not merged here.
 
 ---
 
@@ -352,11 +360,11 @@ she did not take her mother off the board. The board counted the people who had 
 her mother had not.
 
 In the morning Shai asked whether she wanted somebody else on the board for a while. "Somebody has
-to say it," she said, "and you will not." He did not ask again.
+to say it," she said, "and you will not." He did not ask again. What had kept Khan Rafid armed that
+winter had come in by one road, east through Deir Amun.
 
-*The two had been held with a woman from their lane, and she did not live to the thaw. Idit left the
-number where it was. What had kept Khan Rafid armed that winter came in by one road, east through
-Deir Amun.* `[new: KR IV aftermath, rewritten; Shai's offer is [prose]]`
+*The two had been held with a woman from their lane. She did not live to the thaw. Idit left the number where it was. Shai asked if she wanted somebody else on the board. "Somebody has to say it," she said, "and you will not."* `[new: KR IV aftermath, rewritten; exact in-game text, 225 characters. Shai's offer and her
+answer are now in game, not prose. The road east is carried by Deir Amun I's shipped dispatch]`
 
 ### 15 · Deir Amun I — Read the Ground
 
@@ -501,14 +509,19 @@ muster ground before the battery found the range. Idit built the picture: two mi
 the flank spurs, and the tube behind the rock band, thirty-eight tiles out, able to see six. Then,
 on the west lip, a man lying still with the whole valley in front of him. "Everything that has
 fallen on the north fell because a man was doing that." The order had been to bring back the
-picture, not casualties, and Shai did.
+picture, not casualties, and Shai did. Idit logged every herder who reached the muster ground, and
+none of them went on the board.
+
+**In game, new: TM I aftermath** (172 characters): "The herders were off the valley floor by dark, and Idit logged every one of them. None of them went on the board. The number at the top was the Marj's, and it did not move."
 
 *The tube "has never once seen the thing it was firing at." The man on the west lip had, and the
 next order was to take him off it.* `[shipped]`
 
 ### 24 · Tel Marum II — The Start Line
 
-The battery could not see past the wall, and it did not need to. It fired wherever the Sarim line
+Before light Gal Sela ran the battalion's roll on the net, as she would every morning on that front:
+One, Two, Three, and each company answered in turn. The battery could not see past the wall, and it
+did not need to. It fired wherever the Sarim line
 could see, and the best eyes on that ground belonged to the man on the west shelf. Shai held the
 approach while the engineers marked the start line, and burned the cache in the draw that fed the
 wall's pockets. The slope climbed in three terraces, each hiding the ground at its foot from the
@@ -520,13 +533,16 @@ the brigade had found in the routes under Deir Amun, and she put it in the FERRY
 *"One eye off that ground and the rounds kept coming. That is the front, not a bad night." Whoever
 was calling them was not on this slope.* `[shipped + new: TM II raze say, the stock]`
 
+**In game, new: TM II dispatch, the roll call** (204 characters): "Before light the net ran the battalion's roll, as it did every morning on this front. "One." "Two." "Three." Each company answered Gal Sela in turn, and the battalion went up the valley to the start line."
+
 ### 25 · Tel Marum III — The Pass
 
 There were two ways through the wall and neither was free. The wide saddle lay under both missile
 pockets. The narrow one was ten tiles longer, under the rockets, and passable on foot and to
 nothing on wheels or tracks. Halfway up it, a rifle team kept the relay that carried corrections to
 the battery. The battery stood two tiles from a town block, the one place heavy ordnance was sure
-to land. Shai took the pass and cut the relay. He walked people out of the block to the approach,
+to land. Gal had all three companies on the start line by the time the Yanshuf came
+up behind them. Shai took the pass and cut the relay. He walked people out of the block to the approach,
 and he destroyed the battery without putting a round into the block. "The tube is down and the
 north can sleep tonight." Then Idit gave the man behind it a file: "Whoever was telling it where to
 fire has not been on this ground once — the file calls him LANTERN." Shai said only, "The block
@@ -534,6 +550,8 @@ behind it is still standing, which is the only part of this I will be asked abou
 
 *LANTERN was further in. The road to him crossed twelve kilometres of pass that somebody had
 driven, priced and left.* `[shipped, in QH I's dispatch]`
+
+**In game, new: TM III `say` (net) on the shipped trigger `the_yanshuf_comes_up`, which has no line today** (105 characters): "One and Two are on the start line. Three is bringing the Yanshuf up behind them. The battalion is all up."
 
 ### 26 · Qarn Hadid I — Both Gates
 
@@ -557,13 +575,16 @@ it fell, nothing on wheels or tracks could go north of the wall, and any armour 
 behind it. The section in the revetment left it and went east to the notch, so he was opening a gate
 they had stopped defending. Then he held both gates, knowing neither could support the other. The
 infantry took the hollow behind the start line and found it empty, and the observer on the bench
-went down. "The battery still has its range card and nobody left to read it out." The revetment
+went down. When the battery moved onto the village square, it was Three that called it, and Gal who
+passed it up. "The battery still has its range card and nobody left to read it out." The revetment
 came down. "The crest is a road. It took five minutes of standing still under fire to make it one,
 and he poured it in an afternoon a year before we came." Adhal had prepared Sur the way Sahim had
 prepared the Marj.
 
 *"He took the tube north through a gate you have not opened yet." The last gate was the village
 road.* `[shipped]`
+
+**In game, rewritten: QH II `say` (net) on `he_takes_the_tube_into_the_village`** (138 characters): "Three reports the battery displacing onto the village square. It will not be where the drone last had it, and it still reaches both gates." It was "Battery is displacing onto the village square…", and the call sign is the change.
 
 ### 28 · Qarn Hadid III — The Village Road
 
@@ -576,16 +597,15 @@ him the town and climbed for the hill, and he took both. Three people walked to 
 nothing heavier than a rifle went into it. In the thorn grove Idit marked one more post. "The same
 idea is waiting for us there."
 
-*"The road is open. It was cut by a man who has never been here." That night the battalion went into
-harbour at the mouth of the basin he watched from. Shai went back to brigade for the orders, and took
-his watchkeeper to run the link. They were still there when the net began to go quiet.* `[shipped +
-new: QH III aftermath]`
+*"The road is open. It was cut by a man who has never been here."* `[shipped]`
+
+*The road was open. That night the battalion harboured at the mouth of the basin he watched from, and Shai went back to brigade for orders, with Gal Sela to run the link. They were still there when the net began to go quiet.* `[new: QH III aftermath; exact in-game text, 223 characters]`
 
 ### 29 · Umm Zeitoun I — Cold Ground
 
 The rockets came down on the harbour for twenty minutes, and every one of them fell where somebody
-could see it fall. Gal Sela called each company in turn from the brigade end of the link, and one by
-one they stopped answering. By first light the battalion Shai had come up in had no company left on
+could see it fall. Gal Sela called the roll from the brigade end of the link, One, then Two, then
+Three, as she had every morning since the valley, and one by one they stopped answering. By first light the battalion Shai had come up in had no company left on
 the net. Brigade lent him what it had to hand: a drone, a jeep, a squad, the rest to come a piece at
 a time, the way it had in the week before the war. He did not ask for more. He asked where the basin
 was watched from.
@@ -604,6 +624,8 @@ squad, and Idit meant every word of it.
 *The shed on the stone knoll was still watching the wadi road. The next order was to build a camp
 under its eye and level it.* `[shipped; the battalion's night is new: UZ I dispatch, rewritten]`
 
+**In game, rewritten: UZ I dispatch** (230 characters): "Twenty minutes of rockets, every one where somebody could see it fall. Gal called One. Then Two. Then Three. By first light nobody answered. Brigade lent Shai a drone, a jeep and a squad. He asked where the basin was watched from."
+
 ### 30 · Umm Zeitoun II — The Long Look
 
 A rocket tube south of the basin could reach the crest line, and the observer in the shed told it
@@ -617,12 +639,13 @@ front of him had broken, the battery pulled north and out of reach. "Four minute
 camp behind it, and one less hill in this basin with a man on it."
 
 That evening brigade offered to raise the battalion again under its old number, with new companies.
-Shai said not while the war was on. He did not say why, and Gal Sela, who had called every one of
-those companies by name, did not need him to.
+Shai said not while the war was on. He did not say why, and Gal Sela, who had called One, Two and Three
+every morning since the valley, did not need him to.
 
 *The next hills were the two horns, with a hamlet between them, and past them the crest the night's
-rounds had been called from.* `[shipped; the refusal is [prose], optional in-game home: UZ II
-aftermath]`
+rounds had been called from.* `[shipped]`
+
+**In game, new: UZ II aftermath, the refusal** (214 characters): "That evening brigade offered to raise the battalion again under its old number. "Not while the war is on," Shai said. Gal Sela, who had called One, Two and Three every morning since the valley, did not ask him why." Required, no longer optional.
 
 ### 31 · Umm Zeitoun III — Blinding
 
@@ -712,15 +735,18 @@ he had to, and four herders were out on the cattle track with their animals. Swa
 counter-raid, out of the crates Hallaq had been running up the corridor, and a laser carrier burned
 them down standing still. Idit asked for eyes on the southern hide, got them, and stopped there.
 "That is the hide, and I am not asking for a second one. What is left in those bunds we can read off
-the ground afterwards; the herd on the track cannot wait for me to be sure." Gal Sela, at her elbow,
-had expected her to ask for the second look; in the Marj she would have. Idit did not explain it.
-Her mother had waited a whole winter on somebody being sure. The herders reached the refuge with the
+the ground afterwards; the herd on the track cannot wait for me to be sure." Gal Sela, on the net,
+had expected her to ask for the second look; in the Marj she would have. Afterwards Gal said so.
+"In the Marj I thought I had time," Idit said, and did not explain it. Her mother had waited a whole
+winter on somebody being sure. The herders reached the refuge with the
 herd. The commander ran for the east track, and Shai took the shot that was there
 without taking the bunds off the map to chase him. "He does not know where the rockets went; he
 knows which nights the fords were clear."
 
 *"And that is what puts us at the depot." The depot was in reach. The next week, the rain came.*
 `[shipped]`
+
+**In game, new: WH III aftermath, Gal's reply** (173 characters): ""In the Marj you would have asked for the second hide," Gal said. "In the Marj I thought I had time," Idit said, and that was all. Gal wrote it into the log in Idit's words."
 
 ### 36 · Ein Qasab I — The Causeways
 
@@ -731,10 +757,14 @@ crest, where a gun truck owned the sky. Idit found four positions, every one of 
 causeways. "A Rif cell with nowhere to drive to is a position, for once." She marked a cell lying up
 in the reeds beside the carriers' causeway. Every round into those reeds was billed where it landed,
 because the carriers were standing beside them. Three carriers reached the refuge before the next
-load moved. "Whatever goes onto that causeway next, it goes without them."
+load moved. "Whatever goes onto that causeway next, it goes without them." That night Gal asked
+whether the carriers went on the board. "The board is the first week," Idit said. "These are the
+ones we reached."
 
 *"This is the first week of the war the Rif have had to stand still for us." What they were waiting
 on was in a barn, waiting for the rain to stop.* `[shipped]`
+
+**In game, new: EQ I aftermath** (187 characters): "Gal asked whether the carriers went on the board. "The board is the first week," Idit said. "These are the ones we reached." The number at the top stayed where it had been since the Marj."
 
 ### 37 · Ein Qasab II — Dead Ground
 
@@ -762,8 +792,16 @@ were people in the mill. The hamlet had sent them down to the one building on th
 above the water. "He knew which causeway would carry a truck on which night, and nobody else on that bank does."
 The stock burned. The manifests did not, and Idit read them.
 
+She wanted the column on the north road that night, while the yard the manifests named was still
+full. Shai said when the water went down, and not before: the north road ran up through the hamlet,
+and in the dark the fen would hold a column to one causeway. She heard the reason, marked the yard
+and did not ask again. It was the first time in the war she had pushed him, and both of them
+noticed.
+
 *"Every load in that barn was addressed to one yard, east of the village at Wadi Halam." When the
 water went down, the village came first.* `[shipped]`
+
+**In game, new: EQ III aftermath, the friction** (203 characters): "Idit wanted the column on the north road that night, while the yard was still full. "When the water goes down," Shai said. "Not before." She marked the yard and did not ask again. The village came first."
 
 ### 39 · Wadi Halam IV — Wadi Halam
 
@@ -774,10 +812,14 @@ fighting closed it, and took the cache's guard. "That is not a fighter, that is 
 launcher." Two technicals ran for the village centre from the south hide and did not reach it.
 Afterwards the rating came back, and Shai read it in a way nobody had asked him to. "Twenty-three
 points. Eighteen of them were the order and five were how we carried it out, and only the five are
-mine."
+mine." Idit logged the families from the village with the rest of Naharin's: the herders, the
+carriers, the people from the wells. None of them was on the board, and the number at the top had
+not moved since the Marj. Shai read it every morning and did not say it.
 
 *What the book-keeper had been holding "names the depot east of here and says how much of it is
 still full."* `[shipped]`
+
+**In game, new: WH IV aftermath** (203 characters): "Idit logged the families from the village beside the herders, the carriers and the people from the wells. None of them was on the board. Shai read the number at the top every morning, and did not say it."
 
 ### 40 · Wadi Halam V — Break the Depot
 
@@ -786,7 +828,8 @@ trucks in the wire. Shai was given a bulldozer to raze it, the slowest thing on 
 levelled whatever it stopped beside. The straight line to the depot ran through the village. The
 river road to the south cost a little time and nothing else, and he took the river road. On the
 net a voice said what the yard was worth: "The yard can be rebuilt in a season. The road was here before the yard and it will be here after it."
-The man at the gate was Jubran Hallaq, and he did not leave it. The depot came down. "The charges
+The man at the gate was Jubran Hallaq, and he did not leave it. Gal counted the depot down on the net, structure by
+structure, the way Idit struck positions off the board. The depot came down. "The charges
 under Beit Sahwan came up this road, and so did the rockets that fell on the north." So had the
 rounds on the harbour at Umm Zeitoun, and the rifles on the second floor at Khan Rafid. Idit closed
 the FERRY file that night and wrote nothing on it but the date. Brigade signed
@@ -798,13 +841,16 @@ cut because you kept off the village."
 her mother's among them. The brigade was going back.* `[shipped + new: JN I dispatch, the reason to
 go back; the mother is [prose] here]`
 
+**In game, new: WH V `say` (net) on the shipped trigger `the_second_engineer_team_comes_up`, which has no line today** (153 characters): "Second engineer team is up the road. Idit, I have the depot at eight structures, as you marked it. I will strike each one off as it goes, the way you do."
+
 ---
 
 ## Act IV · The Return (41–48)
 
 Naharin was closed, the brigade was Shai's, and on the net he was Ari Actual now. He is a
 **Colonel**. A year had gone by in the Marj, and somebody no file had a name for had used it to
-rebuild. Seventeen were still on the board. Gal Sela came off the net and onto the board for good:
+rebuild, and to study the brigade while he did it: where it liked to stand, where it put its post,
+how Idit read a quarter. Seventeen were still on the board. Gal Sela came off the net and onto the board for good:
 Idit asked for her by name, and the game's `net` voice falls silent from here to the Line. The act
 asks whether you can give ground back. It also takes Idit.
 
@@ -813,31 +859,42 @@ asks whether you can give ground back. It also takes Idit.
 The brigade went back to the camp quarter north of Beit Sahwan, which it had taken in the first
 month, and the quarter had filled again. Idit's picture of it was a year old: four cells named, none
 placed. Residents were leaving by the order road under an evacuation order, in two crowds with a
-belt on the road between them. Shai walked them down it first, because a cell is still there
+belt on the road between them. Gal had the south crowd on the board before anybody moved, and asked
+Idit whether it went up as a number now or once they were through. Shai walked them down it first, because a cell is still there
 tomorrow and the people on that road are not. At two minutes a cell began walking six more people
 west off the north lane, unhurried, stopping whenever they stopped. It was the first night again,
 in front of him, and this time one of his was close enough. Four of the six came down the order
 road. Idit went down to meet them and looked at each face. Gal had never seen her do it, and asked
 Shai afterwards. He told her whose face it was. "That walk ended with us, not at the west edge." Idit found the four cells. "The quarter has
 the same number of cells it had a year ago, and none of them in the same houses." Whoever was
-writing the new plan had moved every one.
+writing the new plan had moved every one, into houses that looked onto the places where the brigade
+had stood a year before.
 
 *"My picture of the quarter is a morning old now instead of a year, and it is worse than the old
 one." Everyone left in it would come out through one checkpoint.* `[shipped]`
+
+**In game, new: JN I `say` (gal) on the shipped trigger `jn1_gather_south`, which has no line today** (99 characters): "I have the south crowd on the board. Idit, do they go up as a number now, or once they are through?" Structural: Gal's own speaker id (item 30) now starts here, at JN I, where she moves onto the
+board, not at MS I.
 
 ### 42 · Jurf Nadi II — The Checkpoint
 
 Everyone left in the quarter came out through the checkpoint where the order road crossed the ring,
 and some cells were expected to come out among them. Shai held the checkpoint and got fourteen
-residents through. Two cells came out of the lane houses onto the residents' road with the people
+residents through. The lane cells were in the two houses the brigade had held this crossing from a
+year before. "Whoever placed them remembered where we stand." Two cells came out of the lane houses onto the residents' road with the people
 between them and the brigade. They were cells Idit had named in the quarter. The order was to let
 the people pass before the rifles answered, and the rifles waited. The tank's gun and the mortar
 were billed for every resident they reached. When the orchard mortar started firing, Idit told him
 that the gaps between its rounds were the time to move people through. The orchard edge was taken
-and held. "Whatever walked out of the quarter today walked out past us."
+and held, and Gal marked where it had stood, the way Idit marked a position she expected to see
+again. "Whatever walked out of the quarter today walked out past us."
 
 *The cells she had named were back in four houses on the main lane, with belts on the doors.*
 `[shipped, in JN III's briefing]`
+
+**In game, new: JN II `say` (idit) on the shipped trigger `jn2_residents_gather`, which has no line today** (122 characters): "The lane cells are in the two houses we held this crossing from a year ago. Whoever placed them remembered where we stand."
+
+**In game, new: JN II `say` (gal) on the shipped trigger `jn2_orchard_falls_back`, which has no line today** (124 characters): "The orchard edge is falling back west. I have marked where it stood, the way Idit marks a position she expects to see again."
 
 ### 43 · Jurf Nadi III — Rigged Streets
 
@@ -846,12 +903,13 @@ crew in the square on the first day back, so she could say where the belts were.
 ran a workshop in the north of the square. A demolition squad that halted on the main lane would set
 a charge in the nearest house, so Shai sent the demolishers the long way round, up the order road
 and west along the north lane. Where a house had to be cleared without the gun, he paid in
-logistics for a rifle squad from the camp, not in the lane. The workshop came down. "The belts in
-this quarter came out of that yard." The charge chief walked west for the edge and did not reach
+logistics for a rifle squad from the camp, not in the lane. The workshop came down. In it was a page on the
+brigade: every house it had held the quarter from a year before, each with a belt on its door. "The
+belts in this quarter came out of that yard." The charge chief walked west for the edge and did not reach
 it. "The main lane is still a street, and the people who left it can come back to one."
 
-*The workshop's crews had used routes running north to the fence hamlet and the Kedem fence, the
-last of the northern ones.* `[new: JN III aftermath]`
+*The workshop kept a page on the brigade: every house it had held the quarter from a year before, each with a belt on the door. Its crews had used routes north to the fence hamlet, the last of the northern ones.* `[new: JN III aftermath, rewritten; exact in-game text, 210
+characters]`
 
 ### 44 · Jurf Nadi IV — The Complex
 
@@ -866,18 +924,19 @@ and the residents came home to the camp quarter.
 
 On the second day of the quiet Idit drove out to the lane by the old post on the Beit Sahwan road,
 for the first time since the first week of the war. Her mother's house was standing. She was back
-before dark, said nothing about it, and slept beside the board in the forward post on the strip, as
-she had in the post on the road.
+before dark, and the first thing she did was correct the lane on the board as it stood: the house by
+the bend standing, the road past it open. Then she gave Gal the strip's crossings to check at first
+light, and went on with the night's work at the board in the forward post, where she had kept it
+every night of the quiet.
 
-*"For as long as it held." On the second day of it Idit went home to the lane by the old post, and
-came back the same evening to sleep beside the board.* `[shipped + new: JN IV aftermath, amended
-(approved Act IV text)]`
+*A ceasefire took hold that week, and the residents came home to the camp quarter, for as long as it held. Idit drove out to the lane by the old post. She was back before dark, and corrected the lane on the board as it stood.* `[shipped + new: JN IV aftermath, amended (approved Act IV text); exact in-game text, 224
+characters. The instruction to Gal is [prose]]`
 
 ### 45 · Mina Sahil I — Held Ground
 
 The ceasefire ended the way the first pause had, all at once and without a word across the Cut. The
-first rounds came down on the forward post on the strip, where the map board was. Idit was at the
-board, because that was where the board was. She had been there the night the road was cut for the
+first rounds came down on the forward post on the strip, where the map board had stood every night
+of the quiet. Idit was at the board, because that was where the board was. She had been there the night the road was cut for the
 same reason. Gal Sela was beside her and lived. When the dust came down Gal carried the board out of
 the post, and she did not have to be told whose it was now.
 
@@ -893,9 +952,11 @@ two cells in the city edge houses as the mortar's eyes. They would not get the f
 not yet say what anything had cost.
 
 *"The city edge has nothing left in front of it, and it knows what comes next." It was the first
-debrief in the war that Idit did not give.* `[new: MS I dispatch, rewritten (approved Act IV text);
-structural: from MS I on every `idit` line is Gal's — a new speaker id, a roster entry and a
-portrait]`
+debrief in the war that Idit did not give.* `[shipped, re-voiced; structural: from MS I on every
+`idit` line is Gal's, under the speaker id that starts at JN I]`
+
+**In game, rewritten: MS I dispatch (approved Act IV text)** (228 characters): "The ceasefire ended all at once, without a word across the Cut. The first rounds fell on the forward post, where the board had stood every night of the quiet. Idit Zohar was at it, and was killed. Gal Sela carried the board out." The shipped dispatch's second sentence, the order to take ground and keep it, is said by the MS I
+briefing.
 
 ### 46 · Mina Sahil II — The City Edge
 
@@ -1009,16 +1070,24 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     takes item 11's fix), the JN IV aftermath and the MS I dispatch. Both of the last two amend
     approved Act IV text. The rewritten ones are the KR IV aftermath, the UZ I dispatch, the UZ III
     aftermath, the Major promotion line and the JN I dispatch. One more is optional: the UZ II
-    aftermath. That makes 23 lines plus 4 optional. The prose behind the UZ I and MS I dispatches and
-    the amended JN IV aftermath is longer than a field's 240 characters, and step 3 condenses them. The structural
-    work is separate: items 30 and 31.
+    aftermath. That makes 23 lines plus 3 optional (revision 2 said 4; that was a miscount: QL III
+    moved from optional to required, so BS I debrief, MS II aftermath and UZ II aftermath were the
+    three). **Revision 3** adds twelve new lines and makes one optional line required (item 40):
+    the TM I, WH III, EQ I, EQ III and WH IV aftermaths, the TM II dispatch, the TM III, WH V, JN I
+    and two JN II `say` lines, and a rewrite of the shipped QH II `net` line; the UZ II aftermath is
+    now required. It rewrites six lines already counted to their exact in-game text: the KR IV, QH
+    III, JN III and JN IV aftermaths and the UZ I and MS I dispatches. **That makes 36 lines plus 2
+    optional** (BS I debrief, MS II aftermath). Every one is written out beside its passage, and
+    every one is 240 characters or fewer, counted by a script. All of them play on every win, and
+    none states an outcome a run might not have (D9). The structural work is separate: items 30 and
+    31.
 11. **D-11, continuity fixes.** Deir Amun I's "in a cell for a week" repeats Khan Rafid I's "a
     week". Umm Zeitoun IV's "Two towns, seven missions" predates Qarn Hadid: Sur is three towns and
     ten missions. **S addition:** Deir Amun I's `say` and debrief both put Sahim "in a cell". That
     is a place. The prose only ever has him "answering questions at brigade", and step 3 should
     make Deir Amun I match.
 12. **L-a, the unnamed successor thread** (QL V, BT V, JN I, MS I, MS III, MS IV). He is never
-    named or found. If the lead reads him as a villain by another name, drop the thread: Act IV
+    named or found. Revision 3 gives him a tactical signature (item 38). If the lead reads him as a villain by another name, drop the thread: Act IV
     still stands on the count.
 13. **L-b, JN I's dispatch** (approved text) gains the reason to go back: the taken who are still
     out.
@@ -1074,7 +1143,8 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
 25. **P-4, Idit leaves her mother on the board.** The board counts who has not come home, and she
     has not. This is why the board's arithmetic needs no change: she is one of the nine at the end.
     Idit refuses Shai's offer to take her off the board work: "Somebody has to say it, and you will
-    not" (prose). That line is the seed of `debrief.closing.3`.
+    not". That line is the seed of `debrief.closing.3`, and since revision 3 it is in game, in the
+    KR IV aftermath (item 34).
 26. **P-5, the road becomes Idit's.** The KR IV hook already runs the road east to Deir Amun; in
     revision 2 it is the road that armed the men who held her mother, so FERRY (opened at DA III) is
     the file she works when she cannot sleep, and she closes it at WH V with only a date. Her voice
@@ -1092,8 +1162,8 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     a time, the way the tutorial built him (UZ I). UZ I's shipped debrief ("the first night on this
     front we have finished holding more than we started with") and UZ II's shipped camp in dead
     ground carry it with no change. He refuses four things. He will not rest anything where an eye can
-    see it. He will not have the battalion raised again under its number while the war is on (prose,
-    optional UZ II aftermath). He will not lay the tubes on Adhal's crest: he sends rifles, which is
+    see it. He will not have the battalion raised again under its number while the war is on (UZ II
+    aftermath, required since revision 3). He will not lay the tubes on Adhal's crest: he sends rifles, which is
     the shipped UZ IV briefing. And he will not let the battalion go on Idit's board, which is for
     people who can still come home (UZ IV victory debrief, which also takes item 11's fix). The
     shipped Lieutenant Colonel promotion line ("he has not mentioned it once") now covers the
@@ -1101,14 +1171,16 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
 29. **P-8, the third person is Gal Sela, the voice on the net.** Every brigade-side `net` line from
     QL II to WH V (about 40) becomes hers retroactively, with no text change: she is seeded across
     two acts by lines that already ship. She survives the battalion's night because she was at
-    brigade running the link. She learns Idit's board through Act III. She moves onto it at JN I,
+    brigade running the link. She learns Idit's board through Act III, in game since revision 3
+    (item 36). She moves onto it at JN I,
     and the game's `net` lines do stop at WH V, so the move is already in the data. She learns
     about Idit's mother at JN I.
 30. **P-9, Idit dies when the second ceasefire breaks** (MS I dispatch, rewritten from approved Act
     IV text). The first rounds land on the forward post on the strip, where the board is, and she is
     at it "because that was where the board was". That echoes how she was at First Light. Her death
     is the unnamed successor's work, the only cost he is ever given. Gal carries the board out. From
-    MS I to the Line every `idit` line is spoken by Gal (**structural**: a new `say.speaker` id, a
+    MS I to the Line every `idit` line is spoken by Gal. Since revision 3 her own speaker id starts
+    at JN I, where she moves onto the board, for her two lines there (item 36) (**structural**: a new `say.speaker` id, a
     `people` entry in `commander.json` and a portrait, which is new art: the lead accepted it on 10
     Dec 2026 (O-10), and nothing is rendered until the lead approves the art numbers), and about 29 lines are re-voiced. Most read as Gal unchanged. The prose marks her
     growth on three shipped lines: her first number (MS II), her first priced look (MS III) and "I
@@ -1136,6 +1208,72 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     - The successor thread gains one cost, the forward post (item 30). That makes him more of a
       presence, so it bears on O-2 and L-c.
     - Act II's middle becomes personal, but no shipped Sur line changes except item 11's fix.
+
+#### Revision 3: into the game (10 Dec 2026)
+
+34. **P-13, Shai's offer is in game.** The KR IV aftermath now carries her mother's death, the
+    number left where it was, Shai's offer and her answer: "Somebody has to say it, and you will
+    not." That sets up the closing exchange's third line for a player who reads only the game. The
+    road east, which the aftermath used to carry, is already in Deir Amun I's shipped dispatch
+    ("Everything that ever came into the Marj came through Deir Amun").
+35. **P-14, the battalion has a roll call.** Its companies are One, Two and Three: numbers, not
+    names, so no new proper noun and no insignia. The player hears the roll in the TM II dispatch,
+    the whole battalion up in a `net` line at TM III, and a company report by call sign in QH II's
+    shipped `net` line. The QH III aftermath puts Shai and Gal at brigade, and the UZ I dispatch is
+    the roll with nobody answering. The UZ II aftermath, the refusal to raise the battalion again
+    under its number, is required.
+36. **P-15, Gal learns the board where the player can hear it.** Act III: her reply to Idit's
+    change at WH III (aftermath), her question about the carriers at EQ I (aftermath), and the depot
+    counted down Idit's way at WH V (`net`). Jurf Nadi: her question at the board at JN I and the
+    orchard marked Idit's way at JN II. Those two need her own speaker id, so the id that item 30
+    starts at MS I starts at JN I instead, where the prose already moves her onto the board. It is
+    the same structural item, one id and one portrait, and it does not grow. The JN IV aftermath ties
+    Idit's visit to the lane to a piece of work: she comes back and corrects the lane on the board.
+    The instruction to Gal for the next morning stays in the prose, so the scene reads as a working
+    night, not a farewell.
+37. **P-16, one moment of friction, at EQ III.** Idit wants the column on the north road that
+    night, while Hallaq's yard is still full; Shai says when the water goes down. She marks the
+    yard and does not ask again, an echo of Shai at KR IV ("He did not ask again") and of what went
+    unsaid at QL III. It is told cold, in the aftermath, with no reconciliation scene.
+38. **P-17, the successor learns the brigade.** He stays unnamed, faceless and never found (O-2,
+    L-c). His signature is that he studies the 401st, and Shai and Idit: at JN I the cells are in
+    houses that look onto where the brigade stood a year before (prose), at JN II they are in the
+    two houses the brigade held the crossing from (`say`), at JN III the workshop keeps a page on
+    the brigade's old houses (aftermath), and at MS I the first rounds fall where the board had
+    stood every night of the quiet (dispatch). The hit on the forward post is the work of somebody
+    who learned the brigade's habits, not a stray shell.
+39. **P-18, the frozen board.** From Bir Tarsha V to Mina Sahil III the number at the top does not
+    move. Three aftermaths say so quietly in rescue missions: the herders at TM I, the carriers at EQ
+    I and the families at WH IV. They are logged, they matter, and they are not on the board. **None
+    of them says seventeen**: the figure depends on the Act I secondaries (S-1), so stating it would
+    break D9. They say "the number at the top" and "since the Marj".
+40. **P-19, every heavy field is written out and counted.** Each line below is given in full beside
+    its passage. The counts are characters, measured by a script on the exact text, with straight
+    quotes. None needed splitting: the KR IV aftermath gave the road east to Deir Amun I's shipped
+    dispatch, the QH III aftermath takes the harbour and leaves the silence to UZ I, and the MS I
+    dispatch leaves the order of the day to the MS I briefing.
+
+| field | kind | carries | characters |
+|---|---|---|---|
+| KR IV aftermath | rewritten | Shai's offer and Idit's answer, with her mother's death | 225 |
+| TM II dispatch | new | the roll call: One, Two, Three | 204 |
+| TM III say (net), the_yanshuf_comes_up | new | the battalion all up | 105 |
+| QH II say (net), he_takes_the_tube_into_the_village | rewritten shipped line | a company's call sign | 138 |
+| QH III aftermath | rewritten | the harbour, Shai and Gal at brigade | 223 |
+| UZ I dispatch | rewritten | the silence on the net | 230 |
+| UZ II aftermath | new, now required | the refusal | 214 |
+| TM I aftermath | new | the frozen board | 172 |
+| WH III aftermath | new | Gal's reply to Idit's change | 173 |
+| EQ I aftermath | new | the frozen board; Gal's question | 187 |
+| EQ III aftermath | new | the friction | 203 |
+| WH IV aftermath | new | the frozen board | 203 |
+| WH V say (net), the_second_engineer_team_comes_up | new | Gal counts the depot down | 153 |
+| JN I say (gal), jn1_gather_south | new | Gal's question at the board | 99 |
+| JN II say (idit), jn2_residents_gather | new | the successor's signature | 122 |
+| JN II say (gal), jn2_orchard_falls_back | new | Gal marks it Idit's way | 124 |
+| JN III aftermath | rewritten | the successor's signature | 210 |
+| JN IV aftermath | rewritten | the lane, and the correction on the board | 224 |
+| MS I dispatch | rewritten | Idit dies; the board's post was learned | 228 |
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 
