@@ -11,7 +11,7 @@
  *   - an unlock, only of a unit with a credit price; a tier, only on a track the data has, cut to the track's length.
  * Then (hole 2 of GH-1680):
  *   balance      = min(raw balance, Σ trusted grants − Σ price of the owned unlocks and tiers), floored at 0 and capped at
- *                  `MIGRATE_MAX` (Q3: twice `CAMPAIGN_CREDITS`, 22,296);
+ *                  `MIGRATE_MAX` (Q3: twice `CAMPAIGN_CREDITS`, 21,646);
  *   earned_total ≤ Σ trusted EARNED grants.
  * Q4: when the owned unlocks and tiers cost more than the trusted grants explain, they are KEPT, the balance is 0, and
  * `detail.cut` records by how much they overran.

@@ -74,7 +74,9 @@ export function coinPrice(credits: number): number {
 // Was 11176: GH-1907 (2026-11-30, -16: an unordered enemy no longer cuts walls) and GH-1963 (2026-12-02, +12: tracked hulls pivot at 35 to 40 deg/s) together, merged on PR 1937: 11128 over 48 missions, the printed seed-424242 ladder of the merged branch (`PT_PLAN_SWEEP=0`); the two moves
 // share missions (Wadi Halam V, Bir Tarsha II, Khan Rafid III, Ein Qasab III), so the total is measured (summed: 11172), not summed; reasons beside `LADDER_CREDITS`.
 // Was 11128: GH-1807 (2026-12-07, the plain group order's origin is the tile that holds the members' mean): +20 (Wadi Halam I 180 -> 190 and II 180 -> 190 on seed 424242), 11148 over 48 missions, the printed ladder of a full playtest on the merged branch (`PT_PLAN_SWEEP=0`; dev printed 11128 on the same run, per mission the same but those two); reasons beside `LADDER_CREDITS`.
-export const CAMPAIGN_CREDITS = 11148;
+// Was 11148: GH-1387 (Tel Marum III's purse trial: loan 12 -> 7, the winning plan buys the rest and no longer cuts the relay), merged over
+// GH-1807: 10823 over 48 missions, the printed seed-424242 ladder of the merged tree (dev's 11148 less the trial's 325; the two do not interact).
+export const CAMPAIGN_CREDITS = 10823;
 /** The same ladder's mission count, for a mean pay a fresh account can quote
  *  before it has been paid for anything. */
 // Was 26: GH-912 (2026-10-31), the ladder is over 29 missions now (`pnpm playtest` prints "credit ladder: 7007 over 29

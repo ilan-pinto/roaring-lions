@@ -110,7 +110,8 @@ describe('what Easier and Harder do, on Beit Sahwan II (literals read off the sh
       all.reduce((n, x) => n + (at(x, p).enemy?.waves ?? []).reduce((k, w) => k + w.units.filter((u) => u.tag === undefined).reduce((j, u) => j + u.count, 0), 0), 0);
     // 255 authored (219 before the four Mina Sahil missions add 36; 175 before Qasr Liwan's five missions, 211 with them, and Bir Tarsha I, II, III and V add 8); x3/4 floors at 1 an entry, so 208 rather than 191; x5/4 is 325 (rounding half up per mission).
     // Was [208, 255, 325] before Jurf Nadi II, III and IV added 15 (6, 5 and 4), then [221, 270, 344]; Khan Rafid IV's two waves add 4: 274 authored, read off this census on the merged tree.
-    expect([bodies('easier'), bodies('standard'), bodies('harder')]).toEqual([225, 274, 349]);
+    // GH-1387: Tel Marum III's purse trial replaces two wave bodies with thirty (+28), read off this census on the branch: [225, 274, 349] -> [246, 302, 384].
+    expect([bodies('easier'), bodies('standard'), bodies('harder')]).toEqual([246, 302, 384]);
   });
   it('the earliest shipped wave (18 s) does not go below 0 under Harder', () => {
     expect(at(byId('beit_sahwan_breach'), 'harder').enemy?.waves?.[0].at_seconds).toBe(3);
