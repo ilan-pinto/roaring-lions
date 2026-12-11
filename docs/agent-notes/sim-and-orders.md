@@ -694,7 +694,7 @@ model. The S4 re-run and the decision to open versus are written up separately.
   (15 of 15 differed before, 0 after). No determinism pin moved (the formation world is blind to it); the literals that read it in
   `formation-calls.test.ts` and `formation-march.test.ts` were re-derived in the same change. Alone it turns the wadi mirror (b) from 64.1% TRIP to
   50.5% PASS at 384 seeds, and is not enough on Beit. The P0 plain-order centroid was still floored then (a base-game chirality, believed to move every pin, so not P1c);
-  GH-1807 fixed it later and it moved one literal, not the golden hash (see "The plain group-order origin" below).
+  GH-1807 fixed it later; the golden hash did not move, but several test literals and scenario seeds did (see "The plain group-order origin" below).
 - **The Attack has no march pace (lead ruling Q1, `data/formations/attack.json` `pace: none`).** Checkpoints (`legs`, `leg_tiles` 8)
   and the 3 s dress stay. Column and Ambush keep `slowest_ground`. In S4's probe every unit is in the one Attack order, so KDF marched
   at the D9's 0.6 t/s (mortar 0.65) and Sarim at the Grad battery's 0.5 t/s, and D4 held that pace through contact: first ground
@@ -754,9 +754,18 @@ branch's own tie.
 - **The witness is `packages/sim/src/group-origin-equivariance.test.ts`**: B's goal tiles are the half-turn image of A's, as SETS (which id
   takes which slot mirrors laterally by design), on a square and on a 30 x 20 map (so a swapped x/y extent is seen), for the plain
   branch, for a mean on a tile edge and for the loose units. 9 of its 10 cases were red on `dev` before the fix (the loose-units tie case read green there).
-- **The golden hash did not move.** The replay has no plain group order whose origin the change touches. One literal did:
-  `tools/src/backtest/versus-probe.test.ts`, the wadi_tarfan game the two rule tables decide differently: the room's table still plays
-  the same game at `seedOf(0)` (side 1 by annihilation, 3240 ticks) and the single-player table's game went from 2920 to 2980 ticks.
+- **The golden hash did not move.** The replay has no plain group order whose origin the change touches. Other pins did (GH-2164 corrects
+  the earlier "one literal"):
+  - `tools/src/backtest/versus-probe.test.ts`, the wadi_tarfan game the two rule tables decide differently: the room's table still plays
+    the same game at `seedOf(0)` (side 1 by annihilation, 3240 ticks) and the single-player table's game went from 2920 to 2980 ticks;
+  - `FLAG_V1_GAME_PIN` in `versus-modes.test.ts`: the tick-1000 state hash on wadi_tarfan and rujm_sawda (and rujm_sawda's digest);
+    both games' results are unchanged;
+  - the scenario seeds: the flag bell test (`seedOf(2)` to `seedOf(7)`) and, in `commander-scenarios.test.ts`, the defend switch
+    (seeds 4 and 6 to 4 and 14) and the guard (seed 6 to 4);
+  - one campaign of pay, `CAMPAIGN_CREDITS`, from 11,128 to 11,148 (Wadi Halam I and II +10 each on seed 424242), and the literals that
+    quote it;
+  - the bought-unit playtest (`playtest.ts`), whose cost and rounds pins now read from a separate sample run, and the Bir Tarsha III
+    plan's stand-off (`plans/bir_tarsha_3.ts`, 6.5 to 7.6 tiles).
 - **What it does on the lean (GH-1807, Market Town, villages `(15,14)` and `(80,81)`, armour left, 192 fresh seeds):** the splitter at the
   west seat 80.2% and at the east seat 42.2% (gap +38.0) before, 84.9% and 74.5% (+10.4) after; spawned second, +31.3 before and -3.7 after.
   The Long Crest armour-left cell is unmoved (65.1 / 77.1 before, 66.1 / 77.6 after, about -11.5), so that east lean has another cause.
