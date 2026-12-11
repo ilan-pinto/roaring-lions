@@ -7,7 +7,8 @@
  * `import.meta.env` at load, which is why the route gate lives in `demo-routes.ts`), and the constant is read behind a
  * `typeof` guard: outside a Vite build it is undefined, and that reads as no cut.
  *
- * WHERE IT COMES FROM. `tools/desktop/demo.json` lists the mission ids; `tools/desktop/build-local.mjs` hands them to
+ * WHERE IT COMES FROM. `tools/desktop/demo.json` lists the mission ids, or is null for no cut (null since GH-2079: the
+ * desktop ships the whole game, so the desktop bakes null today); `tools/desktop/build-local.mjs` hands a list to
  * `pnpm build` as `RL_DEMO_MISSIONS`, and `packages/app/vite-plugin-demo-cut.ts` bakes them into the bundle as the
  * build-time constant `__DEMO_MISSIONS__`. Every other build (the deployed web game, `pnpm dev`, CI, every test that
  * stubs nothing) bakes `null`, which is "no cut": every function below then answers exactly what the full game did, so
@@ -15,7 +16,7 @@
  *
  * THE BROWSER DEMO (GH-2047, premium P0e). The deployed web game is itself a demo: `setWebDemo(true)`, called once by `main.ts`
  * from `player-host.ts`'s `isWebDemoHost` (a production build on a real host, never dev, CI, a test or the desktop page),
- * makes `demoCut()` answer `WEB_DEMO_MISSIONS` (the same six). It is a RUNTIME switch, not a baked one, so every build still
+ * makes `demoCut()` answer `WEB_DEMO_MISSIONS` (the six above). It is a RUNTIME switch, not a baked one, so every build still
  * bakes null and only the page's origin decides; a baked cut (the desktop demo's) wins over it. Outside the cut the routes
  * mount `ui/demo-gate.ts` (why, back, and the full game) instead of leaving silently; the desktop demo keeps its silent leave.
  *
@@ -38,7 +39,8 @@ import { world as shippedWorld } from '@lions/data';
 
 /**
  * The browser's free demo (GH-2047, premium P0e; the commercial-readiness plan, 4 Dec 2026): the tutorial, First Light and
- * Beit Sahwan I to IV, the same six `tools/desktop/demo.json` lists (a test pins the two equal, and every id to a mission).
+ * Beit Sahwan I to IV. `shell/web-demo.test.ts` pins the six ids as literals and every one to a mission on disk, and pins
+ * `tools/desktop/demo.json`'s `missions` to null: the desktop ships the whole game (GH-2079).
  * Applied at RUNTIME on the deployed web origin only (`setWebDemo`), never baked, so dev, CI and the desktop build play the
  * full game. A baked cut (the desktop demo's, GH-1418) wins over it.
  */
