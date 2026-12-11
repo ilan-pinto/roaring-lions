@@ -142,6 +142,11 @@ export interface CampaignOptions {
   /** GH-1395 slice 2: the challenge mark beside a town's stars, on both boards. Built by the lazy `challenge-board.ts` and
    *  handed in, so the board itself imports no challenge code; absent, no mark. */
   townMark?: (townId: string) => HTMLElement | null;
+  /** GH-2054: the menu's still plate (`${BASE}${menuDiorama.plate}`), drawn behind the board under a scrim so the screen
+   *  stands on the same world as the front door instead of a black page. Absent, or `saveData()` true, no backdrop. */
+  plateUrl?: string;
+  /** The save-data preference; it skips the plate's 400 KB fetch, as the versus screens do. */
+  saveData?: () => boolean;
 }
 
 export function showMenu(stage: HTMLElement, opts: MenuOptions): Disposer {
@@ -495,10 +500,35 @@ export function showCampaign(stage: HTMLElement, opts: CampaignOptions): Dispose
   wrap.appendChild(nav);
 
   stagger(wrap);
+  // GH-2054: the plate sits BEHIND the frame, and only the frame's translucency (`.rl-menu--plated`) lets it show.
+  // A plate that will not load is removed and the frame goes back to its opaque panel; never drawn broken.
+  let back: HTMLElement | null = null;
+  if (opts.plateUrl !== undefined && opts.plateUrl !== '' && opts.saveData?.() !== true) {
+    const layer = document.createElement('div');
+    layer.className = 'rl-menu__backdrop';
+    layer.setAttribute('aria-hidden', 'true');
+    const img = document.createElement('img');
+    img.className = 'rl-menu__backdrop-img';
+    img.alt = '';
+    img.src = opts.plateUrl;
+    img.addEventListener(
+      'error',
+      () => {
+        layer.remove();
+        wrap.classList.remove('rl-menu--plated');
+      },
+      { once: true }
+    );
+    layer.appendChild(img);
+    back = layer;
+    wrap.classList.add('rl-menu--plated');
+    stage.appendChild(layer);
+  }
   stage.appendChild(wrap);
   return () => {
     resumeBlock?.dispose();
     postureChip?.dispose();
+    back?.remove();
     wrap.remove();
   };
 }
