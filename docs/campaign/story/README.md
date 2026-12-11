@@ -1,6 +1,6 @@
 # The Count: the Roaring Lions campaign, told as a story
 
-**Status:** GH-2176 step 1, revision 3, with the lead's rulings of 9 and 10 Dec 2026. The lead has
+**Status:** GH-2176 step 1, revision 4, with the lead's rulings of 9, 10 and 11 Dec 2026. The lead has
 approved the spine, *The Count* (O-1), and ruled every open decision, O-1 to O-11. Nothing here is
 canon until the lead approves the whole document.
 
@@ -29,6 +29,14 @@ passage as **In game** with its character count. The rulings, D9, D18's wording 
 arithmetic are unchanged. The list is items 34–40. The first-mission options (`options-m1.md`) are
 a separate question; the lead picked option A, "The lane", and passages 0 and 1 now carry it.
 
+**Revision 4** works in four comments the lead left on the Hebrew reading copy on 11 Dec 2026. Idit
+is the only child of a divorced mother and carries her mother's name. She and her mother talk on the
+last evening at home. Shai tells the major who commands the post that something is digging under the
+camp, and is told off for it in front of the other officers; the major dies at the gate at First
+Light. Shai finds her mother's identity card on a floor in Beit Sahwan and keeps it until the pause.
+The list is items 41–44. The warning is a version of option C in `options-m1.md`, which was not
+chosen on 10 Dec; the lead ruled the scene in, in its full form, on 11 Dec 2026 (R-8).
+
 ---
 
 ## The story in one paragraph
@@ -47,9 +55,12 @@ again. The last mission is the Line, in a harbour city. He gives back the square
 his fire at the hour. Eight of the taken walk in, and when it is over there is still a number on
 the board.
 
-Under the count runs what the war takes from the two people who keep it. One of the nine Shai could
+Under the count runs what the war takes from the two people who keep it. The week before the war
+Shai told his major that something was digging under the camp, and was told to stop hearing things.
+The major died at the gate, and Shai never raised it with anyone again. One of the nine Shai could
 not get through his gate at First Light was Idit's mother. Idit wrote the number that week, not the
-name, and she does not tell him until the pause on the Cut. At Khan Rafid the last two of the winter
+name, and she does not tell him. He finds her mother's identity card on a floor in Beit Sahwan and
+does not tell her either, until the pause on the Cut, when he puts it down by the board. At Khan Rafid the last two of the winter
 come out of the upper souk and tell her that her mother did not live to the thaw. She leaves the
 number where it is, because the board counts who has not come home, and she follows the road that
 armed the men who held her mother all the way to Hallaq's gate. Shai takes the battalion he came up
@@ -67,22 +78,28 @@ number, who says it.
 
 **Shai Hammai.** A company commander in the 401st "Ari'im" Brigade: thirty-one, competent and
 unremarkable until the night the road was cut. That night he was the senior officer left in the
-post, so he held its yard. He speaks in plans and costs. He has never said aloud how many did not
+post, so he held its yard. The week before, he had told the major who commanded it that something
+was digging under the camp, and had been told off for it in front of the other officers. The major
+died at the gate. He speaks in plans and costs. He has never said aloud how many did not
 come in. He is a Captain at First Light and a Colonel, Ari Actual, by the end, and he celebrates
 none of it. At Bir Tarsha he is given the battalion he came up in, and in Sur he loses it in one
 night. He never says that number either. He says the board's once, at the very end.
 
 **Idit Zohar.** The intelligence officer who was in the post that night because that was where
 the map board was, and because the post was an hour's walk from the village where her mother lived.
+She is an only child. Her parents divorced when she was small, her mother raised her alone, and Idit
+carries her mother's name.
 She read the attack off a wall ninety seconds before it came, and from then on the board is hers:
 what is known, how well it is known, and what knowing more will cost. She never gives an order. She
 is the one who says the number, and one of the thirty-two is her own. She dies at the board when the
 second ceasefire breaks, three missions before the Line (O-8, ruled by the lead on 9 Dec 2026).
 
-**Idit's mother.** No name, by design: Idit wrote the number, not the name. She was outside the wire
+**Idit's mother.** No name, by design: Idit wrote the number, not the name. Divorced, and alone in
+the house in the village since Idit joined up. She was outside the wire
 at First Light and was walked into Beit Sahwan with the others. She was held in the upper souk at
 Khan Rafid through the winter and did not live to the thaw. Idit never takes her off the board, so
-she is one of the nine at the end.
+she is one of the nine at the end. Her identity card is found on a floor in Beit Sahwan (mission 4).
+The family name on it is Idit's, which is how Shai knows it; her first name is never given.
 
 **Gal Sela, the voice on the net.** A lieutenant, the watchkeeper of Shai's battalion: every
 brigade-side `net` line in the game is hers ("Coast road junction held", "Ward held, four minutes",
@@ -120,20 +137,44 @@ The last week before the war. The battalion lent Captain Shai Hammai a corner of
 one rifle squad and a drone over the far side of the range. The rest arrived a piece at a time as
 he got to it: a second squad, a jeep, a mortar team. Nothing on that ground was contested. People
 were waiting by the clinic to be brought in, and he brought them in. He learned to look at a target
-before he fired and ask whether the shot was worth taking. Two things that week should have meant
-more than they did: someone had been seen digging by the clinic, and
-someone was digging by the camp. Nothing he lost there came off the roster. It was his own
-battalion's ground, the one he had come up in, and he knew every company commander in it by the
-sound of them on the net. Idit Zohar was not with him yet. She was in a post on the Beit Sahwan road,
-where the map board was, an hour's walk from her mother's village. She had asked for that post.
-That weekend she went home. On the Sunday, before light, her mother walked her to the end of the
-village, where the lane starts down towards the road, and stood there until the bend took her.
-"Next weekend," Idit said. It was the last thing either of them said to the other.
+before he fired and ask whether the shot was worth taking.
+
+Early in the week somebody was seen digging by the clinic. At night, on the floor of the hut, he
+could hear it under him: a scrape, a stop, a scrape. He took it to the major who commanded the post
+on the Beit Sahwan road, and the working-up week with it. He said that somebody was digging where
+nobody should be, that he could hear it at night under the hut, and that something was wrong here.
+The major heard him out in front of the other company commanders. Then he told him, in front of
+them, to stop hearing things and train his company: ground settles, and he had been lent a mortar
+team to learn, not a district to worry about. Nobody else in the room said anything. Shai went back
+to the range. Two days later somebody was digging by the camp. He looked at it for a while, and he
+did not go back to the major. That is the part he has kept.
+
+Nothing he lost there came off the roster. It was his own battalion's ground, the one he had come up
+in, and he knew every company commander in it by the sound of them on the net.
+
+Idit Zohar was not with him yet. She was in the post on the Beit Sahwan road, where the map board
+was, an hour's walk from her mother's village. She had asked for that post. She was an only child.
+Her parents had divorced when she was small, there had been the two of them in the house ever since,
+and she carried her mother's name. That weekend she went home.
+
+On the last evening her mother put food in front of her and watched her not finish it. "You asked
+for that post," she said. "Do not tell me you were sent." "It has the map board." "It has a road
+home." Idit did not argue. Her mother asked what she did there all day. "I count things." "And when
+you have counted them?" "I say the number." Her mother was wearing the green coat in the house, the
+one Idit had bought her in the spring, because she would not light the stove for one person. "Light
+it," Idit said. "There are two of us this weekend." "Then come more often."
+
+On the Sunday, before light, her mother walked her to the end of the village, where the lane starts
+down towards the road, and stood there in the coat until the bend took her. "Next weekend," Idit
+said. It was the last thing either of them said to the other.
 
 *"That is everything the battalion will hand you. Next week none of it is a demonstration."*
 `[shipped]`
 
-*That weekend Idit went home. On the Sunday, before light, her mother walked her to the end of the village, where the lane starts down to the road. "Next weekend," Idit said. It was the last thing they said to each other.* `[new: tutorial aftermath, rewritten for option A; exact in-game text, 220 characters]`
+**In game, new: tutorial `say` (shai), on `digger_at_the_camp`** (196 characters): "That is the second one this week, and at night I hear it under the hut. I told the major something is wrong here. He told me, in front of the others, to stop hearing things and train my company."
+If the camp digger can fire before the clinic one, step 3 moves the line to whichever comes second.
+
+*That weekend Idit went home. "You asked for that post," her mother said. "It has the map board." "It has a road home." On the Sunday, before light, she walked Idit as far as the lane. "Next weekend," Idit said. They did not speak again.* `[tutorial aftermath, rewritten again in revision 4 to carry the talk as well as the goodbye; exact in-game text, 236 characters]`
 
 ---
 
@@ -141,14 +182,15 @@ village, where the lane starts down towards the road, and stood there until the 
 
 The Marj Strip is where the Ashwar Front spent four years digging, under houses, roads and yards.
 On the first night all of that digging came up at once. Shai is a **Captain** commanding a company
-in a yard, because nobody senior is left. The act asks whether the brigade can get back what was
+in a yard, because nobody senior is left: the major who told him to stop hearing things died at
+the gate in the first minutes. The act asks whether the brigade can get back what was
 taken that night, from a district built so that getting anything back means firing into houses.
 
 ### 1 · Beit Sahwan — First Light
 
 Four years of digging came up in one night, under the Beit Sahwan road and all round the post
-that kept it open. At first light the post was cut off on every side, and the senior officer still
-inside was a captain. Shai held the yard and waited for the relief column on the road. Idit stood
+that kept it open. The major went to the gate at the first shots and died there. At first light
+the post was cut off on every side, and the senior officer still inside was a captain. Shai held the yard and waited for the relief column on the road. Idit stood
 at the wall and read him the corners, each about ninety seconds before it moved, all of them going
 for the houses. The villages round the wire were full of cells, and the families in them had nowhere
 else to go. Shai sent the jeep south-east, where two families could be reached and brought back.
@@ -174,6 +216,9 @@ walked into Beit Sahwan. Idit read it once. She wrote the number at the top of h
 single name, and she did not tell Shai which name she had not written.
 
 *One of the corners was the lane to her mother's village. Idit read it in its turn, in the same voice as the others, and she did not tell Shai whose lane it was.* `[new: First Light aftermath (option A); exact in-game text, 160 characters]`
+
+**In game, rewritten shipped line: First Light dispatch** (237 characters): "Beit Sahwan, before dawn. Nadir Sahim spent four years digging under the Marj and one morning spending it: every approach at once, four villages outside the wire. The major died at the gate. The senior officer still inside was a captain." One sentence is
+new, the major's; the rest is the shipped dispatch, with its dash made a colon to make room.
 
 *"Eleven were outside the wire at first light. Two came in." The thirty-two were in the town the
 road was named for.* `[shipped + new: BS I situation, drafted in ruling 6]` The exchange at the
@@ -220,8 +265,13 @@ took the town centre with rifles and held it. When the southern reserve left its
 the centre, he let it come to him: "Nobody goes into the southern block for any reason." By night
 the town was the brigade's, and the block was still standing. "Both of those were the objective."
 
-*Sahim was not in the clinic block any more. He had gone to the shaft head on the quarry floor, and
-four of the taken had been moved there with him.* `[new: BS III aftermath]`
+In a house off the centre the rifles found a room where people had been kept: blankets, a bucket,
+nothing else. Shai went in after them. On the floor by the door was an identity card. The village on
+it was the one by the post, and the family name was the one his intelligence officer answered to.
+He did not read the rest. He put it in his shirt pocket and buttoned the pocket. At the board that
+night he gave Idit the positions and said nothing about it. It was hers to say.
+
+*Sahim was not in the clinic block any more. He had gone to the shaft head on the quarry floor, with four of the taken. On a floor in the town centre Shai found an identity card from the village by the post. He knew the name. He kept it.* `[new: BS III aftermath, rewritten in revision 4 to carry the card; exact in-game text, 236 characters]`
 
 ### 5 · Beit Sahwan IV — Subterranean
 
@@ -231,7 +281,8 @@ then the ground, then every route. Nothing heavy went near the four, because a r
 over them. Idit found the crew on the west route, and through them she found him: "He keeps his
 diggers close to the work, which is how we found him." Twelve of the fifteen reached the
 collection point, then the four from the shaft head. "All four." Idit went down to the collection
-point and looked at each of the four before she went back to the board. For the first time, it
+point and looked at each of the four before she went back to the board. Shai watched her do it,
+with the card in his pocket, and knew whose face she was looking for. For the first time, it
 moved: twenty-eight. The engineers brought the routes down one at a time. The shaft head was taken
 with Sahim standing on the wrong side of it, above ground and alive. Brigade took the file and said
 nothing else about it.
@@ -285,14 +336,14 @@ the way she had at the shaft head. Twenty-three. He spent the rest of the quiet 
 for the wheels, rifles for the rest, the water point taken. At four minutes everything they had kept
 out of sight walked at the forward ground, and what he had built held it.
 
-That night Shai asked her which one she had been looking for. She told him: her mother, from the
-lane to the village by the post, outside the wire at first light. She did not say that he had asked
-her for the west at the wall, or what her answer had cost her, and he did not say he was sorry. He
-worked it out for himself, and she knew he had.
+That night Shai unbuttoned his pocket and put the card on the table by the board. He had carried it
+since Beit Sahwan. Idit looked at it for a while and did not pick it up. "My mother," she said. "From
+the lane by the post. She was outside the wire at first light." He asked nothing. She did not ask
+how long he had had it. She did not say that he had asked her for the west at the wall, or what her
+answer had cost her, and he did not say he was sorry. He worked the lane out for himself, and she
+knew he had. When she went back to the board the card was gone from the table.
 
-*"That is the whole of what the pause bought." Shai asked Idit which face she had been looking for.
-"My mother," she said, and went back to the board. The clinic yard was next.* `[new: QL III
-aftermath, replaces the optional clause]`
+*"That is the whole of what the pause bought." That night Shai put the card from the town on the table by the board. Idit looked at it for a while. "My mother," she said, and went back to the board. The clinic yard was next.* `[new: QL III aftermath, rewritten in revision 4: the card replaces the question; exact in-game text, 223 characters]`
 
 ### 9 · Qasr Liwan IV — The Clinic Yard
 
@@ -1104,7 +1155,9 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     III, JN III and JN IV aftermaths and the UZ I and MS I dispatches. **That makes 36 lines plus 2
     optional** (BS I debrief, MS II aftermath). **First-mission option A** (the lead's pick, 10 Dec
     2026, `options-m1.md`) adds one more, the First Light aftermath, and rewrites the tutorial
-    aftermath, already counted: **37 lines plus 2 optional**. Every one is written out beside its passage, and
+    aftermath, already counted: **37 lines plus 2 optional**. **Revision 4** adds two more (the tutorial
+    `say` and the First Light dispatch, a shipped line with one sentence added) and rewrites three
+    already counted (the tutorial, BS III and QL III aftermaths): **39 lines plus 2 optional**. Every one is written out beside its passage, and
     every one is 240 characters or fewer, counted by a script. All of them play on every win, and
     none states an outcome a run might not have (D9). The structural work is separate: items 30 and
     31.
@@ -1159,14 +1212,16 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     Sahwan with the thirty-two. She has no name: Idit wrote the number, not the name, and a name
     would be a new proper noun for a civilian. Seeds: the tutorial aftermath (the goodbye at
     the end of the village) and the First Light aftermath (she reads her mother's lane in the same
-    voice and does not tell him), both in game since option A; Idit looks at the faces at every
+    voice and does not tell him), both in game since option A; the last evening at home (revision 4,
+item 42); Idit looks at the faces at every
     handover (BS IV, QL III, JN I; prose).
 23. **P-2, the reveal is at the pause, QL III**, the first time the taken are handed back. Shai asks
     which face she was looking for. That puts the reveal on a hook, to Shai and the player at once,
     and gives Shai his private cost: at First Light he asked her for the west, and her "No" was the
     true answer that cost her her mother (QL III aftermath, new; the exchange itself is prose, under
     D9). He
-    never apologises and she never accuses; the story does not resolve it.
+    never apologises and she never accuses; the story does not resolve it. **Revision 4** changes
+    how it opens: he does not ask. He puts down the card he has carried since BS III (item 44).
 24. **P-3, her death is learned at KR IV, the last raid of the winter.** The two from the second
     floor were held with her and say she did not live to the thaw (KR IV aftermath, rewritten). The
     prose says she was killed there, per the lead's direction. The in-game line says only that she
@@ -1305,8 +1360,40 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
 | JN III aftermath | rewritten | the successor's signature | 210 |
 | JN IV aftermath | rewritten | the lane, and the correction on the board | 224 |
 | MS I dispatch | rewritten | Idit dies; the board's post was learned | 228 |
-| tutorial aftermath | rewritten (option A) | the goodbye at the end of the village | 220 |
+| tutorial aftermath | rewritten (option A; again in revision 4) | the talk with her mother, and the goodbye | 236 |
 | First Light aftermath | new (option A) | the lane, read in the same voice | 160 |
+| tutorial say (shai), digger_at_the_camp | new (revision 4) | the warning, and the telling-off | 196 |
+| First Light dispatch | rewritten shipped line (revision 4) | the major dead at the gate | 237 |
+| BS III aftermath | rewritten (revision 4) | the card found | 236 |
+| QL III aftermath | rewritten (revision 4) | the card put down in place of the question | 223 |
+
+#### Revision 4: the lead's comments of 11 Dec 2026
+
+41. **P-20, Idit is the only child of a divorced mother** (lead's comment). Her mother raised her
+    alone and Idit carries her name. It is prose only: the people section and the prologue. It gives
+    the post by the village a reason, and it is what lets a card with a family name on it mean
+    something to Shai (item 44).
+42. **P-21, Idit and her mother talk** (lead's comment). The last evening at home, in the prologue.
+    In game it is two lines of the exchange inside the tutorial aftermath, which keeps the goodbye
+    and is rewritten again (236 characters). The scene also seeds the coat at First Light.
+43. **P-22, Shai warns the major and is told off** (lead's comment, ruled in its full form on 11 Dec
+    2026). Shai tells the major who commands the post that somebody is digging and that he hears it
+    at night under the hut. The major tells him, in front of the other company commanders, to stop
+    hearing things and train his company. A second digger appears, and Shai does not go back. The
+    major dies at the gate at First Light, which is why the senior officer left inside is a captain.
+    - In game: a new tutorial `say` on the shipped trigger `digger_at_the_camp` (196 characters) and
+      one sentence added to the shipped First Light dispatch (237).
+    - The major has no name, so there is no new proper noun and no new speaker: the `say` is Shai's.
+    - It replaces the earlier reading, in which Shai gave the digging too little weight. Now he
+      noticed, said so once, and let himself be told.
+    - It is a version of option C in `options-m1.md`, which was not chosen on 10 Dec. See R-8.
+44. **P-23, Shai finds the identity card** (lead's comment). It is on a floor in Beit Sahwan, in
+    mission 4, the first time his rifles are inside the town. The comment sat on mission 2, a recon
+    in which nobody enters a building, so mission 4 is the first floor he stands on. He knows the
+    family name and keeps the card. At the shaft head he watches Idit look at each face. At the
+    pause he puts the card down in place of the question, which changes item 23: the reveal is his
+    silence meeting hers. In game: the BS III aftermath (236) and the QL III aftermath (223), both
+    rewritten. Both play on every win (D9). The first name on the card is never given.
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 
@@ -1354,10 +1441,26 @@ the appendix at the end of this file.
 
    GH-2153 should read it with R-4. Together they make the remainder on the board personal. The
    lead kept R-6 and R-7 as written on 10 Dec 2026 (O-11).
+
+   Revision 4 gives her more particulars: divorced, one child, and an identity card found on a
+   floor, with a family name the reader can infer. None is taken from a real person. They do give
+   this captive more of a story than the audit's finding A-24 already reports, and that finding is
+   still with the lead.
 7. **R-7, a battalion lost to observed rockets in one night (revision 2).** A unit struck in its
    harbour by fire called from a hidden observer is a common pattern, not one event. The scale, a
    whole battalion, is beyond any single real strike we know of, which keeps it in the fiction. No
    number of dead is given.
+8. **R-8, a warning that was not acted on (revision 4).** This is the lead's direction of 11 Dec
+   2026. Shai tells the major that something is digging under the camp, and the major tells him off.
+   It is a version of option C, which this story first kept out because warnings that went unheeded
+   are the most public pattern of the real event. The GH-2153 audit says option C stays rejected
+   (A-28); it was written before this ruling and should re-read the passage. What keeps the
+   distance:
+   - one captain says it once, aloud, to one major;
+   - there is no report, no file, no weeks of marks and no observer;
+   - nothing comes from brigade, so the spine still puts no blame there;
+   - the major dies in the attack himself;
+   - Shai's own share stays, because he does not raise it again.
 
 **New proper nouns: one, Gal Sela** (revision 2). Every place, file name and unit is otherwise
 existing canon, and Idit's mother has no name by design.

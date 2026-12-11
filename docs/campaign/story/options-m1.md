@@ -14,6 +14,10 @@ Each option is given in English and then in Hebrew. The English is the source fo
 **Chosen: A, the lane** (the lead's pick, 10 Dec 2026; the final text is still the lead's to
 approve). It is worked into passages 0 and 1 of `README.md`. B and C are kept here for the record.
 
+**11 Dec 2026:** the lead added four things to passages 0 to 8 of `README.md` (revision 4, items
+41–44). One of them is a warning scene for Shai, a version of option C below, ruled in by the lead
+(README R-8). Option A's tutorial aftermath is rewritten there; the text below is the 10 Dec record.
+
 **Recommendation: A, the lane.** It gives the first mission a personal moment, a turn and a cost
 inside a line that already ships, and it adds no person, no field and no resemblance. B's opening
 (the major) can be added to A if the lead also wants Shai to pay in the first mission, but then the

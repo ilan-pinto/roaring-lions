@@ -749,9 +749,15 @@ the board's figure (D9, S-1).
 | Idit dies where the board stood every night | MS I | dispatch, rewritten to 240 | over-long |
 | the frozen board | TM I, EQ I, WH IV | aftermaths, new | none |
 | the goodbye: "Next weekend" (option A) | Working Up | aftermath, rewritten | "went home, and came back" |
+| her last evening at home (revision 4) | Working Up | aftermath, rewritten again (236) | the goodbye alone |
+| Shai warns the major and is told off (revision 4, R-8) | Working Up | `say` (shai), new, on `digger_at_the_camp` | "should have meant more than they did" |
+| the major dead at the gate (revision 4) | First Light | dispatch, shipped line with one sentence added | none |
+| the identity card found (revision 4) | BS III | aftermath, rewritten | none |
+| the card put down at the pause (revision 4) | QL III | aftermath, rewritten | Shai's question |
 | the lane, read in the same voice, not told (option A) | First Light | aftermath, new | prose |
 
 Gal's own speaker id now starts at JN I instead of MS I: the same structural item, one id and one
 portrait. The new-line count (README item 10, D-10) goes from 23 plus 3 optional to 36 plus 2
-optional, and with first-mission option A (the lead's pick) to 37 plus 2. Option A's exchange at the
+optional, and with first-mission option A (the lead's pick) to 37 plus 2. Revision 4 (the lead's comments of
+11 Dec 2026, README items 41–44) takes it to 39 plus 2. Option A's exchange at the
 wall ("Can I make the west?" / "Not and get back") and the coat stay prose under D9: a run can reach the west.
