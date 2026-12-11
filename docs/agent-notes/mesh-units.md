@@ -1154,8 +1154,12 @@ keeps each template's `reparse` (the same load call, in `heldBuildingGeometry`, 
 meshes that draw a held building geometry are emptied (`dropHeldGeometryFromDraw` hands back what it emptied), every held file is parsed
 again, `patchBuildingGeometry` writes the released arrays into the SAME geometry objects after checking every shape (a mismatch applies
 nothing), and the meshes get their geometry back. A mesh stood up while the parse is in flight is taken out too
-(`holdBuildingMeshesOut`, from `updateBuildingMeshes`, while `buildingPending` is not empty), and a file that cannot be parsed leaves its
-meshes out of the draw with a `console.error`, never in it: three would upload a released array and throw every frame. The pins are
+(`holdBuildingMeshesOut`, while `buildingPending` is not empty). **The guard runs right before every draw** (`frame()`'s render call and
+the two ground photographs), not in `updateBuildingMeshes`: the cutaway's promotion, `grow()` and the settle stand meshes up after it, and a
+guard at the top of the building update let a late mesh reach the draw over a geometry with no arrays, one thrown frame per stand-up. A file
+that cannot be parsed, or parses to another shape, is given up on: its meshes stay out of the draw with a `console.error`, the template's own
+meshes get the empty geometry (so a building stood up from it later draws nothing rather than throwing), and `buildingPending` is emptied so
+the guard stops walking the scene. The pins are
 `building-geometry-hold.test.ts` (every shipped building file, byte-identical readers against the literals of the old code) and
 `ThreeRenderer.building-hold.test.ts` (the renderer end to end).
 

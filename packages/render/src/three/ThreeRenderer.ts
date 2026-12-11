@@ -1622,7 +1622,7 @@ export class ThreeRenderer implements Renderer {
    * context drops these meshes from the draw and `restoreBuildingGeometry` puts the released arrays back into the SAME geometry
    * objects (a building is world state: its holes, its cut and its instanced rows hang on them), so nothing is rebuilt.
    */
-  private readonly heldBuildingGeometry = new Map<string, { geometries: readonly THREE.BufferGeometry[]; reparse: () => Promise<BuildingMeshTemplate> }>();
+  private readonly heldBuildingGeometry = new Map<string, { template: BuildingMeshTemplate; geometries: readonly THREE.BufferGeometry[]; reparse: () => Promise<BuildingMeshTemplate> }>();
   /** GH-2181: the building meshes a restore emptied and has not yet filled (the mesh and the geometry it draws), until the arrays are back. */
   private readonly buildingMeshesOut = new Map<THREE.Mesh, THREE.BufferGeometry>();
   /** GH-2181: the held building geometries whose arrays a restore has not put back yet (a failed one stays here). */
@@ -5235,6 +5235,9 @@ export class ThreeRenderer implements Renderer {
     // whose own `antialias: true` stands in for the SMAA pass. Tone mapping
     // and the sRGB encode happen either way -- on this path the renderer
     // does them itself, on the composer's path `OutputPass` does.
+    // GH-2181: the last word before anything draws. A building mesh can be stood up after `updateBuildingMeshes` (the cutaway's
+    // promotion, a growing settle), and one over a geometry still waiting for its arrays would throw in three's buffer upload.
+    this.holdBuildingMeshesOut();
     if (this.nodeBackend) {
       this.applyZoomFade();
       this.flushNodeAdoption();
@@ -6098,6 +6101,7 @@ export class ThreeRenderer implements Renderer {
     try {
       // ONLY these meshes draw: they move to a layer the camera is switched to, and everything else stays on layer 0. Nothing is
       // reparented, hidden or re-ordered, so the flipbook draws exactly as in the frame (its own soft-depth fade included).
+      this.holdBuildingMeshesOut();
       camera.layers.set(DUST_PHOTO_LAYER);
       for (const m of meshes) m.layers.set(DUST_PHOTO_LAYER);
       this.renderer.setRenderTarget(target);
@@ -6259,6 +6263,7 @@ export class ThreeRenderer implements Renderer {
       // building type has a GLB -- that path is forced to an empty
       // placement list anyway.
       this.updateBuildingMeshes();
+      this.holdBuildingMeshesOut();
       try {
         restoreLayers = this.hideForGroundPhoto();
         this.renderer.setRenderTarget(linear);
@@ -6458,6 +6463,7 @@ export class ThreeRenderer implements Renderer {
     try {
       // Before the photograph, as on the legacy path (`photographGround`): a loaded building stands up here, not a palette box.
       this.updateBuildingMeshes();
+      this.holdBuildingMeshesOut();
       this.fitShadowToMap();
       await this.nextNativeFrame();
       if (this.disposed || this.nodeBackend !== backend) return null;
@@ -9268,7 +9274,7 @@ export class ThreeRenderer implements Renderer {
    * of it go at the first upload. `reparse` loads the same file by the same call, for the restore.
    */
   private holdBuildingTemplate(key: string, template: BuildingMeshTemplate, role: 'standing' | 'other', reparse: () => Promise<BuildingMeshTemplate>): void {
-    this.heldBuildingGeometry.set(key, { geometries: holdBuildingTemplateOnGpu(template, role), reparse });
+    this.heldBuildingGeometry.set(key, { template, geometries: holdBuildingTemplateOnGpu(template, role), reparse });
   }
 
   /**
@@ -9310,11 +9316,24 @@ export class ThreeRenderer implements Renderer {
         mesh.geometry = geometry;
         this.buildingMeshesOut.delete(mesh);
       }
+      // A file that did not come back is given up on: a last pass takes out whatever stands over it now, the template's own meshes
+      // get the empty geometry (so a building stood up later from it draws nothing, rather than throwing every frame), and the
+      // guard stops walking the scene for it.
+      this.holdBuildingMeshesOut();
+      for (const [, entry] of entries) {
+        if (entry.geometries.every((g) => back.has(g))) continue;
+        entry.template.root.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (mesh.isMesh && entry.geometries.includes(mesh.geometry)) mesh.geometry = this.buildingEmpty;
+        });
+        for (const g of entry.geometries) this.buildingPending.delete(g);
+      }
     })();
   }
 
   /** GH-2181: while a restore's parse is in flight, a building mesh stood up over a geometry without its arrays comes out of the draw too. */
   private holdBuildingMeshesOut(): void {
+    if (this.buildingPending.size === 0) return;
     this.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || !this.buildingPending.has(mesh.geometry)) return;
@@ -10259,6 +10278,8 @@ export class ThreeRenderer implements Renderer {
     // GH-2030: and a clone-drawn building of the explicit list (`INSTANCED_BUILDING_TYPES`) draws instanced the same way,
     // in 32-tile chunks on every map. Its twin keeps its own bake (`cloneLod1`); a gate or a construction type never does.
     const drawsInstanced = (structureType.perTile || isInstancedBuildingType(structureId)) && !constructionUrl && structureType.gate === null;
+    // GH-2181: whether the instanced twin was KEPT (a disposed one has nothing left to hold or restore).
+    let lod1Kept = false;
     if (drawsInstanced && instanceableTemplate(idleTemplate)) {
       this.structureInstances.setIdleTemplate(structureId, idleTemplate, structureType.perTile ? undefined : STRUCTURE_CHUNK_TILES_BUILDING);
       if (cloneLod1 && !this.structureInstances.setIdleLod1(structureId, cloneLod1, true)) {
@@ -10267,7 +10288,8 @@ export class ThreeRenderer implements Renderer {
         this.uploadTemplateTextures(idleTemplate);
       }
       if (lod1Template) {
-        if (!this.structureInstances.setIdleLod1(structureId, lod1Template)) {
+        if (this.structureInstances.setIdleLod1(structureId, lod1Template)) lod1Kept = true;
+        if (!lod1Kept) {
           console.error(`loadBuildingMesh: ${structureId} LOD1 twin ${lod1Url} does not pair with its standing mesh by rl_role; drawing full art at every zoom`);
           disposeBuildingMeshTemplate(lod1Template);
         } else {
@@ -10310,7 +10332,7 @@ export class ThreeRenderer implements Renderer {
         loadBuildingMeshTemplate(lod1Url, wallColorKey, wallSurface, lodTextured, true, treatment)
       );
     } else this.heldBuildingGeometry.delete(`${structureId}:lod1`);
-    if (lod1Template && lod1Url && this.structureInstances.handles(structureId)) {
+    if (lod1Template && lod1Url && lod1Kept) {
       this.holdBuildingTemplate(`${structureId}:lod1`, lod1Template, 'other', () =>
         loadBuildingMeshTemplate(lod1Url, wallColorKey, wallSurface, false, true, treatment)
       );
@@ -12662,7 +12684,6 @@ export class ThreeRenderer implements Renderer {
   }
 
   private updateBuildingMeshes(): void {
-    if (this.buildingPending.size > 0) this.holdBuildingMeshesOut();
     if (this.buildingMeshIdleTemplates.size === 0) {
       this.stepLod1(this.camera.zoom); // the ditch's twin needs no building template
       return;

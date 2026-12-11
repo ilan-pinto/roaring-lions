@@ -24,7 +24,11 @@ const dom = vi.hoisted(() => {
   };
 });
 
-const stub = vi.hoisted(() => ({ made: [] as { url: string; template: unknown }[], gate: null as Promise<void> | null, fail: false, swap: null as string | null }));
+const stub = vi.hoisted(() => ({
+  made: [] as { url: string; template: unknown }[], gate: null as Promise<void> | null, fail: false, swap: null as string | null,
+  /** Meshes `render()` was handed over a geometry with an attribute whose array is gone and was never put back: three's upload would throw on each. */
+  bad: 0,
+}));
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
@@ -32,7 +36,15 @@ vi.mock('three', async (importOriginal) => {
     outputColorSpace = actual.SRGBColorSpace;
     domElement: unknown = dom.element;
     setClearColor(): void {}
-    render(): void {}
+    render(scene: { traverse(f: (o: unknown) => void): void }): void {
+      // What three's `WebGLAttributes.createBuffer` does with an attribute that has no array and no buffer: it throws, one frame each.
+      scene.traverse((o) => {
+        const m = o as { isMesh?: boolean; geometry?: { attributes: Record<string, { array: unknown; isInterleavedBufferAttribute?: boolean; data?: { array: unknown } }>; index: { array: unknown } | null } };
+        if (m.isMesh !== true || m.geometry === undefined) return;
+        const dead = Object.values(m.geometry.attributes).some((a) => (a.isInterleavedBufferAttribute === true ? a.data?.array : a.array) === null);
+        if (dead || m.geometry.index?.array === null) stub.bad++;
+      });
+    }
     getContext(): { isContextLost(): boolean } {
       return { isContextLost: () => false };
     }
@@ -91,6 +103,7 @@ interface Priv {
   buildingPending: Set<THREE.BufferGeometry>;
   scene: THREE.Scene;
   updateBuildingMeshes(): void;
+  updateCutaway: (alpha: number, dtMs: number) => void;
   promoteToClone(s: number): THREE.Object3D | undefined;
   surfaceAlong(root: THREE.Object3D, o: THREE.Vector3, d: THREE.Vector3, far: number): THREE.Vector3 | null;
   worldGeometryOf(root: THREE.Object3D): { chunks: number[]; tri: number[] };
@@ -149,6 +162,7 @@ const settled = async (p: Priv): Promise<void> => {
 
 beforeEach(() => {
   stub.made = [];
+  stub.bad = 0;
   stub.gate = null;
   stub.fail = false;
   stub.swap = null;
@@ -217,25 +231,36 @@ describe('a held building: its geometry is put back in place after a lost graphi
     r.dispose();
   }, 60_000);
 
-  it('a mesh stood up while the parse is in flight is taken out too, and comes back with the rest', async () => {
-    // Red without `holdBuildingMeshesOut` in `updateBuildingMeshes`: a clone made over a geometry with no arrays would draw it.
+  it('a mesh stood up LATE in a frame, after updateBuildingMeshes, never reaches the draw over a geometry with no arrays', async () => {
+    // Red with the guard back at the top of `updateBuildingMeshes` (the cutaway's promotion, `grow()` and the settle all stand up
+    // meshes after it): the late clone's geometry has no arrays, and the draw throws in `WebGLAttributes.createBuffer`, once a frame.
     const { r, p } = world();
     await r.loadBuildingMesh('hall', 'hall.glb', null);
     const template = p.buildingMeshIdleTemplates.get('hall') as BuildingMeshTemplate;
-    firstUpload((p.heldBuildingGeometry.get('hall:standing') as { geometries: readonly THREE.BufferGeometry[] }).geometries);
+    const standing = (p.heldBuildingGeometry.get('hall:standing') as { geometries: readonly THREE.BufferGeometry[] }).geometries;
+    firstUpload(standing);
     let open: () => void = () => {};
     stub.gate = new Promise<void>((resolve) => { open = resolve; });
     dom.fire('webglcontextrestored');
 
-    const late = instantiateBuildingMesh(template);
-    p.scene.add(late);
-    expect(meshesOf(late).every((m) => m.geometry.attributes.normal !== undefined && m.geometry.attributes.position !== undefined)).toBe(true);
-    p.updateBuildingMeshes();
-    expect(meshesOf(late).every((m) => m.geometry.attributes.position === undefined)).toBe(true);
+    let late: THREE.Object3D | null = null;
+    p.updateCutaway = (): void => {
+      if (late !== null) return;
+      late = instantiateBuildingMesh(template);
+      p.scene.add(late);
+    };
+    stub.bad = 0;
+    r.frame(1, 16);
+    expect(late).not.toBeNull();
+    expect(stub.bad).toBe(0);
+    expect(meshesOf(late as unknown as THREE.Object3D).every((m) => m.geometry.attributes.position === undefined)).toBe(true);
 
     open();
     await settled(p);
-    expect(meshesOf(late).every((m) => m.geometry.attributes.position !== undefined && m.geometry.getAttribute('normal').array !== null)).toBe(true);
+    expect(meshesOf(late as unknown as THREE.Object3D).every((m) => m.geometry.attributes.position !== undefined && m.geometry.getAttribute('normal').array !== null)).toBe(true);
+    stub.bad = 0;
+    r.frame(1, 16);
+    expect(stub.bad).toBe(0);
     r.dispose();
   }, 60_000);
 
@@ -270,6 +295,14 @@ describe('a held building: its geometry is put back in place after a lost graphi
     for (let i = 0; i < 40; i++) await new Promise((res) => setTimeout(res, 25));
     expect(meshesOf(clone).every((m) => m.geometry.attributes.position === undefined)).toBe(true);
     expect(err.mock.calls.some((c) => String(c[0]).includes('hall:standing could not be loaded again'))).toBe(true);
+    // Given up on: the guard no longer walks the scene for it, and a building stood up from that template later draws nothing broken.
+    expect(p.buildingPending.size).toBe(0);
+    const template = p.buildingMeshIdleTemplates.get('hall') as BuildingMeshTemplate;
+    const later = instantiateBuildingMesh(template);
+    p.scene.add(later);
+    stub.bad = 0;
+    r.frame(1, 16);
+    expect(stub.bad).toBe(0);
     r.dispose();
   }, 60_000);
 });
@@ -298,6 +331,29 @@ describe('every template a building type loads is filed for the hold', () => {
     firstUpload(standing);
     expect(standing.every((g) => (g.getAttribute('position').array as unknown) !== null)).toBe(true);
     r.dispose();
+  }, 60_000);
+});
+
+describe('an instanced LOD1 twin the instanced set refused is not filed', () => {
+  const load = async (refuse: boolean): Promise<boolean> => {
+    const sim = new Sim({ seed: 1, width: W, height: W, capacity: 1 });
+    sim.addStructureType({ id: 'wall', hp_per_tile: 300, height_px: 30, color: 'limestone.1', per_tile: true } as never);
+    const r = new ThreeRenderer(sim, makeOpts());
+    const p = r as unknown as Priv & { structureInstances: { setIdleLod1: (...a: unknown[]) => boolean } };
+    if (refuse) {
+      vi.spyOn(p.structureInstances, 'setIdleLod1').mockReturnValue(false);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    }
+    await r.loadBuildingMesh('wall', 'wall.glb', null, undefined, 'wall_lod1.glb');
+    const filed = p.heldBuildingGeometry.has('wall:lod1');
+    r.dispose();
+    return filed;
+  };
+
+  it('a twin that setIdleLod1 turned down was disposed, so nothing is held for it', async () => {
+    // Red if the twin is filed whenever its type is instanced: a disposed template would stay in the map and be parsed again at a restore.
+    expect(await load(false)).toBe(true);
+    expect(await load(true)).toBe(false);
   }, 60_000);
 });
 
