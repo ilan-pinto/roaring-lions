@@ -1,8 +1,9 @@
 /**
  * GH-1402 S0: the backdrop census. Every shipped map has a `backdrop` block, or a one-line reason why not yet, and
- * every map has one line in the region table (`tools/backdrop/regions.json`): the real landscape it stands for, where
- * that comes from, the kit that will draw it and the valley axis. Design: `docs/superpowers/specs/
- * 2026-12-01-map-backdrops-design.md` (D1 to D6, ruled 1 Dec 2026), section 3 item 6.
+ * every map has one line in the region table (`tools/backdrop/regions.json`): the landscape it stands for (a terrain
+ * class for the Marj's maps, never a named real place: GH-2153 finding A-29), where that comes from, the kit that
+ * will draw it and the valley axis. Design: `docs/superpowers/specs/2026-12-01-map-backdrops-design.md` (D1 to D6,
+ * ruled 1 Dec 2026), section 3 item 6.
  *
  * Falsification, run and watched (each red against a literal fixture below, and once against the real files):
  * a map with neither a block nor a pending line; a table row naming no map; a block whose kit disagrees with its
@@ -94,7 +95,7 @@ describe('the backdrop census (GH-1402 S0)', () => {
   ]);
   const good: Record<string, RegionRow> = {
     shipped: { region: 'Hula valley', source: 'skill', kit: K1, valley: 'ns' },
-    waiting: { region: 'Gaza coastal plain', source: 'skill', kit: 'coastal_plain_kit', valley: null, pending: 'S6 (K2 not built)' },
+    waiting: { region: 'sandy coastal plain', source: 'skill', kit: 'coastal_plain_kit', valley: null, pending: 'S6 (K2 not built)' },
   };
 
   it('holds on a well-formed fixture', () => {

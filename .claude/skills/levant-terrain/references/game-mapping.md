@@ -54,7 +54,7 @@ only. Nothing here changes the game.
 
 | Theme | Where the game uses it | Closest real region | Fit |
 |---|---|---|---|
-| `arid` | Marj (Beit Sahwan, Khan Rafid, Deir Amun, Marj Perimeter), Milh Flats, Rujm Sawda, Wadi Tarfan, tutorial and tile studies | **Four different real landscapes**: the southern coastal plain (Gaza), loess and salt flats (northern Negev, Arava), basalt harra (eastern Jordan), and desert wadis (Negev, Sinai) | **Weak.** One bundle (sand image, acacia-like grove, cream limestone rock, orange haze) cannot be all four. See gaps G1, G2 and G8 |
+| `arid` | Marj (Beit Sahwan, Khan Rafid, Deir Amun, Marj Perimeter), Milh Flats, Rujm Sawda, Wadi Tarfan, tutorial and tile studies | **Four different real landscapes**: a sandy coastal plain with kurkar ridges [S5], loess and salt flats (northern Negev, Arava), basalt harra (eastern Jordan), and desert wadis (Negev, Sinai) | **Weak.** One bundle (sand image, acacia-like grove, cream limestone rock, orange haze) cannot be all four. See gaps G1, G2 and G8 |
 | `highland` | Sur (Tel Marum, Qarn Hadid, Umm Zeitoun) | Upper Galilee and south Lebanon (Jabal Amel), with Hermon foothills for the high massif | **Good rock** (grey karst over terra rossa is exactly right [S10]). **Wrong tree** (cedar, G3). Earth is too ochre (G6) |
 | `green` | Naharin, Wadi Halam I-V | Lower Galilee, Jezreel and Beit She'an side valleys, the Yarmouk and south Golan pasture, in the **winter-spring flush** | **Fair.** The idea is right. The green is too saturated and lawn-like (G7). The poplar crown is European (G7) |
 | `wetland` | Ein Qasab, Ein Qasab III, Jebel Matar | **Hula valley in winter**: marsh, basalt boulders, oak copses on the Naftali and Golan foot, rain [S18][S25] | **Good.** fen.0 is ΔE 3.8 from a Levantine winter sward. Basalt boulders. The oak and willow GLBs are still stand-ins |
@@ -64,14 +64,16 @@ only. Nothing here changes the game.
 ## 3. Maps mapped to real places
 
 Tile counts are from the shipped grids. "Analogue" means the closest real character, not a
-replica.
+replica. The Marj's rows give a **terrain class**, never a named real place: the naming rule
+covers the repo (GH-2153, finding A-29). The class carries the art direction, and the source
+keys keep the photo trail at region level in `regions.md`.
 
-| Map(s) | Theme | Campaign region | Closest real analogue | Character notes and mismatches |
+| Map(s) | Theme | Campaign region | Closest real analogue (Marj: a terrain class) | Character notes and mismatches |
 |---|---|---|---|---|
-| `beit_sahwan_outskirts`, `_2` (Western Terraces), `_3` (Old Town), `_4` (Rubble Quarter) | arid | Marj | **Northern Gaza: Beit Hanoun, Beit Lahia, Gaza City** on the kurkar coastal plain [S5] | The real ground is pale sand, red hamra fields and grey concrete dust, not desert sand. `_2` has 48 `^` tiles and elevation; Gaza's only relief is kurkar ridges below 105 m [S5], so draw `^` as **kurkar** (buff calcarenite), not limestone cliff. Real "terraces" here would be field bunds, not stone hill terraces. Old Town and Rubble Quarter fit the camp density (95,000/km² [S75]). Keep them open per `maps-keep-fight-visible` |
-| `khan_rafid`, `_2` (Ward on the Tell), `_3` (Garden Souk) | arid | Marj | **Khan Yunis and Rafah**: a khan (caravanserai) town; al-Mawasi dunes and greenhouses to the west | A tell ward fits: tells are flat-topped mounds [S81]. **Garden Souk** should carry citrus, date palm and greenhouse rows (1,305 ha of greenhouses in Gaza before the war [S76]). Warehouses (`w`, 151 tiles on `khan_rafid`) fit an agricultural depot town |
-| `deir_amun`, `_2` (The Bend), `_3` (The Lip) | arid | Marj | **Deir al-Balah**, the "monastery of the date palm", with vast date groves [S89], and the **Wadi Gaza** bend | `_2` has 265 `^` tiles and `_3` has 279 on a region whose blurb says "no mountain". Read them as the Wadi Gaza's incised banks and kurkar bluffs: low, buff and gullied. The single most identifying fix for this town is **date-palm groves** (G2) |
-| `marj_perimeter` | arid | Marj | **The Gaza perimeter zone and its Israeli border farmland**: open fields, eucalyptus windbreaks [S66], a kibbutz-like compound | 2,080 of 2,304 tiles are open. It should read as fields (straw in summer, green in winter), not desert. Red-tile roofs inside the KDF compound would be authentic [S78] |
+| `beit_sahwan_outskirts`, `_2` (Western Terraces), `_3` (Old Town), `_4` (Rubble Quarter) | arid | Marj | **Sandy coastal plain, kurkar ridges and hamra fields**, with a dense low-rise town [S5] | The real ground is pale sand, red hamra fields and grey concrete dust, not desert sand. `_2` has 48 `^` tiles and elevation; the real plain's only relief is kurkar ridges below 105 m [S5], so draw `^` as **kurkar** (buff calcarenite), not limestone cliff. Real "terraces" here would be field bunds, not stone hill terraces. Old Town and Rubble Quarter fit the camp density (95,000/km² [S75]). Keep them open per `maps-keep-fight-visible` |
+| `khan_rafid`, `_2` (Ward on the Tell), `_3` (Garden Souk) | arid | Marj | **Southern sandy coastal plain**: a khan (caravanserai) town on a tell, with a dune belt and greenhouses to the west | A tell ward fits: tells are flat-topped mounds [S81]. **Garden Souk** should carry citrus, date palm and greenhouse rows (greenhouses are the real plain's aerial signature [S76]). Warehouses (`w`, 151 tiles on `khan_rafid`) fit an agricultural depot town |
+| `deir_amun`, `_2` (The Bend), `_3` (The Lip) | arid | Marj | **Sandy coastal plain at an incised wadi's bend**, with vast date-palm groves [S89] | `_2` has 265 `^` tiles and `_3` has 279 on a region whose blurb says "no mountain". Read them as the wadi's incised banks and kurkar bluffs: low, buff and gullied. The single most identifying fix for this town is **date-palm groves** (G2) |
+| `marj_perimeter` | arid | Marj | **Open coastal-plain farmland**: field rows, eucalyptus windbreaks [S66], a fenced farm compound | 2,080 of 2,304 tiles are open. It should read as fields (straw in summer, green in winter), not desert. Red-tile roofs inside the KDF compound would be authentic [S78] |
 | `tel_marum`, `_1` (Long Valley), `_2` (Terraces), `_3` (Massif) | highland | Sur | **Upper Galilee and the south Lebanon border massif** (Meron 1,208 m, 900-1,200 mm [S14]); `_3` reads as Hermon foothills [S16] | Karst and terra rossa are right. Cedars are wrong below about 1,200 m [S17]. `_2` "Terraces" has no visible terrace risers (G4). If `_3` is framed as high Hermon or Mount Lebanon, cedar and winter snow become correct (G3) |
 | `qarn_hadid`, `_2` (Shoulder and Notch), `_3` (Village Fields) | highland | Sur | **The Litani gorge and the Beaufort ridge** (gorge up to about 275 m [S55]); `_3` is a Jabal Amel terraced village | The rock wall with two gates matches the Litani's role as a barrier. Village Fields wants olive and tobacco terraces and stone field walls; today it draws cedar groves (140 `o` tiles) |
 | `umm_zeitoun`, `_2` (South Rim), `_3` (Between the Horns), `_4` (Shelf and Summit) | highland, grove olive | Sur | **Olive-terrace basins of Upper Galilee and south Lebanon**; also Samaria [S1] | **The best-matched map family in the game.** "Umm Zeitoun" means "mother of olives", and the override puts olives there. Missing: terrace risers, and cypress or pine accents |
@@ -290,7 +292,7 @@ assets.
     - a `solar_heater` roof-clutter kind for KDF and Kedem buildings and villages;
     - roof-corner rebar on `house`/`apartment` roofs;
     - a greenhouse prop (G2) for the Marj and the Wadi Halam fields;
-    - red-tile roofs only for a kibbutz or moshav compound (Marj Perimeter) and for
+    - red-tile roofs only for a fenced farm compound (Marj Perimeter) and for
       Lebanese-style Sur villages [S53][S78].
 
 ### G11. Backdrops that name the region
