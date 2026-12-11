@@ -2036,10 +2036,18 @@ The ledger gets the smallest margin because it does not move run to run.
 | `linux-x64-swiftshader` (CI) | menu (and every menu after a leave) | 65 | 266 | 1,406 | +20% (measured <= +13.7%) | +2% (measured +0.0%) | 50 (measured 0) | 0 (measured 0) |
 | | board | 26 | 159 | 810 | | | | |
 | | mission | 154 | 1,015 | 2,511 | | | | |
-| `darwin-arm64-metal` (local only) | menu | 68 | 266 | 1,743 | +30% (measured <= +16.4%) | +2% | 50 | 0 |
-| | board | 26 | 159 | 662 | | | | |
+| `darwin-arm64-metal` (local only) | menu (and every menu after a leave) | 79 | 266 | 1,743 | +30% (measured <= +16.4%) | +2% | 50 | 0 |
+| | board | 30 | 159 | 662 | | | | |
 | | mission, map up to 48x48 | 153 | 1,015 | 2,880 | | | | |
 | | mission, map above 48x48, up to 128x128 | 512 | 1,015 | 2,880 | | | | |
+
+**The darwin menu and board JS ceilings, re-derived (GH-2070 follow-up, 8 Dec 2026, approved by delegation on PR 2130).** On a Mac
+the dev-server walk failed two ceilings on every run: the board (26.7 MiB against 26) and every menu after a mission (69.3-71.4 against
+68). Three Metal walks (`pnpm perf:memory -- --gate`, M3 Pro, ANGLE/Metal, 1400x900 @1x, dev server with inline maps stripped, dev at
+07e585db5, music off) read the board at 26.72 MiB all three times and the menu after `khan_rafid_3_clearance` (the largest menu-kind
+reading) at 71.33 / 71.36 / 71.35 MiB. Each ceiling is the largest of the three x 1.10, rounded up: **board 30** (29.39) and **menu 79**
+(78.49). The menu ceiling also gates the first menu (60.4-60.5 MiB); the leak bound (+30% over the first menu, measured +17.8 to +18.1% on these walks) is what
+judges growth across missions, and it did not move. No other ceiling changed.
 
 **The darwin mission JS ceiling is split by map size** (GH-1818, the lead's
 ruling of 26 Nov 2026 on GH-1816). GH-1816 measured mission JS growing about
