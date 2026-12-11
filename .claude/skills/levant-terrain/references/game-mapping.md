@@ -70,9 +70,9 @@ keys keep the photo trail at region level in `regions.md`.
 
 | Map(s) | Theme | Campaign region | Closest real analogue (Marj: a terrain class) | Character notes and mismatches |
 |---|---|---|---|---|
-| `beit_sahwan_outskirts`, `_2` (Western Terraces), `_3` (Old Town), `_4` (Rubble Quarter) | arid | Marj | **Sandy coastal plain, kurkar ridges and hamra fields**, with a dense low-rise town [S5] | The real ground is pale sand, red hamra fields and grey concrete dust, not desert sand. `_2` has 48 `^` tiles and elevation; the real plain's only relief is kurkar ridges below 105 m [S5], so draw `^` as **kurkar** (buff calcarenite), not limestone cliff. Real "terraces" here would be field bunds, not stone hill terraces. Old Town and Rubble Quarter fit the camp density (95,000/km² [S75]). Keep them open per `maps-keep-fight-visible` |
-| `khan_rafid`, `_2` (Ward on the Tell), `_3` (Garden Souk) | arid | Marj | **Southern sandy coastal plain**: a khan (caravanserai) town on a tell, with a dune belt and greenhouses to the west | A tell ward fits: tells are flat-topped mounds [S81]. **Garden Souk** should carry citrus, date palm and greenhouse rows (greenhouses are the real plain's aerial signature [S76]). Warehouses (`w`, 151 tiles on `khan_rafid`) fit an agricultural depot town |
-| `deir_amun`, `_2` (The Bend), `_3` (The Lip) | arid | Marj | **Sandy coastal plain at an incised wadi's bend**, with vast date-palm groves [S89] | `_2` has 265 `^` tiles and `_3` has 279 on a region whose blurb says "no mountain". Read them as the wadi's incised banks and kurkar bluffs: low, buff and gullied. The single most identifying fix for this town is **date-palm groves** (G2) |
+| `beit_sahwan_outskirts`, `_2` (Western Terraces), `_3` (Old Town), `_4` (Rubble Quarter) | arid | Marj | **Sandy coastal plain, kurkar ridges and hamra fields**, with a dense low-rise town [S5] | The real ground is pale sand, red hamra fields and grey concrete dust, not desert sand. `_2` has 48 `^` tiles and elevation; the real plain's only relief is kurkar ridges below 105 m [S5], so draw `^` as **kurkar** (buff calcarenite), not limestone cliff. Real "terraces" here would be field bunds, not stone hill terraces. Old Town and Rubble Quarter fit the plain's densest camp quarters (`regions.md` section 1, human landscape). Keep them open per `maps-keep-fight-visible` |
+| `khan_rafid`, `_2` (Ward on the Tell), `_3` (Garden Souk) | arid | Marj | **Southern sandy coastal plain**: a khan (caravanserai) town on a tell, with a dune belt and greenhouses to the west | A tell ward fits: tells are flat-topped mounds [S81]. **Garden Souk** should carry citrus, date palm and greenhouse rows (greenhouses are the real plain's aerial signature: `regions.md` section 1). Warehouses (`w`, 151 tiles on `khan_rafid`) fit an agricultural depot town |
+| `deir_amun`, `_2` (The Bend), `_3` (The Lip) | arid | Marj | **Sandy coastal plain at an incised wadi's bend**, with vast date-palm groves (`regions.md` section 1; the date palm row of `materials-and-palette.md`) | `_2` has 265 `^` tiles and `_3` has 279 on a region whose blurb says "no mountain". Read them as the wadi's incised banks and kurkar bluffs: low, buff and gullied. The single most identifying fix for this town is **date-palm groves** (G2) |
 | `marj_perimeter` | arid | Marj | **Open coastal-plain farmland**: field rows, eucalyptus windbreaks [S66], a fenced farm compound | 2,080 of 2,304 tiles are open. It should read as fields (straw in summer, green in winter), not desert. Red-tile roofs inside the KDF compound would be authentic [S78] |
 | `tel_marum`, `_1` (Long Valley), `_2` (Terraces), `_3` (Massif) | highland | Sur | **Upper Galilee and the south Lebanon border massif** (Meron 1,208 m, 900-1,200 mm [S14]); `_3` reads as Hermon foothills [S16] | Karst and terra rossa are right. Cedars are wrong below about 1,200 m [S17]. `_2` "Terraces" has no visible terrace risers (G4). If `_3` is framed as high Hermon or Mount Lebanon, cedar and winter snow become correct (G3) |
 | `qarn_hadid`, `_2` (Shoulder and Notch), `_3` (Village Fields) | highland | Sur | **The Litani gorge and the Beaufort ridge** (gorge up to about 275 m [S55]); `_3` is a Jabal Amel terraced village | The rock wall with two gates matches the Litani's role as a barrier. Village Fields wants olive and tobacco terraces and stone field walls; today it draws cedar groves (140 `o` tiles) |
@@ -131,10 +131,10 @@ assets.
 
 - **What is wrong.** The `arid` bundle gives the Marj an acacia-like `desert_tree` grove,
   a sand image and orange haze.
-- **Real reference.** The Gaza coastal plain is BSh at 225-400 mm, with citrus, olives
-  [S5], date palms [S89], eucalyptus [S66] and sabra hedges [S65]. Greenhouses are its
-  aerial signature [S76]. Its ground is pale dune sand, red hamra fields and grey
-  built-up dust [S5][S7].
+- **Real reference** (`regions.md` section 1). The real sandy coastal plain is BSh at
+  225-400 mm, with citrus, olives [S5], date palms, eucalyptus [S66] and sabra hedges
+  [S65]. Greenhouses are its aerial signature. Its ground is pale dune sand, red hamra
+  fields and grey built-up dust [S5][S7].
 - **Context.** The lead's 7 Sep ruling took olives off "desert" maps. The ruling was right
   for a true desert, and it hit the Marj because the Marj defaulted to `arid`. This is
   the lead's call to revisit.
@@ -373,7 +373,7 @@ Keys resolve in `regions.md`. These are the keys used here:
 
 - [S1] https://en.wikipedia.org/wiki/Geography_of_Israel
 - [S2] https://en.wikipedia.org/wiki/Climate_of_Israel
-- [S5] https://en.wikipedia.org/wiki/Gaza_Strip
+- [S5] the sandy coastal plain's region profile (climate, kurkar ridges, crops): https://en.wikipedia.org/wiki/Gaza_Strip
 - [S7] https://www.levantineceramics.org/petrofabrics/40-israel-central-coastal-plain-red-loamy-soil-hamra
 - [S8] https://en.wikipedia.org/wiki/Shephelah
 - [S10] https://tour-yehuda.org.il/soils-of-the-judean-hills-and-foothills/
@@ -411,10 +411,7 @@ Keys resolve in `regions.md`. These are the keys used here:
 - [S69] https://www.mdpi.com/2072-4292/16/14/2651
 - [S73] https://en.wikipedia.org/wiki/Solar_power_in_Israel
 - [S74] https://jstreet.org/hard-truths-trip-ramallah/
-- [S75] https://www.al-monitor.com/originals/2023/11/gaza-refugee-camps-born-during-first-arab-israeli-war · https://www.zochrot.org/camps/camp_details/64/en
-- [S76] https://www.un.org/unispal/wp-content/uploads/2024/10/Agricultural-Damage-Assessment-in-the-Gaza-Strip-FAO-report.pdf
 - [S78] https://en.wikipedia.org/wiki/Nahalal · https://en.wikipedia.org/wiki/Richard_Kauffmann
 - [S80] https://antiquity.ac.uk/projgall/gadot346 · https://tour-yehuda.org.il/agricultural-terraces-in-the-judean-hills/
 - [S81] https://britannica.com/EBchecked/topic/586316/tell
-- [S89] https://en.wikipedia.org/wiki/Deir_al-Balah
 - Game files (origin/main at 49bb60cfe, 9 Nov 2026): `data/palette.json`, `data/maps/*.json`, `packages/app/src/terrain-themes.ts`, `packages/render/src/three/time-of-day.ts`, `packages/render/src/three/terrain/{mesh,decor-place,prop-place,control-map}.ts`, `packages/data/src/map.ts`, `data/campaign/world.json`, `docs/agent-notes/maps-and-terrain-design.md`, `docs/agent-notes/terrain-rendering.md`.
