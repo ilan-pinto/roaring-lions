@@ -409,7 +409,8 @@ export function buildVehicleMeshTemplate(
         : (() => {
             const base = texturedMaterial(loaded as THREE.Material);
             addMaterial(base);
-            return surfaceMaterialFor(base, role, addMaterial, surfaces);
+            // GH-2158: `vehicle` puts this hull's gunmetal on the glint's barrel tier.
+            return surfaceMaterialFor(base, role, addMaterial, surfaces, false, { vehicle: true });
           })();
       mesh.material = textured;
       mesh.castShadow = true;
@@ -434,7 +435,7 @@ export function buildVehicleMeshTemplate(
     // a wreck copy whose role is outside this vehicle's own table means the
     // pass copied extras from a node this module could not have drawn either.
     const ramp = rampMaterial(isWreck ? CHARRED_RAMP : rampForVehicleRole(vehicleId, role));
-    const mat = isWreck ? ramp : surfaceMaterialFor(ramp, role, undefined, surfaces);
+    const mat = isWreck ? ramp : surfaceMaterialFor(ramp, role, undefined, surfaces, false, { vehicle: true });
     mesh.material = mat;
     mesh.castShadow = true;
     mesh.receiveShadow = true;

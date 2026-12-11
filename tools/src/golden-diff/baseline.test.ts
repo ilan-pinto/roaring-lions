@@ -919,9 +919,12 @@ describe('BASELINES layerChecks', () => {
         // 3 fresh-page runs, bit-identical.
         'unit-surface': { px: 43, mean: 0.0202 },
         // GH-1361 slice 1, 16 Nov 2026: relief-read-signal.ts --layers=glint, 3 fresh-page runs, bit-identical (SwiftShader).
-        glint: { px: 552, mean: 0.0869 },
+        // GH-2158 (PR 2163), 9 Dec 2026: re-measured after the barrel tier's deliberate cut (gain 0.45), the same tool, 3 fresh-page runs,
+        // bit-identical, SwiftShader; equal to ci.yml's red run. Was 552 / 0.0869.
+        glint: { px: 154, mean: 0.028 },
         // GH-1361: the positive bloom floor, hiding bloom with the glint ON; the same tool, 3 fresh-page runs, bit-identical (SwiftShader).
-        bloom: { px: 485, mean: 0.08 },
+        // GH-2158 (PR 2163), 9 Dec 2026: re-measured with the glint above; equal to ci.yml's red run. Was 485 / 0.08.
+        bloom: { px: 126, mean: 0.0259 },
         // L3 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=team-mask, 3 fresh-page runs, bit-identical.
         'team-mask': { px: 283, mean: 0.0132 },
         // GH-984 N2, 2026-11-03: `nature:capture --phase=signal`, 3 fresh loads, bit-identical, ANGLE Metal (CI re-measures at the bless).
@@ -939,7 +942,8 @@ describe('BASELINES layerChecks', () => {
         kit: { px: 6460, mean: 0.4278 },
         'unit-surface': { px: 40, mean: 0.0258 },
         // GH-1361 slice 1, 16 Nov 2026: the same tool, 3 fresh-page runs, bit-identical.
-        glint: { px: 117, mean: 0.0463 },
+        // GH-2158 (PR 2163), 9 Dec 2026: re-measured with `vehicle`'s glint, the same tool, 3 fresh-page runs, bit-identical. Was 117 / 0.0463.
+        glint: { px: 147, mean: 0.0279 },
         environment: { px: 1542, mean: 0.4733 },
         // GH-943 P3 (T5) Step A, 9 Nov 2026: ci.yml run 42584225531 attempts 1-3 (SwiftShader), bit-identical.
         outline: { px: 306, mean: 0.0142 },
