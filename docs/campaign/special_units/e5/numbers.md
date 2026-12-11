@@ -107,13 +107,13 @@ same two units.
 searched as a word and beside military context (צה"ל, יחידה, פלוגה, רכב, מל"ט; "IDF", "unit",
 "vehicle", "armoured"), then the matching articles read. The test: is the word a real platform,
 a real unit, a real operation, a real armed group, a faith term, or a real group active in the
-war the campaign transposes (storyline D12)? This is an encyclopaedia search, not a trademark or
+real recent war in the region? This is an encyclopaedia search, not a trademark or
 web search; a veto is welcome.
 
 | working name | finding | verdict | final name |
 |---|---|---|---|
 | **Zikit** (chameleon) | **Collides.** *Plugat Zikit*, a company of the real Unit 636 (IDF field intelligence): covert observation and intelligence collection, earlier a platoon of Duvdevan (he.wikipedia, "יחידה 636"). The same word for the same job. Other hits: a film series (*Koach Zikit*), a Kraków transit body | replace | **Shmamit Deep Recon Team** |
-| **Tzav** (tortoise, צב) | **Collides in the transliteration a player reads.** The English *Tzav*/*Tsav* is first a weekly Torah portion (en.wikipedia, "Tzav": rule 5, never a faith), then *Tzav 8* and *Tzav Rishon*, the real IDF call-up orders, and *Tsav 9*, a real, sanctioned group active in the war D12 transposes. No platform or unit named Tzav was found | replace | **Shiryonan Demolition Carrier** |
+| **Tzav** (tortoise, צב) | **Collides in the transliteration a player reads.** The English *Tzav*/*Tsav* is first a weekly Torah portion (en.wikipedia, "Tzav": rule 5, never a faith), then *Tzav 8* and *Tzav Rishon*, the real IDF call-up orders, and *Tsav 9*, a real, sanctioned group active in a real recent war in the region. No platform or unit named Tzav was found | replace | **Shiryonan Demolition Carrier** |
 | **Peten Gunship** | **Passes as a name.** No platform called "Peten Gunship". *Peten* itself is the Israeli Air Force's name for the AH-64A, which the shipped `heli_peten` ("AH-64 Peten") already carries; that collision is out of scope here (special_units design §9.3) and is inherited, not added | keep | **Peten Gunship** |
 
 **The replacements, screened the same way.**

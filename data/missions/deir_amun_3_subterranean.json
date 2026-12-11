@@ -12,11 +12,11 @@
     "requires": ["roster.surviving_units", "intel.marked_positions"],
     "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "intel.marked_positions"]
   },
-  "briefing": "There are four routes under this village and every one was finished before the war, so none of them throws spoil. The only thing that can find them is a man with a detector and a clear line to the ground they run under. You cannot hold all four at once. Contact goes cold about sixteen seconds after the last eye leaves it, and the drone is a pointer rather than a scout, blind behind a building exactly like a rifleman. Work them in an order and mean it. Bringing one down kills whoever is stocked in it, so what you drop first decides which of the rest comes up behind you. One of them surfaces on your own road east. Whatever you leave standing there is standing under your armour. The village sits on the lip below the plateau and you come down at it through two ravines, so the chief is behind it for once: on the spoil field south of the village, a level above the ground around it, on ground his own crews raised. He does not go underground and he will not leave it. The Lavi's gun and the mortar are billed by the ten seconds in that village and there is nothing in it worth the money. Rifles and the Eitan's fifty are free. Bring all four down inside five minutes, and take the chief off that spoil.",
+  "briefing": "Four routes run under this village, all finished before the war, so none throws spoil and only a detector with a clear line can find them. The digging chief stands on the raised spoil field south of the village and will not go below. Bring all four routes down and take the chief off his spoil. Work the routes in an order and mean it, because each one you drop kills whoever is stocked in it, and one surfaces on your own road east. Tank gun and mortar are billed by the ten seconds inside that village, and nothing in it is worth the money. Rifles and the carriers' machine guns are free.",
   "briefing_sections": [
-    {"id": "situation", "text": "There are four routes under this village and every one was finished before the war, so none of them throws spoil. The only thing that can find them is a man with a detector and a clear line to the ground they run under. You cannot hold all four at once."},
-    {"id": "execution", "text": "Contact goes cold about sixteen seconds after the last eye leaves it, and the drone is a pointer rather than a scout, blind behind a building exactly like a rifleman. Work them in an order and mean it. Bringing one down kills whoever is stocked in it, so what you drop first decides which of the rest comes up behind you. One of them surfaces on your own road east. Whatever you leave standing there is standing under your armour. The village sits on the lip below the plateau and you come down at it through two ravines, so the chief is behind it for once: on the spoil field south of the village, a level above the ground around it, on ground his own crews raised. He does not go underground and he will not leave it. The Lavi's gun and the mortar are billed by the ten seconds in that village and there is nothing in it worth the money. Rifles and the Eitan's fifty are free."},
-    {"id": "notes", "text": "Bring all four down inside five minutes, and take the chief off that spoil."}
+    {"id": "situation", "text": "Four routes run under this village, all finished before the war, so none throws spoil and only a detector with a clear line can find them. The digging chief stands on the raised spoil field south of the village and will not go below."},
+    {"id": "execution", "text": "Bring all four routes down and take the chief off his spoil. Work the routes in an order and mean it, because each one you drop kills whoever is stocked in it, and one surfaces on your own road east."},
+    {"id": "notes", "text": "Tank gun and mortar are billed by the ten seconds inside that village, and nothing in it is worth the money. Rifles and the carriers' machine guns are free."}
   ],
   "briefing_image": "ui/plates/units/recon_drone.jpg",
   "starting_force": [
@@ -40,7 +40,7 @@
       "text": "Kill the digging chief on the spoil field",
       "say": { "speaker": "idit", "text": "The chief is down on his own spoil. He was digging to a plan drawn before the war by a man who has not seen this ground in years." } },
     { "id": "clear_the_ground", "type": "destroy_all", "primary": false,
-      "text": "Bonus: clear every Ashwar unit above ground before the last primary falls",
+      "text": "Clear every enemy above ground before the routes and the chief are done",
       "say": { "speaker": "net", "text": "Nothing of theirs is standing above ground in Deir Amun." } },
     { "id": "screen_out", "type": "survive_until", "primary": false, "seconds": 300,
       "text": "Stay in the field for five minutes" }
@@ -76,7 +76,7 @@
   },
   "triggers": [
     { "id": "the_village_comes_out_of_its_houses",
-      "label": "Village empties into the lanes",
+      "label": "Fighters leave the houses for the lanes",
       "on": { "kind": "zone_entered", "zone": "hamlet" },
       "do": { "kind": "commit", "group": "hamlet", "to": "hamlet_lane" },
       "say": { "speaker": "net", "text": "They are out of the houses and into the lanes between the mouths." } },
@@ -86,14 +86,14 @@
       "do": { "kind": "withdraw_to", "group": "chief", "to": "spoil_field_centre" },
       "say": { "speaker": "idit", "text": "He has gone back onto the spoil field. It is the one raised ground below the lip and his own crews built it out of the routes you are here to bring down." } },
     { "id": "a_charge_squad_comes_for_the_engineers",
-      "label": "Charge squad targets the engineers",
+      "label": "Charge squad hunts the engineers",
       "on": { "kind": "timer_s", "value": 210 },
       "do": { "kind": "spawn", "units": [{ "unit": "charge_squad", "count": 1, "marker": "hamlet_north" }] },
       "say": { "speaker": "shai", "text": "Charge squad in the lanes, and your engineers are the only thing on this map that has to stand still. Cover them or move them." } }
   ],
   "debrief": {
     "victory": { "speaker": "idit", "text": "All four, and the file on this district closes tonight. Taking the man never stopped any of it — the ground was the thing he was, and there is none of it left under here now." },
-    "defeat": { "speaker": "shai", "text": "The village is standing on four open routes and we are going home. This district works tomorrow exactly the way it worked yesterday." }
+    "defeat": { "speaker": "shai", "text": "We are going home with the work under that village unfinished. Whatever is still open down there works tomorrow the way it worked yesterday." }
   },
   "aftermath": "Six routes under the junction, and by morning none of them went anywhere. The brigades went home in the spring, and one battalion stayed on the Cut. The Marj was quiet until the autumn."
 }

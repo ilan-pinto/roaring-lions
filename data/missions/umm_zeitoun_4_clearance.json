@@ -7,12 +7,12 @@
   "time_limit_s": 840,
   "start_layout": "assembly",
   "start_front": "N",
-  "briefing": "The depot is three buildings on the high northern shelf, seven and a half thousand between them. One ramp climbs to it from the south, and there is an eye on the spur beside the ramp that sees the yard at five tiles. What that eye sees, the tube shells. Bring all of it down inside five minutes. There is no dozer in Sur — that is two demolition parties, five seconds of charges at a time, standing still within two tiles of what they are dropping. The man every post in this basin has been reporting to is on the summit across the ravine, sixteen tiles the other way, and the ground falls away between you and him: a track climbs to him on the west side, and nothing wheeled crosses the ravine from the depot. Idit has had his voice for two towns and never once his ground. You cannot do both of those slowly. Buy a third party with the logistics if you want the depot and the crest inside the same seven minutes. Four porters are on the depot ground and the shelf behind it is five tiles from them. Charges do not care who is beside the wall: set one within two tiles of them and you are billed for it, and the party will level whatever else it halts beside.",
+  "briefing": "The depot is three buildings on the high northern shelf, one ramp up from the south, and the eye on the spur beside the ramp calls the tube onto whatever it sees. Karim Adhal is across the ravine: two towns of his voice, and now his ground. Bring the depot down with the demolition parties, each standing still at its wall while the charges go in, and send infantry up the west track for Adhal. Nothing wheeled crosses the ravine; buy a third party with the logistics to do both. Four porters are on the depot ground: a charge set within two tiles of them is billed, and a party levels whatever else it halts beside.",
   "briefing_sections": [
-    {"id": "situation", "text": "The depot is three buildings on the high northern shelf, seven and a half thousand between them. One ramp climbs to it from the south, and there is an eye on the spur beside the ramp that sees the yard at five tiles. What that eye sees, the tube shells."},
-    {"id": "mission", "text": "Bring all of it down inside five minutes."},
-    {"id": "execution", "text": "There is no dozer in Sur — that is two demolition parties, five seconds of charges at a time, standing still within two tiles of what they are dropping. The man every post in this basin has been reporting to is on the summit across the ravine, sixteen tiles the other way, and the ground falls away between you and him: a track climbs to him on the west side, and nothing wheeled crosses the ravine from the depot. Idit has had his voice for two towns and never once his ground. You cannot do both of those slowly. Buy a third party with the logistics if you want the depot and the crest inside the same seven minutes. Four porters are on the depot ground and the shelf behind it is five tiles from them."},
-    {"id": "notes", "text": "Charges do not care who is beside the wall: set one within two tiles of them and you are billed for it, and the party will level whatever else it halts beside."}
+    {"id": "situation", "text": "The depot is three buildings on the high northern shelf, one ramp up from the south, and the eye on the spur beside the ramp calls the tube onto whatever it sees. Karim Adhal is across the ravine: two towns of his voice, and now his ground."},
+    {"id": "mission", "text": "Bring the depot down with the demolition parties, each standing still at its wall while the charges go in, and send infantry up the west track for Adhal."},
+    {"id": "execution", "text": "Nothing wheeled crosses the ravine; buy a third party with the logistics to do both."},
+    {"id": "notes", "text": "Four porters are on the depot ground: a charge set within two tiles of them is billed, and a party levels whatever else it halts beside."}
   ],
   "briefing_image": "ui/plates/units/demo_squad.jpg",
   "aftermath": "Nothing fell on the north that morning, or the one after it. They took Adhal off the crest with the whole basin still in front of him. Brigade put a fourth star on the slip. The tubes came up a road, and the road is not in Sur.",
@@ -23,7 +23,7 @@
     },
     "defeat": {
       "speaker": "idit",
-      "text": "The depot is standing and he is on the reverse slope. Nothing about the north changes tonight."
+      "text": "We leave the basin without the depot and the man both down. Nothing about the north changes tonight."
     }
   },
   "map": {
@@ -76,14 +76,14 @@
       "primary": true,
       "target": "stockpile",
       "seconds": 300,
-      "text": "Raze the stockpile inside five minutes",
+      "text": "Raze the stockpile's three buildings inside five minutes",
       "say": {
         "speaker": "shai",
         "text": "Depot is down. That is what was coming over the wall at Tel Marum, and it is not coming again."
       },
       "say_on_fail": {
         "speaker": "shai",
-        "text": "Five minutes. The depot is standing and the parties that were going to bring it down are not."
+        "text": "Five minutes, and the depot is still standing. That was the order, and it is not done."
       }
     },
     {
@@ -115,14 +115,14 @@
       "target": "north_shelf",
       "count": 3,
       "seconds": 240,
-      "text": "Get three porters off the depot ground to the northern shelf",
+      "text": "Get three porters off the depot ground to the northern shelf inside four minutes",
       "say": {
         "speaker": "shai",
         "text": "Porters are on the shelf. Nothing of ours goes north of the yard for them."
       },
       "say_on_fail": {
         "speaker": "shai",
-        "text": "They are still on the yard and the charges are already set. Work round them or work slower."
+        "text": "Four minutes, and they are still on the yard. Work round them or work slower."
       }
     },
     {
@@ -258,7 +258,7 @@
   "triggers": [
     {
       "id": "the_tube_goes_west",
-      "label": "Battery displaces west",
+      "label": "The rocket battery pulls back west",
       "on": { "kind": "casualties_pct", "value": 40 },
       "do": { "kind": "withdraw_to", "group": "battery", "to": "battery_west" },
       "say": {
@@ -268,7 +268,7 @@
     },
     {
       "id": "he_goes_over_the_back",
-      "label": "Spotter goes over the crest",
+      "label": "Adhal goes over the back of the crest",
       "on": { "kind": "casualties_pct", "value": 50 },
       "do": { "kind": "withdraw_to", "group": "lantern", "to": "crest_reverse" },
       "say": {

@@ -91,6 +91,7 @@ import {
 import {
   commanderRankFailures,
   narrativeTextFailures,
+  objectiveRepeatFailures,
   challengeOverlayFailures,
   englishCatalogueFailures,
   englishUnitFailures,
@@ -1052,6 +1053,8 @@ const garrisonableSymbols = new Set(
     // validate_narrative.mjs, so they have their own direct fixture tests.
     failures.push(...removeTriggerFailures(mi, rel(file)));
     failures.push(...narrativeTextFailures(mi, rel(file)));
+    // GH-2075: no objective says the same phrase twice (three shipped with their timer doubled).
+    failures.push(...objectiveRepeatFailures(mi, rel(file)));
     // Shell upgrade Phase 0, Task 1: no developer id reaches the battlefield.
     // Every trigger a player can see fire (i.e. not `remove`) must carry a
     // human label. T1-a: `(mission, file)`, matching removeTriggerFailures/

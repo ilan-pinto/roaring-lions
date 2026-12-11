@@ -13,11 +13,11 @@
       "text": "That is everything the battalion will hand you. Next week none of it is a demonstration."
     }
   },
-  "briefing": "Nothing here is contested yet. The battalion has given you a corner of the training area, one rifle squad, and a drone over the far side of the range to spot for you. The rest arrives a piece at a time as you get to it. Learn what each of them is for. Nothing you lose here comes off the roster, and nothing you learn here is free later. Work through it at your own pace; nothing out here is trying to beat the clock.",
+  "briefing": "Nothing here is contested yet. The battalion has lent you a corner of the training area, one rifle squad, and a drone over the far side of the range. The rest arrives a piece at a time as you get to it, and there are people by the clinic waiting to be brought in. Learn what each piece is for. Nothing you lose here comes off the roster, and nothing you learn here is free later. Before you fire, hold the cursor over the target: the panel says whether the shot is worth taking.",
   "briefing_sections": [
-    {"id": "situation", "text": "Nothing here is contested yet. The battalion has given you a corner of the training area, one rifle squad, and a drone over the far side of the range to spot for you."},
-    {"id": "mission", "text": "The rest arrives a piece at a time as you get to it. Learn what each of them is for."},
-    {"id": "notes", "text": "Nothing you lose here comes off the roster, and nothing you learn here is free later. Work through it at your own pace; nothing out here is trying to beat the clock."}
+    {"id": "situation", "text": "Nothing here is contested yet. The battalion has lent you a corner of the training area, one rifle squad, and a drone over the far side of the range."},
+    {"id": "mission", "text": "The rest arrives a piece at a time as you get to it, and there are people by the clinic waiting to be brought in. Learn what each piece is for."},
+    {"id": "notes", "text": "Nothing you lose here comes off the roster, and nothing you learn here is free later. Before you fire, hold the cursor over the target: the panel says whether the shot is worth taking."}
   ],
   "briefing_image": "ui/plates/units/inf_squad.jpg",
   "map": {
@@ -82,7 +82,7 @@
       "target": "z_refuge",
       "count": 2,
       "seconds": 600,
-      "text": "Bring the two civilians to the refuge"
+      "text": "Bring two people to the refuge inside ten minutes"
     }
   ],
   "roe": {
@@ -112,7 +112,7 @@
   "triggers": [
     {
       "id": "contact_east",
-      "label": "Contact east, in the open",
+      "label": "Movement in the open to the east",
       "on": {
         "kind": "zone_entered",
         "zone": "z_field"
@@ -133,7 +133,7 @@
     },
     {
       "id": "contacts_ahead",
-      "label": "Four contacts on the range",
+      "label": "Contacts appear across the range",
       "on": {
         "kind": "zone_entered",
         "zone": "z_wall"
@@ -264,7 +264,7 @@
     },
     {
       "id": "contact_by_the_clinic",
-      "label": "Enemy digging by the clinic",
+      "label": "Enemy seen digging by the clinic",
       "on": {
         "kind": "zone_entered",
         "zone": "z_refuge"
@@ -288,7 +288,7 @@
     },
     {
       "id": "digger_at_the_camp",
-      "label": "Someone digging by the camp",
+      "label": "Someone is digging by the camp",
       "on": {
         "kind": "zone_entered",
         "zone": "z_muster"

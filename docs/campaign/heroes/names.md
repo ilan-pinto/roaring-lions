@@ -24,8 +24,7 @@ below are the spec's own. This screen changes none of them.
 15–22 October 1948, in the Negev (en.wikipedia, "Operation Yoav"). That is ground (b) of
 `names.md` §3, the same ground that rejected *Kilshon* and *Avak*. Two further hits make the name
 worse. Yoav was the Palmach codename of Yitzhak Dubno, and it gives its name to the Yoav Regional
-Council (en.wikipedia, "Yoav"). The best-known bearer is Yoav Gallant, Defence Minister during the
-war that storyline D12 transposes. Its replacement is **Sagi** (§2.2).
+Council (en.wikipedia, "Yoav"). The best-known bearer is Yoav Gallant, a former Defence Minister. Its replacement is **Sagi** (§2.2).
 
 **Rank.** All four are Captains. The storyline ladder (§2.1) defines no rank below Captain, so this
 screen coins none. Maya taking Shai's company when he makes Major needs exactly this rank: she
@@ -80,8 +79,8 @@ The procedure is `names.md` §3, adapted for a **person**, and it was run on 202
 **Two standards, stated so the lead can overrule either.**
 
 - **A given name** is judged on ground (b), a real unit, formation, operation, platform or system.
-  It is also judged on whether the name's search surfaces a specific event of the war D12
-  transposes. It is **not** rejected because other people bear it. Every common Hebrew given name
+  It is also judged on whether the name's search surfaces a specific event of a real recent
+  war in the region. It is **not** rejected because other people bear it. Every common Hebrew given name
   has an IDF officer among its bearers: Shai and Idit do. Nor is it rejected when a disambiguation
   page lists an unrelated people or deity under the same letters. A given name standing before a
   surname reads as a person, not as a word. This is the refinement `names.md` §3 already applies to
@@ -110,7 +109,7 @@ women and two men, as the concept set was.
 | Oded | **Oded Brigade**, a real IDF formation (ground b). Oded Lifshitz was a hostage |
 | Nir | Nir Oz and the Nir Oz attack are the first hits |
 | Yotam | *Killing of Alon Shamriz, Yotam Haim, and Samer Talalka* surfaces in the military probe |
-| Roi | Col. Roi Levy, killed in the war D12 transposes, surfaces in the military probe |
+| Roi | Col. Roi Levy, killed in a real recent war, surfaces in the military probe |
 | Eran | the exact title is an Indian archaeological site, and *Eran* is the Middle Persian name for Iran (a nationality) |
 | Niv | NIV, the New International Version of the Bible (faith), and the Nipah virus |
 | Lior | Dov Lior, a rabbi (faith, and inside the real conflict) |

@@ -34,7 +34,7 @@ const MILITIA_RANGE = 7; // data/units/enemy/militia_cell.json, rifles range_til
 describe('the data', () => {
   it('the retreat keeps its trigger, its group and its words, and walks to a marker that exists and is not north_exit', () => {
     expect([trigger.on.kind, trigger.on.value, trigger.do.kind, trigger.do.group]).toEqual(['casualties_pct', 33, 'withdraw_to', 'post']);
-    expect(trigger.label).toBe('The block commander is pulling north');
+    expect(trigger.label).toBe('Block commander leaves his post for the north');
     expect(trigger.do.to).toBe('commander_post');
     expect(trigger.do.to).not.toBe('north_exit');
     expect(mapJson.markers[trigger.do.to], 'the destination marker').toBeDefined();

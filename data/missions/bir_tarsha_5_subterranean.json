@@ -30,7 +30,7 @@
       "civ.hostages_recovered"
     ]
   },
-  "briefing": "Five routes run under the Fence Road toward the border. One was dug wide enough for a truck, which is the one that matters, and it is as far east as they could take it. Bring all five down inside six and a half minutes. The engineers take the charges, and the rest of you keep them alive until they are set. The engineers' survey found a concrete chamber at the head of the east route, with one person inside, alone. It is on the surface, and on a shorter clock: five and a half minutes. Walk that person out before the last charge goes, because the mission ends the moment the routes are down. The charges are the order; the person is yours to choose. A block commander holds the post east of the ridge. Once a third of the cells on this strip are down he walks north, and whatever is left of the Marj's cells walks with him. The light goes in ten minutes and the houses on the surface are lived in. More than ten Conduct lost ends it.",
+  "briefing": "Five routes run under the Fence Road toward the border, and the east one was dug wide enough for a truck. The engineers' survey found a concrete chamber at its head, on the surface, with one person inside, alone. Bring all five routes down: the engineers carry the charges, and everyone else keeps them alive until they are set. Walk that person out first if you choose to, because the mission ends the moment the last route falls. The houses above the routes are lived in, and more than ten Conduct lost ends it. Once a third of their cells are down, the block commander east of the ridge walks north and takes the rest with him.",
   "aftermath": "The Fence Road is quiet, and the border it ran beside is only a fence again. The Marj is not finished with, but it is behind the brigade, and the brigade has somewhere else to go.",
   "debrief": {
     "victory": {
@@ -39,7 +39,7 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "Not tonight. The routes are still open under the Fence, and the dusk is theirs now."
+      "text": "Not tonight. The routes under the Fence Road are not all down, and the dusk is theirs now."
     }
   },
   "starting_force": [
@@ -109,7 +109,7 @@
       "primary": true,
       "target": "fence_road",
       "seconds": 390,
-      "text": "Bring down the five routes under the Fence Road in six and a half minutes",
+      "text": "Bring down the five routes under the Fence Road inside six and a half minutes",
       "say": {
         "speaker": "idit",
         "text": "All five down. The Fence Road runs over nothing."
@@ -124,7 +124,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 10,
-      "text": "Lose no more than 10 Conduct",
+      "text": "Lose no more than ten Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past ten. The houses above the routes are the count now."
@@ -139,7 +139,7 @@
       "seconds": 330,
       "hostages": true,
       "carries": true,
-      "text": "Walk the person in the chamber out to the refuge",
+      "text": "Walk the person in the chamber out to the refuge inside five and a half minutes",
       "say": {
         "speaker": "idit",
         "text": "One out and walking, with time still on the clock. That is the one that counts."
@@ -150,7 +150,7 @@
       "type": "eliminate_hvt",
       "primary": false,
       "target": "bt5_block_commander",
-      "text": "Take the block commander",
+      "text": "Take out the block commander",
       "say": {
         "speaker": "shai",
         "text": "The post is ours. The routes under it can be taken in any order now."
@@ -296,7 +296,7 @@
   "triggers": [
     {
       "id": "bt5_commander_moves",
-      "label": "The block commander is pulling north",
+      "label": "Block commander leaves his post for the north",
       "on": {
         "kind": "casualties_pct",
         "value": 33
@@ -313,7 +313,7 @@
     },
     {
       "id": "bt5_chamber_reached",
-      "label": "The chamber is in reach",
+      "label": "Our soldiers reach the chamber",
       "on": {
         "kind": "zone_entered",
         "zone": "chamber_reach"

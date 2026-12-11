@@ -29,7 +29,7 @@
       "civ.hostages_recovered"
     ]
   },
-  "briefing": "One house on the north edge of Qasr Liwan, walled, with a single gate onto the lane, and one of the people taken at First Light is inside it. That is the whole of what I have, and I have had it for six hours. Find the guard on that gate, then walk that one person out through it and across the north road to the extraction, eight tiles from the courtyard. You have five minutes. The street twelve tiles west of the house is asleep, and anything of ours over that courtyard wakes it, the drone included. It wakes on its own in three minutes regardless. So the house is looked at from the lane, never from above it. Spend the drone on the rest of the edge. A mortar on the edge is laid on that courtyard and cannot reach the extraction, so the walk out is the dangerous half. There are posts on both approaches I cannot place, and each one you find is one the next fight does not have to. The houses round that gate are lived in. Nothing you brought is heavy enough to cost you there, a called barrage is, and more than ten Conduct lost tonight ends it. One person out of one gate; the street is not the objective, so do not make it one.",
+  "briefing": "One of the people taken at First Light is inside a walled house on the north edge of Qasr Liwan, with one gate onto the lane and one guard thought to be on it. The street twelve tiles west is asleep, and wakes on its own in three minutes. Find the guard from the lane, then walk that one person out through the gate and across the north road to the extraction. The street is not the objective, so do not make it one. Anything of ours over the courtyard wakes the street at once, the drone included, so look at the house from the lane and spend the drone on the rest of the edge.",
   "dispatch": "Beit Sahwan is held, and the man who dug it was taken at its shaft head. Up the coast road is the Marj's city, Qasr Liwan, prepared for years to be fought for from inside.",
   "debrief": {
     "victory": {
@@ -112,7 +112,7 @@
       "count": 1,
       "seconds": 300,
       "hostages": true,
-      "text": "Walk one person out to the north road",
+      "text": "Walk the one person out to the north road inside five minutes",
       "say": {
         "speaker": "shai",
         "text": "One out and on the road. Get clear of the edge before it finishes waking."
@@ -127,7 +127,7 @@
       "type": "no_collateral_above",
       "primary": true,
       "threshold": 10,
-      "text": "Lose no more than 10 Conduct",
+      "text": "Lose no more than ten Conduct",
       "say_on_fail": {
         "speaker": "shai",
         "text": "That is past ten on this street, and past ten is the night."
@@ -276,7 +276,7 @@
   "triggers": [
     {
       "id": "the_street_heard_the_courtyard",
-      "label": "The street heard the courtyard",
+      "label": "The street wakes to movement over the courtyard",
       "on": {
         "kind": "zone_entered",
         "zone": "ql_house_yard"
@@ -293,7 +293,7 @@
     },
     {
       "id": "the_street_wakes",
-      "label": "The street west of the house is waking",
+      "label": "The street west of the house wakes",
       "on": {
         "kind": "timer_s",
         "value": 180
