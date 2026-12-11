@@ -5,24 +5,26 @@
  * This is the guard. It drives EVERY route of `ACCOUNT_ROUTES` once (the money routes with the credits flag open, so the
  * credit answers are walked too), and goes red when:
  *   1. any answer, at any depth, has a key made of a purchase word (`price`, `checkout`, `sku`, ...);
- *   2. a `paid` key turns up anywhere but the legacy zero fields below, or one of them is not the number 0;
+ *   2. a `paid` key turns up anywhere but the legacy zero fields below, or one of them is not the number 0 (a JSON text
+ *      column of the export is parsed and walked too, and an all-lowercase compound such as `unitprice` is read as its parts);
  *   3. a route is added to the table without being walked here (or exempted, with a reason), or a path of the table is a
  *      purchase word;
  *   4. a purchase path is asked of the live dispatcher and answers anything but its own 404.
  *
  * The deny-lists and the allow-list are LITERALS in this file: none is imported from the code under test, so adding a
  * field there cannot also add it here. The legacy zeros are the wire shape the app and the saved files still carry
- * (`WalletView.paid: 0`, a receipt's `coins.paid`, the exported `paid` and `paid_delta` columns); `walletWrite` throws on
- * a non-zero one. They are pinned to the number 0 at exactly these paths. Whether the zeros themselves go is a wire change
+ * (`WalletView.paid: 0`, a receipt's `coins.paid`, a track entitlement's `paidTiers`, the exported `paid` and `paid_delta`
+ * columns); `walletWrite` throws on a non-zero one. They are pinned to the number 0 at exactly these paths. Whether the zeros themselves go is a wire change
  * for the app and the saved files, not this guard's.
  *
  * Adds no query to any route: it only reads what the routes already answer.
  */
 import { parseWorld, worldMissionIds } from '@lions/economy';
 import { world } from '@lions/data';
+import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import { describe, expect, it } from 'vitest';
 import { ACCOUNT_ROUTES, handleAccount, matchPath } from './routes';
-import { accountHarness, seedFullMember, seedWalletMember, testCouponTable } from './test-kit';
+import { accountHarness, seedFullMember, seedWalletMember, setWalletEntitlements, testCouponTable } from './test-kit';
 
 const DAY = 86_400_000;
 const T0 = 20_000 * DAY + 3_600_000;
@@ -41,14 +43,19 @@ const DENIED_WORDS: ReadonlySet<string> = new Set([
   'price', 'prices', 'pricing', 'purchase', 'purchases', 'purchased', 'checkout', 'sku', 'skus', 'payment', 'payments', 'billing',
   'invoice', 'invoices', 'subscription', 'subscriptions', 'stripe', 'paypal', 'cart', 'currency', 'iap', 'buy', 'bought', 'order', 'orders',
 ]);
+/** The words long enough to be read INSIDE an all-lowercase compound key (`unitprice`, `checkouturl`), where no word break
+ *  shows. The short ones (`sku`, `cart`, `iap`, `buy`, `order`) stay whole-word only: `border` and `reorder` are not orders. */
+const COMPOUND_WORDS: readonly string[] = [
+  'price', 'purchase', 'checkout', 'payment', 'billing', 'invoice', 'subscription', 'stripe', 'paypal', 'currency',
+];
 /** The same words as a path segment of a route (`checkout`, `purchase/start`). `spend` and `credits/spend` are the earned-coin
  *  and earned-credit Buys, which pay nothing in money, so `spend` is not here. */
 const DENIED_SEGMENTS: readonly string[] = [
   'price', 'prices', 'purchase', 'purchases', 'checkout', 'sku', 'skus', 'pay', 'payment', 'payments', 'billing', 'invoice', 'invoices',
   'subscribe', 'subscription', 'subscriptions', 'stripe', 'paypal', 'cart', 'iap', 'buy', 'order', 'orders', 'store', 'shop', 'redeem-purchase',
 ];
-/** The only places a `paid` word may stand, each a number that must be 0. `[]` is any array index. A leaf is named by the
- *  path from the answer's root. */
+/** The only places a `paid` word may stand, each a number that must be 0. `[]` is any array index and `*` is any one key (a
+ *  unit id, a track). A leaf is named by the path from the answer's root. */
 const LEGACY_ZERO_PATHS: ReadonlySet<string> = new Set([
   '.wallet.paid', // spend, coupon, reset-free, victory
   '.wallet.receipts[].coins.paid',
@@ -56,12 +63,19 @@ const LEGACY_ZERO_PATHS: ReadonlySet<string> = new Set([
   '.state.wallet.receipts[].coins.paid',
   '.tables.wallet[].paid', // export
   '.tables.coin_journal[].paid_delta',
+  // A track entitlement's `paidTiers` (economy's TrackEntitlement): how many tiers a paid coin bought, always 0 now. The
+  // upgrades of a wallet are keyed by unit, then by track. `entitlements.units.<id>.paid` is NOT here: it stays refused.
+  '.wallet.entitlements.upgrades.*.*.paidTiers',
+  '.state.wallet.entitlements.upgrades.*.*.paidTiers',
+  '.tables.wallet[].entitlements.upgrades.*.*.paidTiers',
 ]);
 /** `paid` and `campaign_paid` of the brigade credit record are what a mission PAID IN CREDITS to the player (an earned
  *  improvement record), not money. They are an object (or its JSON text in the export), never a number to compare with 0. */
 const CREDIT_RECORD_PATHS: ReadonlySet<string> = new Set([
   '.tables.brigade_state[].paid',
   '.tables.brigade_state[].campaign_paid',
+  '.tables.campaign_state[].brigade.paid', // the stored campaign's brigade account, JSON text in the export
+  '.tables.campaign_state[].brigade.campaign_paid',
   '.credits.paid',
   '.credits.campaign_paid',
   '.credits.row.paid',
@@ -92,6 +106,29 @@ const NOT_WALKED_TO_SUCCESS: ReadonlySet<string> = new Set([
 
 // ---- The walker ---------------------------------------------------------------------------------------------------
 
+/** A path against a list entry: `*` stands for exactly one key. */
+function pathIn(list: Iterable<string>, path: string): boolean {
+  for (const p of list) {
+    const re = new RegExp(`^${p.split('*').map((x) => x.replace(/[.[\]]/g, '\\$&')).join('[^.\\[\\]]+')}$`);
+    if (re.test(path)) return true;
+  }
+  return false;
+}
+
+/** The parsed value of a string that is JSON text of an object or array (the export's `entitlements`, `detail`, `brigade` and
+ *  slot `body` columns), else the value itself. */
+function unwrapText(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  const t = v.trim();
+  if (!(t.startsWith('{') || t.startsWith('['))) return v;
+  try {
+    const parsed: unknown = JSON.parse(t);
+    return parsed !== null && typeof parsed === 'object' ? parsed : v;
+  } catch {
+    return v;
+  }
+}
+
 const words = (key: string): string[] =>
   key
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -101,22 +138,32 @@ const words = (key: string): string[] =>
 
 interface Leaf { path: string; key: string; value: unknown }
 function leaves(v: unknown, path = ''): Leaf[] {
-  if (Array.isArray(v)) return v.flatMap((x) => leaves(x, `${path}[]`));
-  if (v !== null && typeof v === 'object') return Object.entries(v).flatMap(([k, x]) => [{ path: `${path}.${k}`, key: k, value: x }, ...leaves(x, `${path}.${k}`)]);
+  if (Array.isArray(v)) return v.flatMap((x) => leaves(unwrapText(x), `${path}[]`));
+  if (v !== null && typeof v === 'object') {
+    return Object.entries(v).flatMap(([k, x]) => [{ path: `${path}.${k}`, key: k, value: x }, ...leaves(unwrapText(x), `${path}.${k}`)]);
+  }
   return [];
 }
+
+/** A key's own purchase words: whole words, plus the long ones read inside an all-lowercase compound. */
+function purchaseWords(key: string): string[] {
+  const w = words(key);
+  const squashed = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return [...new Set([...w.filter((x) => DENIED_WORDS.has(x)), ...COMPOUND_WORDS.filter((x) => squashed.includes(x))])];
+}
+/** A key is a `paid` field when `paid` is one of its words or sits inside an all-lowercase compound (`paidcoins`). */
+const isPaidKey = (key: string): boolean => words(key).includes('paid') || key.toLowerCase().includes('paid');
 
 /** Every complaint about one answer: a denied word in a key, or a `paid` word anywhere but where it is allowed. */
 function complaints(answer: unknown): string[] {
   const out: string[] = [];
   for (const { path, key, value } of leaves(answer)) {
-    const w = words(key);
-    const denied = w.filter((x) => DENIED_WORDS.has(x));
+    const denied = purchaseWords(key);
     if (denied.length > 0) out.push(`${path}: key has the purchase word "${denied[0]}"`);
-    if (!w.includes('paid')) continue;
-    if (LEGACY_ZERO_PATHS.has(path)) {
+    if (!isPaidKey(key)) continue;
+    if (pathIn(LEGACY_ZERO_PATHS, path)) {
       if (value !== 0) out.push(`${path}: the legacy paid field is ${JSON.stringify(value)}, not the number 0`);
-    } else if (!CREDIT_RECORD_PATHS.has(path)) {
+    } else if (!pathIn(CREDIT_RECORD_PATHS, path)) {
       out.push(`${path}: a paid field outside the legacy zeros`);
     }
   }
@@ -147,6 +194,9 @@ async function walkEveryRoute(): Promise<Walked[]> {
   // A second database: a member with a row in EVERY table (it is also called `m1`), for the full export and the match list.
   const h2 = accountHarness({ now: T0 });
   const full = await seedFullMember(h2.db, T0);
+  // The member holds an upgrade on the coin path, so the answers that carry the wallet carry a track entitlement (and its
+  // `paidTiers`), the real wire shape of a member who bought one.
+  await setWalletEntitlements(h.db, 'm1', { units: {}, upgrades: { mbt_lavi: { firepower: { tier: 1, paidTiers: 0 } } } });
   await h.db.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('credits', 'open', 1)").run();
   const fields = { balance: 2000, earned_total: 2000, paid: {}, campaign_paid: {}, unlocks: [] as string[], upgrades: {} };
   await h.db
@@ -188,13 +238,14 @@ async function walkEveryRoute(): Promise<Walked[]> {
   await hit('POST', 'credits/spend', { cookie, body: { op_id: op(), item: 'unit', unitId: 'mbt_lavi' } });
   await hit('POST', 'spend', { cookie, body: { op_id: op(), item: 'unit', unitId: 'dozer_d9' } });
   await hit('POST', 'coupon', { cookie, body: { op_id: op(), code: CODE } });
-  await hit('POST', 'reset-free', { cookie, body: { op_id: op() } });
-  await hit('POST', 'credits/new-campaign', { cookie, body: { op_id: op() } });
-  await hit('POST', 'credits/settle', { cookie, body: { op_id: op() } });
+  // Before reset-free, which empties the wallet: the claim answers the member's wallet with the upgrade it still holds.
   await hit('POST', 'claim', {
     cookie,
     body: { op_id: op(), device_id: DEVICE, campaign: null, slots: [], wallet: { coins: { free: 10, paid: 0 }, entitlements: { units: {}, upgrades: {} } }, coupons: [] },
   });
+  await hit('POST', 'reset-free', { cookie, body: { op_id: op() } });
+  await hit('POST', 'credits/new-campaign', { cookie, body: { op_id: op() } });
+  await hit('POST', 'credits/settle', { cookie, body: { op_id: op() } });
   await hit('DELETE', 'identity/nope', { cookie, body: { op_id: op() } });
   await hit('POST', 'steam/start', { body: {} });
   await hit('GET', 'steam/return');
@@ -225,11 +276,11 @@ describe('no route under /api/account/ serves a paid field or a purchase path (G
       'POST claim', 'POST credits/spend', 'POST credits/new-campaign', 'POST credits/settle', 'PUT campaign', 'PATCH profile',
     ]) expect(status(key), key).toContain(200);
     // Each legacy zero path is reached by some answer (an allow-list entry nothing reaches is dead and hides a drift).
-    const reached = new Set(walked.flatMap((w) => leaves(w.body).filter((l) => words(l.key).includes('paid')).map((l) => l.path)));
-    for (const p of LEGACY_ZERO_PATHS) expect(reached.has(p), p).toBe(true);
+    const reached = new Set(walked.flatMap((w) => leaves(w.body).filter((l) => isPaidKey(l.key)).map((l) => l.path)));
+    for (const p of LEGACY_ZERO_PATHS) expect([...reached].some((r) => pathIn([p], r)), p).toBe(true);
     for (const p of ['.tables.brigade_state[].paid', '.tables.brigade_state[].campaign_paid']) expect(reached.has(p), p).toBe(true);
     // Nothing paid was seen that is not on one of the two lists.
-    for (const p of reached) expect(LEGACY_ZERO_PATHS.has(p) || CREDIT_RECORD_PATHS.has(p), p).toBe(true);
+    for (const p of reached) expect(pathIn(LEGACY_ZERO_PATHS, p) || pathIn(CREDIT_RECORD_PATHS, p), p).toBe(true);
   });
 
   it('every route of the table is walked here, or named in NOT_WALKED_TO_SUCCESS with its reason', async () => {
@@ -239,8 +290,14 @@ describe('no route under /api/account/ serves a paid field or a purchase path (G
     expect(table.filter((k) => !seen.has(k) && !NOT_WALKED_TO_SUCCESS.has(k))).toEqual([]);
     // Every call of the walk was a real route (a typo would walk nothing).
     expect([...seen].filter((k) => k.endsWith('(no such route)'))).toEqual([]);
-    // The exemptions are all in the table or are the branch pair that BRANCHES_OPEN keeps out of it today.
-    for (const k of NOT_WALKED_TO_SUCCESS) if (!k.includes('branch/')) expect(table, k).toContain(k);
+    // The exemptions are all in the table, except the branch pair, which is exempt only while BRANCHES_OPEN keeps it out of
+    // the table: the day the switch opens, those two routes are in the table and must be walked, so this goes red.
+    for (const k of NOT_WALKED_TO_SUCCESS) {
+      if (k.includes('branch/')) {
+        expect(BRANCHES_OPEN, `${k} is exempt only while BRANCHES_OPEN is false: walk it`).toBe(false);
+        expect(table, k).not.toContain(k);
+      } else expect(table, k).toContain(k);
+    }
   });
 
   it('no path of the router table is a purchase word, and the dispatcher answers a purchase path with its own 404', async () => {
@@ -273,6 +330,30 @@ describe('the guard itself fails on what it guards against (a constructed input 
     expect(complaints({ wallet: { free: 1, paid: 0 } })).toEqual([]);
     expect(complaints({ wallet: { free: 1, paid: 1 } })).toEqual(['.wallet.paid: the legacy paid field is 1, not the number 0']);
     expect(complaints({ wallet: { receipts: [{ coins: { free: 1, paid: '0' } }] } })).toEqual(['.wallet.receipts[].coins.paid: the legacy paid field is "0", not the number 0']);
+  });
+  it('a track entitlement\'s paidTiers is a legacy zero, only at the upgrades path and only as 0; a unit entitlement paid stays refused', () => {
+    const up = (paidTiers: unknown) => ({ wallet: { entitlements: { units: {}, upgrades: { mbt_lavi: { firepower: { tier: 1, paidTiers } } } } } });
+    expect(complaints(up(0))).toEqual([]);
+    expect(complaints(up(2))).toEqual(['.wallet.entitlements.upgrades.mbt_lavi.firepower.paidTiers: the legacy paid field is 2, not the number 0']);
+    expect(complaints({ wallet: { entitlements: { units: { mbt_lavi: { paid: true } }, upgrades: {} } } })).toEqual([
+      '.wallet.entitlements.units.mbt_lavi.paid: a paid field outside the legacy zeros',
+    ]);
+    // Not at another depth: the wildcard is one key, not any number of them.
+    expect(complaints({ wallet: { entitlements: { upgrades: { mbt_lavi: { paidTiers: 0 } } } } }).length).toBe(1);
+  });
+  it('a JSON text column is parsed before it is walked', () => {
+    const entitlements = JSON.stringify({ units: { x: { paid: true } }, upgrades: {} });
+    expect(complaints({ tables: { wallet: [{ entitlements }] } })).toEqual(['.tables.wallet[].entitlements.units.x.paid: a paid field outside the legacy zeros']);
+    expect(complaints({ tables: { coin_journal: [{ detail: JSON.stringify({ sku: 'a' }) }] } })).toEqual(['.tables.coin_journal[].detail.sku: key has the purchase word "sku"']);
+    expect(complaints({ tables: { slot: [{ body: JSON.stringify({ account: { price: 1 } }) }] } })).toEqual(['.tables.slot[].body.account.price: key has the purchase word "price"']);
+    expect(complaints({ note: 'not json {', other: '[unclosed' })).toEqual([]);
+  });
+  it('an all-lowercase compound key is read as its parts: unitprice, checkouturl, paidcoins', () => {
+    expect(complaints({ unitprice: 5 })).toEqual(['.unitprice: key has the purchase word "price"']);
+    expect(complaints({ checkouturl: 'x' })).toEqual(['.checkouturl: key has the purchase word "checkout"']);
+    expect(complaints({ paidcoins: 1 })).toEqual(['.paidcoins: a paid field outside the legacy zeros']);
+    // The short words stay whole-word only: these are not purchases.
+    expect(complaints({ border: 1, reorder: 2, cartography: 3, ibuyer: 4 })).toEqual([]);
   });
   it('the brigade credit record is not money, and a field that only looks like one is not flagged', () => {
     expect(complaints({ tables: { brigade_state: [{ paid: '{"m":40}', campaign_paid: '{}' }] } })).toEqual([]);
