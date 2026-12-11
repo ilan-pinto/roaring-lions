@@ -101,7 +101,7 @@ describe('ci.yml jobs are not sized below their measured worst case', () => {
     'visual-routes': 34, // ui:routes 21.5 x 1.48 ~31.8 + setup ~1.5: the visual critical path
     'visual-shots': 31, // ui:shots 19 x 1.48 ~28.1 + index and uploads ~1 + setup ~1.5 (report only)
     'visual-backends': 44,
-    'visual-parity': 35,
+    'visual-parity': 58, // GH-2168: the legacy arm alone MEASURED 53.8 min (slowest of the last 20 dev runs, 11 Dec) + setup ~4
     memory: 23,
     determinism: 3,
     changes: 1,

@@ -1128,17 +1128,25 @@ jobs:
     # GH-2168: off pull requests. `!cancelled()` alone would still run it on a PR, after its skipped `needs`, so the event is named here too.
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
-    # last 20 runs 17-35 min; 1.6x the slowest
-    timeout-minutes: 55
+    # GH-2168: the JOB limit must never be the one that fires. A job that hits its own `timeout-minutes` ends "cancelled", which
+    # `continue-on-error` does not cover, so the whole dev run read cancelled and was re-run (runs 48402531033, 48440974153,
+    # 48592408754, 48680262052, 48715024549: each at exactly 55 min, inside the legacy arm, which now takes 33-54 min). So every
+    # step carries its own limit (a step that hits one FAILS, and fails softly here), and the job's is above their sum, with room
+    # for the runner's set-up and post steps (`report-only-timeouts.test.ts` pins both).
+    timeout-minutes: 135
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 3
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 3
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        timeout-minutes: 5
       # Key the browser cache by Ubuntu release as well as runner.os (which is only
       # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
       # restored onto 26.04, `playwright install` found the directory and fetched
@@ -1148,15 +1156,18 @@ jobs:
       # env context, hence the os-release read.)
       - name: Runner Ubuntu release (Playwright cache key)
         id: osrel
+        timeout-minutes: 1
         run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 5
         with:
           path: ~/.cache/ms-playwright
           key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        timeout-minutes: 10
         run: |
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
@@ -1166,21 +1177,30 @@ jobs:
           exit 1
       - name: Download the node arms' captures
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
         continue-on-error: true
         with:
           pattern: visual-backend-output-*
           path: parity-in
       - name: Legacy-matched arm (--match-node)
+        id: arm
+        # 1.4x the slowest of the last 20 dev runs (53.8 min). Past it the step FAILS and the report below still runs on whatever
+        # the arm wrote, saying it timed out; the run stays green.
+        timeout-minutes: 75
+        continue-on-error: true
         run: |
           set +e
           pnpm golden-baseline -- --match-node --port=5187 --out-dir=visual-parity-legacy
           echo "match-node arm exit: $? (3 is expected: it reads no baseline)"
           exit 0
       - name: Parity report
+        timeout-minutes: 5
         run: |
           set +e
           {
             echo "### visual-parity (REPORT-ONLY)"
+            echo ""
+            echo "legacy-matched arm: ${{ steps.arm.outcome }} (a failure is its 75 min step limit or a crash, and the readings below are then partial)"
             for key in webgl2 webgpu; do
               echo ""
               echo "#### $key"
@@ -1192,6 +1212,7 @@ jobs:
           exit 0
       - name: Upload captures
         if: always()
+        timeout-minutes: 5
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
