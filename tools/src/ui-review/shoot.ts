@@ -121,6 +121,7 @@ import {
 } from '../golden-diff/browser';
 import { garageSeedScript } from './garage-seed';
 import { assertOutcomeStillPresent, OutcomeMomentDismissedError } from './outcome-guard';
+import { ARM_OUTCOME_HOLD_SCRIPT, OUTCOME_HOLD_INIT_SCRIPT, RELEASE_OUTCOME_HOLD_SCRIPT } from './outcome-hold';
 import { claimPort } from './port';
 import { musicOffInitScript } from './music-off';
 import { bootBattlefield, makeSkipState } from './boot-battlefield';
@@ -828,6 +829,8 @@ try {
       deviceScaleFactor: 1,
     });
     await ctx.addInitScript(musicOffInitScript());
+    // GH-1409: inert until armed, just before the scripted defeat below (outcome-hold.ts).
+    await ctx.addInitScript(OUTCOME_HOLD_INIT_SCRIPT);
     const page = await ctx.newPage();
     page.setDefaultTimeout(30000);
 
@@ -1168,6 +1171,9 @@ try {
     // same dev hook `perf/wreck-captures.ts` uses) and step until `checkEnd`
     // notices -- a script can force a wipe without knowing anything about
     // THIS mission's objectives.
+    // GH-1409: armed BEFORE the wipe, so the moment's own 2600 ms timer parks from the instant it is set. On SwiftShader the hold ran out
+    // before the photograph (or before the wait below even saw the moment) on every CI run read; parked, it stays up until the skip click.
+    if (!(await page.evaluate(ARM_OUTCOME_HOLD_SCRIPT))) console.log('  25-outcome-defeat: the outcome hold is not installed on this page; the moment keeps its 2600 ms');
     await page.evaluate(() => {
       const w = (window as LionsWindow).__lions;
       if (!w) return;
@@ -1247,6 +1253,8 @@ try {
     } else if (reportIsUp(defeatWait.state)) {
       await shot(page, dir, '17-debrief');
     }
+    // The skip click above has normally cleared the parked timer already (0 run); this disarms the page either way.
+    await page.evaluate(RELEASE_OUTCOME_HOLD_SCRIPT).catch(() => 0);
 
     await ctx.close();
 
@@ -1292,6 +1300,7 @@ try {
         deviceScaleFactor: 1,
       });
       await winCtx.addInitScript(musicOffInitScript());
+      await winCtx.addInitScript(OUTCOME_HOLD_INIT_SCRIPT);
       const winPage = await winCtx.newPage();
       winPage.setDefaultTimeout(30000);
       await winPage.goto(url(`/mission/${MISSION}`), { waitUntil: 'load' });
@@ -1318,6 +1327,9 @@ try {
       // matching `capture-protocol.ts`'s own "stop the loop before the
       // settle, not after" rule for exactly this reason.
       await winPage.evaluate(FREEZE_FOR_SCREENSHOT_SCRIPT);
+      // GH-1409: the freeze stops the frame loop, not the moment's own `setTimeout` hold, and the frozen screenshot still outlasted that
+      // hold in every CI run read ("DISMISSED BEFORE ITS PHOTOGRAPH", seven of seven). Parked from before the plan, it waits for the shot.
+      if (!(await winPage.evaluate(ARM_OUTCOME_HOLD_SCRIPT))) console.log('  24-outcome-victory: the outcome hold is not installed on this page; the moment keeps its 2600 ms');
       await settle(winPage, 1500);
       await winPage.evaluate((plan) => {
         const L = (window as LionsWindow).__lions;
@@ -1368,6 +1380,7 @@ try {
           dir
         );
       }
+      await winPage.evaluate(RELEASE_OUTCOME_HOLD_SCRIPT).catch(() => 0);
       await winCtx.close();
     }
   }
