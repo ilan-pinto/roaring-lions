@@ -1,0 +1,44 @@
+# DEMO (GH-1409), removed by the next commit: the 1400x900 ui:shots walk alone, on this branch, to show on CI's SwiftShader that the
+# outcome hold (tools/src/ui-review/outcome-hold.ts) keeps 24-outcome-victory and 25-outcome-defeat. visual-shots is off pull requests
+# (GH-2168), so a PR run would not show it. Same setup and command as ci.yml's visual-shots job.
+name: gh1409-shots-demo
+on:
+  push:
+    branches: [claude/gh1409-ui-shots-ci]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium
+        timeout-minutes: 10
+        run: pnpm --filter @lions/tools exec playwright install --with-deps chromium
+      - name: ui:shots -- every shell screen at 1400x900
+        continue-on-error: true
+        timeout-minutes: 30
+        run: pnpm ui:shots -- --port=5176 --res=1400x900 --out=ui-shots-output
+      - name: Count the captures
+        if: always()
+        timeout-minutes: 2
+        run: |
+          ls ui-shots-output/1400x900 | sort
+          echo "captures: $(ls ui-shots-output/1400x900/*.png | wc -l)"
+          for s in 24-outcome-victory 25-outcome-defeat 17-debrief; do test -f "ui-shots-output/1400x900/$s.png" && echo "$s: present" || echo "$s: MISSING"; done
+      - name: Upload the captures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-shots-demo
+          path: ui-shots-output
+          if-no-files-found: warn
+          retention-days: 3
+          compression-level: 0
