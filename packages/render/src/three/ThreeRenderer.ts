@@ -175,6 +175,7 @@ import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, with
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
 import { fitShadowBox, type ShadowFitMode, type ShadowFitResult } from './shadow-fit';
+import { nextFarShadow, setFarShadow } from './units/far-shadow';
 import { WORLD_PER_LEVEL as SHADOW_WORLD_PER_LEVEL } from './terrain/shared';
 import {
   BOUNCE_KEY,
@@ -2377,6 +2378,8 @@ export class ThreeRenderer implements Renderer {
    * only on a change, so a steady zoom costs one comparison a frame.
    */
   private kitLodFar: boolean | null = null;
+  /** GH-2067: whether foot figures are out of the sun's shadow pass (`units/far-shadow.ts`); flips with hysteresis on `camera.zoom`. */
+  private farShadow = false;
   /** The pixel ratio `init` handed the WebGL renderer, kept for
    *  `updateKitLod` (1 until then). */
   private pixelRatio = 1;
@@ -5025,6 +5028,11 @@ export class ThreeRenderer implements Renderer {
    *  live at draw time with nothing cached in between, and `buildTrailInput`
    *  below does the same, so this gate governs only the GPU rebuild, not a
    *  separate computation. */
+  /** GH-2067: the far-shadow state for this frame; each foot figure applies it in `updateMeshUnits`. */
+  private updateFarShadow(): void {
+    this.farShadow = nextFarShadow(this.farShadow, this.camera.zoom);
+  }
+
   /** See `kitLodFar`. */
   private updateKitLod(): void {
     const far = kitLodIsFar(this.camera.zoom, this.pixelRatio);
@@ -5100,6 +5108,7 @@ export class ThreeRenderer implements Renderer {
     // the next frame rather than lost to whichever caller built first.
     if (this.showcasePending) this.stampDecalShowcase();
     if (this.rubbleShowcasePending) this.stampRubbleShowcase();
+    this.updateFarShadow();
     this.updateMeshUnits(alpha, dtMs);
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
@@ -11341,6 +11350,7 @@ export class ThreeRenderer implements Renderer {
         this.scene.add(entity.root);
       }
 
+      setFarShadow(entity.root, this.farShadow);
       const simX = this.prevX[i] + (this.curX[i] - this.prevX[i]) * alpha;
       const simY = this.prevY[i] + (this.curY[i] - this.prevY[i]) * alpha;
       // GH-1225 slice 2: a garrisoned unit in a CUT building is drawn at its station (presentation only; the sim is not

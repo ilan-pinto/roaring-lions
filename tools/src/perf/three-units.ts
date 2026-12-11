@@ -618,7 +618,14 @@ export interface CheckpointReport {
   synced: SampleStats | null;
   /** The draw-call census of `CENSUS_FRAMES` consecutive frames, read by hand (`readCensus`). */
   census: DrawCensus;
+  /** GH-2067: the same checkpoint read again with the camera zoomed out to `FAR_CENSUS_ZOOM`, where foot figures leave the
+   *  sun's shadow pass. Census-only runs, at `FAR_CENSUS_TARGET` alone (a SwiftShader frame costs seconds). */
+  farCensus?: DrawCensus;
 }
+
+/** GH-2067: the zoom of the far census, below `FAR_SHADOW_ZOOM` (0.6) with room to spare, and the one checkpoint it is read at. */
+export const FAR_CENSUS_ZOOM = 0.5;
+export const FAR_CENSUS_TARGET = 300;
 
 /** One frame's submissions: `renderer.info.render` summed over every pass of one `frame()` (shadow, AO pre-pass, scene,
  *  post), with `autoReset` off -- the method `low-end.ts` and `fx-cost.ts` use. three's default auto-reset zeroes the
@@ -876,6 +883,17 @@ async function measureCheckpoint(
   const warmup = censusOnly ? 2 : RENDER_WARMUP_FRAMES;
   for (let i = 0; i < warmup; i++) renderer.frame(1, dtMs);
   const census = readCensus(renderer, CENSUS_FRAMES, dtMs);
+  let farCensus: DrawCensus | undefined;
+  if (censusOnly && target === FAR_CENSUS_TARGET) {
+    // The same world, only the camera pulled back; put it back afterwards so the next checkpoint reads at play zoom.
+    const cam = renderer.camera;
+    const zoom = cam.zoom;
+    cam.zoom = FAR_CENSUS_ZOOM;
+    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+    farCensus = readCensus(renderer, CENSUS_FRAMES, dtMs);
+    cam.zoom = zoom;
+    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+  }
   let render: SampleStats | null = null;
   let synced: SampleStats | null = null;
   if (!censusOnly) {
@@ -909,6 +927,7 @@ async function measureCheckpoint(
     render,
     synced,
     census,
+    ...(farCensus === undefined ? {} : { farCensus }),
   };
 }
 
