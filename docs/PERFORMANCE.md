@@ -144,6 +144,90 @@ Two more twins tried to load the GPU and do not count as falsifications. `--dpr=
 
 **What R2 does not say.** It is a sandbox with no orders: no attack, no blasts, almost no pathing. A battle's tick and its effects land on the same frames, and `low-end.ts`'s fight and blast windows ("Low-end" below) are that instrument. It says nothing about a 120 Hz display, about DPR 2 on `high`, about R1's own world, or about a machine other than this M3 Pro.
 
+## Pixel cost at DPR 2: the post chain per pass, and a pixel budget per preset (GH-2069, 2026-12-08)
+
+This is item C5 of `docs/superpowers/plans/2026-12-04-commercial-readiness-plan.md` ("Pixel cost: the synced remainder grows 11 to 18 ms with DPR. Resolution scale, post chain cost, per-preset DPR cap"). It builds on R1's bench (the 300 checkpoint below) and answers one question: when a Retina screen doubles the pixel ratio, where do the extra milliseconds go, and which lever buys them back.
+
+**R3. At 300 living units (267 at tick 135) on an Apple M3 Pro through ANGLE/Metal, 1280x720 CSS: going from DPR 1 to DPR 2 adds 7-8 ms to the synced frame on `medium` and `low` (and about 10 ms on `high`), while the submit time barely moves. At DPR 2 the post passes cost 1.0-2.5 ms in all on `medium` and `low`, and grew by about 1 ms of the 7-8. Most of the growth is the scene pass filling four times the pixels, so only a cap on the pixel ratio buys it back. With the proposed budget (`medium` capped at 1.5, `low` at 1), the synced remainder at DPR 2 falls from 20.3-21.1 to 15.9-16.3 ms on `medium` and from 18.6-19.2 to 12.4-12.9 ms on `low`. `high` is unchanged by construction.**
+
+### The budget (PROPOSED, the lead's call)
+
+`packages/render/src/three/pixel-budget.ts`: pixel ratio = min(devicePixelRatio, the preset's cap) x the preset's resolution scale.
+
+| preset | cap | resolution scale | buffer at 1280x720 CSS, DPR 2 | buffer at DPR 1 |
+|---|---|---|---|---|
+| `high` | 2 (pinned) | 1 | 2560x1440 (unchanged) | 1280x720 (unchanged) |
+| `medium` | 1.5 | 1 | 1920x1080 (56% of the pixels) | 1280x720 (unchanged) |
+| `low` | 1 | 1 | 1280x720 (25% of the pixels) | 1280x720 (unchanged) |
+
+- `high` is pinned at the pre-GH-2069 ratio (the lead's ruling of 12 Nov 2026 in `quality.ts`: no pixel-ratio cut at `high`), so the golden baselines, captured at `high`, do not move.
+- The resolution scale is 1 on every preset. A scale below 1 was NOT measured. By extrapolation from the DPR 1 -> 2 growth (about 7-8 ms for 4x the pixels), a 0.75 scale on a 1x screen (56% of its pixels) would buy roughly 1-2 ms, for a visibly soft 1x screen. The knob exists and is tested; no preset uses it yet.
+- An explicit `RendererOptions.maxPixelRatio` (the menu's backdrop asks for 1) replaces the preset's budget, so the menu's plate does not move.
+- Not in `QUALITY_PRESETS`: `quality.ts` is on the entry's static closure, which is at its byte ceiling. The budget sits behind `ThreeRenderer.ts`'s dynamic import, like `preset-live.ts`.
+- The cap is a look change on high-density screens at `medium` and `low`; a 1x screen draws byte-for-byte what it drew before on every preset.
+
+### Where the DPR-2 milliseconds go: synced frame and post chain, per pass
+
+Synced median (frame() + 1x1 readPixels) and submit median (frame() alone), today's ratio on every preset (the breakdown run's buffer was read back: 1280x720 at DPR 1, 2560x1440 at DPR 2, every cell):
+
+| preset | synced DPR 1 | synced DPR 2 | submit DPR 1 | submit DPR 2 |
+|---|---|---|---|---|
+| `high` | 32.4 / 33.0 | 42.6 / 42.3 | 20.2-20.9 | 22.4-22.6 |
+| `medium` | 27.9 / 26.7 | 35.6 / 34.8 | 14.0-15.1 | 14.3-14.4 |
+| `low` | 25.7 / 25.7 | 32.9 / 32.9 | 13.4 | 14.0-14.1 |
+
+What each post pass costs: the paired median of the synced frame with that pass's `enabled` off, minus the frame with every pass on (negative = the pass costs that much), DPR 1 -> DPR 2:
+
+| pass | `high` | `medium` | `low` |
+|---|---|---|---|
+| FogOfWarPass | -1.0..-1.5 -> -1.4..-1.5 | -0.1 -> -0.2..-0.4 | -0.1 -> -0.5..-0.6 |
+| WorldGTAOPass | -5.6..-5.8 -> -6.3..-6.4 | not built | not built |
+| QuarterBloomPass | 0..-0.1 -> -0.6..-0.8 | not built | not built |
+| OutputPass | -0.2..-0.3 -> -0.3..-0.5 | -0.1..-0.3 -> -0.2..-0.4 | -0.1 -> -0.5 |
+| SMAAPass | -0.3..-0.6 -> -1.8..-1.9 | -0.5..-0.8 -> -1.6..-1.7 | not built |
+
+- GTAO's cost is mostly its normal pre-pass, which re-draws the scene (3,414 calls a frame with it on, 2,384 with it off, at DPR 1). It grows only 0.6 ms with DPR: it runs at half resolution.
+- On `medium` the passes grow by about 1.3 ms from DPR 1 to DPR 2 against a synced growth of about 8 ms; on `low` by about 0.9 ms against about 7 ms. The rest is the scene pass's fill (RenderPass into the composer's full-size target), which no post-chain change touches. That is why the lever is the ratio, not a pass.
+- **A caveat on the `-post` arm** (every pass after RenderPass off, so RenderPass draws straight to the canvas): it reads 2.7-3.6 ms FASTER than all-on on `high`, but 2.5-5.1 ms SLOWER on `medium` and `low`. Drawing the scene straight to the default framebuffer apparently costs more there than the chain does, so `-post` is not a valid scene-only measure. The scene's share above is estimated as the synced growth minus the sum of the passes' growth, not read from `-post`.
+
+### Before and after at DPR 2
+
+One tree, the budget toggled per page (`--pixel-budget=preset,off`, interleaved: every preset with the budget, then the same preset with the old cap 2, twice). The `off` arm draws 2560x1440 on every preset, which is what every preset drew before this change. Each value is repeat 1 / repeat 2.
+
+| preset | buffer with the budget | synced median: budget / before | synced remainder: budget / before | synced p95: budget / before | submit median: budget / before |
+|---|---|---|---|---|---|
+| `high` (control) | 2560x1440 | 43.6, 42.5 / 43.4, 42.9 | 20.8, 19.9 / 20.4, 20.3 | 46.6, 44.1 / 46.4, 45.8 | 22.8, 22.6 / 23.0, 22.6 |
+| `medium` | 1920x1080 | **31.2, 30.0** / 36.0, 34.8 | **16.3, 15.9** / 21.1, 20.3 | **34.1, 33.2** / 37.9, 36.8 | 14.9, 14.1 / 14.9, 14.5 |
+| `low` | 1280x720 | **26.6, 25.7** / 33.5, 32.7 | **12.9, 12.4** / 19.2, 18.6 | **27.9, 27.8** / 34.8, 35.0 | 13.7, 13.3 / 14.3, 14.1 |
+
+All in ms. The synced remainder is synced minus submit: the GPU's share a synced frame, the figure R1 saw grow 11 -> 18 ms with DPR. The composer's render target was read back in every cell and matched the drawing buffer, including the fractional 1.5 (1920x1080). The `high` control moves by noise only (-0.4 to +0.2 ms), which is the evidence that the toggle, not the page order, makes the difference.
+
+What it buys on `medium`: back to about 2 ms over its own DPR-1 synced frame (27-28 ms). On `low`: back to its DPR-1 frame (25.7 ms). R2 (above) had already read 300 `medium` at DPR 2 at 59.5-59.7 fps in the live loop on a 60 Hz clock, so on that clock this is headroom, not a rescue; the live cadence at 120 Hz is still unmeasured.
+
+### Conditions
+
+- **Instrument:** `tools/src/perf/backend-curve-gate.ts --only=three-mesh --gpu=metal --port=5264` (R1's, `measureThreeMesh` in `three-units.ts`), with GH-2069's flags:
+  - before/after: `--dpr=2 --quality=high,medium,low --pixel-budget=preset,off --repeat=2`;
+  - breakdown: `--dpr=1,2 --quality=high,medium,low --passes-at=300 --repeat=2` (6 rounds of 30 synced frames an arm, arm order rotated each round, 4 warm frames an arm; each arm's draw-call count read in round 0 and every toggle's `enabled` state checked after the round, `held`);
+  - `--pixel-budget=off` passes `maxPixelRatio: PIXEL_RATIO_CAP` (2), the old ratio.
+- **World:** R1's: beit_sahwan_outskirts, two 10-type rosters, the 300 checkpoint (267 living at tick 135), camera and checkpoints as R1.
+- **GPU:** `ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)`, read from `WEBGL_debug_renderer_info`; the run refuses any other string under `--gpu=metal`.
+- **Resolution:** 1280x720 CSS; DPR as the table says; the drawing buffer and the composer target read back every cell.
+- **Machine:** Node v25.9.0, 12 cores; 1-minute load 1.7-4.3 (other sessions, not this run). One browser, music off, port 5264.
+- **Tree:** origin/dev `2a70ba516` plus this change. The breakdown ran on the same tree with every budget at cap 2 (today's ratio; buffers read back above).
+
+### The falsification
+
+- **The breakdown attributes to the right pass.** A 5 ms busy-wait was wrapped around one pass's `render` (`--burn-pass=<Pass>:5`), and only that pass's paired cost moved by it:
+  - `SMAAPass:5` (`medium`, budget off, DPR 2): -SMAAPass reads -6.7 (normally -1.6); FogOfWar -0.6, Output -0.5 stay at their normal values.
+  - `FogOfWarPass:5` (`high`, DPR 2): -FogOfWarPass reads -6.3 (normally -1.5); GTAO -6.3, Bloom -0.7, Output -0.4, SMAA -1.6 stay at their normal values.
+- **The budget's unit test can fail.** `pixel-budget.test.ts` (literal oracles, never the table) went red under each of seven one-line mutations: `high`'s cap to 1.5, the explicit `maxPixelRatio` ignored, every tier read as `high`, the resolution scale dropped, the zero-DPR guard removed, `ThreeRenderer.init` bypassing `pixelRatioFor`, `medium` uncapped.
+- **The before/after can tell the arms apart:** the `high` control, the same budget in both arms, reads the same in both (above).
+
+### What R3 does not say
+
+It is one synced bench world, not the live loop, so it says what the GPU costs a synced frame, not what a player's frame rate does. It does not measure a 120 Hz panel, a DPR above 2, a resolution scale below 1, `high` capped (ruled out), or a machine other than this M3 Pro. Whether the caps look good enough on a Retina screen is a judgement on the capture pair, not on these numbers. On that pair (1440x900 CSS at DPR 2, zoom 1 and 2), `medium` at 1.5 is slightly softer; `low` at 1 is visibly soft and stair-stepped on thin edges, since `low` builds no SMAA.
+
 ## The 300-unit figures: one table, with their conditions (GH-1411)
 
 Reconciled 2026-11-15; made one table with every figure's conditions 2026-11-17 (GH-1411, CPU half). This file and `docs/agent-notes/webgpu-backend.md` quote "about 300 units" in many places, with numbers that look contradictory. They do not measure the same thing: they differ in roster, pixel count, renderer path, map, statistic and machine. Every row below is a figure as it was published, with its conditions copied from the section it came from. Where a section did not record a condition, the cell says **unknown**; nothing was filled in by inference.

@@ -479,9 +479,12 @@ export interface RendererOptions {
    */
   wind?: { readonly strength: number; readonly side: 'east' | 'west'; readonly skewDeg: number };
   /**
-   * GH-469: the drawing buffer's pixel ratio is `min(devicePixelRatio, this)`
-   * -- `PIXEL_RATIO_CAP` (2) when absent. Three-only. The menu's backdrop
-   * passes a lower one: every full-screen target scales with its square.
+   * GH-469: the drawing buffer's pixel ratio is `min(devicePixelRatio, this)`.
+   * Three-only. The menu's backdrop passes a lower one: every full-screen
+   * target scales with its square. GH-2069: when given it REPLACES the quality
+   * preset's pixel budget (its cap and its resolution scale,
+   * `three/pixel-budget.ts`); absent, the preset's budget applies, whose
+   * ceiling is `PIXEL_RATIO_CAP` (2).
    */
   maxPixelRatio?: number;
   /**
