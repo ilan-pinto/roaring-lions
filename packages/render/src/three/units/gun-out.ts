@@ -67,7 +67,8 @@ export interface GunOutVariant {
 export function mantletXOf(siblings: readonly THREE.BufferGeometry[]): number | null {
   let best: number | null = null;
   for (const g of siblings) {
-    g.computeBoundingBox();
+    // A held template's geometry (GH-2177) took its box before its arrays went, and cannot take it again.
+    if (g.boundingBox === null) g.computeBoundingBox();
     const bb = g.boundingBox;
     if (bb === null) continue;
     if (best === null || bb.max.x > best) best = bb.max.x;

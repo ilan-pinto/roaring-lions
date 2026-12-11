@@ -23,9 +23,11 @@
 // Called by `ThreeRenderer.loadMeshUnit` only. `garage-view` builds the same templates for a pose fit that reads the arrays
 // and does not call it, which is why this is a separate step and not part of `buildMeshUnitTemplate`.
 import * as THREE from 'three';
-import { releaseAfterUpload } from '../array-release';
+import { backingsOfGeometry, releaseAfterUpload, type Backing } from '../array-release';
 import { recordJointShapes } from './joint-shapes';
+import { GUN_OUT_MESH_NAME } from './gun-out';
 import type { MeshUnitTemplate } from './mesh-unit';
+import { VEHICLE_DEATH_ROOT_NAME, type VehicleMeshTemplate } from './mesh-vehicle';
 import { prepareMeshSilhouettes } from './silhouette';
 
 /** Every geometry `holdMeshTemplateOnGpu` armed: what `rebuildHeldOnContextRestore` takes out of the draw. */
@@ -55,6 +57,54 @@ export function holdMeshTemplateOnGpu(template: MeshUnitTemplate): readonly THRE
     releaseAfterUpload(g);
   }
   return [...geometries];
+}
+
+/**
+ * GH-2177 part 2: the same hold for a RIGID vehicle template. It arms every geometry the template owns and every silhouette
+ * shell its clones will draw, and keeps the one thing that reads vertices late: a turret's `turret_metal` geometry, which
+ * `gun-out.ts` clones and bends at the first knock-out (a few KiB a hull, 0.64 MiB on the technical). Its sibling turret
+ * meshes are released, because `mantletXOf` reads the box this call computed. A rigid hull has no skin, so no bind-pose
+ * sphere; the kit graft, the muzzle tip and the shroud bounds ran at build, and an instanced draw shares the template's
+ * geometry, so it shares the release. A swarm type is not held: its batch merges new geometry out of the template and the
+ * template's own are never drawn. Returns the geometries armed; call it after everything that reads the template at load.
+ */
+export function holdVehicleTemplateOnGpu(template: VehicleMeshTemplate): readonly THREE.BufferGeometry[] {
+  const root = template.root;
+  // No `updateMatrixWorld`: a rigid hull has no skin to pose, and the world matrices a later `vehicleShroudBounds` reads are
+  // the ones the template had (`ThreeRenderer.blast.test.ts` compares a load's measure with a later one to the bit).
+  // The barrels' source geometry, on a live mesh: the gun-out variant is cut from it at the first knock-out.
+  const kept = new Set<THREE.BufferGeometry>();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && mesh.name === GUN_OUT_MESH_NAME && (mesh.userData as { rl_wreck?: unknown }).rl_wreck !== true) kept.add(mesh.geometry);
+  });
+  const geometries = new Set<THREE.BufferGeometry>(template.geometries);
+  // The shells a clone will attach, built on a throwaway copy of the tree: `silhouetteGeometryFor` re-composes each body's local
+  // matrix (`mesh.updateMatrix()`), which would move the template's own by a rounding, and `ThreeRenderer.blast.test.ts`
+  // compares a load's measure with a later one to the bit. The shells are cached on the geometry objects the copy shares with
+  // every clone. The renderer lifts the death root OUT for `attachMeshSilhouette` (a wreck is not outlined, and its group shares
+  // its first geometry with the live hull's, which would evict the live shell from `mergedGeometryCache` on every spawn), so the
+  // copy does too.
+  const probe = root.clone(true);
+  const deathRoot = probe.getObjectByName(VEHICLE_DEATH_ROOT_NAME);
+  deathRoot?.parent?.remove(deathRoot);
+  for (const shell of prepareMeshSilhouettes(probe)) geometries.add(shell);
+  // An interleaved file may put the barrel's attributes in a buffer a neighbour shares: that buffer is spared.
+  const spare = new Set<Backing>();
+  for (const g of kept) for (const b of backingsOfGeometry(g)) spare.add(b);
+  const armed: THREE.BufferGeometry[] = [];
+  for (const g of geometries) {
+    if (kept.has(g)) {
+      // Never released, but its box is taken now like the rest: a sibling's `mantletXOf` and a cull read it.
+      if (g.boundingSphere === null) g.computeBoundingSphere();
+      if (g.boundingBox === null) g.computeBoundingBox();
+      continue;
+    }
+    held.add(g);
+    releaseAfterUpload(g, spare);
+    armed.push(g);
+  }
+  return armed;
 }
 
 /** Whether `holdMeshTemplateOnGpu` armed `g` (read by tests). */
@@ -97,7 +147,7 @@ export function rebuildHeldOnContextRestore(
   if (typeof target.addEventListener !== 'function') return () => {};
   const onRestored = (): void => {
     const dropped = dropHeldGeometryFromDraw(roots());
-    if (dropped > 0) console.warn(`[lions] the graphics context came back: ${dropped} figure meshes were taken out of the draw while their teams load again`);
+    if (dropped > 0) console.warn(`[lions] the graphics context came back: ${dropped} meshes (figures and vehicle hulls) were taken out of the draw while their types load again`);
     reload();
   };
   target.addEventListener('webglcontextrestored', onRestored);

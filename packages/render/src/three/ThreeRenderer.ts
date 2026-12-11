@@ -656,7 +656,7 @@ import {
   type MeshUnitTemplate,
   type MeshUnitEntity,
 } from './units/mesh-unit';
-import { holdMeshTemplateOnGpu, rebuildHeldOnContextRestore } from './units/mesh-geometry-hold';
+import { holdMeshTemplateOnGpu, holdVehicleTemplateOnGpu, rebuildHeldOnContextRestore } from './units/mesh-geometry-hold';
 import { advanceMeshClipFades, applyMeshClip } from './units/mesh-clip';
 import { pickMeshVariant } from './units/mesh-variant';
 import {
@@ -1614,6 +1614,8 @@ export class ThreeRenderer implements Renderer {
   private unwatchHeldRestore: () => void = () => {};
   /** GH-2177: the arguments each `loadMeshUnit` was called with, so a restored context can load the held teams again. */
   private readonly meshUnitLoads = new Map<string, { glbUrl: string | readonly string[]; faction: MeshFaction; opts: { cold?: boolean } }>();
+  /** GH-2177 part 2: the same for each held vehicle type (`loadVehicleMesh`); a swarm type is not held and is not filed. */
+  private readonly vehicleLoads = new Map<string, { glbUrl: string }>();
   /** A terrain chunk was cut since the last frame's terrain step (by a rebuild a photograph forced, between frames): the next frame
    *  cuts none, so the interval holds at most one chunk per layer whichever path asked (GH-1819, cut C). */
   private terrainChunkSpent = false;
@@ -9182,10 +9184,16 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * GH-2177: after a lost graphics context comes back, every held rigged team is dropped (its clones off the stage, its
-   * templates disposed, so the type draws the failed-mesh proxy) and loaded again from its files. The figures' arrays went
-   * at their first upload, and three re-uploads from `attribute.array`; `rebuildHeldOnContextRestore` has already taken
-   * their meshes out of the draw, so the frames until the load lands draw nothing for them and do not throw.
+   * GH-2177: after a lost graphics context comes back, every held type (a rigged team, and since part 2 a rigid vehicle) is
+   * dropped (its clones off the stage, its templates disposed) and loaded again from its files. The arrays went at their first
+   * upload, and three re-uploads from `attribute.array`; `rebuildHeldOnContextRestore` has already taken the held meshes out of
+   * the draw. A dropped type has no template, which is "not loaded yet", NOT the failed-mesh proxy (that needs
+   * `meshFailures.has(id)`, which a reload never sets): it draws nothing until its load lands. Corpses, showcase ragdolls and
+   * settled vehicle wrecks already on stage (`meshWrecks`) stay emptied and are not rebuilt, and a vehicle caught mid-death-fade
+   * is dropped with its type and never settles (`docs/agent-notes/mesh-units.md`).
+   *
+   * A type first loaded cold reloads cold only while it is still cold (`coldUnitTypes`): `meshUnitLoads` holds the options as
+   * first passed, and a warmed type has decoded its textures and must not decode them again on the next `warmUnitMesh`.
    */
   private reloadHeldMeshUnits(): void {
     if (this.disposed) return;
@@ -9201,9 +9209,41 @@ export class ThreeRenderer implements Renderer {
         for (const template of this.meshUnitTemplates.get(key) ?? []) disposeMeshUnitTemplate(template);
         this.meshUnitTemplates.delete(key);
       }
-      this.loadMeshUnit(unitTypeId, args.glbUrl, args.faction, args.opts).catch((err: unknown) => {
+      this.loadMeshUnit(unitTypeId, args.glbUrl, args.faction, { ...args.opts, cold: this.coldUnitTypes.has(unitTypeId) }).catch((err: unknown) => {
         console.error(`[render] ${unitTypeId} could not be loaded again after the graphics context came back`, err);
       });
+    }
+    for (const [unitTypeId, args] of [...this.vehicleLoads]) {
+      this.unloadVehicleType(unitTypeId);
+      this.loadVehicleMesh(unitTypeId, args.glbUrl, { cold: this.coldUnitTypes.has(unitTypeId) }).catch((err: unknown) => {
+        console.error(`[render] ${unitTypeId} could not be loaded again after the graphics context came back`, err);
+      });
+    }
+  }
+
+  /**
+   * GH-2177 part 2: a vehicle type taken off the stage whole, ahead of a reload: its clones, its templates (side 1's too), the
+   * instanced rows over their geometry, and everything cut from them. The same teardown `loadVehicleMesh` runs on a template it
+   * replaces, run here BEFORE the new one is built, because the old one's arrays are gone and a frame must not draw it.
+   */
+  private unloadVehicleType(unitTypeId: string): void {
+    for (const [id, entity] of this.vehicleMeshEntities) {
+      if (entity.typeId !== unitTypeId) continue;
+      this.scene.remove(entity.root);
+      disposeVehicleMeshEntity(entity);
+      this.vehicleMeshEntities.delete(id);
+    }
+    for (const key of [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`]) {
+      const outgoing = this.vehicleMeshTemplates.get(key);
+      if (!outgoing) continue;
+      this.vehicleInstances.dropGeometries(outgoing.geometries);
+      disposeVehicleMeshTemplate(outgoing);
+      this.vehicleScars.get(key)?.dispose();
+      this.vehicleScars.delete(key);
+      this.vehicleTeamMaterials.get(key)?.dispose();
+      this.vehicleTeamMaterials.delete(key);
+      this.vehicleMeshTemplates.delete(key);
+      this.vehicleMeshBounds.delete(key);
     }
   }
 
@@ -9236,6 +9276,9 @@ export class ThreeRenderer implements Renderer {
     opts: { cold?: boolean } = {}
   ): Promise<void> {
     const allowTextured = TEXTURED_VEHICLE_TYPES.has(unitTypeId);
+    // The swarm test `syncSwarmBatch` makes: a type the sim does not know is no swarm.
+    const heldType = (this.sim.unitTypes.find((t) => t.id === unitTypeId)?.swarm ?? null) === null;
+    if (heldType) this.vehicleLoads.set(unitTypeId, { glbUrl });
     const bySide = this.opts.unitKitTiersBySide;
     // The type's bought kit (GH-238), fixed for the mission: merged into the
     // template's host geometry here, once, for every clone it ever makes.
@@ -9334,6 +9377,9 @@ export class ThreeRenderer implements Renderer {
       // a side-1 kit's own hull is the one its conform and shroud measure.
       this.vehicleMeshBounds.set(key, vehicleShroudBounds(t.root));
     }
+    // GH-2177 part 2: the hulls' vertex arrays are on the GPU once they draw. After every reader that runs at load (the kit
+    // graft, the muzzle tip, the shroud bounds above, the swarm merge); the gun-out source geometry stays (`holdVehicleTemplateOnGpu`).
+    if (heldType) for (const [, t] of filed) holdVehicleTemplateOnGpu(t);
   }
 
   /**

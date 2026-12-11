@@ -24,22 +24,34 @@
 import * as THREE from 'three';
 
 /** What holds the array: a plain attribute, or the one buffer every attribute of an interleaved file reads through. */
-type Backing = THREE.BufferAttribute | THREE.InterleavedBuffer;
+export type Backing = THREE.BufferAttribute | THREE.InterleavedBuffer;
 
 const released = new WeakMap<Backing, number>();
 
 const backingOf = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Backing =>
   (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (a as THREE.InterleavedBufferAttribute).data : (a as THREE.BufferAttribute);
 
-/** Arranges for every attribute of `geometry` (and its index) to drop its JS array at its first upload. Returns it. */
-export function releaseAfterUpload(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
-  geometry.computeBoundingSphere();
-  geometry.computeBoundingBox();
-  // An interleaved file's attributes share one buffer, which three uploads (and calls back for) once; a Set arms it once.
+/** What holds the arrays of `geometry`: each plain attribute, each interleaved buffer ONCE (its attributes share it), and the index. */
+export function backingsOfGeometry(geometry: THREE.BufferGeometry): Set<Backing> {
   const backings = new Set<Backing>();
   for (const a of Object.values(geometry.attributes)) backings.add(backingOf(a));
   if (geometry.index !== null) backings.add(geometry.index);
-  for (const b of backings) {
+  return backings;
+}
+
+/**
+ * Arranges for every attribute of `geometry` (and its index) to drop its JS array at its first upload. Returns it. `spare` names
+ * backings that stay: an interleaved file can put two meshes' attributes in one buffer, and a geometry that must keep its arrays
+ * (`holdVehicleTemplateOnGpu`'s gun-out source) shares nothing with one that lets them go.
+ */
+export function releaseAfterUpload(geometry: THREE.BufferGeometry, spare?: ReadonlySet<Backing>): THREE.BufferGeometry {
+  // Only what is missing: `GLTFLoader` sets both from the accessors' min and max, which are the file's exact numbers, and a later
+  // measure that reads them (`vehicleShroudBounds`, a cull) must read the same ones it read before the hold.
+  if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+  if (geometry.boundingBox === null) geometry.computeBoundingBox();
+  // An interleaved file's attributes share one buffer, which three uploads (and calls back for) once; a Set arms it once.
+  for (const b of backingsOfGeometry(geometry)) {
+    if (spare?.has(b) === true) continue;
     if (b.array === null) continue;
     const bytes = b.array.byteLength;
     b.onUpload(() => {
