@@ -1,5 +1,7 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["The game now holds less memory while it runs, for armoured vehicles as well as soldiers, which helps on machines with little to spare."]
+  "fixes": [
+    "The game now holds less memory while it runs, for armoured vehicles and buildings as well as soldiers, which helps on machines with little to spare."
+  ]
 }
