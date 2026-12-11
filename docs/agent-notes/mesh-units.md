@@ -808,11 +808,22 @@ Spec `docs/superpowers/specs/2026-11-01-look-uplift-design.md` section 4; the le
   alpha. The lead judged the sheets: the maps barely showed and cost +42.7 MiB GPU, +4.9 MiB download and about 0.3 s, so they were DROPPED; and the
   mask, which followed the texture's UV islands, read as ragged blue blotches. The mark was rebuilt as a procedural box test.
 - **The mark.** `material.extras.rl_team_mark` holds a roof box and a flank band in the mesh-local frame (X forward, Y up), written by `pnpm
-  mark:meshes` from `tools/vehicles/lavi_mark.py`: about 2% of the covered surface, strength 0.85. The shader (`units/team-mask.ts`) tests the
+  mark:meshes` from `tools/vehicles/lavi_mark.py`: the boxes DECLARE about 2% of the covered surface at strength 0.85, but since GH-2113 the shader
+  draws only the roof box's cloth panel, 1.1-1.5% at `0.85 x 1.1` capped at 0.97 (next bullet). The shader (`units/team-mask.ts`) tests the
   fragment's OBJECT-space `position` and `normal` (varyings from the vertex stage), so the edges are straight lines in that frame, anti-aliased over
   one pixel, and the mark turns with the turret: the turret meshes hang off `turret_pivot`, and the attributes never see its rotation. Pipeline: export
   -> rescale -> running-gear -> mark -> kit -> wreck -> damage -> encode. The pass refuses a re-run, an unrescaled file, one with no running gear and
   one already kitted or wrecked; it drops the export's flat normal and metal-roughness textures, so the GLB is back to its base colour alone (a `keepNormal` carrier keeps its normal map; see below).
+- **The cloth panel (GH-2113, the lead's ruling of 8 Dec, Option B).** The shader no longer paints both boxes. It draws a team-coloured CLOTH
+  panel over the roof box alone, inset 2% of its length at each x end and to 0.96 of its half-width (`CLOTH_INSET_END`, `CLOTH_HALF_SCALE`): folds
+  as noise-bent sine ridges, a dashed stitched border (`karst.4`), two webbing straps (`karst.3`), strength `0.85 x 1.1` capped at 0.97, and none of the
+  bake's grime (it is cloth over the paint). Shader only: no box moved and no GLB was re-exported, so every GLB still DECLARES its two boxes'
+  `team_fraction` (about 2%), and the flank band's box and the bake luma ride in the extras bound to nothing. What is DRAWN is 1.1-1.5% of the surface,
+  so the same ruling lowered `TEAM_FRACTION_BAND`'s floor from 1.5% to 1.0% (the python twin `MARK_FRACTION_BAND` with it, pinned).
+  `mark-pass.test.ts`'s drawn-panel gate measures it on the six (centroids for the Lavi line, 12 x 12 sub-triangles for the carriers): Lavi 1.169%,
+  Ambush Tank 1.377%, command Lavi 1.214%, Namer 1.518%, Eitan 1.353%, Kipod 1.117%. `lavi_mark.py`'s `mask_np(..., drawn=True)` is the numpy twin and
+  reports `team_fraction_drawn` on the declared basis: 1.452% / 1.377% / 1.214% / 1.506% / 1.357% / 1.125%. The 4-6% the A3 spec asked for would need
+  bigger boxes and a re-export of all six; the lead did not take it.
 - **The two variants (GH-943, 2 Nov).** `mbt_lavi_camo` (the Ambush Tank) and `officer_armour` (the command Lavi) are cut from the shipped
   `mbt_lavi.glb`, so each has its OWN boxes in `lavi_mark.py`'s `MARKS`, placed for what it adds. The command Lavi's raised cupola stands in the middle
   of the Lavi's roof box and would hide a third of the panel, so its roof panel moves forward of the cupola (x -0.55..0.60, |z| <= 0.80); its band is the
