@@ -722,7 +722,7 @@ import {
   WRECK_BURN_SECONDS,
 } from './units/building-damage';
 import { GunOutVariants, applyGunOut, vehicleGunOutDrawn } from './units/gun-out';
-import { VehicleInstances, collectVehicleParts, releaseVehicleParts, syncVehicleParts, type GearDraw } from './units/vehicle-instances';
+import { VehicleInstances, collectVehicleParts, releaseVehicleParts, syncVehicleParts, vehicleKeepsGearOnClone, type GearDraw } from './units/vehicle-instances';
 import {
   GUN_OUT_FIRE_EMITTER_ID,
   GUN_OUT_FIRE_INTERVAL_MS,
@@ -5667,7 +5667,9 @@ export class ThreeRenderer implements Renderer {
         this.runningGearDebugHidden = !visible;
         let n = 0;
         for (const [id, entity] of this.vehicleMeshEntities) {
-          // Bound (the clone path), or a moving hull drawn through the gear state table (GH-2099 follow-up).
+          // Bound (the clone path), or a moving hull drawn through the gear state table (GH-2099 follow-up). A hull the fog hides
+          // draws nothing either way (GH-2182: it used to be counted).
+          if (!entity.root.visible) continue;
           if (runningGearBinding(entity) || (this.vehicleInstances.isEnabled && this.runningGear.moved[id] === 1)) n++;
         }
         return n;
@@ -11785,8 +11787,9 @@ export class ThreeRenderer implements Renderer {
           stepRunningGear(this.runningGear, rg);
           let binding = runningGearBinding(entity);
           // GH-2099 follow-up: with instancing ON a moving hull is one instance of a gear set (no per-entity material, nothing to bind);
-          // the clone-per-vehicle path is the switch-off A/B and a hull that was bound before the switch went on.
-          if (!binding && this.runningGear.moved[i] === 1 && !this.vehicleInstances.isEnabled) {
+          // the clone-per-vehicle path is the switch-off A/B, a hull that was bound before the switch went on, and (GH-2182) a hull one of
+          // whose gear parts the clone must keep for a visible child it cannot hand to a set (its wheels would otherwise stand frozen).
+          if (!binding && this.runningGear.moved[i] === 1 && (!this.vehicleInstances.isEnabled || vehicleKeepsGearOnClone(entity))) {
             binding = bindRunningGear(entity, gear) ?? undefined;
             // GH-943 P3 (T1): the meshes the bind just swapped onto their clone are adopted on node.
             if (binding) for (const s of binding.swaps) this.queueNodeAdoption(s.mesh);

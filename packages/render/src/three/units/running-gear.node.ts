@@ -114,8 +114,10 @@ export function runningGearTerms(maths: RunningGearMaths): readonly UnitTerm[] {
  */
 export function runningGearInstancedTerms(maths: RunningGearMaths): readonly UnitTerm[] {
   const of = (l: Material): ReturnType<typeof runningGearInstancedUniformsOf> => maths.instancedUniformsOf(l);
-  // The tread texel of this draw's row, made by the vertex term and read by the colour term (one row base uniform, one fetch).
-  let trackState: UN | null = null;
+  // The tread texel of this draw's row, made by the vertex term and read by the colour term (one row base uniform, one fetch). Keyed on
+  // the twin's own build context, not held in a variable of this closure: a table that is reused for a second twin, or two builds that
+  // interleave, must never hand one twin's varying to another (GH-2182).
+  const trackStates = new WeakMap<UnitTermContext, UN>();
   return [
     {
       segment: RUNNING_GEAR_INSTANCED_SEGMENT,
@@ -132,7 +134,7 @@ export function runningGearInstancedTerms(maths: RunningGearMaths): readonly Uni
         const k = T.max(T.int(wheel.add(0.5)).sub(1), T.int(0)).toVar('rlRgWheel');
         const R = fetch(k, row).toVar('rlRgRot');
         const A = axle.element(k).toVar('rlRgAxle');
-        trackState = T.vec3(fetch(maths.trackTexel, row).xyz).toVarying('vRgTrackState');
+        trackStates.set(ctx, T.vec3(fetch(maths.trackTexel, row).xyz).toVarying('vRgTrackState'));
         const r4 = [R.x, R.y, R.z, R.w] as const;
         const pg = T.positionGeometry;
         const ng = T.normalGeometry;
@@ -158,8 +160,8 @@ export function runningGearInstancedTerms(maths: RunningGearMaths): readonly Uni
       // The tread, on the colour after the map: `uRgTrack` is the row's tread texel, passed from the vertex stage.
       apply(ctx: UnitTermContext): void {
         const { T, o, W } = ctx;
-        const track = trackState;
-        if (track === null) throw new Error('running-gear (instanced): the colour term ran before the vertex term made the tread varying');
+        const track = trackStates.get(ctx);
+        if (track === undefined) throw new Error('running-gear (instanced): the colour term ran before the vertex term made the tread varying');
         const pitchInv = ctx.objectUniform((l) => of(l)?.uRgPitchInv.value, new W.Vector2(0, 0), 'uRgPitchInv');
         const loop = T.attribute(maths.trackAttribute, 'float');
         const side = T.positionGeometry.z;

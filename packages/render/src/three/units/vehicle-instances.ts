@@ -102,6 +102,18 @@ function drawnByClone(part: VehiclePart, gearBound: boolean): boolean {
 }
 
 /**
+ * GH-2182: whether a running-gear part of `entity` has to stay on the CLONE because of a visible child it cannot draw through a set (the
+ * reason in `drawnByClone`, with the gear NOT bound). A part kept there with its gear unbound draws the template's shared material: the
+ * wheels would stand frozen while the hull moves. The renderer binds such a hull's gear per entity, as it does with instancing off, so
+ * the clone's own wheels turn; `drawnByClone` then keeps every gear part of that hull on the clone. None ships today (no gear part
+ * carries a child), which is why this is a guard and not a path.
+ */
+export function vehicleKeepsGearOnClone(entity: VehicleMeshEntity): boolean {
+  for (const part of vehiclePartsOf(entity)) if (part.gear && drawnByClone(part, false)) return true;
+  return false;
+}
+
+/**
  * Hands every part back to the clone's own draw (a dying hull, a reloaded template, a torn-down renderer): `visible` as the template
  * authored it. Safe on an entity that was never collected.
  */
