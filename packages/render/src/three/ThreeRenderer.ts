@@ -657,7 +657,7 @@ import {
   type MeshUnitEntity,
 } from './units/mesh-unit';
 import { surfaceAlong as surfaceAlongRoot, worldGeometryOf as worldGeometryOfRoot } from './units/building-geometry-read';
-import { holdBuildingTemplateOnGpu, holdMeshTemplateOnGpu, holdVehicleTemplateOnGpu, patchBuildingGeometry, rebuildHeldOnContextRestore, type DroppedMesh } from './units/mesh-geometry-hold';
+import { holdBuildingTemplateOnGpu, holdMeshTemplateOnGpu, neutraliseGeometry, holdVehicleTemplateOnGpu, patchBuildingGeometry, rebuildHeldOnContextRestore, type DroppedMesh } from './units/mesh-geometry-hold';
 import { advanceMeshClipFades, applyMeshClip } from './units/mesh-clip';
 import { pickMeshVariant } from './units/mesh-variant';
 import {
@@ -9316,17 +9316,16 @@ export class ThreeRenderer implements Renderer {
         mesh.geometry = geometry;
         this.buildingMeshesOut.delete(mesh);
       }
-      // A file that did not come back is given up on: a last pass takes out whatever stands over it now, the template's own meshes
-      // get the empty geometry (so a building stood up later from it draws nothing, rather than throwing every frame), and the
-      // guard stops walking the scene for it.
-      this.holdBuildingMeshesOut();
+      // A file that did not come back is given up on, IN PLACE: its geometry objects lose their attributes and index, so every holder
+      // (a clone's mesh, an instanced set's part, a set that grows later) draws nothing instead of throwing every frame, and the guard
+      // stops walking the scene for them.
       for (const [, entry] of entries) {
         if (entry.geometries.every((g) => back.has(g))) continue;
-        entry.template.root.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (mesh.isMesh && entry.geometries.includes(mesh.geometry)) mesh.geometry = this.buildingEmpty;
-        });
-        for (const g of entry.geometries) this.buildingPending.delete(g);
+        for (const g of entry.geometries) {
+          neutraliseGeometry(g);
+          this.buildingPending.delete(g);
+        }
+        for (const [mesh, geometry] of this.buildingMeshesOut) if (entry.geometries.includes(geometry)) this.buildingMeshesOut.delete(mesh);
       }
     })();
   }

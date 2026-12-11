@@ -1157,9 +1157,11 @@ nothing), and the meshes get their geometry back. A mesh stood up while the pars
 (`holdBuildingMeshesOut`, while `buildingPending` is not empty). **The guard runs right before every draw** (`frame()`'s render call and
 the two ground photographs), not in `updateBuildingMeshes`: the cutaway's promotion, `grow()` and the settle stand meshes up after it, and a
 guard at the top of the building update let a late mesh reach the draw over a geometry with no arrays, one thrown frame per stand-up. A file
-that cannot be parsed, or parses to another shape, is given up on: its meshes stay out of the draw with a `console.error`, the template's own
-meshes get the empty geometry (so a building stood up from it later draws nothing rather than throwing), and `buildingPending` is emptied so
-the guard stops walking the scene. The pins are
+that cannot be parsed, or parses to another shape, is given up on IN PLACE with a `console.error`: `neutraliseGeometry` takes every
+attribute, the index and the groups off the geometry objects themselves, so every holder draws nothing (a clone's mesh, an instanced set's
+`part.geometry`, a set that GROWS later and builds a new `InstancedMesh` on it, a LOD set), and `buildingPending` is emptied so the guard
+stops walking the scene. Swapping the geometry out of the meshes standing today misses the holders built later; an index left behind is
+drawn without a position. The pins are
 `building-geometry-hold.test.ts` (every shipped building file, byte-identical readers against the literals of the old code) and
 `ThreeRenderer.building-hold.test.ts` (the renderer end to end).
 

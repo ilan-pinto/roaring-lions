@@ -190,6 +190,19 @@ export function patchBuildingGeometry(held: readonly THREE.BufferGeometry[], fre
   return '';
 }
 
+/**
+ * A geometry whose arrays could not be put back (a lost context, then a file that would not parse again) is given up on IN PLACE: every
+ * attribute, the index and the groups go, so whoever still holds the object (a clone's mesh, an instanced set's part, a set that grows
+ * later, a LOD set) draws nothing, as three draws nothing for a geometry with no position. Its bounds stay. Swapping the geometry out of
+ * the meshes that hold it today would miss the holders that are built later.
+ */
+export function neutraliseGeometry(g: THREE.BufferGeometry): void {
+  for (const name of Object.keys(g.attributes)) g.deleteAttribute(name);
+  g.setIndex(null);
+  g.clearGroups();
+  g.setDrawRange(0, Infinity);
+}
+
 /** Whether `holdMeshTemplateOnGpu` armed `g` (read by tests). */
 export function isHeldGeometry(g: THREE.BufferGeometry): boolean {
   return held.has(g);

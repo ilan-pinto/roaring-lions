@@ -42,7 +42,9 @@ vi.mock('three', async (importOriginal) => {
         const m = o as { isMesh?: boolean; geometry?: { attributes: Record<string, { array: unknown; isInterleavedBufferAttribute?: boolean; data?: { array: unknown } }>; index: { array: unknown } | null } };
         if (m.isMesh !== true || m.geometry === undefined) return;
         const dead = Object.values(m.geometry.attributes).some((a) => (a.isInterleavedBufferAttribute === true ? a.data?.array : a.array) === null);
-        if (dead || m.geometry.index?.array === null) stub.bad++;
+        // An index with no position is drawn (three only skips an UNindexed geometry with none), so it must not survive a give-up.
+        const headless = m.geometry.attributes.position === undefined && m.geometry.index !== null;
+        if (dead || headless || m.geometry.index?.array === null) stub.bad++;
       });
     }
     getContext(): { isContextLost(): boolean } {
@@ -302,6 +304,49 @@ describe('a held building: its geometry is put back in place after a lost graphi
     p.scene.add(later);
     stub.bad = 0;
     r.frame(1, 16);
+    expect(stub.bad).toBe(0);
+    r.dispose();
+  }, 60_000);
+});
+
+describe('a type whose restore was given up draws nothing, wherever its geometry is held', () => {
+  it('an instanced set that grows after the give-up draws no geometry with missing arrays', async () => {
+    // Red if the give-up only swaps the meshes standing today: the set that grows builds a NEW InstancedMesh on the dead geometry
+    // (`StructureInstances` keeps `part.geometry` from load), and three throws in `createBuffer` every frame after.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sim = new Sim({ seed: 1, width: W, height: W, capacity: 1 });
+    const t = sim.addStructureType({ id: 'house', hp_per_tile: 300, height_px: 30, color: 'limestone.1' } as never);
+    const tileOf = (k: number): number => (2 + 2 * Math.floor(k / 10)) * W + 2 + 2 * (k % 10);
+    for (let k = 0; k < 10; k++) sim.addStructure(t, [tileOf(k)]);
+    const r = new ThreeRenderer(sim, makeOpts());
+    const p = r as unknown as Priv;
+    r.snapshot();
+    r.snapshot();
+    await r.loadBuildingMesh('house', 'house.glb', null);
+    r.frame(1, 16);
+    const standing = (p.heldBuildingGeometry.get('house:standing') as { geometries: readonly THREE.BufferGeometry[] }).geometries;
+    // The building sets only: the scene's terrain and decor are instanced too.
+    const capacityNow = (): number => {
+      let most = 0;
+      p.scene.traverse((o) => {
+        const m = o as THREE.InstancedMesh;
+        if (m.isInstancedMesh === true && standing.includes(m.geometry)) most = Math.max(most, m.instanceMatrix.count);
+      });
+      return most;
+    };
+    const before = capacityNow();
+    expect(before).toBeGreaterThan(0);
+    firstUpload(standing);
+    stub.fail = true;
+    dom.fire('webglcontextrestored');
+    for (let i = 0; i < 40; i++) await new Promise((res) => setTimeout(res, 25));
+    expect(p.buildingPending.size).toBe(0);
+    // More houses than the set holds: it grows, building a new InstancedMesh.
+    for (let k = 10; k < 60; k++) sim.addStructure(t, [tileOf(k)]);
+    r.snapshot();
+    stub.bad = 0;
+    r.frame(1, 16);
+    expect(capacityNow()).toBeGreaterThan(before);
     expect(stub.bad).toBe(0);
     r.dispose();
   }, 60_000);
