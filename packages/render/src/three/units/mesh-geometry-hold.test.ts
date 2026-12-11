@@ -392,7 +392,7 @@ describe('a lost graphics context that comes back (GH-2177, the steward\'s B1)',
   it('the renderer wires it where it makes its WebGL renderer, takes it off in dispose(), and files each load\'s arguments for the reload', () => {
     const src = readFileSync(new URL('../ThreeRenderer.ts', import.meta.url), 'utf8');
     const make = src.slice(src.indexOf('private makeGlRenderer()'), src.indexOf('private async initNodeBackend'));
-    expect(make).toContain('rebuildHeldOnContextRestore(r.domElement, () => [this.scene], () => this.reloadHeldMeshUnits())');
+    expect(make).toContain('rebuildHeldOnContextRestore(r.domElement, () => [this.scene], (dropped) => this.reloadHeldMeshUnits(dropped))');
     const dispose = src.slice(src.indexOf('  dispose(): void {\n    if (this.disposed) return;'));
     expect(dispose.slice(0, 500)).toContain('this.unwatchHeldRestore()');
     expect(src).toContain('this.meshUnitLoads.set(unitTypeId, { glbUrl, faction, opts });');

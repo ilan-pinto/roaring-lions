@@ -23,9 +23,10 @@
 // Called by `ThreeRenderer.loadMeshUnit` only. `garage-view` builds the same templates for a pose fit that reads the arrays
 // and does not call it, which is why this is a separate step and not part of `buildMeshUnitTemplate`.
 import * as THREE from 'three';
-import { backingsOfGeometry, releaseAfterUpload, type Backing } from '../array-release';
+import { attributeBytes, backingsOfGeometry, releaseAfterUpload, type Backing } from '../array-release';
 import { recordJointShapes } from './joint-shapes';
 import { GUN_OUT_MESH_NAME } from './gun-out';
+import type { BuildingMeshTemplate } from './mesh-building';
 import type { MeshUnitTemplate } from './mesh-unit';
 import { VEHICLE_DEATH_ROOT_NAME, type VehicleMeshTemplate } from './mesh-vehicle';
 import { prepareMeshSilhouettes } from './silhouette';
@@ -107,28 +108,118 @@ export function holdVehicleTemplateOnGpu(template: VehicleMeshTemplate): readonl
   return armed;
 }
 
+/**
+ * GH-2181: a BUILDING template's geometry, held once on the GPU. A building is not like a figure: its standing clone is read for
+ * triangles after its first draw, by two readers that need the vertex POSITIONS and the index and nothing else, which is the
+ * CPU proxy this keeps (`units/building-geometry-read.ts` names both):
+ *   * `surfaceAlong` raycasts the clone for the surface a hole is cut on (GH-1197 P4, `holeRoot` / `promoteToClone`);
+ *   * `worldGeometryOf` reads every world position and index for the rim and the garrison roof cut (`keptWallOf`, `topFloorOf`).
+ * `role` 'standing' is the type's idle template, whose clone is what those readers walk: its position and index backings are spared and
+ * every other attribute (the normals, the UVs, a second UV set) is released at the first upload. Any other role (a LOD1 twin, a wreck, a
+ * construction site) is never read for triangles, because a reader skips what is not alive and stands a clone from the standing
+ * template, so all of it goes. Both go at the first upload, which for a wreck is the first collapse of its type.
+ *
+ * What a hold leaves readable, each settled here or already in the file: the bounding box and sphere (`GLTFLoader` sets both from the
+ * accessors' min and max; only a missing one is computed, as `releaseAfterUpload` does) and the instanced rows, which share the
+ * template's geometry objects. A lost context re-uploads from `attribute.array`: `rebuildHeldOnContextRestore` takes these meshes out of
+ * the draw, and `patchBuildingGeometry` puts the released arrays back from a fresh parse of the same file, IN PLACE, so a holed or cut
+ * clone, and every instance row, comes back as it stood.
+ *
+ * Called by `ThreeRenderer.loadBuildingMesh` and its wreck and construction loaders only, after everything that reads the template at load
+ * (the banner spot, the bounds, the instanced sets). Returns the geometries armed; the caller records them for the restore.
+ */
+export function holdBuildingTemplateOnGpu(template: BuildingMeshTemplate, role: 'standing' | 'other'): readonly THREE.BufferGeometry[] {
+  const geometries = new Set<THREE.BufferGeometry>(template.geometries);
+  template.root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh) geometries.add(mesh.geometry);
+  });
+  // An interleaved file may put a position and a normal in one buffer: it is spared whole, which is only a smaller saving.
+  const spare = new Set<Backing>();
+  if (role === 'standing') {
+    for (const g of geometries) {
+      const pos = g.getAttribute('position');
+      if (pos !== undefined) {
+        spare.add((pos as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (pos as THREE.InterleavedBufferAttribute).data : (pos as THREE.BufferAttribute));
+      }
+      if (g.index !== null) spare.add(g.index);
+    }
+  }
+  for (const g of geometries) {
+    held.add(g);
+    restorable.add(g);
+    releaseAfterUpload(g, spare);
+  }
+  return [...geometries];
+}
+
+/** The geometries `holdBuildingTemplateOnGpu` armed: the ones a restore puts back in place instead of dropping with their type. */
+const restorable = new WeakSet<THREE.BufferGeometry>();
+
+/**
+ * GH-2181: after a lost context, put the released arrays back into `held` (a type's geometries, in the order `holdBuildingTemplateOnGpu`
+ * returned them) from `fresh`, a parse of the same file by the same loader. In place: the objects the clones, the instanced rows and the
+ * silhouettes already reference stay, so a hole or a cut on a standing clone is untouched. Checks the shape before it writes anything and
+ * returns what is wrong ('' when it patched): a file that changed under a running session must not be half-applied.
+ */
+export function patchBuildingGeometry(held: readonly THREE.BufferGeometry[], fresh: readonly THREE.BufferGeometry[]): string {
+  if (held.length !== fresh.length) return `${held.length} geometries held, ${fresh.length} parsed`;
+  const backingOf = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Backing =>
+    (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (a as THREE.InterleavedBufferAttribute).data : (a as THREE.BufferAttribute);
+  const plan: [Backing, Backing][] = [];
+  for (let i = 0; i < held.length; i++) {
+    const names = Object.keys(held[i].attributes);
+    if (names.length !== Object.keys(fresh[i].attributes).length) return `geometry ${i}: ${names.length} attributes held, ${Object.keys(fresh[i].attributes).length} parsed`;
+    const pairs: [Backing, Backing][] = [];
+    for (const name of names) {
+      const f = fresh[i].attributes[name];
+      if (f === undefined) return `geometry ${i}: no "${name}" in the parse`;
+      pairs.push([backingOf(held[i].attributes[name]), backingOf(f)]);
+    }
+    if ((held[i].index === null) !== (fresh[i].index === null)) return `geometry ${i}: index held and parsed differ`;
+    if (held[i].index !== null && fresh[i].index !== null) pairs.push([held[i].index as THREE.BufferAttribute, fresh[i].index as THREE.BufferAttribute]);
+    for (const [h, f] of pairs) {
+      if (f.array === null) return `geometry ${i}: the parse has no array`;
+      if (h.array === null && attributeBytes(h) !== f.array.byteLength) return `geometry ${i}: ${attributeBytes(h)} bytes held, ${f.array.byteLength} parsed`;
+      plan.push([h, f]);
+    }
+  }
+  for (const [h, f] of plan) {
+    if (h.array === null) (h as unknown as { array: unknown }).array = f.array;
+  }
+  return '';
+}
+
 /** Whether `holdMeshTemplateOnGpu` armed `g` (read by tests). */
 export function isHeldGeometry(g: THREE.BufferGeometry): boolean {
   return held.has(g);
 }
 
+/** A mesh that `dropHeldGeometryFromDraw` took out of the draw, and the geometry it drew (a building's, which comes back). */
+export interface DroppedMesh {
+  readonly mesh: THREE.Mesh;
+  readonly geometry: THREE.BufferGeometry;
+}
+
 /**
  * Takes every mesh under `roots` that draws a held geometry out of the draw, by giving it an empty geometry (three skips a
  * mesh with no position attribute). A clone's silhouette shell, a ragdoll figure and a template's own meshes are all found
- * by the walk, and the terrain, which is never held, is not touched. Returns how many meshes it changed.
+ * by the walk, and the terrain, which is never held, is not touched. Returns how many meshes it changed. `dropped`, when given,
+ * collects the meshes whose geometry is a building's (GH-2181), which the owner puts back once the arrays do.
  */
-export function dropHeldGeometryFromDraw(roots: readonly THREE.Object3D[]): number {
+export function dropHeldGeometryFromDraw(roots: readonly THREE.Object3D[], dropped?: DroppedMesh[]): number {
   const empty = new THREE.BufferGeometry();
-  let dropped = 0;
+  let count = 0;
   for (const root of roots) {
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || !held.has(mesh.geometry)) return;
+      if (dropped !== undefined && restorable.has(mesh.geometry)) dropped.push({ mesh, geometry: mesh.geometry });
       mesh.geometry = empty;
-      dropped++;
+      count++;
     });
   }
-  return dropped;
+  return count;
 }
 
 /**
@@ -141,14 +232,15 @@ export function dropHeldGeometryFromDraw(roots: readonly THREE.Object3D[]): numb
 export function rebuildHeldOnContextRestore(
   canvas: { addEventListener?: unknown; removeEventListener?: unknown },
   roots: () => readonly THREE.Object3D[],
-  reload: () => void
+  reload: (dropped: readonly DroppedMesh[]) => void
 ): () => void {
   const target = canvas as { addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
   if (typeof target.addEventListener !== 'function') return () => {};
   const onRestored = (): void => {
-    const dropped = dropHeldGeometryFromDraw(roots());
-    if (dropped > 0) console.warn(`[lions] the graphics context came back: ${dropped} meshes (figures and vehicle hulls) were taken out of the draw while their types load again`);
-    reload();
+    const back: DroppedMesh[] = [];
+    const dropped = dropHeldGeometryFromDraw(roots(), back);
+    if (dropped > 0) console.warn(`[lions] the graphics context came back: ${dropped} meshes (figures, vehicle hulls and buildings) were taken out of the draw while their types load again`);
+    reload(back);
   };
   target.addEventListener('webglcontextrestored', onRestored);
   return () => target.removeEventListener?.('webglcontextrestored', onRestored);
