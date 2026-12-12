@@ -668,7 +668,8 @@ contract's rules 1–3. These bind both answers to Q1. Where A and B differ, it 
    grave. A civilian who is hit has *fallen* or is *down*; the word is said once, in the
    story voice, never in a label or a toast.
 4. **No execution, no harm to the taken.** Nobody taken is ever said to be hurt, used,
-   traded or threatened. The enemy's purpose for the taken is never stated.
+   traded or threatened. The enemy's purpose for the taken is never stated. (One named
+   exception, below the list.)
 5. **No glorification, no sermon.** A rescue line is a count and the next action. No hero,
    no "saved them all", no "innocent", no "monsters". ROE is billed, never preached.
 6. **Doctrine, never a people.** Ashwar Front, Sarim Brigades, Rif Cells are organisations
@@ -677,7 +678,7 @@ contract's rules 1–3. These bind both answers to Q1. Where A and B differ, it 
    dialect, slogan or real insignia. The `enemy` speaker never speaks about civilians.
 7. **The taken are fictional.** A captive is a count and a place, never a name, an age, a
    job or a story, and never a paraphrase of a real person or a real event. D12's reference
-   is never repeated in content.
+   is never repeated in content. (One named exception, below the list.)
 8. **No real place, people, operation, date or faith.** Places come from GDD §2 and
    `world.json` only.
 9. **Children are never in a casualty or a taken line.** No line says *child*, *children*,
@@ -689,6 +690,27 @@ contract's rules 1–3. These bind both answers to Q1. Where A and B differ, it 
     *families* only uncounted (*"the families in them have nowhere else to go"*).
 11. **Static text tells no outcome it cannot know** (D9). A `say` on completion states the
     threshold it fired at; a debrief states only what every such outcome makes true.
+
+**One named exception to rules 4 and 7: Idit's mother.** Ruled by the lead on 12 Dec 2026, for
+*The Count* (GH-2176), on finding A-24 of the naming audit (GH-2153). One of the taken is the
+mother of a speaking character, and the story says one thing about what became of her: she *did not
+live to the thaw*. That wording is fixed, in game text and in story prose. The exception admits
+this and no more:
+
+- she is Idit's mother, from the village by the post, divorced, with one child;
+- her identity card is found on a floor, and the family name on it is Idit's. Her first name is
+  never given;
+- she did not live to the thaw, and the word reaches Idit as a line on a brigade list after the
+  winter.
+
+Everything else in rules 1, 3, 4 and 7 still binds her. No first name, age or job. No method, no
+scene and no hand named. No place where she was held, no body and no remains. No purpose stated for
+the people who took her. Nobody who is freed brings word of her. No game line and no story passage
+says *killed*, *died* or *dead* of her: "did not live to the thaw" is the ceiling. D18 is
+untouched, because this is told and never shown.
+
+The exception covers this one captive. It is not a precedent. A second captive with a story, or a
+second line about harm to the taken, needs its own ruling from the lead.
 
 **Words to use.**
 

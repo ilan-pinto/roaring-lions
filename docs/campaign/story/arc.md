@@ -708,7 +708,7 @@ This is the placement record.
 | thread | seed | turn | hook it lands on | field |
 |---|---|---|---|---|
 | Idit's mother among the taken | tutorial (Idit asked for the post by her village); First Light (the lane) | the pause: "My mother" | QL III | aftermath, new |
-| her death | the second floor at KR III ("where are they from") | the two say she did not live to the thaw; Idit leaves the number | KR IV | aftermath, rewritten |
+| her death | the second floor at KR III ("where are they from"); at KR IV the two are not from her lane | after the winter a brigade list says she did not live to the thaw; Idit leaves the number (ruled 12 Dec 2026, README item 45) | KR IV | aftermath, rewritten |
 | the road becomes Idit's | KR IV → DA III, FERRY opened | WH III, no second look | WH V (file closed) | prose only |
 | Shai's battalion | prologue (his own battalion's ground) | given at BT V | BT V | Major promotion line |
 | the battalion lost | TM I (Gal calls its companies) | the harbour at the basin's mouth, one night | QH III → UZ I | QH III aftermath, UZ I dispatch |

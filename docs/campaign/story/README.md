@@ -1,6 +1,6 @@
 # The Count: the Roaring Lions campaign, told as a story
 
-**Status:** GH-2176 step 1, revision 4, with the lead's rulings of 9, 10 and 11 Dec 2026. The lead has
+**Status:** GH-2176 step 1, revision 4, with the lead's rulings of 9, 10, 11 and 12 Dec 2026. The lead has
 approved the spine, *The Count* (O-1), and ruled every open decision, O-1 to O-11. Nothing here is
 canon until the lead approves the whole document.
 
@@ -37,6 +37,12 @@ Light. Shai finds her mother's identity card on a floor in Beit Sahwan and keeps
 The list is items 41–44. The warning is a version of option C in `options-m1.md`, which was not
 chosen on 10 Dec; the lead ruled the scene in, in its full form, on 11 Dec 2026 (R-8).
 
+**Ruled on 12 Dec 2026, on the naming audit's finding A-24 (GH-2153):** her mother's death stays in
+the story, and the rules are amended to say so. Rules 4 and 7 of `docs/campaign/civilian-drama.md`
+now carry one named exception, for this one captive. The word no longer comes from the two freed at
+Khan Rafid IV: it comes on a brigade list after the winter. The story says "did not live to the
+thaw" everywhere, prose included, and where she was held is never told. The record is item 45.
+
 ---
 
 ## The story in one paragraph
@@ -60,8 +66,8 @@ Shai told his major that something was digging under the camp, and was told to s
 The major died at the gate, and Shai never raised it with anyone again. One of the nine Shai could
 not get through his gate at First Light was Idit's mother. Idit wrote the number that week, not the
 name, and she does not tell him. He finds her mother's identity card on a floor in Beit Sahwan and
-does not tell her either, until the pause on the Cut, when he puts it down by the board. At Khan Rafid the last two of the winter
-come out of the upper souk and tell her that her mother did not live to the thaw. She leaves the
+does not tell her either, until the pause on the Cut, when he puts it down by the board. After the winter a list comes down
+from brigade, and her mother is on it: she did not live to the thaw. She leaves the
 number where it is, because the board counts who has not come home, and she follows the road that
 armed the men who held her mother all the way to Hallaq's gate. Shai takes the battalion he came up
 in north to Sur, and loses it in one night at the mouth of Umm Zeitoun, to rockets called by a man on
@@ -96,8 +102,9 @@ second ceasefire breaks, three missions before the Line (O-8, ruled by the lead 
 
 **Idit's mother.** No name, by design: Idit wrote the number, not the name. Divorced, and alone in
 the house in the village since Idit joined up. She was outside the wire
-at First Light and was walked into Beit Sahwan with the others. She was held in the upper souk at
-Khan Rafid through the winter and did not live to the thaw. Idit never takes her off the board, so
+at First Light and was walked into Beit Sahwan with the others. She did not live to the thaw.
+The word came on a brigade list after the winter, and the story never says where she was held or
+what happened to her. Idit never takes her off the board, so
 she is one of the nine at the end. Her identity card is found on a floor in Beit Sahwan (mission 4).
 The family name on it is Idit's, which is how Shai knows it; her first name is never given.
 
@@ -429,17 +436,19 @@ the two broke for the nearest soldier and walked the thirty tiles to the vehicle
 road. "The count from First Light moves by two tonight, and I write it down when the road is behind
 you." Twenty-one. It was the last raid of the winter.
 
-The two were from the lane by the post. They had been held on that second floor with a woman from
-the same lane since the first week, and they knew her, and they knew whose mother she was. She had
-been killed there in midwinter. They did not say how, and Idit did not ask. She wrote twenty-one, and
-she did not take her mother off the board. The board counted the people who had not come home, and
+The two were not from the lane by the post. Idit had asked where they were from before she asked
+anything else, and now she had her answer. She wrote twenty-one.
+
+After the winter a list came down from brigade: the taken who would not be coming home. Her mother
+was on it. She did not live to the thaw. The list did not say how, or where, and Idit did not ask.
+She did not take her mother off the board. The board counted the people who had not come home, and
 her mother had not.
 
-In the morning Shai asked whether she wanted somebody else on the board for a while. "Somebody has
-to say it," she said, "and you will not." He did not ask again. What had kept Khan Rafid armed that
-winter had come in by one road, east through Deir Amun.
+Shai asked whether she wanted somebody else on the board for a while. "Somebody has to say it,"
+she said, "and you will not." He did not ask again. What had kept Khan Rafid armed that winter had
+come in by one road, east through Deir Amun.
 
-*The two had been held with a woman from their lane. She did not live to the thaw. Idit left the number where it was. Shai asked if she wanted somebody else on the board. "Somebody has to say it," she said, "and you will not."* `[new: KR IV aftermath, rewritten; exact in-game text, 225 characters. Shai's offer and her
+*After the winter a list came down from brigade. Idit's mother was on it. She did not live to the thaw. Idit left the number where it was. Shai asked if she wanted somebody else on the board. "Somebody has to say it, and you will not."* `[new: KR IV aftermath, rewritten again on 12 Dec 2026 (item 45); exact in-game text, 234 characters. Shai's offer and her
 answer are now in game, not prose. The road east is carried by Deir Amun I's shipped dispatch]`
 
 ### 15 · Deir Amun I — Read the Ground
@@ -481,8 +490,8 @@ village and would not go below. Each route Shai dropped took down whoever was st
 one surfaced on the brigade's own road east, so he worked them in an order and meant it. All four came down, and the chief went down on his own spoil. That night the SPADE file
 closed. "Taking the man never stopped any of it — the ground was the thing he was." But the stock
 in those routes had not been made in the Marj. It had come in along the road east, and Idit opened
-a new file on whoever had sent it. She called it FERRY. It was the road that had armed the men on
-that second floor, and from that night it was the file she worked when she could not sleep.
+a new file on whoever had sent it. She called it FERRY. It was the road that had armed the men who
+held her mother, and from that night it was the file she worked when she could not sleep.
 
 *The brigades went home in the spring, and one battalion stayed on the Cut. The Marj was quiet
 until the autumn. Twenty-one were still on the board, and the Marj had one stronghold left, at its
@@ -772,8 +781,8 @@ four years: a road through other people's villages and pastures, and Jubran Hall
 it. Shai is a **Lieutenant Colonel**. The north has not been shelled since the crest, and Idit notices
 that he has not mentioned it once, nor the battalion. Gal Sela is on his net still, and on the nights
 between missions she is at Idit's board, learning it. The act asks whether you can cut a road without
-cutting the people who live on it, and for Idit it is the road that armed the second floor at Khan
-Rafid.
+cutting the people who live on it, and for Idit it is the road that armed the men who held her
+mother.
 
 ### 33 · Wadi Halam I — The Fords
 
@@ -1157,7 +1166,7 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     2026, `options-m1.md`) adds one more, the First Light aftermath, and rewrites the tutorial
     aftermath, already counted: **37 lines plus 2 optional**. **Revision 4** adds two more (the tutorial
     `say` and the First Light dispatch, a shipped line with one sentence added) and rewrites three
-    already counted (the tutorial, BS III and QL III aftermaths): **39 lines plus 2 optional**. Every one is written out beside its passage, and
+    already counted (the tutorial, BS III and QL III aftermaths): **39 lines plus 2 optional**. The ruling of 12 Dec 2026 rewrites one more already counted, the KR IV aftermath (item 45), so the count stands. Every one is written out beside its passage, and
     every one is 240 characters or fewer, counted by a script. All of them play on every win, and
     none states an outcome a run might not have (D9). The structural work is separate: items 30 and
     31.
@@ -1222,10 +1231,11 @@ item 42); Idit looks at the faces at every
     D9). He
     never apologises and she never accuses; the story does not resolve it. **Revision 4** changes
     how it opens: he does not ask. He puts down the card he has carried since BS III (item 44).
-24. **P-3, her death is learned at KR IV, the last raid of the winter.** The two from the second
-    floor were held with her and say she did not live to the thaw (KR IV aftermath, rewritten). The
-    prose says she was killed there, per the lead's direction. The in-game line says only that she
-    did not live to the thaw: no method, no scene, no hand named, under D18 (item 32).
+24. **P-3, her death is learned after the winter, in the KR IV aftermath.** Until 12 Dec 2026 the
+    two from the second floor brought the word, and the prose used a harder word than the game. The lead's
+    ruling on the audit's finding A-24 changes both (item 45): the word comes on a brigade list, and
+    prose and game alike say only that she did not live to the thaw. There is no method, no scene,
+    no hand named and no place held, under D18 (item 32).
 25. **P-4, Idit leaves her mother on the board.** The board counts who has not come home, and she
     has not. This is why the board's arithmetic needs no change: she is one of the nine at the end.
     Idit refuses Shai's offer to take her off the board work: "Somebody has to say it, and you will
@@ -1287,7 +1297,8 @@ item 42); Idit looks at the faces at every
     captive's death told in an aftermath is told, not shown. It still names harm to one of the taken,
     which D18's list does not admit in so many words. The in-game wording is held to "did not live
     to the thaw". **Ruled by the lead, 10 Dec 2026 (O-9):** admitted as told, not shown, in that
-    wording; only this prose says killed.
+    wording; the prose alone used a harder word. **Superseded in part on 12 Dec 2026 (item 45):** the prose
+    now uses the same wording as the game, and this file uses no harder word of her.
 33. **P-12, the spine holds.** The count, holding fire, Hallaq's road and the ending are unchanged,
     and so is the board's arithmetic (32 to 9). Three things change because of the new drama:
     - Idit no longer gives the closing exchange (item 31).
@@ -1297,7 +1308,8 @@ item 42); Idit looks at the faces at every
 
 #### Revision 3: into the game (10 Dec 2026)
 
-34. **P-13, Shai's offer is in game.** The KR IV aftermath now carries her mother's death, the
+34. **P-13, Shai's offer is in game.** The KR IV aftermath now carries her mother's death (since
+    12 Dec 2026 as a line on a brigade list, item 45), the
     number left where it was, Shai's offer and her answer: "Somebody has to say it, and you will
     not." That sets up the closing exchange's third line for a player who reads only the game. The
     road east, which the aftermath used to carry, is already in Deir Amun I's shipped dispatch
@@ -1341,7 +1353,7 @@ item 42); Idit looks at the faces at every
 
 | field | kind | carries | characters |
 |---|---|---|---|
-| KR IV aftermath | rewritten | Shai's offer and Idit's answer, with her mother's death | 225 |
+| KR IV aftermath | rewritten (again on 12 Dec 2026, item 45) | the brigade list with her mother on it, Shai's offer and Idit's answer | 234 |
 | TM II dispatch | new | the roll call: One, Two, Three | 204 |
 | TM III say (net), the_yanshuf_comes_up | new | the battalion all up | 105 |
 | QH II say (net), he_takes_the_tube_into_the_village | rewritten shipped line | a company's call sign | 138 |
@@ -1394,6 +1406,21 @@ item 42); Idit looks at the faces at every
     pause he puts the card down in place of the question, which changes item 23: the reveal is his
     silence meeting hers. In game: the BS III aftermath (236) and the QL III aftermath (223), both
     rewritten. Both play on every win (D9). The first name on the card is never given.
+45. **P-24, the audit's finding A-24 is ruled: the death stays, and the rules say so** (the lead,
+    12 Dec 2026). The naming audit (GH-2153) found that a captive with a story, who dies while
+    held, breaks rules 4 and 7 of `docs/campaign/civilian-drama.md` as they were written. The lead
+    chose the audit's second way out. Four things follow.
+    - **The rules carry one named exception.** `civilian-drama.md` now admits this one captive: who
+      she is to Idit, her village, the identity card, and the one sentence about what became of
+      her. Everything else in the rules still binds her, and the exception is not a precedent.
+    - **The word no longer comes from the rescue.** The two freed at KR IV are not from her lane
+      and bring no word of her. It comes on a brigade list after the winter. The KR III hook, in
+      which Idit asks where the two are from, stays: at KR IV she gets her answer, and it is no.
+    - **One wording everywhere.** Prose and game say "did not live to the thaw". This file no
+      longer uses a harder word of her, and no passage says where she was held.
+    - **One line rewritten, already counted:** the KR IV aftermath (234 characters). The count
+      stays 39 lines plus 2 optional. FERRY is still, for Idit, the road that armed the men who
+      held her mother; the two prose lines that tied her to the second floor now say that.
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 
@@ -1428,24 +1455,27 @@ the appendix at the end of this file.
    beat, D-7 as written.
 5. **R-5, Sahim's questioning stays "answering questions at brigade"**: no method, place or
    result. See item 11 for the one shipped place.
-6. **R-6, a soldier's mother taken and killed in captivity (revision 2).** This is the lead's
+6. **R-6, a soldier's mother taken, who does not live through her captivity (revision 2).** This is the lead's
    direction, and it is the closest this story comes to the real reference. It mirrors a pattern
-   from the real event: a hostage killed while held, and a family member serving in the war. Ruling
+   from the real event: a captive who does not come home, and a family member serving in the war. Ruling
    6 removed soldiers taken; this restores none. Idit is not taken, and her mother is a civilian
    from the villages, as all thirty-two are. Every particular stays fictional and unspecific:
    - no name;
    - no date;
-   - no place but the lane by the post;
+   - no place but the lane by the post, and since 12 Dec 2026 no place where she was held;
    - no method, and no discovery of a body;
-   - no return of remains.
+   - no return of remains;
+   - since 12 Dec 2026, no word brought out by anyone freed: it comes on a brigade list.
 
    GH-2153 should read it with R-4. Together they make the remainder on the board personal. The
    lead kept R-6 and R-7 as written on 10 Dec 2026 (O-11).
 
    Revision 4 gives her more particulars: divorced, one child, and an identity card found on a
    floor, with a family name the reader can infer. None is taken from a real person. They do give
-   this captive more of a story than the audit's finding A-24 already reports, and that finding is
-   still with the lead.
+   this captive more of a story than the audit's finding A-24 already reports. **The lead ruled on
+   A-24 on 12 Dec 2026:** the death stays, rules 4 and 7 of `civilian-drama.md` take one named
+   exception that lists these particulars, the word is decoupled from the Khan Rafid IV rescue, and
+   the prose takes the game's wording (item 45). The audit should re-read this note against the exception.
 7. **R-7, a battalion lost to observed rockets in one night (revision 2).** A unit struck in its
    harbour by fire called from a hidden observer is a common pattern, not one event. The scale, a
    whole battalion, is beyond any single real strike we know of, which keeps it in the fiction. No
@@ -1485,9 +1515,9 @@ existing canon, and Idit's mother has no name by design.
 | O-6 | R-4, the emphasis on the remainder, given GH-2153 | the lead's call. The fallback keeps the board's line, drops D-7's framing, and ends the story on "I have the count, and I will say it". **Ruled by the lead, 10 Dec 2026: keep.** The remainder on the board stays the last beat, D-7 as written |
 | O-7 | The personal arcs (items 22–31): Idit's mother, Shai's battalion, the third voice | yes, as placed: each lands on a hook (QL III, KR IV, BT V, QH III, UZ I, UZ IV, JN IV, MS I). **Ruled by the lead, 10 Dec 2026** |
 | O-8 | **Who dies** | **Ruled by the lead, 9 Dec 2026: Idit**, at MS I (version A). Version B, Shai, is in the appendix as a rejected alternative |
-| O-9 | D18 and the mother's death (item 32) | admit it as told, not shown, in the in-game wording "did not live to the thaw"; the prose alone says killed. **Ruled by the lead, 10 Dec 2026** |
+| O-9 | D18 and the mother's death (item 32) | admit it as told, not shown, in the in-game wording "did not live to the thaw"; the prose alone used a harder word. **Ruled by the lead, 10 Dec 2026.** Since 12 Dec 2026 the prose uses the game's wording too (item 45) |
 | O-10 | The third person is Gal Sela, the retroactive voice of the `net` (item 29), with a new speaker id and a new portrait | yes. **Ruled by the lead, 10 Dec 2026.** The portrait is new art: no render until the lead approves the numbers |
-| O-11 | R-6 and R-7, given GH-2153 | the lead's call, read with O-6. The fallback for R-6 leaves the mother's death unstated: she stays on the board, and nobody brings news of her. **Ruled by the lead, 10 Dec 2026: keep both as written** |
+| O-11 | R-6 and R-7, given GH-2153 | the lead's call, read with O-6. The fallback for R-6 leaves the mother's death unstated: she stays on the board, and nobody brings news of her. **Ruled by the lead, 10 Dec 2026: keep both as written.** On 12 Dec 2026, on the audit's finding A-24, the lead kept the death and amended the rules instead: one named exception in `civilian-drama.md`, the word on a brigade list, one wording everywhere (item 45) |
 
 ---
 
