@@ -1500,6 +1500,11 @@ existing canon, and Idit's mother has no name by design.
 - It is in the KDF register of rule 4. Neither word is a real place, faith or insignia (rule 5).
 - *Sela* also ends the name of a well-known actress, with a different first name. The lead
   accepted the name with O-10 on 10 Dec 2026.
+- *Gal* is also the first name of a different well-known actress, which the naming audit found
+  (GH-2153, finding A-26) and O-10 had not covered. Neither is a figure of the real war. **The lead
+  ruled on 12 Dec 2026: keep Gal Sela.** The audit's hedge stands: before the name is recorded, a
+  native-speaker reviewer reads it against public memorial lists. That is a human check, not an
+  agent's.
 - The lead's message spelled the two leads "Edith Zohar" and "Shai Hamami". This document keeps the
   canon spellings, Idit Zohar and Shai Hammai.
 
@@ -1516,7 +1521,7 @@ existing canon, and Idit's mother has no name by design.
 | O-7 | The personal arcs (items 22–31): Idit's mother, Shai's battalion, the third voice | yes, as placed: each lands on a hook (QL III, KR IV, BT V, QH III, UZ I, UZ IV, JN IV, MS I). **Ruled by the lead, 10 Dec 2026** |
 | O-8 | **Who dies** | **Ruled by the lead, 9 Dec 2026: Idit**, at MS I (version A). Version B, Shai, is in the appendix as a rejected alternative |
 | O-9 | D18 and the mother's death (item 32) | admit it as told, not shown, in the in-game wording "did not live to the thaw"; the prose alone used a harder word. **Ruled by the lead, 10 Dec 2026.** Since 12 Dec 2026 the prose uses the game's wording too (item 45) |
-| O-10 | The third person is Gal Sela, the retroactive voice of the `net` (item 29), with a new speaker id and a new portrait | yes. **Ruled by the lead, 10 Dec 2026.** The portrait is new art: no render until the lead approves the numbers |
+| O-10 | The third person is Gal Sela, the retroactive voice of the `net` (item 29), with a new speaker id and a new portrait | yes. **Ruled by the lead, 10 Dec 2026.** The portrait is new art: no render until the lead approves the numbers. On 12 Dec 2026 the lead kept the name after the audit's finding A-26 on the first name |
 | O-11 | R-6 and R-7, given GH-2153 | the lead's call, read with O-6. The fallback for R-6 leaves the mother's death unstated: she stays on the board, and nobody brings news of her. **Ruled by the lead, 10 Dec 2026: keep both as written.** On 12 Dec 2026, on the audit's finding A-24, the lead kept the death and amended the rules instead: one named exception in `civilian-drama.md`, the word on a brigade list, one wording everywhere (item 45) |
 
 ---
