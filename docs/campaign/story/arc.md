@@ -35,7 +35,7 @@ Underneath all three runs one road, which Idit starts to see at Deir Amun and on
 Hallaq's gate: the charges under Beit Sahwan came up it. Cutting it makes Shai a colonel and sends
 him back to the Marj, where what the road already delivered has dug in again and the taken are
 still on the board. The war ends at the Line. He gives back the square he took, holds his fire at
-the hour, six of the eight named in the terms walk in, and the board still has a number on it. It
+the hour, six of the eight walked to the north crossing come in, and the board still has a number on it. It
 is a stop, not a peace, and the cost is said once, by Idit, because he asks her to.
 
 ---
@@ -101,7 +101,7 @@ The board starts at 32 taken. Hostage objectives write their `count` when comple
 | 14 KR IV | the two on the second floor | primary | 2 |
 | 20 BT III | three of the four in the two blocks | primary | 3 |
 | 22 BT V | the one in the chamber | secondary | 1 |
-| 48 MS IV | six of the eight named in the terms | primary | 6 |
+| 48 MS IV | six of the eight walked to the north crossing (not a term of the ceasefire, README item 47) | primary | 6 |
 
 A winning run writes between 16 (primaries only) and 21 (every secondary), so the board ends
 between **sixteen** and **eleven** still out. On the full run it is eleven, the number First

@@ -45,7 +45,8 @@ thaw" everywhere, prose included, and where she was held is never told. The reco
 
 **Also ruled on 12 Dec 2026, on two more of the audit's findings:** Gal Sela keeps her name (A-26),
 and the goodbye in the prologue loses its weekend and its Sunday (A-27). Idit goes home on leave,
-and says "Next leave". The record is item 46.
+and says "Next leave". The record is item 46. The eight who walk in at the Line are no longer named
+in the ceasefire's terms (A-22). The record is item 47.
 
 ---
 
@@ -1077,17 +1078,16 @@ place for exactly that. "That is the harbour, and there is no more of the city b
 into."
 
 *That night a ceasefire was agreed. It had an hour and a Line, and the harbour mouth Gal had found
-was on the far side of the Line. Eight of the taken were named in the terms. Gal took the board's
-list and checked the eight against it before she slept.* `[shipped, in MS IV's dispatch; Gal's check
-is [prose]]`
+was on the far side of the Line. Eight of the taken were to be walked to the north crossing. Gal
+took the board's list and checked the eight against it before she slept.* `[shipped, in MS IV's
+dispatch; the eight and Gal's check are [prose], and the eight are not a term (item 47)]`
 
 ### 48 · Mina Sahil IV — The Line
 
 The terms took effect at the hour, five and a half minutes from step-off. From then on nothing of the
 brigade's could stand west of the Line, and the square Shai had taken was now on the far side of it.
-The terms named eight of the taken, who would walk to the north crossing, four at once and four at
-three minutes. Shai brought everything back: the squads out of the square, the tank from the ring
-junction, the carrier off the south quay, losing none. Someone stood over the north crossing, twice.
+Eight of the taken would walk to the north crossing, four at once and four at three minutes. Shai
+brought everything back: the squads out of the square, the tank from the ring junction, the carrier off the south quay, losing none. Someone stood over the north crossing, twice.
 "The first four are walking to the north crossing from the harbour mouth. Nobody is walking with
 them." Then four more came, the same way, and all eight were in before the hour. The cell from the
 harbour mouth fired on the road back from the square, and Shai answered nothing into the houses.
@@ -1432,6 +1432,17 @@ item 42); Idit looks at the faces at every
     prologue and the tutorial aftermath now say "her last leave", "the last morning" and "Next
     leave". The aftermath is rewritten, already counted (238 characters). `options-m1.md` follows
     in all three options. Nothing else in the scene changes.
+47. **P-26, the eight at the Line are not a term of the ceasefire** (the lead, 12 Dec 2026, on the
+    audit's finding A-22). "Named in the terms" made the taken a clause of a settlement, which is
+    the trade rule 4 of `civilian-drama.md` bars. The release is now told apart from the terms: the
+    terms take effect at the hour and set the Line, and eight of the taken are walked to the north
+    crossing, four at once and four at three minutes. Two story sentences change, the hook before
+    passage 48 and one line inside it. The Line, the hour and the walk back are as they were.
+    For step 3, not done here: the shipped MS IV text still says it in two places, the briefing's
+    execution beat ("The terms name eight of the people taken at First Light, the last they name")
+    and the radio line when the eighth is in ("That is every one the terms named"). The audit gives
+    the wording for both. The dispatch itself never mentions the eight and stays. They are shipped lines the audit rewords, so they are not among this story's
+    39 lines plus 2 optional.
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 
