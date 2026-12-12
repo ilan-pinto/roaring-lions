@@ -13,7 +13,7 @@
         "trim_db": -1.2,
         "license": "CC-BY-4.0",
         "credit": "Ilan Pinto",
-        "source": "AI-generated main theme from the prompt in docs/audio/main-theme-prompt.md, supplied by the project lead 2026-09-05"
+        "source": "licence unconfirmed (item 3); AI-generated main theme from the prompt in docs/audio/main-theme-prompt.md, supplied by the project lead 2026-09-05"
       }
     ],
     "beds": {
@@ -26,7 +26,7 @@
         "channels": 2,
         "license": "CC-BY-4.0",
         "credit": "Ilan Pinto",
-        "source": "Re-cut by tools/recut_music.py from music/holding_the_perimeter.mp3 (AU-7, picked by the lead by ear 2026-10-09); inherits that theme's provenance: AI-generated from the prompt in docs/audio/main-theme-prompt.md, supplied by the project lead 2026-09-05, generator and plan unrecorded (docs/ASSET_PROVENANCE.md, Status item 3)"
+        "source": "licence unconfirmed (item 3); re-cut by tools/recut_music.py from music/holding_the_perimeter.mp3 (AU-7, picked by the lead by ear 2026-10-09); inherits that theme's provenance: AI-generated from the prompt in docs/audio/main-theme-prompt.md, supplied by the project lead 2026-09-05, generator and plan unrecorded (docs/ASSET_PROVENANCE.md, Status item 3)"
       },
       "battle": {
         "file": "music/holding_the_perimeter_battle.ogg",
@@ -37,7 +37,7 @@
         "channels": 2,
         "license": "CC-BY-4.0",
         "credit": "Ilan Pinto",
-        "source": "Re-cut by tools/recut_music.py from music/holding_the_perimeter.mp3 (AU-7, picked by the lead by ear 2026-10-09); inherits that theme's provenance: AI-generated from the prompt in docs/audio/main-theme-prompt.md, supplied by the project lead 2026-09-05, generator and plan unrecorded (docs/ASSET_PROVENANCE.md, Status item 3)"
+        "source": "licence unconfirmed (item 3); re-cut by tools/recut_music.py from music/holding_the_perimeter.mp3 (AU-7, picked by the lead by ear 2026-10-09); inherits that theme's provenance: AI-generated from the prompt in docs/audio/main-theme-prompt.md, supplied by the project lead 2026-09-05, generator and plan unrecorded (docs/ASSET_PROVENANCE.md, Status item 3)"
       }
     }
   },
