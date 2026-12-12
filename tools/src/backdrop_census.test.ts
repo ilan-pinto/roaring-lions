@@ -62,6 +62,29 @@ export function censusProblems(blocks: ReadonlyMap<string, MapBackdrop | null>, 
   return out;
 }
 
+/**
+ * GH-2153 finding A-29: the real names the re-key took out of the region table, so none comes back. A Marj map's
+ * region is a terrain class. A literal list on purpose: it is the oracle, read from nothing under test.
+ */
+export const A29_REMOVED_NAMES: readonly string[] = [
+  'Gaza',
+  'Beit Hanoun',
+  'Beit Lahia',
+  'Khan Yunis',
+  'Rafah',
+  'Deir al-Balah',
+  'Balah',
+  'Mawasi',
+  'Israeli',
+  'kibbutz',
+  'moshav',
+];
+
+/** Every name from `names` that `text` contains as a whole word, case ignored, in list order; [] when none does. */
+export function deniedNames(text: string, names: readonly string[] = A29_REMOVED_NAMES): string[] {
+  return names.filter((n) => new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text));
+}
+
 function shippedBlocks(): Map<string, MapBackdrop | null> {
   const dir = path.join(REPO, 'data', 'maps');
   const out = new Map<string, MapBackdrop | null>();
@@ -142,5 +165,32 @@ describe('the backdrop census (GH-1402 S0)', () => {
   it('refuses an empty read', () => {
     // mutation: drop the size check -> an empty maps directory passes every map vacuously
     expect(censusProblems(new Map(), {})).toEqual(['no shipped map was read']);
+  });
+});
+
+describe('the region table names no real place A-29 removed (GH-2153)', () => {
+  it('the whole file, comment and sources included, carries none of the removed names', () => {
+    const text = readFileSync(path.join(REPO, 'tools', 'backdrop', 'regions.json'), 'utf8');
+    expect(deniedNames(text)).toEqual([]);
+  });
+
+  // Literal fixtures: nothing below is read from the code under test.
+  it('names a removed place in a region, a source or a comment, whatever its case', () => {
+    // mutation: return [] -> every red line here goes green
+    expect(deniedNames('{"region": "Khan Yunis and Rafah, the southern coastal plain"}')).toEqual(['Khan Yunis', 'Rafah']);
+    expect(deniedNames('{"source": "the GAZA coast"}')).toEqual(['Gaza']);
+    expect(deniedNames('a Kibbutz-like compound')).toEqual(['kibbutz']);
+    expect(deniedNames('Deir al-Balah')).toEqual(['Deir al-Balah', 'Balah']);
+  });
+
+  it('matches whole words only, so a fictional name that shares letters passes', () => {
+    // mutation: drop the \b anchors -> "Gazala" and "Rafahi" go red
+    expect(deniedNames('Gazala ridge, Rafahi street, khan_rafid')).toEqual([]);
+    expect(deniedNames('sandy coastal plain, kurkar ridges and hamra fields')).toEqual([]);
+  });
+
+  it('is never vacuous', () => {
+    // mutation: an empty list -> the real file passes whatever it says
+    expect(A29_REMOVED_NAMES.length).toBeGreaterThanOrEqual(11);
   });
 });
