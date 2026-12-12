@@ -753,7 +753,7 @@ the board's figure (D9, S-1).
 | Shai warns the major and is told off (revision 4, R-8) | Working Up | `say` (shai), new, on `digger_at_the_camp` | "should have meant more than they did" |
 | the major dead at the gate (revision 4) | First Light | dispatch, shipped line with one sentence added | none |
 | the identity card found (revision 4) | BS III | aftermath, rewritten | none |
-| the card put down at the pause (revision 4) | QL III | aftermath, rewritten | Shai's question |
+| the card put down at the pause (revision 4; Idit takes it, README item 48) | QL III | aftermath, rewritten | Shai's question |
 | the lane, read in the same voice, not told (option A) | First Light | aftermath, new | prose |
 
 Gal's own speaker id now starts at JN I instead of MS I: the same structural item, one id and one

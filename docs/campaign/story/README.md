@@ -48,6 +48,12 @@ and the goodbye in the prologue loses its weekend and its Sunday (A-27). Idit go
 and says "Next leave". The record is item 46. The eight who walk in at the Line are no longer named
 in the ceasefire's terms (A-22). The record is item 47.
 
+**Polish pass, 12 Dec 2026, on the lead's four notes:** the KR IV aftermath now answers the question
+the KR III aftermath asks; Shai's radio line in the tutorial is dry, and the warning comes back once,
+in the Major promotion line; the QL III aftermath joins the four at the Cut to the card, and the
+prose says who takes the card; one prose line at WH V no longer names the second floor. No ruling
+moves and the count stands. The record is item 48.
+
 ---
 
 ## The story in one paragraph
@@ -183,7 +189,8 @@ where the lane starts down towards the road, and stood there in the coat until t
 *"That is everything the battalion will hand you. Next week none of it is a demonstration."*
 `[shipped]`
 
-**In game, new: tutorial `say` (shai), on `digger_at_the_camp`** (196 characters): "That is the second one this week, and at night I hear it under the hut. I told the major something is wrong here. He told me, in front of the others, to stop hearing things and train my company."
+**In game, new: tutorial `say` (shai), on `digger_at_the_camp`** (124 characters): "That is the second digger this week, and at night I hear it under the hut. I told the major. He told me to train my company."
+He says it to his own squads, on the net, so it is dry: the telling-off in front of the other officers stays in the prose above (item 48).
 If the camp digger can fire before the clinic one, step 3 moves the line to whichever comes second.
 
 *On her last leave Idit went home. "You asked for that post," her mother said. "It has the map board." "It has a road home." On the last morning, before light, she walked Idit to the lane. "Next leave," Idit said. They did not speak again.* `[tutorial aftermath, rewritten again in revision 4 to carry the talk as well as the goodbye, and on 12 Dec 2026 to say leave and not a weekend (item 46); exact in-game text, 238 characters]`
@@ -348,14 +355,16 @@ the way she had at the shaft head. Twenty-three. He spent the rest of the quiet 
 for the wheels, rifles for the rest, the water point taken. At four minutes everything they had kept
 out of sight walked at the forward ground, and what he had built held it.
 
-That night Shai unbuttoned his pocket and put the card on the table by the board. He had carried it
-since Beit Sahwan. Idit looked at it for a while and did not pick it up. "My mother," she said. "From
+He had watched her search faces twice now, at the shaft head and at the wire, and had said nothing
+either time. That night, the first quiet one, Shai unbuttoned his pocket and put the card on the
+table by the board. He had carried it since Beit Sahwan. Idit looked at it for a while and did not
+pick it up. "My mother," she said. "From
 the lane by the post. She was outside the wire at first light." He asked nothing. She did not ask
 how long he had had it. She did not say that he had asked her for the west at the wall, or what her
 answer had cost her, and he did not say he was sorry. He worked the lane out for himself, and she
-knew he had. When she went back to the board the card was gone from the table.
+knew he had. Then she picked the card up, buttoned it into her own pocket and went back to the board.
 
-*"That is the whole of what the pause bought." That night Shai put the card from the town on the table by the board. Idit looked at it for a while. "My mother," she said, and went back to the board. The clinic yard was next.* `[new: QL III aftermath, rewritten in revision 4: the card replaces the question; exact in-game text, 223 characters]`
+*"That is the whole of what the pause bought." Idit searched four faces at the Cut. That night Shai put the card he kept on the table. She looked at it for a while. "My mother," she said, and went back to the board. The clinic yard was next.* `[new: QL III aftermath, rewritten in revision 4: the card replaces the question; rewritten again in the polish pass to join the four at the Cut to the card (item 48); exact in-game text, 240 characters]`
 
 ### 9 · Qasr Liwan IV — The Clinic Yard
 
@@ -453,7 +462,7 @@ Shai asked whether she wanted somebody else on the board for a while. "Somebody 
 she said, "and you will not." He did not ask again. What had kept Khan Rafid armed that winter had
 come in by one road, east through Deir Amun.
 
-*After the winter a list came down from brigade. Idit's mother was on it. She did not live to the thaw. Idit left the number where it was. Shai asked if she wanted somebody else on the board. "Somebody has to say it, and you will not."* `[new: KR IV aftermath, rewritten again on 12 Dec 2026 (item 45); exact in-game text, 234 characters. Shai's offer and her
+*Not from the lane. After the winter a brigade list came down. Idit's mother was on it. She did not live to the thaw. Idit left the number where it was. Shai offered her somebody else on the board. "Somebody has to say it, and you will not."* `[new: KR IV aftermath, rewritten again on 12 Dec 2026 (item 45) and in the polish pass, where it first answers KR III's question (item 48); exact in-game text, 240 characters. Shai's offer and her
 answer are now in game, not prose. The road east is carried by Deir Amun I's shipped dispatch]`
 
 ### 15 · Deir Amun I — Read the Ground
@@ -571,8 +580,12 @@ down, the block commander's post began to empty north. He went down before he wa
 the rest went north without him. The routes came down, and the Fence Road ran over nothing. Brigade
 gave Shai a third star, and with it the battalion he had come up in, the one that had lent him a
 corner of its training ground the week before the war. "Nobody said promotion — they handed him a
-wider map and a battalion he already knew by voice." The Marj's names stayed on the board, and one of
-them was Idit's.
+wider map and a battalion he already knew by voice." It was the rank of the man who had told him to
+train his company. The first thing he told its company commanders was to bring him anything they
+heard at night. The Marj's names stayed on the board, and one of them was Idit's.
+
+**In game, rewritten shipped line: the Major `promotion_line`** (221 characters): "Third star. Nobody said promotion — they handed him a wider map and a battalion he already knew by voice, and he told its company commanders to bring him anything they heard at night. The Marj's names stayed on the board."
+This line was already counted as rewritten (item 10). Its text is written out here for the first time (item 48).
 
 *"What was left of the Marj went north, and the brigade did not follow." It had somewhere else to
 go, and Shai's battalion went first.* `[shipped + new: Major promotion line (the battalion, the names
@@ -921,7 +934,7 @@ net a voice said what the yard was worth: "The yard can be rebuilt in a season. 
 The man at the gate was Jubran Hallaq, and he did not leave it. Gal counted the depot down on the net, structure by
 structure, the way Idit struck positions off the board. The depot came down. "The charges
 under Beit Sahwan came up this road, and so did the rockets that fell on the north." So had the
-rounds on the harbour at Umm Zeitoun, and the rifles on the second floor at Khan Rafid. Idit closed
+rounds on the harbour at Umm Zeitoun, and what had kept Khan Rafid armed all that winter. Idit closed
 the FERRY file that night and wrote nothing on it but the date. Brigade signed
 the file at first light, the hour the relief had reached the yard on the Beit Sahwan road. They gave
 Shai the Ari'im, all of it. "They are giving me the brigade because the corridor is cut, and it is
@@ -1170,7 +1183,7 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     2026, `options-m1.md`) adds one more, the First Light aftermath, and rewrites the tutorial
     aftermath, already counted: **37 lines plus 2 optional**. **Revision 4** adds two more (the tutorial
     `say` and the First Light dispatch, a shipped line with one sentence added) and rewrites three
-    already counted (the tutorial, BS III and QL III aftermaths): **39 lines plus 2 optional**. The rulings of 12 Dec 2026 rewrite two more already counted, the KR IV aftermath (item 45) and the tutorial aftermath (item 46), so the count stands. Every one is written out beside its passage, and
+    already counted (the tutorial, BS III and QL III aftermaths): **39 lines plus 2 optional**. The rulings of 12 Dec 2026 rewrite two more already counted, the KR IV aftermath (item 45) and the tutorial aftermath (item 46), so the count stands. The polish pass of 12 Dec 2026 (item 48) rewrites four more already counted, and the count still stands. Every one is written out beside its passage, and
     every one is 240 characters or fewer, counted by a script. All of them play on every win, and
     none states an outcome a run might not have (D9). The structural work is separate: items 30 and
     31.
@@ -1357,7 +1370,7 @@ item 42); Idit looks at the faces at every
 
 | field | kind | carries | characters |
 |---|---|---|---|
-| KR IV aftermath | rewritten (again on 12 Dec 2026, item 45) | the brigade list with her mother on it, Shai's offer and Idit's answer | 234 |
+| KR IV aftermath | rewritten (again on 12 Dec 2026, item 45; again in the polish pass, item 48) | the answer to KR III's question, the brigade list with her mother on it, Shai's offer and Idit's answer | 240 |
 | TM II dispatch | new | the roll call: One, Two, Three | 204 |
 | TM III say (net), the_yanshuf_comes_up | new | the battalion all up | 105 |
 | QH II say (net), he_takes_the_tube_into_the_village | rewritten shipped line | a company's call sign | 138 |
@@ -1378,10 +1391,11 @@ item 42); Idit looks at the faces at every
 | MS I dispatch | rewritten | Idit dies; the board's post was learned | 228 |
 | tutorial aftermath | rewritten (option A; again in revision 4; again on 12 Dec 2026, item 46) | the talk with her mother, and the goodbye | 238 |
 | First Light aftermath | new (option A) | the lane, read in the same voice | 160 |
-| tutorial say (shai), digger_at_the_camp | new (revision 4) | the warning, and the telling-off | 196 |
+| tutorial say (shai), digger_at_the_camp | new (revision 4; shortened in the polish pass, item 48) | the warning, said dry; the telling-off stays in prose | 124 |
 | First Light dispatch | rewritten shipped line (revision 4) | the major dead at the gate | 237 |
 | BS III aftermath | rewritten (revision 4) | the card found | 236 |
-| QL III aftermath | rewritten (revision 4) | the card put down in place of the question | 223 |
+| QL III aftermath | rewritten (revision 4; again in the polish pass, item 48) | the four faces at the Cut, then the card put down in place of the question | 240 |
+| Major promotion line (`commander.json`) | rewritten, already counted; written out in the polish pass (item 48) | the battalion, what he tells its company commanders, the names on the board | 221 |
 
 #### Revision 4: the lead's comments of 11 Dec 2026
 
@@ -1398,7 +1412,8 @@ item 42); Idit looks at the faces at every
     at night under the hut. The major tells him, in front of the other company commanders, to stop
     hearing things and train his company. A second digger appears, and Shai does not go back. The
     major dies at the gate at First Light, which is why the senior officer left inside is a captain.
-    - In game: a new tutorial `say` on the shipped trigger `digger_at_the_camp` (196 characters) and
+    - In game: a new tutorial `say` on the shipped trigger `digger_at_the_camp` (196 characters; 124
+      since the polish pass, item 48) and
       one sentence added to the shipped First Light dispatch (237).
     - The major has no name, so there is no new proper noun and no new speaker: the `say` is Shai's.
     - It replaces the earlier reading, in which Shai gave the digging too little weight. Now he
@@ -1409,7 +1424,8 @@ item 42); Idit looks at the faces at every
     in which nobody enters a building, so mission 4 is the first floor he stands on. He knows the
     family name and keeps the card. At the shaft head he watches Idit look at each face. At the
     pause he puts the card down in place of the question, which changes item 23: the reveal is his
-    silence meeting hers. In game: the BS III aftermath (236) and the QL III aftermath (223), both
+    silence meeting hers. In game: the BS III aftermath (236) and the QL III aftermath (223; 240
+    since the polish pass, item 48), both
     rewritten. Both play on every win (D9). The first name on the card is never given.
 45. **P-24, the audit's finding A-24 is ruled: the death stays, and the rules say so** (the lead,
     12 Dec 2026). The naming audit (GH-2153) found that a captive with a story, who dies while
@@ -1423,7 +1439,8 @@ item 42); Idit looks at the faces at every
       which Idit asks where the two are from, stays: at KR IV she gets her answer, and it is no.
     - **One wording everywhere.** Prose and game say "did not live to the thaw". This file no
       longer uses a harder word of her, and no passage says where she was held.
-    - **One line rewritten, already counted:** the KR IV aftermath (234 characters). The count
+    - **One line rewritten, already counted:** the KR IV aftermath (234 characters; 240 since the
+      polish pass, item 48). The count
       stays 39 lines plus 2 optional. FERRY is still, for Idit, the road that armed the men who
       held her mother; the two prose lines that tied her to the second floor now say that.
 46. **P-25, the goodbye says leave, not a weekend** (the lead, 12 Dec 2026, on the audit's finding
@@ -1443,6 +1460,31 @@ item 42); Idit looks at the faces at every
     and the radio line when the eighth is in ("That is every one the terms named"). The audit gives
     the wording for both. The dispatch itself never mentions the eight and stays. They are shipped lines the audit rewords, so they are not among this story's
     39 lines plus 2 optional.
+48. **P-27, the polish pass** (the lead's four notes, 12 Dec 2026). No ruling moves (O-1 to O-11,
+    A-22, A-24, A-26, A-27), D9 and D18 are untouched, and the count stays 39 lines plus 2 optional:
+    all four in-game lines below were already counted.
+    - **The seam between KR III and KR IV.** The KR III aftermath ends on Idit asking where the two
+      are from, and the KR IV aftermath went straight to the brigade list. It now opens "Not from
+      the lane." (240 characters). To make room, "a list came down from brigade" became "a brigade
+      list came down" and "Shai asked if she wanted" became "Shai offered her". The prose keeps "asked".
+    - **WH V.** The prose listed "the rifles on the second floor at Khan Rafid" among what the road
+      had carried. It now says "what had kept Khan Rafid armed all that winter", so no passage ties
+      the road to a place where anybody was held (item 45).
+    - **Shai on the net.** The tutorial `say` is spoken to his own squads, and the old line
+      complained to them. It is now 124 characters and says only what he did and what he was told.
+      "In front of the other company commanders" and "stop hearing things" stay in the prose.
+    - **The warning comes back once.** At BT V Shai is given the major's rank and a battalion. The
+      Major promotion line, already counted as rewritten, gains half a sentence: he tells its
+      company commanders to bring him anything they heard at night. Its full text is written out
+      for the first time (221 characters). The speaker stays as shipped.
+    - **The card.** The QL III aftermath now says Idit searched four faces at the Cut before it
+      says Shai put the card down (240 characters; "from the town" became "he kept", and "by the
+      board" is dropped). All four are in on every win, because bringing them across is a primary
+      (D9). The prose adds that he had watched her search faces twice and said nothing, and that
+      this was the first quiet night. It also says who takes the card: Idit buttons it into her
+      own pocket. That was this pass's choice between the two readings the lead named.
+    - **Hebrew copy only.** At MS I, "the way she had read holds on the net" was mistranslated as
+      orders to hold fire; it now says held positions. The doc's title says draft 4.
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 
@@ -1513,6 +1555,8 @@ the appendix at the end of this file.
    - nothing comes from brigade, so the spine still puts no blame there;
    - the major dies in the attack himself;
    - Shai's own share stays, because he does not raise it again.
+   - the echo at BT V (item 48) is about how Shai commands: it says nothing of the major, of blame
+     or of what a warning would have changed.
 
 **New proper nouns: one, Gal Sela** (revision 2). Every place, file name and unit is otherwise
 existing canon, and Idit's mother has no name by design.
