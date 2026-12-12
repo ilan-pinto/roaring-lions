@@ -748,7 +748,7 @@ the board's figure (D9, S-1).
 | the lane, and the correction on the board | JN IV | aftermath, rewritten to 240 | over-long |
 | Idit dies where the board stood every night | MS I | dispatch, rewritten to 240 | over-long |
 | the frozen board | TM I, EQ I, WH IV | aftermaths, new | none |
-| the goodbye: "Next weekend" (option A) | Working Up | aftermath, rewritten | "went home, and came back" |
+| the goodbye: "Next leave" (option A; "Next weekend" until 12 Dec 2026, README item 46) | Working Up | aftermath, rewritten | "went home, and came back" |
 | her last evening at home (revision 4) | Working Up | aftermath, rewritten again (236) | the goodbye alone |
 | Shai warns the major and is told off (revision 4, R-8) | Working Up | `say` (shai), new, on `digger_at_the_camp` | "should have meant more than they did" |
 | the major dead at the gate (revision 4) | First Light | dispatch, shipped line with one sentence added | none |

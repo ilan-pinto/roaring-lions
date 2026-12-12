@@ -18,6 +18,10 @@ approve). It is worked into passages 0 and 1 of `README.md`. B and C are kept he
 41–44). One of them is a warning scene for Shai, a version of option C below, ruled in by the lead
 (README R-8). Option A's tutorial aftermath is rewritten there; the text below is the 10 Dec record.
 
+**12 Dec 2026:** on the naming audit's finding A-27 (GH-2153), the lead replaced the weekend and the
+Sunday of the goodbye with leave. The three options below now say so too, in both languages
+(README item 46).
+
 **Recommendation: A, the lane.** It gives the first mission a personal moment, a turn and a cost
 inside a line that already ships, and it adds no person, no field and no resemblance. B's opening
 (the major) can be added to A if the lead also wants Shai to pay in the first mission, but then the
@@ -31,9 +35,9 @@ battalion's night in Sur becomes an echo rather than his first blow.
 of its training area, one rifle squad and a drone, and the rest came a piece at a time. He learned
 to look at a target before he fired and ask whether the shot was worth it. Idit Zohar was not with
 him yet. She was at the post on the Beit Sahwan road, where the map board was, an hour's walk from
-her mother's village; she had asked for that post. That weekend she went home. On the Sunday, before
-light, her mother walked her to the end of the village, where the lane starts down towards the
-road, and stood there until the bend took her. "Next weekend," Idit said. It was the last thing
+her mother's village; she had asked for that post. On her last leave she went home. On the last
+morning, before light, her mother walked her to the end of the village, where the lane starts down
+towards the road, and stood there until the bend took her. "Next leave," Idit said. It was the last thing
 either of them said to the other.
 
 *"That is everything the battalion will hand you. Next week none of it is a demonstration."*
@@ -83,8 +87,8 @@ the one particular.
 **0 · התכוננות.** השבוע האחרון לפני המלחמה. הגדוד השאיל לסרן שי חמאי פינה משטח האימונים, כיתת
 רובאים אחת ורחפן, והשאר הגיע חלק אחר חלק. הוא למד להסתכל על מטרה לפני שהוא יורה, ולשאול אם הירייה
 שווה. עדית זהר עוד לא הייתה איתו. היא הייתה בעמדה על כביש בית סהוואן, שם היה לוח המפות, שעת
-הליכה מהכפר של אמה; היא ביקשה את העמדה הזאת. באותו סוף שבוע נסעה הביתה. ביום ראשון, לפני אור, אמה ליוותה אותה עד קצה הכפר, איפה שהסמטה
-מתחילה לרדת אל הכביש, ועמדה שם עד שהעיקול הסתיר אותה. "בסוף השבוע הבא," אמרה עדית. זה היה הדבר
+הליכה מהכפר של אמה; היא ביקשה את העמדה הזאת. בחופשה האחרונה שלה נסעה הביתה. בבוקר האחרון, לפני אור, אמה ליוותה אותה עד קצה הכפר, איפה שהסמטה
+מתחילה לרדת אל הכביש, ועמדה שם עד שהעיקול הסתיר אותה. "בחופשה הבאה," אמרה עדית. זה היה הדבר
 האחרון שאמרו זו לזו.
 
 *"זה כל מה שהגדוד ימסור לך. בשבוע הבא שום דבר מזה לא יהיה הדגמה."*
@@ -131,7 +135,7 @@ and a drone, and watched from the range tower while the rest came a piece at a t
 Shai what to do. After every contact he asked him whether the shot had been worth it. On the last
 evening he said it plainly: that was everything the battalion would hand him, and next week none
 of it would be a demonstration. Shai said it to his squads the next morning in the major's voice,
-and they laughed. Somebody was digging by the clinic and by the camp. On the Sunday the major was
+and they laughed. Somebody was digging by the clinic and by the camp. At the end of the week the major was
 going up to the Beit Sahwan post to see Idit Zohar's new map board. She had asked for that post, an
 hour's walk from her mother's village.
 
@@ -176,7 +180,7 @@ becomes an echo rather than his first blow.
 השאיל לו פינה משטח האימונים, כיתת רובאים אחת ורחפן, וצפה ממגדל המטווח בזמן שהשאר הגיע חלק אחר
 חלק. הוא אף פעם לא אמר לשי מה לעשות. אחרי כל מגע הוא שאל אותו אם הירייה הייתה שווה. בערב האחרון
 אמר את זה במפורש: זה כל מה שהגדוד ימסור לו, ובשבוע הבא שום דבר מזה לא יהיה הדגמה. למחרת בבוקר שי
-אמר את זה לכיתות שלו בקול של הרס"ן, והן צחקו. מישהו חפר ליד המרפאה וליד המחנה. ביום ראשון הרס"ן
+אמר את זה לכיתות שלו בקול של הרס"ן, והן צחקו. מישהו חפר ליד המרפאה וליד המחנה. בסוף אותו שבוע הרס"ן
 עמד לעלות לעמדה בבית סהוואן, לראות את לוח המפות החדש של עדית זהר. היא ביקשה את העמדה הזאת, שעת
 הליכה מהכפר של אמה.
 
@@ -219,8 +223,8 @@ week the drone showed him a man digging, once by the clinic and once by the camp
 whether the look was worth more of his time, and decided it was not: it was a training week. On the
 Beit Sahwan road, Idit Zohar had six weeks of spoil heaps on her board, every one dug at night and
 every one by the same hand, in a ring round the road. She had written it up twice. Brigade wrote
-back that it was smuggling and not a priority. The last mark she put up before she went home that
-weekend was by the lane to her mother's village.
+back that it was smuggling and not a priority. The last mark she put up before she went home on
+leave was by the lane to her mother's village.
 
 *"That is everything the battalion will hand you. Next week none of it is a demonstration."*
 `[shipped + new: tutorial aftermath]`
@@ -260,7 +264,7 @@ every mark") into a confirmation.
 המרפאה ופעם ליד המחנה. הוא הסתכל, שאל אם המבט שווה עוד מזמנו, והחליט שלא: זה היה שבוע אימונים.
 על כביש בית סהוואן היו לעדית זהר על הלוח שישה שבועות של ערימות עפר, כל אחת נחפרה בלילה וכל אחת
 באותה יד, בטבעת סביב הכביש. היא כתבה על זה דוח פעמיים. החטיבה ענתה שזו הברחה ולא בעדיפות. הסימן
-האחרון שתלתה לפני שנסעה הביתה באותו סוף שבוע היה ליד הסמטה לכפר של אמה.
+האחרון שתלתה לפני שנסעה הביתה לחופשה היה ליד הסמטה לכפר של אמה.
 
 *"זה כל מה שהגדוד ימסור לך. בשבוע הבא שום דבר מזה לא יהיה הדגמה."*
 

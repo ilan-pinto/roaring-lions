@@ -43,6 +43,10 @@ now carry one named exception, for this one captive. The word no longer comes fr
 Khan Rafid IV: it comes on a brigade list after the winter. The story says "did not live to the
 thaw" everywhere, prose included, and where she was held is never told. The record is item 45.
 
+**Also ruled on 12 Dec 2026, on two more of the audit's findings:** Gal Sela keeps her name (A-26),
+and the goodbye in the prologue loses its weekend and its Sunday (A-27). Idit goes home on leave,
+and says "Next leave". The record is item 46.
+
 ---
 
 ## The story in one paragraph
@@ -162,18 +166,18 @@ in, and he knew every company commander in it by the sound of them on the net.
 Idit Zohar was not with him yet. She was in the post on the Beit Sahwan road, where the map board
 was, an hour's walk from her mother's village. She had asked for that post. She was an only child.
 Her parents had divorced when she was small, there had been the two of them in the house ever since,
-and she carried her mother's name. That weekend she went home.
+and she carried her mother's name. On her last leave she went home.
 
 On the last evening her mother put food in front of her and watched her not finish it. "You asked
 for that post," she said. "Do not tell me you were sent." "It has the map board." "It has a road
 home." Idit did not argue. Her mother asked what she did there all day. "I count things." "And when
 you have counted them?" "I say the number." Her mother was wearing the green coat in the house, the
 one Idit had bought her in the spring, because she would not light the stove for one person. "Light
-it," Idit said. "There are two of us this weekend." "Then come more often."
+it," Idit said. "There are two of us while I am here." "Then come more often."
 
-On the Sunday, before light, her mother walked her to the end of the village, where the lane starts
-down towards the road, and stood there in the coat until the bend took her. "Next weekend," Idit
-said. It was the last thing either of them said to the other.
+On the last morning of her leave, before light, her mother walked her to the end of the village,
+where the lane starts down towards the road, and stood there in the coat until the bend took her.
+"Next leave," Idit said. It was the last thing either of them said to the other.
 
 *"That is everything the battalion will hand you. Next week none of it is a demonstration."*
 `[shipped]`
@@ -181,7 +185,7 @@ said. It was the last thing either of them said to the other.
 **In game, new: tutorial `say` (shai), on `digger_at_the_camp`** (196 characters): "That is the second one this week, and at night I hear it under the hut. I told the major something is wrong here. He told me, in front of the others, to stop hearing things and train my company."
 If the camp digger can fire before the clinic one, step 3 moves the line to whichever comes second.
 
-*That weekend Idit went home. "You asked for that post," her mother said. "It has the map board." "It has a road home." On the Sunday, before light, she walked Idit as far as the lane. "Next weekend," Idit said. They did not speak again.* `[tutorial aftermath, rewritten again in revision 4 to carry the talk as well as the goodbye; exact in-game text, 236 characters]`
+*On her last leave Idit went home. "You asked for that post," her mother said. "It has the map board." "It has a road home." On the last morning, before light, she walked Idit to the lane. "Next leave," Idit said. They did not speak again.* `[tutorial aftermath, rewritten again in revision 4 to carry the talk as well as the goodbye, and on 12 Dec 2026 to say leave and not a weekend (item 46); exact in-game text, 238 characters]`
 
 ---
 
@@ -1166,7 +1170,7 @@ Each item is a separate ruling. D and L items come from `arc.md`. S items are ne
     2026, `options-m1.md`) adds one more, the First Light aftermath, and rewrites the tutorial
     aftermath, already counted: **37 lines plus 2 optional**. **Revision 4** adds two more (the tutorial
     `say` and the First Light dispatch, a shipped line with one sentence added) and rewrites three
-    already counted (the tutorial, BS III and QL III aftermaths): **39 lines plus 2 optional**. The ruling of 12 Dec 2026 rewrites one more already counted, the KR IV aftermath (item 45), so the count stands. Every one is written out beside its passage, and
+    already counted (the tutorial, BS III and QL III aftermaths): **39 lines plus 2 optional**. The rulings of 12 Dec 2026 rewrite two more already counted, the KR IV aftermath (item 45) and the tutorial aftermath (item 46), so the count stands. Every one is written out beside its passage, and
     every one is 240 characters or fewer, counted by a script. All of them play on every win, and
     none states an outcome a run might not have (D9). The structural work is separate: items 30 and
     31.
@@ -1372,7 +1376,7 @@ item 42); Idit looks at the faces at every
 | JN III aftermath | rewritten | the successor's signature | 210 |
 | JN IV aftermath | rewritten | the lane, and the correction on the board | 224 |
 | MS I dispatch | rewritten | Idit dies; the board's post was learned | 228 |
-| tutorial aftermath | rewritten (option A; again in revision 4) | the talk with her mother, and the goodbye | 236 |
+| tutorial aftermath | rewritten (option A; again in revision 4; again on 12 Dec 2026, item 46) | the talk with her mother, and the goodbye | 238 |
 | First Light aftermath | new (option A) | the lane, read in the same voice | 160 |
 | tutorial say (shai), digger_at_the_camp | new (revision 4) | the warning, and the telling-off | 196 |
 | First Light dispatch | rewritten shipped line (revision 4) | the major dead at the gate | 237 |
@@ -1387,7 +1391,8 @@ item 42); Idit looks at the faces at every
     something to Shai (item 44).
 42. **P-21, Idit and her mother talk** (lead's comment). The last evening at home, in the prologue.
     In game it is two lines of the exchange inside the tutorial aftermath, which keeps the goodbye
-    and is rewritten again (236 characters). The scene also seeds the coat at First Light.
+    and is rewritten again (236 characters; 238 since 12 Dec 2026, item 46). The scene also seeds
+    the coat at First Light.
 43. **P-22, Shai warns the major and is told off** (lead's comment, ruled in its full form on 11 Dec
     2026). Shai tells the major who commands the post that somebody is digging and that he hears it
     at night under the hut. The major tells him, in front of the other company commanders, to stop
@@ -1421,6 +1426,12 @@ item 42); Idit looks at the faces at every
     - **One line rewritten, already counted:** the KR IV aftermath (234 characters). The count
       stays 39 lines plus 2 optional. FERRY is still, for Idit, the road that armed the men who
       held her mother; the two prose lines that tied her to the second floor now say that.
+46. **P-25, the goodbye says leave, not a weekend** (the lead, 12 Dec 2026, on the audit's finding
+    A-27). Weekend leave that ends before light on a Sunday is one real nation's calendar, and
+    "Next weekend", in the week the war begins, pointed the opening at a weekend morning. The
+    prologue and the tutorial aftermath now say "her last leave", "the last morning" and "Next
+    leave". The aftermath is rewritten, already counted (238 characters). `options-m1.md` follows
+    in all three options. Nothing else in the scene changes.
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 
