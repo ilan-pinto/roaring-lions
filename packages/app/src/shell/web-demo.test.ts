@@ -7,7 +7,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { demoCut, freePlayOpen, missionInDemo, setWebDemo, webDemoActive, WEB_DEMO_MISSIONS } from './demo-cut';
+import { world as shippedWorld } from '@lions/data';
+import { campaignWorldJson, demoCut, freePlayOpen, missionInDemo, setWebDemo, webDemoActive, WEB_DEMO_MISSIONS, WEB_DEMO_OPEN } from './demo-cut';
 import { demoLeaveFor, gateDemoRoutes, type DemoExplain } from './demo-routes';
 import { isWebDemoHost } from './player-host';
 import type { RouteDef, RouteRequest } from './router';
@@ -174,13 +175,85 @@ describe('the notice screen', () => {
 describe('main.ts wiring', () => {
   const main = readFileSync(path.join(HERE, '..', 'main.ts'), 'utf8');
   it('decides the web demo from the page BEFORE anything asks for the cut, from isWebDemoHost alone', () => {
-    const on = main.indexOf('setWebDemo(isWebDemoHost({ prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol }));');
+    const on = main.indexOf('setWebDemo(WEB_DEMO_OPEN && isWebDemoHost({ prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol }));');
     expect(on).toBeGreaterThan(-1);
     expect(on).toBeLessThan(main.indexOf('const world = campaignWorldJson();'));
     expect(main.match(/setWebDemo\(/g)).toHaveLength(1);
   });
+  it('turns the demo on through WEB_DEMO_OPEN alone: nothing else in main.ts calls setWebDemo, and it imports the switch', () => {
+    expect(main).toMatch(/import \{[^}]*\bWEB_DEMO_OPEN\b[^}]*\} from '\.\/shell\/demo-cut';/);
+    expect(main.match(/setWebDemo\(/g)).toHaveLength(1);
+    expect(main.match(/WEB_DEMO_OPEN/g)).toHaveLength(3);
+  });
   it('hands the explain screen to the gate only for the web demo', () => {
     expect(main).toMatch(/demoCut\(\),[\s\S]{0,200}webDemoActive\(\)\s*\? \(host, req, to\) =>/);
     expect(main).toContain("import('./ui/demo-gate')");
+  });
+});
+
+// "Hold the cut" (the lead, 12 Dec 2026): the cut stays on dev and does NOT reach players in the 13 Dec release. The deployed browser
+// build plays the whole game, as v0.136.0 does; the desktop build is unchanged. `main.ts` decides with this one expression, so the
+// test runs it on the deployed host itself rather than assuming the switch is read.
+describe('the cut is held: the browser build plays the whole game (GH-2047)', () => {
+  const DEPLOYED = { prod: true, hostname: 'roaring-lions.workers.dev', protocol: 'https:' };
+  /** `main.ts`'s one decision, run by hand (its wiring is pinned above, as text). */
+  const boot = (env: { prod: boolean; hostname: string; protocol?: string }, open: boolean = WEB_DEMO_OPEN): void => setWebDemo(open && isWebDemoHost(env));
+  const worldMissions = (w: { regions: { towns: { missions: string[] }[] }[] }): string[] => w.regions.flatMap((r) => r.towns.flatMap((x) => x.missions));
+
+  it('the switch is closed, as a literal', () => {
+    expect(WEB_DEMO_OPEN).toBe(false);
+  });
+  it('on the deployed host the browser build has no cut: every mission, Free play and the whole campaign world', () => {
+    boot(DEPLOYED);
+    expect(isWebDemoHost(DEPLOYED)).toBe(true);
+    expect(demoCut()).toBeNull();
+    expect(webDemoActive()).toBe(false);
+    expect(freePlayOpen()).toBe(true);
+    for (const id of [...WEB_DEMO_MISSIONS, 'qasr_liwan_1_recon', 'tel_marum_1_recon', 'wadi_halam_5_depot', 'bir_tarsha_1_recon']) expect(missionInDemo(id)).toBe(true);
+    // The campaign world the board, Continue and the debrief read is the shipped one itself, not a cut copy.
+    expect(campaignWorldJson()).toBe(shippedWorld);
+    const ids = worldMissions(campaignWorldJson() as never);
+    expect(ids.length).toBeGreaterThan(WEB_DEMO_MISSIONS.length);
+    for (const id of ['qasr_liwan_1_recon', 'tel_marum_1_recon', 'wadi_halam_5_depot', 'bir_tarsha_1_recon']) expect(ids).toContain(id);
+    expect((campaignWorldJson() as { cut?: unknown }).cut).toBeUndefined();
+  });
+  it('every route mounts on the deployed host: a mission outside the six, a briefing and Free play are not gated', () => {
+    boot(DEPLOYED);
+    const mounted: string[] = [];
+    const defs: RouteDef[] = ['mission', 'briefing', 'free-play'].map((name) => ({
+      name,
+      pattern: `/${name}`,
+      mount: (_h: HTMLElement, r: RouteRequest) => {
+        mounted.push(`${name}:${r.params.id ?? ''}`);
+        return () => {};
+      },
+    }));
+    const gated = gateDemoRoutes(defs, () => mounted.push('LEFT'), demoCut());
+    const r = (name: string, id?: string): RouteRequest => ({ name, params: id === undefined ? {} : { id }, query: new URLSearchParams(), path: '/', signal: new AbortController().signal }) as unknown as RouteRequest;
+    for (const d of gated) d.mount(document.createElement('div'), r(d.name, d.name === 'free-play' ? undefined : 'qasr_liwan_1_recon'));
+    expect(mounted).toEqual(['mission:qasr_liwan_1_recon', 'briefing:qasr_liwan_1_recon', 'free-play:']);
+  });
+  it('the desktop build is unchanged: its page is no web demo, and a baked cut still wins and is not the web demo', () => {
+    const desktop = { prod: true, hostname: 'roaring-lions.local', protocol: 'app:' };
+    boot(desktop);
+    expect(demoCut()).toBeNull();
+    vi.stubGlobal('__DEMO_MISSIONS__', ['beit_sahwan_1_recon']);
+    boot(desktop);
+    expect(demoCut()).toEqual(['beit_sahwan_1_recon']);
+    expect(webDemoActive()).toBe(false);
+    expect(JSON.parse(read('tools', 'desktop', 'demo.json')).missions).toBeNull();
+  });
+  it('opening the switch still cuts the deployed host to the six ids, and only that host', () => {
+    boot(DEPLOYED, true);
+    expect(demoCut()).toEqual(['beit_sahwan_0_tutorial', 'beit_sahwan_breach', 'beit_sahwan_1_recon', 'beit_sahwan_2_foothold', 'beit_sahwan_3_clearance', 'beit_sahwan_4_subterranean']);
+    expect(webDemoActive()).toBe(true);
+    expect(freePlayOpen()).toBe(false);
+    expect(missionInDemo('qasr_liwan_1_recon')).toBe(false);
+    // The campaign world keeps the five Beit Sahwan missions (the tutorial is not a town's mission).
+    expect(worldMissions(campaignWorldJson() as never).sort()).toEqual(['beit_sahwan_1_recon', 'beit_sahwan_2_foothold', 'beit_sahwan_3_clearance', 'beit_sahwan_4_subterranean', 'beit_sahwan_breach']);
+    boot({ prod: true, hostname: 'localhost' }, true);
+    expect(demoCut()).toBeNull();
+    boot({ prod: true, hostname: 'roaring-lions.local', protocol: 'app:' }, true);
+    expect(demoCut()).toBeNull();
   });
 });

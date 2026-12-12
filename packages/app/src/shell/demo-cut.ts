@@ -14,7 +14,7 @@
  * stubs nothing) bakes `null`, which is "no cut": every function below then answers exactly what the full game did, so
  * the web build is unchanged in behaviour.
  *
- * THE BROWSER DEMO (GH-2047, premium P0e). The deployed web game is itself a demo: `setWebDemo(true)`, called once by `main.ts`
+ * THE BROWSER DEMO (GH-2047, premium P0e; HELD OFF by `WEB_DEMO_OPEN`, below, until the lead opens it). The deployed web game is itself a demo: `setWebDemo(true)`, called once by `main.ts`
  * from `player-host.ts`'s `isWebDemoHost` (a production build on a real host, never dev, CI, a test or the desktop page),
  * makes `demoCut()` answer `WEB_DEMO_MISSIONS` (the six above). It is a RUNTIME switch, not a baked one, so every build still
  * bakes null and only the page's origin decides; a baked cut (the desktop demo's) wins over it. Outside the cut the routes
@@ -53,7 +53,15 @@ export const WEB_DEMO_MISSIONS: readonly string[] = [
   'beit_sahwan_4_subterranean',
 ];
 
-/** Set once at boot by `main.ts` from `isWebDemoHost`; false everywhere else (every harness, test and tool never calls it). */
+/**
+ * THE SWITCH (the lead's ruling of 12 Dec 2026, "Hold the cut"): is the browser demo open? `false`: the deployed web game plays the
+ * WHOLE game, exactly as v0.136.0 did, and `main.ts` never turns `setWebDemo` on. Everything above stays on dev (the list, the
+ * runtime switch, the notice screen, the route gate) and is exercised by `shell/web-demo.test.ts` through `setWebDemo(true)`;
+ * only `main.ts` reads this, so opening the cut later is this one line (and its release-notes line, which was held with it).
+ */
+export const WEB_DEMO_OPEN = false;
+
+/** Set once at boot by `main.ts` from `WEB_DEMO_OPEN && isWebDemoHost`; false everywhere else (every harness, test and tool never calls it). */
 let webDemoOn = false;
 
 /** Turns the browser demo on or off. `main.ts` is the one caller; a test that turns it on turns it off again. */
