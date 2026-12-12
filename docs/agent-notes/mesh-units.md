@@ -1061,3 +1061,111 @@ rides in `asset.extras.rl_source_generator` (list) and `asset.extras.rl_meshy_ta
   one-line mutations, each red (PR for GH-1422).
 - **State on 30 Nov 2026:** 151 pending. The raw downloads live on the Mac and the art backup, not in
   the cloud checkout; 71 entries have no resolvable source and carry a `todo` quoting the row.
+
+## A rigged team's geometry is held once, on the GPU (GH-2177)
+
+`ThreeRenderer.loadMeshUnit` ends every team template with `holdMeshTemplateOnGpu` (`units/mesh-geometry-hold.ts`). The
+figure's vertex arrays (position, normal, uv, skinIndex, skinWeight, index) are a JS copy of what the GPU holds, and nothing
+uploads again while the context lives: the geometry is static, and every ThreeRenderer parses its own
+GLBs (the menu host, the campaign board and each mission boot one, three's file cache is off), so no second renderer
+shares an array. `array-release.ts`'s `releaseAfterUpload` drops each array at its FIRST upload (`onUpload`, which three's
+WebGL backend calls; in 0.186.1 neither WebGPU backend does, so on the node path the arrays stay: no saving, no harm, pinned
+against the installed three in `array-release.test.ts` because a bump that started calling it would release them on a path with no
+restore listener). It arms the
+interleaved buffer once for a file with a byte stride, and records each size so `memory-inventory.ts` still counts the GPU's bytes.
+A type that never draws never uploads, so it keeps its arrays: the saving is per DRAWN team, not per loaded one.
+
+**A lost context that comes back is not terminal, and three re-uploads every attribute from `attribute.array` (GH-2177 B1).**
+`rebuildHeldOnContextRestore` is registered after three's own listener, next to the terrain's (`makeGlRenderer`): it gives every
+mesh in the scene that draws a held geometry an empty one (three skips a mesh with no position), and `reloadHeldMeshUnits` drops
+each held type (clones off the stage, templates disposed) and calls `loadMeshUnit` again with the arguments it filed in
+`meshUnitLoads`. The frames until the reload lands draw nothing for those figures and do not throw. The pins are
+`ThreeRenderer.held-restore.test.ts` (the renderer end to end) and the last `describe` of `mesh-geometry-hold.test.ts` (three's real
+renderer on `fake-gl.ts`, whose premise test shows the render throws without the listener).
+
+What read those arrays later, and where each now gets it:
+
+| reader | after the release |
+|---|---|
+| culling | each skinned body's `boundingSphere`, computed once on the template at the bind pose (three computes it lazily from `position`); a clone copies it. The geometry's own sphere and box are settled by `releaseAfterUpload`. |
+| a clone's silhouette | the shell, built at template time (`prepareMeshSilhouettes`) and cached on the body geometries, so a spawn after the upload is a cache hit; a skinned silhouette takes the union of its bodies' spheres. |
+| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test). |
+| the infantry kit | merged into the geometry at template build, before the hold. |
+| `garage-view` | builds the same templates for a pose fit that reads the arrays, and does not call the hold. Keep it that way. |
+
+**What a restore does NOT bring back.** A corpse or a showcase ragdoll already on stage is a clone of a held template: the restore
+empties its meshes (the same walk, `dropHeldGeometryFromDraw`) and does not rebuild it, because the reload rebuilds the TEAM, not
+the bodies that were dead when the context went. The same holds for vehicles since part 2 (GH-2177): every settled wreck already on
+the field (`meshWrecks`) is emptied and not rebuilt, and a vehicle caught mid-death-fade is dropped with its type and never settles.
+On a `dev` before the hold wrecks survived a restore, so this is new, though rare and low in severity. Rebuilding wrecks from the
+reloaded template would be the fix. They vanish and stay gone (`mesh-geometry-hold.test.ts`, "a ragdoll already on
+stage"). A dropped TYPE has no template, which is "not loaded yet", not the failed-mesh proxy: the proxy needs
+`meshFailures.has(id)`, which a reload never sets, so the type draws nothing until its load lands. And a type first loaded cold
+reloads with `cold: this.coldUnitTypes.has(id)`, not with the options it was first filed with: a warmed type has decoded its
+textures and must not decode them again (`ThreeRenderer.held-restore.test.ts`).
+
+### Vehicles (GH-2177 part 2)
+
+`loadVehicleMesh` ends with `holdVehicleTemplateOnGpu` (same file), after every reader that runs at load: the kit graft, the muzzle
+tip, the shroud bounds and the swarm merge. A swarm type (`drone_swarm`) is not held and its load is not filed: its batch merges new
+geometry out of the template, and the template's own geometry is never drawn. The restore reloads vehicles too (`vehicleLoads`,
+`unloadVehicleType`): the type comes off the stage whole BEFORE the new template is built, because an instanced draw would
+otherwise pick the old template's held geometry up again from the entities still standing.
+
+| reader | after the release |
+|---|---|
+| a clone's silhouette | `prepareMeshSilhouettes` at template time, with the death root LIFTED OUT as the renderer lifts it for `attachMeshSilhouette`. Not lifted, the wreck group (which shares its first geometry with the live hull's) evicts the live shell from `mergedGeometryCache` on every spawn, and the spawn reads the arrays. 18 of the 30 cases in `vehicle-geometry-hold.test.ts` go red without it. |
+| the knocked-out gun | `gun-out.ts` clones the `turret_metal` source at the first knock-out and bends the copy, so that geometry is NEVER released (0.00 to 0.13 MiB a hull, 0.64 on the technical). Its siblings are released: `mantletXOf` reads the box taken at hold time and recomputes only when there is none. |
+| an interleaved file | the barrel can share a buffer with a neighbour (`parseGlbHeadless`; the production Draco path gives plain attributes). Such a buffer is spared (`releaseAfterUpload`'s `spare`), whoever else draws it. |
+| the wreck | the `WRECK_` meshes upload when the death root is shown, and release then. |
+| the kit LOD | only the index in use at hold time is armed; the other keeps its array until swapped in (small). |
+
+`vehicle-geometry-hold.test.ts` draws every shipped vehicle file alive and dead, then spawns a clone after the arrays are gone and
+attaches its silhouette, culls it, boxes it and knocks its gun out.
+
+### Buildings (GH-2181)
+
+A building is held with a **CPU proxy**: `holdBuildingTemplateOnGpu` (same file; role `'standing'` or `'other'`) is called by
+`ThreeRenderer.loadBuildingMesh`, `loadBuildingWreckMesh` and `loadBuildingConstructionMesh` once every reader that runs at load has
+been through the template (the banner spot, the bounds, the instanced sets). A building's clone is read for triangles after its first
+draw by two readers, and only they (`units/building-geometry-read.ts`, the renderer calls them):
+
+| reader | what it needs | after the release |
+|---|---|---|
+| `surfaceAlong`: the surface a hole is cut on (`holeRoot`, `promoteToClone`, GH-1197 P4) | positions, index, groups, bounds | raycast through a VIEW geometry that shares the position attribute and the index and carries nothing else. three's `Mesh.raycast` interpolates a hit's `uv` and `normal` from the geometry when it has them (`Triangle.getInterpolatedAttribute`), so the plain raycast throws on a released geometry; the view runs three's own code, and the hit POINT, which is all a hole reads, is the same to the bit. |
+| `worldGeometryOf`: the rim and the roof cut (`keptWallOf`, `topFloorOf`) | positions, index | unchanged: both are kept. |
+| `Box3.setFromObject` (`roofYOf`, the hole's box, the garrison floors) | the geometry's box | `GLTFLoader` sets it from the accessors; `releaseAfterUpload` computes only a missing one. |
+
+So the **standing** template keeps each geometry's positions and index (46% of a standing file's bytes: 9.4 MiB of position and 3.4 of
+index in 27.6 across the shipped buildings) and releases the normals and the UVs at the first upload. Every other template (a LOD1 twin,
+a wreck, a construction site) is drawn and never read: a reader skips what is not alive and stands its clone from the standing template,
+so all of it goes. An interleaved file spares the whole buffer (a smaller saving, never a wrong one).
+
+**What it saves, honestly.** A geometry is released at its FIRST upload, so only what is DRAWN lets go. On `umm_zeitoun_4` (SwiftShader,
+10 s) the scene's buildings read 5.4 MiB held before and 3.7 after (`perf:memory`'s per-owner table), and the mission's ArrayBuffers
+fall by about 1.6 MiB. The 7.3 MiB under `templates: buildings` is the WRECK templates: loaded two frames after the deploy and uploaded at
+the first collapse of their type, which is the first time anything draws them, so they stay in the heap until then. Getting them out
+needs the wreck loaded at the first collapse, not at the deploy, and that changes the first collapse's frames (the billboard wreck
+draws until the mesh lands): its own slice, and a call for the lead.
+
+**A lost context restores IN PLACE, unlike a figure.** A building is world state: its holes (`buildingHoles`), its cut and its place in the
+instanced rows hang on the geometry objects, and a building that was dropped with its type would lose them. `restoreBuildingGeometry`
+keeps each template's `reparse` (the same load call, in `heldBuildingGeometry`, keyed `<type>:<role>`): on `webglcontextrestored` the
+meshes that draw a held building geometry are emptied (`dropHeldGeometryFromDraw` hands back what it emptied), every held file is parsed
+again, `patchBuildingGeometry` writes the released arrays into the SAME geometry objects after checking every shape (a mismatch applies
+nothing), and the meshes get their geometry back. A mesh stood up while the parse is in flight is taken out too
+(`holdBuildingMeshesOut`, while `buildingPending` is not empty). **The guard runs right before every draw** (`frame()`'s render call and
+the two ground photographs), not in `updateBuildingMeshes`: the cutaway's promotion, `grow()` and the settle stand meshes up after it, and a
+guard at the top of the building update let a late mesh reach the draw over a geometry with no arrays, one thrown frame per stand-up. A file
+that cannot be parsed, or parses to another shape, is given up on IN PLACE with a `console.error`: `neutraliseGeometry` takes every
+attribute, the index and the groups off the geometry objects themselves, so every holder draws nothing (a clone's mesh, an instanced set's
+`part.geometry`, a set that GROWS later and builds a new `InstancedMesh` on it, a LOD set), and `buildingPending` is emptied so the guard
+stops walking the scene. Swapping the geometry out of the meshes standing today misses the holders built later; an index left behind is
+drawn without a position. The pins are
+`building-geometry-hold.test.ts` (every shipped building file, byte-identical readers against the literals of the old code) and
+`ThreeRenderer.building-hold.test.ts` (the renderer end to end).
+
+One consequence worth knowing: a body's culling sphere is now the template's bind pose, not the pose of the first frame a
+clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 for a clone posed at its idle clip (measured in
+`mesh-geometry-hold.test.ts`'s setup), so a unit at the screen edge can stay in the draw list a frame or two longer. It is not a
+visible change, and it is the one thing `pnpm perf:census` could move (a unit that was culled is now counted).

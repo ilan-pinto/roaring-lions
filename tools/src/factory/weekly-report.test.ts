@@ -1,7 +1,7 @@
 // The weekly CI report. Literal fixtures; every expected value is written out by hand, never computed by the module under test.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ciHoursPerMergedPr, collectPages, greenToMerge, openLeadItems, p90, renderReport, stuckRuns } from '../../factory/weekly-report.mjs';
+import { FETCH_TIMEOUT_MS, ciHoursPerMergedPr, collectPages, github, greenToMerge, openLeadItems, p90, renderReport, stuckRuns } from '../../factory/weekly-report.mjs';
 import type { ReportMetrics } from '../../factory/weekly-report.mjs';
 
 const NOW = Date.parse('2026-11-24T12:00:00Z');
@@ -146,6 +146,96 @@ describe('collectPages stops at the window edge', () => {
     let n = 0;
     await collectPages(async () => { n++; return page(1, '2026-11-23T00:00:00Z'); }, '/x', (d) => d as unknown[], { maxPages: 3 });
     expect(n).toBe(3);
+  });
+});
+
+describe('github() rides out a passing GitHub outage (GH-1409: the 3 Dec run died on one 502)', () => {
+  /** A fetch that answers each call from `plan` in turn: a status, or 'drop' for a connection that throws. Records calls and sleeps. */
+  function fake(plan: (number | 'drop')[]) {
+    const calls: string[] = [];
+    const sleeps: number[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      const step = plan[calls.length - 1];
+      if (step === 'drop') throw new TypeError('fetch failed');
+      return { ok: step >= 200 && step < 300, status: step, text: async () => '{"message":"Server Error"}', json: async () => ({ answered: calls.length }) };
+    }) as unknown as typeof fetch;
+    return { calls, sleeps, opts: { fetchImpl, sleep: async (ms: number) => void sleeps.push(ms) } };
+  }
+
+  it('a 502 then a 200: the second answer, after one 5 s wait', async () => {
+    const f = fake([502, 200]);
+    await expect(github('/repos/o/r/actions/runs/1/jobs', 't', f.opts)).resolves.toEqual({ answered: 2 });
+    expect(f.calls).toEqual(['https://api.github.com/repos/o/r/actions/runs/1/jobs', 'https://api.github.com/repos/o/r/actions/runs/1/jobs']);
+    expect(f.sleeps).toEqual([5000]);
+  });
+
+  it('a dropped connection, a 503, then a 200: the third answer, after 5 s and 10 s', async () => {
+    const f = fake(['drop', 503, 200]);
+    await expect(github('/x', 't', f.opts)).resolves.toEqual({ answered: 3 });
+    expect(f.sleeps).toEqual([5000, 10000]);
+  });
+
+  it('three 502s: throws after the third, naming the status and the tries', async () => {
+    const f = fake([502, 502, 502, 200]);
+    await expect(github('/x', 't', f.opts)).rejects.toThrow('GET /x: HTTP 502 {"message":"Server Error"} (after 3 tries)');
+    expect(f.calls.length).toBe(3);
+    expect(f.sleeps).toEqual([5000, 10000]);
+  });
+
+  it('a 404 or a 403 is not an outage: it throws at once, with no wait', async () => {
+    for (const status of [404, 403]) {
+      const f = fake([status, 200]);
+      await expect(github('/x', 't', f.opts)).rejects.toThrow(`GET /x: HTTP ${status} `);
+      expect([f.calls.length, f.sleeps.length]).toEqual([1, 0]);
+    }
+  });
+
+  it('every fetch carries an abort signal: a stalled connection is cut and retried, then the 200 answers', async () => {
+    // A fetch that never answers unless its signal aborts; with no signal it would hold the job for its full 15 minutes.
+    let n = 0;
+    const sleeps: number[] = [];
+    const fetchImpl = ((_url: string, init?: { signal?: AbortSignal }) => {
+      n++;
+      if (n >= 2) return Promise.resolve({ ok: true, status: 200, text: async () => '', json: async () => ({ answered: n }) });
+      const signal = init?.signal;
+      // Without a signal the stall would hold the job; answering a 400 (never retried) makes that red at once rather than a 5 s test timeout.
+      if (!signal) return Promise.resolve({ ok: false, status: 400, text: async () => 'no abort signal: this connection would stall the job', json: async () => ({}) });
+      return new Promise((_r, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error)));
+    }) as unknown as typeof fetch;
+    await expect(github('/x', 't', { fetchImpl, sleep: async (ms: number) => void sleeps.push(ms), timeoutMs: 20 })).resolves.toEqual({ answered: 2 });
+    expect(sleeps).toEqual([5000]);
+  });
+
+  it('a body that stalls after the headers is cut by the same signal and retried', async () => {
+    let n = 0;
+    const fetchImpl = ((_url: string, init?: { signal?: AbortSignal }) => {
+      n++;
+      const signal = init?.signal;
+      const stalled = () =>
+        signal ? new Promise((_r, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error))) : new Promise(() => {});
+      return Promise.resolve({ ok: true, status: 200, text: async () => '', json: n === 1 ? stalled : async () => ({ answered: n }) });
+    }) as unknown as typeof fetch;
+    await expect(github('/x', 't', { fetchImpl, sleep: async () => {}, timeoutMs: 20 })).resolves.toEqual({ answered: 2 });
+  });
+
+  it('three stalls fail loudly within the retries, naming the tries', async () => {
+    const fetchImpl = ((_url: string, init?: { signal?: AbortSignal }) => {
+      const signal = init?.signal;
+      if (!signal) return Promise.resolve({ ok: false, status: 400, text: async () => 'no abort signal: this connection would stall the job', json: async () => ({}) });
+      return new Promise((_r, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error)));
+    }) as unknown as typeof fetch;
+    await expect(github('/x', 't', { fetchImpl, sleep: async () => {}, timeoutMs: 20 })).rejects.toThrow(/^GET \/x: .*\(after 3 tries\)$/);
+  });
+
+  it('the default deadline is 60 s a try', () => {
+    expect(FETCH_TIMEOUT_MS).toBe(60_000);
+  });
+
+  it('a 200 first time: one call, no wait', async () => {
+    const f = fake([200]);
+    await expect(github('/x', 't', f.opts)).resolves.toEqual({ answered: 1 });
+    expect([f.calls.length, f.sleeps.length]).toEqual([1, 0]);
   });
 });
 

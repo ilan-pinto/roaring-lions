@@ -20,7 +20,7 @@ export const ROUTING = {
   R3: { agent: 'mission-author, then playtest', reviewer: null, note: null },
   R4: { agent: 'general-purpose', reviewer: 'sim-guard', note: 'needs sim-guard:approved before merge' },
   R5: { agent: 'backend-engineer', reviewer: 'Opus security review', note: null },
-  R6: { agent: 'blender-art', reviewer: 'tech-artist', note: 'Mac station only' },
+  R6: { agent: 'blender-art', reviewer: 'tech-artist, then art-inspector', note: 'Mac station only; needs art-inspector:approved' },
   R7: { agent: 'general-purpose', reviewer: 'devops-engineer', note: null },
 };
 

@@ -285,7 +285,7 @@ Re-read the pricing page before P1 is scheduled. P0's gate does that against the
 | DO requests | about 460 | estimate: about 7 incoming messages a second (acks, hashes, orders) ÷ 20, plus snapshot POSTs | about 215 |
 | Worker requests | about 44 | 2 upgrades, plus 2 snapshot POSTs a minute | about 2,270 |
 
-**Rows written are the binding limit.** The whole account holds about **38 busy matches a day**,
+**Rows written are the binding limit.** The whole account holds about **37 busy matches a day** (the measured design bound is 37.6, PR 2131; the cap is 37, GH-2154),
 friend rooms included. The network spec's "about 80 matches a day" counted duration only.
 
 **What the queue alone costs per entry** (an estimate; P0 measures it in `fake-do.ts`). Assume a

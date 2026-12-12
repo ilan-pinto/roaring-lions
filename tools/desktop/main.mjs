@@ -27,6 +27,8 @@
 // loads `index.html`, probes WebGL2 (and reports WebGPU), probes the policy from inside the page, writes a screenshot and
 // one `RL_SMOKE {json}` line to stdout, then exits 0 on a pass and 1 on a failure. A shipped bundle (`smoke: false`)
 // ignores the variable. Every bundle prints one `RL_DESKTOP_READY {json}` line when the first page has loaded.
+// GH-2079: with RL_DESKTOP_SMOKE_PATH=/mission/<id> the smoke run also boots that mission through the packaged app (the deploy button, the battlefield, a
+// ticking sim, units) and, in every smoke run, cancels and records each request that leaves the bundle (`networkAttempts`): any one fails the run (offline).
 // Spec: docs/superpowers/specs/2026-11-17-desktop-wrapper-spike.md, section 9.
 
 import { app, BrowserWindow, dialog, Menu, net, protocol, session, shell } from 'electron';
@@ -85,8 +87,15 @@ const SMOKE_SETTLE_MS = Number(process.env.RL_DESKTOP_SMOKE_SETTLE_MS ?? 8000);
 const SMOKE_TIMEOUT_MS = 120_000;
 // The screen path the smoke run opens (default the menu). A deep path (`/free-play`) exercises the SPA fallback.
 const SMOKE_PATH = SMOKE ? (process.env.RL_DESKTOP_SMOKE_PATH ?? '/') : '/';
+// GH-2079: a path under /mission/ makes the smoke run a MISSION boot check: the battlefield must come up (`window.__lions`),
+// the sim must tick, and units must stand on the map, all with no network. The id is read off the path.
+const SMOKE_MISSION = /^\/mission\/([a-z0-9_]+)\/?$/.exec(SMOKE_PATH)?.[1] ?? null;
 // The smoke run never opens the player's browser: it records what WOULD have been opened.
 const externalOpened = [];
+// GH-2079: every request the smoke run's page made that is not the bundle's own (http, https, ws, wss, ftp). A smoke
+// bundle CANCELS them, so a run on a connected CI box proves the same thing a run with the cable pulled does, and the
+// run fails if there were any: the desktop game must boot First Light offline.
+const networkAttempts = [];
 // The smoke run's crash check: after the policy probe, force a page error and a renderer crash, and read back the
 // reports the run made (which a smoke bundle records and never sends).
 const SMOKE_CRASH = SMOKE && process.env.RL_DESKTOP_SMOKE_CRASH === '1';
@@ -377,8 +386,35 @@ function lockDown(contents) {
 }
 app.on('web-contents-created', (_event, contents) => lockDown(contents));
 
+/**
+ * GH-2079: boot the mission named by the smoke path and read the battlefield back. `window.__lions` is defined by the
+ * battlefield alone, so its presence is the proof a mission booted (the menu never defines it); `step(40)` is two
+ * seconds of sim, and the tick count it returns must have moved. Polls up to `waitMs` for the dynamic imports, the map
+ * and the unit GLBs.
+ */
+async function bootMission(win, waitMs) {
+  return win.webContents.executeJavaScript(`(async () => {
+    const until = Date.now() + ${waitMs};
+    // The deploy screen holds the mission until the player presses its button (golden-diff's dismissDeployGate does the
+    // same): press it each poll, because a press before its handler is attached is lost.
+    let clicks = 0;
+    while (!window.__lions && Date.now() < until) {
+      const btn = document.querySelector('.rl-loading__deploy');
+      if (btn) { btn.click(); clicks += 1; }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const l = window.__lions;
+    if (!l || typeof l.step !== 'function') return { booted: false, clicks, path: location.pathname, text: document.body ? document.body.innerText.slice(0, 200) : '' };
+    const before = l.sim.tickCount;
+    const after = l.step(40);
+    const units = typeof l.units === 'function' ? l.units().length : -1;
+    return { booted: true, clicks, path: location.pathname, tickBefore: before, tickAfter: after, units, canvases: document.querySelectorAll('canvas').length };
+  })()`);
+}
+
 async function runSmoke(win, consoleErrors) {
   await new Promise((resolve) => setTimeout(resolve, SMOKE_SETTLE_MS));
+  const mission = SMOKE_MISSION === null ? null : await bootMission(win, 60_000);
   const probe = await win.webContents.executeJavaScript(`(async () => {
     const c = document.createElement('canvas');
     const gl = c.getContext('webgl2');
@@ -435,15 +471,20 @@ async function runSmoke(win, consoleErrors) {
     permissionsDenied: probe.geolocation === 'denied' && probe.notifications === 'denied',
     externalOnlyAllowListed: JSON.stringify(externalOpened) === JSON.stringify(['https://github.com/ilan-pinto/roaring-lions']),
     navigationRefused: isAppUrl(afterNavigate),
+    // GH-2079: no request left the bundle (the probe's own refused navigation never reaches the network: it is stopped first).
+    offline: networkAttempts.length === 0,
   };
+  const missionBooted = mission === null || (mission.booted === true && mission.tickAfter > mission.tickBefore && mission.units > 0);
   smokeExit({
-    pass: loadedIndex && probe.webgl2 && Object.values(policy).every(Boolean) && (crash === null || crash.pass),
+    pass: loadedIndex && probe.webgl2 && missionBooted && Object.values(policy).every(Boolean) && (crash === null || crash.pass),
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     build: BUILD,
     policy,
     externalOpened,
     afterNavigate,
+    mission,
+    networkAttempts,
     ...probe,
     consoleErrors,
     screenshot,
@@ -529,6 +570,13 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => permissionAllowed(permission, requestingOrigin));
   session.defaultSession.setDevicePermissionHandler(() => false);
   protocol.handle(SCHEME, serve);
+  if (SMOKE) {
+    // GH-2079: nothing leaves the bundle during a smoke run; what tried to is recorded and fails the run.
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'ftp://*/*'] }, (details, callback) => {
+      networkAttempts.push(details.url.slice(0, 200));
+      callback({ cancel: true });
+    });
+  }
   if (CRASH_MODE !== 'off') {
     // The graphics card's family until the page has said (GPU_PROBE): the PCI vendor, when Electron knows it. Then what
     // an earlier launch left in the outbox.

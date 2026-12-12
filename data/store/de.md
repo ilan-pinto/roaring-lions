@@ -6,7 +6,7 @@
 # Roaring Lions
 
 ## Short description
-Halte das Gelände, ohne dein Maß zu verlieren. Ein realistisches Echtzeit-Strategiespiel mit kurzen Einsätzen und einem Kampfmodell, das jede Granate, jede Wand und jeden Zivilisten zählt. Führe die KDF im fiktiven Land Kedem, inspiriert von modernen Konflikten im Nahen Osten. Kostenlos spielbar.
+Halte das Gelände, ohne dein Maß zu verlieren. Ein realistisches Echtzeit-Strategiespiel mit kurzen Einsätzen und einem Kampfmodell, das jede Granate, jede Wand und jeden Zivilisten zählt. Führe die KDF im fiktiven Land Kedem, inspiriert von modernen Konflikten im Nahen Osten. Einmal kaufen.
 
 ## About this game
 Roaring Lions ist ein Echtzeit-Strategiespiel darüber, die Aufgabe zu erledigen, ohne selbst zum Problem zu werden.
@@ -31,7 +31,7 @@ Du führst ein Bataillon der Kedem Defence Forces im fiktiven Land Kedem, inspir
 
 **Nach deinen Wünschen.** Umbelegbare Tasten, Modi für Farbsehen, einstellbare Text- und Oberflächengröße, reduzierte Bewegung, drei Qualitätsstufen und ein Spielstand, den du mitten im Einsatz fortsetzen kannst.
 
-**Kostenlos spielbar.** Roar-Münzen kaufen neue Einheiten und Aufrüstungsstufen, dieselben, die auch Credits kaufen. Du verdienst sie beim Spielen.
+**Einmal kaufen.** Im Spiel wird nichts für Geld verkauft, und es gibt keine Münzpakete. Roar-Münzen, die du beim Spielen verdienst, kaufen neue Einheiten und Aufrüstungsstufen, dieselben, die auch Credits kaufen.
 
 ## Key features
 - Ein realistisches Kampfmodell: Panzerungsausrichtung, Deckung, Sichtlinie, Höhe und Niederhalten
@@ -42,7 +42,7 @@ Du führst ein Bataillon der Kedem Defence Forces im fiktiven Land Kedem, inspir
 - Eine bleibende Brigade mit Credits, Aufrüstungen und einer Garage
 - Freies Spiel auf 56 Karten, Freundesspiele mit Raumcode und ein Spiel gegen den Computer
 - Barrierefreiheit: umbelegbare Tasten, Modi für Farbsehen, Textgröße, reduzierte Bewegung
-- Kostenlos spielbar, mit Roar-Münzen für neue Einheiten und Aufrüstungsstufen
+- Einmal kaufen, keine Käufe im Spiel; im Spiel verdiente Roar-Münzen kaufen neue Einheiten und Aufrüstungsstufen
 
 ## Languages
 Englisch. [LEAD: jede Sprache hier eintragen, sobald sie ausgeliefert wird; die fünf geplanten (Chinesisch vereinfacht, Russisch, Deutsch, Französisch, Spanisch) werden bis dahin nicht behauptet.]

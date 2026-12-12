@@ -45,6 +45,7 @@ const DECAL_PALETTE = {
   oil: '#14150F',
   rubbleA: '#A28C6E',
   rubbleB: '#75624A',
+  wear: '#B8A182',
   tread: '#806032',
   tyre: '#8C7659',
 };
@@ -106,9 +107,10 @@ function hooked(segments: readonly string[], ctor: new () => THREE.Material = TH
 }
 
 describe('the unit, outline, banner and backdrop recognisers', () => {
-  it('UNIT_HOOK_SEGMENTS is exactly the five ported legacy hook constants plus the sun glint (GH-1361) and the civilian hue (GH-1438)', () => {
+  it('UNIT_HOOK_SEGMENTS is exactly the five ported legacy hook constants plus the sun glint (GH-1361), the civilian hue (GH-1438) and the instanced running gear (GH-2099)', () => {
     expect([...UNIT_HOOK_SEGMENTS].sort()).toEqual(
-      [TEAM_MASK_PROGRAM_KEY, RG_PROGRAM_KEY, RAIN_RIM_PROGRAM_KEY, WOUNDED_FLOOR_PROGRAM_KEY, SOOT_PROGRAM_KEY, SUN_GLINT_PROGRAM_KEY, CIVILIAN_HUE_PROGRAM_KEY].sort()
+      // The instanced gear key is a LITERAL, not imported: the oracle takes the string the program cache sees.
+      [TEAM_MASK_PROGRAM_KEY, RG_PROGRAM_KEY, 'rl-running-gear-i1', RAIN_RIM_PROGRAM_KEY, WOUNDED_FLOOR_PROGRAM_KEY, SOOT_PROGRAM_KEY, SUN_GLINT_PROGRAM_KEY, CIVILIAN_HUE_PROGRAM_KEY].sort()
     );
   });
   it('a hook chain of unit segments is unit; a mixed chain, or no segment, is nothing', () => {

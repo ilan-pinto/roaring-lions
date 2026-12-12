@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -168,8 +168,9 @@ jobs:
   gates-test:
     name: gates-test (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    # slowest leg ~16 min (setup 3.5 + ~10 min of tests, uneven shards); floor 20, ~1.5x
-    timeout-minutes: 25
+    # slowest leg ~16 min (setup 3.5 + ~10 min of tests, uneven shards); floor 20, ~1.5x. 40 since GH-2032: a belt over the
+    # gates-heldout split below, so the next heavy file costs minutes, not a cancelled leg (shard 2 hit 25 at 24 min of tests).
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -177,7 +178,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -186,8 +187,10 @@ jobs:
           python-version: '3.12'
       - run: pip install numpy==2.5.4 pillow==12.3.0
       - run: pnpm install --frozen-lockfile
+      # GH-2032: the held-out versus gate (1,152 games, ~15 min) runs in its own job, gates-heldout, not in a shard.
+      # tools/src/ci/gates-aggregate.test.ts pins every --exclude here to a job that runs that file.
       - name: Test shard
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=vitest-shard.json
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} --exclude tools/src/tel_marum_heldout.test.ts --reporter=default --reporter=json --outputFile.json=vitest-shard.json
       - name: Count the test files this shard ran
         run: node tools/ci/gates-aggregate.mjs count --json=vitest-shard.json --shard=${{ matrix.shard }} --total=${{ strategy.job-total }} --out=shard-${{ matrix.shard }}-of-${{ strategy.job-total }}.count
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -196,6 +199,25 @@ jobs:
           path: shard-${{ matrix.shard }}-of-${{ strategy.job-total }}.count
           if-no-files-found: error
 
+  # GH-2032: Tel Marum's held-out versus gate (GH-2023, PR 2025): 288 held-out seeds x 2 spawn orders x placed and economy,
+  # 1,152 headless games, ~15 min. In a test shard it pushed that leg past its cap and read as a hang (vitest prints a file
+  # only when it finishes), so it runs here, in parallel with the shards, and still gates every PR through `gates`.
+  # vitest exits 1 on "No test files found", so a renamed file fails here rather than passing on nothing.
+  gates-heldout:
+    runs-on: ubuntu-latest
+    # ~15 min of games + ~3 min setup; floor 18, ~1.4x
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tel Marum held-out gate
+        run: pnpm exec vitest run tools/src/tel_marum_heldout.test.ts --reporter=default
+
   gates-meshes:
     runs-on: ubuntu-latest
     # slowest ~17 min (setup 3.5, validate:meshes 12.7 with Blender from cache); floor 22, ~1.6x
@@ -203,7 +225,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -288,7 +310,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -378,7 +400,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -425,7 +447,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -445,8 +467,12 @@ jobs:
   # (a skipped, cancelled or failed slice is red) and every test shard reports a non-zero file count
   # (tools/ci/gates-aggregate.mjs, tested by tools/src/ci/gates-aggregate.test.ts, whose pin also holds this `needs` list).
   gates:
-    needs: [gates-static, gates-test, gates-meshes, gates-audio, gates-sim, gates-playtest]
-    if: always()
+    needs: [gates-static, gates-test, gates-heldout, gates-meshes, gates-audio, gates-sim, gates-playtest]
+    # GH-2108: a dev push run that a newer push cancels must leave the `dev-push` group at once. The group is held until the run COMPLETES, and an
+    # `if: always()` job still runs after a cancel, so this aggregate waited for a runner behind the PR jobs (an hour or two on 6 Dec) while the next dev run sat
+    # pending. On a dev run (push or the nightly's dispatch) a cancel now ends it here, with this job cancelled in 0 s. A PULL REQUEST and a main push keep
+    # `always()`'s behaviour exactly: the aggregate runs after a cancel and reads red from `needs`. Pinned by tools/src/ci/dev-push-release.test.ts.
+    if: ${{ !cancelled() || github.event_name == 'pull_request' || github.ref != 'refs/heads/dev' }}
     runs-on: ubuntu-latest
     # under 1 min of work; floor 2, 2.5x
     timeout-minutes: 5
@@ -504,7 +530,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -640,7 +666,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -713,7 +739,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -791,6 +817,9 @@ jobs:
 
   # REPORT ONLY: every step is continue-on-error, and `visual` does not wait for this job.
   visual-shots:
+    # GH-2168: off pull requests. A dev push, the nightly's dispatch, a main push and a manual dispatch still run it; a PR run skips it, and the
+    # gatekeeper reads a skipped run outside REQUIRED_RUNS as green (tools/src/ci/report-only-off-prs.test.ts pins both halves).
+    if: github.event_name != 'pull_request'
     # REPORT-ONLY JOB, so EVERY step is `continue-on-error` (setup included), never the job: a job-level `continue-on-error` can still
     # leave this job's check run `failure` in the Checks API, and the gatekeeper reads check runs and needs every one green. An install or
     # checkout flake here would otherwise block every PR. tools/src/ci/report-only-steps.test.ts pins it.
@@ -803,7 +832,7 @@ jobs:
         continue-on-error: true
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         continue-on-error: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         continue-on-error: true
         with:
           node-version: 22
@@ -921,7 +950,11 @@ jobs:
   # tested by tools/src/ci/visual-aggregate.test.ts, whose pin also holds this `needs` list).
   visual:
     needs: [visual-scenes, visual-engines, visual-routes]
-    if: always()
+    # GH-2108: a dev push run that a newer push cancels must leave the `dev-push` group at once. The group is held until the run COMPLETES, and an
+    # `if: always()` job still runs after a cancel, so this aggregate waited for a runner behind the PR jobs (an hour or two on 6 Dec) while the next dev run sat
+    # pending. On a dev run (push or the nightly's dispatch) a cancel now ends it here, with this job cancelled in 0 s. A PULL REQUEST and a main push keep
+    # `always()`'s behaviour exactly: the aggregate runs after a cancel and reads red from `needs`. Pinned by tools/src/ci/dev-push-release.test.ts.
+    if: ${{ !cancelled() || github.event_name == 'pull_request' || github.ref != 'refs/heads/dev' }}
     runs-on: ubuntu-latest
     # under 1 min of work; floor 2, 2.5x
     timeout-minutes: 5
@@ -959,6 +992,9 @@ jobs:
   # Each arm is also timed (the wall-clock line in the step summary), because design section 4 turns this from per-PR to
   # nightly-only if the wgpu arm needs more than 3x the legacy arm's time.
   visual-backends:
+    # GH-2168: off pull requests (both arms), like visual-shots and visual-parity. A render PR that names the webgpu arm as its witness gets a
+    # manual dispatch of this workflow on its branch before merge. Pinned by tools/src/ci/report-only-off-prs.test.ts.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # last 20 runs 9-44 min (webgpu arm slowest); 1.6x the slowest
     timeout-minutes: 70
@@ -969,7 +1005,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -1089,19 +1125,28 @@ jobs:
   # votes the bands in at the P1 sheet. Nothing here can turn the PR red.
   visual-parity:
     needs: visual-backends
-    if: ${{ !cancelled() }}
+    # GH-2168: off pull requests. `!cancelled()` alone would still run it on a PR, after its skipped `needs`, so the event is named here too.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
-    # last 20 runs 17-35 min; 1.6x the slowest
-    timeout-minutes: 55
+    # GH-2168: the JOB limit must never be the one that fires. A job that hits its own `timeout-minutes` ends "cancelled", which
+    # `continue-on-error` does not cover, so the whole dev run read cancelled and was re-run (runs 48402531033, 48440974153,
+    # 48592408754, 48680262052, 48715024549: each at exactly 55 min, inside the legacy arm, which now takes 33-54 min). So every
+    # step carries its own limit (a step that hits one FAILS, and fails softly here), and the job's is above their sum, with room
+    # for the runner's set-up and post steps (`report-only-timeouts.test.ts` pins both).
+    timeout-minutes: 135
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        timeout-minutes: 3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 3
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        timeout-minutes: 5
       # Key the browser cache by Ubuntu release as well as runner.os (which is only
       # "Linux"). When ubuntu-latest moved 24.04 -> 26.04 a cache saved on 24.04 was
       # restored onto 26.04, `playwright install` found the directory and fetched
@@ -1111,15 +1156,18 @@ jobs:
       # env context, hence the os-release read.)
       - name: Runner Ubuntu release (Playwright cache key)
         id: osrel
+        timeout-minutes: 1
         run: . /etc/os-release && echo "id=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 5
         with:
           path: ~/.cache/ms-playwright
           key: playwright-three-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
+        timeout-minutes: 10
         run: |
           for i in 1 2 3; do
             pnpm --filter @lions/tools exec playwright install --with-deps chromium && exit 0
@@ -1129,21 +1177,30 @@ jobs:
           exit 1
       - name: Download the node arms' captures
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
         continue-on-error: true
         with:
           pattern: visual-backend-output-*
           path: parity-in
       - name: Legacy-matched arm (--match-node)
+        id: arm
+        # 1.4x the slowest of the last 20 dev runs (53.8 min). Past it the step FAILS and the report below still runs on whatever
+        # the arm wrote, saying it timed out; the run stays green.
+        timeout-minutes: 75
+        continue-on-error: true
         run: |
           set +e
           pnpm golden-baseline -- --match-node --port=5187 --out-dir=visual-parity-legacy
           echo "match-node arm exit: $? (3 is expected: it reads no baseline)"
           exit 0
       - name: Parity report
+        timeout-minutes: 5
         run: |
           set +e
           {
             echo "### visual-parity (REPORT-ONLY)"
+            echo ""
+            echo "legacy-matched arm: ${{ steps.arm.outcome }} (a failure is its 75 min step limit or a crash, and the readings below are then partial)"
             for key in webgl2 webgpu; do
               echo ""
               echo "#### $key"
@@ -1155,6 +1212,7 @@ jobs:
           exit 0
       - name: Upload captures
         if: always()
+        timeout-minutes: 5
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1187,7 +1245,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -1319,7 +1377,7 @@ jobs:
       - if: env.RUN_LEG == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: env.RUN_LEG == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -1359,7 +1417,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 

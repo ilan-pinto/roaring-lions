@@ -47,6 +47,8 @@ const at = (x: number, y: number): PointerPoint => ({
   hostileAt: null,
   wounded: -1,
   woundedAt: null,
+  damaged: -1,
+  damagedAt: null,
   facade: -1,
 });
 const cursor = (sim: Sim, viewer: number, ids: number[], x: number, y: number): string =>

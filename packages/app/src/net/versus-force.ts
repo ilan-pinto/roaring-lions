@@ -157,11 +157,9 @@ export function factionsBySide(config: Pick<MatchConfig, 'seats'> | null): [Fact
   return out;
 }
 
-/** Every unit type a versus room can field, for the mesh roster: both factions' forces, plus
- *  (GH-1102) the Store specials either side brings (`MatchWorld.specialsBySide`), so a special
- *  draws as its mesh and never as a proxy box beside a `console.error`. */
-export function versusUnitTypes(factions: readonly [Faction, Faction], specials: readonly (readonly string[])[] = []): Set<string> {
-  return new Set([...factions.flatMap((f) => versusForceOf(f).map(([id]) => id)), ...specials.flat()]);
+/** Every unit type a versus room can field, for the mesh roster: both factions' forces. */
+export function versusUnitTypes(factions: readonly [Faction, Faction]): Set<string> {
+  return new Set(factions.flatMap((f) => versusForceOf(f).map(([id]) => id)));
 }
 
 /** A versus match (network design §9, N1): each side's faction force --
@@ -207,8 +205,8 @@ export function versusSpawns(
   // GH-1360 S4: each end's force stands in the assembly layout facing the other end's anchor, as a mission's starting force does. The tables keep
   // their membership and order, so entity ids and every per-entity RNG stream are what they were; only positions and facings move, before tick 0.
   if (reserved !== null) {
-    layOutForce(sim, bySide[atFriendly], frontOf(anchors.friendly, anchors.hostile), reserved);
-    layOutForce(sim, bySide[atHostile], frontOf(anchors.hostile, anchors.friendly), reserved);
+    layOutForce(sim, bySide[atFriendly], anchors.fronts?.friendly ?? frontOf(anchors.friendly, anchors.hostile), reserved);
+    layOutForce(sim, bySide[atHostile], anchors.fronts?.hostile ?? frontOf(anchors.hostile, anchors.friendly), reserved);
   }
   return { bySide };
 }

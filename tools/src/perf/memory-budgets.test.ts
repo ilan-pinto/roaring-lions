@@ -99,8 +99,9 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
   it('did not move: every other memory and GPU limit', () => {
     expect(ci.menu).toEqual({ jsTotalMiB: 65, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 });
     expect(ci.board).toEqual({ jsTotalMiB: 27, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 });
-    // mission JS is dev's own (GH-1739 R7, 160 -> 154, PR 1833), merged from dev; no other mission limit moved.
-    expect(ci.mission).toEqual({ jsTotalMiB: 154, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 });
+    // mission JS and bitmaps are the GH-2177 ratchet's (154 -> 149, 161 -> 148, from run 48703957421); GPU and process
+    // did not move.
+    expect(ci.mission).toEqual({ jsTotalMiB: 149, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 148 });
     expect(ci.leak.gpuOverMenuPct).toBe(2);
     expect(ci.leak.maxRetainedLostContexts).toBe(0);
     expect(ci.leak.maxExtraNodes).toBe(50);
@@ -247,15 +248,24 @@ describe('the mission JS ceiling by map size (GH-1818)', () => {
   });
 });
 
-describe('the shipped CI mission JS ceiling (GH-1739 R7: 160 -> 154)', () => {
+describe('the shipped CI mission ceilings (GH-1739 R7: 160 -> 154; GH-2177 ratchet: 154 -> 149, bitmaps 161 -> 148)', () => {
   const ci = MEMORY_BUDGETS['linux-x64-swiftshader'];
   const missionJs = (js: number): boolean | undefined =>
     judge(walk({ mission: { js } }), ci).find((v) => /^mission a: JS heap/.test(v.detail))?.ok;
-  it('passes the worst post-trim dev reading and fails the pre-trim one', () => {
-    // literals: umm_zeitoun_4 138.2 MiB (run 45789675144, after PR 1794) and 154.5 (PR 1684's run, 22 Nov)
-    expect(missionJs(138.2)).toBe(true);
+  const missionBitmaps = (bmp: number): boolean | undefined =>
+    judge(walk({ mission: { bmp } }), ci).find((v) => /^mission a: decoded ImageBitmaps/.test(v.detail))?.ok;
+  it('passes the worst reading of dev run 48703957421 and fails one the old ceiling let through', () => {
+    // literals: umm_zeitoun_4 119.2 MiB and khan_rafid_3 128.0 MiB of bitmaps (dev push run 48703957421, after PR 2180)
+    expect(missionJs(119.2)).toBe(true);
+    expect(missionJs(149)).toBe(true);
+    expect(missionJs(149.1)).toBe(false);
+    // 150 passed at 154; the pre-trim 154.5 (PR 1684's run, 22 Nov) still fails
+    expect(missionJs(150)).toBe(false);
     expect(missionJs(154.5)).toBe(false);
-    expect(missionJs(154)).toBe(true);
+    expect(missionBitmaps(128)).toBe(true);
+    expect(missionBitmaps(148)).toBe(true);
+    expect(missionBitmaps(148.1)).toBe(false);
+    expect(missionBitmaps(161)).toBe(false);
   });
 });
 

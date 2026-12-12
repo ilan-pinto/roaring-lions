@@ -37,8 +37,10 @@ const TOWN = ['beit_sahwan_breach', ...I_TO_IV];
 const OUTSIDE = ['qasr_liwan_1_recon', 'khan_rafid_1_recon', 'tel_marum_1_recon', 'wadi_halam_1_recon'];
 // jsdom's URL is not node's, so files are named by path.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-/** What `tools/desktop/demo.json` ships: the cut the world tests below are built from, so a change there reaches them. */
-const SHIPPED_CUT = (JSON.parse(readFileSync(path.join(HERE, '..', '..', '..', '..', 'tools', 'desktop', 'demo.json'), 'utf8')) as { missions: string[] }).missions;
+/** `tools/desktop/demo.json`: since GH-2079 the desktop ships the WHOLE game (`missions: null`), the browser being the demo (GH-2047). */
+const DESKTOP_CONFIG = JSON.parse(readFileSync(path.join(HERE, '..', '..', '..', '..', 'tools', 'desktop', 'demo.json'), 'utf8')) as { missions: string[] | null };
+/** The cut the world tests below are built from: the lead's six, which the mechanism still takes and the browser demo (GH-2047) still ships. */
+const SHIPPED_CUT = LEAD;
 const MISSIONS = path.join(HERE, '..', '..', '..', '..', 'data', 'missions');
 const ALL_MISSIONS = readdirSync(MISSIONS)
   .filter((f) => f.endsWith('.json'))
@@ -76,7 +78,7 @@ describe('the build constant', () => {
 
 describe('the campaign world', () => {
   const cut = parseWorld(cutWorld(shippedWorld, SHIPPED_CUT));
-  it('is cut by what demo.json ships, which is the lead\'s six', () => expect(SHIPPED_CUT).toEqual(LEAD));
+  it('the desktop build is no longer cut: demo.json says missions: null (GH-2079), so its bundle bakes no list', () => expect(DESKTOP_CONFIG.missions).toBeNull());
   const full = parseWorld(shippedWorld);
 
   it('with no cut is world.json itself, the same object', () => {
@@ -320,7 +322,8 @@ describe('the wiring (pinned as text)', () => {
   const main = src('../main.ts');
   it('main.ts gates every route through gateDemoRoutes, and registers the names the gate keys on', () => {
     expect(main).toContain('routes: gateDemoRoutes([');
-    expect(main).toContain('], (href) => void router.navigate(href, { replace: true })),');
+    // GH-2047: the cut and the browser demo's explain hook follow the leave, so the gate is still handed the same leave.
+    expect(main).toContain('], (href) => void router.navigate(href, { replace: true }), demoCut(),');
     expect(main.match(/gateDemoRoutes\(/g)).toHaveLength(1);
     expect(main).toMatch(/name: 'mission',[\s\S]{0,200}pattern: '\/mission\/:id'/);
     expect(main).toMatch(/name: 'briefing',\s*pattern: '\/briefing\/:id'/);

@@ -4,18 +4,15 @@ import { emptyRoar, grantCouponCoins, networkView, singlePlayerView } from '../r
 import { emptyAccount } from '../brigade-account';
 import type { LedgerData, MissionResult, UnlockGate } from '@lions/sim';
 import {
-  COIN_PACKS,
   buyEnabled,
   buyWithCoins,
   CAMPAIGN_CREDITS,
   LADDER_MISSIONS,
   PLAY_MAX_CONDUCT,
   PLAY_MAX_STARS,
-  PREVIEW_WALLET,
   coinCost,
   coinPrice,
   meanPay,
-  packBonusPercent,
   reachableByPlay,
   storeItems,
   tierItem,
@@ -118,14 +115,6 @@ describe('prices are derived from the unit JSON, never keyed', () => {
   });
 });
 
-describe('packs', () => {
-  it('500 / 1,100 / 2,400 / 6,500 coins carry 0 / 10 / 20 / 30% bonus', () => {
-    expect(COIN_PACKS.map((p) => p.coins)).toEqual([500, 1100, 2400, 6500]);
-    expect(COIN_PACKS.map((p) => p.usdCents)).toEqual([499, 999, 1999, 4999]);
-    expect(COIN_PACKS.map((p) => packBonusPercent(p))).toEqual([0, 10, 20, 30]);
-  });
-});
-
 describe('item states', () => {
   const ratings = (mean: number): LedgerData => ({ 'roe.mission_ratings': { m1: mean } });
   const byId = (i: StoreInput, id: string) => storeItems(i).units.find((u) => u.id === id);
@@ -184,7 +173,7 @@ describe('item states', () => {
   it('G1: a bought-only unit priced past one campaign of pay stays on the shelf', () => {
     // Qasr Liwan (2026-11-15) lifted one campaign's pay to 8,115, past the gunship's 8,000 (Bir Tarsha took it to 9,242, past the first ghost price of 9,000; Jurf Nadi took it to 10,026, past the second, 10,000), so the gunship is no longer the
     // case this spec exists for; a ghost unit priced above one campaign is. The gunship's own lines below still hold.
-    // (Mina Sahil took it to 10,212, past the ghost's 10,000; Jurf Nadi and Mina Sahil together to 10,996, so the ghost is 12,000; with Khan Rafid IV it is 11,176.)
+    // (Mina Sahil took it to 10,212, past the ghost's 10,000; Jurf Nadi and Mina Sahil together to 10,996, so the ghost is 12,000; with Khan Rafid IV it is 11,176, 11,128 after GH-1963 and GH-1907, and 11,148 with GH-1807.)
     const GHOST_PRICE = 12000;
     expect(GHOST_PRICE).toBeGreaterThan(CAMPAIGN_CREDITS);
     const ghost: StoreUnit = { id: 'ghost_unit', name: 'Ghost', unlock: { price: GHOST_PRICE } };
@@ -244,14 +233,6 @@ describe('G-P1: a live wallet enables a Buy exactly when it covers the price; pa
     }
     expect(enabled).toBeGreaterThan(100); // the sweep is not vacuous
   });
-
-  it('a pack stays disabled for a live wallet however rich, and for the preview', () => {
-    expect(COIN_PACKS.length).toBe(4);
-    for (const pack of COIN_PACKS) {
-      expect(buyEnabled(pack, { live: true, coins: 1_000_000 })).toBe(false);
-      expect(buyEnabled(pack, PREVIEW_WALLET)).toBe(false);
-    }
-  });
 });
 
 describe('buyEnabled: no Buy without a live wallet, whatever it holds', () => {
@@ -263,10 +244,6 @@ describe('buyEnabled: no Buy without a live wallet, whatever it holds', () => {
     expect(all.filter((i) => buyEnabled(i, rich))).toEqual([]);
     // ...while the same wallet, live, does enable some: the guard is not vacuous.
     expect(all.filter((i) => buyEnabled(i, { ...rich, live: true })).length).toBeGreaterThan(10);
-  });
-
-  it('a pack is never enabled by the free wallet', () => {
-    for (const pack of COIN_PACKS) expect(buyEnabled(pack, { live: true, coins: 1_000_000 })).toBe(false);
   });
 });
 
@@ -354,7 +331,7 @@ describe('G1 can fail: an item play cannot reach goes off sale (GH-1385)', () =>
   });
   it('reachableByPlay is the predicate itself: an open gate, and each way to be unreachable', () => {
     expect(reachableByPlay({ roeMin: 90, starsMin: 44, price: 4250 })).toBe(true);
-    expect(reachableByPlay({ price: 12000 })).toBe(true); // past one campaign of pay (11,128), still finite
+    expect(reachableByPlay({ price: 12000 })).toBe(true); // past one campaign of pay (11,148), still finite
     expect(reachableByPlay({ roeMin: 101 })).toBe(false);
     expect(reachableByPlay({ starsMin: 145 })).toBe(false); // Was 130 over 129 stars (144 over 48 missions)
     expect(reachableByPlay({ price: -1 })).toBe(false);

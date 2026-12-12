@@ -7,11 +7,18 @@
  * `import.meta.env` at load, which is why the route gate lives in `demo-routes.ts`), and the constant is read behind a
  * `typeof` guard: outside a Vite build it is undefined, and that reads as no cut.
  *
- * WHERE IT COMES FROM. `tools/desktop/demo.json` lists the mission ids; `tools/desktop/build-local.mjs` hands them to
+ * WHERE IT COMES FROM. `tools/desktop/demo.json` lists the mission ids, or is null for no cut (null since GH-2079: the
+ * desktop ships the whole game, so the desktop bakes null today); `tools/desktop/build-local.mjs` hands a list to
  * `pnpm build` as `RL_DEMO_MISSIONS`, and `packages/app/vite-plugin-demo-cut.ts` bakes them into the bundle as the
  * build-time constant `__DEMO_MISSIONS__`. Every other build (the deployed web game, `pnpm dev`, CI, every test that
  * stubs nothing) bakes `null`, which is "no cut": every function below then answers exactly what the full game did, so
  * the web build is unchanged in behaviour.
+ *
+ * THE BROWSER DEMO (GH-2047, premium P0e). The deployed web game is itself a demo: `setWebDemo(true)`, called once by `main.ts`
+ * from `player-host.ts`'s `isWebDemoHost` (a production build on a real host, never dev, CI, a test or the desktop page),
+ * makes `demoCut()` answer `WEB_DEMO_MISSIONS` (the six above). It is a RUNTIME switch, not a baked one, so every build still
+ * bakes null and only the page's origin decides; a baked cut (the desktop demo's) wins over it. Outside the cut the routes
+ * mount `ui/demo-gate.ts` (why, back, and the full game) instead of leaving silently; the desktop demo keeps its silent leave.
  *
  * WHAT A CUT CLOSES. Each surface asks here and nowhere else:
  *   - the campaign WORLD (`campaignWorldJson`): every town keeps only the cut's missions, a town left with none is not
@@ -30,6 +37,35 @@
  */
 import { world as shippedWorld } from '@lions/data';
 
+/**
+ * The browser's free demo (GH-2047, premium P0e; the commercial-readiness plan, 4 Dec 2026): the tutorial, First Light and
+ * Beit Sahwan I to IV. `shell/web-demo.test.ts` pins the six ids as literals and every one to a mission on disk, and pins
+ * `tools/desktop/demo.json`'s `missions` to null: the desktop ships the whole game (GH-2079).
+ * Applied at RUNTIME on the deployed web origin only (`setWebDemo`), never baked, so dev, CI and the desktop build play the
+ * full game. A baked cut (the desktop demo's, GH-1418) wins over it.
+ */
+export const WEB_DEMO_MISSIONS: readonly string[] = [
+  'beit_sahwan_0_tutorial',
+  'beit_sahwan_breach',
+  'beit_sahwan_1_recon',
+  'beit_sahwan_2_foothold',
+  'beit_sahwan_3_clearance',
+  'beit_sahwan_4_subterranean',
+];
+
+/** Set once at boot by `main.ts` from `isWebDemoHost`; false everywhere else (every harness, test and tool never calls it). */
+let webDemoOn = false;
+
+/** Turns the browser demo on or off. `main.ts` is the one caller; a test that turns it on turns it off again. */
+export function setWebDemo(on: boolean): void {
+  webDemoOn = on;
+}
+
+/** The build-time constant, or null when the build defined none (outside a Vite build it is undefined). */
+function bakedCut(): unknown {
+  return typeof __DEMO_MISSIONS__ === 'undefined' ? null : __DEMO_MISSIONS__;
+}
+
 /** The cut: the mission ids the demo plays, or null for the full game. */
 export type DemoCut = readonly string[] | null;
 
@@ -39,9 +75,14 @@ export type DemoCut = readonly string[] | null;
  * an EMPTY cut, which closes every mission: a malformed cut fails closed, never open.
  */
 export function demoCut(): DemoCut {
-  const v: unknown = typeof __DEMO_MISSIONS__ === 'undefined' ? null : __DEMO_MISSIONS__;
-  if (v === null) return null;
+  const v = bakedCut();
+  if (v === null) return webDemoOn ? WEB_DEMO_MISSIONS : null;
   return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string') ? (v as readonly string[]) : [];
+}
+
+/** Is this the browser's free demo (a runtime cut, not a baked one)? The notice screen is shown only here. */
+export function webDemoActive(): boolean {
+  return webDemoOn && bakedCut() === null;
 }
 
 /** May this mission be played in this build? Always, without a cut. */

@@ -135,12 +135,50 @@ export function renderReport(m) {
   return `${lines.join('\n')}\n`;
 }
 
-async function github(path, token) {
-  const res = await fetch(`https://api.github.com${path}`, {
-    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
-  });
-  if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status} ${await res.text()}`);
-  return res.json();
+/**
+ * The statuses GitHub answers during a passing outage, worth another try: the first scheduled run (3 Dec, run 47134277936) died two
+ * minutes in on ONE 502 from a run's jobs list, so no weekly report and no main red share line was written (GH-1409). Never a 4xx.
+ */
+export const RETRY_STATUSES = [500, 502, 503, 504];
+
+/** Each try's deadline, headers and body together: a stalled connection fails within the retries, never by waiting out the 15-minute job. */
+export const FETCH_TIMEOUT_MS = 60_000;
+
+/**
+ * One GET from the GitHub API, tried up to `tries` times: a status in RETRY_STATUSES, a fetch that throws (a dropped connection), or a try
+ * that runs past `timeoutMs` (an AbortSignal on the fetch, so it also cuts a body that stalls after the headers) waits `backoffMs * attempt`
+ * and tries again; any other failure throws at once, and the last retryable one throws with its try count.
+ * Worst case with the defaults: three 60 s deadlines and 5 s + 10 s of waits, about 3.3 min a request, inside the job's 15 minutes.
+ * @param {string} path
+ * @param {string} token
+ * @param {{ tries?: number, backoffMs?: number, timeoutMs?: number, fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void> }} [opts]
+ */
+export async function github(
+  path,
+  token,
+  { tries = 3, backoffMs = 5000, timeoutMs = FETCH_TIMEOUT_MS, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {},
+) {
+  for (let attempt = 1; ; attempt++) {
+    const last = attempt >= tries;
+    const after = attempt > 1 ? ` (after ${attempt} tries)` : '';
+    /** @type {{ ok: true, value: any } | { ok: false, status: number, body: string }} */
+    let got;
+    try {
+      const res = await fetchImpl(`https://api.github.com${path}`, {
+        headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      // The body is read inside the try, under the same signal: a stall there is a failed try too.
+      got = res.ok ? { ok: true, value: await res.json() } : { ok: false, status: res.status, body: await res.text() };
+    } catch (err) {
+      if (last) throw new Error(`GET ${path}: ${err instanceof Error ? err.message : String(err)}${after}`, { cause: err });
+      await sleep(backoffMs * attempt);
+      continue;
+    }
+    if (got.ok) return got.value;
+    if (last || !RETRY_STATUSES.includes(got.status)) throw new Error(`GET ${path}: HTTP ${got.status} ${got.body}${after}`);
+    await sleep(backoffMs * attempt);
+  }
 }
 
 /**
