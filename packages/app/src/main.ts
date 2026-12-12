@@ -364,7 +364,7 @@ import {
 } from './shell/router';
 import { reloadMenuHref, routes } from './shell/links';
 import { pickJsonFile } from './pick-file';
-import { campaignWorldJson, demoCut, setWebDemo, webDemoActive } from './shell/demo-cut';
+import { campaignWorldJson, demoCut, setWebDemo, webDemoActive, WEB_DEMO_OPEN } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
 import { isWebDemoHost, playerHost } from './shell/player-host';
 import { ChunkLoadError, importWithRetry } from './shell/chunk';
@@ -428,9 +428,10 @@ import { loadCommanderOverlay, localizedCommander, setCommanderOverlay } from '.
 /** Deploy base ('/' locally, '/<repo>/' on GitHub Pages) — every asset URL
  *  is built from it so the same bundle works in both places. */
 const BASE = import.meta.env.BASE_URL;
-// GH-2047 (premium P0e): the deployed web game is the free demo, the tutorial and Beit Sahwan. Decided ONCE, here, before anything
-// asks the cut: a production build on a real host (never dev, CI, a test or the desktop page, `isWebDemoHost`).
-setWebDemo(isWebDemoHost({ prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol }));
+// GH-2047 (premium P0e): the deployed web game is the free demo, the tutorial and Beit Sahwan, WHEN `WEB_DEMO_OPEN` is true (it is
+// false: the lead's "Hold the cut", 12 Dec 2026, so the browser plays the whole game). Decided ONCE, here, before anything asks the
+// cut: a production build on a real host (never dev, CI, a test or the desktop page, `isWebDemoHost`).
+setWebDemo(WEB_DEMO_OPEN && isWebDemoHost({ prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol }));
 /** The campaign world this build plays: world.json, or a demo's cut of it (the desktop's, GH-1418, or the web's, GH-2047; `shell/demo-cut.ts`). */
 const world = campaignWorldJson();
 /** The callsign a player last typed on `/versus` (N1b), in `localStorage`. */
