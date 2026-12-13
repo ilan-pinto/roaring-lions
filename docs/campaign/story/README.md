@@ -54,6 +54,10 @@ in the Major promotion line; the QL III aftermath joins the four at the Cut to t
 prose says who takes the card; one prose line at WH V no longer names the second floor. No ruling
 moves and the count stands. The record is item 48. **The lead approved the pass on 13 Dec 2026.**
 
+**Ruled on 13 Dec 2026, on the audit's finding A-8:** the audit's written test for when a beat may
+keep a real operation's shape is adopted, and it is written into `docs/campaign/civilian-drama.md`
+under rule 7. The record is item 49.
+
 ---
 
 ## The story in one paragraph
@@ -1487,6 +1491,16 @@ item 42); Idit looks at the faces at every
       approved it with the pass.
     - **Hebrew copy only.** At MS I, "the way she had read holds on the net" was mistranslated as
       orders to hold fire; it now says held positions. The doc's title says draft 4.
+49. **P-28, the written test for a real operation's shape** (the lead, 13 Dec 2026, on the audit's
+    finding A-8). A beat may keep a real operation's shape only if (a) it changes at least two of
+    the identifying particulars (the count of people, the building, the time of day, its place in
+    the campaign's order), and (b) it asserts nothing in a claim the record calls contested. The
+    test is written into `civilian-drama.md`, under rule 7. No story text changes with it. The
+    audit applied the test to shipped mission text (its findings A-14 to A-22), not to this story
+    by name: its findings on the story rest on rules 4, 7 and 8, and are ruled in items 45 to 47.
+    This PR has not re-read the story's own beats against the test; that read is the audit's.
+    Step 3 writes mission text against it. The matching edit to the campaign-historian brief is
+    left to the audit's own PR.
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 

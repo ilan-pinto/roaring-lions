@@ -712,6 +712,21 @@ untouched, because this is told and never shown.
 The exception covers this one captive. It is not a precedent. A second captive with a story, or a
 second line about harm to the taken, needs its own ruling from the lead.
 
+**A written test for rule 7: when a beat may keep a real operation's shape.** Ruled by the lead on
+13 Dec 2026, on finding A-8 of the naming audit (GH-2153). Rule 7 bars a paraphrase of a real event.
+The campaign-historian brief allows a beat whose operational shape echoes the record. Until this
+ruling nothing written said where the one ends and the other begins. A beat may keep a real
+operation's shape only if both of these hold:
+
+- (a) it changes at least two of the identifying particulars: the count of people, the building,
+  the time of day, its place in the campaign's order;
+- (b) it asserts nothing in a claim the record calls contested.
+
+A combination of particulars is a paraphrase even when no single string is. The test is a floor and
+not a licence: a beat that passes it can still be refused under any other rule in this list. The
+same test belongs in `.claude/agents/campaign-historian.md`; that edit is left to the audit's own
+PR (GH-2153).
+
 **Words to use.**
 
 | for | use |
