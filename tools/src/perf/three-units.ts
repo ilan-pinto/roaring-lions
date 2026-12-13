@@ -506,9 +506,10 @@ function aridTerrainTones(): TerrainTones {
  *  `settings.ts`); `runBackendCurve` always gives one (GH-1411). With none, every read site maps to `high` except one:
  *  `opts.quality?.physics?.ragdolls ?? 0` reads 0 ragdolls, where `high` asks for some, so a bench that leaves it out
  *  measures a frame no player draws. Left optional so `webgpu-page.ts`'s callers keep exactly the options they had. */
-export function buildRendererOptions(quality?: BenchQuality): RendererOptions {
+export function buildRendererOptions(quality?: BenchQuality, maxPixelRatio?: number): RendererOptions {
   return {
     ...(quality === undefined ? {} : { quality: QUALITY_PRESETS[quality] }),
+    ...(maxPixelRatio === undefined ? {} : { maxPixelRatio }),
     background: paletteColor('shadow.1'),
     teamColors: [paletteColor('team.kedem'), paletteColor('team.hostile'), paletteColor(CIVILIAN_COLOR_KEY)],
     hullColors: [paletteColor('olive.1'), paletteColor('dust.2'), paletteColor('limestone.1')],
@@ -618,6 +619,35 @@ export interface CheckpointReport {
   synced: SampleStats | null;
   /** The draw-call census of `CENSUS_FRAMES` consecutive frames, read by hand (`readCensus`). */
   census: DrawCensus;
+  /** GH-2069: the post chain's cost, pass by pass, at the checkpoint `BenchOptions.passBreakdownAt` names (absent elsewhere). */
+  passes?: PassBreakdown;
+}
+
+/**
+ * GH-2069 (Performance C5): what each pass of the legacy post chain costs at this checkpoint, so a pixel-ratio cap is chosen
+ * from data. Arm `all` is the chain as built; `-<Pass>` disables that one composer pass (`pass.enabled = false`); `-post`
+ * disables every pass after `RenderPass`, so it is the scene (shadow map, AO normal pre-pass excepted, colour) drawn
+ * straight to the screen. Arms are interleaved round by round, the order rotated each round, and each round's arm reading
+ * is the median of `frames` readPixels-synced frames, so `paired` (arm minus `all`, the same round) is what that pass costs.
+ */
+export interface PassBreakdown {
+  /** The composer's passes in chain order (`PostChain.passNames`). */
+  passNames: string[];
+  rounds: number;
+  frames: number;
+  arms: PassArm[];
+  /** A `--burn-pass` falsification, when one ran: `ms` of busy-wait inside that pass's `render()`. */
+  burn: { pass: string; ms: number } | null;
+}
+
+export interface PassArm {
+  name: string;
+  /** The synced median of each round, ms. */
+  medians: number[];
+  /** Calls of one frame of this arm: a toggle that moves no call and no time is a broken hide. */
+  calls: number;
+  /** Every pass this arm turned off was still off after its timed frames (nothing re-asserted it). */
+  held: boolean;
 }
 
 /** One frame's submissions: `renderer.info.render` summed over every pass of one `frame()` (shadow, AO pre-pass, scene,
@@ -645,6 +675,9 @@ export interface CanvasConditions {
   pixelRatio: number;
   bufferWidth: number;
   bufferHeight: number;
+  /** GH-2069: the post chain's own target, which must match the buffer at a fractional ratio too (0 without a chain). */
+  composerWidth?: number;
+  composerHeight?: number;
 }
 
 export interface BenchOptions {
@@ -653,6 +686,16 @@ export interface BenchOptions {
   censusOnly?: boolean;
   /** Override both timed frame counts (default 180 submit, 90 synced): a smoke run on SwiftShader, `--frames=`. */
   timedFrames?: number;
+  /** GH-2069: run the per-pass breakdown (`PassBreakdown`) at this checkpoint target (`--passes-at=`). */
+  passBreakdownAt?: number;
+  /** Rounds of the breakdown (`--pass-rounds=`, default `PASS_ROUNDS`). */
+  passRounds?: number;
+  /** The breakdown's falsification (`--burn-pass=<Pass>:<ms>`): busy-wait `ms` inside that pass's `render()`, in every arm
+   *  that draws it. Only that pass's `-<Pass>` arm (and `-post`) may move by about `ms`. */
+  burnPass?: { pass: string; ms: number };
+  /** GH-2069: passed to the renderer as `RendererOptions.maxPixelRatio`, which overrides the preset's pixel budget
+   *  (`--pixel-budget=off` passes `PIXEL_RATIO_CAP`, the pre-GH-2069 ratio, so a before arm runs on the same tree). */
+  maxPixelRatio?: number;
 }
 
 const SETTLE_WARMUP_TICKS = 5;
@@ -665,6 +708,9 @@ const SETTLE_TIMED_TICKS = 40;
 const RENDER_WARMUP_FRAMES = 10;
 const RENDER_TIMED_FRAMES = 180; // 3 seconds at 60 fps
 const SYNCED_TIMED_FRAMES = 90;
+/** GH-2069: the per-pass breakdown's rounds and synced frames per arm and round. */
+const PASS_ROUNDS = 6;
+const PASS_FRAMES = 30;
 /** Census frames a checkpoint, drawn after the warm-up frames: three, so a count that moves frame to frame shows. */
 export const CENSUS_FRAMES = 3;
 
@@ -699,7 +745,14 @@ function readCanvas(renderer: Renderer, host: HTMLElement): CanvasConditions {
     pixelRatio: gl?.getPixelRatio() ?? Number.NaN,
     bufferWidth: gl?.domElement.width ?? 0,
     bufferHeight: gl?.domElement.height ?? 0,
+    composerWidth: composerTargetOf(renderer)?.width ?? 0,
+    composerHeight: composerTargetOf(renderer)?.height ?? 0,
   };
+}
+
+function composerTargetOf(renderer: Renderer): { width: number; height: number } | null {
+  const post = (renderer as unknown as { post?: { composer?: { renderTarget1?: { width: number; height: number } } } | null }).post;
+  return post?.composer?.renderTarget1 ?? null;
 }
 
 interface DrawnObject {
@@ -855,7 +908,8 @@ async function measureCheckpoint(
   sim: Sim,
   target: number,
   censusOnly: boolean,
-  timedFrames: number | undefined
+  timedFrames: number | undefined,
+  breakdown: { rounds: number; burn: { pass: string; ms: number } | null } | null = null
 ): Promise<CheckpointReport> {
   for (let i = 0; i < SETTLE_WARMUP_TICKS; i++) {
     const events = sim.tick();
@@ -900,6 +954,7 @@ async function measureCheckpoint(
     }
     synced = summarize(syncedSamples);
   }
+  const passes = breakdown === null || censusOnly ? undefined : measurePasses(renderer, breakdown.rounds, PASS_FRAMES, breakdown.burn, dtMs);
 
   return {
     target,
@@ -909,7 +964,101 @@ async function measureCheckpoint(
     render,
     synced,
     census,
+    ...(passes === undefined ? {} : { passes }),
   };
+}
+
+interface ComposerPassLike {
+  enabled: boolean;
+  render: (...args: unknown[]) => unknown;
+}
+
+/** The legacy chain's composer passes and their names (`PostChain`), or null on a renderer without one. */
+function composerPassesOf(renderer: Renderer): { names: string[]; passes: ComposerPassLike[] } | null {
+  const post = (renderer as unknown as { post?: { composer?: { passes?: ComposerPassLike[] }; passNames?: readonly string[] } | null }).post;
+  const passes = post?.composer?.passes;
+  if (!passes || !post?.passNames || post.passNames.length !== passes.length) return null;
+  return { names: [...post.passNames], passes };
+}
+
+/** GH-2069: the per-pass breakdown (`PassBreakdown`). The sim is held still, as for every timed frame here. */
+export function measurePasses(
+  renderer: Renderer,
+  rounds: number,
+  frames: number,
+  burn: { pass: string; ms: number } | null,
+  dtMs: number
+): PassBreakdown {
+  const chain = composerPassesOf(renderer);
+  const glr = glRendererOf(renderer);
+  const gl = glr?.domElement.getContext('webgl2') ?? null;
+  if (chain === null || glr === null || gl === null) throw new Error('three-units: the per-pass breakdown needs the legacy post chain');
+  const { names, passes } = chain;
+  if (names[0] !== 'RenderPass') throw new Error(`three-units: the chain does not start with RenderPass (${names.join('>')})`);
+  const unburn: (() => void)[] = [];
+  if (burn !== null) {
+    const i = names.indexOf(burn.pass);
+    if (i < 0) throw new Error(`three-units: --burn-pass ${burn.pass} is not in the chain (${names.join('>')})`);
+    const p = passes[i] as ComposerPassLike;
+    const own = Object.prototype.hasOwnProperty.call(p, 'render');
+    const orig = p.render;
+    p.render = function (this: unknown, ...a: unknown[]) {
+      const end = performance.now() + burn.ms;
+      while (performance.now() < end) {
+        /* the falsification's busy-wait */
+      }
+      return orig.apply(this, a);
+    };
+    unburn.push(() => {
+      if (own) p.render = orig;
+      else delete (p as { render?: unknown }).render;
+    });
+  }
+  // Arm `all`, then one arm per pass after RenderPass, then every one of them at once.
+  const arms: { name: string; off: number[] }[] = [{ name: 'all', off: [] }];
+  for (let i = 1; i < names.length; i++) arms.push({ name: `-${names[i]}`, off: [i] });
+  arms.push({ name: '-post', off: names.map((_n, i) => i).slice(1) });
+  const out: PassArm[] = arms.map((a) => ({ name: a.name, medians: [], calls: 0, held: true }));
+  const was = passes.map((p) => p.enabled);
+  const px = new Uint8Array(4);
+  try {
+    for (let round = 0; round < rounds; round++) {
+      for (let k = 0; k < arms.length; k++) {
+        const ai = (round + k) % arms.length;
+        const arm = arms[ai] as { name: string; off: number[] };
+        const rec = out[ai] as PassArm;
+        for (const i of arm.off) (passes[i] as ComposerPassLike).enabled = false;
+        for (let i = 0; i < 4; i++) renderer.frame(1, dtMs);
+        if (round === 0) {
+          glr.info.autoReset = false;
+          glr.info.reset();
+          renderer.frame(1, dtMs);
+          rec.calls = glr.info.render.calls;
+          glr.info.autoReset = true;
+        }
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const w: number[] = new Array<number>(frames);
+        for (let i = 0; i < frames; i++) {
+          const t0 = performance.now();
+          renderer.frame(1, dtMs);
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          w[i] = performance.now() - t0;
+        }
+        w.sort((a, b) => a - b);
+        rec.medians.push(w[Math.floor(frames / 2)] as number);
+        if (arm.off.some((i) => (passes[i] as ComposerPassLike).enabled)) rec.held = false;
+        passes.forEach((p, i) => {
+          p.enabled = was[i] as boolean;
+        });
+      }
+    }
+  } finally {
+    passes.forEach((p, i) => {
+      p.enabled = was[i] as boolean;
+    });
+    for (const u of unburn) u();
+  }
+  return { passNames: names, rounds, frames, arms: out, burn };
 }
 
 export interface BackendReport {
@@ -943,7 +1092,7 @@ export async function runBackendCurve(
   const censusOnly = bench.censusOnly === true;
   const capacity = CHECKPOINTS[CHECKPOINTS.length - 1] + 150;
   const { sim, map, typeOf } = buildWorld(capacity);
-  const opts = buildRendererOptions(quality);
+  const opts = buildRendererOptions(quality, bench.maxPixelRatio);
   const renderer = makeRenderer(sim, opts);
   renderer.setDecor(map.decor);
   renderer.setElevation(map.elevation);
@@ -977,7 +1126,8 @@ export async function runBackendCurve(
       random.reseed(CENSUS_RANDOM_SEED + target);
       spawnUpTo(sim, spawner, target);
       onProgress?.(`[${backend}] measuring at target=${target} living=${livingCount(sim)}...`);
-      const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames);
+      const breakdown = bench.passBreakdownAt === target ? { rounds: bench.passRounds ?? PASS_ROUNDS, burn: bench.burnPass ?? null } : null;
+      const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames, breakdown);
       checkpoints.push(report);
     }
 
