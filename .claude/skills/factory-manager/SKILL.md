@@ -111,8 +111,8 @@ blocker.
   closing line: flip those by hand from the run summary. So every PR body carries `Closes GH-NNN` for its slice: both
   flips read that line.
 
-**The weekly milestone** (the lead, 2 Dec): the factory week runs Sunday to Saturday, Israel time, as the milestone
-`Week of YYYY-MM-DD`. `factory-weekly-milestone.yml` runs daily at 03:17 UTC and after every `dev` merge. It puts every
+**The weekly milestone** (the lead, 2 Dec): the factory week starts Sunday 06:00, Israel time, as the milestone
+`Week of YYYY-MM-DD`. `factory-weekly-milestone.yml` runs daily at 04:17 UTC and after every `dev` merge. It puts every
 active issue, and every `status:in-dev` issue, that has no milestone into the current week. On Sunday it carries
 unfinished issues over from last week and closes last week. A `status:in-dev` issue stays in the week it finished.
 Issues with any other milestone are never touched. Never set or move a `Week of` milestone by hand: the next run would

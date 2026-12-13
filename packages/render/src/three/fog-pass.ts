@@ -117,6 +117,8 @@ uniform vec2 uMapSize;
 uniform vec3 uTint;
 uniform float uNeverSeen;
 uniform float uExplored;
+uniform vec3 uNeverSeenFloor;
+uniform float uFloorOfExplored;
 uniform float uTintGain;
 uniform float uRevealAll;
 uniform float uOffMapSeen;
@@ -183,7 +185,11 @@ void main() {
   float dim = v < 0.5 ? mix(uNeverSeen, uExplored, v * 2.0) : mix(uExplored, 0.0, (v - 0.5) * 2.0);
   float lum = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
   vec3 shrouded = lum * uTint * uTintGain;
-  gl_FragColor = vec4(mix(color.rgb, shrouded, dim), color.a);
+  vec3 mixed = mix(color.rgb, shrouded, dim);
+  // GH-2053, the never-seen floor (\`fogFloored\` in fog-ops.ts is this block in TypeScript): never-seen ground is not taken below the documented
+  // colour, weighted by how never-seen it is, and never above uFloorOfExplored of what the explored tier makes of the same ground.
+  vec3 rlTarget = min(uNeverSeenFloor, uFloorOfExplored * mix(color.rgb, shrouded, uExplored));
+  gl_FragColor = vec4(max(mixed, rlTarget * clamp(dim / uNeverSeen, 0.0, 1.0)), color.a);
 }
 `;
 }

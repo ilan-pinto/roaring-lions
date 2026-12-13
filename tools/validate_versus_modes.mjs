@@ -36,7 +36,7 @@ export const MODE_CAMP_REACH = 10;
 export const WIN_MODES = ['camp', 'points', 'flag'];
 
 /** @lions/net VERSUS_FAIR_MAPS: the maps a versus room may be hosted on. */
-export const OFFERED_MAPS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l'];
+export const OFFERED_MAPS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l', 'long_crest'];
 
 /** @lions/data SETUP_KIT, SETUP_SECONDS, SETUP_BAND_TILES_48 and SETUP_BAND_TILES_LARGE: the test pins every copy. */
 export const SETUP_KIT = { hesco: 12, sandbag_post: 4, t_wall: 2 };

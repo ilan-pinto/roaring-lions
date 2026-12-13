@@ -490,3 +490,12 @@ Four missions on one base map (`data/maps/mina_sahil*.json`), plans in `tools/sr
 - **Counts a town moves** (so the next town finds them): LADDER_CREDITS 9242 -> 10212 and LADDER_STARS 92 -> 102 (four open missions), LADDER_MISSIONS
   39 -> 43, the intel pin 54 -> 57, the Roar-coin ceiling 1050 -> 1140 and the worker's 1175 -> 1275, `world.taken` 24 -> 32, the maps' count in six
   tests, and the town's own `NAMED_EXCEPTIONS` entry. A plan that banks its purse is counted by `BANKING_OVER_30_MAX` (15): II and III buy squads.
+
+## Tutorial beats 5 and 6 can starve, and the `field` predicate (GH-1408)
+
+Beat 5 (`read_before_you_fire`) needs four hover readings on live enemies and beat 6 (`identify_then_shoot`) a hover plus a shot at one. Neither carries a clock, on purpose: PA-12 pinned beats 6 and 12 to the lesson, and `lessons.test.ts` still holds a 720 s idle at both. A player who FIGHTS first can still empty the range before the readings are taken (the headless drive, seed 424242: the squad kills all 7 enemies the mission fields by 349 s, beat 5 opened at 40 s and never cleared), and then no input can clear either beat: the mission's 720 s backstop is the only way out. A player who hovers clears beat 5 in about 4 s, so the trap needs the fighter to ignore the panel for minutes.
+
+The fix is a state, not a clock: a `field` predicate (`{ "kind": "field", "enemies": "none", "spawned": 5 }`), true when every enemy fielded is dead AND at least `spawned` were ever fielded (the contact in the field is 1 and the four on the range arrive when the squad enters `z_wall`, so 5 means the range was delivered; without the floor an empty field before the range arrives would skip the lesson). It is one more leaf in an `any_of` beside each leg of beats 5 and 6, never a new top-level gate, so a quiet field with enemies alive still holds both beats for twelve minutes. `fieldCensus` (`runtime.ts`) reads the sim's `side` and `alive` columns and `main.ts` feeds it every tutorial tick, read-only like `productionInputs`. A dead man stays in `spawned` because an entity entry is never removed. Not covered: beat 12 (the mortar's billed round) needs a live enemy by the clinic too and has no such guard; no tester has hit it.
+
+Pinned by `tools/src/tutorial_lessons_world.test.ts` ("cleared first": the fighter, four seeds, with a control on steps that have the field leaf made unsatisfiable, and a source check that `main.ts` feeds the census), `lessons.test.ts` and `runtime.test.ts`.
+

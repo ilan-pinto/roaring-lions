@@ -79,7 +79,7 @@ describe('showcaseAnchor', () => {
 describe('decalShowcase', () => {
   const stamps = decalShowcase([{ kind: 'flat', x: 5, y: 5 }, { kind: 'road', x: 12, y: 8 }, { kind: 'relief', x: 22, y: 12 }]);
   it('stamps every kind at every site, three sizes each', () => {
-    expect(stamps).toHaveLength(3 * (12 + 12 + 3));
+    expect(stamps).toHaveLength(3 * (12 + 12 + 3 + 6));
     for (const kind of ['crater', 'scorch', 'oil', 'rubble'] as const) expect(stamps.filter((s) => s.kind === kind)).toHaveLength(9);
     expect(stamps.filter((s) => s.kind === 'tread')).toHaveLength(18);
     expect(stamps.filter((s) => s.kind === 'tyre')).toHaveLength(18);
@@ -95,6 +95,15 @@ describe('decalShowcase', () => {
     expect(isFadingKind('churn')).toBe(true);
     // And no earlier mark moved: the churn is appended after the runs.
     expect(stamps.slice(0, 24).every((s) => s.kind !== 'churn')).toBe(true);
+  });
+  it('stamps wear (GH-2056): one, two and three stacked layers a site, a column east of the lattice, appended last', () => {
+    const wear = stamps.filter((s) => s.kind === 'wear');
+    expect(wear).toHaveLength(18);
+    // The first site's six: rows of 1, 2 and 3 layers on x = 5.5 + 2, z = 4.5 / 5.5 / 6.5.
+    expect(new Set(wear.slice(0, 6).map((s) => s.x))).toEqual(new Set([7.5]));
+    expect(wear.slice(0, 6).map((s) => s.z)).toEqual([4.5, 5.5, 5.5, 6.5, 6.5, 6.5]);
+    expect(isFadingKind('wear')).toBe(false);
+    expect(stamps.slice(0, 27).every((s) => s.kind !== 'wear')).toBe(true);
   });
   it('dates every stamp at 0 ms, so a capture at a pinned tick repeats (R-14)', () => {
     expect(new Set(stamps.map((s) => s.simMs))).toEqual(new Set([0]));

@@ -503,10 +503,11 @@ What the redo is:
   offered 48x48 is untouched. Everything new is drawn by `build.mjs` at TILE level, top half only, the bottom half its half-turn.
 - **Three lanes.**
   - open armour ground between the wadis and the flank roads;
-  - **Bir Milh**, a 24x24 enclosure on the centre (zone `town`): a ditch belt (north, south) and wall (east, west) ring closed to
+  - **Bir Milh**, a 24x24 enclosure on the centre (zone `town`): a boulder belt (north, south) and wall (east, west) ring closed to
     wheels but for TWO four-tile gates, six walled yards (6 houses, 14 two-tile sheds, 2 concrete blocks, 2 pump houses, 124 wall
     tiles), a plus of four-tile streets and a khan court (zone `bir_milh`, 8x8). The east-west street ends in a two-tile FOOT gate
-    (a ditch in the wall) on each side;
+    (boulders in the wall) on each side. **The belts were a ditch until GH-2017** (see "Milh Flats (large) redo: where the draw calls
+    are" below);
   - a covered infantry lane in each seat's **wadi**: a four-tile bed of scree (`b`, foot only, open to sight) at level 0 on a plain
     at level 2, so each bank is a 2-level cliff (246 bed-bank pairs, each exactly two levels). It runs from beside the seat's flag
     at the top edge, at 45 degrees (every contour one tile a row: no 2x2 staircase), then straight, to a 4x4 FORD gap with a
@@ -744,3 +745,44 @@ The unfixed probe on the fresh ranges read +26.0 and +27.1 (armour left) and +1.
 **Unchased residual.** With the fix the redo leans EAST by 4-5 points in both arms (pooled z about -2.4 in the armour-left arm) and the shipped map leans WEST by about 5. Both are inside the 10-point bar and neither was chased. Two suspects, unchecked: unit-id order (side 0 spawns first, so ties in targeting and movement go to the west) and `centroid`'s `Math.round` of raw coordinates, which is not half-turn equivariant. `lane-probe.ts` is report-only and exits 0.
 
 What the redo needs before it opens: a wall LOD or fewer wall tiles in the centre window (+1.3 ms to under +0.5), and then a swap commit with the 14 pins listed above. S4, `net:budget`, the tick probe, `perf:memory` and the seat shifts need no further work.
+
+## The Long Crest (`long_crest`): OFFERED for the mirror (GH-2003, 2 Dec 2026)
+
+A 96x96 highland map, ridge-led (design note A of GH-1791, `docs/campaign/versus-dense-96/a-ras-tawil.md`; generator `tools/maps/long_crest/build.mjs`, whose output is now `data/maps/long_crest.json` and `data/versus/long_crest.json`). The lead opened it on 2 Dec 2026 after it passed the bars of 26 Nov (fairness GH-1806, frame cost GH-1812 and GH-1817). It is offered for the MIRROR (KDF v KDF, annihilation) and nothing else:
+
+- In `VERSUS_FAIR_MAPS` and `MAP_CAP_MINUTES` (35, seats 77.8 tiles apart); in `MIRROR_RULES_MAPS` (`tools/validate_versus_rules.mjs`) and `OFFERED_MAPS` (`tools/validate_versus_modes.mjs`).
+- NOT in `FACTION_MATCHUP_MAPS`, any `WIN_MODE_FAIR_MAPS` list, `FLAG_SETUP_MAPS` or `OPEN_COMPUTER_CELLS`; no `data/versus/modes/long_crest.json` (flag, points and camp stay closed, D6). Its mirror annihilation cell is in `CLOSED_COMPUTER_CELLS` until `pnpm commander:probe -- --open-cells` has read it. KDF v Sarim is REPORT-ONLY: the reads (below) sit inside 60/40, and the faction opening is a separate decision after PR 1992 (tracked pivot) lands, because that change moved every KDF v Sarim cell.
+- Pins that moved because the list grew by one: `packages/net` config test (fair maps 7 to 8, cap table), `tools/src/validate_versus_rules.test.ts` (rules files, capacity 512, cap 35, mirror list, camp-exit mirror sums), `tools/src/validate_versus_modes.test.ts` (offered list), `sandbox-menu.test.ts` (59 maps, 56 cards, new card test), `sandbox-sarim.test.ts`, `wet-control-map.test.ts`, `terrain-defaults` (new digest recorded from the tree that opened it) and its test counts, `sandbox-anchors` (a named seat pair, pinned (20,20) and (75,75)), `height-blend-field.test.ts` (named uncensused relief map), `high_ground_maps.test.ts` (31 relief maps, 1 rise, recounted by an independent Python flood fill: median open level 2, floor 4, one run of 2,982 tiles), `backdrop_census` (a region row, no backdrop block yet), `locales_en.test.ts` (59 maps), `start_layout_s4.test.ts` (14 versus cells), `versus-breach.test.ts` (14 pairings), `commander-probe.test.ts` (128 cells), `open-cells.test.ts` (32 cells, one closed), `readme_claims.test.ts` and the README and store pages (56 maps, the map table row, "the three 96 x 96 maps"), and the `ambience` bed table (highland: ridge).
+- Check that cannot go red here: `validate_versus_rules.test.ts`'s "derived camp exit" input (delete the hostile exit and expect "not point mirrors") cannot fail for this map, because its authored hostile exit (79,79) is exactly the tile the NW scan derives; the test asserts that instead and goes red if the derived tile moves.
+
+Reads on the opened bytes (headless, seeds 70000-70591, none used before; 48 screen, 192 held-out twice): KDF v KDF east 52.1% (48), 55.2% and 56.3% (192 each); Sarim v Sarim east 53.6% (192). KDF v Sarim, placed: KDF friendly KDF 53.1% and 49.5%, Sarim friendly Sarim 51.0% and 53.1%; economy: 53.6% and 51.0%. With PR 1992's tracked pivot merged in a scratch tree: placed KDF friendly Sarim 54.2%, Sarim friendly KDF 58.3% (1.7 points inside), economy KDF friendly Sarim 55.7%, Sarim friendly Sarim 52.6%. `net:budget` (42,000 ticks): idle 2,562 rows at real-time pacing (measured 2,163), 8,004 B gzip held; heavy 2,637 rows, 291,624 command characters (10.4%), 9,271 B gzip; rush ends at 4,100 ticks, 10,334 B gzip. All inside design 4.5.
+
+## Milh Flats (large) redo: where the draw calls are (GH-2017, 3 Dec 2026)
+
+M8 (GH-1996) read the staged redo at +1.05 ms (`high`) and +1.25 (`medium`) at the centre, z1, against the lead's +0.5 bar, with 366
+draw calls against the shipped map's 186. The first reading of that, "174 single-tile walls", was wrong. Counted on SwiftShader (a
+count is the same there as on Metal, `draw-census.ts`; 365 and 185 reproduce M8's), centre z1, `high`, one symbol turned to open
+ground at a time (baseline 365 calls / 1,887k triangles):
+
+| Removed | Calls | Triangles | Why |
+|---|---|---|---|
+| walls `=` (172) | -3 | -115k | instanced per 16-tile chunk, a 310-triangle twin below zoom 2.0 |
+| houses `h` (6) | -90 | 0 | a CLONE of 5 primitives x 3 passes (shadow, colour, AO) = 15 calls each; the LOD1 twin is a few triangles |
+| sheds `s` (16 shanties) | -126 | -283k | a clone of 3 primitives, about 8 calls and 17.7k triangles each (no twin) |
+| concrete `#` and pump `p` (4) | -30 | -80k | clones of 2 and 3 primitives |
+| ditch `d` (44) | -36 | -215k | one 8-tile chunk each: 12 chunks x 3 passes; a 38,240-triangle segment, a 4,900 twin below zoom 2.0 |
+
+So a clone-drawn building costs about its primitive count x 3 calls, and the town stands 26 of them against the shipped map's 10. The
+layer model that reproduces M8's +0.95 ms and GH-1817's -0.60 ms is 0.0036 ms a call plus 0.65 ns a triangle (medium about 1.19 x
+high); it is a model for choosing a cut, and the Metal read (`perf:fx`, RL Old Mac) is the number.
+
+**What GH-2017 did: the ring's 44 `d` tiles are `b`** (`build.mjs` `RING`). `b` and `d` are the same mask to the byte (`map.ts`), so
+no route, cut or sight line moves; only the drawing changes, from a trench to a belt of rubble, in the decor batch (about 340
+triangles a tile). Measured the same way: 329 calls / 1,697k triangles (-36 / -190k), model about -0.25 ms. Foot gates alone are -12
+calls, the belts alone -24. That is a quarter of what the bar needs. **It was not done: cutting buildings** (the lead asked for MORE
+houses and cover, 3 Nov, so it is the lead's call) **and instancing the clone-drawn buildings** (render side; modelled at 264 clone
+calls to 144 with 16-tile sets and to about 57 with 32-tile sets on the redo, and 13,692 to 5,922 across the 53 shipped maps with
+buildings). The smallest content cut that clears the bar was built and counted (houses 6 to 4, sheds 14 to 4 with the other ten as
+low-wall stubs on the same tiles, boulder ring: 209 calls / 1,516k), and `large_map_verify` passes it; the 40% house-share cap is what
+stops sheds being cut alone (6 houses allow only 5 sheds to go).
+

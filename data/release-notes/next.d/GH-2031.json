@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["On Milh Flats the two armies now start facing north and south, so tank fights there are no longer twice as slow."]
+}

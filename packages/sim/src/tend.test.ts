@@ -285,6 +285,98 @@ describe('an unreachable patient and a medic with no heal (GH-1946, review)', ()
   });
 });
 
+// The three survivors of the steward's mutation run (GH-1946): `tendable`'s own conditions, the data-off guard, and stopping on arrival.
+describe('the tend gate refuses what a squad is not (GH-1946, mutation survivors)', () => {
+  type Poke = { carriedBy: Int32Array; garrisonedIn: Int32Array; tunnelIn: Int32Array };
+  const poke = (sim: Sim): Poke => sim as unknown as Poke;
+  const BIGGER: UnitTypeJson = { ...RIFLES, id: 'td_wheeled', role: 'apc', hull: { hp: 800, armor: { front: 10, side: 10, rear: 10 } }, mobility: { speed_tiles_s: 1, wheeled: true } };
+  const SWARM: UnitTypeJson = { ...RIFLES, id: 'td_swarm', hull: { hp: 200, armor: { front: 10, side: 10, rear: 10 } }, swarm: { count: 4, member_hp: 50, spread_tiles: 1 } };
+
+  it('a damaged squad of his side is the control: canTend says yes', () => {
+    const w = pair(200);
+    expect(w.sim.canTend(w.m, w.s)).toBe(true);
+  });
+  it('refuses himself, a dead squad, an index out of range, and a squad of the other side', () => {
+    const w = pair(200);
+    setHp(w.sim, w.m, 100); // the medic's own team is damaged too: still not his own job
+    expect(w.sim.canTend(w.m, w.m)).toBe(false);
+    expect(w.sim.canTend(w.m, -1)).toBe(false);
+    expect(w.sim.canTend(w.m, w.sim.entityCount + 3)).toBe(false);
+    w.sim.debugKill(w.s);
+    expect(w.sim.canTend(w.m, w.s)).toBe(false);
+  });
+  it('refuses a squad that is carried, garrisoned or in a tunnel, each on its own', () => {
+    for (const col of ['carriedBy', 'garrisonedIn', 'tunnelIn'] as const) {
+      const w = pair(200);
+      expect(w.sim.canTend(w.m, w.s)).toBe(true);
+      poke(w.sim)[col][w.s] = 0; // any non-negative holder
+      expect(w.sim.canTend(w.m, w.s), col).toBe(false);
+    }
+  });
+  it('refuses a man in a wound state and a wounded-role body, each on its own', () => {
+    const a = pair(200);
+    a.sim.state.woundState[a.s] = 2; // a squad-typed unit in a wound state (STABILISED)
+    expect(a.sim.canTend(a.m, a.s)).toBe(false);
+    const b = world();
+    const m = b.put(MEDIC, 0, 3.5, 5.5);
+    const body = b.put(WOUNDED, 0, 6.5, 5.5);
+    b.sim.state.woundState[body] = 0; // the wounded ROLE alone, no wound state
+    setHp(b.sim, body, 5);
+    expect(b.sim.canTend(m, body)).toBe(false);
+  });
+  it('refuses a wheeled vehicle and a swarm, each on its own', () => {
+    const w = world();
+    const m = w.put(MEDIC, 0, 3.5, 5.5);
+    const car = w.put(BIGGER, 0, 6.5, 5.5);
+    const swarm = w.put(SWARM, 0, 6.5, 7.5);
+    setHp(w.sim, car, 100);
+    setHp(w.sim, swarm, 100);
+    expect(w.sim.canTend(m, car)).toBe(false);
+    expect(w.sim.canTend(m, swarm)).toBe(false);
+  });
+});
+
+describe('the data-off guard and stopping on arrival (GH-1946, mutation survivors)', () => {
+  it('a medic with the job off, standing ON a damaged squad of his side, still never starts a tend (radius 0 picks nothing only because of the guard)', () => {
+    const w = world();
+    const m = w.put(MEDIC_OFF, 0, 5.5, 5.5);
+    const s = w.put(SQUAD, 0, 5.5, 5.5);
+    setHp(w.sim, s, 200);
+    run(w.sim, 200);
+    expect(w.sim.state.medState[m]).toBe(MED_IDLE);
+    expect(w.sim.state.medTarget[m]).toBe(-1);
+  });
+  it('on arrival the medic stops and stays: no step, no flag, no leg left, for 100 ticks', () => {
+    const w = pair(200);
+    run(w.sim, 20 * 10);
+    expect(w.sim.state.medState[w.m]).toBe(MED_TENDING);
+    expect(dist(w.sim, w.m, w.s)).toBeLessThanOrEqual(1.5 + 0.05);
+    const at = [w.sim.state.posX[w.m], w.sim.state.posY[w.m]];
+    const raw = w.sim as unknown as { wpCount: Uint8Array; fieldRef: Int32Array };
+    expect([w.sim.state.moving[w.m], raw.wpCount[w.m], raw.fieldRef[w.m]]).toEqual([0, 0, -1]);
+    run(w.sim, 100);
+    expect([w.sim.state.posX[w.m], w.sim.state.posY[w.m]]).toEqual(at);
+    expect(w.sim.state.moving[w.m]).toBe(0);
+  });
+});
+
+describe('the stop is for a leg already under way (GH-1946, mutation survivors)', () => {
+  it('a squad that comes into reach while the medic is mid-walk stops him on the next tick: no flag, no flow field left, and he does not walk on to the old spot', () => {
+    const w = pair(200);
+    run(w.sim, 30); // 1.5 tiles of a 6-tile walk
+    const raw = w.sim as unknown as { fieldRef: Int32Array };
+    expect(w.sim.state.moving[w.m]).toBe(1);
+    expect(raw.fieldRef[w.m]).toBeGreaterThanOrEqual(0);
+    w.sim.state.posX[w.s] = w.sim.state.posX[w.m] + fx.from(0.5); // the squad walks up to him
+    w.sim.state.posY[w.s] = w.sim.state.posY[w.m];
+    run(w.sim, 2);
+    expect([w.sim.state.moving[w.m], raw.fieldRef[w.m]]).toEqual([0, -1]);
+    const at = [w.sim.state.posX[w.m], w.sim.state.posY[w.m]];
+    run(w.sim, 60);
+    expect([w.sim.state.posX[w.m], w.sim.state.posY[w.m]]).toEqual(at);
+  });
+});
+
 describe('a group member never tends of his own accord (GH-1946, D8)', () => {
   it('a medic in a combat formation group stays put; take him out and he goes', () => {
     const w = pair(200);

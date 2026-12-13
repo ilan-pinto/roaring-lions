@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { MATCHUPS, VERSUS_FAIR_MAPS, WIN_MODES, factionsOfMatchup, matchCapTicksOf, type Matchup, type WinMode } from '@lions/net';
 import { fx, type Command } from '@lions/sim';
 import { computerLevels, withholdOf, type ComputerFaction, type ComputerLevelCatalogue, type ComputerLevelId } from '@lions/data';
-import { versusForceOf } from '../../../packages/app/src/net/versus-force';
+import { campOf, versusForceOf } from '../../../packages/app/src/net/versus-force';
 import { levelBoosts } from '../../validate_computer_levels.mjs';
 import { LADDER_LEVELS, type LadderCells, type LevelStatement } from './computer-ladder-gate';
 import { offlineMatch, HUMAN_SEAT, COMPUTER_SEAT, type OfflineRequest } from '../../../packages/app/src/net/offline-match';
@@ -177,12 +177,24 @@ export function ladderCells(opts: { maps?: string; cells?: string; economy?: boo
 
 /** One match: the player on `plan` against the computer at `level` (null: no level, today's computer), on `map`, in the cell
  *  `mode` (default: the mirror in annihilation, as the ladder always ran). */
-export function playMatch(map: string, level: ComputerLevelId | null, plan: PlanId, seed: number, mode: LadderCellMode = DEFAULT_CELL_MODE): MatchRun {
+export function playMatch(map: string, level: ComputerLevelId | null, plan: PlanId, seed: number, mode: LadderCellMode = DEFAULT_CELL_MODE, tap?: (cmd: Command, tick: number, camps: { own: readonly [number, number]; enemy: readonly [number, number] }) => void): MatchRun {
   const req = ladderRequest(map, level, seed, mode);
-  const { transport, config } = offlineMatch(req);
+  const { transport, config, computer } = offlineMatch(req);
+
   const world = buildMatchWorld(config);
   const economy = isEconomyCell(mode) ? economyLive(world, map, mode) : undefined;
   transport.attach(world);
+  if (tap !== undefined) {
+    // GH-2059: the probe reads the computer's orders as they leave its desk, and changes nothing about them.
+    const inner = computer.commandsFor.bind(computer);
+    const own = campOf(world.anchors, world.endOfSide[config.seats[COMPUTER_SEAT].side]);
+    const enemy = campOf(world.anchors, world.endOfSide[config.seats[HUMAN_SEAT].side]);
+    computer.commandsFor = (tick: number) => {
+      const out = inner(tick);
+      for (const st of out) tap(st.cmd, tick, { own, enemy });
+      return out;
+    };
+  }
   const player = new PlanSeat(world, config.seats[HUMAN_SEAT].side, PLANS[plan]);
   const cap = matchCapTicksOf(config);
   let decided: LocalDecision | null = null;

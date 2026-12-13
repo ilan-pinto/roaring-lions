@@ -59,7 +59,7 @@ import { reinforceKey, unlockReason, type UnlockGate } from './unlock';
 // ---------------------------------------------------------------------------
 
 export interface StanceJson {
-  /** 'hold_position' | 'ambush' | 'patrol' | 'garrison' — string-typed so
+  /** 'hold_position' | 'ambush' | 'patrol' | 'garrison' | 'breach' — string-typed so
    *  parsed JSON assigns structurally; the schema constrains the vocabulary. */
   kind: string;
   tiles?: number;
@@ -4327,6 +4327,15 @@ export class MissionRuntime {
         // They walk in on the first ticks; overflow waits outside, which is
         // the honest outcome of ordering four men into a two-room house.
         this.sim.queueCommand({ kind: 'garrison', ids: [id], structure: s });
+      } else if (p.stance?.kind === 'breach') {
+        // GH-1907: "hold here and cut the neutral wall in reach on purpose". The sim's breach rule belongs to a unit with a goal, and
+        // an unordered unit has none (it used to cut whatever stood within 2.5 tiles, which is how an enemy opened walls nobody
+        // authored). This is that goal, spelled in the data: an attack-move to the unit's own tile, so it stands, has arrived, and
+        // keeps the attack-move flag the rule reads. Enemy placements only (a side a person holds never breaches by accident).
+        if (side !== 1) {
+          throw new Error(`mission ${this.mission.id}: a breach stance is for an enemy placement, ${p.unit} is on side ${side}`);
+        }
+        this.sim.queueCommand({ kind: 'attackMove', ids: [id], x: this.sim.state.posX[id], y: this.sim.state.posY[id] });
       } else if (p.stance?.kind === 'ambush') {
         // Knowing where an ambush is removes the surprise, not the enemy: a marked
         // ambusher simply holds position instead. The GDD calls `ambush` "the entire

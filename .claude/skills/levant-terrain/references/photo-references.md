@@ -22,6 +22,20 @@ colour against `data/palette.json`, scale cues. Licences were not checked unless
 | K3 basalt recolour: Black Desert (Harrat al-Sham) | https://en.wikipedia.org/wiki/Harrat_al-Sham | The rocky basalt desert across southern Syria and northern Arabia; its infobox shows Wadi Rajil near Jawa, eastern Jordan |
 | K2 plain: Gaza coastal plain | (none found on Commons in the first pass) | Flat coastal plain, kurkar (a porous calcareous sandstone) and dune ridges, irrigated citrus, greenhouses. Search Commons for "Kurkar" and "Gaza Strip" and add the pages |
 
+## Floor tones beyond the map's edge (GH-1402 S1b, PR 1982): which entries they rest on
+
+The two theme floors in `packages/app/src/terrain-themes.ts` (`backdropFloor`) cite these rows, and nothing else:
+
+| Floor | Entries above it rests on | Colour source |
+|---|---|---|
+| highland: grey limestone and maquis with terra rossa in the hollows | K1: Upper Galilee limestone hills (`Category:Upper_Galilee`); K1: general Israeli landscapes (`Category:Nature_of_Israel`) | `materials-and-palette.md` section 1 (limestone, `karst.1`/`.2`) and section 2 (terra rossa dry `terracotta.1`, moist `terracotta.2`, sources S10, S11) |
+| arid: loess and reg with dust | K3: Negev desert wadis and cliffs (`Category:Negev`); K3: the Arava rift floor (the Arabah article) | `materials-and-palette.md` section 2 (loess `limestone.4`, S33) and section 1 (reg `limestone.5`, hamada) |
+
+**Status, 2 Dec 2026:** cited from this list, NOT studied. The cloud session that chose the tones could not reach
+commons.wikimedia.org at all (the egress proxy refused it), so no picture was opened and no new page was added. Before
+the D6 mock frames are judged, a session with image access (RL Old Mac, or the lead) must open these pages, and add a Commons
+page for terra rossa in a Galilee hollow and one for Negev loess plain, each recording the four lines below.
+
 ## What the next pass must record per page (one line each)
 
 1. **Silhouette:** how the far wall meets the sky: stepped terraces, a smooth scarp, a broken cliff, a flat horizon.

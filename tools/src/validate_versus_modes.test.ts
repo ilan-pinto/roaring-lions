@@ -86,7 +86,8 @@ describe('the shipped win-mode files', () => {
     expect(winModeAllowed('flag', 'milh_flats')).toBe(false); expect(winModeAllowed('points', 'milh_flats')).toBe(true); expect(winModeAllowed('flag', 'milh_flats_l')).toBe(true);   // milh_flats refused for the flag, still offered for what it keeps
     expect(FLAG_SETUP_MAPS).toEqual(WIN_MODE_FAIR_MAPS.flag);
     expect(WIN_MODE_FAIR_MAPS.camp).toEqual(['wadi_tarfan', 'milh_flats', 'wadi_tarfan_l']); // forward camps; milh_flats (15,39)/(31,7): 52.4%, 96.5% by the goal; wadi_tarfan (13,18)/(33,28) and wadi_tarfan_l (26,30)/(68,64) with wipe after_camp (GH-976, 5 Nov); the others stay out: see config.ts
-    expect([...VERSUS_FAIR_MAPS].sort()).toEqual([...SEVEN].sort());
+    // GH-2003: The Long Crest is the eighth offered map, mirror only (annihilation), with NO modes file: it is in no `WIN_MODE_FAIR_MAPS` list above, and the loop below reads only the seven.
+    expect([...VERSUS_FAIR_MAPS].sort()).toEqual([...SEVEN, 'long_crest'].sort());
     for (const map of SEVEN) for (const mode of ['points', 'flag'] as const) expect(versusModes[map].modes[mode], `${map} ${mode}`).toBeDefined();
     // ...and the KDF-v-Sarim cells: the camp on the two Wadi Tarfans from either host (GH-1381, read on 4000-4287 under GH-1378 Q11);
     // no points or flag cell (the one points cell that passed, on wadi_tarfan_l at 10 per 100, was a kill race and was removed).
@@ -185,8 +186,9 @@ describe('the shipped win-mode files', () => {
     // flag in the KDF-host room, and a bluff_near ground on wadi_tarfan in both orders), so a Sarim raid there began with its hold running. Each end now stands in the assembly
     // layout, which retired the two wadi_tarfan entries. A room of two factions is an ECONOMY room: `reservedTiles` keeps its camps and income zones clear and plays no win
     // mode, so a flag or points ground is not reserved there, and on tel_marum (whose assemblies are the largest and the nearest the middle) the layout and the GH-1900 table
-    // leave twelve units on one. That is a list, not a licence: the day a tel_marum win-mode cell is offered, this is the work (reserve the mode's grounds in an economy room
-    // and re-read the 60/40 band), and the count only goes down.
+    // leave fourteen units on one (twelve before GH-2023; its two lines of seven Kornet teams put one more `atgm_cell` on `approach_s` in the KDF-host room and one on `valley_s`
+    // in the Sarim-host room, in cells that are not offered, and the 60/40 reading it was tuned to is on the placed and economy cells). That is a list, not a licence: the day a
+    // tel_marum win-mode cell is offered, this is the work (reserve the mode's grounds in an economy room and re-read the 60/40 band), and the count is not to go up again.
     expect(found).toEqual([
       'tel_marum kdf/sarim flag friendly flag atgm_cell',
       'tel_marum kdf/sarim flag friendly flag atgm_cell',
@@ -195,11 +197,13 @@ describe('the shipped win-mode files', () => {
       'tel_marum kdf/sarim flag hostile flag ifv_namer',
       'tel_marum kdf/sarim points approach_s atgm_cell',
       'tel_marum kdf/sarim points approach_s atgm_cell',
+      'tel_marum kdf/sarim points approach_s atgm_cell',
       'tel_marum kdf/sarim points valley_s dozer_d9',
       'tel_marum sarim/kdf flag hostile flag gun_truck',
       'tel_marum sarim/kdf points valley_s gun_truck',
       'tel_marum sarim/kdf points valley_s gun_truck',
       'tel_marum sarim/kdf points valley_s gun_truck',
+      'tel_marum sarim/kdf points valley_s atgm_cell',
     ]);
   });
 

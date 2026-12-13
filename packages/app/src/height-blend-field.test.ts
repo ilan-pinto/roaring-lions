@@ -122,8 +122,8 @@ const CENSUS: Record<string, readonly [number, number]> = {
   wadi_halam_4: [9.6, 6.6],
 };
 
-/** Relief maps the design's section 1.4 census does not list: the wetland maps and the green maps it defers (named, not counted). */
-const UNCENSUSED_RELIEF = ['ein_qasab', 'ein_qasab_3', 'jebel_matar', 'wadi_halam_3', 'wadi_halam_5', 'wadi_halam_basin'];
+/** Relief maps the design's section 1.4 census does not list: the wetland maps and the green maps it defers, and The Long Crest (GH-2003, opened after the census; named, not counted). */
+const UNCENSUSED_RELIEF = ['ein_qasab', 'ein_qasab_3', 'jebel_matar', 'long_crest', 'wadi_halam_3', 'wadi_halam_5', 'wadi_halam_basin'];
 const hasRelief = (id: MapId): boolean => {
   const e = parseMap(maps[id]).elevation;
   return e !== null && e.some((v) => v !== 0);

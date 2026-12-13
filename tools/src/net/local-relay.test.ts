@@ -98,6 +98,34 @@ describe('startLocalRelay', () => {
     expect(a.result()).toBeNull();
   }, 30_000);
 
+  it('trafficOf (GH-2060) counts what crossed the room\'s sockets: the wire\'s own messages and bytes, by frame type, both ways', async () => {
+    const relay = await relayOf({ tickMs: 5 });
+    expect(relay.trafficOf('NOROOM')).toBeUndefined();
+    const { code, tickets } = await versusRoom(relay);
+    // a socket opened and closed by hand counts exactly its own frames
+    const raw = own(new WebSocket(`${relay.url.replace(/^http/, 'ws')}/api/match/${code}/ws`, { origin: relay.origin }), (w) => { w.terminate(); });
+    await new Promise<void>((res, rej) => { raw.once('open', () => { res(); }); raw.once('error', rej); });
+    const frame = JSON.stringify({ t: 'hello', ticket: tickets[0], build: BUILD });
+    raw.send(frame);
+    raw.send('{"t":"ack","tick":0}');
+    raw.send('not json at all');
+    const until = async (f: () => boolean): Promise<void> => { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); };
+    await until(() => (relay.trafficOf(code)?.in.msgs ?? 0) >= 3);
+    const t = relay.trafficOf(code);
+    expect(t?.in.msgs).toBe(3);
+    expect(t?.in.bytes).toBe(Buffer.byteLength(frame) + Buffer.byteLength('{"t":"ack","tick":0}') + Buffer.byteLength('not json at all'));
+    expect(t?.in.byType).toEqual({
+      hello: { msgs: 1, bytes: Buffer.byteLength(frame) },
+      ack: { msgs: 1, bytes: Buffer.byteLength('{"t":"ack","tick":0}') },
+      other: { msgs: 1, bytes: Buffer.byteLength('not json at all') },
+    });
+    // and what the room sent back is counted on the way out: the room answers a hello with at least one frame
+    await until(() => (relay.trafficOf(code)?.out.msgs ?? 0) >= 1);
+    expect(t?.out.msgs).toBeGreaterThanOrEqual(1);
+    expect(Object.values(t?.out.byType ?? {}).reduce((n, e) => n + e.msgs, 0)).toBe(t?.out.msgs);
+    expect(t?.handlerMs).toBeGreaterThan(0);
+  }, 30_000);
+
   it('tickMs: 2 runs 100 ticks in under 2 s of wall time', async () => {
     const relay = await relayOf({ tickMs: 2 });
     const { code, tickets } = await versusRoom(relay);

@@ -73,7 +73,7 @@ export interface Env {
    *  relay (`tools/src/net/local-relay.ts`), never in `wrangler.jsonc` and never as a secret: without it the
    *  route answers 404 and the Worker cannot be watched. */
   ARENA_WATCH?: string;
-  /** GH-687 P0: the most rooms a UTC day (friend rooms included; default 38), and the count past which a PUBLIC room is refused first (default 30). Whole numbers as text, like every `vars` value; a bad one is the default. */
+  /** GH-687 P0: the most rooms a UTC day (friend rooms included; default 37, GH-2154), and the count past which a PUBLIC room is refused first (default 30). Whole numbers as text, like every `vars` value; a bad one is the default. */
   ROOM_DAY_CAP?: string;
   ROOM_DAY_PUBLIC_CAP?: string;
   /** GH-687 P0: the most versus rooms one address makes a UTC day (default 10); the address is hashed with a daily key and never stored. */

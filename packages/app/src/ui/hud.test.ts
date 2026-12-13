@@ -3410,6 +3410,7 @@ describe('the single-unit card — kit (WP-S3g §3.4, D2)', () => {
     hpKit: 750,
     spent: 385,
     total: 1655,
+    branches: [],
     ...over,
   });
 
@@ -3459,6 +3460,55 @@ describe('the single-unit card — kit (WP-S3g §3.4, D2)', () => {
     const r = clusterRig(() => [foe.namer], { viewer: 1, kitOf: () => summary() }, foe);
     expect(r.host.querySelector('.rl-card .rl-kit-pips')).toBeNull();
     expect(r.host.querySelector('.rl-card__hp')?.textContent).not.toContain('kit');
+  });
+});
+
+describe('the split corner star on the chip and the card (GH-1994)', () => {
+  const fork = { track: 'sensors', pick: 1 as const, label: 'garage.branch.ifv_namer.stabilised_sight' };
+  const summaryOf = (branches: readonly (typeof fork)[]): KitSummary => ({
+    level: 3,
+    maxed: false,
+    pips: [
+      { track: 'armour', owned: 3, length: 3 },
+      { track: 'sensors', owned: 3, length: 3 },
+      { track: 'firepower', owned: 0, length: 3 },
+    ],
+    hpKit: 10,
+    spent: 1,
+    total: 2,
+    branches,
+  });
+  const levels = (): ((t: string) => KitLevel) => () => 3;
+
+  it('splits the corner star on an own unit\'s chip, announcing the branch by name', () => {
+    const world = makeForce();
+    const r = clusterRig(() => [...world.squads, world.namer], { kitLevelOf: levels(), kitOf: () => summaryOf([fork]) }, world);
+    const chip = r.chips().find((c) => c.dataset.type === 'ifv_namer');
+    const sign = chip?.querySelector<HTMLElement>('.rl-kit-icon');
+    expect(sign?.dataset.branch).toBe('1');
+    expect(sign?.getAttribute('aria-label')).toBe('Kit III, Stabilised sight');
+  });
+
+  it('splits it on the single-unit card too, as the aria-hidden copy', () => {
+    const world = makeForce();
+    const r = clusterRig(() => [world.namer], { kitLevelOf: levels(), kitOf: () => summaryOf([fork]) }, world);
+    const sign = r.host.querySelector<HTMLElement>('.rl-card .rl-kit-icon');
+    expect(sign?.dataset.branch).toBe('1');
+    expect(sign?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('draws today\'s star with no branch, and never marks a unit the viewer does not command', () => {
+    const a = makeForce();
+    const plain = clusterRig(() => [a.namer], { kitLevelOf: levels(), kitOf: () => summaryOf([]) }, a).host.querySelector('.rl-card')?.innerHTML;
+    const b = makeForce();
+    const none = clusterRig(() => [b.namer], { kitLevelOf: levels() }, b).host.querySelector('.rl-card')?.innerHTML;
+    expect(plain).toContain('rl-kit-icon');
+    expect(plain).not.toContain('data-branch');
+    expect(none).not.toContain('data-branch');
+    const foe = makeForce();
+    const enemy = foe.sim.spawn(foe.sim.state.typeIdx[foe.namer], 1, fx.from(6), fx.from(6));
+    const r = clusterRig(() => [enemy], { kitLevelOf: levels(), kitOf: () => summaryOf([fork]) }, foe);
+    expect(r.host.querySelector('.rl-kit-icon')).toBeNull();
   });
 });
 
@@ -3800,6 +3850,7 @@ describe('the kit sign on the HUD’s icons (WP-S3g plan 2b)', () => {
       hpKit: 750,
       spent: 385,
       total: 1655,
+      branches: [],
     };
     const r = clusterRig(
       () => [world.namer],

@@ -10,8 +10,12 @@ import { describe, expect, it } from 'vitest';
 const here = dirname(fileURLToPath(import.meta.url));
 const APP = resolve(here, '../../../packages/app');
 const MODULES = [/ui\/arena-watch\.ts/, /ui\/arena-strip\.ts/, /net\/watch-run\.ts/, /net\/watch-connect\.ts/, /ui\/arena-setup\.ts/, /net\/arena-setup-api\.ts/,
-  // W3: the results and replay screens, the replay transport, the frames-file reader and the results client.
-  /ui\/arena-results\.ts/, /ui\/arena-replay\.ts/, /net\/replay-transport\.ts/, /net\/replay-file\.ts/, /net\/arena-results-api\.ts/];
+  // W3: the results and replay screens and the results client. The replay transport and the frames-file reader are NOT here since GH-2062:
+  // the replay viewer, a screen a player reaches, plays a match back through them (`PLAYER_MODULES` below).
+  /ui\/arena-results\.ts/, /ui\/arena-replay\.ts/, /net\/arena-results-api\.ts/];
+// GH-2062: what a player's build DOES carry: the replay viewer, and the two modules it shares with the arena's replay page. A build with
+// DEV off must hold them, or the viewer is not reachable; the arena's own screens above must still be absent.
+const PLAYER_MODULES = [/ui\/replay-viewer\.ts/, /net\/replay-transport\.ts/, /net\/replay-file\.ts/, /net\/live-recording\.ts/, /net\/replay-store\.ts/];
 // W2 adds the setup route's name, its API paths (start, stop, players, status) and the one word only the token field uses.
 const MARKERS = ['/arena/watch', '/arena/api', 'x-arena-token', 'arena-setup', '/arena/api/start', '/arena/api/stop', '/arena/api/players', '/arena/api/status', 'rl-arena-setup__token',
   // W3: the two routes' paths, their API paths, the route names main.ts registers and the one class only the replay controls use.
@@ -44,6 +48,9 @@ describe('the arena watch, setup, results and replay screens are not in a produc
     for (const m of MARKERS) expect(prod.code.includes(m), `production code has ${m}`).toBe(false);
     for (const re of MODULES) expect(prod.modules.some((m) => re.test(m)), `production includes ${String(re)}`).toBe(false);
     expect(prod.files.filter((f) => /arena|watch/i.test(f))).toEqual([]);
+    // GH-2062: the player's replay viewer IS in the production build, and the arena's replay page is still not.
+    for (const re of PLAYER_MODULES) expect(prod.modules.some((m) => re.test(m)), `production lacks ${String(re)}`).toBe(true);
+    expect(prod.code.includes('/replay')).toBe(true);
 
     // The positive control: with the guard's constant true the same build carries all of it.
     const dev = await built(true);

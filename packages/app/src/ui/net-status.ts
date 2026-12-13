@@ -6,9 +6,13 @@
  * `document.body`, so the battlefield that makes it removes it (`dispose`, in
  * its own `onDispose` -- the disposer contract).
  */
-import type { ForfeitClock, Seat, TransportStatus } from '@lions/net';
+import { FORFEIT_MS, type ForfeitClock, type Seat, type TransportStatus } from '@lions/net';
 import { TICKS_PER_SECOND } from '@lions/sim';
 import { t } from '../i18n/t';
+
+/** The room's endings and refusals `net.closed` has no branch for: a forfeit and a surrender (the result panel's words, said on the line for
+ *  the frames before it comes up), and the two refusals that close a seat's link for good. */
+const MORE_ENDINGS: ReadonlySet<string> = new Set(['forfeit', 'surrender', 'bad_ticket', 'build_mismatch']);
 
 /** The line for a status, or null when there is nothing to say. `nameOf(null)`
  *  is this machine's own seat: a `connecting` stall is our socket, not theirs.
@@ -22,6 +26,9 @@ export function netStatusText(
   now: number = Date.now(),
   code: string = '',
   forfeit: ForfeitClock | null = null,
+  /** When THIS seat's own link went down (`WsTransport.outageSince`), for a versus room only (a sandbox room forfeits nobody):
+   *  the line then counts the room's forfeit limit from it (GH-2061). Absent, the plain connection-lost line. */
+  lostSince: number | null = null,
 ): string | null {
   // The other seat's socket is gone mid-match: it loses in a minute unless it
   // comes back (the lead's ruling, 2026-10-13), and a pause does not stop that
@@ -37,13 +44,20 @@ export function netStatusText(
       // After the start, a closed room has frozen the battlefield for good:
       // the other seat left, the room voided or expired, or this seat was
       // opened in another tab (R35). Silence there reads as a hang.
-      return t('net.closed', { reason: s.reason });
+      // The endings a seat meets that the first sentence list has no word for (GH-2061): never the bare "Match closed".
+      return t(MORE_ENDINGS.has(s.reason) ? 'net.closed.more' : 'net.closed', { reason: s.reason });
     case 'waiting':
       return t('net.waiting');
     case 'stalled':
       if (s.reason === 'behind') return t('net.stall.behind', { seat: nameOf(s.seat) });
       // A paced room holds a round until its bot seat is done: not a lost link.
       if (s.reason === 'round') return t('net.stall.round', { seat: nameOf(s.seat) });
+      if (s.reason === 'connecting' && lostSince !== null) {
+        // The room cannot be heard, so what became of the match is not known: the line counts the room's own limit from the drop
+        // and, past it, says the match has probably been given up rather than leaving a seat waiting on a clock that ended.
+        const left = lostSince + FORFEIT_MS - now;
+        return left > 0 ? t('net.lost.reconnecting', { time: countdown(left) }) : t('net.lost.forfeited');
+      }
       return t('net.stall.gone', { seat: nameOf(s.reason === 'connecting' ? null : s.seat) });
     case 'desync':
       return t('net.desync', { time: matchClock(s.tick), code });
@@ -130,8 +144,8 @@ export class NetStatusLine {
 
   /** Called every frame; touches the DOM only when the line changes (a
    *  pause's countdown, once a second). */
-  paint(status: TransportStatus, now: number = Date.now(), forfeit: ForfeitClock | null = null): void {
-    const text = netStatusText(status, this.nameOf, now, this.code, forfeit);
+  paint(status: TransportStatus, now: number = Date.now(), forfeit: ForfeitClock | null = null, lostSince: number | null = null): void {
+    const text = netStatusText(status, this.nameOf, now, this.code, forfeit, lostSince);
     if (text === this.shown) return;
     this.shown = text;
     this.el.dataset.net = status.kind;

@@ -33,6 +33,7 @@ const EXPECTED: Record<keyof typeof maps, AmbienceBed> = {
   marj_perimeter: 'open',
   milh_flats: 'open',
   milh_flats_l: 'open',
+  long_crest: 'ridge', // GH-2003: highland terrain plays the ridge bed (`ambienceBedFor`); the beds are switched off anyway (`AMBIENCE_ENABLED`)
   qarn_hadid: 'ridge',
   qarn_hadid_2: 'ridge',
   qarn_hadid_3: 'ridge',

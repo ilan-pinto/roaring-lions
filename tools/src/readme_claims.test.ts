@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FACTION_MATCHUP_MAPS, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, PAUSES_PER_SEAT, PAUSE_MS, FORFEIT_MS, winModesOffered, type WinMode } from '@lions/net';
+import { FACTION_MATCHUP_MAPS, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, PAUSES_PER_SEAT, PAUSE_MS, FORFEIT_MS, VERSUS_FAIR_MAPS, winModesOffered, type WinMode } from '@lions/net';
 import { maps as shippedMaps } from '@lions/data/content';
 
 const maps: Readonly<Record<string, { name: string; rows: readonly string[] }>> = shippedMaps;
@@ -58,7 +58,7 @@ describe('README: campaign numbers', () => {
     expect(m, 'the Held ground line').not.toBeNull();
     expect(WORD[(m?.[1] ?? '').toLowerCase()]).toBe(n);
   });
-  it('"55 listed maps" (was 48 before Khan Rafid IV listed its one, Jurf Nadi its two and Mina Sahil its four, 43 before Bir Tarsha listed its five) is the maps on disk minus the picker\'s unlisted ids', () => {
+  it('"56 listed maps" (GH-2003: The Long Crest; was 55; was 48 before Khan Rafid IV listed its one, Jurf Nadi its two and Mina Sahil its four, 43 before Bir Tarsha listed its five) is the maps on disk minus the picker\'s unlisted ids', () => {
     const src = readFileSync(join(ROOT, 'packages/app/src/ui/menu.ts'), 'utf8');
     const ids = /UNLISTED_MAP_IDS[^=]*=\s*new Set\(\[([^\]]*)\]\)/.exec(src)?.[1].match(/'([a-z0-9_]+)'/g) ?? [];
     expect(ids.length).toBeGreaterThan(0);
@@ -79,25 +79,22 @@ describe('README: credits, coins and the unit table', () => {
     expect(README).toContain(`${get(/welcome issue\s+(\d+)/)} on the first victory, ${get(/first win of a mission\s+(\d+)/)} for the first win of each mission, ${get(/a new star\s+(\d+)/)} per new star, ${get(/campaign complete\s+(\d+)/)} for finishing the campaign`);
     const stores = readFileSync(join(ROOT, 'packages/economy/src/stores.ts'), 'utf8');
     expect(README).toContain(`1 coin = ${/CREDITS_PER_COIN = (\d+)/.exec(stores)?.[1]} credits`);
-    expect(stores).toMatch(/PURCHASES_OPEN/);
   });
-  it('real-money coins are still off, which the README says outright', () => {
-    const wallet = readFileSync(join(ROOT, 'packages/economy/src/wallet.ts'), 'utf8');
-    expect(wallet).toMatch(/export const PURCHASES_OPEN\s*(:\s*boolean\s*)?=\s*false/);
-    expect(README).toContain('the real-money coin packs are switched off');
+  it('nothing is sold for money, which the README says outright (the premium ruling of 4 Dec 2026)', () => {
+    expect(README).toContain('the game is bought once and nothing in it is sold for money, so there are no coin packs');
+    expect(README).not.toMatch(/switched off/);
   });
-  it('says coins buy units (the lead\'s rule of 18 Nov 2026), that a coin-bought unit reaches a match against a person only through a Bring-your-brigade room (the standard kit stays equal), and no longer promises cosmetics only', () => {
+  it('says coins buy units (the lead\'s rule of 18 Nov 2026), that a match against a person fields the standard kit for both (GH-2045 removed the Bring-your-brigade room), and no longer promises cosmetics only', () => {
     expect(README).toContain('**coins buy new units**');
-    expect(README).toContain('in a match against another player too');
     expect(README).not.toMatch(/cosmetics only/i);
     expect(README).not.toMatch(/pay-to-win/i);
-    // The lead, 18 Nov 2026: the standard kit stays equal, and a coin-bought unit reaches a match against a person only through a "Bring your brigade" room.
-    // A matched (standard) kit room fields NOBODY's owned kit, earned or bought (connect.ts roomClaim returns {}), so "fields only what you earn" is false.
-    expect(README).toContain('through a "Bring your brigade" room');
-    expect(README).toContain('it fields nothing from either brigade');
+    // GH-2045: the "Bring your brigade" room kind and its claim are gone, so the README names neither, and says the match is the standard kit.
+    expect(README).not.toMatch(/bring your brigade/i);
+    expect(README).not.toContain('in a match against another player too');
+    expect(README).toContain('A match against another player fields the standard kit for both sides');
     expect(README).not.toMatch(/fields only what you earn/i);
     const en = JSON.parse(readFileSync(join(ROOT, 'packages/app/src/i18n/en.json'), 'utf8')) as Record<string, string>;
-    expect(en['versus.host.kit'], 'the room option the README names is the one on the host screen').toBe('Bring your brigade');
+    expect(en['versus.host.kit'], 'the host screen no longer has the room option').toBeUndefined();
     const lede = JSON.parse(readFileSync(join(ROOT, 'packages/app/src/i18n/en.json'), 'utf8'))['stores.lede'] as string;
     expect(lede, 'the Stores screen still says coins buy what credits buy').toContain('Coins buy what credits buy');
   });
@@ -139,14 +136,16 @@ describe('README: versus', () => {
     return ids[0];
   };
   it('lists exactly the maps a room can be hosted on, with their size, pairing and mirror win modes', () => {
-    const offered = Object.keys(maps).filter((id) => (winModesOffered(id, 'mirror').length > 0) || FACTION_MATCHUP_MAPS.includes(id));
+    // GH-2003: every map a room can be hosted on (`VERSUS_FAIR_MAPS`), including one that offers no mode besides annihilation (The Long Crest), which the old filter on offered modes would have dropped.
+    const offered = [...VERSUS_FAIR_MAPS];
     expect(rows.map((r) => byName(r[0])).sort()).toEqual(offered.sort());
     for (const r of rows) {
       const id = byName(r[0]);
       const n = maps[id].rows.length;
       expect(r[1], id).toBe(`${n} x ${n}`);
       expect(r[2], id).toBe(FACTION_MATCHUP_MAPS.includes(id) ? 'yes' : 'no');
-      expect(r[3].split(', ').sort(), id).toEqual(winModesOffered(id, 'mirror').map((m) => LABEL[m]).sort());
+      const modes = winModesOffered(id, 'mirror').map((m) => LABEL[m]).sort();
+      expect(r[3].split(', ').sort(), id).toEqual(modes.length > 0 ? modes : ['none (annihilation only)']);
     }
   });
   it('"only Destroy the camp, on both Wadi Tarfan maps" is what a KDF-against-Sarim room is offered', () => {
@@ -170,8 +169,8 @@ describe('README: versus', () => {
     expect(README).toContain(`gone for ${FORFEIT_MS / 1000} seconds forfeits`);
     const big = Object.entries(MAP_CAP_MINUTES).filter(([, m]) => m !== MATCH_CAP_MINUTES_DEFAULT);
     expect(big.map(([, m]) => m)).toEqual(big.map(() => 35));
-    expect(README).toContain(`${MATCH_CAP_MINUTES_DEFAULT} minutes, 35 on Rujm Sawda and the two 96 x 96 maps`);
-    expect(big.map(([id]) => id).sort()).toEqual(['milh_flats_l', 'rujm_sawda', 'wadi_tarfan_l']);
+    expect(README).toContain(`${MATCH_CAP_MINUTES_DEFAULT} minutes, 35 on Rujm Sawda and the three 96 x 96 maps`);
+    expect(big.map(([id]) => id).sort()).toEqual(['long_crest', 'milh_flats_l', 'rujm_sawda', 'wadi_tarfan_l']); // GH-2003: The Long Crest is the third 96 x 96 map
   });
 });
 

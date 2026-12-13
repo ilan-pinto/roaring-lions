@@ -81,6 +81,26 @@ describe('WsTransport', () => {
     sock.recv({ t: 'log', config: CONFIG, frames: Array.from({ length: 8 }, (_, tick) => ({ tick, cmds: [] })) });
     expect(t.take(10).map((f) => f.tick)).toEqual([3, 4, 5]);
   });
+  it('outageSince is the wall-clock time of this seat\'s own drop, held while it is down and cleared by the log that relinks it (GH-2061)', () => {
+    vi.useFakeTimers({ now: 10_000 });
+    const sock = fakeSocket();
+    const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {} });
+    sock.open();
+    sock.recv({ t: 'start', config: CONFIG });
+    expect(t.outageSince()).toBeNull();
+    vi.setSystemTime(25_000);
+    sock.closeFromServer();
+    expect(t.outageSince()).toBe(25_000);
+    // A retry that fails keeps the ORIGINAL drop: the clock is not restarted by each attempt.
+    vi.setSystemTime(26_000);
+    vi.runAllTimers();
+    sock.closeFromServer();
+    expect(t.outageSince()).toBe(25_000);
+    sock.open();
+    expect(t.outageSince()).toBe(25_000);   // a connection alone is not the room answering
+    sock.recv({ t: 'log', config: CONFIG, frames: [] });
+    expect(t.outageSince()).toBeNull();
+  });
   describe('hello.from (D6, snapshot S3)', () => {
     const hellos = (sock: Fake): unknown[] => sock.sent.map((s) => JSON.parse(s) as { t: string }).filter((m) => m.t === 'hello');
     it('a first connect sends no from key', () => {
@@ -603,14 +623,15 @@ describe('WsTransport', () => {
     expect(seen).toEqual([[1, 0, 'tel_marum']]);
   });
 
-  it('onLobby carries the room\'s kit rule, and nothing for a matched or older room (per-seat kit)', () => {
+  it('onLobby carries a matched kit rule and nothing for an older room, and a brigade lobby never reaches the handler (GH-2045)', () => {
     const sock = fakeSocket();
     const seen: unknown[] = [];
     new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onLobby: (_s, _y, _m, _f, kit) => { seen.push(kit); } });
     sock.open();
+    sock.recv({ t: 'lobby', config: null, seats: [], you: 1, map: 'tel_marum', kit: 'matched' });
     sock.recv({ t: 'lobby', config: null, seats: [], you: 1, map: 'tel_marum', kit: 'brigade' });
     sock.recv({ t: 'lobby', config: null, seats: [], you: 1, map: 'tel_marum' });
-    expect(seen).toEqual(['brigade', undefined]);
+    expect(seen).toEqual(['matched', undefined]);
   });
 
   it('onLobby carries the lobby\'s factions by seat, and nothing for an older room (2026-10-14)', () => {

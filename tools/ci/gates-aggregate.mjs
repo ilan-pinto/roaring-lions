@@ -12,7 +12,8 @@
 // Slice map (old `gates` step -> new home):
 //   gates-static   pnpm audit, lint, typecheck, validate:data, portrait manifest, provenance register, commercial cut test,
 //                  encode:meshes --check, validate:ui, build, webgpu:bundle, twin check
-//   gates-test     pnpm test, as `vitest run --shard=k/N`
+//   gates-test     pnpm test, as `vitest run --shard=k/N` (minus the files gates-heldout runs)
+//   gates-heldout  tools/src/tel_marum_heldout.test.ts alone (GH-2032: ~15 min of versus games, too long for a shard)
 //   gates-meshes   Blender install, validate:meshes
 //   gates-audio    ffmpeg, validate:audio, Playwright Chromium, audio:mix
 //   gates-sim      the six validate_balance.py runs, pnpm balance, snapshot:witness --self-check, perf:units
@@ -22,7 +23,7 @@ import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The slices `gates` must `need`. tools/src/ci/gates-aggregate.test.ts pins this against ci.yml's `needs:` list. */
-export const SLICES = ['gates-static', 'gates-test', 'gates-meshes', 'gates-audio', 'gates-sim', 'gates-playtest'];
+export const SLICES = ['gates-static', 'gates-test', 'gates-heldout', 'gates-meshes', 'gates-audio', 'gates-sim', 'gates-playtest'];
 
 /** The count-file name for shard k of N. */
 export const countFileName = (k, n) => `shard-${k}-of-${n}.count`;

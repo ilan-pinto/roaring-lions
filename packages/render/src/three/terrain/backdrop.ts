@@ -127,6 +127,56 @@ const ladder = (keys: readonly string[]): ((i: number) => Rgb) => {
 };
 
 /**
+ * The floor's colour, per terrain theme (GH-1402 S1; `TerrainTones.backdropFloor`, chosen in the app next to
+ * `TERRAIN_THEMES`, never by map id). Palette keys only. `ground` is a brightness-ordered ladder walked by the mid and
+ * fine noise; `patch` is a second ladder mixed over it, up to `patchShare`, where the 34 m noise runs high.
+ */
+export interface BackdropFloorTones {
+  readonly ground: readonly string[];
+  readonly patch: readonly string[];
+  readonly patchShare: number;
+}
+
+/** The pasture the lead approved on Wadi Halam IV: every theme that names no floor of its own (green, wetland). */
+export const PASTURE_FLOOR: BackdropFloorTones = {
+  ground: ['grass.2', 'grass.3', 'grass.4', 'scrub.0', 'scrub.1', 'olive.2'],
+  patch: ['dust.0', 'dust.1', 'dust.2', 'dust.3', 'dust.4', 'dust.5', 'dust.6'],
+  patchShare: 0.35,
+};
+
+/**
+ * The floor bake: `tw` x `th` sRGB texels, `T` to a tile, from world (`x0`, `z0`). Pure. The ladders are walked over
+ * the pasture's own index ranges (0-5 and 0-6) rescaled to each ladder's length, so `PASTURE_FLOOR` bakes the bytes it
+ * always did (`backdrop-floor.test.ts` pins them).
+ */
+export function bakeFloor(tones: BackdropFloorTones, seed: number, x0: number, z0: number, tw: number, th: number, T: number): Uint8Array {
+  if (tones.ground.length < 2 || tones.patch.length < 2) throw new Error('backdrop: a floor ladder needs at least two palette keys');
+  const data = new Uint8Array(tw * th * 4);
+  const ground = ladder(tones.ground);
+  const patch = ladder(tones.patch);
+  const gScale = (tones.ground.length - 1) / 5;
+  const pScale = (tones.patch.length - 1) / 6;
+  // Periods in metres in the kit tools (3 m a tile): 34 m, 8 m, 1.6 m.
+  for (let ty = 0; ty < th; ty++) {
+    const wz = z0 + (ty + 0.5) / T;
+    for (let tx = 0; tx < tw; tx++) {
+      const wx = x0 + (tx + 0.5) / T;
+      const nBig = fbm2(wx, wz, 34 / 3, 3, seed + 81);
+      const nMid = fbm2(wx, wz, 8 / 3, 3, seed + 82);
+      const nFine = valueNoise2(wx, wz, 3 / 1.6, seed + 83);
+      let col = ground(clamp(1.3 + 1.1 * nMid + 0.5 * nFine, 0, 5) * gScale);
+      col = mix3(col, patch(clamp(1.4 + 1.2 * nMid, 0, 6) * pScale), tones.patchShare * smooth(0, 0.6, nBig));
+      const o = (ty * tw + tx) * 4;
+      data[o] = clamp(Math.round(col[0] * 255), 0, 255);
+      data[o + 1] = clamp(Math.round(col[1] * 255), 0, 255);
+      data[o + 2] = clamp(Math.round(col[2] * 255), 0, 255);
+      data[o + 3] = 255;
+    }
+  }
+  return data;
+}
+
+/**
  * The floor's height. Pure: the same spec, rim and map size always give the
  * same surface. The rim blended to its own mean over 10 tiles, plus an
  * 18-tile swell fading in over 6 -- the render-2 mock's floor, which is the
@@ -249,7 +299,15 @@ export function placeKit(spec: BackdropSpec, source: KitSource, rim: RimHeight, 
  * kit is shared and owned by the caller: `disposeBackdrop` releases only what
  * this call made.
  */
-export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: RimHeight, w: number, h: number, background: string): Backdrop {
+export function buildBackdrop(
+  spec: BackdropSpec,
+  kit: LoadedBackdropKit,
+  rim: RimHeight,
+  w: number,
+  h: number,
+  background: string,
+  floor?: BackdropFloorTones
+): Backdrop {
   const t0 = performance.now();
   // The floor's lattice and the kit placed on it, in one call the tests also make: what they check is what is drawn.
   const { grid, placed } = placeKit(spec, kit.source, rim, w, h);
@@ -314,27 +372,7 @@ export function buildBackdrop(spec: BackdropSpec, kit: LoadedBackdropKit, rim: R
   const T = TEXELS_PER_TILE;
   const tw = (nx - 1) * T;
   const th = (nz - 1) * T;
-  const data = new Uint8Array(tw * th * 4);
-  const seed = spec.seed | 0;
-  const grass = ladder(['grass.2', 'grass.3', 'grass.4', 'scrub.0', 'scrub.1', 'olive.2']);
-  const dust = ladder(['dust.0', 'dust.1', 'dust.2', 'dust.3', 'dust.4', 'dust.5', 'dust.6']);
-  // Periods in metres in the kit tools (3 m a tile): 34 m, 8 m, 1.6 m.
-  for (let ty = 0; ty < th; ty++) {
-    const wz = z0 + (ty + 0.5) / T;
-    for (let tx = 0; tx < tw; tx++) {
-      const wx = x0 + (tx + 0.5) / T;
-      const nBig = fbm2(wx, wz, 34 / 3, 3, seed + 81);
-      const nMid = fbm2(wx, wz, 8 / 3, 3, seed + 82);
-      const nFine = valueNoise2(wx, wz, 3 / 1.6, seed + 83);
-      let col = grass(clamp(1.3 + 1.1 * nMid + 0.5 * nFine, 0, 5));
-      col = mix3(col, dust(clamp(1.4 + 1.2 * nMid, 0, 6)), 0.35 * smooth(0, 0.6, nBig));
-      const o = (ty * tw + tx) * 4;
-      data[o] = clamp(Math.round(col[0] * 255), 0, 255);
-      data[o + 1] = clamp(Math.round(col[1] * 255), 0, 255);
-      data[o + 2] = clamp(Math.round(col[2] * 255), 0, 255);
-      data[o + 3] = 255;
-    }
-  }
+  const data = bakeFloor(floor ?? PASTURE_FLOOR, spec.seed | 0, x0, z0, tw, th, T);
   const floorMap = new THREE.DataTexture(data, tw, th, THREE.RGBAFormat, THREE.UnsignedByteType);
   floorMap.colorSpace = THREE.SRGBColorSpace;
   floorMap.wrapS = THREE.ClampToEdgeWrapping;

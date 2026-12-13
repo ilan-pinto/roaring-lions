@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FIELD_WORKS_LOGISTICS, fieldWorksRequest, fieldWorksRoom, FLAG_SETUP_CAP_MINUTES, FLAG_SETUP_MAPS, flagSetupFor, flagSetupRoom, matchCapMinutesOf, matchCapTicksOf, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, endOfSeat, matchCapMinutes, matchCapTicks, maxLogCmdChars, sidesOfFactions, sidesOfMatchup, FACTION_MATCHUP_MAPS, TIERS_MAX_TIER, TIERS_MAX_TRACKS, TIERS_MAX_TYPES, VERSUS_FAIR_MAPS, factionsOfMatchup, isFactionPair, matchupAllowed, matchupField, validateConfig, fnv1a32, isSnapshotTick, snapshotEvery, versusMapAllowed, winModeAllowed, winModeOpen, winModeRequest, winModesOffered, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, type MatchConfig } from './config';
+import { FIELD_WORKS_LOGISTICS, fieldWorksRequest, fieldWorksRoom, FLAG_SETUP_CAP_MINUTES, FLAG_SETUP_MAPS, flagSetupFor, flagSetupRoom, matchCapMinutesOf, matchCapTicksOf, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, endOfSeat, matchCapMinutes, matchCapTicks, maxLogCmdChars, sidesOfFactions, sidesOfMatchup, FACTION_MATCHUP_MAPS, VERSUS_FAIR_MAPS, factionsOfMatchup, isFactionPair, matchupAllowed, matchupField, validateConfig, fnv1a32, isSnapshotTick, snapshotEvery, versusMapAllowed, winModeAllowed, winModeOpen, winModeRequest, winModesOffered, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, type MatchConfig } from './config';
 
 export const CONFIG: MatchConfig = {
   matchId: 'm1', code: 'ABCDEF', seed: 20260727, map: 'beit_sahwan_outskirts', mode: 'sandbox',
@@ -26,11 +26,19 @@ describe('validateConfig', () => {
     expect(validateConfig({ ...CONFIG, mode: 'coop' })).toBeNull();
     expect(validateConfig({ ...CONFIG, seats: [CONFIG.seats[0], { ...CONFIG.seats[1], faction: 'ashwar' }] })).toBeNull();
   });
-  it("GH-1102: a seat's unlocks are at most 32 strings (SPECIALS_MAX, literal), so a stored config is bounded as the body is", () => {
-    const withUnlocks = (unlocks: unknown[]) => ({ ...CONFIG, seats: [{ ...CONFIG.seats[0], unlocks }, CONFIG.seats[1]] });
-    expect(validateConfig(withUnlocks(Array.from({ length: 32 }, (_, i) => `u${i}`)))).not.toBeNull();
-    expect(validateConfig(withUnlocks(Array.from({ length: 33 }, (_, i) => `u${i}`)))).toBeNull();
-    expect(validateConfig(withUnlocks(['demo_tzav', 7]))).toBeNull();
+  it('GH-2045: a standard kit only: a brigade seat, a bought tier, a branch pick and a Store special are each refused', () => {
+    const seat = (extra: Record<string, unknown>) => ({ ...CONFIG, seats: [{ ...CONFIG.seats[0], ...extra }, CONFIG.seats[1]] });
+    expect(validateConfig(seat({}))).not.toBeNull();
+    expect(validateConfig(seat({ picks: {} }))).not.toBeNull();
+    expect(validateConfig(seat({ kit: 'brigade' }))).toBeNull();
+    expect(validateConfig(seat({ tiers: { mbt_lavi: { armour: 2 } } }))).toBeNull();
+    expect(validateConfig(seat({ picks: { mbt_lavi: { firepower: 2 } } }))).toBeNull();
+    expect(validateConfig(seat({ unlocks: ['demo_tzav'] }))).toBeNull();
+    // The second seat is held to the same rule, and a reserved key cannot ride in as a type or track name.
+    expect(validateConfig({ ...CONFIG, seats: [CONFIG.seats[0], { ...CONFIG.seats[1], kit: 'brigade' }] })).toBeNull();
+    for (const key of ['__proto__', 'constructor', 'prototype']) expect(validateConfig(seat({ tiers: JSON.parse(`{"${key}": {"armour": 1}}`) })), key).toBeNull();
+    // Every remaining field of a seat still round-trips through JSON, byte for byte.
+    expect(validateConfig(JSON.parse(JSON.stringify(CONFIG)))).toEqual(CONFIG);
   });
   it('GH-1389: a force handicap (`withhold`) rides a BOT seat of a versus config only, as positive bounded counts', () => {
     const versus = (seat1: Record<string, unknown>, mode = 'versus') => ({ ...CONFIG, mode, map: 'tel_marum', seats: [CONFIG.seats[0], { ...CONFIG.seats[1], ...seat1 }] });
@@ -45,93 +53,6 @@ describe('validateConfig', () => {
     expect(validateConfig(versus({ kind: 'bot', withhold: JSON.parse('{"__proto__": 1}') }))).toBeNull();
     expect(validateConfig(versus({ kind: 'bot', withhold: [2] }))).toBeNull();
     expect(validateConfig(versus({ kind: 'bot', withhold: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`u${i}`, 1])) }))).toBeNull();
-  });
-});
-
-describe('validateConfig: SeatConfig.tiers is the account\'s nested per-type shape', () => {
-  const withTiers = (tiers: unknown) => ({ ...CONFIG, seats: [{ ...CONFIG.seats[0], kit: 'brigade', tiers }, CONFIG.seats[1]] });
-  it('accepts a nested per-type tier map, and still accepts {}', () => {
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: 2 } }))?.seats[0].tiers).toEqual({ mbt_lavi: { armour: 2 } });
-    expect(validateConfig(withTiers({}))).not.toBeNull();
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: 0, firepower: 3 }, inf_squad: {} }))).not.toBeNull();
-  });
-  it('refuses the old flat shape', () => {
-    expect(validateConfig(withTiers({ mbt_lavi: 2 }))).toBeNull();
-  });
-  it('refuses a fractional or negative leaf', () => {
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: 1.5 } }))).toBeNull();
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: -1 } }))).toBeNull();
-  });
-  it('refuses a non-numeric leaf, an array at either level and null', () => {
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: '2' } }))).toBeNull();
-    expect(validateConfig(withTiers({ mbt_lavi: [2] }))).toBeNull();
-    expect(validateConfig(withTiers([]))).toBeNull();
-    expect(validateConfig(withTiers({ mbt_lavi: null }))).toBeNull();
-  });
-  it('is bounded: at most TIERS_MAX_TYPES ids, TIERS_MAX_TRACKS tracks an id, and no leaf above TIERS_MAX_TIER', () => {
-    const ids = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`u${i}`, { armour: 1 }]));
-    const tracks = (n: number) => ({ mbt_lavi: Object.fromEntries(Array.from({ length: n }, (_, i) => [`t${i}`, 1])) });
-    expect(validateConfig(withTiers(ids(TIERS_MAX_TYPES)))).not.toBeNull();
-    expect(validateConfig(withTiers(ids(TIERS_MAX_TYPES + 1)))).toBeNull();
-    expect(validateConfig(withTiers(tracks(TIERS_MAX_TRACKS)))).not.toBeNull();
-    expect(validateConfig(withTiers(tracks(TIERS_MAX_TRACKS + 1)))).toBeNull();
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: TIERS_MAX_TIER } }))).not.toBeNull();
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: TIERS_MAX_TIER + 1 } }))).toBeNull();
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: Number.MAX_SAFE_INTEGER } }))).toBeNull();
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: Infinity } }))).toBeNull();
-    expect(validateConfig(withTiers({ mbt_lavi: { armour: NaN } }))).toBeNull();
-  });
-  it('refuses __proto__, constructor and prototype as a key at either level (JSON-parsed, so each is an OWN key)', () => {
-    // JSON.parse defines "__proto__" as an own property rather than setting
-    // the prototype, so this is the shape a replay file or a stored config
-    // really arrives in. Each control beside it is the same text with the
-    // key renamed, so the refusal is the key and nothing else.
-    const parsed = (text: string) => validateConfig(withTiers(JSON.parse(text)));
-    for (const key of ['__proto__', 'constructor', 'prototype']) {
-      expect(parsed(`{"${key}": {"armour": 1}}`), `type ${key}`).toBeNull();
-      expect(parsed(`{"mbt_lavi": {"${key}": 1}}`), `track ${key}`).toBeNull();
-    }
-    expect(parsed('{"proto": {"armour": 1}}')).not.toBeNull();
-    expect(parsed('{"mbt_lavi": {"constructors": 1}}')).not.toBeNull();
-    // An own "__proto__" really is an own key here (not a prototype set).
-    expect(Object.keys(JSON.parse('{"__proto__": {"armour": 1}}'))).toEqual(['__proto__']);
-  });
-});
-
-describe('validateConfig: SeatConfig.picks (GH-1384), optional, bounded as tiers is', () => {
-  const withPicks = (picks: unknown) => ({ ...CONFIG, seats: [{ ...CONFIG.seats[0], kit: 'brigade', tiers: { mbt_lavi: { firepower: 3 } }, picks }, CONFIG.seats[1]] });
-  it('absent reads as before (a config from before it still parses), and a nested branch map round-trips', () => {
-    expect(validateConfig(JSON.parse(JSON.stringify(CONFIG)))).toEqual(CONFIG);
-    expect(Object.keys(CONFIG.seats[0])).not.toContain('picks');
-    expect(validateConfig(withPicks({ mbt_lavi: { firepower: 2 } }))?.seats[0].picks).toEqual({ mbt_lavi: { firepower: 2 } });
-    expect(validateConfig(withPicks({ mbt_lavi: { firepower: 1 }, apc_kipod: { armour: 2 } }))).not.toBeNull();
-    expect(validateConfig(withPicks({}))).not.toBeNull();
-  });
-  it('every leaf is exactly 1 or 2: a branch, never a tier', () => {
-    for (const leaf of [0, 3, 1.5, -1, '1', null, true, NaN]) expect(validateConfig(withPicks({ mbt_lavi: { firepower: leaf } })), String(leaf)).toBeNull();
-  });
-  it('refuses the flat shape, arrays and null', () => {
-    expect(validateConfig(withPicks({ mbt_lavi: 2 }))).toBeNull();
-    expect(validateConfig(withPicks([]))).toBeNull();
-    expect(validateConfig(withPicks({ mbt_lavi: [2] }))).toBeNull();
-    expect(validateConfig(withPicks(null))).toBeNull();
-  });
-  it('is bounded: at most TIERS_MAX_TYPES ids and TIERS_MAX_TRACKS tracks an id (64 and 8, literal)', () => {
-    expect([TIERS_MAX_TYPES, TIERS_MAX_TRACKS]).toEqual([64, 8]);
-    const ids = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`u${i}`, { armour: 1 }]));
-    const tracks = (n: number) => ({ mbt_lavi: Object.fromEntries(Array.from({ length: n }, (_, i) => [`t${i}`, 2])) });
-    expect(validateConfig(withPicks(ids(64)))).not.toBeNull();
-    expect(validateConfig(withPicks(ids(65)))).toBeNull();
-    expect(validateConfig(withPicks(tracks(8)))).not.toBeNull();
-    expect(validateConfig(withPicks(tracks(9)))).toBeNull();
-  });
-  it('refuses __proto__, constructor and prototype as a key at either level', () => {
-    const parsed = (text: string) => validateConfig(withPicks(JSON.parse(text)));
-    for (const key of ['__proto__', 'constructor', 'prototype']) {
-      expect(parsed(`{"${key}": {"firepower": 1}}`), `type ${key}`).toBeNull();
-      expect(parsed(`{"mbt_lavi": {"${key}": 1}}`), `track ${key}`).toBeNull();
-    }
-    expect(parsed('{"proto": {"firepower": 1}}')).not.toBeNull();
   });
 });
 
@@ -196,7 +117,8 @@ describe('the versus matchup (2026-10-14, KDF vs Sarim)', () => {
 
   it('a versus room is offered only on the maps measured close to even (the lead, 2026-10-14, #561)', () => {
     // Was five maps; Wadi Tarfan (large) is the sixth and Milh Flats (large) the seventh (GH-920 B7). The faction list below stays at three.
-    expect([...VERSUS_FAIR_MAPS]).toEqual(['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l']);
+    // GH-2003: The Long Crest is the eighth (mirror only: it is in no faction, win-mode or flag list below).
+    expect([...VERSUS_FAIR_MAPS]).toEqual(['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l', 'long_crest']);
     for (const map of VERSUS_FAIR_MAPS) expect(versusMapAllowed(map)).toBe(true);
     // Every other shipped map, a tile study, and things that are not a map id at all.
     for (const map of ['qarn_hadid', 'wadi_halam_basin', 'deir_amun', 'umm_zeitoun', 'khan_rafid', 'marj_perimeter', 'tel_marum_3', 'tile_road', 'tutorial_ground', '', '__proto__', 'Tel_Marum']) {
@@ -210,16 +132,17 @@ describe('the versus matchup (2026-10-14, KDF vs Sarim)', () => {
 });
 
 describe('the per-map match cap (GH-913 L8)', () => {
-  it('is 25 minutes on every map but the three large ones, Rujm Sawda, Wadi Tarfan (large) and Milh Flats (large), which get 35', () => {
+  it('is 25 minutes on every map but the four large ones, Rujm Sawda, Wadi Tarfan (large), Milh Flats (large) and The Long Crest, which get 35', () => {
     expect(MATCH_CAP_MINUTES_DEFAULT).toBe(25);
     // Was { rujm_sawda: 35 }: Wadi Tarfan (large) is 35 minutes too (GH-920 B3, the lead's ruling of 2 Nov: the seats are as far apart).
-    expect({ ...MAP_CAP_MINUTES }).toEqual({ rujm_sawda: 35, wadi_tarfan_l: 35, milh_flats_l: 35 }); // milh_flats_l: GH-920 B3, the same seat distance
+    expect({ ...MAP_CAP_MINUTES }).toEqual({ rujm_sawda: 35, wadi_tarfan_l: 35, milh_flats_l: 35, long_crest: 35 }); // milh_flats_l: GH-920 B3, the same seat distance; long_crest: GH-2003, seats 77.8 tiles apart
     for (const map of ['tel_marum', 'wadi_tarfan', 'milh_flats', 'beit_sahwan_outskirts', '', '__proto__', 'constructor', 'toString']) expect(matchCapMinutes(map), map).toBe(25);
     expect(matchCapMinutes(null)).toBe(25);
     expect(matchCapMinutes(undefined)).toBe(25);
     expect(matchCapMinutes('rujm_sawda')).toBe(35);
     expect(matchCapMinutes('wadi_tarfan_l')).toBe(35);
     expect(matchCapMinutes('milh_flats_l')).toBe(35);
+    expect(matchCapMinutes('long_crest')).toBe(35);
   });
   it('in 20 Hz ticks: 30,000 by default, 42,000 on Rujm Sawda', () => {
     expect(matchCapTicks('tel_marum')).toBe(30_000);

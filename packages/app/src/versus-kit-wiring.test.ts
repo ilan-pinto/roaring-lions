@@ -90,8 +90,8 @@ describe('the versus kit boundary', () => {
     // the load sits ahead of the first use of `flags`, the transport and the world
     const load = main.search(/const vk: typeof VersusKit \| null = inRoom/);
     expect(load).toBeGreaterThan(0);
-    expect(load).toBeLessThan(main.search(/const \{ side: playSide, layout: startLayout, flags \} = bootFlags\(/));
-    expect(load).toBeLessThan(main.search(/match = spectate !== undefined/));
+    expect(load).toBeLessThan(main.search(/const \{ side: playSide, layout: startLayout, capacity: simCapacity, flags \} = bootFlags\(/));
+    expect(load).toBeLessThan(main.search(/match = replay !== undefined \? \{ transport: replay\.transport, seat: null, config: null \} : spectate !== undefined/));
     // single-player takes a LocalTransport without the kit (connectMatch's own `net === null` answer)
     expect(main).toMatch(/vk === null \? \{ transport: new LocalTransport\(\), seat: null, config: null \} : await vk\.connectMatch\(/);
   });
