@@ -216,6 +216,7 @@ const SAMPLE: { readonly [K in Command['kind']]: Extract<Command, { kind: K }> }
   vent: { kind: 'vent', ids: [3], mode: 'raid' },
   attack: { kind: 'attack', ids: [0], target: 4 },
   rescue: { kind: 'rescue', ids: [0], target: 5 },
+  tend: { kind: 'tend', ids: [0], target: 5 },
   build: { kind: 'build', side: 0, unit: 'inf_squad', line: 1 },
   cancelBuild: { kind: 'cancelBuild', side: 0, line: 1, index: -1 },
   setRally: { kind: 'setRally', side: 0, line: 0, x: fx.fromInt(30), y: fx.fromInt(31) },
@@ -247,7 +248,7 @@ describe('snapshot: the command and runtime queues are state', () => {
 
   it('a command of every kind, queued between two ticks, round trips byte-equal into the right queue', () => {
     const { sim } = queued();
-    expect((props(sim).commandQueue as unknown[]).length, 'sim-run kinds').toBe(21 + 3);
+    expect((props(sim).commandQueue as unknown[]).length, 'sim-run kinds').toBe(21 + 3 + 1); // + the `tend` order (GH-1946)
     expect((props(sim).runtimeQueue as unknown[]).length, 'runtime-run kinds').toBe(7 + 1);
     const S = encodeSim(sim);
     const fresh = runSetup(SEED).sim;

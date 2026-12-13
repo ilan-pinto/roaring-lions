@@ -6,7 +6,7 @@
  * boot, before the node ground twin is built (S5 wires that). The legacy `uniforms` table is never touched, so the legacy program and its
  * cache key cannot move (pin L2), and a legacy boot never has one (pin L3). The node twin reads it by reference every render: the field
  * texture (replaced by a rebuild or a late load), the three tones, the amplitudes and `amp`. `options` is the exception: it picks the
- * GRAPH (`low` leaves out the texture edge and the joints; arid has no joint tone), so it is read once, when the twin is built.
+ * GRAPH (`low` leaves out the texture edge and the joints; arid has no joint tone and its own slope band), so it is read once, when the twin is built.
  *
  * Imports no field module, on purpose: `ThreeRenderer` (the chunk a legacy boot loads) imports this file for the debug layer, and the
  * bundle census (pin L1) arms on any non-test import of `height-blend-field` / `height-blend-texture`.
@@ -45,7 +45,8 @@ export interface HeightBlendRecord {
   /**
    * The graph choice, read ONCE at twin build: `low` sets both false (no texture edge, no joints). A theme with NO joint tone (arid) MUST set
    * `joints: false` too: with joints compiled and `aJ` 0 the stage still mixes toward PURE rock tone at the joint weight, which is not an
-   * identity. With joints off the twin makes no joint uniforms at all.
+   * identity. With joints off the twin makes no joint uniforms at all. `slope` is the theme's exposure band in degrees (a literal in the graph,
+   * so arid compiles differently from highland); absent is the default 10 to 22, and BOTH twins read it from here.
    */
   readonly options: HeightBlendOptions;
 }

@@ -99,7 +99,7 @@ describe('versus cells: each end stands in the assembly layout (GH-1360 S4)', ()
       }
       for (const side of [0, 1]) {
         const end = endOf(st, side, anchors);
-        const front = end === 'friendly' ? frontOf(anchors.friendly, anchors.hostile) : frontOf(anchors.hostile, anchors.friendly);
+        const front = anchors.fronts?.[end] ?? (end === 'friendly' ? frontOf(anchors.friendly, anchors.hostile) : frontOf(anchors.hostile, anchors.friendly)); // GH-2031: a map may author its fronts
         const face = startFaceOf(front);
         const mine = es.filter((e) => e.side === side);
         expect(mine.length).toBeGreaterThan(0);

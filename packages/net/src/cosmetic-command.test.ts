@@ -20,6 +20,7 @@ const SAMPLES: Record<(typeof COMMAND_KINDS)[number], Record<string, unknown> | 
   chargeTunnel: { kind: 'chargeTunnel', ids: [1], tunnel: 0 },
   attack: { kind: 'attack', ids: [1], target: 9 },
   rescue: { kind: 'rescue', ids: [1], target: 9 },
+  tend: { kind: 'tend', ids: [1], target: 9 },
   build: { kind: 'build', side: 0, unit: 'inf_squad' },
   support: { kind: 'support', side: 0, support: 'mortar_barrage', x: 65536, y: 65536 },
   cancelBuild: { kind: 'cancelBuild', side: 0, line: 0, index: 0 },
@@ -54,7 +55,7 @@ describe('cleanCommand drops every cosmetic field (GH-1416 guard C2, runtime hal
     expect(Object.keys(SAMPLES).sort()).toEqual([...COMMAND_KINDS].sort());
   });
 
-  it('accepts the 26 samples it is meant to, so the comparison below is not two nulls', () => {
+  it('accepts the 27 samples it is meant to, so the comparison below is not two nulls', () => {
     let accepted = 0;
     for (const kind of COMMAND_KINDS) {
       const sample = SAMPLES[kind];
@@ -65,7 +66,7 @@ describe('cleanCommand drops every cosmetic field (GH-1416 guard C2, runtime hal
       expect([kind, cleanCommand(sample) !== null]).toEqual([kind, true]);
       accepted++;
     }
-    expect(accepted).toBe(26);
+    expect(accepted).toBe(27);
   });
 
   for (const kind of COMMAND_KINDS) {

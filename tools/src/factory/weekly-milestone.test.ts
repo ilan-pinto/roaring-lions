@@ -11,23 +11,33 @@ describe('weekOf: Sunday to Saturday, Israel time', () => {
   it('Sunday is the first day of its own week', () => {
     expect(weekOf(Date.parse('2026-12-06T10:00:00Z')).title).toBe('Week of 2026-12-06');
   });
-  it('the day turns at midnight in Israel, not in UTC (UTC+2 in winter, UTC+3 in summer)', () => {
-    expect(weekOf(Date.parse('2026-12-05T21:59:00Z')).title).toBe('Week of 2026-11-29'); // Sat 23:59 in Israel
-    expect(weekOf(Date.parse('2026-12-05T22:01:00Z')).title).toBe('Week of 2026-12-06'); // Sun 00:01 in Israel
-    expect(weekOf(Date.parse('2026-07-04T21:30:00Z')).title).toBe('Week of 2026-07-05'); // Sun 00:30 in Israel (summer)
+  it('the week turns at Sunday 06:00 in Israel, not at midnight and not in UTC (UTC+2 in winter, UTC+3 in summer)', () => {
+    expect(weekOf(Date.parse('2026-12-05T22:01:00Z')).title).toBe('Week of 2026-11-29'); // Sun 00:01 in Israel: still last week
+    expect(weekOf(Date.parse('2026-12-06T03:59:00Z')).title).toBe('Week of 2026-11-29'); // Sun 05:59 in Israel
+    expect(weekOf(Date.parse('2026-12-06T04:00:00Z')).title).toBe('Week of 2026-12-06'); // Sun 06:00 in Israel
+    expect(weekOf(Date.parse('2026-07-05T02:59:00Z')).title).toBe('Week of 2026-06-28'); // Sun 05:59 in Israel (summer)
+    expect(weekOf(Date.parse('2026-07-05T03:00:00Z')).title).toBe('Week of 2026-07-05'); // Sun 06:00 in Israel (summer)
+  });
+  it('a Saturday night and the Sunday small hours stay in the week that is ending', () => {
+    expect(weekOf(Date.parse('2026-12-05T21:59:00Z')).title).toBe('Week of 2026-11-29'); // Sat 23:59
+    expect(weekOf(Date.parse('2026-12-06T02:00:00Z'))).toEqual({ title: 'Week of 2026-11-29', start: '2026-11-29', end: '2026-12-05' }); // Sun 04:00
+  });
+  it('Monday 00:30 is not mistaken for the Sunday small hours', () => {
+    expect(weekOf(Date.parse('2026-12-06T22:30:00Z')).title).toBe('Week of 2026-12-06'); // Mon 00:30
   });
   it('holds across the March switch to summer time (Israel moves to UTC+3 on Friday 27 Mar 2026, 02:00)', () => {
     expect(weekOf(Date.parse('2026-03-27T00:30:00Z')).title).toBe('Week of 2026-03-22'); // Fri 03:30, just after the switch
-    expect(weekOf(Date.parse('2026-03-28T20:30:00Z')).title).toBe('Week of 2026-03-22'); // Sat 23:30, UTC+3
-    expect(weekOf(Date.parse('2026-03-28T21:30:00Z')).title).toBe('Week of 2026-03-29'); // Sun 00:30, UTC+3 (00:30 Sat night in UTC+2)
+    expect(weekOf(Date.parse('2026-03-29T02:59:00Z')).title).toBe('Week of 2026-03-22'); // Sun 05:59, UTC+3
+    expect(weekOf(Date.parse('2026-03-29T03:00:00Z')).title).toBe('Week of 2026-03-29'); // Sun 06:00, UTC+3 (05:00 in UTC+2)
   });
   it('holds across the October switch back to winter time (UTC+2 from Sunday 25 Oct 2026, 02:00)', () => {
-    expect(weekOf(Date.parse('2026-10-24T20:30:00Z')).title).toBe('Week of 2026-10-18'); // Sat 23:30, UTC+3
-    expect(weekOf(Date.parse('2026-10-24T21:30:00Z')).title).toBe('Week of 2026-10-25'); // Sun 00:30, UTC+3, the night of the switch
-    expect(weekOf(Date.parse('2026-10-25T00:30:00Z')).title).toBe('Week of 2026-10-25'); // Sun 02:30, UTC+2, after it
+    expect(weekOf(Date.parse('2026-10-24T22:30:00Z')).title).toBe('Week of 2026-10-18'); // Sun 01:30, UTC+3, the night of the switch
+    expect(weekOf(Date.parse('2026-10-25T03:30:00Z')).title).toBe('Week of 2026-10-18'); // Sun 05:30, UTC+2 (06:30 in UTC+3)
+    expect(weekOf(Date.parse('2026-10-25T04:00:00Z')).title).toBe('Week of 2026-10-25'); // Sun 06:00, UTC+2
   });
-  it('the daily run at 03:17 UTC on a Sunday is in the new week', () => {
-    expect(weekOf(Date.parse('2026-12-06T03:17:00Z')).title).toBe('Week of 2026-12-06');
+  it('the daily run at 04:17 UTC on a Sunday is in the new week, winter and summer', () => {
+    expect(weekOf(Date.parse('2026-12-06T04:17:00Z')).title).toBe('Week of 2026-12-06'); // 06:17 in Israel
+    expect(weekOf(Date.parse('2026-07-05T04:17:00Z')).title).toBe('Week of 2026-07-05'); // 07:17 in Israel
   });
   it('crosses a month and a year', () => {
     expect(weekOf(Date.parse('2027-01-01T12:00:00Z'))).toEqual({ title: 'Week of 2026-12-27', start: '2026-12-27', end: '2027-01-02' });
@@ -35,7 +45,7 @@ describe('weekOf: Sunday to Saturday, Israel time', () => {
 });
 
 describe('planWeek', () => {
-  const now = Date.parse('2026-12-06T03:17:00Z'); // the Sunday rollover into "Week of 2026-12-06"
+  const now = Date.parse('2026-12-06T04:17:00Z'); // the Sunday rollover into "Week of 2026-12-06"
   const milestones = [
     { number: 1, title: 'Week of 2026-11-29', state: 'open' },
     { number: 2, title: 'Week of 2026-11-22', state: 'closed' },
@@ -104,8 +114,8 @@ describe('planWeek', () => {
 describe('factory-weekly-milestone.yml', () => {
   const text = readFileSync(new URL('../../../.github/workflows/factory-weekly-milestone.yml', import.meta.url), 'utf8');
   const code = text.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
-  it('runs daily before the working day in Israel, when an issue is labelled, and by hand', () => {
-    expect(code).toMatch(/^on:\n {2}schedule:\n {4}- cron: '17 3 \* \* \*'\n {2}issues:\n {4}types: \[labeled\]\n {2}workflow_dispatch:/m);
+  it('runs daily just after the week starts in Israel (Sunday 06:00), when an issue is labelled, and by hand', () => {
+    expect(code).toMatch(/^on:\n {2}schedule:\n {4}- cron: '17 4 \* \* \*'\n {2}issues:\n {4}types: \[labeled\]\n {2}workflow_dispatch:/m);
     expect(code).not.toMatch(/pull_request/);
   });
   it('runs the default branch\'s code, keeps no credentials, and holds only issues: write', () => {

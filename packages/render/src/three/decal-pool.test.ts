@@ -23,6 +23,7 @@ import {
   CHURN_SPOKE_BASE,
   CHURN_SPOKES,
   COLOUR_TREAD,
+  COLOUR_WEAR,
   DECAL_KIND_INDEX,
   isFadingKind,
   CRATER_BOWL_ALPHA,
@@ -72,6 +73,8 @@ import {
   writeDecalOffsets,
   writeGridIndices,
   type DecalStamp,
+  WEAR_ALPHA,
+  HIDDEN_KIND_INDEX,
 } from './decal-pool';
 import { isAoOccluder } from './post-chain';
 import { decalGroundY } from './ground-height';
@@ -434,7 +437,7 @@ describe('churn (GH-984 N2): turned earth where a hull pivots or digs in', () =>
   it('is the sixth kind, in the fading pool, in the tread colour, with its approved opacity and a 120 s linear fade', () => {
     expect(DECAL_KIND_INDEX.churn).toBe(6);
     expect(DECAL_KIND_INDEX.scuff).toBe(7);
-    expect(Object.values(DECAL_KIND_INDEX).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(Object.values(DECAL_KIND_INDEX).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(isFadingKind('churn')).toBe(true);
     expect(isFadingKind('crater')).toBe(false);
     expect(CHURN_ALPHA).toBe(0.5);
@@ -496,6 +499,43 @@ describe('scuff (GH-1207): the single round scrape a tracked hull leaves where i
   });
 });
 
+describe('wear (GH-2056): the worn ground a path gathers', () => {
+  const material = (): THREE.Material => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+  it('is the tenth kind, in the PERSISTENT pool, with its own palette colour (limestone.4 dry), and never fades', () => {
+    expect(DECAL_KIND_INDEX.wear).toBe(9);
+    expect(isFadingKind('wear')).toBe(false);
+    expect(WEAR_ALPHA).toBe(0.09);
+    expect(decalAlpha('wear', 0, 0, 0, 0, 1).alpha).toBeCloseTo(WEAR_ALPHA, 9);
+    expect(decalAlpha('wear', 0, 0, 0, 0, 1).colour).toBe(COLOUR_WEAR);
+    expect(decalAlpha('wear', 0, 0, 0, 1e6, 1).alpha).toBeCloseTo(WEAR_ALPHA, 9);
+    expect(decalAlpha('wear', 1, 0, 0, 0, 1).alpha).toBe(0);
+  });
+  it('is in the fragment shader as the same arithmetic, built from the same names', () => {
+    expect(DECAL_FRAGMENT_SHADER).toContain(`kind == ${DECAL_KIND_INDEX.wear}`);
+    expect(DECAL_FRAGMENT_SHADER).toContain(`${WEAR_ALPHA.toFixed(6)} * (1.0 - smoothstep`);
+  });
+  it('setKindHidden rewrites only the named kind to an index outside the table, and puts it back', () => {
+    const p = new DecalPool({ capacity: 4, grid: 2, renderOrder: 0, material: material() });
+    const flat = (): number => 0;
+    const stamp = (kind: 'wear' | 'crater'): void =>
+      p.stamp({ kind, x: 5, z: 5, halfLength: 1, halfWidth: 1, facingRad: 0, seed: 0, simMs: 0 }, flat, [0.5, 0.5, 0.5]);
+    stamp('crater');
+    stamp('wear');
+    stamp('wear');
+    const kinds = (): number[] => {
+      const a = p.mesh.geometry.getAttribute('aDecal').array as Float32Array;
+      return [0, 1, 2].map((slot) => a[slot * 4 * 4]);
+    };
+    expect(kinds()).toEqual([DECAL_KIND_INDEX.crater, 9, 9]);
+    expect(p.setKindHidden('wear', true)).toBe(2);
+    expect(kinds()).toEqual([DECAL_KIND_INDEX.crater, HIDDEN_KIND_INDEX, HIDDEN_KIND_INDEX]);
+    expect(HIDDEN_KIND_INDEX).toBeGreaterThan(Math.max(...Object.values(DECAL_KIND_INDEX)));
+    expect(p.setKindHidden('wear', true)).toBe(0);
+    expect(p.setKindHidden('wear', false)).toBe(2);
+    expect(kinds()).toEqual([DECAL_KIND_INDEX.crater, 9, 9]);
+  });
+});
+
 describe('createDecalMaterial', () => {
   const palette = {
     craterBowl: '#23241F',
@@ -506,6 +546,7 @@ describe('createDecalMaterial', () => {
     rubbleB: '#75624A',
     tread: '#806032',
     tyre: '#8C7659',
+    wear: '#B8A182',
   };
   const m = createDecalMaterial(palette);
   it('is a translucent, depth-tested, non-writing decal', () => {
@@ -522,13 +563,14 @@ describe('createDecalMaterial', () => {
   });
   it('takes linear colours in the palette order the kinds index', () => {
     const c = m.uniforms.uColors.value as THREE.Vector3[];
-    expect(c).toHaveLength(8);
+    expect(c).toHaveLength(9);
     expect(c[0].toArray()).toEqual(hexToLinear('#23241F'));
     expect(c[7].toArray()).toEqual(hexToLinear('#8C7659'));
+    expect(c[8].toArray()).toEqual(hexToLinear('#B8A182'));
     // Every slot, not just the ends: a swapped pair in the middle would draw
     // rubble in the tread's colour and no endpoint check would see it. The
     // order is pinned literally -- it is the index `decalAlpha` returns.
-    expect(DECAL_PALETTE_ORDER).toEqual(['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre']);
+    expect(DECAL_PALETTE_ORDER).toEqual(['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear']);
     DECAL_PALETTE_ORDER.forEach((key, i) => expect(c[i].toArray()).toEqual(hexToLinear(palette[key])));
   });
   // F-22 (fix round 1): multiplied onto the LIT ground, so a lip in shade
@@ -839,8 +881,9 @@ describe('the wet decals (GH-871 P4 T5): mud prints and crater water', () => {
       rubbleB: 'limestone.7',
       tread: 'dust.5',
       tyre: 'limestone.6',
+      wear: 'limestone.4',
     });
-    expect(WET_DECAL_PALETTE_KEYS).toEqual({ ...DECAL_PALETTE_KEYS, tread: 'mud.3', tyre: 'mud.3' });
+    expect(WET_DECAL_PALETTE_KEYS).toEqual({ ...DECAL_PALETTE_KEYS, tread: 'mud.3', tyre: 'mud.3', wear: 'mud.2' });
     expect(decalPaletteKeysFor(undefined)).toBe(DECAL_PALETTE_KEYS);
     expect(decalPaletteKeysFor('clear')).toBe(DECAL_PALETTE_KEYS);
     expect(decalPaletteKeysFor('rain')).toBe(WET_DECAL_PALETTE_KEYS);
@@ -885,7 +928,7 @@ describe('the wet decals (GH-871 P4 T5): mud prints and crater water', () => {
 
   const palette = {
     craterBowl: '#23241F', craterLip: '#E6D8BE', scorch: '#23241F', oil: '#14150F',
-    rubbleA: '#A28C6E', rubbleB: '#75624A', tread: '#806032', tyre: '#8C7659',
+    rubbleA: '#A28C6E', rubbleB: '#75624A', tread: '#806032', tyre: '#8C7659', wear: '#B8A182',
   };
   const wetUniforms = { uWetSky: { value: new THREE.Vector3(0.3, 0.4, 0.5) }, uPuddleReflect: { value: 0.25 } };
   const dryMat = createDecalMaterial(palette);

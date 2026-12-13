@@ -37,6 +37,8 @@ export interface SessionNote {
   rating?: number;
   contact?: string;
   where: { context: FeedbackContext; mission?: string; map?: string; tick?: number };
+  /** Sent with no id at all (no tester label, player or session), whoever the player is: a desync's report (GH-2061). */
+  anonymous?: true;
   shot?: Blob | null;
   replay?: string | null;
 }
@@ -80,7 +82,7 @@ export function createFeedbackSession(d: SessionDeps): FeedbackSession {
             text: n.text,
             rating: n.rating,
             contact: n.contact,
-            ids: ids(),
+            ids: n.anonymous === true ? {} : ids(),
             build: d.build,
             commit: d.commit,
             mission: n.where.mission,

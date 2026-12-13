@@ -40,7 +40,7 @@ export interface SocketLike {
 
 export interface WsTransportHooks {
   /** `factions`, by seat: the room's matchup (absent from an older room: the mirror).
-   *  `kit`: the room's kit rule, named only for `brigade` (absent is matched). */
+   *  `kit`: the room's kit rule; only `matched` exists since GH-2045 (absent is matched). */
   /** `fieldWorks` (versus field works): the host opened the room with them; absent is off. */
   onLobby?(seats: SeatState[], you: Seat, map: string, factions?: [Faction, Faction], kit?: LobbyKit, winMode?: WinMode, fieldWorks?: true): void;
   /** `fromLog`: the room answered the hello with its log (this seat joined a match already under way), not a live `start`. */
@@ -441,6 +441,10 @@ export class WsTransport implements MatchTransport {
   /** The other seat's forfeit clock while it is disconnected mid-match, else
    *  null (cleared when it comes back, when the room ends, and on a desync). */
   forfeitClock(): ForfeitClock | null { return this.forfeit === null ? null : { ...this.forfeit }; }
+  /** When THIS seat's own link went down (this machine's wall clock), while it is still down; null once the room has answered
+   *  again. The room forfeits a versus seat that stays gone `FORFEIT_MS`, and the seat that cannot hear the room has only this
+   *  to count from (GH-2061): the status line reads it to say how long is left and, past it, that the match is probably lost. */
+  outageSince(): number | null { return this.droppedAt; }
   /** Frames received and not yet run, in EVERY status (I-1): the `live`
    *  status carries it, but a seat behind-stalled or paused still holds
    *  frames, and a reload rejoin spends most of its replay behind-stalled

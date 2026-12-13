@@ -65,6 +65,16 @@
         "skew_deg": { "type": "number", "minimum": -30, "maximum": 30 }
       }
     },
+    "start_fronts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["friendly", "hostile"],
+      "description": "GH-2031: the front each versus end deploys facing, in the assembly layout (N, E, S or W), when the derived one is wrong for the ground. By default an end faces the axis toward the other end's anchor, and an exact diagonal ties toward x: milh_flats' two armies then deployed east and west into the centre ridge's cover and a tank's hit chance fell from 0.27 to 0.12. The two ends must be a half-turn twin pair (N with S, E with W), so a symmetric map hands both the same ground. Read by the app's versus spawn only; a map with no block derives its fronts as it always did.",
+      "properties": {
+        "friendly": { "type": "string", "enum": ["N", "E", "S", "W"] },
+        "hostile": { "type": "string", "enum": ["N", "E", "S", "W"] }
+      }
+    },
     "backdrop": {
       "type": "object",
       "additionalProperties": false,

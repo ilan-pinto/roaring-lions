@@ -54,6 +54,7 @@ import { FWD_TICKS, forwardDrive, forwardWorld } from './runtime-forward-world.t
 import { GATE_WORLD_TICKS, gateWorld, runGateWorld } from './gate-world.test-helper';
 import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fire-world.test-helper';
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
+import { idleWallWorldRun } from './idle-wall-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -1957,5 +1958,38 @@ describe('determinism of an aircraft-only world (2,400-tick replay, GH-1896)', (
 
   it('the pinned hash', () => {
     expect(airOnlyWorldRun().hash).toBe(AIR_ONLY_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// IDLE_WALL_WORLD_PIN (GH-2008, the sim-guard review of PR 1937): a NEW pin, not a moved one. No other replay in this file stands an
+// UNORDERED unit beside a wall, so before it a regression that let an idle, goal-less unit cut a wall again (the GH-1907 bug) moved no
+// pin; only the playtest ladder saw it. The world is `idle-wall-world.test-helper.ts`'s, 1,800 ticks: an idle RPG team a tile from a sealed
+// fence, one whose plain move has arrived against it, and a control sent through it by attack-move. The test asserts the quiet half
+// directly (no shot at a wall from either quiet unit, no quiet fence tile scratched) and that the control did cut, so the quiet half is not
+// quiet for want of a weapon that can; the hash then holds everything else.
+//
+// Falsification, run and watched: `selectBreachTarget`'s idle early return (`moving === 0 && attackMove === 0`) deleted, the quiet units
+// fired 10 times at the fence and scratched 6 quiet tiles (hash 419466649); its goal-tile return for an arrived plain move disabled, 6
+// shots and 5 tiles (hash 2601464321). Both red here, on the assertions and on the pin.
+
+// IDLE_WALL_WORLD_PIN: born 2026-12-03 (GH-2008), read from the first run. It moves when the breach rule, or anything it reads, changes;
+// say why in the commit that moves it.
+const IDLE_WALL_WORLD_PIN = 216357335;
+
+describe('determinism of an idle unit beside a wall (1,800-tick replay, GH-2008)', () => {
+  it('two runs agree; the idle and the arrived unit never fire on the fence, and the control does cut it', () => {
+    const a = idleWallWorldRun();
+    const b = idleWallWorldRun();
+    expect(b.hash).toBe(a.hash);
+    expect(a.quietShotsAtWalls).toBe(0);
+    expect(a.quietTilesDamaged).toBe(0);
+    expect(a.arrivedX).toBe(15.5);
+    expect(a.structureHits).toBeGreaterThan(0);
+    expect(a.breachRowDown).toBe(true);
+  });
+
+  it('the pinned hash', () => {
+    expect(idleWallWorldRun().hash).toBe(IDLE_WALL_WORLD_PIN);
   });
 });

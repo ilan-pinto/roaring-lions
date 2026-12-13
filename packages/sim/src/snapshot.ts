@@ -412,6 +412,7 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   vent: { ids: 'ids', mode: ['raid', 'exit'] },
   attack: { ids: 'ids', target: 'int' },
   rescue: { ids: 'ids', target: 'int' },
+  tend: { ids: 'ids', target: 'int' },
   build: { side: 'int', unit: 'str', line: { opt: 'int' } },
   cancelBuild: { side: 'int', line: 'int', index: 'int' },
   setRally: { side: 'int', line: 'int', x: 'int', y: 'int' },

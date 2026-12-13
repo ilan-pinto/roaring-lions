@@ -50,6 +50,38 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   2,100-unit world costs 58 ms where the same `this.count` battle-worn costs
   39 ms. Attrition makes the sim faster, and a long mission with heavy churn
   keeps paying for units that died an hour ago.
+- **GH-24 (8 Dec 2026): detection's pair scan is bucketed.** `stepDetection` reads
+  its targets from a uniform grid over tiles (`packages/sim/src/detection-grid.ts`,
+  4-tile cells), so an observer looks only at targets within `ceil(sight) + 1`
+  tiles of any tile its eye can stand on. It is EXACT, not a rotating subset: the
+  observer loop stays outermost in ascending id (contact accrual rounds per step
+  and `bestObserver` keeps the first highest p), garrisoned and off-map targets go
+  on an overflow list every observer reads, a garrisoned observer's box is its
+  building's tile box, an observer off the map keeps the full scan, and so does
+  every observer on a map where `w^2 + h^2 >= 32768` (`gridFits`; 128 x 128 is the
+  first square one): `distSqFx` floors `dx >> 8`, and two units a 256th of a tile
+  inside opposite corners of a 128 map wrap it to -2^31, which the old loop reads
+  as point-blank (found in the sim-guard review; latent, no shipped map is that
+  big, but the grid must not change it). The golden hash did not move.
+  `detection-grid.test.ts` runs the grid against `debugDetectionScan('all')`, the
+  old loop, tick for tick, on random battles and on constructed sight-boundary
+  pairs (window eyes, the outpost sight bonus, the `distSqFx` rounding sliver, the
+  128 corner wrap, units off every edge, an observer 200 tiles off the map);
+  thirteen one-line mutations of the partition each turn it red. Measured with
+  `npx tsx tools/src/perf/sim-scaling.ts --checkpoints=300,400 --ticks=200
+  --warmup=20` (Apple M5 Pro, Node 26.13.1, CPU only, load average ~7, three runs
+  each, before = origin/dev 46e90e267): on `beit_sahwan_outskirts` the detection
+  pair scan went 0.97-1.01 -> 0.45 ms at 300 living and 1.12-1.15 -> 0.40-0.46 ms
+  at 400 spawned (309 living at the read), and the whole tick 2.10-2.17 -> 1.58-1.60 ms
+  and 2.42-2.52 -> 1.67-1.85 ms; `long_crest` (96x96) reads the same shape. About
+  0.15 ms of each detection saving is the hoisted per-observer terms and the
+  dropped per-pair result object, the rest is the grid. **`selectTarget` is NOT
+  bucketed**: its candidates are identified contacts at weapon reach (mortars
+  reach far past sight), it leaves `engageDSq`/`engageOX`/`engageOY` scratch
+  behind for later readers, and stepCombat changes the world between one
+  shooter's scan and the next (kills, dives), so a grid built once a tick is not
+  obviously exact for it; that needs its own slice and its own oracle. It is now the
+  larger of the two O(N²) scans.
 - Rigged mesh units cap out around **420-460** of the same infantry type, measured
   against a real export on a real `WebGLRenderer` with hardware acceleration
   confirmed, across repeated runs. That ceiling is FIGURES of one type on a bare
