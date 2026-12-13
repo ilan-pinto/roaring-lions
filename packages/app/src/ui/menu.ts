@@ -205,6 +205,8 @@ export function showMenu(stage: HTMLElement, opts: MenuOptions): Disposer {
   add(t('menu.nav.brigade'), routes.brigade(), 'secondary');
   // Play with a friend (N1b): host or join a room, by its code.
   add(t('menu.nav.versus'), routes.versus(), 'secondary', false);
+  // GH-2058: the same grounds against the computer commander, on this device.
+  add(t('menu.nav.skirmish'), routes.skirmish(), 'secondary', false);
   if (opts.unreachable === true) {
     const note = document.createElement('p');
     note.className = 'rl-menu__unreachable rl-dim';

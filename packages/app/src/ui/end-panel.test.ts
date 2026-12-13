@@ -90,13 +90,13 @@ describe('debrief: actions always reachable', () => {
   });
 
   // GH-498: the report's actions are the one footer row -- the ways out on the
-  // start edge with the way back first, Replay and the primary on the far
+  // start edge with the way back first, Play again and the primary on the far
   // edge, the primary last. Falsified by hand: appending `campaign` and
   // `menu` to `foot.end` in the next-mission branch turns the first case red.
   it('orders the row: the way back first, the primary last at the far edge', () => {
     const cases: Array<[Partial<DebriefOptions>, string[], string[]]> = [
-      [{ next: { id: 'b', name: 'Tel Marum I' } }, ['Campaign map', 'Main menu'], ['Replay', 'Next: Tel Marum I']],
-      [{}, ['Main menu'], ['Replay', 'Campaign map']],
+      [{ next: { id: 'b', name: 'Tel Marum I' } }, ['Campaign map', 'Main menu'], ['Play again', 'Next: Tel Marum I']],
+      [{}, ['Main menu'], ['Play again', 'Campaign map']],
       [{ result: 'defeat', stars: 0 }, ['Campaign map', 'Main menu'], ['Try again']],
     ];
     for (const [over, start, end] of cases) {

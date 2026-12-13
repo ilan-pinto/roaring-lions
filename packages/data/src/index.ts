@@ -32,7 +32,7 @@ import rujmSawdaModes from '../../../data/versus/modes/rujm_sawda.json';
 import telMarumModes from '../../../data/versus/modes/tel_marum.json';
 import wadiTarfanLModes from '../../../data/versus/modes/wadi_tarfan_l.json';
 import wadiTarfanModes from '../../../data/versus/modes/wadi_tarfan.json';
-// GH-1416 C1: the first shelf's cosmetics (data/cosmetics/, in sorted directory order) and the shelf that sells them.
+// GH-1416 C1: the first shelf's cosmetics (data/cosmetics/, in sorted directory order). The shelf that sold them is gone (GH-2043).
 import cosmetic_badge_company_tabs from '../../../data/cosmetics/badge_company_tabs.json';
 import cosmetic_badge_crew_nameplates from '../../../data/cosmetics/badge_crew_nameplates.json';
 import cosmetic_badge_tape_marj from '../../../data/cosmetics/badge_tape_marj.json';
@@ -49,7 +49,6 @@ import cosmetic_crest_front_sur from '../../../data/cosmetics/crest_front_sur.js
 import cosmetic_frame_rope from '../../../data/cosmetics/frame_rope.json';
 import cosmetic_frame_steel from '../../../data/cosmetics/frame_steel.json';
 import cosmetic_frame_wreath from '../../../data/cosmetics/frame_wreath.json';
-import storeShelfData from '../../../data/store/shelf.json';
 // GH-859 P1a: the combat formations, registered in sorted directory order.
 import formationAmbush from '../../../data/formations/ambush.json';
 import formationAttack from '../../../data/formations/attack.json';
@@ -409,10 +408,10 @@ export const versusModes: Readonly<Record<string, VersusModeFileJson>> = {
   wadi_tarfan_l: wadiTarfanLModes as unknown as VersusModeFileJson,
 };
 
-/** The first shelf's cosmetics (GH-1416 C1): data/cosmetics/*.json against cosmetic.schema.json, in sorted file order. Read by nobody yet:
- *  the shelf's UI, the avatar ladder and the badge surfaces land in C3 to C6, behind the closed PURCHASES_OPEN flag. A cosmetic carries no number the
- *  sim reads (guard C1), and nothing in the sim, the renderer or the net package may import this (guards C2 and C9). Hand-kept, so
- *  index.test.ts pins it to the directory. */
+/** The first shelf's cosmetics (GH-1416 C1): data/cosmetics/*.json against cosmetic.schema.json, in sorted file order. Nothing offers one for
+ *  sale: the game is sold once and has no store (GH-2043), so no shelf, price or buy rule exists. They stay for the avatar resolution and the
+ *  account server, which GH-2046 decides. A cosmetic carries no number the sim reads (guard C1), and nothing in the sim, the renderer or
+ *  the net package may import this (guards C2 and C9). Hand-kept, so index.test.ts pins it to the directory. */
 export const cosmetics = [
   cosmetic_badge_company_tabs,
   cosmetic_badge_crew_nameplates,
@@ -431,9 +430,6 @@ export const cosmetics = [
   cosmetic_frame_steel,
   cosmetic_frame_wreath,
 ] as const;
-
-/** What the Stores sell (data/store/shelf.json against store_item.schema.json): a band and a `cosmetic:<id>` grant per item, never a price. */
-export const storeShelf = storeShelfData;
 
 /** Combat formations (GH-859 P1a): data/formations/*.json against formation.schema.json, in
  *  sorted directory order. Hand-kept, so `index.test.ts` pins it to the directory: an

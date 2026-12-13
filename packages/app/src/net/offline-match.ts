@@ -12,6 +12,7 @@ import { canonicalOrder, callsignOrDefault, factionsOfMatchup, flagSetupFor, sid
 import type { Command } from '@lions/sim';
 import { computerLevelOf, withholdOf, type ComputerLevelId } from '@lions/data';
 import { createCommander } from './computer/commander';
+import { commanderOptionsOf } from './computer/level-behaviour';
 import { ComputerSeat, type ComputerSeatOptions } from './computer/computer-seat';
 import { computerSeatOpen } from './computer/open-cells';
 import type { MatchWorld } from './match-world';
@@ -109,8 +110,8 @@ export function offlineConfig(r: OfflineRequest): MatchConfig {
 /** The transport and config for a request, not yet armed. */
 export function offlineMatch(r: OfflineRequest, seat: Partial<ComputerSeatOptions> = {}): { transport: OfflineMatchTransport; config: MatchConfig; computer: ComputerSeat } {
   const config = offlineConfig(r);
-  // The commander (slice 1: defend, zones, production, guard) unless the caller names a script or another commander. Slice 2 and 3 options stay off.
-  const computer = new ComputerSeat({ seat: COMPUTER_SEAT, side: config.seats[COMPUTER_SEAT].side, ...(seat.policy === undefined && seat.commander === undefined ? { commander: createCommander() } : {}), ...seat });
+  // The commander (slice 1: defend, zones, production, guard) unless the caller names a script or another commander. Slices 2 and 3 are off absent a level; a level turns them on (GH-2059, `level-behaviour.ts`).
+  const computer = new ComputerSeat({ seat: COMPUTER_SEAT, side: config.seats[COMPUTER_SEAT].side, ...(seat.policy === undefined && seat.commander === undefined ? { commander: createCommander(commanderOptionsOf(r.level)) } : {}), ...seat });
   return { transport: new OfflineMatchTransport(computer), config, computer };
 }
 

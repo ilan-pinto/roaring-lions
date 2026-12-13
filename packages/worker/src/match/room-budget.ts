@@ -1,5 +1,5 @@
 /**
- * The room budget breaker (GH-687 P0, design spec §3.1 and §3.2). The account holds about 38 busy 20-minute matches a day on
+ * The room budget breaker (GH-687 P0, design spec §3.1 and §3.2). The account holds about 37 busy 20-minute matches a day on
  * Workers Free (rows written bind first), friend rooms included, so a day's rooms are COUNTED, and past the cap a new room is
  * refused with a 503 before any Durable Object is reached. A PUBLIC room (one a matchmaker mints, P1) is refused at a lower
  * count than a friend room, so friend rooms keep the last of the budget.
@@ -27,8 +27,9 @@ export const ROOM_DAY_IP_CAP_DEFAULT = 10;
 /** The longest the count may take before the room is admitted anyway, ms. */
 export const ROOM_BUDGET_TIMEOUT_MS = 800;
 
-/** About 38 busy matches fit Free's row budget a day (spec §3.1); public rooms stop at 30 of them. */
-export const ROOM_DAY_CAP_DEFAULT = 38;
+/** The design bound is 37.6 busy matches a day on Free's row budget (spec §3.1, measured in PR 2131), so the cap is 37, not 38
+ *  (38 ran about 1% over the allowance; GH-2154); public rooms stop at 30 of them. */
+export const ROOM_DAY_CAP_DEFAULT = 37;
 export const ROOM_DAY_PUBLIC_CAP_DEFAULT = 30;
 
 export type RoomKind = 'friend' | 'public';

@@ -106,6 +106,7 @@
  *  camera still frames the boulder corridor. `browser.ts` re-exports it, so
  *  every existing importer is unaffected. */
 import { urlGpuParam, type GpuArm } from './backend';
+import { frameClockAdvanceStatements } from './frame-clock';
 
 export const CAPTURE_VIEWPORT = { width: 1400, height: 900 } as const;
 
@@ -234,6 +235,12 @@ export interface Scenario {
    *  encoding (`Math.round(n * 65536)`) the same way
    *  `.superpowers/d-combat-diff-report.md`'s console commands did. */
   orders?: { atTick: number; commands: string[] };
+  /** GH-2141: advance to `targetTick` with the FRAME clock running beside the sim clock (`frame-clock.ts`), for a scenario whose
+   *  frame has combat, blast lights, smoke or a collapse in it. `step(n)` renders one frame at its end, so the effects of every
+   *  tick since the last frame are all at age 0 in the photograph (six white blast discs, a collapse still standing). Needs
+   *  `targetTick`. Report-only scenarios only: the helper's last frame time is latched from the real loop and differs process to
+   *  process, which a gated pixel budget cannot absorb. Omitted, the scenario's `step(n)` line is byte for byte what it was. */
+  frameClock?: boolean;
   /** Camera zoom to set after `goto()`, before stepping. `goto()` itself
    *  never touches zoom (only x/y), so omitting this leaves the camera at
    *  whatever zoom the app booted with (1, i.e. its default). */
@@ -472,6 +479,25 @@ export const FOGGED_SCENARIO: Scenario = {
   targetTick: VEHICLE_SCENARIO.targetTick,
 };
 
+/** GH-2053 (Visual A5): the never-seen FOG FLOOR's witness, as the lead ruled it on 6 Dec 2026: Tel Marum free play at tick 30, play zoom. At that tick most
+ *  of the map is unscouted, and the fog pass took never-seen ground to about a fifth of its displayed luma (25/18/8 sRGB, against a documented 58/48/31),
+ *  which read as a cloud shadow. The camera is the boot camera, tile (24, 24) at zoom 1: the framing a player first sees. Own scenario because no
+ *  existing one holds a large never-seen share at play zoom (`fogged` is beit_sahwan_outskirts at zoom 0.5, tick 140).
+ *
+ *  GATED FROM BIRTH, no baseline in the change that adds it: the first entry in an existing environment's manifest comes from the post-merge bless, so
+ *  CI's `visual` job is red until then (the `fogged` precedent, and intended). Do not bless it from the branch. What votes meanwhile is the repaint control and `fogFloor`
+ *  (the never-seen floor check). It has no layer checks. */
+export const FOG_FLOOR_SCENARIO: Scenario = {
+  id: 'fog-floor',
+  description:
+    'tel_marum free play at tick 30, boot camera (24, 24) at zoom 1: most of the map never seen, the witness of the never-seen fog floor (GH-2053).',
+  sandboxMap: 'tel_marum',
+  cameraTile: [24, 24],
+  zoom: 1,
+  ticks: 30, // unused when targetTick is set; kept as documentation of the intended advance
+  targetTick: 30,
+};
+
 /** `vehicle`'s own map, camera and tick under the dusk preset: the same mesh vehicles, lit by the dusk sun and DRAWN THROUGH
  *  THE DUSK COLOUR GRADE (look uplift L2, GH-943; on by default, so no flag is needed). Deliberately not a new framing, for
  *  the reason `DUSK_SCENARIO` gives: the useful comparison is the SAME shot under one more thing.
@@ -522,6 +548,9 @@ export const COMBAT_SCENARIO: Scenario = {
   cameraTile: [21, 21],
   ticks: 600, // unused when targetTick is set; kept as documentation of the intended advance
   targetTick: 600,
+  // GH-2141: the advance runs frame by frame (`frame-clock.ts`). `step(580)` renders ONE frame, so the flash lights of the whole
+  // fight were at age 0 in the photograph. Report-only (see the `Scenario.frameClock` note), so no baseline or threshold moves.
+  frameClock: true,
   zoom: 1.5,
   orders: {
     atTick: 20,
@@ -824,6 +853,7 @@ export const SCENARIOS: readonly Scenario[] = [
   VEHICLE_SCENARIO,
   KITTED_SCENARIO,
   FOGGED_SCENARIO,
+  FOG_FLOOR_SCENARIO,
   GRADED_SCENARIO,
   RELIEF_SCENARIO,
   AFTERMATH_SCENARIO,
@@ -1415,8 +1445,18 @@ export function captureScript(scenario: Scenario = QUIET_SCENARIO, arm: GpuArm =
   // comment for why relative step(ticks) is not safe for a scenario with
   // tick-phase-sensitive content). Falls back to the plain relative step for
   // every scenario that omits it.
+  if (scenario.frameClock === true && scenario.targetTick === undefined) {
+    throw new Error(`captureScript: scenario "${scenario.id}" sets frameClock without a targetTick`);
+  }
+  // GH-2141 follow-up: the WebGPU arm keeps the plain `step(n)`. On SwiftShader's WebGPU a frame costs seconds, so the ~125 frames
+  // of the advance took 12.5 minutes a `combat` attempt (run 48114205224: three attempts, each ending in "settled-frame: two
+  // zero-time repaints ... different encoded sizes", then the job's 1h10 limit), and the node path's live effects do not hold still
+  // for the settled-frame check the way the legacy and WebGL2 ones do. The webgl2 arm took the advance without trouble.
+  const frameClockArm = arm !== 'webgpu';
   const stepLine =
-    scenario.targetTick !== undefined
+    scenario.frameClock === true && scenario.targetTick !== undefined && frameClockArm
+      ? `${frameClockAdvanceStatements(scenario.targetTick)}\nconst tick = window.__lions.sim.tickCount;`
+      : scenario.targetTick !== undefined
       ? `const _cur = window.__lions.sim.tickCount; const tick = window.__lions.step(Math.max(0, ${scenario.targetTick} - _cur));`
       : `const tick = window.__lions.step(${scenario.ticks});`;
   // orders: align to atTick FIRST (same absolute-tick mechanism as

@@ -28,7 +28,7 @@ import { Sim, TICKS_PER_SECOND, type SimEvent } from '../../packages/sim/src/sim
 import { MissionRuntime, type MissionEvent, type MissionJson } from '../../packages/sim/src/mission';
 import { applyIntent, type PlayerIntent } from '../../packages/app/src/input/intents';
 import { fireState, type FireState } from '../../packages/app/src/ui/fire-state';
-import { advance, initTutorial, type StepJson, type TutorialState } from '../../packages/app/src/tutorial/runtime';
+import { advance, fieldCensus, initTutorial, type PredicateJson, type StepJson, type TutorialInput, type TutorialState } from '../../packages/app/src/tutorial/runtime';
 
 const MS_PER_TICK = 1000 / TICKS_PER_SECOND;
 const steps = (tutorials as Record<string, { steps: StepJson[] }>).beit_sahwan_0.steps;
@@ -380,5 +380,101 @@ describe('tutorial beat 6 in the world (PA-12, GH-420)', () => {
     const took = runBeat(w, tut, id, 60, (t) => hoverNext(w, squad, t, ++k)?.tut ?? t);
     expect(w.fires.some((f) => f.shooter === squad), 'the control squad never fired, so it proves nothing').toBe(true);
     expect(took).toBeNull();
+  });
+});
+
+/** `main.ts`'s tutorial intent listener hands the reducer this lookup (GH-2077): the take-command beat waits for the squad, so a select
+ *  heard without it never matches. The same expression, over the world's own sim. */
+function typeIdOfIn(w: World): (entity: number) => string {
+  return (id) => w.sim.unitTypes[w.sim.state.typeIdx[id]]?.id ?? '';
+}
+
+/** GH-1408: a player who FIGHTS before reading. Beats 1-4 as a player plays them
+ *  (look, select, order, the first contact), then every enemy the squad can
+ *  name is attacked in turn, with the cursor never held on one: the range is
+ *  empty before the four panel readings of beat 5 were ever taken. The census is
+ *  fed to the reducer every tick, as `main.ts` does. Returns the beats seen. */
+function fighterFirst(stepList: readonly StepJson[], seed: number, seconds: number): { beats: string[]; alive: number; spawned: number } {
+  const w = world(undefined, seed);
+  const squad = w.ids('inf_squad')[0];
+  let tut = initTutorial(stepList, 0);
+  w.sim.queueCommand({ kind: 'attackMove', ids: [squad], x: fx.from(26), y: fx.from(24) });
+  const beats: string[] = [];
+  const census = (): TutorialInput => fieldCensus(w.sim.state.side, w.sim.state.alive, w.sim.entityCount);
+  for (let k = 0; k < seconds * TICKS_PER_SECOND; k++) {
+    if (k === 0) tut = advance(tut, { kind: 'camera', tilesFromStart: 9 }, 0);
+    tut = step(w, tut);
+    const now = w.sim.tickCount * MS_PER_TICK;
+    if (tut.index === 1) tut = advance(tut, { kind: 'intent', intent: { kind: 'select', ids: [squad], via: 'click' } as PlayerIntent, typeIdOf: typeIdOfIn(w) }, now);
+    if (tut.index === 2) tut = advance(tut, { kind: 'intent', intent: { kind: 'order', ids: [squad], verb: 'attackMove', append: false } as unknown as PlayerIntent }, now);
+    tut = advance(tut, census(), now);
+    const id = tut.done ? 'done' : tut.steps[tut.index].id;
+    if (beats[beats.length - 1] !== id) beats.push(id);
+    if (w.sim.tickCount % (2 * TICKS_PER_SECOND) === 0) {
+      const en = livingEnemies(w);
+      const named = en.filter((e) => w.sim.canFocus(squad, e) && w.sim.focusHurts(squad, e));
+      if (named.length > 0) w.sim.queueCommand({ kind: 'attack', ids: [squad], target: named[0] });
+      else if (en.length > 0) w.sim.queueCommand({ kind: 'attackMove', ids: [squad], x: w.sim.state.posX[en[0]], y: w.sim.state.posY[en[0]] });
+    }
+  }
+  const c = census() as { alive: number; spawned: number };
+  return { beats, alive: c.alive, spawned: c.spawned };
+}
+
+/** The shipped steps with every `field` leaf made unsatisfiable: today's data
+ *  shape, for the control. */
+function withoutField(list: readonly StepJson[]): StepJson[] {
+  const strip = (p: PredicateJson): PredicateJson =>
+    p.kind === 'field' ? { kind: 'elapsed_s', seconds: 1e9 } : p.of ? { ...p, of: p.of.map(strip) } : p;
+  return list.map((st) => ({ ...st, await: strip(st.await) }));
+}
+
+describe('the take-command beat in the real tutorial world (GH-2077)', () => {
+  const at1 = (): { w: World; tut: TutorialState; squad: number } => {
+    const w = world(undefined, 424242);
+    const squad = w.ids('inf_squad')[0];
+    let tut = initTutorial(steps, 0);
+    tut = advance(tut, { kind: 'camera', tilesFromStart: 9 }, 0);
+    expect(tut.index, 'the camera beat did not release').toBe(1);
+    return { w, tut, squad };
+  };
+  const click = (w: World, tut: TutorialState, ids: number[]): TutorialState =>
+    advance(tut, { kind: 'intent', intent: { kind: 'select', ids, via: 'click' } as PlayerIntent, typeIdOf: typeIdOfIn(w) }, 1000);
+
+  it('a click on the squad clears it', () => {
+    const { w, tut, squad } = at1();
+    expect(click(w, tut, [squad]).index).toBe(2);
+  });
+  it('a click on empty ground does not', () => {
+    const { w, tut } = at1();
+    expect(click(w, tut, []).index).toBe(1);
+  });
+});
+
+describe('tutorial beats 5 and 6 when the range is cleared first (GH-1408)', () => {
+  // Seed 424242 kills all seven enemies the mission fields by 349 s.
+  const SECONDS = 900;
+
+  it.each([424242, 1, 2, 3])('seed %i: a player who clears the range before reading it is not stuck on its lessons', (seed) => {
+    const r = fighterFirst(steps, seed, SECONDS);
+    expect(r.alive, 'the world never emptied, so this proves nothing').toBe(0);
+    expect(r.spawned).toBeGreaterThanOrEqual(5);
+    expect(r.beats).toContain('read_before_you_fire');
+    expect(r.beats, 'beat 5 never released the player: no enemy left to hover').toContain('identify_then_shoot');
+    expect(r.beats, 'beat 6 never released the player: no enemy left to hover').toContain('use_the_ground');
+  });
+
+  it('control: the same player on steps with no field leaf is still on beat 5', () => {
+    const r = fighterFirst(withoutField(steps), 424242, SECONDS);
+    expect(r.alive).toBe(0);
+    expect(r.beats[r.beats.length - 1]).toBe('read_before_you_fire');
+  });
+});
+
+describe('the app feeds the field census to the tutorial (GH-1408)', () => {
+  it('main.ts reads the sim side and alive columns into the reducer every tutorial tick', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../../packages/app/src/main.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/advance\(\s*tut,\s*fieldCensus\(sim\.state\.side,\s*sim\.state\.alive,\s*sim\.entityCount\)/);
   });
 });

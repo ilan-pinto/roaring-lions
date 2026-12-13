@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { cosmetics, doctrines, formations, storeShelf, structures, units, versusModes, versusRules } from '@lions/data';
+import { cosmetics, doctrines, formations, structures, units, versusModes, versusRules } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { canonicalJson, contentDigest, shippedContent, shippedContentDigest, type Content } from './content-digest';
 
@@ -173,10 +173,10 @@ describe('the match digest ignores what a member owns and has selected (GH-1416 
     expect(cosmetics.length).toBe(16); // there IS a catalogue in the same package, so the line above is not vacuous
   });
 
-  it('is the same with the catalogue, the shelf and any selection offered to it as extra content', () => {
+  it('is the same with the catalogue and any selection offered to it as extra content', () => {
     const plain = contentDigest(shippedContent());
     for (const selection of SELECTIONS) {
-      const offered = { ...shippedContent(), cosmetics, storeShelf, selection, owned: cosmetics.map((c) => c.id) } as unknown as Content;
+      const offered = { ...shippedContent(), cosmetics, selection, owned: cosmetics.map((c) => c.id) } as unknown as Content;
       expect(contentDigest(offered)).toBe(plain);
     }
     expect(plain).toBe(shippedContentDigest());

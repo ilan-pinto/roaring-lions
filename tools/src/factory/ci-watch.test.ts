@@ -112,7 +112,7 @@ describe('classifyRun', () => {
     const { readFileSync } = await import('node:fs');
     const { AGGREGATE_JOBS } = await import('../../factory/ci-watch.mjs');
     const yml = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-    const aggregates = [...yml.matchAll(/\n {2}([a-z][a-z0-9-]*):\n(?:(?! {2}[a-z]).*\n)*? {4}if: always\(\)\n(?:(?! {2}[a-z]).*\n)*? {8}run: node tools\/ci\/[a-z]+-aggregate\.mjs check/g)].map((m) => m[1]);
+    const aggregates = [...yml.matchAll(/\n {2}([a-z][a-z0-9-]*):\n(?:(?! {2}[a-z]).*\n)*? {4}if: (?:always\(\)|\$\{\{ !cancelled\(\) \|\| [^\n]*\}\})\n(?:(?! {2}[a-z]).*\n)*? {8}run: node tools\/ci\/[a-z]+-aggregate\.mjs check/g)].map((m) => m[1]);
     expect(aggregates).toEqual(['gates', 'visual']);
     expect(AGGREGATE_JOBS).toEqual(aggregates);
   });

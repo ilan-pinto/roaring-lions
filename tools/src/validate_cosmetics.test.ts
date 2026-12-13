@@ -1,12 +1,12 @@
-// GH-1416 C1: data/cosmetics/*.json, data/store/shelf.json and data/store/shipped.lock, their two schemas, and the rules
-// tools/validate_cosmetics.mjs holds over them. Fixture tests, the validate_formations pattern: the real tree passes (and is not empty, so a
-// vacuous pass cannot hide), then each rule has a constructed input that makes it fail. The never-power guards named C1, C5 and C7 (the lock
-// half) in docs/superpowers/specs/2026-11-15-cosmetics-shelf-design.md section 5 are the three describe blocks marked so.
+// GH-1416 C1: data/cosmetics/*.json, its schema, and the rules tools/validate_cosmetics.mjs holds over them. Fixture tests, the
+// validate_formations pattern: the real tree passes (and is not empty, so a vacuous pass cannot hide), then each rule has a constructed input
+// that makes it fail. The never-power guard named C1 in docs/superpowers/specs/2026-11-15-cosmetics-shelf-design.md section 5 is the describe
+// block marked so. The shelf, its schema and the lock (guards C5 and C7) went with the store (GH-2043): tools/src/no_paid_surface.test.ts.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
-import { cosmeticFailures, parseLock } from '../validate_cosmetics.mjs';
+import { cosmeticFailures } from '../validate_cosmetics.mjs';
 
 const ROOT = join(__dirname, '..', '..');
 const read = (p: string): string => readFileSync(join(ROOT, p), 'utf8');
@@ -21,38 +21,21 @@ interface Cosmetic {
   art: string[];
   [k: string]: unknown;
 }
-interface Item {
-  id: string;
-  band: string;
-  grants: string[];
-  [k: string]: unknown;
-}
-interface Shelf {
-  version: number;
-  items: Item[];
-  [k: string]: unknown;
-}
 
 const files = readdirSync(join(ROOT, 'data', 'cosmetics')).filter((f) => f.endsWith('.json')).sort();
-const real = (): { cosmetics: { file: string; doc: Cosmetic }[]; shelf: { file: string; doc: Shelf }; lock: string } => ({
+const real = (): { cosmetics: { file: string; doc: Cosmetic }[] } => ({
   cosmetics: files.map((f) => ({ file: `data/cosmetics/${f}`, doc: json<Cosmetic>(`data/cosmetics/${f}`) })),
-  shelf: { file: 'data/store/shelf.json', doc: json<Shelf>('data/store/shelf.json') },
-  lock: read('data/store/shipped.lock'),
 });
 
 const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
 const ajv = new (Ajv2020 as unknown as new (o: object) => { compile: (s: object) => ((d: unknown) => boolean) & { errors?: unknown } })({ allErrors: true, strict: false });
 const validateCosmetic = ajv.compile(json<object>('data/schemas/cosmetic.schema.json'));
-const validateShelf = ajv.compile(json<object>('data/schemas/store_item.schema.json'));
 
-describe('the first shelf as shipped', () => {
-  it('is 16 cosmetics, 16 shelf items and 16 locked ids, every one valid and none failing a rule', () => {
+describe('the cosmetics as shipped', () => {
+  it('is 16 cosmetics, every one valid and none failing a rule', () => {
     const r = real();
     expect(r.cosmetics).toHaveLength(16);
-    expect(r.shelf.doc.items).toHaveLength(16);
-    expect(parseLock(r.lock).ids).toHaveLength(16);
     for (const { file, doc } of r.cosmetics) expect([file, validateCosmetic(doc)]).toEqual([file, true]);
-    expect(validateShelf(r.shelf.doc)).toBe(true);
     expect(cosmeticFailures({ ...r, en })).toEqual([]);
   });
 
@@ -102,26 +85,6 @@ describe('guard C1: a cosmetic carries no number the sim reads', () => {
   });
 });
 
-describe('guard C5: a shelf item grants only a cosmetic', () => {
-  const item = (extra: Record<string, unknown>): Shelf => ({ version: 1, items: [{ ...real().shelf.doc.items[0]!, ...extra }] });
-  it('accepts the shipped shelf and refuses a credits grant, a chance key and a pool key', () => {
-    expect(validateShelf(real().shelf.doc)).toBe(true);
-    expect(validateShelf(item({ grants: [{ credits: 500 }] }))).toBe(false);
-    expect(validateShelf(item({ grants: ['credits:500'] }))).toBe(false);
-    expect(validateShelf(item({ grants: ['stars:3'] }))).toBe(false);
-    expect(validateShelf(item({ chance: 0.1 }))).toBe(false);
-    expect(validateShelf(item({ weight: 3 }))).toBe(false);
-    expect(validateShelf(item({ pool: 'crate' }))).toBe(false);
-  });
-  it('refuses a price: a band is a word, never a number', () => {
-    expect(validateShelf(item({ band: 120 }))).toBe(false);
-    expect(validateShelf(item({ price: 120 }))).toBe(false);
-  });
-  it('refuses a grant of two things at once', () => {
-    expect(validateShelf(item({ grants: ['cosmetic:crest_ariim_roundel', 'cosmetic:crest_ariim_shield'] }))).toBe(false);
-  });
-});
-
 describe('the cross-file rules (tools/validate_cosmetics.mjs)', () => {
   const clone = (): ReturnType<typeof real> => JSON.parse(JSON.stringify(real())) as ReturnType<typeof real>;
   const run = (m: (r: ReturnType<typeof real>) => void, enOver: Record<string, string> = en): string[] => {
@@ -142,44 +105,5 @@ describe('the cross-file rules (tools/validate_cosmetics.mjs)', () => {
   });
   it('refuses the same art id twice in one kind', () => {
     expect(run((r) => (r.cosmetics[1]!.doc.art = [...r.cosmetics[0]!.doc.art])).join('\n')).toMatch(/is already used by/);
-  });
-  it('refuses a grant of something that is not a cosmetic, of a cosmetic that does not exist, and of another SKU\'s cosmetic', () => {
-    expect(run((r) => (r.shelf.doc.items[0]!.grants = ['credits:500'])).join('\n')).toMatch(/grants only cosmetic:<id>/);
-    expect(run((r) => (r.shelf.doc.items[0]!.grants = ['cosmetic:no_such_thing'])).join('\n')).toMatch(/not in data\/cosmetics/);
-    expect(run((r) => (r.shelf.doc.items[0]!.grants = [`cosmetic:${r.cosmetics[1]!.doc.id}`])).join('\n')).toMatch(/an item's id is the cosmetic it grants/);
-  });
-  it('refuses a cosmetic that is on no shelf item, and a shelf item listed twice', () => {
-    expect(run((r) => r.shelf.doc.items.pop()).join('\n')).toMatch(/is on no shelf item/);
-    expect(run((r) => r.shelf.doc.items.push({ ...r.shelf.doc.items[0]! })).join('\n')).toMatch(/a second shelf item with id/);
-  });
-  it('refuses a missing shelf or lock', () => {
-    expect(cosmeticFailures({ ...real(), shelf: null, en }).join('\n')).toMatch(/shelf\.json: missing/);
-    expect(cosmeticFailures({ ...real(), lock: null, en }).join('\n')).toMatch(/shipped\.lock: missing/);
-  });
-
-  describe('guard C7, lock half: a catalogue cannot drop a shipped id', () => {
-    it('refuses a cosmetic deleted from the catalogue while its id stays in the lock', () => {
-      const out = run((r) => r.cosmetics.pop());
-      expect(out.join('\n')).toMatch(/shipped\.lock: ".*" is no longer a cosmetic in data\/cosmetics/);
-    });
-    it('refuses a shelf item deleted while its id stays in the lock', () => {
-      const out = run((r) => {
-        const gone = r.shelf.doc.items.pop()!;
-        r.cosmetics = r.cosmetics.filter((c) => c.doc.id !== gone.id);
-      });
-      expect(out.join('\n')).toMatch(/shipped\.lock: ".*" is no longer a cosmetic/);
-    });
-    it('refuses a lock id that is unsorted, duplicated or malformed, so a merge cannot hide a removal', () => {
-      const lines = real().lock.split('\n').filter((l) => l && !l.startsWith('#'));
-      const lockOf = (ids: string[]): string => `# c\n${ids.join('\n')}\n`;
-      expect(run((r) => (r.lock = lockOf([lines[1]!, lines[0]!, ...lines.slice(2)]))).join('\n')).toMatch(/is out of order/);
-      expect(run((r) => (r.lock = lockOf([lines[0]!, lines[0]!, ...lines.slice(1)]))).join('\n')).toMatch(/is listed twice/);
-      expect(run((r) => (r.lock = lockOf([...lines, 'Not An Id']))).join('\n')).toMatch(/is not a cosmetic id/);
-      expect(parseLock(' a_b\n').failures.join('\n')).toMatch(/leading or trailing space/);
-    });
-    it('lets the lock lag the catalogue: a new item not yet shipped is fine', () => {
-      const out = run((r) => (r.lock = r.lock.split('\n').filter((l) => !l.startsWith('banner_dawn')).join('\n')));
-      expect(out).toEqual([]);
-    });
   });
 });

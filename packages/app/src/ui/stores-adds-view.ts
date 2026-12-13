@@ -6,7 +6,6 @@
 // Everything it makes is one element the caller mounts and removes.
 import { doctrines, units, world } from '@lions/data';
 import { missions } from '@lions/data/content';
-import { specialRefusal } from '@lions/net';
 import type { MissionJson } from '@lions/sim';
 import { t } from '../i18n/t';
 import threatTable from './generated/threat-table.json';
@@ -82,8 +81,6 @@ export function addsInput(unitId: string, input: StoreInput): AddsInput | null {
     worldMissionIds: s.worldMissionIds,
     versusMenu: s.versusMenu,
     threats: THREATS,
-    // R0.8: the sim of the room is the source of the refused list; the app keeps no copy.
-    refusal: specialRefusal,
   };
 }
 

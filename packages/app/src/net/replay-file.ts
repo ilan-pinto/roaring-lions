@@ -19,6 +19,15 @@
  * checked, and a file whose `build` is not the build asked for is REFUSED before anything else is read
  * (`ReplayRefused`, `build_mismatch`): a frame stream means what the code that wrote it means.
  *
+ * A MISSION file (GH-2104) is the same lines with another header, `v` 3, which names the mission and carries what it started from
+ * (the ledger, the kit, the bought units, the deploy pick, the amendments and the sim's seed) instead of a room's config:
+ *
+ *     {"kind":"header","v":3,"build":"0.129.30+<sha>","mission":{"id":"...","seed":20260727,"start":{...}}}
+ *
+ * Its frames are the single-player seat's stamped commands (seat 0), its `end` line is the sim's tick and hash at the tick the
+ * mission was decided, and `outcome` is `victory` or `defeat`. It is read by `parseAnyReplay` only: `parseReplay`, which the arena and
+ * the verifier call, still refuses a v3 file as another format, so no versus tool can mistake a mission for a match.
+ *
  * Pure: strings in, values out. Shared by the arena server (which reads the file) and the replay page (which
  * re-checks what the server sent).
  */
@@ -26,6 +35,8 @@ import { validateConfig, type Frame, type MatchConfig, type Stamped } from '@lio
 
 /** The version this build WRITES (the match recorder). v2 adds `end.checks`, the sim's hash every N ticks (GH-1398 slice 2). */
 export const REPLAY_FILE_VERSION = 2;
+/** The version a MISSION recording is written as (GH-2104). `parseReplay` reads 1 to `REPLAY_FILE_VERSION` and refuses it. */
+export const REPLAY_MISSION_VERSION = 3;
 /** The oldest version this build still READS: the arena writes v1 and its files have no `checks`. */
 export const REPLAY_FILE_MIN_VERSION = 1;
 /** The longest game a file may claim: the longest cap (35 minutes at 20 Hz) is 42,000. */
@@ -72,7 +83,31 @@ export const checkCount = (ticks: number, every: number): number => (ticks <= 0 
 export interface SparseFrame { t: number; c: Stamped[] }
 export interface ReplayFile { header: ReplayHeader; frames: SparseFrame[]; end: ReplayEnd }
 
-export type ReplayRefusal = 'bad_file' | 'build_mismatch' | 'incomplete';
+/** The longest start descriptor a mission file may carry, in characters of its JSON, and the recorder (`mission-recording.ts`) refuses to
+ *  record past it. Measured (GH-2104 follow-up, `mission-recording.test.ts`): a ledger of 60 survivors and 100 memorial records is already
+ *  31.6 KB, 150 survivors and 300 records (the roster cap, and a long campaign: `roster.lost` only grows) is 90 KB, so 32 KiB, which was
+ *  chosen for a ledger of a few KiB, dropped a mid-campaign recording. 128 KiB holds the second with a third to spare. The Bug note's own
+ *  log (`feedback/replay.ts`'s `START_MAX_BYTES`) is another recorder with another cap, and is not changed. */
+export const MISSION_START_MAX_CHARS = 128 * 1024;
+
+/** What a mission was started from, as the header holds it (GH-2104): the mission, the sim's seed, and `start`, the descriptor
+ *  (`mission-resume.ts`'s `StartInputs` as JSON: ledger, tiers, picks, unlocks, deploy, amendments). The file checks its SHAPE only; the
+ *  app reads it as `StartInputs` (`parseStartInputs`), which is the one judge of its content. */
+export interface MissionStartRecord { id: string; seed: number; start: Record<string, unknown> }
+export interface MissionReplayHeader { kind: 'header'; v: 3; build: string; mission: MissionStartRecord }
+/** A finished single-player mission's command log (GH-2104). The frames are seat 0's. */
+export interface MissionReplayFile { header: MissionReplayHeader; frames: SparseFrame[]; end: ReplayEnd }
+/** Either kind of recording: the viewer plays both. */
+export type ReplayDoc = ReplayFile | MissionReplayFile;
+export const isMissionReplay = (f: ReplayDoc): f is MissionReplayFile => 'mission' in f.header;
+
+/** The largest replay text this page reads, in characters (GH-2062). A real one is a few hundred KiB: a command is
+ *  a line and most ticks carry none, so 32 MiB is far above any honest file and far below a tab-freezing one. */
+export const REPLAY_MAX_BYTES = 32 * 1024 * 1024;
+/** The largest header line: a versus one is about 1 KiB; a mission one carries its start descriptor (`MISSION_START_MAX_CHARS`) and a little more. */
+export const REPLAY_MAX_HEADER_CHARS = MISSION_START_MAX_CHARS + 4 * 1024;
+
+export type ReplayRefusal = 'bad_file' | 'build_mismatch' | 'incomplete' | 'too_big';
 
 export class ReplayRefused extends Error {
   constructor(readonly code: ReplayRefusal, why: string, readonly detail: { fileBuild?: string } = {}) {
@@ -118,12 +153,20 @@ function headerOf(v: unknown, build: string): ReplayHeader {
   return { kind: 'header', v: version === 1 ? 1 : 2, build: v.build, game: { n: g.n, of: g.of, seed: g.seed, map: g.map, matchup: g.matchup, capTicks: g.capTicks, pace: g.pace, roundWallMs: g.roundWallMs }, labels: [labels[0], labels[1]], config };
 }
 
-/** A frames file's text as a value. Throws `ReplayRefused`: `build_mismatch` when its build is not `build`,
- *  `incomplete` when it has no `end` line (a game still being written, or one that was cut off), else `bad_file`. */
-export function parseReplay(text: string, o: { build: string }): ReplayFile {
+/** The size and the first line, BEFORE the whole file is split: a huge or hostile file is refused for what its first line says (or for
+ *  being huge) without a line array the size of the file. */
+function firstLineOf(text: string): string {
+  if (text.length > REPLAY_MAX_BYTES) throw new ReplayRefused('too_big', `the file is ${text.length} characters, the most read is ${REPLAY_MAX_BYTES}`);
+  const firstEnd = text.indexOf('\n');
+  const firstLine = firstEnd === -1 ? text : text.slice(0, firstEnd);
+  if (firstLine.length > REPLAY_MAX_HEADER_CHARS) throw bad('the first line is too long to be a header');
+  if (firstLine === '') throw bad(text === '' ? 'the file is empty' : 'the first line is empty');
+  return firstLine;
+}
+
+/** Everything after the header: the frames and the `end` line, for a file whose header said `version`. */
+function bodyOf(text: string, version: number): { frames: SparseFrame[]; end: ReplayEnd } {
   const lines = text.split('\n').filter((l) => l !== '');
-  if (lines.length === 0) throw bad('the file is empty');
-  const header = headerOf(parseLine(lines[0], 1), o.build);
   const last = parseLine(lines[lines.length - 1], lines.length);
   if (lines.length < 2 || !isRec(last) || last.kind !== 'end') throw new ReplayRefused('incomplete', 'the file has no end line');
   if (!isTick(last.ticks) || !isStr(last.outcome) || !isStr(last.by)) throw bad('the end line is malformed');
@@ -134,7 +177,7 @@ export function parseReplay(text: string, o: { build: string }): ReplayFile {
   };
   if (last.checks !== undefined) {
     const c = last.checks;
-    if (header.v < 2) throw bad('a version 1 file cannot carry checks');
+    if (version < 2) throw bad('a version 1 file cannot carry checks');
     if (!isRec(c) || !isInt(c.every) || c.every < 1 || c.every > REPLAY_MAX_TICKS || !Array.isArray(c.hashes) || !c.hashes.every(isInt)) throw bad('the checks are malformed');
     if (c.hashes.length !== checkCount(end.ticks, c.every)) throw bad(`the checks hold ${c.hashes.length} hashes, ${checkCount(end.ticks, c.every)} expected for ${end.ticks} ticks every ${c.every}`);
     end.checks = { every: c.every, hashes: c.hashes as number[] };
@@ -149,23 +192,53 @@ export function parseReplay(text: string, o: { build: string }): ReplayFile {
     prev = v.t;
     frames.push({ t: v.t, c: v.c.map((s) => stampedOf(s, i + 1)) });
   }
-  return { header, frames, end };
+  return { frames, end };
+}
+
+/** A frames file's text as a value. Throws `ReplayRefused`: `build_mismatch` when its build is not `build`,
+ *  `incomplete` when it has no `end` line (a game still being written, or one that was cut off), else `bad_file`.
+ *  A match file only: a mission file (v3) is another format to this reader, and `parseAnyReplay` is the one that reads it. */
+export function parseReplay(text: string, o: { build: string }): ReplayFile {
+  const firstLine = firstLineOf(text);
+  const header = headerOf(parseLine(firstLine, 1), o.build);
+  return { header, ...bodyOf(text, header.v) };
+}
+
+/** The mission header (GH-2104), the build first like the match header's: another build's file is refused before its shape is judged. */
+function missionHeaderOf(v: Record<string, unknown>, build: string): MissionReplayHeader {
+  if (!isStr(v.build)) throw bad('the first line is not a frames header');
+  if (v.build !== build) throw new ReplayRefused('build_mismatch', `the file was recorded on build "${v.build}", this is "${build}"`, { fileBuild: v.build });
+  const m = v.mission;
+  if (!isRec(m) || !isStr(m.id) || m.id === '' || m.id.length > 120 || !isInt(m.seed) || !isRec(m.start)) throw bad('the header names no mission');
+  if (JSON.stringify(m.start).length > MISSION_START_MAX_CHARS) throw new ReplayRefused('too_big', `the mission's start is over ${MISSION_START_MAX_CHARS} characters`);
+  return { kind: 'header', v: REPLAY_MISSION_VERSION, build: v.build, mission: { id: m.id, seed: m.seed, start: m.start } };
+}
+
+/** `parseReplay`, and the mission file besides: a v3 header reads as a `MissionReplayFile`, every other as `parseReplay` reads it. Same refusals,
+ *  in the same order: size, then the header and its build, then the end line, then the frames. */
+export function parseAnyReplay(text: string, o: { build: string }): ReplayDoc {
+  const firstLine = firstLineOf(text);
+  const first = parseLine(firstLine, 1);
+  if (!isRec(first) || first.kind !== 'header' || first.v !== REPLAY_MISSION_VERSION) return parseReplay(text, o);
+  const header = missionHeaderOf(first, o.build);
+  return { header, ...bodyOf(text, REPLAY_MISSION_VERSION) };
 }
 
 /** The file as text. Frames must ascend, carry commands, and lie inside `end.ticks`; anything else throws. */
-export function serializeReplay(file: ReplayFile): string {
+export function serializeReplay(file: ReplayDoc): string {
   let prev = -1;
   for (const f of file.frames) {
     if (!isTick(f.t) || f.t <= prev || f.t >= file.end.ticks || f.c.length === 0) throw new Error(`serializeReplay: a frame out of order or empty at tick ${f.t}`);
     prev = f.t;
   }
+  if (isMissionReplay(file) && JSON.stringify(file.header.mission.start).length > MISSION_START_MAX_CHARS) throw new Error('serializeReplay: the mission start is over the cap a reader accepts');
   const c = file.end.checks;
   if (c !== undefined && (file.header.v < 2 || c.every < 1 || c.hashes.length !== checkCount(file.end.ticks, c.every))) throw new Error('serializeReplay: the checks do not fit a version 2 file of this length');
   return [file.header, ...file.frames, file.end].map((v) => JSON.stringify(v)).join('\n') + '\n';
 }
 
 /** The dense frame list a transport runs: one frame per tick 0..ticks-1, the empty ones rebuilt. */
-export function denseFrames(file: ReplayFile): Frame[] {
+export function denseFrames(file: Pick<ReplayDoc, 'frames' | 'end'>): Frame[] {
   const out: Frame[] = new Array<Frame>(file.end.ticks);
   let k = 0;
   for (let tick = 0; tick < file.end.ticks; tick++) {
