@@ -52,7 +52,7 @@ in the ceasefire's terms (A-22). The record is item 47.
 the KR III aftermath asks; Shai's radio line in the tutorial is dry, and the warning comes back once,
 in the Major promotion line; the QL III aftermath joins the four at the Cut to the card, and the
 prose says who takes the card; one prose line at WH V no longer names the second floor. No ruling
-moves and the count stands. The record is item 48.
+moves and the count stands. The record is item 48. **The lead approved the pass on 13 Dec 2026.**
 
 ---
 
@@ -1460,7 +1460,8 @@ item 42); Idit looks at the faces at every
     and the radio line when the eighth is in ("That is every one the terms named"). The audit gives
     the wording for both. The dispatch itself never mentions the eight and stays. They are shipped lines the audit rewords, so they are not among this story's
     39 lines plus 2 optional.
-48. **P-27, the polish pass** (the lead's four notes, 12 Dec 2026). No ruling moves (O-1 to O-11,
+48. **P-27, the polish pass** (the lead's four notes, 12 Dec 2026; approved by the lead on 13 Dec
+    2026, the four choices below included). No ruling moves (O-1 to O-11,
     A-22, A-24, A-26, A-27), D9 and D18 are untouched, and the count stays 39 lines plus 2 optional:
     all four in-game lines below were already counted.
     - **The seam between KR III and KR IV.** The KR III aftermath ends on Idit asking where the two
@@ -1482,7 +1483,8 @@ item 42); Idit looks at the faces at every
       board" is dropped). All four are in on every win, because bringing them across is a primary
       (D9). The prose adds that he had watched her search faces twice and said nothing, and that
       this was the first quiet night. It also says who takes the card: Idit buttons it into her
-      own pocket. That was this pass's choice between the two readings the lead named.
+      own pocket. That was this pass's choice between the two readings the lead named, and the lead
+      approved it with the pass.
     - **Hebrew copy only.** At MS I, "the way she had read holds on the net" was mistranslated as
       orders to hold fire; it now says held positions. The doc's title says draft 4.
 
