@@ -140,6 +140,21 @@ describe('FlashLightManager (point-light pool)', () => {
       expect(m.lights.map((l) => l.position.x)).not.toContain(1);
     });
 
+    it('with several lights off screen, the OLDEST of them is the one evicted (the loop is findIndex)', () => {
+      const m = new FlashLightManager();
+      m.setView(box);
+      const one = { intensity: 1, radius_tiles: 1, decay_ms: 500 };
+      m.spawn(1, 5, 0, one, '#FFB43C');
+      m.spawn(50, 5, 0, one, '#FFB43C'); // off screen, older
+      m.spawn(60, 5, 0, one, '#FFB43C'); // off screen, newer
+      for (let i = 3; i < FLASH_CAPACITY; i++) m.spawn(1 + i, 5, 0, one, '#FFB43C');
+      m.spawn(9, 9, 0, one, '#FFB43C');
+      m.step(1);
+      const xs = m.lights.map((l) => l.position.x);
+      expect(xs).not.toContain(50);
+      expect(xs).toContain(60);
+    });
+
     it('an off-screen flash that finds the pool full of on-screen lights is not admitted', () => {
       const m = new FlashLightManager();
       m.setView(box);
@@ -175,6 +190,63 @@ describe('FlashLightManager (point-light pool)', () => {
       m.step(1);
       m.spawn(9, 8, 0, one, '#FFB43C');
       expect(asked).toBe(2);
+    });
+  });
+
+  // GH-2002 follow-up: `spawn` allocates nothing, so the records (and their Colors) are the same objects for ever.
+  describe('allocation-free spawn (records are pooled)', () => {
+    interface Rec { color: THREE.Color }
+    interface Inner { active: Rec[]; free: Rec[] }
+    const inner = (m: FlashLightManager): Inner => m as unknown as Inner;
+    const every = (m: FlashLightManager): Rec[] => [...inner(m).active, ...inner(m).free];
+    const one = { intensity: 1, radius_tiles: 1, decay_ms: 100 };
+
+    it('the pool is FLASH_CAPACITY records made up front, each with its own Color', () => {
+      const m = new FlashLightManager();
+      const recs = every(m);
+      expect(recs).toHaveLength(FLASH_CAPACITY);
+      expect(new Set(recs).size).toBe(FLASH_CAPACITY);
+      expect(new Set(recs.map((r) => r.color)).size).toBe(FLASH_CAPACITY);
+    });
+
+    it('spawn, retire and evict only ever move the same record objects (and their Colors) between live and free', () => {
+      const m = new FlashLightManager();
+      const before = every(m);
+      const colors = before.map((r) => r.color);
+      // 3 full rounds: fill, overflow (evicts the oldest), let them all expire, again.
+      for (let round = 0; round < 3; round++) {
+        for (let i = 0; i < FLASH_CAPACITY + 4; i++) m.spawn(i, 0, 0, one, i % 2 ? '#FFB43C' : '#FF0000');
+        expect(m.liveCount).toBe(FLASH_CAPACITY);
+        expect(inner(m).free).toHaveLength(0);
+        m.step(150);
+        expect(m.liveCount).toBe(0);
+        expect(inner(m).free).toHaveLength(FLASH_CAPACITY);
+      }
+      const after = every(m);
+      expect(after).toHaveLength(FLASH_CAPACITY);
+      for (const r of after) expect(before).toContain(r); // no record is new
+      for (const r of after) expect(colors).toContain(r.color); // and none has a new Color
+    });
+
+    it('a recycled record is fully rewritten: no colour, count or tag of its last flash survives', () => {
+      const m = new FlashLightManager();
+      for (let i = 0; i < FLASH_CAPACITY; i++) m.spawn(5, 5, 0, one, '#FF0000', 'support-blast');
+      expect(m.countTagged('support-blast')).toBe(1);
+      m.step(150); // all gone
+      m.spawn(5, 5, 0, one, '#00FF00'); // reuses a record that was red, merged and tagged
+      m.step(50);
+      expect(m.liveCount).toBe(1);
+      expect(m.countTagged('support-blast')).toBe(0);
+      expect(m.lights[0].color.getHexString().toUpperCase()).toBe('00FF00');
+      expect(m.lights[0].intensity).toBeCloseTo(1 * FLASH_INTENSITY_SCALE, 5); // count 1, not the old 8
+    });
+
+    it('dispose returns every record to the pool', () => {
+      const m = new FlashLightManager();
+      m.spawn(1, 1, 0, one, '#FFB43C');
+      m.dispose();
+      expect(m.liveCount).toBe(0);
+      expect(inner(m).free).toHaveLength(FLASH_CAPACITY);
     });
   });
 });

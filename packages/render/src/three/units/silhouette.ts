@@ -999,30 +999,8 @@ export function isSilhouette(o: THREE.Object3D): boolean {
   return (o.userData as SilhouetteUserData).rl_silhouette === true;
 }
 
-/**
- * Adds a flat-coloured twin of every mesh under `root`, as a SIBLING of that
- * mesh (same parent, same local transform), sharing its geometry and -- for
- * a `SkinnedMesh` -- its skeleton and bind matrix.
- *
- * A sibling inside the unit's own subtree, rather than an object added to
- * the scene, is the whole fog guarantee: `WebGLRenderer.projectObject`
- * prunes on `Object3D.visible`, so a silhouette cannot be reached without
- * the body being reached. It also means the silhouette needs no per-frame
- * update at all -- position, yaw, hull pitch, turret yaw and the animated
- * pose all arrive through the ancestors and the shared skeleton that the
- * body path already writes.
- *
- * Vertex data is SHARED wherever it can be (`silhouetteGeometryFor`): one
- * extra draw call per GROUP, no copy of the positions, and zero extra CPU
- * per frame. The one thing a silhouette adds is its own `aExpand`
- * attribute -- three floats per vertex, built once per template.
- *
- * Returns the objects created, in traversal order.
- */
-export function attachMeshSilhouette(
-  root: THREE.Object3D,
-  material: THREE.Material
-): THREE.Mesh[] {
+/** The groups of body meshes under `root` that share one silhouette each (see `canShareSilhouette`). */
+function silhouetteGroups(root: THREE.Object3D): THREE.Mesh[][] {
   // Collect first, add after: adding a child mid-`traverse` would have the
   // traversal walk into the silhouettes it is still creating.
   const sources: THREE.Mesh[] = [];
@@ -1047,6 +1025,70 @@ export function attachMeshSilhouette(
     if (existing) existing.push(mesh);
     else groups.push([mesh]);
   }
+  return groups;
+}
+
+/**
+ * GH-2177: builds, for a TEMPLATE, the silhouette shells its clones will draw, and returns them. A shell is cached on its
+ * source geometries (`silhouetteGeometryFor`), which every clone of the template shares, so the first spawn used to build it
+ * from the body's arrays. That was fine while those arrays stayed in the heap; a template that gives them up after upload
+ * (`units/mesh-geometry-hold.ts`) must have its shells built BEFORE that, and this is the call. A clone's `attachMeshSilhouette`
+ * is then a cache hit and reads no array.
+ */
+export function prepareMeshSilhouettes(root: THREE.Object3D): THREE.BufferGeometry[] {
+  const shells: THREE.BufferGeometry[] = [];
+  for (const group of silhouetteGroups(root)) {
+    const merged = silhouetteGeometryFor(group);
+    if (merged) {
+      shells.push(merged);
+      continue;
+    }
+    // The per-mesh fallback `attachMeshSilhouette` takes when a merge fails.
+    for (const mesh of group) {
+      const own = silhouetteGeometryFor([mesh]);
+      if (own) shells.push(own);
+    }
+  }
+  return shells;
+}
+
+/** The sphere a skinned silhouette over `group` is culled by: its bodies' own, which a held template computed once. */
+function groupBoundingSphere(group: readonly THREE.Mesh[]): THREE.Sphere | null {
+  let out: THREE.Sphere | null = null;
+  for (const mesh of group) {
+    const sphere = (mesh as THREE.SkinnedMesh).boundingSphere;
+    if (!sphere) return null;
+    if (out === null) out = sphere.clone();
+    else out.union(sphere);
+  }
+  return out;
+}
+
+/**
+ * Adds a flat-coloured twin of every mesh under `root`, as a SIBLING of that
+ * mesh (same parent, same local transform), sharing its geometry and -- for
+ * a `SkinnedMesh` -- its skeleton and bind matrix.
+ *
+ * A sibling inside the unit's own subtree, rather than an object added to
+ * the scene, is the whole fog guarantee: `WebGLRenderer.projectObject`
+ * prunes on `Object3D.visible`, so a silhouette cannot be reached without
+ * the body being reached. It also means the silhouette needs no per-frame
+ * update at all -- position, yaw, hull pitch, turret yaw and the animated
+ * pose all arrive through the ancestors and the shared skeleton that the
+ * body path already writes.
+ *
+ * Vertex data is SHARED wherever it can be (`silhouetteGeometryFor`): one
+ * extra draw call per GROUP, no copy of the positions, and zero extra CPU
+ * per frame. The one thing a silhouette adds is its own `aExpand`
+ * attribute -- three floats per vertex, built once per template.
+ *
+ * Returns the objects created, in traversal order.
+ */
+export function attachMeshSilhouette(
+  root: THREE.Object3D,
+  material: THREE.Material
+): THREE.Mesh[] {
+  const groups = silhouetteGroups(root);
 
   const created: THREE.Mesh[] = [];
   for (const group of groups) {
@@ -1071,6 +1113,10 @@ export function attachMeshSilhouette(
         // `AnimationMixer` or bone hierarchy is created.
         skinnedClone.bindMode = skinnedSource.bindMode;
         skinnedClone.bind(skinnedSource.skeleton, skinnedSource.bindMatrix);
+        // GH-2177: a held template has computed its bodies' bounds and let go of the arrays a lazy one would be cut from.
+        // Absent (a body nobody held), the sphere stays null and three computes it at the first cull, as it always did.
+        const sphere = groupBoundingSphere(sub);
+        if (sphere) skinnedClone.boundingSphere = sphere;
         clone = skinnedClone;
       } else {
         clone = new THREE.Mesh(geometry, material);

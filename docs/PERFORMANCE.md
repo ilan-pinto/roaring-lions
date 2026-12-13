@@ -46,7 +46,7 @@ The rest of the `high`, DPR 1 curve, two repeats:
 
 So the synced frame on `high` crosses 16.7 ms between 65 and 146 living in this world. 65 is the largest authored mission. The in-tab sim tick at 300 read p95 2.7-3.2 ms. The tick and the frame have different budgets.
 
-**The census.** `high` submits 131 calls in the empty scene and 12.35 more per living unit. `medium` and `low` submit 77-80 and about 8.7 per unit, because they build no GTAO normal pre-pass, which redraws every unit. In census-only mode (no timed frames) the count is 131 empty and 872 / 1,845 / 3,428 / 4,300 at 65 / 146 / 267 / 324 living. That count was identical on SwiftShader (two runs) and on Metal (two repeats at DPR 1 and two at DPR 2). The count does not depend on the rasteriser or the pixel ratio, which is why CI can gate it (below). The bench-mode count (3,448) differs from census mode (3,428) only because the timed frames before each checkpoint advance the frame clock: rounds in flight and particles.
+**The census.** `high` submits 131 calls in the empty scene and 7.76 more per living unit (12.35 until the rigid vehicle parts instanced, GH-2099). `medium` and `low` submit 77-80 and about 8.7 per unit (measured before GH-2099, not re-read since: instancing the vehicle parts lowers it there too), because they build no GTAO normal pre-pass, which redraws every unit. In census-only mode (no timed frames) the count is 131 empty and 872 / 1,845 / 3,428 / 4,300 at 65 / 146 / 267 / 324 living. That count was identical on SwiftShader (two runs) and on Metal (two repeats at DPR 1 and two at DPR 2). The count does not depend on the rasteriser or the pixel ratio, which is why CI can gate it (below). The bench-mode count (3,448) differs from census mode (3,428) only because the timed frames before each checkpoint advance the frame clock: rounds in flight and particles.
 
 ### Why the old figures differ
 
@@ -58,8 +58,8 @@ So the synced frame on `high` crosses 16.7 ms between 65 and 146 living in this 
 ### The CI gate: the 300-unit draw-call census
 
 `pnpm perf:census` runs in CI's `memory` job, on SwiftShader. It is the same bench in census mode at `high`: two pages, `tools/src/perf/draw-census.ts`. It reads `perUnit = (calls at the 300 checkpoint - calls in the empty scene) / living` and fails in five cases:
-- with exit 1, when `perUnit` falls outside `12.348 +-5%`, either way, or the empty scene exceeds 145 calls;
-- with exit 1, when the SHADOW pass alone falls outside `3.745 +-2%` a living unit (either way), or the empty scene's shadow pass exceeds 35 calls. The shadow pass is counted by wrapping `shadowMap.render` for the census frames (`readCensus`, `three-units.ts`): the calls it adds are the counter's difference across it. 1,031 of the 3,428 calls at 267 living are the sun's depth pass (31 in the empty scene), read identically on two SwiftShader pages, 2026-11-20. This closes the blind spot of the total alone, where calls moved between the colour and shadow passes, or a shadow-only change under 5% of the total, passed unseen;
+- with exit 1, when `perUnit` falls outside `7.614 +-5%` (still a PARKED-FORCE figure: the frame is tick 135 and only 7 of 147 hulls have moved, so it under-reads the saving for a force on the move), either way, or the empty scene exceeds 145 calls;
+- with exit 1, when the SHADOW pass alone falls outside `2.169 +-2%` a living unit (either way), or the empty scene's shadow pass exceeds 35 calls. The shadow pass is counted by wrapping `shadowMap.render` for the census frames (`readCensus`, `three-units.ts`): the calls it adds are the counter's difference across it. 1,031 of the 3,428 calls at 267 living are the sun's depth pass (31 in the empty scene), read identically on two SwiftShader pages, 2026-11-20. This closes the blind spot of the total alone, where calls moved between the colour and shadow passes, or a shadow-only change under 5% of the total, passed unseen;
 - with exit 2, when the two pages disagree by a single call;
 - with exit 2, when a census frame moves more than 1%;
 - with exit 2, when fewer than 200 units are living, or on any page error. A GLB that fails to load draws a proxy box, and a proxy's count is not the shipped one.
@@ -68,6 +68,9 @@ It is two-sided because units that stop drawing would otherwise read as a saving
 
 Falsified 2026-11-19, each mutation one line, run through `pnpm perf:census` on SwiftShader and then put back:
 - **Green:** 12.348, exit 0, two pages agreeing.
+- **GH-2099 (6 Dec, vehicle parts instanced), re-pinned to 7.764 and 2.221:** 3,391 calls (12.210 a unit) down to 2,204 (7.764) on the same tree, SwiftShader, two pages agreeing; the shadow pass 1,019 down to 624. The one-line mutation `const through = instances.isEnabled;` to `const through = false;` (`units/vehicle-instances.ts`) reads 3,391 again, OVER the new band (7.376-8.152), through `censusVerdict` on that run's report. (The local run reports INSTRUMENT FAILURE from one 403 on a file outside the worktree's Vite root; the counts and the verdict function are the gate's own.)
+- **GH-2099 follow-up (8 Dec, the running gear of moving hulls instanced), re-pinned to 7.614 and 2.169:** 2,204 calls down to 2,164 (7.764 to 7.614 a unit), the shadow pass 624 down to 610, on SwiftShader, two pages agreeing; small because the census frame has 7 of 147 hulls moving. The moving-force saving is read on Metal (the Old Mac A/B), not here.
+  - **What this gate does not see.** The moving case is not gated in CI: only 7 of the 147 hulls move at the census frame, so the gear path is a small part of what the band measures. The one-line mutation `if (part.gear && gear !== undefined)` to `if (false && part.gear && gear !== undefined)` (`syncVehicleParts`, `units/vehicle-instances.ts`; a moving hull's wheels and tread then go through the plain rigid set and stand frozen) was run through `pnpm perf:census` on this tree, SwiftShader, two pages agreeing, 9 Dec, against 2,164 calls and 610 shadow calls with the gear path intact (782aeef03, clean tree): it reads **2,131 calls (7.491 a unit) and a shadow pass of 599 (2.127 a unit)**, PASS, inside the total band (7.233-7.995) and above the shadow floor (2.125) by 0.002 a unit. The frozen wheels read as a small SAVING, which a two-sided band cannot call a fault. Reverting the whole gear path to the per-entity clone path reads 7.764, inside the total band as well, with a shadow pass of about 593 against the ceiling of 590.6, which is the only band that would hold it, by about 0.4% (the steward's read of that revert, not re-run here). The evidence for the moving case is the Metal A/B by hand (Old Mac, `--moving`, 129 of 134 hulls moving at 300 living): at 300 living the synced frame reads 25.60 to 24.70 ms at zoom 0.5 and 33.40 to 31.90 ms at zoom 1, calls -30% and -32%. This is a saving in calls and a few percent of the frame, **not a fix**: the synced frame is still over 16.7 ms.
 - **Wreck twins drawn** (`mesh-vehicle.ts`, the `death_root` `visible = false` set to `true`): 4,880 calls, 17.787 a unit, OVER, exit 1.
 - **GTAO pre-pass not built** (`ThreeRenderer.ts`, `if (quality.ao)` set to `if (quality.ao && false)`): 2,406 calls, 8.663 a unit, UNDER, exit 1.
 - **Two survivors of the total band:** infantry ramp-path meshes not casting shadows (-22 calls, 12.266 a unit), and vehicle ramp-path meshes not casting (-30 calls, 12.236). Both are CAUGHT by the shadow band (2026-11-20, SwiftShader, one page each): 3.663 a unit against a floor of 3.670 (`mesh-unit.ts` line 211, `castShadow = false`), and 3.633 (`mesh-vehicle.ts` line 432). The infantry margin is thin (2.19% against 2%), which is why the band is not wider. The textured infantry path (line 192) reads 1.910 and fails both bands.
@@ -89,7 +92,7 @@ This is item C1 of `docs/superpowers/plans/2026-12-04-commercial-readiness-plan.
 
 **What this changes in R1, and what it does not.** R1 said 60 fps at 300 units was refuted on `high` and *unsupported* on `medium` and `low`, because their synced frame (25.6-28.6 ms p95) is over 16.7 ms and their submit time is under it. R2 is the reading R1 lacked: in the live loop, on `medium` and `low`, the frame presents at the vsync. A synced reading serialises the CPU and the GPU; the live loop overlaps them. At 300 on those presets the main thread's `frame()` median is 10.1-10.8 ms, and the GPU's own time a frame was not read: that it fits under 16.7 ms is inferred from the cadence, not measured. That holds within R2's limits: a 60 Hz clock, a world cheaper per unit than R1's (next paragraph), idle forces with light fire, one machine.
 
-**R2's world is cheaper per unit than R1's bench, and the gap is not fully attributed.** On `high` at 300, R2's loop draws 2,274-2,285 calls a frame and `renderer.frame()` takes 16.8-17.0 ms at the median. R1 at 267 living draws 3,448 and submits in 20.3-20.6 ms. Per living unit above the empty scene, that is 6.7 calls in R2 against 12.35 in R1 (`medium`: 4.8 against about 8.7). Candidates, none measured apart: 43 of R2's 300 stand outside the canvas and are culled; R2's forces stand idle (14-15 `fire` events in a 15-17 s window), while R1's checkpoints come after real combat (rounds in flight, particles, wrecks); and R2's type mix is the sandbox's 21 types, cloned in turn, not R1's two 10-type rosters. So **R2 is not a re-read of R1 in the live loop**. It is the live cadence of a 300-unit idle sandbox. The cadence of R1's own world in the live loop is still unmeasured.
+**R2's world is cheaper per unit than R1's bench, and the gap is not fully attributed.** On `high` at 300, R2's loop draws 2,274-2,285 calls a frame and `renderer.frame()` takes 16.8-17.0 ms at the median. R1 at 267 living draws 3,448 and submits in 20.3-20.6 ms. Per living unit above the empty scene, that is 6.7 calls in R2 against 12.35 in R1 (`medium`: 4.8 against about 8.7; both R1 figures are from before GH-2099 and have not been re-read). Candidates, none measured apart: 43 of R2's 300 stand outside the canvas and are culled; R2's forces stand idle (14-15 `fire` events in a 15-17 s window), while R1's checkpoints come after real combat (rounds in flight, particles, wrecks); and R2's type mix is the sandbox's 21 types, cloned in turn, not R1's two 10-type rosters. So **R2 is not a re-read of R1 in the live loop**. It is the live cadence of a 300-unit idle sandbox. The cadence of R1's own world in the live loop is still unmeasured.
 
 **Why `high` misses by one frame in eight and not one in two.** `frame()` alone takes 16.8-17.0 ms at the median on `high`, and the tick adds 2.8 ms every third frame. A 60 Hz clock still stamps most frames 16.7 ms apart: when a frame overruns, the next begin-frame is delivered late but keeps the vsync tick's timestamp, and only when the lateness accumulates past a whole tick is one skipped (a 33.4 ms interval). The skipped share follows the mean main-thread time a frame (about 19 ms, so 52-53 fps), not the median. That is why the shares over 20 ms and over 34 ms are printed beside p50 and p95: a 60 Hz clock quantises every interval to a multiple of 16.7 ms.
 
@@ -2164,6 +2167,67 @@ ceiling forced to pass, a walk with no baseline passed: all red);
 `memory-ledger.test.ts` runs the shipped init-script string in a `vm` against a
 fake WebGL2 prototype (five mutations, all red); `memory-inventory.test.ts`
 (three, all red).
+
+### The desktop tab budget (GH-2070, 2026-12-08)
+
+`pnpm perf:memory -- --desktop --gate` judges **per-tab logical memory** (V8 heap plus ArrayBuffers, the GL ledger and decoded bitmaps) of ONE TAB
+of the production bundle, the code the desktop build (GH-2079) ships, against `DESKTOP_TAB_BUDGETS` (`memory-budgets.ts`, `judgeTab`). The walk
+runs in **plain Chromium under Playwright, not in Electron's own processes**: Electron's main and GPU processes are not measured, and neither is
+anything the packaged shell adds. The **menu leak baseline is the first menu** of the walk (the one before any mission), and the leak checks compare every
+later reading with it. It implies `--serve=preview` (run `pnpm build`
+first) and refuses a dev server. Four numbers a reading, all logical bytes (the ledger and the bitmap count agree across rasterisers; the
+JS heap is V8's own): **JS heap + ArrayBuffers**, **GPU ledger**, **decoded ImageBitmaps** and their **sum**, the tab total, which is the
+one check no per-component ceiling makes: growth spread over all three, each under its own ceiling, still fails. The process total is
+not in it (it depends on the rasteriser and the OS, and `MEMORY_BUDGETS` holds it for the dev walk). The leak checks are the dev walk's,
+the same function (`leakChecks`), the same bounds. A mission map above 48x48 is refused, not judged: the ceilings never saw one.
+
+Measured **2026-12-08, SwiftShader (`linux-x64-swiftshader`), 1400x900 @1x, `vite preview`, n=3 walks**, 120 s a mission, one 4-core
+container, harness at `f36f241a7` (dev's tip when GH-2070 was cut). Largest reading of each kind (MiB), and the ceiling it gives (largest x margin, rounded up;
+margins JS x1.10, GPU x1.05, bitmaps x1.15, tab x1.05):
+
+| kind | JS | GPU ledger | bitmaps | tab total | ceilings (JS / GPU / bitmaps / tab) |
+|---|---|---|---|---|---|
+| menu | 50.47 | 239.35 | 0 | 289.83 | 56 / 252 / 16 / 305 |
+| menu after a mission | 59.83 | 239.35 | 0 | 299.18 | 66 / 252 / 16 / 315 |
+| board | 15.91 | 138.25 | 0 | 154.16 | 18 / 146 / 16 / 162 |
+| mission | 135.36 (`umm_zeitoun_4`) | 960.44 (`umm_zeitoun_4`) | 128 (`khan_rafid_3`) | 1,175.80 | 149 / 1,009 / 148 / 1,235 |
+
+The GPU ledger and the bitmaps read the same bytes in all three walks (and the same as the dev-server walk the same day), JS moved 2-3% a
+mission and 0.1 MiB at the menu and board. **Headroom on the mission GPU ceiling is 48.6 MiB at `umm_zeitoun_4`** (960.44 against 1,009;
+the dev ceiling it tightens, 1,015, leaves 54.6): about 5% of a tab, which is one 2048x2048 base-colour map with its mips (21.3 MiB)
+plus change, and less than one 4096x4096 (64 MiB, which is what the falsification below inflated). No ceiling here is looser than the dev
+budget's for the same kind and component (`memory-tab-budget.test.ts` pins it), and `menu after a mission` JS 66 is below the dev
+Linux 78. Walked the same day on **Metal** (RL Old Mac: ANGLE Metal on an M3 Pro, `darwin-arm64-metal`, 1400x900 @1x, `vite preview` of the production bundle at
+`e5cdd8f0f`, 120 s a mission, n=3, music off). Largest readings, and the same margins:
+
+| kind | JS | GPU ledger | bitmaps | tab total | ceilings (JS / GPU / bitmaps / tab) |
+|---|---|---|---|---|---|
+| menu | 52.10 | 239.35 | 0 | 291.45 | 58 / 252 / 16 / 307 |
+| menu after a mission | 60.82 | 239.35 | 0 | 300.17 | 67 / 252 / 16 / 316 |
+| board | 16.37 | 138.22 | 0 | 154.59 | 19 / 146 / 16 / 163 |
+| mission | 131.95 (`umm_zeitoun_4`) | 960.44 (`umm_zeitoun_4`) | 128 (`khan_rafid_3`) | 1,172.40 | 146 / 1,009 / 148 / 1,232 |
+
+The ledger and the bitmaps match SwiftShader exactly (board GPU 138.22 against 138.25); JS is up to 1.6 MiB higher at the menu and board and about 3
+MiB lower in a mission, and spread 1 MiB or less run to run. All three Metal walks pass the SwiftShader ceilings above (51 checks each, none failing);
+one context throughout, DOM after a mission 583-587 against 568. The Metal row is **proposed** like the SwiftShader one.
+
+**Proposed, not ruled.** These are new ceilings, each below an existing one, and the margins are mine; the lead rules on a budget.
+
+**Falsified once, on a real inflated asset.** `mbt_lavi.glb`'s base-colour map (2048x2048) replaced in `packages/app/dist/` by a 4096x4096
+JPEG of the same picture (the one vehicle every walked mission fields; the file is a build output, restored after): `umm_zeitoun_4` GPU
+960.4 -> **1,024.4 MiB** (+64.0), `qarn_hadid_3` 896.6 -> 960.6, `khan_rafid_3` 876.3 -> 940.3, and the walk exits **1**: `FAIL mission
+umm_zeitoun_4_clearance: GPU ledger 1024.4 MiB <= 1009` and `FAIL ... tab total (JS + GPU + bitmaps) 1239.8 MiB <= 1235`; the clean bundle
+exits 0. Every other check is a hand-built reading in `memory-tab-budget.test.ts`, 28 one-line mutations of `judgeTab` and its table
+run over it: 26 red, one survivor (a strict `<` on the tab total: an at-the-ceiling test was added, then red), and one mutation that did not change the text, redone on the real no-mission guard (red).
+
+**In CI**: the `tab-memory` job of `.github/workflows/desktop.yml`, its own job with a 30-minute timeout, on a push to dev or main, on a
+pull request that touches the desktop wrapper or `tools/src/perf/memory*.ts`, and on dispatch. It is not a step of `ci.yml`'s `memory` job
+(that one judges the dev server on every pull request, and its GPU and bitmap ceilings are the same logical bytes).
+
+**Already red on the dev walk, reported and not changed.** On the dev server (`pnpm perf:memory -- --gate`, same container, SwiftShader)
+the CI ceilings all hold (board JS 26.4 against 27; menu after a mission 68.4 / 69.9 / 70.4 against 78). The Metal ceilings, the
+`darwin-arm64-metal` block, are 26 for the board and 68 for the menu after a mission, so the same readings read 26.4 > 26 and 68.4-70.4 > 68
+there: that is the failure the lead sees on a Mac, and it is not new. Neither ceiling moved in this change; a ceiling change is the lead's.
 
 ### The three savings (2026-10-09)
 

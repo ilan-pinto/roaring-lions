@@ -656,6 +656,8 @@ import {
   type MeshUnitTemplate,
   type MeshUnitEntity,
 } from './units/mesh-unit';
+import { surfaceAlong as surfaceAlongRoot, worldGeometryOf as worldGeometryOfRoot } from './units/building-geometry-read';
+import { holdBuildingTemplateOnGpu, holdMeshTemplateOnGpu, neutraliseGeometry, holdVehicleTemplateOnGpu, patchBuildingGeometry, rebuildHeldOnContextRestore, type DroppedMesh } from './units/mesh-geometry-hold';
 import { advanceMeshClipFades, applyMeshClip } from './units/mesh-clip';
 import { pickMeshVariant } from './units/mesh-variant';
 import {
@@ -721,6 +723,7 @@ import {
   WRECK_BURN_SECONDS,
 } from './units/building-damage';
 import { GunOutVariants, applyGunOut, vehicleGunOutDrawn } from './units/gun-out';
+import { VehicleInstances, collectVehicleParts, releaseVehicleParts, syncVehicleParts, vehicleKeepsGearOnClone, type GearDraw } from './units/vehicle-instances';
 import {
   GUN_OUT_FIRE_EMITTER_ID,
   GUN_OUT_FIRE_INTERVAL_MS,
@@ -1608,6 +1611,25 @@ export class ThreeRenderer implements Renderer {
    *  or less, a group of chunk meshes above that. */
   private terrainMesh: THREE.Object3D | null = null;
   private unwatchContextRestore: () => void = () => {};
+  /** GH-2177: the held figures' half of the same restore (`rebuildHeldOnContextRestore`). */
+  private unwatchHeldRestore: () => void = () => {};
+  /** GH-2177: the arguments each `loadMeshUnit` was called with, so a restored context can load the held teams again. */
+  private readonly meshUnitLoads = new Map<string, { glbUrl: string | readonly string[]; faction: MeshFaction; opts: { cold?: boolean } }>();
+  /** GH-2177 part 2: the same for each held vehicle type (`loadVehicleMesh`); a swarm type is not held and is not filed. */
+  private readonly vehicleLoads = new Map<string, { glbUrl: string }>();
+  /**
+   * GH-2181: every held building template's geometries, with the call that parses the same file again, keyed `<type>:<role>`. A lost
+   * context drops these meshes from the draw and `restoreBuildingGeometry` puts the released arrays back into the SAME geometry
+   * objects (a building is world state: its holes, its cut and its instanced rows hang on them), so nothing is rebuilt.
+   */
+  private readonly heldBuildingGeometry = new Map<string, { template: BuildingMeshTemplate; geometries: readonly THREE.BufferGeometry[]; reparse: () => Promise<BuildingMeshTemplate> }>();
+  /** GH-2181: the building meshes a restore emptied and has not yet filled (the mesh and the geometry it draws), until the arrays are back. */
+  private readonly buildingMeshesOut = new Map<THREE.Mesh, THREE.BufferGeometry>();
+  /** GH-2181: the held building geometries whose arrays a restore has not put back yet (a failed one stays here). */
+  private readonly buildingPending = new Set<THREE.BufferGeometry>();
+  private readonly buildingEmpty = new THREE.BufferGeometry();
+  /** GH-2181: the restore that is current; an older one that lands late is ignored. */
+  private buildingRestoreEpoch = 0;
   /** A terrain chunk was cut since the last frame's terrain step (by a rebuild a photograph forced, between frames): the next frame
    *  cuts none, so the interval holds at most one chunk per layer whichever path asked (GH-1819, cut C). */
   private terrainChunkSpent = false;
@@ -2974,6 +2996,13 @@ export class ThreeRenderer implements Renderer {
    * decided by `perTileInstanced`.
    */
   private readonly structureInstances: StructureInstances;
+  /**
+   * GH-2099: the rigid parts of the living vehicles, drawn instanced (`units/vehicle-instances.ts`). The clones in
+   * `vehicleMeshEntities` stay the per-entity STATE and the transform source; this is who draws what they share.
+   */
+  private readonly vehicleInstances: VehicleInstances;
+  /** The one `GearDraw` every moving hull's `syncVehicleParts` call is handed, refilled per entity (no allocation per hull per frame). */
+  private readonly gearDraw: { -readonly [K in keyof GearDraw]: GearDraw[K] };
   /** A wreck mid grow-in on the instanced path: its placement and clock. The
    *  clone path keeps these on `buildingMeshSettling`'s roots. */
   private readonly instancedSettling = new Map<number, { t: number; spec: InstanceRootSpec }>();
@@ -3596,6 +3625,9 @@ export class ThreeRenderer implements Renderer {
     // Assigned here, not at the field: a field initialiser runs before the `sim` parameter property exists.
     // 16-tile wall chunks on a 48x48 map, 32 above it (`structureChunkTilesFor`).
     this.structureInstances = new StructureInstances(this.scene, structureChunkTilesFor(sim.width, sim.height));
+    // GH-943 P3 (T1): a new set's material (a legacy one) is adopted onto its node twin on a node boot.
+    this.vehicleInstances = new VehicleInstances(this.scene, (mesh) => this.queueNodeAdoption(mesh));
+    this.gearDraw = { state: this.runningGear, entityId: 0, spec: undefined as never, hidden: false };
     this.fog = new Uint8Array(sim.width * sim.height);
     this.sightByType = new Float64Array(sim.unitTypes.length);
     for (let t = 0; t < sim.unitTypes.length; t++) this.sightByType[t] = fx.toNumber(sim.unitTypes[t].sight);
@@ -4233,6 +4265,8 @@ export class ThreeRenderer implements Renderer {
     // (three re-uploads from `attribute.array`) needs the chunks cut again. Registered after three's own listener, which the
     // constructor above added.
     this.unwatchContextRestore = refreshOnContextRestore(r.domElement, () => [this.groundLayer, this.scatterLayer]);
+    // GH-2177: the rigged figures drop their arrays the same way, so the same event takes them out of the draw and loads them again.
+    this.unwatchHeldRestore = rebuildHeldOnContextRestore(r.domElement, () => [this.scene], (dropped) => this.reloadHeldMeshUnits(dropped));
     return r;
   }
 
@@ -4567,6 +4601,7 @@ export class ThreeRenderer implements Renderer {
     if (this.disposed) return;
     this.disposed = true;
     this.unwatchContextRestore();
+    this.unwatchHeldRestore();
     // Before `releaseResources` disposes the materials it is read through.
     if (this.glRenderer) noteSharedTextures(this.glRenderer, this.scene);
     // L1 (GH-943): strip the environment from every material it gave one to (a clone memoised on a
@@ -4744,6 +4779,7 @@ export class ThreeRenderer implements Renderer {
     // The instanced sets share the templates' geometry, so they go before the
     // templates do; the sets own only their instance attributes.
     this.structureInstances.dispose();
+    this.vehicleInstances.dispose();
     this.instancedSettling.clear();
     for (const site of this.buildingConstruction.values()) {
       this.scene.remove(site.root);
@@ -5199,6 +5235,9 @@ export class ThreeRenderer implements Renderer {
     // whose own `antialias: true` stands in for the SMAA pass. Tone mapping
     // and the sRGB encode happen either way -- on this path the renderer
     // does them itself, on the composer's path `OutputPass` does.
+    // GH-2181: the last word before anything draws. A building mesh can be stood up after `updateBuildingMeshes` (the cutaway's
+    // promotion, a growing settle), and one over a geometry still waiting for its arrays would throw in three's buffer upload.
+    this.holdBuildingMeshesOut();
     if (this.nodeBackend) {
       this.applyZoomFade();
       this.flushNodeAdoption();
@@ -5337,6 +5376,8 @@ export class ThreeRenderer implements Renderer {
         if (this.proxyBoxes) this.proxyBoxes.mesh.visible = visible;
         for (const entity of this.meshUnitEntities.values()) entity.root.visible = visible;
         for (const entity of this.vehicleMeshEntities.values()) entity.root.visible = visible;
+        // GH-2099: the instanced parts hide with their hulls (a flag the frame's `end()` consults, like `unitsDebugHidden`).
+        this.vehicleInstances.setHidden(!visible);
         // E6 chunk B: the swarm bodies hide with the rest (`updateSwarms` reads the same flag).
         if (!visible) {
           for (const batch of this.swarmBatches.values()) {
@@ -5642,7 +5683,12 @@ export class ThreeRenderer implements Renderer {
         // parked field, which is the honest reading for a check to fail on.
         this.runningGearDebugHidden = !visible;
         let n = 0;
-        for (const entity of this.vehicleMeshEntities.values()) if (runningGearBinding(entity)) n++;
+        for (const [id, entity] of this.vehicleMeshEntities) {
+          // Bound (the clone path), or a moving hull drawn through the gear state table (GH-2099 follow-up). A hull the fog hides
+          // draws nothing either way (GH-2182: it used to be counted).
+          if (!entity.root.visible) continue;
+          if (runningGearBinding(entity) || (this.vehicleInstances.isEnabled && this.runningGear.moved[id] === 1)) n++;
+        }
         return n;
       }
       case 'smoke-screen':
@@ -6057,6 +6103,7 @@ export class ThreeRenderer implements Renderer {
     try {
       // ONLY these meshes draw: they move to a layer the camera is switched to, and everything else stays on layer 0. Nothing is
       // reparented, hidden or re-ordered, so the flipbook draws exactly as in the frame (its own soft-depth fade included).
+      this.holdBuildingMeshesOut();
       camera.layers.set(DUST_PHOTO_LAYER);
       for (const m of meshes) m.layers.set(DUST_PHOTO_LAYER);
       this.renderer.setRenderTarget(target);
@@ -6218,6 +6265,7 @@ export class ThreeRenderer implements Renderer {
       // building type has a GLB -- that path is forced to an empty
       // placement list anyway.
       this.updateBuildingMeshes();
+      this.holdBuildingMeshesOut();
       try {
         restoreLayers = this.hideForGroundPhoto();
         this.renderer.setRenderTarget(linear);
@@ -6417,6 +6465,7 @@ export class ThreeRenderer implements Renderer {
     try {
       // Before the photograph, as on the legacy path (`photographGround`): a loaded building stands up here, not a palette box.
       this.updateBuildingMeshes();
+      this.holdBuildingMeshesOut();
       this.fitShadowToMap();
       await this.nextNativeFrame();
       if (this.disposed || this.nodeBackend !== backend) return null;
@@ -9084,6 +9133,7 @@ export class ThreeRenderer implements Renderer {
     if (urls.length === 0) {
       throw new Error(`loadMeshUnit: no GLB urls given for "${unitTypeId}"`);
     }
+    this.meshUnitLoads.set(unitTypeId, { glbUrl, faction, opts });
     // Computed once, like `loadVehicleMesh`'s: see `units/textured-infantry.ts`.
     const allowTextured = TEXTURED_INFANTRY_TYPES.has(unitTypeId);
     // GH-826: the team's bought kit, merged into its role primitives at load
@@ -9144,6 +9194,8 @@ export class ThreeRenderer implements Renderer {
         templates[k] = liftWoundedMeshTemplate(templates[k]);
       }
     }
+    // GH-2177: the figures' vertex arrays are on the GPU once they draw; let the heap's copies go at that first upload.
+    for (const t of [...templates, ...(side1Templates ?? [])]) holdMeshTemplateOnGpu(t);
     this.meshUnitTemplates.set(unitTypeId, templates);
     if (side1Templates) this.meshUnitTemplates.set(side1Key, side1Templates);
     // GH-943 P3 (T1): the templates' final materials (after the cap and the wounded copies) are adopted on node, so every clone
@@ -9151,6 +9203,144 @@ export class ThreeRenderer implements Renderer {
     for (const t of [...templates, ...(side1Templates ?? [])]) this.queueNodeAdoption(t.root);
     if ([...templates, ...(side1Templates ?? [])].some((t) => hasColdTextures(t.root))) this.coldUnitTypes.add(unitTypeId);
     else this.coldUnitTypes.delete(unitTypeId);
+  }
+
+  /**
+   * GH-2177: after a lost graphics context comes back, every held type (a rigged team, and since part 2 a rigid vehicle) is
+   * dropped (its clones off the stage, its templates disposed) and loaded again from its files. The arrays went at their first
+   * upload, and three re-uploads from `attribute.array`; `rebuildHeldOnContextRestore` has already taken the held meshes out of
+   * the draw. A dropped type has no template, which is "not loaded yet", NOT the failed-mesh proxy (that needs
+   * `meshFailures.has(id)`, which a reload never sets): it draws nothing until its load lands. Corpses, showcase ragdolls and
+   * settled vehicle wrecks already on stage (`meshWrecks`) stay emptied and are not rebuilt, and a vehicle caught mid-death-fade
+   * is dropped with its type and never settles (`docs/agent-notes/mesh-units.md`).
+   *
+   * A type first loaded cold reloads cold only while it is still cold (`coldUnitTypes`): `meshUnitLoads` holds the options as
+   * first passed, and a warmed type has decoded its textures and must not decode them again on the next `warmUnitMesh`.
+   */
+  private reloadHeldMeshUnits(dropped: readonly DroppedMesh[] = []): void {
+    if (this.disposed) return;
+    this.restoreBuildingGeometry(dropped);
+    for (const [unitTypeId, args] of [...this.meshUnitLoads]) {
+      const keys = [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`];
+      for (const [id, entity] of this.meshUnitEntities) {
+        if (entity.typeId !== unitTypeId) continue;
+        this.scene.remove(entity.root);
+        disposeMeshUnitEntity(entity);
+        this.meshUnitEntities.delete(id);
+      }
+      for (const key of keys) {
+        for (const template of this.meshUnitTemplates.get(key) ?? []) disposeMeshUnitTemplate(template);
+        this.meshUnitTemplates.delete(key);
+      }
+      this.loadMeshUnit(unitTypeId, args.glbUrl, args.faction, { ...args.opts, cold: this.coldUnitTypes.has(unitTypeId) }).catch((err: unknown) => {
+        console.error(`[render] ${unitTypeId} could not be loaded again after the graphics context came back`, err);
+      });
+    }
+    for (const [unitTypeId, args] of [...this.vehicleLoads]) {
+      this.unloadVehicleType(unitTypeId);
+      this.loadVehicleMesh(unitTypeId, args.glbUrl, { cold: this.coldUnitTypes.has(unitTypeId) }).catch((err: unknown) => {
+        console.error(`[render] ${unitTypeId} could not be loaded again after the graphics context came back`, err);
+      });
+    }
+  }
+
+  /**
+   * GH-2177 part 2: a vehicle type taken off the stage whole, ahead of a reload: its clones, its templates (side 1's too), the
+   * instanced rows over their geometry, and everything cut from them. The same teardown `loadVehicleMesh` runs on a template it
+   * replaces, run here BEFORE the new one is built, because the old one's arrays are gone and a frame must not draw it.
+   */
+  private unloadVehicleType(unitTypeId: string): void {
+    for (const [id, entity] of this.vehicleMeshEntities) {
+      if (entity.typeId !== unitTypeId) continue;
+      this.scene.remove(entity.root);
+      disposeVehicleMeshEntity(entity);
+      this.vehicleMeshEntities.delete(id);
+    }
+    for (const key of [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`]) {
+      const outgoing = this.vehicleMeshTemplates.get(key);
+      if (!outgoing) continue;
+      this.vehicleInstances.dropGeometries(outgoing.geometries);
+      disposeVehicleMeshTemplate(outgoing);
+      this.vehicleScars.get(key)?.dispose();
+      this.vehicleScars.delete(key);
+      this.vehicleTeamMaterials.get(key)?.dispose();
+      this.vehicleTeamMaterials.delete(key);
+      this.vehicleMeshTemplates.delete(key);
+      this.vehicleMeshBounds.delete(key);
+    }
+  }
+
+  /**
+   * GH-2181: files a building template's geometries for the restore and arms the hold. `role` 'standing' keeps each geometry's
+   * positions and index (what `surfaceAlong` and `worldGeometryOf` read, `units/building-geometry-read.ts`); any other role lets all
+   * of it go at the first upload. `reparse` loads the same file by the same call, for the restore.
+   */
+  private holdBuildingTemplate(key: string, template: BuildingMeshTemplate, role: 'standing' | 'other', reparse: () => Promise<BuildingMeshTemplate>): void {
+    this.heldBuildingGeometry.set(key, { template, geometries: holdBuildingTemplateOnGpu(template, role), reparse });
+  }
+
+  /**
+   * GH-2181: after a lost graphics context comes back, the building geometries that let their arrays go at their first upload get
+   * them back. `rebuildHeldOnContextRestore` has taken every mesh that draws one out of the draw (`dropped`); each held template is
+   * parsed again from its file, its arrays written into the geometry objects the clones, the instanced rows and the shells already
+   * hold (`patchBuildingGeometry`), and the meshes are given their geometry again. A building is world state, so unlike a figure it is
+   * not dropped with its type: its holes, its cut and its place in the instanced sets are never touched. A mesh stood up while the
+   * parse is in flight is taken out too (`holdBuildingMeshesOut`), and a file that does not patch leaves its meshes out, with an error.
+   */
+  private restoreBuildingGeometry(dropped: readonly DroppedMesh[]): void {
+    for (const d of dropped) if (!this.buildingMeshesOut.has(d.mesh)) this.buildingMeshesOut.set(d.mesh, d.geometry);
+    if (this.heldBuildingGeometry.size === 0) return;
+    const epoch = ++this.buildingRestoreEpoch;
+    const entries = [...this.heldBuildingGeometry];
+    for (const [, entry] of entries) for (const g of entry.geometries) this.buildingPending.add(g);
+    // One file at a time: a restore has every held template to parse, and the parses are not worth a burst of them in the heap at once.
+    void (async (): Promise<void> => {
+      const back = new Set<THREE.BufferGeometry>();
+      for (const [key, entry] of entries) {
+        if (this.disposed || epoch !== this.buildingRestoreEpoch) return;
+        try {
+          const fresh = await entry.reparse();
+          try {
+            const problem = patchBuildingGeometry(entry.geometries, fresh.geometries);
+            if (problem === '') for (const g of entry.geometries) back.add(g);
+            else console.error(`[render] ${key} could not be put back after the graphics context came back: ${problem}`);
+          } finally {
+            disposeBuildingMeshTemplate(fresh);
+          }
+        } catch (err) {
+          console.error(`[render] ${key} could not be loaded again after the graphics context came back`, err);
+        }
+      }
+      if (this.disposed || epoch !== this.buildingRestoreEpoch) return;
+      for (const g of back) this.buildingPending.delete(g);
+      for (const [mesh, geometry] of this.buildingMeshesOut) {
+        if (!back.has(geometry)) continue;
+        mesh.geometry = geometry;
+        this.buildingMeshesOut.delete(mesh);
+      }
+      // A file that did not come back is given up on, IN PLACE: its geometry objects lose their attributes and index, so every holder
+      // (a clone's mesh, an instanced set's part, a set that grows later) draws nothing instead of throwing every frame, and the guard
+      // stops walking the scene for them.
+      for (const [, entry] of entries) {
+        if (entry.geometries.every((g) => back.has(g))) continue;
+        for (const g of entry.geometries) {
+          neutraliseGeometry(g);
+          this.buildingPending.delete(g);
+        }
+        for (const [mesh, geometry] of this.buildingMeshesOut) if (entry.geometries.includes(geometry)) this.buildingMeshesOut.delete(mesh);
+      }
+    })();
+  }
+
+  /** GH-2181: while a restore's parse is in flight, a building mesh stood up over a geometry without its arrays comes out of the draw too. */
+  private holdBuildingMeshesOut(): void {
+    if (this.buildingPending.size === 0) return;
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !this.buildingPending.has(mesh.geometry)) return;
+      this.buildingMeshesOut.set(mesh, mesh.geometry);
+      mesh.geometry = this.buildingEmpty;
+    });
   }
 
   /**
@@ -9182,6 +9372,9 @@ export class ThreeRenderer implements Renderer {
     opts: { cold?: boolean } = {}
   ): Promise<void> {
     const allowTextured = TEXTURED_VEHICLE_TYPES.has(unitTypeId);
+    // The swarm test `syncSwarmBatch` makes: a type the sim does not know is no swarm.
+    const heldType = (this.sim.unitTypes.find((t) => t.id === unitTypeId)?.swarm ?? null) === null;
+    if (heldType) this.vehicleLoads.set(unitTypeId, { glbUrl });
     const bySide = this.opts.unitKitTiersBySide;
     // The type's bought kit (GH-238), fixed for the mission: merged into the
     // template's host geometry here, once, for every clone it ever makes.
@@ -9244,6 +9437,7 @@ export class ThreeRenderer implements Renderer {
         [staleSide1Key, previousSide1],
       ] as const) {
         if (!outgoing) continue;
+        this.vehicleInstances.dropGeometries(outgoing.geometries);
         disposeVehicleMeshTemplate(outgoing);
         // Its scars were cut from the outgoing template's materials.
         this.vehicleScars.get(key)?.dispose();
@@ -9279,6 +9473,9 @@ export class ThreeRenderer implements Renderer {
       // a side-1 kit's own hull is the one its conform and shroud measure.
       this.vehicleMeshBounds.set(key, vehicleShroudBounds(t.root));
     }
+    // GH-2177 part 2: the hulls' vertex arrays are on the GPU once they draw. After every reader that runs at load (the kit
+    // graft, the muzzle tip, the shroud bounds above, the swarm merge); the gun-out source geometry stays (`holdVehicleTemplateOnGpu`).
+    if (heldType) for (const [, t] of filed) holdVehicleTemplateOnGpu(t);
   }
 
   /**
@@ -10082,6 +10279,8 @@ export class ThreeRenderer implements Renderer {
     // GH-2030: and a clone-drawn building of the explicit list (`INSTANCED_BUILDING_TYPES`) draws instanced the same way,
     // in 32-tile chunks on every map. Its twin keeps its own bake (`cloneLod1`); a gate or a construction type never does.
     const drawsInstanced = (structureType.perTile || isInstancedBuildingType(structureId)) && !constructionUrl && structureType.gate === null;
+    // GH-2181: whether the instanced twin was KEPT (a disposed one has nothing left to hold or restore).
+    let lod1Kept = false;
     if (drawsInstanced && instanceableTemplate(idleTemplate)) {
       this.structureInstances.setIdleTemplate(structureId, idleTemplate, structureType.perTile ? undefined : STRUCTURE_CHUNK_TILES_BUILDING);
       if (cloneLod1 && !this.structureInstances.setIdleLod1(structureId, cloneLod1, true)) {
@@ -10090,7 +10289,8 @@ export class ThreeRenderer implements Renderer {
         this.uploadTemplateTextures(idleTemplate);
       }
       if (lod1Template) {
-        if (!this.structureInstances.setIdleLod1(structureId, lod1Template)) {
+        if (this.structureInstances.setIdleLod1(structureId, lod1Template)) lod1Kept = true;
+        if (!lod1Kept) {
           console.error(`loadBuildingMesh: ${structureId} LOD1 twin ${lod1Url} does not pair with its standing mesh by rl_role; drawing full art at every zoom`);
           disposeBuildingMeshTemplate(lod1Template);
         } else {
@@ -10119,6 +10319,24 @@ export class ThreeRenderer implements Renderer {
     // never in a frame. Only for a type that can be held at all.
     if (structureType.garrisonSlots > 0) {
       this.bannerSpots.set(structureId, bannerSpotFor(idleTemplate.root, sunDirectionFor(this.lightPreset)));
+    }
+
+    // GH-2181: the standing template's arrays go at its first upload, but its positions and index stay (`surfaceAlong` and
+    // `worldGeometryOf` read them); a LOD1 twin, drawn but never read, lets all of it go. After everything above that reads a template.
+    const treatment = wallTreatmentOf(structureType);
+    this.holdBuildingTemplate(`${structureId}:standing`, idleTemplate, 'standing', () =>
+      loadBuildingMeshTemplate(idleUrl, wallColorKey, wallSurface, allowTextured, true, treatment)
+    );
+    if (cloneLod1 && lod1Url) {
+      const lodTextured = TEXTURED_BUILDING_TYPES.has(`${structureId}_lod1`);
+      this.holdBuildingTemplate(`${structureId}:lod1`, cloneLod1, 'other', () =>
+        loadBuildingMeshTemplate(lod1Url, wallColorKey, wallSurface, lodTextured, true, treatment)
+      );
+    } else this.heldBuildingGeometry.delete(`${structureId}:lod1`);
+    if (lod1Template && lod1Url && lod1Kept) {
+      this.holdBuildingTemplate(`${structureId}:lod1`, lod1Template, 'other', () =>
+        loadBuildingMeshTemplate(lod1Url, wallColorKey, wallSurface, false, true, treatment)
+      );
     }
 
     if (constructionUrl) await this.loadBuildingConstructionMesh(structureId, constructionUrl);
@@ -10158,6 +10376,10 @@ export class ThreeRenderer implements Renderer {
       disposeBuildingMeshTemplate(previous);
     }
     this.buildingMeshConstructionTemplates.set(structureId, template);
+    // GH-2181: a construction site is drawn, never read for triangles.
+    this.holdBuildingTemplate(`${structureId}:construction`, template, 'other', () =>
+      loadBuildingMeshTemplate(constructionUrl, structureType.color, wallSurfaceForBuilding(structureId), false, true, wallTreatmentOf(structureType))
+    );
     // A part-built work is cut by a per-clone clip plane: its type keeps the clone path.
     this.structureInstances.dropIdle(structureId);
     // The tiles stand up again as clones: forget the band they were drawn at so `refreshBuildingDamage` scars them.
@@ -10245,6 +10467,17 @@ export class ThreeRenderer implements Renderer {
     }
     if (hasColdTextures(wreckTemplate.root)) this.coldWreckTypes.add(structureId);
     else this.coldWreckTypes.delete(structureId);
+    // GH-2181: a wreck is drawn, never read for triangles. Its arrays go at the first collapse of the type, which is its first upload.
+    this.holdBuildingTemplate(`${structureId}:wreck`, wreckTemplate, 'other', () =>
+      loadBuildingMeshTemplate(
+        wreckUrl,
+        structureType.color,
+        wallSurfaceForBuilding(structureId),
+        TEXTURED_BUILDING_TYPES.has(structureId),
+        true,
+        wallTreatmentOf(structureType)
+      )
+    );
     // `updateStructures` reads `buildingMeshWreckTemplates` to decide whether
     // this type's BILLBOARD wreck instancer still draws -- so the arrival has
     // to reach the terrain the same way the standing template's does, or a
@@ -11495,6 +11728,7 @@ export class ThreeRenderer implements Renderer {
     const n = this.snapshottedCount;
 
     this.consumeSettledVehicles();
+    this.vehicleInstances.begin();
     for (let i = 0; i < n; i++) {
       if (st.alive[i] === 0) continue;
       const type = this.sim.unitTypes[st.typeIdx[i]];
@@ -11514,6 +11748,8 @@ export class ThreeRenderer implements Renderer {
       let entity = this.vehicleMeshEntities.get(i);
       if (!entity) {
         entity = instantiateVehicleMesh(template, type.id, key);
+        // GH-2099: the parts an instanced set may draw, recorded before the silhouette or the scorch shell adds a child.
+        collectVehicleParts(entity);
         // L3 (GH-943): a living hull draws on the variant of its template's authored materials that carries
         // ITS side's colour (own, hostile or neutral for this viewer): +0 draw calls. BEFORE the silhouette
         // attach, which stamps the body material the hull actually draws with.
@@ -11680,7 +11916,10 @@ export class ThreeRenderer implements Renderer {
           rg.dtSeconds = dtSeconds;
           stepRunningGear(this.runningGear, rg);
           let binding = runningGearBinding(entity);
-          if (!binding && this.runningGear.moved[i] === 1) {
+          // GH-2099 follow-up: with instancing ON a moving hull is one instance of a gear set (no per-entity material, nothing to bind);
+          // the clone-per-vehicle path is the switch-off A/B, a hull that was bound before the switch went on, and (GH-2182) a hull one of
+          // whose gear parts the clone must keep for a visible child it cannot hand to a set (its wheels would otherwise stand frozen).
+          if (!binding && this.runningGear.moved[i] === 1 && (!this.vehicleInstances.isEnabled || vehicleKeepsGearOnClone(entity))) {
             binding = bindRunningGear(entity, gear) ?? undefined;
             // GH-943 P3 (T1): the meshes the bind just swapped onto their clone are adopted on node.
             if (binding) for (const s of binding.swaps) this.queueNodeAdoption(s.mesh);
@@ -11869,6 +12108,18 @@ export class ThreeRenderer implements Renderer {
         advanceMeshClipFades(entity, dtSeconds);
         entity.mixer.update(dtSeconds);
       }
+      // GH-2099: last, after every write to this hull's node tree (root pose, turret, rotor, mixer): its shared parts go into their sets.
+      // A hull that has moved draws its wheels and tread from its row of the gear state table (`vehicle-instances.ts`).
+      const gearSpec = template.runningGear;
+      let gearDraw: GearDraw | undefined;
+      if (gearSpec && this.runningGear.moved[i] === 1) {
+        const g = this.gearDraw;
+        gearDraw = g;
+        g.entityId = i;
+        g.spec = gearSpec;
+        g.hidden = this.runningGearDebugHidden;
+      }
+      syncVehicleParts(entity, this.vehicleInstances, gearDraw);
     }
 
     // Death. The fork is `template.hasWreck` -- CLAUDE.md's own recorded
@@ -11887,6 +12138,8 @@ export class ThreeRenderer implements Renderer {
     for (const [id, entity] of this.vehicleMeshEntities) {
       if (id < n && st.alive[id] !== 0) continue;
       this.vehicleMeshEntities.delete(id);
+      // GH-2099: a hull leaving the living draw hands its parts back to the clone (the death fade, or the removal, is the clone's).
+      releaseVehicleParts(entity);
       const deadTemplate = this.vehicleMeshTemplates.get(entity.templateKey);
       // GH-85: a drone whose own warhead went off (`this.detonated`) takes
       // the immediate removal too -- a munition that detonated is not a hull
@@ -11929,6 +12182,7 @@ export class ThreeRenderer implements Renderer {
       }
     }
     this.stepVehicleDeaths(dtSeconds);
+    this.vehicleInstances.end();
   }
 
   /**
@@ -12057,6 +12311,21 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
+   * GH-2099: the A/B switch for the instanced vehicle parts. Off, every part draws on its clone again, as before the slice; on, a part with
+   * a shared material is one instance of its (geometry, material) set. A flag `updateVehicleMeshes` consults every frame, so it holds.
+   * Debug only: not on `api.ts`. The census and the equal-pixels check use it. Returns the sets alive now.
+   */
+  debugVehicleInstancing(enabled: boolean): number {
+    this.vehicleInstances.setEnabled(enabled);
+    return this.vehicleInstances.meshes().length;
+  }
+
+  /** GH-2099: what the instanced vehicle parts drew at the last frame (`drawnInstances` over `liveSets` sets), for the census and the tests. */
+  debugVehicleInstanceStats(): { sets: number; instances: number } {
+    return { sets: this.vehicleInstances.liveSets, instances: this.vehicleInstances.drawnInstances };
+  }
+
+  /**
    * GH-974: the A/B switch for instanced per-tile structures. Off, a wall,
    * fence or HESCO tile is a clone of its template again (the path every
    * other building takes); on, it is one instance of a per-type set. Debug
@@ -12139,6 +12408,7 @@ export class ThreeRenderer implements Renderer {
     tag(this.decalsFading.mesh, 'decals');
     for (const e of this.meshUnitEntities.values()) tag(e.root, 'units: infantry');
     for (const e of this.vehicleMeshEntities.values()) tag(e.root, 'units: vehicles');
+    for (const m of this.vehicleInstances.meshes()) tag(m, 'units: vehicles');
     for (const r of this.buildingMeshIdleEntities.values()) tag(r, 'buildings');
     for (const r of this.buildingMeshLod1Entities.values()) tag(r, 'buildings');
     for (const r of this.buildingMeshWreckEntities.values()) tag(r, 'buildings');
@@ -13235,26 +13505,9 @@ export class ThreeRenderer implements Renderer {
     return kept;
   }
 
-  /** A clone's meshes as world-space positions and a triangle list (for the slab measures). */
+  /** A clone's meshes as world-space positions and a triangle list (for the slab measures): `units/building-geometry-read.ts`. */
   private worldGeometryOf(root: THREE.Object3D): { chunks: number[]; tri: number[] } {
-    root.updateWorldMatrix(true, true);
-    const chunks: number[] = [];
-    const tri: number[] = [];
-    const v = new THREE.Vector3();
-    root.traverse((m) => {
-      const mesh = m as THREE.Mesh;
-      const pos = mesh.isMesh ? mesh.geometry.getAttribute('position') : undefined;
-      if (pos === undefined) return;
-      const idx = mesh.geometry.getIndex();
-      const base = chunks.length / 3;
-      for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-        chunks.push(v.x, v.y, v.z);
-      }
-      if (idx !== null) for (let i = 0; i < idx.count; i++) tri.push(base + idx.getX(i));
-      else for (let i = 0; i < pos.count; i++) tri.push(base + i);
-    });
-    return { chunks, tri };
+    return worldGeometryOfRoot(root);
   }
 
   /**
@@ -14310,14 +14563,9 @@ export class ThreeRenderer implements Renderer {
     return this.promoteToClone(s) ?? null;
   }
 
-  /** The first point of `root`'s meshes along a ray, or null. Raycast against the frozen clone, so a hole sits on the
-   *  surface the player sees, not on the footprint's edge. */
+  /** The first point of `root`'s meshes along a ray, or null: `units/building-geometry-read.ts`. */
   private surfaceAlong(root: THREE.Object3D, origin: THREE.Vector3, dir: THREE.Vector3, far: number): THREE.Vector3 | null {
-    // A frozen clone's world matrices are refreshed by the render pass; a hit between two frames must not read stale ones.
-    root.updateWorldMatrix(true, true);
-    const ray = new THREE.Raycaster(origin, dir, 0, far);
-    const hits = ray.intersectObject(root, true);
-    return hits.length > 0 ? hits[0].point : null;
+    return surfaceAlongRoot(root, origin, dir, far);
   }
 
   /**

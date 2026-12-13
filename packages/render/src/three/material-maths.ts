@@ -52,8 +52,8 @@ import { beamShapeOps } from './units/beam-batch';
 import { rotorBlurOps, rotorSpinOps } from './units/swarm-batch';
 import { insigniaHookOf, teamHookOf, teamMarkOps, unitMarkHookOf } from './units/team-mask';
 import { insigniaCoordOps, insigniaOps } from './units/insignia';
-import { RG_MAX_WHEELS, rgBarOps, rgNormalOps, rgPhaseOps, rgVertexOps } from './units/running-gear';
-import { RG_TRACK_GEOMETRY_ATTR, RG_WHEEL_GEOMETRY_ATTR, runningGearUniformsOf } from './units/running-gear-material';
+import { RG_MATRIX_TEXEL, RG_MAX_WHEELS, RG_TRACK_TEXEL, rgBarOps, rgNormalOps, rgPhaseOps, rgVertexOps } from './units/running-gear';
+import { RG_TRACK_GEOMETRY_ATTR, RG_WHEEL_GEOMETRY_ATTR, runningGearInstancedUniformsOf, runningGearUniformsOf } from './units/running-gear-material';
 import { sootOps } from './world-materials';
 import { rimFlavourOf, rimOps, rimUniforms } from './units/rain-rim';
 import { floorOps, woundedUniforms } from './units/wounded-read';
@@ -116,6 +116,9 @@ export const MATERIAL_MATHS: MaterialMaths = {
       rgPhaseOps,
       rgBarOps,
       uniformsOf: runningGearUniformsOf,
+      instancedUniformsOf: runningGearInstancedUniformsOf,
+      trackTexel: RG_TRACK_TEXEL,
+      matrixTexel: RG_MATRIX_TEXEL,
       maxWheels: RG_MAX_WHEELS,
       wheelAttribute: RG_WHEEL_GEOMETRY_ATTR,
       trackAttribute: RG_TRACK_GEOMETRY_ATTR,
