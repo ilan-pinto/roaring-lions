@@ -56,7 +56,8 @@ moves and the count stands. The record is item 48. **The lead approved the pass 
 
 **Ruled on 13 Dec 2026, on the audit's finding A-8:** the audit's written test for when a beat may
 keep a real operation's shape is adopted, and it is written into `docs/campaign/civilian-drama.md`
-under rule 7. The record is item 49.
+under rule 7. The record is item 49. The same day the lead had one sentence taken out of the R-6
+note (item 50).
 
 ---
 
@@ -1501,6 +1502,10 @@ item 42); Idit looks at the faces at every
     This PR has not re-read the story's own beats against the test; that read is the audit's.
     Step 3 writes mission text against it. The matching edit to the campaign-historian brief is
     left to the audit's own PR.
+50. **P-29, the R-6 note** (the lead, 13 Dec 2026, on the audit's read of R-6). One sentence is
+    taken out of the note. The list of what stays fictional and unspecific is unchanged, and so is
+    the exception ruled on A-24 (item 45). No story text changes. The R-8 note has a sentence of
+    the same kind; the lead has not ruled on it.
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 
@@ -1536,10 +1541,9 @@ the appendix at the end of this file.
 5. **R-5, Sahim's questioning stays "answering questions at brigade"**: no method, place or
    result. See item 11 for the one shipped place.
 6. **R-6, a soldier's mother taken, who does not live through her captivity (revision 2).** This is the lead's
-   direction, and it is the closest this story comes to the real reference. It mirrors a pattern
-   from the real event: a captive who does not come home, and a family member serving in the war. Ruling
-   6 removed soldiers taken; this restores none. Idit is not taken, and her mother is a civilian
-   from the villages, as all thirty-two are. Every particular stays fictional and unspecific:
+   direction, and it is the closest this story comes to the real reference. Ruling 6 removed
+   soldiers taken; this restores none. Idit is not taken, and her mother is a civilian from the
+   villages, as all thirty-two are. Every particular stays fictional and unspecific:
    - no name;
    - no date;
    - no place but the lane by the post, and since 12 Dec 2026 no place where she was held;
