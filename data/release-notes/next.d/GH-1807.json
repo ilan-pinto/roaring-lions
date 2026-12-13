@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["A group ordered to move now lines up the same way for both sides on a symmetric map."]
-}
