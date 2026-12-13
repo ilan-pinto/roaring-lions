@@ -23,7 +23,9 @@ follow a UV seam, and it costs no texture memory. The boxes ride in the GLB as `
 turns with the turret: the turret meshes hang off `turret_pivot` and the shader never sees a world matrix.
 
 What this script measures (the shader needs only the numbers in `MARK`):
-  - `team_fraction`: the share of the covered surface (texel areas, like the shader sees it) the mark covers;
+  - `team_fraction`: the share of the covered surface (texel areas, like the shader sees it) the mark's two BOXES cover,
+    which the GLB declares; and `team_fraction_drawn`: the share the shader DRAWS since GH-2113 (the cloth panel, the inset
+    roof box alone, `mask_np(..., drawn=True)`);
   - `luma`: the mean LINEAR luminance of the BASE COLOUR under the mark (texels for the Lavi; area-weighted over
     the triangles' own UV texels for a variant, whose added parts have no texel area), which the hook divides by so the
     panel keeps the bake's grime and averages to the team colour;
@@ -217,10 +219,28 @@ def rasterise(parts, size):
 
 
 
-def mask_np(P, N, mark=None):
-    """True where the mark covers a point with object-space position `P` (n x 3) and normal `N`."""
+#: GH-2113 Option B (the lead's ruling of 8 Dec): the cloth panel the shader DRAWS fills the roof box inset by this share of its
+#: length at each x end, and to this share of its half-width, with no flank band. The twins: `team-mask.ts`'s
+#: `CLOTH_INSET_END` / `CLOTH_HALF_SCALE`, and the literals of `mark-pass.test.ts`'s drawn-panel oracle (which pins these).
+CLOTH_INSET_END = 0.02
+CLOTH_HALF_SCALE = 0.96
+
+
+def mask_np(P, N, mark=None, drawn=False):
+    """True where the mark covers a point with object-space position `P` (n x 3) and normal `N`.
+
+    `drawn=False` is the mark's two BOXES, which a GLB declares as `team_fraction` (the mark pass's contract, unchanged);
+    `drawn=True` is what the shader draws since GH-2113: the inset roof box alone (the cloth panel), the numpy twin of
+    `team-mask.ts`'s coverage (hard edges; the shader's one-pixel anti-alias is not area)."""
     m = MARK if mark is None else mark
     r, b = m["roof"], m["band"]
+    if drawn:
+        x0, x1 = r["x"]
+        d = (x1 - x0) * CLOTH_INSET_END
+        return (
+            (P[:, 0] >= x0 + d) & (P[:, 0] <= x1 - d) & (np.abs(P[:, 2]) <= r["z_half"] * CLOTH_HALF_SCALE)
+            & (P[:, 1] >= r["y"][0]) & (P[:, 1] <= r["y"][1]) & (N[:, 1] >= r["min_ny"])
+        )
     roof = (
         (P[:, 0] >= r["x"][0]) & (P[:, 0] <= r["x"][1]) & (np.abs(P[:, 2]) <= r["z_half"])
         & (P[:, 1] >= r["y"][0]) & (P[:, 1] <= r["y"][1]) & (N[:, 1] >= r["min_ny"])
@@ -232,7 +252,7 @@ def mask_np(P, N, mark=None):
     return roof | band
 
 
-def triangle_fraction(parts, mark_def, luma_img=None, roles=MARK_ROLES):
+def triangle_fraction(parts, mark_def, luma_img=None, roles=MARK_ROLES, drawn=False):
     """The mark's share of the TRIANGLE area of every live mesh, ADDED GEOMETRY INCLUDED.
 
     `measure` counts texels, and a part UV-pinned to one bake texel (the Ambush Tank's net, the command Lavi's
@@ -250,7 +270,7 @@ def triangle_fraction(parts, mark_def, luma_img=None, roles=MARK_ROLES):
         area = 0.5 * np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1)
         total += float(area.sum())
         if p["name"] in roles:
-            hit = mask_np(t.mean(axis=1), n, mark_def)
+            hit = mask_np(t.mean(axis=1), n, mark_def, drawn)
             marked += float(area[hit].sum())
             if luma_img is not None and hit.any():
                 # the bake under a (pinned) triangle is the texel at its UV centroid
@@ -292,6 +312,7 @@ def measure(glb_path, kit_path, size=SIZE, vehicle="mbt_lavi"):
     N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
     carries = np.isin(part, [names.index(x) for x in roles])
     mask = mask_np(P, N, mark_def) & carries
+    drawn_mask = mask_np(P, N, mark_def, drawn=True) & carries
     # texel surface area = |Pu x Pv| / size^2 per triangle
     area_tri = []
     for p in parts:
@@ -310,6 +331,7 @@ def measure(glb_path, kit_path, size=SIZE, vehicle="mbt_lavi"):
     texel_area = flat[gidx] / float(size * size)
     total = float(texel_area.sum())
     marked = float(texel_area[mask].sum())
+    drawn_marked = float(texel_area[drawn_mask].sum())
 
     # the bake under the mark
     js, bin_ = g.js, g.bin
@@ -343,6 +365,8 @@ def measure(glb_path, kit_path, size=SIZE, vehicle="mbt_lavi"):
         if kit_uvs != pinned:
             raise SystemExit(f"the kit source pins {sorted(kit_uvs)}, MARK excludes {sorted(pinned)} -- review exclude_uv")
     tri_fraction, tri_marked, tri_total, tri_luma = triangle_fraction(parts, mark_def, luma_img, roles)
+    drawn_tri = triangle_fraction(parts, mark_def, None, roles, drawn=True)[0]
+    drawn_texel = drawn_marked / total
     if BASIS[vehicle] == "triangle":
         luma = tri_luma
     texel_fraction = marked / total
@@ -352,6 +376,10 @@ def measure(glb_path, kit_path, size=SIZE, vehicle="mbt_lavi"):
         team_fraction_basis=BASIS[vehicle],
         team_fraction_texel=round(texel_fraction, 5),
         team_fraction_triangle=round(tri_fraction, 5),
+        # GH-2113: the cloth panel the shader draws, on the vehicle's declared basis and on both (a report; the gate is TS)
+        team_fraction_drawn=round(drawn_tri if BASIS[vehicle] == "triangle" else drawn_texel, 5),
+        team_fraction_drawn_texel=round(drawn_texel, 5),
+        team_fraction_drawn_triangle=round(drawn_tri, 5),
         team_area_tri_m2=round(tri_marked, 4),
         surface_area_tri_m2=round(tri_total, 4),
         team_area_m2=round(marked, 4),

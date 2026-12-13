@@ -1429,7 +1429,7 @@ def texture_census(meshes_root, missions_dir, vehicles_dir=None):
 # The kit is merged INTO the host geometry at runtime and its parts have no UVs of their own (the kit pass pins
 # every one onto one of three bake texels), so the shader excludes a fragment whose UV is within
 # `exclude_radius` of a pin: every kit UV in the file must lie inside one.
-MARK_FRACTION_BAND = (0.015, 0.025)
+MARK_FRACTION_BAND = (0.01, 0.025)  # TEAM_FRACTION_BAND's twin (mark-contract.ts); floor 1.0% by the lead's ruling of 8 Dec (GH-2113)
 #: The vehicles that MUST carry a mark: the Lavi (the pilot) and the two variants cut from its hull (the lead, 2 Nov:
 #: the camo Lavi and the officer tank; 3 Nov: the Namer, Eitan and Kipod). Pinned against `MARK_RECIPES` (mark-contract.ts) by `mark-pass.test.ts`.
 MARK_REQUIRED = ("mbt_lavi", "mbt_lavi_camo", "officer_armour", "ifv_namer", "apc_eitan", "apc_kipod")
