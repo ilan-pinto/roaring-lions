@@ -54,6 +54,22 @@ describe('the far-zoom shadow reading (GH-2067)', () => {
     expect(censusVerdict(report([100, 100, 100], [3100, 3100, 3100], 250, 1030, null), BUDGET, []).kind).toBe('instrument');
   });
 
+  it('the shipped pin passes the CI reading it was taken from and refuses the figures back in the pass', () => {
+    // CI ci.yml run 49146966285 (the PR merged with dev at f5157b5fa), SwiftShader, two pages, to the call: empty scene 131 calls,
+    // 31 of them shadow; at the 300 checkpoint 2164 calls, 610 shadow at zoom 1 and 142 at zoom 0.5, 267 living. LITERALS, not
+    // CENSUS_BUDGET's own fractions: the oracle must not import what it checks.
+    const ci = (farShadow: number): BackendReport => ({
+      backend: 'three',
+      quality: 'high',
+      canvas: { cssWidth: 1280, cssHeight: 720, pixelRatio: 1, bufferWidth: 1280, bufferHeight: 720 },
+      emptyCensus: { calls: [131, 131], triangles: [1, 1], shadowCalls: [31, 31] },
+      checkpoints: [checkpoint(300, 267, [2164, 2164], 610, farShadow)],
+    });
+    expect(censusVerdict(ci(142), CENSUS_BUDGET, []).kind).toBe('pass');
+    // FAR_SHADOW_ZOOM 0.0 (the mutation run on CI at 2444f72d1): the far pass reads what play zoom reads
+    expect(censusVerdict(ci(610), CENSUS_BUDGET, []).kind).toBe('over-budget');
+  });
+
   it('is pinned: finite and held to a band no wider than the play-zoom shadow figure', () => {
     expect(Number.isFinite(CENSUS_BUDGET.farShadowPerUnit)).toBe(true);
     expect(CENSUS_BUDGET.farShadowTolerance).toBeLessThanOrEqual(CENSUS_BUDGET.shadowTolerance);

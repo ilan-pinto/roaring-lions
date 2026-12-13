@@ -82,9 +82,11 @@ export const CENSUS_BUDGET: CensusBudget = {
   // 31 measured, as `maxEmptyCalls` leaves room for a prop or two.
   maxEmptyShadowCalls: 35,
   // GH-2067: foot figures leave the sun's depth pass below zoom 0.6, so the play-zoom figure above never moves. This is
-  // the same checkpoint read at zoom 0.5 (`FAR_CENSUS_ZOOM`): (551 - 31) / 267 = 1.948, 551 of the calls at the 300
-  // checkpoint being the sun's depth pass, against 1019 at zoom 1. Read on SwiftShader, two pages, to the call (ci run 47643819865).
-  farShadowPerUnit: 520 / 267,
+  // the same checkpoint read at zoom 0.5 (`FAR_CENSUS_ZOOM`): (142 - 31) / 267 = 0.416, 142 of the calls at the 300
+  // checkpoint being the sun's depth pass, against 610 at zoom 1. Read on SwiftShader, two pages, to the call (ci run 49146966285,
+  // the branch merged with dev). First pinned at 1.948 (551 against 1019, ci run 47643819865) before dev's vehicle instancing
+  // lowered the play-zoom figure: the far cut takes the same 468 calls out on both bases, so the move is the base, not this change.
+  farShadowPerUnit: 111 / 267,
   farShadowTolerance: 0.02,
 };
 
