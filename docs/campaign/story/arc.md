@@ -1,6 +1,6 @@
 # Roaring Lions: the campaign story arc (GH-2176, step 1 of 3)
 
-**Date:** 2026-12-09 · **Author:** `campaign-designer` · **Status:** proposal for the lead.
+**Date:** 2026-12-09 · **Author:** `campaign-designer` · **Status:** the design record; the story written from it (`README.md`) was approved by the lead on 13 Dec 2026.
 **Hands to:** `narrative-designer` (the prose: `README.md` beside this file), then step 2 (mapping each hook to a field). This file is the design record behind the prose.
 **Written against:** the player-facing text of all 49 missions as it stands with PR 2133 and PR 2137 applied, `storyline.md`,
 the Long Ground arc and its Act IV rulings (approved 22 Nov), ruling 6 (b1, "the night the road was

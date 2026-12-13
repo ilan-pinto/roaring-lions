@@ -1,8 +1,9 @@
 # The Count: the Roaring Lions campaign, told as a story
 
-**Status:** GH-2176 step 1, revision 4, with the lead's rulings of 9, 10, 11 and 12 Dec 2026. The lead has
-approved the spine, *The Count* (O-1), and ruled every open decision, O-1 to O-11. Nothing here is
-canon until the lead approves the whole document.
+**Status:** GH-2176 step 1, revision 4, with the lead's rulings of 9 to 13 Dec 2026. The lead has
+approved the spine, *The Count* (O-1), and ruled every open decision, O-1 to O-11. **The lead
+approved the whole document on 13 Dec 2026, and it is canon for step 3.** No in-game text has been
+rewritten yet.
 
 This is the campaign told as one story, in campaign order. It follows the designed run, where every
 objective is done, primaries and secondaries alike. Mission numbers match the campaign, from 0
@@ -11,7 +12,7 @@ next mission. The tag after the hook says whether the game already shows it (`[s
 whether a story line has to be written into an existing text field in step 3 (`[new: field]`).
 `[structural: ...]` marks a beat that text alone cannot carry: it needs a schema, roster, code or
 art change. `[prose]` marks a beat told only in this document, with no game text proposed for it.
-No in-game text will be rewritten from this until the lead approves it. The beat-by-beat design
+In-game text is rewritten from this in step 3, and not before. The beat-by-beat design
 behind it is `arc.md`, beside this file.
 
 **Revision 2** weaves a personal story for Shai and Idit through the war, at the lead's request:
