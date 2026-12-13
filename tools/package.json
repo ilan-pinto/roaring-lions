@@ -111,7 +111,8 @@
     "bot": "tsx src/net/bot.ts",
     "net:rejoin-measure": "tsx src/net/rejoin-measure.ts",
     "net:budget": "tsx src/net/budget-measure.ts",
-    "net:soak": "tsx src/net/soak.ts"
+    "net:soak": "tsx src/net/soak.ts",
+    "net:capacity": "tsx src/net/relay-capacity.ts"
   },
   "dependencies": {
     "@lions/data": "workspace:*",
@@ -131,7 +132,7 @@
     "jpeg-js": "0.4.4",
     "meshoptimizer": "1.1.1",
     "pixelmatch": "^7.2.0",
-    "playwright": "^1.65.1",
+    "playwright": "^1.65.2",
     "pngjs": "^7.0.0",
     "tsx": "^4.23.15",
     "ws": "8.23.1",

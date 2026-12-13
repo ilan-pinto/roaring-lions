@@ -153,7 +153,9 @@ def update(root, raw_roots):
         if f not in origin:
             print(f"meshy_identifier: {f} is in the manifest but not Meshy-origin in the register; left for a person", file=sys.stderr)
     for entry in files.values():
-        for s in entry["sources"]:
+        # GH-2017: a derived entry (`derived_from`, a twin our code made from another manifest file) has no sources of its
+        # own; it resolves to its parent's (tools/src/meshes/meshy-identifier.ts) and is left exactly as written.
+        for s in entry.get("sources", []):
             if s.get("generator") is None:
                 s["generator"] = raw_generator(raw_roots, s.get("folder"))
     manifest["files"] = dict(sorted(files.items()))
@@ -166,7 +168,9 @@ def update(root, raw_roots):
         json.dump(dict(sorted(manifest.items())), fh, indent=2)
         fh.write("\n")
     complete = sum(1 for e in files.values() if is_complete(e))
-    print(f"meshy_identifier: {len(files)} Meshy-origin files, {complete} complete, {len(files) - complete} pending")
+    derived = sum(1 for e in files.values() if "derived_from" in e)
+    print(f"meshy_identifier: {len(files)} Meshy-origin files, {complete} complete, {len(files) - complete - derived} pending, "
+          f"{derived} derived (each resolves to its parent)")
 
 
 def main(argv=None):

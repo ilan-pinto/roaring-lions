@@ -120,6 +120,31 @@ def main():
     if not ok:
         bad.append("skip named")
 
+    # GH-2156: the theme and its two beds are marked "licence unconfirmed (item 3)", and the commercial gate holds
+    # them back as it holds the voices: the marker has to be one the gate reads.
+    unc = "licence unconfirmed (item 3)"
+    man = {"music": {"tracks": [{"file": "music/t.mp3", "source": unc}, {"file": "music/ok.mp3", "source": "recorded by the lead, cleared"}],
+                     "beds": beds(calm=bed("calm", source=unc), battle=bed("battle", source=unc))}}
+    stripped, excluded = mod.commercial_manifest(man)
+    ok = (
+        [t["file"] for t in stripped["music"]["tracks"]] == ["music/ok.mp3"]
+        and stripped["music"]["beds"] == {}
+        and sorted(excluded) == sorted(["music/t.mp3", "music/t_calm.ogg", "music/t_calm.m4a", "music/t_battle.ogg", "music/t_battle.m4a"])
+    )
+    print(f"{'ok  ' if ok else 'FAIL'} the commercial manifest strips a theme and both beds marked 'licence unconfirmed'" + ("" if ok else f" -- got {stripped['music']}, {excluded}"))
+    if not ok:
+        bad.append("commercial strips the unconfirmed theme")
+    f = []
+    mod.check_commercial(man, f)
+    check("the commercial gate names every unconfirmed music file", f, "music/t.mp3")
+    ok = len(f) == 3
+    print(f"{'ok  ' if ok else 'FAIL'} the gate flags the theme and both beds, three in all" + ("" if ok else f" -- got {f}"))
+    if not ok:
+        bad.append("three flagged")
+    f = []
+    mod.check_commercial({"music": {"tracks": [{"file": "music/ok.mp3", "source": "licence confirmed in writing"}]}}, f)
+    check("a confirmed track is not flagged", f, None)
+
     if bad:
         print(f"\n{len(bad)} music-bed case(s) failed", file=sys.stderr)
         return 1
