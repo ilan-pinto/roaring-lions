@@ -122,6 +122,44 @@ function missionChecks(r: Reading, b: MemoryBudget): Verdict[] {
   return ceilingChecks(r, { ...b.mission, jsTotalMiB: cls.jsTotalMiB }, `mission, map ${size}: class ${cls.name}`);
 }
 
+/** The leak checks: every menu reached AFTER leaving a mission, against the FIRST menu. Shared by `judge` (the dev-server walk)
+ *  and `judgeTab` (the desktop walk), so one rule judges both. */
+function leakChecks(menu: Reading, afters: readonly Reading[], leak: MemoryBudget['leak']): Verdict[] {
+  const out: Verdict[] = [];
+  for (const r of afters) {
+    const dj = r.js.jsTotal - menu.js.jsTotal;
+    const dg = r.gpu.liveBytes - menu.gpu.liveBytes;
+    const pj = (100 * dj) / menu.js.jsTotal;
+    const pg = menu.gpu.liveBytes > 0 ? (100 * dg) / menu.gpu.liveBytes : dg > 0 ? Infinity : 0;
+    const sign = (x: number): string => (x >= 0 ? '+' : '');
+    out.push({
+      ok: pj <= leak.jsOverMenuPct,
+      detail:
+        `${r.label}: JS ${sign(dj)}${f(dj)} MiB (${sign(pj)}${pj.toFixed(1)}%) over the first menu's ` +
+        `${f(menu.js.jsTotal)} <= +${leak.jsOverMenuPct}% (leak)`,
+    });
+    out.push({
+      ok: pg <= leak.gpuOverMenuPct,
+      detail:
+        `${r.label}: GPU ${sign(dg)}${f(dg)} MiB (${sign(pg)}${pg.toFixed(1)}%) over the first menu's ` +
+        `${f(menu.gpu.liveBytes)} <= +${leak.gpuOverMenuPct}% (leak)`,
+    });
+    out.push({
+      ok: r.gpu.liveContexts <= menu.gpu.liveContexts,
+      detail: `${r.label}: ${r.gpu.liveContexts} live WebGL context(s) <= the menu's ${menu.gpu.liveContexts} (leak)`,
+    });
+    out.push({
+      ok: r.dom.nodes - menu.dom.nodes <= leak.maxExtraNodes,
+      detail: `${r.label}: ${r.dom.nodes} DOM nodes, ${r.dom.nodes - menu.dom.nodes} over the first menu's ${menu.dom.nodes} <= ${leak.maxExtraNodes} (leak)`,
+    });
+    out.push({
+      ok: r.gpu.retainedLostContexts <= leak.maxRetainedLostContexts,
+      detail: `${r.label}: ${r.gpu.retainedLostContexts} released context(s) still reachable after GC <= ${leak.maxRetainedLostContexts} (leak)`,
+    });
+  }
+  return out;
+}
+
 /** Every check, in walk order. A walk with no `menu` reading, or with no
  *  mission at all, is not judged as a pass: it fails, naming what is missing. */
 export function judge(readings: readonly Reading[], b: MemoryBudget): Verdict[] {
@@ -140,39 +178,99 @@ export function judge(readings: readonly Reading[], b: MemoryBudget): Verdict[] 
     else if (r.label === 'board') out.push(...ceilingChecks(r, b.board, 'board'));
     else if (r.label.startsWith('mission ')) out.push(...missionChecks(r, b));
   }
-  for (const r of afters) {
-    const dj = r.js.jsTotal - menu.js.jsTotal;
-    const dg = r.gpu.liveBytes - menu.gpu.liveBytes;
-    const pj = (100 * dj) / menu.js.jsTotal;
-    const pg = menu.gpu.liveBytes > 0 ? (100 * dg) / menu.gpu.liveBytes : dg > 0 ? Infinity : 0;
-    const sign = (x: number): string => (x >= 0 ? '+' : '');
-    out.push({
-      ok: pj <= b.leak.jsOverMenuPct,
-      detail:
-        `${r.label}: JS ${sign(dj)}${f(dj)} MiB (${sign(pj)}${pj.toFixed(1)}%) over the first menu's ` +
-        `${f(menu.js.jsTotal)} <= +${b.leak.jsOverMenuPct}% (leak)`,
-    });
-    out.push({
-      ok: pg <= b.leak.gpuOverMenuPct,
-      detail:
-        `${r.label}: GPU ${sign(dg)}${f(dg)} MiB (${sign(pg)}${pg.toFixed(1)}%) over the first menu's ` +
-        `${f(menu.gpu.liveBytes)} <= +${b.leak.gpuOverMenuPct}% (leak)`,
-    });
-    out.push({
-      ok: r.gpu.liveContexts <= menu.gpu.liveContexts,
-      detail: `${r.label}: ${r.gpu.liveContexts} live WebGL context(s) <= the menu's ${menu.gpu.liveContexts} (leak)`,
-    });
-    out.push({
-      ok: r.dom.nodes - menu.dom.nodes <= b.leak.maxExtraNodes,
-      detail: `${r.label}: ${r.dom.nodes} DOM nodes, ${r.dom.nodes - menu.dom.nodes} over the first menu's ${menu.dom.nodes} <= ${b.leak.maxExtraNodes} (leak)`,
-    });
-    out.push({
-      ok: r.gpu.retainedLostContexts <= b.leak.maxRetainedLostContexts,
-      detail: `${r.label}: ${r.gpu.retainedLostContexts} released context(s) still reachable after GC <= ${b.leak.maxRetainedLostContexts} (leak)`,
-    });
-  }
+  out.push(...leakChecks(menu, afters, b.leak));
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// GH-2070: the desktop build's PER-TAB LOGICAL memory budget (V8 heap plus ArrayBuffers, the GL ledger and decoded bitmaps), measured in plain
+// Chromium under Playwright, not in Electron's own processes (the menu leak baseline is the FIRST menu of the walk).
+//
+// The desktop build (GH-2079, `tools/desktop/`) is the production bundle in Electron's Chromium, one renderer for the whole
+// session, so what matters is what ONE tab holds: the JS heap with its ArrayBuffers, the GPU ledger (every byte the page
+// asked WebGL for) and the decoded ImageBitmaps still reachable. These three are logical bytes: the ledger and the bitmap
+// count agree between Metal and SwiftShader to 0.1 MiB, and the JS heap is V8's own. The process total is NOT in this budget:
+// it depends on the rasteriser (SwiftShader keeps every texture in the GPU process's heap) and on the OS's accounting, and
+// `MEMORY_BUDGETS` already holds it for the dev walk.
+//
+// Why a second set of ceilings at all: `MEMORY_BUDGETS` judge the dev server, whose JS carries vite's module text, and its
+// GPU ceiling (1,015 MiB) was set at x1.15 over a reading that has since grown to within 5.7% of it. The tab budget is
+// measured on `--serve=preview`, the bundle the desktop ships, and it adds the one check no per-component ceiling makes: the
+// TAB TOTAL (JS + GPU + bitmaps), so growth spread over all three, each under its own ceiling, still fails.
+//
+// Ceilings are the largest reading of each kind x a margin, rounded UP to a whole MiB (`TAB_MARGIN`). No ceiling here is
+// looser than the one `MEMORY_BUDGETS` holds for the same kind and component.
+export interface TabCeiling {
+  jsTotalMiB: number;
+  gpuMiB: number;
+  bitmapsMiB: number;
+  /** JS heap + ArrayBuffers + GPU ledger + decoded bitmaps, summed on the same reading. */
+  tabMiB: number;
+}
+
+export interface DesktopTabBudget {
+  conditions: string;
+  menu: TabCeiling;
+  /** A menu reached AFTER leaving a mission: its JS (the Rapier module, resident for the page once loaded) is higher. */
+  menuAfter: TabCeiling;
+  board: TabCeiling;
+  /** Every mission checkpoint, for a map up to `MISSION_MAX_TILES`. */
+  mission: TabCeiling;
+  leak: MemoryBudget['leak'];
+}
+
+/** The largest map the mission ceilings were measured on (all three walked missions are 48x48). A bigger map grows JS about
+ *  6 KiB a tile (GH-1816), so it is refused rather than judged against a number that never saw one. */
+export const TAB_MISSION_MAX_TILES = 48 * 48;
+
+/** The tab total of one reading, in bytes. */
+export function tabBytes(r: Reading): number {
+  return r.js.jsTotal + r.gpu.liveBytes + r.gpu.ledger.bitmaps.bytes;
+}
+
+function tabChecks(r: Reading, c: TabCeiling, kind: string): Verdict[] {
+  return [
+    { ok: r.js.jsTotal <= c.jsTotalMiB * MiB, detail: `${r.label}: JS heap + ArrayBuffers ${f(r.js.jsTotal)} MiB <= ${c.jsTotalMiB} (desktop tab, ${kind})` },
+    { ok: r.gpu.liveBytes <= c.gpuMiB * MiB, detail: `${r.label}: GPU ledger ${f(r.gpu.liveBytes)} MiB <= ${c.gpuMiB} (desktop tab, ${kind})` },
+    {
+      ok: r.gpu.ledger.bitmaps.bytes <= c.bitmapsMiB * MiB,
+      detail: `${r.label}: decoded ImageBitmaps ${f(r.gpu.ledger.bitmaps.bytes)} MiB <= ${c.bitmapsMiB} (desktop tab, ${kind})`,
+    },
+    { ok: tabBytes(r) <= c.tabMiB * MiB, detail: `${r.label}: tab total (JS + GPU + bitmaps) ${f(tabBytes(r))} MiB <= ${c.tabMiB} (desktop tab, ${kind})` },
+  ];
+}
+
+/** The desktop tab budget against a walk made on the production bundle. Like `judge`, a walk with no baseline menu or no
+ *  mission is not a pass; and the leak checks are `judge`'s, unchanged. */
+export function judgeTab(readings: readonly Reading[], b: DesktopTabBudget): Verdict[] {
+  const menu = readings.find((r) => r.label === 'menu');
+  if (!menu) return [{ ok: false, detail: 'no "menu" reading -- the leak baseline is missing' }];
+  const missions = readings.filter((r) => r.label.startsWith('mission '));
+  const afters = readings.filter((r) => r.label.startsWith('menu after '));
+  if (missions.length === 0 || afters.length !== missions.length) {
+    return [{ ok: false, detail: `${missions.length} mission reading(s) and ${afters.length} after-leave reading(s): nothing to judge` }];
+  }
+  const out: Verdict[] = [];
+  for (const r of readings) {
+    if (r.label.startsWith('menu after ')) out.push(...tabChecks(r, b.menuAfter, 'menu after a mission'));
+    else if (r.label === 'menu' || r.label.startsWith('menu ')) out.push(...tabChecks(r, b.menu, 'menu'));
+    else if (r.label === 'board') out.push(...tabChecks(r, b.board, 'board'));
+    else if (r.label.startsWith('mission ')) {
+      const tiles = r.sim === null ? 0 : r.sim.width * r.sim.height;
+      if (tiles > TAB_MISSION_MAX_TILES) {
+        out.push({ ok: false, detail: `${r.label}: map ${r.sim?.width}x${r.sim?.height} (${tiles} tiles) is larger than the ${TAB_MISSION_MAX_TILES} tiles the desktop tab ceilings were measured on` });
+      }
+      out.push(...tabChecks(r, b.mission, 'mission'));
+    }
+  }
+  out.push(...leakChecks(menu, afters, b.leak));
+  return out;
+}
+
+/** Margins over the largest reading of each kind, for the desktop tab budget. The ledger and the bitmap count are exact
+ *  (what was ASKED for, the same on every run and machine), so the ledger margin is the smallest; JS moves a MiB or so run to
+ *  run; the tab total carries the ledger's, which is nearly all of it. */
+export const TAB_MARGIN = { js: 1.1, gpu: 1.05, bitmaps: 1.15, tab: 1.05 } as const;
 
 /** Margins over the largest reading of each kind: JS and the process total
  *  move run to run, the GL ledger does not (it counts what was ASKED for, so
@@ -288,7 +386,15 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     // consecutive green dev `memory` jobs: run 45765636646 (job 139766903929), run 45784606810 (job 139788102760),
     // run 45789675144 (job 139810410817). Worst mission reading of the three: umm_zeitoun_4 138.2 MiB (qarn_hadid_3
     // 133.0-133.5, khan_rafid_3 128.7), 15.8 MiB under 154. No other limit moved. Was 160.
-    mission: { jsTotalMiB: 154, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 },
+    // GH-2177 ratchet (R7), 11 Dec 2026, DOWN only, from ONE run: dev's push `memory` job on 6745f7ec5 (the geometry
+    // hold, PR 2180; run 48703957421, job 149710301666). Worst mission reading of its three maps: JS 119.2 MiB
+    // (umm_zeitoun_4; qarn_hadid_3 114.8, khan_rafid_3 110.2) and decoded bitmaps 128.0 (khan_rafid_3; 64.0 and 80.0).
+    // The PR-event job on the same tree read 118.5 and the same bitmaps, so the one run is not an outlier. Margins are
+    // `MARGIN` unchanged: JS x1.25 (119.2 -> 148.99, up to 149) and bitmaps x1.15 (128.0 -> 147.2, up to 148). Mission
+    // JS 154 -> 149, mission bitmaps 161 -> 148. Not moved, because the same margin gives a number ABOVE today's:
+    // menu / board / menu-after JS (53.5 x1.25 = 66.9 over 65; 26.5 x1.25 = 33.1 over 27; 62.9 x1.25 = 78.6 over 78),
+    // every GPU and process ceiling, and the leak percentages. Was 154 and 161.
+    mission: { jsTotalMiB: 149, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 148 },
     // lead ruling 20 Nov 2026 (GH-1400): the JS leak bound +20% -> +25%, for the same Rapier module (about 5-9 MiB
     // resident, one time): the three readings above are +24.8 / +20.3 / +21.9% over the first menu's 62.2 MiB. The GPU
     // bound (+2%), the live-context, DOM-node and released-context limits are unchanged. Was 20.
@@ -320,5 +426,44 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
       { maxTiles: 128 * 128, jsTotalMiB: 512, name: 'up to 128x128' },
     ],
     leak: { jsOverMenuPct: 30, gpuOverMenuPct: 2, maxRetainedLostContexts: 0, maxExtraNodes: 50 },
+  },
+};
+
+/** GH-2070, PROPOSED (the lead rules on a ceiling): SwiftShader, 1400x900 @1x, `--serve=preview` (the production bundle the desktop
+ *  ships), `qarn_hadid_3_clearance` / `umm_zeitoun_4_clearance` / `khan_rafid_3_clearance` at 120 s of play, n=3 walks (2026-12-08,
+ *  one container; docs/PERFORMANCE.md, "The desktop tab budget"). Largest reading of each kind over the three walks, MiB:
+ *    menu       JS 50.47  GPU 239.35  bitmaps 0    tab 289.83
+ *    menu after JS 59.83  GPU 239.35  bitmaps 0    tab 299.18
+ *    board      JS 15.91  GPU 138.25  bitmaps 0    tab 154.16
+ *    mission    JS 135.36 GPU 960.44  bitmaps 128  tab 1175.80   (JS: umm_zeitoun_4; GPU: umm_zeitoun_4; bitmaps: khan_rafid_3)
+ *  The GPU ledger and the bitmaps read the same bytes in all three walks. Each ceiling = that x `TAB_MARGIN`, rounded up
+ *  (`memory-tab-budget.test.ts` recomputes all sixteen from these literals).
+ *
+ *  `darwin-arm64-metal`, PROPOSED, walked by RL Old Mac the same day: ANGLE Metal on an M3 Pro, 1400x900 @1x, `vite preview` of the production
+ *  bundle at e5cdd8f0f, 120 s a mission, n=3, music off. Largest readings (MiB; JS / GPU / bitmaps / tab):
+ *    menu 52.10 / 239.35 / 0 / 291.45;  menu after 60.82 / 239.35 / 0 / 300.17;  board 16.37 / 138.22 / 0 / 154.59;
+ *    mission 131.95 (umm_zeitoun_4) / 960.44 (umm_zeitoun_4) / 128 (khan_rafid_3) / 1,172.40 (umm_zeitoun_4)
+ *  The ledger and the bitmaps match SwiftShader (board GPU 138.22 against 138.25); the JS is a little higher at the menu and board and
+ *  lower in a mission, and spread 1 MiB or less run to run. The same margins, so the same arithmetic. */
+export const DESKTOP_TAB_BUDGETS: Readonly<Record<string, DesktopTabBudget>> = {
+  'linux-x64-swiftshader': {
+    conditions:
+      'linux-x64-swiftshader: SwiftShader, 1400x900 @1x, production bundle (vite preview), n=3 walks of qarn_hadid_3 / umm_zeitoun_4 / khan_rafid_3 at 120 s; ' +
+      'margins JS x1.10 GPU x1.05 bitmaps x1.15 tab total x1.05; leak bounds are the dev budget\'s',
+    menu: { jsTotalMiB: 56, gpuMiB: 252, bitmapsMiB: 16, tabMiB: 305 },
+    menuAfter: { jsTotalMiB: 66, gpuMiB: 252, bitmapsMiB: 16, tabMiB: 315 },
+    board: { jsTotalMiB: 18, gpuMiB: 146, bitmapsMiB: 16, tabMiB: 162 },
+    mission: { jsTotalMiB: 149, gpuMiB: 1009, bitmapsMiB: 148, tabMiB: 1235 },
+    leak: MEMORY_BUDGETS['linux-x64-swiftshader'].leak,
+  },
+  'darwin-arm64-metal': {
+    conditions:
+      'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, production bundle (vite preview), n=3 walks of qarn_hadid_3 / umm_zeitoun_4 / khan_rafid_3 at 120 s; ' +
+      'margins JS x1.10 GPU x1.05 bitmaps x1.15 tab total x1.05; leak bounds are the dev budget\'s',
+    menu: { jsTotalMiB: 58, gpuMiB: 252, bitmapsMiB: 16, tabMiB: 307 },
+    menuAfter: { jsTotalMiB: 67, gpuMiB: 252, bitmapsMiB: 16, tabMiB: 316 },
+    board: { jsTotalMiB: 19, gpuMiB: 146, bitmapsMiB: 16, tabMiB: 163 },
+    mission: { jsTotalMiB: 146, gpuMiB: 1009, bitmapsMiB: 148, tabMiB: 1232 },
+    leak: MEMORY_BUDGETS['darwin-arm64-metal'].leak,
   },
 };

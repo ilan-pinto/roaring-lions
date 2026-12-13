@@ -776,6 +776,10 @@
         }
       ]
     },
+    "art/meshes/buildings/shanty_lod1.glb": {
+      "derived_from": "art/meshes/buildings/shanty.glb",
+      "how": "GH-2017 LOD1 twin: tools/buildings/author_shanty_lod1.py decimates shanty.glb and box-filters its base-colour bake; no Meshy task of its own"
+    },
     "art/meshes/buildings/shanty_wreck.glb": {
       "verified": false,
       "sources": [

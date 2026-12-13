@@ -1,0 +1,35 @@
+{
+  "request": {
+    "cli": "meshy-cli 0.8.9 (global install), run by RL Mac",
+    "kind": "image-to-image",
+    "mode": "i2i",
+    "prompt": "A cylindrical galvanised steel water tank standing on a low steel frame with a short ladder, a filler cap and a float-valve pipe, three-quarter view on a plain neutral grey background, lit evenly and softly with no cast shadows and no painted shadows, in the matte weathered painted-metal finish of the reference. Separate readable parts. No text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, extra or fused parts.",
+    "refs": "style ref apc_eitan.png sha256 3c7d2874d9c24a42..; nano-banana-2"
+  },
+  "response": {
+    "id": "01a24133-c565-7055-8d03-297f11001027",
+    "type": "image-to-image",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796390242238,
+    "started_at": 1796390242251,
+    "finished_at": 1796390256150,
+    "expires_at": 1796649456150,
+    "image_urls": [
+      "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/uploads/image_01a24133-c565-7055-8d03-297f11001027_0.png"
+    ],
+    "consumed_credits": 6,
+    "ai_model": "nano-banana-2",
+    "prompt": "A cylindrical galvanised steel water tank standing on a low steel frame with a short ladder, a filler cap and a float-valve pipe, three-quarter view on a plain neutral grey background, lit evenly and softly with no cast shadows and no painted shadows, in the matte weathered painted-metal finish of the reference. Separate readable parts. No text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, extra or fused parts."
+  },
+  "consumed_credits": 6,
+  "timestamps": {
+    "created_at": 1796390242238,
+    "started_at": 1796390242251,
+    "finished_at": 1796390256150
+  },
+  "usd_estimated": 0.12,
+  "ledger_budget": "gh2049",
+  "ledger_plan": "unknown"
+}

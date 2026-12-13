@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { Sim } from '@lions/sim';
@@ -85,6 +87,48 @@ describe('releaseAfterUpload', () => {
     draw(renderer(), g);
     expect(buildInventory([['g', root]]).groups[0].geometryBytes).toBe(before);
     expect(before).toBe(48 + 48 + 24);
+  });
+
+  it('the inventory reports what the heap still holds apart from what the GPU holds (GH-2177)', () => {
+    // Red if `heldBytes` is summed from `attributeBytes` (the declared size) instead of the live arrays.
+    const g = releaseAfterUpload(quad());
+    const root = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+    const first = buildInventory([['g', root]]).groups[0];
+    expect(first.heldBytes).toBe(120);
+    expect(first.geometryBytes).toBe(120);
+    draw(renderer(), g);
+    const after = buildInventory([['g', root]]).groups[0];
+    expect(after.heldBytes).toBe(0);
+    expect(after.geometryBytes).toBe(120);
+  });
+});
+
+describe('an interleaved geometry (a GLB with a byte stride)', () => {
+  // GH-2177: a rigged figure's attributes may share ONE buffer; three uploads it, and calls back, once, on the buffer.
+  const interleaved = (): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry();
+    // x y z nx ny nz per vertex, four vertices
+    const buf = new THREE.InterleavedBuffer(
+      new Float32Array([0, 0, 0, 0, 1, 0, 4, 0, 0, 0, 1, 0, 4, 0, 4, 0, 1, 0, 0, 0, 4, 0, 1, 0]), 6);
+    g.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0));
+    g.setAttribute('normal', new THREE.InterleavedBufferAttribute(buf, 3, 3));
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1));
+    return g;
+  };
+
+  it('drops the shared buffer once, at its upload, and still counts what it held', () => {
+    // Red if `releaseAfterUpload` goes back to arming only `BufferAttribute`s (an interleaved geometry keeps its bytes).
+    const g = releaseAfterUpload(interleaved());
+    const pos = g.attributes.position as THREE.InterleavedBufferAttribute;
+    expect(pos.data.array).not.toBeNull();
+    const root = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+    const before = buildInventory([['g', root]]).groups[0].geometryBytes;
+    expect(before).toBe(96 + 12);
+    expect(draw(renderer(), g)).toBe(2);
+    expect(pos.data.array as unknown).toBeNull();
+    expect(isReleased(pos)).toBe(true);
+    expect(attributeBytes(pos)).toBe(96);
+    expect(buildInventory([['g', root]]).groups[0].geometryBytes).toBe(before);
   });
 });
 
@@ -269,3 +313,25 @@ describe('a lost graphics context that comes back (GH-1819, review of cut B)', (
 function rowsOf(layer: ChunkedMeshLayer): THREE.BufferAttribute[] {
   return layer.chunkMeshes.flatMap((m) => [...Object.values(m.geometry.attributes), m.geometry.index].filter((a): a is THREE.BufferAttribute => a instanceof THREE.BufferAttribute));
 }
+
+describe('the WebGPU backends do not run the upload hook (GH-2177, the steward\'s S4)', () => {
+  /** Whether `source` calls `onUploadCallback` outside a `//` comment. */
+  const callsHook = (source: string): boolean => source.split('\n').some((line) => /^[^/]*\bonUploadCallback\s*\(/.test(line.replace(/\/\/.*$/, '')));
+
+  it('the scan sees a live call and ignores a commented one', () => {
+    // Red if the scan goes blind: both of its halves are asserted on constructed lines.
+    expect(callsHook('\t\tattribute.onUploadCallback();')).toBe(true);
+    expect(callsHook('\t\t//attribute.onUploadCallback();')).toBe(false);
+    expect(callsHook('foo();\n\t\t// attribute.onUploadCallback();\nbar();')).toBe(false);
+  });
+
+  it('in the installed three neither the native WebGPU backend nor its WebGL2 fallback calls it, and the WebGL backend does', () => {
+    // A bump that makes the node path call it would release arrays on a path with no restore listener.
+    // `three`'s exports map hides its package.json; its main file is `<root>/build/three.cjs`.
+    const root = dirname(dirname(createRequire(import.meta.url).resolve('three')));
+    const read = (rel: string): string => readFileSync(`${root}/src/renderers/${rel}`, 'utf8');
+    expect(callsHook(read('webgl/WebGLAttributes.js'))).toBe(true);
+    expect(callsHook(read('webgpu/utils/WebGPUAttributeUtils.js'))).toBe(false);
+    expect(callsHook(read('webgl-fallback/utils/WebGLAttributeUtils.js'))).toBe(false);
+  });
+});
