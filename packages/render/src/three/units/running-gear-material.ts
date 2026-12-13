@@ -27,7 +27,7 @@
  * shadow does not show, and the design accepted that (§3.4).
  */
 import * as THREE from 'three';
-import { RG_MAX_WHEELS, RG_TREAD_DEPTH, RG_TREAD_DUTY, type RunningGearSpec } from './running-gear';
+import { RG_MAX_WHEELS, RG_TRACK_TEXEL, RG_TREAD_DEPTH, RG_TREAD_DUTY, type RunningGearSpec } from './running-gear';
 import { carryTeamMark } from './team-mask';
 import { carrySunGlint } from './sun-glint';
 
@@ -158,6 +158,102 @@ export function runningGearMaterial(
   // it composes with); the program key already names it, since `baseKey` was read from the base.
   carryTeamMark(material, base);
   // GH-1361: the key above already names the sun glint when `base` carries it; the patch itself is re-applied here.
+  carrySunGlint(material, base);
+  return { material, uniforms };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// GH-2099 follow-up: the INSTANCED running gear. A moving hull is one instance of an `InstancedMesh` set (`vehicle-instances.ts`), so
+// its wheel angles and tread phase cannot be uniforms of a material it owns. They are one ROW of a shared RGBA32F state texture
+// (`RG_STATE_TEXELS` wide, written every frame by `VehicleInstances`), read by `gl_InstanceID`: the same maths as above
+// (`rgApply`, `p + (R d - d)`, the bars), a different source for the numbers. The axle centres and the pitch stay per-TYPE uniforms
+// of the set's own material clone (a set is one geometry, so one type), and `uRgRowBase` is where the set's rows start in the table.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** The program key every INSTANCED running-gear clone shares (its own program: the chunks above read uniforms, these read the table). */
+export const RG_INSTANCED_PROGRAM_KEY = 'rl-running-gear-i1';
+
+/** The uniform objects an instanced running-gear clone binds. `uRgState` is ONE object shared by every clone of a renderer: the table replaces its `value` when it grows. */
+export interface RunningGearInstancedUniforms {
+  readonly uRgAxle: { value: THREE.Vector4[] };
+  readonly uRgPitchInv: { value: THREE.Vector2 };
+  /** The state table: `RG_STATE_TEXELS` wide, one row an instance (`null` until the table has been built). */
+  readonly uRgState: { value: THREE.Texture | null };
+  /** The table row of this set's instance 0 (an integer, rewritten every frame). */
+  readonly uRgRowBase: { value: number };
+}
+
+const VERTEX_HEAD_INSTANCED = /* glsl */ `#include <common>
+#define RG_MAX_WHEELS ${RG_MAX_WHEELS}
+attribute float ${RG_WHEEL_GEOMETRY_ATTR};
+attribute float ${RG_TRACK_GEOMETRY_ATTR};
+uniform vec4 uRgAxle[RG_MAX_WHEELS];
+uniform highp sampler2D uRgState;
+uniform int uRgRowBase;
+varying float vRgTrack;
+varying float vRgSide;
+flat varying vec3 vRgTrackState;
+${RG_APPLY_GLSL}`;
+
+const VERTEX_NORMAL_INSTANCED = /* glsl */ `#include <beginnormal_vertex>
+int rgK = int(${RG_WHEEL_GEOMETRY_ATTR} + 0.5) - 1;
+int rgRow = uRgRowBase + gl_InstanceID;
+vec4 rgRot = vec4(1.0, 0.0, 1.0, 0.0);
+if (rgK >= 0) {
+  rgRot = texelFetch(uRgState, ivec2(rgK, rgRow), 0);
+  objectNormal = rgApply(objectNormal, rgRot);
+}`;
+
+const VERTEX_POSITION_INSTANCED = /* glsl */ `#include <begin_vertex>
+if (rgK >= 0) {
+  vec3 rgD = transformed - uRgAxle[rgK].xyz;
+  transformed += rgApply(rgD, rgRot) - rgD;
+}
+vRgTrack = ${RG_TRACK_GEOMETRY_ATTR};
+vRgSide = position.z;
+vRgTrackState = texelFetch(uRgState, ivec2(${RG_TRACK_TEXEL}, rgRow), 0).xyz;`;
+
+const FRAGMENT_HEAD_INSTANCED = FRAGMENT_HEAD.replace('uniform vec4 uRgTrack;\n', 'flat varying vec3 vRgTrackState;\n');
+const FRAGMENT_TREAD_INSTANCED = FRAGMENT_TREAD.replaceAll('uRgTrack', 'vRgTrackState');
+
+/** Each instanced clone's uniform objects (read by the node twin per drawn object, as `uniformsByClone` is for the clones). */
+const instancedUniformsByClone = new WeakMap<THREE.Material, RunningGearInstancedUniforms>();
+
+export function runningGearInstancedUniformsOf(m: THREE.Material): RunningGearInstancedUniforms | undefined {
+  return instancedUniformsByClone.get(m);
+}
+
+/**
+ * A clone of `base` for ONE instanced set of a gear hull: draws `spec`'s running gear from row `uRgRowBase + gl_InstanceID` of the
+ * shared state texture. One clone per set (not per vehicle), because `uRgRowBase` differs per set and three re-uploads a clone's
+ * uniforms only when the material changes between draws. `state` is the table's own uniform object.
+ */
+export function runningGearInstancedMaterial(
+  base: THREE.Material,
+  spec: RunningGearSpec,
+  state: { value: THREE.Texture | null }
+): { material: THREE.Material; uniforms: RunningGearInstancedUniforms } {
+  const uniforms: RunningGearInstancedUniforms = {
+    uRgAxle: { value: Array.from({ length: RG_MAX_WHEELS }, () => new THREE.Vector4()) },
+    uRgPitchInv: { value: new THREE.Vector2(spec.track.r ? 1 / spec.track.r[1] : 0, spec.track.l ? 1 / spec.track.l[1] : 0) },
+    uRgState: state,
+    uRgRowBase: { value: 0 },
+  };
+  spec.wheels.forEach((w, k) => uniforms.uRgAxle.value[k].set(w.centre[0], w.centre[1], w.centre[2], 0));
+  const material = base.clone();
+  const baseKey = base.customProgramCacheKey();
+  material.customProgramCacheKey = () => `${baseKey}|${RG_INSTANCED_PROGRAM_KEY}`;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = replaceOnce(shader.vertexShader, '#include <common>', VERTEX_HEAD_INSTANCED);
+    shader.vertexShader = replaceOnce(shader.vertexShader, '#include <beginnormal_vertex>', VERTEX_NORMAL_INSTANCED);
+    shader.vertexShader = replaceOnce(shader.vertexShader, '#include <begin_vertex>', VERTEX_POSITION_INSTANCED);
+    shader.fragmentShader = replaceOnce(shader.fragmentShader, '#include <common>', FRAGMENT_HEAD_INSTANCED);
+    shader.fragmentShader = replaceOnce(shader.fragmentShader, '#include <map_fragment>', FRAGMENT_TREAD_INSTANCED);
+  };
+  material.userData = { ...material.userData, rlRunningGear: true, rlRunningGearInstanced: true };
+  instancedUniformsByClone.set(material, uniforms);
+  carryTeamMark(material, base);
   carrySunGlint(material, base);
   return { material, uniforms };
 }

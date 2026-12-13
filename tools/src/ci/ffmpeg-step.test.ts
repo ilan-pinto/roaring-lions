@@ -4,8 +4,13 @@
 // drops a STALLED one, but a slow one is neither. Here the `run:` block is read out of the workflow and executed with bash; only `sudo`,
 // `timeout`, `apt-get`, `dpkg` and `sleep` are stubs, and the stub `timeout` reports a try that ran past its deadline as 124, as the real
 // one does.
+//
+// GH-2097: the step's last word is `command -v ffmpeg && command -v ffprobe`, so the PATH it runs under must reach no ffmpeg but the
+// one a stub install puts there. It used to end in `/usr/bin:/bin`, and the daily dev check's container keeps a real ffmpeg in
+// /usr/bin: there the two FAILS LOUDLY tests read exit 0. The PATH now holds the stubs, the stub install's directory, and a directory
+// of links to the few host tools the step and the stubs call by name (HOST_TOOLS), and no system directory at all.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -31,6 +36,23 @@ function stepOf(yml: string, name: string): { run: string; timeoutMinutes: numbe
 }
 const STEP = stepOf(WORKFLOW, STEP_NAME);
 
+/** Every external the step and the stubs below call by name (`sudo`, `timeout`, `apt-get`, `dpkg` and `sleep` are stubs). */
+const HOST_TOOLS = ['bash', 'chmod', 'grep', 'sed', 'seq', 'tee'] as const;
+
+/** A directory of links to HOST_TOOLS, found on the test's own PATH; never a whole system directory, which may hold an ffmpeg. */
+function hostToolsDir(): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-step-tools-'));
+  const searched = (process.env.PATH ?? '').split(path.delimiter).filter((d) => d !== '');
+  for (const name of HOST_TOOLS) {
+    const found = searched.map((d) => path.join(d, name)).find((f) => existsSync(f) && statSync(f).isFile());
+    if (found === undefined) throw new Error(`the ffmpeg step spec needs \`${name}\` on PATH`);
+    // A link keeps the tool's own name as argv[0], so a multi-call coreutils still knows what it is.
+    symlinkSync(found, path.join(dir, name));
+  }
+  return dir;
+}
+const HOST = hostToolsDir();
+
 interface Outcome {
   code: number;
   out: string;
@@ -44,6 +66,8 @@ interface Outcome {
   timeoutCalls: string[];
   /** The mirror list after the step. */
   mirrors: string;
+  /** What `command -v ffmpeg` and `command -v ffprobe` find under the step's PATH after it ran (empty: nothing). */
+  probe: string;
 }
 
 /**
@@ -83,11 +107,9 @@ function run(plan: readonly ('ok' | 'slow' | 'fail')[], opts: { noBinaries?: boo
     ].join('\n')
   );
     // As GitHub runs a `run:` block: bash -eo pipefail.
-  const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', STEP.run], {
-    cwd: dir,
-    encoding: 'utf8',
-    env: { PATH: `${bin}:${tools}:/usr/bin:/bin`, RL_APT_MIRRORS: mirrors, HOME: dir },
-  });
+  const env = { PATH: `${bin}:${tools}:${HOST}`, RL_APT_MIRRORS: mirrors, HOME: dir };
+  const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', STEP.run], { cwd: dir, encoding: 'utf8', env });
+  const probe = spawnSync('bash', ['-c', 'command -v ffmpeg; command -v ffprobe; true'], { cwd: dir, encoding: 'utf8', env });
   const lines = existsSync(log) ? readFileSync(log, 'utf8').split('\n') : [];
   return {
     code: r.status ?? -1,
@@ -100,10 +122,18 @@ function run(plan: readonly ('ok' | 'slow' | 'fail')[], opts: { noBinaries?: boo
     }),
     timeoutCalls: lines.filter((l) => l.startsWith('timeout ')).map((l) => l.slice('timeout '.length)),
     mirrors: readFileSync(mirrors, 'utf8'),
+    probe: probe.stdout.trim(),
   };
 }
 
 describe('the ffmpeg install step survives a slow mirror (GH-1988)', { timeout: 30_000 }, () => {
+  it('the step\'s PATH reaches no ffmpeg or ffprobe of the host\'s (GH-2097)', () => {
+    // Falsify: put /usr/bin back on the spawned PATH on a host that keeps ffmpeg there (the daily check's container), or the host's
+    // ffmpeg directory on any host that has one: this finds it, and both FAILS LOUDLY tests below read exit 0.
+    const r = run(['fail', 'fail', 'fail']);
+    expect(r.probe, 'command -v ffmpeg || command -v ffprobe, under the step\'s own PATH').toBe('');
+  });
+
   it('a healthy first try installs once, sleeps not at all and leaves the mirror list alone', () => {
     const r = run(['ok']);
     expect(r.code, r.out).toBe(0);

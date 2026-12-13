@@ -55,23 +55,25 @@ export interface CensusBudget {
  */
 export const CENSUS_BUDGET: CensusBudget = {
   target: 300,
-  // GH-2066 (C2b option 1): (2275 - 131) / 267 = 8.030: 2275 calls at the 300 checkpoint, 267 living at tick 135, over an empty scene of 131.
-  // It was 12.348 (3428 calls) before a team's skinned role meshes were merged (`role-merge.ts`): 3,428 calls became 2,275 at the same 267 living.
-  // A team is ONE mesh a draw state, not one mesh: a textured team's Meshy bake parts are DoubleSide and its ramp parts FrontSide, so
-  // it draws two (the first merge drew them as one and gave a bake part the wrong side; 7.772 was that figure). Read on SwiftShader,
-  // two pages agreeing to the call (the third frame reads 2277, particles), on dev 07e585d + this branch, PR 2142 (vehicle instancing)
-  // NOT merged: a count, not a time.
-  perUnit: 2144 / 267,
+  // (2164 - 131) / 267 = 7.614: 2164 calls at the 300 checkpoint, 267 living at tick 135, over an empty scene of 131. Was 12.348
+  // (3428 calls, GH-1411); the rigid parts of the living vehicles draw instanced since GH-2099 (`units/vehicle-instances.ts`), which
+  // took 1,187 calls out (3391 -> 2204, 7.764 a unit), and the moving hulls' running gear since the GH-2099 follow-up, 40 more
+  // (2204 -> 2164): a type's vehicles share one draw a part, a moving one included. Read on SwiftShader, two pages, to the call:
+  // a count, not a time.
+  // STILL A PARKED-FORCE figure: the census frame is tick 135, when only 7 of 147 vehicles have moved, so the moving-gear slice moves
+  // it by 1.8% here. With every hull moving the saving is far larger (about 1,000 of the calls that remained as clones, Old Mac's
+  // Metal read: -24 to -26% of the moving frame before this slice); a census that moved the force would read that, this one does not.
+  perUnit: 2033 / 267,
   tolerance: 0.05,
   // 131 measured; the ceiling leaves room for a prop or two on the bench map, not for a new full-screen pass.
   maxEmptyCalls: 145,
   minLiving: 200,
-  // GH-2066: (647 - 31) / 267 = 2.307: 647 of the 2275 calls are the sun's depth pass, 31 of them in the empty scene (it was
-  // (1031 - 31) / 267 = 3.745 before the merge). Read on SwiftShader, two pages, to the call. +-2%, tighter than the total's 5%,
-  // because this figure is the one a shadow-only change moves without moving the total much: the two survivors of the first
-  // falsification (infantry ramp meshes not casting, -22 calls; vehicle ramp meshes, -30) are 3.6% and 4.9% of it. The colour and
-  // AO passes are the remainder (5.723 a unit now) and are held through the total.
-  shadowPerUnit: 616 / 267,
+  // (610 - 31) / 267 = 2.169: 610 of the 2164 calls are the sun's depth pass, 31 of them in the empty scene (was 1031 and 3.745 before the
+  // vehicle parts instanced, GH-2099; 624 and 2.221 before the moving hulls' gear did). Read on SwiftShader, two pages, to the call. +-2%, tighter than the total's 5%, because this
+  // figure is the one a shadow-only change moves without moving the total much: the two survivors of the first falsification
+  // (infantry ramp meshes not casting, -22 calls; vehicle ramp meshes, -30) are 3.7% and 5.1% of it now. The colour and AO passes are
+  // the remainder (5.543 a unit) and are held through the total.
+  shadowPerUnit: 579 / 267,
   shadowTolerance: 0.02,
   // 31 measured, as `maxEmptyCalls` leaves room for a prop or two.
   maxEmptyShadowCalls: 35,

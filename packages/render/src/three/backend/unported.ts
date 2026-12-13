@@ -56,7 +56,7 @@ export const PORTED_MATERIAL_KEYS: ReadonlySet<string> = new Set<string>([
   // GH-943 P3 (T10): the valley backdrop's fade (`terrain/backdrop.node.ts`).
   'rl-backdrop-fade',
   // GH-943 P3 (T3): the vehicle hooks of the unit twin (`units/unit-material.node.ts`), read per segment.
-  'rl-unit-mark-3', 'rl-running-gear-1', 'rl-soot',
+  'rl-unit-mark-3', 'rl-running-gear-1', 'rl-running-gear-i1', 'rl-soot',
   // GH-943 P3 (T4): the rain rim and the wounded floor.
   'rl-unit-rain-rim', 'rl-wounded-floor',
   // GH-1438 E14: a civilian's clothing hue and chroma (`units/civilian-hue.node.ts`).
