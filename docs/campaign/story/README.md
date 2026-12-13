@@ -57,7 +57,7 @@ moves and the count stands. The record is item 48. **The lead approved the pass 
 **Ruled on 13 Dec 2026, on the audit's finding A-8:** the audit's written test for when a beat may
 keep a real operation's shape is adopted, and it is written into `docs/campaign/civilian-drama.md`
 under rule 7. The record is item 49. The same day the lead had one sentence taken out of the R-6
-note (item 50).
+note and one clause out of the R-8 note (item 50).
 
 ---
 
@@ -1502,10 +1502,11 @@ item 42); Idit looks at the faces at every
     This PR has not re-read the story's own beats against the test; that read is the audit's.
     Step 3 writes mission text against it. The matching edit to the campaign-historian brief is
     left to the audit's own PR.
-50. **P-29, the R-6 note** (the lead, 13 Dec 2026, on the audit's read of R-6). One sentence is
-    taken out of the note. The list of what stays fictional and unspecific is unchanged, and so is
-    the exception ruled on A-24 (item 45). No story text changes. The R-8 note has a sentence of
-    the same kind; the lead has not ruled on it.
+50. **P-29, the R-6 and R-8 notes** (the lead, 13 Dec 2026, on the audit's read of R-6). One
+    sentence is taken out of the R-6 note. The list of what stays fictional and unspecific is
+    unchanged, and so is the exception ruled on A-24 (item 45). The R-8 note had a clause of the
+    same kind, and the lead had it taken out the same day; the note still says it is a version of
+    option C, and its list of what keeps the distance is unchanged. No story text changes.
 
 #### Who dies (O-8, ruled 9 Dec 2026: Idit)
 
@@ -1566,10 +1567,9 @@ the appendix at the end of this file.
    number of dead is given.
 8. **R-8, a warning that was not acted on (revision 4).** This is the lead's direction of 11 Dec
    2026. Shai tells the major that something is digging under the camp, and the major tells him off.
-   It is a version of option C, which this story first kept out because warnings that went unheeded
-   are the most public pattern of the real event. The GH-2153 audit says option C stays rejected
-   (A-28); it was written before this ruling and should re-read the passage. What keeps the
-   distance:
+   It is a version of option C, which this story first kept out. The GH-2153 audit says option C
+   stays rejected (A-28); it was written before this ruling and should re-read the passage. What
+   keeps the distance:
    - one captain says it once, aloud, to one major;
    - there is no report, no file, no weeks of marks and no observer;
    - nothing comes from brigade, so the spine still puts no blame there;
