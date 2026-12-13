@@ -11645,8 +11645,8 @@ export class Sim {
   /**
    * The role half of `seatEligible`, and the one place it is written (GH-2201): a carrier with `can_carry`
    * seats only the roles it lists, a wounded rider only by one listing `wounded`; a carrier without it seats
-   * a healthy rider that `canEmbark`. The `load` order asks it too (`canBoardOrder`, `airLoadOrder`), so a
-   * rider no seat will ever take is not walked to the hull, and an air carrier does not land for him.
+   * a healthy rider that `canEmbark`. An air carrier's `load` asks it too (`airLoadOrder`), so a medevac does
+   * not land for riders it will never seat. `canBoardOrder` does not ask it yet (see there).
    */
   private carryRoleOk(car: number, id: number): boolean {
     const carType = this.unitTypes[this.typeIdx[car]];
@@ -12564,9 +12564,10 @@ export class Sim {
     // Only dismounted elements ride. This also covers vehicle stacking,
     // since no carrier is a foot role.
     if (!this.unitTypes[this.typeIdx[id]].canEmbark) return false;
-    // GH-2201: the carrier's `can_carry` (a medevac or an ambulance takes only the wounded), as seating
-    // reads it; refused here so a healthy squad is not walked to a hull that will never take him.
-    if (!this.carryRoleOk(car, id)) return false;
+    // GH-2201: deliberately NOT `carryRoleOk` here. A ground carrier whose `can_carry` refuses the rider
+    // (a medic team's stretcher seat, an ambulance) still draws the walk, because CivilianFlight sends a
+    // fleeing resident to the nearest own ground unit with a seat, and refusing that load moves shipped
+    // play (ROE, credits, rosters). That fix is its own issue; only the air path is gated (`airLoadOrder`).
     if (this.carriedBy[id] >= 0) return false;
     // GH-707 D3: a carrying medic boards nothing (canSeat refuses him too); refused here
     // so he is not walked to a hull that will never take him.
