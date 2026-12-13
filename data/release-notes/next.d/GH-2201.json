@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["The Load button no longer shows for the medevac helicopter and the ambulance, which carry only the wounded."]
+}
