@@ -83,9 +83,13 @@ export const CENSUS_BUDGET: CensusBudget = {
   maxEmptyShadowCalls: 35,
   // GH-2067: foot figures leave the sun's depth pass below zoom 0.6, so the play-zoom figure above never moves. This is
   // the same checkpoint read at zoom 0.5 (`FAR_CENSUS_ZOOM`): (142 - 31) / 267 = 0.416, 142 of the calls at the 300
-  // checkpoint being the sun's depth pass, against 610 at zoom 1. Read on SwiftShader, two pages, to the call (ci run 49146966285,
-  // the branch merged with dev). First pinned at 1.948 (551 against 1019, ci run 47643819865) before dev's vehicle instancing
-  // lowered the play-zoom figure: the far cut takes the same 468 calls out on both bases, so the move is the base, not this change.
+  // checkpoint being the sun's depth pass, against 610 at zoom 1. Read on SwiftShader, two pages, to the call, on CI (run
+  // 49146966285) and again locally on the merged tree. Was 1.948 (551 calls) before dev's vehicle parts drew instanced (GH-2099):
+  // the vehicles' share of the far shadow pass fell with the same hold as the play-zoom one (1031 -> 610), so what is left
+  // zoomed out is the vehicles' instanced parts and the buildings. The figure the gate guards did not move: foot figures
+  // out of the pass (the far cut takes the same 468 calls out on both bases: 1019 - 551 = 610 - 142). Tolerance stays 2%,
+  // no wider than the play-zoom band (`draw-census.test.ts` pins that): CI read 142 on both pages, to the call, and the
+  // defect this band catches (foot figures back in the pass) adds 1.75 a unit, +420%.
   farShadowPerUnit: 111 / 267,
   farShadowTolerance: 0.02,
 };
