@@ -1,8 +1,11 @@
 /**
  * GH-2083: the art inspector's baseline audit of the shipped roster. Headless: it reads every GLB under assets/meshes and every texture, portrait,
  * plate and garage close-up under assets/, measures what can be measured without a GPU, and writes
- *   docs/art/roster-ledger.json   one row per asset, with the proposed band tables and the proposed reference set
+ *   docs/art/roster-ledger.json   one row per asset, with the band tables (STANDING and PROPOSED, each labelled) and the provisional reference set
  *   docs/art/roster-audit.md      the reading: families, bands, the worst twenty, the contact-sheet hand-off
+ *
+ * REPORT-ONLY: no verdict here sets an exit code, fails a check or gates a merge. Standing bands (anchored or fixed) are adopted; proposed bands
+ * (relative to the provisional reference set) are not.
  *
  *   npx tsx tools/src/art-inspector/audit.ts [--out=docs/art] [--only=<substring of an id>] [--rev=<git rev>]
  *
@@ -61,8 +64,12 @@ interface LedgerRow {
   /** The verdict and distance against bands built WITHOUT this asset (a live member is no longer the reference it is judged against). */
   looVerdict: string;
   looDistance: number | null;
-  /** The class has 6 or fewer live members: every band of it is a thin sample. */
+  /** The class has 6 or fewer live members: it carries no proposed (reference-relative) band, only its standing ones. */
   lowSample: boolean;
+  /** The verdict against the STANDING bands alone (anchored or fixed: baked light, team mark, metalness, figure height, military albedo, mirror). */
+  standingVerdict: string;
+  /** What is out of the standing bands. */
+  standingFindings: string[];
   distance: number | null;
   exposure: number;
   score: number | null;
@@ -103,6 +110,7 @@ export async function runAudit(opts: { root: string; only?: string; rev: string;
     const refName = cb ? cb.reference.join(', ') : 'no class reference';
     const verdict = BANDED_CLASSES.includes(e.cls) ? j.verdict : 'cannot judge';
     const lo = BANDED_CLASSES.includes(e.cls) ? judgeLeaveOneOut(e, entries) : j;
+    const sj = BANDED_CLASSES.includes(e.cls) ? judgeEntry(e, bands, 'standing') : j;
     const looVerdict = BANDED_CLASSES.includes(e.cls) ? lo.verdict : 'cannot judge';
     return {
       id: e.id,
@@ -115,6 +123,8 @@ export async function runAudit(opts: { root: string; only?: string; rev: string;
       looVerdict,
       looDistance: looVerdict === 'cannot judge' ? null : round(lo.distance, 3),
       lowSample: cb ? cb.lowSample : false,
+      standingVerdict: BANDED_CLASSES.includes(e.cls) ? sj.verdict : 'cannot judge',
+      standingFindings: sj.results.filter((r) => !r.inBand).sort((a, b) => b.d - a.d || a.check.localeCompare(b.check)).map((r) => finding(r, 'the standing target')),
       distance: verdict === 'cannot judge' ? null : round(j.distance, 3),
       exposure: round(e.variantExposure, 3) as number,
       score: verdict === 'cannot judge' ? null : round(j.distance * e.variantExposure, 3),
@@ -152,8 +162,8 @@ export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtC
   const pct = (n: number, d: number): string => (d ? `${Math.round((100 * n) / d)}%` : '0%');
   L.push('# Roster audit: the baseline as of v0.136.0 (GH-2083)', '');
   L.push(`Measured headless from the shipped files at revision ${rev}: no GPU, no browser, no Meshy, no asset edited. Every number is in \`docs/art/roster-ledger.json\`; regenerate both with \`pnpm art:audit\`.`, '');
-  L.push('**Status: PROPOSED, HOLD FOR LEAD.** The reference set below is the inspector\'s proposal; the lead passes it (or names another). The bands move only by the lead\'s ruling. Until then every verdict here reads "against the proposed bands".', '');
-  L.push('**What a band means.** Most bands are a tolerance around the proposed reference asset\'s own value, so they measure **consistency with today\'s roster, not realism**: an asset in band looks like its class\'s middle, which may itself be wrong. Only the checks marked **anchored** in the band table are tied to something outside the roster: the baked-light tell to 0 (a de-lit albedo), the team mark to the gate band of 1.5 to 2.5%, authored metalness to the runtime\'s environment cap of 0.7, soldier height to 1.75 m, and albedo to the skill\'s olive drab (about 0.11 linear) for the military classes. The mirror limit is a fixed number read off the data (the highest honest reading plus a margin). The **leave-one-out** verdict judges an asset against bands built without it, so a reference is not graded against itself; a class of six or fewer live members is a **low sample**, and its bands are a choice among a handful.', '');
+  L.push('**Status: REPORT-ONLY. Nothing gates on a band.** Two kinds of band, labelled everywhere below. **STANDING** bands are adopted (by the lead\'s delegation, 8 Dec): the six anchored or fixed ones, which do not depend on any reference asset. **PROPOSED** bands are the reference-relative ones and are **not adopted**: the reference set they hang on is **provisional**. A class of six or fewer live members carries no proposed band at all, and the texture family of a class split between the two families is **left open for the lead**.', '');
+  L.push('**What a band means.** A **standing** band is tied to something outside the roster: baked light to 0 +/- 0.15 (a de-lit albedo), the team mark to 1.0 to 2.5% of the surface (`TEAM_FRACTION_BAND`; centred 1.75%), authored metalness to the runtime\'s environment cap of 0.7, soldier height to 1.46 to 2.1 m (1.75 x/ 1.2), albedo of the military classes to 0.069 to 0.176 (the skill\'s olive drab, about 0.11 linear, x/ 1.6), and mirroring to a fixed 0.35 read off the data. A **proposed** band is a tolerance around the provisional reference asset\'s own value, so it measures **consistency with today\'s roster, not realism**, and it fails the leave-one-out test on most of the roster in the larger classes (the leave-one-out columns of the verdict table below), which is why it is not adopted and the reference set is provisional. The **leave-one-out** verdict judges an asset against proposed bands built without it, so a reference is not graded against itself.', '');
   const live = rows.filter((r) => r.variant === 'live');
   L.push(`## What was measured`, '', `${rows.length} rows: ${rows.filter((r) => r.file.endsWith('.glb')).length} GLBs and ${rows.filter((r) => !r.file.endsWith('.glb')).length} images (ground tiles, portraits, plates, garage close-ups). ${live.length} are live assets; the rest are wreck, LOD and construction variants.`, '');
   // Family table
@@ -173,12 +183,12 @@ export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtC
   }
   L.push('');
   // Reference set
-  L.push('## The proposed reference set', '', 'One live asset per banded class: the **medoid**, the member that sits closest to the rest of its class across the checks (each axis standardised by the class\'s median absolute deviation). It is a measurement, not a taste: the band lands where the roster already lives. Where a class has fewer than three live members the sole or first member stands in ("sole"). **The lead passes this list or replaces it; a different reference moves every band of its class.**', '');
-  L.push('| Class | Proposed reference | Basis | Live members | Sample | Family check |', '|---|---|---|---|---|---|');
-  for (const cb of bands.values()) L.push(`| ${cb.cls} | \`${cb.reference.join('`, `')}\` | ${cb.basis} | ${cb.members} | ${cb.lowSample ? 'LOW SAMPLE (6 or fewer)' : 'ok'} | ${cb.mixedReference ? 'not judged: the reference is a mixed asset' : 'judged'} |`);
+  L.push('## The provisional reference set', '', 'One live asset per banded class: the **medoid**, the member that sits closest to the rest of its class across the checks (each axis standardised by the class\'s median absolute deviation). It is a measurement, not a taste, and it is **provisional**: it feeds only the proposed bands, which are not adopted. A class with six or fewer live members (**low sample**) is given no proposed band, so its reference is recorded but used for nothing. Where a class has fewer than three live members the sole or first member stands in ("sole"). **The lead passes this list or replaces it; a different reference moves every proposed band of its class and no standing band.**', '');
+  L.push('| Class | Provisional reference | Basis | Live members | Sample | Proposed bands | Family check |', '|---|---|---|---|---|---|---|');
+  for (const cb of bands.values()) L.push(`| ${cb.cls} | \`${cb.reference.join('`, `')}\` | ${cb.basis} | ${cb.members} | ${cb.lowSample ? 'LOW SAMPLE (6 or fewer)' : 'ok'} | ${cb.relativeBands ? 'drawn (not adopted)' : 'none: standing bands only'} | ${cb.familyOpen ? 'open: split between the two families, the lead\'s call' : cb.lowSample ? 'none (low sample)' : cb.mixedReference ? 'not judged: the reference is a mixed asset' : 'judged (proposed)'} |`);
   L.push('');
   // Bands
-  L.push('## Proposed bands per check per class', '', 'Band = the reference\'s value with the tolerance of the check (the reason for each tolerance is in `tools/src/art-inspector/checks.ts`). `x` bands are multiplicative (x1.5 = from ref/1.5 to ref x1.5); the rest are absolute; "upper" bands only fail a value above. A blank cell means the check does not apply to the class or the reference has no value for it.', '');
+  L.push('## Bands per check per class: standing and proposed', '', 'Band = a value range per check. **STANDING** cells (bold, anchored or fixed: they do not move with the reference) are adopted and report-only. **proposed** cells are the reference\'s value with the tolerance of the check (the reason for each tolerance is in `tools/src/art-inspector/checks.ts`) and are **not adopted**. `x` bands are multiplicative; the rest are absolute; "upper" bands only fail a value above. A blank cell means the check does not apply, the reference has no value for it, or the class is a low sample (no proposed band).', '');
   const checkIds = CHECKS.map((c) => c.id);
   L.push(`| Class | ${checkIds.join(' | ')} |`, `|---|${checkIds.map(() => '---').join('|')}|`);
   for (const cb of bands.values()) {
@@ -186,19 +196,15 @@ export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtC
       const b = cb.bands.find((x) => x.check === c.id);
       if (!b) return '';
       const f = (v: number | null): string => (v === null ? '' : String(round(v, 3)));
-      return c.fixedHi !== undefined ? `<= ${c.fixedHi}` : `${b.anchored ? '**anchored** ' : ''}${f(b.lo) || 'any'} to ${f(b.hi)}`;
+      return c.fixedHi !== undefined ? `**standing** <= ${c.fixedHi}` : `${b.status === 'standing' ? '**standing** ' : 'proposed '}${f(b.lo) || 'any'} to ${f(b.hi)}`;
     });
     L.push(`| ${cb.cls} | ${cells.join(' | ')} |`);
   }
   L.push('');
   // Classes split between the two families
-  const split = [...bands.values()].filter((cb) => {
-    const rs = live.filter((r) => r.class === cb.cls);
-    const baked = rs.filter((r) => r.measures.family === 'baked' || r.measures.family === 'mixed').length;
-    return rs.length >= 4 && baked / rs.length >= 0.25 && baked / rs.length <= 0.75;
-  });
+  const split = [...bands.values()].filter((cb) => cb.familyOpen);
   if (split.length) {
-    L.push('## Classes split between the two families: the register is the lead\'s to choose', '', 'In these classes a quarter to three quarters of the live assets carry a Meshy bake and the rest are flat palette parts. The medoid above is simply the majority\'s middle; **whichever family the lead picks for the class decides which half is out of register.** Both choices, so the lead can read the cost of each:', '');
+    L.push('## Classes split between the two families: the register is the lead\'s to choose', '', 'In these classes a quarter to three quarters of the live assets carry a Meshy bake and the rest are flat palette parts. **No family band is drawn for them: this audit does not choose.** Whichever family the lead picks for the class decides which half is out of register, and a choice implies re-bakes, which are spend. Both choices, so the lead can read the cost of each:', '');
     L.push('| Class | Baked or mixed | Flat | Median texel density of the baked (px/m) |', '|---|---|---|---|');
     for (const cb of split) {
       const rs = live.filter((r) => r.class === cb.cls);
@@ -209,14 +215,14 @@ export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtC
     L.push('');
   }
   // Verdicts
-  L.push('## Verdicts against the proposed bands', '', 'The first three columns judge each asset against the bands as proposed (a reference reads in register on its own bands by construction). The last two judge each LIVE asset against bands built **without it** (leave-one-out): the honest reading of "does it belong". A low-sample class is marked.', '');
-  L.push('| Class | In register | Out of register | Cannot judge | Out, leave-one-out | In, leave-one-out | Sample |', '|---|---|---|---|---|---|---|');
+  L.push('## Verdicts: against the standing bands, and against the proposed ones', '', 'Report-only. **Out, standing** judges each asset against the adopted bands alone (the six anchored or fixed checks): the reading that stands. The next three columns judge each asset against every band the class carries, standing and proposed (a reference reads in register on its own proposed bands by construction). The last two judge each LIVE asset against proposed bands built **without it** (leave-one-out): the honest reading of "does it belong". A low-sample class carries no proposed band, so its two readings agree.', '');
+  L.push('| Class | Out, standing | In register | Out of register | Cannot judge | Out, leave-one-out | In, leave-one-out | Sample |', '|---|---|---|---|---|---|---|---|');
   for (const cls of BANDED_CLASSES) {
     const rs = live.filter((r) => r.class === cls);
     if (!rs.length) continue;
     const v = (s: string): number => rs.filter((r) => r.verdict === s).length;
     const lv = (x: string): number => rs.filter((r) => r.looVerdict === x).length;
-    L.push(`| ${cls} | ${v('in register')} | ${v('out of register')} | ${v('cannot judge')} | ${lv('out of register')} | ${lv('in register')} | ${rs.some((r) => r.lowSample) ? 'LOW' : 'ok'} |`);
+    L.push(`| ${cls} | ${rs.filter((r) => r.standingVerdict === 'out of register').length} of ${rs.filter((r) => r.standingVerdict !== 'cannot judge').length} | ${v('in register')} | ${v('out of register')} | ${v('cannot judge')} | ${lv('out of register')} | ${lv('in register')} | ${rs.some((r) => r.lowSample) ? 'LOW' : 'ok'} |`);
   }
   L.push('');
   // Worst twenty
@@ -261,10 +267,10 @@ async function main(): Promise<void> {
     schema: 1,
     release: `v${pkg.version}`,
     revision: rev,
-    status: 'PROPOSED: the reference set and bands are the inspector\'s proposal; HOLD FOR LEAD (GH-2083)',
+    status: 'REPORT-ONLY, nothing gates (GH-2083). STANDING: the anchored and fixed bands (adopted 8 Dec by the lead\'s delegation). PROPOSED, NOT ADOPTED: the reference-relative bands; the reference set is PROVISIONAL; low-sample classes carry no proposed band; the family of the split classes is the lead\'s call',
     checks: CHECKS.map((c) => ({ id: c.id, label: c.label, unit: c.unit, mode: c.mode, tolerance: c.tol, side: c.side, fixedHi: c.fixedHi ?? null, why: c.why, anchor: c.anchor ?? null, classes: BANDED_CLASSES.filter((k) => appliesTo(c, k)) })),
-    referenceSet: [...bands.values()].map((b) => ({ class: b.cls, reference: b.reference, basis: b.basis, liveMembers: b.members, lowSample: b.lowSample, mixedReference: b.mixedReference })),
-    bands: [...bands.values()].map((b) => ({ class: b.cls, bands: b.bands.map((x) => ({ check: x.check, anchored: x.anchored === true, ref: round(x.ref), lo: round(x.lo), hi: round(x.hi) })) })),
+    referenceSet: [...bands.values()].map((b) => ({ class: b.cls, reference: b.reference, basis: b.basis, provisional: true, liveMembers: b.members, lowSample: b.lowSample, relativeBands: b.relativeBands, mixedReference: b.mixedReference, familyOpen: b.familyOpen })),
+    bands: [...bands.values()].map((b) => ({ class: b.cls, relativeBands: b.relativeBands, familyOpen: b.familyOpen, bands: b.bands.map((x) => ({ check: x.check, status: x.status, anchored: x.anchored === true, ref: round(x.ref), lo: round(x.lo), hi: round(x.hi) })) })),
     rows,
     worstTwenty: rows
       .filter((r) => r.score !== null && r.verdict === 'out of register')
