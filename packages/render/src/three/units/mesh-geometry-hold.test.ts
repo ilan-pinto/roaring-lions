@@ -343,7 +343,9 @@ describe('a lost graphics context that comes back (GH-2177, the steward\'s B1)',
     // if it swaps one that was never held (the unheld box would lose its triangles).
     const s = await stage(true);
     const heldMeshes = meshesOf(s.figure);
-    expect(heldMeshes.length).toBeGreaterThan(2);
+    // A team draws one merged mesh a draw state (GH-2066, `role-merge.ts`), so the Rifle Squad is two bodies, not its old parts:
+    // the premise is that there are held bodies at all, and the triangle count below says they are the whole figure.
+    expect(heldMeshes.length).toBeGreaterThan(0);
     expect(heldMeshes.every((m) => isHeldGeometry(m.geometry))).toBe(true);
     s.r.info.reset();
     s.r.render(s.scene, s.cam);
@@ -371,7 +373,7 @@ describe('a lost graphics context that comes back (GH-2177, the steward\'s B1)',
     s.scene.add(ragdoll.root);
     s.r.render(s.scene, s.cam);
     const bodies = meshesOf(ragdoll.root);
-    expect(bodies.length).toBeGreaterThan(2);
+    expect(bodies.length).toBeGreaterThan(0); // merged by draw state (GH-2066): two bodies, not the old parts
     expect(bodies.every((m) => isHeldGeometry(m.geometry))).toBe(true);
     s.lose();
     s.restore();
