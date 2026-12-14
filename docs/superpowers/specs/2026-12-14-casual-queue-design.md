@@ -190,9 +190,9 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 
 | Invocation | D1 statements | Notes |
 |---|---|---|
-| `GET /api/queue/ws` (game Worker) | **at most 6**: the session (1, plus 2 for the sliding refresh when due), `flags.casual` (1, cached 60 s in the isolate), eligibility (1: band, agreed wins, account age, the queue lock and today's public count, in one query over `member`, `brigade_state` or `campaign_state`, `match_seat` and `rate_day`), `SeatMemberInfo` (1) | refused before any statement when Origin or `QUEUE_LIMIT` fails; **fails CLOSED** (an error or a timeout refuses the join) |
+| `GET /api/queue/ws` (game Worker) | **at most 7**: the session (1, plus 2 for the sliding refresh when due), `flags.casual` (1, cached 60 s in the isolate), the member's identity rows (1: `provider` and `subject`, to compute the lock key, §7 item 3), eligibility (1: band, agreed wins, account age, the queue lock and today's public count, in one query over `member`, `brigade_state` or `campaign_state`, `queue_lock`, `match_seat` and `rate_day`), `SeatMemberInfo` (1) | refused before any statement when Origin or `QUEUE_LIMIT` fails; **fails CLOSED** (an error or a timeout refuses the join) |
 | A message on the queue socket (object) | 0 | entries and cooldowns live in the object |
-| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock re-check for both members (1), the `rooms/all` bump (1), the Q3 sub-cap bump (1), and a give-back if the second bump refuses (1): 4 a mint, **at most 8 mints a wake** | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
+| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock and deletion re-check for both members (1: `queue_lock` by the two entries' lock keys and `member` by their ids, in one query), the `rooms/all` bump (1), the Q3 sub-cap bump (1), and a give-back if the second bump refuses (1): 4 a mint, **at most 8 mints a wake** | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
 | The room's end (relay) | A3's record, unchanged (`RECORD_ROWS` 4 plus its reads), plus a refund of 2 statements when a public room ends before tick 0 | already budget-tested; the refund is new (§3.4) |
 | A no-show, or a public room's start or end (relay → object) | 0 | one internal fetch each; needs a cross-script binding to the object in the relay's wrangler file (a production step) |
 
@@ -383,11 +383,33 @@ Public docs name limits and policies, never a method for defeating them (the PM 
 2. **Keeps the stakes at zero.** Unrated, no coins (versus pays 0 under A3), standard kit, no leaderboard. A cheater wins a W-L
    line on their own profile and nothing else.
 3. **Makes cheating cost an identity, not just an account.** Members only, a 24-hour account age, reports keyed on the public id
-   (slice 4), and a queue lock keyed on the IDENTITY: a hash of the provider and subject (the shape the deletion tombstones
-   already use), kept through an account deletion for the lock's term. Without that, deleting the account and signing in again
-   with the same Google account makes a new member with no lock and a fresh newcomer status. Keeping a hash through deletion is a
-   privacy trade-off, and it is the lead's (Q9). Making many Google accounts is still possible; the per-address account budget
-   and the account age slow it.
+   (slice 4), and a queue lock keyed on the IDENTITY, kept through an account deletion for the lock's term. Without that,
+   deleting the account and signing in again with the same Google account makes a new member with no lock and a fresh newcomer
+   status. Keeping a key through deletion is a privacy trade-off, and it is the lead's (Q9). Making many Google accounts is
+   still possible; the per-address account budget and the account age slow it.
+
+   **The lock key is new; the tombstones cannot carry it.** A deletion tombstone is `tomb:` + `id_hash`, and `id_hash` is
+   `sha256(public_id)` (`account/member.ts`, `account/delete.ts`). A re-sign-in makes a new member with a new public id, so
+   nothing keyed like a tombstone survives it. The lock is keyed instead on
+
+   `lock_key = HMAC-SHA256(QUEUE_LOCK_PEPPER, "qlock:" + provider + ":" + subject)`, truncated to 16 bytes, base64url
+
+   where `provider` and `subject` are the `member_identity` row's (for Google, the OIDC `sub`). It is the construction
+   `match/pid.ts` already uses for the rating's `pid`, under its own secret:
+   - **Keyed, not a bare `sha256(subject)`.** A bare hash of a Google subject is a stable pseudonym anyone holding the subject
+     can recompute and match, so a copy of the lock table would say which Google accounts were locked. Under a secret the
+     server alone holds, the table names no one without the secret.
+   - **Its own secret.** `QUEUE_LOCK_PEPPER` is apart from `RATING_PEPPER` and `TICKET_SECRET`, so a leak of one does not link
+     the lock table to ratings or tickets. Rotating it drops every lock at once, which is the stated recovery. Setting it is the
+     lead's (no secret is made by this design).
+   - **Prefixed with `provider`.** The same subject string under another provider (a Steam id, a passkey credential) is another
+     identity.
+   - **Where it lives.** A `queue_lock` row in `ACCOUNTS` (`lock_key`, `until`, the journal row that made it), with no column
+     that references `member`. A deletion deletes the member and leaves the lock until `until`, and the daily cron drops an
+     expired lock. The game Worker computes the key from the member's identity rows at the upgrade (one HMAC, one read) and
+     hands it to the object with the entry, so the mint's re-check is one query; the object holds it in memory only, never in
+     its SQLite, and drops it when the entry closes. A member with two identities (Google and a passkey) gets a key for each,
+     and a lock on either refuses the join.
 4. **Leaves room for later.** Statistical review of agreed results (for example a member's win rate against newcomers) belongs
    to ranked, which needs it more. It would read `match_seat`; nothing here blocks it.
 
@@ -436,7 +458,7 @@ put back. Oracles take literals.
 | Accept before room; a no-show is a decline and the other is requeued with their wait kept | Create the room at `found`: the room-create count in the decline test goes red |
 | Public room refusals: `/join`, `/advisor`, `kit: 'brigade'`, a `bot` seat, free-text chat | Delete each in turn: five reds |
 | At most 34 D1 statements in a pairing wake with 20 feasible pairs; the ninth pair waits | Raise the per-wake mint limit to 20: the statement-count test goes red |
-| At most 6 D1 statements on the upgrade, measured with `test-d1-meter.ts` | Read the flag uncached: red |
+| At most 7 D1 statements on the upgrade, measured with `test-d1-meter.ts` | Read the flag uncached: red |
 | The object's request carries no client header: a client-set member, band or address header never reaches the entry | Build the request as `new Request(url, req)`: red |
 | A ticket's `player` is never the member id (decode it in the test) | Put the member id in `player`: red |
 | `create-public` is refused from outside | Add it to `handleMatch`'s path rule: red |
@@ -471,7 +493,9 @@ put back. Oracles take literals.
 |---|---|
 | A report from a public match reaches the feedback path as `category: "report"` with the reported public id and no other id (the chat-safety design's schema change, with its Worker twin) | Drop the twin's `report` field: the pin test goes red |
 | The lead or an admin locks an identity from `/stats/members`, journalled; a locked member's join gets `closed{locked}` | Skip the lock read in eligibility: red |
-| The lock survives an account deletion and a new member made by the same Google subject | Key the lock on the member id: the delete-and-re-sign-in test goes red |
+| The lock survives an account deletion and a new member made by the same Google subject | Key the lock on the member id, or on `id_hash` as the tombstones are: the delete-and-re-sign-in test goes red |
+| The lock key is the keyed HMAC of §7 item 3, not a bare hash | Compute it as `sha256(provider + ":" + subject)`: a test that recomputes the bare hash from a known subject must NOT find the row, and goes red |
+| Another provider's identity with the same subject string is not locked | Drop the `provider` from the HMAC input: red |
 | The lock expires at its term, and `/privacy` states the hash and the term | Make the lock permanent: the expiry test goes red |
 | The account-age gate refuses a member made 23 hours ago and admits one made 25 hours ago | Compare against `last_seen` instead of `created_at`: red |
 
@@ -508,7 +532,8 @@ The recommendation comes first in each.
 8. **Who can lock a member out of the queue.** **Recommended: you and admins, from `/stats/members`, journalled like a coin
    correction.** *Alternative:* automatic locks from report counts, which invites report brigading.
 9. **A queue lock that outlives an account deletion.** **Recommended: yes, for the lock's term** (30 days for a first lock), keyed
-   on a hash of the provider and subject, as the tombstones are, and stated on `/privacy` (§7). Without it, a lock is undone by
+   on HMAC-SHA256 of the provider and subject under a new secret, `QUEUE_LOCK_PEPPER` (§7 item 3; the deletion tombstones key on
+   `sha256(public_id)` and cannot carry it), and stated on `/privacy` (§7). Without it, a lock is undone by
    deleting the account and signing in again. *Alternative:* the lock dies with the account, and the queue relies on the account
    age and the per-address budget.
 10. **The account age to queue.** **Recommended: 24 hours.** *Alternative:* none, or a first finished mission instead.
@@ -528,9 +553,10 @@ the internet cannot reach); not ready for the lead until three blockers were fix
 | A place charged at mint and never refunded: one address with 5 fresh accounts empties the day by accepting and never arriving | BLOCKER | §3.4 (charge at start, refund before tick 0, per-address daily cap), §6, Q10 (account age), slice 2 |
 | `admitRoom` fails OPEN; under an automatic minter a D1 outage means unbounded mints | BLOCKER | §3.4 (the object's count is the ceiling; public mints and eligibility fail closed), slice 2 |
 | The report path and the lock in §7 were neither built nor sliced, and deleting the account evaded the lock | BLOCKER | §7 item 3, slice 4 (a precondition for opening), Q9 |
+| Re-read (B3 open): §7 said the lock used "the shape the deletion tombstones already use", but a tombstone keys on `sha256(public_id)`, which a re-sign-in replaces | BLOCKER | §7 item 3 now specifies `HMAC-SHA256(QUEUE_LOCK_PEPPER, "qlock:" + provider + ":" + subject)`, its own secret and its own row; slice 4 adds the falsifications; Q9 |
 | A modified client voids every match, never records an agreed game, and stays a newcomer; void penalties hit the victim too | SHOULD-FIX | §2.2 (the pool counts STARTED matches), §6 and §7 (voids reviewed, not punished) |
 | The kill switch acted only at the upgrade | SHOULD-FIX | §3.3 (re-read every wake), slice 2 |
-| D1 counts low: the sliding refresh is 2, no give-back, no source for seat info | SHOULD-FIX | §3.1 (seat info read once at the upgrade), §3.3 recounted: 6 and 34 |
+| D1 counts low: the sliding refresh is 2, no give-back, no source for seat info | SHOULD-FIX | §3.1 (seat info read once at the upgrade), §3.3 recounted: 6 and 34 (7 and 34 after the B3 re-read, the identity read for the lock key) |
 | Client headers could reach the object; the ticket's `player` unspecified | SHOULD-FIX | §3.1 (fresh headers; `player` random), slice 1 |
 | A retried mint makes two rooms; `busy` could strand a member | SHOULD-FIX | §3.4 (`offerId`, `busy` expiry) |
 | Under one shared 30, three anonymous addresses close the queue; `rooms-ip` keys the raw IPv6 | SHOULD-FIX | Q3 (sub-caps 22 and 8; /64 for both keys) |
