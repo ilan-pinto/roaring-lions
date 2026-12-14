@@ -54,3 +54,22 @@ export function formatLongFrames(frames: readonly LongFrame[], thresholdMs: numb
     .map((f) => `${f.phase}#${f.index} ${f.ms.toFixed(1)} ms (${f.newPrograms > 0 ? `+${f.newPrograms} program${f.newPrograms === 1 ? '' : 's'}` : 'no new program'})`)
     .join(', ');
 }
+
+/**
+ * GH-2217: the timed frames that first drew a vehicle WRECK (a first-drawn label starting `WRECK_`, from `--trace-draw-states`)
+ * and compiled a program in the same frame: what the death-program warm-up exists to make empty. `firstDraws` and `compiled` are
+ * a checkpoint's `firstDrawFrames` and `compiledFrames`.
+ */
+export function wreckFrameCompiles(
+  firstDraws: readonly { frame: string; labels: readonly string[] }[],
+  compiled: readonly { frame: string; programs: readonly string[] }[]
+): { frame: string; programs: number }[] {
+  const compiledIn = new Map(compiled.map((c) => [c.frame, c.programs.length]));
+  const out: { frame: string; programs: number }[] = [];
+  for (const f of firstDraws) {
+    if (!f.labels.some((l) => l.startsWith('WRECK_'))) continue;
+    const n = compiledIn.get(f.frame) ?? 0;
+    if (n > 0) out.push({ frame: f.frame, programs: n });
+  }
+  return out;
+}
