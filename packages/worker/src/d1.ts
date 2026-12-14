@@ -80,6 +80,12 @@ export interface Env {
   ROOM_DAY_IP_CAP?: string;
   /** GH-687 P0: the pepper of `pidOf` (the anonymous player id the server may keep). A secret of its own, never `TICKET_SECRET`. Unset: no pid is made. */
   RATING_PEPPER?: string;
+  /** GH-687 slice 1: the `Matchmaker` Durable Object namespace (the casual queue, one object `mm:casual`, `queue/contract.ts`).
+   *  Unbound until the lead's production step (migration tag `mm-v1`, binding `QUEUE`): every `/api/queue/*` path answers
+   *  503 and a public room tells no object anything. In the relay Worker it is a cross-script binding, also the lead's. */
+  QUEUE?: DurableObjectNamespaceLike;
+  /** GH-687 slice 1: the queue socket's upgrade, keyed on the connecting IP (6 a minute; namespace 1009, the lead's step). */
+  QUEUE_LIMIT?: RateLimiter;
   /** GH-1075 A1: the accounts database. Unbound answers 503 on every /api/account/* path. */
   ACCOUNTS?: D1Like;
   /** GH-1075: deletion tombstones (90 days). */
