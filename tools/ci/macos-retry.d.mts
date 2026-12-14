@@ -7,6 +7,8 @@ export const MAX_RETRIES: number;
 export const NOT_ACQUIRED: RegExp;
 export const SUPERSEDED_NOTE: RegExp;
 export const PUSH_BRANCH: string;
+export const BACKOFF_MS: readonly number[];
+export function retryableStatus(status: number): boolean;
 export interface RunLite {
   id: number;
   name: string;

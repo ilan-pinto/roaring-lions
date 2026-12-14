@@ -4,7 +4,7 @@
 // concurrency annotation instead). The workflow is read as text off disk, so the text tested is the text CI runs.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CI_NAME, CI_PATH, MAX_RETRIES, TARGET_JOB, decide, newerRunExists } from '../../ci/macos-retry.mjs';
+import { BACKOFF_MS, CI_NAME, CI_PATH, MAX_RETRIES, TARGET_JOB, decide, newerRunExists, retryableStatus } from '../../ci/macos-retry.mjs';
 
 const NOT_ACQUIRED_MSG = 'The job was not acquired by Runner of type hosted even after multiple attempts';
 const CAPACITY_MSG = 'Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.';
@@ -102,6 +102,14 @@ describe('newerRunExists', () => {
     expect(newerRunExists(RUN, [{ id: 48300000000, created_at: '2026-12-09T15:00:00Z' }, { id: RUN.id, created_at: RUN.created_at }])).toBe(false);
     expect(newerRunExists(RUN, [{ id: 48360000000, created_at: '2026-12-09T17:01:00Z' }, { id: RUN.id, created_at: RUN.created_at }])).toBe(true);
     expect(newerRunExists(RUN, [])).toBe(false);
+  });
+});
+
+describe('API retries', () => {
+  it('tries a 5xx, 403 or 409 again, twice, after 10 s then 30 s; never a 404 or 422', () => {
+    expect(BACKOFF_MS).toEqual([10_000, 30_000]);
+    for (const st of [500, 502, 503, 403, 409]) expect(retryableStatus(st)).toBe(true);
+    for (const st of [400, 401, 404, 422]) expect(retryableStatus(st)).toBe(false);
   });
 });
 

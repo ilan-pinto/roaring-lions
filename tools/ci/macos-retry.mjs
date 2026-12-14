@@ -11,6 +11,7 @@
 // `decide` is pure and takes literals (tools/src/ci/macos-retry.test.ts). `main` reads the run, its jobs, the job's annotations
 // and the branch's newer runs from the API, and POSTs one job re-run. Node built-ins only, so the workflow needs no install.
 // Workflow: .github/workflows/ci-macos-retry.yml, which runs from the DEFAULT branch's copy (workflow_run).
+import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** The workflow whose runs are read: its `name:` and its path. */
@@ -24,6 +25,14 @@ export const MAX_RETRIES = 2;
 export const NOT_ACQUIRED = /was not acquired by Runner/;
 /** GitHub's annotation on a job a concurrency group cancelled for a newer run. */
 export const SUPERSEDED_NOTE = /higher priority waiting request/;
+/** Waits before the 2nd and 3rd try of an API call that failed with a retryable status. */
+export const BACKOFF_MS = [10_000, 30_000];
+
+/** A status worth trying again: a 5xx, or the 403/409 GitHub can answer while a run is still finishing. Pure. */
+export function retryableStatus(status) {
+  return status >= 500 || status === 403 || status === 409;
+}
+
 /** The branch whose pushes may be retried. A pull request run may be retried from any branch of this repository. */
 export const PUSH_BRANCH = 'dev';
 
@@ -71,12 +80,22 @@ async function github(method, path) {
   const repo = process.env.GITHUB_REPOSITORY;
   if (!token || !repo) throw new Error('GITHUB_TOKEN and GITHUB_REPOSITORY are required');
   const url = path.startsWith('/repos/') ? `https://api.github.com${path}` : `https://api.github.com/repos/${repo}${path}`;
-  const res = await fetch(url, {
-    method,
-    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
-  });
-  if (!res.ok) throw new Error(`${method} ${path}: HTTP ${res.status} ${await res.text()}`);
-  return res.status === 201 || res.status === 204 ? null : res.json();
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, {
+      method,
+      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
+    });
+    if (res.ok) return res.status === 201 || res.status === 204 ? null : res.json();
+    const text = await res.text();
+    if (attempt >= BACKOFF_MS.length || !retryableStatus(res.status)) throw new Error(`${method} ${path}: HTTP ${res.status} ${text}`);
+    console.log(`macos-retry: ${method} ${path}: HTTP ${res.status}, trying again in ${BACKOFF_MS[attempt] / 1000} s`);
+    await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt]));
+  }
+}
+
+/** Nobody watches this workflow, so a lost retry is written where the run page shows it. */
+function summary(line) {
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
 }
 
 async function main(runId) {
@@ -106,7 +125,14 @@ async function main(runId) {
   const siblings = (await github('GET', `/actions/workflows/ci.yml/runs?branch=${branch}&event=${run.event}&per_page=10`)).workflow_runs;
   const decision = decide({ run, jobs, annotations, superseded: newerRunExists(run, siblings) });
   console.log(`macos-retry: run ${run.id} attempt ${run.run_attempt}: ${decision.action}: ${decision.reason}`);
-  if (decision.action === 'rerun') await github('POST', `/actions/jobs/${decision.jobId}/rerun`);
+  if (decision.action !== 'rerun') return;
+  try {
+    await github('POST', `/actions/jobs/${decision.jobId}/rerun`);
+    summary(`Re-ran ${TARGET_JOB} (job ${decision.jobId}) of ci run ${run.id}, attempt ${run.run_attempt}.`);
+  } catch (err) {
+    summary(`**The re-run of ${TARGET_JOB} (job ${decision.jobId}) of ci run ${run.id} failed:** ${err instanceof Error ? err.message : String(err)}`);
+    throw err;
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
