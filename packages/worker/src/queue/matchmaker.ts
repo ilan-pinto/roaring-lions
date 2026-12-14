@@ -22,14 +22,15 @@
 import type { Env } from '../d1';
 import type { DurableStateLike, HibernatingSocket, UpgradeInit } from '../do-types';
 import { dayOf, DAY_MS } from '../rate-day';
-import { cryptoRandom } from '../match/code';
 import type { Matchup } from '@lions/net';
 import { roomsOf } from '../match/routes';
 import { publicRoomState, type PublicRoomState } from './state';
 import { decodeHead, HEAD_HEADER, type QueueHead } from './entry';
 import { memberHash, randomHex, signRequeue, verifyRequeue } from './keys';
 import { readCasualMode } from './casual-mode';
+import { cryptoRandom, mintCode } from '../match/code';
 import { mintRoom } from './mint';
+import { withTimeout } from './timeout';
 import { nextClockChange, pickPair, type Cand } from './pairing';
 import { parseClientMsg, QUEUE_LIMITS, type ClientMsg, type ClosedReason, type ServerMsg, type Side } from './protocol';
 import { QueueStore, type OfferRow } from './store';
@@ -98,6 +99,8 @@ export class Matchmaker {
   private readonly clearTimer: (handle: unknown) => void;
   private timer: { at: number; handle: unknown } | null = null;
   private chain: Promise<void> = Promise.resolve();
+  /** Offers whose room is being made right now: their row exists (busy, review F5) but the room does not, so a `/state` 404 is not "over". */
+  private readonly minting = new Set<string>();
 
   constructor(private readonly ctx: DurableStateLike, private readonly env: Env, options: MatchmakerOptions = {}) {
     this.store = new QueueStore(ctx.storage);
@@ -301,10 +304,14 @@ export class Matchmaker {
     const ready = this.readyOffers(all);
     if (ready.length > 0 || (fromAlarm && all.some((e) => e.att.q !== undefined))) {
       const db = this.env.ACCOUNTS;
-      let open: boolean;
-      try { open = db !== undefined && (await readCasualMode(db, this.env, now, true)) !== 'closed'; } catch { open = false; }
+      // A READ that fails or outlasts its timeout is `unavailable`, never `switch`: the switch is not known to be closed (review F4).
+      let open = false;
+      let why: 'switch' | 'unavailable' = 'unavailable';
+      try {
+        if (db !== undefined) { open = (await withTimeout(readCasualMode(db, this.env, now, true))) !== 'closed'; why = 'switch'; }
+      } catch (e) { console.error('matchmaker: the switch could not be read, entries refused', e instanceof Error ? e.message : String(e)); }
       if (!open) {
-        for (const e of this.entries()) if (e.att.q !== undefined) this.closeWith(e, 'switch');
+        for (const e of this.entries()) if (e.att.q !== undefined) this.closeWith(e, why);
         await this.armAlarm(now, false);
         return;
       }
@@ -333,7 +340,7 @@ export class Matchmaker {
     try {
       if (db === undefined || !secret) throw new Error('unbound');
       // Both still exist and, while the switch reads `testers`, are both still on the allow-list (slice 4 adds the lock here).
-      const rows = (await db.prepare('SELECT m.id AS id FROM member m WHERE m.id IN (?1, ?2) AND EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)').bind(ids[0], ids[1]).all<{ id: string }>()).results;
+      const rows = (await withTimeout(db.prepare('SELECT m.id AS id FROM member m WHERE m.id IN (?1, ?2) AND EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)').bind(ids[0], ids[1]).all<{ id: string }>())).results;
       live = new Set(rows.map((r) => r.id));
     } catch (e) {
       console.error('matchmaker: the mint re-check failed, both refused', e instanceof Error ? e.message : String(e));
@@ -351,12 +358,29 @@ export class Matchmaker {
     const seats: [Entry, Entry] = (a.att.offer as Offered).seat === 0 ? [a, b] : [b, a];
     const drawn = seats[0].att.offer as Offered;
     const qa = seats[0].att.q as Queued;
-    const res = await mintRoom(this.env, now, { map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member] });
-    if (!res.ok) {
-      for (const p of pair) this.closeWith(p, res.why === 'cap' ? 'cap' : 'unavailable', res.why === 'cap' ? nextMidnight(now) : undefined);
+    // The row (which IS `busy`) is written BEFORE the room is made, so a member's second socket that arrives during the awaits below
+    // meets `busy` and not an open door (review F5). One write a mint: the poll's moment is set now, and the code only changes after
+    // a collision. It is removed when no room comes of it.
+    const offerId = randomHex(16);
+    const code0 = mintCode();
+    this.store.putOffer({ id: offerId, code: code0, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, pollAt: now + POLL_AFTER_MS, tries: 0, outcome: 0 });
+    this.minting.add(offerId);
+    let res: Awaited<ReturnType<typeof mintRoom>>;
+    try {
+      res = await mintRoom(this.env, now, { offerId, code: code0, map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member] });
+    } finally {
+      this.minting.delete(offerId);
+    }
+    // Events landed during those awaits (a decline, a close, a replaced socket). Tell nobody `matched` unless BOTH seats still hold
+    // THIS offer and have accepted it: otherwise the room is abandoned (it expires by itself) and its row removed.
+    const mine = seats.map((p) => this.entries().find((e) => e.ws === p.ws));
+    const holds = (e: Entry | undefined): e is Entry => e !== undefined && e.att.offer?.id === drawn.id && e.att.offer.accepted;
+    if (!res.ok || !mine.every(holds)) {
+      this.store.deleteOffer(offerId);
+      if (!res.ok) for (const p of mine) if (p !== undefined && holds(p)) this.closeWith(p, res.why === 'cap' ? 'cap' : 'unavailable', res.why === 'cap' ? nextMidnight(now) : undefined);
       return;
     }
-    this.store.putOffer({ id: res.offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, pollAt: now + POLL_AFTER_MS, tries: 0, outcome: 0 });
+    if (res.code !== code0) this.store.setCode(offerId, res.code);
     for (const [i, p] of seats.entries()) {
       const requeue = await signRequeue(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs);
       send(p.ws, { t: 'matched', code: res.code, seat: i === 0 ? 0 : 1, ticket: res.tickets[i] as string, requeue });
@@ -410,12 +434,14 @@ export class Matchmaker {
   private async fetchState(o: OfferRow): Promise<PublicRoomState | null> {
     const rooms = roomsOf(this.env);
     if (!rooms) throw new Error('rooms unbound');
-    const res = await rooms.get(rooms.idFromName(o.code)).fetch(new Request('https://room/state'));
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`state ${res.status}`);
-    const st = publicRoomState(await res.json());
-    if (st === null) throw new Error('state shape');
-    return st.public?.offerId === o.id ? st : null;
+    return withTimeout((async (): Promise<PublicRoomState | null> => {   // bounded (review F4): a hung room is unreachable
+      const res = await rooms.get(rooms.idFromName(o.code)).fetch(new Request('https://room/state'));
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`state ${res.status}`);
+      const st = publicRoomState(await res.json());
+      if (st === null) throw new Error('state shape');
+      return st.public?.offerId === o.id ? st : null;
+    })());
   }
 
   /** Applies what the room says (once: `pollAt` 0 is a done check) and answers whether the room is over. A room that is gone counts as over. */
@@ -449,6 +475,7 @@ export class Matchmaker {
 
   /** A `busy` member joins: ask the room. Over or gone admits (and clears busy); not over, or unreachable, REFUSES. */
   private async roomIsOver(o: OfferRow, now: number): Promise<boolean> {
+    if (this.minting.has(o.id)) return false;   // the room is being made: its row is there, the room is not yet
     try { return this.applyState(o, await this.fetchState(o), now, false); } catch { return false; }
   }
 

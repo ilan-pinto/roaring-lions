@@ -1,7 +1,8 @@
 // GH-687 slice 1: the Matchmaker object, whole: a real object over a real SQLite storage and the real ACCOUNTS schema, a fake relay,
 // and a clock the test drives. Oracles are literals.
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { makeQueue, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, type Queue } from './test-kit';
+import { afterEach } from 'vitest';
+import { makeQueue, hangOn, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, type Queue } from './test-kit';
 import { verifyTicket } from '../match/ticket';
 import { memberHash } from './keys';
 import { QUEUE_LIMITS } from './protocol';
@@ -206,7 +207,7 @@ describe('the mint', () => {
     await q2.send(C.ws, { t: 'accept' });
     await q2.send(D.ws, { t: 'accept' });
     expect(q2.rooms.requests).toHaveLength(0);
-    expect(lastOf(C.ws, 'closed')?.reason).toBe('switch');
+    expect(lastOf(C.ws, 'closed')?.reason).toBe('unavailable');   // review F4: an unreadable switch is not a closed one
   });
 
   it("a tester removed while waiting is closed{switch} at the mint; the other is requeued, and no room is made", async () => {
@@ -664,3 +665,93 @@ describe('seat and map draws', () => {
 });
 
 void seedMember;
+
+describe('review F5: the mint is atomic against socket events during its awaits', () => {
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+  it('(a) A declines while the room is being made: no matched goes to B, B is requeued, and no row is left', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    q.rooms.setBeforeCreate(async () => { void q.send(A.ws, { t: 'decline' }); await tick(); });
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('cooldown');
+    expect(lastOf(A.ws, 'matched')).toBeUndefined();
+    expect(lastOf(B.ws, 'matched')).toBeUndefined();
+    expect(lastOf(B.ws, 'requeued')).toBeDefined();
+    expect(B.ws.closed).toBeNull();
+    expect(q.state.storage.dump().offer).toEqual([]);
+  });
+  it('(b) A opens a second socket while the room is being made: it meets busy, and the first socket is told matched', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    let second: Awaited<ReturnType<typeof q.join>> | null = null;
+    q.rooms.setBeforeCreate(async () => { void q.join(1).then((c) => { second = c; }); await tick(); });
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    await q.mm.idle();
+    expect(lastOf((second as unknown as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason).toBe('busy');
+    expect(matchedOf(A.ws).code).toBe(q.rooms.requests[0]?.body.code);
+    expect(matchedOf(B.ws).code).toBe(q.rooms.requests[0]?.body.code);
+    expect(q.rooms.requests).toHaveLength(1);
+  });
+});
+
+describe('review F4: every outside await is bounded and fails closed', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const flush = async (ms: number): Promise<void> => { await vi.advanceTimersByTimeAsync(ms); };
+  async function pairAccepting(q: Queue) {
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    return { A, B };
+  }
+  it('a hung switch read at the wake closes both entries unavailable (not switch) within the timeout', async () => {
+    const q = await makeQueue();
+    const { A, B } = await pairAccepting(q);
+    hangOn(q, 'flags');
+    let done = false;
+    void q.send(B.ws, { t: 'accept' }).then(() => { done = true; });
+    await flush(2500);
+    expect(done).toBe(true);
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('unavailable');
+    expect(q.rooms.requests).toEqual([]);
+  });
+  it('a hung mint re-check closes both unavailable within the timeout', async () => {
+    const q = await makeQueue();
+    const { A, B } = await pairAccepting(q);
+    hangOn(q, 'queue_tester');
+    let done = false;
+    void q.send(B.ws, { t: 'accept' }).then(() => { done = true; });
+    await flush(2500);
+    expect(done).toBe(true);
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(q.rooms.requests).toEqual([]);
+  });
+  it('a hung create-public is five lost answers: both closed unavailable after 5 x 2.5 s, and no row is left', async () => {
+    const q = await makeQueue();
+    const { A, B } = await pairAccepting(q);
+    q.rooms.setHangCreate(true);
+    let done = false;
+    void q.send(B.ws, { t: 'accept' }).then(() => { done = true; });
+    await flush(12_500);
+    expect(done).toBe(true);
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('unavailable');
+    expect(q.state.storage.dump().offer).toEqual([]);
+  });
+  it('a hung /state for a busy member is closed{busy} within the timeout', async () => {
+    const q = await makeQueue();
+    const { B } = await pairAccepting(q);
+    await q.send(B.ws, { t: 'accept' });
+    q.rooms.setHangState(true);
+    let again: Awaited<ReturnType<typeof q.join>> | null = null;
+    void q.join(1).then((c) => { again = c; });
+    await new Promise((r) => setImmediate(r));   // let the join reach its /state (real macrotask: setTimeout is faked)
+    await flush(2500);
+    expect(lastOf((again as unknown as Awaited<ReturnType<typeof q.join>>).ws, 'closed')?.reason).toBe('busy');
+  });
+});

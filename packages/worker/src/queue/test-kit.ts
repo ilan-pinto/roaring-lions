@@ -71,6 +71,9 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
   const requests: { code: string; body: CreatePublicBody }[] = [];
   let lost = false;
   let unreachable = false;
+  let hangState = false;
+  let hangCreate = false;
+  let beforeCreate: (() => Promise<void>) | null = null;
   let everyRoom: Partial<{ started: boolean; over: boolean }> = {};
   const stateCalls: string[] = [];
   const pub = new Map<string, Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>>();
@@ -83,10 +86,13 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
         if (new URL(req.url).pathname === '/state') {
           stateCalls.push(id as string);
           if (unreachable) throw new Error('network: room unreachable');
+          if (hangState) return new Promise<Response>(() => undefined);
           const room = made.get(id as string);
           if (room === undefined) return new Response('no room', { status: 404 });
           return Response.json({ status: 'waiting', seats: 2, public: { offerId: room.offerId, started: false, over: false, missing: [], left: [], ...everyRoom, ...pub.get(id as string) } });
         }
+        if (hangCreate) return new Promise<Response>(() => undefined);
+        if (beforeCreate !== null) await beforeCreate();
         const body = (await req.json()) as CreatePublicBody;
         requests.push({ code: id as string, body });
         if (opts.badRequest === true) return new Response('bad', { status: 400 });
@@ -100,7 +106,7 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
       },
     }),
   };
-  return { ns, made, requests, stateCalls, setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; } };
+  return { ns, made, requests, stateCalls, setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; }, setHangState: (v: boolean): void => { hangState = v; }, setHangCreate: (v: boolean): void => { hangCreate = v; }, setBeforeCreate: (fn: (() => Promise<void>) | null): void => { beforeCreate = fn; } };
 }
 
 export const T0 = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -186,6 +192,14 @@ export async function makeQueue(o: { db?: D1Like; rooms?: ReturnType<typeof fake
   /** Runs SQL on the test ACCOUNTS database directly (a DDL the Worker never issues: dropping a table to make a read fail). */
   const exec = (sql: string): void => { (db as unknown as { raw: DatabaseSync }).raw.exec(sql); };
   return { db, exec, rooms, state, mm, clock, timers, env, secret, connect, join, send, advance, sockets, count: () => n };
+}
+
+/** Makes every ACCOUNTS statement whose SQL contains `text` never answer (a hung D1 read). */
+export function hangOn(q: { env: Env; db: D1Like }, text: string): void {
+  const hang = (): Promise<never> => new Promise<never>(() => undefined);
+  const stuck = { bind: () => stuck, first: hang, all: hang, run: hang };
+  const real = q.db;
+  (q.env as { ACCOUNTS?: unknown }).ACCOUNTS = { ...real, prepare: (sql: string) => (sql.includes(text) ? stuck : real.prepare(sql)), batch: real.batch.bind(real) };
 }
 
 export type Queue = Awaited<ReturnType<typeof makeQueue>>;

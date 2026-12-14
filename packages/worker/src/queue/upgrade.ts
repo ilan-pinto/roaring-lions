@@ -22,6 +22,7 @@ import { CASUAL_QUEUE_NAME } from './contract';
 import { encodeHead, HEAD_HEADER, type QueueHead } from './entry';
 import { netKeyOf } from './keys';
 import type { ClosedReason, ServerMsg } from './protocol';
+import { withTimeout } from './timeout';
 import type { UpgradeInit } from '../do-types';
 
 export const QUEUE_PATH = '/api/queue/ws';
@@ -44,16 +45,6 @@ export const workerdIo: QueueIo = {
     return new Response(null, { status: 101, webSocket: pair[0], ...(setCookie === null ? {} : { headers: { 'set-cookie': setCookie } }) } as UpgradeInit);
   },
 };
-
-async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('d1 timeout')), ms); });
-  try {
-    return await Promise.race([work, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 async function limited(req: Request, env: Env): Promise<boolean> {
   if (!env.QUEUE_LIMIT) return false;

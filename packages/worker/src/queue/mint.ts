@@ -21,6 +21,7 @@ import { mintInst, signTicket } from '../match/ticket';
 import type { SeatMemberInfo } from '../account/seat-member';
 import { CREATE_PUBLIC_PATH, type CasualMap, type CreatePublicBody } from './contract';
 import { randomHex } from './keys';
+import { withTimeout } from './timeout';
 import type { Matchup } from '@lions/net';
 
 export const MINT_ATTEMPTS = 5;
@@ -28,6 +29,9 @@ export const MINT_ATTEMPTS = 5;
 export const TICKET_MS = 6 * 3600 * 1000;
 
 export interface MintInput {
+  /** The offer's id and the code to try first: the caller writes its `busy` row BEFORE the room is made (review F5), so both are its. */
+  offerId: string;
+  code: string;
   map: CasualMap;
   matchup: Matchup;
   build: string;
@@ -47,9 +51,9 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
   if (!counted.ok) return { ok: false, why: 'cap' };
 
   const inst = mintInst();
-  const offerId = randomHex(16);
+  const offerId = input.offerId;
   const players: [string, string] = [randomHex(16), randomHex(16)];
-  let code = mintCode();
+  let code = input.code;
   for (let attempt = 0; attempt < MINT_ATTEMPTS; attempt++) {
     const body: CreatePublicBody = {
       code, matchId: code, inst, offerId, map: input.map, matchup: input.matchup, build: input.build,
@@ -57,14 +61,15 @@ export async function mintRoom(env: Env, now: number, input: MintInput): Promise
     };
     let res: Response;
     try {
-      res = await rooms.get(rooms.idFromName(code)).fetch(new Request(`https://room${CREATE_PUBLIC_PATH}`, { method: 'POST', body: JSON.stringify(body) }));
+      // Bounded (review F4): a hung stub is a lost answer, so the SAME code and offer go again, and the five tries bound the stall.
+      res = await withTimeout(rooms.get(rooms.idFromName(code)).fetch(new Request(`https://room${CREATE_PUBLIC_PATH}`, { method: 'POST', body: JSON.stringify(body) })));
     } catch {
       continue;   // a lost answer: the room may exist, so the SAME code and offer go again
     }
     if (res.status === 400) break;
     let made = res.status === 201 || res.status === 200;
     if (res.status === 409) {
-      const other = await res.json().then((v) => (typeof v === 'object' && v !== null ? (v as { offerId?: unknown }).offerId : undefined)).catch(() => undefined);
+      const other = await withTimeout(res.json()).then((v) => (typeof v === 'object' && v !== null ? (v as { offerId?: unknown }).offerId : undefined)).catch(() => undefined);
       if (other === offerId) made = true;
       else { code = mintCode(); continue; }   // another room holds this code
     }

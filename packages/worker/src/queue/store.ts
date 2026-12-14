@@ -85,6 +85,10 @@ export class QueueStore {
   busyOffer(h: string, now: number): OfferRow | null {
     return this.rowOf(this.sql('SELECT * FROM offer WHERE (s0 = ? OR s1 = ?) AND busy_until > ? ORDER BY busy_until DESC LIMIT 1', h, h, now)[0]);
   }
+  /** The mint's collision moved the room to another code. */
+  setCode(id: string, code: string): void { this.sql('UPDATE offer SET code = ? WHERE id = ?', code, id); }
+  /** No room came of the offer (or nobody was told of it): the row goes. */
+  deleteOffer(id: string): void { this.sql('DELETE FROM offer WHERE id = ?', id); }
   /** Offers whose post-mint check is due, at most `limit`, and whether there are more. */
   dueOffers(now: number, limit: number): { due: OfferRow[]; more: boolean } {
     const rows = this.sql('SELECT * FROM offer WHERE poll_at > 0 AND poll_at <= ? ORDER BY poll_at LIMIT ?', now, limit + 1);
