@@ -60,6 +60,12 @@
 // Epoch 7, fingerprint 186452421: the content gate (GH-2208) folds the shipped sim content into the fingerprint (`contentPin` in
 // tools/src/sim_epoch.test.ts) and changes no data, no pin and no tuning: every world plays byte for byte as before, so the epoch stays 7
 // and only the fingerprint follows the new pin (151106129 -> 186452421). From here on a data-only PR moves the fingerprint and must write a line here.
-export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 186452421 } as const;
+// Epoch 8, fingerprint 186452421 (unchanged): a fleeing civilian never takes a medic team's stretcher seat (GH-2206, ruled by the lead 14 Dec:
+// fix it in the sim). `CivilianFlight` now chooses a ride by the seating rule itself (`Sim.wouldSeat`), so a resident beside a medic team
+// (one seat, `can_carry: ["wounded"]`) heads for the refuge, or for a carrier that would seat him, instead of detouring to the medic. No
+// golden pin, `tuning.ts` export, snapshot row or data moved, so the fingerprint stays; but shipped missions play differently (Jurf Nadi II
+// ROE 79 -> 85, the credit ladder 11168 -> 11174), so a mission save made mid-mission on an older build would resume into other play, and
+// the epoch moves, as at epoch 7. It shares epoch 8 with GH-1387 (PR 2090): one bump per promotion (the lead, 14 Dec).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 186452421 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
