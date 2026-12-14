@@ -900,3 +900,24 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   Slice 2 reads `sunGlintGainNow()` for W's gain.
 - **Gate consequences.** The glint is an HDR point on a lined-up barrel, so `vehicle` and `kitted` hold pixels over 1.0 and left
   `BLOOM_ZERO_SCENARIOS` (hiding bloom there moves 485 / 55 px). `glint` is checked on those two frames.
+
+## The vehicle death-program warm-up (GH-2217)
+
+- **The hitch.** A living hull never draws its own parts (GH-2099 draws them through instanced sets) and its `WRECK_` subtree is
+  hidden. The frame it dies, `releaseVehicleParts` hands the parts back to the clone and the wreck appears, so three compiled 4-5
+  programs (the plain parts, their glint and `rl-unit-mark-3` variants, the charred `rl-soot` wreck) in that one frame, and the
+  wreck's shadow depth program a few frames later. On ANGLE/Metal (M3 Pro) at the 150 and 400 checkpoints of
+  `backend-curve-gate.ts`, merge on or off, that frame read 46.2 and 48.0 ms with the machine quiet (1-minute load 6-15, the
+  GH-2217 A/B, the figures PR 2219 quotes) and up to 136 ms with it busy (load 16-46, GH-2215's runs).
+- **The cure.** `warmVehiclePrograms` (`units/program-warm.ts`) compiles them at a template's FIRST clone, before the silhouette joins:
+  the clone as drawn, its death fade (`beginMeshDeathFade`'s transparent clones, since `opaque` is a program parameter), and a depth
+  stand-in per shadow-casting part built as `WebGLShadowMap.getDepthMaterial` builds its own. It compiles with a 1x1 off-screen
+  target bound (tone mapping and output colour space are the only target-dependent parameters, and the game draws into the
+  composer's target); the fade clones and stand-ins are kept for the renderer's life, or three would release their programs.
+  Legacy path only. `window.__rlProgramWarm = false` (`--no-program-warm`) is the A arm.
+- **Measured** (14 Dec 2026, M3 Pro, ANGLE Metal, 1280x720 DPR 1, `high`, 1-minute load 6-15): 42 programs, 32.9 ms of main thread
+  summed over the roster's first spawns; timed frames that first drew a wreck compiled 0 programs (warm-up off: +5 and +1 at 150,
+  +4 at 400), render max 12.6 / 19.4 ms at 150 / 400 against 46.2 / 48.0. The check is `--trace-draw-states`'s `wreck frames`
+  line (`wreckFrameCompiles`, report-only).
+- **Not covered:** the first blast's debris and blast-ring programs still compile in a timed frame (4 programs at the 65 checkpoint,
+  frames under 17 ms there).

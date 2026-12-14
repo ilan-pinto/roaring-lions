@@ -175,6 +175,7 @@ import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, with
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
 import { fitShadowBox, type ShadowFitMode, type ShadowFitResult } from './shadow-fit';
+import { followFarShadow, nextFarShadow, setFarShadow } from './units/far-shadow';
 import { WORLD_PER_LEVEL as SHADOW_WORLD_PER_LEVEL } from './terrain/shared';
 import {
   BOUNCE_KEY,
@@ -767,11 +768,13 @@ import {
   pushMeshWreck,
   updateMeshWrecks,
   endMeshDeathFade,
+  beginMeshDeathFade,
   type DyingMeshUnit,
   type MeshWreck,
   type MeshDeathEnv,
 } from './units/mesh-death';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
+import { ProgramWarmer, programWarmOn } from './units/program-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
 import type { MeshFaction } from './units/mesh-role';
 /** Re-exported so `app` can name the side a mesh unit fights for without
@@ -1463,6 +1466,8 @@ export class ThreeRenderer implements Renderer {
   private backendInfoValue: BackendInfo;
   /** True when `opts.gpu` asked for the node backend; fixed at construction (it decides whether a WebGLRenderer exists). */
   private readonly nodeWanted: boolean;
+  /** GH-2217: compiles each vehicle template's death programs at its first spawn (`warmVehiclePrograms`); legacy path only. */
+  private programWarmer: ProgramWarmer | null = null;
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
       throw new Error('ThreeRenderer: a legacy-gl path ran on a node backend boot (P1-P5 port it; see docs/agent-notes/renderer.md)');
@@ -2378,6 +2383,8 @@ export class ThreeRenderer implements Renderer {
    * only on a change, so a steady zoom costs one comparison a frame.
    */
   private kitLodFar: boolean | null = null;
+  /** GH-2067: whether foot figures are out of the sun's shadow pass (`units/far-shadow.ts`); flips with hysteresis on `camera.zoom`. */
+  private farShadow = false;
   /** The pixel ratio `init` handed the WebGL renderer, kept for
    *  `updateKitLod` (1 until then). */
   private pixelRatio = 1;
@@ -4487,6 +4494,8 @@ export class ThreeRenderer implements Renderer {
       this.pendingSettle.delete(id);
       budget--;
       const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id, id);
+      // GH-2067: a settled body is a foot figure; it takes the far-shadow state here and follows it (`followFarShadowDead`).
+      setFarShadow(entity.root, this.farShadow);
       const x = fx.toNumber(st.posX[id]);
       const y = fx.toNumber(st.posY[id]);
       entity.root.position.set(x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y), y);
@@ -4636,6 +4645,9 @@ export class ThreeRenderer implements Renderer {
     // design (it is the runtime's, not this instance's), so this is the one
     // place it can be torn down at all.
     disposeGltfLoader();
+    // GH-2217: the warm-up's kept fade clones and depth stand-ins, while the context lives.
+    this.programWarmer?.dispose();
+    this.programWarmer = null;
     // Anything a rebuild retired and no frame has drawn past yet.
     this.disposeRetired();
     this.groundLayer?.dispose();
@@ -5031,6 +5043,11 @@ export class ThreeRenderer implements Renderer {
    *  live at draw time with nothing cached in between, and `buildTrailInput`
    *  below does the same, so this gate governs only the GPU rebuild, not a
    *  separate computation. */
+  /** GH-2067: the far-shadow state for this frame; each foot figure applies it in `updateMeshUnits`. */
+  private updateFarShadow(): void {
+    this.farShadow = nextFarShadow(this.farShadow, this.camera.zoom);
+  }
+
   /** See `kitLodFar`. */
   private updateKitLod(): void {
     const far = kitLodIsFar(this.camera.zoom, this.pixelRatio);
@@ -5106,6 +5123,7 @@ export class ThreeRenderer implements Renderer {
     // the next frame rather than lost to whichever caller built first.
     if (this.showcasePending) this.stampDecalShowcase();
     if (this.rubbleShowcasePending) this.stampRubbleShowcase();
+    this.updateFarShadow();
     this.updateMeshUnits(alpha, dtMs);
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
@@ -11349,6 +11367,7 @@ export class ThreeRenderer implements Renderer {
         this.scene.add(entity.root);
       }
 
+      setFarShadow(entity.root, this.farShadow);
       const simX = this.prevX[i] + (this.curX[i] - this.prevX[i]) * alpha;
       const simY = this.prevY[i] + (this.curY[i] - this.prevY[i]) * alpha;
       // GH-1225 slice 2: a garrisoned unit in a CUT building is drawn at its station (presentation only; the sim is not
@@ -11541,6 +11560,20 @@ export class ThreeRenderer implements Renderer {
     this.stepRagdolls();
     this.stepMeshDeaths(dtSeconds);
     this.stepMeshEvacs(dtSeconds);
+    this.followFarShadowDead();
+  }
+
+  /**
+   * GH-2067: a dead foot figure follows the far-shadow state like a living one -- the dying, the ragdolls, the corpses and
+   * the departing. `followFarShadow` skips any root that is not a foot figure (a vehicle's wreck), and a root already in
+   * the state costs one property read.
+   */
+  private followFarShadowDead(): void {
+    const far = this.farShadow;
+    for (const d of this.meshDying) followFarShadow(d.entity.root, far);
+    for (const root of this.ragdollRoots) followFarShadow(root, far);
+    for (const w of this.meshWrecks) followFarShadow(w.root, far);
+    for (const d of this.meshDeparting) followFarShadow(d.entity.root, far);
   }
 
   /**
@@ -11762,6 +11795,8 @@ export class ThreeRenderer implements Renderer {
         this.vehicleTeamFor(key, type.id).applyTo(entity, colorSlot(st.side[i], this.viewer));
         // GH-943 P3 (T1): the team variant `applyTo` just minted or reused (`vehicleTeamFor`'s `onMint`) is adopted on node.
         this.queueNodeAdoption(entity.root);
+        // GH-2217: the template's first clone compiles what its death will draw, BEFORE the silhouette joins the subtree.
+        this.warmVehiclePrograms(key, entity.root);
         resetRunningGear(this.runningGear, i);
         // Same attach-once contract as `updateMeshUnits` above -- and here
         // the turret comes along for free, because a vehicle's turret
@@ -13093,6 +13128,37 @@ export class ThreeRenderer implements Renderer {
       if (result.done) this.instancedSettling.delete(s);
     }
     this.structureInstances.flush();
+  }
+
+  /**
+   * GH-2217: at a vehicle template's first clone, compiles every program its death draws -- its parts drawn plain (a living hull's
+   * draw through GH-2099's instanced sets), its hidden `WRECK_` subtree (the charred `rl-soot` material), the death fade's
+   * transparent clones, and each part's shadow depth program -- so the death frame finds them cached (`units/program-warm.ts`).
+   * Once per template key: the team variant of another side shares the programs. Legacy path only: a node boot compiles in
+   * `prepare`, and its twins are not these materials. `window.__rlProgramWarm = false` turns it off (`programWarmOn`).
+   */
+  private warmVehiclePrograms(key: string, root: THREE.Object3D): void {
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    const warmer = this.programWarmer;
+    warmer.warm(key, root, this.viewCamera, this.scene, [
+      (subtree) => {
+        const swaps = beginMeshDeathFade(subtree);
+        return () => {
+          const fades = new Set<THREE.Material>();
+          for (const s of swaps) {
+            s.mesh.material = s.original;
+            fades.add(s.fade);
+          }
+          for (const f of fades) warmer.keep(f);
+        };
+      },
+    ]);
+  }
+
+  /** GH-2217: what the warm-up compiled and what it cost on the main thread, summed over the mission so far (a perf tool reads it). */
+  programWarmStats(): { programs: number; ms: number } {
+    return { programs: this.programWarmer?.compiled ?? 0, ms: this.programWarmer?.ms ?? 0 };
   }
 
   /** GH-31: the scar memo for one vehicle TEMPLATE (`vehicleTemplateKey`:

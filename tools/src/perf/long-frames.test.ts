@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { formatLongFrames, longFrames, LONG_FRAME_MS } from './long-frames';
+import { formatLongFrames, longFrames, LONG_FRAME_MS, wreckFrameCompiles } from './long-frames';
 
 describe('longFrames (GH-2215)', () => {
   it('names the one frame over the threshold that a p95 of 90 samples hides, and the programs it compiled', () => {
     // 89 frames at 30 ms and one of 212 ms: the p95 (index 85 of the sorted 90) reads 30, and this must not.
     const samples = Array.from({ length: 90 }, (_, i) => (i === 41 ? 212 : 30));
-    const programs = Array.from({ length: 91 }, (_, i) => (i <= 41 ? 57 : 59));
+    // The count before frame 41 (index 41) and after it (index 42) differ by 2; index 43 holds a third value, so reading any index
+    // but i and i + 1 (`programs[i + 2]`, say) reports the wrong count.
+    const programs = Array.from({ length: 91 }, (_, i) => (i <= 41 ? 57 : i === 42 ? 59 : 64));
     expect(longFrames('synced', samples, programs)).toEqual([{ phase: 'synced', index: 41, ms: 212, newPrograms: 2 }]);
   });
 
@@ -31,5 +33,29 @@ describe('longFrames (GH-2215)', () => {
         { phase: 'render', index: 7, ms: 101, newPrograms: 0 },
       ])
     ).toBe('synced#3 212.4 ms (+2 programs), render#0 128.0 ms (+1 program), render#7 101.0 ms (no new program)');
+  });
+});
+
+describe('wreckFrameCompiles (GH-2217)', () => {
+  const firstDraws = [
+    { frame: 'render#7', labels: ['debris-shard x8 MeshStandardMaterial | p98 opaque'] },
+    { frame: 'render#11', labels: ['hull_hull MeshStandardMaterial | p113 opaque', 'WRECK_hull_hull MeshStandardMaterial | p117 opaque'] },
+    { frame: 'render#18', labels: ['WRECK_hull_hull MeshDepthMaterial | p118 opaque'] },
+  ];
+
+  it('names every frame that first drew a wreck and compiled in it, and ignores a compile with no wreck in the frame', () => {
+    const compiled = [
+      { frame: 'render#7', programs: ['debris', 'debris-depth'] },
+      { frame: 'render#11', programs: ['a', 'b', 'c', 'd', 'e'] },
+      { frame: 'render#18', programs: ['depth'] },
+    ];
+    expect(wreckFrameCompiles(firstDraws, compiled)).toEqual([
+      { frame: 'render#11', programs: 5 },
+      { frame: 'render#18', programs: 1 },
+    ]);
+  });
+
+  it('is empty when the wreck frames compiled nothing (the warmed run)', () => {
+    expect(wreckFrameCompiles(firstDraws, [{ frame: 'render#7', programs: ['debris'] }])).toEqual([]);
   });
 });

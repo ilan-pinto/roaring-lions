@@ -65,7 +65,7 @@ import { maps } from '@lions/data/content';
 import type { Renderer, RendererOptions, TerrainTones } from '../../../packages/render/src/api';
 import type { EmitterSpec } from '../../../packages/render/src/vfx';
 import { QUALITY_PRESETS } from '../../../packages/render/src/quality';
-import { longFrames, LONG_FRAME_MS, type LongFrame } from './long-frames';
+import { longFrames, type LongFrame } from './long-frames';
 
 /** A shipped quality preset by name (`packages/render/src/quality.ts`). */
 export type BenchQuality = keyof typeof QUALITY_PRESETS;
@@ -619,6 +619,9 @@ export interface CheckpointReport {
   synced: SampleStats | null;
   /** The draw-call census of `CENSUS_FRAMES` consecutive frames, read by hand (`readCensus`). */
   census: DrawCensus;
+  /** GH-2067: the same checkpoint read again with the camera zoomed out to `FAR_CENSUS_ZOOM`, where foot figures leave the
+   *  sun's shadow pass. Census-only runs, at `FAR_CENSUS_TARGET` alone (a SwiftShader frame costs seconds). */
+  farCensus?: DrawCensus;
   /** GH-2215: every timed frame over `LONG_FRAME_MS`, both phases, with the programs it compiled. Report-only. Absent in a
    *  census-only run, which draws no timed frames. */
   longFrames?: LongFrame[];
@@ -629,8 +632,19 @@ export interface CheckpointReport {
    *  queued on the GPU. Reported apart so it is never read as synced frame 0. */
   syncDrainMs?: number;
   /** GH-2215 (`traceDrawStates`): each timed frame that drew a state never drawn before, and how many. */
-  firstDrawFrames?: { frame: string; draws: number }[];
+  firstDrawFrames?: { frame: string; draws: number; labels: string[] }[];
+  /** GH-2217: every timed frame, long or not, that compiled a program, with each program's label (`programsSince`). The
+   *  sim is held still while frames are timed, so a compile here is the frame clock reaching something never drawn before:
+   *  a death playing out into a wreck. Empty when everything a checkpoint can show was warmed. */
+  compiledFrames?: { frame: string; programs: string[] }[];
+  /** GH-2217: what the renderer's program warm-up has compiled by the end of this checkpoint, and its main-thread cost, summed
+   *  (`ThreeRenderer.programWarmStats`). Absent on a renderer without it. */
+  programWarm?: { programs: number; ms: number };
 }
+
+/** GH-2067: the zoom of the far census, below `FAR_SHADOW_ZOOM` (0.6) with room to spare, and the one checkpoint it is read at. */
+export const FAR_CENSUS_ZOOM = 0.5;
+export const FAR_CENSUS_TARGET = 300;
 
 /** One frame's submissions: `renderer.info.render` summed over every pass of one `frame()` (shadow, AO pre-pass, scene,
  *  post), with `autoReset` off -- the method `low-end.ts` and `fx-cost.ts` use. three's default auto-reset zeroes the
@@ -727,6 +741,12 @@ function programCount(renderer: Renderer): number {
     if (typeof id === 'number' && id > top) top = id;
   }
   return top + 1;
+}
+
+/** GH-2217: the renderer's warm-up totals, as a spread (`{}` on a renderer without `programWarmStats`). */
+function programWarmOf(renderer: Renderer): { programWarm?: { programs: number; ms: number } } {
+  const stats = (renderer as unknown as { programWarmStats?: () => { programs: number; ms: number } }).programWarmStats;
+  return typeof stats === 'function' ? { programWarm: stats.call(renderer) } : {};
 }
 
 /** GH-2215: a short label for every program in the cache whose id is `fromId` or above (compiled since that count): its material
@@ -994,13 +1014,25 @@ async function measureCheckpoint(
   const warmup = censusOnly ? 2 : RENDER_WARMUP_FRAMES;
   for (let i = 0; i < warmup; i++) renderer.frame(1, dtMs);
   const census = readCensus(renderer, CENSUS_FRAMES, dtMs);
+  let farCensus: DrawCensus | undefined;
+  if (censusOnly && target === FAR_CENSUS_TARGET) {
+    // The same world, only the camera pulled back; put it back afterwards so the next checkpoint reads at play zoom.
+    const cam = renderer.camera;
+    const zoom = cam.zoom;
+    cam.zoom = FAR_CENSUS_ZOOM;
+    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+    farCensus = readCensus(renderer, CENSUS_FRAMES, dtMs);
+    cam.zoom = zoom;
+    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+  }
   let render: SampleStats | null = null;
   let synced: SampleStats | null = null;
   let long: LongFrame[] | undefined;
   let syncDrainMs: number | undefined;
   const compiledIn = new Map<string, string[]>();
   const firstDraws = new Map<string, string[]>();
-  let firstDrawFrames: { frame: string; draws: number }[] | undefined;
+  let firstDrawFrames: { frame: string; draws: number; labels: string[] }[] | undefined;
+  let compiledFrames: { frame: string; programs: string[] }[] | undefined;
   // Everything first seen in the settle and warm-up frames is not a timed frame's: drop it before timing.
   tracer?.take();
   if (!censusOnly) {
@@ -1014,7 +1046,7 @@ async function measureCheckpoint(
       renderer.frame(1, dtMs);
       renderSamples[i] = performance.now() - t0;
       renderPrograms.push(programCount(renderer));
-      if (renderSamples[i] > LONG_FRAME_MS) compiledIn.set(`render#${i}`, programsSince(renderer, renderPrograms[i]));
+      if (renderPrograms[i + 1] > renderPrograms[i]) compiledIn.set(`render#${i}`, programsSince(renderer, renderPrograms[i]));
       const fresh = tracer?.take() ?? [];
       if (fresh.length > 0) firstDraws.set(`render#${i}`, fresh);
     }
@@ -1036,7 +1068,7 @@ async function measureCheckpoint(
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       syncedSamples[i] = performance.now() - t0;
       syncedPrograms.push(programCount(renderer));
-      if (syncedSamples[i] > LONG_FRAME_MS) compiledIn.set(`synced#${i}`, programsSince(renderer, syncedPrograms[i]));
+      if (syncedPrograms[i + 1] > syncedPrograms[i]) compiledIn.set(`synced#${i}`, programsSince(renderer, syncedPrograms[i]));
       const fresh = tracer?.take() ?? [];
       if (fresh.length > 0) firstDraws.set(`synced#${i}`, fresh);
     }
@@ -1051,7 +1083,8 @@ async function measureCheckpoint(
         ...(fresh !== undefined ? { firstDraws: fresh } : {}),
       };
     });
-    if (tracer !== null) firstDrawFrames = [...firstDraws.entries()].map(([frame, draws]) => ({ frame, draws: draws.length }));
+    compiledFrames = [...compiledIn.entries()].map(([frame, programs]) => ({ frame, programs }));
+    if (tracer !== null) firstDrawFrames = [...firstDraws.entries()].map(([frame, draws]) => ({ frame, draws: draws.length, labels: draws }));
   }
 
   return {
@@ -1062,9 +1095,12 @@ async function measureCheckpoint(
     render,
     synced,
     census,
+    ...(farCensus === undefined ? {} : { farCensus }),
     ...(long !== undefined ? { longFrames: long, programsCompiled: programCount(renderer) } : {}),
     ...(syncDrainMs !== undefined ? { syncDrainMs } : {}),
     ...(firstDrawFrames !== undefined ? { firstDrawFrames } : {}),
+    ...(compiledFrames !== undefined ? { compiledFrames } : {}),
+    ...programWarmOf(renderer),
   };
 }
 

@@ -4213,9 +4213,15 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // +20, 11148 -> 11168. On seed 424242 II wins in 9.5 min, not 8.7, with 8 home, not 7 (159 -> 169), and IV, which reads II's ledger, has the extra unit (295 -> 305). Every other mission's
 // credits line is dev's to the byte (a full playtest of each tree, diffed). Stars (113) did not move. Was 11148. II's fastest win over the 30 seeds falls under 444 s, so its
 // `min_win_seconds` floor (floor(fastest / 4)) falls by 1 s, 111 -> 110 (data/accounts/min_win_seconds.json). Bir Tarsha's roster total is 27, was 26 (II's extra survivor; report only).
-// 2026-12-14, GH-1387 (Tel Marum III, the purse trial) merged over GH-1889 T1: 11168 -> 10843 (-325), read off the printed ladder of a full
-// playtest of the merged tree. The trial's -325 and the +20 do not interact. Stars 112 (the trial's). Was 11168.
-const LADDER_CREDITS = 10843;
+// GH-2206 (2026-12-14, a fleeing civilian never takes a medic team's stretcher seat): +6, 11168 -> 11174. On seed 424242 Jurf Nadi II's residents head for the refuge at once instead of detouring to the medic team
+// (ROE 79 -> 85, credits 174 -> 180, `residents_through`); every other mission's credits line is dev's to the byte (a full playtest of each tree,
+// diffed). Report only: Jurf Nadi III and IV bring one more home (roster out 12 -> 13, 19 -> 20), and Bir Tarsha I's slowest win is 1.1 min, not 1.2.
+// Bir Tarsha I's fastest win over the 30 seeds falls under 68 s, so its `min_win_seconds` floor (floor(fastest / 4)) falls by 1 s, 17 -> 16
+// (data/accounts/min_win_seconds.json).
+// No win count moved, and stars (113) did not move. Was 11168.
+// 2026-12-14, GH-1387 (Tel Marum III, the purse trial) merged over GH-2206: 11174 -> 10849 (-325), read off the printed ladder of a full
+// playtest of the merged tree. The trial's -325 and GH-2206's +6 do not interact. Stars 112 (the trial's). Was 11174.
+const LADDER_CREDITS = 10849;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
