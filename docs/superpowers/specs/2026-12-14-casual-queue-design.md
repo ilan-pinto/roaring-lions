@@ -20,7 +20,9 @@ Issues are written GH-NNN and pull requests "PR NNN".
 - **Recommendation: Option A (section 8).** A members-only, unrated casual queue in one `Matchmaker` Durable Object in the game
   Worker, on Workers Free as ruling 4 decided. It costs **$0 a month** and holds **at most 22 public matches a day**: the shipped
   30 places shared with guest friend rooms, split 22 and 8 (Q3). Build it now behind a closed `flags.casual` row, open it to the lead's testers, and **do not announce it
-  until the lead takes Workers Paid** (ruling 4's own condition).
+  until the lead takes Workers Paid** (ruling 4's own condition). Until slice 4 ships, the switch has no "open to all"
+  setting at all: `'testers'` admits only the members on an admin-kept allow-list, and `'open'` is read as `'testers'`
+  (the lead's ruling "A + B", 14 Dec; §7 item 5).
 - **It does not need GH-205.** Public rooms are standard kit since GH-2045, so a brigade never changes the fight, and versus pays
   no coins. A member's brigade is already held by the server (`brigade_state`, GH-1680), so it cannot be edited in a browser. It
   is still earned from mission wins the client reports. The only lie that hurts is a LOW level, and a member's level can only
@@ -40,7 +42,7 @@ Issues are written GH-NNN and pull requests "PR NNN".
   exposed: map-hacks and scripted play, neither of which can be detected without a server sim. For an unrated mode with
   standard kit and no prize, this note judges that acceptable only if the screen says so and a report can lock the
   IDENTITY (not just the account, which can be deleted and re-made) out of the queue. That lock is slice 4, and it is a
-  precondition for opening (section 9). The 15 Nov audit counts it as a 5 to 10 point deduction on D6 (section 7).
+  precondition for opening, enforced by the flag's reader rather than by prose (§7 item 5, section 9). The 15 Nov audit counts it as a 5 to 10 point deduction on D6 (section 7).
 - **Ten questions for the lead** (section 10). The ones that decide the build are Q1 (members only), Q2 (no wait for GH-205),
   Q3 (how the 30 Nov exemption works on Free) and Q9 (a lock that outlives an account deletion).
 
@@ -190,9 +192,9 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 
 | Invocation | D1 statements | Notes |
 |---|---|---|
-| `GET /api/queue/ws` (game Worker) | **at most 7**: the session (1, plus 2 for the sliding refresh when due), `flags.casual` (1, cached 60 s in the isolate), the member's identity rows (1: `provider` and `subject`, to compute the lock key, §7 item 3), eligibility (1: band, agreed wins, account age, the queue lock and today's public count, in one query over `member`, `brigade_state` or `campaign_state`, `queue_lock`, `match_seat` and `rate_day`), `SeatMemberInfo` (1) | refused before any statement when Origin or `QUEUE_LIMIT` fails; **fails CLOSED** (an error or a timeout refuses the join) |
+| `GET /api/queue/ws` (game Worker) | **at most 7**: the session (1, plus 2 for the sliding refresh when due), `flags.casual` (1, cached 60 s in the isolate), the member's identity rows (1: `provider` and `subject`, to compute the lock key, §7 item 3), eligibility (1: band, agreed wins, account age, the queue lock, tester status and today's public count, in one query over `member`, `brigade_state` or `campaign_state`, `queue_lock`, `queue_tester`, `match_seat` and `rate_day`), `SeatMemberInfo` (1) | refused before any statement when Origin or `QUEUE_LIMIT` fails; **fails CLOSED** (an error or a timeout refuses the join) |
 | A message on the queue socket (object) | 0 | entries and cooldowns live in the object |
-| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock and deletion re-check for both members (1: `queue_lock` by the two entries' lock keys and `member` by their ids, in one query), the `rooms/all` bump (1), the Q3 sub-cap bump (1), and a give-back if the second bump refuses (1): 4 a mint, **at most 8 mints a wake** | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
+| The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock, deletion and tester re-check for both members (1: `queue_lock` by the two entries' lock keys, `member` by their ids and, while the switch reads `'testers'`, `queue_tester` by their ids, in one query), the `rooms/all` bump (1), the Q3 sub-cap bump (1), and a give-back if the second bump refuses (1): 4 a mint, **at most 8 mints a wake** | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
 | The room's end (relay) | A3's record, unchanged (`RECORD_ROWS` 4 plus its reads), plus a refund of 2 statements when a public room ends before tick 0 | already budget-tested; the refund is new (§3.4) |
 | A no-show, or a public room's start or end (relay → object) | 0 | one internal fetch each; needs a cross-script binding to the object in the relay's wrangler file (a production step) |
 
@@ -335,7 +337,8 @@ Each limit sits where it is cheapest to apply. Values are starting values; the l
 | Limit | Where | Value |
 |---|---|---|
 | `QUEUE_LIMIT`, a new rate-limit namespace (1009, the next free id), per address, on the upgrade | game Worker, before any D1 statement | 6 a minute |
-| `flags.casual` kill switch on ACCOUNTS (closed unless `'open'`) | game Worker, cached 60 s | `closed{switch}`; rooms already made finish |
+| `flags.casual` switch on ACCOUNTS: closed unless `'testers'` or `'open'`; `'open'` is read as `'testers'` until slice 4 ships (§7 item 5) | game Worker, cached 60 s; re-read every wake | `closed{switch}`; rooms already made finish |
+| Tester allow-list, `queue_tester` on ACCOUNTS, while the switch reads `'testers'` | game Worker, in the eligibility query; re-checked at each mint | a member not on it gets `closed{switch}`, the same answer as a closed queue |
 | Public places a day | `rate_day` `rooms/open` (Q3) | 30 |
 | Public matches per member a day | object | 6, so one person cannot take the day's places; `closed{daily}` |
 | Joins per member a day | object | 60 |
@@ -412,6 +415,41 @@ Public docs name limits and policies, never a method for defeating them (the PM 
      and a lock on either refuses the join.
 4. **Leaves room for later.** Statistical review of agreed results (for example a member's win rate against newcomers) belongs
    to ranked, which needs it more. It would read `match_seat`; nothing here blocks it.
+5. **Opens in two steps, and the code holds the order (the lead's ruling "A + B", 14 Dec).** Until slice 4 (reports and the
+   identity lock) has shipped, strangers who cannot be reported or locked out never meet in the queue.
+
+   **A. "Open to all members" does not exist before slice 4.** `flags.casual` has three readings, decided by one function,
+   `casualMode(value, env)`: absent or any other value is `closed`; `'testers'` admits the allow-list below; `'open'` admits
+   every eligible member. Slices 1 to 3 ship a `casualMode` that has no `open` result: `'open'` reads as `'testers'`, so a
+   hand-written D1 row cannot open the queue to everyone. Slice 4 adds the `open` result in the same pull request as the
+   report path and the lock read, and only there. Once it has, `'open'` is honoured only while `QUEUE_LOCK_PEPPER` is bound;
+   without the secret no lock key can be computed and the lock read cannot run, so `'open'` again reads as `'testers'`
+   (a `console.error` once an isolate names the cause), never as open. The `/stats` switch control offers "open to all
+   members" only when `casualMode` would honour it, and refuses the write otherwise. Each step falls to the NARROWER
+   audience, never the wider one.
+
+   **B. Before that, a tester allow-list.** It is a table in `ACCOUNTS`:
+
+   `queue_tester (member_id TEXT PRIMARY KEY REFERENCES member (id) ON DELETE CASCADE, added_at INTEGER NOT NULL, added_by TEXT REFERENCES member (id) ON DELETE SET NULL)`
+
+   - **Who edits it.** The lead or an admin, from the member's card on `/stats/members` ("Queue tester: add / remove"), behind
+     the same three gates as a coin correction: the `/stats` password, a game session whose member is in `admin_member`, and
+     `flags.admin` = `'open'`. Each add and remove is journalled in `admin_action` with a new action `tester` (its `CHECK`
+     widens by a table rebuild, as migration 0004 rebuilt `coin_journal`; slice 4's lock adds `lock` the same way).
+   - **Never a client value.** No `join` field, header, cookie, query parameter or stored setting says who is a tester. The
+     game Worker reads it by the member id it took from the session cookie.
+   - **Checked server-side in the same read** as members-only and the account age: the eligibility query gains
+     `EXISTS (SELECT 1 FROM queue_tester WHERE member_id = ?1)`, so the upgrade stays at 7 statements (§3.3). Members-only is
+     the cookie, which comes first; a guest never reaches the query.
+   - **It narrows, it never waives.** A tester still passes the account age, the caps, the cooldowns, the daily limits and,
+     once slice 4 ships, the lock. A non-tester under `'testers'` gets `closed{switch}`, the same answer as a closed queue, so
+     the reply does not say a list exists or who is on it.
+   - **During a wait.** The mint's re-check reads `queue_tester` for both members in its one query while the switch reads
+     `'testers'`, so a tester removed while waiting is closed `closed{switch}` at the next wake.
+   - **After slice 4 ships.** When the lead sets `'open'`, the list is no longer read and gates no one, but it is KEPT:
+     setting `'testers'` again narrows the queue to it without a deploy, a step between open and closed for an incident. A
+     row is deleted with its member's account (the `CASCADE`), unlike the lock, and lists in the member's account export. A
+     later pull request may drop the table once the lead says the list is spent; nothing in ranked needs it.
 
 **The audit's view.** The 15 Nov audit waived the anti-cheat deduction on D6 only because rooms were friend-code only, and puts
 the cost of opening at 5 to 10 points. This design does not avoid that deduction, and it should not claim to.
@@ -430,7 +468,7 @@ Each option is costed on Free (ruling 4) and, for comparison only, on Paid at th
 | Running cost on Paid (spend ceiling 300 a day) | **$17.70 a month at the cap** | $17.70 at the cap | about $17.70 plus polling: $0 to $23 a month at 10 to 100 waiting (10 million requests included, then $0.30 a million), about $256 at 1,000 |
 | Abuse handling | cooldowns, daily limits, locks and reports all stick to an account | a guest's cooldown resets with its site data; a guest cannot be reported a second time (chat-safety design) | as A, plus a polling flood to rate-limit |
 | Anti-cheat exposure | map-hack and scripts, at the cost of a Google account | the same, at no cost to the cheater | as A |
-| Production steps for the lead | migration tag `mm-v1`, binding `QUEUE`, a cross-script binding from the relay to `QUEUE`, limiter 1009, `flags.casual` row | the same, plus a new secret `RATING_PEPPER` | limiter only; a D1 migration for a queue table |
+| Production steps for the lead | migration tag `mm-v1`, binding `QUEUE`, a cross-script binding from the relay to `QUEUE`, limiter 1009, an `ACCOUNTS` migration (`queue_tester`; `queue_lock` with slice 4), the secret `QUEUE_LOCK_PEPPER` (slice 4), `flags.casual` row | the same, plus a new secret `RATING_PEPPER` | limiter only; a D1 migration for a queue table |
 | Build | 4 slices (§9) | 4 slices, plus guest identity; a guest lock cannot hold | 4 slices, with a pairing that must run under concurrent polls |
 | Latency to a match | pushed at once | pushed at once | up to one poll interval (3 s) |
 | Fits ranked later | yes: same class, `mm:ranked` | partly: ranked is members-only (its Q8) | no: ranked's design is a Durable Object |
@@ -476,7 +514,14 @@ put back. Oracles take literals.
 | Closing `flags.casual` drains the queue at the next wake with `closed{switch}`, and mints nothing more | Read the flag only at the upgrade: red |
 | 6 public matches per address a day, across different members | Key the count on the member only: red |
 | Question 3's split: guest friend rooms and public rooms stop at 30 together; a member's friend room is refused only by the total 37 | Count a member's friend room in `rooms/open`: red |
-| `flags.casual` missing or not `'open'` gives `closed{switch}` | Read the flag as open by default: red |
+| `flags.casual` missing, or any value but `'testers'` or `'open'`, gives `closed{switch}` | Read the flag as open by default: red |
+| Under `'testers'`, a member not on `queue_tester` gets `closed{switch}` with no DO request; a member on it reaches the object | Drop the tester clause from the eligibility query: red |
+| Before slice 4, `flags.casual = 'open'` admits a tester and refuses a non-tester (`casualMode` has no `open` result) | Map `'open'` to every member in `casualMode`: red |
+| Tester status comes from D1 alone: a `join` field, header or query naming the member a tester changes nothing | Read a `tester` field from the join: red |
+| A tester made 23 hours ago is refused `closed{new}` | Return early for a tester before the other gates: red |
+| A tester removed during a wait is closed `closed{switch}` at the next wake | Read the list only at the upgrade: red |
+| The eligibility read is still one statement, the upgrade at most 7 | Read `queue_tester` in its own statement: the meter goes red |
+| Adding and removing a tester is journalled (`admin_action`, `tester`) and refused while `flags.admin` is closed | Skip the journal insert: red |
 | 6 public matches per member a day; cooldown ladder 1, 2, 4, 8, 15 minutes | Freeze the ladder at 1 minute: red |
 
 **Slice 3: the screen (app).** The PM design's P1 rows for the disposer, route order and i18n, unchanged. Added:
@@ -487,7 +532,7 @@ put back. Oracles take literals.
 | "Play the computer" opens `/skirmish` with the ticked side and a ticked map, and the queue socket is closed by then | Navigate before the disposer runs: the open-socket count goes red |
 | The upgrade URL carries no query string | Append `?member=`: red |
 
-**Slice 4: reports and the identity lock (a precondition for opening beyond the lead's testers).**
+**Slice 4: reports and the identity lock (a precondition for opening beyond the lead's testers, held by `casualMode`, §7 item 5).**
 
 | Check | Falsification |
 |---|---|
@@ -498,6 +543,10 @@ put back. Oracles take literals.
 | Another provider's identity with the same subject string is not locked | Drop the `provider` from the HMAC input: red |
 | The lock expires at its term, and `/privacy` states the hash and the term | Make the lock permanent: the expiry test goes red |
 | The account-age gate refuses a member made 23 hours ago and admits one made 25 hours ago | Compare against `last_seen` instead of `created_at`: red |
+| `'open'` admits a non-tester only with `QUEUE_LOCK_PEPPER` bound; unbound, it admits testers alone and logs the cause | Treat a missing pepper as an empty key: the unbound-secret test admits the non-tester and goes red |
+| Under `'open'`, a locked tester is refused `closed{locked}` | Let tester status skip the lock read: red |
+| The `/stats` switch refuses "open to all members" while `casualMode` would not honour it | Write the row unconditionally: red |
+| Under `'open'` the list gates no one; set back to `'testers'`, it gates again, with no deploy | Delete the list when `'open'` is set: the return-to-testers test goes red |
 
 **The lead's gate before announcing:** the lead and a second member, on two machines and the deployed build, pair three times
 (KDF v KDF, KDF v Sarim, Sarim v KDF); one declines once and sees the cooldown; the lead closes `flags.casual` and both see
@@ -527,7 +576,9 @@ The recommendation comes first in each.
    chat-safety design's §4). *Alternative:* the friend rules.
 6. **Large maps.** **Recommended: the four 25-minute maps on Free; add the large ones when Paid is taken.** *Alternative:* all
    eight now, at about 1.4 times the rows a match.
-7. **When to announce.** **Recommended: open to your testers under `flags.casual` on Free; announce only after taking Paid**, as
+7. **When to announce.** **Ruled 14 Dec ("A + B") for the opening:** testers only, from an admin-kept allow-list, until
+   slice 4 ships, and the switch's reader holds that order (§7 item 5). **Recommended for the announcement: open to your
+   testers under `flags.casual` on Free; announce only after taking Paid**, as
    ruling 4 says. *Alternative:* an unannounced public beta on Free, with the cap's "closed for today" as the visible limit.
 8. **Who can lock a member out of the queue.** **Recommended: you and admins, from `/stats/members`, journalled like a coin
    correction.** *Alternative:* automatic locks from report counts, which invites report brigading.
@@ -554,6 +605,7 @@ the internet cannot reach); not ready for the lead until three blockers were fix
 | `admitRoom` fails OPEN; under an automatic minter a D1 outage means unbounded mints | BLOCKER | §3.4 (the object's count is the ceiling; public mints and eligibility fail closed), slice 2 |
 | The report path and the lock in §7 were neither built nor sliced, and deleting the account evaded the lock | BLOCKER | §7 item 3, slice 4 (a precondition for opening), Q9 |
 | Re-read (B3 open): §7 said the lock used "the shape the deletion tombstones already use", but a tombstone keys on `sha256(public_id)`, which a re-sign-in replaces | BLOCKER | §7 item 3 now specifies `HMAC-SHA256(QUEUE_LOCK_PEPPER, "qlock:" + provider + ":" + subject)`, its own secret and its own row; slice 4 adds the falsifications; Q9 |
+| Re-read (B3 open): nothing in the build stopped `flags.casual` opening to every member before slice 4, and "the lead's testers" named no list | BLOCKER | the lead's ruling "A + B" (14 Dec): §7 item 5 (`casualMode` has no `open` result before slice 4 and needs `QUEUE_LOCK_PEPPER` after it; the `queue_tester` allow-list, admin-kept, read in the eligibility query), §6, §3.3, slices 2 and 4, Q7 |
 | A modified client voids every match, never records an agreed game, and stays a newcomer; void penalties hit the victim too | SHOULD-FIX | §2.2 (the pool counts STARTED matches), §6 and §7 (voids reviewed, not punished) |
 | The kill switch acted only at the upgrade | SHOULD-FIX | §3.3 (re-read every wake), slice 2 |
 | D1 counts low: the sliding refresh is 2, no give-back, no source for seat info | SHOULD-FIX | §3.1 (seat info read once at the upgrade), §3.3 recounted: 6 and 34 (7 and 34 after the B3 re-read, the identity read for the lock key) |
