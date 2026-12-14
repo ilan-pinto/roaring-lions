@@ -214,6 +214,7 @@ export async function seedFullMember(db: D1Like, now: number): Promise<{ memberI
   );
   await run("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', ?1, 'grant', 40, '{}', 'o3', 'start-1')", now);
   await run("INSERT INTO admin_member VALUES ('m1', ?1)", now);
+  await run("INSERT INTO queue_tester (member_id, added_at) VALUES ('m1', ?1)", now);
   await run("INSERT INTO admin_action (at, admin_id, member_id, action, mode, delta, before, after, reason, op_id) VALUES (?1, 'n1', 'm1', 'coins', 'grant', 5, 0, 5, 'seeded for the table map', 'o2')", now);
   await run("INSERT INTO coupon_use VALUES ('m1','c1',?1)", now);
   await run("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, updated_at) VALUES ('m1','{}','{}',4,?1)", now);

@@ -10,10 +10,13 @@ import { handlePrivacyRequest, PRIVACY_REQUEST_PATH } from './privacy-request';
 import { handleSecurityTxt } from './security-txt';
 import { accountDepsFor, handleAccount, type WaitUntilCtx } from './account/routes';
 import { handleMatch } from './match/routes';
+import { handleQueue, QUEUE_PATH } from './queue/upgrade';
 import { passOf, runCronPass } from './cron';
 
 /** N0: the one Durable Object class; wrangler.jsonc's `net-v1` migration names it. */
 export { MatchRoom } from './match/match-room';
+/** GH-687 slice 1: the casual queue's Durable Object (migration tag `mm-v1`, binding `QUEUE`: the lead's production steps). */
+export { Matchmaker } from './queue/matchmaker';
 
 export default {
   /** `ctx` is the Workers `ExecutionContext`; optional so a test may call `fetch(req, env)`. */
@@ -26,6 +29,8 @@ export default {
     if (pathname === '/api/crash') return withSecurityHeaders(await handleCrash(req, env, Date.now()));
     if (pathname.startsWith('/api/account/')) return withSecurityHeaders(await handleAccount(req, env, Date.now(), accountDepsFor(ctx)));
     if (pathname === '/api/match' || pathname.startsWith('/api/match/')) return withSecurityHeaders(await handleMatch(req, env, Date.now()));
+    // GH-687 slice 1: the casual queue's socket. Closed (every join answers closed{switch}) until the lead opens flags.casual.
+    if (pathname === QUEUE_PATH) return withSecurityHeaders(await handleQueue(req, env, Date.now()));
     // GH-1075 A1: the privacy page. No D1, no cookie; closed (503) until the lead supplies the contact and age.
     if (pathname === '/privacy') return withSecurityHeaders(handlePrivacy(req));
     // GH-1417 C1/C2: the private request form; it posts to /api/feedback. C5: security.txt. No D1, no cookie.

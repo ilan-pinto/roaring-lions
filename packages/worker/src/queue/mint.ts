@@ -1,0 +1,81 @@
+/**
+ * GH-687 slice 1 (casual queue design sections 3.3 and 3.4): making ONE public room for two members who both accepted.
+ *
+ * Order, and why:
+ *  1. ONE `rooms/all` bump through `admitRoom(env, 'public', now)`, with NO address argument: the per-address counter is a friend
+ *     room's, and a queue's two players are not one address. A refusal is the day's cap.
+ *     TODO(GH-687 slice 2): `admitRoom` fails OPEN (a timeout, a missing database or an error admits). Public mints must fail CLOSED
+ *     and charge at the START, not here; slice 2 owns that check and the object's own daily count. Slice 1 does not build it.
+ *  2. `mintCode()`, `mintInst()` and a random `offerId`; each seat's `player` is a FRESH random value, never the member id.
+ *  3. POST `CREATE_PUBLIC_PATH` to the room's stub (`roomsOf`, so the `ROOMS_NEW` rollback moves public rooms too):
+ *     201 made; 409 with the SAME `offerId` is this offer's room already made (a retry after a lost answer) and is success; any
+ *     other 409 means another room holds the code, so a NEW code is minted (same `inst`, `offerId` and players); 400 is never
+ *     retried; a network error or a 5xx retries with the SAME code and `offerId`. At most `ATTEMPTS` tries in all.
+ *  4. A room that was never made gives its place back (`refundRoom`).
+ */
+import type { Env } from '../d1';
+import { mintCode } from '../match/code';
+import { admitRoom, refundRoom } from '../match/room-budget';
+import { roomsOf } from '../match/routes';
+import { mintInst, signTicket } from '../match/ticket';
+import type { SeatMemberInfo } from '../account/seat-member';
+import { CREATE_PUBLIC_PATH, type CasualMap, type CreatePublicBody } from './contract';
+import { randomHex } from './keys';
+import type { Matchup } from '@lions/net';
+
+export const MINT_ATTEMPTS = 5;
+/** A seat ticket's life, as `match/routes.ts` signs it. */
+export const TICKET_MS = 6 * 3600 * 1000;
+
+export interface MintInput {
+  map: CasualMap;
+  matchup: Matchup;
+  build: string;
+  seats: [SeatMemberInfo, SeatMemberInfo];
+}
+
+export type MintResult =
+  | { ok: true; code: string; inst: string; offerId: string; tickets: [string, string] }
+  | { ok: false; why: 'cap' | 'unavailable' };
+
+export async function mintRoom(env: Env, now: number, input: MintInput): Promise<MintResult> {
+  const secret = env.TICKET_SECRET;
+  const rooms = roomsOf(env);
+  if (!secret || !rooms) return { ok: false, why: 'unavailable' };
+  // TODO(GH-687 slice 2): fail CLOSED here, and count the place at the start (see the header).
+  const counted = await admitRoom(env, 'public', now);
+  if (!counted.ok) return { ok: false, why: 'cap' };
+
+  const inst = mintInst();
+  const offerId = randomHex(16);
+  const players: [string, string] = [randomHex(16), randomHex(16)];
+  let code = mintCode();
+  for (let attempt = 0; attempt < MINT_ATTEMPTS; attempt++) {
+    const body: CreatePublicBody = {
+      code, matchId: code, inst, offerId, map: input.map, matchup: input.matchup, build: input.build,
+      seats: [{ player: players[0], member: input.seats[0] }, { player: players[1], member: input.seats[1] }],
+    };
+    let res: Response;
+    try {
+      res = await rooms.get(rooms.idFromName(code)).fetch(new Request(`https://room${CREATE_PUBLIC_PATH}`, { method: 'POST', body: JSON.stringify(body) }));
+    } catch {
+      continue;   // a lost answer: the room may exist, so the SAME code and offer go again
+    }
+    if (res.status === 400) break;
+    let made = res.status === 201 || res.status === 200;
+    if (res.status === 409) {
+      const other = await res.json().then((v) => (typeof v === 'object' && v !== null ? (v as { offerId?: unknown }).offerId : undefined)).catch(() => undefined);
+      if (other === offerId) made = true;
+      else { code = mintCode(); continue; }   // another room holds this code
+    }
+    if (!made) continue;   // a 5xx: the same code and offer again
+    const exp = now + TICKET_MS;
+    const tickets: [string, string] = [
+      await signTicket(secret, { matchId: code, inst, seat: 0, player: players[0], exp }),
+      await signTicket(secret, { matchId: code, inst, seat: 1, player: players[1], exp }),
+    ];
+    return { ok: true, code, inst, offerId, tickets };
+  }
+  await refundRoom(env, counted.ticket, now);
+  return { ok: false, why: 'unavailable' };
+}
