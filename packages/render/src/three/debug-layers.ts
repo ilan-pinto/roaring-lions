@@ -484,6 +484,8 @@ export const DEBUG_LAYERS = [
   'fog',
   'haze',
   'decals',
+  // GH-2056: the wear layers of the ground-wear system, hidden by a kind rewrite in the persistent pool.
+  'ground-wear',
   'blast-light',
   'missiles',
   'flipbook',

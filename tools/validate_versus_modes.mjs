@@ -23,6 +23,7 @@
 //
 // The anchors come from `anchorsOf` of the rules validator (the measured seats first, else the map's own
 // versus_0/versus_1 markers), which tools/src/validate_versus_rules.test.ts holds to the shipped function.
+import { readFileSync } from 'node:fs';
 import { OPEN_SYMBOLS, anchorsOf, pointSymmetric, scanExit } from './validate_versus_rules.mjs';
 
 /** How far a MODE camp may stand from its end's anchor (Chebyshev, nearest camp tile): 10 (GH-976, 5 Nov). The economy camps of
@@ -35,7 +36,7 @@ export const MODE_CAMP_REACH = 10;
 export const WIN_MODES = ['camp', 'points', 'flag'];
 
 /** @lions/net VERSUS_FAIR_MAPS: the maps a versus room may be hosted on. */
-export const OFFERED_MAPS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l'];
+export const OFFERED_MAPS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l', 'long_crest'];
 
 /** @lions/data SETUP_KIT, SETUP_SECONDS, SETUP_BAND_TILES_48 and SETUP_BAND_TILES_LARGE: the test pins every copy. */
 export const SETUP_KIT = { hesco: 12, sandbag_post: 4, t_wall: 2 };
@@ -43,9 +44,24 @@ export const SETUP_SECONDS = 180;
 export const SETUP_BAND_TILES_48 = 8;
 export const SETUP_BAND_TILES_LARGE = 12;
 
+/** The structure symbols a man on foot walks over (GH-66 S1): a type whose `barrier.blocks` is "wheeled" (the Jersey barrier, once it ships)
+ *  stops wheels and tracks and not boots. Pure over a catalogue's `types`, so the next wheeled type is data and a test can pass its own. */
+export function wheeledBarrierSymbols(types) {
+  return Object.values(types)
+    .filter((t) => t.barrier !== undefined && t.barrier.blocks === 'wheeled')
+    .map((t) => t.symbol);
+}
+
 /** The ground a man on foot may stand on: OPEN_SYMBOLS plus the boulder field `b`, the ditch `d` and the marsh `~`, which block
- *  only vehicles. Every other character (`#`, `^`, a structure symbol) blocks. A test holds this to `parseMap`'s own masks (R0.25). */
-export const FOOT_OPEN = new Set([...OPEN_SYMBOLS, 'b', 'd', '~']);
+ *  only vehicles, and a wheeled barrier's symbol (the same). Every other character (`#`, `^`, a structure symbol) blocks. A test
+ *  holds this to `parseMap`'s own masks (R0.25). */
+export const FOOT_OPEN = new Set([
+  ...OPEN_SYMBOLS,
+  'b',
+  'd',
+  '~',
+  ...wheeledBarrierSymbols(JSON.parse(readFileSync(new URL('../data/structures.json', import.meta.url), 'utf8')).types),
+]);
 
 /** Flag rules (R1, S2-S4). Tiles; Euclidean distances compare SQUARES, so everything here is an integer. */
 export const FLAG_SIZE = 5;

@@ -63,6 +63,6 @@ describe('the aftermath scenario frames the showcase it exists for', () => {
     expect(SCENARIOS).toContain(AFTERMATH_SCENARIO);
     const spec = BASELINES.aftermath;
     expect(isGated(spec)).toBe(true);
-    expect((spec.layerChecks ?? []).map((c) => c.layer).sort()).toEqual(['crater-rims', 'crown', 'decals', 'environment', 'height-contours', 'macro', 'props', 'roads', 'scatter', 'slope-light']);
+    expect((spec.layerChecks ?? []).map((c) => c.layer).sort()).toEqual(['crater-rims', 'crown', 'decals', 'environment', 'ground-wear', 'height-blend', 'height-blend', 'height-contours', 'macro', 'props', 'roads', 'scatter', 'slope-light']); // GH-1226 S7: the height-blend legacy zero check and the node floor check
   });
 });

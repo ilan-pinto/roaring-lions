@@ -82,7 +82,9 @@
 //    before the freeze and again after it. A range without a sample size
 //    beside it is an anecdote.
 
-import { backendTerm, type BackendKind } from './backend';
+import { backendTerm, type BackendKind, type GpuArm } from './backend';
+import { HEIGHT_BLEND_LAYER } from './height-blend-gate';
+import { FOG_FLOOR_TEL_MARUM_SPEC, type FogFloorSpec } from './fog-floor';
 import type { DiffSummary, Region } from './diff';
 
 /**
@@ -108,6 +110,10 @@ export interface LayerCheckSpec {
    *  defined to be absent in the framing (bloom on a scene with no HDR, the repaint control), and for the parity job's zero band.
    *  A `zero` check ignores `minMeanAbsChannelDelta` / `minDiffPixels` (set them to 0, so a reader sees there is no floor). */
   kind?: 'floor' | 'zero';
+  /** GH-1226 S7: the arms this check runs on. Absent means every arm (today's behaviour for every existing check). A layer that exists on one renderer
+   *  only (the node ground's height blend: a no-op on legacy) needs a different question per arm: `legacy` must move nothing, a node arm must move the frame,
+   *  and the two never share a check. `checksForArm` is the one reader. */
+  arms?: readonly GpuArm[];
   /** A `DEBUG_LAYERS` name (`packages/render/src/three/debug-layers.ts`). An
    *  unknown one THROWS in the page rather than reading as a dead layer. */
   layer: string;
@@ -229,6 +235,12 @@ export interface BaselineSpec {
    *  scenario judges nothing at all on a runner with no baseline, which is a
    *  choice to state rather than a default to fall into. */
   layerChecks?: readonly LayerCheckSpec[];
+  /**
+   * GH-2053: the never-seen FLOOR check (`fog-floor.ts`). Reads the frame at the tiles the page's own fog grid says are never seen and
+   * asks that they sit at the floor and still clearly below seen ground. Reference-free, like `layerChecks`: it votes on a runner with no
+   * baseline. Absent means the scenario asks nothing about the never-seen tier.
+   */
+  fogFloor?: FogFloorSpec;
   /**
    * Per-scenario budget for the zero-time repaint CONTROL, when this scenario
    * cannot meet the global hard zero. Absent means
@@ -519,8 +531,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       },
       {
         layer: 'scatter',
-        minDiffPixels: 586,
-        minMeanAbsChannelDelta: 0.07,
+        // GH-2053 (the lead's ruling of 7 Dec 2026, option 1): 586 / 0.07 -> 162 / 0.0439. The never-seen floor (`fog-pass.ts`) lifts
+        // ground nobody has scouted to a minimum, and on `quiet` the grain mesh sits on exactly that ground, so hiding it now moves
+        // 486 px / 0.1319 where it moved 1758 / 0.2242 (D9) with no floor. That is by design, not a lost layer: the grain's contrast
+        // under the floor is what the floor takes away. Three fresh readings of ci.yml run 47682769887 on head 51e6c1232 (attempts 1-3,
+        // visual-scenes (1) jobs 146187394916, 146733914172 and 146745122685), bit-identical: 486 px / 0.1319. A third, rounded down:
+        // 162 px, 0.0439. A soft knee that kept this floor at 586 was measured (slope 0.75: 655 px here, but luma 20.7 on the Tel Marum
+        // witness against its 28.6 minimum) and cannot meet both, so the floor moved instead. No other threshold moved.
+        minDiffPixels: 162,
+        minMeanAbsChannelDelta: 0.0439,
         // GROUND TASK 11: hiding the grain mesh moves 1724 px / 0.2152 here, bit-identical across
         // r1-r3 -- 1.9% below the D9 1758/0.2242 reading the floor was set from. Within 5% (N-7
         // exempts scatter from the "never re-derive downward" stop in any case): floor unchanged.
@@ -1167,22 +1186,31 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       },
       {
         layer: 'bloom',
-        minDiffPixels: 161,
-        minMeanAbsChannelDelta: 0.0266,
+        minDiffPixels: 42,
+        minMeanAbsChannelDelta: 0.0086,
         rationale:
           GH1361_GLINT +
+          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
+          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
+          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
+          'Now 126 px / 0.0259 x3 -> 42 / 0.0086. With the barrel gain at 0 this still reads 126 px: the halo here is the point tier\'s. ' +
+          'WATCHED GOING RED: bloom strength 0 every frame reads 0 px / 0.0000, and every glint gain at 0 reads 0 px / 0.0000. Was: ' +
           'POSITIVE bloom floor (GH-1361): with the glint ON, hiding bloom moves `vehicle` 485 px / 0.0800 x3 (the glint\'s halo), so a dead ' +
           'bloom pass cannot hide behind the zero checks, which a bloom that draws nothing passes. Floors are a third of the smallest, rounded ' +
           'down, from local SwiftShader runs; CI re-measures at the bless. `kitted` (55 px, under the 100 px convention) carries none.',
       },
       {
         layer: 'glint',
-        minDiffPixels: 184,
-        minMeanAbsChannelDelta: 0.0289,
+        minDiffPixels: 51,
+        minMeanAbsChannelDelta: 0.0093,
         rationale:
           GH1361_GLINT +
-          'The vehicles\' and figures\' gun metal at zoom 1 on `vehicle`: 552 px / 0.0869 x3 (the source of each lit pixel was not traced mesh by mesh). ' +
-          'WATCHED GOING RED: `setSunGlintPass` made a no-op reads 0 px / 0.0000 on this frame, under both floors.',
+          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
+          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
+          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
+          'Now 154 px / 0.0280 x3 -> 51 / 0.0093 (was 552 px / 0.0869 x3 -> 184 / 0.0289). The vehicles\' and figures\' gun metal at zoom 1 on `vehicle`. ' +
+          'WATCHED GOING RED: every glint tier\'s gain at 0 reads 0 px / 0.0000; bloom strength 0 leaves 27 px / 0.0022, under both. ' +
+          'NOT a guard on the barrel tier alone: its gain at 0 still reads 141 px / 0.0267 (the point tier, glass and infantry weapons, is most of it).',
       },
       {
         layer: 'unit-surface',
@@ -1348,12 +1376,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       },
       {
         layer: 'glint',
-        minDiffPixels: 39,
-        minMeanAbsChannelDelta: 0.0154,
+        minDiffPixels: 49,
+        minMeanAbsChannelDelta: 0.0093,
         rationale:
           GH1361_GLINT +
-          'The kitted frame\'s gun metal: 117 px / 0.0463 x3. ' +
-          'WATCHED GOING RED: `setSunGlintPass` made a no-op reads 0 px / 0.0000 on this frame, under both floors.',
+          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
+          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
+          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
+          'The kitted frame\'s gun metal: now 147 px / 0.0279 x3 -> 49 / 0.0093 (was 117 px / 0.0463 x3 -> 39 / 0.0154; it passed that floor, re-derived ' +
+          'with the vehicle frame). WATCHED GOING RED: every glint tier\'s gain at 0 reads 0 px / 0.0000. The barrel gain at 0 still reads 142 px / 0.0275.',
       },
       {
         layer: 'unit-surface',
@@ -1857,6 +1888,19 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           '0 px / 0.0000, FAIL.',
       },
       {
+        layer: 'ground-wear',
+        minDiffPixels: 1156,
+        minMeanAbsChannelDelta: 0.123,
+        rationale:
+          'Ground wear (GH-2056, units/ground-wear.ts; decal kind `wear`): hiding the layer rewrites the live `wear` stamps to a kind ' +
+          'outside the table (`DecalPool.setKindHidden`), which both decal programs read as opacity 0. The showcase lays six a site ' +
+          '(one, two and three stacked layers, a column east of the lattice). It moves 3469 px / 0.3690 here, bit-identical on 3 fresh-page ' +
+          'runs of tools/src/perf/relief-read-signal.ts --scenario=aftermath --layers=ground-wear (the gate\'s own capture, SwiftShader ' +
+          'ANGLE/Vulkan, 1400x900, tick 300, repaint control 0 px / 0.0000; 6 Dec 2026, locally: CI re-measures at the bless). Floor a ' +
+          'third of the smallest, rounded down. WATCHED GOING RED: `SHOWCASE_WEAR_ROWS` set to 0 (the showcase stamps no wear) reads 0 px ' +
+          '/ 0.0000, under both floors.',
+      },
+      {
         layer: 'roads',
         minDiffPixels: 480,
         minMeanAbsChannelDelta: 0.16,
@@ -2125,6 +2169,28 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       "REPORT-ONLY BY DESIGN (spec §3.6), not a gap awaiting calibration. quiet's own map/camera/" +
       'tick under the dusk preset -- judged by the lead\'s eye against `day`, never by a threshold.',
   },
+  'fog-floor': {
+    // GH-2053 (Visual A5, the lead's ruling of 6 Dec 2026), `FOG_FLOOR_SCENARIO`: Tel Marum free play at tick 30, the play zoom, the frame
+    // the lead looked at. No baseline exists for it in ANY environment: it ships in the change that adds it, and the first one comes from the
+    // post-merge bless from CI. In an environment whose manifest already exists a missing entry is exit 1, not 3, so CI's `visual` job is
+    // red until that bless -- the `fogged` and `kitted` precedent, and intended. What votes meanwhile is the repaint control and `fogFloor`.
+    //
+    // 40 px / 0.004 is `fogged`'s ceiling carried over (the same fog pass, a frozen frame): it has NOT been read against a stored
+    // `fog-floor` baseline, since none exists. Re-derive it from the first CI runs after the bless.
+    //
+    // MEASURED here (SwiftShader, own dev server, 2 fresh loads, bit-identical): never-seen ground luma 16.6 BEFORE the floor (23.9/15.5/5.9),
+    // 32.0 after (44.3/30.3/13.3, 288 floorable points), fog off 87.1, in sight 80.0. WATCHED GOING RED: `FOG_FLOOR_OF_EXPLORED` = 0 (no
+    // floor) reads 16.6 against the 28.6 minimum; `FOG_FLOOR_OF_EXPLORED` = 1 (the cap off) reads 53% of fog-off and 58% of in-sight ground,
+    // over the 50% ceilings.
+    region: null,
+    maxDiffPixels: 40,
+    maxMeanAbsChannelDelta: 0.004,
+    layerChecks: [],
+    fogFloor: FOG_FLOOR_TEL_MARUM_SPEC,
+    rationale:
+      'whole frame: Tel Marum at tick 30, the never-seen tier at the play zoom. 40 px / 0.004, `fogged`\'s ceiling carried over; ' +
+      'the floor check reads never-seen tiles (the page\'s own fog grid) at 32.0 luma, 16.6 without the floor.',
+  },
   combat: {
     // NOT GATED, and this is a finding rather than a gap. Real deaths, wrecks,
     // collapse and VFX put 969-3847 differing pixels / 0.19-0.36
@@ -2184,12 +2250,91 @@ const BLOOM_ZERO_CHECK: LayerCheckSpec = {
  */
 const BLOOM_ZERO_SCENARIOS: readonly string[] = ['quiet', 'open-ground', 'vehicle', 'kitted', 'fogged', 'graded'];
 
+/** The scenarios the node ground's height blend can be seen in: highland ground, rock in the frame (census 23-31% at the play zoom, design 2.4 / section 1.4). */
+export const HEIGHT_BLEND_ROCK_SCENARIOS: readonly string[] = ['relief', 'aftermath'];
+/** The scenario with no height and no slope at all: the stage contributes 0 there. */
+export const HEIGHT_BLEND_FLAT_SCENARIOS: readonly string[] = ['quiet'];
+
+/**
+ * GH-1226 S7 (design 2026-11-12 section 6, gate G7), LEGACY arm: hiding `height-blend` moves NOTHING. The layer is a no-op on the legacy renderer (no record,
+ * `setHeightBlendVisible` returns 0), and the legacy program is pinned unchanged by L2; this is the same fact on the pixels, from the existing baselines with no
+ * bless. Sound only where the zero-time repaint control reads exactly 0: neither scenario declares a `repaintControl` override, so each is held to the global 0.
+ * Falsified by reading `amp` (or anything of the height blend) in the legacy ground GLSL: the legacy frame then moves with the layer.
+ */
+const HEIGHT_BLEND_LEGACY_ZERO: LayerCheckSpec = {
+  kind: 'zero',
+  arms: ['legacy'],
+  layer: HEIGHT_BLEND_LAYER,
+  minMeanAbsChannelDelta: 0,
+  minDiffPixels: 0,
+  rationale:
+    'ZERO check (no floor), LEGACY arm only: the height blend is a node-ground effect, so on the shipping renderer hiding its layer must move exactly nothing. ' +
+    'Pinned beside L2 (the legacy ground program equals main\'s): this is the same claim on the pixels. Falsified by reading `amp` in the legacy ground GLSL.',
+};
+
+/**
+ * GH-1226 S7, NODE arms (`webgl2`, `webgpu`): hiding `height-blend` must MOVE the frame on the two scenarios that frame rock (about 23-31% of the frame, the
+ * census). Each scenario has its own floor, a third of the smallest CI reading of it, rounded down (`baseline.test.ts`'s `MEASURED` holds the readings).
+ * ci.yml run on PR 1943, linux-x64-swiftshader, `visual-backends` webgl2 and webgpu arms, hiding the layer with the parity hide held for every other reading:
+ *   relief    webgl2 23572 px / 1.1214, webgpu 23581 px / 1.1200;
+ *   aftermath webgl2 153879 px / 8.4454, webgpu 153643 px / 8.4311.
+ * Bless from CI numbers only. Falsified by tones equal to the base (amplitudes 0): hiding the layer then moves 0.
+ */
+const HEIGHT_BLEND_NODE_FLOORS: Readonly<Record<string, { px: number; mean: number }>> = {
+  relief: { px: 7857, mean: 0.37 },
+  aftermath: { px: 51214, mean: 2.81 },
+};
+const heightBlendNodeFloor = (id: string): LayerCheckSpec => {
+  const f = HEIGHT_BLEND_NODE_FLOORS[id];
+  if (f === undefined) throw new Error(`no height-blend node floor for scenario ${id}`);
+  return {
+    arms: ['webgl2', 'webgpu'],
+    layer: HEIGHT_BLEND_LAYER,
+    minMeanAbsChannelDelta: f.mean,
+    minDiffPixels: f.px,
+    rationale:
+      'NODE arms only: the node ground tints slopes, crests and hollows toward pale limestone and loess, so on a frame that is a quarter rock, hiding the layer ' +
+      'must move many pixels. Floors are a third of the smallest CI reading. Falsified by tones equal to the base (amplitudes 0): it then moves 0.',
+  };
+};
+
+/**
+ * GH-1226 S7, NODE arms: hiding `height-blend` moves NOTHING on the flat scenario. The stage adds exactly 0 where there is no height and no slope (the field's
+ * flat bytes are R 0, G 128; the identity is a bit-equality in G1), so this reads only what the compiler did to the rest of the program. Falsified by the texture
+ * edge without its `eRaw` factor (the flat identity breaks).
+ */
+const HEIGHT_BLEND_NODE_ZERO: LayerCheckSpec = {
+  kind: 'zero',
+  arms: ['webgl2', 'webgpu'],
+  layer: HEIGHT_BLEND_LAYER,
+  minMeanAbsChannelDelta: 0,
+  minDiffPixels: 0,
+  rationale:
+    'ZERO check (no floor), NODE arms only: on flat ground (no height, no slope) the blend stage contributes exactly 0, so hiding its layer moves exactly nothing. ' +
+    'Falsified by the texture edge without the `eRaw` factor.',
+};
+
+/** The checks a scenario carries beyond its declared ones: the bloom zero check (GH-943 P1) and the three height-blend checks (GH-1226 S7), each on its own scenarios. */
+function appendedChecks(id: string, spec: BaselineSpec): readonly LayerCheckSpec[] {
+  if (!isGated(spec)) return [];
+  const out: LayerCheckSpec[] = [];
+  if (BLOOM_ZERO_SCENARIOS.includes(id)) out.push(BLOOM_ZERO_CHECK);
+  if (HEIGHT_BLEND_ROCK_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_LEGACY_ZERO, heightBlendNodeFloor(id));
+  if (HEIGHT_BLEND_FLAT_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_NODE_ZERO);
+  return out;
+}
+
 export const BASELINES: Readonly<Record<string, BaselineSpec>> = Object.fromEntries(
-  Object.entries(BASELINES_DECLARED).map(([id, spec]) => [
-    id,
-    BLOOM_ZERO_SCENARIOS.includes(id) && isGated(spec) ? { ...spec, layerChecks: [...(spec.layerChecks ?? []), BLOOM_ZERO_CHECK] } : spec,
-  ])
+  Object.entries(BASELINES_DECLARED).map(([id, spec]) => {
+    const extra = appendedChecks(id, spec);
+    return [id, extra.length === 0 ? spec : { ...spec, layerChecks: [...(spec.layerChecks ?? []), ...extra] }];
+  })
 );
+
+/** The checks of `spec` that run on `arm`: those with no `arms` field (every arm) and those that name it. */
+export function checksForArm(spec: BaselineSpec, arm: GpuArm): readonly LayerCheckSpec[] {
+  return (spec.layerChecks ?? []).filter((c) => c.arms === undefined || c.arms.includes(arm));
+}
 
 /** `gated` defaults to true so a new entry has to opt OUT of the gate rather
  *  than opt in -- the direction that fails loudly when someone forgets. */

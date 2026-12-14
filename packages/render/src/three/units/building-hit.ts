@@ -74,3 +74,11 @@ export function masonryKeyFor(keys: MasonryKeys, k: number): string {
 
 /** The masonry dust a hit throws at the face (`data/vfx/building_hit_dust.json`), spawned by name. */
 export const BUILDING_HIT_DUST_EMITTER_ID = 'building_hit_dust';
+
+/**
+ * GH-1930: where pieces driven THROUGH a breached building leave it: the hit point mirrored through the footprint's
+ * centroid, on the far face. Presentation only.
+ */
+export function breachFarPoint(hitX: number, hitZ: number, centreX: number, centreZ: number): { x: number; z: number } {
+  return { x: 2 * centreX - hitX, z: 2 * centreZ - hitZ };
+}

@@ -8,6 +8,7 @@ import {
   applyTerrain,
   parseMap,
   roadMaskOf,
+  structureLegend,
   type MapJson,
   type TerrainSink,
 } from './map';
@@ -294,6 +295,23 @@ describe('STRUCTURE_SYMBOLS', () => {
     const m = parseMap({ id: 'b', name: 'B', width: 2, height: 2, rows: [`${sym}.`, '..'] });
     expect(m.blocked[0]).toBe(1);
     expect(m.decor[0]).toBe(DECOR.none);
+  });
+});
+
+describe('structureLegend (GH-66 S1): a wheeled barrier symbol is a vehicle wall, never a foot wall', () => {
+  // A catalogue of the test's own (literals): the shipped one has no wheeled type until the Jersey barrier's art lands.
+  const TYPES = { jersey: { symbol: 'j', barrier: { blocks: 'wheeled' } }, fence: { symbol: 'f', barrier: { blocks: 'all' } }, hall: { symbol: 'h' } };
+
+  it('a wheeled symbol parses unblocked and is not a boulder; every other structure symbol blocks, a barrier of "all" included', () => {
+    const legend = structureLegend(TYPES);
+    expect(legend.j).toEqual({ blocked: 0, boulder: 0, cover: 0, decor: DECOR.none });
+    expect(legend.f.blocked).toBe(1);
+    expect(legend.h.blocked).toBe(1);
+  });
+
+  it('the shipped catalogue still blocks every one of its structure symbols (nothing shipped is wheeled yet)', () => {
+    const legend = structureLegend(structures as Parameters<typeof structureLegend>[0]);
+    for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(legend[sym].blocked, `symbol ${sym}`).toBe(1);
   });
 });
 

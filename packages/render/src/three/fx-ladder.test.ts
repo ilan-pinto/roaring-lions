@@ -91,9 +91,12 @@ function blastLevel(em: EmitterSpec, power: number): Level {
  * `munitions.json` must be named here (the coverage case below), so a new class
  * cannot slip off the ladder unread.
  */
-const SHELL_RUNG: readonly MunitionClassId[] = ['grenade', 'mortar', 'direct_he', 'heavy_artillery', 'blade'];
+// GH-1930: the tank gun's structure and ground strike is a landing blast like a shell's: the shell rung.
+// GH-1947: the Hellfire and the kamikaze warhead's `missile_he` is `direct_he`'s blast under another hole: the shell rung.
+const SHELL_RUNG: readonly MunitionClassId[] = ['grenade', 'mortar', 'direct_he', 'missile_he', 'heavy_artillery', 'blade', 'tank_gun'];
 const SUPPORT_RUNG: readonly MunitionClassId[] = ['air_strike'];
-const DEMOLITION_RUNG: readonly MunitionClassId[] = ['demolition'];
+// GH-1947: the vest is `demolition`'s blast under another hole: the demolition rung.
+const DEMOLITION_RUNG: readonly MunitionClassId[] = ['demolition', 'vest'];
 
 /** A munition class's level, through the renderer's own functions. The light is read at the class's largest
  *  mapped splash (its radius grows with S; its intensity does not). */

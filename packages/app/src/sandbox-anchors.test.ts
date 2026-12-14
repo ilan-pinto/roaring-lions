@@ -180,7 +180,7 @@ describe('a versus map names its seats (versus_0 / versus_1)', () => {
       .filter(([, m]) => 'versus_0' in ((m as { markers?: object }).markers ?? {}) || 'versus_1' in ((m as { markers?: object }).markers ?? {}))
       .map(([id]) => id)
       .sort();
-    expect(named).toEqual(['milh_flats', 'milh_flats_l', 'rujm_sawda', 'wadi_tarfan', 'wadi_tarfan_l']);
+    expect(named).toEqual(['long_crest', 'milh_flats', 'milh_flats_l', 'rujm_sawda', 'wadi_tarfan', 'wadi_tarfan_l']); // GH-2003: long_crest names (20,20) and (75,75)
   });
 });
 
@@ -189,7 +189,7 @@ describe('sandboxAnchors is engine-independent', () => {
     // Pinned from the Math.hypot implementation on 2026-10-11; regenerate ONLY
     // by running the old code, never by copying the new output. The two versus
     // maps (milh_flats, wadi_tarfan, 2026-10-14) and the large ones (rujm_sawda,
-    // 2026-11-01, GH-913; wadi_tarfan_l and milh_flats_l, 2026-11-02, GH-920) are the exception: they name their seats, which are read by
+    // 2026-11-01, GH-913; wadi_tarfan_l and milh_flats_l, 2026-11-02, GH-920; long_crest, 2026-12-02, GH-2003) are the exception: they name their seats, which are read by
     // name before any distance is taken, so their entries are their own
     // `versus_0`/`versus_1` markers. `beit_sahwan_4` (GH-1895) is the other: its hostile anchor is the measured
     // `SANDBOX_SEATS` entry (4,26), not the heuristic's (44,24), which stood the forces 16.1 tiles apart.

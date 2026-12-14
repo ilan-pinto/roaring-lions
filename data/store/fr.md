@@ -6,7 +6,7 @@
 # Roaring Lions
 
 ## Short description
-Tenez le terrain sans perdre votre retenue. Un jeu de stratégie en temps réel réaliste: missions courtes et modèle de combat qui compte chaque obus, mur et civil. Commandez la KDF dans le pays fictif de Kedem, inspiré des conflits modernes au Moyen-Orient. Jouable gratuitement.
+Tenez le terrain sans perdre votre retenue. Un jeu de stratégie en temps réel réaliste: missions courtes et modèle de combat qui compte chaque obus, mur et civil. Commandez la KDF dans le pays fictif de Kedem, inspiré des conflits modernes au Moyen-Orient. Un achat unique.
 
 ## About this game
 Roaring Lions est un jeu de stratégie en temps réel sur l'art de faire le travail sans devenir soi-même le problème.
@@ -27,11 +27,11 @@ Vous commandez un bataillon des Kedem Defence Forces dans le pays fictif de Kede
 
 **Votre brigade.** Gagnez des crédits dans la campagne, améliorez vos unités et examinez-les au garage. Les crédits de brigade se gagnent et ne se vendent jamais.
 
-**Au-delà de la campagne.** Parcourez n'importe laquelle des 55 cartes en partie libre avec une force complète. Affrontez un ami avec un code de salle, KDF contre Sarim, ou jouez contre l'ordinateur.
+**Au-delà de la campagne.** Parcourez n'importe laquelle des 56 cartes en partie libre avec une force complète. Affrontez un ami avec un code de salle, KDF contre Sarim, ou jouez contre l'ordinateur.
 
 **À régler comme vous voulez.** Touches reconfigurables, modes pour la vision des couleurs, taille du texte et de l'interface réglable, animations réduites, trois niveaux de qualité, et une sauvegarde que l'on peut reprendre en pleine mission.
 
-**Jouable gratuitement.** Les pièces Roar achètent de nouvelles unités et des niveaux d'amélioration, les mêmes que les crédits. Vous les gagnez en jouant.
+**Un achat unique.** Rien dans le jeu ne se vend contre de l'argent, et il n'y a pas de packs de pièces. Les pièces Roar, gagnées en jouant, achètent de nouvelles unités et des niveaux d'amélioration, les mêmes que les crédits.
 
 ## Key features
 - Un modèle de combat réaliste : orientation du blindage, couvert, ligne de vue, hauteur et neutralisation par le feu
@@ -40,9 +40,9 @@ Vous commandez un bataillon des Kedem Defence Forces dans le pays fictif de Kede
 - Appui-feu par fumée, mortier, drones et frappes de précision, occupation de bâtiments, tunnels, blessés et civils
 - Plus de 40 types d'unités, du groupe de fusiliers aux chars et aux hélicoptères
 - Une brigade qui dure, avec crédits, améliorations et garage
-- Partie libre sur 55 cartes, parties entre amis avec code de salle et partie contre l'ordinateur
+- Partie libre sur 56 cartes, parties entre amis avec code de salle et partie contre l'ordinateur
 - Accessibilité : touches reconfigurables, modes pour la vision des couleurs, taille du texte, animations réduites
-- Jouable gratuitement, avec des pièces Roar pour de nouvelles unités et des niveaux d'amélioration
+- Un achat unique, sans achats dans le jeu; les pièces Roar gagnées en jouant achètent de nouvelles unités et des niveaux d'amélioration
 
 ## Languages
 Anglais. [LEAD : ajouter chaque langue ici quand elle est livrée ; les cinq prévues (chinois simplifié, russe, allemand, français, espagnol) ne sont pas revendiquées d'ici là.]

@@ -175,7 +175,7 @@ const CEILING_BYTES_PER_TILE: Readonly<Record<string, number>> = {
   'scatter, whole-map build kept for splices': 0,
   'scatter, chunk geometry in the scene': 0,
   'control map (two RGBA8 layers)': 525,
-  'terrain state, the rest (surface, masks, decor placements)': 26,
+  'terrain state, the rest (surface, masks, decor placements)': 28.6, // GH-2007: +4 B a tile, the light field (one Float32 a tile); 28.0 read, was 26 with 25.5 read
 };
 
 describe('the ceilings: no owner grows a per-tile array unnoticed', () => {

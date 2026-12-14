@@ -12,7 +12,7 @@
 // The only sim imports here are constants (TICKS_PER_SECOND, the AIR_* flight states), not state
 // (invariant 4: the HUD renders what the sim reports and mutates nothing).
 
-import { AIR_LANDED, AIR_LANDING, AIR_LIFTING, TICKS_PER_SECOND } from '@lions/sim';
+import { AIR_LANDED, AIR_LANDING, AIR_LIFTING, TICKS_PER_SECOND, WOUND_DOWN, WOUND_STABILISED } from '@lions/sim';
 import { isOwnSide } from '@lions/render';
 import { t } from '../i18n/t';
 import { symbolSvg } from './symbol';
@@ -309,6 +309,8 @@ export interface SuppressionSource {
   side: ArrayLike<number>;
   routed: ArrayLike<number>;
   pinned: ArrayLike<number>;
+  /** GH-1946: the wound state, when the caller has one. A man DOWN or STABILISED is a casualty, not a broken unit. */
+  woundState?: ArrayLike<number>;
 }
 
 export interface Suppression {
@@ -329,6 +331,8 @@ export function countSuppressed(s: SuppressionSource, entityCount: number, viewe
   let broken = 0;
   for (let i = 0; i < entityCount; i++) {
     if (s.alive[i] === 0 || !isOwnSide(s.side[i], viewer)) continue;
+    // GH-1946: a man lying wounded is waiting to be rescued, not running from the fire: the sim flags him routed, the strip must not say so.
+    if (s.woundState !== undefined && (s.woundState[i] === WOUND_DOWN || s.woundState[i] === WOUND_STABILISED)) continue;
     if (s.routed[i] === 1) broken++;
     else if (s.pinned[i] === 1) pinned++;
   }

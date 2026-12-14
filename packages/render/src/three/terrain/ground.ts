@@ -59,7 +59,7 @@ import {
   hasWall,
   isTerrace,
   smoothLevel,
-  smoothNormal,
+  smoothLightNormal,
   SURFACE_SUBDIVISIONS,
   type TerrainSurface,
 } from './surface';
@@ -469,7 +469,7 @@ function pushSmoothTile(
       positions.push(px, smoothLevel(surface, px, pz) * WORLD_PER_LEVEL, pz);
       const c = colorAt ? colorAt(px, pz) : color;
       colors.push(c[0], c[1], c[2]);
-      const nrm = smoothNormal(surface, px, pz);
+      const nrm = smoothLightNormal(surface, px, pz);
       normals.push(nrm[0], nrm[1], nrm[2]);
       // Every vertex an interpolated patch emits is a TOP: rock is the `^`
       // ridge and a ridge is a terrace that never reaches this function.

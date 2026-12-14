@@ -64,6 +64,11 @@ describe('ruleHolds', () => {
     expect(ruleHolds(rule('groups'), ctx({ forceSize: () => 8 }))).toBe(false);
     expect(ruleHolds(rule('groups'), ctx({ forceSize: () => 9 }))).toBe(true);
   });
+  it('GH-1946: the rescue hint is owed to a selected medic squad, and to no one else', () => {
+    expect(ruleHolds(rule('rescue'), ctx())).toBe(false);
+    expect(ruleHolds(rule('rescue'), ctx({ selectedTypes: () => new Set(['inf_squad']) }))).toBe(false);
+    expect(ruleHolds(rule('rescue'), ctx({ selectedTypes: () => new Set(['inf_medic_squad']) }))).toBe(true);
+  });
   it('mount_up and pins read their own facts', () => {
     expect(ruleHolds(rule('mount_up'), ctx({ carrierEmptySeat: () => true }))).toBe(true);
     expect(ruleHolds(rule('pins'), ctx())).toBe(false);

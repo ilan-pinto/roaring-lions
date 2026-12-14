@@ -111,6 +111,10 @@ const CLASS_INDEX: Readonly<Record<MunitionClassId, number>> = {
   air_strike: 5,
   demolition: 6,
   blade: 7,
+  tank_gun: 8,
+  // GH-1947: the Hellfire and the kamikaze warhead leave `direct_he`'s row for their own; the vest leaves `demolition`'s.
+  missile_he: 9,
+  vest: 10,
 };
 
 function smoothstep(e0: number, e1: number, x: number): number {

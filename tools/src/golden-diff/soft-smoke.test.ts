@@ -7,6 +7,15 @@ import { describe, expect, it } from 'vitest';
 import { unknownParams } from '../../../packages/app/src/sandbox-help';
 import { AFTERMATH_SCENARIO, SCENARIOS, SOFT_SMOKE_SCENARIO, threeUrl } from './capture-protocol';
 import { BASELINES, isGated } from './baseline';
+import { munitionRow, withClassColumn } from '../../../packages/render/src/three/munitions';
+import type { FlipbookLayerSpec } from '../../../packages/render/src/vfx/emitters';
+
+/** The blessed grenade (GH-1962): a column of 1.6 t, which is a top rise speed of 1.17 t/s at 3 s (flipbook-fx's smoke model), and a
+ *  sideways speed of half of that. Literals, not read from the module under test. */
+const WITNESS_MAX_COLUMN_TILES = 1.6;
+const WITNESS_MAX_SPREAD = 0.5;
+const WITNESS_MAX_RISE = 1.17;
+const WITNESS_MAX_RADIAL = 0.59;
 
 describe('the soft-smoke scenario', () => {
   it("is aftermath's own map, camera, zoom and tick, without &decals", () => {
@@ -64,6 +73,30 @@ describe('the soft-smoke scenario', () => {
     };
     expect(munitions.classes.grenade, 'the grenade class exists').toBeDefined();
     expect(munitions.classes.grenade!.jets, 'the witness landing must not throw jets').toBeUndefined();
+  });
+
+  it('the witness class\'s dust stays no taller and no broader than the baseline it was blessed at (GH-1962: a raise that masked the soft-depth check)', () => {
+    // GH-1962 raised every emitter class's dust column and the grenade's went 0.8 to 1.6 t; the soft-depth witness read 2641 px / 0.2290
+    // before and 1234 px / 0.1433 after, against a floor of 880 px / 0.0763 (CI, soft-smoke). The baseline is blessed at THESE values: a later
+    // raise on the witness class takes the check toward its floor, so it must fail here, in the PR, and not on dev after the merge (the
+    // way the jets did after GH-1918). The ceiling is the blessed grenade: 1.6 t of column (a top rise speed of 1.17 t/s at 3 s), and a
+    // sideways spread of 0.5. Lower is always allowed (a thinner column only helps the fade meet the smoke fields).
+    const js = (SOFT_SMOKE_SCENARIO.orders?.commands ?? []).join('\n');
+    const kind = /spawnShellLandingAt\('([a-z]+)'/.exec(js)?.[1];
+    expect(kind).toBe('grenade');
+    const row = munitionRow('grenade');
+    expect(row.blast_from, 'the witness class draws from an emitter, so its smoke rise is withClassColumn\'s').toBe('emitter');
+    expect(row.dust, 'the witness class has a dust row').toBeDefined();
+    expect(row.dust!.column_tiles).toBeLessThanOrEqual(WITNESS_MAX_COLUMN_TILES);
+    expect(row.dust!.spread ?? 0).toBeLessThanOrEqual(WITNESS_MAX_SPREAD);
+    // The drawn rise: the landing's emitter (`shell_impact`) after the class's column rule, every smoke column layer.
+    const emitter = JSON.parse(readFileSync(new URL('../../../data/vfx/shell_impact.json', import.meta.url), 'utf8')) as { flipbook: FlipbookLayerSpec[] };
+    const drawn = withClassColumn(emitter.flipbook, row).filter((l) => l.type === 'smoke' && l.at_ground !== true);
+    expect(drawn.length, 'the landing draws a smoke column').toBeGreaterThan(0);
+    for (const l of drawn) {
+      expect(l.velocity.up[1], 'the top billow\'s rise').toBeLessThanOrEqual(WITNESS_MAX_RISE);
+      expect(l.velocity.radial[1], 'the sideways speed').toBeLessThanOrEqual(WITNESS_MAX_RADIAL);
+    }
   });
 
   it('every soft-depth check, here or on the dust frames (GH-1837), covers the world view only: no HUD strip, no minimap', () => {

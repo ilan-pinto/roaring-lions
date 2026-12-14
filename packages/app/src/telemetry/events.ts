@@ -165,6 +165,7 @@ export function orderVerbOf(i: PlayerIntent): TelemetryOrderVerb | null {
     case 'group':
     case 'overlay':
     case 'rescue': // GH-707: not one of the telemetry contract's verbs, so not counted
+    case 'tend': // GH-1946: nor the medic's tend order
     case 'enterTunnel': // GH-681: nor these two, a versus seat's tunnel verbs
     case 'vent':
       return null;

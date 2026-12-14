@@ -135,6 +135,19 @@ describe('avatars (GH-1075 P4)', () => {
     expect(await nameOf(h)).toBe('Callsign');
   });
 
+  it('a shelf crest answers 400 and changes nothing: it is not a free preset, and nothing grants a member one yet (GH-1416 C3a)', async () => {
+    const h = accountHarness({ now: T0 });
+    const ck = await seed(h);
+    await patch(h, ck, { op_id: op(60), avatar: 'crest-lion' });
+    let n = 61;
+    for (const shelf of ['crest-ariim-roundel', 'crest-ariim-shield', 'crest-ariim-tab', 'crest-front-marj', 'crest-front-sur', 'crest-front-naharin']) {
+      const res = await patch(h, ck, { op_id: op(n++), avatar: shelf });
+      expect(res.status, shelf).toBe(400);
+      expect(await res.json()).toEqual({ error: 'avatar' });
+    }
+    expect(await stored(h)).toBe('p:crest-lion');
+  });
+
   it('null resets to the derived default', async () => {
     const h = accountHarness({ now: T0 });
     const ck = await seed(h);

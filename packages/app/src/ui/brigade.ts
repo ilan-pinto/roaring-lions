@@ -1000,7 +1000,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
       if (kit.level !== 0) {
         const iconHost = el('span', 'rl-kit-host');
         iconHost.append(art);
-        iconHost.insertAdjacentHTML('beforeend', kitIconSignDecorHtml(kit.level));
+        iconHost.insertAdjacentHTML('beforeend', kitIconSignDecorHtml(kit.level, kit.branches));
         card.appendChild(iconHost);
       } else {
         card.appendChild(art);

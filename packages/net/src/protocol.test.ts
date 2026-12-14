@@ -116,6 +116,14 @@ describe('parseClientMsg', () => {
       expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
     }
   });
+  it('GH-1946: a tend round-trips exactly, and is refused without ids or an integer target', () => {
+    const ok = { kind: 'tend', ids: [3, 1], target: 9 };
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: { ...ok, pad: 1 } }))).toEqual({ t: 'cmd', seq: 0, cmd: ok }); // rebuilt, never passed through
+    for (const bad of [{ kind: 'tend', ids: [1] }, { kind: 'tend', ids: [1], target: 2.5 }, { kind: 'tend', ids: [1], target: '9' }, { kind: 'tend', target: 9 }]) {
+      expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
+    }
+  });
   it('GH-707: a rescue round-trips exactly, and is refused without ids or an integer target', () => {
     const ok = { kind: 'rescue', ids: [3, 1], target: 9 };
     expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });
@@ -160,12 +168,12 @@ describe('parseServerMsg', () => {
     expect(parseServerMsg(JSON.stringify({ t: 'lobby', config: CFG, seats, you: 0, map: 'm' }))).toEqual({ t: 'lobby', config: CFG, seats, you: 0, map: 'm' });
     expect(parseServerMsg(JSON.stringify({ t: 'lobby', config: {}, seats, you: 0, map: 'm' }))).toBeNull();
   });
-  it("GH-1102: a lobby seat may name the Store specials it brings; anything but a short list of strings is refused", () => {
+  it('GH-2045: a lobby seat names no Store specials: a stale `specials` list is dropped, whatever a room sends', () => {
     const seat = { seat: 0, callsign: 'Host', connected: true, ready: false };
     const lobby = (specials: unknown) => JSON.stringify({ t: 'lobby', config: null, seats: [{ ...seat, specials }], you: 0, map: 'm' });
-    expect(parseServerMsg(lobby(['mbt_lavi_camo']))).toEqual({ t: 'lobby', config: null, seats: [{ ...seat, specials: ['mbt_lavi_camo'] }], you: 0, map: 'm' });
-    expect(parseServerMsg(lobby([]))).not.toBeNull();
-    for (const bad of ['mbt_lavi_camo', [7], { 0: 'x' }, Array.from({ length: 33 }, () => 'x')]) expect(parseServerMsg(lobby(bad)), JSON.stringify(bad)).toBeNull();
+    for (const sent of [['mbt_lavi_camo'], [], 'x', [7]]) {
+      expect(parseServerMsg(lobby(sent)), JSON.stringify(sent)).toEqual({ t: 'lobby', config: null, seats: [seat], you: 0, map: 'm' });
+    }
   });
   it('accepts only the declared error codes', () => {
     expect(parseServerMsg(JSON.stringify({ t: 'error', code: 'full' }))).toEqual({ t: 'error', code: 'full' });
@@ -236,13 +244,12 @@ describe('N1b messages', () => {
     expect(parseServerMsg(JSON.stringify({ ...lobby, fieldWorks: false }))).toBeNull();
     expect(parseServerMsg(JSON.stringify({ ...lobby, fieldWorks: 'yes' }))).toBeNull();
   });
-  it('a lobby carries the room\'s kit rule when it is brigade, and refuses a rule that is neither (per-seat kit)', () => {
-    const lobby = { t: 'lobby', config: null, seats: [], you: 1, map: 'tel_marum', factions: ['kdf', 'kdf'], kit: 'brigade' };
-    expect(parseServerMsg(JSON.stringify(lobby))).toEqual(lobby);
+  it('GH-2045: a lobby names no kit rule but matched: a brigade lobby (or any other rule) is refused whole', () => {
+    const lobby = { t: 'lobby', config: null, seats: [], you: 1, map: 'tel_marum', factions: ['kdf', 'kdf'] };
     expect(parseServerMsg(JSON.stringify({ ...lobby, kit: 'matched' }))).toEqual({ ...lobby, kit: 'matched' });
+    expect(parseServerMsg(JSON.stringify({ ...lobby, kit: 'brigade' }))).toBeNull();
     expect(parseServerMsg(JSON.stringify({ ...lobby, kit: 'everything' }))).toBeNull();
-    const older = { t: 'lobby', config: null, seats: [], you: 1, map: 'tel_marum', factions: ['kdf', 'kdf'] };
-    expect(parseServerMsg(JSON.stringify(older))).toEqual(older);
+    expect(parseServerMsg(JSON.stringify(lobby))).toEqual(lobby);
   });
   it('a lobby carries the factions by seat when it has them, and refuses a malformed pair (2026-10-14)', () => {
     const lobby = { t: 'lobby', config: null, seats: [], you: 1, map: 'tel_marum', factions: ['sarim', 'kdf'] };

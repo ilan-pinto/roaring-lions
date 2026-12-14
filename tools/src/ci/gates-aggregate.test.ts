@@ -2,7 +2,7 @@
 // Every case is a literal. The CLI cases run the real script with a real NEEDS_JSON and a real directory of count files, so the
 // exit code the workflow sees is the one asserted.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ const SCRIPT = new URL('../../ci/gates-aggregate.mjs', import.meta.url).pathname
 const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
 const ALL_OK = Object.fromEntries(
-  ['gates-static', 'gates-test', 'gates-meshes', 'gates-audio', 'gates-sim', 'gates-playtest'].map((id) => [id, { result: 'success' }]),
+  ['gates-static', 'gates-test', 'gates-heldout', 'gates-meshes', 'gates-audio', 'gates-sim', 'gates-playtest'].map((id) => [id, { result: 'success' }]),
 );
 const COUNTS4: Record<string, string> = {
   'shard-1-of-4.count': '120\n',
@@ -133,11 +133,12 @@ describe('ci.yml wires the aggregate in', () => {
     const next = ci.slice(at + 1).search(/\n {2}[A-Za-z0-9_-]+:\n/);
     return ci.slice(at, next < 0 ? undefined : at + 1 + next);
   };
-  it('`gates` needs exactly the slices the script checks, and runs always', () => {
+  it('`gates` needs exactly the slices the script checks, and runs after a cancel except on dev', () => {
     const g = job('gates');
     const needs = /needs: \[([^\]]*)\]/.exec(g)?.[1]?.split(',').map((s) => s.trim());
     expect(needs?.slice().sort()).toEqual([...SLICES].sort());
-    expect(g).toContain('if: always()');
+    // GH-2108: `always()` on a PR or main run, cancelled on a dev run (tools/src/ci/dev-push-release.test.ts evaluates the condition).
+    expect(g).toMatch(/\n {4}if: \$\{\{ !cancelled\(\) \|\| /);
     expect(g).toContain('node tools/ci/gates-aggregate.mjs check');
   });
   it('every slice id exists as a job', () => {
@@ -157,5 +158,17 @@ describe('ci.yml wires the aggregate in', () => {
     expect(t).toContain('--outputFile.json=vitest-shard.json');
     expect(t).toContain('--json=vitest-shard.json');
     expect(t).toContain('fail-fast: false');
+  });
+  // GH-2032: a file the shards exclude must run somewhere else, or the exclude silently drops a test from every PR.
+  it('every file the test shards exclude exists and is run by another job that `gates` needs', () => {
+    // Only the shard's own `run:` line: a comment that mentions --exclude is not an exclude.
+    const runLines = job('gates-test').split('\n').filter((l) => /^\s+run: .*vitest run /.test(l)).join('\n');
+    const excluded = [...runLines.matchAll(/--exclude (\S+)/g)].map((m) => m[1]);
+    expect(excluded).toContain('tools/src/tel_marum_heldout.test.ts');
+    for (const file of excluded) {
+      expect(existsSync(new URL(`../../../${file}`, import.meta.url)), `${file} does not exist`).toBe(true);
+      const runners = SLICES.filter((id) => id !== 'gates-test' && new RegExp(`vitest run (\\S+ )*${file.replace(/\./g, '\\.')}`).test(job(id)));
+      expect(runners, `${file} is excluded from the shards but no slice runs it`).not.toEqual([]);
+    }
   });
 });

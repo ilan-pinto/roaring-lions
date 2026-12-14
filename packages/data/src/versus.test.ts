@@ -13,7 +13,7 @@ describe('the exports', () => {
   });
   it('versusRules has one file per matchup map, and the large mirror-only map\'s, keyed by map id', () => {
     // rujm_sawda (GH-913) is in VERSUS_FAIR_MAPS (L8) and not in FACTION_MATCHUP_MAPS.
-    expect(Object.keys(versusRules).sort()).toEqual(['milh_flats_l', 'rujm_sawda', 'tel_marum', 'wadi_tarfan', 'wadi_tarfan_l']); // Was 3 rules files; wadi_tarfan_l and milh_flats_l are GH-920 B3
+    expect(Object.keys(versusRules).sort()).toEqual(['long_crest', 'milh_flats_l', 'rujm_sawda', 'tel_marum', 'wadi_tarfan', 'wadi_tarfan_l']); // Was 3 rules files; wadi_tarfan_l and milh_flats_l are GH-920 B3; long_crest is GH-2003
     for (const [id, r] of Object.entries(versusRules)) expect(r.map).toBe(id);
   });
 });

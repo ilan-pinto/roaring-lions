@@ -87,7 +87,9 @@
 //   (or BACKEND_CURVE_PORT; a held port is refused unless --attach)
 //   [--host=localhost] [--out=path.json] [--skip-skinned]
 //   [--only=three-mesh,skinned,census] [--gpu=metal|swiftshader]
-//   [--dpr=1,2] [--quality=high,medium,low] [--repeat=1] [--frames=<n>] [--gate]
+//   [--dpr=1,2] [--quality=high,medium,low] [--repeat=1] [--frames=<n>] [--gate] [--no-role-merge]
+//   (`--no-role-merge`, GH-2066: the A arm of the role-merge A/B. It sets `window.__rlRoleMerge = false` before the page boots,
+//   so every team draws as its separate role meshes, as it did before `role-merge.ts`. Under `--gate` it is the falsification.)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -95,7 +97,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page, type Browser } from 'playwright';
 import { BENCH_QUALITIES, type BackendReport, type BenchOptions, type BenchQuality } from './three-units';
-import { CENSUS_BUDGET, censusRepeatsAgree, censusVerdict } from './draw-census';
+import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict } from './draw-census';
 import { conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPortOrAttach } from '../ui-review/port';
@@ -128,6 +130,8 @@ interface Args {
   repeat: number;
   gate: boolean;
   frames: number | undefined;
+  /** GH-2066: boot every page with the role merge off (`window.__rlRoleMerge = false`, read by `roleMergeOn`). */
+  noRoleMerge: boolean;
 }
 
 function parseList<T>(raw: string | undefined, fallback: readonly T[], parse: (s: string) => T): readonly T[] {
@@ -188,12 +192,17 @@ function parseArgs(argv: readonly string[]): Args {
     repeat,
     gate,
     frames,
+    noRoleMerge: flags.has('no-role-merge'),
   };
 }
+
+/** GH-2066: set once by `main` from `--no-role-merge`; every page this file opens reads it. */
+let noRoleMerge = false;
 
 async function freshPage(browser: Browser, origin: string, dpr: number, errors: string[]): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: dpr });
   await page.addInitScript(musicOffInitScript());
+  if (noRoleMerge) await page.addInitScript('window.__rlRoleMerge = false;');
   page.on('pageerror', (err) => {
     console.error('[pageerror]', err.message);
     errors.push(`pageerror: ${err.message}`);
@@ -290,6 +299,7 @@ interface PageRun {
 
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
+  noRoleMerge = args.noRoleMerge;
   const { host, outFile, only } = args;
   // `--port=<n>`, else BACKEND_CURVE_PORT, else 5190; a port something else
   // holds is REFUSED (exit 2, `ui-review/port.ts`) unless `--attach` says the
@@ -383,6 +393,12 @@ async function main(): Promise<number> {
               const word = verdict.kind === 'pass' ? 'PASS' : verdict.kind === 'over-budget' ? 'FAIL' : 'INSTRUMENT FAILURE';
               console.log(`\n[${TAG}] census gate (dpr ${dpr}, ${quality}): ${word}`);
               for (const line of verdict.lines) console.log(`  ${line}`);
+              // GH-2004: a count that moved between this page's frames names the object that moved it (a report).
+              const moved = censusFrameDiffs(run.report as BackendReport, CENSUS_BUDGET.target);
+              if (moved.length > 0) {
+                console.log(`  the count moved between frames (report only):`);
+                for (const line of moved) console.log(`    ${line}`);
+              }
               const code = verdict.kind === 'pass' ? 0 : verdict.kind === 'over-budget' ? 1 : 2;
               exit = Math.max(exit, code);
             }
@@ -392,6 +408,8 @@ async function main(): Promise<number> {
     }
 
     for (const [arm, reports] of censusByArm) {
+      // GH-2004: the stricter reading, report only: do the pages' frame-0 draw lists agree, instance counts included?
+      for (const line of censusDrawListsAgree(reports, CENSUS_BUDGET.target)) console.log(`[${TAG}] ${line} (${arm})`);
       const disagreement = censusRepeatsAgree(reports, CENSUS_BUDGET.target);
       if (disagreement === null) {
         if (reports.length > 1) console.log(`[${TAG}] census reproduced across ${reports.length} pages (${arm})`);

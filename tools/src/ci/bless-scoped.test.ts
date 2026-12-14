@@ -1,6 +1,7 @@
 // GH-1927: tools/ci/bless-scoped.mjs, the narrow write the bless workflow makes onto dev's tip. Every case is a literal directory pair (the capture and dev's tree);
 // the workflow step that calls it is run for real in bless-commit-step.test.ts.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -115,6 +116,25 @@ describe('applyScopedBless writes only the blessed set onto dev', () => {
     applyScopedBless({ stash, target, changed: [`${ENV}/aftermath.png`, `${ENV}/manifest.json`], scenario: 'aftermath' });
     expect(read(target, `${other}/vehicle.png`)).toBe('dev-copy');
     expect(JSON.parse(read(target, `${other}/manifest.json`)).reason).toBe('dev');
+  });
+});
+
+describe('the CLI as an entry point and its refusals (GH-1927 review follow-up)', { timeout: 60_000 }, () => {
+  const REAL_DIR = path.dirname(new URL('../../ci/bless-scoped.mjs', import.meta.url).pathname);
+  it('runs when invoked through a symlinked path (macOS /var -> /private/var): with no arguments it prints the usage and exits 1, it does not fall silent with 0', () => {
+    const link = path.join(mkdtempSync(path.join(os.tmpdir(), 'bless-link-')), 'ci-link');
+    symlinkSync(REAL_DIR, link);
+    const r = spawnSync(process.execPath, [path.join(link, 'bless-scoped.mjs')], { encoding: 'utf8' });
+    expect(`${r.stdout}${r.stderr}`).toContain('usage: bless-scoped.mjs');
+    expect(r.status).toBe(1);
+  });
+  it('fails when the changes file names paths but nothing was written (a path outside any environment): never a silent success', () => {
+    const dir = tree({ 'stash/README.md': 'a', 'target/README.md': 'b', 'c.txt': ' M tools/golden-baselines/README.md\n' });
+    const lines: string[] = [];
+    const code = main([`--stash=${path.join(dir, 'stash')}`, `--target=${path.join(dir, 'target')}`, `--changes-file=${path.join(dir, 'c.txt')}`], { log: (l) => lines.push(l), err: (l) => lines.push(l) });
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('wrote nothing');
+    expect(read(path.join(dir, 'target'), 'README.md')).toBe('b');
   });
 });
 

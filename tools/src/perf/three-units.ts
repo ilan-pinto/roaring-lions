@@ -630,6 +630,12 @@ export interface DrawCensus {
   /** Of `calls`, those submitted INSIDE `shadowMap.render` (the sun's depth pass), one per census frame. Read by
    *  wrapping that one method for the length of the census (`readCensus`), so the colour passes are the remainder. */
   shadowCalls: number[];
+  /** GH-2004: frame 0's draws, one key per pass, object and material (`drawKey`), counted. When two pages disagree the gate
+   *  prints the per-object diff of these (`censusRepeatsAgree`), which names the object a count alone cannot. */
+  drawList?: Record<string, number>;
+  /** GH-2004: every census frame's draw list, one per entry of `calls` (`drawList` is the first). When the count moves
+   *  between frames of one page, `censusFrameDiffs` names the object that moved it. */
+  drawLists?: Record<string, number>[];
 }
 
 /** What the canvas really was, read from the WebGLRenderer, not assumed from the host's CSS size. */
@@ -671,6 +677,8 @@ interface GlRendererLike {
   info: InfoLike;
   /** three's `WebGLShadowMap`: `render` is an own-property function, so a perf tool can wrap it. */
   shadowMap: { render: (...args: unknown[]) => unknown };
+  /** Every draw of every pass goes through this own-property function (`camera, scene, geometry, material, object, group`). */
+  renderBufferDirect: (...args: unknown[]) => unknown;
   getPixelRatio(): number;
   /** The canvas: its `width`/`height` are the drawing buffer, in device pixels. */
   domElement: { width: number; height: number; getContext(kind: 'webgl2'): WebGL2RenderingContext | null };
@@ -694,8 +702,90 @@ function readCanvas(renderer: Renderer, host: HTMLElement): CanvasConditions {
   };
 }
 
-/** `frames` frames, each counted on its own with the auto-reset off and put back after. */
-function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensus {
+interface DrawnObject {
+  name?: string;
+  type?: string;
+  isInstancedMesh?: boolean;
+  count?: number;
+  parent?: DrawnObject | null;
+}
+
+/** GH-2004: the seed `runBackendCurve` gives the page's `Math.random` once every load has landed (reseeded per checkpoint as
+ *  this plus the target). Any fixed value does; changing it moves which particles are alive at the census, and the pinned
+ *  count may move with it by a call or two. */
+export const CENSUS_RANDOM_SEED = 0x2004;
+
+/** mulberry32: a 32-bit seeded generator in [0, 1). Plain integer maths, so it reproduces on every engine. */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * GH-2004: the census bench's staging fix. Presentation draws from `Math.random` (`vfx/particles.ts` rolls every particle's life
+ * from it, and three's uuids use it), so which particles are alive at the census frame varied by page, and an emptied soft
+ * tier took its draw and the soft-depth sentinel's with it: 3391 or 3393 on the same code. The bench replaces the page's
+ * `Math.random` with a seeded stream after every load has landed (so async loads cannot interleave their draws), reseeds it
+ * per checkpoint, and puts the original back. Bench-only: the renderer is unchanged and a player's FX stay random.
+ */
+export function installSeededRandom(seed: number, host: { random: () => number } = Math): { reseed(seed: number): void; restore(): void } {
+  const original = host.random;
+  host.random = seededRandom(seed);
+  return {
+    reseed: (s: number): void => {
+      host.random = seededRandom(s);
+    },
+    restore: (): void => {
+      host.random = original;
+    },
+  };
+}
+
+/** GH-2004: the renderer's four particle tiers, by their field names. Their meshes are unnamed in the renderer, so a draw key read
+ *  `(unnamed)/Mesh xN ShaderMaterial`; the bench names any that has no name of its own, so the census says which tier. Bench-only:
+ *  a mesh's `name` changes no draw. */
+export const PARTICLE_TIER_FIELDS = [
+  'particleInstancerBelow',
+  'particleInstancerAbove',
+  'particleInstancerBelowAdditive',
+  'particleInstancerAboveAdditive',
+] as const;
+
+export function nameParticleTiers(renderer: Renderer): number {
+  const r = renderer as unknown as Partial<Record<(typeof PARTICLE_TIER_FIELDS)[number], { mesh?: { name: string } }>>;
+  let named = 0;
+  for (const field of PARTICLE_TIER_FIELDS) {
+    const mesh = r[field]?.mesh;
+    if (mesh !== undefined && mesh.name === '') {
+      mesh.name = field;
+      named++;
+    }
+  }
+  return named;
+}
+
+/** GH-2004: one draw's key: its pass, the object (or its nearest named ancestor and its own type), its instance count when
+ *  instanced, and the material type. */
+export function drawKey(pass: 'shadow' | 'colour', object: DrawnObject, material: { type?: string } | null | undefined): string {
+  let label = object.name ?? '';
+  if (label === '') {
+    let up = object.parent ?? null;
+    while (up !== null && (up.name ?? '') === '') up = up.parent ?? null;
+    label = `${up === null ? '(unnamed)' : up.name}/${object.type ?? '?'}`;
+  }
+  const inst = object.isInstancedMesh === true ? ` x${object.count ?? '?'}` : '';
+  return `${pass} ${label}${inst} ${material?.type ?? '?'}`;
+}
+
+/** `frames` frames, each counted on its own with the auto-reset off and put back after. Every frame's draws are also listed
+ *  by object (`DrawCensus.drawLists`, frame 0's as `drawList`, GH-2004). */
+export function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensus {
   const gl = glRendererOf(renderer);
   if (gl === null) throw new Error('three-units: no WebGLRenderer behind this renderer, so no draw census');
   const info = gl.info;
@@ -705,11 +795,25 @@ function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensu
   const sm = gl.shadowMap;
   const original = sm.render;
   let shadow = 0;
+  let inShadow = false;
   sm.render = function (this: unknown, ...args: unknown[]): unknown {
     const before = info.render.calls;
-    const out = original.apply(this, args);
-    shadow += info.render.calls - before;
-    return out;
+    inShadow = true;
+    try {
+      return original.apply(this, args);
+    } finally {
+      inShadow = false;
+      shadow += info.render.calls - before;
+    }
+  };
+  // GH-2004: each frame's draw list, read at the one seam every draw passes through; wrapped for the census frames only.
+  const originalDraw = gl.renderBufferDirect;
+  const drawLists: Record<string, number>[] = [];
+  let drawList: Record<string, number> = {};
+  const listing = function (this: unknown, ...args: unknown[]): unknown {
+    const key = drawKey(inShadow ? 'shadow' : 'colour', (args[4] ?? {}) as DrawnObject, args[3] as { type?: string } | undefined);
+    drawList[key] = (drawList[key] ?? 0) + 1;
+    return originalDraw.apply(this, args);
   };
   try {
     for (let i = 0; i < frames; i++) {
@@ -717,7 +821,14 @@ function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensu
       info.autoReset = false;
       info.reset();
       shadow = 0;
-      renderer.frame(1, dtMs);
+      drawList = {};
+      drawLists.push(drawList);
+      gl.renderBufferDirect = listing;
+      try {
+        renderer.frame(1, dtMs);
+      } finally {
+        gl.renderBufferDirect = originalDraw;
+      }
       census.calls.push(info.render.calls);
       census.triangles.push(info.render.triangles);
       census.shadowCalls.push(shadow);
@@ -725,7 +836,10 @@ function readCensus(renderer: Renderer, frames: number, dtMs: number): DrawCensu
     }
   } finally {
     sm.render = original;
+    gl.renderBufferDirect = originalDraw;
   }
+  census.drawLists = drawLists;
+  census.drawList = drawLists[0] ?? {};
   return census;
 }
 
@@ -837,6 +951,9 @@ export async function runBackendCurve(
   onProgress?.(`[${backend}] init() quality=${quality}${censusOnly ? ' census-only' : ''}`);
   await renderer.init(host);
   renderer.useEmitters(vfxEmitters as EmitterSpec[], paletteColor);
+  if (nameParticleTiers(renderer) !== PARTICLE_TIER_FIELDS.length) {
+    onProgress?.(`[${backend}] note: not every particle tier was found to name (a renamed field); the census keys stay unnamed for it`);
+  }
 
   onProgress?.(`[${backend}] loading meshes (roster + map structures)...`);
   await loadAllMeshes(renderer, map);
@@ -846,24 +963,31 @@ export async function runBackendCurve(
   renderer.camera.x = (anchors.friendly[0] + anchors.hostile[0]) / 2;
   renderer.camera.y = (anchors.friendly[1] + anchors.hostile[1]) / 2;
 
-  const dtMs = 1000 / 60;
-  renderer.snapshot();
-  for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
-  const emptyCensus = readCensus(renderer, CENSUS_FRAMES, dtMs);
-  const canvas = readCanvas(renderer, host);
+  // GH-2004: every load above has landed; from here the page's presentation randomness is a seeded stream.
+  const random = installSeededRandom(CENSUS_RANDOM_SEED);
+  try {
+    const dtMs = 1000 / 60;
+    renderer.snapshot();
+    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+    const emptyCensus = readCensus(renderer, CENSUS_FRAMES, dtMs);
+    const canvas = readCanvas(renderer, host);
 
-  const checkpoints: CheckpointReport[] = [];
-  for (const target of CHECKPOINTS) {
-    spawnUpTo(sim, spawner, target);
-    onProgress?.(`[${backend}] measuring at target=${target} living=${livingCount(sim)}...`);
-    const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames);
-    checkpoints.push(report);
+    const checkpoints: CheckpointReport[] = [];
+    for (const target of CHECKPOINTS) {
+      random.reseed(CENSUS_RANDOM_SEED + target);
+      spawnUpTo(sim, spawner, target);
+      onProgress?.(`[${backend}] measuring at target=${target} living=${livingCount(sim)}...`);
+      const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames);
+      checkpoints.push(report);
+    }
+
+    (renderer as unknown as { dispose(): void }).dispose();
+    host.remove();
+
+    return { backend, quality, canvas, emptyCensus, checkpoints };
+  } finally {
+    random.restore();
   }
-
-  (renderer as unknown as { dispose(): void }).dispose();
-  host.remove();
-
-  return { backend, quality, canvas, emptyCensus, checkpoints };
 }
 
 /** Convenience entry point for the browser console: dynamically import this

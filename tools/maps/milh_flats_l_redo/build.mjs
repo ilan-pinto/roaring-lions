@@ -109,9 +109,18 @@ function wadiTiles() {
 export const TOWN = { x0: 36, y0: 36, n: 24 };
 
 /**
+ * What the ring's belts and foot gates are made of (GH-2017). They were a ditch (`d`): 44 tiles, each a 38,240-triangle decor
+ * segment (4,900 below zoom 2.0) in an 8-tile chunk of its own. `b` and `d` are the same mask to the byte (`map.ts`), so every
+ * route, cut and sight line is unchanged; only the drawing changes, from a trench to a belt of rubble, and the belt rides the decor
+ * batch (about 340 triangles a tile). Counted on SwiftShader at the centre, z1, high: 365 calls / 1,887k triangles with the
+ * ditch, 329 / 1,697k without (-36 calls, -190k triangles; by the layer model about -0.25 ms, to be read on Metal).
+ */
+export const RING = 'b';
+
+/**
  * The top half (rows 0..11) of the town, as a grid of symbols; the bottom half is the half-turn, which `halfTurn` writes.
  *
- *  - the ring: a ditch belt on row 0 but for the gate (columns 10..13, a four-tile street), walls on columns 0 and 23, and a
+ *  - the ring: a belt of boulders (RING) on row 0 but for the gate (columns 10..13, a four-tile street), walls on columns 0 and 23, and a
  *    two-tile FOOT gate (a ditch in the wall) where the east-west street meets each wall;
  *  - the plus of streets: columns 10..13 and rows 10..13, four tiles wide, meeting in the khan court;
  *  - four blocks of yards of 10 by 9, the north-east one split in two: walled, with gates onto the streets.
@@ -126,12 +135,12 @@ export function townTop() {
   const wallLine = (x0, y0, x1, y1) => {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) put(x, y, '=');
   };
-  // the ring
-  for (let x = 0; x < n; x++) if (x < 10 || x > 13) put(x, 0, 'd');
+  // the ring: the belts and the foot gates are RING (`b`), not a ditch (GH-2017)
+  for (let x = 0; x < n; x++) if (x < 10 || x > 13) put(x, 0, RING);
   wallLine(0, 1, 0, 11);
   wallLine(23, 1, 23, 11);
-  put(0, 11, 'd');
-  put(23, 11, 'd');
+  put(0, 11, RING);
+  put(23, 11, RING);
   // north-west yard (0..9 by 1..9): walls on its edge, a gate onto the north-south street and one onto the east-west one
   wallLine(0, 1, 9, 1);
   wallLine(0, 9, 9, 9);

@@ -47,6 +47,7 @@ const FEEDBACK_LIMITS = {
   session: { max: 10, windowMs: 3_600_000 },
   player: { max: 20, windowMs: 86_400_000 },
   global: { max: 500, windowMs: 86_400_000 },
+  anonymous: { max: 100, windowMs: 86_400_000 },
 };
 const REPLAY = JSON.stringify({ v: 1, commands: [{ tick: 3, cmd: { k: 'move' } }], hash: '0x5e21a9c3', tick: 467 });
 
@@ -136,6 +137,31 @@ describe('POST /api/feedback: a valid note', () => {
   it('any method but GET/POST is 405', async () => {
     const h = setup();
     expect((await handleFeedback(new Request(`${ORIGIN}/api/feedback`, { method: 'PUT', body: 'x' }), h.env, NOW)).status).toBe(405);
+  });
+});
+
+// GH-2061 (B5): the app's desync report (`packages/app/src/net/desync-report.ts`) is an ANONYMOUS pause bug: no contact, no tester, no player
+// or session id, no usage figures in its context. The endpoint takes it like any note and holds it to the same limits -- it has no door of its own.
+describe('POST /api/feedback: a desync report (GH-2061)', () => {
+  const DESYNC = {
+    v: 1, t: NOW - 5000, source: 'pause', category: 'bug', text: 'Desync in room TESTAB at 0:02 (seat 1)', build: '0.122.0', map: 'tel_marum', tick: 39,
+    context: { renderer: 'three', quality: 'high', viewport: [1920, 1080], dpr: 2, locale: 'en', ua: 'x', route: '/free-play/tel_marum', paused: true, settings: { uiScale: 'auto', textSize: 1, motion: 'system', colorVision: 'default' }, errors: [] },
+  };
+
+  it('is accepted, stored with no identity and no contact, and its context holds no usage figure', async () => {
+    const h = setup();
+    expect((await h.post({ meta: DESYNC })).status).toBe(201);
+    const [row] = h.rows();
+    expect(row).toMatchObject({ category: 'bug', source: 'pause', player: null, session: null, tester: null, contact: null, map: 'tel_marum', tick: 39 });
+    expect(String(row.context)).not.toMatch(/"(feed|force|camera|objectives|conduct)"/);
+  });
+
+  it('spends the anonymous ceiling like any anonymous note: past 100 a day it is 429, not a way round the limit', async () => {
+    const h = setup();
+    h.seed(FEEDBACK_LIMITS.anonymous.max, {}, NOW - 1000);
+    const res = await h.post({ meta: DESYNC });
+    expect(res.status).toBe(429);
+    expect(h.rows()).toHaveLength(FEEDBACK_LIMITS.anonymous.max);
   });
 });
 

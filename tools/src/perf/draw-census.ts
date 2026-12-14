@@ -55,19 +55,33 @@ export interface CensusBudget {
  */
 export const CENSUS_BUDGET: CensusBudget = {
   target: 300,
-  // (3428 - 131) / 267 = 12.348: 3428 calls at the 300 checkpoint, 267 living at tick 135, over an empty scene of 131.
-  // Read identically on SwiftShader (two runs) and on ANGLE/Metal (two runs, DPR 1 and DPR 2): a count, not a time.
-  perUnit: 3297 / 267,
+  // GH-2066 with GH-2099: (1048 - 131) / 267 = 3.434: 1048 calls at the 300 checkpoint, 267 living at tick 135, over an empty
+  // scene of 131 (ci run 49153139901, two pages agreeing to the call). A team's skinned role meshes now draw merged, one mesh a
+  // draw state (`role-merge.ts`; a textured team's DoubleSide bake parts and FrontSide ramp parts are two), on top of the
+  // vehicles' instanced parts: the merge alone took 3,428 to 2,275 on a dev without instancing, instancing alone 3,428 to 2,164,
+  // together 1,048. Before that, as dev had it:
+  // (2164 - 131) / 267 = 7.614: 2164 calls at the 300 checkpoint, 267 living at tick 135, over an empty scene of 131. Was 12.348
+  // (3428 calls, GH-1411); the rigid parts of the living vehicles draw instanced since GH-2099 (`units/vehicle-instances.ts`), which
+  // took 1,187 calls out (3391 -> 2204, 7.764 a unit), and the moving hulls' running gear since the GH-2099 follow-up, 40 more
+  // (2204 -> 2164): a type's vehicles share one draw a part, a moving one included. Read on SwiftShader, two pages, to the call:
+  // a count, not a time.
+  // STILL A PARKED-FORCE figure: the census frame is tick 135, when only 7 of 147 vehicles have moved, so the moving-gear slice moves
+  // it by 1.8% here. With every hull moving the saving is far larger (about 1,000 of the calls that remained as clones, Old Mac's
+  // Metal read: -24 to -26% of the moving frame before this slice); a census that moved the force would read that, this one does not.
+  perUnit: 917 / 267,
   tolerance: 0.05,
   // 131 measured; the ceiling leaves room for a prop or two on the bench map, not for a new full-screen pass.
   maxEmptyCalls: 145,
   minLiving: 200,
-  // (1031 - 31) / 267 = 3.745: 1031 of the 3428 calls are the sun's depth pass, 31 of them in the empty scene. Read on
-  // SwiftShader, two pages, to the call. +-2%, tighter than the total's 5%, because this figure is the one a shadow-only
-  // change moves without moving the total much: the two survivors of the first falsification (infantry ramp meshes not
-  // casting, -22 calls; vehicle ramp meshes, -30) are 2.2% and 3.0% of it. The colour and AO passes are the remainder
-  // (8.603 a unit) and are held through the total.
-  shadowPerUnit: 1000 / 267,
+  // GH-2066 with GH-2099: (238 - 31) / 267 = 0.775: 238 of the 1048 calls are the sun's depth pass, 31 of them in the empty scene
+  // (ci run 49153139901). The two survivors named below are now 10.6% (-22) and 14.5% (-30) of it, so the 2% band holds them
+  // with far more room. Before the merge, as dev had it:
+  // (610 - 31) / 267 = 2.169: 610 of the 2164 calls are the sun's depth pass, 31 of them in the empty scene (was 1031 and 3.745 before the
+  // vehicle parts instanced, GH-2099; 624 and 2.221 before the moving hulls' gear did). Read on SwiftShader, two pages, to the call. +-2%, tighter than the total's 5%, because this
+  // figure is the one a shadow-only change moves without moving the total much: the two survivors of the first falsification
+  // (infantry ramp meshes not casting, -22 calls; vehicle ramp meshes, -30) are 3.7% and 5.1% of it now. The colour and AO passes are
+  // the remainder (5.543 a unit) and are held through the total.
+  shadowPerUnit: 207 / 267,
   shadowTolerance: 0.02,
   // 31 measured, as `maxEmptyCalls` leaves room for a prop or two.
   maxEmptyShadowCalls: 35,
@@ -110,6 +124,74 @@ function spread(c: DrawCensus): number {
  * a presentation that depends on wall time, load or anything outside the sim clock and the frame dt shows here, and a
  * gate on a count that is not reproducible is a gate on noise. Null when they agree; otherwise the lines to print.
  */
+/** GH-2004: the per-object difference between two draw lists, `+n key` / `-n key` (b against a), sorted by key; empty when
+ *  they agree. */
+export function drawListDiff(a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): string[] {
+  const out: string[] = [];
+  for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    const d = (b[key] ?? 0) - (a[key] ?? 0);
+    if (d !== 0) out.push(`${d > 0 ? '+' : '-'}${Math.abs(d)} ${key}`);
+  }
+  return out;
+}
+
+/** GH-2004: when the count moves between the census frames of ONE page (PR 1992 read 3391, 3391, 3393), the objects that
+ *  moved it: each frame whose count differs from frame 1's, diffed against frame 1, for the empty scene and the target.
+ *  A report, never a verdict (`MAX_FRAME_SPREAD` is the gate on the movement); empty when no frame moved. */
+export function censusFrameDiffs(report: BackendReport, target: number): string[] {
+  const lines: string[] = [];
+  const cp = report.checkpoints.find((c) => c.target === target);
+  for (const [what, census] of [
+    ['empty scene', report.emptyCensus],
+    [`target ${target}`, cp?.census],
+  ] as const) {
+    if (census === undefined) continue;
+    for (let k = 1; k < census.calls.length; k++) {
+      if (census.calls[k] === census.calls[0]) continue;
+      const a = census.drawLists?.[0];
+      const b = census.drawLists?.[k];
+      if (a === undefined || b === undefined) {
+        lines.push(`${what}: frame ${k + 1} read ${census.calls[k]} against frame 1's ${census.calls[0]}, with no draw list to compare`);
+        continue;
+      }
+      const diff = drawListDiff(a, b);
+      lines.push(`${what}: frame ${k + 1} read ${census.calls[k]} against frame 1's ${census.calls[0]} (by object):`);
+      for (const d of diff.slice(0, 40)) lines.push(`  ${d}`);
+      if (diff.length > 40) lines.push(`  ... and ${diff.length - 40} more`);
+    }
+  }
+  return lines;
+}
+
+/** GH-2004: the stricter reading of reproducibility. Every page's frame-0 draw list (instance counts included, so a pool that
+ *  holds 1298 particles on one page and 1311 on another differs) against page 1's, for the empty scene and the target. The
+ *  call count can agree while these differ: that is FX state that varies by page and has not yet crossed a draw. A report,
+ *  never a verdict. One line when they all agree; otherwise the first disagreeing page's diff. */
+export function censusDrawListsAgree(reports: readonly BackendReport[], target: number): string[] {
+  if (reports.length < 2) return [];
+  const lists = (r: BackendReport): readonly [string, Record<string, number> | undefined][] => [
+    ['empty scene', r.emptyCensus.drawList],
+    [`target ${target}`, r.checkpoints.find((c) => c.target === target)?.census.drawList],
+  ];
+  for (let i = 1; i < reports.length; i++) {
+    const base = lists(reports[0]);
+    const page = lists(reports[i]);
+    for (let k = 0; k < base.length; k++) {
+      const [what, a] = base[k];
+      const b = page[k][1];
+      if (a === undefined || b === undefined) return [`frame-0 draw lists: page ${i + 1} or page 1 has no list for the ${what}`];
+      const diff = drawListDiff(a, b);
+      if (diff.length === 0) continue;
+      return [
+        `frame-0 draw lists differ: page ${i + 1} against page 1, ${what} (${diff.length} line(s)):`,
+        ...diff.slice(0, 12).map((d) => `  ${d}`),
+        ...(diff.length > 12 ? [`  ... and ${diff.length - 12} more`] : []),
+      ];
+    }
+  }
+  return [`frame-0 draw lists identical across ${reports.length} pages (empty scene and target ${target}, instance counts included)`];
+}
+
 export function censusRepeatsAgree(reports: readonly BackendReport[], target: number): string[] | null {
   if (reports.length < 2) return null;
   const key = (r: BackendReport): string => {
@@ -121,7 +203,27 @@ export function censusRepeatsAgree(reports: readonly BackendReport[], target: nu
   };
   const keys = reports.map(key);
   if (keys.every((k) => k === keys[0])) return null;
-  return ['the census did not reproduce across pages of the same run (a defect to find, not a band to widen):', ...keys.map((k, i) => `  page ${i + 1}: ${k}`)];
+  const lines = ['the census did not reproduce across pages of the same run (a defect to find, not a band to widen):', ...keys.map((k, i) => `  page ${i + 1}: ${k}`)];
+  // GH-2004: name the objects. Frame 0's draw list of each disagreeing page against page 1's, empty scene and target.
+  const listAt = (r: BackendReport): Record<string, number> | undefined => r.checkpoints.find((c) => c.target === target)?.census.drawList;
+  for (let i = 1; i < reports.length; i++) {
+    if (keys[i] === keys[0]) continue;
+    for (const [what, a, b] of [
+      ['empty scene', reports[0].emptyCensus.drawList, reports[i].emptyCensus.drawList],
+      [`target ${target}`, listAt(reports[0]), listAt(reports[i])],
+    ] as const) {
+      if (a === undefined || b === undefined) {
+        lines.push(`  page ${i + 1} against page 1, ${what}: no draw list to compare`);
+        continue;
+      }
+      const diff = drawListDiff(a, b);
+      if (diff.length === 0) continue;
+      lines.push(`  page ${i + 1} against page 1, ${what} (frame 0, by object):`);
+      for (const d of diff.slice(0, 40)) lines.push(`    ${d}`);
+      if (diff.length > 40) lines.push(`    ... and ${diff.length - 40} more`);
+    }
+  }
+  return lines;
 }
 
 /** Pure: the verdict on one census-mode report. `pageErrors` are the page's `pageerror` and `console.error` lines. */

@@ -59,7 +59,7 @@ import { reinforceKey, unlockReason, type UnlockGate } from './unlock';
 // ---------------------------------------------------------------------------
 
 export interface StanceJson {
-  /** 'hold_position' | 'ambush' | 'patrol' | 'garrison' — string-typed so
+  /** 'hold_position' | 'ambush' | 'patrol' | 'garrison' | 'breach' — string-typed so
    *  parsed JSON assigns structurally; the schema constrains the vocabulary. */
   kind: string;
   tiles?: number;
@@ -3052,8 +3052,8 @@ export class MissionRuntime {
     this.riseHold = new Int32Array(rises.count);
     this.risePaid = new Uint8Array(rises.count);
     this.riseHolder = new Int32Array(rises.count);
-    // GH-707 D4: a map marker named `wounded_evac` is side 0's evacuation point. No shipped
-    // map declares one, and the evac table is folded only once wounds are live.
+    // GH-707 D4: a map marker named `wounded_evac` is side 0's evacuation point. Any shipped
+    // map that carries one is a drop-off for a carrying medic (46 shipped maps do), and the evac table is folded only once wounds are live.
     if (this.ctx.markers['wounded_evac'] !== undefined) {
       const [ex, ey] = this.markerPos('wounded_evac');
       this.sim.addEvacPoint(0, ex, ey);
@@ -4327,6 +4327,15 @@ export class MissionRuntime {
         // They walk in on the first ticks; overflow waits outside, which is
         // the honest outcome of ordering four men into a two-room house.
         this.sim.queueCommand({ kind: 'garrison', ids: [id], structure: s });
+      } else if (p.stance?.kind === 'breach') {
+        // GH-1907: "hold here and cut the neutral wall in reach on purpose". The sim's breach rule belongs to a unit with a goal, and
+        // an unordered unit has none (it used to cut whatever stood within 2.5 tiles, which is how an enemy opened walls nobody
+        // authored). This is that goal, spelled in the data: an attack-move to the unit's own tile, so it stands, has arrived, and
+        // keeps the attack-move flag the rule reads. Enemy placements only (a side a person holds never breaches by accident).
+        if (side !== 1) {
+          throw new Error(`mission ${this.mission.id}: a breach stance is for an enemy placement, ${p.unit} is on side ${side}`);
+        }
+        this.sim.queueCommand({ kind: 'attackMove', ids: [id], x: this.sim.state.posX[id], y: this.sim.state.posY[id] });
       } else if (p.stance?.kind === 'ambush') {
         // Knowing where an ambush is removes the surprise, not the enemy: a marked
         // ambusher simply holds position instead. The GDD calls `ambush` "the entire

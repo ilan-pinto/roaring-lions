@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { Sim, TICKS_PER_SECOND, type SimEvent, type UnitTypeJson } from './sim';
+import { internals } from './snapshot';
 import { COVER_SIG, GARRISON_RANGE_BONUS } from './tuning';
 
 // The garrison overhaul (GH-280, GH-34, GH-588; lead rulings 2026-10-14).
@@ -475,9 +476,11 @@ describe('a mortar does not fire from inside; a Spike does (G4)', () => {
   });
   it('and it does not breach-fire a wall beside its building either (side 1, no min range)', () => {
     // Wall flush at x=22: at x=23 the unit (stands at 21,15) is out of BREACH_RANGE and the control arm reads 0.
-    // selectBreachTarget returns -1 for side 0; a standing side-1 unit always scans, so this is the
-    // only way into the breach loop. No min range, or min_range 4 would exceed BREACH_RANGE (2.5).
-    const breacher = (flag: boolean | undefined): number => {
+    // selectBreachTarget returns -1 for side 0. No min range, or min_range 4 would exceed BREACH_RANGE (2.5).
+    // GH-1907: a standing side-1 unit used to scan whatever it held; now only a unit on the move or holding an attack-move does,
+    // and a garrison order clears the attack-move, so a garrisoned unit never reaches the breach loop in play. The loop's own
+    // `fires_from_building` guard is still the guard, and this arm reaches it by SETTING the flag a garrisoned unit cannot hold.
+    const breacher = (flag: boolean | undefined, hold: boolean): number => {
       const { sim, t } = world();
       const w = MORTAR.weapons?.[0];
       if (!w) throw new Error('MORTAR has no weapon');
@@ -493,14 +496,17 @@ describe('a mortar does not fire from inside; a Spike does (G4)', () => {
       rect(sim, t.block, 22, 14, 2, 2); // flush against the house: within BREACH_RANGE (2.5) of the garrisoned unit at (21,15)
       const id = sim.spawn(ut, 1, fx.from(19.5), fx.from(14.5));
       garrison(sim, id, house);
+      if (hold) (internals(sim).attackMove as Uint8Array)[id] = 1;
       let n = 0;
       for (let k = 0; k < 30 * TICKS_PER_SECOND; k++) {
         for (const e of sim.tick()) if (e.kind === 'fire' && e.shooter === id) n++;
       }
       return n;
     };
-    expect(breacher(undefined)).toBeGreaterThan(0); // the control arm: the path is reachable
-    expect(breacher(false)).toBe(0);
+    expect(breacher(undefined, true)).toBeGreaterThan(0); // the control arm: the path is reachable
+    expect(breacher(false, true)).toBe(0);
+    // GH-1907: and with no attack-move held (what a garrison order leaves), nothing reaches the loop at all
+    expect(breacher(undefined, false)).toBe(0);
   });
   it('and it does not shell the building the enemy hides in either', () => {
     const { sim, t } = world();

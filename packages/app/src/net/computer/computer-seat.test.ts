@@ -4,6 +4,7 @@
  * `applyFrame`, the hash-tick outcome), with zero network calls; the script is the arena's `rush` untouched; the seat issues ordinary
  * Commands and touches no sim state. Every check here was seen red under the one-line mutations listed in the commit that landed it.
  */
+import { commanderOptionsOf } from './level-behaviour';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -331,10 +332,14 @@ describe('the lobby seat is the slice 1 commander (GH-1391 row 1)', () => {
     expect(call).not.toMatch(/\bpolicy\b|\bcommander\b|\brush\b/);
   });
 
-  it('slices 2 to 4 stay opt-in and OFF: the lobby builds the commander with no options at all', () => {
+  it('slices 2 to 4 are OFF absent a level: the lobby builds the commander from the level table alone (GH-2059), and names no option itself', () => {
     const src = strip(readFileSync(join(__dirname, '..', 'offline-match.ts'), 'utf8'));
-    expect(src).toMatch(/createCommander\(\)/);
+    // GH-2202: the level is read back from the config the match runs on (`config.seats[COMPUTER_SEAT].level`), still through the table alone.
+    expect(src).toMatch(/createCommander\(commanderOptionsOf\(level\)\)/);
+    expect(src).toMatch(/const level = config\.seats\[COMPUTER_SEAT\]\.level;/);
     expect(src).not.toMatch(/createCommander\(\{/);
-    for (const opt of ['scout', 'counter', 'retreat', 'mass']) expect(src, opt).not.toMatch(new RegExp(`\\b${opt}\\s*:`));
+    for (const opt of ['scout', 'counter', 'retreat', 'mass', 'target']) expect(src, opt).not.toMatch(new RegExp(`\\b${opt}\\s*:`));
+    // The table's answer for no level is today's commander: no option at all.
+    expect(commanderOptionsOf(undefined)).toEqual({});
   });
 });

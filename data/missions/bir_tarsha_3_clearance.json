@@ -266,7 +266,7 @@
           16.5
         ],
         "stance": {
-          "kind": "hold_position"
+          "kind": "breach"
         },
         "group": "west_block"
       },
@@ -295,7 +295,7 @@
           21.5
         ],
         "stance": {
-          "kind": "hold_position"
+          "kind": "breach"
         },
         "group": "east_block"
       },

@@ -286,6 +286,12 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: 'dev builds only: a synth tick per voice line class where no line is recorded yet -- never shipped as a voice',
   },
   {
+    // GH-2064 (Performance C1): the 300-living cadence reading needs a sim that can hold that many lifetime spawns.
+    // Free play only (`sandboxCapacityOf`): a mission and a room always build the default sim.
+    name: 'cap',
+    blurb: '<256-1024> — dev: the Free play sim\u2019s unit capacity (lifetime spawns; default 256) so a perf probe can put 300 living units in the real loop (GH-2064); a mission or a room ignores it',
+  },
+  {
     name: 'testcoins',
     // GH-317: the TEST wallet this seeded is gone (every player has a free,
     // earned wallet now). Still listed so an old link does not trip
@@ -355,6 +361,31 @@ export function sandboxLayoutOf(params: URLSearchParams, freePlay: boolean): { v
   if (!freePlay) return { value: 'assembly', warning: `&layout=${raw} is ignored: only Free play picks a start layout` };
   if (raw === 'assembly' || raw === 'table') return { value: raw };
   return { value: 'assembly', warning: `&layout=${raw} is not a layout (assembly | table); using the assembly` };
+}
+
+/** The sim's unit capacity (lifetime spawns: `spawn` never reuses a dead slot) when no flag asks otherwise. Every mission, every room and every
+ *  Free play without `&cap` builds this; `main.ts` read the literal 256 before GH-2064. */
+export const SIM_CAPACITY_DEFAULT = 256;
+/** The bounds `&cap=` accepts (GH-2064): never below the default, so the flag can only add room, and 1024 is four times the default, past the
+ *  GDD's 300-unit target with room for a long fight's dead. */
+export const SIM_CAPACITY_MIN = 256;
+export const SIM_CAPACITY_MAX = 1024;
+
+/**
+ * The sim capacity a boot builds (GH-2064), from `&cap=`. Absent is `SIM_CAPACITY_DEFAULT`. Free play only: a mission's capacity is part of how it
+ * is fought (running out is a thrown error, not a cap), and a room's world comes from the config both machines share, so anywhere else the value is
+ * ignored and said so. A value that is not an integer in [SIM_CAPACITY_MIN, SIM_CAPACITY_MAX] is the default, said. A dev instrument that never
+ * changes how a real mission scores: a mission never reads it.
+ */
+export function sandboxCapacityOf(params: URLSearchParams, freePlay: boolean): { value: number; warning?: string } {
+  const raw = params.get('cap');
+  if (raw === null) return { value: SIM_CAPACITY_DEFAULT };
+  if (!freePlay) return { value: SIM_CAPACITY_DEFAULT, warning: `&cap=${raw} is ignored: only Free play sets the sim capacity` };
+  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(n) || n < SIM_CAPACITY_MIN || n > SIM_CAPACITY_MAX) {
+    return { value: SIM_CAPACITY_DEFAULT, warning: `&cap=${raw} is not a capacity (an integer ${SIM_CAPACITY_MIN}-${SIM_CAPACITY_MAX}); using ${SIM_CAPACITY_DEFAULT}` };
+  }
+  return { value: n };
 }
 
 /** The extras a side can take (GH-1381): every flag for the KDF, and none marked `kdfOnly` for

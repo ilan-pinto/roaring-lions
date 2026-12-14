@@ -1034,8 +1034,10 @@
                 "hold_position",
                 "ambush",
                 "patrol",
-                "garrison"
-              ]
+                "garrison",
+                "breach"
+              ],
+              "description": "breach (GH-1907, enemy placements only): hold here and cut the neutral wall within reach on purpose, from the first tick. An enemy placement with no stance (or hold_position) cuts nothing: only a unit with a goal does. The runtime gives it an attack-move to its own tile."
             },
             "tiles": {
               "type": "number",

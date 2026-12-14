@@ -1,5 +1,5 @@
 // GH-1384, the PR 1584 review's N3: three lines of the guest's coin Return (`returnLegacy`) that no other case pins. None is
-// reachable while `PURCHASES_OPEN` is false, and each wants a literal case before the coin Return goes live. Every wallet
+// reachable while no paid coin exists (GH-2043), and each wants a literal case before the coin Return goes live. Every wallet
 // here is written out by hand (no migration, no buy), the branched table is a literal, and every oracle is a literal number.
 import { describe, expect, it } from 'vitest';
 import { emptyAccount } from './brigade';

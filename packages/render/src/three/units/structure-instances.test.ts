@@ -18,6 +18,7 @@ import {
   stateOfKey,
   structureChunkTilesFor,
   STRUCTURE_CHUNK_TILES,
+  STRUCTURE_CHUNK_TILES_BUILDING,
   STRUCTURE_CHUNK_TILES_LARGE,
 } from './structure-instances';
 import type { BuildingMeshTemplate } from './mesh-building';
@@ -499,6 +500,131 @@ describe('StructureInstances LOD1 twin', () => {
     si.addIdle(1, 'wall', at(1, 0, 0), 0, clean);
     si.dispose();
     expect(scene.children.length).toBe(0);
+  });
+});
+
+describe('StructureInstances clone-drawn buildings (GH-2030)', () => {
+  const clean = (m: THREE.Mesh): THREE.Material => m.material as THREE.Material;
+
+  /** A twin that ships its OWN material (the house's 512 px bake): distinct from the full art's, role for role. */
+  function ownTwin(): { tpl: BuildingMeshTemplate; mat: THREE.MeshStandardMaterial } {
+    const root = new THREE.Group();
+    root.scale.setScalar(2);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x00ff00 });
+    const geos: THREE.BufferGeometry[] = [];
+    for (const name of ['wall', 'roof']) {
+      const g = new THREE.PlaneGeometry(1, 1);
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.name = name;
+      root.add(mesh);
+      geos.push(g);
+    }
+    return { tpl: { root, materials: [mat], geometries: geos }, mat };
+  }
+
+  it('the building chunk is 32 tiles on every map, and a wall keeps its own edge', () => {
+    expect(STRUCTURE_CHUNK_TILES_BUILDING).toBe(32);
+    const scene = new THREE.Group();
+    const si = new StructureInstances(scene, STRUCTURE_CHUNK_TILES);
+    si.setIdleTemplate('wall', template());
+    si.setIdleTemplate('house', template(), STRUCTURE_CHUNK_TILES_BUILDING);
+    // x = 20 is chunk 1 on a 16-tile edge and chunk 0 on a 32-tile edge.
+    si.addIdle(1, 'wall', at(20, 0, 1), 0, clean);
+    si.addIdle(2, 'house', at(20, 0, 1), 0, clean);
+    si.addIdle(3, 'house', at(40, 0, 1), 0, clean);
+    expect(si.idleSetKeys('wall')).toEqual(['0|1|0']);
+    expect(si.idleSetKeys('house')).toEqual(['0|0|0', '0|1|0']);
+  });
+
+  it("a wreck lands in its type's own chunk edge, and a wreck template registered later does not reset it", () => {
+    const scene = new THREE.Group();
+    const si = new StructureInstances(scene, STRUCTURE_CHUNK_TILES);
+    si.setIdleTemplate('house', template(), STRUCTURE_CHUNK_TILES_BUILDING);
+    si.setWreckTemplate('house', template()); // arrives later, with no edge of its own
+    // x = 10 and x = 20 share a 32-tile chunk and are two on a 16-tile edge: two template meshes, so 2 sets, not 4.
+    si.addWreck(1, 'house', at(10, 0, 1), 0);
+    si.addWreck(2, 'house', at(20, 0, 1), 0);
+    expect(si.meshes().filter((m) => m.count > 0)).toHaveLength(2);
+    // The settle re-places a wreck in the chunk it stands in, and a removal finds it there.
+    si.setWreckRoot(2, at(20, 1, 1));
+    expect(si.meshes().filter((m) => m.count > 0)).toHaveLength(2);
+    expect(si.removeWreck(1)).toBe(true);
+    expect(si.removeWreck(2)).toBe(true);
+    expect(si.meshes().every((m) => m.count === 0)).toBe(true);
+  });
+
+  it('draws an own-material twin with ITS material, not the full mesh\'s, and still only below 2.0', () => {
+    const scene = new THREE.Group();
+    const si = new StructureInstances(scene);
+    const full = template();
+    const { tpl, mat } = ownTwin();
+    si.setIdleTemplate('house', full, STRUCTURE_CHUNK_TILES_BUILDING);
+    expect(si.setIdleLod1('house', tpl, true)).toBe(true);
+    si.addIdle(1, 'house', at(1, 0, 1), 0, clean);
+    const fullMaterials = new Set(full.materials);
+    const twinSets = si.meshes().filter((m) => m.material === mat);
+    expect(twinSets, 'one twin set a twin mesh, in the twin\'s own material').toHaveLength(2);
+    expect(si.meshes().filter((m) => fullMaterials.has(m.material as THREE.Material))).toHaveLength(2);
+    si.setZoom(1.5);
+    si.flush();
+    expect(si.meshes().filter((m) => m.visible).every((m) => m.material === mat)).toBe(true);
+    si.setZoom(2.5);
+    si.flush();
+    expect(si.meshes().filter((m) => m.visible).every((m) => m.material !== mat)).toBe(true);
+  });
+
+  it('an own-material twin keeps its template\'s geometry and material: tearing the sets down disposes neither', () => {
+    const scene = new THREE.Group();
+    const si = new StructureInstances(scene);
+    const { tpl, mat } = ownTwin();
+    si.setIdleTemplate('house', template(), STRUCTURE_CHUNK_TILES_BUILDING);
+    si.setIdleLod1('house', tpl, true);
+    si.addIdle(1, 'house', at(1, 0, 1), 0, clean);
+    let disposed = 0;
+    for (const g of tpl.geometries) g.addEventListener('dispose', () => disposed++);
+    mat.addEventListener('dispose', () => disposed++);
+    si.dropIdle('house');
+    si.dispose();
+    expect(disposed, 'the template still owns what it loaded').toBe(0);
+  });
+
+  it('a scarred tile keeps full art, and a healed one rejoins the own-material twin', () => {
+    const scene = new THREE.Group();
+    const si = new StructureInstances(scene);
+    const { tpl, mat } = ownTwin();
+    si.setIdleTemplate('house', template(), STRUCTURE_CHUNK_TILES_BUILDING);
+    si.setIdleLod1('house', tpl, true);
+    const scar = new THREE.MeshStandardMaterial({ color: 0x101010 });
+    si.addIdle(1, 'house', at(1, 0, 1), 0, clean);
+    si.setIdleState(1, 3, () => scar);
+    si.setZoom(1.5);
+    si.flush();
+    expect(si.meshes().filter((m) => m.visible && m.count > 0).every((m) => m.material === scar)).toBe(true);
+    si.setIdleState(1, 0, clean);
+    si.flush();
+    expect(si.meshes().filter((m) => m.visible && m.count > 0).every((m) => m.material === mat)).toBe(true);
+  });
+
+  it('idleIds lists the structures standing instanced of a type, through add, remove, scar, drop and the switch', () => {
+    const scene = new THREE.Group();
+    const si = new StructureInstances(scene);
+    si.setIdleTemplate('house', template(), STRUCTURE_CHUNK_TILES_BUILDING);
+    si.setIdleTemplate('shanty', template(), STRUCTURE_CHUNK_TILES_BUILDING);
+    si.addIdle(1, 'house', at(1, 0, 1), 0, clean);
+    si.addIdle(2, 'house', at(2, 0, 1), 0, clean);
+    si.addIdle(3, 'shanty', at(3, 0, 1), 0, clean);
+    expect([...si.idleIds('house')].sort()).toEqual([1, 2]);
+    expect([...si.idleIds('shanty')]).toEqual([3]);
+    si.setIdleState(1, 3, clean);
+    expect([...si.idleIds('house')].sort(), 'a scarred tile is still standing instanced').toEqual([1, 2]);
+    si.removeIdle(2);
+    expect([...si.idleIds('house')]).toEqual([1]);
+    si.dropIdle('house');
+    expect([...si.idleIds('house')]).toEqual([]);
+    expect([...si.idleIds('shanty')]).toEqual([3]);
+    si.setEnabled(false);
+    expect([...si.idleIds('shanty')]).toEqual([]);
+    expect([...si.idleIds('nothing')]).toEqual([]);
   });
 });
 

@@ -4,8 +4,9 @@
  * purchases and the two views. The storage half (`lions.roar`, `loadRoar`, `saveRoar`)
  * stays in the app. Design: `docs/superpowers/specs/2026-11-04-roar-coin-wallet-design.md`.
  *
- * The balance is split `{ free, paid }`; `PURCHASES_OPEN` is false, and while it is,
- * `migrateRoar` clamps `paid` to 0 and no code in this repository raises it (G-M1).
+ * The balance is split `{ free, paid }`. The game is sold once and has no paid coins (the lead, 4 Dec 2026, GH-2043):
+ * `migrateRoar` clamps `paid` to 0 whatever a file says and no code in this repository raises it (G-M1). The field keeps its
+ * place in the shape because the account wire and the saved files carry it; whether it goes is GH-2046's.
  * It never touches the brigade account's money fields: a coin purchase debits `coins`
  * here and nothing else (spec guard G3). `singlePlayerView` reads `earned OR coins`;
  * `networkView` reads `earned` only.
@@ -25,11 +26,6 @@ export const ROAR_VERSION: 1 | 2 = BRANCHES_OPEN ? ROAR_VERSION_BRANCHED : 1;
 export const MAX_COINS = 1_000_000;
 /** The receipts kept, newest last. Lifetime earning is a few dozen rows. */
 export const RECEIPT_CAP = 500;
-
-/** False until the server-held account (ST5-ST7): no REAL money moves, and no
- *  pack can be bought. `migrateRoar` clamps `coins.paid` to 0 while it is false,
- *  and the Stores' packs stay disabled (`buyEnabled`). */
-export const PURCHASES_OPEN: boolean = false;
 
 export interface CoinSplit {
   free: number;
@@ -124,10 +120,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof
 function migrateSplit(raw: unknown): CoinSplit {
   const s = isObj(raw) ? raw : {};
   const free = isNonNegInt(s.free) ? Math.min(s.free, MAX_COINS) : 0;
-  // G-M1: the paid side is display-only until money exists. Whatever a file says,
-  // it reads 0 while purchases are closed.
-  const paid = PURCHASES_OPEN && isNonNegInt(s.paid) ? Math.min(s.paid, MAX_COINS) : 0;
-  return { free, paid };
+  // G-M1: no money exists in this game, so the paid side is always 0 whatever a file says.
+  return { free, paid: 0 };
 }
 
 function migrateReceipt(raw: unknown, branching: boolean): RoarReceipt | null {
@@ -159,7 +153,7 @@ function migrateReceipt(raw: unknown, branching: boolean): RoarReceipt | null {
 }
 
 /** Any raw value -> a valid wallet. Malformed parts drop to empty, and `paid`
- *  reads 0 whatever the file says while `PURCHASES_OPEN` is false (G-M1). GH-1384: each
+ *  reads 0 whatever the file says (G-M1). GH-1384: each
  *  entitlement's `branch` and `legacy` are settled against `branched` (`settleEntitlement`). */
 export function migrateRoar(raw: unknown, branched: BranchedTable = shippedBranched()): RoarWallet {
   if (!isObj(raw)) return emptyRoar();
@@ -172,8 +166,7 @@ export function migrateRoar(raw: unknown, branched: BranchedTable = shippedBranc
   if (isObj(ent.units)) {
     for (const [id, v] of Object.entries(ent.units)) {
       if (!isObj(v)) continue;
-      if (PURCHASES_OPEN && v.paid === true) out.entitlements.units[id] = { paid: true };
-      else if (v.free === true || v.paid === true) out.entitlements.units[id] = { free: true };
+      if (v.free === true || v.paid === true) out.entitlements.units[id] = { free: true };
     }
   }
   if (isObj(ent.upgrades)) {
@@ -182,8 +175,7 @@ export function migrateRoar(raw: unknown, branched: BranchedTable = shippedBranc
       const kept: Record<string, TrackEntitlement> = {};
       for (const [track, v] of Object.entries(tracks)) {
         if (!isObj(v) || !isNonNegInt(v.tier)) continue;
-        const paidTiers = PURCHASES_OPEN && isNonNegInt(v.paidTiers) ? Math.min(v.paidTiers, v.tier) : 0;
-        const e: TrackEntitlement = { tier: v.tier, paidTiers };
+        const e: TrackEntitlement = { tier: v.tier, paidTiers: 0 };
         if (isPick(v.branch)) e.branch = v.branch;
         if (v.legacy === true) e.legacy = true;
         kept[track] = settleEntitlement(e, branched[unit]?.[track]?.tier);

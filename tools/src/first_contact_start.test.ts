@@ -59,7 +59,8 @@ describe('shipped first_contact triggers', () => {
   // passing because of the rule and not because the worlds went quiet.
   const loose: readonly [string, string][] = [
     ['khan_rafid_3_clearance', 'fire at a structure'],
-    ['wadi_halam_5_depot', 'fire at a structure'],
+    // wadi_halam_5_depot left this list on 30 Nov 2026 (GH-1907): its enemy used to cut walls it spawned beside, which is the event the old rule fired on. An unordered
+    // enemy no longer does, so that world is quiet in this window and the test above passes for it because there is nothing to fire on, not because of the rule.
     ['beit_sahwan_1_recon', 'an enemy identifying a civilian'],
     ['wadi_halam_4_village', 'an enemy identifying a civilian'],
   ];

@@ -291,5 +291,91 @@
       ],
       "why": "the factory's own tools: who runs each, what it may change, and the traps already hit"
     }
+  ],
+  "reviews": [
+    {
+      "glob": "art/**",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design (the lead, 30 Nov): any art-related work gets an advisory physics and motion realism review"
+    },
+    {
+      "glob": "tools/units/**",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design (the lead, 30 Nov): any art-related work gets an advisory physics and motion realism review"
+    },
+    {
+      "glob": "tools/vehicles/**",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design (the lead, 30 Nov): any art-related work gets an advisory physics and motion realism review"
+    },
+    {
+      "glob": "tools/backdrop/**",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design (the lead, 30 Nov): any art-related work gets an advisory physics and motion realism review"
+    },
+    {
+      "glob": "assets/meshes/**",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design (the lead, 30 Nov): any art-related work gets an advisory physics and motion realism review"
+    },
+    {
+      "glob": "packages/render/**",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design (the lead, 30 Nov): any art-related work gets an advisory physics and motion realism review"
+    },
+    {
+      "glob": "data/vfx/**",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design (the lead, 30 Nov): any art-related work gets an advisory physics and motion realism review"
+    },
+    {
+      "glob": "data/units/**",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design: unit motion data and sim movement move what the player sees move"
+    },
+    {
+      "glob": "packages/sim/src/sim.ts",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design: unit motion data and sim movement move what the player sees move"
+    },
+    {
+      "glob": "packages/sim/src/flowfield.ts",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design: unit motion data and sim movement move what the player sees move"
+    },
+    {
+      "glob": "packages/sim/src/formation-*.ts",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design: unit motion data and sim movement move what the player sees move"
+    },
+    {
+      "glob": "packages/sim/src/tuning.ts",
+      "reviewers": [
+        "physics-reviewer"
+      ],
+      "why": "physics review design: unit motion data and sim movement move what the player sees move"
+    }
   ]
 }
