@@ -22,6 +22,12 @@ export interface SeatConfig {
    *  against the computer seat sets it (`offlineConfig`); the room never mints it. Absent is the whole force, as every
    *  room before it. It names units to leave out and nothing else: no purse, income or vision field exists here. */
   withhold?: Record<string, number>;
+  /** GH-2202 (Multiplayer B2b): the computer level the offline skirmish was started at (`easy`, `medium` or `hard`), so a stored
+   *  config or a replay says which computer it played. Only on a `bot` seat in a versus config, and only an OFFLINE match against the
+   *  computer seat sets it (`offlineConfig`); the room never mints it. Absent is the commander with no level, as every match before
+   *  the picker. The handicap itself is `withhold`; the commander's behaviour per level is the app's (`level-behaviour.ts`), so this
+   *  names the level and nothing else. `hard` fields the whole force, so without this field it could not be told from no level. */
+  level?: ComputerLevel;
   player: string;
   callsign: string;
   kind: 'human' | 'bot';
@@ -499,6 +505,12 @@ function isEmptyRecord(v: unknown): boolean {
   return isRecord(v) && Object.keys(v).length === 0;
 }
 
+/** The computer's levels (GH-2202), easiest first: a twin of @lions/data's `COMPUTER_LEVEL_IDS` (the Worker imports net and not data),
+ *  held to it by `tools/src/computer_level_twin.test.ts`. */
+export const COMPUTER_LEVELS = ['easy', 'medium', 'hard'] as const;
+export type ComputerLevel = (typeof COMPUTER_LEVELS)[number];
+const isComputerLevel = (v: unknown): v is ComputerLevel => typeof v === 'string' && (COMPUTER_LEVELS as readonly string[]).includes(v);
+
 /** Bounds on a seat's `withhold` (GH-1389): at most `WITHHOLD_MAX_TYPES` type ids, each a positive count of at most
  *  `WITHHOLD_MAX_COUNT`. The placed force is 15 units of 10 types, so neither bound refuses a real level. */
 export const WITHHOLD_MAX_TYPES = 16;
@@ -519,7 +531,9 @@ function isSeatConfig(v: unknown, seat: Seat): v is SeatConfig {
     Array.isArray(s.unlocks) && s.unlocks.length === 0 &&
     isStr(s.player) && isStr(s.callsign) && (s.kind === 'human' || s.kind === 'bot') &&
     // GH-1389: a force handicap is a computer level's, so only a bot seat carries one.
-    (s.withhold === undefined || (s.kind === 'bot' && isWithhold(s.withhold)));
+    (s.withhold === undefined || (s.kind === 'bot' && isWithhold(s.withhold))) &&
+    // GH-2202: so is the level's name.
+    (s.level === undefined || (s.kind === 'bot' && isComputerLevel(s.level)));
 }
 
 function isPace(v: unknown): v is Pace {
@@ -536,7 +550,7 @@ export function validateConfig(v: unknown): MatchConfig | null {
   if (c.mode !== 'sandbox' && c.mode !== 'versus') return null;
   if (!Array.isArray(c.seats) || c.seats.length !== 2 || !isSeatConfig(c.seats[0], 0) || !isSeatConfig(c.seats[1], 1)) return null;
   // GH-1389: a placed force is a versus room's, so a sandbox config carries no handicap on one.
-  if (c.mode !== 'versus' && (c.seats as Record<string, unknown>[]).some((s) => s.withhold !== undefined)) return null;
+  if (c.mode !== 'versus' && (c.seats as Record<string, unknown>[]).some((s) => s.withhold !== undefined || s.level !== undefined)) return null;
   if (!isPace(c.pace) || !isInt(c.hashEveryTicks) || c.hashEveryTicks < 1 || !isInt(c.bufferTicks) || c.bufferTicks < 0) return null;
   if (!isStr(c.build) || !isInt(c.dataDigest)) return null;
   if (c.winMode !== undefined && (c.mode !== 'versus' || winModeField(c.winMode) === undefined)) return null;

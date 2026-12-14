@@ -32,6 +32,25 @@ function report(emptyCalls: number[], at300: number[], living = 250, shadow300 =
   };
 }
 
+describe('the shipped pin (GH-2066 with GH-2099)', () => {
+  // CI ci.yml run 49153139901 (this branch merged with dev at 4cee6537f), SwiftShader, two pages agreeing to the call: empty
+  // scene 131 calls, 31 of them shadow; at the 300 checkpoint 1048 calls, 238 of them shadow, 267 living. LITERALS, not
+  // CENSUS_BUDGET's own fractions: the oracle must not import what it checks.
+  const ci = (calls: number, shadow: number): BackendReport => ({
+    backend: 'three',
+    quality: 'high',
+    canvas: { cssWidth: 1280, cssHeight: 720, pixelRatio: 1, bufferWidth: 1280, bufferHeight: 720 },
+    emptyCensus: { calls: [131, 131], triangles: [1, 1], shadowCalls: [31, 31] },
+    checkpoints: [checkpoint(300, 267, [calls, calls], shadow)],
+  });
+  it('passes the CI reading of the combined tree', () => {
+    expect(censusVerdict(ci(1048, 238), CENSUS_BUDGET, []).kind).toBe('pass');
+  });
+  it("refuses the merge undone: dev's own reading, 2164 calls and 610 shadow, is the role meshes drawn one by one", () => {
+    expect(censusVerdict(ci(2164, 610), CENSUS_BUDGET, []).kind).toBe('over-budget');
+  });
+});
+
 describe('censusVerdict', () => {
   it('passes inside the band: (3100 - 100) / 250 = 12 calls a unit', () => {
     const v = censusVerdict(report([100, 100, 100], [3100, 3100, 3100]), BUDGET, []);

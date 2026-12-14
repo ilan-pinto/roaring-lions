@@ -96,6 +96,8 @@ export function offlineConfig(r: OfflineRequest): MatchConfig {
     seat: s, side: sides[s], faction: factions[s], kit: 'matched', tiers: {}, unlocks: [],
     player: kind === 'bot' ? 'computer' : 'you', callsign: name, kind,
     ...(kind === 'bot' ? handicap : {}),
+    // GH-2202: the level's NAME rides the computer seat, so the config (a stored one, a replay) says which computer it played, `hard` included.
+    ...(kind === 'bot' && r.level !== undefined ? { level: r.level } : {}),
   });
   const c = validateConfig({
     matchId: OFFLINE_CODE, code: OFFLINE_CODE, seed: r.seed, map: r.map, mode: 'versus',
@@ -111,7 +113,9 @@ export function offlineConfig(r: OfflineRequest): MatchConfig {
 export function offlineMatch(r: OfflineRequest, seat: Partial<ComputerSeatOptions> = {}): { transport: OfflineMatchTransport; config: MatchConfig; computer: ComputerSeat } {
   const config = offlineConfig(r);
   // The commander (slice 1: defend, zones, production, guard) unless the caller names a script or another commander. Slices 2 and 3 are off absent a level; a level turns them on (GH-2059, `level-behaviour.ts`).
-  const computer = new ComputerSeat({ seat: COMPUTER_SEAT, side: config.seats[COMPUTER_SEAT].side, ...(seat.policy === undefined && seat.commander === undefined ? { commander: createCommander(commanderOptionsOf(r.level)) } : {}), ...seat });
+  // GH-2202: the level is read BACK from the config the match runs on, so the seat plays the level the config names and no other.
+  const level = config.seats[COMPUTER_SEAT].level;
+  const computer = new ComputerSeat({ seat: COMPUTER_SEAT, side: config.seats[COMPUTER_SEAT].side, ...(level !== undefined ? { level } : {}), ...(seat.policy === undefined && seat.commander === undefined ? { commander: createCommander(commanderOptionsOf(level)) } : {}), ...seat });
   return { transport: new OfflineMatchTransport(computer), config, computer };
 }
 

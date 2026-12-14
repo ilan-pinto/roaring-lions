@@ -1139,7 +1139,7 @@
   "debrief.promotion.line": "«{text}» — {plate}",
   "debrief.tierLine.quote": "«{text}»",
   "debrief.next": "Siguiente: {name}",
-  "debrief.replay": "{result, select, victory {Repetir} other {Reintentar}}",
+  "debrief.replay": "{result, select, victory {Jugar de nuevo} other {Reintentar}}",
   "debrief.closing.1": "Esa fue la última pregunta del tablero. Tres frentes, y nada más en la pared que leer.",
   "debrief.closing.2": "Déjelo puesto una mañana más. Quiero mirar lo que sigue en pie en él.",
   "debrief.closing.3": "Nueve no volvieron en First Light. Lo he dicho en cada pueblo desde entonces, porque usted no lo diría.",

@@ -9,7 +9,7 @@ Reviewer: backend-engineer proposes; a fresh reviewer re-does the arithmetic wit
 
 Why, in three lines:
 
-- On Free, one room costs about **1,500 rows written** in a 20-minute match, and Free allows 100,000 rows a day. That is **66 matches a day measured, 37 at the design's own bound** (the bound reads 37.6; the shipped cap of 38 a day, 30 of them public, is one above it, so a full day at the bound would run about 1% over the allowance). Rows bind first; duration (86 a day) is the floor under them, and DO requests (139 a day measured, with the alarms) are above both.
+- On Free, one room costs about **1,500 rows written** in a 20-minute match, and Free allows 100,000 rows a day. That is **66 matches a day measured, 37 at the design's own bound** (the bound reads 37.6; the shipped cap was 38 a day, one above it, so a full day at the bound would have run about 1% over the allowance; GH-2154 lowered it to 37, 30 of them public). Rows bind first; duration (86 a day) is the floor under them, and DO requests (139 a day measured, with the alarms) are above both.
 - On Paid the same match costs **about $0.0035** of usage, and the $5 base covers about **1,390 such matches a month (about 46 a day)** before any overage; DO requests run out first, and about a third of them are the room's watchdog alarms, not player traffic. Past that a month of 1,000 matches a day is **about $59**.
 - Paid has no fixed ceiling on usage, but it does have **spending limits** (Durable Objects and Workers each have one; section 4, option B, says what they stop and what they do not). The daily caps stop being a wall and become the **spend ceiling**, so ruling 4 is two numbers: the plan, and the day cap that goes with it (section 4).
 
@@ -77,7 +77,7 @@ What Free allows a day, by each resource (this room alone):
 
 Free's rows bind in every row, so the alarm correction moves no Free result: it moves the DO-request column, and with it the Paid figures in section 4.
 
-The spec's 69 idle and 38 busy a day were worked from the same two row rates; the measurement lands within 3% of the spec's idle figure (67 against 69). The shipped caps (38 rooms a day, 30 public, `ROOM_DAY_CAP_DEFAULT` and `ROOM_DAY_PUBLIC_CAP_DEFAULT` in `packages/worker/src/match/room-budget.ts`) were set from the design bound for a 20-minute match, whose figure is 37.6: the cap is one above it. **A 35-minute match at the design bound is 21 a day**, so the cap is only safe if most matches end well before the cap (the spec's own assumption).
+The spec's 69 idle and 38 busy a day were worked from the same two row rates; the measurement lands within 3% of the spec's idle figure (67 against 69). The shipped caps (37 rooms a day, 30 public, `ROOM_DAY_CAP_DEFAULT` and `ROOM_DAY_PUBLIC_CAP_DEFAULT` in `packages/worker/src/match/room-budget.ts`) are set from the design bound for a 20-minute match, whose figure is 37.6: the cap was 38, one above it, until GH-2154 lowered it to 37 (pinned against `freeMatchesPerDay` in `tools/src/net/relay-capacity.test.ts`). **A 35-minute match at the design bound is 21 a day**, so the cap is only safe if most matches end well before the cap (the spec's own assumption).
 
 ## 4. Options
 

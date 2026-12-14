@@ -59,6 +59,16 @@ describe('a plain group order is half-turn equivariant (GH-1807)', () => {
     const r = equivariant([RIFLES], THREE, click);
     expect(r.b, `A ${r.a.join(' ')} / B ${r.b.join(' ')}`).toEqual(imageOf(SQUARE, r.a));
   });
+  it('three squads: the origin is the tile holding the MEAN, not the first member\'s tile (pinned by literals, GH-2164)', () => {
+    // Symmetry alone cannot tell the mean from the first member: the first member's tile is half-turn equivariant too, so
+    // every case above reads green under it. THREE's mean is (6.17, 10.83), tile (6, 10); its first member stands on (5, 10).
+    // Each click below sits where the approach axis (`assignFormation`'s `adx >= ady`, on whole tiles) flips between those
+    // two origins, so the slot grid turns. Read once from the sim and checked by hand: click tile (1, 15) is dx -5, dy 5 from
+    // (6, 10) (a tie, x wins: the squads stand in a column along y) and dx -4, dy 5 from (5, 10) (y wins: a row along x);
+    // click tile (10, 15) is dx 4, dy 5 from (6, 10) (y wins: a row) and dx 5, dy 5 from (5, 10) (x wins: a column).
+    expect(goalSet(SQUARE, [RIFLES], THREE, [1.5, 15.5], false)).toEqual(['1,14', '1,15', '1,16']);
+    expect(goalSet(SQUARE, [RIFLES], THREE, [10.5, 15.5], false)).toEqual(['10,15', '11,15', '9,15']);
+  });
   it('four squads (one more on the same row), click (1.5, 16.5): B is the image of A', () => {
     const r = equivariant([RIFLES], inf([5.5, 10.5], [6.5, 10.5], [7.5, 10.5], [6.5, 11.5]), [1.5, 16.5]);
     expect(r.ok, `A ${r.a.join(' ')} / B ${r.b.join(' ')}`).toBe(true);

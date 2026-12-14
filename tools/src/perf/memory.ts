@@ -561,11 +561,11 @@ async function startPreview(port: number): Promise<ChildProcess> {
 function printAttribution(readings: Reading[]): void {
   for (const r of readings) {
     if (!r.inventory) continue;
-    console.log(`\n[${TAG}] ${r.label}: scene + templates by owner (geometry arrays are JS-heap AND GPU; textures are GPU estimates)`);
-    console.log('  owner                          geo MiB   tex MiB   geos  texs');
+    console.log(`\n[${TAG}] ${r.label}: scene + templates by owner (geo = declared size, what the GPU holds; held = the part still in the JS heap, GH-2177; textures are GPU estimates)`);
+    console.log('  owner                          geo MiB  held MiB   tex MiB   geos  texs');
     for (const g of r.inventory.groups.slice(0, 18)) {
       console.log(
-        `  ${g.label.padEnd(30)} ${mib(g.geometryBytes).padStart(8)}  ${mib(g.textureBytes).padStart(8)}  ${String(g.geometries).padStart(5)} ${String(g.textures).padStart(5)}` +
+        `  ${g.label.padEnd(30)} ${mib(g.geometryBytes).padStart(8)}  ${mib(g.heldBytes).padStart(8)}  ${mib(g.textureBytes).padStart(8)}  ${String(g.geometries).padStart(5)} ${String(g.textures).padStart(5)}` +
           (g.topTextures[0] ? `   largest tex ${g.topTextures[0][1]}x${g.topTextures[0][2]} ${mib(g.topTextures[0][3])} MiB ${g.topTextures[0][0]}` : '')
       );
     }

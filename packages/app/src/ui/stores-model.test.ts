@@ -173,7 +173,7 @@ describe('item states', () => {
   it('G1: a bought-only unit priced past one campaign of pay stays on the shelf', () => {
     // Qasr Liwan (2026-11-15) lifted one campaign's pay to 8,115, past the gunship's 8,000 (Bir Tarsha took it to 9,242, past the first ghost price of 9,000; Jurf Nadi took it to 10,026, past the second, 10,000), so the gunship is no longer the
     // case this spec exists for; a ghost unit priced above one campaign is. The gunship's own lines below still hold.
-    // (Mina Sahil took it to 10,212, past the ghost's 10,000; Jurf Nadi and Mina Sahil together to 10,996, so the ghost is 12,000; with Khan Rafid IV it is 11,176, and 11,206 with GH-1807.)
+    // (Mina Sahil took it to 10,212, past the ghost's 10,000; Jurf Nadi and Mina Sahil together to 10,996, so the ghost is 12,000; with Khan Rafid IV it is 11,176, 11,128 after GH-1963 and GH-1907, and 11,148 with GH-1807.)
     const GHOST_PRICE = 12000;
     expect(GHOST_PRICE).toBeGreaterThan(CAMPAIGN_CREDITS);
     const ghost: StoreUnit = { id: 'ghost_unit', name: 'Ghost', unlock: { price: GHOST_PRICE } };

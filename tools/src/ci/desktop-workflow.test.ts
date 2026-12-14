@@ -130,7 +130,7 @@ describe('desktop.yml: the per-tab memory walk (GH-2070)', () => {
     const jobs = workflow.split('\njobs:\n')[1] ?? '';
     return /^ {2}tab-memory:\n((?: {4}[^\n]*\n|\n)+)/m.exec(jobs)?.[1] ?? '';
   };
-  it('has no continue-on-error and no `if:` anywhere in the job except the readings upload, and not at job level', () => {
+  it('has no continue-on-error and no `if:` anywhere in the job except the readings upload, and at job level only the path filter (GH-2155)', () => {
     const body = noComments(jobBody());
     expect(body).toContain('perf:memory -- --desktop --gate');
     const upload = step(body, 'Upload the readings');
@@ -139,10 +139,12 @@ describe('desktop.yml: the per-tab memory walk (GH-2070)', () => {
     expect(upload.match(/^\s*(if|continue-on-error):.*$/gm)?.map((l) => l.trim())).toEqual(['if: always()', 'continue-on-error: true']);
     const rest = body.replace(upload, '');
     expect(rest).not.toMatch(/continue-on-error/);
-    expect(rest).not.toMatch(/^\s*if:/m);
-    // the two job-level spellings, named: they sit at the job's own indent
+    // the path filter's job-level `if:` (pinned below, GH-2155) is the only other one
+    expect(rest.replace(/^ {4}if: needs\.changes\.outputs\.desktop != 'false'$/m, '')).not.toMatch(/^\s*if:/m);
+    // the two job-level spellings, named: they sit at the job's own indent. GH-2155 allows ONE job-level `if:`, the path filter, in exactly this form;
+    // a skip it causes when the filter did not say 'false' is red in `tab-memory-gate` (tools/src/ci/desktop-memory-aggregate.test.ts).
     expect(body).not.toMatch(/^ {4}continue-on-error:/m);
-    expect(body).not.toMatch(/^ {4}if:/m);
+    expect(body.match(/^ {4}if:.*$/gm)).toEqual(["    if: needs.changes.outputs.desktop != 'false'"]);
   });
   it('pins every action in the workflow to a 40-hex commit SHA, so a moved tag cannot change what the walk runs', () => {
     const uses = noComments(workflow)

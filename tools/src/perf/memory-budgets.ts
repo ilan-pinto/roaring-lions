@@ -386,7 +386,15 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     // consecutive green dev `memory` jobs: run 45765636646 (job 139766903929), run 45784606810 (job 139788102760),
     // run 45789675144 (job 139810410817). Worst mission reading of the three: umm_zeitoun_4 138.2 MiB (qarn_hadid_3
     // 133.0-133.5, khan_rafid_3 128.7), 15.8 MiB under 154. No other limit moved. Was 160.
-    mission: { jsTotalMiB: 154, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 161 },
+    // GH-2177 ratchet (R7), 11 Dec 2026, DOWN only, from ONE run: dev's push `memory` job on 6745f7ec5 (the geometry
+    // hold, PR 2180; run 48703957421, job 149710301666). Worst mission reading of its three maps: JS 119.2 MiB
+    // (umm_zeitoun_4; qarn_hadid_3 114.8, khan_rafid_3 110.2) and decoded bitmaps 128.0 (khan_rafid_3; 64.0 and 80.0).
+    // The PR-event job on the same tree read 118.5 and the same bitmaps, so the one run is not an outlier. Margins are
+    // `MARGIN` unchanged: JS x1.25 (119.2 -> 148.99, up to 149) and bitmaps x1.15 (128.0 -> 147.2, up to 148). Mission
+    // JS 154 -> 149, mission bitmaps 161 -> 148. Not moved, because the same margin gives a number ABOVE today's:
+    // menu / board / menu-after JS (53.5 x1.25 = 66.9 over 65; 26.5 x1.25 = 33.1 over 27; 62.9 x1.25 = 78.6 over 78),
+    // every GPU and process ceiling, and the leak percentages. Was 154 and 161.
+    mission: { jsTotalMiB: 149, gpuMiB: 1015, processMiB: 2511, bitmapsMiB: 148 },
     // lead ruling 20 Nov 2026 (GH-1400): the JS leak bound +20% -> +25%, for the same Rapier module (about 5-9 MiB
     // resident, one time): the three readings above are +24.8 / +20.3 / +21.9% over the first menu's 62.2 MiB. The GPU
     // bound (+2%), the live-context, DOM-node and released-context limits are unchanged. Was 20.

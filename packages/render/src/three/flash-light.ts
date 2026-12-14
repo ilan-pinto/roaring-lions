@@ -24,6 +24,10 @@
  * that finds a pool of on-screen lights is dropped, not admitted. Lights add,
  * so merging flashes at one point is exact, and a frame whose pool never filled
  * only moves by the tolerance's shift of a merged light.
+ *
+ * `spawn` allocates nothing (no per-frame allocation): the `FLASH_CAPACITY` records and their `Color`s are made once,
+ * a flash is written into a free one and a finished or evicted one goes back, and a colour string is parsed the first
+ * time it is seen. Same lights, same order, same numbers as before.
  */
 import * as THREE from 'three';
 
@@ -76,13 +80,25 @@ export type FlashView = () => THREE.Frustum;
 
 export class FlashLightManager {
   readonly lights: readonly THREE.PointLight[];
+  /** Live flashes, oldest first. Holds records from `free` only; never more than the pool. */
   private readonly active: ActiveFlash[] = [];
+  /** GH-2002: the records a flash is written into. `capacity` of them, made once, each with its own `Color`, so a
+   *  `spawn` allocates no `ActiveFlash`, no `Color` and no closure (the no-per-frame-allocation rule). A retired or
+   *  evicted flash puts its record back here; a record is never in `active` and `free` at once. */
+  private readonly free: ActiveFlash[];
+  /** One parsed `THREE.Color` per distinct spawn colour (a handful of palette keys), so `spawn` copies a colour into a
+   *  record and never parses a string once the colour has been seen. */
+  private readonly parsed = new Map<string, THREE.Color>();
   private viewProvider: FlashView | null = null;
   /** The frustum read for this step's spawns, dropped by `step`. */
   private view: THREE.Frustum | null = null;
   private readonly reach = new THREE.Sphere();
 
   constructor(capacity = FLASH_CAPACITY) {
+    this.free = Array.from({ length: capacity }, () => ({
+      x: 0, y: 0, z: 0, peak: 0, unitPeak: 0, count: 0, radius: 0, decayMs: 0, ageMs: 0,
+      color: new THREE.Color(), tag: null, colorHex: '',
+    }));
     this.lights = Array.from({ length: capacity }, () => {
       const light = new THREE.PointLight(0xffffff, 0, 0.01, 2);
       light.castShadow = false;
@@ -109,6 +125,14 @@ export class FlashLightManager {
     this.view ??= this.viewProvider();
     this.reach.set(this.reach.center.set(x, y, z), radius);
     return !this.view.intersectsSphere(this.reach);
+  }
+
+  /** Takes the record at `i` out of `active` (keeping the order) and returns it to the pool. */
+  private retire(i: number): void {
+    const gone = this.active[i];
+    for (let j = i; j < this.active.length - 1; j++) this.active[j] = this.active[j + 1];
+    this.active.pop();
+    this.free.push(gone);
   }
 
   addTo(scene: THREE.Object3D): void {
@@ -149,27 +173,40 @@ export class FlashLightManager {
     if (this.active.length >= this.lights.length) {
       // The oldest light whose reach misses the camera goes first; failing that, a newcomer that misses the camera is
       // not admitted over lights that are in it; failing both, the oldest goes, as it always did.
-      let victim = this.active.findIndex((f) => this.outsideView(f.x, f.y, f.z, f.radius));
+      let victim = -1;
+      for (let i = 0; i < this.active.length; i++) {
+        const f = this.active[i];
+        if (this.outsideView(f.x, f.y, f.z, f.radius)) {
+          victim = i;
+          break;
+        }
+      }
       if (victim < 0) {
         if (this.outsideView(x, y, z, radius)) return;
         victim = 0;
       }
-      this.active.splice(victim, 1);
+      this.retire(victim);
     }
-    this.active.push({
-      x,
-      y,
-      z,
-      peak: unitPeak,
-      unitPeak,
-      count: 1,
-      radius,
-      decayMs,
-      ageMs: 0,
-      color: new THREE.Color(colorHex),
-      tag,
-      colorHex,
-    });
+    const rec = this.free.pop();
+    if (rec === undefined) return; // a pool of no lights holds no flash
+    let color = this.parsed.get(colorHex);
+    if (color === undefined) {
+      color = new THREE.Color(colorHex);
+      this.parsed.set(colorHex, color);
+    }
+    rec.x = x;
+    rec.y = y;
+    rec.z = z;
+    rec.peak = unitPeak;
+    rec.unitPeak = unitPeak;
+    rec.count = 1;
+    rec.radius = radius;
+    rec.decayMs = decayMs;
+    rec.ageMs = 0;
+    rec.color.copy(color);
+    rec.tag = tag;
+    rec.colorHex = colorHex;
+    this.active.push(rec);
   }
 
   /** Ages every flash, retires the finished ones, and writes the survivors
@@ -178,7 +215,7 @@ export class FlashLightManager {
     this.view = null;
     for (const f of this.active) f.ageMs += dtMs;
     for (let i = this.active.length - 1; i >= 0; i--) {
-      if (this.active[i].ageMs >= this.active[i].decayMs) this.active.splice(i, 1);
+      if (this.active[i].ageMs >= this.active[i].decayMs) this.retire(i);
     }
     for (let i = 0; i < this.lights.length; i++) {
       const light = this.lights[i];
@@ -217,6 +254,7 @@ export class FlashLightManager {
 
   dispose(): void {
     for (const light of this.lights) light.dispose();
-    this.active.length = 0;
+    while (this.active.length > 0) this.retire(this.active.length - 1);
+    this.parsed.clear();
   }
 }
