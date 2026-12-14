@@ -126,6 +126,8 @@ One optional number per unit type, next to `turn_rate_deg_s`:
 
 ### 2.4 The acquisition rule
 
+> **Superseded in part (14 Dec):** if the lead takes D15 "B+C held", the slew is the hull-relative free hold of §10.9.1 and the corrections of §10.9.5, not the absolute clamp written here. The T1 brief cites §10.9, not this section alone.
+
 Where. Inside `stepCombat`, per unit, at the three places that call `aimHullAt` today (a unit target; a structure target; a
 breach target), and the beam step.
 
@@ -174,6 +176,8 @@ target the same way a stationary one does. A flanker at 90 degrees costs 2.9 s f
   second-order effect, measured by S4 (§5).
 
 ### 2.6 Determinism notes
+
+> **Superseded in part (14 Dec):** if the lead takes D15 "B+C held", the slew is the hull-relative free hold of §10.9.1 and the corrections of §10.9.5, not the absolute clamp written here. The T1 brief cites §10.9, not this section alone.
 
 - Fixed-point only. The slew is `fx.clamp` of `fx.angleDiff`, the same operations `turnToward` uses; the tolerance is a
   constant. No new LUT.
@@ -236,6 +240,8 @@ is "flanking pays", and it is the whole point and the whole risk.
 ---
 
 ## 4. What the renderer then follows
+
+> **Superseded in part (14 Dec):** under "B+C held" the drawn bound at the fire tick is 3 + 3.5 = 6.5 degrees for a Lavi (§10.9.5), not the 4.5 below.
 
 The renderer reads `sim.state.turretFacing` and draws the turret pivot at it, interpolated from the previous tick's value the
 way the hull's `facing` already is (`prevFacing`/`curFacing` in `ThreeRenderer.ts`, shortest arc; a `prevTurretFacing` and
@@ -701,10 +707,12 @@ Under the recommendation the turret could share a promotion's number. §12 says 
 | Posture easier / easier+relief / harder | 65 / 65 / 65 | 65 / 64 / 63 | 64 / 64 / 61 |
 | min_win floors (of 48) | 48 | 46 | 47 |
 | apc_kipod gate on time | 30/30 | 25/30 | 26/30 |
-| Every-seed misses | none | bir_tarsha_2 25, jurf_nadi_4 27, mina_sahil_2 28 | bir_tarsha_2 26, jurf_nadi_4, mina_sahil_2 28, mina_sahil_3 29 |
+| Every-seed misses | none | bir_tarsha_2 25, jurf_nadi_4 27, mina_sahil_2 28 | bir_tarsha_2 26, jurf_nadi_4 28, mina_sahil_2 28, mina_sahil_3 29 |
 | Other | | jurf_nadi_2 1 star; mina_sahil_2 max-tier loss | the same two |
 
-The campaign reading is B+C's within seed scatter. The versus reading is the cleanest of all five variants.
+The versus reading is the cleanest of all five variants. The campaign reading is close to B+C's, but its ladder drift is larger
+(+76 against +46) and posture harder is 61 against 63. Whether that is seed scatter is the builder's judgement, so the campaign
+designer reads both columns.
 
 **10.9.3 Formations (sim-guard F2).**
 - **The run:** `versus:probe --formation=attack` (both ends in Attack) on the same fresh set-A seeds, on dev and on B+C held, each
@@ -720,7 +728,10 @@ The campaign reading is B+C's within seed scatter. The versus reading is the cle
 | beit_sahwan_outskirts KDF friendly | 55.2 to 66.7 (+11.5) TRIP | 54.2 to 72.4 (+18.2) TRIP |
 | milh_flats_l KDF friendly | 60.4 to 70.8 (+10.4) TRIP | 60.9 to 69.8 (+8.9) PASS (base outside) |
 
-Every other cell moves by a similar amount under both builds. Set B was not played for the nine RERUN cells, so this is a set-A reading.
+**Paired across builds** (sim-guard's re-review: vsFA dev against vsFA B+C held, cell by cell, the build arm's pairing in the
+formation world): no cell moves significantly. The largest are long_crest kdf/kdf 51.6 to 42.7 (−8.9, p 0.07), long_crest Sarim
+friendly −7.8 (p 0.09) and rujm_sawda kdf/kdf −7.3 (p 0.15). That paired reading, not the comparison of trip sets above, is what
+says the turret leaves the formation world's balance where it was. Set B was not played for the nine RERUN cells, so this is a set-A reading.
 `pnpm snapshot:witness` was not run, because the prototype has no snapshot rows.
 
 **10.9.4 Every test the build moves (sim-guard F1).** The full `vitest run` on B+C held against dev, same machine. Dev's own 10
