@@ -87,7 +87,9 @@
 //   (or BACKEND_CURVE_PORT; a held port is refused unless --attach)
 //   [--host=localhost] [--out=path.json] [--skip-skinned]
 //   [--only=three-mesh,skinned,census] [--gpu=metal|swiftshader]
-//   [--dpr=1,2] [--quality=high,medium,low] [--repeat=1] [--frames=<n>] [--gate]
+//   [--dpr=1,2] [--quality=high,medium,low] [--repeat=1] [--frames=<n>] [--gate] [--no-role-merge]
+//   (`--no-role-merge`, GH-2066: the A arm of the role-merge A/B. It sets `window.__rlRoleMerge = false` before the page boots,
+//   so every team draws as its separate role meshes, as it did before `role-merge.ts`. Under `--gate` it is the falsification.)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -128,6 +130,8 @@ interface Args {
   repeat: number;
   gate: boolean;
   frames: number | undefined;
+  /** GH-2066: boot every page with the role merge off (`window.__rlRoleMerge = false`, read by `roleMergeOn`). */
+  noRoleMerge: boolean;
 }
 
 function parseList<T>(raw: string | undefined, fallback: readonly T[], parse: (s: string) => T): readonly T[] {
@@ -188,12 +192,17 @@ function parseArgs(argv: readonly string[]): Args {
     repeat,
     gate,
     frames,
+    noRoleMerge: flags.has('no-role-merge'),
   };
 }
+
+/** GH-2066: set once by `main` from `--no-role-merge`; every page this file opens reads it. */
+let noRoleMerge = false;
 
 async function freshPage(browser: Browser, origin: string, dpr: number, errors: string[]): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: dpr });
   await page.addInitScript(musicOffInitScript());
+  if (noRoleMerge) await page.addInitScript('window.__rlRoleMerge = false;');
   page.on('pageerror', (err) => {
     console.error('[pageerror]', err.message);
     errors.push(`pageerror: ${err.message}`);
@@ -290,6 +299,7 @@ interface PageRun {
 
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
+  noRoleMerge = args.noRoleMerge;
   const { host, outFile, only } = args;
   // `--port=<n>`, else BACKEND_CURVE_PORT, else 5190; a port something else
   // holds is REFUSED (exit 2, `ui-review/port.ts`) unless `--attach` says the
