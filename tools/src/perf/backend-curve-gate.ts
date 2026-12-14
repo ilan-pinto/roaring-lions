@@ -90,6 +90,8 @@
 //   [--dpr=1,2] [--quality=high,medium,low] [--repeat=1] [--frames=<n>] [--gate] [--no-role-merge]
 //   (`--no-role-merge`, GH-2066: the A arm of the role-merge A/B. It sets `window.__rlRoleMerge = false` before the page boots,
 //   so every team draws as its separate role meshes, as it did before `role-merge.ts`. Under `--gate` it is the falsification.)
+//   [--trace-draw-states] (GH-2215: name each draw state a timed frame submitted for the first time since boot; costs a
+//   lookup a draw, so its frame times are not the curve's)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -100,6 +102,7 @@ import { BENCH_QUALITIES, type BackendReport, type BenchOptions, type BenchQuali
 import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict } from './draw-census';
 import { conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
+import { formatLongFrames } from './long-frames';
 import { claimPortOrAttach } from '../ui-review/port';
 import { gpuLaunchArgs, resolveGpuBackend, type GpuBackend } from '../ui-review/gpu';
 import { ensureDevServer, stopDevServer } from '../golden-diff/browser';
@@ -132,6 +135,8 @@ interface Args {
   frames: number | undefined;
   /** GH-2066: boot every page with the role merge off (`window.__rlRoleMerge = false`, read by `roleMergeOn`). */
   noRoleMerge: boolean;
+  /** GH-2215: name the draw states each long frame drew for the first time (`BenchOptions.traceDrawStates`). */
+  traceDrawStates: boolean;
 }
 
 function parseList<T>(raw: string | undefined, fallback: readonly T[], parse: (s: string) => T): readonly T[] {
@@ -193,6 +198,7 @@ function parseArgs(argv: readonly string[]): Args {
     gate,
     frames,
     noRoleMerge: flags.has('no-role-merge'),
+    traceDrawStates: flags.has('trace-draw-states'),
   };
 }
 
@@ -259,6 +265,21 @@ function printCurve(label: string, report: BackendReport): void {
         cells(c.synced) +
         `${c.census.calls.join('/')} | ${c.census.triangles.join('/')}`
     );
+  }
+  // GH-2215: the one long frame a p95 hides, with whether it compiled. Report-only.
+  for (const c of report.checkpoints) {
+    if (c.longFrames === undefined) continue;
+    console.log(
+      `  long frames at ${c.target}: ${formatLongFrames(c.longFrames)} [${c.programsCompiled ?? 0} programs compiled so far; ` +
+        `queue drain before the synced phase ${c.syncDrainMs === undefined ? '-' : c.syncDrainMs.toFixed(1)} ms]`
+    );
+    for (const f of c.longFrames) {
+      for (const name of f.compiled ?? []) console.log(`    ${f.phase}#${f.index} compiled ${name}`);
+      for (const d of f.firstDraws ?? []) console.log(`    ${f.phase}#${f.index} first drew ${d}`);
+    }
+    if (c.firstDrawFrames !== undefined) {
+      console.log(`  first-seen draw states in the timed frames at ${c.target}: ${c.firstDrawFrames.map((x) => `${x.frame} x${x.draws}`).join(', ') || 'none'}`);
+    }
   }
 }
 
@@ -361,7 +382,7 @@ async function main(): Promise<number> {
       if (measurement === 'skinned') {
         result = await runInPage(page, 'measureSkinnedInfantry');
       } else {
-        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: measurement === 'census', timedFrames: args.frames });
+        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: measurement === 'census', timedFrames: args.frames, traceDrawStates: args.traceDrawStates });
         printCurve(`three (real shipped meshes, ${measurement})`, r);
         result = r;
       }
