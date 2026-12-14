@@ -16,11 +16,24 @@
  * local or a reformat changes nothing, a changed number does. The price is deliberate: every tuning edit now touches `sim-epoch.ts` (the
  * epoch, if the change matters to a save, and always the fingerprint), exactly as a moved golden hash already does. Balance is parked, so
  * the first such edit is some time off; when it comes this test is what makes it ask the question.
+ *
+ * SHIPPED CONTENT JOINS THE FINGERPRINT, BY VALUE (GH-2208, sim-guard's finding on PR 1968). A data-only change (one `tend_radius_tiles` on
+ * a medic) moves no pin and no tuning export, so the epoch had nothing to make it ask, and a mid-mission save from before it resumed into
+ * other rules: `prepareResume` computes `contentChanged` and nothing reads it. So the fingerprint also folds every JSON file the sim plays
+ * a mission from (`SIM_CONTENT_DIRS`), parsed and written canonically (a reformat or a key reorder is not a change), with the text a
+ * player reads stripped from the missions and the presentation-only `backdrop` block stripped from the maps (`contentPin`). A data PR
+ * therefore turns this test red until it edits `SIM_EPOCH_RECORD`, and the next test requires a HISTORY LINE in `sim-epoch.ts` naming the
+ * new fingerprint, which is where the author says whether the epoch moves (the data changes play: saves made before it are refused) or
+ * stays (it does not). That is the CI gate GH-2208 asked for; the alternative, refusing every save whose content digest differs, was not
+ * taken because it would refuse saves across data updates that do not change play (the lead's GH-1393 ruling), and the old-save
+ * fixtures here prove such updates exist: they were made under another content digest and still play the same hashes.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readdirSync, statSync } from 'node:fs';
 import { fnv1a32 } from '@lions/net';
+import { canonicalJson } from '../../packages/app/src/net/canonical-json';
 import { SIM_EPOCH, SIM_EPOCH_RECORD } from '@lions/sim';
 import * as tuning from '../../packages/sim/src/tuning';
 
@@ -42,8 +55,57 @@ function tuningPin(mod: Readonly<Record<string, unknown>>): string {
     .map((k) => `${k}:${JSON.stringify(mod[k], plain)}`);
   return `tuning=${fnv1a32(parts.join('|')) >>> 0}/${parts.length}`;
 }
+/**
+ * The data a mission's sim and runtime are built from, as paths under the repository root: a directory is read recursively, so a new file
+ * in one is in the pin with no edit here. `data/locales/` is not here (text overlays), nor `vfx`, `audio`, `palette` and the rest
+ * (presentation), nor `campaign` and `accounts` (a save freezes its campaign inputs; `min_win_seconds` is the playtest's).
+ */
+export const SIM_CONTENT_DIRS = [
+  'data/units', 'data/structures.json', 'data/maps', 'data/missions', 'data/formations',
+  'data/doctrines', 'data/versus', 'data/difficulty', 'data/challenges', 'data/computer',
+] as const;
+const ROOT = join(__dirname, '../..');
+function jsonFiles(rel: string): string[] {
+  const abs = join(ROOT, rel);
+  if (!statSync(abs).isDirectory()) return rel.endsWith('.json') ? [rel] : [];
+  return readdirSync(abs).sort().flatMap((f) => jsonFiles(`${rel}/${f}`));
+}
+/** Keys a mission shows and the sim never plays: its name, briefing, objective text, a trigger's label and a `say` line's text. */
+const MISSION_TEXT_KEYS = new Set(['name', 'briefing', 'briefing_image', 'label', 'text']);
+function stripMissionText(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(stripMissionText);
+  if (typeof v !== 'object' || v === null) return v;
+  return Object.fromEntries(Object.entries(v).filter(([k, x]) => !(MISSION_TEXT_KEYS.has(k) && typeof x === 'string')).map(([k, x]) => [k, stripMissionText(x)]));
+}
+/** What the pin reads of one file: its parsed JSON, minus the text (missions) or the backdrop (maps). */
+export function contentOf(rel: string, json: unknown): unknown {
+  if (rel.startsWith('data/missions/')) return stripMissionText(json);
+  if (rel.startsWith('data/maps/') && typeof json === 'object' && json !== null && !Array.isArray(json)) {
+    return Object.fromEntries(Object.entries(json).filter(([k]) => k !== 'backdrop'));
+  }
+  return json;
+}
+/** The shipped content, as one pin: `content=<fnv of the canonical {path: content} map>/<file count>`. */
+export function contentPin(files: Readonly<Record<string, unknown>>): string {
+  const keys = Object.keys(files).sort();
+  const body = Object.fromEntries(keys.map((k) => [k, contentOf(k, files[k])]));
+  return `content=${fnv1a32(canonicalJson(body)) >>> 0}/${keys.length}`;
+}
+const shippedFiles = (): Record<string, unknown> =>
+  Object.fromEntries(SIM_CONTENT_DIRS.flatMap((d) => jsonFiles(d)).map((rel) => [rel, JSON.parse(readFileSync(join(ROOT, rel), 'utf8')) as unknown]));
+
 const fingerprintOf = (pins: readonly string[]): number => fnv1a32(pins.join(';')) >>> 0;
-const allPins = (): string[] => [...goldenPins(SOURCE), tuningPin(tuning)].sort();
+const allPins = (): string[] => [...goldenPins(SOURCE), tuningPin(tuning), contentPin(shippedFiles())].sort();
+const EPOCH_SOURCE = readFileSync(join(__dirname, '../../packages/sim/src/sim-epoch.ts'), 'utf8');
+/** The `Epoch N, fingerprint F` mentions in `sim-epoch.ts`'s history comments, in file order. */
+export function historyLines(source: string): { epoch: number; fingerprint: number }[] {
+  const out: { epoch: number; fingerprint: number }[] = [];
+  for (const line of source.split('\n')) {
+    if (!/^\s*\/\//.test(line)) continue;
+    for (const m of line.matchAll(/Epoch (\d+), fingerprint (\d+)/g)) out.push({ epoch: Number(m[1]), fingerprint: Number(m[2]) });
+  }
+  return out;
+}
 
 describe('the sim epoch follows the golden pins (GH-1393 G9)', () => {
   it('finds the pins it is meant to guard: a broken pattern would pass for any sim change', () => {
@@ -70,6 +132,44 @@ describe('the sim epoch follows the golden pins (GH-1393 G9)', () => {
     // an object value is read inside, not by reference
     expect(tuningPin({ a: { x: 1 } })).not.toBe(tuningPin({ a: { x: 2 } }));
     expect(tuningPin({ a: new Map([[1, 2]]) })).not.toBe(tuningPin({ a: new Map([[1, 3]]) }));
+  });
+
+  it('the newest history line in sim-epoch.ts names the record (GH-2208): a fingerprint edit with no line saying why is red', () => {
+    const lines = historyLines(EPOCH_SOURCE);
+    expect(lines.length).toBeGreaterThan(5);
+    // Only comments count: a code line or a string that spells one is not a history line.
+    expect(historyLines('const s = "Epoch 9, fingerprint 1";\n// Epoch 8, fingerprint 2: why')).toEqual([{ epoch: 8, fingerprint: 2 }]);
+    expect(lines.at(-1), 'add a `// Epoch N, fingerprint F: why` line to packages/sim/src/sim-epoch.ts for the record you wrote').toEqual(SIM_EPOCH_RECORD);
+  });
+
+  it('the content pin (GH-2208) reads the data the sim plays, by value: one unit field moves it, text and backdrop do not', () => {
+    const files = shippedFiles();
+    const base = contentPin(files);
+    const count = Number(base.split('/')[1]);
+    expect(count).toBeGreaterThan(150); // 190 files today
+    for (const d of SIM_CONTENT_DIRS) expect(Object.keys(files).some((k) => k === d || k.startsWith(`${d}/`)), d).toBe(true);
+    // The falsification GH-2208 asks for: PR 1968's one field, a medic's tend radius, moves the pin (and so the fingerprint).
+    const medic = 'data/units/kdf/inf_medic_squad.json';
+    const m = structuredClone(files[medic]) as { rescue: Record<string, unknown> };
+    m.rescue.tend_radius_tiles = Number(m.rescue.tend_radius_tiles ?? 0) + 8; // differs from whatever ships
+    expect(contentPin({ ...files, [medic]: m })).not.toBe(base);
+    // A mission's objective text, a trigger's label and a map's backdrop are not play.
+    const mission = 'data/missions/beit_sahwan_2_foothold.json';
+    const ms = structuredClone(files[mission]) as { name: string; objectives: { text: string }[]; triggers: { label?: string; on: unknown }[] };
+    ms.name += ' (renamed)';
+    ms.objectives[0].text += ' (reworded)';
+    ms.triggers[0].label = 'relabelled';
+    expect(contentPin({ ...files, [mission]: ms })).toBe(base);
+    const map = Object.keys(files).find((k) => k.startsWith('data/maps/') && (files[k] as { backdrop?: unknown }).backdrop !== undefined) ?? '';
+    expect(map, 'a shipped map with a backdrop block').not.toBe('');
+    expect(contentPin({ ...files, [map]: { ...(files[map] as object), backdrop: { kit: 'other', pieces: [] } } })).toBe(base);
+    // ...but what a trigger does, and a new file, are.
+    const mt = structuredClone(files[mission]) as { triggers: { on: unknown }[] };
+    mt.triggers[0].on = { kind: 'never' };
+    expect(contentPin({ ...files, [mission]: mt })).not.toBe(base);
+    expect(contentPin({ ...files, 'data/units/kdf/zz_new.json': { id: 'zz_new' } })).not.toBe(base);
+    // Key order and formatting are not a change (the files are parsed and written canonically).
+    expect(contentPin(Object.fromEntries(Object.entries(files).reverse()))).toBe(base);
   });
 
   it('the epoch is a positive integer and is the one the record holds', () => {
