@@ -65,6 +65,7 @@ import { maps } from '@lions/data/content';
 import type { Renderer, RendererOptions, TerrainTones } from '../../../packages/render/src/api';
 import type { EmitterSpec } from '../../../packages/render/src/vfx';
 import { QUALITY_PRESETS } from '../../../packages/render/src/quality';
+import { longFrames, LONG_FRAME_MS, type LongFrame } from './long-frames';
 
 /** A shipped quality preset by name (`packages/render/src/quality.ts`). */
 export type BenchQuality = keyof typeof QUALITY_PRESETS;
@@ -618,6 +619,17 @@ export interface CheckpointReport {
   synced: SampleStats | null;
   /** The draw-call census of `CENSUS_FRAMES` consecutive frames, read by hand (`readCensus`). */
   census: DrawCensus;
+  /** GH-2215: every timed frame over `LONG_FRAME_MS`, both phases, with the programs it compiled. Report-only. Absent in a
+   *  census-only run, which draws no timed frames. */
+  longFrames?: LongFrame[];
+  /** GH-2215: programs the renderer had compiled by the end of this checkpoint (`programCount`): the reader of `newPrograms`
+   *  above is live only when this is above 0. */
+  programsCompiled?: number;
+  /** GH-2215: the one readPixels between the submit phase and the synced phase, which waits for whatever the submit phase left
+   *  queued on the GPU. Reported apart so it is never read as synced frame 0. */
+  syncDrainMs?: number;
+  /** GH-2215 (`traceDrawStates`): each timed frame that drew a state never drawn before, and how many. */
+  firstDrawFrames?: { frame: string; draws: number }[];
 }
 
 /** One frame's submissions: `renderer.info.render` summed over every pass of one `frame()` (shadow, AO pre-pass, scene,
@@ -653,6 +665,9 @@ export interface BenchOptions {
   censusOnly?: boolean;
   /** Override both timed frame counts (default 180 submit, 90 synced): a smoke run on SwiftShader, `--frames=`. */
   timedFrames?: number;
+  /** GH-2215 (`--trace-draw-states`): note every draw STATE seen for the first time since boot, and name those a long frame
+   *  drew. Off by default: it costs a lookup a draw inside the timed frames. */
+  traceDrawStates?: boolean;
 }
 
 const SETTLE_WARMUP_TICKS = 5;
@@ -672,6 +687,8 @@ interface InfoLike {
   autoReset: boolean;
   reset(): void;
   render: { calls: number; triangles: number };
+  /** three's program cache: one entry per compiled GPU program (GH-2215 counts it per timed frame). */
+  programs?: readonly unknown[] | null;
 }
 interface GlRendererLike {
   info: InfoLike;
@@ -680,6 +697,10 @@ interface GlRendererLike {
   /** Every draw of every pass goes through this own-property function (`camera, scene, geometry, material, object, group`). */
   renderBufferDirect: (...args: unknown[]) => unknown;
   getPixelRatio(): number;
+  /** GH-2215: three's per-object property store (`currentProgram` is the program a material last drew with). */
+  properties?: { get(o: object): { currentProgram?: { id?: number } } };
+  /** GH-2215: the bound target, null for the canvas. */
+  getRenderTarget?(): { samples?: number; texture?: { format?: number; type?: number } } | null;
   /** The canvas: its `width`/`height` are the drawing buffer, in device pixels. */
   domElement: { width: number; height: number; getContext(kind: 'webgl2'): WebGL2RenderingContext | null };
 }
@@ -689,6 +710,102 @@ interface GlRendererLike {
 function glRendererOf(renderer: Renderer): GlRendererLike | null {
   const r = (renderer as unknown as { renderer?: GlRendererLike }).renderer;
   return r !== undefined && r !== null && typeof r.info === 'object' ? r : null;
+}
+
+/**
+ * GH-2215: how many GPU programs the legacy renderer has COMPILED so far: the highest `WebGLProgram.id` in its cache (three numbers
+ * every program it creates, from 0, and never reuses an id), plus one. Not `info.programs.length`: a frame that deletes a program
+ * and compiles another (a material disposed, then drawn again) leaves the length where it was and would read as no compile.
+ * 0 when it cannot be read.
+ */
+function programCount(renderer: Renderer): number {
+  const programs = glRendererOf(renderer)?.info.programs;
+  if (!programs) return 0;
+  let top = -1;
+  for (const p of programs) {
+    const id = (p as { id?: unknown }).id;
+    if (typeof id === 'number' && id > top) top = id;
+  }
+  return top + 1;
+}
+
+/** GH-2215: a short label for every program in the cache whose id is `fromId` or above (compiled since that count): its material
+ *  name, its shader id and the tail of its cache key (where `customProgramCacheKey` lands), so a hitch names what it compiled. */
+function programsSince(renderer: Renderer, fromId: number): string[] {
+  const programs = glRendererOf(renderer)?.info.programs;
+  if (!programs) return [];
+  const out: string[] = [];
+  for (const p of programs) {
+    const prog = p as { id?: unknown; name?: unknown; cacheKey?: unknown };
+    if (typeof prog.id !== 'number' || prog.id < fromId) continue;
+    const key = typeof prog.cacheKey === 'string' ? prog.cacheKey : '';
+    const shaderId = key.split(',', 1)[0];
+    const tail = key.length > 40 ? key.slice(-40) : key;
+    out.push(`${String(prog.name ?? '') || '(unnamed)'}:${shaderId}:...${tail}`);
+  }
+  return out;
+}
+
+/**
+ * GH-2215: notes each draw STATE the first time the renderer submits it -- the program, the blend (opaque, or the blending
+ * mode when transparent), the colour write, the geometry's vertex layout and the target's format. A GPU driver builds a
+ * pipeline object per such combination (ANGLE on Metal: one `MTLRenderPipelineState`), off the CPU thread this page times,
+ * so a frame that pays for one shows up when the frame is synced and compiles no new three.js program. Wraps
+ * `renderBufferDirect` for the whole run, from before the first frame, so "first" means first since boot; `readCensus`'s own
+ * wrap chains through it.
+ */
+export interface DrawStateTracer {
+  /** The first-seen states since the last call, labelled, and clears them. */
+  take(): string[];
+  restore(): void;
+}
+
+function installDrawStateTracer(renderer: Renderer): DrawStateTracer | null {
+  const gl = glRendererOf(renderer);
+  if (gl === null || gl.properties === undefined) return null;
+  const props = gl.properties;
+  const original = gl.renderBufferDirect;
+  const layouts = new WeakMap<object, string>();
+  const seen = new Set<string>();
+  let fresh: string[] = [];
+  const layoutOf = (geometry: { attributes?: Record<string, { itemSize?: number; normalized?: boolean; array?: { constructor: { name: string } } }>; index?: unknown } | undefined): string => {
+    if (geometry === undefined) return '?';
+    const known = layouts.get(geometry);
+    if (known !== undefined) return known;
+    const attrs = geometry.attributes ?? {};
+    const sig =
+      Object.keys(attrs)
+        .sort()
+        .map((n) => `${n}:${attrs[n].itemSize ?? '?'}${attrs[n].normalized === true ? 'n' : ''}:${attrs[n].array?.constructor.name ?? '?'}`)
+        .join(' ') + (geometry.index ? ' idx' : '');
+    layouts.set(geometry, sig);
+    return sig;
+  };
+  gl.renderBufferDirect = function (this: unknown, ...args: unknown[]): unknown {
+    const out = original.apply(this, args);
+    const material = args[3] as { transparent?: boolean; blending?: number; colorWrite?: boolean; type?: string } | undefined;
+    if (material === undefined || material === null) return out;
+    const program = props.get(material).currentProgram?.id ?? -1;
+    const rt = gl.getRenderTarget?.() ?? null;
+    const target = rt === null ? 'canvas' : `rt${rt.texture?.format ?? '?'}/${rt.texture?.type ?? '?'}x${rt.samples ?? 0}`;
+    const blend = material.transparent === true ? `blend${material.blending ?? '?'}` : 'opaque';
+    const key = `${program}|${blend}|${material.colorWrite === false ? 'nocolour' : 'colour'}|${target}|${layoutOf(args[2] as never)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      fresh.push(`${drawKey('colour', (args[4] ?? {}) as DrawnObject, material).slice(7)} | p${program} ${blend} ${target}`);
+    }
+    return out;
+  };
+  return {
+    take() {
+      const t = fresh;
+      fresh = [];
+      return t;
+    },
+    restore() {
+      gl.renderBufferDirect = original;
+    },
+  };
 }
 
 function readCanvas(renderer: Renderer, host: HTMLElement): CanvasConditions {
@@ -855,7 +972,8 @@ async function measureCheckpoint(
   sim: Sim,
   target: number,
   censusOnly: boolean,
-  timedFrames: number | undefined
+  timedFrames: number | undefined,
+  tracer: DrawStateTracer | null = null
 ): Promise<CheckpointReport> {
   for (let i = 0; i < SETTLE_WARMUP_TICKS; i++) {
     const events = sim.tick();
@@ -878,27 +996,62 @@ async function measureCheckpoint(
   const census = readCensus(renderer, CENSUS_FRAMES, dtMs);
   let render: SampleStats | null = null;
   let synced: SampleStats | null = null;
+  let long: LongFrame[] | undefined;
+  let syncDrainMs: number | undefined;
+  const compiledIn = new Map<string, string[]>();
+  const firstDraws = new Map<string, string[]>();
+  let firstDrawFrames: { frame: string; draws: number }[] | undefined;
+  // Everything first seen in the settle and warm-up frames is not a timed frame's: drop it before timing.
+  tracer?.take();
   if (!censusOnly) {
     const renderFrames = timedFrames ?? RENDER_TIMED_FRAMES;
     const syncedFrames = timedFrames ?? SYNCED_TIMED_FRAMES;
+    tracer?.take();
     const renderSamples: number[] = new Array<number>(renderFrames);
+    const renderPrograms: number[] = [programCount(renderer)];
     for (let i = 0; i < renderFrames; i++) {
       const t0 = performance.now();
       renderer.frame(1, dtMs);
       renderSamples[i] = performance.now() - t0;
+      renderPrograms.push(programCount(renderer));
+      if (renderSamples[i] > LONG_FRAME_MS) compiledIn.set(`render#${i}`, programsSince(renderer, renderPrograms[i]));
+      const fresh = tracer?.take() ?? [];
+      if (fresh.length > 0) firstDraws.set(`render#${i}`, fresh);
     }
     render = summarize(renderSamples);
     const gl = glRendererOf(renderer)?.domElement.getContext('webgl2') ?? null;
     if (gl === null) throw new Error('three-units: no webgl2 context to sync on');
     const px = new Uint8Array(4);
+    // GH-2215: the submit loop above never waits on the GPU, so work can still be queued when it ends. One untimed-into-the-
+    // samples readPixels drains it here and is reported on its own (`syncDrainMs`), so it never lands in synced frame 0.
+    const d0 = performance.now();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    syncDrainMs = performance.now() - d0;
+    tracer?.take();
     const syncedSamples: number[] = new Array<number>(syncedFrames);
+    const syncedPrograms: number[] = [programCount(renderer)];
     for (let i = 0; i < syncedFrames; i++) {
       const t0 = performance.now();
       renderer.frame(1, dtMs);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       syncedSamples[i] = performance.now() - t0;
+      syncedPrograms.push(programCount(renderer));
+      if (syncedSamples[i] > LONG_FRAME_MS) compiledIn.set(`synced#${i}`, programsSince(renderer, syncedPrograms[i]));
+      const fresh = tracer?.take() ?? [];
+      if (fresh.length > 0) firstDraws.set(`synced#${i}`, fresh);
     }
     synced = summarize(syncedSamples);
+    long = [...longFrames('render', renderSamples, renderPrograms), ...longFrames('synced', syncedSamples, syncedPrograms)].map((f) => {
+      const id = `${f.phase}#${f.index}`;
+      const compiled = compiledIn.get(id);
+      const fresh = firstDraws.get(id);
+      return {
+        ...f,
+        ...(compiled !== undefined && compiled.length > 0 ? { compiled } : {}),
+        ...(fresh !== undefined ? { firstDraws: fresh } : {}),
+      };
+    });
+    if (tracer !== null) firstDrawFrames = [...firstDraws.entries()].map(([frame, draws]) => ({ frame, draws: draws.length }));
   }
 
   return {
@@ -909,6 +1062,9 @@ async function measureCheckpoint(
     render,
     synced,
     census,
+    ...(long !== undefined ? { longFrames: long, programsCompiled: programCount(renderer) } : {}),
+    ...(syncDrainMs !== undefined ? { syncDrainMs } : {}),
+    ...(firstDrawFrames !== undefined ? { firstDrawFrames } : {}),
   };
 }
 
@@ -965,6 +1121,8 @@ export async function runBackendCurve(
 
   // GH-2004: every load above has landed; from here the page's presentation randomness is a seeded stream.
   const random = installSeededRandom(CENSUS_RANDOM_SEED);
+  const tracer = bench.traceDrawStates === true ? installDrawStateTracer(renderer) : null;
+  if (bench.traceDrawStates === true && tracer === null) onProgress?.(`[${backend}] note: no WebGLRenderer to trace draw states on`);
   try {
     const dtMs = 1000 / 60;
     renderer.snapshot();
@@ -977,10 +1135,11 @@ export async function runBackendCurve(
       random.reseed(CENSUS_RANDOM_SEED + target);
       spawnUpTo(sim, spawner, target);
       onProgress?.(`[${backend}] measuring at target=${target} living=${livingCount(sim)}...`);
-      const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames);
+      const report = await measureCheckpoint(renderer, sim, target, censusOnly, bench.timedFrames, tracer);
       checkpoints.push(report);
     }
 
+    tracer?.restore();
     (renderer as unknown as { dispose(): void }).dispose();
     host.remove();
 
