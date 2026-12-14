@@ -90,6 +90,9 @@
 //   [--dpr=1,2] [--quality=high,medium,low] [--repeat=1] [--frames=<n>] [--gate] [--no-role-merge]
 //   (`--no-role-merge`, GH-2066: the A arm of the role-merge A/B. It sets `window.__rlRoleMerge = false` before the page boots,
 //   so every team draws as its separate role meshes, as it did before `role-merge.ts`. Under `--gate` it is the falsification.)
+//   [--no-program-warm] (GH-2217: boot with the vehicle death-program warm-up off, `window.__rlProgramWarm = false`: the A arm)
+//   [--trace-draw-states] (GH-2215: name each draw state a timed frame submitted for the first time since boot; costs a
+//   lookup a draw, so its frame times are not the curve's)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -100,6 +103,7 @@ import { BENCH_QUALITIES, type BackendReport, type BenchOptions, type BenchQuali
 import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict } from './draw-census';
 import { conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
+import { formatLongFrames, wreckFrameCompiles } from './long-frames';
 import { claimPortOrAttach } from '../ui-review/port';
 import { gpuLaunchArgs, resolveGpuBackend, type GpuBackend } from '../ui-review/gpu';
 import { ensureDevServer, stopDevServer } from '../golden-diff/browser';
@@ -132,6 +136,10 @@ interface Args {
   frames: number | undefined;
   /** GH-2066: boot every page with the role merge off (`window.__rlRoleMerge = false`, read by `roleMergeOn`). */
   noRoleMerge: boolean;
+  /** GH-2217: boot every page with the vehicle program warm-up off (`window.__rlProgramWarm = false`, read by `programWarmOn`). */
+  noProgramWarm: boolean;
+  /** GH-2215: name the draw states each long frame drew for the first time (`BenchOptions.traceDrawStates`). */
+  traceDrawStates: boolean;
 }
 
 function parseList<T>(raw: string | undefined, fallback: readonly T[], parse: (s: string) => T): readonly T[] {
@@ -193,16 +201,21 @@ function parseArgs(argv: readonly string[]): Args {
     gate,
     frames,
     noRoleMerge: flags.has('no-role-merge'),
+    noProgramWarm: flags.has('no-program-warm'),
+    traceDrawStates: flags.has('trace-draw-states'),
   };
 }
 
 /** GH-2066: set once by `main` from `--no-role-merge`; every page this file opens reads it. */
 let noRoleMerge = false;
+/** GH-2217: set once by `main` from `--no-program-warm`; every page this file opens reads it. */
+let noProgramWarm = false;
 
 async function freshPage(browser: Browser, origin: string, dpr: number, errors: string[]): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: dpr });
   await page.addInitScript(musicOffInitScript());
   if (noRoleMerge) await page.addInitScript('window.__rlRoleMerge = false;');
+  if (noProgramWarm) await page.addInitScript('window.__rlProgramWarm = false;');
   page.on('pageerror', (err) => {
     console.error('[pageerror]', err.message);
     errors.push(`pageerror: ${err.message}`);
@@ -260,6 +273,34 @@ function printCurve(label: string, report: BackendReport): void {
         `${c.census.calls.join('/')} | ${c.census.triangles.join('/')}`
     );
   }
+  // GH-2215: the one long frame a p95 hides, with whether it compiled. Report-only.
+  for (const c of report.checkpoints) {
+    if (c.longFrames === undefined) continue;
+    console.log(
+      `  long frames at ${c.target}: ${formatLongFrames(c.longFrames)} [${c.programsCompiled ?? 0} programs compiled so far; ` +
+        `queue drain before the synced phase ${c.syncDrainMs === undefined ? '-' : c.syncDrainMs.toFixed(1)} ms]`
+    );
+    if (c.programWarm !== undefined) {
+      console.log(`  program warm-up by ${c.target}: ${c.programWarm.programs} programs, ${c.programWarm.ms.toFixed(1)} ms on the main thread (summed)`);
+    }
+    if (c.compiledFrames !== undefined) {
+      const n = c.compiledFrames.reduce((t, f) => t + f.programs.length, 0);
+      console.log(`  programs compiled in the timed frames at ${c.target}: ${n === 0 ? 'none' : c.compiledFrames.map((f) => `${f.frame} +${f.programs.length}`).join(', ')}`);
+      for (const f of c.compiledFrames) for (const name of f.programs) console.log(`    ${f.frame} compiled ${name}`);
+    }
+    if (c.firstDrawFrames !== undefined) {
+      console.log(`  first-seen draw states in the timed frames at ${c.target}: ${c.firstDrawFrames.map((x) => `${x.frame} x${x.draws}`).join(', ') || 'none'}`);
+      for (const x of c.firstDrawFrames) for (const l of x.labels) console.log(`    ${x.frame} first drew ${l}`);
+    }
+    if (c.firstDrawFrames !== undefined && c.compiledFrames !== undefined) {
+      // GH-2217 (report-only): a frame that first draws a wreck must compile nothing; the warm-up did it at the first spawn.
+      const bad = wreckFrameCompiles(c.firstDrawFrames, c.compiledFrames);
+      const wrecks = c.firstDrawFrames.filter((f) => f.labels.some((l) => l.startsWith('WRECK_'))).length;
+      console.log(
+        `  wreck frames at ${c.target}: ${wrecks === 0 ? 'none drawn first in the timed frames' : bad.length === 0 ? `${wrecks}, none compiled (ok)` : `${wrecks}, COMPILED in ${bad.map((b) => `${b.frame} +${b.programs}`).join(', ')}`}`
+      );
+    }
+  }
 }
 
 /** Runs one exported measurement function (`measureThreeMesh`,
@@ -300,6 +341,7 @@ interface PageRun {
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
   noRoleMerge = args.noRoleMerge;
+  noProgramWarm = args.noProgramWarm;
   const { host, outFile, only } = args;
   // `--port=<n>`, else BACKEND_CURVE_PORT, else 5190; a port something else
   // holds is REFUSED (exit 2, `ui-review/port.ts`) unless `--attach` says the
@@ -361,7 +403,7 @@ async function main(): Promise<number> {
       if (measurement === 'skinned') {
         result = await runInPage(page, 'measureSkinnedInfantry');
       } else {
-        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: measurement === 'census', timedFrames: args.frames });
+        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: measurement === 'census', timedFrames: args.frames, traceDrawStates: args.traceDrawStates });
         printCurve(`three (real shipped meshes, ${measurement})`, r);
         result = r;
       }
