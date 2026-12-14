@@ -12,3 +12,12 @@ CREATE TABLE queue_tester (
   added_at  INTEGER NOT NULL,
   added_by  TEXT REFERENCES member (id) ON DELETE SET NULL
 );
+
+-- A member's delete clears the row by a TRIGGER as well as by the foreign key, in either foreign-key mode, and costs the account
+-- delete no statement of its own: the cron deletes up to 40 members in one batch and its budget test pins 49 of the 50 statements an
+-- invocation may spend, so a table in the delete map (account/tables.ts) would make it 50. `added_by` goes NULL as the key says.
+CREATE TRIGGER queue_tester_member_gone AFTER DELETE ON member
+BEGIN
+  DELETE FROM queue_tester WHERE member_id = OLD.id;
+  UPDATE queue_tester SET added_by = NULL WHERE added_by = OLD.id;
+END;

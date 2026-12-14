@@ -20,10 +20,6 @@ export const MEMBER_TABLES: readonly MemberTable[] = [
   {
     table: 'admin_member', key: 'member_id', exportSql: null, deleteSql: del('admin_member'),
   },
-  // GH-687 slice 1: the casual queue's tester allow-list (0008_queue.sql). Deleted with the member; its export joins the admin UI in slice 2.
-  {
-    table: 'queue_tester', key: 'member_id', exportSql: null, deleteSql: del('queue_tester'),
-  },
   {
     // What an admin changed for this member, with the reason. `by` is the word "admin", never the admin's id; the
     // access log ('view') is the lead's, not part of the member's data. (`admin_id` of rows ABOUT other members that
