@@ -4,6 +4,9 @@
 or code is edited by this document. Step 3 (the mission text) does not start until the lead has read
 this and ruled the decisions in "Decisions for the lead".
 
+**Rulings so far.** M-1 was ruled by the lead on 14 Dec 2026: PR 2133 and PR 2137 land first. M-2 is
+open and still blocks step 3. M-3 to M-10 are open.
+
 This sets each of the 49 shipped missions against the beat it carries in the approved story
 (`README.md`, beside this file) and says what changes in its text: the opening, the briefing beats, the
 objective labels, the trigger labels, the radio lines and the closing. It also says whether any mission
@@ -55,8 +58,8 @@ approved new line, does not sit square with the story or with the data. Each one
 
 ## Decisions for the lead
 
-They are in the order step 3 needs them. M-1 and M-2 block step 3. The rest can be ruled one at a
-time, or left to be read with the step 3 copy.
+They are in the order step 3 needs them. M-1 and M-2 block step 3; M-1 is ruled (see below). The rest
+can be ruled one at a time, or left to be read with the step 3 copy.
 
 ### M-1 · Which text step 3 is written on
 
@@ -75,6 +78,23 @@ Choices: (a) land PR 2133 and PR 2137 first, then write step 3 on top and refit 
 dispatch; (b) write step 3 on `dev` now and let those two rebase; (c) fold both into step 3's pull
 request. **Recommended: (a).** The story was written with them in view, and step 3 then touches each
 string once.
+
+**Ruled by the lead, 14 Dec 2026: (a).** The lead typed "Land 2133, 2137 first". What follows from it:
+
+- Step 3 is written on `dev` after both have merged, not before. Both are held for the lead's copy,
+  so their merge is the lead's too. PR 2133 goes first; PR 2137 carries PR 2133's commits until then
+  and must not merge ahead of it.
+- As read on 14 Dec: PR 2133 has no failed check (25 passed, one run was cancelled) and no conflict
+  with `dev`; its hold keeps it open. PR 2137's checks pass, but it conflicts with `dev` and needs
+  `dev` merged into it once PR 2133 has landed. That is its own branch's work, not step 3's. Both
+  last ran their checks on 8 and 9 Dec, so `dev` has moved under them since.
+- Every "keep" in this map was read against `dev` without the two. When they have landed, step 3
+  begins by reading each mission's text again and listing where a "keep" or a numbered point moved.
+  At least one point closes on its own: PR 2137's description says it changes "first morning" to
+  "first night" at Khan Rafid III (M-7, point 7). It also says it changes the Wadi Halam V
+  aftermath, which this map reads as it stands on `dev`.
+- The First Light dispatch is refitted on PR 2137's text. The major's sentence as approved makes it
+  249 characters, nine over the limit, so the refit is new copy and comes to the lead with step 3.
 
 ### M-2 · Changes that are more than text
 
