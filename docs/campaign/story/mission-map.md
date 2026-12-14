@@ -8,8 +8,9 @@ this and ruled the decisions in "Decisions for the lead".
 M-2: the three changes that are more than text are approved. M-3: the smallest fix for each of the
 five lines. Nothing in "Decisions for the lead" now blocks step 3; it waits for those two pull requests
 to merge and for the lead to start it. M-4: the Wadi Halam I line goes on Idit's radio line, and the
-Khan Rafid III aftermath goes in without the quote. M-5 to M-10 are not ruled: they carry working
-defaults (see "Working defaults for M-5 to M-10", after M-10), which the lead can confirm or change.
+Khan Rafid III aftermath goes in without the quote. M-5, M-6, M-7, M-9 and M-10: the defaults listed
+after M-10 are confirmed. M-8 is the one decision still open; it waits for the lead in the naming
+audit (GH-2153).
 
 This sets each of the 49 shipped missions against the beat it carries in the approved story
 (`README.md`, beside this file) and says what changes in its text: the opening, the briefing beats, the
@@ -282,6 +283,12 @@ two; a Qarn Hadid I label says "Mortar tube falls back to the square" while its 
 for the high gate; Qasr Liwan III's briefing gives the pause four minutes and a label six; and the
 shipped text says "families" where the story's prose says "people", across the Marj and Sur.
 
+**Corrected on 14 Dec 2026, after the ruling.** The Qasr Liwan III point is withdrawn. Read again in
+the data, it is not a mismatch: the pause ends at four minutes (`the_pause_ends`, 240 seconds) and the
+objective is to hold the forward ground for six (`hold_the_forward_ground`, 360 seconds), which is two
+minutes past the end of the pause, as the briefing says. So four points go to the separate issue, not
+five.
+
 ### M-10 · Corrections to the story file itself
 
 Step 2 found these in `README.md`. They are quotes and counts, not rulings, and this pull request does
@@ -298,12 +305,13 @@ not edit that file:
 - Item 10 says every counted line is written out beside its passage. Twelve are not (M-4).
 - Item 19's list of people walked off a map leaves out Beit Sahwan IV, where three of fifteen are left.
 
-### Working defaults for M-5 to M-10 (not rulings)
+### M-5 to M-10 as ruled: the defaults, confirmed by the lead
 
-On 14 Dec 2026, while M-5 was being asked, a hook message reached the session: "go with your
-recommandations". A hook message is not a ruling typed by the lead, so nothing below is recorded as
-ruled. These are the defaults step 3 will be drafted on unless the lead says otherwise. Every new
-wording they produce comes to the lead in step 3's pull request, which is held for the lead's copy.
+**Ruled by the lead, 14 Dec 2026.** The list below was first written as working defaults, because
+"go with your recommandations" had reached the session as a hook message and not as the lead's typed
+words. It was then put to the lead as a list, and the lead typed "Confirm the defaults". So M-5, M-6,
+M-7, M-9 and M-10 are ruled as written here. M-8 had no default and is still open. Every new wording
+these produce comes to the lead in step 3's pull request, which is held for the lead's copy.
 
 - **M-5:** add one clause to the Mina Sahil I briefing's situation beat, saying that the brigade comes
   off the strip along the Kedem side and goes back into Qasr Liwan by its harbour district. Both
@@ -330,7 +338,8 @@ wording they produce comes to the lead in step 3's pull request, which is held f
   11. The three other "nine"s: left as shipped.
 - **M-8:** no default. Finding A-21 belongs to the naming audit (GH-2153) and waits for the lead's
   ruling there. Step 3 keeps the shipped words at Jurf Nadi I and II and Mina Sahil II until then.
-- **M-9:** not in step 3. One separate issue lists the five mismatches.
+- **M-9:** not in step 3. One separate issue lists the mismatches: four, after the Qasr Liwan III
+  point was withdrawn (see M-9).
 - **M-10:** the story file's quotes and counts are corrected in step 3's pull request, as corrections
   and not as new rulings. The Gal Sela hedge sentence in its naming notes is closed in the same edit,
   on the lead's "Gal Sela is approved by me." of 13 Dec.
