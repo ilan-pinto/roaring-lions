@@ -1,6 +1,6 @@
 # Real turret traverse in the sim (GH-1889): design
 
-Status: DESIGN, RULED (1 Dec 2026); PROTOTYPE READ (14 Dec 2026, §10 to §12). This document changes no code, no data and no pin.
+Status: DESIGN, RULED (1 Dec 2026); PROTOTYPE READ (14 Dec 2026, §10 to §12); D15 RULED (14 Dec 2026): build "B+C held". This document changes no code, no data and no pin.
 The build is scheduled after Sunday's release (the lead's ruling, 1 Dec 2026). **New since the ruling:** a throwaway prototype was
 measured on every instrument the ruling named, in four variants; the numbers force one new decision, D15 (which variant to build),
 in §11, and answer the epoch-8 batch question in §12. Read §10.1 first.
@@ -457,8 +457,11 @@ fire tick and brings the original problem back.
 
 
 **D15 (new, 14 Dec, forced by §10). Which variant to build.**
-Recommend: "B+C held", the two Lavis only, with the traverse relative to the hull and a free hold (§10.9, §11). Default: none. The 1 Dec ruling (A) stands
-until the lead reads §10 and §11. Alternatives: A as ruled, B (the tank only, absolute rate), or C (every type, hull-relative).
+**RULED, the lead, 14 Dec 2026 (relayed by the factory manager): "Build B+C held".** The two Lavis only (`mbt_lavi`, `mbt_lavi_camo`),
+with the traverse relative to the hull and a free hold (§10.9.1), plus the T1 corrections of §10.9.5. It supersedes the 1 Dec ruling's
+reach (A, eleven types): the other vehicles get the field later, as data-only slices read on their own. Where §2.4, §2.6 and §4 still
+state the absolute clamp, §10.9 wins. Was recommended; the alternatives were A as ruled, B (the tank only, absolute rate) and C (every
+type, hull-relative).
 
 ---
 
