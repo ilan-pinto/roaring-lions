@@ -60,6 +60,11 @@
 // Epoch 7, fingerprint 186452421: the content gate (GH-2208) folds the shipped sim content into the fingerprint (`contentPin` in
 // tools/src/sim_epoch.test.ts) and changes no data, no pin and no tuning: every world plays byte for byte as before, so the epoch stays 7
 // and only the fingerprint follows the new pin (151106129 -> 186452421). From here on a data-only PR moves the fingerprint and must write a line here.
-export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 186452421 } as const;
+// Epoch 8, fingerprint 2612166391: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Data only, in `tel_marum_3_clearance.json`: two rifle squads lent and no Lavi, a new 150 s `hold_for` on the pass, the enemy garrison and
+// waves re-placed, and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line. A mid-mission save of that
+// mission from an older build would resume into other rules, so the epoch moves. No golden pin, `tuning.ts` export or snapshot row moved;
+// the fingerprint follows the content pin alone (186452421 -> 2612166391).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 2612166391 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

@@ -1,10 +1,14 @@
-gh1907.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1907 (the unordered-enemy
-breach fix, PR 1937; sim epoch 7), with the hashes of the same run carried on unbroken for
+gh1387.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-1387 (the Tel Marum III
+purse trial; sim epoch 8), with the hashes of the same run carried on unbroken for
 `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code, requires it to
 restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a save made before
 the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-1907 (PR 1937: an enemy that was never ordered no longer cuts the neutral wall beside it, and an aircraft never does)
+History. GH-1387 (the Tel Marum III purse trial: its starting force, hold clock and start-line buying change) is data only and moved
+no snapshot row, but a Tel Marum III save from before it would resume into other rules, so the epoch moved to 8 and every epoch-7 save
+is refused as `older_version`. The gh1907 pair was retired and re-made here with the build string `GH-1387, Tel Marum III purse trial`.
+Both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (neither mission is Tel Marum III).
+The pair before that: GH-1907 (PR 1937: an enemy that was never ordered no longer cuts the neutral wall beside it, and an aircraft never does)
 moved no snapshot row, but eleven playtest missions change outcome, so the epoch moved to 7 and every epoch-6 save is refused as
 `older_version`. The gh1946-s1 pair was retired and re-made here with the build string `GH-1907, unordered-enemy breach fix`.
 Wadi Halam I's `hashAtSave` and `after` hashes are byte for byte the retired pair's. Beit Sahwan II's SIM hashes moved
