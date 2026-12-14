@@ -4,8 +4,10 @@
 or code is edited by this document. Step 3 (the mission text) does not start until the lead has read
 this and ruled the decisions in "Decisions for the lead".
 
-**Rulings so far.** M-1 was ruled by the lead on 14 Dec 2026: PR 2133 and PR 2137 land first. M-2 is
-open and still blocks step 3. M-3 to M-10 are open.
+**Rulings so far.** Both were ruled by the lead on 14 Dec 2026. M-1: PR 2133 and PR 2137 land first.
+M-2: the three changes that are more than text are approved. Nothing in "Decisions for the lead" now
+blocks step 3; it waits for those two pull requests to merge and for the lead to start it. M-3 to M-10
+are open.
 
 This sets each of the 49 shipped missions against the beat it carries in the approved story
 (`README.md`, beside this file) and says what changes in its text: the opening, the briefing beats, the
@@ -58,8 +60,8 @@ approved new line, does not sit square with the story or with the data. Each one
 
 ## Decisions for the lead
 
-They are in the order step 3 needs them. M-1 and M-2 block step 3; M-1 is ruled (see below). The rest
-can be ruled one at a time, or left to be read with the step 3 copy.
+They are in the order step 3 needs them. M-1 and M-2 blocked step 3 and are both ruled (see below).
+The rest can be ruled one at a time, or left to be read with the step 3 copy.
 
 ### M-1 · Which text step 3 is written on
 
@@ -115,6 +117,25 @@ approved story needs these, so they are listed here to be approved or refused in
 
 Not checked in the running game: that the tutorial's end screen shows an `aftermath`. The field is
 general, but no mission without a ledger contract has one today. Step 3 checks it before it relies on it.
+
+**Ruled by the lead, 14 Dec 2026: points 1, 2 and 3 are approved.** The lead typed "Approve all
+three". Point 4 was not part of the question and stays open with M-3, point 2. What the approval
+covers, read from the code after the ruling:
+
+- **Point 1 is more than the schema and the people list.** The radio bar resolves a speaker in code
+  (`speakerPlate` and `speakerPortrait` in `packages/app/src/ui/hud-model.ts`), and the end screen
+  does the same (`packages/app/src/ui/debrief.ts`). As written today, a speaker the code does not
+  know is labelled ENEMY. So `gal` needs those lookups, `mission.schema.json`'s list,
+  `commander.schema.json` and the `people` entry with her plate. That is a small code change with its
+  tests, in the same pull request as her lines.
+- **Her portrait is not approved here.** It is new art and waits for the lead's numbers. Until it
+  exists the bar shows the empty hatch for her, as it does for any person with no portrait, and the
+  end screen shows the brigade mark. Read from the code, not seen in the running game.
+- **Point 2** changes `CLOSING_SPEAKERS` and its type, and the two catalogue strings.
+- **Point 3** moves one `timer_s` at Jurf Nadi I. Which of the two triggers moves, and to what
+  second, is chosen in step 3 and stated in its pull request. No wave, objective or count changes.
+- Step 3 is therefore no longer text only. Its pull request says so and takes the reviewers that
+  code and schema need. `pnpm playtest` covers the timer.
 
 ### M-3 · Approved lines a winning run can contradict
 
