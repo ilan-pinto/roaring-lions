@@ -196,7 +196,7 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 | A message on the queue socket (object) | 0 | entries and cooldowns live in the object |
 | The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock, deletion and tester re-check for both members (1: `queue_lock` by the two entries' lock keys, `member` by their ids and, while the switch reads `'testers'`, `queue_tester` by their ids, in one query), the `rooms/all` bump (1), the Q3 sub-cap bump (1), and a give-back if the second bump refuses (1): 4 a mint, **at most 8 mints a wake** | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
 | The room's end (relay) | A3's record, unchanged (`RECORD_ROWS` 4 plus its reads), plus a refund of 2 statements when a public room ends before tick 0 | already budget-tested; the refund is new (§3.4) |
-| A no-show, or a public room's start or end (relay → object) | 0 | one internal fetch each; needs a cross-script binding to the object in the relay's wrangler file (a production step) |
+| A no-show, a face-off leave, or a public room's start or end (object asks the room, §3.5) | 0 | one `/state` subrequest about 45 s after each mint (one retry if unreachable), and one when a `busy` member joins; no binding in the relay |
 
 **The object's own SQLite** holds the cooldown ladder (a row per penalty), each member's and each `netKey`'s public matches today
 (4 rows a pairing), the started-match count for the newcomer pool, `busy` (a member in a live public room), the requeue nonces it
@@ -212,7 +212,7 @@ alarm" rule: a pending alarm that is no later than the wanted moment is left alo
 Two BLOCKERS from the security review (section 11) change how the cap is charged.
 
 - **A place is held at the mint and charged at the start.** The object counts a held place in its own SQLite before it mints.
-  The relay tells the object when the room reaches tick 0 (both seats said `hello`), and only then is the place final. A room that
+  The object learns from the room's `/state` (§3.5) when the room reached tick 0 (both seats said `hello`), and only then is the place final. A room that
   ends `expired`, or with a no-show or a face-off leave before tick 0, gives its place back to the object's count and to
   `rate_day` (2 statements). Without this, a member who accepts and never arrives spends a place each time. With 5 fresh accounts
   on one address (`NEW_PER_IP` is 5) and the cooldown ladder running in parallel, that would empty the day in about half an hour.
@@ -226,6 +226,26 @@ Two BLOCKERS from the security review (section 11) change how the cap is charged
   409 naming the same offer is success. Two rooms for one offer, and two places spent, cannot happen.
 - **`busy` expires.** It is cleared by the room's end callback, and also expires 35 minutes after the mint (the 25-minute cap plus
   margin), so a callback lost to a deploy cannot strand a member.
+
+### 3.5 Amendment (slice 1, 15 Dec): the object asks the room; the room never calls the object
+
+The first draft had the relay tell the object a public room's `started`, `noshow` and `ended` (a cross-script binding to
+`QUEUE` in the relay's wrangler file). The relay's binding fence (`relay-config.test.ts`) pins the relay's reads to
+`ACCOUNTS`, `DB` and `TICKET_SECRET`, and that fence stays as it is. So the direction is reversed (the factory manager's
+ruling, 15 Dec):
+
+- **The object polls.** About 45 s after each mint (`PUBLIC_NO_SHOW_MS` + `PUBLIC_FACEOFF_MS` + 5 s) it asks the room's
+  internal `GET /state` through `roomsOf(env)`. A public room answers `public: { offerId, started, over, missing, left }`; a
+  friend room's answer is unchanged. `started` credits both members' started count (§2.2). `over` without `started` clears
+  `busy` for both, and the seats in `missing` (a no-show) or `left` (a face-off leave) take the decline cooldown; the member
+  who stayed takes none.
+- **And lazily.** A member still `busy` who joins makes the object ask the room once: `over` (or no such room) clears `busy`
+  and admits; a live room answers `closed{busy}`.
+- **It fails closed, and never strands anyone.** An unreachable room at the 45 s check gives no credit and no penalty, and
+  is retried once at the next wake. At a `busy` rejoin it refuses `closed{busy}`. `busy` still expires 35 minutes after the
+  mint (§3.4), so no member is held longer than that whatever the room answers.
+- **Cost.** At most two `/state` subrequests a mint and one a `busy` rejoin: at the 37-room day, under 120 DO requests. It
+  drops one production step (the relay's cross-script binding) and adds no D1 statement.
 
 ---
 
@@ -314,7 +334,7 @@ Two BLOCKERS from the security review (section 11) change how the cap is charged
 | Searching, ceiling | 10 minutes | `closed{idle}`; "Search again" keeps nothing. An idle tab cannot hold a place for hours |
 | Found, accept window | 15 s | a lapse while connected is a decline (§6) |
 | Face-off | 10 s, then the match | the lobby is read-only; no Ready step |
-| No-show at the face-off | 30 s without a `hello` | the room ends `expired`. It tells the object which seat never came (one internal fetch), and that member takes a decline. The member who came is shown "Your opponent did not arrive" and requeued with their wait kept, through the requeue token |
+| No-show at the face-off | 30 s without a `hello` | the room ends `expired`. The object's check of the room's `/state` (§3.5) names the seat that never came, and that member takes a decline. The member who came is shown "Your opponent did not arrive" and requeued with their wait kept, through the requeue token |
 | A cut in the match | 60 s | B5 unchanged: a reconnect, or a forfeit with a clear result |
 
 ### 5.4 Cancelling, and the fallback to the computer
@@ -468,7 +488,7 @@ Each option is costed on Free (ruling 4) and, for comparison only, on Paid at th
 | Running cost on Paid (spend ceiling 300 a day) | **$17.70 a month at the cap** | $17.70 at the cap | about $17.70 plus polling: $0 to $23 a month at 10 to 100 waiting (10 million requests included, then $0.30 a million), about $256 at 1,000 |
 | Abuse handling | cooldowns, daily limits, locks and reports all stick to an account | a guest's cooldown resets with its site data; a guest cannot be reported a second time (chat-safety design) | as A, plus a polling flood to rate-limit |
 | Anti-cheat exposure | map-hack and scripts, at the cost of a Google account | the same, at no cost to the cheater | as A |
-| Production steps for the lead | migration tag `mm-v1`, binding `QUEUE`, a cross-script binding from the relay to `QUEUE`, limiter 1009, an `ACCOUNTS` migration (`queue_tester`; `queue_lock` with slice 4), the secret `QUEUE_LOCK_PEPPER` (slice 4), `flags.casual` row | the same, plus a new secret `RATING_PEPPER` | limiter only; a D1 migration for a queue table |
+| Production steps for the lead | migration tag `mm-v1`, binding `QUEUE`, limiter 1009, an `ACCOUNTS` migration (`queue_tester`; `queue_lock` with slice 4), the secret `QUEUE_LOCK_PEPPER` (slice 4), `flags.casual` row | the same, plus a new secret `RATING_PEPPER` | limiter only; a D1 migration for a queue table |
 | Build | 4 slices (§9) | 4 slices, plus guest identity; a guest lock cannot hold | 4 slices, with a pairing that must run under concurrent polls |
 | Latency to a match | pushed at once | pushed at once | up to one poll interval (3 s) |
 | Fits ranked later | yes: same class, `mm:ranked` | partly: ranked is members-only (its Q8) | no: ranked's design is a Durable Object |
