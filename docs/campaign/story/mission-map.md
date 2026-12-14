@@ -8,7 +8,8 @@ this and ruled the decisions in "Decisions for the lead".
 M-2: the three changes that are more than text are approved. M-3: the smallest fix for each of the
 five lines. Nothing in "Decisions for the lead" now blocks step 3; it waits for those two pull requests
 to merge and for the lead to start it. M-4: the Wadi Halam I line goes on Idit's radio line, and the
-Khan Rafid III aftermath goes in without the quote. M-5 to M-10 are open.
+Khan Rafid III aftermath goes in without the quote. M-5 to M-10 are not ruled: they carry working
+defaults (see "Working defaults for M-5 to M-10", after M-10), which the lead can confirm or change.
 
 This sets each of the 49 shipped missions against the beat it carries in the approved story
 (`README.md`, beside this file) and says what changes in its text: the opening, the briefing beats, the
@@ -296,6 +297,43 @@ not edit that file:
 - The Beit Sahwan I sentence is tagged "drafted in ruling 6". No such sentence is on `dev` or in PR 2137.
 - Item 10 says every counted line is written out beside its passage. Twelve are not (M-4).
 - Item 19's list of people walked off a map leaves out Beit Sahwan IV, where three of fifteen are left.
+
+### Working defaults for M-5 to M-10 (not rulings)
+
+On 14 Dec 2026, while M-5 was being asked, a hook message reached the session: "go with your
+recommandations". A hook message is not a ruling typed by the lead, so nothing below is recorded as
+ruled. These are the defaults step 3 will be drafted on unless the lead says otherwise. Every new
+wording they produce comes to the lead in step 3's pull request, which is held for the lead's copy.
+
+- **M-5:** add one clause to the Mina Sahil I briefing's situation beat, saying that the brigade comes
+  off the strip along the Kedem side and goes back into Qasr Liwan by its harbour district. Both
+  approved rewrites stay as approved.
+- **M-6:** leave all eight shipped lines as they are. No new line repeats one.
+- **M-7:**
+  1. Deir Amun I: "in a cell" becomes "answering questions at brigade", in both places (already ruled,
+     story item 11).
+  2. Bir Tarsha IV briefing: "the battalion" becomes "the company".
+  3. Umm Zeitoun IV briefing: "never once his ground" is reworded so that it no longer denies what
+     Umm Zeitoun III found.
+  4. Qarn Hadid III briefing: the sentence says five families are in it and three are asked for.
+  5. Mina Sahil IV defeat debrief: "The terms asked three things of us" is reworded under ruling A-22,
+     as the mission's other two lines are.
+  6. Mina Sahil II, "has been taken, and I have the number": left as shipped. The story left it open,
+     and there is no recommendation to follow.
+  7. Khan Rafid III: "first morning" becomes "first night". PR 2137 already does this.
+  8. Umm Zeitoun II and III, the observer killed twice: a wording fix only, so that the second is not
+     the same man. No trigger, unit or objective changes. If wording cannot carry it, it comes back to
+     the lead as a question and is not changed.
+  9. Wadi Halam III briefing: one sentence names the herders, if PR 2133's text still leaves them out.
+  10. The softer points: fixed where the line is new; left where the line is shipped and only its
+      speaker changes.
+  11. The three other "nine"s: left as shipped.
+- **M-8:** no default. Finding A-21 belongs to the naming audit (GH-2153) and waits for the lead's
+  ruling there. Step 3 keeps the shipped words at Jurf Nadi I and II and Mina Sahil II until then.
+- **M-9:** not in step 3. One separate issue lists the five mismatches.
+- **M-10:** the story file's quotes and counts are corrected in step 3's pull request, as corrections
+  and not as new rulings. The Gal Sela hedge sentence in its naming notes is closed in the same edit,
+  on the lead's "Gal Sela is approved by me." of 13 Dec.
 
 ---
 
