@@ -287,7 +287,7 @@ shipped text says "families" where the story's prose says "people", across the M
 the data, it is not a mismatch: the pause ends at four minutes (`the_pause_ends`, 240 seconds) and the
 objective is to hold the forward ground for six (`hold_the_forward_ground`, 360 seconds), which is two
 minutes past the end of the pause, as the briefing says. So four points go to the separate issue, not
-five.
+five. The issue is GH-2230.
 
 ### M-10 · Corrections to the story file itself
 
