@@ -202,8 +202,11 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 (4 rows a pairing), the started-match count for the newcomer pool, `busy` (a member in a live public room), the requeue nonces it
 has spent, and the daily public count. Rows are keyed by an HMAC of the member id under a key derived from `TICKET_SECRET`, never
 the raw id, and the object's daily alarm deletes what has expired: nonces after 10 minutes, cooldowns after an hour without a new
-one, daily counts after the UTC day, `busy` after 35 minutes. The started count is the only row kept longer (until it reaches 5,
-then deleted, since it no longer matters). An account deletion therefore leaves at most a day of hashed counts. Entries never touch storage: they live in socket
+one, daily counts after the UTC day, `busy` after 35 minutes. The started count is the only row kept longer: it stops at 5 and is
+KEPT there, swept after 180 days without a match (slice 1 as built: a deleted row would read 0, and a member who voided every
+match would be a newcomer again, against §2.2). An account deletion therefore leaves the day's hashed counts and at most one
+started-count row (an HMAC and a number, which nothing links back to a deleted member), for at most 180 days; the slice 4
+`/privacy` paragraph says so. Entries never touch storage: they live in socket
 attachments (at most 2 KiB each). PR 1894's model pins at most 2 rows and 1 alarm a pairing for the entry side, with the "lazy
 alarm" rule: a pending alarm that is no later than the wanted moment is left alone.
 
@@ -369,6 +372,7 @@ Each limit sits where it is cheapest to apply. Values are starting values; the l
 | Two entries from one address are never paired | object (`netKey`, the day's keyed hash; never stored) | stops a member farming W-L with a second account on the same line. LAN friends use a friend room |
 | No immediate rematch with the same member, unless nobody else has been feasible for 60 s | object | |
 | Decline, lapse, no-show, face-off leave | object | cooldown 1, 2, 4, 8, then 15 minutes; forgiven after an hour without one; `closed{cooldown, until}` |
+| Leaving at `found` (closing the socket or `leave` before answering) | not penalised (slice 1 as built) | `found` names no opponent and no map, so a leave there dodges nothing; the decline cooldown binds a `decline`, a lapse while connected, a no-show and a face-off leave |
 | A void | not penalised | a void cannot be pinned on one seat (either can cause it), so voids are counted per member for review, never auto-punished |
 | A report from a public match | the chat-safety design's report path (`category: "report"`), keyed on the member's public id; built in slice 4 | the lead or an admin can lock an IDENTITY out of the queue (§7, slice 4) |
 | Lock or deletion during a wait | re-checked at each mint (§3.3) | a locked member's entry is closed `closed{locked}` at the next wake |
