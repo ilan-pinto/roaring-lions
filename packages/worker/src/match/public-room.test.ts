@@ -336,6 +336,17 @@ describe('GET /state of a public room (what the queue object reads; the room tel
   });
   // Mutation: `left: meta.left ?? []` -> `left: []`: red. Mutation: `over: st.status === 'ended'` -> `over: false`: red.
 
+  it('a bye from the only seat that arrived names it as left and nobody as missing (one seat cannot hand the other a no-show)', async () => {
+    const { room, res } = await publicRoom();
+    expect(res.status).toBe(201);
+    at(1_000);
+    const ws0 = await hello(room, 0);
+    at(2_000);
+    await say(room, ws0, { t: 'bye' });
+    expect(await stateOf(room)).toEqual({ status: 'ended', seats: 1, public: { offerId: OFFER, started: false, over: true, missing: [], left: [0] } });
+  });
+  // Mutation: `missing: left.length > 0 ? [] : missingSeats(st)` -> `missing: missingSeats(st)`: red (missing [1]).
+
   it('an ended room is wiped PURGE_AFTER_MS later and then answers 404 (the object reads a 404 as over)', async () => {
     const { room, state } = await publicRoom();
     at(30_000);

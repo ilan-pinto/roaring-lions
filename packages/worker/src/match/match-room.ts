@@ -934,7 +934,10 @@ export class MatchRoom {
       // GH-687 slice 1: a public room adds what the queue object asks for (it is never told by the room). A friend room's answer is unchanged.
       const meta = this.meta;
       if (meta?.public !== true || meta.offerId === undefined) return Response.json({ status: st.status, seats });
-      const pub: PublicRoomState = { offerId: meta.offerId, started: st.startedMs !== null, over: st.status === 'ended', missing: missingSeats(st), left: meta.left ?? [] };
+      // F2 of the slice 1 review: a seat that LEFT ended the room, so nobody was a no-show; `missing` names a no-show only when no one
+      // left (one seat's lobby `bye` must never put the no-show penalty on a seat that still had time to arrive).
+      const left = meta.left ?? [];
+      const pub: PublicRoomState = { offerId: meta.offerId, started: st.startedMs !== null, over: st.status === 'ended', missing: left.length > 0 ? [] : missingSeats(st), left };
       return Response.json({ status: st.status, seats, public: pub });
     }
     if (pathname === '/join' && req.method === 'POST') {
