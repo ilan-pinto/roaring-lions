@@ -7,8 +7,8 @@ this and ruled the decisions in "Decisions for the lead".
 **Rulings so far.** Both were ruled by the lead on 14 Dec 2026. M-1: PR 2133 and PR 2137 land first.
 M-2: the three changes that are more than text are approved. M-3: the smallest fix for each of the
 five lines. Nothing in "Decisions for the lead" now blocks step 3; it waits for those two pull requests
-to merge and for the lead to start it. M-4: the Wadi Halam I line goes on Idit's radio line; its
-Khan Rafid III choice is open, and so are M-5 to M-10.
+to merge and for the lead to start it. M-4: the Wadi Halam I line goes on Idit's radio line, and the
+Khan Rafid III aftermath goes in without the quote. M-5 to M-10 are open.
 
 This sets each of the 49 shipped missions against the beat it carries in the approved story
 (`README.md`, beside this file) and says what changes in its text: the opening, the briefing beats, the
@@ -199,7 +199,13 @@ repeats a shipped line that a better run makes false (M-6), so the shorter form 
 line". The line that joins Hallaq's name to FERRY is added to the `say` on the `picture` objective
 ("Identify four dispersal sites"). That objective is a primary, so the line is heard on every win. It
 has 89 characters free after the shipped sentence (151 of 240). The wording is not written yet; step
-3 drafts it and the lead reads it then. The Khan Rafid III choice is still open.
+3 drafts it and the lead reads it then.
+
+**Ruled by the lead, 14 Dec 2026, Khan Rafid III: without the quote.** The lead typed "Without the
+quote". The aftermath is the 193-character text: "Clearing the souk turned up a second floor in the
+upper souk that nobody had been let onto, and two of the taken were held there. Idit asked where they
+were from before she asked anything else." The shipped debrief line it would have repeated ("Six of
+the eight into the ward") is not ruled here; it stays open under M-6.
 
 ### M-5 · What two approved rewrites drop
 
