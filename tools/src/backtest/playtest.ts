@@ -4209,9 +4209,13 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // carry `stance: { kind: "breach" }` and cut the same six walls on purpose. GH-1963: tracked hulls pivot at 35 to 40 deg/s (the lead's ruling of
 // 1 Dec); the credit moves are Conduct bonuses that follow where the slower hulls come to rest. Stars (113) did not move. Was 11176.
 // GH-1807 (2026-12-07, the plain group order's origin is the tile that holds the members' mean): +20 (Wadi Halam I 180 -> 190 and II 180 -> 190 on seed 424242), 11148 over 48 missions, the printed ladder of a full playtest on the merged branch (`PT_PLAN_SWEEP=0`; dev printed 11128 on the same run, per mission the same but those two): the plans' group orders start from another tile, so the two Wadi Halam fights end with a Conduct bonus 10 higher; nothing else moved, stars (113) neither. Was 11128.
-// 2026-12-09, GH-1387 (Tel Marum III, the purse trial) merged over GH-1807: 11148 -> 10823 (-325), read off the printed ladder of the merged tree
-// (`PT_PLAN_SWEEP=0`). The trial's -325 and GH-1807's +20 do not interact. Stars 112 (the trial's). Was 11148.
-const LADDER_CREDITS = 10823;
+// GH-1889 T1 (2026-12-14, the Bir Tarsha II plan re-authored for a turret that traverses: its guns go onto the missile teams at 60 s, and from 300 s the squads take a post still standing):
+// +20, 11148 -> 11168. On seed 424242 II wins in 9.5 min, not 8.7, with 8 home, not 7 (159 -> 169), and IV, which reads II's ledger, has the extra unit (295 -> 305). Every other mission's
+// credits line is dev's to the byte (a full playtest of each tree, diffed). Stars (113) did not move. Was 11148. II's fastest win over the 30 seeds falls under 444 s, so its
+// `min_win_seconds` floor (floor(fastest / 4)) falls by 1 s, 111 -> 110 (data/accounts/min_win_seconds.json). Bir Tarsha's roster total is 27, was 26 (II's extra survivor; report only).
+// 2026-12-14, GH-1387 (Tel Marum III, the purse trial) merged over GH-1889 T1: 11168 -> 10843 (-325), read off the printed ladder of a full
+// playtest of the merged tree. The trial's -325 and the +20 do not interact. Stars 112 (the trial's). Was 11168.
+const LADDER_CREDITS = 10843;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
