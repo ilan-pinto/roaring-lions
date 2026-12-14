@@ -5,9 +5,9 @@ or code is edited by this document. Step 3 (the mission text) does not start unt
 this and ruled the decisions in "Decisions for the lead".
 
 **Rulings so far.** Both were ruled by the lead on 14 Dec 2026. M-1: PR 2133 and PR 2137 land first.
-M-2: the three changes that are more than text are approved. Nothing in "Decisions for the lead" now
-blocks step 3; it waits for those two pull requests to merge and for the lead to start it. M-3 to M-10
-are open.
+M-2: the three changes that are more than text are approved. M-3: the smallest fix for each of the
+five lines. Nothing in "Decisions for the lead" now blocks step 3; it waits for those two pull requests
+to merge and for the lead to start it. M-4 to M-10 are open.
 
 This sets each of the 49 shipped missions against the beat it carries in the approved story
 (`README.md`, beside this file) and says what changes in its text: the opening, the briefing beats, the
@@ -119,8 +119,8 @@ Not checked in the running game: that the tutorial's end screen shows an `afterm
 general, but no mission without a ledger contract has one today. Step 3 checks it before it relies on it.
 
 **Ruled by the lead, 14 Dec 2026: points 1, 2 and 3 are approved.** The lead typed "Approve all
-three". Point 4 was not part of the question and stays open with M-3, point 2. What the approval
-covers, read from the code after the ruling:
+three". Point 4 was not part of the question; the M-3 ruling later closed it (no objective changes
+at Wadi Halam III). What the approval covers, read from the code after the ruling:
 
 - **Point 1 is more than the schema and the people list.** The radio bar resolves a speaker in code
   (`speakerPlate` and `speakerPortrait` in `packages/app/src/ui/hud-model.ts`), and the end screen
@@ -159,6 +159,20 @@ The story says every new line is true on every win (D9). Five are not quite, as 
    whichever comes second. But every enemy on the range is a digger crew, and by either trigger the
    player has met five. Smallest fix: drop the count. The matching label says "Enemy digging by the
    clinic" where the story's scene needs nobody to know what it was.
+
+**Ruled by the lead, 14 Dec 2026: the smallest fix for each.** Asked "smallest fix for each, or one
+at a time", the lead typed "Yes"; it is read as the first. The five fixes as they were put to the lead:
+
+1. Tel Marum I aftermath: the line says what the prose says, every herder who reached the muster
+   ground. New wording, to the lead with step 3.
+2. Wadi Halam III aftermath: accepted as written. `mark_hides` stays a secondary, so M-2 point 4
+   closes with no data change.
+3. Umm Zeitoun I dispatch: the line stops listing what was lent. New wording, to the lead with step 3.
+4. Umm Zeitoun III aftermath: left as approved.
+5. The tutorial radio line: the count is dropped. New wording, to the lead with step 3.
+
+The label "Enemy digging by the clinic" was not in the question and stays open (the tutorial's entry,
+point 3).
 
 ### M-4 · Twelve counted lines the story has not written out
 
