@@ -19,13 +19,14 @@ export const COOLDOWN_KEEP_MS = 3_600_000;
 
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL) WITHOUT ROWID',
-  'CREATE TABLE IF NOT EXISTS offer (id TEXT PRIMARY KEY, s0 TEXT NOT NULL, s1 TEXT NOT NULL, busy_until INTEGER NOT NULL, keep_until INTEGER NOT NULL, started INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
+  'CREATE TABLE IF NOT EXISTS offer (id TEXT PRIMARY KEY, code TEXT NOT NULL, s0 TEXT NOT NULL, s1 TEXT NOT NULL, busy_until INTEGER NOT NULL, keep_until INTEGER NOT NULL, poll_at INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS nonce (n TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID',
 ];
 
-/** `busyUntil`: the members are in a live room until then (35 minutes from the mint, or the moment the room ended). `keepUntil`: the row
- *  is kept for the rematch hold and the room's late events. `started`: the room's `started` event has been counted. */
-export interface OfferRow { id: string; s0: string; s1: string; busyUntil: number; keepUntil: number; started: boolean }
+/** `code`: the room, which the object POLLS (`/state`; the room never calls the object). `busyUntil`: the members are in a live room
+ *  until then (35 minutes from the mint, or the moment the room is found over). `keepUntil`: the row is kept for the rematch hold.
+ *  `pollAt`: when the one post-mint check is due (0 once it is done); `tries` is 1 once an unreachable room has been retried. */
+export interface OfferRow { id: string; code: string; s0: string; s1: string; busyUntil: number; keepUntil: number; pollAt: number; tries: number }
 
 export class QueueStore {
   private ready = false;
@@ -71,20 +72,39 @@ export class QueueStore {
     return this.sql('SELECT 1 AS x FROM offer WHERE (s0 = ? OR s1 = ?) AND busy_until > ? LIMIT 1', h, h, now).length > 0;
   }
   putOffer(o: OfferRow): void {
-    this.sql('INSERT OR REPLACE INTO offer (id, s0, s1, busy_until, keep_until, started) VALUES (?, ?, ?, ?, ?, ?)', o.id, o.s0, o.s1, o.busyUntil, o.keepUntil, o.started ? 1 : 0);
+    this.sql('INSERT OR REPLACE INTO offer (id, code, s0, s1, busy_until, keep_until, poll_at, tries) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.code, o.s0, o.s1, o.busyUntil, o.keepUntil, o.pollAt, o.tries);
   }
-  offer(id: string): OfferRow | null {
-    const r = this.sql('SELECT id, s0, s1, busy_until, keep_until, started FROM offer WHERE id = ?', id)[0];
-    if (r === undefined || typeof r.id !== 'string' || typeof r.s0 !== 'string' || typeof r.s1 !== 'string' || typeof r.busy_until !== 'number' || typeof r.keep_until !== 'number') return null;
-    return { id: r.id, s0: r.s0, s1: r.s1, busyUntil: r.busy_until, keepUntil: r.keep_until, started: r.started === 1 };
+  private rowOf(r: Record<string, unknown> | undefined): OfferRow | null {
+    if (r === undefined || typeof r.id !== 'string' || typeof r.code !== 'string' || typeof r.s0 !== 'string' || typeof r.s1 !== 'string'
+      || typeof r.busy_until !== 'number' || typeof r.keep_until !== 'number' || typeof r.poll_at !== 'number' || typeof r.tries !== 'number') return null;
+    return { id: r.id, code: r.code, s0: r.s0, s1: r.s1, busyUntil: r.busy_until, keepUntil: r.keep_until, pollAt: r.poll_at, tries: r.tries };
   }
-  /** The room's `started` event, counted once. */
-  markStarted(id: string): void {
-    this.sql('UPDATE offer SET started = 1 WHERE id = ?', id);
+  /** The live room this member is in (the newest), or null. */
+  busyOffer(h: string, now: number): OfferRow | null {
+    return this.rowOf(this.sql('SELECT * FROM offer WHERE (s0 = ? OR s1 = ?) AND busy_until > ? ORDER BY busy_until DESC LIMIT 1', h, h, now)[0]);
   }
-  /** The room is over (or never began): the members are no longer busy, and the row is kept `keepMs` for the rematch hold. */
+  /** Offers whose post-mint check is due, at most `limit`, and whether there are more. */
+  dueOffers(now: number, limit: number): { due: OfferRow[]; more: boolean } {
+    const rows = this.sql('SELECT * FROM offer WHERE poll_at > 0 AND poll_at <= ? ORDER BY poll_at LIMIT ?', now, limit + 1);
+    const due = rows.slice(0, limit).map((r) => this.rowOf(r)).filter((r): r is OfferRow => r !== null);
+    return { due, more: rows.length > limit };
+  }
+  /** The earliest pending check, or null. */
+  nextPollAt(): number | null {
+    const r = this.sql('SELECT MIN(poll_at) AS t FROM offer WHERE poll_at > 0')[0];
+    return typeof r?.t === 'number' ? r.t : null;
+  }
+  /** The check is done (`pollAt` 0), or retried once (`pollAt` later, `tries` 1). */
+  setPoll(id: string, pollAt: number, tries: number): void {
+    this.sql('UPDATE offer SET poll_at = ?, tries = ? WHERE id = ?', pollAt, tries, id);
+  }
+  /** The room is over (or never was): the members are no longer busy, and the row is kept `keepMs` for the rematch hold. */
   endOffer(id: string, now: number, keepMs: number): void {
     this.sql('UPDATE offer SET busy_until = MIN(busy_until, ?), keep_until = MIN(keep_until, ?) WHERE id = ?', now, now + keepMs, id);
+  }
+  /** The room is over: `endOffer` and, when `done`, the check marked finished, in ONE write. */
+  finishOffer(id: string, now: number, keepMs: number, done: boolean): void {
+    this.sql(`UPDATE offer SET busy_until = MIN(busy_until, ?), keep_until = MIN(keep_until, ?)${done ? ', poll_at = 0' : ''} WHERE id = ?`, now, now + keepMs, id);
   }
   /** The member `h` last shared a room with, while that row is kept. */
   lastOpponent(h: string, now: number): string | null {

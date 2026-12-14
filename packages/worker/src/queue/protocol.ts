@@ -39,6 +39,8 @@ export const QUEUE_LIMITS = {
   newcomerWins: 3,
   /** Mints in one wake. */
   mintsPerWake: 8,
+  /** `/state` polls in one wake (a subrequest each; with 8 mints, 16 of Free's 50). */
+  pollsPerWake: 8,
 } as const;
 
 /** What a queue socket may be told it is closed for. `signin`, `switch`, `new` and `unavailable` are said by the Worker at the

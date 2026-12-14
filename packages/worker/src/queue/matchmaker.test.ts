@@ -4,7 +4,6 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { makeQueue, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, type Queue } from './test-kit';
 import { verifyTicket } from '../match/ticket';
 import { memberHash } from './keys';
-import { ROOM_EVENT_PATH } from './contract';
 import { QUEUE_LIMITS } from './protocol';
 import { resetCasualCache } from './casual-mode';
 import type { Att } from './matchmaker';
@@ -13,7 +12,6 @@ import type { FakeSocket } from '../match/fake-do';
 beforeEach(() => resetCasualCache());
 const att = (ws: FakeSocket): Att | null => ws.deserializeAttachment() as Att | null;
 const keys = (m: object | undefined): string[] => Object.keys(m ?? {}).sort();
-const ev = (q: Queue, body: unknown): Promise<Response> => q.mm.fetch(new Request(`https://mm${ROOM_EVENT_PATH}`, { method: 'POST', body: JSON.stringify(body) }));
 /** Two players, found, both accepted, minted. */
 async function matchPair(q: Queue, a: number, b: number) {
   const A = await q.join(a);
@@ -272,83 +270,135 @@ describe('a wake with 20 feasible pairs', () => {
   });
 });
 
-describe('the newcomer pool, started matches and the room events', () => {
+describe('the room is POLLED: the post-mint check and the busy rejoin', () => {
+  const POLL = 45_000;
   async function playOne(q: Queue, who: number, partner: number, opts: { newcomer?: boolean } = {}) {
     const A = await q.join(who, { newcomer: opts.newcomer ?? true });
     const B = await q.join(partner, { newcomer: opts.newcomer ?? true });
     await q.send(A.ws, { t: 'accept' });
     await q.send(B.ws, { t: 'accept' });
-    return q.rooms.requests.at(-1)?.body as NonNullable<(typeof q.rooms.requests)[number]>['body'];
+    return { body: q.rooms.requests.at(-1)?.body as NonNullable<(typeof q.rooms.requests)[number]>['body'], A, B };
   }
+  const startedOf = (q: Queue, h: string): number => q.mm['store'].started(h);
+
+  it('the room never calls the object: its old event path is gone', async () => {
+    const q = await makeQueue();
+    expect((await q.mm.fetch(new Request('https://mm/room-event', { method: 'POST', body: '{}' }))).status).toBe(404);
+  });
+
+  it('the check fires about 45 s after the mint, asks the room once, and credits BOTH members\' started count', async () => {
+    const q = await makeQueue();
+    const { body } = await playOne(q, 1, 2);
+    q.rooms.setPublic(body.code, { started: true });
+    await q.advance(POLL - 1);
+    expect(q.rooms.stateCalls).toEqual([]);
+    await q.advance(2);
+    expect(q.rooms.stateCalls).toEqual([body.code]);
+    expect([startedOf(q, await memberHash(q.secret, 'member-1')), startedOf(q, await memberHash(q.secret, 'member-2'))]).toEqual([1, 1]);
+    await q.advance(60 * 60_000);                                      // done once: never credited twice, never asked again
+    expect(q.rooms.stateCalls).toEqual([body.code]);
+    expect(startedOf(q, await memberHash(q.secret, 'member-1'))).toBe(1);
+  });
 
   it('a member leaves the pool after 5 STARTED public matches even though every one was voided (no agreed game exists)', async () => {
     const q = await makeQueue();
     const newcomerNow = async (): Promise<boolean | undefined> => { const c = await q.join(1, { newcomer: true }); const r = att(c.ws)?.q?.newcomer; await q.send(c.ws, { t: 'leave' }); return r; };
     for (let i = 0; i < 5; i++) {
       expect(await newcomerNow(), `before match ${i + 1}`).toBe(true);
-      const body = await playOne(q, 1, 100 + i);
-      await ev(q, { offerId: body.offerId, code: body.code, event: 'started' });
-      await ev(q, { offerId: body.offerId, code: body.code, event: 'ended' });
+      const { body } = await playOne(q, 1, 100 + i);
+      q.rooms.setPublic(body.code, { started: true, over: true });
+      await q.advance(POLL + 1);
     }
     expect(await newcomerNow()).toBe(false);
-    // The count is the object's own: ACCOUNTS holds no agreed record for this member at all.
     expect((await q.db.prepare("SELECT COUNT(*) AS n FROM match_seat WHERE member_id = 'member-1'").first<{ n: number }>())?.n).toBe(0);
   });
 
-  it('a `started` event is counted once, whatever the retry', async () => {
+  it('a no-show penalises ONLY the missing seat; the member who came is free, not busy, and rejoins with the wait kept', async () => {
     const q = await makeQueue();
-    const body = await playOne(q, 1, 2);
-    for (let i = 0; i < 4; i++) await ev(q, { offerId: body.offerId, code: body.code, event: 'started' });
-    const h = await memberHash(q.secret, 'member-1');
-    expect(q.mm['store'].started(h)).toBe(1);
-  });
-
-  it('a no-show gives the MISSING seat the decline cooldown; the member who came is not penalised and rejoins with the wait kept', async () => {
-    const q = await makeQueue();
-    const A = await q.join(1);
-    q.clock.t += 7000;
-    const B = await q.join(2);
-    await q.send(A.ws, { t: 'accept' });
-    await q.send(B.ws, { t: 'accept' });
-    const body = q.rooms.requests[0]?.body;
+    const { body, A, B } = await playOne(q, 1, 2);
     const missingSeat = matchedOf(B.ws).seat;
     const tokenA = matchedOf(A.ws).requeue;
-    await ev(q, { offerId: body?.offerId, code: body?.code, event: 'noshow', missing: [missingSeat] });
-    q.clock.t += 31_000;
+    q.rooms.setPublic(body.code, { over: true, missing: [missingSeat] });
+    await q.advance(POLL + 1);
     const A2 = await q.join(1, { requeue: tokenA });
     expect(lastOf(A2.ws, 'queued')).toBeDefined();
-    expect(att(A2.ws)?.q?.at).toBe(T0 + 0);          // A first queued at T0; the token carries it
+    expect(att(A2.ws)?.q?.at).toBe(T0);
     const B2 = await q.join(2);
     expect(lastOf(B2.ws, 'closed')?.reason).toBe('cooldown');
   });
 
-  it('`ended` clears busy; an unknown offer and a malformed body are harmless', async () => {
+  it('a face-off leave clears busy for BOTH and penalises only the leaver', async () => {
     const q = await makeQueue();
-    const body = await playOne(q, 1, 2);
-    expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('busy');
-    expect((await ev(q, { offerId: 'f'.repeat(32), code: 'ABCDEF', event: 'ended' })).status).toBe(200);
-    expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('busy');
-    for (const bad of [null, 'x', { event: 'ended' }, { offerId: body.offerId, code: 'ABCDEF', event: 'nope' }, { offerId: body.offerId, code: 'ABCDEF', event: 'noshow', missing: [2] }, { offerId: body.offerId, code: 'ABCDEF', event: 'noshow' }]) {
-      expect((await ev(q, bad)).status, JSON.stringify(bad)).toBe(400);
-    }
-    expect((await q.mm.fetch(new Request('https://mm/room-event', { method: 'POST', body: 'not json' }))).status).toBe(400);
-    await ev(q, { offerId: body.offerId, code: body.code, event: 'ended' });
-    expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
+    const { body, A, B } = await playOne(q, 1, 2);
+    const leaver = matchedOf(A.ws).seat;
+    q.rooms.setPublic(body.code, { over: true, left: [leaver] });
+    await q.advance(POLL + 1);
+    q.rooms.setUnreachable(true);                                       // so only a busy flag the poll cleared can admit
+    expect(lastOf((await q.join(2)).ws, 'queued')).toBeDefined();      // the one who stayed: not busy, no cooldown
+    expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('cooldown');
+    void B;
   });
 
-  it('busy expires 35 minutes after the mint even if the room never reports', async () => {
+  it('unreachable, 404, a stranger\'s room or not begun: no credit and no penalty; unreachable is retried ONCE at the next wake, then dropped', async () => {
     const q = await makeQueue();
-    await playOne(q, 1, 2);
+    const { body } = await playOne(q, 1, 2);
+    q.rooms.setUnreachable(true);
+    await q.advance(POLL + 1);
+    expect(q.rooms.stateCalls).toHaveLength(1);
+    await q.advance(31_000);
+    expect(q.rooms.stateCalls).toHaveLength(2);
+    await q.advance(2 * 60 * 60_000);
+    expect(q.rooms.stateCalls).toHaveLength(2);                        // dropped
+    const h = await memberHash(q.secret, 'member-1');
+    expect(startedOf(q, h)).toBe(0);
+    expect(q.mm['store'].cooldownUntil(h)).toBe(0);
+    // a room that is not this offer's reads as gone
+    const q2 = await makeQueue();
+    const p2 = await playOne(q2, 1, 2);
+    q2.rooms.setPublic(p2.body.code, { offerId: 'someone-else', started: true });
+    await q2.advance(POLL + 1);
+    expect(startedOf(q2, await memberHash(q2.secret, 'member-1'))).toBe(0);
+    void body;
+  });
+});
+
+describe('a busy member joins: the room is asked, and only an over room admits', () => {
+  async function inRoom() {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    return { q, code: q.rooms.requests[0]?.body.code as string };
+  }
+  it('a live room: closed{busy}, with one /state', async () => {
+    const { q, code } = await inRoom();
+    expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('busy');
+    expect(q.rooms.stateCalls).toEqual([code]);
+  });
+  it('an over room admits, and clears busy for the partner too', async () => {
+    const { q, code } = await inRoom();
+    q.rooms.setPublic(code, { over: true });
+    expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
+    expect(lastOf((await q.join(2)).ws, 'queued')).toBeDefined();
+  });
+  it('a room that is gone (404) admits', async () => {
+    const { q, code } = await inRoom();
+    q.rooms.made.delete(code);
+    expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
+  });
+  it('an unreachable room is refused, FAIL CLOSED; and 35 minutes after the mint it admits anyway', async () => {
+    const { q } = await inRoom();
+    q.rooms.setUnreachable(true);
+    expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('busy');
     q.clock.t += 35 * 60_000 - 1;
     expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('busy');
     q.clock.t += 2;
     expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
   });
-
   it('no immediate rematch: after a played match the same two do not pair inside 60 s of waiting', async () => {
-    const q = await makeQueue();
-    const body = await playOne(q, 1, 2);
-    await ev(q, { offerId: body.offerId, code: body.code, event: 'ended' });
+    const { q, code } = await inRoom();
+    q.rooms.setPublic(code, { over: true });
     const A = await q.join(1);
     const B = await q.join(2);
     expect(lastOf(A.ws, 'found')).toBeUndefined();
@@ -367,8 +417,7 @@ describe('the requeue token', () => {
     await q.send(A.ws, { t: 'accept' });
     await q.send(B.ws, { t: 'accept' });
     const tok = matchedOf(A.ws).requeue;
-    const body = q.rooms.requests[0]?.body;
-    await ev(q, { offerId: body?.offerId, code: body?.code, event: 'ended' });
+    q.rooms.setPublic(q.rooms.requests[0]?.body.code ?? '', { over: true });
     q.clock.t += 60_000;
     const used = await q.join(1, { requeue: tok });
     expect(att(used.ws)?.q?.at).toBe(T0);
@@ -390,7 +439,7 @@ describe('the requeue token', () => {
     await q2.send(a.ws, { t: 'accept' });
     await q2.send(b.ws, { t: 'accept' });
     const t2 = matchedOf(a.ws).requeue;
-    await ev(q2, { offerId: q2.rooms.requests[0]?.body.offerId, code: 'ABCDEF', event: 'ended' });
+    q2.rooms.setPublic(q2.rooms.requests[0]?.body.code ?? '', { over: true });
     q2.clock.t += 10 * 60_000 + 1;
     const late = await q2.join(1, { requeue: t2 });
     expect(att(late.ws)?.q?.at).toBe(q2.clock.t);

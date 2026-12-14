@@ -70,12 +70,23 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
   const made = new Map<string, CreatePublicBody>();
   const requests: { code: string; body: CreatePublicBody }[] = [];
   let lost = false;
+  let unreachable = false;
+  let everyRoom: Partial<{ started: boolean; over: boolean }> = {};
+  const stateCalls: string[] = [];
+  const pub = new Map<string, Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>>();
   let foreign = opts.foreignFirst === true;
   let errors = opts.serverError ?? 0;
   const ns: DurableObjectNamespaceLike = {
     idFromName: (name) => name,
     get: (id) => ({
       async fetch(req: Request): Promise<Response> {
+        if (new URL(req.url).pathname === '/state') {
+          stateCalls.push(id as string);
+          if (unreachable) throw new Error('network: room unreachable');
+          const room = made.get(id as string);
+          if (room === undefined) return new Response('no room', { status: 404 });
+          return Response.json({ status: 'waiting', seats: 2, public: { offerId: room.offerId, started: false, over: false, missing: [], left: [], ...everyRoom, ...pub.get(id as string) } });
+        }
         const body = (await req.json()) as CreatePublicBody;
         requests.push({ code: id as string, body });
         if (opts.badRequest === true) return new Response('bad', { status: 400 });
@@ -89,7 +100,7 @@ export function fakeRooms(opts: { loseFirstAnswer?: boolean; foreignFirst?: bool
       },
     }),
   };
-  return { ns, made, requests };
+  return { ns, made, requests, stateCalls, setPublic: (code: string, patch: Partial<{ started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[]; offerId: string }>): void => { pub.set(code, { ...pub.get(code), ...patch }); }, setEvery: (patch: Partial<{ started: boolean; over: boolean }>): void => { everyRoom = patch; }, setUnreachable: (v: boolean): void => { unreachable = v; } };
 }
 
 export const T0 = Date.UTC(2026, 11, 20, 12, 0, 0);

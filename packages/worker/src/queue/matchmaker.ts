@@ -24,14 +24,16 @@ import type { DurableStateLike, HibernatingSocket, UpgradeInit } from '../do-typ
 import { dayOf, DAY_MS } from '../rate-day';
 import { cryptoRandom } from '../match/code';
 import type { Matchup } from '@lions/net';
-import { ROOM_EVENT_PATH, type RoomEvent } from './contract';
+import { roomsOf } from '../match/routes';
+import { publicRoomState, type PublicRoomState } from './state';
 import { decodeHead, HEAD_HEADER, type QueueHead } from './entry';
 import { memberHash, randomHex, signRequeue, verifyRequeue } from './keys';
 import { readCasualMode } from './casual-mode';
 import { mintRoom } from './mint';
 import { nextClockChange, pickPair, type Cand } from './pairing';
 import { parseClientMsg, QUEUE_LIMITS, type ClientMsg, type ClosedReason, type ServerMsg, type Side } from './protocol';
-import { QueueStore } from './store';
+import { QueueStore, type OfferRow } from './store';
+import { PUBLIC_FACEOFF_MS, PUBLIC_NO_SHOW_MS } from './contract';
 import type { CasualMap } from './contract';
 
 /** A socket with no `join` this long after its upgrade is closed. */
@@ -40,6 +42,9 @@ export const JOIN_TIMEOUT_MS = 30_000;
 export const SWEEP_EVERY_MS = 3_600_000;
 /** A finished or never-begun room's row stays this long, for the rematch hold. */
 export const KEEP_ENDED_MS = 10 * 60_000;
+/** The check after a mint: `PUBLIC_NO_SHOW_MS` + `PUBLIC_FACEOFF_MS` + 5 s of margin (contract.ts). */
+export const POLL_AFTER_MS = PUBLIC_NO_SHOW_MS + PUBLIC_FACEOFF_MS + 5000;
+export const RETRY_AFTER_MS = 30_000;
 const POLICY_CLOSE = 1008;
 
 interface Queued { build: string; sides: Side[]; maps: CasualMap[]; at: number; newcomer: boolean; last?: string; stage: number }
@@ -112,7 +117,6 @@ export class Matchmaker {
       this.acceptSocket(pair[1] as HibernatingSocket, head, await memberHash(secret, head.memberId));
       return new Response(null, { status: 101, webSocket: pair[0] } as UpgradeInit);
     }
-    if (pathname === ROOM_EVENT_PATH && req.method === 'POST') return this.roomEvent(req);
     return new Response('not found', { status: 404 });
   }
 
@@ -182,7 +186,8 @@ export class Matchmaker {
     const { started, cooldownUntil } = this.store.standing(e.att.h);
     if (cooldownUntil > now) { this.closeWith(e, 'cooldown', cooldownUntil); return; }
     // The member is in a live public room (from the mint until its end).
-    if (this.store.busy(e.att.h, now)) { this.closeWith(e, 'busy'); return; }
+    const live = this.store.busyOffer(e.att.h, now);
+    if (live !== null && !(await this.roomIsOver(live, now))) { this.closeWith(e, 'busy'); return; }
     const others = this.entries().filter((o) => o.ws !== e.ws);
     if (others.filter((o) => o.att.q !== undefined).length >= QUEUE_LIMITS.queueSize) { this.closeWith(e, 'full'); return; }
     let at = now;
@@ -299,7 +304,8 @@ export class Matchmaker {
     }
     const batch = ready.slice(0, QUEUE_LIMITS.mintsPerWake);
     for (const pair of batch) await this.mint(pair, now);
-    const overflow = ready.length > batch.length;
+    const polledMore = await this.pollDue(now);
+    const overflow = ready.length > batch.length || polledMore;
 
     if (fromAlarm) this.store.sweep(now);
     await this.arm(now, overflow);
@@ -343,7 +349,7 @@ export class Matchmaker {
       for (const p of pair) this.closeWith(p, res.why === 'cap' ? 'cap' : 'unavailable', res.why === 'cap' ? nextMidnight(now) : undefined);
       return;
     }
-    this.store.putOffer({ id: res.offerId, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, started: false });
+    this.store.putOffer({ id: res.offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, pollAt: now + POLL_AFTER_MS, tries: 0 });
     for (const [i, p] of seats.entries()) {
       const requeue = await signRequeue(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs);
       send(p.ws, { t: 'matched', code: res.code, seat: i === 0 ? 0 : 1, ticket: res.tickets[i] as string, requeue });
@@ -360,6 +366,7 @@ export class Matchmaker {
     const consider = (t: number | null): void => { if (t !== null && t > now && (next === null || t < next)) next = t; };
     for (const e of all) if (e.att.offer !== undefined) consider(e.att.offer.deadline);
     consider(nextClockChange(all.filter((e) => e.att.q !== undefined && e.att.offer === undefined).map((e) => this.cand(e)), now));
+    consider(this.store.nextPollAt());   // the post-mint check is a free in-memory timer too; the sweep alarm is its backstop
     if (next !== null) this.armTimer(next, now);
     await this.armAlarm(now, overflow);
   }
@@ -390,41 +397,56 @@ export class Matchmaker {
     await this.settleSoon(true);
   }
 
-  // --- the room's events --------------------------------------------------------------------------------------------
+  // --- polling the room (it never calls the object) ---------------------------------------------------------------------
 
-  private async roomEvent(req: Request): Promise<Response> {
-    let v: unknown;
-    try { v = await req.json(); } catch { return new Response('bad body', { status: 400 }); }
-    const ev = roomEventShape(v);
-    if (ev === null) return new Response('bad body', { status: 400 });
-    const now = this.nowFn();
-    const offer = this.store.offer(ev.offerId);
-    if (offer === null) return Response.json({ ok: true });   // unknown, or swept: nothing to do
-    if (ev.event === 'started') {
-      if (!offer.started) {
-        this.store.markStarted(offer.id);
-        this.store.addStarted(offer.s0, now, QUEUE_LIMITS.newcomerStarted);
-        this.store.addStarted(offer.s1, now, QUEUE_LIMITS.newcomerStarted);
-      }
-    } else if (ev.event === 'noshow') {
-      // The seat that never said hello takes the decline cooldown; the one who came is not penalised.
-      for (const seat of ev.missing) this.store.setCooldown(seat === 0 ? offer.s0 : offer.s1, now + QUEUE_LIMITS.cooldownMs, now);
-      this.store.endOffer(offer.id, now, KEEP_ENDED_MS);
-    } else {
-      this.store.endOffer(offer.id, now, KEEP_ENDED_MS);
-    }
-    await this.armAlarm(now, false);
-    return Response.json({ ok: true });
+  /** One GET of the room's `/state`: null for no such room (404) or a room that is not this offer's; THROWS when unreachable or odd. */
+  private async fetchState(o: OfferRow): Promise<PublicRoomState | null> {
+    const rooms = roomsOf(this.env);
+    if (!rooms) throw new Error('rooms unbound');
+    const res = await rooms.get(rooms.idFromName(o.code)).fetch(new Request('https://room/state'));
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`state ${res.status}`);
+    const st = publicRoomState(await res.json());
+    if (st === null) throw new Error('state shape');
+    return st.public?.offerId === o.id ? st : null;
   }
-}
 
-/** A `RoomEvent` rebuilt field by field; null for anything else. */
-export function roomEventShape(v: unknown): RoomEvent | null {
-  if (typeof v !== 'object' || v === null) return null;
-  const o = v as Record<string, unknown>;
-  if (typeof o.offerId !== 'string' || !/^[0-9a-f]{32}$/.test(o.offerId) || typeof o.code !== 'string' || o.code.length > 16) return null;
-  if (o.event === 'started' || o.event === 'ended') return { offerId: o.offerId, code: o.code, event: o.event };
-  if (o.event !== 'noshow' || !Array.isArray(o.missing) || o.missing.length > 2) return null;
-  if (!o.missing.every((s) => s === 0 || s === 1)) return null;
-  return { offerId: o.offerId, code: o.code, event: 'noshow', missing: [...new Set(o.missing as (0 | 1)[])] };
+  /** Applies what the room says (once: `pollAt` 0 is a done check) and answers whether the room is over. A room that is gone counts as over. */
+  private applyState(o: OfferRow, st: PublicRoomState | null, now: number, final: boolean): boolean {
+    const p = st?.public;
+    const pending = o.pollAt > 0;
+    if (p === undefined) { this.store.finishOffer(o.id, now, KEEP_ENDED_MS, pending); return true; }
+    if (pending && p.started) {
+      this.store.addStarted(o.s0, now, QUEUE_LIMITS.newcomerStarted);
+      this.store.addStarted(o.s1, now, QUEUE_LIMITS.newcomerStarted);
+    } else if (pending && p.over) {
+      // Over without starting: a seat that never said hello, or left in the face-off, takes the decline cooldown; the one who stayed
+      // takes none, and both are free (busy is cleared below).
+      for (const seat of new Set([...p.missing, ...p.left])) this.store.setCooldown(seat === 0 ? o.s0 : o.s1, now + QUEUE_LIMITS.cooldownMs, now);
+    }
+    const done = pending && (p.started || p.over);
+    if (p.over) this.store.finishOffer(o.id, now, KEEP_ENDED_MS, done);
+    else if (done) this.store.setPoll(o.id, 0, o.tries);
+    if (final && pending && !done) this.retryOnce(o, now);
+    return p.over;
+  }
+
+  /** Unreachable, or not yet begun: one more look at a later wake, then the check is dropped. */
+  private retryOnce(o: OfferRow, now: number): void {
+    this.store.setPoll(o.id, o.tries === 0 ? now + RETRY_AFTER_MS : 0, 1);
+  }
+
+  /** A `busy` member joins: ask the room. Over or gone admits (and clears busy); not over, or unreachable, REFUSES. */
+  private async roomIsOver(o: OfferRow, now: number): Promise<boolean> {
+    try { return this.applyState(o, await this.fetchState(o), now, false); } catch { return false; }
+  }
+
+  /** The post-mint check, at most `pollsPerWake` rooms a wake; returns whether more are due. */
+  private async pollDue(now: number): Promise<boolean> {
+    const { due, more } = this.store.dueOffers(now, QUEUE_LIMITS.pollsPerWake);
+    for (const o of due) {
+      try { this.applyState(o, await this.fetchState(o), now, true); } catch { this.retryOnce(o, now); }
+    }
+    return more;
+  }
 }
