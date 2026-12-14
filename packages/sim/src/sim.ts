@@ -11642,6 +11642,15 @@ export class Sim {
     return this.seatEligible(car, id, atSpawn);
   }
 
+  /**
+   * GH-2206: would `car` seat `id` if it had room? `seatEligible` itself, for a caller that CHOOSES a carrier
+   * (`CivilianFlight`), so the choice asks the seating rule and never sends a rider to a seat that refuses him (a medic
+   * team's stretcher, `can_carry: ["wounded"]`, for a fleeing resident). A pure read: it changes nothing.
+   */
+  wouldSeat(car: number, id: number): boolean {
+    return this.seatEligible(car, id, false);
+  }
+
   /** `canSeat` without the count of free seats: may `id` ride in `car` if there were room? Also the
    *  question a group `load` asks (GH-972), which does its own count of seats. */
   private seatEligible(car: number, id: number, atSpawn: boolean): boolean {
