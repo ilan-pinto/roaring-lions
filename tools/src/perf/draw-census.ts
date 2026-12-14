@@ -25,7 +25,7 @@
 // upper-bound-only gate would call that an improvement. A real saving is re-pinned here with its reason, like the
 // golden hash.
 
-import type { BackendReport, DrawCensus } from './three-units';
+import { FAR_CENSUS_ZOOM, type BackendReport, type DrawCensus } from './three-units';
 
 export interface CensusBudget {
   /** The checkpoint the gate reads (the curve's lifetime spawn target). */
@@ -42,6 +42,10 @@ export interface CensusBudget {
   shadowTolerance: number;
   /** The empty scene's shadow calls may not exceed this (a ceiling only, as `maxEmptyCalls`). */
   maxEmptyShadowCalls: number;
+  /** GH-2067: the sun's shadow pass per living unit with the camera pulled back to `FAR_CENSUS_ZOOM`, where foot figures
+   *  leave it, over the same empty scene as `shadowPerUnit`. Its own band: the play-zoom figure above cannot see that switch. */
+  farShadowPerUnit: number;
+  farShadowTolerance: number;
 }
 
 /**
@@ -85,6 +89,17 @@ export const CENSUS_BUDGET: CensusBudget = {
   shadowTolerance: 0.02,
   // 31 measured, as `maxEmptyCalls` leaves room for a prop or two.
   maxEmptyShadowCalls: 35,
+  // GH-2067: foot figures, living and dead, leave the sun's depth pass below zoom 0.6, so the play-zoom figure above
+  // never moves. This is the same checkpoint read at zoom 0.5 (`FAR_CENSUS_ZOOM`): (112 - 31) / 267 = 0.303, 112 of the
+  // 1048 calls at the 300 checkpoint being the sun's depth pass, against 238 at zoom 1. Read on SwiftShader, two pages, to
+  // the call (ci run 49244027057, the PR merged with dev after GH-2066). History, newest first: 122 (0.341, run 49232717280)
+  // while a body killed at play zoom kept casting zoomed out, the tech-artist's defect, 10 calls; 142 (0.416, run
+  // 49146966285) before a team's skinned role meshes drew merged (GH-2066), 20 calls; 551 (1.948) before dev's vehicle
+  // parts drew instanced (GH-2099). Tolerance stays 2%, no wider than the
+  // play-zoom band (`draw-census.test.ts` pins that): CI read 112 on both pages, to the call; the corpses back in the pass
+  // read 122, +12%, and the foot figures back read 238, +155%.
+  farShadowPerUnit: 81 / 267,
+  farShadowTolerance: 0.02,
 };
 
 export interface CensusReading {
@@ -98,6 +113,8 @@ export interface CensusReading {
   shadowCalls: number;
   emptyShadowCalls: number;
   shadowPerUnit: number;
+  /** GH-2067: the shadow pass per living unit at `FAR_CENSUS_ZOOM`; NaN where the report carries no far census. */
+  farShadowPerUnit: number;
 }
 
 export type CensusVerdict =
@@ -198,7 +215,7 @@ export function censusRepeatsAgree(reports: readonly BackendReport[], target: nu
     const cp = r.checkpoints.find((c) => c.target === target);
     return (
       `empty ${r.emptyCensus.calls[0]} (shadow ${r.emptyCensus.shadowCalls[0]}), target ${target} ` +
-      `${cp === undefined ? 'missing' : `${cp.census.calls[0]} (shadow ${cp.census.shadowCalls[0]}) at ${cp.livingAtMeasure} living`}`
+      `${cp === undefined ? 'missing' : `${cp.census.calls[0]} (shadow ${cp.census.shadowCalls[0]}, far ${cp.farCensus?.shadowCalls[0] ?? 'none'}) at ${cp.livingAtMeasure} living`}`
     );
   };
   const keys = reports.map(key);
@@ -229,6 +246,9 @@ export function censusRepeatsAgree(reports: readonly BackendReport[], target: nu
 /** Pure: the verdict on one census-mode report. `pageErrors` are the page's `pageerror` and `console.error` lines. */
 export function censusVerdict(report: BackendReport, budget: CensusBudget, pageErrors: readonly string[]): CensusVerdict {
   const lines: string[] = [];
+  if (!Number.isFinite(budget.farShadowPerUnit)) {
+    return { kind: 'instrument', lines: ['the far-zoom shadow budget is not pinned (a NaN in CENSUS_BUDGET)'] };
+  }
   if (!Number.isFinite(budget.perUnit) || !Number.isFinite(budget.maxEmptyCalls) || !Number.isFinite(budget.shadowPerUnit) || !Number.isFinite(budget.maxEmptyShadowCalls)) {
     return { kind: 'instrument', lines: ['the census budget is not pinned (a NaN in CENSUS_BUDGET)'] };
   }
@@ -261,6 +281,14 @@ export function censusVerdict(report: BackendReport, budget: CensusBudget, pageE
   const shadowCalls = cp.census.shadowCalls[0];
   const emptyShadowCalls = report.emptyCensus.shadowCalls[0];
   const shadowPerUnit = (shadowCalls - emptyShadowCalls) / cp.livingAtMeasure;
+  const far = cp.farCensus;
+  if (far === undefined) {
+    return { kind: 'instrument', lines: [`no far-zoom census at target ${budget.target} (GH-2067): the reading that sees figures leave the shadow pass`] };
+  }
+  if (spread(far) > MAX_FRAME_SPREAD) {
+    return { kind: 'instrument', lines: [`the far-zoom census moved more than ${(MAX_FRAME_SPREAD * 100).toFixed(0)}% between frames: ${far.calls.join(', ')}`] };
+  }
+  const farShadowPerUnit = (far.shadowCalls[0] - emptyShadowCalls) / cp.livingAtMeasure;
   const reading: CensusReading = {
     emptyCalls,
     calls,
@@ -271,6 +299,7 @@ export function censusVerdict(report: BackendReport, budget: CensusBudget, pageE
     shadowCalls,
     emptyShadowCalls,
     shadowPerUnit,
+    farShadowPerUnit,
   };
   const lo = budget.perUnit * (1 - budget.tolerance);
   const hi = budget.perUnit * (1 + budget.tolerance);
@@ -307,6 +336,20 @@ export function censusVerdict(report: BackendReport, budget: CensusBudget, pageE
       `UNDER: the shadow pass submits ${shadowPerUnit.toFixed(3)} calls per unit, below ${slo.toFixed(3)}: a unit mesh stopped casting ` +
         '(calls moved between passes keep the total in its band and show here); if it is a real saving, re-pin with the reason'
     );
+  }
+  const flo = budget.farShadowPerUnit * (1 - budget.farShadowTolerance);
+  const fhi = budget.farShadowPerUnit * (1 + budget.farShadowTolerance);
+  lines.push(
+    `shadow pass zoomed out (zoom ${FAR_CENSUS_ZOOM}): ${far.shadowCalls[0]} calls; per living unit ${farShadowPerUnit.toFixed(3)} ` +
+      `(band ${flo.toFixed(3)}-${fhi.toFixed(3)}, pinned ${budget.farShadowPerUnit.toFixed(3)} +-${(budget.farShadowTolerance * 100).toFixed(0)}%), ` +
+      `against ${shadowPerUnit.toFixed(3)} at play zoom`
+  );
+  if (farShadowPerUnit > fhi) {
+    over = true;
+    lines.push(`OVER: zoomed out the shadow pass submits ${farShadowPerUnit.toFixed(3)} calls per unit, above ${fhi.toFixed(3)}: foot figures are back in the pass (GH-2067)`);
+  } else if (farShadowPerUnit < flo) {
+    over = true;
+    lines.push(`UNDER: zoomed out the shadow pass submits ${farShadowPerUnit.toFixed(3)} calls per unit, below ${flo.toFixed(3)}: more than the foot figures left it; if it is a real saving, re-pin with the reason`);
   }
   if (emptyShadowCalls > budget.maxEmptyShadowCalls) {
     over = true;
