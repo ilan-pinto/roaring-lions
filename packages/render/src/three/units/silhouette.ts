@@ -932,6 +932,11 @@ export function weldExactVertices(geometry: THREE.BufferGeometry): THREE.BufferG
  * per spawned unit. Returns `null` if a merge fails, and the caller falls
  * back to one silhouette per mesh.
  */
+/** True for the one mesh a team's role meshes were merged into (`role-merge.ts` marks it with `rl_merged_parts`). */
+function isRoleMerged(mesh: THREE.Mesh): boolean {
+  return (mesh.userData as { rl_merged_parts?: unknown }).rl_merged_parts !== undefined;
+}
+
 function silhouetteGeometryFor(group: readonly THREE.Mesh[]): THREE.BufferGeometry | null {
   const sources = group.map((m) => m.geometry);
   const cached = mergedGeometryCache.get(sources[0]);
@@ -940,7 +945,11 @@ function silhouetteGeometryFor(group: readonly THREE.Mesh[]): THREE.BufferGeomet
   }
   const names = silhouetteAttributes(group[0]);
   let shell: THREE.BufferGeometry | null;
-  if (group.length === 1) {
+  // GH-2066: a team's role meshes are ONE skinned mesh (`role-merge.ts`), so its group has one member. It is the merged group's
+  // twin, not a single body's: it takes the clone-and-weld path below, or its shell would share the body's unwelded vertices and
+  // draw every repeated corner of a Meshy figure again (`mortar_team` 106,367 against 19,531, GH-1788). The shell then is the
+  // one the role meshes made, triangle for triangle (`role-merge.test.ts` compares them).
+  if (group.length === 1 && !isRoleMerged(group[0])) {
     shell = new THREE.BufferGeometry();
     for (const name of names) {
       const attr = sources[0].getAttribute(name);
