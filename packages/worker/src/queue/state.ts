@@ -1,10 +1,12 @@
-/** What the room's `/state` answers (the room never calls the object: the object polls). `started`: the match reached tick 0; `over`: the room ended for any reason; `missing`: seats that never said hello; `left`: seats that left
- *  during the face-off, before `started`. `public` is present only on a public room.
- *  A 404 means no such room. To be moved into `contract.ts` by the coordinator. */
+import type { PublicRoomState as PublicPart } from './contract';
+
+/** What the room's `GET /state` answers (§3.5: the room never calls the object, the object polls). `public` is present only
+ *  on a public room, and its shape is the room's own declaration (`match/public-room.ts`, through the contract). A 404 means
+ *  no such room. */
 export interface PublicRoomState {
   status: string;
   seats: number;
-  public?: { offerId: string; started: boolean; over: boolean; missing: (0 | 1)[]; left: (0 | 1)[] };
+  public?: PublicPart;
 }
 
 export function publicRoomState(v: unknown): PublicRoomState | null {

@@ -144,6 +144,17 @@ describe('fail closed', () => {
 });
 
 describe('statements on the upgrade (at most 7; the design budget)', () => {
+  // The budget itself, at the upgrade's worst case (an admitted member, a due sliding refresh, an uncached flag). A check of its
+  // own, so that it can fail on its own: splitting the eligibility read into its parts (three more statements) makes 8, red here.
+  it('the worst-case admitted upgrade spends at most 7 statements (the design budget, a literal)', async () => {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    w.meter.n = 0; w.meter.log.length = 0;
+    expect(await refused(await w.ask({ cookie }, T0 + 2 * 86_400_000))).toBeNull();
+    expect(w.meter.n, w.meter.log.join('\n')).toBeLessThanOrEqual(7);
+  });
   it('a due session refresh, an uncached flag and the eligibility read: 5 statements; the next upgrade reads no flag', async () => {
     const w = world();
     const id = await seedMember(w.db, 1);
@@ -153,7 +164,6 @@ describe('statements on the upgrade (at most 7; the design budget)', () => {
     w.meter.n = 0; w.meter.log.length = 0;
     expect(await refused(await w.ask({ cookie }, later))).toBeNull();
     expect(w.meter.n).toBe(5);
-    expect(w.meter.n).toBeLessThanOrEqual(7);
     expect(w.meter.log.filter((l) => l.includes('FROM flags'))).toHaveLength(1);
     // The second upgrade inside 60 s: the flag is cached, the refresh is done.
     w.meter.n = 0; w.meter.log.length = 0;

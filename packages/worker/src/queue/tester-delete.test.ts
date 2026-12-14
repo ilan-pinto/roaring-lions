@@ -9,10 +9,13 @@ describe('queue_tester and the member delete', () => {
     const h = accountHarness({ foreignKeys });
     await seedFullMember(h.db, 1_000_000);
     await h.db.prepare("INSERT INTO queue_tester (member_id, added_at, added_by) VALUES ('n1', 1, 'm1')").run();
-    expect((await h.db.prepare("SELECT COUNT(*) AS n FROM queue_tester").first<{ n: number }>())?.n).toBe(2);
+    const all = async () => (await h.db.prepare('SELECT member_id, added_by FROM queue_tester ORDER BY member_id').all<{ member_id: string; added_by: string | null }>()).results;
+    // Before the delete: m1 is a tester, and m1 added n1. Nothing below may pass unless the delete itself clears both.
+    expect((await all()).map((r) => r.member_id)).toEqual(['m1', 'n1']);
+    expect((await all()).find((r) => r.member_id === 'n1')?.added_by).toBe('m1');
     for (const s of deleteStatements()) await (s.bindsMember ? h.db.prepare(s.sql).bind('m1') : h.db.prepare(s.sql)).run();
-    const rows = (await h.db.prepare('SELECT member_id, added_by FROM queue_tester').all<{ member_id: string; added_by: string | null }>()).results;
-    expect(rows).toEqual([{ member_id: 'n1', added_by: null }]);
+    // After it: m1's own row is gone, and the row m1 added stays with added_by cleared.
+    expect(await all()).toEqual([{ member_id: 'n1', added_by: null }]);
   });
   it('is not in the delete map: the map\'s length is what the cron budget pinned', () => {
     expect(MEMBER_TABLES.map((t) => t.table)).not.toContain('queue_tester');

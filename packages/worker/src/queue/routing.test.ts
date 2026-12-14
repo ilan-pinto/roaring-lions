@@ -5,7 +5,10 @@ import worker from '../index';
 import { handleMatch } from '../match/routes';
 import type { Env } from '../d1';
 import { TEST_ORIGIN } from '../account/test-kit';
-import { ROOM_EVENT_PATH, CREATE_PUBLIC_PATH } from './contract';
+import { CREATE_PUBLIC_PATH } from './contract';
+
+/** The internal path the first draft had the room POST to (§3.5 retired it); pinned so it never comes back reachable. */
+const ROOM_EVENT_PATH = '/room-event';
 
 const calls: string[] = [];
 const spy = { idFromName: (n: string) => n, get: (id: unknown) => ({ async fetch(r: Request): Promise<Response> { calls.push(`${String(id)} ${r.url}`); return new Response('x'); } }) };
