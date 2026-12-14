@@ -81,11 +81,13 @@ import { readCapped } from '../read-capped';
 import { LOG_FROM_SQL, SNAP_CREATE_SQL, SNAP_GET_SQL, SNAP_PUT_SQL, SNAP_TICK_SQL } from './snapshot-sql';
 import { PendingBook, ReservationBook, admitTick, decide } from './snapshot-intake';
 import { SNAP_MISMATCH_PER_ROOM, writeSnapMismatch } from './snap-mismatch-log';
-import { createRoom, endedMsg, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, type Effect, type RoomState } from './room-core';
+import { createRoom, endedMsg, missingSeats, publicDueAt, publicNoShow, publicStart, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, type Effect, type RoomState } from './room-core';
 import { writeMatchRecord, type RecordSeat } from './record';
 import { isInst, ticketNamesRoom, verifyTicket } from './ticket';
-import { DEFAULT_MAP, callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField, type Kit, type SeatKind } from './room-fields';
+import { isCode } from './code';
+import { DEFAULT_MAP, MAX_FIELD_CHARS, callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField, type Kit, type SeatKind } from './room-fields';
 import { compactLog, writeDesync } from './desync-log';
+import { CASUAL_MAPS, CREATE_PUBLIC_PATH, type PublicRoomState } from './public-room';
 
 export const TICK_MS = 50;
 /** The local relay's options (N4b task 11). workerd never passes them. */
@@ -157,6 +159,18 @@ interface RoomMeta {
   /** GH-1797: the room instance id the Worker minted at `/create` (`ticket.ts`), signed into every ticket for this room.
    *  Absent in a room made before the field: it then takes only tickets that carry none. */
   inst?: string;
+  /** GH-687 slice 1 (casual queue design §3.1): a PUBLIC room, minted by the queue object through `/create-public`. Absent on a
+   *  friend room, whose meta is byte-for-byte what it was. A public room has no free seat, no advisor, no free-text chat and
+   *  no Ready step: both seats are pre-assigned, and the match starts after the face-off. */
+  public?: true;
+  /** The queue's offer this room was minted for; a retried create naming it is answered 409 with it (success to the object). */
+  offerId?: string;
+  /** The two seats' tickets' `player`, fixed at `/create-public`: a hello whose ticket names another is refused. */
+  players?: [string, string];
+  /** When the second seat said `hello` (the face-off began); absent before. The match starts `PUBLIC_FACEOFF_MS` later. */
+  faceoffAtMs?: number;
+  /** The seats that sent `bye` in the lobby, before the match started (reported by `/state`; the room never tells anyone). */
+  left?: Seat[];
 }
 /** 16 random hex characters: 64 bits from `crypto.getRandomValues`. */
 function mintToken(): string {
@@ -194,6 +208,14 @@ function legacyMeta(m: Partial<RoomMeta>, st: RoomState | null): RoomMeta {
     botModels: Array.isArray(m.botModels) && m.botModels.length === 2 ? [storedBotModel(m.botModels[0]), storedBotModel(m.botModels[1])] : [null, null],
     // GH-1797: kept as stored, if it is a valid id; a room from before the field has none.
     ...(isInst(m.inst) ? { inst: m.inst } : {}),
+    // GH-687 slice 1: a public room keeps what makes it one. A friend room's stored meta has none of these keys.
+    ...(m.public === true && typeof m.offerId === 'string' && Array.isArray(m.players) && m.players.length === 2 && typeof m.players[0] === 'string' && typeof m.players[1] === 'string'
+      ? {
+        public: true as const, offerId: m.offerId, players: [m.players[0], m.players[1]] as [string, string],
+        ...(typeof m.faceoffAtMs === 'number' ? { faceoffAtMs: m.faceoffAtMs } : {}),
+        ...(Array.isArray(m.left) ? { left: m.left.filter((x): x is Seat => x === 0 || x === 1) } : {}),
+      }
+      : {}),
   };
 }
 /** The room trusts nothing it is sent or stored: a declared model is parsed again, and a malformed one is null. */
@@ -389,7 +411,7 @@ export class MatchRoom {
         gone = this.reconcileSockets(st);
         // A room from before every room kept an alarm (#559 H-1) gets one now, so it cannot outlive its TTL.
         if (!wantsClock(st) && (await this.ctx.storage.getAlarm()) === null) {
-          const at = alarmFor(st, Date.now());
+          const at = this.alarmTime(st, Date.now());
           await this.ctx.storage.setAlarm(at);
           this.alarmAt = at;
         }
@@ -480,10 +502,26 @@ export class MatchRoom {
     if (st) {
       const fx = expire(st, Date.now());
       if (fx.length > 0) await this.apply(fx);
+      // A public room's no-show and its face-off's end are dated like the TTL: asked by every handler and by the alarm.
+      if (this.meta?.public === true) {
+        const due = this.publicDue(st, Date.now());
+        if (due.length > 0) await this.apply(due);
+      }
       const forfeit = forfeitIfDue(st, Date.now());
       if (forfeit.length > 0) await this.apply(forfeit);
     }
     return st;
+  }
+
+  /** `alarmFor`, and for a public lobby no later than its no-show deadline or the face-off's end (GH-687 slice 1). */
+  private alarmTime(st: RoomState, nowMs: number): number {
+    const base = alarmFor(st, nowMs);
+    return this.meta?.public === true && st.status === 'lobby' ? Math.min(base, publicDueAt(st, this.meta.faceoffAtMs)) : base;
+  }
+  /** What a public lobby owes at `nowMs`: the no-show's end, or the match's start once the face-off has run. */
+  private publicDue(st: RoomState, nowMs: number): Effect[] {
+    const noShow = publicNoShow(st, nowMs);
+    return noShow.length > 0 ? noShow : publicStart(st, this.meta?.faceoffAtMs, nowMs, () => this.mintConfig(st));
   }
 
   // --- effects --------------------------------------------------------------
@@ -729,7 +767,7 @@ export class MatchRoom {
       this.clock = null;
       // Re-aimed: at the wipe if the room ended, else the armed close or the TTL.
       this.armAlarm();
-    } else if (!live && st !== null && st.status === 'ended' && this.alarmAt !== alarmFor(st, Date.now())) {
+    } else if (!live && st !== null && st.status === 'ended' && this.alarmAt !== this.alarmTime(st, Date.now())) {
       // A room that ended with no clock of its own (a lobby, an abandoned
       // match, a revived instance): its alarm is aimed at the wipe, once.
       this.armAlarm();
@@ -740,7 +778,7 @@ export class MatchRoom {
    *  cost of a lost arm is only R38's protection, until the next start. */
   private armAlarm(): void {
     if (this.st === null) return;
-    const at = alarmFor(this.st, Date.now());
+    const at = this.alarmTime(this.st, Date.now());
     this.alarmAt = at;
     this.ctx.storage.setAlarm(at).catch((e: unknown) => { console.error('MatchRoom: setAlarm failed', e); });
   }
@@ -779,7 +817,7 @@ export class MatchRoom {
       const st = await this.begin();   // the TTL, too: an abandoned lobby ends here
       if (st === null) return;
       if (st.status === 'ended') {
-        if (Date.now() >= alarmFor(st, Date.now())) await this.purge();
+        if (Date.now() >= this.alarmTime(st, Date.now())) await this.purge();
         return;
       }
       const closed = closeIfDue(st, Date.now());
@@ -869,6 +907,7 @@ export class MatchRoom {
       this.armAlarm();
       return Response.json({ ok: true });
     }
+    if (pathname === CREATE_PUBLIC_PATH && req.method === 'POST') return this.createPublic(req);
     if (pathname === '/ws' && !st) {
       // #559 H-1: no room (never made, or wiped after it ended). The socket is
       // told so and closed, touching no storage: a seat that missed the end
@@ -890,8 +929,17 @@ export class MatchRoom {
     }
     // GH-954 W1: the Worker's watch route asks whether both seats are bots. Read-only.
     if (pathname === '/kinds') return Response.json({ kinds: (this.meta ?? legacyMeta({}, st)).kinds });
-    if (pathname === '/state') return Response.json({ status: st.status, seats: st.seats.filter((s) => s !== null).length });
+    if (pathname === '/state') {
+      const seats = st.seats.filter((s) => s !== null).length;
+      // GH-687 slice 1: a public room adds what the queue object asks for (it is never told by the room). A friend room's answer is unchanged.
+      const meta = this.meta;
+      if (meta?.public !== true || meta.offerId === undefined) return Response.json({ status: st.status, seats });
+      const pub: PublicRoomState = { offerId: meta.offerId, started: st.startedMs !== null, over: st.status === 'ended', missing: missingSeats(st), left: meta.left ?? [] };
+      return Response.json({ status: st.status, seats, public: pub });
+    }
     if (pathname === '/join' && req.method === 'POST') {
+      // GH-687 slice 1 (§5.2): a public room's seats are the two the queue named; there is no seat to take.
+      if (this.meta?.public === true) return new Response('public room', { status: 403 });
       // The body is read BEFORE the check-and-set below: an await between them lets a
       // second /join pass the same check (a non-storage await does not hold the input gate).
       let body: Record<string, unknown> = {};
@@ -919,6 +967,63 @@ export class MatchRoom {
       return new Response(null, { status: 101, webSocket: pair[0] } as UpgradeInit);
     }
     return new Response('not found', { status: 404 });
+  }
+
+  /** GH-687 slice 1 (§5.3): the face-off begins when the SECOND seat has said `hello`; the alarm is aimed at its end. */
+  private async beginFaceoff(st: RoomState): Promise<void> {
+    const meta = this.meta;
+    if (meta === null || meta.public !== true || meta.faceoffAtMs !== undefined || st.status !== 'lobby' || missingSeats(st).length > 0) return;
+    meta.faceoffAtMs = Date.now();
+    await this.ctx.storage.put('meta', meta);
+    this.armAlarm();
+  }
+
+  /** `POST https://room/create-public` (GH-687 slice 1, `queue/contract.ts`'s `CreatePublicBody`): the queue object mints a public
+   *  room with both seats pre-assigned. Reached only through the Worker's room stub: `handleMatch` never forwards it. Every
+   *  field is checked here as the contract states it, and a refusal creates nothing. An existing room is never touched:
+   *  409, naming the room's offer so the object can tell its own retried mint from a taken code. */
+  private async createPublic(req: Request): Promise<Response> {
+    // Read BEFORE the check-and-set, as /create reads it.
+    let body: Record<string, unknown> | null = null;
+    try { const v: unknown = await req.json(); if (typeof v === 'object' && v !== null) body = v as Record<string, unknown>; } catch { /* refused below */ }
+    if (this.st) return Response.json(this.meta?.public === true && this.meta.offerId !== undefined ? { offerId: this.meta.offerId } : {}, { status: 409 });
+    const bad = (why: string): Response => new Response(why, { status: 400 });
+    if (body === null) return bad('bad body');
+    const id = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= MAX_FIELD_CHARS;
+    if (!id(body.code) || !isCode(body.code) || !id(body.matchId) || !id(body.offerId) || !id(body.build)) return bad('bad body');
+    if (!isInst(body.inst)) return bad('bad inst');
+    // GH-2045 and §5.2: no kit claim and no declared bot, anywhere in the body or on a seat.
+    const rawSeats: unknown = body.seats;
+    if (!Array.isArray(rawSeats) || rawSeats.length !== 2) return bad('two seats');
+    for (const holder of [body, ...rawSeats as unknown[]]) {
+      if (typeof holder !== 'object' || holder === null) return bad('bad seat');
+      if (kitClaimRefusal(holder) !== null || (holder as Record<string, unknown>).kit !== undefined) return bad('kit not offered');
+      const h = holder as Record<string, unknown>;
+      if ((h.kind !== undefined && h.kind !== 'human') || h.botModel !== undefined) return bad('bot seat not offered');
+    }
+    const map = body.map;
+    if (typeof map !== 'string' || !(CASUAL_MAPS as readonly string[]).includes(map) || !versusMapAllowed(map)) return bad('map not offered');
+    if (body.matchup !== 'mirror' && body.matchup !== 'kdf' && body.matchup !== 'sarim') return bad('bad matchup');
+    const matchup = matchupField(body.matchup);
+    if (!matchupAllowed(matchup, map)) return bad('matchup not offered on this map');
+    const seats = (rawSeats as Record<string, unknown>[]).map((r) => ({ player: r.player, member: seatMemberShape(r.member) }));
+    const [a, b] = seats;
+    if (!id(a.player) || !id(b.player) || a.member === null || b.member === null) return bad('bad seat');
+    if (a.player === b.player || a.member.memberId === b.member.memberId) return bad('seats must differ');
+    const code = body.code;
+    const seed = this.seedFor !== null ? this.seedFor(code) | 0 : crypto.getRandomValues(new Uint32Array(1))[0] | 0;
+    this.st = createRoom(code, body.matchId, Date.now(), map, factionsOfMatchup(matchup));
+    this.meta = {
+      map, build: body.build, mode: 'versus', seed, callsigns: [callsignField(a.member.name), callsignField(b.member.name)], seat1Reserved: false,
+      tokens: mintTokens(), kinds: ['human', 'human'], pace: { kind: 'realtime' }, kit: 'matched', members: [a.member, b.member], botModels: [null, null],
+      inst: body.inst, public: true, offerId: body.offerId, players: [a.player, b.player],
+    };
+    this.ctx.storage.sql.exec(CREATE_SQL);
+    this.openSnapshotStore();
+    await this.ctx.storage.put('meta', this.meta);
+    await this.save();
+    this.armAlarm();
+    return Response.json({ ok: true }, { status: 201 });
   }
 
   // --- snapshots --------------------------------------------------------------
@@ -1088,6 +1193,13 @@ export class MatchRoom {
       }
       if (advisor !== null) { this.advisorMessage(ws, advisor, msg, now); return; }
       if (seat === null) { await this.hello(ws, st, msg); return; }
+      // GH-687 slice 1: a public room has no Ready step (the match starts after the face-off) and no free text (quick chat only).
+      if (this.meta?.public === true && (msg.t === 'ready' || msg.t === 'chat')) return;
+      // ...and a leave in the face-off is remembered, for `/state`'s `left`.
+      if (this.meta?.public === true && msg.t === 'bye' && st.status === 'lobby' && this.meta.left?.includes(seat) !== true) {
+        this.meta.left = [...(this.meta.left ?? []), seat].sort();
+        await this.ctx.storage.put('meta', this.meta);
+      }
       const effects = seatMessage(st, seat, msg, Date.now(), () => this.mintConfig(st));
       // The human's half of its pair: to its own advisor, never the other seat; nothing stored.
       if (msg.t === 'advisor') {
@@ -1138,11 +1250,15 @@ export class MatchRoom {
     const build = this.meta?.build ?? '';
     // The ticket verified above, so only a seat of THIS match learns the room's build, which the client bundle already carries.
     if (build === '' || msg.build !== build) { reply(ws, build === '' ? { t: 'error', code: 'build_mismatch' } : { t: 'error', code: 'build_mismatch', build }); shut(ws, 4002, 'build'); return; }
+    // GH-687 slice 1 (§5.2): `/advisor` mints its ticket without asking the room, so a public room refuses it here, in both scopes
+    // (and a spectator's ticket with it): only the two seats the queue named.
+    if (this.meta?.public === true && (ticket.role !== 'seat' || ticket.player !== this.meta.players?.[ticket.seat])) { reply(ws, { t: 'error', code: 'bad_ticket' }); shut(ws, 4001, 'bad ticket'); return; }
     if (ticket.role === 'advisor' && ticket.scope !== undefined) { this.advisorHello(ws, st, ticket.seat, ticket.scope, msg.from); return; }
     if (ticket.role === 'watch') { this.watchHello(ws, st, msg.from); return; }
     if (ticket.role !== 'seat') { reply(ws, { t: 'error', code: 'bad_ticket' }); shut(ws, 4001, 'bad ticket'); return; }
     (ws as HibernatingSocket).serializeAttachment({ seat: ticket.seat } satisfies SocketAttachment);
     await this.apply(seatJoin(st, ticket.seat, ticket.player, this.meta?.callsigns[ticket.seat] ?? '', Date.now(), () => this.readLogFrom(msg.from), msg.from), ws);
+    await this.beginFaceoff(st);
     // A seat that (re)joins is told the advisor badges it would otherwise have missed.
     const present = this.advisorsPresent();
     if (present.present.some((p) => p !== null)) reply(ws, present);
