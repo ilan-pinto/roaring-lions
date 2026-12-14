@@ -906,8 +906,9 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
 - **The hitch.** A living hull never draws its own parts (GH-2099 draws them through instanced sets) and its `WRECK_` subtree is
   hidden. The frame it dies, `releaseVehicleParts` hands the parts back to the clone and the wreck appears, so three compiled 4-5
   programs (the plain parts, their glint and `rl-unit-mark-3` variants, the charred `rl-soot` wreck) in that one frame, and the
-  wreck's shadow depth program a few frames later: 46-136 ms frames on ANGLE/Metal at the 150 and 400 checkpoints of
-  `backend-curve-gate.ts`, merge on or off (GH-2215's trace).
+  wreck's shadow depth program a few frames later. On ANGLE/Metal (M3 Pro) at the 150 and 400 checkpoints of
+  `backend-curve-gate.ts`, merge on or off, that frame read 46.2 and 48.0 ms with the machine quiet (1-minute load 6-15, the
+  GH-2217 A/B, the figures PR 2219 quotes) and up to 136 ms with it busy (load 16-46, GH-2215's runs).
 - **The cure.** `warmVehiclePrograms` (`units/program-warm.ts`) compiles them at a template's FIRST clone, before the silhouette joins:
   the clone as drawn, its death fade (`beginMeshDeathFade`'s transparent clones, since `opaque` is a program parameter), and a depth
   stand-in per shadow-casting part built as `WebGLShadowMap.getDepthMaterial` builds its own. It compiles with a 1x1 off-screen

@@ -4,8 +4,9 @@
  * A living hull never draws its own parts: GH-2099 draws them through instanced sets, and its wreck subtree is hidden. The frame it
  * dies, `releaseVehicleParts` hands the parts back to the clone (plain meshes, not instanced) and the wreck subtree appears (its
  * `WRECK_` meshes on the charred `rl-soot` material). None of those programs exists yet, so three compiles 4-5 of them inside that
- * one frame, and the shadow pass compiles the wreck's depth program a few frames later: 93-136 ms frames on ANGLE/Metal at the
- * 150 and 400 checkpoints of `backend-curve-gate.ts` (GH-2215's trace).
+ * one frame, and the shadow pass compiles the wreck's depth program a few frames later. On ANGLE/Metal (M3 Pro) at the 150 and
+ * 400 checkpoints of `backend-curve-gate.ts` that frame read 46.2 and 48.0 ms with the machine quiet (1-minute load 6-15, the
+ * GH-2217 A/B and the figures PR 2219 quotes), and up to 136 ms with it busy (load 16-46, GH-2215's runs).
  *
  * `warm` compiles them when the first clone of a template is set up -- at mission boot for a starting force -- so the death
  * finds them cached. `opaque` is itself a program parameter, so the death FADE (transparent clones of every material) is a second

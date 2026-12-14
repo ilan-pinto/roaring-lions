@@ -5,7 +5,9 @@ describe('longFrames (GH-2215)', () => {
   it('names the one frame over the threshold that a p95 of 90 samples hides, and the programs it compiled', () => {
     // 89 frames at 30 ms and one of 212 ms: the p95 (index 85 of the sorted 90) reads 30, and this must not.
     const samples = Array.from({ length: 90 }, (_, i) => (i === 41 ? 212 : 30));
-    const programs = Array.from({ length: 91 }, (_, i) => (i <= 41 ? 57 : 59));
+    // The count before frame 41 (index 41) and after it (index 42) differ by 2; index 43 holds a third value, so reading any index
+    // but i and i + 1 (`programs[i + 2]`, say) reports the wrong count.
+    const programs = Array.from({ length: 91 }, (_, i) => (i <= 41 ? 57 : i === 42 ? 59 : 64));
     expect(longFrames('synced', samples, programs)).toEqual([{ phase: 'synced', index: 41, ms: 212, newPrograms: 2 }]);
   });
 
