@@ -89,15 +89,16 @@ export const CENSUS_BUDGET: CensusBudget = {
   shadowTolerance: 0.02,
   // 31 measured, as `maxEmptyCalls` leaves room for a prop or two.
   maxEmptyShadowCalls: 35,
-  // GH-2067: foot figures leave the sun's depth pass below zoom 0.6, so the play-zoom figure above never moves. This is
-  // the same checkpoint read at zoom 0.5 (`FAR_CENSUS_ZOOM`): (122 - 31) / 267 = 0.341, 122 of the 1048 calls at the 300
-  // checkpoint being the sun's depth pass, against 238 at zoom 1. Read on SwiftShader, two pages, to the call (ci run
-  // 49232717280, the PR merged with dev after GH-2066). Was 0.416 (142 calls, run 49146966285) before a team's skinned role
-  // meshes drew merged (GH-2066): the merge took 20 more calls out of the zoomed-out pass, the casters the far cut leaves in
-  // (not named here by object; the far cut takes 116 out on this base, 238 - 122). Before dev's vehicle parts drew instanced
-  // (GH-2099) it was 1.948 (551 calls). Tolerance stays 2%, no wider than the play-zoom band (`draw-census.test.ts` pins that):
-  // CI read 122 on both pages, to the call, and the defect this band catches (foot figures back in the pass) reads 238, +127%.
-  farShadowPerUnit: 91 / 267,
+  // GH-2067: foot figures, living and dead, leave the sun's depth pass below zoom 0.6, so the play-zoom figure above
+  // never moves. This is the same checkpoint read at zoom 0.5 (`FAR_CENSUS_ZOOM`): (112 - 31) / 267 = 0.303, 112 of the
+  // 1048 calls at the 300 checkpoint being the sun's depth pass, against 238 at zoom 1. Read on SwiftShader, two pages, to
+  // the call (ci run 49244027057, the PR merged with dev after GH-2066). History, newest first: 122 (0.341, run 49232717280)
+  // while a body killed at play zoom kept casting zoomed out, the tech-artist's defect, 10 calls; 142 (0.416, run
+  // 49146966285) before a team's skinned role meshes drew merged (GH-2066), 20 calls; 551 (1.948) before dev's vehicle
+  // parts drew instanced (GH-2099). Tolerance stays 2%, no wider than the
+  // play-zoom band (`draw-census.test.ts` pins that): CI read 112 on both pages, to the call; the corpses back in the pass
+  // read 122, +12%, and the foot figures back read 238, +155%.
+  farShadowPerUnit: 81 / 267,
   farShadowTolerance: 0.02,
 };
 

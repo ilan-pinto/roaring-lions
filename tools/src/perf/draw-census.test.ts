@@ -62,9 +62,10 @@ describe('the far-zoom shadow reading (GH-2067)', () => {
   });
 });
 
-/** Zoom 0.5 on the combined tree: CI ci.yml run 49232717280 (GH-2067 merged with dev after GH-2066, at 8297868c2), two pages
- *  agreeing to the call: 122 of the 1048 calls are the sun's depth pass, against 142 before the skinned merge. A LITERAL. */
-const FAR_COMBINED = 122;
+/** Zoom 0.5 on the combined tree: CI ci.yml run 49244027057 (head 0d75e4614: GH-2067 merged with dev after GH-2066, the
+ *  dead following the far state), two pages agreeing to the call: 112 of the 1048 calls are the sun's depth pass. 122
+ *  before the corpses followed (run 49232717280), 142 before the skinned merge (run 49146966285). A LITERAL. */
+const FAR_COMBINED = 112;
 
 describe('the shipped pin (GH-2066 with GH-2099 and GH-2067)', () => {
   // Play zoom: CI ci.yml run 49153139901 (GH-2066 merged with dev at 4cee6537f), SwiftShader, two pages agreeing to the call:
@@ -85,6 +86,9 @@ describe('the shipped pin (GH-2066 with GH-2099 and GH-2067)', () => {
   });
   it("refuses the zoomed-out pass as it read before the skinned merge: 142 calls, the old pin's own reading", () => {
     expect(censusVerdict(ci(1048, 238, 142), CENSUS_BUDGET, []).kind).toBe('over-budget');
+  });
+  it('refuses the corpses back in the zoomed-out pass: 122 calls, the reading while a dead figure kept casting', () => {
+    expect(censusVerdict(ci(1048, 238, 122), CENSUS_BUDGET, []).kind).toBe('over-budget');
   });
   it('refuses the foot figures back in the zoomed-out pass: the far census reading what play zoom reads', () => {
     // FAR_SHADOW_ZOOM 0.0 (the mutation run on CI at 2444f72d1): every figure keeps casting at zoom 0.5
