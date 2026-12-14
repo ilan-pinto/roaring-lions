@@ -1,12 +1,16 @@
 /**
  * GH-2067 (Performance C3): far figures leave the sun's shadow pass.
  *
- * The shadow pass draws every casting mesh of every living figure again from the sun: 3.745 calls per living unit at the
- * 300 checkpoint (`CENSUS_BUDGET.shadowPerUnit`), and the census camera sits at zoom 0.5. At that zoom a foot figure's
- * shadow is a small smear (about 0.42 tile long, a 0.6-tile figure under the 55 degree sun, so roughly 13 px by 3 px at
- * 32 px a tile), which reads as a texture on the ground rather than as a shadow. So below `FAR_SHADOW_ZOOM`
- * an infantry figure's casting meshes stop casting; at and above `FAR_SHADOW_ZOOM_NEAR` (the play zoom the lead judges
- * at) they cast exactly as before, to the bit.
+ * The shadow pass draws every casting mesh of every foot figure again from the sun. When the camera is zoomed far out, a
+ * foot figure's shadow is a small smear (about 0.42 tile long, a 0.6-tile figure under the 55 degree sun, so roughly 13 px
+ * by 3 px at zoom 0.5, 32 px a tile), which reads as a texture on the ground rather than as a shadow. So below
+ * `FAR_SHADOW_ZOOM` an infantry figure's casting meshes stop casting; at and above `FAR_SHADOW_ZOOM_NEAR` (the play zoom
+ * the lead judges at) they cast exactly as before, to the bit. The main `perf:census` reading is at play zoom and does not
+ * move; only its extra far reading, the same checkpoint at zoom 0.5 (`CENSUS_BUDGET.farShadowPerUnit`), sees the cut.
+ *
+ * A dead figure is still a foot figure: a dying body, a ragdoll and a corpse follow the same state (`followFarShadow`),
+ * whatever the zoom was when it died, so a body killed while zoomed out casts again at play zoom and one killed at play
+ * zoom leaves the pass when the camera zooms out.
  *
  * Presentation only: nothing here reads or writes the sim. Vehicles, buildings and the swarm keep their shadows (they are
  * large at any zoom). The flip is a per-figure marker on the entity root, so a frame at a steady zoom costs one property
@@ -31,7 +35,7 @@ export function nextFarShadow(wasFar: boolean, zoom: number): boolean {
 
 /** `userData` key: the meshes under this root that WE turned off, so turning back on restores only those. */
 const OFF_KEY = 'rlFarShadowOff';
-/** `userData` key on the root: the state last applied (absent: never applied, which is near). */
+/** `userData` key on the root: the state last applied (absent: never seen by `setFarShadow`, so not known as a foot figure). */
 const STATE_KEY = 'rlFarShadow';
 
 /**
@@ -41,7 +45,13 @@ const STATE_KEY = 'rlFarShadow';
  */
 export function setFarShadow(root: THREE.Object3D, far: boolean): number {
   const ud = root.userData as Record<string, unknown>;
-  if ((ud[STATE_KEY] === true) === far) return 0;
+  const was = ud[STATE_KEY];
+  // A root seen for the first time near is marked (so `followFarShadow` knows it for a foot figure) and needs no walk.
+  if (was === undefined && !far) {
+    ud[STATE_KEY] = false;
+    return 0;
+  }
+  if (was !== undefined && (was === true) === far) return 0;
   ud[STATE_KEY] = far;
   let changed = 0;
   root.traverse((o) => {
@@ -59,4 +69,14 @@ export function setFarShadow(root: THREE.Object3D, far: boolean): number {
     }
   });
   return changed;
+}
+
+/**
+ * `setFarShadow` for a root that has already been through it, and only such a root: a foot figure, alive or dead (every
+ * living figure takes the state on its first drawn frame, and a body settled from a load takes it when it is built).
+ * A vehicle's wreck, never put through `setFarShadow`, is left as it is: one property read. Returns how many meshes changed.
+ */
+export function followFarShadow(root: THREE.Object3D, far: boolean): number {
+  if (!(STATE_KEY in root.userData)) return 0;
+  return setFarShadow(root, far);
 }

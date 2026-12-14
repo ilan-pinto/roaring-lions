@@ -1,5 +1,5 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["Zoomed far out, foot soldiers no longer cast their tiny shadows, so big fights run smoother."]
+  "fixes": ["Zoomed far out, foot soldiers no longer cast their tiny shadows."]
 }

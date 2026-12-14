@@ -175,7 +175,7 @@ import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, with
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
 import { fitShadowBox, type ShadowFitMode, type ShadowFitResult } from './shadow-fit';
-import { nextFarShadow, setFarShadow } from './units/far-shadow';
+import { followFarShadow, nextFarShadow, setFarShadow } from './units/far-shadow';
 import { WORLD_PER_LEVEL as SHADOW_WORLD_PER_LEVEL } from './terrain/shared';
 import {
   BOUNCE_KEY,
@@ -4490,6 +4490,8 @@ export class ThreeRenderer implements Renderer {
       this.pendingSettle.delete(id);
       budget--;
       const entity = instantiateMeshUnit(pickMeshVariant(variants, id), type.id, id);
+      // GH-2067: a settled body is a foot figure; it takes the far-shadow state here and follows it (`followFarShadowDead`).
+      setFarShadow(entity.root, this.farShadow);
       const x = fx.toNumber(st.posX[id]);
       const y = fx.toNumber(st.posY[id]);
       entity.root.position.set(x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y), y);
@@ -11551,6 +11553,20 @@ export class ThreeRenderer implements Renderer {
     this.stepRagdolls();
     this.stepMeshDeaths(dtSeconds);
     this.stepMeshEvacs(dtSeconds);
+    this.followFarShadowDead();
+  }
+
+  /**
+   * GH-2067: a dead foot figure follows the far-shadow state like a living one -- the dying, the ragdolls, the corpses and
+   * the departing. `followFarShadow` skips any root that is not a foot figure (a vehicle's wreck), and a root already in
+   * the state costs one property read.
+   */
+  private followFarShadowDead(): void {
+    const far = this.farShadow;
+    for (const d of this.meshDying) followFarShadow(d.entity.root, far);
+    for (const root of this.ragdollRoots) followFarShadow(root, far);
+    for (const w of this.meshWrecks) followFarShadow(w.root, far);
+    for (const d of this.meshDeparting) followFarShadow(d.entity.root, far);
   }
 
   /**

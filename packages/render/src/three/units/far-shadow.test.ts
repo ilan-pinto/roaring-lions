@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { FAR_SHADOW_ZOOM, FAR_SHADOW_ZOOM_NEAR, nextFarShadow, setFarShadow } from './far-shadow';
+import { FAR_SHADOW_ZOOM, FAR_SHADOW_ZOOM_NEAR, followFarShadow, nextFarShadow, setFarShadow } from './far-shadow';
 
 /** A figure like the ramp-built ones: two casting body meshes, one casting kit part, and a non-casting silhouette outline. */
 function figure(): { root: THREE.Group; casters: THREE.Mesh[]; silhouette: THREE.Mesh } {
@@ -91,5 +91,21 @@ describe('GH-2067: setFarShadow', () => {
     expect(drawn()).toBe(0);
     setFarShadow(root, false);
     expect(drawn()).toBe(3);
+  });
+});
+
+describe('GH-2067: followFarShadow, the dead follow the state', () => {
+  it('leaves a root the cut never saw (a vehicle wreck) casting, far or near', () => {
+    const { root, casters } = figure();
+    expect(followFarShadow(root, true)).toBe(0);
+    expect(casters.every((m) => m.castShadow)).toBe(true);
+  });
+  it('knows a figure that was only ever near (marked without a walk) and takes it far, then back', () => {
+    const { root, casters } = figure();
+    expect(setFarShadow(root, false)).toBe(0);
+    expect(followFarShadow(root, true)).toBe(3);
+    expect(casters.every((m) => !m.castShadow)).toBe(true);
+    expect(followFarShadow(root, false)).toBe(3);
+    expect(casters.every((m) => m.castShadow)).toBe(true);
   });
 });
