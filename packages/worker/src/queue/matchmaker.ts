@@ -46,6 +46,9 @@ export const KEEP_ENDED_MS = 10 * 60_000;
 export const POLL_AFTER_MS = PUBLIC_NO_SHOW_MS + PUBLIC_FACEOFF_MS + 5000;
 export const RETRY_AFTER_MS = 30_000;
 const POLICY_CLOSE = 1008;
+/** `offer.outcome`: how a polled room ended. */
+const ROOM_STARTED = 1;
+const ROOM_NOT_STARTED = 2;
 
 interface Queued { build: string; sides: Side[]; maps: CasualMap[]; at: number; newcomer: boolean; last?: string; stage: number }
 /** An open offer. `map`, `matchup` and `seat` are the draw (pairing's), kept so the mint reads them back and draws nothing. */
@@ -183,22 +186,26 @@ export class Matchmaker {
   private async join(e: Entry, msg: Extract<ClientMsg, { t: 'join' }>, now: number): Promise<void> {
     if (e.att.offer !== undefined) return;   // an offer is open: a join says nothing
     const secret = this.env.TICKET_SECRET ?? '';
-    const { started, cooldownUntil } = this.store.standing(e.att.h);
-    if (cooldownUntil > now) { this.closeWith(e, 'cooldown', cooldownUntil); return; }
-    // The member is in a live public room (from the mint until its end).
+    // The member is in a live public room (from the mint until its end). Asking the room can END it, and ending it can WRITE a
+    // cooldown (a face-off leaver, a no-show): so the standing is read AFTER that, never before (review F1).
     const live = this.store.busyOffer(e.att.h, now);
     if (live !== null && !(await this.roomIsOver(live, now))) { this.closeWith(e, 'busy'); return; }
+    const { started, cooldownUntil } = this.store.standing(e.att.h);
+    if (cooldownUntil > now) { this.closeWith(e, 'cooldown', cooldownUntil); return; }
     const others = this.entries().filter((o) => o.ws !== e.ws);
     if (others.filter((o) => o.att.q !== undefined).length >= QUEUE_LIMITS.queueSize) { this.closeWith(e, 'full'); return; }
+    const lastRoom = this.store.lastRoom(e.att.h, now);
     let at = now;
     if (msg.requeue !== undefined) {
       const tok = await verifyRequeue(secret, e.att.head.memberId, msg.requeue, now);
-      // A valid token for THIS member restores the enqueue time, once: its nonce is spent as it is read.
-      if (tok !== null && this.store.spendNonce(tok.nonce, tok.exp)) at = Math.min(tok.at, now);
+      // A valid token for THIS member restores the enqueue time, once (its nonce is spent as it is read), and ONLY when the room it
+      // was issued for ended WITHOUT starting (a no-show, a face-off leave): the wait is the player's, not the room's reward. After a
+      // match that was PLAYED the wait starts again at now, so the rematch hold, the newcomer pool and the band clocks all hold (F3).
+      if (tok !== null && lastRoom?.outcome === ROOM_NOT_STARTED && this.store.spendNonce(tok.nonce, tok.exp)) at = Math.min(tok.at, now);
     }
     // One live entry per member: a second join replaces the first.
     for (const o of others) if (o.att.h === e.att.h) { if (o.att.offer !== undefined) await this.cancelOffer(o.att.offer.id, o.ws); this.closeWith(o, 'replaced'); }
-    const last = this.store.lastOpponent(e.att.h, now) ?? undefined;
+    const last = lastRoom?.opponent;
     e.att.q = { build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
     this.save(e);
     const waiting = others.filter((o) => o.att.q !== undefined).length + 1;
@@ -349,7 +356,7 @@ export class Matchmaker {
       for (const p of pair) this.closeWith(p, res.why === 'cap' ? 'cap' : 'unavailable', res.why === 'cap' ? nextMidnight(now) : undefined);
       return;
     }
-    this.store.putOffer({ id: res.offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, pollAt: now + POLL_AFTER_MS, tries: 0 });
+    this.store.putOffer({ id: res.offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, pollAt: now + POLL_AFTER_MS, tries: 0, outcome: 0 });
     for (const [i, p] of seats.entries()) {
       const requeue = await signRequeue(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs);
       send(p.ws, { t: 'matched', code: res.code, seat: i === 0 ? 0 : 1, ticket: res.tickets[i] as string, requeue });
@@ -414,20 +421,24 @@ export class Matchmaker {
   /** Applies what the room says (once: `pollAt` 0 is a done check) and answers whether the room is over. A room that is gone counts as over. */
   private applyState(o: OfferRow, st: PublicRoomState | null, now: number, final: boolean): boolean {
     const p = st?.public;
-    const pending = o.pollAt > 0;
-    if (p === undefined) { this.store.finishOffer(o.id, now, KEEP_ENDED_MS, pending); return true; }
-    if (pending && p.started) {
-      this.store.addStarted(o.s0, now, QUEUE_LIMITS.newcomerStarted);
-      this.store.addStarted(o.s1, now, QUEUE_LIMITS.newcomerStarted);
-    } else if (pending && p.over) {
-      // Over without starting: a seat that never said hello, or left in the face-off, takes the decline cooldown; the one who stayed
-      // takes none, and both are free (busy is cleared below).
-      for (const seat of new Set([...p.missing, ...p.left])) this.store.setCooldown(seat === 0 ? o.s0 : o.s1, now + QUEUE_LIMITS.cooldownMs, now);
+    if (p === undefined) { this.store.finishOffer(o.id, now, KEEP_ENDED_MS, 0, true); return true; }
+    const done = p.started || p.over;
+    if (done) {
+      // The check is claimed in the SAME write that marks it done (`WHERE poll_at > 0`): of a poll and a busy rejoin that race,
+      // exactly one is the claimant, and only the claimant credits or penalises (review F7).
+      const claimed = this.store.finishOffer(o.id, now, KEEP_ENDED_MS, p.started ? ROOM_STARTED : ROOM_NOT_STARTED, p.over);
+      if (claimed && p.started) {
+        this.store.addStarted(o.s0, now, QUEUE_LIMITS.newcomerStarted);
+        this.store.addStarted(o.s1, now, QUEUE_LIMITS.newcomerStarted);
+      } else if (claimed) {
+        // Over without starting. A seat that LEFT the face-off takes the decline cooldown, and when anyone left, `missing` is ignored:
+        // one seat's bye must never put the no-show penalty on a seat that had not arrived yet (review F2). Otherwise the seats that
+        // never said hello. The one who stayed takes none, and both are free (busy is cleared by the claim).
+        const guilty = p.left.length > 0 ? p.left : p.missing;
+        for (const seat of new Set(guilty)) this.store.setCooldown(seat === 0 ? o.s0 : o.s1, now + QUEUE_LIMITS.cooldownMs, now);
+      }
     }
-    const done = pending && (p.started || p.over);
-    if (p.over) this.store.finishOffer(o.id, now, KEEP_ENDED_MS, done);
-    else if (done) this.store.setPoll(o.id, 0, o.tries);
-    if (final && pending && !done) this.retryOnce(o, now);
+    if (final && o.pollAt > 0 && !done) this.retryOnce(o, now);
     return p.over;
   }
 

@@ -339,6 +339,66 @@ describe('the room is POLLED: the post-mint check and the busy rejoin', () => {
     void B;
   });
 
+  it('F1: a face-off leaver who rejoins 1 s after the bye, before any poll, is closed{cooldown} with the time it ends', async () => {
+    const q = await makeQueue();
+    const { body, A } = await playOne(q, 1, 2);
+    q.rooms.setPublic(body.code, { over: true, left: [matchedOf(A.ws).seat] });
+    await q.advance(1000);
+    const again = await q.join(1);
+    const closed = lastOf(again.ws, 'closed');
+    expect(closed?.reason).toBe('cooldown');
+    expect(closed?.until).toBe(T0 + 1000 + 60_000);
+    expect(lastOf(again.ws, 'queued')).toBeUndefined();
+  });
+
+  it('F1: a no-show who rejoins between 30 s and the poll is closed{cooldown}; the member who came is admitted', async () => {
+    const q = await makeQueue();
+    const { body, A, B } = await playOne(q, 1, 2);
+    q.rooms.setPublic(body.code, { over: true, missing: [matchedOf(B.ws).seat] });
+    await q.advance(35_000);
+    expect(lastOf((await q.join(2)).ws, 'closed')?.reason).toBe('cooldown');
+    expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
+    void A;
+  });
+
+  it('F2: a room that reports missing [1] and left [0] penalises seat 0\'s member ONLY', async () => {
+    const q = await makeQueue();
+    const { body, A, B } = await playOne(q, 1, 2);
+    q.rooms.setPublic(body.code, { over: true, missing: [1], left: [0] });
+    await q.advance(POLL + 1);
+    const [seat0, seat1] = matchedOf(A.ws).seat === 0 ? [A, B] : [B, A];
+    expect(lastOf((await q.join(seat0 === A ? 1 : 2)).ws, 'closed')?.reason).toBe('cooldown');
+    expect(lastOf((await q.join(seat1 === A ? 1 : 2)).ws, 'queued')).toBeDefined();
+  });
+
+  it('F7: the check is claimed once: a poll and a busy rejoin that both read a started room credit each member ONCE', async () => {
+    const q = await makeQueue();
+    const { body } = await playOne(q, 1, 2);
+    q.rooms.setPublic(body.code, { started: true });
+    const h1 = await memberHash(q.secret, 'member-1');
+    const row = q.mm['store'].busyOffer(h1, q.clock.t);
+    if (row === null) throw new Error('no offer row');
+    const st = { status: 'running', seats: 2, public: { offerId: row.id, started: true, over: false, missing: [], left: [] } };
+    const apply = (): boolean => q.mm['applyState'](row, st, q.clock.t, true);   // the SAME stale row twice: the race
+    apply();
+    apply();
+    expect(startedOf(q, h1)).toBe(1);
+    expect(startedOf(q, await memberHash(q.secret, 'member-2'))).toBe(1);
+  });
+
+  it('F3: after a match that was PLAYED, a requeue token does not restore the wait: the same two are not offered to each other at once', async () => {
+    const q = await makeQueue();
+    const { body, A, B } = await playOne(q, 1, 2);
+    const [ta, tb] = [matchedOf(A.ws).requeue, matchedOf(B.ws).requeue];
+    q.rooms.setPublic(body.code, { started: true, over: true });
+    await q.advance(61_000);                                          // past the poll, and past the 60 s a restored wait would have
+    const a2 = await q.join(1, { requeue: ta });
+    const b2 = await q.join(2, { requeue: tb });
+    expect(att(a2.ws)?.q?.at).toBe(q.clock.t);
+    expect(lastOf(a2.ws, 'found')).toBeUndefined();
+    expect(lastOf(b2.ws, 'found')).toBeUndefined();
+  });
+
   it('unreachable, 404, a stranger\'s room or not begun: no credit and no penalty; unreachable is retried ONCE at the next wake, then dropped', async () => {
     const q = await makeQueue();
     const { body } = await playOne(q, 1, 2);
