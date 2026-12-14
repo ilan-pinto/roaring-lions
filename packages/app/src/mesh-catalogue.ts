@@ -366,7 +366,7 @@ export const BUILDING_MESHES: Readonly<
     }
   >
 > = {
-  shanty: { idle: 'buildings/shanty.glb', wreck: 'buildings/shanty_wreck.glb' },
+  shanty: { idle: 'buildings/shanty.glb', wreck: 'buildings/shanty_wreck.glb', lod1: 'buildings/shanty_lod1.glb' },
   house: { idle: 'buildings/house.glb', wreck: 'buildings/house_wreck.glb', lod1: 'buildings/house_lod1.glb' },
   warehouse: { idle: 'buildings/warehouse.glb', wreck: 'buildings/warehouse_wreck.glb' },
   apartment: { idle: 'buildings/apartment.glb', wreck: 'buildings/apartment_wreck.glb' },

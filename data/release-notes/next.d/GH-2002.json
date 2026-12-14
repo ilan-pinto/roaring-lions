@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["Muzzle flashes no longer change how a battlefield is lit when a fight breaks out off screen."]
-}

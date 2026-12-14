@@ -9,6 +9,7 @@ import { showSkirmish } from './skirmish';
 import { versusMaps } from './versus-maps';
 import { routes } from '../shell/links';
 import type { ParsedWorld } from '../campaign';
+import { t } from '../i18n/t';
 
 const GROUNDS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l', 'long_crest'];
 const FACTION_GROUNDS = ['tel_marum', 'wadi_tarfan', 'wadi_tarfan_l'];
@@ -72,5 +73,42 @@ describe('the skirmish screen walks every versus map and both factions', () => {
       await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
       expect(playComputer).toHaveBeenCalledWith(expect.objectContaining({ map: 'wadi_tarfan', matchup: side }));
     }
+  });
+});
+
+// GH-2202 (Multiplayer B2b): the computer's level. Every oracle is a literal.
+describe('the skirmish setup offers the computer level', () => {
+  const LEVELS = [
+    ['easy', 'Easy'],
+    ['medium', 'Medium'],
+    ['hard', 'Hard'],
+  ] as const;
+
+  it('shows Easy, Medium and Hard, from the existing catalogue labels, Medium picked first', () => {
+    const { stage } = mount();
+    const radios = [...stage.querySelectorAll<HTMLInputElement>('input[name="rl-skirmish-level"]')];
+    expect(radios.map((r) => r.value)).toEqual(['easy', 'medium', 'hard']);
+    expect(radios.map((r) => r.closest('label')?.textContent)).toEqual(['Easy', 'Medium', 'Hard']);
+    expect(radios.filter((r) => r.checked).map((r) => r.value)).toEqual(['medium']);
+    expect(stage.querySelector('legend')?.textContent).toBe('Computer level');
+  });
+
+  it('the first start, with no pick, asks for Medium', async () => {
+    const { stage, playComputer, navigate } = mount();
+    stage.querySelector<HTMLButtonElement>('[data-map="tel_marum"] button[data-matchup="mirror"]')!.click();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(playComputer).toHaveBeenCalledWith(expect.objectContaining({ level: 'medium' }));
+  });
+
+  it.each(LEVELS)('picking %s reaches the request, and its blurb is the one on the screen', async (id, label) => {
+    const { stage, playComputer, navigate } = mount();
+    const radio = stage.querySelector<HTMLInputElement>(`input[data-level="${id}"]`)!;
+    radio.checked = true;
+    radio.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(radio.closest('label')?.textContent).toBe(label);
+    expect(stage.querySelector('.rl-skirmish__level-blurb')?.textContent).toBe(t(`versus.cpu.level.${id}.blurb`));
+    stage.querySelector<HTMLButtonElement>('[data-map="wadi_tarfan"] button[data-matchup="kdf"]')!.click();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(playComputer).toHaveBeenLastCalledWith(expect.objectContaining({ map: 'wadi_tarfan', matchup: 'kdf', level: id }));
   });
 });

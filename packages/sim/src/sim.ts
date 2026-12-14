@@ -97,6 +97,7 @@ import {
   TUNNEL_ENTER_RANGE_SQ,
   type TunnelRouteJson,
 } from './tunnels';
+import { CELL_SHIFT, DetectionGrid, reachTiles } from './detection-grid';
 import {
   K_DETECT,
   CONTACT_DECAY,
@@ -1686,6 +1687,26 @@ export interface DetectionDebug {
 
 const PROJ_CAP = 1024;
 const MAX_STRUCTURES = 256;
+/**
+ * The tile that holds the mean of `n` raw Q16.16 positions whose sum is `sum` (GH-1807), on a map `extent` tiles across,
+ * with a tie rule that survives the half-turn. A versus map is point-symmetric: the world turned through its centre maps
+ * a position x to extent - x, and a tile i to extent - 1 - i. The tile holding a mean position m is floor(m), which
+ * turns into the tile holding the turned mean EXCEPT when m is exactly a whole number, where the mean sits on the edge
+ * between two tiles and floor takes the higher one in both worlds (one tile off in the turned world). Such a mean is
+ * common (two units on adjacent tile centres). There the tile nearer the map centre wins, which is the same tile in both
+ * worlds' terms; a mean exactly at the map centre has no symmetric answer (a half-turn maps the group onto itself) and
+ * takes the higher tile. A position is never negative in play (a unit stands on the map), so `sum % d` is the plain
+ * remainder; nothing here clamps, and off the map the tile would round toward zero, as the old divide did. Integer
+ * arithmetic only (invariant 2), the idiom of `fixed.ts:119`.
+ */
+function tileOfMean(sum: number, n: number, extent: number): number {
+  const d = n * ONE;
+  const rem = sum % d;
+  const q = (sum - rem) / d;
+  if (rem !== 0) return q;
+  return 2 * q > extent ? q - 1 : q;
+}
+
 /** Queued path points per unit. Enough for a route around a block; a cap
  *  keeps the storage flat and the hash cheap. */
 const MAX_WAYPOINTS = 8;
@@ -1821,6 +1842,15 @@ export interface SepDiag {
   log: Int32Array;
 }
 const SEP_DIAG = new WeakMap<object, SepDiag>();
+/** GH-24: each Sim's detection bucket grid and its tests-only full-scan switch. Kept OFF the instance, as `SEP_DIAG`
+ *  is, so the snapshot census never sees it and the snapshot schema digest (which every save carries) does not move:
+ *  the grid's contents are rebuilt at the top of every stepDetection and the switch changes no outcome, so neither is
+ *  match state. A restored Sim gets a fresh grid on its first tick. */
+interface DetectionScan {
+  grid: DetectionGrid;
+  all: boolean;
+}
+const DET_SCAN = new WeakMap<object, DetectionScan>();
 
 export class Sim {
   readonly width: number;
@@ -4985,6 +5015,23 @@ export class Sim {
     return this.civFire[id] === 1;
   }
 
+  /** GH-24, tests only: `'all'` makes stepDetection scan every target for every observer (the pre-grid loop),
+   *  `'grid'` (the default) reads targets from the bucket grid, with cells of 2^`cellShift` tiles. Every choice
+   *  gives the same world bit for bit; the equivalence test (`detection-grid.test.ts`) runs them against each other. */
+  debugDetectionScan(mode: 'grid' | 'all', cellShift = CELL_SHIFT): void {
+    DET_SCAN.set(this, { grid: new DetectionGrid(this.width, this.height, this.capacity, cellShift), all: mode === 'all' });
+  }
+
+  /** GH-24: this Sim's detection grid and switch (DET_SCAN), made on first use: once per Sim, never per tick. */
+  private detectionScan(): DetectionScan {
+    let d = DET_SCAN.get(this);
+    if (d === undefined) {
+      d = { grid: new DetectionGrid(this.width, this.height, this.capacity), all: false };
+      DET_SCAN.set(this, d);
+    }
+    return d;
+  }
+
   /** Dev/test hook: remove a unit as if destroyed (sandbox tooling). */
   debugKill(id: number): void {
     if (this.alive[id] === 1) this.destroy(id, -1, 'other', '');
@@ -5715,12 +5762,16 @@ export class Sim {
     // reads `formation` except through this index.
     const tplIdx = this.templateFor(cmd);
     const members: FormationUnit[] = [];
+    // GH-1807: the plain order's origin is the mean of the members' RAW positions, summed in Fx and read once as a tile
+    // (`tileOfMean`), not the mean of each member's floored tile. Flooring each member first, then dividing with
+    // truncation, rounded the origin toward low x and y in BOTH ends of a point-symmetric map, so the half-turned world
+    // framed its group a tile off the exact image and the two ends sat at different slots.
     let sumX = 0;
     let sumY = 0;
     // The same centroid over the members a template places (class not none), for the template branch. Summed in
     // raw Fx and floored ONCE, after the divide (GH-859 P1c): flooring each member's tile first rounds both ends
-    // of a point-symmetric map toward low x and y, so the frame was not end-symmetric. (`sumX`/`sumY`, the plain
-    // order's floored centroid, are left as they are: that is the base game, and touching it moves every pin.)
+    // of a point-symmetric map toward low x and y, so the frame was not end-symmetric. (GH-1807 gave the plain order and
+    // the loose units the same treatment, with a tie rule that is also end-symmetric: `tileOfMean`.)
     let tSumX = 0;
     let tSumY = 0;
     let tCount = 0;
@@ -5769,19 +5820,17 @@ export class Sim {
           ? this.wpY[id * MAX_WAYPOINTS + n - 1]
           : this.goalY[id]
         : this.posY[id];
-      const ix = fx.toInt(fromX);
-      const iy = fx.toInt(fromY);
-      sumX += ix;
-      sumY += iy;
+      sumX += fromX;
+      sumY += fromY;
       // Side 2 (civilians, neutrals) is never placed; class none ignores the order.
       if (tSeen !== null && utype.fmClass !== FM_CLASS_NONE && this.side[id] <= 1 && !tSeen.has(id)) {
         tSeen.add(id);
         if (leaves !== null && loose !== null && fmExcludes(leaves, utype.fmClass)) {
           // Left out: not counted toward `min_members`, not in the template's centroid; the plain grid's own
-          // floored-tile centroid, over these units alone (a separate plain order's), is what frames its rows.
+          // origin (`tileOfMean`), over these units alone (a separate plain order's), is what frames its rows.
           loose.push(member);
-          lSumX += ix;
-          lSumY += iy;
+          lSumX += fromX;
+          lSumY += fromY;
         } else {
           tSumX += fromX;
           tSumY += fromY;
@@ -5919,8 +5968,8 @@ export class Sim {
           ],
           clickX: fgx,
           clickY: fgy,
-          fromX: (lSumX - (lSumX % ln)) / ln,
-          fromY: (lSumY - (lSumY % ln)) / ln,
+          fromX: tileOfMean(lSumX, ln, this.width),
+          fromY: tileOfMean(lSumY, ln, this.height),
           units: loose,
           reserved: reservedOut,
         });
@@ -5946,15 +5995,11 @@ export class Sim {
         ],
         clickX: fgx,
         clickY: fgy,
-        // The tree's integer-divide idiom (`fixed.ts:119`), not a float
-        // divide truncated: subtracting the remainder first leaves a
-        // dividend exactly divisible by `n`, so no float is ever produced
-        // to be rounded on the way past. `Math.trunc` is banned in this
-        // package (invariant 2), and `| 0` would have been bit-identical
-        // here — this says what it means instead of relying on the
-        // dividend staying non-negative and inside 2^31.
-        fromX: (sumX - (sumX % n)) / n,
-        fromY: (sumY - (sumY % n)) / n,
+        // GH-1807: the tile that holds the members' mean position, with an end-symmetric tie (`tileOfMean`): the
+        // half-turned group gets the half-turned origin, so the approach axis and the slot grid are the same frame
+        // turned through the map centre.
+        fromX: tileOfMean(sumX, n, this.width),
+        fromY: tileOfMean(sumY, n, this.height),
         units: members,
         // An order's ids are single-side by construction (a player or a
         // script never mixes sides in one command), so the first member
@@ -7904,11 +7949,53 @@ export class Sim {
     return false;
   }
 
+  /**
+   * One observation of `tgt` by `obs` for stepDetection: detectionPair's sight test with the observer's per-call
+   * terms (`sightSq`, `optics`, `lift`) hoisted, and no result object. Writes only (oSide, tgt)'s slots, so the
+   * order of targets inside one observer changes nothing (GH-24).
+   */
+  private observeTarget(obs: number, oSide: number, tgt: number, sightSq: Fx, optics: Fx, lift: number, cap: number): void {
+    // The observer at its window (G1, B6): a garrisoned observer looks out of
+    // the tile nearest the target. detectionFrom puts the target at ITS window.
+    this.eyePoint(obs, this.posX[tgt], this.posY[tgt]);
+    if (!this.detectionFrom(this.eyeX, this.eyeY, sightSq, optics, lift, tgt)) return;
+    const p = this.detP;
+    const k = oSide * cap + tgt;
+    this.seenThisTick[k] = 1;
+    if (p > this.bestObserverP[k]) {
+      this.bestObserverP[k] = p;
+      this.bestObserver[k] = obs;
+    }
+    this.lastSeenX[k] = this.posX[tgt];
+    this.lastSeenY[k] = this.posY[tgt];
+    this.lastSeenValid[k] = 1;
+    const c = this.contact[k];
+    this.contact[k] = fx.add(c, fx.mul(fx.sub(ONE, c), p));
+  }
+
+  /** Unit `i`'s sight radius (Fx tiles): the radius `sightSqOf` squares. */
+  private sightOf(i: number): Fx {
+    const t = this.unitTypes[this.typeIdx[i]];
+    const a = this.garrisonAura(i);
+    if (a === null || a.sightBonus === 0) return t.sight;
+    return fx.add(t.sight, a.sightBonus);
+  }
+
   private stepDetection(): void {
     const cap = this.capacity;
     this.seenThisTick.fill(0);
     this.bestObserver.fill(-1);
     this.bestObserverP.fill(0);
+    // GH-24: targets come from a bucket grid, so an observer reads only the cells its sight can reach. The outer
+    // loop stays the observer loop in ascending id, which is the only order the result depends on (accrual rounds
+    // per step, and bestObserver keeps the first highest p); each target writes only its own (side, target) slot.
+    // The exactness argument is in detection-grid.ts's header.
+    const scan = this.detectionScan();
+    const grid = scan.grid;
+    const gridOn = grid.on && !scan.all;
+    if (gridOn) grid.build(this.count, this.alive, this.tunnelIn, this.garrisonedIn, this.posX, this.posY);
+    const wFx = this.width << 16;
+    const hFx = this.height << 16;
     for (let obs = 0; obs < this.count; obs++) {
       if (this.alive[obs] === 0) continue;
       const oSide = this.side[obs];
@@ -7919,29 +8006,67 @@ export class Sim {
       // ground truth for the spring decision, not contacts, so the ambush
       // still springs; only the first aimed shot waits on a real observation.
       if (this.tunnelIn[obs] >= 0) continue;
-      for (let tgt = 0; tgt < this.count; tgt++) {
-        if (this.alive[tgt] === 0 || this.side[tgt] === oSide) continue;
-        // Underground is unseen: not observed this tick, so an existing
-        // contact decays through the normal ladder to `lost`. This
-        // deliberately DIVERGES from the garrison precedent — a garrisoned
-        // unit stays detectable, which is how selectStructureTarget finds an
-        // occupied building — because earth blocks sight and the trail
-        // contact ladder (tnContact) is meant to be the ONLY channel for
-        // knowing about a tunnel. Do not "fix" the asymmetry.
-        if (this.tunnelIn[tgt] >= 0) continue;
-        const d = this.detectionPair(obs, tgt);
-        if (!d.visible) continue;
-        const k = oSide * cap + tgt;
-        this.seenThisTick[k] = 1;
-        if (d.p > this.bestObserverP[k]) {
-          this.bestObserverP[k] = d.p;
-          this.bestObserver[k] = obs;
+      // Per observer, independent of the target: what detectionPair computes on every call.
+      const sightSq = this.sightSqOf(obs);
+      const optics = this.unitTypes[this.typeIdx[obs]].optics;
+      const lift = this.eyeLift(obs);
+      const ox = this.posX[obs];
+      const oy = this.posY[obs];
+      const gIn = this.garrisonedIn[obs];
+      if (!gridOn || (gIn < 0 && (ox < 0 || oy < 0 || ox >= wFx || oy >= hFx))) {
+        for (let tgt = 0; tgt < this.count; tgt++) {
+          if (this.alive[tgt] === 0 || this.side[tgt] === oSide) continue;
+          // Underground is unseen: not observed this tick, so an existing
+          // contact decays through the normal ladder to `lost`. This
+          // deliberately DIVERGES from the garrison precedent — a garrisoned
+          // unit stays detectable, which is how selectStructureTarget finds an
+          // occupied building — because earth blocks sight and the trail
+          // contact ladder (tnContact) is meant to be the ONLY channel for
+          // knowing about a tunnel. Do not "fix" the asymmetry.
+          if (this.tunnelIn[tgt] >= 0) continue;
+          this.observeTarget(obs, oSide, tgt, sightSq, optics, lift, cap);
         }
-        this.lastSeenX[k] = this.posX[tgt];
-        this.lastSeenY[k] = this.posY[tgt];
-        this.lastSeenValid[k] = 1;
-        const c = this.contact[k];
-        this.contact[k] = fx.add(c, fx.mul(fx.sub(ONE, c), d.p));
+        continue;
+      }
+      // The tiles this observer's eye can stand on: its own, or any of its building's (eyePoint).
+      let tx0 = ox >> 16;
+      let ty0 = oy >> 16;
+      let tx1 = tx0;
+      let ty1 = ty0;
+      if (gIn >= 0) {
+        const tiles = this.stTiles[gIn];
+        const w = this.width;
+        tx0 = w;
+        ty0 = this.height;
+        tx1 = -1;
+        ty1 = -1;
+        for (let j = 0; j < tiles.length; j++) {
+          const t = tiles[j];
+          const x = t % w;
+          const y = (t - x) / w;
+          if (x < tx0) tx0 = x;
+          if (x > tx1) tx1 = x;
+          if (y < ty0) ty0 = y;
+          if (y > ty1) ty1 = y;
+        }
+      }
+      grid.box(tx0, ty0, tx1, ty1, reachTiles(this.sightOf(obs)));
+      for (let cy = grid.cy0; cy <= grid.cy1; cy++) {
+        for (let cx = grid.cx0; cx <= grid.cx1; cx++) {
+          const c = grid.cell(cx, cy);
+          const end = grid.start[c + 1];
+          for (let j = grid.start[c]; j < end; j++) {
+            const tgt = grid.items[j];
+            if (this.side[tgt] === oSide) continue;
+            this.observeTarget(obs, oSide, tgt, sightSq, optics, lift, cap);
+          }
+        }
+      }
+      // Garrisoned or off-map targets: seen from wherever they are, so every observer reads them.
+      for (let j = 0; j < grid.overflowN; j++) {
+        const tgt = grid.overflow[j];
+        if (this.side[tgt] === oSide) continue;
+        this.observeTarget(obs, oSide, tgt, sightSq, optics, lift, cap);
       }
     }
     if (this.fwLive) this.sensorObservations();
@@ -11515,6 +11640,15 @@ export class Sim {
     const slots = this.unitTypes[this.typeIdx[car]].transportSlots;
     if (slots === 0 || this.passengers[car] >= slots) return false;
     return this.seatEligible(car, id, atSpawn);
+  }
+
+  /**
+   * GH-2206: would `car` seat `id` if it had room? `seatEligible` itself, for a caller that CHOOSES a carrier
+   * (`CivilianFlight`), so the choice asks the seating rule and never sends a rider to a seat that refuses him (a medic
+   * team's stretcher, `can_carry: ["wounded"]`, for a fleeing resident). A pure read: it changes nothing.
+   */
+  wouldSeat(car: number, id: number): boolean {
+    return this.seatEligible(car, id, false);
   }
 
   /** `canSeat` without the count of free seats: may `id` ride in `car` if there were room? Also the

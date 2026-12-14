@@ -87,7 +87,8 @@ def main():
     # AU-10: the commercial manifest. What the release step ships is the
     # shipped manifest with every unconfirmed variant taken out; it must pass
     # the commercial gate, and the files it leaves out are exactly the
-    # ElevenLabs voice takes (five takes on four keys, two encodings each).
+    # ElevenLabs voice takes (five takes on four keys, two encodings each) and, since GH-2156, the theme and its two
+    # beds (marked "licence unconfirmed (item 3)"): five files, the mp3 and two encodings of each bed.
     # The ElevenLabs sound effects (GH-782) were cleared on 25 Oct 2026 (a paid
     # plan, the lead's word) and are in the manifest, not left out.
     import json
@@ -102,10 +103,11 @@ def main():
     check("...while the shipped manifest still fails it (the gate is not vacuous)", failures, "cannot ship in a commercial build")
     want = sorted(f"voice/he/{p}.{ext}" for p in ("infantry/move_01a", "infantry/attack_01a", "infantry/death_01a",
                                                  "infantry/death_02a", "common/ack_01a") for ext in ("ogg", "m4a"))
+    want += ["music/holding_the_perimeter.mp3"] + [f"music/holding_the_perimeter_{b}.{ext}" for b in ("calm", "battle") for ext in ("ogg", "m4a")]
     SUPPORT_TAKES = {"barrage_impact": 3, "strike_impact": 3, "jet_flyby": 4, "incoming_whistle": 2}
     want = sorted(want)
     ok = sorted(excluded) == want
-    print(f"{'ok  ' if ok else 'FAIL'} it leaves out exactly the ten ElevenLabs voice files -> {sorted(excluded)}")
+    print(f"{'ok  ' if ok else 'FAIL'} it leaves out exactly the ten ElevenLabs voice files and the theme with its two beds -> {sorted(excluded)}")
     if not ok:
         bad.append("excluded files")
     sfx = sorted(f"{name}/{name}_0{i}.{ext}" for name, n in SUPPORT_TAKES.items() for i in range(1, n + 1) for ext in ("ogg", "m4a"))
@@ -137,8 +139,13 @@ def main():
     print(f"{'ok  ' if ok else 'FAIL'} the shipped manifest is not mutated")
     if not ok:
         bad.append("not mutated")
-    music_kept = stripped.get("music") == shipped_man.get("music") and stripped["sets"] == shipped_man["sets"]
-    print(f"{'ok  ' if music_kept else 'FAIL'} a confirmed section (every set, the fire-support sets included, and music) is left exactly as it was")
+    # GH-2156: the theme and its beds go, and the mixer's own levels stay; the free browser build (the shipped manifest) keeps all three.
+    music_kept = (stripped["music"]["tracks"] == [] and stripped["music"]["beds"] == {}
+                  and {k: v for k, v in stripped["music"].items() if k not in ("tracks", "beds")}
+                  == {k: v for k, v in shipped_man["music"].items() if k not in ("tracks", "beds")}
+                  and len(shipped_man["music"]["tracks"]) == 1 and sorted(shipped_man["music"]["beds"]) == ["battle", "calm"]
+                  and stripped["sets"] == shipped_man["sets"])
+    print(f"{'ok  ' if music_kept else 'FAIL'} a confirmed section (every set, the fire-support sets included) is left exactly as it was, and the unconfirmed music is stripped from the commercial manifest only")
     if not music_kept:
         bad.append("confirmed kept")
     ok = (stripped["support_air"] == shipped_man["support_air"] and "rotor" in stripped["support_air"]
