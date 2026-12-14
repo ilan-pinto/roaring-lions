@@ -107,12 +107,16 @@ export interface CommanderOptions { defend?: boolean; zones?: boolean; produce?:
    */
   target?: MarchTarget;
   /**
-   * GH-1626 (option B), OFF unless asked for: the march leaves as a GROUP. At the first decision that has units to send, each is given the time it
-   * would take to reach the march's target at its own speed (`distance / speed_tiles_s`, from the unit data), and the slowest sets the clock: a unit
-   * that would arrive sooner is held at home, kept from the march and the sweep, for the difference, so the whole force arrives together instead of
-   * the fastest unit arriving alone. A unit that first appears afterwards (built, reinforced) is not held. Nothing is read but the view.
+   * GH-1626 (option B), OFF unless asked for: the march leaves as a GROUP. At the first decision that has units to send, the slowest sets the pace;
+   * every faster unit is walked out in legs, never further along its line to the target than the slowest could have come by the next decision, so
+   * the force arrives together instead of the fastest unit arriving alone. A unit that first appears afterwards (built, reinforced) is not held.
+   * Nothing is read but the view.
    */
   group?: boolean;
+  /** With `group`: the legs run at `groupSlack` times the slowest unit's pace (default 1: in step; above 1 the fast units may lead a little). */
+  groupSlack?: number;
+  /** With `retreat`: a group walks home only when the foe is worth MORE than `retreatRatio` times it (default 1: any worse; above 1: clearly worse only, so it does not shuttle home and back under fire). */
+  retreatRatio?: number;
 }
 
 export type MarchTarget = 'contacts' | 'camp' | 'weakest';
@@ -234,6 +238,8 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
   const retreatOn = o.retreat === true;
   const massOn = o.mass === true;
   const targetMode: MarchTarget = o.target ?? 'contacts';
+  const slack = o.groupSlack ?? 1;
+  const retreatRatio = o.retreatRatio ?? 1;
   const groupOn = o.group === true;
   /** GH-1626: the tick the group's clock started (the first decision with units to send), the slowest speed in it (tiles/s), and the faster units still being walked out with it. */
   let groupStart: number | null = null;
@@ -343,7 +349,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
           if (l.building !== null) joins += worth(l.building, 100);
           for (const q of l.queued) joins += worth(q, 100);
         }
-        if (foe > own && own + joins > foe) {
+        if (foe > own * retreatRatio && own + joins > foe) {
           const ids = engaged.map((u) => u.id);
           for (let i = 0; i < ids.length; i += MAX_IDS_PER_COMMAND) {
             commands.push({ kind: 'move', ids: ids.slice(i, i + MAX_IDS_PER_COMMAND), x: tileCentre(view.camp[0]), y: tileCentre(view.camp[1]) });
@@ -483,7 +489,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
         if (u === undefined || !able(u.flags)) { pacers.delete(id); continue; }
         if (taken.has(id) || keep.has(id)) continue; // the scout, a retreat or the defence has it: not the group's now
         const left = dist(st.from, to);
-        const allowed = pace * (elapsed + DECISION_SECONDS);
+        const allowed = pace * slack * (elapsed + DECISION_SECONDS);
         // Idle on the very tile a leg was ordered from, at two decisions running: the leg cannot be walked (the desk may still hold the first order, hence two). A tile is a tile: a unit that
         // has not moved a whole tile in ten seconds is stuck.
         st.still = st.last !== null && u.flags.includes('idle') && st.last[0] === u.tile[0] && st.last[1] === u.tile[1] ? st.still + 1 : 0;

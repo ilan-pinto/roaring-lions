@@ -1,5 +1,5 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["On Easy and Medium the computer's fast vehicles no longer race ahead of its infantry and raze your camp on their own: its force marches together."]
+  "fixes": ["The computer's fast vehicles no longer race ahead of its infantry and raze your camp on their own: at every level its force now marches together."]
 }

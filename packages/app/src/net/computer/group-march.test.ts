@@ -1,7 +1,7 @@
 /**
  * GH-1626 (option B): at Easy and Medium the computer's march advances at its slowest unit's pace. The fastest unit of the force (the Sarim gun truck,
  * 2.0 tiles/s, against the Kornet team's 0.7) used to arrive alone and take a camp in seconds; now it is walked out in short legs, never further along
- * the line than the slowest could have come by the next decision, so the force stays together. Hard, and any room with no level, march as they always did.
+ * the line than the slowest could have come by the next decision, so the force stays together. A room with no level marches as it always did.
  * Every check here was seen red under the one-line mutations listed in the commit.
  */
 import { describe, expect, it } from 'vitest';
@@ -123,24 +123,29 @@ describe('the group march (GH-1626 option B)', () => {
 });
 
 describe('levels', () => {
-  it('Easy and Medium march as a group; Hard and no level do not', () => {
-    expect(commanderOptionsOf('easy').group).toBe(true);
-    expect(commanderOptionsOf('medium').group).toBe(true);
-    expect(commanderOptionsOf('hard').group).toBe(false);
+  it('every level marches as a group; no level does not', () => {
+    for (const level of ['easy', 'medium', 'hard'] as const) expect(commanderOptionsOf(level).group, level).toBe(true);
     expect(commanderOptionsOf(undefined)).toEqual({});
   });
 
-  it('Hard sends the truck with the Kornet team at the first decision, exactly as the commander does with no group option', () => {
-    const hard = createCommander({ ...commanderOptionsOf('hard'), scout: false })(view({ units: force }), ctx);
-    const base = createCommander({ retreat: true, target: 'weakest', scout: false })(view({ units: force }), ctx);
-    expect(sent(hard.commands)).toEqual([TRUCK, KORNET]);
-    expect(hard.commands).toEqual(base.commands);
+  it('the looser a level, the further its fast units may lead: slack 1 (easy), 1.3 (medium), 1.5 (hard); only hard retreats, and only from a foe worth three times it', () => {
+    expect(['easy', 'medium', 'hard'].map((l) => commanderOptionsOf(l as 'easy').groupSlack)).toEqual([1, 1.3, 1.5]);
+    expect(['easy', 'medium', 'hard'].map((l) => commanderOptionsOf(l as 'easy').retreat)).toEqual([false, false, true]);
+    expect(commanderOptionsOf('hard').retreatRatio).toBe(3);
   });
 
-  it('Easy and Medium walk the truck out in a leg at the first decision, and send the Kornet team on', () => {
-    for (const level of ['easy', 'medium'] as const) {
+  it('the slack lengthens the leg: 5 s at 0.7 tiles/s is 3.5 tiles, at slack 2 it is 7', () => {
+    const at = (slack: number) => tileOf(legOf(createCommander({ ...plain, group: true, groupSlack: slack })(view({ units: force }), ctx).commands, TRUCK)!);
+    expect(at(1)).toEqual([10, 14]);
+    expect(at(2)).toEqual([10, 17]);
+  });
+
+  it('every level walks the truck out in a leg at the first decision, and sends the Kornet team on', () => {
+    for (const level of ['easy', 'medium', 'hard'] as const) {
       const out = createCommander({ ...commanderOptionsOf(level), scout: false })(view({ units: force }), ctx);
-      expect(tileOf(legOf(out.commands, TRUCK)!), level).toEqual([10, 14]);
+      const leg = tileOf(legOf(out.commands, TRUCK)!);
+      expect(leg[1], level).toBeGreaterThan(10);
+      expect(leg[1], level).toBeLessThan(20);
       expect(tileOf(legOf(out.commands, KORNET)!), level).toEqual(ENEMY_CAMP);
     }
   });
