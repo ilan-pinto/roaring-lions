@@ -39,7 +39,8 @@ export const QUEUE_LIMITS = {
   newcomerWins: 3,
   /** Mints in one wake. */
   mintsPerWake: 8,
-  /** `/state` polls in one wake (a subrequest each; with 8 mints, 16 of Free's 50). */
+  /** `/state` polls in one wake. Each is a Durable Object call, and DO calls count against Free's 50 internal subrequests: with
+   *  8 mints (one `create-public` call each, up to 5 on retries) a wake makes 16 such calls normally and at most 8 x 5 + 8 = 48. */
   pollsPerWake: 8,
 } as const;
 

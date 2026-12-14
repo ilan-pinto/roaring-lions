@@ -400,6 +400,19 @@ describe('the room is POLLED: the post-mint check and the busy rejoin', () => {
     expect(lastOf(b2.ws, 'found')).toBeUndefined();
   });
 
+  it('F8: after an eviction (no in-memory timer) the ALARM is set for the poll\'s moment and does the check', async () => {
+    const q = await makeQueue();
+    const { body } = await playOne(q, 1, 2);
+    q.timers.splice(0);                                                 // the isolate was evicted: its timers are gone
+    expect(q.state.storage.alarmAt).toBe(T0 + POLL);
+    q.rooms.setPublic(body.code, { started: true });
+    q.clock.t = T0 + POLL;
+    q.state.storage.alarmAt = null;
+    await q.mm.alarm();
+    expect(q.rooms.stateCalls).toEqual([body.code]);
+    expect(startedOf(q, await memberHash(q.secret, 'member-1'))).toBe(1);
+  });
+
   it('unreachable, 404, a stranger\'s room or not begun: no credit and no penalty; unreachable is retried ONCE at the next wake, then dropped', async () => {
     const q = await makeQueue();
     const { body } = await playOne(q, 1, 2);

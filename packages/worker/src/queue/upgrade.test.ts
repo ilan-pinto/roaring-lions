@@ -23,7 +23,7 @@ function world(extra: Partial<Env> = {}) {
     idFromName: (n) => n,
     get: (id) => ({ async fetch(req) { seen.push({ url: `${req.url}#${String(id)}`, headers: [...req.headers.entries()] }); return new Response('forwarded', { status: 200 }); } }),
   };
-  const env = { ACCOUNTS: metered(db, meter), TICKET_SECRET: 'sekrit', QUEUE, ...extra } as unknown as Env;
+  const env = { ACCOUNTS: metered(db, meter), TICKET_SECRET: 'sekrit', QUEUE, QUEUE_LIMIT: { limit: async () => ({ success: true }) }, ...extra } as unknown as Env;
   const ask = (headers: Record<string, string> = {}, now = T0, e: Env = env): Promise<Response> =>
     handleQueue(new Request(URL_, { headers: { origin: TEST_ORIGIN, upgrade: 'websocket', 'cf-connecting-ip': '198.51.100.7', ...headers } }), e, now, io);
   return { db, meter, seen, env, ask };
@@ -40,7 +40,7 @@ describe('before any statement', () => {
     expect(r.status).toBe(403);
     expect(w.meter.n).toBe(0);
   });
-  it.each(['QUEUE', 'ACCOUNTS', 'TICKET_SECRET'] as const)('%s unbound answers 503, never throws', async (k) => {
+  it.each(['QUEUE', 'QUEUE_LIMIT', 'ACCOUNTS', 'TICKET_SECRET'] as const)('%s unbound answers 503, never throws', async (k) => {
     const w = world();
     const env = { ...w.env, [k]: undefined } as Env;
     expect((await w.ask({}, T0, env)).status).toBe(503);
@@ -54,9 +54,17 @@ describe('before any statement', () => {
     expect(w.meter.n).toBe(0);
     expect(w.seen).toHaveLength(0);
   });
-  it('an unbound limiter is no limit', async () => {
+  it('a limiter that lets the address through reaches the session read', async () => {
     const w = world();
     expect(await refused(await w.ask())).toBe('signin');
+  });
+  it('F11: the limiter is keyed on the /64: two IPv6 addresses of one subscriber are ONE key; an IPv4 address is itself', async () => {
+    const limit = vi.fn(async () => ({ success: true }));
+    const w = world({ QUEUE_LIMIT: { limit } });
+    await w.ask({ 'cf-connecting-ip': '2001:db8:0:1:aaaa:bbbb:cccc:dddd' });
+    await w.ask({ 'cf-connecting-ip': '2001:db8:0:1:1111:2222:3333:4444' });
+    await w.ask({ 'cf-connecting-ip': '198.51.100.9' });
+    expect(limit.mock.calls.map((c) => (c as unknown as [{ key: string }])[0].key)).toEqual(['2001:0db8:0000:0001::/64', '2001:0db8:0000:0001::/64', '198.51.100.9']);
   });
 });
 

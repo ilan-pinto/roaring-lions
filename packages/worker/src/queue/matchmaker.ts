@@ -397,7 +397,7 @@ export class Matchmaker {
     const consider = (t: number | null): void => { if (t !== null && t > now && (next === null || t < next)) next = t; };
     for (const e of all) if (e.att.offer !== undefined) consider(e.att.offer.deadline);
     consider(nextClockChange(all.filter((e) => e.att.q !== undefined && e.att.offer === undefined).map((e) => this.cand(e)), now));
-    consider(this.store.nextPollAt());   // the post-mint check is a free in-memory timer too; the sweep alarm is its backstop
+    consider(this.store.nextPollAt());   // the post-mint check is a free in-memory timer too; `armAlarm` sets its backstop at the same moment
     if (next !== null) this.armTimer(next, now);
     await this.armAlarm(now, overflow);
   }
@@ -410,10 +410,14 @@ export class Matchmaker {
   }
 
   /** The alarm is armed LAZILY: a pending alarm no later than the wanted moment is left alone (waking early costs a request, never a
-   *  row). Wanted: now for overflow; else the earliest search ceiling and, while the object holds rows, the next sweep. */
+   *  row). Wanted: now for overflow; else the earliest search ceiling, the earliest pending room check and, while the object holds rows, the next sweep. */
   private async armAlarm(now: number, overflow: boolean): Promise<void> {
     let want: number | null = overflow ? now : null;
     for (const e of this.entries()) if (e.att.q !== undefined) { const t = e.att.q.at + QUEUE_LIMITS.searchMs; if (want === null || t < want) want = t; }
+    // The post-mint check's moment too (review F8): the in-memory timer is lost to an eviction, and the room is wiped 120 s after it
+    // ends, so the hourly sweep is too late a backstop for a check that must read it. Lazy: a pending alarm no later is left alone.
+    const poll = this.store.nextPollAt();
+    if (poll !== null && (want === null || poll < want)) want = poll;
     if (this.store.dirty) { const t = now + SWEEP_EVERY_MS; if (want === null || t < want) want = t; }
     if (want === null) return;
     const wanted = want;

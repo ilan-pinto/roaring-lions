@@ -2,8 +2,8 @@
  * `GET /api/queue/ws` (GH-687 slice 1, casual queue design sections 3.1, 3.3 and 6): the game Worker's half of a join.
  *
  * The order is the design's, and each step refuses before the next costs anything:
- *   1. the Origin rule (`originAllowed`, as `handleMatch`), then 503 when `QUEUE`, `ACCOUNTS` or `TICKET_SECRET` is unbound;
- *   2. `QUEUE_LIMIT` per address, BEFORE any D1 statement (unbound: no limit, as `limited()` in match/routes.ts);
+ *   1. the Origin rule (`originAllowed`, as `handleMatch`), then 503 when `QUEUE`, `QUEUE_LIMIT`, `ACCOUNTS` or `TICKET_SECRET` is unbound;
+ *   2. `QUEUE_LIMIT` per address (`ipBudgetAddress`, the /64 for IPv6), BEFORE any D1 statement; unbound it is 503, never "no limit";
  *   3. the member, from the session cookie ONLY (a guest is `closed{signin}`);
  *   4. the switch `flags.casual` (cached 60 s in the isolate), then eligibility: ONE statement (`eligibility.ts`);
  *   5. the entry goes to the object in a request built from FRESH headers.
@@ -16,6 +16,7 @@
 import type { Env } from '../d1';
 import { originAllowed } from '../origin';
 import { resolveSession } from '../account/session';
+import { ipBudgetAddress } from '../account/limits';
 import { ACCOUNT_MIN_AGE_MS, readEligibility } from './eligibility';
 import { readCasualMode } from './casual-mode';
 import { CASUAL_QUEUE_NAME } from './contract';
@@ -46,20 +47,21 @@ export const workerdIo: QueueIo = {
   },
 };
 
-async function limited(req: Request, env: Env): Promise<boolean> {
-  if (!env.QUEUE_LIMIT) return false;
-  const { success } = await env.QUEUE_LIMIT.limit({ key: req.headers.get('cf-connecting-ip') ?? 'unknown' });
+async function limited(req: Request, limiter: NonNullable<Env['QUEUE_LIMIT']>): Promise<boolean> {
+  // Keyed on the address's budget form, as every other per-address count here: one IPv6 subscriber holds a whole /64 (review F11).
+  const { success } = await limiter.limit({ key: ipBudgetAddress(req.headers.get('cf-connecting-ip') ?? 'unknown') });
   return !success;
 }
 
 export async function handleQueue(req: Request, env: Env, now: number, io: QueueIo = workerdIo): Promise<Response> {
   if (!originAllowed(req, env)) return new Response('origin', { status: 403 });
-  const { QUEUE, ACCOUNTS, TICKET_SECRET } = env;
-  if (!QUEUE || !ACCOUNTS || !TICKET_SECRET) return new Response('the queue is not configured', { status: 503 });
+  const { QUEUE, ACCOUNTS, TICKET_SECRET, QUEUE_LIMIT } = env;
+  // A bound queue with NO limiter is unconfigured, not unlimited: the public socket is never open without its limit (review F11).
+  if (!QUEUE || !ACCOUNTS || !TICKET_SECRET || !QUEUE_LIMIT) return new Response('the queue is not configured', { status: 503 });
   if (new URL(req.url).pathname !== QUEUE_PATH) return new Response('not found', { status: 404 });
   if (req.method !== 'GET') return new Response('method', { status: 405 });
   if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('expected websocket', { status: 426 });
-  if (await limited(req, env)) return new Response('slow down', { status: 429 });
+  if (await limited(req, QUEUE_LIMIT)) return new Response('slow down', { status: 429 });
 
   const slid: { cookie: string | null } = { cookie: null };
   let head: QueueHead;
