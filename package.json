@@ -1,6 +1,6 @@
 {
   "name": "roaring-lions",
-  "version": "0.136.0",
+  "version": "0.137.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
@@ -39,6 +39,7 @@
     "formations:probe": "pnpm --filter @lions/tools formations:probe",
     "formations:playtest": "pnpm --filter @lions/tools formations:playtest",
     "spacing:census": "pnpm --filter @lions/tools spacing:census",
+    "art:audit": "pnpm --filter @lions/tools art:audit",
     "readability": "pnpm --filter @lions/tools readability",
     "realism": "pnpm --filter @lions/tools realism",
     "spacing:sheet": "pnpm --filter @lions/tools spacing:sheet",
