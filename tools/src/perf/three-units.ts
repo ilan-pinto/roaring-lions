@@ -65,7 +65,7 @@ import { maps } from '@lions/data/content';
 import type { Renderer, RendererOptions, TerrainTones } from '../../../packages/render/src/api';
 import type { EmitterSpec } from '../../../packages/render/src/vfx';
 import { QUALITY_PRESETS } from '../../../packages/render/src/quality';
-import { longFrames, LONG_FRAME_MS, type LongFrame } from './long-frames';
+import { longFrames, type LongFrame } from './long-frames';
 
 /** A shipped quality preset by name (`packages/render/src/quality.ts`). */
 export type BenchQuality = keyof typeof QUALITY_PRESETS;
@@ -629,7 +629,14 @@ export interface CheckpointReport {
    *  queued on the GPU. Reported apart so it is never read as synced frame 0. */
   syncDrainMs?: number;
   /** GH-2215 (`traceDrawStates`): each timed frame that drew a state never drawn before, and how many. */
-  firstDrawFrames?: { frame: string; draws: number }[];
+  firstDrawFrames?: { frame: string; draws: number; labels: string[] }[];
+  /** GH-2217: every timed frame, long or not, that compiled a program, with each program's label (`programsSince`). The
+   *  sim is held still while frames are timed, so a compile here is the frame clock reaching something never drawn before:
+   *  a death playing out into a wreck. Empty when everything a checkpoint can show was warmed. */
+  compiledFrames?: { frame: string; programs: string[] }[];
+  /** GH-2217: what the renderer's program warm-up has compiled by the end of this checkpoint, and its main-thread cost, summed
+   *  (`ThreeRenderer.programWarmStats`). Absent on a renderer without it. */
+  programWarm?: { programs: number; ms: number };
 }
 
 /** One frame's submissions: `renderer.info.render` summed over every pass of one `frame()` (shadow, AO pre-pass, scene,
@@ -727,6 +734,12 @@ function programCount(renderer: Renderer): number {
     if (typeof id === 'number' && id > top) top = id;
   }
   return top + 1;
+}
+
+/** GH-2217: the renderer's warm-up totals, as a spread (`{}` on a renderer without `programWarmStats`). */
+function programWarmOf(renderer: Renderer): { programWarm?: { programs: number; ms: number } } {
+  const stats = (renderer as unknown as { programWarmStats?: () => { programs: number; ms: number } }).programWarmStats;
+  return typeof stats === 'function' ? { programWarm: stats.call(renderer) } : {};
 }
 
 /** GH-2215: a short label for every program in the cache whose id is `fromId` or above (compiled since that count): its material
@@ -1000,7 +1013,8 @@ async function measureCheckpoint(
   let syncDrainMs: number | undefined;
   const compiledIn = new Map<string, string[]>();
   const firstDraws = new Map<string, string[]>();
-  let firstDrawFrames: { frame: string; draws: number }[] | undefined;
+  let firstDrawFrames: { frame: string; draws: number; labels: string[] }[] | undefined;
+  let compiledFrames: { frame: string; programs: string[] }[] | undefined;
   // Everything first seen in the settle and warm-up frames is not a timed frame's: drop it before timing.
   tracer?.take();
   if (!censusOnly) {
@@ -1014,7 +1028,7 @@ async function measureCheckpoint(
       renderer.frame(1, dtMs);
       renderSamples[i] = performance.now() - t0;
       renderPrograms.push(programCount(renderer));
-      if (renderSamples[i] > LONG_FRAME_MS) compiledIn.set(`render#${i}`, programsSince(renderer, renderPrograms[i]));
+      if (renderPrograms[i + 1] > renderPrograms[i]) compiledIn.set(`render#${i}`, programsSince(renderer, renderPrograms[i]));
       const fresh = tracer?.take() ?? [];
       if (fresh.length > 0) firstDraws.set(`render#${i}`, fresh);
     }
@@ -1036,7 +1050,7 @@ async function measureCheckpoint(
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       syncedSamples[i] = performance.now() - t0;
       syncedPrograms.push(programCount(renderer));
-      if (syncedSamples[i] > LONG_FRAME_MS) compiledIn.set(`synced#${i}`, programsSince(renderer, syncedPrograms[i]));
+      if (syncedPrograms[i + 1] > syncedPrograms[i]) compiledIn.set(`synced#${i}`, programsSince(renderer, syncedPrograms[i]));
       const fresh = tracer?.take() ?? [];
       if (fresh.length > 0) firstDraws.set(`synced#${i}`, fresh);
     }
@@ -1051,7 +1065,8 @@ async function measureCheckpoint(
         ...(fresh !== undefined ? { firstDraws: fresh } : {}),
       };
     });
-    if (tracer !== null) firstDrawFrames = [...firstDraws.entries()].map(([frame, draws]) => ({ frame, draws: draws.length }));
+    compiledFrames = [...compiledIn.entries()].map(([frame, programs]) => ({ frame, programs }));
+    if (tracer !== null) firstDrawFrames = [...firstDraws.entries()].map(([frame, draws]) => ({ frame, draws: draws.length, labels: draws }));
   }
 
   return {
@@ -1065,6 +1080,8 @@ async function measureCheckpoint(
     ...(long !== undefined ? { longFrames: long, programsCompiled: programCount(renderer) } : {}),
     ...(syncDrainMs !== undefined ? { syncDrainMs } : {}),
     ...(firstDrawFrames !== undefined ? { firstDrawFrames } : {}),
+    ...(compiledFrames !== undefined ? { compiledFrames } : {}),
+    ...programWarmOf(renderer),
   };
 }
 
