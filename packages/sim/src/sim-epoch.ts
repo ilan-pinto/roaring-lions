@@ -66,6 +66,10 @@
 // golden pin, `tuning.ts` export, snapshot row or data moved, so the fingerprint stays; but shipped missions play differently (Jurf Nadi II
 // ROE 79 -> 85, the credit ladder 11168 -> 11174), so a mission save made mid-mission on an older build would resume into other play, and
 // the epoch moves, as at epoch 7. It shares epoch 8 with GH-1387 (PR 2090): one bump per promotion (the lead, 14 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 186452421 } as const;
+// Epoch 8, fingerprint 1331820949: tel_marum closes formations in placed rooms (GH-2226, the lead's ruling "B2", 14 Dec).
+// `data/versus/tel_marum.json`'s `formations_closed_in` goes from ["economy"] to ["economy", "placed"], data only: no pin, `tuning.ts`
+// export or snapshot row moved, and no mission reads a versus rules file, so no mission save resumes differently; the fingerprint
+// follows the content (186452421 -> 1331820949) and the epoch stays at 8 (one bump per promotion, the lead, 14 Dec).
+export const SIM_EPOCH_RECORD = { epoch: 8, fingerprint: 1331820949 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
