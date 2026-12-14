@@ -13,7 +13,22 @@
     {
       "id": "gh687-d1-0008",
       "issue": "GH-687",
-      "text": "Apply migration 0008 (`packages/worker/migrations-accounts/0008_queue.sql`, one new table: `queue_tester`, the casual queue's tester allow-list) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0007. The queue stays closed: `/api/queue/ws` answers 503 until the `QUEUE` binding exists and `closed{switch}` until `flags.casual` reads 'testers' (the Durable Object migration tag `mm-v1`, the `QUEUE` binding and the limiter 1009 are separate steps)."
+      "text": "Apply migration 0008 (`packages/worker/migrations-accounts/0008_queue.sql`, one new table: `queue_tester`, the casual queue's tester allow-list, and one trigger, `queue_tester_member_gone`, which clears a deleted member's row and nulls `added_by`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0007. The queue stays closed: `/api/queue/ws` answers 503 until the `QUEUE` binding exists and `closed{switch}` until `flags.casual` reads 'testers' (the Durable Object migration tag `mm-v1`, the `QUEUE` binding and the limiter 1009 are separate steps)."
+    },
+    {
+      "id": "gh687-do-mm-v1",
+      "issue": "GH-687",
+      "text": "Add the Durable Object migration tag `mm-v1` (`new_sqlite_classes: [\"Matchmaker\"]`) to `wrangler.jsonc` and deploy it WITH this promotion, not before: the class is exported by the game Worker (`packages/worker/src/index.ts`). Nothing reaches it until the `QUEUE` binding exists."
+    },
+    {
+      "id": "gh687-queue-binding",
+      "issue": "GH-687",
+      "text": "Add the `QUEUE` Durable Object binding (`class_name: \"Matchmaker\"`, this Worker's own class, no `script_name`) to the GAME Worker's `wrangler.jsonc` only. The relay Worker gets NO binding: a public room never calls the object, the object polls the room's `/state`. Unbound, `/api/queue/ws` answers 503."
+    },
+    {
+      "id": "gh687-queue-limit-1009",
+      "issue": "GH-687",
+      "text": "Add the rate-limit binding `QUEUE_LIMIT` (`namespace_id` \"1009\", limit 6, period 60) to `wrangler.jsonc`, keyed per address (the /64 for IPv6). It is REQUIRED: with `QUEUE` bound and `QUEUE_LIMIT` not, `/api/queue/ws` answers 503 and the queue stays shut."
     }
   ]
 }

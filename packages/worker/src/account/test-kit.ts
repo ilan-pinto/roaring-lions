@@ -179,7 +179,7 @@ export function failingD1<T extends D1Like>(db: T, match: RegExp): T {
  *  allows (cron-budget.test.ts), so one more table statement would make 50. `queue/tester-delete.test.ts` proves the trigger. */
 export const TRIGGER_CLEARED: ReadonlySet<string> = new Set(['queue_tester']);
 
-export function memberTablesInMigration(): Set<string> {
+export function memberTablesInMigration(withTriggerCleared = false): Set<string> {
   const out = new Set<string>(['member']);
   // Every migration, so a table a later one adds (admin_*) is seen. A rebuild's `<name>_new` is skipped: it is renamed to a
   // table an earlier migration already names.
@@ -188,7 +188,7 @@ export function memberTablesInMigration(): Set<string> {
     const bare = readFileSync(ACCOUNTS_MIGRATIONS + f, 'utf8').replace(/--.*$/gm, '');
     for (const m of bare.matchAll(/CREATE TABLE (\w+)\s*\(([^;]*);/g)) {
       const name = m[1] ?? '';
-      if (/(^|[(,])\s*member_id\s+\w/.test(m[2] ?? '') && !name.endsWith('_new') && !TRIGGER_CLEARED.has(name)) out.add(name);
+      if (/(^|[(,])\s*member_id\s+\w/.test(m[2] ?? '') && !name.endsWith('_new') && (withTriggerCleared || !TRIGGER_CLEARED.has(name))) out.add(name);
     }
   }
   return out;

@@ -21,6 +21,15 @@ describe('GET export', () => {
     expect(body.tables.match_seat?.length).toBe(2);
   });
 
+  it('F6: the export carries tester status and when it began, and never who added it', async () => {
+    const h = accountHarness({ now: NOW });
+    const { cookie } = await seedFullMember(h.db, NOW);
+    await h.db.prepare("UPDATE queue_tester SET added_by = 'n1' WHERE member_id = 'm1'").run();
+    const body = (await (await h.call('GET', '/api/account/export', { cookie })).json()) as { tables: Record<string, Record<string, unknown>[]> };
+    expect(body.tables.queue_tester).toEqual([{ added_at: NOW }]);
+    expect(JSON.stringify(body)).not.toContain('"n1"');
+  });
+
   it('the profile export carries the avatar columns (GH-1075 P4)', async () => {
     const h = accountHarness({ now: NOW });
     const { cookie } = await seedFullMember(h.db, NOW);
