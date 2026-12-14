@@ -15,7 +15,7 @@
  * guard exists to make loud, not one it can prevent.
  *
  * DATA TOO (GH-2208). The fingerprint also folds the shipped content the sim plays a mission from (units, structures, maps, missions minus
- * their text, formations, the versus files, postures, challenges, computer levels: `SIM_CONTENT_DIRS` in the test), by value. So a data-only
+ * their text, formations, the versus files, postures, challenges, computer levels, start layouts: `SIM_CONTENT_DIRS` in the test), by value. So a data-only
  * change turns the test red exactly as a moved pin does, and the fix is the same edit: write the new fingerprint, and bump the epoch if the
  * change alters play (a save made before it must be refused, as PR 1968's one medic field does), or keep it if it does not.
  *
@@ -57,9 +57,9 @@
 // command kind, and moved no pin and no snapshot row (a command row is queue state, encoded only when queued), with the job's data OFF: no shipped medic
 // declares `rescue.tend_radius_tiles`, so no world runs it and no save restores differently. The fingerprint is a hash of the golden pins and of every
 // non-function export of `tuning.ts` by value, so six new exports move it (2957470791 -> 151106129, after dev's idle-wall pin world GH-2008 and PR 2024); the epoch stays at dev's 7.
-// Epoch 7, fingerprint 1933225178: the content gate (GH-2208) folds the shipped sim content into the fingerprint (`contentPin` in
+// Epoch 7, fingerprint 186452421: the content gate (GH-2208) folds the shipped sim content into the fingerprint (`contentPin` in
 // tools/src/sim_epoch.test.ts) and changes no data, no pin and no tuning: every world plays byte for byte as before, so the epoch stays 7
-// and only the fingerprint follows the new pin. From here on a data-only PR moves the fingerprint and must write a line here.
-export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 1933225178 } as const;
+// and only the fingerprint follows the new pin (151106129 -> 186452421). From here on a data-only PR moves the fingerprint and must write a line here.
+export const SIM_EPOCH_RECORD = { epoch: 7, fingerprint: 186452421 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

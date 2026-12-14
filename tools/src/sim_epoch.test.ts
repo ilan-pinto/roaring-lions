@@ -62,7 +62,7 @@ function tuningPin(mod: Readonly<Record<string, unknown>>): string {
  */
 export const SIM_CONTENT_DIRS = [
   'data/units', 'data/structures.json', 'data/maps', 'data/missions', 'data/formations',
-  'data/doctrines', 'data/versus', 'data/difficulty', 'data/challenges', 'data/computer',
+  'data/doctrines', 'data/versus', 'data/difficulty', 'data/challenges', 'data/computer', 'data/layouts',
 ] as const;
 const ROOT = join(__dirname, '../..');
 function jsonFiles(rel: string): string[] {
@@ -70,7 +70,9 @@ function jsonFiles(rel: string): string[] {
   if (!statSync(abs).isDirectory()) return rel.endsWith('.json') ? [rel] : [];
   return readdirSync(abs).sort().flatMap((f) => jsonFiles(`${rel}/${f}`));
 }
-/** Keys a mission shows and the sim never plays: its name, briefing, objective text, a trigger's label and a `say` line's text. */
+/** Keys a mission shows and the sim never plays: its name, briefing, objective text, a trigger's label and a `say` line's text.
+ *  Stripped by NAME at any depth when the value is a string (sim-guard, GH-2208 review F4): every such path is presentation today
+ *  (checked against mission.schema.json); a future play field with one of these names would need a by-path strip instead. */
 const MISSION_TEXT_KEYS = new Set(['name', 'briefing', 'briefing_image', 'label', 'text']);
 function stripMissionText(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(stripMissionText);

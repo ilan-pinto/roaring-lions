@@ -9,7 +9,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 ## Adding content
 
 **Any change to sim content moves the epoch's fingerprint (GH-2208).** Units, structures, maps (not their `backdrop`), missions (not their
-name, briefing, objective text, labels or `say` text), formations, the versus files, postures, challenges and computer levels are folded
+name, briefing, objective text, labels or `say` text), formations, the versus files, postures, challenges, computer levels and start layouts are folded
 into `SIM_EPOCH_RECORD.fingerprint` by `tools/src/sim_epoch.test.ts`. A PR that changes one turns that test red until it writes the new
 fingerprint and a `// Epoch N, fingerprint F: why` history line in `packages/sim/src/sim-epoch.ts`, saying whether the epoch moves. Bump it
 when the change alters play, because a mid-mission save made before it would otherwise resume into other rules. Keep it when it does not.
