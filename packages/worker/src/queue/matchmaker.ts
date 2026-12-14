@@ -1,0 +1,452 @@
+/**
+ * The casual queue's Durable Object, `mm:casual` (GH-687 slice 1; casual queue design sections 3, 5.3 and 6). One object, one
+ * class, bound as `QUEUE` (the lead's production step); ranked will be `mm:ranked` of the same class.
+ *
+ * WHAT LIVES WHERE
+ *  - An ENTRY lives in its socket's attachment (at most 2 KiB) and NEVER in storage: nothing is written when a player joins, waits,
+ *    leaves, is offered a match or accepts it. An eviction keeps the sockets and their attachments.
+ *  - The object's SQLite (`store.ts`) holds only what must outlive a socket: the started count, the cooldown, a minted room (which
+ *    is also `busy`) and the requeue nonces spent. Rows are keyed by `memberHash`, never a member id.
+ *
+ * FLOW: the Worker upgrades (`upgrade.ts`) and hands the identity in a header; the client sends `join`; pairing runs (`pairing.ts`)
+ * and both players get `found` (a blind 15 s offer); when both `accept` the object re-reads `flags.casual`, re-checks both members
+ * in ONE query, spends ONE place (`mint.ts`), makes the room, sends each player `matched` (the room's code, their seat, a ticket,
+ * a requeue token) and closes both queue sockets. The room is NEVER made before both accept.
+ *
+ * WAKES. A wake is a settle: it lapses offers, closes searches past the ceiling, pairs, and mints at most `mintsPerWake` rooms; a
+ * ninth ready pair waits for the next alarm, which is set at once. Near-term moments (an offer's 15 s, a newcomer's release at 30 s)
+ * are in-memory timers, not alarms: an alarm is a row written, and the design's bound is one alarm a pairing. The ALARM is the
+ * backstop (the search ceiling, the sweep, the overflow) and follows the lazy rule: a pending alarm no later than the wanted moment
+ * is left alone. An offer in flight at a deploy is lost, and nobody is penalised for it (the design's section 3.1).
+ */
+import type { Env } from '../d1';
+import type { DurableStateLike, HibernatingSocket, UpgradeInit } from '../do-types';
+import { dayOf, DAY_MS } from '../rate-day';
+import { cryptoRandom } from '../match/code';
+import type { Matchup } from '@lions/net';
+import { roomsOf } from '../match/routes';
+import { publicRoomState, type PublicRoomState } from './state';
+import { decodeHead, HEAD_HEADER, type QueueHead } from './entry';
+import { memberHash, randomHex, signRequeue, verifyRequeue } from './keys';
+import { readCasualMode } from './casual-mode';
+import { mintRoom } from './mint';
+import { nextClockChange, pickPair, type Cand } from './pairing';
+import { parseClientMsg, QUEUE_LIMITS, type ClientMsg, type ClosedReason, type ServerMsg, type Side } from './protocol';
+import { QueueStore, type OfferRow } from './store';
+import { PUBLIC_FACEOFF_MS, PUBLIC_NO_SHOW_MS } from './contract';
+import type { CasualMap } from './contract';
+
+/** A socket with no `join` this long after its upgrade is closed. */
+export const JOIN_TIMEOUT_MS = 30_000;
+/** The sweep's period while the object holds rows. */
+export const SWEEP_EVERY_MS = 3_600_000;
+/** A finished or never-begun room's row stays this long, for the rematch hold. */
+export const KEEP_ENDED_MS = 10 * 60_000;
+/** The check after a mint: `PUBLIC_NO_SHOW_MS` + `PUBLIC_FACEOFF_MS` + 5 s of margin (contract.ts). */
+export const POLL_AFTER_MS = PUBLIC_NO_SHOW_MS + PUBLIC_FACEOFF_MS + 5000;
+export const RETRY_AFTER_MS = 30_000;
+const POLICY_CLOSE = 1008;
+
+interface Queued { build: string; sides: Side[]; maps: CasualMap[]; at: number; newcomer: boolean; last?: string; stage: number }
+/** An open offer. `map`, `matchup` and `seat` are the draw (pairing's), kept so the mint reads them back and draws nothing. */
+interface Offered { id: string; deadline: number; accepted: boolean; map: CasualMap; matchup: Matchup; seat: 0 | 1 }
+/** A socket's attachment: the whole of an entry. */
+export interface Att {
+  head: QueueHead;
+  /** `memberHash` of the member. */
+  h: string;
+  born: number;
+  msgs: number;
+  tokens: number;
+  tokenAt: number;
+  q?: Queued;
+  offer?: Offered;
+}
+
+export interface MatchmakerOptions {
+  now?: () => number;
+  random?: () => number;
+  /** Where an in-memory wake is armed; default `setTimeout`. Tests collect the calls and fire them by hand. */
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+}
+
+interface Entry { ws: HibernatingSocket; att: Att }
+
+const send = (ws: WebSocket, msg: ServerMsg): void => { try { ws.send(JSON.stringify(msg)); } catch { /* already gone */ } };
+function attachmentOf(ws: WebSocket): Att | null {
+  try {
+    const v = (ws as HibernatingSocket).deserializeAttachment() as Att | null;
+    return v !== null && typeof v === 'object' && typeof v.h === 'string' ? v : null;
+  } catch { return null; }
+}
+/** Disowns the socket (its attachment is cleared, so it is nobody's entry), then closes it. */
+function shut(ws: WebSocket, code: number, reason: string): void {
+  try { (ws as HibernatingSocket).serializeAttachment(null); } catch { /* gone */ }
+  try { ws.close(code, reason); } catch { /* already closed */ }
+}
+const nextMidnight = (now: number): number => (dayOf(now) + 1) * DAY_MS;
+
+export class Matchmaker {
+  private readonly store: QueueStore;
+  private readonly nowFn: () => number;
+  private readonly random: () => number;
+  private readonly setTimer: (fn: () => void, ms: number) => unknown;
+  private readonly clearTimer: (handle: unknown) => void;
+  private timer: { at: number; handle: unknown } | null = null;
+  private chain: Promise<void> = Promise.resolve();
+
+  constructor(private readonly ctx: DurableStateLike, private readonly env: Env, options: MatchmakerOptions = {}) {
+    this.store = new QueueStore(ctx.storage);
+    this.nowFn = options.now ?? Date.now;
+    this.random = options.random ?? cryptoRandom;
+    this.setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+    this.clearTimer = options.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  }
+
+  // --- HTTP -------------------------------------------------------------------------------------------------------
+
+  async fetch(req: Request): Promise<Response> {
+    const { pathname } = new URL(req.url);
+    if (pathname === '/ws') {
+      if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('expected websocket', { status: 426 });
+      const head = decodeHead(req.headers.get(HEAD_HEADER));
+      const secret = this.env.TICKET_SECRET;
+      if (head === null || !secret) return new Response('bad entry', { status: 400 });
+      const pair = new WebSocketPair();
+      this.acceptSocket(pair[1] as HibernatingSocket, head, await memberHash(secret, head.memberId));
+      return new Response(null, { status: 101, webSocket: pair[0] } as UpgradeInit);
+    }
+    return new Response('not found', { status: 404 });
+  }
+
+  /** The upgrade's second half: hand the server end to the Hibernation API. Public because a `WebSocketPair` exists only in workerd. */
+  acceptSocket(ws: HibernatingSocket, head: QueueHead, h: string): void {
+    const now = this.nowFn();
+    for (const e of this.entries()) if (e.att.q === undefined && now - e.att.born >= JOIN_TIMEOUT_MS) shut(e.ws, POLICY_CLOSE, 'no join');
+    this.ctx.acceptWebSocket(ws);
+    const att: Att = { head, h, born: now, msgs: 0, tokens: QUEUE_LIMITS.burst, tokenAt: now };
+    ws.serializeAttachment(att);
+  }
+
+  // --- sockets ----------------------------------------------------------------------------------------------------
+
+  private entries(): Entry[] {
+    const out: Entry[] = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = attachmentOf(ws);
+      if (att !== null) out.push({ ws: ws as HibernatingSocket, att });
+    }
+    return out;
+  }
+  private save(e: Entry): void { try { e.ws.serializeAttachment(e.att); } catch { /* gone */ } }
+  private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
+    send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }) });
+    shut(e.ws, 1000, reason);
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const att = attachmentOf(ws);
+    const e: Entry | null = att === null ? null : { ws: ws as HibernatingSocket, att };
+    if (e === null) { shut(ws, 1000, 'gone'); return; }
+    const now = this.nowFn();
+    const text = typeof message === 'string' ? message : new TextDecoder().decode(message);
+    // Rate, size and lifetime first: nothing is parsed for a socket that is over its budget.
+    e.att.tokens = Math.min(QUEUE_LIMITS.burst, e.att.tokens + (now - e.att.tokenAt) / QUEUE_LIMITS.refillMs);
+    e.att.tokenAt = now;
+    e.att.msgs++;
+    if (e.att.tokens < 1 || e.att.msgs > QUEUE_LIMITS.maxMessages) { this.closeWith(e, 'rate'); await this.settleSoon(); return; }
+    e.att.tokens -= 1;
+    this.save(e);
+    if (typeof message !== 'string' ? message.byteLength > QUEUE_LIMITS.maxMessageBytes : new TextEncoder().encode(text).length > QUEUE_LIMITS.maxMessageBytes) { this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    const msg = parseClientMsg(text);
+    if (msg === null) { this.closeWith(e, 'bad'); await this.settleSoon(); return; }
+    switch (msg.t) {
+      case 'join': await this.join(e, msg, now); return;
+      case 'accept':
+        if (e.att.offer !== undefined && now <= e.att.offer.deadline) { e.att.offer.accepted = true; this.save(e); }
+        await this.settleSoon();
+        return;
+      case 'decline': await this.decline(e, now); return;
+      case 'leave': shut(e.ws, 1000, 'left'); await this.settleSoon(); return;
+    }
+  }
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    shut(ws, 1000, 'closed');
+    await this.settleSoon();
+  }
+  async webSocketError(ws: WebSocket): Promise<void> {
+    shut(ws, 1011, 'error');
+    await this.settleSoon();
+  }
+
+  private async join(e: Entry, msg: Extract<ClientMsg, { t: 'join' }>, now: number): Promise<void> {
+    if (e.att.offer !== undefined) return;   // an offer is open: a join says nothing
+    const secret = this.env.TICKET_SECRET ?? '';
+    const { started, cooldownUntil } = this.store.standing(e.att.h);
+    if (cooldownUntil > now) { this.closeWith(e, 'cooldown', cooldownUntil); return; }
+    // The member is in a live public room (from the mint until its end).
+    const live = this.store.busyOffer(e.att.h, now);
+    if (live !== null && !(await this.roomIsOver(live, now))) { this.closeWith(e, 'busy'); return; }
+    const others = this.entries().filter((o) => o.ws !== e.ws);
+    if (others.filter((o) => o.att.q !== undefined).length >= QUEUE_LIMITS.queueSize) { this.closeWith(e, 'full'); return; }
+    let at = now;
+    if (msg.requeue !== undefined) {
+      const tok = await verifyRequeue(secret, e.att.head.memberId, msg.requeue, now);
+      // A valid token for THIS member restores the enqueue time, once: its nonce is spent as it is read.
+      if (tok !== null && this.store.spendNonce(tok.nonce, tok.exp)) at = Math.min(tok.at, now);
+    }
+    // One live entry per member: a second join replaces the first.
+    for (const o of others) if (o.att.h === e.att.h) { if (o.att.offer !== undefined) await this.cancelOffer(o.att.offer.id, o.ws); this.closeWith(o, 'replaced'); }
+    const last = this.store.lastOpponent(e.att.h, now) ?? undefined;
+    e.att.q = { build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
+    this.save(e);
+    const waiting = others.filter((o) => o.att.q !== undefined).length + 1;
+    send(e.ws, { t: 'queued', position: waiting < 10 ? 'few' : waiting < 50 ? 'some' : 'many' });
+    await this.settleSoon();
+  }
+
+  /** A decline while offered: the decliner's entry closes with the cooldown; the other is requeued with its wait KEPT. */
+  private async decline(e: Entry, now: number): Promise<void> {
+    if (e.att.offer === undefined) return;
+    this.store.setCooldown(e.att.h, now + QUEUE_LIMITS.cooldownMs, now);
+    const id = e.att.offer.id;
+    this.closeWith(e, 'cooldown', now + QUEUE_LIMITS.cooldownMs);
+    await this.cancelOffer(id, e.ws);
+    await this.settleSoon();
+  }
+
+  /** Clears an open offer on the OTHER entries holding it (not `except`): each is requeued, its `at` untouched. */
+  private async cancelOffer(id: string, except: WebSocket | null): Promise<void> {
+    for (const o of this.entries()) {
+      if (o.ws === except || o.att.offer?.id !== id) continue;
+      delete o.att.offer;
+      this.save(o);
+      send(o.ws, { t: 'requeued' });
+    }
+  }
+
+  // --- the wake -----------------------------------------------------------------------------------------------------
+
+  /** Serialises wakes: two accepts that land together must not both mint. */
+  private settleSoon(fromAlarm = false): Promise<void> {
+    this.chain = this.chain.then(() => this.settle(fromAlarm)).catch((e: unknown) => { console.error('matchmaker: a wake failed', e instanceof Error ? e.message : String(e)); });
+    return this.chain;
+  }
+
+  private cand(e: Entry): Cand {
+    const q = e.att.q as Queued;
+    return { id: e.att.h, net: e.att.head.netKey, band: e.att.head.band, newcomer: q.newcomer, build: q.build, sides: q.sides, maps: q.maps, at: q.at, ...(q.last === undefined ? {} : { last: q.last }) };
+  }
+
+  private async settle(fromAlarm: boolean): Promise<void> {
+    const now = this.nowFn();
+    let all = this.entries();
+    // 1. Offers that lapsed (the unanswered entry is a decline, with the cooldown; one that accepted is requeued, its wait kept).
+    //    Searches past the ceiling end `idle`.
+    const lapsed = new Set<string>();
+    for (const e of all) {
+      const o = e.att.offer;
+      if (o === undefined || o.deadline > now || lapsed.has(o.id)) continue;
+      lapsed.add(o.id);
+      const partners = all.filter((p) => p.att.offer?.id === o.id);
+      for (const p of partners) {
+        if (p.att.offer?.accepted === true) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); } else {
+          this.store.setCooldown(p.att.h, now + QUEUE_LIMITS.cooldownMs, now);
+          this.closeWith(p, 'cooldown', now + QUEUE_LIMITS.cooldownMs);
+        }
+      }
+    }
+    all = this.entries();
+    for (const e of all) if (e.att.q !== undefined && e.att.offer === undefined && now - e.att.q.at >= QUEUE_LIMITS.searchMs) this.closeWith(e, 'idle');
+    all = this.entries();
+    // An offer whose partner is gone (a close that carried no penalty) releases the one left.
+    for (const e of all) {
+      const o = e.att.offer;
+      if (o !== undefined && all.filter((p) => p.att.offer?.id === o.id).length < 2) { delete e.att.offer; this.save(e); send(e.ws, { t: 'requeued' }); }
+    }
+
+    // 2. The band stage a waiting entry is in (informational: the screen words it).
+    for (const e of all) {
+      const q = e.att.q;
+      if (q === undefined || e.att.offer !== undefined) continue;
+      const w = now - q.at;
+      const stage = w < 15_000 ? 0 : w < QUEUE_LIMITS.newcomerReleaseMs ? 1 : w < QUEUE_LIMITS.anyoneMs ? 2 : 3;
+      if (stage !== q.stage) { q.stage = stage; this.save(e); send(e.ws, { t: 'band', stage: stage as 0 | 1 | 2 | 3 }); }
+    }
+
+    // 3. Pair everyone who can be paired now; each pair gets a blind `found`.
+    for (;;) {
+      const waiting = all.filter((e) => e.att.q !== undefined && e.att.offer === undefined);
+      const pick = pickPair(waiting.map((e) => this.cand(e)), now, this.random);
+      if (pick === null) break;
+      const id = randomHex(8);
+      const deadline = now + QUEUE_LIMITS.acceptMs;
+      for (const [i, seat] of pick.seats.entries()) {
+        const e = waiting.find((w) => w.att.h === seat.id) as Entry;
+        e.att.offer = { id, deadline, accepted: false, map: pick.map, matchup: pick.matchup, seat: i === 0 ? 0 : 1 };
+        this.save(e);
+        send(e.ws, { t: 'found', deadline });
+      }
+    }
+
+    // 4. Mint, at most `mintsPerWake`. The switch is re-read ONCE a wake (uncached); closed, or unreadable, drains the queue.
+    const ready = this.readyOffers(all);
+    if (ready.length > 0 || (fromAlarm && all.some((e) => e.att.q !== undefined))) {
+      const db = this.env.ACCOUNTS;
+      let open: boolean;
+      try { open = db !== undefined && (await readCasualMode(db, this.env, now, true)) !== 'closed'; } catch { open = false; }
+      if (!open) {
+        for (const e of this.entries()) if (e.att.q !== undefined) this.closeWith(e, 'switch');
+        await this.armAlarm(now, false);
+        return;
+      }
+    }
+    const batch = ready.slice(0, QUEUE_LIMITS.mintsPerWake);
+    for (const pair of batch) await this.mint(pair, now);
+    const polledMore = await this.pollDue(now);
+    const overflow = ready.length > batch.length || polledMore;
+
+    if (fromAlarm) this.store.sweep(now);
+    await this.arm(now, overflow);
+  }
+
+  private readyOffers(all: Entry[]): [Entry, Entry][] {
+    const byId = new Map<string, Entry[]>();
+    for (const e of all) if (e.att.offer?.accepted === true) byId.set(e.att.offer.id, [...(byId.get(e.att.offer.id) ?? []), e]);
+    return [...byId.values()].filter((v) => v.length === 2).map((v) => [v[0], v[1]] as [Entry, Entry]);
+  }
+
+  /** One ready pair: re-check both members (one query), spend a place, make the room, tell both, close both sockets. */
+  private async mint(pair: [Entry, Entry], now: number): Promise<void> {
+    const secret = this.env.TICKET_SECRET;
+    const db = this.env.ACCOUNTS;
+    const ids = [pair[0].att.head.memberId, pair[1].att.head.memberId];
+    let live: Set<string>;
+    try {
+      if (db === undefined || !secret) throw new Error('unbound');
+      // Both still exist and, while the switch reads `testers`, are both still on the allow-list (slice 4 adds the lock here).
+      const rows = (await db.prepare('SELECT m.id AS id FROM member m WHERE m.id IN (?1, ?2) AND EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)').bind(ids[0], ids[1]).all<{ id: string }>()).results;
+      live = new Set(rows.map((r) => r.id));
+    } catch (e) {
+      console.error('matchmaker: the mint re-check failed, both refused', e instanceof Error ? e.message : String(e));
+      for (const p of pair) this.closeWith(p, 'unavailable');
+      return;
+    }
+    const gone = pair.filter((p) => !live.has(p.att.head.memberId));
+    if (gone.length > 0) {
+      for (const p of gone) this.closeWith(p, 'switch');
+      for (const p of pair) if (!gone.includes(p)) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); }
+      return;
+    }
+    // The seats, the map and the matchup were drawn when the pair was (pairing.ts); the mint draws nothing.
+    const [a, b] = pair;
+    const seats: [Entry, Entry] = (a.att.offer as Offered).seat === 0 ? [a, b] : [b, a];
+    const drawn = seats[0].att.offer as Offered;
+    const qa = seats[0].att.q as Queued;
+    const res = await mintRoom(this.env, now, { map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member] });
+    if (!res.ok) {
+      for (const p of pair) this.closeWith(p, res.why === 'cap' ? 'cap' : 'unavailable', res.why === 'cap' ? nextMidnight(now) : undefined);
+      return;
+    }
+    this.store.putOffer({ id: res.offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: now + QUEUE_LIMITS.busyMs, keepUntil: now + QUEUE_LIMITS.busyMs, pollAt: now + POLL_AFTER_MS, tries: 0 });
+    for (const [i, p] of seats.entries()) {
+      const requeue = await signRequeue(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs);
+      send(p.ws, { t: 'matched', code: res.code, seat: i === 0 ? 0 : 1, ticket: res.tickets[i] as string, requeue });
+      shut(p.ws, 1000, 'matched');
+    }
+  }
+
+  // --- timers and the alarm -----------------------------------------------------------------------------------------
+
+  /** Arms the in-memory wake for the next near moment (an offer's deadline, a clock change in pairing), and the alarm backstop. */
+  private async arm(now: number, overflow: boolean): Promise<void> {
+    const all = this.entries();
+    let next: number | null = null;
+    const consider = (t: number | null): void => { if (t !== null && t > now && (next === null || t < next)) next = t; };
+    for (const e of all) if (e.att.offer !== undefined) consider(e.att.offer.deadline);
+    consider(nextClockChange(all.filter((e) => e.att.q !== undefined && e.att.offer === undefined).map((e) => this.cand(e)), now));
+    consider(this.store.nextPollAt());   // the post-mint check is a free in-memory timer too; the sweep alarm is its backstop
+    if (next !== null) this.armTimer(next, now);
+    await this.armAlarm(now, overflow);
+  }
+
+  private armTimer(at: number, now: number): void {
+    if (this.timer !== null && this.timer.at <= at && this.timer.at > now) return;   // the lazy rule, for a free timer too
+    if (this.timer !== null) this.clearTimer(this.timer.handle);
+    const handle = this.setTimer(() => { this.timer = null; void this.settleSoon(); }, Math.max(0, at - now));
+    this.timer = { at, handle };
+  }
+
+  /** The alarm is armed LAZILY: a pending alarm no later than the wanted moment is left alone (waking early costs a request, never a
+   *  row). Wanted: now for overflow; else the earliest search ceiling and, while the object holds rows, the next sweep. */
+  private async armAlarm(now: number, overflow: boolean): Promise<void> {
+    let want: number | null = overflow ? now : null;
+    for (const e of this.entries()) if (e.att.q !== undefined) { const t = e.att.q.at + QUEUE_LIMITS.searchMs; if (want === null || t < want) want = t; }
+    if (this.store.dirty) { const t = now + SWEEP_EVERY_MS; if (want === null || t < want) want = t; }
+    if (want === null) return;
+    const wanted = want;
+    const cur = await this.ctx.storage.getAlarm();
+    if (cur === null || cur > wanted) await this.ctx.storage.setAlarm(wanted);
+  }
+
+  /** Resolves when every wake queued so far has finished (tests, and `alarm`). */
+  idle(): Promise<void> { return this.chain; }
+
+  async alarm(): Promise<void> {
+    await this.settleSoon(true);
+  }
+
+  // --- polling the room (it never calls the object) ---------------------------------------------------------------------
+
+  /** One GET of the room's `/state`: null for no such room (404) or a room that is not this offer's; THROWS when unreachable or odd. */
+  private async fetchState(o: OfferRow): Promise<PublicRoomState | null> {
+    const rooms = roomsOf(this.env);
+    if (!rooms) throw new Error('rooms unbound');
+    const res = await rooms.get(rooms.idFromName(o.code)).fetch(new Request('https://room/state'));
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`state ${res.status}`);
+    const st = publicRoomState(await res.json());
+    if (st === null) throw new Error('state shape');
+    return st.public?.offerId === o.id ? st : null;
+  }
+
+  /** Applies what the room says (once: `pollAt` 0 is a done check) and answers whether the room is over. A room that is gone counts as over. */
+  private applyState(o: OfferRow, st: PublicRoomState | null, now: number, final: boolean): boolean {
+    const p = st?.public;
+    const pending = o.pollAt > 0;
+    if (p === undefined) { this.store.finishOffer(o.id, now, KEEP_ENDED_MS, pending); return true; }
+    if (pending && p.started) {
+      this.store.addStarted(o.s0, now, QUEUE_LIMITS.newcomerStarted);
+      this.store.addStarted(o.s1, now, QUEUE_LIMITS.newcomerStarted);
+    } else if (pending && p.over) {
+      // Over without starting: a seat that never said hello, or left in the face-off, takes the decline cooldown; the one who stayed
+      // takes none, and both are free (busy is cleared below).
+      for (const seat of new Set([...p.missing, ...p.left])) this.store.setCooldown(seat === 0 ? o.s0 : o.s1, now + QUEUE_LIMITS.cooldownMs, now);
+    }
+    const done = pending && (p.started || p.over);
+    if (p.over) this.store.finishOffer(o.id, now, KEEP_ENDED_MS, done);
+    else if (done) this.store.setPoll(o.id, 0, o.tries);
+    if (final && pending && !done) this.retryOnce(o, now);
+    return p.over;
+  }
+
+  /** Unreachable, or not yet begun: one more look at a later wake, then the check is dropped. */
+  private retryOnce(o: OfferRow, now: number): void {
+    this.store.setPoll(o.id, o.tries === 0 ? now + RETRY_AFTER_MS : 0, 1);
+  }
+
+  /** A `busy` member joins: ask the room. Over or gone admits (and clears busy); not over, or unreachable, REFUSES. */
+  private async roomIsOver(o: OfferRow, now: number): Promise<boolean> {
+    try { return this.applyState(o, await this.fetchState(o), now, false); } catch { return false; }
+  }
+
+  /** The post-mint check, at most `pollsPerWake` rooms a wake; returns whether more are due. */
+  private async pollDue(now: number): Promise<boolean> {
+    const { due, more } = this.store.dueOffers(now, QUEUE_LIMITS.pollsPerWake);
+    for (const o of due) {
+      try { this.applyState(o, await this.fetchState(o), now, true); } catch { this.retryOnce(o, now); }
+    }
+    return more;
+  }
+}

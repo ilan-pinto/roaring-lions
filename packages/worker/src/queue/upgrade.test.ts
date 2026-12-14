@@ -1,0 +1,261 @@
+// GH-687 slice 1: the game Worker's half of a join. Every refusal is read off the fake `QueueIo`, and "no DO request" is a counter on the
+// fake `QUEUE`. The statement counts are metered with test-d1-meter.ts, per invocation.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { D1Like, DurableObjectNamespaceLike, Env } from '../d1';
+import { ACCOUNTS_MIGRATIONS, TEST_ORIGIN } from '../account/test-kit';
+import { SESSION_COOKIE } from '../account/config';
+import { openTestD1 } from '../test-d1';
+import { metered, newMeter, type Meter } from '../test-d1-meter';
+import { handleQueue, QUEUE_PATH, type QueueIo } from './upgrade';
+import { resetCasualCache } from './casual-mode';
+import { decodeHead, HEAD_HEADER } from './entry';
+import { cookieFor, OLD, seedMember, setFlag, T0 } from './test-kit';
+import type { ClosedReason } from './protocol';
+
+const URL_ = `${TEST_ORIGIN}${QUEUE_PATH}`;
+const io: QueueIo = { refuse: (reason, cookie) => Response.json({ refused: reason, cookie }) };
+
+function world(extra: Partial<Env> = {}) {
+  const db = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+  const meter: Meter = newMeter();
+  const seen: { url: string; headers: [string, string][] }[] = [];
+  const QUEUE: DurableObjectNamespaceLike = {
+    idFromName: (n) => n,
+    get: (id) => ({ async fetch(req) { seen.push({ url: `${req.url}#${String(id)}`, headers: [...req.headers.entries()] }); return new Response('forwarded', { status: 200 }); } }),
+  };
+  const env = { ACCOUNTS: metered(db, meter), TICKET_SECRET: 'sekrit', QUEUE, ...extra } as unknown as Env;
+  const ask = (headers: Record<string, string> = {}, now = T0, e: Env = env): Promise<Response> =>
+    handleQueue(new Request(URL_, { headers: { origin: TEST_ORIGIN, upgrade: 'websocket', 'cf-connecting-ip': '198.51.100.7', ...headers } }), e, now, io);
+  return { db, meter, seen, env, ask };
+}
+const refused = async (r: Response): Promise<ClosedReason | null> => (r.headers.get('content-type')?.includes('json') === true ? ((await r.json()) as { refused: ClosedReason }).refused : null);
+
+beforeEach(() => resetCasualCache());
+afterEach(() => vi.useRealTimers());
+
+describe('before any statement', () => {
+  it('a request without the Origin rule is 403 and costs no statement', async () => {
+    const w = world();
+    const r = await handleQueue(new Request(URL_, { headers: { upgrade: 'websocket' } }), w.env, T0, io);
+    expect(r.status).toBe(403);
+    expect(w.meter.n).toBe(0);
+  });
+  it.each(['QUEUE', 'ACCOUNTS', 'TICKET_SECRET'] as const)('%s unbound answers 503, never throws', async (k) => {
+    const w = world();
+    const env = { ...w.env, [k]: undefined } as Env;
+    expect((await w.ask({}, T0, env)).status).toBe(503);
+  });
+  it('QUEUE_LIMIT is spent BEFORE any D1 statement: a refused address costs zero', async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    const w = world({ QUEUE_LIMIT: { limit } });
+    const r = await w.ask({ cookie: `${SESSION_COOKIE}=x` });
+    expect(r.status).toBe(429);
+    expect(limit).toHaveBeenCalledWith({ key: '198.51.100.7' });
+    expect(w.meter.n).toBe(0);
+    expect(w.seen).toHaveLength(0);
+  });
+  it('an unbound limiter is no limit', async () => {
+    const w = world();
+    expect(await refused(await w.ask())).toBe('signin');
+  });
+});
+
+describe('the member comes from the session cookie only', () => {
+  it('a guest is closed{signin} and no object is reached, whatever a header or query says', async () => {
+    const w = world();
+    await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const r = await handleQueue(new Request(`${URL_}?member=member-1&memberId=member-1`, {
+      headers: { origin: TEST_ORIGIN, upgrade: 'websocket', 'x-member-id': 'member-1', 'x-queue-member': 'member-1', 'x-queue-entry': 'forged' },
+    }), w.env, T0, io);
+    expect(await refused(r)).toBe('signin');
+    expect(w.seen).toHaveLength(0);
+  });
+  it('a dead cookie is closed{signin} too', async () => {
+    const w = world();
+    expect(await refused(await w.ask({ cookie: `${SESSION_COOKIE}=not-a-session` }))).toBe('signin');
+    expect(w.seen).toHaveLength(0);
+  });
+});
+
+describe('the switch, the allow-list and the account age', () => {
+  const go = async (flag: string | null, o: { tester?: boolean; createdAt?: number }) => {
+    const w = world();
+    const id = await seedMember(w.db, 1, { tester: o.tester ?? true, ...(o.createdAt === undefined ? {} : { createdAt: o.createdAt }) });
+    if (flag !== null) await setFlag(w.db, flag);
+    const cookie = await cookieFor(w.db, id, T0);
+    const res = await w.ask({ cookie });
+    return { w, reason: await refused(res), res };
+  };
+  it.each([null, 'closed', 'OPEN', 'yes', ''])('flag %j is closed{switch}, even for a tester', async (flag) => {
+    const { w, reason } = await go(flag, {});
+    expect(reason).toBe('switch');
+    expect(w.seen).toHaveLength(0);
+  });
+  it.each(['testers', 'open'])('flag %j admits a tester to the object', async (flag) => {
+    const { w, reason, res } = await go(flag, {});
+    expect(reason).toBeNull();
+    expect(await res.text()).toBe('forwarded');
+    expect(w.seen).toHaveLength(1);
+  });
+  it("under 'testers' a non-tester is closed{switch}: the closed queue's own answer", async () => {
+    const { reason, w } = await go('testers', { tester: false });
+    expect(reason).toBe('switch');
+    expect(w.seen).toHaveLength(0);
+  });
+  it("under 'open' a non-tester is STILL closed{switch}: slice 1 has no open-to-all reading", async () => {
+    const { reason, w } = await go('open', { tester: false });
+    expect(reason).toBe('switch');
+    expect(w.seen).toHaveLength(0);
+  });
+  it('an account under 24 hours old is closed{new}; at exactly 24 hours it is let in', async () => {
+    expect((await go('testers', { createdAt: T0 - 24 * 3_600_000 + 1 })).reason).toBe('new');
+    expect((await go('testers', { createdAt: T0 - 24 * 3_600_000 })).reason).toBeNull();
+  });
+  it("a new account that is not a tester is told 'switch', not 'new': the reply never says a list exists", async () => {
+    expect((await go('testers', { tester: false, createdAt: T0 - 1000 })).reason).toBe('switch');
+  });
+});
+
+describe('fail closed', () => {
+  it('a D1 error refuses the join with closed{unavailable} and never reaches the object', async () => {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    w.db.raw.exec('DROP TABLE queue_tester');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await refused(await w.ask({ cookie }))).toBe('unavailable');
+    expect(w.seen).toHaveLength(0);
+    err.mockRestore();
+  });
+  it('a D1 read that never answers is closed{unavailable} after the timeout', async () => {
+    vi.useFakeTimers();
+    const hang: D1Like = { prepare: () => ({ bind() { return this; }, run: () => new Promise(() => undefined), all: () => new Promise(() => undefined), first: () => new Promise(() => undefined) }), batch: () => new Promise(() => undefined) };
+    const w = world();
+    const env = { ...w.env, ACCOUNTS: hang } as Env;
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const p = w.ask({ cookie: `${SESSION_COOKIE}=anything` }, T0, env);
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(await refused(await p)).toBe('unavailable');
+    expect(w.seen).toHaveLength(0);
+    err.mockRestore();
+  });
+});
+
+describe('statements on the upgrade (at most 7; the design budget)', () => {
+  it('a due session refresh, an uncached flag and the eligibility read: 5 statements; the next upgrade reads no flag', async () => {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    const later = T0 + 2 * 86_400_000;   // a UTC day on: the sliding refresh is due (a batch of 2)
+    w.meter.n = 0; w.meter.log.length = 0;
+    expect(await refused(await w.ask({ cookie }, later))).toBeNull();
+    expect(w.meter.n).toBe(5);
+    expect(w.meter.n).toBeLessThanOrEqual(7);
+    expect(w.meter.log.filter((l) => l.includes('FROM flags'))).toHaveLength(1);
+    // The second upgrade inside 60 s: the flag is cached, the refresh is done.
+    w.meter.n = 0; w.meter.log.length = 0;
+    expect(await refused(await w.ask({ cookie }, later + 5000))).toBeNull();
+    expect(w.meter.log.filter((l) => l.includes('FROM flags'))).toHaveLength(0);
+    expect(w.meter.n).toBe(2);
+    // After 60 s the cache is stale and the flag is read again.
+    w.meter.n = 0; w.meter.log.length = 0;
+    await w.ask({ cookie }, later + 61_000);
+    expect(w.meter.log.filter((l) => l.includes('FROM flags'))).toHaveLength(1);
+  });
+  it('a refusal reads no more than it must: a guest 0, a closed switch 2', async () => {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    w.meter.n = 0;
+    await w.ask();
+    expect(w.meter.n).toBe(0);
+    const cookie = await cookieFor(w.db, id, T0);
+    w.meter.n = 0;
+    expect(await refused(await w.ask({ cookie }))).toBe('switch');
+    expect(w.meter.n).toBe(2);
+  });
+});
+
+describe('what reaches the object', () => {
+  it('a request of FRESH headers: no client header, forged member, band or address reaches the entry', async () => {
+    const w = world();
+    const id = await seedMember(w.db, 1);
+    await setFlag(w.db, 'testers');
+    const cookie = await cookieFor(w.db, id, T0);
+    await w.ask({
+      cookie, 'x-member-id': 'member-evil', 'x-queue-band': '4', 'x-queue-net': 'victim', [HEAD_HEADER]: 'forged-by-the-client', 'x-forwarded-for': '203.0.113.9', 'sec-websocket-key': 'abc',
+    });
+    expect(w.seen).toHaveLength(1);
+    const names = (w.seen[0] as { headers: [string, string][] }).headers.map(([k]) => k).sort();
+    expect(names).toEqual(['upgrade', 'x-queue-entry']);
+    const head = decodeHead((w.seen[0] as { headers: [string, string][] }).headers.find(([k]) => k === 'x-queue-entry')?.[1] ?? null);
+    expect(head?.memberId).toBe('member-1');
+    expect(head?.band).toBe(0);
+    expect(head?.member.publicId).toBe('PUB00001');
+    expect(w.seen[0]?.url).toBe('https://mm/ws#mm:casual');
+  });
+
+  it('the address key is the day-keyed hash of the /64 for IPv6 and of the address for IPv4, never the address', async () => {
+    const keys: string[] = [];
+    for (const ip of ['198.51.100.7', '198.51.100.8', '2001:db8:1:2::1', '2001:DB8:1:2:ffff::9', '2001:db8:1:3::1']) {
+      const w = world();
+      const id = await seedMember(w.db, 1);
+      await setFlag(w.db, 'testers');
+      await w.ask({ cookie: await cookieFor(w.db, id, T0), 'cf-connecting-ip': ip });
+      const head = decodeHead((w.seen[0] as { headers: [string, string][] }).headers.find(([k]) => k === 'x-queue-entry')?.[1] ?? null);
+      keys.push(head?.netKey ?? '');
+      expect(head?.netKey).not.toContain(ip);
+    }
+    expect(keys[2]).toBe(keys[3]);                      // one /64
+    expect(keys[2]).not.toBe(keys[4]);                  // another /64
+    expect(keys[0]).not.toBe(keys[1]);                  // two IPv4 addresses
+    expect(new Set(keys).size).toBe(4);
+  });
+});
+
+describe('what the entry carries: newcomer, band', () => {
+  const headFor = async (setup: (db: D1Like, id: string) => Promise<void>, o: Parameters<typeof seedMember>[2] = {}) => {
+    const w = world();
+    const id = await seedMember(w.db, 1, o);
+    await setup(w.db, id);
+    await setFlag(w.db, 'testers');
+    await w.ask({ cookie: await cookieFor(w.db, id, T0) });
+    return decodeHead((w.seen[0] as { headers: [string, string][] }).headers.find(([k]) => k === 'x-queue-entry')?.[1] ?? null);
+  };
+  const none = async (): Promise<void> => undefined;
+  it('3 agreed wins leave the pool; 2 agreed wins and 5 disagreed ones do not (only AGREED rows count)', async () => {
+    expect((await headFor(none, { wins: 3 }))?.newcomer).toBe(false);
+    expect((await headFor(none, { wins: 2, winsDisagreed: 5 }))?.newcomer).toBe(true);
+    expect((await headFor(none, { wins: 2 }))?.member.record).toEqual({ won: 2, lost: 0, drawn: 0 });
+  });
+  it('5 agreed games leave the pool whoever won; 4 do not', async () => {
+    expect((await headFor(none, { wins: 1, lossesAgreed: 4 }))?.newcomer).toBe(false);
+    expect((await headFor(none, { wins: 1, lossesAgreed: 3 }))?.newcomer).toBe(true);
+  });
+  const brigade = (paid: Record<string, number>) => async (db: D1Like, id: string): Promise<void> => {
+    await db.prepare(`INSERT INTO brigade_state (member_id, paid, campaign_paid, unlocks, upgrades, picks, legacy, updated_at) VALUES (?1, ?2, '{}', '[]', '{}', '{}', '{}', 1)`).bind(id, JSON.stringify(paid)).run();
+  };
+  it('the band is the service record cut into five: 0 credits band 0, the whole ladder band 4', async () => {
+    expect((await headFor(none))?.band).toBe(0);
+    expect((await headFor(brigade({ a: 2234 })))?.band).toBe(0);
+    expect((await headFor(brigade({ a: 2235 })))?.band).toBe(1);
+    expect((await headFor(brigade({ a: 5000, b: 5000 })))?.band).toBe(4);
+    expect((await headFor(brigade({ a: 99999 })))?.band).toBe(4);
+    expect((await headFor(brigade({ a: -500, b: 'x' as unknown as number })))?.band).toBe(0);
+  });
+  it('with no brigade_state row the stored campaign\'s brigade is read', async () => {
+    const camp = async (db: D1Like, id: string): Promise<void> => {
+      await db.prepare(`INSERT INTO campaign_state (member_id, ledger, brigade, bytes, updated_at) VALUES (?1, '{}', ?2, 10, 1)`).bind(id, JSON.stringify({ paid: { a: 6800 } })).run();
+    };
+    expect((await headFor(camp))?.band).toBe(3);
+  });
+  it('a malformed brigade body reads as band 0 and never throws', async () => {
+    const bad = async (db: D1Like, id: string): Promise<void> => {
+      await db.prepare(`INSERT INTO campaign_state (member_id, ledger, brigade, bytes, updated_at) VALUES (?1, '{}', ?2, 10, 1)`).bind(id, '{"paid": [1,2').run();
+    };
+    expect((await headFor(bad))?.band).toBe(0);
+  });
+  it('is old enough: the seeded accounts are 10 days old', () => { expect(T0 - OLD).toBe(10 * 86_400_000); });
+});

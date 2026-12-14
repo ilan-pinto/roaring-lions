@@ -1,0 +1,606 @@
+// GH-687 slice 1: the Matchmaker object, whole: a real object over a real SQLite storage and the real ACCOUNTS schema, a fake relay,
+// and a clock the test drives. Oracles are literals.
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { makeQueue, lastOf, matchedOf, said, seedMember, setFlag, T0, fakeRooms, type Queue } from './test-kit';
+import { verifyTicket } from '../match/ticket';
+import { memberHash } from './keys';
+import { QUEUE_LIMITS } from './protocol';
+import { resetCasualCache } from './casual-mode';
+import type { Att } from './matchmaker';
+import type { FakeSocket } from '../match/fake-do';
+
+beforeEach(() => resetCasualCache());
+const att = (ws: FakeSocket): Att | null => ws.deserializeAttachment() as Att | null;
+const keys = (m: object | undefined): string[] => Object.keys(m ?? {}).sort();
+/** Two players, found, both accepted, minted. */
+async function matchPair(q: Queue, a: number, b: number) {
+  const A = await q.join(a);
+  const B = await q.join(b);
+  await q.send(A.ws, { t: 'accept' });
+  await q.send(B.ws, { t: 'accept' });
+  return { A, B };
+}
+
+describe('accept before the room', () => {
+  it('found is blind and carries only its deadline; no room exists until BOTH accept', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    expect(said(A.ws)).toEqual([{ t: 'queued', position: 'few' }]);
+    const B = await q.join(2);
+    expect(keys(lastOf(A.ws, 'found'))).toEqual(['deadline', 't']);
+    expect(lastOf(A.ws, 'found')?.deadline).toBe(T0 + 15_000);
+    expect(lastOf(B.ws, 'found')?.deadline).toBe(T0 + 15_000);
+    expect(q.rooms.requests).toHaveLength(0);
+    await q.send(A.ws, { t: 'accept' });
+    expect(q.rooms.requests).toHaveLength(0);          // one accept is not a match
+    await q.send(B.ws, { t: 'accept' });
+    expect(q.rooms.requests).toHaveLength(1);
+    expect(lastOf(A.ws, 'matched')).toBeDefined();
+    expect(lastOf(B.ws, 'matched')).toBeDefined();
+    expect(A.ws.closed).not.toBeNull();
+    expect(B.ws.closed).not.toBeNull();
+  });
+
+  it('a decline makes NO room, closes the decliner with the 1-minute cooldown and requeues the other with the wait KEPT', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    q.clock.t += 5000;
+    const B = await q.join(2);
+    q.clock.t += 2000;
+    await q.send(B.ws, { t: 'decline' });
+    expect(q.rooms.requests).toHaveLength(0);
+    expect(lastOf(B.ws, 'closed')).toEqual({ t: 'closed', reason: 'cooldown', until: q.clock.t + 60_000 });
+    expect(lastOf(A.ws, 'requeued')).toEqual({ t: 'requeued' });
+    expect(att(A.ws)?.q?.at).toBe(T0);                  // the enqueue time is the one A first had
+    expect(att(A.ws)?.offer).toBeUndefined();
+    // A pairs with the next arrival, still holding its old wait.
+    const C = await q.join(3);
+    expect(lastOf(A.ws, 'found')).toBeDefined();
+    expect(lastOf(C.ws, 'found')).toBeDefined();
+    // The decliner may not rejoin inside the minute, and may after it.
+    const B2 = await q.join(2);
+    expect(lastOf(B2.ws, 'closed')?.reason).toBe('cooldown');
+    q.clock.t += 61_000;
+    const B3 = await q.join(2);
+    expect(lastOf(B3.ws, 'queued')).toBeDefined();
+  });
+
+  it('an accept window that lapses declines the silent seat and requeues the one who accepted, wait kept', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.advance(15_001);
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('cooldown');
+    expect(lastOf(A.ws, 'requeued')).toBeDefined();
+    expect(att(A.ws)?.q?.at).toBe(T0);
+    expect(q.rooms.requests).toHaveLength(0);
+  });
+
+  it('an accept after the deadline does not count', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    q.clock.t += 15_001;
+    await q.send(B.ws, { t: 'accept' });
+    expect(q.rooms.requests).toHaveLength(0);
+  });
+
+  it('leaving at found carries no cooldown and requeues the other', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(B.ws, { t: 'leave' });
+    expect(lastOf(A.ws, 'requeued')).toBeDefined();
+    const B2 = await q.join(2);
+    expect(lastOf(B2.ws, 'queued')).toBeDefined();
+  });
+});
+
+describe('the mint', () => {
+  it('makes one room with both seats\' members, tells each player their own seat, closes both, and marks both busy', async () => {
+    const q = await makeQueue();
+    const { A, B } = await matchPair(q, 1, 2);
+    expect(q.rooms.requests).toHaveLength(1);
+    const body = q.rooms.requests[0]?.body;
+    expect(body?.map).toBe('beit_sahwan_outskirts');
+    expect(body?.matchup).toBe('mirror');
+    expect(body?.build).toBe('b1');
+    expect(body?.matchId).toBe(body?.code);
+    expect(body?.seats.map((s) => s.member.memberId).sort()).toEqual(['member-1', 'member-2']);
+    const ma = matchedOf(A.ws);
+    const mb = matchedOf(B.ws);
+    expect(ma.code).toBe(body?.code);
+    expect([ma.seat, mb.seat].sort()).toEqual([0, 1]);
+    expect(ma.requeue).not.toBe(mb.requeue);
+    const ta = await verifyTicket(q.secret, ma.ticket, T0);
+    expect(ta).toMatchObject({ matchId: body?.code, inst: body?.inst, seat: ma.seat, role: 'seat' });
+    expect(ta?.exp).toBe(T0 + 6 * 3600 * 1000);
+    // A new queue socket for a member in a live room is told busy.
+    const A2 = await q.join(1);
+    expect(lastOf(A2.ws, 'closed')?.reason).toBe('busy');
+    // ONE place was spent.
+    expect((await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(1);
+  });
+
+  it("a ticket's player is never the member id (decode it): a fresh random value, the same one the room was told", async () => {
+    const q = await makeQueue();
+    const { A, B } = await matchPair(q, 1, 2);
+    const body = q.rooms.requests[0]?.body;
+    for (const [w, id] of [[A, 'member-1'], [B, 'member-2']] as const) {
+      const m = matchedOf(w.ws);
+      const payload = JSON.parse(atob(m.ticket.split('.')[0]?.replace(/-/g, '+').replace(/_/g, '/') ?? '')) as { player: string };
+      expect(payload.player).not.toBe(id);
+      expect(payload.player).toMatch(/^[0-9a-f]{32}$/);
+      expect(payload.player).toBe(body?.seats[m.seat]?.player);
+      expect(atob(m.ticket.split('.')[0]?.replace(/-/g, '+').replace(/_/g, '/') ?? '')).not.toContain(id);
+    }
+    expect(body?.seats[0].player).not.toBe(body?.seats[1].player);
+  });
+
+  it('a retried mint after a lost answer makes ONE room, with the same code and offer, and spends ONE place', async () => {
+    const rooms = fakeRooms({ loseFirstAnswer: true });
+    const q = await makeQueue({ rooms });
+    await matchPair(q, 1, 2);
+    expect(rooms.requests).toHaveLength(2);
+    expect(rooms.requests[1]?.body.code).toBe(rooms.requests[0]?.body.code);
+    expect(rooms.requests[1]?.body.offerId).toBe(rooms.requests[0]?.body.offerId);
+    expect(rooms.made.size).toBe(1);
+    expect((await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(1);
+  });
+
+  it('a code another room holds is a NEW code with the same offer, inst and players; a 400 is never retried and gives the place back', async () => {
+    const rooms = fakeRooms({ foreignFirst: true });
+    const q = await makeQueue({ rooms });
+    const { A } = await matchPair(q, 1, 2);
+    expect(rooms.requests).toHaveLength(2);
+    expect(rooms.requests[1]?.body.code).not.toBe(rooms.requests[0]?.body.code);
+    expect(rooms.requests[1]?.body.offerId).toBe(rooms.requests[0]?.body.offerId);
+    expect(rooms.requests[1]?.body.inst).toBe(rooms.requests[0]?.body.inst);
+    expect(rooms.requests[1]?.body.seats).toEqual(rooms.requests[0]?.body.seats);
+    expect(lastOf(A.ws, 'matched')).toBeDefined();
+
+    const bad = fakeRooms({ badRequest: true });
+    const q2 = await makeQueue({ rooms: bad });
+    const { A: A2 } = await matchPair(q2, 1, 2);
+    expect(bad.requests).toHaveLength(1);
+    expect(lastOf(A2.ws, 'closed')?.reason).toBe('unavailable');
+    expect((await q2.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it('five failed attempts give up, refund the place and close both', async () => {
+    const rooms = fakeRooms({ serverError: 9 });
+    const q = await makeQueue({ rooms });
+    const { A } = await matchPair(q, 1, 2);
+    expect(rooms.requests).toHaveLength(5);
+    expect(new Set(rooms.requests.map((r) => r.body.code)).size).toBe(1);
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
+    expect((await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it('the day\'s public cap closes both with the time it resets', async () => {
+    const q = await makeQueue();
+    await q.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('rooms', 'all', ?1, 30)").bind(Math.floor(T0 / 86_400_000)).run();
+    const { A } = await matchPair(q, 1, 2);
+    expect(lastOf(A.ws, 'closed')).toEqual({ t: 'closed', reason: 'cap', until: (Math.floor(T0 / 86_400_000) + 1) * 86_400_000 });
+    expect(q.rooms.requests).toHaveLength(0);
+  });
+
+  it('a closed switch at the wake drains the queue with closed{switch} and mints nothing; so does an unreadable one', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await setFlag(q.db, 'closed');
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(q.rooms.requests).toHaveLength(0);
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('switch');
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('switch');
+
+    const q2 = await makeQueue();
+    const C = await q2.join(1);
+    const D = await q2.join(2);
+    q2.exec('DROP TABLE flags');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await q2.send(C.ws, { t: 'accept' });
+    await q2.send(D.ws, { t: 'accept' });
+    expect(q2.rooms.requests).toHaveLength(0);
+    expect(lastOf(C.ws, 'closed')?.reason).toBe('switch');
+  });
+
+  it("a tester removed while waiting is closed{switch} at the mint; the other is requeued, and no room is made", async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.db.prepare("DELETE FROM queue_tester WHERE member_id = 'member-2'").run();
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(B.ws, 'closed')?.reason).toBe('switch');
+    expect(lastOf(A.ws, 'requeued')).toBeDefined();
+    expect(q.rooms.requests).toHaveLength(0);
+  });
+
+  it('a deleted member is closed{switch} at the mint', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    q.exec('PRAGMA foreign_keys = ON');
+    await q.db.prepare("DELETE FROM member WHERE id = 'member-1'").run();
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'closed')?.reason).toBe('switch');
+    expect(q.rooms.requests).toHaveLength(0);
+  });
+});
+
+describe('a wake with 20 feasible pairs', () => {
+  it('mints 8 for at most 34 D1 statements; the ninth waits for the next alarm, which is set at once', async () => {
+    const { openTestD1 } = await import('../test-d1');
+    const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
+    const { metered, newMeter } = await import('../test-d1-meter');
+    const raw = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+    const meter = newMeter();
+    const q = await makeQueue({ db: metered(raw, meter, { limit: 1_000_000 }) });
+    const pairs: [FakeSocket, FakeSocket][] = [];
+    for (let i = 0; i < 20; i++) {
+      const A = await q.join(2 * i + 1, { net: `na${i}` });
+      const B = await q.join(2 * i + 2, { net: `nb${i}` });
+      pairs.push([A.ws, B.ws]);
+    }
+    // Both seats of every pair have accepted, as 20 pairs whose accepts all landed before the wake.
+    for (const [a, b] of pairs) for (const ws of [a, b]) { const x = att(ws) as Att; (x.offer as { accepted: boolean }).accepted = true; ws.serializeAttachment(x); }
+    meter.n = 0; meter.calls = 0; meter.log.length = 0;
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();
+    expect(q.rooms.requests).toHaveLength(8);
+    expect(meter.n).toBe(17);                  // 1 flag + 8 x (1 re-check + 1 bump)
+    expect(meter.n).toBeLessThanOrEqual(34);
+    expect(q.state.storage.alarmAt).toBe(T0);  // set at once for the rest
+    meter.n = 0;
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();
+    expect(q.rooms.requests).toHaveLength(16);
+    expect(meter.n).toBe(17);
+    await q.state.storage.deleteAlarm();
+    await q.mm.alarm();
+    expect(q.rooms.requests).toHaveLength(20);
+    expect(new Set(q.rooms.requests.map((r) => r.body.code)).size).toBe(20);
+    expect((await raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(20);
+  });
+});
+
+describe('the room is POLLED: the post-mint check and the busy rejoin', () => {
+  const POLL = 45_000;
+  async function playOne(q: Queue, who: number, partner: number, opts: { newcomer?: boolean } = {}) {
+    const A = await q.join(who, { newcomer: opts.newcomer ?? true });
+    const B = await q.join(partner, { newcomer: opts.newcomer ?? true });
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    return { body: q.rooms.requests.at(-1)?.body as NonNullable<(typeof q.rooms.requests)[number]>['body'], A, B };
+  }
+  const startedOf = (q: Queue, h: string): number => q.mm['store'].started(h);
+
+  it('the room never calls the object: its old event path is gone', async () => {
+    const q = await makeQueue();
+    expect((await q.mm.fetch(new Request('https://mm/room-event', { method: 'POST', body: '{}' }))).status).toBe(404);
+  });
+
+  it('the check fires about 45 s after the mint, asks the room once, and credits BOTH members\' started count', async () => {
+    const q = await makeQueue();
+    const { body } = await playOne(q, 1, 2);
+    q.rooms.setPublic(body.code, { started: true });
+    await q.advance(POLL - 1);
+    expect(q.rooms.stateCalls).toEqual([]);
+    await q.advance(2);
+    expect(q.rooms.stateCalls).toEqual([body.code]);
+    expect([startedOf(q, await memberHash(q.secret, 'member-1')), startedOf(q, await memberHash(q.secret, 'member-2'))]).toEqual([1, 1]);
+    await q.advance(60 * 60_000);                                      // done once: never credited twice, never asked again
+    expect(q.rooms.stateCalls).toEqual([body.code]);
+    expect(startedOf(q, await memberHash(q.secret, 'member-1'))).toBe(1);
+  });
+
+  it('a member leaves the pool after 5 STARTED public matches even though every one was voided (no agreed game exists)', async () => {
+    const q = await makeQueue();
+    const newcomerNow = async (): Promise<boolean | undefined> => { const c = await q.join(1, { newcomer: true }); const r = att(c.ws)?.q?.newcomer; await q.send(c.ws, { t: 'leave' }); return r; };
+    for (let i = 0; i < 5; i++) {
+      expect(await newcomerNow(), `before match ${i + 1}`).toBe(true);
+      const { body } = await playOne(q, 1, 100 + i);
+      q.rooms.setPublic(body.code, { started: true, over: true });
+      await q.advance(POLL + 1);
+    }
+    expect(await newcomerNow()).toBe(false);
+    expect((await q.db.prepare("SELECT COUNT(*) AS n FROM match_seat WHERE member_id = 'member-1'").first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it('a no-show penalises ONLY the missing seat; the member who came is free, not busy, and rejoins with the wait kept', async () => {
+    const q = await makeQueue();
+    const { body, A, B } = await playOne(q, 1, 2);
+    const missingSeat = matchedOf(B.ws).seat;
+    const tokenA = matchedOf(A.ws).requeue;
+    q.rooms.setPublic(body.code, { over: true, missing: [missingSeat] });
+    await q.advance(POLL + 1);
+    const A2 = await q.join(1, { requeue: tokenA });
+    expect(lastOf(A2.ws, 'queued')).toBeDefined();
+    expect(att(A2.ws)?.q?.at).toBe(T0);
+    const B2 = await q.join(2);
+    expect(lastOf(B2.ws, 'closed')?.reason).toBe('cooldown');
+  });
+
+  it('a face-off leave clears busy for BOTH and penalises only the leaver', async () => {
+    const q = await makeQueue();
+    const { body, A, B } = await playOne(q, 1, 2);
+    const leaver = matchedOf(A.ws).seat;
+    q.rooms.setPublic(body.code, { over: true, left: [leaver] });
+    await q.advance(POLL + 1);
+    q.rooms.setUnreachable(true);                                       // so only a busy flag the poll cleared can admit
+    expect(lastOf((await q.join(2)).ws, 'queued')).toBeDefined();      // the one who stayed: not busy, no cooldown
+    expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('cooldown');
+    void B;
+  });
+
+  it('unreachable, 404, a stranger\'s room or not begun: no credit and no penalty; unreachable is retried ONCE at the next wake, then dropped', async () => {
+    const q = await makeQueue();
+    const { body } = await playOne(q, 1, 2);
+    q.rooms.setUnreachable(true);
+    await q.advance(POLL + 1);
+    expect(q.rooms.stateCalls).toHaveLength(1);
+    await q.advance(31_000);
+    expect(q.rooms.stateCalls).toHaveLength(2);
+    await q.advance(2 * 60 * 60_000);
+    expect(q.rooms.stateCalls).toHaveLength(2);                        // dropped
+    const h = await memberHash(q.secret, 'member-1');
+    expect(startedOf(q, h)).toBe(0);
+    expect(q.mm['store'].cooldownUntil(h)).toBe(0);
+    // a room that is not this offer's reads as gone
+    const q2 = await makeQueue();
+    const p2 = await playOne(q2, 1, 2);
+    q2.rooms.setPublic(p2.body.code, { offerId: 'someone-else', started: true });
+    await q2.advance(POLL + 1);
+    expect(startedOf(q2, await memberHash(q2.secret, 'member-1'))).toBe(0);
+    void body;
+  });
+});
+
+describe('a busy member joins: the room is asked, and only an over room admits', () => {
+  async function inRoom() {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    return { q, code: q.rooms.requests[0]?.body.code as string };
+  }
+  it('a live room: closed{busy}, with one /state', async () => {
+    const { q, code } = await inRoom();
+    expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('busy');
+    expect(q.rooms.stateCalls).toEqual([code]);
+  });
+  it('an over room admits, and clears busy for the partner too', async () => {
+    const { q, code } = await inRoom();
+    q.rooms.setPublic(code, { over: true });
+    expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
+    expect(lastOf((await q.join(2)).ws, 'queued')).toBeDefined();
+  });
+  it('a room that is gone (404) admits', async () => {
+    const { q, code } = await inRoom();
+    q.rooms.made.delete(code);
+    expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
+  });
+  it('an unreachable room is refused, FAIL CLOSED; and 35 minutes after the mint it admits anyway', async () => {
+    const { q } = await inRoom();
+    q.rooms.setUnreachable(true);
+    expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('busy');
+    q.clock.t += 35 * 60_000 - 1;
+    expect(lastOf((await q.join(1)).ws, 'closed')?.reason).toBe('busy');
+    q.clock.t += 2;
+    expect(lastOf((await q.join(1)).ws, 'queued')).toBeDefined();
+  });
+  it('no immediate rematch: after a played match the same two do not pair inside 60 s of waiting', async () => {
+    const { q, code } = await inRoom();
+    q.rooms.setPublic(code, { over: true });
+    const A = await q.join(1);
+    const B = await q.join(2);
+    expect(lastOf(A.ws, 'found')).toBeUndefined();
+    expect(lastOf(B.ws, 'found')).toBeUndefined();
+    await q.advance(61_000);
+    expect(lastOf(A.ws, 'found')).toBeDefined();
+  });
+});
+
+describe('the requeue token', () => {
+  it('restores the enqueue time once: a replay, another member\'s join, a forged token and an expired one start afresh', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    q.clock.t += 9000;
+    const B = await q.join(2);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    const tok = matchedOf(A.ws).requeue;
+    q.rooms.setPublic(q.rooms.requests[0]?.body.code ?? '', { over: true });
+    q.clock.t += 60_000;
+    const used = await q.join(1, { requeue: tok });
+    expect(att(used.ws)?.q?.at).toBe(T0);
+    await q.send(used.ws, { t: 'leave' });
+    const replay = await q.join(1, { requeue: tok });
+    expect(att(replay.ws)?.q?.at).toBe(q.clock.t);                 // the nonce was spent
+    await q.send(replay.ws, { t: 'leave' });
+    const tokB = matchedOf(B.ws).requeue;
+    const other = await q.join(1, { requeue: tokB });               // B's token, A's join
+    expect(att(other.ws)?.q?.at).toBe(q.clock.t);
+    await q.send(other.ws, { t: 'leave' });
+    const forged = await q.join(1, { requeue: tok.replace(/\.[^.]+$/, '.AAAA') });
+    expect(att(forged.ws)?.q?.at).toBe(q.clock.t);
+    await q.send(forged.ws, { t: 'leave' });
+    // 10 minutes after issue it is dead.
+    const q2 = await makeQueue();
+    const a = await q2.join(1);
+    const b = await q2.join(2);
+    await q2.send(a.ws, { t: 'accept' });
+    await q2.send(b.ws, { t: 'accept' });
+    const t2 = matchedOf(a.ws).requeue;
+    q2.rooms.setPublic(q2.rooms.requests[0]?.body.code ?? '', { over: true });
+    q2.clock.t += 10 * 60_000 + 1;
+    const late = await q2.join(1, { requeue: t2 });
+    expect(att(late.ws)?.q?.at).toBe(q2.clock.t);
+  });
+  it('the token holds no member id', async () => {
+    const q = await makeQueue();
+    const { A } = await matchPair(q, 1, 2);
+    const tok = matchedOf(A.ws).requeue;
+    expect(tok).not.toContain('member-1');
+    expect(tok.split('.')).toHaveLength(4);
+  });
+});
+
+describe('entries are never stored, and the limits', () => {
+  it('joining, waiting, being offered, declining and leaving write no row but the cooldown: the entry is in the socket attachment', async () => {
+    const q = await makeQueue();
+    const sets0 = q.state.storage.alarmsSet;
+    const rows0 = q.state.storage.rowsWritten;
+    const A = await q.join(1);
+    const B = await q.join(2);
+    const C = await q.join(3);
+    await q.send(C.ws, { t: 'leave' });
+    await q.send(B.ws, { t: 'decline' });                          // the cooldown is the one row
+    await q.send(A.ws, { t: 'leave' });
+    expect(q.state.storage.rowsWritten - rows0 - (q.state.storage.alarmsSet - sets0)).toBe(1);
+    expect(q.state.storage.kv.size).toBe(0);
+    const dump = q.state.storage.dump();
+    expect(dump.offer).toEqual([]);
+    expect(dump.nonce).toEqual([]);
+    expect(JSON.stringify(dump)).not.toContain('member-');
+  });
+
+  it('an entry fits its socket attachment (2 KiB at most) with the longest name', async () => {
+    const q = await makeQueue();
+    const c = await q.connect(1);
+    const a = att(c.ws) as Att;
+    a.head.member.name = 'x'.repeat(200);
+    expect(JSON.stringify({ ...a, q: { build: 'b'.repeat(64), sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], at: T0, newcomer: true, last: 'L'.repeat(22), stage: 3 }, offer: { id: 'o'.repeat(16), deadline: T0, accepted: true, map: 'milh_flats', matchup: 'mirror', seat: 1 } }).length).toBeLessThan(2048);
+  });
+
+  it('a second join of one member replaces the first: one live entry', async () => {
+    const q = await makeQueue();
+    const first = await q.join(1);
+    const second = await q.join(1);
+    expect(lastOf(first.ws, 'closed')?.reason).toBe('replaced');
+    expect(lastOf(second.ws, 'queued')).toBeDefined();
+    expect(q.state.getWebSockets().filter((w) => (w as unknown as FakeSocket).deserializeAttachment() !== null)).toHaveLength(1);
+  });
+
+  it('the 501st entry is closed{full}', async () => {
+    const q = await makeQueue();
+    for (let i = 1; i <= QUEUE_LIMITS.queueSize; i++) await q.join(i, { net: 'one-line' });   // one address: nobody pairs
+    expect(QUEUE_LIMITS.queueSize).toBe(500);
+    const last = await q.join(501, { net: 'one-line' });
+    expect(lastOf(last.ws, 'closed')?.reason).toBe('full');
+  }, 60_000);
+
+  it('a burst of 8 messages is allowed, the 9th closes the socket, and one more is allowed a second later', async () => {
+    const q = await makeQueue();
+    const { ws } = await q.join(1);                                  // 1 message
+    for (let i = 0; i < 7; i++) await q.send(ws, { t: 'accept' });   // 8 in all
+    expect(lastOf(ws, 'closed')).toBeUndefined();
+    await q.send(ws, { t: 'accept' });
+    expect(lastOf(ws, 'closed')?.reason).toBe('rate');
+    const q2 = await makeQueue();
+    const c = await q2.join(1);
+    for (let i = 0; i < 7; i++) await q2.send(c.ws, { t: 'accept' });
+    q2.clock.t += 1000;
+    await q2.send(c.ws, { t: 'accept' });
+    expect(lastOf(c.ws, 'closed')).toBeUndefined();
+  });
+
+  it('a message over 4,096 bytes closes the socket; one of exactly 4,096 is read', async () => {
+    const q = await makeQueue();
+    const c = await q.join(1);
+    const pad = (n: number): string => JSON.stringify({ t: 'accept', pad: 'x'.repeat(n - 23) });
+    expect(new TextEncoder().encode(pad(4096)).length).toBe(4096);
+    await q.mm.webSocketMessage(c.ws as unknown as WebSocket, pad(4096));
+    expect(lastOf(c.ws, 'closed')).toBeUndefined();
+    await q.mm.webSocketMessage(c.ws as unknown as WebSocket, pad(4097));
+    expect(lastOf(c.ws, 'closed')?.reason).toBe('bad');
+  });
+
+  it('40 messages over an entry\'s life, then the socket is closed', async () => {
+    const q = await makeQueue();
+    const c = await q.join(1);                                       // 1
+    for (let i = 0; i < 39; i++) { q.clock.t += 1000; await q.send(c.ws, { t: 'accept' }); }   // 40
+    expect(lastOf(c.ws, 'closed')).toBeUndefined();
+    q.clock.t += 1000;
+    await q.send(c.ws, { t: 'accept' });
+    expect(lastOf(c.ws, 'closed')?.reason).toBe('rate');
+  });
+
+  it('every client message is rebuilt field by field: junk closes the socket', async () => {
+    for (const junk of ['not json', '[]', '{"t":"nope"}', '{"t":"join"}', '{"t":"join","build":"b","sides":[],"maps":["tel_marum"]}', '{"t":"join","build":"b","sides":["kdf"],"maps":["not_a_map"]}', '{"t":"join","build":"b","sides":["kdf","kdf","kdf"],"maps":["tel_marum"]}', '{"t":"join","build":"","sides":["kdf"],"maps":["tel_marum"]}']) {
+      const q = await makeQueue();
+      const c = await q.connect(1);
+      await q.mm.webSocketMessage(c.ws as unknown as WebSocket, junk);
+      expect(lastOf(c.ws, 'closed')?.reason, junk).toBe('bad');
+    }
+  });
+
+  it('a search past 10 minutes ends closed{idle}, from the alarm', async () => {
+    const q = await makeQueue();
+    const c = await q.join(1);
+    await q.advance(10 * 60_000);
+    expect(lastOf(c.ws, 'closed')?.reason).toBe('idle');
+  });
+
+  it('the same address is never paired, however long both wait', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1, { net: 'same' });
+    const B = await q.join(2, { net: 'same' });
+    await q.advance(5 * 60_000);
+    expect(lastOf(A.ws, 'found')).toBeUndefined();
+    expect(lastOf(B.ws, 'found')).toBeUndefined();
+  });
+
+  it('a newcomer is held to newcomers for 30 s, then offered to a veteran by the clock alone (a timer, not a join)', async () => {
+    const q = await makeQueue();
+    const V = await q.join(1, { newcomer: false });
+    const N = await q.join(2, { newcomer: true });
+    expect(lastOf(V.ws, 'found')).toBeUndefined();
+    await q.advance(30_000);
+    expect(lastOf(V.ws, 'found')).toBeDefined();
+    expect(lastOf(N.ws, 'found')).toBeDefined();
+  });
+
+  it('a join with sides and maps nobody else shares waits, and reports its band stage as time passes', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1, { sides: ['kdf'], maps: ['milh_flats'] });
+    const B = await q.join(2, { sides: ['kdf'], maps: ['tel_marum'] });
+    await q.advance(31_000);
+    expect(lastOf(A.ws, 'found')).toBeUndefined();
+    expect(lastOf(B.ws, 'found')).toBeUndefined();
+    await q.join(3, { sides: ['kdf'], maps: ['wadi_tarfan'] });   // any event is a wake: the stage is told then
+    expect(lastOf(A.ws, 'band')).toEqual({ t: 'band', stage: 2 });
+  });
+});
+
+describe('seat and map draws', () => {
+  it('both seats and both factions occur, and a player is only ever on a side they ticked', async () => {
+    const seats = new Set<number>();
+    const matchups = new Set<string>();
+    for (let seed = 1; seed <= 24; seed++) {
+      const q = await makeQueue({ seed });
+      const A = await q.join(1, { sides: ['kdf', 'sarim'], maps: ['tel_marum'] });
+      const B = await q.join(2, { sides: ['sarim'], maps: ['tel_marum'] });
+      await q.send(A.ws, { t: 'accept' });
+      await q.send(B.ws, { t: 'accept' });
+      const body = q.rooms.requests[0]?.body;
+      const sb = matchedOf(B.ws).seat;
+      seats.add(sb);
+      matchups.add(body?.matchup ?? '');
+      // B ticked Sarim only, so B's seat is on the Sarim side: seat 0 when the matchup is `sarim`, seat 1 when it is `kdf`.
+      expect(sb).toBe(body?.matchup === 'sarim' ? 0 : 1);
+      expect(body?.matchup).not.toBe('mirror');
+    }
+    expect([...seats].sort()).toEqual([0, 1]);
+    expect([...matchups].sort()).toEqual(['kdf', 'sarim']);
+  });
+});
+
+void seedMember;

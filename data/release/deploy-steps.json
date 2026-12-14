@@ -9,6 +9,11 @@
       "id": "gh1416-d1-0007",
       "issue": "GH-1416",
       "text": "Apply migration 0007 (`packages/worker/migrations-accounts/0007_badge.sql`, one ADD COLUMN: `profile.badge`) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0006. Nothing writes it yet and the shelf stays closed."
+    },
+    {
+      "id": "gh687-d1-0008",
+      "issue": "GH-687",
+      "text": "Apply migration 0008 (`packages/worker/migrations-accounts/0008_queue.sql`, one new table: `queue_tester`, the casual queue's tester allow-list) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after 0007. The queue stays closed: `/api/queue/ws` answers 503 until the `QUEUE` binding exists and `closed{switch}` until `flags.casual` reads 'testers' (the Durable Object migration tag `mm-v1`, the `QUEUE` binding and the limiter 1009 are separate steps)."
     }
   ]
 }

@@ -174,6 +174,11 @@ export function failingD1<T extends D1Like>(db: T, match: RegExp): T {
 
 /** Every table whose CREATE body declares a member_id column, plus `member`, read from the migration itself
  *  (an oracle that does not import MEMBER_TABLES). */
+/** Member tables cleared by a TRIGGER on `DELETE FROM member` (in the migration that makes them), not by a statement of their own in
+ *  `MEMBER_TABLES`: the cron deletes up to 40 members in one batch and its budget test pins 49 of the 50 statements an invocation
+ *  allows (cron-budget.test.ts), so one more table statement would make 50. `queue/tester-delete.test.ts` proves the trigger. */
+export const TRIGGER_CLEARED: ReadonlySet<string> = new Set(['queue_tester']);
+
 export function memberTablesInMigration(): Set<string> {
   const out = new Set<string>(['member']);
   // Every migration, so a table a later one adds (admin_*) is seen. A rebuild's `<name>_new` is skipped: it is renamed to a
@@ -183,7 +188,7 @@ export function memberTablesInMigration(): Set<string> {
     const bare = readFileSync(ACCOUNTS_MIGRATIONS + f, 'utf8').replace(/--.*$/gm, '');
     for (const m of bare.matchAll(/CREATE TABLE (\w+)\s*\(([^;]*);/g)) {
       const name = m[1] ?? '';
-      if (/(^|[(,])\s*member_id\s+\w/.test(m[2] ?? '') && !name.endsWith('_new')) out.add(name);
+      if (/(^|[(,])\s*member_id\s+\w/.test(m[2] ?? '') && !name.endsWith('_new') && !TRIGGER_CLEARED.has(name)) out.add(name);
     }
   }
   return out;
@@ -214,6 +219,7 @@ export async function seedFullMember(db: D1Like, now: number): Promise<{ memberI
   );
   await run("INSERT INTO credit_journal (member_id, at, kind, delta, detail, op_id, nonce) VALUES ('m1', ?1, 'grant', 40, '{}', 'o3', 'start-1')", now);
   await run("INSERT INTO admin_member VALUES ('m1', ?1)", now);
+  await run("INSERT INTO queue_tester (member_id, added_at) VALUES ('m1', ?1)", now);
   await run("INSERT INTO admin_action (at, admin_id, member_id, action, mode, delta, before, after, reason, op_id) VALUES (?1, 'n1', 'm1', 'coins', 'grant', 5, 0, 5, 'seeded for the table map', 'o2')", now);
   await run("INSERT INTO coupon_use VALUES ('m1','c1',?1)", now);
   await run("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, updated_at) VALUES ('m1','{}','{}',4,?1)", now);
