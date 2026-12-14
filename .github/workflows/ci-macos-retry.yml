@@ -1,0 +1,43 @@
+# GH-2193 (the lead, 14 Dec 2026, option 1): when a `ci` run completes, re-run its `determinism (macos-latest)` job if, and only
+# if, GitHub never gave that job a runner: cancelled, no runner and no step, with the "was not acquired by Runner" annotation.
+# Never a superseded run, never a job whose steps ran, never another job, never a main push or a fork run; at most 2 retries a
+# run (attempt 3 is final). The decision is tools/ci/macos-retry.mjs, tested by tools/src/ci/macos-retry.test.ts with literal
+# fixtures. Node built-ins only, so no `pnpm install`.
+#
+# workflow_run runs the DEFAULT branch's copy of this file, so it takes effect only once it reaches main (the next promotion).
+
+name: ci-macos-retry
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+# Re-running one job (actions: write), reading its annotations (checks: read) and checking out the script. Nothing else.
+permissions:
+  contents: read
+  actions: write
+  checks: read
+
+concurrency:
+  group: ci-macos-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    # A run that succeeded has nothing to retry; the script decides every other case.
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Re-run determinism (macos-latest) if it was never acquired
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node tools/ci/macos-retry.mjs --run="$RUN_ID"
