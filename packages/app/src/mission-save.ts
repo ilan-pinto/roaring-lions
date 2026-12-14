@@ -21,7 +21,10 @@
  *   shipped missions, before anything is built;
  * - `damaged`: the frozen campaign inputs or the snapshot no longer match their digests, or the restored world's hash is not the saved one;
  * - `world_mismatch`: the target world was not built like the source (capacity, map, unit or structure types, runtime presence).
- * A changed data digest (units, maps, doctrines...) is NOT a refusal here: it is reported as `contentChanged` for the caller to word.
+ * A changed data digest (units, maps, doctrines...) is NOT a refusal here: it is reported as `contentChanged`, which nothing reads. A data change
+ * that alters play is refused through the EPOCH instead: since GH-2208 the epoch's fingerprint folds the shipped sim content
+ * (`tools/src/sim_epoch.test.ts`, `contentPin`), so a data PR cannot land without writing a `sim-epoch.ts` history line that says whether
+ * the epoch moves. A data change that does not alter play keeps the epoch, and saves made before it still resume (the lead's GH-1393 ruling).
  */
 import { gunzipCapped, gzipBytes, fnv1a32, readSnapshotHeader } from '@lions/net';
 import { encodeSim, restoreSim, SIM_EPOCH, SNAPSHOT_FORMAT, SnapshotRefused, type MissionRuntime, type Sim } from '@lions/sim';
@@ -289,7 +292,8 @@ export interface PreparedResume {
   record: SuspendedMission;
   /** The inflated snapshot. */
   raw: Uint8Array;
-  /** True when the shipped data (units, maps, doctrines...) is not the data the save was made under. Not a refusal: the caller words it. */
+  /** True when the shipped data (units, maps, doctrines...) is not the data the save was made under. Not a refusal, and read by nothing:
+   *  whether such a change matters to a save is decided once, at the epoch (GH-2208; see the header). */
   contentChanged: boolean;
 }
 export type PrepareResult = ({ ok: true } & PreparedResume) | { ok: false; reason: ResumeRefusal };
