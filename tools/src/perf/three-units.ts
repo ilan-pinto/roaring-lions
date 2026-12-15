@@ -638,8 +638,8 @@ export interface CheckpointReport {
    *  a death playing out into a wreck. Empty when everything a checkpoint can show was warmed. */
   compiledFrames?: { frame: string; programs: string[] }[];
   /** GH-2217: what the renderer's program warm-up has compiled by the end of this checkpoint, and its main-thread cost, summed
-   *  (`ThreeRenderer.programWarmStats`). Absent on a renderer without it. */
-  programWarm?: { programs: number; ms: number };
+   *  (`ThreeRenderer.programWarmStats`), and the blast pools' share (`fx`, absent before it existed). Absent on a renderer without it. */
+  programWarm?: { programs: number; ms: number; fx?: { programs: number; ms: number } };
 }
 
 /** GH-2067: the zoom of the far census, below `FAR_SHADOW_ZOOM` (0.6) with room to spare, and the one checkpoint it is read at. */
@@ -744,8 +744,9 @@ function programCount(renderer: Renderer): number {
 }
 
 /** GH-2217: the renderer's warm-up totals, as a spread (`{}` on a renderer without `programWarmStats`). */
-function programWarmOf(renderer: Renderer): { programWarm?: { programs: number; ms: number } } {
-  const stats = (renderer as unknown as { programWarmStats?: () => { programs: number; ms: number } }).programWarmStats;
+function programWarmOf(renderer: Renderer): { programWarm?: { programs: number; ms: number; fx?: { programs: number; ms: number } } } {
+  const stats = (renderer as unknown as { programWarmStats?: () => { programs: number; ms: number; fx?: { programs: number; ms: number } } })
+    .programWarmStats;
   return typeof stats === 'function' ? { programWarm: stats.call(renderer) } : {};
 }
 

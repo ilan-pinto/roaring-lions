@@ -281,7 +281,11 @@ function printCurve(label: string, report: BackendReport): void {
         `queue drain before the synced phase ${c.syncDrainMs === undefined ? '-' : c.syncDrainMs.toFixed(1)} ms]`
     );
     if (c.programWarm !== undefined) {
-      console.log(`  program warm-up by ${c.target}: ${c.programWarm.programs} programs, ${c.programWarm.ms.toFixed(1)} ms on the main thread (summed)`);
+      const fx = c.programWarm.fx;
+      console.log(
+        `  program warm-up by ${c.target}: ${c.programWarm.programs} programs, ${c.programWarm.ms.toFixed(1)} ms on the main thread (summed)` +
+          (fx === undefined ? '' : `; of it the blast pools ${fx.programs} programs, ${fx.ms.toFixed(1)} ms`)
+      );
     }
     if (c.compiledFrames !== undefined) {
       const n = c.compiledFrames.reduce((t, f) => t + f.programs.length, 0);

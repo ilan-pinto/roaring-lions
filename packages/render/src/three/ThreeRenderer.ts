@@ -1466,7 +1466,8 @@ export class ThreeRenderer implements Renderer {
   private backendInfoValue: BackendInfo;
   /** True when `opts.gpu` asked for the node backend; fixed at construction (it decides whether a WebGLRenderer exists). */
   private readonly nodeWanted: boolean;
-  /** GH-2217: compiles each vehicle template's death programs at its first spawn (`warmVehiclePrograms`); legacy path only. */
+  /** GH-2217: compiles each vehicle template's death programs at its first spawn (`warmVehiclePrograms`), and the first blast's
+   *  at the first frame (`warmBlastPrograms`); legacy path only. */
   private programWarmer: ProgramWarmer | null = null;
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
@@ -5124,6 +5125,7 @@ export class ThreeRenderer implements Renderer {
     if (this.showcasePending) this.stampDecalShowcase();
     if (this.rubbleShowcasePending) this.stampRubbleShowcase();
     this.updateFarShadow();
+    this.warmBlastPrograms();
     this.updateMeshUnits(alpha, dtMs);
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
@@ -13156,9 +13158,31 @@ export class ThreeRenderer implements Renderer {
     ]);
   }
 
-  /** GH-2217: what the warm-up compiled and what it cost on the main thread, summed over the mission so far (a perf tool reads it). */
-  programWarmStats(): { programs: number; ms: number } {
-    return { programs: this.programWarmer?.compiled ?? 0, ms: this.programWarmer?.ms ?? 0 };
+  /**
+   * GH-2217 (the first blast): the debris pool and the blast rings are in the scene from boot but draw nothing until the first
+   * landing, so three compiled their programs inside that frame -- the debris colour and shadow-depth programs, and the additive
+   * ring's two (a transparent `DoubleSide` material draws back faces then front faces, `flipSided` off and on; `compile` builds
+   * both). Warmed at the first frame, when the scene's lights and passes are in place, and once: a later frame is two key reads in
+   * the warmer (`ProgramWarmer.warm` skips a key it has warmed). `programWarmOn` and the legacy-path rule as `warmVehiclePrograms`.
+   * A preset with no debris pool warms the rings alone.
+   */
+  private warmBlastPrograms(): void {
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm('fx:blast-rings', this.blastRings.group, this.viewCamera, this.scene);
+    if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
+  }
+
+  /** GH-2217: what the warm-up compiled and what it cost on the main thread, summed over the mission so far, and the blast pools'
+   *  share of it (`fx`, the `fx:` keys of `warmBlastPrograms`) on its own (a perf tool reads it). */
+  programWarmStats(): { programs: number; ms: number; fx: { programs: number; ms: number } } {
+    const fx = { programs: 0, ms: 0 };
+    for (const [key, v] of this.programWarmer?.byKey ?? []) {
+      if (!key.startsWith('fx:')) continue;
+      fx.programs += v.programs;
+      fx.ms += v.ms;
+    }
+    return { programs: this.programWarmer?.compiled ?? 0, ms: this.programWarmer?.ms ?? 0, fx };
   }
 
   /** GH-31: the scar memo for one vehicle TEMPLATE (`vehicleTemplateKey`:
