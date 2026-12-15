@@ -22,6 +22,13 @@
  * Tank's camouflage net, which `export_lavi_camo.py` ray-casts onto the Lavi's hull and turret, keeps dev's partition and
  * height: sinking the hull's ring lid once lowered it along the gun line by up to 11 cm, under the barrel's top.
  *
+ * EXPECTED FIRST FAILURE on a future re-export: the net vertex at the turret's rear rim, (x -2.443, z -0.401) in the
+ * vehicle frame, lies on a cell whose turret-over-hull margin is 0.26 mm from `export_lavi_camo.py`'s 5 cm turret-label
+ * test (0.26 mm is the smallest |margin| within 3 cm of it, on dev). Any rise of the turret's top there of that order (a
+ * 1 mm lift of the whole ring did it) moves that one vertex from `hull_hull` to `turret_hull`: the net count goes red by
+ * one (4740 / 1806). That is the guard working, a face that changed mesh, NOT float noise: do not loosen `NET_MATCH` or
+ * `NET_SUM_TOL` to clear it. Keep the turret's rim where it is, or re-pin with the reason.
+ *
  * The oracle is independent of the exporter: its own reader, its own polygon clip, and literal thresholds (it imports
  * nothing from the code under test). It reads the GLBs under `art/meshes/vehicles/`, in the shipped 1.18x frame, and puts
  * each live mesh in the vehicle's frame through its node chain (the WRECK_ twin is not read).
@@ -84,7 +91,8 @@ const COMPONENTS: Record<(typeof IDS)[number], Record<string, number>> = {
  * `NET_SUM_TOL` is the net changing shape (one vertex 1.5 cm lower moves sum y by 0.015).
  *
  * Counts and the x and z sums are dev's (`origin/dev` at ab0fb0bfb) exactly. The y sums are this commit's: against dev,
- * 347 vertices stand higher, by at most 2.6 mm, and none lower. They sit near the turret's rim, where the lifted turret
+ * 362 vertices stand higher at all, 347 by over 0.01 mm, 266 by over 0.1 mm and 18 by over 1 mm (at most 2.6 mm); none
+ * is lower by over 0.01 mm (6 by float rounding). They sit near the turret's rim, where the lifted turret
  * floor and sliver corners show through the Meshy shell from above and the net's cone dilation spreads them (dev's y sums:
  * hull_hull 8243.88287, turret_hull 4707.67470). The first cut of GH-2281, which sank the hull's lid, read 4710 / 1820
  * vertices and hull_hull y 8166.576, 77 m lower.
@@ -234,7 +242,6 @@ function readTriangles(file: string, turretYaw = 0): Map<string, Tri[]> {
   return out;
 }
 
-/** Connected components of a triangle set, its vertices welded at `WELD`. */
 /** Each distinct vertex of a mesh (welded at `WELD`). */
 function vertices(tris: readonly Tri[]): V3[] {
   const seen = new Map<string, V3>();
@@ -279,6 +286,7 @@ function topAt(tris: readonly Tri[], x: number, z: number): number {
   return best;
 }
 
+/** Connected components of a triangle set, its vertices welded at `WELD`. */
 function components(tris: readonly Tri[]): number {
   const id = new Map<string, number>();
   const up: number[] = [];

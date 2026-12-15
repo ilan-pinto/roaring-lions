@@ -882,13 +882,16 @@ triangles, so every seam drew one surface twice. The instanced hull and its clon
   between every pair of parts. It turns the turret to 37, 90 and 180 degrees about `turret_pivot` and requires 0 hull-turret
   ties at each (that would not catch dev's own defect, a tie at rest; the exact pins do: dev read 40). It requires each
   live mesh's connected-component count to match dev's from before GH-2281. And it pins the camouflage net: the vertices
-  `mbt_lavi_camo` adds over `mbt_lavi`, per mesh, keep dev's count and x/z sums exactly, their y sums are pinned (347
-  vertices up to 2.6 mm higher than dev, none lower), and the net under the gun keeps dev's count and summed height.
+  `mbt_lavi_camo` adds over `mbt_lavi`, per mesh, keep dev's count and x/z sums exactly, their y sums are pinned
+  (against dev: 362 vertices higher at all, 347 by over 0.01 mm, 266 by over 0.1 mm, 18 by over 1 mm, at most 2.6 mm;
+  none lower by over 0.01 mm), and the net under the gun keeps dev's count and summed height.
   `mbt_lavi_camo` and `officer_armour` are cut from the shipped Lavi, so they inherit all of it, and the guard reads all three.
 
-**Open cut seams, and why they are safe.** The cap a static seam drops leaves that part's side of the loop open:
+**Open edges, and why they are safe.** The cap a static seam drops leaves that part's side of the loop open:
 `hull_rubber` now has 240 boundary edges (8 at dev) and `turret_metal` 25 (6). The kept cap on the other part closes the
-volume. Two things keep the open edges invisible, and both must hold:
+volume. `hull_hull` has 129 (45 at dev): the extra 84, 24.4 m in all at y 0.38-1.59 m, are where `_dedupe_coplanar`
+dropped a triangle its plane-mates cover, and no other part closes them (`mbt_lavi`, welded at 1e-5 m; none of dev's 45
+closed). Two things keep the open edges invisible, and both must hold:
 - **The Lavi line draws DoubleSide.** Its one material is `doubleSided`, and a FrontSide hull already opens about 3,000 px
   of holes in the Meshy skin itself. A change to FrontSide must reopen this note.
 - **Nothing moves a boundary vertex.** The running-gear vertex chunk turns only `_rl_wheel`-tagged vertices, and the Lavi
