@@ -1,0 +1,53 @@
+{
+  "request": {
+    "cli": "meshy-cli 0.8.9 (global install), run by RL Mac",
+    "kind": "remesh",
+    "mode": "remesh",
+    "prompt": "remesh of task 01a24134 (T2, the accepted try), target_polycount 1500 triangle; released by the lead's accept of 5 Dec"
+  },
+  "response": {
+    "id": "01a24a8e-ae42-7625-b8c0-5fdeaffece26",
+    "type": "remesh",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796547194508,
+    "started_at": 1796547194528,
+    "finished_at": 1796547329459,
+    "expires_at": 1796806529459,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24a8e-ae42-7625-b8c0-5fdeaffece26/output/model.glb"
+    },
+    "texture_urls": [
+      {
+        "base_color": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24a8e-ae42-7625-b8c0-5fdeaffece26/output/texture_0.png",
+        "metallic": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24a8e-ae42-7625-b8c0-5fdeaffece26/output/texture_0_metallic.png",
+        "normal": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24a8e-ae42-7625-b8c0-5fdeaffece26/output/texture_0_normal.png",
+        "roughness": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24a8e-ae42-7625-b8c0-5fdeaffece26/output/texture_0_roughness.png",
+        "metallic_roughness": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24a8e-ae42-7625-b8c0-5fdeaffece26/output/texture_0_metallic_roughness.png"
+      }
+    ],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24a8e-ae42-7625-b8c0-5fdeaffece26/output/preview.png",
+    "consumed_credits": 5,
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "text_style_prompt": "",
+    "image_style_url": "",
+    "art_style": "",
+    "object_prompt": "",
+    "style_prompt": "",
+    "negative_prompt": "",
+    "model_url": ""
+  },
+  "consumed_credits": 5,
+  "timestamps": {
+    "created_at": 1796547194508,
+    "started_at": 1796547194528,
+    "finished_at": 1796547329459
+  },
+  "usd_estimated": 0.1,
+  "ledger_budget": "gh2049",
+  "ledger_plan": "unknown"
+}

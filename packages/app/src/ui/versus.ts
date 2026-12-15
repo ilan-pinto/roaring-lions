@@ -41,7 +41,7 @@
  */
 import { flagBlockOf, versusModes } from '@lions/data';
 import { labelsOf, nameFrom, seatLabel, type SeatLabel } from '../net/seat-label';
-import { ADVISOR_SCOPES, FIELD_WORKS_LOGISTICS, MAX_CALLSIGN_CHARS, callsignOrDefault, cleanCallsign, factionsOfMatchup, fieldWorksAllowed, flagSetupFor, flagSetupRoom, winModesOffered, type AdvisorScope, type Faction, type Matchup, type Seat, type SeatState, type WinMode, type WsTransport } from '@lions/net';
+import { ADVISOR_SCOPES, FIELD_WORKS_LOGISTICS, MAX_CALLSIGN_CHARS, callsignOrDefault, cleanCallsign, factionsOfMatchup, fieldWorksAllowed, flagSetupFor, flagSetupRoom, winModesOffered, type AdvisorScope, type ComputerLevel, type Faction, type Matchup, type Seat, type SeatState, type WinMode, type WsTransport } from '@lions/net';
 import { t } from '../i18n/t';
 import { pointsExplainer } from './points-explainer';
 import { RoomRefused, RoomStarted, type OpenedRoom, type RoomRequest } from '../net/connect';
@@ -106,7 +106,7 @@ export interface VersusDeps {
   advisorTicket(code: string, scope: AdvisorScope): Promise<string>;
   /** GH-1388: arms an OFFLINE match against the computer seat for the map and side picked here, and resolves to the `?net=` value that
    *  opens it. No room and no request. Absent: the lobby offers no computer seat. */
-  playComputer?(req: { map: string; matchup: Matchup; winMode?: WinMode; callsign: string }): Promise<string>;
+  playComputer?(req: { map: string; matchup: Matchup; winMode?: WinMode; callsign: string; level?: ComputerLevel }): Promise<string>;
   /** Drops a match `playComputer` armed that nobody took (this screen was left while it armed). */
   discardComputer?(): void;
   /** The menu's still plate (`${BASE}${menuDiorama.plate}`), drawn behind

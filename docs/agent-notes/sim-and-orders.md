@@ -693,8 +693,8 @@ model. The S4 re-run and the decision to open versus are written up separately.
   member's goal and waypoints equal to its rotated twin's, first Attack order on wadi_tarfan and milh_flats, both ends, three seeds
   (15 of 15 differed before, 0 after). No determinism pin moved (the formation world is blind to it); the literals that read it in
   `formation-calls.test.ts` and `formation-march.test.ts` were re-derived in the same change. Alone it turns the wadi mirror (b) from 64.1% TRIP to
-  50.5% PASS at 384 seeds, and is not enough on Beit. The P0 plain-order centroid is still floored (a base-game chirality; touching
-  it moves every pin, not P1c).
+  50.5% PASS at 384 seeds, and is not enough on Beit. The P0 plain-order centroid was still floored then (a base-game chirality, believed to move every pin, so not P1c);
+  GH-1807 fixed it later; the golden hash did not move, but several test literals and scenario seeds did (see "The plain group-order origin" below).
 - **The Attack has no march pace (lead ruling Q1, `data/formations/attack.json` `pace: none`).** Checkpoints (`legs`, `leg_tiles` 8)
   and the 3 s dress stay. Column and Ambush keep `slowest_ground`. In S4's probe every unit is in the one Attack order, so KDF marched
   at the D9's 0.6 t/s (mortar 0.65) and Sarim at the Grad battery's 0.5 t/s, and D4 held that pace through contact: first ground
@@ -736,6 +736,50 @@ model. The S4 re-run and the decision to open versus are written up separately.
     their aircraft inside one order, the (c) arm's loose end orders them apart.
   - The P0 plain-order floored centroid (base-game chirality, moves every pin); the alternative comparator above was the diagnosis's `ZZ_AIR_PLAIN`
     hunk (`_coord/formations-p1c/scripts/zz-air-plain-alt.patch`, on top of `acc51a850`).
+
+
+## The plain group-order origin (GH-1807)
+
+A plain group order (and the loose units of a formation order) is framed from an ORIGIN tile: `assignFormation` reads
+`dx = click - from`, quantises the approach by `adx >= ady`, and lays the slot grid on that frame. The origin used to be the mean
+of each member's FLOORED tile, divided with truncation (`(sum - sum % n) / n`), which rounds toward low x and y in both ends of a
+point-symmetric map: the half-turned group was framed a tile off the exact image, and on a near-diagonal approach its axis flipped.
+It is now `tileOfMean(sumOfRawFx, n, extent)` in `sim.ts`: the tile that holds the mean raw position (floor of the mean), with a tie
+rule that is also end-symmetric. A mean that is exactly a whole number sits on the edge between two tiles and plain `floor` takes the
+higher one in both worlds (one tile off in the turned world); there the tile nearer the map centre wins (`2 * q > extent ? q - 1 : q`).
+A mean exactly at the map centre has no symmetric answer (the half-turn maps the group onto itself) and takes the higher tile. This
+extends GH-859 P1c, which fixed the same rounding for the template centroid (`tSumX`, summed in raw Fx and floored once), without that
+branch's own tie.
+
+- **The witness is `packages/sim/src/group-origin-equivariance.test.ts`**: B's goal tiles are the half-turn image of A's, as SETS (which id
+  takes which slot mirrors laterally by design), on a square and on a 30 x 20 map (so a swapped x/y extent is seen), for the plain
+  branch, for a mean on a tile edge and for the loose units. 9 of its 10 cases were red on `dev` before the fix (the loose-units tie case read green there).
+- **The golden hash did not move.** The replay has no plain group order whose origin the change touches. Other pins did (GH-2164 corrects
+  the earlier "one literal"):
+  - `tools/src/backtest/versus-probe.test.ts`, the wadi_tarfan game the two rule tables decide differently: the room's table still plays
+    the same game at `seedOf(0)` (side 1 by annihilation, 3240 ticks) and the single-player table's game went from 2920 to 2980 ticks;
+  - `FLAG_V1_GAME_PIN` in `versus-modes.test.ts`: the tick-1000 state hash on wadi_tarfan and rujm_sawda (and rujm_sawda's digest);
+    both games' results are unchanged;
+  - the scenario seeds: the flag bell test (`seedOf(2)` to `seedOf(7)`) and, in `commander-scenarios.test.ts`, the defend switch
+    (seeds 4 and 6 to 4 and 14) and the guard (seed 6 to 4);
+  - one campaign of pay, `CAMPAIGN_CREDITS`, from 11,128 to 11,148 (Wadi Halam I and II +10 each on seed 424242), and the literals that
+    quote it;
+  - the bought-unit playtest (`playtest.ts`), whose cost and rounds pins now read from a separate sample run, and the Bir Tarsha III
+    plan's stand-off (`plans/bir_tarsha_3.ts`, 6.5 to 7.6 tiles).
+- **What it does on the lean (GH-1807, Market Town, villages `(15,14)` and `(80,81)`, armour left, 192 fresh seeds):** the splitter at the
+  west seat 80.2% and at the east seat 42.2% (gap +38.0) before, 84.9% and 74.5% (+10.4) after; spawned second, +31.3 before and -3.7 after.
+  The Long Crest armour-left cell is unmoved (65.1 / 77.1 before, 66.1 / 77.6 after, about -11.5), so that east lean has another cause.
+  Rujm Sawda read a 0.0 gap before and -3.2 after at 96 seeds (noise at that size).
+- **`pnpm versus:twin` cannot show this fix.** Its first divergence does not move (Market Town tick 1 at `--tol=256`, tick 12 at 16384, tick
+  347 at 32768; Rujm tick 188), because other asymmetries diverge first (the `fx.mul` floor, a unit's turn and path), long before an
+  origin could matter. Use the equivariance test above for the origin, and `versus:factor` for the lean.
+- **Left as it was:** `mission.ts` `fxMean` (scripted missions; already raw-then-floor) and `start-layout.ts` use the same idiom for
+  other purposes and are not group-order origins. **Two group-order sites still lean low,** both out of scope here: the template
+  centroid (`cenX`, floor of the raw mean with no tie rule, GH-859 P1c: a whole-number mean takes the higher tile in both worlds) and
+  `airLoadOrder`'s landing tile for an air carrier's `load` (~11686, the truncating mean of floored tiles). Moving the first touches
+  formation-order frames only, so it could move the "golden formations" census row and the literals in `formation-calls.test.ts` and
+  `formation-march.test.ts` and needs an `s4:gate` re-read; neither move was run. `assignFormation`'s `dx < 0 ? -1 : 1` sends a
+  group already at its click forward in both worlds (it should mirror), a measure-zero case left alone.
 
 
 ## Versus win modes (GH-976 P1)
@@ -1050,7 +1094,7 @@ component repair), the two existing aura blocks. Art: it draws `buildings/camp.g
   and picks the side that went on to win in 93-94% of the games play would have decided later. `tools/src/net/cap.ts`'s `capOutcome` is unchanged and still reads
   the room's own cap: a harness that settles a set-up room on the cap tick instead of through `hashTickOutcome` does not see the backstop.
 
-- **Save and resume mid-mission, the library (GH-1393 slice 1; design `docs/superpowers/specs/2026-11-15-mid-mission-save-design.md`).** `packages/app/src/mission-save.ts` turns a running mission into one JSON record (`suspendMission`, `serializeSuspended`) and a record back into a restored world (`parseSuspended`, `prepareResume`, `restoreMission`). It is `encodeSim`/`restoreSim` plus a shell: no second serialiser, no UI, no storage, nothing imports it yet. **The version rule is the lead's: a save survives every update that did not change the sim, so the BUILD string is recorded and never compared.** It is refused (`older_version`) when the record version, `SIM_EPOCH`, `SNAPSHOT_FORMAT` or a schema digest differs. Changed shipped data (`shippedContentDigest()`) is NOT a refusal: `prepareResume` reports `contentChanged` for the UI to word. A world restored onto must be built from the record's frozen inputs and is proven before its first tick: sim hash and runtime digest equal `hashAtSave`, else `damaged`. A refusal leaves the world half-written; build another and keep the record. `SIM_EPOCH` (`packages/sim/src/sim-epoch.ts`) is bumped by hand with its fingerprint in ONE literal; `tools/src/sim_epoch.test.ts` hashes the pin constants in `determinism.test.ts` and goes red when a pin moves without the record. Moving a golden pin is therefore also the moment to bump the epoch. Measured (S0, economy room at tick 900, `wadi_tarfan`): 234 KB raw, 6.2 KB gzipped, 8.8 KB as stored text; the 128 KiB cap is provisional until a campaign mission at capacity 256 is measured. Not yet built: extracting `buildMissionWorld` from `bootBattlefield` (S2), the storage key and its single reader/writer, the UI, and the three-mission parity witness.
+- **Save and resume mid-mission, the library (GH-1393 slice 1; design `docs/superpowers/specs/2026-11-15-mid-mission-save-design.md`).** `packages/app/src/mission-save.ts` turns a running mission into one JSON record (`suspendMission`, `serializeSuspended`) and a record back into a restored world (`parseSuspended`, `prepareResume`, `restoreMission`). It is `encodeSim`/`restoreSim` plus a shell: no second serialiser, no UI, no storage, nothing imports it yet. **The version rule is the lead's: a save survives every update that did not change the sim, so the BUILD string is recorded and never compared.** It is refused (`older_version`) when the record version, `SIM_EPOCH`, `SNAPSHOT_FORMAT` or a schema digest differs. Changed shipped data (`shippedContentDigest()`) is NOT a refusal: `prepareResume` reports `contentChanged`, and nothing reads it. **Since GH-2208 the epoch's fingerprint folds the shipped sim content** (units, structures, maps, missions minus their text, formations, the versus files, postures, challenges, computer levels, start layouts; `contentPin` in `tools/src/sim_epoch.test.ts`), so a data-only PR turns that test red until it writes the new fingerprint AND a `// Epoch N, fingerprint F: why` history line in `sim-epoch.ts`, bumping the epoch when the data changes play. A world restored onto must be built from the record's frozen inputs and is proven before its first tick: sim hash and runtime digest equal `hashAtSave`, else `damaged`. A refusal leaves the world half-written; build another and keep the record. `SIM_EPOCH` (`packages/sim/src/sim-epoch.ts`) is bumped by hand with its fingerprint in ONE literal; `tools/src/sim_epoch.test.ts` hashes the pin constants in `determinism.test.ts` and goes red when a pin moves without the record. Moving a golden pin is therefore also the moment to bump the epoch. Measured (S0, economy room at tick 900, `wadi_tarfan`): 234 KB raw, 6.2 KB gzipped, 8.8 KB as stored text; the 128 KiB cap is provisional until a campaign mission at capacity 256 is measured. Not yet built: extracting `buildMissionWorld` from `bootBattlefield` (S2), the storage key and its single reader/writer, the UI, and the three-mission parity witness.
 
 ## The match recorder (GH-1398, slice 1)
 
