@@ -18,6 +18,10 @@ describe('waveFromFailures', () => {
     expect(f[0]).toContain('tunnel id');
     expect(f[0]).toContain('tun_a');
   });
+  it('refuses a wave unit with no from (the schema does not require one; the runtime throws when the wave comes)', () => {
+    const f = waveFromFailures([{ at: 10, to: 'spawn_s', units: [{ unit: 'militia_cell', count: 2 }] }], markers, tunnels, 'm.json');
+    expect(f).toEqual(['m.json: wave unit "militia_cell" has no from; name a spawn marker']);
+  });
   it('still refuses an unknown name', () => {
     expect(waveFromFailures(wave('nowhere'), markers, tunnels, 'm.json')[0]).toContain('unknown marker');
   });

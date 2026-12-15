@@ -10,7 +10,11 @@ export function waveFromFailures(waves, markerNames, tunnelIds, label) {
   const out = [];
   for (const w of waves ?? []) {
     for (const u of w.units ?? []) {
-      if (typeof u.from !== 'string') continue;
+      // The schema does not require `from`, and the runtime only throws on a missing one when the wave comes, mid-mission.
+      if (typeof u.from !== 'string') {
+        if (u.from === undefined) out.push(`${label}: wave unit "${u.unit}" has no from; name a spawn marker`);
+        continue;   // any other non-string is refused by the schema's own type check
+      }
       if (tunnelIds.has(u.from)) {
         out.push(
           `${label}: wave unit "${u.unit}" has from "${u.from}", which is a tunnel id; a wave cannot spawn from a ` +
