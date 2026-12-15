@@ -138,28 +138,100 @@ describe('the /stats/api query budget (GH-2273)', () => {
   });
 });
 
-/** The route templates the three dispatchers serve, read from their source. */
-function servedRoutes(): string[] {
+const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+type Method = (typeof METHODS)[number];
+/** Every method reaches the one pin (a handler that does not look at the method). */
+const ANY = (pin: string): Partial<Record<Method, string>> => Object.fromEntries(METHODS.map((m) => [m, pin]));
+/** POST to its own pin, every other method to the GET one (a handler that reads unless it is posted to). */
+const POSTS = (get: string, post: string): Partial<Record<Method, string>> => ({ ...ANY(get), POST: post });
+
+/**
+ * What every method on every path the dispatchers name reaches, as a pin, literal (PR 2290 review). A method a path does not list must
+ * answer 404 or 405 at no D1 cost. Driven, not read: each method is sent to the real dispatcher, so a new method on an existing path
+ * goes red as surely as a new path does.
+ */
+const ROUTE_TABLE: Record<string, Partial<Record<Method, string>>> = {
+  ...Object.fromEntries(['summary', 'per-day', 'funnel', 'missions', 'testers', 'timeline', 'accounts', 'loadouts', 'health', 'crashes'].map((p) => [p, ANY(`GET ${p}`)])), // the dashboard's switch ignores the method
+  'members/blank': { POST: 'POST members/blank' },
+  'bots/blank': { POST: 'POST bots/blank' },
+  members: {},
+  feedback: { GET: 'GET feedback' },
+  'feedback/': { GET: 'GET feedback' },
+  'feedback/count': ANY('GET feedback/count'),
+  'feedback/switch': POSTS('GET feedback/switch', 'POST feedback/switch'),
+  'feedback/:id': POSTS('GET feedback/:id', 'POST feedback/:id'),
+  'feedback/:id/shot': ANY('GET feedback/:id/shot'),
+  'feedback/:id/replay': ANY('GET feedback/:id/replay'),
+  'members/whoami': { GET: 'GET members/whoami' },
+  'members/find': { GET: 'GET members/find' },
+  'members/:id': { GET: 'GET members/:id' },
+  'members/:id/journal': { GET: 'GET members/:id/journal' },
+  'members/switch': { POST: 'POST members/switch' },
+  'members/:id/coins': { POST: 'POST members/:id/coins' },
+  'members/:id/credits': { POST: 'POST members/:id/credits' },
+};
+
+/**
+ * The path templates the three dispatchers name, read from their source in every form: any '/stats/api/...' literal in `handleStats`
+ * (a `case`, an `===`, a `startsWith`), any literal `rest` is compared with or tested against in the feedback and admin dispatchers,
+ * and the alternatives of their path regexes.
+ */
+function namedPaths(): string[] {
   const read = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
-  const stats = read('./stats.ts');
-  const out = new Set<string>(['feedback/:id', 'members/:id']);
-  for (const m of stats.matchAll(/case '\/stats\/api\/([\w-]+)'/g)) out.add(m[1] as string);
-  for (const m of stats.matchAll(/path === '\/stats\/api\/([\w-]+\/blank)'/g)) out.add(m[1] as string);
-  if (stats.includes("path === '/stats/api/feedback'")) out.add('feedback');
-  const fb = read('./feedback-triage.ts').split('export async function handleFeedbackApi')[1] ?? '';
-  for (const m of fb.matchAll(/rest === '\/(\w+)'/g)) out.add(`feedback/${m[1]}`);
-  for (const m of fb.matchAll(/\\\/(\w+)\|\\\/(\w+)\)\?\$/g)) for (const w of [m[1], m[2]]) out.add(`feedback/:id/${w}`);
-  const admin = read('./admin/api.ts').split('export async function handleAdminApi')[1] ?? '';
-  for (const m of admin.matchAll(/rest === '(\w+)'/g)) out.add(`members/${m[1]}`);
-  for (const m of admin.matchAll(/\((\\\/\w+(?:\|\\\/\w+)*)\)\?\$/g)) for (const w of (m[1] as string).split('|')) out.add(`members/:id/${w.slice(2)}`);
+  const body = (src: string, fn: string): string => {
+    const at = src.indexOf(`export async function ${fn}(`);
+    if (at < 0) throw new Error(`no ${fn}`);
+    const end = src.indexOf('\n}\n', at);
+    return src.slice(at, end);
+  };
+  const out = new Set<string>();
+  const stats = body(read('./stats.ts'), 'handleStats');
+  for (const m of stats.matchAll(/'\/stats\/api\/([^']*)'/g)) out.add((m[1] as string).replace(/\/$/, ''));
+  out.delete(''); // the `isApi` prefix itself
+  const fb = body(read('./feedback-triage.ts'), 'handleFeedbackApi');
+  for (const m of fb.matchAll(/rest(?: === |\.startsWith\()'([^']*)'/g)) out.add(`feedback${m[1] as string}`);
+  for (const m of fb.matchAll(/\/\^\\\/\(\\d\{1,9\}\)\(([^)]*)\)\?\$\//g)) {
+    out.add('feedback/:id');
+    for (const w of (m[1] as string).split('|')) out.add(`feedback/:id/${w.replace(/^\\\//, '')}`);
+  }
+  const admin = body(read('./admin/api.ts'), 'handleAdminApi');
+  for (const m of admin.matchAll(/rest(?: === |\.startsWith\()'([^']*)'/g)) out.add(`members/${m[1] as string}`);
+  for (const m of admin.matchAll(/\/\^\(\[\^\/\]\+\)\(([^)]*)\)\?\$\//g)) {
+    out.add('members/:id');
+    for (const w of (m[1] as string).split('|')) out.add(`members/:id/${w.replace(/^\\\//, '')}`);
+  }
   return [...out].sort();
 }
 
-describe('every /stats/api route has a pin (GH-2273)', () => {
-  it('the routes the dispatchers serve are exactly the routes pinned', () => {
-    const served = servedRoutes();
-    expect(served.length).toBeGreaterThan(20); // the parse found the dispatchers
-    const pinned = [...new Set(Object.keys(PINS).map((k) => k.split(' ')[1] as string))].sort();
-    expect(pinned).toEqual(served);
+describe('every /stats/api route has a pin, for every method (GH-2273, PR 2290 review)', () => {
+  it('the paths the dispatchers name are exactly the route table\'s, and every pin is in it', () => {
+    const named = namedPaths();
+    expect(named.length).toBeGreaterThan(20); // the parse found the dispatchers
+    expect(named).toEqual(Object.keys(ROUTE_TABLE).sort());
+    const reached = new Set(Object.values(ROUTE_TABLE).flatMap((t) => Object.values(t)));
+    expect([...reached].sort()).toEqual(Object.keys(PINS).filter((k) => !k.endsWith(' delete')).sort()); // the delete is POST feedback/:id with another body
   });
+
+  it('every method on every path is driven: what it reaches costs its pin, and what the table does not list is refused at no cost', async () => {
+    const full = await statsWorld({ race: [], full: true });
+    const rowsOf = (tpl: string) => ROWS.filter((r) => r.key.split(' ')[1] === tpl && !r.key.endsWith(' delete'));
+    const got: string[] = [];
+    const want: string[] = [];
+    for (const [tpl, table] of Object.entries(ROUTE_TABLE)) {
+      const rows = rowsOf(tpl);
+      const path = rows[0]?.path ?? tpl; // a template no pin names (`members`, `feedback/`) is sent as written
+      if (path.includes(':')) throw new Error(`no concrete path for ${tpl}`);
+      for (const method of METHODS) {
+        const own = rows.find((r) => r.method === method) ?? rows.find((r) => r.body !== undefined) ?? rows[0];
+        const probe: StatsRow = { key: `${method} ${tpl}`, method, path, ...(method === 'GET' || own?.body === undefined ? {} : { body: own.body }), ...(own?.admin === true ? { admin: true } : {}) };
+        const r = await (method === 'GET' ? full : await fresh()).run(probe, 0);
+        const refused = (r.status === 404 || r.status === 405) && r.calls === 0;
+        got.push(`${method} ${tpl} -> ${refused ? 'refused' : `${r.status} in ${r.calls}`}`);
+        const pin = table[method];
+        const p = pin === undefined ? undefined : PINS[pin];
+        want.push(`${method} ${tpl} -> ${p === undefined ? 'refused' : `${p.status[0]} in ${p.calls[0]}`}`);
+      }
+    }
+    expect(got).toEqual(want);
+  }, 120_000);
 });
