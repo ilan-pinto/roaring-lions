@@ -52,6 +52,8 @@ export function planDispatch({ queue, building, cap, switchOn, decision }, opts 
   const held = [];
   const taken = new Map(); // lock -> issue number holding it (building issues first, then picks)
   for (const b of building) for (const l of locksOf(b)) if (!taken.has(l)) taken.set(l, b.number);
+  // `building` holds slices, not builders. A builder briefed with a bundle of related slices (the lead, 15 Dec) has
+  // several building, so this room is the cautious side of the cap: it never plans more builders than the cap.
   let room = cap - building.length;
   let macUsed = false;
   const lanes = Object.keys(queue.byLane ?? {}).sort();

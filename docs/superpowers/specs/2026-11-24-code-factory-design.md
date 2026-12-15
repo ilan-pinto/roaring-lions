@@ -352,9 +352,9 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
   the usage so far, which the PM passes privately as `--used` (never posted, never written to a file, never printed),
   and prints ONLY the decision and the builder cap, for example `pace: no-new-opus; builders: 1`. The decision compares
   the usage with a straight line to the reset: `stop-all` at 90% or more of the week, `no-new-opus` when usage is more
-  than 5 points ahead of that line (both the lead's numbers, Q5), otherwise `ok`. The builder cap (Q7: 4, auto-lowered)
-  is 4 when on or behind pace, 2 when ahead but under the Opus limit, 1 when Opus is held, 0 when stopped; the lowering
-  steps are a default the lead has not ruled on. The cloud keepalive refuses to brief a new Opus task on `no-new-opus`.
+  than 5 points ahead of that line (both the lead's numbers, Q5), otherwise `ok`. The builder cap (Q7: 7, auto-lowered)
+  is 7 when on, behind or ahead of pace while under the Opus limit, 1 when Opus is held, 0 when stopped (the lead raised
+  it from 4 and set the ahead step to 7 on 15 Dec 2026). The cloud keepalive refuses to brief a new Opus task on `no-new-opus`.
   This is arithmetic, not judgement, so it can run on a schedule; only the decision may leave the PM's machine.
 - **Metrics** (§8) go to the Actions run summaries and artifacts (no public board issue, the lead's ruling of 25 Nov),
   and the PM reads them into the private plan page once a day.
@@ -407,6 +407,8 @@ is what lets a cloud worker pick up a slice without the Mac being awake.
 S4 runs in parallel wherever the touch sets allow it. §6 describes how the work is split and scheduled.
 
 - **One worktree, one branch, one slice** (P6): `git worktree add ../wt-<issue> -b claude/gh<issue>-<slug> origin/dev`.
+  A builder may be briefed with several RELATED slices (same area or `lock:`; the lead, 15 Dec 2026): each still gets
+  its own branch, or a branch stacked on the previous one, and its own PR.
   Commits by pathspec. The worktree is removed after merge. Nothing is ever built in the shared tree.
 - **Routing by risk class to a specialist** (`.claude/agents/`), with the plan's task list driving
   `superpowers:subagent-driven-development`. TDD for every combat-maths change (CLAUDE.md: "Combat maths requires

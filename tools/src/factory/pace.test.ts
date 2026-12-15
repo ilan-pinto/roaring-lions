@@ -16,14 +16,14 @@ describe('paceDecision', () => {
   });
 
   it('stops Opus only above 5 points ahead', () => {
-    expect(paceDecision({ usedPct: 55, nowMs: HALF, resetMs: RESET })).toEqual({ decision: 'ok', builders: 4 });
+    expect(paceDecision({ usedPct: 55, nowMs: HALF, resetMs: RESET })).toEqual({ decision: 'ok', builders: 7 });
     expect(paceDecision({ usedPct: 55.01, nowMs: HALF, resetMs: RESET })).toEqual({ decision: 'no-new-opus', builders: 1 });
   });
 
-  it('caps builders at 7 on or behind pace (the lead, 15 Dec), 4 ahead, 1 without Opus, 0 stopped', () => {
+  it('caps builders at 7 on, behind or ahead of pace (the lead, 15 Dec), 1 without Opus, 0 stopped', () => {
     expect(paceDecision({ usedPct: 50, nowMs: HALF, resetMs: RESET }).builders).toBe(7);
     expect(paceDecision({ usedPct: 10, nowMs: HALF, resetMs: RESET }).builders).toBe(7);
-    expect(paceDecision({ usedPct: 51, nowMs: HALF, resetMs: RESET }).builders).toBe(4);
+    expect(paceDecision({ usedPct: 51, nowMs: HALF, resetMs: RESET }).builders).toBe(7);
     expect(paceDecision({ usedPct: 60, nowMs: HALF, resetMs: RESET }).builders).toBe(1);
     expect(paceDecision({ usedPct: 95, nowMs: HALF, resetMs: RESET }).builders).toBe(0);
   });

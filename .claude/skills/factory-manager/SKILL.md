@@ -53,7 +53,7 @@ rulings win over everything else, this skill included. The station playbooks are
 
 1. **Pace first.** Read the week's usage privately and run `node tools/factory/pace.mjs --used=<reading>` (PR
    1764). It prints only `pace: <decision>; builders: N`. Share the decision, never the reading.
-   - `ok`: up to N builders (7 on or behind pace, the lead's cap since 15 Dec; 4 when ahead).
+   - `ok`: up to N builders (7 on, behind or ahead of pace: the lead's cap since 15 Dec).
    - `no-new-opus`: no new Opus task. That means no R4 (sim) build and no R5 (server) review.
    - `stop-all`: start nothing new.
    The thresholds are the lead's (Q5); if the lead changes the cap, follow the lead, not a number written down.
@@ -67,7 +67,10 @@ rulings win over everything else, this skill included. The station playbooks are
    number. It leaves out anything blocked, parked, awaiting a ruling, or whose `lock:` another building slice
    holds. It names the agent and reviewer for each slice. `dispatch.mjs` (PR 1765) plans which to start under the
    pace cap; it starts nothing, and real parallel builders wait for the lead's switch-on.
-4. **Brief a worker** (template below). One slice per brief. Label the issue `factory:building` when it starts.
+4. **Brief a worker** (template below). A brief may carry **more than one RELATED slice** (the lead, 15 Dec): slices in
+   the same area or under the same `lock:`, built on one branch or a stack of branches, **one PR per slice**, each with
+   its own `Closes GH-NNN`. Never bundle unrelated slices, and never put two slices in one PR. A bundle still counts
+   as one builder against the pace cap. Label each issue `factory:building` when its slice starts.
 5. **Watch, every hour, by itself** (see "The watch" below). `fleet.mjs` reports idle, failed, blocked and
    disconnected workers and green PRs left unmerged; `queue.mjs` ends with the queue's health. Read the weekly CI
    report and the CI-watch findings with `node tools/factory/reports.mjs` (PR 1770). They report; you act.
@@ -98,8 +101,8 @@ merge. The manager acted only when the lead typed. So these are duties, not advi
   (every page: a listing that says more rows exist is not the whole fleet) and let it run `fleet.mjs` and
   `queue.mjs`. It returns one short report. You keep the conclusions, not the dumps.
 - **Act on the report within that tick:**
-  - an idle builder while the pace allows one more and a slice is eligible: brief it now (one slice, the template
-    below), and label the issue `factory:building`;
+  - an idle builder while the pace allows one more and a slice is eligible: brief it now (one slice, or a bundle of related
+    slices, the template below), and label the issue `factory:building`;
   - a worker blocked on a question: answer it if it is yours, take it to the lead if it is the lead's, the same hour;
   - a green PR left unmerged: tell the steward which, and why it is waiting;
   - `building but merged to dev`: ask that slice's worker whether it is building again. If not, the label is stale:
@@ -120,6 +123,7 @@ merge. The manager acted only when the lead typed. So these are duties, not advi
 
 ```
 Slice: GH-<n> "<title>"   lane <L>   risk <Rk>   branch claude/gh<n>-<slug>   base dev
+       (a bundle: one Slice line per related slice, in build order; one PR each, stacked if one needs the last)
 Agent: <from queue.mjs>   reviewer: <from queue.mjs>   domain skills: <the slice's skills>
 Acceptance: <the issue's criteria>
 Gates: pnpm factory:verify (gates by path, cheapest first); pnpm test:determinism for any sim change

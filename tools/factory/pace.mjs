@@ -36,15 +36,15 @@ export function nextResetMs(nowMs) {
 /**
  * The pacing decision and the parallel-builder cap.
  *
- * The builder cap (Q7: BUILDER_CAP, auto-lowered) steps down 7, 4, 1, 0. Those lowering steps are a default the lead
- * has not ruled on; only the cap and the two thresholds (Q5) are his.
+ * The builder cap (Q7: BUILDER_CAP, auto-lowered) steps down 7, 7, 1, 0: the same 7 on, behind or ahead of pace, 1 when
+ * Opus is held, 0 when stopped (the lead, 15 Dec). The cap and the two thresholds (Q5) are his.
  * @param {{usedPct: number, nowMs: number, resetMs: number, opusAheadLimit?: number, hardStopPct?: number}} input
  * @returns {{decision: 'ok' | 'no-new-opus' | 'stop-all', builders: number}}
  */
 /** The parallel-builder cap on or behind pace (Q7). The lead raised it from 4 to 7 on 15 Dec. */
 export const BUILDER_CAP = 7;
-/** The cap when ahead of pace but under the Opus limit: the old cap of 4, a default the lead has not ruled on. */
-export const AHEAD_CAP = 4;
+/** The cap when ahead of pace but under the Opus limit: 7, the same as on pace (the lead, 15 Dec). */
+export const AHEAD_CAP = 7;
 
 export function paceDecision({ usedPct, nowMs, resetMs, opusAheadLimit = 5, hardStopPct = 90 }) {
   if (typeof usedPct !== 'number' || !Number.isFinite(usedPct) || usedPct < 0 || usedPct > 100) {
