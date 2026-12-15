@@ -1281,3 +1281,43 @@ export function objectiveRepeatFailures(mission, file) {
   }
   return failures;
 }
+
+/**
+ * GH-2455: the ids the English catalogue keys a mission's text by. `englishMissionText`'s `group` drops an objective or
+ * trigger whose id is not a string and lets a repeated id overwrite the first, and `locales:en --check` compares against
+ * that same function, so a dropped or merged line was invisible to both. The schema requires an objective's id but not a
+ * trigger's, and nothing refused a repeat. So:
+ *   - a trigger the player sees (not `remove`) with a `label`, and any trigger with a `say` line (the runtime speaks it
+ *     whatever the kind), must have an id;
+ *   - objective ids are unique within the mission, and so are trigger ids (the two are separate tables).
+ * Each failure names the mission file and the id.
+ */
+export function narrativeIdFailures(mission, file) {
+  mustBeMissionObject(mission, 'narrativeIdFailures');
+  const out = [];
+  const repeats = (items, what) => {
+    const seen = new Set();
+    const said = new Set();
+    for (const it of items) {
+      const id = it?.id;
+      if (typeof id !== 'string') continue;
+      if (seen.has(id) && !said.has(id)) {
+        out.push(`${file}: ${what} id "${id}" is used twice; the locale catalogue keys ${what}s by id and keeps only the last`);
+        said.add(id);
+      }
+      seen.add(id);
+    }
+  };
+  const triggers = Array.isArray(mission.triggers) ? mission.triggers : [];
+  for (const [i, t] of triggers.entries()) {
+    if (typeof t?.id === 'string') continue;
+    const labelled = t?.do?.kind !== 'remove' && typeof t?.label === 'string';
+    const speaks = typeof t?.say?.text === 'string';
+    if (labelled || speaks) {
+      out.push(`${file}: trigger ${i} (${t?.do?.kind}) has ${labelled ? 'a label' : 'a say line'} and no id; the locale catalogue drops text with no id`);
+    }
+  }
+  repeats(Array.isArray(mission.objectives) ? mission.objectives : [], 'objective');
+  repeats(triggers, 'trigger');
+  return out;
+}
