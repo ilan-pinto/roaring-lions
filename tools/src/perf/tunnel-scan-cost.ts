@@ -13,7 +13,7 @@
 // Two worlds per size, because the trail scan has two costs (the review of PR 2402):
 //   none   the map as shipped. Three of its routes are pre_dug and nothing digs the fourth, so the trail grid stays empty and every
 //          trail call takes the `density === 0` early skip: the window probe alone, the cheapest path.
-//   spoil  a FIXTURE, the upper bound: before every tick, every tile every route passes under is written to TRAIL_MAX (what a
+//   spoil  a FIXTURE, the upper bound on SPOIL (not on placement: the force stays parked in rings): before every tick, every tile every route passes under is written to TRAIL_MAX (what a
 //          route's dig leaves along its whole length, fresh). Each unit then pays a Set lookup and a line-of-sight ray for every
 //          route tile in its window. The fixture writes the sim's trail grid from outside, in both passes alike; it is a measuring
 //          rig, never a way to play.

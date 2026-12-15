@@ -181,7 +181,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   - **Two worlds, because the trail scan has two costs.**
     - **none** is the map as shipped. Three routes are `pre_dug` and nothing digs the fourth, so the
       trail grid is empty and every call takes the no-spoil skip: the window probe alone.
-    - **spoil** is a fixture and the upper bound. Every tile under every route (44 tiles) is written to
+    - **spoil** is a fixture and the upper bound on spoil, not on placement (the force is parked in rings; a spread force puts other route tiles in its windows). Every tile under every route (44 tiles) is written to
       `TRAIL_MAX` before each tick, as if every route had just been dug its whole length. Each unit then
       pays a Set lookup and a line-of-sight ray per route tile in its window.
   - **The machine.** An Apple M5 Pro (18 cores), Node 26, CPU only, at load average 4.5-9.3 (1 min).
