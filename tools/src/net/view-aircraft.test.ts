@@ -2,9 +2,10 @@
 // contacts (two optional fields). A real buildMatchWorld room (tel_marum, KDF v KDF), with the aircraft and the contacts spawned into
 // it beside side 0's first unit. Every expected value is typed out.
 //
-// The versus roster has no aircraft that lands: only an air CARRIER lands (`Sim.stepAir`), and none is on the menu (its aircraft are
-// recon_drone, attack_drone, heli_peten, heli_peten_gunship, paramotor, loiter_drone). So the landed case registers the shipped
-// carrier `heli_yanshuf` into the room's own sim before anything reads it; the view's code path is the one every unit takes.
+// An aircraft lands two ways: an air CARRIER set down at an LZ by an `unload`, or any aircraft brought down by a mobility kill
+// (`forcedLanding`). The versus menu has no carrier (its aircraft are recon_drone, attack_drone, heli_peten, heli_peten_gunship,
+// paramotor, loiter_drone), and the sim has no debug hook for a mobility kill, so the landed cases register the shipped carrier
+// `heli_yanshuf` into the room's own sim before anything reads it and land it by order; the view's code path is the one every unit takes.
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
 import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
@@ -45,18 +46,18 @@ describe('observe marks aircraft (GH-2414)', () => {
   it('an enemy drone in sight carries aircraft: true and airborne: true; an enemy ground unit in sight carries neither key', () => {
     const { spawn, look, step } = room();
     const drone = spawn('recon_drone', 1, 2, 0);
-    const squad = spawn('mbt_lavi', 1, 0, 5); // a tank: a squad beside side 0's Lavi is down inside the tick
+    const tank = spawn('mbt_lavi', 1, 0, 5); // a tank: a squad beside side 0's Lavi is down inside the tick
     step(1);
     const v = look();
     const air = v.contacts.find((c) => c.id === drone);
-    const ground = v.contacts.find((c) => c.id === squad);
+    const ground = v.contacts.find((c) => c.id === tank);
     expect(air, 'the enemy drone is in sight').toBeDefined();
     expect(ground, 'the enemy tank is in sight').toBeDefined();
     expect([air?.aircraft, air?.airborne]).toEqual([true, true]);
     expect(Object.keys(ground as object).filter((k) => k === 'aircraft' || k === 'airborne')).toEqual([]);
   });
 
-  it('a landed carrier (the Yanshuf, registered into the room: no versus aircraft lands) reads aircraft without airborne', () => {
+  it('a landed carrier (the Yanshuf, registered into the room and landed by order) reads aircraft without airborne', () => {
     const { w, spawn, look, step } = room('yanshuf');
     const heli = spawn('heli_yanshuf', 0, 4, 0);
     const rider = spawn('inf_squad', 0, 4, 0);

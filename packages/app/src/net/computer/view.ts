@@ -31,8 +31,9 @@ export type StanceNow = 'free' | 'ambush' | 'patrol';
 export interface UnitLine {
   /** `flags` (in this order, each only when it holds): moving, pinned, routed, garrisoned, carried, buried, immobile, disarmed,
    *  engaging, idle, smoke, then GH-2414's two: `aircraft` when its TYPE flies (`sim.isAircraft`: a helicopter or a drone, landed
-   *  or not), and `airborne` while it is in the air right now (`sim.isAirborne`: false while a carrier is landing or landed, when
-   *  it is a ground target and only ground weapons reach it). A unit with neither is a ground unit. */
+   *  or not), and `airborne` while it is in the air right now (`sim.isAirborne`: false while it is landing or landed -- a
+   *  carrier set down at an LZ, or an aircraft brought down by a mobility kill -- when it is a ground target and only ground weapons
+   *  reach it). A unit with neither is a ground unit. */
   id: number; type: string; tile: [number, number]; hp: number; flags: string[];
   /** Own units only (GH-954). */
   stance: StanceNow;
@@ -259,11 +260,11 @@ export function sideView(w: MatchWorld, side: 0 | 1, fog: FogTracker, result: st
     // The renderer's draw gate, with this seat's fog: hidden inside a
     // building, a carrier or a tunnel, and fog-gated in the open.
     if (!inSightOf(sim, i, side, visibleAt)) continue;
-    const contact = groundOf<ContactLine>(sim, tile, { id: i, type: type.id, tile, hp, inSight: true, seenTick: fog.refreshedTick });
-    // GH-2414: the two optional markers, on an aircraft only (see `ContactLine`).
+    const contact: ContactLine = { id: i, type: type.id, tile, hp, inSight: true, seenTick: fog.refreshedTick };
+    // GH-2414: the two optional markers, on an aircraft only (see `ContactLine`), before the ground's, in the interface's order.
     if (sim.isAircraft(i)) contact.aircraft = true;
     if (sim.isAirborne(i)) contact.airborne = true;
-    contacts.push(contact);
+    contacts.push(groundOf(sim, tile, contact));
   }
   const held: HeldLine[] = [];
   for (const b of heldBuildings(sim, sim.entityCount)) {
