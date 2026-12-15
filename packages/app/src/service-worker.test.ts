@@ -143,6 +143,16 @@ describe('registerServiceWorker (GH-2352)', () => {
     expect(sw.register).toHaveBeenCalledWith('/game/sw.js?v=test-build', { scope: '/game/' });
   });
 
+  it('in a production build with no serviceWorker, resolves without trying and without a warning', async () => {
+    vi.stubEnv('PROD', true);
+    vi.stubGlobal('__APP_BUILD__', 'test-build');
+    vi.stubGlobal('navigator', {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(registerServiceWorker('/', '')).resolves.toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('when register rejects, resolves and warns once', async () => {
     vi.stubEnv('PROD', true);
     vi.stubGlobal('__APP_BUILD__', 'test-build');
