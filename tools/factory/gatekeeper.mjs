@@ -43,8 +43,8 @@ export const approvedShaFrom = (comments, appLogin = APP_LOGIN) => {
 };
 const SIM_PREFIX = 'packages/sim/';
 // Runs that must be present and succeed; the macos and windows determinism legs must be present and may be skipped.
-const REQUIRED_RUNS = ['gates', 'memory', 'visual', 'determinism (ubuntu-latest)'];
-const SKIPPABLE_RUNS = ['determinism (macos-latest)', 'determinism (windows-latest)'];
+export const REQUIRED_RUNS = ['gates', 'memory', 'visual', 'determinism (ubuntu-latest)'];
+export const SKIPPABLE_RUNS = ['determinism (macos-latest)', 'determinism (windows-latest)'];
 const GREEN = ['success', 'skipped', 'neutral'];
 /** The gatekeeper's own job name AND the app that reports it: GitHub Actions runs the job, so its check runs carry the app
  *  slug `github-actions`. Its own runs are ignored when it reads CI, and only a run that matches BOTH (the exact name,

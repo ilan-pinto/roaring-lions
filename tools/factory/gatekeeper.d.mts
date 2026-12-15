@@ -17,6 +17,10 @@ export const MARK_APPROVED_RE: RegExp;
 export function markApproved(sha: string): string;
 export interface Who { approvers: string[]; simGuardBy?: string | null; approvedSha?: string | null }
 export interface GateEvent { action: string; label?: string; sender?: string; sha?: string }
+/** Check runs that must be present and succeed (GH-2405 holds each to a job ci.yml defines). */
+export const REQUIRED_RUNS: readonly string[];
+/** Check runs that must be present and may be skipped. */
+export const SKIPPABLE_RUNS: readonly string[];
 export function checksVerdict(runs: CheckRun[], strictSim?: boolean): Verdict;
 export function touchesSim(files: string[] | null): boolean;
 export function parseApprovers(raw: string | undefined): string[];
