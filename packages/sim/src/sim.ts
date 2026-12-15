@@ -9032,12 +9032,19 @@ export class Sim {
     this.facing[id] = (this.facing[id] + step) & 0xffff;
   }
 
-  /** GH-2029: slew `id`'s turret toward the absolute azimuth `desired` at its `turretPerTick`, by the shortest arc, the way `turnToward`
-   *  turns a hull. Called once per turreted unit per tick from `stepCombat`, in unit index order, before that unit's weapon loop. */
-  private slewTurret(id: number, desired: Fx): void {
+  /** GH-1889 (B+C held, spec section 10.9.1): slew `id`'s turret toward the absolute azimuth `desired`. The traverse is RELATIVE to
+   *  the hull: this tick's combat hull turn `h` (from `hullFrom`, the facing at the top of this unit's combat step, a local of the
+   *  caller, F4) carries the turret ring, and the turret adds up to `turretPerTick` either way. The stabiliser can always HOLD the
+   *  world azimuth (F3, the free hold), so the absolute step lies in [min(0, h - cap), max(0, h + cap)]: a hull that turns faster than
+   *  its turret never drags the gun past its target. The shortest arc, fixed point only. Called at most once per turreted unit per
+   *  tick, from `stepCombat`, in unit index order. A hull turn made later in the tick (`stepFormationFacing`, `stepMovement`) is not
+   *  credited, so under it the turret keeps its world azimuth for free (F5). */
+  private slewTurret(id: number, desired: Fx, hullFrom: Fx): void {
     const cap = this.unitTypes[this.typeIdx[id]].turretPerTick;
-    const da = fx.angleDiff(desired, this.turretFacing[id]);
-    this.turretFacing[id] = (this.turretFacing[id] + fx.clamp(da, -cap, cap)) & 0xffff;
+    const h = fx.angleDiff(this.facing[id], hullFrom);
+    const lo = h - cap < 0 ? h - cap : 0;
+    const hi = h + cap > 0 ? h + cap : 0;
+    this.turretFacing[id] = (this.turretFacing[id] + fx.clamp(fx.angleDiff(desired, this.turretFacing[id]), lo, hi)) & 0xffff;
   }
 
   /** GH-2029: does the turret hold a shot at `bearing` (the bearing to the weapon's OWN target)? Tested after this tick's slew. An
@@ -9120,10 +9127,19 @@ export class Sim {
         this.carriedBy[i] < 0;
       let anyTarget = false;
       let breaching = false;
-      // GH-2029: a turreted vehicle slews once a tick toward the first weapon slot's target (slot 1's when slot 0 has none) and a weapon
-      // fires only inside TURRET_FIRE_TOL of the bearing to its OWN target. A type with no `turretPerTick` skips every line of it.
+      // GH-1889 (B+C held): a turreted vehicle slews once a tick and a direct weapon fires only inside TURRET_FIRE_TOL of the bearing
+      // to its OWN target. Who claims the slew, in order: slot 0's unit target; slot 0's structure or breach target; slot 1's ground
+      // target (section 10.9.1: a coax's man in the open never pulls the gun off the house it is shelling); the hull's facing (D6, the
+      // stow). An air target never claims it (F6) and is never gated (D8). A type with no `turretPerTick` skips every line of it, and
+      // so does a garrisoned or a carried unit. A firepower-killed, pinned, ambushing or below-ground unit never reaches here, so its
+      // turret stays where it stands (F7).
       const turreted = type.turretPerTick > 0 && this.garrisonedIn[i] < 0 && this.carriedBy[i] < 0;
+      const hullFrom = this.facing[i];
       let turretSlewed = false;
+      // Slot 1's ground target while slot 0 has no unit target: its slew and its shot wait until the structure and breach paths below
+      // have had slot 0's claim (turreted units only; every other unit fires in today's order).
+      let coaxTarget = -1;
+      let coaxBearing: Fx = 0;
 
       // `engaging` (which halts an attack-mover) only latches once the primary
       // target is inside EFFECTIVE range — advancing units keep closing instead
@@ -9155,8 +9171,13 @@ export class Sim {
         let bearing: Fx = 0;
         if (slot === 0 || turreted) bearing = fx.atan2(fx.sub(this.posY[target], oy), fx.sub(this.posX[target], ox));
         if (slot === 0) this.aimHullAt(i, bearing);
-        if (turreted && !turretSlewed) {
-          this.slewTurret(i, bearing);
+        if (turreted && !turretSlewed && !this.unitTypes[this.typeIdx[target]].isAir) {
+          if (slot === 1 && this.curTarget[i] < 0 && w.beam === null) {
+            coaxTarget = target;
+            coaxBearing = bearing;
+            continue;
+          }
+          this.slewTurret(i, bearing, hullFrom);
           turretSlewed = true;
         }
 
@@ -9184,6 +9205,7 @@ export class Sim {
           const w = type.weapons[slot];
           if (STRUCT_DAMAGE[w.cls] === 0) continue;
           if (inside && !w.firesFromBuilding) continue;
+          if (slot === 1 && coaxTarget >= 0) continue; // GH-1889: slot 1 has a man in the open; it fires at him below, not at a wall
           const s = this.selectStructureTarget(i, w);
           if (s < 0) continue;
           anyTarget = true;
@@ -9207,7 +9229,7 @@ export class Sim {
             this.aimHullAt(i, sBearing);
           }
           if (turreted && !turretSlewed) {
-            this.slewTurret(i, sBearing);
+            this.slewTurret(i, sBearing, hullFrom);
             turretSlewed = true;
           }
           if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
@@ -9241,6 +9263,7 @@ export class Sim {
               const w = type.weapons[slot];
               if (STRUCT_DAMAGE[w.cls] === 0) continue;
               if (inside && !w.firesFromBuilding) continue;
+              if (slot === 1 && coaxTarget >= 0) continue; // GH-1889: as in the structure path
               const dSq = this.structDistSq(s, this.posX[i], this.posY[i]);
               if (dSq > this.reachSq(i, w) || dSq < w.minRangeSq) continue;
               engagedClose = true;
@@ -9252,7 +9275,7 @@ export class Sim {
                 this.aimHullAt(i, bBearing);
               }
               if (turreted && !turretSlewed) {
-                this.slewTurret(i, bBearing);
+                this.slewTurret(i, bBearing, hullFrom);
                 turretSlewed = true;
               }
               if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
@@ -9264,8 +9287,21 @@ export class Sim {
         }
       }
       if (this.alive[i] === 0) continue;
-      // GH-2029 (D6): a turret with no target in any slot stows toward the hull's facing at the same rate.
-      if (turreted && !turretSlewed) this.slewTurret(i, this.facing[i]);
+      // GH-1889: slot 1's deferred ground target. It claims the slew only if slot 0's structure or breach did not, and it fires only if
+      // the turret is on it, after the slew, beside the same guards as every other shot.
+      if (coaxTarget >= 0) {
+        if (!turretSlewed) {
+          this.slewTurret(i, coaxBearing, hullFrom);
+          turretSlewed = true;
+        }
+        const w1 = type.weapons[1];
+        if (this.cooldown[i * 2 + 1] <= 0 && !holdFire && !this.turretHolds(i, w1, coaxTarget, coaxBearing)) {
+          this.fireAt(i, 1, w1, coaxTarget);
+          if (this.alive[i] === 0) continue;
+        }
+      }
+      // GH-2029 (D6): a turret with no target in any slot stows toward the hull's facing.
+      if (turreted && !turretSlewed) this.slewTurret(i, this.facing[i], hullFrom);
       this.engaging[i] = engagedClose ? 1 : 0;
 
       // What stepBrace needs from this tick's target selection (spec §2):
