@@ -503,15 +503,17 @@ describe('roomOrderSink: formations in versus rooms (GH-859 P1a)', () => {
     roomOrderSink(LIVE, tel.sink, () => {}, 'versus', true, 'tel_marum').queueCommand(move());
     expect(tel.got).toEqual([move()]);
   });
-  it('GH-859 (5 Nov): a Tel Marum ECONOMY room strips the formation (the sender); a Tel Marum mirror or placed room and a Wadi Tarfan economy room deliver it', () => {
-    const strip = collect();
-    roomOrderSink(LIVE, strip.sink, () => {}, 'versus', true, 'tel_marum', 'economy').queueCommand(move());
-    roomOrderSink(LIVE, strip.sink, () => {}, 'versus', undefined, 'tel_marum', 'economy').queueCommand(attackMove());
-    expect(strip.got).toEqual([
-      { kind: 'move', ids: [3, 4], x: 1 << 16, y: 2 << 16, append: true },
-      { kind: 'attackMove', ids: [3], x: 5 << 16, y: 6 << 16 },
-    ]);
-    for (const [map, kind] of [['tel_marum', 'mirror'], ['tel_marum', 'placed'], ['wadi_tarfan', 'economy']] as const) {
+  it('GH-859 (5 Nov), GH-2226 (14 Dec): a Tel Marum ECONOMY or PLACED room strips the formation (the sender); a Tel Marum mirror room and a Wadi Tarfan economy or placed room deliver it', () => {
+    for (const kind of ['economy', 'placed'] as const) {
+      const strip = collect();
+      roomOrderSink(LIVE, strip.sink, () => {}, 'versus', true, 'tel_marum', kind).queueCommand(move());
+      roomOrderSink(LIVE, strip.sink, () => {}, 'versus', undefined, 'tel_marum', kind).queueCommand(attackMove());
+      expect(strip.got, kind).toEqual([
+        { kind: 'move', ids: [3, 4], x: 1 << 16, y: 2 << 16, append: true },
+        { kind: 'attackMove', ids: [3], x: 5 << 16, y: 6 << 16 },
+      ]);
+    }
+    for (const [map, kind] of [['tel_marum', 'mirror'], ['wadi_tarfan', 'economy'], ['wadi_tarfan', 'placed']] as const) {
       const open = collect();
       roomOrderSink(LIVE, open.sink, () => {}, 'versus', true, map, kind).queueCommand(move());
       expect(open.got, `${map} ${kind}`).toEqual([move()]);
