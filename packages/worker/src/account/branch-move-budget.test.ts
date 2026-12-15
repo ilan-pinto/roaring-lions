@@ -9,7 +9,8 @@
  * `CAS_TRIES - 1` times so `budgetedOp` re-reads and re-decides each time (the claim's worst-case shape).
  * Measured: with the credits row held both routes spend 30 platform calls; the WORST case, credits open and no row yet (the lazy seed on
  * every try), spends 33 platform calls against the limit of 50. `n` (a query per statement, stricter than the platform's count, and not
- * what this Worker is gated on) reads 40 and 46 with a row, 49 and 55 seeding.
+ * what this Worker is gated on) reads 40 and 46 with a row. In the seeding worst case the strict statement count reads 49 for
+ * Switch and 55 for Return: pinned, not gated, as `claim-budget` pins its own 126.
  * The pins are LITERALS read off the meter, under `toEqual`: a route that got cheaper would hide a path the pin no longer covers.
  */
 import { describe, expect, it } from 'vitest';
@@ -70,8 +71,8 @@ async function world(which: 'switch' | 'return', o: { fails: number; newDay: boo
   await h.db.prepare("INSERT INTO campaign_state (member_id, ledger, brigade, bytes, revision, updated_at) VALUES ('m1', '{}', ?1, 10, 1, 1)").bind(JSON.stringify(camp)).run();
   if (o.credits !== false) {
     await h.db.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('credits', 'open', 1)").run();
-    if (o.noRow === true) await h.db.prepare('SELECT 1').run();
-    else {
+    // With `noRow` no credits row is seeded: the route seeds it lazily on every try (the worst case).
+    if (o.noRow !== true) {
     // The credits row, settled: tier 3 as pick 1 with its legacy marker, the journal balancing it.
     await h.db
       .prepare("INSERT INTO brigade_state (member_id, balance, earned_total, paid, campaign_paid, unlocks, upgrades, picks, legacy, revision, updated_at) VALUES ('m1', 0, 2000, '{}', '{}', '[\"mbt_lavi\"]', '{\"mbt_lavi\":{\"firepower\":3}}', '{\"mbt_lavi\":{\"firepower\":1}}', '{\"mbt_lavi\":{\"firepower\":true}}', 1, 1)")
