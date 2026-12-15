@@ -275,6 +275,7 @@ export function sideView(w: MatchWorld, side: 0 | 1, fog: FogTracker, result: st
     capMinutes: matchCapMinutesOf({ map: w.mapJson.id, winMode: w.winMode ?? undefined, flagSetup: w.setup !== null ? true : undefined }),
     ...(flags === undefined ? {} : { holdSeconds: flags.holdSeconds, groundOnly: w.setup !== null }),
     ...(points === undefined ? {} : { pointsTarget: points.target }),
+    airOnlySeconds: sim.airOnlyRule / 20, // GH-2375: the room's own rule, 20 ticks a second (0: off)
   });
   return {
     tick: sim.tickCount,
