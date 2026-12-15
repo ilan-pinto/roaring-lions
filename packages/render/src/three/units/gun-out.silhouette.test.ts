@@ -10,7 +10,7 @@ import { buildVehicleMeshTemplate, instantiateVehicleMesh } from './mesh-vehicle
 import { parseRigidFixture } from './rigid-mesh-fixture';
 import { attachMeshSilhouette, createMeshSilhouetteMaterial, isSilhouette, swapSilhouetteVariant } from './silhouette';
 
-async function template(barrelFirst = false) {
+async function template(barrelFirst = false, splitTurret = false) {
   const parts = barrelFirst
     ? [
         { nodeName: 'hull_hull', extrasRole: 'hull' },
@@ -36,7 +36,8 @@ async function template(barrelFirst = false) {
   // aerial under the pivot that is NOT a `turret_` part and reaches x = 9 (the mantlet must not be read off it).
   const own: Record<string, THREE.BufferGeometry> = {
     hull_hull: bar(-2, 2),
-    turret_hull: bar(-1, 1),
+    // `splitTurret`: a non-indexed turret body cannot share an outline with the indexed barrel, so the turret splits in two groups.
+    turret_hull: splitTurret ? bar(-1, 1).toNonIndexed() : bar(-1, 1),
     [GUN_OUT_MESH_NAME]: bar(-1, 4),
     aerial_hull: bar(5, 9),
   };
@@ -155,6 +156,28 @@ function holdAndUpload(tpl: Awaited<ReturnType<typeof template>>): { armed: read
 }
 
 describe('applyGunOut: the occlusion outline follows the bend', () => {
+  it('bends at the model\'s mantlet when the barrel\'s outline group does not hold the turret body', async () => {
+    // The turret body is outlined on its own, so the barrel's outline group is [barrel, aerial]: no `turret_` sibling in it. The
+    // mantlet must still be the turret body's front (x = 1), as the model's is, not the 55% fallback of the barrel's own span.
+    const tpl = await template(false, true);
+    const entity = instantiateVehicleMesh(tpl, 'mbt_lavi');
+    const deathRoot = entity.deathRoot;
+    if (deathRoot) entity.root.remove(deathRoot);
+    attachMeshSilhouette(entity.root, createMeshSilhouetteMaterial('#ffffff'));
+    if (deathRoot) entity.root.add(deathRoot);
+    const outlines: THREE.Mesh[] = [];
+    entity.turretPivot?.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && isSilhouette(m)) outlines.push(m);
+    });
+    expect(outlines.map((m) => m.name).sort()).toEqual(['turret_hull__silhouette', `${GUN_OUT_MESH_NAME}__silhouette`].sort());
+    const outline = outlines.find((m) => m.name === `${GUN_OUT_MESH_NAME}__silhouette`) as THREE.Mesh;
+    const straight = outline.geometry;
+    expect(applyGunOut(entity, true, new GunOutVariants())).toBe(true);
+    expect(outline.geometry).not.toBe(straight);
+    expectOutlineHoldsModel(outline, barrelOf(entity));
+  });
+
   it('outlines the bent barrel while the gun is out and the straight one again once it clears', async () => {
     const tpl = await template();
     const { entity, outline } = outlined(tpl);

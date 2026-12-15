@@ -31,11 +31,17 @@
  * draw call, so +0 draw calls. It is cut at template-hold time (`prepareMeshSilhouettes`), because a held template lets go of
  * the arrays it would be cut from; the registered hook below is what tells `silhouette.ts` which member bends. It is returned
  * with the straight shells, so the hold arms it exactly like them: its box and sphere are taken, its arrays go at ITS first
- * upload (the first time a gun-out hull is drawn occluded), and a context restore takes its meshes out of the draw with the
+ * upload (the first frame a gun-out hull is on screen: the outline mesh draws whenever its hull does, and the depth test only
+ * decides which of its pixels show), and a context restore takes its meshes out of the draw with the
  * rest. Until then its arrays sit in the heap, held from load whether or not a gun ever goes out: measured 1.26 MiB over the
  * 13 shipped barrel types (the technical 854.7 KiB, spg_cluster 97.8, spg_long_range 89.8, mbt_lavi_camo 77.5, gun_truck 33.0,
  * aa_remetz and officer_armour 24.8, mbt_lavi 19.7, the four carriers 16.4 each, demo_tzav 1.1). A template that was never
- * prepared and has already released its arrays keeps a straight outline, as before.
+ * prepared and has already released its arrays keeps a straight outline, as before. A type that also loads a side-1 template
+ * (a second, separately parsed set of geometries) cuts a second bent shell from it, so the worst case is about double those
+ * figures. The outline's bend reads its mantlet from the same `turret_` siblings under the pivot as the model's
+ * (`turretSiblingsUnder`), not from its outline group, so a group that split or a merge that fell back to one outline per
+ * member still bends at the model's point. Only the merged group's bent shell is cut at hold time: a fallback outline whose
+ * template has already released its arrays stays straight, as before.
  *
  * The bent geometry and the shell are built once per SOURCE geometry (`GunOutVariants`), shared by
  * every vehicle of a type with its gun out, and swapped onto the entity's own mesh. The template's
@@ -226,12 +232,10 @@ function gunOutSilhouetteSubstitutes(
 ): ReadonlyArray<THREE.BufferGeometry | null> | null {
   const isBarrel = (m: THREE.Mesh): boolean => m.name === GUN_OUT_MESH_NAME && m.userData.rl_wreck !== true;
   if (!group.some(isBarrel)) return null;
-  const siblings: THREE.BufferGeometry[] = [];
-  group.forEach((m, i) => {
-    if (!isBarrel(m) && m.name.startsWith('turret_') && !m.name.startsWith(`${GUN_OUT_MESH_NAME}_`)) siblings.push(sources[i]);
-  });
-  const mantletX = mantletXOf(siblings);
-  return group.map((m, i) => (isBarrel(m) ? bendBarrel(sources[i], mantletX).bent : null));
+  // The mantlet comes from the SAME siblings the model's bend reads (`barrelMeshes`: the `turret_` bodies under the turret pivot,
+  // which is the barrel's parent), never from the outline group's members: a group that split, or a merge that failed and fell
+  // back to one outline per member, would otherwise bend at the 55% fallback, at another point than the model.
+  return group.map((m, i) => (isBarrel(m) ? bendBarrel(sources[i], mantletXOf(turretSiblingsUnder(m.parent))).bent : null));
 }
 registerSilhouetteVariantHook(gunOutSilhouetteSubstitutes);
 
@@ -286,16 +290,25 @@ export function vehicleGunOutDrawn(entity: VehicleMeshEntity): boolean {
 /** The live barrel meshes of an entity: `turret_metal` under its turret pivot, never a wreck twin or an outline. */
 function barrelMeshes(entity: VehicleMeshEntity): { meshes: THREE.Mesh[]; siblings: THREE.BufferGeometry[] } {
   const meshes: THREE.Mesh[] = [];
-  const siblings: THREE.BufferGeometry[] = [];
   entity.turretPivot?.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh || m.userData.rl_wreck === true) return;
-    if (m.name === GUN_OUT_MESH_NAME) meshes.push(m);
-    else if (m.name.startsWith('turret_') && !m.name.endsWith('__silhouette') && !m.name.startsWith(`${GUN_OUT_MESH_NAME}_`)) {
+    if (m.isMesh && m.userData.rl_wreck !== true && m.name === GUN_OUT_MESH_NAME) meshes.push(m);
+  });
+  return { meshes, siblings: turretSiblingsUnder(entity.turretPivot ?? null) };
+}
+
+/** The turret body geometries under `root` whose front edge is the mantlet: live `turret_` meshes that are neither the barrel,
+ *  its own char or other `turret_metal_*` parts, nor an outline. One rule for the model's bend and the outline's (GH-2450). */
+function turretSiblingsUnder(root: THREE.Object3D | null): THREE.BufferGeometry[] {
+  const siblings: THREE.BufferGeometry[] = [];
+  root?.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.userData.rl_wreck === true || m.name === GUN_OUT_MESH_NAME) return;
+    if (m.name.startsWith('turret_') && !m.name.endsWith('__silhouette') && !m.name.startsWith(`${GUN_OUT_MESH_NAME}_`)) {
       siblings.push(m.geometry);
     }
   });
-  return { meshes, siblings };
+  return siblings;
 }
 
 /**

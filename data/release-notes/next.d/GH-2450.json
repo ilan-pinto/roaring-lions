@@ -1,1 +1,1 @@
-{ "units": [], "rules": [], "fixes": ["A tank with a knocked-out gun now shows its drooping barrel in its outline when seen behind a wall or through smoke."] }
+{ "$comment": "HOLD FOR LEAD: copy. Through smoke holds for your own vehicles only: an enemy in smoke is hidden, not outlined.", "units": [], "rules": [], "fixes": ["A vehicle whose gun is knocked out now shows its drooping barrel in its outline behind a wall, or in smoke for your own."] }

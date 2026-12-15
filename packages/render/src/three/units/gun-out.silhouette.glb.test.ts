@@ -103,7 +103,7 @@ describe('the occlusion outline of a knocked-out gun, on every shipped barrel', 
     const b = barrel as THREE.Mesh | null;
     expect(b, `${id}: no live barrel`).not.toBeNull();
     if (!b) return;
-    const outline = (b.parent?.children ?? []).find((c) => isSilhouette(c) && (c as THREE.Mesh).geometry === (c as THREE.Mesh).geometry && snapHasBarrelGroup(c as THREE.Mesh, b)) as THREE.Mesh | undefined;
+    const outline = (b.parent?.children ?? []).find((c) => isSilhouette(c) && snapHasBarrelGroup(c as THREE.Mesh, b)) as THREE.Mesh | undefined;
     expect(outline, `${id}: the barrel has no outline`).toBeDefined();
     if (!outline) return;
     const straight = outline.geometry;
