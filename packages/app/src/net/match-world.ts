@@ -31,10 +31,10 @@ export interface MatchWorld {
   typeOfBySide: readonly [Map<string, number>, Map<string, number>];
   /** Each SIDE's prepass over the whole roster, with no bought tier and no pick on either side (GH-2045: the standard kit
    *  only), so the two are equal. */
+  kitBySide: readonly [UpgradePrepass<RosterUnit>, UpgradePrepass<RosterUnit>];
   /** GH-2362: the Store specials each SIDE may build (`offlineSpecialsBySide`): the human KDF seat's owned ones in an offline
    *  economy match against the computer, on that side's menu after its doctrine's own. `[[], []]` in every room. */
   specialsBySide: readonly [readonly string[], readonly string[]];
-  kitBySide: readonly [UpgradePrepass<RosterUnit>, UpgradePrepass<RosterUnit>];
   /** Each SIDE's resolved doctrine (GH-1383 slice 2, `doctrine-prepass.ts`): the ONE source of a side's camp menu, population
    *  cap, purse and prices. Every reader of "what may this side build" reads this and never a faction's base file directly (T7). A side
    *  with no pick holds its faction's base, by reference (T2). Unreachable with a pick until slice 3 puts one in the config. */

@@ -243,3 +243,54 @@ describe('the shell hands the owned units to the offline match, and to nothing e
     expect(open).not.toMatch(/accountState|boughtUnits|owned/);
   });
 });
+
+describe('held specials, ordered by the human, play against the commander (review note a)', () => {
+  /** An offline match against the hard commander: the human builds the long-range gun, the ambulance and the medevac from the menu
+   *  (1,270 of the 1,500 purse), then sends the gun attack-moving and the two carriers moving at the enemy's end, down `runFrames`. */
+  function played(ticks: number) {
+    const ORDERED = ['spg_long_range', 'veh_ambulance', 'air_medevac_heli'];
+    const { transport, config } = offlineMatch({ ...REQ, owned: ORDERED, level: 'hard' });
+    const w = buildMatchWorld(config);
+    transport.attach(w);
+    const fires: number[] = [];
+    const built: string[] = [];
+    const step = {
+      transport, sim: w.sim, seatWorld: seatWorldFor(config, w.sim), config,
+      runTick: () => {
+        const out = matchTick(w);
+        for (const e of out.sim) if (e.kind === 'fire') fires.push(e.shooter);
+        for (const e of out.mission) if (e.kind === 'built' && e.side === 0) built.push(e.unit);
+      },
+      runtimeDigest: () => w.runtime?.digest() ?? 0,
+    };
+    for (const unit of ORDERED) transport.queueCommand({ kind: 'build', side: 0, unit, line: 0 });
+    const [ex, ey] = w.anchors[w.endOfSide[1]];
+    const at = (v: number): number => v * 65536 + 32768;
+    const ordered = new Set<number>();
+    const idOf = (i: number): string => w.sim.unitTypes[w.sim.state.typeIdx[i]].id;
+    const specials: number[] = [];
+    while (w.sim.tickCount < ticks) {
+      for (let i = 0; i < w.sim.entityCount; i++) {
+        if (ordered.has(i) || w.sim.state.alive[i] !== 1 || w.sim.state.side[i] !== 0 || !ORDERED.includes(idOf(i))) continue;
+        ordered.add(i);
+        specials.push(i);
+        transport.queueCommand(idOf(i) === 'spg_long_range' ? { kind: 'attackMove', ids: [i], x: at(ex), y: at(ey) } : { kind: 'move', ids: [i], x: at(ex), y: at(ey) });
+      }
+      if (runFrames(step, 4).ran === 0) break;
+    }
+    const gunFires = fires.filter((s) => idOf(s) === 'spg_long_range').length;
+    const hurt = specials.filter((i) => idOf(i) !== 'spg_long_range' && (w.sim.state.alive[i] === 0 || w.sim.state.hp[i] < w.sim.unitTypes[w.sim.state.typeIdx[i]].hp)).length;
+    return { tick: w.sim.tickCount, hash: w.sim.hash(), digest: w.runtime?.digest() ?? 0, built, gunFires, hurt };
+  }
+
+  it('4,000 ticks: all three built, the gun fires, a carrier is hit, no throw, and the same hash on two runs', () => {
+    const a = played(4000);
+    const b = played(4000);
+    expect(a.tick).toBe(4000);
+    expect([...a.built].sort()).toEqual(['air_medevac_heli', 'spg_long_range', 'veh_ambulance']);
+    // They play, not just stand: the gun fires, and the carriers driven at the enemy are hit (hurt or killed).
+    expect(a.gunFires).toBeGreaterThan(0);
+    expect(a.hurt).toBeGreaterThan(0);
+    expect([b.hash, b.digest]).toEqual([a.hash, a.digest]);
+  }, 120_000);
+});
