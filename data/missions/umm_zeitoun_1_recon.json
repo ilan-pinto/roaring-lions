@@ -7,22 +7,22 @@
   "time_limit_s": 720,
   "start_layout": "assembly",
   "start_front": "N",
-  "briefing": "Umm Zeitoun is a basin: no wall across it, no gate to force, crossable anywhere on its width. Idit counts four hills over the floor and each one sees a different piece of it. Identify all four posts before the brigade puts anything on this ground. Push the drone up the middle and take the cheap looks first. Two missile teams cover the northern half, air only, out to thirteen tiles. The crest cannot be identified from outside that envelope, so the drone buys you the near hills for nothing and that one for its life. Three families are at the wells on the west flank, nine tiles from the wadi on foot. You have four minutes before somebody else moves them. The jeep is the only thing you have that can screen the drone and the only thing that can carry a family off that flank. It will not do both.",
+  "briefing": "Umm Zeitoun is an open basin with no gate to force, and four hills over its floor each watch a different piece of it. Three people are at the wells on the west flank, nine tiles from the wadi, and they will not be left there long. Identify all four posts before the brigade puts anything on this ground, and walk two of the people at the wells down into the wadi. Push the drone up the middle and take the cheap looks first. Missile teams cover the northern half out to thirteen tiles, air only, and the crest cannot be identified from outside that envelope: the drone buys the near hills for nothing and that one for its life.",
   "briefing_sections": [
-    {"id": "situation", "text": "Umm Zeitoun is a basin: no wall across it, no gate to force, crossable anywhere on its width. Idit counts four hills over the floor and each one sees a different piece of it."},
-    {"id": "mission", "text": "Identify all four posts before the brigade puts anything on this ground."},
-    {"id": "execution", "text": "Push the drone up the middle and take the cheap looks first. Two missile teams cover the northern half, air only, out to thirteen tiles. The crest cannot be identified from outside that envelope, so the drone buys you the near hills for nothing and that one for its life. Three families are at the wells on the west flank, nine tiles from the wadi on foot. You have four minutes before somebody else moves them. The jeep is the only thing you have that can screen the drone and the only thing that can carry a family off that flank."},
-    {"id": "notes", "text": "It will not do both."}
+    {"id": "situation", "text": "Umm Zeitoun is an open basin with no gate to force, and four hills over its floor each watch a different piece of it. Three people are at the wells on the west flank, nine tiles from the wadi, and they will not be left there long."},
+    {"id": "mission", "text": "Identify all four posts before the brigade puts anything on this ground, and walk two of the people at the wells down into the wadi."},
+    {"id": "execution", "text": "Push the drone up the middle and take the cheap looks first."},
+    {"id": "notes", "text": "Missile teams cover the northern half out to thirteen tiles, air only, and the crest cannot be identified from outside that envelope: the drone buys the near hills for nothing and that one for its life."}
   ],
   "briefing_image": "ui/plates/units/jeep_shoded.jpg",
   "debrief": {
     "victory": {
       "speaker": "idit",
-      "text": "Four posts on the board and two families in the wadi. It is the first night of this front we have finished holding more than we started with."
+      "text": "Four posts on the board and people from the wells in the wadi. It is the first night on this front we have finished holding more than we started with."
     },
     "defeat": {
       "speaker": "shai",
-      "text": "We were four tiles from the wells and looking at a hill. That is the whole report."
+      "text": "The basin is still watched and we do not know from where. That is the whole report."
     }
   },
   "map": {
@@ -90,7 +90,7 @@
       "text": "Identify the post above the stone knoll",
       "say": {
         "speaker": "idit",
-        "text": "The near one is in the shed on the stone knoll, four tiles from the wadi road. That is the eye that matters to the families, not to us."
+        "text": "The near one is in the shed on the stone knoll, four tiles from the wadi road. That is the eye that matters to the people at the wells, not to us."
       }
     },
     {
@@ -100,10 +100,10 @@
       "target": "refuge_wadi",
       "count": 2,
       "seconds": 240,
-      "text": "Get two families from the wells into the wadi inside four minutes",
+      "text": "Get two people from the wells into the wadi inside four minutes",
       "say": {
         "speaker": "shai",
-        "text": "Two families in the wadi. Leave the rest of that flank alone; nothing else out there is worth the jeep."
+        "text": "Two people in the wadi. Leave the rest of that flank alone; nothing else out there is worth the jeep."
       },
       "say_on_fail": {
         "speaker": "shai",
@@ -216,7 +216,7 @@
       "do": { "kind": "remove", "group": "wells_families" },
       "say": {
         "speaker": "idit",
-        "text": "The wells are empty and nobody fought over them. They walked them north between the hills while we were looking at the hills."
+        "text": "Anyone still at the wells is being walked north between the hills. Nobody fought over them; we were looking at the hills."
       }
     }
   ]

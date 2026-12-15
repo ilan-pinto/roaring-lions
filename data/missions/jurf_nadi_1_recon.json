@@ -28,21 +28,21 @@
       "civ.settlements_evacuated"
     ]
   },
-  "briefing": "My picture of this quarter is a year old, from when the brigade last held it. I can name four cells in it and place none of them, and every house between the order road and the west edge has had a year to change. Identify the four cells. The evacuation order is in force and the residents leave by the order road: fourteen of them at its south end inside five minutes. Two crowds are gathering on the road, one level with the square and one with the south blocks, and each walks once one of ours is within four tiles. A belt sits on the road between them, and a belt is cheaper found than walked into. Six more are by the north lane, and at two minutes a cell walks them west toward the edge. Get within four tiles and they break for the road; a rifle round that misses the escort lands among them, at eight Conduct a person. A crew is at work in the north of the square, and I cannot say on what. Whatever you see of it this morning, and of the road north to the fence, is what I will have when we go back in. The quarter is flagged, and Conduct under fifty-five ends it. The road comes before the cells: a cell is still there tomorrow, and the people on that road are not.",
+  "briefing": "The quarter's picture is a year old, from when the brigade last held it: four cells named, none placed. Residents leave by the order road under the evacuation order, and a belt sits on that road between the two crowds gathering there. Identify the four cells and walk the residents down the order road; each crowd moves once one of ours is within four tiles. At two minutes a cell walks six more west off the north lane. The quarter is flagged, and Conduct under fifty-five ends it. The road comes before the cells: a cell is still there tomorrow, and the people on that road are not.",
   "briefing_sections": [
     {
       "id": "situation",
-      "text": "My picture of this quarter is a year old, from when the brigade last held it. I can name four cells in it and place none of them, and every house between the order road and the west edge has had a year to change.",
+      "text": "The quarter's picture is a year old, from when the brigade last held it: four cells named, none placed. Residents leave by the order road under the evacuation order, and a belt sits on that road between the two crowds gathering there.",
       "image": "ui/portraits/idit_zohar.png"
     },
     {
       "id": "mission",
-      "text": "Identify the four cells. The evacuation order is in force and the residents leave by the order road: fourteen of them at its south end inside five minutes.",
+      "text": "Identify the four cells and walk the residents down the order road; each crowd moves once one of ours is within four tiles.",
       "image": "ui/portraits/shai_hammai.png"
     },
     {
       "id": "execution",
-      "text": "Two crowds are gathering on the road, one level with the square and one with the south blocks, and each walks once one of ours is within four tiles. A belt sits on the road between them, and a belt is cheaper found than walked into. Six more are by the north lane, and at two minutes a cell walks them west toward the edge. Get within four tiles and they break for the road; a rifle round that misses the escort lands among them, at eight Conduct a person. A crew is at work in the north of the square, and I cannot say on what. Whatever you see of it this morning, and of the road north to the fence, is what I will have when we go back in."
+      "text": "At two minutes a cell walks six more west off the north lane."
     },
     {
       "id": "notes",
@@ -57,7 +57,7 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "Not this morning. The quarter knows we are back, and the people in it are still at the wrong end of the road."
+      "text": "Not this morning. The quarter knows we are back, and we know less of it than we came for."
     }
   },
   "starting_force": [
@@ -148,7 +148,7 @@
       "group": "north_families",
       "count": 4,
       "seconds": 300,
-      "text": "Bring four of the six from the north lane down the order road",
+      "text": "Bring four of the six from the north lane down the order road inside five minutes",
       "say": {
         "speaker": "idit",
         "text": "Four from the north lane are at the end of the road. That walk ended with us, not at the west edge."
@@ -383,7 +383,7 @@
     },
     {
       "id": "jn1_the_taking",
-      "label": "A cell is walking people down the north lane",
+      "label": "A cell walks people west off the north lane",
       "on": {
         "kind": "timer_s",
         "value": 120
@@ -402,7 +402,7 @@
     },
     {
       "id": "jn1_crew_moves",
-      "label": "The crew in the square is moving on the road",
+      "label": "The square's crew moves out onto the order road",
       "on": {
         "kind": "zone_entered",
         "zone": "camp_square"
