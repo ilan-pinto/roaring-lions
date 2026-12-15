@@ -183,9 +183,9 @@
   },
   "beit_sahwan_4_subterranean": {
     "name": "Beit Sahwan IV — Subterranean",
-    "briefing": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the first morning. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets. Get the people out first, then take the ground he stands on and bring every route down. Those sheltering stay put until a soldier gets close enough to walk them out. Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission.",
+    "briefing": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the road was cut. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets. Get the people out first, then take the ground he stands on and bring every route down. Those sheltering stay put until a soldier gets close enough to walk them out. Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission.",
     "sections": {
-      "situation": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the first morning. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets.",
+      "situation": "Nadir Sahim holds the north shaft head on the quarry floor, with four people who have been out of reach since the road was cut. Four routes run under the town, one is being reopened now, and fifteen people are still in the streets.",
       "mission": "Get the people out first, then take the ground he stands on and bring every route down.",
       "execution": "Those sheltering stay put until a soldier gets close enough to walk them out.",
       "notes": "Nothing heavy near the four: a rocket team stands over them, and the cannon that answers it loses you the mission."
@@ -231,7 +231,7 @@
     },
     "src": {
       "name": "c9abe1be",
-      "briefing": "8dd1646d",
+      "briefing": "5cc1630d",
       "objectives.bring_it_down": "691c7be5",
       "objectives.read_the_ground": "4acfd52d",
       "objectives.get_them_out": "4ce3c7c6",
@@ -247,7 +247,7 @@
       "hostages_place": "83b376f3",
       "debrief.victory": "fc41956d",
       "debrief.defeat": "769378bd",
-      "sections.situation": "4cc29899",
+      "sections.situation": "124cf1b7",
       "sections.mission": "f469bd7e",
       "sections.execution": "08394933",
       "sections.notes": "03df073b",
@@ -265,13 +265,13 @@
   },
   "beit_sahwan_breach": {
     "name": "Beit Sahwan — First Light",
-    "briefing": "They came out of the Marj at dawn, on every approach at once, and what is left of the company holds the compound on the Beit Sahwan road. The families in the villages outside the wire have nowhere else to go. Hold the yard until the relief column is in, and bring families inside before the ring closes. Nobody is coming back for them afterwards. Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire.",
+    "briefing": "The shafts opened under the Beit Sahwan road in the night, and the post that kept it open is cut off on every side until first light. The villages around the wire are full of their cells, and the families in them have nowhere else to go. Hold the yard until the relief column comes up the road, and bring families inside before the ring closes. Nobody is coming back for them afterwards. Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire.",
     "sections": {
-      "situation": "They came out of the Marj at dawn, on every approach at once, and what is left of the company holds the compound on the Beit Sahwan road. The families in the villages outside the wire have nowhere else to go.",
-      "mission": "Hold the yard until the relief column is in, and bring families inside before the ring closes. Nobody is coming back for them afterwards.",
+      "situation": "The shafts opened under the Beit Sahwan road in the night, and the post that kept it open is cut off on every side until first light. The villages around the wire are full of their cells, and the families in them have nowhere else to go.",
+      "mission": "Hold the yard until the relief column comes up the road, and bring families inside before the ring closes. Nobody is coming back for them afterwards.",
       "notes": "Send something fast: a family runs for the compound once one of ours is within four tiles, or under fire."
     },
-    "dispatch": "Beit Sahwan, before dawn. Nadir Sahim spent four years digging under the Marj and one morning spending it — every approach at once, and four villages left outside the wire. The senior officer still inside was a captain.",
+    "dispatch": "The Beit Sahwan road, the night it was cut. Four years of digging under the Marj came up in one night, under the road and all round the post that kept it open. The senior officer still inside at first light was a captain.",
     "debrief": {
       "victory": "Eleven were outside the wire at first light. Two came in.",
       "defeat": "The compound went before the column reached it. I did not get the time down."
@@ -306,18 +306,18 @@
     },
     "src": {
       "name": "db53752d",
-      "briefing": "a1993856",
+      "briefing": "38a61091",
       "objectives.survive_relief": "afede6fc",
       "objectives.evac_settlements": "4ea16990",
       "triggers.villages_rise": "aa1e79f2",
       "triggers.they_take_the_south_village": "f91564fb",
       "triggers.they_come_for_the_west_families": "c799b4b4",
       "triggers.the_last_village_goes": "1bd49687",
-      "dispatch": "f457ec60",
+      "dispatch": "099821e0",
       "debrief.victory": "8953a12a",
       "debrief.defeat": "c9278bd1",
-      "sections.situation": "2d0eada3",
-      "sections.mission": "c171682a",
+      "sections.situation": "79a7118d",
+      "sections.mission": "6d5a3e23",
       "sections.notes": "33ab1f8f",
       "objective_say.evac_settlements": "f6fdb7cf",
       "objective_say_on_fail.evac_settlements": "a54ddb42",
@@ -1390,7 +1390,7 @@
     },
     "objective_say": {
       "take_the_souk": "Souk is held. The Old Town is ours from Main Street to the north road.",
-      "get_six_in": "Six into the ward. I have kept this count since the first morning of the war and that is the best of them.",
+      "get_six_in": "Six into the ward. I have kept this count since the first night of the war and that is the best of them.",
       "kill_the_block_commander": "He is down in the street outside the hall. He could have stayed in that building for the rest of the war and we would have had to walk away from him.",
       "take_the_store": "Store compound is clear. Nothing comes down the north road into this town without crossing us now."
     },
@@ -1427,7 +1427,7 @@
       "sections.execution": "764bb56e",
       "sections.notes": "cdc6513d",
       "objective_say.take_the_souk": "3a242a46",
-      "objective_say.get_six_in": "6070a956",
+      "objective_say.get_six_in": "7b6ff4cb",
       "objective_say.kill_the_block_commander": "5c23861e",
       "objective_say.take_the_store": "be6f79b0",
       "objective_say_on_fail.get_six_in": "00ecb0d7",
@@ -3060,7 +3060,7 @@
       "execution": "The river road along the bed to the south comes up the ramp and costs a little time and nothing else.",
       "notes": "The straight line north-east runs through the village, and the bulldozer levels whatever it halts beside: the houses will come down one at a time with nobody ordering it, and each one is judged."
     },
-    "aftermath": "The corridor is cut. Brigade signed the file at first light, the same hour of the same day it started. They are giving you the Ari'im — all of it, not a company in a yard.",
+    "aftermath": "The corridor is cut. Brigade signed the file at first light, the hour the relief reached the yard on the Beit Sahwan road. They are giving you the Ari'im — all of it, not a company in a yard.",
     "debrief": {
       "victory": "The depot was the order, and none of it is on this rating. Whatever the number says is what the column did on the way.",
       "defeat": "The road is still open. Whatever came up it last month comes up it next month."
@@ -3098,7 +3098,7 @@
       "objectives.no_bleed": "b9e77a97",
       "triggers.the_motorcycles_come_down_on_the_column": "ff6b0834",
       "triggers.the_second_engineer_team_comes_up": "db3f0211",
-      "aftermath": "1e3b06e6",
+      "aftermath": "1a799e35",
       "debrief.victory": "69d0b6df",
       "debrief.defeat": "29b3a545",
       "sections.situation": "2e032148",
