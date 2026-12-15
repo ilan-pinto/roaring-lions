@@ -1,11 +1,17 @@
 // GH-2274 (part of GH-559): the exact D1 calls of every `/api/match` action, on BOTH databases, in the worst case of each path.
 // `calls` is the platform's count (a batch is one), `n` the per-statement count; both are pinned by literal, per database, and the
 // oracle is never recomputed by the test. A new query on any path turns its pin red, and so does a read of the telemetry `DB`.
+// The two databases sit behind SEPARATE meters, so a read moved from one to the other is red on both. The most any one request
+// costs is 8 calls (9 statements) on ACCOUNTS, a create whose room errors and refunds, against the Free plan's 50; neither meter
+// may record `over`. The set of actions is tied to the route: the test below reads `routes.ts`'s one path regex and requires its
+// actions to be exactly `PINNED_ACTIONS`, so an action added there without pins here is red.
 // Worst case = a signed-in member whose sliding session refresh is due (the session SELECT, the refresh batch of two statements,
 // the member/profile read, the record read), the day budget counted with the per-IP count active, and the rate rows already there.
 // The room itself (MatchRoom) reads and writes both databases too, but in its OWN invocation: these pins are the Worker's
 // invocation only, so the room is a stub that answers by status.
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join as joinPath } from 'node:path';
 import { handleMatch } from './routes';
 import { signTicket } from './ticket';
 import { ROOM_BUDGET_KEY, ROOM_BUDGET_SCOPE, ROOM_IP_SCOPE } from './room-budget';
@@ -71,9 +77,45 @@ const send = (url: string, body: unknown, cookie?: string, extra: Record<string,
 /** What one request cost: the status, and `[calls, n]` on each database. */
 async function run(w: World, req: Request) {
   const res = await handleMatch(req, w.env, NOW);
+  // No path may go past the meter's limit, even where the route swallowed the throw.
+  expect(w.accMeter.over, 'ACCOUNTS over').toBe(0);
+  expect(w.dbMeter.over, 'DB over').toBe(0);
   return { status: res.status, db: [w.dbMeter.calls, w.dbMeter.n], acc: [w.accMeter.calls, w.accMeter.n] };
 }
 const CODE = 'ABC234';
+/** The actions the pins below cover, a literal: `routes.ts`'s path regex must name exactly these. */
+const PINNED_ACTIONS = ['advisor', 'join', 'snapshot', 'watch', 'ws'];
+
+describe('GH-2274: the pinned actions are the route\'s actions', () => {
+  it('routes.ts has one path regex, and its actions are exactly PINNED_ACTIONS', () => {
+    const src = readFileSync(joinPath(__dirname, 'routes.ts'), 'utf8');
+    const matches = [...src.matchAll(/\.pathname\.match\(\/\^\\\/api\\\/match(.*?)\$\/\)/g)];
+    expect(matches.length, 'path regexes in routes.ts').toBe(1);
+    const alt = /\(((?:[a-z]+\|)*[a-z]+)\)\)\?$/.exec(matches[0]?.[1] ?? '');
+    expect(alt, 'the action alternation').not.toBeNull();
+    expect((alt?.[1] ?? '').split('|').sort()).toEqual(PINNED_ACTIONS);
+  });
+  it('an unknown action, an extra segment and a bare code are 404 and read 0 on both databases', async () => {
+    for (const path of [`/api/match/${CODE}/kick`, `/api/match/${CODE}`, `/api/match/${CODE}/join/x`, '/api/matches']) {
+      const w = await world();
+      const r = await run(w, send(`${ORIGIN}${path}`, { player: 'p2' }, w.cookie));
+      expect(r.status, path).toBe(404);
+      expect(r.acc, path).toEqual([0, 0]);
+      expect(r.db, path).toEqual([0, 0]);
+    }
+  });
+  it('a bad code on advisor, watch, snapshot and ws is 400 and reads 0 on both databases', async () => {
+    for (const action of ['advisor', 'watch', 'snapshot', 'ws']) {
+      for (const code of ['ZZ', 'ABC10I']) {
+        const w = await world();
+        const r = await run(w, send(`${ORIGIN}/api/match/${code}/${action}`, { ticket: 'x.y' }, w.cookie, { upgrade: 'websocket' }));
+        expect(r.status, `${action} ${code}`).toBe(400);
+        expect(r.acc, `${action} ${code}`).toEqual([0, 0]);
+        expect(r.db, `${action} ${code}`).toEqual([0, 0]);
+      }
+    }
+  });
+});
 
 describe('GH-2274: /api/match create, the D1 calls on both databases', () => {
   it('a member whose session slide is due, a counted versus room, per-IP count active, rate rows present: 6 calls (7 queries) on ACCOUNTS, 0 on DB', async () => {
@@ -177,6 +219,8 @@ describe('GH-2274: /api/match create, the D1 calls on both databases', () => {
         expect(res.status).toBe(201);
         // the failed session read, then the two bumps: a seat failure costs one call and does not stop the count
         expect([m.calls, m.n]).toEqual([3, 3]);
+        expect(m.over).toBe(0);
+        expect([w.dbMeter.calls, w.dbMeter.n]).toEqual([0, 0]);
       } finally {
         vi.restoreAllMocks();
       }
