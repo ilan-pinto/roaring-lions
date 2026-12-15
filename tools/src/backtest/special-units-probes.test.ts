@@ -392,7 +392,10 @@ describe('GH-1144: the --max-tier switch', () => {
     expect(JSON.stringify(stagedUnit('sarim_rifles', { maxTier: true }))).toBe(JSON.stringify(stagedUnit('sarim_rifles')));
   });
 
-  it('reaches the probes: the CLI with --max-tier prints its header and a different camo-Lavi row, and fails nothing it did not before', () => {
+  // GH-1889 T3: the guard reads probe 3's grenadier row, not probe 1's camo-Lavi rows. With a turret the camo Lavi's first shot waits
+  // for its 30 deg/s traverse, which is longer than either tier's reload, so its "firing" reveal is the same at both tiers (31, 33, 42
+  // ticks): the probe is right and that row no longer tells the switch apart.
+  it('reaches the probes: the CLI with --max-tier prints its header and a different grenadier row, and fails nothing it did not before', () => {
     const lines = (argv: string[]): { out: string[]; fails: string[] } => {
       const out: string[] = [];
       vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void out.push(a.join(' ')));
@@ -406,7 +409,9 @@ describe('GH-1144: the --max-tier switch', () => {
     expect(max.out.some((l) => l.includes('su probes at MAX TIER'))).toBe(true);
     const camoRows = (o: string[]) => o.filter((l) => /^\S+\s+\S+\s+mbt_lavi_camo\s/.test(l));
     expect(camoRows(plain.out).length).toBeGreaterThan(0);
-    expect(camoRows(max.out), 'the probe-1 camo rows are the same with and without the switch: it was ignored').not.toEqual(camoRows(plain.out));
+    const grenadierRow = (o: string[]) => o.filter((l) => /^inf_grenadier\s+\d/.test(l));
+    expect(grenadierRow(plain.out)).toHaveLength(1);
+    expect(grenadierRow(max.out), 'the probe-3 grenadier row is the same with and without the switch: it was ignored').not.toEqual(grenadierRow(plain.out));
     expect(plain.fails).toEqual([]);
     expect(max.fails).toEqual([]);
   }, 120_000);
