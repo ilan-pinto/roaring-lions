@@ -1,0 +1,394 @@
+// GH-2274 (part of GH-559): the exact D1 calls of every `/api/match` action, on BOTH databases, in the worst case of each path.
+// `calls` is the platform's count (a batch is one), `n` the per-statement count; both are pinned by literal, per database, and the
+// oracle is never recomputed by the test. A new query on any path turns its pin red, and so does a read of the telemetry `DB`.
+// Worst case = a signed-in member whose sliding session refresh is due (the session SELECT, the refresh batch of two statements,
+// the member/profile read, the record read), the day budget counted with the per-IP count active, and the rate rows already there.
+// The room itself (MatchRoom) reads and writes both databases too, but in its OWN invocation: these pins are the Worker's
+// invocation only, so the room is a stub that answers by status.
+import { describe, expect, it, vi } from 'vitest';
+import { handleMatch } from './routes';
+import { signTicket } from './ticket';
+import { ROOM_BUDGET_KEY, ROOM_BUDGET_SCOPE, ROOM_IP_SCOPE } from './room-budget';
+import type { D1Like, Env, RateLimiter } from '../d1';
+import { openTestD1 } from '../test-d1';
+import { metered, newMeter } from '../test-d1-meter';
+import { ACCOUNTS_MIGRATIONS, seedWalletMember } from '../account/test-kit';
+import { dayOf, ipKey } from '../rate-day';
+import { SESSION_COOKIE } from '../account/config';
+
+const NOW = 1_790_000_000_000;
+const DAY = 86_400_000;
+const ORIGIN = 'https://roaring-lions.pint12.workers.dev';
+const IP = '203.0.113.9';
+
+interface RoomOpts { create?: number | 'taken'; join?: number; kinds?: string[] | 404; snap?: number }
+const stubRooms = (o: RoomOpts = {}) => {
+  const stub = {
+    fetch: async (req: Request): Promise<Response> => {
+      const path = new URL(req.url).pathname;
+      if (path === '/create') return o.create === 'taken' ? new Response('', { status: 409 }) : new Response('', { status: o.create ?? 200 });
+      if (path === '/join') return o.join === undefined || o.join === 200 ? Response.json({ seat: 1 }) : new Response('', { status: o.join });
+      if (path === '/kinds') return o.kinds === 404 ? new Response('', { status: 404 }) : Response.json({ kinds: o.kinds ?? ['bot', 'bot'] });
+      if (path === '/snapshot') return new Response('ok', { status: o.snap ?? 200 });
+      if (path === '/ws') return new Response('upgraded');
+      return new Response('', { status: 404 });
+    },
+  };
+  return { idFromName: (n: string) => n, get: () => stub };
+};
+
+const ok: RateLimiter = { limit: async () => ({ success: true }) };
+const shut: RateLimiter = { limit: async () => ({ success: false }) };
+
+interface WorldOpts { stale?: boolean; member?: boolean; rooms?: RoomOpts; env?: Partial<Env>; bindAccounts?: boolean }
+
+/** The telemetry DB and the accounts DB, each behind its own meter; seeding happens on the bare databases, before the meters. */
+async function world(w: WorldOpts = {}) {
+  const dbRaw = openTestD1();
+  const accRaw = openTestD1({ dir: ACCOUNTS_MIGRATIONS });
+  // A stale session (last seen two days ago) makes resolveSession write its slide.
+  const seated = await seedWalletMember(accRaw, 'idA', w.stale === false ? NOW : NOW - 2 * DAY);
+  const insert = (scope: string, key: string, n: number) => accRaw.raw.prepare('INSERT INTO rate_day (scope, key, day, n) VALUES (?, ?, ?, ?)').run(scope, key, dayOf(NOW), n);
+  insert(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY, 1);
+  insert(ROOM_IP_SCOPE, await ipKey('secret', IP, NOW), 1);
+  const dbMeter = newMeter();
+  const accMeter = newMeter();
+  const env = {
+    DB: metered(dbRaw, dbMeter), ASSETS: { fetch: async () => new Response('') },
+    ...(w.bindAccounts === false ? {} : { ACCOUNTS: metered(accRaw, accMeter) }),
+    TICKET_SECRET: 'secret', ROOM_LIMIT: ok, WS_LIMIT: ok, SNAP_LIMIT: ok, ARENA_WATCH: '1',
+    ROOMS: stubRooms(w.rooms),
+    ...w.env,
+  } as unknown as Env;
+  return { env, cookie: w.member === false ? undefined : seated.cookie, dbMeter, accMeter, acc: accRaw, tickets: { seat: (matchId: string) => signTicket('secret', { matchId, seat: 0, player: 'p', exp: NOW + 60_000 }) } };
+}
+type World = Awaited<ReturnType<typeof world>>;
+
+const VERSUS = { player: 'p1', build: 'b1', mode: 'versus', map: 'tel_marum' };
+const send = (url: string, body: unknown, cookie?: string, extra: Record<string, string> = {}, method = 'POST') =>
+  new Request(url, { method, headers: { origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': IP, ...(cookie === undefined ? {} : { cookie }), ...extra }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }) });
+
+/** What one request cost: the status, and `[calls, n]` on each database. */
+async function run(w: World, req: Request) {
+  const res = await handleMatch(req, w.env, NOW);
+  return { status: res.status, db: [w.dbMeter.calls, w.dbMeter.n], acc: [w.accMeter.calls, w.accMeter.n] };
+}
+const CODE = 'ABC234';
+
+describe('GH-2274: /api/match create, the D1 calls on both databases', () => {
+  it('a member whose session slide is due, a counted versus room, per-IP count active, rate rows present: 6 calls (7 queries) on ACCOUNTS, 0 on DB', async () => {
+    const w = await world();
+    const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+    expect(r.status).toBe(201);
+    // session SELECT, slide batch (2 statements), member+profile SELECT, record SELECT, bump per-IP, bump total
+    expect(r.acc).toEqual([6, 7]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('the same with a session not due for a slide: 5 calls (5 queries)', async () => {
+    const w = await world({ stale: false });
+    const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+    expect(r.status).toBe(201);
+    expect(r.acc).toEqual([5, 5]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('a guest (no cookie) versus room: the two bumps only', async () => {
+    const w = await world({ member: false });
+    const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS));
+    expect(r.status).toBe(201);
+    expect(r.acc).toEqual([2, 2]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('a cookie whose session is gone: the session SELECT alone, then the two bumps', async () => {
+    const w = await world();
+    const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, `${SESSION_COOKIE}=not-a-live-token`));
+    expect(r.status).toBe(201);
+    expect(r.acc).toEqual([3, 3]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('with no per-IP count (no cf-connecting-ip) the room is one bump', async () => {
+    const w = await world({ member: false });
+    const req = new Request(`${ORIGIN}/api/match`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify(VERSUS) });
+    const r = await run(w, req);
+    expect(r.status).toBe(201);
+    expect(r.acc).toEqual([1, 1]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('a sandbox room is not counted: the seat reads only (member with a slide due: 4 calls, 5 queries)', async () => {
+    const w = await world();
+    const r = await run(w, send(`${ORIGIN}/api/match`, { ...VERSUS, mode: 'sandbox' }, w.cookie));
+    expect(r.status).toBe(201);
+    expect(r.acc).toEqual([4, 5]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('ACCOUNTS unbound: 0 and 0, the room is made', async () => {
+    const w = await world({ bindAccounts: false });
+    const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+    expect(r.status).toBe(201);
+    expect(r.acc).toEqual([0, 0]);
+    expect(r.db).toEqual([0, 0]);
+  });
+
+  describe('failure paths that touch D1', () => {
+    it('the cap refusal at the address count: 503, the seat reads then ONE bump (nothing to give back)', async () => {
+      const w = await world({ env: { ROOM_DAY_IP_CAP: '1' } });
+      const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+      expect(r.status).toBe(503);
+      expect(r.acc).toEqual([5, 6]);
+      expect(r.db).toEqual([0, 0]);
+    });
+    it('the cap refusal at the day total: 503, the seat reads, two bumps and the address count given back', async () => {
+      const w = await world({ env: { ROOM_DAY_CAP: '1' } });
+      const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+      expect(r.status).toBe(503);
+      expect(r.acc).toEqual([7, 8]);
+      expect(r.db).toEqual([0, 0]);
+    });
+    it('the room answers an error: 502, the counts and the refund of both places (2 giveBacks)', async () => {
+      const w = await world({ rooms: { create: 500 } });
+      const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+      expect(r.status).toBe(502);
+      expect(r.acc).toEqual([8, 9]);
+      expect(r.db).toEqual([0, 0]);
+    });
+    it('a room error on a sandbox room: nothing was counted and nothing is refunded', async () => {
+      const w = await world({ rooms: { create: 500 } });
+      const r = await run(w, send(`${ORIGIN}/api/match`, { ...VERSUS, mode: 'sandbox' }, w.cookie));
+      expect(r.status).toBe(502);
+      expect(r.acc).toEqual([4, 5]);
+      expect(r.db).toEqual([0, 0]);
+    });
+    it('CODE_ATTEMPTS (5) 409s: 503, the counts and ONE refund of both places, not one per attempt', async () => {
+      const w = await world({ rooms: { create: 'taken' } });
+      const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+      expect(r.status).toBe(503);
+      expect(r.acc).toEqual([8, 9]);
+      expect(r.db).toEqual([0, 0]);
+    });
+    it('a failing accounts database seats a guest and admits the room: the errors are the calls that were made', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const w = await world();
+        // The same meter as every other pin (a batch is one call), over a database whose session read fails when it runs.
+        const raw = w.acc as unknown as D1Like;
+        const broken: D1Like = { prepare: (sql) => raw.prepare(sql.includes('FROM session') ? 'SELECT bad FROM nowhere' : sql), batch: (s) => raw.batch(s) };
+        const m = newMeter();
+        const env = { ...w.env, ACCOUNTS: metered(broken, m) } as Env;
+        const res = await handleMatch(send(`${ORIGIN}/api/match`, VERSUS, w.cookie), env, NOW);
+        expect(res.status).toBe(201);
+        // the failed session read, then the two bumps: a seat failure costs one call and does not stop the count
+        expect([m.calls, m.n]).toEqual([3, 3]);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  });
+
+  describe('every refusal before seatMemberOf reads 0 on both databases (a live member cookie on each)', () => {
+    const cases: [string, (w: World) => Request, number][] = [
+      ['wrong Origin', (w) => send(`${ORIGIN}/api/match`, VERSUS, w.cookie, { origin: 'https://evil.example' }), 403],
+      ['GET', (w) => send(`${ORIGIN}/api/match`, undefined, w.cookie, {}, 'GET'), 405],
+      ['no build', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, build: '' }, w.cookie), 400],
+      ['unknown map', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, map: 'nowhere' }, w.cookie), 400],
+      ['no player', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, player: '' }, w.cookie), 400],
+      ['versus map not offered', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, map: 'qarn_hadid' }, w.cookie), 400],
+      ['matchup not offered', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, map: 'beit_sahwan_outskirts', matchup: 'kdf' }, w.cookie), 400],
+      ['win mode refused', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, winMode: 'points', map: 'wadi_tarfan', matchup: 'kdf' }, w.cookie), 400],
+      ['field works refused', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, matchup: 'kdf', fieldWorks: true }, w.cookie), 400],
+      ['kit claim', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, kit: 'brigade' }, w.cookie), 400],
+      ['bad botModel', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, botModel: { evil: 1 } }, w.cookie), 400],
+      ['oversize body (declared)', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, callsign: 'x'.repeat(2000) }, w.cookie, { 'content-length': '2000' }), 413],
+      ['oversize body (undeclared)', (w) => send(`${ORIGIN}/api/match`, { ...VERSUS, callsign: 'x'.repeat(2000) }, w.cookie), 413],
+    ];
+    for (const [name, mk, status] of cases) {
+      it(`${name}: ${status}, 0 and 0`, async () => {
+        const w = await world();
+        const r = await run(w, mk(w));
+        expect(r.status).toBe(status);
+        expect(r.acc).toEqual([0, 0]);
+        expect(r.db).toEqual([0, 0]);
+      });
+    }
+    it('the room limit: 429, 0 and 0', async () => {
+      const w = await world({ env: { ROOM_LIMIT: shut } });
+      const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+      expect(r.status).toBe(429);
+      expect(r.acc).toEqual([0, 0]);
+      expect(r.db).toEqual([0, 0]);
+    });
+    it('an unconfigured Worker (no TICKET_SECRET): 503, 0 and 0', async () => {
+      const w = await world({ env: { TICKET_SECRET: undefined } });
+      const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+      expect(r.status).toBe(503);
+      expect(r.acc).toEqual([0, 0]);
+      expect(r.db).toEqual([0, 0]);
+    });
+  });
+});
+
+describe('GH-2274: /api/match/:code/join', () => {
+  const join = (w: World, body: unknown = { player: 'p2' }, extra: Record<string, string> = {}) => send(`${ORIGIN}/api/match/${CODE}/join`, body, w.cookie, extra);
+  it('a member whose slide is due takes the seat: 4 calls (5 queries) on ACCOUNTS, 0 on DB, and join counts no room', async () => {
+    const w = await world();
+    const r = await run(w, join(w));
+    expect(r.status).toBe(200);
+    expect(r.acc).toEqual([4, 5]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('a session not due for a slide: 3 and 3', async () => {
+    const w = await world({ stale: false });
+    const r = await run(w, join(w));
+    expect(r.status).toBe(200);
+    expect(r.acc).toEqual([3, 3]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('a guest: 0 and 0', async () => {
+    const w = await world({ member: false });
+    const r = await run(w, join(w));
+    expect(r.status).toBe(200);
+    expect(r.acc).toEqual([0, 0]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('ACCOUNTS unbound: 0 and 0', async () => {
+    const w = await world({ bindAccounts: false });
+    const r = await run(w, join(w));
+    expect(r.status).toBe(200);
+    expect(r.acc).toEqual([0, 0]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('the room refuses AFTER the seat was read (full 409, build mismatch 412, no room 404): the reads were already spent, and nothing more is read', async () => {
+    for (const [join_, status] of [[409, 409], [412, 412], [404, 404]] as const) {
+      const w = await world({ rooms: { join: join_ } });
+      const r = await run(w, join(w));
+      expect(r.status).toBe(status);
+      expect(r.acc, String(status)).toEqual([4, 5]);
+      expect(r.db, String(status)).toEqual([0, 0]);
+    }
+  });
+  describe('every refusal before the seat is read: 0 and 0 (a live member cookie on each)', () => {
+    const cases: [string, (w: World) => Request, number][] = [
+      ['wrong Origin', (w) => join(w, { player: 'p2' }, { origin: 'https://evil.example' }), 403],
+      ['GET', (w) => send(`${ORIGIN}/api/match/${CODE}/join`, undefined, w.cookie, {}, 'GET'), 405],
+      ['bad code', (w) => send(`${ORIGIN}/api/match/ZZ/join`, { player: 'p2' }, w.cookie), 400],
+      ['no player', (w) => join(w, { player: '' }), 400],
+      ['bad botModel', (w) => join(w, { player: 'p2', botModel: { evil: 1 } }), 400],
+      ['kit claim (GH-2045)', (w) => join(w, { player: 'p2', tiers: { mbt_lavi: { armour: 3 } } }), 400],
+      ['oversize body', (w) => join(w, { player: 'p2', callsign: 'x'.repeat(2000) }), 413],
+    ];
+    for (const [name, mk, status] of cases) {
+      it(`${name}: ${status}`, async () => {
+        const w = await world();
+        const r = await run(w, mk(w));
+        expect(r.status).toBe(status);
+        expect(r.acc).toEqual([0, 0]);
+        expect(r.db).toEqual([0, 0]);
+      });
+    }
+    it('the room limit: 429', async () => {
+      const w = await world({ env: { ROOM_LIMIT: shut } });
+      const r = await run(w, join(w));
+      expect(r.status).toBe(429);
+      expect(r.acc).toEqual([0, 0]);
+      expect(r.db).toEqual([0, 0]);
+    });
+  });
+});
+
+describe('GH-2274: ws, advisor, watch and snapshot read nothing on either database', () => {
+  const ws = (w: World, extra: Record<string, string> = {}, method = 'GET') => send(`${ORIGIN}/api/match/${CODE}/ws`, undefined, w.cookie, { upgrade: 'websocket', ...extra }, method);
+  const zero = (r: { db: number[]; acc: number[] }, what: string) => { expect(r.acc, `${what} ACCOUNTS`).toEqual([0, 0]); expect(r.db, `${what} DB`).toEqual([0, 0]); };
+
+  it('ws: the upgrade passes to the room; its refusals (Origin, method, limit) read 0 as well', async () => {
+    const w = await world();
+    const r = await run(w, ws(w));
+    expect(r.status).toBe(200);
+    zero(r, 'upgrade');
+    for (const [req, status] of [[ws(w, { origin: 'https://evil.example' }), 403], [ws(w, {}, 'POST'), 405]] as const) {
+      const x = await run(await world(), req);
+      expect(x.status).toBe(status);
+      zero(x, String(status));
+    }
+    const lim = await world({ env: { WS_LIMIT: shut } });
+    const x = await run(lim, ws(lim));
+    expect(x.status).toBe(429);
+    zero(x, '429');
+  });
+  it('advisor: the ticket trade and each refusal read 0', async () => {
+    const w = await world();
+    const seat = await w.tickets.seat(CODE);
+    const adv = (body: unknown, extra: Record<string, string> = {}, ww = w) => send(`${ORIGIN}/api/match/${CODE}/advisor`, body, ww.cookie, extra);
+    const good = await run(w, adv({ ticket: seat, scope: 'assist' }));
+    expect(good.status).toBe(200);
+    zero(good, 'trade');
+    for (const [req, status] of [
+      [adv({ ticket: seat, scope: 'nope' }), 400],
+      [adv({ ticket: 'x.y', scope: 'assist' }), 403],
+      [adv({ ticket: seat, scope: 'assist', pad: 'x'.repeat(2000) }), 413],
+      [adv({ ticket: seat, scope: 'assist' }, { origin: 'https://evil.example' }), 403],
+      [send(`${ORIGIN}/api/match/${CODE}/advisor`, undefined, w.cookie, {}, 'GET'), 405],
+    ] as const) {
+      const x = await run(w, req);
+      expect(x.status).toBe(status);
+      zero(x, String(status));
+    }
+    const lim = await world({ env: { ROOM_LIMIT: shut } });
+    const x = await run(lim, adv({ ticket: seat, scope: 'assist' }, {}, lim));
+    expect(x.status).toBe(429);
+    zero(x, '429');
+  });
+  it('watch: the spectator ticket, the 404 with no ARENA_WATCH, a human room, no room and a bad ticket all read 0', async () => {
+    const w = await world();
+    const seat = await w.tickets.seat(CODE);
+    const watch = (ww: World, body: unknown) => send(`${ORIGIN}/api/match/${CODE}/watch`, body, ww.cookie);
+    const good = await run(w, watch(w, { ticket: seat }));
+    expect(good.status).toBe(200);
+    zero(good, 'watch');
+    const off = await world({ env: { ARENA_WATCH: undefined } });
+    const a = await run(off, watch(off, { ticket: seat }));
+    expect(a.status).toBe(404);
+    zero(a, 'no ARENA_WATCH');
+    const human = await world({ rooms: { kinds: ['bot', 'human'] } });
+    const b = await run(human, watch(human, { ticket: seat }));
+    expect(b.status).toBe(403);
+    zero(b, 'human room');
+    const none = await world({ rooms: { kinds: 404 } });
+    const c = await run(none, watch(none, { ticket: seat }));
+    expect(c.status).toBe(404);
+    zero(c, 'no room');
+    const d = await run(w, watch(w, { ticket: 'x.y' }));
+    expect(d.status).toBe(403);
+    zero(d, 'bad ticket');
+    const lim = await world({ env: { ROOM_LIMIT: shut } });
+    const e = await run(lim, watch(lim, { ticket: seat }));
+    expect(e.status).toBe(429);
+    zero(e, '429');
+  });
+  it('snapshot: POST and GET, and each refusal, read 0', async () => {
+    const w = await world();
+    const seat = await w.tickets.seat(CODE);
+    const snap = (ww: World, method: string, auth: string | null, extra: Record<string, string> = {}) =>
+      new Request(`${ORIGIN}/api/match/${CODE}/snapshot`, { method, headers: { origin: ORIGIN, 'cf-connecting-ip': IP, ...(ww.cookie === undefined ? {} : { cookie: ww.cookie }), ...(auth === null ? {} : { authorization: auth }), ...extra }, ...(method === 'POST' ? { body: new Uint8Array([1, 2, 3]) } : {}) });
+    for (const [method, status] of [['POST', 200], ['GET', 200]] as const) {
+      const r = await run(w, snap(w, method, `Bearer ${seat}`));
+      expect(r.status).toBe(status);
+      zero(r, method);
+    }
+    const sameOrigin = await run(w, new Request(`${ORIGIN}/api/match/${CODE}/snapshot`, { method: 'GET', headers: { 'sec-fetch-site': 'same-origin', authorization: `Bearer ${seat}`, 'cf-connecting-ip': IP, cookie: w.cookie ?? '' } }));
+    expect(sameOrigin.status).toBe(200);
+    zero(sameOrigin, 'same-origin GET');
+    for (const [req, status] of [
+      [snap(w, 'PUT', `Bearer ${seat}`), 405],
+      [snap(w, 'GET', null), 401],
+      [snap(w, 'GET', 'Bearer x.y'), 403],
+      [snap(w, 'POST', `Bearer ${seat}`, { 'content-length': '99999999' }), 413],
+      [snap(w, 'GET', `Bearer ${seat}`, { origin: 'https://evil.example' }), 403],
+    ] as const) {
+      const x = await run(w, req);
+      expect(x.status).toBe(status);
+      zero(x, String(status));
+    }
+    const lim = await world({ env: { SNAP_LIMIT: shut } });
+    const x = await run(lim, snap(lim, 'GET', `Bearer ${seat}`));
+    expect(x.status).toBe(429);
+    zero(x, '429');
+  });
+});
