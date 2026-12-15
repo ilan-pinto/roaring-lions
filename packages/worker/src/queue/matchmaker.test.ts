@@ -922,6 +922,22 @@ describe('GH-2234 N3: one wake is bounded in time and in outside calls', () => {
   });
 });
 
+describe('GH-2234 steward: nothing awaits between the join\'s last read and the entry being written', () => {
+  it('a socket closed while the same member\'s OTHER socket (holding an offer) is replaced is not written as an entry', async () => {
+    const q = await makeQueue();
+    const A1 = await q.join(1);
+    const B = await q.join(2);
+    expect(att(A1.ws)?.offer, 'A1 holds a live offer').toBeDefined();
+    const A2 = await q.connect(1);
+    // The replace loop cancels A1's offer. If that yields, this microtask (queued first) closes A2 BEFORE the join resumes.
+    queueMicrotask(() => { void q.mm.webSocketClose(A2.ws as unknown as WebSocket); });
+    await q.send(A2.ws, { t: 'join', build: 'b1', sides: ['kdf'], maps: ['beit_sahwan_outskirts'] });
+    await q.mm.idle();
+    expect(att(A2.ws), 'a closed socket is nobody\'s entry').toBeNull();
+    expect(lastOf(B.ws, 'requeued'), 'the partner of the cancelled offer is requeued').toBeDefined();
+  });
+});
+
 describe('review S1: join() reads the world again after its awaits', () => {
   it('a socket that closes during the busy rejoin\'s /state await is not resurrected as an entry', async () => {
     const q = await makeQueue();

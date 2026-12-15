@@ -213,7 +213,8 @@ export class Matchmaker {
     if (cooldownUntil > now) { this.closeWith(e, 'cooldown', cooldownUntil); return; }
     const tok = msg.requeue === undefined ? null : await verifyRequeue(secret, e.att.head.memberId, msg.requeue, now);
     // Everything above AWAITED (the room, the token's MAC): the socket may have closed, been replaced or joined meanwhile, and the
-    // other entries have moved. Read them again NOW, and from here to the end there is no await before the entry is written (S1).
+    // other entries have moved. Read them again NOW, and from here to the end there is no await before the entry is written (S1): `cancelOffer` is synchronous for that reason (GH-2234: it was
+    // `async` with no await inside, and every `await` of it was a yield in which this socket could close or be replaced).
     const self = this.entries().find((x) => x.ws === e.ws);
     if (self === undefined || self.att.offer !== undefined) return;
     e.att = self.att;
@@ -227,7 +228,7 @@ export class Matchmaker {
     // match that was PLAYED the wait starts again at now, so the rematch hold, the newcomer pool and the band clocks hold (F3).
     if (tok !== null && lastRoom !== null && lastRoom.id === tok.offerId && lastRoom.outcome === ROOM_NOT_STARTED && !lastRoom.mineAbsent && this.store.spendNonce(tok.nonce, tok.exp)) at = Math.min(tok.at, now);
     // One live entry per member: a second join replaces the first.
-    for (const o of others) if (o.att.h === e.att.h) { if (o.att.offer !== undefined) await this.cancelOffer(o.att.offer.id, o.ws); this.closeWith(o, 'replaced'); }
+    for (const o of others) if (o.att.h === e.att.h) { if (o.att.offer !== undefined) this.cancelOffer(o.att.offer.id, o.ws); this.closeWith(o, 'replaced'); }
     const last = lastRoom?.opponent;
     e.att.q = { build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
     this.save(e);
@@ -242,12 +243,12 @@ export class Matchmaker {
     this.store.setCooldown(e.att.h, now + QUEUE_LIMITS.cooldownMs, now);
     const id = e.att.offer.id;
     this.closeWith(e, 'cooldown', now + QUEUE_LIMITS.cooldownMs);
-    await this.cancelOffer(id, e.ws);
+    this.cancelOffer(id, e.ws);
     await this.settleSoon();
   }
 
   /** Clears an open offer on the OTHER entries holding it (not `except`): each is requeued, its `at` untouched. */
-  private async cancelOffer(id: string, except: WebSocket | null): Promise<void> {
+  private cancelOffer(id: string, except: WebSocket | null): void {
     for (const o of this.entries()) {
       if (o.ws === except || o.att.offer?.id !== id) continue;
       delete o.att.offer;
