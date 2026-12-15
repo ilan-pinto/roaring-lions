@@ -57,7 +57,8 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   recorded as failing). **Add a sweep and you add its share to that sum, or the test reads red.** **The one-member fallback (GH-1530):**
   the one batch is one transaction, so a member whose rows make it fail would hold the other 39, run after run. `reconcile:batchfail`
   (KV, 7-day TTL, not under `tomb:`) counts consecutive failed shared batches and is deleted when one commits; at
-  `BATCH_FAIL_THRESHOLD` (2) the next run deletes the OLDEST queued member alone. Under the per-statement meter that is all a run can
+  `BATCH_FAIL_THRESHOLD` (2) the next run deletes alone the OLDEST queued SUSPECT: a member of the shared batch whose failure opened the
+  episode (`reconcile:suspects`, written when the counter leaves 0 and cleared with it; GH-2275). Under the per-statement meter that is all a run can
   do: one member alone costs the same 19 statements as the shared batch, so the account share and the 49 are unchanged (the fallback is
   KV calls only). A member whose own delete fails is recorded in `reconcile:failing` (`{ idHash: day }`), left out of every batch for
   `FAILING_HOLD_DAYS` (7) and then retried alone, never in the shared batch again; the counter clears, so the next run deletes everyone
@@ -82,14 +83,18 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   it, the same class as GH-1534. A
   `db.batch` that resolved counts as committed even if the survivor tidy-up then throws (no counter rise, no record). A tombstone that
   does not parse to a numeric day is skipped, logged and counted by BOTH the scan and the survivor step; on the scan it also fails the
-  run (its member is live, so the deletion is owed), without pinning the page. **Known limit (GH-1530): isolation can starve.** Oldest
-  first means an idle member always sorts first (its guard day is the cutoff, `today - 1096`, older than any tombstone-path day), so
-  while idle members keep arriving a bad tombstone-path member (a user-requested deletion whose route batch failed) is never tried alone:
-  each cycle is a failed shared batch and one idle member alone, 0.5 deletions a run, and its page keeps the cursor. That cannot happen
-  until members can be 36 months idle (accounts shipped in 2026). And a recorded retry PRE-EMPTS the whole shared batch: each
-  permanently failing member takes one run in every `FAILING_HOLD_DAYS` (7), so about seven of them, staggered, take every run and the
-  shared batch never runs; a failed recorded retry also clears a counter another bad member was building. Every such run is red. A
-  rotating or bisecting choice of the member tried alone is the follow-up. If the lead rules that a batch counts as one query, a degraded
+  run (its member is live, so the deletion is owed), without pinning the page. **Starvation (GH-1530's known limit, closed by GH-2275).** Oldest
+  first over the whole queue let an idle member always sort first (its guard day is the cutoff, older than any tombstone-path day), so
+  while idle members kept arriving a stuck tombstone-path member was never tried alone. Now only the episode's suspects are tried alone,
+  so each alone run settles one of them (deleted, or recorded) and a stuck member is tried within about 2 x (suspects ahead) runs, at
+  most about 80 at 40 suspects, however many arrive meanwhile; later arrivals wait for the episode to end. And a recorded retry used to
+  PRE-EMPT the shared batch every run, so about seven staggered stuck members could take every run: now a retry may not follow a retry
+  while anyone else is queued (`reconcile:retried`, 7-day TTL), so the shared batch runs at least every other run and a retry can come
+  up to a run later than its 7 days. A recorded member never rejoins the shared batch, and a failed or committed retry no longer clears
+  or lowers the counter another stuck member is building. Pinned in `sweep.test.ts` (GH-2275: both cases, each red on dev before the
+  change); KV only, so `cron-budget.test.ts`'s pins did not move. Bounded is not fast: one member alone a degraded run is still all the
+  per-statement meter allows, and a bisecting fallback (half the suspects as one batch, the same 19 statements) would find the member in
+  about six runs. If the lead rules that a batch counts as one query, a degraded
   run could try every queued member alone in one run; that is a change to `accountCron` and to the pinned cost, not a constant.
 - **The Settings footer names the build's short commit** (`Build <version> · <sha>`, `settings.buildCommit`;
   `shortCommit` in `build-commit.ts`). The commit is `__APP_COMMIT__`, fixed at BUILD time by

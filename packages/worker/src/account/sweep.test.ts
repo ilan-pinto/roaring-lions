@@ -6,7 +6,7 @@ import { OP_TTL_MS, PENDING_TTL_MS, SESSION_COOKIE, STEAM_OP, TOMB_TTL_S, preCoo
 import { DUE_MEMBERS_MAX, deleteMember, dropCancelled } from './delete';
 import { memoryKV } from './kv';
 import {
-  BATCH_FAIL_KEY, BATCH_FAIL_THRESHOLD, FAILING_HOLD_DAYS, FAILING_KEY, MEMBER_IDLE_DAYS, RECONCILE_CURSOR_KEY, accountCron, reconcileTombstones, sweepAccounts,
+  BATCH_FAIL_KEY, BATCH_FAIL_THRESHOLD, FAILING_HOLD_DAYS, FAILING_KEY, MEMBER_IDLE_DAYS, RECONCILE_CURSOR_KEY, RETRIED_KEY, SUSPECTS_KEY, accountCron, reconcileTombstones, sweepAccounts,
 } from './sweep';
 import { accountHarness, steamStub } from './test-kit';
 
@@ -424,6 +424,104 @@ describe('accountCron: the one-member fallback after repeated failed batches (GH
     expect(await once(h, NOW, h.db, kv)).toBe(3); // y1..y3, from the top
     expect(await ids(h)).toEqual(['y4', 'y5', 'y6', 'y7']);
     expect(await once(h, NOW, h.db, kv)).toBe(4);
+  });
+});
+
+describe('accountCron: no stuck member starves the others, nor is starved (GH-2275, the GH-1530 known limit)', () => {
+  const today = dayOf(NOW);
+  const tomb = JSON.stringify({ deletedAt: NOW, lastSeenDay: today });
+  const record = async (h: H): Promise<Record<string, number>> => JSON.parse((await h.kv.get(FAILING_KEY)) ?? '{}') as Record<string, number>;
+
+  it('case 1: an idle member arrives every run, older than a stuck tombstone-path member; it is still tried alone, and recorded on the fifth run', async () => {
+    const h = accountHarness({ now: NOW });
+    await member(h, 'x', today); // signed in today: queued by its tombstone, its guard day today, younger than any idle member
+    await h.kv.put('tomb:hashx', tomb);
+    stick(h, 'x');
+    const got: (number | 'threw')[] = [];
+    let recordedOn = -1;
+    for (let r = 0; r < 30 && recordedOn < 0; r++) {
+      await member(h, 'i' + String(r).padStart(2, '0'), CUTOFF - 1);
+      got.push(await once(h));
+      if ((await record(h)).hashx !== undefined) recordedOn = r;
+    }
+    // shared, shared (the threshold), alone (i00, the one idle member that was in the failed batch), shared, then x alone: recorded.
+    // Oldest first, every alone run went to the newest idle arrival, and x was never tried (0.5 deletions a run, for ever).
+    expect(got).toEqual(['threw', 'threw', 1, 'threw', 'threw']);
+    expect(recordedOn).toBe(4);
+    expect(await h.kv.get(SUSPECTS_KEY)).toBeNull(); // the episode ended with x recorded
+    expect(await once(h)).toBe('threw'); // x left out; everyone else in one shared batch, and red for the record
+    expect(await ids(h)).toEqual(['x']);
+  });
+
+  it('the suspects are the batch that opened the episode, kept while it lasts, and gone when a shared batch commits', async () => {
+    const h = accountHarness({ now: NOW });
+    await member(h, 'a', CUTOFF - 2);
+    stick(h, 'a');
+    expect(await once(h)).toBe('threw');
+    expect(JSON.parse((await h.kv.get(SUSPECTS_KEY)) ?? 'null')).toEqual(['hasha']);
+    expect(h.kv.ttl(SUSPECTS_KEY)).toBe(7 * 86_400);
+    await member(h, 'b', CUTOFF - 1);
+    expect(await once(h)).toBe('threw'); // the second failure does not widen them
+    expect(JSON.parse((await h.kv.get(SUSPECTS_KEY)) ?? 'null')).toEqual(['hasha']);
+    unstick(h, 'a');
+    expect(await once(h)).toBe(1); // alone: a, the one suspect
+    expect(await once(h)).toBe(1); // the shared batch commits: the episode is over
+    expect(await h.kv.get(SUSPECTS_KEY)).toBeNull();
+    expect(await h.kv.get(BATCH_FAIL_KEY)).toBeNull();
+  });
+
+  it('case 2: seven recorded members, staggered so a retry is due every run: the shared batch still runs every other run, and each is retried', async () => {
+    const h = accountHarness({ now: NOW });
+    const rec: Record<string, number> = {};
+    for (let k = 0; k < 7; k++) {
+      await member(h, 'b' + k, today);
+      await h.kv.put('tomb:hashb' + k, tomb);
+      stick(h, 'b' + k);
+      rec['hashb' + k] = today - FAILING_HOLD_DAYS + k; // b0's hold is over today, b1's tomorrow, ...
+    }
+    await h.kv.put(FAILING_KEY, JSON.stringify(rec));
+    const left: number[] = [];
+    for (let d = 0; d < 14; d++) {
+      await member(h, 'g' + String(d).padStart(2, '0'), CUTOFF + d); // a member idle from day d
+      expect(await once(h, NOW + d * DAY), `day ${d}`).toBe('threw'); // red every run: the record holds entries
+      left.push((await ids(h)).filter((x) => x.startsWith('g')).length);
+    }
+    // A retry on the even days, the shared batch on the odd ones: no idle member waits more than one run.
+    expect(left).toEqual([1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
+    expect(await h.kv.get(RETRIED_KEY)).toBeNull(); // the last run was a shared one
+    expect(await record(h)).toEqual({ hashb0: today, hashb1: today + 2, hashb2: today + 4, hashb3: today + 6, hashb4: today + 8, hashb5: today + 10, hashb6: today + 12 });
+  });
+
+  it('a recorded retry that commits leaves the counter at the threshold: the next run is still the fallback', async () => {
+    const h = accountHarness({ now: NOW });
+    await member(h, 'x', today);
+    await h.kv.put('tomb:hashx', tomb);
+    await member(h, 'y', CUTOFF - 1);
+    stick(h, 'y');
+    await h.kv.put(FAILING_KEY, JSON.stringify({ hashx: today - FAILING_HOLD_DAYS }));
+    await h.kv.put(BATCH_FAIL_KEY, String(BATCH_FAIL_THRESHOLD));
+    expect(await once(h)).toBe(1); // x retried alone, and this time it commits
+    expect(await h.kv.get(BATCH_FAIL_KEY)).toBe(String(BATCH_FAIL_THRESHOLD));
+    expect(await once(h)).toBe('threw'); // so y goes alone at once, and is recorded
+    expect(await record(h)).toEqual({ hashy: today });
+  });
+
+  it('a failed recorded retry leaves alone the counter another stuck member is building', async () => {
+    const h = accountHarness({ now: NOW });
+    await member(h, 'x', today);
+    await h.kv.put('tomb:hashx', tomb);
+    await member(h, 'y', CUTOFF - 1); // idle, and stuck: its shared batches build the counter
+    for (const id of ['x', 'y']) stick(h, id);
+    await h.kv.put(FAILING_KEY, JSON.stringify({ hashx: today - FAILING_HOLD_DAYS }));
+    await h.kv.put(BATCH_FAIL_KEY, '1');
+    expect(await once(h)).toBe('threw'); // x retried alone, and fails again
+    expect(await record(h)).toEqual({ hashx: today });
+    expect(await h.kv.get(BATCH_FAIL_KEY)).toBe('1'); // y's count stands
+    expect(await once(h)).toBe('threw'); // y's shared batch fails again: the threshold
+    expect(await h.kv.get(BATCH_FAIL_KEY)).toBe('2');
+    expect(await once(h)).toBe('threw'); // y alone: recorded
+    expect(await record(h)).toEqual({ hashx: today, hashy: today });
+    expect(await h.kv.get(SUSPECTS_KEY)).toBeNull();
   });
 });
 
