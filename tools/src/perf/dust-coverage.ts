@@ -127,7 +127,8 @@ export function ageRefusal(targetMs: number, actualMs: number): string | null {
 export function selfCheckFailures(
   clean: { over: number; any: number } | null,
   falsified: { pct: number } | null,
-  falsified155: { pct: number } | null
+  falsified155: { pct: number } | null,
+  clean155: { over: number } | null
 ): string[] {
   const out: string[] = [];
   if (clean === null) out.push('the clean scene was never photographed');
@@ -140,7 +141,20 @@ export function selfCheckFailures(
   else if (falsified155.pct >= FALSIFIED_CEILING_PCT) {
     out.push(`with every flipbook spawn stubbed a 155 round still reads ${falsified155.pct}% at 1 s (ceiling ${FALSIFIED_CEILING_PCT}%): the gate could not have seen the dust`);
   }
+  // The 155's own clean reading, taken just before it fires. `over`, not `any`: the reading counts pixels over alpha 0.3, so a leftover
+  // that adds to that count is what biases it; a haze below 0.3 never enters the number (the first, whole-scene clean check keeps `any`).
+  if (clean155 === null) out.push('the scene was not photographed clean just before the 155 fired: leftover dust could not be ruled out');
+  else if (clean155.over !== 0) out.push(`the scene reads ${clean155.over} px over 0.3 just before the 155 fires: earlier dust is still up, so the 155 reading would count it`);
   return out;
+}
+
+/**
+ * Folds a 155 staging failure (an instrument failure) into the failures and decides the exit code: 2 for an instrument failure, else 1 for
+ * any failed self-check, else 0. A refusal is never lost: it is listed beside the self-check failures it caused.
+ */
+export function foldInstrumentFailure(failures: readonly string[], instrument: string | null): { failures: string[]; exit: 0 | 1 | 2 } {
+  const all = instrument === null ? [...failures] : [...failures, instrument];
+  return { failures: all, exit: instrument !== null ? 2 : all.length > 0 ? 1 : 0 };
 }
 
 /** One printed line per reading. */
@@ -207,7 +221,7 @@ async function main(): Promise<void> {
   const browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(resolveGpuBackend(process.argv, process.platform)) });
   const readings: Reading[] = [];
   const notes: string[] = [];
-  let exit = 0;
+  let exit: 0 | 1 | 2;
   try {
     const gl = await readUnmaskedRenderer(browser);
     notes.push(`gpu: ${gl}`);
@@ -387,164 +401,174 @@ async function main(): Promise<void> {
     console.log(`falsified strike (every flipbook spawn stubbed) at 1 s: ${falPct === null ? 'null' : `${fal?.over} px = ${falPct}%`}`);
     await unstubFlipbook();
 
-    // --- the 155 round (GH-2327), landed the way the app lands one ---
-    // The field is emptied (every body, both sides) so nothing else fires into the frame; one `spg_long_range` and a bait stay.
-    // The 155's tube is off the sandbox roster, so it has no mesh template until the app's own 1 Hz roster check (inside `step`) sees one
-    // alive: one body is put on the field in the map's corner for 20 ticks and taken off, AFTER the existing subjects are read, so
-    // their world is exactly the one they were read in before GH-2327 (the shared flipbook stream and the tick count are untouched
-    // until then). `step` works after the freeze, as `stepTo` uses it.
-    await page.evaluate(() => {
-      const L = (window as unknown as LionsWindow).__lions;
-      const wi = L.sim.unitTypes.findIndex((t) => t.id === 'spg_long_range');
-      if (wi < 0) throw new Error('no spg_long_range in this build');
-      const warm = L.sim.spawn(wi, 0, 65536, 65536);
-      L.step(20);
-      if (L.sim.state.alive[warm] === 1) L.sim.removeFromPlay(warm);
-    });
-    await page.waitForFunction(
-      () => {
-        const r = (window as unknown as LionsWindow).__lions.renderer as unknown as {
-          vehicleMeshTemplates: Map<string, unknown>;
-          coldUnitTypes: Set<string>;
-          warmUnitMesh(id: string): void;
-        };
-        r.warmUnitMesh('spg_long_range');
-        return r.vehicleMeshTemplates.has('spg_long_range') && !r.coldUnitTypes.has('spg_long_range');
-      },
-      undefined,
-      { timeout: MESH_WAIT_MS, polling: 250 }
-    );
-    const classRecipeKeys = async (): Promise<string[]> =>
-      (await page.evaluate(() => [...(window as unknown as LionsWindow).__lions.renderer.classRecipes.keys()])) as string[];
-    let tube = -1;
-    const stage155 = async (settleTicks: number): Promise<{ base: number; tx: number; ty: number }> => {
-      if (tube < 0) {
-        const placed = (await page.evaluate(`(() => {
-          const L = window.__lions;
-          const w = L.sim.width, blocked = L.sim.blocked;
-          const ax = ${aim.x}, ay = ${aim.y};
-          let at = null;
-          // 6.5 tiles off the aim (outside the 6-tile minimum, inside the 7-tile sight), on open ground with an open line to it.
-          for (let a = 0; a < 32 && at === null; a++) {
-            const ang = (a / 32) * 2 * Math.PI;
-            const tx = ax + 6.5 * Math.cos(ang), ty = ay + 6.5 * Math.sin(ang);
-            let ok = true;
-            for (let k = 0; k <= 13; k++) {
-              const x = Math.floor(tx + (ax - tx) * (k / 13)), y = Math.floor(ty + (ay - ty) * (k / 13));
-              if (x < 0 || y < 0 || x >= w || y >= L.sim.height || blocked[y * w + x] !== 0) { ok = false; break; }
+    let clean155: { over: number; any: number } | null = null;
+    let fal155Pct: number | null = null;
+    let instrumentFailure: string | null = null;
+    // A 155 staging failure (the warm-up, the staging, the class-blast proof) must not discard what the barrage, the strike and the
+    // self-checks already read: it is folded into the failures and notes, exit 2, and the JSON is still written.
+    try {
+      // --- the 155 round (GH-2327), landed the way the app lands one ---
+      // The field is emptied (every body, both sides) so nothing else fires into the frame; one `spg_long_range` and a bait stay.
+      // The 155's tube is off the sandbox roster, so it has no mesh template until the app's own 1 Hz roster check (inside `step`) sees one
+      // alive: one body is put on the field in the map's corner for 20 ticks and taken off, AFTER the existing subjects are read, so
+      // their world is exactly the one they were read in before GH-2327 (the shared flipbook stream and the tick count are untouched
+      // until then). `step` works after the freeze, as `stepTo` uses it.
+      await page.evaluate(() => {
+        const L = (window as unknown as LionsWindow).__lions;
+        const wi = L.sim.unitTypes.findIndex((t) => t.id === 'spg_long_range');
+        if (wi < 0) throw new Error('no spg_long_range in this build');
+        const warm = L.sim.spawn(wi, 0, 65536, 65536);
+        L.step(20);
+        if (L.sim.state.alive[warm] === 1) L.sim.removeFromPlay(warm);
+      });
+      await page.waitForFunction(
+        () => {
+          const r = (window as unknown as LionsWindow).__lions.renderer as unknown as {
+            vehicleMeshTemplates: Map<string, unknown>;
+            coldUnitTypes: Set<string>;
+            warmUnitMesh(id: string): void;
+          };
+          r.warmUnitMesh('spg_long_range');
+          return r.vehicleMeshTemplates.has('spg_long_range') && !r.coldUnitTypes.has('spg_long_range');
+        },
+        undefined,
+        { timeout: MESH_WAIT_MS, polling: 250 }
+      );
+      const classRecipeKeys = async (): Promise<string[]> =>
+        (await page.evaluate(() => [...(window as unknown as LionsWindow).__lions.renderer.classRecipes.keys()])) as string[];
+      let tube = -1;
+      const stage155 = async (settleTicks: number): Promise<{ base: number; tx: number; ty: number }> => {
+        if (tube < 0) {
+          const placed = (await page.evaluate(`(() => {
+            const L = window.__lions;
+            const w = L.sim.width, blocked = L.sim.blocked;
+            const ax = ${aim.x}, ay = ${aim.y};
+            let at = null;
+            // 6.5 tiles off the aim (outside the 6-tile minimum, inside the 7-tile sight), on open ground with an open line to it.
+            for (let a = 0; a < 32 && at === null; a++) {
+              const ang = (a / 32) * 2 * Math.PI;
+              const tx = ax + 6.5 * Math.cos(ang), ty = ay + 6.5 * Math.sin(ang);
+              let ok = true;
+              for (let k = 0; k <= 13; k++) {
+                const x = Math.floor(tx + (ax - tx) * (k / 13)), y = Math.floor(ty + (ay - ty) * (k / 13));
+                if (x < 0 || y < 0 || x >= w || y >= L.sim.height || blocked[y * w + x] !== 0) { ok = false; break; }
+              }
+              if (ok) at = { x: tx, y: ty };
             }
-            if (ok) at = { x: tx, y: ty };
+            if (at === null) return null;
+            for (let e = 0; e < L.sim.entityCount; e++) if (L.sim.state.alive[e] === 1) L.sim.removeFromPlay(e);
+            const idx = L.sim.unitTypes.findIndex((t) => t.id === 'spg_long_range');
+            if (idx < 0) throw new Error('no spg_long_range in this build');
+            return { id: L.sim.spawn(idx, 0, Math.round(at.x * 65536), Math.round(at.y * 65536)), x: at.x, y: at.y };
+          })()`)) as { id: number; x: number; y: number } | null;
+          if (placed === null) throw new Error('155: no open line 6.5 tiles from the aim for the tube');
+          tube = placed.id;
+          notes.push(`155 tube ${tube} at (${placed.x.toFixed(2)}, ${placed.y.toFixed(2)}), 6.5 tiles from the aim`);
+          const deadline = Date.now() + MESH_WAIT_MS;
+          for (;;) {
+            const ready = await page.evaluate((id) => {
+              const r = (window as unknown as LionsWindow).__lions.renderer;
+              r.snapshot();
+              r.frame(1, 0);
+              return r.vehicleMeshEntities.has(id);
+            }, tube);
+            if (ready) break;
+            if (Date.now() > deadline) throw new Error('155: the tube never got a mesh');
+            await page.waitForTimeout(400);
           }
-          if (at === null) return null;
-          for (let e = 0; e < L.sim.entityCount; e++) if (L.sim.state.alive[e] === 1) L.sim.removeFromPlay(e);
-          const idx = L.sim.unitTypes.findIndex((t) => t.id === 'spg_long_range');
-          if (idx < 0) throw new Error('no spg_long_range in this build');
-          return { id: L.sim.spawn(idx, 0, Math.round(at.x * 65536), Math.round(at.y * 65536)), x: at.x, y: at.y };
-        })()`)) as { id: number; x: number; y: number } | null;
-        if (placed === null) throw new Error('155: no open line 6.5 tiles from the aim for the tube');
-        tube = placed.id;
-        notes.push(`155 tube ${tube} at (${placed.x.toFixed(2)}, ${placed.y.toFixed(2)}), 6.5 tiles from the aim`);
-        const deadline = Date.now() + MESH_WAIT_MS;
-        for (;;) {
-          const ready = await page.evaluate((id) => {
-            const r = (window as unknown as LionsWindow).__lions.renderer;
-            r.snapshot();
-            r.frame(1, 0);
-            return r.vehicleMeshEntities.has(id);
-          }, tube);
-          if (ready) break;
-          if (Date.now() > deadline) throw new Error('155: the tube never got a mesh');
-          await page.waitForTimeout(400);
         }
-      }
-      // A second round must not find the first one still in the air: the old round's landing (280 damage, 2.4 splash) would kill the new
-      // bait. Tick (nothing of side 1 is on the field) past it, and through the reload, before the bait goes in.
-      if (settleTicks > 0) {
-        await page.evaluate((n) => {
-          const L = (window as unknown as LionsWindow).__lions;
-          for (let i = 0; i < n; i++) {
-            const events = L.sim.tick();
-            L.renderer.snapshot();
-            L.renderer.onEvents(events);
-            L.renderer.frame(1, 50);
-          }
-        }, settleTicks);
-      }
-      // The bait goes in sight; the sim fires for real, by hand, as `main.ts`'s runTick does; the bait leaves once the round is up.
-      const up = (await page.evaluate(
-        ([bx, by, cap, tickMs]) => {
-          const L = (window as unknown as LionsWindow).__lions;
-          const idx = L.sim.unitTypes.findIndex((t) => t.id === 'digger_crew');
-          if (idx < 0) throw new Error('no digger_crew in this build');
-          const bait = L.sim.spawn(idx, 1, Math.round(bx * 65536), Math.round(by * 65536));
-          let ticks = 0;
-          while (L.renderer.shells.length === 0 && ticks < cap) {
-            const events = L.sim.tick();
-            L.renderer.snapshot();
-            L.renderer.onEvents(events);
-            L.renderer.frame(1, tickMs);
-            ticks++;
-          }
-          L.sim.removeFromPlay(bait);
-          const s = L.renderer.shells[0];
-          return s === undefined ? null : { tx: s.tx, ty: s.ty, kind: s.kind, ticks };
-        },
-        [aim.x, aim.y, 1200, 50] as const
-      )) as { tx: number; ty: number; kind: string; ticks: number } | null;
-      if (up === null) throw new Error('155: no round left the tube in 1200 ticks');
-      console.log(`  howitzer_155: a ${up.kind} is up after ${up.ticks} ticks, impacting [${up.tx.toFixed(2)}, ${up.ty.toFixed(2)}]`);
-      const landed = (await page.evaluate(
-        ([step, cap]) => {
+        // A second round must not find the first one still in the air: the old round's landing (280 damage, 2.4 splash) would kill the new
+        // bait. Tick (nothing of side 1 is on the field) past it, and through the reload, before the bait goes in.
+        if (settleTicks > 0) {
+          await page.evaluate((n) => {
+            const L = (window as unknown as LionsWindow).__lions;
+            for (let i = 0; i < n; i++) {
+              const events = L.sim.tick();
+              L.renderer.snapshot();
+              L.renderer.onEvents(events);
+              L.renderer.frame(1, 50);
+            }
+          }, settleTicks);
+        }
+        // The bait goes in sight; the sim fires for real, by hand, as `main.ts`'s runTick does; the bait leaves once the round is up.
+        const up = (await page.evaluate(
+          ([bx, by, cap, tickMs]) => {
+            const L = (window as unknown as LionsWindow).__lions;
+            const idx = L.sim.unitTypes.findIndex((t) => t.id === 'digger_crew');
+            if (idx < 0) throw new Error('no digger_crew in this build');
+            const bait = L.sim.spawn(idx, 1, Math.round(bx * 65536), Math.round(by * 65536));
+            let ticks = 0;
+            while (L.renderer.shells.length === 0 && ticks < cap) {
+              const events = L.sim.tick();
+              L.renderer.snapshot();
+              L.renderer.onEvents(events);
+              L.renderer.frame(1, tickMs);
+              ticks++;
+            }
+            L.sim.removeFromPlay(bait);
+            const s = L.renderer.shells[0];
+            return s === undefined ? null : { tx: s.tx, ty: s.ty, kind: s.kind, ticks };
+          },
+          [aim.x, aim.y, 1200, 50] as const
+        )) as { tx: number; ty: number; kind: string; ticks: number } | null;
+        if (up === null) throw new Error('155: no round left the tube in 1200 ticks');
+        console.log(`  howitzer_155: a ${up.kind} is up after ${up.ticks} ticks, impacting [${up.tx.toFixed(2)}, ${up.ty.toFixed(2)}]`);
+        const landed = (await page.evaluate(
+          ([step, cap]) => {
+            const r = (window as unknown as LionsWindow).__lions.renderer;
+            let frames = 0;
+            while (r.shells.length > 0 && frames < cap) {
+              r.frame(1, step);
+              frames++;
+            }
+            return { frames, stillUp: r.shells.length, fx: r.smokeClockMs };
+          },
+          [FRAME_MS, 900] as const
+        )) as { frames: number; stillUp: number; fx: number };
+        if (landed.stillUp > 0) throw new Error('155: the round was still in the air after 900 frames');
+        notes.push(`155 round aimed at (${aim.x}, ${aim.y}), landed at (${up.tx.toFixed(2)}, ${up.ty.toFixed(2)}) (aim ${up.tx === aim.x && up.ty === aim.y ? 'hit' : 'missed'}) after ${landed.frames} frames`);
+        // Zoom 1, centred on the landing tile.
+        await page.evaluate(([x, y]) => {
           const r = (window as unknown as LionsWindow).__lions.renderer;
-          let frames = 0;
-          while (r.shells.length > 0 && frames < cap) {
-            r.frame(1, step);
-            frames++;
-          }
-          return { frames, stillUp: r.shells.length, fx: r.smokeClockMs };
-        },
-        [FRAME_MS, 900] as const
-      )) as { frames: number; stillUp: number; fx: number };
-      if (landed.stillUp > 0) throw new Error('155: the round was still in the air after 900 frames');
-      notes.push(`155 round aimed at (${aim.x}, ${aim.y}), landed at (${up.tx.toFixed(2)}, ${up.ty.toFixed(2)}) (aim ${up.tx === aim.x && up.ty === aim.y ? 'hit' : 'missed'}) after ${landed.frames} frames`);
-      // Zoom 1, centred on the landing tile.
-      await page.evaluate(([x, y]) => {
-        const r = (window as unknown as LionsWindow).__lions.renderer;
-        r.camera.x = x;
-        r.camera.y = y;
-        r.camera.zoom = 1;
-      }, [up.tx, up.ty] as const);
-      return { base: landed.fx, tx: up.tx, ty: up.ty };
-    };
-    const heavyBefore = await classRecipeKeys();
-    const real155 = await stage155(0);
-    const heavyAfter = await classRecipeKeys();
-    const blastRefusal = classBlastRefusal(heavyBefore, heavyAfter, 'heavy_artillery');
-    if (blastRefusal !== null) {
-      console.error(`INSTRUMENT FAILURE: ${blastRefusal}`);
-      process.exitCode = 2;
-      throw new Error(blastRefusal);
+          r.camera.x = x;
+          r.camera.y = y;
+          r.camera.zoom = 1;
+        }, [up.tx, up.ty] as const);
+        return { base: landed.fx, tx: up.tx, ty: up.ty };
+      };
+      const heavyBefore = await classRecipeKeys();
+      // A second clean reading, just before the real round: the 155 lands ~40 s of sim after the air strike, and a leftover would be counted.
+      clean155 = await photograph(true);
+      const real155 = await stage155(0);
+      const heavyAfter = await classRecipeKeys();
+      const blastRefusal = classBlastRefusal(heavyBefore, heavyAfter, 'heavy_artillery');
+      if (blastRefusal !== null) throw new Error(blastRefusal);
+      console.log(`  howitzer_155: class blast ran (recipes ${heavyAfter.filter((k) => !heavyBefore.includes(k)).join(', ')})`);
+      await ladder('howitzer_155', real155.base, readings);
+
+      // --- self-check 3: a 155 round that spawns no dust ---
+      await stubFlipbook();
+      const fal155Stage = await stage155(SETTLE_TICKS_155);
+      await ageTo(fal155Stage.base, 1000);
+      const fal155 = await photograph(true);
+      fal155Pct = fal155 === null ? null : pctOf(fal155.over, fal155.width, fal155.height);
+      console.log(`falsified 155 (every flipbook spawn stubbed) at 1 s: ${fal155Pct === null ? 'null' : `${fal155?.over} px = ${fal155Pct}%`}`);
+      await unstubFlipbook();
+    } catch (err) {
+      instrumentFailure = `155 staging failed: ${err instanceof Error ? err.message : String(err)}`;
+      console.error(`INSTRUMENT FAILURE: ${instrumentFailure}`);
+      notes.push(instrumentFailure);
     }
-    console.log(`  howitzer_155: class blast ran (recipes ${heavyAfter.filter((k) => !heavyBefore.includes(k)).join(', ')})`);
-    await ladder('howitzer_155', real155.base, readings);
 
-    // --- self-check 3: a 155 round that spawns no dust ---
-    await stubFlipbook();
-    const fal155Stage = await stage155(SETTLE_TICKS_155);
-    await ageTo(fal155Stage.base, 1000);
-    const fal155 = await photograph(true);
-    const fal155Pct = fal155 === null ? null : pctOf(fal155.over, fal155.width, fal155.height);
-    console.log(`falsified 155 (every flipbook spawn stubbed) at 1 s: ${fal155Pct === null ? 'null' : `${fal155?.over} px = ${fal155Pct}%`}`);
-    await unstubFlipbook();
-
-    const failures = selfCheckFailures({ over: clean.over, any: clean.any }, falPct === null ? null : { pct: falPct }, fal155Pct === null ? null : { pct: fal155Pct });
-    for (const f of failures) console.error(`SELF-CHECK FAILED: ${f}`);
-    if (failures.length > 0) exit = 1;
-    else console.log('self-check: the clean scene reads 0 and the stubbed strike and the stubbed 155 read under their ceiling (the gate can fail)');
+    const failures = selfCheckFailures({ over: clean.over, any: clean.any }, falPct === null ? null : { pct: falPct }, fal155Pct === null ? null : { pct: fal155Pct }, clean155 === null ? null : { over: clean155.over });
+    const outcome = foldInstrumentFailure(failures, instrumentFailure);
+    for (const f of outcome.failures) console.error(`SELF-CHECK FAILED: ${f}`);
+    exit = outcome.exit;
+    if (outcome.exit === 0) console.log('self-check: the clean scene reads 0 and the stubbed strike and the stubbed 155 read under their ceiling (the gate can fail)');
 
     const over = readings.filter((r) => r.fire && r.verdict === 'OVER');
     console.log(over.length === 0 ? 'caps: every capped reading is under (report only)' : `caps: ${over.length} capped reading(s) OVER (report only; exit stays 0)`);
-    fs.writeFileSync(path.join(out, 'dust-coverage.json'), JSON.stringify({ notes, caps: CAPS, readings, failures }, null, 2) + '\n');
+    fs.writeFileSync(path.join(out, 'dust-coverage.json'), JSON.stringify({ notes, caps: CAPS, readings, failures: outcome.failures, exit }, null, 2) + '\n');
     await page.close();
   } finally {
     await browser.close();

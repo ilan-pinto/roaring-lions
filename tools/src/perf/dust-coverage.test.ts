@@ -2,7 +2,7 @@
  * GH-1962 follow-up: the pure parts of `dust-coverage.ts` (the caps, the verdicts, the age rule, the self-check). Every oracle is a literal.
  */
 import { describe, expect, it } from 'vitest';
-import { AGES_MS, CAPS, classBlastRefusal, FALSIFIED_CEILING_PCT, ageRefusal, capVerdict, pctOf, readingLine, selfCheckFailures, type Reading } from './dust-coverage';
+import { AGES_MS, CAPS, classBlastRefusal, foldInstrumentFailure, FALSIFIED_CEILING_PCT, ageRefusal, capVerdict, pctOf, readingLine, selfCheckFailures, type Reading } from './dust-coverage';
 
 describe('the air strike\'s caps: the lead\'s raised limits (1 Dec 2026, GH-1962: "raised to match the photo"), set from RL Old Mac\'s runs', () => {
   it('literals', () => {
@@ -84,21 +84,21 @@ describe('readingLine', () => {
 
 describe('the self-check: a gate that cannot fail is refused', () => {
   it('a clear scene and a falsified strike under the ceiling pass', () => {
-    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, { pct: 0 })).toEqual([]);
+    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, { pct: 0 }, { over: 0 })).toEqual([]);
   });
   it('dust on the clean scene fails it, and so does a falsified strike that still reads', () => {
-    expect(selfCheckFailures({ over: 0, any: 12 }, { pct: 0 }, { pct: 0 })).toHaveLength(1);
-    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: FALSIFIED_CEILING_PCT }, { pct: 0 })).toHaveLength(1);
-    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 4 }, { pct: 0 })[0]).toMatch(/could not have seen the dust/);
+    expect(selfCheckFailures({ over: 0, any: 12 }, { pct: 0 }, { pct: 0 }, { over: 0 })).toHaveLength(1);
+    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: FALSIFIED_CEILING_PCT }, { pct: 0 }, { over: 0 })).toHaveLength(1);
+    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 4 }, { pct: 0 }, { over: 0 })[0]).toMatch(/could not have seen the dust/);
   });
   it('a falsified 155 that still reads, or was never photographed, fails the self-check', () => {
-    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, { pct: FALSIFIED_CEILING_PCT })).toHaveLength(1);
-    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, { pct: 2.5 })[0]).toMatch(/155 round still reads 2.5%/);
-    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, null)[0]).toMatch(/falsified 155/);
+    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, { pct: FALSIFIED_CEILING_PCT }, { over: 0 })).toHaveLength(1);
+    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, { pct: 2.5 }, { over: 0 })[0]).toMatch(/155 round still reads 2.5%/);
+    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, null, { over: 0 })[0]).toMatch(/falsified 155/);
   });
   it('a photograph never taken is a failure, never a pass', () => {
-    expect(selfCheckFailures(null, { pct: 0 }, { pct: 0 })).toHaveLength(1);
-    expect(selfCheckFailures({ over: 0, any: 0 }, null, { pct: 0 })).toHaveLength(1);
+    expect(selfCheckFailures(null, { pct: 0 }, { pct: 0 }, { over: 0 })).toHaveLength(1);
+    expect(selfCheckFailures({ over: 0, any: 0 }, null, { pct: 0 }, { over: 0 })).toHaveLength(1);
   });
 });
 
@@ -113,5 +113,26 @@ describe('classBlastRefusal: the 155 must have landed as its class blast', () =>
     expect(classBlastRefusal(['heavy_artillery:2.4'], ['heavy_artillery:2.4'], 'heavy_artillery')).not.toBeNull();
     // another class's recipe is not the class
     expect(classBlastRefusal([], ['mortar:1'], 'heavy_artillery')).not.toBeNull();
+  });
+});
+
+describe('the 155\'s own clean reading, just before it fires', () => {
+  it('over 0 passes; leftover dust over 0.3 or a missing photograph fails', () => {
+    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, { pct: 0 }, { over: 0 })).toEqual([]);
+    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, { pct: 0 }, { over: 120 })[0]).toMatch(/120 px over 0.3 just before the 155/);
+    expect(selfCheckFailures({ over: 0, any: 0 }, { pct: 0 }, { pct: 0 }, null)[0]).toMatch(/not photographed clean/);
+  });
+});
+
+describe('foldInstrumentFailure', () => {
+  it('no failure, no instrument failure: exit 0', () => {
+    expect(foldInstrumentFailure([], null)).toEqual({ failures: [], exit: 0 });
+  });
+  it('a failed self-check alone is exit 1', () => {
+    expect(foldInstrumentFailure(['x'], null)).toEqual({ failures: ['x'], exit: 1 });
+  });
+  it('a 155 instrument failure is exit 2, listed after the self-check failures it caused', () => {
+    expect(foldInstrumentFailure(['x'], '155 staging failed: boom')).toEqual({ failures: ['x', '155 staging failed: boom'], exit: 2 });
+    expect(foldInstrumentFailure([], '155 staging failed: boom').exit).toBe(2);
   });
 });
